@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<!--
+    ═══════════════════════════════════════════════════════════════════════
+    文件：games/2048.html —— 2048 小游戏
+    ───────────────────────────────────────────────────────────────────────
+    【用途】经典 2048 数字合并游戏：4×4 棋盘，向上下左右滑动，相同数字合并，
+             目标是拼出一个 2048 方块。
+    【核心逻辑】（合并算法是灵魂，务必读懂）
+        棋盘是 4×4 二维数组 board，0 表示空格。每次朝某方向移动，本质是：
+        1. 把「每一行（左右）或每一列（上下）」拆成一条一维数组；
+        2. 对这条数组做统一的 move()：
+           a. 先过滤掉所有 0（数字向移动方向靠拢）；
+           b. 从左往右扫描，若相邻两数相等 → 左边×2（合并得分），右边清零；
+           c. 再次去零，并在尾部补 0 补齐到 4 格；
+        3. 再把处理好的数组写回棋盘（左右直接写回行；上下写回列）。
+        四个方向的差异只在于「拆分/反向」：
+           - 左：每行直接 move，数字靠左合并；
+           - 右：每行 reverse → move → reverse，数字靠右合并；
+           - 上：把每列拼成数组 move，再写回，数字靠上合并；
+           - 下：每列 reverse → move → reverse，数字靠下合并。
+        每走一步后：在随机空格生成新数字(2) → 重绘画面 → 判断输赢。
+    【游戏玩法】方向键，或按住游戏区域滑动（≥30px），控制方块移动与合并；
+                所有成功合并得到的新数字累加即为当前分数。
+    【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
+    ═══════════════════════════════════════════════════════════════════════
+-->
+<html>
+
+<head>
+<script src="/device-check.js?v=18"></script>
+    <script src="/anti-bot.js?v=4"></script>
+
+<meta charset="UTF-8">
+
+<title>2048小游戏</title>
+
+<style>
+
+/* ===== 页面基础：居中、无衬线字体、禁用文字选中（避免滑动时误选文字）===== */
+body {
+
+    text-align: center;
+
+    font-family: Arial;
+
+    user-select: none; /* 防止滑动时选中文字 */
+
+}
+
+/* ===== 返回小游戏按钮 ===== */
+
+.back-home {
+
+    position: fixed;
+
+    top: 20px;
+
+    right: 20px;
+
+    background: #e5dcff;
+
+    color: #6543a5;
+
+    padding: 10px 15px;
+
+    border-radius: 20px;
+
+    text-decoration: none;
+
+    font-size: 16px;
+
+    z-index: 10;
+
+}
+
+/* ===== 棋盘容器 ===== */
+/* CSS Grid 排成 4 列；深色底 + 圆角；touch-action:none 屏蔽浏览器默认触摸手势 */
+#game {
+
+    width: 320px;
+
+    margin: 20px auto;
+
+    display: grid;
+
+    grid-template-columns: repeat(4, 1fr);
+
+    gap: 10px;
+
+    background: #bbada0;
+
+    padding: 10px;
+
+    border-radius: 20px;
+
+    touch-action: none; /* 禁止浏览器默认触摸行为 */
+
+}
+
+/* ===== 单个格子 ===== */
+/* 正方形、圆角，数字水平垂直居中；背景色会随数值变化（见 JS getCellStyle）*/
+.cell {
+
+    width: 100%;
+
+    aspect-ratio: 1 / 1;
+
+    background: #cdc1b4;
+
+    border-radius: 10px;
+
+    font-size: 35px;
+
+    display: flex;
+
+    justify-content: center;
+
+    align-items: center;
+
+    font-weight: bold;
+
+    transition: background 0.1s;
+
+}
+
+/* ===== 控制方向按钮 ===== */
+button {
+
+    width: 70px;
+
+    height: 60px;
+
+    margin: 5px;
+
+    border-radius: 20px;
+
+    border: none;
+
+    cursor: pointer;
+
+    font-size: 25px;
+
+}
+
+/* ===== 重新开始按钮（更宽、字号小）===== */
+.restart {
+
+    width: 130px;
+
+    font-size: 16px;
+
+}
+
+/* ===== 深色模式 ===== */
+
+body.dark-mode{
+
+    background:#121212;
+
+    color:white;
+
+}
+
+.dark-mode button{
+
+    background:#333;
+
+    color:white;
+
+}
+
+/* ===== 统计显示 ===== */
+#stats{
+    margin:15px auto;
+    padding:10px;
+    font-size:18px;
+    background:rgba(255,255,255,0.1);
+    border-radius:10px;
+    display:inline-block;
+}
+.dark-mode #stats{
+    background:rgba(255,255,255,0.05);
+}
+
+</style>
+
+</head>
+
+<body>
+
+<script>
+
+// ===== 读取深色模式 =====
+
+if(localStorage.getItem("theme") === "dark"){
+
+    document.body.classList.add("dark-mode");
+
+}
+
+</script>
+
+<a href="../games.html" class="back-home">
+
+🎮 返回小游戏
+
+</a>
+
+<h1>🧩 2048</h1>
+
+<p>
+
+分数：<span id="score">0</span>
+
+</p>
+
+<!-- 统计显示区域 -->
+<div id="stats"></div>
+<!-- 重置统计按钮 -->
+<button onclick="resetStats()" style="background:#ffcccb;color:#a00;width:auto;height:auto;padding:8px 16px;font-size:14px;">
+🔄 重置统计
+</button>
+
+<div id="game"></div>
+
+<div class="controls">
+
+<button onclick="moveUp()">⬆️</button>
+
+<br>
+
+<button onclick="moveLeft()">⬅️</button>
+
+<button onclick="moveDown()">⬇️</button>
+
+<button onclick="moveRight()">➡️</button>
+
+</div>
+
+<button class="restart" onclick="restart()">
+
+重新开始
+
+</button>
+
+<script src="report.js?v=3"></script>
+
+<script>
+
+// ===== 游戏数据 =====
+let board;                 // 4×4 棋盘（二维数组），0 表示空格
+let score;                 // 当前分数（所有合并产生的新数字之和）
+let gameEnd = false; // 用于防止重复触发结束
+
+// ===== 统计功能 =====
+// 存储键：把最高分/达到2048次数保存在浏览器 localStorage
+const STATS_KEY = 'game2048_stats';
+
+// 默认统计值：最高分 0、胜利次数 0
+function defaultStats() {
+    return { highScore: 0, winCount: 0 };
+}
+
+// 读取统计：从 localStorage 读并 JSON 解析；字段异常/解析失败就回退默认值
+function loadStats() {
+    let data = localStorage.getItem(STATS_KEY);
+    if (data) {
+        try {
+            let parsed = JSON.parse(data);
+            if (typeof parsed.highScore !== 'number') parsed.highScore = 0;
+            if (typeof parsed.winCount !== 'number') parsed.winCount = 0;
+            return parsed;
+        } catch(e) {
+            return defaultStats();
+        }
+    }
+    return defaultStats();
+}
+
+// 保存统计：把统计对象序列化写回 localStorage
+function saveStats(stats) {
+    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+}
+
+// 刷新统计面板显示（最高分 + 达到2048次数）
+function updateStatsDisplay() {
+    let stats = loadStats();
+    document.getElementById('stats').innerHTML =
+        `🏆 最高分：${stats.highScore} &nbsp;|&nbsp; 🎉 达到2048次数：${stats.winCount}`;
+}
+
+// 重置统计：先确认，再清空并刷新显示
+function resetStats() {
+    if (confirm('确定要重置2048的统计吗？')) {
+        saveStats(defaultStats());
+        updateStatsDisplay();
+        alert('统计已重置！');
+    }
+}
+
+// ===== 检查是否达到2048（胜利） =====
+// 遍历整个棋盘，只要有一格是 2048 就判定胜利：累加胜利次数、保存、弹窗，返回 true
+function checkWin() {
+    for (let i=0;i<4;i++) {
+        for (let j=0;j<4;j++) {
+            if (board[i][j] === 2048) {
+                let stats = loadStats();
+                stats.winCount++;
+                saveStats(stats);
+                updateStatsDisplay();
+                alert('🎉 你赢了！已达到2048！');
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// ===== 开始游戏 =====
+
+function startGame(){
+
+    board=[
+
+        [0,0,0,0],
+
+        [0,0,0,0],
+
+        [0,0,0,0],
+
+        [0,0,0,0]
+
+    ];
+
+    score=0;
+    gameEnd = false;
+
+    addNumber();
+
+    addNumber();
+
+    update();
+    updateStatsDisplay();
+
+}
+
+// ===== 数字颜色配置 =====
+function getCellStyle(value) {
+    // 背景色
+    const colors = {
+        2: '#eee4da',
+        4: '#ede0c8',
+        8: '#f2b179',
+        16: '#f59563',
+        32: '#f67c5f',
+        64: '#f65e3b',
+        128: '#edcf72',
+        256: '#edcc61',
+        512: '#edc850',
+        1024: '#edc53f',
+        2048: '#edc22e',
+    };
+    // 文字颜色（数值大于4用白色）
+    let textColor = (value > 4) ? 'white' : '#776e65';
+    let bg = colors[value] || '#3c3a32'; // 未知数值用深灰
+    return { background: bg, color: textColor };
+}
+
+// ===== 刷新画面 =====
+
+function update(){
+
+    let game=document.getElementById("game");
+
+    game.innerHTML="";
+
+    document.getElementById("score").innerHTML=score;
+
+    for(let i=0;i<4;i++){
+
+        for(let j=0;j<4;j++){
+
+            let cell=document.createElement("div");
+
+            cell.className="cell";
+
+            let val = board[i][j];
+
+            if(val!=0){
+                cell.innerHTML=val;
+                // 应用颜色
+                let style = getCellStyle(val);
+                cell.style.backgroundColor = style.background;
+                cell.style.color = style.color;
+            } else {
+                cell.style.backgroundColor = '#cdc1b4'; // 空格颜色
+                cell.innerHTML = '';
+            }
+
+            game.appendChild(cell);
+
+        }
+
+    }
+
+}
+
+// ===== 生成数字 =====
+
+function addNumber(){
+
+    let empty=[];
+
+    for(let i=0;i<4;i++){
+
+        for(let j=0;j<4;j++){
+
+            if(board[i][j]==0){
+
+                empty.push([i,j]);
+
+            }
+
+        }
+
+    }
+
+    if(empty.length>0){
+
+        let place=empty[Math.floor(Math.random()*empty.length)];
+
+        board[place[0]][place[1]]=2;
+
+    }
+
+}
+
+// ===== 合并 =====
+
+function move(row){
+
+    row=row.filter(x=>x!=0);
+
+    for(let i=0;i<row.length-1;i++){
+
+        if(row[i]==row[i+1]){
+
+            row[i]*=2;
+
+            score+=row[i];
+
+            row[i+1]=0;
+
+        }
+
+    }
+
+    row=row.filter(x=>x!=0);
+
+    while(row.length<4){
+
+        row.push(0);
+
+    }
+
+    return row;
+
+}
+
+// ===== 左 =====
+
+function moveLeft(){
+
+    if (gameEnd) return;
+    let oldBoard = board.map(row => [...row]);
+    for(let i=0;i<4;i++){
+
+        board[i]=move(board[i]);
+
+    }
+
+    addNumber();
+
+    update();
+    if (!checkWin()) {
+        checkGameOver();
+    }
+
+}
+
+// ===== 右 =====
+
+function moveRight(){
+
+    if (gameEnd) return;
+    let oldBoard = board.map(row => [...row]);
+    for(let i=0;i<4;i++){
+
+        board[i].reverse();
+
+        board[i]=move(board[i]);
+
+        board[i].reverse();
+
+    }
+
+    addNumber();
+
+    update();
+    if (!checkWin()) {
+        checkGameOver();
+    }
+
+}
+
+// ===== 上 =====
+
+function moveUp(){
+
+    if (gameEnd) return;
+    let oldBoard = board.map(row => [...row]);
+    for(let j=0;j<4;j++){
+
+        let column=[];
+
+        for(let i=0;i<4;i++){
+
+            column.push(board[i][j]);
+
+        }
+
+        column=move(column);
+
+        for(let i=0;i<4;i++){
+
+            board[i][j]=column[i];
+
+        }
+
+    }
+
+    addNumber();
+
+    update();
+    if (!checkWin()) {
+        checkGameOver();
+    }
+
+}
+
+// ===== 下 =====
+
+function moveDown(){
+
+    if (gameEnd) return;
+    let oldBoard = board.map(row => [...row]);
+    for(let j=0;j<4;j++){
+
+        let column=[];
+
+        for(let i=0;i<4;i++){
+
+            column.push(board[i][j]);
+
+        }
+
+        column.reverse();
+
+        column=move(column);
+
+        column.reverse();
+
+        for(let i=0;i<4;i++){
+
+            board[i][j]=column[i];
+
+        }
+
+    }
+
+    addNumber();
+
+    update();
+    if (!checkWin()) {
+        checkGameOver();
+    }
+
+}
+
+// ===== 检查游戏结束 =====
+
+function checkGameOver(){
+
+    if(gameOver()){
+        let stats = loadStats();
+        if (score > stats.highScore) {
+            stats.highScore = score;
+            saveStats(stats);
+            updateStatsDisplay();
+            alert(`🎯 新纪录！最高分：${score}`);
+        } else {
+            alert(`😢 游戏结束！当前分数：${score}`);
+        }
+        gameEnd = true;
+        reportScore("2048", score);
+        restart();
+    }
+
+}
+
+// ===== 键盘控制 =====
+
+document.addEventListener("keydown",function(e){
+
+    if(e.key=="ArrowLeft"){
+
+        moveLeft();
+
+    }
+
+    if(e.key=="ArrowRight"){
+
+        moveRight();
+
+    }
+
+    if(e.key=="ArrowUp"){
+
+        moveUp();
+
+    }
+
+    if(e.key=="ArrowDown"){
+
+        moveDown();
+
+    }
+
+});
+
+// ===== 触屏滑动控制（仅限游戏区域） =====
+const gameElement = document.getElementById('game');
+let touchStartX = 0, touchStartY = 0;
+
+gameElement.addEventListener('touchstart', function(e) {
+    let touch = e.touches[0];
+    touchStartX = touch.clientX;
+    touchStartY = touch.clientY;
+}, { passive: true });
+
+gameElement.addEventListener('touchmove', function(e) {
+    e.preventDefault(); // 阻止页面滚动
+}, { passive: false });
+
+gameElement.addEventListener('touchend', function(e) {
+    if (touchStartX === 0 && touchStartY === 0) return;
+    let touchEnd = e.changedTouches[0];
+    let deltaX = touchEnd.clientX - touchStartX;
+    let deltaY = touchEnd.clientY - touchStartY;
+
+    // 至少滑动30px才触发
+    if (Math.abs(deltaX) < 30 && Math.abs(deltaY) < 30) return;
+
+    if (Math.abs(deltaX) > Math.abs(deltaY)) {
+        if (deltaX > 0) moveRight();
+        else moveLeft();
+    } else {
+        if (deltaY > 0) moveDown();
+        else moveUp();
+    }
+
+    touchStartX = 0;
+    touchStartY = 0;
+}, { passive: true });
+
+// ===== 重开 =====
+
+function restart(){
+
+    startGame();
+
+}
+
+// ===== 判断游戏结束 =====
+
+function gameOver(){
+
+    // 有空位，不结束
+
+    for(let i=0;i<4;i++){
+
+        for(let j=0;j<4;j++){
+
+            if(board[i][j]==0){
+
+                return false;
+
+            }
+
+        }
+
+    }
+
+    // 横向可以合并
+
+    for(let i=0;i<4;i++){
+
+        for(let j=0;j<3;j++){
+
+            if(board[i][j]==board[i][j+1]){
+
+                return false;
+
+            }
+
+        }
+
+    }
+
+    // 纵向可以合并
+
+    for(let i=0;i<3;i++){
+
+        for(let j=0;j<4;j++){
+
+            if(board[i][j]==board[i+1][j]){
+
+                return false;
+
+            }
+
+        }
+
+    }
+
+    return true;
+
+}
+
+// ===== 启动 =====
+
+startGame();
+
+</script>
+
+</body>
+
+</html>
