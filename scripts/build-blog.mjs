@@ -71,11 +71,11 @@ const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page"
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#7C5CBF"><link rel="icon" type="image/png" href="/icon.png">
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=6"></script>
-<link rel="stylesheet" href="/site-system.css?v=14"><link rel="stylesheet" href="/site-pages.css?v=14"><link rel="stylesheet" href="/blog/blog.css?v=3">
+<link rel="stylesheet" href="/site-system.css?v=15"><link rel="stylesheet" href="/site-pages.css?v=14"><link rel="stylesheet" href="/blog/blog.css?v=3">
 ${extraHead}</head><body class="mm-page ${bodyClass}">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 `;
-const shells = '<script src="/site-shell.js?v=11" defer></script></body></html>';
+const shells = '<script src="/site-shell.js?v=12" defer></script></body></html>';
 function pageList(posts) {
   const cards = posts.map(p => `<article class="blog-card" data-type="${attr(p.type)}" data-tags="${attr(p.tags.join("|"))}" data-slug="${attr(p.slug)}" data-date="${attr(p.date)}">
     <div class="blog-meta"><time datetime="${attr(p.date)}">${esc(p.date)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span>约 ${esc(p.minutes)} 分钟</span></div>

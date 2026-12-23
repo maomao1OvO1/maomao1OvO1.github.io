@@ -368,11 +368,40 @@
     var bar = el("div", { class: "mm-announcement", role: "region", "aria-label": "站点公告" });
     var txt = el("span", { class: "mm-announcement-text" });
     if (a.link) { txt.textContent = a.text + " "; var link = el("a", { href: a.link, text: a.linkText || "查看详情" }); if (/^https?:/.test(a.link)) { link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); } txt.appendChild(link); } else txt.textContent = a.text;
+    var viewport = el("div", { class: "mm-announcement-viewport" });
+    var track = el("div", { class: "mm-announcement-track" });
+    track.appendChild(txt); viewport.appendChild(track);
+    var pause = el("button", { type: "button", class: "mm-announcement-pause", "aria-label": "暂停公告滚动", "aria-pressed": "false", title: "暂停公告滚动", text: "⏸" });
+    pause.hidden = true;
+    pause.addEventListener("click", function () {
+      var paused = bar.classList.toggle("is-paused");
+      pause.setAttribute("aria-pressed", paused ? "true" : "false");
+      pause.setAttribute("aria-label", paused ? "继续公告滚动" : "暂停公告滚动");
+      pause.setAttribute("title", paused ? "继续公告滚动" : "暂停公告滚动");
+      pause.textContent = paused ? "▶" : "⏸";
+    });
     var close = el("button", { type: "button", class: "mm-announcement-close", "aria-label": "关闭公告", text: "×" });
     close.addEventListener("click", function () { bar.hidden = true; try { localStorage.setItem(key, "1"); } catch (e) {} });
-    bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(txt); bar.appendChild(close);
+    bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(viewport); bar.appendChild(pause); bar.appendChild(close);
     // 放在 header 后面：无论静态配置还是 Firestore 异步返回，位置都在导航下方（不吸顶）
     document.body.insertBefore(bar, header.nextSibling);
+    // 长公告自动横向滚动（短公告保持居中不滚）。减弱动效用户不滚动，保留可换行阅读。
+    requestAnimationFrame(function () {
+      if (!bar.isConnected) return;
+      var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduce) return;
+      if (txt.scrollWidth <= viewport.clientWidth + 2) return;
+      var clone = txt.cloneNode(true);
+      clone.classList.add("mm-announcement-clone");
+      clone.setAttribute("aria-hidden", "true");
+      Array.prototype.forEach.call(clone.querySelectorAll("a, button"), function (n) { n.tabIndex = -1; });
+      track.appendChild(clone);
+      bar.classList.add("is-scrolling");
+      track.classList.add("is-scrolling");
+      pause.hidden = false;
+      var seconds = Math.max(10, Math.min(28, txt.scrollWidth / 55));
+      track.style.setProperty("--mm-ann-duration", seconds.toFixed(1) + "s");
+    });
     }
     var fallback = window.SITE_ANNOUNCEMENT;
     // 公开的 Firebase Web API Key（与 firebase-config.js 相同，仅用于公开读 Firestore；不是密钥）
