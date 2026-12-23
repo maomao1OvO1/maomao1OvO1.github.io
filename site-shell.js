@@ -26,6 +26,7 @@
   // 主导航（桌面顶部 + 移动抽屉共用）
   var NAV = [
     { id: "home", label: "首页", href: "/" },
+    { id: "blog", label: "博客", href: "/blog/" },
     { id: "games", label: "游戏", href: "/games.html" },
     { id: "ranking", label: "排行榜", href: "/games/ranking.html" },
     { id: "hardware", label: "硬件测试", href: "/hardware-lab/" },
@@ -50,6 +51,7 @@
   }
 
   function activeId(path) {
+    if (path === "/blog" || path.indexOf("/blog/") === 0) return "blog";
     if (path === "/games/ranking.html") return "ranking";
     if (path === "/games.html" || path.indexOf("/games/") === 0) return "games";
     if (path.indexOf("/hardware-lab") === 0 || path.indexOf("/camera-test") === 0) return "hardware";
@@ -289,6 +291,11 @@
     }
     add("首页", "/", false);
     var pageTitle = (document.title || "页面").replace(/\s*[·|—]\s*毛毛.*$/, "").trim();
+    if (path === "/blog" || path.indexOf("/blog/") === 0) {
+      if (path === "/blog/" || path === "/blog") { add("博客", null, true); }
+      else { add("博客", "/blog/", false); add(pageTitle.slice(0, 40), null, true); }
+      return nav;
+    }
 
     if (path === "/games.html") add("游戏", null, true);
     else if (path === "/games/ranking.html") { add("游戏", "/games.html", false); add("排行榜", null, true); }
@@ -320,6 +327,7 @@
       "</div>" +
       "<div><h3>页面</h3><ul>" +
         '<li><a href="/">首页</a></li>' +
+        '<li><a href="/blog/">博客</a></li>' +
         '<li><a href="/games.html">游戏大厅</a></li>' +
         '<li><a href="/games/ranking.html">排行榜</a></li>' +
         '<li><a href="/hardware-lab/">硬件测试</a></li>' +
@@ -344,6 +352,21 @@
 
   /* ------------------------ 挂到页面 ------------------------ */
   document.body.insertBefore(header, document.body.firstChild);
+  // 2026-12-24：全站公告栏（配置在 site-config.js 的 window.SITE_ANNOUNCEMENT）；在主导航上方文档流，滚动后导航吸顶
+  (function () {
+    var a = window.SITE_ANNOUNCEMENT;
+    if (!a || a.enabled === false || !a.text) return;
+    if (a.pages === "home" && !(location.pathname === "/" || location.pathname === "/index.html")) return;
+    var key = "mm_ann_closed_" + String(a.id || "default");
+    try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
+    var bar = el("div", { class: "mm-announcement", role: "region", "aria-label": "站点公告" });
+    var txt = el("span", { class: "mm-announcement-text" });
+    if (a.link) { txt.textContent = a.text + " "; var link = el("a", { href: a.link, text: a.linkText || "查看详情" }); if (/^https?:/.test(a.link)) { link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); } txt.appendChild(link); } else txt.textContent = a.text;
+    var close = el("button", { type: "button", class: "mm-announcement-close", "aria-label": "关闭公告", text: "×" });
+    close.addEventListener("click", function () { bar.hidden = true; try { localStorage.setItem(key, "1"); } catch (e) {} });
+    bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(txt); bar.appendChild(close);
+    document.body.insertBefore(bar, header);
+  })();
   document.body.insertBefore(drawer, header.nextSibling);
   if (crumbs) document.body.insertBefore(crumbs, drawer.nextSibling);
 

@@ -16,6 +16,16 @@
    它同时负责给所有页面挂上「共享设计系统基础层」site-system.css（不改动旧页面
    原有功能，只统一 token、焦点态、减弱动效等基础体验）。
    ========================================================================== */
+// ===== 全站公告栏配置（只改这一处；enabled:false 或 text 为空则不显示）=====
+// id 改变后，之前点过关闭的人会重新看到公告；link/linkText 可选；pages: "all" 或 "home"。
+window.SITE_ANNOUNCEMENT = {
+  id: "blog-launch-20261224",
+  enabled: true,
+  text: "📢 博客开张：文章和感言都会发在这里",
+  link: "/blog/",
+  linkText: "读博客 →",
+  pages: "all"
+};
 (function () {
   "use strict";
 
