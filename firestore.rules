@@ -33,6 +33,39 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isOwner();
     }
+    // 2026-12-24 博客文章：公开只能读已发布；草稿只有站长读；所有写入仅站长
+    function postOk(d, slug) {
+      return d.keys().hasOnly(["title","slug","type","date","updated","tags","summary","cover","content","published","createdAt","updatedAt"])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
+        && d.slug is string && d.slug == slug && slug.matches("^[a-z0-9][a-z0-9-]{0,80}$")
+        && d.type in ["article","essay"]
+        && d.date is string && d.date.size() >= 10 && d.date.size() <= 30
+        && d.summary is string && d.summary.size() <= 300
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 200000
+        && d.published is bool
+        && d.tags is list && d.tags.size() <= 10
+        && d.createdAt is timestamp && d.updatedAt is timestamp;
+    }
+    match /blog_posts/{slug} {
+      allow read: if resource.data.published == true || isOwner();
+      allow create, update: if isOwner() && postOk(request.resource.data, slug);
+      allow delete: if isOwner();
+    }
+    // 2026-12-24 全站公告（单文档）：所有人可读，仅站长可写
+    function annOk(d) {
+      return d.keys().hasOnly(["enabled","id","text","link","linkText","pages","updatedAt"])
+        && d.enabled is bool
+        && d.id is string && d.id.size() >= 1 && d.id.size() <= 80
+        && d.text is string && d.text.size() <= 300
+        && d.pages in ["all","home"]
+        && (!("link" in d) || (d.link is string && (d.link.size() == 0 || (d.link.size() <= 500 && d.link.matches("^(https?://|/)")))))
+        && (!("linkText" in d) || (d.linkText is string && d.linkText.size() <= 40))
+        && d.updatedAt is timestamp;
+    }
+    match /site_announcement/current {
+      allow read: if true;
+      allow write: if isOwner() && annOk(request.resource.data);
+    }
     // 留言 / 用户 / TTS 词表 / 偏好等均由 maomao-admin-api（Admin SDK）访问，客户端默认拒绝
     // 如未来前端需要直读，请单独按最小字段与 isOwner() 放开，而不是恢复 allow read/write: if true
     match /{document=**} {

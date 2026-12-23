@@ -10,3 +10,11 @@
 8. 删除示例文章：删掉 `blog/posts/` 对应 md 后重新构建，脚本会自动清理带文章的旧生成目录（assets/posts/tests 不受影响）。
 9. 重新构建是幂等的：同一天连续构建不会重复写 sitemap；草稿只有在 `--drafts` 预览时才会生成，跑正常构建会把草稿产物清掉。
 10. 设计参考（只借鉴原则，未使用任何外部素材/字体）：Overreacted 的单列文章列表与短摘要、Josh W. Comeau 的代码块与社交分享细节、Paul Graham 的窄栏长文/克制排版、Maggie Appleton 的固定目录与说明性细节、astro-sage 类阅读型主题的 66–71 字符栏宽/粘性目录实践；本站落地为 17px 正文、约 1.9 行高、粘性目录、类型/标签筛选与紫色主题 token。
+
+
+## 在线编辑（2026-12-24 起）
+- 站长登录后点顶部/抽屉的「站长」进入 `/owner/`，可直接新建/编辑/发布/取消发布/删除文章，保存后公开博客列表（`/blog/`）即时读取更新；不用再运行本地构建。
+- 在线文章存 Firestore `blog_posts/{slug}`：标题、slug、类型、日期、标签、摘要、正文 Markdown、published、createdAt/updatedAt。动态文章链接 `/blog/post.html?slug=...`。
+- 本地 Markdown 构建脚本保留作旧文章备份/生成；`hello-blog` 等静态页继续可访问；公开列表会将静态旧文章和 Firestore 已发布文章合并（不重复）。动态文章目前是客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed；需要 SEO 的旧文章仍用本地 Markdown 构建。
+- 公告：`/owner/` 可编辑 `site_announcement/current`；站点外壳优先显示 Firestore 内容，404/读取失败时回退 `site-config.js` 静态配置。关闭记忆按公告 `id` 存 localStorage，改 id 会重新显示。
+- 权限：前端按站长 UID + emailVerified 显示编辑器，真正安全由 `firestore.rules` 的 `isOwner()` 强制（公开只读已发布文章/公告，写入仅站长）。规则发布与备份记录见 `docs/firestore-rules.md`。

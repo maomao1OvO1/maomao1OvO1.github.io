@@ -36,6 +36,7 @@
 
   // 抽屉里的补充入口（外链 + 内容角落）
   var EXTRA = [
+    { label: "站长入口", href: "/owner/" },
     { label: "视频作品", href: "/video.html" },
     { label: "太阳系 3D", href: "/solar-system/" },
     { label: "网页 TTS", href: "/tts-web/" },
@@ -123,6 +124,11 @@
     staticBack.classList.add("mm-back-home--in-header");
     actions.appendChild(staticBack);
   }
+
+  // 站长入口（所有外壳页面可见；移动端收进抽屉）
+  actions.appendChild(el("a", {
+    class: "mm-icon-btn mm-owner-link", href: "/owner/", "aria-label": "站长入口", title: "站长入口", text: "站长"
+  }));
 
   // GitHub 快捷入口（外链）
   actions.appendChild(el("a", {
@@ -352,9 +358,9 @@
 
   /* ------------------------ 挂到页面 ------------------------ */
   document.body.insertBefore(header, document.body.firstChild);
-  // 2026-12-24：全站公告栏（配置在 site-config.js 的 window.SITE_ANNOUNCEMENT）；在主导航上方文档流，滚动后导航吸顶
+  // 2026-12-24：全站公告栏。优先读 Firestore site_announcement/current（公开读），失败/未配置回退 site-config.js
   (function () {
-    var a = window.SITE_ANNOUNCEMENT;
+    function show(a) {
     if (!a || a.enabled === false || !a.text) return;
     if (a.pages === "home" && !(location.pathname === "/" || location.pathname === "/index.html")) return;
     var key = "mm_ann_closed_" + String(a.id || "default");
@@ -365,7 +371,27 @@
     var close = el("button", { type: "button", class: "mm-announcement-close", "aria-label": "关闭公告", text: "×" });
     close.addEventListener("click", function () { bar.hidden = true; try { localStorage.setItem(key, "1"); } catch (e) {} });
     bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(txt); bar.appendChild(close);
-    document.body.insertBefore(bar, header);
+    // 放在 header 后面：无论静态配置还是 Firestore 异步返回，位置都在导航下方（不吸顶）
+    document.body.insertBefore(bar, header.nextSibling);
+    }
+    var fallback = window.SITE_ANNOUNCEMENT;
+    // 公开的 Firebase Web API Key（与 firebase-config.js 相同，仅用于公开读 Firestore；不是密钥）
+    var FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
+    fetch("https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents/site_announcement/current?key=" + FS_KEY, { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("no announcement"); return r.json(); })
+      .then(function (doc) {
+        var f = doc.fields || {};
+        var a = {
+          enabled: f.enabled && f.enabled.booleanValue === true,
+          id: f.id && f.id.stringValue,
+          text: f.text && f.text.stringValue,
+          link: f.link && f.link.stringValue,
+          linkText: f.linkText && f.linkText.stringValue,
+          pages: f.pages && f.pages.stringValue
+        };
+        show(a);
+      })
+      .catch(function () { show(fallback); });
   })();
   document.body.insertBefore(drawer, header.nextSibling);
   if (crumbs) document.body.insertBefore(crumbs, drawer.nextSibling);

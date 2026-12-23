@@ -71,20 +71,20 @@ const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page"
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#7C5CBF"><link rel="icon" type="image/png" href="/icon.png">
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=6"></script>
-<link rel="stylesheet" href="/site-system.css?v=13"><link rel="stylesheet" href="/site-pages.css?v=14"><link rel="stylesheet" href="/blog/blog.css?v=2">
+<link rel="stylesheet" href="/site-system.css?v=14"><link rel="stylesheet" href="/site-pages.css?v=14"><link rel="stylesheet" href="/blog/blog.css?v=3">
 ${extraHead}</head><body class="mm-page ${bodyClass}">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 `;
-const shells = '<script src="/site-shell.js?v=10" defer></script></body></html>';
+const shells = '<script src="/site-shell.js?v=11" defer></script></body></html>';
 function pageList(posts) {
-  const cards = posts.map(p => `<article class="blog-card" data-type="${attr(p.type)}" data-tags="${attr(p.tags.join("|"))}">
+  const cards = posts.map(p => `<article class="blog-card" data-type="${attr(p.type)}" data-tags="${attr(p.tags.join("|"))}" data-slug="${attr(p.slug)}">
     <div class="blog-meta"><time datetime="${attr(p.date)}">${esc(p.date)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span>约 ${esc(p.minutes)} 分钟</span></div>
     <h2><a href="/blog/${esc(p.slug)}/">${esc(p.title)}</a></h2><p>${esc(p.summary)}</p>
     <div class="blog-tags">${p.tags.map(t => `<span>#${esc(t)}</span>`).join("")}</div></article>`).join("\n");
   const body = `<main class="mm-main"><div class="mm-container blog-wrap"><header class="blog-head"><p class="mm-eyebrow">BLOG</p><h1>博客</h1><p class="blog-sub">写代码、记想法，也写一点不想忘的感言。</p>
   <div class="blog-top"><div class="blog-filters" role="group" aria-label="筛选"><button type="button" class="is-active" data-filter="all">全部</button><button type="button" data-filter="article">文章</button><button type="button" data-filter="essay">感言</button><label class="blog-tag-label">标签 <select id="blogTagFilter" class="blog-tag-select"><option value="all">全部标签</option>${Array.from(new Set(posts.flatMap(p => p.tags))).map(t => `<option value="${attr(t)}">#${esc(t)}</option>`).join("")}</select></label></div><a class="blog-rss" href="/blog/feed.xml">RSS 订阅</a></div></header>
-  <div id="blogList">${cards || '<p class="blog-empty">这里还没有公开的文章，先去看看别的吧。</p>'}</div><p id="blogFilterMsg" class="blog-empty" role="status" hidden>没有符合筛选的内容。</p></div></main>`;
-  return LEAD("博客 · 毛毛的网站", "毛毛的博客：技术文章、读书笔记与生活感言。", SITE + "/blog/") + body + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=2" defer></script>' + shells;
+  <div id="blogList">${cards || ''}</div><div id="blogDynamic"></div><p id="blogEmpty" class="blog-empty"${cards ? ' hidden' : ''}>这里还没有公开的文章，先去看看别的吧。</p><p id="blogFilterMsg" class="blog-empty" role="status" hidden>没有符合筛选的内容。</p></div></main>`;
+  return LEAD("博客 · 毛毛的网站", "毛毛的博客：技术文章、读书笔记与生活感言。", SITE + "/blog/") + body + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=2" defer></script><script src="/firebase-config.js?v=2" defer></script><script src="/blog/dynamic.js?v=1" defer></script>' + shells;
 }
 const posts = fs.readdirSync(POSTS).filter(f => f.endsWith(".md")).map(f => {
   const { data, body } = parseFront(fs.readFileSync(path.join(POSTS, f), "utf8"));
@@ -113,7 +113,7 @@ for (const p of posts) {
   const body = `<main class="mm-main"><div class="mm-container blog-wrap blog-article-wrap"><p class="blog-crumb"><a href="/blog/">← 返回博客</a><button type="button" id="copyLink" class="blog-copy">复制链接</button></p>
   <div class="blog-progress" aria-hidden="true"><span id="blogProgress"></span></div>
   <div class="blog-layout"><article class="blog-article"><header class="blog-article-head"><div class="blog-meta"><time datetime="${attr(p.date)}">${esc(p.date)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span>约 ${esc(p.minutes)} 分钟阅读</span></div><h1>${esc(p.title)}</h1>${p.summary ? `<p class="blog-lead">${esc(p.summary)}</p>` : ""}<div class="blog-tags">${p.tags.map(t => `<span>#${esc(t)}</span>`).join("")}</div></header>${p.cover ? `<img class="blog-cover" src="${attr(p.cover)}" alt="" loading="lazy">` : ""}<div class="blog-content">${p.html}</div>
-  <footer class="blog-foot"><p>作者：毛毛 · ${p.type === "essay" ? "感言" : "文章"}${p.updated ? ` · 更新于 ${esc(p.updated)}` : ""}</p><div class="blog-nav">${prev ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(prev.slug)}/">← ${esc(prev.title)}</a>` : ""}${next ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(next.slug)}/">${esc(next.title)} →</a>` : ""}</div></footer></article>${toc}</div></div></main><script type="application/ld+json">${jsonld.replace(/</g, "\u003c")}</script>` + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=2" defer></script>' + shells;
+  <footer class="blog-foot"><p>作者：毛毛 · ${p.type === "essay" ? "感言" : "文章"}${p.updated ? ` · 更新于 ${esc(p.updated)}` : ""}</p><div class="blog-nav">${prev ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(prev.slug)}/">← ${esc(prev.title)}</a>` : ""}${next ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(next.slug)}/">${esc(next.title)} →</a>` : ""}</div></footer></article>${toc}</div></div></main><script type="application/ld+json">${jsonld.replace(/</g, "\u003c")}</script>` + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=2" defer></script><script src="/firebase-config.js?v=2" defer></script><script src="/blog/dynamic.js?v=1" defer></script>' + shells;
   fs.writeFileSync(path.join(dir, "index.html"), LEAD(p.title + " · 博客 · 毛毛的网站", p.summary, SITE + "/blog/" + p.slug + "/", '<meta name="author" content="毛毛">') + body);
 }
 const feedItems = posts.map(p => `<item><title>${esc(p.title)}</title><link>${SITE}/blog/${esc(p.slug)}/</link><guid isPermaLink="true">${SITE}/blog/${esc(p.slug)}/</guid><pubDate>${new Date(p.date).toUTCString()}</pubDate><description>${esc(p.summary)}</description></item>`).join("");

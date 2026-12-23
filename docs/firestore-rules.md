@@ -14,3 +14,11 @@
 - 站长身份：已将占位替换为站长 Firebase UID（不写邮箱）。
 - 回滚方式：使用备份文件里的旧 rulesetName 重新创建/更新 release，或在 Firebase 控制台 Rules 历史恢复。
 - **未运行 emulator 规则单测**（本机无 firebase-tools/JDK）；发布后已做公开只读接口验证；公开写分数仍无法彻底防作弊，需 App Check/服务端计分。
+
+
+## 博客/公告规则（2026-12-24）
+- 已追加并发布 `blog_posts/{slug}`：公开读仅 `published == true`（草稿仅站长可读）；create/update/delete 仅站长；更新会校验字段白名单、标题/摘要/正文长度、type、tags 数量、日期、published 布尔、slug 格式、createdAt/updatedAt timestamp。
+- 已发布 `site_announcement/current`：公开读、仅站长写；校验 enabled/id/text/link/linkText/pages/updatedAt。
+- 最新备份：`/storage/emulated/0/dsh/_diag/firestore_rules_backup_1798051882827.json`；最新 ruleset：`projects/maomao-3c9ef/rulesets/422c578c-9bd8-4068-9d49-4adaa9902eea`（release 回读确认）。
+- 线上只读验证：公开 `runQuery`（where published == true）200、未登录 `site_announcement/current` 404（可读但尚未创建）、未登录创建/删除 blog_posts 返回 403；**未跑 emulator 单测，未用站长真实 token 做线上写入回归**；站长在线保存/取消发布/删除需登录后实测。
+- 注意：`blog_posts` 公开列表查询不要再加 `orderBy("date")`，否则 Firestore 需要复合索引（实测 400 提示需 index）；当前前端 `blog/dynamic.js` 只带 `where published == true + limit`，客户端再按 date 排序。站长管理列表只有 orderBy(updatedAt) 无 where，无需复合索引。
