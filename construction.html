@@ -20,16 +20,12 @@
 <link rel="apple-touch-icon" href="/icon.png">
 <title>网站施工中 · 毛毛的网站</title>
 <link rel="stylesheet" href="/site-system.css?v=12">
-<link rel="stylesheet" href="/site-pages.css?v=13">
+<link rel="stylesheet" href="/site-pages.css?v=14">
 <meta name="description" content="网站施工中 · 毛毛的网站 —— 毛毛的网站">
 </head>
 
 <body class="mm-page mm-construction-page">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
-<!-- 2026-12-24 暂停施工：这个叠加层存在时，下方原施工排版会被 site-pages.css 的
-     `#mmDormant + .mm-construction { display:none }` 隐藏（DOM/CSS/JS 全部保留，未删除）。
-     以后要恢复施工界面：只删掉下面这一个 <div id="mmDormant"> 元素（连同注释）即可，无需改其它代码。 -->
-<div class="mm-dormant" id="mmDormant" role="status" aria-label="站点状态">暂未施工</div>
 <main class="mm-construction">
   <div class="mm-construction-card">
     <div class="mm-tape" aria-hidden="true"></div>
@@ -37,6 +33,12 @@
       <p class="mm-chip mm-chip--warn">🛠️ 施工中</p>
       <h1>网站正在施工</h1>
       <p class="mm-lead">网站正在进行维护与改造，暂时无法访问原有内容，施工完成后会恢复访问。</p>
+
+      <!-- 施工进度条：原内容保留在遮盖层下面（80% 为当时设定的进度） -->
+      <div class="mm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80" aria-valuetext="80%" aria-label="施工进度">
+        <div class="mm-progress-head"><span>施工进度</span><strong>80%</strong></div>
+        <div class="mm-progress-track"><span class="mm-progress-fill" style="width:80%"></span></div>
+      </div>
 
       <dl class="mm-construction-meta">
         <div>
@@ -56,6 +58,11 @@
 
       <p class="mm-construction-foot"><strong>感谢等待。</strong>施工结束后刷新本页即可恢复访问。</p>
     </div>
+
+    <!-- 2026-12-24「暂未施工」遮盖层：绝对定位盖住整张施工卡片，下面所有原内容（徽章/标题/说明/进度条/
+         开始时间/已施工计时/感谢等待）都仍在 DOM 里。以后恢复施工界面：只删掉下面这一个 <div id="mmDormant">
+         元素即可；页面脚本会自动移除原内容的 aria-hidden / inert，无需改别的代码。 -->
+    <div class="mm-dormant" id="mmDormant" role="status" aria-label="施工状态">暂未施工</div>
   </div>
   <p class="mm-construction-brand">毛毛的网站 · 自己写、自己托管</p>
 </main>
@@ -86,6 +93,27 @@
     }
     tick();
     setInterval(tick, 1000);
+  })();
+</script>
+<script>
+  // 遮盖层存在时，让键盘/读屏器跳过被遮住的原施工内容；删掉 #mmDormant 后自动恢复无障碍状态。
+  (function () {
+    var card = document.querySelector(".mm-construction-card");
+    if (!card) return;
+    function syncAccessibility() {
+      var on = !!document.getElementById("mmDormant");
+      var inner = card.querySelector(".mm-construction-inner");
+      if (!inner) return;
+      if (on) {
+        inner.setAttribute("aria-hidden", "true");
+        inner.setAttribute("inert", "");
+      } else {
+        inner.removeAttribute("aria-hidden");
+        inner.removeAttribute("inert");
+      }
+    }
+    new MutationObserver(syncAccessibility).observe(card, { childList: true });
+    syncAccessibility();
   })();
 </script>
 </body>
