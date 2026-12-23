@@ -30,6 +30,9 @@
 // Firebase Auth 实例引用：由 initFirebase() 成功初始化后赋值；未初始化时各处会判定为空
 let auth = null;
 
+// 站长 UID（与 site-config.js 的 SITE_OWNER_UID、firestore.rules 的 isOwner 保持一致）
+const OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
+
 // 功能：判断 Firebase 配置是否真正填写好（不是模板占位符）
 // 参数：无
 // 返回：true=可初始化 Firebase；false=还没配置（引导用户先去 firebase-config.js 填）
@@ -344,30 +347,23 @@ function showUserBox(name, photo, user){
     const btn = document.getElementById("accountBtn");
     if(!btn) return;
     btn.style.display = "inline-flex";
+    btn.setAttribute("aria-label", "账号菜单：" + (name || "游客"));
     const n = document.getElementById("accName");
     if(n){
         n.textContent = name;
-        // 金色用户名：仅«毛毛»账号生效（名字/邮箱匹配；其他访客名字保持原样）
+        // 金色用户名仅作视觉装饰：只按显示名称判断；真正的站长工具入口按 UID + 邮箱验证判断
         const isMaoMao = /毛毛/i.test(String(name || ""))
-            || /maomao1ovo1/i.test(String(name || ""));   // 邮箱判定已移除（源码零邮箱）；装饰性特权，真鉴权在 admin-api 服务端
+            || /maomao1ovo1/i.test(String(name || ""));
         if(isMaoMao){
             n.classList.add("gold-name");
-            const role = document.getElementById("accRole");
-            if(role) role.style.display = "inline";
-            const ua = document.getElementById("userAdminWrap");
-            if(ua) ua.style.display = "block";
-            const devsub = document.getElementById("devSubMenu");
-            if(devsub) devsub.style.display = "none";   // 默认收起，点「开发者 ▾」展开（仅站长）
         }else{
             n.classList.remove("gold-name");
-            const role = document.getElementById("accRole");
-            if(role) role.style.display = "none";
-            const ua = document.getElementById("userAdminWrap");
-            if(ua) ua.style.display = "none";
-            const devsub = document.getElementById("devSubMenu");
-            if(devsub) devsub.style.display = "none";
         }
     }
+    // 站长中心入口：仅当当前用户就是站长 UID 且邮箱已验证时显示
+    const isOwnerNow = !!(user && user.uid === OWNER_UID && user.emailVerified === true);
+    const ownerSec = document.getElementById("accOwnerSection");
+    if(ownerSec) ownerSec.style.display = isOwnerNow ? "block" : "none";
     const img = document.getElementById("accPhoto");
     if(img){
         img.classList.remove("avatar-default");
@@ -391,6 +387,8 @@ function toggleAccountMenu(event){
     if(!m) return;
     const show = m.style.display !== "block";
     m.style.display = show ? "block" : "none";
+    const ab = document.getElementById("accountBtn");
+    if(ab) ab.setAttribute("aria-expanded", show ? "true" : "false");
     // 菜单打开时收起账号卡片（从大变小+淡出），关闭时恢复（从小变大+淡入）
     const btn = document.getElementById("accountBtn");
     if(btn) btn.classList.toggle("card-hide", show);
@@ -405,6 +403,8 @@ function toggleAccountMenu(event){
 function hideAccountMenu(){
     const m = document.getElementById("accountMenu");
     if(m) m.style.display = "none";
+    const ab = document.getElementById("accountBtn");
+    if(ab) ab.setAttribute("aria-expanded", "false");
     // 关闭菜单时恢复账号卡片显示（从小变大+淡入）
     const btn = document.getElementById("accountBtn");
     if(btn) btn.classList.remove("card-hide");
@@ -436,6 +436,10 @@ function updateAccountMenu(user){
     const emEl = document.getElementById("menuEmail");
     const photoEl = document.getElementById("menuPhoto");
     const list = document.getElementById("bindList");
+    const ownerSec = document.getElementById("accOwnerSection");
+    if(ownerSec) ownerSec.style.display = (user && user.uid === OWNER_UID && user.emailVerified === true) ? "block" : "none";
+    var bottomButtons = document.querySelector("#accountMenu .acc-btns");
+    if(bottomButtons && bottomButtons.parentElement) bottomButtons.parentElement.style.display = user ? "block" : "none";
     if(!user){
         if(nameEl) nameEl.textContent = "游客";
         if(emEl) emEl.textContent = "未登录";
@@ -694,6 +698,12 @@ function togglePassEye(inputId, btn){
 }
 
 // 点击菜单外关闭
+document.addEventListener("keydown", function(e){
+    if(e.key === "Escape"){
+        const m = document.getElementById("accountMenu");
+        if(m && m.style.display === "block") hideAccountMenu();
+    }
+});
 document.addEventListener("click", function(e){
     const m = document.getElementById("accountMenu");
     const b = document.getElementById("accountBtn");

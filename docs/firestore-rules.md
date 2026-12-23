@@ -22,3 +22,9 @@
 - 最新备份：`/storage/emulated/0/dsh/_diag/firestore_rules_backup_1798051882827.json`；最新 ruleset：`projects/maomao-3c9ef/rulesets/422c578c-9bd8-4068-9d49-4adaa9902eea`（release 回读确认）。
 - 线上只读验证：公开 `runQuery`（where published == true）200、未登录 `site_announcement/current` 404（可读但尚未创建）、未登录创建/删除 blog_posts 返回 403；**未跑 emulator 单测，未用站长真实 token 做线上写入回归**；站长在线保存/取消发布/删除需登录后实测。
 - 注意：`blog_posts` 公开列表查询不要再加 `orderBy("date")`，否则 Firestore 需要复合索引（实测 400 提示需 index）；当前前端 `blog/dynamic.js` 只带 `where published == true + limit`，客户端再按 date 排序。站长管理列表只有 orderBy(updatedAt) 无 where，无需复合索引。
+
+
+## 2026-12-24 站长中心 UX 重做（本轮未改规则）
+- 本轮只重做了 `/owner/` 前端与首页账号/hero，**没有修改 Firestore 规则**；仍沿用 `isOwner()`（站长 UID + emailVerified）以及已发布的 `blog_posts` / `site_announcement` 规则。
+- 线上验证：站长在 `/owner/` 用自定义登录令牌完成新建→保存草稿→发布→编辑/取消发布→删除（临时测试文章已删除）；草稿未登录读取 403、发布后公开读取 200；公告读取/重置/原样保存成功（未修改线上公告内容）。
+- 未验证：普通登录用户（非站长）真实账号的只读界面（Firebase Auth 只有站长账号，匿名登录被关闭）；emulator 规则单测仍未跑。

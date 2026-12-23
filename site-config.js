@@ -18,6 +18,9 @@
    ========================================================================== */
 // ===== 全站公告栏配置（只改这一处；enabled:false 或 text 为空则不显示）=====
 // id 改变后，之前点过关闭的人会重新看到公告；link/linkText 可选；pages: "all" 或 "home"。
+// 站长 Firebase Auth UID（用于前端入口显示判断；真正权限在 firestore.rules 的 isOwner() 强制）
+window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
+
 window.SITE_ANNOUNCEMENT = {
   id: "blog-launch-20261224",
   enabled: true,

@@ -1,53 +1,286 @@
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=2"></script><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex, nofollow"><title>站长编辑 · 毛毛的网站</title><link rel="icon" href="/icon.png"><script defer src="/gate.js?v=6"></script><link rel="stylesheet" href="/site-system.css?v=15"><link rel="stylesheet" href="/site-pages.css?v=14"><style>:root{--owner-gap:14px}.owner-wrap{padding:28px 0 60px}.owner-panel{display:none;border:1px solid var(--mm-line);border-radius:var(--mm-radius-md);padding:18px;margin:14px 0;background:var(--mm-surface);}.owner-panel.show{display:block}.owner-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.owner-field{display:flex;flex-direction:column;gap:4px;margin:8px 0;width:100%}.owner-field input,.owner-field textarea,.owner-field select{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--mm-line-strong);border-radius:8px;background:var(--mm-surface-solid);color:var(--mm-ink);font:inherit}.owner-field textarea{min-height:120px}.owner-list button{display:block;width:100%;text-align:left;margin:6px 0;padding:10px;min-height:44px;border:1px solid var(--mm-line-strong);border-radius:8px;background:var(--mm-surface-solid);color:var(--mm-ink);cursor:pointer}.owner-msg{color:var(--mm-muted);min-height:1.5em}.owner-ok{color:var(--mm-ok)}.owner-err{color:var(--mm-danger)}.owner-actions{display:flex;gap:8px;flex-wrap:wrap}.owner-check{display:flex;align-items:center;gap:8px;min-height:44px}</style></head><body class="mm-page"><a class="mm-back-home" href="/"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a><main class="mm-main"><div class="mm-container owner-wrap"><h1>站长编辑</h1><p id="who" class="owner-msg">正在检查登录状态…</p>
-<div id="loginPanel" class="owner-panel"><h2>登录站长账号</h2><p class="owner-msg">只有站长账号可以编辑；其他账号只能阅读。</p><div class="owner-row"><button id="googleLogin" class="mm-btn">Google 登录</button><button id="githubLogin" class="mm-btn mm-btn--ghost">GitHub 登录</button></div><div class="owner-field"><label for="email">邮箱</label><input id="email" type="email" autocomplete="username"></div><div class="owner-field"><label for="pass">密码</label><input id="pass" type="password" autocomplete="current-password"></div><div class="owner-row"><button id="emailLogin" class="mm-btn">邮箱登录</button><button id="logout" class="mm-btn mm-btn--ghost">退出登录</button></div><p id="loginMsg" class="owner-msg" role="status"></p></div>
-<div id="readonlyPanel" class="owner-panel"><h2>当前账号无编辑权限</h2><p>当前登录的不是站长账号，只能阅读。<a href="/blog/">返回博客</a></p><button id="logout2" class="mm-btn mm-btn--ghost">退出登录</button></div>
-<div id="editor" class="owner-panel"><h2>博客文章</h2><div class="owner-row"><button id="newPost" class="mm-btn">新建文章</button><span id="postMsg" class="owner-msg" role="status"></span></div><div id="postList" class="owner-list"></div>
-<div id="postForm"><h3 id="formTitle">编辑文章</h3><div class="owner-field"><label for="pTitle">标题</label><input id="pTitle"></div><div class="owner-field"><label for="pSlug">Slug（小写字母数字连字符，≤81）</label><input id="pSlug" placeholder="my-first-post"></div><div class="owner-row"><div class="owner-field"><label for="pType">类型</label><select id="pType"><option value="article">文章</option><option value="essay">感言</option></select></div><div class="owner-field"><label for="pDate">日期 YYYY-MM-DD</label><input id="pDate" type="date"></div></div><div class="owner-field"><label for="pTags">标签（逗号分隔，最多10个）</label><input id="pTags"></div><div class="owner-field"><label for="pSummary">摘要</label><textarea id="pSummary" style="min-height:60px"></textarea></div><div class="owner-field"><label for="pContent">正文 Markdown</label><textarea id="pContent" style="min-height:280px;font-family:var(--mm-mono)"></textarea></div><div class="owner-actions"><button id="saveDraft" class="mm-btn mm-btn--ghost">保存草稿</button><button id="savePublish" class="mm-btn">发布</button><button id="deletePost" class="mm-btn mm-btn--ghost">删除</button></div><p id="formMsg" class="owner-msg" role="status"></p></div></div>
-<div id="annEditor" class="owner-panel"><h2>全站公告</h2><p class="owner-msg">优先显示这里的配置；保存后刷新站点即可看到。留空 text 或关闭 enabled 则不显示。</p><div class="owner-field"><label for="aText">公告文字</label><input id="aText"></div><div class="owner-row"><div class="owner-field"><label for="aLink">链接（可选，站内 / 或 http(s)）</label><input id="aLink"></div><div class="owner-field"><label for="aLinkText">链接文字</label><input id="aLinkText"></div></div><div class="owner-row"><div class="owner-field"><label for="aId">公告 ID（改它可让关闭过的人重新看到）</label><input id="aId"></div><div class="owner-field"><label for="aPages">显示范围</label><select id="aPages"><option value="all">全站</option><option value="home">仅首页</option></select></div></div><label class="owner-check"><input id="aEnabled" type="checkbox"> 启用公告</label><div class="owner-actions"><button id="saveAnn" class="mm-btn">保存公告</button></div><p id="annMsg" class="owner-msg" role="status"></p></div></div></main>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script><script src="/firebase-config.js?v=2"></script>
-<script>
-// 站长编辑页逻辑：Firebase Auth 登录 → 校验站长 UID → 编辑 Firestore blog_posts / site_announcement/current。
-// 前端只做显示控制，真正权限由 firestore.rules 的 isOwner() 强制。
-(function(){
-  var OWNER_UID="33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
-  if(!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
-  var auth=firebase.auth(), db=firebase.firestore();
-  var $=function(id){return document.getElementById(id)};
-  var current=null;
-  function msg(el,t,cls){el.textContent=t||"";el.className="owner-msg"+(cls?" "+cls:"")}
-  function show(id,on){$(id).classList.toggle("show",!!on)}
-  auth.onAuthStateChanged(function(u){
-    current=u;
-    if(!u){$("who").textContent="未登录";show("loginPanel",true);show("readonlyPanel",false);show("editor",false);show("annEditor",false);return;}
-    show("loginPanel",false);
-    var ok=u.uid===OWNER_UID && u.emailVerified===true;
-    $("who").textContent="当前账号："+(u.email||u.displayName||"已登录")+(ok?"（站长）":"（非站长，只读）");
-    show("readonlyPanel",!ok);show("editor",ok);show("annEditor",ok);
-    if(ok){loadPosts();loadAnn();}
-  });
-  function loginGoogle(){auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(function(e){msg($("loginMsg"),"登录失败："+e.message,"owner-err")})}
-  function loginGithub(){auth.signInWithPopup(new firebase.auth.GithubAuthProvider()).catch(function(e){msg($("loginMsg"),"登录失败："+e.message,"owner-err")})}
-  function loginEmail(){var e=$("email").value.trim(),p=$("pass").value;auth.signInWithEmailAndPassword(e,p).catch(function(err){msg($("loginMsg"),err.code==="auth/wrong-password"?"密码不正确":"登录失败："+err.message,"owner-err")})}
-  $("googleLogin").onclick=loginGoogle;$("githubLogin").onclick=loginGithub;$("emailLogin").onclick=loginEmail;
-  function logout(){auth.signOut()}$("logout").onclick=logout;$("logout2").onclick=logout;
-  var editing=null;
-  function loadPosts(){db.collection("blog_posts").orderBy("updatedAt","desc").get().then(function(s){var box=$("postList");box.innerHTML="";if(s.empty){box.textContent="还没有文章，点“新建文章”开始。";return;}s.forEach(function(d){var p=d.data(),b=document.createElement("button");b.type="button";b.textContent=(p.published?"[已发布] ":"[草稿] ")+p.title+" · "+p.slug;b.onclick=function(){editPost(d.id,p)};box.appendChild(b);});}).catch(function(e){msg($("postMsg"),"读取失败："+e.message,"owner-err")})}
-  function editPost(id,p){editing=id;$("pSlug").disabled=true;$("formTitle").textContent="编辑文章";$("pTitle").value=p.title||"";$("pSlug").value=p.slug||id;$("pType").value=p.type||"article";$("pDate").value=p.date||new Date().toISOString().slice(0,10);$("pTags").value=(p.tags||[]).join(", ");$("pSummary").value=p.summary||"";$("pContent").value=p.content||"";msg($("formMsg"),"")}
-  function resetForm(){editing=null;$("pSlug").disabled=false;$("formTitle").textContent="新建文章";["pTitle","pSlug","pTags","pSummary","pContent"].forEach(function(k){$(k).value=""});$("pType").value="article";$("pDate").value=new Date().toISOString().slice(0,10);msg($("formMsg"),"")}
-  $("newPost").onclick=resetForm;
-  function savePost(published){
-    var slug=$("pSlug").value.trim(),title=$("pTitle").value.trim(),content=$("pContent").value;
-    if(!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)){msg($("formMsg"),"Slug 只能用小写字母/数字/连字符，最长81字符","owner-err");return;}
-    if(!title||!content){msg($("formMsg"),"标题和正文不能为空","owner-err");return;}
-    var tags=$("pTags").value.split(/[,，\s]+/).map(function(x){return x.trim()}).filter(Boolean).slice(0,10);
-    var data={title:title,slug:slug,type:$("pType").value,date:$("pDate").value||new Date().toISOString().slice(0,10),tags:tags,summary:$("pSummary").value.trim(),content:content,published:!!published,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
-    if(!editing) data.createdAt=firebase.firestore.FieldValue.serverTimestamp();
-    editing=editing||slug; msg($("formMsg"),"保存中…");
-    db.collection("blog_posts").doc(slug).set(data,{merge:true}).then(function(){msg($("formMsg"),published?"已发布":"已存草稿","owner-ok");loadPosts()}).catch(function(e){msg($("formMsg"),"保存失败："+e.message,"owner-err")});
-  }
-  $("saveDraft").onclick=function(){savePost(false)};$("savePublish").onclick=function(){savePost(true)};
-  $("deletePost").onclick=function(){if(!editing)return;if(!confirm("确定删除这篇文章？不可撤销。"))return;db.collection("blog_posts").doc(editing).delete().then(function(){msg($("formMsg"),"已删除","owner-ok");resetForm();loadPosts()}).catch(function(e){msg($("formMsg"),"删除失败："+e.message,"owner-err")})};
-  function loadAnn(){db.collection("site_announcement").doc("current").get().then(function(d){if(!d.exists)return;var a=d.data();$("aText").value=a.text||"";$("aLink").value=a.link||"";$("aLinkText").value=a.linkText||"";$("aId").value=a.id||"";$("aPages").value=a.pages||"all";$("aEnabled").checked=!!a.enabled;}).catch(function(){})}
-  $("saveAnn").onclick=function(){var text=$("aText").value.trim(),link=$("aLink").value.trim();if(text.length>300){msg($("annMsg"),"文字最多300字","owner-err");return;}if(link&&!/^(https?:\/\/|\/)/.test(link)){msg($("annMsg"),"链接只能是站内 / 或 http(s)://","owner-err");return;}msg($("annMsg"),"保存中…");db.collection("site_announcement").doc("current").set({enabled:$("aEnabled").checked,id:($("aId").value.trim()||"ann-"+Date.now()),text:text,link:link,linkText:$("aLinkText").value.trim(),pages:$("aPages").value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()}).then(function(){msg($("annMsg"),"公告已保存","owner-ok")}).catch(function(e){msg($("annMsg"),"保存失败："+e.message,"owner-err")})};
-})();
-</script></body></html>
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <script src="/site-config.js?v=3"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="毛毛的网站站长中心（仅站长可编辑）">
+  <meta name="theme-color" content="#7C5CBF">
+  <title>站长中心 · 毛毛的网站</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/site-system.css?v=15">
+  <link rel="stylesheet" href="/site-pages.css?v=15">
+  <link rel="stylesheet" href="/blog/blog.css?v=3">
+  <link rel="stylesheet" href="/owner/owner.css?v=1">
+  <script defer src="/gate.js?v=6"></script>
+</head>
+<body class="mm-page mm-owner-page">
+  <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+
+  <main id="main" class="mm-main">
+    <div class="mm-container owner-shell">
+      <header class="owner-head">
+        <p class="mm-eyebrow">OWNER · 站长中心</p>
+        <h1>站长中心</h1>
+        <p class="owner-sub">只在这里做三件事：写文章、改公告、打开其他站长工具。站内其他页面仍然只读。</p>
+      </header>
+
+      <!-- 状态一：正在确认 Firebase 登录状态 -->
+      <section class="owner-card owner-state" id="ownerLoading" aria-live="polite">
+        <p>正在确认登录状态…</p>
+      </section>
+
+      <!-- 状态二：未登录（只显示登录方式，不显示退出登录） -->
+      <section class="owner-card owner-login" id="ownerLogin" hidden>
+        <h2>登录站长账号</h2>
+        <p class="owner-note">只有站长账号能编辑文章和公告；其他账号登录后只能阅读。使用你平时登录本站的同一个账号。</p>
+        <div class="owner-login-buttons">
+          <button type="button" class="mm-btn" id="ownerGoogle">使用 Google 登录</button>
+          <button type="button" class="mm-btn mm-btn--ghost" id="ownerGithub">使用 GitHub 登录</button>
+        </div>
+        <div class="owner-divider"><span>或者用邮箱</span></div>
+        <form class="owner-login-form" id="ownerEmailForm" novalidate>
+          <div class="owner-field">
+            <label for="ownerEmail">邮箱</label>
+            <input id="ownerEmail" type="email" autocomplete="username" placeholder="name@example.com" required>
+          </div>
+          <div class="owner-field">
+            <label for="ownerPass">密码</label>
+            <input id="ownerPass" type="password" autocomplete="current-password" required>
+          </div>
+          <button type="submit" class="mm-btn owner-login-submit" id="ownerEmailBtn">用邮箱登录</button>
+        </form>
+        <p class="owner-msg owner-msg--error" id="loginMsg" role="status" aria-live="polite"></p>
+        <p class="owner-back-links"><a href="/blog/">← 返回博客</a><a href="/">返回首页</a></p>
+      </section>
+
+      <!-- 状态三：已登录但不是站长（只读提示，没有任何表单） -->
+      <section class="owner-card owner-readonly" id="ownerReadonly" hidden>
+        <h2>当前账号不是站长</h2>
+        <p class="owner-note" id="readonlyWho"></p>
+        <p class="owner-note">你现在只能阅读博客和公告，不能编辑或删除内容。如果想编辑，请退出后换站长账号登录。</p>
+        <div class="owner-actions">
+          <a class="mm-btn" href="/blog/">去读博客</a>
+          <a class="mm-btn mm-btn--ghost" href="/">返回首页</a>
+          <button type="button" class="mm-btn mm-btn--ghost" id="readonlyLogout">退出当前账号</button>
+        </div>
+      </section>
+
+      <!-- 状态四：站长工作台 -->
+      <section id="ownerWork" hidden>
+        <div class="owner-identity">
+          <div>
+            <p class="owner-who" id="workWho"></p>
+            <p class="owner-who-sub" id="workWhoSub"></p>
+          </div>
+          <div class="owner-identity-actions">
+            <a class="owner-btn owner-btn--small" href="/blog/">查看博客 ↗</a>
+            <button type="button" class="owner-btn owner-btn--small" id="workLogout">退出登录</button>
+          </div>
+        </div>
+
+        <!-- 工作台分段：文章 / 公告 / 其他工具 -->
+        <nav class="owner-tabs" role="tablist" aria-label="站长工作台">
+          <button type="button" class="owner-tab" id="tabBtnPosts" role="tab" aria-selected="true" aria-controls="tabPosts">文章</button>
+          <button type="button" class="owner-tab" id="tabBtnAnn" role="tab" aria-selected="false" aria-controls="tabAnn">公告</button>
+          <button type="button" class="owner-tab" id="tabBtnTools" role="tab" aria-selected="false" aria-controls="tabTools">其他工具</button>
+        </nav>
+
+        <!-- ============ 文章 ============ -->
+        <section id="tabPosts" role="tabpanel" aria-labelledby="tabBtnPosts" class="owner-panel">
+          <div id="postListView">
+            <div class="owner-section-head">
+              <div>
+                <h2>文章管理</h2>
+                <p class="owner-note">草稿不会出现在公开博客里；发布后刷新博客就能看到。</p>
+              </div>
+              <button type="button" class="mm-btn" id="newPostBtn">＋ 新建文章</button>
+            </div>
+            <div class="owner-filters">
+              <label class="owner-filter-label" for="statusFilter">状态
+                <select id="statusFilter"><option value="all">全部</option><option value="published">已发布</option><option value="draft">草稿</option></select>
+              </label>
+              <label class="owner-filter-label" for="typeFilter">类型
+                <select id="typeFilter"><option value="all">全部</option><option value="article">文章</option><option value="essay">感言</option></select>
+              </label>
+              <label class="owner-search-label" for="postSearch">搜索
+                <input id="postSearch" type="search" placeholder="标题或 slug" autocomplete="off">
+              </label>
+              <span class="owner-count" id="postCount" role="status" aria-live="polite"></span>
+            </div>
+            <div id="postsList" class="owner-posts"></div>
+            <p class="owner-empty" id="postsEmpty" hidden>还没有文章。点右上角「新建文章」写第一篇吧。</p>
+          </div>
+
+          <div id="postEditor" hidden>
+            <div class="owner-editor-bar">
+              <button type="button" class="owner-btn owner-btn--small" id="backToList">← 返回文章列表</button>
+              <span class="owner-state-text" id="editorState" role="status" aria-live="polite"></span>
+            </div>
+            <form id="postForm" novalidate>
+              <div class="owner-editor-head">
+                <h2 id="editorTitle">新建文章</h2>
+                <div class="owner-mode-switch" role="group" aria-label="编辑或预览">
+                  <button type="button" class="owner-mode-btn is-active" id="modeEditBtn" aria-pressed="true">编辑</button>
+                  <button type="button" class="owner-mode-btn" id="modePreviewBtn" aria-pressed="false">预览</button>
+                </div>
+              </div>
+              <div class="owner-form-grid">
+                <div class="owner-field owner-field--wide">
+                  <label for="pTitle">标题 <span class="owner-required" aria-hidden="true">*</span></label>
+                  <input id="pTitle" type="text" maxlength="120" required placeholder="例如：博客开张">
+                </div>
+                <div class="owner-field">
+                  <label for="pSlug">Slug（网址的一部分） <span class="owner-required" aria-hidden="true">*</span></label>
+                  <input id="pSlug" type="text" maxlength="81" required placeholder="my-first-post" autocapitalize="off" spellcheck="false">
+                  <p class="owner-hint" id="slugHint">小写字母、数字和连字符；保存后不能修改。</p>
+                </div>
+                <div class="owner-field">
+                  <label for="pType">类型</label>
+                  <select id="pType"><option value="article">文章</option><option value="essay">感言</option></select>
+                </div>
+                <div class="owner-field">
+                  <label for="pDate">日期</label>
+                  <input id="pDate" type="date">
+                </div>
+                <div class="owner-field">
+                  <label for="pTags">标签</label>
+                  <input id="pTags" type="text" placeholder="用逗号分隔，最多 10 个" autocomplete="off">
+                </div>
+                <div class="owner-field owner-field--wide">
+                  <label for="pSummary">摘要 <span class="owner-char-count" id="summaryCount">0/300</span></label>
+                  <textarea id="pSummary" maxlength="300" rows="2" placeholder="列表和搜索结果里显示的一两句话"></textarea>
+                </div>
+                <div class="owner-field owner-field--wide">
+                  <label for="pCover">封面图片 URL（可选）</label>
+                  <input id="pCover" type="url" placeholder="https://… 或 /blog/assets/…" autocomplete="off">
+                </div>
+              </div>
+
+              <div class="owner-md-toolbar" role="group" aria-label="Markdown 快捷插入">
+                <button type="button" class="owner-tool" data-md="bold">B 加粗</button>
+                <button type="button" class="owner-tool" data-md="heading">H2 标题</button>
+                <button type="button" class="owner-tool" data-md="link">链接</button>
+                <button type="button" class="owner-tool" data-md="list">列表</button>
+                <button type="button" class="owner-tool" data-md="quote">引用</button>
+                <button type="button" class="owner-tool" data-md="code">代码块</button>
+                <button type="button" class="owner-tool" data-md="table">表格</button>
+                <span class="owner-hint" id="wordCount"></span>
+              </div>
+
+              <div class="owner-editor-layout" id="editorLayout">
+                <div class="owner-editor-pane owner-editor-pane--edit">
+                  <label class="owner-pane-label" for="pContent">正文（Markdown） <span class="owner-required" aria-hidden="true">*</span></label>
+                  <textarea id="pContent" class="owner-content-input" spellcheck="false" required placeholder="支持标题、列表、引用、代码块、表格、图片和链接"></textarea>
+                </div>
+                <div class="owner-editor-pane owner-editor-pane--preview">
+                  <div class="owner-pane-label">预览</div>
+                  <div class="blog-content owner-preview" id="postPreview" hidden></div>
+                  <p class="owner-empty owner-preview-empty" id="previewEmpty">左边写点东西，这里会出现排版预览。</p>
+                </div>
+              </div>
+
+              <div class="owner-actions owner-save-actions">
+                <button type="button" class="mm-btn mm-btn--ghost" id="saveDraftBtn">保存草稿</button>
+                <button type="button" class="mm-btn" id="publishBtn">发布</button>
+                <button type="button" class="owner-btn" id="unpublishBtn" hidden>取消发布</button>
+                <button type="button" class="owner-btn owner-btn--danger" id="deleteBtn" hidden>删除这篇文章</button>
+                <a class="owner-btn owner-btn--small" id="viewPostLink" href="/blog/" target="_blank" rel="noopener" hidden>查看文章 ↗</a>
+              </div>
+              <p class="owner-msg" id="editorMsg" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </section>
+
+        <!-- ============ 公告 ============ -->
+        <section id="tabAnn" role="tabpanel" aria-labelledby="tabBtnAnn" class="owner-panel" hidden>
+          <div class="owner-section-head">
+            <div>
+              <h2>全站公告</h2>
+              <p class="owner-note">会显示在主导航下方。保存后刷新任意页面即可看到；关闭开关或清空文字就不会显示。</p>
+            </div>
+          </div>
+          <div class="owner-ann-layout">
+            <form class="owner-card owner-ann-form" id="annForm" novalidate>
+              <div class="owner-field">
+                <label for="aText">公告文字 <span class="owner-char-count" id="aTextCount">0/300</span></label>
+                <textarea id="aText" maxlength="300" rows="3" placeholder="例如：📢 博客开张：文章和感言都会发在这里"></textarea>
+              </div>
+              <div class="owner-field">
+                <label for="aLink">链接（可选）</label>
+                <input id="aLink" type="text" placeholder="/blog/ 或 https://…" autocapitalize="off">
+              </div>
+              <div class="owner-field">
+                <label for="aLinkText">链接文字（可选）</label>
+                <input id="aLinkText" type="text" maxlength="40" placeholder="读博客 →">
+              </div>
+              <div class="owner-ann-grid">
+                <div class="owner-field">
+                  <label for="aPages">显示范围</label>
+                  <select id="aPages"><option value="all">全站页面</option><option value="home">仅首页</option></select>
+                </div>
+                <div class="owner-field">
+                  <label for="aId">公告 ID（关闭记忆用）</label>
+                  <input id="aId" type="text" readonly>
+                </div>
+              </div>
+              <div class="owner-ann-grid">
+                <label class="owner-check" for="aEnabled"><input id="aEnabled" type="checkbox"> 启用公告</label>
+                <button type="button" class="owner-btn owner-btn--small" id="newAnnIdBtn">换新 ID（让关闭过的人重新看到）</button>
+              </div>
+              <p class="owner-hint">ID 不用手输：点上面的按钮会自动生成一个新的；保存后，之前点过关闭的访客会重新看到公告。</p>
+              <div class="owner-actions">
+                <button type="button" class="mm-btn" id="saveAnnBtn">保存公告</button>
+                <button type="button" class="owner-btn owner-btn--small" id="resetAnnBtn">重置为已保存的内容</button>
+              </div>
+              <p class="owner-msg" id="annMsg" role="status" aria-live="polite"></p>
+            </form>
+            <div class="owner-ann-preview-wrap">
+              <div class="owner-pane-label">前台效果预览</div>
+              <div class="owner-ann-preview" id="annPreview" aria-hidden="true"></div>
+              <p class="owner-hint" id="annPreviewHint"></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ 其他工具 ============ -->
+        <section id="tabTools" role="tabpanel" aria-labelledby="tabBtnTools" class="owner-panel" hidden>
+          <div class="owner-section-head">
+            <div>
+              <h2>其他站长工具</h2>
+              <p class="owner-note">这些是原来账号里的小入口，现在统一放在这里；都需要站长权限或站长自己登录 Firebase。</p>
+            </div>
+          </div>
+          <div class="owner-tools">
+            <a class="owner-tool-card" href="/games/users.html" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">🗂️</span><span><strong>用户管理</strong><small>查看注册用户 / 登录记录（旧页面）</small></span></a>
+            <a class="owner-tool-card" href="/games/contact-manager.html" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">💬</span><span><strong>站长留言箱</strong><small>查看与处理访客留言（旧页面）</small></span></a>
+            <a class="owner-tool-card" href="/tts-web/" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">🎙️</span><span><strong>声库实验室（网页 TTS）</strong><small>浏览器里合成语音、下载 WAV</small></span></a>
+            <a class="owner-tool-card" href="/games/allplayers.html" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">📊</span><span><strong>玩家汇总</strong><small>查看玩家与留言汇总（旧页面）</small></span></a>
+            <a class="owner-tool-card" href="/games/admin.html" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">🛠️</span><span><strong>旧管理页</strong><small>原站长后台入口（保留可用）</small></span></a>
+            <a class="owner-tool-card" href="https://console.firebase.google.com/project/maomao-3c9ef/authentication/users" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">🔥</span><span><strong>Firebase 控制台</strong><small>用户、规则与数据库设置（新窗口）</small></span></a>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <!-- 二次确认弹窗（删除文章 / 离开未保存内容） -->
+  <dialog class="owner-dialog" id="ownerDialog" aria-labelledby="dialogTitle" aria-describedby="dialogText">
+    <h2 id="dialogTitle">确认操作</h2>
+    <p id="dialogText"></p>
+    <div class="owner-dialog-actions">
+      <button type="button" class="owner-btn" id="dialogCancel">取消</button>
+      <button type="button" class="mm-btn" id="dialogOk">确认</button>
+    </div>
+  </dialog>
+
+  <!-- Firebase 现有依赖（只在本页加载） -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="/firebase-config.js?v=2"></script>
+  <script src="/owner/owner.js?v=1" defer></script>
+  <script src="/site-shell.js?v=13" defer></script>
+</body>
+</html>

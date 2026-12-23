@@ -26,6 +26,12 @@
       if (m) { flush(); var lv = m[1].length, txt = inl(m[2]); if (lv >= 2) { var id = String(m[2]).toLowerCase().replace(/[^\w\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "") || "section"; var n = id, k = 2; while (used[n]) n = id + "-" + k++; used[n] = 1; toc.push({ lv: lv, id: n, text: m[2] }); out.push("<h" + lv + ' id="' + n + '">' + txt + "</h" + lv + ">"); } else out.push("<h1>" + txt + "</h1>"); continue; }
       if (/^\s*([-*]|\d+\.)\s+/.test(raw)) { flush(); var ol = /^\s*\d+\./.test(raw), items = []; while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) items.push("<li>" + inl(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>"); out.push("<" + (ol ? "ol" : "ul") + ">" + items.join("") + "</" + (ol ? "ol" : "ul") + ">"); continue; }
       if (/^>\s?/.test(raw)) { flush(); var q = []; while (i < lines.length && /^>\s?/.test(lines[i])) q.push(inl(lines[i++].replace(/^>\s?/, ""))); out.push("<blockquote><p>" + q.join("</p><p>") + "</p></blockquote>"); continue; }
+      // 标准 Markdown 表格（表头 + 分隔线 + 连续数据行）；单元格同样先转义再套行内格式
+      if (/^\|.*\|\s*$/.test(raw) && i < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i])) {
+        flush(); var head = raw.replace(/^\||\|$/g, "").split("|").map(function (c) { return inl(c.trim()); }); i++; var rows = [];
+        while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i++].replace(/^\||\|$/g, "").split("|").map(function (c) { return inl(c.trim()); })); }
+        out.push('<div class="table-wrap"><table><thead><tr>' + head.map(function (c) { return "<th>" + c + "</th>"; }).join("") + "</tr></thead><tbody>" + rows.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>"); continue;
+      }
       buf.push(inl(raw));
     }
     if (code) out.push('<pre class="code-block"><code>' + esc(buf.join("\n")) + "</code></pre>");

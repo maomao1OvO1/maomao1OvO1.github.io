@@ -13,7 +13,7 @@
 
 
 ## 在线编辑（2026-12-24 起）
-- 站长登录后点顶部/抽屉的「站长」进入 `/owner/`，可直接新建/编辑/发布/取消发布/删除文章，保存后公开博客列表（`/blog/`）即时读取更新；不用再运行本地构建。
+- 站长登录后点顶部/抽屉的「站长」进入 `/owner/`（2026-12-24 已重做为共享外壳 + 文章/公告/其他工具三个标签），可直接新建/编辑/预览/发布/取消发布/删除文章，保存后公开博客列表（`/blog/`）即时读取更新；不用再运行本地构建。
 - 在线文章存 Firestore `blog_posts/{slug}`：标题、slug、类型、日期、标签、摘要、正文 Markdown、published、createdAt/updatedAt。动态文章链接 `/blog/post.html?slug=...`。
 - 本地 Markdown 构建脚本保留作旧文章备份/生成；`hello-blog` 等静态页继续可访问；公开列表会将静态旧文章和 Firestore 已发布文章合并（不重复）。动态文章目前是客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed；需要 SEO 的旧文章仍用本地 Markdown 构建。
 - 公告：`/owner/` 可编辑 `site_announcement/current`；站点外壳优先显示 Firestore 内容，404/读取失败时回退 `site-config.js` 静态配置。关闭记忆按公告 `id` 存 localStorage，改 id 会重新显示。
