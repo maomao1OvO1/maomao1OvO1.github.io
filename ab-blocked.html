@@ -22,14 +22,30 @@
     <p class="mm-chip mm-chip--warn">访问验证</p>
     <div class="mm-notice-icon" aria-hidden="true">🧐</div>
     <h1>访问验证</h1>
-    <p>检测到当前访问可能来自自动化采集工具（爬虫 / 无头浏览器）。<br>
-       本站内容欢迎真人浏览，请用正常浏览器打开 😊<br>
-       如果你就是真人：点击下方按钮即可进入。</p>
-    <button type="button" class="mm-btn" onclick="try{sessionStorage.setItem('mm_ab_bypass','1');var f=sessionStorage.getItem('mm_ab_from');location.href=(f&&f.indexOf('http')===0)?f:'/'}catch(e){location.href='/'}">
-      我是真人，放我进去
-    </button>
-    <p class="mm-small mm-muted">放行标记仅本次会话有效，不影响下次访问</p>
+    <p>检测到当前访问带有自动化工具特征，或者你的浏览器隐私设置让本站无法确认。<br>
+       本站欢迎真人浏览；如果你就是真人，很可能是被误判了，点击下方按钮即可继续访问原来的页面。</p>
+    <button type="button" class="mm-btn" id="abContinue">我是真人，放我进去</button>
+    <p class="mm-small mm-muted">放行后本标签页立即生效，并在本浏览器记住 24 小时；到期后会自动重新检查。若仍被误拦，请关闭隐私插件或用普通浏览器打开。</p>
   </div>
 </main>
+<script>
+  (function () {
+    // 2026-12-24：验证页按钮用 addEventListener，不再用内联 onclick；回跳地址只允许同源。
+    function safeBack() {
+      try {
+        var f = sessionStorage.getItem("mm_ab_from");
+        if (!f) return "/";
+        var u = new URL(f, location.href);
+        if (u.origin === location.origin) return u.pathname + u.search + u.hash;
+      } catch (e) {}
+      return "/";
+    }
+    var btn = document.getElementById("abContinue");
+    if (btn) btn.addEventListener("click", function () {
+      try { sessionStorage.setItem("mm_ab_bypass", "1"); localStorage.setItem("mm_ab_trust", String(Date.now())); } catch (e) {}
+      location.href = safeBack();
+    });
+  })();
+</script>
 </body>
 </html>

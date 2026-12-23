@@ -1,5 +1,5 @@
 /*
- * 文件：anti-bot.js —— 反爬虫守卫 v5.1（严模式 · 宁可错杀，不放过）
+ * 文件：anti-bot.js —— 反爬虫守卫 v6.0（真人优先 · 多信号组合，不再无交互秒拦）
  * 功能：在页面渲染前检测「自动化工具 / 爬虫 / 无头浏览器 / 采集脚本」，命中即跳到独立验证页。
  *
  * ⭐ v5.1 收紧（2026-10-11 下午，毛毛「你都搞一下吧」之后）：
@@ -41,30 +41,41 @@
 (function () {
     "use strict";
 
-    // 2026-12-23 重构：本地预览（site-config 自动 live）不跑反爬行为检测；线上保持原逻辑
-    if (window.SITE_IS_LOCAL) return;
+    // 2026-12-24 v6.0：本地预览默认不跑检测（避免开发/演示误拦）；但 ?ab=preview 站长自查入口仍可用。
+    var LOCAL = !!window.SITE_IS_LOCAL;
+    var QUERY = location.search || "";
+    var PREVIEW = /(^|[?&])ab=preview($|&)/.test(QUERY);
+    var LOCAL_TEST = LOCAL && /(^|[?&])ab=test($|&)/.test(QUERY);
 
     /* ══════════════════ 0. 人工放行标记：被误拦的真人点「放我进去」后写入 ══════════════════ */
     var SS = window.sessionStorage || { getItem: function () { return null; }, setItem: function () {} };
     var LS = window.localStorage || { getItem: function () { return null; }, setItem: function () {}, removeItem: function () {} };
     try {
-        if (SS.getItem("mm_ab_bypass") === "1") return; // 有标记 → 直接放行，本次会话不再检测
+        if (!PREVIEW && SS.getItem("mm_ab_bypass") === "1") return; // 有标记 → 直接放行，本次会话不再检测
+        var 信任时间 = Number(LS.getItem("mm_ab_trust") || 0);
+        if (!PREVIEW && 信任时间 && Date.now() - 信任时间 < 24 * 60 * 60 * 1000) return; // 误判真人：24 小时内免检
     } catch (e) {}
 
     /* ══════════════════ 0.5 预览模式（站长自查）：?ab=preview 直接体验拦截流程 ══════════════════ */
-    var PREVIEW = /(^|[?&])ab=preview($|&)/.test(location.search || "");
+    if (PREVIEW) { 预览拦截(); return; }
 
     /* ══════════════════ 0.6 配置区（想调强弱就改这里，改完同步到 gate.js） ══════════════════ */
-    var SCORE_THRESHOLD = 2;         // 评分门槛：≥ 此分即拦（v4 是 5 → v5 初版 3 → v5.1 收紧到 2）
-    var BEHAVIOR_ENFORCE = true;     // 行为层总开关：true = 无真实交互就拦（最狠的一条）
-    var BEHAVIOR_WINDOW_MS = 1500;   // 行为观察窗口：**页面加载完成且可见之后**，多少毫秒内必须有真实交互
-    var BEHAVIOR_FALLBACK_MS = 2500; // 兜底：加载事件迟迟不来（外部资源挂住）时，最迟多久开始计时
-    var SCORE_WAIT_MS = 800;         // 评分达标后的观察延时（与 v4 一致，避免瞬间跳走）
+    var SCORE_THRESHOLD = 6;         // v6.0：弱信号不再单独/少量达阈值；只有多个独立可疑特征叠加才拦
+    var BEHAVIOR_ENFORCE = false;    // v6.0：取消“无真实交互 1.5 秒就拦”——静置阅读的真人、键盘/读屏用户不应被误杀
+    var BEHAVIOR_WINDOW_MS = 15000;  // 仅保留配置说明（行为层默认关闭）
+    var BEHAVIOR_FALLBACK_MS = 2500;
+    var SCORE_WAIT_MS = 1200;        // 评分达标后的观察延时，给真人一次交互/加载缓冲的机会
     var AI_CRAWLER_ALLOW = false;    // 是否放行 AI 训练爬虫（GPTBot/ClaudeBot 等）：false = 不放过
     var HONEYPOT_INJECT = true;      // 是否注入隐藏蜜罐链接（真人看不见，遍历链接的爬虫会踩）
 
     /* ══════════════════ 1. 拦截动作：记住来源页 → 跳独立验证页 ══════════════════ */
+    function 预览拦截() {
+        try { SS.setItem("mm_ab_reason", "preview"); SS.setItem("mm_ab_from", location.href); } catch (e) {}
+        try { window.location.replace("/ab-blocked.html"); } catch (e) {}
+    }
     function blockPage(原因) {
+        // 本地 ?ab=test 只记录结果、不跳转，方便自动化验证；线上无此后门
+        if (LOCAL_TEST) { try { SS.setItem("mm_ab_test_result", String(原因 || "blocked")); } catch (e) {} return; }
         // 记下拦截原因（只存本地、不显示、不上传，站长自查用）
         try { SS.setItem("mm_ab_reason", String(原因 || "unknown")); } catch (e) {}
         // 记住来源页：真人点「放我进去」后可原路返回（replace 不留历史，爬虫无法用「返回」绕开）
@@ -72,8 +83,8 @@
         try { window.location.replace("/ab-blocked.html"); } catch (e) {}
     }
 
-    // 预览模式：跳过检测，直接体验拦截流程
-    if (PREVIEW) { blockPage("preview"); return; }
+    // 本地预览默认跳过检测（?ab=preview 已在上方处理，?ab=test 强制跑检测并只记结果）
+    if (LOCAL && !LOCAL_TEST) return;
 
     /* ══════════════════ 2. UA 白名单 ══════════════════ */
     var ua = navigator.userAgent || "";
@@ -141,8 +152,10 @@
     // e) 蜜罐命中：URL 带 ?honeypot=1 = 顺着隐藏诱饵链接爬进来的
     var 蜜罐命中 = /(^|[?&])honeypot=1($|&)/.test(location.search || "");
     try {
-        if (蜜罐命中) LS.setItem("mm_ab_hp", "1");
-        if (LS.getItem("mm_ab_hp") === "1") 硬拦原因 = 硬拦原因 || "honeypot";
+        var hp = LS.getItem("mm_ab_hp");
+        if (蜜罐命中) LS.setItem("mm_ab_hp", String(Date.now()));
+        else if (hp && (!/^\d+$/.test(hp) || Date.now() - Number(hp) >= 24 * 60 * 60 * 1000)) { LS.removeItem("mm_ab_hp"); hp = null; }
+        if (hp) 硬拦原因 = 硬拦原因 || "honeypot";
     } catch (e) {}
 
     // 硬特征命中 → 立即拦（不等行为、不给反悔机会）
@@ -157,42 +170,37 @@
     var 插件数 = (navigator.plugins && navigator.plugins.length) || 0;
     var MIME数 = (navigator.mimeTypes && navigator.mimeTypes.length) || 0;
     var 是桌面UA = /windows|macintosh|linux|x11|cros/i.test(ua) && !/android|iphone|ipad|mobile/i.test(ua);
-    if (插件数 === 0 && MIME数 === 0) 加分(是桌面UA ? 3 : 1, "noPlugins");
+    if (插件数 === 0 && MIME数 === 0) 加分(是桌面UA ? 1 : 0, "noPlugins"); // v6：很多手机浏览器/隐私浏览器插件为 0，降为弱辅证
 
     // b) 窗口尺寸为 0：无头渲染常见
-    加分((window.outerWidth === 0 || window.innerWidth === 0) ? 3 : 0, "zeroWindow");
+    加分((window.outerWidth === 0 || window.innerWidth === 0) ? 2 : 0, "zeroWindow");
 
     // c) 语言列表缺失：真浏览器必有 navigator.languages
-    加分((!navigator.languages || navigator.languages.length === 0) ? 2 : 0, "noLanguages");
+    加分((!navigator.languages || navigator.languages.length === 0) ? 1 : 0, "noLanguages");
 
     // d) CPU 核心数极少（无头容器默认 1~2 核）
-    加分(((navigator.hardwareConcurrency || 8) <= 2) ? 2 : 0, "fewCores");
+    加分(((navigator.hardwareConcurrency || 8) <= 1) ? 1 : 0, "fewCores"); // v6：低端手机 2 核不算可疑
 
-    // e) UA 自称 Chrome，却没有 userAgentData（Chrome 90+ 必有 ⇒ 伪装 UA 的强信号）
-    if (/chrome|chromium|crios/i.test(ua) && !navigator.userAgentData) 加分(3, "noUAData");
-
-    // e2) UA 自称 Chrome/Edge，却没有 window.chrome 对象（Chromium 系一定有 ⇒ 假 UA / 阉割环境）
-    if (/chrome|chromium|crios|edg\//i.test(ua) && !window.chrome) 加分(3, "noWindowChrome");
-
-    // f) UA 自称 Chrome，却没有 deviceMemory（Chrome 有，且无法被 UA 伪装出来）
-    if (/chrome|chromium|crios/i.test(ua) && typeof navigator.deviceMemory === "undefined") 加分(1, "noDeviceMemory");
-
-    // g) 没有网络信息接口（部分无头/容器环境缺失）
-    加分(!navigator.connection ? 1 : 0, "noConnection");
+    // e) 仅桌面 Chromium 才要求 userAgentData / window.chrome；iOS 的 CriOS、Firefox、Safari 本来就没有
+    var isIOS = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+    var isDesktopChromium = 是桌面UA && /chrome\/|chromium|edg\//i.test(ua) && !isIOS;
+    if (isDesktopChromium && !navigator.userAgentData) 加分(1, "noUAData");
+    if (isDesktopChromium && !window.chrome) 加分(1, "noWindowChrome");
+    // f) deviceMemory / connection 不是所有浏览器都有（Safari/Firefox 没有），v6 不再作为扣分项
 
     // h) 自称移动端，却一个触点都没有（UA 伪装 + 桌面内核的典型矛盾）
-    加分((/android|iphone|ipad|mobile/i.test(ua) && navigator.maxTouchPoints === 0) ? 2 : 0, "touchMismatch");
+    加分((/android|iphone|ipad|mobile/i.test(ua) && navigator.maxTouchPoints === 0) ? 1 : 0, "touchMismatch");
 
     // i) WebGL：缺失或"软件渲染"（SwiftShader / llvmpipe 是无头 Chrome 的老底）
     var WebGL渲染器 = "";
     try {
         var 画布 = document.createElement("canvas");
         var gl = 画布.getContext("webgl") || 画布.getContext("experimental-webgl");
-        if (!gl) { 加分(2, "noWebGL"); }
+        if (!gl) { 加分(1, "noWebGL"); }
         else {
             var 调试扩展 = gl.getExtension("WEBGL_debug_renderer_info");
             WebGL渲染器 = String((调试扩展 && gl.getParameter(调试扩展.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "");
-            if (/swiftshader|llvmpipe|softpipe|software|mesa offscreen|virtualbox|vmware/i.test(WebGL渲染器)) 加分(3, "softwareGL:" + WebGL渲染器.slice(0, 40));
+            if (/swiftshader|llvmpipe|softpipe|software|mesa offscreen|virtualbox|vmware/i.test(WebGL渲染器)) 加分(1, "softwareGL:" + WebGL渲染器.slice(0, 40)); // 软件渲染也可能是虚拟机/隐私环境
         }
     } catch (e) { 加分(1, "webglError"); }
 
@@ -236,13 +244,11 @@
     /* ══════════════════ 6. 行为层：真人交互监听 ══════════════════ */
     var 有真人交互 = false;
     function 记录交互(e) {
-        // 合成事件（脚本 dispatchEvent 造的）：isTrusted === false ⇒ 直接当作机器人
-        try {
-            if (e && e.isTrusted === false) { blockPage("synthetic-event"); return; }
-        } catch (err) {}
+        // v6：合成事件不算真人交互，但也不再因一次合成事件直接判死（辅助工具/扩展会触发）
+        try { if (e && e.isTrusted === false) return; } catch (err) {}
         有真人交互 = true;
         // 自愈：真人出现 + 历史蜜罐标记并存 → 清掉标记，别让真人在自己站里背锅
-        try { if (LS.getItem("mm_ab_hp") === "1") LS.removeItem("mm_ab_hp"); } catch (err) {}
+        try { if (LS.getItem("mm_ab_hp")) LS.removeItem("mm_ab_hp"); } catch (err) {}
     }
     // 事件类型越多越好：真人不点也会动/滑/滚 —— 这正是行为层要抓的「人味」
     var 事件列表 = ["mousemove", "pointermove", "touchmove", "touchstart", "pointerdown", "mousedown", "keydown", "wheel", "scroll"];
@@ -265,7 +271,7 @@
     //     为什么把起点放在「加载完成」而不是「脚本执行」：脚本在 <head> 里就跑，那时页面还没渲染出来，
     //     真人根本来不及动手 —— 起点太早会把所有人都误杀（v5 初版实测到的坑）。
     //     为什么隐藏时停表：后台标签页一直跑定时器会白耗电（手机端尤其明显）。
-    if (BEHAVIOR_ENFORCE) {
+    if (false && BEHAVIOR_ENFORCE) { // v6.0：行为层不再作为拦截依据（保留代码供以后调参参考）
         var 已用毫秒 = 0, 步进 = 250, 计时器 = null, 加载完成 = false;
         function 到点判定() {
             try {

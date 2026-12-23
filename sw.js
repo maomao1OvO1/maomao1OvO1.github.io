@@ -4,7 +4,7 @@
 // ⚠️ 重要：每次修改了 style.css / main.js 等核心文件，必须把 CACHE_NAME 版本号 +1（如 v25→v26），
 //    否则用户浏览器里旧缓存的资源不会被替换（这就是本站「改文件必须 bump 版本号」的由来）。
 
-const CACHE_NAME = "maomao-v90";   /* 2026-12-23 重构：新版外壳/设计系统上线，旧缓存全部作废 */
+const CACHE_NAME = "maomao-v91";   /* 2026-12-23 重构：新版外壳/设计系统上线，旧缓存全部作废 */
 
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
     "/",
@@ -20,7 +20,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/tokens.js",
     "/manifest.json",
     "/icon.png",
-    "/gate.js?v=5",                      // 站点门禁合集（设备提示 + 反爬）
+    "/gate.js?v=6",                      // 站点门禁合集（设备提示 + 反爬）
     "/ab-blocked.html",
     "/device-blocked.html",
     "/why-blocked.html",
