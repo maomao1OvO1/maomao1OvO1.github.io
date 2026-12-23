@@ -26,33 +26,43 @@ function parseFront(text) {
 function inline(s) {
   let out = esc(s);
   out = out.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
-  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, alt, src, title) => `<img src="${attr(src)}" alt="${attr(alt)}"${title ? ` title="${attr(title)}"` : ""} loading="lazy" decoding="async">`);
+  out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, alt, src, title) => `<img src="${attr(safeUrl(src))}" alt="${attr(alt)}"${title ? ` title="${attr(title)}"` : ""} loading="lazy" decoding="async">`);
   out = out.replace(/\[([^\]]+)\]\((https?:[^)\s]+|\/[^)\s]*)\)/g, (_, t, u) => `<a href="${attr(u)}"${u.startsWith("http") ? ' target="_blank" rel="noopener"' : ""}>${t}</a>`);
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/\*([^*]+)\*/g, "<em>$1</em>");
   return out;
 }
-// 极简安全 Markdown：所有文本先转义，只输出受控标签（不解析原始 HTML）
+// 极简安全 Markdown：先把文本转义，再只生成受控标签（不解析原始 HTML / script）
+function safeUrl(u){ u=String(u||"").trim(); return /^(https?:\/\/|\/|#|\.\.?\/)/i.test(u) ? u : "#"; }
 function renderMarkdown(md) {
-  const lines = md.replace(/\r/g, "").split("\n"), html = [], toc = []; const used = new Set(); let inCode = false, code = [], lang = "", list = null, para = [], inQuote = false;
+  const lines = md.replace(/\r/g, "").split("\n"), html = [], toc = []; const used = new Set(); let inCode = false, code = [], lang = "";
+  let para = [], list = null, listItems = [];
   const flushP = () => { if (para.length) { html.push("<p>" + para.join(" ") + "</p>"); para = []; } };
-  const flushList = () => { if (list) { html.push(`<${list}>` + listItems.join("") + `</${list}>`); list = null; } };
-  let listItems = [];
-  const slug = s => { let id = s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\w\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "") || "section"; let n = id, i = 2; while (used.has(n)) n = id + "-" + i++; used.add(n); return n; };
-  for (let raw of lines) {
-    if (raw.trim().startsWith("```")) { flushP(); flushList(); if (!inCode) { inCode = true; lang = raw.trim().slice(3).trim(); code = []; } else { html.push(`<pre class="code-block"><span class="code-lang">${esc(lang || "text")}</span><code>${esc(code.join("\n"))}</code></pre>`); inCode = false; } continue; }
+  const flushList = () => { if (list) { html.push("<" + list + ">" + listItems.join("") + "</" + list + ">"); list = null; listItems = []; } };
+  const slug = s => { let id = s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\w\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "") || "section"; let n = id, k = 2; while (used.has(n)) n = id + "-" + k++; used.add(n); return n; };
+  const cell = s => inline(s.trim());
+  let i = 0;
+  while (i < lines.length) {
+    const raw = lines[i++];
+    if (raw.trim().startsWith("```")) { flushP(); flushList(); if (!inCode) { inCode = true; lang = raw.trim().slice(3).trim(); code = []; } else { html.push('<pre class="code-block"><span class="code-lang">' + esc(lang || "text") + '</span><code>' + esc(code.join("\n")) + '</code></pre>'); inCode = false; } continue; }
     if (inCode) { code.push(raw); continue; }
-    if (!raw.trim()) { flushP(); flushList(); if (inQuote) { html.push("</blockquote>"); inQuote = false; } continue; }
+    if (!raw.trim()) { flushP(); flushList(); continue; }
     let m;
-    if ((m = raw.match(/^(#{1,3})\s+(.+)$/))) { flushP(); flushList(); const lv = m[1].length; const text = inline(m[2]); if (lv >= 2) { const id = slug(m[2]); toc.push({ lv, id, text: plain(text) }); html.push(`<h${lv} id="${id}">${text}</h${lv}>`); } else html.push(`<h1>${text}</h1>`); continue; }
-    if (/^\s*([-*]|\d+\.)\s+/.test(raw)) { flushP(); const ordered = /^\s*\d+\./.test(raw); if (list !== (ordered ? "ol" : "ul")) { if (list) { html.push(`<${list}>${listItems.join("")}</${list}>`); } list = ordered ? "ol" : "ul"; listItems = []; } listItems.push("<li>" + inline(raw.replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>"); continue; }
-    if (/^>\s?/.test(raw)) { flushP(); flushList(); if (!inQuote) { html.push("<blockquote>"); inQuote = true; } html.push("<p>" + inline(raw.replace(/^>\s?/, "")) + "</p>"); continue; }
+    if ((m = raw.match(/^(#{1,3})\s+(.+)$/))) { flushP(); flushList(); const lv = m[1].length, text = inline(m[2]); if (lv >= 2) { const id = slug(m[2]); toc.push({ lv, id, text: plain(text) }); html.push("<h" + lv + ' id="' + id + '">' + text + "</h" + lv + ">"); } else html.push("<h1>" + text + "</h1>"); continue; }
+    if (/^\s*([-*]|\d+\.)\s+/.test(raw)) { flushP(); const ordered = /^\s*\d+\./.test(raw); if (list !== (ordered ? "ol" : "ul")) { flushList(); list = ordered ? "ol" : "ul"; } listItems.push("<li>" + inline(raw.replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>"); continue; }
+    if (/^>\s?/.test(raw)) { flushP(); flushList(); const q = []; while (i <= lines.length && /^>\s?/.test(lines[i-1] || "")) { q.push(inline((lines[i-1] || "").replace(/^>\s?/, ""))); i++; } html.push("<blockquote><p>" + q.join("</p><p>") + "</p></blockquote>"); continue; }
     if (/^-{3,}\s*$/.test(raw)) { flushP(); flushList(); html.push("<hr>"); continue; }
-    para.push(inline(raw)); 
+    if (/^\|.*\|\s*$/.test(raw) && i < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i])) {
+      flushP(); flushList(); const head = raw.replace(/^\||\|$/g, "").split("|").map(cell); i++;
+      const rows = [];
+      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i++].replace(/^\||\|$/g, "").split("|").map(cell)); }
+      html.push('<div class="table-wrap"><table><thead><tr>' + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>" + rows.map(r => "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
+      continue;
+    }
+    para.push(inline(raw));
   }
-  flushP(); flushList(); if (inQuote) html.push("</blockquote>"); if (inCode) html.push("<pre class=\"code-block\"><code>" + esc(code.join("\n")) + "</code></pre>");
+  flushP(); flushList(); if (inCode) html.push('<pre class="code-block"><code>' + esc(code.join("\n")) + "</code></pre>");
   return { html: html.join("\n"), toc };
 }
-
 const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page") => `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -61,7 +71,7 @@ const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page"
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#7C5CBF"><link rel="icon" type="image/png" href="/icon.png">
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=6"></script>
-<link rel="stylesheet" href="/site-system.css?v=13"><link rel="stylesheet" href="/site-pages.css?v=14"><link rel="stylesheet" href="/blog/blog.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=13"><link rel="stylesheet" href="/site-pages.css?v=14"><link rel="stylesheet" href="/blog/blog.css?v=2">
 ${extraHead}</head><body class="mm-page ${bodyClass}">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 `;
@@ -72,9 +82,9 @@ function pageList(posts) {
     <h2><a href="/blog/${esc(p.slug)}/">${esc(p.title)}</a></h2><p>${esc(p.summary)}</p>
     <div class="blog-tags">${p.tags.map(t => `<span>#${esc(t)}</span>`).join("")}</div></article>`).join("\n");
   const body = `<main class="mm-main"><div class="mm-container blog-wrap"><header class="blog-head"><p class="mm-eyebrow">BLOG</p><h1>博客</h1><p class="blog-sub">写代码、记想法，也写一点不想忘的感言。</p>
-  <div class="blog-top"><div class="blog-filters" role="group" aria-label="筛选"><button type="button" class="is-active" data-filter="all">全部</button><button type="button" data-filter="article">文章</button><button type="button" data-filter="essay">感言</button></div><a class="blog-rss" href="/blog/feed.xml">RSS 订阅</a></div></header>
+  <div class="blog-top"><div class="blog-filters" role="group" aria-label="筛选"><button type="button" class="is-active" data-filter="all">全部</button><button type="button" data-filter="article">文章</button><button type="button" data-filter="essay">感言</button><label class="blog-tag-label">标签 <select id="blogTagFilter" class="blog-tag-select"><option value="all">全部标签</option>${Array.from(new Set(posts.flatMap(p => p.tags))).map(t => `<option value="${attr(t)}">#${esc(t)}</option>`).join("")}</select></label></div><a class="blog-rss" href="/blog/feed.xml">RSS 订阅</a></div></header>
   <div id="blogList">${cards || '<p class="blog-empty">这里还没有公开的文章，先去看看别的吧。</p>'}</div><p id="blogFilterMsg" class="blog-empty" role="status" hidden>没有符合筛选的内容。</p></div></main>`;
-  return LEAD("博客 · 毛毛的网站", "毛毛的博客：技术文章、读书笔记与生活感言。", SITE + "/blog/") + body + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=1" defer></script>' + shells;
+  return LEAD("博客 · 毛毛的网站", "毛毛的博客：技术文章、读书笔记与生活感言。", SITE + "/blog/") + body + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=2" defer></script>' + shells;
 }
 const posts = fs.readdirSync(POSTS).filter(f => f.endsWith(".md")).map(f => {
   const { data, body } = parseFront(fs.readFileSync(path.join(POSTS, f), "utf8"));
@@ -85,6 +95,15 @@ const posts = fs.readdirSync(POSTS).filter(f => f.endsWith(".md")).map(f => {
   return { ...data, slug: data.slug || f.replace(/\.md$/, ""), type, tags: Array.isArray(data.tags) ? data.tags : [], draft: /^true$/i.test(String(data.draft || "")), html: rendered.html, toc: rendered.toc, minutes: Math.max(1, Math.round(words / 400)) };
 }).filter(p => SHOW_DRAFTS || !p.draft).sort((a, b) => String(b.date).localeCompare(String(a.date)));
 fs.mkdirSync(OUT, { recursive: true });
+// 清理已删除文章留下的旧生成目录（只认带 blog-article 标记的目录，不碰 assets/posts/tests/README）
+const keepSlugs = new Set(posts.map(p => p.slug));
+for (const name of fs.readdirSync(OUT)) {
+  if (["assets", "posts", "tests", "README.md", "blog.css", "blog.js", "feed.xml"].includes(name)) continue;
+  const d = path.join(OUT, name);
+  if (!fs.statSync(d).isDirectory() || keepSlugs.has(name)) continue;
+  const idx = path.join(d, "index.html");
+  if (fs.existsSync(idx) && fs.readFileSync(idx, "utf8").includes('class="blog-article"')) { fs.rmSync(d, { recursive: true, force: true }); console.log("清理旧文章目录:", name); }
+}
 fs.writeFileSync(path.join(OUT, "index.html"), pageList(posts));
 for (const p of posts) {
   const dir = path.join(OUT, p.slug); fs.mkdirSync(dir, { recursive: true });
@@ -94,7 +113,7 @@ for (const p of posts) {
   const body = `<main class="mm-main"><div class="mm-container blog-wrap blog-article-wrap"><p class="blog-crumb"><a href="/blog/">← 返回博客</a><button type="button" id="copyLink" class="blog-copy">复制链接</button></p>
   <div class="blog-progress" aria-hidden="true"><span id="blogProgress"></span></div>
   <div class="blog-layout"><article class="blog-article"><header class="blog-article-head"><div class="blog-meta"><time datetime="${attr(p.date)}">${esc(p.date)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span>约 ${esc(p.minutes)} 分钟阅读</span></div><h1>${esc(p.title)}</h1>${p.summary ? `<p class="blog-lead">${esc(p.summary)}</p>` : ""}<div class="blog-tags">${p.tags.map(t => `<span>#${esc(t)}</span>`).join("")}</div></header>${p.cover ? `<img class="blog-cover" src="${attr(p.cover)}" alt="" loading="lazy">` : ""}<div class="blog-content">${p.html}</div>
-  <footer class="blog-foot"><p>作者：毛毛 · ${p.type === "essay" ? "感言" : "文章"}${p.updated ? ` · 更新于 ${esc(p.updated)}` : ""}</p><div class="blog-nav">${prev ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(prev.slug)}/">← ${esc(prev.title)}</a>` : ""}${next ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(next.slug)}/">${esc(next.title)} →</a>` : ""}</div></footer></article>${toc}</div></div></main><script type="application/ld+json">${jsonld.replace(/</g, "\u003c")}</script>` + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=1" defer></script>' + shells;
+  <footer class="blog-foot"><p>作者：毛毛 · ${p.type === "essay" ? "感言" : "文章"}${p.updated ? ` · 更新于 ${esc(p.updated)}` : ""}</p><div class="blog-nav">${prev ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(prev.slug)}/">← ${esc(prev.title)}</a>` : ""}${next ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(next.slug)}/">${esc(next.title)} →</a>` : ""}</div></footer></article>${toc}</div></div></main><script type="application/ld+json">${jsonld.replace(/</g, "\u003c")}</script>` + '<button type="button" id="blogTop" class="blog-top-btn" aria-label="回到顶部">↑</button><script src="/blog/blog.js?v=2" defer></script>' + shells;
   fs.writeFileSync(path.join(dir, "index.html"), LEAD(p.title + " · 博客 · 毛毛的网站", p.summary, SITE + "/blog/" + p.slug + "/", '<meta name="author" content="毛毛">') + body);
 }
 const feedItems = posts.map(p => `<item><title>${esc(p.title)}</title><link>${SITE}/blog/${esc(p.slug)}/</link><guid isPermaLink="true">${SITE}/blog/${esc(p.slug)}/</guid><pubDate>${new Date(p.date).toUTCString()}</pubDate><description>${esc(p.summary)}</description></item>`).join("");
