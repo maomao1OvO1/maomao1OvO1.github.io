@@ -1,0 +1,42 @@
+rules_version = '2';
+// 建议规则（2026-12-23）——未应用到线上！应用前请用 emulator/规则单测并确认前端查询。
+// 注意：公开上报无法仅靠规则证明分数真实；彻底防作弊需要服务端权威计分或 App Check。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == "OWNER_EMAIL_PLACEHOLDER"; // 上线前替换为站长邮箱占位，不入库真实邮箱
+    }
+    function gameOk(g) {
+      return g is string && g in ["2048","snake","typing","guess","gomoku","chess","fish","go"];
+    }
+    function goodScore(d) {
+      return d.keys().hasOnly(["game","name","score","ts"])
+        && gameOk(d.game)
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 24
+        && (d.game == "snake" ? (d.score is int && d.score >= 0 && d.score <= 400)
+            : d.game == "typing" ? (d.score is int && d.score >= 0 && d.score <= 3000)
+            : d.game == "guess" ? (d.score is int && d.score >= 0 && d.score <= 100000)
+            : d.game in ["2048","fish"] ? (d.score is int && d.score >= 0 && d.score <= 10000000)
+            : (d.score is int && d.score >= 0 && d.score <= 1000000))
+        && d.ts is int && d.ts > 0 && d.ts < 9999999999999;
+    }
+    match /scores/{docId} {
+      allow read: if true;
+      // 仅允许创建/更新（覆盖）符合白名单与范围的分数；删除只给站长
+      allow create, update: if goodScore(request.resource.data)
+        && docId.size() <= 200;
+      allow delete: if isOwner();
+    }
+    match /special/{docId} {
+      allow read: if true;
+      allow write: if isOwner();
+    }
+    // 留言 / 用户 / TTS 词表 / 偏好等均由 maomao-admin-api（Admin SDK）访问，客户端默认拒绝
+    // 如未来前端需要直读，请单独按最小字段与 isOwner() 放开，而不是恢复 allow read/write: if true
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
