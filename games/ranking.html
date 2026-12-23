@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- 文件：games/ranking.html —— 小游戏排行榜（2026-12-23 重构版）
+     逻辑保持原样：Firestore REST 只读拉取成绩与呼吸灯名单；
+     数据契约、文档 ID 规则、站长判断、字段名均未改。 -->
+<head>
+<meta charset="UTF-8">
+<script src="/site-config.js?v=1"></script>
+<script defer src="/gate.js?v=5"></script>
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="description" content="毛毛的小游戏排行榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等小游戏的全球榜单，实时更新。">
+<meta name="theme-color" content="#7C5CBF">
+<title>排行榜 · 毛毛的网站</title>
+<link rel="stylesheet" href="/site-system.css?v=2">
+<link rel="stylesheet" href="/site-pages.css?v=3">
+</head>
+
+<body class="mm-page mm-rank-page">
+<main id="main" class="mm-main">
+  <section class="mm-page-hero">
+    <div class="mm-container">
+      <p class="mm-kicker">Leaderboard</p>
+      <h1>小游戏排行榜</h1>
+      <p class="mm-lead">每个游戏各有一份全球榜单。选一个游戏，看看大家打到了多少分。</p>
+      <div class="mm-hero-actions">
+        <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../games.html">← 返回游戏大厅</a>
+        <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../index.html">回到首页</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="mm-section mm-section--tight">
+    <div class="mm-container">
+      <div class="mm-card mm-rank-panel">
+        <div class="mm-rank-controls">
+          <label class="mm-sr-only" for="gameSel">选择游戏</label>
+          <select id="gameSel" class="mm-select"></select>
+          <button type="button" class="mm-btn mm-btn--sm" onclick="refresh()">查看榜单</button>
+        </div>
+        <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">加载中...</p>
+        <div id="list" class="mm-rank-list"></div>
+      </div>
+      <button id="adminBtn" class="mm-btn mm-btn--soft mm-btn--sm mm-admin-fab" style="display:none" onclick="location.href='admin.html'">⚙️ 管理</button>
+      <!-- 说明：榜单数据来自 Firestore；站长登录后可能显示「管理」入口 -->
+    </div>
+  </section>
+</main>
+
+<script>
+// Firestore 直连配置(与 report.js 相同)
+const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents";
+const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
+const OWNER = "毛毛";   // 默认呼吸灯名字（兜底）
+
+// 站长邮箱（混淆存储，防爬虫；与 login.js 一致）
+const OWNER_EMAIL = (function(){ try { return atob("bW9jLmxpYW1nQDFvdm8xb2Ftb2Ft").split("").reverse().join("").toLowerCase(); } catch(e){ return ""; } })();
+
+// 呼吸灯名单（默认先含毛毛；从 Firestore special/vips 读取，站长登录时自动加自己当前名字）
+let VIP = new Set([OWNER]);
+
+// 玩家名公开可写，展示时必须转义（防 XSS）
+function escHtml(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+
+// ===== 站长专属：仅毛毛账号显示「管理」入口 =====
+(function(){
+    try {
+        var a = JSON.parse(localStorage.getItem("authUser") || "null");
+        if (a) {
+            var em = String(a.email || "").toLowerCase();
+            var nm = String(a.name || "");
+            var isMao = /maomao1ovo1@(gmail|163)\.com$/.test(em) || /毛毛|maomao1ovo1/i.test(nm);
+            if (isMao) document.getElementById("adminBtn").style.display = "block";
+        }
+    } catch (e) {}
+})();
+
+// 游戏定义(与服务器 GAMES 一致; best=min 越小越好如猜数字, max 越大越好)
+const GAMES = {
+    "2048":  { label: "2048",    best: "max", unit: "分" },
+    "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
+    "typing":{ label: "打字",    best: "max", unit: "字/分" },
+    "guess": { label: "猜数字",  best: "min", unit: "次" },
+    "gomoku":{ label: "五子棋",  best: "max", unit: "连胜" },
+    "chess": { label: "象棋",    best: "max", unit: "连胜" },
+    "fish":  { label: "捕鱼",    best: "max", unit: "分" },
+    "go":    { label: "围棋",    best: "max", unit: "目" }
+};
+
+// 游戏下拉框
+let gameSel = document.getElementById("gameSel");
+for (let id in GAMES) {
+    let opt = document.createElement("option");
+    opt.value = id; opt.textContent = GAMES[id].label;
+    gameSel.appendChild(opt);
+}
+refresh();
+
+// 先加载呼吸灯名单，再渲染榜单
+function refresh(){
+    loadVip().then(loadRank);
+}
+
+function loadVip(){
+    return fetch(FS_BASE + "/special/vips?key=" + FS_KEY)
+    .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function(d){
+        var arr = (d.fields && d.fields.names && d.fields.names.arrayValue && d.fields.names.arrayValue.values) || [];
+        var names = arr.map(function(v){ return v.stringValue; }).filter(Boolean);
+        VIP = new Set(names.length ? names : [OWNER]);
+        // 站长登录时：把他正用着的名字也加进名单（不管改叫什么都亮）
+        try {
+            var a = JSON.parse(localStorage.getItem("authUser") || "null");
+            if (a && String(a.email || "").toLowerCase() === OWNER_EMAIL) {
+                var pn = localStorage.getItem("playerName");
+                if (pn) VIP.add(pn);
+            }
+        } catch(e){}
+    })
+    .catch(function(){ /* 规则未生效/暂无名单 → 兜底只亮毛毛 */ });
+}
+
+// 文档 ID 格式: hex(游戏) + "_" + hex(名字) → 解码回 {game, name}
+function decodeDocId(docId) {
+    const i = docId.indexOf("_");
+    if (i < 0) return null;
+    const hexToStr = (h) => {
+        if (h.length % 2) return "";
+        const bytes = [];
+        for (let j = 0; j < h.length; j += 2) bytes.push(parseInt(h.slice(j, j + 2), 16));
+        try { return new TextDecoder().decode(new Uint8Array(bytes)); } catch (e) { return ""; }
+    };
+    const game = hexToStr(docId.slice(0, i));
+    const name = hexToStr(docId.slice(i + 1));
+    if (!game || !name) return null;
+    return { game: game, name: name };
+}
+
+function loadRank() {
+    const game = gameSel.value;
+    const msg = document.getElementById("msg");
+    const list = document.getElementById("list");
+
+    msg.innerText = "加载中...";
+    list.style.display = "none";
+
+    fetch(FS_BASE + "/scores?key=" + FS_KEY)
+    .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(data => {
+        const docs = data.documents || [];
+        const entries = [];
+        docs.forEach(d => {
+            const id = decodeDocId(d.name.split("/").pop());
+            if (!id || id.game !== game) return;
+            const f = d.fields || {};
+            const score = f.score ? Number(f.score.integerValue || f.score.doubleValue) : NaN;
+            const name = f.name ? f.name.stringValue : id.name;
+            if (isNaN(score)) return;
+            entries.push({ name: name, score: score });
+        });
+
+        if (entries.length === 0) {
+            msg.innerText = "这个游戏还没有成绩，快去玩一把吧！";
+            return;
+        }
+
+        // 排序: max 大在前, min 小在前
+        const dir = GAMES[game].best === "min" ? 1 : -1;
+        entries.sort((a, b) => dir * (a.score - b.score));
+        const top = entries.slice(0, 20);
+
+        msg.innerText = "";
+        let html = "";
+        top.forEach((p, i) => {
+            const medal = ["🥇","🥈","🥉"][i] || "🏅";
+            const isOwner = VIP.has(p.name);
+            html +=
+                '<div class="rank-card' + (isOwner ? " owner" : "") + '">' +
+                '<span class="rank">' + medal + '</span>' +
+                '<span class="name">' + (isOwner ? "👑 " : "") + escHtml(p.name) + '</span>' +
+                '<span class="score">' + p.score + ' ' + (GAMES[game].unit || "") + '</span>' +
+                '</div>';
+        });
+        list.innerHTML = html;
+        list.style.display = "block";
+    })
+    .catch(() => { msg.innerText = "加载失败，请稍后重试"; });
+}
+</script>
+
+<script src="/site-shell.js?v=3" defer></script>
+</body>
+</html>

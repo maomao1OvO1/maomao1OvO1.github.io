@@ -1,0 +1,3435 @@
+/* =========================================================================
+   毛毛的个人主页 · 站点主样式表
+   ---------------------------------------------------------------
+   说明：整体为「梦幻紫」主题，配合各页面 JS 实现个人主页、音乐播放器、
+   天气查询、酷狗靓号徽章、AI 余额查询、登录系统、账号菜单、硬件测试大厅、
+   柔光星尘粒子、彩蛋弹窗等功能。本文件只负责样式，交互与数据全由 JS 处理。
+
+   文件段落顺序（自上而下阅读）：
+   1.  页面基础样式（body 的 flex 居中布局）
+   2.  个人信息卡片 / 头像 / 标题 / 标签
+   3.  动画效果（卡片悬浮、图片淡入）
+   4.  音乐播放器（fixed 悬浮、封面、歌曲名、进度条、音量、控制键、歌单弹窗）
+   5.  深色模式（body.dark-mode 各组件覆盖，含旧段落）
+   6.  主题切换按钮 / 加载进度条 / 全屏加载界面 / 主页面淡入 / 初始隐藏页面
+   7.  网站状态徽章 / 返回主页按钮
+   8.  天气盒子（fixed 悬浮、标题、城市输入、修改城市按钮）
+   9.  响应式适配（手机端、横屏、宽屏断点）
+   10. 摄影作品瀑布流（CSS columns 多列布局）
+   11. 按钮通用样式 / 返回小游戏大厅按钮
+   12. 彩蛋灵动弹窗（金色扫光 + 大小圆圈动画）
+   13. 柔光星尘粒子（背景漂浮光点）
+   14. 硬件测试大厅（入口卡片 + 控制器/按键深色适配）
+   15. AI 余额查询盒子（tokens）与设置面板（含深色模式）
+   16. 酷狗靓号徽章（过光扫过 + 循环渐变数字）
+   17. 登录系统（登录按钮、登录弹窗、登录门、登录表单）
+   18. 账号按钮 / 账号菜单 / 金色流光用户名 / 联系方式
+   19. 【重点】深色模式 · 黑调统一覆盖层（最后统一兜底，见文末）
+   20. 玩家昵称块（昵称输入与展示）
+
+   维护约定：本文件只允许新增 CSS 注释与只读样式；改动任何选择器、
+   属性或属性值都会影响全站外观，请谨慎编辑。
+   ========================================================================= */
+
+/* ===== 页面基础样式 ===== */
+
+/* 全局 body 铺底：浅紫背景 + 深灰文字，并让整页内容在视口内垂直/水平居中。
+   flex + column 配合 body 作为全页容器：子元素（如 .card）会沿纵向排列，
+   justify-content/align-items 负责双向居中，min-height:100vh 撑满视口高度。
+   height:auto 允许内容超高时自然撑开，避免被固定高度裁剪。 */
+body {
+    background: #eeeaf5;      /* 浅紫背景（主色调，与各卡片/按钮呼应） */
+    color: #333;              /* 默认正文文字为深灰 */
+    font-family: sans-serif;  /* 无衬线字体，清晰现代 */
+
+    display: flex;
+    justify-content: center;  /* 水平方向居中 */
+    align-items: center;      /* 垂直方向居中 */
+
+    flex-direction: column;   /* 子元素沿纵向排列 */
+
+    /* 至少撑满一屏视口高度。
+       2026-10-15：补一行 100dvh —— 手机上地址栏收起/展开时 100vh 是按「工具栏隐藏」
+       那一刻算的，实际可视高度会小一截，页面底部就被顶出屏幕（移动 Chrome/Safari 通病）。
+       dvh（dynamic viewport height）会跟着工具栏实时变。老浏览器不认识 dvh 会自动忽略
+       这一行、继续用上面的 100vh，所以**两行都要留、顺序不能换**。 */
+    min-height:100vh;
+    min-height:100dvh;
+height:auto;
+}
+
+
+
+/* ===== 个人信息卡片 ===== */
+
+/* 个人主页的居中名片：白底 + 大圆角 + 柔和投影，是页面主体视觉焦点。
+   width 固定 300px，padding 留白，text-align 让名片内文字居中，
+   box-shadow 用低透明度紫色调营造「从页面浮起」的立体感。 */
+.card { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+
+    background: rgba(255, 255, 255, .62);
+
+    width: 300px;
+
+    padding: 30px;
+
+    border-radius: 20px;   /* 大圆角，整体更柔和可爱 */
+
+    text-align: center;    /* 名片内文字整体居中 */
+
+    box-shadow: 0 10px 30px rgba(100,80,150,0.15);  /* 下移投影，紫色半透明，制造悬浮感 */
+
+}
+
+
+
+/* ===== 图片样式 ===== */
+
+/* 头像图片：强制正方形并裁成圆形，object-fit:cover 保证图片填充不留白不拉伸。
+   注意：本规则作用于全站所有 img，音乐封面等会再单独覆盖。 */
+img {
+
+    width: 150px;
+
+    height: 150px;
+
+    border-radius: 50%;   /* 切成圆形 */
+
+    object-fit: cover;    /* 按比例裁剪填满，不拉伸变形 */
+
+}
+
+
+
+/* 标题样式 */
+
+/* 主标题 h1：使用主题紫 #7c5cbf 作为强调色。 */
+h1 {
+
+    color: #7c5cbf;   /* 主题紫标题 */
+
+}
+
+
+
+/* ===== 标签样式 ===== */
+
+/* 技能/兴趣标签：胶囊外形，浅紫底 + 深紫字，inline-block 让标签横向排列，
+   可换行且自带缩进；padding/margin 提供与邻居的呼吸感。 */
+.tags span {
+
+    display: inline-block;   /* 行内块：可设置宽高，能换行 */
+
+    background: #e5dcff;     /* 浅紫底 */
+
+    color: #6543a5;          /* 深紫文字 */
+
+    padding: 8px 15px;
+
+    margin: 5px;
+
+    border-radius: 20px;     /* 胶囊形圆角 */
+
+}
+
+
+
+/* ===== 动画效果 ===== */
+
+/* 卡片悬浮：鼠标移上时整体向上平移 10px，产生「被提起」的互动反馈。
+   位移用 transform（合成层属性），比改 top/margin 更流畅。 */
+.card:hover {
+    transform: translateY(-10px);
+}
+/* 图片入场淡入：默认 1s 显示 show 动画（复用本文件文件名对应关键帧）。 */
+img {
+    animation: show 1s;
+}
+
+/* show 关键帧：纯透明度进出场（0 隐 → 1 显），不改变布局尺寸。 */
+@keyframes show {
+
+from {
+    opacity:0;     /* 起始：完全透明 */
+}
+
+to {
+    opacity:1;     /* 结束：完全不透明 */
+}
+
+}
+
+
+
+
+/* ===== 音乐播放器 ===== */
+
+/* 音乐播放器主容器：fixed 固定在右下角，悬浮于页面之上。
+   常用技巧：position:fixed + 右/下偏移；背景用半透明白 + 高斯模糊
+   （backdrop-filter:blur）实现「毛玻璃」效果，透过能看到页面内容。 */
+.music-player{
+
+    position:fixed;     /* 固定定位，不随滚动移动 */
+
+    right:20px;         /* 距右边缘 20px */
+
+    bottom:20px;        /* 距底边 20px，即右下角 */
+
+    width:280px;
+
+    background: rgba(255, 255, 255, .62);      /* 半透明白（cc≈80% 不透明） */
+
+    backdrop-filter:blur(10px);  /* 背景高斯模糊，毛玻璃质感 */
+
+    padding:15px;
+
+    border-radius:20px;
+
+    box-shadow:0 5px 20px #0003;  /* 轻投影，让播放器浮起 */
+
+    text-align:center;
+
+}
+
+
+
+/* ===== 音乐封面 ===== */
+
+/* 播放器内的封面图：比页头头像略大，同样切成圆形，底部留白与下方文本隔开。
+   object-fit:cover 防止封面拉伸变形。 */
+.music-player img{
+
+    width:180px;
+
+    height:180px;
+
+    object-fit:cover;       /* 裁剪填满，不变形 */
+
+    border-radius:50%;      /* 圆形唱片感 */
+
+    margin-bottom:10px;
+
+}
+
+
+
+/* ===== 歌曲名称 ===== */
+
+/* 单行歌曲名：超出容器宽度时用省略号（...）截断，避免破坏布局。
+   关键组合：overflow:hidden + white-space:nowrap + text-overflow:ellipsis。 */
+#songName{
+
+    font-size:16px;
+
+    font-weight:bold;
+
+    margin:10px;
+
+    overflow:hidden;        /* 超出容器隐藏 */
+
+    white-space:nowrap;     /* 强制不换行 */
+
+    text-overflow:ellipsis;  /* 溢出部分显示省略号 */
+
+}
+
+
+
+/* ===== 播放进度条 ===== */
+
+/* 播放进度条：即输入型 range，宽度 85%，鼠标可点击拖动（cursor:pointer）。 */
+#progressBar{
+
+    width:85%;
+
+    cursor:pointer;    /* 手形光标，提示可拖动 */
+
+}
+
+
+
+/* ===== 音量区域 ===== */
+
+/* 音量区容器：absolute 定位在播放器内右侧垂直居中。
+   top:50% + translateY(-50%) 是所有「精确垂直居中」的标准手法。 */
+.volume-box{
+
+    position:absolute;   /* 相对最近的定位父级（.music-player）定位 */
+
+    right:8px;
+
+    top:50%;
+
+    transform:translateY(-50%);  /* 上移自身一半高度，实现垂直居中 */
+
+    display:flex;
+
+    flex-direction:column;
+
+    align-items:center;
+
+}
+
+
+
+/* ===== 竖向音量条 ===== */
+
+/* 竖向音量条：用纵排书写模式+反向 direction 模拟「下小上大」的竖直滑块。
+   writing-mode:vertical-lr + direction:rtl 是 CSS 实现竖向滑条的经典技巧。 */
+#volumeBar{
+
+    writing-mode:vertical-lr;  /* 纵向书写（下到上） */
+
+    direction:rtl;             /* 反向，使数值从下往上递增 */
+
+    height:90px;
+
+    width:8px;
+
+    cursor:pointer;
+
+}
+
+
+
+/* ===== 控制按钮 ===== */
+
+/* 播放器内的圆形控制按钮（上/下一首、播放/暂停等）：去边框、圆形、悬停有手形。 */
+.music-player button{
+
+    font-size:18px;
+
+    border:none;
+
+    border-radius:50%;   /* 圆形按钮 */
+
+    padding:8px;
+
+    margin:3px;          /* 按钮之间留距 */
+
+    cursor:pointer;
+
+}
+
+
+
+/* ===== 深色模式 ===== */
+
+/* 深色模式下身体背景与正文文字切到近乎纯黑，文字翻白以保证可读。
+   注意：这里用的是 body.dark-mode 类选择器，由 JS 在 body 上切换。 */
+body.dark-mode {
+    background: #121212;   /* 紫调深背景（继承主UI紫色系） */
+    color: #eeeeee;
+}
+
+
+/* 深色模式：卡片改用深炭紫底，避免刺眼纯黑。 */
+body.dark-mode .card { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);   /* 紫调深卡片 */
+}
+
+
+/* 深色模式：主标题翻成更亮的淡紫，形成对比。 */
+body.dark-mode h1 {
+    color: #bb9cff;
+}
+
+
+/* 深色模式：标签改深紫底 + 淡紫字，保持主色一致。 */
+body.dark-mode .tags span {
+    background: #33245c;
+    color: #d8c7ff;
+}
+
+
+/* 深色模式：播放器改半透明深底（dd≈87%），仍保留毛玻璃模糊。 */
+body.dark-mode .music-player { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+}
+
+
+/* 深色模式：网站状态徽章改深紫底 + 淡紫字。 */
+body.dark-mode #status {
+
+    background:#33245c;
+
+    color:#d8c7ff;
+
+}
+
+
+
+/* ===== 主题切换按钮 ===== */
+
+/* 主题切换按钮：圆形、无边框，hover/active 时用缩放做出按压反馈。
+   用 transform:scale 而非改 width/height，动画更平滑不触发重排。 */
+#theme-toggle {
+    border: none;
+    border-radius: 50%;    /* 圆形按钮 */
+    padding: 10px;
+    cursor: pointer;
+    font-size: 20px;       /* 显示 ☀/🌙 图标 */
+}
+
+/* 悬停：轻微放大 */
+#theme-toggle:hover {
+    transform: scale(1.1);
+}
+
+/* 按下：轻微缩小，模拟按压 */
+#theme-toggle:active {
+    transform: scale(0.9);
+}
+
+
+/* ===== 加载进度条 ===== */
+
+/* 进度条外层轨道：固定宽度、圆角、用 overflow:hidden 让内部填充条不溢出圆角。 */
+.progress {
+
+    width:200px;
+
+    height:10px;
+
+    background:#ddd;       /* 轨道浅灰 */
+
+    border-radius:20px;
+
+    overflow:hidden;       /* 裁剪内部填充条 */
+
+}
+
+
+/* 进度条填充条：宽度由 JS 实时写入，transition 让变化平滑。
+   基础宽 0%，最高 100%，颜色沿用主题紫 #7c5cbf。 */
+.progress-bar {
+
+    width:0%;
+
+    height:100%;
+
+    background:#7c5cbf;    /* 主题紫填充 */
+
+    border-radius:20px;
+
+    transition: width .25s ease;   /* 真进度: JS 控制, 平滑过渡 */
+
+}
+
+
+/* loading 关键帧：模拟从 0 到 100% 的占位加载进度（宽度动画）。 */
+@keyframes loading {
+
+    from{
+        width:0%;
+    }
+
+    to{
+        width:100%;
+    }
+
+}
+
+
+
+/* ===== 全屏加载界面 ===== */
+
+/* 全屏加载遮罩：fixed 铺满整个视口，z-index 极高保证盖住所有内容，
+   居中显示加载动画。height:100dvh 用动态视口高（兼容移动端地址栏伸缩）。
+   transition 让加载完成后能平滑淡出。 */
+#loader {
+
+    position: fixed;
+
+    z-index:9999;        /* 极高层级，盖在最顶层 */
+
+    top: 0;
+    left: 0;
+
+    width: 100%;
+    height: 100dvh;      /* 动态视口高度，适配移动端地址栏变化 */
+
+    background: #eeeaf5;  /* 与页面一致的浅紫底，避免闪白 */
+    color: #333;
+
+    display: flex;
+
+    justify-content: center;
+    align-items: center;  /* 让加载动画在屏幕正中 */
+
+    flex-direction: column;
+
+    transition: opacity .3s ease;   /* 加载完成平滑淡出 */
+
+}
+
+
+
+/* ===== 主页面淡入 ===== */
+
+/* 主体内容加 pageShow 动画：加载完成后整体淡入，避免生硬切换。 */
+.page-show {
+
+    animation: pageShow 0.8s;
+
+}
+
+
+/* pageShow 关键帧：透明度 0→1 的淡入。 */
+@keyframes pageShow {
+
+    from {
+
+        opacity:0;
+
+    }
+
+    to {
+
+        opacity:1;
+
+    }
+
+}
+
+
+
+
+/* ===== 初始隐藏页面 ===== */
+
+/* 加载中（body.loading）时隐藏除 #loader 外的所有子元素，营造「先显示加载页、
+   就绪后再显示内容」的顺序，避免骨架一闪而过。注意这里依赖选择器的非匹配写法。 */
+body.loading > *:not(#loader){
+
+    opacity:0;
+
+}
+
+/* 页面显示后（body.page-show）除 #loader、#weather-box 外所有子元素依次淡入，
+   forwards 让最终状态保持在完全不透明。 */
+body.page-show > *:not(#loader):not(#weather-box){
+
+    animation: pageShow 0.8s forwards;
+
+}
+
+
+/* pageShow 关键帧（页面显示后使用）：透明度 0→1 淡入。 */
+@keyframes pageShow {
+
+    from{
+        opacity:0;
+    }
+
+    to{
+        opacity:1;
+    }
+
+}
+
+
+
+/* ===== 网站状态 ===== */
+
+/* 网站状态徽章：浅紫胶囊，inline-block 让其自适应内容宽度并随文本流动。 */
+#status {
+
+    background:#e5dcff;   /* 浅紫底 */
+
+    color:#6543a5;        /* 深紫字 */
+
+    display:inline-block;
+
+    padding:8px 15px;
+
+    border-radius:20px;   /* 胶囊形 */
+
+}
+
+
+
+/* ===== 返回主页按钮 ===== */
+
+/* 返回顶部主页的悬浮按钮：fixed 固定在右上角，浅紫胶囊样式。 */
+.back-home {
+
+    position: fixed;
+
+    top: 20px;
+
+    right: 20px;
+
+    background: #e5dcff;
+
+    color: #6543a5;
+
+    padding: 10px 15px;
+
+    border-radius: 20px;
+
+    text-decoration: none;   /* 去掉链接下划线 */
+
+    font-size: 16px;
+
+    cursor: pointer;
+
+}
+
+
+
+/* ===== 深色模式加载界面 ===== */
+
+/* 深色模式：加载遮罩翻成深色，避免加载阶段闪白。 */
+body.dark-mode #loader {
+
+    background:#121212;
+
+}
+
+
+/* 深色模式：加载遮罩内的标题/正文文字翻白。 */
+body.dark-mode #loader h2,
+body.dark-mode #loader p {
+
+    color:#eeeeee;
+
+}
+
+
+/* 深色模式：进度条轨道翻深灰。 */
+body.dark-mode .progress {
+
+    background:#333333;
+
+}
+
+
+/* 深色模式：进度条填充翻亮紫，保持对比。 */
+body.dark-mode .progress-bar {
+
+    background:#bb9cff;
+
+}
+
+
+
+
+/* ===== 天气盒子 ===== */
+
+/* 天气悬浮卡片：fixed 固定在右上角，半透明白 + 毛玻璃模糊，
+   z-index 与非加载相关的悬浮层保持一致（9999）。 */
+#weather-box {
+
+    position: fixed;
+
+    top: 20px;
+
+    right: 20px;
+
+    z-index: 9999;
+
+    background: rgba(255, 255, 255, .62);       /* 半透明白 */
+
+    backdrop-filter: blur(10px);  /* 背景高斯模糊（毛玻璃） */
+
+    padding: 15px 20px;
+
+    border-radius: 20px;
+
+    box-shadow: 0 5px 20px #0002;  /* 轻投影 */
+
+    text-align: center;
+
+    min-width: 160px;   /* 保证足够宽度容纳天气信息 */
+
+}
+
+
+
+/* 天气标题（如「天气」二字）：加粗突出。 */
+#weather-title {
+
+    font-size: 18px;
+
+    font-weight: bold;
+
+}
+
+
+
+/* 天气地点行：与标题间隔 8px，字号稍小。 */
+#weather-location {
+
+    margin-top: 8px;
+
+    font-size: 14px;
+
+}
+
+
+
+/* 天气信息行（温度/天气描述）：字号更大，突出核心数据。 */
+#weather-info {
+
+    margin-top: 8px;
+
+    font-size: 16px;
+
+}
+
+
+
+/* ===== 深色模式天气 ===== */
+
+/* 深色模式：天气卡片翻深底 + 白字，与整体深色基调统一。 */
+body.dark-mode #weather-box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+
+    background: rgba(30, 30, 42, .72);
+
+    color: #eeeeee;
+
+}
+
+
+
+/* ===== 城市输入 ===== */
+
+/* 城市输入框：宽 120px、圆角、去边框，底部留白与修改按钮间隔。 */
+#city-input {
+
+    width: 120px;
+
+    padding: 8px;
+
+    border-radius: 15px;
+
+    border: none;
+
+    margin-top: 10px;
+
+}
+
+
+
+/* ===== 修改城市按钮 ===== */
+
+/* 「修改城市」按钮：胶囊圆角、去边框、手形光标。 */
+#change-city {
+
+    margin-top: 10px;
+
+    padding: 8px 15px;
+
+    border: none;
+
+    border-radius: 20px;
+
+    cursor: pointer;
+
+}
+
+
+
+/* ===== 手机横屏适配 ===== */
+
+/* 横屏（宽≤900 且 landscape）时把天气盒子改回页面流（static），
+   恢复自适应宽度，避免与其它悬浮按钮堆叠。 */
+@media (max-width:900px) and (orientation:landscape){
+
+
+    #weather-box {
+
+        position: static;      /* 找回文档流 */
+
+        margin: 10px auto;     /* 水平居中 */
+
+        min-width: 150px;
+
+    }
+
+
+}
+
+
+
+
+/* ===== 手机端适配 ===== */
+
+/* 手机端（宽度≤600px）整体适配：重置 body 高度策略并加垂直内边距，
+   把悬浮在右侧的组件下移/缩小，防止内容超出小屏。 */
+@media (max-width: 600px) {
+
+
+    body {
+
+        height: auto;
+
+        min-height: 100vh;   /* 撑满一屏 */
+
+        padding: 20px 0;     /* 上下留白 */
+
+    }
+
+
+    /* ===== 手机端摄影瀑布流 ===== */
+
+    /* 手机端摄影瀑布流：columns 由 4 降到 2，两列显示更易浏览。 */
+    .photo-gallery {
+
+        columns: 2;   /* 降为两列 */
+
+    }
+
+
+    /* 卡片在手机上放宽到 85% 并减内边距，适配窄屏。 */
+    .card {
+
+        width: 85%;
+
+        padding: 20px;
+
+    }
+
+
+    /* 手机端头像缩小到 120px，节省垂直空间。 */
+    img {
+
+        width: 120px;
+
+        height: 120px;
+
+    }
+
+
+    /* 手机端主标题字号稍降，避免换行。 */
+    h1 {
+
+        font-size: 28px;
+
+    }
+
+
+    /* 手机端天气盒子改为页面流并缩窄，占据主内容宽度。 */
+    #weather-box {
+
+        position: static !important;   /* 用 !important 压过 fixed 与其它媒体查询 */
+
+        margin-top: 20px;
+
+        width: 80%;
+
+    }
+
+
+    /* 手机端播放器缩小并更靠近边角。 */
+    .music-player {
+
+        right: 10px;
+
+        bottom: 10px;
+
+        transform: scale(0.85);   /* 整体缩小 85% */
+
+    }
+
+
+    /* 手机端返回主页按钮更贴近屏幕角落。 */
+    .back-home {
+
+        top: 10px;
+
+        right: 10px;
+
+    }
+
+}
+
+
+
+/* ===== 手机横屏适配 ===== */
+
+/* 横屏（宽≤900 且 landscape）时缩小并让天气盒子贴近右上角。 */
+@media (max-width: 900px) and (orientation: landscape) {
+
+
+    #weather-box {
+
+        top: 10px;
+
+        right: 10px;
+
+        transform: scale(0.85);
+
+        transform-origin: top right;   /* 缩放锚点在右上角 */
+
+    }
+
+
+    /* 播放器同样缩小，锚点取右下角，保持贴边。 */
+    .music-player {
+
+        right: 10px;
+
+        bottom: 10px;
+
+        transform: scale(0.75);
+
+        transform-origin: bottom right;
+
+    }
+
+
+    /* 卡片加顶部间距并缩小，避免横屏时被顶出视口。 */
+    .card {
+
+        margin-top: 20px;
+
+        transform: scale(0.85);
+
+    }
+
+
+}
+
+
+
+
+/* ===== 横屏手机布局修复 ===== */
+
+/* 横屏（宽≤900 且 landscape）的第二版修复：进一步把天气盒子改为页面流、
+   定宽并取消缩放，播放器和卡片做微调，解决横屏时悬浮组件互相堆叠的问题。
+   位置固定的 weather-box 用 static + 定宽保证不被其它悬浮按钮遮挡。 */
+@media (max-width: 900px) and (orientation: landscape) {
+
+
+    #weather-box {
+
+        position: static !important;   /* 强制回到文档流 */
+
+        margin: 10px auto;
+
+        width: 220px;                  /* 固定宽度，居中显示 */
+
+        transform: none !important;    /* 取消之前的缩放 */
+
+    }
+
+
+    .music-player {
+
+        right: 10px;
+
+        bottom: 10px;
+
+        transform: scale(0.75);        /* 保持缩小以腾出空间 */
+
+        transform-origin: bottom right;
+
+    }
+
+
+    .card {
+
+        margin-top: 10px;
+
+    }
+
+}
+
+
+
+/* ===== 摄影作品瀑布流 ===== */
+
+/* 摄影瀑布流容器：用 CSS multicolumn 实现多列瀑布流（默认 4 列），
+   图片高度不一仍能自然错落排布；列间距 20px，四周留白。 */
+.photo-gallery{
+
+    columns: 4;          /* 4 列瀑布流 */
+
+    column-gap: 20px;    /* 列间距 */
+
+    padding: 20px;
+
+}
+
+
+/* 瀑布流中的图片：占满所在列宽、下方 20px 间距即形成瀑布错落。
+   display:block 避免行内留白，背景色兜底加载前的占位。 */
+.photo-gallery img{
+
+    width: 100%;         /* 撑满所在列 */
+
+    margin-bottom: 20px; /* 上下图的间距 */
+
+    border-radius: 15px;
+
+    background: #EEEAF5;  /* 加载前的浅紫占位 */
+
+    display: block;       /* 去掉行内图片底部空隙 */
+
+}
+
+
+
+/* ===== 子页面顶部布局 ===== */
+
+/* 子页面（如关于/作品页）内容顶部对齐：从 body 的垂直居中改为顶部下沉并留白。 */
+.sub-page {
+
+    justify-content: flex-start;   /* 顶部对齐，不再垂直居中 */
+
+    align-items: center;
+
+    padding-top: 80px;             /* 顶部留出导航/标题空间 */
+
+}
+
+
+
+/* ===== 天气按钮美化 ===== */
+
+/* 「修改城市」/「用 IP 定位」两个天气按钮共用样式：
+   去掉默认外观、半透明白底 + 毛玻璃，文字继承父色，悬停轻微上浮。 */
+#change-city,
+#use-ip-weather {
+
+    appearance: none;              /* 去原生按钮外观 */
+
+    -webkit-appearance: none;
+
+    border: none;
+
+    border-radius: 15px;
+
+    padding: 10px 20px;
+
+    margin-top: 10px;
+
+    font-size: 15px;
+
+    cursor: pointer;
+
+    background: rgba(255,255,255,0.25);   /* 半透明白底 */
+
+    backdrop-filter: blur(10px);          /* 毛玻璃模糊 */
+
+    color: inherit;                       /* 继承所在容器文字色 */
+
+    transition: 0.3s;                     /* 悬停过渡 */
+
+}
+
+
+/* 天气按钮悬停：上浮 2px 并加深半透明底，增强可点击感。 */
+#change-city:hover,
+#use-ip-weather:hover {
+
+    transform: translateY(-2px);
+
+    background: rgba(255,255,255,0.4);
+
+}
+
+
+
+/* ===== 按钮样式 ===== */
+
+/* 全站通用按钮（无类名的裸 button）：胶囊外形、去边框、手形光标。 */
+button {
+    padding: 10px 20px;
+    border-radius: 20px;
+    border: none;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+
+
+/* ===== 返回小游戏大厅按钮 ===== */
+
+/* 返回小游戏大厅的悬浮按钮：fixed 右上角，浅紫胶囊，去下划线。 */
+.back-games {
+
+    position: fixed;
+
+    top: 20px;
+
+    right: 20px;
+
+    background: #e5dcff;
+
+    color: #6543a5;
+
+    padding: 10px 15px;
+
+    border-radius: 20px;
+
+    text-decoration: none;   /* 去掉链接下划线 */
+
+    font-size: 16px;
+
+}
+
+
+
+
+/* ===== 歌曲列表弹窗 ===== */
+
+/* 歌曲列表弹窗：默认隐藏，fixed 居中（top/left 50% + translate 回退自身一半），
+   宽 80% 上限 350px，高度超出 70vh 可在内部滚动，圆角+白底+高层级。 */
+#playlist-window{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+
+    display:none;              /* 默认隐藏，由 JS 控制显示 */
+
+    position:fixed;
+
+    top:50%;
+    left:50%;                  /* 定位到视口中心 */
+
+    transform:translate(-50%,-50%);  /* 再回退自身一半，精确居中 */
+
+    width:80%;
+    max-width:350px;
+
+    max-height:70vh;           /* 最高占一屏的 70% */
+
+    overflow:auto;             /* 内容超高可滚动 */
+
+    background: rgba(255, 255, 255, .62);
+
+    padding:20px;
+
+    border-radius:15px;
+
+    z-index:9999;              /* 悬浮于常规内容之上 */
+
+}
+
+
+/* ===== 弹窗关闭按钮 ===== */
+
+/* 弹窗内的关闭按钮（子 button）：与上方内容留出间距。 */
+#playlist-window > button{
+
+    margin-top:15px;
+
+}
+
+
+/* ===== 歌曲按钮 ===== */
+
+/* 歌单里每首歌的按钮：整行块级、占满宽度、竖直留白，便于点击。 */
+#playlist button{
+
+    display:block;
+
+    width:100%;
+
+    margin:8px 0;
+
+    padding:12px;
+
+    border:none;
+
+    border-radius:10px;
+
+    cursor:pointer;
+
+}
+
+
+/* ===== 歌曲按钮 ===== */
+
+#playlist button{
+
+    /* 每首歌单独一行 */
+    display:block;
+
+    /* 占满弹窗宽度 */
+    width:100%;
+
+    /* 歌曲间距 */
+    margin:5px 0;
+
+}
+
+
+
+
+/* ===== 歌曲列表背景遮罩 ===== */
+
+/* 歌单弹窗背后的半透明黑色遮罩：默认隐藏，fixed 铺满全屏，
+   z-index 高于页面内容但低于弹窗，点击遮罩即可关闭弹窗。 */
+#playlist-mask{
+
+    display:none;              /* 默认隐藏 */
+
+    position:fixed;
+
+    top:0;
+
+    left:0;
+
+    width:100%;
+
+    height:100%;
+
+    background:rgba(0,0,0,0.4);  /* 半透明黑，遮住背景 */
+
+    z-index:10000;             /* 比弹窗低 1 层，位于页面与弹窗之间 */
+
+}
+
+
+/* ===== 歌曲列表弹窗 ===== */
+
+/* 歌单弹窗（第二版定义，层级更高）：与前面重复但 z-index 提高到 10001，
+   保证浮在遮罩之上；竖向溢出用 overflow-y:auto。 */
+#playlist-window{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+
+    display:none;
+
+    position:fixed;
+
+    top:50%;
+
+    left:50%;
+
+    transform:translate(-50%,-50%);  /* 居中定位 */
+
+    background: rgba(255, 255, 255, .62);
+
+    width:80%;
+
+    max-width:350px;
+
+    max-height:70vh;
+
+    overflow-y:auto;           /* 竖向滚动 */
+
+    padding:20px;
+
+    border-radius:15px;
+
+    z-index:10001;             /* 高于遮罩 */
+
+}
+
+
+
+/* ===== 歌曲列表深色模式 ===== */
+
+body.dark-mode #playlist-window{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+
+    background: rgba(30, 30, 42, .72);
+
+    color:#eeeeee;
+
+}
+
+
+body.dark-mode #playlist button{
+
+    background:#333333;
+
+    color:#eeeeee;
+
+}
+
+
+body.dark-mode #playlist-window > button{
+
+    background:#444444;
+
+    color:#ffffff;
+
+}
+
+
+
+/* ===== 彩蛋灵动弹窗 ===== */
+
+#easter-egg {
+    position: fixed;
+    top: 30px;
+    left: 50%;
+
+    width: 300px;
+    height: 80px;
+
+    transform: translateX(-50%) scale(0.8);
+
+    background: rgba(122, 198, 255, 0.35);
+    border-radius: 40px;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    opacity: 0;
+
+    overflow: hidden;
+
+    z-index: 9999;
+}
+
+
+/* ===== 弹出 ===== */
+
+@keyframes easterPop {
+
+    0% {
+        transform: translateX(-50%) scale(0.8);
+        opacity: 0;
+        clip-path: inset(0 50% 0 50% round 40px);
+    }
+
+    60% {
+        transform: translateX(-50%) scale(1.02);
+        opacity: 1;
+        clip-path: inset(0 0 0 0 round 40px);
+    }
+
+    75% {
+        transform: translateX(-50%) scale(0.99);
+    }
+
+    100% {
+        transform: translateX(-50%) scale(1);
+        opacity: 1;
+        clip-path: inset(0 0 0 0 round 40px);
+    }
+
+}
+
+
+/* ===== 向上消失 ===== */
+
+@keyframes easterHide {
+
+    0% {
+        transform: translateX(-50%) scale(1) translateY(0);
+        opacity: 1;
+    }
+
+    100% {
+        transform: translateX(-50%) scale(1) translateY(-50px);
+        opacity: 0;
+    }
+
+}
+
+
+/* ===== 金色扫光 ===== */
+
+#easter-egg::after {
+    content: "";
+
+    position: absolute;
+
+    top: 0;
+    left: -100px;
+
+    width: 100px;
+    height: 100%;
+
+    background: linear-gradient(
+        90deg,
+        transparent,
+        rgba(255, 220, 150, 0.8),
+        transparent
+    );
+
+    transform: skewX(-20deg);
+}
+
+
+#easter-egg.shine::after {
+    animation: easterShine 0.3s ease-out;
+}
+
+
+@keyframes easterShine {
+
+    0% {
+        left: -100px;
+    }
+
+    100% {
+        left: 320px;
+    }
+
+}
+
+
+/* ===== 大圈 ===== */
+
+#easter-egg .big-circle {
+
+    position: absolute;
+
+    width: 75px;
+    height: 75px;
+
+    right: 30px;
+    top: 50%;
+
+    transform: translateY(-50%) scale(0.2);
+
+    border: 1px solid rgba(255, 220, 120, 0.9);
+    border-radius: 50%;
+
+    box-sizing: border-box;
+
+    z-index: 2;
+}
+
+
+#easter-egg.circle-show .big-circle {
+    animation: easterBigCircle 0.6s ease-out forwards;
+}
+
+
+@keyframes easterBigCircle {
+
+    0% {
+        transform: translateY(-50%) scale(0.2);
+        border-width: 1px;
+    }
+
+    70% {
+        transform: translateY(-50%) scale(1.05);
+        border-width: 2px;
+    }
+
+    100% {
+        transform: translateY(-50%) scale(1);
+        border-width: 2px;
+    }
+
+}
+
+
+/* ===== 小圈 ===== */
+
+#easter-egg .small-circle {
+    position: absolute;
+
+    width: 40px;
+    height: 40px;
+
+    right: 10px;
+    top: 50%;
+
+    transform: translateY(-50%) scale(0.2);
+
+    border: 2px solid rgba(255, 220, 120, 0.9);
+    border-radius: 50%;
+
+    box-sizing: border-box;
+
+    opacity: 0;
+
+    z-index: 3;
+}
+
+/* ===== 彩蛋动画（金色流光） ===== */
+
+#easter-egg {
+    position: fixed;
+    top: 30px;
+    left: 50%;
+
+    width: 300px;
+    height: 80px;
+
+    transform: translateX(-50%) scale(0.8);
+
+    background: rgb(49,37,23);
+    border-radius: 40px;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    opacity: 0;
+
+    overflow: hidden;
+
+    z-index: 9999;
+
+    box-shadow: 0 0 22px rgba(79,61,37,.45);
+}
+
+#easter-egg > span {
+    position: relative;
+    z-index: 1;
+    color: #f3e3bd;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+
+@keyframes easterPop {
+    0% {
+        transform: translateX(-50%) scale(0.8);
+        opacity: 0;
+        clip-path: inset(0 50% 0 50% round 40px);
+    }
+
+    60% {
+        transform: translateX(-50%) scale(1.02);
+        opacity: 1;
+        clip-path: inset(0 0 0 0 round 40px);
+    }
+
+    75% {
+        transform: translateX(-50%) scale(0.99);
+    }
+
+    100% {
+        transform: translateX(-50%) scale(1);
+        opacity: 1;
+        clip-path: inset(0 0 0 0 round 40px);
+    }
+}
+
+@keyframes easterHide {
+    0% {
+        transform: translateX(-50%) scale(1) translateY(0);
+        opacity: 1;
+    }
+
+    100% {
+        transform: translateX(-50%) scale(1) translateY(-50px);
+        opacity: 0;
+    }
+}
+
+#easter-egg::after {
+    content: "";
+
+    position: absolute;
+    top: 0;
+    left: -120px;
+
+    width: 140px;
+    height: 100%;
+
+    background: linear-gradient(
+        90deg,
+        transparent,
+        rgb(79, 61, 37),
+        transparent
+    );
+
+    transform: skewX(-20deg);
+}
+
+#easter-egg.shine::after {
+    animation: easterShine 0.3s ease-out;
+}
+
+@keyframes easterShine {
+    0% {
+        left: -100px;
+    }
+
+    100% {
+        left: 320px;
+    }
+}
+
+#easter-egg .big-circle {
+    position: absolute;
+
+    width: 75px;
+    height: 75px;
+
+    right: 30px;
+    top: 50%;
+
+    transform: translateY(-50%) scale(0.2);
+
+    border: 2px solid rgba(255, 220, 120, 0.9);
+    border-radius: 50%;
+
+    box-sizing: border-box;
+    z-index: 2;
+}
+
+#easter-egg.circle-show .big-circle {
+    animation: easterBigCircle 0.6s ease-out forwards;
+}
+
+@keyframes easterBigCircle {
+    0% {
+        transform: translateY(-50%) scale(0.2);
+        border-width: 1px;
+    }
+
+    70% {
+        transform: translateY(-50%) scale(1.05);
+        border-width: 3px;
+    }
+
+    100% {
+        transform: translateY(-50%) scale(1);
+        border-width: 3px;
+    }
+}
+
+#easter-egg .small-circle {
+    position: absolute;
+
+    width: 40px;
+    height: 40px;
+
+    right: 10px;
+    top: 50%;
+
+    transform: translateY(-50%) scale(0.2);
+
+    border: 2px solid rgba(255, 220, 120, 0.9);
+    border-radius: 50%;
+
+    box-sizing: border-box;
+
+    opacity: 1;
+}
+
+#easter-egg.small-circle-show .small-circle {
+    animation: easterSmallCircle 0.6s ease-out forwards;
+}
+
+@keyframes easterSmallCircle {
+    0% {
+        transform: translateY(-50%) scale(0.2);
+        opacity: 1;
+    }
+
+    100% {
+        transform: translateY(-50%) scale(1);
+        opacity: 0;
+    }
+}
+
+
+
+/* ===== 柔光星尘 ===== */
+
+#floating-particles {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 0;
+}
+
+.particle {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    opacity: 0;
+    animation: starFloat linear infinite;
+}
+
+/* 浅色模式：紫 + 粉 + 桃 */
+
+body:not(.dark-mode) .particle:nth-child(3n) {
+    background: #b78cff;
+    box-shadow: 0 0 6px #b78cff, 0 0 14px #b78cff;
+}
+
+body:not(.dark-mode) .particle:nth-child(3n + 1) {
+    background: #ff9fc5;
+    box-shadow: 0 0 6px #ff9fc5, 0 0 14px #ff9fc5;
+}
+
+body:not(.dark-mode) .particle:nth-child(3n + 2) {
+    background: #e6a6ff;
+    box-shadow: 0 0 6px #e6a6ff, 0 0 14px #e6a6ff;
+}
+
+/* 深色模式：紫 + 粉 */
+
+body.dark-mode .particle:nth-child(3n) {
+    background: #a98cff;
+    box-shadow: 0 0 6px #a98cff, 0 0 14px #a98cff;
+}
+
+body.dark-mode .particle:nth-child(3n + 1) {
+    background: #ff91c8;
+    box-shadow: 0 0 6px #ff91c8, 0 0 14px #ff91c8;
+}
+
+body.dark-mode .particle:nth-child(3n + 2) {
+    background: #d7a0ff;
+    box-shadow: 0 0 6px #d7a0ff, 0 0 14px #d7a0ff;
+}
+
+@keyframes starFloat {
+
+    0% {
+        transform: translate3d(0, 30px, 0) scale(0.5);
+        opacity: 0;
+    }
+
+    20% {
+        opacity: 0.45;
+    }
+
+    50% {
+        transform: translate3d(20px, -40px, 0) scale(1);
+        opacity: 0.65;
+    }
+
+    80% {
+        opacity: 0.35;
+    }
+
+    100% {
+        transform: translate3d(-15px, -120px, 0) scale(0.6);
+        opacity: 0;
+    }
+
+}
+
+
+
+
+
+
+
+
+
+/* ===== 硬件测试大厅入口 ===== */
+
+.hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    margin:25px auto;
+    padding:20px;
+    max-width:500px;
+    border-radius:22px;
+    background: rgba(255, 255, 255, .62);
+    box-shadow:0 5px 20px #0002;
+}
+
+.hardware-test-button{
+    padding:14px 24px;
+    border:none;
+    border-radius:15px;
+    font-size:17px;
+    cursor:pointer;
+    background:#ffffff;
+    color:#333;
+    box-shadow:0 4px 12px #0002;
+    transition:0.2s;
+}
+
+.hardware-test-button:hover{
+    transform:translateY(-2px);
+}
+
+.hardware-test-button:active{
+    transform:scale(0.96);
+}
+
+
+/* ===== 深色模式 ===== */
+
+body.dark .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+}
+
+body.dark .hardware-test-button{
+    background:#333;
+    color:#fff;
+    box-shadow:0 4px 15px #0006;
+}
+
+
+
+/* ===== 硬件测试大厅入口 ===== */
+
+.hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    margin:25px auto;
+    padding:20px;
+    max-width:500px;
+    border-radius:22px;
+    background: rgba(255, 255, 255, .62);
+    box-shadow:0 5px 20px #0002;
+}
+
+.hardware-test-button{
+    padding:14px 24px;
+    border:none;
+    border-radius:15px;
+    font-size:17px;
+    cursor:pointer;
+    background:#ffffff;
+    color:#333;
+    box-shadow:0 4px 12px #0002;
+    transition:0.2s;
+}
+
+.hardware-test-button:hover{
+    transform:translateY(-2px);
+}
+
+.hardware-test-button:active{
+    transform:scale(0.96);
+}
+
+
+/* ===== 深色模式 ===== */
+
+body.dark .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+}
+
+body.dark .hardware-test-button{
+    background:#333;
+    color:#fff;
+    box-shadow:0 4px 15px #0006;
+}
+
+
+/* ===== 硬件测试入口居中 ===== */
+
+.hardware-test-box{
+    text-align:center;
+}
+
+
+
+/* ===== 硬件测试页面 ===== */
+
+#hardware-theme-toggle{
+    position:fixed;
+    top:20px;
+    left:20px;
+    z-index:9999;
+    width:45px;
+    height:45px;
+    padding:0;
+    border:none;
+    border-radius:50%;
+    font-size:20px;
+    background:#fff;
+    color:#333;
+    box-shadow:0 4px 15px #0002;
+}
+
+
+/* ===== 硬件测试返回按钮 ===== */
+
+.hardware-back{
+    margin:25px auto;
+    padding:12px 22px;
+    border:none;
+    border-radius:15px;
+    font-size:16px;
+    cursor:pointer;
+    background:#fff;
+    color:#333;
+    box-shadow:0 4px 15px #0002;
+}
+
+
+/* ===== 硬件测试深色模式 ===== */
+
+body.hardware-dark{
+    background:#121212 !important;
+    color:#eee !important;
+}
+
+body.hardware-dark .controller,
+body.hardware-dark .card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72) !important;
+    color:#eee;
+}
+
+body.hardware-dark .key{
+    background:#333;
+    color:#eee;
+}
+
+body.hardware-dark .stick{
+    background:#333;
+}
+
+body.hardware-dark .stick-dot{
+    background:#aaa;
+}
+
+body.hardware-dark .trigger{
+    background:#333;
+}
+
+body.hardware-dark button{
+    background:#292929;
+    color:#eee;
+}
+
+body.hardware-dark #hardware-theme-toggle{
+    background:#292929;
+    color:#fff;
+}
+
+body.hardware-dark .hardware-back{
+    background:#292929;
+    color:#fff;
+}
+
+body.hardware-dark input{
+    background:#292929;
+    color:#fff;
+    border:1px solid #555;
+}
+
+
+/* ===== 硬件测试入口：深色模式 ===== */
+
+body.dark-mode .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+    color:#eee;
+}
+
+body.dark-mode .hardware-test-button{
+    background:#333;
+    color:#fff;
+    box-shadow:0 4px 15px #0006;
+}
+
+
+/* ===== AI 余额盒子 ===== */
+
+#tokens-box {
+
+    position: fixed;
+
+    top: 20px;
+
+    left: 20px;
+
+    z-index: 9999;
+
+    background: rgba(255, 255, 255, .62);
+
+    backdrop-filter: blur(10px);
+
+    padding: 15px 20px;
+
+    border-radius: 20px;
+
+    box-shadow: 0 5px 20px #0002;
+
+    text-align: center;
+
+    min-width: 170px;
+
+    max-width: 240px;
+
+}
+
+#tokens-title {
+
+    font-size: 18px;
+
+    font-weight: bold;
+
+}
+
+#tokens-list {
+
+    margin-top: 8px;
+
+    font-size: 14px;
+
+}
+
+.tokens-item {
+
+    margin-top: 8px;
+
+    line-height: 1.5;
+
+}
+
+.tokens-item .tokens-value {
+
+    display: block;
+
+    font-size: 18px;
+
+    font-weight: bold;
+
+    color: #2e7d32;
+
+}
+
+.tokens-item .tokens-unit {
+
+    font-size: 12px;
+
+    color: #888;
+
+}
+
+.tokens-error .tokens-value {
+
+    color: #c62828;
+
+    font-size: 13px;
+
+}
+
+#tokens-status {
+
+    margin-top: 6px;
+
+    font-size: 12px;
+
+    color: #888;
+
+}
+
+#tokens-refresh {
+
+    margin-top: 10px;
+
+    padding: 8px 15px;
+
+    border: none;
+
+    border-radius: 20px;
+
+    cursor: pointer;
+
+    background: #e5dcff;
+
+    color: #6543a5;
+
+}
+
+#tokens-refresh:hover {
+
+    background: #d3c4ff;
+
+}
+
+/* ===== 深色模式 ===== */
+
+body.dark-mode #tokens-box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+
+    background: rgba(30, 30, 42, .72);
+
+    color: #eeeeee;
+
+}
+
+body.dark-mode .tokens-item .tokens-value {
+
+    color: #7bd88a;
+
+}
+
+body.dark-mode .tokens-value {
+
+    color: #7bd88a;
+
+}
+
+body.dark-mode .tokens-error .tokens-value {
+
+    color: #ff7b7b;
+
+}
+
+body.dark-mode #tokens-status {
+
+    color: #aaa;
+
+}
+
+body.dark-mode #tokens-refresh {
+
+    background: #444;
+
+    color: #fff;
+
+}
+
+/* ===== 手机横屏：改为跟随页面流 ===== */
+
+@media (max-width:900px) and (orientation:landscape){
+
+    #tokens-box {
+
+        position: static;
+
+        margin: 10px auto;
+
+    }
+
+}
+
+@media (max-width:600px){
+
+    #tokens-box {
+
+        position: static;
+
+        margin: 10px auto;
+
+    }
+
+}
+
+/* ===== 设置 Key 按钮与面板 ===== */
+
+#tokens-settings {
+
+    margin-top: 10px;
+
+    margin-left: 6px;
+
+    padding: 8px 15px;
+
+    border: none;
+
+    border-radius: 20px;
+
+    cursor: pointer;
+
+    background: #e5dcff;
+
+    color: #6543a5;
+
+}
+
+#tokens-settings:hover {
+
+    background: #d3c4ff;
+
+}
+
+#tokens-settings-panel {
+
+    text-align: left;
+
+}
+
+#tokens-settings-panel input {
+
+    color: #333;
+
+    background: #fff;
+
+}
+
+body.dark-mode #tokens-settings {
+
+    background: #444;
+
+    color: #fff;
+
+}
+
+body.dark-mode #tokens-settings-panel input {
+
+    color: #eee;
+
+    background: #333;
+
+}
+
+/* ===== AI 余额自助查询 ===== */
+
+#tokens-sub {
+
+    font-size: 12px;
+
+    color: #888;
+
+    margin-top: 4px;
+
+}
+
+#tokens-provider {
+
+    width: 100%;
+
+    box-sizing: border-box;
+
+    margin-top: 8px;
+
+    padding: 8px;
+
+    border-radius: 10px;
+
+    border: 1px solid #ccc;
+
+    background: #fff;
+
+    color: #333;
+
+    font-size: 14px;
+
+}
+
+#tokens-key {
+
+    width: 100%;
+
+    box-sizing: border-box;
+
+    margin-top: 8px;
+
+    padding: 8px;
+
+    border-radius: 10px;
+
+    border: 1px solid #ccc;
+
+    font-size: 14px;
+
+}
+
+#tokens-check {
+
+    margin-top: 10px;
+
+    padding: 8px 15px;
+
+    border: none;
+
+    border-radius: 20px;
+
+    cursor: pointer;
+
+    background: #e5dcff;
+
+    color: #6543a5;
+
+    font-weight: bold;
+
+}
+
+#tokens-check:hover {
+
+    background: #d3c4ff;
+
+}
+
+#tokens-result {
+
+    margin-top: 8px;
+
+    font-size: 14px;
+
+    line-height: 1.5;
+
+}
+
+.tokens-result.tokens-ok {
+
+    color: #2e7d32;
+
+}
+
+.tokens-result.tokens-error {
+
+    color: #c62828;
+
+}
+
+/* ===== 深色模式 ===== */
+
+body.dark-mode #tokens-sub {
+
+    color: #aaa;
+
+}
+
+body.dark-mode #tokens-provider,
+
+body.dark-mode #tokens-key {
+
+    background: #333;
+
+    color: #eee;
+
+    border-color: #555;
+
+}
+
+body.dark-mode #tokens-check {
+
+    background: #444;
+
+    color: #fff;
+
+}
+
+body.dark-mode .tokens-result.tokens-ok {
+
+    color: #7bd88a;
+
+}
+
+body.dark-mode .tokens-result.tokens-error {
+
+    color: #ff7b7b;
+
+}
+
+/* ===== 清除按钮 ===== */
+
+#tokens-clear {
+
+    margin-top: 10px;
+
+    margin-left: 6px;
+
+    padding: 8px 15px;
+
+    border: none;
+
+    border-radius: 20px;
+
+    cursor: pointer;
+
+    background: #eee;
+
+    color: #555;
+
+}
+
+#tokens-clear:hover {
+
+    background: #ddd;
+
+}
+
+body.dark-mode #tokens-clear {
+
+    background: #444;
+
+    color: #eee;
+
+}
+
+/* ===== 刷新按钮 ===== */
+
+#tokens-refresh {
+
+    margin-top: 10px;
+
+    margin-left: 6px;
+
+    padding: 8px 15px;
+
+    border: none;
+
+    border-radius: 20px;
+
+    cursor: pointer;
+
+    background: #e5dcff;
+
+    color: #6543a5;
+
+    font-weight: bold;
+
+}
+
+#tokens-refresh:hover {
+
+    background: #d3c4ff;
+
+}
+
+body.dark-mode #tokens-refresh {
+
+    background: #444;
+
+    color: #fff;
+
+}
+
+/* ===== 酷狗靓号（过光 + 循环渐变数字） ===== */
+
+#vip-badge{
+    position:relative;
+    overflow:hidden;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    margin-bottom:12px;
+    padding:6px 10px;
+    font-size:13px;
+    color:#7C5CBF;
+    background:#f7f3ff;
+    border-radius:8px;
+}
+
+/* 过光：一道光周期扫过 */
+#vip-badge::after{
+    content:"";
+    position:absolute;
+    top:0;
+    left:-20%;
+    width:14%;
+    height:100%;
+    background:linear-gradient(120deg, transparent, rgba(255,255,255,.5), transparent);
+    animation:vipSweep 6.5s ease-in-out infinite;
+    pointer-events:none;
+}
+
+@keyframes vipSweep{
+    0%{ left:-20%; }
+    14%{ left:120%; }
+    100%{ left:120%; }
+}
+
+/* 数字：循环渐变 */
+.vip-num{
+    font-weight:bold;
+    letter-spacing:1px;
+    font-size:16px;
+    background:linear-gradient(90deg,#7C5CBF,#b06ab3,#5b8def,#7C5CBF);
+    background-size:200% auto;
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+    animation:vipGrad 3s linear infinite;
+}
+
+@keyframes vipGrad{
+    0%{ background-position:0% center; }
+    100%{ background-position:200% center; }
+}
+
+.vip-tip{
+    font-size:12px;
+    color:#aaa;
+}
+
+body.dark-mode #vip-badge{
+    background:#241d3a;
+    color:#b9a8e6;
+}
+
+body.dark-mode .vip-tip{
+    color:#777;
+}
+
+body.dark-mode .vip-num{
+    background:linear-gradient(90deg,#c9b6ff,#ff9ecb,#8fd0ff,#c9b6ff);
+    background-size:200% auto;
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+    animation:vipGrad 3s linear infinite;
+}
+
+/* ===== 登录系统 ===== */
+
+#loginBtn{
+    position:fixed;
+    bottom:20px;
+    right:20px;
+    z-index:9998;
+    padding:10px 16px;
+    border:none;
+    border-radius:20px;
+    background:#7C5CBF;
+    color:#fff;
+    font-size:15px;
+    cursor:pointer;
+    box-shadow:0 4px 12px #7C5CBF44;
+}
+#loginBtn:hover{
+    background:#6543a5;
+}
+
+#userBox{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    position:fixed;
+    bottom:20px;
+    right:20px;
+    z-index:9998;
+    align-items:center;
+    gap:8px;
+    padding:8px 12px;
+    background: rgba(255, 255, 255, .62);
+    border-radius:20px;
+    box-shadow:0 4px 12px #0002;
+    font-size:14px;
+    color:#333;
+}
+#userBox button{
+    background:#e5dcff;
+    color:#6543a5;
+    border:none;
+    border-radius:12px;
+    padding:5px 10px;
+    cursor:pointer;
+    font-size:13px;
+}
+body.dark-mode #userBox{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+    color:#eee;
+}
+
+#loginModal{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    position:fixed;
+    inset:0;
+    background: rgba(255, 255, 255, .62);
+    display:none;
+    align-items:center;
+    justify-content:center;
+    z-index:10000;
+    padding:15px;
+}
+#loginModal.show{
+    display:flex;
+}
+
+.login-card{
+    width:100%;
+    max-width:320px;
+    background:#fff;
+    border-radius:20px;
+    padding:24px 20px;
+    text-align:center;
+    position:relative;
+    box-shadow:0 10px 40px #0003;
+}
+.login-card h3{
+    margin:0 0 16px;
+    color:#6543a5;
+}
+.login-close{
+    position:absolute;
+    top:12px;
+    right:14px;
+    border:none;
+    background:none;
+    font-size:18px;
+    cursor:pointer;
+    color:#999;
+}
+.lg-btn{
+    display:block;
+    width:100%;
+    padding:11px;
+    margin:8px 0;
+    border:none;
+    border-radius:12px;
+    font-size:15px;
+    cursor:pointer;
+    background:#f4f4f4;
+    color:#333;
+}
+.lg-btn.google{
+    background:#fff;
+    border:1px solid #ddd;
+    color:#4285F4;
+    font-weight:bold;
+}
+.lg-btn.github{
+    background:#24292f;
+    color:#fff;
+}
+.lg-btn.email{
+    background:#7C5CBF;
+    color:#fff;
+}
+.lg-btn.guest{
+    background:#eee;
+    color:#777;
+}
+.login-card input{
+    width:100%;
+    box-sizing:border-box;
+    padding:10px;
+    margin:8px 0;
+    border:1px solid #ddd;
+    border-radius:10px;
+    font-size:14px;
+}
+.lg-divider{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin:6px 0;
+    color:#aaa;
+    font-size:13px;
+}
+.lg-divider:before,.lg-divider:after{
+    content:"";
+    flex:1;
+    height:1px;
+    background:#eee;
+}
+.lg-link{
+    background:none;
+    border:none;
+    color:#7C5CBF;
+    cursor:pointer;
+    font-size:13px;
+    margin-top:2px;
+}
+
+body.dark-mode .login-card{
+    background:#222;
+    color:#eee;
+}
+body.dark-mode .login-card h3{
+    color:#c9b6ff;
+}
+body.dark-mode .lg-btn{
+    background:#333;
+    color:#eee;
+}
+body.dark-mode .lg-btn.google{
+    background:#333;
+    border-color:#555;
+    color:#8ab4f8;
+}
+body.dark-mode .lg-btn.guest{
+    background:#333;
+    color:#999;
+}
+
+/* ===== 登录/注册表单输入（2026-08-26 两遍确认版） ===== */
+.lg-input{
+    width:100%;
+    box-sizing:border-box;
+    padding:11px 12px;
+    margin:8px 0;
+    border:1px solid #ddd;
+    border-radius:12px;
+    font-size:14px;
+    background:#fff;
+    color:#333;
+    outline:none;
+}
+.lg-input:focus{
+    border-color:#7C5CBF;
+    box-shadow:0 0 0 3px #7C5CBF22;
+}
+.lg-pass-wrap{
+    position:relative;
+    margin:8px 0;
+}
+.lg-pass-wrap .lg-input{
+    margin:0;
+    padding-right:42px;
+}
+.lg-eye{
+    position:absolute;
+    right:6px;
+    top:50%;
+    transform:translateY(-50%);
+    background:none;
+    border:none;
+    cursor:pointer;
+    font-size:15px;
+    opacity:.55;
+    padding:4px 6px;
+    line-height:1;
+}
+.lg-eye:hover{
+    opacity:.9;
+}
+.lg-pass-hint{
+    font-size:12px;
+    color:#999;
+    margin:2px 2px 8px;
+    text-align:left;
+}
+body.dark-mode .lg-input{
+    background:#2a2a2a;
+    border-color:#444;
+    color:#eee;
+}
+body.dark-mode .lg-input:focus{
+    border-color:#8d6fd6;
+    box-shadow:0 0 0 3px #8d6fd622;
+}
+body.dark-mode .lg-eye{
+    opacity:.65;
+}
+body.dark-mode .login-card input{
+    background:#111;
+    color:#eee;
+    border-color:#444;
+}
+
+/* ===== 登录门（全屏，加载条后弹出） ===== */
+
+#loginGate{
+    position:fixed;
+    inset:0;
+    z-index:100000;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    padding:20px;
+    background:linear-gradient(160deg,#7C5CBF,#5a4a9c,#3a356e);
+}
+#loginGate.show{
+    display:flex;
+}
+
+.gate-card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    width:100%;
+    max-width:350px;
+    background: rgba(255, 255, 255, .62);
+    border-radius:24px;
+    padding:28px 22px;
+    box-shadow:0 20px 60px rgba(0,0,0,.4);
+    text-align:center;
+}
+.gate-card h2{
+    margin:0 0 6px;
+    color:#6543a5;
+}
+.gate-card h3{
+    margin:0 0 16px;
+    color:#6543a5;
+}
+.gate-card p{
+    color:#888;
+    font-size:14px;
+    margin:0 0 18px;
+}
+
+.gate-main{
+    display:block;
+    width:100%;
+    padding:14px;
+    margin:10px 0;
+    border:none;
+    border-radius:14px;
+    font-size:17px;
+    cursor:pointer;
+    background:#7C5CBF;
+    color:#fff;
+    box-shadow:0 4px 12px #7C5CBF44;
+}
+.gate-main:hover{
+    background:#6543a5;
+}
+.gate-main.guest{
+    background:#f0edf8;
+    color:#6543a5;
+    box-shadow:none;
+}
+.gate-main.guest:hover{
+    background:#e5dcff;
+}
+
+.gate-back{
+    background:none;
+    border:none;
+    color:#7C5CBF;
+    cursor:pointer;
+    margin-top:14px;
+    font-size:14px;
+}
+
+body.dark-mode .gate-card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+    color:#eee;
+}
+body.dark-mode .gate-card h2,
+body.dark-mode .gate-card h3{
+    color:#c9b6ff;
+}
+body.dark-mode .gate-card p{
+    color:#aaa;
+}
+body.dark-mode .gate-main.guest{
+    background:#333;
+    color:#c9b6ff;
+}
+
+/* ===== 账号按钮 ===== */
+
+#accountBtn{
+    position:fixed;
+    bottom:20px;
+    right:20px;
+    z-index:9998;
+    display:none;
+    align-items:center;
+    gap:8px;
+    padding:6px 12px 6px 6px;
+    background:#fff;
+    border:none;
+    border-radius:26px;
+    box-shadow:0 4px 14px #0002;
+    cursor:pointer;
+    font-size:14px;
+    color:#333;
+    transform-origin:bottom left;
+    transition:transform .22s ease-out, opacity .22s ease-out;
+    will-change:transform, opacity;
+}
+/* 隐藏态：从大变小+淡出（纯合成属性，不跳变不卡顿） */
+#accountBtn.card-hide{
+    pointer-events:none;
+    opacity:0;
+    transform:scale(.7);
+    visibility:hidden;
+    transition:transform .22s ease-out, opacity .22s ease-out, visibility 0s linear .22s;
+}
+#accountBtn img{
+    display:inline-block;
+}
+/* 灰色默认头像（未登录/无头像时显示）*/
+.avatar-default{
+    background:#d8d8d8 !important;
+    border-radius:50% !important;
+    object-fit:cover !important;
+}
+body.dark-mode .avatar-default{
+    background:#3a3a3a !important;
+}
+#accCaret{
+    color:#999;
+    font-size:12px;
+}
+body.dark-mode #accountBtn{
+    background:#222;
+    color:#eee;
+}
+
+/* ===== 金色流光用户名（仅毛毛账号）===== */
+
+/* 金色渐变+过光扫过：光带每 9 秒扫一次(1.8s 扫过 + 7.2s 静止), 不再连续闪 */
+.gold-name{
+    font-weight:700;
+    background: linear-gradient(90deg,
+        #b8860b 0%,
+        #f7d774 15%,
+        #fff3b0 30%,
+        #ffd700 45%,
+        #b8860b 60%,
+        #f7d774 75%,
+        #fff3b0 90%,
+        #b8860b 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: gold-flow 5s linear infinite;
+    text-shadow: none;
+}
+@keyframes gold-flow{
+    0%   { background-position: 130% 0; }
+    100% { background-position: -130% 0; }
+}
+
+/* 深色模式下让金色更亮（清一色白金高光带） */
+body.dark-mode .gold-name{
+    background: linear-gradient(90deg,
+        #c9962a 0%,
+        #ffe08a 15%,
+        #fff8d0 30%,
+        #ffd700 45%,
+        #c9962a 60%,
+        #ffe08a 75%,
+        #fff8d0 90%,
+        #c9962a 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: gold-flow 5s linear infinite;
+}
+
+/* 「开发者」小字：网站主题紫 #7C5CBF, 仅毛毛账号显示 */
+#accRole{
+    display:none;
+    font-size:10px;
+    line-height:1;
+    font-weight:600;
+    letter-spacing:2px;
+    color:#7C5CBF;
+    text-align:left;
+    margin-top:1px;
+}
+body.dark-mode #accRole{
+    color:#bb9cff;
+}
+
+/* 账号菜单小字说明 */
+.acc-note{
+    margin-top:6px;
+    font-size:11px;
+    color:#999;
+}
+body.dark-mode .acc-note{
+    color:#888;
+}
+
+/* 联系方式：锁定态(未登录/非主人) */
+.contact-locked{
+    color:#aaa;
+    cursor:default;
+    user-select:none;
+    letter-spacing:1px;
+}
+body.dark-mode .contact-locked{
+    color:#777;
+}
+
+/* ===== 账号菜单 ===== */
+
+#accountMenu{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    position:fixed;
+    bottom:76px;
+    right:20px;
+    z-index:9999;
+    width:260px;
+    background: rgba(255, 255, 255, .62);
+    border-radius:16px;
+    box-shadow:0 8px 30px #0004;
+    padding:12px;
+    font-size:14px;
+    color:#333;
+}
+.acc-header{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding-bottom:10px;
+    border-bottom:1px solid #eee;
+    margin-bottom:8px;
+}
+.acc-header #menuName{
+    font-weight:bold;
+}
+.acc-header #menuEmail{
+    font-size:12px;
+    color:#999;
+}
+.acc-title{
+    font-size:12px;
+    color:#999;
+    margin:6px 0;
+}
+.acc-section{
+    margin:8px 0;
+}
+.acc-badge{
+    display:inline-block;
+    background:#e5dcff;
+    color:#6543a5;
+    border-radius:10px;
+    padding:5px 10px;
+    margin:3px;
+    font-size:13px;
+}
+.acc-small{
+    display:inline-block;
+    padding:6px 10px;
+    margin:3px;
+    border:none;
+    border-radius:10px;
+    background:#f0edf8;
+    color:#6543a5;
+    cursor:pointer;
+    font-size:13px;
+}
+.acc-small:hover{
+    background:#e5dcff;
+}
+.acc-small.danger{
+    background:#fdeaea;
+    color:#c0392b;
+}
+.acc-small.danger:hover{
+    background:#f8d7d7;
+}
+#bindEmailBox input{
+    display:block;
+    width:100%;
+    box-sizing:border-box;
+    padding:8px;
+    margin:5px 0;
+    border:1px solid #ddd;
+    border-radius:8px;
+    font-size:14px;
+}
+
+body.dark-mode #accountMenu{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+    color:#eee;
+}
+body.dark-mode .acc-header{
+    border-color:#333;
+}
+body.dark-mode .acc-badge{
+    background:#333;
+    color:#c9b6ff;
+}
+body.dark-mode .acc-small{
+    background:#333;
+    color:#c9b6ff;
+}
+body.dark-mode .acc-small.danger{
+    background:#3a2422;
+    color:#ff8a80;
+}
+body.dark-mode #bindEmailBox input{
+    background:#111;
+    color:#eee;
+    border-color:#444;
+}
+
+/* ===== 账号按钮/菜单 移到左下角,不挡右下角音乐播放器 ===== */
+#accountBtn{
+    right:auto;
+    left:20px;
+}
+#accountMenu{
+    right:auto;
+    left:20px;
+}
+
+/* ===== 绑定邮箱提示 ===== */
+.acc-hint{
+    font-size:12px;
+    color:#999;
+    margin-top:8px;
+    line-height:1.5;
+    text-align:left;
+    background:#f7f5fb;
+    padding:8px;
+    border-radius:8px;
+}
+body.dark-mode .acc-hint{
+    background:#2a2a3a;
+    color:#aaa;
+}
+
+/* ===== 账号菜单 每行(已绑 徽章 + 解绑按钮) ===== */
+.acc-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    margin:4px 0;
+}
+
+/* ===== 账号菜单 按钮组（切换账号/退出登录，防重叠） ===== */
+.acc-btns{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex-wrap:wrap;
+}
+.acc-btns .acc-small{
+    margin:0;
+    white-space:nowrap;
+}
+
+/* ============================================================
+   深色模式 · 黑调统一覆盖层（原站点深色体系）
+   追加层级覆盖，统一 body 下所有组件，避免灰调(121212/222)
+   与紫调混搭。
+   ============================================================ */
+
+body.dark-mode{
+    background: #121212;
+    color: #eeeeee;
+}body.dark-mode #tokens-settings, body.dark-mode #tokens-settings-panel, body.dark-mode #status, body.dark-mode .hardware-test-button, body.dark-mode #accountBtn, body.dark-mode .lg-btn, body.dark-mode .acc-row, body.dark-mode .acc-small, body.dark-mode input[type="email"], body.dark-mode input[type="password"], body.dark-mode input[type="text"]{
+    background: #1e1e1e;
+    color: #eeeeee;
+    border-color: #333333;
+}
+/* 卡片/面板统一：紫调深底 + 淡紫边 */
+body.dark-mode .card, body.dark-mode .music-player, body.dark-mode #playlist-window, body.dark-mode #weather-box, body.dark-mode #tokens-box, body.dark-mode .hardware-test-box, body.dark-mode #accountMenu, body.dark-mode .gate-card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+    color: #eeeeee;
+    border-color: #333333;
+}
+
+/* 主紫强调：标题/链接/按钮文字 */
+body.dark-mode h1,
+body.dark-mode h2,
+body.dark-mode h3,
+body.dark-mode #tokens-sub,
+body.dark-mode #vip-badge,
+body.dark-mode .acc-badge{
+    color: #bb9cff;
+}
+
+/* 次级文字/描述 */
+body.dark-mode p,
+body.dark-mode li,
+body.dark-mode .acc-note,
+body.dark-mode .lg-divider span,
+body.dark-mode .tokens-item .tokens-value,
+body.dark-mode #tokens-status{
+    color: #aaaaaa;
+}
+
+/* 输入框/按钮 hover 高亮 */
+body.dark-mode input[type="email"]:focus,
+body.dark-mode input[type="password"]:focus,
+body.dark-mode input[type="text"]:focus{
+    border-color: #bb9cff;
+    outline: none;
+}
+
+/* 账户/登录按钮：紫金过渡 */
+body.dark-mode #accountBtn{
+    background: #222222;
+    box-shadow: 0 4px 14px #0008;
+}
+body.dark-mode .lg-btn.google,
+body.dark-mode .lg-btn.github{
+    background: linear-gradient(90deg, #444444, #333333);
+    color: #eeeeee;
+}
+body.dark-mode .lg-btn.email,
+body.dark-mode .gate-main.guest{
+    background: #333333;
+    color: #bb9cff;
+}
+body.dark-mode .gate-back,
+body.dark-mode .lg-link{
+    color: #aaaaaa;
+}
+
+/* 禁用颗粒的亮色残留 */
+body.dark-mode .particle{
+    opacity: .35;
+}
+
+/* 进度条/重点部件 */
+body.dark-mode .progress{
+    background: #333333;
+}
+body.dark-mode .progress-bar{
+    background: #bb9cff;
+}
+
+/* 关闭按钮等悬浮窗控制 */
+body.dark-mode #playlist-window > button{
+    color: #aaaaaa;
+}
+body.dark-mode #playlist button{
+    background: #1e1e1e;
+    color: #eeeeee;
+    border-color: #333333;
+}/* ============================================================
+   深色模式 · 登录/登录门组件紫调补漏(2026-08-26)
+   ============================================================ */
+
+body.dark-mode .login-card{
+    background:#1e1e1e;
+    color:#eeeeee;
+}
+body.dark-mode .gate-card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    background: rgba(30, 30, 42, .72);
+    color:#eeeeee;
+}
+body.dark-mode .login-card h3,
+body.dark-mode .gate-card h2,
+body.dark-mode .gate-card h3{
+    color:#bb9cff;
+}
+body.dark-mode .gate-card p,
+body.dark-mode .lg-divider span{
+    color:#aaaaaa;
+}
+
+/* 登录方式按钮: 全部紫调, 不残白 */
+body.dark-mode .lg-btn{
+    background:#333333;
+    color:#eeeeee;
+    border:1px solid #444444;
+}
+body.dark-mode .lg-btn.google{
+    background:#333333;
+    border-color:#444444;
+    color:#bb9cff;
+}
+body.dark-mode .lg-btn.github{
+    background:#333333;
+    border-color:#444444;
+    color:#eeeeee;
+}
+body.dark-mode .lg-btn.email{
+    background:linear-gradient(90deg,#444, #555);
+    border:none;
+    color:#fff;
+}
+body.dark-mode .lg-btn.guest,
+body.dark-mode .gate-main.guest{
+    background:#333333;
+    color:#bb9cff;
+    border-color:#444444;
+}
+body.dark-mode .login-card input,
+body.dark-mode .gate-card input,
+body.dark-mode .lg-divider{
+    background:#121212;
+    color:#eeeeee;
+    border-color:#333333;
+}
+body.dark-mode .gate-back{
+    color:#aaaaaa;
+}
+
+/* 主题切换按钮(圆形) */
+body.dark-mode #theme-toggle{
+    background:#333333;
+    color:#bb9cff;
+}
+
+/* 音乐播放器按钮: 补紫 */
+body.dark-mode .music-player button{
+    background:#333333;
+    color:#eeeeee;
+    border-color:#444444;
+}
+
+/* ============================================================
+   深色模式 · 白底按钮终极兜底(优先级最高, 补所有漏网)
+   ============================================================ */
+
+body.dark-mode button,
+body.dark-mode .lg-btn,
+body.dark-mode .gate-main,
+body.dark-mode .hardware-test-button,
+body.dark-mode .hardware-back,
+body.dark-mode #theme-toggle,
+body.dark-mode #tokens-refresh,
+body.dark-mode #tokens-check,
+body.dark-mode #tokens-clear,
+body.dark-mode #tokens-settings,
+body.dark-mode .music-player button,
+body.dark-mode #playlist button,
+body.dark-mode #playlist-window > button{
+    background:#333333;
+    color:#eeeeee;
+    border-color:#444444;
+}
+
+/* 特例: Google 按钮的蓝字保留品牌感但底色变紫 */
+body.dark-mode .lg-btn.google{
+    background:#333333;
+    color:#bb9cff;
+    border-color:#444444;
+}
+
+/* 特例: 绿色/蓝色功能按钮(检查/刷新/清除) 底紫字亮 */
+body.dark-mode #tokens-check,
+body.dark-mode #tokens-refresh,
+body.dark-mode #tokens-clear{
+    color:#eeeeee;
+}
+
+/* 输入框兜底 */
+body.dark-mode input,
+body.dark-mode select,
+body.dark-mode textarea{
+    background:#121212;
+    color:#eeeeee;
+    border-color:#333333;
+}
+
+/* ===== 玩家昵称块：居中对齐 ===== */
+
+.nickname-box{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:10px;
+    text-align:center;
+}
+.nickname-box h3{
+    margin:0;
+}
+#nickname{
+    width:220px;
+    max-width:85%;
+    padding:10px 14px;
+    border-radius:12px;
+    border:1px solid #ddd;
+    background:#fff;
+    color:#333;
+    font-size:14px;
+    text-align:center;   /* 输入文字也居中 */
+    outline:none;
+}
+#nickname:focus{
+    border-color:#7C5CBF;
+}
+body.dark-mode #nickname{
+    background:#1e1e1e;
+    border-color:#333333;
+    color:#eeeeee;
+}
+.nickname-box button{
+    padding:8px 28px;
+    border-radius:12px;
+    border:none;
+    background:#7C5CBF;
+    color:#fff;
+    cursor:pointer;
+    font-size:14px;
+}
+.nickname-box button:hover{
+    background:#6b4fae;
+}
+body.dark-mode .nickname-box button{
+    background:#444444;
+    color:#eeeeee;
+}
+#nicknameShow{
+    margin:0;
+    color:#666;
+    font-size:13px;
+}
+body.dark-mode #nicknameShow{
+    color:#aaaaaa;
+}
+
+
+/* ===== 留言箱（2026-08-30：对齐站点紫白卡片风格） ===== */
+.mail-overlay{
+    position:fixed;inset:0;z-index:100000;display:none;
+    align-items:center;justify-content:center;padding:20px;
+    background:linear-gradient(160deg,#7C5CBF,#5a4a9c,#3a356e);
+}
+.mail-card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    width:100%;max-width:400px;background: rgba(255, 255, 255, .62);border-radius:24px;
+    padding:26px 22px;box-shadow:0 20px 60px rgba(0,0,0,.4);text-align:center;
+}
+.mail-card h3{margin:0 0 8px;color:#6543a5;}
+.mail-card .mail-hint{font-size:12px;color:#888;margin:0 0 14px;line-height:1.8;}
+.mail-card textarea{margin-bottom:12px;}
+.mail-ops{text-align:right;margin-top:4px;}
+.mail-ops .lg-btn{margin-left:6px;}
+.mail-panel{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    max-width:640px;margin:14px auto;background: rgba(255, 255, 255, .62);
+    border:1px solid #e5dcff;border-radius:20px;padding:14px 16px;
+    box-shadow:0 3px 12px rgba(0,0,0,.12);text-align:left;
+}
+.mail-panel .mail-head{color:#6543a5;font-weight:700;}
+.mail-panel .mail-list{margin-top:10px;font-size:14px;line-height:1.8;color:#555;}
+.mail-item{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);border:1px solid #e5dcff;border-radius:12px;padding:8px 12px;margin-bottom:8px;background: rgba(255, 255, 255, .62);}
+.mail-item small{color:#997dcc;}
+body.dark-mode .mail-card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);background: rgba(30, 30, 42, .72);color:#eee;}
+body.dark-mode .mail-card h3{color:#bb9cff;}
+body.dark-mode .mail-panel{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);background: rgba(30, 30, 42, .72);border-color:#4a3a78;color:#ddd;}
+body.dark-mode .mail-item{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);background: rgba(30, 30, 42, .72);border-color:#4a3a78;}
+body.dark-mode .mail-item small{color:#8f7ac2;}
+
+
+/* ===== 自制游戏下载卡片（紧凑一行式；深浅色主题各自适配） ===== */
+.mygame-card { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    /* 2026-10-15 修：这张卡片原来在 320px 窄屏上会把整页顶宽 16px
+       （实测：文档宽 336 / 视口 320，最宽元素就是它）。
+       根因是 content-box 下「width:100% + padding:9px 12px」—— 100% 算的是内容宽度，
+       左右内边距还要再加 24px，于是卡片比父容器宽出 24px；父容器再有内边距，就溢出视口了。
+       修法两步（缺一不可）：
+         ① 加 box-sizing: border-box —— 让 width:100% 把内边距算进去，卡片不会再顶出父容器；
+         ② max-width 330px → 354px —— 补回被算进去的左右内边距（12 + 12），
+            这样桌面端卡片的**总占宽和改动前完全一致**（内容区依然是 330px），视觉零变化。 */
+    box-sizing: border-box;
+    max-width: 354px;
+    margin: 10px auto 4px;
+    padding: 9px 12px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, .62);
+    box-shadow: 0 6px 18px rgba(100, 80, 150, 0.15);
+    text-align: left;
+    text-decoration: none;
+    transition: transform 0.12s, box-shadow 0.15s;
+}
+.mygame-card:active { transform: scale(0.985); }
+.mygame-card .gm-icon { font-size: 21px; line-height: 1; flex: 0 0 auto; }
+.mygame-card .gm-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mygame-card .gm-name { font-size: 14px; font-weight: 600; color: #4b3a7a; line-height: 1.3; }
+.mygame-card .gm-meta { font-size: 11px; color: #8a8a95; line-height: 1.35; }
+.mygame-card .gm-btn {
+    flex: 0 0 auto;
+    padding: 7px 13px;
+    border-radius: 20px;
+    font-size: 12px;
+    background: #efe9ff;
+    color: #5c46a0;
+    white-space: nowrap;
+}
+/* 深色模式：沿用网站的深炭紫底 + 淡紫字 */
+body.dark-mode .mygame-card { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+body.dark-mode .mygame-card .gm-name { color: #bb9cff; }
+body.dark-mode .mygame-card .gm-meta { color: #9a9a9a; }
+body.dark-mode .mygame-card .gm-btn { background: #33245c; color: #d8c7ff; }
+
+/* ===== v8.20 自制游戏区（一键检查更新 + 文档入口）=====
+   注意：这几个元素要和 .mygame-card 完全对齐 —— 同宽（max-width:330px 居中）、同圆角体系、
+   同配色（浅色紫调 / 深色炭紫），否则会在页面里很突兀。*/
+#tdUpdateBtn {
+    display: block;
+    width: 100%;
+    max-width: 330px;
+    margin: 4px auto 10px;
+    padding: 9px 14px;
+    border-radius: 14px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12.5px;
+    border: 1px solid rgba(150, 120, 220, 0.28);
+    background: #f4f0ff;
+    color: #5c46a0;
+    transition: transform 0.12s, background 0.15s;
+}
+#tdUpdateBtn:active { transform: scale(0.985); }
+
+.gm-docs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    width: 100%;
+    max-width: 330px;
+    margin: 0 auto 10px;
+    font-size: 12px;
+    line-height: 1.5;
+}
+.gm-docs-t { color: #8a8a95; }
+.gm-docs a {
+    color: #6a4fb8;
+    text-decoration: none;
+    border-bottom: 1px dashed rgba(106, 79, 184, 0.45);
+    padding-bottom: 1px;
+}
+.gm-docs a:active { color: #4b3a7a; }
+
+/* 深色模式：沿用站点的炭紫底 + 淡紫字 */
+body.dark-mode #tdUpdateBtn {
+    background: #2a2140;
+    color: #c9b6ff;
+    border-color: rgba(160, 130, 240, 0.28);
+}
+body.dark-mode .gm-docs-t { color: #9a9a9a; }
+body.dark-mode .gm-docs a { color: #bb9cff; border-bottom-color: rgba(187, 156, 255, 0.45); }

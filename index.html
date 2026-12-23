@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<!-- ════════════════════════════════════════════════════════════════════
+  文件：index.html —— 毛毛的个人主页（2026-12-23 重构版）
+  定位：整个网站的主入口页面。
+  信息架构：我是谁（Hero）→ 精选作品 → 小游戏 → 常用工具（工具站/天气/AI余额）
+            → 音乐 → 内容角落 → 关于与联系
+  保留的功能钩子（改版不改功能，所有旧 id 都还在）：
+    访问计数 #visitor、天气 #weather-*、AI 余额 #tokens-*、时钟 #time、
+    运行计时 #runtime、昨日/今日一句 #quote、玩家昵称 #nickname/#nicknameShow、
+    音乐播放器（player.js 的 .music-player/#songName/#playBtn/#progressBar/...）、
+    Firebase 登录门 #loginGate、账号菜单 #accountMenu、留言 #contactBox、
+    头像彩蛋 #easter-egg、塔防更新按钮 #tdUpdateBtn。
+  施工开关：统一在 site-config.js（线上 construction / 本地 live），本页不再写跳转。
+  样式：style.css 仍负责旧弹窗/登录门/账号菜单，site-pages.css 负责本页新版布局。
+  ════════════════════════════════════════════════════════════════════ -->
+
+<head>
+<meta charset="UTF-8">
+<script src="/site-config.js?v=1"></script>
+
+<script src="/js/home/01-early-loading-fallback.js?v=1"></script>
+<script src="/js/home/02-lowercase-host-redirect.js?v=1"></script>
+<script defer src="/gate.js?v=5"></script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="description" content="毛毛的个人主页 —— 写前端、小游戏和工具的学生。摄影 / 音乐 / 游戏 / 硬件测试 / 太阳系 3D。">
+<meta name="theme-color" content="#7C5CBF">
+<meta property="og:type" content="website">
+<meta property="og:title" content="毛毛的个人主页">
+<meta property="og:description" content="毛毛的个人主页 —— 摄影 / 视频 / 音乐作品，自制小游戏，3D 太阳系科普模型，硬件测试与实用小工具">
+<meta property="og:image" content="https://maomaowang.top/images/FLXE-001.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<title>毛毛的个人主页</title>
+
+<!-- 旧样式继续负责登录门 / 账号菜单 / 留言 / 歌单等弹窗；新布局在 site-pages.css 覆盖 -->
+<link rel="stylesheet" href="style.css?v=42">
+<link rel="stylesheet" href="/responsive.css?v=3">
+<link rel="stylesheet" href="/site-system.css?v=2">
+<link rel="stylesheet" href="/site-pages.css?v=3">
+
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="dns-prefetch" href="https://firestore.googleapis.com">
+<link rel="dns-prefetch" href="https://ipwho.is">
+<link rel="dns-prefetch" href="https://api.open-meteo.com">
+<link rel="dns-prefetch" href="https://api.ip.sb">
+</head>
+
+<body class="mm-page mm-home">
+
+<!-- 主题按钮：由 site-shell.js 收进顶栏，main.js 继续负责点击与图标切换 -->
+<button id="theme-toggle" type="button" aria-label="切换深浅色主题" title="切换深浅色主题" hidden>🌙</button>
+
+<main id="main" class="mm-main">
+
+  <!-- ===================== 我是谁 ===================== -->
+  <section class="mm-hero" aria-labelledby="hero-title">
+    <div class="mm-container mm-hero-grid">
+      <div class="mm-hero-copy">
+        <p class="mm-eyebrow"><span class="mm-dot" aria-hidden="true"></span> 学生 / 独立开发者</p>
+        <h1 class="mm-hero-title" id="hero-title">把脑子里的点子，<br>做成<span>真能用</span>的东西。</h1>
+        <p class="mm-lead">我是毛毛。写前端、小游戏和工具，从界面、代码到上线，一个人做完。</p>
+        <p class="mm-lead mm-lead--muted">也拍照、听歌、折腾硬件。</p>
+        <div class="mm-hero-actions">
+          <a class="mm-btn" href="#projects">看看作品</a>
+          <a class="mm-btn mm-btn--ghost" href="#games">进游戏大厅</a>
+        </div>
+      </div>
+
+      <aside class="mm-hero-card" aria-label="站内状态">
+        <div class="mm-hero-profile">
+          <img id="avatar" src="maomao.jpg" alt="毛毛的头像" width="96" height="96" decoding="async">
+          <div>
+            <p class="mm-name">毛毛</p>
+            <p class="mm-handle">maomaowang.top</p>
+          </div>
+        </div>
+        <!-- 连点头像 10 次的彩蛋（旧动画元素保留，样式沿用 style.css） -->
+        <div id="easter-egg">
+          <span>彩蛋 😋</span>
+          <div class="big-circle"></div>
+          <div class="small-circle"></div>
+        </div>
+        <dl class="mm-stats">
+          <div><dt>网站运行</dt><dd id="runtime">加载中...</dd></div>
+          <div><dt>本地时间</dt><dd id="time"></dd></div>
+        </dl>
+        <div class="mm-status-row">
+          <p id="status" class="mm-status"><span class="mm-dot" aria-hidden="true"></span> 网站运行正常</p>
+          <p class="mm-visitors">👥 访问 <span id="visitor">加载中...</span></p>
+        </div>
+        <p id="last-time" class="mm-lasttime">正在记录...</p>
+        <blockquote class="mm-quote">
+          <span class="mm-quote-mark" aria-hidden="true">“</span>
+          <span id="quote">正在加载...</span>
+        </blockquote>
+      </aside>
+    </div>
+  </section>
+
+  <script src="/js/home/03-visitor-counter.js?v=1"></script>
+  <script src="/js/home/05-clock.js?v=1"></script>
+  <script src="/js/home/06-uptime-counter.js?v=2"></script>
+
+  <!-- ===================== 精选作品 ===================== -->
+  <section class="mm-section" id="projects" aria-labelledby="projects-title">
+    <div class="mm-container">
+      <div class="mm-section-head">
+        <div>
+          <p class="mm-kicker">Featured works</p>
+          <h2 id="projects-title">精选作品</h2>
+        </div>
+        <p>从网页游戏到小工具，能开源的就开源，能上线就上线。</p>
+      </div>
+
+      <div class="mm-project-grid">
+        <article class="mm-card mm-project mm-project--wide">
+          <div class="mm-project-head">
+            <span class="mm-project-icon" aria-hidden="true">🗼</span>
+            <div>
+              <p class="mm-project-kicker">原创塔防 · Canvas 2D</p>
+              <h3>共鸣之塔</h3>
+            </div>
+          </div>
+          <p>元素共鸣 + 8 座塔 + 无尽模式。像素风、零图片素材，在浏览器里直接玩。</p>
+          <div class="mm-actions">
+            <a class="mm-btn mm-btn--sm" href="games/td/source/game.html">在线试玩</a>
+            <a class="mm-btn mm-btn--ghost mm-btn--sm" href="games/td/maomao-td-latest.apk" download>下载 APK</a>
+            <button id="tdUpdateBtn" class="mm-btn mm-btn--soft mm-btn--sm" type="button">🔄 检查更新</button>
+          </div>
+          <div class="mm-doclinks">
+            <a href="games/td/maomao-td-source.zip" download>源码包</a>
+            <a href="games/td/source/game.html" download>单文件版</a>
+            <a href="games/td/docs/manual.md" target="_blank" rel="noopener">说明</a>
+            <a href="games/td/docs/modding.md" target="_blank" rel="noopener">改造指南</a>
+            <a href="LICENSE" target="_blank" rel="noopener">MIT 许可</a>
+          </div>
+        </article>
+
+        <article class="mm-card mm-project">
+          <div class="mm-project-head">
+            <span class="mm-project-icon mm-project-icon--mint" aria-hidden="true">🧰</span>
+            <div>
+              <p class="mm-project-kicker">61 个本地工具</p>
+              <h3>Baigong 工具袋</h3>
+            </div>
+          </div>
+          <p>压图、转格式、JSON、哈希、单位换算、cron……全在浏览器里完成，文件不上传、不用注册。</p>
+          <div class="mm-actions">
+            <a class="mm-btn mm-btn--sm" href="https://tools.maomaowang.top/" target="_blank" rel="noopener">打开工具站 ↗</a>
+          </div>
+        </article>
+
+        <article class="mm-card mm-project">
+          <div class="mm-project-head">
+            <span class="mm-project-icon" aria-hidden="true">📱</span>
+            <div>
+              <p class="mm-project-kicker">15 项检测</p>
+              <h3>硬件测试大厅</h3>
+            </div>
+          </div>
+          <p>摄像头、麦克风、传感器、屏幕、电池、网络、手柄……逐项权限申请，在浏览器里直接测。</p>
+          <div class="mm-actions">
+            <a class="mm-btn mm-btn--sm" href="hardware-lab/">进入测试大厅</a>
+          </div>
+        </article>
+
+        <article class="mm-card mm-project">
+          <div class="mm-project-head">
+            <span class="mm-project-icon mm-project-icon--mint" aria-hidden="true">🪐</span>
+            <div>
+              <p class="mm-project-kicker">WebGL 科普</p>
+              <h3>太阳系 3D</h3>
+            </div>
+          </div>
+          <p>行星公转自转、缩放细看、时间加速、轨道显示，附带每颗行星的科普资料。</p>
+          <div class="mm-actions">
+            <a class="mm-btn mm-btn--sm" href="solar-system/">探索太阳系</a>
+          </div>
+        </article>
+
+        <article class="mm-card mm-project">
+          <div class="mm-project-head">
+            <span class="mm-project-icon" aria-hidden="true">🎙️</span>
+            <div>
+              <p class="mm-project-kicker">浏览器本地合成</p>
+              <h3>网页 TTS</h3>
+            </div>
+          </div>
+          <p>不装软件、不把文字发给服务器，打开网页就能用浏览器本地把文字念出来。</p>
+          <div class="mm-actions">
+            <a class="mm-btn mm-btn--sm" href="tts-web/">打开声库实验室</a>
+          </div>
+        </article>
+
+        <article class="mm-card mm-project">
+          <div class="mm-project-head">
+            <span class="mm-project-icon mm-project-icon--mint" aria-hidden="true">✨</span>
+            <div>
+              <p class="mm-project-kicker">单文件 · 零依赖</p>
+              <h3>JS 渲染演示</h3>
+            </div>
+          </div>
+          <p>HTML 里只留一个空 div，标题、卡片、页脚全部由 JS 现场构建的极简演示页。</p>
+          <div class="mm-actions">
+            <a class="mm-btn mm-btn--sm" href="render.html">看看效果</a>
+          </div>
+        </article>
+
+        <a class="mm-card mm-project mm-project--link" href="https://github.com/maomao1OvO1" target="_blank" rel="noopener">
+          <div class="mm-project-head">
+            <span class="mm-project-icon" aria-hidden="true">🐙</span>
+            <div>
+              <p class="mm-project-kicker">Open source</p>
+              <h3>更多项目 ↗</h3>
+            </div>
+          </div>
+          <p>别装、Girlune、开盖音效、封面工坊……能开源的就开源，源码都在 GitHub。</p>
+          <span class="mm-content-meta">去 GitHub 看看 →</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 小游戏 ===================== -->
+  <section class="mm-section mm-section--tight" id="games" aria-labelledby="games-title">
+    <div class="mm-container">
+      <div class="mm-section-head">
+        <div>
+          <p class="mm-kicker">Mini games</p>
+          <h2 id="games-title">小游戏大厅</h2>
+        </div>
+        <p>8 款打开就能玩的纯前端小游戏，全部接入排行榜。</p>
+      </div>
+
+      <div class="mm-games-grid">
+        <a class="mm-card mm-game" href="games/guess.html"><span class="mm-game-icon" aria-hidden="true">🔢</span><span class="mm-game-name">猜数字</span><span class="mm-game-meta">1–100</span></a>
+        <a class="mm-card mm-game" href="games/typing.html"><span class="mm-game-icon" aria-hidden="true">⌨️</span><span class="mm-game-name">打字测试</span><span class="mm-game-meta">速度</span></a>
+        <a class="mm-card mm-game" href="games/2048.html"><span class="mm-game-icon" aria-hidden="true">🧩</span><span class="mm-game-name">2048</span><span class="mm-game-meta">数字合并</span></a>
+        <a class="mm-card mm-game" href="games/snake.html"><span class="mm-game-icon" aria-hidden="true">🐍</span><span class="mm-game-name">贪吃蛇</span><span class="mm-game-meta">经典</span></a>
+        <a class="mm-card mm-game" href="games/fish.html"><span class="mm-game-icon" aria-hidden="true">🐟</span><span class="mm-game-name">大鱼吃小鱼</span><span class="mm-game-meta">反应</span></a>
+        <a class="mm-card mm-game" href="games/gomoku.html"><span class="mm-game-icon" aria-hidden="true">⚫</span><span class="mm-game-name">五子棋</span><span class="mm-game-meta">棋类</span></a>
+        <a class="mm-card mm-game" href="games/chess.html"><span class="mm-game-icon" aria-hidden="true">♟️</span><span class="mm-game-name">国际象棋</span><span class="mm-game-meta">棋类</span></a>
+        <a class="mm-card mm-game" href="games/go/index.html"><span class="mm-game-icon" aria-hidden="true">⚪</span><span class="mm-game-name">围棋</span><span class="mm-game-meta">棋类</span></a>
+      </div>
+
+      <div class="mm-games-foot">
+        <a class="mm-btn mm-btn--soft mm-btn--sm" href="games.html">全部游戏</a>
+        <a class="mm-btn mm-btn--ghost mm-btn--sm" href="games/ranking.html">🏆 查看排行榜</a>
+      </div>
+
+      <!-- 玩家昵称（存 localStorage，main.js 的 saveNickname） -->
+      <div class="nickname-box mm-nickname">
+        <div>
+          <h3>玩家昵称</h3>
+          <p class="mm-small mm-muted">存在这台设备上，小游戏排行榜上报时用。</p>
+        </div>
+        <div class="mm-nickname-form">
+          <label class="mm-sr-only" for="nickname">玩家昵称</label>
+          <input id="nickname" class="mm-input" placeholder="输入昵称" autocomplete="nickname">
+          <button type="button" class="mm-btn mm-btn--sm" onclick="saveNickname()">保存</button>
+        </div>
+        <p id="nicknameShow" class="mm-small"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 常用工具 ===================== -->
+  <section class="mm-section" id="tools" aria-labelledby="tools-title">
+    <div class="mm-container">
+      <div class="mm-section-head">
+        <div>
+          <p class="mm-kicker">Toolbox</p>
+          <h2 id="tools-title">常用工具</h2>
+        </div>
+        <p>查天气、查余额、顺手用的小工具——Key 只留在你自己的浏览器里。</p>
+      </div>
+
+      <div class="mm-tools-grid">
+        <div class="mm-card mm-tool-feature">
+          <p class="mm-kicker">Toolbox</p>
+          <h3>Baigong 工具袋</h3>
+          <p>61 个纯前端本地工具：压图、转格式、JSON、哈希、密码、单位换算、cron……文件不上传、不用注册。</p>
+          <a class="mm-btn mm-btn--sm" href="https://tools.maomaowang.top/" target="_blank" rel="noopener">打开工具站 ↗</a>
+        </div>
+
+        <!-- ===== 天气盒子（脚本 /js/home/04-lazy-load-weather-tokens.js 延迟注入 weather.js） ===== -->
+        <div id="weather-box" class="mm-widget">
+          <div id="weather-title">🌤 天气</div>
+          <div id="weather-location">📍 正在获取位置...</div>
+          <div id="weather-info">等待天气数据...</div>
+          <div class="mm-widget-form">
+            <label class="mm-sr-only" for="city-input">城市名</label>
+            <input id="city-input" class="mm-input" placeholder="输入城市名">
+            <button id="change-city" class="mm-btn mm-btn--sm" type="button">修改城市</button>
+          </div>
+          <button id="use-ip-weather" class="mm-btn mm-btn--ghost mm-btn--sm" type="button">📍 使用 IP 定位</button>
+        </div>
+
+        <!-- ===== AI 余额盒子（Key 只保存在本地浏览器；tokens.js 直连官方接口） ===== -->
+        <div id="tokens-box" class="mm-widget">
+          <div id="tokens-title">🤖 AI 余额</div>
+          <div id="tokens-sub">输入你自己的 API Key 查询余额（Key 只保存在你浏览器本地，不上传）</div>
+          <div class="mm-widget-form">
+            <label class="mm-sr-only" for="tokens-provider">AI 服务商</label>
+            <select id="tokens-provider" class="mm-select">
+              <option value="DeepSeek">DeepSeek</option>
+              <option value="Moonshot/Kimi">Moonshot/Kimi</option>
+              <option value="OpenAI">OpenAI</option>
+            </select>
+            <label class="mm-sr-only" for="tokens-key">API Key</label>
+            <input id="tokens-key" class="mm-input" type="password" placeholder="粘贴你的 API Key" autocomplete="off">
+          </div>
+          <div class="mm-widget-actions">
+            <button id="tokens-check" class="mm-btn mm-btn--sm" type="button" onclick="checkBalance()">🔍 查询余额</button>
+            <button id="tokens-refresh" class="mm-btn mm-btn--ghost mm-btn--sm" type="button" onclick="checkBalance()">🔄 刷新</button>
+            <button id="tokens-clear" class="mm-btn mm-btn--ghost mm-btn--sm" type="button" onclick="clearTokensState()">🧹 清除</button>
+          </div>
+          <div id="tokens-result" class="mm-widget-result" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script src="/js/home/04-lazy-load-weather-tokens.js?v=1"></script>
+
+  <!-- ===================== 音乐 ===================== -->
+  <section class="mm-section" id="music" aria-labelledby="music-title">
+    <div class="mm-container">
+      <div class="mm-section-head">
+        <div>
+          <p class="mm-kicker">Now playing</p>
+          <h2 id="music-title">音乐</h2>
+        </div>
+        <p>喜欢高质量音频，收藏实体专辑。先听一首再走。</p>
+      </div>
+
+      <div class="music-player mm-player">
+        <div class="mm-player-cover">
+          <img src="images/FLXE-001.jpg" alt="当前歌曲封面" decoding="async">
+        </div>
+        <div class="mm-player-body">
+          <div class="mm-player-top">
+            <span class="mm-chip mm-chip--brand">正在播放</span>
+            <div id="songName">正在加载...</div>
+          </div>
+
+          <label class="mm-sr-only" for="progressBar">播放进度</label>
+          <input id="progressBar" class="mm-range" type="range" min="0" max="100" value="0" aria-label="播放进度">
+
+          <div class="mm-player-controls">
+            <button type="button" onclick="prevSong()" aria-label="上一首">⏮</button>
+            <button type="button" onclick="playPause()" id="playBtn" class="mm-play" aria-label="播放或暂停">▶</button>
+            <button type="button" onclick="nextSong()" aria-label="下一首">⏭</button>
+            <button type="button" onclick="toggleLoop()" id="loopBtn" aria-label="切换单曲循环">🔁</button>
+            <button type="button" onclick="togglePlaylist()" class="mm-playlist-btn">🎵 歌曲列表</button>
+          </div>
+
+          <div class="mm-player-foot">
+            <div class="volume-box">
+              <span class="mm-vol-icon" aria-hidden="true">🔊</span>
+              <label class="mm-sr-only" for="volumeBar">音量</label>
+              <input id="volumeBar" class="mm-range" type="range" min="0" max="1" step="0.01" value="1" aria-label="音量">
+            </div>
+            <div class="mm-player-links">
+              <a href="music.html">音乐收藏</a>
+              <a href="https://maomaowang.top/nfc-tap-9f3a/" target="_blank" rel="noopener">音乐站 ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 内容角落 ===================== -->
+  <section class="mm-section mm-section--tight" id="works" aria-labelledby="works-title">
+    <div class="mm-container">
+      <div class="mm-section-head">
+        <div>
+          <p class="mm-kicker">More corners</p>
+          <h2 id="works-title">内容角落</h2>
+        </div>
+        <p>摄影、视频、虚拟宇宙，还有一点没说完的话。</p>
+      </div>
+
+      <div class="mm-content-grid">
+        <a class="mm-card mm-content-card" href="photo.html">
+          <span class="mm-content-icon" aria-hidden="true">📷</span>
+          <span class="mm-content-title">摄影</span>
+          <span class="mm-content-desc">云、楼、光，还有朋友圈的九宫格。</span>
+          <span class="mm-content-meta">持续更新 →</span>
+        </a>
+        <a class="mm-card mm-content-card" href="video.html">
+          <span class="mm-content-icon" aria-hidden="true">🎬</span>
+          <span class="mm-content-title">视频</span>
+          <span class="mm-content-desc">剪辑练习与生活片段。</span>
+          <span class="mm-content-meta">持续更新 →</span>
+        </a>
+        <a class="mm-card mm-content-card" href="solar-system/">
+          <span class="mm-content-icon" aria-hidden="true">🪐</span>
+          <span class="mm-content-title">太阳系 3D</span>
+          <span class="mm-content-desc">把太阳系装进浏览器里转一转。</span>
+          <span class="mm-content-meta">进去看看 →</span>
+        </a>
+        <a class="mm-card mm-content-card" href="music.html">
+          <span class="mm-content-icon" aria-hidden="true">🎵</span>
+          <span class="mm-content-title">音乐收藏</span>
+          <span class="mm-content-desc">歌单、实体专辑和我的音乐站。</span>
+          <span class="mm-content-meta">去听歌 →</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 关于与联系 ===================== -->
+  <section class="mm-section" id="about" aria-labelledby="about-title">
+    <div class="mm-container mm-about-grid">
+      <div>
+        <p class="mm-kicker">About</p>
+        <h2 id="about-title">关于我</h2>
+        <p class="mm-lead">喜欢摄影、音乐、游戏和技术折腾。一个还在上学的学生，把脑洞一点点做成真的东西。</p>
+        <p class="mm-lead mm-lead--muted">写得最多的是前端和网页游戏，也会一点 Python、Termux 和 Android 自动化。桌面是 Windows + Ubuntu 双系统，出门用手机接着写。</p>
+        <ul class="mm-tags" aria-label="技能">
+          <li>HTML / CSS</li>
+          <li>JavaScript</li>
+          <li>Python</li>
+          <li>Canvas</li>
+          <li>GitHub Pages</li>
+          <li>Termux</li>
+          <li>Photoshop</li>
+          <li>After Effects</li>
+          <li>摄影</li>
+        </ul>
+      </div>
+
+      <div class="mm-card mm-contact-card">
+        <p class="mm-kicker">Contact</p>
+        <h3>来打个招呼</h3>
+        <p>站内不公开邮箱。想聊项目，或者只是说句话，可以直接在站内留言。</p>
+        <div class="mm-actions">
+          <button class="mm-btn" type="button" onclick="openContact()">💬 联系我</button>
+          <a class="mm-btn mm-btn--ghost" href="https://github.com/maomao1OvO1" target="_blank" rel="noopener">GitHub ↗</a>
+        </div>
+        <span id="contactEmail" style="display:none"></span>
+        <div class="mm-contact-links">
+          <a href="https://tools.maomaowang.top/" target="_blank" rel="noopener">在线工具站 ↗</a>
+          <a href="games/td/support.html">谢谢玩到这里</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ===================== 弹窗 / 账号 / 登录门（旧结构与 id 全部保留） ===================== -->
+<!-- 歌曲列表弹窗 -->
+
+<!-- 半透明遮罩：遮住背景、聚焦弹窗，点击也可关闭（逻辑在 player.js） -->
+<div id="playlist-mask"></div>
+
+<!-- 歌单弹窗主体：内嵌 VIP 靓号徽章、标题、动态歌单和关闭按钮 -->
+<div id="playlist-window">
+
+    <!-- VIP 徽章：展示酷狗靓号（仅作展示，非真实权益） -->
+    <div id="vip-badge">
+        <span class="vip-label">酷狗靓号</span>
+        <span class="vip-num">20100304</span>
+        <span class="vip-tip">（酷狗搜索即可查询）</span>
+    </div>
+
+    <h3>🎵 歌曲列表</h3>
+
+    <!-- 歌单容器：player.js 会把歌曲列表渲染到这里 -->
+    <div id="playlist"></div>
+
+    <!-- 关闭按钮：再次调用 togglePlaylist() 收起弹窗 -->
+    <button onclick="togglePlaylist()">
+        关闭
+    </button>
+
+</div>
+
+<!-- 留言弹窗（默认隐藏；需登录 + Firestore 直连；含蜜罐防机器人） -->
+<div id="contactBox" class="mail-overlay" style="display:none;">
+  <div class="mail-card">
+    <h3>💬 给站长留言</h3>
+    <p class="mail-hint">
+      留言直达站长后台（Firebase）。需登录后发送；本机需能访问 Google 服务，部分网络环境可能暂时无法发送（会存本机稍后自动补发）。
+    </p>
+    <input id="contactName" class="lg-input" maxlength="20" placeholder="你的昵称" style="width:100%;margin-bottom:10px;">
+    <textarea id="contactText" class="lg-input" maxlength="500" rows="4" placeholder="想说什么…" style="width:100%;resize:vertical;"></textarea>
+    <!-- 蜜罐：真人不填、机器人必填（填了=静默失败） -->
+    <input id="contactHoney" type="text" tabindex="-1" autocomplete="off"
+      style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" aria-hidden="true">
+    <div class="mail-ops">
+      <button class="lg-btn sec" onclick="closeContact()">取消</button>
+      <button class="lg-btn" onclick="subContact()">发送</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 登录门（加载条结束后弹出） ===== -->
+<!-- 登录门/登录弹窗：页面加载完成后弹出的全屏遮罩登录框（逻辑在 login.js）。
+     它有两个步骤：gateStep1 是「登录 / 游客进入」选择页；gateStep2 是具体登录方式页面 -->
+
+<div id="loginGate">
+    <div class="gate-card">
+        <!-- 第 1 步：登录入口选择页（默认 display:block 显示） -->
+        <div id="gateStep1" style="display:block;">
+            <h2>🌐 毛毛的网站</h2>
+            <p>登录后进入，或直接以游客身份浏览</p>
+            <!-- 走登录流程（切到 gateStep2） -->
+            <button class="gate-main" onclick="gateLogin()">🔐 登录</button>
+            <!-- 以游客身份直接进入（不登录） -->
+            <button class="gate-main guest" onclick="gateGuest()">👤 不登录，直接进入</button>
+        </div>
+        <!-- 第 2 步：选择登录方式页（默认隐藏，点「登录」后显示） -->
+        <div id="gateStep2" style="display:none;">
+            <h3>选择登录方式</h3>
+            <!-- Google OAuth 登录 -->
+            <button class="lg-btn google" onclick="loginProvider('google')">谷歌 登录</button>
+            <!-- GitHub OAuth 登录 -->
+            <button class="lg-btn github" onclick="loginProvider('github')">GitHub 登录</button>
+            <!-- 「或」分隔条 -->
+            <div class="lg-divider"><span>或</span></div>
+            <!-- 邮箱输入框 -->
+            <input id="lgEmail" class="lg-input" type="email" placeholder="邮箱">
+            <!-- 密码输入框（带小眼睛切换显示/隐藏） -->
+            <div class="lg-pass-wrap">
+                <input id="lgPass" class="lg-input" type="password" placeholder="密码">
+                <!-- 显示/隐藏密码小眼睛，togglePassEye('lgPass', this) -->
+                <button type="button" class="lg-eye" onclick="togglePassEye('lgPass', this)" aria-label="显示/隐藏密码">👁</button>
+            </div>
+            <!-- 确认密码框：仅注册模式下显示（display:none 默认隐藏） -->
+            <div class="lg-pass-wrap" id="lgPass2Wrap" style="display:none;">
+                <input id="lgPass2" class="lg-input" type="password" placeholder="确认密码" autocomplete="new-password">
+                <button type="button" class="lg-eye" onclick="togglePassEye('lgPass2', this)" aria-label="显示/隐藏密码">👁</button>
+            </div>
+            <!-- 密码规则提示：两遍密码需一致且至少 6 位（注册时才显示） -->
+            <div class="lg-pass-hint" id="lgPassHint" style="display:none;">🔒 密码至少 6 位，两遍输入需保持一致</div>
+            <!-- 邮箱登录按钮：根据 emailMode 的 data-mode 判断是「登录」还是「注册」 -->
+            <button class="lg-btn email" id="lgSubmit" onclick="emailLogin(document.getElementById('lgEmail').value, document.getElementById('lgPass').value, document.getElementById('emailMode').getAttribute('data-mode')==='signup')">邮箱登录</button>
+            <!-- 邮箱验证提示：提醒用户去邮箱点确认链接，没收到查垃圾箱 -->
+            <div class="lg-pass-hint" id="emailVerifyHint">📩 邮箱+密码登录需先在邮箱里点「确认」链接，验证通过后才能登进；没收到就翻♻️垃圾箱。</div>
+            <!-- 登录/注册切换按钮：点击在「登录」和「注册」之间切换 toggleEmailMode() -->
+            <button id="emailMode" class="lg-link" data-mode="login" onclick="toggleEmailMode()">没有账号?注册</button>
+            <!-- 返回上一步（回到 gateStep1） -->
+            <button class="gate-back" onclick="gateBack()">← 返回</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 账号按钮 + 账号菜单 ===== -->
+
+<!-- 登录后才显示的账号按钮（默认 display:none 隐藏）：左下/固定角显示头像、昵称、角色和下拉箭头 -->
+<button id="accountBtn" style="display:none;" onclick="toggleAccountMenu(event)">
+    <!-- 用户头像（登录后填 src） -->
+    <img id="accPhoto" alt="账号头像" width="26" height="26" style="border-radius:50%;object-fit:cover;">
+    <!-- 头像旁的文字列：昵称 + 角色 + （管理员才出现的「用户管理」链接） -->
+    <span id="accLabelWrap" style="display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.2;">
+        <span id="accName">游客</span>
+        <span id="accRole" style="display:none;">开发者 <span id="accDevCaret" onclick="toggleDevSub(event)" style="cursor:pointer;font-size:10px;color:#7C5CBF;">▾</span></span>
+        <!-- 管理员专属入口（display:none 默认隐藏，管理员时显示）；stopPropagation 防止点击冒泡触发按钮菜单 -->
+        <span id="devSubMenu" style="display:none;">
+          <a id="accTTSLab" href="tts-web/" target="_blank" rel="noopener" style="display:block;font-size:9px;line-height:1.4;font-weight:600;letter-spacing:1px;color:#7C5CBF;text-decoration:none;margin-top:2px;" onclick="event.stopPropagation()">🎙️ 声库实验室（网页版）</a>
+          <a id="accUserAdmin" href="games/users.html" target="_blank" rel="noopener" style="display:block;font-size:9px;line-height:1.4;font-weight:600;letter-spacing:1px;color:#7C5CBF;text-decoration:none;margin-top:2px;" onclick="event.stopPropagation()">用户管理</a>
+          <a id="accMsgLink" href="games/contact-manager.html" target="_blank" rel="noopener" style="display:block;font-size:9px;line-height:1.4;font-weight:600;letter-spacing:1px;color:#7C5CBF;text-decoration:none;margin-top:2px;" onclick="event.stopPropagation()">站长留言箱</a>
+        </span>
+    </span>
+    <!-- 下拉箭头指示 -->
+    <span id="accCaret">▾</span>
+</button>
+
+<!-- 账号菜单（默认 display:none 隐藏，点账号按钮弹出）：含用户信息、绑定、改密、退出等 -->
+<div id="accountMenu" style="display:none;">
+    <!-- 菜单头部：显示当前登录者的头像、昵称和邮箱 -->
+    <div class="acc-header">
+        <img id="menuPhoto" alt="账号头像" width="42" height="42" style="border-radius:50%;object-fit:cover;">
+        <div>
+            <div id="menuName"></div>
+            <div id="menuEmail"></div>
+        </div>
+    </div>
+
+    <!-- 站长工具区块：只有管理员才显示（display:none 默认隐藏），跳到 Firebase 后台用户管理 -->
+    <div class="acc-section" id="userAdminWrap" style="display:none;">
+        <div class="acc-title">🗂️ 站长工具</div>
+        <a class="acc-small" style="text-decoration:none;" href="tts-web/" target="_blank" rel="noopener">🎙️ 声库实验室（网页版）</a>
+        <a class="acc-small" style="text-decoration:none;" href="https://console.firebase.google.com/project/maomao-3c9ef/authentication/users" target="_blank" rel="noopener">用户管理</a>
+    </div>
+
+    <!-- 绑定其他登录方式区块 -->
+    <div class="acc-section">
+        <div class="acc-title">🎛️ 绑定其他登录方式</div>
+        <div id="bindList"></div>
+        <!-- 绑定邮箱表单（默认隐藏） -->
+        <div id="bindEmailBox" style="display:none;">
+            <input id="bindEmail" type="email" placeholder="邮箱">
+            <input id="bindPass" type="password" placeholder="密码">
+            <button class="acc-small" onclick="linkEmail()">绑定邮箱</button>
+            <div class="acc-hint">📩 验证邮件可能被当成垃圾邮件，没看到就去<strong>垃圾箱</strong>找找，标为「非垃圾」</div>
+        </div>
+    </div>
+
+    <!-- 账号安全区块：更改密码入口 -->
+    <div class="acc-section">
+        <div class="acc-title">🔐 账号安全</div>
+        <!-- 更改密码按钮（默认隐藏，登录且有密码时才显示） -->
+        <button class="acc-small" id="changePassBtn" onclick="showChangePassword()" style="display:none;">更改密码</button>
+        <!-- 更改密码表单（默认隐藏） -->
+        <div id="changePassBox" style="display:none;">
+            <div class="acc-row" style="margin-top:8px;">
+                <label class="acc-label">更改密码</label>
+            </div>
+            <!-- 当前密码 -->
+            <div class="lg-pass-wrap">
+                <input id="changeOldPass" class="lg-input" type="password" placeholder="当前密码">
+                <button type="button" class="lg-eye" onclick="togglePassEye('changeOldPass', this)" aria-label="显示/隐藏密码">👁</button>
+            </div>
+            <!-- 新密码 -->
+            <div class="lg-pass-wrap">
+                <input id="changeNewPass" class="lg-input" type="password" placeholder="新密码（至少 6 位）">
+                <button type="button" class="lg-eye" onclick="togglePassEye('changeNewPass', this)" aria-label="显示/隐藏密码">👁</button>
+            </div>
+            <!-- 确认新密码 -->
+            <div class="lg-pass-wrap">
+                <input id="changeNewPass2" class="lg-input" type="password" placeholder="确认新密码">
+                <button type="button" class="lg-eye" onclick="togglePassEye('changeNewPass2', this)" aria-label="显示/隐藏密码">👁</button>
+            </div>
+            <!-- 确认修改按钮 -->
+            <button class="acc-small" onclick="changePassword()">确认修改</button>
+            <div class="acc-hint">⚠️ 需要输入当前密码验证身份</div>
+        </div>
+    </div>
+
+    <!-- 底部：切换账号 + 退出登录 -->
+    <div class="acc-section">
+        <div class="acc-btns">
+            <button class="acc-small" onclick="switchAccount()">切换账号</button>
+            <button class="acc-small danger" onclick="logout()">退出登录</button>
+        </div>
+    </div>
+</div>
+
+<!-- 音乐播放器主逻辑（进度、音量、播放控制、歌单） -->
+<script defer src="./player.js?v=4"></script>
+
+<!-- 主页交互主逻辑（昵称、主题、彩蛋、加载兜底、登录门触发） -->
+<script defer src="./main.js?v=9"></script>
+
+<!-- ===== Firebase Auth SDK ===== -->
+<!-- 防火墙后端认证依赖：firebase-app-compat(核心) + firebase-auth-compat(认证)；
+     加上项目各自的 firebase-config.js 与登录逻辑 login.js（defer 延迟执行） -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="firebase-config.js?v=2"></script>
+<script src="login.js?v=22" defer></script>
+<script src="contact.js?v=4" defer></script>
+
+
+<script src="/js/home/07-td-update-button.js?v=1"></script>
+<!-- 登录门「我是真人」验证（Cloudflare Turnstile）：未通过前锁住三个登录按钮；
+     自带 fail-open —— site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
+<script src="/js/home/08-turnstile-gate.js?v=5" defer></script>
+
+<script src="/js/home/07-td-update-button.js?v=1"></script>
+<script src="/site-shell.js?v=3" defer></script>
+</body>
+
+</html>

@@ -1,0 +1,265 @@
+<!--
+文件：tts-web/index.html
+用途：声库「网页版」——浏览器本地合成（sherpa-onnx wasm + MeloTTS），任何手机开网页就能用：
+     不装 Termux、不连服务器、文字不出本机；模型首次下载约 170MB，之后走浏览器缓存/Service Worker 缓存，离线可用。
+样式模板：games/tts.html（声库实验室）同款黑紫风格 + 深色适配。
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script src="/site-config.js?v=1"></script>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#7C5CBF">
+<meta name="description" content="声库实验室 · 网页版 —— 浏览器本地语音合成（sherpa-onnx + MeloTTS），文字不出本机，任何手机开网页就能用">
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<title>声库实验室 · 网页版 · 毛毛</title>
+<style>
+body { text-align:center; font-family:Arial, sans-serif; background:#f5f5f5; margin:0; padding:15px; }
+h1 { color:#7C5CBF; }
+.box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); max-width:700px; margin:10px auto; background: rgba(255, 255, 255, .62); padding:15px 18px; border-radius:15px; box-shadow:0 3px 12px rgba(0,0,0,0.12); text-align:left; }
+button { padding:11px 16px; border:none; border-radius:10px; font-size:16px; margin:6px 4px; background:#7C5CBF; color:#fff; cursor:pointer; }
+button:hover { background:#6543a5; }
+button:disabled { background:#b9a7e0; cursor:wait; }
+.msg { color:#666; margin:6px 0; font-size:14px; }
+.msg.ok { color:#2e8b57; }
+.msg.err { color:#c94f4f; }
+textarea { width:100%; box-sizing:border-box; min-height:110px; font-size:16px; border:1px solid #d9d0ee; border-radius:10px; padding:10px; background:#faf8ff; color:#333; resize:vertical; }
+.ctl { display:flex; align-items:center; gap:10px; margin:8px 0; flex-wrap:wrap; }
+.ctl label { font-size:14px; color:#555; min-width:52px; }
+.ctl input[type=range] { flex:1; min-width:150px; accent-color:#7C5CBF; }
+.ctl b { min-width:44px; text-align:right; font-size:14px; color:#6543a5; }
+audio { width:100%; margin-top:8px; }
+.fileinfo { font-size:13px; color:#777; word-break:break-all; }
+.back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
+.note { font-size:12px; color:#999; margin-top:6px; }
+body.dark-mode { background:#121212; color:#fff; }
+.dark-mode .box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
+.dark-mode textarea { background:#2a2a2a; color:#eee; border-color:#444; }
+.dark-mode .ctl label { color:#bbb; }
+.dark-mode .fileinfo { color:#999; }
+.dark-mode .note { color:#888; }
+.dark-mode .back-home { background:#333; color:#bb9cff; }
+#progWrap .msg { margin-top:4px; }
+.dark-mode #progWrap > div > div { background:#333 !important; }
+</style>
+<!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
+<!-- 登录门禁依赖（2026-09-15 新增）：Firebase Auth SDK + 毛毛网站共用的 Web 配置。
+     用 defer 加载，不阻塞页面渲染；门禁遮罩本身在页面一渲染就显示（见 body 末尾），
+     所以不会出现「先用上、后被拦」的闪现。 -->
+<script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script defer src="../firebase-config.js?v=2"></script>
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="dns-prefetch" href="https://firestore.googleapis.com">
+<link rel="dns-prefetch" href="https://ipwho.is">
+<link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
+<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=2">
+</head>
+<body>
+
+<script>
+if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dark-mode"); }
+</script>
+
+<h1>🎙️ 声库实验室 · 网页版</h1>
+
+<div class="box">
+    <div class="msg" id="hint" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
+        🌐 浏览器本地合成：不装 App、不连服务器、文字不出本机。✏️ 输入文字，调好语速/音量/音效，点「合成」——先试听，满意再下载。
+    </div>
+
+    <textarea id="text" placeholder="例如：大家好，我是毛毛的声音，欢迎来到我的声库实验室。"></textarea>
+
+    <div class="ctl">
+        <label>语速</label>
+        <input type="range" id="speed" min="0.6" max="1.6" step="0.05" value="1.0">
+        <b id="speedV">1.00×</b>
+    </div>
+    <div class="ctl">
+        <label>音量</label>
+        <input type="range" id="volume" min="1" max="8" step="0.5" value="4">
+        <b id="volumeV">4.0×</b>
+    </div>
+    <div class="ctl">
+        <label>🎚️ 音色</label>
+        <input type="range" id="pitch" min="0.75" max="1.35" step="0.05" value="1.0">
+        <b id="pitchV">原声</b>
+        <button id="pLow" style="padding:5px 8px;font-size:12px;">低沉</button>
+        <button id="pNor" style="padding:5px 8px;font-size:12px;">原声</button>
+        <button id="pHigh" style="padding:5px 8px;font-size:12px;">清脆</button>
+    </div>
+    <div class="ctl">
+        <label>🎭 情绪</label>
+        <input type="range" id="noise" min="0.4" max="1.1" step="0.05" value="0.8">
+        <b id="noiseV">80</b>
+        <span class="note" style="margin:0;">低=板正播音，高=情绪外放（调整后下次合成生效，应用约 10 秒）</span>
+    </div>
+    <div class="ctl">
+        <label>🌀 韵律</label>
+        <input type="range" id="noiseW" min="0.4" max="1.2" step="0.05" value="0.95">
+        <b id="noiseWV">95</b>
+        <span class="note" style="margin:0;">低=平淡，高=抑扬顿挫</span>
+    </div>
+    <div class="ctl">
+        <label>⏸ 句间停顿</label>
+        <input type="range" id="silence" min="0.08" max="0.6" step="0.02" value="0.2">
+        <b id="silenceV">20</b>
+        <span class="note" style="margin:0;">句号后停顿长短</span>
+    </div>
+    <div class="msg" id="eta">预计生成时间：—</div>
+
+    <div id="lexBox">
+        <div class="msg" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
+            🛠 读音纠正（多音字）：每行一条 <b>词=带调拼音</b>，如 <b>还书=huan2 shu1</b>、<b>重庆=chong2 qing4</b>（轻声写 0 或 5）。保存后引擎重载（模型在内存，约 10~15 秒），之后合成生效。
+        </div>
+        <textarea id="lexText" style="width:100%;box-sizing:border-box;min-height:90px;" placeholder="还书=huan2 shu1&#10;觉得=jue2 de0&#10;重庆=chong2 qing4"></textarea>
+        <button id="lexSave">💾 保存读音纠正</button>
+        <span class="msg" id="lexMsg"></span>
+    </div>
+
+    <button id="go" disabled>⚡ 合成并试听</button>
+    <button id="dl" style="margin-top:10px;" disabled>⬇️ 下载 WAV</button>
+
+    <div id="progWrap" style="display:none;margin-top:8px;">
+        <div style="background:#efe9ff;border-radius:10px;height:22px;overflow:hidden;position:relative;border:1px solid #d9d0ee;">
+            <div id="progBar" style="height:100%;width:0%;background:linear-gradient(90deg,#7C5CBF,#9d7ce0);transition:width .3s;"></div>
+            <div id="progPct" style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.5);">0%</div>
+        </div>
+        <div class="msg" id="progTxt"></div>
+    </div>
+    <div class="msg" id="status"></div>
+
+    <div id="playerWrap" style="display:none;">
+        <audio id="player" controls></audio>
+        <div class="fileinfo" id="fileinfo"></div>
+    </div>
+
+    <div class="note">浏览器本地合成：MeloTTS（MIT · 可商用）· 首次打开需下载模型约 170MB（之后走缓存，离线可玩）· 首次初始化约 10~30 秒（模型加载到此手机内存）· 调整音效/读音纠正后首句应用约 10~15 秒 · 本站就是当前最新版本，游戏页里的旧入口也已自动指向这里。</div>
+</div>
+<a href="../" class="back-home">🏠 回主页</a>
+
+<script>
+  var Module = {
+    print: function (t) { console.log('[wasm]', t); },
+    printErr: function (t) { console.error('[wasm]', t); },
+    locateFile: function (p) { return 'https://maomao1ovo1.github.io/tts-web/' + p; }
+  };
+</script>
+<script src="php2lex.js?v=22"></script>
+<script src="app.js?v=22"></script>
+
+<!-- ============================================================================
+     登录门禁（2026-09-15 新增）：网页版声库与毛毛的网站账号绑定。
+     规则：未登录 → 用遮罩挡住整页，只显示登录入口；登录成功 → 自动放行。
+     为什么要遮罩而不是隐藏内容：防止「先能看到页面、再被拦」，观感更清楚。
+     登录方式与主站一致（Google / GitHub 弹窗），共用同一套 Firebase 账号体系，
+     所以在主站登录过的用户，这里点一下登录即认。
+     ============================================================================ -->
+<div id="gateMask" style="display:flex;position:fixed;inset:0;z-index:9999;
+     background:linear-gradient(160deg,#2b1b4d 0%,#4a3572 60%,#2b1b4d 100%);
+     align-items:center;justify-content:center;padding:20px;">
+  <div style="max-width:420px;width:100%;background:#fff;border-radius:16px;padding:26px 22px;
+       box-shadow:0 18px 50px rgba(0,0,0,.35);text-align:center;font-family:system-ui,-apple-system,'PingFang SC',sans-serif;">
+    <div style="font-size:40px;line-height:1;">🔐</div>
+    <h2 style="margin:12px 0 6px;font-size:20px;color:#2b1b4d;">声库实验室 · 网页版</h2>
+    <p style="margin:0 0 4px;font-size:13px;color:#555;line-height:1.7;">
+      这个声库和毛毛的网站账号绑定了 —— <b>登录后即可免费使用</b>。
+    </p>
+    <p style="margin:0 0 18px;font-size:12px;color:#888;line-height:1.7;">
+      文字只在你本机合成、不上传任何服务器；登录仅用于确认身份。
+    </p>
+    <button id="gateGoogle" style="width:100%;padding:12px;margin-bottom:10px;border:0;border-radius:10px;
+            background:#7C5CBF;color:#fff;font-size:15px;font-weight:600;cursor:pointer;">用 Google 账号登录</button>
+    <button id="gateGithub" style="width:100%;padding:12px;border:1px solid #d5cdeb;border-radius:10px;
+            background:#fff;color:#2b1b4d;font-size:15px;font-weight:600;cursor:pointer;">用 GitHub 账号登录</button>
+    <p id="gateMsg" style="margin:14px 0 0;font-size:12px;color:#c0392b;min-height:16px;"></p>
+    <p style="margin:10px 0 0;font-size:11px;color:#aaa;line-height:1.6;">
+      登录遇到问题？回 <a href="../index.html" style="color:#7C5CBF;">毛毛的网站</a> 登录一次再来。
+    </p>
+  </div>
+</div>
+
+<!-- 已登录后的状态条（右下角，可退出换账号） -->
+<div id="userBar" style="display:none;position:fixed;right:12px;bottom:12px;z-index:9998;
+     background:rgba(43,27,77,.92);color:#fff;padding:7px 12px;border-radius:20px;font-size:12px;
+     font-family:system-ui,-apple-system,'PingFang SC',sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25);">
+  <span id="userEmail">已登录</span>
+  <button id="gateLogout" style="margin-left:8px;border:0;border-radius:12px;padding:3px 9px;
+          background:rgba(255,255,255,.18);color:#fff;font-size:12px;cursor:pointer;">退出</button>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var mask = document.getElementById("gateMask");
+  var msg = document.getElementById("gateMsg");
+  var bar = document.getElementById("userBar");
+  var emailEl = document.getElementById("userEmail");
+
+  function show(text) {
+    /* 2026-09-15：把「门禁已作出判定」告诉 app.js —— 未登录时它会跳过 170 MB 模型预载 */
+    window.__ttsGateDecided = true;
+    if (mask) mask.style.display = "flex";
+    if (bar) bar.style.display = "none";
+    if (msg && typeof text === "string") msg.textContent = text;
+  }
+  function pass(user) {
+    /* 2026-09-15：登录放行 → 通知 app.js 开始建 worker、下模型（此前是无条件启动） */
+    window.__ttsGateDecided = true;
+    window.__ttsGatePassed = true;
+    if (typeof window.__ttsGatePass === "function") window.__ttsGatePass();
+    if (mask) mask.style.display = "none";
+    if (bar) bar.style.display = "block";
+    if (emailEl) emailEl.textContent = (user.email || user.displayName || "已登录");
+  }
+
+  // 登录入口：与主站一致，用弹窗授权
+  function login(providerName) {
+    if (msg) msg.textContent = "正在打开登录窗口…";
+    try {
+      var p = providerName === "github"
+        ? new firebase.auth.GithubAuthProvider()
+        : new firebase.auth.GoogleAuthProvider();
+      firebase.auth().signInWithPopup(p)
+        .then(function () { if (msg) msg.textContent = ""; })
+        .catch(function (e) {
+          if (msg) msg.textContent = "登录失败：" + (e && e.code ? e.code : "未知错误") + "（可回主站登录后再来）";
+        });
+    } catch (e) {
+      if (msg) msg.textContent = "登录组件未就绪，请刷新页面重试。";
+    }
+  }
+  var g = document.getElementById("gateGoogle");
+  var h = document.getElementById("gateGithub");
+  if (g) g.onclick = function () { login("google"); };
+  if (h) h.onclick = function () { login("github"); };
+
+  // Firebase 用 defer 加载 → 这里在 DOMContentLoaded 后执行一定已经就绪
+  function init() {
+    if (!window.firebase || !window.FIREBASE_CONFIG) {
+      show("登录组件加载失败（可能是网络问题），刷新一次试试。");
+      return;
+    }
+    try { if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG); } catch (e) {}
+    firebase.auth().onAuthStateChanged(function (user) {
+      if (user) { pass(user); } else { show(""); }
+    });
+  }
+  var lo = document.getElementById("gateLogout");
+  if (lo) lo.onclick = function () { try { firebase.auth().signOut(); } catch (e) {} show("已退出，请重新登录。"); };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+
+</body>
+</html>
