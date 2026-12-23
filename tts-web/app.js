@@ -148,7 +148,13 @@
   // ================= Worker 通信 =================
   function workerSend(m, transfer) { if (worker) worker.postMessage(m, transfer || []); }
 
-  var MODEL_BASE = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? './models/' : 'https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/latest/download/';
+  // ===== 模型托管地址（唯一配置点；改这里即可，改完同步 bump sw.js VERSION 和 index.html 的 app.js?v=） =====
+  // 线上：必须使用允许跨域（Access-Control-Allow-Origin）的静态地址。GitHub Release 下载链接不带 CORS 头，
+  // 浏览器 fetch 会被拦，不能直接用作 fetch 源。推荐：新建公开仓库 maomao-site-assets，把模型放 tts/ 目录，
+  // 或使用 Cloudflare R2/S3 并配置 CORS。地址末尾必须保留斜杠。
+  var TTS_MODEL_BASE_REMOTE = 'https://raw.githubusercontent.com/maomao1OvO1/maomao-site-assets/main/tts/';
+  var TTS_MODEL_BASE_LOCAL = './models/';   // 本地预览：tokens-server 会回退到仓库外 _offsite-assets/tts/models
+  var MODEL_BASE = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? TTS_MODEL_BASE_LOCAL : (window.TTS_MODEL_BASE || TTS_MODEL_BASE_REMOTE);
   var MODEL_FILES = [
     { name: 'model.onnx', parts: ['model.part1', 'model.part2'], size: 170429550 },
     { name: 'lexicon.txt', size: 6838024 },
@@ -226,7 +232,14 @@
     seq.then(function () {
       showProg(100, '模型下载完成，正在初始化引擎（约 10~30 秒）…');
     }).catch(function (e) {
-      setStatus('❌ 模型下载失败：' + (e && (e.message || e.toString()) || String(e)), 'err');
+      // 2026-12-24：CORS/网络失败给出可执行的中文提示，不再只在控制台报错或无限等待
+      var raw = (e && (e.message || e.toString())) || String(e);
+      var friendly = raw;
+      if (/Failed to fetch|NetworkError|Load failed|TypeError/i.test(raw)) {
+        friendly = '无法读取模型文件（可能是 CORS 跨域限制或网络中断）。请检查模型托管地址是否返回 Access-Control-Allow-Origin；本地预览可把 /storage/emulated/0/dsh/_offsite-assets/tts/models/ 复制到 tts-web/models/ 后重试。';
+      }
+      setStatus('❌ 模型加载失败：' + friendly, 'err');
+      showProg(0, '模型未加载：请检查网络与模型托管 CORS 设置后重试');
     });
   }
 

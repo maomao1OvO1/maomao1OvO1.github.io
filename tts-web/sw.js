@@ -1,5 +1,5 @@
 /* 🎙️ 声库网页版 Service Worker：静态资源 + 模型缓存（下载一次，之后离线可用） */
-const VERSION = 'tts-web-v26';   // 2026-09-15：门禁改「放行后才下模型」+ 导航改网络优先，破缓存
+const VERSION = 'tts-web-v27';   // 2026-09-15：门禁改「放行后才下模型」+ 导航改网络优先，破缓存
 const MODELS_CACHE = 'tts-web-models-v7';
 const CORE = [
   './',
@@ -30,7 +30,7 @@ self.addEventListener('fetch', (e) => {
     url.pathname.includes('/assets/') ||
     url.pathname.includes('/models/') ||
     url.pathname.match(/\.(onnx|fst)$/i) ||
-    /releases\.githubusercontent|objects\.githubusercontent|github\.com\/.+releases\/download/i.test(url.href);
+    /releases\.githubusercontent|objects\.githubusercontent|github\.com\/.+releases\/download|raw\.githubusercontent\.com\/maomao1OvO1\/maomao-site-assets/i.test(url.href);
 
   if (isModel) {
     // 模型：缓存优先，没缓存走网络并写入模型缓存

@@ -5,7 +5,7 @@
          想开/关「施工」得改 69 个文件，本地预览也进不去。
    现在：只改下面 SITE_MODE 这一处。
 
-     SITE_MODE = 'auto'          ← 默认（推荐）
+     SITE_MODE = 'auto'          ← 历史默认（上线前）；本地 live / 线上 construction
         · 本地预览（localhost / 127.0.0.1 / 局域网 IP / file:）→ live（正常显示）
         · 线上（maomaowang.top、*.github.io 等）→ construction（继续施工页）
      SITE_MODE = 'live'          → 强制正常显示
@@ -20,7 +20,10 @@
   "use strict";
 
   // ★★★ 全站唯一开关：'auto' | 'live' | 'construction' ★★★
-  var SITE_MODE = "auto";
+  // 2026-12-24 正式上线：固定为 "live"（线上不再跳施工页）。
+  // 以后要重新开启施工：把这里改回 "construction"（强制施工页）或 "auto"（本地 live、线上 construction）；
+  // 所有施工相关文件（construction.html、site-pages.css 的 .mm-progress 进度条样式、施工开关）都保留，无需删除。
+  var SITE_MODE = "live";
 
   var CONSTRUCTION_PAGE = "/construction.html";
   var host = location.hostname;
