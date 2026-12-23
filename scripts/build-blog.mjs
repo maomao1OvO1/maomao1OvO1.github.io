@@ -75,7 +75,7 @@ const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page"
 ${extraHead}</head><body class="mm-page ${bodyClass}">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 `;
-const shells = '<script src="/site-shell.js?v=9" defer></script></body></html>';
+const shells = '<script src="/site-shell.js?v=10" defer></script></body></html>';
 function pageList(posts) {
   const cards = posts.map(p => `<article class="blog-card" data-type="${attr(p.type)}" data-tags="${attr(p.tags.join("|"))}">
     <div class="blog-meta"><time datetime="${attr(p.date)}">${esc(p.date)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span>约 ${esc(p.minutes)} 分钟</span></div>

@@ -369,6 +369,9 @@
   })();
   document.body.insertBefore(drawer, header.nextSibling);
   if (crumbs) document.body.insertBefore(crumbs, drawer.nextSibling);
+  // 2026-12-24：公告栏放到顶部导航下方、面包屑/正文上方（普通文档流，不吸顶）；必须放在这里，避免被抽屉/面包屑顺序插到下方
+  var annNode = document.querySelector(".mm-announcement");
+  if (annNode) document.body.insertBefore(annNode, header.nextSibling);
 
   // 可访问性：正文主区域（新页面自带 <main id="main">；旧页面则尽量找 main）
   var skip = el("a", { class: "mm-skip-link", href: "#mmMain" }, "跳到正文");
