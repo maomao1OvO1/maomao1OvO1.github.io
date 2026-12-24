@@ -18,9 +18,9 @@
 ![小游戏](https://img.shields.io/badge/%E5%B0%8F%E6%B8%B8%E6%88%8F-8%20%E6%AC%BE-ff69b4?style=flat-square)
 ![原创塔防](https://img.shields.io/badge/%E5%8E%9F%E5%88%9B-%E5%85%B1%E9%B8%A3%E4%B9%8B%E5%A1%94-9b59b6?style=flat-square)
 ![Last commit](https://img.shields.io/github/last-commit/maomao1OvO1/maomao1OvO1.github.io?style=flat-square&color=success)
-![License](https://img.shields.io/github/license/maomao1OvO1/maomao1OvO1.github.io?style=flat-square)
+[![License: code MIT only](https://img.shields.io/badge/license-code%20MIT%20only-7C5CBF?style=flat-square)](./NOTICE.md)
 
-🔗 **主站**：https://maomaowang.top ｜ **GitHub Pages 地址**：`maomao1ovo1.github.io`（301 跳转到主站）｜ **许可**：[MIT](./LICENSE)
+🔗 **主站**：https://maomaowang.top ｜ **GitHub Pages 地址**：`maomao1ovo1.github.io`（301 跳转到主站）｜ **许可**：[代码 MIT](./LICENSE)（仅站长原创代码、文档与自有素材；`music/` 音乐与第三方资源不适用，详见 [NOTICE.md](./NOTICE.md)）
 
 </div>
 
@@ -38,6 +38,7 @@
 - [🔐 登录、安全与隐私](#-登录安全与隐私)
 - [🌐 部署与版本约定](#-部署与版本约定)
 - [🔄 最近更新](#-最近更新)
+- [📄 许可声明](#-许可声明)
 - [📜 开发约定](#-开发约定)
 
 ---
@@ -142,7 +143,7 @@
 ├── camera-test/            # 摄像头 / 传感器测试用例
 ├── tts-web/                # 网页版声库实验室（sherpa-onnx wasm + MeloTTS；模型外置）
 ├── solar-system/           # 太阳系 3D 交互（textures/ 贴图）
-├── music/ · photoz/        # 音乐文件（含 bgm.wav）/ 相册图片
+├── music/ · photoz/        # 个人收藏音乐（不适用 MIT，见 music/README.md）/ 站长个人摄影
 ├── js/home/                # 首页分段脚本（访客计数、天气/余额懒加载、时钟、运行时间、Turnstile 门等）
 ├── js/owner-welcome.js · owner-welcome.css   # 站长登录欢迎动画
 ├── docs/                   # 站长中心、Firestore 规则、随机语录核对表、代码注释说明
@@ -157,7 +158,7 @@
 ├── firebase-config.js · tokens-server.js · manifest.json · sitemap.xml · robots.txt
 ├── 404.html · error.html · render.html · music.html · photo.html · video.html · games.html
 ├── app/version.json · assets/ · images/ · icon.png
-└── CNAME · LICENSE · README.md
+└── CNAME · LICENSE · NOTICE.md · README.md
 ```
 
 </details>
@@ -230,6 +231,15 @@ python3 -m http.server 3000 --bind 127.0.0.1
 - **2026-10-19**　新增 JS 渲染演示页（`render.html`）与首页 hero 图。
 - **2026-10-18**　作品区补在线工具站入口（tools.maomaowang.top）。
 - **2026-09-15**　《共鸣之塔》更新至 v9.19；**2026-09-14** 全站体检、文档版本对齐、修死链与清理旧源码；**2026-09-13** 塔防像素美术重做、源码拆分多文件。
+
+---
+
+## 📄 许可声明
+
+- **原创代码、文档与站长自有素材**：采用 [MIT](./LICENSE)（Copyright 2026 maomao1OvO1），可自由使用、修改、分发，包括商业用途，但须保留版权与许可声明。
+- **`music/` 音乐**：版权归原作者 / 权利人所有，**不随本项目 MIT 授权**；仅作个人收藏展示，逐文件标签与授权状态见 [music/README.md](./music/README.md)。
+- **第三方资源**：`games/stockfish/` 为 GPLv3；Web KaTrain / KataGo、TTS 运行时/模型、外部封面图等按各自上游许可；MIT 不覆盖第三方内容。完整清单、链接与待确认项见 [NOTICE.md](./NOTICE.md)。
+- **未明确授权的内容**：默认保留所有权利；如你是权利人希望更正署名或下架，请通过本站首页「联系我」留言箱或本仓库 Issue 联系。
 
 ---
 
