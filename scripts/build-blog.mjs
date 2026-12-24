@@ -71,7 +71,7 @@ const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page"
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#7C5CBF"><link rel="icon" type="image/png" href="/icon.png">
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=6"></script>
-<link rel="stylesheet" href="/site-system.css?v=15"><link rel="stylesheet" href="/site-pages.css?v=15"><link rel="stylesheet" href="/blog/blog.css?v=3">
+<link rel="stylesheet" href="/site-system.css?v=15"><link rel="stylesheet" href="/site-pages.css?v=17"><link rel="stylesheet" href="/blog/blog.css?v=3">
 ${extraHead}</head><body class="mm-page ${bodyClass}">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 `;

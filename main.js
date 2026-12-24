@@ -123,23 +123,163 @@ if(lastTime){
 
 // ===== 随机一句话 =====
 // 候选语录数组：每次刷新随机取一条展示
-let quotes = [
-    "保持好奇，持续折腾。",
-    "代码不是魔法，是一点一点写出来的。",
-    "不要害怕失败，先做出来再优化。",
-    "简单的东西，也可以认真打磨。",
-    "今天的小改动，都是未来的积累。",
-    "摄影记录生活。",
-    "音乐保存情绪。",
-    "喜欢折腾，所以开始创造。"
+// ===== 首页随机语录（2026-12-24 重写） =====
+// 全部换成有真实出处、已核对作者与原文的名言；主题：开源 / 自由软件 / 知识共享 / 协作共创。
+// 结构：{ text: 页面展示的中文, author: 作者, original: 英文原文, source: 一手来源 URL }
+// 页面只显示 text + " ——" + author；original/source 不显示，供维护核对（完整查证记录见 docs/quotes.md）。
+// 以后新增：先去 docs/quotes.md 按流程查证一手来源，再加入一条并同步更新文档与 main.js 版本号。
+var QUOTES = [
+  {
+    text: "空谈无益，拿代码来。",
+    author: "Linus Torvalds",
+    original: "Talk is cheap. Show me the code.",
+    source: "https://lkml.org/lkml/2000/8/25/132"
+  },
+  {
+    text: "我在做一个（免费的）操作系统（只是爱好，不会像 GNU 那样庞大而专业），面向 386/486 AT 兼容机。",
+    author: "Linus Torvalds",
+    original: "I'm doing a (free) operating system (just a hobby, won't be big and professional like gnu) for 386(486) AT clones.",
+    source: "https://groups.google.com/g/comp.os.minix/c/dlNtH7RRrGA"
+  },
+  {
+    text: "只要眼睛够多，所有 bug 都无所遁形。",
+    author: "Eric S. Raymond",
+    original: "Given enough eyeballs, all bugs are shallow.",
+    source: "https://www.catb.org/~esr/writings/cathedral-bazaar/cathedral-bazaar/ar01s05.html"
+  },
+  {
+    text: "早发布，常发布，并倾听用户的意见。",
+    author: "Eric S. Raymond",
+    original: "Release early. Release often. And listen to your customers.",
+    source: "https://www.catb.org/~esr/writings/cathedral-bazaar/cathedral-bazaar/ar01s04.html"
+  },
+  {
+    text: "在礼物文化里，社会地位不取决于你掌控什么，而取决于你给予了什么。",
+    author: "Eric S. Raymond",
+    original: "In gift cultures, social status is determined not by what you control but by what you give away.",
+    source: "https://catb.org/esr/writings/homesteading/homesteading/ar01s06.html"
+  },
+  {
+    text: "自由软件关乎自由，而非价格。",
+    author: "Richard Stallman",
+    original: "Free software is a matter of liberty, not price.",
+    source: "https://www.gnu.org/philosophy/selling.en.html"
+  },
+  {
+    text: "程序员之间友谊的根本行为，就是分享程序。",
+    author: "Richard Stallman",
+    original: "The fundamental act of friendship among programmers is the sharing of programs.",
+    source: "https://www.gnu.org/gnu/manifesto.en.html"
+  },
+  {
+    text: "互联网属于每一个人。",
+    author: "Vint Cerf",
+    original: "The Internet is for everyone.",
+    source: "https://www.rfc-editor.org/rfc/rfc3271.html"
+  },
+  {
+    text: "信息就是力量。但正如所有力量，总有人想把它据为己有。",
+    author: "Aaron Swartz",
+    original: "Information is power. But like all power, there are those who want to keep it for themselves.",
+    source: "https://archive.org/stream/GuerillaOpenAccessManifesto/Goamjuly2008_djvu.txt"
+  },
+  {
+    text: "自由文化的反面是“许可文化”——创作者只有在强者或过去创作者的许可下才能创作。",
+    author: "Lawrence Lessig",
+    original: "The opposite of a free culture is a \"permission culture\"—a culture in which creators get to create only with the permission of the powerful, or of creators from the past.",
+    source: "https://lessig.org/product/free-culture"
+  },
+  {
+    text: "这属于每一个人。",
+    author: "Tim Berners-Lee",
+    original: "This is for everyone.",
+    source: "https://twitter.com/timberners_lee/status/228960085672599552"
+  },
+  {
+    text: "如果我看得更远，那是因为我站在巨人的肩膀上。",
+    author: "Isaac Newton",
+    original: "If I have seen farther, it is by standing on the shoulders of giants.",
+    source: "https://www.newtonproject.ox.ac.uk/view/texts/normalized/OTHE00101"
+  },
+  {
+    text: "想象一个世界：每个人都能自由分享人类所有知识的总和。这是我们的承诺。",
+    author: "Wikimedia Foundation",
+    original: "Imagine a world in which every single human being can freely share in the sum of all knowledge. That's our commitment.",
+    source: "https://meta.wikimedia.org/wiki/Vision"
+  },
+  {
+    text: "互联网是必须保持开放、人人可及的全球公共资源。",
+    author: "Mozilla",
+    original: "The internet is a global public resource that must remain open and accessible.",
+    source: "https://www.mozilla.org/en-US/about/manifesto/"
+  },
+  {
+    text: "自由和开源软件推动互联网成为公共资源。",
+    author: "Mozilla",
+    original: "Free and open source software promotes the development of the internet as a public resource.",
+    source: "https://www.mozilla.org/en-US/about/manifesto/"
+  },
+  {
+    text: "开源不只是让你能访问源代码。",
+    author: "Open Source Initiative",
+    original: "Open source doesn't just mean access to the source code.",
+    source: "https://opensource.org/osd"
+  },
+  {
+    text: "开源让一种开发方法成为可能：它借助分布式同行评审和流程透明。",
+    author: "Open Source Initiative",
+    original: "Open source enables a development method for software that harnesses the power of distributed peer review and transparency of process.",
+    source: "https://opensource.org/about"
+  },
+  {
+    text: "开放意味着任何人都能为了任何目的自由访问、使用、修改和分享（至多要求保留来源与开放性）。",
+    author: "Open Knowledge Foundation",
+    original: "Open means anyone can freely access, use, modify, and share for any purpose (subject, at most, to requirements that preserve provenance and openness).",
+    source: "https://opendefinition.org/"
+  },
+  {
+    text: "旧传统与新技术的相遇，让一种前所未有的公共善成为可能。",
+    author: "Budapest Open Access Initiative",
+    original: "An old tradition and a new technology have converged to make possible an unprecedented public good.",
+    source: "https://www.budapestopenaccessinitiative.org/read/"
+  },
+  {
+    text: "知识共享帮助建立并维持一个繁荣的共享知识与文化公地，让它为人类创造力、公平与创新提供动力。",
+    author: "Creative Commons",
+    original: "Creative Commons helps build and sustain a thriving commons of shared knowledge and culture so that it can power human creativity, equity, and innovation.",
+    source: "https://creativecommons.org/what-we-do/"
+  },
+  {
+    text: "自由软件关乎用户的自由：运行、复制、分发、研究、修改和改进软件。",
+    author: "Free Software Foundation",
+    original: "Free software is a matter of the users' freedom to run, copy, distribute, study, change and improve the software.",
+    source: "https://www.gnu.org/philosophy/free-sw.html"
+  }
 ];
-// 取一个随机下标（0 ~ quotes.length-1）
-let randomIndex = Math.floor(Math.random() * quotes.length);
-// “随机一句话”展示元素引用
-let quote = document.getElementById("quote");
-// 功能：把随机选中的语录写进页面
-if(quote){
-    quote.innerHTML = quotes[randomIndex];
+
+// 取一个随机下标（0 ~ QUOTES.length-1）；每次刷新都随机一次
+var randomIndex = Math.floor(Math.random() * QUOTES.length);
+// 用 DOM 节点安全写入：textContent 分别写正文和作者，不用 innerHTML，避免将来新增数据时引入注入风险。
+// 作者整体不拆行（white-space: nowrap），放不下时整个 " ——作者" 换到下一行，避免 —— 被单独挤成一行。
+var quote = document.getElementById("quote");
+if (quote) {
+  var chosen = QUOTES[randomIndex];
+  quote.textContent = "";
+  var quoteText = document.createElement("span");
+  quoteText.className = "mm-quote-text";
+  quoteText.textContent = chosen.text;
+  var quoteAuthor = document.createElement("span");
+  quoteAuthor.className = "mm-quote-author";
+  // 破折号和作者第一个词绑成一个不可拆的小单元，避免只剩 “——” 在一行；
+  // 作者较长时只允许在后面的单词之间换行。
+  var authorWords = String(chosen.author || "").split(" ");
+  var authorLead = document.createElement("span");
+  authorLead.className = "mm-quote-author-lead";
+  authorLead.textContent = " ——" + (authorWords.shift() || "");
+  quoteAuthor.appendChild(authorLead);
+  if (authorWords.length) quoteAuthor.appendChild(document.createTextNode(" " + authorWords.join(" ")));
+  quote.appendChild(quoteText);
+  quote.appendChild(quoteAuthor);
 }
 
 // ===== 玩家昵称系统 =====
