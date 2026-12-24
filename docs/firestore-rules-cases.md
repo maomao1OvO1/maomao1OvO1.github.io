@@ -1,4 +1,4 @@
-# Firestore 规则建议 · 测试用例（未运行 emulator）
+# Firestore 规则测试用例（未运行 emulator；含 2026-12-24 线上公告回归）
 
 > 运行方式建议：`firebase emulators:exec --only firestore "npm test"`（需先安装 firebase-tools / Java）；本轮未安装、未运行，规则未应用线上。
 
@@ -18,3 +18,23 @@
 | 12 | 任意客户端读 `contact_messages` / `tts_lexicon` / `tts_prefs` / 用户集合 | 拒绝（前端只走 Admin API / 无直读） |
 
 **应用前需确认**：前端目前只直读 `scores`、`special/vips`，直写 `scores`（`games/report.js`）；留言、用户、TTS 词表、偏好都经 `maomao-admin-api`（Admin SDK 绕过规则）。若还有未列出的客户端查询，需要逐个加最小规则，避免排行榜/登录/留言被打断。
+
+
+## 公告 `site_announcement/current` 案例（2026-12-24 补充）
+
+| # | 操作（站长已登录且 emailVerified） | 期望 |
+|---|------|------|
+| 13 | 写当前公告，字段仅 enabled/id/text/pages/updatedAt（无 link/linkText） | 允许 |
+| 14 | 写 `link="https://www.dizzylab.net"`、`linkText="dizzylab"` | 允许（完整 URL 匹配） |
+| 15 | 写 `link="/blog/"`、`linkText="博客"` | 允许（站内路径匹配） |
+| 16 | 写 `link=""`（空字符串） | 允许（size==0 分支） |
+| 17 | 写 `link="javascript:alert(1)"` | 拒绝（非法前缀） |
+| 18 | 写 `link="https://www.dizzylab.net/a b"`（含空格） | 拒绝（规则 `[^ ]*`） |
+| 19 | 写 501 字符的 link | 拒绝（上限 500） |
+| 20 | 写 41 字符的 linkText | 拒绝（上限 40） |
+| 21 | 写合法 link，但不提供 linkText | 允许（linkText 可选） |
+| 22 | 非站长/未登录写公告 | 拒绝（isOwner） |
+| 23 | 写额外字段（如 admin:true） | 拒绝（hasOnly） |
+| 24 | 缺少/非 timestamp 的 updatedAt | 拒绝 |
+
+真实线上回归（2026-12-24 23:43–23:45）：13、14、15、21 保存成功；17 经 UI 被客户端拒绝，绕过 UI 直写被规则拒绝；22 临时非站长账号直写被拒绝；测试后公告精确恢复原字段。

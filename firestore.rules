@@ -1,5 +1,5 @@
 rules_version = '2';
-// 建议规则（2026-12-23）——未应用到线上！应用前请用 emulator/规则单测并确认前端查询。
+// Firestore 安全规则（当前线上版本见 docs/firestore-rules.md 的发布记录）
 // 注意：公开上报无法仅靠规则证明分数真实；彻底防作弊需要服务端权威计分或 App Check。
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -58,7 +58,8 @@ service cloud.firestore {
         && d.id is string && d.id.size() >= 1 && d.id.size() <= 80
         && d.text is string && d.text.size() <= 300
         && d.pages in ["all","home"]
-        && (!("link" in d) || (d.link is string && (d.link.size() == 0 || (d.link.size() <= 500 && d.link.matches("^(https?://|/)")))))
+        // matches() 是全串匹配（RE2），不是 JS 的前缀测试；允许完整 URL/路径必须写后续字符类。
+        && (!("link" in d) || (d.link is string && (d.link.size() == 0 || (d.link.size() <= 500 && d.link.matches("^(https?://|/)[^ ]*$")))))
         && (!("linkText" in d) || (d.linkText is string && d.linkText.size() <= 40))
         && d.updatedAt is timestamp;
     }

@@ -1,11 +1,12 @@
-# Firestore 规则说明（本地建议，未发布线上）
+# Firestore 规则说明
 
 - 规则文件：根目录 `firestore.rules`；测试用例：`docs/firestore-rules-cases.md`。
+- **最新发布（2026-12-24 23:41，Asia/Shanghai）：** 公告链接正则修复版本 ruleset `projects/maomao-3c9ef/rulesets/77527926-d0e7-4026-bdbe-312dfbc58c7b`，release `cloud.firestore` 已回读指向它；修改前规则备份 `/storage/emulated/0/dsh/_diag/firestore_rules_backup_1798126785665.json`；回滚时将 release 指回旧 ruleset `projects/maomao-3c9ef/rulesets/422c578c-9bd8-4068-9d49-4adaa9902eea`（或备份中的 rulesetName）。
 - 集合依据：`games/report.js` 公开写 `scores`（字段 `game/name/score/ts`，docId=`hex(game)_hex(name)`）；排行榜公开读 `scores` 与 `special/vips`；`contact_messages`、用户、TTS 词表/偏好由 `maomao-admin-api` 使用 Admin SDK 访问（绕过规则），客户端默认拒绝。
 - 规则落地建议：`scores` 只允许公开 create/update（字段 hasOnly、游戏白名单、分数范围、昵称长度、时间戳），delete 仅站长；`special` 公开读、站长写；其余默认拒绝；站长邮箱使用 `OWNER_EMAIL_PLACEHOLDER`，发布前替换为 `request.auth.token.email` 对比（不要把真实邮箱写进仓库也可用 UID）。
 - 重要限制：公开上报无法证明分数真实，规则只能降低污染；彻底防作弊需 App Check 或服务端权威计分。
-- **未执行**：未安装/未运行 Firebase emulator，规则未发布到 Firebase 控制台；应用前需用 emulator 验证并确认现有前端查询（当前线上只直读 `scores`、`special/vips`）。
-- 注意规则文件是我们按客户端代码写的建议稿，不是已生效的生产规则。
+- **历史说明**：仍未安装/运行 Firebase emulator；线上规则已通过 Rules API 发布并做真实读写回归（见下方最新记录）。
+- 规则文件是生产规则来源；最近一次公告链接正则修复已发布并回读验证。
 
 
 ## 发布记录（2026-12-24）
@@ -28,3 +29,13 @@
 - 本轮只重做了 `/owner/` 前端与首页账号/hero，**没有修改 Firestore 规则**；仍沿用 `isOwner()`（站长 UID + emailVerified）以及已发布的 `blog_posts` / `site_announcement` 规则。
 - 线上验证：站长在 `/owner/` 用自定义登录令牌完成新建→保存草稿→发布→编辑/取消发布→删除（临时测试文章已删除）；草稿未登录读取 403、发布后公开读取 200；公告读取/重置/原样保存成功（未修改线上公告内容）。
 - 未验证：普通登录用户（非站长）真实账号的只读界面（Firebase Auth 只有站长账号，匿名登录被关闭）；emulator 规则单测仍未跑。
+
+
+## 2026-12-24 公告链接正则修复（已发布）
+
+- 根因：Firestore `String.matches()` 是全串匹配（RE2），旧规则 `^(https?://|/)` 只能匹配恰好为 `http://`、`https://` 或 `/` 的字符串；任何完整 URL/路径被拒绝，而客户端 JS 正则只做前缀判断，导致纯文字可保存、带链接保存报 `permission-denied`。
+- 本地规则已改为 `d.link.matches("^(https?://|/)[^ ]*$")`（空链接分支、长度 500、`linkText` 40、字段白名单、`updatedAt` timestamp、`isOwner()` 均未放宽），并加注释说明 matches 是全串匹配。
+- 新 ruleset：`projects/maomao-3c9ef/rulesets/77527926-d0e7-4026-bdbe-312dfbc58c7b`；release `cloud.firestore` 回读已指向；线上内容回读确认新/旧正则替换；发布前备份：`/storage/emulated/0/dsh/_diag/firestore_rules_backup_1798126785665.json`；发布日志：`/storage/emulated/0/dsh/_diag/firestore_rules_deploy_20261224.log`。
+- 真实站长回归（2026-12-24 23:43–23:45）：纯文字保存成功；`https://www.dizzylab.net` + `dizzylab` 保存成功；`/blog/` + `博客` 保存成功；无 `linkText` 保存成功；客户端拒绝 `javascript:alert(1)`；绕过客户端直写非法链接被规则拒绝 `permission-denied`；非站长（临时账号，已删除）直写被拒绝 `permission-denied`；测试后已将公告字段精确恢复为测试前备份（`/storage/emulated/0/maomao-private/announcement-backup-20261224-2340.json`，link/linkText 均无，updatedAt 原值恢复，公开接口字段完全一致）。
+- `/owner/owner.js` 已同步：`friendlyError` 区分未登录/非站长/站长规则校验失败；保存 catch 输出 `console.warn` code 并保留表单；`annLinkOk` 与规则方向一致（整串、拒绝空格、https:// 后须有内容）；owner.js v6、main.js v15、SW v110。
+- 未运行 emulator 单测；线上真实读写回归覆盖了上述结果。`firestore-rules-cases.md` 已补公告案例。

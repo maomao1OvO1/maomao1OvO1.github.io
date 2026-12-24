@@ -44,7 +44,7 @@
   var db = null;
   var booted = false;
 
-  function friendlyError(err) {
+  function friendlyError(err, action) {
     var code = String((err && (err.code || err.message)) || "");
     var authMap = {
       "auth/invalid-credential": "邮箱或密码不正确",
@@ -61,7 +61,11 @@
       "auth/operation-not-allowed": "这个登录方式还没在 Firebase 后台开启"
     };
     if (authMap[code]) return authMap[code];
-    if (code.indexOf("permission-denied") >= 0 || code.indexOf("Missing or insufficient") >= 0) return "当前账号没有权限执行这个操作（已退回只读状态）";
+    if (code.indexOf("permission-denied") >= 0 || code.indexOf("Missing or insufficient") >= 0) {
+      if (!state.user) return "登录已过期，请重新登录后再试。";
+      if (!state.isOwner) return "当前账号没有站长权限，无法修改内容。";
+      return (action || "操作") + "失败：数据没有通过权限规则校验（请检查字段/链接格式，或规则未更新）。";
+    }
     if (code.indexOf("unavailable") >= 0) return "网络暂时不可用，请稍后重试";
     if (code.indexOf("unauthenticated") >= 0) return "登录已过期，请重新登录";
     if (code.indexOf("invalid-argument") >= 0) return "填写的内容不符合要求，请检查后再保存";
@@ -466,7 +470,9 @@
       msg($("editorMsg"), (label ? label + "。" : (published ? "发布成功。" : "草稿已保存。")) + "刷新博客即可看到最新内容。", "owner-msg--ok");
       setSaving(false);
     }).catch(function (e) {
-      setSaving(false); msg($("editorMsg"), friendlyError(e), "owner-msg--error");
+      setSaving(false);
+      console.warn("[owner] post save failed:", (e && (e.code || e.message)) || "unknown");
+      msg($("editorMsg"), friendlyError(e, "保存文章"), "owner-msg--error");
     });
   }
 
@@ -500,6 +506,12 @@
   }
 
   // ---------- 公告 ----------
+  // 与 firestore.rules 的 annOk 方向一致：整串校验，https:// 后必须有内容，不能有空格；空链接仍允许。
+  function annLinkOk(link) {
+    link = String(link || "");
+    if (!link) return true;
+    return /^(https?:\/\/\S+|\/\S*)$/.test(link);
+  }
   function annPreview() {
     var box = $("annPreview"), hint = $("annPreviewHint");
     var text = $("aText").value.trim(), link = $("aLink").value.trim(), ltext = $("aLinkText").value.trim();
@@ -514,7 +526,7 @@
     box.className = "owner-ann-preview";
     var pill = document.createElement("span"); pill.className = "owner-ann-preview-pill"; pill.textContent = "公告"; box.appendChild(pill);
     var t = document.createElement("span"); t.textContent = text; box.appendChild(t);
-    if (link && /^(https?:\/\/|\/)/.test(link)) {
+    if (link && annLinkOk(link)) {
       var a = document.createElement("a"); a.href = link; a.textContent = ltext || "查看详情"; if (/^https?:/.test(link)) { a.target = "_blank"; a.rel = "noopener"; } box.appendChild(a);
     }
     hint.textContent = "保存后刷新页面生效；字体等细节以线上真实页面为准。" + (pages === "home" ? "（仅首页显示）" : "（全站显示）");
@@ -544,7 +556,7 @@
     var text = $("aText").value.trim(), link = $("aLink").value.trim(), ltext = $("aLinkText").value.trim();
     var id = $("aId").value.trim();
     if (text.length > 300) { msg($("annMsg"), "公告文字最多 300 个字。", "owner-msg--error"); return; }
-    if (link && !/^(https?:\/\/|\/)/.test(link)) { msg($("annMsg"), "链接只能是站内 / 开头的路径，或 http(s):// 开头的网址。", "owner-msg--error"); return; }
+    if (link && !annLinkOk(link)) { msg($("annMsg"), "链接格式不正确：只能填 https:// 开头的完整网址（例如 https://www.dizzylab.net），或站内 / 开头的路径（例如 /blog/），且不能有空格。", "owner-msg--error"); return; }
     if (ltext.length > 40) { msg($("annMsg"), "链接文字最多 40 个字。", "owner-msg--error"); return; }
     if (!/^[^\s].{0,79}$/.test(id)) { msg($("annMsg"), "公告 ID 不能为空，最长 80 个字符，且不能以空格开头。", "owner-msg--error"); return; }
     var data = { enabled: $("aEnabled").checked, id: id, text: text, pages: $("aPages").value === "home" ? "home" : "all", updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
@@ -555,7 +567,9 @@
       btn.disabled = false; state.annDirty = false; state.annSaved = data;
       msg($("annMsg"), "公告已保存。刷新首页/博客页面即可看到新的公告。", "owner-msg--ok");
     }).catch(function (e) {
-      btn.disabled = false; msg($("annMsg"), friendlyError(e), "owner-msg--error");
+      btn.disabled = false;
+      console.warn("[owner] announcement save failed:", (e && (e.code || e.message)) || "unknown");
+      msg($("annMsg"), friendlyError(e, "保存公告"), "owner-msg--error");
     });
   }
 
