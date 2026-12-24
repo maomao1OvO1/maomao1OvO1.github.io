@@ -996,3 +996,26 @@ button.is-selected {
 @media(max-width:520px){.mm-announcement{padding-left:12px;gap:6px}}
 
 .mm-owner-link{width:auto;padding:0 10px;font-size:13px;font-weight:650}@media(max-width:700px){.mm-header-actions .mm-owner-link{display:none}}
+
+/* ===== 2026-12-24：登录后顶栏溢出的响应式修复 =====
+   根因：901–~1150px 时导航仍显示，登录后多出账号胶囊（最宽 190px），单行 flex 放不下，
+   最右侧的主题按钮被挤到视口外（实测 980px 登录站长时页面 scrollWidth 1086 > 980）。
+   方案：
+   1) 提前把主导航收进抽屉（≤1240px），菜单按钮照常显示；主题按钮永远留在顶栏且不隐藏；
+   2) 动作区子项不允许被压缩/挤出，主题/菜单/图标固定 44px；账号胶囊可在必要时自己收缩；
+   3) ≤1240 时内容 = 品牌 + 动作区，足够容纳全部按钮（含 190px 长账号名）。
+   注意：不要用 overflow:hidden 裁掉按钮来“看不见”；这是布局修复。 */
+.mm-header-inner { min-width: 0; }
+.mm-header-actions { flex: none; min-width: 0; }
+.mm-header-actions > * { flex: none; }
+.mm-header-actions > #accountBtn { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 1240px) {
+  .mm-nav { display: none; }
+  .mm-menu-btn { display: inline-grid; }
+}
+
+/* 2026-12-24：未登录时登录门（#loginGate）不能盖住顶栏。
+   登录门原本 z-index:100000，会把顶栏里的主题按钮盖住导致点不到；
+   这里把登录门压到顶栏（z-index:1200）之下、正文之上（抽屉 1400/账号菜单仍在它之上），
+   保证登录前/未登录状态主题按钮也可点，登录门本身流程不变。 */
+#loginGate { z-index: 1100; }
