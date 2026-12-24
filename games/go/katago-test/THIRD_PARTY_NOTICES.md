@@ -8,7 +8,8 @@ This directory contains a built snapshot of **Web KaTrain 0.0.0**, identified by
 
 - Copyright (c) 2026 Web KatRain Contributors
 - License: MIT — full text in [LICENSE](./LICENSE) (copied from the upstream
-  `LICENSE` at commit `7a0a487`).
+  `LICENSE` at commit `7a0a487`). The local LICENSE folder also contains the
+  generic MIT text used for its bundled dependencies.
 - Source: <https://github.com/Sir-Teo/web-katrain/tree/7a0a487>
 
 ## KataGo test network
@@ -20,31 +21,44 @@ build script `scripts/fetch-katago-small-model.mjs` from:
 
 KataGo is Copyright David J. Wu ("lightvector") and contributors, under the
 MIT license: <https://github.com/lightvector/KataGo/blob/master/LICENSE>.
-No separate license statement for this test network was found in the upstream
-snapshot; any model-specific terms remain to be confirmed with upstream.
+The network is part of the KataGo repository; no separate additional terms
+were found for this test file. It is included under the repository's MIT
+license; if upstream adds model-specific terms, those upstream terms apply.
 
-## Original KaTrain project
+## Board themes, images and PWA assets
 
-Web KaTrain is inspired by KaTrain (<https://github.com/sanderland/katrain>).
-KaTrain's license is MIT but its `LICENSE` separately lists third-party icon
-and font notices. Some images under `katrain/` and board themes in this
-snapshot may originate from KaTrain/Web KaTrain; the per-file provenance and
-required third-party notices for those assets have not been individually
-confirmed in this snapshot.
+`katrain/`, `themes/`, `pwa/` and the other PNG/SVG images in this snapshot
+are part of the Web KaTrain build. Web KaTrain is released under the MIT
+license above; those assets are included under that license. The upstream
+project's current third-party notice does not list separate licenses for these
+board/theme assets. The original KaTrain project is MIT and lists third-party
+icon/font exceptions in its own LICENSE; those exceptions are not asserted here
+as covering any file absent from this snapshot.
 
 ## Bundled JavaScript dependencies
 
-The upstream `package.json` at commit `7a0a487` lists, among others,
-`@tensorflow/tfjs`, `@tensorflow/tfjs-backend-wasm`,
-`@tensorflow/tfjs-backend-webgpu`, `jszip`, `pako`, `react`, `react-dom`,
-`react-icons`, `use-sync-external-store`, and `zustand`. The upstream snapshot
-does not ship a complete third-party notice file for these bundled assets.
-They remain under their respective upstream licenses; complete notices for the
-built assets in this directory are pending alignment with upstream.
+The upstream `package.json` at commit `7a0a487` lists the packages below. The
+built JavaScript in `assets/` includes these components; their license
+notices are retained in the packages, and are summarized here with upstream
+links. MIT terms are in [`LICENSES/MIT.txt`](./LICENSES/MIT.txt); Apache-2.0
+terms are in [`LICENSES/Apache-2.0.txt`](./LICENSES/Apache-2.0.txt).
 
-Web KaTrain's current upstream third-party notice file (for a later version;
-not included in this snapshot) is:
-<https://github.com/Sir-Teo/web-katrain/blob/main/THIRD_PARTY_NOTICES.md>
+| Package | Declared / detected version | License | Copyright / upstream |
+|---|---|---|---|
+| `@tensorflow/tfjs` | 4.22.0 (declared `^4.22.0`) | Apache-2.0 | TensorFlow.js Authors / Google; <https://github.com/tensorflow/tfjs> |
+| `@tensorflow/tfjs-backend-wasm` | 4.22.0 (declared `^4.22.0`) | Apache-2.0 | TensorFlow.js Authors / Google; <https://github.com/tensorflow/tfjs> |
+| `@tensorflow/tfjs-backend-webgpu` | declared `^4.22.0` | Apache-2.0 | TensorFlow.js Authors / Google; <https://github.com/tensorflow/tfjs> |
+| `jszip` | declared `^3.10.1` | MIT (dual MIT/GPLv3; used under MIT) | Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso; <https://github.com/Stuk/jszip> |
+| `pako` | declared `^2.1.0` | MIT | Copyright (C) 2014-2017 Vitaly Puzrin and Andrei Tuputcyn; <https://github.com/nodeca/pako> |
+| `react` | 19.2.3 (declared `^19.2.0`) | MIT | Copyright (c) Meta Platforms, Inc. and affiliates; <https://github.com/facebook/react> |
+| `react-dom` | 19.2.3 (declared `^19.2.0`) | MIT | Copyright (c) Meta Platforms, Inc. and affiliates; <https://github.com/facebook/react> |
+| `react-icons` | 5.5.3 (declared `^5.5.0`) | MIT (package); individual icon sets retain their own upstream licenses | Copyright 2018 kamijin_fanta; <https://github.com/react-icons/react-icons> |
+| `use-sync-external-store` | declared `^1.6.0` | MIT | Copyright (c) Meta Platforms, Inc. and affiliates; <https://github.com/facebook/react> |
+| `zustand` | declared `^5.0.9` | MIT | Copyright (c) 2019 Paul Henschel; <https://github.com/pmndrs/zustand> |
+
+No local third-party font file is present in this snapshot. The upstream
+project later added an Inter webfont under SIL OFL 1.1; that font is not in
+this snapshot and is not claimed here.
 
 ## Site integration modifications
 

@@ -63,7 +63,7 @@
 
 **📱 硬件测试大厅**　浏览器里检测摄像头、麦克风、屏幕、电池、网络、传感器、手柄、触摸等设备能力，免装 App。
 
-**🎵 音乐 · 相册 · 💬 留言箱**　音乐播放器已改成状态机版（处理播放/暂停、切歌、列表，修复首曲 `.m4a` 容器兼容）；相册是私藏角落；留言需登录后发送，经站长后台 API 写入，带蜜罐 / 本地 5 分钟限频 / 长度限制，**源码零邮箱**。
+**🎵 音乐 · 相册 · 💬 留言箱**　未确认授权的收藏曲目与封面已移出公开站点；首页播放器现在只播放《共鸣之塔》的原创 BGM `music/bgm.wav`（`music/` 整体不纳入 MIT），其余入口已做空状态说明。相册是私藏角落；留言需登录后发送，经站长后台 API 写入，带蜜罐 / 本地 5 分钟限频 / 长度限制，**源码零邮箱**。
 
 **🔊 声库实验室（TTS）**　`/tts-web/` 在浏览器本地合成（sherpa-onnx wasm + MeloTTS），模型首次下载约 170MB，之后走浏览器/Service Worker 缓存；模型已从主站仓库外置到公开资源仓库 `maomao-site-assets`（raw + CORS），主站只保留页面与运行时代码。本地预览可从仓库外 `_offsite-assets/tts/models` 回退读取。
 
@@ -143,7 +143,7 @@
 ├── camera-test/            # 摄像头 / 传感器测试用例
 ├── tts-web/                # 网页版声库实验室（sherpa-onnx wasm + MeloTTS；模型外置）
 ├── solar-system/           # 太阳系 3D 交互（textures/ 贴图）
-├── music/ · photoz/        # 个人收藏音乐（不适用 MIT，见 music/README.md）/ 站长个人摄影
+├── music/ · photoz/        # 原创 BGM（music/ 整体不纳入 MIT，见 music/README.md）/ 站长个人摄影
 ├── js/home/                # 首页分段脚本（访客计数、天气/余额懒加载、时钟、运行时间、Turnstile 门等）
 ├── js/owner-welcome.js · owner-welcome.css   # 站长登录欢迎动画
 ├── docs/                   # 站长中心、Firestore 规则、随机语录核对表、代码注释说明
@@ -157,7 +157,7 @@
 ├── construction.html · ab-blocked.html · device-blocked.html · why-blocked*.html
 ├── firebase-config.js · tokens-server.js · manifest.json · sitemap.xml · robots.txt
 ├── 404.html · error.html · render.html · music.html · photo.html · video.html · games.html
-├── app/version.json · assets/ · images/ · icon.png
+├── app/version.json · assets/ · icon.png
 └── CNAME · LICENSE · NOTICE.md · README.md
 ```
 
@@ -237,8 +237,8 @@ python3 -m http.server 3000 --bind 127.0.0.1
 ## 📄 许可声明
 
 - **原创代码、文档与站长自有素材**：采用 [MIT](./LICENSE)（Copyright 2026 maomao1OvO1），可自由使用、修改、分发，包括商业用途，但须保留版权与许可声明。
-- **`music/` 音乐**：版权归原作者 / 权利人所有，**不随本项目 MIT 授权**；仅作个人收藏展示，逐文件标签与授权状态见 [music/README.md](./music/README.md)。
-- **第三方资源**：`games/stockfish/` 为 GPLv3；Web KaTrain / KataGo、TTS 运行时/模型、外部封面图等按各自上游许可；MIT 不覆盖第三方内容。完整清单、链接与待确认项见 [NOTICE.md](./NOTICE.md)。
+- **`music/` 音乐**：目录整体不随本项目 MIT 授权；当前仅保留有原创提交记录（`a12b064`）的 `music/bgm.wav`，未确认授权的四首收藏曲目和四张封面已从当前仓库与站点移出，详见 [music/README.md](./music/README.md) 与 [NOTICE.md](./NOTICE.md)。
+- **第三方资源**：`games/stockfish/` 为 GPLv3（对应源码见 [SOURCE.md](./games/stockfish/SOURCE.md)）；Web KaTrain / KataGo、TTS 运行时与 MeloTTS 模型、Solar System Scope 贴图按各自上游许可；许可清单与第三方通知见 [NOTICE.md](./NOTICE.md) 与各子目录通知文件。当前树中已无未确认许可的音频或封面。
 - **未明确授权的内容**：默认保留所有权利；如你是权利人希望更正署名或下架，请通过本站首页「联系我」留言箱或本仓库 Issue 联系。
 
 ---

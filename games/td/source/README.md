@@ -28,7 +28,7 @@
 | `src/index.html` | **改代码** | 多文件版，改哪个文件刷新就见效，不用构建 |
 | `game.html` | **只想玩/一键拿走** | 单文件版，双击就能跑，也是测试与 APK 用的那份 |
 
-> 🎵 **网页版没有背景音乐，是正常的**：BGM 文件 4.4MB，**只打进 APK**（包内 `assets/music/bgm.ogg`），没有放进仓库（免得仓库无谓变大）。想让网页版也有音乐：从 APK 里把 `assets/music/bgm.ogg` 拷到本目录的 `music/` 下即可 —— `index.html` 里 `<audio src="music/bgm.ogg">` 已经在等它了。
+> 🎵 **背景音乐**：网页版与单文件版都引用根站点的 `/music/bgm.wav`（站长原创，8 秒循环，不纳入 MIT；见根 [NOTICE.md](../../../NOTICE.md)）。旧 APK 文档里的 `assets/music/bgm.ogg` 是旧打包路径，当前源码的 `<audio>` 已指向 `music/bgm.wav`；如需替换请同时更新 `index.html` / `game.html` 与 `src/js/13-hud.js` 的说明。
 
 > 建议用 Chrome，按 F12 打开控制台 —— 报错会直接显示，改起来快得多。
 
@@ -137,7 +137,7 @@ HTML 重复 id、引用不存在的元素）＋ **4000 次随机操作 fuzz**（
 
 MIT License，版权归 maomao1OvO1。详见仓库根目录的 [LICENSE](../../../LICENSE)。
 
-背景音乐 `Gods Forbid` 来自 OpenGameArt，CC0（公有领域，可自由使用）。
+背景音乐 `bgm.wav` 为站长原创（提交 `a12b064`“塔防BGM补原创wav”），保留在 `music/` 目录；按根目录约定不纳入本仓库 MIT 许可，旧文档中的 `Gods Forbid/CC0` 说法已更正。
 
 改出自己的版本、拿去学习、放进自己的项目 —— **都欢迎，不需要打招呼**。
 如果愿意说一声你做了什么，那很好；不说也完全没问题。

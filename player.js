@@ -1,15 +1,15 @@
 // ============================================================
-// 文件：player.js —— 首页音乐播放器（2026-12-23 状态机版）
-// 修复：第 1 首实际是 MP4/M4A，改用同内容 .m4a 副本（原 .mp3 保留）原生播放；
-//       错误可见 + 自动跳过；单次续播（generation token）；播放状态/按钮同步；
+// 文件：player.js —— 首页音乐播放器（2026-12-25 清理版）
+// 2026-12-25：未确认授权的 4 首收藏曲目和 4 张封面已从公开站点移出；
+//       当前歌单只保留站长原创的《共鸣之塔》BGM music/bgm.wav（不纳入 MIT）。
+// 状态机：错误可见 + 自动跳过；单次续播（generation token）；播放状态/按钮同步；
 //       触摸进度 seeking 标记；Media Session 真实封面类型/尺寸/播放状态；
 //       歌单 aria-modal/焦点/Esc/遮罩关闭/当前曲高亮；音量能力检测（iOS 只读）。
 // ============================================================
-let songs = ["music/所有③分熟的地球煎蛋.m4a","music/dw.mp3","music/Halzion.mp3","music/暧昧游戏.mp3"];
-let covers = ["images/xiongzi.jpg","images/kg_1785435965413.webp","images/halzion.jpg","images/FLXE-001.jpg"];
-let songNames = ["所有③分熟的地球煎蛋","LLABB、小野道ono - D.W.U","Halzion","暧昧游戏"];
-// 第 1 首原始 .mp3 实际是 ISO BMFF/AAC 容器，已另存为同内容 .m4a 并改用原生流式播放；
-// 原 .mp3 文件保留不动（旧 URL 仍可访问）。
+let songs = ["music/bgm.wav"];
+let covers = ["icon.png"];
+let songNames = ["原创背景音乐 · 共鸣之塔"];
+// 仅保留有明确原创提交记录（a12b064）的 BGM；其余未确认授权曲目已移至私有目录。
 
 let index = 0;
 let singleLoop = false;
