@@ -36,7 +36,8 @@
     activeTab: "posts",
     annSaved: null,
     annDirty: false,
-    confirmResolve: null
+    confirmResolve: null,
+    openedFromQuery: null
   };
 
   var auth = null;
@@ -162,10 +163,12 @@
     var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
     return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
   }
-  function fmtTime(ts) {
-    try { if (ts && typeof ts.toDate === "function") { var d = ts.toDate(); return localDate.call(null) && (d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + " " + (d.getHours() < 10 ? "0" : "") + d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes()); } } catch (e) {}
-    return "";
-  }
+  // 时间相关统一走 /blog/blog-time.js（北京时间、旧 date-only 兼容、阅读时长）
+  function dateLabel(v) { return window.BlogTime ? window.BlogTime.label(v) : String(v || "未填日期"); }
+  function dateToInput(v) { return window.BlogTime ? window.BlogTime.toInputValue(v) : ""; }
+  function dateFromInput(v) { return window.BlogTime ? window.BlogTime.fromInputValue(v) : String(v || ""); }
+  function nowInput() { return window.BlogTime ? window.BlogTime.nowInputValue() : localDate(); }
+  function fmtTime(ts) { return window.BlogTime ? window.BlogTime.formatTimestamp(ts) : ""; }
   function sortMs(p) {
     try { if (p.updatedAt && p.updatedAt.toMillis) return p.updatedAt.toMillis(); } catch (e) {}
     var d = Date.parse(p.date || ""); return isNaN(d) ? 0 : d;
@@ -256,6 +259,7 @@
       arr.sort(function (a, b) { return b.__sort - a.__sort; });
       state.docs = arr;
       renderPosts();
+      openFromQuery();
       return arr;
     }).catch(function (err) {
       $("postCount").textContent = "";
@@ -263,6 +267,27 @@
       $("postsEmpty").hidden = false;
       $("postsEmpty").textContent = "文章加载失败：" + friendlyError(err);
     });
+  }
+
+  // 博客卡片/文章页的「编辑 / 改时间」会带 ?post=<slug>（改时间再加 &focus=date）打开这里：
+  // 等文章列表加载完后自动进入该文章编辑；focus=date 时把焦点放到时间输入框并滚动到可见位置。
+  function openFromQuery() {
+    var q;
+    try { q = new URLSearchParams(location.search); } catch (e) { return; }
+    var slug = q.get("post"); if (!slug) return;
+    if (state.openedFromQuery === slug) return;
+    var p = state.docs.filter(function (x) { return x.__id === slug; })[0];
+    if (!p) { $("postCount").textContent = "没有找到这篇文章：" + slug; return; }
+    state.openedFromQuery = slug;
+    openEdit(p.__id);
+    if (q.get("focus") === "date") {
+      setTimeout(function () {
+        var f = $("pDate");
+        if (!f) return;
+        try { f.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
+        f.focus();
+      }, 180);
+    }
   }
 
   function renderPosts() {
@@ -290,7 +315,7 @@
       badges.appendChild(st); badges.appendChild(ty);
       (Array.isArray(p.tags) ? p.tags : []).forEach(function (t) { var b = document.createElement("span"); b.className = "owner-badge"; b.textContent = "#" + t; badges.appendChild(b); });
       var meta = document.createElement("p"); meta.className = "owner-post-meta";
-      meta.textContent = (p.date || "未填日期") + " · slug：" + (p.slug || p.__id) + (p.updatedAt && fmtTime(p.updatedAt) ? " · 更新于 " + fmtTime(p.updatedAt) : "");
+      meta.textContent = dateLabel(p.date) + " · slug：" + (p.slug || p.__id) + (p.updatedAt && fmtTime(p.updatedAt) ? " · 更新于 " + fmtTime(p.updatedAt) : "");
       info.appendChild(h); info.appendChild(badges); info.appendChild(meta);
       var acts = document.createElement("div"); acts.className = "owner-post-actions";
       var edit = document.createElement("button"); edit.type = "button"; edit.className = "owner-btn owner-btn--small"; edit.textContent = "编辑";
@@ -336,15 +361,18 @@
     $("postPreview").hidden = !html;
     $("previewEmpty").hidden = !!html;
     $("summaryCount").textContent = $("pSummary").value.length + "/300";
-    $("wordCount").textContent = "约 " + Math.max(1, Math.round(plainText($("pContent").value) / 400)) + " 分钟读完";
+    $("wordCount").textContent = window.BlogTime ? window.BlogTime.readingLabel($("pContent").value) : "阅读时长计算中";
   }
   function setLockState() {
     $("pSlug").readOnly = !state.isNew;
     $("deleteBtn").hidden = state.isNew;
     $("viewPostLink").hidden = !(state.current && state.current.published && state.editingSlug);
     if (state.current && state.current.published) $("viewPostLink").href = "/blog/post.html?slug=" + encodeURIComponent(state.editingSlug);
-    $("publishBtn").hidden = !!(state.current && state.current.published);
-    var ub = $("unpublishBtn"); if (ub) ub.hidden = !(state.current && state.current.published);
+    // 已发布文章也能直接保存修改（例如只改发布时间），不会被迫先取消发布；草稿/新文章仍显示「发布」。
+    var isPublished = !!(state.current && state.current.published);
+    $("publishBtn").hidden = false;
+    $("publishBtn").textContent = isPublished ? "保存修改" : "发布";
+    var ub = $("unpublishBtn"); if (ub) ub.hidden = !isPublished;
     $("slugHint").textContent = state.isNew ? "小写字母、数字和连字符；保存后不能修改。" : "已发布/已保存的文章不能改 slug（避免产生重复文章）。";
   }
   function markDirty() {
@@ -355,7 +383,7 @@
     state.current = null; state.editingSlug = null; state.isNew = true; state.slugTouched = false;
     state.autoSlug = "post-" + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
     $("postForm").reset();
-    $("pTitle").value = ""; $("pSlug").value = ""; $("pType").value = "article"; $("pDate").value = localDate();
+    $("pTitle").value = ""; $("pSlug").value = ""; $("pType").value = "article"; $("pDate").value = nowInput();
     $("pTags").value = ""; $("pSummary").value = ""; $("pCover").value = ""; $("pContent").value = "";
     $("editorTitle").textContent = "新建文章";
     $("editorMsg").textContent = ""; $("editorState").textContent = "新文章";
@@ -369,7 +397,7 @@
     if (!p) return;
     state.current = p; state.editingSlug = p.__id; state.isNew = false; state.slugTouched = true;
     $("pTitle").value = p.title || ""; $("pSlug").value = p.slug || p.__id; $("pType").value = p.type === "essay" ? "essay" : "article";
-    $("pDate").value = p.date || localDate(); $("pTags").value = (Array.isArray(p.tags) ? p.tags : []).join(", ");
+    $("pDate").value = dateToInput(p.date) || nowInput(); $("pTags").value = (Array.isArray(p.tags) ? p.tags : []).join(", ");
     $("pSummary").value = p.summary || ""; $("pCover").value = p.cover || ""; $("pContent").value = p.content || "";
     $("editorTitle").textContent = "编辑文章";
     $("editorMsg").textContent = ""; $("editorState").textContent = p.published ? "已发布" : "草稿";
@@ -399,7 +427,7 @@
     if (!content.trim()) return "正文不能为空";
     if (summary.length > 300) return "摘要最多 300 个字";
     if (tags.length > 10) return "标签最多 10 个";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "请选择正确的日期";
+    if (!dateFromInput(date) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateFromInput(date))) return "请选择正确的发布日期和时间";
     if (cover && !/^(https?:\/\/|\/)/.test(cover)) return "封面 URL 只能是 http(s):// 或 / 开头的站内路径";
     if (!state.isNew && slug !== state.editingSlug) return "已保存的文章不能修改 slug";
     return "";
@@ -414,7 +442,7 @@
     if (err) { msg($("editorMsg"), err, "owner-msg--error"); return; }
     var title = $("pTitle").value.trim(), slug = $("pSlug").value.trim();
     var tags = parseTags($("pTags").value), cover = $("pCover").value.trim();
-    var summary = $("pSummary").value.trim(), content = $("pContent").value, date = $("pDate").value;
+    var summary = $("pSummary").value.trim(), content = $("pContent").value, date = dateFromInput($("pDate").value);
     var type = $("pType").value === "essay" ? "essay" : "article";
     var data = { title: title, slug: slug, type: type, date: date, tags: tags, summary: summary, content: content, published: !!published };
     if (cover) data.cover = cover;
@@ -598,7 +626,7 @@
     });
     $("newPostBtn").addEventListener("click", openNew);
     $("backToList").addEventListener("click", askBack);
-    $("publishBtn").addEventListener("click", function () { savePost(true, "发布成功"); });
+    $("publishBtn").addEventListener("click", function () { savePost(true, state.current && state.current.published ? "已保存修改" : "发布成功"); });
     $("saveDraftBtn").addEventListener("click", function () { savePost(false, state.current && state.current.published ? "已取消发布（转为草稿）" : "草稿已保存"); });
     var ub = $("unpublishBtn"); if (ub) ub.addEventListener("click", function () { savePost(false, "已取消发布（转为草稿）"); });
     $("deleteBtn").addEventListener("click", function () {

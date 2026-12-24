@@ -44,7 +44,7 @@
 
 ## ✨ 功能亮点
 
-**📝 个人博客**　静态 Markdown 文章 + Firestore 在线文章/感言统一展示，支持标签筛选、TOC 当前章节高亮、表格、代码复制、feed.xml 与 sitemap；文章/感言可在站长中心直接写、预览、发布。
+**📝 个人博客**　静态 Markdown 文章 + Firestore 在线文章/感言统一展示，支持发布时间精确到分钟（旧 date-only 兼容）、独立的「阅读约 X 分钟」、标签筛选、按时间新↔旧排序、TOC 当前章节高亮、表格、代码复制、feed.xml 与 sitemap；文章/感言可在站长中心直接写、预览、发布。
 
 **🛠 站长中心**　`/owner/` 是站长专属工作台：文章草稿/发布/取消发布/删除、公告实时编辑与预览、用户管理、留言箱、玩家汇总、声库实验室等工具入口。前端按站长 UID + 邮箱已验证判断，真实权限由 `firestore.rules` 的 `isOwner()` 强制。
 
@@ -80,10 +80,11 @@
 
 ## 📝 博客与站长中心
 
-- **博客入口**：[`/blog/`](https://maomaowang.top/blog/)。静态文章由 `blog/posts/*.md` + `scripts/build-blog.mjs` 生成；在线文章存 Firestore `blog_posts/{slug}`，公开列表会把两类文章按日期统一排序合并。
-- **文章 / 感言**：`type` 为 `article` 或 `essay`；支持标题、slug、日期、标签、摘要、封面、Markdown 正文、草稿/发布状态。列表页有类型 + 标签筛选；文章页支持 TOC 当前章节高亮、表格、复制代码、阅读进度。
-- **在线文章**：站长在 `/owner/` 保存并发布后，公开访问地址是 `/blog/post.html?slug=...`；动态文章客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed。需要 SEO 的旧文章继续走静态 Markdown 构建。
+- **博客入口**：[`/blog/`](https://maomaowang.top/blog/)。静态文章由 `blog/posts/*.md` + `scripts/build-blog.mjs` 生成；在线文章存 Firestore `blog_posts/{slug}`，公开列表会把两类文章按发布时间统一排序合并。
+- **文章 / 感言**：`type` 为 `article` 或 `essay`；支持标题、slug、发布时间（`datetime-local`，存 `YYYY-MM-DDTHH:mm`，北京时间）、标签、摘要、封面、Markdown 正文、草稿/发布状态。列表卡片和文章页都单独显示「阅读约 X 分钟」（中文 400 字/分钟、英文 200 词/分钟；最小 1 分钟）；列表页有类型 + 标签筛选与时间排序切换（新→旧 / 旧→新，`?sort=old`），文章页支持 TOC 高亮、表格、复制代码、阅读进度。
+- **在线文章**：站长在 `/owner/` 保存并发布后，公开访问地址是 `/blog/post.html?slug=...`；动态文章客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed。需要 SEO 的旧文章继续走静态 Markdown 构建。原静态文章《博客开张》（hello-blog）已迁移到 Firestore，旧 URL `/blog/hello-blog/` 保留 `noindex` 重定向；站长可在列表/文章页的快捷按钮「编辑 / 改时间 / 删除」（仅站长可见），`/owner/?post=<slug>&focus=date` 会自动打开并聚焦时间字段。
 - **静态文章**：每次正常构建会更新 `/blog/index.html`、文章页、`/blog/feed.xml` 与根 `sitemap.xml` 的博客条目；`draft: true` 与不带 `--drafts` 的草稿产物不会提交/上线。详见 [`blog/README.md`](./blog/README.md)。
+- **发布/修改**：已发布文章也能直接点「保存修改」保持发布状态；取消发布、删除（二次确认）流程保持。静态文章与 Firestore 文章统一由 `blog/blog-time.js` 解析时间与阅读时长；构建模板/迁移规则见 [`blog/README.md`](./blog/README.md)。
 - **公告**：站长中心「公告」标签可编辑文字（≤300 字）、链接、链接文字、显示范围与启用开关，支持保存前预览、重置和「换新 ID」（让关闭过公告的人重新看到）。Firestore 文档：`site_announcement/current`。
 - **权限**：公开只能读已发布文章与公告；读草稿、写/删文章、写公告都需要站长身份（Firestore 规则 `isOwner()`）。规则发布/备份记录见 [`docs/firestore-rules.md`](./docs/firestore-rules.md)，站长中心说明见 [`docs/owner-center.md`](./docs/owner-center.md)。
 
@@ -131,7 +132,7 @@
 
 ```
 ├── index.html              # 首页 / 登录门 / 账号入口 / hero / 公告栏容器（公告由 site-shell 动态插入）
-├── blog/                   # 博客：index.html / post.html / blog.js / dynamic.js / feed.xml / posts/ / assets/ / hello-blog/
+├── blog/                   # 博客：index.html / post.html / blog-time.js / blog.js / dynamic.js / blog-admin.js / feed.xml / posts/ / assets/ / hello-blog 重定向
 ├── owner/                  # 站长中心：index.html / owner.js / owner.css（文章 / 公告 / 其他工具）
 ├── games/                  # 小游戏 + 排行榜 + 管理页 + 棋类引擎 + 塔防
 │   ├── 2048.html · snake.html · typing.html · guess.html · gomoku.html · chess.html · fish.html
@@ -184,7 +185,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 ### 方式一：站长中心在线编辑（推荐）
 
 1. 登录站长账号，进入 `/owner/`（电脑端点顶部「站长」，手机点抽屉里的「站长入口」）。
-2. 「文章」→ 新建：填标题、slug、类型、日期、标签、摘要、封面、正文；支持工具栏与实时预览。
+2. 「文章」→ 新建：填标题、slug、类型、发布时间（日期+时间）、标签、摘要、封面、正文；支持工具栏与实时预览。
 3. 保存草稿 / 发布 / 取消发布 / 删除（有二次确认）。保存后 slug 锁定，离开未保存内容会提示。
 4. 「公告」标签修改 `site_announcement/current`；支持预览、启用开关、换新 ID。
 5. 公开博客列表会即时合并 Firestore 已发布文章；动态文章地址是 `/blog/post.html?slug=...`。
@@ -224,7 +225,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 ## 🔄 最近更新
 
-- **2026-12-24**　公告栏暂停/关闭按钮改为公告条内 44px 单色 SVG 图标（flex 流内嵌、无独立方块/多余留白）；随机语录改为 20 条有出处名言（删除 Linus 1991 Linux 公告那条），核对表 `docs/quotes.md`；站长登录欢迎动画上线；站长中心 UX 重做（文章/公告/其他工具三标签）；博客与公告在线编辑、Firestore 规则发布；反爬 v6.0；公告长文本自动滚动；TTS 模型外置；`SITE_MODE=live` 正式上线并保留施工页/设备门禁代码。
+- **2026-12-24**　博客发布时间精确到分钟（旧 date-only 兼容）、阅读时长单列、列表按时间新↔旧切换、站长列表/文章页快捷编辑/改时间/删除；《博客开张》从静态迁移到 Firestore 并保留旧 URL 重定向；公告栏暂停/关闭按钮改为公告条内 44px 单色 SVG 图标（flex 流内嵌、无独立方块/多余留白）；随机语录改为 20 条有出处名言（删除 Linus 1991 Linux 公告那条），核对表 `docs/quotes.md`；站长登录欢迎动画上线；站长中心 UX 重做（文章/公告/其他工具三标签）；博客与公告在线编辑、Firestore 规则发布；反爬 v6.0；公告长文本自动滚动；TTS 模型外置；`SITE_MODE=live` 正式上线并保留施工页/设备门禁代码。
 - **2026-12-23**　站点瘦身与资源外置；共享设计系统（`site-system.css` / `site-pages.css` / `site-shell.js`）上线，亮暗 token 替换旧深色配色；首页与子页统一外壳。
 - **2026-10-19**　新增 JS 渲染演示页（`render.html`）与首页 hero 图。
 - **2026-10-18**　作品区补在线工具站入口（tools.maomaowang.top）。

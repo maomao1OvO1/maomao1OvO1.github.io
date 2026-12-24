@@ -4,7 +4,7 @@
 // ⚠️ 重要：每次修改了 style.css / main.js 等核心文件，必须把 CACHE_NAME 版本号 +1（如 v25→v26），
 //    否则用户浏览器里旧缓存的资源不会被替换（这就是本站「改文件必须 bump 版本号」的由来）。
 
-const CACHE_NAME = "maomao-v102";   /* 2026-12-23 重构：新版外壳/设计系统上线，旧缓存全部作废 */
+const CACHE_NAME = "maomao-v103";   /* 2026-12-23 重构：新版外壳/设计系统上线，旧缓存全部作废 */
 
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
     "/",
@@ -21,8 +21,13 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/manifest.json",
     "/icon.png",
     "/gate.js?v=6",                      // 站点门禁合集（设备提示 + 反爬）
-    "/owner/owner.css?v=1",              // 站长中心样式（2026-12-24 重做）
-    "/owner/owner.js?v=2",               // 站长中心交互（文章/公告/其他工具）
+    "/owner/owner.css?v=2",              // 站长中心样式（2026-12-24 重做 + 时间输入）
+    "/owner/owner.js?v=5",               // 站长中心交互（日期+时间 / 保存修改 / 自动打开）
+    "/blog/blog.css?v=4",                // 博客样式（时间/排序/站长快捷按钮）
+    "/blog/blog-time.js?v=2",            // 博客时间解析与阅读时长唯一实现
+    "/blog/blog.js?v=3",                 // 博客筛选 + 排序 + 刷新钩子
+    "/blog/dynamic.js?v=4",              // Firestore 动态文章读取
+    "/blog/blog-admin.js?v=2",           // 站长博客快捷操作（按需加载 Auth）
     "/owner-welcome.css?v=1",            // 站长登录欢迎动画样式
     "/js/owner-welcome.js?v=1",          // 站长登录欢迎动画触发模块
     "/ab-blocked.html",

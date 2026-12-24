@@ -5,10 +5,18 @@
   var cfg = window.FIREBASE_CONFIG; if (!cfg) return;
   var KEY = encodeURIComponent(cfg.apiKey), P = cfg.projectId, BASE = "https://firestore.googleapis.com/v1/projects/" + P + "/databases/(default)/documents";
   function str(f, k) { var v = f[k]; return v && (v.stringValue !== undefined ? v.stringValue : v.booleanValue !== undefined ? v.booleanValue : Array.isArray(v.arrayValue && v.arrayValue.values) ? v.arrayValue.values.map(function (x) { return x.stringValue || ""; }) : ""); }
-  function items(docs) { return (docs || []).filter(function (x) { return x.document; }).map(function (x) { var d = x.document, f = d.fields || {}; return { id: d.name.split("/").pop(), title: str(f, "title"), slug: str(f, "slug") || d.name.split("/").pop(), type: str(f, "type") || "article", date: str(f, "date"), summary: str(f, "summary"), tags: str(f, "tags") || [], content: str(f, "content") || "" }; }).filter(function (p) { return p.slug !== "hello-blog"; }); }
+  function items(docs) { return (docs || []).filter(function (x) { return x.document; }).map(function (x) { var d = x.document, f = d.fields || {}; return { id: d.name.split("/").pop(), title: str(f, "title"), slug: str(f, "slug") || d.name.split("/").pop(), type: str(f, "type") || "article", date: str(f, "date"), summary: str(f, "summary"), tags: str(f, "tags") || [], content: str(f, "content") || "" }; }); }
   function card(p) {
-    var a = document.createElement("a"); a.className = "blog-card"; a.href = "/blog/post.html?slug=" + encodeURIComponent(p.slug); a.setAttribute("data-type", p.type); a.setAttribute("data-tags", p.tags.join("|")); a.setAttribute("data-slug", p.slug); a.setAttribute("data-date", p.date);
-    a.innerHTML = '<div class="blog-meta"><time>' + esc(p.date) + '</time><span class="blog-type">' + (p.type === "essay" ? "感言" : "文章") + '</span></div><h2>' + esc(p.title) + '</h2><p>' + esc(p.summary) + '</p><div class="blog-tags">' + p.tags.map(function (t) { return "<span>#" + esc(t) + "</span>"; }).join("") + "</div>";
+    // 列表卡片统一用 <article>，标题里的 <a> 才是链接：这样站长快捷按钮可以安全放在卡片底部，不会出现 <button> 套在 <a> 里的非法结构。
+    var BT = window.BlogTime;
+    var a = document.createElement("article");
+    a.className = "blog-card"; a.setAttribute("data-type", p.type); a.setAttribute("data-tags", p.tags.join("|"));
+    a.setAttribute("data-slug", p.slug); a.setAttribute("data-date", p.date); a.setAttribute("data-source", "firestore");
+    var dateLabel = BT ? BT.label(p.date) : p.date;
+    var dateIso = BT ? BT.iso(p.date) : p.date;
+    var readLabel = BT ? BT.readingLabel(p.content) : "";
+    var href = "/blog/post.html?slug=" + encodeURIComponent(p.slug);
+    a.innerHTML = '<div class="blog-meta"><time datetime="' + esc(dateIso) + '" data-date="' + esc(p.date) + '">' + esc(dateLabel) + '</time><span class="blog-type">' + (p.type === "essay" ? "感言" : "文章") + '</span><span class="blog-readtime">' + esc(readLabel) + '</span></div><h2><a href="' + esc(href) + '">' + esc(p.title) + '</a></h2><p>' + esc(p.summary) + '</p><div class="blog-tags">' + p.tags.map(function (t) { return "<span>#" + esc(t) + "</span>"; }).join("") + "</div>";
     return a;
   }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -41,7 +49,14 @@
   if (list) {
     fetch(BASE + ":runQuery?key=" + KEY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "blog_posts" }], where: { fieldFilter: { field: { fieldPath: "published" }, op: "EQUAL", value: { booleanValue: true } } }, limit: 100 } }) })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (rows) { var ps = items(rows); ps.sort(function (a, b) { return String(b.date || "").localeCompare(String(a.date || "")); }); ps.forEach(function (p) { if (list.querySelector('[data-slug="' + p.slug + '"]')) return; var c = card(p); list.appendChild(c); }); Array.prototype.slice.call(list.querySelectorAll(".blog-card")).sort(function (a, b) { return String(b.getAttribute("data-date") || "").localeCompare(String(a.getAttribute("data-date") || "")); }).forEach(function (c) { list.appendChild(c); }); if (ps.length) { var empty = document.getElementById("blogEmpty"); if (empty) empty.hidden = true; } var sel = document.getElementById("blogTagFilter"); if (sel) ps.forEach(function (p) { p.tags.forEach(function (t) { if (!Array.prototype.some.call(sel.options, function (o) { return o.value === t; })) { var o = document.createElement("option"); o.value = t; o.textContent = "#" + t; sel.appendChild(o); } }); }); })
+      .then(function (rows) {
+        var ps = items(rows);
+        // 动态卡片追加到同一列表；顺序、筛选、空状态统一交给 blog.js 的 MM_BlogRefresh 处理（静态 + 动态一起排序）。
+        ps.forEach(function (p) { if (list.querySelector('[data-slug="' + p.slug + '"]')) return; list.appendChild(card(p)); });
+        var sel = document.getElementById("blogTagFilter");
+        if (sel) ps.forEach(function (p) { p.tags.forEach(function (t) { if (!Array.prototype.some.call(sel.options, function (o) { return o.value === t; })) { var o = document.createElement("option"); o.value = t; o.textContent = "#" + t; sel.appendChild(o); } }); });
+        if (typeof window.MM_BlogRefresh === "function") window.MM_BlogRefresh();
+      })
       .catch(function () { /* 读取失败时保留静态列表，不白屏 */ });
   }
   var live = document.getElementById("livePost");
@@ -52,10 +67,16 @@
     fetch(BASE + "/blog_posts/" + encodeURIComponent(slug) + "?key=" + KEY).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (doc) {
       var f = doc.fields || {}; if (!(f.published && f.published.booleanValue)) throw new Error("not published");
       var title = str(f, "title"), summary = str(f, "summary"), date = str(f, "date"), type = str(f, "type"), tags = str(f, "tags") || [], content = str(f, "content");
+      var BT = window.BlogTime;
+      // 标记给站长快捷操作脚本用：只有 Firestore 动态文章支持在文章页编辑/改时间/删除
+      live.setAttribute("data-post-slug", slug); live.setAttribute("data-source", "firestore");
       document.title = title + " · 博客 · 毛毛的网站"; var mdEl = document.querySelector('meta[name="description"]'); if (mdEl && summary) mdEl.setAttribute("content", summary);
-      live.querySelector("h1").textContent = title; live.querySelector(".blog-lead").textContent = summary || ""; live.querySelector("time").textContent = date; live.querySelector(".blog-type").textContent = type === "essay" ? "感言" : "文章";
+      live.querySelector("h1").textContent = title; live.querySelector(".blog-lead").textContent = summary || "";
+      var timeEl = live.querySelector("time"); timeEl.textContent = BT ? BT.label(date) : date; timeEl.setAttribute("datetime", BT ? BT.iso(date) : date); timeEl.setAttribute("data-date", date);
+      live.querySelector(".blog-type").textContent = type === "essay" ? "感言" : "文章";
+      var readEl = live.querySelector(".blog-readtime"); if (readEl) readEl.textContent = BT ? BT.readingLabel(content) : "";
       var tagBox = live.querySelector(".blog-tags"); tagBox.innerHTML = tags.map(function (t) { return "<span>#" + esc(t) + "</span>"; }).join("");
       var r = md(content); wrap.innerHTML = r.html; if (r.toc.length) { var toc = document.getElementById("liveToc"); toc.innerHTML = '<h2>目录</h2><ol>' + r.toc.map(function (t) { return '<li class="toc-h' + t.lv + '"><a href="#' + t.id + '">' + esc(t.text) + "</a></li>"; }).join("") + "</ol>"; }
-    }).catch(function () { wrap.textContent = "文章不存在、尚未发布，或网络加载失败。"; });
+    }).catch(function () { wrap.textContent = "文章不存在、已删除、尚未发布，或网络加载失败。"; });
   }
 })();
