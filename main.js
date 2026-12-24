@@ -416,7 +416,7 @@ if(document.readyState === "loading"){
 // 注意：Cloudflare 对 /sw.js 有 4 小时边缘缓存；注册 URL 带版本号并设置 updateViaCache:none，
 //       保证发布新 SW 后能绕过旧 CDN 缓存。每次 bump SW 的 CACHE_NAME 时同步更新这里的 v=。
 if("serviceWorker" in navigator){
-    navigator.serviceWorker.register("/sw.js?v=113", {updateViaCache:"none"})
+    navigator.serviceWorker.register("/sw.js?v=114", {updateViaCache:"none"})
     .catch(function(error){
         console.log("Service Worker 注册失败:", error);
     });

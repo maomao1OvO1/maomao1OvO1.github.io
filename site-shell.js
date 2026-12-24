@@ -369,6 +369,8 @@
   document.body.insertBefore(header, document.body.firstChild);
   // 2026-12-24：全站公告栏。优先读 Firestore site_announcement/current（公开读），失败/未配置回退 site-config.js
   (function () {
+    var annModalDone = false;
+    var annModalAckMemory = {};
     // 公告链接兼容：优先 links 数组 [{url,text}]；旧数据/旧回退配置只有 link/linkText 时当作一条。
     function annLinks(a) {
       var out = [];
@@ -403,14 +405,92 @@
       }
       return out;
     }
+    function openAnnModal(a, links, id) {
+      var previousFocus = document.activeElement;
+      var savedY = window.scrollY || window.pageYOffset || 0;
+      var previousOverflow = document.body.style.overflow;
+      var backdrop = el("div", { class: "mm-ann-modal-backdrop" });
+      var dialog = el("div", { class: "mm-ann-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "mmAnnModalTitle" });
+      var head = el("div", { class: "mm-ann-modal-head" });
+      head.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" }));
+      head.appendChild(el("h2", { class: "mm-ann-modal-title", id: "mmAnnModalTitle", text: "站点公告" }));
+      var body = el("div", { class: "mm-ann-modal-body" });
+      var text = el("p", { class: "mm-ann-modal-text", text: a.text });
+      body.appendChild(text);
+      if (links.length) {
+        var linkBox = el("div", { class: "mm-ann-modal-links" });
+        links.forEach(function (l, i) {
+          if (i) linkBox.appendChild(el("span", { class: "mm-ann-modal-sep", "aria-hidden": "true", text: "·" }));
+          var link = el("a", { href: l.url, text: l.text || "查看详情" });
+          link.setAttribute("target", "_blank");
+          link.setAttribute("rel", "noopener");
+          linkBox.appendChild(link);
+        });
+        body.appendChild(linkBox);
+      }
+      var foot = el("div", { class: "mm-ann-modal-foot" });
+      var ok = el("button", { type: "button", class: "mm-btn mm-ann-modal-ok", text: "确定" });
+      foot.appendChild(ok);
+      dialog.appendChild(head); dialog.appendChild(body); dialog.appendChild(foot); backdrop.appendChild(dialog);
+      document.body.appendChild(backdrop);
+      document.body.style.overflow = "hidden";
+
+      function focusable() {
+        return Array.prototype.slice.call(dialog.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(function (n) {
+          return n && n.offsetParent !== null;
+        });
+      }
+      function onKeydown(e) {
+        if (e.key === "Escape") { e.preventDefault(); return; }
+        if (e.key !== "Tab") return;
+        var f = focusable();
+        if (!f.length) { e.preventDefault(); ok.focus(); return; }
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+          e.preventDefault(); last.focus();
+        } else if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+          e.preventDefault(); first.focus();
+        }
+      }
+      function close() {
+        document.removeEventListener("keydown", onKeydown, true);
+        annModalAckMemory[id] = true;
+        try { localStorage.setItem("mm_ann_modal_ack_" + id, "1"); } catch (e) {}
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+        document.body.style.overflow = previousOverflow;
+        window.scrollTo(0, savedY);
+        if (previousFocus && previousFocus !== document.body && previousFocus.focus && document.documentElement.contains(previousFocus)) {
+          try { previousFocus.focus(); } catch (e) {}
+        } else if (document.activeElement && document.activeElement.blur) {
+          try { document.activeElement.blur(); } catch (e) {}
+        }
+      }
+      ok.addEventListener("click", close);
+      backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) e.preventDefault(); });
+      dialog.addEventListener("mousedown", function (e) {
+        if (e.target && e.target.closest && e.target.closest("a, button, input, select, textarea, [tabindex]")) return;
+        e.preventDefault();
+      });
+      document.addEventListener("keydown", onKeydown, true);
+      ok.focus();
+      requestAnimationFrame(function () { if (dialog.isConnected) ok.focus(); });
+    }
     function show(a) {
     if (!a || a.enabled === false || !a.text) return;
     if (a.pages === "home" && !(location.pathname === "/" || location.pathname === "/index.html")) return;
-    var key = "mm_ann_closed_" + String(a.id || "default");
+    var annId = String(a.id || "default");
+    var links = annLinks(a);
+    // 弹窗独立于公告条的 mm_ann_closed 判断；/owner/ 后台不弹。必须先点“确定”才写入 ack。
+    if (!annModalDone && !/^\/owner(?:\/|$)/.test(location.pathname)) {
+      annModalDone = true;
+      var modalAcked = !!annModalAckMemory[annId];
+      if (!modalAcked) { try { modalAcked = localStorage.getItem("mm_ann_modal_ack_" + annId) === "1"; } catch (e) {} }
+      if (!modalAcked) openAnnModal(a, links, annId);
+    }
+    var key = "mm_ann_closed_" + annId;
     try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
     var bar = el("div", { class: "mm-announcement", role: "region", "aria-label": "站点公告" });
     var txt = el("span", { class: "mm-announcement-text" });
-    var links = annLinks(a);
     if (links.length) {
       txt.textContent = a.text;
       links.forEach(function (l, i) {
