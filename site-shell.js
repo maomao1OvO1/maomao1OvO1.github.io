@@ -369,6 +369,40 @@
   document.body.insertBefore(header, document.body.firstChild);
   // 2026-12-24：全站公告栏。优先读 Firestore site_announcement/current（公开读），失败/未配置回退 site-config.js
   (function () {
+    // 公告链接兼容：优先 links 数组 [{url,text}]；旧数据/旧回退配置只有 link/linkText 时当作一条。
+    function annLinks(a) {
+      var out = [];
+      a = a || {};
+      if (Array.isArray(a.links)) {
+        a.links.forEach(function (item) {
+          if (!item || typeof item.url !== "string" || !item.url) return;
+          out.push({ url: item.url, text: typeof item.text === "string" ? item.text : "" });
+        });
+        return out;
+      }
+      if (typeof a.link === "string" && a.link) {
+        out.push({ url: a.link, text: typeof a.linkText === "string" ? a.linkText : "" });
+      }
+      return out;
+    }
+    function fieldLinks(f) {
+      var out = [];
+      if (f && f.links && f.links.arrayValue) {
+        var vals = f.links.arrayValue.values;
+        if (Array.isArray(vals)) {
+          vals.forEach(function (v) {
+            var m = (v && v.mapValue && v.mapValue.fields) || {};
+            var url = m.url && m.url.stringValue;
+            if (typeof url === "string" && url) out.push({ url: url, text: (m.text && m.text.stringValue) || "" });
+          });
+        }
+        return out;
+      }
+      if (f && f.link && typeof f.link.stringValue === "string" && f.link.stringValue) {
+        out.push({ url: f.link.stringValue, text: (f.linkText && f.linkText.stringValue) || "" });
+      }
+      return out;
+    }
     function show(a) {
     if (!a || a.enabled === false || !a.text) return;
     if (a.pages === "home" && !(location.pathname === "/" || location.pathname === "/index.html")) return;
@@ -376,7 +410,15 @@
     try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
     var bar = el("div", { class: "mm-announcement", role: "region", "aria-label": "站点公告" });
     var txt = el("span", { class: "mm-announcement-text" });
-    if (a.link) { txt.textContent = a.text + " "; var link = el("a", { href: a.link, text: a.linkText || "查看详情" }); link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); txt.appendChild(link); } else txt.textContent = a.text;
+    var links = annLinks(a);
+    if (links.length) {
+      txt.textContent = a.text;
+      links.forEach(function (l, i) {
+        txt.appendChild(document.createTextNode(i === 0 ? " " : " · "));
+        var link = el("a", { href: l.url, text: l.text || "查看详情" });
+        link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); txt.appendChild(link);
+      });
+    } else txt.textContent = a.text;
     var viewport = el("div", { class: "mm-announcement-viewport" });
     var track = el("div", { class: "mm-announcement-track" });
     track.appendChild(txt); viewport.appendChild(track);
@@ -415,7 +457,7 @@
       bar.classList.add("is-scrolling");
       track.classList.add("is-scrolling");
       pause.hidden = false;
-      var seconds = Math.max(10, Math.min(28, txt.scrollWidth / 55));
+      var seconds = Math.max(10, txt.scrollWidth / 55);
       track.style.setProperty("--mm-ann-duration", seconds.toFixed(1) + "s");
     });
     }
@@ -430,8 +472,7 @@
           enabled: f.enabled && f.enabled.booleanValue === true,
           id: f.id && f.id.stringValue,
           text: f.text && f.text.stringValue,
-          link: f.link && f.link.stringValue,
-          linkText: f.linkText && f.linkText.stringValue,
+          links: fieldLinks(f),
           pages: f.pages && f.pages.stringValue
         };
         show(a);

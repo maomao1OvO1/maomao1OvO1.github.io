@@ -4,7 +4,7 @@
 // ⚠️ 重要：每次修改了 style.css / main.js 等核心文件，必须把 CACHE_NAME 版本号 +1（如 v25→v26），
 //    否则用户浏览器里旧缓存的资源不会被替换（这就是本站「改文件必须 bump 版本号」的由来）。
 
-const CACHE_NAME = "maomao-v112";   /* 2026-12-25 公告不再被 focus-within 永久暂停；桌面 hover 限定；旧缓存作废 */
+const CACHE_NAME = "maomao-v113";   /* 2026-12-25 公告多链接 + 取消字数限制；owner/site-shell 更新，旧缓存作废 */
 
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
     "/",
@@ -14,14 +14,14 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/site-system.css?v=18",              // 新版设计系统（框架 / 深色 token / 焦点态）
     "/site-pages.css?v=18",               // 改版页面布局
     "/site-config.js?v=3",                   // 施工开关 + 主题早期恢复 + 自动加载设计系统
-    "/site-shell.js?v=15",                // 共享导航 / 抽屉 / 面包屑 / 页脚
-    "/main.js?v=17",
+    "/site-shell.js?v=16",                // 共享导航 / 抽屉 / 面包屑 / 页脚
+    "/main.js?v=18",
     "/tokens.js",
     "/manifest.json",
     "/icon.png",
     "/gate.js?v=6",                      // 站点门禁合集（设备提示 + 反爬）
-    "/owner/owner.css?v=2",              // 站长中心样式（2026-12-24 重做 + 时间输入）
-    "/owner/owner.js?v=6",               // 站长中心交互（日期+时间 / 保存修改 / 自动打开）
+    "/owner/owner.css?v=3",              // 站长中心样式（2026-12-24 重做 + 时间输入）
+    "/owner/owner.js?v=7",               // 站长中心交互（日期+时间 / 保存修改 / 自动打开）
     "/blog/blog.css?v=4",                // 博客样式（时间/排序/站长快捷按钮）
     "/blog/blog-time.js?v=2",            // 博客时间解析与阅读时长唯一实现
     "/blog/blog.js?v=3",                 // 博客筛选 + 排序 + 刷新钩子

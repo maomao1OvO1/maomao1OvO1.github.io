@@ -49,7 +49,7 @@
 
 **🛠 站长中心**　`/owner/` 是站长专属工作台：文章草稿/发布/取消发布/删除、公告实时编辑与预览、用户管理、留言箱、玩家汇总、声库实验室等工具入口。前端按站长 UID + 邮箱已验证判断，真实权限由 `firestore.rules` 的 `isOwner()` 强制。
 
-**📢 全站公告栏**　在顶部导航下方、正文上方，不吸顶。优先读 Firestore `site_announcement/current`，失败回退 `site-config.js`；长公告自动横向滚动，支持暂停/继续与关闭，悬停/聚焦自动暂停，`prefers-reduced-motion` 下不滚动并正常换行。暂停/关闭是公告条内的单色图标按钮，和栏一体；关闭记忆按公告 `id` 生效。
+**📢 全站公告栏**　在顶部导航下方、正文上方，不吸顶。优先读 Firestore `site_announcement/current`，失败回退 `site-config.js`；公告支持任意多条链接（`links` 数组，旧 `link/linkText` 兼容）和超长文字；长公告自动横向滚动（时长按实际宽度计算，无 28 秒上限），支持暂停/继续与关闭，仅桌面精确指针悬停暂停，`prefers-reduced-motion` 下不滚动并正常换行。暂停/关闭是公告条内的单色图标按钮，和栏一体；关闭记忆按公告 `id` 生效。
 
 **💬 首页随机语录**　展示带作者的开源 / 自由软件 / 知识共享名言（当前 20 条，全部有可查证出处）；页面显示 `内容 ——作者`，每次刷新随机取一条。原文、作者与来源保存在 `main.js` 的 `QUOTES`，逐条核对表见 [`docs/quotes.md`](./docs/quotes.md)。
 
@@ -86,7 +86,7 @@
 - **在线文章**：站长在 `/owner/` 保存并发布后，公开访问地址是 `/blog/post.html?slug=...`；动态文章客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed。需要 SEO 的旧文章继续走静态 Markdown 构建。原静态文章《博客开张》（hello-blog）已迁移到 Firestore，旧 URL `/blog/hello-blog/` 保留 `noindex` 重定向；站长可在列表/文章页的快捷按钮「编辑 / 改时间 / 删除」（仅站长可见），`/owner/?post=<slug>&focus=date` 会自动打开并聚焦时间字段。
 - **静态文章**：每次正常构建会更新 `/blog/index.html`、文章页、`/blog/feed.xml` 与根 `sitemap.xml` 的博客条目；`draft: true` 与不带 `--drafts` 的草稿产物不会提交/上线。详见 [`blog/README.md`](./blog/README.md)。
 - **发布/修改**：已发布文章也能直接点「保存修改」保持发布状态；取消发布、删除（二次确认）流程保持。静态文章与 Firestore 文章统一由 `blog/blog-time.js` 解析时间与阅读时长；构建模板/迁移规则见 [`blog/README.md`](./blog/README.md)。
-- **公告**：站长中心「公告」标签可编辑文字（≤300 字）、链接、链接文字、显示范围与启用开关，支持保存前预览、重置和「换新 ID」（让关闭过公告的人重新看到）。Firestore 文档：`site_announcement/current`。
+- **公告**：站长中心「公告」标签可编辑不限字数的文字、任意多条链接（URL + 可选链接文字，可增删行）、显示范围与启用开关，支持保存前预览、重置和「换新 ID」（让关闭过公告的人重新看到）。落库 `links: [{url,text}]`，同时镜像首条到旧 `link/linkText`，读取兼容旧数据；Firestore 文档：`site_announcement/current`。
 - **权限**：公开只能读已发布文章与公告；读草稿、写/删文章、写公告都需要站长身份（Firestore 规则 `isOwner()`）。规则发布/备份记录见 [`docs/firestore-rules.md`](./docs/firestore-rules.md)，站长中心说明见 [`docs/owner-center.md`](./docs/owner-center.md)。
 
 ---

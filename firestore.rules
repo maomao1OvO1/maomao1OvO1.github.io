@@ -51,16 +51,18 @@ service cloud.firestore {
       allow create, update: if isOwner() && postOk(request.resource.data, slug);
       allow delete: if isOwner();
     }
-    // 2026-12-24 全站公告（单文档）：所有人可读，仅站长可写
+    // 2026-12-25 全站公告（单文档）：所有人可读，仅站长可写；公告文字/链接文字/URL 长度不限，仅受 Firestore 单文档大小限制。
+    // links 为 [{url, text}] 数组；Firestore 规则不能遍历数组元素，元素级校验由站长前端负责。旧 link/linkText 字段继续可选以兼容。
     function annOk(d) {
-      return d.keys().hasOnly(["enabled","id","text","link","linkText","pages","updatedAt"])
+      return d.keys().hasOnly(["enabled","id","text","link","linkText","links","pages","updatedAt"])
         && d.enabled is bool
         && d.id is string && d.id.size() >= 1 && d.id.size() <= 80
-        && d.text is string && d.text.size() <= 300
+        && d.text is string
         && d.pages in ["all","home"]
+        && (!("links" in d) || d.links is list)
         // matches() 是全串匹配（RE2），不是 JS 的前缀测试；允许完整 URL/路径必须写后续字符类。
-        && (!("link" in d) || (d.link is string && (d.link.size() == 0 || (d.link.size() <= 500 && d.link.matches("^(https?://|/)[^ ]*$")))))
-        && (!("linkText" in d) || (d.linkText is string && d.linkText.size() <= 40))
+        && (!("link" in d) || (d.link is string && (d.link.size() == 0 || d.link.matches("^(https?://|/)[^ ]*$"))))
+        && (!("linkText" in d) || d.linkText is string)
         && d.updatedAt is timestamp;
     }
     match /site_announcement/current {

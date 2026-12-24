@@ -512,9 +512,63 @@
     if (!link) return true;
     return /^(https?:\/\/\S+|\/\S*)$/.test(link);
   }
+  // 读取兼容：优先 links 数组；旧文档没有 links 时用 link/linkText 当作一条。
+  function annNormalizedLinks(a) {
+    var out = [];
+    a = a || {};
+    if (Array.isArray(a.links)) {
+      a.links.forEach(function (item) {
+        if (!item || typeof item.url !== "string" || !item.url) return;
+        out.push({ url: item.url, text: typeof item.text === "string" ? item.text : "" });
+      });
+      return out;
+    }
+    if (typeof a.link === "string" && a.link) {
+      out.push({ url: a.link, text: typeof a.linkText === "string" ? a.linkText : "" });
+    }
+    return out;
+  }
+  var annLinkRowSeq = 0;
+  function getAnnLinkRows() {
+    return Array.prototype.slice.call($("annLinkRows").children).filter(function (row) {
+      return row && row.classList && row.classList.contains("owner-link-row");
+    });
+  }
+  function createAnnLinkRow(link, focus) {
+    link = link || {};
+    var row = document.createElement("div");
+    row.className = "owner-link-row";
+    var seq = ++annLinkRowSeq;
+    var urlId = "annLinkUrl-" + seq, textId = "annLinkText-" + seq;
+    var urlField = document.createElement("div"); urlField.className = "owner-field";
+    var urlLabel = document.createElement("label"); urlLabel.htmlFor = urlId; urlLabel.textContent = "链接网址"; urlField.appendChild(urlLabel);
+    var urlInput = document.createElement("input"); urlInput.type = "text"; urlInput.className = "owner-link-url"; urlInput.id = urlId;
+    urlInput.placeholder = "/blog/ 或 https://…"; urlInput.autocapitalize = "off"; urlInput.autocomplete = "off"; urlInput.value = link.url || "";
+    urlInput.setAttribute("aria-label", "链接网址"); urlField.appendChild(urlInput);
+    var textField = document.createElement("div"); textField.className = "owner-field";
+    var textLabel = document.createElement("label"); textLabel.htmlFor = textId; textLabel.textContent = "链接文字（可选）"; textField.appendChild(textLabel);
+    var textInput = document.createElement("input"); textInput.type = "text"; textInput.className = "owner-link-text"; textInput.id = textId;
+    textInput.placeholder = "例如：查看详情"; textInput.autocapitalize = "off"; textInput.autocomplete = "off"; textInput.value = link.text || "";
+    textInput.setAttribute("aria-label", "链接文字（可选）"); textField.appendChild(textInput);
+    var del = document.createElement("button"); del.type = "button"; del.className = "owner-btn owner-link-del"; del.textContent = "删除";
+    del.setAttribute("aria-label", "删除这条链接");
+    row.appendChild(urlField); row.appendChild(textField); row.appendChild(del);
+    $("annLinkRows").appendChild(row);
+    if (focus !== false) urlInput.focus();
+    return row;
+  }
+  function readAnnLinkRows() {
+    return getAnnLinkRows().map(function (row) {
+      var urlInput = row.querySelector(".owner-link-url"), textInput = row.querySelector(".owner-link-text");
+      return { row: row, urlInput: urlInput, textInput: textInput, url: (urlInput.value || "").trim(), text: (textInput.value || "").trim() };
+    });
+  }
+  function updateAnnTextCount() {
+    $("aTextCount").textContent = "已输入 " + $("aText").value.length + " 字";
+  }
   function annPreview() {
     var box = $("annPreview"), hint = $("annPreviewHint");
-    var text = $("aText").value.trim(), link = $("aLink").value.trim(), ltext = $("aLinkText").value.trim();
+    var text = $("aText").value.trim();
     var enabled = $("aEnabled").checked, pages = $("aPages").value;
     box.innerHTML = "";
     if (!enabled || !text) {
@@ -526,17 +580,24 @@
     box.className = "owner-ann-preview";
     var pill = document.createElement("span"); pill.className = "owner-ann-preview-pill"; pill.textContent = "公告"; box.appendChild(pill);
     var t = document.createElement("span"); t.textContent = text; box.appendChild(t);
-    if (link && annLinkOk(link)) {
-      var a = document.createElement("a"); a.href = link; a.textContent = ltext || "查看详情"; if (/^https?:/.test(link)) { a.target = "_blank"; a.rel = "noopener"; } box.appendChild(a);
-    }
+    var links = readAnnLinkRows().filter(function (l) { return l.url && annLinkOk(l.url); });
+    links.forEach(function (l, i) {
+      box.appendChild(document.createTextNode(i === 0 ? " " : " · "));
+      var a = document.createElement("a"); a.href = l.url; a.textContent = l.text || "查看详情"; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a);
+    });
     hint.textContent = "保存后刷新页面生效；字体等细节以线上真实页面为准。" + (pages === "home" ? "（仅首页显示）" : "（全站显示）");
   }
   function fillAnnouncement(a) {
     a = a || {};
-    $("aText").value = a.text || ""; $("aLink").value = a.link || ""; $("aLinkText").value = a.linkText || "";
+    $("aText").value = a.text || "";
+    var box = $("annLinkRows");
+    while (box.firstChild) box.removeChild(box.firstChild);
+    var links = annNormalizedLinks(a);
+    if (!links.length) createAnnLinkRow(null, false);
+    else links.forEach(function (l) { createAnnLinkRow(l, false); });
     $("aPages").value = a.pages === "home" ? "home" : "all"; $("aEnabled").checked = a.enabled !== false && !!a.text;
     $("aId").value = a.id || ("ann-" + Date.now().toString(36));
-    $("aTextCount").textContent = $("aText").value.length + "/300";
+    updateAnnTextCount();
     state.annDirty = false; annPreview();
   }
   function loadAnnouncement(showMsg) {
@@ -553,15 +614,20 @@
     });
   }
   function saveAnnouncement() {
-    var text = $("aText").value.trim(), link = $("aLink").value.trim(), ltext = $("aLinkText").value.trim();
+    var text = $("aText").value.trim();
     var id = $("aId").value.trim();
-    if (text.length > 300) { msg($("annMsg"), "公告文字最多 300 个字。", "owner-msg--error"); return; }
-    if (link && !annLinkOk(link)) { msg($("annMsg"), "链接格式不正确：只能填 https:// 开头的完整网址（例如 https://www.dizzylab.net），或站内 / 开头的路径（例如 /blog/），且不能有空格。", "owner-msg--error"); return; }
-    if (ltext.length > 40) { msg($("annMsg"), "链接文字最多 40 个字。", "owner-msg--error"); return; }
     if (!/^[^\s].{0,79}$/.test(id)) { msg($("annMsg"), "公告 ID 不能为空，最长 80 个字符，且不能以空格开头。", "owner-msg--error"); return; }
-    var data = { enabled: $("aEnabled").checked, id: id, text: text, pages: $("aPages").value === "home" ? "home" : "all", updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
-    if (link) data.link = link;
-    if (ltext) data.linkText = ltext;
+    var rows = readAnnLinkRows(), links = [];
+    for (var i = 0; i < rows.length; i++) {
+      if (!rows[i].url) continue;
+      if (!annLinkOk(rows[i].url)) {
+        msg($("annMsg"), "第 " + (i + 1) + " 行链接格式不正确：只能填 https:// 开头的完整网址（例如 https://www.dizzylab.net），或站内 / 开头的路径（例如 /blog/），且不能有空格。", "owner-msg--error");
+        rows[i].urlInput.focus(); return;
+      }
+      links.push({ url: rows[i].url, text: rows[i].text });
+    }
+    var data = { enabled: $("aEnabled").checked, id: id, text: text, pages: $("aPages").value === "home" ? "home" : "all", links: links, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
+    if (links.length) { data.link = links[0].url; if (links[0].text) data.linkText = links[0].text; }
     var btn = $("saveAnnBtn"); btn.disabled = true; msg($("annMsg"), "保存中…");
     db.collection("site_announcement").doc("current").set(data).then(function () {
       btn.disabled = false; state.annDirty = false; state.annSaved = data;
@@ -670,7 +736,27 @@
     $("postSearch").addEventListener("input", renderPosts);
     $("annForm").addEventListener("submit", function (e) { e.preventDefault(); saveAnnouncement(); });
     $("annForm").addEventListener("input", function () {
-      state.annDirty = true; $("aTextCount").textContent = $("aText").value.length + "/300"; annPreview();
+      state.annDirty = true; updateAnnTextCount(); annPreview();
+    });
+    $("addAnnLinkBtn").addEventListener("click", function () {
+      state.annDirty = true; createAnnLinkRow(null, true); annPreview();
+    });
+    $("annLinkRows").addEventListener("click", function (e) {
+      var del = e.target && e.target.closest ? e.target.closest(".owner-link-del") : null;
+      if (!del) return;
+      var row = del.closest(".owner-link-row");
+      if (!row) return;
+      var rows = getAnnLinkRows();
+      var idx = rows.indexOf(row);
+      row.remove();
+      var left = getAnnLinkRows();
+      if (!left.length) createAnnLinkRow(null, true);
+      else {
+        var next = left[Math.min(idx, left.length - 1)];
+        var urlInput = next.querySelector(".owner-link-url");
+        if (urlInput) urlInput.focus();
+      }
+      state.annDirty = true; annPreview();
     });
     $("newAnnIdBtn").addEventListener("click", function () {
       $("aId").value = "ann-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);

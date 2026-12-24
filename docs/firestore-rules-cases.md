@@ -1,4 +1,4 @@
-# Firestore 规则测试用例（未运行 emulator；含 2026-12-24 线上公告回归）
+# Firestore 规则测试用例（未运行 emulator；含 2026-12-24/25 线上公告回归）
 
 > 运行方式建议：`firebase emulators:exec --only firestore "npm test"`（需先安装 firebase-tools / Java）；本轮未安装、未运行，规则未应用线上。
 
@@ -30,11 +30,30 @@
 | 16 | 写 `link=""`（空字符串） | 允许（size==0 分支） |
 | 17 | 写 `link="javascript:alert(1)"` | 拒绝（非法前缀） |
 | 18 | 写 `link="https://www.dizzylab.net/a b"`（含空格） | 拒绝（规则 `[^ ]*`） |
-| 19 | 写 501 字符的 link | 拒绝（上限 500） |
-| 20 | 写 41 字符的 linkText | 拒绝（上限 40） |
+| 19 | 写 501 字符的 link | 2026-12-25 起允许（长度上限取消；仍受 Firestore 单文档大小限制） |
+| 20 | 写 41 字符的 linkText | 2026-12-25 起允许（长度上限取消） |
 | 21 | 写合法 link，但不提供 linkText | 允许（linkText 可选） |
 | 22 | 非站长/未登录写公告 | 拒绝（isOwner） |
 | 23 | 写额外字段（如 admin:true） | 拒绝（hasOnly） |
 | 24 | 缺少/非 timestamp 的 updatedAt | 拒绝 |
 
 真实线上回归（2026-12-24 23:43–23:45）：13、14、15、21 保存成功；17 经 UI 被客户端拒绝，绕过 UI 直写被规则拒绝；22 临时非站长账号直写被拒绝；测试后公告精确恢复原字段。
+
+
+## 2026-12-25 多链接/取消字数限制补充
+
+| # | 操作（站长已登录且 emailVerified） | 期望 |
+|---|------|------|
+| 25 | 写 396 字公告 text | 允许（text 仅 string，无 300 上限） |
+| 26 | 写 `links` 为 4 条 `{url,text}` | 允许（list；数量不设上限） |
+| 27 | 写 `links: []` | 允许 |
+| 28 | 写 `links` 且同时写 `link`/`linkText` 首条镜像 | 允许（旧字段仍可选） |
+| 29 | 旧文档只有 `link`/`linkText`、没有 `links` | 允许；前台/owner 读取兼容为一条 |
+| 30 | 写超过 500 字的合法 `links[].url` / 超 40 字 `links[].text` | 规则只检查 `links is list`，允许；元素级格式由站长前端校验 |
+| 31 | 非站长/未登录写公告 | 拒绝（isOwner） |
+| 32 | 写非法 legacy `link="javascript:alert(1)"` | 拒绝（旧字段 URL 正则仍保留） |
+| 33 | 写额外字段 `admin:true` | 拒绝（hasOnly） |
+| 34 | `links` 写成 string 而非 list | 拒绝 |
+| 35 | 写 0 字 text / 空链接行 | 前端忽略空 URL；规则允许空 text 字符串 |
+
+真实线上回归（2026-12-25）：25–29、30 的 links 保存成功；32/31 被拒绝；links 元素格式不是规则校验范围（Firestore Rules 不能遍历 list），由 `/owner/` 前端负责。
