@@ -37,5 +37,5 @@
 - 本地规则已改为 `d.link.matches("^(https?://|/)[^ ]*$")`（空链接分支、长度 500、`linkText` 40、字段白名单、`updatedAt` timestamp、`isOwner()` 均未放宽），并加注释说明 matches 是全串匹配。
 - 新 ruleset：`projects/maomao-3c9ef/rulesets/77527926-d0e7-4026-bdbe-312dfbc58c7b`；release `cloud.firestore` 回读已指向；线上内容回读确认新/旧正则替换；发布前备份：`/storage/emulated/0/dsh/_diag/firestore_rules_backup_1798126785665.json`；发布日志：`/storage/emulated/0/dsh/_diag/firestore_rules_deploy_20261224.log`。
 - 真实站长回归（2026-12-24 23:43–23:45）：纯文字保存成功；`https://www.dizzylab.net` + `dizzylab` 保存成功；`/blog/` + `博客` 保存成功；无 `linkText` 保存成功；客户端拒绝 `javascript:alert(1)`；绕过客户端直写非法链接被规则拒绝 `permission-denied`；非站长（临时账号，已删除）直写被拒绝 `permission-denied`；测试后已将公告字段精确恢复为测试前备份（`/storage/emulated/0/maomao-private/announcement-backup-20261224-2340.json`，link/linkText 均无，updatedAt 原值恢复，公开接口字段完全一致）。
-- `/owner/owner.js` 已同步：`friendlyError` 区分未登录/非站长/站长规则校验失败；保存 catch 输出 `console.warn` code 并保留表单；`annLinkOk` 与规则方向一致（整串、拒绝空格、https:// 后须有内容）；owner.js v6、main.js v15、SW v110。
+- `/owner/owner.js` 已同步：`friendlyError` 区分未登录/非站长/站长规则校验失败；保存 catch 输出 `console.warn` code 并保留表单；`annLinkOk` 与规则方向一致（整串、拒绝空格、https:// 后须有内容）；owner.js v6、site-shell v15、main.js v16、SW v111；公告外链与站内路径均新窗口打开并带 rel=noopener。
 - 未运行 emulator 单测；线上真实读写回归覆盖了上述结果。`firestore-rules-cases.md` 已补公告案例。
