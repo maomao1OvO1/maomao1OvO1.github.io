@@ -2,12 +2,11 @@
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:7c5cbf,100:2b1b4d&height=210&section=header&text=%E6%AF%9B%E6%AF%9B%E7%9A%84%E7%BD%91%E7%AB%99&fontSize=58&fontColor=ffffff&animation=fadeIn" width="100%" alt="毛毛的网站" />
 
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=20&pause=1200&color=7C5CBF&center=true&vCenter=true&width=780&height=46&lines=%E4%B8%80%E4%B8%AA%E5%AD%A6%E7%94%9F%E8%87%AA%E5%B7%B1%E5%86%99%E3%80%81%E8%87%AA%E5%B7%B1%E6%89%98%E7%AE%A1%E7%9A%84%E4%B8%AA%E4%BA%BA%E5%B0%8F%E7%AB%99%3BAI%20%E4%BD%99%E9%A2%9D%E6%9F%A5%E8%AF%A2%E7%9B%92%20%C2%B7%20%E5%B0%8F%E6%B8%B8%E6%88%8F%E5%A4%A7%E5%8E%85%20%C2%B7%20%E7%A1%AC%E4%BB%B6%E6%B5%8B%E8%AF%95%E5%A4%A7%E5%8E%85%3B%E5%8E%9F%E5%88%9B%E5%A1%94%E9%98%B2%E3%80%8A%E5%85%B1%E9%B8%A3%E4%B9%8B%E5%A1%94%E3%80%8B%C2%B7%20%E5%83%8F%E7%B4%A0%E9%A3%8E%20%C2%B7%20%E9%9B%B6%E5%9B%BE%E7%89%87%E7%B4%A0%E6%9D%90%3B%E6%89%80%E6%9C%89%E4%BB%A3%E7%A0%81%E9%83%BD%E6%98%AF%E8%87%AA%E5%B7%B1%E5%86%99%E7%9A%84" alt="一句话介绍" />
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=20&pause=1200&color=7C5CBF&center=true&vCenter=true&width=780&height=46&lines=一个学生自己写、自己托管的个人小站;博客%20·%20小游戏大厅%20·%20原创塔防;站长中心%20·%20实时公告%20·%20硬件测试大厅;所有代码都在这个仓库里" alt="一句话介绍" />
 
 🧰 **工具站**：[Baigong · 工具袋](https://tools.maomaowang.top/) —— 61 个在浏览器里跑完的在线小工具，文件不上传、不用注册，中 / 英 / 日三语。
 
-🚀 **快速入口**　[🗼 玩《共鸣之塔》](https://maomaowang.top/games/td/source/game.html) ｜ [🎮 游戏大厅](https://maomaowang.top/games.html) ｜ [🏆 排行榜](https://maomaowang.top/games/ranking.html) ｜ [📱 硬件测试](https://maomaowang.top/hardware-lab/) ｜ [🎵 音乐](https://maomaowang.top/music.html) ｜ [📷 相册](https://maomaowang.top/photo.html) ｜ [🧪 JS 渲染演示](https://maomaowang.top/render.html)
-
+📝 **现在去逛**　[🏠 主站](https://maomaowang.top/) ｜ [📝 博客](https://maomaowang.top/blog/) ｜ [🛠 站长中心](https://maomaowang.top/owner/) ｜ [🗼 玩《共鸣之塔》](https://maomaowang.top/games/td/source/game.html) ｜ [🎮 游戏大厅](https://maomaowang.top/games.html) ｜ [🏆 排行榜](https://maomaowang.top/games/ranking.html) ｜ [📱 硬件测试](https://maomaowang.top/hardware-lab/) ｜ [🔊 声库实验室](https://maomaowang.top/tts-web/)
 
 ![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
@@ -21,7 +20,7 @@
 ![Last commit](https://img.shields.io/github/last-commit/maomao1OvO1/maomao1OvO1.github.io?style=flat-square&color=success)
 ![License](https://img.shields.io/github/license/maomao1OvO1/maomao1OvO1.github.io?style=flat-square)
 
-🔗 **主站**：https://maomaowang.top ｜ **GitHub Pages 地址**：`maomao1ovo1.github.io`（自动跳转到主站）
+🔗 **主站**：https://maomaowang.top ｜ **GitHub Pages 地址**：`maomao1ovo1.github.io`（301 跳转到主站）｜ **许可**：[MIT](./LICENSE)
 
 </div>
 
@@ -30,41 +29,69 @@
 ## 📖 目录
 
 - [✨ 功能亮点](#-功能亮点)
+- [📝 博客与站长中心](#-博客与站长中心)
 - [🗼 原创塔防《共鸣之塔》](#-原创塔防共鸣之塔)
-- [🛠️ 技术栈](#️-技术栈)
+- [🛠️ 技术栈与架构](#️-技术栈与架构)
 - [📁 目录结构](#-目录结构)
 - [🚀 本地运行](#-本地运行)
-- [🔐 登录与安全](#-登录与安全)
-- [🌐 部署](#-部署)
+- [✍️ 写文章与发布内容](#️-写文章与发布内容)
+- [🔐 登录、安全与隐私](#-登录安全与隐私)
+- [🌐 部署与版本约定](#-部署与版本约定)
+- [🔄 最近更新](#-最近更新)
 - [📜 开发约定](#-开发约定)
 
 ---
 
 ## ✨ 功能亮点
 
+**📝 个人博客**　静态 Markdown 文章 + Firestore 在线文章/感言统一展示，支持标签筛选、TOC 当前章节高亮、表格、代码复制、feed.xml 与 sitemap；文章/感言可在站长中心直接写、预览、发布。
+
+**🛠 站长中心**　`/owner/` 是站长专属工作台：文章草稿/发布/取消发布/删除、公告实时编辑与预览、用户管理、留言箱、玩家汇总、声库实验室等工具入口。前端按站长 UID + 邮箱已验证判断，真实权限由 `firestore.rules` 的 `isOwner()` 强制。
+
+**📢 全站公告栏**　在顶部导航下方、正文上方，不吸顶。优先读 Firestore `site_announcement/current`，失败回退 `site-config.js`；长公告自动横向滚动，支持暂停/继续与关闭，悬停/聚焦自动暂停，`prefers-reduced-motion` 下不滚动并正常换行。暂停/关闭是公告条内的单色图标按钮，和栏一体；关闭记忆按公告 `id` 生效。
+
+**💬 首页随机语录**　展示带作者的开源 / 自由软件 / 知识共享名言（当前 20 条，全部有可查证出处）；页面显示 `内容 ——作者`，每次刷新随机取一条。原文、作者与来源保存在 `main.js` 的 `QUOTES`，逐条核对表见 [`docs/quotes.md`](./docs/quotes.md)。
+
+**👑 站长登录欢迎动画**　仅站长主动登录成功后出现一次金色「站长，欢迎回来」；刷新/重新打开、普通账号、游客不会触发，`prefers-reduced-motion` 下减弱效果。相关文件：`js/owner-welcome.js`、`owner-welcome.css`。
+
 **🤖 AI 余额一键查询**　主页查询盒支持 DeepSeek / Kimi / OpenAI，粘贴自己的 Key 就能查 —— **Key 不入库、不上传**，浏览器直连官方接口，带一键刷新与清除。
 
-**🎮 小游戏大厅**　2048 · 贪吃蛇 · 打字 · 猜数字 · 五子棋 · 象棋 · 捕鱼 · 围棋，**全部接入排行榜**。
+**🎮 小游戏大厅**　2048 · 贪吃蛇 · 打字 · 猜数字 · 五子棋 · 象棋 · 捕鱼 · 围棋，**全部接入排行榜**（Firestore）。
 
-**🏆 排行榜（Firestore 云数据库）**　免费额度、永久保存、零冷启动；同名玩家自动覆盖。站长专属管理：增删改分数 · 删除某玩家全部记录 · **玩家汇总** · **呼吸灯名单**（授权谁上榜就亮彩色呼吸灯，站长本人改名也自动亮）· 用户管理。
+**🏆 排行榜（Firestore 云数据库）**　免费额度、永久保存、零冷启动；同名玩家自动覆盖；排行榜已分页读取；站长可增删改分数、删除某玩家全部记录、查看玩家汇总、维护「呼吸灯名单」、管理用户；真实权限走 Firestore 规则与站长后台 API。
 
-**📱 硬件测试大厅**　免授权指纹检测 + 一键授权项目（17 项，按顺序逐个授权防崩溃）。
+**📱 硬件测试大厅**　浏览器里检测摄像头、麦克风、屏幕、电池、网络、传感器、手柄、触摸等设备能力，免装 App。
 
-**👤 登录系统（Firebase）**　Google / GitHub / 邮箱 / 游客四门可用；支持绑定解绑三方账号、**邮箱+密码需先在邮件里点「确认」**、更改密码需旧密码验证。
+**🎵 音乐 · 相册 · 💬 留言箱**　音乐播放器已改成状态机版（处理播放/暂停、切歌、列表，修复首曲 `.m4a` 容器兼容）；相册是私藏角落；留言需登录后发送，经站长后台 API 写入，带蜜罐 / 本地 5 分钟限频 / 长度限制，**源码零邮箱**。
 
-**🎵 音乐 · 相册 · 💬 留言箱**　私藏的小角落；「联系我」需登录后发送，Firestore 直达站长后台（防滥用：蜜罐 / 限频 / 长度限制），**源码零邮箱**。
+**🔊 声库实验室（TTS）**　`/tts-web/` 在浏览器本地合成（sherpa-onnx wasm + MeloTTS），模型首次下载约 170MB，之后走浏览器/Service Worker 缓存；模型已从主站仓库外置到公开资源仓库 `maomao-site-assets`（raw + CORS），主站只保留页面与运行时代码。本地预览可从仓库外 `_offsite-assets/tts/models` 回退读取。
 
-**🛡️ 反爬守卫 + 设备门禁**　评分制拦截自动化访问（放行搜索引擎爬虫）+ 首访弹一次适配提示，点「继续访问」即放行。
+**👤 登录系统（Firebase）**　Google / GitHub / 邮箱 / 游客可用；支持绑定解绑三方账号、邮箱验证、修改密码需当前密码验证；首页登录门带 Cloudflare Turnstile 真人验证。
 
-**🌙 深色模式**　黑色系设计（`#121212` / `#1e1e1e` / `#333`），主色紫 `#7C5CBF`。
+**🛡️ 反爬守卫 v6.0 + 设备门禁状态**　反爬 v6 采用真人优先、多信号组合（不再无交互秒拦，弱特征降权、平台区分、合成事件不判死），保留蜜罐与验证页；本地预览默认不跑，`?ab=preview` 可自查。**设备适配门禁 v19 已关闭、所有设备放行**，`device-check.js` 仅保留代码；`gate.js` 是两者的合并生成物。
 
-**🧪 JS 渲染演示页**　单文件、零依赖、零请求：HTML 里只留一个空的 `<div id="app"></div>`，标题 / 卡片 / 标签 / 页脚全部由 JS 现场创建（数据驱动 + 打字机 + 卡片 3D 倾斜）。
+**🚧 施工页保留**　`site-config.js` 的 `SITE_MODE` 当前固定为 `"live"`（线上不再跳施工页）；仍保留 `construction.html`，改回 `"construction"` / `"auto"` 可重新开启。
+
+**🌙 共享设计系统**　`site-system.css` 提供亮/暗两套设计 token（不再是整页纯黑/纯白或旧的 `#121212 / #1e1e1e / #333` 固定配色）；`site-pages.css`、`site-shell.js` 统一页面布局与导航/页脚/公告栏，页面内组件跟随主题 token。
+
+**🧪 JS 渲染演示页**　`render.html`，单文件、零依赖、零请求：HTML 里只留一个空的 `<div id="app"></div>`，标题 / 卡片 / 标签 / 页脚全部由 JS 现场创建（数据驱动 + 打字机 + 卡片 3D 倾斜）。
+
+---
+
+## 📝 博客与站长中心
+
+- **博客入口**：[`/blog/`](https://maomaowang.top/blog/)。静态文章由 `blog/posts/*.md` + `scripts/build-blog.mjs` 生成；在线文章存 Firestore `blog_posts/{slug}`，公开列表会把两类文章按日期统一排序合并。
+- **文章 / 感言**：`type` 为 `article` 或 `essay`；支持标题、slug、日期、标签、摘要、封面、Markdown 正文、草稿/发布状态。列表页有类型 + 标签筛选；文章页支持 TOC 当前章节高亮、表格、复制代码、阅读进度。
+- **在线文章**：站长在 `/owner/` 保存并发布后，公开访问地址是 `/blog/post.html?slug=...`；动态文章客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed。需要 SEO 的旧文章继续走静态 Markdown 构建。
+- **静态文章**：每次正常构建会更新 `/blog/index.html`、文章页、`/blog/feed.xml` 与根 `sitemap.xml` 的博客条目；`draft: true` 与不带 `--drafts` 的草稿产物不会提交/上线。详见 [`blog/README.md`](./blog/README.md)。
+- **公告**：站长中心「公告」标签可编辑文字（≤300 字）、链接、链接文字、显示范围与启用开关，支持保存前预览、重置和「换新 ID」（让关闭过公告的人重新看到）。Firestore 文档：`site_announcement/current`。
+- **权限**：公开只能读已发布文章与公告；读草稿、写/删文章、写公告都需要站长身份（Firestore 规则 `isOwner()`）。规则发布/备份记录见 [`docs/firestore-rules.md`](./docs/firestore-rules.md)，站长中心说明见 [`docs/owner-center.md`](./docs/owner-center.md)。
 
 ---
 
 ## 🗼 原创塔防《共鸣之塔》
 
-> 自己一个人写的塔防 —— 2026 年 9 月上线，是这个站里最"重"的作品。
+> 自己一个人写的塔防 —— 2026 年 9 月上线，是这个站里最“重”的作品。
 
 | | |
 |---|---|
@@ -77,64 +104,59 @@
 
 ---
 
-## 🛠️ 技术栈
+## 🛠️ 技术栈与架构
 
-纯静态前端（**无框架**，原汁原味的 HTML / CSS / JS）：
+纯静态前端（**无框架**，原生 HTML / CSS / JS），数据/登录用 Firebase，部署在 GitHub Pages + Cloudflare 前：
 
 | 组件 | 说明 |
 |---|---|
-| **Firebase Auth** | Google / GitHub / 邮箱密码登录（弹窗版 OAuth） |
-| **Firebase Firestore** | 排行榜 `scores`（公开读写、**仅站长可删**）· `special`（呼吸灯名单）· `contact_messages`（留言箱） |
-| **Service Worker** | 离线缓存（更新时带 `?v=N` 破缓存） |
-| **Node.js（开发用）** | `tokens-server.js` 本地静态托管预览（端口 3001） |
-| **小后端** | `maomao-admin-api`：仅供站长查看用户注册 / 登录时间的独立 API |
+| **托管** | GitHub Pages；Cloudflare 前置（自定义域 `maomaowang.top`）；`github.io` 301 到主站 |
+| **Firebase Auth** | Google / GitHub / 邮箱密码 / 游客；邮箱需验证；首页登录门使用 Cloudflare Turnstile 真人验证 |
+| **Firestore** | `scores`（排行榜）、`special`（呼吸灯名单）、`blog_posts`（在线文章）、`site_announcement`（公告）；`contact_messages`、用户/TTS 词表/偏好由站长后台 API 用 Admin SDK 访问；集合与安全规则见 [`firestore.rules`](./firestore.rules) 与 [`docs/firestore-rules.md`](./docs/firestore-rules.md) |
+| **Service Worker** | `sw.js` 管理主站预缓存；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME` 破缓存 |
+| **站长后台 API** | `maomao-admin-api`（Render）：用户管理、留言列表/收发、部分站长操作；带限频与安全头（具体实现见其后端仓库） |
+| **TTS 资源** | 声库模型在公开仓库 `maomao-site-assets` 的 `tts/`（raw + CORS）；本地预览可从仓库外 `_offsite-assets/tts/models` 回退 |
+| **本地预览** | `tokens-server.js`：Node 静态预览服务器，端口 `PORT`（默认 3000）；TTS 本地模型回退也在这里处理 |
+| **博客构建** | `scripts/build-blog.mjs`（Node 内置能力，无第三方构建依赖）；Markdown → 静态文章页/列表/feed/sitemap |
+| **Firestore 规则** | 根目录 `firestore.rules`；规则测试用例在 `docs/firestore-rules-cases.md`；规则已发布记录见 `docs/firestore-rules.md` |
+
+> **安全边界说明**：排行榜公开上报无法仅靠 Firestore 规则证明成绩真实；规则只降低污染，彻底防作弊需要 App Check 或服务端权威计分。前端不保存任何 AI Key 或管理密钥；后台真实权限由 Firestore 规则 + 站长后台 API 校验。
 
 ---
 
 ## 📁 目录结构
 
 <details>
-<summary><b>点开看完整目录树 🗂️</b></summary>
+<summary><b>点开看主要文件 🗂️</b></summary>
 
 ```
-├── index.html            # 主页 / 登录门 / 账号菜单
-├── render.html           # 🧪 JS 渲染演示页（HTML 只留空 div，其余全由 JS 建）
-├── style.css             # 全局样式 + 主题 + 动画
-├── main.js               # 首页逻辑 / 用户信息展示
-├── login.js              # Firebase 登录系统（含更改密码）
-├── contact.js            # 💬 联系留言箱（Firestore 直连 + 本地补发队列）
-├── tokens.js             # AI 余额查询逻辑
-├── firebase-config.js    # Firebase 前端公开配置（Web API Key 可公开）
-├── anti-bot.js           # 反爬守卫（评分制拦截自动化访问）
-├── device-check.js       # 设备适配提示门禁（弹一次即放行）
-├── ab-blocked.html       # 反爬拦截提示页（独立页）
-├── device-blocked.html   # 设备限制提示页（独立页）
-├── why-blocked.html      # 「为什么被拦截？」通用说明页
-├── robots.txt            # 爬虫协议（禁抓管理页 / AI 引擎目录）
-├── sw.js                 # Service Worker 缓存管理
-├── games/                # 小游戏 + 《共鸣之塔》 + report.js（成绩上报 v3）
-│   ├── ranking.html      # 排行榜（含站长「管理」入口）
-│   ├── admin.html        # 站长管理页（分数 / 呼吸灯名单 / 📨 访客留言）
-│   ├── allplayers.html   # 玩家汇总（按人查看全部游戏成绩）
-│   ├── users.html        # 用户管理（注册 / 登录时间，仅站长）
-│   ├── contact-manager.html  # 访客留言管理
-│   ├── go/ · stockfish/  # 棋类引擎资源（围棋 / 国际象棋 AI）
-│   ├── orbit.html · tts.html · tts 相关页
-│   └── td/               # 🗼 原创塔防《共鸣之塔》（可玩 + 源码 source/ + 文档 docs/ + 版本 version.json）
-├── hardware-lab/         # 硬件测试大厅
-├── music/ · photo.html   # 音乐 / 相册角落
-├── games.html            # 游戏大厅入口（小游戏 + 塔防 + 排行榜）
-├── music.html · video.html   # 音乐 / 视频 页面
-├── solar-system/         # 太阳系 3D 交互（textures/ 贴图）
-├── tts-web/              # 网页版语音合成（models/ + 读音表）
-├── camera-test/          # 摄像头 / 传感器测试用例（硬件测试的一部分）
-├── app/                  # App 版本信息（version.json）
-├── photoz/               # 相册图片存放
-├── js/ · typescript/     # 前端脚本 · TS 工具
-├── images/ · icon.png · maomao.jpg
-├── gate.js · player.js · weather.js · responsive.css · bg.css
-├── 404.html · sitemap.xml · 9b60b8be…txt（搜索引擎验证）
-└── tokens-server.js      # 本地预览服务器
+├── index.html              # 首页 / 登录门 / 账号入口 / hero / 公告栏容器（公告由 site-shell 动态插入）
+├── blog/                   # 博客：index.html / post.html / blog.js / dynamic.js / feed.xml / posts/ / assets/ / hello-blog/
+├── owner/                  # 站长中心：index.html / owner.js / owner.css（文章 / 公告 / 其他工具）
+├── games/                  # 小游戏 + 排行榜 + 管理页 + 棋类引擎 + 塔防
+│   ├── 2048.html · snake.html · typing.html · guess.html · gomoku.html · chess.html · fish.html
+│   ├── ranking.html · admin.html · allplayers.html · users.html · contact-manager.html · tts.html
+│   └── td/                 # 🗼 《共鸣之塔》（可玩入口 source/ + 文档 docs/ + 版本 version.json）
+├── hardware-lab/           # 硬件测试大厅 + 子测试页
+├── camera-test/            # 摄像头 / 传感器测试用例
+├── tts-web/                # 网页版声库实验室（sherpa-onnx wasm + MeloTTS；模型外置）
+├── solar-system/           # 太阳系 3D 交互（textures/ 贴图）
+├── music/ · photoz/        # 音乐文件（含 bgm.wav）/ 相册图片
+├── js/home/                # 首页分段脚本（访客计数、天气/余额懒加载、时钟、运行时间、Turnstile 门等）
+├── js/owner-welcome.js · owner-welcome.css   # 站长登录欢迎动画
+├── docs/                   # 站长中心、Firestore 规则、随机语录核对表、代码注释说明
+├── scripts/build-blog.mjs  # Markdown 静态博客生成器
+├── main.js · login.js · player.js · weather.js · contact.js · tokens.js
+├── site-config.js          # 全站 SITE_MODE / 站长 UID / 静态公告配置
+├── site-system.css · site-pages.css · site-shell.js   # 设计 token / 页面布局 / 共享导航·页脚·公告栏
+├── sw.js                   # 主站 Service Worker（预缓存 + CACHE_NAME）
+├── firestore.rules         # Firestore 安全规则
+├── gate.js · anti-bot.js · device-check.js   # 门禁合集（生成物）/ 反爬 v6 / 设备门禁 v19（已关闸）
+├── construction.html · ab-blocked.html · device-blocked.html · why-blocked*.html
+├── firebase-config.js · tokens-server.js · manifest.json · sitemap.xml · robots.txt
+├── 404.html · error.html · render.html · music.html · photo.html · video.html · games.html
+├── app/version.json · assets/ · images/ · icon.png
+└── CNAME · LICENSE · README.md
 ```
 
 </details>
@@ -144,70 +166,81 @@
 ## 🚀 本地运行
 
 ```bash
-# 网站预览（端口 3001，带登录逻辑）
+# 推荐：静态预览 + 本地 TTS 模型回退（默认端口 3000；下面显式用 3001）
 PORT=3001 node tokens-server.js        # → http://localhost:3001
 
-# 纯静态预览（端口 3000，无登录逻辑）
-python3 -m http.server 3000 --bind 127.0.0.1   # → http://127.0.0.1:3000
+# 纯静态预览（不需要 Node）
+python3 -m http.server 3000 --bind 127.0.0.1
 ```
 
----
-
-## 🔐 登录与安全
-
-- **游客**默认可浏览；登录后可绑定 / 解绑 Google、GitHub、邮箱。
-- 邮箱验证邮件如果没看到，记得瞄一眼**垃圾箱**。
-- 「更改密码」必须输入当前密码（Firebase reauthenticate）—— 防止别人拿到会话就改密。
-- **联系方式 = 留言箱**：登录后发送，Firestore 直达站长后台；**源码已零邮箱**（明文 / 密文 / 密钥全部移除），爬虫扒源码也挖不到。
-- **站长后台**（排行榜管理 / 玩家汇总 / 呼吸灯名单 / 访客留言）只有站长账号能用，写入与删除都经 Firebase 规则 `isOwner` 校验。
-- 🔒 **隐私红线**：AI Key 只在你自己的浏览器里直连官方接口，**后端与仓库永不落库**；测试数据绝不进排行榜与仓库。
+- 本地打开时 `site-config.js` 会把本地环境当作 `live`（可用 `?mm_mode=construction` 预览施工页）；线上固定为 `live`。
+- 声库模型不在主站仓库；若本地要跑 TTS，可把模型放到仓库外 `../_offsite-assets/tts/models/`（`tokens-server.js` 会回退），否则会从 `maomao-site-assets` 的 raw + CORS 地址加载。
+- 登录、Firestore 与 TTS 模型都需要可访问 Google / GitHub / raw.githubusercontent.com 的网络环境；打不开时首页仍有静态内容，留言会进本地队列稍后重发。
 
 ---
 
-## 🌐 部署
+## ✍️ 写文章与发布内容
 
-推送 `main` 分支 → **GitHub Pages 自动构建**（无需任何配置）。
+### 方式一：站长中心在线编辑（推荐）
 
-> ⚠️ 改完代码记得更新资源版本号（如 `login.js?v=N`）来破 Service Worker 缓存。
+1. 登录站长账号，进入 `/owner/`（电脑端点顶部「站长」，手机点抽屉里的「站长入口」）。
+2. 「文章」→ 新建：填标题、slug、类型、日期、标签、摘要、封面、正文；支持工具栏与实时预览。
+3. 保存草稿 / 发布 / 取消发布 / 删除（有二次确认）。保存后 slug 锁定，离开未保存内容会提示。
+4. 「公告」标签修改 `site_announcement/current`；支持预览、启用开关、换新 ID。
+5. 公开博客列表会即时合并 Firestore 已发布文章；动态文章地址是 `/blog/post.html?slug=...`。
+
+### 方式二：本地 Markdown 源稿
+
+1. 在 `blog/posts/` 新建或修改 `.md`，按 `blog/README.md` 写 front matter 与 Markdown。
+2. 运行 `node scripts/build-blog.mjs`（草稿预览加 `--drafts`，预览产物不要提交）。
+3. 构建会更新 `/blog/index.html`、文章页、`/blog/feed.xml` 与 `sitemap.xml` 的博客条目；提交并推送到 `main`。
+
+> 站长中心需要站长 Firebase UID + 邮箱已验证；真正写入权限由 Firestore 规则决定。Firestore 规则修改后请先在控制台/CLI 发布并备份，参见 `docs/firestore-rules.md`。
+
+---
+
+## 🔐 登录、安全与隐私
+
+- **游客**默认可浏览；登录后可用 Google / GitHub / 邮箱；支持绑定 / 解绑、邮箱验证、修改密码（需 Firebase reauthenticate）。
+- **邮箱验证**：注册后需在邮件里点确认链接（没收到记得看垃圾箱）；未验证账号不能进入站长权限判断。
+- **Turnstile**：首页登录门前有 Cloudflare Turnstile「我是真人」验证，未通过前锁住登录按钮（`js/home/08-turnstile-gate.js`）。
+- **站长身份**：`site-config.js` 里的 `SITE_OWNER_UID` 只用于前端入口显示；Firestore 规则 `isOwner()` 同时校验 UID 与 `email_verified`。
+- **联系方式 = 留言箱**：登录后发送，前端源码零邮箱；经 `maomao-admin-api` 写入 Firestore，带蜜罐、本地限频与长度限制。
+- **AI Key**：只在你自己的浏览器里直连官方接口，**不写入仓库和 Firestore**。
+- **站点门禁**：反爬 v6 会在自动化环境跳到独立验证页（`ab-blocked.html`）；被误拦可点「我是真人，放我进去」；本地 `?ab=preview` 可自测。设备适配门禁已关闭；`construction.html` 仅在 `SITE_MODE` 改为施工模式时启用。
+- **隐私红线**：仓库不保存密钥、不写真实邮箱/令牌；测试数据不进排行榜与仓库；`maomao-site-assets` 只放公开静态 TTS 模型。
+
+---
+
+## 🌐 部署与版本约定
+
+- 推送 `main` → GitHub Pages 自动构建；自定义域是 `maomaowang.top`（Cloudflare 前置）。改 CNAME / Pages / 域名设置会影响线上，本仓库默认不动它们。
+- 改 CSS / JS 后按仓库惯例同步 bump 页面引用 `?v=`（例如 `site-system.css?v=N`、`site-pages.css?v=N`、`site-shell.js?v=N`、`main.js?v=N`、`login.js?v=N`），并 bump `sw.js` 的 `CACHE_NAME`；否则 Service Worker/Cloudflare 可能继续发旧文件。
+- 博客相关：静态文章更新后运行 `scripts/build-blog.mjs`；不要把 `--drafts` 产物提交；动态博客文章不走静态构建。
+- 站点结构/门禁：改 `site-config.js` 的 `SITE_MODE` 会全局生效；`gate.js` 是 `device-check.js + anti-bot.js` 的生成物，改源文件后按头部说明合并，不直接手改生成物。
+- 规则与后台：改 `firestore.rules` 或 `maomao-admin-api` 前先在测试环境/控制台确认，发布后回读并做未登录/普通用户/站长三类验证；规则发布记录和备份说明写在 `docs/firestore-rules.md`。
 
 ---
 
 ## 🔄 最近更新
 
-- **2026-10-19**　新增 **JS 渲染演示页**（`render.html`，单文件零依赖）与首页 hero 图（`images/hero-playground.jpg` + 压缩版 `-sm.jpg`）
-- **2026-10-18**　作品区补「在线工具站」入口（→ `tools.maomaowang.top`）；`.gitignore` 补 `*.yaml`，Clash 订阅导出文件永不入库
-- **2026-09-15**　《共鸣之塔》更新至 **v9.19 / 109**：画布补 `touch-action:none`（手机拖动不再被当成滚动）+ 清理死字段；外观回到像素风原版，玩法与数值零改动
-- **2026-09-14**　**全站体检 + 统一修复**：文档过期版本号全部对齐 **v9.16 / 106**（`modding.md` / `manual.md` / 源码 README）· 补上「📜 MIT 许可证全文」入口 · 修掉 6 处死链（`%BASE_URL%` 资源、失效入口）· 清理无入口的旧源码目录（省 14MB）· 四个仓库补齐 MIT LICENSE
-- **2026-09-14**　README 视觉升级（波浪横幅 / 打字机动画 / 快速入口 / 仓库卡片）；仓库描述与标签补齐
-- **2026-09-14**　原创塔防《共鸣之塔》更新至 **v9.16**（补回"支持作者"入口 · 星核与无尽模式绑定）
-- **2026-09-13**　《共鸣之塔》像素风美术重做 + 源码拆分多文件（`src/`）+ 开源《完整说明》《改造指南》
+- **2026-12-24**　公告栏暂停/关闭按钮改为公告条内 44px 单色 SVG 图标（flex 流内嵌、无独立方块/多余留白）；随机语录改为 20 条有出处名言（删除 Linus 1991 Linux 公告那条），核对表 `docs/quotes.md`；站长登录欢迎动画上线；站长中心 UX 重做（文章/公告/其他工具三标签）；博客与公告在线编辑、Firestore 规则发布；反爬 v6.0；公告长文本自动滚动；TTS 模型外置；`SITE_MODE=live` 正式上线并保留施工页/设备门禁代码。
+- **2026-12-23**　站点瘦身与资源外置；共享设计系统（`site-system.css` / `site-pages.css` / `site-shell.js`）上线，亮暗 token 替换旧深色配色；首页与子页统一外壳。
+- **2026-10-19**　新增 JS 渲染演示页（`render.html`）与首页 hero 图。
+- **2026-10-18**　作品区补在线工具站入口（tools.maomaowang.top）。
+- **2026-09-15**　《共鸣之塔》更新至 v9.19；**2026-09-14** 全站体检、文档版本对齐、修死链与清理旧源码；**2026-09-13** 塔防像素美术重做、源码拆分多文件。
 
 ---
 
 ## 📜 开发约定
 
-- 改完功能跑一遍：手机端 Chrome · 深色模式 · 登录 · 上传 · 缓存版本号。
-- 未经明确授权**不推送、不改线上配置、不删线上数据**。
-- 排行榜主数据源已迁移 **Firestore**，历史 Render 服务器仅作备用。
+- 改动先在本地（或校验分支）自测：手机端 Chrome / 桌面端、明暗主题、登录、缓存版本号、控制台无报错。
+- 改完 CSS/JS bump 版本号与 SW 缓存；改完博客静态源稿重新构建并确认草稿未混入。
+- 所有改动验证通过后再一次性提交，确认远端 `main` 没有新提交后推送（不 force）；推送后等 Pages 构建并做线上核对。
+- 不写入密钥、令牌、真实邮箱到仓库或前端；不删线上数据、不改无关仓库历史；涉及规则/域名/Pages 的变更单独确认并留回滚说明。
 
 ---
 
 <img src="https://opengraph.githubassets.com/1/maomao1OvO1/maomao1OvO1.github.io" width="100%" alt="仓库卡片" />
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:2b1b4d,100:7c5cbf&height=120&section=footer" width="100%" />
-
-<div align="center">
-
-**Made with ⌨️ by 毛毛**
-
-<sub>本站所有代码均为自己编写 ｜ 有问题欢迎用站内「💬 联系我」找我</sub>
-
-</div>
-
----
-
-## 📄 许可声明（License）
-
-本项目采用 **MIT 许可证** —— 你可以自由使用、修改、分发（包括商业用途），只需**保留版权声明与许可原文**。
-
-完整条款见 [LICENSE](./LICENSE)。
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:2b1b4d,100:7c5cbf&height=120&section=footer" width="100%" alt="页脚" />
