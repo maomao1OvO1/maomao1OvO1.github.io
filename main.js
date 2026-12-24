@@ -136,12 +136,6 @@ var QUOTES = [
     source: "https://lkml.org/lkml/2000/8/25/132"
   },
   {
-    text: "我在做一个（免费的）操作系统（只是爱好，不会像 GNU 那样庞大而专业），面向 386/486 AT 兼容机。",
-    author: "Linus Torvalds",
-    original: "I'm doing a (free) operating system (just a hobby, won't be big and professional like gnu) for 386(486) AT clones.",
-    source: "https://groups.google.com/g/comp.os.minix/c/dlNtH7RRrGA"
-  },
-  {
     text: "只要眼睛够多，所有 bug 都无所遁形。",
     author: "Eric S. Raymond",
     original: "Given enough eyeballs, all bugs are shallow.",
