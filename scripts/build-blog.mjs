@@ -126,7 +126,7 @@ for (const name of fs.readdirSync(OUT)) {
 // 给已经迁移到 Firestore 的旧 URL 生成兼容重定向页：不展示旧静态正文，删除后跳转页会显示“文章不存在”
 function migratedPage(slug) {
   const target = "/blog/post.html?slug=" + encodeURIComponent(slug);
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="robots" content="noindex, follow"><meta http-equiv="refresh" content="0;url=${attr(target)}"><link rel="canonical" href="${SITE}${attr(target)}"><title>文章已迁移 · 毛毛的博客</title></head><body><p>这篇文章已迁移到 <a href="${attr(target)}">新地址</a>，正在跳转…</p><script>location.replace(${JSON.stringify(target)} + location.hash);</script></body></html>`;
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="robots" content="noindex, follow"><meta http-equiv="refresh" content="0;url=${attr(target)}"><link rel="canonical" href="${SITE}${attr(target)}"><title>文章已迁移 · 毛毛的博客</title></head><body><p><a class="mm-back-home" href="/">← 返回主站</a></p><p>这篇文章已迁移到 <a href="${attr(target)}">新地址</a>，正在跳转…</p><script>location.replace(${JSON.stringify(target)} + location.hash);</script></body></html>`;
 }
 for (const slug of MIGRATED) {
   const dir = path.join(OUT, slug); fs.mkdirSync(dir, { recursive: true });
