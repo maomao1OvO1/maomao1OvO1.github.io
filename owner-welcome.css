@@ -1,0 +1,119 @@
+/* ============================================================================
+ * 文件：owner-welcome.css —— 站长登录欢迎动画（2026-12-24）
+ * 用途：站长刚登录成功时，在屏幕中央弹出金色「站长，欢迎回来」约 3 秒，带扫光后消失
+ * 被谁用：index.html、owner/index.html、tts-web/index.html（有登录入口的两个主站页面 + TTS 页）
+ * 实现：纯 CSS 动画（缩放入场 + 金色渐变扫光 + 淡出）；JS 只负责显示/定时移除
+ * 无障碍：role=status 由 JS 添加；pointer-events:none 不挡操作；prefers-reduced-motion 时取消缩放/扫光
+ * 修改注意：改样式后同步改页面引用的 owner-welcome.css?v= 与 sw.js 预缓存
+ * ========================================================================== */
+
+.ow-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;                 /* 在登录门(9999)与账号菜单(9999)之上；不拦截点击 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  /* 很淡的深紫径向氛围，让金色文字在亮/暗主题下都清楚；不是整屏黑幕 */
+  background: radial-gradient(circle at 50% 50%, rgba(26, 20, 42, .34) 0%, rgba(26, 20, 42, .16) 34%, rgba(26, 20, 42, 0) 68%);
+}
+
+.ow-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: clamp(14px, 2.4vw, 24px) clamp(24px, 4.6vw, 52px);
+  border: 1px solid rgba(246, 211, 112, .42);
+  border-radius: 999px;
+  background: rgba(25, 19, 39, .9);   /* 深紫黑，不用纯黑；保证金色对比度 */
+  box-shadow:
+    0 18px 60px rgba(12, 8, 24, .45),
+    0 0 0 1px rgba(255, 244, 200, .08) inset,
+    0 0 42px rgba(246, 207, 103, .16);
+  animation: ow-pop .65s cubic-bezier(.2, 1.25, .3, 1) both;
+}
+
+.ow-text {
+  display: inline-block;
+  white-space: nowrap;
+  font-family: var(--mm-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+  font-size: clamp(24px, 7vw, 58px);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: .06em;
+  color: #f6d26f;                    /* 不支持渐变裁剪时的兜底金色 */
+  text-align: center;
+}
+
+/* 支持 background-clip:text 的浏览器：金色渐变 + 一段亮光扫过文字 */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .ow-text {
+    background-image: linear-gradient(100deg, #b8860b 0%, #e3b54a 18%, #f6d774 34%, #fff8d6 46%, #f7dd8b 55%, #d8a531 72%, #b8860b 90%, #b8860b 100%);
+    background-size: 260% 100%;
+    background-position: 100% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 0 10px rgba(246, 205, 96, .38));
+    animation: ow-shine 1.65s ease-in-out .45s 2 both;
+  }
+}
+
+.ow-badge {
+  /* 轻微的金色内光晕（用伪元素做柔光，不额外加元素） */
+  position: relative;
+}
+
+.ow-badge::before {
+  content: "";
+  position: absolute;
+  inset: -20px -34px;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 50% 50%, rgba(246, 207, 103, .28) 0%, rgba(246, 207, 103, 0) 68%);
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* 从小到大的入场：略微过冲后回到 1 */
+@keyframes ow-pop {
+  0% { opacity: 0; transform: scale(.35) translateY(7px); }
+  68% { opacity: 1; transform: scale(1.045) translateY(0); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* 扫光：渐变背景从右往左扫过字形；每 1.65 秒一次，共两次 */
+@keyframes ow-shine {
+  0% { background-position: 100% 0; }
+  38% { background-position: -100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+/* 离开：淡出 + 微微上浮放大，然后由 JS 移除 DOM */
+.ow-layer.ow-leave .ow-badge {
+  animation: none;
+  opacity: 0;
+  transform: scale(1.04) translateY(-6px);
+  transition: opacity .38s ease, transform .38s ease;
+}
+.ow-layer.ow-leave .ow-text { animation: none; }
+
+/* 减弱动效：不缩放、不扫光，只淡出；仍显示金色文字约 3 秒 */
+@media (prefers-reduced-motion: reduce) {
+  .ow-badge { animation: none; opacity: 1; transform: none; }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    .ow-text { animation: none; background-position: 46% 0; }
+  }
+  .ow-layer.ow-leave .ow-badge { transition: opacity .35s ease; transform: none; }
+}
+
+/* 手机安全区 / 极窄屏：字号已 clamp；这里只保证不溢出且文字保持单行 */
+@media (max-width: 360px) {
+  .ow-badge { padding: 13px 20px; }
+  .ow-text { font-size: clamp(23px, 6.4vw, 28px); letter-spacing: .04em; }
+}

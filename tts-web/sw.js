@@ -1,5 +1,5 @@
 /* 🎙️ 声库网页版 Service Worker：静态资源 + 模型缓存（下载一次，之后离线可用） */
-const VERSION = 'tts-web-v27';   // 2026-09-15：门禁改「放行后才下模型」+ 导航改网络优先，破缓存
+const VERSION = 'tts-web-v28';   // 2026-09-15：门禁改「放行后才下模型」+ 导航改网络优先，破缓存
 const MODELS_CACHE = 'tts-web-models-v7';
 const CORE = [
   './',
@@ -9,7 +9,9 @@ const CORE = [
   './sherpa-onnx-wasm-main-tts.js',
   './sherpa-onnx-wasm-main-tts.wasm',
   './sherpa-onnx-wasm-main-tts.data',
-  './sherpa-onnx-tts.js'
+  './sherpa-onnx-tts.js',
+  '/owner-welcome.css?v=1',
+  '/js/owner-welcome.js?v=1'
 ];
 
 self.addEventListener('install', (e) => {

@@ -176,8 +176,14 @@
     ["ownerLoading", "ownerLogin", "ownerReadonly", "ownerWork"].forEach(function (id) { $(id).hidden = id !== name; });
   }
 
+  function armWelcome() {
+    // 只在用户主动点登录时调用；是否播放由共享模块按站长 UID + 邮箱验证再判断
+    try { if (window.OwnerWelcome && window.OwnerWelcome.arm) window.OwnerWelcome.arm(); } catch (e) {}
+  }
+
   function bindLogin(btn) {
     btn.disabled = true;
+    armWelcome();
     auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).then(function () {
       btn.disabled = false;
     }).catch(function (err) {
@@ -570,6 +576,7 @@
     $("ownerGoogle").addEventListener("click", function () { msg($("loginMsg"), "正在打开 Google 登录…"); bindLogin(this); });
     $("ownerGithub").addEventListener("click", function () {
       var btn = this; btn.disabled = true; msg($("loginMsg"), "正在打开 GitHub 登录…");
+      armWelcome();
       auth.signInWithPopup(new firebase.auth.GithubAuthProvider()).catch(function (err) { btn.disabled = false; msg($("loginMsg"), friendlyError(err), "owner-msg--error"); });
     });
     $("ownerEmailForm").addEventListener("submit", function (e) {
@@ -577,6 +584,7 @@
       var email = $("ownerEmail").value.trim(), pass = $("ownerPass").value;
       if (!email || !pass) { msg($("loginMsg"), "请填写邮箱和密码。", "owner-msg--error"); return; }
       var btn = $("ownerEmailBtn"); btn.disabled = true; msg($("loginMsg"), "正在登录…");
+      armWelcome();
       auth.signInWithEmailAndPassword(email, pass).catch(function (err) { btn.disabled = false; msg($("loginMsg"), friendlyError(err), "owner-msg--error"); });
     });
     $("readonlyLogout").addEventListener("click", function () { auth.signOut(); });

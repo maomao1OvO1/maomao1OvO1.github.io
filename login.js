@@ -166,11 +166,18 @@ function gateGuest(){
 // 返回：无（Promise 链，成功或失败都只弹提示）
 // 关键逻辑：new firebase.auth.XxxAuthProvider() 构造对应登录源，
 //           signInWithPopup 拉起浏览器弹窗授权；失败统一弹错误消息。
+// 2026-12-24：通知共享的站长欢迎动画模块「用户马上要发起一次登录」。
+// 只有登录成站长（UID + 邮箱已验证）才会播放；普通账号/游客/刷新不会播放。
+function armOwnerWelcome(){
+    try { if(window.OwnerWelcome && window.OwnerWelcome.arm) window.OwnerWelcome.arm(); } catch(e) {}
+}
+
 function loginProvider(providerName){
     if(!auth){ alert("登录需先在 firebase-config.js 填入你的 Firebase 配置"); return; }
     let p = providerName === "google"
         ? new firebase.auth.GoogleAuthProvider()
         : new firebase.auth.GithubAuthProvider();
+    armOwnerWelcome();
     firebase.auth().signInWithPopup(p)
     .then(function(){})
     .catch(function(err){ alert("登录失败：" + (err.message || err)); });
@@ -198,6 +205,7 @@ function emailLogin(email, pass, isSignup){
         if(pass.length < 6){ alert("密码太短啦：至少 6 位"); return; }
         if(pass !== p2){ alert("两次输入的密码不一致，请重新确认"); return; }
     }
+    armOwnerWelcome();
     const f = isSignup
         ? firebase.auth().createUserWithEmailAndPassword(email, pass)
         : firebase.auth().signInWithEmailAndPassword(email, pass);
