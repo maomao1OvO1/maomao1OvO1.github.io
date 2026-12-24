@@ -4,7 +4,7 @@
 // ⚠️ 重要：每次修改了 style.css / main.js 等核心文件，必须把 CACHE_NAME 版本号 +1（如 v25→v26），
 //    否则用户浏览器里旧缓存的资源不会被替换（这就是本站「改文件必须 bump 版本号」的由来）。
 
-const CACHE_NAME = "maomao-v110";   /* 2026-12-25 公告规则兼容 + 站长保存错误提示修正，旧缓存作废 */
+const CACHE_NAME = "maomao-v111";   /* 2026-12-25 公告站内链接新窗口 + owner 规则提示修正，旧缓存作废 */
 
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
     "/",
@@ -14,8 +14,8 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/site-system.css?v=17",              // 新版设计系统（框架 / 深色 token / 焦点态）
     "/site-pages.css?v=18",               // 改版页面布局
     "/site-config.js?v=3",                   // 施工开关 + 主题早期恢复 + 自动加载设计系统
-    "/site-shell.js?v=14",                // 共享导航 / 抽屉 / 面包屑 / 页脚
-    "/main.js?v=15",
+    "/site-shell.js?v=15",                // 共享导航 / 抽屉 / 面包屑 / 页脚
+    "/main.js?v=16",
     "/tokens.js",
     "/manifest.json",
     "/icon.png",

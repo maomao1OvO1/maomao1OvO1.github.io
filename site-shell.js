@@ -376,7 +376,7 @@
     try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
     var bar = el("div", { class: "mm-announcement", role: "region", "aria-label": "站点公告" });
     var txt = el("span", { class: "mm-announcement-text" });
-    if (a.link) { txt.textContent = a.text + " "; var link = el("a", { href: a.link, text: a.linkText || "查看详情" }); if (/^https?:/.test(a.link)) { link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); } txt.appendChild(link); } else txt.textContent = a.text;
+    if (a.link) { txt.textContent = a.text + " "; var link = el("a", { href: a.link, text: a.linkText || "查看详情" }); link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); txt.appendChild(link); } else txt.textContent = a.text;
     var viewport = el("div", { class: "mm-announcement-viewport" });
     var track = el("div", { class: "mm-announcement-track" });
     track.appendChild(txt); viewport.appendChild(track);
