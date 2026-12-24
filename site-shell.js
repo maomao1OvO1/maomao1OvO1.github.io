@@ -380,18 +380,25 @@
     var viewport = el("div", { class: "mm-announcement-viewport" });
     var track = el("div", { class: "mm-announcement-track" });
     track.appendChild(txt); viewport.appendChild(track);
-    var pause = el("button", { type: "button", class: "mm-announcement-pause", "aria-label": "暂停公告滚动", "aria-pressed": "false", title: "暂停公告滚动", text: "⏸" });
+    // 公告栏自己的控件：单色内联 SVG（不再用彩色 emoji），和文字同条、无独立底板。
+    // 暂停/继续图标；aria-label / aria-pressed / title 在点击时同步切换。
+    var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>';
+    var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>';
+    var ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+    var pause = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-pause", "aria-label": "暂停公告滚动", "aria-pressed": "false", title: "暂停公告滚动", html: ICON_PAUSE });
     pause.hidden = true;
     pause.addEventListener("click", function () {
       var paused = bar.classList.toggle("is-paused");
       pause.setAttribute("aria-pressed", paused ? "true" : "false");
       pause.setAttribute("aria-label", paused ? "继续公告滚动" : "暂停公告滚动");
       pause.setAttribute("title", paused ? "继续公告滚动" : "暂停公告滚动");
-      pause.textContent = paused ? "▶" : "⏸";
+      pause.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
     });
-    var close = el("button", { type: "button", class: "mm-announcement-close", "aria-label": "关闭公告", text: "×" });
+    var close = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-close", "aria-label": "关闭公告", title: "关闭公告", html: ICON_CLOSE });
     close.addEventListener("click", function () { bar.hidden = true; try { localStorage.setItem(key, "1"); } catch (e) {} });
-    bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(viewport); bar.appendChild(pause); bar.appendChild(close);
+    var actions = el("div", { class: "mm-announcement-actions" });
+    actions.appendChild(pause); actions.appendChild(close);
+    bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(viewport); bar.appendChild(actions);
     // 放在 header 后面：无论静态配置还是 Firestore 异步返回，位置都在导航下方（不吸顶）
     document.body.insertBefore(bar, header.nextSibling);
     // 长公告自动横向滚动（短公告保持居中不滚）。减弱动效用户不滚动，保留可换行阅读。
