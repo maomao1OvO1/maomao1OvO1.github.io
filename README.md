@@ -2,7 +2,7 @@
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:7c5cbf,100:2b1b4d&height=210&section=header&text=%E6%AF%9B%E6%AF%9B%E7%9A%84%E7%BD%91%E7%AB%99&fontSize=58&fontColor=ffffff&animation=fadeIn" width="100%" alt="毛毛的网站" />
 
-<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=20&pause=1200&color=7C5CBF&center=true&vCenter=true&width=780&height=46&lines=一个学生自己写、自己托管的个人小站;博客%20·%20小游戏大厅%20·%20原创塔防;站长中心%20·%20实时公告%20·%20硬件测试大厅;所有代码都在这个仓库里" alt="一句话介绍" />
+<img src="assets/readme-tagline.svg" width="780" alt="一句话介绍" />
 
 🧰 **工具站**：[Baigong · 工具袋](https://tools.maomaowang.top/) —— 61 个在浏览器里跑完的在线小工具，文件不上传、不用注册，中 / 英 / 日三语。
 
