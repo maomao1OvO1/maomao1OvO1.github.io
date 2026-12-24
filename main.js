@@ -413,8 +413,10 @@ if(document.readyState === "loading"){
 
 // ===== 注册 Service Worker（离线缓存，加速二次访问） =====
 // 功能：若浏览器支持，注册 /sw.js 作为 Service Worker，实现离线缓存与二次访问加速
+// 注意：Cloudflare 对 /sw.js 有 4 小时边缘缓存；注册 URL 带版本号并设置 updateViaCache:none，
+//       保证发布新 SW 后能绕过旧 CDN 缓存。每次 bump SW 的 CACHE_NAME 时同步更新这里的 v=。
 if("serviceWorker" in navigator){
-    navigator.serviceWorker.register("/sw.js")
+    navigator.serviceWorker.register("/sw.js?v=109", {updateViaCache:"none"})
     .catch(function(error){
         console.log("Service Worker 注册失败:", error);
     });

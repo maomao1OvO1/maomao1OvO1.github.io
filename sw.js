@@ -15,7 +15,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/site-pages.css?v=18",               // 改版页面布局
     "/site-config.js?v=3",                   // 施工开关 + 主题早期恢复 + 自动加载设计系统
     "/site-shell.js?v=14",                // 共享导航 / 抽屉 / 面包屑 / 页脚
-    "/main.js?v=13",
+    "/main.js?v=14",
     "/tokens.js",
     "/manifest.json",
     "/icon.png",
