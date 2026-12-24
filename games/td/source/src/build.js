@@ -38,15 +38,31 @@ const VER = (function(){
 
 const lines = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8').split('\n');
 const iHeadEnd = lines.findIndex(l => l.trim() === '</head>');
-const iScript = lines.findIndex(l => l.indexOf('<script src=') >= 0);
+/* 外链脚本可能在 head（site-config.js），这里只认 </head> 之后的第一个 script src，
+   否则会把 head + body 前半段当作 JS 起点切掉。 */
+let iScript = -1;
+for (let k = iHeadEnd + 1; k < lines.length; k++) {
+  if (lines[k].indexOf('<script src=') >= 0) { iScript = k; break; }
+}
 const iBodyEnd = lines.findIndex(l => l.trim() === '</body>');
+if (iHeadEnd < 0 || iScript < 0 || iBodyEnd < 0) throw new Error('src/index.html 缺少 head/script/body 端点');
 
 /* head 区 = <head> 的全部内容，只剔除那 4 条外部样式表引用（CSS 已内联进下面的 <style>）。
  * ⚠️ 这里原来写的是 `lines.slice(0, iLink)`（切到第一条 stylesheet 为止），会把
  *    「第一条 stylesheet 之后、</head> 之前」的内容**静默丢弃** —— 正是那几行
  *    preconnect / dns-prefetch 性能提示，导致按本脚本重建出来的 game.html 与已发布版
  *    差 4 行、构建不可复现（2026-09-15 定位并修复）。改 head 时请保留此过滤写法。 */
-const headTop = lines.slice(0, iHeadEnd).filter(l => l.indexOf('<link rel="stylesheet"') < 0);
+/* 只剔除被内联的 4 个本地 CSS；/responsive.css、/site-system.css 保持在内联 style 之后，
+   与站点集成后的旧 game.html 顺序一致（避免站点样式覆盖游戏样式的层叠被改变）。 */
+const headAll = lines.slice(0, iHeadEnd);
+const siteExtras = headAll.filter(l =>
+  l.indexOf('href="/responsive.css') >= 0 ||
+  l.indexOf('href="/site-system.css') >= 0 ||
+  l.indexOf('<meta name="description"') >= 0
+);
+const headTop = headAll.filter(l =>
+  !CSS.some(f => l.indexOf('href="css/' + f + '"') >= 0) && siteExtras.indexOf(l) < 0
+);
 const bodyMid = lines.slice(iHeadEnd, iScript);   /* 从 </head> 起，含 </head> */     // <body> ... 界面结构
 const tail = lines.slice(iBodyEnd);                     // </body></html>
 
@@ -59,6 +75,7 @@ let out = [
   ...headTop,
   '<style>' + cssText,
   '</style>',
+  ...siteExtras,
   ...bodyMid,
   '<script>',
   '(function(){',

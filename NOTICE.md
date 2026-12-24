@@ -9,12 +9,12 @@
 1. [LICENSE](./LICENSE) 中的 MIT 许可**只适用于 `maomao1OvO1` 原创的源代码、文档与自有素材**（除非具体文件内另有说明）。
 2. 第三方代码、模型、字体、图片、音频及其他外部素材不适用本站 MIT；它们归各自作者/权利人所有，按各自上游许可处理。
 3. 本仓库中没有明确写出许可的文件，**默认保留所有权利**。
-4. `music/` 目录整体不纳入本站 MIT；当前仅保留有明确原创记录的 `music/bgm.wav`，详见 [music/README.md](./music/README.md)。
+4. `music/` 目录当前不托管任何音频，只保留说明文档；音乐收藏改为 dizzylab 官方链接。Dizzylab 的专辑/徽章/封面/音频属于第三方内容，不适用本站 MIT，详见 [music/README.md](./music/README.md)。
 
 ## 二、按 MIT 覆盖的原创/自有内容
 
 - 站点原创代码：HTML、CSS、JavaScript、构建脚本、配置与工具脚本等。
-- 站长原创的游戏代码与自制美术（如 `games/td/`；BGM 另见下方条目）。
+- 站长原创的游戏代码与自制美术（如 `games/td/`；当前不使用外部 BGM/音频文件）。
 - 站长原创文档（README、`docs/` 中未标注第三方来源的说明、博客文章等）。
 - `photoz/` 中的个人摄影照片：站点页面声明为站长原创摄影集；如个别照片实际由他人拍摄或来自第三方，请权利人联系更正。
 - 站点图标 `icon.png`、头像 `maomao.jpg`、自绘界面图形与未标注第三方来源的其他自制素材。
@@ -24,7 +24,7 @@
 
 | 路径 / 文件 | 内容 | 作者 / 来源 | 许可 / 授权状态 | 适用本站 MIT？ |
 |---|---|---|---|---|
-| `music/bgm.wav` | 《共鸣之塔》使用的 8 秒原创背景音乐 | 站长原创；git 提交 `a12b064` 标题明确为“塔防BGM补原创wav” | 站长自有，但按 `music/` 目录整体约定不纳入本站 MIT；旧文档/旧注释中的 `Gods Forbid` CC0 说法已过时并已更正 | 否 |
+| Dizzylab 账号/专辑链接与官方 `embed.svg` 徽章 | `music.html`、`index.html` 中的 dizzylab 官方链接；《漫漫长夜》一张官方徽章（外链加载） | Dizzylab 及对应专辑作者/权利人（5 张专辑：漫漫长夜、D.W.U、无处安放、Bon Bon Appétit!!、Mutown Grooove；见 [music.html](./music.html) 链接） | 第三方内容；只链接官方页面/使用官方徽章，**不复制音频或封面进仓库，不嵌入播放器**，不适用本站 MIT；版权归 dizzylab/原作者 | 否 |
 | `games/stockfish/` | Stockfish.js 18.0.8 的 JS / WASM 引擎及包装元数据 | Stockfish.js：Nathan Rugg / Chess.com, LLC；基于 Stockfish（T. Romstad、M. Costalba、J. Kiiski、G. Linscott 等） | **GPLv3**（[许可证全文](./games/stockfish/LICENSE)）；对应源码、版本链接与构建方式见 [games/stockfish/SOURCE.md](./games/stockfish/SOURCE.md) | 否（按 GPLv3） |
 | `games/go/katago-test/` | Web KaTrain 离线 PWA 构建、棋盘主题、图标、模型、脚本与资源 | Web KaTrain 0.0.0（gitHash `7a0a487`，commitDate 2026-07-02；构建 2026-08-04），Copyright (c) 2026 Web KatRain Contributors；<https://github.com/Sir-Teo/web-katrain> | 应用 **MIT**（[全文](./games/go/katago-test/LICENSE)）；KataGo 小型测试网络、KaTrain/主题图像、PWA 资产与打包 JS 依赖的归属/许可见 [THIRD_PARTY_NOTICES.md](./games/go/katago-test/THIRD_PARTY_NOTICES.md) | 否 |
 | `games/go/katago-test/models/katago-small.bin.gz` | KataGo 小型测试网络 | 上游构建脚本从 `lightvector/KataGo` 获取；Copyright David J. Wu（"lightvector"）及贡献者 | KataGo 仓库整体 **MIT**（<https://github.com/lightvector/KataGo/blob/master/LICENSE>）；该测试网络按仓库 MIT 收录，详见 Web KaTrain [THIRD_PARTY_NOTICES.md](./games/go/katago-test/THIRD_PARTY_NOTICES.md) | 否 |
@@ -62,11 +62,11 @@
 - 音乐：`music/Halzion.mp3`、`music/dw.mp3`、`music/所有③分熟的地球煎蛋.m4a`、`music/暧昧游戏.mp3`；
 - 封面：`images/xiongzi.jpg`、`images/kg_1785435965413.webp`、`images/halzion.jpg`、`images/FLXE-001.jpg`（`images/` 目录已移除）。
 
-`music/bgm.wav` 有明确原创提交记录（`a12b064`）而保留，但 `music/` 目录整体不纳入 MIT。站点历史提交中可能仍能检索到已移出文件的旧版本；为避免破坏公开历史，未对公开 `main` 做 force-push，当前树与线上站点不再引用这些文件。
+2026-12-25 按站长要求，原《共鸣之塔》背景音乐文件也已从当前公开仓库/站点移出，原件保留在私有备份；当前 `music/` 不托管音频，首页音乐区和塔防外部音频均不再使用。站点历史提交中可能仍能检索到已移出文件的旧版本；为避免破坏公开历史，未对公开 `main` 做 force-push，当前树与线上站点不再引用这些文件。
 
 ### 当前许可状态
 
-截至 2026-12-25，本仓库当前树中的音乐、封面、TTS 模型、Web KaTrain 打包资源/依赖、Stockfish 源码提供、Solar System Scope 署名均已逐项处理或在当前树中移出；未确认授权的内容不再公开分发。若上游许可发生变化，以对应上游为准。
+截至 2026-12-25，本仓库当前树不含任何音频文件（`music/` 仅说明文档）；音乐收藏为 dizzylab 官方链接，TTS 模型、Web KaTrain 打包资源/依赖、Stockfish 源码提供、Solar System Scope 署名均已逐项处理或记录；未确认授权的内容不再公开分发。若上游许可发生变化，以对应上游为准。
 
 ## 四、联系方式 / Contact
 
@@ -79,4 +79,4 @@
 
 ## English summary
 
-The MIT license in [LICENSE](./LICENSE) applies **only** to original source code, documentation and owned assets by `maomao1OvO1`, unless a file states otherwise. It does **not** cover third-party components or the retained original BGM in `music/` (the music directory is excluded by policy). Third-party components remain under their respective licenses: Stockfish.js is GPLv3 (with source information in `games/stockfish/SOURCE.md`); Web KaTrain, KataGo and its test network are MIT under their upstream licenses, with bundled dependency notices in `games/go/katago-test/THIRD_PARTY_NOTICES.md`; TTS model data is MeloTTS MIT / sherpa-onnx Apache-2.0 with notices in the `maomao-site-assets` repository; Solar System Scope textures are CC BY 4.0 and credited visibly on the page. Four unlicensed music tracks and four cover images were removed from the current public tree and site; originals are retained in a private backup. The current tree has no unresolved “to be confirmed” license item. This notice is a scope clarification, not legal advice.
+The MIT license in [LICENSE](./LICENSE) applies **only** to original source code, documentation and owned assets by `maomao1OvO1`, unless a file states otherwise. It does **not** cover third-party components, the Dizzylab links/embed badge, or any music/audio (the site currently hosts no audio files; the music page only links to Dizzylab official pages). Third-party components remain under their respective licenses: Stockfish.js is GPLv3 (with source information in `games/stockfish/SOURCE.md`); Web KaTrain, KataGo and its test network are MIT under their upstream licenses, with bundled dependency notices in `games/go/katago-test/THIRD_PARTY_NOTICES.md`; TTS model data is MeloTTS MIT / sherpa-onnx Apache-2.0 with notices in the `maomao-site-assets` repository; Solar System Scope textures are CC BY 4.0 and credited visibly on the page. Four unlicensed music tracks, four cover images, and the previously retained original game BGM were removed from the current public tree and site; originals are retained in a private backup. The music page now shows Dizzylab official links (and one tested-correct official badge) without hosting audio. The current tree has no unresolved “to be confirmed” license item. This notice is a scope clarification, not legal advice.

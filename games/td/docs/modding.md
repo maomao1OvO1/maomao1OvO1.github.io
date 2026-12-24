@@ -14,7 +14,7 @@
 assets/index.html      ← 页面骨架（HTML，引用下面的 css / js）
 assets/css/*.css       ← 样式（3 个文件：base / responsive / home）
 assets/js/*.js         ← 逻辑（21 个文件，按序号顺序加载）
-music/bgm.wav   ← 背景音乐（站长原创 BGM，不纳入 MIT，可换）
+（当前公开版本不含外部 BGM；游戏使用内置 Web Audio 合成音乐）
 ```
 
 **整个游戏就是一个 HTML 文件。** 没有编译、没有构建、没有依赖。
@@ -148,7 +148,7 @@ slime: { name:'史莱姆', hp:300, speed:0.9, gold:20, color:'#8f8', r:13, fx:'�
 ### 3.8 改界面 / 换皮
 - **配色**：改 `<style>` 段里的颜色值
 - **背景**：搜 `home-bg`（主界面动态背景，纯 CSS 渐变，没图片）
-- **换 BGM**：直接替换 `music/bgm.wav`（保持文件名），或改 `<audio id="bgm" src="...">`
+- **背景音乐**：当前公开版本没有外部 BGM 文件，只有内置 Web Audio 合成音乐；不要在公开仓库重新加入未确认授权的音频。
 
 ---
 

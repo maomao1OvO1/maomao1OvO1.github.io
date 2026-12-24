@@ -338,8 +338,9 @@ function ensureMaster(){
   return masterGain;
 }
 /* ================= 音效 / 音乐（纯 Web Audio 合成，不依赖任何音频素材）=================
-   tone/chord/noiseSfx 负责发声，SFX 是各类界面的音色配方，MUSIC/M_CHORDS 是内置合成 BGM，
-   bgmDeck/bgmCur 则为打包进来的真人 BGM 做双声道交叉淡化。 */
+   tone/chord/noiseSfx 负责发声，SFX 是各类界面的音色配方，MUSIC/M_CHORDS 是内置合成 BGM。
+   下面 bgmDeck/bgmCur 是旧外部音频 BGM 的兼容逻辑：当前仓库没有 <audio> 元素/音频文件，
+   bgmDeckEl() 会返回 null，游戏自动使用内置合成 BGM，不会报错或发出 404。 */
 var SFX_ON = true;    // 音效总开关（设置面板可关；持久化到 td_settings）
 var MUSIC_ON = true;  // 背景音乐开关（独立于音效）
 var sfxBudget = 10;   // 每帧允许播放的音效数量：倍速越高给得越少，
@@ -451,15 +452,10 @@ var M_CHORDS = [
 ];
 /* 与 M_CHORDS 逐小节对应的贝斯音高 */
 var M_BASS = [110.00, 87.31, 98.00, 98.00];
-/* ===== 站长原创 BGM（music/bgm.wav，不纳入 MIT；见根 NOTICE.md）=====
-   优先播放打包进 APK 的音频文件；若设备不支持 ogg 或加载失败，自动回退到内置合成音乐 */
-/* ===== v8.18 音乐循环交叉淡化 =====
-   毛毛：「那个音乐循环能不能自然一点」→ 原来 <audio loop> 播到曲尾直接跳回开头，
-   接缝处听得出「一顿」。改成**双声道交叉淡化**：
-   还剩 BGM_XF 秒时让第二个声道从 0 音量渐入、同时把当前声道渐出，
-   淡完再交换主从 —— 循环点被叠在一起，听不出接缝。
-   两层保险：①两个 <audio> 都保留 loop，万一交叉淡化没跑起来（例如拿不到 duration），
-   浏览器仍会像以前一样原生循环，绝不会静音；②新声道的 play() 失败时直接放弃本次淡化。 */
+/* ===== 旧外部音频 BGM 兼容逻辑（当前版本已移除外部音频；自动回退到内置合成音乐）=====
+   之前用 <audio id="bgm"/"bgm2"> 做双声道交叉淡化；2026-12-25 起公开版本不再包含音乐/音频，
+   也没有 <audio> 元素。bgmDeckEl() 会返回 null，所有 bgm* 调用安全跳过，musicTick 走内置合成 BGM。
+   保留此段仅避免大改游戏主循环；不要依赖这里产生声音。 */
 var bgmOK = false;
 var BGM_XF = 1.0;                 /* 交叉淡化时长（秒） */
 var bgmDeck = [null, null];       /* 两个播放声道 */
