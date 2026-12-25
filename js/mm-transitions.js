@@ -1,23 +1,27 @@
 /* ============================================================================
  * js/mm-transitions.js —— 全站界面过渡的核心脚本（2026-12-26 新增）
  *
- * 【用途】全站统一的“淡入淡出”过渡机制之一：
- *   1) 整页进入：由 site-system.css 的 mmPageIn 动画负责（纯 CSS，不依赖本文件）；
- *   2) 站内跳转离开：拦截普通左键站内链接，给 <html> 加 .mm-leaving 让当前页 180ms 淡出后
- *      再导航；新页面加载后由 CSS 淡入。不支持的浏览器/减弱动效时直接放行，不影响导航。
- *   3) 页面内内容切换：暴露 window.MMTransition.swap(el, mutate) 等小工具（淡出→改 DOM→淡入）。
+ * 【用途】全站统一的“淡入淡出 + 轻微方向位移”过渡机制之一（2026-12-26 重做：
+ *   旧版把整页/大容器淡到完全透明，会露出一整块纯色背景；新版只淡到半透明并轻移，不出现纯色幕布）：
+ *   1) 整页进入：由 site-system.css 的 mmPageIn 动画负责（纯 CSS：opacity .86→1 + 下移 10px→原位，300ms）；
+ *   2) 站内跳转离开：拦截普通左键站内链接，给 <html> 加 .mm-leaving 让当前页轻移到 .62 透明度、
+ *      上移 8px（200ms 过渡）约 180ms 后就导航；新页面加载后再轻滑淡入。
+ *      不支持的浏览器/减弱动效时直接放行，不影响导航。
+ *   3) 页面内内容切换：暴露 window.MMTransition.swap(el, mutate) 等小工具。swap 使用
+ *      .mm-swap-out → .mm-swap-prep → .mm-swap-in：旧内容只淡到 .3 并上移 6px，新内容从下移 10px 滑回，
+ *      全程保留内容轮廓、不会出现整块空白纯色；fadeIn/fadeOut 仍用 .mm-fade-in/.mm-fade-out 纯淡入淡出。
  *
  * 【被谁加载】site-config.js 在每页 <head> 里动态注入本文件（不是 <script> 标签写在每个页面里）；
  *   全站 HTML 都先加载 site-config.js，所以页面内联脚本/共享脚本都可以在用户交互时使用
  *   window.MMTransition（初始化阶段请先判断它是否存在）。
  *
- * 【依赖】site-system.css 里的 .mm-leaving / .mm-fade-out / .mm-fade-prep / .mm-fade-in 与
- *   @keyframes mmPageIn / mmFadeIn（以及 --mm-t / --mm-t-fast / --mm-t-ease-out 三个 token）。
+ * 【依赖】site-system.css 里的 .mm-leaving / .mm-swap-out / .mm-swap-prep / .mm-swap-in /
+ *   .mm-fade-out / .mm-fade-prep / .mm-fade-in 与 @keyframes mmPageIn / mmSwapIn / mmFadeIn。
  *
  * 【修改注意点】
- *   - 离开淡出时长必须与 CSS --mm-t-fast（180ms）接近；本文件的 LEAVE_MS=190 只是略大于过渡时长，
- *     避免导航拖沓；任何情况下都有 1.8 秒兜底复原，保证后退/前进、bfcache 恢复或导航被取消时页面
- *     不会停在透明或不可点的状态。
+ *   - 离开过渡 CSS 用 --mm-t-fast（200ms），本文件 LEAVE_MS=180：在过渡接近完成时就发起导航，
+ *     不拖沓；此时 body 仍保留 .62 透明度与内容轮廓（不会淡成纯色）。任何情况下都有 1.8 秒兜底复原，
+ *     保证后退/前进、bfcache 恢复或导航被取消时页面不会停在半透明/不可点状态（pageshow/popstate 清类）。
  *   - 只有“普通左键、无修饰键、无 download、非新窗口、同源、非同页”的 <a> 才拦截；
  *     hash 锚点、javascript:/mailto:/tel:、外链、按钮等一律交回浏览器/页面自身处理。
  *   - 用户开启 prefers-reduced-motion 时不做整页淡出拦截，内容切换助手也直接执行 mutate，
@@ -37,9 +41,9 @@
 
   /* ------------------------------------------------------------------------
    * 一、整页离开淡出（站内普通链接点击）
-   * LEAVE_MS：等待淡出动画完成的毫秒数；与 CSS 的 --mm-t-fast 180ms 对应。
+   * LEAVE_MS：点击后等待再导航的毫秒数；对应 CSS 离开过渡 200ms 的尾段（不拖慢跳转）。
    * ---------------------------------------------------------------------- */
-  var LEAVE_MS = 190;
+  var LEAVE_MS = 180;
   var leaving = false;
   var leaveTimer = 0;
   var leaveWatchdog = 0;
@@ -99,13 +103,16 @@
    * 二、页面内内容切换助手 window.MMTransition
    * 典型用法（站点脚本/内联脚本）：在标签切换、筛选、换榜单等“只改 DOM 不换页”的操作里：
    *   window.MMTransition.swap(document.getElementById('list'), function () { ...重新渲染... });
-   * 行为：先给容器加 .mm-fade-out（opacity→0，约 150ms，同时暂禁该容器上的点击）→ 回调里改 DOM →
-   *   无动画回到 opacity:0 起点 → 加 .mm-fade-in（约 240ms 淡入）。快速连续调用时只保留最后一次：
-   *   上一个定时器会被取消，较早的回调不会执行，不会把旧内容写回来或叠加多层动画。
+   * 行为（2026-12-26 重做，去掉“淡到透明留白”的纯色问题）：
+   *   给容器加 .mm-swap-out：140ms 内 opacity→.3 并上移 6px（同时暂禁该容器点击，内容仍可见）→
+   *   回调里改 DOM → 用 .mm-swap-prep（无过渡地放到 opacity .3、下移 10px）作为起点 →
+   *   换 .mm-swap-in 播 mmSwapIn（240ms：opacity .3→1、下移 10px→原位，轻滑入）。
+   *   全程不会出现 opacity 0 或整块纯色空白。快速连续调用时只保留最后一次：上一个定时器被取消、
+   *   旧回调因 token 过期被丢弃，不会把旧内容写回来或叠加多层动画。
    * 容器不可见（display:none / [hidden]）时直接执行回调，不强行淡出。
    * ---------------------------------------------------------------------- */
-  var OUT_MS = 150;    // 淡出等待（CSS --mm-t-fast 约 180ms，这里略提前开始换内容，视觉上是连续淡出淡入）
-  var IN_MS = 240;     // 淡入动画时长，与 CSS --mm-t 一致
+  var OUT_MS = 140;    // 淡出等待（对应 .mm-swap-out 的 140ms 过渡；到最暗时就换内容）
+  var IN_MS = 240;     // 淡入动画时长，与 CSS --mm-t（240ms）一致
   var hasWeakMap = typeof WeakMap === "function";
   var stateMap = hasWeakMap ? new WeakMap() : null;
   function stateOf(el) {
@@ -124,13 +131,13 @@
     } catch (e) { return false; }
   }
   function clean(el) {
-    try { el.classList.remove("mm-fade-out", "mm-fade-prep", "mm-fade-in"); } catch (e) { /* ignore */ }
+    try { el.classList.remove("mm-fade-out", "mm-fade-prep", "mm-fade-in", "mm-swap-out", "mm-swap-prep", "mm-swap-in"); } catch (e) { /* ignore */ }
   }
   /**
    * 淡出→执行 mutate→淡入。
    * @param {Element|string} el 要过渡的容器（元素或 CSS 选择器）。
    * @param {Function} mutate 在淡出到最暗时执行的 DOM 更新回调（同步执行）。
-   * @param {{out?:number,in?:number}} [opts] 可选时长（毫秒）；默认 out=150、in=240。
+   * @param {{out?:number,in?:number}} [opts] 可选时长（毫秒）；默认 out=140、in=240。
    * @returns {undefined} 无返回值；副作用是修改 el 的 class、设置定时器；减弱动效/隐藏元素时同步执行 mutate。
    */
   function swap(el, mutate, opts) {
@@ -141,30 +148,30 @@
     st.token++;
     var myToken = st.token;
     if (st.timer) { clearTimeout(st.timer); st.timer = 0; }
-    try { el.classList.remove("mm-fade-prep", "mm-fade-in"); } catch (e) { /* ignore */ }
+    try { el.classList.remove("mm-fade-prep", "mm-fade-in", "mm-swap-prep", "mm-swap-in"); } catch (e) { /* ignore */ }
     if (reduced() || isHidden(el)) {
-      try { el.classList.remove("mm-fade-out"); } catch (e) { /* ignore */ }
+      try { el.classList.remove("mm-fade-out", "mm-swap-out"); } catch (e) { /* ignore */ }
       mutate();
       return;
     }
     var outMs = (opts && typeof opts.out === "number") ? opts.out : OUT_MS;
     var inMs = (opts && typeof opts.in === "number") ? opts.in : IN_MS;
-    try { el.classList.add("mm-fade-out"); } catch (e) { /* ignore */ }
+    try { el.classList.add("mm-swap-out"); } catch (e) { /* ignore */ }
     st.timer = setTimeout(function () {
       st.timer = 0;
       if (st.token !== myToken) return;             // 已经有更新的一次切换，丢弃过期回调
       try { mutate(); }
       finally {
         try {
-          el.classList.remove("mm-fade-out");
-          el.classList.add("mm-fade-prep");          // opacity:0 且无过渡，作为淡入起点
-          void el.offsetWidth;                       // 强制一次回流，确保浏览器从 0 开始播淡入
-          el.classList.remove("mm-fade-prep");
-          el.classList.add("mm-fade-in");
+          el.classList.remove("mm-swap-out");
+          el.classList.add("mm-swap-prep");          // 无过渡地放到 .3 透明度 + 下移 10px，作为滑入起点
+          void el.offsetWidth;                       // 强制一次回流，确保新内容从起点开始播 mmSwapIn
+          el.classList.remove("mm-swap-prep");
+          el.classList.add("mm-swap-in");
         } catch (e) { /* ignore */ }
         st.timer = setTimeout(function () {
           st.timer = 0;
-          if (st.token === myToken) { try { el.classList.remove("mm-fade-in"); } catch (e) { /* ignore */ } }
+          if (st.token === myToken) { try { el.classList.remove("mm-swap-in"); } catch (e) { /* ignore */ } }
         }, inMs + 80);
       }
     }, outMs);

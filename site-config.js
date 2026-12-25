@@ -18,7 +18,7 @@
    ========================================================================== */
 /* ----------------------------------------------------------------------------
    【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=4"></script>），必须早于主题、外壳和页面脚本执行。
+   （例如 <script src="/site-config.js?v=5"></script>），必须早于主题、外壳和页面脚本执行。
    【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
    window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
    window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
@@ -134,7 +134,7 @@ window.SITE_ANNOUNCEMENT = {
   // async=false 表示按插入顺序尽快执行、不阻塞 HTML 解析；动态注入失败（极旧浏览器/异常）静默忽略。
   try {
     var mmTransitionsScript = document.createElement("script");
-    mmTransitionsScript.src = "/js/mm-transitions.js?v=1";
+    mmTransitionsScript.src = "/js/mm-transitions.js?v=2";
     mmTransitionsScript.async = false;
     (document.head || document.documentElement).appendChild(mmTransitionsScript);
   } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }

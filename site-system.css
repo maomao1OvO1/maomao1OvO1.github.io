@@ -111,7 +111,7 @@
   --mm-dur-3: 420ms;
   --mm-ease: cubic-bezier(.2, .7, .2, 1);
   /* 2026-12-26 全站界面过渡专用节奏（js/mm-transitions.js 与页面切换 CSS 共用）：轻快 0.18–0.30 秒，只淡入淡出 */
-  --mm-t-fast: 180ms;
+  --mm-t-fast: 200ms;   /* 2026-12-26 重做：离页/浮层淡出 0.2s（原 180ms），落在自然轻快范围 */
   --mm-t: 240ms;
   --mm-t-slow: 300ms;
   --mm-t-ease-out: cubic-bezier(.22, .61, .36, 1);
@@ -1219,30 +1219,40 @@ button.is-selected {
 #loginGate { z-index: 1100; }
 
 /* ============================================================================
- * 区块：全站界面过渡（2026-12-26 新增）
- * 统一的轻快淡入淡出节奏（约 0.18–0.30 秒），只动 opacity：
- *   --mm-t-fast 180ms（离开当前页 / 内容淡出）、--mm-t 240ms（进入新页 / 内容淡入）、
- *   --mm-t-slow 300ms（留给大块面板）；缓动 --mm-t-ease-out / --mm-t-ease-in-out。
- * 进入页面：body 播 mmPageIn（纯 CSS，即使 JS 失败也只会正常显示，不会卡隐藏）。
- * 离开页面：js/mm-transitions.js 给 <html> 加 .mm-leaving，body 用过渡淡出到 0 再导航；
- *   pageshow / popstate / 1.8 秒兜底会移除该类，保证后退前进或取消导航时页面恢复可见可点。
- * 内容切换（标签/筛选/榜单/面板）：.mm-fade-out 淡出（同时暂禁该容器点击）、
- *   .mm-fade-prep 回到起点、.mm-fade-in 播 mmFadeIn；由 window.MMTransition.swap() 驱动。
- * 不使用 transform/filter，避免改变 fixed 定位、滚动高度或触发布局跳动；亮暗主题都只受透明度影响。
- * 减弱动效：下面的 @media 直接关闭这些额外动画/过渡（配合 JS 的 reduced() 直接切换），
- *   不强制任何位移/缩放；不影响原有公告滚动、抽屉、登录、游戏等自己的减弱动效处理。
+ * 区块：全站界面过渡（2026-12-26 新增；同日重做：去掉“整块纯色幕布”，改为内容轻移过渡）
+ * 【为什么重做】旧版整页进入让 body 从 opacity:0 淡入、离开又淡到 0，内容替换容器也淡到 0 再换：
+ *   整屏内容消失的那段时间只剩 html/body 的纯色背景，看起来像一块纯色幕布闪一下/像卡住。
+ * 【新版做法】始终保留内容轮廓，只做“半透明 + 轻微方向位移”：
+ *   - 进页 .mmPageIn：body 从 opacity .86、下移 10px 轻轻滑回原位（300ms ease-out），一眼能看出在进入；
+ *   - 离页 html.mm-leaving body：只淡到 .62 并上移 8px（200ms），js 约 180ms 就发起导航，
+ *     旧内容仍可见地滑走，不会变成纯色；pageshow/popstate/1.8s 兜底恢复可见可点；
+ *   - 大块内容替换 .mm-swap-out/.mm-swap-prep/.mm-swap-in：旧内容淡到 .3 并上移 6px（140ms），
+ *     新内容从 .3、下方 10px 处滑回原位（240ms），不会整块空白（由 MMTransition.swap() 切换）；
+ *   - 真正要消失/出现的浮层用 .mm-fade-out/.mm-fade-in（纯 opacity，避免干扰浮层自己的 transform 定位）。
+ * 节奏：--mm-t-fast 200ms / --mm-t 240ms / --mm-t-slow 300ms，缓动 --mm-t-ease-out / --mm-t-ease-in-out。
+ * 只动 opacity 与很小的 translate3d，不缩放、不旋转、不弹跳；不引入任何外部资源。
+ * body 在进/离页动画的 ≤300ms 内有 transform：fixed 元素会随整页一起轻移，进页动画结束 transform 回到 none。
+ *   注意这里必须用 animation-fill-mode: backwards（不能用 both）：否则播完后动画仍占用 opacity/transform，
+ *   Chrome 加 .mm-leaving 时会直接跳到终值而不做 transition（失去离页的轻移淡出）；backwards 只在前半段
+ *   keyframes 生效、结束即交还正常样式（opacity 1 / transform none），离页 transition 才能从 1→.62、0→-8px。
+ * 减弱动效：下面 @media 关闭这些动画/过渡并强制无位移（JS 的 reduced() 也会让内容切换同步执行、离开直接导航）。
  * ========================================================================== */
-@keyframes mmPageIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mmPageIn { from { opacity: .86; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes mmFadeIn { from { opacity: 0; } to { opacity: 1; } }
-html:not(.mm-leaving) body { animation: mmPageIn var(--mm-t) var(--mm-t-ease-out) both; }
-html.mm-leaving body { opacity: 0 !important; transition: opacity var(--mm-t-fast) var(--mm-t-ease-out) !important; pointer-events: none !important; }
+@keyframes mmSwapIn { from { opacity: .3; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+html:not(.mm-leaving) body { animation: mmPageIn var(--mm-t-slow) var(--mm-t-ease-out) backwards; }
+html.mm-leaving body { opacity: .62 !important; transform: translate3d(0, -8px, 0) !important; transition: opacity var(--mm-t-fast) var(--mm-t-ease-out), transform var(--mm-t-fast) var(--mm-t-ease-out) !important; pointer-events: none !important; }
 html.mm-leaving { cursor: progress; }
 .mm-fade-out { opacity: 0 !important; transition: opacity var(--mm-t-fast) var(--mm-t-ease-out) !important; pointer-events: none !important; }
 .mm-fade-prep { opacity: 0 !important; transition: none !important; }
 .mm-fade-in { animation: mmFadeIn var(--mm-t) var(--mm-t-ease-out) both !important; }
+.mm-swap-out { opacity: .3 !important; transform: translate3d(0, -6px, 0) !important; transition: opacity 140ms var(--mm-t-ease-out), transform 140ms var(--mm-t-ease-out) !important; pointer-events: none !important; }
+.mm-swap-prep { opacity: .3 !important; transform: translate3d(0, 10px, 0) !important; transition: none !important; }
+.mm-swap-in { animation: mmSwapIn var(--mm-t) var(--mm-t-ease-out) both !important; }
 @media (prefers-reduced-motion: reduce) {
-  html:not(.mm-leaving) body, .mm-fade-in { animation: none !important; }
-  html.mm-leaving body, .mm-fade-out { transition: none !important; }
+  html:not(.mm-leaving) body, .mm-fade-in, .mm-swap-in { animation: none !important; }
+  html.mm-leaving body, .mm-fade-out, .mm-swap-out { transition: none !important; }
+  html.mm-leaving body, .mm-swap-out, .mm-swap-prep { transform: none !important; }
 }
 
 /* 区块：公告弹窗出现/消失的淡入淡出（2026-12-26 追加；DOM 由 site-shell.js 动态生成）
