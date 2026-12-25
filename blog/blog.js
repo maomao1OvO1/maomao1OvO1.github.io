@@ -109,15 +109,28 @@
   }
   // 动态文章/删除/排序后统一调用：重新排序、套用筛选、维护空状态
   /**
-   * 列表统一刷新入口：先排序、再套筛选、最后维护空状态；动态文章加载或删除后也调用它。
+   * 只更新列表本身：先排序、再套筛选、最后维护空状态；不触发淡出淡入，供初始化与公共过渡回调调用。
    * @returns {void}；副作用：改 DOM 顺序、隐藏类与 #blogEmpty 的 hidden；不返回值。
    * 顺序有讲究：先排序把新文章放到正确位置，筛选只切换可见性，不会破坏排序。
    */
-  function refreshList() {
+  function renderListNow() {
     sortCards();
     applyFilters();
     var empty = document.getElementById("blogEmpty");
     if (empty) empty.hidden = !!(list && list.querySelector(".blog-card"));
+  }
+  /**
+   * 列表统一刷新入口：2026-12-26 起用公共 MMTransition.swap 先让 #blogList 淡出，再按“此刻最新”的类型/标签/排序更新卡片，最后淡入。
+   * 为什么不直接在每个事件里分别做动画：筛选按钮、标签下拉、排序按钮、动态加载和删除都汇到 refreshList；
+   * 只对同一个 #blogList 调 swap，连续快速点按/下拉变化时公共助手只保留最后一次回调，过期筛选不会回写；动态加载中途也不会把正在淡出的静态/动态卡片清空。
+   * @returns {void}；状态/按钮/地址栏已由事件或调用方更新，真正的卡片排序与显示在淡出到最暗时由 renderListNow() 应用。
+   * 降级：没有 MMTransition（或较早的页面缓存）时直接调用 renderListNow()，筛选排序照旧；减弱动效/列表不可见时公共 swap 也会同步执行。
+   */
+  function refreshList() {
+    if (!list) { renderListNow(); return; }
+    var T = window.MMTransition;
+    if (!T || typeof T.swap !== "function") { renderListNow(); return; }
+    T.swap(list, renderListNow);
   }
   window.MM_BlogRefresh = refreshList;
 
@@ -133,7 +146,7 @@
     // 标签下拉变化：直接复用刷新入口，当前排序状态不会丢。
     if (tagSel) tagSel.addEventListener("change", refreshList);
   }
-  // 初始化：读地址栏排序 → 画按钮 → 绑定点击 → 首次刷新；动态文章到达后会再次调用 MM_BlogRefresh 重新排。
+  // 初始化：读地址栏排序 → 画按钮 → 绑定点击 → 首次直接套用（不额外淡出淡入，整页进入由公共 mmPageIn 负责）；动态文章到达后会再调用 MM_BlogRefresh 带动画重排。
   order = orderFromUrl();
   paintSort();
   // 点击排序按钮：new ↔ old 来回切；这里只改 order、按钮状态和地址栏，真正的卡片重排交给 refreshList。
@@ -143,7 +156,7 @@
     writeUrl();
     refreshList();
   });
-  refreshList();
+  renderListNow();
 
   // ---- 阅读进度条（仅文章页有 #blogProgress；列表页没有，整段跳过）----
   // 进度 = 已滚动距离 / (文档总高 - 视口高)，夹在 0%–100%；文档不可滚动时（h <= 0）固定 0%，避免除以 0 得到 NaN。

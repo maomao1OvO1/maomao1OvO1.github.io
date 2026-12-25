@@ -279,6 +279,23 @@
    */
   function setView(name) {
     ["ownerLoading", "ownerLogin", "ownerReadonly", "ownerWork"].forEach(function (id) { $(id).hidden = id !== name; });
+    // 2026-12-26：登录卡/只读提示/工作台这些身份视图切换后，让刚显示的内容轻淡入一次。
+    // 初始的加载占位不另加动画（整页进入已有公共 mmPageIn）；过渡脚本尚未加载或用户减弱动效时直接保持可见，不阻塞登录判断。
+    if (name !== "ownerLoading") {
+      var next = $(name), T = window.MMTransition;
+      if (next && T && typeof T.fadeIn === "function") T.fadeIn(next);
+    }
+  }
+
+  /**
+   * 用全站公共的淡出→改 DOM→淡入助手，缺少脚本/旧浏览器时直接执行 mutate（保持原功能可用）。
+   * 公共 swap 会按同一元素只保留最后一次未完成的回调；隐藏元素或减弱动效时同步执行，不留下透明或不可点的界面。
+   * @param {HTMLElement|null} el 要淡出的容器；@param {Function} mutate 在淡出到最暗时同步修改界面；@returns {void}
+   */
+  function swapOrRun(el, mutate) {
+    var T = window.MMTransition;
+    if (!T || typeof T.swap !== "function" || !el) { mutate(); return; }
+    T.swap(el, mutate);
   }
 
   // 只应在用户主动点击登录（Google / GitHub / 邮箱提交）时调用：通知 js/owner-welcome.js 的 OwnerWelcome.arm() 下一次登录成功要播欢迎动画。
@@ -588,8 +605,12 @@
     $("editorMsg").textContent = ""; $("editorState").textContent = "新文章";
     state.dirty = false; state.saving = false;
     setLockState(); setEditorMode(false); renderPreview();
-    $("postListView").hidden = true; $("postEditor").hidden = false;
-    $("pTitle").focus(); $("postEditor").scrollIntoView({ block: "start", behavior: "smooth" });
+    // 2026-12-26：列表 ↔ 编辑器是同一标签内的两个视图。#tabPosts 淡出到最暗时再互换 hidden，然后淡入编辑器。
+    // 焦点和滚动必须放在切换完成之后，否则 pTitle 还在隐藏的编辑器里无法聚焦；快速连点由同一个 #tabPosts 的 swap 只保留最后一次。
+    swapOrRun($("tabPosts"), function () {
+      $("postListView").hidden = true; $("postEditor").hidden = false;
+      $("pTitle").focus(); $("postEditor").scrollIntoView({ block: "start", behavior: "smooth" });
+    });
   }
   /**
    * 打开已有文章的编辑视图（从列表的编辑按钮、或 openFromQuery 自动入口调用）。
@@ -611,8 +632,11 @@
     $("editorMsg").textContent = ""; $("editorState").textContent = p.published ? "已发布" : "草稿";
     state.dirty = false; state.saving = false;
     setLockState(); setEditorMode(false); renderPreview();
-    $("postListView").hidden = true; $("postEditor").hidden = false;
-    $("pTitle").focus(); $("postEditor").scrollIntoView({ block: "start", behavior: "smooth" });
+    // 与新建文章相同：淡出列表、切到已回填的编辑视图后再淡入并聚焦标题；无过渡助手/减弱动效时 swapOrRun 会同步切好，逻辑不分叉。
+    swapOrRun($("tabPosts"), function () {
+      $("postListView").hidden = true; $("postEditor").hidden = false;
+      $("pTitle").focus(); $("postEditor").scrollIntoView({ block: "start", behavior: "smooth" });
+    });
   }
   /**
    * 离开编辑器回到文章列表视图：清空编辑上下文与 dirty 标记，隐藏 #postEditor、显示 #postListView，并把焦点还给「新建文章」按钮。
@@ -620,9 +644,13 @@
    */
   function leaveEditor() {
     state.dirty = false; state.current = null; state.editingSlug = null; state.isNew = false;
-    $("postEditor").hidden = true; $("postListView").hidden = false;
-    $("editorMsg").textContent = "";
-    $("newPostBtn").focus();
+    // 状态先同步清掉，淡出期间调用方（如切换标签/退出）仍能立即看到“已离开编辑器”；只有 DOM 显隐、清提示和还焦点在淡出后执行。
+    // 反复返回/打开都作用在 #tabPosts，由公共 swap 丢弃过期回调；减弱动效或缺少 MMTransition 时同步完成，绝不留在透明状态。
+    swapOrRun($("tabPosts"), function () {
+      $("postEditor").hidden = true; $("postListView").hidden = false;
+      $("editorMsg").textContent = "";
+      $("newPostBtn").focus();
+    });
   }
   /**
    * 点击「返回文章列表」时的处理：没有未保存修改直接离开；有改动先 askConfirm 二次确认，用户同意才 leaveEditor()。
@@ -963,19 +991,31 @@
 
   // ---------- Tabs ----------
   /**
-   * 纯切换标签的界面状态（不处理未保存确认，那由 switchTab 做）。
+   * 切换标签的界面状态（不处理未保存确认，那由 switchTab 做）。
    * @param {"posts"|"ann"|"tools"} tab 目标标签
-   * @returns {void}；副作用：更新三个标签按钮的 aria-selected 与三个面板的 hidden；状态记入 state.activeTab。
+   * @returns {void}；副作用：立即更新三个标签按钮的 aria-selected 与 state.activeTab，待 #ownerPanels 淡出到最暗再更新面板 hidden、淡入新内容。
    * 通过首字母大写拼出按钮 id（tabBtnPosts/tabBtnAnn/tabBtnTools）与面板 id（tabPosts/tabAnn/tabTools）。
    */
   function goTab(tab) {
+    // 2026-12-26：先把“最后一次选中的目标”记下来并立刻移动标签栏高亮，面板内容等淡出后再换。
+    // 这样淡出期间快速再点别的标签时，switchTab 的“已在当前标签”判断比较的是最新目标，不会把最后一次点击当成重复点击吞掉。
     state.activeTab = tab;
     ["posts", "ann", "tools"].forEach(function (t) {
       var btn = $("tabBtn" + t.charAt(0).toUpperCase() + t.slice(1));
-      var panel = $("tab" + t.charAt(0).toUpperCase() + t.slice(1));
       if (btn) btn.setAttribute("aria-selected", t === tab ? "true" : "false");
-      if (panel) panel.hidden = t !== tab;
     });
+    // 只让三个标签面板所在的 #ownerPanels 淡出/淡入，标签栏保持不动、仍可继续点。
+    // 对同一个容器连续调用 swap 时，公共助手会取消上一次定时器并丢弃较早的 applyPanels，所以快速连点只会显示最后选中的标签；
+    // 缺少 #ownerPanels（旧缓存 HTML）或 MMTransition 时立刻走原逻辑，不影响切换。
+    var panels = $("ownerPanels");
+    function applyPanels() {
+      ["posts", "ann", "tools"].forEach(function (t) {
+        var panel = $("tab" + t.charAt(0).toUpperCase() + t.slice(1));
+        if (panel) panel.hidden = t !== tab;
+      });
+    }
+    if (!panels) { applyPanels(); return; }
+    swapOrRun(panels, applyPanels);
   }
   /**
    * 用户点击标签时调用：处理离开编辑器与未保存确认后再 goTab(tab)。

@@ -10,9 +10,9 @@
 
      【入口与共享资源】
        · 从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
-       · 共享脚本：/site-config.js?v=3（站点配置）、/gate.js?v=6（访问校验，生成物不手改）、../report.js?v=4（reportScore 上报）、
-         katago-ai.js（站长自研占位桩）、/site-shell.js?v=17（全站外壳，defer）。
-       · 共享样式：../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=19；本页 style 只写本页私有样式。
+       · 共享脚本：/site-config.js?v=4（站点配置）、/gate.js?v=6（访问校验，生成物不手改）、../report.js?v=4（reportScore 上报）、
+         katago-ai.js（站长自研占位桩）、/site-shell.js?v=18（全站外壳，defer）。
+       · 共享样式：../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=20；本页 style 只写本页私有样式。
 
      【DOM 约定（脚本操作的 id / class）】
        · .board 棋盘 Grid（脚本生成 19×19=361 个 .cell，每个 .cell 的 onclick 闭包带上行列坐标）；
@@ -46,7 +46,7 @@
 <!-- 区块：页头与共享资源 —— /site-config.js 站点配置；/gate.js?v=6 访问校验（生成物，源文件为 device-check.js + anti-bot.js，不手改）；
      viewport 适配移动端；description/theme-color；下方 bg.css（全站柔光背景）、responsive.css（响应式补丁）、site-system.css（全站外壳）叠加在内联样式上。
      gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch 为成绩上报/网络探测域名预热 DNS 与 TLS。 -->
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -310,7 +310,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 
 
@@ -810,7 +810,7 @@ function scheduleAIMove(delay){
     aiThinking = true;
     const requestId = ++aiRequestSeq;
     clearTimeout(aiMoveTimer);
-    document.getElementById("status").innerHTML = mode === "普通AI" ? "🤖 普通AI思考中..." : "🤖 AI思考中...";
+    setGoStatus(mode === "普通AI" ? "🤖 普通AI思考中..." : "🤖 AI思考中...");   // 2026-12-26：文字变化淡入
 
     aiMoveTimer = setTimeout(() => {
         aiMoveTimer = null;
@@ -822,7 +822,7 @@ function scheduleAIMove(delay){
             simpleAI();
             // 棋盘几乎下满、普通AI也无处可下时给个提示；玩家仍可点“结束棋局”结算或“重新开始”。
             if (turn !== playerColor && !gameOver) {
-                document.getElementById("status").innerHTML = "⚠️ AI没有可落子的位置，请结束棋局结算或重新开始";
+                setGoStatus("⚠️ AI没有可落子的位置，请结束棋局结算或重新开始");
             }
         } else if (mode === "最强AI") {
             askKataGo(); // 内部处理“未就绪/失败/回包”等情况
@@ -844,9 +844,9 @@ function finishAIMoveByFallback(reason){
     if (mode !== "最强AI" || gameOver || !aiThinking) return;
     aiThinking = false;
     const moved = simpleAI();   // 返回 true=真的落了一子并切换了回合
-    document.getElementById("status").innerHTML = moved
+    setGoStatus(moved
         ? "⚠️ " + reason + "，已改用普通AI应手"
-        : "⚠️ " + reason + "，普通AI也没有可落子的位置，请结束棋局或重新开始";
+        : "⚠️ " + reason + "，普通AI也没有可落子的位置，请结束棋局或重新开始");
 
 }
 
@@ -872,7 +872,7 @@ function failKataGo(reason){
     if (aiThinking) {
         finishAIMoveByFallback(reason);
     } else {
-        document.getElementById("status").innerHTML = "⚠️ " + reason + "，接下来由普通AI应手";
+        setGoStatus("⚠️ " + reason + "，接下来由普通AI应手");
     }
 
 }
@@ -903,7 +903,7 @@ function askKataGo(){
     }
 
     const requestId = aiRequestSeq;
-    document.getElementById("status").innerHTML = "🤖 KataGo AI思考中...";
+    setGoStatus("🤖 KataGo AI思考中...");
     try {
         kataWorker.postMessage({
 
@@ -991,8 +991,7 @@ function aiPlayMove(x,y){
 
     if(boardData[x][y]!=0){
 
-        document.getElementById("status").innerHTML =
-        "AI位置被占";
+        setGoStatus("AI位置被占");
 
         return false;
 
@@ -1057,7 +1056,7 @@ function loadKataGoWorker(){
             kataInitTimer = null;
             // 初始化是异步的：只有玩家正面对棋盘等落子时才更新状态，避免覆盖对局中的“AI思考中”或终局结果。
             if (mode === "最强AI" && !gameOver && !aiThinking && turn === playerColor) {
-                document.getElementById("status").innerHTML = "🔥 KataGo就绪，轮到你落子";
+                setGoStatus("🔥 KataGo就绪，轮到你落子");
             }
             return;
         }
@@ -1084,9 +1083,9 @@ function loadKataGoWorker(){
                 finishAIMoveByFallback("KataGo给出的点无法落子");
             } else {
                 aiThinking = false;   // 真的落下去了：结束“AI思考中”，接下来轮到玩家（turn 已由 playMove 切换）
-                document.getElementById("status").innerHTML =
+                setGoStatus(
                     "🤖 KataGo已落子（第" + (move.y + 1) + "行，第" + (move.x + 1) + "列），" +
-                    (turn === "black" ? "轮到你（执黑）" : "轮到你（执白）");
+                    (turn === "black" ? "轮到你（执黑）" : "轮到你（执白）"));
             }
             return;
         }
@@ -1130,23 +1129,7 @@ function startGame(selectMode){
     mode=selectMode;
 
 
-    if(mode=="双人模式"){
-
-        document.getElementById("status").innerHTML =
-        "当前模式：双人模式，黑棋回合";
-
-    }
-
-
-    else if(mode=="普通AI"){
-
-        document.getElementById("status").innerHTML =
-        "当前模式：普通AI";
-
-    }
-
-
-    else if(mode=="最强AI"){
+    if(mode=="最强AI"){
 
         // 2026-12-26：调用内联的真加载函数 loadKataGoWorker()（旧名 loadKataGo 被底部 katago-ai.js 占位桩覆盖）。
         // 这里不写“准备中”状态：restartGame() 会按引擎状态统一写“加载中/就绪/不可用”；加载结果异步更新 #status。
@@ -1157,6 +1140,8 @@ function startGame(selectMode){
 
     updateStatsDisplay();
 
+    // 2026-12-26 过渡：不再先写一条马上被覆盖的“当前模式”提示；restartGame() 会在淡出到最暗时
+    // 调 resetGoBoard() 统一写 #status、清盘并在需要时安排 AI 先手，再随状态栏一起淡入。
     restartGame(); // 重置棋局
 
 }
@@ -1184,8 +1169,7 @@ function endGame(){
 
     if(passCount<2){
 
-        document.getElementById("status").innerHTML=
-        "🏳️ 一方停手，等待另一方确认";
+        setGoStatus("🏳️ 一方停手，等待另一方确认");   // 2026-12-26：停手提示淡入
 
         return;
 
@@ -1250,12 +1234,12 @@ for(let group of deadGroups){
 
     reportScore("go", score.black);
 
-    document.getElementById("status").innerHTML=
+    setGoStatus(   // 2026-12-26：终局比分/胜负提示变化时淡入（文字内容不变）
     "🏳️ 棋局结束<br>" +
     "黑：" + score.black +
     " 白：" + score.white +
     "<br>" +
-    result;
+    result);
 
 
     if (winner) {
@@ -1266,6 +1250,45 @@ for(let group of deadGroups){
 
 }
 
+/* ============================================================================
+ * 2026-12-26 新增：页面内过渡（模式切换 / AI 先手 / 重新开始 / 状态与结算提示）
+ * 全站公共 window.MMTransition.swap 负责“淡出 → 执行回调 → 淡入”：
+ *   · 淡出时给容器加公共 .mm-fade-out（只动 opacity，同时 pointer-events:none，旧棋盘在
+ *     清盘前已经点不动）；淡到最暗时才执行回调（这里才真正清盘、设定玩家颜色、安排 AI 先手），
+ *     随后公共 .mm-fade-in 播 mmFadeIn 淡入。
+ *   · 棋盘（.board）与状态区（#status）一起过渡：#status 的 swap 回调留空，只负责淡出再淡入，
+ *     新文案由复位回调同步写入。平时落子/思考/停手/终局的状态文字变化则经 setGoStatus() 播 fadeIn。
+ *   · 快速连点：公共 swap 对同一容器只保留最后一次回调（清掉旧计时器、旧回调丢弃）。
+ *     restartGame() 一开始就同步 cancelPendingAI()：淡出的 150ms 内旧定时器不会在旧盘落子，
+ *     旧 KataGo 回包也因 aiRequestSeq 自增而被忽略；最后一次回调读取届时最新的 mode / aiFirst。
+ *   · 降级：没有 MMTransition（脚本被拦/老浏览器）或系统开了 prefers-reduced-motion: reduce 时，
+ *     公共 swap 直接同步执行回调，效果与原先“点一下立即重开”一致。
+ * ========================================================================== */
+/* 更新 #status 并默认在文字真的变化时播一次公共淡入（柔和提示 轮到你/思考中/停手/终局比分）。 */
+function setGoStatus(html, pulse){
+    var el = document.getElementById("status");
+    if (!el) return;
+    var changed = el.innerHTML !== html;
+    el.innerHTML = html;
+    if (pulse !== false && changed && window.MMTransition && typeof window.MMTransition.fadeIn === "function") {
+        window.MMTransition.fadeIn(el);
+    }
+}
+/* 重开/切模式入口（模式按钮 / AI先手 / 重新开始都走这里）：同步作废旧 AI，再公共 swap
+ * 让棋盘与状态栏淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步重开 resetGoBoard()。 */
+function restartGame(){
+    cancelPendingAI();   // 先同步取消：淡出期间旧 AI 定时器/回包不能落到旧盘或新局
+    var T = window.MMTransition;
+    var boardEl = document.querySelector(".board");
+    var statusEl = document.getElementById("status");
+    if (!T || typeof T.swap !== "function" || !boardEl || !statusEl) {
+        resetGoBoard();
+        return;
+    }
+    // 先登记棋盘回调、再登记状态栏回调；两个 swap 默认 150ms 后先后到点，此时棋盘已清盘并写好新提示。
+    T.swap(boardEl, resetGoBoard);
+    T.swap(statusEl, function(){});
+}
 /**
  * 重开一局：清空棋盘与对局状态、设定玩家颜色、按需安排 AI 先手。
  * @param 无；@returns 无。
@@ -1276,9 +1299,10 @@ for(let group of deadGroups){
  * 2026-12-26 修复：开头 cancelPendingAI() 取消旧定时器并使旧 Worker 回包失效（旧代码不取消，重开后旧回调仍会落子/覆盖状态）；
  *   不清本地战绩；已存在的 kataWorker 复用，加载失败的引擎由普通AI兜底。
  */
-function restartGame(){
+function resetGoBoard(){
 
     // 2026-12-26 新增：先取消上一局还在排队的 AI 动作（例如“思考中”时点重开/换模式），防止旧回调落进新棋局。
+    // （restartGame() 已在淡出开始前同步取消过一次；这里再兜底，直接调用 resetGoBoard() 的路径也安全。）
     cancelPendingAI();
 
     for(let i=0;i<19;i++){
@@ -2190,7 +2214,7 @@ function playMove(x, y) {
 
     // 打劫检查
     if (koPosition && koPosition[0] === x && koPosition[1] === y) {
-        document.getElementById("status").innerHTML = "❌ 打劫，不能立即回吃";
+        setGoStatus("❌ 打劫，不能立即回吃");
         return;
     }
 
@@ -2247,7 +2271,7 @@ function playMove(x, y) {
         boardData = backup;
         koPosition = previousKo;   // 新增：自杀回滚时恢复原劫点，不能把上一手留下的禁着点也弄丢
         drawBoard();
-        document.getElementById("status").innerHTML = "❌ 无气，不能落子";
+        setGoStatus("❌ 无气，不能落子");
         return;
     }
 
@@ -2257,10 +2281,10 @@ function playMove(x, y) {
     // 切换回合
     if (turn === "black") {
         turn = "white";
-        document.getElementById("status").innerHTML = "白棋回合";
+        setGoStatus("白棋回合");
     } else {
         turn = "black";
-        document.getElementById("status").innerHTML = "黑棋回合";
+        setGoStatus("黑棋回合");
     }
 
     // 记录历史（用于劫和全局同形，这里省略完整劫检查）
@@ -2340,5 +2364,5 @@ startGame('双人模式');
 <script src="katago-ai.js?v=2"></script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
-<script src="/site-shell.js?v=17" defer></script>
+<script src="/site-shell.js?v=18" defer></script>
 </body>

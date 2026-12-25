@@ -23,8 +23,8 @@
                 所有成功合并得到的新数字累加即为当前分数。
     【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
     【页面接入与维护补充】
-      · 共享资源：head 加载 site-config.js?v=3、defer gate.js?v=6；末尾 defer site-shell.js?v=17 提供全站外壳；
-        样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=19；本页依赖 report.js?v=4 的 reportScore()，
+      · 共享资源：head 加载 site-config.js?v=4、defer gate.js?v=6；末尾 defer site-shell.js?v=18 提供全站外壳；
+        样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=20；本页依赖 report.js?v=4 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
       · 主要 DOM：棋盘容器 #game（update() 创建 16 个 div.cell）、当前分数 #score、本地统计条 #stats；
         按钮在内联 onclick 中调用 moveUp/moveLeft/moveDown/moveRight、restart() 与 resetStats()；
@@ -43,7 +43,7 @@
 <html lang="zh-CN">
 
 <head>
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -234,7 +234,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 
 <body>
@@ -386,6 +386,8 @@ function resetStats() {
         saveStats(defaultStats());
         updateStatsDisplay();
         alert('统计已重置！');
+        // confirm/alert 是浏览器原生弹窗，不能做过渡；关闭提示后让 #stats 柔和淡入一次，反馈新的统计值。
+        if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('stats'));
     }
 }
 
@@ -446,6 +448,10 @@ function startGame(){
     update();
     updateStatsDisplay();
 
+    // 重新开始（含游戏结束后自动重开）只给棋盘容器一次柔和淡入；方块仍由 update() 原样重建，不逐格加动画。
+    // 没有 MMTransition 时自动跳过，减弱动效时 fadeIn 不加类，均直接显示。
+    if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById("game"));
+
 }
 
 // ===== 数字颜色配置 =====
@@ -485,10 +491,13 @@ function getCellStyle(value) {
 function update(){
 
     let game=document.getElementById("game");
+    let scoreEl=document.getElementById("score");
+    // 只在棋盘合并让分数增加时给 #score 一次淡入；初始化/重开清零和没有得分的移动都不播，避免频繁动画。
+    let scoreRaised = score > Number(scoreEl.textContent);
 
     game.innerHTML="";
 
-    document.getElementById("score").textContent=score;
+    scoreEl.textContent=score;
 
     for(let i=0;i<4;i++){
 
@@ -516,6 +525,8 @@ function update(){
         }
 
     }
+
+    if (scoreRaised && window.MMTransition) window.MMTransition.fadeIn(scoreEl);
 
 }
 
@@ -854,8 +865,8 @@ startGame();
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
-<script src="/site-shell.js?v=17" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=18，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 
 </html>

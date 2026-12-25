@@ -14,8 +14,8 @@
   视觉特性：
       - 支持深色模式，读取 localStorage 的 theme 字段，为 dark 时给 body 加 dark-mode 类。
   页面接入与维护补充：
-      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=3、gate.js?v=6、site-shell.js?v=17；
-        共享样式为 bg.css?v=8、responsive.css?v=3、site-system.css?v=19，上报脚本为 report.js?v=4。
+      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=4、gate.js?v=6、site-shell.js?v=18；
+        共享样式为 bg.css?v=8、responsive.css?v=3、site-system.css?v=20，上报脚本为 report.js?v=4。
       · 主要 DOM：输入框 id="guess"、结果行 id="result"，由底部主脚本读写；.game-box 由样式负责排版。
       · 数据：答案、次数和结束标记只存在内存里，刷新页面即重新出题，本页没有本地最高分；
         猜中时 reportScore("guess", count) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜，次数越少越好。
@@ -25,7 +25,7 @@
 -->
 
 <head>
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -108,6 +108,11 @@ button {
 
 }
 
+/* 过渡预留：空 #result 也保留一行高度，让每次猜完都能先淡出旧反馈、再换文案淡入，第一次出提示时卡片也不跳高。 */
+#result {
+    min-height: 1.5em;
+}
+
 /* 区块：悬浮返回入口 .back-home：固定在右上角，链接到小游戏大厅；共享外壳仍可能接管全站导航，这里保留原样式。 */
 /* ===== 返回小游戏按钮 ===== */
 
@@ -181,7 +186,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 
 <body>
@@ -263,9 +268,25 @@ function checkGuess(){
     let raw = document.getElementById("guess").value.trim();
     let num = Number(raw);
 
+    /**
+     * 把本次反馈写进 #result：先让旧文案淡出，在回调里换成新文案再淡入。
+     * 空值提示/太大/太小/猜中四种情况都走这里；减弱动效时 swap 直接写，没有 MMTransition 时直接写。
+     * 快速连续点击时 MMTransition 只执行最后一次回调，不会叠加动画或把旧提示写回来。
+     * @param {string} message 本次要显示的提示（文案保持原样）。
+     */
+    function showFeedback(message){
+        if (window.MMTransition) {
+            window.MMTransition.swap(result, function(){
+                result.textContent = message;
+            });
+        } else {
+            result.textContent = message;
+        }
+    }
+
 // 先单独挡 raw === ""，因为 Number("") 会得到整数 0；再用 Number.isInteger 排除小数与 NaN，最后限定闭区间 [1, 100]。
     if(raw === "" || !Number.isInteger(num) || num < 1 || num > 100){
-        result.textContent = "请在 1~100 之间输入一个整数";
+        showFeedback("请在 1~100 之间输入一个整数");
         return;
     }
 
@@ -274,18 +295,18 @@ function checkGuess(){
 // 先置 finished 锁再上报，避免重复提示或重复提交；这里的 count 包含本次命中，1 次猜中即最优。
     if(num === answer){
         finished = true;
-        result.textContent = "🎉 猜中了！用了 " + count + " 次";
         reportScore("guess", count);
+        showFeedback("🎉 猜中了！用了 " + count + " 次");
     }else if(num > answer){
-        result.textContent = "⬇️ 太大了";
+        showFeedback("⬇️ 太大了");
     }else{
-        result.textContent = "⬆️ 太小了";
+        showFeedback("⬆️ 太小了");
     }
 }
 
 </script>
 
-<script src="/site-shell.js?v=17" defer></script>
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 
 </html>

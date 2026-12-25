@@ -215,6 +215,51 @@ function saveShareText(txt){
   } catch (e) {}
   return false;
 }
+/* ============================================================================
+ * 弹层显隐过渡助手（2026-12-26 新增）：tdOvShow / tdOvHide
+ * 背景：本游戏的 .ov 全屏层（首页/选关/暂停/结算/强化卡/设置/图鉴等）原来只用
+ *   classList.add/remove('hidden') 瞬时显示或消失。现在统一经这两个小助手：
+ *   · 出现：先移除 hidden，再调用公共 window.MMTransition.fadeIn(el)（加 .mm-fade-in →
+ *     播全站 mmFadeIn 0.24s，只动 opacity；减弱动效时不播）。
+ *   · 关闭：业务状态照旧由调用方先同步改完，再调 tdOvHide；公共 fadeOut 给层加
+ *     .mm-fade-out（opacity 180ms 淡出，同时 pointer-events:none 让旧层立刻不挡点击），
+ *     150ms 后回调里才真正加 hidden 并清掉过渡类。
+ * 快速重复点击：tdOvSeq 是全局流水号，每次显/隐都把它记在元素 _tdOvToken 上；淡出
+ *   计时器到点时若发现元素已经被重新显示（token 变了）就不加 hidden，避免把新打开的面板藏掉。
+ *   同时显隐都会调用公共 helper，让公共内部的 token 自增、旧定时器自动作废。
+ * 降级：没有 MMTransition（离线单文件 / 脚本被拦）时直接切 hidden，功能与原来完全一样。
+ * 注意：这里只改 .ov 的显隐时机，不改 running/paused/buffChoiceOpen 等任何业务状态；
+ *   调用仍按原顺序同步执行。延迟只有最多 150ms，且淡出中的层已经不可点。
+ * ========================================================================== */
+var tdOvSeq = 0;
+/* 显示一个 .ov 弹层并播公共淡入；不存在就忽略。 */
+function tdOvShow(el){
+  if (typeof el === 'string') el = document.getElementById(el);
+  if (!el) return;
+  tdOvSeq++;
+  el._tdOvToken = tdOvSeq;            // 让还没到点的关闭回调作废
+  el.classList.remove('hidden');
+  var T = window.MMTransition;
+  if (T && typeof T.fadeIn === 'function'){
+    try { T.fadeIn(el); } catch (e) { /* 过渡失败不影响显示 */ }
+  }
+}
+/* 淡出后再真正隐藏 .ov；after 可选，只在这次隐藏确实生效时调用。 */
+function tdOvHide(el, after){
+  if (typeof el === 'string') el = document.getElementById(el);
+  if (!el){ if (typeof after === 'function') after(); return; }
+  var myToken = ++tdOvSeq;
+  el._tdOvToken = myToken;
+  var finish = function(){
+    if (el._tdOvToken !== myToken) return;   // 已被重新打开/又发起新的过渡：过期回调丢弃
+    el.classList.add('hidden');
+    el.classList.remove('mm-fade-out');      // 下次显示要从干净状态开始淡入
+    if (typeof after === 'function') after();
+  };
+  var T = window.MMTransition;
+  if (!T || typeof T.fadeOut !== 'function' || el.classList.contains('hidden')){ finish(); return; }
+  try { T.fadeOut(el, finish); } catch (e) { finish(); }
+}
 /* 收起所有全屏弹层（含结算/暂停/设置/图鉴/开幕提示），并刷新首页战绩、清掉选卡状态 */
 /* 关闭下面清单里的弹层、复位菜单冻结与选卡状态，并刷新首页战绩。
  * @returns {void} 无返回值；改动全局 menuPause/banMode，更新多个 DOM class、首页内容、
@@ -228,12 +273,15 @@ function hideAll(){
   setSkipBtnVisible(false); banMode = false;   /* v8.13：隐藏弹层时顺手清掉「选卡/禁卡」状态，避免残留 */
   /* 遍历要收起的弹层 id：匿名回调按 id 查元素，存在就加 hidden 类；缺失的 id 跳过，
    * 不修改页面里未列入此表的其它层（如 buffOv）。 */
+  /* 2026-12-26：改用 tdOvHide —— 先淡出（旧层立即 pointer-events:none），150ms 后才 hidden；
+   * 调用方的业务状态（running/paused/menuPause 等）仍在这里同步处理，随后若打开新层，
+   * tdOvShow 会作废旧层的淡出回调，不会把新层误藏。 */
   ['startOv','overOv','pauseOv','clearOv','levelsOv','setOv','bookOv','helpOv','introOv','updOv','verOv'].forEach(function(id){
-    var el = document.getElementById(id); if (el) el.classList.add('hidden');
+    var el = document.getElementById(id); if (el) tdOvHide(el);
   });
   tutBarSync();          /* TUTORIAL_PATCH_V1：教学任务条随模式一起收起 / 放出 */
   var _rhh = document.getElementById('rotHint'); if (_rhh) _rhh.style.display = 'none';   /* v8.23：收起弹层时也收掉竖屏提示 */
   resize();              /* 重新按当前尺寸判定横竖屏（弹层开合会改变可用高度）*/
-  var tdo = document.getElementById('tutDoneOv'); if (tdo) tdo.classList.add('hidden');
+  var tdo = document.getElementById('tutDoneOv'); if (tdo) tdOvHide(tdo);
 }
 

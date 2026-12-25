@@ -30,8 +30,8 @@
       stockfish/stockfish-18-lite-single.js 并通过 UCI 协议通信。
     · report.js：可选的成绩上报脚本（reportScore 上报胜场）。
   【页面接入、区块索引与维护补充】
-    · 共享资源：head 加载 site-config.js?v=3、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=19；
-      成绩依赖 report.js?v=4 的 reportScore()；末尾 defer site-shell.js?v=17 提供全站外壳。
+    · 共享资源：head 加载 site-config.js?v=4、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=20；
+      成绩依赖 report.js?v=4 的 reportScore()；末尾 defer site-shell.js?v=18 提供全站外壳。
       Stockfish 是第三方开源国际象棋引擎，仅在选用 Stockfish AI 时由 initStockfish() 用 Web Worker（在后台线程运行脚本的浏览器接口）
       加载本地 stockfish/stockfish-18-lite-single.js，并用 UCI（Universal Chess Interface，引擎文本命令协议）通信；该引擎目录不在本次修改范围。
     · 主要 DOM：#board 由 draw() 清空并重建 64 个 .cell（data-x 为行、data-y 为列）；#info 是回合/状态提示；#stats 是统计面板；
@@ -49,7 +49,7 @@
 ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <link rel="icon" type="image/png" href="../icon.png">
@@ -171,7 +171,7 @@ body.dark-mode .cell{color:#1E1929;}
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 <body>
 <!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（由 site-shell.js 增强）；原注释之后紧跟的单行内联主题脚本读取 localStorage["theme"]（浏览器按域名的本地键值存储），值为 dark 时给 body 加 dark-mode，尽早切换深色避免先亮后暗。该单行脚本无自定义函数，故在上方说明用途。 -->
@@ -328,19 +328,25 @@ function setMode(m){
     // 切模式先撤销旧 AI 的待执行定时器/异步引擎应答；否则普通 AI 的旧回调会落到刚选的职业/Stockfish 新局里。
     cancelAITimer();
     mode=m;
-    if(m=="normal") document.getElementById("info").innerHTML="普通AI模式";
-    else if(m=="stockfish"){
-        document.getElementById("info").innerHTML="Stockfish AI模式";
+    if(m=="stockfish"){
         initStockfish();
         aiFirst=false;
         // 旧实现只改全局值不改按钮，用户会看到“AI先手：开启”却实际关闭；这里只同步可见文案。
         let aiFirstBtn=document.querySelector('button[onclick="toggleAIFirst(this)"]');
         if(aiFirstBtn) aiFirstBtn.innerHTML="AI先手：关闭";
-    } else document.getElementById("info").innerHTML="双人模式";
+    }
     updateStatsDisplay();
-    if(isAITurn()){
-        if(mode==="normal") document.getElementById("info").innerHTML="🤖 普通AI思考中...";
-        scheduleAIMove(500);
+    /* 2026-12-26 过渡：模式 / Worker / 先手设置 / 统计都已同步就位；棋盘与 #info 淡出到最暗时，
+     * 由 flushChessBoardChange() 读全局 mode 写模式文案（普通 AI 回合补“思考中”）并按原 500ms
+     * 延时安排 AI。快速连点由公共 swap 的 token 只保留最后一次；若期间点过“重新开始”，
+     * pendingChessReset 会让最后这次回调先清盘，再按最新模式安排，不会漏掉重开。 */
+    let T=window.MMTransition;
+    let boardEl=document.getElementById("board"), infoEl=document.getElementById("info");
+    if(T && typeof T.swap==="function" && boardEl && infoEl){
+        T.swap(boardEl, flushChessBoardChange);
+        T.swap(infoEl, function(){});
+    } else {
+        showChessModeView();   // 降级 / 减弱动效：同步更新提示并安排 AI，和原来一样
     }
 }
 // initStockfish()：创建 Stockfish Worker，先发 UCI 指令建立引擎通信；onerror 记录加载/运行错误
@@ -399,12 +405,68 @@ function scheduleAIMove(delay){
 // ===== 核心 =====
 // restart()：重置棋盘与全部对局状态，重新开局；若开启 AI 先手且不是双人模式，
 //            则让 AI 白方延迟 500ms 走出第一步
+/* ============================================================================
+ * 2026-12-26 新增：页面内过渡（模式切换 / AI先手 / 重新开始）
+ * 全站公共 window.MMTransition.swap 负责“淡出 → 执行回调 → 淡入”：
+ *   · 淡出时给容器加公共 .mm-fade-out（只动 opacity，同时 pointer-events:none，旧棋盘在
+ *     清盘前已经点不动）；淡到最暗时才执行回调（这里才真正清盘/切换提示并安排 AI），随后
+ *     公共 .mm-fade-in 播 mmFadeIn 淡入。
+ *   · 棋盘（#board）与状态区（#info）一起过渡：#info 的 swap 回调留空，只负责淡出再淡入，
+ *     新文案由棋盘回调同步写入。
+ *   · 快速连点：公共 swap 对同一容器只保留最后一次回调。为了不丢“重新开始”，本页用
+ *     pendingChessReset 记录清盘意图：restart() 同步取消旧 AI 并把它置 true；不管最后运行的
+ *     是 restart 还是 setMode 的回调，flushChessBoardChange() 看到它就一定先清盘一次，
+ *     否则才只做模式提示/安排 AI。
+ *   · 降级：没有 MMTransition（脚本被拦/老浏览器）或系统开了 prefers-reduced-motion: reduce 时，
+ *     公共 swap 直接同步执行回调，等同于原先的瞬时切换。
+ * ========================================================================== */
+/* 是否有一次“重新开始”正等着在淡出结束时清盘（restart 置 true；flush 成功后清掉）。 */
+let pendingChessReset = false;
+/* 显示当前模式文案；若此刻正轮到 AI，按原有 500ms 延时安排它走子（模式切换专用，重开由 resetChessBoard 负责）。 */
+function showChessModeView(){
+    let info=document.getElementById("info");
+    if(mode=="normal") info.innerHTML="普通AI模式";
+    else if(mode=="stockfish") info.innerHTML="Stockfish AI模式";
+    else info.innerHTML="双人模式";
+    if(isAITurn()){
+        if(mode==="normal") info.innerHTML="🤖 普通AI思考中...";
+        scheduleAIMove(500);
+    }
+}
+/* 棋盘淡出到最暗时统一提交：有挂起的重开就先清盘（resetChessBoard 会按最新 mode/aiFirst 写文案并安排 AI），
+ * 否则只是模式切换，调用 showChessModeView()。 */
+function flushChessBoardChange(){
+    if(pendingChessReset){
+        pendingChessReset = false;
+        resetChessBoard();
+        return;
+    }
+    showChessModeView();
+}
+/* 重开入口（按钮 / AI先手 / 初始加载都走这里）：先同步取消旧 AI（并作废旧 Stockfish 应答），
+ * 再让棋盘与状态区淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步清盘。 */
+function restart(){
+    cancelAITimer();
+    pendingChessReset = true;
+    let T=window.MMTransition;
+    let boardEl=document.getElementById("board"), infoEl=document.getElementById("info");
+    if(!T || typeof T.swap!=="function" || !boardEl || !infoEl){
+        pendingChessReset = false;
+        resetChessBoard();
+        return;
+    }
+    // 先登记棋盘回调、再登记状态区回调；两个 swap 默认 150ms 后先后到点，此时棋盘已重绘并写好新提示。
+    T.swap(boardEl, flushChessBoardChange);
+    T.swap(infoEl, function(){});
+}
 /**
- * 重置全部对局状态并开始新一局（必要时安排 AI 先手首步）。
+ * 真正清盘：重置全部对局状态并开始新一局（必要时安排 AI 先手首步）。由 flushChessBoardChange()
+ * 在淡出到最暗时调用，或无公共过渡时由 restart() 直接调用。
  * 无参数。@returns {undefined} 无返回值。副作用：board 用 JSON.parse(JSON.stringify(startBoard)) 深拷贝回初始阵容；turn="white"、selected=null、gameEnd=false；moved 六个王/车标志全复位；positionHistory 清空、halfMoveClock=0、moveCount=0；lastFrom/lastTo/inCheckKingPos 清空；animating/animFrom/animTo/animPiece/animCaptured 复位；#info 写“白方回合”；draw() 重绘；updateStatsDisplay() 刷新统计。
  * 修复：先 cancelAITimer() 清除上一局待执行定时器/旧 Stockfish 应答与旧 Worker，再重置棋盘。若 aiFirst 且 mode!=="player"，把 #info 改为 AI 先手思考中并由 scheduleAIMove(500) 统一调度；旧 AI 不会在新局替人类落子。
  */
-function restart(){
+function resetChessBoard(){
+pendingChessReset = false;
 cancelAITimer(); // 重开时旧 AI 的 500ms 定时任务、旧 Stockfish 计算都必须作废，后续只按本局新状态安排
 board=JSON.parse(JSON.stringify(startBoard));turn="white";selected=null;gameEnd=false;
 moved={whiteKing:false,blackKing:false,whiteLeftRook:false,whiteRightRook:false,blackLeftRook:false,blackRightRook:false};
@@ -844,7 +906,7 @@ function stockfishMove(){
 // 页面主脚本加载完成即开始第一局：restart() 重置棋盘/状态、执行 draw() 并刷新统计；若默认双人模式且未开启 AI 先手则等待玩家点击。
 restart();
 </script>
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
-<script src="/site-shell.js?v=17" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=18，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 </html>

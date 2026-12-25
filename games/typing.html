@@ -14,8 +14,8 @@
   视觉特性：
       - 支持深色模式：读取 localStorage 的 theme，为 dark 时给 body 加 dark-mode 类。
   页面接入与维护补充：
-      · 共享资源：head 加载 site-config.js?v=3、gate.js?v=6，页面尾部加载 site-shell.js?v=17；
-        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=19，成绩依赖 report.js?v=4。
+      · 共享资源：head 加载 site-config.js?v=4、gate.js?v=6，页面尾部加载 site-shell.js?v=18；
+        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=20，成绩依赖 report.js?v=4。
       · 主要 DOM：目标文字 #text、输入框 textarea#input、结果行 #result；「开始测试」按钮在 onclick 中调用 startTest()。
       · 数据：目标 words 写死在脚本里，startTime/finished 只在内存中，本页没有最高分或本地成绩记录。
         完成时 reportScore("typing", speed) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜。
@@ -25,7 +25,7 @@
 -->
 
 <head>
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -181,7 +181,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 
 <body>
@@ -214,6 +214,10 @@ if(localStorage.getItem("theme") === "dark"){
 
 <h1>⌨️ 打字测试</h1>
 
+<!-- 过渡容器 #stage：包住题面、输入框、开始按钮与结果；开始/完成/再来一次时整块淡出→更新→淡入。
+     输入框节点本身不重建，淡入回调里重新聚焦，键盘焦点和输入判定都保持不变。 -->
+<div id="stage">
+
 <!-- 显示玩家需要照着输入的目标文字 -->
 <p id="text">
 
@@ -235,6 +239,8 @@ if(localStorage.getItem("theme") === "dark"){
 
 <!-- 显示最终速度结果的地方 -->
 <p id="result"></p>
+
+</div>
 
 </div>
 
@@ -270,6 +276,15 @@ function startTest(){
 
     let input = document.getElementById("input");
 
+    let stage = document.getElementById("stage");
+
+/**
+ * 真正开启新的一轮：清空输入框/结果、聚焦并记录开始时刻，再安装本轮的输入判定。
+ * 有过渡时它在旧测试区淡出后的回调里执行（计时从新题面开始淡入时起算）；无过渡或减弱动效时立即执行。
+ * @returns {undefined} 无返回值。
+ */
+function beginRound(){
+
     input.value = "";
     finished = false;
     document.getElementById("result").textContent = "";
@@ -280,7 +295,7 @@ function startTest(){
     startTime = Date.now();
 
 /**
- * startTest() 内部的完成判定闭包：共享外层 input、words、startTime 与 finished。
+ * beginRound() 内部的完成判定闭包：共享外层 input、words、startTime 与 finished。
  * 无显式参数（作为 compositionend 回调时传入的事件会被忽略）。@returns {undefined}。
  * 守卫：尚未开始、本次已完成或输入与目标不逐字符相等时直接返回；只有首次完全一致才置 finished=true，写 #result 并调用 reportScore("typing", speed)，所以同一轮最多上报一次。
  * 计时：至少按 0.001 秒计算，避免立即完成/系统时钟回拨导致除零或负数；速度取整为 floor(words.length / 秒数 * 60) 字符/分钟，包含标点。
@@ -295,9 +310,28 @@ function startTest(){
         let time = Math.max((Date.now() - startTime) / 1000, 0.001);
         let speed = Math.floor(words.length / time * 60);
 
-        document.getElementById("result").textContent =
-            "🎉 完成！速度：" + speed + " 字/分钟";
+        let message = "🎉 完成！速度：" + speed + " 字/分钟";
+        // 成绩与完成锁保持同步：只把“把结果写到界面”这一步交给过渡，不会重复计分或改写速度。
         reportScore("typing", speed);
+        showResult(message);
+    }
+
+    /**
+     * 结果出现：淡出当前测试区（按钮+空结果），在回调里写 #result，再整块淡入。
+     * 快速重复触发时 MMTransition 只执行最后一次回调；淡出也不重建输入框，焦点仍留在 textarea。
+     * 无 MMTransition 或 prefers-reduced-motion: reduce 时由 swap/降级分支立即写入结果。
+     * @param {string} message 已按原口径算好的完成文案。
+     * @returns {undefined}
+     */
+    function showResult(message){
+        let result = document.getElementById("result");
+        if (window.MMTransition) {
+            window.MMTransition.swap(stage, function(){
+                result.textContent = message;
+            });
+        } else {
+            result.textContent = message;
+        }
     }
 
     // 中文输入法组合期间不判完成（拼音上屏过程中的中间态会触发 input）
@@ -314,9 +348,21 @@ function startTest(){
     input.addEventListener("compositionend", check);
 }
 
+// 「开始测试」也充当完成后的「再来一次」：先停掉旧一轮的判定，免得在淡出的 150ms 内旧 oninput 又触发完成上报；
+// 再让 #stage 淡出→清空/聚焦/重新计时→淡入。减弱动效时 swap 同步执行，没有过渡脚本时直接 beginRound()。
+input.oninput = null;
+finished = true;
+if (window.MMTransition) {
+    window.MMTransition.swap(stage, beginRound);
+} else {
+    beginRound();
+}
+
+}
+
 </script>
 
-<script src="/site-shell.js?v=17" defer></script>
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 
 </html>

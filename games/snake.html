@@ -20,8 +20,8 @@
       - 深色模式：读取 localStorage 的 theme，为 dark 时给 body 加 dark-mode 类；
       - 蛇头用 outline 高亮、蛇尾用稍深色区分，食物为圆形红点。
   页面接入与维护补充：
-      · 共享资源：head 加载 site-config.js?v=3、gate.js?v=6，尾部加载 site-shell.js?v=17；
-        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=19。成绩脚本 report.js?v=4 提供 reportScore()，
+      · 共享资源：head 加载 site-config.js?v=4、gate.js?v=6，尾部加载 site-shell.js?v=18；
+        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=20。成绩脚本 report.js?v=4 提供 reportScore()，
         纯规则 arcade-rules.js?v=1 提供全局 ArcadeRules（mergeRow/canMove2048/enqueueDirection/stepSnake/spawnFood 中的本页会用到的部分）。
       · 主要 DOM：棋盘 #game（由 buildBoard() 一次性建 400 个 .cell，update() 只改 class）、当前分数 #score、最高分 #stats；
         按钮通过内联 onclick 调用 changeDir(方向)、restart() 与 resetStats()。
@@ -34,7 +34,7 @@
 -->
 
 <head>
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -264,7 +264,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 
 <body>
@@ -398,6 +398,8 @@ function resetStats() {
         saveHighScore(0);
         updateStatsDisplay();
         alert('最高分已重置！');
+        // confirm/alert 是浏览器原生弹窗；关闭提示后再让统计条淡入一次，反馈已清零的最高分。
+        if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('stats'));
     }
 }
 
@@ -418,6 +420,9 @@ function startGame(){
     update();
     updateStatsDisplay();
     timer = setInterval(move, SPEED);
+    // 重开（包括撞墙/撞身后的自动开新局）只让棋盘容器柔和淡入一次；不重建格子、不逐格加动画，也不影响 250ms 计时。
+    // 无 MMTransition 直接跳过，减弱动效时 fadeIn 不加类。原生游戏结束 alert 无法定制过渡，等玩家确认后才走到这里。
+    if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById("game"));
 }
 
 // ----- 绘制画面（2026-12-23：格子 DOM 只创建一次，之后只切 class，避免每 tick 重建 400 个节点） -----
@@ -470,12 +475,16 @@ function move(){
     let res = ArcadeRules.stepSnake(snake, direction, food, 20);
     if(res.status === "dead"){ gameOver(); return; }
     snake = res.snake;
+    let ateThisTick = false;
     if(res.ate){
         score++;
+        ateThisTick = true;
         createFood();
         if(gameEnded) return;   // 填满棋盘时 createFood 已触发结算
     }
     update();
+    // 只在真正吃到食物的这一 tick 让分数淡入；普通移动/每 250ms 的刷新不添加动画，不影响方向缓冲与触控。
+    if (ateThisTick && window.MMTransition) window.MMTransition.fadeIn(document.getElementById("score"));
 }
 
 // ----- 生成食物（只在空格里生成；棋盘填满即通关） -----
@@ -572,8 +581,8 @@ startGame();
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
-<script src="/site-shell.js?v=17" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=18（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 
 </html>

@@ -9,7 +9,7 @@
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=17" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=18" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -636,11 +636,15 @@
       // 3) 从 DOM 移除 backdrop、恢复打开前的 body 内联 overflow、window.scrollTo 回 savedY；
       // 4) 焦点还原：之前有焦点元素、不是 body、具有 focus 方法且仍在文档里，就尝试聚焦它；否则对当前元素 blur，
       //    避免焦点留在已移除的弹窗节点/落到不确定的位置。focus 异常被内层 try/catch 吞掉，清理流程不中断。
+      var closing = false;   // 过渡关闭期间防重复：只有真正开始关闭的那一次执行清理，连点“确定”不会重入。
       function close() {
+        if (closing) return;
+        closing = true;
+        // 以下状态清理全部同步完成，绝不等待淡出动画：键盘监听、已读记录、滚动锁、滚动位置、焦点都立即恢复，
+        // 这是公告弹窗“焦点陷阱/滚动锁/只能点确定关闭”回归不受动画影响的保证。
         document.removeEventListener("keydown", onKeydown, true);
         annModalAckMemory[id] = true;
         try { localStorage.setItem("mm_ann_modal_ack_" + id, "1"); } catch (e) {}
-        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
         document.body.style.overflow = previousOverflow;
         window.scrollTo(0, savedY);
         if (previousFocus && previousFocus !== document.body && previousFocus.focus && document.documentElement.contains(previousFocus)) {
@@ -648,6 +652,10 @@
         } else if (document.activeElement && document.activeElement.blur) {
           try { document.activeElement.blur(); } catch (e) {}
         }
+        // 2026-12-26 过渡：遮罩+弹窗一起 180ms 淡出（.mm-ann-leaving 见 site-system.css）；立即 pointer-events:none
+        // 不挡页面，也不拖慢清理。减弱动效下由 CSS 媒体查询关闭过渡，此处仍会在 190ms 后移除节点（期间已可操作）。
+        if (backdrop.classList) backdrop.classList.add("mm-ann-leaving");
+        setTimeout(function () { if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop); }, 190);
       }
       // 只有“确定”按钮的 click 被绑定到 close()：它是唯一关闭入口，也是唯一写 ack 的入口。
       ok.addEventListener("click", close);
@@ -746,7 +754,18 @@
     // localStorage["mm_ann_closed_" + annId] = "1"，下次 show() 读到就跳过公告栏；try/catch 忽略存储失败。
     // 它不写弹窗的 ack 键、不发请求、不删除 DOM（只 hidden）；它不关闭弹窗，反过来弹窗确定也不改这个 closed 键。
     var close = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-close", "aria-label": "关闭公告", title: "关闭公告", html: ICON_CLOSE });
-    close.addEventListener("click", function () { bar.hidden = true; try { localStorage.setItem(key, "1"); } catch (e) {} });
+    close.addEventListener("click", function () {
+      // 2026-12-26 过渡：公告栏先 180ms 淡出收起，再设 hidden；立即写 closed 记录并加 pointer-events:none，
+      // 避免连点/重复触发。减少动效时 CSS 把过渡压到瞬时，仍按同样时序收起，不会残留可见的透明条。
+      if (bar.classList && bar.classList.contains("mm-fade-out")) return;
+      try { localStorage.setItem(key, "1"); } catch (e) {}
+      if (bar.classList && window.MMTransition && !window.MMTransition.reduced()) {
+        bar.classList.add("mm-fade-out");
+        setTimeout(function () { bar.hidden = true; bar.classList.remove("mm-fade-out"); }, 170);
+      } else {
+        bar.hidden = true;
+      }
+    });
     var actions = el("div", { class: "mm-announcement-actions" });
     actions.appendChild(pause); actions.appendChild(close);
     bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(viewport); bar.appendChild(actions);

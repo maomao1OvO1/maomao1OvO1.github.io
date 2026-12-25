@@ -72,8 +72,8 @@
 -->
 <html lang="zh-CN">
 <head>
-<!-- 区块：文档头部（绑定站点配置脚本 /site-config.js?v=3：这是全站公共配置，不是游戏逻辑，先于样式加载；?v=3 是缓存版本号不动） -->
-<script src="/site-config.js?v=3"></script>
+<!-- 区块：文档头部（绑定站点配置脚本 /site-config.js?v=4：这是全站公共配置，不是游戏逻辑，先于样式加载；?v=3 是缓存版本号不动） -->
+<script src="/site-config.js?v=4"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#070a12">
@@ -83,7 +83,7 @@
        build.js 会按同样的顺序把这四个文件内联进一个 style，并剔除这里的四条 link；不要把 link 的 href 写法改成别的路径/引号，
        也不要重排，否则构建过滤不到会重复引用或打乱层叠。四条 link 都没有 ?v= 缓存参数，发布时按站点流程处理，不要手加数字。 -->
   <!-- 区块：站点公共资源与性能提示（preconnect / dns-prefetch 是给 gstatic、Firestore、ipwho.is 的提前建连提示，属于全站设施，不归游戏逻辑管）。
-       下面两条全站样式表按 /responsive.css?v=3（全站响应式补丁）→ /site-system.css?v=19（全站系统组件与返回主站按钮）的顺序加载；
+       下面两条全站样式表按 /responsive.css?v=3（全站响应式补丁）→ /site-system.css?v=20（全站系统组件与返回主站按钮）的顺序加载；
        build.js 会把这两条 link 和 description 元信息一起搬到游戏内联 style 之后，以保持与线上旧产物一致的层叠顺序，所以这里的位置看似在样式前、产物里其实在后，勿随意挪动或改版本数字。 -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
@@ -1513,7 +1513,7 @@ body.boot #canvasWrap, body.boot #tip, body.boot #rotHint{ visibility:hidden !im
 .support-line:active{ color:#ffd76a !important; }
 </style>
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 <meta name="description" content="共鸣之塔 —— 毛毛的网站">
 </head>
 <!-- 区块：body 初始状态（class="boot"；04-pixel.css 的 body.boot 规则先把底层 #top/#waveInfo/#tutBar/#canvasWrap/#tip/#rotHint 设为 visibility:hidden，
@@ -2242,7 +2242,9 @@ var buffChoiceOpen = false;
 // 无参数、无返回值；把 #buffOv 加回 hidden、隐藏跳过按钮并关闭禁卡模式；改 DOM class 与 buffChoiceOpen。
 // 只关闭弹层与选卡状态，不负责重置 running/paused（由各调用流程自行恢复）。
 function closeBuffPanel(){
-  document.getElementById('buffOv').classList.add('hidden');
+  /* 2026-12-26：复用弹层改走 tdOvHide（淡出 150ms 后再 hidden）；调用方紧接着改的 running/paused
+   * 等状态照旧同步生效，不等动画。 */
+  tdOvHide(document.getElementById('buffOv'));
   setSkipBtnVisible(false);
   banMode = false;
 }
@@ -2758,7 +2760,7 @@ function showSkillHelp(brief){
     running = true; paused = false; last = 0;
   });
   el.appendChild(close);
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：技能说明（复用弹层）出现时播公共淡入
 }
 /* ===== v8.18 天气说明面板 =====
    毛毛：「天气也没有介绍啊，而且我都不知道天气有什么用」→ 原来 HUD 只有一个图标 + title。
@@ -2847,7 +2849,7 @@ function showWeatherHelp(brief){
     running = true; paused = false; last = 0;
   });
   el.appendChild(close);
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：天气说明（复用弹层）出现时播公共淡入
 }
 /* 选择模式下点战场：找最近的敌人 / 对应的塔 */
 // @param {number} px/py 点击的逻辑像素坐标；@param {number} [maxPx] 初始命中窗口半径（像素，默认 46）。
@@ -3227,7 +3229,7 @@ function renderTalents(){
 function openTalents(){
   setSkipBtnVisible(false);           /* v8.12：天赋面板不算选卡状态 */
   renderTalents();
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');                 /* 2026-12-26：淡入 */
 }
 /* ===== v8.4 关卡开幕提示 =====
    毛毛要求：每关开始前把「这一关比上一关多出来的东西」讲清楚（新敌人/新机制）。
@@ -3377,7 +3379,7 @@ function showEndlessIntro(){
     + '❤ 基地血上限每 10 波 +5（封顶 50），每 5 波回 2 血。</div>';
   document.getElementById('introBody').innerHTML = h;
   running = false; paused = true;
-  document.getElementById('introOv').classList.remove('hidden');
+  tdOvShow('introOv');                /* 2026-12-26：无尽开幕提示淡入 */
 }
 /* 波间商店的商品池：base 价（实际售价随波次上涨由 shopPrice 计算），apply 是购买效果函数 */
 /* SHOP_POOL 字段：name 展示名；desc 说明；cost 基础价格（金币，shopPrice 按当前波次加价）；apply 是购买时
@@ -3497,7 +3499,7 @@ function openShop(){
   // 匿名 every 回调：只要发现一件未售罄商品就返回 false，表示仍需保留库存；空库存/全售罄时才整轮补货。
   if (!shopStock.length || shopStock.every(function(i2){ return i2.sold; })) rollShop();
   renderShop();
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');                 /* 2026-12-26：商店（复用 #buffOv）淡入 */
 }
 /* 无尽契约池（v8.0）：每 5 波三选一，用「敌方变强」换「自己收益变高」的取舍选项 */
 /* PACT_POOL 字段：name 契约名、desc 展示说明、apply 是选中后立即执行的无参回调（无返回值，副作用是累积
@@ -4071,7 +4073,7 @@ function showPactChoices(){
     });
     el.appendChild(btn);
   });
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：无尽契约（复用 #buffOv）出现淡入
 }
 /* 只刷新强化卡面板的顶部文案与按钮高亮，不重抽卡（切详略/进出禁卡模式时调用）*/
 // 无参数、无返回值。副作用：lastPanel='buff'；读 #buffTitle/#buffSub/#banBtn，改标题（禁卡模式 vs 选择强化）、
@@ -4189,7 +4191,7 @@ function showBuffChoices(excludeIds, reuse){
   });
   toolRow.appendChild(rerollBtn); toolRow.appendChild(banBtn); toolRow.appendChild(shopBtn);
   el.appendChild(toolRow);
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：强化卡三选一出现/换一批重播公共淡入
 }
 /* ===== v8.21 共鸣裂隙（无尽专属）=====
    原方案是「裂隙格无法触发共鸣」，但那等于惩罚玩家精心布局，太硬。
@@ -7002,14 +7004,14 @@ function showVerInfo(){
       + '</div>';
   }
   document.getElementById('verBody').innerHTML = h;
-  document.getElementById('verOv').classList.remove('hidden');
+  tdOvShow('verOv');   // 2026-12-26：版本信息层淡入
   try { SFX.click(); } catch (e) {}
 }
 /* 关闭版本信息弹层 */
 /* hideVerInfo：给 #verOv 加回 hidden 类隐藏弹层，并尝试 SFX.click()。无参数、@returns {undefined}；
  * 不清空 #verBody 内容（下次打开会重写）；仅显示层操作，不改游戏进度。 */
 function hideVerInfo(){
-  document.getElementById('verOv').classList.add('hidden');
+  tdOvHide('verOv');   // 2026-12-26：版本信息层淡出后再隐藏
   try { SFX.click(); } catch (e) {}
 }
 /* 版本信息弹层的开关切换（顶部版本号按钮点击时调用）*/
@@ -7018,7 +7020,8 @@ function hideVerInfo(){
  * 兼容该元素暂不存在时走 showVerInfo（后者需要 #verOv/#verBody 存在）。 */
 function toggleVerInfo(){
   var el = document.getElementById('verOv');
-  if (el && !el.classList.contains('hidden')) hideVerInfo(); else showVerInfo();
+  /* 2026-12-26：正在淡出（mm-fade-out）也算“已关”，这时的第二次点击重新淡入而不是再次隐藏。 */
+  if (el && !el.classList.contains('hidden') && !el.classList.contains('mm-fade-out')) hideVerInfo(); else showVerInfo();
 }
 /* 刷新 HUD：护盾、技能栏、左侧信息栏、天气框、金币/血量/波次等全部顶部状态（每帧调用）*/
 /* updateHud：刷新屏幕上的 HUD 展示（不是战斗结算）。无参数、@returns {undefined}。
@@ -8291,7 +8294,7 @@ function showSet(from){
   setMsg('--');
   hideAll();   // 先收起全部面板（含 setOv），下面再单独放出设置面板
   var el = document.getElementById('setOv');
-  if (el) el.classList.remove('hidden');
+  if (el) tdOvShow(el);   /* 2026-12-26：设置层出现时淡入 */
 }
 /* 关闭设置面板；从暂停进来的则恢复暂停面板，否则回到首页 */
 /* 收起设置面板并按打开来源返回。
@@ -8301,15 +8304,15 @@ function showSet(from){
  *   战场是否运行。若暂停期间用户已改了设置，原 paused 状态仍保持冻结。 */
 function hideSet(){
   var el = document.getElementById('setOv');
-  if (el) el.classList.add('hidden');
+  if (el) tdOvHide(el);   /* 2026-12-26：设置层淡出；下面同步把要返回的层显示出来并淡入 */
   if (setFrom === 'pause'){
     // 从暂停进来的：保持暂停不动，只把暂停面板放回来
     paused = true;
     var p = document.getElementById('pauseOv');
-    if (p) p.classList.remove('hidden');
+    if (p) tdOvShow(p);
   } else {
     var s = document.getElementById('startOv');
-    if (s) s.classList.remove('hidden');
+    if (s) tdOvShow(s);
   }
   SFX.click();
 }
@@ -8930,6 +8933,51 @@ function saveShareText(txt){
   } catch (e) {}
   return false;
 }
+/* ============================================================================
+ * 弹层显隐过渡助手（2026-12-26 新增）：tdOvShow / tdOvHide
+ * 背景：本游戏的 .ov 全屏层（首页/选关/暂停/结算/强化卡/设置/图鉴等）原来只用
+ *   classList.add/remove('hidden') 瞬时显示或消失。现在统一经这两个小助手：
+ *   · 出现：先移除 hidden，再调用公共 window.MMTransition.fadeIn(el)（加 .mm-fade-in →
+ *     播全站 mmFadeIn 0.24s，只动 opacity；减弱动效时不播）。
+ *   · 关闭：业务状态照旧由调用方先同步改完，再调 tdOvHide；公共 fadeOut 给层加
+ *     .mm-fade-out（opacity 180ms 淡出，同时 pointer-events:none 让旧层立刻不挡点击），
+ *     150ms 后回调里才真正加 hidden 并清掉过渡类。
+ * 快速重复点击：tdOvSeq 是全局流水号，每次显/隐都把它记在元素 _tdOvToken 上；淡出
+ *   计时器到点时若发现元素已经被重新显示（token 变了）就不加 hidden，避免把新打开的面板藏掉。
+ *   同时显隐都会调用公共 helper，让公共内部的 token 自增、旧定时器自动作废。
+ * 降级：没有 MMTransition（离线单文件 / 脚本被拦）时直接切 hidden，功能与原来完全一样。
+ * 注意：这里只改 .ov 的显隐时机，不改 running/paused/buffChoiceOpen 等任何业务状态；
+ *   调用仍按原顺序同步执行。延迟只有最多 150ms，且淡出中的层已经不可点。
+ * ========================================================================== */
+var tdOvSeq = 0;
+/* 显示一个 .ov 弹层并播公共淡入；不存在就忽略。 */
+function tdOvShow(el){
+  if (typeof el === 'string') el = document.getElementById(el);
+  if (!el) return;
+  tdOvSeq++;
+  el._tdOvToken = tdOvSeq;            // 让还没到点的关闭回调作废
+  el.classList.remove('hidden');
+  var T = window.MMTransition;
+  if (T && typeof T.fadeIn === 'function'){
+    try { T.fadeIn(el); } catch (e) { /* 过渡失败不影响显示 */ }
+  }
+}
+/* 淡出后再真正隐藏 .ov；after 可选，只在这次隐藏确实生效时调用。 */
+function tdOvHide(el, after){
+  if (typeof el === 'string') el = document.getElementById(el);
+  if (!el){ if (typeof after === 'function') after(); return; }
+  var myToken = ++tdOvSeq;
+  el._tdOvToken = myToken;
+  var finish = function(){
+    if (el._tdOvToken !== myToken) return;   // 已被重新打开/又发起新的过渡：过期回调丢弃
+    el.classList.add('hidden');
+    el.classList.remove('mm-fade-out');      // 下次显示要从干净状态开始淡入
+    if (typeof after === 'function') after();
+  };
+  var T = window.MMTransition;
+  if (!T || typeof T.fadeOut !== 'function' || el.classList.contains('hidden')){ finish(); return; }
+  try { T.fadeOut(el, finish); } catch (e) { finish(); }
+}
 /* 收起所有全屏弹层（含结算/暂停/设置/图鉴/开幕提示），并刷新首页战绩、清掉选卡状态 */
 /* 关闭下面清单里的弹层、复位菜单冻结与选卡状态，并刷新首页战绩。
  * @returns {void} 无返回值；改动全局 menuPause/banMode，更新多个 DOM class、首页内容、
@@ -8943,13 +8991,16 @@ function hideAll(){
   setSkipBtnVisible(false); banMode = false;   /* v8.13：隐藏弹层时顺手清掉「选卡/禁卡」状态，避免残留 */
   /* 遍历要收起的弹层 id：匿名回调按 id 查元素，存在就加 hidden 类；缺失的 id 跳过，
    * 不修改页面里未列入此表的其它层（如 buffOv）。 */
+  /* 2026-12-26：改用 tdOvHide —— 先淡出（旧层立即 pointer-events:none），150ms 后才 hidden；
+   * 调用方的业务状态（running/paused/menuPause 等）仍在这里同步处理，随后若打开新层，
+   * tdOvShow 会作废旧层的淡出回调，不会把新层误藏。 */
   ['startOv','overOv','pauseOv','clearOv','levelsOv','setOv','bookOv','helpOv','introOv','updOv','verOv'].forEach(function(id){
-    var el = document.getElementById(id); if (el) el.classList.add('hidden');
+    var el = document.getElementById(id); if (el) tdOvHide(el);
   });
   tutBarSync();          /* TUTORIAL_PATCH_V1：教学任务条随模式一起收起 / 放出 */
   var _rhh = document.getElementById('rotHint'); if (_rhh) _rhh.style.display = 'none';   /* v8.23：收起弹层时也收掉竖屏提示 */
   resize();              /* 重新按当前尺寸判定横竖屏（弹层开合会改变可用高度）*/
-  var tdo = document.getElementById('tutDoneOv'); if (tdo) tdo.classList.add('hidden');
+  var tdo = document.getElementById('tutDoneOv'); if (tdo) tdOvHide(tdo);
 }
 
 /* 【模块说明（补充）】
@@ -9250,7 +9301,7 @@ function checkUpdate(){
         + (j.date ? '<br>🗓 发布时间：' + j.date : '')
         + (j.size ? '<br>💾 安装包大小：' + j.size : '')
         + (j.note ? '<br>📝 更新内容：' + j.note : '');
-      document.getElementById('updOv').classList.remove('hidden');
+      tdOvShow('updOv');   // 2026-12-26：发现新版本时淡入
       SFX.upgrade();
     } else {
       showTip('✅ 已是最新版 v' + j.version);
@@ -9285,7 +9336,7 @@ function openSupport(){
  *   不写存储；它不负责清 pendingUpdate（取消按钮会清）。 */
 function doUpdateDownload(){
   var j = pendingUpdate;
-  document.getElementById('updOv').classList.add('hidden');
+  tdOvHide('updOv');   // 2026-12-26：更新层淡出；后续下载动作照旧同步执行
   if (!j || !j.url){ showTip('没有可用的下载地址'); return; }
   if (window.Android && Android.openUrl){ Android.openUrl(j.url); showTip('已交给浏览器下载…'); return; }
   try { window.open(j.url, '_blank'); showTip('已尝试在浏览器打开下载链接'); }
@@ -9735,9 +9786,10 @@ function bookShow(tab){
   if (tab) bookTab = tab;
   bookPausePrev = menuPause;                  /* 记录打开前的状态 */
   if (running) menuPause = true;              /* 战场在跑 → 冻结（首页打开时 running=false，不动状态） */
-  var so = document.getElementById('startOv'); if (so) so.classList.add('hidden');
+  /* 2026-12-26：首页淡出、图鉴淡入；menuPause 已在本函数开头同步冻结战场。 */
+  var so = document.getElementById('startOv'); if (so) tdOvHide(so);
   tutMarkBook();                                   /* v9.9：教学第 9 步判定「打开过图鉴」*/
-  var bv = document.getElementById('bookOv'); if (bv) bv.classList.remove('hidden');
+  var bv = document.getElementById('bookOv'); if (bv) tdOvShow(bv);
   bookRender();
   SFX.click();
 }
@@ -9746,8 +9798,9 @@ function bookShow(tab){
  * 播点击音。它不重置 running/paused，也不重新渲染图鉴；从首页打开时只是回首页，从游戏
  * 暂停菜单打开则恢复此前是否冻结。 */
 function bookHide(){
-  var bv = document.getElementById('bookOv'); if (bv) bv.classList.add('hidden');
-  var so = document.getElementById('startOv'); if (so) so.classList.remove('hidden');
+  /* 2026-12-26：图鉴淡出、首页淡入；menuPause 照旧在这里同步恢复。 */
+  var bv = document.getElementById('bookOv'); if (bv) tdOvHide(bv);
+  var so = document.getElementById('startOv'); if (so) tdOvShow(so);
   menuPause = bookPausePrev;                  /* 恢复成打开之前的状态 */
   SFX.click();
 }
@@ -9917,7 +9970,7 @@ function showLevels(){
     }
     wrap.appendChild(eb2);
   })();
-  document.getElementById('levelsOv').classList.remove('hidden');
+  tdOvShow('levelsOv');   // 2026-12-26：关卡地图构建完毕后再淡入（首帧就是完整节点）
 }
 /* ==== TUTORIAL_PATCH_V1 : 新手教学关（独立配置 + 5 步分步引导）====
    设计约束：
@@ -10121,7 +10174,7 @@ function tutorialClear(){
       + ((first && !pending) ? ' ｜ 教学奖励：下一关（第 1 关）金币 +50' : ' ｜ 教学奖励此前已发放，不重复给');
   }
   var ov = document.getElementById('tutDoneOv');
-  if (ov) ov.classList.remove('hidden');
+  if (ov) tdOvShow(ov);   // 2026-12-26：教学完成结算层淡入
   showBanner('🎓 教学完成');
   SFX.clear();
   SFX.tutOk();
@@ -10455,7 +10508,7 @@ function pauseGame(){
   hintBar(false);
   document.getElementById('pauseInfo').textContent = (endless ? '♾ 无尽模式' : (tutorial ? TUTORIAL.name : LEVELS[lvIndex].name))
     + ' · 第 ' + wave + (endless ? '' : ' / ' + WAVES_TOTAL) + ' 波 · 击杀 ' + kills;
-  document.getElementById('pauseOv').classList.remove('hidden');
+  tdOvShow('pauseOv');   // 2026-12-26：暂停层淡入（paused 已在本函数开头同步置 true）
   var esb = document.getElementById('endSaveBtn');
   if (esb) esb.style.display = endless ? 'block' : 'none';
   hideSel();
@@ -10522,7 +10575,7 @@ function levelClear(){
   /* v9.11：每日挑战标记**无条件清理**（无论本局是不是每日、不管有没有领过奖励） */
   isDaily = false; dailyWeatherLock = null;
   document.getElementById('clearInfo').textContent = LEVELS[lvIndex].name + ' 通关！击杀 ' + kills + ' · 建塔 ' + built;
-  document.getElementById('clearOv').classList.remove('hidden');
+  tdOvShow('clearOv');   // 2026-12-26：通关结算层淡入（running=false、进度保存均已同步完成）
   SFX.clear();
 }
 /* 首页「开始防御」入口：收起弹层并直接开第 1 关 */
@@ -10593,7 +10646,7 @@ function gameOver(){
     tbEl.style.display = endless ? 'inline-block' : 'none';
     tbEl.textContent = '🌟 传承天赋（星核 ' + starcore() + '）';
   }
-  document.getElementById('overOv').classList.remove('hidden');
+  tdOvShow('overOv');   // 2026-12-26：失败结算层淡入（running=false、星核/最高波次均已同步处理）
   hideSel();
   SFX.gameover();
 }
@@ -11055,8 +11108,9 @@ window.PXI = { render: render, pxify: pxify, colorOf: colorOf, SHAPES: SHAPES, M
   });
   /* 关卡/无尽开幕层「开始战斗」：只藏开幕层并恢复运行；last=0 让下一帧不拿旧时间差计算。 */
   on('introBtn', function(){                          /* v8.4 关卡开幕提示 → 开始战斗 */
-    document.getElementById('introOv').classList.add('hidden');
+    /* 2026-12-26：先同步恢复运行（不等动画），再让开幕层淡出；淡出中已 pointer-events:none。 */
     running = true; paused = false; last = 0;
+    tdOvHide(document.getElementById('introOv'));
   });
   /* HUD 暂停按钮：只有战场正在运行且尚未暂停时才调用 pauseGame，防止重复暂停/覆盖 BGM 音量。 */
   on('pauseBtn', function(){ if (running && !paused) pauseGame(); });
@@ -11155,11 +11209,11 @@ window.PXI = { render: render, pxify: pxify, colorOf: colorOf, SHAPES: SHAPES, M
   /* 通关面板「下一关」：存在下一关就直接开始它，否则回选关地图；不在这里额外解锁，解锁由 levelClear 做。 */
   on('nextBtn', function(){ if (lvIndex + 1 < LEVELS.length) startLevel(lvIndex + 1); else showLevels(); });
   /* 选关返回首页：先收起所有弹层，再单独显示 #startOv 并同步主按钮历史文案。 */
-  on('lvBackBtn', function(){ hideAll(); document.getElementById('startOv').classList.remove('hidden'); syncTutLabel(); });
+  on('lvBackBtn', function(){ hideAll(); tdOvShow('startOv'); syncTutLabel(); });   // 2026-12-26：回首页走淡入
   /* 首页「玩法帮助」：收起其它层后显示 #helpOv，并播放面板打开音效。 */
-  on('helpBtn', function(){ hideAll(); document.getElementById('helpOv').classList.remove('hidden'); SFX.panelOpen(); });
+  on('helpBtn', function(){ hideAll(); tdOvShow('helpOv'); SFX.panelOpen(); });   // 2026-12-26：玩法层淡入
   /* 帮助返回首页：收起帮助并显示 #startOv，播放面板关闭音效。 */
-  on('helpBackBtn', function(){ hideAll(); document.getElementById('startOv').classList.remove('hidden'); SFX.panelClose(); });
+  on('helpBackBtn', function(){ hideAll(); tdOvShow('startOv'); SFX.panelClose(); });   // 2026-12-26：回首页淡入
   /* 「选择关卡」按钮：重绘关卡地图并播放点击音；地图内容由 showLevels 按存档生成。 */
   on('levelsBtn', function(){ showLevels(); SFX.click(); });
   /* —— 设置面板 —— */
@@ -11168,7 +11222,7 @@ window.PXI = { render: render, pxify: pxify, colorOf: colorOf, SHAPES: SHAPES, M
   /* 更新层「下载」：doUpdateDownload 关层，有下载地址就交系统浏览器；否则只提示。 */
   on('updOkBtn', function(){ doUpdateDownload(); });
   /* 更新层「取消」：只收起弹层并清 pendingUpdate，不下载不安装。 */
-  on('updCancelBtn', function(){ document.getElementById('updOv').classList.add('hidden'); pendingUpdate = null; showTip('已取消'); });
+  on('updCancelBtn', function(){ tdOvHide('updOv'); pendingUpdate = null; showTip('已取消'); });   // 2026-12-26：更新层淡出
   /* 文字详略切换：toggleUiBrief 改 UI_BRIEF 并刷新显示，回调再把按钮文案同步为简易/详细。 */
   on('setBriefBtn', function(){               /* v8.14 全局文字详略 */
     toggleUiBrief();
@@ -11257,7 +11311,7 @@ window.PXI = { render: render, pxify: pxify, colorOf: colorOf, SHAPES: SHAPES, M
   /* 教学完成页「去第 1 关」：startLevel(0)，若有待发放教学金币会在这里一次性结算。 */
   on('tutGoBtn', function(){ startLevel(0); });                     /* 教学完成页：直接进第 1 关（在此结算 +50 奖励）*/
   /* 教学完成页回首页：hideAll 收起完成层，再显示 #startOv 并同步教学按钮文案清理。 */
-  on('tutHomeBtn', function(){ hideAll(); document.getElementById('startOv').classList.remove('hidden'); syncTutLabel(); });
+  on('tutHomeBtn', function(){ hideAll(); tdOvShow('startOv'); syncTutLabel(); });   // 2026-12-26：教学完成回首页淡入
   /* 初始化首页教学文案/任务条（任务条已退役），随后立刻读设置并应用画质/同步按钮。 */
   syncTutLabel(); tutBarSync();                                     /* 启动即同步首页文案与任务条状态 */
   /* —— 启动时读取 td_settings 并应用（音效静音 / 画质）—— */

@@ -18,7 +18,7 @@
    ========================================================================== */
 /* ----------------------------------------------------------------------------
    【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=3"></script>），必须早于主题、外壳和页面脚本执行。
+   （例如 <script src="/site-config.js?v=4"></script>），必须早于主题、外壳和页面脚本执行。
    【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
    window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
    window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
@@ -127,4 +127,15 @@ window.SITE_ANNOUNCEMENT = {
   // 共享设计系统 site-system.css 由每个页面的 <head> 静态引入（放在旧样式之后、页面布局之前）
   // 澄清：本文件实际不创建 <link>、不加载样式；旧文件头里“自动挂上 site-system.css”是历史说法，
   // 现在以页面静态引入为准。不要把这段说明当作遗漏而擅自新增注入逻辑。
+
+  // 全站界面过渡（2026-12-26）：所有页面都在 <head> 先加载本文件，所以由这里统一下发共享过渡脚本，
+  // 不必逐页加 <script>。它负责站内跳转的淡出拦截和 window.MMTransition 内容切换助手；
+  // 整页淡入由 site-system.css 的 mmPageIn 动画独立完成，即使本脚本加载失败也不影响页面可见可用。
+  // async=false 表示按插入顺序尽快执行、不阻塞 HTML 解析；动态注入失败（极旧浏览器/异常）静默忽略。
+  try {
+    var mmTransitionsScript = document.createElement("script");
+    mmTransitionsScript.src = "/js/mm-transitions.js?v=1";
+    mmTransitionsScript.async = false;
+    (document.head || document.documentElement).appendChild(mmTransitionsScript);
+  } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }
 })();

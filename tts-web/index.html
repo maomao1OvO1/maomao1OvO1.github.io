@@ -4,13 +4,13 @@
      不装 Termux、不连服务器、文字不出本机；模型首次下载约 170MB，之后走浏览器缓存/Service Worker 缓存，离线可用。
 样式模板：games/tts.html（声库实验室）同款黑紫风格 + 深色适配。
 【加载顺序（按文档出现顺序，改动时不能乱）】
-  1. head 里先 /site-config.js?v=3（全站配置）；Firebase 的 app/auth SDK、firebase-config.js?v=2、js/owner-welcome.js?v=1 都用 defer：
-     下载不阻塞解析，文档解析完再按出现顺序执行；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=19、owner-welcome.css?v=1 四份样式。
-  2. body 末尾：内联主题脚本 → 主内容 → 内联 Module 配置 → php2lex.js?v=22 → app.js?v=24 → 门禁遮罩/用户条 → 门禁内联脚本。
+  1. head 里先 /site-config.js?v=4（全站配置）；Firebase 的 app/auth SDK、firebase-config.js?v=2、js/owner-welcome.js?v=1 都用 defer：
+     下载不阻塞解析，文档解析完再按出现顺序执行；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=20、owner-welcome.css?v=1 四份样式。
+  2. body 末尾：内联主题脚本 → 主内容 → 内联 Module 配置 → php2lex.js?v=22 → app.js?v=25 → 门禁遮罩/用户条 → 门禁内联脚本。
      php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；
      门禁内联脚本要在 app.js 之后，才能把 window.__ttsGatePass 等约定交给 app.js 并读取它挂出的回调。
 【主要脚本关系】
-  - app.js?v=24：主线程 UI，绑定主卡片里的 #text、六个滑块、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=22')，注册 sw.js；
+  - app.js?v=25：主线程 UI，绑定主卡片里的 #text、六个滑块、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=22')，注册 sw.js；
     模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
   - tts-worker.js?v=22：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；
   - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（缓存名/VERSION 都在 sw.js 里维护）；
@@ -25,8 +25,8 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=3"></script>
-<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=3，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
+<script src="/site-config.js?v=4"></script>
+<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=4，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -100,7 +100,7 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 <link rel="stylesheet" href="/owner-welcome.css?v=1">
 </head>
 <body>
@@ -116,7 +116,7 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
 
 <h1>🎙️ 声库实验室 · 网页版</h1>
 
-<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=24 操作；下面每个带 id 的元素在 app.js 开头被缓存
+<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=25 操作；下面每个带 id 的元素在 app.js 开头被缓存
      （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）。
      改结构时保留这些 id；数据来源：模型下载/合成结果都来自本机 Worker，不来自远端接口。 -->
 <div class="box">
@@ -231,10 +231,10 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
   };
 </script>
 <!-- 区块：脚本加载顺序（不可调换）—— php2lex.js?v=22 先（暴露 PY_MAP 与 pyToLexiconLine，供 app.js 在保存读音纠正时调用），
-     app.js?v=24 后（主线程 UI，包在 IIFE 里，并挂 window.__ttsGatePass 等给后面的门禁内联脚本）。两者都是普通同步脚本；
+     app.js?v=25 后（主线程 UI，包在 IIFE 里，并挂 window.__ttsGatePass 等给后面的门禁内联脚本）。两者都是普通同步脚本；
      改文件内容要同步递增这里的 ?v= 与 sw.js 的 VERSION。 -->
 <script src="php2lex.js?v=22"></script>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 
 <!-- ============================================================================
      登录门禁（2026-09-15 新增）：网页版声库与毛毛的网站账号绑定。
@@ -296,6 +296,31 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
   var bar = document.getElementById("userBar");
   var emailEl = document.getElementById("userEmail");
 
+  /* 界面层过渡：只用公共 window.MMTransition 的 opacity 淡入淡出（没有助手就保持原来的瞬时显隐）。
+   * 每次调用时再取助手，兼容脚本晚到；视觉切换之前，门禁标志、遮罩可点性与状态条内容仍同步更新。 */
+  function revealLayer(el, display) {
+    if (!el) return;
+    // 从隐藏出现，或在淡出途中被重新显示，都重播淡入；助手会取消上一轮隐藏定时器，防旧回调把新界面藏掉。
+    var wasVisible = el.style.display !== "none" && !el.classList.contains("mm-fade-out");
+    el.style.display = display;
+    if (el === mask) {
+      // 重新显示门禁时立即恢复可读、可聚焦、可点；初始已显示时这里只同步属性，不重播动画。
+      mask.removeAttribute("aria-hidden");
+      try { mask.inert = false; } catch (e) {}
+    }
+    var T = window.MMTransition;
+    if (!wasVisible && T) T.fadeIn(el);
+  }
+  function dismissLayer(el, finish) {
+    if (!el || el.style.display === "none" || el.classList.contains("mm-fade-out")) return;
+    // 先从可访问性树/键盘/指针层撤下，再播放视觉淡出；收尾只负责改回 display:none，不碰业务状态。
+    el.setAttribute("aria-hidden", "true");
+    try { el.inert = true; } catch (e) {}
+    var T = window.MMTransition;
+    // 减弱动效时公共 fadeOut 会立即调用 finish；没有公共助手也直接收尾，不会依赖动画才能隐藏。
+    if (T) T.fadeOut(el, finish); else finish();
+  }
+
   /* 显示门禁遮罩并隐藏已登录状态条（未登录/拒绝/退出/初始化失败时的统一入口）。
    * @param {string} [text] 可选提示文字；只有是字符串时才写入 #gateMsg，不传则保留原有提示。
    * 无论 text 是什么，都先把 window.__ttsGateDecided 置 true，告诉 app.js「门禁已作出判定」——未登录时它会跳过模型预载，
@@ -303,8 +328,8 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
   function show(text) {
     /* 2026-09-15：把「门禁已作出判定」告诉 app.js —— 未登录时它会跳过 170 MB 模型预载 */
     window.__ttsGateDecided = true;
-    if (mask) mask.style.display = "flex";
-    if (bar) bar.style.display = "none";
+    revealLayer(mask, "flex");
+    dismissLayer(bar, function () { bar.style.display = "none"; });
     if (msg && typeof text === "string") msg.textContent = text;
   }
   /* 登录放行：把 __ttsGateDecided 与 __ttsGatePassed 都置 true，若 app.js 已挂出 window.__ttsGatePass 就调用它（启动 Worker/下载模型），
@@ -316,9 +341,14 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
     window.__ttsGateDecided = true;
     window.__ttsGatePassed = true;
     if (typeof window.__ttsGatePass === "function") window.__ttsGatePass();
-    if (mask) mask.style.display = "none";
-    if (bar) bar.style.display = "block";
+    // 遮罩从完全盖住切到放行时才给主卡片补一次淡入；重复的登录态回调不重播。
+    var wasCovered = mask && mask.style.display !== "none" && !mask.classList.contains("mm-fade-out");
+    // 放行标记和 Worker 回调已同步完成；遮罩先变为不可点/不可聚焦，再用淡出收尾，绝不延迟输入权限。
+    dismissLayer(mask, function () { mask.style.display = "none"; });
+    revealLayer(bar, "block");
     if (emailEl) emailEl.textContent = (user.email || user.displayName || "已登录");
+    var box = document.querySelector(".box");
+    if (wasCovered && box && window.MMTransition) window.MMTransition.fadeIn(box);
   }
 
   // 登录入口：与主站一致，用弹窗授权

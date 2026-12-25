@@ -409,14 +409,14 @@ function showVerInfo(){
       + '</div>';
   }
   document.getElementById('verBody').innerHTML = h;
-  document.getElementById('verOv').classList.remove('hidden');
+  tdOvShow('verOv');   // 2026-12-26：版本信息层淡入
   try { SFX.click(); } catch (e) {}
 }
 /* 关闭版本信息弹层 */
 /* hideVerInfo：给 #verOv 加回 hidden 类隐藏弹层，并尝试 SFX.click()。无参数、@returns {undefined}；
  * 不清空 #verBody 内容（下次打开会重写）；仅显示层操作，不改游戏进度。 */
 function hideVerInfo(){
-  document.getElementById('verOv').classList.add('hidden');
+  tdOvHide('verOv');   // 2026-12-26：版本信息层淡出后再隐藏
   try { SFX.click(); } catch (e) {}
 }
 /* 版本信息弹层的开关切换（顶部版本号按钮点击时调用）*/
@@ -425,7 +425,8 @@ function hideVerInfo(){
  * 兼容该元素暂不存在时走 showVerInfo（后者需要 #verOv/#verBody 存在）。 */
 function toggleVerInfo(){
   var el = document.getElementById('verOv');
-  if (el && !el.classList.contains('hidden')) hideVerInfo(); else showVerInfo();
+  /* 2026-12-26：正在淡出（mm-fade-out）也算“已关”，这时的第二次点击重新淡入而不是再次隐藏。 */
+  if (el && !el.classList.contains('hidden') && !el.classList.contains('mm-fade-out')) hideVerInfo(); else showVerInfo();
 }
 /* 刷新 HUD：护盾、技能栏、左侧信息栏、天气框、金币/血量/波次等全部顶部状态（每帧调用）*/
 /* updateHud：刷新屏幕上的 HUD 展示（不是战斗结算）。无参数、@returns {undefined}。

@@ -57,8 +57,9 @@
   });
   /* 关卡/无尽开幕层「开始战斗」：只藏开幕层并恢复运行；last=0 让下一帧不拿旧时间差计算。 */
   on('introBtn', function(){                          /* v8.4 关卡开幕提示 → 开始战斗 */
-    document.getElementById('introOv').classList.add('hidden');
+    /* 2026-12-26：先同步恢复运行（不等动画），再让开幕层淡出；淡出中已 pointer-events:none。 */
     running = true; paused = false; last = 0;
+    tdOvHide(document.getElementById('introOv'));
   });
   /* HUD 暂停按钮：只有战场正在运行且尚未暂停时才调用 pauseGame，防止重复暂停/覆盖 BGM 音量。 */
   on('pauseBtn', function(){ if (running && !paused) pauseGame(); });
@@ -157,11 +158,11 @@
   /* 通关面板「下一关」：存在下一关就直接开始它，否则回选关地图；不在这里额外解锁，解锁由 levelClear 做。 */
   on('nextBtn', function(){ if (lvIndex + 1 < LEVELS.length) startLevel(lvIndex + 1); else showLevels(); });
   /* 选关返回首页：先收起所有弹层，再单独显示 #startOv 并同步主按钮历史文案。 */
-  on('lvBackBtn', function(){ hideAll(); document.getElementById('startOv').classList.remove('hidden'); syncTutLabel(); });
+  on('lvBackBtn', function(){ hideAll(); tdOvShow('startOv'); syncTutLabel(); });   // 2026-12-26：回首页走淡入
   /* 首页「玩法帮助」：收起其它层后显示 #helpOv，并播放面板打开音效。 */
-  on('helpBtn', function(){ hideAll(); document.getElementById('helpOv').classList.remove('hidden'); SFX.panelOpen(); });
+  on('helpBtn', function(){ hideAll(); tdOvShow('helpOv'); SFX.panelOpen(); });   // 2026-12-26：玩法层淡入
   /* 帮助返回首页：收起帮助并显示 #startOv，播放面板关闭音效。 */
-  on('helpBackBtn', function(){ hideAll(); document.getElementById('startOv').classList.remove('hidden'); SFX.panelClose(); });
+  on('helpBackBtn', function(){ hideAll(); tdOvShow('startOv'); SFX.panelClose(); });   // 2026-12-26：回首页淡入
   /* 「选择关卡」按钮：重绘关卡地图并播放点击音；地图内容由 showLevels 按存档生成。 */
   on('levelsBtn', function(){ showLevels(); SFX.click(); });
   /* —— 设置面板 —— */
@@ -170,7 +171,7 @@
   /* 更新层「下载」：doUpdateDownload 关层，有下载地址就交系统浏览器；否则只提示。 */
   on('updOkBtn', function(){ doUpdateDownload(); });
   /* 更新层「取消」：只收起弹层并清 pendingUpdate，不下载不安装。 */
-  on('updCancelBtn', function(){ document.getElementById('updOv').classList.add('hidden'); pendingUpdate = null; showTip('已取消'); });
+  on('updCancelBtn', function(){ tdOvHide('updOv'); pendingUpdate = null; showTip('已取消'); });   // 2026-12-26：更新层淡出
   /* 文字详略切换：toggleUiBrief 改 UI_BRIEF 并刷新显示，回调再把按钮文案同步为简易/详细。 */
   on('setBriefBtn', function(){               /* v8.14 全局文字详略 */
     toggleUiBrief();
@@ -259,7 +260,7 @@
   /* 教学完成页「去第 1 关」：startLevel(0)，若有待发放教学金币会在这里一次性结算。 */
   on('tutGoBtn', function(){ startLevel(0); });                     /* 教学完成页：直接进第 1 关（在此结算 +50 奖励）*/
   /* 教学完成页回首页：hideAll 收起完成层，再显示 #startOv 并同步教学按钮文案清理。 */
-  on('tutHomeBtn', function(){ hideAll(); document.getElementById('startOv').classList.remove('hidden'); syncTutLabel(); });
+  on('tutHomeBtn', function(){ hideAll(); tdOvShow('startOv'); syncTutLabel(); });   // 2026-12-26：教学完成回首页淡入
   /* 初始化首页教学文案/任务条（任务条已退役），随后立刻读设置并应用画质/同步按钮。 */
   syncTutLabel(); tutBarSync();                                     /* 启动即同步首页文案与任务条状态 */
   /* —— 启动时读取 td_settings 并应用（音效静音 / 画质）—— */

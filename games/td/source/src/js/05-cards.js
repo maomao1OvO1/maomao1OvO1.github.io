@@ -363,7 +363,7 @@ function showPactChoices(){
     });
     el.appendChild(btn);
   });
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：无尽契约（复用 #buffOv）出现淡入
 }
 /* 只刷新强化卡面板的顶部文案与按钮高亮，不重抽卡（切详略/进出禁卡模式时调用）*/
 // 无参数、无返回值。副作用：lastPanel='buff'；读 #buffTitle/#buffSub/#banBtn，改标题（禁卡模式 vs 选择强化）、
@@ -481,7 +481,7 @@ function showBuffChoices(excludeIds, reuse){
   });
   toolRow.appendChild(rerollBtn); toolRow.appendChild(banBtn); toolRow.appendChild(shopBtn);
   el.appendChild(toolRow);
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：强化卡三选一出现/换一批重播公共淡入
 }
 /* ===== v8.21 共鸣裂隙（无尽专属）=====
    原方案是「裂隙格无法触发共鸣」，但那等于惩罚玩家精心布局，太硬。

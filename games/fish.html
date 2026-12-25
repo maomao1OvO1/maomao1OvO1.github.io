@@ -23,8 +23,8 @@
      【主题】跟随 <body>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a> 的 dark-mode 类切换深/浅色背景（localStorage 记忆）。
      【页面接入、区块索引与维护】
-       · 共享资源：head 加载 site-config.js?v=3、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、
-         site-system.css?v=19；成绩依赖 report.js?v=4；末尾 defer site-shell.js?v=17 提供全站外壳。
+       · 共享资源：head 加载 site-config.js?v=4、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、
+         site-system.css?v=20；成绩依赖 report.js?v=4；末尾 defer site-shell.js?v=18 提供全站外壳。
        · 主要 DOM：canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score 当前分数、#stats 最高分、#info 顶部提示；
          按钮通过内联 onclick 调用 resetStats() 与 restart()，返回入口 .back-home，全站入口 .mm-back-home。
        · 数据：player、fishes、score、targetX/targetY、animId、frame 都在内存中；最高分写 localStorage 的 fish_high_score 键。
@@ -41,7 +41,7 @@
 <html lang="zh-CN">
 
 <head>
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
     <link rel="icon" type="image/png" href="../icon.png">
@@ -162,7 +162,7 @@
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 
 <body>
@@ -261,6 +261,8 @@
             saveHighScore(0);
             updateStatsDisplay();
             alert('统计已重置！');
+            // confirm/alert 是浏览器原生弹窗，不能加过渡；关闭提示后让统计条淡入一次，反馈已清零的最高分。
+            if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('stats'));
         }
     }
 // 脚本初始化阶段先显示已存最高分；之后 restart() 也会再次调用它。
@@ -360,6 +362,10 @@
         updateStatsDisplay();                        // 刷新最高分显示
         frame = 0;                                   // 帧计数复位
         loop();                                      // 启动主循环
+        // 重新开始只让 Canvas 容器淡入一次：公共 mmFadeIn 仅改 opacity，不加 filter/transform，也不进入每帧的 update/draw。
+        // 类在约 0.4 秒后由 MMTransition 自动移除，之后帧循环与原来完全一致；减弱动效时不加类，无 MMTransition 时直接跳过。
+        // 游戏被吃时仍是浏览器原生 alert（无自定义 DOM 遮罩），原生弹窗无法过渡；玩家关掉提示后点「重新开始」即走到这里恢复。
+        if (window.MMTransition) window.MMTransition.fadeIn(canvas);
     }
 
     // 主游戏循环：每帧先 update 再 draw，然后注册下一帧
@@ -498,6 +504,8 @@
                     // 玩家明显更大（>1.2倍）→ 吃掉这条鱼：
                     score++;                                     // 得分 +1
                     document.getElementById('score').textContent = score;  // 更新分数显示
+                    // 只在吃到鱼的这一帧让分数数字淡入一次（不碰 Canvas 本体），其余帧仍只做原来的逻辑与绘制。
+                    if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('score'));
                     // 按面积守恒估算新半径（玩家面积 + 该鱼面积*0.3），并钳制到上限
 // 0.3 是成长吸收系数：新面积 = 玩家圆面积 + 被吃鱼圆面积×30%，再除以 π 开方回半径；所以每吃一条只长一部分，并会在下面被 maxR=50 截断。
                     let area = Math.PI * player.r * player.r + Math.PI * f.r * f.r * 0.3;
@@ -710,8 +718,8 @@
     restart();
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
-<script src="/site-shell.js?v=17" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=18，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 
 </html>

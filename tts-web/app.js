@@ -3,7 +3,7 @@
  * 音色（pitch）与音量（applyVolume）：与云端 tts.js 相同的采样处理（照搬，保证听感一致）
  * 【用途】声库实验室网页版的主线程脚本：管理输入、滑块、进度、试听、下载、读音纠正等界面；
  *   真正加载模型与合成都在 tts-worker.js 里做，主线程只通过 postMessage 与它通信。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=24）。
+ * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=25）。
  *   整段代码包在一个立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
  *   只有两个约定名字经 window 暴露给同页登录门禁的内联脚本：__ttsGatePass（门禁放行时调用的回调）、
  *   __ttsGatePassed（门禁设置的已登录标记，本文件读取）；__ttsGateDecided 也由门禁设置。
@@ -23,7 +23,7 @@
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
  *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好与读音纠正文本。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=24 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
+ *   - 改本文件后同步递增 index.html 的 app.js?v=25 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
  *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与 sw.js 的模型缓存配套。
  *   - 采样处理（pitchShift/applyVolume/toWav）与云端 tts.js 保持一致；其中的阈值、缩放系数和 WAV 头不要随手改，会改变听感或文件格式。
  *   - 滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致。
@@ -47,6 +47,38 @@
   /* playerWrap 是音频播放器所在区块（生成成功才显示）；lexTextEl/lexSaveBtn/lexMsgEl 是「读音纠正」的输入框、保存按钮、提示文字。 */
   var playerWrap = $('playerWrap');
   var lexTextEl = $('lexText'), lexSaveBtn = $('lexSave'), lexMsgEl = $('lexMsg');
+
+  /* 页面内界面过渡统一交给全站 window.MMTransition（只淡入淡出 opacity，节奏用公共默认值）。
+   * 这些助手只改视觉层：原来的显隐、禁用和业务状态都先同步设置；没有公共助手或用户开启减弱动效时，
+   * MMTransition 自己不播放动画（无助手则直接显隐），流程不变。 */
+  function fadeUpdate(el) {
+    if (!el || !window.MMTransition) return;
+    // 同一行文字连续更新时让本轮淡入播完，不反复把透明度打回 0；已经播完后下一次更新再柔和出现。
+    if (!el.classList.contains('mm-fade-in')) window.MMTransition.fadeIn(el);
+  }
+  function showPanel(el) {
+    if (!el) return;
+    // 正在淡出的面板也算“尚未显示”：重新显示时先取消旧隐藏定时器，再完整淡入，避免闪一下就消失。
+    var wasHidden = el.style.display === 'none' || el.classList.contains('mm-fade-out');
+    el.style.display = 'block';
+    if (wasHidden && window.MMTransition) window.MMTransition.fadeIn(el);
+  }
+  function hidePanel(el) {
+    if (!el || el.style.display === 'none' || el.classList.contains('mm-fade-out')) return;
+    // 淡出期间不重复重启；真正把 display 置 none 等淡出结束。没有助手时立即隐藏，保持原显隐语义。
+    if (window.MMTransition) {
+      window.MMTransition.fadeOut(el, function () { el.style.display = 'none'; });
+    } else {
+      el.style.display = 'none';
+    }
+  }
+  /* 读音纠正提示只有文字/颜色状态，没有可折叠区域；更新时和状态栏用同一套淡入，不延迟 Worker 的处理。 */
+  function setLexMessage(txt, cls) {
+    var changed = lexMsgEl.textContent !== txt || lexMsgEl.className !== cls;
+    lexMsgEl.textContent = txt;
+    lexMsgEl.className = cls;
+    if (changed && txt) fadeUpdate(lexMsgEl);
+  }
 
   /* worker：后台合成线程；ready：是否已收到 Worker 的 ready（模型与引擎就绪，才允许点合成）；
    * lastWav：最后一次合成成功的 WAV Blob（下载按钮直接用它）；curObjUrl：当前试听用的 blob URL，
@@ -90,18 +122,25 @@
   /* 显示进度区域并设置目标百分比 pct 与说明文字 txt：先显示 #progWrap，再启动平滑动画、更新 #progTxt。
    * 只改 progTarget 目标值，真实宽度由 startAnim 每 300ms 逐步追赶。 */
   function showProg(pct, txt) {
-    progWrap.style.display = 'block';
+    // 记录是否已经可见，避免面板刚淡入时又给内部说明叠加一层淡入而显得过暗。
+    var wasShown = progWrap.style.display !== 'none' && !progWrap.classList.contains('mm-fade-out');
+    var oldTxt = progTxt.textContent;
+    showPanel(progWrap);
     progTarget = pct;
     startAnim();
     progTxt.textContent = txt;
+    if (wasShown && oldTxt !== txt) fadeUpdate(progTxt);
   }
   /* 隐藏进度区（#progWrap）；不改缓存的显示宽度/progTarget，下次 showProg 会重新设置。 */
-  function hideProg() { progWrap.style.display = 'none'; }
+  function hideProg() { hidePanel(progWrap); }
   /* 更新状态提示文字并切换样式：txt 为空显示空串；cls 可为 'ok' 或 'err'，拼在基础类名 'msg' 后面
    * （对应 index.html 里 .msg.ok 绿色、.msg.err 红色）。副作用只有写 #status 的 DOM。 */
   function setStatus(txt, cls) {
+    var oldTxt = statusEl.textContent, oldCls = statusEl.className;
     statusEl.textContent = txt || '';
     statusEl.className = 'msg' + (cls ? ' ' + cls : '');
+    // 显示/更新时淡入；清空状态仍同步执行，不能让旧提示在淡出期间盖住新的流程状态。
+    if (statusEl.textContent && (oldTxt !== statusEl.textContent || oldCls !== statusEl.className)) fadeUpdate(statusEl);
   }
 
   /* WAIT_TMR 是「已等待 N 秒」计时器的编号；为空表示当前没有在计时。 */
@@ -139,10 +178,16 @@
    * 0.08 是平均语速下每字耗时的粗略系数，只用于事前提示、不代表引擎实测；读 #text 与 #speed，写 #eta。
    * 副作用：只读输入值并更新提示文字，不触发合成。 */
   function updateEta() {
+    var oldTxt = etaEl.textContent;
     var n = textEl.value.trim().length;
-    if (!n) { etaEl.textContent = '预计生成时间：—'; return; }
+    if (!n) {
+      etaEl.textContent = '预计生成时间：—';
+      if (oldTxt !== etaEl.textContent) fadeUpdate(etaEl);
+      return;
+    }
     var sec = Math.round(n * 0.08 / parseFloat(speedEl.value));
     etaEl.textContent = '预计生成时间：' + fmtSec(sec) + '（' + n + ' 字）';
+    if (oldTxt !== etaEl.textContent) fadeUpdate(etaEl);
   }
   /* 输入文字或拖动语速时实时重算预计时间；页面加载时先算一次，让初始显示与默认值一致。 */
   textEl.addEventListener('input', updateEta);
@@ -405,12 +450,14 @@
       if (m.type === 'need-models') { downloadModels(); return; }
       // 阶段提示（load wasm、engine ready 等）直接写到进度说明区，前面加齿轮图标。
       if (m.type === 'stage') {
-        progTxt.textContent = '⚙️ ' + m.msg;
+        var stageTxt = '⚙️ ' + m.msg;
+        if (progTxt.textContent !== stageTxt) { progTxt.textContent = stageTxt; fadeUpdate(progTxt); }
         return;
       }
       // 模型文件逐个到达 Worker（已写入虚拟文件系统 got/total）：显示接收进度；此时引擎仍在初始化，不能合成。
       if (m.type === 'progress' && m.file && m.total) {
-        progTxt.textContent = '📥 模型已写入 ' + m.got + '/' + m.total + '（正在初始化引擎…）';
+        var saveTxt = '📥 模型已写入 ' + m.got + '/' + m.total + '（正在初始化引擎…）';
+        if (progTxt.textContent !== saveTxt) { progTxt.textContent = saveTxt; fadeUpdate(progTxt); }
         return;
       }
       /* 全部模型写入且引擎构建完成：解锁合成按钮、隐藏进度、把状态置为成功，并把顶部 hint 换成缓存/离线说明。 */
@@ -420,6 +467,7 @@
         hideProg();
         setStatus('✅ 就绪，输入文字开始合成吧', 'ok');
         hintEl.textContent = '🌐 模型已缓存到本机（下次打开不用重新下载，离线也能用）。✏️ 输入文字，点「合成」——先试听，满意再下载。';
+        fadeUpdate(hintEl);
         return;
       }
       /* 音效参数变了触发引擎重建：Worker 用内存里的模型重建后会继续合成当前请求，
@@ -432,8 +480,7 @@
       /* 读音纠正重载完成：隐藏进度，显示保存条数（m.count 是 Worker 回显的值，取决于主线程发 lex-update 时有没有带 count）。 */
       if (m.type === 'lex-ok') {
         hideProg();
-        lexMsgEl.textContent = '✅ 已保存 ' + m.count + ' 条读音纠正（引擎重载完成，现在合成生效）';
-        lexMsgEl.className = 'msg ok';
+        setLexMessage('✅ 已保存 ' + m.count + ' 条读音纠正（引擎重载完成，现在合成生效）', 'msg ok');
         return;
       }
       /* 合成成功：Worker 已完成计算，m.samples 是 Float32Array 的 ArrayBuffer（所有权已转移过来），m.sampleRate 是采样率（Hz），m.ms 是引擎耗时。
@@ -450,13 +497,19 @@
         if (curObjUrl) URL.revokeObjectURL(curObjUrl);
         curObjUrl = URL.createObjectURL(lastWav);
         player.src = curObjUrl;
-        playerWrap.style.display = 'block';
+        var playerWasVisible = playerWrap.style.display !== 'none' && !playerWrap.classList.contains('mm-fade-out');
+        showPanel(playerWrap);
         player.load();
         var dur = samples.length / m.sampleRate;
         /* 文件信息：合成耗时用 Worker 实测的 m.ms，音频时长用采样数 ÷ 实际采样率算；
          * “44100Hz WAV”是界面上固定写出的格式说明，真实输出采样率仍以 m.sampleRate 为准。
          * 同时隐藏进度并恢复「合成」「下载」两个按钮。 */
-        fileInfo.textContent = '实际生成 ' + fmtSec(m.ms / 1000) + ' · 音频 ' + dur.toFixed(1) + ' 秒 · 44100Hz WAV（短于 1 秒时播放器显示 00:00，点 ▶ 播放即可）';
+        var infoTxt = '实际生成 ' + fmtSec(m.ms / 1000) + ' · 音频 ' + dur.toFixed(1) + ' 秒 · 44100Hz WAV（短于 1 秒时播放器显示 00:00，点 ▶ 播放即可）';
+        if (fileInfo.textContent !== infoTxt) {
+          fileInfo.textContent = infoTxt;
+          // 首次显示由试听区整体淡入；之后同一区域再生成新结果时只让文件信息柔和更新。
+          if (playerWasVisible) fadeUpdate(fileInfo);
+        }
         hideProg();
         dlBtn.disabled = false;
         goBtn.disabled = false;
@@ -694,15 +747,13 @@
    *    真正的重载成功提示由 Worker 的 lex-ok 消息更新。副作用：写 localStorage、发 Worker 消息、改 DOM、设定时器。 */
   lexSaveBtn.addEventListener('click', function () {
     if (!ready || !baseLex) {
-      lexMsgEl.textContent = '⚠️ 模型还没就绪，先等一下再保存';
-      lexMsgEl.className = 'msg err';
+      setLexMessage('⚠️ 模型还没就绪，先等一下再保存', 'msg err');
       return;
     }
     // 解析：有效行变成 lexicon 行，格式错误逐行收进 parsed.errors，不抛异常。
     var parsed = parseLexLines(lexTextEl.value);
     if (!parsed.entries.length) {
-      lexMsgEl.textContent = '⚠️ 没有可保存的有效词条' + (parsed.errors.length ? '：' + parsed.errors[0] : '');
-      lexMsgEl.className = 'msg err';
+      setLexMessage('⚠️ 没有可保存的有效词条' + (parsed.errors.length ? '：' + parsed.errors[0] : ''), 'msg err');
       return;
     }
     // 先把文本框原文存成 localStorage 草稿（下次打开回填）；即使含无效行也保存，方便继续修改；存储不可用则静默忽略。
@@ -714,11 +765,9 @@
     workerSend({ type: 'lex-update', text: rebuilt.text });
     // 有无效行时用警告样式提示「有效 N 条、忽略 M 行、第一条错误」；全部有效则提示已保存并等待重载。
     if (parsed.errors.length) {
-      lexMsgEl.textContent = '⚠️ 有效 ' + parsed.entries.length + ' 条，忽略无效 ' + parsed.errors.length + ' 行：' + parsed.errors[0];
-      lexMsgEl.className = 'msg err';
+      setLexMessage('⚠️ 有效 ' + parsed.entries.length + ' 条，忽略无效 ' + parsed.errors.length + ' 行：' + parsed.errors[0], 'msg err');
     } else {
-      lexMsgEl.textContent = '⏳ 已保存 ' + parsed.entries.length + ' 条，等待引擎重载…';
-      lexMsgEl.className = 'msg';
+      setLexMessage('⏳ 已保存 ' + parsed.entries.length + ' 条，等待引擎重载…', 'msg');
     }
     // 兜底：30 秒后恢复按钮，即使 Worker 没有回复也不会永久禁用（lex-ok/synth-err 都不会提前恢复它）。
     setTimeout(function () { lexSaveBtn.disabled = false; }, 30000);

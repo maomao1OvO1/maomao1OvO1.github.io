@@ -33,9 +33,9 @@
 
      【入口与外部依赖】
        · 从 index.html、games.html 的「五子棋」卡片链接进入本页；无构建步骤，浏览器直接打开。
-       · 共享脚本：/site-config.js?v=3（站点配置）；/gate.js?v=6（访问校验，生成物，源文件为 device-check.js + anti-bot.js，不手改）；
-         report.js?v=4（提供全局 reportScore 成绩上报）；proAI.js（仅提供全局 proAIMove）；/site-shell.js?v=17（全站外壳，defer）。
-       · 样式：../bg.css?v=8（全站柔光背景）、/responsive.css?v=3（手机/平板/桌面适配补丁）、/site-system.css?v=19（全站外壳）；
+       · 共享脚本：/site-config.js?v=4（站点配置）；/gate.js?v=6（访问校验，生成物，源文件为 device-check.js + anti-bot.js，不手改）；
+         report.js?v=4（提供全局 reportScore 成绩上报）；proAI.js（仅提供全局 proAIMove）；/site-shell.js?v=18（全站外壳，defer）。
+       · 样式：../bg.css?v=8（全站柔光背景）、/responsive.css?v=3（手机/平板/桌面适配补丁）、/site-system.css?v=20（全站外壳）；
          下方内联样式只负责本页私有布局、棋盘与深色覆盖。
 
      【DOM 约定（脚本操作的 id / class）】
@@ -61,7 +61,7 @@
 <!-- 区块：页头与共享资源 —— /site-config.js（站点配置）；/gate.js?v=6（访问校验，生成物不手改）；icon.png 站点图标；
      viewport 支持移动端；description/theme-color 供搜索与浏览器地址栏；下方 bg.css（全站柔光背景）、responsive.css（响应式补丁）、
      site-system.css（全站外壳）都与内联样式叠加。gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch 是成绩上报域名的连接预热。 -->
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -362,7 +362,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 
 <body>
@@ -802,11 +802,11 @@ function play(x, y, byAI){
 
     turn = turn==1 ? 2 : 1;
 
-    document.getElementById("info").innerHTML = turn==1 ? "轮到黑棋" : "轮到白棋";
+    setGomokuInfo(turn==1 ? "轮到黑棋" : "轮到白棋");   // 2026-12-26：回合提示变化时柔和淡入
 
     if(mode=="ai" && turn==2){
 
-        document.getElementById("info").innerHTML = "🤖 普通AI思考中...";
+        setGomokuInfo("🤖 普通AI思考中...");   // 2026-12-26：思考提示淡入
 
         scheduleAIMove(500);
 
@@ -814,7 +814,7 @@ function play(x, y, byAI){
 
     if(mode=="pro" && turn==2){
 
-        document.getElementById("info").innerHTML = "🔥 职业AI思考中...";
+        setGomokuInfo("🔥 职业AI思考中...");   // 2026-12-26：思考提示淡入
 
         scheduleAIMove(500);
 
@@ -920,13 +920,53 @@ function setMode(m){
 
 // 重置本局：执子方回到黑棋、解除结束标记、重建棋盘、重绘并刷新统计。
 // 若开启了"AI先手"且当前为 AI 模式，则轮到白棋并由 AI 先行。
+/* ============================================================================
+ * 2026-12-26 新增：页面内过渡（模式切换 / AI 先手 / 重新开始 / 回合提示）
+ * 全站公共 window.MMTransition.swap 负责“淡出 → 执行回调 → 淡入”：
+ *   · 淡出时给容器加公共 .mm-fade-out（只动 opacity，同时 pointer-events:none，旧棋盘在
+ *     清盘前已经点不动）；淡到最暗时才执行回调（这里才真正清盘、重建并安排 AI），随后
+ *     公共 .mm-fade-in 播 mmFadeIn 淡入。
+ *   · 棋盘（#board-wrapper）与本局状态区（#info）一起过渡：#info 的 swap 回调留空，只负责
+ *     淡出再淡入；新文字由棋盘回调同步写入。平时落子/思考的状态文字变化则由 setGomokuInfo()
+ *     播一次公共 fadeIn，柔和提示文字切换。
+ *   · 快速连点：公共 swap 对同一容器只保留最后一次回调（清掉旧计时器、旧回调丢弃）。
+ *     每次 restart() 都会先同步 cancelAITimer()，所以淡出的 150ms 里旧 AI 定时器不会在旧盘落子；
+ *     最后一次回调读取的是点击时已同步写好的最新 mode / aiFirst，不会叠出两局。
+ *   · 降级：没有 MMTransition（脚本被拦/老浏览器）或系统开了 prefers-reduced-motion: reduce 时，
+ *     公共 swap 直接同步执行回调，效果与原先“点一下立即重开”一致。
+ * ========================================================================== */
+/* 更新 #info 回合/提示文字；默认在文字真的变化时给状态区播一次公共淡入（柔和提示变化）。 */
+function setGomokuInfo(html, pulse){
+    let el = document.getElementById("info");
+    if(!el) return;
+    let changed = el.innerHTML !== html;
+    el.innerHTML = html;
+    if(pulse !== false && changed && window.MMTransition && typeof window.MMTransition.fadeIn === "function"){
+        window.MMTransition.fadeIn(el);
+    }
+}
+/* 重开入口（模式按钮 / AI先手 / 重新开始按钮都走这里）：同步取消旧 AI，然后用公共 swap
+ * 让棋盘与状态区淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步重开 resetGomokuBoard()。 */
+function restart(){
+    cancelAITimer();
+    let T = window.MMTransition;
+    let boardBox = document.getElementById("board-wrapper");
+    let infoEl = document.getElementById("info");
+    if(!T || typeof T.swap !== "function" || !boardBox || !infoEl){
+        resetGomokuBoard();
+        return;
+    }
+    // 先登记棋盘回调、再登记状态区回调；两个 swap 默认 150ms 后先后到点，此时棋盘已清盘并写好新提示。
+    T.swap(boardBox, resetGomokuBoard);
+    T.swap(infoEl, function(){});
+}
 /**
  * 开新局：回合回到黑棋、清除 gameEnd、重建空棋盘并刷新显示与统计。
  * @param 无；@returns 无。副作用：改 turn/gameEnd/board 与 #board、#info、#stats；若 aiFirst 且为 AI 模式，
  * 把 turn 设为 2（白）并在 500ms 后由 scheduleAIMove() 统一调度 aiMove() 或 proAIMove()（未定义时退回 aiMove）。
  * 修复：开新局前先 cancelAITimer()；被取消的旧回调不会再在新空盘上落子，新局只保留本次自己安排的 AI 回合。
  */
-function restart(){
+function resetGomokuBoard(){
 
     // 上一局可能还在等 500ms 的 AI 思考定时器：先撤掉，再由本次开新局按需重新安排。
     // setMode()/toggleAIFirst() 都经由 restart()，所以切模式/切换先手也会经过取消这一步。
@@ -946,13 +986,13 @@ function restart(){
 
         turn = 2;
 
-        document.getElementById("info").innerHTML = "🤖 AI先手思考中...";
+        setGomokuInfo("🤖 AI先手思考中...", false);   // 过渡：由上面 #info 的 swap 统一淡入，这里不重复播
 
         scheduleAIMove(500);
 
     } else {
 
-        document.getElementById("info").innerHTML = "黑棋先手";
+        setGomokuInfo("黑棋先手", false);   // 过渡：由 #info 的 swap 统一淡入
 
     }
 
@@ -1727,7 +1767,7 @@ document.getElementById("info").innerHTML = "黑棋先手";
 </script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 提供全站通用外壳行为；defer 表示解析完 HTML 后再执行、不阻塞前面的内容渲染。 -->
-<script src="/site-shell.js?v=17" defer></script>
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 
 </html>

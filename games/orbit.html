@@ -7,7 +7,7 @@
        历史最好星数按关卡保存在浏览器 localStorage，刷新不丢。
 
      【入口 / 依赖】从 index.html、games.html 的小游戏卡片进入；纯单文件，无需构建。
-       · 共享脚本：/site-config.js?v=3（站点配置）；全站外壳样式 /site-system.css?v=19（.mm-back-home 等）。
+       · 共享脚本：/site-config.js?v=4（站点配置）；全站外壳样式 /site-system.css?v=20（.mm-back-home 等）。
        · 本页不加载任何第三方库、图片、字体或音频；画面全由 Canvas 2D 现画，音效由 Web Audio 合成。
 
      【DOM 约定（脚本只操作这些 id）】
@@ -27,7 +27,7 @@
 <head>
 <!-- 区块：页头与共享资源 —— /site-config.js 站点配置；viewport 锁缩放以适配全屏 Canvas 操作；
      theme-color 与内联样式构成暗色星空主题；/site-system.css 提供返回按钮等全站外壳样式。 -->
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#05060e">
@@ -87,6 +87,11 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #panel{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
   background:radial-gradient(circle at 50% 45%,rgba(12,16,34,.72),rgba(4,5,12,.92))}
 #panel.show{display:flex}
+/* 结算层淡出时继续全屏拦截指针：公共 .mm-fade-out 默认 pointer-events:none，但本页下面就是可发射的 Canvas，
+   若提前放行，新一关会在旧面板还没淡完时被点击误触发射。这里只用更高优先级把 #panel 根改回 auto；
+   两个按钮在淡出开始时由 hidePanel() 禁用，所以等待 150ms 的淡出不会误触按钮，也不会漏到画布。 */
+#panel.mm-fade-out{pointer-events:auto !important}
+#panel.mm-fade-out button{pointer-events:none}
 #panel .card{width:min(88vw,360px);background:rgba(16,21,40,.82);border:1px solid rgba(120,150,255,.22);
   border-radius:18px;padding:22px 20px;backdrop-filter:blur(16px);text-align:center;
   box-shadow:0 20px 60px rgba(30, 25, 41,.55)}
@@ -108,7 +113,7 @@ body .mm-back-home{
 }
 </style>
 <!-- 区块：全站外壳样式 —— site-system.css（在 head 末尾加载，层叠在内联样式之后）负责 .mm-back-home 等共享组件。 -->
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 </head>
 <body>
 <!-- 区块：返回入口与游戏画布 —— 左上是全站共用返回链接 a.mm-back-home（长短文案由 site-system.css 控制）；
@@ -291,6 +296,8 @@ function dist(x1, y1, x2, y2) { const dx = x1 - x2, dy = y1 - y2; return Math.sq
  * resetShip()，写 #lvName，drawDots()/hidePanel()/setTip()。保留 S.best（历史星数）与 S.slow（慢动作开关）。
  */
 function loadLevel(i) {
+  // 第一次进入页面不算重开；此后按钮/结算面板的切关、重来才算，需要给 HUD 小区域做淡入反馈。
+  const isReplay = !!S.lv;
   S.idx = i;
   const raw = LEVELS[i];
   S.lv = {
@@ -309,6 +316,14 @@ function loadLevel(i) {
   drawDots();
   hidePanel();
   setTip('按住飞船往后拖，松手发射');
+  // 切关/重来：新关卡状态、次数与提示先同步更新好；正在显示的旧结算层由 hidePanel() 淡出，
+  // 标题、次数圆点、底部提示这三块只动 opacity 淡入，不拦截 Canvas 的鼠标/触控 pointer。
+  // 无 MMTransition 或减弱动效时 fadeIn 直接跳过（状态仍是即时更新）。
+  if (isReplay && window.MMTransition) {
+    window.MMTransition.fadeIn(document.getElementById('lvName'));
+    window.MMTransition.fadeIn(document.getElementById('dots'));
+    window.MMTransition.fadeIn(document.getElementById('tip'));
+  }
 }
 
 /**
@@ -730,17 +745,49 @@ function setTip(t) { document.getElementById('tip').textContent = t; }
  * @param {string} title 标题 → #pTitle；@param {string} stars 星串 → #pStars（空串则清空）；
  * @param {string} desc 说明 → #pDesc；@param {boolean} hasNext 是否还有下一关 → 决定 #pRight 文案「下一关」或「回到第一关」。
  * @returns 无。副作用：改 4 个元素的 textContent 并给 #panel 加 .show（CSS 切成 flex 全屏遮罩）；按钮点击逻辑不在此函数。
+ * 过渡：先把遮罩同步显示出来（立刻拦住 Canvas 误触），再交给 MMTransition.fadeIn() 仅用 opacity 淡入；减弱动效时瞬时显示。
  */
+// 结算层的过渡序号：显示/隐藏都会递增；延迟的淡出回调只在序号没被后续操作覆盖时才生效，防止旧定时器把新弹出的面板误隐藏。
+let panelSeq = 0;
 function showPanel(title, stars, desc, hasNext) {
   document.getElementById('pTitle').textContent = title;
   const st = document.getElementById('pStars');
   st.textContent = stars ? ('★'.repeat(stars.length) === '' ? '' : stars) : '';
   document.getElementById('pDesc').textContent = desc || '';
   document.getElementById('pRight').textContent = hasNext ? '下一关' : '回到第一关';
-  document.getElementById('panel').classList.add('show');
+  const panel = document.getElementById('panel');
+  panelSeq++;
+  // 上次淡出可能把按钮设成了 disabled；重新结算时先恢复，玩家才能点「重玩本关 / 下一关」。
+  document.getElementById('pLeft').disabled = false;
+  document.getElementById('pRight').disabled = false;
+  panel.classList.add('show');
+  // 公共 fadeIn 只加 mm-fade-in（mmFadeIn 只改 opacity，不会解除拦截），没有过渡脚本时保持直接显示。
+  if (window.MMTransition) window.MMTransition.fadeIn(panel);
 }
-/** 隐藏结算浮层。@param 无；@returns 无；副作用：移除 #panel 的 .show 类。 */
-function hidePanel() { document.getElementById('panel').classList.remove('show'); }
+/**
+ * 隐藏结算浮层。@param 无；@returns 无。
+ * 有过渡且未开启减弱动效时：先禁用两个按钮并保留 .show（遮罩继续拦截指针），用公共 fadeOut 让 #panel 淡出，
+ * 150ms 后回调才移除 .show（display:none）并恢复按钮。这样淡出期间不会穿透点击到新关卡误发射，也不会一直卡住下一步操作。
+ * 没有 MMTransition / prefers-reduced-motion: reduce 时同步隐藏（保持旧行为），新关卡立即可操作。
+ */
+function hidePanel() {
+  const panel = document.getElementById('panel');
+  if (!panel.classList.contains('show')) return;
+  const pLeft = document.getElementById('pLeft'), pRight = document.getElementById('pRight');
+  // 淡出一开始就禁用按钮，连点“下一关/重玩本关”不会在 150ms 里二次触发 loadLevel 而多跳一关。
+  pLeft.disabled = true; pRight.disabled = true;
+  const seq = ++panelSeq;
+  if (!window.MMTransition || window.MMTransition.reduced()) {
+    panel.classList.remove('show', 'mm-fade-out', 'mm-fade-prep');
+    pLeft.disabled = false; pRight.disabled = false;
+    return;
+  }
+  window.MMTransition.fadeOut(panel, function () {
+    if (seq !== panelSeq) return;   // 淡出途中又弹出/重新隐藏过：这个旧回调已过期，不能改现在的面板
+    panel.classList.remove('show', 'mm-fade-out');
+    pLeft.disabled = false; pRight.disabled = false;
+  });
+}
 
 /* #retryBtn 点击回调：loadLevel(S.idx) 重开当前关（重置次数与轨迹，不切换关卡）。 */
 document.getElementById('retryBtn').addEventListener('click', function () { loadLevel(S.idx); });

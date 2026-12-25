@@ -19,7 +19,7 @@
 <!-- 区块：文档头部资源 —— 字符集、站点配置、访问门禁、图标与公共样式。
      数据来自静态资源；?v= 为浏览器缓存破旧版本号，改动共享资源时按项目流程统一递增。 -->
 <meta charset="UTF-8">
-<script src="/site-config.js?v=3"></script>
+<script src="/site-config.js?v=4"></script>
 <script defer src="/gate.js?v=6"></script>
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
@@ -27,8 +27,12 @@
 <meta name="description" content="毛毛的小游戏排行榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等小游戏的全球榜单，实时更新。">
 <meta name="theme-color" content="#7C5CBF">
 <title>排行榜 · 毛毛的网站</title>
-<link rel="stylesheet" href="/site-system.css?v=19">
+<link rel="stylesheet" href="/site-system.css?v=20">
 <link rel="stylesheet" href="/site-pages.css?v=18">
+<!-- 仅本页用的最小布局：给结果区过渡容器保留原来 #msg 与 #list 之间的 14px 间距，不改变 .mm-rank-panel 的宽度/对齐。 -->
+<style>
+  .mm-rank-stage { display: grid; gap: 14px; min-width: 0; }
+</style>
 </head>
 
 <body class="mm-page mm-rank-page">
@@ -58,8 +62,11 @@
           <select id="gameSel" class="mm-select"></select>
           <button type="button" class="mm-btn mm-btn--sm" onclick="refresh()">查看榜单</button>
         </div>
-        <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">加载中...</p>
-        <div id="list" class="mm-rank-list"></div>
+        <!-- #rankStage 同时包住加载/错误/空榜提示和榜单，只对这个结果区做淡出→换文案/换榜→淡入；上方选游戏和“查看榜单”按钮不在淡出范围内，仍可快速操作。 -->
+        <div id="rankStage" class="mm-rank-stage">
+          <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">加载中...</p>
+          <div id="list" class="mm-rank-list"></div>
+        </div>
       </div>
       <!-- 这里初始用内联 style display:none 藏起管理按钮，避免普通访客先看到再闪烁消失；
            仅改按钮显示，不代表授权，真正的后台访问由站长身份与规则/API 校验。属性内不便插注释。 -->
@@ -153,6 +160,32 @@ const GAMES = {
     "go":    { label: "围棋",    best: "max", unit: "目" }
 };
 
+// 每次刷新先取一个递增编号：旧请求即使晚回来，也不能用旧游戏的成绩覆盖用户最新一次选择。
+let rankSeq = 0;
+
+/**
+ * 对榜单结果区（#msg 与 #list 的父容器 #rankStage）做一次“淡出 → mutate → 淡入”。
+ * 复用全站 MMTransition.swap 与公共透明类/token；同一 #rankStage 上新的调用会让旧的淡出回调作废，减少快速连点造成的闪烁叠层。
+ * 没有过渡脚本/旧缓存页面时直接执行 mutate；用户开启 prefers-reduced-motion 时公共 swap 内部也会同步执行，功能不依赖动画。
+ * @param {Function} mutate 在淡出到最暗时同步更新提示与榜单；@returns {void}
+ */
+function withRankTransition(mutate) {
+    const stage = document.getElementById("rankStage");
+    const T = window.MMTransition;
+    if (!stage || !T || typeof T.swap !== "function") { mutate(); return; }
+    T.swap(stage, mutate);
+}
+
+/**
+ * 等某轮只读请求真正返回后，再淡出当前加载/旧结果、写入这一轮的新榜单或空榜/错误提示并淡入。
+ * @param {number} seq 该请求所属的刷新编号；@param {Function} mutate 写 #msg/#list 的函数。
+ * @returns {void}；若期间用户又点过“查看榜单”（rankSeq 已变），过期结果直接丢弃，不排过渡也不改界面。
+ */
+function showRankResult(seq, mutate) {
+    if (seq !== rankSeq) return;
+    withRankTransition(function () { if (seq === rankSeq) mutate(); });
+}
+
 // 游戏下拉框
 // 遍历上面 GAMES 的自身可枚举键，按定义顺序为每个游戏创建 option。
 // 用 createElement/textContent 而非拼 HTML：值来自常量表，这里只是更稳妥的 DOM 写法；
@@ -167,12 +200,24 @@ refresh();
 
 // 先加载呼吸灯名单，再渲染榜单
 /**
- * 刷新入口：先等名单读取结束（成功或失败兜底都会继续），再按当前下拉游戏加载榜单。
+ * 刷新入口：先让当前结果区淡出，在最暗时切到“加载中...”并开始只读请求；拿到名单与成绩后再分阶段淡入加载文案/新榜单。
  * @returns {void} 不返回数据；异步结果写入 #msg/#list，由内部函数各自捕获错误。
  * 由页面初次加载与「查看榜单」按钮（内联 onclick）调用；名字必须保持全局可见。
  */
 function refresh(){
-    loadVip().then(loadRank);
+    // 取号要在点击当下完成：淡出还会持续约 150ms，期间上一轮请求若返回，已经因为编号过期而不能抢先画旧榜。
+    const seq = ++rankSeq;
+    withRankTransition(function () {
+        // 只有最后一次点击对应的回调会执行（公共 swap 丢弃较早回调）；这里再验一次编号，防止旧淡入回调恢复已过期界面。
+        if (seq !== rankSeq) return;
+        const msg = document.getElementById("msg");
+        const list = document.getElementById("list");
+        // 先把提示改为加载中并隐藏旧列表（原逻辑）；此回调返回后公共 swap 会把这段加载提示淡入。
+        msg.innerText = "加载中...";
+        list.style.display = "none";
+        // 后续的名单与成绩读取保持原样；等名单结束后，且仍是这一轮最新刷新才加载榜单。
+        loadVip().then(function () { if (seq === rankSeq) loadRank(seq); });
+    });
 }
 
 /**
@@ -289,19 +334,17 @@ function fetchAllScores() {
 }
 
 /**
- * 加载并渲染当前所选游戏的排行榜前 20 名。
+ * 加载并渲染当前所选游戏的排行榜前 20 名（只读 GET 与分页逻辑保持不变，仅在结果写入结果区时加淡出淡入）。
+ * @param {number} seq 本轮刷新编号，由 refresh() 的开始回调传入；过期请求的结果直接丢弃。
  * @returns {void} 不返回数据；加载状态写入 #msg，榜单写入 #list，网络/分页错误在末尾转为提示文案。
  * 副作用：发只读 GET 请求；修改 #msg 文本、#list 的 innerHTML 与显隐；不写 Firestore 或 localStorage。
  */
-function loadRank() {
+function loadRank(seq) {
+    if (seq !== rankSeq) return;
     // 读当前选择并缓存两个消息/列表节点；函数不靠任何参数，由 refresh 的 Promise 链调度。
     const game = gameSel.value;
     const msg = document.getElementById("msg");
     const list = document.getElementById("list");
-
-    // 先把提示改为加载中并隐藏旧列表，避免用户误把上一个游戏的榜单当成本次结果。
-    msg.innerText = "加载中...";
-    list.style.display = "none";
 
     fetchAllScores()
     .then(docs => {
@@ -327,7 +370,11 @@ function loadRank() {
 
         // 当前游戏一条合法成绩都没有：给出空榜文案并提前返回，此时 #list 仍保持隐藏。
         if (entries.length === 0) {
-            msg.innerText = "这个游戏还没有成绩，快去玩一把吧！";
+            // 空榜也是结果：等加载文案淡出后再换成空榜提示并淡入，不让局部文字突然跳变；旧榜单保持隐藏。
+            showRankResult(seq, function () {
+                msg.innerText = "这个游戏还没有成绩，快去玩一把吧！";
+                list.style.display = "none";
+            });
             return;
         }
 
@@ -339,7 +386,6 @@ function loadRank() {
         // 只展示前 20 名（产品约定），但候选是上面分页取回并排序后的全部成绩，并非只取 20 条数据。
         const top = entries.slice(0, 20);
 
-        msg.innerText = "";
         let html = "";
         // 逐名拼榜单卡片：i 从 0 开始对应名次，前三名给金/银/铜牌，其余给普通奖牌；
         // VIP.has 按昵称精确匹配决定是否加皇冠和 owner 高亮。用户可控昵称必须经 escHtml 转义，
@@ -355,16 +401,25 @@ function loadRank() {
                 '<span class="score">' + p.score + ' ' + (GAMES[game].unit || "") + '</span>' +
                 '</div>';
         });
-        // 用 innerHTML 一次性替换整张榜单（可减少多次 DOM 操作），随后恢复显示。
-        list.innerHTML = html;
-        list.style.display = "block";
+        // 等加载/旧内容淡出到最暗，再一次性换入新榜单并恢复显示，公共 swap 接着让新榜单淡入。
+        showRankResult(seq, function () {
+            msg.innerText = "";
+            list.innerHTML = html;
+            list.style.display = "block";
+        });
     })
     // 网络失败、单页超时、超过 30 页上限等都会被统一转成可读提示，避免页面停在加载中。
-    .catch(() => { msg.innerText = "加载失败，请稍后重试"; });
+    // 原错误分类/降级文案保持原样；同样等当前内容淡出后切到提示并淡入，旧榜不残留。过期请求的错误不覆盖最新一轮。
+    .catch(() => {
+        showRankResult(seq, function () {
+            msg.innerText = "加载失败，请稍后重试";
+            list.style.display = "none";
+        });
+    });
 }
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
-<script src="/site-shell.js?v=17" defer></script>
+<script src="/site-shell.js?v=18" defer></script>
 </body>
 </html>

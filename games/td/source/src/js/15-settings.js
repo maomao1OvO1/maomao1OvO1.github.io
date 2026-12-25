@@ -109,7 +109,7 @@ function showSet(from){
   setMsg('--');
   hideAll();   // 先收起全部面板（含 setOv），下面再单独放出设置面板
   var el = document.getElementById('setOv');
-  if (el) el.classList.remove('hidden');
+  if (el) tdOvShow(el);   /* 2026-12-26：设置层出现时淡入 */
 }
 /* 关闭设置面板；从暂停进来的则恢复暂停面板，否则回到首页 */
 /* 收起设置面板并按打开来源返回。
@@ -119,15 +119,15 @@ function showSet(from){
  *   战场是否运行。若暂停期间用户已改了设置，原 paused 状态仍保持冻结。 */
 function hideSet(){
   var el = document.getElementById('setOv');
-  if (el) el.classList.add('hidden');
+  if (el) tdOvHide(el);   /* 2026-12-26：设置层淡出；下面同步把要返回的层显示出来并淡入 */
   if (setFrom === 'pause'){
     // 从暂停进来的：保持暂停不动，只把暂停面板放回来
     paused = true;
     var p = document.getElementById('pauseOv');
-    if (p) p.classList.remove('hidden');
+    if (p) tdOvShow(p);
   } else {
     var s = document.getElementById('startOv');
-    if (s) s.classList.remove('hidden');
+    if (s) tdOvShow(s);
   }
   SFX.click();
 }

@@ -303,7 +303,7 @@ function checkUpdate(){
         + (j.date ? '<br>🗓 发布时间：' + j.date : '')
         + (j.size ? '<br>💾 安装包大小：' + j.size : '')
         + (j.note ? '<br>📝 更新内容：' + j.note : '');
-      document.getElementById('updOv').classList.remove('hidden');
+      tdOvShow('updOv');   // 2026-12-26：发现新版本时淡入
       SFX.upgrade();
     } else {
       showTip('✅ 已是最新版 v' + j.version);
@@ -338,7 +338,7 @@ function openSupport(){
  *   不写存储；它不负责清 pendingUpdate（取消按钮会清）。 */
 function doUpdateDownload(){
   var j = pendingUpdate;
-  document.getElementById('updOv').classList.add('hidden');
+  tdOvHide('updOv');   // 2026-12-26：更新层淡出；后续下载动作照旧同步执行
   if (!j || !j.url){ showTip('没有可用的下载地址'); return; }
   if (window.Android && Android.openUrl){ Android.openUrl(j.url); showTip('已交给浏览器下载…'); return; }
   try { window.open(j.url, '_blank'); showTip('已尝试在浏览器打开下载链接'); }
@@ -788,9 +788,10 @@ function bookShow(tab){
   if (tab) bookTab = tab;
   bookPausePrev = menuPause;                  /* 记录打开前的状态 */
   if (running) menuPause = true;              /* 战场在跑 → 冻结（首页打开时 running=false，不动状态） */
-  var so = document.getElementById('startOv'); if (so) so.classList.add('hidden');
+  /* 2026-12-26：首页淡出、图鉴淡入；menuPause 已在本函数开头同步冻结战场。 */
+  var so = document.getElementById('startOv'); if (so) tdOvHide(so);
   tutMarkBook();                                   /* v9.9：教学第 9 步判定「打开过图鉴」*/
-  var bv = document.getElementById('bookOv'); if (bv) bv.classList.remove('hidden');
+  var bv = document.getElementById('bookOv'); if (bv) tdOvShow(bv);
   bookRender();
   SFX.click();
 }
@@ -799,8 +800,9 @@ function bookShow(tab){
  * 播点击音。它不重置 running/paused，也不重新渲染图鉴；从首页打开时只是回首页，从游戏
  * 暂停菜单打开则恢复此前是否冻结。 */
 function bookHide(){
-  var bv = document.getElementById('bookOv'); if (bv) bv.classList.add('hidden');
-  var so = document.getElementById('startOv'); if (so) so.classList.remove('hidden');
+  /* 2026-12-26：图鉴淡出、首页淡入；menuPause 照旧在这里同步恢复。 */
+  var bv = document.getElementById('bookOv'); if (bv) tdOvHide(bv);
+  var so = document.getElementById('startOv'); if (so) tdOvShow(so);
   menuPause = bookPausePrev;                  /* 恢复成打开之前的状态 */
   SFX.click();
 }
@@ -970,7 +972,7 @@ function showLevels(){
     }
     wrap.appendChild(eb2);
   })();
-  document.getElementById('levelsOv').classList.remove('hidden');
+  tdOvShow('levelsOv');   // 2026-12-26：关卡地图构建完毕后再淡入（首帧就是完整节点）
 }
 /* ==== TUTORIAL_PATCH_V1 : 新手教学关（独立配置 + 5 步分步引导）====
    设计约束：
@@ -1174,7 +1176,7 @@ function tutorialClear(){
       + ((first && !pending) ? ' ｜ 教学奖励：下一关（第 1 关）金币 +50' : ' ｜ 教学奖励此前已发放，不重复给');
   }
   var ov = document.getElementById('tutDoneOv');
-  if (ov) ov.classList.remove('hidden');
+  if (ov) tdOvShow(ov);   // 2026-12-26：教学完成结算层淡入
   showBanner('🎓 教学完成');
   SFX.clear();
   SFX.tutOk();
@@ -1508,7 +1510,7 @@ function pauseGame(){
   hintBar(false);
   document.getElementById('pauseInfo').textContent = (endless ? '♾ 无尽模式' : (tutorial ? TUTORIAL.name : LEVELS[lvIndex].name))
     + ' · 第 ' + wave + (endless ? '' : ' / ' + WAVES_TOTAL) + ' 波 · 击杀 ' + kills;
-  document.getElementById('pauseOv').classList.remove('hidden');
+  tdOvShow('pauseOv');   // 2026-12-26：暂停层淡入（paused 已在本函数开头同步置 true）
   var esb = document.getElementById('endSaveBtn');
   if (esb) esb.style.display = endless ? 'block' : 'none';
   hideSel();
@@ -1575,7 +1577,7 @@ function levelClear(){
   /* v9.11：每日挑战标记**无条件清理**（无论本局是不是每日、不管有没有领过奖励） */
   isDaily = false; dailyWeatherLock = null;
   document.getElementById('clearInfo').textContent = LEVELS[lvIndex].name + ' 通关！击杀 ' + kills + ' · 建塔 ' + built;
-  document.getElementById('clearOv').classList.remove('hidden');
+  tdOvShow('clearOv');   // 2026-12-26：通关结算层淡入（running=false、进度保存均已同步完成）
   SFX.clear();
 }
 /* 首页「开始防御」入口：收起弹层并直接开第 1 关 */
@@ -1646,7 +1648,7 @@ function gameOver(){
     tbEl.style.display = endless ? 'inline-block' : 'none';
     tbEl.textContent = '🌟 传承天赋（星核 ' + starcore() + '）';
   }
-  document.getElementById('overOv').classList.remove('hidden');
+  tdOvShow('overOv');   // 2026-12-26：失败结算层淡入（running=false、星核/最高波次均已同步处理）
   hideSel();
   SFX.gameover();
 }

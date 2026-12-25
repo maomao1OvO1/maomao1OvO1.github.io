@@ -194,7 +194,9 @@ var buffChoiceOpen = false;
 // 无参数、无返回值；把 #buffOv 加回 hidden、隐藏跳过按钮并关闭禁卡模式；改 DOM class 与 buffChoiceOpen。
 // 只关闭弹层与选卡状态，不负责重置 running/paused（由各调用流程自行恢复）。
 function closeBuffPanel(){
-  document.getElementById('buffOv').classList.add('hidden');
+  /* 2026-12-26：复用弹层改走 tdOvHide（淡出 150ms 后再 hidden）；调用方紧接着改的 running/paused
+   * 等状态照旧同步生效，不等动画。 */
+  tdOvHide(document.getElementById('buffOv'));
   setSkipBtnVisible(false);
   banMode = false;
 }
@@ -710,7 +712,7 @@ function showSkillHelp(brief){
     running = true; paused = false; last = 0;
   });
   el.appendChild(close);
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：技能说明（复用弹层）出现时播公共淡入
 }
 /* ===== v8.18 天气说明面板 =====
    毛毛：「天气也没有介绍啊，而且我都不知道天气有什么用」→ 原来 HUD 只有一个图标 + title。
@@ -799,7 +801,7 @@ function showWeatherHelp(brief){
     running = true; paused = false; last = 0;
   });
   el.appendChild(close);
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');   // 2026-12-26：天气说明（复用弹层）出现时播公共淡入
 }
 /* 选择模式下点战场：找最近的敌人 / 对应的塔 */
 // @param {number} px/py 点击的逻辑像素坐标；@param {number} [maxPx] 初始命中窗口半径（像素，默认 46）。
@@ -1179,7 +1181,7 @@ function renderTalents(){
 function openTalents(){
   setSkipBtnVisible(false);           /* v8.12：天赋面板不算选卡状态 */
   renderTalents();
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');                 /* 2026-12-26：淡入 */
 }
 /* ===== v8.4 关卡开幕提示 =====
    毛毛要求：每关开始前把「这一关比上一关多出来的东西」讲清楚（新敌人/新机制）。
@@ -1329,7 +1331,7 @@ function showEndlessIntro(){
     + '❤ 基地血上限每 10 波 +5（封顶 50），每 5 波回 2 血。</div>';
   document.getElementById('introBody').innerHTML = h;
   running = false; paused = true;
-  document.getElementById('introOv').classList.remove('hidden');
+  tdOvShow('introOv');                /* 2026-12-26：无尽开幕提示淡入 */
 }
 /* 波间商店的商品池：base 价（实际售价随波次上涨由 shopPrice 计算），apply 是购买效果函数 */
 /* SHOP_POOL 字段：name 展示名；desc 说明；cost 基础价格（金币，shopPrice 按当前波次加价）；apply 是购买时
@@ -1449,7 +1451,7 @@ function openShop(){
   // 匿名 every 回调：只要发现一件未售罄商品就返回 false，表示仍需保留库存；空库存/全售罄时才整轮补货。
   if (!shopStock.length || shopStock.every(function(i2){ return i2.sold; })) rollShop();
   renderShop();
-  document.getElementById('buffOv').classList.remove('hidden');
+  tdOvShow('buffOv');                 /* 2026-12-26：商店（复用 #buffOv）淡入 */
 }
 /* 无尽契约池（v8.0）：每 5 波三选一，用「敌方变强」换「自己收益变高」的取舍选项 */
 /* PACT_POOL 字段：name 契约名、desc 展示说明、apply 是选中后立即执行的无参回调（无返回值，副作用是累积

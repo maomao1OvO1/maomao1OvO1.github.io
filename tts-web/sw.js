@@ -11,15 +11,15 @@
  *   ③ fetch：模型请求走「缓存优先→网络→写模型缓存」；页面导航走「网络优先→断网回退缓存」；
  *      其余同源 GET 静态资源走「缓存优先 + 后台刷新」。
  * 【修改注意点】
- *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v29），
- *     并更新 index.html 里引用脚本的 ?v=（app.js?v=24、tts-worker.js?v=22、php2lex.js?v=22 等），
+ *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v30），
+ *     并更新 index.html 里引用脚本的 ?v=（app.js?v=25、tts-worker.js?v=22、php2lex.js?v=22 等），
  *     否则老访客的浏览器会继续用旧缓存，出现「改了没生效」。
  *   - MODELS_CACHE 故意和 VERSION 分开管理：只有模型内容/存放布局变化时才递增它（当前 tts-web-models-v7），
  *     不要跟着每次发版一起改，否则会把用户已下载的 170MB 模型一起清掉，逼他们重新下载。
  *   - CORE 里的每一项都必须真实存在且可访问：addAll 是原子操作，只要有一项失败，本次安装就整体失败、新 SW 不生效。
  *   - 不要随手改动匹配规则或缓存键，否则旧缓存可能匹配不到、白占存储空间。
  */
-const VERSION = 'tts-web-v29';   // 2026-12-24：TTS 页去除重复回主页并调整登录门层级，破缓存
+const VERSION = 'tts-web-v30';   // 2026-12-24：TTS 页去除重复回主页并调整登录门层级，破缓存
 const MODELS_CACHE = 'tts-web-models-v7';
 /* 预缓存清单 CORE：SW 安装时一次性取回的页面运行骨架。
  * './'、'./index.html' 是页面壳；'./app.js' 是主线程 UI；'./tts-worker.js' 是合成 Worker；
