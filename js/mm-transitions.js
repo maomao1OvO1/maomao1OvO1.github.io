@@ -148,9 +148,11 @@
     st.token++;
     var myToken = st.token;
     if (st.timer) { clearTimeout(st.timer); st.timer = 0; }
-    try { el.classList.remove("mm-fade-prep", "mm-fade-in", "mm-swap-prep", "mm-swap-in"); } catch (e) { /* ignore */ }
+    /* 2026-12-26 修复：先 clean(el) 清掉 fade 与 swap 两套旧类。否则当上一操作是 fadeOut（元素已带 .mm-fade-out，
+       opacity:0 !important）时，新操作 swap 只加 .mm-swap-out/.mm-swap-in，残留的 .mm-fade-out 会把新内容一直压成透明
+       （真实现象：太阳系先点空白 35ms 内再点太阳，最终卡片 show 却 opacity:0）。clean 后由本次操作重新接管显隐。 */
+    clean(el);
     if (reduced() || isHidden(el)) {
-      try { el.classList.remove("mm-fade-out", "mm-swap-out"); } catch (e) { /* ignore */ }
       mutate();
       return;
     }
