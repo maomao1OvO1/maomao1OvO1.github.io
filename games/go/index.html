@@ -1,7 +1,50 @@
 <!DOCTYPE html>
+<!-- ============================================================
+     文件头｜围棋（games/go/index.html）—— 站长自研 19×19 围棋小游戏（单页、原生 JS、无内嵌第三方库）
+
+     【玩法】黑白双方轮流在 19×19 棋盘落子；被围到无气的棋串被提走；一方点“结束棋局”是一次停手，
+       连续两次停手才终局结算：数棋子 + 单方独围的空点，白方贴 7.5 目，分高者胜，相等为和棋。
+       三种模式：双人模式（本地轮流）、普通AI（simpleAI：在最近中心的前 10 个空点里随机）、
+       最强AI（设计上走 KataGo Worker，但受同名函数覆盖影响，目前实际只会提示未加载，见下方说明）。
+       “AI先手：开启”后非双人模式下 AI 执黑先行、玩家执白。
+
+     【入口与共享资源】
+       · 从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
+       · 共享脚本：/site-config.js?v=3（站点配置）、/gate.js?v=6（访问校验，生成物不手改）、../report.js?v=4（reportScore 上报）、
+         katago-ai.js（站长自研占位桩）、/site-shell.js?v=17（全站外壳，defer）。
+       · 共享样式：../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=19；本页 style 只写本页私有样式。
+
+     【DOM 约定（脚本操作的 id / class）】
+       · .board 棋盘 Grid（脚本生成 19×19=361 个 .cell，每个 .cell 的 onclick 闭包带上行列坐标）；
+       · .stone.black / .stone.white 棋子；#status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；
+       · 按钮内联 onclick 调全局函数：startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()。
+
+     【数据流】
+       · boardData[行][列]：0 空、1 黑、2 白，是唯一棋盘数据源 → drawBoard() 渲染出 .stone。
+       · playMove() 落子/提子/换手并记 boardHistory、moveHistory；turn 是 "black"/"white" 字符串，颜色数值是 1/2。
+       · 本地战绩 localStorage["go_stats_v2"]：{player:{blackWins,whiteWins}, ai:{…}, pro:{…}}，由 loadStats/saveStats 读写。
+       · 终局：endGame() → findDeadGroups()/removeGroup() 清死子 → calculateScore() 数子 → reportScore("go", score.black)
+         通过 report.js 排队上报积分；有胜者再 recordWin(winner) 写本地战绩并向 maomao-server.onrender.com/win POST 获胜事件。
+
+     【主要流程】startGame() 设置 mode → restartGame() 清盘并设定 playerColor → 玩家点击 .cell 的 onclick →
+       playMove() 落子、drawBoard() 重绘 → 轮到 AI 时 500ms 后 simpleAI() 或请求 KataGo Worker → onmessage 调 aiPlayMove()。
+       点击“结束棋局”累计 passCount，两次后终局。
+
+     【第三方与修改注意】
+       · 第三方仅存在于 games/go/katago-test/**（Web KaTrain 打包的 Worker/模型等），本页只通过 URL 引用其 worker-DzsLrmAN.js
+         与 katago-small.bin.gz；本文件没有任何第三方打包/混淆代码，不改第三方目录、不手改 gate.js。
+       · 已知冲突（只记录不改）：页面底部加载的 katago-ai.js 也声明全局 loadKataGo()，会覆盖本页内联的同名函数；
+         所以目前“最强AI”走的是占位桩，kataWorker 不会被创建，askKataGo() 只提示“KataGo还未加载”。
+       · 已知缺陷（只记录不改）：普通AI/最强AI 模式下 .cell 的点击闸门把 turn（"black"/"white"）与 playerColor（CSS 色值 "#1E1929"/"#FBF9FE"）比较，恒不相等 → 非双人模式的点击一律 return。
+         因此玩家在两种 AI 模式下实际无法点击落子；只有 restartGame() 的 AI先手定时器会自动走一手（普通AI 落一子后停住；最强AI 因上一条同名覆盖只会提示未加载）。详见点击回调注释。
+       · 只补注释时不要重排；改到引用资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME。
+     ============================================================ -->
 <html lang="zh-CN">
 
 <head>
+<!-- 区块：页头与共享资源 —— /site-config.js 站点配置；/gate.js?v=6 访问校验（生成物，源文件为 device-check.js + anti-bot.js，不手改）；
+     viewport 适配移动端；description/theme-color；下方 bg.css（全站柔光背景）、responsive.css（响应式补丁）、site-system.css（全站外壳）叠加在内联样式上。
+     gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch 为成绩上报/网络探测域名预热 DNS 与 TLS。 -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
@@ -16,7 +59,11 @@
 
 
 <style>
+/* 区块总览：本页内联 CSS 分为「页面基础、返回入口、棋盘与媒体查询、棋盘格子、棋子、按钮、统计条、深色覆盖」几块；
+   全站背景/响应式/外壳样式来自外链 css，这里只放围棋页私有样式与颜色。 */
 
+/* 区块：页面基础 —— body
+   页面居中、Arial 字体、禁用文字选中（连续点击棋盘不会选到文字）；深色主题覆盖见下方 body.dark-mode。 */
 body {
 
     text-align: center;
@@ -28,6 +75,8 @@ body {
 }
 
 
+/* 区块：返回入口 —— .back-home
+   固定右上角、z-index:10 压在背景上；左上角 .mm-back-home 是全站共用返回入口（site-system.css 定义），两个入口并存。 */
 /* ===== 返回小游戏按钮 ===== */
 
 .back-home {
@@ -56,6 +105,11 @@ body {
 
 
 
+/* 区块：棋盘容器 —— .board
+   19×19 的 CSS Grid（列/行各 repeat(19,1fr)），木色底 #dca85d，内边距 10px；宽度 min(360px, calc(100vw - 40px)) 让窄屏收缩、
+   桌面仍是最多 360px（上方 2026-10-15 的注释记录了以前写死 360px 导致 320px 屏横向溢出的教训）；
+   height:auto + aspect-ratio:1/1 让高度跟着宽度等比，格子自动缩成正方形；box-sizing:border-box 把 padding 算进宽度。
+   棋盘线来自 .cell 的 1px 边框，棋子由脚本动态插入 .stone。 */
 /* ===== 棋盘 ===== */
 
 .board {
@@ -89,6 +143,9 @@ body {
 
 }
 
+/* 区块（媒体查询）：窄屏棋子缩小到 12px 的意图 —— 注意本 @media 块写在下方 .stone 基础规则（18px）之前，
+   两者选择器权重相同，CSS 同权重后写者生效，所以 .stone 的 18px 会覆盖这里的 12px，这段目前实际不生效。
+   这是既有样式顺序问题，本次只加说明、不调整行为。 */
 /* 棋子：棋盘缩小时每格也变小，18px 的固定棋子会在小屏上互相压住。
    用媒体查询在窄屏把棋子缩到 12px（约等于小屏格子的大小），保持「一子一格」的观感。 */
 @media (max-width: 400px) {
@@ -105,6 +162,9 @@ body {
 
 
 
+/* 区块：棋盘格子 —— .cell
+   每格 1px #333 边框拼成网格线；position:relative 让内部的 .stone（absolute + top/left 50% + translate）相对格子居中。
+   361 个格子由主脚本用 for 循环按行优先创建并绑定 onclick，CSS 只负责外观与定位。 */
 .cell {
 
     border:1px solid #333;
@@ -115,6 +175,8 @@ body {
 
 
 
+/* 区块：棋子 —— .stone / .black / .white
+   .stone 为 18px 圆形（border-radius:50%），绝对定位到格心；.black 深色底 #1E1929；.white 暖白底 #FBF9FE + 1px #555 边便于和木色棋盘区分。 */
 /* ===== 棋子 ===== */
 
 .stone {
@@ -155,6 +217,9 @@ body {
 
 
 
+/* 区块：按钮 —— button / .mode-buttons button
+   本页所有 button 的圆角无边框样式（上间距 15px、内边距 10px 20px、pointer 光标）；.mode-buttons 内按钮改成更紧凑的 10px 5px 间距。
+   重置统计按钮另有内联浅红样式（优先级更高）；深色模式按钮见下方覆盖。 */
 /* ===== 按钮 ===== */
 
 button {
@@ -181,6 +246,9 @@ button {
 
 
 
+/* 区块：统计条 —— #stats
+   由 updateStatsDisplay() 用 innerHTML 写入当前模式的黑白胜场（来源 localStorage["go_stats_v2"]）；背景透明融入全站背景。
+   width:100% + box-sizing:border-box + clear:both 防止窄屏横向溢出。 */
 /* ===== 统计显示（透明） ===== */
 
 #stats{
@@ -209,6 +277,8 @@ button {
 
 
 
+/* 区块：深色主题覆盖 —— body.dark-mode / .dark-mode button
+   由页首内联脚本读取 localStorage["theme"] === "dark" 后给 body 加类生效，只影响本页背景、文字与按钮配色。 */
 /* ===== 深色模式 ===== */
 
 body.dark-mode{
@@ -248,8 +318,11 @@ body.dark-mode{
 
 
 <script src="../report.js?v=4"></script>
+<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键，等于 "dark" 时给 body 加 .dark-mode；放在内容前以免先亮后暗闪烁。 -->
 <script>
 
+// 初始化：读全站约定的 localStorage 键 "theme"，用严格等于比较值 "dark"；该键由全站主题切换器写入。
+// 本段只给 body 加一次 .dark-mode 类、不写存储；禁用存储时访问 localStorage 可能抛错（与其它页面写法一致，未改）。
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") === "dark"){
@@ -262,6 +335,7 @@ if(localStorage.getItem("theme") === "dark"){
 
 
 
+<!-- 区块：页面标题与返回入口 —— a.back-home 指向 ../../games.html（小游戏列表）；h1 标题与说明段落是静态文案，不参与脚本逻辑。 -->
 <a href="../../games.html" class="back-home">
 🎮 返回小游戏
 </a>
@@ -277,6 +351,8 @@ if(localStorage.getItem("theme") === "dark"){
 
 
 
+<!-- 区块：模式选择与先手开关 —— 三个模式按钮内联 onclick 调 startGame('双人模式'|'普通AI'|'最强AI')；toggleAIFirst(this) 翻转先手并重开。
+     非双人模式下 AI先手=开 → AI 执黑先行、玩家执白；结果写入全局 mode/aiFirst，提示写入 #status。 -->
 <!-- 模式选择按钮 -->
 
 <div class="mode-buttons">
@@ -301,13 +377,16 @@ AI先手：关闭
 
 </div>
 
+<!-- 状态栏 #status —— 落子提示、AI 思考/超时、加载结果与终局比分都由脚本写入它的 innerHTML；初始文案“等待开始”。 -->
 <p id="status">等待开始</p>
 
 
+<!-- 区块：成绩统计 —— #stats 由 updateStatsDisplay() 写入当前模式的黑白胜场；数据来自 localStorage["go_stats_v2"]。 -->
 <!-- 统计显示区域 -->
 
 <div id="stats"></div>
 
+<!-- 区块：重置统计 —— 内联样式为浅红警示色；onclick="resetStats()" 先 confirm，确认后把三种模式的胜场清零并写回 localStorage。 -->
 <!-- 重置统计按钮 -->
 
 <button onclick="resetStats()" style="background:#ffcccb;color:#a00;width:auto;height:auto;padding:8px 16px;font-size:14px;">
@@ -317,10 +396,12 @@ AI先手：关闭
 </button>
 
 
+<!-- 区块：棋盘 —— .board 是空的 CSS Grid 容器，主脚本紧接着生成 361 个 .cell 并 append 进来；.stone 由 drawBoard() 按 boardData 重绘。 -->
 <div class="board"></div>
 
 
 
+<!-- 区块：棋局控制 —— restartGame() 清空棋盘与对局状态（保留本地累计战绩）；endGame() 是“停一手”，同一方连续两次才真正清死子、数子结算。 -->
 <button onclick="restartGame()">
 🔄 重新开始
 </button>
@@ -329,9 +410,19 @@ AI先手：关闭
 🏳️ 结束棋局
 </button>
 
+<!-- 区块：围棋主脚本 —— 统计存档 / 对局状态与点击 / KataGo Worker 胶水 / 规则判定（气、提子、眼、地盘）/ 数子结算 / 简单AI；
+     全为站长自研代码，没有内嵌第三方库；第三方 Worker 只通过 URL 异步加载。 -->
 <script>
 
 
+/* 区块：主脚本总览与全局状态 —— DOM 句柄 board、KataGo Worker 句柄、AI 思考标志。
+   状态：board 指向 .board；kataWorker 指向第三方 Worker（仅内联 loadKataGo 会赋值，受同名覆盖影响实际保持 null）；
+   aiThinking 防止最强AI重复请求，也是 8000ms 超时判定的标志。
+   核心数据见下方「围棋核心数据」区：boardData（19×19，0空/1黑/2白）、cells（DOM 数组）、turn（"black"/"white"）、
+   playerColor（非双人模式下玩家的 CSS 颜色值，双人为 null）、mode（"双人模式"/"普通AI"/"最强AI"）、aiFirst、gameOver、passCount。
+   数据流：点击 .cell → playMove() 改 boardData → drawBoard() 重绘；AI 由 simpleAI() 直接 playMove，或 KataGo 回包后调 aiPlayMove()。
+   副作用：写 DOM（#status/#stats/.cell）、localStorage["go_stats_v2"]、网络上报（reportScore 与 /win）、向 Worker 发消息。
+   注意：页面底部还加载 katago-ai.js，它声明的全局 loadKataGo() 会覆盖本脚本的同名函数（详见该函数注释）。 */
 let board=document.querySelector(".board");
 
 let kataWorker = null;
@@ -341,12 +432,18 @@ let aiThinking = false;
 
 // ============================================================
 
+/* 区块：统计与本地存档 —— 键 go_stats_v2；三桶 player（双人）/ ai（普通AI）/ pro（最强AI），每桶黑胜、白胜分开计数 */
 // 统计功能（按模式独立）
 
 // ============================================================
 
+// 存储键：v2 是按模式分桶的统计结构；改名会让旧战绩读不到，不要随意重命名。
 const STATS_KEY = 'go_stats_v2';
 
+/**
+ * 构造三种模式（player 双人 / ai 普通AI / pro 最强AI）的默认零胜场统计模板。
+ * @param 无；@returns {object} 全新的 {player, ai, pro} 对象，每桶含 blackWins/whiteWins 两个 0。无副作用。
+ */
 function defaultStats() {
 
     return {
@@ -361,6 +458,11 @@ function defaultStats() {
 
 }
 
+/**
+ * 从 localStorage["go_stats_v2"] 读取统计，并逐模式补齐缺失字段（兼容旧存档或缺字段的坏存档）。
+ * @param 无；@returns {object} 结构同 defaultStats()；无存档、JSON 损坏或结构异常时返回默认值。
+ * 副作用：只读 localStorage，不写回；try/catch 同时兜住 JSON.parse 报错与访问 null 字段抛错。
+ */
 function loadStats() {
 
     let data = localStorage.getItem(STATS_KEY);
@@ -397,12 +499,16 @@ function loadStats() {
 
 }
 
+/** 把统计对象以 JSON 写回 localStorage["go_stats_v2"]。@param {object} stats 完整统计对象；@returns 无。
+ * 副作用：写本地存储；存储被禁用或配额满时可能抛错，本函数与调用方都未捕获（既有实现）。 */
 function saveStats(stats) {
 
     localStorage.setItem(STATS_KEY, JSON.stringify(stats));
 
 }
 
+/** 刷新 #stats：按 modeMap(mode) 取对应统计桶，用 innerHTML 写「中文模式名 + 模式：⚫黑胜 N | ⚪白胜 M」。
+ * @param 无；@returns 无。副作用：读 localStorage、重写 #stats；缺桶用 0 兜底；只插自产数字/固定文案。 */
 function updateStatsDisplay() {
 
     let stats = loadStats();
@@ -419,6 +525,8 @@ function updateStatsDisplay() {
 
 }
 
+/** 把界面中文模式名映射成统计桶的英文键。@param {string} m '双人模式'|'普通AI'|'最强AI'；
+ * @returns {string} 'player'|'ai'|'pro'（未知值一律按 'player'）；无副作用。 */
 function modeMap(m) {
 
     if (m === '双人模式') return 'player';
@@ -431,6 +539,8 @@ function modeMap(m) {
 
 }
 
+/** 重置三种模式的全部胜场。@param 无；@returns 无（confirm 点取消则什么也不做）。
+ * 副作用：confirm/alert 阻塞弹窗、写 localStorage、刷新 #stats；确认后不可撤销。 */
 function resetStats() {
 
     if (confirm('确定重置围棋所有模式的胜场统计吗？')) {
@@ -445,6 +555,13 @@ function resetStats() {
 
 }
 
+/**
+ * 记一次胜场，并上报“有人获胜”事件。
+ * @param {number} color 1=黑胜，2=白胜（其它值不计数）；@returns 无。
+ * 副作用：给当前模式桶的 blackWins 或 whiteWins 加 1，写 localStorage["go_stats_v2"]，刷新 #stats；
+ * 并向 https://maomao-server.onrender.com/win POST JSON {name, game:"围棋"}（name 取 localStorage["playerName"]，缺省 "游客"；
+ * payload 不带胜负或分数；不检查响应、没有 catch）。它与 endGame() 里的 reportScore("go", score.black) 是两条独立上报。
+ */
 function recordWin(color) {
 
     // color: 1=黑胜, 2=白胜
@@ -487,10 +604,20 @@ fetch("https://maomao-server.onrender.com/win",{
 
 // ============================================================
 
+/* 区块：对局核心数据 —— 棋盘矩阵、DOM 引用、回合、打劫点与两手历史；全部是主脚本顶层的全局可变状态 */
 // 围棋核心数据
 
 // ============================================================
 
+/* 数据字典（行列均为 0~18 的 19 格，坐标统一 [行][列]）：
+ * boardData：当前棋盘数据，0=空、1=黑、2=白，是唯一被 drawBoard() 渲染的数据源；
+ * cells：361 个 .cell DOM 元素，按行优先，index = 行*19 + 列；
+ * turn：当前该谁下，字符串 "black"/"white"（与颜色数值 1/2 不同，注意转换）；
+ * playerColor：非双人模式下玩家执子的 CSS 颜色值（"#1E1929" 黑 / "#FBF9FE" 白），双人模式为 null；
+ * koPosition：简易打劫的禁着点 [行,列] 或 null；boardHistory：每手后的棋盘快照（只 push，目前没有读取/悔棋）；
+ * moveHistory：落子记录数组 [{x,y,color}]（x=行、y=列、color=1|2），发给 KataGo 分析时原样带上；
+ * backupBoard、previousBoard：只声明与清空、没有被读取（历史遗留变量）；confirmScore 同理。
+ * 注意：落子坐标和 KataGo 回包坐标的行列换算见 askKataGo() 与 kataWorker.onmessage 的注释。 */
 let boardData=[];
 
 let backupBoard=[];
@@ -529,6 +656,8 @@ let index=0;
 
 
 
+// 创建 361 个 .cell，按行优先顺序 append 到 .board；DOM 下标 i 与 drawBoard() 的 i*19+j 一一对应。
+// x=Math.floor(i/19) 是行、y=i%19 是列；let 每轮迭代独立作用域，onclick 闭包捕获的是本轮 x/y（不会全指向最后一格）。
 for(let i=0;i<19*19;i++){
 
     let x=Math.floor(i/19);
@@ -540,6 +669,20 @@ for(let i=0;i<19*19;i++){
 
     cell.className="cell";
 
+/* 点击回调（闭包捕获该格的行 x、列 y）：按当前模式走下面路径；无参数、无返回值。
+ * ① 统一闸门（既有缺陷）：if (mode !== "双人模式" && turn !== playerColor) return;
+ *    但 turn 只有 "black"/"white" 两种字符串，而 playerColor 是 CSS 色值 "#1E1929"/"#FBF9FE" 或 null，两者永远不相等，
+ *    所以非双人模式下该条件恒为真，任何点击都在这里 return：普通AI/最强AI 模式下玩家目前实际无法点击落子。
+ *    下面的 ③④ 分支因此不会由玩家点击触发；AI先手时由 restartGame() 的定时器直接调 AI（普通AI 落一子后停住）。
+ *    双人模式因 mode === "双人模式" 短路跳过闸门，点击正常。这是既有逻辑错误，本次只记录不改。
+ * ② 双人模式：直接 playMove(x,y)。
+ * ③ 普通AI：先 copyBoard() 存快照 → playMove(x,y)；用 sameBoard(before, boardData) 判断是否真的落子成功，没变（占位/劫/自杀）就 return；
+ *    成功才置 aiThinking=true、把 #status 写成「🤖 普通AI思考中...」，500ms 后 simpleAI() 并复位 aiThinking=false。
+ * ④ 最强AI：aiThinking 为真直接 return；否则 playMove(x,y)、置 aiThinking=true，500ms 后 askKataGo() 发分析请求；
+ *    另一个 8000ms 定时器发现 aiThinking 仍为真时复位并提示「⚠️ KataGo超时」。
+ * 注意：与普通AI不同，最强AI分支没有用 sameBoard 检查落子是否成功——playMove 非法返回后仍会 askKataGo；
+ * 超时后迟到的 Worker 回包仍可能落子。这些都是既有实现，本次只记录不改。
+ * 副作用：落子（改 boardData/DOM/#status）与定时调度。 */
     cell.onclick=function(){
 
     // ---- 新增：非双人模式下，只有玩家回合才能点击 ----
@@ -573,6 +716,7 @@ for(let i=0;i<19*19;i++){
      document.getElementById("status").innerHTML =
 "🤖 普通AI思考中...";
 
+/* 延时回调（普通AI）：500ms 后调用 simpleAI() 让 AI 落子并复位 aiThinking=false；固定 500ms 只为让“思考中”提示看得见。 */
     setTimeout(()=>{
 
         simpleAI();
@@ -593,6 +737,7 @@ for(let i=0;i<19*19;i++){
 
     aiThinking=true;
 
+/* 延时回调（最强AI）：500ms 后 askKataGo() 发分析请求；此时 aiThinking 保持 true，等待 Worker 回包或 8 秒超时。 */
     setTimeout(()=>{
 
         askKataGo();
@@ -600,6 +745,8 @@ for(let i=0;i<19*19;i++){
     },500);
 
 
+/* 延时回调（最强AI 超时）：8000ms 后若 aiThinking 仍为 true，说明还没收到落点：复位 aiThinking=false，把 #status 改成「⚠️ KataGo超时」。
+ * 这是按固定时间而不是 Worker 实际状态判断；超时后迟到的 analyze_result 仍可能被 onmessage 处理并落子（既有实现）。 */
     setTimeout(()=>{
 
         if(aiThinking){
@@ -624,6 +771,17 @@ for(let i=0;i<19*19;i++){
 
 }
 
+/* 区块：KataGo Worker 胶水 —— askKataGo / aiPlayMove / loadKataGo（自研胶水；第三方 Worker 与模型位于 games/go/katago-test/**，不改该目录） */
+/**
+ * 让第三方 KataGo Worker 分析当前局面并请求落点（结果由 kataWorker.onmessage 异步接收）。
+ * @param 无（读全局 boardData/moveHistory/kataWorker）；@returns 无。
+ * 副作用：kataWorker 为 null 时只把 #status 写成「KataGo还未加载」并返回；否则写「🤖 KataGo AI思考中...」，
+ * postMessage 发送：type:"katago:analyze"、id:Date.now()（时间戳作请求号）、board:19×19 的 "black"/"white"/null 矩阵、
+ * currentPlayer 固定 "black"（不随 turn 变化）、moveHistory 原样（{x,y,color} 数值记录）、komi 7.5、
+ * rules 为 simple 劫 / area 数子 / 无税 / 禁止多子自杀、modelUrl 指向 katago-test 的模型、visits 1000、maxTimeMs 5000。
+ * 预算解释：visits=1000 次分析访问、maxTimeMs=5000ms 最长思考时间（先到者为准，由 Worker 决定）；前端 500ms 后才发请求，5 秒预算小于 8000ms 超时阈值，正常应在超时前回包。
+ * 注意：不管谁执黑都发 currentPlayer:"black"，回包也没有请求 id 匹配，属既有简化。
+ */
 function askKataGo(){
 
     if(!kataWorker){
@@ -644,6 +802,8 @@ function askKataGo(){
 
         id:Date.now(),
 
+/* 匿名回调（传值转换）：外层 row=> 把每行映射成新数组；内层 v=> 把格子值转成第三方协议：1→"black"、2→"white"、0→null。
+ * 生成的是发给 Worker 的转换副本，不修改 boardData；行列顺序保持 [行][列] 不变。 */
         board:boardData.map(row=>
             row.map(v=>{
                 if(v==1) return "black";
@@ -675,8 +835,13 @@ function askKataGo(){
 
 }
 
+/* 区块：对局流程控制 —— 模式/先手/结束标志与 startGame / endGame / restartGame / aiPlayMove */
 // 模式选择
 
+/* 流程开关：mode 是三种中文模式名之一（与统计桶英文名不同，映射见 modeMap()）；
+ * aiFirst=是否 AI 先手（非双人模式下开启后 AI 执黑、玩家执白，见 restartGame 的 playerColor 设定；
+ * 但受 cell.onclick 点击闸门类型不匹配的既有缺陷影响，AI 模式下玩家实际点不动，详见该回调注释）；
+ * gameOver=终局后禁止落子；passCount=连续“结束棋局”次数，满 2 才结算；confirmScore=遗留未读变量（只赋值 false，从未读取）。 */
 let mode="双人模式"; // 默认
 
 // AI先手
@@ -688,6 +853,13 @@ let passCount=0;
 
 let confirmScore=false;
 
+/**
+ * 让 KataGo 选好的点真正落到棋盘（simpleAI 直接调 playMove，不经过本函数；只有 Worker 回包路径走这里）。
+ * @param {number} x 行下标；@param {number} y 列下标；@returns 无。
+ * 副作用：先 console.log；若 boardData[x][y] 非空，只把 #status 写「AI位置被占」并复位 aiThinking=false 后返回（不落子）；
+ * 否则调用 playMove(x,y) 落子（用当前 turn 的颜色）、复位 aiThinking=false，最后无条件把 #status 写成「白棋回合」。
+ * 不校验 turn 是否 AI 回合，也不看 playMove 是否非法返回（既有实现）。
+ */
 function aiPlayMove(x,y){
 
     console.log("AI准备落子",x,y);
@@ -715,6 +887,16 @@ function aiPlayMove(x,y){
 
 }
 
+/**
+ * 【注意：会被覆盖】内联版 KataGo 加载函数 —— 设计意图是创建模块 Worker、注册回调并发送 katago:init。
+ * @param 无；@returns 无。
+ * 副作用：kataWorker 已存在时只把 #status 写「🔥 KataGo已加载」并返回（幂等）；否则 new Worker("/games/go/katago-test/assets/worker-DzsLrmAN.js", {type:"module"})，
+ * 绑定 onmessage 写状态并接收落点，随后 postMessage({type:"katago:init", modelUrl:"/games/go/katago-test/models/katago-small.bin.gz"})。
+ * 没有绑定 onerror：Worker 加载失败时无提示。
+ * 冲突（重点）：页面底部加载的 katago-ai.js 在全局再次声明了 async function loadKataGo()，后加载覆盖本函数；
+ * 所以 startGame("最强AI") 实际执行的是占位桩，kataWorker 保持 null，askKataGo() 只会提示「KataGo还未加载」。
+ * 也就是说下面的 onmessage 目前不会经由此路径触发。这是既有问题，本次只记录不改。第三方目录 games/go/katago-test/** 不改。
+ */
 function loadKataGo(){
 
     if(kataWorker){
@@ -727,12 +909,24 @@ function loadKataGo(){
     }
 
 
+// 创建模块 Worker：type:"module" 因为第三方打包入口是 ES module 格式；路径以站点根开头。
+// Worker 与同目录模型属第三方 Web KaTrain 打包产物，本页只通过 URL 引用、不内嵌其代码，也不在本次注释范围。
     kataWorker = new Worker(
         "/games/go/katago-test/assets/worker-DzsLrmAN.js",
         {type:"module"}
     );
 
 
+/**
+ * kataWorker 的消息回调（内联 loadKataGo 中绑定）：e.data 是第三方 Worker 发回的消息对象。
+ * @param {MessageEvent} e；@returns 无。
+ * 分支：① 每条消息先把 #status 改成「收到消息：{type}」（type 如 katago:init_result / katago:analyze_result）；
+ * ② katago:init_result：e.data.ok 为真写「🔥 KataGo就绪」，否则写「KataGo加载失败」；
+ * ③ katago:analyze_result 且 e.data.analysis 存在：取 analysis.moves[0]（第一候选）——若存在，置 aiThinking=false、
+ *    把「AI落子：{x},{y}」写进 #status，再调用 aiPlayMove(move.y, move.x)（行/列交换，以对应 boardData[行][列]）；
+ *    若 moves 为空则既不落子也不复位 aiThinking（交给 8000ms 超时定时器兜底）。
+ * 副作用：写 #status、经 aiPlayMove 落子。协议由第三方定义；未校验回包是否属于当前请求。
+ */
     kataWorker.onmessage = function(e){
 
 
@@ -803,6 +997,7 @@ document.getElementById("status").innerHTML =
 
 
 
+// 初始化消息：type "katago:init" 请 Worker 加载站点绝对路径的模型 katago-small.bin.gz；结果异步由上面的 onmessage 处理。
     kataWorker.postMessage({
 
         type:"katago:init",
@@ -815,6 +1010,8 @@ document.getElementById("status").innerHTML =
 
 }
 
+/** 翻转“AI先手”开关并重开棋局。@param {HTMLButtonElement} btn 被点击的按钮（改文案用）；@returns 无。
+ * 副作用：改全局 aiFirst、写 btn.innerHTML（「AI先手：开启/关闭」），调用 restartGame() 重新设定玩家颜色并按需安排 AI 先行；保留本地累计战绩。 */
 function toggleAIFirst(btn){
 
     aiFirst = !aiFirst;
@@ -825,6 +1022,12 @@ function toggleAIFirst(btn){
 
 }
 
+/**
+ * 选择模式并开新局（页面加载末尾会以 '双人模式' 调用一次）。
+ * @param {string} selectMode "双人模式" | "普通AI" | "最强AI"；其它值也会存入 mode，但没有对应状态提示/统计桶。
+ * @returns 无。副作用：写全局 mode、改 #status 提示；选最强AI时调用 loadKataGo()；updateStatsDisplay() 刷新统计，
+ * 再 restartGame() 清盘重开（按 aiFirst 可能安排 AI 先行）。
+ */
 function startGame(selectMode){
 
     mode=selectMode;
@@ -862,6 +1065,18 @@ function startGame(selectMode){
 
 }
 
+/**
+ * “结束棋局”按钮：点一次只是提示“等待另一方确认”，累计点两次（passCount>=2）才结算。
+ * @param 无；@returns 无。
+ * 关键分支：passCount++ 后小于 2 → 只把 #status 写「🏳️ 一方停手，等待另一方确认」并 return；达到 2 → gameOver=true，
+ * findDeadGroups() 找出死棋串并逐个 removeGroup() 清掉，再 calculateScore() 数子。
+ * 结算：黑分 > 白分 → 写「⚫ 黑胜 N.N 目」且 winner=1；白分更高 → 「⚪ 白胜」winner=2；相等 → 「和棋」winner=null。
+ * 副作用：清子改 boardData；写 #status 的 innerHTML（含 <br>）；reportScore("go", score.black) 上报黑棋得分（report.js 会取整/校验范围）；
+ * 有胜者时 recordWin(winner) 记本地并 POST。注意：不调用 drawBoard() 重绘被清掉的死子；gameOver 置真后也没有提前 return，
+ * 终局后再点仍会再次结算（既有实现）。
+ * 注意：passCount 只在点本按钮时 ++、restartGame() 时清零；playMove() 不会清零，也不区分是哪一方点的、没有逐方确认，
+ * 所以中途正常落子后累计点两次“结束棋局”同样会终局（既有行为，与“双方各确认一次”的直觉不同）。
+ */
 function endGame(){
 
 
@@ -946,6 +1161,14 @@ for(let group of deadGroups){
 
 }
 
+/**
+ * 重开一局：清空棋盘与对局状态、设定玩家颜色、按需安排 AI 先手。
+ * @param 无；@returns 无。
+ * 副作用：boardData 全置 0，turn="black"，清零 passCount/gameOver/confirmScore/koPosition 与备份/历史数组，drawBoard() 重绘；
+ * 非双人模式下按 aiFirst 设 playerColor（AI先手→玩家执白 "#FBF9FE"；否则玩家执黑 "#1E1929"），双人模式 playerColor=null 不设限；
+ * 写 #status="等待开始"、刷新 #stats；若 aiFirst 且非双人，500ms 后按模式调 simpleAI() 或 askKataGo()
+ * （最强AI 无 Worker 时先 loadKataGo() 再等 1500ms）。不清本地战绩；已存在的 kataWorker 复用；没有取消之前排队的定时器（既有实现）。
+ */
 function restartGame(){
 
     for(let i=0;i<19;i++){
@@ -1006,6 +1229,8 @@ function restartGame(){
         "🤖 AI先手思考中...";
 
 
+/* 延时回调（AI 先手）：500ms 后按当前模式安排第一手：普通AI 直接 simpleAI()；最强AI 若已有 Worker 就 askKataGo()，
+ * 否则先 loadKataGo() 再嵌套等 1500ms 发请求（只靠固定延时，不等初始化回执）。 */
         setTimeout(()=>{
 
             if(mode=="普通AI"){
@@ -1027,6 +1252,7 @@ function restartGame(){
 
                     loadKataGo();
 
+/* 嵌套延时回调：1500ms 后 askKataGo()，给刚创建的 Worker 留出加载/初始化时间；若此时 kataWorker 仍为 null，会在 askKataGo 内提示未加载。 */
                     setTimeout(()=>{
 
                         askKataGo();
@@ -1043,6 +1269,12 @@ function restartGame(){
 
 }
 
+/* 区块：棋串、气与眼的工具函数 —— hasLiberty / copyBoard / sameBoard / getGroup / getAllGroups / countLiberties / hasSharedLiberty / isSekiGroup / countEyes / isRealEye / groupColor（全部只读 boardData 或做拷贝） */
+/**
+ * 判断单颗棋子是否还有气：看它上下左右相邻格是否有空点（值 0）。
+ * @param {number} x 行 0~18；@param {number} y 列 0~18；@returns {boolean} 任一邻格为空→true；该点是空点或无气→false。
+ * 无副作用（只读 boardData）。只看单个棋子的直接邻格，不遍历整串（调用方会遍历 getGroup() 返回的整串求和）。
+ */
 function hasLiberty(x,y){
 
     let color=boardData[x][y];
@@ -1091,6 +1323,7 @@ function hasLiberty(x,y){
 
 }
 
+/** 深拷贝当前 19×19 boardData（每行新建数组）。@param 无；@returns {number[][]} 新二维数组；无副作用。 */
 function copyBoard(){
 
     let copy=[];
@@ -1113,6 +1346,7 @@ function copyBoard(){
 
 }
 
+/** 逐格比较两个 19×19 数组是否完全相同。@param {number[][]} a 旧快照；@param {number[][]} b 新棋盘；@returns {boolean} 19×19 全相等→true；无副作用。 */
 function sameBoard(a,b){
 
     for(let i=0;i<19;i++){
@@ -1134,6 +1368,11 @@ function sameBoard(a,b){
 
 }
 
+/**
+ * 用四邻域深度优先搜索（DFS）找出 (x,y) 所在的整块同色棋串。
+ * @param {number} x 行；@param {number} y 列；@returns {number[][]} 该棋串所有棋子的 [行,列]（孤立一子返回 [[x,y]]）。只应在非空棋子上调用：传空点会因 color=0 把相连空区当作同色收集。
+ * 无副作用（只读 boardData）。外层 visited 用 "行,列" 字符串作键，避免同一子被重复计入或递归绕圈。
+ */
 function getGroup(x,y){
 
     let color=boardData[x][y];
@@ -1143,6 +1382,7 @@ function getGroup(x,y){
     let visited={};
 
 
+/** 内部递归 DFS：@param {number} a 行；@param {number} b 列；@returns 无；副作用：把同色连通点 push 进外层 group，并在 visited 记录已访问。 */
     function dfs(a,b){
 
         let key=a+","+b;
@@ -1199,6 +1439,7 @@ function getGroup(x,y){
 
 }
 
+/** 扫描全盘收集所有非空棋串。@param 无；@returns {number[][][]} 每项是 getGroup() 返回的棋串坐标数组；无副作用（只读 boardData）。 */
 function getAllGroups(){
 
     let groups=[];
@@ -1253,6 +1494,8 @@ function getAllGroups(){
 
 }
 
+/** 统计一个棋串的“气”：取所有棋子四邻域中的空点，用坐标字符串做键去重后计数。
+ * @param {number[][]} group 棋串坐标数组；@returns {number} 不重复的气数；无副作用（只读 boardData）。 */
 function countLiberties(group){
 
     let liberties={};
@@ -1303,6 +1546,8 @@ function countLiberties(group){
 
 }
 
+/** 统计棋串周围的空点数（与 countLiberties 的实现、返回值完全相同；名字像布尔判断但返回数字）。
+ * @param {number[][]} group 棋串坐标数组；@returns {number} 去重后的空点（气）个数；无副作用。当前文件中没有任何调用点。 */
 function hasSharedLiberty(group){
 
     let liberties={};
@@ -1351,6 +1596,12 @@ function hasSharedLiberty(group){
 
 }
 
+/**
+ * 判断棋串是否按“双活”保留（让 findDeadGroups() 不把它当死子清掉）。
+ * @param {number[][]} group 棋串坐标数组；@returns {boolean} 有 ≥1 口气且不足 2 个真眼→true；无气或已有 ≥2 眼→false。
+ * 无副作用。注意它只检查自己有没有气/眼，没有验证对方是否也杀不了它，所以有气但不足两眼的棋都会被当作双活；
+ * 结果使 findDeadGroups() 实际上只会清掉完全无气的棋串（既有规则的简化，本次只说明、不改行为）。
+ */
 function isSekiGroup(group){
 
     let liberties=countLiberties(group);
@@ -1378,6 +1629,8 @@ function isSekiGroup(group){
 
 }
 
+/** 统计棋串贴身空点中有几个“真眼”。@param {number[][]} group 棋串坐标数组；@returns {number} 真眼个数（按空点坐标去重，checked 记录已检查点）。
+ * 无副作用（调 groupColor()/isRealEye()，只读 boardData）。 */
 function countEyes(group){
 
     let eyes=0;
@@ -1449,6 +1702,9 @@ function countEyes(group){
 
 }
 
+/** 判断空点 (x,y) 是否为 color 方的一个眼位候选：该点必须为空，且上下左右在棋盘内的邻点全是同色。
+ * @param {number} x 行；@param {number} y 列；@param {number} color 颜色（1黑/2白）；@returns {boolean} 满足为 true；无副作用。
+ * 简化：不检查对角线（角/边眼形断点）也不区分假眼，属启发式；棋盘外的邻点不计入检查。 */
 function isRealEye(x,y,color){
 
     if(boardData[x][y]!=0){
@@ -1490,12 +1746,20 @@ function isRealEye(x,y,color){
 
 }
 
+/** 取棋串颜色。@param {number[][]} group 非空棋串；@returns {number} 第一颗子的颜色（1黑/2白）；无副作用。 */
 function groupColor(group){
 
     return boardData[group[0][0]][group[0][1]];
 
 }
 
+/* 区块：地盘与数子 —— getTerritory / calculateScore / findDeadGroups */
+/**
+ * 用四连通 BFS 划分所有空点区域（“地盘”候选区），并记录每块空区四周贴着哪些颜色。
+ * @param 无；@returns {Array<{area: number[][], borders: Object<string, boolean>}>} 每块空区：area 为空点 [行,列] 数组，
+ *   borders 的键是贴着该空区的棋子颜色（"1"/"2"），值 true（用对象当集合去重）。
+ * 无副作用（只读 boardData）；visited 防止同一空点被归入多块。calculateScore() 只把 borders 仅含一种颜色的区域计给该方。
+ */
 function getTerritory(){
 
     let territory=[];
@@ -1619,6 +1883,12 @@ function getTerritory(){
 
 }
 
+/**
+ * 终局数子：按“棋子数 + 单方独围的空点”计算双方得分（数子法思路）。
+ * @param 无；@returns {{black:number, white:number}} 黑方与白方总分；白方从 7.5 起算（贴目 7.5 目）。无副作用。
+ * 规则细节：遍历 boardData 数棋子（黑 1、白 2 各加 1）；getTerritory() 返回的空区中，边界只有黑→加给黑、只有白→加给白，
+ * 两色都贴的公共空点不计分。7.5 是半目，保证不会出现平分。结果由 endGame() 显示并上报。
+ */
 function calculateScore(){
 
     let blackScore=0;
@@ -1701,6 +1971,10 @@ function calculateScore(){
 
 }
 
+/** 找出终局要被清掉的死棋串（只读，不改棋盘；清理由 endGame() 对每个返回的串调用 removeGroup）。
+ * @param 无；@returns {number[][][]} 死棋串数组。对 getAllGroups() 的每个棋串：完全无气→直接判死；
+ * 有气但 countEyes()<2 个真眼→仅当 isSekiGroup() 为 false 才判死；而 isSekiGroup 对有气棋串恒为 true，
+ * 所以实际只有无气棋串会被返回（既有判定的简化，不代表真实死活）。无副作用。 */
 function findDeadGroups(){
 
     let dead=[];
@@ -1752,6 +2026,13 @@ if(eyes<2){
 
 }
 
+/* 区块：普通AI 与落子规则 —— simpleAI 选点；playMove 规则胶水（提子/自杀/打劫）；removeGroup 与 drawBoard */
+/**
+ * “普通AI”策略（为当前 turn 的颜色落子）：列出所有空点，按到中心 (9,9) 的曼哈顿距离 |x-9|+|y-9| 升序排列，
+ * 在最近的 min(10, 空点数) 个点里随机选一个落子。
+ * @param 无；@returns 无（没有空位时直接 return）。副作用：调用 playMove() 真正落子，并画盘、切回合、写 #status。
+ * 注意：不检查当前 turn 是否轮到 AI（它能替当前颜色下，包括 AI 先手时的黑棋），也不预先检查自杀；合法性由 playMove 处理。
+ */
 function simpleAI(){
 
     let empty=[];
@@ -1777,6 +2058,7 @@ function simpleAI(){
 
     // 靠近中心
 
+/* 匿名比较回调：a、b 是 [行,列] 坐标；按到中心 (9,9) 的曼哈顿距离升序（da-db 为负表示 a 更靠中心），让 empty 前几项是最靠中心的空点。 */
     empty.sort((a,b)=>{
 
         let da=Math.abs(a[0]-9)+Math.abs(a[1]-9);
@@ -1799,8 +2081,19 @@ function simpleAI(){
 }
 
 
+/* 区块：落子规则胶水（重点）—— playMove 的落子校验/提子/自杀恢复，removeGroup 提子与简易打劫，drawBoard 重绘 */
 // ===== 核心修复：无气落子严格检查 =====
 
+/**
+ * 落子主流程（围棋规则胶水）：校验终局/占位/劫点 → 备份棋盘 → 落子 → 提掉相邻无气的敌串 → 检查己方是否有气 → 换手并记历史。
+ * @param {number} x 行下标 0~18；@param {number} y 列下标 0~18；@returns 无（合法/非法都在函数内部处理，不返回布尔值）。
+ * 副作用：改 boardData/turn/koPosition（经 removeGroup）、boardHistory/moveHistory；写 #status 与 drawBoard() 重绘。
+ * 关键分支：gameOver 直接 return；该点已有子 return；落在 koPosition 上把 #status 写成「❌ 打劫，不能立即回吃」并 return；
+ * 对方被提后，检查己方整串是否有气（对方空出来的点可能成为己方的新气，所以必须先提对方再检己方）；
+ * 若己方整串无气（自杀）→ boardData = backup 恢复快照、drawBoard()、提示「❌ 无气，不能落子」并 return（不换手、不记历史）。
+ * 合法时：turn 在 "black"/"white" 间切换并写 #status 回合提示；boardHistory.push(copyBoard())；moveHistory.push({x,y,color})。
+ * 局限：劫点由 removeGroup 在单颗提子时记录，但合法落子后不会清空旧 koPosition（可能长期禁止该点）；没有全局同形/多劫判断（既有简化）。
+ */
 function playMove(x, y) {
 
     // 游戏已结束或落子位置已有棋子
@@ -1884,6 +2177,9 @@ function playMove(x, y) {
     // 但劫点已经在 removeGroup 中设置，但我们的 removeGroup 可能在提子时设置，这里不再额外处理
 }
 
+/** 把一整串棋子从 boardData 移除（每颗置 0）。@param {number[][]} group 坐标数组；@returns 无。
+ * 副作用：改 boardData；若该串恰好只有 1 颗，把该点 [行,列] 记到 koPosition 当作下一手禁着点（简易打劫）。
+ * 不是单颗提子时不会清除旧的 koPosition；本函数不负责绘制（drawBoard 由调用方决定）。 */
 function removeGroup(group) {
     for (let stone of group) {
         let x = stone[0];
@@ -1896,6 +2192,9 @@ function removeGroup(group) {
 }
 
 
+/** 按 boardData 重绘棋盘 DOM：遍历 19×19，清空 cells[index] 的 innerHTML，值为 1 插入 .stone.black、值为 2 插入 .stone.white。
+ * @param 无；@returns 无。副作用：批量写 361 个 .cell 的 DOM；只读 boardData，不改棋局逻辑状态。
+ * index = i*19 + j，与创建格子时的行优先顺序一致，所以 cells[index] 正好对应 boardData[i][j]。 */
 function drawBoard(){
 
     for(let i=0;i<19;i++){
@@ -1934,13 +2233,17 @@ function drawBoard(){
 
 }
 
+/* 区块：启动 —— 页面加载时以默认「双人模式」开局并显示统计；随后浏览器继续加载下方的外部脚本 */
 // ===== 启动时默认双人模式并显示统计 =====
 
 startGame('双人模式');
 
 </script>
 
+<!-- 区块：KataGo 占位桥接脚本 —— games/go/katago-ai.js（站长自研桩）在页面末尾加载；它声明的全局 loadKataGo() 与本页内联脚本同名，
+     后加载者覆盖前者：目前点「最强AI」调用的是 katago-ai.js 的占位版本，KataGo Worker 不会真正创建（既有实现，只记录不改）。 -->
 <script src="katago-ai.js"></script>
 
+<!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>

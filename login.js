@@ -26,16 +26,44 @@
  * 被哪些页面引用：index.html（首页登录门 + 账号按钮）
  * =================================================================
  */
+/* ----------------------------------------------------------------------------
+   【被谁加载 / 依赖什么】目前首页 index.html 在文末依次加载兼容版 Firebase SDK、firebase-config.js?v=2、
+   login.js?v=25（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
+   window.FIREBASE_CONFIG、window.SITE_OWNER_UID；读写 localStorage 的 guestMode/authUser/__did；
+   操作登录门（#loginGate/#gateStep1/#gateStep2）、账号按钮（#accountBtn/#accName/#accPhoto）、
+   账号菜单（#accountMenu、#bindList、#bindEmailBox、#changePassBox 等）DOM。index.html 的内联 onclick
+   直接按全局函数名调用本文件函数，所以不要随意改函数名或把它们包进模块作用域。
+   【与 Turnstile 的分工】本文件不实现 Turnstile，也不校验人机令牌。首页由独立的
+   /js/home/08-turnstile-gate.js?v=6 在登录门第二步插入 Cloudflare Turnstile 的“我是真人”框，并在本地
+   点住时拦截/放开三个登录按钮；缺 key、官方脚本超时或出错会按该文件策略 fail-open 放行。它只是前端
+   挡机器人的体验层，真正的服务端校验（siteverify）不在本文件；不要把通过 Turnstile 当成数据权限。
+   【主要流程】DOMContentLoaded：先用本地缓存恢复界面 → initFirebase() 初始化并监听登录态 →
+   onAuthStateChanged 以 Firebase 返回的 user 为准刷新账号 UI（登录时另发一次静默上报）→
+   用户点击内联 onclick，进入打开菜单、登录、绑定/解绑、改密码、切换账号等函数。
+   【安全边界】本文件全部是客户端界面逻辑。站长入口的显示/隐藏只判断 user.uid === OWNER_UID
+   且 emailVerified === true，用来控制界面；改 DOM、手写 localStorage 或直接调用函数都能绕过它。
+   真正的数据读取/写入由 Firebase 服务端和 Firestore 安全规则（isOwner 同时检查已认证、邮箱已验证、UID）
+   强制。不要把这里的判断当授权，也不要把 authUser 缓存当登录凭据：它只供离线/慢网时先显示按钮。
+   【修改注意点】改完同步递增引用页 login.js 的 ?v= 与 sw.js 的 CACHE_NAME（本轮只补注释，不改数值与逻辑）；
+   改 OWNER_UID 时同步 site-config.js、firestore.rules 与 owner-welcome 的身份判断。不要新增明文保存密码、
+   输出令牌或放宽邮箱验证/recent-login 检查。原文件少量旧注释描述历史行为（如联系方式、金色昵称用途），
+   补充注释以当前实现为准，没有删除任何旧注释。
+   ============================================================================ */
 
 // Firebase Auth 实例引用：由 initFirebase() 成功初始化后赋值；未初始化时各处会判定为空
+// 它是模块入口对象（可调用 auth.currentUser、auth.signOut 等）；不是 Firebase 用户对象，也不保证已初始化。
 let auth = null;
 
 // 站长 UID（与 site-config.js 的 SITE_OWNER_UID、firestore.rules 的 isOwner 保持一致）
+// UID 是 Firebase 给账号的唯一 ID（公开标识，不是口令/令牌）；这里优先读 site-config.js 的全局值，
+// 没加载到才用兜底常量。只在后面的界面判断里比较，不能单独当作授权凭据。
 const OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
 
 // 功能：判断 Firebase 配置是否真正填写好（不是模板占位符）
 // 参数：无
 // 返回：true=可初始化 Firebase；false=还没配置（引导用户先去 firebase-config.js 填）
+// 补充：实际只检查 FIREBASE_CONFIG 与 apiKey 是否存在且不等于占位符；缺配置时返回 undefined（falsy），
+// 不是严格的布尔 false。它只检查是否缺失占位值，不联网验证 key 是否有效或 authDomain 是否齐全。
 function isConfigReady(){
     return window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && window.FIREBASE_CONFIG.apiKey !== "YOUR_API_KEY";
 }
@@ -48,35 +76,57 @@ function isConfigReady(){
 //   - firebase.initializeApp 用全局 window.FIREBASE_CONFIG 配置
 //   - auth.onAuthStateChanged 是「登录状态」的唯一可信来源：
 //     user 存在 → 显示真实登录态；否则按本地缓存恢复（游客或上次登录信息）
+// 补充：参数无，返回值 undefined；副作用是初始化名为 [DEFAULT] 的 Firebase 应用、给 auth 赋值并注册登录态监听。
+// 未填配置或全局 firebase SDK 不在时直接 return（不抛错、不给用户提示）。通常只在 DOMContentLoaded 调用一次；
+// 对同一个已初始化的默认应用重复 initializeApp 会报错，其它脚本不应随意重调。
 function initFirebase(){
     if(!isConfigReady() || !firebase) return;
     firebase.initializeApp(window.FIREBASE_CONFIG);
     auth = firebase.auth();
     // ★ 本地站长模式（127.0.0.1 镜像由服务端注入 __LOCAL_MODE__）：不搞在线登录，直接以站长身份渲染
+    // 注意：传入 showLoginState 的只是手写普通对象（没有 uid，不是真实 Firebase User）；它只用来在本地镜像
+    // 绕过前端登录门显示“毛毛”的界面。这个全局标记应由服务端在本地注入，不能把线上误设置当作权限；
+    // 真正的数据访问仍由服务端安全规则决定，绝不能把本地模式扩成线上的免登录后门。
     if(window.__LOCAL_MODE__){
         showLoginState({ displayName:"毛毛", email:"", photoURL:null, isAnonymous:false, providerData:[] }, true);
         return;
     }
+    // onAuthStateChanged 回调：参数 user 是 Firebase User 或 null；无返回值。
+    // 相比可伪造/可能过期的 localStorage，这里才是 Firebase SDK 恢复出的真实登录态（首次自动恢复会话、
+    // 登录成功、退出/令牌失效都会回调）。本回调本身不额外检查 emailVerified：邮箱验证拦截在 emailLogin() 里，
+    // 数据权限则由服务端规则把关；不能仅凭 user 非空就认为对方是站长或拥有任意写权限。
     auth.onAuthStateChanged(function(user){
         if(user){
             // 登录上报（静默）：记录 IP / 设备码 / 登录时间 / 游客编号（同 IP 且设备码或浏览器相同=同一游客）；失败不影响使用
+            // 只在 SDK 提供 getIdToken 时执行；这是站长自己的统计接口（maomao-admin-api.onrender.com），不是 Firebase 登录本身。
             if(user.getIdToken){
                 var did = "";
+                // 设备码 __did：浏览器本地生成并保存的随机标识（不是硬件指纹）；没有就生成：
+                // Math.random() 转 36 进制取 8 个字符，拼上 Date.now() 的 36 进制表示。随机性只够区分浏览器，不保证防伪。
+                // try/catch：localStorage 被禁时 did 留空字符串，上报仍尝试进行；存储异常不会中断登录。
                 try{
                     did = localStorage.getItem("__did");
                     if(!did){ did = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem("__did", did); }
                 }catch(e){}
+                // getIdToken() 是 Firebase SDK 方法，成功回调参数 tk 是短期 ID Token 字符串（身份令牌，不是密码）；
+                // 请求后端时放在 Authorization: Bearer 里让服务端核对用户身份。回调返回 fetch 的 Promise，
+                // 请求体 { device: did } 是设备码。整个链不检查响应内容，下面的 catch 会吞掉取令牌/网络的所有失败。
                 user.getIdToken().then(function(tk){
                     return fetch("https://maomao-admin-api.onrender.com/api/hello", {
                         method: "POST",
                         headers: { "Authorization": "Bearer " + tk, "Content-Type": "application/json" },
                         body: JSON.stringify({ device: did })
                     });
+                // ↑ 上面的 .then 回调无显式返回值用途：返回 fetch Promise 交给链等待；空 .catch 是上报失败回调，静默忽略。
                 }).catch(function(){});
             }
+            // 真实用户（包括 Firebase 匿名账号）：以它为准刷新账号按钮、本地缓存与登录门（匿名会在 showLoginState 里被认作游客）。
             showLoginState(user, true);
         }else{
             // 未登录/已退出：按本地缓存恢复账号按钮(游客或上次登录信息), 不清掉登录门逻辑
+            // 先看游客标记：有就显示“游客”按钮；没有再看上次保存的 authUser JSON 恢复姓名/头像。
+            // 解析失败说明缓存损坏或被手改：删掉 authUser 并调用 showLoginGate() 回到初始登录门。
+            // 恢复缓存时第三参固定传 null（不是可信 Firebase User），因此仅展示，不显示站长入口。
             const guest = localStorage.getItem("guestMode");
             if(guest){
                 showUserBox("游客", "", null);
@@ -87,6 +137,7 @@ function initFirebase(){
                         const u = JSON.parse(saved);
                         showUserBox(u.name, u.photo, null);
                     }catch(e){
+                        // 缓存不是合法 JSON 或缺字段导致的异常在这里清除并回登录门；捕获异常后不再向外抛。
                         localStorage.removeItem("authUser");
                         showLoginGate();
                     }
@@ -103,6 +154,9 @@ function initFirebase(){
 // 返回：无
 // 关键逻辑：优先判断：游客模式→直接显示游客按钮；有本地登录缓存→直接恢复账号按钮；
 //           都没有→才显示登录门，且默认展示第一步（gateStep1）。
+// 补充：无显式返回值；只改 DOM 的 style.display，不调用 Firebase、不发请求。
+// 读取 authUser 的 JSON.parse 此处没有 try/catch（正常由前面的 DOMContentLoaded 恢复逻辑先清理坏缓存）；
+// 这里只负责 UI 显隐，不代表通过身份验证。
 function showLoginGate(){
     const g = document.getElementById("loginGate");
     if(!g) return;
@@ -125,18 +179,21 @@ function showLoginGate(){
 }
 
 // 功能：隐藏登录门（完整遮罩直接 display:none）
+// 参数：无；返回：undefined。只在 DOM 中存在 #loginGate 时改它的 display，不登出、不清理任何缓存。
 function hideLoginGate(){
     const g = document.getElementById("loginGate");
     if(g) g.style.display = "none";
 }
 
 // 功能：登录门第一步 → 第二步（隐藏「开始」步，显示「选择登录方式」步）
+// 参数：无；返回：undefined。假定两个步骤节点都存在（缺失会抛错）；只切 DOM，不清空上次输入。
 function gateLogin(){
     document.getElementById("gateStep1").style.display = "none";
     document.getElementById("gateStep2").style.display = "block";
 }
 
 // 功能：登录门第二步 → 返回第一步
+// 参数：无；返回：undefined；只把两步的显示状态翻回来，不清空已填邮箱/密码，也不取消正在进行的登录。
 function gateBack(){
     document.getElementById("gateStep1").style.display = "block";
     document.getElementById("gateStep2").style.display = "none";
@@ -145,6 +202,10 @@ function gateBack(){
 // 功能：进入「游客模式」——不登录就能逛
 // 关键逻辑：写 guestMode 标记、清掉登录缓存、隐藏登录门、
 //           显示游客账号按钮、并把联系方式设为被锁定状态。
+// 补充：无参数，返回 undefined；会写 localStorage.guestMode、删 authUser，并尝试匿名登录 Firebase（发网络请求）。
+// 顺序原因：先落本地游客标记并马上切界面，随后异步匿名登录即使因离线失败，catch 吞掉异常后游客仍能逛。
+// signInAnonymously 创建的是真实 Firebase 匿名账号（不是假登录）；成功会再触发 onAuthStateChanged 的 user 分支，
+// showLoginState 通过 user.isAnonymous 识别为游客。注意匿名账号仍是已认证用户，其数据访问仍受服务端规则约束。
 function gateGuest(){
     localStorage.setItem("guestMode", "1");
     localStorage.removeItem("authUser");
@@ -152,6 +213,8 @@ function gateGuest(){
     showUserBox("游客", "", null);
     updateContactEmail(null);
     // 真实游客登录（匿名 Firebase 账号）：触发登录上报（IP/设备码/游客编号），失败不影响游客模式
+    // 这里先检查全局 firebase.auth 函数与 signInAnonymously 是否存在，再用 firebase.auth().signInAnonymously()
+    // 发起请求；.catch(function(){}) 是无参数、无返回值的静默失败回调；外层 try/catch 防 SDK 缺失时同步抛错。
     try{
         if(auth && firebase.auth && firebase.auth().signInAnonymously){
             firebase.auth().signInAnonymously().catch(function(){});
@@ -168,7 +231,14 @@ function gateGuest(){
 //           signInWithPopup 拉起浏览器弹窗授权；失败统一弹错误消息。
 // 2026-12-24：通知共享的站长欢迎动画模块「用户马上要发起一次登录」。
 // 只有登录成站长（UID + 邮箱已验证）才会播放；普通账号/游客/刷新不会播放。
+// 补充：providerName 严格等于 "google" 才选 GoogleAuthProvider，其他任意值都按 GitHub 分支处理；
+// 无显式返回值（undefined）。副作用：armOwnerWelcome() 记标记、signInWithPopup 弹第三方授权窗口；
+// 成功后在 then 里什么都不做，等 onAuthStateChanged 的 showLoginState 刷新界面；失败 catch 弹 alert。
 function armOwnerWelcome(){
+    // 本函数无参数、返回 undefined，只做一件事：如果共享模块已加载并且暴露了 arm 方法就调用它（无需等待）。
+    // arm() 只记下“刚发起登录”的时间标记；真正是否播放由 js/owner-welcome.js 在它自己的 Auth 监听里核对：
+    // 必须是真实站长（UID === OWNER_UID 且 emailVerified === true）且标记未消费、未过期才播一次。
+    // 普通账号、匿名游客、刷新后直接恢复的已登录态不会触发；外层 try/catch 保证这个锦上添花模块绝不挡住登录。
     try { if(window.OwnerWelcome && window.OwnerWelcome.arm) window.OwnerWelcome.arm(); } catch(e) {}
 }
 
@@ -177,8 +247,11 @@ function loginProvider(providerName){
     let p = providerName === "google"
         ? new firebase.auth.GoogleAuthProvider()
         : new firebase.auth.GithubAuthProvider();
+    // 必须在 signInWithPopup 发起前调用 arm：标记代表“本次是用户主动发起登录”，不是刷新时的自动恢复。
     armOwnerWelcome();
     firebase.auth().signInWithPopup(p)
+    // 成功回调无显式参数、无返回值，故意留空：登录态统一交给 onAuthStateChanged 刷新，避免两个地方重复改 UI。
+    // 失败回调参数 err 是 Firebase 错误；alert 只用于提示用户，弹窗被拦截/取消/配置错误都可能到这里。
     .then(function(){})
     .catch(function(err){ alert("登录失败：" + (err.message || err)); });
 }
@@ -194,25 +267,41 @@ function loginProvider(providerName){
 //   - 注册成功：发验证邮件并登出（未验证前不能登录）→ 回登录门
 //   - 登录：signInWithEmailAndPassword；若邮箱未验证则拦截登录、重发验证邮件并登出
 //   - 错误统一按 Firebase 错误码（auth/xxx）给出友好中文提示
+// 补充：无显式返回值（undefined）；异步结果通过 alert 与最终界面反馈。副作用含 alert、Firebase 创建/登录/发信/登出、
+// 清本地缓存。邮箱只 trim；密码不 trim（前后空格也是密码的一部分）。空邮箱或空密码直接 alert 并返回。
+// 注册时再读确认密码框 #lgPass2；不足 6 位提示“至少 6 位”（本地体验下限，实际强度由 Firebase 项目策略决定），
+// 两次输入必须完全一致。用错误码而不是文案分支判断，因为 code 稳定、message 随语言/SDK 变；错误映射只改善提示，不是权限判断。
+// 安全说明：u.emailVerified 的检查只在这个客户端流程里做拦截并尝试 signOut；从 signIn 成功到登出之间是异步的，
+// 不能把这里当作服务端强制措施。真正的写权限必须靠 Firestore 规则/后端验证已验证邮箱与身份。
 function emailLogin(email, pass, isSignup){
     if(!auth){ alert("登录需先在 firebase-config.js 填入你的 Firebase 配置"); return; }
     email = String(email||"").trim();
     if(!email || !pass){ alert("请填写邮箱和密码"); return; }
     if(isSignup){
         // 注册：两遍输入确认（新网页软件通用样式）
+        // 确认框 #lgPass2 不存在时按空字符串处理，随后“两次输入不一致”会拦截；修改登录门 HTML 时不能改这个 id。
         const pass2 = document.getElementById("lgPass2");
         const p2 = pass2 ? pass2.value : "";
         if(pass.length < 6){ alert("密码太短啦：至少 6 位"); return; }
         if(pass !== p2){ alert("两次输入的密码不一致，请重新确认"); return; }
     }
+    // 只有基本表单校验通过才 arm；普通账号或最终失败时，owner-welcome 自己核对 UID/验证状态/时效，不会误播。
     armOwnerWelcome();
+    // f 是 Firebase 创建账号或邮箱登录的 Promise；两条路都异步，先挂回调，不阻塞页面。
     const f = isSignup
         ? firebase.auth().createUserWithEmailAndPassword(email, pass)
         : firebase.auth().signInWithEmailAndPassword(email, pass);
+    // f 的成功回调：参数 cred 是 UserCredential；cred.user 才是 Firebase User 对象，无返回值。
+    // 注册支路发信并登出后 return，不走登录检查；登录支路只有 u.emailVerified 为真才直接 return，让 onAuthStateChanged 接管。
+    // 每条内部支路自带 catch 并弹提示，所以外层 catch 主要接的是 f 本身失败（创建账号/登录失败）。
     f.then(function(cred){
         const u = cred.user;
         if(isSignup){
             // 注册成功：必须先去邮箱点「确认」链接，验证通过才算真正可用（否则用不了）
+            // 正常顺序：SDK 有 sendEmailVerification 就发验证邮件（没有则 Promise.resolve() 跳过），随后 auth.signOut()；
+            // 发信（或跳过）后一路进 then：clearAuthCache() 清本地缓存并回登录门，再提示去邮箱确认。
+            // 若这条链任一步抛错会落入紧接的内层 catch：它只清缓存并提示“注册成功但验证邮件发送失败”，
+            // 原始 err.message 会被拼进提示；这时不应宣称一定已安全登出，排查请看该错误。
             return (u.sendEmailVerification ? u.sendEmailVerification() : Promise.resolve())
                 .then(function(){ return auth.signOut(); })
                 .then(function(){
@@ -220,6 +309,7 @@ function emailLogin(email, pass, isSignup){
                     alert("✅ 注册成功！已往 " + email + " 发送验证邮件，请去邮箱点「确认」链接，验证通过后再回来登录。");
                 })
                 .catch(function(err){
+                    // 注册验证支路的失败回调：err 是链中抛出的错误，无返回值；清本地缓存并提示发信失败，不自动登录。
                     clearAuthCache();
                     alert("⚠️ 注册成功，但验证邮件发送失败（" + (err.message||err) + "）。请稍后重新登录再试；邮箱验证前暂时登不进。");
                 });
@@ -229,6 +319,8 @@ function emailLogin(email, pass, isSignup){
             return;
         }
         // 邮箱还没验证：拦截登录，重发验证邮件并登出，回到登录门
+        // 当前实现：再尝试发一次验证信，然后 signOut、清缓存并提示。若链中任一步（发信或登出）失败，内层 catch
+        // 也清缓存并提示，但提示措辞仍按“已重新发验证邮件（错误信息）”显示；这是现有 UX 的小不一致，只记录不改。
         return (u.sendEmailVerification ? u.sendEmailVerification() : Promise.resolve())
             .then(function(){ return auth.signOut(); })
             .then(function(){
@@ -241,6 +333,10 @@ function emailLogin(email, pass, isSignup){
             });
     })
     .catch(function(err){
+        // 外层错误回调：err 是 Firebase 错误对象（err.code 为稳定的 auth/xxx 错误码）；无返回值，只 alert。
+// 注册：邮箱已用 / 密码太弱 / 其它兜底；登录：凭据错误码（wrong-password/invalid-credential/invalid-login-credentials
+// 统一提示邮箱或密码不正确、或该邮箱没设密码）、账号未注册、尝试太频繁、邮箱格式错等。
+        // 注意提示里把 invalid-credential / invalid-login-credentials 与 wrong-password 合并，是为了兼容新版 SDK 不再泄露具体原因。
         if(isSignup){
             if(err.code === "auth/email-already-in-use") alert("该邮箱已注册，请直接登录");
             else if(err.code === "auth/weak-password") alert("密码太弱：至少 6 位");
@@ -256,6 +352,9 @@ function emailLogin(email, pass, isSignup){
 }
 
 // 邮箱验证拦截/强制登出时清本地登录缓存并回登录门（配合 onAuthStateChanged）
+// 参数：无；返回：undefined。只移除 localStorage 的 authUser 与 guestMode、隐藏账号菜单并重新显示登录门；
+// 它不调用 Firebase signOut（登出由调用方先发起或已由验证流程完成），也不清玩家昵称、主题等无关缓存。
+// try/catch 包住整个流程，存储被禁用或节点缺失时不会把异常抛给异步链；代价是失败时静默，界面可能停在旧状态。
 function clearAuthCache(){
     try{
         localStorage.removeItem("authUser");
@@ -268,6 +367,9 @@ function clearAuthCache(){
 // ===================== 登录状态 =====================
 
 // 灰色默认头像（未登录/无头像时显示，通用软件风格：灰底+白色人形剪影）
+// 这里是内联 SVG 经过 encodeURIComponent 转成 data URL 的字符串：浏览器直接按图片地址渲染，不用额外发请求。
+// encodeURIComponent 把 #、<、> 等保留字符编码进 URL；灰底白色人形的配色是通用默认头像风格，
+// 并不代表真实用户照片。密码、邮箱验证等逻辑与这个装饰常量无关。
 const DEFAULT_AVATAR = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">' +
     '<circle cx="64" cy="64" r="64" fill="#c9c9c9"/>' +
@@ -277,12 +379,17 @@ const DEFAULT_AVATAR = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
 
 // 联系方式 = 留言箱方案（2026-08-30 站长决定：邮箱不再展示/不再存放于前端，规避风险）
 // 前端源码彻底无邮箱（明文/密文/密钥全部下线）；留言见 contact.js（Firestore 直连，国内不可达=天然筛选）
+// 历史背景补充：旧版的“持有者邮箱”展示功能已经下线，下面 updateContactEmail 保留原函数名与参数签名，
+// 只是为了防止旧调用方报错；不要再依据旧注释恢复 Base64/倒序邮箱解码，也不要把真实邮箱写回仓库。
 
 // 功能：更新「持有者邮箱」显示区域
 // 参数：user —— 当前登录用户对象（含 email），null 表示未登录/游客
 // 返回：无
 // 关键逻辑：把邮箱编码（Base64+倒序）解码成明文，仅在「毛毛」账号登录时展示，
 //           其他情况显示「🔒 请登录后查看」并加锁定样式（保护隐私）。
+// 补充：上面“关键逻辑”是旧实现说明，现已不适用。当前参数 user 被忽略（可传 Firebase User 或 null），
+// 返回 undefined；若页面没有 #contactEmail 直接 return，有则只移除 contact-locked 这个样式类。
+// 它不写邮箱文字、不读存储、不发请求；整体 try/catch 静默，不显示任何邮箱，也不构成隐私权限控制。
 function updateContactEmail(user){
     // 邮箱已下线（2026-08-30）：联系方式改为「💬 联系我」留言箱（content contact.js），
     // 此函数仅负责给按钮容器一个登录状态文案（不再含任何邮箱信息）。
@@ -295,6 +402,10 @@ function updateContactEmail(user){
 
 
 // 「开发者 ▾」折叠子菜单：点一下展开/收起「用户管理 / 站长留言箱」（仅站长可见）
+// 参数 e：可选的点击事件对象；返回 undefined。副作用：切换 #devSubMenu 的 display、#accDevCaret 的文字（▾/▴）。
+// 先 e.stopPropagation()：阻止本次点击冒泡到 document 的“点菜单外关闭”监听，否则展开子菜单会顺手关掉整个账号菜单。
+// 当前仓库页面中没有找到 #devSubMenu / #accDevCaret 这两个元素，所以实际会安全地直接 return；
+// 它是保留给旧版账号菜单的兼容入口，不要把“仅站长可见”当成安全控制（可见性另由 DOM/权限样式决定）。
 function toggleDevSub(e) {
     if (e && e.stopPropagation) e.stopPropagation();   // 别把账号菜单点关了
     var sub = document.getElementById("devSubMenu");
@@ -306,6 +417,10 @@ function toggleDevSub(e) {
 }
 
 // 头像选择：Google 优先 → GitHub 其次 → 邮箱(无头像) → 灰色默认
+// 参数 user：Firebase User（或带 providerData/photoURL 的对象），可空；返回 string（可用头像 URL，绝不返回空值）。
+// 两个 .find 的匿名回调参数 p 是 providerData 的一条登录方式，返回 boolean：只看 providerId 是否完全相等，
+// 并配合外面的 && p.photoURL 确认有头像。顺序是 Google → GitHub → user.photoURL → DEFAULT_AVATAR。
+// 纯计算无副作用、不发请求；try/catch 防异常字段直接把整个读取过程兜回默认头像。返回的 URL 不保证仍可访问。
 function pickAvatar(user){
     try{
         if(!user) return DEFAULT_AVATAR;
@@ -328,8 +443,14 @@ function pickAvatar(user){
 // 返回：无
 // 关键逻辑：取昵称与头像（pickAvatar），把登录信息写入 localStorage(authUser) 供下次恢复，
 //           移除游客标记，渲染账号按钮并恢复联系方式；最后强制隐藏登录门。
+// 补充：显式无返回值；只有 loggedIn 为真且 user 为真才处理并更新 UI，否则直接执行最后的 hideLoginGate()。
+// isGuest 取 user.isAnonymous（Firebase 匿名账号，即 gateGuest 走真实匿名登录后产生的用户）：匿名者昵称固定“游客”，
+// authUser 缓存里 email 留空并保留 guestMode 标记；普通账号则移除 guestMode。loggedIn 是调用方给的布尔，不在此校验。
+// 副作用：写/删 localStorage.authUser、guestMode（无 try/catch），改按钮/联系方式 DOM，隐藏登录门。
+// 仅做展示映射：不检查 emailVerified、不保存密码或 ID Token；authUser 只有 name/email/photo，可被用户手改，不能当登录凭据。
 function showLoginState(user, loggedIn){
     if(loggedIn && user){
+        // isAnonymous 为真表示这是 Firebase 的匿名会话（游客），不是普通注册账号；它仍会在 onAuthStateChanged 里以 user 身份到来。
         const isGuest = !!(user.isAnonymous);          // 匿名账号 = 游客
         const name = isGuest ? "游客" : (user.displayName || user.email);
         const photo = pickAvatar(user);
@@ -351,6 +472,12 @@ function showLoginState(user, loggedIn){
 // 返回：无
 // 关键逻辑：通过正则判断是否「毛毛」账号（名字/邮箱匹配），命中则加金色昵称、
 //           显示角色徽标与管理员入口；否则去掉这些特权，头像回退默认灰头像。
+// 补充：无返回值；页面没有 #accountBtn 时直接 return。旧注释里的“邮箱匹配/命中即给角色徽标和管理入口”已是历史说明：
+// 现在两个正则只检查传入的显示名 name（不检查邮箱、不检查 UID），命中仅加金色昵称的视觉类 gold-name，是装饰不是权限。
+// 站长入口 #accOwnerSection 只由第三参 user 决定：必须是真实 Firebase User、uid === OWNER_UID 且 emailVerified === true。
+// 本地缓存恢复时第三参固定传 null，所以缓存里的名字/头像再像站长也不会露出这个入口；当然改 DOM 仍能骗过界面，授权靠服务端规则。
+// 副作用：改按钮 display/aria-label、#accName 的 textContent 与 class、#accOwnerSection 的 display、
+// #accPhoto 的 src 与 avatar-default；函数自身不调用网络接口、不写存储（若设置新的头像 URL，由浏览器自行加载图片）。
 function showUserBox(name, photo, user){
     const btn = document.getElementById("accountBtn");
     if(!btn) return;
@@ -362,6 +489,7 @@ function showUserBox(name, photo, user){
         // 金色用户名仅作视觉装饰：只按显示名称判断；真正的站长工具入口按 UID + 邮箱验证判断
         const isMaoMao = /毛毛/i.test(String(name || ""))
             || /maomao1ovo1/i.test(String(name || ""));
+        // 两个 /…/i 正则都只对显示名做不区分大小写的包含测试；只是金色姓名装饰。别把它改成站长入口判断或权限条件。
         if(isMaoMao){
             n.classList.add("gold-name");
         }else{
@@ -369,12 +497,14 @@ function showUserBox(name, photo, user){
         }
     }
     // 站长中心入口：仅当当前用户就是站长 UID 且邮箱已验证时显示
+    // emailVerified === true 是严格比较：缺失、字符串 "true"、false 都不算已验证；真实授权仍由服务端核对。
     const isOwnerNow = !!(user && user.uid === OWNER_UID && user.emailVerified === true);
     const ownerSec = document.getElementById("accOwnerSection");
     if(ownerSec) ownerSec.style.display = isOwnerNow ? "block" : "none";
     const img = document.getElementById("accPhoto");
     if(img){
         img.classList.remove("avatar-default");
+        // photo 为空/falsy 时用内联默认灰头像并加 avatar-default，避免空 src 让浏览器重复请求当前页或留下裂图。
         if(photo){
             img.src = photo;
         }else{
@@ -389,10 +519,14 @@ function showUserBox(name, photo, user){
 // 返回：无
 // 关键逻辑：切 menu 的 display；打开时给账号按钮加“卡片收起”样式，
 //           并调用 updateAccountMenu 刷新菜单内容；关闭时恢复正常。
+// 补充：event 可省略；无返回值。stopPropagation 在开头，防这次点击冒泡到 document 的“点菜单外关闭”监听而立刻关掉刚打开的菜单。
+// 副作用：改 #accountMenu 的 display、#accountBtn 的 aria-expanded 与 card-hide 类；只有打开时才刷新内容。
+// 刷新时把 auth && auth.currentUser 传给 updateAccountMenu：auth 未初始化或没有当前用户就是空值，会渲染游客/未登录空态。
 function toggleAccountMenu(event){
     if(event) event.stopPropagation();
     const m = document.getElementById("accountMenu");
     if(!m) return;
+    // 当前 display 不是 "block" 就视为关闭，本次点击打开；已经是 block 则关闭。display 受内联样式控制，不能用 hidden 属性替代。
     const show = m.style.display !== "block";
     m.style.display = show ? "block" : "none";
     const ab = document.getElementById("accountBtn");
@@ -400,6 +534,7 @@ function toggleAccountMenu(event){
     // 菜单打开时收起账号卡片（从大变小+淡出），关闭时恢复（从小变大+淡入）
     const btn = document.getElementById("accountBtn");
     if(btn) btn.classList.toggle("card-hide", show);
+    // 只有打开时刷新内容；关闭时保持原 DOM 不动，下次打开会再调用 updateAccountMenu。
     if(show) updateAccountMenu(auth && auth.currentUser);
 }
 
@@ -408,6 +543,7 @@ function toggleAccountMenu(event){
 // 返回：无
 // 关键逻辑：隐藏 menu、去掉账号按钮“收起”样式、收起展开的“改密码/绑定邮箱”表单，
 //           避免下次打开时残留。
+// 补充：无参数、无返回值；只改 DOM，不调用 Firebase signOut、不删除本地登录缓存，也不清空这两个表单里的输入值。
 function hideAccountMenu(){
     const m = document.getElementById("accountMenu");
     if(m) m.style.display = "none";
@@ -417,6 +553,7 @@ function hideAccountMenu(){
     const btn = document.getElementById("accountBtn");
     if(btn) btn.classList.remove("card-hide");
     // 收起展开的表单（更改密码/绑定邮箱），避免下次打开残留
+    // forEach 匿名回调：参数 id 是表单容器的 id（changePassBox 或 bindEmailBox），无返回值；存在就把 display 设为 none。
     ["changePassBox","bindEmailBox"].forEach(function(id){
         const box = document.getElementById(id);
         if(box) box.style.display = "none";
@@ -432,10 +569,15 @@ function hideAccountMenu(){
 //   - 已登录：按 providerData 判断已绑定哪些登录方式（google/github/password），
 //     没绑定的给「绑定」按钮，已绑定的给「解绑」按钮；
 //     密码方式存在时才显示「修改密码」入口。
+// 补充：无返回值；副作用是重写 #menuName/#menuEmail/#menuPhoto/#bindList 等 DOM，不发网络请求、不写存储。
+// 参数 user 为空（null/undefined）时只显示“游客/未登录”的空态；否则走“已登录”资料分支。注意当前实现没有检查 user.isAnonymous，
+// 所以匿名登录游客一旦成为 auth.currentUser，也会进入有资料的已登录分支（显示绑定入口等）；这里按现状说明，不改变行为。
+// 安全：站长区同样只由 uid + emailVerified 控制显隐；绑定/改密按钮只是入口，实际动作仍由 Firebase 校验。
 function updateAccountMenu(user){
     const menu = document.getElementById("accountMenu");
     if(!menu) return;
     // 每次刷新菜单（含重新打开）都先收起展开的表单，防止残留
+    // forEach 匿名回调：参数 id 是表单容器 id，无返回值；把存在的容器 display 设为 none，但保留其中未提交的输入值。
     ["changePassBox","bindEmailBox"].forEach(function(id){
         const box = document.getElementById(id);
         if(box) box.style.display = "none";
@@ -445,10 +587,14 @@ function updateAccountMenu(user){
     const photoEl = document.getElementById("menuPhoto");
     const list = document.getElementById("bindList");
     const ownerSec = document.getElementById("accOwnerSection");
+    // 与 showUserBox 相同的站长区判断：只认真实 User 的 UID 与 emailVerified === true；这里只管显示，不是授权。
     if(ownerSec) ownerSec.style.display = (user && user.uid === OWNER_UID && user.emailVerified === true) ? "block" : "none";
     var bottomButtons = document.querySelector("#accountMenu .acc-btns");
+    // .acc-btns 是菜单底部“切换账号/退出登录”按钮的容器；它的父区块只在传入的 user 为 truthy 时显示。
+    // user 为空时底部按钮隐藏，只由下面 bindList 的空态内容提供“登录 / 切换账号”。
     if(bottomButtons && bottomButtons.parentElement) bottomButtons.parentElement.style.display = user ? "block" : "none";
     if(!user){
+        // 空态：显示“游客/未登录”和固定的登录引导，innerHTML 是硬编码常量（不含用户输入），点击走全局 switchAccount()。
         if(nameEl) nameEl.textContent = "游客";
         if(emEl) emEl.textContent = "未登录";
         if(list) list.innerHTML =
@@ -456,11 +602,13 @@ function updateAccountMenu(user){
             '<div class="acc-note">游客模式不关联任何登录方式</div>';
         return;
     }
+    // 有用户时先填文字与头像：显示名优先 displayName，再邮箱，最后“用户”；邮箱下面还会被 providerData 汇总覆盖。
     if(nameEl) nameEl.textContent = user.displayName || user.email || "用户";
     if(emEl) emEl.textContent = user.email || "";
     if(photoEl){
         const p = pickAvatar(user);
         photoEl.classList.remove("avatar-default");
+        // pickAvatar 理论上总返回 URL（最差是内联灰头像）；这里的 else 是双保险，防其实现将来变化后留空 src。
         if(p){
             photoEl.src = p;
         }else{
@@ -470,9 +618,12 @@ function updateAccountMenu(user){
     }
 
     const linked = {};
+    // forEach 匿名回调：参数 p 是 providerData 中一条登录方式，无返回值；把它的 providerId 记进 linked 集合，便于 O(1) 查询。
     (user.providerData || []).forEach(function(p){ linked[p.providerId] = true; });
     // 当前账号绑定的邮箱(展示)
     if(emEl){
+        // filter 匿名回调：参数 p 是登录方式，返回它是否有 email；map 匿名回调：参数 p，返回其 email 字符串。
+        // 多个登录方式各带邮箱时用 " · " 连成一串展示；一个都没有就退回 user.email（纯 OAuth 账号可能为空），用 textContent 写入防注入。
         const emails = (user.providerData||[])
             .filter(function(p){ return p.email; })
             .map(function(p){ return p.email; });
@@ -480,6 +631,10 @@ function updateAccountMenu(user){
     }
 
     let html = "";
+    // 以下按登录方式的 providerId 拼固定 HTML 模板：已绑定显示徽章和“解绑”，未绑定显示“绑定”。
+    // Google/GitHub 的 providerId 分别是 "google.com"/"github.com"；邮箱密码方式在 Firebase 固定叫 "password"。
+    // 已绑邮箱密码才把“更改密码”按钮显示为 inline-block，否则隐藏（纯第三方账号没有旧密码可改）。
+    // 拼好的 html 只含硬编码函数名、固定 providerId 与按钮文案；用户资料（姓名/邮箱/头像）都走 textContent 或 src，不拼进这里。
     if(linked["google.com"]){
         html += '<div class="acc-row"><span class="acc-badge">Google ✓</span><button class="acc-small danger" onclick="unlinkProvider(\'google.com\')">解绑</button></div>';
     }else{
@@ -509,16 +664,24 @@ function updateAccountMenu(user){
 // 返回：无
 // 关键逻辑：先 confirm 二次确认；auth.currentUser.unlink 解绑；
 //           auth/requires-recent-login 错误提示“需近期重新登录”（Firebase 安全限制）。
+// 补充：参数 providerId 是 Firebase 的登录方式 id 字符串，菜单只传固定值 "google.com"/"github.com"/"password"；
+// 返回 undefined。auth 未初始化或没有当前用户时 alert 并早退。label 三元只用于提示文案，未知值也会显示“邮箱”。
+// 先 confirm 二次确认，用户取消就 return；随后 currentUser.unlink(providerId) 发远端请求，成功与否由 Firebase 判定。
+// 失败若不是 requires-recent-login 就在兜底里显示 err.message；这里不检查“最后一个登录方式”，也没有本地自动登出/清缓存。
 function unlinkProvider(providerId){
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
     const label = providerId === "google.com" ? "Google" : providerId === "github.com" ? "GitHub" : "邮箱";
     if(!confirm("确定解除绑定的 " + label + " 吗?")) return;
     auth.currentUser.unlink(providerId)
     .then(function(){
+        // unlink 的成功回调：无参数、无返回值；弹成功提示并用当前用户重绘账号菜单（updateAccountMenu 不写存储）。
         alert("已解绑 " + label);
         updateAccountMenu(auth.currentUser);
     })
     .catch(function(err){
+        // unlink 的失败回调：参数 err 是 Firebase 错误对象（含 code）；无返回值，只 alert。
+        // auth/requires-recent-login 表示敏感操作要求近期重新认证（防止被盗会话直接解绑），提示退出重登再试；
+        // 其它错误（例如该登录方式本来未绑定等）原样显示 err.message 或 err。
         if(err.code === "auth/requires-recent-login"){
             alert("安全起见：请先退出登录，重新登录一次，再解绑（解绑需要近期登录）");
         }else{
@@ -533,6 +696,10 @@ function unlinkProvider(providerId){
 // 参数：providerName —— "google" 或 "github"
 // 返回：无
 // 关键逻辑：linkWithPopup 弹出授权；auth/credential-already-in-use 提示该方式已被占用。
+// 补充：仅严格等于 "google" 时构造 GoogleAuthProvider，其它值都按 GitHub 分支；无显式返回值。
+// 未初始化或未登录先 alert 再返回。linkWithPopup 是把新第三方凭据关联到当前账号，不会把你切换成另一个账号。
+// 成功回调无参数、无返回值：alert 原样拼入参 providerName 并刷新菜单；这里不额外清缓存，auth.onAuthStateChanged 可能随用户资料更新触发。
+// 失败回调参数 err 为 Firebase 错误：auth/credential-already-in-use 说明该第三方账号已属于其他用户（不能强行合并），其余显示原始信息。
 function bindProvider(providerName){
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
     let p = providerName === "google"
@@ -547,6 +714,7 @@ function bindProvider(providerName){
 }
 
 // 功能：显示「绑定邮箱」表单
+// 参数：无；返回 undefined；只把 #bindEmailBox 的 display 设为 block。不校验是否已登录、不清空/提交表单，真正提交由 linkEmail() 负责。
 function showBindEmail(){
     const box = document.getElementById("bindEmailBox");
     if(box) box.style.display = "block";
@@ -555,6 +723,7 @@ function showBindEmail(){
 // ===================== 更改密码（邮箱密码账号） =====================
 
 // 功能：显示「修改密码」表单
+// 参数：无；返回 undefined；只把 #changePassBox 的 display 设为 block。不检查当前登录方式/清空旧输入，校验在 changePassword() 里。
 function showChangePassword(){
     const box = document.getElementById("changePassBox");
     if(box) box.style.display = "block";
@@ -568,6 +737,13 @@ function showChangePassword(){
 //   - 先 reauthenticateWithCredential 验证当前密码（防他人登录后改密）
 //   - 再 updatePassword 更新；成功后清空表单并关闭弹窗
 //   - 错误码分别给出“密码不对 / 太弱 / 需近期重新登录”等提示
+// 补充：参数无，显式返回值无（undefined）；副作用：alert、Firebase 重认证/改密请求、清空密码框并收起表单。
+// 从 #changeOldPass/#changeNewPass/#changeNewPass2 读取输入，找不到元素时按空字符串（随后非空校验会拦截）；密码都不 trim。
+// 校验顺序：已登录有 auth.currentUser → 当前用户有 email（无 email 的账号会提示无法修改；纯 Google/GitHub 账号可能仍有 email，
+// 不会在此处被拦，后续的邮箱密码重认证会由 Firebase 拒绝，正常入口也只在已绑定 password 时显示改密按钮）→ 旧/新密码非空 →
+// 新密码至少 6 位 → 两遍一致 → 新旧不能相同。6 位只是本地体验下限，更强密码策略与服务端限制仍由 Firebase 执行。
+// 安全：先 reauthenticateWithCredential 用旧密码重新证明本人（防别人拿到已登录会话后直接改密），成功才 updatePassword；
+// Firebase 还可能以 requires-recent-login 要求重新登录。改密成功后本页不 signOut，其他设备会话是否失效由 Firebase 决定。
 function changePassword(){
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
     const oldPass = document.getElementById("changeOldPass") ? document.getElementById("changeOldPass").value : "";
@@ -583,9 +759,12 @@ function changePassword(){
     const cred = firebase.auth.EmailAuthProvider.credential(email, oldPass);
     auth.currentUser.reauthenticateWithCredential(cred)
     .then(function(){
+        // 旧密码重认证成功回调：无参数、无返回值用途；返回 updatePassword(newPass) 的 Promise，下一步等它完成后才提示成功。
         return auth.currentUser.updatePassword(newPass);
     })
     .then(function(){
+        // 改密成功回调：无参数、无返回值；先提示用户，再清空三个密码框并强制 type="password"（复位之前可能点开的“显示密码”眼睛），
+        // 最后隐藏 changePassBox。下面的 forEach 回调参数 id 是这三个输入框的 id，无返回值；只清 DOM，不碰 localStorage。
         alert("🎉 密码修改成功！下次请用新密码登录");
         ["changeOldPass","changeNewPass","changeNewPass2"].forEach(function(id){
             const el = document.getElementById(id);
@@ -595,6 +774,8 @@ function changePassword(){
         if(box) box.style.display = "none";
     })
     .catch(function(err){
+        // 失败回调：参数 err 是 Firebase 错误，无返回值；按 err.code 区分：旧密码错（含新版 invalid-credential）、
+        // 新密码太弱、近期未重新登录（requires-recent-login）以及其它兜底；危险操作是否允许最终由 Firebase 判定。
         if(err.code === "auth/wrong-password" || err.code === "auth/invalid-credential"){
             alert("当前密码不正确，请重新输入");
         }else if(err.code === "auth/weak-password"){
@@ -612,6 +793,11 @@ function changePassword(){
 // 返回：无
 // 关键逻辑：构造 EmailAuthProvider 凭据 → linkWithCredential 绑定；
 //           绑定后向该邮箱发验证邮件确认归属；错误码提示该邮箱已被占用。
+// 补充：无参数、无显式返回值；假定 #bindEmail 与 #bindPass 存在（缺失时 .value/.trim 会抛错）。
+// 读取时 #bindEmail 会 trim()，#bindPass 原样不 trim；任一为空就 alert 并 return。这里不做本地长度/确认密码检查，弱密码由 Firebase 拒绝后走兜底提示。
+// EmailAuthProvider.credential(email, pass) 只是打包凭据，linkWithCredential 才真正请求 Firebase 把该邮箱密码方式关联到当前账号。
+// 绑定成功不代表已证明邮箱属于你：接着向该邮箱发验证信（不等待，外层链立即刷新菜单）；发信失败只提示检查邮件模板/发件域名。
+// 若该邮箱已属于另一账号，Firebase 返回 auth/credential-already-in-use；不要静默合并两个账号，只提示用户。
 function linkEmail(){
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
     const email = document.getElementById("bindEmail").value.trim();
@@ -620,17 +806,23 @@ function linkEmail(){
     const cred = firebase.auth.EmailAuthProvider.credential(email, pass);
     auth.currentUser.linkWithCredential(cred)
     .then(function(){
+        // 外层绑定成功回调：无参数、无返回值用途；先启动发验证邮件，再立即 updateAccountMenu(auth.currentUser) 刷新绑定列表。
+        // 发信 Promise 在内层自行处理 then/catch，不被这里 return，所以外层不会等它完成；也不在成功/失败后清空输入框。
         // 发一封验证邮件到该邮箱，确认邮箱归属（防止乱绑）
         auth.currentUser.sendEmailVerification()
         .then(function(){
+            // 发信成功回调：无参数、无返回值；只提示已发验证邮件并说明要到邮箱点链接确认。
             alert("已绑定该邮箱；已往 " + email + " 发送验证邮件，请到邮箱点链接确认，才算验证通过。");
         })
         .catch(function(){
+            // 发信失败回调：无参数、无返回值；不撤销已完成的绑定，只提示发信失败并建议检查 Firebase 的邮件模板/发件域名配置。
             alert("已绑定该邮箱，但验证邮件发送失败（可在 Firebase → 认证 → 电子邮件模板 配置发件域名）。");
         });
         updateAccountMenu(auth.currentUser);
     })
     .catch(function(err){
+        // 外层绑定失败回调：参数 err 是 Firebase 错误；无返回值。code 为 auth/credential-already-in-use 时提示邮箱已被其他账号占用，
+        // 否则直接显示 err.message/err（例如 auth/weak-password 等会走这里）。
         if(err.code === "auth/credential-already-in-use") alert("该邮箱已绑定到其他账号，无法再次绑定");
         else alert("绑定失败：" + (err.message || err));
     });
@@ -639,6 +831,10 @@ function linkEmail(){
 // ===================== 切换账号 / 退出 =====================
 
 // 功能：退出并回到登录门（供“切换账号”使用）
+// 补充：无参数、无返回值。当前实现与 logout() 相同：若 auth 已存在就调用 auth.signOut()（返回 Promise，这里不等待、不捕获），
+// 随即移除本地 authUser 与 guestMode、收起菜单并隐藏账号按钮、showLoginGate() 回登录门第一步。
+// 清掉本地标记后，之后异步到达的 onAuthStateChanged(null) 不会再从缓存显示旧账号；Firebase 会话撤销以 SDK 结果为准。
+// 不清 playerName、theme、__did 等无关数据；localStorage 移除失败无 try/catch，会导致后面的 UI 收尾中断。
 function switchAccount(){
     if(auth) auth.signOut();
     localStorage.removeItem("authUser");
@@ -650,6 +846,8 @@ function switchAccount(){
 }
 
 // 功能：正式退出登录（清缓存、隐藏账号按钮、回登录门）
+// 补充：无参数、无返回值；副作用与 switchAccount() 完全一致（当前是相同实现）：请求 Firebase 异步 signOut、清本地展示缓存、
+// 重置菜单与按钮状态并显示登录门。不删除留言/游戏记录、昵称、主题等其它本地数据；不捕获 signOut 或存储异常。
 function logout(){
     if(auth) auth.signOut();
     localStorage.removeItem("authUser");
@@ -667,6 +865,10 @@ function logout(){
 // 返回：无
 // 关键逻辑：读 data-mode 判断当前模式并翻转；注册模式显示“两遍密码”和不同文案，
 //           同时把谷歌/GitHub 按钮文案切换为“注册/登录”。
+// 补充：无参数、无返回值；纯 DOM 更新。data-mode 的 "signup"/"login" 是登录门提交按钮内联 onclick 传给 emailLogin 的第三参依据；
+// 所以文字与 data-mode 要一起翻转。处于注册态时切换链接显示“已有账号?登录”（点了会切回登录），反之显示“没有账号?注册”。
+// #lgPass2Wrap、#lgPassHint 在注册时显示 block，登录时 none；#lgSubmit 文案改成“邮箱注册/邮箱登录”；
+// 两个第三方按钮 .lg-btn.google/.lg-btn.github 的文案也跟随写“注册/登录”。不清空已填输入、不改变 auth 状态、不控制 Turnstile。
 function toggleEmailMode(){
     const t = document.getElementById("emailMode");
     if(!t) return;
@@ -691,6 +893,10 @@ function toggleEmailMode(){
 }
 
 // 密码显示/隐藏（眼睛按钮：隐藏时闭眼划线，显示时睁眼，两态外观明确不同）
+// 参数 inputId：要切换的密码输入框元素 id；btn：可选的眼睛按钮元素（内联 onclick 第二参 this）。返回 undefined。
+// 无显式返回值；副作用是一次只改目标的 type：password（掩码）↔ text（明文）。若 btn 存在，还同步 class "on"、
+// aria-pressed、aria-label 与 title，让图标和无障碍朗读与明文/掩码状态一致。
+// 它不读取、不复制、不保存密码到任何地方；只是让当事人临时看清输入。页面重新加载后输入框恢复 HTML 的 password 掩码。
 function togglePassEye(inputId, btn){
     const el = document.getElementById(inputId);
     if(!el) return;
@@ -706,12 +912,18 @@ function togglePassEye(inputId, btn){
 }
 
 // 点击菜单外关闭
+// 下面两个 document 级监听是匿名回调，注册一次后服务整个页面；都只处理账号菜单，不阻止默认行为、不影响其它组件。
+// 键盘回调：参数 e 是 KeyboardEvent，无返回值；当 e.key 为 "Escape" 且 #accountMenu 当前 display 是 block 时调用 hideAccountMenu()。
+// 菜单未打开时什么都不做；不调用 preventDefault/stopPropagation，以免占用其它 Escape（例如公告弹窗的捕获阶段处理）。
 document.addEventListener("keydown", function(e){
     if(e.key === "Escape"){
         const m = document.getElementById("accountMenu");
         if(m && m.style.display === "block") hideAccountMenu();
     }
 });
+// 点击回调：参数 e 是 MouseEvent，无返回值；菜单未打开直接 return；若点击目标既不在 #accountMenu 内也不在 #accountBtn 内就关闭菜单。
+// 点在菜单内部（包括按钮/链接）不关闭；点账号按钮本身由 toggleAccountMenu 的 stopPropagation 处理，不会冒泡到这里。
+// 用 Node.contains(e.target) 判断包含关系，即使点在子元素文字/图标上也能正确识别。
 document.addEventListener("click", function(e){
     const m = document.getElementById("accountMenu");
     const b = document.getElementById("accountBtn");
@@ -721,19 +933,25 @@ document.addEventListener("click", function(e){
     }
 });
 
+// DOMContentLoaded 回调：无参数（收到 Event 但未使用）、无返回值；脚本以 defer 加载，此时 DOM 已解析完，可查询下方所有元素。
+// 它负责两件事：① 先用本地缓存恢复首屏（无网/慢网也先看到账号按钮或登录门）；② 再异步初始化 Firebase，用真实 user 刷新。
 document.addEventListener("DOMContentLoaded", function(){
     // 1) 先用本地缓存立即恢复界面(无网/慢网也能看到账号按钮或登录门)
     const guest = localStorage.getItem("guestMode");
     const saved = localStorage.getItem("authUser");
     if(guest){
+        // 有游客标记：恢复“游客”按钮并调用 updateContactEmail(null)（现在它只移除 #contactEmail 的 contact-locked 类，不显示邮箱）。
         showUserBox("游客", "", null);
         updateContactEmail(null);
     }else if(saved){
         try{
             const u = JSON.parse(saved);
+            // 缓存只用于先显示姓名/头像：第三参传 null，不当作真实 Firebase User，因此不会露出站长入口。
+            // updateContactEmail 收到一个仅带 email 的普通对象（若缓存有 email）也只是保留旧调用约定，当前实现忽略参数。
             showUserBox(u.name, u.photo, null);
             updateContactEmail(u && u.email ? { email: u.email } : null);
         }catch(e){
+            // authUser 损坏（JSON.parse 失败等）：删掉缓存并显示登录门，避免每刷新都继续尝试解析坏数据。
             localStorage.removeItem("authUser");
             showLoginGate();
         }
@@ -742,5 +960,7 @@ document.addEventListener("DOMContentLoaded", function(){
     }
     // 2) Firebase 异步初始化, 有用户则刷新为真实登录态
     initFirebase();
+    // 某些浏览器在 initializeApp 后已能同步读到恢复的 currentUser；这里立刻用真实 User 再刷新一次，避免干等稍后的回调。
+    // 若 initFirebase 因缺配置/SDK 缺席提前返回，auth 仍为 null，这里会跳过；后续登录/退出变化由 initFirebase 注册的回调接管。
     if(auth && auth.currentUser){ showLoginState(auth.currentUser, true); }
 });

@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v7.4 强化卡重做：稀有度三档 + 越后期越容易出高级卡 + 卡池扩充（10 张新卡，效果全部接入战斗）
+# 目标取第一个参数或旧手机端写死的 game.html 路径；仅用于这份历史单文件，不执行、不用于当前 src/。
+# 读入内存 s：核心卡池/稀有度用 sub 唯一命中；部分战斗接线用 sub_soft，允许未命中后跳过；末尾统一写回。
+# 因此不能把“已生成文件”直接当成全部新卡效果一定生效，需核对每条软替换的日志。
 import io, sys, re
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 hits = []
 def sub(old, new, tag):
+    # 核心硬替换：全局 s 中 old 必须恰好 1 次，改成 new 并记入 hits，无返回值；不唯一则 exit(1)。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); hits.append(tag)
 def sub_soft(old, new, tag):
     """接入类替换：找不到就跳过（不影响卡池/稀有度这些核心改动）"""
+    # 软接入：仍只在唯一命中时改 s 并记 hits；0 次或多于 1 次都打印警告并返回，不中止也不报错。
+    # 这意味着缺战斗接入时仍会写回；注释中的“跳过”不是失败重试，也不是幂等保证。
     global s
     n = s.count(old)
     if n != 1:
@@ -19,6 +25,8 @@ def sub_soft(old, new, tag):
     s = s.replace(old, new); hits.append(tag)
 
 # ① BUFFS 增加新卡的字段
+# 初始 BUFFS 与开局重置 BUFFS 两处同时加九个新字段才可避免新局字段丢失；它们用不同缩进分别匹配。
+# 重置那段用 s.count 检查至少 1 次并替换全部（不是恰好一次）；这个软性计数差异是原实现。
 sub("var BUFFS = { dmg:1, rate:1, range:1, gold:1, crit:0, combo:0, reso:1, splash:1, aura:1,\n              el:{ fire:1, ice:1, thunder:1, poison:1, phys:1 } };",
     "var BUFFS = { dmg:1, rate:1, range:1, gold:1, crit:0, combo:0, reso:1, splash:1, aura:1,\n"
     "              costCut:0, interest:0, regen:0, bossDmg:0, pierceAdd:0, slowAdd:0,\n"
@@ -34,6 +42,8 @@ if _c < 1: print('❌ [BUFFS 重置] 未命中'); sys.exit(1)
 s = s.replace(_b_old, _b_new); hits.append('BUFFS 重置 ×%d' % _c)
 
 # ② 稀有度表 + 加权抽卡
+# 在卡池声明插入 RARITY 与 rarityWeight(rar,w)：common 基础 100，rare 34+w*1.6，epic 7+w*3.2，未知按普通；
+# w 是调用时传入的 wave。抽卡旧循环改为按权重总和逐项扣减挑出，再从池移除，三张不重复的候选因此偏向后期高级卡。
 sub_soft("""var BUFF_POOL = [""",
 """/* ===== v7.4 强化卡稀有度：普通 / 稀有 / 史诗 —— 越到后期越容易出高级卡 ===== */
 var RARITY = { common:{ name:'普通', color:'#8fe4ff', w:100 }, rare:{ name:'稀有', color:'#b98cff', w:34 }, epic:{ name:'史诗', color:'#ffd76a', w:7 } };
@@ -46,6 +56,9 @@ function rarityWeight(rar, w){
 var BUFF_POOL = [""", '稀有度表')
 
 # ③ 卡池重写：原有卡标稀有度 + 新增 10 张
+# 用旧卡池开始标记与 el_aura 后的结束标记定位整段替换为 26 张新表（20 通用+6 塔/光环专精），不改外层的三选逻辑。
+# s.index 失败会直接异常，未写回；这里没有唯一性断言，靠两个边界索引定位。表内 apply 回调改的是 BUFFS 等运行态。
+# “全部接入战斗”是开发目标，实际接入依赖下面若干 sub/sub_soft 与正则是否命中。
 old_pool_start = s.index("var BUFF_POOL = [")
 old_pool_end = s.index("];", s.index("{ id:'el_aura'")) + 2
 new_pool = """var BUFF_POOL = [
@@ -84,6 +97,7 @@ s = s[:old_pool_start] + new_pool + s[old_pool_end:]
 hits.append('卡池重写（20 张普通/稀有/史诗 + 6 张专精）')
 
 # ④ 抽卡按稀有度加权
+# 保留过滤 elKey 局部专精、不重复抽同一卡和 n 张上限；只替换加权抽样，每次当前池重新计算 wave 权重。
 sub("""  var pool = BUFF_POOL.filter(function(b){ return !b.elKey; });
   while (out.length < n && pool.length){
     out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
@@ -98,6 +112,7 @@ sub("""  var pool = BUFF_POOL.filter(function(b){ return !b.elKey; });
   }""", '加权抽卡')
 
 # ⑤ 卡片显示稀有度（颜色边框 + 标签）
+# 用 RARITY[b.rar] 选边框/阴影色并在名字旁插档位徽章，未知档位回落 common；不改卡名/描述的数据，也不改点击应用。
 sub("""    btn.innerHTML = '<b>' + b.name + '</b><br><span style="font-size:12px;color:#9fc4f0">' + b.desc + '</span>';""",
 """    var rar = RARITY[b.rar] || RARITY.common;
     btn.style.borderColor = rar.color;
@@ -107,6 +122,8 @@ sub("""    btn.innerHTML = '<b>' + b.name + '</b><br><span style="font-size:12px
       '<br><span style="font-size:12px;color:#9fc4f0">' + b.desc + '</span>';""", '卡片稀有度显示')
 
 # ⑥ 新卡效果接入战斗
+# 下面先做一对相同文本的 noop 占位只为保持锚点计数，然后立即 hits.pop() 撤掉标签，实际不改变 s。
+# 后续用正则接塔价折扣与单次暴击乘区；未命中只打印警告，其余硬 sub 与可跳过 sub_soft 负责其它效果。
 sub("function towerCost(elem){\n  var base = ELEMS[elem].cost;",
     "function towerCost(elem){\n  var base = ELEMS[elem].cost;", 'noop')  # 占位（保持锚点计数）
 hits.pop()

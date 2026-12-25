@@ -7,6 +7,13 @@
  * 修改注意：改样式后同步改页面引用的 owner-welcome.css?v= 与 sw.js 预缓存
  * ========================================================================== */
 
+/* 区块：欢迎层（.ow-layer，由 js/owner-welcome.js 在站长主动登录成功后动态创建、定时移除）
+   整层 fixed + inset:0 + z-index:100000：高于顶栏(1200)、抽屉(1400)、账号菜单(9999)、
+   公告弹窗(10050) 与 site-system.css 压到 1100 的登录门，是临时最顶层装饰。
+   亮/暗主题不切配色：始终“深紫微光 + 深紫胶囊 + 金色字”，保证金色对比度；
+   pointer-events:none + user-select:none 使观看期间不拦截点击、不选中文字。
+   padding 用 max(18px, env(safe-area-inset-*)) 给刘海/圆角屏留安全区；overflow:hidden 防止
+   缩放/发光溢出产生滚动条；背景只是很淡的径向深紫氛围，不是整屏黑幕。 */
 .ow-layer {
   position: fixed;
   inset: 0;
@@ -22,6 +29,11 @@
   background: radial-gradient(circle at 50% 50%, rgba(26, 20, 42, .34) 0%, rgba(26, 20, 42, .16) 34%, rgba(26, 20, 42, 0) 68%);
 }
 
+/* 区块：徽章（.ow-badge）
+   金色欢迎语的胶囊底：深紫黑 rgba(25,19,39,.9) 在亮/暗下都用同一深底，
+   配 1px 金色描边、外阴影和一段内描边高光，确保淡金/渐变文字对比足够。
+   padding 用 clamp() 随视口平滑缩放；radius:999px 成全胶囊。
+   animation: ow-pop ... both：0% 前保持透明、100% 后保持终态，首帧不闪出。 */
 .ow-badge {
   display: inline-flex;
   align-items: center;
@@ -38,6 +50,10 @@
   animation: ow-pop .65s cubic-bezier(.2, 1.25, .3, 1) both;
 }
 
+/* 区块：欢迎文字（.ow-text）
+   默认用纯金色 #f6d26f 作不支持 background-clip 时的兜底字色；
+   clamp(24px,7vw,58px) 随屏宽缩放，white-space:nowrap 保持单行，≤360px 再单独降字号/字距。
+   font-family 先用共享 token --mm-font，旧页面没有该 token 时回退到系统字体栈。 */
 .ow-text {
   display: inline-block;
   white-space: nowrap;
@@ -51,6 +67,13 @@
 }
 
 /* 支持 background-clip:text 的浏览器：金色渐变 + 一段亮光扫过文字 */
+/* 区块：金色渐变扫光（特性查询内）
+   只要浏览器支持带前缀或不带前缀的 background-clip:text 任一写法就启用（Safari 靠 -webkit-）；
+   否则保留上面的纯金色回退。渐变 8 个金色停点铺成 260% 宽，background-position 从 100%
+   扫到 -100%；-webkit-text-fill-color:transparent 是旧 Safari 的透明字兼容，须与 color 成对写。
+   filter:drop-shadow 只作用在字形轮廓，不给整块背景加滤镜。
+   animation 1.65s ease-in-out、延迟 .45s、共 2 次、both：扫两遍后停在末尾；
+   改这里时别丢掉 @supports 和纯金色回退。 */
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
   .ow-text {
     background-image: linear-gradient(100deg, #b8860b 0%, #e3b54a 18%, #f6d774 34%, #fff8d6 46%, #f7dd8b 55%, #d8a531 72%, #b8860b 90%, #b8860b 100%);
@@ -65,11 +88,16 @@
   }
 }
 
+/* 这一处 .ow-badge 只补 position:relative，让下面的 ::before 以胶囊为包含块；
+   与第一处的动画/背景不冲突，只是让柔光能相对徽章定位。 */
 .ow-badge {
   /* 轻微的金色内光晕（用伪元素做柔光，不额外加元素） */
   position: relative;
 }
 
+/* 柔光光晕：inset:-20px -34px 让光晕向四周溢出胶囊；z-index:-1 把它压到徽章背后，
+   但仍处在 .ow-layer 的层叠上下文内部（不会掉到网页内容后面）。
+   pointer-events:none 与父层一致，是纯装饰不拦点击。 */
 .ow-badge::before {
   content: "";
   position: absolute;
@@ -80,6 +108,10 @@
   pointer-events: none;
 }
 
+/* 区块：关键帧 — 入场（ow-pop）与扫光（ow-shine）
+   ow-pop：0% 透明且缩到 .35、略下移，68% 放大到 1.045 形成轻微回弹，100% 收至 1。
+   ow-shine 由 .ow-text 引用：0→100% 把背景从右（100%）拉到左（-100%），
+   38% 就到达终点后停到 100%，配合 animation 的 2 次迭代 / both 保持末帧。 */
 /* 从小到大的入场：略微过冲后回到 1 */
 @keyframes ow-pop {
   0% { opacity: 0; transform: scale(.35) translateY(7px); }
@@ -94,6 +126,9 @@
   100% { background-position: -100% 0; }
 }
 
+/* 区块：离场态（JS 给 .ow-layer 加 .ow-leave 后由定时器移除节点）
+   先关掉徽章入场动画和文字扫光动画，再只过渡 opacity/transform：淡出并微放大上浮。
+   transition 决定离场 .38s 的节奏；reduced-motion 下见下面，只保留透明度过渡、不位移。 */
 /* 离开：淡出 + 微微上浮放大，然后由 JS 移除 DOM */
 .ow-layer.ow-leave .ow-badge {
   animation: none;
@@ -103,6 +138,9 @@
 }
 .ow-layer.ow-leave .ow-text { animation: none; }
 
+/* 减弱动效：不缩放、不扫光。徽章直接终态；渐变文字停在 46% 的中间金色帧；
+   离场只保留透明度过渡（transform:none），避免前庭敏感用户看到位移/放大。
+   这里逐层关掉 animation 比只依赖全局的 .001ms 兜底更明确、也可保住静态金字的观感。 */
 /* 减弱动效：不缩放、不扫光，只淡出；仍显示金色文字约 3 秒 */
 @media (prefers-reduced-motion: reduce) {
   .ow-badge { animation: none; opacity: 1; transform: none; }
@@ -113,6 +151,8 @@
 }
 
 /* 手机安全区 / 极窄屏：字号已 clamp；这里只保证不溢出且文字保持单行 */
+/* ≤360px 极窄屏：收紧胶囊 padding、标题字号和字距，保证「站长，欢迎回来」单行不溢出；
+   外层的 env(safe-area-inset-*) padding 仍负责刘海/圆角安全区。字号下限仍由 clamp 保证。 */
 @media (max-width: 360px) {
   .ow-badge { padding: 13px 20px; }
   .ow-text { font-size: clamp(23px, 6.4vw, 28px); letter-spacing: .04em; }

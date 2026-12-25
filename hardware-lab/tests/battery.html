@@ -21,8 +21,30 @@
     - 不支持：状态栏显示 ❌ 浏览器不支持 Battery Status API
     - 电压/电流/功率/温度/协议 网页无法读取，固定显示“系统未提供”（不做猜测）
 ============================================================ -->
+<!--
+  补充：依赖、DOM、权限与修改边界
+  · 共享脚本：/site-config.js?v=3（尽早同步加载的站点配置）、/gate.js?v=6（defer，公共脚本）、
+    文末 /site-shell.js?v=17（defer，全站外壳）；本页业务逻辑全在自己的内联脚本里。
+  · 样式依赖：/site-system.css?v=19（全站基础组件）、/responsive.css?v=3（全站响应式补丁）、
+    ../../bg.css?v=8（全站背景/玻璃效果）、../hardware.css?v=2（硬件测试共享样式），再接
+    本页第二段内联 style 作为深色覆盖；链接顺序影响最终样式。
+  · DOM 绑定：图形区有 .battery、#level（填充宽度）、#percent（图形内文字）；数据区有
+    #batteryLevel、#charging、#time 三个动态值，以及 #voltage、#current、#power、
+    #temperature、#protocol 五个固定占位；#status 是状态条。脚本只用 getElementById
+    写这些节点。按钮 onclick 调 updateBattery() / 改写 location.href 回 ../index.html。
+  · 权限与隐私：页面加载后 init() 立即调用 navigator.getBattery()，不需要用户点击，
+    通常也不会弹授权框；Battery Status API 主要见于 Chromium 系（Chrome、Edge、Opera 等）
+    的支持环境，Firefox、Safari 等可能没有 navigator.getBattery，页面会提示不支持或
+    无法读取，不会尝试其他猜测。读取范围只有电量/是否充电/充放电预计秒数，显示在本机，
+    不写存储、不上传，也不读取电压、电流、温度等系统私有数据（那五项永远是静态占位）。
+  · 修改注意：支持能力靠特性检测，不要用 UA 猜浏览器；电量是 0~1 小数，格式化/阈值在
+    formatTime()；不要改电池事件名（电量/充电状态/两个预计时间）。本页为原生 API 实验性
+    封装，?v= 只用于共享资源版本，改依赖时按主站约定同步，不改任何功能数值。下面注释中的
+    “不支持”指浏览器没有提供接口，“无法读取”指接口存在但调用失败，两种状态不要合并。
+-->
 
 <head>
+<!-- 区块：文档头（字符集、站点配置、全站公共脚本、图标、页面描述、标题及共享/内联样式） -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
@@ -37,7 +59,13 @@ content="width=device-width, initial-scale=1.0">
 
 <title>🔋 电池检测</title>
 
+<!-- 区块：页内基础样式（亮色居中布局、电池图形与数据网格、按钮及 body.dark-mode 基础暗色） -->
 <style>
+/* 区块：亮色基础布局（#level 初始宽度 0%，由脚本按电量百分比改写；其余电池读数由内联脚本写入）。
+   响应式注意：本页两段内联 style 都没有 @media 断点；卡片 max-width:460px 居中，.grid 固定两列
+   1fr 1fr，靠百分比按钮宽度和文字自然撑高适配窄屏，/responsive.css 与全站规则另行参与。电池外框
+   固定 180×90px，::after 正极向右伸出 17px（overflow:visible）；小屏改尺寸时同时核对卡片 padding
+   与外框余量。亮暗两套通过 body.dark-mode 切换，内联样式不定义 --mm-* token。 */
 
 /* 统一盒模型：宽高含内边距与边框 */
 *{
@@ -227,10 +255,15 @@ body.dark-mode button{
 
 
 
+<!-- 区块：引入共享样式（../hardware.css?v=2；链接之后的第二个 style 是本页最后的深色覆盖层） -->
 <link rel="stylesheet" href="../hardware.css?v=2">
 
 
 <style>
+/* 区块：本页深色覆盖层（body.dark-mode；!important 压过前文亮色/共享深色规则）
+   这里与硬件测试页共用一套选择器（含本页没有的 .test-list、input、select 等），不要误以为
+   都必须有对应 HTML。最终颜色由同为 !important 的选择器优先级与书写先后共同决定，
+   末尾本页 .hardware-back 的深底紫字会覆盖 hardware.css 的同名深色设置。修改前亮/暗都验证。 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
     background:#121212 !important;
@@ -257,6 +290,8 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
+<!-- 区块：性能预连接与全站样式（preconnect/dns-prefetch 仅提前解析域名/建立连接，不用于上传电池读数；
+     bg.css、responsive.css、site-system.css 分别提供全站背景、响应式补丁与基础组件） -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
@@ -268,8 +303,10 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：全站返回入口（.mm-back-home 查询返回主站 /；不在 SPA 内切换） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：页面标题与说明（h1、.desc 是静态文案；不代表读取成功状态） -->
 <h1>🔋 电池检测</h1>
 
 <p class="desc">
@@ -277,8 +314,10 @@ body.dark-mode .hardware-back{
 </p>
 
 
+<!-- 区块：主信息卡片（.card；加载时由 init → updateBattery 写入，卡片自身没有事件监听器） -->
 <div class="card">
 
+<!-- 区块：电池图形（.battery 外壳与 ::after 正极凸起；#level 写宽度、#percent 写百分比文字） -->
 <!-- 电池图形：内层 #level 是电量填充，#percent 是百分比文字 -->
 <div class="battery">
 
@@ -294,6 +333,8 @@ class="percent">
 </div>
 
 
+<!-- 区块：电池数据网格（.grid 两列；#batteryLevel/#charging/#time 由 updateBattery 更新，
+     #voltage/#current/#power/#temperature/#protocol 是固定“系统未提供”，脚本从不查询或改写它们） -->
 <div class="grid">
 
 <!-- 电量、充电状态、电压、电流、功率、温度、协议、预计时间 8 项数据 -->
@@ -413,12 +454,14 @@ class="value">
 </div>
 
 
+<!-- 区块：电池读取状态条（#status：init 首次读、updateBattery 成功/无 battery 时改写；错误细节只走控制台） -->
 <div id="status"
 class="status">
 正在读取电池信息……
 </div>
 
 
+<!-- 区块：读数边界说明（.note 静态提示：网页拿不到 Android 全部电源硬件数据，五项占位不做猜测） -->
 <div class="note">
 网页无法直接读取 Android 的全部电源硬件数据。<br>
 电压、电流、功率、温度和充电协议不会进行猜测。
@@ -427,12 +470,15 @@ class="status">
 </div>
 
 
+<!-- 区块：手动刷新按钮（onclick="updateBattery()"；只用内存里的 battery 重新读当前属性并刷新 DOM，
+     不会重新调用 navigator.getBattery()、不会重新订阅事件；未拿到 battery 时会显示“不支持”） -->
 <button onclick="updateBattery()">
 🔄 刷新电池信息
 </button>
 
 <br>
 
+<!-- 区块：返回硬件大厅按钮（.hardware-back 固定定位，内联事件把 location.href 指向 ../index.html） -->
 <button onclick="location.href='../index.html'" class="hardware-back">
 ← 返回硬件大厅
 </button>
@@ -441,11 +487,27 @@ class="status">
 <script>
 
 
+/* 区块：内联脚本文件级说明（电池检测：主题同步 → 读取 BatteryManager → 写页面 → 订阅事件）
+   用途：读取当前设备的电量百分比、是否充电、充放电预计秒数并显示；不能读取的硬件电源指标保持静态占位。
+   依赖：navigator.getBattery 返回的 BatteryManager（battery.level 为 0~1 小数，charging 布尔，
+   chargingTime/dischargingTime 秒数；Infinity 或 0 常表示未知/不适用）；document.getElementById；
+   localStorage 的 darkMode("1") 与 theme("dark")。不需要点击或其他权限，init() 在脚本末尾立即运行。
+   流程：读取主题并加 body.dark-mode → init 检测 API、await getBattery、立即 updateBattery → 注册
+   levelchange / chargingchange / chargingtimechange / dischargingtimechange 四个事件，回调都是
+   updateBattery（无参数、无返回值，读全局 battery 写多个节点）→ 用户点刷新只重绘，不重新取对象。
+   回退：没有 getBattery 时状态写“当前浏览器没有提供电池 API”；存在但调用抛错时 catch 写“无法读取
+   电池信息”并 console.error；updateBattery 在 battery 仍为 null 时会写“不支持 Battery Status API”。
+   隐私：只在本地读取展示，不发网络请求、不写存储；无 API 时不进行估算。修改注意：不要把秒数当成
+   分钟；formatTime 对非有限值/<=60 秒回退“系统未提供”；不要改动选择器 id 或事件名。本段是内联脚本，
+   注释里不要写 script 结束标签的字面量，也不要在模板字符串里塞注释。 */
+
 // ============================
 // 深色模式
 // ============================
 
 // 兼容主站的 darkMode / theme 两种保存方式，深色时加 dark-mode 类
+// darkMode === "1" 是旧页面的约定，theme === "dark" 是新版约定；任一命中即加类。
+// 这一步只读取并在加载时切换一次，不写回 localStorage，也不监听其他标签页的主题变化。
 const dark =
     localStorage.getItem("darkMode") === "1" ||
     localStorage.getItem("theme") === "dark";
@@ -460,6 +522,7 @@ if(dark){
 // ============================
 
 let battery = null;   // 保存 BatteryManager 对象（getBattery() 返回）
+// 这个引用只在 init() 的 await 成功后替换；updateBattery() 与四个电池事件回调都共用它。
 
 
 // ============================
@@ -467,6 +530,14 @@ let battery = null;   // 保存 BatteryManager 对象（getBattery() 返回）
 // ============================
 
 // 把秒数格式化为“x 小时 y 分钟”；无效或过快时提示“系统未提供”
+/**
+ * 把电池 API 返回的秒数格式化成可读的预计时间。
+ * @param {*} seconds 预计秒数（调用方传 battery.chargingTime 或 dischargingTime）；
+ *                    未知时浏览器可能给 Infinity/NaN，也可能给 0 或其他很小的值。
+ * @returns {string} 有效时为“x 小时 y 分钟”或“y 分钟”（分钟向下取整）；非有限数或 <=60 秒时统一
+ *                   返回“系统未提供”。60 秒阈值避免把“系统刚接手/刚好充满”的小数值说成确定时间。
+ * 无副作用：只做数值判断与字符串拼接，不访问 DOM、不修改电量，也不触发请求。
+ */
 function formatTime(seconds){
 
     // 浏览器没有提供有效的预计时间
@@ -510,6 +581,15 @@ function formatTime(seconds){
 // ============================
 
 // 读取一次电池信息并刷新页面上的电量、充电状态、剩余时间与状态条
+/**
+ * 用当前内存中的 BatteryManager 刷新整页电池读数；手动刷新与电池事件的统一处理函数。
+ * 无参数，无返回值（undefined）。
+ * 副作用：读全局 battery 并多次 getElementById 写 DOM：百分比取整后写 #batteryLevel/#percent 文本、
+ *         #level 的 width；按 battery.charging 写 #charging 文案、选 chargingTime 或 dischargingTime
+ *         格式化写入 #time；最后把 #status 写成读取成功。不会调用 getBattery，不写存储/发请求。
+ * 分支：battery 还是 null 时只把 #status 写为“不支持 Battery Status API”后返回；因此如果 API 存在
+ *       但 getBattery() 曾拒绝，用户再点刷新会用“不支持”覆盖 init 的错误说明，这属于现有行为。
+ */
 function updateBattery(){
 
     if(!battery){
@@ -594,6 +674,17 @@ function updateBattery(){
 // ============================
 
 // 页面加载：检查支持 → 获取电池对象 → 监听电池事件实时刷新
+/**
+ * 初始化电池检测：特性检测 → await 取 BatteryManager → 立即绘制 → 订阅电量/充电变化事件。
+ * 无参数。
+ * @returns {Promise<void>} API 缺失时同步写入提示后完成；getBattery 抛错时被内部 catch 捕获，正常
+ *                          完成而不向外抛出。只在页面脚本末尾立即调用一次，由 onclick 触发的是
+ *                          updateBattery 而不是本函数。
+ * 副作用：可能异步把全局 battery 赋为新对象；写 #status 提示文本；调用 updateBattery 更新 UI；通过
+ *         battery.addEventListener 注册 levelchange、chargingchange、chargingtimechange、
+ *         dischargingtimechange 四个监听器（回调直接传 updateBattery），之后随电池变化持续重绘。
+ *         出错时 console.error 输出错误对象，只在状态条写通用失败文案；“不支持”与“无法读取”不同。
+ */
 async function init(){
 
     if(
@@ -665,6 +756,7 @@ init();   // 页面加载即启动
 
 </script>
 
+<!-- 区块：共享站点外壳脚本（defer 等页面解析完补齐全站外壳，不参与上方电池读数和事件绑定） -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

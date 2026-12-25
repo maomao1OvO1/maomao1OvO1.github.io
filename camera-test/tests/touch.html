@@ -1,4 +1,30 @@
 <!DOCTYPE html>
+<!-- ============================================================================
+     文件：camera-test/tests/touch.html —— 触摸屏与多点触控测试页（毛毛的网站 · 硬件测试目录）
+     ============================================================================
+     【用途】在 #touchArea 里用手指滑动，检查触摸屏响应、同时触点数量与轨迹：
+            · 单指：在 #trailCanvas 上画细紫线，在 #pointCanvas 上画一个半径 7px 的紫色小圆点，并显示取整坐标；
+            · 多指（≥2）：只在 #pointCanvas 上画半透明外圈 + 实心彩色圆 + 白色编号，不记录轨迹；
+            · 读数：当前触摸点数、本次观察到的最大同时触摸数、touchstart 事件次数、当前坐标；
+            · 「清除轨迹」按钮清空两层画布并复位读数；第二次单指按下也会自动清掉上一条轨迹。
+     【依赖】/site-config.js?v=3（站点配置）、/site-system.css?v=19（主站样式体系）、
+            /site-shell.js?v=17（defer 的共享外壳）。注意本页没有引入 ../hardware.css：下方第一个 style 里
+            自带 .hardware-back 的定位与配色；本页也没有独立 JS 文件，全部逻辑在唯一的内联脚本中。
+     【主要 DOM】#touchArea（600px 高的触摸区，touchstart/touchmove/touchend/touchcancel 都只监听它）；
+            #trailCanvas（z-index 1，单指轨迹层）、#pointCanvas（z-index 2，当前触点层，每次重画前先擦除）；
+            #points（当前触点数）、#maxPoints（历史最大同时触点数）、#touchCount（touchstart 次数）、
+            #position（最后记录的坐标，格式 “x , y”，无触摸时回到两个连字符的占位）；
+            button[onclick=clearCanvas()]（清除按钮）；button.hardware-back 与 a.mm-back-home（导航）。
+     【权限与隐私】触摸事件不需要向浏览器申请权限，也不区分真实触摸与开发者工具模拟的触摸。全部绘制和统计都在
+            本地 Canvas 与 DOM 中完成，不上传、不保存、不写 localStorage（只读主题）；不采集设备标识。
+            兼容与回退：仅注册了 Touch Events（没有被动监听，passive:false 以允许 preventDefault），不支持触摸的
+            桌面浏览器不会触发任何回调，只显示空画布与初始读数；没有 Pointer Events / 鼠标回退。若系统接管手势
+            （来电等）触发 touchcancel，只清触点层并结束轨迹，已画轨迹保留。
+     【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不要改任何 ?v=、链接、文案。
+            Canvas 缓冲区尺寸在 resizeCanvas() 按 #touchArea 的 clientWidth/clientHeight 设定，改 CSS 尺寸时
+            要保证两层 canvas 与容器重合；轨迹颜色是写死在脚本里的（不随主题变）。touch-action:none 是防滚动的
+            关键，不要随手删除。内联脚本注释里绝不能出现 script 结束标签字面量；文件保持 CRLF 行尾。
+     ============================================================================ -->
 <html lang="zh-CN">
 
 <head>
@@ -11,6 +37,10 @@ content="width=device-width,initial-scale=1.0">
 
 <title>📱 触摸屏测试</title>
 
+<!-- 区块：基础样式（亮色默认值）。* 统一盒模型；body 居中、#f5f5f5 底、#222 字，并用 user-select:none 及
+     -webkit-user-select:none（旧 Safari 需要前缀）禁止选中文字，避免长按拖动时选中页面文字干扰触摸测试；
+     h1、.desc、.card（宽 100%、max-width:700px、居中、浅紫白底）为版式。无媒体查询断点：窄屏靠百分比宽度与
+     max-width 自适应；body 左右 10px 固定内边距未处理刘海安全区。触摸区高度固定 600px，矮屏可能需要滚动。 -->
 <style>
 
 *{
@@ -47,6 +77,14 @@ h1{
     box-shadow:0 5px 20px #0002;
 }
 
+/* 区块：触摸区 #touchArea 与两层画布。
+   #touchArea：宽 100%、高 600px，浅灰底 #eee、3px 紫色边框、18px 圆角；position:relative 让内部绝对定位的
+   canvas 以它为参照，overflow:hidden 把触点绘制裁在区域内。touch-action:none 告诉浏览器“这里的手势由页面自己
+   处理”，禁止触摸滚动、双指缩放等默认手势，否则滑动会被浏览器抢走而收不到连续的 touchmove（配合脚本里
+   passive:false 的 preventDefault 使用）。#trailCanvas 与 #pointCanvas 用 position:absolute + inset:0 +
+   width/height:100% 铺满容器、叠成两层：下面的轨迹层 z-index:1，上面的触点层 z-index:2，所以圆点盖在线条之上。
+   注意 CSS 的 100% 只是显示尺寸，真正绘图缓冲区由脚本 resizeCanvas() 把 canvas.width/height 设为
+   area.clientWidth/clientHeight（CSS 像素，未乘 DPR），两者必须一致才不会被拉伸。 */
 #touchArea{
     width:100%;
     height:600px;
@@ -73,6 +111,10 @@ canvas{
     z-index:2;
 }
 
+/* 区块：统计读数网格与图例提示（.info / .item / .label / .value / .hint）。
+   .info 是两列等宽网格（grid-template-columns:1fr 1fr）、间距 10px，四个 .item 小卡片浅灰底圆角；
+   .label 是 13px 的灰色小标题，#points #maxPoints #touchCount #position 所在的 .value 是 20px 加粗读数。
+   .hint 是 14px 灰色操作说明，行高 1.6，只描述规则、不参与交互。窄屏下仍是两列，每格较窄时文字可能换行。 */
 .info{
     display:grid;
     grid-template-columns:1fr 1fr;
@@ -104,6 +146,8 @@ canvas{
     line-height:1.6;
 }
 
+/* 区块：本页的通用按钮（主要是「清除轨迹」按钮）。宽 90%、上限 350px，浅紫白 #FBF9FE 底、紫字 #6543a4、
+   15px 圆角、阴影与 17px 字；:active 缩到 0.97 作为按压反馈。cursor:pointer 让桌面端也有手型提示。 */
 button{
     width:90%;
     max-width:350px;
@@ -122,6 +166,11 @@ button:active{
     transform:scale(.97);
 }
 
+/* 区块：本页自写的返回按钮 .hardware-back（本页没有加载 ../hardware.css，所以定位样式写在这里）。
+   position:fixed + top/right:20px 固定在右上角；width:auto、max-width:none、margin:0 覆盖通用 button 的
+   90% 宽与 9px 外边距，让它按文字收缩；padding 10px 15px、圆角 20px、浅紫底 #e5dcff、紫字、无阴影、16px 字，
+   z-index:9999 浮在内容上方。没写 cursor 时会沿用上面 button 的 pointer；没重写 :active，所以按压仍缩到 0.97。
+   该选择器比元素选择器 button 更具体，颜色和尺寸以本块为准；装共享外壳（/site-shell.js）后按钮会被隐藏。 */
 .hardware-back{
     position:fixed;
     top:20px;
@@ -138,6 +187,12 @@ button:active{
     z-index:9999;
 }
 
+/* 区块：本页深色配色（body.dark-mode，由脚本读 localStorage 的 theme 键后加类，不跟随系统 prefers-color-scheme）。
+   body 底 #121212、字 #eee、.card #1e1e1e；.desc/.hint/.label 次要文字 #aaa；#touchArea 底改 #181818、
+   边框换更亮的紫 #9875d6 以保持可见；.item #292929；普通按钮 #333 底、浅色字、更深阴影
+   button:not(.hardware-back) 特意排除返回按钮，让 .hardware-back 保留自己的浅紫样式。
+   注意两层 canvas 上的绘制颜色（#6543a4 轨迹、#6543a4 小点）是脚本里的常量，不随主题变化；
+   另外文件末尾还有一段 !important 的黑调覆盖层，会再统一覆盖这里的一部分颜色（如 .card/.item/.label）。 */
 body.dark-mode{
     background:#121212;
     color:#eee;
@@ -179,6 +234,11 @@ body.dark-mode button:not(.hardware-back){
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
+/* 区块：主站深色体系的最后一层黑调覆盖（body.dark-mode，所有声明带 !important）。位于 /site-system.css?v=19
+   之前加载，用来压过前面的本页深色规则与共享样式：统一深底 #121212、#1e1e1e 卡片、#eeeeee 字、#bb9cff 标题与
+   .label、#aaaaaa 段落；返回按钮 .hardware-back 最终为 #222 底、#bb9cff 字。因为它在文档靠后的位置且带
+   !important，部分页面内深色值（如 .item 的 #292929）会被本块覆盖，改色时需同时检查两处；不要删除 !important。
+   本块不含 #touchArea / #fullscreen 等特有 id，所以触摸区的 #181818 底与 #9875d6 边框得以保留。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -213,8 +273,10 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：主站返回链接（.mm-back-home，样式来自 /site-system.css?v=19；共享外壳会补全站点导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：标题与副标题。副标题是纯静态说明“滑动手指测试触摸屏与多点触控”，交互区域在下方卡片。 -->
 <h1>📱 触摸屏测试</h1>
 
 <p class="desc">
@@ -222,17 +284,29 @@ body.dark-mode .hardware-back{
 </p>
 
 
+<!-- 区块：触摸测试卡片：上方是可交互的触摸区与两层画布，中间是四格统计读数，下方是操作规则提示。
+     它是页面唯一的 .card，卡片内所有读数与绘制由下方内联脚本的触摸回调更新（不发起网络请求）。 -->
 <div class="card">
 
+<!-- 区块：触摸区容器 #touchArea。脚本在它上面监听 touchstart / touchmove / touchend / touchcancel，
+     并用 getBoundingClientRect() 把触点坐标换算为相对本区域的位置；容器内的两层画布如下。 -->
 <div id="touchArea">
 
+<!-- 轨迹层 canvas #trailCanvas（z-index:1，在底层）：只画单指移动留下的细紫线；每次单指开始触摸清空重画，
+     多指期间不追加；全流程只由脚本的 trail 2D 上下文绘制（颜色 #6543a4、线宽 2px、圆头圆角）。 -->
 <canvas id="trailCanvas"></canvas>
 
+<!-- 触点层 canvas #pointCanvas（z-index:2，在上层）：显示当前所有触点的位置。每次刷新先整张清空，
+     单指画 7px 紫色实心圆点，多指画半透明外圈 + 实心彩色圆 + 序号数字；不承载历史轨迹。 -->
 <canvas id="pointCanvas"></canvas>
 
 </div>
 
 
+<!-- 区块：四格统计读数（.info 两列网格）。#points 当前触点数（每次触摸事件按 event.touches.length 刷新）、
+     #maxPoints 历史最大同时触点数（只在 touchstart 发现更大值时更新）、#touchCount touchstart 事件次数
+     （每发生一次按下事件 +1，多指一起按下算一次）、#position 当前/最后坐标（取整后的 “x , y”，
+     全抬起或点清除后显示两个连字符的占位）。初始都显示 0 或占位。 -->
 <div class="info">
 
 
@@ -291,6 +365,9 @@ body.dark-mode .hardware-back{
 </div>
 
 
+<!-- 区块：操作规则提示（.hint，纯静态可见文本，不绑定任何脚本）。三行分别说明：单指显示紫色小点与细紫轨迹；
+     多指用不同颜色的带编号触点且不记录轨迹；第二次单指触摸会自动清除上一条轨迹。它对应脚本 drawPoints()、
+     touchmove 的 count>=2 分支与 touchstart 的 count===1 分支，改交互逻辑时要同步检查这段文案。 -->
 <p class="hint">
 
 👆 单指：紫色小点 + 细紫色轨迹<br>
@@ -304,6 +381,8 @@ body.dark-mode .hardware-back{
 </div>
 
 
+<!-- 区块：清除按钮。内联 onclick 调用全局函数 clearCanvas()：清空两层画布并把四项统计恢复初始值
+     （maxPoints、touchCount、singleActive 归零，读数写回 0 与占位）。 -->
 <button onclick="clearCanvas()">
 🧹 清除轨迹
 </button>
@@ -311,13 +390,34 @@ body.dark-mode .hardware-back{
 <br>
 
 
+<!-- 区块：触摸交互逻辑（本页唯一的内联脚本）。按“主题 → 取 DOM 与 2D 上下文 → 画布尺寸 → 状态变量与
+     配色 → 工具函数 → 注册四个触摸回调 → 按钮调用的 clearCanvas”顺序组织；函数与回调的完整说明见内部注释。 -->
 <script>
+
+/*
+ * 文件级说明：本页唯一的内联脚本，负责触摸屏测试的全部状态与绘制，无第三方依赖。
+ * 流程：
+ *   1) 读 localStorage 的 theme 键，决定是否给 body 加 dark-mode 类；
+ *   2) 取 #touchArea 容器、#trailCanvas / #pointCanvas 两层画布及其 2D 绘图上下文；
+ *   3) resizeCanvas() 让两个 canvas 的绘图缓冲区与容器内容区等大，窗口 resize 时同步；
+ *   4) 维护统计数据（maxPoints、touchCount）、单指轨迹开关（singleActive）与上一轨迹点（lastX、lastY）；
+ *   5) 在 #touchArea 上注册 touchstart / touchmove / touchend / touchcancel 四个匿名回调，用 event.touches
+ *      （当前仍按在屏幕上的全部触点，顺序由浏览器给出）驱动绘制；不用 changedTouches，因为本页要画全部当前触点；
+ *   6) 全局函数 clearCanvas() 供「清除轨迹」按钮的 inline onclick 调用。
+ * 副作用范围：只改本页 DOM 文本与本地 Canvas 像素，不写 localStorage、不发网络请求、不上传任何数据。
+ * 修改注意：touchstart/touchmove/touchend/touchcancel 的监听选项是 { passive:false }，因为回调里要调用
+ * preventDefault() 阻止页面滚动/缩放接管手势；passive:true 会让 preventDefault 失效并产生控制台警告。
+ * 内联事件属性依赖全局函数名 clearCanvas；注释里绝不能出现 script 结束标签字面量。
+ */
 
 
 // ============================
 // 深色模式
 // ============================
 
+// 脚本位于 body 末尾（button.hardware-back 之前），body 已存在。此处只认 localStorage 的 theme 键，
+// 值为 "dark" 时给 body 加 dark-mode 类，使两个 style 中的 body.dark-mode 规则生效；没有兼容 darkMode 键，
+// 也不监听系统主题或 storage 事件。若浏览器禁用存储，localStorage.getItem 可能抛 SecurityError，后续脚本将不执行（现状，仅记录）。
 if(
     localStorage.getItem("theme")
     === "dark"
@@ -334,6 +434,8 @@ if(
 // Canvas
 // ============================
 
+// 取三个关键 DOM 元素并长期持有引用：area 是监听触摸事件、计算坐标与读取尺寸的容器；
+// trailCanvas 是只画单指历史轨迹的下层画布；pointCanvas 是只画当前触点的上层画布。
 const area =
     document.getElementById(
         "touchArea"
@@ -356,8 +458,18 @@ const point =
     pointCanvas.getContext("2d");
 
 
+/*
+ * resizeCanvas —— 让两层画布的绘图缓冲区尺寸与 #touchArea 的内容区（clientWidth × clientHeight）保持一致。
+ * @returns {undefined} 无返回值。
+ * 副作用：同时改写 trailCanvas 与 pointCanvas 的 width、height 属性；按 Canvas 规范，改变 width/height
+ * 会清空该画布的像素并重置绘图上下文状态，因此窗口尺寸变化后旧轨迹与触点会被擦掉（现有行为）。
+ * 为什么需要：canvas 的默认缓冲区是 300×150 像素，而 CSS 把显示尺寸拉到 100%，不重新设定就会拉伸失真；
+ * 这里按 CSS 像素 1:1 设定（未乘 devicePixelRatio，高分屏上线条会略软），与 getPosition() 的坐标口径配套。
+ * 触发：脚本加载时先调用一次；之后由 window 的 resize 事件直接调用。
+ */
 function resizeCanvas(){
 
+    // clientWidth / clientHeight 是容器内容区尺寸，不含 3px 边框；两张画布用同一份尺寸，保证两个图层坐标对齐。
     trailCanvas.width =
         area.clientWidth;
 
@@ -373,9 +485,11 @@ function resizeCanvas(){
 }
 
 
+// 脚本在 body 末尾解析，此时 #touchArea 已有布局尺寸：先同步一次画布缓冲区，避免初始默认 300×150 导致拉伸。
 resizeCanvas();
 
 
+// 窗口尺寸变化（旋屏、拖动浏览器窗口、页面缩放等）时重新同步缓冲区尺寸；回调直接引用 resizeCanvas。
 window.addEventListener(
     "resize",
     resizeCanvas
@@ -386,12 +500,19 @@ window.addEventListener(
 // 数据
 // ============================
 
+// maxPoints：自上次 clearCanvas() 以来，touchstart 时观察到的最大同时触点数量（只增不减，用于统计这套屏幕/浏览器
+// 最多能同时报出几根手指）。注意它只统计 touchstart 时的数量，不因触摸点移动而变化；由 #maxPoints 展示。
 let maxPoints = 0;
 
+// touchCount：收到的 touchstart 事件次数。每按下一次（无论当时几根手指）加 1，抬手不减少；由 #touchCount 展示。
 let touchCount = 0;
 
+// singleActive：当前这次触摸序列是否允许继续画单指轨迹。单指按下时置 true；一旦出现多指（touchstart 或 touchmove
+// 的触点数 ≥ 2）、抬手到 0、touchcancel 或清除时置 false，防止多指期间及之后误画轨迹；必须重新单指按下才恢复。
 let singleActive = false;
 
+// lastX / lastY：上一条轨迹线段的终点，相对 #touchArea 左上角的 CSS 像素坐标，初始为 0。
+// 单指 touchstart 时设为按下位置，之后每次单指 touchmove 用 moveTo(lastX,lastY) → lineTo(新位置) 接续折线并更新。
 let lastX = 0;
 
 let lastY = 0;
@@ -401,6 +522,9 @@ let lastY = 0;
 // 多点颜色
 // ============================
 
+// 多指时按触点顺序（event.touches 的下标）循环取用的 8 种颜色：第 i 个点用 colors[i % colors.length]。
+// 首色 #6543a4 与主站紫、单指小点和轨迹色一致；超过 8 根手指时颜色从头循环（各点仍有不同的位置和编号）。
+// 这些值是脚本常量，不随亮/暗主题改变；canvas 上的绘制不读 CSS 变量。
 const colors = [
 
     "#6543a4",
@@ -419,8 +543,19 @@ const colors = [
 // 坐标
 // ============================
 
+/*
+ * getPosition —— 把 Touch 对象的视口坐标换算成相对 #touchArea 左上角的位置。
+ * @param {Touch} touch event.touches 中的单个触点；使用其 clientX、clientY（相对浏览器视口，单位 CSS 像素）。
+ * @returns {{x: number, y: number}} 相对触摸区的位置对象；x = clientX − rect.left，y = clientY − rect.top，
+ *          可为小数（保留原始精度，显示时才 Math.round）。
+ * 无副作用。为什么用 getBoundingClientRect()：页面会滚动、容器会居中，client 坐标必须减去容器当前视口位置
+ * 才能得到容器内坐标；每调用一次都重新读取矩形，不用会过期的缓存值。
+ * 注：rect 是包围边框的外矩形，而两层 canvas 绝对定位在 3px 边框内侧，因此画布内实际绘制位置与触点有约 3px 的
+ * 固定偏差（历史实现，仅记录，不改）；画布坐标按 area 的 clientWidth/Height 1:1 建立，可直接用于绘制。
+ */
 function getPosition(touch){
 
+    // 每次读取容器的包围盒：含 left/top 相对视口的偏移与宽高；这里只需要 left、top 两个原点。
     const rect =
         area.getBoundingClientRect();
 
@@ -443,8 +578,15 @@ function getPosition(touch){
 // 清除当前触摸点
 // ============================
 
+/*
+ * clearPoints —— 擦掉上层触点画布上的全部内容（当前绘制出来的圆点/编号）。
+ * @returns {undefined} 无参数、无返回值。
+ * 副作用：清空 #pointCanvas 的整块绘图缓冲区（宽高取 canvas.width/height，即缓冲区像素尺寸）；不动轨迹画布。
+ * 为什么每次重画触点前都要调用：Canvas 不会自动擦除上一帧，手指移动/抬起后旧点会残留成“鬼影”。
+ */
 function clearPoints(){
 
+    // clearRect 从 (0, 0) 清到画布缓冲区宽高，把整张触点层变为透明；下面的轨迹层不受影响。
     point.clearRect(
         0,
         0,
@@ -459,17 +601,28 @@ function clearPoints(){
 // 绘制当前触摸点
 // ============================
 
+/*
+ * drawPoints —— 按当前触点列表重绘上层触点画布：单指一个紫色小点，多指彩色半透明外圈 + 实心圆 + 编号。
+ * @param {TouchList} touches 当前仍按在屏幕上的全部触点（传入 event.touches，下标即绘制顺序/编号顺序）；
+ *        长度可为 0、1 或更多。
+ * @returns {undefined} 无返回值；count 为 0 时清完点画布就提前 return。
+ * 副作用：先调用 clearPoints() 擦掉旧触点，再在 #pointCanvas 上绘制；不修改任何统计变量、不画轨迹层、不改 DOM 文本。
+ * 调用点：四个触摸回调在每次触点集合变化时调用；本函数自身不注册事件。
+ */
 function drawPoints(touches){
 
+    // 每帧先擦后画：Canvas 是“画上去就留着”的像素画布，不清掉的话上一时刻的点会和现在叠在一起。
     clearPoints();
 
 
+    // count 是本时刻屏幕上的触点数；下面据此选择样式：0 不画、1 画小紫点、≥2 画彩色编号点。
     const count =
         touches.length;
 
 
     if(count === 0){
 
+        // 没有任何触点：已经被 clearPoints() 擦空，直接结束，不保留任何图形。
         return;
 
     }
@@ -480,6 +633,7 @@ function drawPoints(touches){
      * 只有一个小紫点
      */
 
+    // 单指样式：只取 touches[0]，在其位置画一个半径 7px 的实心圆；不画外圈、不写编号。
     if(count === 1){
 
         const pos =
@@ -488,6 +642,8 @@ function drawPoints(touches){
             );
 
 
+        // beginPath() 清空当前路径后开始一条新路径；arc(x, y, 半径 7, 起始角 0, 结束角 2π) 画出完整圆周。
+        // Math.PI * 2 即 360°；随后 fillStyle 选主站紫 #6543a4 并 fill() 填充成实心圆点。
         point.beginPath();
 
         point.arc(
@@ -505,6 +661,7 @@ function drawPoints(touches){
         point.fill();
 
 
+        // 单指分支结束，不再进入下面的多指循环。
         return;
 
     }
@@ -515,18 +672,21 @@ function drawPoints(touches){
      * 不同颜色 + 数字
      */
 
+    // 多指样式：逐个触点绘制，顺序按下标 i 来；每根手指都有独立颜色和从 1 开始的编号，便于区分是哪一根。
     for(
         let i = 0;
         i < count;
         i++
     ){
 
+        // 当前触点的位置（相对触摸区），用于画圆和放编号。
         const pos =
             getPosition(
                 touches[i]
             );
 
 
+        // 按顺序循环取色：i 超过 8 后从头复用 colors，取模保证下标永不越界。
         const color =
             colors[
                 i % colors.length
@@ -535,6 +695,9 @@ function drawPoints(touches){
 
         // 外圈
 
+        // 外圈：半径 45px 的半透明光晕（约 2.5 倍于实心点的 18px），让相邻手指的点更容易看清边界。
+        // 颜色写成 color + "33"：在 6 位十六进制颜色后追加透明度字节 0x33（十进制 51，约 20% 不透明），
+        // 即 Canvas 支持的 8 位十六进制 RGBA 写法；这里依赖 colors 中全是 #rrggbb 格式，改配色时不要换格式。
         point.beginPath();
 
         point.arc(
@@ -553,6 +716,7 @@ function drawPoints(touches){
 
         // 实心点
 
+        // 实心点：半径 18px 的实心彩色圆，盖在外圈中心；直径 36px 足够容纳 16px 的白色编号。
         point.beginPath();
 
         point.arc(
@@ -571,6 +735,8 @@ function drawPoints(touches){
 
         // 数字
 
+        // 编号：白色 #FBF9FE、加粗 16px Arial；textAlign/textBaseline 设为 center/middle，
+        // 让 fillText 的锚点落在圆心，文字居中叠在实心点上。编号用 i + 1，与上面取色的下标 i 保持同序。
         point.fillStyle =
             "#FBF9FE";
 
@@ -598,23 +764,39 @@ function drawPoints(touches){
 // 开始触摸
 // ============================
 
+/*
+ * touchstart 匿名回调 —— 有手指刚按到 #touchArea 时触发（已有一根手指在屏上时再按下一根，也会再次触发）。
+ * @param {TouchEvent} event 触摸事件；event.touches 是“此刻仍按在屏幕上的全部触点”（不是只有新按下的那几根），
+ *        新手指会同时出现在其中，所以 count 是当前总触点数。
+ * @returns {undefined} 不返回值，仅通过副作用更新画面。
+ * 副作用：写 #points、#maxPoints（破纪录时）、#touchCount、#position；单指时清空并重启轨迹层起点；
+ *         最后调用 drawPoints(event.touches) 重画触点层。不修改 localStorage、不发请求。
+ * 为什么用 function(event) 匿名函数：回调只在这里使用一次；它靠闭包访问 lastX、lastY、singleActive 等变量。
+ */
 area.addEventListener(
     "touchstart",
     function(event){
 
+        // 阻止浏览器默认手势（触摸滚动页面、双指缩放、长按菜单/选中文字等），让本区域的滑动全部交给自己处理。
+        // 下面选项里的 passive:false 是前提：被动监听器不允许调用 preventDefault()；容器 CSS 的 touch-action:none
+        // 也在浏览器层面配合禁用这些默认手势。
         event.preventDefault();
 
 
+        // 当前仍按在屏上的触点数（包含刚刚新按下的手指）。注意不是 event.changedTouches：一次可能同时按下多根。
         const count =
             event.touches.length;
 
 
+        // 先把当前触点数写入读数 #points，让访客立刻看到有几根手指被浏览器识别到。
         document.getElementById(
             "points"
         ).textContent =
             count;
 
 
+        // 破纪录判断：只有本次触点数超过历史最大值时才更新 maxPoints 与 #maxPoints，所以界面显示的是
+        // 自上次清除以来同时识别到的最多手指数；只在 touchstart 统计（移动中不会新增手指），也不会回落。
         if(
             count > maxPoints
         ){
@@ -631,6 +813,8 @@ area.addEventListener(
         }
 
 
+        // 计数一次触摸事件（不是触点数）：同时按下三根只算一次 touchstart，抬起不减少。
+        // 每次 touchstart 都写回 #touchCount，界面显示的是累计次数，直到点「清除轨迹」归零。
         touchCount++;
 
 
@@ -645,8 +829,11 @@ area.addEventListener(
          * 开始新一轮轨迹
          */
 
+        // 仅当本次按下的触点数恰好为 1 才启动单指轨迹：清掉上一次留下的轨迹（“第二次单指触摸自动清除上一条轨迹”），
+        // 以当前触点作为新轨迹的起点，并把 singleActive 置 true 允许后续 touchmove 续画。
         if(count === 1){
 
+            // 清空下层轨迹画布的整块缓冲区（从 (0,0) 清到 width×height）；不清触点层，触点层在函数末尾统一重画。
             trail.clearRect(
                 0,
                 0,
@@ -655,6 +842,7 @@ area.addEventListener(
             );
 
 
+            // 取唯一触点的相对坐标，写入 lastX/lastY 作为下一段折线的起点。
             const pos =
                 getPosition(
                     event.touches[0]
@@ -667,10 +855,12 @@ area.addEventListener(
             lastY =
                 pos.y;
 
+            // 开启单指轨迹开关；一旦出现多指会被置回 false，之后必须重新单指按下才开始新轨迹。
             singleActive =
                 true;
 
 
+            // 显示按下的坐标（Math.round 取整只影响文案，内部 lastX/lastY 保留原始精度，轨迹更平滑）。
             document.getElementById(
                 "position"
             ).textContent =
@@ -685,17 +875,22 @@ area.addEventListener(
              * 禁止记录轨迹
              */
 
+            // 两指及以上：把 singleActive 关掉，多指期间及之后都不再往轨迹层追加线段（已画出的旧轨迹保留）；
+            // 同时不更新 #position（它保持上一次单指记录的值）。
             singleActive =
                 false;
 
         }
 
 
+        // 无论单指还是多指，最后都按当前完整触点列表重画触点层：单指画小紫点，多指画彩色编号点。
         drawPoints(
             event.touches
         );
 
     },
+    // 事件监听选项对象：passive:false 表示明确不用被动监听，允许上面的 event.preventDefault() 生效。
+    // 四个触摸事件都传了同一个选项；改为 true 会让 preventDefault 被忽略并触发控制台警告。
     {
         passive:false
     }
@@ -706,17 +901,27 @@ area.addEventListener(
 // 移动
 // ============================
 
+/*
+ * touchmove 匿名回调 —— 任意一个仍在屏上的触点移动时触发（event.touches 始终是当前全部触点）。
+ * @param {TouchEvent} event 触摸事件；touches 的长度给出当前手指数，touches[0] 在单指时是唯一移动的触点。
+ * @returns {undefined} 无返回值；多指时提前 return，其余路径末尾统一调用 drawPoints。
+ * 副作用：写 #points、#position（单指且轨迹活动时）；单指活动时在 #trailCanvas 上追加一段紫线并更新 lastX/lastY；
+ *         最后重绘上层触点；把 singleActive 置 false（多指分支）；不写存储、不发请求。
+ */
 area.addEventListener(
     "touchmove",
     function(event){
 
+        // 阻止页面跟随手指滚动、下拉刷新或缩放（需要 passive:false 才有效；touch-action:none 已在 CSS 配合）。
         event.preventDefault();
 
 
+        // 当前手指数；虽然按下后再移动一般不再新增手指，但中途可能抬起一根，这里按最新值更新读数。
         const count =
             event.touches.length;
 
 
+        // 始终保持 #points 与最新触点数一致。
         document.getElementById(
             "points"
         ).textContent =
@@ -728,6 +933,8 @@ area.addEventListener(
          * 只显示多点，不记录轨迹
          */
 
+        // 多指（≥2）分支：结束单指轨迹活动，只刷新彩色编号触点并立刻返回，不画线。
+        // singleActive 被置为 false 后，即使之后抬起只剩一根手指，也不会把剩余手指当成新的单指轨迹来画。
         if(count >= 2){
 
             singleActive =
@@ -739,6 +946,7 @@ area.addEventListener(
             );
 
 
+            // 多指分支到此结束，跳过下面的单指描线逻辑。
             return;
 
         }
@@ -749,17 +957,22 @@ area.addEventListener(
          * 记录细紫色轨迹
          */
 
+        // 单指分支：触点数必须恰好为 1，并且 singleActive 为 true（本轮从单指按下开始且还没遇到过多指），
+        // 两个条件同时满足才续画，避免多指手势结束后残留的单指产生意外轨迹。
         if(
             count === 1 &&
             singleActive
         ){
 
+            // 唯一触点的当前位置（相对触摸区的 CSS 像素坐标）。
             const pos =
                 getPosition(
                     event.touches[0]
                 );
 
 
+            // 画一条从“上一位置”到“当前位置”的线段：moveTo 只移动画笔起点，lineTo 画出直线，stroke 才真正上色。
+            // 每次触摸事件只处理这一小段，历史线段留在画布上，连续多段拼成手指的移动轨迹。
             trail.beginPath();
 
             trail.moveTo(
@@ -773,6 +986,8 @@ area.addEventListener(
             );
 
 
+            // 轨迹样式：主站紫 #6543a4、线宽 2px（细线不遮挡触点）；lineCap/lineJoin 设为 round，
+            // 让每段的两个端点和折线的拐角都是圆头，避免尖角/断口。颜色为常量，不随明暗主题变化。
             trail.strokeStyle =
                 "#6543a4";
 
@@ -788,6 +1003,7 @@ area.addEventListener(
             trail.stroke();
 
 
+            // 把本段终点记为下一段的起点，保证相邻线段首尾相接、不出现跳空或重复。
             lastX =
                 pos.x;
 
@@ -795,6 +1011,7 @@ area.addEventListener(
                 pos.y;
 
 
+            // 更新坐标读数：相对触摸区的位置四舍五入为整数；内部坐标仍保留小数精度。
             document.getElementById(
                 "position"
             ).textContent =
@@ -805,11 +1022,13 @@ area.addEventListener(
         }
 
 
+        // 单指或多指移动后都重画触点层，让圆点/编号跟随最新位置（这一步与上面是否画轨迹无关）。
         drawPoints(
             event.touches
         );
 
     },
+    // 同样使用 passive:false，确保本回调的 preventDefault() 能阻止触摸移动时的页面滚动/缩放。
     {
         passive:false
     }
@@ -820,32 +1039,48 @@ area.addEventListener(
 // 抬手
 // ============================
 
+/*
+ * touchend 匿名回调 —— 有手指从 #touchArea 抬起时触发。
+ * @param {TouchEvent} event 触摸事件；此时的 event.touches 只包含“抬起后仍留在屏幕上”的触点，已抬起的不在其中。
+ * @returns {undefined} 无返回值。
+ * 副作用：写 #points；若全部抬起（count 为 0）还把 singleActive 置 false、clearPoints() 清空触点层、
+ *         #position 写回两个连字符的占位；若还有剩余手指则用 drawPoints(event.touches) 重画剩余触点。
+ *         不清轨迹层（已画出的历史轨迹保留），也不改动 touchCount 与 maxPoints。
+ */
 area.addEventListener(
     "touchend",
     function(event){
 
+        // 与 touchstart/touchmove 一致：阻止浏览器在抬手时触发会干扰测试的默认行为（滚动惯性、合成鼠标事件等）；
+        // 依赖下方 passive:false 选项才允许调用。
         event.preventDefault();
 
 
+        // 抬起后仍在屏上的触点数：如果只是其中一根手指离开，这个数会比抬手前少，但不一定为 0。
         const count =
             event.touches.length;
 
 
+        // 先把当前触点数写回 #points，让读数立即反映还有几根手指按着。
         document.getElementById(
             "points"
         ).textContent =
             count;
 
 
+        // 分两种收尾：全部离开则结束轨迹活动、清空触点层并复位坐标；仍有手指在屏上则只重画剩余触点。
         if(count === 0){
 
+            // 没有手指了：关闭单指轨迹开关，下一次必须重新单指按下才会清轨迹并开始新线。
             singleActive =
                 false;
 
 
+            // 清掉上层触点画布：最后一帧画的圆点/编号不会自己消失，必须显式擦除。
             clearPoints();
 
 
+            // 坐标读数回到初始占位（两个连字符），表示当前没有触摸位置；注意轨迹画布仍然保留，可继续查看。
             document.getElementById(
                 "position"
             ).textContent =
@@ -853,6 +1088,8 @@ area.addEventListener(
 
         }else{
 
+            // 还有手指按着：按剩下的触点重画触点层，避免已抬起手指的彩色点/编号残留在画布上。
+            // 这里不改变 singleActive（多指序列中它已是 false，剩余的单指不会续画轨迹），也不更新 #position。
             drawPoints(
                 event.touches
             );
@@ -860,6 +1097,7 @@ area.addEventListener(
         }
 
     },
+    // 监听选项：passive:false，允许回调中调用 preventDefault()。
     {
         passive:false
     }
@@ -870,26 +1108,39 @@ area.addEventListener(
 // 取消
 // ============================
 
+/*
+ * touchcancel 匿名回调 —— 当前触摸被系统/浏览器打断而取消时触发（例如来电或通知浮层、系统手势接管、
+ * 触点移出可交互区域、窗口失焦等）。这种结束不会有正常的逐指 touchend 序列。
+ * @param {TouchEvent} event 取消事件；event.touches 是取消后浏览器报告的剩余触点（通常为空）。
+ * @returns {undefined} 无返回值。
+ * 副作用：singleActive 置 false、clearPoints() 清空触点层、把 event.touches.length 写入 #points。
+ *         与 touchend 全部抬起的区别：不清空轨迹层，也不把 #position 复位为占位、不改 touchCount/maxPoints（现状）。
+ */
 area.addEventListener(
     "touchcancel",
     function(event){
 
+        // 取消已是最终结果，这里调用 preventDefault 阻止可能的默认收尾行为；同样要求 passive:false。
         event.preventDefault();
 
 
+        // 立即停止单指轨迹活动，避免取消之后残余的 touchmove 再把线段接在旧轨迹后面。
         singleActive =
             false;
 
 
+        // 触摸点已失效，擦净上层触点画布，防止旧圆点/编号滞留；已经画在轨迹层上的线保留。
         clearPoints();
 
 
+        // 按事件报告的剩余触点数更新 #points（通常为 0）；#position 等其他读数保持取消前的值（现状）。
         document.getElementById(
             "points"
         ).textContent =
             event.touches.length;
 
     },
+    // 监听选项：passive:false，允许回调中调用 preventDefault()。
     {
         passive:false
     }
@@ -900,8 +1151,16 @@ area.addEventListener(
 // 清除轨迹
 // ============================
 
+/*
+ * clearCanvas —— 「清除轨迹」按钮的 onclick 直接调用的全局函数：清空两层画布并把本次测试的统计全部复位。
+ * @returns {undefined} 无参数、无返回值。
+ * 副作用：在 #trailCanvas 上 clearRect 擦掉整条轨迹、调用 clearPoints() 擦掉上层触点；把统计变量 maxPoints、
+ *         touchCount 归零，singleActive 设为 false；把 #points、#maxPoints、#touchCount 文案写回 "0"，
+ *         #position 写回两个连字符的占位。lastX/lastY 不在这里清（下次单指按下会被新坐标覆盖）。
+ */
 function clearCanvas(){
 
+    // 清空下层轨迹画布：从 (0,0) 到缓冲区宽高，整块透明，界面上的紫色轨迹立即消失。
     trail.clearRect(
         0,
         0,
@@ -910,9 +1169,11 @@ function clearCanvas(){
     );
 
 
+    // 清空上层触点画布，擦掉当前触点留下的圆点/半透明外圈/编号。
     clearPoints();
 
 
+    // 统计与状态复位：最大触点数、触摸事件次数归零，关闭单指轨迹开关（下次单指按下才重新开始）。
     maxPoints =
         0;
 
@@ -923,6 +1184,7 @@ function clearCanvas(){
         false;
 
 
+    // 三项计数器读数写回 "0"，坐标写回两个连字符的占位，与页面初始状态一致。
     document.getElementById(
         "points"
     ).textContent =
@@ -951,6 +1213,8 @@ function clearCanvas(){
 </script>
 
 
+<!-- 区块：返回硬件测试大厅（button.hardware-back，本页在第一个 style 里自带样式；onclick 用 location.href
+     跳到 ../index.html）。/site-shell.js 装上共享外壳后会隐藏它，由外壳导航替代。 -->
 <button
     class="hardware-back"
     onclick="location.href='../index.html'">
@@ -959,6 +1223,7 @@ function clearCanvas(){
 
 </button>
 
+<!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞触摸测试逻辑）。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

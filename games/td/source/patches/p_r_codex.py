@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v7.7 图鉴扩充：怪物/炮塔/共鸣/强化卡/体系/资料 六页
+# 目标为第一个参数或写死的旧安卓单文件路径；需要已打过 B 路图鉴及升级/卡牌补丁的旧 HTML，非当前构建工具。
+# 先整读 s，通过 sub 硬校验及位置索引改内存文本，全部变更完成后末尾 UTF-8 写回；异常或唯一校验失败不落盘。
+# 这里改的是运行后的阅读/展示数据与 DOM，不是游戏数值；读档统计只读，不写 localStorage。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 hits = []
 def sub(old, new, tag):
+    # 在全局 s 中替换恰好一次出现的 old 为 new，并记录 tag；无返回值。
+    # 不唯一即打印并 exit(1)，防止旧两页签只改一半、函数重名或事件漏挂；先前的内存改动还没有写回。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); hits.append(tag)
 
 # ① tab 按钮：2 个 → 6 个（两行三列）
+# 整块把原两个页签换成六个，保留旧 #bookTabMob/#bookTabTower id；另用一次 replace(...,1) 给容器加 flex-wrap，
+# 此步只比较 s2!=s 就记录，不检查原始数量。若容器未命中则仍往后执行，布局可能仍一行；这是原补丁的容错边界。
 sub("""    <button class="btn" id="bookTabMob" style="flex:1;padding:10px 0;font-size:14px;letter-spacing:1px;">👾 怪物</button>
     <button class="btn" id="bookTabTower" style="flex:1;padding:10px 0;font-size:14px;letter-spacing:1px;background:rgba(40,60,100,.85)">🗼 炮塔</button>""",
 """    <button class="btn" id="bookTabMob" style="flex:1;min-width:30%;padding:9px 0;font-size:13px;letter-spacing:0;">👾 怪物</button>
@@ -26,6 +33,9 @@ s2 = s.replace('<div style="display:flex;gap:8px;width:100%;max-width:520px;marg
 if s2 != s: s = s2; hits.append('页签容器换行')
 
 # ② 新页渲染函数 + 通用页签高亮 + 分发
+# 在旧 bookRenderTabs 之前插入 RESO_LIST 静态说明表、bookResoCard、bookBuffCard、bookSysCard、bookInfoCard。
+# RESO_LIST 是供展示的固定条目，不直接驱动伤害；卡牌页从 BUFF_POOL/RARITY 读并排序，体系页读 ELEMS/SYS_TIER，
+# 资料页拼 LEVELS、说明和本地战绩快照（只读）。新增说明必须与真实机制一致，不应把展示表当作结算数据源。
 sub("""function bookRenderTabs(){""",
 """/* ===== v7.7 图鉴扩充：共鸣 / 强化卡 / 体系 / 资料 四页 ===== */
 var RESO_LIST = [
@@ -122,6 +132,9 @@ function bookInfoCard(){
 function bookRenderTabs(){""", '四个新页函数')
 
 # ③ 页签高亮通用化
+# 从 s 中定位旧 bookRenderTabs 的起点和首个 {，用花括号深度找到函数尾并整段换成新版本；不是正则，没有唯一次数断言。
+# 新版本遍历 mob/tower/reso/buff/sys/info 对应按钮 id 统一改边框/字色/背景；若括号匹配异常可能替换错范围，
+# 因此属于历史留档的文本编辑手法：对注释/字符串里花括号没有语言级跳过，不能改完就视作安全。
 old_tabs_start = s.index("function bookRenderTabs(){")
 old_tabs_end = s.index("}", s.index("var c = document.getElementById('setClearBtn')")) if False else None
 # 直接整段替换 bookRenderTabs（括号计数）
@@ -148,6 +161,8 @@ s = s[:i] + new_tabs + s[k2+1:]
 hits.append('页签通用高亮')
 
 # ④ 分发器支持新页
+# 用新的 bookRender 同时支持六个分支：共鸣行、强化卡按稀有度排序、体系卡、资料页，其余沿用怪/塔的旧列表渲染；
+# 下方 bookSub 计数/提示按当前页切换。整段旧渲染被唯一匹配才替换，不能只换页签不换分发。
 sub("""function bookRender(){
   var list = document.getElementById('bookList');
   var keys = (bookTab === 'mob') ? bookMobKeys() : bookTowerKeys();
@@ -197,6 +212,7 @@ sub("""function bookRender(){
 }""", '分发器')
 
 # ⑤ 炮塔页补一行「专属成长」
+# 这里和 p_o_cards 一样是“相同文本替换的 noop 占位 + hits.pop()”，没有实际新增炮塔专属成长行；保留原文与历史行为。
 sub("""    + '<div style="font-size:12px;color:#9fc4f0;opacity:.9;">克制提示：'""",
     """    + '<div style="font-size:12px;color:#9fc4f0;opacity:.9;">克制提示：'""", 'noop')  # 占位
 hits.pop()

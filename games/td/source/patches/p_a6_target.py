@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v5.2 索敌逻辑：优先离基地最近，其次血量最低
+# 运行方式：python3 p_a6_target.py [旧版 html 副本]；不传参时读取写死的旧手机端 game.html。
+# 该脚本把索敌评分从“航点序号减塔距离”改为“已走累计路程减当前血量”，同时给召唤怪补齐累计路程。
+# 仅演示对旧单文件的纯文本替换，不自动构建或回写当前仓库；修改、调用前都应备份到仓库外。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 def sub(old, new, tag, expect=1):
+    # 在内存中的整份 HTML 里替换一处片段，无返回值。
+    # old/new 为精确片段，tag 用于日志，expect 是允许的命中数（本文件只用默认的 1）。
+    # 不相等时打印实际数和期望数后 exit(1)，此时尚未写回；相等则原地修改全局 s。
     global s
     n = s.count(old)
     if n != expect:
@@ -12,10 +18,13 @@ def sub(old, new, tag, expect=1):
     s = s.replace(old, new); print('  [OK]', tag)
 
 # ① 敌人新增「已走路径距离」字段
+# 在生成对象字面量里补 done 初值；没有这个字段后续移动与索敌仍会经过 (e.done || 0) 兜底，但排序会失真。
 sub("""    wp: 0, x: p0.x + (Math.random()-0.5)*CELL*0.9, y: p0.y + (Math.random()-0.5)*CELL*0.4,""",
     """    wp: 0, done: 0, x: p0.x + (Math.random()-0.5)*CELL*0.9, y: p0.y + (Math.random()-0.5)*CELL*0.4,""", 'spawnEnemy 加 done 字段')
 
 # ② 移动时累计已走路程
+# 到达当前航点时累计剩余实际距离，未到达时累计本帧步长；两分支都要更新，否则到拐点的路程会漏计。
+# 用累加而不是重新按坐标估算，是因为减速与帧步长变化不应改变怪的路径进度。
 sub("""    var step = e.speed * e.slowF * dt;
     if (dist <= step){ e.x = tgt.x; e.y = tgt.y; e.wp++; }
     else { e.x += dx / dist * step; e.y += dy / dist * step; e.dir = Math.atan2(dy, dx); }""",
@@ -24,6 +33,8 @@ sub("""    var step = e.speed * e.slowF * dt;
     else { e.done = (e.done || 0) + step; e.x += dx / dist * step; e.y += dy / dist * step; e.dir = Math.atan2(dy, dx); }""", 'updateEnemies 累计路程')
 
 # ③ 索敌：离基地近优先，其次血量低
+# 先最大化 done（漏掉越危险），同路程以更小 hp 获胜。乘 1e6 把路程做成主序，血量做次序；
+# 只替换这个旧评分块，别误改其他地方同名 prog 局部变量。
 sub("""      var prog = e.wp * 10000 - Math.hypot(cx(t.c) - e.x, cy(t.r) - e.y);
       if (prog > bestProg){ bestProg = prog; best = e; }""",
     """      /* 索敌优先级：
@@ -34,6 +45,8 @@ sub("""      var prog = e.wp * 10000 - Math.hypot(cx(t.c) - e.x, cy(t.r) - e.y);
       if (prog > bestProg){ bestProg = prog; best = e; }""", '索敌主逻辑')
 
 # ④ 中途召唤出来的敌人补齐路径进度（否则会被当成「刚出生」排到最后）
+# 在 spawnEnemyAt 定义前插入 pathLenToWp，并在它设好 e.wp 后写 e.done，使 Boss 召唤的怪与 Boss 同进度。
+# 函数遍历航点像素坐标并累加直线路程，边界用 WAYPOINTS.length - 1；路径坐标缺失时跳过该段。
 sub("""var pendingSpawn = [];
 function spawnEnemyAt(type, x, y, wp){""",
     """var pendingSpawn = [];

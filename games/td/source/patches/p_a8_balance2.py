@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v5.2 数值精调 2：塔伤害 +10% / 怪强度回落 / 经济放松
+# 目标路径为第一个参数或旧手机端 game.html；这是基于当时单文件版本的数值调参记录。
+# R 中每行是 (旧片段, 新片段, 标签)；先整表检查唯一命中，确认无误才逐项替换并最终 UTF-8 写回。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
@@ -24,9 +26,11 @@ R = [
  ("        var bonus = 18 + wave * 4; gold += bonus;", "        var bonus = 22 + wave * 5; gold += bonus;", '波次奖励 22+5w'),
 ]
 for old, new, tag in R:
+    # 第一遍只检查、不改 s：任一标签不是唯一命中就报实际次数并退出，保证不会留下部分调参。
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
 for old, new, tag in R:
+    # 第二遍不再校验个数，因为上一步已保证每个旧串在原始文本中各出现一次；按表顺序更新内存文本。
     s = s.replace(old, new); print('  [OK]', tag)
 io.open(P, 'w', encoding='utf-8').write(s)
 print('✅ p_a8_balance2 完成')

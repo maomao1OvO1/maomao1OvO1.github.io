@@ -1,12 +1,18 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.4 历史补丁：选关改为横滑地图节点（可看星数/最佳/锁定／无尽入口），关卡开赛前加 introOv 介绍新敌人，
+# 并将各关敌人首次登场表与 intro 文案一起注入；把 startLevel 的收尾改为先 showLevelIntro，点“开始战斗”才继续。
+# p 是启动 cwd 下旧 game.html；UTF-8 整读 s，rep 断言整段命中次数后改内存，全部通过末尾写回。只解释历史存档，不执行。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 替换全局 s 中恰好 cnt 次的 old 为 new，label 仅用于日志，无返回值；assert 失败时不落盘。
+    # 选关地图、intro 弹层与其按钮/hideAll/开局调用配套，漏接会造成界面卡住或看不到新敌人提示。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① 选关界面 HTML → 横滑地图容器
+# 把旧纵向 lvList 外层包进 overflow-x:auto 的 lvMapWrap，保留 id=lvList 及原弹层结构；只改 HTML/CSS 骨架，地图节点由后续 JS 重建。
 rep("""  <div class="sub">通关后解锁下一张地图 · 每关波数/初始金币不同</div>
   <div id="lvList" style="display:flex;flex-direction:column;gap:8px;width:100%;max-width:320px;"></div>""",
 """  <div class="sub" style="font-size:11.5px">通关解锁下一张地图 · 每关波数与敌人配置都不同</div>
@@ -16,6 +22,7 @@ rep("""  <div class="sub">通关后解锁下一张地图 · 每关波数/初始�
   <div class="sub" style="font-size:10.5px;opacity:.72;margin-top:1px;">← 左右滑动查看全部 15 张地图 · 点圆形节点进入关卡 →</div>""", '选关容器改横滑')
 
 # ② 关卡开幕提示 overlay
+# 在 overOv 前插 introOv：#introTitle/introSub/introBody 放本关说明，#introBtn 由后面绑定开始战斗；不能改变旧弹层 id/顺序。
 rep("""<div class="ov hidden" id="overOv">""",
 """<div class="ov hidden" id="introOv">
   <h1 id="introTitle" style="font-size:24px">第 1 关</h1>
@@ -26,6 +33,9 @@ rep("""<div class="ov hidden" id="overOv">""",
 <div class="ov hidden" id="overOv">""", '开幕提示 overlay')
 
 # ③ 关卡开幕提示：本关相对上一关新增的东西
+# 在 SHOP_POOL 前插入 ENEMY_INTRO_WAVE/ORDER、levelNewEnemies、showLevelIntro。前者是按旧版生成规则手写的展示表；
+# levelNewEnemies 取 (上一关波数, 本关波数] 首次出现的敌人并按波次排序；showLevelIntro 只读 LEVELS/ENEMIES 填说明并暂停，
+# 首关另加新手提示，所有关卡都介绍第 4 波起天气；它不是开怪逻辑，波次数据变动时必须同步表和 waveComp。
 rep("""var SHOP_POOL = [""",
 """/* ===== v8.4 关卡开幕提示 =====
    毛毛要求：每关开始前把「这一关比上一关多出来的东西」讲清楚（新敌人/新机制）。
@@ -83,6 +93,7 @@ function showLevelIntro(idx){
 var SHOP_POOL = [""", '开幕提示逻辑')
 
 # ④ 按钮绑定 + hideAll 收纳
+# introBtn 点击关闭 introOv、置运行、恢复广播/清 last；hideAll 数组追加 introOv。旧游戏原本在 startLevel 就运行，现在需点按钮才开打。
 rep("  on('talentBtn', function(){ openTalents(); });   /* v8.2 转生天赋面板 */",
     "  on('talentBtn', function(){ openTalents(); });   /* v8.2 转生天赋面板 */\n  on('introBtn', function(){                          /* v8.4 关卡开幕提示 → 开始战斗 */\n    document.getElementById('introOv').classList.add('hidden');\n    running = true; paused = false; last = 0;\n  });", '开幕按钮绑定')
 
@@ -90,10 +101,15 @@ rep("  ['startOv','overOv','pauseOv','clearOv','levelsOv','setOv','bookOv','help
     "  ['startOv','overOv','pauseOv','clearOv','levelsOv','setOv','bookOv','helpOv','introOv'].forEach(function(id){", 'hideAll 收纳 introOv')
 
 # ⑤ startLevel 末尾调用开幕提示
+# 在 startLevel 的 initAudio/startWave/updateHud 后紧接 showLevelIntro(i)；旧结束括号和无尽注释含在锚点内，
+# 防止插到普通/无尽之外的其它 start 函数；这里的暂停必须与 introBtn 的恢复成对。
 rep("  initAudio(); startWave(); updateHud(); updateWaveInfo();\n}\n/* 无尽模式：地图固定用第 1 关",
     "  initAudio(); startWave(); updateHud(); updateWaveInfo();\n  showLevelIntro(i);                                  /* v8.4：关卡开幕提示（点「开始战斗」才真正开打） */\n}\n/* 无尽模式：地图固定用第 1 关", 'startLevel 弹开幕')
 
 # ⑥ showLevels 改成 PVZ 风格横滑节点地图
+# 整块替换旧线性列表：按 LEVELS 建蜿蜒圆节点，保留 locked/best/stars 判定和点击 startLevel；无尽最后单独一节点，
+# 若有存档且解锁点击 resumeEndless，否则 startEndless；用定时器滚到 prog.unlocked 对应进度。整段必须匹配旧列表，
+# 否则会破坏选关/加入第二个同名按钮；新增的是 DOM 与排版，不写 prog 或修改关卡链。
 rep("""  var wrap = document.getElementById('lvList'); wrap.innerHTML = '';
   for (var i = 0; i < LEVELS.length; i++){
     (function(i){

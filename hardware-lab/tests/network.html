@@ -23,6 +23,22 @@
   【判定方式】均以数值 + 等级文字呈现：
     - 延迟 <50ms 非常快 / <100 很快 / <200 一般 / <500 延迟较高 / 其余 很高
     - 下载速度 Mbps 数值，并额外显示 MB/s
+  【补充：依赖、界面节点、权限与隐私、修改注意】
+    依赖：共享 ../hardware.css?v=2 与 ../../bg.css、/responsive.css、/site-system.css，
+    /site-config.js、/gate.js、/site-shell.js；业务逻辑都在本页唯一的内联 script 中。
+    DOM：online（在线状态）、connection（连接方式）、ping/pingText（延迟数值与评级）、
+    download/downloadText（下载速度与 MB/s）、message（进度/完成消息）；按钮 onclick 调 runTest()。
+    数据来源与隐私：navigator.onLine 与 navigator.connection 只在本地读取并显示，不申请权限。
+    pingServer() 用 HEAD 请求 https://maomaowang.top/ 的根路径，查询串只有时间戳与随机数；
+    downloadTest() 从本页同源 /assets/speedtest.bin 下载测速文件到内存，只算耗时和字节数。
+    本页测速脚本不读取、不上传本地文件，不发送输入内容，不写 localStorage/sessionStorage，也不保存测速结果；
+    测速会实际消耗网络流量，移动网络或计费连接请留意。主题判断只读取 theme 键。
+    兼容与降级：onLine 只是浏览器粗略判断，有网络接口不等于一定能访问外网；connection 及其
+    type/effectiveType 只有部分浏览器提供，缺失时显示“浏览器不提供/未知”，都不弹权限框；
+    fetch 测速没有超时或取消机制，弱网可能等待较久，失败文案写在各自结果区。
+    修改注意：只补注释无需改 ?v=/SW 缓存值；若改共享脚本或样式本身，按全站发布流程同步版本。
+    不要换成第三方测速或收集网址，不要上传测速数据；保留 cache:"no-store" 与防缓存查询参数，
+    不要把 HEAD/no-cors 改成读取跨域响应正文；页面本身也不自动重复测速。
 ============================================================ -->
 
 <head>
@@ -42,6 +58,9 @@ content="width=device-width, initial-scale=1.0">
 
 <style>
 
+/* 区块：亮色主题·基础布局与网络数据区 —— 本段是未加 body.dark-mode 时的默认外观，覆盖全局盒模型、
+   body、标题、.card/.item/.label/.value、button 与 #message；没有自写 @media，布局靠卡片的 max-width:420px
+   与 margin:auto 居中、按钮的 width:90% 和 max-width:350px 收缩来适应窄屏，不声明本页专属断点。 */
 /* 统一盒模型 */
 *{
     box-sizing:border-box;
@@ -61,6 +80,8 @@ h1{
     margin:20px 0 25px;
 }
 
+/* 卡片是结果展示的玻璃层：backdrop-filter 做背景模糊，-webkit- 前缀补旧版 Safari；
+   max-width:420px 配合 margin:15px auto 在窄屏自适应、宽屏居中；本页两张结果卡片共用（状态一张、延迟与下载一张）。 */
 /* 卡片容器：分别承载 网络状态 / 延迟 / 下载速度 */
 .card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
     max-width:420px;
@@ -76,6 +97,7 @@ h1{
     margin:20px 0;
 }
 
+/* 数据值与标签分层：.label 用较小字号和灰色说明字段名，.value 用 25px 粗体突出读数/状态，继承默认文字色。 */
 /* 数据项标签（如“网络状态”） */
 .label{
     color:#777;
@@ -89,6 +111,9 @@ h1{
     font-weight:bold;
 }
 
+/* 测速按钮与返回按钮都会命中此基础样式；.hardware-back 的固定定位由共享 ../hardware.css 用 !important 接管，
+   暗色底字最终由共享规则与下方覆盖层按优先级和顺序共同决定。
+   :active 的 scale(.97) 只是按压反馈，不改变按钮状态；本页未给按钮加 disabled 样式。 */
 /* 开始测试 / 返回按钮 */
 button{
     width:90%;
@@ -107,6 +132,8 @@ button:active{
     transform:scale(.97);
 }
 
+/* 提示区预留 min-height:20px，避免“测试中/完成”文字出现与消失时下方布局跳动。
+   本页两条内联样式都没有单独重设 #message 的 color，暗色下它仍沿用这里的 #666，调主题时应留意对比度。 */
 /* 测试过程提示信息（正在测试/测试完成/失败） */
 #message{
     margin:15px;
@@ -126,6 +153,11 @@ button:active{
 
 
 <style>
+/* 区块：深色主题·黑调覆盖层 —— 由本段之后的内联脚本读取 localStorage.theme === "dark" 时给
+   body 加 dark-mode 后才命中；本段位于 ../hardware.css 之后、bg.css/responsive.css/site-system.css 之前，
+   用 !important 声明暗色背景、卡片、button/input 与文字颜色，未加类时整段不生效。
+   共享 hardware.css 的暗色规则也用 !important 且部分选择器更具体，最终颜色由优先级与顺序共同决定；
+   卡片读数 .value 没有单独设色，暗色下继承 .card 的浅色，改色需核对对比度。 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
     background:#121212 !important;
@@ -164,8 +196,11 @@ body.dark-mode .hardware-back{
 <body>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：页面标题 —— 主站入口 .mm-back-home 只负责跳转 /，本区不参与测速。 -->
 <h1>🌐 网络测试</h1>
 
+<!-- 区块：网络状态卡片 —— #online 由 updateNetworkInfo() 根据 navigator.onLine 写在线/离线；
+     #connection 由同一函数兼容读取 navigator.connection，写 Wi-Fi、移动网络、effectiveType 或回退文案。 -->
 <!-- 卡片1：网络状态与连接方式（源于 navigator.onLine / navigator.connection） -->
 <div class="card">
 
@@ -196,6 +231,8 @@ body.dark-mode .hardware-back{
 
 </div>
 
+<!-- 区块：延迟与下载速度结果卡片 —— #ping/#pingText 由 pingServer() 写；#download/#downloadText
+     由 downloadTest() 写；两个 .value 初始用短横占位，下方说明初始为“等待测试”，点测试时先改成“测试中…”。 -->
 <!-- 卡片2：延迟与下载速度（点「开始网络测试」后由 JS 填充） -->
 <div class="card">
 
@@ -234,6 +271,8 @@ body.dark-mode .hardware-back{
 
 </div>
 
+<!-- 区块：测试控制按钮 —— 「开始网络测试」通过内联 onclick 调 runTest()，依次刷新状态、测延迟、测下载；
+     紧接着的返回按钮只跳到 ../index.html。代码没有禁用按钮或防重复点击，连点可并发多轮请求。 -->
 <!-- 触发 runTest()：先测延迟再测下载 -->
 <button onclick="runTest()">
 🚀 开始网络测试
@@ -246,27 +285,46 @@ body.dark-mode .hardware-back{
 </button>
 
 
+<!-- 区块：流程提示区 —— #message 显示“正在测试/测试完成”，单项成败看上方 #pingText/#downloadText；无弹窗或上传入口。 -->
 <div id="message"></div>
 
 
 <script>
 
 
+/* 区块：网络状态与延迟/下载测速（本页唯一内联业务脚本）
+ * 用途：读取粗略在线状态与连接类型，用户点击后串行测延迟与下载吞吐；加载页面只刷新状态。
+ * 依赖 DOM：#online、#connection、#ping、#pingText、#download、#downloadText、#message。
+ * 浏览器接口：navigator.onLine、navigator.connection（及 mozConnection/webkitConnection 前缀）、
+ *            fetch、performance.now()；未使用 AbortController；localStorage 只读 theme 决定暗色类。
+ * 流程：updateNetworkInfo() 立即执行一次 → 用户点 runTest() → 更新状态 → await pingServer()
+ *       取 5 次 HEAD 平均耗时 → await downloadTest() 下载同源文件算 Mbps → 写完成提示。
+ * 网络与隐私：请求只到 maomaowang.top 根路径（HEAD 计时）与本页同源 /assets/speedtest.bin（下载）；
+ *       不上传文件/输入、不持久化结果；测速会消耗流量，且没有超时或取消机制，只有点击才运行测速。
+ * 注意：各项失败由函数内部吞掉并在结果区提示，runTest() 仍会写“测试完成”，它只表示流程走完。
+ */
+
 // ============================
 // 网络信息
 // ============================
 
+/* 补充：无参数；@returns {undefined} 无返回值。@副作用 写 #online 与 #connection 的 textContent，不修改 navigator。
+ * navigator.onLine 仅是浏览器粗略的联网状态；connection 只在部分浏览器（多为 Chromium 系）提供，
+ * 依次尝试标准名和 moz/webkit 前缀以兼容旧实现；type 不一定存在，取不到时回退到 effectiveType。
+ */
 function updateNetworkInfo(){
 
     const online =
         document.getElementById("online");
 
+    /* 只显示浏览器的 online/offline 布尔值；它不能证明外网或目标服务器可达，也不主动发网络探测。 */
     online.textContent =
         navigator.onLine
         ? "🟢 在线"
         : "🔴 离线";
 
 
+    /* 各浏览器暴露连接信息的属性名不同：先取标准 connection，再退回 Firefox 的 moz 前缀或旧 WebKit 前缀。 */
     const connection =
         navigator.connection ||
         navigator.mozConnection ||
@@ -279,6 +337,7 @@ function updateNetworkInfo(){
         );
 
 
+    /* 不支持 Network Information API 时用明确文案回退，不报错，也不影响延迟/下载测试。 */
     if(!connection){
 
         element.textContent =
@@ -289,6 +348,8 @@ function updateNetworkInfo(){
     }
 
 
+    /* type 是较粗的连接类别（有些实现不暴露）：wifi/cellular 显示通俗名称；
+       其它或缺失的情况交给下面 effectiveType，或最终写“未知”。 */
     if(connection.type === "wifi"){
 
         element.textContent =
@@ -305,12 +366,15 @@ function updateNetworkInfo(){
         connection.effectiveType
     ){
 
+        /* effectiveType 是浏览器按估计吞吐/延迟给出的 2g、3g、4g、slow-2g 等档位，不是精确物理制式；
+           toUpperCase() 只把显示改成大写，不改变原值。 */
         element.textContent =
             connection.effectiveType
             .toUpperCase();
 
     }else{
 
+        /* 两个字段都取不到时显示未知，避免把 undefined 写进 DOM。 */
         element.textContent =
             "❓ 未知";
 
@@ -323,6 +387,11 @@ function updateNetworkInfo(){
 // 延迟测试
 // ============================
 
+/* 补充：无参数；@returns {Promise<void>} 无业务返回值。@副作用 先把 #ping 设为“测试中…”并清空 #pingText，
+ * 顺序发出最多 5 个 HEAD 请求，把正常完成（Promise fulfilled）样本的平均耗时写回 #ping（"xx ms"）与 #pingText（评级），
+ * 全部 fetch 都被拒绝才写“失败/无法连接服务器”。只做网络计时，不读响应体、不保存或上报结果；
+ * no-cors 的不透明响应无法读取 HTTP 状态码，所以 4xx/5xx 也可能被计为完成耗时，只影响测速参考性。
+ */
 async function pingServer(){
 
     const ping =
@@ -346,18 +415,26 @@ async function pingServer(){
     const times = [];
 
 
+    /* 串行请求 5 次再取平均：样本太少易受瞬时抖动影响；一次完成才发下一次，避免自己并发争带宽。
+       这种短序列只测平均往返耗时，不计算丢包率、分位数或抖动。 */
     for(
         let i = 0;
         i < 5;
         i++
     ){
 
+        /* performance.now() 是高精度单调时钟（毫秒），不受系统校时跳变影响；计时覆盖排队、DNS/TLS、
+           连接、服务端响应等端到端开销，因此不等于纯 ICMP ping，也不是服务端处理时间。 */
         const start =
             performance.now();
 
 
         try{
 
+            /* 目标为本站 https://maomaowang.top/ 根路径；查询串仅 Date.now() 时间戳与 Math.random()
+               随机数，拼成唯一 URL 防缓存，不含用户输入。HEAD 不要正文、no-store 禁用缓存；
+               mode:"no-cors" 返回不可读的不透明响应（不能取 status/body），只能等 Promise 完成来计时；
+               因此这里只把“fetch 完成”算一个样本，不能区分 HTTP 2xx 与 4xx/5xx，只有网络层失败才进 catch。 */
             await fetch(
                 "https://maomaowang.top/?ping=" +
                 Date.now() +
@@ -370,6 +447,7 @@ async function pingServer(){
             );
 
 
+            /* 只记录 fetch 完成的时刻，不读取响应：RTT 近似值包含浏览器与网络路径的额外开销。 */
             const end =
                 performance.now();
 
@@ -379,6 +457,7 @@ async function pingServer(){
             );
 
 
+        /* 单次网络错误直接忽略（空 catch），不更新界面也不中断剩余轮次；错误详情不展示。 */
         }catch(error){
 
         }
@@ -386,6 +465,7 @@ async function pingServer(){
     }
 
 
+    /* 只有 5 次 fetch 都被拒绝、数组为空时才判“失败”；只要至少一次正常完成，就用这些样本求平均（不校验 HTTP 状态）。 */
     if(!times.length){
 
         ping.textContent =
@@ -399,6 +479,7 @@ async function pingServer(){
     }
 
 
+    /* 算术平均：总和除以成功次数（不是固定除以 5，避免把失败样本当成 0ms）；reduce 的 a 是累计值、b 是当前耗时，初始值 0。 */
     const average =
         times.reduce(
             (a,b) => a + b,
@@ -406,6 +487,7 @@ async function pingServer(){
         ) / times.length;
 
 
+    /* 四舍五入到整数毫秒；下面的评级也使用同一个舍入后的值。 */
     const ms =
         Math.round(average);
 
@@ -414,6 +496,8 @@ async function pingServer(){
         ms + " ms";
 
 
+    /* 延迟分档是前端人为阈值，边界为严格小于：<50 非常快，<100 很快，<200 一般，<500 延迟较高，
+       其余（含正好 500）为很高；等于 50 会落入“很快”。分档只供直观参考，不是网络质量保证。 */
     if(ms < 50){
 
         text.textContent =
@@ -448,6 +532,10 @@ async function pingServer(){
 // 下载测速
 // ============================
 
+/* 补充：无参数；@returns {Promise<void>} 无返回值，结果写 DOM。@副作用 先清空评级并显示“测试中…”，
+ * 下载同源测速文件后把 Mbps 写到 #download、MB/s 写到 #downloadText；失败写“失败/无法下载测速文件”。
+ * ArrayBuffer 只在本函数内存中用来读 byteLength，不上传、不保存、不解析文件内容。
+ */
 async function downloadTest(){
 
     const result =
@@ -470,15 +558,19 @@ async function downloadTest(){
 
     try{
 
+        /* 测速文件来自本页同源 /assets/speedtest.bin（大小以仓库静态资源为准，不在脚本里写死）；
+           查询串 nocache=Date.now() 与 cache:"no-store" 双保险，避免读到浏览器缓存导致耗时偏短。 */
         const url =
             "/assets/speedtest.bin?nocache=" +
             Date.now();
 
 
+        /* 计时从 fetch 前开始，在 arrayBuffer() 读完整响应体之后结束，包含等待响应头、下载完整数据及读入 ArrayBuffer 的开销。 */
         const start =
             performance.now();
 
 
+        /* 同源 GET；cache:"no-store" 明确跳过缓存，fetch 未设置 signal/超时；慢网或中断时会等浏览器网络层结束。 */
         const response =
             await fetch(
                 url,
@@ -488,6 +580,7 @@ async function downloadTest(){
             );
 
 
+        /* 同源响应才能检查状态码：HTTP 4xx/5xx 不算成功，抛错后由 catch 统一显示下载失败。 */
         if(!response.ok){
 
             throw new Error(
@@ -497,14 +590,17 @@ async function downloadTest(){
         }
 
 
+        /* 把完整响应体读进内存 ArrayBuffer；不是边下边算的流式统计，因此内存会短暂保存整份测速文件。 */
         const data =
             await response.arrayBuffer();
 
 
+        /* 下载结束后取单调时钟，换算秒和实际收到的字节数（不是 Content-Length 声明值）。 */
         const end =
             performance.now();
 
 
+        /* 字节数取 ArrayBuffer.byteLength；耗时由毫秒转秒。 */
         const bytes =
             data.byteLength;
 
@@ -513,14 +609,18 @@ async function downloadTest(){
             (end - start) / 1000;
 
 
+        /* 字节 × 8 = 比特，再除以 1000000 得到兆比特（Mbps，十进制 10^6，不是二进制 Mibit）；
+           seconds 为 0 时这里没有防除零，理论上可能得到 Infinity/NaN，属于现有实现的边界。 */
         const megabits =
             bytes * 8 / 1000000;
 
 
+        /* 吞吐量 = 兆比特 / 秒，即 Mbps；显示时保留 1 位小数。 */
         const mbps =
             megabits / seconds;
 
 
+        /* 主读数用 Mbps；下方附加 MB/s：1 字节等于 8 比特，所以 Mbps / 8 即十进制兆字节每秒，同样保留 1 位。 */
         result.textContent =
             mbps.toFixed(1) +
             " Mbps";
@@ -532,6 +632,8 @@ async function downloadTest(){
             " MB/s";
 
 
+    /* 状态码非 2xx、网络失败、读取响应体失败都会落到这里：只显示失败，不重试、不向上抛，
+       所以 runTest() 仍会继续写“测试完成”。 */
     }catch(error){
 
         result.textContent =
@@ -549,8 +651,14 @@ async function downloadTest(){
 // 完整测试
 // ============================
 
+/* 补充：无参数；@returns {Promise<void>} 完成后无返回值。@副作用 写 #message，并间接更新所有状态/结果 DOM。
+ * 执行顺序：写“正在测试” → updateNetworkInfo() → await pingServer() → await downloadTest() → 写“测试完成”。
+ * 用 await 串行是避免下载占满带宽时同时测延迟；没有按钮禁用/防重入，连点可启动多轮并发测试；
+ * 也没有 try/finally：两项测试都吞掉内部错误，因此即使它们失败，流程结束仍会显示“✅ 测试完成”。
+ */
 async function runTest(){
 
+    /* 先用 textContent 给出开始提示，不用 innerHTML；接着先刷新在线状态与连接类型（同步步骤），再开始耗时测试。 */
     document.getElementById(
         "message"
     ).textContent =
@@ -560,12 +668,14 @@ async function runTest(){
     updateNetworkInfo();
 
 
+    /* 先延迟后下载，两次都 await：测速下载会占用带宽，串行避免自己干扰自己的延迟结果。 */
     await pingServer();
 
 
     await downloadTest();
 
 
+    /* 这里只说明串行流程走完，不保证两项成功；各读数及失败原因看 #pingText/#downloadText。 */
     document.getElementById(
         "message"
     ).textContent =
@@ -574,18 +684,25 @@ async function runTest(){
 }
 
 
+/* 区块：初始化与主题 —— 脚本在 DOM 末尾加载，先刷新一次网络状态，再只读 theme 判断暗色。
+ * 本页没有注册 online/offline 或 connection 的 change 监听：状态只在加载及再次 runTest() 时更新，不自动测速。 */
+/* 加载时立即执行一次 updateNetworkInfo()：只更新 #online/#connection，不发起延迟或下载测速请求。 */
 updateNetworkInfo();
 
 
+/* 区块：主站深色模式 —— 本页只认 localStorage.theme === "dark"，没有 flashlight/microphone 的
+   darkMode === "1" 分支；只添加 dark-mode 类来触发上方覆盖层，不写存储、不删旧键、不监听变化；仅影响外观。 */
 // ============================
 // 主站深色模式
 // ============================
 
+/* 只读判断且没有 try/catch：若浏览器禁用了存储导致 getItem 抛错，脚本会在这里中断，但前面的网络信息已显示。 */
 if(
     localStorage.getItem("theme")
     === "dark"
 ){
 
+    /* 只切换 body 类名以启用暗色 CSS；刷新页面时重新判断，不在本页写回主题偏好。 */
     document.body.classList.add(
         "dark-mode"
     );

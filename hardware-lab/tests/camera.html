@@ -19,8 +19,29 @@
     3. 点击「关闭摄像头」closeCamera() 停止全部轨道并隐藏画面
   【判定方式】无 PASS/FAIL 文字，以「能否看到实时视频画面」为本测试的通过标准。
 ============================================================ -->
+<!--
+  补充：依赖、DOM、权限与修改边界
+  · 共享脚本：/site-config.js?v=3 尽早同步加载以决定站点模式；/gate.js?v=6 与文末的
+    /site-shell.js?v=17 都带 defer，等页面解析完再执行；它们不是本页的相机业务函数。
+  · 样式依赖：/site-system.css?v=19（主站基础组件）、/responsive.css?v=3（全站响应式补丁）、
+    ../../bg.css?v=8（全站背景与玻璃质感）、../hardware.css?v=2（硬件测试子页共享样式），
+    再加上本页两段内联 style；书写顺序靠后的覆盖层会参与最终配色。
+  · DOM 绑定：video#camera 是脚本唯一查询的元素；三个按钮的 onclick 分别调用全局
+    openCamera（打开）、switchCamera（切换）、closeCamera（关闭）；.hardware-back 与
+    .mm-back-home 只负责跳转；深色模式靠 body.dark-mode（读取 localStorage 的 theme）。
+  · 权限与隐私：只有用户点「打开」或「切换」时才调用 navigator.mediaDevices.getUserMedia；
+    页面加载时不主动申请。该接口要求安全上下文（HTTPS，或 localhost 等受信任来源），
+    实际授权与设备挑选由浏览器决定。只申请 video，不申请 audio；实时帧仅在 video 中预览，
+    不录制、不截图、不上传、不写存储，也不读取像素。关闭按钮会停止轨道并解除 srcObject；
+    用户拒绝、没有摄像头或浏览器不支持时只弹出 alert，不会重试或自动换成别的方案。
+  · 修改注意：不要更改 #camera 和三个全局函数名，否则 onclick 会失效；保留 video 的
+    autoplay 与 playsinline（后者防止 iPhone Safari 一播放就强制全屏）。打开前先关闭旧流，
+    切换失败时朝向标记不会回滚，不要误以为这是已成功切到后置的保证。共享资源改完按站点
+    约定同步 ?v=，本页的内联脚本和样式无需缓存版本号；不要把测试画面做成上传接口。
+-->
 
 <head>
+<!-- 区块：文档头（字符集、站点配置、全站脚本、图标、页面描述与标题、共享及页内样式） -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
@@ -36,7 +57,12 @@ content="width=device-width, initial-scale=1.0">
 <title>摄像头测试</title>
 
 
+<!-- 区块：页内基础样式（亮色居中排版、video#camera 默认隐藏、按钮及 body.dark-mode 基础暗色） -->
 <style>
+/* 区块：亮色基础布局（#camera 默认 display:none，打开后由内联脚本改成 block；按钮同时服务打开/切换/关闭）。
+   响应式注意：本页两段内联 style 都没有 @media 断点；video width:90%/max-width:500px 随容器缩放并居中，
+   普通按钮 inline-block 随行宽自然换行，更窄的全局适配由 /responsive.css 另行参与；新增固定宽高或
+   定位时需验证小屏。主题只通过 JS 给 body 加 dark-mode 切类，内联样式没有 --mm-* token 或媒体查询联动。 */
 
 /* 页面基础样式：内容水平居中 */
 body{
@@ -87,10 +113,15 @@ body.dark-mode button:not(.hardware-back){
 </style>
 
 
+<!-- 区块：引入硬件测试共享样式（../hardware.css?v=2；本页的最终深色配色还受链接之后的内联 style 影响） -->
 <link rel="stylesheet" href="../hardware.css?v=2">
 
 
 <style>
+/* 区块：页内深色覆盖层（body.dark-mode；位于共享样式之后，使用 !important 统一主站黑调/紫调）
+   .desc、.note、.test-list、input、select 等选择器来自硬件测试页的公共模板，本页即使没有
+   对应节点也保留；标题/辅助文字/返回按钮的配色由本层最后决定。改颜色时同时验证亮暗两套，
+   并注意同为 !important 的规则先比优先级、再比书写先后，后面的声明可以压过前面的声明。 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
     background:#121212 !important;
@@ -117,6 +148,8 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
+<!-- 区块：性能预连接与全站样式（preconnect / dns-prefetch 只是提前建连或解析域名，不发送摄像头画面；
+     bg.css 提供全站背景与卡片玻璃效果，responsive.css 与 site-system.css 负责适配和共享组件） -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
@@ -128,10 +161,13 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：全站返回入口（.mm-back-home 指向站点根 /，与右侧的 .hardware-back 各司其职） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：页面标题（静态说明文字，不参与判定、不绑定事件） -->
 <h1>📷 摄像头测试</h1>
 
+<!-- 区块：摄像头控制按钮组（onclick 绑定下方内联脚本的 openCamera、switchCamera、closeCamera；没有 addEventListener 或表单提交） -->
 <!-- 控制按钮组：打开 / 切换 / 关闭 摄像头（切换仅在已打开时有效） -->
 <button onclick="openCamera()">
 打开摄像头
@@ -148,6 +184,7 @@ body.dark-mode .hardware-back{
 
 <br>
 
+<!-- 区块：实时视频容器（video#camera：读取权在下方脚本，openCamera 设置 srcObject 并显示；closeCamera 停止轨道、解绑并隐藏） -->
 <!-- 摄像头实时画面容器：autoplay 自动播放；playsinline 让移动端内嵌播放（不进全屏） -->
 <video
     id="camera"
@@ -158,6 +195,22 @@ body.dark-mode .hardware-back{
 
 <script>
 
+/* 区块：内联脚本文件级说明（摄像头打开、切换、关闭与主题同步）
+   用途：通过浏览器 getUserMedia 申请摄像头，把实时流接到 video#camera；切换按钮翻转
+   期望的前后朝向，关闭按钮释放硬件。画面只在本页内存里预览，不录制、不上传、不持久化。
+   依赖：navigator.mediaDevices.getUserMedia 与 MediaStream / MediaStreamTrack.stop；
+   document.getElementById("camera")；localStorage.getItem("theme")。getUserMedia 只在
+   安全上下文（HTTPS 或 localhost）可用，且本页把它放在 onclick 触发的调用链里，满足
+   用户手势要求；若页面加载时自动调用，既可能被浏览器拒绝，也会突然弹权限框。
+   流程：顶层 let 状态（stream=当前媒体流，facingMode=期望朝向）→ applyMainTheme() 先恢复
+   主题 → 点击 openCamera 先释放旧流再申请 video，成功后绑定 srcObject 并显示 → 切换时
+   翻转朝向后重新打开 → 关闭时逐条停掉轨道、清空全局 stream、解除 srcObject 并隐藏。
+   注意：本页不请求音频、不做枚举设备，facingMode 只是期望值而非指定某颗物理镜头；
+   错误只在 alert 中展示，没有重试；HTML 的 onclick 直接依赖 openCamera 等全局函数名。
+   修改时保持 #camera、autoplay/playsinline、closeCamera 的先关后开顺序及原有函数名。
+   本段位于内联脚本中，注释里绝不能出现 script 结束标签的字面量。 */
+
+// 区块：运行时状态（跨函数共享；页面加载时仅声明，不申请摄像头）
 let stream = null;      // 当前摄像头媒体流对象（保存后用于切换/关闭）
 let facingMode = "user"; // 期望的摄像头方向：user=前置(自拍)，environment=后置
 
@@ -166,12 +219,22 @@ let facingMode = "user"; // 期望的摄像头方向：user=前置(自拍)，env
 // 打开摄像头
 // ============================
 
+// 区块：打开摄像头（openCamera；申请权限、替换流并显示 #camera）
 // 测试：请求用户允许访问摄像头，并把实时画面绑定到 <video>
 // 结果判定：成功 → 画面显示出来；失败（拒绝权限/无摄像头）→ alert 弹出原因
+/**
+ * 申请摄像头并把实时画面显示到 #camera。
+ * 无显式参数；读取全局 facingMode 作为期望的前/后朝向，由浏览器决定是否满足及选哪颗镜头。
+ * @returns {Promise<void>} 流成功挂到 video 后完成；内部已捕获异常，不会把失败向外抛出。
+ * 副作用：先调用 closeCamera() 释放旧流；可能触发浏览器权限/设备选择提示；成功后改写全局
+ *         stream 与 video.srcObject、把 video.style.display 设为 block；失败时 alert 展示错误。
+ * 隐私：只申请 video 轨道（不含 audio），不录制、不读取画布像素、不上传或保存画面。
+ */
 async function openCamera(){
 
     closeCamera();  // 先关闭上一次的流，避免重复占用
 
+    // getUserMedia 需要安全上下文且通常只能由用户手势触发；权限被拒、无设备等异常都由 catch 接住。
     try{
 
         stream =
@@ -198,6 +261,7 @@ async function openCamera(){
 
     }catch(error){
 
+        // 整个 try 内的失败（权限拒绝、安全上下文不满足、没有摄像头等）在这里收口；只提示，不保存或重试。
         alert(               // 失败提示（如用户拒绝权限、无摄像头硬件）
             "无法打开摄像头：" +
             error
@@ -214,6 +278,15 @@ async function openCamera(){
 
 // 测试：在前置(user)与后置(environment)之间切换
 // 结果判定：无数值，主要通过「画面是否切换」观察；未打开时提醒先打开
+// 区块：切换摄像头（switchCamera；翻转 facingMode 后重新走 openCamera）
+/**
+ * 在期望的前置（user）与后置（environment）方向间切换，并重新申请摄像头。
+ * 无参数；读取并改写全局 facingMode。
+ * @returns {Promise<void>} 未打开时提示后立即返回；已打开时等待 openCamera 完成。
+ * 副作用：翻转全局 facingMode → openCamera 会先关闭旧流再异步申请新流，可能再次弹权限/设备选择框；
+ *         失败时 openCamera 负责 alert，朝向标记保持已翻转的值，不会自动回滚。
+ * 注意：若设备只有一颗摄像头或不支持切换，浏览器可能仍给同一路画面或报错，不能靠它保证已切到某颗物理镜头。
+ */
 async function switchCamera(){
 
     if(!stream){
@@ -249,10 +322,19 @@ async function switchCamera(){
 
 // 测试：释放摄像头资源
 // 结果判定：遍历停止所有媒体轨道、清空视频源并隐藏画面
+// 区块：关闭摄像头（closeCamera；停止所有轨道、解绑并隐藏画面）
+/**
+ * 释放摄像头并让预览回到隐藏状态；可重复调用。
+ * 无参数。
+ * @returns {void} 不返回数据。
+ * 副作用：对全局 stream 的每条轨道调用 stop()（真正释放摄像头），把全局 stream 置空，
+ *         再设置 video#camera 的 srcObject 为 null、display 为 none，并停止播放来源。
+ */
 function closeCamera(){
 
     if(stream){
 
+        // forEach 的匿名回调接收当前轨道 track；逐条 stop() 才会释放硬件，只隐藏 video 或清空 srcObject 不够。
         stream
             .getTracks()                          // 取出所有轨道（视频/音频）
             .forEach(track => {
@@ -286,6 +368,14 @@ function closeCamera(){
 // ============================
 
 // 功能：读取主站保存的主题，切换本页深色模式
+// 区块：跟随主站深色模式（applyMainTheme；读取 localStorage.theme 后同步 body 的类）
+/**
+ * 读取主站保存的主题并切换本页深色外观。
+ * 无参数。
+ * @returns {void} 不返回数据。
+ * 副作用：只读 localStorage 的 "theme"（"dark" 表示深色），按结果增删 body 的 "dark-mode" 类；
+ *         不写存储、不主动触发亮暗切换。只在页面脚本执行时调用一次，没有监听后续主题变化。
+ */
 function applyMainTheme(){
 
     const dark =
@@ -306,6 +396,8 @@ applyMainTheme();  // 页面加载即应用主题
 </script>
 
 
+<!-- 区块：返回硬件大厅与共享外壳（.hardware-back 固定右上角，内联 onclick 改写 location.href 到 ../index.html；
+     文末 site-shell.js 由 defer 延后补全全站外壳，不在上面的内联脚本里调用） -->
 <button
     class="hardware-back"
     onclick="location.href='../index.html'">

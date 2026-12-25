@@ -6,6 +6,24 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#03040c">
 <meta name="description" content="3D 太阳系：行星公转自转、可缩放细看、时间加速、轨道显示，附带每颗行星的科普资料。">
+<!-- ══════════════════════════════════════════════════════════════════════
+ 文件：solar-system/index.html —— “太阳系 · 3D 可探索模型”（原创单文件页面：HTML + 内联 CSS + 内联 JS 全部手写，无第三方库或压缩代码片段）
+ 【用途】把太阳、八大行星、谷神星、冥王星及部分卫星按真实相对关系摆出来并在屏幕上实时公转/自转：距离与大小经过可视化夸张，不是等比例模型。
+         用纯 Canvas 2D 手写 3D（旋转 + 透视投影；球体逐列采样贴图并按太阳方向打光），支持拖拽转视角、双指平移/捏合、跟拍天体与科普卡片、时间加速、轨道/名称开关。
+ 【加载/调用方】独立页面，由浏览器直接打开或全站链接进入；不依赖 tts-web，也没有别的页面调用本页脚本。
+         head 先加载 /site-config.js?v=3（全站配置），再加载 /responsive.css?v=3 与 /site-system.css?v=19（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
+ 【依赖的 DOM id】#cv（画布）、#hint、#top 里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset/#backHall、
+         #card 里的 #cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree、#exitFollow。
+ 【数据来源与许可】BODIES / MOONS 的科普资料是站长整理的静态文本（直径、距离、周期等取自公开天文资料）；真实贴图 textures/*.jpg 来自 Solar System Scope，
+         页面顶部可见“贴图 © Solar System Scope · CC BY 4.0”署名与许可链接，不能删除或改动。
+         真实贴图加载失败或不可读时回退到 makeTexture 生成的程序纹理（见 loadReal 与 drawSphere）。本页脚本不发起数据上报、不保存用户输入，渲染与交互都在本机内存里。
+ 【主要流程】① 定义天体/卫星数据表与全局状态 S → ② 为每个天体生成程序纹理 TEXCACHE，并异步加载真实贴图 IMGS（不阻塞主流程）→
+         ③ 绑定 Pointer Events、滚轮与按钮 → ④ resize() 适配视口，requestAnimationFrame(loop) 每帧推进模拟时间、算位置、投影、按远近排序绘制星空/轨道/小行星带/天体/标签 →
+         ⑤ 点选命中的天体时 selectBody 填科普卡片，可进入跟拍（相机凑近、目标始终居中）。
+ 【修改注意点】只改自研注释之外的代码前请先读对应说明；不要把 loadReal 改成用 getImageData 读真实贴图（file:// 下会污染 canvas 并静默失效，见该处踩坑注释）；
+         贴图署名/许可链接、MOONS/BODIES 的科普文本与视觉比例数值不要随手改；改动画/尺寸逻辑要同时考虑手机安全区、DPR 上限与跟拍状态。
+         本页内联脚本的注释中不要出现 script 结束标签的字面量（浏览器会误当标签结束）。
+ ══════════════════════════════════════════════════════════════════════ -->
 <title>太阳系 · 3D 可探索模型</title>
 <link rel="icon" href="../icon.png">
 <style>
@@ -17,12 +35,19 @@
  * 怎么实现的：纯 Canvas 2D 手写 3D —— 旋转矩阵 + 透视投影；球体用「逐列采样纹理」画出弧面与自转，
  *            光照按太阳方向算，所以亮面永远朝着太阳（这是它看起来像真的关键）。
  * ══════════════════════════════════════════════════════════════════════ */
+/* 区块：全局重置与画布基础 —— 清掉默认外边距、统一 border-box 盒模型；禁用文本选择与移动端点击高亮（这是可拖拽的 3D 画布，不需要选文字）；
+   html/body 铺满视口且 overflow:hidden 禁止页面滚动，背景 #03040c 是深空底色；canvas 宽高 100%，
+   touch-action:none 让触摸交给 Pointer Events，而不是被浏览器拿去做滚动/缩放。 */
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
 html,body{width:100%;height:100%;overflow:hidden;background:#03040c;color:#dfe8ff;
   font-family:-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 
 /* 顶部控制条 */
+/* 区块：顶部控制条 #top —— 绑定脚本“九、控制条”里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset，以及“返回大厅”#backHall。
+   #top 本身 pointer-events:none，空白处的拖拽仍能落到画布；只有 .btn 与署名 .credit 恢复 auto 可点击。
+   顶部 padding 用 env(safe-area-inset-top) 避开手机刘海/状态栏；.pill 是毛玻璃胶囊（标题与贴图署名）；.btn.on 用青色表示开关处于开启态；
+   #backHall 默认 display:none 藏起来，只有 http/https 打开时脚本才加 .show（本地 file/content 打开没有“大厅”可回，避免露出死链）。 */
 #top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;
   display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
 #top .pill{background:rgba(14,18,36,.66);border:1px solid rgba(120,150,255,.2);border-radius:11px;
@@ -43,6 +68,9 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #top #backHall.show{display:inline-flex}
 
 /* 底部提示 */
+/* 区块：底部提示 #hint 与科普卡片 #card —— #hint 固定底部居中、pointer-events:none 不挡操作，transition 让透明度淡入淡出；
+   #card 初始 display:none，加 .show 才显示并播放入场动画。卡片用 position:fixed（内部的 .close 绝对定位相对它），max-height:58vh 让矮屏也能滚动看完全部资料，
+   backdrop-filter 与半透明暗底保证压在画布上仍能读清。JS 打开卡片时把 #hint 的 opacity 设为 0、关闭恢复 1（二者都在底部，避免文字叠在一起）。 */
 #hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 10px);text-align:center;
   font-size:12px;color:#7b88ad;pointer-events:none;transition:opacity .4s}
 
@@ -55,6 +83,8 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 
 /* 跟拍时的退出按钮：右下角、大号、好按。
    原来只有顶部那排小标签：手机屏幕窄、6 个按钮挤一行，实际根本看不见。 */
+/* 区块：跟拍退出按钮 #exitFollow —— 固定右下（bottom 为 safe-area + 62px，抬高以避开底部提示条），默认 display:none，
+   脚本 setFollowUI(true) 给元素加 .show 后显示。大号胶囊、渐变底与 z-index:9 让它盖在画布/提示之上；顶部的小标签 #bFollow 只是备用入口，手机上主要靠这个按钮退出跟拍。 */
 #exitFollow{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom) + 62px);
   display:none;pointer-events:auto;z-index:9;align-items:center;gap:6px;
   background:linear-gradient(135deg,rgba(86,132,255,.95),rgba(150,92,255,.95));
@@ -63,7 +93,11 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   border:1px solid rgba(251, 249, 254,.22);cursor:pointer;user-select:none}
 #exitFollow.show{display:inline-flex;animation:up .22s ease}
 #exitFollow:active{transform:scale(.95)}
+/* 区块：入场动画 @keyframes up —— 科普卡片 #card.show 与退出按钮 #exitFollow.show 共用：从下方 18px 处淡入到原位；只动 transform/opacity，不触发布局重排。 */
 @keyframes up{from{transform:translateY(18px);opacity:0}to{transform:none;opacity:1}}
+/* 区块：科普卡片内部排版 —— h2 是名称 + 英文名（.en 小字灰蓝）、.type 是类型副标题、#cTable 为两列资料（第一列宽 38% 灰蓝标签、第二列亮色值）、
+   #cDesc 是描述段落、.close 是圆形关闭按钮、.focus 是底部两个等宽按钮（#cFollow 跟拍，.primary 用渐变强调；#cFree 自由视角）。
+   #cTable 的表格行由 selectBody 用 facts 数组拼接 innerHTML 写入，数据全是本文件内的静态科普文本。 */
 #card h2{font-size:18px;margin-bottom:2px;display:flex;align-items:center;gap:8px}
 #card h2 .en{font-size:11.5px;color:#7b88ad;font-weight:400;letter-spacing:.6px}
 #card .type{font-size:12px;color:#8ea4d8;margin-bottom:10px}
@@ -84,9 +118,16 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <link rel="stylesheet" href="/site-system.css?v=19">
 </head>
 <body>
+<!-- 区块：全站返回主站链接 —— 借用 /site-system.css 的 .mm-back-home 样式；本页顶部另有“返回大厅”#backHall（默认隐藏，http/https 才由脚本加 .show）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 区块：全屏画布 #cv —— 整个 3D 场景都画在这张 Canvas 2D 上（脚本开头 var cv = document.getElementById('cv'), ctx = cv.getContext('2d')）；
+     逻辑尺寸由 resize() 按视口与 DPR 设置；Pointer Events 直接绑在它上面，第二段 Pointer/move 逻辑也靠它做指针捕获。 -->
 <canvas id="cv"></canvas>
 
+<!-- 区块：顶部控制条 #top —— 左侧标题胶囊与贴图署名（Solar System Scope · CC BY 4.0，署名与许可链接不能动）；
+     其余按钮绑定脚本“九、控制条”：#bPause 暂停/继续模拟时间（文字 ⏸/▶），#bSpeed 在 SPEEDS=[1,5,20,100,500] 天/秒间循环，
+     #bOrbit 切换轨道线显隐，#bLabel 切换名称显隐，#bFollow 跟拍中显示（点它退出），#bReset 复位视角/缩放/平移、退出跟拍并关卡片。
+     署名链接用 target=_blank 与 rel=noopener 新开窗口，不向新页面交出控制权。 -->
 <div id="top">
   <div class="pill title">☀️ 太阳系</div>
   <div class="pill credit">贴图 © <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
@@ -99,8 +140,11 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   <div class="btn" id="bReset">复位</div>
 </div>
 
+<!-- 区块：底部操作提示 #hint —— 初始写手势说明；脚本进入跟拍/退出跟拍/复位时会重写其文字，打开科普卡片时临时把 opacity 设为 0。 -->
 <div id="hint">单指拖动转视角 · 双指拖动平移 · 双指捏合缩放 · 点天体看资料</div>
 
+<!-- 区块：科普卡片 #card —— 默认隐藏（加 .show 才显示）；数据全来自脚本顶部 BODIES / MOONS 静态表（facts 数组生成 #cTable，desc 写入 #cDesc）。
+     #cName/#cEn/#cType 是名称、英文名、类型；#cardClose 关闭卡片（非跟拍时清空选中）；#cFollow 以该天体为观察中心跟拍并收起卡片；#cFree 退出跟拍回全景。 -->
 <div id="card">
   <div class="close" id="cardClose">✕</div>
   <h2><span id="cName">地球</span><span class="en" id="cEn">Earth</span></h2>
@@ -114,10 +158,26 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 </div>
 
 <!-- 跟拍时出现的退出按钮：独立于顶部那排小标签，右下角大号、一眼能看到 -->
+<!-- 区块：右下角退出跟拍按钮 #exitFollow —— 初始不显示，setFollowUI(true) 给它加 .show 才出现；点击绑定 exitFollow()。 -->
 <div id="exitFollow">✕ 退出跟拍</div>
 
 <script>
 'use strict';
+/* ══════════════════════════════════════════════════════════════════════
+ * 文件：solar-system/index.html 的内联主脚本（全部为本站原创；HTML 顶部已列出用途、加载方、数据来源与许可，这里是脚本级速查）
+ * 【依赖 DOM】cv（getElementById('cv') 取到画布，再用 getContext('2d') 取 2D 绘制上下文 ctx）；#bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset；
+ *   #backHall；#hint；#card/#cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree；#exitFollow。
+ * 【不依赖】任何第三方 JS 库、网络接口或浏览器存储；只用 Image 对象异步加载同目录 textures/ 下的本地贴图。
+ * 【全局数据】BODIES（主天体数组）、MOONS（按母星 id 分组的卫星表，挂在 b.moons）、TEXCACHE（id → 程序纹理每列代表色）、
+ *   IMGS（id → 加载完成的真实贴图 Image）、TEXB64（id → 贴图相对路径；变量名沿用历史叫法，里面并不是 base64）、
+ *   S（全部可变状态）、STARS/BELT（随机生成的星空与小行星带）、SPEEDS（时间倍率档位）。
+ * 【主要流程】数据表 → 程序纹理兜底与真实贴图异步加载 → 投影/位置/绘制函数 → 渲染主循环 loop（requestAnimationFrame）→ Pointer/滚轮事件 →
+ *   科普卡片/控制条按钮 → resize 与启动。
+ * 【修改注意点】改核心投影（project 里的 900 焦距）或相机基准 camZ（S.camZ 初始 900）时，平移换算的 k 公式与跟拍 camTarget 要一起核对；
+ *   改 BODIES/MOONS 时按字段增删数据，但不要改科普文案、贴图署名/许可链接、textures/*.jpg 与数值；随机数让星点/小行星带/程序纹理斑点每次打开略有不同，属预期。
+ *   大量 6.283/6.2832 ≈ 2π 的弧度近似与 0.35 倾斜等视觉系数都是原设计值，注释只解释用途，不能改变它们。
+ *   保持 'use strict' 在最前；本脚本全用字符串拼接，不要改成模板字符串或改语义。
+ * ══════════════════════════════════════════════════════════════════════ */
 /* ══════════════════════════════════════════════════════════════════════
  * 一、天体数据
  *   rOrbit = 轨道半径（视觉单位，真实距离做了对数式压缩，见下方 note）
@@ -125,6 +185,15 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
  *   tex    = 表面纹理的类型（程序生成：条纹 / 大陆 / 陨石坑 / 冰盖 / 纯色）
  *   科普数据取自公开天文资料（直径、距离、周期均为实测值）
  * ══════════════════════════════════════════════════════════════════════ */
+/* ── BODIES 每条记录的字段说明（下面的数值/文案均为原设计，注释不改任何值）──
+ * 身份：id（唯一英文标识，同时用于找 MOONS、TEXB64、TEXCACHE）、name（中文名）、en（英文名）、type（科普卡片的类型副标题）。
+ * 画面：rPlanet（屏幕逻辑半径，视觉单位；已做夸张放大，不是实际半径）、color（主色，程序纹理底色与过小时的小圆点用）、
+ *   glow（光晕色，可缺省，缺省用 color）、ring（true 才画土星环，目前只有土星）、tex（程序纹理风格：sun/bands/earth/mars/crater/cloud/plain，见 makeTexture）。
+ * 轨道：rOrbit（到太阳的视觉轨道半径）、period（公转周期，地球日；太阳为 0 表示不公转）、e（椭圆轨道偏心率，0 为圆、越大越扁，缺省 0）、
+ *   inc（轨道相对黄道面的倾角，单位度，缺省 0，让轨道在三维里倾斜）、au（平均距日距离，天文单位，供科普/资料用）、radiusKm（真实半径 km，资料用）。
+ * 自转：spin（自转周期，小时；负值表示逆向自转，金星与天王星如此——当前渲染只取绝对值定转速，见 loop 里的说明）。
+ * 内容：facts（科普卡片表格的 [标签, 值] 对数组）、desc（科普卡片的描述文字）；moon:true 只是“有卫星”的标记，真正的卫星数据挂在下方 MOONS。
+ * 注意：这些数据行是页面内容与视觉设计的一部分，不修改数值/文案/顺序；注释只解释字段用途。 */
 var BODIES = [
   { id:'sun', name:'太阳', en:'Sun', type:'恒星（G2V 黄矮星）', color:'#ffd166', glow:'#ff9d3c',
     rOrbit:0, rPlanet:26, period:0, spin:609.12, tex:'sun',
@@ -198,9 +267,17 @@ var BODIES = [
 /* ══════════════════════════════════════════════════════════════════════
  * 二、全局状态
  * ══════════════════════════════════════════════════════════════════════ */
+/* 画布与绘制上下文：cv 是 #cv 元素，ctx 是 Canvas 2D 绘图句柄；W/H 是逻辑视口宽高（CSS 像素），DPR 是设备像素比（resize 时设置并封顶 2）。 */
 var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 var W = 0, H = 0, DPR = 1;
 
+/* 场景可变状态都集中在这个对象 S 里（方便理解与复位）：
+ *   days：模拟经过的地球日，决定所有天体的公转相位；speed：时间倍率，单位“地球日/真实秒”；paused：是否冻结公转（只停 days，自转仍走）。
+ *   rotX/rotY：视角的俯仰/水平旋转角（弧度）；zoom：额外缩放倍率；camZ：相机到观察中心的距离（世界单位；自由全景 900，跟拍时变小）。
+ *   showOrbit/showLabel：轨道线/名称标签开关；selected：当前选中的天体对象；follow：是否跟拍该天体。
+ *   t：真实累计秒数（驱动星空闪烁）；spin：独立自转计时（每秒 +0.55，暂停和跟拍时仍走，方便细看球面）；
+ *   pinch/pinchMid：双指手势上一次的指距与中点（用来算缩放比例与平移增量）；panX/panY/panZ：自由视角的观察中心世界偏移。
+ * 初始 rotX=0.42（约 24°，从稍高角度俯视）、camZ=900，与 project 的焦距 900 配套。 */
 var S = {
   days: 0,               // 模拟时间（地球日）
   speed: 1,              // 每天多少秒（1 = 1 天/秒）
@@ -222,14 +299,27 @@ var S = {
  *   为什么要纹理：没有纹理的球体自转看不出来 —— 有了条纹/大陆，转起来才有「活」的感觉。
  *   做法：离屏 canvas 画一张宽图（横向 = 经度），渲染时逐列采样并叠加光照。
  * ══════════════════════════════════════════════════════════════════════ */
+/* 程序纹理是一张 256×8 像素的离屏画布：横向 256 列对应经度（自转就是横向滚动），纵向只有 8 行，够用且生成/采样都快；
+ * makeTexture 最后把它压成 256 个“每列平均 RGB”。 */
 var TEXW = 256, TEXH = 8;
+/* 为一个天体生成“程序纹理”（真实贴图加载失败或尚未加载时的兜底），并压成渲染用的每列颜色。
+ * 步骤：建 256×8 的离屏 canvas → 用 b.color 铺底 → 按 b.tex 风格画条纹/斑点/极冠等（带随机性）→
+ *   getImageData 读像素（读的是自己刚画的 canvas，同源不会被安全策略拦）→ 对每列 x 的 8 行求平均 RGB →
+ *   返回长度 256 的数组 [r,g,b]；drawSphere 用它按经度滚动取色。
+ * @param {Object} b BODIES/MOONS 里的一项（需要 id、color、tex，bands 还会读 rOrbit）；@returns {number[][]} 每列 [r,g,b]（各 0~255）。
+ * 副作用：临时创建 canvas 与 2D 上下文（返回后由垃圾回收）；使用 Math.random，所以每次打开页面的纹理细节略有不同；不修改 b。 */
 function makeTexture(b) {
   var c = document.createElement('canvas');
   c.width = TEXW; c.height = TEXH;
   var g = c.getContext('2d');
   g.fillStyle = b.color; g.fillRect(0, 0, TEXW, TEXH);
 
+  /* 内部工具：在离屏纹理上横向铺一条色带。y 是起始行、h 是高（行数）、col 是颜色、alpha 是 0~1 透明度；
+   * 先设 globalAlpha 再 fillRect 铺满整宽，最后把 globalAlpha 复位为 1（否则后续绘制都会带着透明度）。无返回值。 */
   function band(y, h, col, alpha) { g.globalAlpha = alpha; g.fillStyle = col; g.fillRect(0, y, TEXW, h); g.globalAlpha = 1; }
+  /* 内部工具：在纹理上随机画 n 个椭圆斑点（大陆/陨石坑/云团等）。n 是数量、col 是颜色、size 是基准半径、alpha 是透明度；
+   * 每个斑点的横坐标、纵向位置与尺寸都随机偏移（半径 size×(0.6~1.6)、纵向半径 size×0.8），弧角 6.283≈2π 画整椭圆；
+   * 画完把 globalAlpha 复位为 1。无返回值，副作用是改离屏画布。 */
   function spots(n, col, size, alpha) {
     g.globalAlpha = alpha; g.fillStyle = col;
     for (var i = 0; i < n; i++) {
@@ -240,6 +330,10 @@ function makeTexture(b) {
     g.globalAlpha = 1;
   }
 
+  /* 按 b.tex 选程序纹理风格（没真实贴图时用）：
+   * bands=木星/土星横向色带（木星另画大红斑）、earth=蓝色海洋+绿/褐大陆+白色极冠、mars=铁锈色+暗斑+极冠、
+   * crater=灰色底+陨石坑、cloud=金星厚云团、其余（sun/plain：太阳、天王星、海王星等）=底色上少量淡斑。
+   * 木星/土星色带用 sin(y×1.3+rOrbit) 取色，只是给每条色带一个与行星相关的固定相位，不参与物理计算。 */
   if (b.tex === 'bands') {                      // 木星/土星：横向条纹
     var cols = b.id === 'jupiter' ? ['#c9a37a', '#e8d5b0', '#a8763f', '#f0e2c6', '#8b5a2b'] : ['#e3d3a3', '#cfbc86', '#f2e8c9'];
     for (var y = 0; y < TEXH; y++) {
@@ -261,8 +355,10 @@ function makeTexture(b) {
   } else {                                      // 天王星/海王星：细腻的淡斑
     spots(10, '#FBF9FE', 7, 0.14);
   }
+  // 把整张离屏纹理读成 RGBA 字节数组（这是自己生成的 canvas，不涉及 file:// 跨源图片，所以可以安全 getImageData）。
   var img = g.getImageData(0, 0, TEXW, TEXH).data;
   var cols2 = [];                                // 预提取每一列的代表色（渲染时直接用，省掉重复取像素）
+  /* 逐列求平均颜色：每列 x 的 8 行像素分别累加 R/G/B，除以 TEXH 后 |0 取整；这样渲染时每列只查一次颜色数组，不必每帧取像素。 */
   for (var x = 0; x < TEXW; x++) {
     var r = 0, gg = 0, bb = 0;
     for (var yy = 0; yy < TEXH; yy++) {
@@ -273,26 +369,41 @@ function makeTexture(b) {
   }
   return cols2;
 }
+/* TEXCACHE：id → 程序生成的纹理列色数组（makeTexture 的结果）；所有主天体先各生成一遍，卫星的程序纹理在下方补。 */
 var TEXCACHE = {};
+/* 给 BODIES 的每个主天体各建一份程序纹理：就算之后真实贴图加载成功，它也用于加载失败/加载完成前的兜底。回调的 b 是当前天体。 */
 BODIES.forEach(function (b) { TEXCACHE[b.id] = makeTexture(b); });
 
 /* ── 真实贴图（Solar System Scope 2K · CC BY 4.0，随页面放在 textures/）── */
 /* 注意（2026-09-15 踩过的坑）：**不要用 getImageData 读像素** —— 用 file:// 打开时，
  * 本地图片会「污染 canvas」，读像素会被安全策略拒绝；若被 try/catch 包着就会**静默失败**：
  * 页面照常、贴图永远不生效，最难查。这里只保留 Image 对象，渲染时用 drawImage 按列贴上去。 */
+/* IMGS：id → 已加载完成的真实贴图 Image 对象。只保留 Image 并在 drawSphere 里用 drawImage 按列贴（不读它的像素，原因见上面的踩坑注释）。 */
 var IMGS = {};
 /* 网站版：贴图走相对路径 textures/（HTTP 下按需加载、可缓存）——
  * 从文件管理器打开时 URL 是 content://…，相对路径 textures/ 不解析，贴图会永远加载不上。
  * 内嵌之后无论怎么打开都能看到真实地表。 */
+/* TEXB64：天体 id → 贴图相对路径（变量名沿用旧叫法，内容其实是 URL 而非 base64）。
+ * 太阳与八大行星用真实 2K 贴图；卫星里只有月球在表中有对应文件（其它卫星用程序纹理兜底）；谷神星、冥王星没有真实照片，分别用 2k_ceres_fictional.jpg 与 2k_eris_fictional.jpg 的“虚构外观”贴图
+ * （文件在 textures/，不许改）。路径相对本页：HTTP 下按需加载可缓存；file:// 与 content:// 打开的路径区别见上面原注释。 */
 var TEXB64 = {sun:'textures/2k_sun.jpg',mercury:'textures/2k_mercury.jpg',venus:'textures/2k_venus_surface.jpg',earth:'textures/2k_earth_daymap.jpg',mars:'textures/2k_mars.jpg',jupiter:'textures/2k_jupiter.jpg',saturn:'textures/2k_saturn.jpg',uranus:'textures/2k_uranus.jpg',neptune:'textures/2k_neptune.jpg',moon:'textures/2k_moon.jpg',ceres:'textures/2k_ceres_fictional.jpg',pluto:'textures/2k_eris_fictional.jpg'};
+/* 异步加载某个天体的真实贴图：建 Image，把 src 设为 TEXB64[id]；加载成功后（onload）才登记到 IMGS，
+ * 在此之前及加载失败时 drawSphere 自动用 TEXCACHE 的程序纹理兜底。
+ * @param {string} id 天体 id（必须在 TEXB64 里有路径）；无返回值、立即返回，加载在后台异步进行。
+ * 失败/副作用：onerror 是空函数——只静默忽略（保留程序纹理兜底），图片缺失不会让页面报错；不阻塞主流程，也不读像素。 */
 function loadReal(id) {
   var img = new Image();
+  // onload 是异步回调：成功才把已解码、naturalWidth 有效的 Image 放进 IMGS（回调没有返回值）。
   img.onload = function () { IMGS[id] = img; };
+  // 失败回调：故意留空，贴图加载失败时静默回退到程序纹理，不打断渲染。
   img.onerror = function () {};
   img.src = TEXB64[id];
 }
 
 /* ── 卫星表：在 BODIES 定义之后统一挂载（不往长数组里插文本，稳）── */
+/* MOONS：按母星 id 分组的卫星数据表；每条字段与 BODIES 类似（id/name/en/type/color/glow/rOrbit/rPlanet/period/spin/tex/facts/desc），
+ * 另加 parentId（母星 id，用来算世界坐标）。卫星的 rOrbit 是绕母星的视觉轨道半径（不是到太阳的距离），period 是绕母星周期（地球日）。
+ * 单独放在这里是为了不把长卫星数据插进 BODIES 文本中间；后面再用 b.moons = MOONS[b.id] 挂回母星。 */
 var MOONS = {
   earth: [
     { id:'moon', parentId:'earth', name:'月球', en:'Moon', type:'地球的卫星', color:'#c9c9c9', glow:'#FBF9FE',
@@ -342,9 +453,12 @@ var MOONS = {
       desc:'少见的大个头「逆行卫星」—— 它绕海王星的方向与海王星自转相反，说明它不是原地生成，而是被捕获的外来客。表面还有氮气间歇泉在喷。' }
   ]
 };
+// 把卫星表挂到各自母星的 b.moons 属性上，便于 allBodies 遍历；没有卫星的主天体不添加这个属性。
 BODIES.forEach(function (b) {
   if (MOONS[b.id]) b.moons = MOONS[b.id];
 });
+/* 遍历主天体：有真实贴图的先发起加载；再遍历它的卫星——给卫星补程序纹理（TEXCACHE 之前只为主天体建过，
+ * 不补的话取 cols 会得到 undefined → 整个渲染崩掉，见循环里的踩坑注释），有真实贴图的卫星也异步加载。 */
 BODIES.forEach(function (b) {
   if (TEXB64[b.id]) loadReal(b.id);
   (b.moons || []).forEach(function (m) {
@@ -359,6 +473,12 @@ BODIES.forEach(function (b) {
  * 四、3D：旋转 + 透视投影
  *   相机固定看向原点，靠旋转世界来转视角 —— 比搬相机简单，效果一样。
  * ══════════════════════════════════════════════════════════════════════ */
+/* 3D → 2D 透视投影（相机固定看向原点，通过旋转世界模拟转视角）。
+ * 步骤：① 绕 Y 轴按 rotY 旋转 (x,z) 得 x1,z1；② 绕 X 轴按 rotX 旋转 (y,z1) 得 y1,z2；
+ *   ③ 透视缩放 sc = 900/(900 + z2 + camZ) × zoom：900 是焦距，camZ 是相机距离，z2 越大（越远）sc 越小；
+ *   ④ 映射到屏幕中心 (W/2,H/2)，返回屏幕坐标 x/y、缩放系数 s 与深度 z（z2，供远近排序）。
+ * @param {number} x 世界 x 分量（视觉单位）；@param {number} y 世界 y 分量；@param {number} z 世界 z 分量；
+ * @returns {{x:number,y:number,s:number,z:number}} 屏幕上的 x/y、透视缩放系数 s、深度 z。纯函数：只读 S/W/H，不写 DOM、不改状态。 */
 function project(x, y, z) {
   var cy = Math.cos(S.rotY), sy = Math.sin(S.rotY);
   var x1 = x * cy - z * sy;
@@ -373,6 +493,8 @@ function project(x, y, z) {
 /**
  * 视图中心：自由视角时是原点；跟拍某颗行星时，中心跟着那颗行星走。
  * 注意：太阳**永远在原点** —— 跟随只是平移「观察中心」，不能把太阳也搬走（搬走光照方向就全错）。
+ * @returns {{x:number,y:number,z:number}} 观察中心的世界坐标：跟拍时是选中天体（含卫星）的实时位置且不叠 pan；否则是 pan 偏移（默认为原点）。
+ * 副作用：仅在“跟拍却没有 selected”的自愈分支里改 S.follow、S.camZ 并调 setFollowUI(false)；其它情况只读状态。
  */
 function viewCenter() {
   // 跟拍 + 平移叠加：中心 = 星球实时位置 + 平移偏移。
@@ -396,13 +518,20 @@ function viewCenter() {
  */
 /**
  * 卫星的世界坐标：绕母星的小圆（半径与周期按真实关系压缩过）
+ * 相位 a = S.days / m.period × 2π − 1.6（−1.6 是统一起始相位偏移，避免所有卫星在页面刚打开时排成一条线）；
+ * x、z 是半径 m.rOrbit 的圆周分量，y 方向乘 0.35 形成视觉上的轨道倾斜/压扁（只为好看，不是物理计算）。
+ * @param {{x:number,y:number,z:number}} p 母星当前世界坐标；@param {Object} m 卫星数据（需要 period 与 rOrbit）；
+ * @returns {{x:number,y:number,z:number}} 卫星世界坐标。纯函数，只读 S.days。
  */
 function moonWorld(p, m) {
   var a = (S.days / m.period) * 6.28318530718 - 1.6;
   return { x: p.x + Math.cos(a) * m.rOrbit, y: p.y + Math.sin(a) * m.rOrbit * 0.35, z: p.z + Math.sin(a) * m.rOrbit };
 }
 
-/** 统一天体列表：主天体 + 它们各自的卫星（一起参与深度排序，远近才对） */
+/** 统一天体列表：主天体 + 它们各自的卫星（一起参与深度排序，远近才对）
+ * 主天体位置由 posOf(b) 算出；有 b.moons 的再对每颗卫星调 moonWorld(母星位置, 卫星)，并带上 parent。
+ * @returns {Array<{b:Object, wp:{x:number,y:number,z:number}, parent?:Object}>} b 是数据项、wp 是世界坐标、parent 仅卫星有（母星数据项）。
+ * 纯计算（每帧调用），只读 S.days，不改任何全局状态。 */
 function allBodies() {
   var list = [];
   for (var i = 0; i < BODIES.length; i++) {
@@ -414,7 +543,9 @@ function allBodies() {
   return list;
 }
 
-/** 某选中天体的世界坐标（卫星要先算母星位置） */
+/** 某选中天体的世界坐标（卫星要先算母星位置）
+ * @param {Object|null} sel 选中的天体数据（BODIES 项或卫星项；空则返回 null）；
+ * @returns {{x:number,y:number,z:number}|null} 世界坐标；卫星会在 BODIES 里找 parentId 对应母星，找不到则返回 null。纯函数，不改状态。 */
 function worldOf(sel) {
   if (!sel) return null;
   if (sel.parentId) {
@@ -427,6 +558,14 @@ function worldOf(sel) {
 }
 
 
+/* 某主天体在当前模拟时刻的世界位置（太阳固定在原点）。简化版开普勒轨道，够科普展示用：
+ *   ① M = days/period × 2π − 1.6：平近点角（−1.6 是统一初始相位偏移，让天体不会都从同一条线出发，不表示真实历元）；
+ *   ② th = M + 2e·sin(M)：把平近点角一阶近似成轨道真实角度（近日点附近角速度更快、远日点更慢）；
+ *   ③ r = a(1−e²)/(1+e·cosθ)：真实椭圆轨道半径（a=rOrbit、e=偏心率）；
+ *   ④ x=r·cosθ、z=r·sinθ；再按 inc 把 z 分量倾到 y 方向，表达轨道面相对黄道面的倾角。
+ * 太阳（rOrbit=0）直接返回原点——否则 period=0 会除出 NaN。
+ * @param {Object} b BODIES 里的天体（rOrbit、period 必有；e、inc 可缺省当 0）；
+ * @returns {{x:number,y:number,z:number}} 相对太阳的世界坐标；纯函数，只读 S.days。 */
 function posOf(b) {
   if (!b.rOrbit) return { x: 0, y: 0, z: 0 };
   var e = b.e || 0;
@@ -445,9 +584,14 @@ function posOf(b) {
 /* ══════════════════════════════════════════════════════════════════════
  * 五、渲染
  * ══════════════════════════════════════════════════════════════════════ */
+/* STARS：随机生成 220 颗背景星。每颗存归一化屏幕位置 x/y（0~1，绘制时乘 W/H）、半径 r（0.25~1.45 px）、基础透明度 a（0.15~0.65）、
+ * 相位 p（0~6.28），供 drawStars 按 S.t 做缓慢闪烁；它们不随 3D 视角旋转，是固定的远景背景。 */
 var STARS = [];
 for (var i = 0; i < 220; i++) STARS.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.2 + .25, a: Math.random() * .5 + .15, p: Math.random() * 6.28 });
 
+/* 画背景星空：遍历 STARS，把 x/y 映射到当前视口，globalAlpha = 基础透明度 × (0.75 + 0.25·sin(S.t×1.2 + 相位)) 做缓慢呼吸闪烁
+ * （1.2 是闪烁角速度、0.25 是波动幅度），颜色固定 #cfe0ff，画半径 s.r 的圆。循环结束把 globalAlpha 复位为 1，避免影响后面天体的绘制。
+ * 无返回值；副作用是画布绘制，只读 S.t 与 W/H。 */
 function drawStars() {
   for (var i = 0; i < STARS.length; i++) {
     var s = STARS[i];
@@ -459,10 +603,15 @@ function drawStars() {
 }
 
 /** 轨道线：把圆按同一投影摊成椭圆 */
+/* 画一条公转轨道线（只画 BODIES 的主天体，不画卫星轨道）：按椭圆公式均匀采样 N=110 个角度的点，每点按 b.inc 做倾角旋转后投影，
+ * 再减去当前视角中心 center 连成一条折线。N=110 是平滑度与手机性能的折中。
+ * @param {Object} b 有 rOrbit 的主天体（e/inc 可缺省为 0）；@param {{x:number,y:number,z:number}} center 当前视角中心（跟拍/平移时轨道线相对它偏移）；
+ * 无返回值；副作用：在 ctx 上以 rgba(120,150,255,.18) 的 1px 线描边（不填充）。 */
 function drawOrbit(b, center) {
   var e = b.e || 0, a = b.rOrbit, inc = (b.inc || 0) * Math.PI / 180;
   ctx.beginPath();
   var N = 110;
+  /* 从 0 到 2π 取 N+1 个点（首尾重合以闭合折线）：r 用椭圆极坐标公式；y/z 按 inc 旋转；project 时减去 center 换算成相对视角中心的位置。 */
   for (var i = 0; i <= N; i++) {
     var th = i / N * 6.2832;
     var r = a * (1 - e * e) / (1 + e * Math.cos(th));     // 真实椭圆轨道
@@ -477,23 +626,43 @@ function drawOrbit(b, center) {
 }
 
 /** 球体：逐列采样纹理 + 按太阳方向打光 —— 自转与弧面全靠这一步 */
+/**
+ * 用 Canvas 2D 把一颗球“画出来”：不用 3D 库，而是把可见半球切成 N 条竖直经度带逐列填充，再整体打光形成立体感。
+ * 为什么逐列：每列的水平偏移 px=sin(ang)、纵向半高由 pz=cos(ang) 决定，自然得到中间宽、两边窄的球轮廓；
+ *   贴图横向偏移随 spin 变化就产生自转；没有可用真实贴图时用 TEXCACHE 的程序纹理列色。
+ * @param {number} cx 球心屏幕 x；@param {number} cy 球心屏幕 y；@param {number} r 球屏幕半径（已含透视缩放）；
+ * @param {Object} body 天体数据（需要 id/color，可选 glow）；@param {{x:number,y:number}} screenSun 太阳的屏幕坐标（光照方向由球心指向它）；
+ * @param {number} spin 自转相位 0~1（贴图横向滚动量，0 为不动）。
+ * 副作用：在 ctx 上画光晕、逐列贴图/填色并叠加整球径向光照；无返回值。
+ * 失败/兜底：真实贴图未加载完或加载失败自动走程序纹理；连 TEXCACHE 都缺失时用中性灰单色，保证不抛错；r<0.6 时退化成单色小圆点。
+ */
 function drawSphere(cx, cy, r, body, screenSun, spin) {
   if (r < 0.6) { ctx.fillStyle = body.color; ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, r), 0, 6.283); ctx.fill(); return; }
+  // 极小半径的球（远处小卫星）画成至少 1px 的实心小圆点即可，省掉逐列绘制，视觉上无差别。
   var img = IMGS[body.id];                       // 真实贴图（2K 原图，逐列贴到球面）
   var cols = TEXCACHE[body.id];
+  /* 有真实贴图就优先（img 加载完 naturalWidth>0）；否则用程序纹理列色 cols（长度 256）。极端兜底：cols 缺失给一列中性灰，宁可画灰球也不让后面索引 undefined 崩掉渲染。 */
   if (!cols || !cols.length) cols = [[170, 176, 190]];   // 极端兜底：宁可画成灰球，也绝不让整体渲染崩掉
   var texW = cols.length;
+  // 每帧画多少列：随屏幕半径 r 自适应（约直径 2r 乘 2.4 再取整），下限 16 防小球锯齿，上限 384 平衡手机性能与放大后的边缘平滑。
   var N = Math.max(16, Math.min(384, Math.round(r * 2.4)));   // 列数按半径给，上限 384：贴脸放大时球面边缘才不显棱角
 
+  // 光照方向单位向量：由行星中心指向太阳屏幕位置 (lx,ly)；ll 是长度，用 ||1 防止太阳自身（两坐标差为 0）处除以 0。
   var lx = screenSun.x - cx, ly = screenSun.y - cy;      // 光方向：从行星指向太阳
   var ll = Math.hypot(lx, ly) || 1; lx /= ll; ly /= ll;
 
+  /* 外层光晕：以球心为圆心、r×0.9 到 r×2.1 的径向渐变，颜色用 body.glow（缺省主色），内圈 alpha 0.22 渐隐到透明；
+   * 给天体（尤其太阳/亮行星）一圈柔和外发光，不参与光照方向计算。 */
   var halo = ctx.createRadialGradient(cx, cy, r * .9, cx, cy, r * 2.1);
   halo.addColorStop(0, hexA(body.glow || body.color, .22));
   halo.addColorStop(1, hexA(body.glow || body.color, 0));
   ctx.fillStyle = halo;
   ctx.beginPath(); ctx.arc(cx, cy, r * 2.1, 0, 6.283); ctx.fill();
 
+  /* 逐列画可见半球（共 N 条竖带）：u=(i+0.5)/N 是横向归一化位置（0~1），ang=(u−0.5)×π 映射到 −π/2~π/2；
+   * px=sin(ang) 是该列相对球心的水平偏移比例，pz=cos(ang) 是纵深比例（球正中为 1，边缘趋近 0）。
+   * wpx=2r/N+1：列宽再加 1px 与相邻列重叠，防止取整/抗锯齿造成列间透底缝隙。
+   * dx 是该列左边界（向右移半宽使列居中），dy=cy−pz×r 是球面上缘，dh=2×pz×r 是竖带高度（边缘列高度趋近 0）。 */
   for (var i = 0; i < N; i++) {
     var u = (i + .5) / N;                        // 0..1 横跨可见半球
     var ang = (u - .5) * Math.PI;                // → −90°..90° 经度
@@ -503,12 +672,15 @@ function drawSphere(cx, cy, r, body, screenSun, spin) {
 
     if (img && img.naturalWidth) {
       // 有真实贴图：从原图取一条竖带贴到球面这一列（不读像素，file:// 下允许）
+      /* sx=((u+spin)%1+1)%1×图片宽：先加 spin 再取 0~1 的小数（加 1 再取模是为处理负值），映射到纹理横坐标；
+       * sw=图片宽/N 是每列对应的纹理带宽度，至少 1px；当 sx+sw 超出图片右边界（最后一列）时裁到剩余宽度，避免越界拉伸；sw>0 才画。 */
       var sx = ((u + spin) % 1 + 1) % 1 * img.naturalWidth;
       var sw = Math.max(1, img.naturalWidth / N);
       if (sx + sw > img.naturalWidth) sw = img.naturalWidth - sx;
       if (sw > 0) ctx.drawImage(img, sx, 0, sw, img.naturalHeight, dx, dy, wpx, dh);
     } else {
       // 没贴图：用程序生成的列色
+      // 把 u+spin 归一化成 0~1 取程序纹理对应列色，拼成 rgb(...) 后 fillRect 画这一条竖带。
       var col = cols[Math.floor(((u + spin) % 1 + 1) % 1 * texW)];
       ctx.fillStyle = 'rgb(' + col[0] + ',' + col[1] + ',' + col[2] + ')';
       ctx.fillRect(dx, dy, wpx, dh);
@@ -518,6 +690,8 @@ function drawSphere(cx, cy, r, body, screenSun, spin) {
   // ── 光照：一次整体径向渐变（2026-09-15 改）──
   // 原来是逐列压暗，列与列之间会有硬边、看着假；改成整球一次渐变 —— 平滑，
   // 而且自然带出「受光面亮、边缘与背面暗」的立体感（limb darkening），真实星球就是这样。
+  // 光照参数：亮点中心 (ox,oy) 沿指向太阳的方向从球心偏移 0.55r；径向渐变内半径 0.05r、外半径 1.02r 覆盖整球。
+  // 色标含义：靠太阳一侧叠一点暖白高光（α .20）→ 中段无色 → 0.78 处开始压暗 → 球边缘叠深色（α .88）形成背面/边缘变暗的球体轮廓。
   var ox = cx + lx * r * .55, oy = cy + ly * r * .55;   // 亮点朝太阳那侧偏移
   var lit = ctx.createRadialGradient(ox, oy, r * .05, cx, cy, r * 1.02);
   lit.addColorStop(0, 'rgba(255,252,244,.20)');
@@ -528,12 +702,22 @@ function drawSphere(cx, cy, r, body, screenSun, spin) {
   ctx.fillStyle = lit; ctx.fill();
 }
 
+/* 把十六进制颜色转成带透明度的 rgba(...) 字符串，供 Canvas 渐变/描边使用。
+ * @param {string} hex 形如 '#ffd166' 的 6 位十六进制色（必须带 #）；@param {number} a 透明度 0~1；
+ * @returns {string} 'rgba(r,g,b,a)' 字符串。纯函数，不校验 hex 是否合法（数据表保证格式），无副作用。 */
 function hexA(hex, a) {
   var n = parseInt(hex.slice(1), 16);
   return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
 }
 
 /** 土星环：后半 → 球 → 前半（这样环才会「套」在星球上） */
+/**
+ * 画土星环：用 3 条不同宽度/透明度/半径区间的椭圆弧模拟 C、B、A 环，并分前后两半绘制，营造“套在球上”的遮挡关系。
+ * @param {number} cx 球心屏幕 x；@param {number} cy 球心屏幕 y；@param {number} r 球屏幕半径；
+ * @param {boolean} front true 画前半环（画在球前、更亮），false 画后半环（画在球后、透明度压到 0.55 倍）。
+ * 实现：translate 到球心，scale(1, 纵向压扁系数 = max(.14, |sin(rotX)|×.5+.1)) 让环随俯仰角变扁（下限 .14 防止侧看时成一条线）；
+ * 每道环的描边中心半径是 r×(内径比例+外径比例)/2，lineWidth=r×(外径−内径)，arc 从 0 到 π 或从 π 到 0 只画一半圆。
+ * 副作用是 ctx 绘制并用 save/restore 恢复变换；无返回值。三个环带的半径比例/透明度是视觉设计值，不要改。 */
 function drawRing(cx, cy, r, front) {
   // 三道环（C 环内 / B 环主体 / A 环外）+ 卡西尼缝，比单一粗环像样得多
   var bands = [
@@ -556,8 +740,12 @@ function drawRing(cx, cy, r, front) {
 }
 
 /* 小行星带：主带在火星与木星之间（约 2.1~3.3 AU），用一批小点表示，自己也缓慢公转 */
+/* BELT：主小行星带的 320 个随机点；每项 a（190~236 的视觉半径，落在火星 168 与木星 250 之间）、th（初始角度）、
+ * inc（上下散开 −0.11~0.11）、sp（各自公转的相对速度 0.55~0.80）、sz（基准大小 0.4~1.5）。
+ * 下面用 IIFE（定义后立刻执行的函数）生成数组，只为不在全局留下临时变量 i。 */
 var BELT = [];
 (function () {
+  // 随机生成 320 颗：a 在 190~236 之间铺开一圈，角度覆盖整个 2π，inc/sp/sz 少量随机变化，避免整齐得像一条线。
   for (var i = 0; i < 320; i++) {
     BELT.push({
       a: 190 + Math.random() * 46,          // 视觉半径落在火星(168)与木星(250)之间
@@ -568,6 +756,9 @@ var BELT = [];
     });
   }
 })();
+/* 画小行星带：每个点的角度 = 初始 th + S.days×0.0022×sp（0.0022 是整体公转慢速，sp 让它各自略有差异）；位置在半径 a 的圆上，
+ * 高度由 z×inc 压出一点上下厚度；相对观察中心投影，p.s<=0 表示在相机后方/无效，直接跳过。屏幕大小 r=max(0.5, sz×p.s×1.1) 至少半像素；
+ * 统一灰蓝色半透明小方块。无返回值，副作用是投影/填充画布；只读 S.days 与传入的 center。 */
 function drawBelt(center) {
   ctx.fillStyle = 'rgba(190,190,205,.5)';
   for (var i = 0; i < BELT.length; i++) {
@@ -584,10 +775,21 @@ function drawBelt(center) {
 /* ══════════════════════════════════════════════════════════════════════
  * 六、主循环
  * ══════════════════════════════════════════════════════════════════════ */
+/* last：上一帧 requestAnimationFrame 的时间戳（毫秒）；loop 用相邻时间戳的差算 dt。初始 0，首帧差值很大但会被下面的 0.06 上限截住。 */
 var last = 0;
+/* 每帧渲染主循环（由 requestAnimationFrame 递归调度；ts 是浏览器传入的高精度时间戳，单位毫秒）。流程：
+ *   ① dt = min(0.06, (ts−last)/1000 || 0)：真实经过秒数，封顶 0.06 秒——切到别的标签页再回来时间差可能很大，不封顶会让行星一下跳一大段；
+ *   ② 推进 S.t（真实时间，用于闪烁）、未暂停时 S.days += dt×S.speed（模拟天数）、S.spin += dt×0.55（自转独立计时，暂停也不停）；
+ *   ③ 取观察中心 center；按是否跟拍设相机目标距离 camTarget（跟拍时 max(10, rPlanet×4.2)：大行星站远些、小卫星贴近看，10 是下限），
+ *      S.camZ 每帧以 dt×2.6 的系数平滑逼近目标；屏幕太阳坐标 screenSun = project(−center)：太阳永远在世界原点，相对观察中心是取负；
+ *   ④ 清屏并画星空；计算所有主天体/卫星的位置并投影进 items；按 showOrbit 画主天体轨道，画小行星带；
+ *   ⑤ 按投影深度 z 从大到小排序（远的先画），逐个画后半环/球体/前半环/名称标签（选中高亮）；
+ *   ⑥ 末尾 requestAnimationFrame(loop) 预约下一帧。
+ * 副作用：改 S 的计时与相机距离、重绘整个画布；无返回值。 */
 function loop(ts) {
   var dt = Math.min(.06, (ts - last) / 1000 || 0);
   last = ts; S.t += dt;
+  // 推进三种时间：S.t 只用于闪烁；S.days 受暂停与倍速影响；S.spin 独立计时，让暂停/跟拍时球面仍可自转方便细看。
   if (!S.paused) S.days += dt * S.speed;
   S.spin += dt * 0.55;      // 自转永远在走：暂停/跟拍时也能看出球面在转
 
@@ -595,13 +797,19 @@ function loop(ts) {
   var center = viewCenter();
   // 跟拍 = 相机真正凑近：目标距离按行星大小算（大行星站远点、小行星贴近看）
   var camTarget = (S.follow && S.selected) ? Math.max(10, S.selected.rPlanet * 4.2) : 900;   // 10 单位下限：月球这种小球也能贴近
+  /* 相机距离平滑：每帧向 camTarget 靠近 dt×2.6 的比例（dt 封顶后该系数不超过约 0.156），避免复位/跟拍时镜头瞬移；
+   * camTarget 自由全景是 900（与初始 camZ 一致），跟拍时是所选天体 rPlanet×4.2 且至少 10 单位。 */
   S.camZ += (camTarget - S.camZ) * Math.min(1, dt * 2.6);
+  // 太阳固定在世界原点：相对观察中心 center 的位置是 (−center.x,−center.y,−center.z)，投影成屏幕坐标给 drawSphere 当光源位置。
   var screenSun = project(-center.x, -center.y, -center.z);
 
+  // 画布清屏为深空底色并画背景星空；本帧其余绘制都叠加在它上面。
   ctx.fillStyle = '#03040c'; ctx.fillRect(0, 0, W, H);
   drawStars();
 
   // 收集所有要画的东西（含深度），远的先画
+  /* 对每个主天体/卫星：世界坐标减去观察中心得到相对位置 rel → 投影得 p → 把 b/p/rel/parent 装进 items；
+   * 此时还没排序，下一步 sort 决定谁先画（p.z 越大越远）。 */
   var items = [];
   allBodies().forEach(function (it) {
     var wp = it.wp;
@@ -611,21 +819,31 @@ function loop(ts) {
   });
 
   if (S.showOrbit) {
+    // 轨道线开关：只画主天体的公转轨道（BODIES 且 rOrbit 非 0）；卫星轨道不画，避免画面太乱。
     BODIES.forEach(function (b) {
       if (b.rOrbit) drawOrbit(b, center);
     });
   }
+  // 小行星带总是绘制（不跟 showOrbit 开关走）。
   drawBelt(center);
 
+  /* 深度排序：投影深度 p.z 越大（离相机越远）越先画，后画的近处物体覆盖远处物体，得到正确遮挡；卫星也在这同一列表里排序。 */
   items.sort(function (a, c) { return c.p.z - a.p.z; });    // 深度排序：远的先画
 
+  /* 逐个绘制已排序的天体（前进后近）：
+   * r = rPlanet×p.s×1.15：视觉半径 = 数据半径 × 透视缩放，再整体放大 1.15 倍让行星更显眼；
+   * spinDeg = S.spin×24/|b.spin（缺失时按 24 兜底）|：以 24 小时为基准把独立自转计时换算成该天体的累计圈数——自转周期越短转得越快；
+   * 取小数部分得到 0~1 的自转相位（贴图横向偏移）；负自转周期（金星/天王星）当前只按绝对值定速度，画面里不表现逆向。 */
   items.forEach(function (it) {
     var b = it.b, p = it.p;
     var r = b.rPlanet * p.s * 1.15;
     var spinDeg = S.spin * 24 / Math.abs(b.spin || 24);    // 自转圈数（用独立计时器）
     var spin = spinDeg - Math.floor(spinDeg);
+    // 土星环分两次画：球体之前先画后半环，球体之后再画前半环（front=true），才能正确“套”住星球；别的天体没有 ring 字段不执行。
     if (b.ring) drawRing(p.x, p.y, r, false);
     if (b.id === 'sun') {
+      /* 太阳画法特殊：先在球外画一层半径 r×3.4 的径向光晕（中心暖白 → 橙 → 透明），再以自身位置为光源画球，让太阳整面发亮；
+       * spin 固定 0.5，只是稍微滚一下程序纹理，不代表真实太阳自转。 */
       var g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.4);
       g.addColorStop(0, 'rgba(255,238,180,.95)');
       g.addColorStop(.28, 'rgba(255,186,80,.55)');
@@ -634,10 +852,14 @@ function loop(ts) {
       ctx.beginPath(); ctx.arc(p.x, p.y, r * 3.4, 0, 6.283); ctx.fill();
       drawSphere(p.x, p.y, r, b, { x: p.x, y: p.y }, 0.5);
     } else {
+      // 其它天体：用屏幕上的太阳位置作为光源方向，配合自身的自转相位 spin 绘制受光球面。
       drawSphere(p.x, p.y, r, b, screenSun, spin);
     }
+    // 球体画完后再画土星环的前半部分（只有带 ring 标记的天体执行）。
     if (b.ring) drawRing(p.x, p.y, r, true);
     if (S.showLabel) {
+      /* 名称标签（showLabel 开关）：卫星字号 10px、主天体 11px（用有没有 parent 区分）；当前选中天体用青色高亮，其余淡蓝半透明；
+       * 文字水平居中，画在球体上方 r+6 像素处。fillText 不会自动裁剪，屏幕外的标签随画布一起被裁掉。 */
       ctx.font = (it.parent ? '10px ' : '11px ') + '-apple-system,"PingFang SC",sans-serif';
       ctx.fillStyle = S.selected && S.selected.id === b.id ? 'rgba(125,234,224,.95)' : 'rgba(180,196,230,.7)';
       ctx.textAlign = 'center';
@@ -645,33 +867,52 @@ function loop(ts) {
     }
   });
 
+  // 预约下一帧：浏览器在下一次重绘前再调 loop，形成持续动画循环（不捕获额外状态，时间戳由浏览器传入）。
   requestAnimationFrame(loop);
 }
 
 /* ══════════════════════════════════════════════════════════════════════
  * 七、交互
  * ══════════════════════════════════════════════════════════════════════ */
+/* 交互状态：pts 是对象，键为 pointerId（每根手指/指针的唯一编号）→ 该指当前坐标 {x,y}，支持多指同时按；
+ * down 是本次手势的起点与时间（第一根手指按下时记），moved 是本次手势累计位移（像素和）。
+ * Pointer Events 把鼠标、触摸、触控笔统一成 pointer 事件，一套逻辑即可支持桌面与手机。 */
 var pts = {};              // pointerId → 当前坐标（每个手指各记各的，不再用全局 lastX）
 var down = null;           // 本次按下信息（用于区分「拖视角」和「点行星」）
 var moved = 0;             // 本次手势累计位移
 
+/* 按下/触碰画布（回调 e 是 PointerEvent）：登记该指针的坐标进 pts；
+ * 若这是第一根手指（pts 只有一个键），记录本次手势起点 (x,y)、时间 t=Date.now()，并把累计位移 moved 清零。
+ * 然后用 setPointerCapture 把该指针捕获到画布：手指滑出画布边界仍能继续收到 move/up，不会丢掉手势；
+ * try/catch 吞掉某些浏览器/指针类型不支持捕获时的异常。无返回值；副作用：改 pts/down/moved 并请求指针捕获。 */
 cv.addEventListener('pointerdown', function (e) {
   pts[e.pointerId] = { x: e.clientX, y: e.clientY };
   if (Object.keys(pts).length === 1) { down = { x: e.clientX, y: e.clientY, t: Date.now() }; moved = 0; }
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
 });
 
+/* 指针移动（回调 e）：先查 pts 里是否登记过该 pointerId，没有就忽略（未按下的悬停移动不处理）。
+ * 按当前按下的指针数分两路：
+ *   - 双指及以上：更新该指坐标，取前两指算指距与中点 → 捏合缩放；有上一帧中点时算中点位移 → 跟拍时转视角、自由视角时平移世界中心；标记 moved=999 让本次手势不算点击；
+ *   - 单指：用本次坐标与该指上次坐标求 dx/dy，更新坐标与累计位移，绕 Y/X 轴旋转视角（rotX 夹在 ±1.45 弧度防翻转）。
+ * 无返回值；副作用：改 pts、S.zoom/rotX/rotY/pinch/pinchMid/panX/panY/panZ、moved。 */
 cv.addEventListener('pointermove', function (e) {
   var p = pts[e.pointerId];
   if (!p) return;
   var ids = Object.keys(pts);
   if (ids.length >= 2) {                       // 双指：捏合缩放 + 拖动平移
+    /* 双指手势：先更新该指坐标，再取最先登记的两根手指计算指距 d 与中点 mid（只取前两根，逻辑简单、体验也够用）。 */
     p.x = e.clientX; p.y = e.clientY;
     var a = pts[ids[0]], b = pts[ids[1]];
     var d = Math.hypot(a.x - b.x, a.y - b.y);
+    /* 捏合缩放：S.pinch 是上一帧的指距（初始 0）。非 0 时用「本次指距 ÷ 上次指距」作倍率乘到 S.zoom，并夹在 0.2~48：
+     * 下限防缩成一个小点，上限 48 倍足以贴近看行星表面细节；刚凑成双指的第一帧只记录基准 S.pinch=d，不产生缩放（比值相当于 1）。
+     * 若两指重合导致 d=0，后续 d/S.pinch 为 0 会被下限 0.2 接住，不会变 NaN。 */
     if (S.pinch) S.zoom = Math.max(.2, Math.min(48, S.zoom * (d / S.pinch)));   // 上限 48 倍：能怼到贴脸看细节
     S.pinch = d;
     // ── 双指中点移动 → 平移视角（这才是「真的自由视角」）──
+    /* 上一帧中点 S.pinchMid（初始 null）与当前中点 mid 的差就是两指整体移动量 ddx/ddy（屏幕像素）；
+     * 第一帧只建立基准。|ddx|+|ddy| 不超过 0.5 像素的手抖忽略，避免静止按住时视角缓慢漂移。 */
     var mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     if (S.pinchMid) {
       var ddx = mid.x - S.pinchMid.x, ddy = mid.y - S.pinchMid.y;
@@ -679,6 +920,8 @@ cv.addEventListener('pointermove', function (e) {
           if (S.follow) {
             // ── 跟拍中：双指拖动 = 绕着星球转视角（只改相机角度，中心纹丝不动）──
             // 这样无论怎么拖，星球永远钉在画面正中，跟拍不可能「被拖没」。
+            /* 跟拍时观察中心由 viewCenter 固定在星球上，所以拖动只改相机朝向：rotY/rotX 增量 = 中点位移 × 0.008（弧度/像素），
+             * rotX 仍夹在 ±1.45，效果就是绕着这颗星球转着看。 */
             S.rotY += ddx * .008;
             S.rotX = Math.max(-1.45, Math.min(1.45, S.rotX + ddy * .008));
           } else {
@@ -688,16 +931,23 @@ cv.addEventListener('pointermove', function (e) {
             var k = (900 + S.camZ) / (900 * S.zoom);
             var cy0 = Math.cos(S.rotY), sy0 = Math.sin(S.rotY);
             var cx0 = Math.cos(S.rotX), sx0 = Math.sin(S.rotX);
+            /* 位移换算与符号：观察中心要往“画面内容移动的反方向”移动，手指向右拖（ddx>0）时 panX 带负 ddx，画面才会跟着手走。
+             * 再按 rotY（水平旋转）与 rotX（俯仰）的 cos/sin 把屏幕平面的位移转回世界三轴分量，保证转视角后拖拽方向仍与画面一致；
+             * 其中 ddy>0 表示两指向下移，对应把观察中心向世界某个方向推，具体分量见代码（y 用 cx0 缩放）。 */
             S.panX += (-ddx * cy0 + ddy * sy0 * sx0) * k;
             S.panZ += ( ddx * sy0 + ddy * cy0 * sx0) * k;
             S.panY += (-ddy * cx0) * k;
           }
       }
     }
+    // 把当前中点记为下一帧的“上一帧中点”，并标记本次手势动过（moved=999 远大于点击阈值 12，抬手不会触发 pickAt）。
     S.pinchMid = mid;
     moved = 999;                               // 缩放过的手势一律不算点击
     return;
   }
+  /* 单指拖动 → 旋转视角：dx/dy 是本帧与上帧的坐标差；moved 累加绝对位移，用于抬手时判断“是拖动还是点击”。
+   * 灵敏度 0.006 弧度/像素（约 0.34°/px）：横向 dx 绕 Y 轴转，纵向 dy 加到俯仰角 rotX，
+   * rotX 夹在 ±1.45 弧度（约 ±83°）防止转过极点、画面上下翻转。 */
   var dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   moved += Math.abs(dx) + Math.abs(dy);
@@ -705,20 +955,33 @@ cv.addEventListener('pointermove', function (e) {
   S.rotX = Math.max(-1.45, Math.min(1.45, S.rotX + dy * .006));
 });
 
+/* 抬起/取消指针时的统一处理（pointerup 与 pointercancel 共用；回调 e 是被结束的 PointerEvent）。
+ * 从 pts 删掉这根手指；剩余少于 2 根时清空 pinch/pinchMid（下次再凑成双指必须重建指距/中点基准，防跳变）；只要还有手指按着就 return，等全部抬手再判定。
+ * 最后一根手指抬起时：只有「本次手势累计位移 < 12 像素且按住不到 350ms」才算点击 → pickAt(起点)；否则只是拖视角，不弹卡片。
+ * 最后重置 down/moved。副作用：改 pts、S.pinch/S.pinchMid，可能选中天体/改卡片；无返回值。 */
 function endPointer(e) {
   delete pts[e.pointerId];
   if (Object.keys(pts).length < 2) { S.pinch = 0; S.pinchMid = null; }
   if (Object.keys(pts).length > 0) return;
   // 只有「几乎没动 + 按得短」才算点击 —— 这样拖完视角抬手就不会误弹卡片
+  // 阈值：累计位移 <12px 且按下 <350ms，轻点才打开资料；慢按/长拖都只当操作视角。
   if (down && moved < 12 && Date.now() - down.t < 350) pickAt(down.x, down.y);
   down = null; moved = 0;
 }
+// 绑定抬起与取消：手指移出/系统打断（来电、手势取消）也走同一清理逻辑，避免 pts 里残留已结束的手指，让后续误判成双指或造成跳变。
 cv.addEventListener('pointerup', endPointer);
 cv.addEventListener('pointercancel', endPointer);
 
 /** 点选：屏幕距离最近且在命中范围内的天体 */
+/**
+ * 屏幕点选：先按当前观察中心重新计算所有主天体/卫星的屏幕投影位置，找出在命中半径内且距点击点最近的一个。
+ * 命中半径 r=max(26, rPlanet×p.s×2.4)：屏幕半径放大 2.4 倍且至少 26 像素，给手指/鼠标足够宽容度，否则小卫星几乎点不中。
+ * @param {number} cx 点击处的客户端 x（画布全屏，因此也等于画布坐标）；@param {number} cy 点击处 y；
+ * 无返回值；副作用：命中则 selectBody(hit) 更新选中态与卡片，否则 hideCard() 收起卡片（非跟拍时清空 selected）。
+ */
 function pickAt(cx, cy) {
   var center = viewCenter();
+  /* hit：当前最佳命中天体；best：当前最小屏幕距离（初始 1e9 表示“还很远”）。allBodies() 含卫星，所以卫星也能被点选。 */
   var hit = null, best = 1e9;
   allBodies().forEach(function (it) {           // 卫星也是可点选天体
     var b = it.b, wp = it.wp;
@@ -727,9 +990,12 @@ function pickAt(cx, cy) {
     var d = Math.hypot(p.x - cx, p.y - cy);
     if (d < r && d < best) { best = d; hit = b; }
   });
+  // 在所有候选里选「落在各自命中圈内且距离最小」的天体；一个都没命中就关卡片（非跟拍时会清空 selected）。
   if (hit) selectBody(hit); else hideCard();
 }
 
+/* 鼠标滚轮缩放（回调 e）：preventDefault 阻止页面跟着滚动（所以注册时要 {passive:false} 才允许调用 preventDefault，浏览器才不会在控制台警告并忽略）。
+ * deltaY>0（向下滚）把 zoom 乘 0.92 缩小，否则乘 1.08 放大；与双指捏合同样夹在 0.2~48 倍。无返回值，副作用：改 S.zoom。 */
 cv.addEventListener('wheel', function (e) {
   e.preventDefault();
   S.zoom = Math.max(.2, Math.min(48, S.zoom * (e.deltaY > 0 ? .92 : 1.08)));   // 双指/滚轮同一套范围
@@ -738,6 +1004,9 @@ cv.addEventListener('wheel', function (e) {
 /* ══════════════════════════════════════════════════════════════════════
  * 八、科普卡片
  * ══════════════════════════════════════════════════════════════════════ */
+/* 同步“退出跟拍”的界面：on 为 true 时显示顶部 #bFollow（文字改为「跟拍：<名称> ✕」），并给右下角大按钮 #exitFollow 加 .show；false 时反过来隐藏/移除。
+ * @param {boolean} on 是否处于跟拍状态；无返回值。副作用：改两个元素的 display/class/textContent（只动 DOM，不改 S 状态）。
+ * 注意：S.follow 本身由调用方设置；本函数只负责把界面切到对应样子。元素做了存在性判断，缺元素不会抛错。 */
 function setFollowUI(on) {
   var el = document.getElementById('bFollow');
   if (el) {
@@ -749,6 +1018,8 @@ function setFollowUI(on) {
   if (big) { if (on) big.classList.add('show'); else big.classList.remove('show'); }
 }
 
+/* 退出跟拍、回到全景：S.follow=false，把相机距离 S.camZ 重置为 900，调用 setFollowUI(false) 隐藏退出按钮，并把底部 #hint 恢复为通用手势提示。
+ * 不修改 S.selected/卡片（#cFree 也调用本函数）；pan 留给用户或 #bReset 复位。无返回值；副作用：改 S.follow/camZ 与 DOM。 */
 function exitFollow() {
   S.follow = false;
   S.camZ = 900;
@@ -756,25 +1027,37 @@ function exitFollow() {
   document.getElementById('hint').textContent = '单指拖动转视角 · 双指拖动平移 · 双指捏合缩放 · 点天体看资料';
 }
 
+/* 选中并展示某个天体的科普卡片：把 b 的 name/en/type 写入 #cName/#cEn/#cType，把 facts 数组拼成表格行写入 #cTable，desc 用 textContent 写入 #cDesc；
+ * 给 #card 加 .show 显示，并把 #hint 透明度设为 0（卡片压在底部提示上方）。@param {Object} b 来自 BODIES 或 MOONS 的天体项；
+ * 无返回值；副作用是改 DOM（不改变 S.follow，是否跟拍仍由按钮决定）。
+ * 安全说明：facts 拼成 innerHTML，但内容全是本文件内的作者静态文案、不含用户输入，所以没有注入风险。 */
 function selectBody(b) {
   S.selected = b;
   document.getElementById('cName').textContent = b.name;
   document.getElementById('cEn').textContent = b.en;
   document.getElementById('cType').textContent = b.type;
   var rows = '';
+  // 每个 fact 是 [标签, 值]：拼成一行两个单元格的表格行；固定数据直接拼字符串，省去逐个创建 DOM 节点。
   b.facts.forEach(function (f) { rows += '<tr><td>' + f[0] + '</td><td>' + f[1] + '</td></tr>'; });
   document.getElementById('cTable').innerHTML = rows;
   document.getElementById('cDesc').textContent = b.desc;
   document.getElementById('card').classList.add('show');
   document.getElementById('hint').style.opacity = 0;
 }
+/* 关闭科普卡片：移除 #card 的 .show、把 #hint 的透明度恢复为 1；如果不是跟拍状态（!S.follow）就清空 S.selected（取消选中高亮）。
+ * 跟拍中特意保留选中——之前踩过的 bug：关掉卡片导致选中被清空，相机中心丢失、视角掉回太阳。
+ * 无返回值；副作用：改 DOM class/style，可能改 S.selected。 */
 function hideCard() {
   document.getElementById('card').classList.remove('show');
   // 关掉卡片**不等于**取消跟拍：正在跟拍时保留选中，否则相机会掉回太阳（这是之前的 bug）
   if (!S.follow) S.selected = null;
   document.getElementById('hint').style.opacity = 1;
 }
+// 关闭按钮（✕）绑定 hideCard，点它只收卡片；跟拍时选中天体保持不变。
 document.getElementById('cardClose').addEventListener('click', hideCard);
+/* “跟拍这颗”按钮：把 S.follow 置 true，清零 pan 偏移让观察中心正好落在选中天体上，收起卡片、调 setFollowUI(true) 显示退出按钮，
+ * 并把 #hint 换成跟拍操作提示。注意不重置 zoom/camZ：相机距离由 loop 里的 camTarget 每帧平滑拉近，这样能保留用户当前的缩放，
+ * 不打断“跟拍后继续放大看细节”的手感。无返回值；副作用：改 S.follow/pan 与多个 DOM。 */
 document.getElementById('cFollow').addEventListener('click', function () {
   S.follow = true;
   // 跟拍不再重置缩放：缩放交给相机距离 + 用户捏合，重置会打断「跟拍后继续放大看细节」的手感。
@@ -783,36 +1066,50 @@ document.getElementById('cFollow').addEventListener('click', function () {
   setFollowUI(true);
   document.getElementById('hint').textContent = '跟拍中：捏合放大看细节 · 双指拖动绕它转 · 点右下角「✕ 退出跟拍」回全景';
 });
+// “自由视角”按钮复用 exitFollow：退出跟拍、相机距离回到 900，观察中心回到 S.pan（刚进跟拍时已清零，所以回原点全景）。
 document.getElementById('cFree').addEventListener('click', exitFollow);
 // 「返回大厅」只在网站版显示：本地单文件（file:// / content://）回不到大厅，露出来只会是死链
+/* 返回大厅链接显隐（IIFE：定义后立即执行的函数）：#backHall 默认 display:none；只有通过 http/https 打开（网站版）时加 .show 显示。
+ * 无返回值；副作用是改 #backHall 的 class；元素不存在就直接返回。 */
 (function () {
   var bh = document.getElementById('backHall');
   if (!bh) return;
   if (location.protocol === 'http:' || location.protocol === 'https:') bh.classList.add('show');
 })();
 // 右下角大按钮：跟拍时最主要的退出口，千万别让它失灵
+/* 两个退出入口都绑定 exitFollow：右下角大按钮方便手机拇指点，顶部 #bFollow 标签也能点；两处都要保持可用。 */
 document.getElementById('exitFollow').addEventListener('click', exitFollow);
 document.getElementById('bFollow').addEventListener('click', exitFollow);   // 点顶部标签也能退出跟拍
 
 /* ══════════════════════════════════════════════════════════════════════
  * 九、控制条
  * ══════════════════════════════════════════════════════════════════════ */
+/* 时间倍率档位 SPEEDS（单位：地球日/真实秒）：#bSpeed 每点一次切到下一档（到末尾回到 1）。500 档让外行星也能很快看出移动。 */
 var SPEEDS = [1, 5, 20, 100, 500];
+/* 暂停/继续按钮（this 是被点的按钮）：翻转 S.paused，文字在 ⏸ 与 ▶ 间切换，.on 类表示“已暂停”。
+ * 暂停只停 S.days（公转），自转 S.spin 与星空闪烁 S.t 独立推进，照常运行。 */
 document.getElementById('bPause').addEventListener('click', function () {
   S.paused = !S.paused; this.textContent = S.paused ? '▶' : '⏸';
   this.classList.toggle('on', S.paused);
 });
+/* 切时间倍率：indexOf 找当前档位，取下一档并用取模循环回开头；按钮文字显示「×N 天/秒」。
+ * 若 S.speed 被改成不在 SPEEDS 里的值，indexOf 返回 -1，下一档会是 SPEEDS[0]。 */
 document.getElementById('bSpeed').addEventListener('click', function () {
   var i = SPEEDS.indexOf(S.speed);
   S.speed = SPEEDS[(i + 1) % SPEEDS.length];
   this.textContent = '×' + (S.speed >= 1 ? S.speed + ' 天/秒' : S.speed);
 });
+// 轨道线开关：翻转 S.showOrbit，并用 .on 类同步按钮的激活外观（默认开，HTML 初始就带 class="on"）。
 document.getElementById('bOrbit').addEventListener('click', function () {
   S.showOrbit = !S.showOrbit; this.classList.toggle('on', S.showOrbit);
 });
+// 名称标签开关：翻转 S.showLabel，.on 类同步（默认开；loop 里按该标志决定是否 fillText 画标签）。
 document.getElementById('bLabel').addEventListener('click', function () {
   S.showLabel = !S.showLabel; this.classList.toggle('on', S.showLabel);
 });
+/* 复位按钮：rotX 回 0.42、rotY 回 0、zoom 回 1、camZ 回 900，pan 三轴清零（回到全景），退出跟拍并隐藏退出按钮、关闭卡片，
+ * 并把提示条恢复成通用手势说明。不重置 S.days/speed/paused，所以只复位视角、不动当前模拟时间和播放状态。
+ * 无返回值；副作用是改多个 S 字段与 DOM。 */
 document.getElementById('bReset').addEventListener('click', function () {
   S.rotX = .42; S.rotY = 0; S.zoom = 1; S.camZ = 900;
   S.panX = 0; S.panY = 0; S.panZ = 0;          // 平移也归零，回到全景
@@ -823,12 +1120,18 @@ document.getElementById('bReset').addEventListener('click', function () {
 /* ══════════════════════════════════════════════════════════════════════
  * 十、启动
  * ══════════════════════════════════════════════════════════════════════ */
+/* 适配窗口/屏幕尺寸与设备像素比：DPR=min(2, devicePixelRatio||1) 把高分屏的渲染倍率封顶 2，兼顾清晰度与手机性能；
+ * W/H 取 canvas 的 CSS 显示宽高（全屏即视口），把画布的位图尺寸设为 W×DPR、H×DPR，再用 ctx.setTransform(DPR,0,0,DPR,0,0)
+ * 让后续所有绘制仍按 CSS 像素坐标（投影用的 W/H）进行，不会因高清屏而缩小/错位。
+ * 无返回值；副作用：改 DPR/W/H 与 canvas 的 width/height、ctx 的变换矩阵。 */
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = cv.clientWidth; H = cv.clientHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
+/* 窗口尺寸变化（resize）立即重算；手机旋转屏幕（orientationchange）后新布局尺寸可能延迟稳定，所以等 260ms 再 resize。
+ * 先手动 resize() 一次保证首帧 W/H/DPR 就绪，再启动 requestAnimationFrame(loop) 进入渲染主循环。 */
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', function () { setTimeout(resize, 260); });
 resize();

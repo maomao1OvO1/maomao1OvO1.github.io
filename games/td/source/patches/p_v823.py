@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 # v8.23 ① 修主界面横屏被裁（版本号与底部按钮都显示不全）
 #      ② 新增「版本信息」面板：点版本号展开，再点一下关上（方便别人反馈 bug 时提供版本/环境）
+# 留档补充：p 是启动 cwd 下的旧单文件 game.html，不是当前 src/；UTF-8 读 s，rep 先 assert 每处整段恰好 cnt 次，
+# 再在内存改文本，全部通过后文件尾才写回。历史脚本还从 navigator.userAgent 取设备信息，内容只读展示/复制，不写业务存档。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 替换全局 s 中匹配 cnt 次的 old 为 new，label 是日志，无返回值；断言失败抛错并保留原文件。
+    # 版本号按钮/弹层/显示与复制/关闭/隐藏收纳是同一组 UI，必须分别唯一命中，避免新面板漏收或点击无法关闭。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
@@ -33,6 +37,8 @@ rep('''  .home-foot{font-size:10px;color:#4d678f;letter-spacing:1px;}''',
     .home-foot{display:none;}
   }''',
     '横屏 640px 档压缩规则')
+# 在原 home-foot 样式处追加 @media(max-height:640px) 压缩档：压缩行距/按钮/标题并隐藏页脚，不删除菜单入口；
+# 锚点是旧 .home-foot 唯一规则，选错位置会覆盖别的样式或使横屏仍被裁切。旧版本号 span→按钮保 id，并补按钮样式。
 
 # ═══════ ② 版本号改成可点的「版本信息」入口 ═══════
 rep('''    <div class="home-top"><span>MAOMAO · TOWER DEFENSE</span><span id="homeVer">v__VERSION__</span></div>''',
@@ -60,6 +66,7 @@ rep('''<div class="ov hidden" id="helpOv">''',
 </div>
 <div class="ov hidden" id="helpOv">''',
     '版本信息弹层 HTML')
+# 在旧 helpOv 前添加 verOv：标题、#verSub、#verBody、复制 #verCopyBtn 与关闭 #verCloseBtn。必须保持整个旧 helpOv 开头唯一。
 
 JS = u'''
 /* ===== v8.23 版本信息面板 =====
@@ -135,9 +142,14 @@ function toggleVerInfo(){
 }
 '''
 rep('function updateHud(){', JS.strip() + '\nfunction updateHud(){', '版本信息面板 JS')
+# JS 是待插入的源码字符串：verInfoRows 从全局版本/关卡/塔/成就/存档与 navigator.userAgent 汇总只读报告行；
+# verInfoText 串联成可复制文本；showVerInfo 拼 HTML 并打开 verOv，hideVerInfo 关闭，toggleVerInfo 按当前 hidden 状态切换。
+# 它不改版本号、不发网络请求、不写进度；只读 localStorage 与运行时变量。复制失败时绑定处会插可手动复制的 textarea。
 
 # 游戏版本号常量（从 homeVer 里取，打包时已注入）
 rep("var BUILD_CODE = 69;", "var BUILD_CODE = 69;\nvar GAME_VER = '8.23';                   /* v8.23：版本信息面板显示用（与 version.json 同步）*/", 'GAME_VER 常量')
+# 新增 homeVer 点击开关、关闭按钮、复制按钮绑定（后两者之后才设置）；saveToClipboard 失败就回退到可见 textarea。再向 hideAll
+# 弹层 id 数组加 verOv。GAME_VER 常量取代从 homeVer 取码的假设；所有涉及旧版号/BUILD_CODE 的行需整段精确匹配。
 
 # 绑定 + hideAll 收纳
 rep("""  on('wxBox', function(){ showWeatherHelp(); });      /* v8.18：点 HUD 天气框看完整说明 */""",

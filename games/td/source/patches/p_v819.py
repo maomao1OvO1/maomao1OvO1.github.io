@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 # v8.19 修复毛毛报的 bug：点「无尽模式」却先弹「第 1 关」的关卡开幕提示
+# 留档补充：p 指向启动 cwd 下旧单文件 game.html；整读 s 后 rep 用 assert 确认各整段恰好 cnt 次命中，统一改内存，末尾写回。
+# 改的是模式分派与开场说明，不是战斗规则：无尽借第 1 关地形开始但走 showEndlessIntro，续玩跳过说明直接开打。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 替换全局 s 中恰好 cnt 次出现的 old 为 new，label 为日志，无返回值；断言不满足即抛错，内存改动不会写入。
+    # 入场模式参数与分流调用彼此配套，锚点唯一才能保证只改旧版 startLevel/startEndless/resumeEndless 的签名。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
@@ -55,6 +59,8 @@ function showEndlessIntro(){
 }
 '''
 rep('''var SHOP_POOL = [''', INTRO.strip() + '\nvar SHOP_POOL = [', '新增 showEndlessIntro')
+# INTRO 是插在 SHOP_POOL 前的 JS 字符串：showEndlessIntro 在 NO_INTRO 时直接开打，否则填 introTitle/introSub/introBody
+# 展示天气/契约/商店/BOSS/盗金贼/维护费/转生等无尽说明并暂停开 introOv。文字只是介绍，不能拿其中的数当结算公式。
 
 # ---------- 2. startLevel 支持「以无尽模式开局」并分流弹层 ----------
 rep('''function startLevel(i){
@@ -71,6 +77,8 @@ rep('''  showLevelIntro(i);                                  /* v8.4：关卡开
   else if (endless) showEndlessIntro();
   else showLevelIntro(i);                             /* v8.4：关卡开幕提示（点「开始战斗」才真正开打） */''',
     'startLevel 分流开幕提示')
+# startLevel 增加 asEndless/noIntro：endless 从 !!asEndless 设定；末尾有 noIntro 就恢复 running/paused 直接开打，
+# 否则 endless 调 showEndlessIntro，普通关卡才调 showLevelIntro。旧调用不传参仍表示普通关卡。
 
 # ---------- 3. startEndless / resumeEndless 走新通道 ----------
 rep('''function startEndless(){
@@ -81,6 +89,8 @@ rep('''function startEndless(){
   startLevel(0, true, silent);         /* v8.19：以无尽模式开局 → 弹无尽自己的开场（原来弹「第 1 关」） */
   speedMul = 1; updateSpeedBtn();      // 无尽模式从 1x 起步，点按钮可切 2/5/10/100x''',
     'startEndless 走新通道')
+# 新 startEndless(silent) 委派 startLevel(0,true,silent) 后重置倍速；下面 resumeEndless 改传 true，续玩不重复弹开场。
+# 旧函数里单独的 endless=true 已统一进 startLevel 参数，不能只改入口而漏掉三处模式分流。
 
 rep('''  var sv = loadEndlessSave();
   if (!sv) return false;

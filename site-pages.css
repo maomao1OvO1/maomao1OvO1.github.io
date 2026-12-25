@@ -6,7 +6,19 @@
    用更具体的选择器覆盖首页旧布局（旧首页的 body 居中、固定悬浮盒等）。
    ========================================================================== */
 
+/* 区块：加载顺序与作用范围（补充）
+   首页 index.html 的顺序：style.css → responsive.css → site-system.css → site-pages.css
+   → owner-welcome.css。本文件最后加载，所以对旧首页的覆盖多用 body.mm-page / .mm-home
+   等更具体选择器（如把旧 fixed 悬浮的天气/余额盒改成网格里的卡片）。
+   games.html、hardware-lab/、blog/、owner/ 等改版页也加载本文件，但只命中各自 mm-* 区块。
+   主体颜色走 site-system.css 的 --mm-* token（少数固定中性色/提醒色如 #FBF9FE、施工黄黑斜纹除外），
+   亮/暗主题无需在此另写一套暗色。 */
 /* ============================== 首页 ============================== */
+/* 区块：旧首页重置（.mm-home）
+   旧 img 规则把全站图片切成 150px 圆形并加 show 淡入；新版首页只把图片样式归零
+   （宽高 auto 恢复 HTML 属性尺寸、不裁剪、不加动画），要圆形的头像在下面用更具体的
+   #avatar、.mm-header-actions #accountBtn img 等单独设。标题改吃 --mm-ink，按钮字体继承页面。
+   注意 .mm-home img 只匹配首页；其他 mm-page 页面的 img 仍受旧规则/各页覆盖约束。 */
 /* 旧 style.css 有全局 img / button / h1 基础规则，首页内统一重新定调 */
 .mm-home img {
   width: auto;
@@ -18,6 +30,12 @@
 .mm-home button { font-family: inherit; }
 .mm-home h1, .mm-home h2, .mm-home h3 { color: var(--mm-ink); }
 
+/* 区块：Hero 文案与操作区
+   .mm-hero-grid 两栏 1.2fr / .8fr（右栏最低 300px），≤880px 单列；section 上下留白用 clamp
+   平滑缩放。.mm-eyebrow 是等宽小标；.mm-hero-title 用 --mm-text-3xl(36–64px) 并收紧字距；
+   两个 .mm-hero-line 强制成两行且 nowrap，避免“西。”被挤到第三行；≤600px 底部另有字号微调。
+   高亮 span 下的 ::after 是底部浅紫下划线（z-index:-1 垫在字后），颜色用 --mm-brand-soft。
+   .mm-lead 限 58ch 提升行宽可读性；.mm-hero-actions/.mm-actions 用 flex wrap 排按钮。 */
 .mm-hero {
   padding: clamp(34px, 5vw, 66px) 0 clamp(18px, 2.4vw, 32px);
 }
@@ -90,6 +108,15 @@
 }
 .mm-hero-actions { margin-top: 24px; }
 
+/* 区块：Hero 名片 / 状态卡（.mm-hero-card）
+   半透明 --mm-surface + 18px 模糊 + --mm-shadow-2；#avatar 覆写全局 img 为 64px 方圆角。
+   .mm-stats 是 dl 统计列表（dt 标签 / dd 值），上下有分隔线；.mm-status/.mm-visitors 一行两端对齐。
+   body.mm-page #status 去掉旧 #status 的紫色胶囊（透明底/无内边距），改为行内状态文字并吃
+   --mm-ink-2；它与 body.dark-mode #status 权重相同（各一个 ID/类/标签），靠 site-pages.css
+   后加载胜出，因此亮暗都跟 token。.mm-visitors #visitor 加粗高亮访问人数。
+   .mm-quote 是随机语录块：左侧 .mm-quote-mark 用 Georgia 32px 大引号绝对定位装饰，
+   正文由 main.js 用 textContent 写入（作者样式见下方 2026-12-24 注释）。
+   .mm-lasttime 是最后更新时间小字；.mm-runtime-part nowrap 防止状态词拆行。 */
 .mm-hero-card {
   position: relative;
   padding: clamp(18px, 2.6vw, 24px);
@@ -197,6 +224,8 @@ body.mm-page #status {
   opacity: 1;
 }
 
+/* 语录作者：颜色用 --mm-muted、字号 .94em；只把前面的破折号 .mm-quote-author-lead
+   设为 nowrap，作者名允许按词换行；#quote 设 block 让作者占独立一行。 */
 /* 2026-12-24：首页随机语录的作者样式（正文由 main.js 用 textContent 写入）
    —— 与作者之间不留可折行空隙，作者太长时允许按词换行，但不会只剩一个孤零零的破折号 */
 #quote { display: block; }
@@ -210,6 +239,11 @@ body.mm-page #status {
 
 /* 旧首页的「彩蛋」是固定顶部动画，保留即可（不占布局） */
 
+/* 区块：精选作品卡片（.mm-project-grid）
+   桌面 4 等宽列；.mm-project--wide 跨 2 列突出主要项目；卡片纵排，p 的 flex:1 让底部文档
+   链接对齐到底；hover 上浮 3px + 加深描边/阴影（--mm-dur-2 与 --mm-ease）。
+   .mm-doclinks 是底部文档/仓库链接行（虚线顶边）。≤1000px 两列、≤560px 单列（wide 同收为 1 列）。
+   .mm-project-title 等标题共用 19px/1.3 的字号规则，颜色继承 --mm-ink。 */
 /* -------- 精选作品 -------- */
 .mm-project-grid {
   display: grid;
@@ -283,6 +317,10 @@ body.mm-page #status {
 }
 .mm-doclinks a:hover { color: var(--mm-brand-strong); text-decoration: underline; }
 
+/* 区块：小游戏入口网格（.mm-games-grid）
+   auto-fill + minmax(min(200px,100%),1fr) 自动决定列数，且 min 嵌套防止 200px 下限撑破窄屏；
+   每项 .mm-game 是最小 64px 的卡片链接，悬停上浮 2px 并换 --mm-surface-solid 底。
+   ≤560px 固定两列并缩小 padding/高度。图标底用 --mm-brand-soft，元信息用 --mm-muted。 */
 /* -------- 小游戏 -------- */
 .mm-games-grid {
   display: grid;
@@ -325,6 +363,14 @@ body.mm-page #status {
 }
 .mm-games-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 
+/* 区块：玩家昵称块（首页，从旧 style.css 的居中块改成布局内卡片）
+   .mm-home .nickname-box 用 static 清掉旧固定定位，grid 两列：左说明右表单；外框走
+   --mm-surface/--mm-line/--mm-shadow-1；h3/p 间距归零。.mm-nickname-form 让输入框可伸缩；
+   .mm-home #nicknameShow 跨整行，:empty 时 display:none 隐藏空状态行；#nickname 在
+   body.mm-page 下宽 100%、16px 字号（防 iOS 聚焦放大）、左对齐。提交按钮 .mm-btn 的样式
+   在中段重设；紧随其后的 body.mm-page #songName 是旧歌名单行省略规则在新页的复位。
+   说明：本块稍后又声明一次 .mm-home .nickname-box 的列宽为 1fr / minmax(0,380px)，
+   后写生效；文末响应式里还有重复的单列声明——这是既有重复，只记录，不删行不改顺序。 */
 .mm-home .nickname-box {
   position: static;
   right: auto;
@@ -379,6 +425,9 @@ body.mm-page #songName { white-space: normal; overflow: visible; text-overflow: 
 .mm-nickname-form { width: 100%; }
 .mm-nickname-form .mm-input { flex: 1 1 auto; width: auto; min-width: 0; }
 body.mm-page .nickname-box .mm-btn { flex: none; white-space: nowrap; }
+/* 塔防更新按钮 #tdUpdateBtn 在新版页改为自适应宽的内联按钮（旧 style.css 是 330px 块级），
+   用 --mm-brand-soft 底 + --mm-brand-strong 字；hover 只调亮度不位移，active 微缩到 .985。
+   前面昵称区的 .mm-btn 提交按钮保持 44px 触控高度。 */
 body.mm-page #tdUpdateBtn {
   display: inline-flex;
   align-items: center;
@@ -402,6 +451,15 @@ body.mm-page #tdUpdateBtn {
 body.mm-page #tdUpdateBtn:hover { background: var(--mm-brand-soft); filter: brightness(.97); transform: none; }
 body.mm-page #tdUpdateBtn:active { transform: scale(.985); }
 
+/* 区块：常用工具与悬浮面板卡片化（12 栏网格）
+   .mm-tools-grid 桌面 12 栏，.mm-tool-feature 占 4 栏；旧 #weather-box / #tokens-box
+   在 body.mm-page 里强制 static、清除 top/right/z-index/宽高，并改成 --mm-surface 卡片占 4 栏——
+   覆盖旧 style.css 的 fixed 悬浮定位与 9999 层级，亮暗由 token 适配。
+   .mm-widget-form/.mm-widget-actions 是卡片内表单/按钮行的 flex 布局，可换行；输入控件
+   40px 高，但 font-size:16px 仍为防 iOS 放大；城市按钮是品牌实底浅字，定位按钮是透明描边；
+   #tokens-box 的刷新/清除/检查保持 38px 高。
+   ≤1080px：网格 2 列，.mm-tool-feature 最终 span 2（同块里先 span1 再 span2，后写生效），
+   天气/余额各 span 1；≤700px：全部单列。 */
 /* -------- 常用工具 -------- */
 .mm-tools-grid {
   display: grid;
@@ -503,6 +561,13 @@ body.mm-page #tokens-box #tokens-refresh,
 body.mm-page #tokens-box #tokens-clear,
 body.mm-page #tokens-box #tokens-check { min-height: 38px; }
 
+/* 区块：新版音乐播放器布局（当前仓库没有 HTML 引用 .mm-player-*，也没有 .music-player；
+   原注释说明与只读检索一致。这段保留给历史缓存/旧页面或未来改版，不要因“没引用”直接删）
+   布局：桌面两栏（封面 120–200px + 信息区），圆角大卡片；≤700px 单列、封面最多 240px。
+   body.mm-page .music-player 强制 static、transform:none，专门清掉旧 style.css 在手机端
+   给 .music-player 加的 scale(.85/.75)——不重置会让音量条等触控区一起变小。
+   新播放器类名多以 mm-player- 开头，与旧 .music-player 的 id/类（#songName/#progressBar/
+   #volumeBar/.volume-box）在本区块并存重绘，下面逐段说明。 */
 /* -------- 旧音乐播放器样式（当前页面已无播放器引用；保留以免影响历史缓存/旧页面） -------- */
 body.mm-page .music-player {
   position: static;
@@ -529,6 +594,8 @@ body.mm-page .music-player {
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   backdrop-filter: blur(16px) saturate(150%);
 }
+/* 封面图：设宽度 100%、aspect-ratio:1、height:auto，不改全局 img；圆角 --mm-radius-md、
+   阴影 --mm-shadow-1，外边距归零。.mm-player-body min-width:0 允许长歌名收缩。 */
 .mm-player-cover img {
   display: block;
   width: 100%;
@@ -549,6 +616,11 @@ body.mm-page #songName {
   line-height: 1.35;
   text-align: left;
 }
+/* 播放器内容：旧 #songName 的单行省略在 body.mm-page 下被放开（可换行、左对齐、字号
+   clamp(17–22px)）。进度条 #progressBar 设 44px 高扩大触控命中区，视觉轨道 8px 画在
+   ::-webkit-slider-runnable-track / ::-moz-range-track 上；已播放百分比由 JS 写 --progress-pct
+   （默认 0%），用纯 CSS 渐变分色。track/thumb 两套（WebKit + Firefox）是兼容补丁，改一条
+   要同步另一条；touch-action:none 让拖动不被页面滚动手势抢走；:focus-visible 保留 3px 焦点环。 */
 body.mm-page #progressBar {
   display: block;
   width: 100%;
@@ -610,6 +682,9 @@ body.mm-page #progressBar::-moz-range-thumb {
   gap: 8px;
   margin: 4px 0 14px;
 }
+/* 播放器控制按钮：44×44 圆形（与 site-system 对播放器按钮的圆形例外一致），图标居中；
+   主播放键 .mm-play 为 52×52 品牌实底浅字并带阴影；歌单按钮 .mm-playlist-btn 改成胶囊文字按钮。
+   hover/active 只动 transform/background（合成器属性与颜色，不触发布局）。 */
 body.mm-page .music-player button {
   display: inline-grid;
   place-items: center;
@@ -649,6 +724,10 @@ body.mm-page .music-player button.mm-playlist-btn {
   font-size: 13px;
   font-weight: 600;
 }
+/* 播放器底栏：border-top 分隔，space-between 放音量区与辅助链接；.mm-player-links 颜色 muted。
+   紧接的音量区复位很关键：旧样式把 .volume-box 绝对定位在播放器右侧并竖直书写；
+   新横向布局若不把 writing-mode 改回 horizontal-tb、direction 改回 ltr、transform 归零，
+   声音滑杆会变成看不见的竖线并整体上移（原注释记录 2026-12-23 修复）。 */
 .mm-player-foot {
   display: flex;
   flex-wrap: wrap;
@@ -739,6 +818,10 @@ body.mm-page #volumeBar::-moz-range-thumb {
   box-shadow: 0 2px 6px rgba(30, 25, 41, .16);
 }
 body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
+/* 音量条 #volumeBar 的 WebKit/Firefox 双实现：轨道 6px、滑块 18/16px 圆形，
+   已填充部分由 --vol-pct 控制（默认 100%）；滑块用 --mm-surface-solid 内芯、品牌紫描边。
+   本媒体块把 ≤700px 的音量条高度升到 44px 扩大触控；宽度用 clamp(118px,36vw,150px)。
+   .mm-vol-icon 是小喇叭；禁用态与状态提示在文末“播放器状态提示”处。 */
 @media (max-width: 700px) {
   body.mm-page #volumeBar {
     width: clamp(118px, 36vw, 150px);
@@ -753,6 +836,10 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 }
 .mm-player-links a:hover { color: var(--mm-brand-strong); text-decoration: underline; }
 
+/* 区块：内容角落（.mm-content-grid）
+   桌面 4 列、≤1000px 2 列、≤700px 仍 2 列、≤560px 1 列；每张 .mm-content-card 是链接卡片，
+   最小高度 172px（≤560px 取消），.mm-content-desc 用 flex:1 把 .mm-content-meta 推到底部；
+   hover 上浮 3px 并加深描边，动效时长 --mm-dur-2。基础配色走语义 token，亮暗自动跟随。 */
 /* -------- 内容角落 -------- */
 .mm-content-grid {
   display: grid;
@@ -775,6 +862,10 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .mm-content-desc { flex: 1; color: var(--mm-muted); font-size: 12.5px; line-height: 1.7; }
 .mm-content-meta { color: var(--mm-brand-strong); font-family: var(--mm-mono); font-size: 11px; letter-spacing: .02em; }
 
+/* 区块：关于 / 联系（.mm-about-grid）
+   两栏 1.15fr/.85fr，≤880px 单列。.mm-tags 是技能标签列表（flex wrap 的胶囊 li，颜色走
+   surface-2/ink-2）；.mm-contact-card 为右栏联系方式卡；.mm-contact-links 是虚线顶边的外链行。
+   后文 .mm-project--link 规则让“整张卡片是链接”的作品卡保持无下划线与底部元信息对齐。 */
 /* -------- 关于 / 联系 -------- */
 .mm-about-grid {
   display: grid;
@@ -808,6 +899,10 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .mm-contact-links a { color: var(--mm-muted); font-size: 12.5px; text-decoration: none; }
 .mm-contact-links a:hover { color: var(--mm-brand-strong); text-decoration: underline; }
 
+/* 顶栏主题按钮：站点外壳复用旧 #theme-toggle（main.js 已绑定其点击），此处用
+   .mm-header-actions #theme-toggle 更高权重把它改成 44×44 透明圆角方形图标，
+   并复位旧 style.css 的圆形/内边距与 hover 的 scale(1.1)——只保留 active 的 .94。
+   颜色用 --mm-ink-2，亮暗由 token 处理；若减弱选择器权重，旧 #theme-toggle 会重新生效。 */
 /* -------- 顶栏中复用旧 #theme-toggle 时的样式修正 -------- */
 .mm-header-actions #theme-toggle {
   display: inline-grid;
@@ -826,6 +921,13 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .mm-header-actions #theme-toggle:hover { background: var(--mm-surface-2); color: var(--mm-ink); transform: none; }
 .mm-header-actions #theme-toggle:active { transform: scale(.94); }
 
+/* 区块：旧弹窗接入新 token（登录门 / 留言 / 歌单 / 账号菜单）
+   site-pages.css 最后加载，用 !important 压过 style.css 中同组件或暗色规则（如
+   body.dark-mode #accountMenu）的底色/描边，统一成不透明 --mm-surface-solid、圆角
+   --mm-radius-md、阴影 --mm-shadow-2，让亮/暗都跟 token，避免旧弹窗的紫色玻璃在暗色下过透。
+   #loginGate 遮罩改为半透明深底 + blur(6px) 代替旧紫色渐变；层级仍由 site-system 末尾设 1100。
+   .gate-card/.mail-card 内标题/说明文字同样改 token 色；.lg-btn 44px 触控高、.lg-input 16px 防
+   iOS 放大。此处覆盖的是旧登录/留言/歌单/账号弹窗，不影响 .mm-ann-modal 公告弹窗。 */
 /* -------- 旧弹窗接入新 token（登录门 / 留言 / 歌单 / 账号） -------- */
 .gate-card,
 .mail-card,
@@ -843,6 +945,12 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .lg-btn { min-height: 44px; }
 .lg-input { font-size: 16px; }
 
+/* 区块：首页布局响应式（媒体查询按宽度分档；同时命中的多条按“后写覆盖先写”）
+   1080：工具网格 2 列；1000：作品/内容 2 列；880：Hero/关于单列；700：昵称/播放器/工具单列；
+   560：作品/内容单列、小游戏固定 2 列；360：统计项改纵向；600：Hero 标题字号/间距在文件末尾调。
+   配合 site-system 的 900/520/360/300 顶栏断点、.mm-gallery 的 1024/700 使用。
+   prefers-reduced-motion 这里显式去掉项目/内容/按钮/小游戏的过渡与 hover 位移
+   （全局兜底见 site-system；.mm-photo img 的缩放过渡则由那份全局规则压掉）。 */
 /* -------- 响应式 -------- */
 @media (max-width: 1080px) {
   .mm-tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -889,9 +997,14 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
   .mm-project:hover, .mm-content-card:hover, .mm-game:hover, .mm-btn:hover { transform: none; }
 }
 
+/* 整卡可点的作品链接：.mm-project--link 去掉 a 默认下划线并继承文字色；
+   其中 .mm-content-meta 用 margin-top:auto 把元信息推到卡片底部对齐。 */
 .mm-project--link{text-decoration:none;color:inherit}
 .mm-project--link .mm-content-meta{margin-top:auto}
 
+/* 区块：内页公共 Hero（.mm-page-hero）——游戏大厅、硬件大厅等内容页的大标题区。
+   clamp(36px,6vw,74px) 纵向留白；h1 用 --mm-text-3xl(36–64px)、1.05 行高与收紧字距；
+   .mm-lead 限 62ch；动作按钮区 20px 上边距。文字颜色主要用 --mm-ink/--mm-muted token。 */
 /* ========================= 内页公共 Hero ========================= */
 .mm-page-hero { padding: clamp(36px, 6vw, 74px) 0 clamp(18px, 3vw, 30px); }
 .mm-page-hero h1 {
@@ -905,6 +1018,11 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .mm-page-hero .mm-lead { max-width: 62ch; }
 .mm-page-hero .mm-hero-actions { margin-top: 20px; }
 
+/* 区块：小游戏大厅（body.mm-games-page）
+   .mm-games-grid--large 比首页网格更宽：auto-fill + minmax(min(220px,100%),1fr)，窄屏不溢出；
+   .mm-game--large 高 78px、图标 42px。.mm-td-card 是「塔防」推荐卡（横向 52px 图标 +
+   标题说明/文档链接）；.mm-rank-banner 是排行榜入口横幅（可点击链接卡，图标底 --mm-warn-soft），
+   右侧箭头用 margin-left:auto 靠右。hover 上浮 2px，颜色 token 自动适配暗色。 */
 /* ========================= 小游戏大厅 ========================= */
 .mm-games-page .mm-games-grid--large {
   grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
@@ -932,6 +1050,11 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .mm-rank-banner small { display: block; margin-top: 2px; color: var(--mm-muted); font-size: 12px; line-height: 1.6; }
 .mm-rank-arrow { margin-left: auto; color: var(--mm-muted); font-size: 18px; }
 
+/* 区块：硬件测试大厅（hardware-lab 页面）
+   .mm-test-grid 自适应网格，minmax(min(240px,100%),1fr) 保证窄屏不溢出；
+   .mm-test-card 是链接卡（min-height:78px、hover 上浮 2px），.mm-test-icon 用品牌浅底；
+   .mm-note-card 是 720px 居中的提示说明卡（strong + p，字色 --mm-muted）。
+   这些是新版 .mm-test-* 组件，与 style.css 里遗留的 .hardware-test-* 旧入口样式无关。 */
 /* ========================= 硬件测试大厅 ========================= */
 .mm-test-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; }
 .mm-test-card {
@@ -948,6 +1071,13 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .mm-note-card strong { display: block; margin-bottom: 4px; font-size: 14px; }
 .mm-note-card p { margin: 0; color: var(--mm-muted); font-size: 13px; line-height: 1.8; }
 
+/* 区块：内容页（音乐/相册/视频，如 music.html、photo.html、video.html 等）
+   .mm-state--page 是居中空态/错误态卡片（实线边框、--mm-surface 底、36px 图标）；
+   .mm-gallery 是摄影瀑布流：CSS 多列（4 列 → ≤1024px 3 列 → ≤700px 2 列、列距/下距缩到 8px），
+   图片保持原比例不裁剪（.mm-photo img 的 height:auto、object-fit:initial）；
+   break-inside:avoid 防止一张图被拆到两列；hover 时 img 轻放大 1.025 并裁在 .mm-photo
+   的圆角框内（.mm-photo overflow:hidden）。.mm-gallery-note 是底部说明小字。
+   本组 .mm-gallery 与 responsive.css 的旧 .photo-gallery 规则互不影响。 */
 /* ========================= 内容页（音乐/相册/视频） ========================= */
 .mm-state--page {
   justify-items: center;
@@ -994,6 +1124,13 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 @media (max-width: 1024px) { .mm-gallery { columns: 3; } }
 @media (max-width: 700px) { .mm-gallery { columns: 2; column-gap: 8px; } .mm-photo { margin-bottom: 8px; } }
 
+/* 区块：排行榜（.mm-rank-panel，games/ranking.html 等使用）
+   720px 居中；.mm-rank-controls 的 .mm-select 可换行（flex:1 1 200px）；
+   .mm-rank-msg min-height:1.5em 预留一行高度，状态文字出现/消失不会引发页面跳动；
+   空列表隐藏（:empty）。.rank-card 是榜单行，背景用 --mm-surface-2、描边 --mm-line，
+   亮暗自动适配；.owner 是站长自己的记录：品牌描边 + 浅紫渐变底，并用 ::after 周期扫光
+   （mmShine：0% 在 -120%，55% 到 135% 后停住，2.6s 循环；pointer-events:none 纯装饰）。
+   .mm-admin-fab 是仅管理员可见的固定右下按钮（z-index:1100，底部避开安全区）。 */
 /* ========================= 排行榜 ========================= */
 .mm-rank-panel { max-width: 720px; margin: 0 auto; display: grid; gap: 14px; }
 .mm-rank-controls { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -1040,6 +1177,10 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
   box-shadow: var(--mm-shadow-1);
 }
 
+/* 区块：404 页面（404.html 的 .mm-404）
+   大号等宽数字用 clamp(84px,22vw,190px) 随视口缩放、行高 .9、字距 -0.06em 做紧排视觉，
+   -webkit-text-stroke 1px 描边用 --mm-line-strong；user-select:none 让装饰数字不被选中。
+   h1 用 --mm-text-2xl，正文 lead 46ch 居中；code 允许 anywhere 换行。 */
 /* ========================= 404 ========================= */
 .mm-404 { padding: clamp(48px, 9vw, 110px) 0; }
 .mm-404-inner { display: grid; justify-items: center; text-align: center; }
@@ -1059,6 +1200,11 @@ body.mm-page .mm-vol-icon { font-size: 15px; line-height: 1; }
 .mm-404 .mm-hero-actions { justify-content: center; margin: 22px 0 14px; }
 .mm-404 code { font-family: var(--mm-mono); overflow-wrap: anywhere; }
 
+/* 区块：施工页（body.mm-construction-page / .mm-construction，construction.html）
+   页面 body 用 flex 居中 + clamp padding；卡片宽 min(580px,100%)、圆角 --mm-radius-lg、
+   毛玻璃 16px；顶部 .mm-tape 是黄黑斜纹警示带（固定颜色，亮暗都保留“施工”信号）。
+   信息 dl（.mm-construction-meta）用基线对齐并带分隔线；.mm-count-part b 用 tabular-nums
+   等宽数字，让倒计时/计数刷新时宽度不抖；.mm-dormant 遮盖层与进度条见下方原注释。 */
 /* ========================= 施工页 ========================= */
 body.mm-construction-page {
   display: flex;
@@ -1103,6 +1249,11 @@ body.mm-construction-page {
 .mm-construction-foot strong { color: var(--mm-ink-2); }
 .mm-construction-brand { margin: 18px 0 0; color: var(--mm-muted); font-size: 11.5px; text-align: center; }
 
+/* 区块：拦截 / 提示状态页（.mm-notice-page，why-blocked*.html、ab-blocked.html、
+   device-blocked.html 等使用）
+   520px 居中卡片，40px 图标 + h1 clamp(24–32px) + 说明 .mm-ink-2 + 居中按钮行；
+   外观复用 --mm-surface 卡片与阴影，亮暗由 token 适配。这些页面由拦截/风控脚本决定是否显示，
+   CSS 不改任何判断逻辑，只负责提示界面。 */
 /* ========================= 拦截 / 提示状态页 ========================= */
 .mm-notice-page { display: flex; align-items: center; justify-content: center; padding: clamp(18px, 4vw, 32px); }
 .mm-notice { width: min(520px, 100%); margin: 0 auto; }
@@ -1123,9 +1274,19 @@ body.mm-construction-page {
 .mm-notice-card .mm-small { font-size: 12px; }
 .mm-notice-card .mm-actions { justify-content: center; margin-top: 6px; }
 
+/* 账号展开小箭头：#accCaret 在这里用 --mm-brand-contrast（近白色），但旧 style.css 末尾的
+   .mm-header-actions #accountBtn #accCaret{color:var(--mm-muted)} 特异性更高（两个 ID），
+   顶栏内实际由后者显示 muted 灰；如果账号按钮不在顶栏（旧布局/其它 mm-page 上下文）
+   才轮到这里的浅色。不要只凭本行推断顶栏箭头的最终颜色。 */
 body.mm-page #accCaret { color: var(--mm-brand-contrast); }
 
 
+/* 区块：密码眼睛两态（.lg-eye，由登录表单 JS 切 .on 类）
+   style.css 的旧规则是 13–15px 的小眼睛按钮；新版在 body.mm-page 下改成 44×44 透明按钮，
+   输入框右侧留 52px padding 避免文字被图标盖住。font-size:0 是让纯 SVG 图标准确居中；
+   .lg-eye-on/.lg-eye-off 是两套 SVG，默认隐藏“睁眼”、显示“闭眼”，.on 时互换（由 CSS display 控制）。
+   多个 !important 用来压过 style.css 旧 .lg-eye 与历史全局按钮兜底的防御；:active 必须保留
+   translateY(-50%)，否则绝对定位的居中会被覆盖导致按钮下跳。 */
 /* ===== 密码眼睛：显示/隐藏两态（2026-12-23） ===== */
 body.mm-page .lg-pass-wrap .lg-input { padding-right: 52px; }
 body.mm-page .lg-eye {
@@ -1168,6 +1329,12 @@ body.mm-page .lg-eye.on {
 body.mm-page .lg-eye:active,
 body.mm-page .lg-eye.is-pressed { transform: translateY(-50%) scale(.94) !important; }
 
+/* 区块：播放器状态提示与选中态
+   .mm-player-msg 是播放器内一行提示（普通 muted，.is-error 用 --mm-danger）；
+   .mm-range:disabled 半透明 + not-allowed，.mm-play[aria-busy=true] 降低透明度，
+   供播放器 JS 在加载/无音频时呈现忙碌状态。上方 #playlist button.is-current 的 !important
+   是为压过 style.css 末尾 body.dark-mode #playlist button 的深色按钮规则（后者特异性更高），
+   让当前播放项亮暗都显示品牌浅底与紫色文字。 */
 /* 播放器状态提示（2026-12-23） */
 .mm-player-msg { margin: 10px 0 0; color: var(--mm-muted); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
 .mm-player-msg.is-error { color: var(--mm-danger); }
@@ -1237,6 +1404,9 @@ body.mm-page .lg-eye.is-pressed { transform: translateY(-50%) scale(.94) !import
 }
 
 
+/* 首页 hero 在 ≤600px 的单独微调：标题字号 clamp(28px,8.2vw,46px)、行高 1.15、
+   字距略放松、margin-bottom 16px，并压缩 eyebrow/lead/actions 间距；只作用 .mm-* hero 类，
+   与 560/700 的首页网格断点互不影响，保证 320–430px 第二行 9 个字完整显示。 */
 /* 2026-12-24：首页 hero 移动端标题断行与间距微调
    小屏让第二行 9 个字（做成真能用的东西。）在 320–430px 都能完整放下；
    只影响首页 hero 区域，其他页面标题不受影响。 */

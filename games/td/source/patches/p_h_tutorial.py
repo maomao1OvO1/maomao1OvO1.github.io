@@ -21,6 +21,9 @@
   * 幂等：已含 TUTORIAL_PATCH_V1 标记则直接跳过（exit 0）；
   * 纯 ES5（var / function），不含 let / const / 箭头函数 / 模板字符串。
 """
+# 留档补充：目标取第一个参数或“本脚本目录/../game.html”的绝对路径，下面读取的是单文件旧版。
+# 新目标逐段精确匹配后才写回；已含 MARK 的目标会先辨别 rev1/rev2：rev2 直接退出，rev1 仅升级三处差异，
+# 若升级版有改动则备份 .pre_tutorial_rev2.bak 并覆盖目标。正常从旧版安装时才做全组替换并备份 .pre_tutorial.bak。
 import io
 import os
 import shutil
@@ -51,6 +54,8 @@ def rep(tag, old, new):
 
 def rep_soft(tag, old, new):
     """升级路径专用：已含目标文本则跳过该处；否则必须唯一匹配"""
+    # 返回 True 表示实际替换了一处，False 表示已有新片段；全局 src 原地更新。
+    # 仍未命中旧文时 exit(1) 不写回。以 new 是否已在文中判断，适合 rev1 已包含部分 rev2 的升级场景。
     global src
     if new in src:
         return False
@@ -89,6 +94,8 @@ NEW_STEP5 = """  '守住基地：继续建塔、升级，打完 ' + TUTORIAL.wav
 
 def upgrade_rev1():
     """已应用 rev1（旧教学数值：金币 220 + 单条直线路径 + 无每波补给）→ 就地升级到 rev2"""
+    # 依次软升级金币/路径配置、回血块和第 5 步文案，累计实际替换数；没有替换返回 False，不改文件。
+    # 有改动时备份原 HTML 为 .pre_tutorial_rev2.bak 并 UTF-8 写回，返回 True；中途唯一性失败会 exit(1)。
     changed = 0
     changed += 1 if rep_soft('教学配置 rev1→rev2（金币 220→320 / 直线→三段直廊）', OLD_CFG, NEW_CFG) else 0
     changed += 1 if rep_soft('教学容错 rev1→rev2（每波基地修复 +5）', OLD_HEAL_UP,
@@ -111,6 +118,7 @@ def upgrade_rev1():
 
 
 if MARK in src:
+    # 旧标记不等于已是最终版：必须同时有两项 rev2 特征，否则尝试就地升级；这里不会重新套整份教学代码。
     if FEAT_HEAL in src and FEAT_STEP5 in src:
         print('跳过：%s 已包含 TUTORIAL_PATCH_V1（rev2，幂等保护）' % os.path.basename(TARGET))
         sys.exit(0)
@@ -120,6 +128,7 @@ if MARK in src:
 
 
 # ================================================================ ① HTML：#tutBar 任务条
+# 以下安装路径的每处 rep 都是整段唯一匹配，少一处或重复一处会立刻终止，防止只加按钮不接引导。
 OLD_BAR = ("""  <div id="waveInfo" style="flex:0 0 auto;padding:4px 10px;font-size:11px;color:#8fb4dc;background:linear-gradient(180deg,rgba(12,18,34,.93),rgba(9,13,24,.8));border-bottom:1px solid rgba(90,140,220,.18);letter-spacing:.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">下一波：--</div>\n"""
            """  <div id="canvasWrap">""")
 NEW_BAR = ("""  <div id="waveInfo" style="flex:0 0 auto;padding:4px 10px;font-size:11px;color:#8fb4dc;background:linear-gradient(180deg,rgba(12,18,34,.93),rgba(9,13,24,.8));border-bottom:1px solid rgba(90,140,220,.18);letter-spacing:.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">下一波：--</div>""" + "\n"
@@ -359,6 +368,7 @@ rep('js: frame 主循环挂载 tutTick', OLD_FRAME, NEW_FRAME)
 
 
 # ================================================================ ⑩ JS：强化卡点击 = 教学第 4 步
+# 只在实际 apply 之后计数；点击卡牌与跳过按钮各算一次，但在第 4 步开始前选的卡不能凭旧计数直接过关。
 OLD_BUFF = ("""      b.apply();\n"""
             """      recalcResonance(); updateHud();\n""")
 NEW_BUFF = ("""      b.apply();\n"""
@@ -428,6 +438,7 @@ rep('js: 事件绑定（#tutBtn 入口 + 教学完成页三个按钮）', OLD_ON
 
 
 # ---------------------------------------------------------------- 写回（全部锚点通过后才落盘）
+# 走到这里表示全部 rep 已成功；先复制旧目标为 .pre_tutorial.bak，再以 UTF-8 覆盖。
 if os.path.exists(TARGET):
     shutil.copyfile(TARGET, BAK)
 io.open(TARGET, 'w', encoding='utf-8').write(src)

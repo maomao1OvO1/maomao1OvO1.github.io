@@ -1,7 +1,19 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.8 历史补丁，p 是启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 先 assert 每块恰好 cnt 次命中，
+# 再改内存 s，全部通过才写回。文件名含 ENEMY_AFFIXES，注意与塔随机词条 AFFIX_POOL 区分：前者是敌人词缀，后者是塔词条。
+# ① 在 AFFIX_POOL 前插六种词缀与 rollEnemyAffix(w)：按波次门槛/概率选一项或 null，概率后期上升并封顶0.30；
+# ② spawnEnemy 对象加 aff（BOSS/spawnOnly 不抽）、hidden:false、stealthT:4.5；生成阶段只记词缀，实际行为由下列分支执行；
+# ③ updateEnemies 在毒伤后按真实传入 dt 推进 stealth（显隐交替3/6秒）与 regen（每帧回复1.5%最大血量并封顶），
+#    速度合成另加半血狂暴×1.6；两处分别处理计时/移动，不能误把概率表当效果或把 BOSS 纳入；
+# ④ 索敌在距离判定前跳过 hidden，所有塔都不能锁定隐身敌；受击在壁垒兵减伤前追加 tough 的25%概率×0.4和 thorn 令攻击塔
+#    stunT=0.35（只短暂卡顿，不扣塔或改永久数值）；死亡爆炸在 killEnemy 开头对1.2格内塔写 stunT 至少2秒并加特效；
+# ⑤ 绘制在 enemySprite 前画词缀环/图标并 save/restore，hidden 时临时 globalAlpha=0.35、贴图后恢复为1，避免血条等继续透明。
+# 所有效果必须是局部/运行时状态；锚点重复可能把效果错误施加到所有敌人、其它塔或静态贴图。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 替换全局 s 中恰好 cnt 次的 old 为 new，label 仅日志，无返回值；assert 失败不落盘。
+    # 词缀字段/生成/计时/索敌/受击/死亡/绘制多处联动，唯一命中可防止加成误加到 BOSS/幼体或其它逻辑。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

@@ -1,7 +1,13 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.0「无尽契约」历史补丁：普通关不动，给无尽模式增加每 5 波三选一的代价/收益契约、
+# 不封顶的后期血量曲线、盗金贼偷金与敌人数/BOSS 节奏变化、冲波评分和契约池重置。
+# 这是旧版单文件 game.html 的字符串补丁：p 为相对启动工作目录的 game.html，不是当前 src/；UTF-8 整读 s，
+# 每个 rep 先 assert 全文出现次数等于 cnt，再替换内存文本；只有全部断言通过才在末尾一次性写回。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 将内存 s 的整段 old 替换为 new，label 供日志定位，cnt 为硬性期望命中数，无返回值。
+    # 首次断言失败抛出 AssertionError 并中止，内存 s 尚未写盘；cnt=2 用在开局重置契约的两条路径。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

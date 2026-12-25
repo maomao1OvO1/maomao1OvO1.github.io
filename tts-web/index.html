@@ -3,11 +3,30 @@
 用途：声库「网页版」——浏览器本地合成（sherpa-onnx wasm + MeloTTS），任何手机开网页就能用：
      不装 Termux、不连服务器、文字不出本机；模型首次下载约 170MB，之后走浏览器缓存/Service Worker 缓存，离线可用。
 样式模板：games/tts.html（声库实验室）同款黑紫风格 + 深色适配。
+【加载顺序（按文档出现顺序，改动时不能乱）】
+  1. head 里先 /site-config.js?v=3（全站配置）；Firebase 的 app/auth SDK、firebase-config.js?v=2、js/owner-welcome.js?v=1 都用 defer：
+     下载不阻塞解析，文档解析完再按出现顺序执行；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=19、owner-welcome.css?v=1 四份样式。
+  2. body 末尾：内联主题脚本 → 主内容 → 内联 Module 配置 → php2lex.js?v=22 → app.js?v=24 → 门禁遮罩/用户条 → 门禁内联脚本。
+     php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；
+     门禁内联脚本要在 app.js 之后，才能把 window.__ttsGatePass 等约定交给 app.js 并读取它挂出的回调。
+【主要脚本关系】
+  - app.js?v=24：主线程 UI，绑定主卡片里的 #text、六个滑块、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=22')，注册 sw.js；
+    模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
+  - tts-worker.js?v=22：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；
+  - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（缓存名/VERSION 都在 sw.js 里维护）；
+  - php2lex.js?v=22：原创拼音→lexicon 转换 + 第三方 opencpop-strict 词表（MIT）；
+  - js/owner-welcome.js?v=1 与 owner-welcome.css?v=1：站长登录后的欢迎动画（OwnerWelcome.arm() 只是预约，不参与登录授权）。
+【修改注意点】
+  - 不要改任何 DOM id：app.js 与门禁脚本都按 id 取元素；改文案/结构时保留 id 与控件顺序。
+  - 改任意脚本内容后，同步递增这里引用它的 ?v= 与 sw.js 的 VERSION；模型文件名/大小/默认音效值改动还要对齐 app.js 与 tts-worker.js。
+  - 本页内联脚本的注释里不能出现 script 结束标签的字面量（浏览器会把它误当标签结束）；需要提及时写“script 结束标签”。
+  - 站长登录入口与欢迎动画只对满足条件（站长 UID 且邮箱已验证）的账号播放，别把判断改成无条件显示。
 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <script src="/site-config.js?v=3"></script>
+<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=3，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -18,24 +37,36 @@
 <link rel="apple-touch-icon" href="../icon.png">
 <title>声库实验室 · 网页版 · 毛毛</title>
 <style>
+/* 区块：页面基础与卡片容器 —— body 浅灰底、内容居中；h1 用主题紫 #7C5CBF；.box 是半透明毛玻璃卡片（backdrop-filter 模糊 + 阴影，桌面限宽 700px 居中）。
+   这些类由本页的 HTML 直接使用，app.js 不增删 .box 的类，只改卡片内各 id 元素的内容/禁用状态。 */
 body { text-align:center; font-family:Arial, sans-serif; background:#f5f5f5; margin:0; padding:15px; }
 h1 { color:#7C5CBF; }
 .box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); max-width:700px; margin:10px auto; background: rgba(251, 249, 254, .62); padding:15px 18px; border-radius:15px; box-shadow:0 3px 12px rgba(30, 25, 41,0.12); text-align:left; }
+/* 区块：按钮与禁用态 —— app.js 在未就绪/合成中把 #go、#dl、#lexSave 设为 disabled；:disabled 用浅紫 + cursor:wait 表示正在忙、暂不可点。
+   :hover 加深紫色是可用按钮的悬停反馈；#pLow/#pNor/#pHigh 与 #dl、#lexSave 另有内联的小尺寸样式覆盖。 */
 button { padding:11px 16px; border:none; border-radius:10px; font-size:16px; margin:6px 4px; background:#7C5CBF; color:#FBF9FE; cursor:pointer; }
 button:hover { background:#6543a5; }
 button:disabled { background:#b9a7e0; cursor:wait; }
+/* 区块：通用状态文字 .msg —— #hint、#eta、#status、#lexMsg、#progTxt 共用基础样式；
+   app.js 的 setStatus 与读音纠正提示会在 .msg 上追加 .ok（成功绿）或 .err（失败红）；#hint 另有内联的淡紫提示底。 */
 .msg { color:#666; margin:6px 0; font-size:14px; }
 .msg.ok { color:#2e8b57; }
 .msg.err { color:#c94f4f; }
+/* 区块：输入框与参数行 —— #text 与 #lexText 共用 textarea 外观（宽度含内边距、可纵向拉伸）；
+   .ctl 行由左侧 label、可拉伸的 range 滑块、右侧加粗的数值显示（b）组成，对应 app.js 的六个滑块与显示值，窄屏时允许换行（flex-wrap）。 */
 textarea { width:100%; box-sizing:border-box; min-height:110px; font-size:16px; border:1px solid #d9d0ee; border-radius:10px; padding:10px; background:#faf8ff; color:#333; resize:vertical; }
 .ctl { display:flex; align-items:center; gap:10px; margin:8px 0; flex-wrap:wrap; }
 .ctl label { font-size:14px; color:#555; min-width:52px; }
 .ctl input[type=range] { flex:1; min-width:150px; accent-color:#7C5CBF; }
 .ctl b { min-width:44px; text-align:right; font-size:14px; color:#4E2F8E; }
+/* 区块：试听、返回链接与说明文字 —— audio 占满卡片宽、.fileinfo 显示合成耗时与音频格式（#fileinfo）；
+   .back-home 固定在右上角，响应式样式会替换为全站的 .mm-back-home 外观；.note 是灰色小字（滑块说明与底部版权/缓存提示）。 */
 audio { width:100%; margin-top:8px; }
 .fileinfo { font-size:13px; color:#777; word-break:break-all; }
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
 .note { font-size:12px; color:#5E576D; margin-top:6px; }
+/* 区块：深色模式覆盖 —— 由 body 顶部的内联主题脚本按 localStorage.theme === 'dark' 给 body 加 dark-mode 类后生效；
+   下面依次覆盖背景/文字、毛玻璃卡片、输入框、滑块标签与数值、信息文字、状态文字、返回链接；新增元素颜色时要同时补亮/暗两套。 */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
 .dark-mode textarea { background:#2a2a2a; color:#eee; border-color:#444; }
@@ -45,13 +76,21 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .ctl b { color:#C2B2F0; }
 .dark-mode .msg { color:#C9C2D8; }
 .dark-mode .back-home { background:#333; color:#bb9cff; }
+/* 区块：进度区细节 —— #progWrap 里阶段说明 .msg 的顶部间距；最后一条选择器命中进度条的 #progBar 与百分比盖层 #progPct，
+   暗色下用 !important 把这两个内层子元素的内联背景改成 #333（内联样式优先级更高，不加 !important 盖不住）。
+   进度填充条 #progBar 的渐变与宽度由 app.js 改 style.width，文字 #progPct 由脚本更新。 */
 #progWrap .msg { margin-top:4px; }
 .dark-mode #progWrap > div > div { background:#333 !important; }
 </style>
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
+<!-- 预连接/预解析说明：gstatic 用 preconnect 并带 crossorigin，省 Firebase SDK 的 DNS+TCP+TLS 往返；
+     firestore.googleapis.com 与 ipwho.is 只做 dns-prefetch（仅提前解析域名）；这些都是浏览器网络提示，不执行代码、不改变页面内容。 -->
 <!-- 登录门禁依赖（2026-09-15 新增）：Firebase Auth SDK + 毛毛网站共用的 Web 配置。
      用 defer 加载，不阻塞页面渲染；门禁遮罩本身在页面一渲染就显示（见 body 末尾），
      所以不会出现「先用上、后被拦」的闪现。 -->
+<!-- 区块：登录门禁的 defer 依赖 —— firebase-app-compat.js 与 firebase-auth-compat.js（gstatic 上的 9.23.0 版本，提供 window.firebase）、
+     ../firebase-config.js?v=2（提供 window.FIREBASE_CONFIG）、/js/owner-welcome.js?v=1（提供 window.OwnerWelcome，仅站长欢迎动画）。
+     它们带 defer，会按此顺序在文档解析完成后、DOMContentLoaded 之前执行，所以门禁 init 必须等到 DOMContentLoaded。 -->
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script defer src="../firebase-config.js?v=2"></script>
@@ -65,31 +104,44 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="stylesheet" href="/owner-welcome.css?v=1">
 </head>
 <body>
+<!-- 区块：返回主站链接 —— 全站统一的 .mm-back-home（样式在 /site-system.css 与 /responsive.css），默认显示长文案“← 返回主站”，窄屏切到短文案；不是脚本绑定元素。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
+/* 内联脚本：尽早恢复上次选择的主题（localStorage 是本站的本机键值存储；键 "theme" 的值等于 "dark" 就给 body 加 dark-mode 类，
+   触发放进样式表末尾的深色覆盖）。必须紧跟在 body 开头、主内容之前执行，否则浅色会先闪一下再变暗。无函数/返回值；
+   若浏览器禁用 localStorage，这里会抛出未捕获异常（按原样保留），但不影响后续 HTML 继续解析。 */
 if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dark-mode"); }
 </script>
 
 <h1>🎙️ 声库实验室 · 网页版</h1>
 
+<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=24 操作；下面每个带 id 的元素在 app.js 开头被缓存
+     （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）。
+     改结构时保留这些 id；数据来源：模型下载/合成结果都来自本机 Worker，不来自远端接口。 -->
 <div class="box">
+    <!-- 区块：顶部说明 #hint —— 初始写着本地合成与操作提示；app.js 收到 Worker 的 ready 后会把文字换成“模型已缓存到本机…”。 -->
     <div class="msg" id="hint" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
         🌐 浏览器本地合成：不装 App、不连服务器、文字不出本机。✏️ 输入文字，调好语速/音量/音效，点「合成」——先试听，满意再下载。
     </div>
 
+    <!-- 区块：合成文本输入 #text —— app.js 监听它的 input 事件由 updateEta 重算 #eta；点 #go 时读取并去掉首尾空白，作为 text 发给同源 Worker（只在本机内存，不上传）。 -->
     <textarea id="text" placeholder="例如：大家好，我是毛毛的声音，欢迎来到我的声库实验室。"></textarea>
 
+    <!-- 区块：音效滑块 ① 语速 #speed（0.6~1.6，显示 #speedV）—— app.js 的 updateEta 与合成消息里的 speed 都读它；数值经 parseFloat 后参与估算/传给引擎，不是 WAV 后处理。 -->
     <div class="ctl">
         <label>语速</label>
         <input type="range" id="speed" min="0.6" max="1.6" step="0.05" value="1.0">
         <b id="speedV">1.00×</b>
     </div>
+    <!-- 区块：音效滑块 ② 音量 #volume（1~8，步长 0.5，显示 #volumeV）—— 传给 app.js 的 applyVolume，实时/显示不是它，只改这个滑块；最终“÷4 → 增益 0.25~2.0”在合成成功后的采样处理里生效。 -->
     <div class="ctl">
         <label>音量</label>
         <input type="range" id="volume" min="1" max="8" step="0.5" value="4">
         <b id="volumeV">4.0×</b>
     </div>
+    <!-- 区块：音效滑块 ③ 音色 #pitch（0.75~1.35，显示 #pitchV 用“原声/低沉/清脆”标签）与 #pLow（0.85）、#pNor（恢复六项默认）、#pHigh（1.2）快捷按钮；
+         音色由 app.js 的 pitchShift 在合成后重采样实现，所以只影响试听/下载的 WAV，不需重建引擎。 -->
     <div class="ctl">
         <label>🎚️ 音色</label>
         <input type="range" id="pitch" min="0.75" max="1.35" step="0.05" value="1.0">
@@ -98,26 +150,33 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
         <button id="pNor" style="padding:5px 8px;font-size:12px;">原声</button>
         <button id="pHigh" style="padding:5px 8px;font-size:12px;">清脆</button>
     </div>
+    <!-- 区块：音效滑块 ④ 情绪 #noise（0.4~1.1，显示 #noiseV 为乘以 100 的相对值）—— 对应 Worker 合成参数 noiseScale；它属于构建引擎时的参数，
+         改动会在下次合成时触发引擎重建（页面提示约 10 秒），所以旁边注明“调整后下次合成生效”。 -->
     <div class="ctl">
         <label>🎭 情绪</label>
         <input type="range" id="noise" min="0.4" max="1.1" step="0.05" value="0.8">
         <b id="noiseV">80</b>
         <span class="note" style="margin:0;">低=板正播音，高=情绪外放（调整后下次合成生效，应用约 10 秒）</span>
     </div>
+    <!-- 区块：音效滑块 ⑤ 韵律 #noiseW（0.4~1.2，显示 #noiseWV）—— 对应 Worker 的 noiseScaleW，同样在下次合成时按需重建引擎生效。 -->
     <div class="ctl">
         <label>🌀 韵律</label>
         <input type="range" id="noiseW" min="0.4" max="1.2" step="0.05" value="0.95">
         <b id="noiseWV">95</b>
         <span class="note" style="margin:0;">低=平淡，高=抑扬顿挫</span>
     </div>
+    <!-- 区块：音效滑块 ⑥ 句间停顿 #silence（0.08~0.6，显示 #silenceV）—— 对应 Worker 的 silenceScale，句号后的停顿缩放；也在下次合成时生效。 -->
     <div class="ctl">
         <label>⏸ 句间停顿</label>
         <input type="range" id="silence" min="0.08" max="0.6" step="0.02" value="0.2">
         <b id="silenceV">20</b>
         <span class="note" style="margin:0;">句号后停顿长短</span>
     </div>
+    <!-- 区块：预计生成时间 #eta —— app.js 的 updateEta 根据 #text 字数与 #speed 估算的提示文字（默认“预计生成时间：—”），不是引擎实测。 -->
     <div class="msg" id="eta">预计生成时间：—</div>
 
+    <!-- 区块：读音纠正 #lexBox —— #lexText 每行“词=带调拼音”（HTML 实体 &#10; 让 placeholder 里换行）；#lexSave 点击后 app.js 调 php2lex.js 的 pyToLexiconLine
+         转成词典行、rebuildLex 合并后经 Worker 热重载引擎；#lexMsg 显示保存/错误状态，草稿存 localStorage 的 'ttsLex'。 -->
     <div id="lexBox">
         <div class="msg" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
             🛠 读音纠正（多音字）：每行一条 <b>词=带调拼音</b>，如 <b>还书=huan2 shu1</b>、<b>重庆=chong2 qing4</b>（轻声写 0 或 5）。保存后引擎重载（模型在内存，约 10~15 秒），之后合成生效。
@@ -127,9 +186,13 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
         <span class="msg" id="lexMsg"></span>
     </div>
 
+    <!-- 区块：合成与下载按钮 —— #go（app.js 绑定点击流程；初始 disabled，收到 Worker ready 后才启用）；#dl（下载 lastWav，合成成功前 disabled）。
+         合成进行中两个按钮都会被禁用；按钮文字里的图标只是文案。 -->
     <button id="go" disabled>⚡ 合成并试听</button>
     <button id="dl" style="margin-top:10px;" disabled>⬇️ 下载 WAV</button>
 
+    <!-- 区块：进度区 #progWrap —— 初始 display:none；app.js 的 showProg/hideProg 负责显隐。内层 #progBar 的 style.width 与 #progPct 的文字由 setProgW 更新
+         （外层底槽用 overflow:hidden 裁出圆角，百分比用绝对定位居中盖在填充条上）；#progTxt 显示下载/初始化/合成阶段说明。 -->
     <div id="progWrap" style="display:none;margin-top:8px;">
         <div style="background:#efe9ff;border-radius:10px;height:22px;overflow:hidden;position:relative;border:1px solid #d9d0ee;">
             <div id="progBar" style="height:100%;width:0%;background:linear-gradient(90deg,#7C5CBF,#9d7ce0);transition:width .3s;"></div>
@@ -137,23 +200,39 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
         </div>
         <div class="msg" id="progTxt"></div>
     </div>
+    <!-- 区块：状态栏 #status —— app.js 的 setStatus(txt, cls) 写文字并切换 'msg' / 'msg ok' / 'msg err' 类（绿=成功、红=失败）。 -->
     <div class="msg" id="status"></div>
 
+    <!-- 区块：试听区 #playerWrap —— 初始 display:none，合成成功（synth-ok）才显示；#player 是 audio 控件，app.js 把本次 WAV Blob 的临时 URL 赋给它的 src
+         并调用 load()/play()；#fileinfo 显示合成耗时、音频秒数与格式说明。每次换音频前旧的 blob URL 会被释放。 -->
     <div id="playerWrap" style="display:none;">
         <audio id="player" controls></audio>
         <div class="fileinfo" id="fileinfo"></div>
     </div>
 
+    <!-- 区块：底部说明 .note —— 静态文案：本地合成、MeloTTS（MIT 可商用）、首次模型约 170MB、首次初始化约 10~30 秒、调音效/读音后首句约 10~15 秒。
+         这些耗时/大小是页面提示，真实模型清单与大小见 app.js 的 MODEL_FILES；改一处要同步核对另一处。 -->
     <div class="note">浏览器本地合成：MeloTTS（MIT · 可商用）· 首次打开需下载模型约 170MB（之后走缓存，离线可玩）· 首次初始化约 10~30 秒（模型加载到此手机内存）· 调整音效/读音纠正后首句应用约 10~15 秒 · 本站就是当前最新版本，游戏页里的旧入口也已自动指向这里。</div>
 </div>
 
+<!-- 区块：Emscripten wasm 的主线程配置 —— 下面内联脚本定义全局 Module 供 Emscripten（把 C/C++ 编译成 wasm 的工具链）胶水读取：
+     print/printErr 把引擎日志转到控制台，locateFile 把引擎请求的文件名映射到线上 tts-web/ 固定地址。当前实际合成在 tts-worker.js 这个 Worker 里，
+     它有自己的 Module 配置；本段是页面级预留配置，必须在使用 wasm 的脚本之前加载。 -->
 <script>
+  /* Module 配置对象（Emscripten 胶水会读取并补充它）：
+   * print(t)：引擎标准输出，t 是文字，转发到 console.log（前缀 [wasm]），不返回值；
+   * printErr(t)：引擎错误/警告，转发到 console.error，不返回值；
+   * locateFile(p)：p 是引擎请求的文件名，拼到固定线上目录后返回 URL 字符串，保证 wasm/data 从部署目录取；
+   * 这些方法只写控制台或返回字符串，无其它副作用。注意地址写死为线上域名（本地预览也会从线上取 wasm）。 */
   var Module = {
     print: function (t) { console.log('[wasm]', t); },
     printErr: function (t) { console.error('[wasm]', t); },
     locateFile: function (p) { return 'https://maomao1ovo1.github.io/tts-web/' + p; }
   };
 </script>
+<!-- 区块：脚本加载顺序（不可调换）—— php2lex.js?v=22 先（暴露 PY_MAP 与 pyToLexiconLine，供 app.js 在保存读音纠正时调用），
+     app.js?v=24 后（主线程 UI，包在 IIFE 里，并挂 window.__ttsGatePass 等给后面的门禁内联脚本）。两者都是普通同步脚本；
+     改文件内容要同步递增这里的 ?v= 与 sw.js 的 VERSION。 -->
 <script src="php2lex.js?v=22"></script>
 <script src="app.js?v=24"></script>
 
@@ -164,6 +243,10 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
      登录方式与主站一致（Google / GitHub 弹窗），共用同一套 Firebase 账号体系，
      所以在主站登录过的用户，这里点一下登录即认。
      ============================================================================ -->
+<!-- 区块：登录门禁遮罩 #gateMask —— 初始 display:flex 就盖住整页（position:fixed、z-index:1100），未登录时只露出登录弹窗；
+     底部内联门禁脚本用 #gateMsg 展示状态，登录成功后隐藏遮罩并显示 #userBar。遮罩内两个按钮：#gateGoogle → login('google')、#gateGithub → login('github')。
+     用途是确认身份并让 app.js 在未登录时先不预载约 170MB 模型；不是把合成放到服务器：文字只在浏览器本机合成，登录不向合成服务上传文本。
+     最下方“回毛毛的网站登录”链接指向 ../index.html（主站登录页），只是普通链接，不参与脚本判断。 -->
 <div id="gateMask" style="display:flex;position:fixed;inset:0;z-index:1100;
      background:linear-gradient(160deg,#2b1b4d 0%,#4a3572 60%,#2b1b4d 100%);
      align-items:center;justify-content:center;padding:20px;">
@@ -189,6 +272,8 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
 </div>
 
 <!-- 已登录后的状态条（右下角，可退出换账号） -->
+<!-- 区块：已登录状态条 #userBar —— 初始 display:none；门禁 pass(user) 时显示。右下角固定胶囊（z-index:9998，比遮罩层高，但 show() 会同时把它隐藏，避免未登录时露出）；
+     #userEmail 由门禁脚本填账号邮箱/显示名；#gateLogout 点击时退出 Firebase 登录并重新显示遮罩。 -->
 <div id="userBar" style="display:none;position:fixed;right:12px;bottom:12px;z-index:9998;
      background:rgba(43,27,77,.92);color:#FBF9FE;padding:7px 12px;border-radius:20px;font-size:12px;
      font-family:system-ui,-apple-system,'PingFang SC',sans-serif;box-shadow:0 4px 16px rgba(30, 25, 41,.25);">
@@ -197,14 +282,24 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
           background:rgba(251, 249, 254,.18);color:#FBF9FE;font-size:12px;cursor:pointer;">退出</button>
 </div>
 
+<!-- 区块：门禁内联脚本（初始化/登录/退出/监听登录态）—— 与 app.js 的约定：
+     window.__ttsGatePassed（已登录标记）、window.__ttsGateDecided（门禁已有判定）、window.__ttsGatePass（app.js 挂出的放行回调，调用即启动 Worker 并下载模型）。
+     show() 设 __ttsGateDecided 并显示遮罩/隐藏状态条；pass() 设两个成功标记、调用 __ttsGatePass()、隐藏遮罩/显示状态条。
+     依赖的 DOM id：#gateMask、#gateMsg、#userBar、#userEmail、#gateGoogle、#gateGithub、#gateLogout；依赖全局 firebase 与 window.FIREBASE_CONFIG（defer 加载）。
+     初始化放在 DOMContentLoaded 后，因为 defer 的 Firebase SDK 与配置脚本会在文档解析完成后、DOMContentLoaded 之前按顺序执行。 -->
 <script>
 (function () {
   "use strict";
+  /* 缓存门禁相关的 DOM：mask 遮罩、msg 遮罩内提示文字、bar 已登录状态条、emailEl 状态条里的账号显示；避免每次用到时重新查询。 */
   var mask = document.getElementById("gateMask");
   var msg = document.getElementById("gateMsg");
   var bar = document.getElementById("userBar");
   var emailEl = document.getElementById("userEmail");
 
+  /* 显示门禁遮罩并隐藏已登录状态条（未登录/拒绝/退出/初始化失败时的统一入口）。
+   * @param {string} [text] 可选提示文字；只有是字符串时才写入 #gateMsg，不传则保留原有提示。
+   * 无论 text 是什么，都先把 window.__ttsGateDecided 置 true，告诉 app.js「门禁已作出判定」——未登录时它会跳过模型预载，
+   * 等真正登录放行再启动。无返回值；副作用：改全局标志、改 DOM 显隐与提示文字。 */
   function show(text) {
     /* 2026-09-15：把「门禁已作出判定」告诉 app.js —— 未登录时它会跳过 170 MB 模型预载 */
     window.__ttsGateDecided = true;
@@ -212,6 +307,10 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
     if (bar) bar.style.display = "none";
     if (msg && typeof text === "string") msg.textContent = text;
   }
+  /* 登录放行：把 __ttsGateDecided 与 __ttsGatePassed 都置 true，若 app.js 已挂出 window.__ttsGatePass 就调用它（启动 Worker/下载模型），
+   * 再隐藏遮罩、显示右下角状态条，并把 #userEmail 填成账号邮箱（没有邮箱用显示名，再没有就“已登录”）。
+   * @param {Object} user Firebase 用户对象（onAuthStateChanged 回调传入）；
+   * 无返回值；副作用：改全局标志、改三个 DOM 元素，并间接触发 app.js 的门禁放行流程。 */
   function pass(user) {
     /* 2026-09-15：登录放行 → 通知 app.js 开始建 worker、下模型（此前是无条件启动） */
     window.__ttsGateDecided = true;
@@ -223,6 +322,12 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
   }
 
   // 登录入口：与主站一致，用弹窗授权
+  /* 打开第三方账号登录弹窗并更新提示：
+   * @param {string} providerName 登录方式；等于 'github' 用 firebase.auth.GithubAuthProvider，其它值（Google 按钮传 'google'）用 GoogleAuthProvider。
+   * 先写 #gateMsg「正在打开登录窗口…」；如果站长欢迎动画模块存在且暴露了 arm()，就在登录动作前告知它
+   * （arm 只负责预约欢迎动画：仅站长 UID 且邮箱已验证时才播放，不参与也不影响授权结果）。
+   * 再调用 firebase.auth().signInWithPopup(p)：成功时清空提示；失败时在 #gateMsg 显示错误码（可能是用户取消、弹窗被拦、网络问题等），
+   * 并建议回主站登录。若 Firebase 尚未加载/初始化而抛异常，则提示刷新页面。无返回值；副作用：弹窗授权、改 #gateMsg、可能播放欢迎动画。 */
   function login(providerName) {
     if (msg) msg.textContent = "正在打开登录窗口…";
     try {
@@ -240,12 +345,19 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
       if (msg) msg.textContent = "登录组件未就绪，请刷新页面重试。";
     }
   }
+  /* 绑定两个登录按钮的点击处理：Google 按钮传 'google'（login 里除 github 外都走 Google），GitHub 按钮传 'github'；用 onclick 直接挂函数。 */
   var g = document.getElementById("gateGoogle");
   var h = document.getElementById("gateGithub");
   if (g) g.onclick = function () { login("google"); };
   if (h) h.onclick = function () { login("github"); };
 
   // Firebase 用 defer 加载 → 这里在 DOMContentLoaded 后执行一定已经就绪
+  /* 门禁初始化（由下面在 DOMContentLoaded 时调用）：
+   * ① 先检查 window.firebase 与 window.FIREBASE_CONFIG：缺任一个说明 defer 的 SDK/站点配置没加载成功（如网络失败），
+   *    用 show() 在遮罩内显示可操作的提示并 return（遮罩保持显示，不会误放行）；
+   * ② 用 FIREBASE_CONFIG 初始化 Firebase，但已有 app（firebase.apps.length 非 0）就跳过，避免重复初始化报错；
+   * ③ 注册 firebase.auth().onAuthStateChanged 回调：已登录 → pass(user)；未登录 → show("")（遮罩 + 已判定标志，app.js 据此不预载模型）。
+   * 无返回值；副作用：初始化 SDK、注册监听、改全局标志与 DOM。 */
   function init() {
     if (!window.firebase || !window.FIREBASE_CONFIG) {
       show("登录组件加载失败（可能是网络问题），刷新一次试试。");
@@ -256,9 +368,14 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
       if (user) { pass(user); } else { show(""); }
     });
   }
+  /* 退出按钮：调用 firebase.auth().signOut() 清除登录态（组件未就绪等异常用 try/catch 吞掉），并立即 show() 显示遮罩与提示；
+   * 随后 onAuthStateChanged 也会以 user=null 再触发一次 show("")，结果一致。 */
   var lo = document.getElementById("gateLogout");
   if (lo) lo.onclick = function () { try { firebase.auth().signOut(); } catch (e) {} show("已退出，请重新登录。"); };
 
+  /* 启动时机：Firebase SDK 用 defer 加载，浏览器解析到这里时 readyState 通常还是 "loading"，此时直接调 init 会拿不到 firebase；
+   * 所以注册 DOMContentLoaded 回调（defer 脚本在此之前已按顺序执行完）再初始化。
+   * 若本脚本被延后到解析完成之后才执行（readyState 已不是 "loading"），就立刻 init，避免永远等不到事件。 */
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else {

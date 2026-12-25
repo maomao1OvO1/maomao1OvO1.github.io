@@ -1,16 +1,26 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.5 历史补丁：把单一冰冻 HUD 按钮扩成技能栏，新增冰冻/标记/过载/维修四技能的计时、选目标、HUD 刷新与战斗接线。
+# 标记让所有塔索敌加权优先、过载加攻速伤害后眩晕、维修回血并清晕；这些是历史存档内容，不应与当前版本机制混同。
+# p 是启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 先 assert 每块恰好 cnt 次（开局重置两处 cnt=2），末尾写回，失败不落盘。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 把全局 s 中唯一匹配 cnt 次的整段 old 换 new，label 是日志，无返回值；断言失败不写文件。
+    # 技能栏/状态计时/目标选择/索敌/数值含多条路径，唯一命中用于防止只替换部分入口而留下旧 SKILL 引用。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① HUD：单个「冰冻」按钮 → 技能栏容器
+# 用空 span#skillBar 取代旧 skillBtn 文本；按钮由 renderSkillBar 动态生成，旧监听将由新监听替代，不留失效 #skillBtn。
 rep("""    <button id="skillBtn" style="padding:6px 12px;border-radius:9px;border:1px solid rgba(255,180,90,.5);background:rgba(70,45,20,.9);color:#ffd08a;font-size:14px;font-weight:700;">❄️ 冰冻</button>""",
 """    <span id="skillBar" style="display:flex;gap:4px;"></span>""", 'HUD 技能栏容器')
 
 # ② 技能系统：4 个主动技能 + 目标选择
+# 整块替换旧 SKILL 定义，插入 SKILLS 四条（need none/enemy/tower）、skillMode，以及技能查找/就绪/计时/重置/渲染/释放等函数。
+# skillTick 用传入 dt 递减各技能独立冷却、过载转眩晕并递减塔/怪的临时状态；renderSkillBar 按键创建四个 button、更新文案/冷却/选中描边；
+# onSkillBtn 只在运行且未暂停、技能就绪时触发，需要目标先切 skillMode，无目标技能直接 releaseSkill；releaseSkill 按 key 产生效果并设冷却。
+# pickEnemyAt 用平方距离选点内最近存活敌人。所有效果仅改游戏运行态/DOM；它们靠后面主循环、点击、数值与 HUD 的替换才接通。
 rep("var SKILL = { cd: 0, max: 26 };",
 """/* ===== v8.5 主动技能扩展 =====
    毛毛发的方案里「让玩家有事可做」那一条：后期不该只是看塔打。
@@ -124,14 +134,18 @@ function pickEnemyAt(px, py, maxPx){
 }""", '技能系统')
 
 # ③ 主循环：推进技能状态
+# 用 skillTick(dt) 代替旧 SKILL.cd 计时与单个按钮文字刷新；丢失这处调用会让冷却不转、过载/眩晕/标记永不过期。
 rep("  if (SKILL.cd > 0){ SKILL.cd -= dt; var sb = document.getElementById('skillBtn'); if (sb) sb.textContent = SKILL.cd > 0 ? ('❄️ ' + Math.ceil(SKILL.cd) + 's') : '❄️ 冰冻'; }",
     "  skillTick(dt);          /* v8.5：技能冷却 / 过载 / 眩晕 / 标记计时 */", '主循环技能推进')
 
 # ④ 开局重置
+# 将两个开局的重置行中旧 SKILL.cd=0 改为 skillResetAll()（重置四条计时与 skillMode）；cnt=2 要求恰好两处旧行，
+# 漏改会使某模式带入旧技能状态，错改超两次则说明其它路径被意外污染。
 rep("  comboCount = 0; comboT = 0; SKILL.cd = 0; coinFly = []; shakeT = 0;",
     "  comboCount = 0; comboT = 0; skillResetAll(); coinFly = []; shakeT = 0;", '开局重置技能', cnt=2)
 
 # ⑤ 技能按钮绑定（旧的单个按钮 → 技能栏）
+# 删除旧 skillBtn 的整段监听，换为 renderSkillBar() 一次初始化；新按钮各自监听由释放逻辑生成。必整块命中，否则旧逻辑和新栏并存。
 rep("""  on('skillBtn', function(){
     if (!running || paused || SKILL.cd > 0) return;
     SKILL.cd = SKILL.max;
@@ -148,6 +162,8 @@ rep("""  on('skillBtn', function(){
 """  renderSkillBar();          /* v8.5：技能栏（4 个主动技能，各自冷却） */""", '技能按钮绑定')
 
 # ⑥ 战场点击：优先处理技能的目标选择
+# 在画布 pointerdown 计算格子前插目标模式：mark 找 52px 内最近存活敌人，overload 找对应格塔；未点到有提示并直接 return。
+# 成功时 releaseSkill 并继续 return，避免点目标同时触发建塔/选塔；须与原事件开头完全匹配，否则交互可能同时消费两次。
 rep("""cv.addEventListener('pointerdown', function(ev){
   if (!running) return;
   var rect = cv.getBoundingClientRect();
@@ -174,6 +190,8 @@ rep("""cv.addEventListener('pointerdown', function(ev){
   var c = Math.floor((px - OX) / CELL), r = Math.floor((py - OY) / CELL);""", '战场点击技能目标')
 
 # ⑦ 索敌：被标记的敌人优先（狙击的高价值优先保留在第一顺位）
+# 在原 prog 计算后给 markT>0 的怪加 1e12 权重，保持高价值分支不变，因此只在正常评分生效且与原排序精度兼容；
+# 若插错别的循环，可能把仅标记的优先级施加到塔或丢失狙击的高价值优先。
 rep("""      var prog = (e.done || 0) * 1e6 - e.hp;
       if (def.highValue && (e.heal || e.aura || e.boss)){""",
 """      var prog = (e.done || 0) * 1e6 - e.hp;
@@ -181,6 +199,8 @@ rep("""      var prog = (e.done || 0) * 1e6 - e.hp;
       if (def.highValue && (e.heal || e.aura || e.boss)){""", '标记优先索敌')
 
 # ⑧ 过载 / 眩晕 对塔数值的影响
+# 在精通乘区后：overT>0 时 twD×1.5、twS×2.5；stunT>0 时返回 rate:1e9 使塔无法按正常射速开火。
+# 过载结束的 3 秒眩晕由 skillTick 写入、维修可清，两者依赖塔对象上的字段；不能改动无关塔的永久射速/伤害。
 rep("""  if (sp === 'dmg')       twD *= 1.40;      /* 精通「强化弹头」：伤害 +40% */
   else if (sp === 'rate') twS *= 1.35;      /* 精通「超载循环」：攻速 +35% */""",
 """  if (sp === 'dmg')       twD *= 1.40;      /* 精通「强化弹头」：伤害 +40% */
@@ -190,6 +210,7 @@ rep("""  if (sp === 'dmg')       twD *= 1.40;      /* 精通「强化弹头」�
   if (t.stunT > 0){ return { dmg: d.dmg * lvMul * resoK * BUFFS.dmg * elK * twD, range: d.range, rate: 1e9 }; }""", '过载与眩晕')
 
 # ⑨ HUD 刷新技能栏
+# 在 updateHud 取 wxBox 前调用 renderSkillBar 同步冷却/选中态；离开这处每帧刷新，按钮会停在旧秒数/旧高亮。
 rep("""  var _wxEl = document.getElementById('wxBox');""",
 """  renderSkillBar();          /* v8.5：技能栏冷却/选择态同步 */
   var _wxEl = document.getElementById('wxBox');""", 'HUD 刷技能栏')

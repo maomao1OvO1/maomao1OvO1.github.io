@@ -1,7 +1,13 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.6 阶段 A-1 历史补丁：只在技能系统新增 SKILL_UNLOCK（冰冻第1关、标记第3关、过载第6关、维修第10关）与
+# skillUnlockLv/skillUnlockedAt/skillUnlocked。前者按关卡表返回解锁关，skillUnlockedAt 在无尽恒真、普通按 lvIndex+1 比较，
+# skillUnlocked 取运行时 lvIndex；目标 p 是启动 cwd 下旧单文件 game.html，不是当前 src/。UTF-8 整读 s，rep 两次计数后写回。
+# 第一处插表在 skillMode 之前；第二处 cnt=0 且新旧文本相同，是验证旧片段不存在而不产生改动的占位，实际提示在 p_v86b。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 用 new 替换全局 s 中匹配 cnt 次的 old，label 仅日志，无返回值；计数不满足即 assert 失败且未写回。
+    # 本文件第二处期望 cnt=0，不能把它误读为成功新增了一段未解锁提示。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

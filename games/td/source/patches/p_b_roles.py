@@ -22,6 +22,9 @@
   * 幂等：已含 ROLES_PATCH_V1 标记则直接跳过（exit 0）；
   * 纯 ES5（var / function），不含 let/const/箭头函数/模板字符串。
 """
+# 留档补充：源码用第一个参数，否则按“本脚本目录/../game.html”定位目标并转绝对路径；只读已有 ELEMS，
+# 缺字段时显示破折号。执行链：读入 src → 检查 ROLES_PATCH_V1 标记 → 三处 rep 逐段改内存 →
+# 全部通过后把旧目标复制为 .pre_roles.bak → UTF-8 覆盖目标。标记来自下面的辅助函数字符串，防重复注入。
 import io
 import os
 import shutil
@@ -55,6 +58,10 @@ def rep(tag, old, new):
 
 
 # ---------------------------------------------------------------- ① 辅助函数（只读，新增不删改）（只读，新增不删改）
+# HELPERS 是旧页面最终收到的 JS 源码，不是本文件运行的函数；不能在这段三引号字符串里直接插注释。
+# 其函数职责：roleTagOf 取并清理 role（最多四字，否则破折号），roleColorOf/roleBgOf 从角色选徽标色与底色，
+# starValOf 只认有限数并取整到 1..5、其余为 -1，starTxtOf 生成五格星条 HTML，roleRowHTML 生建塔徽标行，
+# roleBookLineHTML 生图鉴角色行。它们只做展示，不改 ELEMS/金币/面板数据；输入非法值一律显示兜底符。
 HELPERS = r"""/* ==== ROLES_PATCH_V1 : 炮塔角色标签（建塔面板 + 图鉴共用；字段缺失一律兜底为「—」，绝不出现 undefined）==== */
 /* 本段只新增只读辅助函数，不触碰 ELEMS 任何条目与数值（role/soloStar/groupStar 由另一路写入） */
 var ROLE_DASH = '\u2014';                       /* 字段缺失占位符 */
@@ -122,6 +129,7 @@ rep('js: 角色/星级只读辅助函数段', "function buildCard(k){\n  var d =
 
 
 # ---------------------------------------------------------------- ② 建塔面板：名称行 → 角色行 → 数值行
+# 插在既有名称/造价行之后、数值行之前；保留旧列宽数据，仅多一行徽标与对单/对群星级。
 OLD_CARD = ("    + '<span class=\"cp\">' + cost + ' 金</span></div>'\n"
             "    + '<div class=\"cs\">' + statLine(k, 1) + '</div>'")
 NEW_CARD = ("    + '<span class=\"cp\">' + cost + ' 金</span></div>'\n"
@@ -131,6 +139,7 @@ rep('js: buildCard 插入角色标签行', OLD_CARD, NEW_CARD)
 
 
 # ---------------------------------------------------------------- ③ 图鉴炮塔页：数值行下方插入角色行
+# 仅让图鉴炮塔卡多一行角色信息，放在原数值行与特效行之间，既有卡片布局仍由原代码生成。
 OLD_BOOK = ("    + '<div style=\"font-size:12.5px;color:#9fc4f0;\">' + line2 + '</div>'\n"
             "    + '<div style=\"font-size:12.5px;color:#7cf5c0;\">特效：' + d.fx + '</div>'")
 NEW_BOOK = ("    + '<div style=\"font-size:12.5px;color:#9fc4f0;\">' + line2 + '</div>'\n"
@@ -140,6 +149,7 @@ rep('js: bookTowerCard 插入角色行', OLD_BOOK, NEW_BOOK)
 
 
 # ---------------------------------------------------------------- 写回（全部锚点通过后才落盘）
+# 前两段替换会先在内存里生效；最后三处都唯一命中才走到复制备份与覆盖，不能在别处抢先写文件。
 if os.path.exists(TARGET):
     shutil.copyfile(TARGET, BAK)
 io.open(TARGET, 'w', encoding='utf-8').write(src)

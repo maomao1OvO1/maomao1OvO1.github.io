@@ -1,12 +1,21 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.1 历史补丁：新增波间商店（用金币买修复/护盾/强化，价格随波涨，每轮 4 件可付费刷新），
+# 以及三种机制新怪（壁垒兵高爆发减伤、相位兵轮流免疫元素/物理、空降兵从 45% 路程出现），并加无尽维护费。
+# p 是启动工作目录下的旧单文件 game.html（不是脚本目录），不是当前 src/ 的工具；UTF-8 整读 s，rep 以
+# assert 确认每块整段锚点恰好 cnt 次后只改内存，全部成功才在末尾统一写回，因此断言失败不落盘。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 用 new 替换全局 s 的 old；label 是报错定位，cnt 默认 1 表示必须全文唯一命中，无返回值。
+    # 断言失败抛 AssertionError，防止商店按钮/三新怪/扣费误接到其他复用面板或重复插入。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① 波间商店：金币出口
+# 插入 SHOP_POOL 十项（apply 回调会回血、给护盾或改 BUFFS）、shopStock、shopPrice、rollShop、renderShop、openShop；
+# 购价由原价乘 wave 涨幅（最多 +300%），购买/刷新用 goldSub 扣款，售罄后本轮不重复卖，离开返回强化三选一。
+# 大字符串不能逐块拆开，内部是写给旧 HTML 的 ES5 代码；这里只解释其作用，若锚点不唯一会在写回前停下。
 rep("""var PACT_POOL = [""",
 """/* ===== v8.1 波间商店：给金币一个「花得掉」的出口 =====
    毛毛那边金币滚到 10^18 却没处花 —— 用商店替代粗暴的「维护费式扣钱」：
@@ -91,6 +100,7 @@ function openShop(){
 var PACT_POOL = [""", '波间商店')
 
 # ② 强化卡界面加「商店」入口
+# 只在原选择三张卡后、buffOv 展示前追加商店按钮并重开弹层；它不改卡牌应用与跳过状态机，复用 panel 是其它补丁约束。
 rep("""    el.appendChild(btn);
   });
   document.getElementById('buffOv').classList.remove('hidden');
@@ -114,6 +124,7 @@ function recalcResonance(){""",
 function recalcResonance(){""", '商店入口')
 
 # ③ 三个机制轮换新怪
+# 在盗金贼表项之前插 bulwark/phase/airdrop 三条数据；保持 v8.0 标记行，不会删掉盗金贼。
 rep("""  /* ===== v8.0 无尽经济压力：盗金贼 ===== */""",
 """  /* ===== v8.1 机制轮换：让「露头就秒」不再万能，逼玩家混搭与留后手 ===== */
   bulwark: { name:'壁垒兵', hp:430, speed:0.70, gold:30, color:'#7f9bb5', r:15, armor:0.15, absorb:true,
@@ -135,6 +146,8 @@ rep("    steal: !!d.steal, stealT: d.steal ? 2.0 : 0, stolen: 0,          // v8.
     airdrop: !!d.airdrop,                                            // 空降兵：出生点直接推到路径 45% 处""", '三新怪字段')
 
 # ④ hitEnemy：吸收爆发 + 相位免疫
+# 在出生盾/医疗护罩乘区后追加：壁垒兵仅当本击伤害 > 自身最大血量 25% 时乘 0.35；相位兵按塔类型乘 0.15。
+# 分类仅按塔元素名，不涉及英雄/新职业；这些乘区依赖 enemies 字段与 t.elem，整块唯一命中确保不打错位置。
 rep("""  if (e.shieldT > 0) dmg *= 0.15;             // 出生护盾：减伤 85%
   if (e.shieldBuffT > 0) dmg *= 0.80;         // 医疗兵护罩：减伤 20%""",
 """  if (e.shieldT > 0) dmg *= 0.15;             // 出生护盾：减伤 85%
@@ -149,6 +162,7 @@ rep("""  if (e.shieldT > 0) dmg *= 0.15;             // 出生护盾：减伤 85
   }""", '吸收与相位免疫')
 
 # ⑤ updateMobSkills：相位切换
+# 在重装冲锋计时之前给相位兵每 5 秒切换 phaseElem，使用传入 dt 而非真实时间，以适配倍速子步。
 rep("""    if (e.charge){
       if (e.chargingT > 0){                       // 冲锋中：扣冲锋时间""",
 """    /* v8.1 相位兵：每 5 秒在「免疫元素」与「免疫物理」之间切换 */
@@ -160,6 +174,8 @@ rep("""    if (e.charge){
       if (e.chargingT > 0){                       // 冲锋中：扣冲锋时间""", '相位切换')
 
 # ⑥ 空降兵出生点
+# 在 spawnEnemy 末尾，仅当 d.airdrop 时重算 45% 路程的航点，并把最后 push 的新怪 x/y/wp/done 同步到该进度；
+# 路径总长与单位数由原 pathLenToWp/WAYPOINTS 提供；若漏写 done，a6 的索敌会把空降兵误认成刚出生。
 rep("""    totalPath: pathLenToWp(WAYPOINTS.length - 1) || 1            // 本关路径总长（像素）：自爆兵算路程进度用
   });
 }""",
@@ -177,6 +193,7 @@ rep("""    totalPath: pathLenToWp(WAYPOINTS.length - 1) || 1            // 本�
 }""", '空降兵出生点')
 
 # ⑦ waveComp：三新怪登场
+# 保留盗金贼的原有投放行，在其后按波次增加 14 波相位、16 波壁垒、18 波空降，数量按 5/5/6 波阶梯增长。
 rep("  if (w >= 12) add('thief', 1 + Math.floor((w - 12) / 6), 1.30);        /* v8.0 盗金贼：后期越来越多 */",
 """  if (w >= 12) add('thief', 1 + Math.floor((w - 12) / 6), 1.30);        /* v8.0 盗金贼：后期越来越多 */
   /* v8.1 机制轮换怪：从第 14 波起陆续登场（正式关卡只有第 5 关 18 波会碰到少量）*/
@@ -185,6 +202,8 @@ rep("  if (w >= 12) add('thief', 1 + Math.floor((w - 12) / 6), 1.30);        /* 
   if (w >= 18) add('airdrop', 1 + Math.floor((w - 18) / 6), 1.50);""", '三新怪登场')
 
 # ⑧ 维护费（无尽专属，温和）
+# 在每波结束自动存档之前插入：仅 endless 且有塔，按所有塔等级总和 ×3 调 goldSub 扣钱并飘字；不扣普通关。
+# 注释说“塔数 × 等级总和 × 3”，代码实际只乘等级总和（towers.length 仅显示），这里保留原注释并在交付中提醒。
 rep("""      if (endless) saveEndless(true);   // 无尽模式：每波结束自动存档（静默）""",
 """      /* ===== v8.1 维护费（无尽专属，温和版）=====
          塔数 × 等级总和 × 3：逼玩家在「铺塔海」与「升级精品」之间取舍。

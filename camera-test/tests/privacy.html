@@ -1,4 +1,46 @@
 <!DOCTYPE html>
+<!-- ============================================================================
+     文件：camera-test/tests/privacy.html —— 浏览器指纹 / 隐私暴露面演示页（毛毛的网站 · 硬件测试目录）
+     ============================================================================
+     【用途】分两段展示一个网站仅靠浏览器就能拿到什么：
+            1) 免授权部分（页面加载即自动读取并显示）：UA 推断的浏览器/系统/平台/语言/时区/在线状态/来源页；
+               屏幕分辨率、DPR、色深、屏幕方向、窗口尺寸；CPU 逻辑核心、设备内存、最大触点数；
+               Canvas 绘制结果的 FNV-1a 哈希、WebGL 显卡/渲染器名、WebGL 是否存在；本地/会话存储与 Cookie 是否可用；
+               系统深色与减少动态偏好；Network Information 的估算网络类型/下行/RTT/省流；
+               WebRTC 的 ICE 候选中暴露的 IPv4；Navigation Timing 耗时；以及一组“能力是否存在”的探测。
+            2) 需授权部分（点「一键授权并检测」后逐项请求）：地理位置、摄像头、麦克风（含实时电平条）、通知、
+               剪贴板、电池、蓝牙、USB、串口、屏幕常亮、MIDI、屏幕共享、本地文件、联系人、HID、分享、持久存储；
+               每项结果写入对应状态行；页面还显示摄像头预览与麦克风音量条。点「停止获取」停掉摄像头/麦克风等。
+     【依赖】/site-config.js?v=3（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
+            /site-system.css?v=19（主站样式体系）、/site-shell.js?v=17（defer 的共享外壳）。
+            本页没有独立 JS 文件；两块内联 style 与一个内联 script 都在文件内。
+     【主要 DOM】免授权读数 id：browser os platform language languages timezone online referrer（基础信息）、
+            screenSize dpr colorDepth orientation windowSize（屏幕）、cores memory touchPoints（设备性能）、
+            canvasFp gpu webgl（指纹）、localStorage sessionStorage cookie（存储）、darkPref reduceMotion（偏好）、
+            netType downlink rtt saveData localIP（网络）、loadTime dnsTime ttfb domTime（性能）、
+            capVibrate capFullscreen capClipboard capBluetooth capUsb capSerial capNfc capNotif capSW webdriver dnt histLen
+            （更多能力/自动化/DNT/历史条数）。授权结果 id：#perm-status（总状态）、geo camera mic notif clipboard
+            battery bt usb serial wake midi screen file contacts hid share persist；#cameraVideo（预览，默认隐藏）、
+            #audioBar（电平条内部的 .bar 宽度）、#micHint（麦克风提示）。
+            按钮：.danger「一键授权并检测」→ authorizeAll()；.stop「停止获取」→ stopAll()；
+            「重新检测」→ location.reload()；button.hardware-back → ../index.html。
+     【权限与隐私（务必读懂）】
+            · 免授权部分只读取浏览器公开属性并显示在本页，不把这些结果上传、也不落盘保存。Canvas 指纹只算哈希，
+              原始图像不发送。testStorage() 会临时写入并立刻删除 localStorage/sessionStorage 的 __privacy_test__ 键。
+              getLocalIP() 用空 iceServers 的 RTCPeerConnection 收集本机候选地址，仅在本机显示，约 1.5 秒后 close()。
+            · 授权部分会真实弹出浏览器的权限/设备选择对话框，授予后页面可以取流、读剪贴板、选文件/设备/联系人等；
+              所有结果仍只写入当前 DOM，不上传服务器。摄像头与麦克风的 MediaStream 存在 activeStreams 里，麦克风另用
+              WebAudio 的 AnalyserNode 算实时平均音量（不录音、不保存）。屏幕共享拿到流后立即 stop 所有轨道。
+              用户拒绝、取消或浏览器不支持时，各 grant 函数会 catch 并写入红色/黄色文案，不中断后续项目的请求。
+            · 「停止获取」只停止摄像头/麦克风的轨道、音量循环/音频上下文、摄像头预览与 geo 状态文字；不会撤销
+              已经授予的浏览器权限（通知、蓝牙、USB、串口、HID、联系人、剪贴板、文件等仍由浏览器设置管理），
+              也没有保存 wakeLock/MIDI 的引用，stopAll 无法主动释放它们。要彻底撤回权限请用浏览器的站点权限设置或刷新。
+     【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；保留所有 ?v=、链接、文案。
+            主题只读 localStorage 的 theme 键，不兼容 darkMode；若存储被禁用或读取抛错，后续自动检测脚本会中断。
+            set(id, text, type) 会把元素的 className 重写为 "value " + 状态类（ok 绿 / no 红 / warn 黄），新增 DOM
+            时不要依赖元素上其他 class。末尾的黑调覆盖层带 !important，会再统一部分深色颜色（如 .note、按钮）。
+            内联脚本与内联事件属性的注释里绝不能出现 script 结束标签字面量；文件保持 CRLF 行尾。
+     ============================================================================ -->
 <html lang="zh-CN">
 
 <head>
@@ -12,6 +54,11 @@ content="width=device-width,initial-scale=1.0">
 <title>🔒 隐私泄露</title>
 <link rel="stylesheet" href="../hardware.css">
 
+<!-- 区块：本页主样式（亮色默认值）。从上到下依次是：全局盒模型与居中排版 → .note 说明框 → .card/.item 数据卡片
+     与 .label/.value/.ok/.no/.warn → 通用按钮 → 页面级深色覆盖 → 危险提示与危险按钮 → 摄像头预览 →
+     麦克风电平条 → 授权总状态 → 迷你按钮。没有媒体查询断点：卡片与提示用 max-width:700px 居中，窄屏靠
+     百分比宽度和 flex 的 gap 自适应；.item 的 .value 设了 word-break:break-all，长指纹/URL 也不会撑出卡片。
+     正文左右内边距固定 10px，未处理刘海安全区。后面另有一块带 !important 的黑调覆盖层，最终深色以那一块为准。 -->
 <style>
 
 *{
@@ -31,6 +78,10 @@ h1{
     margin:15px 0 8px;
 }
 
+/* 区块：说明与警示文案（.desc、.note 与下面的 .warning）。
+   .desc 是标题下的灰色副标题；.note 是“重点：这些不需要授权就被读取”的浅黄说明框（#fff8e6 底、#8a6d1a 字，
+   14px、行高 1.6、左对齐，与居中的页面形成阅读块）；它的深色版本在下方 body.dark-mode .note 里改成深棕底 #2a2416
+   和暖黄字 #e0c67a，但文件末尾的 !important 覆盖层会把 .note 再统一成 #1e1e1e/#eeeeee（现有层叠结果，改色需三处一起看）。 */
 .desc{
     color:#777;
     margin-bottom:12px;
@@ -48,6 +99,11 @@ h1{
     text-align:left;
 }
 
+/* 区块：数据卡片与指纹条目（.card、.card h2、.item、.label、.value、.ok/.no/.warn）。
+   .card：宽 100%、max-width:700px 居中、浅紫白底 #FBF9FE、22px 圆角、20px 内边距，内部文字左对齐；标题居中。
+   .item：flex 一行两端对齐（label 在左、value 在右），gap 15px，上下内边距 12px，底部 1px 浅分隔线，
+   :last-child 去掉最后一项的分隔线；.label 最小宽 120px 保持各行对齐；.value 加粗右对齐、word-break:break-all。
+   状态类 .ok 绿 / .no 红 / .warn 橙由脚本 set() 拼到 .value 上，用来标示可用/不可用或警告，不代表隐私好坏。 */
 .card{
     width:100%;
     max-width:700px;
@@ -93,6 +149,9 @@ h1{
 .no{ color:#e74c3c; }
 .warn{ color:#f39c12; }
 
+/* 区块：通用按钮（本页的「重新检测」等；危险/停止/迷你按钮另有专门类在下面）。
+   宽 90%、上限 350px、内边距 14px 20px、圆角 15px、浅紫白底紫字、阴影、17px 字；:active 缩到 0.97 作为按压反馈。
+   注意它没有写 cursor:pointer，桌面端悬停不会变成手型（现状）。 */
 button{
     width:90%;
     max-width:350px;
@@ -110,6 +169,10 @@ button:active{
     transform:scale(.97);
 }
 
+/* 区块：本页深色配色（body.dark-mode，由脚本读 localStorage 的 theme 键后加类；不跟随系统 prefers-color-scheme）。
+   body #121212/#eee；.desc/.label #aaa；.note 深棕底暖黄字；.card #1e1e1e；.item 分隔线半透明白 #fff2；
+   button:not(.hardware-back) #333 底浅色字，特意排除返回按钮以免盖掉它自己的配色。
+   这些规则会在加载 ../hardware.css 与本文件末尾的黑调覆盖层时被再次覆盖：最终深色以末尾那一层为准。 */
 body.dark-mode{
     background:#121212;
     color:#eee;
@@ -143,6 +206,9 @@ body.dark-mode button:not(.hardware-back){
 
 /* ===== 危险提示 ===== */
 
+/* 区块：危险提示框 .warning（授权按钮之前那段红字说明）。浅红底 #fdecea、#f5b5ae 边框、深红字 #b3261e、
+   14px、行高 1.7、左对齐；深色版本为 #2a1614 底、#5a3a37 边、#ff8a80 字。它不在末尾黑调覆盖层的选择器名单里，
+   所以深色下能保留这套红色警示。它是纯静态文案，不绑定脚本；改动授权项目时记得同步这段警告与按钮文案。 */
 .warning{
     max-width:700px;
     margin:0 auto 18px;
@@ -164,6 +230,10 @@ body.dark-mode .warning{
 
 /* ===== 危险按钮 ===== */
 
+/* 区块：授权相关按钮的颜色变体。button.danger 红底 #e53935 白字、带红色阴影，用于「一键授权并检测」；
+   button.stop 灰底 #666 白字，用于「停止获取」；两者都有自己的 :active 缩放反馈（.danger 单独写了，.stop 沿用通用）。
+   注意文件末尾的 body.dark-mode button !important 会在深色模式下把这两类按钮的背景和字色统一成 #1e1e1e/#eeeeee，
+   红/灰强调色在深色下实际会被盖掉（现有层叠结果，仅记录；要改需在覆盖层里为 .danger/.stop 增加深色规则）。 */
 button.danger{
     background:#e53935;
     color:#FBF9FE;
@@ -181,6 +251,10 @@ button.stop{
 
 /* ===== 摄像头预览 ===== */
 
+/* 区块：摄像头实时预览 video#cameraVideo。默认 display:none 不占位，grantCamera() 成功取流后才由脚本设为 block；
+   width:100%、max-width:300px、居中（margin:10px auto）、12px 圆角、深色 #1E1929 背景作为视频未出画面时的底。
+   它靠 HTML 的 autoplay playsinline muted 属性自动播放且不出声（muted 也降低浏览器自动播放限制）；没有 controls。
+   stopAll() 会把 srcObject 清空并恢复 display:none。窄屏下不会超过卡片宽度。 */
 #cameraVideo{
     display:none;
     width:100%;
@@ -192,6 +266,10 @@ button.stop{
 
 /* ===== 音频电平条 ===== */
 
+/* 区块：麦克风实时音量条（.meter 轨道 + 内部 .bar 绿色填充）。.meter 上限 260px、14px 高、#eee 槽、8px 圆角、
+   overflow:hidden 裁掉多余部分；.bar 初始宽度 0%，由 grantMic() 的 loop() 按实时平均频谱能量不断改 style.width。
+   transition:width .05s linear 让宽度变化平滑约 50ms（接近一帧），不会显得生硬；深色下槽变 #333。
+   这里只显示电平大小，不绘制波形、不保存录音；.bar 的绿色固定为 #27ae60。 */
 .meter{
     width:100%;
     max-width:260px;
@@ -215,6 +293,9 @@ body.dark-mode .meter{
 
 /* ===== 授权结果里的状态提示 ===== */
 
+/* 区块：授权总状态 #perm-status。位于「授权后可获取的东西」卡片顶部，居中且下方 12px 间距；它是 .value 的加粗强调行，
+   只由 authorizeAll() 通过 set() 改写文案与状态类（初始 warn 橙字“尚未授权”；请求中橙、请求完绿）；stopAll() 不修改它。
+   #micHint 的行内颜色（style 里写了 #777）不受这里控制，见 HTML。 */
 #perm-status{
     text-align:center;
     margin-bottom:12px;
@@ -222,6 +303,9 @@ body.dark-mode .meter{
 
 /* ===== 迷你按钮(单独重新定位等) ===== */
 
+/* 区块：通用小号按钮 button.mini（预留给“单独重新定位”等次要操作）。自动宽度、上限 100%、内边距 8px 14px、
+   13px 字、上下外边距 6px/12px、inline-block 居中、浅紫底 #e5dcff 紫字；深色变体 #333 底浅色字。
+   本页当前 HTML 中没有使用 class="mini" 的元素，属于共享入口样式，删除前先确认没有旧缓存页面依赖它。 */
 button.mini{
     width:auto;
     max-width:100%;
@@ -243,6 +327,12 @@ body.dark-mode button.mini{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
+/* 区块：主站深色体系的最后一层黑调覆盖（body.dark-mode，所有声明带 !important）。位于 ../hardware.css 之后、
+   /site-system.css?v=19 之前：统一深底 #121212、文字 #eeeeee、.card/.desc/.note/.item/button 等 #1e1e1e、
+   标题与 .label 紫 #bb9cff、段落 #aaaaaa；返回按钮 .hardware-back 最终 #222 底、#bb9cff 字。
+   因为它在这组 style 中最后出现并带 !important，本页上面的深色 .note 黄棕配色、button.danger 红底、button.stop
+   灰底都会被它覆盖为统一色（深色下以本块为准）；.warning、.meter 槽、#audioBar 的绿色不在此列，仍由各自规则生效。
+   要调整深色观感请在此层增加对应覆盖或调整选择器顺序，不要随手删 !important。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -277,14 +367,20 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：主站返回链接（.mm-back-home，样式来自 /site-system.css?v=19；共享外壳会补全导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：页面标题与副标题。副标题说明下面的项目都不需要授权、打开页面即可被读取，即“浏览器指纹”。 -->
 <h1>🔒 隐私泄露</h1>
 
+<!-- 区块：副标题（.desc 类，不是 id）：一段静态说明；真正的读数在下面的卡片里由脚本填充。 -->
 <p class="desc">
 下面这些都<b>不需要任何授权</b>，网站打开就能直接拿到 —— 这就是常说的"浏览器指纹"
 </p>
 
+<!-- 区块：重点说明框（.note，浅黄底）。纯静态提示文案：无需授权的项目在打开页面时即被读取，不会弹授权框；
+     需要授权的（地理位置、摄像头、麦克风、通知、剪贴板等）拿不到就是拿不到，本页前半只列免授权部分。
+     它对应脚本开头到“更多能力”为止的自动检测，不含后面的 authorizeAll() 授权流程。 -->
 <div class="note">
 ℹ️ <b>重点</b>：列表里的每一项，都是<u>你打开网页的瞬间就被偷偷读取</u>的，不会弹任何授权框。
 真正需要你授权的（地理位置、摄像头、麦克风、通知、剪贴板等），拿不到就是拿不到，这里只列"无需授权"的部分。
@@ -292,6 +388,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 基础信息 -->
+<!-- 区块：免授权读数 · 基础信息栏（#browser、#os、#platform、#language、#languages、#timezone、#online、#referrer）。
+     数据来源：navigator.userAgent 推断浏览器/系统，navigator.platform、navigator.language(s)、Intl API（时区）、
+     navigator.onLine、document.referrer；全部来自浏览器本地，不联网核实。脚本加载后立即写入结果或“不可用”。 -->
 <div class="card">
 <h2>🌐 基础信息</h2>
 
@@ -307,6 +406,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 屏幕 -->
+<!-- 区块：免授权读数 · 屏幕栏（#screenSize、#dpr、#colorDepth、#orientation、#windowSize）。来源：screen.width/height、
+     window.devicePixelRatio、screen.colorDepth、screen.orientation.type（在 try 中，旧浏览器没有时显示不可用）、
+     window.innerWidth/innerHeight。显示的是浏览器给出的 CSS 像素口径，不是硬件面板的物理规格。 -->
 <div class="card">
 <h2>🖥️ 屏幕</h2>
 
@@ -319,6 +421,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 设备性能 -->
+<!-- 区块：免授权读数 · 设备性能栏（#cores、#memory、#touchPoints）。来源：navigator.hardwareConcurrency（CPU 逻辑核心数）、
+     navigator.deviceMemory（粗略设备内存 GB，很多浏览器不提供）、navigator.maxTouchPoints（最大同时触点数）。
+     这些值可能被浏览器四舍五入、上限截断或因隐私策略隐藏，只是粗略指纹。 -->
 <div class="card">
 <h2>⚡ 设备性能</h2>
 
@@ -329,6 +434,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 指纹 -->
+<!-- 区块：免授权读数 · 浏览器指纹栏（#canvasFp、#gpu、#webgl）。#canvasFp 是 canvasFingerprint() 对离屏 Canvas
+     绘制结果 dataURL 做 FNV-1a 哈希后的十六进制值；#gpu 来自 getGPU() 的 WebGL 渲染器字符串（可能为不可用）；
+     #webgl 只报告 window 上是否有 WebGLRenderingContext。Canvas 与 WebGL 都只在内存里绘制/查询，不发送原始图像。 -->
 <div class="card">
 <h2>🧬 浏览器指纹</h2>
 
@@ -339,6 +447,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 存储 -->
+<!-- 区块：免授权读数 · 存储能力栏（#localStorage、#sessionStorage、#cookie）。前两项由 testStorage() 真正试写并删除
+     一个临时键（__privacy_test__）判断是否可写；#cookie 只读 navigator.cookieEnabled 布尔值。测试不读取或清除
+     站点其他存储内容。无痕/隐私模式下常显示不可用。 -->
 <div class="card">
 <h2>💾 存储能力</h2>
 
@@ -349,6 +460,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 偏好 -->
+<!-- 区块：免授权读数 · 系统偏好栏（#darkPref 系统配色偏好、#reduceMotion 是否减少动态）。通过 window.matchMedia
+     查询 prefers-color-scheme 与 prefers-reduced-motion 得到，是操作系统/浏览器的偏好，与页面自身的 dark-mode
+     主题（localStorage 的 theme 键）是两套东西。 -->
 <div class="card">
 <h2>🎨 系统偏好</h2>
 
@@ -358,6 +472,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 网络 & 连接 -->
+<!-- 区块：免授权读数 · 网络与连接栏（#netType、#downlink、#rtt、#saveData、#localIP）。前四项来自 navigator.connection
+     的估算值（有效连接类型、下行 Mbps、往返时延 ms、省流开关），浏览器不提供时显示黄色不可用。#localIP 由
+     getLocalIP() 用空 ICE 服务器的 RTCPeerConnection 收集本地候选地址里的 IPv4，约 1.5 秒后显示或提示未发现。 -->
 <div class="card">
 <h2>🌐 网络 &amp; 连接</h2>
 
@@ -370,6 +487,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- 性能时间 -->
+<!-- 区块：免授权读数 · 性能时间栏（#loadTime 页面加载、#dnsTime DNS 解析、#ttfb 首字节、#domTime DOM 就绪）。
+     来自 performance.getEntriesByType("navigation") 的首条 PerformanceNavigationTiming，用各事件时间戳相减并
+     Math.round 成整数毫秒；浏览器不返回条目时四项统一写“不可用”。时间是本次导航的本地测量，不对外发送。 -->
 <div class="card">
 <h2>⏱️ 性能时间</h2>
 
@@ -381,6 +501,10 @@ body.dark-mode .hardware-back{
 
 
 <!-- 更多能力(免授权探测) -->
+<!-- 区块：免授权读数 · 更多能力探测栏。前九项（#capVibrate、#capFullscreen、#capClipboard、#capBluetooth、#capUsb、
+     #capSerial、#capNfc、#capNotif、#capSW）由 cap() 仅检查对应 API/构造器是否存在，显示“有/无”，不会调用它们、
+     不会弹授权框，也不代表真的拥有硬件或已获权限。另外 #webdriver 是 navigator.webdriver 自动化标志；
+     #dnt 是 navigator.doNotTrack 隐私偏好；#histLen 是 history.length 当前标签页历史条数（只读）。 -->
 <div class="card">
 <h2>🧩 更多能力</h2>
 
@@ -400,6 +524,9 @@ body.dark-mode .hardware-back{
 
 
 <!-- ===== 危险提示 ===== -->
+<!-- 区块：危险提示框（.warning，浅红警示样式）。静态文字列出下方一键授权可能请求的敏感权限及风险，
+     提醒只在信任的站点执行、测完点停止关闭摄像头/麦克风。它对应 authorizeAll() 里的 17 个 grant 函数；
+     增删授权项目时这段文案也要同步维护（本次注释不改文案）。 -->
 <div class="warning">
 ⚠️ <b>危险提示</b>：下面的"一键授权"会请求<b>摄像头、麦克风、地理位置、通知、剪贴板、蓝牙、USB、串口、屏幕常亮、屏幕录制、本地文件、联系人、HID、分享、持久存储</b>等权限。<br>
 <b>一旦授权，网站就能看到你、听到你、知道你在哪、看/录你屏幕、读写你文件、读你通讯录、给你发通知、访问你硬件设备</b> —— 这是真实且敏感的隐私风险。<br>
@@ -407,6 +534,9 @@ body.dark-mode .hardware-back{
 </div>
 
 <!-- ===== 一键授权 + 结果 ===== -->
+<!-- 区块：授权操作按钮组。红色 .danger「一键授权并检测」的 onclick 调用全局 async 函数 authorizeAll()，
+     会依次弹出各浏览器权限/设备对话框（真实敏感权限，详见下方 warning）；灰色 .stop 的 onclick 调用 stopAll()
+     停止并关闭摄像头/麦克风、清电平条等。两个按钮都在脚本之前，点击时函数已定义。 -->
 <button class="danger" onclick="authorizeAll()">
 🚨 一键授权并检测
 </button>
@@ -417,11 +547,21 @@ body.dark-mode .hardware-back{
 🛑 停止获取（关闭摄像头/麦克风）
 </button>
 
+<!-- 区块：授权结果卡片（“授权后可获取的东西”）。#perm-status 是总状态行（初始 class="value warn"），
+     authorizeAll() 开始时写橙色“正在逐个请求授权…”，逐项 await 完写绿色“已逐个请求完”；stopAll() 不改这行。
+     下面 17 个 .item 的 id（geo、camera、mic、notif、clipboard、battery、bt、usb、serial、wake、midi、screen、file、
+     contacts、hid、share、persist）分别由对应的 grant 函数（grantGeo、grantCamera…grantPersist）在授权成功/失败时通过 set() 更新文案与状态类；
+     初始都显示“未请求”。再往下是摄像头预览 video、麦克风电平条与提示文字。 -->
 <div class="card">
 <h2>🔐 授权后可获取的东西</h2>
 
+<!-- 授权总状态行 #perm-status：初始橙字“尚未授权，点击上方"一键授权"开始”，被 set() 重写文本与 class。 -->
 <div id="perm-status" class="value warn">尚未授权，点击上方"一键授权"开始</div>
 
+<!-- 区块：17 项授权结果状态行（.item 列表，自上而下）：📍地理位置 #geo、📷摄像头 #camera、🎤麦克风 #mic、
+     🔔通知 #notif、📋剪贴板 #clipboard、🔋电池 #battery、📶蓝牙 #bt、🔌USB #usb、🔧串口 #serial、🌙屏幕常亮 #wake、
+     🎹MIDI #midi、📺屏幕录制 #screen、📁本地文件 #file、👥联系人 #contacts、🖱️HID设备 #hid、🔗网页分享 #share、
+     💾持久存储 #persist。每一项初始为“未请求”，点击一键授权后由对应 grant 函数逐项改成成功/拒绝/不支持等文案。 -->
 <div class="item"><div class="label">📍 地理位置</div><div id="geo" class="value">未请求</div></div>
 
 <div class="item"><div class="label">📷 摄像头</div><div id="camera" class="value">未请求</div></div>
@@ -441,13 +581,22 @@ body.dark-mode .hardware-back{
 <div class="item"><div class="label">🔗 网页分享</div><div id="share" class="value">未请求</div></div>
 <div class="item"><div class="label">💾 持久存储</div><div id="persist" class="value">未请求</div></div>
 
+<!-- 区块：摄像头实时预览 video#cameraVideo。HTML 上只有 autoplay、playsinline（iOS 内联播放不强制全屏）、muted
+     （静音），没有 controls 与 src；CSS 默认 display:none，由 grantCamera() 取到 MediaStream 后赋给 srcObject
+     并设为 block 显示；stopAll() 会清空 srcObject、隐藏并释放流。它是真实摄像头画面，不上传给服务器。 -->
 <video id="cameraVideo" autoplay playsinline muted></video>
 
+<!-- 区块：麦克风电平条（.meter 槽 + #audioBar.bar 绿色填充）与下方提示 #micHint。
+     grantMic() 用 WebAudio AnalyserNode 计算实时平均频谱能量，每帧把 #audioBar 的 style.width 设为 0%～100%；
+     #micHint 初始为空，成功取到麦克风后写“🎤 麦克风正在监听你的声音…”，stopAll() 后清空、宽度归 0%。 -->
 <div class="meter"><div class="bar" id="audioBar"></div></div>
 <div id="micHint" class="value" style="text-align:center;color:#777;"></div>
 </div>
 
 
+<!-- 区块：底部操作按钮。第一个是「重新检测」：inline onclick 直接 location.reload() 刷新整页，让所有自动检测重跑；
+     第二个是 button.hardware-back 返回硬件测试大厅（location.href 跳到 ../index.html，样式来自 ../hardware.css，
+     装上 /site-shell.js 的外壳后会被隐藏，导航由外壳接管）。 -->
 <button onclick="location.reload()">
 🔄 重新检测
 </button>
@@ -459,12 +608,32 @@ body.dark-mode .hardware-back{
 </button>
 
 
+<!-- 区块：隐私检测逻辑（本页唯一的内联脚本）。执行顺序：读取主题 → 定义 set/yesNo 等工具 → 依次自动检测并填表
+     （基础信息、屏幕、性能、指纹、存储、偏好、网络、性能时间、能力探测）→ 定义 17 个授权函数与 authorizeAll/stopAll。
+     授权函数不会在加载时调用，只有点「一键授权」后才按顺序执行。 -->
 <script>
 
+/*
+ * 文件级说明：本页唯一的内联脚本，分“自动指纹检测”和“按需授权检测”两部分，无第三方依赖。
+ *   A. 自动部分（脚本加载到尾即执行）：读取 navigator / screen / window / performance / history 等本地只读属性，
+ *      以及 Canvas、WebGL、localStorage/sessionStorage、RTCPeerConnection、Network Information 等 Web API；
+ *      结果通过 set(id, text, type) 写入对应 DOM 的 .value 元素。其中 Canvas 只计算哈希、rtc 只收本地候选地址，
+ *      都不发送到服务器；testStorage 会临时写一个测试键再立即删除。
+ *   B. 授权部分（只定义函数，不自动调用）：authorizeAll() 被「一键授权」按钮触发，会用 for + await 逐个调用
+ *      17 个 grant 函数（地理位置 → 摄像头 → 麦克风 → 通知 → 剪贴板 → 电池 → 蓝牙 → USB → 串口 → 屏幕常亮 →
+ *      MIDI → 屏幕共享 → 本地文件 → 联系人 → HID → 分享 → 持久存储）。每个 grant 独立 try/catch，失败/取消
+ *      只改自己那一行的红色文案，不会打断后面的项目；成功时某些项会弹权限框、取摄像头/麦克风流或打开选择器。
+ *      stopAll() 由「停止获取」按钮触发，停止媒体轨道、音量循环、关闭 AudioContext 并复位部分展示。
+ * 关键全局状态：activeStreams（摄像头/麦克风的 MediaStream 数组）、audioCtx（WebAudio 上下文）、audioRAF（音量条
+ * 的动画帧 id）。内联 onclick 依赖全局函数 authorizeAll、stopAll；注释里绝不能出现 script 结束标签字面量。
+ */
 // ============================
 // 深色模式
 // ============================
 
+// 脚本位于 body 末尾，body 已存在：仅读取 localStorage 的 theme 键，等于 "dark" 时给 body 加 dark-mode 类，
+// 上方所有 body.dark-mode 规则才会命中。本页没有兼容 darkMode 键、不监听系统偏好或 storage 变化；
+// 若 localStorage 被禁用读取可能抛异常，脚本会停在第一行导致后面所有检测都不执行（现状，仅记录，未改）。
 if(localStorage.getItem("theme") === "dark"){
     document.body.classList.add("dark-mode");
 }
@@ -474,12 +643,28 @@ if(localStorage.getItem("theme") === "dark"){
 // 工具
 // ============================
 
+/*
+ * set —— 统一更新某个检测结果元素：写入文案，并把它的 class 重设为 “value + 状态类型”。
+ * @param {string} id 目标元素的 id（不带 #），如 "browser"、"geo"、"perm-status"。
+ * @param {string} text 要显示的新文本（覆盖 textContent）。
+ * @param {string} [type=""] 状态类名："ok"（绿，#27ae60）、"no"（红，#e74c3c）、"warn"（橙，#f39c12），
+ *        留空则只保留基础类 "value"（如普通信息行、浏览器名称等）。
+ * @returns {undefined} 无返回值。
+ * 副作用：改写该元素的 textContent 与 className。注意 className 是被整体赋值为 "value " + type，
+ *        元素上若原本有别的 class 会被清掉；找不到 id 时 el 为 null 会抛 TypeError（页面上所有传入的 id 都实际存在）。
+ */
 function set(id, text, type=""){
     const el = document.getElementById(id);
     el.textContent = text;
     el.className = "value " + type;
 }
 
+/*
+ * yesNo —— 把布尔检测结果转成 set() 可直接使用的 [文案, 状态类] 二元组。
+ * @param {*} condition 被当作真/假判断的值（本页传 testStorage() 的布尔返回值）。
+ * @returns {string[]} 真 → ["可用", "ok"]；假 → ["不可用", "no"]。
+ * 无副作用。调用方用 r[0] 作为 set 的 text、r[1] 作为 type。
+ */
 function yesNo(condition){
     return condition ? ["可用","ok"] : ["不可用","no"];
 }
@@ -490,18 +675,35 @@ function yesNo(condition){
 // ============================
 
 // 浏览器
+/*
+ * detectBrowser —— 根据 navigator.userAgent 字符串的顺序匹配来猜测浏览器品牌/内核。
+ * @returns {string} "Microsoft Edge" / "Opera" / "Google Chrome" / "Mozilla Firefox" / "Safari" / "未知浏览器"。
+ * 无参数、无副作用。仅用于指纹展示，不向服务器验证。
+ * 为什么顺序重要：Chromium 系的 Edge（Edg/）与 Opera（OPR/）的 UA 里同时带 "Chrome/" 和 "Safari/"，必须先判它们，
+ * 否则会被误认成 Chrome；Firefox 也带 Safari/-like 字段结构的历史差异，所以 Safari 还要排除 Chrome/。
+ * UA 可被用户/隐私扩展/浏览器冻结（Reduced UA）改写成通用值，因此这里只是字符串推断，不是可靠识别。
+ */
 function detectBrowser(){
     const ua = navigator.userAgent;
+    // 先判基于 Chromium 的 Edge 与 Opera（UA 同时包含 Chrome/，所以放在 Chrome 之前）。
     if(ua.includes("Edg/")) return "Microsoft Edge";
     if(ua.includes("OPR/")) return "Opera";
+    // 再判 Chrome、Firefox；最后 Safari 必须“带 Safari/ 但不含 Chrome/”（Chrome 的 UA 也带 Safari/）。
     if(ua.includes("Chrome/")) return "Google Chrome";
     if(ua.includes("Firefox/")) return "Mozilla Firefox";
     if(ua.includes("Safari/") && !ua.includes("Chrome/")) return "Safari";
     return "未知浏览器";
 }
+// 立即检测并把结果写入基础信息栏的 #browser（第二参数缺省，故状态类为空，只显示普通文字）。
 set("browser", detectBrowser());
 
 // 操作系统
+/*
+ * detectOS —— 用不区分大小写的正则匹配 UA，推断操作系统。
+ * @returns {string} "Android" / "iOS" / "Windows" / "macOS" / "Linux" / "未知系统"。
+ * 无参数、无副作用。只是 UA 层面的估计，iPadOS 可能把自己报成 Macintosh/桌面 UA，Linux 上也可伪装成 Windows。
+ * 分支顺序原因：Android 的 UA 里包含 "Linux"，必须先判 Android；iPhone/iPad/iPod 的 UA 里也有 "Mac OS X"，必须先判 iOS。
+ */
 function detectOS(){
     const ua = navigator.userAgent;
     if(/Android/i.test(ua)) return "Android";          // 中文系统信息从 platform 补充
@@ -513,17 +715,26 @@ function detectOS(){
 }
 set("os", detectOS());
 
+// 平台标识：navigator.platform 已不推荐但仍存在（如 "Win32"、"MacIntel"、"Linux x86_64"），部分隐私浏览器屏蔽为空 → 不可用。
 set("platform", navigator.platform || "不可用");
+// 首选语言（BCP 47 标签，如 "zh-CN"）；空值用“不可用”兜底。
 set("language", navigator.language || "不可用");
+// navigator.languages 是用户偏好语言的有序数组，join(", ") 连成一串显示；缺失时为空数组 → 空串 → 不可用。
 set("languages", (navigator.languages || []).join(", ") || "不可用");
 
+// 时区走 Intl.DateTimeFormat（国际化日期时间格式接口）的 resolvedOptions().timeZone，得到 IANA 时区名（如 Asia/Shanghai）。
+// 旧浏览器可能没有 Intl 或缺字段，所以包 try/catch：任何异常都回退显示“不可用”，不影响后面检测。
 try{
     set("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone || "不可用");
 }catch{
     set("timezone", "不可用");
 }
 
+// navigator.onLine 只表示浏览器认为有网络连接（有网络接口且非离线模式），不代表真的能连到互联网；
+// 有网绿字“在线”，否则红字“离线”。它可能在网络实际断开时仍为 true，仅作粗略提示。
 set("online", navigator.onLine ? "🟢 在线" : "🔴 离线", navigator.onLine ? "ok" : "no");
+// document.referrer：本页的上一跳来源 URL，由浏览器按 Referrer-Policy 提供；直接输入地址/新标签打开/被策略禁止时为空。
+// 为空时显示“直接访问(无来源)”，有值时原样显示（长 URL 由 .value 的 word-break:break-all 换行）。
 set("referrer", document.referrer ? document.referrer : "直接访问(无来源)");
 
 
@@ -531,14 +742,20 @@ set("referrer", document.referrer ? document.referrer : "直接访问(无来源)
 // 屏幕
 // ============================
 
+// screen.width / height 是屏幕的 CSS 像素尺寸（受系统缩放、页面缩放影响），不是硬件物理分辨率；拼成 “宽 × 高 px”。
 set("screenSize", screen.width + " × " + screen.height + " px");
+// devicePixelRatio（DPR，设备像素比）：物理像素 / CSS 像素；用 || 在 0/undefined 等异常值时回退为“不可用”。
 set("dpr", window.devicePixelRatio || "不可用");
+// screen.colorDepth：显示颜色支持的位数（常见 24 或 32，现代显示器多为 24），直接加单位 bit。
 set("colorDepth", screen.colorDepth + " bit");
+// screen.orientation.type 形如 portrait-primary / landscape-primary；旧浏览器可能没有 screen.orientation，
+// 直接访问 .type 会抛 TypeError，所以放在 try/catch 中，失败回退为“不可用”。
 try{
     set("orientation", screen.orientation.type);
 }catch{
     set("orientation", "不可用");
 }
+// 浏览器可视区域（视口）的 CSS 像素尺寸：innerWidth / innerHeight 会随窗口、地址栏、页面缩放变化。
 set("windowSize", window.innerWidth + " × " + window.innerHeight + " px");
 
 
@@ -546,8 +763,12 @@ set("windowSize", window.innerWidth + " × " + window.innerHeight + " px");
 // 设备性能
 // ============================
 
+// navigator.hardwareConcurrency：浏览器暴露的 CPU 逻辑处理器核心数近似值；浏览器可因隐私减少其值或缺失，缺失显示“不可用”。
 set("cores", navigator.hardwareConcurrency ? navigator.hardwareConcurrency + " 核心" : "不可用");
+// navigator.deviceMemory：设备内存的近似 GB 数（Chrome/Chromium 提供，会取整到 0.25/0.5/1/2/4/8 等档位），
+// Firefox/Safari 往往没有该属性 → 文案“浏览器不提供”。它表示粗略量级，不是可用内存的精确读数。
 set("memory", navigator.deviceMemory ? navigator.deviceMemory + " GB" : "浏览器不提供");
+// navigator.maxTouchPoints：浏览器报告的最大同时触点数；为 0（或 falsy）也显示 “0 点”，可用来推断设备是否支持触屏。
 set("touchPoints", navigator.maxTouchPoints ? navigator.maxTouchPoints + " 点" : "0 点");
 
 
@@ -555,30 +776,49 @@ set("touchPoints", navigator.maxTouchPoints ? navigator.maxTouchPoints + " 点" 
 // 浏览器指纹：Canvas
 // ============================
 
+/*
+ * canvasFingerprint —— 在离屏 Canvas 上画固定图形与文字，把导出结果做 FNV-1a 32 位哈希，得到“Canvas 指纹”摘要。
+ * 无参数。@returns {string} 大写十六进制哈希（toString(16).toUpperCase()，可能少于 8 位，未补零）；
+ *        任何异常（如 canvas 被隐私扩展/浏览器策略禁用、getContext 返回 null）时返回 "无法生成"。
+ * 副作用：仅在本机内存里创建一个 200×40 的临时 canvas 并绘图、toDataURL() 导出为 PNG 的 data: URL 字符串；
+ *        不插进页面 DOM、不绘制可见内容、不发网络请求、不写本地存储。
+ * 原理与隐私意义：不同设备/系统/显卡/字体的抗锯齿与字形渲染差异会让导出的像素略有不同，其 dataURL 哈希因此在
+ * 相同环境下稳定、跨环境不同，可被用来协助识别或跟踪访客；它是演示用哈希，不是加密哈希，也不代表唯一身份。
+ */
 function canvasFingerprint(){
     try{
+        // createElement("canvas") 只创建脱离文档的临时画布，不会显示在页面上；200×40 像素足够容纳一矩形一短文本。
         const canvas = document.createElement("canvas");
         canvas.width = 200;
         canvas.height = 40;
         const ctx = canvas.getContext("2d");
+        // 以下绘制参数是固定“探针”：文本基线靠上、16px Arial、先画橙色矩形再写蓝字，不同图形栈的输出像素会有细微差异。
         ctx.textBaseline = "top";
         ctx.font = "16px 'Arial'";
         ctx.fillStyle = "#f60";
         ctx.fillRect(0, 0, 100, 30);
         ctx.fillStyle = "#069";
         ctx.fillText("maomao-privacy-fp", 2, 5);
+        // toDataURL() 默认导出 PNG，返回以 "data:image/png;base64," 开头的整段字符串；下面直接对它做字符级哈希。
         const data = canvas.toDataURL();
         // FNV-1a 简单哈希
+        // FNV-1a 是 Fowler–Noll–Vo 的非加密快速哈希：offset basis（初始值）2166136261、prime（乘数）16777619，
+        // 先逐字符异或再乘，适合把长字符串压成短数字摘要；它不用于密码学安全，只是这里为了缩短并稳定显示指纹。
         let hash = 2166136261;
         for(let i=0;i<data.length;i++){
+            // 异或字符的 UTF-16 码元；乘完用 >>> 0 强制转成无符号 32 位整数（丢弃溢出高位），
+            // 否则 JS 的 float64 乘法会溢出精度且结果可能变成负数。循环结束时 hash 在 [0, 2^32) 内。
             hash ^= data.charCodeAt(i);
             hash = (hash * 16777619) >>> 0;
         }
+        // 转十六进制并转大写便于阅读；toString(16) 不补前导零，所以位数可能少于 8 位。
         return hash.toString(16).toUpperCase();
+    // 任一环节出错（无 2D 上下文、toDataURL 被禁用/污染保护抛异常等）都回退为可读的中文文案，不让页面中断。
     }catch{
         return "无法生成";
     }
 }
+// 写入 #canvasFp；函数在任何路径都返回非空字符串，所以右侧的 || "不可用" 实际永不触发（防御式写法，保留原样）。
 set("canvasFp", canvasFingerprint() || "不可用");
 
 
@@ -586,26 +826,40 @@ set("canvasFp", canvasFingerprint() || "不可用");
 // 浏览器指纹：WebGL / GPU
 // ============================
 
+/*
+ * getGPU —— 用 WebGL 查询当前浏览器的图形渲染器字符串（显卡/驱动信息的指纹来源）。
+ * 无参数。@returns {string|null} 拿到渲染器字符串就返回该字符串；WebGL 不可用、无法取到值或抛异常时返回 null。
+ * 副作用：创建一个离屏 canvas 并尝试取得 WebGL 上下文（消耗少量图形资源，页面不插入它；未显式释放上下文，
+ *        由垃圾回收处理）。不向网络发送数据，不弹任何权限框。
+ * 两级读取：优先通过 WEBGL_debug_renderer_info 扩展读 UNMASKED_RENDERER_WEBGL（真实显卡/驱动名，如 ANGLE (NVIDIA…)），
+ * 该扩展可能因浏览器隐私策略被屏蔽；没有扩展时退回官方 gl.RENDERER（常被简化为 "WebKit WebGL" 之类的泛称）。
+ */
 function getGPU(){
     try{
         const canvas = document.createElement("canvas");
+        // 先试标准上下文名 "webgl"，不行再试旧版 Firefox/早期浏览器的 "experimental-webgl"；都拿不到返回 null。
         const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
         if(!gl) return null;
+        // WEBGL_debug_renderer_info 扩展暴露未脱敏的显卡/驱动信息；受支持时读 UNMASKED_RENDERER_WEBGL。
         const ext = gl.getExtension("WEBGL_debug_renderer_info");
         if(ext){
             const renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
             return renderer;
         }
         // 兜底：获取普通 RENDERER
+        // 普通 RENDERER 是一个更泛化的字符串，可能被脱敏为 "WebKit WebGL"；用 || null 把空串等 falsy 值统一成 null。
         return gl.getParameter(gl.RENDERER) || null;
+    // 创建上下文或读取参数抛异常时视为不可用，返回 null，外层会显示“不可用”。
     }catch{
         return null;
     }
 }
 
+// 调用一次取回显卡字符串（或 null），非空时显示到 #gpu，否则显示“不可用”。
 const gpu = getGPU();
 set("gpu", gpu || "不可用");
 
+// 只做存在性判断：window 上有 WebGLRenderingContext 构造器就显示“支持”(绿)，否则“不支持”(红)；不实际创建 WebGL 上下文。
 set("webgl", ("WebGLRenderingContext" in window) ? "支持" : "不支持",
     ("WebGLRenderingContext" in window) ? "ok" : "no");
 
@@ -614,22 +868,34 @@ set("webgl", ("WebGLRenderingContext" in window) ? "支持" : "不支持",
 // 存储能力
 // ============================
 
+/*
+ * testStorage —— 实测某种 Web Storage 是否可写：真正 setItem 一个测试键再立刻 removeItem。
+ * @param {string} type window 对象上的存储属性名，本页传 "localStorage" 或 "sessionStorage"。
+ * @returns {boolean} 写入成功返回 true；不可用（被禁用、无痕/隐私模式限制、配额为 0、跨源沙箱等）抛异常时返回 false。
+ * 副作用：在对应 Storage 里临时写入固定键 "__privacy_test__" 的值 "1"，随后删除它；不会读取或清除站点其他键。
+ *        若第二步 removeItem 也抛错，测试键可能未被删除（罕见），但不会影响其他数据。cookie 不走这里，另看 navigator.cookieEnabled。
+ */
 function testStorage(type){
     try{
+        // window[type] 是带方括号的属性访问，type 由调用方固定传入，不是用户输入，无注入风险。
         const storage = window[type];
+        // 固定的自用测试键名，避免与站点真实数据键冲突；写后立即删，不在存储里留下测试痕迹。
         const key = "__privacy_test__";
         storage.setItem(key, "1");
         storage.removeItem(key);
         return true;
+    // catch 不区分具体原因：配额超限、SecurityError（被禁用/沙箱）、隐私浏览器限制等一律当“不可用”。
     }catch{
         return false;
     }
 }
 
+// 复用变量 r 接收 yesNo 的 [文案, 状态类] 再传给 set：第一次局部存储，第二次会话存储。两个键各测各的可写性。
 let r = yesNo(testStorage("localStorage"));
 set("localStorage", r[0], r[1]);
 r = yesNo(testStorage("sessionStorage"));
 set("sessionStorage", r[0], r[1]);
+// Cookie 只读 navigator.cookieEnabled 布尔值（浏览器是否启用 Cookie），不代表当前站点一定能写入第三方/第一方 Cookie。
 set("cookie", navigator.cookieEnabled ? "可用" : "不可用", navigator.cookieEnabled ? "ok" : "no");
 
 
@@ -637,8 +903,12 @@ set("cookie", navigator.cookieEnabled ? "可用" : "不可用", navigator.cookie
 // 系统偏好
 // ============================
 
+// 用 matchMedia 查询操作系统的配色偏好（prefers-color-scheme: dark），命中显示“深色”否则“浅色”；
+// 状态类 ok/no 在这里只是绿色/红色的区分，不代表好坏。注意这是系统偏好，和本页顶部读取 localStorage 的 dark-mode 是两套东西。
+// 这里调用 matchMedia 两次（文案与状态各一次），得到的是同一查询，未做缓存；不监听变化（页面加载后只读一次）。
 set("darkPref", window.matchMedia("(prefers-color-scheme: dark)").matches ? "深色" : "浅色",
     window.matchMedia("(prefers-color-scheme: dark)").matches ? "ok" : "no");
+// 查询系统是否开启“减少动态效果”（prefers-reduced-motion: reduce），只显示开启/关闭，不改变本页任何动画。
 set("reduceMotion", window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "开启" : "关闭");
 
 
@@ -646,8 +916,12 @@ set("reduceMotion", window.matchMedia("(prefers-reduced-motion: reduce)").matche
 // 网络 & 连接（免授权）
 // ============================
 
+// navigator.connection 是 Network Information API（常由 Chrome/Chromium 提供；Safari/Firefox 多不提供）。
+// effectiveType 是浏览器估算的有效连接类型（如 "4g"、"3g"），downlink 为估算下行 Mbps，rtt 为估算往返时延 ms，saveData 表示省流模式。
+// 这些都是估算值，不是精确测速，也不能据此判断真实带宽。浏览器不提供 connection 时所有项写黄色“不可用/浏览器不提供”。
 if(navigator.connection){
     set("netType", navigator.connection.effectiveType || "未知");
+    // 用 != null（同时排除 null 与 undefined）判断，因为 0 是合法数值（不应当成缺失）；单位 Mbps。
     set("downlink", navigator.connection.downlink != null ? navigator.connection.downlink + " Mbps" : "不可用");
     set("rtt", navigator.connection.rtt != null ? navigator.connection.rtt + " ms" : "不可用");
     set("saveData", navigator.connection.saveData ? "开启" : "关闭");
@@ -659,29 +933,55 @@ if(navigator.connection){
 }
 
 // WebRTC 本机 IP（常见隐私泄露）
+/*
+ * getLocalIP —— 用 WebRTC 的 RTCPeerConnection 收集 ICE 候选地址，从中提取本机可能暴露的 IPv4 并显示到 #localIP。
+ * 无参数。@returns {undefined} 同步部分没有返回值；结果在约 1.5 秒后的 setTimeout 回调里异步写入。
+ * 副作用：创建 RTCPeerConnection（用空 iceServers，不访问外部 STUN/TURN）、创建 dataChannel、生成 offer 并设为本地描述，
+ *        触发浏览器做本地 ICE 收集；1.5 秒后合并结果显示并把连接 close()。状态类用 warn（橙）强调这是敏感暴露面。
+ * 隐私说明：只在本页显示，从不上传到服务器；空 iceServers 避免了第三方 STUN，但本机候选仍可能泄露局域网地址。
+ * 现代浏览器常用 mDNS 隐藏（用 xxxx.local 代替 IP），而下面正则只认点分 IPv4，所以可能得到“未发现”，这是正常的隐私保护结果。
+ * 异常与限制：仅匹配 IPv4、不匹配 IPv6；1500ms 是经验等待窗口，过短可能漏掉慢候选；候选可能重复，用 Set 去重。
+ */
 function getLocalIP(){
+    // 先做能力检测：没有 RTCPeerConnection（WebRTC 数据通道）就写红色“浏览器不支持”并结束，不抛错。
     if(!window.RTCPeerConnection){ set("localIP","浏览器不支持","no"); return; }
     try{
+        // iceServers: [] 表示不配置任何 STUN/TURN 服务器：只做本地候选收集给演示用，不去联系外部打洞服务器。
         const pc = new RTCPeerConnection({ iceServers: [] });
+        // ips 收集从候选地址字符串里抓到的 IPv4（未去重），1.5 秒后再统一去重显示。
         const ips = [];
+        // 创建数据通道与 offer 是让浏览器真正开始 ICE 收集（onicecandidate 才会持续回调）的标准触发步骤；此通道不实际传数据。
         pc.createDataChannel("");
+        // createOffer() 返回 Promise：.then 里用 setLocalDescription(o) 应用生成的会话描述（o 是 offer 对象）；
+        // .catch(function(){}) 是空函数，悄悄吞掉失败。若 offer 失败，下面 1.5 秒后 ips 为空显示“未发现”。
         pc.createOffer().then(function(o){ pc.setLocalDescription(o); }).catch(function(){});
+        // onicecandidate：浏览器每发现一个本地候选地址就回调一次。ev.candidate 为空表示本轮收集结束（null），此时不处理。
         pc.onicecandidate = function(ev){
             if(ev.candidate){
+                // candidate.candidate 是形如 "candidate:… UDP … 192.168.1.5 54321 typ host" 的字符串。
+                // 正则 /([0-9]{1,3}\.){3}[0-9]{1,3}/ 匹配四段 1～3 位数字用点分隔的 IPv4；exec 取第一个匹配。
+                // 它不校验每段 ≤255（只做演示性提取），也不识别 mDNS 的 .local 名字或 IPv6 地址。
                 const m = /([0-9]{1,3}\.){3}[0-9]{1,3}/.exec(ev.candidate.candidate);
+                // 0.0.0.0 是“未指定地址”的占位，不是可用的本机地址，排除；其余候选（可能是内网地址）先收集起来。
                 if(m && m[0] !== "0.0.0.0") ips.push(m[0]);
             }
         };
+        // 给 ICE 收集留 1500 毫秒（1.5 秒）的等待窗口，然后统一收尾；这个时间远大于本机候选通常到达的时间，又不至于让用户久等。
         setTimeout(function(){
+            // Array.from(new Set(ips))：Set 按值去重，再转回数组，避免同一地址（多候选/多网卡）重复显示。
             const u = Array.from(new Set(ips));
+            // 有地址 → 橙色警告样式显示所有地址（逗号分隔）；没有 → 提示可能是隐私保护/防泄露浏览器阻断了。
             if(u.length) set("localIP", u.join(", "), "warn");
             else set("localIP", "未发现(可能被防泄露/隐私浏览器阻断)", "warn");
+            // 收尾：关闭 RTCPeerConnection，停止继续收集候选并释放资源。
             pc.close();
         }, 1500);
+    // 创建连接/生成 offer 等同步异常统一写“无法获取”橙色；异步的 offer 失败由上面的空 catch 处理，不会走这里。
     }catch(e){
         set("localIP", "无法获取", "warn");
     }
 }
+// 页面加载后立即运行一次本地 IP 收集（无需授权，异步约 1.5 秒后出结果）。
 getLocalIP();
 
 
@@ -689,13 +989,21 @@ getLocalIP();
 // 性能时间（免授权）
 // ============================
 
+// Performance Navigation Timing：getEntriesByType("navigation") 返回本次页面导航的性能条目数组，取第一条（当前导航）；
+// 没有条目时用空对象 {} 兜底，下面通过 startTime != null 判断是否真的拿到了条目。
 const navEntry = performance.getEntriesByType("navigation")[0] || {};
 if(navEntry && navEntry.startTime != null){
+    // 各项用“结束时间戳 − 起始时间戳”得到耗时（毫秒），Math.round 取整显示：
+    // loadTime：从导航开始到 load 事件结束的总加载时间；dnsTime：DNS 查询耗时（domainLookupEnd − domainLookupStart）；
+    // ttfb：首字节时间 TTFB（Time To First Byte，近似 responseStart − requestStart）；domTime：从导航开始到
+    // DOMContentLoaded 事件结束，即 HTML 解析完成、DOM 就绪的耗时。注意若某些阶段未发生或计时被精度裁剪，差值可能为 0。
     set("loadTime", Math.round(navEntry.loadEventEnd - navEntry.startTime) + " ms");
     set("dnsTime", Math.round(navEntry.domainLookupEnd - navEntry.domainLookupStart) + " ms");
     set("ttfb", Math.round(navEntry.responseStart - navEntry.requestStart) + " ms");
     set("domTime", Math.round(navEntry.domContentLoadedEventEnd - navEntry.startTime) + " ms");
 }else{
+    // 浏览器不支持 Navigation Timing 或没返回条目时，对这四项 id 逐个兜底：取到元素就写“不可用”并设为警示橙色。
+    // forEach 的回调 function(id) 中 id 是当前遍历到的元素 id 字符串；不用 set() 是为了在元素缺失时也安全不报错。
     ["loadTime","dnsTime","ttfb","domTime"].forEach(function(id){
         const el = document.getElementById(id);
         if(el){ el.textContent = "不可用"; el.className = "value warn"; }
@@ -707,26 +1015,48 @@ if(navEntry && navEntry.startTime != null){
 // 更多能力（免授权探测"有没有这个能力"）
 // ============================
 
+/*
+ * cap —— 把“某个浏览器能力是否存在”的布尔探测结果显示到对应行。
+ * @param {string} id 目标元素 id（如 "capVibrate"）。
+ * @param {*} cond 布尔探测结果，真 → 文案“有”+ 绿色 ok，假 → “无”+ 红色 no。
+ * @returns {undefined} 无返回值。
+ * 副作用：通过 set() 改写该元素 textContent 与 className。只做 feature detection（能力存在性检测），
+ *        不调用对应 API，因此不会弹权限窗口；存在只表示“浏览器提供了这个入口”，不代表有硬件或已获授权。
+ */
 function cap(id, cond){
     set(id, cond ? "有" : "无", cond ? "ok" : "no");
 }
+// 下面九项都是用 in 运算符检查属性/构造器是否存在于相应对象上（不实际调用），所以不会触发授权或硬件访问：
+// 震动（Vibration API 方法是否存在，不代表有马达）；全屏（标准 requestFullscreen 是否挂在 documentElement 上，不含旧 webkit 前缀）；
+// 剪贴板（navigator.clipboard 对象是否存在，读取仍需权限）；蓝牙（navigator.bluetooth）；USB（navigator.usb）；串口（navigator.serial）。
 cap("capVibrate", "vibrate" in navigator);
 cap("capFullscreen", "requestFullscreen" in document.documentElement);
 cap("capClipboard", "clipboard" in navigator);
 cap("capBluetooth", "bluetooth" in navigator);
 cap("capUsb", "usb" in navigator);
 cap("capSerial", "serial" in navigator);
+// NFC（近场通信）有两代暴露位置：较新的 Chrome 暴露构造器 window.NDEFReader，部分实现挂在 navigator.nfc；任一存在即显示“有”。
+// “有”仅表示 API 存在，不代表这台设备有 NFC 硬件，也不代表已经可以读取标签。
 cap("capNfc", ("NDEFReader" in window) || ("nfc" in navigator));
+// 通知：只查 window 上有没有 Notification 构造器，不代表已授权（授权在 grantNotif 里另外请求）。
 cap("capNotif", "Notification" in window);
+// Service Worker（服务工作线程，浏览器后台脚本，可用于离线缓存/拦截网络请求）：只查 navigator.serviceWorker 是否存在，
+// 不等于本页已注册或正在运行 Service Worker。本页自身没有注册 SW。
 cap("capSW", "serviceWorker" in navigator);
 
+// navigator.webdriver 是浏览器自动化标准的标志：由 WebDriver 驱动的浏览器通常为 true，普通浏览器为 false；
+// true 时显示橙色“是(疑似自动化/爬虫)”，false 显示绿色“否”。它可以被某些隐私/自动化配置改写，只是提示不是定论。
 set("webdriver", navigator.webdriver ? "是(疑似自动化/爬虫)" : "否", navigator.webdriver ? "warn" : "ok");
 
+// Do Not Track（请勿跟踪）是旧式浏览器隐私偏好开关：不同浏览器/版本给的类型可能不同（"1"、"0"、布尔值、null 或 undefined）。
+// 用 == null 同时覆盖 null 与 undefined → “未设置”；"1" → 已开启；"0" → 已关闭；其他原始值（如某些浏览器的 "unspecified"）原样显示。
+// 它只是向网站表达偏好，网站可以无视，不是强制法律义务（新的全球隐私控制 GPC 是另一套信号，本页未读取）。
 let dntVal = navigator.doNotTrack;
 if(dntVal == null) dntVal = "未设置";
 else if(dntVal === "1") dntVal = "已开启(1)";
 else if(dntVal === "0") dntVal = "已关闭(0)";
 set("dnt", dntVal);
+// history.length：当前标签页会话中历史记录栈的条数（包含当前页），只能读数量、不能读出其他页面的地址；数值受浏览器上限影响。
 set("histLen", history.length + " 条");
 
 
@@ -734,34 +1064,75 @@ set("histLen", history.length + " 条");
 // 一键授权：能授权的全要
 // ============================
 
+// activeStreams：保存 getUserMedia 返回的 MediaStream（媒体流）对象——摄像头流、麦克风流都在这里，
+// 这样 stopAll() 能遍历并 stop 每条 MediaStreamTrack（轨道），真正关闭硬件占用与摄像头指示灯。停止后重置为空数组。
 let activeStreams = [];
+// audioCtx：WebAudio 的 AudioContext（音频上下文），grantMic 成功后创建，用于从麦克风流算实时音量；stopAll 会 close 它并置 null。
+// audioRAF：音量条动画循环（requestAnimationFrame）的帧 id，stopAll 用它 cancelAnimationFrame 停掉循环；未启动时为 null。
 let audioCtx = null, audioRAF = null;
 
+/*
+ * authorizeAll —— 「一键授权并检测」按钮的 onclick 入口：按固定顺序逐个请求 17 种浏览器能力并更新结果。
+ * 无参数。@returns {Promise<void>} async 函数：最外层没有 try/catch，但循环内每一项都有 try/catch，
+ *        正常情况下所有项尝试完毕后 resolve 为 undefined，不会因某一项被拒绝而中止整个流程。
+ * 副作用：先写总状态行 #perm-status 为橙色“正在逐个请求授权…”，再依次 await 每一 grant 函数（它们各自写结果行，
+ *        其中多个会真实弹出权限对话框或设备/文件/屏幕选择器，摄像头/麦克风成功会打开媒体流并在页面预览/显示音量），
+ *        最后写绿色“已逐个请求完”。不上传任何结果。
+ * 为什么一次一个：同时弹多个权限窗会互相遮挡、用户难以分辨，也更容易被浏览器当作滥用而拦截；
+ *       用 await 串行，等上一项有结果（允许/拒绝/不支持）再发下一项。另一些 API 要求用户手势，串联的 await
+ *       有时会让浏览器认为手势已过期而被拒绝，这属于浏览器策略，单项失败会被各自 catch 记录，不影响后面。
+ */
 async function authorizeAll(){
+    // 先把总状态改成进行中的橙色提示，让用户知道整个流程还会继续弹窗。
     set("perm-status", "⏳ 正在逐个请求授权(一次一个,避免弹窗打架)…", "warn");
+    // grants 是 17 个授权函数“本身”的引用数组（没有加括号，所以此刻不会调用任何一项）；这里的顺序就是弹窗顺序。
     const grants = [grantGeo, grantCamera, grantMic, grantNotif, grantClipboard, grantBattery,
                     grantBt, grantUsb, grantSerial, grantWake, grantMidi,
                     grantScreen, grantFile, grantContacts, grantHid, grantShare, grantPersist];
+    // 用下标从 0 到 length-1 遍历：await 当前项结束后才进入下一轮；try/catch 包住整个 await，
+    // 即便某个 grant 意外抛出同步/异步错误，也只会被记录为这一项失败（其内部通常已经自行写好了错误文案），循环继续。
     for(let i=0;i<grants.length;i++){
         try{ await grants[i](); }catch(e){ /* 单项失败/取消不影响后续 */ }
     }
+    // 所有项都尝试完后把总状态改为绿色完成；注意这不代表每项都授权成功，各项目的成功/失败以各自行文案为准。
     set("perm-status", "✅ 已逐个请求完", "ok");
 }
 
 // 地理位置
+// geoWatcher：预留给 navigator.geolocation.watchPosition() 的监看 id（可用于 clearWatch 停止持续定位）。
+// 当前 grantGeo 实际调用的是只取一次的 getCurrentPosition()，从不给 geoWatcher 赋值、它一直是 null；
+// 所以 stopAll 里 if(geoWatcher) 的 clearWatch 分支实际上不会执行，这只是保留的历史变量（现状，仅记录，不改）。
 let geoWatcher = null;
 
 // 系统定位(拿到/失败都会 resolve，方便顺序请求不卡住)
+/*
+ * grantGeo —— 请求一次浏览器地理位置（经纬度与精度）并显示到 #geo。
+ * 无参数。@returns {Promise<void>} 手工构造的 Promise：无论 API 不支持、定位成功还是失败都会调用 resolve()，
+ *        因此它只会 fulfilled，不会 reject（除非用户一直不处理权限弹窗，Promise 保持 pending，整个串行流程随之等待）。
+ * 副作用：可能弹出定位权限提示（需要安全上下文与用户授权）；读取当前坐标并写 #geo 的状态/结果文案。
+ *        位置只在本地页面显示，不保存、不上传。
+ */
 function grantGeo(){
+    // Promise 构造函数接收一个 executor 回调（此处是 function(resolve){...}），它同步执行；调用 resolve() 表示这个异步任务
+    // 已经结束，await grantGeo() 才会继续下一项。下面所有路径（包括失败、不支持）都必须走到 resolve()，否则串行流程会永久卡住。
     return new Promise(function(resolve){
+        // 能力检测：浏览器没有 geolocation 接口时写红色“浏览器不支持”并立刻 resolve，流程继续。
         if(!("geolocation" in navigator)){ set("geo","浏览器不支持","no"); return resolve(); }
+        // 定位需要用户响应，先把状态行设为橙色“正在定位…”，避免看起来没有反应。
         set("geo", "⏳ 正在定位…", "warn");
+        // getCurrentPosition(成功回调, 失败回调, 选项对象)：只请求一次位置，不持续监听（所以没用到 watchPosition）。
         navigator.geolocation.getCurrentPosition(
+            // 成功回调：pos.coords.latitude/longitude 是十进制度数，toFixed(4) 只显示到小数点后 4 位（约 11 米量级，
+            // 降低在屏幕上暴露的精度）；accuracy 是 95% 置信半径（米），Math.round 取整；拼成 “📍 纬度, 经度 (±精度m)” 绿字。
+            // 写入后调用 resolve() 告知 authorizeAll 本项结束。注意用 ok 绿色只表示读取成功，不代表定位误差小。
             function(pos){
                 set("geo", "📍 " + pos.coords.latitude.toFixed(4) + ", " + pos.coords.longitude.toFixed(4) +
                     " (±" + Math.round(pos.coords.accuracy) + "m)", "ok");
                 resolve();
             },
+            // 失败回调：err.code 的标准取值是 1=PERMISSION_DENIED（用户拒绝）、2=POSITION_UNAVAILABLE（拿不到位置，
+            // 常因系统关闭位置服务或无定位源）、3=TIMEOUT（在 timeout 内没拿到）；其他未知错误显示 err.message。
+            // 对应写红/黄状态，最后同样 resolve()，不让一次拒绝阻断后续权限请求。
             function(err){
                 // err.code: 1=拒绝 2=不可用 3=超时
                 if(err.code === 1) set("geo", "🔴 你拒绝了定位权限", "no");
@@ -770,222 +1141,444 @@ function grantGeo(){
                 else set("geo", "🟡 定位失败:" + err.message, "warn");
                 resolve();
             },
+            // 第三个参数是 PositionOptions：
+            //   enableHighAccuracy:false —— 不强制高精度 GPS，允许浏览器用较省电/较快的 Wi-Fi、基站或 IP 粗略定位；
+            //   timeout:15000 —— 15 秒（15000 毫秒）内拿不到位置就触发失败回调（code 3 超时）；
+            //   maximumAge:60000 —— 允许使用最多 60 秒（60000 毫秒）前的缓存位置，省去一次重新定位的等待。
             { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
         );
     });
 }
 
 // 摄像头
+/*
+ * grantCamera —— 请求摄像头权限，取得实时视频流并在 video#cameraVideo 里预览。
+ * 无参数。@returns {Promise<void>} async 函数：成功/失败/不支持都会正常 resolve 为 undefined（失败被内部 catch，
+ *        不向外抛）；只有浏览器的权限弹窗用户一直不处理时会在 await 处一直等待。
+ * 副作用：可能弹出摄像头授权提示并实际打开摄像头（硬件指示灯亮）；创建的 MediaStream 被 push 进 activeStreams
+ *        以便 stopAll() 停止轨道；给 #cameraVideo 设 srcObject 并把 display 改成 block 显示实时预览；
+ *        写入 #camera 状态文案。画面只在本地元素播放，不录制、不上传。
+ */
 async function grantCamera(){
+    // 能力检测：mediaDevices.getUserMedia 只在安全上下文（HTTPS 或 localhost）且浏览器支持时存在；缺失就提示“需HTTPS”并返回。
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ set("camera","浏览器不支持/需HTTPS","no"); return; }
     try{
+        // 只请求 { video: true }：由浏览器选择默认摄像头，不请求音频（音频由下面的 grantMic 单独请求）。
+        // getUserMedia 返回 Promise<MediaStream>，await 期间可能显示浏览器权限弹窗；用户拒绝会以异常进入 catch。
         const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        // 把流记入全局数组，stopAll() 才能对它的所有轨道调用 stop() 真正关掉摄像头。
         activeStreams.push(stream);
+        // #cameraVideo 是 HTML 里 autoplay、playsinline、muted 的 video；把流对象直接绑定到 srcObject（不经过 URL/文件），
+        // 并覆盖 CSS 的 display:none 为 block 让它显示出来（“上方预览”指的是状态行上方的视频元素）。
         const vid = document.getElementById("cameraVideo");
         vid.srcObject = stream;
         vid.style.display = "block";
         set("camera", "🟢 已获取摄像头画面（上方预览）", "ok");
+    // 用户拒绝、没有摄像头、设备被其他程序占用、权限策略禁止等都统一显示红色失败文案；不记录具体错误原因。
     }catch(e){
         set("camera", "🔴 已拒绝/不可用", "no");
     }
 }
 
 // 麦克风 + 电平条
+/*
+ * grantMic —— 请求麦克风权限，取得音频流并用 WebAudio 的 AnalyserNode 实时计算音量，驱动 #audioBar 电平条。
+ * 无参数。@returns {Promise<void>} async 函数：成功/失败/不支持时 resolve 为 undefined；失败被 catch，不向外抛。
+ * 副作用：可能弹出麦克风授权提示并实际打开麦克风；把流 push 进 activeStreams 供 stopAll 停止；
+ *        写 #mic 成功文案与 #micHint 提示；创建 AudioContext、把流接到分析节点并在 rAF 循环里改 #audioBar.style.width；
+ *        audioCtx、audioRAF 记入全局供 stopAll 关闭/取消。
+ * 隐私：只读取频谱能量算“音量”，不录音、不保存波形、不向外发送任何音频数据；AnalyserNode 不接到扬声器（不播放声音）。
+ */
 async function grantMic(){
+    // 与摄像头相同：媒体采集只在安全上下文有 mediaDevices.getUserMedia；不支持/非 HTTPS 时写红字并返回。
     if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ set("mic","浏览器不支持/需HTTPS","no"); return; }
     try{
+        // 只请求 { audio: true }，由浏览器选择默认麦克风（不请求视频）；await 等用户授权或拒绝。
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // 保存音频流引用，stopAll 会停止其中的音频轨道并释放麦克风（浏览器地址栏的录音指示消失）。
         activeStreams.push(stream);
         set("mic", "🟢 已获取麦克风（下方电平条为实时音量）", "ok");
+        // 下方 #micHint 换成正在监听的提示文字；它只是界面提示，不实际保存或传输声音。
         document.getElementById("micHint").textContent = "🎤 麦克风正在监听你的声音…";
         // 用 Web Audio 显示实时音量
+        // 创建 AudioContext（WebAudio 音频处理图）：优先标准 window.AudioContext；旧 Safari 只提供带前缀的
+        // window.webkitAudioContext，所以用 || 回退（这里没做完全缺失时的保护，缺失会抛异常进 catch）。
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        // 把麦克风流包成音频图里的源节点（MediaStreamAudioSourceNode），它代表实时的音频输入。
         const source = audioCtx.createMediaStreamSource(stream);
+        // 创建 AnalyserNode（分析节点）：可以在不录下数据的情况下，按帧读取当前音频的频谱/时域数据。
         const analyser = audioCtx.createAnalyser();
+        // fftSize 是快速傅里叶变换的窗口大小（必须是 2 的幂），256 时 frequencyBinCount = 128 个频段。
+        // 选较小的 256 是为了让电平条更新更快、更轻量；只为画平均音量条，不需要精细频率分辨率。
         analyser.fftSize = 256;
+        // 把源节点连到分析节点，读取才有数据；故意不连接到 audioCtx.destination（扬声器），避免把自己的声音外放造成啸叫。
         source.connect(analyser);
+        // getByteFrequencyData 需要传入一个长度为 frequencyBinCount 的 Uint8Array；这里按分析节点的频段数创建一次，
+        // 每帧复用同一个数组（128 个字节，每个 0～255 表示该频段的能量）。
         const data = new Uint8Array(analyser.frequencyBinCount);
+        // 电平条内部的绿色 .bar 元素（在 .meter 槽里），循环中只改它的 style.width（0%～100%）。
         const bar = document.getElementById("audioBar");
+        /*
+         * loop —— 音量条动画循环的 requestAnimationFrame 回调。
+         * 无参数（rAF 调用时会传时间戳，这里未使用）；@returns {undefined} 无返回值。
+         * 副作用：analyser.getByteFrequencyData(data) 把当前频谱能量写入闭包的 data；求和算出平均能量占比，
+         *        改写 #audioBar.style.width 的百分比；再预约下一帧并把新帧 id 存入全局 audioRAF，供 stopAll 取消。
+         * 闭包捕获：audioCtx 里创建的 analyser、data、bar，以及全局 audioRAF（赋值）。
+         */
         function loop(){
+            // 把当前时刻的频谱数据（每个频段一个 0～255 的字节）填入 data，覆盖上一帧的值。
             analyser.getByteFrequencyData(data);
+            // 逐频段求和求平均值：sum/data.length 得到 0～255 的平均能量（不是真正标定的分贝音量）。
             let sum = 0;
             for(let i=0;i<data.length;i++) sum += data[i];
+            // 归一化成百分比：平均值 ÷ 255（字节最大能量）× 100，拼上 % 赋给宽度；整条 .meter 是 100%，.bar 按比例伸展。
             bar.style.width = (sum / data.length / 255 * 100) + "%";
+            // 预约下一帧（通常约每 16.7ms 一次，随屏幕刷新）；把 id 保存到全局 audioRAF，下一次 stopAll 可取消。
             audioRAF = requestAnimationFrame(loop);
         }
+        // 立即启动循环（先同步执行一次 loop 再预约下一帧），无需等下一帧才有初始宽度。
         loop();
+    // 用户拒绝、无麦克风/被占用、AudioContext 创建失败等都会进入这里，写红色“已拒绝/不可用”。
+    // 注意若流已获取后音频图创建失败，流仍在 activeStreams 里，仍可由 stopAll 停止（现状，不清理半成品）。
     }catch(e){
         set("mic", "🔴 已拒绝/不可用", "no");
     }
 }
 
 // 通知
+/*
+ * grantNotif —— 请求浏览器通知权限并显示结果（不实际发送任何通知）。
+ * 无参数。@returns {Promise<void>} async 函数：所有路径最终 resolve 为 undefined；异常在内部 catch。
+ * 副作用：可能弹出通知授权提示；把结果写入 #notif：granted → 绿“已授权”、denied → 红“已拒绝”、
+ *        default（用户关掉提示没选择）→ 橙“未决定”；接口抛异常 → 红“失败”。
+ */
 async function grantNotif(){
+    // 能力检测：有些浏览器（尤其是旧 Safari）没有 Notification 构造器，此时写红字“浏览器不支持”并返回。
     if(!("Notification" in window)){ set("notif","浏览器不支持","no"); return; }
     try{
+        // Notification.requestPermission() 返回 Promise，结果是 "granted" / "denied" / "default" 三种字符串之一。
         const r = await Notification.requestPermission();
+        // 按返回值精确分支：允许/拒绝写红绿，其他（默认/未决定）用橙色提示用户可以下次再授权。
         if(r === "granted") set("notif", "🟢 已授权（网站可给你发通知）", "ok");
         else if(r === "denied") set("notif", "🔴 已拒绝", "no");
         else set("notif", "🟡 未决定", "warn");
+    // 某些旧实现只支持回调参数、不返回 Promise 或直接抛错时，统一显示红色“失败”。
     }catch(e){
         set("notif", "🔴 失败", "no");
     }
 }
 
 // 剪贴板
+/*
+ * grantClipboard —— 读取当前系统剪贴板的文本并在页面显示前 20 个字符（演示剪贴板读取权限的敏感度）。
+ * 无参数。@returns {Promise<void>} async 函数：成功/拒绝/不支持都会 resolve 为 undefined（异常被内部 catch）。
+ * 副作用：可能弹出“允许读取剪贴板”权限提示（需要安全上下文与用户手势）；把读到的文本截取前 20 个字符写入 #clipboard，
+ *        空串显示“剪贴板为空”；不写入剪贴板、不保存、不上传。注意剪贴板可能含密码/验证码，只适合在可信页面测试。
+ */
 async function grantClipboard(){
+    // 能力检测：navigator.clipboard.readText 只在安全上下文、且浏览器支持异步剪贴板 API 时存在。
     if(!navigator.clipboard || !navigator.clipboard.readText){ set("clipboard","浏览器不支持/需HTTPS","no"); return; }
     try{
+        // await 浏览器权限检查并读取纯文本；用户拒绝、页面失去焦点（浏览器要求文档处于焦点）或非安全上下文会抛异常。
         const t = await navigator.clipboard.readText();
+        // 用三元区分空剪贴板与有内容；有内容只显示前 20 个字符（slice(0, 20)），不把完整内容（可能含敏感信息）铺出来。
         set("clipboard", t ? "📋 内容：" + t.slice(0,20) : "📋（剪贴板为空）", "ok");
+    // 被浏览器策略阻止、用户拒绝、页面未聚焦等统一写红色“被阻止/不可读”，不区分具体原因。
     }catch(e){
         set("clipboard", "🔴 被阻止/不可读", "no");
     }
 }
 
 // 电池
+/*
+ * grantBattery —— 通过 Battery Status API 读取一次电池电量与是否充电并显示。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步返回，其余路径 resolve 为 undefined，异常内部 catch。
+ * 副作用：调用 navigator.getBattery() 返回 BatteryManager 快照并写 #battery 文案（🔋 百分数 + ⚡充电中/🔋放电）。
+ *        不注册变化监听、不持续跟踪；结果只在本地显示，不上传。许多浏览器（Firefox/Safari）不提供该接口。
+ */
 async function grantBattery(){
+    // 能力检测：navigator.getBattery 只在部分 Chromium 浏览器提供，没有就写红色“浏览器不提供”并返回。
     if(!("getBattery" in navigator)){ set("battery","浏览器不提供","no"); return; }
     try{
+        // await 取得 BatteryManager 对象；它把电量暴露为 level（0～1 的小数）和 charging（布尔值）。
         const b = await navigator.getBattery();
+        // level × 100 再 Math.round 取整成百分数；charging 为 true 显示“⚡充电中”，否则显示“🔋放电”，状态类 ok（仅表示读取成功）。
         set("battery", "🔋 " + Math.round(b.level*100) + "% " + (b.charging ? "⚡充电中" : "🔋放电"), "ok");
+    // 接口存在但被权限策略阻止或读取失败时，用黄色“读取失败”提示。
     }catch(e){ set("battery","读取失败","warn"); }
 }
 
 // 蓝牙
+/*
+ * grantBt —— 请求蓝牙设备选择/访问授权（Web Bluetooth）。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined（异常被内部 catch）。
+ * 副作用：可能弹出浏览器的蓝牙设备选择器（会扫描附近可发现的蓝牙设备）；用户选中则写 #bt 绿色成功文案，
+ *        取消、无蓝牙适配器、被策略拦截或不支持则写红色失败文案。
+ * 注意：acceptAllDevices:true 让选择器列出所有可用设备（未按服务过滤）；返回的 BluetoothDevice 没有保存、也不连接 GATT，
+ *      不读取任何数据，但“允许选择”本身就授予了网站访问所选设备的敏感能力，所以放在一次性授权演示里。
+ */
 async function grantBt(){
+    // 能力检测：navigator.bluetooth 由支持 Web Bluetooth 的安全上下文提供；不支持就写红色“浏览器不支持”并返回。
     if(!("bluetooth" in navigator)){ set("bt","浏览器不支持","no"); return; }
     try{
+        // requestDevice 必须在用户手势中调用：这里 acceptAllDevices:true 接受任意蓝牙设备，由用户在弹窗里挑选。
+        // await 等待选择结果；返回的 BluetoothDevice 被直接丢弃（未保留引用、不通信），只是演示“能请求并访问附近设备”。
         await navigator.bluetooth.requestDevice({ acceptAllDevices: true });
         set("bt", "🟢 已授权(能访问附近蓝牙设备)", "ok");
+    // 用户关闭选择器（取消）、没有可用蓝牙适配器、权限策略禁止等都会抛异常，统一写红色“已取消/浏览器不支持”。
     }catch(e){
         set("bt", "🔴 已取消/浏览器不支持", "no");
     }
 }
 
 // USB
+/*
+ * grantUsb —— 通过 WebUSB 请求用户选择一个 USB 设备并取得它的访问授权。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined。
+ * 副作用：可能弹出 USB 设备选择器；成功时把所选设备的 productName（产品名，没有就用“USB 设备”代替）写进 #usb；
+ *        取消、无设备或不支持时写红色失败文案。选中后并未调用 device.open() 或传输任何数据。
+ */
 async function grantUsb(){
+    // 能力检测：navigator.usb 是 WebUSB 入口，只在支持的浏览器（主要是桌面 Chromium）安全上下文中提供。
     if(!("usb" in navigator)){ set("usb","浏览器不支持","no"); return; }
     try{
+        // requestDevice({ filters: [] })：空数组表示不做厂商/产品过滤，允许用户选择任意 USB 设备；await 等用户从选择器里确认。
+        // 返回的 USBDevice 保存在局部变量 dev，仅用于读 productName 显示（可能存在设备信息被浏览器省略的情况）。
         const dev = await navigator.usb.requestDevice({ filters: [] });
         set("usb", "🟢 已授权(" + (dev.productName || "USB 设备") + ")", "ok");
+    // 取消选择、没有匹配设备、策略禁止等都会抛异常，统一写红色“已取消/浏览器不支持”。未打开设备接口，未读写数据。
     }catch(e){
         set("usb", "🔴 已取消/浏览器不支持", "no");
     }
 }
 
 // 串口
+/*
+ * grantSerial —— 通过 Web Serial API 弹出串口选择器，请求访问某个串行端口。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined。
+ * 副作用：可能弹出串口选择器（桌面 Chromium 的安全上下文才有）；成功时写 #serial 绿色“已授权(可访问串口)”；
+ *        取消/不支持写红色失败。注意只调用 requestPort() 立项，并未调用 port.open()、也没有读写任何串口数据。
+ */
 async function grantSerial(){
+    // 能力检测：navigator.serial 是 Web Serial API 的入口对象，缺失说明浏览器不支持。
     if(!("serial" in navigator)){ set("serial","浏览器不支持","no"); return; }
     try{
+        // requestPort() 无参数时让用户选择任意可用串口；await 等待用户选择并授权，返回 SerialPort 但此处直接丢弃。
+        // 需要用户手势与安全上下文；拿到授权不代表已经打开端口或与设备通信。
         await navigator.serial.requestPort();
         set("serial", "🟢 已授权(可访问串口)", "ok");
+    // 用户取消、没有可用串口、被权限策略禁止等都会抛异常，统一写红字“已取消/浏览器不支持”。
     }catch(e){
         set("serial", "🔴 已取消/浏览器不支持", "no");
     }
 }
 
 // 屏幕常亮
+/*
+ * grantWake —— 通过 Screen Wake Lock API 请求屏幕保持常亮（防止测试时设备自动息屏）。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined。
+ * 副作用：调用 navigator.wakeLock.request("screen") 请求屏幕唤醒锁；成功后写 #wake 绿色“已授权(屏幕保持常亮)”，失败写红色。
+ * 说明：唤醒锁通常不需要用户授权弹窗，但只在页面可见时有效（切到后台/锁屏时浏览器会自动释放）；
+ *      返回的 WakeLockSentinel 没有保存，所以 stopAll() 也无法主动 release()。“已授权”只是界面文案，实质是已持有唤醒锁。
+ */
 async function grantWake(){
+    // 能力检测：navigator.wakeLock 是屏幕唤醒锁入口（桌面/安卓 Chromium 等支持，需安全上下文）。
     if(!("wakeLock" in navigator)){ set("wake","浏览器不支持","no"); return; }
     try{
+        // request("screen") 是唯一合法类型，表示屏幕保持常亮；它返回 Promise<WakeLockSentinel>，这里 await 但未保存返回值。
         await navigator.wakeLock.request("screen");
         set("wake", "🟢 已授权(屏幕保持常亮)", "ok");
+    // 页面不可见、设备处于省电模式、被权限策略拒绝或不支持等会抛异常，统一写红字“已取消/浏览器不支持”。
     }catch(e){
         set("wake", "🔴 已取消/浏览器不支持", "no");
     }
 }
 
 // MIDI
+/*
+ * grantMidi —— 通过 Web MIDI API 请求访问本机 MIDI 设备（电子乐器等）的权限。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined。
+ * 副作用：navigator.requestMIDIAccess() 可能弹出 MIDI 设备访问授权提示（是否需要弹窗视浏览器/系统而定）；
+ *        成功写 #midi 绿色“已授权(MIDI 设备)”，失败写红色。返回的 MIDIAccess 对象被丢弃，没有读取设备列表或发送任何 MIDI 消息。
+ * MIDI 是 Musical Instrument Digital Interface（乐器数字接口）的缩写，这里只是权限范围演示。
+ */
 async function grantMidi(){
+    // 能力检测：navigator.requestMIDIAccess 是 Web MIDI 的入口函数，不支持时写红色“浏览器不支持”并返回。
     if(!navigator.requestMIDIAccess){ set("midi","浏览器不支持","no"); return; }
     try{
+        // 不传选项（不带 sysex:true，因此不申请发送/接收厂商专用 SysEx 的额外权限）；await 等请求结果，成功后不保留 MIDIAccess。
         await navigator.requestMIDIAccess();
         set("midi", "🟢 已授权(MIDI 设备)", "ok");
+    // 用户拒绝、权限策略禁止或不支持等进入这里，统一写红字“已取消/浏览器不支持”。
     }catch(e){
         set("midi", "🔴 已取消/浏览器不支持", "no");
     }
 }
 
 // 屏幕录制/共享
+/*
+ * grantScreen —— 演示屏幕录制/共享权限：弹浏览器屏幕共享选择器，选到流后立刻停止所有轨道。
+ * 无参数。@returns {Promise<void>} async 函数：成功/取消/不支持都会 resolve 为 undefined（异常被内部 catch）。
+ * 副作用：可能弹出屏幕/窗口/标签页共享选择器（用户选中后浏览器常显示“正在共享”提示）；拿到 MediaStream 后马上 stop 每条轨道，
+ *        所以提示条会消失、页面既不显示也不录制屏幕内容；之后写 #screen 状态文案。没有把流存入 activeStreams。
+ * 安全提醒：即便立即停止，用户在弹窗里“允许选择”的动作已经代表授予过屏幕内容访问能力；拒绝或关闭选择器则写红色失败。
+ */
 async function grantScreen(){
+    // 能力检测：getDisplayMedia 挂在 navigator.mediaDevices 上，仅安全上下文与支持屏幕捕获的浏览器有；缺失写红字返回。
     if(!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia){ set("screen","浏览器不支持","no"); return; }
     try{
+        // 只请求 { video: true }（屏幕画面，不请求系统音频）；getDisplayMedia 必须由用户手势触发，await 期间显示系统选择器。
+        // 用户选中某整个屏幕/窗口/标签页并确认后返回 MediaStream（s）。
         const s = await navigator.mediaDevices.getDisplayMedia({ video: true });
         // 拿到屏幕流，立刻停止(演示用)
+        // getTracks() 取出流里的全部 MediaStreamTrack（此处是屏幕视频轨道）；forEach 的回调 function(t) 中 t 是单条轨道，
+        // t.stop() 立即结束捕获，释放共享并让浏览器的共享提示消失。回调只是遍历的单行操作，无需保留流或轨道引用。
         s.getTracks().forEach(function(t){ t.stop(); });
         set("screen", "🟢 已授权(可录制/共享你的屏幕)", "ok");
+    // 用户关闭选择器（NotAllowedError/AbortError）、浏览器不支持屏幕捕获等统一写红色“已取消/不支持”。
     }catch(e){
         set("screen", "🔴 已取消/不支持", "no");
     }
 }
 
 // 本地文件访问
+/*
+ * grantFile —— 通过 File System Access API 的 showOpenFilePicker 弹出文件选择器，请求读取用户所选文件的授权。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined。
+ * 副作用：可能弹出系统文件选择器；选中后把第一个文件的名字（没有名字就显示“文件”）写进 #file，取消/不支持写红色失败。
+ *        只读取句柄数组的 name，没有调用 getFile() 就读内容、不修改不保存；但浏览器文件句柄仍代表可读取所选文件的授权。
+ */
 async function grantFile(){
+    // 能力检测：window.showOpenFilePicker 只在桌面 Chromium（Chrome/Edge 等）安全上下文提供，并且需要用户手势；缺失写红字返回。
     if(!window.showOpenFilePicker){ set("file","浏览器不支持(需桌面Chrome/Edge)","no"); return; }
     try{
+        // await 等用户在系统文件选择器里选中文件并确认；返回 FileSystemFileHandle[] 数组 fh。
+        // 下面的表达式只显示 fh[0].name（用 fh[0]&&fh[0].name 防御空数组/无 name 的情况），没有读取文件内容。
         const fh = await window.showOpenFilePicker();
         set("file", "🟢 已授权,可读文件: " + ((fh[0]&&fh[0].name)||"文件"), "ok");
+    // 用户取消选择会抛 AbortError、浏览器不支持/策略禁止等也走这里，统一写红色“已取消/不支持”。
     }catch(e){
         set("file", "🔴 已取消/不支持", "no");
     }
 }
 
 // 联系人
+/*
+ * grantContacts —— 通过 Contact Picker API 请求用户挑选联系人并读取所选条目的指定字段。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined。
+ * 副作用：可能弹出浏览器联系人选择器（目前主要在部分安卓 Chrome 支持）；用户选中后把选中条数写进 #contacts；
+ *        取消/不支持写红色失败。敏感点：虽然页面只显示数量，但所选联系人的姓名、邮箱、电话已经进入局部变量 cs，
+ *        随后随函数结束被丢弃；页面不会保存、显示或上传这些字段值（若要进一步使用，需修改代码，务必三思隐私）。
+ */
 async function grantContacts(){
+    // 能力检测：navigator.contacts.select 是 Contact Picker API 的入口，桌面与多数浏览器不提供；缺失写红字返回。
     if(!navigator.contacts || !navigator.contacts.select){ set("contacts","浏览器不支持","no"); return; }
     try{
+        // select(字段列表, 选项)：向用户请求选择联系人，只请求 name（姓名）、email（邮箱）、tel（电话）三个字段，不请求地址/头像等；
+        // { multiple: true } 允许一次选中多位联系人。await 等用户在手机联系人界面挑选并确认，返回所选对象的数组 cs。
         const cs = await navigator.contacts.select(["name","email","tel"], { multiple: true });
+        // 只把数组长度显示出来（cs 可能为空用三元兜底），不渲染任何姓名/邮箱/电话内容；状态 ok 只表示请求完成。
         set("contacts", "🟢 已授权,读到 " + (cs?cs.length:0) + " 位联系人", "ok");
+    // 用户取消选择、权限被拒或不支持等都会抛异常，统一写红色“已取消/不支持”。
     }catch(e){
         set("contacts", "🔴 已取消/不支持", "no");
     }
 }
 
 // HID 设备
+/*
+ * grantHid —— 通过 WebHID 请求用户选择一个 HID（人机接口设备：键盘、鼠标、手柄等）并授予访问权限。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined。
+ * 副作用：可能弹出 HID 设备选择器；成功写 #hid 绿色“已授权(HID 设备)”，取消/不支持写红色失败。
+ *        返回的 HIDDevice 局部变量 dev 没有被使用，也没有调用 open() 或发送任何报告，仅演示请求授权。
+ */
 async function grantHid(){
+    // 能力检测：navigator.hid 与 hid.requestDevice 都需存在（WebHID 主要见于桌面 Chromium）；缺失写红字返回。
     if(!navigator.hid || !navigator.hid.requestDevice){ set("hid","浏览器不支持(需桌面Chrome)","no"); return; }
     try{
+        // requestDevice({ filters: [] })：空过滤列表允许用户选择任意 HID 设备；await 等用户确认，返回的 dev 未进一步使用。
         const dev = await navigator.hid.requestDevice({ filters: [] });
         set("hid", "🟢 已授权(HID 设备)", "ok");
+    // 用户取消、没有可用设备、策略禁止等都会抛异常，统一写红色“已取消/不支持”；没有打开设备，也没有读写报告。
     }catch(e){
         set("hid", "🔴 已取消/不支持", "no");
     }
 }
 
 // 网页分享
+/*
+ * grantShare —— 通过 Web Share API 调起系统分享面板，演示网页主动把文字交给系统分享入口。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined（异常内部 catch）。
+ * 副作用：可能弹出系统/浏览器分享面板；用户成功选择分享目标后 await 才 resolve，页面写 #share 绿色“已调起分享”；
+ *        用户取消（AbortError）、无分享目标或不支持则写红色失败。分享内容固定为下面的演示标题与文字，不包含本页 URL/位置等数据；
+ *        选择目标后由系统完成分享，本页自身不上传也不记录。
+ */
 async function grantShare(){
+    // 能力检测：navigator.share 只在支持 Web Share 的安全上下文存在（移动端较常见、桌面支持有限），且需用户手势；缺失写红字返回。
     if(!navigator.share){ set("share","浏览器不支持","no"); return; }
     try{
+        // share({ title, text })：title 是分享内容标题、text 是正文；这里都是固定在代码里的演示文本，不传 url/files。
+        // await 等系统分享面板完成（用户选目标或关闭），成功则进入下一行；用户关闭会 reject 进入 catch。
         await navigator.share({ title:"分享测试", text:"测试网页分享能力" });
         set("share", "🟢 已调起分享", "ok");
+    // 取消分享、无可用目标、权限策略禁止或不支持等统一写红字“已取消/不支持”。
     }catch(e){
         set("share", "🔴 已取消/不支持", "no");
     }
 }
 
 // 持久化存储
+/*
+ * grantPersist —— 通过 Storage Manager API 向浏览器申请把本站存储标记为“持久化”（存储紧张时不被自动清理）。
+ * 无参数。@returns {Promise<void>} async 函数：不支持时同步 return，其余路径最终 resolve 为 undefined（异常内部 catch）。
+ * 副作用：navigator.storage.persist() 请求持久化并返回布尔值 granted（是否授予）；页面按结果写 #persist 绿色“已持久化保存”
+ *        或黄色“未授予持久存储”。浏览器可能不弹窗而根据站点互动/书签等启发式直接决定；本页只请求这个状态，
+ *        并没有向持久存储写入任何测试数据，也不读取已有数据。
+ */
 async function grantPersist(){
+    // 能力检测：需要 navigator.storage 与 storage.persist 都存在（多数现代浏览器支持，需安全上下文）；缺失写红字返回。
     if(!navigator.storage || !navigator.storage.persist){ set("persist","浏览器不支持","no"); return; }
     try{
+        // await 等浏览器评估是否授予持久化，布尔结果放在 granted；true 用绿色 ok，false 用黄色 warn 提示“未授予”。
         const granted = await navigator.storage.persist();
         set("persist", granted ? "🟢 已持久化保存" : "🟡 未授予持久存储", granted ? "ok" : "warn");
+    // 请求抛出异常（策略禁止等）时写红色“不支持”。
     }catch(e){
         set("persist", "🔴 不支持", "no");
     }
 }
 
 // 停止：关闭摄像头/麦克风/定位
+/*
+ * stopAll —— 「停止获取（关闭摄像头/麦克风）」按钮的 onclick 入口：停止媒体流、音量循环和音频上下文，复位部分界面。
+ * 无参数。@returns {undefined} 无返回值。
+ * 副作用：对 activeStreams 里的每条媒体流、每条轨道调用 stop()（关闭摄像头与麦克风并熄灭指示灯）；清空 activeStreams；
+ *        cancelAnimationFrame 停止音量条刷新；audioCtx.close() 关闭音频上下文；若 geoWatcher 有值会 clearWatch（当前恒为 null）；
+ *        把 #cameraVideo 的 srcObject 置 null 并隐藏；把 #audioBar 宽度归零、清空 #micHint；最后把 #camera、#mic、#geo
+ *        三行文案写成橙色“已停止”。无权改变 #perm-status 与其他项目文案，也不会撤销浏览器已授予的权限
+ *        （通知/剪贴板/蓝牙/USB/串口/HID/联系人/文件等仍保留在浏览器站点权限里），刷新页面或去浏览器设置才能彻底清除。
+ */
 function stopAll(){
+    // 遍历所有已保存的摄像头/麦克风流 s：对 s.getTracks() 返回的每条轨道 t 调用 t.stop()，立即结束采集并释放硬件。
+    // 两个匿名回调（function(s) 与 function(t)）只负责遍历与停止；stop() 是幂等的，对已停止的轨道再调用也无害。
     activeStreams.forEach(function(s){ s.getTracks().forEach(function(t){ t.stop(); }); });
+    // 清空数组，丢掉已停流的引用，避免下次再遍历到；下次授权会重新 push 新流。
     activeStreams = [];
+    // 取消 requestAnimationFrame 音量循环，停止每帧写 #audioBar.style.width；audioRAF 本身不置 null（旧 id 不会再触发）。
     if(audioRAF) cancelAnimationFrame(audioRAF);
+    // 关闭 AudioContext 释放音频线程资源（close() 返回 Promise，这里未等待；用 try/catch 忽略已经关闭等异常），再置 null。
     if(audioCtx){ try{ audioCtx.close(); }catch(e){} audioCtx = null; }
+    // 清理持续定位监听：只有通过 watchPosition 设置的 geoWatcher 才有值；当前 grantGeo 用 getCurrentPosition，从不赋值，
+    // 所以此分支实际不会执行，只是保留的防御代码（不清 geo 行之外的定位状态；下方把 #geo 文案写成已停止）。
     if(geoWatcher){ navigator.geolocation.clearWatch(geoWatcher); geoWatcher = null; }
+    // 摄像头预览：把 video 元素的 srcObject 置 null 以解除对流对象的引用，并把 inline display 设回 none 隐藏预览。
+    // 轨道已经在上面的 forEach 里 stop，所以画面停止、硬件指示灯熄灭。
     const vid = document.getElementById("cameraVideo");
     if(vid){ vid.srcObject = null; vid.style.display = "none"; }
+    // 电平条视觉归零、麦克风提示清空，避免停掉麦克风后界面还显示音量或“正在监听”。
     document.getElementById("audioBar").style.width = "0%";
     document.getElementById("micHint").textContent = "";
+    // 三个涉及实时采集/定位的状态行改为橙色“已停止”；不把总状态 #perm-status 或其他授权项改写（现状）。
     set("camera", "已停止", "warn");
     set("mic", "已停止", "warn");
     set("geo", "已停止", "warn");
@@ -993,6 +1586,7 @@ function stopAll(){
 
 </script>
 
+<!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞本页的隐私检测脚本）。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

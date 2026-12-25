@@ -1,7 +1,17 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.10 双入口历史补丁（第二批），p 为启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 每段先 assert
+# 恰好 cnt 次命中后改内存，所有都成功才写回。关键替换与风险：
+# ① startLevel 设置 WAYPOINTS 后立刻 WAYPOINTS2=LEVELS[i].path2||null，startTutorial 则把 WAYPOINTS2 设为 null；
+#    不重置教学会把上局双路带进来，漏读 path2 会让 p_v90 定义的次路完全不生效；
+# ② 静态底图把单路循环换成 _allPaths=WAYPOINTS2?[主,次]:[主]，逐条用 cx/cy 组合画深色底和细亮线；画完每路恢复样式，
+#    否则第二入口不可见；③ 缓存指纹在旧主路坐标后拼带 B 前缀的次路坐标，否则不同次路的关卡复用旧静态底图；
+# ④ showLevelIntro 的“地图特征”前若 L.path2 就追加双路醒目提示（两路拐点数、需两侧布防），只读 L 不改游戏规则。
+# 本任务仅注释存档，不运行该脚本，不改当前 src/、test/ 或原始 HTML。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 把全局 s 中匹配 cnt 次的 old 换 new，label 是日志，无返回值；assert 失败即止于内存阶段、不写回。
+    # 第二路必须在关卡装载、缓存/绘制和开场提示里一致，否则切关可能画错旧地图或漏画次路。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

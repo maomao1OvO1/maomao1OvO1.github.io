@@ -1,12 +1,20 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.16 历史补丁：在已有两两/三元素共鸣上加入中心塔四正交邻格全异的四元素共鸣；
+# 把图鉴共鸣页改为程序枚举 2/3/4 元素组合的可折叠分组，具名组合读 RESO_NAMED，其余显示保底文案。
+# 目标 p 是启动 cwd 下的旧单文件 game.html；以 UTF-8 全读 s，每段 rep 由 assert 核准次数后改内存，全部通过才写回。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 用 new 替换全局 s 中匹配 cnt 次的 old，label 仅日志，无返回值；断言失败不落盘。
+    # 四元素结算、枚举/命名表、图鉴展开事件要成套，否则显示的共鸣数量或效果与实际不符。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① 四元素共鸣（一座塔最多连 4 座 → 四元素是上限）
+# 用保存/调用后恢复的 IIFE（立即执行函数）计算中心塔上下左右邻居：要求四座都存在、非辅助且连同中心元素共五个互不同；
+# 按排序拼接的四元 key 分配倍率/状态，未列出的走统一保底。插在 res.tags 去重之前，叠加前面既有结果，不改结算入口；
+# 此块必须唯一，避免把四元素重复计算或插到没有 res 的其他函数。
 rep("""  res.tags = res.tags.filter(function(v, i, a){ return a.indexOf(v) === i; });""",
 """  /* ===== v8.16 四元素共鸣（上限：一座塔最多连 4 座）=====
      中心塔的上下左右四座都存在、元素互不相同、且都不是辅助塔 → 触发四元素共鸣。 */
@@ -40,6 +48,10 @@ rep("""  res.tags = res.tags.filter(function(v, i, a){ return a.indexOf(v) === i
   res.tags = res.tags.filter(function(v, i, a){ return a.indexOf(v) === i; });""", '四元素共鸣')
 
 # ② 组合枚举（给图鉴用：把所有可能组合列全，不靠手写）
+# 在旧 bookResoCard 前插入 RESO_NAMED/resoElemKey/resoAllCombos/resoIconOf/resoNameOf/buildResoNamed。
+# resoAllCombos(n) 从七种攻击塔按序取 n 的无重复组合（2/3/4 元素分别是 21/35/35 组），不包含辅助；
+# buildResoNamed 的 key 必须与结算分支按元素名排序后的 key 一致。具名倍率是展示副本，不是结算数据源，改动需两侧同步。
+# 末尾 RESO_NAMED['fire+ice']=自身的占位无实际作用；这是原字符串内容，只读说明。
 rep("""function bookResoCard(row, idx){""",
 """/* ===== v8.16 共鸣组合枚举 =====
    图鉴不再手写列表：两两 / 三元素 / 四元素 的组合**全部程序枚举**（8 座塔里 7 座攻击塔参与），
@@ -115,6 +127,9 @@ function buildResoNamed(){
 function bookResoCard(row, idx){""", '组合枚举与命名表')
 
 # ③ 图鉴共鸣页改成「可折叠树状分组」
+# 共鸣页优先展开两两，其余收起；特殊共振/增幅场来自 RESO_LIST 过滤，枚举分组动态生成卡片和计数。
+# 事件委托挂在 bookList 上以 _resoBound 防重复；点击全部展开或 data-reso-group 只改 resoOpenGroups 并重绘，不改战斗。
+# 注意原 rep 的第二个锚点是首个 "bookRenderTabs();\n}"，用于定位 bookRender 尾部并插监听；不唯一就不能确定插对了函数。
 rep("""  if (bookTab === 'reso'){
     for (i = 0; i < RESO_LIST.length; i++) h += bookResoCard(RESO_LIST[i], i);
   } else if (bookTab === 'buff'){""",

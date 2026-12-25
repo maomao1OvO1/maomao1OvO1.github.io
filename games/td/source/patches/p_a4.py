@@ -2,6 +2,9 @@
 # p_a4.py —— 《共鸣之塔》v4.1 补丁：① 无尽模式 ② 三星评价
 # 用法: python3 p_a4.py [目标html]   （默认 /data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html）
 # 原则: 每处「整段精确匹配」+ 唯一性断言，不唯一立即报错退出，原文件不被破坏。
+# 目标来源：第一个命令行参数优先，否则用旧手机端 DEFAULT；不是当前 src/ 的补丁入口。
+# 工作方式：按 PATCHES 顺序对内存文本替换，全部成功后才 UTF-8 覆盖写回；若已有新标记则直接 exit(0)。
+# 迁移注意：选关/结算/存档零散但相互依赖，须整组成功；不能只落一半导致星数/无尽按钮与读档字段失配。
 import io, sys, os
 
 DEFAULT = '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
@@ -171,6 +174,7 @@ OLD_BTN_TOLV = """  on('toLevelsBtn', function(){ running = false; paused = fals
 NEW_BTN_TOLV = """  on('toLevelsBtn', function(){ if (endless) saveEndlessBest(); running = false; paused = false; showLevels(); });"""
 
 # ---------------- ⑬ 暂停恢复：无尽模式不重新打开新手提示栏 ----------------
+# 恢复时仍保留普通第一关的新手提示，但无尽借用第一关地图，不应反复弹出新手栏。
 OLD_RESUME = """  hideAll(); hintBar(lvIndex === 0); paused = false; menuPause = false; running = true; last = 0;"""
 NEW_RESUME = """  hideAll(); hintBar(!endless && lvIndex === 0); paused = false; menuPause = false; running = true; last = 0;"""
 
@@ -195,11 +199,14 @@ if not os.path.isfile(target):
 s = io.open(target, encoding='utf-8').read()
 
 # 幂等保护：已打过补丁则直接退出
+# 三个标记同时出现才算已应用；这些只是防重复检查，不验证本文件每个 OLD 都仍有唯一位置。
 if 'function startEndless()' in s and 'td_endless_best' in s and 'starsForHp' in s:
     print('⚠️ 目标文件看起来已经打过本补丁（检测到 startEndless / td_endless_best / starsForHp），未做修改。')
     sys.exit(0)
 
 for label, old, new in PATCHES:
+    # 唯一性决定锚点范围：重复出现时直接退出，避免替换错关卡或写入第二个同名 DOM 节点。
+    # 此时 s 仍是内存状态，没有写回，所以失败不会留下半截 HTML。
     n = s.count(old)
     if n != 1:
         print('❌ 补丁点不唯一: ' + label + '  (匹配 ' + str(n) + ' 次，期望 1 次)')

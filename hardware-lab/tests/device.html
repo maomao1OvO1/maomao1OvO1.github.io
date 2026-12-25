@@ -43,9 +43,37 @@
     8. 页面还注册了"在线/离线""屏幕旋转""电池变化"等事件监听，
        状态变化时实时更新页面。
 -->
+<!--
+  补充：依赖、DOM、隐私与修改边界
+  · 共享脚本：/site-config.js?v=3（尽早同步加载的站点配置）、/gate.js?v=6（defer 公共脚本）、
+    文末 /site-shell.js?v=17（defer 全站外壳）。本页所有检测都在下方自己的内联脚本中。
+  · 样式依赖（按 head 中出现顺序）：../hardware.css?v=2 → 第一段内联 style（亮色基础与
+    body.dark-mode 基础）→ 第二段内联 style（本页最终深色覆盖）→ ../../bg.css?v=8（全站背景）
+    → /responsive.css?v=3（响应式补丁）→ /site-system.css?v=19（全站基础样式）。后写层参与覆盖。
+  · DOM 绑定：除 #userAgent 直接写 textContent 外，脚本都通过 id 和 set(id,text,type) 写 .value 元素。
+    #platform/#browser/#language/#timezone/#online；
+    #screenSize/#dpr/#physicalEstimate/#windowSize/#colorDepth/#orientation；
+    #cores/#memory；#camera/#microphone/#gamepad/#vibration/#touch/#geolocation/#batteryAPI；
+    #localStorage/#sessionStorage/#cookie/#serviceWorker；#userAgent（内联小字样式）。
+    .ok/.no/.warn 分别表示可用或允许/不可用或拒绝/提示或未询问；刷新按钮 location.reload()，
+    .hardware-back 与 .mm-back-home 只负责跳转。没有列表查询接口或动态生成的卡片。
+  · 权限与隐私：页面加载即自动做特性探测，不需要用户点击。摄像头与麦克风只查“权限状态”
+    （navigator.permissions.query，不调用 getUserMedia、不弹授权、不打开设备，浏览器不支持或
+    不允许查询时显示橙色提示）。地理定位只查 navigator.geolocation 是否存在，不请求位置；
+    振动只查 navigator.vibrate 是否存在，不触发振动；Service Worker 只做存在性判断，不注册；
+    Cookie 只读 navigator.cookieEnabled，不读取/写入 Cookie 内容。存储能力测试会写一个临时键
+    __device_test__ 后立即删除（只在浏览器存储内，不落库/不上传）；电池是本页唯一异步读取实际
+    电量/充电状态的能力（navigator.getBattery，主要见于 Chromium 系，其他浏览器可能无此 API 或拒绝读取）。
+    UA 字符串会显示在页面，属于可被用于粗粒度识别浏览器的信息，但只在本机 DOM 展示，不上传/保存。
+  · 修改注意：新增状态项要同时补 HTML 的 id、set() 的用法及对应状态类；别把各能力探测结果改成
+    实际调用（会触发授权或振动）。特性“存在”不等于授权允许/硬件可用；电池、权限、存储、时间
+    各自失败时要保留回退文案。共享脚本/样式更新按站点约定改 ?v=；本页手写内联脚本、style 内
+    注释不能放入模板字符串，也不能写 script 结束标签的字面量；不要把测试数据送入网络请求。
+-->
 
 
 <head>
+<!-- 区块：文档头（字符集、站点配置、全站公共脚本、图标、页面描述、视口、标题与共享样式） -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
@@ -67,6 +95,11 @@ content="width=device-width,initial-scale=1.0">
   下方另有一段"深色模式·黑调覆盖层"样式，用于适配主站深色体系。
 -->
 <style>
+/* 区块：亮色基础布局（全局盒模型、body 居中排版、标题/副标题、卡片 .card、信息行 .item 与标签/数值）。
+   响应式注意：本页两段内联 style 都没有 @media 断点；.card width:100%/max-width:700px、按钮 width:90%
+   随宽度收缩，.item 始终左右 flex 排列（.label min-width:120px、gap:15px），长 .value 靠
+   word-break:break-all 折行而不是把两列改成上下排列；更窄的全局适配来自 /responsive.css 与全站规则，
+   调整 120px、700px 或 padding 前先在窄屏看标签和值是否挤压。亮暗只由 body.dark-mode 驱动，没有 --mm-* token。 */
 
 /* ── 全局盒模型：所有元素宽度都按"边框+内边距"计入（content-box → border-box）── */
 *{
@@ -143,6 +176,8 @@ h1{
     word-break:break-all;
 }
 
+/* 区块：状态文字颜色（.ok/.no/.warn 由脚本的 set() 写到每个 .value 元素上；它们只改文字颜色，
+   不涉及卡片主题背景；“不可用/不支持/无法读取”等不同原因的精确文案由脚本决定）。 */
 /* ── 状态色：ok=绿(可用/已允许)、no=红(不可用/已拒绝) ── */
 .ok{
     color:#27ae60;
@@ -157,6 +192,7 @@ h1{
     color:#f39c12;
 }
 
+/* 区块：刷新与返回按钮（浅色下白底紫字；按钮按下缩放只是视觉反馈，刷新会整页重载并重新探测） */
 /* ── 交互按钮：白底紫字、圆角、限宽并居中，按下有缩小回馈 ── */
 button{
     width:90%;
@@ -176,6 +212,8 @@ button:active{
     transform:scale(.97);
 }
 
+/* 区块：本页基础深色模式（body.dark-mode；位于共享 hardware.css 和本页第二段覆盖层之间，先给底色/
+   卡片/信息行/标签/按钮换暗色，最终标题紫调与 !important 强制值由下面的第二段样式决定）。 */
 /* ── 深色模式基础切换：深底 + 浅字（下方叠加层再强制细节）── */
 body.dark-mode{
     background:#121212;
@@ -214,6 +252,10 @@ body.dark-mode button:not(.hardware-back){
 
 
 <style>
+/* 区块：本页最终深色覆盖层（body.dark-mode；在黑调上统一主色/紫标题，使用 !important 压过前层）
+   注：HTML 给 #userAgent 写了内联 color:#777，本页没有专门覆写它的暗色规则；内联直接样式比
+   从父级 .card/.item 继承的颜色更优先，暗色下它仍用 #777。若要改善主题可读性需单独处理该
+   内联样式或增加暗色规则；本轮只补注释，不修改。 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ====
    这段样式在 body 带有 .dark-mode 类时生效，用 !important 覆盖上方"基础主题"
    里的浅色规则，保证与主站深色体系一致。 */
@@ -251,6 +293,8 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
+<!-- 区块：性能预连接与全站样式（preconnect/dns-prefetch 只是提前解析或建连，不携带设备读数；
+     bg.css 提供全站背景与卡片玻璃感，responsive.css 负责全站响应式补丁，site-system.css 是主站基础层） -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
@@ -262,8 +306,11 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：全站返回入口（.mm-back-home 指向主站根 /，只是链接，不参与检测） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：标题区（h1、.desc 是静态标题/副标题；下方前五张卡片的 .value 节点由内联脚本的 set() 填值，
+     User Agent 卡片由脚本直接写 textContent） -->
 <!-- 页面标题：说明本页用途 -->
 <h1>ℹ️ 设备信息</h1>
 
@@ -277,6 +324,8 @@ body.dark-mode .hardware-back{
 <!-- 基本信息：设备平台 / 浏览器 / 语言 / 时区 / 在线状态 -->
 <!-- ============================ -->
 
+<!-- 区块：基本信息卡片（#platform/#browser/#language/#timezone 在下方脚本同步探测写入；
+     #online 初始读 navigator.onLine，再由 window 的 online/offline 事件回调更新） -->
 <div class="card">
 
 <h2>📱 基本信息</h2>
@@ -313,6 +362,8 @@ body.dark-mode .hardware-back{
 <!-- 屏幕：CSS 分辨率 / DPR / 物理像素估算 / 窗口尺寸 / 颜色深度 / 方向 -->
 <!-- ============================ -->
 
+<!-- 区块：屏幕信息卡片（#screenSize/#dpr/#physicalEstimate/#windowSize/#colorDepth/#orientation；
+     全部由脚本读取 screen/window 写入；#physicalEstimate 是 CSS 尺寸乘 DPR 的估算，不是硬件面板实测） -->
 <div class="card">
 
 <h2>🖥️ 屏幕信息</h2>
@@ -354,6 +405,8 @@ body.dark-mode .hardware-back{
 <!-- 性能：CPU 逻辑核心数 / 设备内存（浏览器尽力提供，不一定可用） -->
 <!-- ============================ -->
 
+<!-- 区块：性能信息卡片（#cores 读 navigator.hardwareConcurrency，#memory 读 navigator.deviceMemory；
+     二者是浏览器尽力给的逻辑核数/GB 提示，缺失时分别显示“不可用”/“浏览器不提供”） -->
 <div class="card">
 
 <h2>⚡ 性能信息</h2>
@@ -375,6 +428,8 @@ body.dark-mode .hardware-back{
 <!-- API 支持：摄像头 / 麦克风 / 手柄 / 振动 / 触摸 / 地理定位 / 电池 -->
 <!-- ============================ -->
 
+<!-- 区块：API 支持卡片（#gamepad/#vibration/#touch/#geolocation 由 yesNo 填“可用/不可用”；#camera/#microphone
+     由异步 checkPermission 填权限状态；#batteryAPI 先从特性探测得到“可用/不可用”，支持时再被异步电池读数覆盖） -->
 <div class="card">
 
 <h2>🧩 API 支持</h2>
@@ -421,6 +476,8 @@ body.dark-mode .hardware-back{
 <!-- 浏览器能力：LocalStorage / SessionStorage / Cookie / Service Worker -->
 <!-- ============================ -->
 
+<!-- 区块：浏览器能力卡片（#localStorage/#sessionStorage 由 testStorage 实际写删临时键判定；
+     #cookie 只读 navigator.cookieEnabled；#serviceWorker 只测属性是否存在，不注册） -->
 <div class="card">
 
 <h2>💾 浏览器能力</h2>
@@ -452,10 +509,13 @@ body.dark-mode .hardware-back{
 <!-- User Agent：展示浏览器完整的 UA 字符串（多行小字展示） -->
 <!-- ============================ -->
 
+<!-- 区块：User Agent 卡片（#userAgent 由脚本用 textContent 写入 navigator.userAgent，展示浏览器原始标识串） -->
 <div class="card">
 
 <h2>🔎 User Agent</h2>
 
+<!-- 区块：UA 文本容器（#userAgent 的内联 style：13px 小字、1.6 行高、break-all 让长串换行、灰色文字；
+     这些是元素自身的直接样式，不能靠在父卡片上换 color 来改变它，改暗色可读性需单独核对） -->
 <div
 id="userAgent"
 style="
@@ -470,6 +530,7 @@ color:#777;
 </div>
 
 
+<!-- 区块：刷新按钮（内联 onclick="location.reload()"：整页重新加载，脚本重跑所有同步探测并重新绑定监听器） -->
 <!-- 刷新按钮：重新加载本页，触发重新检测 -->
 <button onclick="location.reload()">
 🔄 刷新设备信息
@@ -477,6 +538,7 @@ color:#777;
 
 <br>
 
+<!-- 区块：返回硬件大厅按钮（.hardware-back 固定定位，onclick 把 location.href 指向 ../index.html，不做本地状态清理） -->
 <!-- 返回按钮：跳回硬件大厅首页 -->
 <button onclick="location.href='../index.html'" class="hardware-back">
 ← 返回硬件大厅
@@ -485,11 +547,39 @@ color:#777;
 
 <script>
 
+/* 区块：内联脚本文件级说明（设备信息：主题同步 → 基本/屏幕/性能 → 特性与权限 → 存储/UA → 电池 → 事件）
+   用途：把浏览器此刻能提供的设备、窗口、能力支持与权限状态显示到六张信息卡片；不是硬件跑分，
+   也不是系统诊断，很多值可能被浏览器隐私保护取整、隐藏或标准化。脚本没有外层初始化函数，以下
+   代码按书写顺序在页面解析到此处时自动运行；辅助函数声明会提升，首次实际调用发生在读完这些辅助函数后。
+   依赖：navigator 的 platform/userAgent/language/onLine/hardwareConcurrency/deviceMemory/cookieEnabled、
+   getGamepads/vibrate/geolocation/getBattery、permissions.query；screen.width/height/colorDepth/
+   orientation；window.devicePixelRatio/innerWidth/innerHeight；Intl.DateTimeFormat；localStorage/
+   sessionStorage；"serviceWorker" in navigator。除最后直接写 textContent 的 #userAgent 外，DOM 写入
+   都通过 set(id,text,type) 找已有 .value 节点；卡片 id 清单见文件头。
+   主要流程：① 只读 localStorage.theme，为 "dark" 时加 body.dark-mode；② 同步填基本信息、屏幕/像素估算、
+   性能；③ 用 in/布尔探测手柄、振动、触摸、地理定位、电池，再经 yesNo/set 上色；④ 不 await 地发起
+   两个权限查询和 getBattery 的 Promise 链，结果晚到会覆盖对应单元格；⑤ 用“写后删”试探两种 Web
+   存储，读 cookieEnabled、探测 Service Worker、显示 UA；⑥ 给 online/offline 和屏幕方向 change
+   注册箭头回调，状态变化只改对应一格文本。临时变量 result 反复承接 yesNo 返回的 [文本, 类名]。
+   权限/隐私：除了读电池对象与写删临时存储键外不触发硬件动作；权限查询不等于申请权限，地理定位不会
+   被请求，振动不会触发；没有 fetch/XHR 上传、没有保存探测结果的后端/本地日志（主题键只读）。
+   localStorage 里的 __device_test__ 若写入成功会立即删除，同一键的原有旧值不会被恢复，这是现有行为。
+   回退：某个 API 缺失用“不可用/浏览器不提供/浏览器不提供权限状态”等说明；权限查询抛错、Intl 或
+   screen.orientation 异常、存储受限时各自在局部 catch 回退；getBattery 拒绝只在 Promise catch
+   把 #batteryAPI 改为“支持但无法读取”，不会让整页脚本中断。
+   修改注意：新增/改名 DOM id 要与 set() 一致；不要为了“更准”改成调用 getUserMedia、geolocation、
+   vibrate 或真正注册 Service Worker；不要去掉 localhost/HTTPS 下的安全上下文差别说明，异步调用后
+   仍要保留初始占位。事件回调无参数/无返回值，只改 DOM；用户点刷新会 location.reload 重新运行整段，
+   旧页面的事件随页面卸载消失。本页无模板字符串和缓存版本号；共享资源改版时按主站约定更新 ?v=，
+   注释里不要出现 script 结束标签的字面量。 */
+
 // ============================
 // 深色模式
 // ============================
 // 读取 localStorage 中保存的主题值；若为 "dark" 则给 body 加上 dark-mode 类，
 // 使页面切换到深色外观（对应上方"深色模式·黑调覆盖层"样式）。
+// 区块：加载时主题恢复（只认 theme 键；不像 battery.html 那样兼容旧 darkMode==="1"）。
+// 这里只读取，不写回也不监听变化；若存储访问被浏览器禁用而抛错，后面整段检测脚本都不会执行。
 
 if(
     localStorage.getItem("theme")
@@ -513,6 +603,18 @@ if(
 //   type —— 状态 class 后缀："ok"(可用/绿)、"no"(不可用/红)、"warn"(警告/橙)、空字符串(默认)
 // 说明：本页所有"把检测值填充进页面"的动作都走这一个入口，统一管理
 //       显示文本、颜色语义，避免逐处手写 getElementById 造成重复。
+// 区块：DOM 写入辅助函数（set）
+/**
+ * 把一个检测结果安全地写成文本并设置状态颜色类。
+ * @param {string} id 目标元素 id，必须在 HTML 中存在且带 .value 基础类样式。
+ * @param {string} text 要显示的纯文本；用 textContent 写入，不解析为 HTML（不执行标签/属性）。
+ * @param {string} [type=""] 附加状态类："ok" 绿色可用/允许、"no" 红色不可用/拒绝、"warn" 橙色提示/未询问；
+ *                            省略或传空串则只保留 .value 的默认颜色。
+ * @returns {void} 不返回数据；找不到 id 时 getElementById 为 null，会在赋 textContent 处抛异常，
+ *                 本函数不捕获也不重试。
+ * 副作用：写目标元素的 textContent，并用 "value " + type 重设 className（之前的状态类会被覆盖）；
+ *         只改文本和类名，不改 innerHTML，不写存储、不发请求。
+ */
 function set(
     id,
     text,
@@ -537,6 +639,14 @@ function set(
 // 真 → ["可用","ok"]；假 → ["不可用","no"]。
 // 设计成一个函数返回"文本 + 状态色"两个值(RPG里的二元组)，
 // 以便调用处 pair 拆开后同时喂给 set() 的 text 和 type 两个参数。
+// 区块：布尔结果映射（yesNo）
+/**
+ * 把布尔探测结果转换成显示文本与状态类名的一对值。
+ * @param {*} condition 按 JavaScript 真值判断，通常是特性检测得到的 true/false。
+ * @returns {[string, string]} 真时为 ["可用","ok"]，假时为 ["不可用","no"]，调用方用 result[0]/[1] 传给 set()。
+ * 无副作用：不访问 DOM/API，不写存储。注意这里只表达“接口存在/测试成功”，不能证明权限已给、
+ * 硬件一定能工作或当前确实连接了设备。
+ */
 function yesNo(
     condition
 ){
@@ -572,6 +682,17 @@ set(
 //   5. 都不命中回退成"未知浏览器"。
 // 这套【先特征性强的关键字、用取反排除同串】的判断顺序是本函数的核心，
 // 顺序一旦颠倒(如把 Chrome 放最前)就会把 Edge 误判成 Chrome。
+// 区块：浏览器名称启发式识别（detectBrowser；只读 UA，字符串顺序判断，不调用特性检测）
+/**
+ * 从 navigator.userAgent 字符串按关键字猜测浏览器品牌。
+ * 无参数；读取 navigator.userAgent。
+ * @returns {string} "Microsoft Edge"、"Google Chrome"、"Mozilla Firefox"、"Safari" 或 "未知浏览器"。
+ * 分支原因：UA 是 User-Agent（浏览器/设备自报的标识串），可被修改且各家会互相包含关键字。
+ *   Edg/（Chromium 新版 Edge）必须早于 Chrome/ 判定，否则因为 UA 也含 Chrome/ 会认成 Chrome；
+ *   Chrome/ 早于 Safari/，Safari 分支再要求 !ua.includes("Chrome/") 排除 Chromium 内嵌；
+ *   Firefox 先于最后的 Safari 判断；顺序颠倒会改变结果。这是简化识别，不覆盖所有套壳/其它
+ *   浏览器，也不代表实际内核或硬件能力；只返回一个显示字符串，不改全局、不请求网络。
+ */
 function detectBrowser(){
 
     const ua =
@@ -652,6 +773,8 @@ try{
 }
 
 
+// navigator.onLine 是浏览器对“是否有网络接口”的粗略提示，不代表一定能访问公网；初始值在这里填，
+// 后续只靠 window 的 online/offline 事件更新（见文末回调），本页不做实际网络连通性探测。
 set(
     "online",
     navigator.onLine
@@ -816,6 +939,8 @@ const batteryAPI =
     "getBattery" in navigator;
 
 
+// 区块：临时结果变量（yesNo 返回的 [显示文本, 状态类] 先放这里，再展开给 set 的两个参数；
+// 后面存储测试也复用它。它不保存长期状态，最后一次赋值只是页面脚本内部的残留）。
 let result;
 
 
@@ -877,6 +1002,19 @@ set(
 // 摄像头 / 麦克风权限
 // ============================
 
+// 区块：摄像头/麦克风权限状态（checkPermission 及内部回调 update；只查询、不申请设备）
+/**
+ * 查询一个浏览器权限的当前状态，并持续把变化同步到指定单元格。
+ * @param {string} name Permissions API 的权限名；本页只以 "camera"、"microphone" 调用。
+ * @param {string} element 要写入的 DOM id，例如 "camera"；它需是 #camera 这样的 .value 元素。
+ * @returns {Promise<void>} 不支持 permissions、查询完成或查询抛错（内部 catch）后完成；不是设备授权结果。
+ * 副作用：仅当 navigator.permissions 存在时调用 permissions.query({name})；这会查状态而不是弹窗申请，
+ *   不会打开摄像头/麦克风。成功后立即调用一次 update()，并把 PermissionStatus 对象的 onchange 属性
+ *   指向 update，浏览器改变授权后同一单元格自动刷新；页面加载时被调用两次，但都不 await。
+ * 回退：浏览器不提供 navigator.permissions → 写“浏览器不提供权限状态”并返回；query 对名字不支持或
+ *   其它异常 → catch 写“无法获取权限状态”。两者都带 warn 橙色，不会尝试 getUserMedia。
+ * 注意：granted 只说明权限已授予，不代表有硬件或能成功采集；页面卸载前没有移除 onchange。
+ */
 async function checkPermission(
     name,
     element
@@ -901,6 +1039,14 @@ async function checkPermission(
                 name:name
             });
 
+        // 区块：权限状态渲染回调（update；无参数、无返回值，读取闭包中的 PermissionStatus 对象）
+        /**
+         * 把权限结果的 state 映射成页面文案与状态类；作为初始渲染和 result.onchange 的常驻回调。
+         * 无参数，无返回值（undefined）。
+         * 副作用：只调用 set(element, 文本, 类型) 写 outer checkPermission 参数指定的 DOM id：
+         *   state === "granted" → “🟢 已允许”/ok；"denied" → “🔴 已拒绝”/no；其余（如 "prompt" 或
+         *   浏览器其它状态）→ “🟡 未询问”/warn。不调用权限申请、不写存储，也不改变权限本身。
+         */
         function update(){
 
             if(
@@ -937,6 +1083,8 @@ async function checkPermission(
 
         update();
 
+        // onchange 是 PermissionStatus 的事件属性：以后用户/浏览器更改授权时重新执行 update，
+        // 只改本页显示；它不是表单控件，也不在这里解除监听。
         result.onchange =
             update;
 
@@ -953,6 +1101,8 @@ async function checkPermission(
 }
 
 
+// 两处调用都是“发起后不等待”：先显示的是 HTML 中的“检测中…”，权限查询完成后由 update() 或回退
+// 文案覆盖；摄像头 id 与权限名刚好同名，麦克风同理。
 checkPermission(
     "camera",
     "camera"
@@ -968,6 +1118,17 @@ checkPermission(
 // 存储
 // ============================
 
+// 区块：Web 存储能力测试（testStorage；不是业务存储，仅为可用性探测）
+/**
+ * 通过写入再删除一个临时键，判断指定的 Web Storage 是否可写。
+ * @param {string} type window 上的存储属性名；调用处固定传 "localStorage" 或 "sessionStorage"。
+ * @returns {boolean} 写入并删除都成功返回 true；任一访问/写入/删除抛异常（隐私模式、禁用存储、配额等）
+ *                    返回 false，由调用方的 yesNo/set 显示“不可用”。
+ * 副作用：读取 window[type] 取得 Storage，setItem("__device_test__", "1") 后 removeItem 同一键；
+ *         不写 Cookie、不把测试值发送到网络，也不创建 IndexedDB。若这里写入失败，不会执行删除。
+ * 注意：这是临时探测；如果键 __device_test__ 原先已有值，会被 "1" 覆盖后删除，不会恢复旧值。
+ * 只有成功返回 true 才表示该存储当前可写；浏览器禁用第三方/隐私上下文时可能直接抛 SecurityError。
+ */
 function testStorage(type){
 
     try{
@@ -1052,6 +1213,8 @@ set(
 // User Agent
 // ============================
 
+// 区块：UA 原样展示（直接用 textContent 写 #userAgent，不经过 set，也不加状态类；按纯文本显示，
+// 不用 innerHTML 解析浏览器标识串。该串可用于粗略识别浏览器/系统，本页只展示、不持久化或上传）。
 document.getElementById(
     "userAgent"
 ).textContent =
@@ -1062,14 +1225,28 @@ document.getElementById(
 // 电池
 // ============================
 
+// 区块：电池详细读数（只有前面特性探测 batteryAPI 为真才发起；navigator.getBattery() 返回 Promise，
+// 是浏览器可读的电量对象而非数值；通常不弹授权框，但受浏览器支持、安全上下文/权限策略影响，主要见于 Chromium 系）。
+// 成功后再把同一单元格 #batteryAPI 从“可用”改成实际百分比和充放电状态；失败保留支持结论并改提示。
 if(
     batteryAPI
 ){
 
     navigator.getBattery()
     .then(
+        // Promise 成功回调（匿名箭头）：参数 battery 是 BatteryManager 对象；立即在本地声明并调用
+        // updateBattery() 显示一次，再注册 chargingchange/levelchange 两个事件。无返回值，不写存储。
         battery => {
 
+            // 区块：电池状态渲染回调（updateBattery；读取外层 battery，无参数、无返回值）
+            /**
+             * 把当前 BatteryManager 的电量百分比与充放电状态写入 #batteryAPI 单元格。
+             * 无参数，无返回值（undefined）。
+             * 数据：battery.level 是 0~1 小数，Math.round(level*100) 取整百分数；battery.charging
+             *   为真追加“⚡ 充电中”，否则追加“🔋 放电中”；这里只读 level 和 charging，不读温度/电压等。
+             * 副作用：调用 set("batteryAPI", text, "ok")，用绿色显示文本并覆盖此前的“可用”或提示文案；
+             *   不写存储、不发请求、不改变电池状态。该函数同时作为下面两个电池事件的命名回调。
+             */
             function updateBattery(){
 
                 let text =
@@ -1120,6 +1297,8 @@ if(
         }
     )
     .catch(
+        // Promise 失败回调（无参数箭头）：getBattery() 被拒绝或读取过程异常时只把 #batteryAPI 改成
+        // 橙色“支持但无法读取”；不重新抛出、不影响其他卡片，也不做重试。
         () => {
 
             set(
@@ -1140,6 +1319,8 @@ if(
 
 window.addEventListener(
     "online",
+    // online 事件匿名回调（无参数、无返回值）：浏览器报告网络上线时把 #online 改成绿色“在线”。
+    // 不探测实际公网可达性，只响应事件，不写存储；在线状态初始值已在脚本前部读取 navigator.onLine。
     () => {
 
         set(
@@ -1154,6 +1335,8 @@ window.addEventListener(
 
 window.addEventListener(
     "offline",
+    // offline 事件匿名回调（无参数、无返回值）：浏览器报告网络断开时把 #online 改成红色“离线”；
+    // 同样只是浏览器事件提示，不断言公网站点一定不可访问，也不发起请求验证。
     () => {
 
         set(
@@ -1176,6 +1359,9 @@ if(
 
     screen.orientation.addEventListener(
         "change",
+        // 屏幕方向 change 事件的匿名回调（无参数、无返回值）：重新读取 screen.orientation.type
+        // （如 portrait-primary/landscape-primary）并用 set 写 #orientation；不改变 DPR/窗口尺寸卡片，
+        // 不写存储。仅在 screen.orientation 存在时注册，不会在旧浏览器上直接访问缺失对象。
         () => {
 
             set(

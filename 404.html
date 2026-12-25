@@ -2,6 +2,14 @@
 <html lang="zh-CN">
 <!-- 文件：404.html —— 自定义 404 页（2026-12-23 重构版）
      路径全部用绝对路径，保证任意深度的 404 地址都能正确返回。 -->
+<!-- 新手导读：这是给「地址写错 / 页面搬走」准备的独立中文 404 兜底页，不是首页，也不是 error.html 的红字特效页。
+  它故意不加载 gate.js、main.js、Firebase 等脚本：只同步加载 /site-config.js 来恢复主题与站点模式，
+  再加载共享样式、下面的路径回显小脚本和末尾 defer 的 /site-shell.js（补顶栏导航、主题按钮、页脚、公告栏）。
+  所有资源、按钮和返回链接都用以 / 开头的绝对路径（例如 /games.html、/hardware-lab/），不能改成相对路径：
+  自定义 404 会显示在任意深度的未知地址下，相对路径会按那个目录解析，导致样式/图片失效。
+  数据来源：页面正文静态写死；只有 #lostPath 的地址来自浏览器当前 location（pathname + search），由内联脚本写入。
+  修改提醒：meta robots=noindex,follow 让搜索不收录此页但继续跟链接；改引用资源后递增 ?v= 并更新 sw.js 的
+  CACHE_NAME。不要改 href、文案、标签属性，也不要在内联脚本的注释中写 script 结束标签的字面量。 -->
 <head>
 <meta charset="UTF-8">
 <script src="/site-config.js?v=3"></script>
@@ -17,7 +25,9 @@
 </head>
 
 <body class="mm-page mm-404-page">
+<!-- 区块：返回主站入口（.mm-back-home）—— 绝对链接到 /；site-shell.js 加载后把它收进顶栏。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 区块：404 主内容（main#main.mm-main 内的 .mm-404）—— 静态大数字、说明、三个站内/下载出口，以及被内联脚本写入的 #lostPath。 -->
 <main id="main" class="mm-main">
   <section class="mm-404">
     <div class="mm-container mm-404-inner">
@@ -30,17 +40,24 @@
         <a class="mm-btn mm-btn--ghost" href="/hardware-lab/">硬件测试</a>
         <a class="mm-btn mm-btn--ghost" href="/games/td/maomao-td-latest.apk">📥 下载《共鸣之塔》</a>
       </div>
+      <!-- 区块：丢失地址回显（code#lostPath）—— 初始只显示字符「—」；紧随其后的内联脚本用 textContent 填入当前路径与查询串。 -->
       <p class="mm-small mm-muted">地址：<code id="lostPath">—</code></p>
     </div>
   </section>
 </main>
 <script>
+  /* 区块：丢失路径回显（内联脚本，绑定 DOM id="lostPath"）—— 仅用于向访客展示当前访问的地址，方便反馈。
+     这是一个 IIFE（立即调用函数表达式）：浏览器解析到此处就立即执行一次，函数作用域内的变量不会污染全局。
+     数据只读自浏览器 location.pathname + location.search（路径与 ?查询串，不含 #hash）；无网络请求、无返回值。
+     安全：用 textContent 写纯文本，不用 innerHTML，地址里即使带标签也会原样显示为字符，避免 XSS（跨站脚本注入）。
+     防呆：if (el) 保证页面缺少 #lostPath 时静默跳过，不抛异常。 */
   // 把走丢的路径显示出来，方便访客反馈（纯文本写入，防 XSS）
   (function () {
     var el = document.getElementById("lostPath");
     if (el) el.textContent = location.pathname + location.search;
   })();
 </script>
+<!-- 区块：共享外壳脚本（/site-shell.js?v=17，defer）—— 依赖 site-config.js 提供模式/主题，负责生成顶栏导航和页脚；404 内容本身不变。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

@@ -1,7 +1,18 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.9 历史补丁，p 为启动 cwd 下旧单文件 game.html，非当前 src/；UTF-8 整读 s，rep 逐段 assert 恰好 cnt 次后改内存，
+# 两处开局清理保持 cnt=2，全部通过才最后写回。关键替换与副作用：
+# ① 在 v8.8 词缀块前插每日状态/函数：todaySeed 用本地年月日拼数字；buildDailyMods 由 seed 决定当日天气（WEATHER_KEYS 取余）、
+#    关（seed%LEVELS.length）、血量1.00~1.40/金币1.00~1.45/数量偶+20% 的固定修正；dailyDesc 只拼展示，dailyDoneToday 比较
+#    prog.daily；startDaily 先 startLevel(m.lv) 再锁 WX_LOCK、把 m 的修正写入 PACT 并清 elemCache，参数 fromNode 未用；
+# ② levelClear 开头按 isDaily 结算：只在今日未领时按 2+floor(hp/5) 加星核并写 prog.daily，改提示文字；重复通关不再给，非每日无影响；
+# ③ 在 resetDraftTools 后清 isDaily，并按 window.__WX_KEEP 决定是否清 WX_LOCK，cnt=2 保证教学/普通两处都接，避免当日状态残留；
+# ④ 选关地图末尾节点 IIFE 在连线前加入，读今天 seed/mod/打卡状态生成按钮和“今日/已通关”文案，点击 startDaily(true)，只推入 nodes。
+# 日期由设备本地时间决定，只写目标页面的 prog/localStorage，不涉及在线同步或当前仓库。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 用 new 替换全局 s 中恰好 cnt 次的 old，label 是日志，无返回值；计数 AssertionError 时原文件未写。
+    # 每日种子/奖励/清标记/地图入口依赖旧版 WX_LOCK、startLevel 及新局重置，漏点会沿用挑战或重复发奖品。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

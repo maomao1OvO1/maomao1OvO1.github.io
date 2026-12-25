@@ -1,7 +1,20 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.7 历史补丁，目标 p 为启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 先 assert 整段恰好 cnt 次
+# （三处新局入口重置用 cnt=2）再改内存，全部成功才写回。关键替换及原因：
+# ① buffOv 标题/副标题加 buffTitle/buffSub（不改结构），结束界面在 againBtn 前加 retryBtn；
+# ② 在套装块前插 ARCHETYPES 六种计分器、archetypeNow/countTowersOf、rerollLeft=3/banLeft=2、bannedIds/curPicks/banMode 与
+#    resetDraftTools/addDraftTools。流派分只看现有 BUFFS/SET_COUNT/塔数，不直接改战斗；抽卡工具次数属于本局草稿，新局要清空；
+# ③ pickBuffs(n,excludeIds) 的 okCard 同时滤掉本局禁卡与本次排除三张；专属池、通用池及空专属兜底分别处理，漏一处会抽到禁用卡；
+# ④ showBuffChoices 记录 curPicks，卡面显示流派倾向并给三卡点击加禁卡分支（写 bannedIds、扣次数、清模式、重抽）；
+# ⑤ 把原商店入口换成 toolRow 三按钮：换一批将当前三张 id 装 ex 后 showBuffChoices(ex)，禁卡仅切 banMode，商店仍 openShop；
+#    同时改签名透传 excludeIds，签名与调用配套；每过5波在契约前 addDraftTools，两处开局 resetDraftTools，防止跨局继承；
+# ⑥ 旧无尽奖励改为>=50 波 floor(wave/10)，低波 floor(wave/20) 且只给>0，星核只加不扣；retryBtn 按 endless 重开并 hideAll。
+# p_v812 之后会修“仅切禁卡模式时又重抽”的坑；p_v826 再处理从商店返回复用原卡。本文件是历史阶段，不运行。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 用 new 替换全局 s 中唯一匹配 cnt 次的 old，label 定位，无返回值；AssertionError 时尚未写入。
+    # 排除过滤和抽卡工具的每个路径相互关联，漏接某处会重抽、绕过禁卡或把禁用/次数字段带入下一局。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

@@ -1,4 +1,22 @@
 <!DOCTYPE html>
+<!--
+  页面：hardware-lab/tests/screen.html —— 硬件实验室的「屏幕 / 全屏测试」页。
+  用途：1) 显示当前屏幕的 CSS 尺寸、浏览器视口、设备像素比 DPR、理论物理像素与横竖屏方向；
+        2) 用 requestAnimationFrame 在约 3 秒内数帧估算当前平均 FPS，并按 ≥110 / ≥75 / ≥50 分档给出评价；
+        3) 进入/退出全屏，并用 fullscreenchange 事件同步状态文字。页面加载后会自动开始一轮刷新率采样。
+  依赖脚本：/site-config.js?v=3（同步）、/gate.js?v=6（defer）、/site-shell.js?v=17（defer）；检测逻辑全部在本页内联脚本中。
+  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=19，以及本页三段内联样式。
+  主要 DOM id：#screenResolution（CSS 屏幕尺寸）#windowSize（视口）#dpr #physicalResolution（理论物理像素）#orientation（方向）；
+        #fpsBox（大数字帧率）#fpsText（分档评价与进度提示）#refreshTest（重新测试按钮，onclick 调 startFPSTest()）；
+        #fullscreenBox（全屏按钮所在区域）#fullscreenStatus（全屏状态文字）。
+  权限与隐私：屏幕/窗口/DPR/方向都是无需授权的只读属性；帧率只是浏览器 rAF 回调速率，不等于屏幕物理刷新率；
+        全屏 requestFullscreen 需由用户点击按钮（onclick 即用户手势）触发，浏览器可以拒绝，失败会 alert 提示，不使用摄像头/麦克风等权限。
+        所有读数只写入本页 DOM，不联网、不上传、不持久化；主题只读取 localStorage 的 "theme" 键，不发请求，不写存储。
+  修改注意点：屏幕尺寸/DPR 在部分浏览器会被隐私保护取整或固定；方向读取已对缺少 screen.orientation 的旧浏览器做空串回退；
+        全屏只调用标准无前缀 API（旧版 Safari 可能不支持而走 alert）；刷新率阈值在 startFPSTest 内，改动要同步说明；
+        页面底部初始化调用了 updateScreenInfo() 与 startFPSTest()，删掉会让首屏停在占位文字；
+        外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释不能出现 script 结束标签字面量；本次只加中文注释，代码/数值/文案/链接未改。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -18,6 +36,7 @@ content="width=device-width, initial-scale=1.0">
 
 <style>
 
+/* 区块：基础重置与页面骨架 —— 整页居中排版；浅灰底、深色字、padding 20px。 */
 *{
     box-sizing:border-box;
 }
@@ -35,6 +54,8 @@ h1{
     margin:20px 0 25px;
 }
 
+/* 区块：玻璃卡片 .card —— 屏幕信息/刷新率/全屏三个测试区共用；max-width:460px 居中，宽度自适应窄屏（本页无媒体查询）。
+   backdrop-filter 与 -webkit- 前缀让旧 Safari 同样有背景模糊玻璃效果。 */
 .card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
     max-width:460px;
     margin:15px auto;
@@ -44,6 +65,7 @@ h1{
     box-shadow:0 5px 20px #0002;
 }
 
+/* 区块：指标行 .item / .label / .value —— 每个指标由灰色小标签（14px）与加粗大数值（23px）上下排列组成。 */
 .item{
     margin:18px 0;
 }
@@ -59,6 +81,7 @@ h1{
     font-weight:bold;
 }
 
+/* 区块：通用按钮 —— 浅色主题白底紫字、圆角投影；:active 轻微缩放表示按下；开启 cursor:pointer 提示可点击。 */
 button{
     width:90%;
     max-width:350px;
@@ -81,6 +104,11 @@ button:active{
 
 
 
+/* 区块：刷新率结果与「重新测试」按钮 —— #fpsBox 是 35px 粗体大数字（脚本写入「xx.x FPS」或「测试中…」）；
+   #fpsText 是灰色说明（采样提示或分档评价）。
+   注意：下面 #refreshTest 的 margin-top 前面是原文件里单独一行的 body.dark-mode（没有 {），
+   CSS 会把「body.dark-mode」和「#refreshTest{…}」当作后代选择器，也就是这个上边距只在暗色模式下生效（浅色下没有）。
+   这是现有写法，仅记录并原样保留，没有补大括号或重排。 */
 body.dark-mode 
 
 #refreshTest{
@@ -98,6 +126,8 @@ body.dark-mode
 }
 
 
+/* 区块：暗色主题基础层 —— 脚本按 localStorage "theme" 为 dark 时给 body 加 dark-mode 类后生效：
+   页面 #121212、文字 #eee、卡片深紫半透明、标签和 #fpsText 变 #aaa，button:not(.hardware-back) 把除返回按钮外的按钮改成深底浅字。 */
 /* ===== 深色模式 ===== */
 
 body.dark-mode{
@@ -121,6 +151,8 @@ body.dark-mode button:not(.hardware-back){
 }
 
 
+/* 区块：全屏测试区域 #fullscreenBox —— 包住「当前不是全屏」状态和两个全屏按钮的浅色圆角底块，#fullscreenStatus 文字由 updateFullscreen() 更新；
+   暗色模式下底色换为 #292929。 */
 /* ===== 全屏测试区域 ===== */
 
 #fullscreenBox{
@@ -149,6 +181,9 @@ body.dark-mode #fullscreenBox{
 <link rel="stylesheet" href="../hardware.css?v=2">
 <style>
 /* ===== 本页返回按钮 ===== */
+/* 区块：本页返回按钮 —— 在加载共享 ../hardware.css 之后本页特调 body > .hardware-back 的固定右上角定位、层级（z-index:99999 压过其它层）与配色；
+   大量 !important 是为了覆盖共享样式里可能不同的定位/宽度规则。暗色基础配色为紫底白字 + 更深的阴影，active 时缩放到 0.95。
+   注意第三段深色覆盖层随后加载，也是 !important 且选择器优先级相同，会最终把暗色背景/文字覆盖成 #222222/#bb9cff（见下方注释）。 */
 
 body > .hardware-back{
     position:fixed !important;
@@ -192,6 +227,9 @@ body > .hardware-back:active{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
+/* 区块：暗色主题最终覆盖层 —— 第三段 style 最后加载，用 !important 统一覆盖 body、说明/列表/按钮/输入框、.card/.item 的背景、文字和边框色，
+   并给标题与标签上淡紫色。它同样作用于按钮和 .hardware-back：因为与上一段同优先级且更晚，暗色下返回按钮最终背景是 #222222、文字是 #bb9cff；
+   上方 .hardware-back 的 box-shadow 未被覆盖，仍保留。调整暗色外观时请同时核对这三段样式的叠加结果。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -217,6 +255,8 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
+<!-- 区块：资源提示与共享样式 —— preconnect/dns-prefetch 仅提示浏览器提前解析 gstatic、firestore.googleapis.com、ipwho.is 的域名；
+     随后加载全站背景 bg.css、响应式补丁 responsive.css 与统一视觉 site-system.css（另在顶部先加载了 ../hardware.css）。 -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
@@ -228,8 +268,10 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：全站返回链接 —— mm-back-home 指向站点根 "/"，长/短文案随宽度切换（全站样式控制）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：返回硬件大厅按钮 —— 内联 onclick 跳转 ../index.html；复用 .hardware-back 并由上面本页特调样式固定在右上角。 -->
 <button
     class="hardware-back"
     onclick="location.href='../index.html'">
@@ -241,6 +283,9 @@ body.dark-mode .hardware-back{
 <h1>🖥️ 屏幕 / 全屏测试</h1>
 
 
+<!-- 区块：屏幕信息卡片 —— 纯展示；updateScreenInfo() 读取 screen.width/height、window.innerWidth/Height、window.devicePixelRatio、
+     screen.width×DPR / screen.height×DPR（四舍五入）与 screen.orientation.type，分别写入 #screenResolution、#windowSize、#dpr、
+     #physicalResolution、#orientation。窗口 resize 或屏幕方向 change 时也由它刷新。 -->
 <!-- ===== 屏幕信息 ===== -->
 
 <div class="card">
@@ -319,6 +364,9 @@ class="value">
 </div>
 
 
+<!-- 区块：刷新率测试卡片 —— #fpsBox 显示大数字 FPS（进行中显示「测试中…」），#fpsText 显示采样提示/分档评价；
+     #refreshTest 的内联 onclick 调用 startFPSTest() 重新开始 3 秒 rAF 采样（测试进行中会被 fpsRunning 标志拦住不重入）。
+     首次测试由脚本末尾的 startFPSTest() 自动触发。 -->
 <!-- ===== 刷新率 ===== -->
 
 <div class="card">
@@ -341,6 +389,9 @@ onclick="startFPSTest()">
 </div>
 
 
+<!-- 区块：全屏测试卡片 —— #fullscreenBox 包含 #fullscreenStatus 状态文字与两个按钮：
+     「进入全屏」onclick=enterFullscreen()、「退出全屏」onclick=exitFullscreen()。状态由 updateFullscreen() 根据
+     document.fullscreenElement 更新，并监听 document 的 fullscreenchange（含用户按 Esc 退出）保持同步。 -->
 <!-- ===== 全屏 ===== -->
 
 <div class="card">
@@ -369,13 +420,34 @@ onclick="startFPSTest()">
 
 
 
+<!-- 区块：本页内联脚本 —— 位于 body 末尾，执行时上方所有 DOM 已就绪；主题初始化 + 屏幕信息函数 + 刷新率采样 + 全屏控制与事件监听，
+     最后自动调用 updateScreenInfo() 和 startFPSTest()。不发网络请求、不写存储（只读 theme）。 -->
 <script>
 
+/* ============================================================================
+ * 文件：screen.html 的内联脚本（只被本页加载，无对外导出）
+ * 用途：读取屏幕/窗口度量并渲染；用 requestAnimationFrame 估算当前平均 FPS；
+ *   控制浏览器全屏并同步状态；监听 resize、屏幕方向变化与全屏变化自动刷新界面。
+ * 主要函数：updateScreenInfo()  —— 刷新 #screenResolution/#windowSize/#dpr/#physicalResolution/#orientation；
+ *   startFPSTest()（含内部 frame）—— 3 秒数帧计算平均 FPS 并写入 #fpsBox/#fpsText；
+ *   enterFullscreen() / exitFullscreen() / updateFullscreen() —— 进入、退出全屏与更新 #fullscreenStatus；
+ *   updateFullscreen、updateScreenInfo 还以回调形式注册到事件监听上。
+ * 依赖：上述 DOM id、screen.*、window.innerWidth/innerHeight、window.devicePixelRatio、performance.now()、
+ *   requestAnimationFrame、document.documentElement.requestFullscreen、document.exitFullscreen、document.fullscreenElement、
+ *   document.addEventListener("fullscreenchange")、window.addEventListener("resize")、screen.orientation（可选，支持时监听 change）。
+ * 副作用：只改本页 DOM 文本与模块级变量 fpsRunning；全屏请求会真实切换浏览器全屏；失败时 alert 弹窗；
+ *   主题只读取 localStorage "theme"；不联网、不上传、不持久化任何测试数据。
+ * 修改注意点：页面底部初始化调用 updateScreenInfo(); startFPSTest(); 页面加载即自动测一次刷新率；
+ *   刷新率阈值 110/75/50 与采样窗口 3000ms 在 startFPSTest 内；rAF 在后台标签页会被暂停/降频，测出值不代表物理刷新率；
+ *   comment 内不得出现 script 结束标签字面量。
+ * ========================================================================== */
 
 // ============================
 // 深色模式
 // ============================
 
+// 读取全站共享的 localStorage "theme" 键，值为 "dark" 时给 body 加 dark-mode 类，联动上方各段 body.dark-mode 样式；
+// 只读不写，禁用存储时访问 localStorage 可能抛异常且这里没有 try/catch（现状仅记录）。
 if(
     localStorage.getItem("theme")
     === "dark"
@@ -392,8 +464,13 @@ if(
 // 屏幕信息
 // ============================
 
+/**
+ * 读取屏幕与窗口的只读度量并刷新「屏幕信息」卡片的五个字段；除初始化外，窗口 resize 与屏幕方向 change 时也会被调用。
+ * @returns {void} 无参数、无返回；副作用是写 #screenResolution、#windowSize、#dpr、#physicalResolution、#orientation 的 textContent。
+ */
 function updateScreenInfo(){
 
+    // screen.width/height 是整块屏幕的 CSS 像素口径尺寸（devicePixelRatio 为 2 时物理像素是它的两倍）；无需授权，但隐私浏览器可能取整。
     document.getElementById(
         "screenResolution"
     ).textContent =
@@ -402,6 +479,7 @@ function updateScreenInfo(){
         screen.height;
 
 
+    // window.innerWidth/innerHeight 是当前浏览器视口（可视区域）的 CSS 像素尺寸，会随窗口缩放、横竖屏旋转变化，和上面整屏尺寸不同。
     document.getElementById(
         "windowSize"
     ).textContent =
@@ -410,9 +488,12 @@ function updateScreenInfo(){
         window.innerHeight;
 
 
+    // DPR（设备像素比）= 物理像素 / CSS 像素；系统缩放 125% 时可能得到 1.25 这类小数。
     const dpr =
         window.devicePixelRatio;
 
+    // 理论物理像素 = CSS 宽/高 × DPR，再各自 Math.round 取整：乘出来可能是小数，而物理像素是整数。
+    // 「理论」是因为多显示器、系统缩放、浏览器舍入与隐私保护都会让实际呈现与这里的估算有差别。
     document.getElementById(
         "dpr"
     ).textContent =
@@ -426,6 +507,8 @@ function updateScreenInfo(){
         Math.round(screen.height * dpr);
 
 
+    // 方向：较新浏览器才有 screen.orientation 对象，老浏览器没有时用空串避免访问 undefined.type 抛异常。
+    // orientation.type 形如 portrait-primary / landscape-primary 等；这里只按是否包含 portrait / landscape 归成竖屏、横屏，其余显示未知。
     let orientation =
         screen.orientation
         ? screen.orientation.type
@@ -458,6 +541,7 @@ function updateScreenInfo(){
     }
 
 
+    // 写回方向文字（emoji 只作视觉提示）；每次调用都会更新，所以旋转屏幕后能刷新。
     document.getElementById(
         "orientation"
     ).textContent =
@@ -473,13 +557,22 @@ function updateScreenInfo(){
 let fpsRunning = false;
 
 
+/**
+ * 用 requestAnimationFrame 统计约 3 秒内浏览器实际调度的帧数，算出平均帧率写入 #fpsBox，并按阈值在 #fpsText 给出分档评价。
+ * @returns {void} 无返回；副作用是改 #fpsBox/#fpsText 文本与模块级标志 fpsRunning，结束后不再预约新帧。
+ * 注意：这里测的是 rAF 回调速率，只能估算当前页面/浏览器的实际绘制频率；受 VSync、省电、后台降频、系统负载影响，
+ *   不完全等于屏幕的物理刷新率。页面加载时会自动调用一次，之后可由 #refreshTest 按钮重新触发。
+ */
 function startFPSTest(){
 
+    // 防重入：fpsRunning 为 true 表示已有一轮采样在进行，直接 return，避免连点叠加多个 rAF 循环互相抢帧、互相覆盖结果。
+    // 标志在启动时置 true，采样结束时置回 false；正常完成前没有 await 其他错误分支，所以不会中途解锁。
     if(fpsRunning) return;
 
     fpsRunning = true;
 
 
+    // 取两个结果元素的引用（后面每帧不需要再查 DOM）。先把旧结果换成测试中提示，让用户知道采样正在进行。
     const fpsBox =
         document.getElementById(
             "fpsBox"
@@ -498,14 +591,20 @@ function startFPSTest(){
         "正在采样 3 秒";
 
 
+    // frames 计从 start 之后收到的 rAF 回调次数；start 用单调高精度时钟 performance.now() 记起点。
     let frames = 0;
 
     const start =
         performance.now();
 
 
+    /**
+     * rAF 回调：每收到一帧把 frames 加一；从 start 起不足 3000ms 就预约下一帧，否则用「总帧数 / 实际秒数」算平均 FPS、分档并收尾。
+     * @returns {void} 无参数、无返回；不读取 rAF 传入的时间戳，而是每帧再取 performance.now() 统一计时口径。
+     */
     function frame(){
 
+        // 先给这一帧计数，再判断是否已到时长；到点那一帧也计入总帧数，所以实际采样覆盖略多于 3000ms。
         frames++;
 
 
@@ -518,12 +617,15 @@ function startFPSTest(){
             3000
         ){
 
+            // 未满 3 秒继续预约下一帧；rAF 会在浏览器下次重绘前调用 frame。
             requestAnimationFrame(
                 frame
             );
 
         }else{
 
+            // 平均 FPS = 采样到的帧数 ÷ 实际经过秒数（不是固定除以 3）：因为到点检查的是帧回调时刻，
+            // 实际窗口可能比 3 秒多出一帧左右，用真实秒数做分母才能得到回调节奏的真实平均值。
             const seconds =
                 (now - start) / 1000;
 
@@ -537,6 +639,9 @@ function startFPSTest(){
                 " FPS";
 
 
+            // 分档只是按实测 rAF 帧率给的粗略经验评价（阈值 110/75/50）：
+            // ≥110 常见于 120Hz/144Hz 高刷屏；≥75 多为 90Hz 档或有余量；≥50 是 60Hz 屏的典型值；
+            // 低于 50 可能来自 30Hz 节电模式、后台被降频或高负载掉帧，不一定是屏幕本身刷新率低。
             if(fps >= 110){
 
                 fpsText.textContent =
@@ -560,6 +665,7 @@ function startFPSTest(){
             }
 
 
+            // 解除防重入标志，允许用户再点「重新测试刷新率」（新结果会覆盖 #fpsBox 与 #fpsText）。
             fpsRunning = false;
 
         }
@@ -567,6 +673,7 @@ function startFPSTest(){
     }
 
 
+    // 预约第一帧，之后由 frame() 自己续约直到满 3 秒；此时页面刚加载也可能刚开始渲染，结果会受首屏负载影响，可重测。
     requestAnimationFrame(
         frame
     );
@@ -578,15 +685,24 @@ function startFPSTest(){
 // 全屏
 // ============================
 
+/**
+ * 请求把整个文档（document.documentElement）切换为全屏；由「进入全屏」按钮的 onclick 调用，处在用户手势中才会被浏览器允许。
+ * @returns {Promise<void>} 无返回值；请求被浏览器接受并切换后完成。被拒绝、不支持、不在用户手势中或弹出退出提示失败时在 catch 里 alert。
+ * @sideeffect 真实切换全屏并触发 fullscreenchange 事件（updateFullscreen 随之更新 #fullscreenStatus）；失败时弹阻塞式 alert。
+ *   只调用标准无前缀的 requestFullscreen，没有 webkit 前缀回退，iOS Safari 等不支持时只能失败提示。
+ */
 async function enterFullscreen(){
 
     try{
 
+        // await 等全屏切换请求的 Promise；必须先有用户手势（这里是按钮点击），浏览器也可能因权限/策略拒绝。
         await document.documentElement
             .requestFullscreen();
 
     }catch(error){
 
+        // 请求失败（浏览器不允许、设备不支持、没有用户手势、展示全屏退出提示失败等）统一弹 alert 告知，不向上抛；
+        // alert 会阻塞页面，error 的细节没有展示（既有行为）。
         alert(
             "浏览器不允许进入全屏"
         );
@@ -596,8 +712,14 @@ async function enterFullscreen(){
 }
 
 
+/**
+ * 退出全屏：仅当 document.fullscreenElement 为真（当前确实有元素处于全屏）时才调用 document.exitFullscreen()。
+ * @returns {Promise<void>} 处于全屏时等退出请求完成；本来不在全屏则立即结束，什么也不做。
+ * @sideeffect 退出全屏并触发 fullscreenchange 更新状态；此函数没有 try/catch，浏览器拒绝时会产生未处理的 Promise 拒绝（现状，仅记录）。
+ */
 async function exitFullscreen(){
 
+    // document.fullscreenElement：当前全屏的元素，未全屏时为 null。先判断可避免在非全屏状态调用 exitFullscreen 抛异常。
     if(
         document.fullscreenElement
     ){
@@ -609,6 +731,10 @@ async function exitFullscreen(){
 }
 
 
+/**
+ * 根据 document.fullscreenElement 更新全屏状态文字；进入/退出全屏触发的 fullscreenchange 事件与直接检查状态都走这里。
+ * @returns {void} 无参数、无返回；只写 #fullscreenStatus 的 textContent，不改变任何全屏状态本身。
+ */
 function updateFullscreen(){
 
     const status =
@@ -617,6 +743,7 @@ function updateFullscreen(){
         );
 
 
+    // 全屏元素存在 → 绿色全屏文案；为 null/false（未全屏）→ 初始的「当前不是全屏」。用户按 Esc 或系统手势退出同样会走到这里。
     if(
         document.fullscreenElement
     ){
@@ -634,6 +761,7 @@ function updateFullscreen(){
 }
 
 
+// 监听文档级 fullscreenchange：无论通过本页按钮、用户按 Esc、系统返回手势还是浏览器自己退出全屏，都会触发并把回调更新到 #fullscreenStatus。
 document.addEventListener(
     "fullscreenchange",
     updateFullscreen
@@ -644,12 +772,15 @@ document.addEventListener(
 // 屏幕旋转 / 窗口变化
 // ============================
 
+// 监听窗口尺寸变化（缩放窗口、移动端旋转/地址栏收放等）：重新执行 updateScreenInfo 更新视口尺寸、方向和 DPR 等显示。
 window.addEventListener(
     "resize",
     updateScreenInfo
 );
 
 
+// 支持的浏览器（多数移动端与现代桌面浏览器）在屏幕方向改变时会在 screen.orientation 上派发 change；
+// 老浏览器没有 screen.orientation 对象，先用 if 判断存在再监听，避免 TypeError。它与上面的 resize 双保险，重复刷新只重复写同样的文本。
 if(screen.orientation){
 
     screen.orientation.addEventListener(
@@ -664,12 +795,14 @@ if(screen.orientation){
 // 初始化
 // ============================
 
+// 首次渲染屏幕信息（不必等 resize 事件）；然后立即自动开始一轮约 3 秒的刷新率采样，效果等同刚加载就调用 startFPSTest()。
 updateScreenInfo();
 
 startFPSTest();
 
 </script>
 
+<!-- 区块：全站外壳脚本 —— defer 延后到 DOM 解析完成后执行，负责站点级导航/外壳，与本页检测逻辑独立。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

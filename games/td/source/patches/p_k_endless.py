@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v6.0 无尽模式后期平衡：造价随波次递增 + 回血削弱 + 单波怪数封顶（超出转强度）
+# 目标取第一个参数，否则为写死的旧手机端 game.html；仅对旧版单文件字符串生效，不改当前源码。
+# UTF-8 整读后由 sub 逐段精确唯一匹配并写入内存 s，全部成功后写回；任一处缺失/重复就退出且尚未落盘。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 def sub(old, new, tag):
+    # 在当前内存 s 中把唯一片段 old 替换为 new，tag 用于日志定位，无返回值。
+    # 必须恰好命中一次；否则打印并 exit(1)，防止错误改动普通/无尽共用函数或只接入半套平衡。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); print('  [OK]', tag)
 
 # ① 造价斜率随波次递增（4% → 最高 10%）：后期钱有去处，堆塔不再划算
+# 替换旧 towerCost 的固定斜率：每座已建塔的价格斜率随 wave 上升，增幅在 0.060 封顶，保留 Math.round。
+# 返回值是这座塔此刻的购买价，不扣金币；调用方读档重置塔等也受价格公式影响，不能把倍率改成对基价硬编码。
 sub("""function towerCost(elem){
   var base = ELEMS[elem].cost;
   return Math.round(base * (1 + towers.length * 0.040));
@@ -24,6 +30,8 @@ sub("""function towerCost(elem){
 }""", '造价斜率递增')
 
 # ② 回血削弱：每 5 波才回 2 血、血上限每 10 波 +5（上限 50）
+# 在无尽每波收束分支把上限成长从每 5 波 +5/上限 60 改为每 10 波 +5/上限 50，加血从每波改为 wave%5==0。
+# 回血仍只在未满血时发生；如果错改条件的归属，可能影响普通关回血或令无尽仍然无限续命。
 sub("""      /* 无尽模式：基地血量随波次成长（每 5 波 +5，上限 60）并每波回 2 血
          —— 否则后期怪海一起压到终点，一波就能把 20 血掏空 */
       if (endless){
@@ -48,6 +56,9 @@ sub("""      /* 无尽模式：基地血量随波次成长（每 5 波 +5，上�
       }""", '回血削弱')
 
 # ③ 单波怪数封顶：超出部分转成「单只更强」
+# 在 startWave 前新增 MAX_WAVE_MOBS=120、packMul=1、packFactor(list)。packFactor 统计并修改传入列表的各类 n：
+# 按比例向下取整，每类保底 1 只防止 BOSS 丢；返回原总数/压缩后总数给血量乘区，不改全局 packMul。
+# startWave 在产生队列后记录本波 packMul，换行位置决定封顶只对本波生效，不能改成每次都复用第一个快照。
 sub("""var curGroup = null;
 function startWave(){
   spawnQueue = waveComp(wave);""",
@@ -72,10 +83,12 @@ function startWave(){
   packMul = packFactor(spawnQueue);            // 本波：数量封顶 + 血量补偿""", '单波封顶函数')
 
 # ④ 血量补偿生效
+# 在原波次/关卡血量公式末尾乘 (packMul||1)，让数量减少换来单只更硬；锚点是旧公式唯一一行，公式数值未变。
 sub("""  var mul = (1 + (wave - 1) * 0.27 + late * late * 0.026) * lvDiff;""",
 """  var mul = (1 + (wave - 1) * 0.27 + late * late * 0.026) * lvDiff * (packMul || 1);""", '血量补偿生效')
 
 # ⑤ 下一波预告也用封顶后的数量（副本计算，不污染本波 packMul）
+# 紧接 updateWaveInfo 新建 comp 后调用 packFactor(comp)，它只改这个新数组的 n；忽略返回值，不覆盖本波 packMul。
 sub("""  var comp = waveComp(wave + 1), parts = [], isBoss = false;""",
 """  var comp = waveComp(wave + 1), parts = [], isBoss = false;
   packFactor(comp);                            // 仅用于预告显示（在副本上算，不影响本波）""", '预告按封顶显示')

@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v5.7 音效增强：立体声定位 + 每塔/每怪专属音色 + 动态配乐 + UI 音
+# 目标路径取第一个参数，否则用写死的旧手机端 game.html；脚本只写那份单文件，不改当前源码或音频资源。
+# 以 UTF-8 读取，sub 逐段要求旧片段恰好命中一次，先改内存 s，全部通过后覆盖写回；任何写回的拒绝都不改文件。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 def sub(old, new, tag):
+    # 用 new 替换全局内存 s 中唯一的 old，tag 仅作日志，无返回值。
+    # 命中不是一次即打印并 exit(1)，防止接入错函数、重复改签名或漏改配对调用导致 Web Audio 报错。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); print('  [OK]', tag)
 
 # ① tone(): 支持立体声声像 o.pan
+# 不改变原增益包络；o.pan 为真且浏览器支持 StereoPanner 时把原主输出多走一个左右定位节点，
+# 否则照样 g.connect(m)。所有发声仍是 Web Audio 合成，不加载外部音频文件。
 sub("""    var v = o.vol || 0.05;
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(v, t0 + 0.008);
@@ -26,6 +32,7 @@ sub("""    var v = o.vol || 0.05;
     } else g.connect(m);""", 'tone 声像')
 
 # ② noiseSfx(): 第 5 个参数 = 声像
+# 先改签名再接可选 pan；旧调用只传四参时 pan 为 undefined，走原直连输出分支。两处必须都命中才算兼容新音色。
 sub("""function noiseSfx(dur, vol, cut, delay){""",
     """function noiseSfx(dur, vol, cut, delay, pan){""", 'noiseSfx 签名')
 sub("""    var g = AC.createGain(); g.gain.value = vol || 0.08;
@@ -38,6 +45,8 @@ sub("""    var g = AC.createGain(); g.gain.value = vol || 0.08;
     src.start(t0);""", 'noiseSfx 声像')
 
 # ③ 音色表 + 定位工具（插在 SFX 对象定义之前）
+# 插入 panOf（按画布 x 限幅到 -0.85..0.85）、TOWER_VOICE/towerShot（逐塔噪声+扫频音色）、DIE_VOICE/enemyDie
+# （逐怪阵亡音，BOSS 保留旧爆炸尾音，连杀最多抬高 25 档音高）。表是数据，未知塔静音、未知怪回落普通音。
 sub("var SFX = {",
 """/* ===== v5.7 音效增强 ===== */
 /* 屏幕 x → 声像（-0.85 左 ←→ +0.85 右） */
@@ -88,14 +97,18 @@ function enemyDie(type, combo, x){
 var SFX = {""", '音色表 + towerShot/enemyDie')
 
 # ④ 开火：按塔种发声（保留 35% 限流，避免后期爆音）
+# 只替换开火随机门内的调用；保留 35% 概率，towerShot 使用塔的格中心换算左右声像，不再统一 SFX.shoot。
 sub("    if (Math.random() < 0.35) SFX.shoot();",
     "    if (Math.random() < 0.35) towerShot(t.elem, cx(t.c));   // 按塔种发声 + 左右定位", '开火音')
 
 # ⑤ 阵亡：按怪种发声
+# 旧“BOSS 特殊、其它 SFX.kill”分支整体交给 enemyDie；它内部仍保留 BOSS 处理，改错会让 BOSS 双响或漏音。
 sub("  if (e.boss) SFX.bossKill(); else SFX.kill(comboCount);",
     "  enemyDie(e.type, comboCount, e.x);   // 按怪种发声 + 左右定位", '阵亡音')
 
 # ⑥ 动态配乐：后期更快、残血更紧张、BOSS 波加低沉鼓
+# 仍用原有 bgmT 累加与节拍阈值，只把固定 0.62 秒改由波次缩短（最多 0.24 秒）、残血再乘 0.82；
+# 同时保留主音，按波次/boss 条件叠低鼓、残血点缀、连杀节奏音。所有值是历史合成音色，不是文件路径。
 sub("""    bgmT = (bgmT || 0) + dt;
     if (bgmT >= 0.62){
       bgmT = 0;
@@ -116,6 +129,7 @@ sub("""    bgmT = (bgmT || 0) + dt;
     }""", '动态配乐')
 
 # ⑦ UI 音：面板开/关、无尽里程碑
+# 这些替换只加声音或显示提示，未改面板/波次规则；里程碑必须由无尽模式且 10 的倍数条件门控。
 sub("""  sel.innerHTML = html;
   sel._refundShown = false;
   sel.style.display = 'block'; placeMenu(px, py);

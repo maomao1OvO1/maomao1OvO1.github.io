@@ -1,6 +1,32 @@
 <!DOCTYPE html>
+<!-- ============================================================
+     文件头｜星轨 · 引力弹弓（games/orbit.html）
+
+     【玩法】按住飞船往后拖蓄力 → 松手沿反方向发射 → 行星引力让航线弯曲 → 撞进青色目标环。
+       每关有总发射次数 shots；用弹数 ≤ par 得 3 星，par+1 得 2 星，其余 1 星；次数耗尽仍未命中即失败。
+       历史最好星数按关卡保存在浏览器 localStorage，刷新不丢。
+
+     【入口 / 依赖】从 index.html、games.html 的小游戏卡片进入；纯单文件，无需构建。
+       · 共享脚本：/site-config.js?v=3（站点配置）；全站外壳样式 /site-system.css?v=19（.mm-back-home 等）。
+       · 本页不加载任何第三方库、图片、字体或音频；画面全由 Canvas 2D 现画，音效由 Web Audio 合成。
+
+     【DOM 约定（脚本只操作这些 id）】
+       #cv 画布；#lvName 关卡名；#dots 次数圆点；#slowBtn 慢动作开关；#retryBtn 重来；#tip 底部提示；
+       #panel 结算浮层（.show 才显示）；#pTitle / #pStars / #pDesc / #pLeft（重玩本关）/ #pRight（下一关）。
+
+     【数据流】LEVELS（只读关卡表）→ loadLevel(i) 复制到 S.lv → loop() 每帧推进物理并重绘；
+       S.best ←→ localStorage["orbit.best"]（JSON：{关卡下标: 最高星数}）；无网络请求。
+
+     【主要流程】resize 适配 → 指针按在飞船附近起拖生成预测线 → 松手 fire() 扣次数进入飞行 →
+       stepPhysics() 判命中 win() / 撞星 crash() / 出界 miss() → 弹结算或回起点继续 → 按钮重开或下一关。
+
+     【修改注意】只补注释时不要重排/格式化；物理与坐标一律用 0~1 归一化，命中半径 0.035 同时用于判定与绘制，
+       改一个必须评估另一处；改到共享资源的版本参数 ?v= 时要按站点约定同步 sw.js 的 CACHE_NAME。
+     ============================================================ -->
 <html lang="zh-CN">
 <head>
+<!-- 区块：页头与共享资源 —— /site-config.js 站点配置；viewport 锁缩放以适配全屏 Canvas 操作；
+     theme-color 与内联样式构成暗色星空主题；/site-system.css 提供返回按钮等全站外壳样式。 -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -9,6 +35,8 @@
 <title>星轨 · 引力弹弓</title>
 <link rel="icon" href="../icon.png">
 <style>
+/* 区块总览：本页内联 CSS 分为「页面基础与画布、顶部信息条、底部提示、结算浮层」四块，
+   颜色为手写的暗色星空主题（不走全站 CSS 变量）；若改主题色，记得同步脚本里 Canvas 的绘制配色。 */
 /* ══════════════════════════════════════════════════════════════════════
  * 星轨 · 引力弹弓（orbit.html）
  *
@@ -16,12 +44,21 @@
  * 追求：**用最少的发射次数通关**（1 发命中 = 三星）—— 这是个「算清楚再动手」的游戏
  * 特点：纯 Canvas、零图片素材、零依赖、单文件；自带轨迹预测与慢动作
  * ══════════════════════════════════════════════════════════════════════ */
+/* 区块：页面基础与画布 —— 全局 reset / html / body / canvas
+   * 重置盒模型与默认边距，禁用文本选中与移动端点按高亮（快速拖拽瞄准时不会选中文字）。
+   html,body 占满视口且 overflow:hidden，防止拖动时整页滚动或橡皮筋回弹。
+   canvas 铺满 100% 视口；touch-action:none 把触摸手势交给 Pointer Events，
+   否则浏览器会把手势当成滚动/缩放而打断 pointermove。 */
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
 html,body{width:100%;height:100%;overflow:hidden;background:#05060e;color:#e8eefc;
   font-family:-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 
 /* ── 顶部信息条 ─────────────────────────────────────────────── */
+/* 区块：顶部信息条 —— #hud（固定在顶部，padding 里叠加 env(safe-area-inset-top) 避开刘海屏）
+   #hud 本体 pointer-events:none 不挡下方画布的拖拽，只有 .btn 单独设为 auto 可点击。
+   .lv=#lvName（关卡名，loadLevel 写入）、.dots=#dots（次数圆点，drawDots 重绘；.dot.used 为已用变红）、
+   .btn=#slowBtn/#retryBtn（.btn.on 是慢动作开启态高亮）。backdrop-filter 做半透明毛玻璃底。 */
 #hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;
   display:flex;align-items:center;gap:10px;pointer-events:none;font-size:13px;letter-spacing:.3px}
 #hud .tag{background:rgba(20,26,48,.62);border:1px solid rgba(120,150,255,.22);border-radius:10px;
@@ -36,10 +73,17 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #hud .btn.on{color:#7dea e0;color:#7deae0;border-color:rgba(125,234,224,.45)}
 
 /* ── 底部提示 ──────────────────────────────────────────────── */
+/* 区块：底部提示 —— #tip（固定在底部、加 env(safe-area-inset-bottom) 避开手势条）
+   文案由脚本 setTip() 用 textContent 整体写入；pointer-events:none 不挡操作。
+   transition:opacity .3s 是预留的淡入淡出过渡，脚本目前只改文字、不切换透明度。 */
 #tip{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 14px);text-align:center;
   font-size:12.5px;color:#8b9ac4;pointer-events:none;transition:opacity .3s}
 
 /* ── 结算浮层 ──────────────────────────────────────────────── */
+/* 区块：结算浮层 —— #panel / .card
+   默认 display:none 隐藏；showPanel() 给 #panel 加 .show 才变成 flex 全屏居中遮罩（background 为径向渐变暗底），
+   同时盖住 Canvas 拦截指针输入。.stars=#pStars 星串；.row 内 #pLeft 重玩本关、#pRight.primary 下一关或回到第一关。
+   .card 宽度 min(88vw,360px) 兼顾窄屏；backdrop-filter 毛玻璃与圆角阴影是浮层风格。 */
 #panel{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
   background:radial-gradient(circle at 50% 45%,rgba(12,16,34,.72),rgba(4,5,12,.92))}
 #panel.show{display:flex}
@@ -55,12 +99,18 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #panel button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8);border-color:transparent;font-weight:600}
 #panel button:active{transform:scale(.98)}
 </style>
+<!-- 区块：全站外壳样式 —— site-system.css（在 head 末尾加载，层叠在内联样式之后）负责 .mm-back-home 等共享组件。 -->
 <link rel="stylesheet" href="/site-system.css?v=19">
 </head>
 <body>
+<!-- 区块：返回入口与游戏画布 —— 左上是全站共用返回链接 a.mm-back-home（长短文案由 site-system.css 控制）；
+     #cv 是唯一可见的游戏画布，脚本用 getContext("2d") 绘制背景、行星、飞船、轨迹与粒子，页面没有图片元素。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 区块：画布节点 —— #cv：脚本里 const cv / ctx 指向它；resize() 改它的像素宽高，pointer* 监听都挂在它身上。 -->
 <canvas id="cv"></canvas>
 
+<!-- 区块：顶部 HUD —— #lvName（loadLevel 写「第 N 关 · 名称」）、#dots（drawDots 重绘发射次数圆点）、
+     #slowBtn（慢动作开关）、#retryBtn（重来）；事件监听见脚本「界面交互」区。 -->
 <div id="hud">
   <div class="tag lv" id="lvName">第 1 关 · 点火</div>
   <div class="tag dots" id="dots"></div>
@@ -69,8 +119,11 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   <div class="btn" id="retryBtn">重来</div>
 </div>
 
+<!-- 区块：操作提示 —— #tip 初始文案与 loadLevel() 里的 setTip 文案一致；脚本用 textContent 整体替换。 -->
 <div id="tip">按住飞船往后拖，松手发射</div>
 
+<!-- 区块：结算浮层 —— 初始隐藏；showPanel() 填入 #pTitle / #pStars / #pDesc / #pRight 并加 .show；
+     #pLeft 固定「重玩本关」；#pRight 文案随 hasNext 变成「下一关」或「回到第一关」。 -->
 <div id="panel"><div class="card">
   <h2 id="pTitle">通关</h2>
   <div class="stars" id="pStars"></div>
@@ -81,14 +134,32 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   </div>
 </div></div>
 
+<!-- 区块：游戏主脚本 —— 页面唯一的 JS 代码，负责关卡/物理/渲染/输入/音效/界面；依赖上方的 Canvas 与各 DOM id。 -->
 <script>
 'use strict';
+/* 文件头｜星轨 · 引力弹弓 —— 单文件原生 JS（无框架、无打包、无第三方依赖）
+ * 【用途】Canvas 引力弹弓小游戏：拖拽瞄准 → 松手发射 → 行星引力弯曲航线 → 命中目标环，用最少发射次数通关。
+ * 【入口与依赖】由 index.html、games.html 的小游戏卡片链接进入；head 里加载 /site-config.js（站点配置），
+ *   样式加载 /site-system.css（全站外壳）；不引用其它 JS 文件。DOM 依赖：canvas#cv；HUD #lvName/#dots/#slowBtn/#retryBtn；
+ *   提示 #tip；结算浮层 #panel 及 #pTitle/#pStars/#pDesc/#pLeft/#pRight（都在本文件 HTML 中）。
+ * 【数据流】LEVELS 只读关卡表 → loadLevel(i) 深拷贝到 S.lv → 每帧 loop() 用 S 与物理常量推进/绘制；
+ *   最好星数存 localStorage["orbit.best"]（{关卡下标: 星数}），只在刷新纪录时写；无网络请求、无第三方素材。
+ * 【主要流程】① resize 适配、解析 ?lv=N 选关 → ② 指针在飞船附近按下/拖动生成预测虚线 → 松手 fire() 扣次数；
+ *   ③ loop() 以固定步长 1/240s 推进物理 → 命中 win() / 撞星 crash() / 出界 miss()；④ 弹结算或回起点续发；
+ *   ⑤ 按钮：重来、重玩本关、下一关（末关后回第 0 关）、慢动作开关（只改物理推进倍率）。
+ * 【修改注意】只补注释不要重排/格式化；物理坐标一律 0~1 归一化，命中判定 0.035 与绘制目标环半径对应；
+ *   G/SOFT/DT/MAX_PREDICT 是手调手感参数，别单独改一个；改到引用页或共享资源 ?v= 时按站点约定核对 sw.js 的 CACHE_NAME。
+ */
+/* 区块：关卡数据 —— LEVELS 只读关卡模板（每关的名称/次数/满分/起点/目标/行星） */
 /* ══════════════════════════════════════════════════════════════════════
  * 一、关卡数据
  *   坐标全部用 0~1 归一化（左下角为原点感、屏幕 y 向下），换任何屏幕尺寸都不用改数值。
  *   planets：[x, y, 半径, 质量]；质量越大，引力越强、轨道弯得越狠。
  *   par = 满分所需发射次数（1 表示「一发入魂」）。
  * ══════════════════════════════════════════════════════════════════════ */
+/* 数据字典：name=显示用关卡名；shots=本关可用发射次数（用完仍未命中即失败）；par=满分(三星)所需发射次数；
+ * start/target=[x,y] 归一化坐标（x 向右、y 向下）；planets 每项为 [x,y,半径,质量]，半径按画布短边换算、质量越大引力越强。
+ * LEVELS 是只读模板：loadLevel() 会复制其中的数组，因此重开一关永远从原始数值开始，不会沿用上局状态。 */
 const LEVELS = [
   { name:'点火',      shots:3, par:1, start:[.50,.86], target:[.50,.14], planets:[] },
   { name:'第一次转弯', shots:3, par:1, start:[.14,.84], target:[.86,.24], planets:[[.46,.46,.20,1]] },
@@ -107,18 +178,24 @@ const LEVELS = [
   { name:'最后一程',  shots:6, par:3, start:[.05,.05], target:[.95,.95], planets:[[.28,.28,.12,1],[.72,.28,.12,1],[.28,.72,.12,1],[.72,.72,.12,1],[.50,.50,.14,1.6]] }
 ];
 
+/* 区块：全局状态、物理常量、读档与背景星点 */
 /* ══════════════════════════════════════════════════════════════════════
  * 二、全局状态
  * ══════════════════════════════════════════════════════════════════════ */
+/* 画布句柄：cv 是 DOM 元素，ctx 是它的 2D 绘图上下文；W/H 是 CSS 像素逻辑尺寸（px()/py() 的基准），DPR 是设备像素比。 */
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1;
 
+/* 物理常量：G=0.55 手调引力强度（弯得明显又不至于一出手就被吸死）；SOFT=0.012 软化半径防正对球心时除以 0；
+ * DT=1/240 固定步长（结果不受 60/120/144Hz 刷新率影响）；MAX_PREDICT=900 步 = 3.75 秒物理时间（900×DT），限制预测计算量。 */
 const G = 0.55;          // 引力常数（手调过：既有明显的弯曲，又不至于一出手就被吸死）
 const SOFT = 0.012;      // 软化半径：避免正对圆心时加速度炸掉
 const DT = 1 / 240;      // 物理步长（固定步长，慢动作只是少跑几步）
 const MAX_PREDICT = 900; // 预测轨迹最多算多少步
 
+/* 全局可变状态 S：所有函数共享同一对象，避免散落全局变量。phase 三态：aim 瞄准 / fly 飞行中 / over 已结算；
+ * drag 记录 {sx,sy 起点(飞船), x,y 当前指针}；predict 是预测折线；history 每项是一条轨迹点的数组；t 是动画累计秒数。 */
 const S = {
   idx: 0,                 // 当前关卡下标
   lv: null,               // 当前关卡对象
@@ -134,17 +211,27 @@ const S = {
   t: 0,
   best: {}                // {关卡下标: 星数}
 };
+/* 读档：localStorage 键 "orbit.best" 存 {关卡下标: 最高星数} 的 JSON；无存档时用 "{}" 兜底。
+ * 用 try/catch 包住：存档损坏（JSON.parse 抛错）或隐私模式禁用存储（getItem 抛错）时回到空对象，绝不让读档阻挡开玩。 */
 try { S.best = JSON.parse(localStorage.getItem('orbit.best') || '{}') || {}; } catch (e) { S.best = {}; }
 
 /* 背景星点：一次生成，永久复用（省电、也不闪） */
+/* 150 颗：视觉密度与性能的折中。只在加载时随机一次位置/半径/亮度/闪烁相位 p，之后每帧复用，不重复生成随机数。 */
 const STARS = [];
 for (let i = 0; i < 150; i++) {
   STARS.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.3 + .2, a: Math.random() * .5 + .18, p: Math.random() * 6.28 });
 }
 
+/* 区块：物理 —— accel / predictPath / dist（纯函数风格，只读关卡与参数） */
 /* ══════════════════════════════════════════════════════════════════════
  * 三、物理
  * ══════════════════════════════════════════════════════════════════════ */
+/**
+ * 计算某点所有行星引力的合力加速度（a = G·质量 / 距离²，方向指向行星中心）。
+ * @param {number} x 归一化横坐标；@param {number} y 归一化纵坐标（y 向下）。
+ * @returns {{ax:number, ay:number, crash:boolean}} 加速度的 x/y 分量之和；crash 表示该点已进入任一行星半径。
+ * 无副作用（只读 S.lv.planets 与 G、SOFT）。d2 加 SOFT² 防止正对球心时除以 0 产生无穷大加速度。
+ */
 function accel(x, y) {
   let ax = 0, ay = 0, crash = false;
   for (const p of S.lv.planets) {
@@ -160,6 +247,12 @@ function accel(x, y) {
 }
 
 /** 用同一套物理往前推演，得到预测轨迹（不改变真实状态） */
+/** 用与真实飞行同一套 accel/DT 往前预演，仅供虚线预测，绝不改 S。
+ * @param {number} x 起点横坐标；@param {number} y 起点纵坐标；@param {number} vx 初速度 x；@param {number} vy 初速度 y；
+ * @param {number} steps 最多推演的物理步数（调用方传 MAX_PREDICT=900）。
+ * @returns {Array<[number,number]>} 预测折线点（每 6 步采样 1 点）；撞星、飞出 ±0.3 缓冲或距目标 <0.035 时提前截断。
+ * 无副作用。每 6 步采样只为减少 Canvas 线段数；预测截断边界 0.3 比真实出界 1.45 窄，线不会画到画面外太远。
+ */
 function predictPath(x, y, vx, vy, steps) {
   const pts = [];
   let cx = x, cy = y, cvx = vx, cvy = vy;
@@ -176,11 +269,19 @@ function predictPath(x, y, vx, vy, steps) {
   return pts;
 }
 
+/** 求两点欧氏距离。@param {number} x1、y1、x2、y2 为归一化坐标；@returns {number}；无副作用。 */
 function dist(x1, y1, x2, y2) { const dx = x1 - x2, dy = y1 - y2; return Math.sqrt(dx * dx + dy * dy); }
 
+/* 区块：关卡流程 —— 载入/重置/发射/物理步/通关/失误/坠毁 */
 /* ══════════════════════════════════════════════════════════════════════
  * 四、关卡流程
  * ══════════════════════════════════════════════════════════════════════ */
+/**
+ * 从 LEVELS 载入第 i 关并重置本局（历史轨迹、粒子、结算浮层一并处理）。
+ * @param {number} i 关卡下标（0 基）；调用方负责保证在 0..LEVELS.length-1 内。
+ * @returns 无。副作用：深拷贝关卡数组到 S.lv（原始 LEVELS 不被改），S.shotsLeft 恢复满额，清空 S.history/S.particles，
+ * resetShip()，写 #lvName，drawDots()/hidePanel()/setTip()。保留 S.best（历史星数）与 S.slow（慢动作开关）。
+ */
 function loadLevel(i) {
   S.idx = i;
   const raw = LEVELS[i];
@@ -202,12 +303,24 @@ function loadLevel(i) {
   setTip('按住飞船往后拖，松手发射');
 }
 
+/**
+ * 把飞船放回本关起点并清空瞄准输入（打空后准备下一发时调用）。
+ * @param 无；@returns 无。副作用：覆盖 S.ship（速度归零）、清空 S.trail/S.predict/S.drag、phase 设回 "aim"；
+ * 不清 S.history，之前射过的轨迹仍由 drawTrails() 淡淡显示。
+ */
 function resetShip() {
   S.ship = { x: S.lv.start[0], y: S.lv.start[1], vx: 0, vy: 0 };
   S.trail = []; S.predict = []; S.drag = null;
   S.phase = 'aim';
 }
 
+/**
+ * 松手发射：把拖拽位移换算成初速度并进入飞行（由 pointerup 在 aim 阶段调用）。
+ * @param 无（读取 S.drag）；@returns 无。
+ * 方向取拖拽的反方向 (sx - x, sy - y)；POWER=1.55 把归一化拖距放大成速度；MAXV=1.15 封顶防止一出手就飞出画面。
+ * 副作用：写 S.ship.vx/vy、新建 S.trail 并压入 S.history、S.shotsLeft 减 1、phase 设为 "fly"、清 S.drag/S.predict、
+ * drawDots()/beep()/setTip()。无拖拽或速度 <0.06 视为误触：清空拖拽与预测并返回，不扣次数。
+ */
 function fire() {
   const d = S.drag;
   if (!d) return;
@@ -230,6 +343,12 @@ function fire() {
   setTip('飞行中… 松手前那条虚线就是预测轨迹');
 }
 
+/**
+ * 推进一个物理步（DT 秒）；仅 phase==="fly" 时有动作，由 loop() 每帧调用多次。
+ * @param 无；@returns 无（通过调用 win/crash/miss 间接改变状态）。
+ * 顺序：先用当前位置算 accel → 若撞星立即 crash() 返回 → 否则用欧拉法更新速度、再更新位置 → S.trail 追加一点。
+ * 判定：与目标距离 <0.035 即 win()；位置超出 [-0.45,1.45] 即 miss()。副作用：改 S.ship/S.trail，可能触发结算。
+ */
 function stepPhysics() {
   if (S.phase !== 'fly') return;
   const a = accel(S.ship.x, S.ship.y);
@@ -246,6 +365,13 @@ function stepPhysics() {
   if (S.ship.x < -0.45 || S.ship.x > 1.45 || S.ship.y < -0.45 || S.ship.y > 1.45) return miss();
 }
 
+/**
+ * 命中目标后的通关结算：评星、更新最好成绩、弹面板并播放音效。@param 无；@returns 无。
+ * 用弹数 used = 本关总次数 - 剩余次数；used ≤ par → 3 星；used ≤ par+1 → 2 星；其余 → 1 星（最后一发命中仍算通关）。
+ * 副作用：phase="over"；burst() 撒 34 颗粒子；只在刷新纪录时写 localStorage["orbit.best"]（try/catch 忽略存储异常）；
+ * chord() 发声；showPanel() 写 #pTitle/#pStars/#pDesc/#pRight 并显示（hasNext = 不是最后一关）。
+ * 若本次星数低于历史最好，星串仍显示本次实得星数并在说明里附“历史最好”（既有文案逻辑）。
+ */
 function win() {
   S.phase = 'over';
   burst(S.lv.target[0], S.lv.target[1], '#7deae0', 34);
@@ -260,6 +386,12 @@ function win() {
     S.idx + 1 < LEVELS.length);
 }
 
+/**
+ * 飞船飞出边界仍未进目标时的处理。@param 无；@returns 无。
+ * 副作用：phase 置 "aim"；S.shotsLeft<=0 → chord(false) 并弹出 hasNext=false 的「燃料用尽」面板；
+ * 否则响低音 beep(180,0.16)、setTip 写剩余次数，再 resetShip() 回起点准备下一发（保留历史轨迹）。
+ * 注意：失败时 phase 不设为 "over"，靠全屏 #panel 遮挡画布阻止继续发射（既有实现）。
+ */
 function miss() {
   S.phase = 'aim';
   if (S.shotsLeft <= 0) {
@@ -272,6 +404,11 @@ function miss() {
   }
 }
 
+/**
+ * 飞船撞上行星球体时的处理（由 stepPhysics() 在 accel().crash 为真时调用）。@param 无；@returns 无。
+ * 副作用：在碰撞点 burst() 撒 22 颗红粒子、phase="aim"、播放 110Hz 锯齿低音；
+ * 还有次数则写 #tip 并 resetShip() 回起点；次数用完则 showPanel("坠毁", …, false) 显示失败结算。
+ */
 function crash() {
   burst(S.ship.x, S.ship.y, '#fb7185', 22);
   S.phase = 'aim';
@@ -284,12 +421,17 @@ function crash() {
   }
 }
 
+/* 区块：渲染 —— Canvas 2D 逐层绘制背景、行星、目标、轨迹、飞船与粒子 */
 /* ══════════════════════════════════════════════════════════════════════
  * 五、渲染
  * ══════════════════════════════════════════════════════════════════════ */
+/** 归一化横坐标 → 画布 CSS 像素（乘逻辑宽 W）。@param {number} v 0~1；@returns {number}；无副作用。 */
 function px(v) { return v * W; }
+/** 归一化纵坐标 → 画布 CSS 像素（乘逻辑高 H；y 向下）。@param {number} v 0~1；@returns {number}；无副作用。 */
 function py(v) { return v * H; }
 
+/** 绘制背景：暗色渐变夜空 + STARS 的缓闪星点（每颗以相位 s.p 和全局时间 S.t 做正弦闪烁）。
+ * @param 无；@returns 无。副作用：写 ctx.fillStyle/globalAlpha（末尾恢复为 1）并画弧线；不改变游戏状态。 */
 function drawBackground() {
   const g = ctx.createLinearGradient(0, 0, W * .4, H);
   g.addColorStop(0, '#070b1c'); g.addColorStop(.55, '#05060e'); g.addColorStop(1, '#0a0714');
@@ -303,6 +445,9 @@ function drawBackground() {
   ctx.globalAlpha = 1;
 }
 
+/** 绘制当前关卡全部行星：先画大范围紫色光晕渐变，再画径向渐变的球体（高光在左上）。
+ * @param 无；@returns 无。副作用：只写 ctx 绘制状态。球半径 rr = Math.min(W,H)*p[2]（归一化半径乘画布短边），光晕半径是 rr*2.6。
+ * 注：函数第一行算出的 const r 后面并未使用（实际用的是下一行的 rr），属历史遗留计算，原样保留不改。 */
 function drawPlanets() {
   for (const p of S.lv.planets) {
     const x = px(p[0]), y = py(p[1]), r = px(p[2]) * (W / H > 1 ? H / W : 1) * (H / W < 1 ? W / H : 1);
@@ -321,6 +466,8 @@ function drawPlanets() {
   }
 }
 
+/** 绘制目标环：2.1 倍半径的装饰外环 + 实线内圈 + 半透明填充，整体以 S.t 做脉动缩放。
+ * @param 无；@returns 无。副作用：只写 ctx 状态。基准半径 rr = Math.min(W,H)*0.035，与 stepPhysics() 的命中半径 0.035 对应。 */
 function drawTarget() {
   const x = px(S.lv.target[0]), y = py(S.lv.target[1]);
   const rr = Math.min(W, H) * 0.035;
@@ -333,8 +480,12 @@ function drawTarget() {
   ctx.beginPath(); ctx.arc(x, y, rr * pulse, 0, 6.283); ctx.fill();
 }
 
+/** 绘制三类轨迹（层次由下到上）：历史每一发的淡色折线 → 当前这一发的渐亮轨迹 → 瞄准预测虚线。
+ * @param 无；@returns 无。副作用：写 ctx.strokeStyle/lineWidth/lineDash（预测段用 save/restore 恢复）；不改变 S 数值。 */
 function drawTrails() {
   // 历史轨迹（已经打过的每一发都留着，像一张不断添线的轨道图）
+/* 匿名回调（每发历史轨迹调用一次）：tr 是坐标数组（i 只是下标、此处未用）；
+ * 跳过 tr === S.trail 的当前轨迹（它由下一段单独高亮绘制），其余用最低透明度描线，避免抢走当前画面的注意力。 */
   S.history.forEach(function (tr, i) {
     if (tr === S.trail) return;
     ctx.strokeStyle = 'rgba(120,150,255,.18)'; ctx.lineWidth = 1.2;
@@ -372,6 +523,8 @@ function drawTrails() {
   }
 }
 
+/** 绘制飞船：瞄准阶段是圆点加脉动提示圈（提示可拖拽），飞行阶段是朝速度方向的箭头；
+ * 有拖拽时再画一条从飞船到指针的黄色牵引线。@param 无；@returns 无。副作用：写 ctx 状态并 save/restore；只读 S。 */
 function drawShip() {
   const x = px(S.ship.x), y = py(S.ship.y);
   // 光晕
@@ -402,6 +555,8 @@ function drawShip() {
   }
 }
 
+/** 绘制所有粒子：用剩余寿命比例 life/max 作为透明度，让它们逐渐淡出。
+ * @param 无；@returns 无。副作用：遍历 S.particles 写 ctx.globalAlpha（末尾恢复为 1）。 */
 function drawParticles() {
   for (const p of S.particles) {
     ctx.globalAlpha = Math.max(0, p.life / p.max);
@@ -411,6 +566,12 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
+/**
+ * 在指定归一化坐标生成 n 个随机方向、随机速度的粒子（通关/撞毁的爆炸效果）。
+ * @param {number} x 归一化横坐标；@param {number} y 归一化纵坐标；@param {string} color CSS 颜色值；@param {number} n 粒子数量。
+ * @returns 无。副作用：向 S.particles 追加 {x,y,vx,vy,r,life,max,c}，之后由 loop() 更新与回收。
+ * 速度 0.06~0.40 归一化单位/秒、半径 0.8~3.2px，只影响视觉，不参与物理判定。
+ */
 function burst(x, y, color, n) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 6.283, sp = Math.random() * .34 + .06;
@@ -419,10 +580,19 @@ function burst(x, y, color, n) {
   }
 }
 
+/* 区块：主循环 —— requestAnimationFrame 驱动的逐帧更新与绘制 */
 /* ══════════════════════════════════════════════════════════════════════
  * 六、主循环
  * ══════════════════════════════════════════════════════════════════════ */
 let last = 0;
+/**
+ * 动画主循环（由 requestAnimationFrame 每帧调用，结尾再预约下一帧）。
+ * @param {number} ts 浏览器传入的帧时间戳（毫秒）；@returns 无。
+ * 每帧：① dt=(ts-last)/1000，封顶 0.05s 防止切后台回来一步跳太远；② 累加 S.t；
+ * ③ 飞行中用固定步长 DT 推进物理（S.slow 时倍率 0.22，帧内最多 40 步，每步后若已结束立即 break）；
+ * ④ 更新粒子（重力 0.12、寿命每秒减 0.9，寿命尽则移除）；⑤ 清屏并按背景→行星→目标→轨迹→飞船→粒子的顺序重绘。
+ * 副作用：改 S.t/last、飞船/粒子状态；每帧写 Canvas。先物理后绘制保证画面反映当前状态。
+ */
 function loop(ts) {
   const dt = Math.min(0.05, (ts - last) / 1000 || 0);
   last = ts;
@@ -452,14 +622,20 @@ function loop(ts) {
   requestAnimationFrame(loop);
 }
 
+/* 区块：输入 —— 指针按下/移动/抬起/取消（Pointer Events 统一触摸、触控笔与鼠标） */
 /* ══════════════════════════════════════════════════════════════════════
  * 七、输入（触摸 + 鼠标统一走 Pointer 事件）
  * ══════════════════════════════════════════════════════════════════════ */
+/** 把指针事件的视口坐标转换为 0~1 归一化世界坐标（相对 canvas 外接矩形，x 向右 y 向下）。
+ * @param {PointerEvent} e 含 clientX/clientY 的指针事件；@returns {{x:number, y:number}} 归一化坐标；无副作用。 */
 function toWorld(e) {
   const r = cv.getBoundingClientRect();
   return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
 }
 
+/* pointerdown 事件回调：仅 phase==="aim" 且按点距飞船 ≤0.16（归一化半径，放大触摸热区）时才起拖。
+ * 副作用：写 S.drag={sx:飞船x, sy:飞船y, x:按下x, y:按下y}；setPointerCapture(e.pointerId) 让手指移出画布仍收到事件；
+ * setTip() 更新提示。超过 0.16 的点击视为误触直接忽略。 */
 cv.addEventListener('pointerdown', function (e) {
   if (S.phase !== 'aim') return;
   const w = toWorld(e);
@@ -470,6 +646,8 @@ cv.addEventListener('pointerdown', function (e) {
   setTip('拖得越远，初速度越大');
 });
 
+/* pointermove 事件回调：拖拽中且仍在瞄准阶段时实时更新 S.drag.x/y，并用与 fire() 相同的 POWER/MAXV 公式
+ * （POWER=1.55、MAXV=1.15）算出候选初速度，交给 predictPath() 生成 S.predict 虚线。不扣次数、不移动飞船。 */
 cv.addEventListener('pointermove', function (e) {
   if (!S.drag || S.phase !== 'aim') return;
   const w = toWorld(e);
@@ -481,17 +659,29 @@ cv.addEventListener('pointermove', function (e) {
   S.predict = predictPath(S.ship.x, S.ship.y, vx, vy, MAX_PREDICT);
 });
 
+/* pointerup 事件回调：只要还在瞄准阶段就调用 fire()；是否真的发射由 fire() 按拖拽速度是否 ≥0.06 判定。 */
 cv.addEventListener('pointerup', function () { if (S.phase === 'aim') fire(); });
+/* pointercancel 事件回调：浏览器取消指针（系统手势、来电等）时清空拖拽与预测线，不发射、不扣次数。 */
 cv.addEventListener('pointercancel', function () { S.drag = null; S.predict = []; });
 
+/* 区块：音效 —— Web Audio API 现场合成提示音，不使用任何音频文件 */
 /* ══════════════════════════════════════════════════════════════════════
  * 八、音效（Web Audio 现场合成，零素材）
  * ══════════════════════════════════════════════════════════════════════ */
 let AC = null;
+/** 懒创建并缓存 Web Audio 的 AudioContext（存在闭包变量 AC 中，全页复用一个）。
+ * @param 无；@returns {AudioContext|null} 支持且创建成功时返回实例，否则 null。
+ * 副作用：首次成功创建后给 AC 赋值；AudioContext 需在用户手势后创建/启动，因此不在页面加载时初始化。 */
 function actx() {
   if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } }
   return AC;
 }
+/**
+ * 用振荡器（OscillatorNode）+ 增益包络现场合成一声提示音，不加载任何音频文件。
+ * @param {number} freq 频率（Hz）；@param {number} dur 持续时间（秒）；@param {string} type 波形（sine/triangle/sawtooth，缺省按 sine）。
+ * @returns 无。副作用：创建并连接音频节点、start()/stop()；增益从 0.0001 指数升到 0.14 再指数降到 0.0001，防止起止爆音。
+ * 拿不到 AudioContext（actx() 返回 null）时静默返回。
+ */
 function beep(freq, dur, type) {
   const a = actx(); if (!a) return;
   const o = a.createOscillator(), g = a.createGain();
@@ -501,21 +691,38 @@ function beep(freq, dur, type) {
   g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
   o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + dur + 0.02);
 }
+/**
+ * 用一串错开时间的 beep() 拼成结束和弦。
+ * @param {boolean} good true=通关上行三音 [523.25, 659.25, 783.99]（C5-E5-G5）；false=失败两音 [392, 311.13]。
+ * @returns 无。副作用：用 setTimeout 每隔 90ms 触发一声 0.22 秒的正弦音。
+ */
 function chord(good) {
   const notes = good ? [523.25, 659.25, 783.99] : [392, 311.13];
+/* 匿名回调（遍历音符数组）：f 是频率、i 是下标；为第 i 个音预约 i*90ms 后的 0.22s 正弦 beep()（内含 setTimeout 匿名回调）。 */
   notes.forEach(function (f, i) { setTimeout(function () { beep(f, 0.22, 'sine'); }, i * 90); });
 }
 
+/* 区块：界面交互 —— HUD 圆点、提示、结算浮层等 DOM 操作，以及按钮的点击事件 */
 /* ══════════════════════════════════════════════════════════════════════
  * 九、界面交互
  * ══════════════════════════════════════════════════════════════════════ */
+/** 重绘 HUD 的发射次数圆点。@param 无（读 S.lv.shots 与 S.shotsLeft）；@returns 无。
+ * 副作用：把 #dots 的 innerHTML 设为 shots 个 .dot，已用掉的（前 shots - shotsLeft 个）加 .used 变红；
+ * innerHTML 只拼自产常量字符串，不含用户输入（不涉及 XSS）。 */
 function drawDots() {
   const box = document.getElementById('dots');
   let h = '';
   for (let i = 0; i < S.lv.shots; i++) h += '<i class="dot' + (i < S.lv.shots - S.shotsLeft ? ' used' : '') + '"></i>';
   box.innerHTML = h;
 }
+/** 写底部操作提示。@param {string} t 提示文本；@returns 无；副作用：改 #tip 的 textContent（纯文本，不解析 HTML）。 */
 function setTip(t) { document.getElementById('tip').textContent = t; }
+/**
+ * 显示结算浮层并填入结果。
+ * @param {string} title 标题 → #pTitle；@param {string} stars 星串 → #pStars（空串则清空）；
+ * @param {string} desc 说明 → #pDesc；@param {boolean} hasNext 是否还有下一关 → 决定 #pRight 文案「下一关」或「回到第一关」。
+ * @returns 无。副作用：改 4 个元素的 textContent 并给 #panel 加 .show（CSS 切成 flex 全屏遮罩）；按钮点击逻辑不在此函数。
+ */
 function showPanel(title, stars, desc, hasNext) {
   document.getElementById('pTitle').textContent = title;
   const st = document.getElementById('pStars');
@@ -524,35 +731,51 @@ function showPanel(title, stars, desc, hasNext) {
   document.getElementById('pRight').textContent = hasNext ? '下一关' : '回到第一关';
   document.getElementById('panel').classList.add('show');
 }
+/** 隐藏结算浮层。@param 无；@returns 无；副作用：移除 #panel 的 .show 类。 */
 function hidePanel() { document.getElementById('panel').classList.remove('show'); }
 
+/* #retryBtn 点击回调：loadLevel(S.idx) 重开当前关（重置次数与轨迹，不切换关卡）。 */
 document.getElementById('retryBtn').addEventListener('click', function () { loadLevel(S.idx); });
+/* #slowBtn 点击回调：翻转 S.slow，用 this.classList.toggle("on", S.slow) 切换按钮高亮（this 即被点按钮），
+ * 再 setTip() 告知开关状态。只影响 loop() 里物理推进的倍率（慢时 0.22），不暂停画面。 */
 document.getElementById('slowBtn').addEventListener('click', function () {
   S.slow = !S.slow;
   this.classList.toggle('on', S.slow);
   setTip(S.slow ? '慢动作：开（方便看清楚引力怎么掰弯航线）' : '慢动作：关');
 });
+/* #pLeft 点击回调：loadLevel(S.idx) 重玩本关（浮层隐藏、次数恢复）。 */
 document.getElementById('pLeft').addEventListener('click', function () { loadLevel(S.idx); });
+/* #pRight 点击回调：还有下一关就 loadLevel(S.idx + 1)，否则 loadLevel(0) 回到第一关（没有结尾画面）。 */
 document.getElementById('pRight').addEventListener('click', function () {
   if (S.idx + 1 < LEVELS.length) loadLevel(S.idx + 1); else loadLevel(0);
 });
 
+/* 区块：启动 —— DPR 适配、解析 URL 选关、启动 requestAnimationFrame 主循环 */
 /* ══════════════════════════════════════════════════════════════════════
  * 十、启动
  * ══════════════════════════════════════════════════════════════════════ */
+/** 按当前视口与设备像素比（DPR）重设 Canvas 后备像素尺寸与坐标变换。
+ * @param 无；@returns 无。副作用：写 DPR/W/H 与 cv.width/cv.height，并用 ctx.setTransform(DPR,0,0,DPR,0,0) 把绘制坐标统一回 CSS 像素。
+ * W/H 取 clientWidth/clientHeight（不含边框的 CSS 像素）；DPR=min(2, devicePixelRatio||1) 给高分屏封顶 2 倍，
+ * 避免 3x 屏像素量再翻倍拖慢手机。改 width/height 会重置 ctx 状态，所以必须重设 setTransform。 */
 function resize() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
   W = cv.clientWidth; H = cv.clientHeight;
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
+/* 事件监听：窗口尺寸变化（含手机地址栏收起/展开）时立即 resize()，重新量画布尺寸与 DPR。 */
 window.addEventListener('resize', resize);
+/* 事件监听：orientationchange 后部分移动端浏览器的布局要延迟几帧才稳定，所以等 260ms 再 resize()（setTimeout 匿名回调）。 */
 window.addEventListener('orientationchange', function () { setTimeout(resize, 260); });
 resize();
 
 // 选关入口：URL 加 ?lv=3 直接进第 3 关（方便跳关与调试）
+/* 启动：用正则 /lv=(\d+)/ 从地址查询串取 lv 后的纯数字（只认非负整数），找不到或非数字按 0 处理。
+ * parseInt 后经 Math.max(0, …) 与 Math.min(LEVELS.length-1, …) 夹到合法下标，避免 ?lv=999 让 loadLevel() 读到不存在的关卡。 */
 const m = location.search.match(/lv=(\d+)/);
 loadLevel(Math.min(LEVELS.length - 1, Math.max(0, (parseInt(m && m[1], 10) || 0))));
+/* 启动主循环：requestAnimationFrame 在下一帧回调 loop(ts)，之后 loop 在每帧结尾自行预约。 */
 requestAnimationFrame(loop);
 </script>
 </body>

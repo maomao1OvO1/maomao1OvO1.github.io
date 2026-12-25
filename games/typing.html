@@ -13,6 +13,15 @@
       - report.js?v=4：完成后调用 reportScore("typing", 速度) 把成绩上报排行榜。
   视觉特性：
       - 支持深色模式：读取 localStorage 的 theme，为 dark 时给 body 加 dark-mode 类。
+  页面接入与维护补充：
+      · 共享资源：head 加载 site-config.js?v=3、gate.js?v=6，页面尾部加载 site-shell.js?v=17；
+        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=19，成绩依赖 report.js?v=4。
+      · 主要 DOM：目标文字 #text、输入框 textarea#input、结果行 #result；「开始测试」按钮在 onclick 中调用 startTest()。
+      · 数据：目标 words 写死在脚本里，startTime/finished 只在内存中，本页没有最高分或本地成绩记录。
+        完成时 reportScore("typing", speed) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜。
+      · 主要流程：打开即展示 words → 点击「开始测试」清空并计时 → 每次输入检查是否与目标完全一致 → 首次一致时算速度、写 #result 并上报一次。
+      · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改动目标文案、精确匹配规则、最小计时保护或游戏 id "typing"。
+      · 主题：顶部内联脚本读取 localStorage 的 theme 键，值为 dark 时给 body 加 dark-mode，下方样式据此切换深色配色。
 -->
 
 <head>
@@ -30,6 +39,7 @@
 
 <style>
 
+/* 区块：全局基础版式：body 负责居中、无衬线字体与亮色默认外观；卡片、输入框、按钮的响应式与深色覆盖见后续分区。 */
 /* 全局：页面内容居中，使用无衬线字体 */
 body {
 
@@ -39,6 +49,7 @@ body {
 
 }
 
+/* 区块：悬浮返回入口 .back-home：固定在右上角，链接到小游戏大厅；宽度窄于卡片时仍浮在内容之外，不随卡片缩放。 */
 /* ===== 返回小游戏按钮 ===== */
 
 /* 固定在右上角，链接回小游戏大厅 */
@@ -64,6 +75,7 @@ body {
 
 }
 
+/* 区块：打字测试卡片 .game-box：承载 #text、#input、开始按钮与 #result；半透明底加 backdrop-filter（背景模糊滤镜）并保留 -webkit- 前缀兼容。min() 与 border-box 的配套原因见下方原注释。 */
 /* 游戏主体卡片：居中、宽度有上限但能随屏幕收缩、圆角 + 浅灰背景
    ------------------------------------------------------------------
    【2026-10-14 手机端适配】原来写死 width:300px，padding:30px 在默认的
@@ -92,6 +104,7 @@ body {
 
 }
 
+/* 区块：多行输入控件 textarea：宽 90% 随卡片收缩，height 与 padding 给多行输入留出可视区；亮色默认样式，深色由下方覆盖。 */
 /* 输入框：占卡片宽度九成，固定高度并圆角描边，方便多行对照输入 */
 textarea {
 
@@ -105,6 +118,7 @@ textarea {
 
 }
 
+/* 区块：开始按钮 button：只触发 startTest()；圆角、可点击手形和与输入框的间距，无额外页面切换逻辑。 */
 /* 「开始测试」按钮：与输入框留出间距，圆角胶囊样式 */
 button {
 
@@ -120,6 +134,7 @@ button {
 
 }
 
+/* 区块：亮暗主题覆盖：body.dark-mode 由顶部脚本按 localStorage.theme 添加；覆盖页面底色、按钮、卡片（含毛玻璃）与 textarea，背景 #222/#1e1e2a 配浅字以避免亮底刺眼。 */
 /* ===== 深色模式 ===== */
 
 /* 深色模式：整页背景变深、文字变白 */
@@ -170,10 +185,12 @@ body.dark-mode{
 </head>
 
 <body>
+<!-- 区块：全站入口与主题恢复：mm-back-home 是主站返回链接（site-shell.js 会增强）；下面的内联脚本在页面顶部读取 localStorage["theme"]，为 body 加 dark-mode 类，使下方深色样式尽早生效、避免先亮后暗。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
+/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存的键值存储；本段只读 theme 键，值为 "dark" 时给 body 加 dark-mode，无参数和返回值，无副作用之外的业务状态。 */
 // ===== 读取深色模式 =====
 
 // 页面加载即检查本地存储的 theme，若为 dark 就给 body 加 dark-mode 类，实现无闪烁切换深色模式。
@@ -191,6 +208,7 @@ if(localStorage.getItem("theme") === "dark"){
 🎮 返回小游戏
 </a>
 
+<!-- 区块：打字测试卡片 .game-box：标题是静态文案；#text 由脚本用 words 填充；#input 接收输入；「开始测试」按钮在 onclick 中调用 startTest()；#result 显示完成速度，样式均由上方 .game-box 等规则控制。 -->
 <!-- 游戏主体：标题、待打文字、输入框、开始按钮、结果显示 -->
 <div class="game-box">
 
@@ -220,11 +238,19 @@ if(localStorage.getItem("theme") === "dark"){
 
 </div>
 
+<!-- 区块：成绩依赖与打字主脚本：report.js?v=4 提供 reportScore(游戏id, 成绩)，把合法成绩先写入本地待传队列并尝试送到排行榜；紧随其后的内联脚本负责展示题目、计时、判定与一次上报。 -->
 <script src="report.js?v=4"></script>
 
 <script>
 
+/* 脚本：打字测试主逻辑（站长自研）。依赖 reportScore()、#text、#input、#result。
+ * 流程：页面加载展示固定目标 words → startTest() 清空并计时、绑定输入回调 → 值完全等于 words 时计算字符/分钟并上报一次。
+ * 注意：words.length 是 JS 字符串长度（按 UTF-16 码元计，汉字通常算 1，标点也算一个单位，部分生僻字/emoji 可能占 2）；界面单位称为字/分钟。
+ * 修改时不要改题面、精确匹配与上报 id；改完按仓库注释规范同步引用版本和 sw.js 的 CACHE_NAME。
+ */
 // 待打的目标文字（游戏启动即显示给玩家看）
+// words 是整局唯一的目标文本；下面是 JS 字符串字面量，请保留原文案，不要为了格式化拆行或改字。
+// startTime 记录本轮点击开始时的毫秒时间戳（初始 0 表示还没开始）；finished 是完成锁，防止一次完成被多个输入事件重复计分上报，点击开始又会解锁。
 let words = "欢迎来到毛毛的个人网站，这是一个自制小游戏";
 
 // 记录点击「开始测试」时的时间戳，用于计算打字耗时
@@ -236,6 +262,10 @@ document.getElementById("text").textContent = words;
 let finished = false;
 
 // 开始测试：清空输入框、聚焦、记录开始时刻，并挂上实时输入监听
+/**
+ * 开始（或重新开始）一轮打字测试，并安装这一轮的输入判定。
+ * @returns {undefined} 无返回值。副作用：清空 #input 与 #result、置 finished=false、聚焦输入框；记录 startTime=Date.now()（从点击按钮开始计时），并给 oninput 赋新回调、向 compositionend 再注册 check。目标 words 与 #text 不会在此重置。
+ */
 function startTest(){
 
     let input = document.getElementById("input");
@@ -249,12 +279,19 @@ function startTest(){
     // 记录开始时间（毫秒时间戳），作为计时起点
     startTime = Date.now();
 
+/**
+ * startTest() 内部的完成判定闭包：共享外层 input、words、startTime 与 finished。
+ * 无显式参数（作为 compositionend 回调时传入的事件会被忽略）。@returns {undefined}。
+ * 守卫：尚未开始、本次已完成或输入与目标不逐字符相等时直接返回；只有首次完全一致才置 finished=true，写 #result 并调用 reportScore("typing", speed)，所以同一轮最多上报一次。
+ * 计时：至少按 0.001 秒计算，避免立即完成/系统时钟回拨导致除零或负数；速度取整为 floor(words.length / 秒数 * 60) 字符/分钟，包含标点。
+ */
     function check(){
         if(finished || !startTime) return;
         if(input.value !== words) return;      // 与目标完全一致才算完成
         finished = true;
 
         // 用时（秒）；用 Math.max 避免极快/时钟回拨导致 0 或负数
+// 先把毫秒差换算成秒；0.001 秒下限既是防除零保护，也限定了极快完成时的速度上限。最终用 Math.floor 转整数再交给上报接口。
         let time = Math.max((Date.now() - startTime) / 1000, 0.001);
         let speed = Math.floor(words.length / time * 60);
 
@@ -264,6 +301,11 @@ function startTest(){
     }
 
     // 中文输入法组合期间不判完成（拼音上屏过程中的中间态会触发 input）
+/**
+ * 输入框的 input 事件处理器（赋值给 oninput，捕获外层 input 与 check）。
+ * @param {InputEvent} e 浏览器传入的输入事件；e.isComposing 为真表示输入法仍在组合拼音/候选字等中间状态。
+ * @returns {undefined} 无返回值。组合期间直接跳过，避免把拼音中间态当作错字或完成；否则调用 check() 比较。
+ */
     input.oninput = function(e){
         if(e && e.isComposing) return;
         check();

@@ -6,6 +6,15 @@
   核心功能：纯静态导航；不含业务逻辑。所有游戏子页地址保持不变。
   施工开关：site-config.js（线上 construction / 本地 live）。
   ════════════════════════════════════════════════════════════════════ -->
+<!-- 新手导读：这是小游戏大厅的静态导航页，列出 8 款小游戏、排行榜入口和《共鸣之塔》专区。
+  页面本身没有内联业务脚本，也不负责游戏计分/登录上报；点击卡片会进入各自的游戏子页，排行榜数据由
+  games/ranking.html 与其脚本处理。所有入口地址直接写在本页 HTML 中，不用 JS 动态生成。
+  脚本与样式：<head> 先同步加载 /site-config.js（全站运行模式开关；当前 live，施工模式会统一跳到
+  construction.html）再 defer 加载 /gate.js（由 device-check.js + anti-bot.js 合成的门禁，不能手改）；
+  /site-system.css 与 /site-pages.css 提供全局设计变量和大厅布局。末尾 /site-shell.js 延迟执行，注入
+  共享顶栏、移动抽屉、主题按钮、页脚和全站公告栏，并高亮当前导航项。
+  修改提醒：本页是纯静态导航，不要把它改成动态拉取；改动脚本/样式引用要递增对应 ?v= 并更新 sw.js 的
+  CACHE_NAME。保留原有注释、标签属性、href、可见文案与空白。 -->
 <head>
 <meta charset="UTF-8">
 <script src="/site-config.js?v=3"></script>
@@ -21,8 +30,11 @@
 </head>
 
 <body class="mm-page mm-games-page">
+<!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；site-shell.js 加载后将它收进顶栏，无 JS 时仍停在左上角可用。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 区块：页面主内容（main#main.mm-main）—— 依次是大厅页首、8 款游戏网格、塔防精选卡和底部排行榜横幅。 -->
 <main id="main" class="mm-main">
+  <!-- 区块：大厅首屏（.mm-page-hero）—— 标题介绍，加两个主要按钮：去 games/ranking.html 看榜、去塔防单文件版试玩。 -->
   <section class="mm-page-hero">
     <div class="mm-container">
       <p class="mm-kicker">Games · 浏览器直接玩</p>
@@ -35,6 +47,7 @@
     </div>
   </section>
 
+  <!-- 区块：八款小游戏导航（.mm-games-grid，附加 large 修饰类）—— 8 个 a.mm-game 全部直接写死 href，按从左到右、从上到下顺序展示；不绑定 JS，游戏内的登录上报由子页自行处理。 -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -82,6 +95,7 @@
     </div>
   </section>
 
+  <!-- 区块：精选塔防《共鸣之塔》（.mm-section 内的 .mm-td-card）—— 介绍原创像素塔防，操作按钮只有下载和导航，卡片本身不运行游戏脚本。 -->
   <section class="mm-section">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -97,11 +111,13 @@
         <div class="mm-td-body">
           <h3>元素共鸣 · 无尽塔防</h3>
           <p>浏览器直接玩，也可以下载 APK 在手机上玩。原创游戏源码 MIT 开源，欢迎改造（第三方组件不适用，见 <a href="NOTICE.md">NOTICE.md</a>）。</p>
+          <!-- 区块：塔防主要入口组（.mm-actions）—— 在线试玩单文件版、下载 APK、进分模块版；下载链接依赖仓库内已有文件。 -->
           <div class="mm-actions">
             <a class="mm-btn mm-btn--sm" href="games/td/source/game.html">在线试玩</a>
             <a class="mm-btn mm-btn--ghost mm-btn--sm" href="games/td/maomao-td-latest.apk" download>下载 APK</a>
             <a class="mm-btn mm-btn--soft mm-btn--sm" href="games/td/source/src/index.html">分模块版</a>
           </div>
+          <!-- 区块：塔防资料与源码链接组（.mm-doclinks）—— 源码压缩包、玩法说明、改造指南和致谢页，均为相对链接。 -->
           <div class="mm-doclinks">
             <a href="games/td/maomao-td-source.zip" download>源码包</a>
             <a href="games/td/docs/manual.md" target="_blank" rel="noopener">完整说明</a>
@@ -113,6 +129,7 @@
     </div>
   </section>
 
+  <!-- 区块：底部排行榜横幅（a.mm-card.mm-rank-banner → games/ranking.html）—— 纯导航卡片，不是实时分数组件。 -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <a class="mm-card mm-rank-banner" href="games/ranking.html">
@@ -127,6 +144,7 @@
   </section>
 </main>
 
+<!-- 区块：共享外壳脚本（/site-shell.js?v=17，defer）—— 读取 site-config.js 提供的站点模式与主题，构建顶栏、抽屉、页脚、公告栏。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

@@ -3,12 +3,25 @@
 <!-- 文件：construction.html —— 全站施工页（2026-12-23 重构版）
      线上由 site-config.js 统一跳到这里；本地预览默认 live 不会跳。
      不加载 site-config.js（避免自己跳自己）。 -->
+<!-- 新手导读：全站施工时的统一拦截页。是否开启施工由 /site-config.js 的 SITE_MODE 决定；开启时，其他加载了
+  site-config.js 的页面会被 location.replace 送到本页，本页故意不再加载 site-config.js，避免又跳回自己。
+  加载内容：内置两套站内样式 /site-system.css 与 /site-pages.css；不加载 gate.js、main.js、Firebase、site-shell.js，
+  因此本页不跑反爬门禁、不注入导航壳，只靠三段内联脚本完成「尽早恢复深浅色」「计算已施工时长」和「同步遮盖层的
+  无障碍状态」。所有页面文案、进度与时间信息都是静态内容，核心状态由下方 id 和 JS 绑定。
+  现状提醒（2026-12-24）：卡片最上层有 #mmDormant 「暂未施工」遮盖层，底下旧施工界面的 HTML 仍完整保留；
+  以后恢复施工界面只删这一个遮盖层元素，第三段脚本会用 MutationObserver 自动撤掉原内容的 aria-hidden / inert。
+  修改时请保留 id（days/hours/minutes/seconds/mmDormant）、原有注释、标签属性与空白；注释内不写 script 结束标签字面量。 -->
 <head>
 <meta charset="UTF-8">
 <script>
+  /* 区块：早期主题恢复（内联脚本，操作 document.documentElement 的 data-theme 属性）—— 不负责施工跳转。
+     head 里尽早执行，让深色访客在页面首次绘制前就拿到正确主题，避免浅色底闪一下再变黑（闪白）。
+     IIFE（立即调用函数表达式）会马上运行一次，只读 localStorage 并写根元素属性，没有返回值、不改存储。 */
   // 尽早恢复深浅色（不负责施工跳转）
   (function () {
+    // localStorage 在隐私模式/被禁用时可能直接抛错；用 try/catch 忽略异常，主题退回到样式表的浅色默认，绝不挡住施工页显示。
     try {
+      // 键名 theme 与 site-config.js、main.js 共用："dark" 才手动设属性，其它值（含未设置）沿用浅色；只读不写。
       if (localStorage.getItem("theme") === "dark") document.documentElement.setAttribute("data-theme", "dark");
     } catch (e) {}
   })();
@@ -25,21 +38,26 @@
 </head>
 
 <body class="mm-page mm-construction-page">
+<!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；本页未引入 site-shell.js，不会被搬进顶栏。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 区块：施工主界面（main.mm-construction）—— 一张带「胶带」装饰的大卡片，内含旧施工内容及覆盖其上的 #mmDormant 遮盖层。 -->
 <main class="mm-construction">
   <div class="mm-construction-card">
     <div class="mm-tape" aria-hidden="true"></div>
+    <!-- 区块：保留的旧施工界面内容（.mm-construction-inner）—— 徽章、标题、说明、进度、开始时间与已施工计时；#mmDormant 存在时第三段脚本会给它加 aria-hidden 与 inert，让键盘/读屏器跳过它，但节点本身不删除。 -->
     <div class="mm-construction-inner">
       <p class="mm-chip mm-chip--warn">🛠️ 施工中</p>
       <h1>网站正在施工</h1>
       <p class="mm-lead">网站正在进行维护与改造，暂时无法访问原有内容，施工完成后会恢复访问。</p>
 
       <!-- 施工进度条：原内容保留在遮盖层下面（80% 为当时设定的进度） -->
+      <!-- 区块：静态施工进度（.mm-progress）—— 80 是写死的示意值，不是计时脚本算出来的；进度条的 aria-valuenow="80"、可见的 80% 和下一条 style 的 width:80% 三处需要一起改，才能让读屏器、文字和视觉一致。role=progressbar 向辅助技术表明这是进度条。 -->
       <div class="mm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80" aria-valuetext="80%" aria-label="施工进度">
         <div class="mm-progress-head"><span>施工进度</span><strong>80%</strong></div>
         <div class="mm-progress-track"><span class="mm-progress-fill" style="width:80%"></span></div>
       </div>
 
+      <!-- 区块：施工时间信息（.mm-construction-meta）—— 左侧「开始于」是静态的 UTC+8 时间文案；右侧 #days/#hours/#minutes/#seconds 四个数字由下方第二段内联脚本每秒刷新，两个日期值以脚本里的 START 为准。 -->
       <dl class="mm-construction-meta">
         <div>
           <dt>开始于施工</dt>
@@ -56,63 +74,109 @@
         </div>
       </dl>
 
+      <!-- 施工结尾文案：静态 HTML，不随计时变化。 -->
       <p class="mm-construction-foot"><strong>感谢等待。</strong>施工结束后刷新本页即可恢复访问。</p>
     </div>
 
     <!-- 2026-12-24「暂未施工」遮盖层：绝对定位盖住整张施工卡片，下面所有原内容（徽章/标题/说明/进度条/
          开始时间/已施工计时/感谢等待）都仍在 DOM 里。以后恢复施工界面：只删掉下面这一个 <div id="mmDormant">
          元素即可；页面脚本会自动移除原内容的 aria-hidden / inert，无需改别的代码。 -->
+    <!-- 区块：暂未施工遮盖层（#mmDormant，role=status）—— 绝对定位盖住整张卡片，视觉上遮住旧内容；它的存在同时被第三段内联脚本当作开关，决定是否给旧内容加无障碍隐藏。 -->
     <div class="mm-dormant" id="mmDormant" role="status" aria-label="施工状态">暂未施工</div>
   </div>
+  <!-- 区块：品牌签名（.mm-construction-brand）—— 纯静态署名文案，不绑定脚本。 -->
   <p class="mm-construction-brand">毛毛的网站 · 自己写、自己托管</p>
 </main>
 
 <script>
+  /* 区块：已施工时长计时（内联脚本，绑定 DOM id：days、hours、minutes、seconds）——
+     数据来自固定开始时刻 START（本机解析为绝对时间戳）和 Date.now() 当前时间，不发请求、不读取服务端。
+     流程：先取四个数字的输出元素 → tick 算出累计天数/小时/分钟/秒 → set 仅在文本真的变化时写 textContent →
+     立即渲染一次并每 1000ms 刷新。整个 IIFE（立即调用函数表达式）只运行一次，变量藏在函数作用域内不污染全局。
+     计时完全在浏览器本地计算，改 START 或时间格式会直接改变显示结果；别把它误当成服务器在线状态。 */
   (function () {
     // 开始时间固定 UTC+8：2026-12-22 12:00:00；带时区偏移解析，任何时区访问者算出的都是同一时刻
+    // Date.parse 把带 +08:00 的 ISO 字符串换为自 1970-01-01 UTC 起的毫秒数；它是施工计时的唯一零点，不是硬编码当前时间。
     var START = Date.parse("2026-12-22T12:00:00+08:00");
+    // 缓存四个 HTML 元素；这里的键名必须与页面里的 id 一一对应，缺一个都会在 set 写 textContent 时出错。
     var els = {
       days: document.getElementById("days"),
       hours: document.getElementById("hours"),
       minutes: document.getElementById("minutes"),
       seconds: document.getElementById("seconds")
     };
+    // 上一次写入 DOM 的文本缓存；只为了跳过重复赋值，不是持久化数据，也不会写入 localStorage。
     var last = {};
+    /**
+     * 把某个时间数字写入对应 DOM 元素，内容没变就不动页面。
+     * @param {string} id els 对象的键名，也是页面元素 id：days / hours / minutes / seconds。
+     * @param {number|string} value 要显示的新值，会先转成字符串再比较和写入。
+     * @returns {void} 无返回值。
+     * 副作用：当文本变化时写对应元素的 textContent，并更新 last 缓存；不发请求、不写存储。
+     */
     function set(id, value) {
       var text = String(value);
       if (text !== last[id]) { els[id].textContent = text; last[id] = text; }
     }
+    /**
+     * 按当前本机时间重算已施工多久，并把天、时、分、秒分别写到四个数字元素。
+     * @returns {void} 无返回值；每次调用通过 set 产生 DOM 文本写入，所有变量仍是外层 IIFE 私有的。
+     * 注意：这是从固定起点向现在做减法，不是倒计时；调用过密不会累计误差，因为每次都从 Date.now() 重新算。
+     */
     function tick() {
+      // 毫秒差可能为负（施工开始前预览、本机时钟慢）；小于 0 按 0 显示，避免出现负时长。
       var ms = Date.now() - START;
       if (ms < 0) ms = 0;
+      // 向下取整到整秒：不足一秒的部分丢弃，这样秒数不会跳字时反复进位；86400 = 24×60×60 秒/天，3600 = 60×60 秒/小时。
+      // 小时 % 24、分钟 % 60 分别去掉已进位的天和小时，保证只显示当前进制内的余数。
       var total = Math.floor(ms / 1000);
       set("days", Math.floor(total / 86400));
       set("hours", Math.floor(total / 3600) % 24);
       set("minutes", Math.floor(total / 60) % 60);
       set("seconds", total % 60);
     }
+    // 先同步算一次，避免首屏最多等 1 秒才从占位数字变成真实时长。
     tick();
+    // 每 1000ms 重新计算；后台标签页会被浏览器节流，刷新间隔可能拉长，但下次 tick 仍按真实时间重算，所以不会漂移。
+    // 这里不保存定时器句柄，也不需要 clearInterval：离开页面时浏览器自动回收。此处匿名回调直接传 tick 供定时器调用。
     setInterval(tick, 1000);
   })();
 </script>
 <script>
+  /* 区块：遮盖层的无障碍同步（内联脚本，绑定 .mm-construction-card、.mm-construction-inner 和 #mmDormant）——
+     视觉上 .mm-dormant 盖住了旧内容，但被盖住的内容仍留在 DOM；必须让读屏软件和 Tab 键也跳过它，不能只靠眼睛看不见。
+     流程：确定外层卡片存在 → 读取开关（遮盖层是否存在）→ 存在就给内层加 aria-hidden="true" 与 inert，
+     不存在则移除这两个属性 → 先用 MutationObserver（DOM 变更观察器，这里只监听直接子节点的增删）持续同步。 */
   // 遮盖层存在时，让键盘/读屏器跳过被遮住的原施工内容；删掉 #mmDormant 后自动恢复无障碍状态。
   (function () {
+    // card 是后续观察和查询的范围根节点；缺少卡片（例如源码被裁剪）时直接结束，避免后续空引用报错。
     var card = document.querySelector(".mm-construction-card");
     if (!card) return;
+    /**
+     * 根据遮盖层当前是否还在，切换旧施工内容的无障碍属性。
+     * @returns {void} 无返回值；副作用是增删 .mm-construction-inner 的属性，不增删节点、不改样式。
+     * 每次调用都重新查询 DOM，所以删除或重新加入 #mmDormant 后都能算出正确开关，不依赖过期状态。
+     */
     function syncAccessibility() {
+      // 用双叹号转成布尔：找不到元素（null）是 false，找到是 true；它代表「旧内容此刻应该被隐藏」。
       var on = !!document.getElementById("mmDormant");
       var inner = card.querySelector(".mm-construction-inner");
+      // 缺少内层内容节点时没有可标记的目标，直接返回；面板仍能正常显示。
       if (!inner) return;
       if (on) {
+        // aria-hidden 告诉读屏器别念这部分；inert 是空字符串属性，存在即生效，让键盘聚焦与指针交互也跳过它。
         inner.setAttribute("aria-hidden", "true");
         inner.setAttribute("inert", "");
       } else {
+        // 只移除「本脚本加上的」两个属性，恢复旧施工界面的可读、可操作；不负责恢复视觉上的遮盖，那是 DOM 本身的事。
         inner.removeAttribute("aria-hidden");
         inner.removeAttribute("inert");
       }
     }
+    // 开始观察 card 的直接子节点增删；syncAccessibility 被当作观察回调，收到变更记录时忽略参数直接重新同步。
+    // 只监听 childList：遮盖层被整体删除/加回正是子节点变化，不必监听属性或整棵子树，避免多余回调。
     new MutationObserver(syncAccessibility).observe(card, { childList: true });
+    // 观察器只报告「之后」的变化；初始页面已有 #mmDormant，所以创建观察器之前必须先手动同步一次，否则首次打开会漏掉无障碍隐藏。
     syncAccessibility();
   })();
 </script>

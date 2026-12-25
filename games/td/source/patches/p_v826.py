@@ -2,14 +2,20 @@
 # v8.26 修毛毛报的两个 bug：
 #   ① 召唤物/分裂幼体「不在轨道上乱跑」—— spawnEnemyAt 沿用了父级的位置，但入口(pathIdx)是重新随机的
 #   ② 「退出商店会刷新」—— 商店的离开按钮调 showBuffChoices() 会重抽 3 张（v8.12 修过同类，这里漏了）
+# 留档补充：p 是启动 cwd 下的旧 game.html；UTF-8 整读 s，rep 断言每块恰好 cnt 次命中后改内存，末尾写回。此处只讲补丁，不运行。
+# 原头用 pathIdx 泛指“入口”；从本文件旧代码可见旧版实际由 spawnEnemy 随机 pi，v8.10 才把已选入口存为 pathIdx。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 将全局 s 中的 old 替换为 new，label 供日志定位，cnt 是硬性命中次数，无返回值；断言不过不写回。
+    # 入口参数、入队字段、复用原卡三组要求严格配套，否则召唤仍横穿、商店仍重抽。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ═══════ ① 召唤物必须继承父级的入口（第二条路不能再随机）═══════
+# 整块替换 spawnEnemyAt/flushPendingSpawn 并新增 pi 形参：从父怪传入口 1/0，设为新怪 pathIdx，方向、航点边界、done 与 totalPath
+# 全按同一条 WAYPOINTS/WAYPOINTS2 计算，并继续用待生成队列。必须与下方两处入队带 pi 同时命中，不能只改函数签名。
 rep('''function spawnEnemyAt(type, x, y, wp){
   var n0 = enemies.length;
   spawnEnemy(type);                                  // spawnEnemy 无返回值，用长度差取回新对象
@@ -73,6 +79,7 @@ function flushPendingSpawn(){
     '召唤物继承父级入口')
 
 # 两处入队都要带上入口
+# 分裂虫和 BOSS 的 pendingSpawn 条目分别补 pi:e.pathIdx||0；漏一处该类召唤物仍可能被随机分路。
 rep("""    pendingSpawn.push({ type: 'spawn2', x: e.x, y: e.y, wp: e.wp, n: 2 });""",
     """    pendingSpawn.push({ type: 'spawn2', x: e.x, y: e.y, wp: e.wp, n: 2, pi: e.pathIdx || 0 });   /* v8.26：带上分裂虫所在入口 */""",
     '分裂虫入队带入口')
@@ -81,6 +88,8 @@ rep("""      pendingSpawn.push({ type: 'normal', x: e.x, y: e.y, wp: e.wp, n: 2 
     'BOSS 召唤入队带入口')
 
 # ═══════ ② 退出商店不能重抽 ═══════
+# showBuffChoices(excludeIds,reuse) 只在非复用或没有 curPicks 时 pickBuffs；否则沿用当前三张。复用后仍设置跳过状态和待选集合。
+# 商店离开按钮改为传 reuse=true，不改卡牌实际效果；若只改签名不改调用，退出仍重抽，反之则复用旧缓存不生效。
 rep('''function showBuffChoices(excludeIds){
   running = false; paused = true;
   setSkipBtnVisible(true);            /* v8.12：强化卡界面才显示「跳过」，并且它是唯一可用的场景 */

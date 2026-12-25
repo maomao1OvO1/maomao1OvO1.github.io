@@ -2,14 +2,19 @@
 # v8.22 修毛毛报的两个 bug：
 #   ① 双入口地图只有一条路有流动光点（流动能量带只画了 WAYPOINTS，漏了 WAYPOINTS2）
 #   ② 冷启动首页缺战绩胶囊与提示行（初始化从没调用 renderHome，只有 hideAll 里调）
+# 留档补充：p 为启动 cwd 下旧单页 game.html；UTF-8 读 s，rep 用 assert 精确计次后改内存，全部通过才统一写回。
+# 三处都是绘制/初绘修复：双入口两条流动带与两个起点标记，以及启动收尾补 renderHome；不改路径或寻路逻辑。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 用 new 替换全局 s 中恰好 cnt 次出现的 old，label 仅日志，无返回值；assert 不满足不写回。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① 流动能量带：两条路都画
+# 整块替换流动能量带动画：_pathN 依 WAYPOINTS2 是否存在取 1/2，逐条用 waypointPx(wi,_pn) 取坐标并描两层线；
+# 保持外层 save/虚线/restore，不按 WAYPOINTS 单路遍历；漏掉第二路时只是视觉缺光点，但显示与实际双入口不一致。
 rep('''  // 流动能量带
   ctx.save();
   ctx.setLineDash([CELL*0.5, CELL*0.62]);
@@ -53,6 +58,7 @@ rep('''  // 流动能量带
     '流动能量带支持双入口')
 
 # 起点标记：两个入口都标（终点共用基地，保持一次）
+# 替换旧起点圆圈代码：保留唯一终点 s1，改循环画 0/1 入口的起点圆；不要把终点一起放进两路循环导致重复。
 rep('''  // 起点 / 终点
   var s0 = waypointPx(0), s1 = waypointPx(WAYPOINTS.length - 1);
   ctx.fillStyle = 'rgba(120,200,255,.25)'; ctx.beginPath(); ctx.arc(s0.x, s0.y, CELL*0.35, 0, 6.3); ctx.fill();''',
@@ -66,6 +72,8 @@ rep('''  // 起点 / 终点
     '两个入口起点都标记')
 
 # ② 冷启动调用 renderHome（否则首页缺战绩胶囊、缺无尽存档提示）
+# 在启动 IIFE 里 syncSetBtns 后补 renderHome；必须位于旧监听绑定收尾附近，且只补首次读档展示，不提前开启游戏。
+# 若放错进 hideAll，冷启动仍空白；唯一锚点用于区分该启动尾与其它 API 调用。
 rep('''  applyLowFX(LOW_FX);
   syncSetBtns();
 })();''',

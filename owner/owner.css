@@ -5,45 +5,71 @@
  * 约定：只在 .mm-owner-page 下写样式；手机 320px 起、桌面 1440px 都要能用
  * 修改注意：改样式时同步改 owner/index.html 的 owner.css?v= 版本号与 SW 预缓存
  * ========================================================================== */
+ /* 区块总览（自上而下）：
+  *   1) 外壳、标题与登录/只读卡片：.owner-shell 到 .owner-readonly；
+  *   2) 表单控件：.owner-field 到 .owner-check（44px 触控最小高度、focus-visible 描边、只读灰底、字数角标）；
+  *   3) 身份条与小号按钮：.owner-identity、.owner-btn、.owner-actions、.owner-msg；
+  *   4) 工作台标签栏：.owner-tabs、.owner-tab、.owner-panel[hidden]；
+  *   5) 文章列表：.owner-section-head 到 .owner-empty；
+  *   6) 编辑器：.owner-editor-bar 到 .owner-save-actions（桌面双栏，<=900px 单栏切换）；
+  *   7) 公告：.owner-ann-layout 到 .owner-link-row 的 620px 媒体查询；
+  *   8) 其他工具：.owner-tools、.owner-tool-card；
+  *   9) 二次确认对话框：.owner-dialog；
+  *  10) 响应式断点：900px（编辑器/公告改单栏、出现编辑预览切换、取消预览粘性）、620px（表单/公告/工具单列、按钮撑满、帖子主行纵向）、
+  *      380px（更窄时收紧间距）、prefers-reduced-motion:reduce（关闭滚动动画）；
+  *  11) 编辑器滚动避让粘性顶栏、datetime-local 窄屏不撑破的兼容补丁。
+  * 主题：全部用 --mm-* 变量（见 site-system.css 与 blog/blog.css 文件头说明），不要在下面写死亮/暗色；颜色回退值只在变量缺失时生效。
+  */
 
+/* 区块：外壳与标题（登录门、只读卡、工作台共用）。.owner-shell 限制最大宽度 1120px，上下留白用 clamp 随视口伸缩；.owner-head h1 字号 30–44px；.owner-sub 用 --mm-ink-2、max-width 62ch 控制每行长度便于阅读。 */
 .owner-shell { padding-top: clamp(24px, 4vw, 44px); padding-bottom: 56px; max-width: 1120px; }
 .owner-head { margin-bottom: 22px; }
 .owner-head h1 { margin: 8px 0 8px; font-size: clamp(30px, 5vw, 44px); line-height: 1.18; letter-spacing: -.02em; }
 .owner-sub { margin: 0; color: var(--mm-ink-2); line-height: 1.75; max-width: 62ch; }
+/* 通用卡片：--mm-surface 表面底、--mm-line 边框、--mm-radius-md 圆角，内边距 clamp(16px,2.6vw,24px) 在窄屏不挤；.owner-state 是加载中占位提示（--mm-muted），.owner-login 限制 460px 宽便于输入。 */
 .owner-card { border: 1px solid var(--mm-line); border-radius: var(--mm-radius-md); background: var(--mm-surface); padding: clamp(16px, 2.6vw, 24px); margin-bottom: 16px; }
 .owner-card h2 { margin: 0 0 10px; font-size: 20px; }
 .owner-note { color: var(--mm-ink-2); line-height: 1.75; margin: 0 0 12px; }
 .owner-state { color: var(--mm-muted); }
 .owner-login { max-width: 460px; }
+/* 登录方式按钮：两个并排、可换行，flex:1 1 160px 平分宽度并保持 44px 最小高度；下面的 .owner-divider 用 ::before/::after 两条 1px 横线把「或者用邮箱」夹在中间（flex:1 让横线占满剩余空间）。 */
 .owner-login-buttons { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
 .owner-login-buttons .mm-btn { flex: 1 1 160px; justify-content: center; min-height: 44px; }
 .owner-divider { display: flex; align-items: center; gap: 10px; color: var(--mm-muted); font-size: 12px; margin: 16px 0 10px; }
 .owner-divider::before, .owner-divider::after { content: ""; flex: 1; height: 1px; background: var(--mm-line); }
+/* 邮箱登录表单、44px 高的提交按钮与返回博客链接；.owner-readonly 只读提示卡最大 640px（只展示说明与退出，没有编辑表单）。 */
 .owner-login-form { display: grid; gap: 4px; }
 .owner-login-submit { justify-content: center; min-height: 44px; margin-top: 4px; }
 .owner-back-links { display: flex; gap: 16px; flex-wrap: wrap; margin: 14px 0 0; font-size: 13px; }
 .owner-readonly { max-width: 640px; }
 
+/* 区块：表单控件（文章表单、公告表单、筛选栏共用）。label 13px 半粗体；input/textarea/select 统一 min-height 44px、padding 9px 11px、边框 --mm-line-strong、底 --mm-surface-solid、文字 --mm-ink；box-sizing:border-box 与 width:100% 防止输入框撑出网格列。 */
 .owner-field { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; min-width: 0; }
 .owner-field label, .owner-pane-label, .owner-filter-label, .owner-search-label { font-size: 13px; color: var(--mm-ink-2); font-weight: 600; }
 .owner-field input, .owner-field textarea, .owner-field select, .owner-filters select, .owner-filters input {
   box-sizing: border-box; width: 100%; min-height: 44px; padding: 9px 11px; border: 1px solid var(--mm-line-strong);
   border-radius: var(--mm-radius-sm); background: var(--mm-surface-solid); color: var(--mm-ink); font: inherit; line-height: 1.5;
 }
+/* textarea 只允许纵向拉伸、最小高度 76px；只读输入框（例如公告 ID）用 --mm-bg-2 灰底 + --mm-muted 表示不可编辑。 */
 .owner-field textarea { resize: vertical; min-height: 76px; }
 .owner-field input[readonly] { background: var(--mm-bg-2); color: var(--mm-muted); }
+/* 键盘聚焦可达性：2px 品牌色描边向外偏移 1px；用 :focus-visible，鼠标点击不出现外框。 */
 .owner-field input:focus-visible, .owner-field textarea:focus-visible, .owner-field select:focus-visible, .owner-filters select:focus-visible, .owner-filters input:focus-visible { outline: 2px solid var(--mm-brand); outline-offset: 1px; }
+/* 必填星号用危险色；.owner-hint 是 12px 灰色辅助说明（行高 1.55）；.owner-char-count 右浮动显示字数（文章摘要 N/300、公告「已输入 N 字」）。 */
 .owner-required { color: var(--mm-danger); }
 .owner-hint { color: var(--mm-muted); font-size: 12px; line-height: 1.55; margin: 0; }
 .owner-char-count { float: right; color: var(--mm-muted); font-weight: 500; font-size: 12px; }
+/* 复选标签：整行可点、最小高度 44px、18px 勾选框用 accent-color 跟随品牌色。 */
 .owner-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--mm-ink); font-size: 13px; cursor: pointer; }
 .owner-check input { width: 18px; height: 18px; accent-color: var(--mm-brand); }
 
+/* 区块：站长身份条。表面卡片 + 圆角，左侧显示站长名与邮箱验证说明（.owner-who 过长时 anywhere 折行），右侧操作按钮可换行。 */
 .owner-identity { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border: 1px solid var(--mm-line); background: var(--mm-surface); border-radius: var(--mm-radius-md); padding: 12px 16px; margin-bottom: 14px; }
 .owner-who { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
 .owner-who-sub { margin: 2px 0 0; color: var(--mm-muted); font-size: 12px; }
 .owner-identity-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* 区块：站长中心专用按钮 .owner-btn（不依赖 Bootstrap）：inline-flex 居中、最小高度 44px、边框 --mm-line-strong、字重 650；悬停换 --mm-bg-2，focus-visible 品牌色描边。变体：--small 为 40px 高/13px 字；--danger 红色边框和文字、悬停淡红底（rgba(200,60,60,.08) 是低透明度危险色，亮暗主题下都不刺眼）。:disabled 半透明 0.55 + not-allowed 光标。 */
 /* 小号按钮（不依赖 Bootstrap，沿用全站按钮触控高度） */
 .owner-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--mm-line-strong); border-radius: var(--mm-radius-sm); background: var(--mm-surface-solid); color: var(--mm-ink); font: inherit; font-weight: 650; cursor: pointer; text-decoration: none; }
 .owner-btn:hover { background: var(--mm-bg-2); }
@@ -52,26 +78,33 @@
 .owner-btn--small { min-height: 40px; padding: 0 12px; font-size: 13px; }
 .owner-btn--danger { border-color: var(--mm-danger); color: var(--mm-danger); }
 .owner-btn--danger:hover { background: rgba(200, 60, 60, .08); }
+/* .owner-actions 是按钮行的弹性换行容器；.owner-msg 是提示文字：min-height 保底 1.4em 防止布局跳动，--error 用危险色，--ok 优先用 --mm-ok、缺省回退到 --mm-brand-strong。 */
 .owner-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .owner-msg { min-height: 1.4em; margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--mm-muted); overflow-wrap: anywhere; }
 .owner-msg--error { color: var(--mm-danger); }
 .owner-msg--ok { color: var(--mm-ok, var(--mm-brand-strong)); }
 
+/* 区块：工作台标签栏。三个按钮 #tabBtnPosts/#tabBtnAnn/#tabBtnTools 用 aria-selected="true" 驱动底部 3px 品牌色下划线与文字颜色（不靠 JS 直接改样式）；横向溢出时允许滚动（overflow-x:auto，-webkit-overflow-scrolling:touch 保留 iOS 惯性滚动），窄屏标签不被挤压换行。 */
 .owner-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; margin: 0 0 14px; border-bottom: 1px solid var(--mm-line); -webkit-overflow-scrolling: touch; }
+/* 单个标签：min-height 44px、左右 18px、底部 3px 透明边框占位（选中时只换颜色，高度不跳动）；圆角只给上面两角，贴合底部分隔线。 */
 .owner-tab { flex: none; min-height: 44px; padding: 0 18px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--mm-ink-2); font: inherit; font-weight: 650; cursor: pointer; border-radius: 8px 8px 0 0; }
 .owner-tab:hover { background: var(--mm-bg-2); }
 .owner-tab[aria-selected="true"] { color: var(--mm-brand-strong); border-bottom-color: var(--mm-brand); }
 .owner-tab:focus-visible { outline: 2px solid var(--mm-brand); outline-offset: -2px; }
+/* 关键：.owner-tabs 等用了 display:flex，会压过浏览器对 hidden 属性的默认 display:none；这里用 !important 保证 [hidden] 真正隐藏（四个身份视图、标签面板、空状态与预览的切换都依赖它）。 */
 .owner-panel[hidden], .owner-shell [hidden] { display: none !important; }
 
+/* 区块：文章列表视图（#postListView）。.owner-section-head 标题与「新建文章」两端对齐可换行；.owner-filters 是筛选条（状态、类型、搜索），--mm-surface 底 + 圆角；.owner-count 用 margin-left:auto 靠右；.owner-posts 是单列网格（gap 10px）。 */
 .owner-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .owner-section-head h2 { margin: 0 0 4px; font-size: 22px; }
 .owner-section-head .mm-btn { flex: none; min-height: 44px; }
+/* 筛选条：每项标签纵向排列（文字在上、控件在下）；select/input 高 42px；搜索框 flex:1 1 200px 占剩余宽度，其它筛选项最小 132px 不收缩；--mm-muted 的计数右对齐并垂直居中。 */
 .owner-filters { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 12px; border: 1px solid var(--mm-line); border-radius: var(--mm-radius-sm); background: var(--mm-surface); }
 .owner-filter-label, .owner-search-label { display: flex; flex-direction: column; gap: 4px; min-width: 132px; flex: 0 1 auto; }
 .owner-search-label { flex: 1 1 200px; }
 .owner-filters select, .owner-filters input { min-height: 42px; padding: 6px 8px; }
 .owner-count { margin-left: auto; color: var(--mm-muted); font-size: 12px; align-self: center; }
+/* 文章卡片 .owner-post：--mm-surface 底、圆角、内边距 14px 16px；.owner-post-main 左右分栏（信息 + 操作）可换行；.owner-post-title 17px 标题，链接 --mm-ink、悬停才加下划线；.owner-badge 徽标胶囊：已发布用 brand-soft/brand-strong，草稿用 --mm-bg-2/--mm-muted；.owner-post-meta 12px 次要色；操作区的 .owner-btn 缩到 40px 高、12.5px 字，保证一行放得下；.owner-empty 是空列表/加载失败提示。 */
 .owner-posts { display: grid; gap: 10px; }
 .owner-post { border: 1px solid var(--mm-line); border-radius: var(--mm-radius-md); background: var(--mm-surface); padding: 14px 16px; }
 .owner-post-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -87,38 +120,49 @@
 .owner-post-actions .owner-btn { min-height: 40px; padding: 0 10px; font-size: 12.5px; }
 .owner-empty { color: var(--mm-muted); padding: 24px 4px; line-height: 1.75; margin: 0; }
 
+/* 区块：文章编辑器 #postEditor。顶部条 .owner-editor-bar 放「返回文章列表」#backToList 与状态文字 #editorState；标题行 .owner-editor-head 放 #editorTitle 与手机端切换 .owner-mode-switch（桌面默认 display:none，两栏并排）。 */
 .owner-editor-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .owner-state-text { color: var(--mm-muted); font-size: 12px; }
 .owner-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 8px 0 12px; }
 .owner-editor-head h2 { margin: 0; font-size: 22px; }
+/* 编辑/预览切换胶囊（仅 <=900px 显示，见下方媒体查询）：两个 .owner-mode-btn 由 aria-pressed 与 is-active 表示当前模式，选中用品牌色底 + 反色字。 */
 .owner-mode-switch { display: none; border: 1px solid var(--mm-line-strong); border-radius: var(--mm-radius-pill); padding: 2px; background: var(--mm-surface); }
 .owner-mode-btn { min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--mm-radius-pill); background: transparent; color: var(--mm-ink-2); font: inherit; font-weight: 600; cursor: pointer; }
 .owner-mode-btn.is-active { background: var(--mm-brand); color: var(--mm-brand-contrast); }
+/* 文章字段网格：两列等宽（minmax(0,1fr) 防长内容撑破）、列间距 14px；.owner-field--wide 用 grid-column:1/-1 横跨整行（标题、摘要、封面）。 */
 .owner-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
 .owner-field--wide { grid-column: 1 / -1; }
+/* Markdown 工具栏：.owner-tool 按钮高 40px、12.5px 字、悬停换 --mm-bg-2、focus-visible 品牌色描边；.owner-hint（阅读时长 #wordCount）用 margin-left:auto 靠右。 */
 .owner-md-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
 .owner-tool { min-height: 40px; padding: 0 10px; border: 1px solid var(--mm-line-strong); border-radius: 8px; background: var(--mm-surface-solid); color: var(--mm-ink); font: inherit; font-size: 12.5px; cursor: pointer; }
 .owner-tool:hover { background: var(--mm-bg-2); }
 .owner-tool:focus-visible { outline: 2px solid var(--mm-brand); outline-offset: 2px; }
 .owner-md-toolbar .owner-hint { margin-left: auto; }
+/* 编辑/预览双栏：左输入右预览等宽两列、stretch 让两侧等高；.owner-editor-pane 需要 min-width:0 才能在网格里正常收缩；.owner-pane-label 是每栏的小标题。 */
 .owner-editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
 .owner-editor-pane { min-width: 0; display: flex; flex-direction: column; }
 .owner-pane-label { margin-bottom: 6px; }
+/* 正文输入框：等宽字体 --mm-mono、13.5px/1.65、最小高度 440px、height:100% 撑满左栏，可纵向拉伸；box-sizing:border-box 防止内边距把宽度撑出网格。 */
 .owner-content-input { box-sizing: border-box; width: 100%; min-height: 440px; height: 100%; padding: 12px; border: 1px solid var(--mm-line-strong); border-radius: var(--mm-radius-sm); background: var(--mm-surface-solid); color: var(--mm-ink); font-family: var(--mm-mono); font-size: 13.5px; line-height: 1.65; resize: vertical; }
 .owner-content-input:focus-visible { outline: 2px solid var(--mm-brand); outline-offset: 1px; }
+/* 实时预览区（复用 blog.css 的 .blog-content 排版）：最小高度 300px、最高 540px，超出内部滚动，避免长文把后面的保存按钮推到很远；--mm-surface 底、内边距 12px 16px；.owner-preview-empty 虚线占位框在没内容时显示。 */
 .owner-preview { min-height: 300px; max-height: 540px; overflow: auto; border: 1px solid var(--mm-line); border-radius: var(--mm-radius-sm); padding: 12px 16px; background: var(--mm-surface); font-size: 15px; line-height: 1.8; }
 .owner-preview h1, .owner-preview h2, .owner-preview h3 { margin-top: .9em; }
 .owner-preview p:first-child { margin-top: 0; }
 .owner-preview-empty { border: 1px dashed var(--mm-line); border-radius: var(--mm-radius-sm); min-height: 160px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; }
+/* 保存按钮行：上方 1px 分隔线 + 12px 上内边距，与工具栏、预览区拉开距离。 */
 .owner-save-actions { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--mm-line); }
+/* 区块：公告标签 #tabAnn。左右两栏（表单约 1.1fr、预览至少 260px）；.owner-ann-form 去掉多余下边距；.owner-ann-grid 是两列小网格（显示范围与公告 ID、启用与换新 ID）；预览卡 .owner-ann-preview-wrap 在桌面 sticky 粘在 top:76px，滚动长表单时仍能看到预览（<=900px 取消粘性）。 */
 .owner-ann-layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(260px, .9fr); gap: 16px; align-items: start; }
 .owner-ann-form { margin-bottom: 0; }
 .owner-ann-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 14px; align-items: end; }
 .owner-ann-preview-wrap { border: 1px solid var(--mm-line); border-radius: var(--mm-radius-md); padding: 14px; background: var(--mm-surface); position: sticky; top: 76px; }
+/* 公告预览条：品牌浅底 brand-soft、圆角、最小高度 44px、可换行并 overflow-wrap:anywhere 防长 URL 撑破；.owner-ann-preview-pill 是「公告」胶囊标识；链接用 --mm-link（回退 #6446AA）；--off 修饰符是关闭或空内容时的灰底居中提示。 */
 .owner-ann-preview { border: 1px solid var(--mm-line); border-radius: var(--mm-radius-sm); background: var(--mm-brand-soft); color: var(--mm-ink); padding: 10px 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 44px; overflow-wrap: anywhere; line-height: 1.5; font-size: 13px; }
 .owner-ann-preview .owner-ann-preview-pill { flex: none; padding: 2px 9px; border-radius: var(--mm-radius-pill); background: var(--mm-brand); color: var(--mm-brand-contrast); font-size: 11px; font-weight: 700; }
 .owner-ann-preview a { color: var(--mm-link, #6446AA); font-weight: 650; }
 .owner-ann-preview--off { background: var(--mm-bg-2); color: var(--mm-muted); justify-content: center; }
+/* 公告多链接区：标题行两端对齐（左文案、右「＋ 添加链接」44px 按钮）；.owner-link-rows 纵向排列各行（gap 10px）；每行 .owner-link-row 是三列网格：网址 1.6fr、链接文字 1fr、删除按钮 auto 宽（44px 触控尺寸），内边距 10px。 */
 .owner-links-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; }
 .owner-links-label { font-weight: 650; color: var(--mm-ink); }
 .owner-links-head .owner-btn { min-height: 44px; }
@@ -128,9 +172,11 @@
 .owner-link-row input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; }
 .owner-link-row .owner-link-del { min-height: 44px; min-width: 44px; padding: 0 12px; }
 @media (max-width: 620px) {
+  /* @media (max-width:620px) 断点：公告链接行三列改单列（网址、链接文字、删除依次竖排），删除按钮撑满宽度便于点按。 */
   .owner-link-row { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
   .owner-link-row .owner-link-del { width: 100%; }
 }
+/* 区块：其他工具网格 .owner-tools（两个等宽列、gap 10px）。工具卡片 .owner-tool-card 是整块可点的链接：flex 起点对齐、内边距 14px、最小高度 76px、边框 --mm-line；悬停把边框换品牌色并铺 --mm-bg-2 底，focus-visible 保留品牌色描边。图标 22px 不收缩（flex:none），标题 14.5px 加粗、说明 12px 次要色。 */
 .owner-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .owner-tool-card { display: flex; align-items: flex-start; gap: 10px; min-height: 76px; padding: 14px; border: 1px solid var(--mm-line); border-radius: var(--mm-radius-md); background: var(--mm-surface); color: var(--mm-ink); text-decoration: none; }
 .owner-tool-card:hover { border-color: var(--mm-brand); background: var(--mm-bg-2); }
@@ -139,6 +185,7 @@
 .owner-tool-card strong { display: block; font-size: 14.5px; margin-bottom: 3px; }
 .owner-tool-card small { display: block; color: var(--mm-muted); font-size: 12px; line-height: 1.5; }
 
+/* 区块：二次确认对话框（#ownerDialog，原生 dialog + showModal）。宽度 min(420px, 100vw - 24px) 让窄屏两侧各留 12px；不透明 --mm-surface-solid 底 + 大阴影 rgba(20,16,32,.28)，::backdrop 用半透明深色 rgba(20,16,32,.45) 压暗页面。标题 19px、说明行高 1.7；按钮右对齐、可换行、最小高度 44px。 */
 .owner-dialog { width: min(420px, calc(100vw - 24px)); border: 1px solid var(--mm-line); border-radius: var(--mm-radius-md); background: var(--mm-surface-solid); color: var(--mm-ink); padding: 18px; box-shadow: 0 18px 50px rgba(20, 16, 32, .28); }
 .owner-dialog::backdrop { background: rgba(20, 16, 32, .45); }
 .owner-dialog h2 { margin: 0 0 8px; font-size: 19px; }
@@ -146,6 +193,7 @@
 .owner-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .owner-dialog-actions .owner-btn, .owner-dialog-actions .mm-btn { min-height: 44px; }
 
+/* 响应式断点 1：视口 <=900px（平板竖屏/大手机）。编辑器从两栏变单栏，显示 .owner-mode-switch 用按钮切换编辑/预览：.owner-preview-mode 时隐藏编辑栏、显示预览栏（桌面双栏时切换按钮是 display:none）。公告布局也变单栏，预览取消 sticky 回到普通文档流（否则单栏下预览粘在顶部会挡住表单）。 */
 @media (max-width: 900px) {
   .owner-editor-layout { grid-template-columns: 1fr; }
   .owner-mode-switch { display: inline-flex; gap: 2px; }
@@ -156,6 +204,7 @@
   .owner-ann-preview-wrap { position: static; }
 }
 @media (max-width: 620px) {
+  /* @media (max-width:620px) 断点（手机）：表单与公告两列网格改单列；工具卡片单列；文章卡片主行改纵向、操作按钮平分整行宽度；身份条顶部对齐、按钮撑满；Markdown 工具栏的字数提示另起一行（width:100%、margin-left:0）；「新建文章」按钮撑满宽度；正文输入框最小高度从 440px 降到 320px，避免手机首屏全是空白输入区。 */
   .owner-form-grid, .owner-ann-grid { grid-template-columns: 1fr; }
   .owner-tools { grid-template-columns: 1fr; }
   .owner-posts .owner-post-main { flex-direction: column; }
@@ -168,18 +217,22 @@
   .owner-section-head .mm-btn { width: 100%; }
   .owner-content-input { min-height: 320px; }
 }
+/* 响应式断点 3：视口 <=380px（超窄手机，如 320px 宽设备）。工具卡片内边距从 14px 收到 12px；标签间距从 6px 收到 2px、单个标签左右内边距从 18px 收到 12px，让三个标签能在一行内滚动而不溢出。 */
 @media (max-width: 380px) {
   .owner-tool-card { padding: 12px; }
   .owner-tabs { gap: 2px; }
   .owner-tab { padding: 0 12px; }
 }
+/* 无障碍：系统开启「减少动态效果」时，把 .owner-shell 下所有元素的滚动行为改为自动（!important 覆盖内联与组件规则）；本页的平滑滚动主要来自 openNew()/openEdit() 的 scrollIntoView 与定位时间输入框。 */
 @media (prefers-reduced-motion: reduce) {
   .owner-shell * { scroll-behavior: auto !important; }
 }
 
 /* 进入编辑器时滚动定位要避开粘性顶栏，保证「← 返回文章列表」不被遮住 */
+/* scroll-margin-top 告诉浏览器滚动定位时为固定顶栏留出空间：桌面 80px，<=600px 收窄到 72px（顶栏更矮）。 */
 #postEditor{scroll-margin-top:80px}
 @media(max-width:600px){#postEditor{scroll-margin-top:72px}}
 
 /* 2026-12-24：发布时间改为日期+时间（datetime-local），窄屏下不要撑破表单 */
+/* 兼容补丁：datetime-local 原生控件（带日期与时间选择器）在 320px 窄屏下有最小内容宽度，min-width:0 + max-width:100% 让它能收缩，不撑破两列表单。 */
 .owner-field input[type="datetime-local"] { min-width: 0; max-width: 100%; }

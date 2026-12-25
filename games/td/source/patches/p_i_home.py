@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v5.8 主界面美术重做：Logo + 战绩 + 大按钮 + 玩法弹窗 + 动态背景
+# 目标为第一个参数指定的旧版 HTML，否则用写死的旧手机端 game.html；本文件只作历史补丁留档。
+# 以 UTF-8 整读，sub 对内存文本要求精确片段恰好出现一次，全部成功后才覆盖写回；首次失败不会落盘。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 def sub(old, new, tag):
+    # 替换内存 s 中唯一的 old 为 new，tag 仅定位日志；无返回值。
+    # 不唯一就 exit(1)，避免只换首页入口却没换 hideAll/监听绑定，或样式错插到别处。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); print('  [OK]', tag)
 
 # ① 首页结构重做（说明文字搬进「玩法」弹窗）
+# 保留 startBtn、setBtn1、bookBtn 这些旧 ID，只重排旧首页并新增首页装饰、战绩容器、选关按钮等；
+# 原玩法说明完整移到单独 helpOv，故必须整块命中，否则可能留下两套首页或丢掉旧机制说明。
 sub("""<div class="ov" id="startOv">
   <h1>共鸣之塔</h1>
   <div class="sub">在路径两侧布置元素塔，阻止敌人抵达终点</div>
@@ -66,6 +72,8 @@ sub("""<div class="ov" id="startOv">
 </div>""", '首页结构')
 
 # ② 主界面美术样式（追加在 </style> 前）
+# 在旧样式末尾追加纯 CSS 首页美术；</style> 原文只能有一个，多个样式结束标签会令匹配数不为 1。
+# 新规则主要绑定 #startOv .home-*、#helpOv 及按钮类，覆盖文字渐变、漂浮/脉冲动画、两列菜单；不改结算样式。
 sub("</style>",
 """  /* ===== v5.8 主界面美术（纯 CSS，无外部素材） ===== */
   #startOv{justify-content:center;overflow-y:auto;overflow-x:hidden;padding:0;}
@@ -111,6 +119,8 @@ sub("</style>",
 </style>""", '主界面样式')
 
 # ③ 首页战绩渲染 + 玩法弹窗逻辑
+# renderHome 每次从 td_best、td_endless_best、prog.stars/unlocked 读快照拼 HTML，只读展示，不主动写存档；
+# 读取 localStorage 和 prog 失败时用零值/保底，不参与伤害。插在 hideAll 前，后面只需在统一关闭路径调用。
 sub("""function hideAll(){""",
 """/* ===== v5.8 首页战绩（读取本地存档，给主界面"游戏感"） ===== */
 function renderHome(){

@@ -4,6 +4,9 @@ p_a3.py —— 《共鸣之塔》v5 补丁：① 物理塔/辅助塔参与共鸣
 用法: python3 p_a3.py [目标html]   默认 /data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html
 规则: 每处替换精确整段匹配；匹配次数 != 1 立即报错并 exit(1)，不写回。
 """
+# 留档补充：TARGET 是第一个参数，否则取默认的旧手机端 GAME 路径；只改这一份 HTML，不接受到仓库外乱跑。
+# 工作方式是把补丁内容写成 JS 源码字符串，在内存里调用 rep() 顺序替换，全部成功才以 UTF-8 写回。
+# 原文件若混杂多套规则或已更新，片段不唯一会立即退出；因此不能把本脚本当当前版本的可重跑迁移工具。
 import io, sys
 
 TARGET = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
@@ -12,6 +15,10 @@ s = io.open(TARGET, encoding='utf-8').read()
 N = 0
 
 def rep(tag, old, new):
+    # 应用一处带标签的精确替换，失败即停止整个补丁。
+    # tag 供成功/失败日志定位；old 是旧版 HTML 中的整段锚点，new 是替换后的文本。
+    # 无返回值；成功会修改全局 s 并把计数 N 加一，失败打印到 stderr 后 exit(1)。
+    # 此时前面只有内存改动，脚本尚未写文件；末尾统一写回可避免半套共振/BOSS 改动落盘。
     global s, N
     c = s.count(old)
     if c != 1:
@@ -22,6 +29,8 @@ def rep(tag, old, new):
     sys.stdout.write('  [OK] %s\n' % tag)
 
 # ============ ① 共鸣组合：物理塔 / 辅助塔参与 ============
+# 只扩写 resonanceOf 的 pair/o.elem 分支：旧四组强弱配对与默认共振保留，新增物理四组；辅助只给攻击塔增幅。
+# 这里同时写入 statAt 的提示和 hitEnemy 的消费逻辑，拆开应用会让新字段完全不起作用。
 rep('R1 resonanceOf：新增 物理 4 组合 + 增幅场',
 '''      if (pair === 'fire+ice'){ res.dmgMul += 0.70; res.splash = 1.0; res.tags.push('热震'); }
       else if (pair === 'fire+thunder'){ res.dmgMul += 0.80; res.rateMul += 0.25; res.tags.push('等离子'); }
@@ -52,6 +61,8 @@ rep('R2 statAt：注明新字段不是倍率（防误用）',
   var r = t.res || { dmgMul:1, rateMul:1, rangeMul:1 };''')
 
 # ============ ② hitEnemy 真正生效 ============
+# 保持原有伤害公式与随机暴击调用不变，在伤害计算和持续毒伤上接入新字段；改错会波及所有塔的结算。
+# 电磁炮护甲系数为 1、熔铁仅对基础护甲大于零的目标倍伤，碎冰只加暴击概率；腐蚀同时影响持续毒伤与燃爆立即伤害。
 rep('R3 hitEnemy：无视护甲 / 破甲增伤 / 暴击加成',
 '''function hitEnemy(t, e, st, def, isChain){
   var armor = 1 - (e.armor || 0) * (1 - (def.pierce || 0));
@@ -77,6 +88,8 @@ rep('R4 hitEnemy：腐蚀（毒伤 ×1.8）',
   if (t.res && t.res.dotInstant && def.dot){ e.hp -= def.dot * def.dotT * t.res.dotInstant * dotK; }''')
 
 # ============ ③ updateTowers 支持「沉默」 ============
+# 在筛选光环/无伤害塔之前先处理沉默：被沉默的塔不选目标也不开火，但 cd 照常衰减，结束可立即出手。
+# silencedT 归零后下一帧自然恢复；不能误把辅助塔也纳入沉默列表。锚点必须是原来的遍历开头。
 rep('R5 updateTowers：被沉默的塔停火（冷却照常衰减）',
 '''  for (var i = 0; i < towers.length; i++){
     var t = towers[i], def = ELEMS[t.elem];
@@ -97,6 +110,9 @@ rep('R5 updateTowers：被沉默的塔停火（冷却照常衰减）',
     t.cd -= dt;''')
 
 # ============ ④ spawnEnemy：BOSS 技能字段 + 新增函数 ============
+# 给敌人对象增加狂暴/技能倒计时，并加入待生成队列、带坐标生成、最近塔沉默、BOSS 技能更新等实现。
+# 召唤不直接在遍历 enemies 时原地 push，而由主循环的 flushPendingSpawn 统一落地，避免漏怪或迭代混乱。
+# 狂暴只触发一次；普通怪也带技能字段但被 updateBossSkills 的 e.boss 判断跳过；这个巨大替换块须整体命中。
 rep('R6 spawnEnemy：BOSS 技能字段 + 召唤/沉默/技能主循环',
 '''    slowT: 0, slowF: 1, dotT: 0, dotD: 0, hitFlash: 0, dir: 0, spawnT: 0.36, walk: Math.random()*6.28
   });
@@ -183,6 +199,7 @@ function updateBossSkills(dt){
 }''')
 
 # ============ ⑤ 主循环接入 ============
+# 在敌人推进之后、塔开火之前运行 BOSS 技能并交付召唤队列；漏掉任何一步都会让新技能只改数值不生效。
 rep('R7 frame：updateEnemies 之后调用 BOSS 技能 + 安全点插入召唤物',
 '''    updateEnemies(dt);
     if (running) updateTowers(dt);
@@ -194,6 +211,7 @@ rep('R7 frame：updateEnemies 之后调用 BOSS 技能 + 安全点插入召唤�
     updateHud();''')
 
 # ============ ⑥ 音效 ============
+# 在 SFX 表最后一个 error 回调后追加 rage/summon/silence；保留原 error 方法，不能让对象尾括号错配。
 rep('R8 SFX：狂暴 / 召唤 / 沉默',
 '''  error:   function(){ tone({ freq:196, dur:0.18, vol:0.07, type:'square' }); }
 };''',
@@ -204,6 +222,8 @@ rep('R8 SFX：狂暴 / 召唤 / 沉默',
 };''')
 
 # ============ ⑦ 视觉：沉默的塔 / BOSS 狂暴光环 ============
+# 沉默覆盖层必须紧跟在画完塔身之后，才不会盖掉塔型细节；用短暂灰白和标记提示玩家塔为何不开火。
+# BOSS 狂暴环只给已狂暴的 BOSS 画，全部圈保存在 save/restore 内，不能影响之后敌人/环境的画笔状态。
 rep('R9 draw：被沉默的塔灰白 + ⚡ 断线标记',
 '''    drawTowerBody(x, y, rad, tw.elem, def.color, k);
     // 辅助塔：显示光环范围''',
@@ -235,6 +255,7 @@ rep('R10 draw：BOSS 狂暴红色光环脉冲',
     }''')
 
 # ============ ⑧ 开场说明 ============
+# 在旧版共振说明之后逐行补新组合；只教玩家新规则，不含结算逻辑，少插入只影响说明。
 rep('R11 startOv：补一行新组合说明',
 '''    <b>同元素相邻</b> → <i>共振</i>（伤害+25%）<br>''',
 '''    <b>同元素相邻</b> → <i>共振</i>（伤害+25%）<br>

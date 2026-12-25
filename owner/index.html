@@ -1,5 +1,15 @@
+<!-- ============================================================================
+     文件：owner/index.html —— 站长中心页面（/owner/，仅站长可编辑，其他人只读）
+     用途：一个页面按身份切换四个视图：正在确认登录 → 未登录登录卡 → 非站长只读提示 → 站长工作台；工作台再分「文章 / 公告 / 其他工具」三个标签。
+     被谁加载：浏览器直接访问 /owner/（主站导航的「站长」入口）；本页加载 Firebase 兼容版 SDK 9.23.0、firebase-config.js、blog-time.js、owner.js、owner-welcome.js 与 site-shell.js。
+     依赖的 DOM：下面每个区块的 id 都被 owner/owner.js 用 getElementById 绑定（如 ownerLoading、ownerLogin、ownerReadonly、ownerWork、postListView、postEditor、postForm、annForm、ownerDialog 等），改 id 必须同步改 owner.js。
+     数据来源：Firebase Auth 决定身份（必须 uid 等于 window.SITE_OWNER_UID 且 emailVerified === true）；文章读写 Firestore 集合 blog_posts；公告读写 site_announcement/current。真正的权限由 firestore.rules 的 isOwner() 强制，前端隐藏入口只是体验。
+     样式：site-system.css 与 site-pages.css 提供全站 token 与外壳，blog.css 提供文章预览的 Markdown 排版，owner.css 提供本页布局（作用域 .mm-owner-page）。
+     修改注意：本次只加注释、不改本页脚本/样式引用的 ?v= 数字；以后改代码后按仓库惯例统一递增 ?v= 并更新 sw.js 的 CACHE_NAME；不要给表单加 action 或去掉 novalidate（提交全部由 owner.js 拦截校验）；保持 noindex,nofollow，避免站长页面被搜索引擎收录。
+     ============================================================================ -->
 <!DOCTYPE html>
 <html lang="zh-CN">
+<!-- 区块：文档头部。noindex,nofollow 不收录此页；theme-color 是移动端地址栏颜色；先同步加载 site-config.js（提供 FIREBASE_CONFIG、SITE_OWNER_UID 等全局配置），再依次引入 site-system.css、site-pages.css、blog.css（预览排版）与专用 owner.css，gate.js 带 defer 做设备/反爬检查，owner-welcome.css 供站长登录欢迎动画使用。 -->
 <head>
   <meta charset="UTF-8">
   <script src="/site-config.js?v=3"></script>
@@ -16,22 +26,27 @@
   <script defer src="/gate.js?v=6"></script>
 <link rel="stylesheet" href="/owner-welcome.css?v=1">
 </head>
+<!-- 区块：页面外壳。.mm-page 是公共页面样式钩子，.mm-owner-page 让 owner.css 的样式限定在本页；返回主站链接用 .mm-back-home（窄屏显示短文案） -->
 <body class="mm-page mm-owner-page">
   <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+  <!-- 区块：站长中心主容器（.owner-shell 限制最大宽度 1120px、控制上下留白） -->
   <main id="main" class="mm-main">
     <div class="mm-container owner-shell">
+      <!-- 页面标题区：只做展示，不放任何操作 -->
       <header class="owner-head">
         <p class="mm-eyebrow">OWNER · 站长中心</p>
         <h1>站长中心</h1>
         <p class="owner-sub">只在这里做三件事：写文章、改公告、打开其他站长工具。站内其他页面仍然只读。</p>
       </header>
 
+      <!-- 状态一（#ownerLoading）：初始唯一可见的区块；owner.js 的 initAuth() 初始化失败时会把中文错误直接写进这里；setView() 负责切换四个区块的 hidden 属性。 -->
       <!-- 状态一：正在确认 Firebase 登录状态 -->
       <section class="owner-card owner-state" id="ownerLoading" aria-live="polite">
         <p>正在确认登录状态…</p>
       </section>
 
+      <!-- 状态二（#ownerLogin）：未登录时显示；Google 按钮 #ownerGoogle、GitHub 按钮 #ownerGithub、邮箱密码表单 #ownerEmailForm 由 owner.js bindEvents() 绑定到 Firebase Auth（弹窗登录或邮箱密码登录），#loginMsg 显示中文错误。这里故意没有退出按钮。 -->
       <!-- 状态二：未登录（只显示登录方式，不显示退出登录） -->
       <section class="owner-card owner-login" id="ownerLogin" hidden>
         <h2>登录站长账号</h2>
@@ -56,6 +71,7 @@
         <p class="owner-back-links"><a href="/blog/">← 返回博客</a></p>
       </section>
 
+      <!-- 状态三（#ownerReadonly）：已登录但不是站长，或站长邮箱尚未验证时显示；#readonlyWho 由 owner.js enterIdentity() 写入具体原因（不是站长账号 / 邮箱还没验证）；#readonlyLogout 退出当前账号；没有任何编辑表单。 -->
       <!-- 状态三：已登录但不是站长（只读提示，没有任何表单） -->
       <section class="owner-card owner-readonly" id="ownerReadonly" hidden>
         <h2>当前账号不是站长</h2>
@@ -67,8 +83,10 @@
         </div>
       </section>
 
+      <!-- 状态四（#ownerWork）：仅当 uid 匹配且 emailVerified === true 时由 enterIdentity() 显示；#workWho、#workWhoSub 显示站长身份与说明；#workLogout 绑定退出（有未保存修改会先二次确认）。 -->
       <!-- 状态四：站长工作台 -->
       <section id="ownerWork" hidden>
+        <!-- 身份条：显示当前站长名称/邮箱与邮箱已验证提示，右侧是「查看博客」链接和退出登录按钮 -->
         <div class="owner-identity">
           <div>
             <p class="owner-who" id="workWho"></p>
@@ -81,22 +99,27 @@
         </div>
 
         <!-- 工作台分段：文章 / 公告 / 其他工具 -->
+        <!-- 区块：工作台标签栏（role=tablist）。三个按钮 #tabBtnPosts、#tabBtnAnn、#tabBtnTools 的 aria-controls 指向下方对应的 tabpanel；owner.js 的 switchTab()/goTab() 负责切换 aria-selected 与面板 hidden，文章有未保存修改时会先 askConfirm 再切换。 -->
         <nav class="owner-tabs" role="tablist" aria-label="站长工作台">
           <button type="button" class="owner-tab" id="tabBtnPosts" role="tab" aria-selected="true" aria-controls="tabPosts">文章</button>
           <button type="button" class="owner-tab" id="tabBtnAnn" role="tab" aria-selected="false" aria-controls="tabAnn">公告</button>
           <button type="button" class="owner-tab" id="tabBtnTools" role="tab" aria-selected="false" aria-controls="tabTools">其他工具</button>
         </nav>
 
+        <!-- 区块：标签页「文章」#tabPosts（role=tabpanel，对应 #tabBtnPosts）。内部是两个互斥视图：#postListView 列表与 #postEditor 编辑，由 owner.js 的 openNew()/openEdit()/leaveEditor() 切换 hidden。 -->
         <!-- ============ 文章 ============ -->
         <section id="tabPosts" role="tabpanel" aria-labelledby="tabBtnPosts" class="owner-panel">
+          <!-- 文章列表视图 #postListView：owner.js loadPosts() 读取 Firestore 集合 blog_posts 的全部文档（含草稿），renderPosts() 按筛选条件把卡片渲染到 #postsList；#postCount 显示篇数，#postsEmpty 是空状态与加载失败提示。 -->
           <div id="postListView">
             <div class="owner-section-head">
               <div>
+                <!-- 文章管理标题区：右上「新建文章」按钮 #newPostBtn 由 owner.js openNew() 打开空白编辑器（自动填当前北京时间并准备临时 slug） -->
                 <h2>文章管理</h2>
                 <p class="owner-note">草稿不会出现在公开博客里；发布后刷新博客就能看到。</p>
               </div>
               <button type="button" class="mm-btn" id="newPostBtn">＋ 新建文章</button>
             </div>
+            <!-- 筛选/搜索条：#statusFilter（状态 all/published/draft）、#typeFilter（类型 all/article/essay）、#postSearch（标题或 slug 子串，不区分大小写）任一变化都会调用 renderPosts() 重新渲染；#postCount 带 role=status、aria-live=polite 让读屏播报筛选结果数量。 -->
             <div class="owner-filters">
               <label class="owner-filter-label" for="statusFilter">状态
                 <select id="statusFilter"><option value="all">全部</option><option value="published">已发布</option><option value="draft">草稿</option></select>
@@ -109,16 +132,20 @@
               </label>
               <span class="owner-count" id="postCount" role="status" aria-live="polite"></span>
             </div>
+            <!-- 文章卡片容器 #postsList：内容完全由 renderPosts() 用 DOM API 创建（标题、标签、摘要用 textContent 写入，避免 XSS）；每张卡片有编辑、已发布文章的查看链接（新窗口 rel=noopener）与删除按钮。 -->
             <div id="postsList" class="owner-posts"></div>
             <p class="owner-empty" id="postsEmpty" hidden>还没有文章。点右上角「新建文章」写第一篇吧。</p>
           </div>
 
+          <!-- 文章编辑视图 #postEditor（默认 hidden）：一次只做一件事的「第二视图」。openNew()/openEdit() 显示它并隐藏列表；leaveEditor()/askBack() 返回列表（有未保存修改时 askConfirm）。表单 #postForm 带 novalidate，全部校验交给 owner.js validatePost()。 -->
           <div id="postEditor" hidden>
             <div class="owner-editor-bar">
               <button type="button" class="owner-btn owner-btn--small" id="backToList">← 返回文章列表</button>
               <span class="owner-state-text" id="editorState" role="status" aria-live="polite"></span>
             </div>
+            <!-- 区块：文章表单 #postForm。input 事件统一 markDirty() + renderPreview()；按钮全是 type=button 不提交表单，保存由 owner.js savePost(published, label) 直接写 Firestore。 -->
             <form id="postForm" novalidate>
+              <!-- 编辑器标题行：#editorTitle 在新建/编辑/保存后由 owner.js 切换文案；#modeEditBtn 与 #modePreviewBtn 只在视口 <=900px 时由 owner.css 显示，setEditorMode() 切换 #editorLayout 的 owner-preview-mode 类来在编辑/预览之间切换（宽屏两栏并排、无需手动切换）。 -->
               <div class="owner-editor-head">
                 <h2 id="editorTitle">新建文章</h2>
                 <div class="owner-mode-switch" role="group" aria-label="编辑或预览">
@@ -126,39 +153,48 @@
                   <button type="button" class="owner-mode-btn" id="modePreviewBtn" aria-pressed="false">预览</button>
                 </div>
               </div>
+              <!-- 文章字段网格（两列；带 wide 修饰类的 .owner-field 横跨两列）。各字段 id 与 owner.js 的 validatePost()/openEdit()/savePost() 对应；maxlength/required 只是浏览器提示，真正限制在 validatePost() 与 Firestore 规则： -->
               <div class="owner-form-grid">
                 <div class="owner-field owner-field--wide">
                   <label for="pTitle">标题 <span class="owner-required" aria-hidden="true">*</span></label>
+                  <!-- pTitle 标题：必填、最多 120 字；新建时输入标题会在用户未手改 slug 前自动生成 slugify 结果 -->
                   <input id="pTitle" type="text" maxlength="120" required placeholder="例如：博客开张">
                 </div>
                 <div class="owner-field">
                   <label for="pSlug">Slug（网址的一部分） <span class="owner-required" aria-hidden="true">*</span></label>
+                  <!-- pSlug（网址片段，也是 Firestore 文档 id）：只允许小写字母/数字/连字符，最长 81；保存后只读（避免产生重复文章）；新建时随标题自动生成，手动改过（slugTouched）后不再覆盖，清空则由 post-<UTC 时间戳> 兜底 -->
                   <input id="pSlug" type="text" maxlength="81" required placeholder="my-first-post" autocapitalize="off" spellcheck="false">
                   <p class="owner-hint" id="slugHint">小写字母、数字和连字符；保存后不能修改。</p>
                 </div>
                 <div class="owner-field">
                   <label for="pType">类型</label>
+                  <!-- pType 类型：article（文章）或 essay（感言），决定卡片徽标与筛选归类 -->
                   <select id="pType"><option value="article">文章</option><option value="essay">感言</option></select>
                 </div>
                 <div class="owner-field">
                   <label for="pDate">发布时间（北京时间）</label>
+                  <!-- pDate 发布时间（北京时间）：datetime-local 控件，step=60 以 1 分钟为步进；旧 date-only 文章由 BlogTime.toInputValue 显示为当天 00:00，保存时 fromInputValue 统一写 YYYY-MM-DDTHH:mm（无时区后缀表示北京时间）。博客卡片/文章页的「改时间」带 ?post=<slug>&focus=date 打开本页时，openFromQuery() 会自动滚动并聚焦到这里。 -->
                   <input id="pDate" type="datetime-local" step="60">
                   <p class="owner-hint">可精确到分钟；旧文章只有日期时按当天 00:00 处理。</p>
                 </div>
                 <div class="owner-field">
                   <label for="pTags">标签</label>
+                  <!-- pTags 标签：英文逗号、中文逗号或空白分隔；parseTags() 去空去重，最多 10 个；详情页与博客列表用标签筛选 -->
                   <input id="pTags" type="text" placeholder="用逗号分隔，最多 10 个" autocomplete="off">
                 </div>
                 <div class="owner-field owner-field--wide">
                   <label for="pSummary">摘要 <span class="owner-char-count" id="summaryCount">0/300</span></label>
+                  <!-- pSummary 摘要：最多 300 字，用于列表卡片、搜索结果与 meta description；右上 #summaryCount 由 renderPreview() 更新为「N/300」 -->
                   <textarea id="pSummary" maxlength="300" rows="2" placeholder="列表和搜索结果里显示的一两句话"></textarea>
                 </div>
                 <div class="owner-field owner-field--wide">
                   <label for="pCover">封面图片 URL（可选）</label>
+                  <!-- pCover 封面 URL（可选）：留空不写 cover 字段；填了必须是 http(s):// 或 / 开头的站内路径 -->
                   <input id="pCover" type="url" placeholder="https://… 或 /blog/assets/…" autocomplete="off">
                 </div>
               </div>
 
+              <!-- Markdown 快捷工具栏：每个 [data-md] 按钮由 owner.js insertMd(kind) 在正文光标处插入对应语法（bold/heading/link/list/quote/code/table），没有选区时填入占位文字并保持光标位置合理；#wordCount 由 renderPreview() 写入「阅读约 X 分钟」。 -->
               <div class="owner-md-toolbar" role="group" aria-label="Markdown 快捷插入">
                 <button type="button" class="owner-tool" data-md="bold">B 加粗</button>
                 <button type="button" class="owner-tool" data-md="heading">H2 标题</button>
@@ -170,9 +206,11 @@
                 <span class="owner-hint" id="wordCount"></span>
               </div>
 
+              <!-- 编辑/预览布局 #editorLayout：宽屏两栏并排（左输入、右实时预览）；<=900px 时 owner.css 只显示当前模式那一栏，.owner-preview-mode 类由 setEditorMode() 切换。预览来自 renderMarkdown() 先转义再套受控标签后的安全输出，写进 #postPreview；正文为空时显示 #previewEmpty。 -->
               <div class="owner-editor-layout" id="editorLayout">
                 <div class="owner-editor-pane owner-editor-pane--edit">
                   <label class="owner-pane-label" for="pContent">正文（Markdown） <span class="owner-required" aria-hidden="true">*</span></label>
+                  <!-- pContent 正文（Markdown）：必填；input 事件触发 markDirty() + renderPreview()。自绘 Markdown 渲染器支持标题、列表、引用、代码块、表格、图片与链接，原始 HTML 一律转义。 -->
                   <textarea id="pContent" class="owner-content-input" spellcheck="false" required placeholder="支持标题、列表、引用、代码块、表格、图片和链接"></textarea>
                 </div>
                 <div class="owner-editor-pane owner-editor-pane--preview">
@@ -182,6 +220,7 @@
                 </div>
               </div>
 
+              <!-- 保存动作行（按钮全部 type=button，避免提交表单刷新页面）：#saveDraftBtn 保存为草稿（published=false；对已发布文章等于取消发布）；#publishBtn 在新建/草稿时是「发布」，已发布文章由 setLockState() 改成「保存修改」直接保持已发布；#unpublishBtn 仅已发布时显示；#deleteBtn 仅已有文章显示（新建时隐藏），删除前 askConfirm 二次确认；#viewPostLink 仅已发布文章显示，新窗口打开 /blog/post.html?slug=<slug>。 -->
               <div class="owner-actions owner-save-actions">
                 <button type="button" class="mm-btn mm-btn--ghost" id="saveDraftBtn">保存草稿</button>
                 <button type="button" class="mm-btn" id="publishBtn">发布</button>
@@ -189,11 +228,13 @@
                 <button type="button" class="owner-btn owner-btn--danger" id="deleteBtn" hidden>删除这篇文章</button>
                 <a class="owner-btn owner-btn--small" id="viewPostLink" href="/blog/" target="_blank" rel="noopener" hidden>查看文章 ↗</a>
               </div>
+              <!-- 编辑器提示 #editorMsg：owner.js 的 msg() 写入校验错误或保存成功等中文反馈，role=status 与 aria-live=polite 让读屏播报；失败原因来自 friendlyError() 的错误码翻译。 -->
               <p class="owner-msg" id="editorMsg" role="status" aria-live="polite"></p>
             </form>
           </div>
         </section>
 
+        <!-- 区块：标签页「公告」#tabAnn（role=tabpanel，对应 #tabBtnAnn）：左侧编辑表单 #annForm，右侧实时预览 #annPreview；读写 Firestore 文档 site_announcement/current，保存后全站外壳下次加载会读到。 -->
         <!-- ============ 公告 ============ -->
         <section id="tabAnn" role="tabpanel" aria-labelledby="tabBtnAnn" class="owner-panel" hidden>
           <div class="owner-section-head">
@@ -202,39 +243,49 @@
               <p class="owner-note">会显示在主导航下方。保存后刷新任意页面即可看到；关闭开关或清空文字就不会显示。</p>
             </div>
           </div>
+          <!-- 公告编辑/预览布局 .owner-ann-layout：宽屏两栏（表单 + 预览），<=900px 变单栏且取消预览的粘性定位 -->
           <div class="owner-ann-layout">
+            <!-- 公告表单 #annForm：input 事件统一置 annDirty、刷新字数与预览；submit 事件由 owner.js 拦截 preventDefault 后调用 saveAnnouncement()；novalidate 让校验由脚本完成。 -->
             <form class="owner-card owner-ann-form" id="annForm" novalidate>
               <div class="owner-field">
                 <label for="aText">公告文字 <span class="owner-char-count" id="aTextCount">已输入 0 字</span></label>
+                <!-- aText 公告文字（不限长度，仅受 Firestore 单文档大小限制）；旁边 #aTextCount 实时显示「已输入 N 字」；文字为空或未启用时前台不显示公告。 -->
                 <textarea id="aText" rows="4" placeholder="例如：📢 博客开张：文章和感言都会发在这里"></textarea>
               </div>
+              <!-- 公告多链接区：#addAnnLinkBtn 调用 createAnnLinkRow(null, true) 在 #annLinkRows 追加一行并聚焦网址输入框；每行含网址、可选文字与删除按钮（点击由 #annLinkRows 上的事件委托处理）；空网址行不保存；保存时同时把第一条镜像到旧字段 link/linkText 兼容旧缓存页面；读取优先 links 数组，旧文档只有 link/linkText 时兼容为一条。 -->
               <div class="owner-links-head">
                 <span class="owner-links-label" id="annLinksLabel">公告链接（可选，可添加多个）</span>
                 <button type="button" class="owner-btn owner-btn--small" id="addAnnLinkBtn">＋ 添加链接</button>
               </div>
+              <!-- 动态链接行容器 #annLinkRows：子行由 owner.js createAnnLinkRow() 用 createElement 生成，label 的 for/id 用自增序号 annLinkUrl-N 与 annLinkText-N 保持唯一；aria-labelledby 指向「公告链接」标题。 -->
               <div id="annLinkRows" class="owner-link-rows" role="group" aria-labelledby="annLinksLabel"></div>
               <p class="owner-hint" id="annLinksHint">填了链接网址才会保存这一行；链接文字留空时前台显示“查看详情”；可添加任意多个链接。</p>
               <div class="owner-ann-grid">
                 <div class="owner-field">
+                  <!-- aPages 显示范围：all=全站页面，home=仅首页（值非法时保存按 all 处理） -->
                   <label for="aPages">显示范围</label>
                   <select id="aPages"><option value="all">全站页面</option><option value="home">仅首页</option></select>
                 </div>
                 <div class="owner-field">
+                  <!-- aId 公告 ID（只读，不需手输）：访客端用 localStorage 的 mm_ann_closed_<id> 记公告条关闭、mm_ann_modal_ack_<id> 记公告弹窗确认；改 ID 等于发布「新公告」，之前关闭过的人会重新看到。 -->
                   <label for="aId">公告 ID（关闭条/弹窗记忆用）</label>
                   <input id="aId" type="text" readonly>
                 </div>
               </div>
               <div class="owner-ann-grid">
+                <!-- aEnabled 启用公告复选框；#newAnnIdBtn 由 owner.js 生成 ann-<时间36进制>-<随机4位> 的新 ID 并置 annDirty，提示保存后重新弹给访客 -->
                 <label class="owner-check" for="aEnabled"><input id="aEnabled" type="checkbox"> 启用公告</label>
                 <button type="button" class="owner-btn owner-btn--small" id="newAnnIdBtn">换新 ID（新公告会重新弹给所有人）</button>
               </div>
               <p class="owner-hint">ID 不用手输：点上面的按钮会自动生成一个新的；保存后，之前点过关闭或将弹窗点过“确定”的访客都会重新看到公告条和新公告弹窗。只改文字不改 ID，不会重新弹；想让所有人重新看到，请点「换新 ID」。</p>
               <div class="owner-actions">
+                <!-- 公告保存/重置：#saveAnnBtn 调用 saveAnnouncement()（校验 ID 与每行链接格式，错误时中文提示并聚焦出错的网址输入框；成功写 Firestore 后更新 annSaved、清除 annDirty）；#resetAnnBtn 调用 loadAnnouncement(true) 丢弃未保存修改并重新读取已保存内容（不会删除线上公告）；#annMsg 是提示区。 -->
                 <button type="button" class="mm-btn" id="saveAnnBtn">保存公告</button>
                 <button type="button" class="owner-btn owner-btn--small" id="resetAnnBtn">重置为已保存的内容</button>
               </div>
               <p class="owner-msg" id="annMsg" role="status" aria-live="polite"></p>
             </form>
+            <!-- 公告实时预览：#annPreview 是 aria-hidden 的视觉预览（annPreview() 按当前输入重建，不写数据库也不发请求），#annPreviewHint 说明显示范围与「保存后刷新页面生效」。 -->
             <div class="owner-ann-preview-wrap">
               <div class="owner-pane-label">前台效果预览</div>
               <div class="owner-ann-preview" id="annPreview" aria-hidden="true"></div>
@@ -243,6 +294,7 @@
           </div>
         </section>
 
+        <!-- 区块：标签页「其他工具」#tabTools（role=tabpanel，对应 #tabBtnTools）：纯静态入口列表，没有表单也不写数据；所有链接新窗口打开并带 rel=noopener（防止新页面通过 window.opener 操作本页）。 -->
         <!-- ============ 其他工具 ============ -->
         <section id="tabTools" role="tabpanel" aria-labelledby="tabBtnTools" class="owner-panel" hidden>
           <div class="owner-section-head">
@@ -251,6 +303,7 @@
               <p class="owner-note">这些是原来账号里的小入口，现在统一放在这里；都需要站长权限或站长自己登录 Firebase。</p>
             </div>
           </div>
+          <!-- 工具卡片网格 .owner-tools（桌面两列、<=620px 单列）：用户管理、站长留言箱、声库实验室、玩家汇总、旧管理页、Firebase 控制台；这些是旧页面或外部入口，权限由各自页面再校验。 -->
           <div class="owner-tools">
             <a class="owner-tool-card" href="/games/users.html" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">🗂️</span><span><strong>用户管理</strong><small>查看注册用户 / 登录记录（旧页面）</small></span></a>
             <a class="owner-tool-card" href="/games/contact-manager.html" target="_blank" rel="noopener"><span class="owner-tool-icon" aria-hidden="true">💬</span><span><strong>站长留言箱</strong><small>查看与处理访客留言（旧页面）</small></span></a>
@@ -264,7 +317,9 @@
     </div>
   </main>
 
+  <!-- 二次确认对话框 #ownerDialog（原生 dialog，showModal 打开）：owner.js askConfirm(text, okLabel) 写入 #dialogText 与 #dialogOk 文案并显示，closeConfirm(ok) 关闭并把确认或取消的结果 resolve 给调用方；Esc 键触发的 cancel 事件被拦截为「取消」。用于删除文章、离开未保存修改、切换标签/退出登录前的确认。 -->
   <!-- 二次确认弹窗（删除文章 / 离开未保存内容） -->
+  <!-- 对话框结构：标题 #dialogTitle、说明 #dialogText、取消 #dialogCancel、确认 #dialogOk（确认按钮文案由调用方改成「删除」「离开」等明确动词）；aria-labelledby 与 aria-describedby 关联标题和说明，供读屏朗读。 -->
   <dialog class="owner-dialog" id="ownerDialog" aria-labelledby="dialogTitle" aria-describedby="dialogText">
     <h2 id="dialogTitle">确认操作</h2>
     <p id="dialogText"></p>
@@ -274,6 +329,7 @@
     </div>
   </dialog>
 
+  <!-- 区块：尾部脚本。Firebase 兼容版 SDK（app、auth、firestore 9.23.0，不带 defer，保证按顺序加载）供 owner.js 登录与读写数据库；firebase-config.js 提供 FIREBASE_CONFIG；blog-time.js 提供北京时间与阅读时长 window.BlogTime；owner.js 是全部交互逻辑（依赖上面的 DOM 与 SDK）；owner-welcome.js 只负责站长主动登录成功后的欢迎动画；site-shell.js 是全站外壳。 -->
   <!-- Firebase 现有依赖（只在本页加载） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
@@ -281,7 +337,9 @@
   <script src="/firebase-config.js?v=2"></script>
   <script src="/blog/blog-time.js?v=2" defer></script>
   <script src="/owner/owner.js?v=7" defer></script>
+  <!-- owner-welcome.js：站长欢迎动画。owner.js 的 armWelcome() 在用户主动点 Google/GitHub/邮箱登录前调用 window.OwnerWelcome.arm()，是否播放由该模块按站长 UID 与邮箱验证再判定 -->
   <script src="/js/owner-welcome.js?v=1" defer></script>
+  <!-- site-shell.js：全站公共导航、公告条/弹窗与登录状态（默认值来自 site-config.js，优先读 Firestore 公告） -->
   <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

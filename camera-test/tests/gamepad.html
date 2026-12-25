@@ -1,4 +1,22 @@
 <!DOCTYPE html>
+<!--
+  文件：camera-test/tests/gamepad.html（手柄测试独立页面）
+  用途：显示浏览器 Gamepad（游戏手柄）接口提供的设备信息；把标准布局上的按钮、扳机和左右摇杆实时映射到
+        视觉指示；按输入秒数请求手柄震动执行器（vibrationActuator）的 dual-rumble（双马达）震动效果。
+  共享资源：/site-config.js?v=3（head 首部同步加载）；../hardware.css（硬件测试通用主题和返回按钮）；
+            /site-system.css?v=19（全站设计系统基础层）；/site-shell.js?v=17（页尾 defer 延后加载的共享外壳）。
+  DOM（Document Object Model，文档对象模型，即页面元素树）id：#status 连接状态；#device 设备 id；
+            #strongTime/#weakTime 左右震动秒数；视觉反馈 #b0..#b5、#b8/#b9、#b12..#b15、#lt/#rt、#ltValue/#rtValue、
+            #leftDot/#leftValue、#rightDot/#rightValue。震动按钮用内联 onclick 调全局函数，不通过 id 绑定。
+  脚本流程：首屏读取主题 → gamepadconnected/gamepaddisconnected 维护当前手柄 → getVibrationActuator() 取执行器
+            供左/右/同时震动和停止使用 → update() 通过 requestAnimationFrame 每帧重新读取按钮、摇杆和扳机状态并绘制。
+  权限与隐私：手柄数据来自 navigator.getGamepads()，通常需要用户先按手柄按键才会被发现；不申请摄像头、麦克风
+            或定位等权限。手柄 id、按键和轴值只在当前页面的内存与 DOM 中处理和显示，不上传、不保存；
+            内联脚本唯一的 localStorage 读取是主题偏好。震动必须由设备/浏览器提供执行器，缺失时 alert 提示，不假装成功。
+  修改注意点：b0..b15 是标准手柄按钮编号，面板只有部分 id，增删按键必须同步 update() 的索引与 HTML；震动时长输入
+            仅有 HTML 的 min/step，脚本直接 Number 转换后乘 1000，没有再校验。camera-test 与 hardware-lab 独立维护，
+            不要跨目录同步；共享资源 ?v= 与 sw.js 的 CACHE_NAME 由维护者统一递增，本轮不改数值。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -15,6 +33,7 @@ content="width=device-width, initial-scale=1.0">
 
 <style>
 
+/* 区块：亮色基础布局；body 使用浅灰底、居中文本和 25px 内边距，页面没有 @media 断点，窄屏靠流式宽度、按钮行 flex 均分及 .controller 的最大宽度适配 */
 body{
     margin:0;
     padding:25px;
@@ -27,6 +46,7 @@ h1{
     margin-bottom:10px;
 }
 
+/* 区块：连接状态与设备信息；#status、#device 由内联脚本写入，#device 的 word-break:break-all 防止长手柄 id 撑破布局 */
 #status{
     margin:15px;
     font-size:18px;
@@ -38,6 +58,7 @@ h1{
     word-break:break-all;
 }
 
+/* 区块：手柄可视化面板与读数；.controller 最大宽度 500px。.key.pressed、.trigger-fill 的 width、.stick-dot 的 left/top 都由 update() 系列函数动态修改；.key 的 transition .05s 与按下 scale(1.12) 让反馈更及时。120px 摇杆、25px 圆点、初始 left/top 47px 与脚本的“47 + 轴值 * 45”必须配套，改尺寸要一起核对 */
 .controller{
     max-width:500px;
     margin:25px auto;
@@ -73,6 +94,7 @@ h1{
     transform:scale(1.12);
 }
 
+/* 区块：模拟扳机填充条；.trigger 是固定宽高和裁切的轨道，.trigger-fill 默认 0%，updateTrigger() 用按钮 value（约 0 到 1）乘 100% 写内联宽度 */
 .trigger{
     width:110px;
     height:20px;
@@ -87,6 +109,7 @@ h1{
     background:#555;
 }
 
+/* 区块：摇杆底座和圆点；.stick 是 120px 圆形轨道，.stick-dot 25px 用绝对定位，left/top 初值 47px 约为居中位置，updateStick() 每帧按轴值在中心附近移动圆点 */
 .stick{
     width:120px;
     height:120px;
@@ -106,6 +129,7 @@ h1{
     top:47px;
 }
 
+/* 区块：读数文字、震动按钮与秒数输入；.value 显示轴/扳机读数，button 提供内边距和圆角，input 固定 70px 宽容纳秒数；本段没有单独的深色或响应式规则 */
 .value{
     font-size:13px;
     margin-top:8px;
@@ -126,6 +150,7 @@ input{
 }
 
 
+/* 区块：手柄页旧版深色主题（body.dark-mode）；覆盖亮色背景、面板、按键/摇杆/扳机、读数和输入框颜色。色值均为硬编码，不读取共享样式中的 --mm-* 主题变量；是否进入深色由脚本给 body 加 dark-mode 类决定 */
 /* 深色 */
 
 body.dark-mode{
@@ -178,6 +203,7 @@ body.dark-mode input{
 
 
 <style>
+/* 区块：主站黑调深色覆盖层（加载顺序在主样式之后）；用 !important 压过早先的亮色/灰调规则，统一深色背景、卡片、按钮与输入框，并给标题紫色强调、正文灰色和返回按钮配色。后面的专用规则、上一段深色主题和 ../hardware.css 共同参与层叠，改主题时不能只删这里的 !important 或只改一处 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
     background:#121212 !important;
@@ -212,10 +238,12 @@ body.dark-mode .hardware-back{
 </head>
 
 <body>
+<!-- 区块：全站返回入口与页面标题；.mm-back-home 指向主站根路径，供共享脚本 site-shell.js 识别并纳入统一外框，不绑定手柄逻辑。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <h1>🎮 手柄测试</h1>
 
+<!-- 区块：手柄连接状态；#status 由连接/断开事件和 getCurrentGamepad() 更新，#device 显示 event.gamepad.id 或轮询到的 pad.id，初始提示用户先连接并按任意普通按键。 -->
 <div id="status">
 请连接手柄，然后按任意普通按键
 </div>
@@ -223,6 +251,7 @@ body.dark-mode .hardware-back{
 <div id="device"></div>
 
 
+<!-- 区块：手柄震动面板；#strongTime 是左/强马达秒数，#weakTime 是右/弱马达秒数，四个按钮的内联 onclick 分别调用全局 vibrateStrong()、vibrateWeak()、vibrateBoth()、stopGamepadVibration()。结果只体现在设备是否震动，不在面板显示文字。 -->
 <div class="controller">
 
 <h2>📳 手柄震动</h2>
@@ -278,6 +307,7 @@ value="1">
 </div>
 
 
+<!-- 区块：肩键 LB/RB；#b4/#b5 的 pressed 类由 updateButton() 按标准 buttons[4]/[5].pressed 切换，这里只显示状态、不接收点击。 -->
 <div class="row">
 
 <div>
@@ -304,6 +334,7 @@ RB
 </div>
 
 
+<!-- 区块：模拟扳机 LT/RT；#lt/#rt 是填充条，updateTrigger() 按标准 buttons[6]/[7].value 改其 width，#ltValue/#rtValue 写四舍五入后的百分比文字。 -->
 <div class="row">
 
 <div>
@@ -348,6 +379,7 @@ class="value">
 </div>
 
 
+<!-- 区块：面键 X/Y/B/A；页面从左到右固定为 #b2(X)、#b3(Y)、#b1(B)、#b0(A)，不是按画面顺序编号；updateButton() 按标准 buttons 索引切换 pressed 类。 -->
 <div class="row">
 
 <div id="b2" class="key">
@@ -369,6 +401,7 @@ A
 </div>
 
 
+<!-- 区块：左右摇杆；updateStick() 读取标准 axes[0..3]，移动 #leftDot/#rightDot 并在 #leftValue/#rightValue 写 X/Y 两位小数；底座和圆点尺寸由上方 .stick/.stick-dot 控制。 -->
 <div class="row">
 
 <div>
@@ -419,6 +452,7 @@ Y 0.00
 </div>
 
 
+<!-- 区块：十字键；#b12/#b14/#b13/#b15 分别代表上/左/下/右，由标准 buttons[12..15].pressed 驱动 updateButton() 的 pressed 类。 -->
 <h3>十字键</h3>
 
 <div class="row">
@@ -446,6 +480,7 @@ Y 0.00
 </div>
 
 
+<!-- 区块：菜单/辅助键；#b8/#b9 对应常见标准布局中的选择/开始等按键，仍由 updateButton() 按 buttons[8]/[9].pressed 同步状态。 -->
 <div class="row">
 
 <div id="b8" class="key">
@@ -459,6 +494,7 @@ Y 0.00
 </div>
 
 
+<!-- 区块：硬件大厅返回按钮；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做相对路径跳转，不涉及手柄权限。 -->
 <button
 class="hardware-back hardware-back"
 onclick="location.href='../index.html'">
@@ -468,10 +504,25 @@ onclick="location.href='../index.html'">
 
 <script>
 
+/*
+ * 文件：camera-test/tests/gamepad.html 的内联手柄轮询、可视化与震动脚本。
+ * 用途：读取浏览器 Gamepad API（游戏手柄编程接口），实时显示标准布局中的按钮、扳机和摇杆；通过手柄的
+ *   vibrationActuator（震动执行器）请求双马达震动。本页逻辑全部内联，没有独立业务脚本文件。
+ * 依赖：navigator.getGamepads()、window 的 gamepadconnected/gamepaddisconnected 事件、手柄对象的
+ *   buttons[].pressed/value、axes[]、vibrationActuator.playEffect/reset；DOM（页面元素树）id 见各函数。
+ *   震动按钮由内联 onclick 调用 vibrateStrong()/vibrateWeak()/vibrateBoth()/stopGamepadVibration()。
+ * 流程：加载时读 localStorage.theme 恢复深色 → 连接事件记住手柄，断开事件清理 → update() 每帧调用
+ *   getCurrentGamepad() 以及 updateButton()/updateStick()/updateTrigger() 绘制，再预约下一帧 → 用户点击时读秒数请求震动。
+ * 状态与隐私：gamepad 只保存当前手柄；设备数据和输入时长均在本地内存处理，不发业务请求、不上传、不写存储；
+ *   输入框只被读取，不保存。各函数副作用与失败回退见函数注释。
+ * 修改注意点：面板 id、标准按钮/轴索引、47/45 等映射值与 CSS 尺寸互相依赖，改一处要一起核对 HTML/CSS；
+ *   改动后重跑注释等价校验。本脚本注释内不得写 script 结束标签字面量。
+ */
 /* ============================
    主站深色模式
 ============================ */
 
+// 仅在加载时读取 localStorage 的 theme 键：严格等于 "dark" 才给 body 加深色类；不写回偏好，也不响应运行中的主题切换。
 if(localStorage.getItem("theme") === "dark"){
 
     document.body.classList.add("dark-mode");
@@ -483,9 +534,16 @@ if(localStorage.getItem("theme") === "dark"){
    手柄
 ============================ */
 
+// 当前页面选中的手柄引用；这里只记住手柄对象和它的 index，实时按键/轴值仍由每帧的 getCurrentGamepad() 重新读取。
 let gamepad = null;
 
 
+/*
+ * gamepadconnected 事件的匿名回调（无返回值）。
+ * @param {GamepadEvent} event 浏览器在手柄可用时派发；event.gamepad 含 id、index 等基本信息。
+ * 副作用：把 event.gamepad 存为当前手柄；把 #status 写成已连接、#device 写成设备 id。
+ * 注意：浏览器通常要等用户按一下手柄按键后才派发此事件，与页面提示“先按任意普通按键”对应。
+ */
 window.addEventListener(
     "gamepadconnected",
     function(event){
@@ -506,6 +564,11 @@ window.addEventListener(
 );
 
 
+/*
+ * gamepaddisconnected 事件的匿名回调（无返回值）。
+ * @param {GamepadEvent} event 断开事件；用 event.gamepad.index 判断是否与当前选中的手柄相同。
+ * 副作用：索引匹配且 gamepad 非空时清空全局引用；无论匹配与否都写 #status 为已断开、清空 #device。
+ */
 window.addEventListener(
     "gamepaddisconnected",
     function(event){
@@ -532,12 +595,20 @@ window.addEventListener(
 );
 
 
+/*
+ * 从浏览器取得当前应显示的 Gamepad 最新状态。
+ * @returns {Gamepad|null} 先按已记住的 gamepad.index 查（数组槽可能为空）；否则遍历所有非空槽，选中后同步
+ *   #status/#device 为已连接并返回该手柄；一个都没有时返回 null。
+ * 副作用：可能更换全局 gamepad 引用并写两处 DOM 文本。浏览器若没有 navigator.getGamepads 会抛 TypeError，
+ *   本页没有在该调用前做特性检测。
+ */
 /* ============================
    获取当前手柄
 ============================ */
 
 function getCurrentGamepad(){
 
+    // 每帧重新取当前快照（某些槽位可能为 null）；不要长期缓存某次按键值，否则画面不会随输入更新。
     const pads =
         navigator.getGamepads();
 
@@ -551,6 +622,7 @@ function getCurrentGamepad(){
     }
 
 
+    // 事件未触发或旧引用失效时，从浏览器列表补选第一个非空手柄；选中后把连接状态和设备信息同步到界面。
     for(
         const pad of pads
     ){
@@ -580,6 +652,12 @@ function getCurrentGamepad(){
 }
 
 
+/*
+ * 取得当前手柄的震动执行器，并在不可用时用浏览器 alert（阻塞式提示框）告知用户。
+ * @returns {object|null} 手柄提供 vibrationActuator 时返回该对象；未连接或没有该属性时弹窗后返回 null。
+ *   这里只检查属性是否存在，没有进一步确认 playEffect 或 dual-rumble 效果是否被该设备支持。
+ * 副作用：可能 alert；可能通过 getCurrentGamepad() 更新连接状态和全局手柄引用。
+ */
 /* ============================
    震动
 ============================ */
@@ -597,6 +675,7 @@ function getVibrationActuator(){
 
     }
 
+    // 属性存在不代表一定支持所需效果类型；返回后各震动函数直接调用 playEffect，没有 try/catch 处理拒绝。
     if(!pad.vibrationActuator){
 
         alert(
@@ -612,6 +691,12 @@ function getVibrationActuator(){
 }
 
 
+/*
+ * 按 #strongTime 的秒数请求左/强马达震动，同时把右/弱马达强度设为 0。
+ * @returns {void} 无返回值；不等待 playEffect 返回的 Promise，也没有成功提示或失败捕获。
+ * 副作用：可能 alert（无手柄/无执行器）；读取输入框并用 Number 转数字，请求 dual-rumble：duration 为秒数乘 1000 毫秒，
+ *   startDelay:0，strongMagnitude:1（强），weakMagnitude:0（弱）。
+ */
 function vibrateStrong(){
 
     const actuator =
@@ -619,6 +704,7 @@ function vibrateStrong(){
 
     if(!actuator) return;
 
+    // 输入框的 min/step 只是浏览器表单限制，这里直接 Number(value) 后乘 1000；没有判空、取绝对值或范围截断，NaN/负数会原样传给 API。
     const seconds =
         Number(
             document.getElementById(
@@ -626,6 +712,7 @@ function vibrateStrong(){
             ).value
         );
 
+    // playEffect 是异步请求但本页不 await；设备可能拒绝、忽略或完成时不弹提示。秒数来自 #strongTime，预期单位为秒，API 的 duration 单位为毫秒。
     actuator.playEffect(
         "dual-rumble",
         {
@@ -644,6 +731,12 @@ function vibrateStrong(){
 }
 
 
+/*
+ * 按 #weakTime 的秒数请求右/弱马达震动，同时把左/强马达强度设为 0。
+ * @returns {void} 无返回值；不等待 playEffect 返回的 Promise，也没有成功提示或失败捕获。
+ * 副作用：可能 alert；读取 #weakTime 并用 Number 转数字，请求 dual-rumble：duration 为秒数乘 1000 毫秒，
+ *   startDelay:0，strongMagnitude:0（强），weakMagnitude:1（弱）。
+ */
 function vibrateWeak(){
 
     const actuator =
@@ -651,6 +744,7 @@ function vibrateWeak(){
 
     if(!actuator) return;
 
+    // 与强震动共用同一套输入假设：不做脚本级校验/截断，直接按毫秒时长请求弱马达。
     const seconds =
         Number(
             document.getElementById(
@@ -658,6 +752,7 @@ function vibrateWeak(){
             ).value
         );
 
+    // 只把 weakMagnitude 置 1，strongMagnitude 置 0；若要同时保留另一档设置，应使用下面的 vibrateBoth()。
     actuator.playEffect(
         "dual-rumble",
         {
@@ -676,6 +771,12 @@ function vibrateWeak(){
 }
 
 
+/*
+ * 同时请求强、弱两个马达震动，时长取 #strongTime 与 #weakTime 中较大的秒数。
+ * @returns {void} 无返回值；不等待 playEffect 返回的 Promise，也没有成功提示或失败捕获。
+ * 副作用：可能 alert；读取两个输入框并 Number 转数字，先 Math.max 取较大秒数再乘 1000 毫秒，
+ *   请求 dual-rumble，strongMagnitude 与 weakMagnitude 都为 1。
+ */
 function vibrateBoth(){
 
     const actuator =
@@ -697,6 +798,7 @@ function vibrateBoth(){
             ).value
         );
 
+    // 单次 dual-rumble 只有一个总 duration；设计上取较长请求让两个马达同时工作，较短的那个不会单独提前停。若任一输入为 NaN，Math.max 结果也为 NaN。
     actuator.playEffect(
         "dual-rumble",
         {
@@ -718,6 +820,12 @@ function vibrateBoth(){
 }
 
 
+/*
+ * 请求停止当前手柄震动（“停止”按钮的内联 onclick 调用它）。
+ * @returns {void} 无返回值。
+ * 副作用：可能 alert；执行器提供 reset 方法时调用它。reset 返回的 Promise 未等待/捕获；没有 reset 时函数不做事，
+ *   不会给出“无法停止”的界面提示。
+ */
 function stopGamepadVibration(){
 
     const actuator =
@@ -725,6 +833,7 @@ function stopGamepadVibration(){
 
     if(!actuator) return;
 
+    // reset 在不同实现中可能缺失；先检查存在再调用，避免直接调用 undefined 抛 TypeError。
     if(
         actuator.reset
     ){
@@ -740,6 +849,14 @@ function stopGamepadVibration(){
    按钮
 ============================ */
 
+/*
+ * 按手柄按钮的按下状态切换面板上一个按键的样式。
+ * @param {number} index 标准按钮索引，映射到 DOM id "b" + index。
+ * @param {Gamepad} pad 当前手柄快照，读取 pad.buttons[index]。
+ * @returns {void} 无返回值。页面没有对应 id（例如只用于扳机/摇杆的内置按钮）时直接返回；
+ *   否则在 button && button.pressed 为真时添加 pressed 类，否则移除。
+ * 副作用：只改 DOM classList，不读输入框、不写存储、不发请求。
+ */
 function updateButton(
     index,
     pad
@@ -755,6 +872,7 @@ function updateButton(
     const button =
         pad.buttons[index];
 
+    // 没有 pressed 布尔或按钮缺失时走 else 移除高亮，避免松开后样式残留；未知 id 已在上面提前返回。
     if(
         button &&
         button.pressed
@@ -779,6 +897,15 @@ function updateButton(
    摇杆
 ============================ */
 
+/*
+ * 把一个摇杆的二维轴值画成圆点位移和两位小数读数。
+ * @param {Gamepad} pad 当前手柄快照。
+ * @param {number} x 横轴在 pad.axes 中的索引；@param {number} y 纵轴索引。
+ * @param {string} dotId 圆点元素的 id；@param {string} valueId 读数元素的 id。
+ * @returns {void} 无返回值。
+ * 副作用：把圆点 style.left/top 写为 (47 + 轴值 * 45)px，并用 innerHTML 把 #valueId 写为两行 X/Y 两位小数。
+ *   47px 是 120px 轨道内 25px 圆点的近似居中位置，45px 是最大偏移；轴缺失或值为 0 时用 || 0 回退，没有范围截断。
+ */
 function updateStick(
     pad,
     x,
@@ -787,6 +914,7 @@ function updateStick(
     valueId
 ){
 
+    // 用 || 0 防止缺轴（undefined）或 NaN 类假值把坐标拼成非数字；轴正常范围约 -1 到 1，负值合法且为真，会原样保留。
     let px =
         pad.axes[x] || 0;
 
@@ -800,6 +928,7 @@ function updateStick(
         );
 
 
+    // left/top 都以 47px 为起点、45px 为每单位轴值的偏移；圆点宽 25px，所以 -1 到 1 时位置约在 2px 到 92px。
     dot.style.left =
         (47 + px * 45) + "px";
 
@@ -807,6 +936,7 @@ function updateStick(
         (47 + py * 45) + "px";
 
 
+    // 读数用 innerHTML 的换行标签分两行；px/py 已被 Number 轴值转换为数字，toFixed(2) 固定两位小数。
     document.getElementById(
         valueId
     ).innerHTML =
@@ -822,6 +952,14 @@ function updateStick(
    扳机
 ============================ */
 
+/*
+ * 更新模拟扳机的填充条宽度和百分比读数。
+ * @param {Gamepad} pad 当前手柄快照；@param {number} index buttons 数组索引（本页 LT=6、RT=7）。
+ * @param {string} fillId 填充条元素 id；@param {string} valueId 百分比文字元素 id。
+ * @returns {void} 无返回值。
+ * 副作用：把 fill.style.width 写成 value * 100 + "%"，把 #valueId 的 textContent 写成 Math.round(value * 100) + "%"。
+ *   pad.buttons[index]?.value || 0 在按钮缺失或 value 为 0/假值时回退 0；没有把 value 截断到 0 到 1。
+ */
 function updateTrigger(
     pad,
     index,
@@ -829,6 +967,7 @@ function updateTrigger(
     valueId
 ){
 
+    // 可选链 ?. 在按钮缺失时不抛错；|| 0 兼容没有 value 的按钮。用 Math.round 显示整数百分比，填充条宽度保留原值乘 100%。
     const value =
         pad.buttons[index]?.value || 0;
 
@@ -853,14 +992,22 @@ function updateTrigger(
    主循环
 ============================ */
 
+/*
+ * 手柄面板的逐帧绘制主循环。
+ * @returns {void} 无返回值；每帧末尾通过 requestAnimationFrame(update) 预约下一帧，因此会持续运行到页面结束。
+ * 副作用：getCurrentGamepad() 可能更新状态/设备信息；有手柄时逐个刷新按钮 pressed 类，并更新左右摇杆及 LT/RT 显示；
+ *   无手柄时跳过绘制，但仍继续预约下一帧等待连接。
+ */
 function update(){
 
     const pad =
         getCurrentGamepad();
 
 
+    // 只有取到 pad 才读取 buttons/axes；没有手柄时保留面板上次静态样式，继续循环等待，不清空也不报错。
     if(pad){
 
+        // 遍历 buttons 的原索引逐个刷新；updateButton() 对页面不存在的按钮 id 会直接返回。
         for(
             let i = 0;
             i < pad.buttons.length;
@@ -875,6 +1022,7 @@ function update(){
         }
 
 
+        // 标准映射：左摇杆占 axes[0]、axes[1]（先水平后垂直）；下方右摇杆占 axes[2]、axes[3]。
         updateStick(
             pad,
             0,
@@ -893,6 +1041,7 @@ function update(){
         );
 
 
+        // 标准映射：buttons[6] 是 LT、buttons[7] 是 RT，使用模拟值 value（约 0 到 1）而不是 pressed 布尔值。
         updateTrigger(
             pad,
             6,
@@ -911,6 +1060,7 @@ function update(){
     }
 
 
+    // 预约下一个显示帧再执行 update()；持续轮询是发现未触发连接事件的手柄所需的代价，本页没有取消循环的逻辑。
     requestAnimationFrame(
         update
     );
@@ -918,6 +1068,7 @@ function update(){
 }
 
 
+// 脚本加载后立即启动第一帧轮询，不需要先连接手柄。
 update();
 
 </script>

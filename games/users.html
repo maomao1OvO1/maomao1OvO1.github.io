@@ -12,20 +12,44 @@
   - 后端接口 https://maomao-admin-api.onrender.com/api/users。
 安全注意：站长邮箱做了混淆；接口用 Bearer Token，后端会再次校验站长身份。文中涉及的 key/token 值一律以「密钥」代称，不做打印或改动。
 -->
+<!-- 【补充说明 · 依赖、权限、数据与修改注意】
+     页面用途：站长用户管理页，列出注册用户的邮箱/账号、登录方式、注册时间、上次登录、IP、游客编号；
+     带 noindex,nofollow，不面向访客与搜索引擎。
+     依赖共享资源：/site-config.js、/gate.js、/site-shell.js、bg.css、/responsive.css、/site-system.css、
+     图标；gstatic 固定版本 9.23.0 的 firebase-app-compat.js / firebase-auth-compat.js 与
+     ../firebase-config.js 注入的 window.FIREBASE_CONFIG；浏览器 API：fetch、localStorage.theme、atob、Date。
+     访问权限（三层）：① 页面初始显示 #gate、#panel 为 display:none；Firebase Auth 登录状态回调取出用户邮箱
+     转小写，与源码中混淆的 OWNER_EMAIL 全等才显示面板并请求数据。② 取得 Firebase ID token 后调用后台
+     maomao-admin-api 的 GET /api/users，以 Authorization: Bearer 携带令牌。③ 后端校验令牌与站长权限后才
+     返回用户数组（401=令牌无效，403=非站长）；前端隐藏只是体验，不能代替后端校验，用户数据由后台用
+     Admin SDK 访问，firestore.rules 默认拒绝客户端直读。前端不要保存/记录/展示 token，也不要把混淆邮箱当加密。
+     数据来源与去向：只向 https://maomao-admin-api.onrender.com/api/users 发带 Bearer 的 GET 请求；返回的
+     users 数组只在当前页用 textContent 渲染成表格（邮箱、登录方式、注册时间、上次登录、IP、游客编号）。
+     本页不直连 Firestore、不发起任何增改删操作、不写 localStorage（只读 theme）、不写文件或日志。
+     修改注意：保留 Bearer 头、401/403 分支的提示与后端二次校验；不要放宽权限或用前端邮箱匹配替换后端校验；
+     不要在源码、注释、控制台打印任何真实 token/邮箱/用户数据；所有用户字段用 textContent 写入防 XSS；
+     改共享脚本/样式时走项目缓存策略，不随意改 ?v= 数字；脚本注释里不写 script 结束标签文字。 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 
 <head>
+<!-- 区块：文档头部资源 —— 站点公开配置、内联域名归一脚本、共享访问门禁、图标、页面标题与内联样式。 -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
+<!-- 区块：GitHub Pages 域名小写归一内联脚本 —— 只在 hostname 含 github.io 且有大写字母时整页替换跳转，
+     Firebase Auth 的授权域名区分大小写；下面脚本内部注释说明替换 location.href 主机段的做法。 -->
 <script>
 // #maomao-lc-redirect 域名大小写统一：GitHub Pages 大小写同站，但 Firebase 授权域名区分大小写 → 强制全小写
+// 条件：hostname 含 github.io 且不是全小写时触发；Firebase Auth 授权域名区分大小写，不归一会被拒。
+// 取 location.href 中 location.host 的起点 __i，只把主机段替换为小写，保留路径/查询/锚点；
+// location.replace 是整页替换导航，不保留历史记录。无自定义函数与网络请求；普通/正式小写域名不走分支。
 if (location.hostname.indexOf("github.io") >= 0 && location.hostname !== location.hostname.toLowerCase()) {
   var __i = location.href.indexOf(location.host);
   location.replace(location.href.slice(0, __i) + location.hostname.toLowerCase() + location.href.slice(__i + location.host.length));
 }
 </script>
 
+<!-- 区块：共享访问门禁与页面元信息 —— gate.js 延迟加载；robots 禁止索引；图标/主题色/视口设置。 -->
 <script defer src="/gate.js?v=6"></script>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" type="image/png" href="../icon.png">
@@ -34,20 +58,36 @@ if (location.hostname.indexOf("github.io") >= 0 && location.hostname !== locatio
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>用户管理 · 毛毛</title>
 <style>
+/* 区块：内联基础样式（亮色默认）—— 用户管理页独立样式，与公共站点样式叠加：浅灰底、正文居中、Arial；
+   标题用主题紫 #7C5CBF；暗色样式在文件底部用 body.dark-mode 覆写。 */
 body { text-align:center; font-family:Arial, sans-serif; background:#f5f5f5; margin:0; padding:15px; }
 h1 { color:#7C5CBF; }
+/* 区块：毛玻璃卡片（.gate 登录门 / .box 用户表格）—— 用半透明浅紫白底与圆角阴影；backdrop-filter 提供
+   高斯模糊与饱和度提升，-webkit- 前缀兼容旧版 WebKit/Safari；.gate 宽 480px、上方 40px 居中，
+   .box 宽 700px 内容左对齐以便表格扫读；padding 与 margin:auto 控制卡片内边距与水平居中。 */
 .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); max-width:480px; margin:40px auto; background: rgba(251, 249, 254, .62); padding:25px; border-radius:15px; box-shadow:0 3px 12px rgba(30, 25, 41,0.12); }
 .box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); max-width:700px; margin:10px auto; background: rgba(251, 249, 254, .62); padding:15px 18px; border-radius:15px; box-shadow:0 3px 12px rgba(30, 25, 41,0.12); text-align:left; }
+/* 区块：按钮 —— 紫色主题按钮（#7C5CBF 底浅字、圆角 10px）；hover 加深为 #6543a5 表示可按、cursor:pointer。
+   本页没有业务按钮的 action，仅作为独立主题基础样式保留。 */
 button { padding:9px 14px; border:none; border-radius:10px; font-size:15px; margin:4px; background:#7C5CBF; color:#FBF9FE; cursor:pointer; }
 button:hover { background:#6543a5; }
+/* 区块：消息状态 —— #msg 默认灰字；.err 红字表示读取/权限错误（脚本 className 设为 "msg err"）。 */
 .msg { color:#666; margin:6px 0; }
 .msg.err { color:#c94f4f; }
+/* 区块：用户表格 —— width:100% 与 border-collapse 让六列紧贴成网格，1px 浅灰边线与 6px/8px 内边距保证
+   对齐和可读；表头浅紫底深紫字作为列名；td.mail 左对齐并用 word-break:break-all 让长邮箱/账号在
+   窄列中强制换行，避免撑破表格宽度。其他单元格默认继承 body 的居中。 */
 table { width:100%; border-collapse:collapse; margin-top:8px; font-size:14px; }
 th, td { border:1px solid #e0e0e0; padding:6px 8px; }
 th { background:#f3edff; color:#6543a5; }
 td.mail { text-align:left; word-break:break-all; }
+/* 区块：固定返回入口与横向滚动 —— .back-home 钉在视口右上角（fixed、z-index:9），浅紫胶囊、深紫文字；
+   .scroll 的 overflow-x:auto 让六列表格在小屏上只在容器内横向滚动，不把整个页面撑出视口。 */
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
 .scroll { overflow-x:auto; }
+/* 区块：暗色模式覆写 —— 由 body 的主题脚本读 localStorage.theme，为 "dark" 时给 body 加 .dark-mode；
+   背景 #121212、文字浅色，卡片保留毛玻璃但压暗到 rgba(30,30,42,.72)，表头/边框/返回链接换为暗紫配色。
+   亮色改动或新增元素时需同步这里，保持暗色下的可读对比；响应式由公共 responsive.css 与本页 .scroll 协作。 */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box, .dark-mode .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
 .dark-mode th { background:#2a2438; color:#bb9cff; }
@@ -55,6 +95,8 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .back-home { background:#333; color:#bb9cff; }
 </style>
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
+<!-- 区块：预取连接与全站样式 —— preconnect 提前与 gstatic 建立 DNS+连接；dns-prefetch 预解析 Firestore 与
+     ipwho.is；随后加载全站柔光背景 bg.css、响应式 responsive.css、公共样式 site-system.css。 -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
@@ -65,22 +107,32 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 </head>
 
 <body>
+<!-- 区块：返回主站入口 —— 右上角固定链接，纯静态导航，不访问数据。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：深色主题初始化内联脚本 —— 读浏览器本地设置 theme，等于 "dark" 时给 body 加 dark-mode 类，使上面
+     的暗色覆写生效；无函数、无网络请求、不写存储。 -->
 <script>
 // ===== 读取深色模式 =====
+// 页面级小脚本：localStorage 是浏览器本地键值存储，只读 theme 键；用 classList.add 让 body.dark-mode 生效。
+// 即使不存在或不可读也按亮色继续（读取异常未被此脚本捕获，一般浏览器环境可用）；不涉及用户数据或 token。
 if(localStorage.getItem("theme") === "dark"){
     document.body.classList.add("dark-mode");
 }
 </script>
 
+<!-- 区块：页面标题 —— 静态文案。 -->
 <h1>👥 用户管理</h1>
 
+<!-- 区块：登录门 #gate —— 初始显示，只说明仅站长可用；匹配站长邮箱并取得 token 后由登录状态回调隐藏。
+     #gateWhy 由回调写入“已登录但非站长”或“请先登录”的动态提示。 -->
 <div id="gate" class="gate">
     <p>⚠️ 这个页面只有<b>站长（毛毛账号）</b>能用。</p>
     <p id="gateWhy">请先登录毛毛账号。</p>
 </div>
 
+<!-- 区块：用户管理面板 #panel —— 初始 style="display:none"，站长邮箱通过前端检查后显示；#msg 是加载/错误/人数
+     提示；#tbody 是内联脚本用 DOM API 创建的用户行容器。数据只来自带 Bearer token 的 admin API，非 Firestore 直读。 -->
 <div id="panel" style="display:none;">
     <div class="box">
         <div class="msg" id="msg">加载中...</div>
@@ -100,24 +152,60 @@ if(localStorage.getItem("theme") === "dark"){
     </div>
 </div>
 
+<!-- 区块：Firebase 认证依赖 —— gstatic 固定 9.23.0 compat 版脚本提供全局 firebase（app/auth）；
+     ../firebase-config.js 注入公开前端配置 window.FIREBASE_CONFIG，供下方主脚本初始化，不属于用户数据。 -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="../firebase-config.js"></script>
 <script>
+/* ============================================================================
+   内联脚本：games/users.html 用户管理
+   【用途】仅站长使用：拿后台返回的注册用户数组，渲染邮箱/账号、登录方式、注册时间、上次登录、IP、游客编号。
+   【加载与调用】页面加载即初始化 Firebase 并注册 onAuthStateChanged；匹配站长且 getIdToken 完成后调
+   loadUsers()；没有其他页面调用本脚本的全局函数，也没有写操作入口。
+   【依赖 DOM】#gate、#gateWhy、#panel、#msg、#tbody；全局 firebase 与 window.FIREBASE_CONFIG（前置资源提供）；
+   浏览器 fetch、localStorage.theme（只读，用于主题）、atob、Date。
+   【主要流程】① 定义 API_BASE 与混淆站长邮箱 → ② 初始化 Firebase（只一次）→ ③ 登录状态回调按邮箱匹配
+   并请求 ID token → ④ loadUsers 带 Bearer 调后台 /api/users → ⑤ renderUsers 构造表格，provLabel/fmtTime 格式化。
+   【权限与数据边界】前端邮箱匹配只决定面板是否显示；数据权限由 maomao-admin-api 在服务端验 ID token 与站长身份
+   （401 无效、403 无权限），用户数据经 Admin SDK 读取，客户端 Firestore 默认拒绝。Bearer 令牌只在网络请求头里使用，
+   不写 localStorage、不输出到页面/日志；所有用户可控字段用 textContent 防 XSS；页面无 POST/PATCH/DELETE。
+   【修改注意】不要移除 Authorization 头、不要放宽 401/403 的判断，不要用前端检查替代后端校验；
+   保留 API 返回结构 users（数组）与字段名 email/displayName/guestName/providers/createdAt/lastSignInAt/ip；
+   改共享资源版本号按项目流程走；注释中不写脚本结束标签文字，不打印真实凭据/用户数据。
+   ========================================================================== */
 // ===== 配置 =====
 const API_BASE = "https://maomao-admin-api.onrender.com";   // 站长后台 API（maomao-admin-api）
+// API_BASE 是 Render 上部署的站长后台地址；本页只调用同源的 /api/users 路径（GET，带 Bearer 令牌）。
 // 站长邮箱（混淆存储，防爬虫；与 login.js 一致）
+// 立即执行函数：atob 把 Base64 还原为文本 → split("") 拆成字符 → reverse 逆序 → join 拼回 → toLowerCase 转小写；
+// 任一解码步骤抛错则 catch 返回空串，此时正常用户邮箱无法与 "" 匹配，面板不会显示（失败关闭界面入口）。
+// 混淆不是加密或权限控制，只是降低源码直接采集站长邮箱的门槛；真正的用户数据授权在后端。
 const OWNER_EMAIL = (function(){ try { return atob("bW9jLmxpYW1nQDFvdm8xb2Ftb2Ft").split("").reverse().join("").toLowerCase(); } catch(e){ return ""; } })();
 
+// __idToken：Firebase 登录后拿到的短期身份令牌（ID token）。初始为 null，由下面的回调异步填入；
+// 它只放在 Authorization: Bearer 请求头里发给后台，不写入 localStorage、不打印；loadUsers 没有 token 时只提示等待。
 let __idToken = null;
 
+// 只初始化一次 Firebase：firebase.apps 非空说明已初始化，避免重复 initializeApp 抛错；配置由公开前端脚本注入。
 if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
+/**
+ * Firebase Auth 登录状态变化回调（匿名函数）：页面加载时注册，SDK 在登录、退出或令牌变化时调用。
+ * @param {object|null} user 当前 Firebase 用户；未登录时为 null。用 user.email 小写后与 OWNER_EMAIL 全等比较。
+ * @returns {void} 不返回数据；匹配时隐藏 #gate、显示 #panel，并异步取 ID token 后加载用户列表（每次状态变化都会重拉）；
+ * 不匹配时显示门禁、隐藏面板，并写 #gateWhy 为“已登录但不是站长”或“请先登录”提示。token 获取失败没有 catch 提示。
+ * 副作用仅界面显隐与后续 API 读取。前端邮箱比较只是入口体验，数据授权由后台验证 Bearer token 决定。
+ */
 firebase.auth().onAuthStateChanged(function(user){
     if (user && String(user.email || "").toLowerCase() === OWNER_EMAIL) {
+        // 匹配站长邮箱：先切换显示，再把“取 token → 加载用户”串成异步链，保证请求时已拿到令牌。
         document.getElementById("gate").style.display = "none";
         document.getElementById("panel").style.display = "block";
+        // 匿名回调 t：getIdToken() 成功返回后收到 Firebase ID token 字符串（短期身份凭证）；存入模块级 __idToken
+        // 后立刻调 loadUsers()。如果用户很快退出，令牌过期/失效由后台返回 401，前端只提示重新登录。
         user.getIdToken().then(function(t){ __idToken = t; loadUsers(); });
     } else {
+        // 未登录或邮箱不匹配：恢复门禁、隐藏面板；三元表达式按是否有 user 给出不同提示文字。
         document.getElementById("gate").style.display = "block";
         document.getElementById("panel").style.display = "none";
         document.getElementById("gateWhy").textContent = user
@@ -127,34 +215,63 @@ firebase.auth().onAuthStateChanged(function(user){
 });
 
 // ===== 用户列表（仅站长；maomao-admin-api 校验）=====
+/**
+ * 带站长 Bearer 令牌向后端 GET /api/users，按结果更新提示并调用 renderUsers 渲染。
+ * @returns {void} 不返回 Promise 数据；异步副作用：发带 Authorization 的只读网络请求，写 #msg、成功后写 #tbody。
+ * 未取得 __idToken 时仅提示稍后再试且不发请求。HTTP 401→提示令牌无效需重新登录；403→提示仅站长可用；
+ * 其他非 2xx→尽量读响应 JSON 的 error 字段（否则用 HTTP 状态）显示读取失败；成功→取 JSON 的 users 数组。
+ * 列表为空/缺 users 字段时渲染空数组并显示 0 位用户。网络或解析抛错由最后 catch 显示失败，不重试、不缓存。
+ */
 function loadUsers(){
     var msg = document.getElementById("msg");
+    // 令牌由登录回调异步写入；未到手就提示并且不发请求，避免后端必然 401 的无用请求。
     if (!__idToken){ msg.textContent = "获取登录令牌中，稍后再试"; return; }
     msg.textContent = "加载中..."; msg.className = "msg";
+    // GET 请求不指定 method 默认即 GET；Authorization: Bearer 是后台验明站长身份的唯一凭据来源，
+    // URL 中不拼 token，也不访问 Firestore。后台返回用户数组，前端只展示，不修改任何用户。
     fetch(API_BASE + "/api/users", { headers: { "Authorization": "Bearer " + __idToken } })
     .then(function(r){
+        // 按状态码区分：401 令牌无效/过期 → 重新登录；403 已认证但非站长权限 → 仅站长可用。
+        // 两种情况都显示红色错误样式并返回 null，让下一段 then 直接跳过渲染（消息已经写好）。
         if(r.status === 401){ msg.textContent = "⚠️ 登录令牌无效，请重新登录"; msg.className = "msg err"; return null; }
         if(r.status === 403){ msg.textContent = "⚠️ 仅站长可用（请用站长账号登录）"; msg.className = "msg err"; return null; }
         if(!r.ok){
+            // 其他错误状态（5xx/404/429 等）：尝试解析错误 JSON 显示 d.error；响应体不是 JSON 时 catch 回退 {}
+            // 以便仍能显示 "HTTP 状态码"，不会因解析二次异常而丢掉原始错误提示。整支返回 null 供下一段跳过渲染。
             return r.json().catch(function(){ return {}; }).then(function(d){
                 msg.textContent = "读取失败：" + (d && d.error ? d.error : "HTTP " + r.status);
                 msg.className = "msg err";
                 return null;
             });
         }
+        // 2xx：解析成功响应 JSON（结构应为 { users: [...] }），任何解析失败由外层 catch 统一显示读取失败。
         return r.json();
     })
+    // 匿名回调：d 是上一步的响应数据（错误分支为 null）；null 时静默返回，否则把 users 数组（缺省为 []）交给渲染。
     .then(function(d){
         if(!d) return;
         renderUsers(d.users || []);
     })
+    // 匿名回调（错误处理）：网络错误、JSON 解析异常等 → 显示 e.message，没有消息则显示“网络错误”，使用红色样式。
     .catch(function(e){ msg.textContent = "读取失败：" + (e.message || "网络错误"); msg.className = "msg err"; });
 }
+/**
+ * 把后台返回的用户数组渲染成六列表格行，并更新顶部总人数提示。
+ * @param {object[]} users 用户对象数组；每项可含 email、displayName、guestName、providers、createdAt、lastSignInAt、ip。
+ * @returns {void} 无返回值；副作用是重写 #msg 文本/样式并清空重建 #tbody 的子节点。不在前端排序或过滤，
+ * 提示“新注册在前”依赖 API 返回次序；缺失字段用回退文字/“-”显示。全部单元格用 textContent 写入，即使邮箱、
+ * 昵称、IP 带 HTML/脚本也只显示为纯文本，避免存储型 XSS；不写存储、不发请求。
+ */
 function renderUsers(users){
     var tbody = document.getElementById("tbody");
     var msg = document.getElementById("msg");
+    // 显示 API 返回的条数；className 重置为普通 msg（清掉之前的 err 红色）。
     msg.textContent = "共 " + users.length + " 位用户（新注册在前）"; msg.className = "msg";
+    // 清空旧用户行，避免重新登录/重试后出现重复或已失效的账号数据；每次用最新响应完全重建。
     tbody.innerHTML = "";
+    // 匿名回调：u 是一个用户对象；按六列表头顺序创建 td，用 textContent 显示，再逐格 append 到新 tr 和 #tbody。
+    // 邮箱/账号列优先 email，其次 displayName、guestName，都空则“(无名)”；登录方式和两个时间交给格式化函数；
+    // IP 缺失写 "-"，游客编号缺失也写 "-"。使用 DOM API + textContent，绝不把用户字段拼成 innerHTML。
     users.forEach(function(u){
         var tr = document.createElement("tr");
         var td1 = document.createElement("td"); td1.className = "mail"; td1.textContent = u.email || u.displayName || u.guestName || "(无名)";
@@ -167,19 +284,36 @@ function renderUsers(users){
         tbody.appendChild(tr);
     });
 }
+/**
+ * 把 Firebase 的登录提供方 id 数组翻成中文可读文本，例如多种登录方式合并在一个单元格。
+ * @param {string[]|undefined|null} p providers 数组（如 ["google.com","password"]）；空/缺失返回 "-"。
+ * @returns {string} 用 " / " 连接的中文标签或原 id；map 的 m 是每种提供方的中文显示名，
+ * password 映射为“邮箱”（密码/邮箱注册），google.com→Google，github.com→GitHub，未知 id 原样显示。
+ * 纯函数无副作用；每次调用新建映射对象，不修改入参。
+ */
 function provLabel(p){
     var m = { "google.com":"Google", "github.com":"GitHub", "password":"邮箱" };
     if(!p || !p.length) return "-";
+    // 匿名回调：x 是当前提供方 id 字符串；命中映射就返回中文标签，否则原样返回 x；最终用 " / " 拼成一个文本。
     return p.map(function(x){ return m[x] || x; }).join(" / ");
 }
+/**
+ * 把后台返回的时间值格式化为本地“年-月-日 时:分”，用于注册时间与上次登录列。
+ * @param {*} t 时间值（如 ISO 日期字符串或毫秒数）；假值（null/空串/0）返回 "-"。
+ * @returns {string} 有效时间返回 YYYY-M-D HH:mm（月、日不补零，时、分两位补齐，用浏览器本地时区，不显示秒与区名）；
+ * new Date(t) 解析无效时原样返回 t，避免显示 Invalid Date。纯函数无副作用。
+ */
 function fmtTime(t){
     if(!t) return "-";
     var d = new Date(t);
+    // invalid Date 与数字比较/转换会得到 NaN，因此 isNaN(d) 为真表示解析失败，回退显示原始值。
     if(isNaN(d)) return t;
+    // getMonth 从 0 计数需 +1；小时与分钟用 padStart(2,"0") 保证 09:05 格式，月和日保持原数字不补零。
     return d.getFullYear() + "-" + (d.getMonth()+1) + "-" + d.getDate() + " " + String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
 }
 </script>
 
+<!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载公共页脚/浮层等；不参与用户列表接口或鉴权。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

@@ -1,7 +1,20 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.6 阶段 A-2~A-5、B 历史补丁，接续 p_v86 的技能解锁表。关键替换与风险：
+# ① onSkillBtn 在就绪检查后加 skillUnlocked 提示，未解锁只提示并返回，不切目标也不扣冷却；
+# ② 重建技能栏时先附加 sk_help 按钮并绑 showSkillHelp，渲染循环按 un 显示锁或冷却/透明度/title，必须与 SKILLS 数一致；
+# ③ 插 skHowTo 与 showSkillHelp：按技能 key 生成用法，在 buffOv 展示各技能/解锁/冷却，关闭时恢复运行；不改 SKILLS 数值；
+# ④ 关卡 intro 按 skillUnlockedAt 分“新解锁/已有”两类展示技能；另新增 ELEM_SETS 八套、SET_NEED=3、SET_COUNT、setOn/checkElemSets/
+#    grantCard。后者统一先 apply 再按 elKey 计数、激活写 BUFFS.sets；三处直接抽卡的旧路径(商店战术档案/苦行契约/点击选卡)要全换，
+#    BUFFS 初始定义与两处新局重置加 sets，两处开局清空 SET_COUNT；漏一处会让套装未计数/跨局残留或激活状态丢失。
+# ⑤ 套装计算接在链弹/光环/暴击/破甲/狙击倍率/火与榴弹溅射及毒杀传播：雷暴 chainK=1、共鸣光环×1.5、永冻对被减速目标+20%暴击、
+#    破军对甲+0.30、狙击暴击倍率3.2、火/榴弹半径×1.3、榴弹溅射伤害×1.25，瘟疫中毒死亡向1.5格其它存活敌人传播毒。
+# p 是启动 cwd 下旧 game.html；UTF-8 整读 s，rep 每条 assert 整段恰好 cnt 次命中才改内存（BUFFS/开局重置为 cnt=2），
+# 全成功才写回。旧锚点依赖 p_v85/v86 等前置补丁，多个同类重载点必须用计数防重改或漏改；本任务不运行。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 将全局 s 中恰好 cnt 次的 old 换 new，label 是日志，无返回值；计数 AssertionError 时不写回。
+    # cnt=2 用于两处 BUFFS 重置与两个开局入口，漏一个会让旧状态/套装残留或新局读取未声明字段。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

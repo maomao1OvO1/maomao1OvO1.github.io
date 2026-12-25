@@ -1,4 +1,40 @@
 <!DOCTYPE html>
+<!--
+============================================================================
+文件：camera-test/tests/audio.html —— 🔊「音频分析」测试页（麦克风实时音量 / 波形 / 频谱 / 频段能量）
+============================================================================
+【用途】点击「开始音频分析」后向浏览器申请麦克风，用 Web Audio API 在本地实时分析声音：
+  ① 实时音量（dB）与音量进度条；② 时域波形图；③ 频域柱状频谱图；④ 低 / 中 / 高频段平均能量；
+  ⑤ 本次分析会话的峰值与平均音量。页面不播放、不录制麦克风，只把分析结果画在 canvas 与文字里。
+【依赖的脚本与样式】（按加载顺序）
+  · /site-config.js?v=3：head 最前面的站点配置脚本（运行模式、尽早恢复主题等）。
+  · 内联样式第 1 段：本页基础布局与深色模式基础配色（浅色默认 #f5f5f5 / #FBF9FE）。
+  · ../hardware.css：camera-test 目录共享样式（返回按钮、深色通用覆盖层等；与 hardware-lab/ 无关）。
+  · 内联样式第 2 段：「深色模式·黑调覆盖层」，位于共享样式之后，把深色下的底色统一成主站黑调。
+  · /site-system.css?v=19：全站共享设计系统样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=17（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等），位于末尾、不阻塞渲染。
+  · 内联主脚本：所有分析逻辑（见脚本开头的文件级说明）。
+【主要 DOM id】volume（当前 dB）、volumeBar（音量条填充）、status（状态文字）、waveCanvas（波形画布）、
+  spectrumCanvas（频谱画布）、low / mid / high（三个频段的相对能量数值）、peak（峰值 dB）、average（平均 dB）。
+  按钮 onclick 直接调用 startAudio() / stopAudio()；.hardware-back 返回 ../index.html。
+【权限与隐私】
+  · 只在用户点击「开始音频分析」时调用 navigator.mediaDevices.getUserMedia({audio:true})，请求音频输入权限；
+    浏览器会弹权限提示。需要安全上下文（HTTPS 或 localhost / 127.0.0.1），且 navigator.mediaDevices 不存在时
+    会被 try/catch 接住并显示「❌ 无法获取麦克风权限」。
+  · 音频数据只存在当前标签页的 Web Audio 节点、分析缓冲与 canvas 中，不上传服务器、不写入文件或本地存储、
+    不发送信标，也没有录音按钮；点「停止分析」会停止麦克风轨道并释放设备，离开页面由浏览器回收。
+  · 页面只在本地 localStorage 读一次 "theme" 键判断深色模式，不写它。本页未连接音频输出，不会把麦克风声音
+    从扬声器放出来（分析节点 AnalyserNode 只读取数据，不需要接 destination）。
+【修改注意点】
+  · 波形的 fftSize=2048、频谱平滑系数 0.75、dB 显示区间下限 -100 dB 与上限 0 dB、音量条 -60dB 映射 0%、频段边界 250Hz /
+    4000Hz 都是本页显示约定，改动会影响读数口径；它们只是给用户看的相对参考，不是校准过的声学仪表。
+  · 麦克风由 stream 的轨道持有，stopAudio() 必须停止轨道并取消 requestAnimationFrame；新增可视化时记得保持
+    「停止后 analyser 为 null，循环自然退出」的路径，不要把 const 全局状态改成别的对象。
+  · 只改本页，不要和 hardware-lab/ 下的相似页面或本目录其它测试页互相同步；公共脚本 / 样式的 ?v= 与 sw.js
+    的 CACHE_NAME 由全站统一维护，本轮只加注释，不改链接、脚本、数值或文案。
+  · 原始文件为 CRLF 行尾、多空行的手写风格；只插入注释，不重排格式。脚本内注释禁止出现 script 结束标签。
+============================================================================
+-->
 <html lang="zh-CN">
 
 <head>
@@ -12,6 +48,13 @@ content="width=device-width, initial-scale=1.0">
 <title>🔊 音频分析</title>
 
 <style>
+
+/* 区块：页面基础布局与浅色默认主题（内联样式第 1 段）
+   结构约定：body 居中排布；每个功能区用 .card（最大宽 500px、浅紫白底 #FBF9FE、圆角 22px）包住；
+   .desc / .label / #status 是灰色辅助文字；.value 是大号读数；button 是宽 90%、最大 350px 的触控按钮。
+   亮暗说明：这一块的配色是浅色默认值，深色由本段末尾的 body.dark-mode 规则、后面引入的 hardware.css
+   与第 2 段黑调覆盖层逐层覆盖；改颜色时要一并核对那几处，别只改这里。
+   响应式说明：没有媒体查询断点，卡片、按钮、canvas 都按宽度百分比自适应窄屏；.freq 用 flex 三等分。 */
 
 *{
     box-sizing:border-box;
@@ -73,6 +116,10 @@ button:active{
     transform:scale(.97);
 }
 
+/* 区块：两张实时图表画布（波形 #waveCanvas、频谱 #spectrumCanvas）
+   画布的绘图分辨率由 HTML 的 width="600" height="200" 决定，这里只把它按 CSS 宽度 100% 自适应缩放、
+   固定显示高度 160px；不要只改宽高比而不检查脚本里的坐标计算（脚本用的是 canvas.width / canvas.height）。
+   background:#111 深色底在亮 / 暗主题下都保持，让紫色曲线（#6543a4）始终清晰可见。 */
 canvas{
     width:100%;
     height:160px;
@@ -81,6 +128,9 @@ canvas{
     display:block;
 }
 
+/* 区块：实时音量进度条（.bar 轨道 + #volumeBar 填充）
+   轨道宽度 100%、圆角胶囊形并用 overflow:hidden 裁掉填充超出圆角的部分（min-width 在 100% 时自然受限）。
+   填充宽度初始 0%，由脚本 updateVolume() 每帧写 style.width（百分比）。 */
 .bar{
     width:100%;
     height:22px;
@@ -90,6 +140,8 @@ canvas{
     margin:15px 0;
 }
 
+/* 填充条：颜色主站紫 #6543a4；transition 只过渡 width 且仅 0.05s（约一帧），
+   因为脚本已经用 requestAnimationFrame 每帧更新，过渡太长反而会让音量条滞后。 */
 .bar-fill{
     width:0%;
     height:100%;
@@ -98,6 +150,9 @@ canvas{
     transition:width .05s linear;
 }
 
+/* 区块：频段能量三列（.freq > 三个 div，分别放 #low / #mid / #high）
+   flex:1 让低 / 中 / 高三块在窄屏也等宽并排，gap:8px 是列间距；每个小卡浅灰底 #eee，数值 .freq-value 加粗。
+   脚本 updateFrequencyBands() 往 #low / #mid / #high 写 0..255 的相对强度，不带单位。 */
 .freq{
     display:flex;
     justify-content:space-around;
@@ -117,6 +172,8 @@ canvas{
     margin-top:6px;
 }
 
+/* 状态行（#status）：显示「请点击开始 / 麦克风已开启 / 权限失败 / 已停止」等提示。
+   min-height:22px 预留一行高度，避免状态切换时下方按钮和布局忽然跳动。 */
 #status{
     color:#777;
     min-height:22px;
@@ -125,6 +182,12 @@ canvas{
 
 /* ===== 深色模式 ===== */
 
+/* 区块：深色模式基础配色（body.dark-mode）
+   启用方式：本页脚本读 localStorage 的 "theme" 键为 "dark" 时给 body 加 dark-mode 类；
+   后续的 hardware.css 与第 2 段黑调覆盖层会继续覆盖这些值，这里只提供不依赖外部样式表时的深色兜底。 */
+/* 深色下的卡片、辅助文字、按钮、进度条轨道与频段小卡：统一压暗，减少夜间刺眼的白块。
+   注意：这里只覆盖了部分元素（.value 读数、canvas 背景保持原样或由后续规则接管），
+   改颜色时请亮暗两套都检查。 */
 body.dark-mode{
     background:#121212;
     color:#eee;
@@ -162,11 +225,20 @@ body.dark-mode .freq div{
 
 
 
+<!-- 共享样式：camera-test 目录独立维护的 ../hardware.css（返回按钮、深色通用兜底）。
+     不要与 hardware-lab/ 的同名样式互相同步；它排在上一段内联样式之后、下一段黑调覆盖层之前。 -->
 <link rel="stylesheet" href="../hardware.css">
 
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
+/* 区块：页面级深色黑调覆盖层（内联样式第 2 段）
+   用途：在 hardware.css 之后把主站的黑调深色体系压到本页：背景 #121212、卡片 / 按钮 / 输入框等
+   #1e1e1e、标题与 .label 变淡紫 #bb9cff、段落与 .desc 灰字、返回按钮深底紫字。
+   层叠注意：这里的选择器专门带 body.dark-mode 前缀并用 !important 压过前面第 1 段内联样式与共享样式；
+   但它仍与 hardware.css 末尾的紫调按钮规则按「特异性 + 顺序」竞争，改配色时三处（第 1 段、共享 CSS、本段）
+   要一起检查。部分选择器（.note、.item、.test-list button、input、select）本页没有对应元素，是从其它
+   页面复用的统一模板。亮色模式不受影响，因为所有规则都限定在 body.dark-mode 下。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -195,14 +267,17 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
+<!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；?v=19 为全站统一版本，勿动。 -->
 <link rel="stylesheet" href="/site-system.css?v=19">
 <meta name="description" content="🔊 音频分析 —— 毛毛的网站">
 </head>
 
 
 <body>
+<!-- 区块：返回主站链接（.mm-back-home）。若 /site-shell.js 装上共享外壳会被移入顶栏；否则为普通链接。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：页面标题与简介（纯静态文字，脚本不修改）。 -->
 <h1>🔊 音频分析</h1>
 
 <p class="desc">
@@ -210,6 +285,9 @@ body.dark-mode .hardware-back{
 </p>
 
 
+<!-- 区块：实时音量卡片。
+     #volume 由 updateVolume() 写入当前帧的 dB 值；#volumeBar 是音量条填充，脚本写它的 style.width 百分比；
+     #status 由 startAudio() / stopAudio() 写状态文案（初始为「点击下面开始分析」）。 -->
 <div class="card">
 
 <h2>🎤 实时音量</h2>
@@ -234,6 +312,9 @@ id="volumeBar">
 </div>
 
 
+<!-- 区块：实时波形卡片。
+     #waveCanvas 是 2D canvas（宽 600、高 200 的绘图像素；显示尺寸由 CSS 缩到 100% × 160px）。
+     drawWave() 每帧用 analyser.getByteTimeDomainData 的时域采样重画曲线。脚本只对 canvas 绘图，不改其尺寸。 -->
 <div class="card">
 
 <h2>📈 实时波形</h2>
@@ -247,6 +328,8 @@ height="200">
 </div>
 
 
+<!-- 区块：频谱分析卡片。
+     #spectrumCanvas 同样为 600 × 200 绘图像素的 2D canvas；drawSpectrum() 每帧按频点强度从底部向上画柱。 -->
 <div class="card">
 
 <h2>🎵 频谱分析</h2>
@@ -260,6 +343,9 @@ height="200">
 </div>
 
 
+<!-- 区块：低 / 中 / 高频段能量卡片。
+     #low（<250Hz）、#mid（250Hz 到 4000Hz）、#high（>=4000Hz）由 updateFrequencyBands() 每帧写整数，取值 0 到 255
+     的频域相对强度（分段平均），不是 dB、也不是绝对声压；未开始时显示两个短横线的占位文案。 -->
 <div class="card">
 
 <h2>🎚️ 频段能量</h2>
@@ -312,6 +398,9 @@ id="high">
 </div>
 
 
+<!-- 区块：本次分析会话的音量统计卡片。
+     #peak 是开始以来 updateVolume() 见过的最大 dB；#average 是各动画帧 dB 的算术平均（按帧计数，不是按时间加权）。
+     两者都只存在于当前页面内存，停止不会清空显示，重新开始会把统计重置；未开始时显示两个短横线加 dB 的占位文案。 -->
 <div class="card">
 
 <h2>📊 音量统计</h2>
@@ -337,6 +426,10 @@ id="average">
 </div>
 
 
+<!-- 区块：操作按钮。
+     「开始音频分析」→ startAudio()：首次点击才会弹麦克风权限并创建 AudioContext，已开始时只负责恢复挂起的音频上下文。
+     「停止分析」→ stopAudio()：停掉麦克风轨道、取消动画帧并关闭 AudioContext；不会离开本页。
+     「返回硬件大厅」是带 .hardware-back 的浮动按钮，内联跳转到 ../index.html；共享外壳启用时它会被顶栏导航隐藏。 -->
 <button onclick="startAudio()">
 🎤 开始音频分析
 </button>
@@ -356,11 +449,41 @@ id="average">
 
 <script>
 
+/* ============================================================================
+   本页内联主脚本：麦克风实时音频分析（无外部自研 JS）
+   ----------------------------------------------------------------------------
+   【做什么】用户点「开始音频分析」后申请麦克风，建立 Web Audio 音频图：
+     MediaStream（麦克风轨道）→ MediaStreamAudioSourceNode → AnalyserNode（只分析、不接输出）
+     然后 requestAnimationFrame 循环逐帧读 AnalyserNode：
+       · drawWave()：时域数据画折线波形；
+       · drawSpectrum()：频域数据画从底部向上升起的柱状频谱；
+       · updateVolume()：时域数据算 RMS 与 dB、更新读数 / 进度条 / 峰值 / 平均，并调用 updateFrequencyBands()
+         用频域数据算低中高频段的平均强度。
+   【术语】Web Audio API = 浏览器音频处理接口；AudioContext = 音频图运行环境；AnalyserNode = 可反复读取
+     时域 / 频域快照的分析节点；FFT（快速傅里叶变换）把时域采样变成频点强度；dB = 分贝；RMS = 均方根，
+     这里用来衡量波形能量；Nyquist（奈奎斯特）频率 = 采样率的一半，是能表示的最高频率。
+   【加载时机】脚本位于 body 末尾。加载时同步执行三件事：读主题给 body 加 dark-mode 类、取两个 canvas 的
+     2D 上下文、登记若干全局变量与函数声明；不会自动调用 startAudio()，申请麦克风必须由用户点击触发
+     （浏览器自动播放 / 权限策略要求用户手势，且在非安全上下文下 mediaDevices 可能不存在）。
+   【依赖】DOM id：volume、volumeBar、status、waveCanvas、spectrumCanvas、low、mid、high、peak、average；
+     浏览器接口：navigator.mediaDevices.getUserMedia、AudioContext（或旧 Safari 的 webkitAudioContext）、
+     requestAnimationFrame / cancelAnimationFrame、TypedArray（Uint8Array）、Canvas 2D。
+   【修改注意点】
+     · 所有分析都在本地内存与 canvas 进行；不要添加录音、上传、写入存储或自动启动麦克风的代码。
+     · 停止时必须走 stopAudio() 停掉 stream 轨道，否则浏览器标签页会一直显示麦克风占用；
+       draw() 靠 analyser 为 null 时直接 return 来停产，stopAudio() 的顺序（先取消 rAF 再置空）依赖这一点。
+     · fftSize 同时决定 drawWave/updateVolume 现分配的时域缓冲长度与频域 frequencyBinCount（后者 = fftSize/2）；
+       改它请顺带检查内存占用和频段 bin 数。常量、读数口径与文案改动不属于本次注释范围。
+     · 本脚本注释中不得出现 script 结束标签字面量，否则浏览器会提前结束脚本块。
+   ============================================================================ */
+
 
 // ============================
 // 深色模式
 // ============================
 
+// 同步主站主题：只读一次 localStorage 的 "theme" 键，严格等于 "dark" 时给 body 加 dark-mode 类。
+// 这里用 add 而不是 toggle；浅色下不加类，本页不会主动移除已有类。未做 try/catch，存储被禁用时可能抛异常。
 if(
     localStorage.getItem("theme")
     === "dark"
@@ -377,20 +500,30 @@ if(
 // 全局变量
 // ============================
 
+// 下面这些 let 是「模块级」状态：整段脚本与所有函数共享同一份，页面刷新即重新初始化，不写入任何持久存储。
+
+// audioContext：AudioContext 实例（音频图运行环境）；null 表示尚未启动或已停止。
 let audioContext = null;
 
+// analyser：AnalyserNode，每帧从这里读时域 / 频域数据；null 时 draw() 不再调度下一帧。
 let analyser = null;
 
+// microphone：MediaStreamAudioSourceNode，把麦克风流接入音频图的源节点。
 let microphone = null;
 
+// stream：getUserMedia 返回的 MediaStream，持有真实麦克风轨道；停止时必须逐条 stop()。
 let stream = null;
 
+// animationId：requestAnimationFrame 返回的句柄，用来取消下一帧绘图（取消后未清零）。
 let animationId = null;
 
+// peakValue：本次会话最大 dB；初始 -Infinity（负无穷）确保第一帧的 dB 必定大于它而被记录。
 let peakValue = -Infinity;
 
+// totalVolume：已采样帧的 dB 累加和，与 volumeSamples 配合求平均（每帧计一次，不是按时间加权）。
 let totalVolume = 0;
 
+// volumeSamples：已累计的 dB 帧数，作为平均值的分母；startAudio() 成功启动时会与 totalVolume 一起清零。
 let volumeSamples = 0;
 
 
@@ -398,6 +531,8 @@ let volumeSamples = 0;
 // Canvas
 // ============================
 
+// 波形画布：waveCanvas 是页面上的 canvas 元素；waveCtx 是它的 2D 绘图上下文（CanvasRenderingContext2D）。
+// 两个都是 const：脚本只重画内容，不替换元素或上下文；每帧的像素内容由 drawWave() 负责清空并重绘。
 const waveCanvas =
     document.getElementById(
         "waveCanvas"
@@ -407,6 +542,7 @@ const waveCtx =
     waveCanvas.getContext("2d");
 
 
+// 频谱画布：与波形画布同样的模式，spectrumCanvas 是元素、spectrumCtx 是 2D 上下文，供 drawSpectrum() 每帧重绘。
 const spectrumCanvas =
     document.getElementById(
         "spectrumCanvas"
@@ -420,8 +556,21 @@ const spectrumCtx =
 // 开始
 // ============================
 
+/**
+ * 开始（或恢复）麦克风音频分析。由「🎤 开始音频分析」按钮的内联 onclick 调用；async 函数，返回 Promise。
+ * @returns {Promise<void>} 不返回业务数据；调用方不需要 await，成功 / 失败都通过 #status 文案体现。
+ * @sideeffect 首次调用会弹出浏览器的麦克风权限提示并取得 MediaStream，然后创建 AudioContext、AnalyserNode
+ *   与源节点、重置统计、写 #status 并启动 requestAnimationFrame 绘图循环；同时改写模块级变量
+ *   stream / audioContext / analyser / microphone / peakValue / totalVolume / volumeSamples。
+ *   失败时：在 #status 写「❌ 无法获取麦克风权限」并用 console.error 输出原始错误（本地控制台，不上报）。
+ * 权限与隐私：必须由用户点击触发，且页面须在安全上下文（HTTPS 或 localhost）；只请求 audio，不请求 video。
+ *   音频只在当前页面的内存里分析，不上传、不保存、不播放。
+ */
 async function startAudio(){
 
+    // 防重入：已经成功启动过（audioContext 非 null）就不再申请第二次麦克风，避免重复弹权限和泄漏旧轨道。
+    // 若音频上下文被浏览器自动播放策略 / 标签页挂起成 "suspended"，先 await resume() 恢复后直接 return；
+    // 否则同样直接 return —— 两条路径都继续复用原来的 stream 与 analyser。
     if(
         audioContext
     ){
@@ -440,8 +589,11 @@ async function startAudio(){
     }
 
 
+    // 首次启动的整段流程放在 try 里：等待用户授权、取流、建音频节点任何一步抛错都会进入下面的 catch。
     try{
 
+        // 申请麦克风：audio:true 只要音频输入、不碰摄像头；getUserMedia 必须在安全上下文且由用户手势触发。
+        // 用户点「拒绝」会抛 NotAllowedError，设备被占用 / 不存在或浏览器不支持时也会走 reject；这里 await 等结果。
         stream =
             await navigator.mediaDevices
                 .getUserMedia({
@@ -451,6 +603,8 @@ async function startAudio(){
                 });
 
 
+        // 创建音频上下文：现代浏览器用标准 AudioContext；老 Safari 只认加前缀的 webkitAudioContext。
+        // 用两者或运算取构造函数再 new，是为了兼容旧版 iOS / Safari，不是业务功能开关。
         audioContext =
             new (
                 window.AudioContext ||
@@ -458,18 +612,24 @@ async function startAudio(){
             )();
 
 
+        // 分析节点：音频图里专门负责「取时域采样 / 频域数据」的一环，不负责发声。
         analyser =
             audioContext.createAnalyser();
 
 
+        // fftSize 是 FFT（快速傅里叶变换）每次分析的窗口大小，必须是 2 的整数次幂；
+        // 2048 兼顾频率分辨率与手机性能，同时决定时域缓冲长度 2048 与频域频点数 frequencyBinCount = 1024。
         analyser.fftSize =
             2048;
 
 
+        // 频谱时间平滑系数（0 到 1）：当前帧与上一帧加权混合，0.75 让柱状频谱不那么抖，读数更稳。
         analyser.smoothingTimeConstant =
             0.75;
 
 
+        // 把麦克风 MediaStream 包成源节点，再接到 analyser 上，之后 AnalyserNode 才能被反复读取。
+        // 注意没有把节点接到 audioContext.destination（扬声器）：本页只分析声音，不监听播放，避免回声与啸叫。
         microphone =
             audioContext.createMediaStreamSource(
                 stream
@@ -481,6 +641,7 @@ async function startAudio(){
         );
 
 
+        // 重置本次会话统计：峰值回到负无穷（首帧必被记录），累加值与样本数归零，平均只从这次开始算。
         peakValue =
             -Infinity;
 
@@ -491,17 +652,23 @@ async function startAudio(){
             0;
 
 
+        // 更新状态行（#status）；这里的文案直接写给用户看，失败时的文案在 catch 里设置。
         document.getElementById(
             "status"
         ).textContent =
             "🟢 麦克风已开启，正在分析";
 
 
+        // 启动第一帧；draw() 内部会用 requestAnimationFrame 持续预约下一帧。
         draw();
 
 
+    // 失败回退：统一提示「无法获取麦克风权限」并打印本地错误，不弹 alert。注意 catch 不主动 stop 已经
+    // 部分建立的 stream（若在取流成功后、连接前抛错），这是未改动的现状，排查时可按控制台原始错误定位。
     }catch(error){
 
+        // 状态行是给用户看的统一失败文案（不区分拒绝授权、无设备或浏览器不支持）；console.error 仅输出到本地
+        // 开发者控制台，便于诊断原始错误名（如 NotAllowedError / NotFoundError），不会发送到任何服务器。
         document.getElementById(
             "status"
         ).textContent =
@@ -518,8 +685,19 @@ async function startAudio(){
 // 停止
 // ============================
 
+/**
+ * 停止音频分析并释放麦克风。由「⏹️ 停止分析」按钮的内联 onclick 调用，无参数、非 async。
+ * @returns {void} 不返回内容。
+ * @sideeffect 停止 stream 里的全部麦克风轨道（浏览器释放麦克风、地址栏录音指示消失）、取消已预约的
+ *   动画帧、把 stream / microphone / analyser / audioContext 四个模块级变量置空并请求关闭 AudioContext，
+ *   最后把 #status 写成「⏹️ 音频分析已停止」。可重复调用：未启动时各 if 都不进入，只改写状态文案。
+ *   不会清空页面上的 dB / 峰值 / 平均读数与画布，也不会清除 peakValue / totalVolume / volumeSamples 统计。
+ */
 function stopAudio(){
 
+    // 麦克风真正由 MediaStreamTrack 占用：逐条 stop() 才会释放设备并让浏览器撤掉录音提示。
+    // forEach 里的箭头回调接收轨道查询结果中的每个 track，调用 track.stop()（无参数、无返回值）；
+    // 只把 stream 置 null 而不 stop 轨道，会让麦克风一直保持占用。
     if(stream){
 
         stream.getTracks()
@@ -530,6 +708,8 @@ function stopAudio(){
     }
 
 
+    // 取消尚未执行的那一帧绘图（animationId 是 requestAnimationFrame 返回的非零整数句柄）；
+    // 这里没有把 animationId 清零，但下一次 draw() 会重新赋值，重复取消同一个旧句柄也无副作用。
     if(
         animationId
     ){
@@ -541,6 +721,8 @@ function stopAudio(){
     }
 
 
+    // 清空状态引用：analyser 置 null 是主循环的停机信号（draw 第一行会检查它），
+    // 之后重新点开始会按首次流程重新申请麦克风并新建这些对象；旧 AudioContext 被 close 后不能复用。
     stream =
         null;
 
@@ -551,6 +733,8 @@ function stopAudio(){
         null;
 
 
+    // close() 返回 Promise（异步完成），本页没有 await 它，而是立刻把 audioContext 置 null；
+    // 关闭后音频图释放，下次启动会创建新的 AudioContext。
     if(audioContext){
 
         audioContext.close();
@@ -562,6 +746,7 @@ function stopAudio(){
         null;
 
 
+    // 状态行提示已停止；它不隐藏画布 / 读数，保留最后一帧结果供用户查看。
     document.getElementById(
         "status"
     ).textContent =
@@ -574,17 +759,30 @@ function stopAudio(){
 // 主循环
 // ============================
 
+/**
+ * 分析主循环的一帧：由 startAudio() 调用第一帧，此后每帧通过 requestAnimationFrame(draw) 预约自己。
+ * @returns {void} 无返回值；rAF 回调本应接收时间戳参数，但 draw() 不使用它，保持无参调用。
+ * @sideeffect analyser 为空时立即 return 且不再预约下一帧（stopAudio() 后循环靠这里自然退出）；
+ *   否则先把新句柄写进 animationId，再重绘波形画布、频谱画布并更新所有读数 DOM。
+ * 说明：requestAnimationFrame（rAF）让浏览器在下一次屏幕重绘前调用 draw，通常约每秒 60 次（随刷新率和
+ *   后台标签页节流变化）；「平均音量」是按帧累加，所以不是严格的时间加权平均。任何一帧里抛异常会中断
+ *   预约链，需要刷新 / 重新点击开始恢复。
+ */
 function draw(){
 
+    // 没有 analyser 说明尚未启动或已 stopAudio()：直接结束这一帧，不再预约，也不会再读任何音频数据。
     if(!analyser) return;
 
 
+    // 先预约下一帧（回调就是 draw 自身，无参数、无返回值）并把 rAF 返回的整数句柄存进 animationId，
+    // 这样 stopAudio() 可以 cancelAnimationFrame(animationId)；用全局 handle 而不是递归同步调用，避免阻塞渲染。
     animationId =
         requestAnimationFrame(
             draw
         );
 
 
+    // 同一帧里顺序执行三件事：重画波形、重画频谱、更新音量读数与频段能量（updateFrequencyBands 在后者内部调用）。
     drawWave();
 
     drawSpectrum();
@@ -598,19 +796,31 @@ function draw(){
 // 波形
 // ============================
 
+/**
+ * 绘制时域波形折线图（画在 #waveCanvas 的 2D 上下文 waveCtx 上）。由 draw() 每帧调用，无参数。
+ * @returns {void} 无返回值。
+ * @sideeffect 读取 analyser 当前的时域快照并清空、重绘整块波形画布；不修改 analyser 状态、DOM 或存储。
+ * 口径：采样值为 8 位无符号字节，静音中点 128；本页直接用 data/255 映射高度，没有放大振幅，所以安静时
+ *   曲线贴在水平中线附近，声音大时上下摆动明显，但显示幅度只有实际的一半。波形只是示意，不是示波器校准图。
+ */
 function drawWave(){
 
+    // 每帧新建一块长度 analyser.fftSize（2048）的 8 位无符号整数数组（Uint8Array）接收时域采样：
+    // 每个值范围 0..255，128 表示静音中点；用新数组避免在帧之间留着旧采样。
     const data =
         new Uint8Array(
             analyser.fftSize
         );
 
 
+    // 让浏览器把 2048 个时域采样复制进 data（0 到 255 的纵向幅度，不是频率数据）。
     analyser.getByteTimeDomainData(
         data
     );
 
 
+    // 坐标一律用 canvas 的内部绘图尺寸 width/height（HTML 属性 600 × 200），不是 CSS 里缩放后的显示尺寸；
+    // 这样无论屏幕宽窄，绘图坐标和像素网格一一对应，CSS 负责等比 / 自适应显示。
     const width =
         waveCanvas.width;
 
@@ -618,6 +828,7 @@ function drawWave(){
         waveCanvas.height;
 
 
+    // 先清空整块画布，否则上一帧的折线会残留叠加；0,0 为左上角原点。
     waveCtx.clearRect(
         0,
         0,
@@ -626,6 +837,7 @@ function drawWave(){
     );
 
 
+    // 开始一条新路径，下面的 moveTo / lineTo 都累积在这条路径里，最后统一 stroke() 一次画出来。
     waveCtx.beginPath();
 
 
@@ -635,18 +847,23 @@ function drawWave(){
         i++
     ){
 
+        // 横坐标：把第 i 个采样映射到画布宽度上，i/(长度-1) 归一化到 0..1（最后一个点正好落在最右边），
+        // 除以 data.length-1 而非 data.length，是为了不让末尾留 1 个采样的空隙。
         const x =
             i /
             (data.length - 1) *
             width;
 
 
+        // 纵坐标：0..255 直接按比例映射到 0..height。canvas 的 y 轴向下，所以静音 128 落在中间附近，
+        // 小值靠上、大值靠下；注意这里没有把 (data[i]-128) 放大成上下摆动，显示幅度是实际幅度的一半。
         const y =
             data[i] /
             255 *
             height;
 
 
+        // 第一个点只作为起点 moveTo（不画线），其余点依次 lineTo 连成折线。
         if(i === 0){
 
             waveCtx.moveTo(
@@ -666,6 +883,7 @@ function drawWave(){
     }
 
 
+    // 统一设置线条颜色为品牌紫 (#6543a4)、线宽 2 像素（在 600×200 绘图坐标中），再一次 stroke() 描边路径。
     waveCtx.strokeStyle =
         "#6543a4";
 
@@ -681,19 +899,30 @@ function drawWave(){
 // 频谱
 // ============================
 
+/**
+ * 绘制频域柱状频谱图（画在 #spectrumCanvas 的 2D 上下文 spectrumCtx 上）。由 draw() 每帧调用，无参数。
+ * @returns {void} 无返回值。
+ * @sideeffect 读取 analyser 当前的频域快照，清空并重绘整块频谱画布；不改 DOM、存储或其他状态。
+ * 口径：横轴从 0 到奈奎斯特频率线性排列，纵轴是各频点 0..255 的相对强度（已由 analyser 平滑），
+ *   不是绝对声压。横轴按 bin 序号线性显示，低频在左、高频在右。
+ */
 function drawSpectrum(){
 
+    // 频域缓冲长度 = analyser.frequencyBinCount = fftSize / 2 = 1024 个频点（bin）；
+    // 每个频点代表从 0Hz 到采样率一半之间的一小段频率，值域 0..255 表示该频段相对能量。
     const data =
         new Uint8Array(
             analyser.frequencyBinCount
         );
 
 
+    // 取当前频域强度的 8 位快照进 data；AnalyserNode 已按 smoothingTimeConstant=0.75 做过帧间平滑。
     analyser.getByteFrequencyData(
         data
     );
 
 
+    // 同样使用 canvas 的内部绘图尺寸（600 × 200 像素）作为坐标系，与 CSS 缩放后的显示高度 160px 无关。
     const width =
         spectrumCanvas.width;
 
@@ -701,6 +930,7 @@ function drawSpectrum(){
         spectrumCanvas.height;
 
 
+    // 先清掉上一帧的所有柱子，再绘制新一帧。
     spectrumCtx.clearRect(
         0,
         0,
@@ -709,6 +939,7 @@ function drawSpectrum(){
     );
 
 
+    // 每个频点分到的理论宽度：600 / 1024 ≈ 0.586 像素，所以下面画矩形时要限制最小可见宽度为 1 像素。
     const barWidth =
         width /
         data.length;
@@ -720,18 +951,25 @@ function drawSpectrum(){
         i++
     ){
 
+        // 把 0..255 的强度归一化成 0..1，用来决定柱高。
         const value =
             data[i] / 255;
 
 
+        // 柱高按画布高度缩放：静音时接近 0，满强度时到画布顶部。
         const barHeight =
             value * height;
 
 
+        // 所有柱子统一用品牌紫 #6543a4 填充（每轮循环重复设置同样颜色，行为无变化，本次只补注释不动代码）。
         spectrumCtx.fillStyle =
             "#6543a4";
 
 
+        // 从画布底部向上画柱：x = i × 每柱理论宽度（低频 i 小在左，高频在右）；
+        // y = height - 柱高，让柱子顶端上升而不是从顶部往下坠；
+        // 宽 Math.max(1, barWidth) 是显示防呆：频点比像素多，宽度不足 1 像素的细柱容易被抗锯齿吞掉 / 闪烁，
+        // 所以至少画 1 像素宽（相邻柱会有些重叠，这是可接受的显示取舍）；高 barHeight 为 0 时不画可见内容。
         spectrumCtx.fillRect(
 
             i * barWidth,
@@ -756,19 +994,30 @@ function drawSpectrum(){
 // 音量
 // ============================
 
+/**
+ * 计算当前帧音量（dB），更新音量条、当前值、峰值、平均值，并刷新频段能量。由 draw() 每帧在两张图之后调用。
+ * @returns {void} 无返回值。
+ * @sideeffect 读取 analyser 的时域快照；改写模块级统计 totalVolume、volumeSamples、peakValue；写 DOM 的
+ *   #volume / #peak / #average 文本与 #volumeBar 的 style.width；最后调用 updateFrequencyBands() 写三个频段数值。
+ * 口径：dB = 20 × log10(RMS)，以满幅 1.0 为 0 dB；无信号 / 极安静取下限 -100 dB。读数是相对值，没有按麦克风
+ *   灵敏度校准，也未做 A 计权等声级计处理；「平均音量」是逐帧 dB 的算术平均，不是按时间加权。
+ */
 function updateVolume(){
 
+    // 和中域波形一样，取一块长度 analyser.fftSize（2048）的 8 位无符号数组接收当前时域采样（0..255，中点为 128）。
     const data =
         new Uint8Array(
             analyser.fftSize
         );
 
 
+    // 复制当前时域快照到 data，下面用它算 RMS（均方根）能量。
     analyser.getByteTimeDomainData(
         data
     );
 
 
+    // sum 用来累加每个采样归一化后的平方值：先平方再平均再开方就是 RMS。
     let sum = 0;
 
 
@@ -778,6 +1027,8 @@ function updateVolume(){
         i++
     ){
 
+        // 把无符号的 0..255 减去静音中点 128、再除以 128，近似归一化到 -1..1（居中，可正可负）；
+        // 平方后正负半周的能量不会互相抵消，这正是 RMS 需要的效果。范围下界 -1、上界约 0.992，足够用于音量估算。
         const value =
             (data[i] - 128) /
             128;
@@ -789,12 +1040,14 @@ function updateVolume(){
     }
 
 
+    // RMS 根均方值：平方和的平均值再开方，范围 0..1；0 表示所有采样都在中点 128（静音）。
     const rms =
         Math.sqrt(
             sum / data.length
         );
 
 
+    // dB 由振幅比取对数换算：20 × log10(RMS)。RMS=1（满幅正弦）时为 0 dB；每小十倍约降 20 dB。
     let db;
 
 
@@ -808,12 +1061,15 @@ function updateVolume(){
 
     }else{
 
+        // 防呆：rms=0 时 log10(0) 是 -Infinity，直接格式化会显示“-Infinity dB”并污染平均值 / 峰值统计，
+        // 所以用 -100 当静音下限（本函数最后还会把结果统一夹在 -100..0 之间）。
         db =
             -100;
 
     }
 
 
+    // 显示范围钳制：下限 -100 dB（静音 / 极微弱），上限 0 dB（满幅），保证读数与进度条有界且不出现 NaN。
     db =
         Math.max(
             -100,
@@ -824,11 +1080,13 @@ function updateVolume(){
         );
 
 
+    // 累积统计：totalVolume 记录所有已采样帧的 dB 总和，volumeSamples 记录帧数；二者在 startAudio() 成功时清零。
     totalVolume += db;
 
     volumeSamples++;
 
 
+    // 峰值只增不减：初始 peakValue 为 -Infinity，所以第一帧一定进入分支；后续只有更大的 dB 才覆盖。
     if(
         db > peakValue
     ){
@@ -839,6 +1097,7 @@ function updateVolume(){
     }
 
 
+    // 写读数：当前音量 #volume、本次峰值 #peak 都保留 1 位小数并带 " dB" 单位（toFixed 返回字符串）。
     document.getElementById(
         "volume"
     ).textContent =
@@ -853,6 +1112,8 @@ function updateVolume(){
         " dB";
 
 
+    // 平均音量 #average = 帧 dB 总和 ÷ 帧数；函数只会在已启动后调用，所以 volumeSamples 至少为 1。
+    // 这是各帧 dB 的算术平均（每帧权重相同），把分贝直接平均得到的是近似值，不代表能量平均或时间加权平均。
     document.getElementById(
         "average"
     ).textContent =
@@ -863,6 +1124,8 @@ function updateVolume(){
         " dB";
 
 
+    // 把 dB 线性换算成进度条百分比：以 -60 dB 为 0%、0 dB 为 100%，超过两端都夹到 0..100。
+    // 也就是每升高 1 dB 增加约 1.67%；低于 -60 dB 的安静环境一律显示空条，避免负宽度，是显示防呆。
     const percent =
         Math.max(
             0,
@@ -875,12 +1138,15 @@ function updateVolume(){
         );
 
 
+    // 写内联 style.width 驱动音量条；.bar 的 overflow:hidden 保证超过 100% 的部分不会溢出圆角轨道。
+    // 注意 percent 只由 dB 范围决定，这里没有额外的小数位舍入。
     document.getElementById(
         "volumeBar"
     ).style.width =
         percent + "%";
 
 
+    // 每帧最后刷新频段能量（读的是频域数据，不是这里的时域 data）。
     updateFrequencyBands();
 
 }
@@ -890,27 +1156,40 @@ function updateVolume(){
 // 频段
 // ============================
 
+/**
+ * 把当前频域快照按频率分成低 / 中 / 高三段，求每段平均强度并写入 #low / #mid / #high。由 updateVolume() 每帧末尾调用。
+ * @returns {void} 无返回值。
+ * @sideeffect 读取 analyser 的频域快照与 audioContext.sampleRate；改三个 DOM 元素的 textContent
+ *   （0 到 255 的相对强度，toFixed(0) 取整）；不写存储、不发请求、不改 analyser。
+ * 口径：各频点频率按“bin 序号 ÷ bin 总数 × 奈奎斯特频率”线性估算，再按固定边界 250Hz 与 4000Hz 分三段；
+ *   这是方便观察的简化分频，不是标准倍频程 / 计权分析；数值是频域字节的相对平均强度（不是 dB）。
+ */
 function updateFrequencyBands(){
 
+    // 频域缓冲：长度为 analyser.frequencyBinCount（1024），每个元素 0..255 表示该频点的相对强度。
     const data =
         new Uint8Array(
             analyser.frequencyBinCount
         );
 
 
+    // 取当前频域快照；analyser.fftSize=2048 且 smoothingTimeConstant=0.75，所以数据是平滑后的。
     analyser.getByteFrequencyData(
         data
     );
 
 
+    // 当前音频上下文的采样率（Hz，例如常见的 44100 或 48000）；不同设备 / 浏览器可能不同。
     const sampleRate =
         audioContext.sampleRate;
 
 
+    // 奈奎斯特频率 = 采样率 ÷ 2，是这套采样能表示的最高频率；频域 1024 个 bin 从 0Hz 线性排到它。
     const nyquist =
         sampleRate / 2;
 
 
+    // 三个频段的强度累加器（先把每个 bin 的 0..255 强度加总，循环后再除以各自 bin 数量）。
     let low = 0;
 
     let mid = 0;
@@ -918,6 +1197,7 @@ function updateFrequencyBands(){
     let high = 0;
 
 
+    // 三个频段各自的 bin 计数，用来算平均值并防止除零。
     let lowCount = 0;
 
     let midCount = 0;
@@ -931,16 +1211,23 @@ function updateFrequencyBands(){
         i++
     ){
 
+        // 估算第 i 个 bin 代表的频率（Hz）：i ÷ bin 总数 归一化到 0..1，再乘奈奎斯特频率。
+        // 这是按 bin 序号线性换算的近似值（真实的 FFT 在最低的直流 / 极低频端略有差别），用于分档足够。
         const freq =
             i /
             data.length *
             nyquist;
 
 
+        // 该频点的强度字节（0..255），下面按频率累加进对应的频段。
         const value =
             data[i];
 
 
+        // 按频率分三段（阈值是页面自己定的固定值，依据只是常见的听感划分）：
+        //   <250Hz → 低频（low）：低音、环境隆隆声、男声基频附近；
+        //   250Hz 到 <4000Hz → 中频（mid）：人声主体与大部分乐器基频 / 低次泛音；
+        //   >=4000Hz → 高频（high）：齿音、空气感、高频噪声。250Hz 与 4000Hz 都是魔法阈值，改动会让读数口径变化。
         if(freq < 250){
 
             low += value;
@@ -966,6 +1253,8 @@ function updateFrequencyBands(){
     }
 
 
+    // 用各段 bin 数求平均强度；三目运算符是对除零的防呆：极低采样率等情况下某段可能一个 bin 都没有，
+    // 此时计数为 0，用 0 代替 0/0 产生的 NaN，保证页面显示数字而不是 NaN。
     low =
         lowCount
         ? low / lowCount
@@ -984,6 +1273,7 @@ function updateFrequencyBands(){
         : 0;
 
 
+    // 写入三个频段读数：toFixed(0) 保留 0 位小数（四舍五入并转成字符串），界面只显示 0 到 255 的相对强度，无单位。
     document.getElementById(
         "low"
     ).textContent =
@@ -1005,6 +1295,8 @@ function updateFrequencyBands(){
 
 </script>
 
+<!-- 全站共享外壳脚本（defer：文档解析完再执行）。负责顶栏、面包屑、页脚、公告等公共部分，并把本页的
+     .hardware-back 返回按钮隐藏起来换成统一导航；与本页音频分析无关，不会申请麦克风或读取音频。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 # 共鸣之塔 A2 补丁：① 2 倍速按钮 ② 下一波预告 ③ 波次强化「跳过换金币」
 # 用法：python3 p_a2.py [目标html]     默认目标 = game.html
+# 留档定位：这里默认的是早期安卓单文件副本，并非当前仓库的 src/；可用第一个命令行参数指定副本。
+# 以 UTF-8 读取整个 HTML，sub() 逐段唯一替换并累积到内存；直到末尾才整体写回。脚本本身不改代码逻辑。
 import io, sys
 
 DEFAULT = '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
@@ -17,6 +19,10 @@ BOSS_WARN = u'\u26a0\ufe0f'   # ⚠️
 SKIP_TEXT = u'\u8df3\u8fc7 \u00b7 \u76f4\u63a5\u62ff 150 \u91d1\u5e01'   # 跳过 · 直接拿 150 金币
 
 def sub(old, new, tag):
+    # 把当前内存文本中的一段替换成新文本。
+    # old/new 是待匹配与替换的完整片段（调用者给字符串字面量），tag 只用于报错和验收记录。
+    # 无返回值；匹配数不为 1 时打印提示并 exit(1)，否则改写全局 src、把标签记入 hits。
+    # 先要求唯一再断言一次，是防止重复插入按钮/函数或误改同名的另一处逻辑。
     global src
     n = src.count(old)
     if n != 1:
@@ -28,6 +34,7 @@ def sub(old, new, tag):
     hits.append(tag)
 
 # ============ ①-1 HTML：HUD 内加 #speedBtn，HUD 下方加 #waveInfo 固定栏 ============
+# 整段锚点把两个新节点绑定到技能/暂停按钮和画布之间；若 HUD 改版，少插预告栏也会让后续更新静默跳过。
 old = ('    <button id="skillBtn" style="padding:6px 12px;border-radius:9px;'
        'border:1px solid rgba(255,180,90,.5);background:rgba(70,45,20,.9);'
        'color:#ffd08a;font-size:14px;font-weight:700;">' + ICE_SNOW + u' \u51b0\u51bb</button>\n'
@@ -59,6 +66,8 @@ new = ('    <button id="skillBtn" style="padding:6px 12px;border-radius:9px;'
 sub(old, new, 'HTML: HUD 加 #speedBtn + HUD 下方加 #waveInfo')
 
 # ============ ②-1 波次：startWave() 刷新预告 + updateWaveInfo() 实现 ============
+# 把更新调用加到开波之后，并紧接定义函数；函数只读取下一波组成和 ENEMIES 名称刷新文字，不推进波次。
+# 没找到 #waveInfo 时直接返回，这只是旧页面/缺节点的防御，不代表应跳过 HTML 插入。
 old = ('function startWave(){\n'
        '  spawnQueue = waveComp(wave);\n'
        '  waveActive = true; spawnTimer = 0;\n'
@@ -92,11 +101,14 @@ new = ('function startWave(){\n'
 sub(old, new, 'startWave(): 调 updateWaveInfo() + 新增 updateWaveInfo()')
 
 # ============ ②-2 startLevel() 开局也刷新一次 ============
+# 开局刷新的是当前已开始的波次/下波预告；必须紧随 startWave，确保 wave 与显示内容同步。
 old = '  initAudio(); startWave(); updateHud();'
 new = '  initAudio(); startWave(); updateHud(); updateWaveInfo();'
 sub(old, new, 'startLevel(): 开局刷新下一波预告')
 
 # ============ ①-2 倍速变量 + frame() 时间缩放（暂停/冻结不推进、切换不跳变） ============
+# 把原来的 dt 计算拆成 raw（真实帧时长）与 dt（游戏时间）；冻结分支仍用 raw，避免恢复时补跳。
+# 锚点同时限定变量顺序和帧函数开头，重复命中或换行/空格变化都应中止，避免错误改变主循环。
 old = ('var last = 0, running = false, paused = false, gameT = 0;\n'
        u'var menuPause = false;        // \u6253\u5f00\u5efa\u5854/\u5347\u7ea7\u9762\u677f\u65f6\u51bb\u7ed3\u6218\u573a\uff08\u602a\u4e0d\u52a8\uff09\n'
        'function frame(now){\n'
@@ -118,6 +130,7 @@ new = ('var last = 0, running = false, paused = false, gameT = 0;\n'
 sub(old, new, 'frame(): speedMul 时间缩放（含暂停/冻结保护）')
 
 # ============ ③-1 强化弹窗加「跳过」按钮（放在 #buffList 之外） ============
+# 必须放在卡片列表之后而不是列表内，保留旧代码用 children[0] 取第一张卡的结构；唯一锚点定位到 buffOv 尾部。
 old = ('  <div id="buffList" style="display:flex;flex-direction:column;gap:9px;width:100%;max-width:330px;"></div>\n'
        '</div>\n'
        '<div class="ov hidden" id="levelsOv">')
@@ -133,6 +146,8 @@ new = ('  <div id="buffList" style="display:flex;flex-direction:column;gap:9px;w
 sub(old, new, 'buffOv: 新增 #skipBuffBtn（#buffList 之外，保住 children[0]）')
 
 # ============ ③-2 / ①-3 事件绑定区：倍速切换 + 跳过换金币 ============
+# 在 resumeBtn 绑定之前插入两个监听器。倍速切换清 last 防止跨倍速差分；跳过仅在强化弹窗可见时发一次
+# 150 金币并恢复运行，按钮必须留在 hidden 弹窗里，否则会绕过“已不可见”的保护。
 old = "  on('resumeBtn', resumeGame);"
 new = ("  on('speedBtn', function(){\n"
        '    speedMul = (speedMul === 2) ? 1 : 2;\n'

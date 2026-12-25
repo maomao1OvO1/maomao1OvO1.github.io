@@ -15,21 +15,31 @@
  *   4. 拆完立刻做「重建比对」：用拆出的文件拼回去必须与原文件字节级一致。
  * ==========================================================================*/
 
+/* 留档阅读提醒：这是把旧单文件拆成多文件的一次性脚本，不是开发服务器或日常构建命令。
+ * 运行 node _split_game.js 会以脚本所在目录为 ROOT，读取同目录的 game.html，覆盖写出 src/css、src/js、src/index.html 和
+ * src/build.js，然后用内存拼接校验无损；发现不一致只设 exitCode=1，前面的文件已经写出，不会自动回滚。
+ * 本仓库当前源码已拆好，不能在现 checkout 直接执行；中文说明只用于阅读，别把拆出列表当成当前 src 的文件清单。 */
+
 const fs = require('fs');
 const path = require('path');
 
+// __dirname 是此脚本所在目录；IN 与产出 SRC 都相对它，不是调用者的工作目录。
 const ROOT = __dirname;
 const IN = path.join(ROOT, 'game.html');
 const raw = fs.readFileSync(IN, 'utf8');
 const L = raw.split('\n');
+// at(i)：取旧 game.html 第 i 行（从 1 开始），无参数校验、无副作用；行号来自下面固定分节表。
 const at = (i) => L[i - 1];
+// seg(a,b)：返回第 a 至第 b 行（1-based，含两端）的数组副本；不写文件，越界时由数组语义处理。
 const seg = (a, b) => L.slice(a - 1, b);          // 1-based，闭区间
+// chk(i,re,what)：核验第 i 行匹配正则 re，what 是期望说明。命中返回 undefined，未命中抛 Error（防旧版结构已变仍硬切）。
 const chk = (i, re, what) => {
   const s = at(i);
   if (!re.test(s)) throw new Error(`防呆失败：第 ${i} 行应为「${what}」，实际是 ${JSON.stringify((s || '').slice(0, 80))}`);
 };
 
 /* ---------- 0. 防呆：先确认文件结构没变过 ---------- */
+// 这六行必须仍是 style/script 边界与外层 IIFE 起止；任何一处不匹配就抛错，防止新格式被按旧行号切坏。
 chk(65,   /^<style>/,          '<style> 起始行');
 chk(904,  /^<\/style>/,        '</style> 结束行');
 chk(1164, /^<script>$/,        '<script> 起始行');
@@ -72,6 +82,8 @@ const JS = [
 ];
 
 /* ---------- 2. 覆盖完整性校验（防漏行 / 防重行）---------- */
+// assertCover(tbl,from,to,label)：检查 tbl 每项 [起始行,结束行,目标文件,标题] 从 from 连续覆盖到 to（均含）；
+// 漏行（下一段 a!==cur）、反向区间或未达终点时抛 Error；无返回值，不写文件。这里分别校验 CSS 和 JS 两套表。
 function assertCover(tbl, from, to, label) {
   let cur = from;
   for (const [a, b, f] of tbl) {
@@ -85,9 +97,12 @@ assertCover(CSS, 65, 903, 'CSS');
 assertCover(JS, 1166, 7399, 'JS');
 
 /* ---------- 3. 写文件 ---------- */
+// 先建 src、src/css、src/js（recursive 已存在不报错），再用下面分节表写出各文件；写操作会覆盖已有同名文件。
 const SRC = path.join(ROOT, 'src');
 for (const d of ['', 'css', 'js']) fs.mkdirSync(path.join(SRC, d), { recursive: true });
 
+// BANNER(file,title,a,b,kind)：返回每个拆出文件的注释头字符串（分隔线、来源行号、CSS/JS 类型、作用域）。只拼注释，不执行游戏代码。
+// JS 头说明共享作用域，因为各段按序放入同一外层 IIFE；改头格式时注意 build.js 会按第一个 */ 截掉整段头。
 const BANNER = (file, title, a, b, kind) =>
   `/* ${'='.repeat(74)}\n` +
   ` * ${file} —— ${title}\n` +
@@ -97,6 +112,7 @@ const BANNER = (file, title, a, b, kind) =>
   ` * ${'='.repeat(74)} */\n\n`;
 
 // CSS
+// CSS.forEach 回调：(a,b,f,title) 是该段起止行和输出名，i 是序号；第一段 01-base 要去掉原 <style> 开头再写注释头和正文。
 CSS.forEach(([a, b, f, title], i) => {
   let body = seg(a, b).join('\n');
   if (i === 0) body = body.replace(/^<style>\s*/, '');   // 去掉第 65 行的 <style> 标签
@@ -104,11 +120,13 @@ CSS.forEach(([a, b, f, title], i) => {
 });
 
 // JS
+// JS.forEach 回调：将 [a,b,文件名,标题] 区段（位于原外层 IIFE 内）原样 join 后加来源注释头，写入 src/js/ 对应文件。
 JS.forEach(([a, b, f, title]) => {
   fs.writeFileSync(path.join(SRC, 'js', f), BANNER(f, title, a, b, 'JS') + seg(a, b).join('\n') + '\n');
 });
 
 /* ---------- 4. index.html ---------- */
+// 生成外链 stylesheet/script 标签；HTML 保留原 head 顶部、body 界面和结尾，只把原内联块换成这些外部引用。
 const links  = CSS.map(([, , f]) => `  <link rel="stylesheet" href="${f}">`);
 const scripts = JS.map(([, , f]) => `<script src="js/${f}"></script>`);
 const html = [
@@ -122,6 +140,8 @@ const html = [
 fs.writeFileSync(path.join(SRC, 'index.html'), html);
 
 /* ---------- 5. build.js（反向：src → 单文件）---------- */
+// buildSrc 是一个模板字符串，里面保存反向构建器的完整源码；不要在这个字符串内部插注释，模板会把它当成要写出的文本。
+// 生成逻辑：从 CLI 可选参数或默认 ../game.html 取输出位置，按 CSS/JS 清单读 src 文件，去掉注释头再拼回。随后 fs 写入 src/build.js。
 const buildSrc = `#!/usr/bin/env node
 /* ============================================================================
  * build.js —— 把 src/ 里的多文件源码拼回单文件 game.html
@@ -179,6 +199,9 @@ console.log('已生成：' + OUT + '（' + out.length + ' 字节）');
 fs.writeFileSync(path.join(SRC, 'build.js'), buildSrc);
 
 /* ---------- 6. 无损自检：重建后必须与原文件字节级一致 ---------- */
+// rebuildInMemory()：无参数，不写盘；读取刚拆出的 CSS/JS，在内存中做反向拼接并返回字符串。它内部的 strip(txt,isCss) 从首个 */ 截正文，
+// 按 isCss 保留/删除尾换行；两个 map 回调读取对应文件后 strip，CSS 按原边界空白、JS 按换行 join，再按原骨架组装。
+// 比较在函数外进行：全等就打印字节级无损；不等打印首差异并设置 process.exitCode=1，但先前写出文件仍在，不会自动回滚。
 function rebuildInMemory() {
   const strip = (txt, isCss) => {
     const i = txt.indexOf('*/');

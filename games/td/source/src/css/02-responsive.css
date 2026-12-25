@@ -3,100 +3,147 @@
  *
  * 来源：game.html 第 495-616 行（由 _split_game.sh 拆出，代码正文逐字符未改）
  * 作用域：独立样式表，由 index.html 按序号引入
+ *
+ * 【加载顺序】在 01-base.css 之后、03-home.css 与 04-pixel.css 之前加载；build.js 会按此顺序
+ *   拼进内联 style，后加载的同优先级规则覆盖先前规则。本文件不定义颜色变量，沿用 01 的深色固定配色。
+ * 【分档】只有两组媒体查询（按视口尺寸判断，不是判断设备型号）：
+ *   · max-height:480px —— 横屏手机/低矮窗口：压缩全屏弹层 .ov 的字号、间距与按钮，压紧顶部 HUD
+ *     和底部提示，并让 #sel 面板最多用 94vh。高度不足时靠这些覆盖尽量把内容放进一屏。
+ *   · max-width:560px —— 窄竖屏手机：再压一次顶部 HUD，并允许 #tip 换行限宽，避免提示冲出窄屏。
+ *   两档可能同时命中（小屏机横竖都窄）；此时后面的 max-width 块对相同属性覆盖前一档。
+ *   主界面的横屏压缩另在 03-home.css 的 max-height:640px，本文件不处理首页内部。
+ * 【层叠要点】多处 !important 是为了压过 index.html 的行内样式（如 #lvList/#buffList 的 gap、
+ *   #lvName 的 font-size）或 01-base.css 的 .btn 尺寸，别随手删掉。文件末尾的 #sel 按钮规则不在任何
+ *   媒体查询内，所有尺寸都生效；04-pixel.css 后置的全局 button 规则带 !important，会覆盖这里的颜色
+ *   （例如 .sell/.refund 的红/金底），属于现有层叠结果，要改配色请同时检查它。
+ * 【主题/动效/低画质】固定深色，无亮暗主题或主题变量；本文件只有按压态，没有动画或
+ *   prefers-reduced-motion 分支；低画质 LOWFX 只影响画布发光，不改变这些响应式与按钮尺寸。
  * ══════════════════════════════════════════════════════════════════════════ */
 
 /* ===== v5.1 小屏 / 横屏自适应（修「页面显示不全」）===== */ @media (max-height:480px) {
+  /* 区块：矮视口压缩（max-height:480px；作用于所有 .ov 弹层内部、#top 顶部 HUD、#waveInfo、#tip
+     与 #sel 的最大高度；主界面 #startOv 内部另有 03-home.css 的 640px 档）。 */
+  /* .ov 全屏弹层：gap 12→7px、内边距 16px 20px→10px 16px，先省纵向空间。 */
   .ov {
     gap:7px;
     padding:10px 16px;
   }
+  /* 弹层大标题 34→24px、字距 5→3px，矮屏下仍能一眼看清页面标题。 */
   .ov h1 {
     font-size:24px;
     letter-spacing:3px;
   }
+  /* 副标题 13→12px、行高 1.95→1.5，减少标题区高度。 */
   .ov .sub {
     font-size:12px;
     line-height:1.5;
   }
+  /* 玩法长文 12.5→11.5px、行高 1.9→1.55；max-width 在矮屏放宽到 420px，利用横向空间减少换行。 */
   .ov .el {
     font-size:11.5px;
     line-height:1.55;
     max-width:420px;
   }
+  /* 弹层按钮压到 padding 9px 24px、15px 字、上边距 3px；01 的 .btn 与行内样式可能定尺寸，故需 !important。 */
   .ov .btn {
     padding:9px 24px !important;
     font-size:15px !important;
     margin-top:3px !important;
   }
+  /* 选关节点列表：#lvList 在 index.html 行内有 gap:0，所以这里用 !important 把间距改为 5px。 */
   #lvList {
     gap:5px !important;
   }
+  /* 选关节点的 .btn：padding 8px 16px、14px 字、1px 字距（!important 覆盖基础按钮与行内尺寸）。 */
   #lvList .btn {
     padding:8px 16px !important;
     font-size:14px !important;
     letter-spacing:1px !important;
   }
+  /* 强化卡/商店列表：#buffList 行内 gap:9px → 6px（!important）。 */
   #buffList {
     gap:6px !important;
   }
+  /* 强化卡条目的 .btn：内边距 10px 14px、字号 14px（!important）。 */
   #buffList .btn {
     padding:10px 14px !important;
     font-size:14px !important;
   }
+  /* 顶部 HUD：内边距收紧到 5px 8px、gap 5px、折行行距 4px，让出更多高度给战场。 */
   #top {
     padding:5px 8px;
     gap:5px;
     row-gap:4px;
   }
+  /* 顶部小胶囊：padding 3px 8px、字号 11px。 */
   .stat {
     padding:3px 8px;
     font-size:11px;
   }
+  /* 小胶囊里的数值由 15→13px。 */
   .stat b {
     font-size:13px;
   }
+  /* 血条高度 12→10px，与缩小的顶部 HUD 对齐。 */
   #hpbar {
     height:10px;
   }
+  /* 下一波情报条：padding 3px 8px、字号 10.5px；它的 nowrap 与省略号写在 index.html 行内，保持单行。 */
   #waveInfo {
     padding:3px 8px;
     font-size:10.5px;
   }
+  /* 底部提示条：字号 11px、padding 4px 10px、离底 5px，贴底少挡战场。 */
   #tip {
     font-size:11px;
     padding:4px 10px;
     bottom:5px;
   }
+  /* 建塔/升级面板：最大高度由 90vh 放宽到 94vh，矮屏下尽量多显示可选卡片。 */
   #sel {
     max-height:94vh;
   }
 }
+/* 区块：窄竖屏压缩（max-width:560px；面向手机竖持/窄窗口，覆盖常见 360~430px 宽，不影响平板和桌面）。
+   与上面的 max-height:480px 相互独立；两者同时命中时，此块后面的同属性规则会覆盖上一档。 */
 @media (max-width:560px) {
+  /* 顶部 HUD：padding 6px 8px、gap 5px、折行行距 4px；与矮视口档同时命中时，这里的 padding 覆盖上一档。 */
   #top {
     gap:5px;
     row-gap:4px;
     padding:6px 8px;
   }
+  /* 小胶囊：padding 4px 8px、字号 11px、数值 13px；保证竖屏单独命中时与矮视口档保持同样的紧凑尺寸。 */
   .stat {
     padding:4px 8px;
     font-size:11px;
   }
+  /* 小胶囊数值字号 13px。 */
   .stat b {
     font-size:13px;
   }
+  /* 地图名：#lvName 在 index.html 行内写了 font-size:11px，这里用 !important 压到 10.5px，避免长关名挤占 HUD。 */
   #lvName {
     font-size:10.5px !important;
   }
+  /* 提示条改为可换行：white-space:normal、行高 1.4、max-width:92vw；抵消 01 的 nowrap，长句不会冲出屏幕。
+     字号、内边距、bottom 仍沿用 01 或上面的矮视口档。 */
   #tip {
     white-space:normal;
     line-height:1.4;
     max-width:92vw;
   }
 }
+/* 区块：建塔/升级面板的按钮与说明（不在任何媒体查询内，所有视口尺寸始终生效；#sel 由 14-input.js
+   动态填充卡片与按钮，本段是这些内容的轻量按钮样式）。 */
+/* 面板内的按钮行：flex 横排、gap:6px，里面的按钮用 flex:1 等宽铺满。 */
 #sel .row {
   display:flex;
   gap:6px;
 }
+/* 面板内按钮：flex:1 等分一行、padding 9px 8px、圆角 10px、蓝调描边与深蓝底、13px/1.35 亮字；
+   它比 .btn 更轻，用于升级/出售/退款等面板操作。04-pixel.css 的全局 button 规则以后置的 !important
+   覆盖底色/圆角/边框，像素主题下外观以 04 为准。 */
 #sel button {
   flex:1;
   padding:9px 8px;
@@ -107,23 +154,30 @@
   font-size:13px;
   line-height:1.35;
 }
+/* 按下反馈：底色变亮蓝 rgba(60,110,190,.9)。 */
 #sel button:active {
   background:rgba(60,110,190,.9);
 }
+/* 面板小标题 .t：11px 淡蓝、居中、下边距 6px。 */
 #sel .t {
   font-size:11px;
   color:#8fb4dc;
   text-align:center;
   margin-bottom:6px;
 }
+/* .sell 出售按钮：红调描边 + 暗红底，表示有代价/危险的操作。注意 04-pixel.css 的全局 button 规则
+   带 !important，像素主题下这里的红底会被紫色覆盖，别误以为只改这一处就能在像素主题里变红。 */
 #sel .sell {
   border-color:rgba(255,120,120,.4);
   background:rgba(70,30,40,.9);
 }
+/* .refund 全额退款按钮：金色描边 + 暗金底，是新建塔限时全额退款的特殊操作；
+   像素主题下同样会被后置的全局 button !important 规则覆盖底色。 */
 #sel .refund {
   border-color:rgba(255,215,106,.55);
   background:rgba(72,56,18,.92);
 }
+/* 退款按钮按下时的亮金色反馈。 */
 #sel .refund:active {
   background:rgba(130,100,30,.95);
 }

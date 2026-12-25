@@ -19,6 +19,18 @@
   视觉特性：
       - 深色模式：读取 localStorage 的 theme，为 dark 时给 body 加 dark-mode 类；
       - 蛇头用 outline 高亮、蛇尾用稍深色区分，食物为圆形红点。
+  页面接入与维护补充：
+      · 共享资源：head 加载 site-config.js?v=3、gate.js?v=6，尾部加载 site-shell.js?v=17；
+        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=19。成绩脚本 report.js?v=4 提供 reportScore()，
+        纯规则 arcade-rules.js?v=1 提供全局 ArcadeRules（mergeRow/canMove2048/enqueueDirection/stepSnake/spawnFood 中的本页会用到的部分）。
+      · 主要 DOM：棋盘 #game（由 buildBoard() 一次性建 400 个 .cell，update() 只改 class）、当前分数 #score、最高分 #stats；
+        按钮通过内联 onclick 调用 changeDir(方向)、restart() 与 resetStats()。
+      · 数据：蛇身、食物、分数、方向队列、定时器与结束标记都在内存中；最高分用 localStorage 保存，键 snake_high_score。
+        撞墙/撞身结算时 reportScore("snake", score) 交给 report.js 先写入本地待传队列、再尝试写入 Firestore 排行榜；每吃一颗食物 +1 分。
+      · 主要流程：startGame() 初始化并每 250ms 调用 move() → ArcadeRules.stepSnake() 纯规则算出下一步 → update() 用缓存格子重绘 →
+        吃到则 createFood()；死亡则 gameOver()，填满棋盘则由 createFood() 结算，二者上报后 restart() 自动开新局。
+      · 修改注意点：改后同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME；不要改 20×20 网格、250ms 速度、方向缓冲上限、存储键、游戏 id "snake"
+        或 ArcadeRules 的调用约定；规则修改应去共享源 arcade-rules.js 并另行验证，不要在本页顺手重写。
 -->
 
 <head>
@@ -36,6 +48,7 @@
 
 <style>
 
+/* 区块：全局基础版式：body 居中与无衬线字体；亮色为默认，深色覆盖在下方。 */
 /* 全局：页面内容居中，使用无衬线字体 */
 body {
 
@@ -45,6 +58,7 @@ body {
 
 }
 
+/* 区块：悬浮返回入口 .back-home：固定在右上角且不随棋盘缩放，链接到小游戏大厅；与全站 mm-back-home 入口区分。 */
 /* ===== 返回小游戏按钮 ===== */
 
 /* 固定在右上角，链接回小游戏大厅 */
@@ -72,6 +86,7 @@ body {
 
 /* ===== 游戏区域 ===== */
 
+/* 区块：棋盘容器 #game：20×20 的 CSS Grid，固定深色底；width:min() 与 aspect-ratio 让棋盘在窄屏等比缩小且不变形，具体适配原因见原注释。JS 的坐标索引按 20 列行优先排列。 */
 /* 游戏画布：桌面 320px 见方，用 CSS Grid 切成 20×20 的格子（每列 1fr 均分 20 份）
    ------------------------------------------------------------------
    【2026-10-14 手机端适配】溢出原因：原来写死 width:320px + height:320px，
@@ -113,6 +128,7 @@ body {
 
 }
 
+/* 区块：棋盘元素外观：.cell 由 buildBoard() 只创建一次；update() 按角色切换 .snake-head（头，最亮带描边发光）、.snake-tail（尾，较暗）、.snake（身体）与 .food（食物红点）；样式类名必须与 update() 保持一致。 */
 /* 单个格子：由 JS 动态创建，填满所在网格单元并描出细边框 */
 .cell {
 
@@ -172,6 +188,7 @@ body {
 
 }
 
+/* 区块：操作按钮：方向 button 为方便触屏点按的 60×60 圆角块，.restart 复用按钮并加宽；只负责触发内联 onclick 的 changeDir()/restart()/resetStats()，不是游戏状态来源。 */
 /* 方向控制按钮：方块大按钮，便于手机点按 */
 button {
 
@@ -200,6 +217,7 @@ button {
 
 }
 
+/* 区块：深色主题覆盖：body.dark-mode 由页面顶部主题脚本按 localStorage.theme 添加；这里只改页面底字和按钮，棋盘深色底、蛇与食物颜色保持不变以保证游戏辨识度。 */
  /* ===== 深色模式 ===== */
 
 /* 深色模式：整页背景变深、文字变白 */
@@ -220,6 +238,7 @@ body.dark-mode{
 
 }
 
+/* 区块：最高分统计条 #stats：由 updateStatsDisplay() 用 innerHTML 写入；深色下只降低半透明背景强度，不改变文字配色。 */
 /* ===== 统计显示 ===== */
 
 /* 统计条：居中、半透明背景，用来显示最高分 */
@@ -249,10 +268,12 @@ body.dark-mode{
 </head>
 
 <body>
+<!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（site-shell.js 会增强）；随后的内联脚本读取 localStorage["theme"]，若为 dark 就给 body 加 dark-mode，让下方深色样式在首屏生效。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
+/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存的本地键值存储；这里只读 theme 键，值为 "dark" 时给 body 加 dark-mode，无参数、无返回值，只改配色类。 */
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") === "dark"){
@@ -263,6 +284,7 @@ if(localStorage.getItem("theme") === "dark"){
 
 </script>
 
+<!-- 区块：返回小游戏入口、标题与当前分数：.back-home 链接回 ../games.html；#score 的初始文案 0 是静态占位，真正显示由 update() 按内存中的 score 刷新（startGame() 重置为 0）。 -->
 <a href="../games.html" class="back-home">
 
 🎮 返回小游戏
@@ -277,6 +299,7 @@ if(localStorage.getItem("theme") === "dark"){
 
 </p>
 
+<!-- 区块：本地最高分与重置： #stats 由 updateStatsDisplay() 读取 localStorage 键 snake_high_score 后写入；「重置最高分」按钮在 onclick 中调用 resetStats()，只清最高分，不停止当前一局的计时器。 -->
 <!-- 统计显示区域（最高分） -->
 <div id="stats"></div>
 <!-- 重置统计按钮 -->
@@ -284,8 +307,10 @@ if(localStorage.getItem("theme") === "dark"){
 🔄 重置最高分
 </button>
 
+<!-- 区块：棋盘容器 #game：画布本身不写死格子，buildBoard() 在此一次性创建 20×20 共 400 个 .cell，update() 仅切换它们的 class；样式见上方「棋盘容器」与「棋盘元素外观」。 -->
 <div id="game"></div>
 
+<!-- 区块：操作控制：四个方向按钮通过内联 onclick 调用 changeDir("up"/"left"/"down"/"right")，改变的是方向队列而非立刻移动；下方 .restart 按钮调用 restart() 重开；也可以直接用键盘方向键。 -->
 <div>
 
 <button onclick="changeDir('up')">⬆️</button>
@@ -306,11 +331,18 @@ if(localStorage.getItem("theme") === "dark"){
 
 </button>
 
+<!-- 区块：成绩与规则依赖：report.js?v=4 提供 reportScore()（成绩先入本地待传队列，再尝试写入排行榜）；arcade-rules.js?v=1 以浏览器全局 ArcadeRules 暴露纯规则（不吃 DOM、可在 Node 测试）。紧随其后的主脚本在加载时立即开局。 -->
 <script src="report.js?v=4"></script>
 <script src="arcade-rules.js?v=1"></script>
 
 <script>
 
+/* 脚本：贪吃蛇页面主逻辑（站长自研）。依赖全局 ArcadeRules.stepSnake / enqueueDirection / spawnFood 与 reportScore()；读写 #game、#score、#stats。
+ * 坐标约定：每个位置是 {x: 列, y: 行}，x/y 均为 0~19；蛇身数组 snake[0] 是头。
+ * 流程：startGame() 建 400 格 → 初始化蛇/食物/分数 → setInterval(move, 250) 每 tick 调纯规则 → 渲染缓存格子 → 撞墙/撞身走 gameOver()，填满棋盘走 createFood() 的通关分支 → 结算、上报、自动重开。
+ * 注意：20 是棋盘边长，400=20×20，250 毫秒是移动间隔，分数每颗食物 +1；最高分用 localStorage 键 snake_high_score，上报 id 固定为 "snake"。
+ * 改完要同步引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要在仅补注释时改变这些数值、存储格式或 DOM 类名。
+ */
 // ============================================================
 // 贪吃蛇游戏逻辑（速度 250ms + 最高分 + 头尾区分 + 撞身死亡）
 // ============================================================
@@ -327,22 +359,40 @@ let gameEnded = false;
 const SPEED = 250;  // 移动间隔（毫秒）
 
 // ----- 最高分统计（localStorage）-----
+// localStorage 的键名属于用户已有存档的读取约定，改名会让旧最高分读不到；只改展示文案，不改键名。
 const HIGH_SCORE_KEY = 'snake_high_score';
 
+/**
+ * 读取本地保存的贪吃蛇最高分。
+ * @returns {number} 把 localStorage 中对应键的字符串用 parseInt 解析成数字；没有记录时返回 0。只读、不改界面；若存储被手动改成非数字，parseInt 可能得到 NaN（原有容错边界）。
+ */
 function loadHighScore() {
     let val = localStorage.getItem(HIGH_SCORE_KEY);
     return val ? parseInt(val) : 0;
 }
 
+/**
+ * 把新的最高分写回本地存储。
+ * @param {number} val 要保存的整数分数；会先转成字符串。
+ * @returns {undefined} 无返回值。副作用：写 localStorage 的 snake_high_score 键，不刷新界面；存储被禁用或配额不足时可能抛异常（本函数不捕获）。
+ */
 function saveHighScore(val) {
     localStorage.setItem(HIGH_SCORE_KEY, String(val));
 }
 
+/**
+ * 重新读取本地最高分并刷新页面统计条。
+ * 无参数。@returns {undefined} 无返回值；副作用：把带奖杯文案的 HTML 写入 #stats，因此依赖 DOM 中有该 id 的元素。
+ */
 function updateStatsDisplay() {
     let high = loadHighScore();
     document.getElementById('stats').innerHTML = `🏆 最高分：${high}`;
 }
 
+/**
+ * 经玩家确认后把最高分清零并刷新显示。
+ * 无参数。@returns {undefined} 无返回值；副作用：弹出 confirm/alert；确认后把 0 写入本地存储并调用 updateStatsDisplay()；取消时什么都不做。不会重置当前这一局、分数或定时器。
+ */
 function resetStats() {
     if (confirm('确定要重置贪吃蛇的最高分吗？')) {
         saveHighScore(0);
@@ -352,6 +402,10 @@ function resetStats() {
 }
 
 // ----- 开始游戏（初始化） -----
+/**
+ * 初始化并启动一局新的贪吃蛇。
+ * 无参数。@returns {undefined} 无返回值。副作用：清掉旧定时器，重置 gameEnded、方向队列、蛇、方向和分数；以 (10,10) 为中心附近的格子作为单节蛇头，初始向右，调用 createFood() 生成食物，立即 update() 与 updateStatsDisplay()，再用 setInterval(move, SPEED) 每 250ms 推进并保存句柄。
+ */
 function startGame(){
     clearInterval(timer);
     timer = null;
@@ -367,6 +421,11 @@ function startGame(){
 }
 
 // ----- 绘制画面（2026-12-23：格子 DOM 只创建一次，之后只切 class，避免每 tick 重建 400 个节点） -----
+/**
+ * 首次建立 20×20 的格子 DOM 缓存，之后重绘不再重建节点。
+ * 无参数。@returns {undefined} 无返回值。副作用：清空 #game、重建并覆盖全局 cells：按行优先推入 20×20=400 个 div.cell，索引 index = y * 20 + x，与 CSS Grid 的 20 列排布一一对应。
+ * 棋盘满或重新开始时格子本身仍复用，除非检测到缓存缺失或被其他代码清掉。
+ */
 function buildBoard(){
     let game = document.getElementById("game");
     game.innerHTML = "";
@@ -379,11 +438,17 @@ function buildBoard(){
     }
 }
 
+/**
+ * 按当前 snake、food 与 score 刷新棋盘与计分。
+ * 无参数。@returns {undefined} 无返回值。副作用：若 DOM 缓存不存在、为空或第一个格子的父节点不再是 #game，会先调用 buildBoard() 重建；随后清空所有格子的 class 为 .cell，再按坐标给蛇头、蛇尾、蛇身与食物加对应类，最后把 score 写到 #score.textContent。
+ * 只负责渲染，不改蛇的位置、分数或计时器；渲染不会新增 DOM 节点（除必要的首次建盘）。
+ */
 function update(){
     let game = document.getElementById("game");
     if(!cells || !cells.length || cells[0].parentNode !== game) buildBoard();
     for(let i=0; i<cells.length; i++) cells[i].className = "cell";
 
+// forEach 匿名箭头回调：(part,index) 为蛇身节点与序号。index=0 加 .snake-head；最后一段且蛇长大于 1 才加 .snake-tail，中间段加 .snake；按 y*20+x 找到同一批缓存格子。
     snake.forEach((part, index) => {
         let cell = cells[part.y * 20 + part.x];
         if(!cell) return;
@@ -396,6 +461,10 @@ function update(){
 }
 
 // ----- 蛇移动（规则在 arcade-rules.js：撞墙/撞身/吃食物/尾巴让位） -----
+/**
+ * 定时器每 tick 调用的前进一步逻辑。
+ * 无参数。@returns {undefined} 无返回值。副作用：先取方向队列首项（若有）更新 direction；调用 ArcadeRules.stepSnake(snake, direction, food, 20) 纯规则求下一状态；若 dead 则 gameOver() 并返回；否则换上新 snake；若吃到食物则 score 加一并 createFood()，若此时 gameEnded（棋盘被填满）立即返回；最后 update() 刷新画面。
+ */
 function move(){
     if(dirQueue.length) direction = dirQueue.shift();
     let res = ArcadeRules.stepSnake(snake, direction, food, 20);
@@ -410,6 +479,11 @@ function move(){
 }
 
 // ----- 生成食物（只在空格里生成；棋盘填满即通关） -----
+/**
+ * 在蛇身未占据的格子里随机生成一颗食物；若无空位则按填满棋盘通关处理。
+ * 无参数。@returns {undefined} 无返回值。副作用：把结果写入全局 food；ArcadeRules.spawnFood(snake,20) 用 Math.random 在空位列表里等概率抽取，不会落在蛇身上。无空位时 food=null、置 gameEnded、清除并置空 timer、上报 reportScore("snake", score)、提示通关并调用 restart() 开新局。
+ * 注意：这条通关分支直接结算重开，不经过 gameOver()，所以当前不会更新本地最高分或显示新纪录，只有死亡结算会走那段逻辑。
+ */
 function createFood(){
     food = ArcadeRules.spawnFood(snake, 20);
     if(!food){
@@ -423,13 +497,24 @@ function createFood(){
 }
 
 // ----- 改变方向 -----
+/**
+ * 把玩家输入的方向送入缓冲队列。
+ * @param {string} dir 期望方向："up"、"down"、"left" 或 "right"；非法值由纯规则忽略。
+ * @returns {undefined} 无返回值。副作用：用 ArcadeRules.enqueueDirection(direction, dirQueue, dir) 返回的新队列覆盖全局 dirQueue。它不会立刻改 direction，下一次 move() 才 shift 出队；自动挡掉与当前/最后排队方向相同或相反的指令，并最多缓冲 2 步，所以同一 tick 内连按不会丢，也不会 180° 掉头撞自己。
+ */
 function changeDir(dir){
     // 与“当前/已排队的最后方向”比较，最多缓冲 2 步；快速连按不会直接掉头撞到自己
     dirQueue = ArcadeRules.enqueueDirection(direction, dirQueue, dir);
 }
 
 // ----- 键盘控制 -----
+/**
+ * 全局键盘事件处理回调（匿名函数，直接注册在 document）。
+ * @param {KeyboardEvent} e 键盘事件；根据 e.key 识别 ArrowUp/ArrowDown/ArrowLeft/ArrowRight。
+ * @returns {undefined} 无返回值。副作用：对以 "Arrow" 开头的键调用 preventDefault() 阻止页面滚动，再把四个方向键分别交给 changeDir()。其他键不处理；监听在游戏结束后仍存在，但方向只进队列，重开即空。
+ */
 document.addEventListener("keydown", function(e){
+// 四个方向键的 key 都以 "Arrow" 开头，统一阻止默认滚动，避免按方向键时页面跟着移动而棋盘离开视线。
     if(e.key.indexOf("Arrow") === 0) e.preventDefault();
     if(e.key == "ArrowUp")    changeDir("up");
     if(e.key == "ArrowDown")  changeDir("down");
@@ -438,6 +523,11 @@ document.addEventListener("keydown", function(e){
 });
 
 // 切到后台暂停计时，回来后继续（不会因为定时器积压一次跳很多格）
+/**
+ * 页面可见性变化回调（匿名函数，直接注册在 document）：切到后台暂停，回到前台继续。
+ * 无显式参数，通过 document.hidden 读取状态。@returns {undefined} 无返回值。
+ * 副作用：hidden 为真且有 timer 时 clearInterval 并把 timer 置 null；重新可见且未结束且无 timer 时用 setInterval(move, SPEED) 恢复。暂停期间不累计补步，也无需重建蛇或食物，避免后台定时器积压后一次跳很多格。
+ */
 document.addEventListener("visibilitychange", function(){
     if(document.hidden){
         if(timer){ clearInterval(timer); timer = null; }
@@ -447,6 +537,10 @@ document.addEventListener("visibilitychange", function(){
 });
 
 // ----- 游戏结束 -----
+/**
+ * 贪吃蛇撞墙或撞到自身的结束结算。
+ * 无参数。@returns {undefined} 无返回值。副作用：置 gameEnded=true，清除并置空 timer；读取本地最高分，若 score 严格大于旧纪录则保存新分、刷新 #stats 并弹出新纪录提示，否则弹出普通结束提示；接着调用 reportScore("snake", score) 上报本局分数，最后 restart() 自动开新局（startGame() 会把 gameEnded 清回 false）。
+ */
 function gameOver(){
     gameEnded = true;
     if(timer){ clearInterval(timer); timer = null; }
@@ -463,16 +557,22 @@ function gameOver(){
 }
 
 // ----- 重新开始 -----
+/**
+ * 重新开始一局贪吃蛇。
+ * 无参数。@returns {undefined} 无返回值。副作用：先 clearInterval(timer) 防旧计时器继续跑，再调用 startGame() 重置内存状态并创建新计时器（startGame 内部的再次 clearInterval 是无害的幂等清理）。
+ */
 function restart(){
     clearInterval(timer);
     startGame();
 }
 
 // ----- 启动 -----
+// 脚本加载时立即开始第一局：startGame() 会设置初始界面、食物与周期性 move() 定时器。
 startGame();
 
 </script>
 
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

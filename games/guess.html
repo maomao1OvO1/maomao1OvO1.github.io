@@ -13,6 +13,15 @@
       - report.js?v=4：猜中后调用 reportScore("guess", 次数) 把成绩上报到排行榜后台。
   视觉特性：
       - 支持深色模式，读取 localStorage 的 theme 字段，为 dark 时给 body 加 dark-mode 类。
+  页面接入与维护补充：
+      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=3、gate.js?v=6、site-shell.js?v=17；
+        共享样式为 bg.css?v=8、responsive.css?v=3、site-system.css?v=19，上报脚本为 report.js?v=4。
+      · 主要 DOM：输入框 id="guess"、结果行 id="result"，由底部主脚本读写；.game-box 由样式负责排版。
+      · 数据：答案、次数和结束标记只存在内存里，刷新页面即重新出题，本页没有本地最高分；
+        猜中时 reportScore("guess", count) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜，次数越少越好。
+      · 主要流程：随机出题 → 点击「猜一下」调用 checkGuess() → 校验并比较 → 更新反馈 → 猜中后锁定本局并上报。
+      · 修改注意点：改完要同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改变 1~100 的范围、计次口径、游戏 id "guess" 或页面文案；
+        主题依赖 localStorage 的 theme 键，只有值为 dark 才给 body 加 dark-mode 类。
 -->
 
 <head>
@@ -30,6 +39,7 @@
 
 <style>
 
+/* 区块：全局基础版式：body 负责全部可见内容的居中与无衬线字体；亮色为默认配色，深色样式集中在下方覆盖。 */
 /* 全局：让页面内容居中，并统一使用无衬线字体 */
 body {
 
@@ -39,6 +49,7 @@ body {
 
 }
 
+/* 区块：游戏主体卡片 .game-box（#guess 与 #result 的外层容器）：半透明背景、毛玻璃模糊和圆角；使用 min()、border-box 实现手机端不横向溢出。 */
 /* 游戏主体卡片：居中、宽度有上限但能随屏幕收缩、圆角 + 浅灰背景，把整个游戏装在卡片里
    ------------------------------------------------------------------
    【2026-10-14 手机端适配】原来写死 width:300px，而 padding:30px 用的是默认的
@@ -67,6 +78,7 @@ body {
 
 }
 
+/* 区块：输入控件 input：固定宽、圆角边框；这是 #guess 的亮色默认外观，深色背景和文字在下方主题规则里覆盖。 */
 /* 数字输入框：限定宽度、内边距与圆角边框 */
 input {
 
@@ -80,6 +92,7 @@ input {
 
 }
 
+/* 区块：提交按钮 button：与输入框留间距的圆角样式，只负责触发内联 onclick 的 checkGuess()，不承载游戏状态。 */
 /* 「猜一下」按钮：与输入框留出间距，圆角胶囊样式 */
 button {
 
@@ -95,6 +108,7 @@ button {
 
 }
 
+/* 区块：悬浮返回入口 .back-home：固定在右上角，链接到小游戏大厅；共享外壳仍可能接管全站导航，这里保留原样式。 */
 /* ===== 返回小游戏按钮 ===== */
 
 /* 固定在右上角，链接回小游戏大厅 games.html */
@@ -120,6 +134,7 @@ button {
 
 }
 
+/* 区块：亮暗主题覆盖：body.dark-mode 来自页面顶部主题脚本（localStorage 的 theme 键）；依次覆盖页面底色、卡片背景、输入框与按钮，保证深底浅字对比度。 */
 /* ===== 深色模式 ===== */
 
 /* 深色模式：整页背景变深色、文字变白 */
@@ -170,10 +185,12 @@ body.dark-mode{
 </head>
 
 <body>
+<!-- 区块：全站入口与主题恢复：mm-back-home 链接到主站，由 site-shell.js 增强；紧随其后的内联脚本读取 localStorage["theme"]，为 body 加 dark-mode 类，让下方 style 的深色规则在首屏生效。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
+/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存键值对的本地存储；这里只读取 theme 键，值为 "dark" 时给 body 加 dark-mode。无参数、无返回值，只影响页面配色类。 */
 // ===== 读取深色模式 =====
 
 // 页面一加载就先读取本地存储的 theme：若为 dark 就给 body 加上 dark-mode 类，
@@ -192,6 +209,7 @@ if(localStorage.getItem("theme") === "dark"){
 🎮 返回小游戏
 </a>
 
+<!-- 区块：猜数字游戏卡片 .game-box：标题与提示是静态文案；#guess 供输入，#result 由 checkGuess() 写入反馈，「猜一下」按钮通过 onclick 调用它；卡片样式见上方 .game-box 模块。 -->
 <!-- 游戏主体：标题、提示文案、输入框、按钮、结果显示 -->
 <div class="game-box">
 
@@ -216,17 +234,28 @@ if(localStorage.getItem("theme") === "dark"){
 
 </div>
 
+<!-- 区块：成绩上报依赖与主脚本：report.js?v=4 提供全局 reportScore(游戏id, 成绩)；它把合法成绩先放进本地待传队列，再尝试写排行榜。下方内联脚本负责出题、校验与计次。 -->
 <script src="report.js?v=4"></script>
 
 <script>
 
+/* 脚本：猜数字主逻辑（站长自研）。依赖 reportScore() 和 #guess、#result；主要流程是随机出题 → 读取并校验输入 → 次数累加 → 比较提示 → 猜中后停止接收本局猜测并上报。状态只在内存，刷新即新局。
+ * 修改注意：范围 1~100、计次规则、游戏 id "guess" 与页面反馈文案属于玩法/成绩协议，不要顺手改；改完本页后按规范同步提升引用版本与 sw.js 的 CACHE_NAME。
+ */
 // ===== 游戏核心 =====
 
+// answer 是秘密目标：Math.random() 给出 [0, 1) 的小数，乘 100 取整得到 0~99，再加 1 等概率映射到 1~100。
+// count 是本局有效猜测次数；finished 是本局防重复上报的锁，猜中后置 true，点按钮或再次输入都只返回。
 let answer = Math.floor(Math.random() * 100) + 1;
 let count = 0;
 let finished = false;
 
 // 处理一次猜测：输入必须是 1~100 的整数；完成后不再接受输入/重复上报
+/**
+ * 处理玩家点击「猜一下」时的一次猜测。
+ * @returns {undefined} 无返回值。副作用：写 #result 的提示文本；每次有效猜测把 count 加一；猜中时置 finished=true、锁定本局并调用 reportScore("guess", count)，同一局不会重复上报。
+ * 非法输入（空、非整数、越界）只显示提示，不计次数、不结束游戏；大于或小于答案只给方向提示。
+ */
 function checkGuess(){
     let result = document.getElementById("result");
     if(finished) return;
@@ -234,6 +263,7 @@ function checkGuess(){
     let raw = document.getElementById("guess").value.trim();
     let num = Number(raw);
 
+// 先单独挡 raw === ""，因为 Number("") 会得到整数 0；再用 Number.isInteger 排除小数与 NaN，最后限定闭区间 [1, 100]。
     if(raw === "" || !Number.isInteger(num) || num < 1 || num > 100){
         result.textContent = "请在 1~100 之间输入一个整数";
         return;
@@ -241,6 +271,7 @@ function checkGuess(){
 
     count++;
 
+// 先置 finished 锁再上报，避免重复提示或重复提交；这里的 count 包含本次命中，1 次猜中即最优。
     if(num === answer){
         finished = true;
         result.textContent = "🎉 猜中了！用了 " + count + " 次";

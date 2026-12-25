@@ -3,6 +3,25 @@
  *
  * 来源：game.html 第 3135-3253 行（由 _split_game.sh 拆出，代码正文逐字符未改）
  * 作用域：与外层 IIFE 内其他 JS 文件共享同一作用域，按序号顺序加载
+ *
+ * 【用途】敌人总表 ENEMIES（15 种：含 spawnOnly 的分裂幼体）、敌人/波次运行状态，以及两个基础函数：
+ *         waypointPx()（路径拐点的像素坐标换算）和 spawnEnemy()（敌人唯一生成入口，负责把波次、
+ *         关卡难度、数量补偿、契约、天气、词缀、机制开关装配成 runtime 对象并加入 enemies）。
+ * 【加载顺序 / 被谁调用】第 7 个加载（06 之后、08-boss.js 之前）。spawnEnemy() 由 16-loop.js 的
+ *         stepSim() 按波次间隔调用，也被 08-boss.js 的 spawnEnemyAt()（分裂/召唤/空投落点）间接调用；
+ *         waypointPx() 被 08-boss.js 的移动/路径累计/落点、本文件 spawnEnemy() 等调用。ENEMIES 被
+ *         04-towers.js 的图鉴提示、10-waves.js 的预告、12-draw.js 的绘制、13-hud.js 等读取。
+ * 【依赖】LEVELS/lvIndex/wave/WAYPOINTS/WAYPOINTS2、CELL/cx/cy（01/02/03/全局对局）、packMul/PACT/
+ *         wxEff（04/10 与全局对局）、rollEnemyAffix（04）、pathLenToWp（08-boss.js，运行时已加载）；
+ *         敌人运行时字段被 08-boss.js 的 updateMobSkills/updateEnemies/killEnemy 与 09-fire.js hitEnemy 消费。
+ *         不直接访问 DOM/localStorage。
+ * 【主要流程】定义 ENEMIES → 声明 enemies/spawnQueue/spawnTimer/waveActive/waveBreak → waypointPx() →
+ *         spawnEnemy()：算难度血量倍率 → 分配主/副入口与出生像素 → push 完整敌人对象 → 空降兵把落点
+ *         推到路径 45% 处。真正的每帧移动/技能/死亡在 08/09/16-loop。
+ * 【修改注意点】敌人 hp/speed/gold/护甲与特性阈值会联动图鉴与提示文案、10-waves.js waveComp 的登场波次、
+ *         04-towers.js ENEMY_INTRO_WAVE、图鉴 fx/tip、games/td/docs/manual.md 与 test/；改完重新构建 `node src/build.js`
+ *         并跑 `test/` 测试（测试读 `game.html`）。只改源码，不要直接编辑 game.html，也不要碰外部音频。
+ *         spawnEnemy() 无返回值，依赖“最后一个元素是刚生成的敌人”的调用约定（08-boss spawnEnemyAt）。
  * ══════════════════════════════════════════════════════════════════════════ */
 
 /* ================= 敌人 ================= */
@@ -11,6 +30,24 @@
             fx 机制说明（图鉴展示）· tip 应对建议（图鉴展示）
    特性开关：armor 护甲减伤 · immuneSlow 免疫减速 · boss BOSS · heal 治疗 · split 分裂 · bomb 自爆 ·
             aura 指挥光环 · charge 冲锋 · absorb 吸收 · phase 相位 · airdrop 空降 · steal 偷金 */
+/* ENEMIES 字段成组说明（键名被 spawnEnemy/waypoint/图鉴/波次预告引用；数值为已校准的基础口径）：
+ * 基础：name 中文名；hp 基础血量（点，经波次成长×关卡 diff×packMul×PACT.hp 后才是初始/最大血量）；
+ *   speed 基础速度系数（实际像素/秒 = speed × CELL × 1.25 × (1+min(0.55,(wave-1)*0.024)) × PACT.speed ×
+ *   (1+wxEff('enemySpeed'))，即基础约 1.25 speed 格/秒并随波次最多 +55%）；gold 击杀基础金币（乘 BUFFS.gold、
+ *   dblGold×2、PACT.gold，再加盗金贼身上 stolen）；color 绘制/击杀粒子颜色；r 绘制与点选容差用的半径（逻辑像素）；
+ *   fx/tip 图鉴与首次遭遇提示的文案，不进战斗公式。
+ * 特性开关（缺省 false/0；spawnEnemy 复制到敌人对象，读取在 08-boss/09-fire）：
+ *   armor 基础护甲比例（0.35=减伤35%，与契约/铁潮相加后封顶0.85；穿透按 hitEnemy 公式削减）；
+ *   immuneSlow 为真时 applySlowTo 直接跳过（冻结技能直接写 slowF/slowT，不受此判定阻挡）；
+ *   boss 为真：出生护盾 1.5 秒（其他怪 3 秒），初始化/执行 BOSS 技能，且不随机词缀；
+ *   heal 医疗兵：光环/爆发治疗（见 updateMobSkills）；split 死亡分裂 2 只 spawn2；bomb 路程过 70% 冲刺×2.2
+ *   且到基地扣 2 血；aura 精英队长：2.5 格内其他怪速度×1.3（不叠乘）；dblGold 击杀金币×2；
+ *   charge 重装冲锋：每轮 1.5 秒冲锋（×1.8 速度且忽略减速）+3.5 秒冷却（初始等到 5 秒）；
+ *   spawnOnly 只由分裂产生，不进 waveComp、不随机词缀；absorb 壁垒兵：单次伤害 > 自身最大血 25% 时该次伤害×0.35；
+ *   phase 相位兵：每 5 秒切换 0 免疫元素/1 免疫物理（对应塔伤害×0.15）；airdrop 空降兵：出生直接放到路径约45%
+ *   的第一个拐点；steal 盗金贼：每 2 秒偷 max(5, min(120, round(gold*0.02)))（余额不足不偷），击杀归还 stolen。
+ * 改特性/数值须同时检查上述读取分支、图鉴文案与 manual.md；只加普通怪时还要在 waveComp 与 ENEMY_INTRO_WAVE 登记。
+ */
 var ENEMIES = {
   normal: { name:'步兵',   hp:72,  speed:1.05, gold:11,  color:'#9a8cd0', r:11 , fx:'普通单位，没有特殊能力，胜在数量', tip:'任意元素塔都能处理' },
   fast:   { name:'疾行者', hp:50,  speed:2.00, gold:10,  color:'#7cf5c0', r:9 , fx:'移动极快，血量很低', tip:'冰霜塔减速 / 雷电塔链式一次清一片' },
@@ -52,15 +89,40 @@ var ENEMIES = {
 };
 /* 敌人运行时状态：enemies 场上全部敌人 · spawnQueue 本波待出怪队列 · spawnTimer 出怪计时 ·
    waveActive 本波是否进行中 · waveBreak 波间休整剩余秒数 */
+// enemies 是存活/待结算敌人的数组（08/09 遍历并在安全点增删；倒序遍历可 splice 当前项）；spawnQueue 每项是
+// waveComp() 生成的 {type,n,gap}；spawnTimer 秒级出怪倒计时；waveActive=true 表示正在出怪/等清场；
+// waveBreak 为波次间休整剩余秒数。字段由 16-loop.js stepSim()/startWave() 读写，生成时还会用全局 curGroup。
 var enemies = [], spawnQueue = [], spawnTimer = 0, waveActive = false, waveBreak = 1.2;
 
 /* 取路径第 i 个拐点的像素坐标；pi=1 表示走第二入口（多入口关卡用）*/
+// @param {number} i 拐点下标（0 起）；@param {number} [pi] 入口编号：严格等于 1 且 WAYPOINTS2 存在才走副路，其他值走主路。
+// @returns {{x:number,y:number}|null} 该拐点中心逻辑像素坐标（cx/cy 换算）；路径不存在或下标越界返回 null。
+// 纯查询、无副作用；不校验负数下标（数组取不到同样 null）。
 function waypointPx(i, pi){
   var list = (pi === 1) ? WAYPOINTS2 : WAYPOINTS;      /* v8.10：pi=1 走第二入口 */
   var w = list ? list[i] : null;
   return w ? { x: cx(w[0]), y: cy(w[1]) } : null;
 }
 /* 生成一个敌人：按当前波次与关卡难度计算血量/速度/护甲/词缀，并挂到 enemies 数组末尾（出怪的唯一入口）*/
+// @param {string} type ENEMIES 的键（如 normal/boss/spawn2）；未知键会因读取 d.hp 抛 TypeError。无返回值（undefined）。
+// 副作用：随机地点/偏移/词缀、向全局 enemies push 一只 runtime 敌人；不负责波次队列计数/音频/HUD（由调用方或帧循环处理）。
+// 计算步骤与字段（改公式前先读这里，数值改动须同步 manual.md）：
+// ① 血量倍率：lvDiff=当前 LEVELS[lvIndex].diff（缺省1）；late=max(0,wave-7)；lateK=min(32, late²×0.026)（第8波起
+//    的二次加速，封顶32，避免后期无限平方爆炸）；hpRaw=1+(wave-1)×0.27+lateK；若 hpRaw>61，改走无尽“缓慢不封顶”
+//    分支 hpRaw=61×1.09^(wave-105)（每波复制约9%，正式关卡最多18波走不到）；总 mul=hpRaw×lvDiff×packMul×PACT.hp。
+//    ② 入口与出生位置：双入口(WAYPOINTS2 存在)时 50% 随机 pi=1 走副路否则 0；p0/p1 为前两个路径点像素，ang0 为
+//    路径方向，off0=(rand-0.5)×CELL×0.7 沿行进方向前后错开（不再横向随机斜插）；以 p0 为基准写 x/y。
+//    ③ 对象字段：hp=maxhp=d.hp×mul；speed=d.speed×CELL×1.25×(1+min(0.55,(wave-1)×0.024))×PACT.speed×
+//    (1+wxEff('enemySpeed'))；gold=d.gold（结算时才乘收益倍率）；color/r/armor=min(0.85, d.armor+PACT.armor+
+//    wxEff('enemyArmor'))；immuneSlow/boss 布尔化；wp=0/done=0（路径累计进度，像素）；slowT=0/slowF=1（deceleration
+//    状态：slowF 是乘在速度上的倍率，越小越慢）；dotT=0/dotD=0；hitFlash=0、dir=0、spawnT=0.36 秒（入场动画）、
+//    walk=random×6.28（绘制步态相位）；shieldT=出生护盾秒数（boss 1.5，其余 3.0；存在时 hitEnemy 伤害×0.15）；
+//    healAuraT=0.6 秒、healGlow=0、shieldBuffT=0；BOSS 专用 enraged=false、skill1T=5.0/skill2T=8.0（普通怪为0）。
+//    v5.5 机制：heal/healT=3秒；split；bomb/sprinting=false；aura/auraF=1；dblGold；charge/chargeCd=5秒(仅charge)/
+//    chargingT=0；steal/stealT=2秒(仅steal)/stolen=0；aff=词缀（boss 或 spawnOnly 为 null）；hidden=false/
+//    stealthT=4.5；absorb；phase/phaseElem=0/phaseT=5.0；airdrop；pathIdx=pi；totalPath=该入口整条路径长度（像素）或1。
+//    ④ 空降兵特例：取所在入口路径，累计长度首次达到总长45%的拐点下标 wpi2（for 从1起），把最后 push 的敌对象的
+//    x/y 对齐该拐点、wp=wpi2、done=该拐点累计路程；不会重算总长。新对象总是 enemies 最后一个，spawnEnemyAt 据此取回。
 function spawnEnemy(type){
   var d = ENEMIES[type];
   var lvDiff = (LEVELS[lvIndex] && LEVELS[lvIndex].diff) || 1;

@@ -1,4 +1,23 @@
 <!DOCTYPE html>
+<!--
+  页面：hardware-lab/tests/vibration.html —— 硬件实验室的「手机震动测试」页。
+  用途：在 #time 输入框中填震动秒数（默认 1、最小 0.1、步进 0.1），点「开始震动」把秒数换算成毫秒交给 Vibration API（navigator.vibrate）
+        让设备震动；点「停止震动」调用 navigator.vibrate(0) 取消当前震动。页面不显示震动结果/状态，只通过 alert 提示输入错误或浏览器不支持。
+  依赖脚本：/site-config.js?v=3（同步）、/gate.js?v=6（defer）、/site-shell.js?v=17（defer）。本页有两段内联脚本：
+        第一段定义 vibrate()/stopVibrate()（按钮 onclick 调用）；第二段定义并立即调用 applyMainTheme() 恢复主题。
+  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=19；本页第一段内联样式只写浅色基础排版，
+        暗色完全由第二段「黑调覆盖层」（带 !important 的 body.dark-mode 规则）提供。
+  主要 DOM id：#time（type=number 的秒数输入框，aria-label 为「震动时长（秒）」）；两个按钮分别内联 onclick="vibrate()" 与 "stopVibrate()"；
+        底部 .hardware-back 的 onclick 跳回 ../index.html。
+  权限与隐私：本页不申请摄像头/麦克风/定位等权限，也不联网、不上传、不写入任何测试数据；用户输入的秒数只在内存里换算后传给震动接口。
+        navigator.vibrate 不是所有浏览器都有：iOS Safari 基本不支持，多数桌面浏览器即使暴露接口也没有震动马达或不会真正震动；
+        代码用 "vibrate" in navigator 做特性检测，缺失时 alert「你的浏览器不支持网页震动」。调用来自按钮 onclick（用户手势），
+        部分浏览器/省电模式仍可能忽略或要求页面可见；navigator.vibrate 的布尔返回值没有被检查，失败时页面没有额外提示。
+        主题只读取 localStorage 的 "darkMode"（兼容旧格式值 "1"）与 "theme"（值 "dark"），不写入。
+  修改注意点：秒→毫秒乘 1000 与 0 表示停止是 Vibration API 的约定，不要改；输入框的 min/step/value 与提示文案不要随意改；
+        stopVibrate() 没有先检测 vibrate 是否存在（不支持时点击会抛 TypeError，仅记录未改）；NaN（非数字输入）不会触发 <=0 的拦截，仅记录未改；
+        外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释里不能出现 script 结束标签字面量。本次只新增中文注释，代码/数值/文案未改。
+-->
 <html lang="zh-CN">
 <head>
 <script src="/site-config.js?v=3"></script>
@@ -13,6 +32,9 @@
 <title>📳 硬件测试</title>
 
 <style>
+/* 区块：浅色基础排版（第一段内联样式） —— 本页没有自己的背景/文字色，浅色页底由共享样式（hardware.css / bg.css / site-system.css）提供：
+   body 居中、Arial 字体、四周 30px 内边距；input 是 120px 宽的圆形居中数字框（配合 type=number 的加减步进）；button 去边框、圆角 12px、字号 16px；
+   本页未写媒体查询，窄屏下靠流式布局与全站 responsive.css 适配。 */
 body {
     text-align: center;
     font-family: Arial, sans-serif;
@@ -49,6 +71,8 @@ button {
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
+/* 区块：暗色主题覆盖层（本页唯一的暗色规则） —— 第一段 style 没有写 body.dark-mode，暗色观感全靠这一段在第二段 script 给 body 加上 dark-mode 类后生效：
+   用 !important 把 body 设为 #121212/#eeeeee，按钮与输入框改成深底浅字，标题变淡紫、段落变灰，返回按钮为 #222222 深底 + #bb9cff 淡紫字。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -74,6 +98,8 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
+<!-- 区块：资源提示与共享样式 —— preconnect/dns-prefetch 只是提示提前解析 gstatic（公共脚本）、firestore.googleapis.com、ipwho.is 域名，不发业务数据；
+     依次加载全站背景 bg.css、响应式补丁 responsive.css 与统一视觉 site-system.css（../hardware.css 已在前面加载）。 -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
@@ -84,16 +110,21 @@ body.dark-mode .hardware-back{
 </head>
 
 <body>
+<!-- 区块：全站返回链接 —— mm-back-home 指向站点根 "/"，长/短文案随宽度切换（由全站样式控制）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：标题与输入提示 —— 静态文字，说明本页是手机震动测试，并提示下面输入的是「震动时间（秒）」。 -->
 <h1>📳 手机震动测试</h1>
 
 <p>输入震动时间（秒）</p>
 
+<!-- 区块：震动时长输入框 #time —— type=number、min=0.1、step=0.1、value=1，浏览器自带步进按钮；vibrate() 用 getElementById("time").value 读它。
+     属性只是浏览器原生校验提示，vibrate() 里仍会自己做 seconds <= 0 的检查并用 alert 拦截。 -->
 <input id="time" type="number" min="0.1" step="0.1" value="1" aria-label="震动时长（秒）">
 
 <br>
 
+<!-- 区块：震动控制按钮 —— 开始按钮 onclick="vibrate()"：把秒数换算毫秒调用 navigator.vibrate；停止按钮 onclick="stopVibrate()"：调用 navigator.vibrate(0) 取消。 -->
 <button onclick="vibrate()">开始震动</button>
 
 <button onclick="stopVibrate()">停止震动</button>
@@ -102,19 +133,45 @@ body.dark-mode .hardware-back{
 
 
 
+<!-- 区块：震动内联脚本（第一段） —— 位于按钮之后、body 末尾之前，执行时 #time 与按钮已存在；只定义两个全局函数供 onclick 调用，
+     不立即执行震动。无网络请求、无存储写入。函数说明见下方注释。 -->
 <script>
 
+/* ============================================================================
+ * 文件：vibration.html 的第一段内联脚本（只被本页加载，无对外导出）
+ * 用途：封装 Vibration API（navigator.vibrate，参数是毫秒数：正数表示持续震动的时长，0 表示停止）。
+ *   vibrate()     —— 「开始震动」按钮 onclick 调用：读 #time 秒数 → 校验 > 0 → ×1000 换成毫秒 → 调用 navigator.vibrate；
+ *   stopVibrate() —— 「停止震动」按钮 onclick 调用：直接 navigator.vibrate(0) 取消当前震动。
+ * 依赖：#time 输入框、navigator.vibrate（不是所有浏览器都有，iOS Safari 基本不支持，桌面浏览器也未必有马达）。
+ * 副作用：触发真实设备震动；校验失败/不支持时用 alert 提示。不联网、不上传、不写存储、不改页面文字。
+ * 修改注意点：输入的单位是秒而 API 要毫秒，×1000 不能改；0 是停止的约定值；onclick 的用户手势对浏览器接受震动有影响；
+ *   本脚本在 HTML 内联 script 中，注释里不能出现 script 结束标签字面量。
+ * ========================================================================== */
+
+/**
+ * 「开始震动」按钮入口：读取 #time 里的秒数，校验大于 0 后换算成毫秒，调用 navigator.vibrate() 让设备按此时长震动。
+ * @returns {void} 无返回值、无参数。
+ * @sideeffect 读取输入框；seconds <= 0 时 alert 提示并中止；浏览器没有 vibrate 属性时 alert「你的浏览器不支持网页震动」；
+ *   否则请求真实设备震动 seconds×1000 毫秒。不修改页面文字、不联网、不存数据。
+ *   注意：只拦截 seconds <= 0——空字符串经 Number("") 得 0 会被拦，但非法输入得到的 NaN 不满足 <=0，会继续传给 vibrate（现状，仅记录）；
+ *   navigator.vibrate 的布尔返回值（是否成功调度）也没有被检查。
+ */
 function vibrate() {
 
+    // input.value 永远是字符串，用 Number(...) 转成数字再参与比较与乘法；输入框本身已限制 type=number、min=0.1、step=0.1。
     const seconds = Number(document.getElementById("time").value);
 
+    // 拦截 0 与负数（不合法时长）：弹 alert 后直接 return，不调用震动接口；没有额外处理 NaN 或超大时长。
     if (seconds <= 0) {
         alert("请输入大于 0 的数字");
         return;
     }
 
+    // Vibration API 的参数单位是毫秒，而页面让用户输入秒，所以乘以 1000。例如默认 1 秒 → 1000 毫秒。
     const milliseconds = seconds * 1000;
 
+    // 特性检测：用 "vibrate" in navigator 判断接口是否存在（存在只代表 API 暴露，不代表设备一定有马达或一定允许震动）。
+    // 不支持时 alert 提示（如 iOS Safari、部分桌面浏览器）；支持时调用 vibrate(milliseconds) 开始持续震动。
     if ("vibrate" in navigator) {
 
         navigator.vibrate(milliseconds);
@@ -128,6 +185,12 @@ function vibrate() {
 
 
 // 停止震动
+/**
+ * 「停止震动」按钮入口：调用 navigator.vibrate(0)。按 Vibration API 约定，传入 0（或空数组）会立即取消当前正在进行的震动；
+ * 若当前没在震动，是无害的空操作。
+ * @returns {void} 无返回值、无参数；副作用是请求停止设备震动。
+ *   注意：没有先做 "vibrate" in navigator 检测，浏览器不支持时点击会抛 TypeError（现状，仅记录未改）；也没有 try/catch。
+ */
 function stopVibrate() {
 
     navigator.vibrate(0);
@@ -149,8 +212,25 @@ function stopVibrate() {
 
 
 
+<!-- 区块：主题内联脚本（第二段） —— 定义 applyMainTheme() 并立即调用一次，读取 localStorage 的主题键给 body 切换 dark-mode 类，
+     驱动上面第二段 style 的暗色规则。第三段（下方返回按钮之后）只加载 /site-shell.js。 -->
 <script>
 
+/* ============================================================================
+ * 文件：vibration.html 的第二段内联脚本（主题兼容，只被本页加载）
+ * 用途：把主站保存在 localStorage 的主题偏好应用到本页 body。同时读取两种键：
+ *   "darkMode" === "1"（较早的主站主题存储格式）或 "theme" === "dark"（当前格式），任一成立就加 dark-mode 类，都不成立就移除。
+ * 函数：applyMainTheme() 只读存储、切换 body 的 class；脚本末尾立即调用一次，让暗色覆盖层样式在没有闪烁判断的情况下生效。
+ * 注意：只读取不写入；若浏览器禁用存储，访问 localStorage 可能抛异常且此处未 try/catch（现状，仅记录）；不涉及网络/设备权限。
+ * 修改注意点：若以后新增主题存储键，需要同步更新这里的兼容判断；内联脚本注释里不能出现 script 结束标签字面量。
+ * ========================================================================== */
+
+/**
+ * 读取主站保存的主题并应用到本页：localStorage 的 "darkMode" 等于 "1"（旧键格式）或 "theme" 等于 "dark"（现键格式）任一成立，
+ * 就通过 classList.toggle 给 body 加上 dark-mode 类；都不成立则移除该类（切回浅色）。
+ * @returns {void} 无参数、无返回；副作用是改 body 的 class 列表，直接让上面第二段暗色样式生效或失效，无需刷新页面。
+ *   注意：禁用存储时访问 localStorage 可能抛异常，此函数未包 try/catch（现状，仅记录）。
+ */
 function applyMainTheme(){
 
     /*
@@ -160,10 +240,14 @@ function applyMainTheme(){
      * 和 theme 两种保存方式
      */
 
+    // 两个条件用 || 合并：兼容旧格式 darkMode="1" 与新格式 theme="dark"；getItem 不存在该键时返回 null，与字符串比较为 false。
+    // 注意 "1" 是字符串而不是数字；只读取这两个键，不写回、不删除。
     const dark =
         localStorage.getItem("darkMode") === "1" ||
         localStorage.getItem("theme") === "dark";
 
+    // classList.toggle(name, force)：第二个参数是布尔值时，true 确保添加该类、false 确保移除（不是每次反转），所以重复调用幂等。
+    // 结果直接对应第二段 style 的 body.dark-mode 选择器。
     document.body.classList.toggle(
         "dark-mode",
         dark
@@ -171,6 +255,7 @@ function applyMainTheme(){
 
 }
 
+// 脚本加载后立即执行一次，恢复用户上次选择的主题（本脚本在 body 内、h1/输入框之后，body 已存在）。
 applyMainTheme();
 
 </script>
@@ -182,6 +267,7 @@ onclick="location.href='../index.html'">
 ← 返回硬件大厅
 </button>
 
+<!-- 区块：全站外壳脚本 —— defer 等 DOM 解析完成后执行，负责站点级导航/外壳，与本页震动逻辑独立。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

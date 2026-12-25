@@ -31,6 +31,17 @@
    属性或属性值都会影响全站外观，请谨慎编辑。
    ========================================================================= */
 
+/* 区块：使用范围、深色开关与层叠关系（2026-12 补充）
+   当前仓库只有首页 index.html 加载本文件（style.css?v=43）；相关样式顺序为：
+   style.css → responsive.css → site-system.css → site-pages.css → owner-welcome.css
+   （省略页面局部样式）。本文件保留旧主题的紫白样式与交互组件，新版首页布局由后加载的
+   site-pages.css 用 body.mm-page/.mm-home 等更具体选择器覆盖（悬浮天气/余额盒改静态卡片、
+   全局 img 尺寸复位、账号按钮移进顶栏等）。
+   本文件混用几套深色开关：现行是 body.dark-mode（site-shell.js/main.js 同时写
+   html[data-theme]）；body.dark 与 body.hardware-dark 是硬件/旧页面的历史兼容类，
+   当前仓库的 HTML/JS 已检索不到设置它们的入口，相关规则保留给旧缓存/旧测试页，别擅自合并。
+   除末尾 2026-12-24 顶栏账号按钮改造外，本文件不读取 --mm-* token：亮色写死色值、暗色逐条覆写。
+   文件后半的深色兜底块权重较高，新增/调整旧组件配色时要一并核对；只改注释别动 ?v=。 */
 /* ===== 页面基础样式 ===== */
 
 /* 全局 body 铺底：浅紫背景 + 深灰文字，并让整页内容在视口内垂直/水平居中。
@@ -65,6 +76,10 @@ height:auto;
 /* 个人主页的居中名片：白底 + 大圆角 + 柔和投影，是页面主体视觉焦点。
    width 固定 300px，padding 留白，text-align 让名片内文字居中，
    box-shadow 用低透明度紫色调营造「从页面浮起」的立体感。 */
+/* 区块：个人名片毛玻璃（.card）
+   background: rgba(251,249,254,.62) 是约 62% 不透明的近白紫（不是纯白），配
+   blur(22px) saturate(180%) 毛玻璃；filter 同时写 -webkit- 前缀兼容旧 Safari。
+   固定 width:300px 在 ≤600px 手机块会改 85% 并减 padding，别在这里写死更大宽度。 */
 .card { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
 
     background: rgba(251, 249, 254, .62);
@@ -85,6 +100,11 @@ height:auto;
 
 /* ===== 图片样式 ===== */
 
+/* 区块：全局 img 标签规则（只在本文件被加载的首页生效）
+   因为本文件只有首页加载，这条 img{width/height:150px;border-radius:50%;object-fit:cover}
+   主要影响旧首页的图片；新版首页 .mm-home img 会归零，具体头像/封面再各自设尺寸。
+   若在别的页面引入本文件，需检查小图标/头像会被这条规则放大成 150px 圆图的风险——
+   responsive.css 里的 #accPhoto/#menuPhoto 以及本文件末尾顶栏头像规则就是为此补的历史补丁。 */
 /* 头像图片：强制正方形并裁成圆形，object-fit:cover 保证图片填充不留白不拉伸。
    注意：本规则作用于全站所有 img，音乐封面等会再单独覆盖。 */
 img {
@@ -167,6 +187,11 @@ to {
 /* 音乐播放器主容器：fixed 固定在右下角，悬浮于页面之上。
    常用技巧：position:fixed + 右/下偏移；背景用半透明白 + 高斯模糊
    （backdrop-filter:blur）实现「毛玻璃」效果，透过能看到页面内容。 */
+/* 区块：旧悬浮音乐播放器（.music-player）
+   当前背景 rgba(251,249,254,.62) 的 .62 是约 62% 不透明（旧注释里的 cc≈80% 是历史值，以当前为准）；
+   暗色版在下方 body.dark-mode .music-player 覆盖。position:fixed 右下只对旧结构生效；
+   新首页若出现 .music-player，site-pages.css 的 body.mm-page .music-player 会把它改成静态两栏卡片。
+   毛玻璃背景用 backdrop-filter:blur(10px)；暗色版则成对写了 -webkit- 前缀（旧 Safari 兼容）。 */
 .music-player{
 
     position:fixed;     /* 固定定位，不随滚动移动 */
@@ -343,6 +368,8 @@ body.dark-mode .tags span {
 
 
 /* 深色模式：播放器改半透明深底（dd≈87%），仍保留毛玻璃模糊。 */
+/* 暗色版音乐播放器：当前背景 rgba(30,30,42,.72) 是约 72% 不透明（旧注释里的 dd≈87% 是历史值）；
+   深紫玻璃 + 22px 模糊比默认 10px 更重，是文件后半统一深色玻璃的取值。 */
 body.dark-mode .music-player { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
     background: rgba(30, 30, 42, .72);
 }
@@ -514,6 +541,8 @@ body.page-show > *:not(#loader):not(#weather-box){
 }
 
 
+/* 注意：同名 @keyframes pageShow 在本文件出现两次（前面 .page-show 处与这里），内容等价；
+   后定义生效，重复不影响当前外观。以后改淡入时长/形态需两处同步，或确认所有引用后再整理。 */
 /* pageShow 关键帧（页面显示后使用）：透明度 0→1 淡入。 */
 @keyframes pageShow {
 
@@ -730,6 +759,15 @@ body.dark-mode #weather-box { backdrop-filter: blur(22px) saturate(180%); -webki
 
 
 
+/* 区块：旧首页的天气盒/播放器响应式（≤600px 竖屏与 ≤900px 横屏）
+   同类横屏媒体查询在下方按历史顺序叠了三处：先有横屏块把 #weather-box 改 static 并定宽，
+   中间又有一块设 top/right/transform，最后一块用 !important（position:static、transform:none、
+   width:220px）定稿——同权重且都 important 的属性由后写者胜出。≤600px 手机块里
+   #weather-box 的 position:static!important 与 width:80% 会被后面的横屏块（若同时满足
+   landscape，如 568×320）覆盖成 220px。这些重复是历史：不要删中间块或调换顺序，会改最终外观。
+   新版首页 body.mm-page 已由 site-pages.css 把天气/余额/播放器改为静态卡片，旧悬浮缩放规则
+   因选择器权重较低/加载在前而不作用于新版；.music-player 的 scale 也被 body.mm-page 规则复位。
+   注意下面两份同名“手机横屏适配”分段头都保留原样，本注只说明第一段前的总览。 */
 /* ===== 手机横屏适配 ===== */
 
 /* 横屏（宽≤900 且 landscape）时把天气盒子改回页面流（static），
@@ -1073,6 +1111,12 @@ button {
 
 
 
+/* 区块：歌单弹窗（#playlist-window / #playlist-mask / #playlist button）
+   本区块的 #playlist-window 定义了两遍：前一份 z-index:9999、overflow:auto，后一份 z-index:10001、
+   overflow-y:auto；同权重后写覆盖前一份，所以最终弹窗在遮罩 10000 之上，才看得见、点得到。
+   只改前一份不会改变最终层级。#playlist-mask 是 fixed 全屏半透明深底、默认 display:none；
+   #playlist button 也定义了两遍：第一份设 padding:12px、border-radius:10px，紧接着第二份把
+   margin 改成 5px 0（后写覆盖），其余属性沿用第一份。显示/隐藏与填充歌单由脚本负责。 */
 /* ===== 歌曲列表弹窗 ===== */
 
 /* 歌曲列表弹窗：默认隐藏，fixed 居中（top/left 50% + translate 回退自身一半），
@@ -1160,6 +1204,9 @@ button {
 
 /* 歌单弹窗背后的半透明黑色遮罩：默认隐藏，fixed 铺满全屏，
    z-index 高于页面内容但低于弹窗，点击遮罩即可关闭弹窗。 */
+/* 遮罩层级：10000 高于普通悬浮组件与页面内容，但低于真正生效的第二版弹窗 10001
+   （与第一版 9999 的关系相反——正是第一版会让弹窗落在遮罩下面才追加了第二版）。
+   背景是 40% 不透明的深紫黑；display:none 默认隐藏，点击关闭的事件在 JS 里绑定。 */
 #playlist-mask{
 
     display:none;              /* 默认隐藏 */
@@ -1217,6 +1264,10 @@ button {
 
 
 
+/* 区块：歌单深色适配（body.dark-mode）
+   弹窗改半透明深紫玻璃 rgba(30,30,42,.72)+淡字 #eee；歌单按钮 #playlist button 变 #333 深灰底；
+   弹窗内关闭按钮 #playlist-window > button 特例 #444/#FBF9FE。文件末尾的深色兜底与
+   site-pages.css 的 token 覆盖还会再次调整这些按钮（后者主要服务带 body.mm-page 的新版页）。 */
 /* ===== 歌曲列表深色模式 ===== */
 
 body.dark-mode #playlist-window{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -1247,6 +1298,13 @@ body.dark-mode #playlist-window > button{
 
 
 
+/* 区块：彩蛋灵动弹窗（#easter-egg，首页连点头像 10 次触发；main.js 写内联 animation 并切 show 等类）
+   本区块在历史迭代里被追加过两套定义：先是一版浅蓝半透明底，随后另有一整份“金色流光”版本
+   （深金棕底、金字、金圈）。同选择器/同名关键帧后写者胜，实际看到的是第二套金色效果；
+   第一套只为不删历史而保留，不要只改第一套。层级 z-index:9999 高于页面内容；main.js 给元素
+   写内联 animation: easterPop 0.8s ... forwards，再切 easterHide 0.8s ... forwards 向上淡出。
+   风险提示（仅记录未改）：规则本身没有 pointer-events:none，JS 结束后元素仍以 opacity:0 留在
+   300×80 的 fixed 盒里（顶部居中、z-index:9999），可能挡到顶栏中部点击；若遇到此类现象先查它。 */
 /* ===== 彩蛋灵动弹窗 ===== */
 
 #easter-egg {
@@ -1433,6 +1491,12 @@ body.dark-mode #playlist-window > button{
     z-index: 3;
 }
 
+/* 区块：彩蛋动画 · 金色流光（实际生效的第二版定义）
+   从这里开始重新定义 #easter-egg、文字 span、easterPop/easterHide/easterShine/easterBigCircle、
+   扫光 ::after、大小圈。同权重后写，覆盖前面的第一版：背景由半透明蓝变成 rgb(49,37,23)
+   深金棕，新增大圈粗边、小圈 opacity:1 与 small-circle-show 的缩放淡出动画。
+   第一版没有删，是历史层叠，不是两条弹窗。修改动画请改这一份并明白第一份基本被覆盖；
+   文字 span 用 position:relative + z-index:1 浮在扫光层之上，扫光带 skewX(-20deg) 倾斜。 */
 /* ===== 彩蛋动画（金色流光） ===== */
 
 #easter-egg {
@@ -1616,6 +1680,13 @@ body.dark-mode #playlist-window > button{
 
 
 
+/* 区块：柔光星尘背景（#floating-particles，由 main.js 生成 .particle 子元素并写内联尺寸/动画时长）
+   fixed inset:0 的透明层；pointer-events:none 不拦页面点击；z-index:0 参与普通层叠；
+   overflow:hidden 裁剪溢出光点。每个 .particle 是 6px 圆点、opacity:0 起点，动画名/时长由 JS 设置。
+   亮色按 nth-child(3n)/(3n+1)/(3n+2) 循环紫/粉/紫粉三色，暗色另有一组更亮色值与光晕；
+   nth-child 由元素顺序决定，不是随机色。下方 starFloat 关键帧：从下方 30px 起步 → 上浮 120px、
+   左右轻摆（+20px / -15px）、scale .5→1→.6、opacity 0→.45→.65→.35→0 淡入淡出。
+   减弱动效由 site-system.css 的全局规则兜底（动画只跑一次并近似瞬时），本文件未另写媒体查询。 */
 /* ===== 柔光星尘 ===== */
 
 #floating-particles {
@@ -1704,6 +1775,13 @@ body.dark-mode .particle:nth-child(3n + 2) {
 
 
 
+/* 区块：硬件测试大厅入口（旧版遗留；当前仓库 HTML/JS 已检索不到 .hardware-test-* 的引用）
+   .hardware-test-box 是 max-width:500px 居中的毛玻璃入口卡片；内部 .hardware-test-button
+   是浅底圆角按钮（transition:.2s 过渡所有可过渡属性），hover 上浮 2px、active 缩到 .96。
+   注意：本区块与紧随其后的同名区块内容完全重复（后写同值覆盖）；深色有两套：body.dark
+   （旧类，当前无页面设置）在本块下方，body.dark-mode 在再下方的“硬件测试入口：深色模式”。
+   现行硬件页用 hardware-lab/hardware.css 与 site-pages.css 的 .mm-test-* 新组件；
+   这段旧入口样式在首页加载本文件时仍可能被同名类命中，保留不改，别据此判断现行硬件大厅外观。 */
 /* ===== 硬件测试大厅入口 ===== */
 
 .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -1750,6 +1828,8 @@ body.dark .hardware-test-button{
 
 
 
+/* 区块：硬件测试大厅入口（第二份重复定义，后写覆盖第一份，值完全相同）
+   仅作历史保留；修改按钮外观要同时理解前后两份的覆盖关系，若想精简需单独立项并回归验证。 */
 /* ===== 硬件测试大厅入口 ===== */
 
 .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -1803,6 +1883,10 @@ body.dark .hardware-test-button{
 
 
 
+/* 区块：硬件测试页控件（旧测试页）
+   #hardware-theme-toggle 是 fixed 左上角 45px 圆形主题键（z-index:9999、padding:0）；
+   .hardware-back 是居中返回按钮（margin:25px auto、圆角 15）；两者亮色都 #FBF9FE 底/#333 字。
+   紧随其后的 body.hardware-dark 系列是硬件测试页历史独立深色类，和全站 body.dark-mode 不同。 */
 /* ===== 硬件测试页面 ===== */
 
 #hardware-theme-toggle{
@@ -1839,6 +1923,12 @@ body.dark .hardware-test-button{
 
 /* ===== 硬件测试深色模式 ===== */
 
+/* 区块：硬件测试页独立深色（body.hardware-dark，历史兼容类）
+   硬件测试页原来用独立类而不是全站 body.dark-mode，避免硬件页黑/灰控件覆盖站点紫色主题；
+   这里多条 !important（body 背景、.controller/.card 半透深底）用来压过旧测试页可能存在的
+   内联/更高权重浅色规则。现行脚本已不设置它（检索无 HTML/JS 入口），保留以兼容旧缓存页面。
+   .controller/.key/.stick/.trigger/.stick-dot 由手柄测试页标记生成：按键、摇杆、扳机深色下
+   统一 #333/#aaa，输入框 #292929 深底加 #555 边框。 */
 body.hardware-dark{
     background:#121212 !important;
     color:#eee !important;
@@ -1889,6 +1979,10 @@ body.hardware-dark input{
 }
 
 
+/* 区块：硬件测试入口 · 现行暗色（body.dark-mode）
+   站点主题切换只加减 body.dark-mode；这里把旧入口卡片改成深紫玻璃 rgba(30,30,42,.72)、
+   按钮深灰 #333。上方 body.dark 那组是旧类名，现行首页/硬件入口应看这组；
+   site-pages.css 的 .mm-test-* 又有自己的 token 外观，旧 .hardware-test-* 只在旧标记里命中。 */
 /* ===== 硬件测试入口：深色模式 ===== */
 
 body.dark-mode .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -1903,6 +1997,12 @@ body.dark-mode .hardware-test-button{
 }
 
 
+/* 区块：AI 余额查询盒子（#tokens-box，旧首页右上角 fixed 悬浮卡；新首页由 site-pages.css 改为网格卡片）
+   结构：#tokens-title 标题、#tokens-list / .tokens-item（.tokens-value 绿色金额、.tokens-unit
+   小单位、.tokens-error .tokens-value 红色错误）、#tokens-status 状态、#tokens-refresh 刷新。
+   亮色是半透明白玻璃 rgba(251,249,254,.62)+blur(10px)，z-index:9999 与其他悬浮件同层；
+   min-width:170px/max-width:240px 保底不把卡片撑坏；金额绿 #2e7d32、错误红 #c62828、
+   次要文字 #888。暗色块换成更亮的 #7bd88a / #ff7b7b / #aaa。 */
 /* ===== AI 余额盒子 ===== */
 
 #tokens-box {
@@ -2021,6 +2121,9 @@ body.dark-mode .hardware-test-button{
 
 /* ===== 深色模式 ===== */
 
+/* 区块：AI 余额盒深色
+   盒体变深紫玻璃 rgba(30,30,42,.72)+淡字；金额亮绿 #7bd88a、错误亮红 #ff7b7b、状态 #aaa、
+   刷新按钮 #444 浅字。金额与错误色在亮/暗各写一套，只为保证深底/浅底上的对比度。 */
 body.dark-mode #tokens-box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
 
     background: rgba(30, 30, 42, .72);
@@ -2087,6 +2190,10 @@ body.dark-mode #tokens-refresh {
 
 }
 
+/* 区块：设置 Key 按钮与面板（#tokens-settings / #tokens-settings-panel）
+   与刷新按钮同款紫色胶囊；面板内 input 亮色 #FBF9FE/#333，暗色 #333/#eee。
+   #tokens-settings-panel 的 text-align:left 覆盖盒体的居中，让表单标签左对齐。
+   注意样式只负责外观，Key 的输入/校验/请求逻辑在 tokens.js 等脚本，不在这里。 */
 /* ===== 设置 Key 按钮与面板 ===== */
 
 #tokens-settings {
@@ -2145,6 +2252,11 @@ body.dark-mode #tokens-settings-panel input {
 
 }
 
+/* 区块：AI 余额自助查询表单（#tokens-sub/#tokens-provider/#tokens-key/#tokens-check/#tokens-result）
+   自带 Key 查询流程的样式：说明小字 #tokens-sub、供应商下拉 #tokens-provider、API Key 输入
+   #tokens-key、检查按钮 #tokens-check、结果区 #tokens-result（.tokens-ok 绿 / .tokens-error 红）。
+   输入控件 width:100% + box-sizing:border-box 不溢出；亮色 #FBF9FE/#333/#ccc 边框，
+   暗色逐项翻 #333/#eee/#555；成功与错误结果色分别为 #2e7d32/#c62828 与 #7bd88a/#ff7b7b。 */
 /* ===== AI 余额自助查询 ===== */
 
 #tokens-sub {
@@ -2285,6 +2397,11 @@ body.dark-mode .tokens-result.tokens-error {
 
 }
 
+/* 区块：清除按钮与刷新按钮的重复定义
+   #tokens-clear 与刷新同形但为中性浅灰 #eee/#555，暗色 #444/#eee。
+   #tokens-refresh 在本文件出现两次：第一份在余额盒子之后（仅基础胶囊按钮），
+   紧接着本注后的第二份追加了 margin-left:6px 与 font-weight:bold——同权重后写生效，
+   所以最终刷新按钮是粗体且与左侧按钮留 6px。只更新其中一份前先看后一份是否覆盖。 */
 /* ===== 清除按钮 ===== */
 
 #tokens-clear {
@@ -2359,6 +2476,13 @@ body.dark-mode #tokens-refresh {
 
 }
 
+/* 区块：酷狗靓号徽章（#vip-badge，旧首页个人卡内）
+   亮色浅紫底 #f7f3ff + 主紫字 #7C5CBF；::after 是 14% 宽、-20° 斜切的浅色扫光带，
+   vipSweep 6.5s 循环中 0–14% 从左侧 -20% 扫到右侧 120%，其余 86% 时间停在右侧之外。
+   数字 .vip-num 用 background-clip:text 做四段循环渐变（background-size:200% auto，
+   vipGrad 3s 线性把 background-position 从 0% 移到 200% 实现循环），color:transparent 与
+   -webkit-background-clip 是兼容写法；暗色改为深紫底 #241d3a、淡紫字 #b9a8e6、更亮渐变。
+   .vip-tip 是 12px 灰提示；::after 有 pointer-events:none 不拦点击。 */
 /* ===== 酷狗靓号（过光 + 循环渐变数字） ===== */
 
 #vip-badge{
@@ -2436,6 +2560,14 @@ body.dark-mode .vip-num{
     animation:vipGrad 3s linear infinite;
 }
 
+/* 区块：登录系统（旧首页登录按钮 / 登录弹窗 / 表单；由 login.js 等旧登录脚本驱动）
+   关键元素与层级：#loginBtn（右下 fixed 9998）、#userBox（右下已登录用户盒，默认显示由 JS 控制）、
+   #loginModal（fixed inset:0 遮罩+居中，.show 才 display:flex，z-index:10000）、
+   .login-card（弹窗内 max-width:320 白卡）、.login-close（右上绝对定位关闭）、
+   .lg-btn（登录方式：google/github/email/guest）、.lg-divider（:before/:after 两条线夹文字）、
+   .lg-link（底部文本链接）。全屏 #loginGate 登录门与 .gate-* 在下面另分块。
+   亮色主紫 #7C5CBF / 深紫 #6543a5 / 浅底 #FBF9FE；暗色在下方 body.dark-mode 逐项覆盖；
+   文件末尾深色兜底和 site-pages.css 的 token 覆盖还会改这些弹窗/按钮的最终外观。 */
 /* ===== 登录系统 ===== */
 
 #loginBtn{
@@ -2498,6 +2630,10 @@ body.dark-mode #userBox{ backdrop-filter: blur(22px) saturate(180%); -webkit-bac
     display:flex;
 }
 
+/* 登录弹窗内容：.login-card 320px 白卡、圆角 20、阴影；.login-close 右上绝对定位；
+   .lg-btn 是块级全宽登录方式按钮（谷歌白底蓝字、GitHub 深底、邮箱品牌紫、访客浅灰）；
+   .lg-divider 用 :before/:after 两条伪元素线夹住文字；.lg-link 是无底文本链接。
+   下方 body.dark-mode 把卡片/按钮换成暗色；site-pages.css 又把 .gate-card 等旧弹窗统一成 token 表面。 */
 .login-card{
     width:100%;
     max-width:320px;
@@ -2605,6 +2741,12 @@ body.dark-mode .lg-btn.guest{
     color:#999;
 }
 
+/* 区块：登录/注册表单输入（.lg-input/.lg-pass-wrap/.lg-eye/.lg-pass-hint）
+   .lg-input 全宽、圆角、亮色浅底 #FBF9FE/字 #333；:focus 用品牌描边 + 3px 半透明外圈
+   （box-shadow 代替默认 outline）。.lg-pass-wrap 相对定位给右侧 .lg-eye 定位，输入框
+   padding-right:42px 给眼睛让位；.lg-eye 是透明小按钮（hover 提高不透明度）；
+   .lg-pass-hint 是 12px 左对齐提示。暗色改深底 #2a2a2a/#111、亮字与更亮描边。
+   新版首页的 site-pages.css 会把眼睛扩成 44px SVG 两态并覆写这些外观（.lg-input 字号也升 16px）。 */
 /* ===== 登录/注册表单输入（2026-08-26 两遍确认版） ===== */
 .lg-input{
     width:100%;
@@ -2670,6 +2812,12 @@ body.dark-mode .login-card input{
     border-color:#444;
 }
 
+/* 区块：登录门（#loginGate，登录脚本按状态加 .show 显示）
+   全屏 fixed inset:0、默认 display:none、.show 时 flex 居中，z-index 原为 100000；
+   site-system.css 末尾用 #loginGate{z-index:1100} 把它压到顶栏之下（保持流程不变、主题按钮可点）。
+   背景是 160° 紫蓝渐变；.gate-card 是 350px 毛玻璃白卡；h2/h3/p 是字号与灰度层级；
+   .gate-main 是主操作按钮（品牌紫底浅字，.guest 变体浅紫底深紫字），.gate-back 是无底返回文字。
+   暗色覆写卡片/标题/说明/guest 按钮；site-pages.css 再把 .gate-card 底改成 --mm-surface-solid。 */
 /* ===== 登录门（全屏，加载条后弹出） ===== */
 
 #loginGate{
@@ -2759,6 +2907,14 @@ body.dark-mode .gate-main.guest{
     color:#c9b6ff;
 }
 
+/* 区块：账号按钮（#accountBtn；旧悬浮定位右下→左下，当前首页再由 site-shell.js 移入新版顶栏）
+   基础是 fixed 右下、z-index:9998 的白色胶囊；默认 display:none 由登录脚本显示。
+   .card-hide 是隐藏动画态：pointer-events:none、opacity:0、scale(.7)、visibility:hidden；
+   visibility 过渡延迟 .22s 到 opacity/transform 结束才隐藏，过渡只动 transform/opacity（合成器属性），
+   will-change 提前升层减少抖动。文件后半把定位改到 left:20px（避免挡右下音乐播放器），
+   末尾 .mm-header-actions #accountBtn 再覆盖为顶栏内静态、不透明表面；当前首页最终形态是后者。
+   #accountBtn img 是账号头像；.avatar-default 是默认灰色头像（多个 !important 用来压过旧 img
+   规则与其他样式对默认灰底的覆盖；暗色 #3a3a3a）。#accCaret 是展开小箭头。 */
 /* ===== 账号按钮 ===== */
 
 #accountBtn{
@@ -2810,6 +2966,12 @@ body.dark-mode #accountBtn{
     color:#eee;
 }
 
+/* 区块：金色流光用户名（.gold-name，仅站长/毛毛账号由 JS 显示）
+   8 个金色停点的渐变背景（background-size:200% 100%）、background-clip:text + 透明字色
+   实现金属质感；-webkit-text-fill-color 是 Safari 透明字兼容；暗色另有一套更亮的金色。
+   注意：原有注释“每 9 秒扫一次(1.8s 扫过 + 7.2s 静止)”是旧参数，当前实际是
+   animation:gold-flow 5s linear infinite，keyframes 把 background-position 从 130% 扫到 -130%。
+   以当前声明为准，旧注释未删；若要恢复慢速，需单独立项并回归验证。 */
 /* ===== 金色流光用户名（仅毛毛账号）===== */
 
 /* 金色渐变+过光扫过：光带每 9 秒扫一次(1.8s 扫过 + 7.2s 静止), 不再连续闪 */
@@ -2856,6 +3018,9 @@ body.dark-mode .gold-name{
     animation: gold-flow 5s linear infinite;
 }
 
+/* 开发者小字（#accRole）默认 display:none，仅站长账号由 JS 显示；10px/字距 2px 的紫色标签，
+   暗色改 #bb9cff。紧随其后的 .acc-note 是账号菜单里的灰色说明（暗色 #888），
+   .contact-locked 是锁定联系方式的不可选灰字（暗色 #777，user-select:none）。 */
 /* 「开发者」小字：网站主题紫 #7C5CBF, 仅毛毛账号显示 */
 #accRole{
     display:none;
@@ -2892,6 +3057,13 @@ body.dark-mode .contact-locked{
     color:#777;
 }
 
+/* 区块：账号菜单（#accountMenu，由账号脚本切换显隐的 fixed 面板）
+   旧定位：bottom:76px/right:20px、宽 260、z-index:9999、毛玻璃浅底、圆角 16；文件后半先把它
+   改到左下 left:20px，末尾再改成顶栏下拉（top:66px/right:16px、不透明 --mm-surface-solid!important）。
+   当前首页最终采用末尾的顶栏下拉定位。结构类：.acc-header（头像/用户名/邮箱，底部分隔线）、
+   .acc-title/.acc-section 分组、.acc-badge（浅紫胶囊徽章）、.acc-small（小号功能按钮，.danger
+   为红色危险操作）、#bindEmailBox input（绑定邮箱输入）、.acc-hint（浅灰提示条）、
+   .acc-row（已绑行两端对齐）、.acc-btns（按钮组 flex-wrap 防重叠）。暗色逐项覆盖在下方。 */
 /* ===== 账号菜单 ===== */
 
 #accountMenu{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -3006,6 +3178,9 @@ body.dark-mode #bindEmailBox input{
     left:20px;
 }
 
+/* 区块：绑定邮箱提示 / 已绑行 / 按钮组
+   .acc-hint 亮色 #f7f5fb 淡紫灰底 + 圆角 8，暗色 #2a2a3a；.acc-row 是已绑邮箱行的 flex 两端对齐；
+   .acc-btns 用 flex-wrap 让“切换账号/退出登录”不重叠；按钮 white-space:nowrap 但不禁止换行。 */
 /* ===== 绑定邮箱提示 ===== */
 .acc-hint{
     font-size:12px;
@@ -3049,6 +3224,15 @@ body.dark-mode .acc-hint{
    与紫调混搭。
    ============================================================ */
 
+/* 区块：深色兜底覆盖总则（按特异性与出现顺序理解）
+   这是最后一批深色规则：先统一 body 背景 #121212，再用多选择器组把按钮/输入/卡片/文字
+   分成几类：近黑实底 #1e1e1e/#333、深紫玻璃 rgba(30,30,42,.72)、淡紫强调 #bb9cff。
+   它们会覆盖文件前半的同名旧组件规则，也会被后加载的 site-system/site-pages.css 更具体、
+   带 !important 的设计系统规则覆盖；新增旧组件颜色时要一并考虑这里。
+   下面紧跟的长选择器组（#tokens-settings… #accountBtn/.lg-btn/输入框）统一成近黑 #1e1e1e；
+   文件末尾还有 'body.dark-mode button' 组把所有 button 统一成 #333/#eee，那条特异性 (0,1,2)
+   高于单类 .mm-btn (0,1,0)，因此首页暗色下新版共享按钮也会被它染成深灰，除非另有更具体/
+   important 的规则（例如公告按钮的 transparent!important）。这是现有层叠结果，仅说明不改动。 */
 body.dark-mode{
     background: #121212;
     color: #eeeeee;
@@ -3137,6 +3321,11 @@ body.dark-mode #playlist button{
    深色模式 · 登录/登录门组件紫调补漏(2026-08-26)
    ============================================================ */
 
+/* 区块：登录/登录门深色补漏（2026-08-26，原说明见上一段头注释）
+   .login-card 改不透明 #1e1e1e（不是玻璃）；.gate-card 仍深紫玻璃；h2/h3 用淡紫 #bb9cff，
+   说明 p/.lg-divider span 用 #aaa；登录方式按钮统一 #333 + 1px #444 描边，.lg-btn.email
+   保留紫灰渐变，.lg-btn.guest 与 .gate-main.guest 紫字；input 深底 #121212；返回/链接用 #aaa。
+   后面的主题切换按钮/播放器按钮也在这里补成紫灰，避免暗色下残留白底。 */
 body.dark-mode .login-card{
     background:#1e1e1e;
     color:#eeeeee;
@@ -3210,6 +3399,12 @@ body.dark-mode .music-player button{
    深色模式 · 白底按钮终极兜底(优先级最高, 补所有漏网)
    ============================================================ */
 
+/* 区块：深色“白底按钮终极兜底”（本文件最后的颜色兜底）
+   body.dark-mode button 组把所有还没特殊处理的按钮统一为 #333 底/#eee 字/#444 描边；
+   后面几个特例保留 Google 按钮的淡紫字与 tokens 功能按钮浅字；input/select/textarea
+   统一 #121212 底/#eee 字/#333 描边。它没有 !important，但 (0,1,2) 的特异性高于单类
+   .mm-btn/.mm-btn--soft/.mm-btn--ghost 等，会覆盖这些共享按钮的普通 token 配色（见前文总则），
+   暗色下共享按钮因此显深灰；新增带类的按钮若要保留品牌色，要么更具体，要么用 important。 */
 body.dark-mode button,
 body.dark-mode .lg-btn,
 body.dark-mode .gate-main,
@@ -3251,6 +3446,10 @@ body.dark-mode textarea{
     border-color:#333333;
 }
 
+/* 区块：玩家昵称块（旧样式；新版首页由 site-pages.css 改为布局内卡片 .mm-home .nickname-box）
+   .nickname-box 原本是 flex column 居中的块；#nickname 输入宽 220px、圆角 12、居中文字；
+   :focus 边框品牌紫；按钮品牌紫底浅字、hover 加深；#nicknameShow 是一行 13px 灰字展示。
+   暗色分别覆写输入 #1e1e1e/#333/#eee、按钮 #444 浅字、展示文字 #aaa。 */
 /* ===== 玩家昵称块：居中对齐 ===== */
 
 .nickname-box{
@@ -3309,6 +3508,14 @@ body.dark-mode #nicknameShow{
 }
 
 
+/* 区块：留言箱（.mail-overlay/.mail-card/.mail-panel/.mail-item，由留言脚本驱动）
+   .mail-overlay 是全屏 fixed inset:0 的紫色渐变遮罩+居中（z-index:100000，默认 display:none，
+   由 JS 显示，与 #loginGate 同级的模态层）；.mail-card 是 400px 毛玻璃白卡；
+   .mail-hint 为说明小字、.mail-ops 右对齐放提交/取消（.lg-btn 复用登录按钮，左边距 6）；
+   .mail-panel 是页面内嵌的 640px 留言面板，.mail-head 标题、.mail-list 列表文字、
+   .mail-item 是每条留言卡、.mail-item small 是时间/作者淡紫小字。
+   暗色把卡片/面板/条目改为深紫玻璃 rgba(30,30,42,.72)、描边 #4a3a78；site-pages.css 又用
+   --mm-surface-solid!important 覆盖 .mail-card 统一设计系统外观（权重更高）。 */
 /* ===== 留言箱（2026-08-30：对齐站点紫白卡片风格） ===== */
 .mail-overlay{
     position:fixed;inset:0;z-index:100000;display:none;
@@ -3366,6 +3573,10 @@ body.dark-mode .mail-item small{color:#8f7ac2;}
     transition: transform 0.12s, box-shadow 0.15s;
 }
 .mygame-card:active { transform: scale(0.985); }
+/* 卡片内部：gm-icon 固定 21px 图标（flex:none 不收缩）；gm-body flex:1 + min-width:0 让长名字
+   可收缩换行；gm-name 14px 深紫 #4b3a7a、gm-meta 11px 灰色元信息；gm-btn 是右侧下载/查看胶囊
+   （浅紫底 #efe9ff / #5c46a0，nowrap）。.mygame-card:active 轻缩 .985 做按压反馈，无 hover 位移。
+   暗色：炭紫玻璃底、gm-name 淡紫 #bb9cff、gm-meta #9a9a9a、gm-btn #33245c/#d8c7ff。 */
 .mygame-card .gm-icon { font-size: 21px; line-height: 1; flex: 0 0 auto; }
 .mygame-card .gm-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mygame-card .gm-name { font-size: 14px; font-weight: 600; color: #4b3a7a; line-height: 1.3; }
@@ -3385,6 +3596,12 @@ body.dark-mode .mygame-card .gm-name { color: #bb9cff; }
 body.dark-mode .mygame-card .gm-meta { color: #9a9a9a; }
 body.dark-mode .mygame-card .gm-btn { background: #33245c; color: #d8c7ff; }
 
+/* 区块：自制游戏区更新按钮 + 文档入口（v8.20）
+   说明：原注释要求这里与 .mygame-card 对齐、写的是 max-width:330px；但 .mygame-card 后来因
+   box-sizing 修正把 max-width 改成了 354px（内容区仍 330px），而 #tdUpdateBtn/.gm-docs 仍为 330px。
+   两处当前并不完全等宽——这是既有差异，本次只注释不调整；改版对齐时请统一核算再动。
+   #tdUpdateBtn 是块级一键更新按钮（浅紫底/12.5px 字/圆角 14/active 缩 .985），
+   .gm-docs 是换行的文档链接行（虚线底边），.gm-docs-t 灰色提示、链接色 #6a4fb8；暗色改 #bb9cff。 */
 /* ===== v8.20 自制游戏区（一键检查更新 + 文档入口）=====
    注意：这几个元素要和 .mygame-card 完全对齐 —— 同宽（max-width:330px 居中）、同圆角体系、
    同配色（浅色紫调 / 深色炭紫），否则会在页面里很突兀。*/
@@ -3440,6 +3657,19 @@ body.dark-mode .gm-docs a { color: #bb9cff; border-bottom-color: rgba(187, 156, 
    之前 #accountBtn/#accountMenu 固定在左下角，会挡住页脚；
    现在 site-shell.js 会把 #accountBtn 移进 .mm-header-actions。
    ============================================================ */
+/* 区块：账号按钮并入顶栏（当前首页最终形态，2026-12-24；背景见上方头注释）
+   .acc-link 是全宽居中的账号文字链接（字重 650）。site-shell.js 初始化时把旧 #accountBtn
+   移进 .mm-header-actions；下面更高权重的选择器把它改为 static、无阴影、不透明
+   --mm-surface-solid 表面、1px --mm-line-strong 描边，字号 13px、最多约 190px 宽。
+   .card-hide 被强制恢复 opacity:1/visibility:visible/transform:none——顶栏按钮不执行旧悬浮卡片的
+   缩退隐藏动画。头像 24px 圆形；#accLabelWrap 可收缩、#accName 最多 96px 省略；#accCaret 用 --mm-muted。
+   ≤760px 隐藏标签文字只留头像并收紧 padding，同时隐藏顶栏 GitHub 图标（抽屉仍有入口）与
+   .mm-has-account 下的“返回主站”，给账号按钮腾位置；≤600px 账号菜单左右各留 8px 近全宽；
+   prefers-reduced-motion 下关闭该按钮 transition。
+   末尾 #accountMenu 改为 top:66px/right:16px/left:auto、最大宽 min(320px,100vw-24px)、
+   最大高 calc(100dvh - 84px) 可纵向滚动；背景 --mm-surface-solid!important 用来压过前面
+   body.dark-mode #accountMenu 的深紫半透明规则，避免下拉菜单透出正文文字。
+   本区块的 var(--mm-*) 依赖 site-system.css 的 token（首页在 site-pages 之前已加载它）。 */
 .acc-link{display:block;text-align:center;text-decoration:none;font-weight:650}
 .mm-header-actions #accountBtn{
     position:static;

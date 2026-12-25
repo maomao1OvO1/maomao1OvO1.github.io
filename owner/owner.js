@@ -11,17 +11,39 @@
  * 安全：前端只决定显示什么；真正的权限由 firestore.rules 的 isOwner() 强制。
  * 修改注意：改脚本后同步 owner.js?v= 版本与 sw.js 缓存；错误提示不要直接输出英文异常。
  * ========================================================================== */
+/* 补充说明（DOM、数据与维护）：
+ *   · 被谁加载：仅 owner/index.html；脚本带 defer，执行时 DOM 已就绪，Firebase SDK 与 firebase-config.js 已先加载。
+ *   · 依赖的浏览器全局：window.firebase（Auth 与 Firestore）、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、window.BlogTime、
+ *     window.SITE_ANNOUNCEMENT、window.OwnerWelcome。
+ *   · 绑定的 DOM：四个身份区块、文章列表/编辑器、公告表单、#ownerDialog 确认框、所有带 data-md 的工具栏按钮（详见各段注释）。
+ *   · 数据：auth.onAuthStateChanged 决定身份；Firestore 集合 blog_posts（每篇一个文档，id 即 slug）与 site_announcement/current（公告）。
+ *   · 所有写操作（保存文章、取消发布、删除、保存公告）都要求站长 UID 且邮箱已验证，由 firestore.rules 的 isOwner() 强制；
+ *     界面上的隐藏、只读锁定只是体验层，不能替代规则。
+ *   · 改脚本后按仓库惯例递增 owner/index.html 的 owner.js?v= 与 sw.js 的 CACHE_NAME；错误提示不要直接输出英文异常。
+ */
 (function () {
   "use strict";
 
+  // 站长 UID 优先取 site-config.js 里的全局值；这里带一个硬编码兜底，避免配置脚本加载失败时所有人被误判成站长。
+  // 真正的判断在 enterIdentity() 与 Firestore 规则里：还必须 emailVerified === true；不要为了方便放宽这个条件。
   var OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
+  /**
+   * document.getElementById 的简写。
+   * @param {string} id 元素 id；@returns {HTMLElement|null} 找不到返回 null（调用处需自行判空）。
+   */
   function $(id) { return document.getElementById(id); }
+  // 二次确认对话框的四个固定节点，askConfirm() / closeConfirm() 与 bindEvents() 使用；
+  // dialog 可能为 null（很老的浏览器没有原生 dialog 时退回 window.confirm）。
   var dialog = $("ownerDialog");
   var dialogText = $("dialogText");
   var dialogOk = $("dialogOk");
   var dialogCancel = $("dialogCancel");
 
   // 页面状态：集中放在一个对象里，避免散落的全局变量导致不同身份串数据
+  // state 字段速查：user 当前用户；isOwner 是否站长且邮箱已验证；docs 文章数组（每项带 __id、__sort）；current 正在编辑的原文文档；
+  //   editingSlug 正在编辑的文档 id；isNew 是否新建未保存；slugTouched 用户手改过 slug 否（没改则跟随标题自动生成）；
+  //   autoSlug 新建时的兜底 slug；dirty 文章表单未保存；saving 正在保存；activeTab 当前标签；annSaved 已保存公告原文；annDirty 公告未保存；
+  //   confirmResolve 等待对话框结果的 Promise resolve；openedFromQuery 已因地址栏参数自动打开过的 slug（防止重复打开）。
   var state = {
     user: null,
     isOwner: false,
@@ -40,12 +62,20 @@
     openedFromQuery: null
   };
 
+  // auth 是 Firebase Auth 实例、db 是 Firestore 实例（initAuth() 里赋值）；booted 表示 SDK 已就绪、可以处理登录回调。
   var auth = null;
   var db = null;
   var booted = false;
 
+  /**
+   * 把 Firebase 的英文错误码翻译成新手/站长能看懂的中文，绝不直接显示原始异常。
+   * @param {*} err Firebase 异常或自定义错误（读取 err.code 或 err.message）
+   * @param {string} [action] 正在做什么（如「保存文章」「保存公告」），用于权限错误时拼出「XX失败：…」
+   * @returns {string} 中文提示；不认识的情况返回通用兜底文案（建议刷新或检查网络），本函数不抛异常。
+   */
   function friendlyError(err, action) {
     var code = String((err && (err.code || err.message)) || "");
+    // 常见登录错误码 → 中文文案：错误码来自 Firebase Auth（带 auth/ 前缀）；以后新增登录方式时在这里补条目。
     var authMap = {
       "auth/invalid-credential": "邮箱或密码不正确",
       "auth/wrong-password": "密码不正确",
@@ -60,12 +90,17 @@
       "auth/unauthorized-domain": "当前域名未在 Firebase 登录设置中授权",
       "auth/operation-not-allowed": "这个登录方式还没在 Firebase 后台开启"
     };
+    // 先精确匹配登录错误；下面按子串归类 Firestore 权限、网络等错误，因为不同 SDK 版本的 code 可能带额外前缀。
     if (authMap[code]) return authMap[code];
+    // 权限被拒时按身份分别提示：没登录 → 登录已过期；登录了但不是站长 → 没有站长权限；是站长仍被拒 → 多半是字段/链接不符合规则或规则未更新。
+    // 先判断身份，避免把站长的规则校验失败误报成“没有权限”，也不向普通用户暴露规则细节。
     if (code.indexOf("permission-denied") >= 0 || code.indexOf("Missing or insufficient") >= 0) {
       if (!state.user) return "登录已过期，请重新登录后再试。";
       if (!state.isOwner) return "当前账号没有站长权限，无法修改内容。";
+      // 用调用方传入的动作名（如「保存文章」）拼出更具体的提示。
       return (action || "操作") + "失败：数据没有通过权限规则校验（请检查字段/链接格式，或规则未更新）。";
     }
+    // 以下按子串匹配 Firestore / Auth 的常见错误：服务暂不可用、未认证、参数非法、不存在、操作太频繁、文档已存在。
     if (code.indexOf("unavailable") >= 0) return "网络暂时不可用，请稍后重试";
     if (code.indexOf("unauthenticated") >= 0) return "登录已过期，请重新登录";
     if (code.indexOf("invalid-argument") >= 0) return "填写的内容不符合要求，请检查后再保存";
@@ -75,17 +110,33 @@
     return "操作没有成功，请稍后再试；如果一直失败，请刷新页面或检查网络";
   }
 
+  /**
+   * 给提示元素设置文本，并按需追加样式类。只有三个约定的提示元素（editorMsg、annMsg、loginMsg）会把 class 重置为 owner-msg，
+   * 其它元素保持原有类不变（避免误清掉别的样式）。
+   * @param {HTMLElement|null} el 目标元素；@param {string} text 要显示的文字（空值即清空）；@param {string} [cls] 追加的类，如 owner-msg--error。
+   * @returns {void}；副作用：写 textContent 与 className。元素不存在时直接返回。
+   */
   function msg(el, text, cls) {
     if (!el) return;
     el.textContent = text || "";
     el.className = (el.id === "editorMsg" || el.id === "annMsg" || el.id === "loginMsg") ? "owner-msg" + (cls ? " " + cls : "") : el.className;
   }
 
+  /**
+   * HTML 转义：把 & < > " ' 五个字符换成实体，防止文章/公告里的文本被当成标签或属性执行。
+   * @param {*} s 任意值（null/undefined 当空串）
+   * @returns {string} 可以安全拼进 innerHTML 或属性值的字符串
+   */
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
+  /**
+   * 链接地址白名单：仅允许 http(s)://、站内绝对路径 /、页内锚点 #、相对路径 ./ 或 ../；其它（例如 javascript:、data:）一律返回 #。
+   * 用于 Markdown 预览里用户输入的链接与图片地址。
+   * @param {string} u 原始地址；@returns {string} 安全的地址或 #。
+   */
   function safeUrl(u) {
     u = String(u || "").trim();
     return /^(https?:\/\/|\/|#|\.\.?\/)/i.test(u) ? u : "#";
@@ -93,8 +144,17 @@
 
   // 安全 Markdown → HTML：先转义全文，再套受控标签；原始 HTML/脚本一律当普通文字显示。
   // 支持标题、段落、加粗/斜体、行内代码、链接、图片、列表、引用、代码块、表格、分隔线。
+  /**
+   * 把站长输入的 Markdown 渲染为安全 HTML（仅用于实时预览；公开文章页由 blog/dynamic.js 自己的渲染器输出）。
+   * @param {string} md Markdown 原文
+   * @returns {string} HTML 字符串；调用方 renderPreview() 把它写进 #postPreview。
+   * 安全：先对全文 esc()，之后只生成受控标签，所以原始 HTML 或脚本只会作为文字显示；链接/图片地址还要过 safeUrl()。
+   * 支持：h1–h3 标题、段落、粗体/斜体、行内代码、图片、链接、列表、引用、代码围栏、表格、分隔线。
+   */
   function renderMarkdown(md) {
     var lines = String(md || "").replace(/\r/g, "").split("\n"), out = [], para = [], list = null, items = [], code = false, buf = [], lang = "", i = 0, used = {};
+    // 行内格式（段落、列表项、表格单元格、引用都会用）：先 esc 再依次替换行内代码、粗体、斜体、图片、链接。
+    // 图片支持可选 title（正则里的 &quot; 是因为整段已先转义过）；外链补 target=_blank 与 rel=noopener；href 过 safeUrl。
     function inline(s) {
       return esc(s)
         .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -108,25 +168,34 @@
           return '<a href="' + esc(href) + '"' + (/^https?:/.test(href) ? ' target="_blank" rel="noopener"' : "") + ">" + t + "</a>";
         });
     }
+    // 把攒起来的连续普通行合并成一个段落，并清空缓冲；只在有内容时输出。
     function flushP() { if (para.length) { out.push("<p>" + para.join(" ") + "</p>"); para = []; } }
+    // 把当前列表（ul 或 ol）连同已收集的 li 输出，并重置列表状态；切换列表类型或遇到其它块级语法前都会调用。
     function flushList() { if (list) { out.push("<" + list + ">" + items.join("") + "</" + list + ">"); list = null; items = []; } }
+    // 给 h2/h3 标题生成唯一锚点 id：小写、去 HTML 标签、非字母数字/汉字转连字符、去首尾连字符；
+    // 空标题兜底为 section；重复时依次加 -2、-3…（used 记录用过的 id），保证目录/锚点不冲突。
     function slug(s) {
       var base = String(s).toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\w\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "") || "section";
       var id = base, n = 2; while (used[id]) id = base + "-" + n++; used[id] = true; return id;
     }
+    // 逐行扫描；代码围栏内原样收进 buf 不解析 Markdown，其它行按块级语法优先顺序判断：围栏 → 空行 → 标题 → 列表 → 引用 → 分隔线 → 表格 → 普通段落。
     while (i < lines.length) {
       var raw = lines[i++];
       if (raw.trim().indexOf("```") === 0) {
         flushP(); flushList();
+        // 围栏行（三个反引号开头）：先收尾段落和列表；开围栏进入代码模式并记住语言名，闭围栏输出 pre/code（语言标签也 esc）；未闭合时后面会按普通代码块收尾。
         if (!code) { code = true; lang = raw.trim().slice(3).trim(); buf = []; }
         else { out.push('<pre class="code-block"><span class="code-lang">' + esc(lang || "text") + '</span><code>' + esc(buf.join("\n")) + "</code></pre>"); code = false; buf = []; }
         continue;
       }
+      // 代码模式中：保留代码原样（空白、缩进、特殊字符最后整体 esc），不做 Markdown 解析。
       if (code) { buf.push(raw); continue; }
+      // 空行结束段落和列表；代码模式里的空行已被上一行接住。
       if (!raw.trim()) { flushP(); flushList(); continue; }
       var m = raw.match(/^(#{1,3})\s+(.+)$/);
       if (m) {
         flushP(); flushList();
+        // 标题：只认 1–3 个 #；h1 不放进目录；h2/h3 用 slug() 生成唯一 id 再输出，供目录锚点使用。
         var lv = m[1].length, text = inline(m[2]);
         if (lv >= 2) out.push("<h" + lv + ' id="' + slug(m[2]) + '">' + text + "</h" + lv + ">");
         else out.push("<h1>" + text + "</h1>");
@@ -135,6 +204,7 @@
       if (/^\s*([-*]|\d+\.)\s+/.test(raw)) {
         flushP();
         var ordered = /^\s*\d+\./.test(raw);
+        // 列表：连续列表行收集成一个 ul 或 ol；有序（数字.）与无序切换时先 flushList() 输出上一组，避免两种列表混进同一个标签。
         if (list !== (ordered ? "ol" : "ul")) { flushList(); list = ordered ? "ol" : "ul"; }
         items.push("<li>" + inline(raw.replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>");
         continue;
@@ -143,51 +213,87 @@
         flushP(); flushList();
         var q = [];
         while (i <= lines.length && /^>\s?/.test(lines[i - 1] || "")) { q.push(inline((lines[i - 1] || "").replace(/^>\s?/, ""))); i++; }
+        // 引用：把连续以 > 开头的行合并成一个 blockquote，每行一个 p（引用里也可以有多段）；用 i-1 回看是因为上一轮已经取走了当前行。
         out.push("<blockquote><p>" + q.join("</p><p>") + "</p></blockquote>");
         continue;
       }
+      // 分隔线：独立一行的三个及以上连字符（前后可有空白）转成 hr。
       if (/^-{3,}\s*$/.test(raw)) { flushP(); flushList(); out.push("<hr>"); continue; }
       if (/^\|.*\|\s*$/.test(raw) && i < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i])) {
         flushP(); flushList();
         var head = raw.replace(/^\||\|$/g, "").split("|").map(function (c) { return inline(c.trim()); });
+        // 表格：当前行是 |...| 且下一行是分隔线（至少三个 -，可带 : 对齐符）才认定为表格；
+        // 表头、分隔行与后续数据行按 | 拆格，每格走 inline()；表格外包 .table-wrap 让窄屏可以横向滚动。
         i++; var rows = [];
         while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i++].replace(/^\||\|$/g, "").split("|").map(function (c) { return inline(c.trim()); })); }
         out.push('<div class="table-wrap"><table><thead><tr>' + head.map(function (c) { return "<th>" + c + "</th>"; }).join("") + "</tr></thead><tbody>" + rows.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + c + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>");
         continue;
       }
+      // 普通文本行：过行内格式后加入段落缓冲，等空行、块级语法或文末时再由 flushP() 合并成段。
       para.push(inline(raw));
     }
     flushP(); flushList();
+    // 文末收尾：冲掉最后的段落和列表；若围栏一直没闭合，剩余 buf 按普通代码块输出。
     if (code) out.push('<pre class="code-block"><code>' + esc(buf.join("\n")) + "</code></pre>");
     return out.join("\n");
   }
 
+  // 估算字数用：粗略统计 Markdown 转成纯文本后的字符数（去掉围栏代码段、Markdown 符号与所有空白）。
+  // @param {string} md Markdown；@returns {number} 非空白字符数（仅作界面上的字数参考，不用于校验）。
   function plainText(md) { return String(md || "").replace(/```[\s\S]*?```/g, " ").replace(/[#>*_`\[\]()!|-]/g, " ").replace(/\s+/g, "").length; }
+  // 取设备本地日期 YYYY-MM-DD，仅在 BlogTime 没加载时作为新建文章默认日期的兜底。@returns {string}
   function localDate() {
     var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
     return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
   }
   // 时间相关统一走 /blog/blog-time.js（北京时间、旧 date-only 兼容、阅读时长）
+  // 以下 5 个薄封装把时间规则统一委托给 blog-time.js（window.BlogTime）：
+  // dateLabel 显示文案；dateToInput 回填 datetime-local；dateFromInput 归一化待保存值；nowInput 新建默认北京时间；fmtTime 格式化 Firestore 更新时间戳。
+  // BlogTime 缺失时分别退回原始值或空串，不让页面直接崩。
+  /** 生成发布时间显示文案（有时间为 YYYY-MM-DD HH:mm，旧 date-only 为 YYYY-MM-DD）。@param {string} v 日期文本；@returns {string} 展示文案，BlogTime 缺失时退回原值或“未填日期”；不抛异常。 */
   function dateLabel(v) { return window.BlogTime ? window.BlogTime.label(v) : String(v || "未填日期"); }
+  /** 把保存值转成 datetime-local 可显示的值（旧 date-only 补 00:00）。@param {string} v 日期文本；@returns {string} 控件值，BlogTime 缺失时返回空串。 */
   function dateToInput(v) { return window.BlogTime ? window.BlogTime.toInputValue(v) : ""; }
+  /** 把 datetime-local 的值归一化成保存格式 YYYY-MM-DDTHH:mm（按北京时间）。@param {string} v 控件值；@returns {string} 归一化结果，无效输入为空串（由 validatePost 拦下并提示）。 */
   function dateFromInput(v) { return window.BlogTime ? window.BlogTime.fromInputValue(v) : String(v || ""); }
+  /** 新建文章的默认发布时间（北京时间、分钟级）。@returns {string} YYYY-MM-DDTHH:mm；BlogTime 缺失时退回设备本地日期。 */
   function nowInput() { return window.BlogTime ? window.BlogTime.nowInputValue() : localDate(); }
+  /** 把 Firestore 时间戳（如 updatedAt）格式化成北京时间 YYYY-MM-DD HH:mm，用于列表的「更新于」展示。@param {object|Date|number|string} ts 任意支持的时间值；@returns {string} 文案，无法解析或 BlogTime 缺失时为空串。 */
   function fmtTime(ts) { return window.BlogTime ? window.BlogTime.formatTimestamp(ts) : ""; }
+  /**
+   * 取一篇文章的排序时间戳（毫秒），用于站长中心列表「最近修改优先」。
+   * @param {object} p Firestore 文章数据（可能带 updatedAt 时间戳或 date 字符串）
+   * @returns {number} 毫秒数；没有可用时间时返回 0（排最后），不抛异常。
+   * 优先用 updatedAt 的 toMillis()；try/catch 防止不完整对象抛错，否则退回 Date.parse(date)。
+   */
   function sortMs(p) {
     try { if (p.updatedAt && p.updatedAt.toMillis) return p.updatedAt.toMillis(); } catch (e) {}
     var d = Date.parse(p.date || ""); return isNaN(d) ? 0 : d;
   }
 
   // ---------- 登录 / 身份状态 ----------
+  /**
+   * 按身份切换四个互斥视图的显隐：只让 name 对应的区块显示（其余 hidden=true）。
+   * @param {"ownerLoading"|"ownerLogin"|"ownerReadonly"|"ownerWork"} name 目标区块 id
+   * @returns {void}；副作用：改四个 section 的 hidden 属性（owner.css 的 [hidden] 规则带 display:none !important 保证生效）。
+   */
   function setView(name) {
     ["ownerLoading", "ownerLogin", "ownerReadonly", "ownerWork"].forEach(function (id) { $(id).hidden = id !== name; });
   }
 
+  // 只应在用户主动点击登录（Google / GitHub / 邮箱提交）时调用：通知 js/owner-welcome.js 的 OwnerWelcome.arm() 下一次登录成功要播欢迎动画。
+  // 刷新页面时 SDK 自动恢复登录不会调用这里；模块缺失或抛错都静默忽略，不影响登录。@returns {void}
   function armWelcome() {
     // 只在用户主动点登录时调用；是否播放由共享模块按站长 UID + 邮箱验证再判断
     try { if (window.OwnerWelcome && window.OwnerWelcome.arm) window.OwnerWelcome.arm(); } catch (e) {}
   }
 
+  /**
+   * 用弹窗方式发起 Google 登录。
+   * @param {HTMLButtonElement} btn 被点击的按钮（登录期间禁用防连点）
+   * @returns {void}；副作用：禁用/恢复按钮，成功由 onAuthStateChanged 接管视图切换；失败把中文错误写进 #loginMsg。
+   * armWelcome() 必须在发起登录前调用，让欢迎模块知道这是用户主动登录。
+   */
   function bindLogin(btn) {
     btn.disabled = true;
     armWelcome();
@@ -198,21 +304,31 @@
     });
   }
 
+  /**
+   * 根据 Firebase 登录用户切换页面身份视图（auth.onAuthStateChanged 的回调）。
+   * @param {object|null} user Firebase User 或 null（退出）
+   * @returns {void}；只负责显示/隐藏与加载数据，不返回值。
+   * 站长判定：uid 必须严格等于 OWNER_UID，且 emailVerified === true（邮箱验证过）；二者缺一只显示只读提示。
+   * 副作用：写各处身份文案、setView 切区块；站长进入时重置到文章标签并加载文章与公告；若编辑器开着会先离开编辑器。
+   */
   function enterIdentity(user) {
     if (!booted) return;
     var prevUser = state.user;
     state.user = user || null;
+    // 身份判定：UID 匹配只是第一步，还必须邮箱已验证；state.isOwner 是所有编辑/删除操作的前置条件。
     var uidOk = !!(user && user.uid === OWNER_UID);
     state.isOwner = !!(uidOk && user.emailVerified === true);
     // 同一站长可能会因为 token 刷新/重新校验触发多次 onAuthStateChanged；
     // 如果还是同一个站长，保持当前页面不动，避免正在编辑的文章被意外收起或丢改动。
     if (user && prevUser && prevUser.uid === user.uid && state.isOwner) return;
+    // 情况一：未登录（主动退出或会话过期）。清掉 isOwner 与 dirty，恢复三个登录按钮可点，清空登录提示，只显示登录卡。
     if (!user) {
       state.isOwner = false; state.dirty = false;
       ["ownerGoogle", "ownerGithub", "ownerEmailBtn"].forEach(function (id) { $(id).disabled = false; });
       msg($("loginMsg"), "");
       setView("ownerLogin"); return;
     }
+    // 情况二：已登录但不是「UID 匹配且邮箱已验证」的站长。按两种原因给出提示：站长的邮箱未验证 / 普通账号；只显示只读卡。
     if (!state.isOwner) {
       var who = $("readonlyWho");
       if (who) who.textContent = uidOk && !user.emailVerified
@@ -220,6 +336,7 @@
         : "当前登录：" + (user.email || user.displayName || "已登录账号") + "（不是站长账号）";
       setView("ownerReadonly"); return;
     }
+    // 情况三：确认站长。写身份条文案 → 显示工作台 → 若编辑器开着先 leaveEditor → 默认打开「文章」标签 → 拉取文章（loadPosts）与公告（loadAnnouncement(false) 不显示重置提示）。
     $("workWho").textContent = "站长：" + (user.displayName || user.email || "已登录");
     $("workWhoSub").textContent = "邮箱已验证 · 只在这里编辑，其他页面保持只读";
     setView("ownerWork");
@@ -230,12 +347,20 @@
     loadAnnouncement(false);
   }
 
+  /**
+   * 初始化 Firebase：校验 SDK 与配置是否存在 → 复用或创建 Firebase App → 取得 Auth 与 Firestore 实例 → 订阅登录状态。
+   * @returns {void}；失败时把中文提示写进 #ownerLoading 并停在加载视图；成功设置 booted，之后由 enterIdentity 接管。
+   * 副作用：firebase.initializeApp、auth.onAuthStateChanged；不主动发起登录。
+   */
   function initAuth() {
+    // SDK 或配置缺失（离线、被拦截、脚本加载失败）时不能假装已登录：直接把加载卡改成中文错误，请用户刷新。
+    // 这里用 textContent 覆盖是安全的：错误文案是固定的，不含用户输入。
     if (!window.firebase || !window.FIREBASE_CONFIG) {
       $("ownerLoading").textContent = "Firebase 没有加载成功，请刷新页面再试。";
       return;
     }
     try {
+      // 若页面已有默认 App 就复用，避免重复初始化报错；初始化失败（配置非法等）同样停在加载视图并提示刷新。
       if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
       auth = firebase.auth();
       db = firebase.firestore();
@@ -244,28 +369,39 @@
       return;
     }
     booted = true;
+    // 订阅登录状态变化（登录成功、退出、Token 刷新、邮箱验证状态变化都会回调）；首次注册时也会异步回调一次当前用户。
     auth.onAuthStateChanged(function (user) {
       enterIdentity(user);
     });
   }
 
   // ---------- 文章列表 ----------
+  /**
+   * 读取 Firestore 集合 blog_posts 下的全部文章（含草稿），排好序后存进 state.docs 并渲染列表。
+   * @returns {Promise<Array|undefined>} 成功 resolve 归一化并按修改时间新→旧排序的文章数组（每项带 __id 与 __sort）；失败 resolve undefined。
+   * 副作用：更新 #postCount、渲染 #postsList；成功后调用 openFromQuery() 处理 ?post=<slug> 自动打开；失败把中文提示写进 #editorMsg 与 #postsEmpty。
+   * 为什么不加 where：站长要能看到并管理草稿；能读全部的前提是站长邮箱已验证，由 Firestore 规则保证。
+   */
   function loadPosts() {
+    // 加载中：先提示正在加载，避免用户误以为列表为空。
     $("postCount").textContent = "正在加载文章…";
     return db.collection("blog_posts").get().then(function (snap) {
       var arr = [];
+      // 每篇文档转成普通对象；额外挂 __id（文档 id，即 slug）和 __sort（排序时间戳），不改数据库中的字段。
       snap.forEach(function (doc) {
         var d = doc.data() || {};
         d.__id = doc.id;
         d.__sort = sortMs(d);
         arr.push(d);
       });
+      // 站长列表固定按「更新时间新→旧」排（b - a 降序）；与公开博客的排序规则无关。
       arr.sort(function (a, b) { return b.__sort - a.__sort; });
       state.docs = arr;
       renderPosts();
       openFromQuery();
       return arr;
     }).catch(function (err) {
+      // 读取失败：清空计数，把翻译后的中文错误显示在编辑器提示区与空列表位置（postsEmpty 取消隐藏并说明失败原因）。
       $("postCount").textContent = "";
       msg($("editorMsg"), friendlyError(err), "owner-msg--error");
       $("postsEmpty").hidden = false;
@@ -275,15 +411,25 @@
 
   // 博客卡片/文章页的「编辑 / 改时间」会带 ?post=<slug>（改时间再加 &focus=date）打开这里：
   // 等文章列表加载完后自动进入该文章编辑；focus=date 时把焦点放到时间输入框并滚动到可见位置。
+  /**
+   * 处理地址栏的快捷入口 ?post=<slug>[&focus=date]（博客卡片/文章页的「编辑 / 改时间」会带过来）。
+   * @returns {void}；没有 post 参数直接返回。副作用：找到文章后调用 openEdit() 进入编辑；focus=date 时延迟滚动并聚焦 #pDate。
+   * 用 state.openedFromQuery 防止同一 slug 重复打开（loadPosts 重载后不会再强行打断正在进行的编辑）。
+   */
   function openFromQuery() {
+    // 老浏览器可能没有 URLSearchParams：解析失败就当作没有快捷参数，不影响正常使用。
     var q;
     try { q = new URLSearchParams(location.search); } catch (e) { return; }
+    // 只有带 ?post=<slug> 才自动打开；普通进入 /owner/ 只显示列表。
     var slug = q.get("post"); if (!slug) return;
     if (state.openedFromQuery === slug) return;
     var p = state.docs.filter(function (x) { return x.__id === slug; })[0];
+    // slug 不存在（文章已删除或输错）：只在计数位置提示，不打开编辑器。
     if (!p) { $("postCount").textContent = "没有找到这篇文章：" + slug; return; }
+    // 记下已自动打开过的 slug，随后即使列表刷新也不会再次强行进入编辑。
     state.openedFromQuery = slug;
     openEdit(p.__id);
+    // 「改时间」入口额外带 &focus=date：等编辑器渲染完（延时 180ms，约两帧）再滚动到 #pDate 并聚焦，让键盘/手机直接弹出日期时间选择。
     if (q.get("focus") === "date") {
       setTimeout(function () {
         var f = $("pDate");
@@ -294,18 +440,27 @@
     }
   }
 
+  /**
+   * 按当前筛选条件重新渲染站长中心的文章列表卡片（数据来自 state.docs）。
+   * @returns {void}；副作用：清空并重建 #postsList、更新 #postCount 文案、切换 #postsEmpty 空状态。
+   * 筛选规则：状态（all / published 已发布 / draft 草稿）、类型（all / article / essay）、搜索词（标题或 slug 包含，不区分大小写）；条件之间是「且」关系。
+   * 卡片全部用 createElement/textContent 写入（标题与标签来自数据库，不能当 HTML 解析）；只有已发布文章才有「查看」链接。
+   */
   function renderPosts() {
     var list = $("postsList");
     list.innerHTML = "";
     var status = $("statusFilter").value, type = $("typeFilter").value;
     var q = ($("postSearch").value || "").trim().toLowerCase();
+    // 先过滤出可见文章：三个条件依次判断，任一不满足就排除。
     var visible = state.docs.filter(function (p) {
+      // 状态筛选：published 只留已发布，draft 只留草稿；p.published 缺失按假（草稿）处理。
       if (status === "published" && !p.published) return false;
       if (status === "draft" && p.published) return false;
       if (type !== "all" && p.type !== type) return false;
       if (q && (String(p.title || "").toLowerCase().indexOf(q) < 0 && String(p.slug || "").toLowerCase().indexOf(q) < 0)) return false;
       return true;
     });
+    // 逐篇创建卡片：左侧信息区（标题、状态/类型/标签徽标、时间与 slug），右侧操作区（编辑、查看、删除）。
     visible.forEach(function (p) {
       var card = document.createElement("article"); card.className = "owner-post";
       var main = document.createElement("div"); main.className = "owner-post-main";
@@ -319,12 +474,15 @@
       badges.appendChild(st); badges.appendChild(ty);
       (Array.isArray(p.tags) ? p.tags : []).forEach(function (t) { var b = document.createElement("span"); b.className = "owner-badge"; b.textContent = "#" + t; badges.appendChild(b); });
       var meta = document.createElement("p"); meta.className = "owner-post-meta";
+      // 元信息：发布时间用 BlogTime.label() 统一展示；有 updatedAt 时再附「更新于」；slug 缺失退回文档 id。
       meta.textContent = dateLabel(p.date) + " · slug：" + (p.slug || p.__id) + (p.updatedAt && fmtTime(p.updatedAt) ? " · 更新于 " + fmtTime(p.updatedAt) : "");
       info.appendChild(h); info.appendChild(badges); info.appendChild(meta);
       var acts = document.createElement("div"); acts.className = "owner-post-actions";
       var edit = document.createElement("button"); edit.type = "button"; edit.className = "owner-btn owner-btn--small"; edit.textContent = "编辑";
+      // 编辑按钮：点击直接进入该文章的编辑视图（传入的是不可变的文档 id __id）。
       edit.addEventListener("click", function () { openEdit(p.__id); });
       acts.appendChild(edit);
+      // 已发布的文章才有公开地址可看：新窗口打开动态文章页 /blog/post.html?slug=...，rel=noopener 防止新窗口操作本页。
       if (p.published) {
         var view = document.createElement("a"); view.className = "owner-btn owner-btn--small"; view.textContent = "查看";
         view.href = "/blog/post.html?slug=" + encodeURIComponent(p.slug || p.__id); view.target = "_blank"; view.rel = "noopener";
@@ -336,22 +494,39 @@
       main.appendChild(info); main.appendChild(acts);
       card.appendChild(main); list.appendChild(card);
     });
+    // 计数始终显示总数；筛选后可见数变少时额外附上「当前显示 N 篇」。
     $("postCount").textContent = "共 " + state.docs.length + " 篇" + (visible.length !== state.docs.length ? "，当前显示 " + visible.length + " 篇" : "");
+    // 只有一篇都没有时才显示空状态提示；有文章但筛选结果为空由计数说明，不显示空状态（避免误以为没有文章）。
     $("postsEmpty").hidden = state.docs.length > 0;
     $("postsEmpty").textContent = state.docs.length ? "" : "还没有文章。点右上角「新建文章」写第一篇吧。";
   }
 
   // ---------- 编辑器 ----------
+  /**
+   * 把标题转成网址 slug 的建议值：先去音标（NFD 分解再删组合符，如 é → e），转小写，非 a-z0-9 的连续字符换成一个连字符，去首尾连字符，最长 81。
+   * @param {string} title 文章标题（可含中文，中文会被移除，只剩英文字母数字）
+   * @returns {string} 建议 slug；可能为空串（纯中文标题），调用方会用 state.autoSlug 兜底。
+   */
   function slugify(title) {
     return String(title || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
       .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 81);
   }
+  /**
+   * 把标签输入框的文本拆成去重后的标签数组。
+   * @param {string} v 用户输入（英文逗号、中文逗号或任意空白分隔）
+   * @returns {string[]} 去空、去重（保留第一次出现的顺序）后的标签；最多数量由 validatePost() 检查（10 个）。
+   */
   function parseTags(v) {
     var seen = {};
     return String(v || "").split(/[,，\s]+/).map(function (x) { return x.trim(); }).filter(function (x) {
       if (!x || seen[x]) return false; seen[x] = true; return true;
     });
   }
+  /**
+   * 切换编辑/预览模式（主要给 <=900px 的手机/平板用；宽屏由 CSS 两栏并排，忽略这个类）。
+   * @param {boolean} preview true=预览，false=编辑
+   * @returns {void}；副作用：切换 #editorLayout 的 owner-preview-mode 类、两个模式按钮的 is-active 与 aria-pressed；进入预览时立即 renderPreview()。
+   */
   function setEditorMode(preview) {
     var layout = $("editorLayout");
     layout.classList.toggle("owner-preview-mode", !!preview);
@@ -359,6 +534,11 @@
     $("modePreviewBtn").classList.toggle("is-active", !!preview); $("modePreviewBtn").setAttribute("aria-pressed", preview ? "true" : "false");
     if (preview) renderPreview();
   }
+  /**
+   * 刷新实时预览与计数：把正文 Markdown 用 renderMarkdown() 转成安全 HTML 写入 #postPreview，空则显示 #previewEmpty；
+   * 同时更新摘要字数 #summaryCount 与阅读时长 #wordCount。
+   * @returns {void}；副作用：改 #postPreview.innerHTML 与隐藏态、两个计数文案；不写数据库。每次表单输入与打开编辑器时调用，用最新输入即时反馈。
+   */
   function renderPreview() {
     var html = renderMarkdown($("pContent").value);
     $("postPreview").innerHTML = html;
@@ -367,6 +547,11 @@
     $("summaryCount").textContent = $("pSummary").value.length + "/300";
     $("wordCount").textContent = window.BlogTime ? window.BlogTime.readingLabel($("pContent").value) : "阅读时长计算中";
   }
+  /**
+   * 根据「是否新建 / 是否已发布」刷新编辑器里按钮与字段的状态（幂等，不依赖 DOM 初始值）。
+   * @returns {void}；副作用：切换 #pSlug 只读、#deleteBtn/#viewPostLink/#unpublishBtn 的 hidden、#publishBtn 文案、#slugHint 说明、#viewPostLink 的 href。
+   * 关键规则：已保存文章 slug 锁定（防重复文章）；已发布文章仍显示发布按钮但文案改成「保存修改」，避免误以为必须先取消发布才能改时间。
+   */
   function setLockState() {
     $("pSlug").readOnly = !state.isNew;
     $("deleteBtn").hidden = state.isNew;
@@ -379,13 +564,23 @@
     var ub = $("unpublishBtn"); if (ub) ub.hidden = !isPublished;
     $("slugHint").textContent = state.isNew ? "小写字母、数字和连字符；保存后不能修改。" : "已发布/已保存的文章不能改 slug（避免产生重复文章）。";
   }
+  // 标记文章表单有未保存修改：置 state.dirty 并更新状态文字；用于离开、切换标签、退出登录与关闭页面前的提醒。副作用：写 #editorState。
   function markDirty() {
     state.dirty = true;
     $("editorState").textContent = "有未保存的修改";
   }
+  /**
+   * 打开「新建文章」编辑器：清空并重置表单，填好默认值（类型 article、发布时间为当前北京时间、临时 slug），进入编辑视图。
+   * @returns {void}；副作用：改多个输入值、state 字段与 DOM 显隐，最后聚焦标题并平滑滚动到编辑器顶部。
+   * autoSlug 是按 UTC 时间戳生成的兜底 slug：中文标题无法转成英文字母时，避免 slug 为空导致校验失败；
+   * 输入标题会触发 slugify 覆盖它，直到用户手动改过 slug（slugTouched）。
+   */
   function openNew() {
+    // 重置编辑上下文：新建没有原文文档、没有 slug；slugTouched=false 表示 slug 仍跟随标题自动生成。
     state.current = null; state.editingSlug = null; state.isNew = true; state.slugTouched = false;
+    // 兜底 slug：取 UTC 时间的 YYYYMMDDHHmmss（去掉了连字符、冒号与 T），例如 post-20261225...，保证唯一可用。
     state.autoSlug = "post-" + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
+    // 先重置整张表单，再显式清空关键字段并写默认值（日期用 nowInput() 取当前北京时间，精确到分钟）；下面把 dirty/saving 复位，刷新锁定态/预览并显示编辑器。
     $("postForm").reset();
     $("pTitle").value = ""; $("pSlug").value = ""; $("pType").value = "article"; $("pDate").value = nowInput();
     $("pTags").value = ""; $("pSummary").value = ""; $("pCover").value = ""; $("pContent").value = "";
@@ -396,11 +591,20 @@
     $("postListView").hidden = true; $("postEditor").hidden = false;
     $("pTitle").focus(); $("postEditor").scrollIntoView({ block: "start", behavior: "smooth" });
   }
+  /**
+   * 打开已有文章的编辑视图（从列表的编辑按钮、或 openFromQuery 自动入口调用）。
+   * @param {string} id 文章文档 id（即 slug，对应 state.docs 里的 __id）；找不到则直接返回。
+   * @returns {void}；副作用：把原文回填到表单（时间走 BlogTime.toInputValue）、更新 state（current/editingSlug/isNew=false/slugTouched=true）、
+   *   重置 dirty/saving、刷新按钮锁定态与预览、显示编辑器并滚动到顶部。
+   */
   function openEdit(id) {
+    // 从已加载的 state.docs 找文档，不额外请求网络；以文档 id（__id）为准而不是 slug 字段。
     var p = state.docs.filter(function (x) { return x.__id === id; })[0];
     if (!p) return;
+    // 记录当前原文与文档 id；已有文章 slug 一律视为「用户已定」（slugTouched=true），新建文章才会自动生成；随后回填全部字段。
     state.current = p; state.editingSlug = p.__id; state.isNew = false; state.slugTouched = true;
     $("pTitle").value = p.title || ""; $("pSlug").value = p.slug || p.__id; $("pType").value = p.type === "essay" ? "essay" : "article";
+    // 时间回填：旧 date-only 的 date 在日期控件里显示为当天 00:00（BlogTime.toInputValue）；解析失败时用当前北京时间兜底。
     $("pDate").value = dateToInput(p.date) || nowInput(); $("pTags").value = (Array.isArray(p.tags) ? p.tags : []).join(", ");
     $("pSummary").value = p.summary || ""; $("pCover").value = p.cover || ""; $("pContent").value = p.content || "";
     $("editorTitle").textContent = "编辑文章";
@@ -410,37 +614,69 @@
     $("postListView").hidden = true; $("postEditor").hidden = false;
     $("pTitle").focus(); $("postEditor").scrollIntoView({ block: "start", behavior: "smooth" });
   }
+  /**
+   * 离开编辑器回到文章列表视图：清空编辑上下文与 dirty 标记，隐藏 #postEditor、显示 #postListView，并把焦点还给「新建文章」按钮。
+   * @returns {void}；副作用：改 state.current/editingSlug/isNew/dirty 与 DOM 显隐/焦点；不保存、不删除任何数据（是否确认由 askBack 等调用方先处理）。
+   */
   function leaveEditor() {
     state.dirty = false; state.current = null; state.editingSlug = null; state.isNew = false;
     $("postEditor").hidden = true; $("postListView").hidden = false;
     $("editorMsg").textContent = "";
     $("newPostBtn").focus();
   }
+  /**
+   * 点击「返回文章列表」时的处理：没有未保存修改直接离开；有改动先 askConfirm 二次确认，用户同意才 leaveEditor()。
+   * @returns {void}；副作用：可能弹出确认框并离开编辑器；不会自动保存。
+   */
   function askBack() {
     if (!state.dirty) { leaveEditor(); return; }
     askConfirm("有还没保存的修改，返回列表会丢掉这些修改。确定离开吗？", "离开").then(function (ok) { if (ok) leaveEditor(); });
   }
 
+  /**
+   * 保存前的全部表单校验（novalidate 后由这里负责，服务端规则另有约束）。
+   * @returns {string} 第一条错误的中文提示；全部通过返回空串。
+   * 规则与契约：标题非空且 <=120 字；slug 匹配 ^[a-z0-9][a-z0-9-]{0,80}$（小写字母/数字开头，后面可跟小写、数字、连字符，最长 81）；
+   * 正文非空；摘要 <=300 字；标签 <=10 个；发布时间经 BlogTime.fromInputValue 归一化后必须是 YYYY-MM-DDTHH:mm；
+   * 封面可选，填了只能以 http(s):// 或 / 开头（防 javascript: 等协议）；已保存文章不允许改 slug（与 setLockState 的只读锁定双保险）。
+   */
   function validatePost() {
     var title = $("pTitle").value.trim(), slug = $("pSlug").value.trim(), content = $("pContent").value;
     var summary = $("pSummary").value.trim(), tags = parseTags($("pTags").value), cover = $("pCover").value.trim();
+    // datetime-local 的值是不带时区的字符串（按北京时间理解）；dateFromInput 归一化后再校验格式，非法返回空串。
     var date = $("pDate").value;
+    // 先读并修剪输入，再按「必填 → 长度/格式 → 业务规则 → 发布时间 → 封面 URL → slug 锁定」顺序校验，遇到第一个问题就返回。
     if (!title) return "标题不能为空";
     if (title.length > 120) return "标题最多 120 个字";
+    // slug 必须是小写字母或数字开头，后接 0–80 个 a-z0-9 或连字符：保证能安全用作 Firestore 文档 id 与 /blog/<slug>/ 路径。
     if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) return "Slug 只能用小写字母、数字和连字符，最长 81 个字符";
     if (!content.trim()) return "正文不能为空";
     if (summary.length > 300) return "摘要最多 300 个字";
     if (tags.length > 10) return "标签最多 10 个";
     if (!dateFromInput(date) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateFromInput(date))) return "请选择正确的发布日期和时间";
     if (cover && !/^(https?:\/\/|\/)/.test(cover)) return "封面 URL 只能是 http(s):// 或 / 开头的站内路径";
+    // 非新建文章禁止改 slug：文档 id 是文章的永久身份，改地址会造成重复文章与旧链接失效。
     if (!state.isNew && slug !== state.editingSlug) return "已保存的文章不能修改 slug";
     return "";
   }
+  /**
+   * 保存/删除进行中时统一禁用或恢复四个操作按钮，防止重复提交。
+   * @param {boolean} on true=禁用，false=恢复
+   * @returns {void}；副作用：改 #saveDraftBtn、#publishBtn、#unpublishBtn、#deleteBtn 的 disabled（不存在的按钮跳过）。
+   */
   function setSaving(on) {
     state.saving = on;
     ["saveDraftBtn", "publishBtn", "unpublishBtn", "deleteBtn"].forEach(function (id) { var b = $(id); if (b) b.disabled = on; });
   }
+  /**
+   * 保存文章（新建或更新）到 Firestore 的 blog_posts/<slug> 文档。
+   * @param {boolean} published true=发布/保持发布，false=保存为草稿或取消发布
+   * @param {string} [label] 成功后状态与提示里的动作名（如「发布成功」「已保存修改」「已取消发布（转为草稿）」）；缺省按 published 取文案
+   * @returns {void}；副作用：校验失败在 #editorMsg 显示中文错误；保存中禁用按钮；成功后更新 state、重新加载列表、锁定 slug、刷新预览与按钮；
+   *   失败时恢复按钮并把 friendlyError 翻译的中文写进 #editorMsg。写入用 set() 覆盖整篇文档（幂等），createdAt 保留原值，updatedAt 每次取 serverTimestamp。
+   */
   function savePost(published, label) {
+    // saving 标志防重入：即使按钮被绕过（键盘连按）也不会并发写两份；校验不通过只提示，不改状态。
     if (state.saving) return;
     var err = validatePost();
     if (err) { msg($("editorMsg"), err, "owner-msg--error"); return; }
@@ -448,20 +684,27 @@
     var tags = parseTags($("pTags").value), cover = $("pCover").value.trim();
     var summary = $("pSummary").value.trim(), content = $("pContent").value, date = dateFromInput($("pDate").value);
     var type = $("pType").value === "essay" ? "essay" : "article";
+    // 组装要写入的文档字段：date 已归一化为 YYYY-MM-DDTHH:mm（北京时间）；published 为布尔；cover 只在有值时写入（空则不写）。
     var data = { title: title, slug: slug, type: type, date: date, tags: tags, summary: summary, content: content, published: !!published };
     if (cover) data.cover = cover;
+    // createdAt（首次创建时间）只在新建时写服务器时间戳，更新时保留原值；updatedAt 每次都写服务器时间戳，供列表排序与「更新于」显示。
     var currentCreatedAt = state.current && state.current.createdAt ? state.current.createdAt : null;
     data.createdAt = currentCreatedAt || firebase.firestore.FieldValue.serverTimestamp();
     data.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
     setSaving(true); msg($("editorMsg"), "保存中…");
+    // 新建前先 get() 一次检查文档 id 是否已存在，已存在就抛 already-exists（更早、更明确的中文提示）；已存在文章直接进入 set()，不做额外读取。
+    // 注意判断与写入之间不是原子事务，并发靠规则与最后写入生效（前端已用 saving 防重入）。
     var precheck = state.isNew ? db.collection("blog_posts").doc(slug).get().then(function (d) {
       if (d.exists) throw { code: "already-exists" };
     }) : Promise.resolve();
+    // 先预检，再 set() 整篇写入（不是 update，所以新文档也能写）。
     precheck.then(function () {
       return db.collection("blog_posts").doc(slug).set(data);
     }).then(function () {
+      // 写成功：slug 从此锁定（isNew=false、slugTouched=true），清除 dirty；接着重新加载列表取回带服务器时间戳的新文档。
       state.isNew = false; state.editingSlug = slug; state.slugTouched = true; state.dirty = false;
       return loadPosts();
+    // 列表刷新后用最新文档更新 state.current，再刷新按钮锁定态与预览，标题改为「编辑文章」并显示成功提示（提醒刷新博客即可看到最新内容）。
     }).then(function (arr) {
       state.current = (arr || state.docs).filter(function (x) { return x.__id === slug; })[0] || state.current;
       setLockState(); renderPreview();
@@ -471,15 +714,24 @@
       setSaving(false);
     }).catch(function (e) {
       setSaving(false);
+      // 任何一步失败（预检、写入、刷新）都恢复按钮；控制台留一行便于排查，界面只显示 friendlyError 的中文提示，不暴露英文堆栈。
       console.warn("[owner] post save failed:", (e && (e.code || e.message)) || "unknown");
       msg($("editorMsg"), friendlyError(e, "保存文章"), "owner-msg--error");
     });
   }
 
+  /**
+   * 从文章列表删除一篇文章：先 askConfirm 二次确认，同意后调用 Firestore 的 delete()（文档 id 为文章 slug）。
+   * @param {string} id 文档 id（slug）；@param {string} title 提示里显示的文章名（缺省用 id）
+   * @returns {void}；副作用：弹确认框；成功时若正编辑该篇先 leaveEditor()，再 loadPosts() 刷新列表并显示「已删除，正在刷新列表…」；
+   *   失败把中文错误写到 #editorMsg。真正能否删除由 firestore.rules 判断；删除不可恢复。
+   */
   function askDelete(id, title) {
     askConfirm("确定删除《" + (title || id) + "》吗？删除后不能恢复。", "删除").then(function (ok) {
       if (!ok) return;
+      // 用户已确认：直接按文档 id 删除；删除不可恢复，此处不再二次确认。
       db.collection("blog_posts").doc(id).delete().then(function () {
+        // 若恰好正在编辑被删除的文章，先离开编辑器回到列表，避免继续编辑已不存在的文档。
         if (state.editingSlug === id) leaveEditor();
         loadPosts();
         $("postCount").textContent = "已删除，正在刷新列表…";
@@ -489,8 +741,15 @@
   }
 
   // ---------- Markdown 工具栏 ----------
+  /**
+   * 在正文 textarea 的光标/选区处插入一段 Markdown 语法（工具栏 [data-md] 按钮调用）。
+   * @param {string} kind 语法类型：bold、heading、link、list、quote、code、table
+   * @returns {void}；副作用：改 #pContent 的 value、把选区定位到插入内容之后并聚焦、markDirty()、renderPreview()。
+   * 选区规则：有选中文字就用它替换片段中间；没有选区则填默认占位文案。表格是整块模板插入（不依赖选区）。
+   */
   function insertMd(kind) {
     var ta = $("pContent"), start = ta.selectionStart, end = ta.selectionEnd, sel = ta.value.slice(start, end);
+    // pre / post 是插在选区前后的标记，middle 默认是选中文字（各语法没选中时给占位文案）；表格例外：整块插在光标处，不替换选中内容。
     var pre = "", post = "", middle = sel;
     if (kind === "bold") { pre = "**"; post = "**"; middle = sel || "加粗文字"; }
     else if (kind === "heading") { pre = "## "; middle = sel || "小标题"; }
@@ -499,6 +758,7 @@
     else if (kind === "quote") { pre = "> "; middle = sel || "引用内容"; }
     else if (kind === "code") { pre = "```js\n"; post = "\n```"; middle = sel || "// 代码"; }
     else if (kind === "table") { pre = "\n| 列1 | 列2 |\n| --- | --- |\n| 内容 | 内容 |\n"; middle = ""; post = ""; }
+    // 用「光标前原文 + pre + middle + post + 光标后原文」重组文本，保持其余内容一字不动；插入后把光标放到新内容末尾，方便继续输入，同时标脏并刷新预览。
     ta.value = ta.value.slice(0, start) + pre + middle + post + ta.value.slice(end);
     var pos = start + pre.length + middle.length;
     ta.focus(); ta.selectionStart = ta.selectionEnd = pos;
@@ -507,12 +767,23 @@
 
   // ---------- 公告 ----------
   // 与 firestore.rules 的 annOk 方向一致：整串校验，https:// 后必须有内容，不能有空格；空链接仍允许。
+  /**
+   * 校验公告链接地址（与 firestore.rules 的 annOk 方向一致，前端用于提前给出带行号的中文提示）。
+   * @param {string} link 地址；空串视为允许（空行不保存）
+   * @returns {boolean} 必须是 http:// 或 https:// 开头且后面紧跟非空白内容，或以 / 开头的站内路径且不含空白；其它返回 false。
+   */
   function annLinkOk(link) {
     link = String(link || "");
     if (!link) return true;
     return /^(https?:\/\/\S+|\/\S*)$/.test(link);
   }
   // 读取兼容：优先 links 数组；旧文档没有 links 时用 link/linkText 当作一条。
+  /**
+   * 把公告文档或默认配置归一化成统一的链接数组。
+   * @param {object} [a] 公告文档（可能含新字段 links，或旧字段 link 与 linkText）
+   * @returns {Array<{url:string,text:string}>} 每条含 url 与非空字符串 text（无则空串）；优先新字段 links，没有时才用旧字段兼容为一条。
+   * 纯函数，不修改入参；无效条目（缺 url 或类型不对）跳过。
+   */
   function annNormalizedLinks(a) {
     var out = [];
     a = a || {};
@@ -528,12 +799,24 @@
     }
     return out;
   }
+  // 自增序号用于生成唯一的输入框 id（annLinkUrl-N 与 annLinkText-N），让每行的 label for 对得上对应控件；只增不减，删行后不回收已用 id。
   var annLinkRowSeq = 0;
+  /**
+   * 取当前公告链接行的 DOM 数组（只含 .owner-link-row，过滤文本节点等）。
+   * @returns {HTMLElement[]} 按页面顺序排列的行元素；每次直接读实时 DOM，不缓存，删除或新增后总是最新。
+   */
   function getAnnLinkRows() {
     return Array.prototype.slice.call($("annLinkRows").children).filter(function (row) {
       return row && row.classList && row.classList.contains("owner-link-row");
     });
   }
+  /**
+   * 新建一条公告链接行（网址输入框 + 可选链接文字输入框 + 删除按钮）并追加到 #annLinkRows。
+   * @param {{url?:string,text?:string}|null} [link] 初始值（旧数据回填或空白新行）
+   * @param {boolean} [focus] 是否自动聚焦网址输入框（默认 true；回填已保存数据时传 false，避免页面加载抢焦点）
+   * @returns {HTMLElement} 新建的 .owner-link-row 元素。
+   * 副作用：改 DOM 并可能移动焦点；不写 state.annDirty（由调用方决定）。全部用 DOM API 创建、值用 .value 赋，不拼 HTML。
+   */
   function createAnnLinkRow(link, focus) {
     link = link || {};
     var row = document.createElement("div");
@@ -557,20 +840,32 @@
     if (focus !== false) urlInput.focus();
     return row;
   }
+  /**
+   * 读取所有公告链接行的当前值（供预览与保存使用）。
+   * @returns {Array<{row:HTMLElement,urlInput:HTMLInputElement,textInput:HTMLInputElement,url:string,text:string}>} 已 trim 的快照；保留控件引用，便于报错时聚焦。
+   */
   function readAnnLinkRows() {
     return getAnnLinkRows().map(function (row) {
       var urlInput = row.querySelector(".owner-link-url"), textInput = row.querySelector(".owner-link-text");
       return { row: row, urlInput: urlInput, textInput: textInput, url: (urlInput.value || "").trim(), text: (textInput.value || "").trim() };
     });
   }
+  // 更新公告文字计数文案 #aTextCount（已输入 N 字，按 JavaScript 字符串长度统计；公告不限字数，仅受 Firestore 文档大小限制）。
   function updateAnnTextCount() {
     $("aTextCount").textContent = "已输入 " + $("aText").value.length + " 字";
   }
+  /**
+   * 按表单当前值重建公告前台效果预览（纯视觉，不写数据库、不发请求）。
+   * @returns {void}；副作用：重写 #annPreview 的子节点与类名、设置 #annPreviewHint 文案。
+   * 未启用或没有文字时显示「已关闭/不会显示」的离线占位（--off 类）；否则依次渲染「公告」胶囊、文字、所有合法且非空的链接
+   * （链接文字为空显示「查看详情」，新窗口 rel=noopener）。无效链接不会出现在预览里（保存时才会被校验拦下并提示行号）。
+   */
   function annPreview() {
     var box = $("annPreview"), hint = $("annPreviewHint");
     var text = $("aText").value.trim();
     var enabled = $("aEnabled").checked, pages = $("aPages").value;
     box.innerHTML = "";
+    // 与前台一致：enabled 为假或文字为空时都不展示；预览用灰底占位提示说明原因。
     if (!enabled || !text) {
       box.className = "owner-ann-preview owner-ann-preview--off";
       box.textContent = "公告已关闭或没有文字，前台不会显示公告栏。";
@@ -578,6 +873,7 @@
       return;
     }
     box.className = "owner-ann-preview";
+    // 有效状态：用 DOM API 创建胶囊与文字节点（textContent，不拼 HTML）；链接逐条追加，第一条前用空格、之后用中点分隔。
     var pill = document.createElement("span"); pill.className = "owner-ann-preview-pill"; pill.textContent = "公告"; box.appendChild(pill);
     var t = document.createElement("span"); t.textContent = text; box.appendChild(t);
     var links = readAnnLinkRows().filter(function (l) { return l.url && annLinkOk(l.url); });
@@ -587,6 +883,13 @@
     });
     hint.textContent = "保存后刷新页面生效；字体等细节以线上真实页面为准。" + (pages === "home" ? "（仅首页显示）" : "（全站显示）");
   }
+  /**
+   * 用一份公告数据填充公告表单（作为编辑初始值，不写库）。
+   * @param {object} [a] Firestore 文档或 site-config.js 的默认公告（字段：text、pages、enabled、id、links 或旧 link/linkText）
+   * @returns {void}；副作用：重写各输入值、清空并重建链接行（没有链接时保留一个空白行方便输入）、重置 annDirty 并刷新计数与预览。
+   * 兼容：enabled 缺省视为开启（仅当有文字才算开启）；pages 只认 home 与 all；id 缺失时用 ann-<时间36进制> 生成；
+   *   旧文档没有 links 时用 link/linkText 当作一条。
+   */
   function fillAnnouncement(a) {
     a = a || {};
     $("aText").value = a.text || "";
@@ -595,29 +898,46 @@
     var links = annNormalizedLinks(a);
     if (!links.length) createAnnLinkRow(null, false);
     else links.forEach(function (l) { createAnnLinkRow(l, false); });
+    // 默认开启（只有显式 enabled === false 才关）；没有文字时复选框不勾选，与前台「无文字不显示」一致。
     $("aPages").value = a.pages === "home" ? "home" : "all"; $("aEnabled").checked = a.enabled !== false && !!a.text;
     $("aId").value = a.id || ("ann-" + Date.now().toString(36));
     updateAnnTextCount();
     state.annDirty = false; annPreview();
   }
+  /**
+   * 从 Firestore 读取当前公告并回填表单；文档不存在时退回 site-config.js 的 SITE_ANNOUNCEMENT 默认值。
+   * @param {boolean} showMsg 是否在成功后显示「已重置为已保存的内容。」（重置按钮传 true，首次加载传 false）
+   * @returns {Promise<void>}；副作用：写 state.annSaved（记录已保存状态）、回填表单；失败在 #annMsg 显示中文错误。只读，不写数据库。
+   */
   function loadAnnouncement(showMsg) {
     return db.collection("site_announcement").doc("current").get().then(function (doc) {
+      // 有线上文档就以它为准（含站长刚保存的内容）；不存在（从未发布过公告）才用配置脚本里的默认公告。
       if (doc.exists) {
         var d = doc.data() || {}; state.annSaved = d; fillAnnouncement(d);
       } else {
         var fallback = window.SITE_ANNOUNCEMENT || {};
         state.annSaved = fallback; fillAnnouncement(fallback);
       }
+      // 重置入口传 showMsg=true 才提示；首次加载不打扰用户。
       if (showMsg) msg($("annMsg"), "已重置为已保存的内容。");
     }).catch(function (e) {
       msg($("annMsg"), "读取公告失败：" + friendlyError(e), "owner-msg--error");
     });
   }
+  /**
+   * 校验并保存公告到 Firestore 的 site_announcement/current（字段：enabled、id、text、pages、links、updatedAt）。
+   * @returns {void}；副作用：校验失败在 #annMsg 写中文错误（链接出错时聚焦对应网址框）；保存期间禁用 #saveAnnBtn；成功更新 state.annSaved 并清除 annDirty。
+   * 规则：ID 不能为空、最长 80、不能以空格开头；每行链接必须过 annLinkOk，空网址行直接忽略；链接行号按所有行（含空行）计数；
+   *   保存时同时把第一条镜像到旧字段 link/linkText 兼容旧缓存与旧外壳；没有链接不写旧字段；updatedAt 用服务器时间戳。
+   * 真正的写权限由 firestore.rules 的 isOwner() 判断，失败时显示 friendlyError 的中文提示。
+   */
   function saveAnnouncement() {
     var text = $("aText").value.trim();
     var id = $("aId").value.trim();
+    // 公告 ID：非空白开头、总长 1–80；它决定访客本地记忆键（换 ID 才会重新弹公告），格式错会让关闭记忆失效。
     if (!/^[^\s].{0,79}$/.test(id)) { msg($("annMsg"), "公告 ID 不能为空，最长 80 个字符，且不能以空格开头。", "owner-msg--error"); return; }
     var rows = readAnnLinkRows(), links = [];
+    // 逐行收集有效链接：空网址行直接跳过（不保存）；有网址则校验格式，错误提示里的行号 i+1 是按页面上所有行算的。
     for (var i = 0; i < rows.length; i++) {
       if (!rows[i].url) continue;
       if (!annLinkOk(rows[i].url)) {
@@ -626,8 +946,10 @@
       }
       links.push({ url: rows[i].url, text: rows[i].text });
     }
+    // 组装文档：以 links 数组保存全部链接；同时把第一条镜像到旧字段 link/linkText（只有链接文字非空才写 linkText），兼容旧缓存页面与旧外壳读取。
     var data = { enabled: $("aEnabled").checked, id: id, text: text, pages: $("aPages").value === "home" ? "home" : "all", links: links, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
     if (links.length) { data.link = links[0].url; if (links[0].text) data.linkText = links[0].text; }
+    // 提交中禁用保存按钮防重复点击；成功后恢复按钮、更新 annSaved 并清除未保存标记，失败恢复按钮并显示中文错误。
     var btn = $("saveAnnBtn"); btn.disabled = true; msg($("annMsg"), "保存中…");
     db.collection("site_announcement").doc("current").set(data).then(function () {
       btn.disabled = false; state.annDirty = false; state.annSaved = data;
@@ -640,6 +962,12 @@
   }
 
   // ---------- Tabs ----------
+  /**
+   * 纯切换标签的界面状态（不处理未保存确认，那由 switchTab 做）。
+   * @param {"posts"|"ann"|"tools"} tab 目标标签
+   * @returns {void}；副作用：更新三个标签按钮的 aria-selected 与三个面板的 hidden；状态记入 state.activeTab。
+   * 通过首字母大写拼出按钮 id（tabBtnPosts/tabBtnAnn/tabBtnTools）与面板 id（tabPosts/tabAnn/tabTools）。
+   */
   function goTab(tab) {
     state.activeTab = tab;
     ["posts", "ann", "tools"].forEach(function (t) {
@@ -649,8 +977,14 @@
       if (panel) panel.hidden = t !== tab;
     });
   }
+  /**
+   * 用户点击标签时调用：处理离开编辑器与未保存确认后再 goTab(tab)。
+   * @param {string} tab 目标标签；已在当前标签直接忽略。
+   * @returns {void}；副作用：若编辑器打开且有未保存修改，先 askConfirm；同意后清除 dirty、leaveEditor() 并 goTab；不同意则留在原处。
+   */
   function switchTab(tab) {
     if (tab === state.activeTab) return;
+    // 正在编辑器里且有未保存修改：不能直接切走（表单会被收起、改动会丢），先二次确认。
     var editing = !$("postEditor").hidden;
     if (editing && state.dirty) {
       askConfirm("文章还有未保存的修改，切换标签会丢掉它们。确定切换吗？", "丢弃修改").then(function (ok) {
@@ -664,6 +998,13 @@
   }
 
   // ---------- 二次确认弹窗 ----------
+  /**
+   * 显示原生二次确认对话框并返回用户的决定（Promise 形式便于串联）。
+   * @param {string} text 对话框正文（必须是纯文本，用 textContent 写入）
+   * @param {string} [okLabel] 确认按钮的文字（如「删除」「离开」），缺省「确认」
+   * @returns {Promise<boolean>} 用户点确认 resolve(true)，取消或 Esc resolve(false)。
+   * 浏览器不支持 dialog.showModal 时退回 window.confirm（同步结果包装成 Promise）；同一时刻只保留一个待处理确认。
+   */
   function askConfirm(text, okLabel) {
     return new Promise(function (resolve) {
       if (!dialog || typeof dialog.showModal !== "function") { resolve(window.confirm(text)); return; }
@@ -673,6 +1014,11 @@
       if (!dialog.open) dialog.showModal();
     });
   }
+  /**
+   * 关闭确认对话框并兑现 askConfirm 的 Promise（只兑现一次：先取出再清空 state.confirmResolve）。
+   * @param {boolean} ok 用户选择 true=确认、false=取消
+   * @returns {void}；副作用：dialog.close() 并调用保存的 resolve。
+   */
   function closeConfirm(ok) {
     var r = state.confirmResolve; state.confirmResolve = null;
     if (dialog && dialog.open) dialog.close();
@@ -680,13 +1026,21 @@
   }
 
   // ---------- 绑定事件 ----------
+  /**
+   * 集中绑定页面上的所有事件监听（只绑一次，boot 时调用）。
+   * @returns {void}；副作用：为登录、标签、文章编辑器、公告表单、确认对话框与 beforeunload 注册处理器。
+   * 所有按钮都是 type=button 或由脚本 preventDefault，提交与保存全部走 owner.js，不刷新页面。
+   */
   function bindEvents() {
+    // Google 登录：先在提示区显示「正在打开…」，再由 bindLogin(this) 禁用按钮并弹窗；this 指向被点击的按钮。
     $("ownerGoogle").addEventListener("click", function () { msg($("loginMsg"), "正在打开 Google 登录…"); bindLogin(this); });
+    // GitHub 登录：同样在发起前 armWelcome()；成功后由 onAuthStateChanged 的 enterIdentity 切视图，失败恢复按钮并显示中文错误。
     $("ownerGithub").addEventListener("click", function () {
       var btn = this; btn.disabled = true; msg($("loginMsg"), "正在打开 GitHub 登录…");
       armWelcome();
       auth.signInWithPopup(new firebase.auth.GithubAuthProvider()).catch(function (err) { btn.disabled = false; msg($("loginMsg"), friendlyError(err), "owner-msg--error"); });
     });
+    // 邮箱密码登录：阻止表单默认提交（否则刷新页面），先检查两个字段非空，再禁用按钮防连点、armWelcome() 并发起邮箱密码登录；失败恢复按钮并显示中文错误。
     $("ownerEmailForm").addEventListener("submit", function (e) {
       e.preventDefault();
       var email = $("ownerEmail").value.trim(), pass = $("ownerPass").value;
@@ -695,20 +1049,29 @@
       armWelcome();
       auth.signInWithEmailAndPassword(email, pass).catch(function (err) { btn.disabled = false; msg($("loginMsg"), friendlyError(err), "owner-msg--error"); });
     });
+    // 只读提示卡的退出按钮：直接退出，onAuthStateChanged 收到 null 后回到登录卡。
     $("readonlyLogout").addEventListener("click", function () { auth.signOut(); });
+    // 工作台退出：文章有未保存修改时先 askConfirm，确认后才清 dirty 并 signOut；没有修改就直接退出。
     $("workLogout").addEventListener("click", function () {
       if (state.dirty) askConfirm("文章还有未保存的修改，退出登录会丢掉它们。确定退出吗？", "退出登录").then(function (ok) { if (ok) { state.dirty = false; auth.signOut(); } });
       else auth.signOut();
     });
+    // 三个标签按钮：从 id 去掉 tabBtn 再转小写得到 posts/ann/tools，点击走 switchTab（内部处理未保存确认）。
     ["tabBtnPosts", "tabBtnAnn", "tabBtnTools"].forEach(function (id) {
       var tab = id.replace("tabBtn", "").toLowerCase();
       $(id).addEventListener("click", function () { switchTab(tab); });
     });
+    // 「新建文章」直接打开空白编辑器。
     $("newPostBtn").addEventListener("click", openNew);
+    // 「返回文章列表」经过 askBack：有改动先确认。
     $("backToList").addEventListener("click", askBack);
+    // 发布/保存修改：published 恒为 true；原本已发布的文章沿用「已保存修改」的成功文案（按钮文字由 setLockState 决定）。
     $("publishBtn").addEventListener("click", function () { savePost(true, state.current && state.current.published ? "已保存修改" : "发布成功"); });
+    // 保存草稿：published=false；对已发布的文章来说这等同取消发布，所以成功标签区分「草稿已保存」与「已取消发布」。
     $("saveDraftBtn").addEventListener("click", function () { savePost(false, state.current && state.current.published ? "已取消发布（转为草稿）" : "草稿已保存"); });
+    // 取消发布：只对已发布文章显示（setLockState 控制 hidden）；复用 savePost(false) 把 published 置 false 并保留正文作为草稿。
     var ub = $("unpublishBtn"); if (ub) ub.addEventListener("click", function () { savePost(false, "已取消发布（转为草稿）"); });
+    // 编辑器里的删除：有 editingSlug 才继续；确认框显示表单当前标题；删除成功后 leaveEditor() 并重新加载列表，失败在 #editorMsg 显示中文错误。
     $("deleteBtn").addEventListener("click", function () {
       if (!state.editingSlug) return;
       askConfirm("确定删除《" + ($("pTitle").value || state.editingSlug) + "》吗？删除后不能恢复。", "删除").then(function (ok) {
@@ -718,29 +1081,39 @@
         }).catch(function (e) { msg($("editorMsg"), friendlyError(e), "owner-msg--error"); });
       });
     });
+    // 文章表单任意输入：标脏 + 刷新预览；若是新建文章、还没手改过 slug、且正在编辑标题，就跟着标题自动生成 slug（slugify 结果为空时用 autoSlug 兜底）。
     $("postForm").addEventListener("input", function (e) {
       markDirty(); renderPreview();
       if (e.target === $("pTitle") && state.isNew && !state.slugTouched) {
         $("pSlug").value = slugify($("pTitle").value) || state.autoSlug;
       }
     });
+    // 用户手改 slug 后置 slugTouched=true：之后改标题不再覆盖用户自己定的网址。
     $("pSlug").addEventListener("input", function () { state.slugTouched = true; });
+    // Markdown 工具栏按钮（data-md 标识语法类型）：逐个绑定点击，交给 insertMd() 在当前光标处插入。
     Array.prototype.forEach.call(document.querySelectorAll("[data-md]"), function (b) {
       b.addEventListener("click", function () { insertMd(b.getAttribute("data-md")); });
     });
+    // 手机端模式切换：编辑按钮 = 关预览模式；下一行预览按钮 = 开预览模式。
     $("modeEditBtn").addEventListener("click", function () { setEditorMode(false); });
     $("modePreviewBtn").addEventListener("click", function () { setEditorMode(true); });
+    // 文章列表筛选（状态、类型、搜索）：input 与 change 都接 renderPosts（select 用 change，搜索框输入时用 input）。
     ["statusFilter", "typeFilter", "postSearch"].forEach(function (id) {
       $(id).addEventListener("input", renderPosts); $(id).addEventListener("change", renderPosts);
     });
+    // 搜索框再单独绑一次 input（原代码保留）：renderPosts 是幂等的，只是多触发一次重渲染。
     $("postSearch").addEventListener("input", renderPosts);
+    // 公告表单提交：阻止刷新，走 saveAnnouncement()（按钮是 type=button，这里是防止在输入框里回车提交绕过按钮禁用）。
     $("annForm").addEventListener("submit", function (e) { e.preventDefault(); saveAnnouncement(); });
+    // 公告任一输入变化：置 annDirty、刷新字数计数与实时预览。
     $("annForm").addEventListener("input", function () {
       state.annDirty = true; updateAnnTextCount(); annPreview();
     });
+    // 「＋ 添加链接」：追加一个新的空链接行并聚焦其网址框，标脏并刷新预览。
     $("addAnnLinkBtn").addEventListener("click", function () {
       state.annDirty = true; createAnnLinkRow(null, true); annPreview();
     });
+    // 链接行的删除按钮用事件委托（行是动态生成的）：删掉整行；若删空就补一个空行保持可输入，否则把焦点移到相邻（被删位置或最后一行）的网址框；标脏并刷新预览。
     $("annLinkRows").addEventListener("click", function (e) {
       var del = e.target && e.target.closest ? e.target.closest(".owner-link-del") : null;
       if (!del) return;
@@ -758,24 +1131,32 @@
       }
       state.annDirty = true; annPreview();
     });
+    // 「换新 ID」：生成 ann-<时间36进制>-<4位随机>，只改只读输入 #aId 并置 annDirty（保存后才生效）；提示保存后访客会重新看到公告。
     $("newAnnIdBtn").addEventListener("click", function () {
       $("aId").value = "ann-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
       state.annDirty = true; msg($("annMsg"), "已生成新 ID；保存后，之前关闭过公告的访客会重新看到。", "owner-msg--ok");
     });
+    // 保存公告按钮与表单 submit 共用 saveAnnouncement（按钮 type=button 不会触发 submit，所以两处都要绑）。
     $("saveAnnBtn").addEventListener("click", saveAnnouncement);
+    // 「重置为已保存的内容」：重新读库并回填（showMsg=true 会提示），未保存修改被丢弃；线上数据不变。
     $("resetAnnBtn").addEventListener("click", function () { loadAnnouncement(true); });
+    // 确认对话框：确认按钮 resolve(true)，下一行取消按钮 resolve(false)。
     $("dialogOk").addEventListener("click", function () { closeConfirm(true); });
     $("dialogCancel").addEventListener("click", function () { closeConfirm(false); });
+    // 原生 dialog 按 Esc 会触发 cancel：阻止默认关闭并手动按「取消」收尾，确保待处理的 Promise 一定被兑现，不留下挂起的确认。
     if (dialog) dialog.addEventListener("cancel", function (e) { e.preventDefault(); closeConfirm(false); });
+    // 关闭、刷新或跳转页面前：文章或公告有未保存修改时触发浏览器的离开确认（returnValue 设为空串只是启用提示，提示文案由浏览器决定）。
     window.addEventListener("beforeunload", function (e) {
       if (state.dirty || state.annDirty) { e.preventDefault(); e.returnValue = ""; }
     });
   }
 
+  // 启动：先绑定事件（按钮立即可用，即使 Firebase 加载慢），再初始化 Firebase 登录状态。
   function boot() {
     bindEvents();
     initAuth();
   }
+  // DOM 还在解析就等 DOMContentLoaded，否则立即 boot；owner.js 本身带 defer，通常走立即 boot。
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
 })();

@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v7.5 质量修复：修复无人机满血转护盾 + 护盾抵挡 + 体系加成缓存（去 O(n²)）+ elemAt 缓存
+# 目标来自第一个参数或默认的旧手机端 game.html；这是接在 v7.4 卡池/体系之后的单文件历史补丁。
+# 先以 UTF-8 读入内存 s：通用字段替换只要求至少命中一次并全量替换，其余 sub 要求恰好一次，末尾才写回。
+# 补丁涉及每波经济资源（修复/护盾）和每帧性能缓存，失败时未落盘，改错则可能出现白盾或加成过期。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 hits = []
 def sub(old, new, tag):
+    # 替换内存 s 中唯一的旧片段 old 为 new，tag 是日志标签，无返回值。
+    # 命中数不是 1 即 exit(1)，防止护盾/HUD/缓存钩子错插或重复；成功只改内存，写回由文件末尾统一完成。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); hits.append(tag)
 
 # ① BUFFS 加护盾字段（两处）
+# 两处带 costCut/interest 的初始化都应加 shieldHP；直接 replace 全部命中，只要求至少一次，不验证恰好两次。
+# 如果漏了重置处，新局可能沿用上局护盾；如果连初始定义也没接上，下面读 BUFFS.shieldHP 就没有基础字段。
 old_b = "costCut:0, interest:0, regen:0, bossDmg:0, pierceAdd:0, slowAdd:0,"
 new_b = "costCut:0, interest:0, regen:0, bossDmg:0, pierceAdd:0, slowAdd:0, shieldHP:0,"
 c = s.count(old_b)
@@ -19,6 +26,8 @@ if c < 1: print('❌ BUFFS 字段未找到'); sys.exit(1)
 s = s.replace(old_b, new_b); hits.append('BUFFS 护盾字段 ×%d' % c)
 
 # ② 修复无人机：满血转护盾
+# 旧卡效果只允许 hp<MAXHP 时回血；新条件 regen>0 覆盖满血：未满回血+飘字，已满则把数值累计到 shieldHP。
+# 保留原回血上限夹紧，并在分支后 updateHud 更新护盾显示。每波只在开局 startWave 规则调用，不该改到每帧。
 sub("""  if (BUFFS.regen > 0 && hp < MAXHP){                          // v7.4 修复无人机
     hp = Math.min(MAXHP, hp + BUFFS.regen);
     addFloat(W / 2, H * 0.5, '修复 +' + BUFFS.regen, '#7cf5c0');
@@ -35,6 +44,8 @@ sub("""  if (BUFFS.regen > 0 && hp < MAXHP){                          // v7.4 �
   }""", '修复无人机满血转护盾')
 
 # ③ 敌人到基地：护盾先挡（支持自爆兵 2 点，可部分抵挡）
+# 在旧漏怪判定内部，先取 shieldHP 并最多吸收本次 baseDmg，更新剩余盾值，再把未抵消的伤害扣 hp。
+# 只有还有伤害才闪红/播受击音；若护盾全挡，仍移除越线敌人并刷新 HUD/判负。用 min 才能正确吸收自爆兵 2 点及残盾。
 sub("""    if (!tgt){
       var baseDmg = e.bomb ? 2 : 1;                // v5.5 自爆兵：突破防线扣 2 点基地血量
       hp -= baseDmg; flashHurt(); SFX.hurt();
@@ -58,6 +69,8 @@ sub("""    if (!tgt){
       if (hp <= 0){ gameOver(); return; }""", '护盾抵挡')
 
 # ④ HUD 显示护盾
+# 在 updateHud 开头找可选 shieldTxt，仅盾>0 显示，然后走原金币更新；四段分别改逻辑、血条 DOM、CSS 定位与卡牌说明，
+# 缺 DOM/CSS 不会引致报错（有 if），但玩家看不到盾值；修改提示文字属于原补丁范围，不是本轮修改。
 sub("""function updateHud(){
   document.getElementById('gold').textContent = gold;""",
 """function updateHud(){
@@ -71,6 +84,9 @@ sub("""  #hpbar{flex:1;height:12px;border-radius:6px;background:rgba(30,20,30,.8
 sub("desc:'每波开始回复 2 点基地血量'", "desc:'每波开始回 2 血（满血时转成等量护盾）'", '卡片描述')
 
 # ⑤ 性能：体系加成改缓存（原来每次开火都遍历全场塔 → O(塔数²)）
+# 用 sysCache{solo,group,ctrl,support} 与 refreshSysCache() 取代 sysBonus 每调用重算：遍历一次塔，按每塔 d.sys 累计等级，
+# 再套用 SYS_TIER 阈值存加成，sysBonus 纯读缓存。另把 refreshSysCache 挂在 recalcResonance 末尾，阵容变化后立即刷新；
+# 若漏挂，新建/升级/拆除后仍有旧加成；若直接改 towers 不重算，缓存也会过期——这是原补丁的依赖边界。
 sub("""function sysBonus(sys){
   var lv = sysLevel(sys), t = SYS_TIER[sys] || [], b = 0;
   for (var i = 0; i < t.length; i++) if (lv >= t[i].lv) b = t[i].bonus;
@@ -96,6 +112,9 @@ sub("function recalcResonance(){ for (var i = 0; i < towers.length; i++) towers[
     "function recalcResonance(){ for (var i = 0; i < towers.length; i++) towers[i].res = resonanceOf(towers[i]); refreshSysCache(); }", '刷新缓存钩子')
 
 # ⑥ 性能：elemAt 结果缓存（每帧几十次对象分配 → 缓存到 8×6=48 项）
+# 先按“元素#等级”生成 ck 并命中即返回旧对象，未命中才走原复制和逐字段加成；末尾将副本写入缓存。
+# 一级直接返回原 ELEMS 对象（无 n 的早退），缓存键未归一化，其他级别/未知键走不同结果；不要把返回对象拿来原地改属性，
+# 否则共享缓存会污染以后所有同等级塔。它并不让原攻速/金币等每塔可变状态进缓存。
 sub("""function elemAt(elem, lv){
   var d = ELEMS[elem]; if (!d) return null;
   var n = Math.max(0, (lv || 1) - 1);

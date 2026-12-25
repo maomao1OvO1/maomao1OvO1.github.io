@@ -56,17 +56,39 @@
    文件约 7000 行，建议用编辑器的「查找 / 跳转」直接定位到你要改的部分。
   ═══════════════════════════════════════════════════════════════════════════
 -->
+<!--
+  区块：多文件版源码骨架总说明（本文件 games/td/source/src/index.html）
+  · 这份文件现在是多文件版的源骨架：head 引入 4 个本地样式表，文档末尾按顺序引入 22 个本地 JS，
+    用浏览器直接打开本文件时逐个加载，改哪个源文件刷新就生效，不用构建。上方那一大段旧说明里的“单文件 /
+    约 7000 行 / 没有构建步骤”是拆分前的历史文字，按要求保留不改；请以本区块和 build.js 为准。
+  · 单文件产物是构建出的 games/td/source/game.html：src/build.js 会读本文件，把四个样式表内联进一个
+    style，把 22 条本地 JS 外链所在的区间替换成一个内联 script（外层再包一层函数），并注入版本号。
+    测试脚本、APK 和下载包吃的是那个产物。要改游戏就改 src/ 下源文件后重建，不要直接编辑 game.html。
+  · 本文件没有内联的实现用 style/script（只有 head 的站点配置外链与末尾的游戏模块外链）。
+    三个 ?v= 查询参数（site-config.js、responsive.css、site-system.css）都属站点缓存版本号，
+    不要顺手改数字。四个本地 CSS 与 22 个 JS 的先后顺序就是加载顺序，不能重排。
+  · build.js 依赖本文件的几处约定：整行出现的文档头/体结束标签、四条本地 CSS 外链的 href 子串、
+    文档头之后第一条 JS 外链、body 初始的 boot 类，以及 v__VERSION__ 版本占位符；改动前先读 build.js。
+-->
 <html lang="zh-CN">
 <head>
+<!-- 区块：文档头部（绑定站点配置脚本 /site-config.js?v=3：这是全站公共配置，不是游戏逻辑，先于样式加载；?v=3 是缓存版本号不动） -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#070a12">
 <title>共鸣之塔</title>
+  <!-- 区块：四个游戏本地样式表（按下列顺序加载，作用于本页全部 DOM id/class：布局见 01-base.css，小屏与矮屏媒体查询见 02-responsive.css，
+       首页美术与 640px 高压缩见 03-home.css，最后加载的紫色像素主题覆盖见 04-pixel.css）。
+       build.js 会按同样的顺序把这四个文件内联进一个 style，并剔除这里的四条 link；不要把 link 的 href 写法改成别的路径/引号，
+       也不要重排，否则构建过滤不到会重复引用或打乱层叠。四条 link 都没有 ?v= 缓存参数，发布时按站点流程处理，不要手加数字。 -->
   <link rel="stylesheet" href="css/01-base.css">
   <link rel="stylesheet" href="css/02-responsive.css">
   <link rel="stylesheet" href="css/03-home.css">
   <link rel="stylesheet" href="css/04-pixel.css">
+  <!-- 区块：站点公共资源与性能提示（preconnect / dns-prefetch 是给 gstatic、Firestore、ipwho.is 的提前建连提示，属于全站设施，不归游戏逻辑管）。
+       下面两条全站样式表按 /responsive.css?v=3（全站响应式补丁）→ /site-system.css?v=19（全站系统组件与返回主站按钮）的顺序加载；
+       build.js 会把这两条 link 和 description 元信息一起搬到游戏内联 style 之后，以保持与线上旧产物一致的层叠顺序，所以这里的位置看似在样式前、产物里其实在后，勿随意挪动或改版本数字。 -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
@@ -75,11 +97,19 @@
 <link rel="stylesheet" href="/site-system.css?v=19">
 <meta name="description" content="共鸣之塔 —— 毛毛的网站">
 </head>
+<!-- 区块：body 初始状态（class="boot"；04-pixel.css 的 body.boot 规则先把底层 #top/#waveInfo/#tutBar/#canvasWrap/#tip/#rotHint 设为 visibility:hidden，
+     主界面 #startOv 照常显示作遮罩；19-endless.js 的 renderHome() 渲染完首页战绩后移除 boot 类，底层才现身，避免冷启动闪出战斗界面或空战绩跳变） -->
 <body class="boot">
+<!-- 区块：全站返回首页入口（静态链接 /；.mm-back-home 与 .mm-back-long/.mm-back-short 的长/短文案由全站样式表控制，不在本案四个游戏 CSS 内，也不绑定游戏脚本） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- ================= 游戏主体（#wrap 是全屏 flex 竖排容器）================= -->
+<!-- 区块：游戏主体 #wrap（01-base.css 定义它的全屏竖排布局；02-responsive.css 调顶部 HUD；04-pixel.css 做像素主题覆盖；由 13-hud.js 的 updateHud() 每帧更新顶部数值） -->
 <div id="wrap">
   <!-- 顶部状态栏：金币 / 波次 / 当前地图 / 天气（可点开说明）· 技能按钮栏 · 倍速 · 暂停 · 基地血条（含护盾值）-->
+  <!-- 区块：顶部 HUD #top（绑定 01-base.css 的 #top/.stat/#hpbar/#hpfill、02-responsive.css 的 #top/.stat/#hpbar/#waveInfo/#lvName、04-pixel.css 的 #gold/#wave/#hpbar/#hpfill/#speedBtn 等覆盖）。
+       数据来源：13-hud.js 的 updateHud() 每帧写 #gold、#wave、#hpfill 的宽度、#shieldTxt 与 #wxBox；#lvName 由 20-book.js 的各模式流程写入当前模式/关卡名；
+       #skillBar 由技能栏渲染函数生成按钮；#speedBtn 的点击由 22-boot.js 绑定切换倍速，#pauseBtn 的点击绑定 pauseGame()。
+       这里各按钮的行内 style 给出初始外观与尺寸；04-pixel.css 的 !important 会在像素主题下覆盖其中一部分颜色、圆角与投影。 -->
   <div id="top">
     <div class="stat">💰 <b id="gold">150</b></div>
     <div class="stat">🌊 <b id="wave">1</b></div>
@@ -91,17 +121,29 @@
     <div id="hpbar"><div id="hpfill"></div><span id="shieldTxt" style="position:absolute;right:5px;top:-2px;font-size:11px;color:#8fe4ff;font-weight:700;text-shadow:0 0 6px rgba(120,200,255,.8);"></span></div>
   </div>
   <!-- v8.23 适配：竖屏提示（非阻塞，横屏时自动隐藏；地图是 16×10 横屏比例，窄屏下战场会被压扁）-->
+  <!-- 区块：竖屏提示条 #rotHint（内联样式让它默认 display:none；01-core.js 的 layout() 按视口尺寸设置 display：高大于宽即竖屏时显示，横屏隐藏；
+       19-endless.js 的 hideAll() 收起弹层时也会藏它；它不拦操作；04-pixel.css 在 body.boot 冷启动期间将它 visibility:hidden，等首页渲染完再放出） -->
   <div id="rotHint" style="display:none;flex:0 0 auto;padding:4px 10px;font-size:11px;color:#ffd76a;
     background:linear-gradient(180deg,rgba(44,34,12,.95),rgba(24,18,6,.9));border-bottom:1px solid rgba(255,200,110,.3);
     text-align:center;letter-spacing:.4px;">↻ 横屏体验更好：战场是 16:10 横屏比例，竖屏会被压扁</div>
   <!-- 波次情报条：显示下一波构成与天气预告（战斗中最常看的一行）-->
+  <!-- 区块：下一波情报条 #waveInfo（10-waves.js 的波次流程写入预告与天气；01-base.css 默认深蓝底，02-responsive.css 在矮屏压到 10.5px，04-pixel.css 改为青色语义信息带；
+       行内样式的 nowrap + overflow:hidden + text-overflow:ellipsis 让它保持单行并在过长时省略） -->
   <div id="waveInfo" style="flex:0 0 auto;padding:4px 10px;font-size:11px;color:#8fb4dc;background:linear-gradient(180deg,rgba(12,18,34,.93),rgba(9,13,24,.8));border-bottom:1px solid rgba(90,140,220,.18);letter-spacing:.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">下一波：--</div>
   <!-- TUTORIAL_PATCH_V1：新手教学任务条（在 #waveInfo 与 #canvasWrap 之间，属文档流 → 不遮挡战场；仅教学关显示）-->
+  <!-- 区块：教学任务条容器 #tutBar（旧 TUTORIAL_PATCH_V1 节点，位于文档流中不遮战场；当前 20-book.js 的 tutBarSync() 会把它收起（旧任务条已退役），
+       节点保留供旧流程与测试引用；04-pixel.css 在 boot 期间也会隐藏它） -->
   <div id="tutBar" data-compact="1" style="flex:0 0 auto;display:none;padding:5px 10px;font-size:11.5px;line-height:1.35;color:#ffd76a;background:linear-gradient(180deg,rgba(38,30,12,.95),rgba(20,15,6,.9));border-bottom:1px solid rgba(255,200,110,.32);letter-spacing:.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 8px rgba(255,190,80,.35);">任务 1/5</div>
   <!-- 战场容器：canvas 就是整个战场；#sideWin 是左侧常驻信息栏、#sel 是建塔/升级面板、#tip 是底部提示条 -->
+  <!-- 区块：战场容器 #canvasWrap（绑定 01-base.css 的 #canvasWrap/canvas/#sideWin/#sel/#tip；01-core.js 的 resize() 按容器尺寸与 DPR（上限 2）设置 canvas#cv 的像素缓冲，
+       12-draw.js 负责绘制；#sideWin/#sel/#tip 绝对定位在这个相对定位的容器内，#sel 的坐标由 14-input.js 的 placeMenu() 计算） -->
   <div id="canvasWrap">
+    <!-- 区块：战场画布 canvas#cv（Canvas 2D 画布，网格/路径/塔/敌人/特效全部由 12-draw.js 用脚本绘制，不是图片；显示尺寸由 01-base.css 的 canvas 100%/100% 跟随容器，像素缓冲尺寸由 01-core.js 设置） -->
     <canvas id="cv"></canvas>
     <!-- v8.18 左侧常驻信息栏（默认折叠；点图标展开）-->
+    <!-- 区块：左侧常驻信息栏 #sideWin（绑定 01-base.css 的 #sideWin/#swStrip/#swBody 与 04-pixel.css 的 #swWx/#swBuff/#swDeb/#swCard/#swSet 彩色边框）。
+         #swStrip 的点击由 22-boot.js 绑定；#swBody 的内容由 13-hud.js 的 updateSideBar()/swBodyHtml() 生成并写入；#sideWin 的 data-open="1" 时展开显示；
+         五个图标入口依次是 #swWx 天气、#swBuff 加成、#swDeb 减益、#swCard 本局强化卡、#swSet 已激活套装；默认 data-open="0" 折叠成窄图标带，不挡战场。 -->
     <div id="sideWin" data-open="0">
       <div id="swStrip">
         <div class="swChip" id="swWx" title="当前天气（点开看全部天气说明）">🌤</div>
@@ -113,12 +155,21 @@
       <div id="swBody"></div>
     </div>
     <!-- 建塔 / 升级面板（点击空格或已有塔时动态填充内容，位置由 placeMenu() 算）-->
+    <!-- 区块：建塔/升级面板 #sel（空容器；内容由 14-input.js 的 openBuild()/openTower() 读取 04-towers.js 的塔数据 ELEMS 动态生成，placeMenu() 写定位并显示；
+         样式在 01-base.css 的 #sel 一组与 02-responsive.css 的 #sel button/.sell/.refund，04-pixel.css 再统一成紫色像素按钮） -->
     <div id="sel"></div>
     <!-- 底部提示条：显示操作引导与 showTip() 弹出的一句话反馈 -->
+    <!-- 区块：底部提示条 #tip（初始文案是操作引导；13-hud.js 的 showTip() 临时改写它并在约 1.6 秒后淡出，hintBar() 控制显示；
+         01-base.css 将它绝对定位居中，02-responsive.css 在窄屏允许换行限宽，04-pixel.css 覆盖文字颜色） -->
     <div id="tip">点空地建塔 · 点塔升级/出售 · 相邻不同元素会共鸣</div>
   </div>
 </div>
 <!-- ===== 弹层：首页 startOv ===== 主标题、战绩统计、开始防御、选关/无尽/每日挑战/教学/图鉴/设置入口 -->
+<!-- 区块：首页弹层 #startOv（绑定 03-home.css 的 #startOv/.home-bg/.home-aura/.home-wrap/.home-logo/.logo/.home-stats/.home-hint/.btn-hero/.home-menu/.home-menu2/.home-foot/.home-support，以及 01-base.css 的 .ov 通用弹层与 04-pixel.css 的像素主题覆盖；04-pixel.css 规定 .home-bg 不能隐藏，它负责盖住底层 HUD）。
+     数据与交互：#homeVer 里的 v__VERSION__ 占位符由 src/build.js 注入 version.json 的版本号，点击由 22-boot.js 绑定 toggleVerInfo() 打开版本弹层；
+     #homeStats 战绩与 #homeHint 提示由 19-endless.js 的 renderHome() 写入；
+     #startBtn 开始防御、#levelsBtn 选关、#homeEndlessBtn 无尽、#homeDailyBtn 每日挑战、#tutBtn 教学、#bookBtn 图鉴、#setBtn1 设置、#helpBtn 玩法、#updCheckBtn 检查更新，点击都绑定在 22-boot.js；
+     #supportBtn 的点击经 openSupport() 打开线上支持页（对应仓库 games/td/support.html，独立页面、不在本文件里写脚本）。 -->
 <div class="ov" id="startOv">
   <div class="home-bg"></div>
   <div class="home-aura"></div>
@@ -151,6 +202,8 @@
   </div>
 </div>
 <!-- v8.23 版本信息面板：点主界面右上角的版本号打开，再点一下关上（方便别人反馈 bug 时报版本与环境）-->
+<!-- 区块：版本信息弹层 #verOv（绑定 13-hud.js 的 showVerInfo()/hideVerInfo()/toggleVerInfo()：showVerInfo() 把 verInfoRows() 的行数据写入 #verBody 并显示；22-boot.js 把 #homeVer、#verCloseBtn、#verCopyBtn 绑定到开关与复制；#verSub 是说明小字）。
+     显隐靠移除/添加 .hidden 类；样式用 01-base.css 的 .ov/.sub/.btn 与 04-pixel.css 的弹层像素化覆盖，02-responsive.css 在矮屏压字号。 -->
 <div class="ov hidden" id="verOv">
   <h1 style="font-size:24px">版本信息</h1>
   <div class="sub" id="verSub" style="font-size:12px">《共鸣之塔》· 反馈问题时把下面这些一起发出来</div>
@@ -159,6 +212,8 @@
   <button class="btn" id="verCloseBtn" style="margin-top:6px;padding:10px 32px;font-size:15px;background:rgba(40,60,100,.85)">关 闭</button>
 </div>
 <!-- ===== 弹层：玩法说明 helpOv ===== 静态长文（基本玩法、造价、索敌、八座塔、共鸣机制等）-->
+<!-- 区块：玩法说明弹层 #helpOv（内容是静态写在本文件的长文，不来自 JS 数据表；01-base.css 的 .el/.el b/.el i 负责排版，本容器里的 .el 用行内 max-width:520px 覆盖基础 330px；
+     #helpBtn 与 #helpBackBtn 由 22-boot.js 绑定：打开本层、返回首页并收起本层）。 -->
 <div class="ov hidden" id="helpOv">
   <h1>玩法说明</h1>
   <div class="sub">在路径两侧布置元素塔，阻止敌人抵达终点 · 基地 20 血</div>
@@ -222,6 +277,8 @@
   <button class="btn" id="helpBackBtn">返 回</button>
 </div>
 <!-- ===== 弹层：图鉴 bookOv ===== 分页浏览怪物/炮塔/共鸣/强化卡/体系/关卡/成就/天气，内容由 bookRender() 动态生成 -->
+<!-- 区块：图鉴弹层 #bookOv（绑定 20-book.js 的 bookShow()/bookHide()/bookRender()：八个页签 #bookTabMob 怪物、#bookTabTower 炮塔、#bookTabReso 共鸣、#bookTabBuff 强化卡、#bookTabSys 体系、#bookTabInfo 资料、#bookTabWx 天气、#bookTabAch 成就，页签切换与 #bookBackBtn 由 22-boot.js 绑定；#bookList 由 bookRender() 根据游戏数据表动态生成，#bookSub 显示当前页说明）。
+     04-pixel.css 的 .bookTab.on 给激活页签金色描边；各按钮初始的行内背景色会被 04-pixel.css 的紫色像素按钮规则覆盖。 -->
 <div class="ov hidden" id="bookOv">
   <h1>图鉴</h1>
   <div class="sub" id="bookSub">数据直接读取实战配置 · 新增怪物/炮塔会自动出现</div>
@@ -239,6 +296,7 @@
   <button class="btn" id="bookBackBtn" style="margin-top:10px;padding:11px 32px;font-size:15px;background:rgba(40,60,100,.85)">返回</button>
 </div>
 <!-- ===== 弹层：暂停 pauseOv ===== 显示当前进度信息，提供继续、设置、回首页等入口 -->
+<!-- 区块：暂停弹层 #pauseOv（绑定 20-book.js 的 pauseGame()/resumeGame()：暂停流程把当前模式与波次等写入 #pauseInfo 并显示本层；#resumeBtn 继续、#restartBtn 重开本关、#toLevelsBtn 返回选关、#endSaveBtn 保存并退出（行内默认隐藏，仅无尽模式流程显示它）、#setBtn2 打开设置；这些按钮的点击绑定在 22-boot.js）。 -->
 <div class="ov hidden" id="pauseOv">
   <h1>已暂停</h1>
   <div class="sub" id="pauseInfo">--</div>
@@ -249,6 +307,8 @@
   <button class="btn" id="setBtn2" style="margin-top:6px;padding:11px 32px;font-size:15px;background:rgba(40,60,100,.85)">⚙ 设置</button>
 </div>
 <!-- ===== 弹层：通关结算 clearOv ===== 显示星级、新纪录与本关统计，提供下一关/返回选关 -->
+<!-- 区块：通关结算弹层 #clearOv（20-book.js 的通关流程写 #clearStars 星级、#clearNewRec 新纪录提示、#clearInfo 本关统计并显示本层；#nextBtn 下一关、#toLevelsBtn2 返回选关由 22-boot.js 绑定；#clearSupport 也由 22-boot.js 绑定到 openSupport() 打开支持页）。
+     与下方 #tutDoneOv 独立：教学完成不走这个结算层。 -->
 <div class="ov hidden" id="clearOv">
   <h1>关卡完成</h1>
   <div id="clearStars" style="font-size:40px;line-height:1.15;letter-spacing:10px;color:#ffd76a;text-shadow:0 0 22px rgba(255,200,60,.8);">☆☆☆</div>
@@ -261,6 +321,7 @@
 </div>
 <!-- TUTORIAL_PATCH_V1：教学完成弹窗（独立于 #clearOv → 不触发选关/下一关流程，不写 prog.unlocked / best）-->
 <!-- ===== 弹层：教学完成 tutDoneOv ===== 独立于通关结算，不触发选关流程、不写正式进度 -->
+<!-- 区块：教学完成弹层 #tutDoneOv（独立于 #clearOv；20-book.js 的教学完成流程写 #tutDoneInfo；22-boot.js 绑定 #tutGoBtn 进入第 1 关、#tutAgainBtn 再练一次、#tutHomeBtn 返回首页；不写正式通关进度/解锁。样式同 .ov 通用规则 + 04-pixel.css 的弹层覆盖）。 -->
 <div class="ov hidden" id="tutDoneOv">
   <h1>🎓 教学完成</h1>
   <div class="sub" style="color:#ffd76a">建塔 → 共鸣 → 升级 → 强化 → 守家，你已经全部走通</div>
@@ -270,6 +331,9 @@
   <button class="btn" id="tutHomeBtn" style="margin-top:6px;padding:11px 32px;font-size:15px;background:rgba(40,60,100,.85)">🏠 返回首页</button>
 </div>
 <!-- ===== 弹层：强化卡 buffOv ===== 共用弹层：#buffList 由 showBuffChoices()/renderShop()/renderTalents()/showSkillHelp() 等按需填充 -->
+<!-- 区块：强化卡/商店/天赋共用弹层 #buffOv（#buffTitle 标题、#buffSub 副标题、#buffList 条目容器、#skipBuffBtn 跳过按钮，分别由调用方与 22-boot.js 处理）。
+     内容来源：05-cards.js 的 showBuffChoices() 显示每波后的强化三选一（卡池数据来自 05-cards.js 的 BUFF_POOL），04-towers.js 的 renderShop() 渲染商店、renderTalents() 渲染星核天赋、showSkillHelp() 复用本层显示技能说明；
+     这些函数用字符串拼出按钮/卡片后写进 #buffList。04-pixel.css 对 .ov 内动态生成的按钮/卡片也有覆盖，所以“弹层内统一像素风”包含这里。 -->
 <div class="ov hidden" id="buffOv">
   <h1 id="buffTitle">选择强化</h1>
   <div class="sub" id="buffSub">每通过一波就能强化一次 · 越选越强</div>
@@ -277,6 +341,8 @@
   <button id="skipBuffBtn" style="margin-top:10px;padding:12px 24px;border-radius:42px;border:1px solid rgba(255,200,110,.45);background:linear-gradient(180deg,rgba(84,62,26,.92),rgba(52,38,14,.92));color:#ffd76a;font-size:14px;letter-spacing:2px;font-weight:700;box-shadow:0 0 18px rgba(255,180,60,.22);">跳过 · 直接拿 150 金币</button>
 </div>
 <!-- ===== 弹层：选关 levelsOv ===== 可左右滑动的关卡节点地图（#lvList 由 showLevels() 动态生成）-->
+<!-- 区块：选关弹层 #levelsOv（20-book.js 的 showLevels() 根据 04-towers.js 的 LEVELS 关卡表与本地进度动态生成 #lvList 里的节点与入口；#lvMapWrap 是横向滚动容器；
+     #lvList 的间距由本行 gap:0 与 02-responsive.css 矮屏下的 gap:5px !important 控制；#lvBackBtn 由 22-boot.js 绑定 hideAll + 回首页）。动态生成的无尽/每日入口也在 #lvList 内。 -->
 <div class="ov hidden" id="levelsOv">
   <h1>选择关卡</h1>
   <div class="sub" style="font-size:11.5px">通关解锁下一张地图 · 每关波数与敌人配置都不同</div>
@@ -287,6 +353,7 @@
   <button class="btn" id="lvBackBtn" style="margin-top:6px;padding:11px 32px;font-size:15px;background:rgba(40,60,100,.85)">返回首页</button>
 </div>
 <!-- ===== 弹层：更新提示 updOv ===== 检查到新版本时弹出，展示版本说明并提供下载入口 -->
+<!-- 区块：更新提示弹层 #updOv（20-book.js 的 checkUpdate() 检查到新版本时写 #updTitle/#updSub/#updBody 并显示本层；22-boot.js 的 #updCheckBtn 触发检查、#updOkBtn 调 20-book.js 的 doUpdateDownload() 去下载、#updCancelBtn 取消并清待更新状态；版本比较数据来自检查结果，行内初始文案只是占位）。 -->
 <div class="ov hidden" id="updOv">
   <h1 id="updTitle" style="font-size:22px">发现新版本</h1>
   <div class="sub" id="updSub">要现在下载吗？</div>
@@ -295,6 +362,8 @@
   <button class="btn" id="updCancelBtn" style="margin-top:6px;padding:11px 36px;font-size:14px;background:rgba(40,60,100,.85)">✖ 取消</button>
 </div>
 <!-- ===== 弹层：关卡开幕提示 introOv ===== 开战前说明本关新敌人与新机制，点「开始战斗」才真正开打 -->
+<!-- 区块：关卡开幕提示弹层 #introOv（04-towers.js 与 20-book.js 的开局流程按当前模式把说明写进 #introTitle/#introSub/#introBody 并显示本层，属于阻塞提示；
+     #introBtn 由 22-boot.js 绑定：隐藏本层并真正开打；内容来自当前关卡/模式配置，本容器初始只有占位文案）。 -->
 <div class="ov hidden" id="introOv">
   <h1 id="introTitle" style="font-size:24px">第 1 关</h1>
   <div class="sub" id="introSub" style="font-size:12.5px">波数 / 初始金币</div>
@@ -302,6 +371,8 @@
   <button class="btn" id="introBtn" style="padding:12px 40px;font-size:16px;letter-spacing:2px;border-color:rgba(140,240,180,.6);background:linear-gradient(180deg,rgba(20,90,66,.95),rgba(12,54,40,.95));color:#c8ffe4;">⚔ 开始战斗</button>
 </div>
 <!-- ===== 弹层：失败结算 overOv ===== 展示坚持波次/击杀/建塔数，提供重开本关、再来一局、传承天赋入口 -->
+<!-- 区块：失败结算弹层 #overOv（20-book.js 的失败结算流程写 #ovWave 坚持波次、#ovKills 击杀、#ovTowers 建塔数、#ovBest 最高波次，并在满足条件时显示 #ovEndless（无尽最高波次行）与 #talentBtn（传承天赋，文案含星核数）；
+     #retryBtn 立刻重开本关与 #againBtn 再来一局由 22-boot.js 绑定，#talentBtn 也由它绑定到 openTalents()；#overSupport 是支持作者入口）。 -->
 <div class="ov hidden" id="overOv">
   <h1>防线失守</h1>
   <div class="sub">坚持到 <b id="ovWave" style="color:#ffd76a;font-size:20px">1</b> 波</div>
@@ -314,6 +385,8 @@
   <div class="sub support-line" id="overSupport">💛 打得不顺？作者写这个游戏熬了不少夜</div>
 </div>
 <!-- ===== 弹层：设置 setOv ===== 音效/音乐/画质/敌人美术/文字详略、清档、存档码导入导出 -->
+<!-- 区块：设置弹层 #setOv（设置读写与按钮同步在 15-settings.js：loadSettings()/saveSettings()/syncSetBtns()/showSet()/hideSet() 等；#setSfxBtn 音效、#setMusBtn 音乐、#setFxBtn 画质、#setArtBtn 敌人美术、#setBriefBtn 文字模式、#setClearBtn 清除进度、#setBackBtn 返回）。
+     存档分享区：由 #setExpBtn 生成存档码到 #saveCode 输入框，再由 #setImpBtn 导入、#setCopyBtn 复制、#setShareBtn 分享；这些按钮与上面的设置/清档按钮由 22-boot.js 绑定，具体编码/导入函数在 19-endless.js（saveEncode()/saveImport()/saveToClipboard()/saveShareText()）。#setMsg 显示操作反馈，设置保存在 localStorage 的 td_settings。样式为 .ov 通用弹层 + 04-pixel.css 的像素化覆盖。 -->
 <div class="ov hidden" id="setOv">
   <h1>设置</h1>
   <div class="sub">音效 / 画质 / 存档 · 随时可改</div>
@@ -337,6 +410,17 @@
   <div class="sub" id="setMsg" style="font-size:12px;color:#8ff0ff;min-height:18px">--</div>
   <button class="btn" id="setBackBtn" style="padding:11px 32px;font-size:15px;background:rgba(40,60,100,.85)">返回</button>
 </div>
+<!-- 区块：游戏逻辑脚本区（本区共 22 条本地外链 JS，全部从 js/ 目录加载、共享同一个全局作用域并按书写顺序执行；这里不含内联业务代码）。
+     加载顺序（不可重排；src/build.js 的 JS 数组按同一顺序把它们拼进单文件产物，并包进同一个函数作用域）：
+     01-core.js 严格模式/全局错误兜底/画布与 DPR 尺寸；02-map-grid.js 16×10 网格与坐标换算；03-utils.js 通用开关/发光封装/低画质；
+     04-towers.js 塔/关卡/主动技能/元素套装/成就数据表及帮助与商店；05-cards.js 强化卡卡池与三选一/禁卡；06-upgrades.js 每座塔的专属成长；
+     07-enemies.js 敌人数据与词缀；08-boss.js BOSS 技能与阶段；09-fire.js 索敌/开火/伤害/共鸣结算；10-waves.js 出兵调度/天气轮换/下一波情报；
+     11-fx.js 特效池（飘字/爆炸/弹道复用）；12-draw.js 全部 Canvas 绘制；13-hud.js HUD/提示/音效与合成 BGM/左侧信息栏/版本面板；
+     14-input.js 触屏交互/建塔与升级面板/placeMenu；15-settings.js 设置面板（音效/音乐/画质/清档）；16-loop.js 主循环 frame()；17-flow.js 开局与结算流程；
+     18-stars.js 三星评价；19-endless.js 无尽模式/中途存档/首页 renderHome() 与存档码；20-book.js 图鉴/选关地图/更新检查/帮助结算与教学等界面流程；
+     21-pixel.js 像素图标（向 DOM 插入 .pxi 图片）；22-boot.js 启动绑定与进入主循环。
+     依赖关系：后一个文件可以直接使用前面文件定义的全局变量与函数（例如 22-boot.js 调用 renderHome()、startLevel() 等），所以不能重排。
+     build.js 会把从第一条外链 script 标签到文档体结束前的区间替换成单个内联 script，并去掉每文件的首个块注释；若在本区上方新增带外链 script 开始标签字样的注释，会截断构建时的 body。 -->
 <script src="js/01-core.js"></script>
 <script src="js/02-map-grid.js"></script>
 <script src="js/03-utils.js"></script>

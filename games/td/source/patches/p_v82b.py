@@ -1,12 +1,20 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.2b 历史补丁：加入无尽转生天赋（到 50 波后每 10 波折 1 星核，按 TALENT_DEF 花费星核升级永久天赋）、
+# 结束界面显示并记录获得星核，教学/普通关开局应用已拥有天赋，启动读 td_talents；并补结束页天赋按钮和监听。
+# p 为启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 用 assert 要求 old 恰好 cnt 次，改内存全部成功后才写回。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 用 new 替换全局 s 中的 old，label 定位、cnt 是硬性次数，无返回值；断言失败尚未写回。
+    # 永久天赋/星核/开局乘区/结算奖励相互关联，命中的旧锚点必须精确，不能把奖励或成长加错到其它函数。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① 转生天赋系统
+# 在 rollAffix 定义后插入一整套待执行 JS：TALENT_DEF 四类、talents 当前等级与 td_talents 读档/存档、td_starcore 读写、
+# addStarcore 夹底到 0 并返回新值，starcore 读累计；applyTalents 只在开局加金币/血上限与 HP/BUFFS 乘区，不改敌方曲线。
+# renderTalents 动态列按钮并消费星核、升级本地缓存、保存后提示下局生效；openTalents 只显示 buffOv。均只存到目标页面的 localStorage。
 rep("function rollAffix(){ return AFFIX_POOL[Math.floor(Math.random() * AFFIX_POOL.length)]; }",
 """function rollAffix(){ return AFFIX_POOL[Math.floor(Math.random() * AFFIX_POOL.length)]; }
 
@@ -80,6 +88,8 @@ function openTalents(){
 }""", '转生天赋系统')
 
 # ② 结束界面：转生结算 + 天赋入口
+# 仅 endless 且 wave>=50 时 gained=floor(wave/10)，调用一次 addStarcore；结算文案追加星核，并显示/同步 talentBtn。
+# 这里没有清空已有星核，也没有写独立转生次数；改错条件会令普通关/低波也发永久奖励。
 rep("""  var ebEl = document.getElementById('ovEndless');
   if (ebEl){
     ebEl.style.display = endless ? 'block' : 'none';
@@ -103,6 +113,7 @@ rep("""  var ebEl = document.getElementById('ovEndless');
   }""", '结束界面转生结算')
 
 # ③ 结束界面加按钮
+# 在原 ovEndless 后插隐藏 talentBtn；再在 againBtn 监听后绑 openTalents，为新面板提供入口。缺一按钮或绑定会看不见/点不开。
 rep("""  <div class="sub" id="ovEndless" style="display:none;font-size:13px;color:#ffd76a;">♾ 无尽最高波次 0</div>""",
 """  <div class="sub" id="ovEndless" style="display:none;font-size:13px;color:#ffd76a;">♾ 无尽最高波次 0</div>
   <button class="btn" id="talentBtn" style="display:none;margin-top:6px;font-size:13px;">🌟 传承天赋（星核 0）</button>""", '结束界面按钮')
@@ -111,12 +122,15 @@ rep("  on('againBtn', function(){ showLevels(); });",
     "  on('againBtn', function(){ showLevels(); });\n  on('talentBtn', function(){ openTalents(); });   /* v8.2 转生天赋面板 */", '天赋按钮绑定')
 
 # ④ 开局应用天赋（教学关 + 普通关卡）
+# 两条路径各自在初始化金币/血量/BUFFS 后紧接 applyTalents；cnt 保持默认 1，要求两段旧初始化各出现一次。
+# 只影响开局基础值，不再次 save 天赋；若漏一条路径则教学或普通关有一边不享受永久成长。
 rep("  MAXHP = 20; hp = MAXHP; goldSet(TUTORIAL.gold); wave = 1; kills = 0; built = 0;",
     "  MAXHP = 20; hp = MAXHP; goldSet(TUTORIAL.gold); wave = 1; kills = 0; built = 0;\n  applyTalents();                                     /* v8.2 永久天赋开局生效 */", '教学关应用天赋')
 rep("  MAXHP = 20; hp = MAXHP; goldSet(LEVELS[i].gold); wave = 1; kills = 0; built = 0;",
     "  MAXHP = 20; hp = MAXHP; goldSet(LEVELS[i].gold); wave = 1; kills = 0; built = 0;\n  applyTalents();                                     /* v8.2 永久天赋开局生效 */", '关卡应用天赋')
 
 # ⑤ 启动时读取天赋存档
+# 在 prog 读档后调用 loadTalents，让首次渲染/开局前已有等级；只读 td_talents，不在这里改星核。
 rep("try { var pj = JSON.parse(localStorage.getItem('td_prog') || '{}'); if (pj && pj.unlocked) prog = pj; } catch (e) {}",
     "try { var pj = JSON.parse(localStorage.getItem('td_prog') || '{}'); if (pj && pj.unlocked) prog = pj; } catch (e) {}\nloadTalents();   /* v8.2 读取永久天赋 */", '启动读取天赋')
 io.open(p,'w',encoding='utf-8').write(s)

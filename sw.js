@@ -4,8 +4,44 @@
 // ⚠️ 重要：每次修改了 style.css / main.js 等核心文件，必须把 CACHE_NAME 版本号 +1（如 v25→v26），
 //    否则用户浏览器里旧缓存的资源不会被替换（这就是本站「改文件必须 bump 版本号」的由来）。
 
+/* ----------------------------------------------------------------------------
+   【这是什么】Service Worker（简称 SW）是浏览器在后台单独运行的一类脚本，
+   不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
+   保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
+   它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=114",
+   { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
+   注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
+   【主要流程】
+     1. install：打开名为 CACHE_NAME 的缓存仓库，把 CORE_ASSETS 里的核心文件全部预缓存，
+        成功后 skipWaiting()，新 SW 不等旧标签页关闭就能进入激活阶段。
+     2. activate：删除所有名字不是当前 CACHE_NAME 的缓存仓库，再 clients.claim() 接管已开页面。
+     3. fetch：同源 GET 分两类——页面导航“网络优先，1.2 秒等不到就先给缓存”；
+        静态资源“缓存优先，后台静默拉新（stale-while-revalidate）”。
+        POST 等非 GET、跨域请求、带 Range 的请求和 /music/ 路径直接放行给网络。
+   【?v= 与 CACHE_NAME 为什么必须一起递增】
+     - Cache Storage 的键是完整请求 URL（含 ?v= 查询参数）。本文件对静态资源先按 URL 命中缓存；
+       只改服务器文件而不改引用页的 ?v=，旧 URL 仍会先返回旧副本，用户要等后台更新或强刷才见新版。
+       所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
+     - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
+       activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
+     - 注册 URL 的 /sw.js?v=114 与 CACHE_NAME 末尾的 114 配套维护；CORE_ASSETS 里各资源的 ?v=
+       也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
+       最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
+   【修改注意点】本轮只增加注释，不修改 CACHE_NAME、?v=、清单条目、超时值或任何策略。
+     以后修改核心资源/策略时：同步改引用页 ?v=、CORE_ASSETS 条目版本和 CACHE_NAME；发布后要实际
+     回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
+     可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
+   ============================================================================ */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v114"。
+// 末尾 114 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=114 配套，改动时要成对递增。
 const CACHE_NAME = "maomao-v114";   /* 2026-12-25 公告弹窗（按 ID 记忆）+ 多链接/去限制，旧缓存作废 */
 
+// 预缓存（install 阶段就提前取回并存好）的核心资源清单。
+// 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
+// Cache 按完整 URL 区分条目，所以 /main.js?v=19 与 /main.js?v=20 是两个键。
+// cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
+// 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
     "/",
     "/index.html",
@@ -45,35 +81,57 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
 ];
 
 // 安装事件：预缓存核心文件（首次安装或 SW 更新时执行）
+// event 是 ExtendableEvent；waitUntil 让浏览器等待传入的 Promise 完成后再判定安装成功与否。
+// 下面的箭头函数都是事件/Promise 回调：参数见各自注释，返回值交给上一步 Promise 链。
 self.addEventListener("install", event => {
     event.waitUntil(
         caches.open(CACHE_NAME)            // 打开「当前版本」的缓存包
+        // ↑ 返回 Promise<Cache>：该名字的缓存仓库不存在就新建，存在就沿用。
         .then(cache => cache.addAll(CORE_ASSETS))  // 把核心文件全部拉进缓存
+        // ↑ 成功时返回 undefined；缺任一资源或网络失败则 reject，导致这次安装失败。
         .then(() => self.skipWaiting())    // 跳过等待：新 SW 立即成为「活跃 SW」（不等旧页面关闭）
+        // ↑ 立即跳过 waiting 阶段，不等旧页面全关；这样修复能更快生效，但也意味着新旧版本可能短暂共存，
+        //   所以资源版本必须整体同步，不能只改 CACHE_NAME 却让页面继续请求旧 ?v= 的缓存副本。
     );
 });
 
 // 激活事件：清理旧版本缓存（只保留当前 CACHE_NAME 的包，其余全删）
+// event 同样是 ExtendableEvent；waitUntil 让浏览器等清理旧仓库和接管页面都完成后再结束激活。
 self.addEventListener("activate", event => {
     event.waitUntil(
         caches.keys()                      // 列出所有缓存包名字（历史版本可能有好几个）
+        // ↑ 返回 Promise<string[]>：当前 SW 可访问的全部 Cache Storage 仓库名。
+        // 上面的 then 回调：参数 keys 是全部缓存仓库名的数组，返回 Promise.all(...) 的 Promise；整理列表本身无直接副作用。
         .then(keys => Promise.all(
             keys.filter(key => key !== CACHE_NAME)  // 只留当前版本
+            // ↑ 上面的 filter 回调：key 是仓库名，名字等于当前 CACHE_NAME 的保留，其余通过筛选。
             .map(key => caches.delete(key))        // 其余全部删除（释放空间）
+            // ↑ 上面的 map 回调：对每个旧仓库调用 caches.delete，得到一组 Promise，Promise.all 一起等待。
+            // 注意现状：筛选条件没有限定 "maomao-" 前缀，凡是同源同作用域下名字不等于 CACHE_NAME 的
+            // 缓存仓库都会被删；以后若在同一路径下放别的 Cache Storage 数据，要先改成只清自家旧版本。
         ))
         .then(() => self.clients.claim())  // 接管已打开页面（让页面立即受新 SW 控制）
+        // ↑ clients.claim() 让当前已打开、原本仍归旧 SW 或无 SW 控制的页面也改用这个新 SW；
+        //   它返回 Promise，成功后不必刷新就能受新策略控制，但页面已拿到的资源不会凭空重载。
     );
 });
 
 // fetch 事件：拦截所有同源 GET 请求，按类型分发缓存策略
+// event 是 FetchEvent：event.request 是本次 Request；只有调用 event.respondWith(...) 才会由本 SW
+// 提供响应，否则浏览器照常走网络。两个分支只能走一个，respondWith 后要 return，避免重复响应报错。
 self.addEventListener("fetch", event => {
     const req = event.request;
     if (req.method !== "GET") return;      // 只处理 GET（POST 等直接进网络）
+    // 不接管 POST 等写操作：既避免缓存/重放造成副作用，也让登录、留言、分数上报直接走网络。
 
+    // 把原始 URL 字符串解析成 URL 对象，方便读取 origin / pathname。
     const url = new URL(req.url);
     // 只处理本站资源，第三方 API（天气/计数器）直接走网络
+    // 站点来源是 SW 自身运行环境的 location.origin；跨域请求不读也不写缓存，原样交给浏览器。
     if (url.origin !== location.origin) return;
     // 音频与分段请求(Range)不进缓存，避免播放/拖动进度出问题
+    // Range 请求只要文件的一部分（HTTP 206），缓存半截响应会导致后续播放/拖动错乱；
+    // /music/ 路径下的媒体体积大、拖动频繁，整条路径直接绕过 SW，不读不写缓存。
     if (req.headers.has("Range") || /\/music\//.test(url.pathname)) return;
 
     // 页面（导航请求）：网络优先 + 1.2 秒超时兜底缓存（2026-09-14 改）
@@ -82,37 +140,59 @@ self.addEventListener("fetch", event => {
     //     · 网速正常 → 直接拿到最新页面（改完刷新即见）
     //     · 网络很慢/断了 → 1.2 秒后先给缓存把页面显示出来，后台继续拉最新并写回缓存
     if (req.mode === "navigate") {
+        // 只有浏览器加载 HTML 文档（地址栏跳转、刷新、点链接）时 mode 才是 navigate；
+        // 普通 fetch/XHR、图片、脚本属于下面的静态资源分支。caches.match 返回命中的 Response 或 undefined。
         event.respondWith(
             caches.match(req).then(cached => {
+                // fetched 是“向网络取这一页并按需写回缓存”的 Promise，后面无论快慢都会继续执行。
                 const fetched = fetch(req).then(res => {
                     if (res && res.status === 200) {
+                        // 只缓存成功的 200；res.clone() 复制一份，因为响应体只能被消费一次：
+                        // 原响应给页面，副本放进缓存；404/500 不写入，避免把错误页当正常页固化。
                         const copy = res.clone();
                         caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
                     }
                     return res;
                 }).catch(() => cached || caches.match("/index.html")); // 离线兜底
+                // ↑ catch 只在网络请求抛错（如断网、DNS 失败）时运行：优先回退同页旧缓存，再退首页缓存。
+                //   注意服务器正常返回的 404/500 不算抛错，会原样返回，不会触发这里的回退。
                 if (!cached) return fetched;                // 首次访问没缓存，只能等网络
+                // ↑ 没有任何同页缓存时直接等网络，不参与下面的 1.2 秒竞速；fetch 的 catch 里还可能兜底首页。
                 return Promise.race([
                     fetched,                                // 网速快 → 用最新
                     new Promise(resolve => setTimeout(() => resolve(cached), 1200)) // 慢 → 先给缓存
                 ]);
+                // ↑ Promise.race 取最先落定的结果：网络 1.2 秒内成功就用最新的（并会触发写回缓存）；
+                //   超过 1.2 秒或网络挂起，就先返回旧缓存让用户看到内容。1200ms 是折中阈值，不是取消网络：
+                //   fetched 仍在后台继续，拿回 200 后照常更新 CACHE_NAME，下次导航即可看到新版。
+                //   计时 Promise 的两个箭头回调（executor 的 resolve 与 setTimeout 回调）到点用旧缓存落定结果；
+                //   计时器无需手动清除，即使网络先赢，到点时 resolve 的值也会被 race 忽略。
             })
         );
+        // 导航分支已经调用过 respondWith，必须 return，不能继续落入下面的静态资源分支再响应一次。
         return;
     }
 
     // 静态资源：缓存优先，后台静默更新（stale-while-revalidate）
     // 结果：用户秒开后拿到缓存版 → 后台拉新 → 下次就是新版
+    // 这里处理导航以外的全部同源 GET（脚本、样式、图片、普通数据请求等，已排除 Range 与 /music/）。
     event.respondWith(
         caches.match(req).then(cached => {
+            // cached 是命中的旧响应或 undefined；fetched 是后台向网络取新版的 Promise。
             const fetched = fetch(req).then(res => {
                 if (res && res.status === 200) {
+                    // 同样只有 200 才覆盖写入；先 clone 再存缓存，原响应返回给本次请求。
                     const copy = res.clone();
                     caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
                 }
                 return res;
             }).catch(() => cached);        // 离线时回退缓存
+            // ↑ 网络失败（断网等）时用旧缓存兜底；如果连旧缓存都没有，就是 undefined，本次加载只能失败。
             return cached || fetched;      // 有缓存先给缓存，同时后台拉新
+            // ↑ 有缓存就立刻返回它，同时上面的 fetched 没有被取消，仍会在后台执行“拉新→写回缓存”→
+            //   所以用户第一次看到可能是旧副本，下一次请求同一 URL 才拿新版。这也是为什么只改文件不够：
+            //   引用页的 ?v= 递增会换一个新的缓存 URL，避免先命中旧键；CACHE_NAME 递增则清空整套旧仓库。
+            //   cached 为空时返回 fetched，必须等网络返回；没有缓存且离线时请求会 reject。
         })
     );
 });

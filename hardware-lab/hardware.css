@@ -26,8 +26,34 @@
         CSS 选择器 + .dark-mode/.hardware-dark 类触发。
 ========================================================================= */
 
+/* 区块：模块索引、主题与响应式约定（补充）
+   阅读顺序：通用入口 → 主题按钮 #hardware-theme-toggle → 返回按钮 .hardware-back
+   → 深色基础配色（body.dark-mode）→ 旧类名兼容（body.hardware-dark）
+   → 紫调统一覆盖层 → 通用测试控件。每个“区块：”标志对应下方一组规则。
+   · 引用范围：当前是 tests/ 下的子测试页通过 ../hardware.css?v=2 引入；大厅入口
+     hardware-lab/index.html 并不加载本文件，它走主站的 site-system.css / site-pages.css。
+     文件头旧说明把入口也算进来，维护时请以各页实际 <link> 为准；增删规则前先查引用页。
+   · 亮暗主题：本文件不定义也不读取 --mm-* 设计 token（那些由根目录 site-system.css 提供），
+     亮色外观来自各页内联样式，本文件只补共享按钮和暗色覆盖；深色靠 body 上的 .dark-mode
+     （旧名 .hardware-dark 仅有灰调层，没有后面的紫调覆盖）。两个类不是 token 开关。
+   · 层叠与兼容：!important 只提高优先级；若页面后来也用 !important 写同优先级规则，
+     后写者仍会赢，所以各页末尾的“黑调覆盖层”可能改写本文件的颜色。backdrop-filter
+     的两个前缀写法分别是标准属性与旧 WebKit（Safari）兼容属性，不是重复配色。
+   · 响应式：本文件没有 @media 断点，也没有固定宽度的卡片；子页主要靠自身 width:90%
+     / max-width 与根目录 responsive.css 适配窄屏。这里的固定定位按钮保持 20px 边距、
+     45px 主题圆钮和 16px 返回文字，改尺寸前要同时检查小屏与主站 .mm-back-home 的位置。
+     动效只有返回按钮 0.2s 过渡和按下缩放；本文件没有 prefers-reduced-motion 减弱动效分支，
+     需要减弱动效时由引用页/全站样式另行处理，不要误以为加上本文件就已覆盖。
+   · 历史遗留：#hardware-theme-toggle、.controller、.key、.stick、.trigger、
+     .hardware-test-box/.hardware-test-button 与旧 .hardware-dark 在现有页面中未必都有
+     对应节点或脚本；保留这些规则是兼容旧测试页，不代表现在一定渲染了该按钮或手柄。
+     本文件不负责点击切换主题，也没有业务逻辑。改样式只动注释外的声明，不调版本号。 */
+
+/* 区块：通用入口（本文件没有通用 .card 或普通 button 的亮色基样式，只给后文主题/返回两个按钮自带亮色外观；
+   各页卡片与普通按钮的亮色基础在各页内联 <style>，本文件主要补共享按钮与暗色覆盖。） */
 /* ===== 硬件测试通用 ===== */
 
+/* 区块：主题切换按钮外观（#hardware-theme-toggle，fixed 固定定位；只画圆形按钮，不绑定事件） */
 /* ===== 主题切换按钮 ===== */
 /* #hardware-theme-toggle：固定在页面左上角的圆形小按钮。点击它由各页 JS
    切换 body 上的 .dark-mode 类，从而触发下方整套暗色样式。这里只给外观。 */
@@ -55,6 +81,7 @@
 }
 
 
+/* 区块：返回硬件大厅按钮（.hardware-back，fixed 固定在右上角；点击跳转 ../index.html 由各页 onclick/链接负责） */
 /* ===== 返回硬件大厅 ===== */
 /* .hardware-back：固定在页面右上角的「返回」按钮，跳到上级硬件大厅
    (../index.html)。由于各测试页可能自带一些会干扰它的样式（例如某些页面
@@ -97,6 +124,7 @@
 }
 
 
+/* 区块：深色模式基础配色（body.dark-mode；灰调第一层，供各测试页的卡片、按钮、输入框换底色） */
 /* ================================================= */
 /*                    深色模式                       */
 /* ================================================= */
@@ -170,6 +198,7 @@ body.dark-mode .hardware-back{
 }
 
 
+/* 区块：旧深色类名兼容（body.hardware-dark；只复制灰调基础层，不包含后文的紫调统一覆盖） */
 /* ================================================= */
 /*                 兼容旧 hardware-dark              */
 /* ================================================= */
@@ -228,6 +257,10 @@ body.hardware-dark .hardware-back{
     box-shadow:none !important;
 }
 
+/* 区块：紫调统一覆盖（只针对 body.dark-mode，写在灰调层与旧类兼容层之后，靠后写改写最终颜色）
+   本层同时处理通用测试控件：.test-list button、.hardware-test-button、.hardware-test-box。
+   注意下面两处“}body.dark-mode …{”是原有压缩写法，前一条规则与后一条选择器在同一物理行；
+   加注释只能在整行之前或之后，不要拆行，也不要误删前一条规则的闭合花括号。 */
 /* ============================================================
    深色模式 · 紫调统一覆盖层（与主站 UI #7C5CBF 体系一致）
    覆盖前面的灰调(121212/1e1e1e/333)，统一为紫色系。
@@ -281,6 +314,8 @@ body.dark-mode button:not(.hardware-back):not(#hardware-theme-toggle){
     border-color:#444444 !important;
 }
 
+/* 区块：表单输入框在紫调深色下的配色（只覆盖 input；其他表单控件由各页自己的覆盖层补齐，
+   这里不声明 select/textarea，别把本文件当成全量表单主题）。 */
 body.dark-mode input{
     background:#1e1e1e !important;
     color:#eeeeee !important;
@@ -290,6 +325,8 @@ body.dark-mode input{
     color:#eeeeee !important;
     border-color:#333333 !important;
 }
+/* 区块：通用测试控件在紫调深色下的最后一层（.hardware-test-button 与 .hardware-test-box；
+   使用半透明深色玻璃面 + #333333 边框，前者对齐普通输入/按钮的实底，后者保持卡片层次）。 */
 /* 各测试页通用的「测试盒子」与「测试按钮」：深灰底 + 浅字 + 深色边框 */
 body.dark-mode .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
     background: rgba(30, 30, 42, .72) !important;

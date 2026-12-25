@@ -27,9 +27,39 @@
        · board[i][j]：0 = 空，1 = 黑棋，2 = 白棋。（i 为行、j 为列，棋盘 15×15）
        · 统计按模式分开保存到 localStorage（键：gomoku_stats_v2）。
      ============================================================ -->
+<!-- ============================================================
+     区块：文件头补充｜加载关系、DOM 约定、数据流与维护须知
+
+     【入口与外部依赖】
+       · 从 index.html、games.html 的「五子棋」卡片链接进入本页；无构建步骤，浏览器直接打开。
+       · 共享脚本：/site-config.js?v=3（站点配置）；/gate.js?v=6（访问校验，生成物，源文件为 device-check.js + anti-bot.js，不手改）；
+         report.js?v=4（提供全局 reportScore 成绩上报）；proAI.js（仅提供全局 proAIMove）；/site-shell.js?v=17（全站外壳，defer）。
+       · 样式：../bg.css?v=8（全站柔光背景）、/responsive.css?v=3（手机/平板/桌面适配补丁）、/site-system.css?v=19（全站外壳）；
+         下方内联样式只负责本页私有布局、棋盘与深色覆盖。
+
+     【DOM 约定（脚本操作的 id / class）】
+       · #mode 当前模式提示、#info 回合/思考提示、#stats 当前模式胜场；
+       · #board 棋盘容器（脚本生成 15×15=225 个 .cell，格子内插入 .piece.black-piece / .white-piece）；
+       · #board-wrapper 仅做毛玻璃底与间距；按钮用内联 onclick 调全局函数 setMode / toggleAIFirst / restart / resetStats。
+
+     【数据流】
+       · localStorage["gomoku_stats_v2"] ⇄ loadStats / saveStats → updateStatsDisplay() 写 #stats。
+       · board[i][j]（0空/1黑/2白）→ update() 按 .cell 出现顺序生成棋子；play() 落子 → checkWin() 判胜；
+         recordWin() 记本地胜场；仅黑棋(玩家)获胜时 addScore() 汇总黑胜场交给 reportScore("gomoku", wins)。
+       · uploadScore() 是当前没有任何调用点的遗留 POST 函数，见其注释；真正生效的是 reportScore 这条异步上报链路。
+
+     【修改注意】
+       · 只补注释时不要重排/格式化；黑=1、白=2 是主程序约定（普通 AI 执白=2）；外部 proAI.js 内部颜色约定与此相反，
+         它第一版只是一步评分式 AI，本页在 proAIMove 未定义时降级为普通 aiMove()。
+       · AI 搜索很吃 CPU，aiTimeout=10000ms 是思考上限；局面评估/搜索未找到落点时 aiMove 有兜底评分，不要删。
+       · 改到被引用的资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME；本页不缓存棋局，刷新即重开。
+     ============================================================ -->
 <html lang="zh-CN">
 
 <head>
+<!-- 区块：页头与共享资源 —— /site-config.js（站点配置）；/gate.js?v=6（访问校验，生成物不手改）；icon.png 站点图标；
+     viewport 支持移动端；description/theme-color 供搜索与浏览器地址栏；下方 bg.css（全站柔光背景）、responsive.css（响应式补丁）、
+     site-system.css（全站外壳）都与内联样式叠加。gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch 是成绩上报域名的连接预热。 -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
@@ -43,7 +73,12 @@
 <title>五子棋小游戏</title>
 
 <style>
+/* 区块总览：本页内联 CSS 分为「页面基础、返回入口、棋盘与格子、棋子、按钮、深色模式、统计条」；
+   全站通用背景/响应式/外壳样式在外链 bg.css、responsive.css、site-system.css，不写在这里。 */
 
+/* 区块：页面基础 —— body
+   让整页内容水平居中、沿用 Arial 字体；user-select:none 防止连点棋盘时选中文字。
+   棋盘宽度在下方 #board 用 min(360px, calc(100vw - 60px)) 随窄屏收缩，body 默认 8px 外边距已算进这 60px。 */
 /* ===== 全局页面样式 ===== */
 
 body {
@@ -60,6 +95,8 @@ body {
 
 }
 
+/* 区块：返回入口 —— .back-home
+   固定右上角、z-index:10 盖在背景层之上；这是本页旧的圆角文字按钮（左上角的 .mm-back-home 是全站共用返回入口，由 site-system.css 控制）。 */
 /* ===== 返回小游戏按钮 ===== */
 
 .back-home {
@@ -86,6 +123,9 @@ body {
 
 }
 
+/* 区块：棋盘容器 —— #board-wrapper
+   inline-block 贴合棋盘宽度并居中；15px 内边距 + 圆角 + 浅色半透明底做木盘衬底。
+   backdrop-filter 同时写 -webkit- 前缀兼容 Safari；阴影让棋盘与整站柔光背景分层。 */
 /* ===== 棋盘容器 ===== */
 /* ------------------------------------------------------------------
    【2026-10-14 手机端适配】溢出原因：棋盘写死 360px，外层 #board-wrapper 又是
@@ -119,6 +159,12 @@ body {
 
 }
 
+/* 区块：棋盘网格 —— #board / background-image
+   #board 是 15×15 的 CSS Grid（列/行各 15 条 1fr 轨道）；棋盘线不是 DOM 边框，而是两层 repeating-linear-gradient：
+   竖线 to right + 横线 to bottom，每 24px 重复 1px 实线（#5a3d2b）。background-size:100% 100% 指定渐变绘制的背景框铺满 #board，
+   既有说明认为背景图会随棋盘宽度等比缩放、线距仍与 1fr 网格对齐；但按 CSS 渐变规范，repeating-linear-gradient 的 24px 色标
+   固定在绘制坐标系内、不会因窄屏而缩放，窄于 360px 时网格格距（宽度的 1/15）与 24px 线距可能对不上（未在本任务实测，
+   仅记录不改样式；2026-10-14 的适配说明见上方原注释）。 */
 #board {
 
     /* 桌面 360px（15 格 × 24px 线距）；窄屏用 min() 跟着视口收，
@@ -181,6 +227,9 @@ body {
 
 }
 
+/* 区块：格子与点击热区 —— .cell
+   每格占满一个 1fr 单元、position:relative 作为棋子定位父级；flex 居中让 80% 大小的棋子落在格心。
+   cursor:pointer 提示可点；点击事件由 createBoard() 用 cell.onclick 绑定到 play(i,j)。box-sizing:border-box 保证边框不撑破等分网格。 */
 .cell {
 
     width: 100%;
@@ -203,6 +252,9 @@ body {
 
 }
 
+/* 区块：棋子外观 —— .piece / .black-piece / .white-piece
+   .piece 是 update() 按 board 值动态插入的圆形子，宽高 80% 留出格子边线；pointer-events:none 让点击穿透到父格 .cell，
+   否则点在棋子上时收不到格子 onclick。黑/白用径向渐变（高光在左上 35%）模拟立体感，box-shadow 做投影。 */
 /* 棋子 */
 
 .piece {
@@ -231,6 +283,9 @@ body {
 
 }
 
+/* 区块：通用按钮 —— button
+   作用于本页所有 button（模式/先手/重置/重开）：胶囊圆角、无边框、16px 字、10px 20px 内边距、cursor:pointer。
+   重置统计按钮另带内联 style 改成浅红警示色与较小尺寸（内联优先于本规则）。深色模式下按钮有覆盖配色（见下）。 */
 /* 通用按钮样式：圆角胶囊外观，并与背景色做区分 */
 button {
 
@@ -248,6 +303,9 @@ button {
 
 }
 
+/* 区块：深色主题覆盖 —— body.dark-mode / .dark-mode button
+   由页首内联脚本按 localStorage["theme"] === "dark" 给 body 加 .dark-mode 后生效；
+   这是页面级手动深色覆盖（只改页面背景/文字与按钮），不等同于系统 prefers-color-scheme 自动暗色。 */
 /* ===== 深色模式 ===== */
 
 body.dark-mode{
@@ -266,6 +324,9 @@ body.dark-mode{
 
 }
 
+/* 区块：统计条 —— #stats
+   脚本 updateStatsDisplay() 用 innerHTML 写入「当前模式：⚫黑胜 N | ⚪白胜 M」，背景透明以融入全站背景。
+   width:100% + box-sizing:border-box + clear:both 让它在窄屏不撑出横向滚动；字号 18px 为可读性手调。 */
 /* ===== 统计显示（背景透明） ===== */
 
 #stats{
@@ -304,12 +365,18 @@ body.dark-mode{
 </head>
 
 <body>
+<!-- 区块：全站返回入口 —— a.mm-back-home：由 site-system.css 控制外观与长短文案；与下方旧 .back-home 返回小游戏按钮并存。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：成绩上报依赖 —— games/report.js 提供全局 reportScore(game, score)：先写入 localStorage 待传队列，再尽力上传 Firestore，失败自动补传。
+     本页的 addScore() 只在黑棋（玩家）获胜时调用它；分数要经过 report.js 的 GAME_LIMITS["gomoku"] 白名单与范围校验（0~1000000 的整数）。 -->
 <script src="report.js?v=4"></script>
 
+<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键，等于 "dark" 时给 body 加 .dark-mode；放在内容前以免先亮后暗闪烁。 -->
 <script>
 
+// 初始化：读的是全站约定的 localStorage 键 "theme"，用严格等于比较值 "dark"；该键由全站主题切换器写入。
+// 本段只给 body 加一次 .dark-mode 类，不写存储；localStorage 被禁用时访问可能抛错（与其它页面的主题读取写法相同，未改）。
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") === "dark"){
@@ -320,6 +387,7 @@ if(localStorage.getItem("theme") === "dark"){
 
 </script>
 
+<!-- 区块：页面标题与返回入口 —— .back-home 链到 ../games.html（小游戏列表）；h1 标题纯展示；#mode、#info 是后续脚本要写的提示节点。 -->
 <a href="../games.html" class="back-home">
 
 🎮 返回小游戏
@@ -330,6 +398,8 @@ if(localStorage.getItem("theme") === "dark"){
 
 <p id="mode">当前模式：双人</p>
 
+<!-- 区块：模式选择控件 —— 四个按钮用内联 onclick 调全局函数：setMode("player"|"ai"|"pro") 与 toggleAIFirst(this)；
+     #mode 显示当前模式，操作结果由脚本写入。 -->
 <!-- 模式选择按钮 -->
 
 <button onclick="setMode('player')">双人模式</button>
@@ -340,12 +410,15 @@ if(localStorage.getItem("theme") === "dark"){
 
 <button onclick="toggleAIFirst(this)">AI先手：关闭</button>
 
+<!-- 回合提示区 #info —— play()/restart()/AI 调度处在这里写「轮到黑棋/白棋」「🤖 普通AI思考中...」等；初始文案为黑棋先手。 -->
 <p id="info">黑棋先手</p>
 
+<!-- 区块：成绩统计 —— #stats 显示当前模式的黑/白胜场（updateStatsDisplay 写 innerHTML），数据来自 localStorage["gomoku_stats_v2"]。 -->
 <!-- 统计显示区域 -->
 
 <div id="stats"></div>
 
+<!-- 区块：重置统计 —— 内联样式把按钮做成浅红底红字警示色；onclick="resetStats()" 先 confirm 确认，再把三种模式的胜场全部清零并刷新 #stats。 -->
 <!-- 重置统计按钮 -->
 
 <button onclick="resetStats()" style="background:#ffcccb;color:#a00;width:auto;height:auto;padding:8px 16px;font-size:14px;">
@@ -354,30 +427,51 @@ if(localStorage.getItem("theme") === "dark"){
 
 </button>
 
+<!-- 区块：棋盘 —— #board-wrapper 只负责毛玻璃衬底与留白；#board 是 15×15 的 CSS Grid，单元格与点击事件由 createBoard() 生成，
+     每个 .cell 的点击调 play(i,j)，update() 按 board 数组往格子内插入 .piece 棋子；空棋盘是脚本生成，不是静态 HTML。 -->
 <div id="board-wrapper">
 
     <div id="board"></div>
 
 </div>
 
+<!-- 区块：重新开始 —— onclick="restart()" 重建空棋盘、重置回合与结束标记，保留累计战绩并刷新 #stats；若开着 AI先手则重新安排 AI 先行。 -->
 <button onclick="restart()">重新开始</button>
 
+<!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()（按它自己的文件头说明，第一版是一步评分式 AI，搜索未完全接入）；
+     本页若发现 proAIMove 未定义会降级调用普通 aiMove()。注意：proAI.js 内部把 1 当玩家(白)、2 当 AI(黑)，
+     与本页主程序 1=黑、2=白 的约定相反，读两处代码时不要混淆（既有实现的不一致，只记录不改外部文件）。 -->
 <script src="proAI.js"></script>
 
+<!-- 区块：五子棋主逻辑脚本 —— 统计存档 / 棋盘与落子 / AI 搜索与评估 / 胜负判定与成绩上报；全部函数为全局，供内联 onclick 与 AI 调用。 -->
 <script>
 
+/* 区块：五子棋主脚本总览
+   全局状态：board（15×15，0空/1黑/2白）、turn（1黑/2白）、mode（player 双人 / ai 普通AI / pro 职业AI）、
+   aiFirst（AI 是否执黑先手）、gameEnd（本局是否已结束）、aiStartTime/aiTimeout（普通AI搜索计时）。
+   数据流：play() 落子 → update() 重绘 → checkWin() 判胜 → recordWin() 更新本地统计 → 黑胜时 addScore() → reportScore()。
+   副作用：写 DOM（#board/.cell、#mode、#info、#stats）、localStorage["gomoku_stats_v2"]、alert/confirm 弹窗、必要时网络上报。
+   脚本在 body 末尾执行，此时 #board 等节点已存在；AI 走子靠 setTimeout 延时 500ms 触发。 */
 // ============================================================
 
 // 五子棋完整逻辑（背景网格 + 按模式独立统计）
 
 // ============================================================
 
+/* 区块：统计与本地存档 —— 键 gomoku_stats_v2；数据形如 { player:{blackWins,whiteWins}, ai:{…}, pro:{…} } */
 // ----- 统计功能（按模式独立）-----
 
+// 存储键：v2 表示“按模式分桶”的统计结构；改键名会让旧战绩读不到，勿随意重命名。
+// 数值是累计胜场（不是分数），可以一直增长；每次重置统计会覆盖为三种模式的 0。
 const STATS_KEY = 'gomoku_stats_v2';
 
 // 默认统计模板：双人 / 普通AI / 职业AI 三种模式各自的胜负场。
 // 用作首次启动或存档缺失时的初始值，保证统计对象结构始终一致。
+/**
+ * 构造三种模式（player/ai/pro）的默认零胜场统计模板。
+ * @param 无；@returns {object} 全新的 {player, ai, pro} 对象，每桶含 blackWins/whiteWins 两个 0。
+ * 无副作用；每次调用都新建对象，避免多个调用方共享同一引用而被意外修改。
+ */
 function defaultStats() {
 
     return {
@@ -394,6 +488,11 @@ function defaultStats() {
 
 // 从 localStorage 读取统计：若存档存在则 JSON 解析，并逐模式补齐缺失字段
 // （防止老版本存档缺字段导致后续崩溃）；解析失败或不存在则回退默认值。
+/**
+ * 从 localStorage["gomoku_stats_v2"] 读取统计，并逐模式兼容补齐缺失字段。
+ * @param 无；@returns {object} 结构同 defaultStats() 的对象；无存档或 JSON 损坏时返回默认值。
+ * 副作用：只读 localStorage，不写回。try/catch 兜住 JSON.parse 失败与异常结构（如存档是 null），避免旧/坏存档让页面崩。
+ */
 function loadStats() {
 
     let data = localStorage.getItem(STATS_KEY);
@@ -431,6 +530,11 @@ function loadStats() {
 }
 
 // 把统计对象 JSON 序列化写回 localStorage，持久化胜场数据。
+/**
+ * 把完整统计对象以 JSON 写回 localStorage["gomoku_stats_v2"]。
+ * @param {object} stats 统计对象（结构同 defaultStats）；@returns 无（undefined）。
+ * 副作用：写 localStorage；存储被禁用或配额满时 setItem 会抛错，本函数与调用方都未捕获（既有实现）。
+ */
 function saveStats(stats) {
 
     localStorage.setItem(STATS_KEY, JSON.stringify(stats));
@@ -439,6 +543,11 @@ function saveStats(stats) {
 
 // 刷新统计显示：只展示"当前模式"下黑白双方的胜场，填入 #stats 区域。
 // 若该模式暂无记录，则用 0 兜底。
+/**
+ * 刷新统计显示：按当前模式取黑白胜场，用 innerHTML 写一行到 #stats。
+ * @param 无；@returns 无。副作用：读 localStorage、重写 #stats 的 innerHTML（只拼自产数字与固定文案）。
+ * 缺桶或字段缺失用 0 兜底；modeName 把内部键映射成中文显示名（双人/普通AI/职业AI）。
+ */
 function updateStatsDisplay() {
 
     let stats = loadStats();
@@ -456,6 +565,10 @@ function updateStatsDisplay() {
 }
 
 // 重置统计：先弹窗确认，确认后把统计清零为默认值并刷新界面。
+/**
+ * 重置所有模式的胜场统计（先 confirm 确认，再保存默认值、刷新界面并 alert 提示）。
+ * @param 无；@returns 无（点取消则什么也不做）。副作用：confirm/alert 阻塞弹窗、写 localStorage、重绘 #stats；一经确认不可撤销。
+ */
 function resetStats() {
 
     if (confirm('确定重置五子棋所有模式的胜场统计吗？')) {
@@ -471,6 +584,11 @@ function resetStats() {
 }
 
 // 记录一次胜场：按"当前模式 + 获胜颜色(1黑/2白)"累加对应计数，保存并刷新。
+/**
+ * 记一次胜场：按当前模式给获胜颜色对应的计数加 1。
+ * @param {number} color 获胜方颜色（1=黑加 blackWins，2=白加 whiteWins；其它值不累加但仍会保存并刷新）。
+ * @returns 无。副作用：读/写 localStorage["gomoku_stats_v2"] 并重绘 #stats；不弹窗、不直接发网络请求。
+ */
 function recordWin(color) {
 
     let stats = loadStats();
@@ -489,6 +607,7 @@ function recordWin(color) {
 
 }
 
+/* 区块：棋局状态与远程上报 —— board/turn/mode/aiFirst/gameEnd 与 AI 计时变量供下方所有函数共享 */
 // ----- 游戏数据 -----
 
 // 15×15 的二维棋盘数组，board[行i][列j]：0=空、1=黑、2=白。
@@ -514,6 +633,14 @@ let aiTimeout = 10000;
 
 // 向远程服务器上报"本局有玩家获胜"（POST）。
 // 只发送游戏名和玩家名（无棋盘、分数等隐私信息），用于记录参与/获胜事件。
+/**
+ * 遗留的远程事件上报函数：向 https://maomao-server.onrender.com/win POST 一条 JSON。
+ * @param {number} color 获胜方颜色（1黑/2白）——函数体内并未使用该参数。
+ * @returns 无（没有 return/await，fetch 的 Promise 没有返回也没有 catch）。
+ * 副作用：网络请求 POST，Content-Type: application/json，body 只有 name（localStorage["playerName"]，缺省 "游客"）与 game:"五子棋"；
+ * 不检查响应；网络失败只会产生未处理的 Promise rejection。当前文件内没有任何地方调用 uploadScore()（只在文件头旧注释里提到），
+ * 真正生效的上报是黑胜时的 addScore() → reportScore()。原样保留，不改行为。
+ */
 function uploadScore(color){
 
     fetch("https://maomao-server.onrender.com/win",{
@@ -536,12 +663,18 @@ function uploadScore(color){
 
 }
 
+/* 区块：棋盘生成与重绘 —— #board / .cell / .piece 的 DOM 与 board 数组按“行优先”一一对应 */
 // ===== 创建棋盘 =====
 
 // 初始化棋盘数据并为每个交点生成一个 .cell 格子：
 // - 二维数组 board 全部置 0（空）
 // - 用 dataset 记录行列坐标，并绑定点击事件 play(i,j)
 // - 棋盘一共 15×15 个格子
+/**
+ * 初始化棋盘数据并生成 225 个可点击的 .cell 元素。
+ * @param 无；@returns 无。副作用：把全局 board 重置为 15 行全 0；清空 #board 的 innerHTML 再逐个 append .cell。
+ * 每个格子用 dataset.x=行、dataset.y=列记录坐标，但落子实际由闭包捕获的 i,j 决定；格子顺序=行优先，update() 依赖这个顺序。
+ */
 function createBoard(){
 
     board = [];
@@ -566,6 +699,7 @@ function createBoard(){
 
             cell.dataset.y = j;
 
+// 点击回调（闭包捕获当前轮次的 i 行、j 列）：调用 play(i,j) 尝试落子；是否允许落子由 play() 统一判断。
             cell.onclick = function(){ play(i, j); };
 
             box.appendChild(cell);
@@ -576,6 +710,7 @@ function createBoard(){
 
 }
 
+/* 区块：落子主流程 —— play()：合法性检查 → 写入 board → 判胜/记分/上报 → 换手 → 安排 AI */
 // ===== 下棋 =====
 
 // 一次完整的落子流程：
@@ -583,6 +718,14 @@ function createBoard(){
 // 2) 在 board 写入当前执子方并调用 update() 刷新画面
 // 3) checkWin 判胜：胜利则记录胜场、玩家黑棋另加积分、弹出提示并终局
 // 4) 否则切换执子方并更新提示；若轮到 AI（普通/职业），延时触发 AI 走子
+/**
+ * 一次落子尝试的完整流程（人类点击与 AI 走子都走这里）。
+ * @param {number} x 行下标 0~14；@param {number} y 列下标 0~14；@returns 无。
+ * 副作用：改 board/turn/gameEnd，写 #info；胜利时 recordWin()、黑胜再 addScore()、alert 弹窗；
+ * 轮到 AI 时用 setTimeout 延时 500ms 调 aiMove() 或 proAIMove()。关键分支：已结束或该格有子直接 return；
+ * 判胜后立即 return，不再切回合；只有黑棋(玩家,1)获胜才上报积分。注意：AI 思考的 500ms 内 gameEnd 仍为 false 且没有禁点标记，
+ * 人类此时仍可点击落子（既有实现，未改动）。
+ */
 function play(x, y){
 
     if(gameEnd) return;
@@ -644,11 +787,16 @@ function play(x, y){
 
 }
 
+/* 区块：画面同步 —— update() 按 .cell 顺序重绘棋子；board 数组是唯一数据源 */
 // ===== 刷新棋盘 =====
 
 // 根据二维数组 board 的状态重绘整盘：
 // 遍历 15×15 个格子，清空后按值插入对应棋子（1黑 / 2白）的 DOM 元素。
 // 格子按创建顺序与数组遍历顺序一一对应，所以用累计下标 idx 定位即可。
+/**
+ * 根据 board 重绘整盘：按 .cell 的出现顺序逐个清空 innerHTML，值为 1 插入 .piece.black-piece，值为 2 插入 .piece.white-piece。
+ * @param 无；@returns 无。副作用：批量写 225 个 .cell 的 DOM；只读 board，不修改棋局数据。
+ */
 function update(){
 
     let cells = document.querySelectorAll(".cell");
@@ -689,9 +837,15 @@ function update(){
 
 }
 
+/* 区块：模式控制与重开 —— toggleAIFirst() 翻转先手开关、setMode() 切模式、restart() 清盘并安排 AI 先行 */
 // ===== 切换AI先手 =====
 
 // 翻转 aiFirst 布尔值，刷新按钮文案，并重新开一局让新设置立即生效。
+/**
+ * 翻转“AI先手”开关并重开本局。
+ * @param {HTMLButtonElement} btn 被点击的按钮（用于改文案）；@returns 无。
+ * 副作用：改全局 aiFirst、写 btn.innerHTML（“AI先手：开启/关闭”），再 restart()（保留累计胜场）。
+ */
 function toggleAIFirst(btn){
 
     aiFirst = !aiFirst;
@@ -706,6 +860,11 @@ function toggleAIFirst(btn){
 
 // 切换游戏模式（player/ai/pro）：更新模式提示文案并重新开局。
 // 切换后 aiFirst 相关逻辑照常生效（AI 模式且开启先手时由 AI 先行）。
+/**
+ * 切换游戏模式并重开本局。
+ * @param {string} m "player" 双人 / "ai" 普通AI / "pro" 职业AI；其它值按双人提示处理。@returns 无。
+ * 副作用：改全局 mode、写 #mode 的 innerHTML，再 restart()；不校验 m，调用方只传三个内联按钮里的常量。
+ */
 function setMode(m){
 
     mode = m;
@@ -726,6 +885,12 @@ function setMode(m){
 
 // 重置本局：执子方回到黑棋、解除结束标记、重建棋盘、重绘并刷新统计。
 // 若开启了"AI先手"且当前为 AI 模式，则轮到白棋并由 AI 先行。
+/**
+ * 开新局：回合回到黑棋、清除 gameEnd、重建空棋盘并刷新显示与统计。
+ * @param 无；@returns 无。副作用：改 turn/gameEnd/board 与 #board、#info、#stats；若 aiFirst 且为 AI 模式，
+ * 把 turn 设为 2（白）并在 500ms 后调用 aiMove() 或 proAIMove()（未定义时退回 aiMove）。
+ * 没有取消之前已排队的思考定时器：在 500ms 内重开，旧的 aiMove 仍可能执行一次（既有实现）。
+ */
 function restart(){
 
     turn = 1;
@@ -762,6 +927,8 @@ function restart(){
 
 }
 
+/* 区块：普通AI 决策 —— 威胁优先 + Minimax(Alpha-Beta) + 启发式评分；AI 固定执白（2），人类/对手执黑（1）
+   搜索全程用 aiStartTime 与 aiTimeout(10000ms) 限时；评估函数会临时改 board，再在原位恢复。 */
 // ============================================================
 
 // 以下为 AI 函数（Minimax 搜索 + 评估等）
@@ -772,6 +939,13 @@ function restart(){
 // 遍历每个候选空位，假设 AI 落在该点后调用 minimax(深度=5) 递归评估，
 // 取得分最高的位置；若开局且候选只有 1 个，直接落天元 (7,7)。
 // 搜索全程记录 aiStartTime，超时则提前返回当前最优，避免卡死。
+/**
+ * 用 Minimax + Alpha-Beta 遍历候选落点，找白棋(2)当前的最佳一步。
+ * @param 无（读 board/aiStartTime/aiTimeout）；@returns {number[]|null} 最优 [行,列]；超时且还没评估完任何候选时返回 null。
+ * 副作用：重置 aiStartTime=Date.now()；每次试探把 board[i][j] 临时设为 2、调用 minimax(5,false,-999999,999999) 后还原为 0。
+ * 关键点：空盘且候选只有天元时直接返回 [7,7]；每格前检查 Date.now()-aiStartTime > aiTimeout 就立即返回当前 bestMove；
+ * bestMove 初始为 null，若一超时就返回或没有 nearChess 候选则为 null，由调用方 aiMove 退回兜底评分。
+ */
 function searchBestMove(){
 
     aiStartTime = Date.now();
@@ -824,6 +998,11 @@ function searchBestMove(){
 
 // 收集"值得考虑"的候选落点：所有空格中，只有周围 8 格内有棋子的才参与搜索，
 // 大幅缩小 Minimax 分支；若棋盘为空（无任何候选）则返回天元 [7,7]。
+/**
+ * 收集所有“邻近已有棋子”的空位（nearChess），用于缩小 Minimax 的分支。
+ * @param 无；@returns {number[][]} 候选坐标数组 [[行,列], …]；棋盘全空时返回 [[7,7]]（天元）作为先手建议。
+ * 无副作用（只读 board）。空盘兜底和 searchBestMove 的天元直返条件互相配合。
+ */
 function getCandidateMoves(){
 
     let moves=[];
@@ -854,6 +1033,15 @@ function getCandidateMoves(){
 // - alpha 记录"已确认的最大可选值"，beta 记录"已确认的最小可选值"；
 //   当 beta<=alpha 时说明后面分支已被父节点掐掉（剪枝），直接 break，
 //   用大量减少的搜索换取相同最优解，是 AI 能在 10 秒内下完的关键。
+/**
+ * Minimax 递归 + Alpha-Beta 剪枝（白方最大化、黑方最小化）。
+ * @param {number} depth 还能往下模拟的层数（到 0 直接估分，不再展开）；
+ * @param {boolean} isAI 当前层是否 AI 层（true=白取最大，false=黑取最小）；
+ * @param {number} alpha AI 方目前能保证的下界；@param {number} beta 黑方目前能保证的上界。
+ * @returns {number} 该子树根节点的估值（越大对 AI 越有利）。
+ * 副作用：在 board 上试探落子（白 2/黑 1），递归返回后立即恢复为 0；读全局 aiStartTime/aiTimeout。
+ * 超时在任意一层直接 evaluateBoard()；不做“已五连”的终局截断，靠启发式分值体现；beta <= alpha 时剪掉余下兄弟分支。
+ */
 function minimax(depth,isAI,alpha,beta){
 
     if(Date.now()-aiStartTime > aiTimeout) return evaluateBoard();
@@ -902,6 +1090,10 @@ function minimax(depth,isAI,alpha,beta){
 
 // 整个棋盘的启发式评分：AI(白棋，2)的每个点得分累加为"净优势"，
 // 对手(黑棋，1)扣分；得分越高对 AI 越有利。它是 Minimax 的叶子评估函数。
+/**
+ * 全盘叶子评估：每个白子加 evaluatePoint(i,j,2)，每个黑子减 evaluatePoint(i,j,1)，累加为白方视角净分。
+ * @param 无；@returns {number} 净分（越大对 AI 越有利）；无持久副作用（evaluatePoint 内部临时落子后会恢复）。
+ */
 function evaluateBoard(){
 
     let score=0;
@@ -924,6 +1116,12 @@ function evaluateBoard(){
 
 // 查找 AI 能"一击制胜"的落点：试探在每个空位放白子，若该点评估 ≥10000（即成五），
 // 直接采纳；这是一个强力的"先赢再说"策略，优先级很高。
+/**
+ * 搜索令白棋“单点评估 ≥10000”的空位（优先级很高的威胁点）。
+ * @param 无；@returns {number[]|null} 最后一个命中的 [行,列]（循环不 break，后命中会覆盖前一个）；都没有则 null。
+ * 副作用：仅在 board 上试探落白子(2)、算 evaluatePoint(i,j,2) 后立即还原。阈值 10000 不只代表成五（成五是 1000000）：
+ * 按 evaluatePoint 的分值表，活三（恰 3 连且两端空）也正好得 10000。
+ */
 function findThreatSearch(){
 
     let best=null;
@@ -960,6 +1158,14 @@ function findThreatSearch(){
 // ⑤ findThreatMove(1)          对方其它一般威胁
 // ⑥ searchBestMove()           Minimax+剪枝全局计算
 // ⑦ 兜底：对候选点做"进攻+防守"加权评分（含随机扰动）取最高
+/**
+ * 普通AI（执白=2）的决策总入口，由 setTimeout(aiMove, 500) 安排调用。
+ * @param 无；@returns 无。副作用：通过 play() 真正落子（进而改棋盘/DOM/战绩）；不直接返回值。
+ * 优先级（命中即 return）：① findBestMove(2) 自己一步成五；② findThreatSearch() 评估≥10000；③ findBestMove(1) 封堵黑方成五；
+ * ④ findDoubleThreatMove(1) 抢黑方双活三点；⑤ findThreatMove(1) 抢一般威胁；⑥ searchBestMove() Minimax 全局搜索；
+ * ⑦ 兜底：候选点按 attack + defense×1.5 + search×0.3 + Math.random()×5 加权取最高。gameEnd 为真时立即返回。
+ * Math.random()*5 用来打破同分僵局；相同局面不保证总选同一点。
+ */
 function aiMove(){
 
     if(gameEnd)return;
@@ -1033,6 +1239,10 @@ function aiMove(){
 
 // 判断 (x,y) 周围 8 个邻格内是否已有棋子。
 // 五子棋的有效落点几乎总在已有棋子附近，用它过滤出"值得搜索"的候选点。
+/**
+ * 判断 (x,y) 的 3×3 邻域（含自己）内是否已有棋子。
+ * @param {number} x 行；@param {number} y 列；@returns {boolean} 邻域有子为 true；无副作用（只读 board）；调用方保证坐标在 0~14 内。
+ */
 function nearChess(x,y){
 
     for(let i=-1;i<=1;i++){
@@ -1053,6 +1263,11 @@ function nearChess(x,y){
 
 // 计算在 (x,y) 处放 p 色棋子后，四个方向中能连成的最长同色子数。
 // dirs 分别为横、竖、主对角、副对角四个方向；对每个方向用 countLine 向两端累计。
+/**
+ * 计算 (x,y) 处现有棋形在横/竖/两条对角线四个方向上最长的同色连续子数。
+ * @param {number} x 行；@param {number} y 列；@param {number} p 颜色（1黑/2白）；@returns {number} 四个方向中的最大连子数。
+ * 无副作用（只读 board）。注意本函数不临时落子：countLine 从相邻格起算，中心固定算 1 个。
+ */
 function maxLine(x,y,p){
 
     let dirs=[[1,0],[0,1],[1,1],[1,-1]];
@@ -1085,6 +1300,13 @@ function maxLine(x,y,p){
 //   count=3 一端开放    → 眠三            1000
 //   count=2 两端开放    → 活二             500
 // 注意：打分时先把该位置临时写为 player，结束后立刻还原，不改动真实棋盘。
+/**
+ * 启发式打点：假设在 (x,y) 放 player 色棋，统计四个方向的连子数与开放端数，再按下表累加威胁分。
+ * @param {number} x 行；@param {number} y 列；@param {number} player 评估颜色（1黑/2白）；@returns {number} 四方向量化分之和（越大越强）。
+ * 副作用：先把 board[x][y] 临时设为 player，结束前恢复为旧值 old（试探不会残留）。
+ * 分值表：≥5 连 1000000；4 连双活端 500000、单端 100000；3 连双活端 10000、单端 1000；2 连双活端 500；其余不额外加分。
+ * 局限：只看连续子与两端空位，不识别跳三/组合形；是速度与棋力的折中，分数不直接等于胜负。
+ */
 function evaluatePoint(x,y,player){
 
     let score=0, old=board[x][y];
@@ -1140,6 +1362,13 @@ function evaluatePoint(x,y,player){
 // 2) 在 (x,y) 附近 5×5 范围逐个试探"黑棋(对手)落点"，记录对手最狠的得分 worst。
 // 3) 返回 自身价值 evaluatePoint(x,y,2) - worst：
 //    自己得分越高、对手被限制得越死，最终值越大，越值得下。
+/**
+ * 对候选点 (x,y) 做快速“局部对抗”估值：假设白在此落子，再看黑方在 5×5 邻域内最有威胁的回应。
+ * @param {number} x 行；@param {number} y 列（应为空位）；@returns {number} 若白能立即成五返回 999999；否则返回 evaluatePoint(x,y,2) - worst。
+ * 副作用：先置 board[x][y]=2；对邻域每个空格试探落黑子(1)，算 evaluatePoint(i,j,1)（若成五把 score 改 999999）后立即置回 0；
+ * 最后把 board[x][y] 置回 0。注意：worst 初值 999999 且用 score<worst 取最小值，而黑成五的 999999 不会被当成更小值——
+ * 这与“记录对手最狠得分”的本意不完全吻合，属既有近似算法（本次只加注释，不改行为）。
+ */
 function minimaxScore(x,y){
 
     board[x][y]=2;
@@ -1180,6 +1409,11 @@ function minimaxScore(x,y){
 // 找一个能让给定玩家"一步成五"的位置：遍历所有空位，临时放入 player 色子，
 // 用 checkWin 判断是否立即获胜，命中则返回该坐标；找不到返回 null。
 // aiMove 用它既做"自己能赢"的进攻，也做"对方能赢则封堵"的防守。
+/**
+ * 查找能让 player 色“一步成五”的空位（用于 AI 自己取胜或封堵对手）。
+ * @param {number} player 颜色（1黑/2白）；@returns {number[]|null} 第一个可立即获胜的 [行,列]，找不到返回 null。
+ * 副作用：对每个空格临时放 player 子、checkWin(i,j,player) 后立即还原为 0。空盘时必返回 null。
+ */
 function findBestMove(player){
 
     for(let i=0;i<15;i++){
@@ -1208,6 +1442,12 @@ function findBestMove(player){
 
 // 判断 (x,y) 落 player 色后是否形成"活三"：刚好连成 3 子且两端都开放。
 // 活三是极强的威胁——下一手可冲成"活四"（必成五）。先在棋盘试探再还原。
+/**
+ * 判断在 (x,y) 落 player 色后，是否在某个方向形成“恰好 3 连且两端为空”的活三。
+ * @param {number} x 行；@param {number} y 列；@param {number} player 颜色；@returns {boolean} 任一方向满足即 true。
+ * 副作用：先把 board[x][y] 临时设为 player，结束前恢复为旧值 old。只看连续三子，不识别跳三（如 XX_X）。
+ * 注意调用方式：findThreatMove 先把它还原成 0 再调用本函数，所以本函数会自己在该点重新放入 player 来判定。
+ */
 function isOpenThree(x,y,player){
 
     let old=board[x][y];
@@ -1252,6 +1492,11 @@ function isOpenThree(x,y,player){
 
 // 找"双三"落点：某点落子后若同时形成两个活三（countOpenThree≥2），
 // 对手无法同时堵住两处，等于必杀。用于提前识别/抢占这种致命威胁。
+/**
+ * 查找让 player 色落下后同时在 ≥2 个方向形成活三的空位（“双三”致命威胁）。
+ * @param {number} player 颜色；@returns {number[]|null} 第一个满足的 [行,列]，找不到为 null。
+ * 副作用：临时落子、用 countOpenThree 统计后立即还原为 0。aiMove 传 player=1 找黑方双三点并抢占以破坏威胁，属启发式而非完整必胜搜索。
+ */
 function findDoubleThreatMove(player){
 
     for(let i=0;i<15;i++){
@@ -1280,6 +1525,11 @@ function findDoubleThreatMove(player){
 
 // 统计在某点落 player 色后，能在几个方向上同时形成"活三"（最多 4 个方向）。
 // findDoubleThreatMove 用的就是它：≥2 即为双三威胁。
+/**
+ * 统计在 (x,y) 落 player 色后，有几个方向各自形成两端都空的恰好 3 连。
+ * @param {number} x 行；@param {number} y 列；@param {number} player 颜色；@returns {number} 方向计数 0~4。
+ * 副作用：先临时把 board[x][y] 设为 player，结束恢复旧值 old；四个方向为横、竖、主对角、副对角。
+ */
 function countOpenThree(x,y,player){
 
     let count=0, old=board[x][y];
@@ -1322,6 +1572,11 @@ function countOpenThree(x,y,player){
 
 // 找一般的"威胁/活三"落点：某点落 player 色后，若能连成 4 子及以上（count≥4）
 // 或形成活三（isOpenThree），即为有价值的威胁点，返回之；找不到返回 null。
+/**
+ * 查找让 player 色形成 4 连及以上（maxLine≥4）或活三（isOpenThree）的第一个空位。
+ * @param {number} player 颜色；@returns {number[]|null} [行,列] 或 null；副作用：在每个空格试探落子后立即还原为 0。
+ * 返回按行优先遇到的第一个威胁点，不是在所有威胁中选最优。
+ */
 function findThreatMove(player){
 
     for(let i=0;i<15;i++){
@@ -1348,11 +1603,18 @@ function findThreatMove(player){
 
 }
 
+/* 区块：成绩上报 —— addScore() 汇总黑棋胜场交给外部 reportScore()；它才是胜利路径实际调用的函数 */
 // 获胜后向外部计分服务上报玩家(执黑)的累计黑棋胜场：
 // 把所有模式的 blackWins 求和，再调用 reportScore("gomoku", wins)，
 // 把"游戏名 + 总黑胜场"交给 report.js 里封装的真正上报逻辑。
 // 胜利后发送积分到服务器
 // 胜利后发送积分到服务器
+/**
+ * 黑棋（玩家）获胜后上报累计黑棋胜场。
+ * @param 无；@returns 无。副作用：读本地统计，把 player/ai/pro 三种模式的 blackWins 求和，再调用外部 reportScore("gomoku", wins)。
+ * reportScore 来自 games/report.js：先写本地待传队列，再尽力上传 Firestore（失败补传）；本函数不直接发 fetch。
+ * play() 在 checkWin 判胜后先 recordWin(turn) 再调用本函数，所以此时黑胜场至少已加 1。
+ */
 function addScore(){
 
     // 上报玩家(执黑)累计胜场
@@ -1363,11 +1625,17 @@ function addScore(){
 
 }
 
+/* 区块：胜负判定与连子计数 —— checkWin / countLine（判胜、AI 试探、威胁评估共用的底层函数） */
 // 胜负判定核心：判断落子 (x,y) 的玩家 p 是否连成五子。
 // 四个方向用 dirs 表达（横/竖/主对角/副对角），每个方向向"正、反"两端各数一次：
 //   正方向 = (d[0],d[1])，反方向 = (-d[0],-d[1])。
 // count 初始为 1（当前子），两端相加，若某方向 ≥5 即返回 true；四方向都不满足则未胜。
 // 五子棋不处理"长连/禁手"，只判定"成五及以上"。
+/**
+ * 判断“假设 p 色棋子落在 (x,y)”是否连成五子及以上（只判 ≥5，不处理长连/禁手）。
+ * @param {number} x 行；@param {number} y 列；@param {number} p 颜色（1黑/2白）；@returns {boolean} 四方向中任一方向总数 ≥5 为 true。
+ * 无副作用（只读 board）。中心点固定先记 1，并不检查 board[x][y] 本身的值；因此调用方需先真正落子或临时写入该点。
+ */
 function checkWin(x,y,p){
 
     let dirs=[[1,0],[0,1],[1,1],[1,-1]];
@@ -1391,6 +1659,11 @@ function checkWin(x,y,p){
 // 从 (x,y) 出发，沿 (dx,dy) 单方向统计连续同色子 p 的个数（不含起点）。
 // 先走一步，只要仍在棋盘内且同色就一直前进；这是 checkWin / maxLine /
 // evaluatePoint 等所有"连子统计"复用的基础函数。
+/**
+ * 从 (x,y) 的下一格开始，沿 (dx,dy) 方向统计连续同色棋子数量（不含起点）。
+ * @param {number} x 起点行；@param {number} y 起点列；@param {number} dx 行方向步长（-1/0/1）；@param {number} dy 列方向步长；
+ * @param {number} p 颜色（1黑/2白）；@returns {number} 连续 p 色棋子的个数；无副作用（只读 board），碰边界或其它颜色即停。
+ */
 function countLine(x,y,dx,dy,p){
 
     let count=0;
@@ -1407,6 +1680,7 @@ function countLine(x,y,dx,dy,p){
 
 }
 
+/* 区块：启动初始化 —— 脚本位于 body 末尾，#board 已存在：建盘 → 重绘 → 显示统计 → 写初始提示 */
 // ===== 启动游戏 =====
 
 // 页面加载完成后的初始化顺序：建棋盘 → 按空棋盘重绘 → 刷新模式统计 → 设初始提示。
@@ -1420,6 +1694,7 @@ document.getElementById("info").innerHTML = "黑棋先手";
 
 </script>
 
+<!-- 区块：全站外壳脚本 —— /site-shell.js 提供全站通用外壳行为；defer 表示解析完 HTML 后再执行、不阻塞前面的内容渲染。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

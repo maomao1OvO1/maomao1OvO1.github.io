@@ -3,14 +3,35 @@
  *
  * 来源：game.html 第 617-903 行（由 _split_game.sh 拆出，代码正文逐字符未改）
  * 作用域：独立样式表，由 index.html 按序号引入
+ *
+ * 【用途与绑定】只负责主界面弹层 #startOv 的美术（在 01-base.css 的 .ov 通用规则上扩展）：
+ *   背景层 .home-bg → 光环层 .home-aura → 内容栏 .home-wrap，依次 z-index:0/1/2。
+ *   #homeVer 是版本按钮（占位符由 build.js 注入），点击由 22-boot.js 绑到 toggleVerInfo() 打开 #verOv；
+ *   #homeStats 战绩与 #homeHint 提示由 19-endless.js 的 renderHome() 写入；这里只给外观，不处理交互。
+ *   零图片资源：背景、星点、Logo 渐变与所有动效都是 CSS。
+ * 【主题】固定深色（深蓝黑底 + 蓝/紫/青径向光晕、金色数字与浅蓝文字），无亮色主题或变量。
+ *   04-pixel.css 最后加载：用紫色像素网格替换 .home-bg 的背景并隐藏 .home-aura，还用 !important
+ *   重设按钮/标题的底色、圆角、硬投影；像素主题下不以这里的渐变与发光为主，改视觉要同时看它。
+ * 【动效与性能】bgDrift / logoFloat / logoGlow / heroPulse / auraBreath 都是无限循环动画，动的是
+ *   transform、filter:drop-shadow、box-shadow 与 opacity。低画质 LOWFX 只把 canvas 的发光半径归零，
+ *   不会停下这些 CSS 动画；本文件没有 prefers-reduced-motion 降级规则（需要减弱动效得另加媒体查询）。
+ * 【响应式】字体用 clamp(最小, 视口比例, 最大) 随宽缩放；文件末尾单独有 max-height:640px 的横屏压缩
+ *   （02-responsive.css 只有 480px 档，且不碰首页内部），靠缩间距/字号保证入口完整可见。
+ * 【构建】由 build.js 按 CSS 数组顺序内联进 game.html，本头部块注释会被 strip() 去掉。
  * ══════════════════════════════════════════════════════════════════════════ */
 
+/* 区块：首页容器与背景层（#startOv 在 01 的 .ov 基础上改为垂直居中、可自身滚动且不留内边距；
+   .home-bg 与下方 .home-aura 都是绝对定位装饰层，z-index 0/1 在内容之下、pointer-events:none 不挡按钮。
+   #startOv 仍带 .ov：fixed 全屏、z-index:50，盖住 HUD 与战场；用 .hidden 显隐。 */
 /* ===== v5.8 主界面美术（纯 CSS，无外部素材） ===== */ #startOv {
   justify-content:center;
   overflow-y:auto;
   overflow-x:hidden;
   padding:0;
 }
+/* .home-bg：在深蓝竖渐变上叠 3 个彩色径向光斑（左上青蓝、右上紫、底部青绿）与 5 个约 1.5px 的星点，
+   形成纯 CSS 星空。inset:-12% 让这一层比容器大一圈，给 bgDrift 的平移和放大留边，动画时不露底；
+   z-index:0、pointer-events:none。04-pixel.css 会把这里的渐变背景替换成紫色像素网格底。 */
 #startOv .home-bg {
   position:absolute;
   inset:-12%;
@@ -28,6 +49,8 @@
     linear-gradient(180deg,#060a14,#0a1122 55%,#070b16);
   animation: bgDrift 24s ease-in-out infinite alternate;
 }
+/* 背景漂移动画：从略缩小(1.03)并向左上偏移，到放大(1.07)并向右下偏移，交替往返。
+   24s 很慢，只为背景有轻微流动感；translate3d 便于交给合成层，不逐帧重画渐变。 */
 @keyframes bgDrift {
   from {
     transform:translate3d(-1.6%,-1.2%,0) scale(1.03);
@@ -36,6 +59,8 @@
     transform:translate3d(1.6%,1.4%,0) scale(1.07);
   }
 }
+/* .home-wrap：内容栏，z-index:2 压在两层背景之上；max-width:460px 居中、窄屏时占满可用宽；
+   flex 列、gap:13px、padding:22px 18px；position:relative 使它参与上面的 z-index 层叠。 */
 .home-wrap {
   position:relative;
   z-index:2;
@@ -47,6 +72,7 @@
   max-width:460px;
   padding:22px 18px;
 }
+/* .home-top：顶部细行，左侧英文标语、右侧版本按钮，space-between 两端对齐；10px、暗蓝 #5f7ba6、2px 字距。 */
 .home-top {
   width:100%;
   display:flex;
@@ -67,15 +93,25 @@
   background:rgba(24,40,68,.85);
   color:#9fd0ff;
 }
+/* 区块：版本号按钮交互（#homeVer；build.js 会把 v__VERSION__ 注入成真实版本号）。
+   按下缩到 .96、悬停变亮，提示它可点；点击由 22-boot.js 绑定 toggleVerInfo()（13-hud.js）打开/关闭 #verOv。 */
+/* 按下的触控反馈。 */
 #homeVer:active {
   transform:scale(.96);
 }
+/* 鼠标悬停时提高底色亮度；触摸屏没有真正的悬停，不影响按压态。 */
 #homeVer:hover {
   background:rgba(36,60,100,.95);
 }
+/* 区块：主标题（.home-logo 是标题与副标语的外壳，只负责居中；渐变发光和副标语样式在下面）。 */
 .home-logo {
   text-align:center;
 }
+/* .logo：字号 clamp(32px,8.5vw,54px) 在 32~54px 间随视口宽线性缩放，手机与桌面都不至于过大或过小；
+   7px 字距、900 字重；180deg 竖向渐变（亮白→浅青→蓝→紫）配 background-clip:text 与
+   -webkit-text-fill-color:transparent 裁成文字渐变；filter 的两层 drop-shadow 是青蓝外辉光 + 向下 3px 的
+   深色投影，让字像浮在背景上。两个动画同时跑：logoFloat 4.6s 改 transform，logoGlow 5.2s 改 filter。
+   04-pixel.css 的 .logo 用 !important 覆盖字色、字距、字重与文字阴影，像素主题以那边为准。 */
 .logo {
   margin:0;
   font-size:clamp(32px,8.5vw,54px);
@@ -88,6 +124,8 @@
   filter:drop-shadow(0 0 16px rgba(90,200,255,.55)) drop-shadow(0 3px 0 rgba(8,16,34,.85));
   animation:logoFloat 4.6s ease-in-out infinite, logoGlow 5.2s ease-in-out infinite;
 }
+/* Logo 辉光呼吸：首尾帧保留 14px 光晕，中间帧放大到 28px 并提高透明度；
+   第二层向下 3px 投影整段不变，这样与 logoFloat（只动 transform）叠加时不会互相覆盖。 */
 @keyframes logoGlow {
   0%,100% {
     filter:drop-shadow(0 0 14px rgba(90,200,255,.45)) drop-shadow(0 3px 0 rgba(8,16,34,.85));
@@ -96,6 +134,7 @@
     filter:drop-shadow(0 0 28px rgba(130,205,255,.8)) drop-shadow(0 3px 0 rgba(8,16,34,.85));
   }
 }
+/* Logo 上下浮动：首尾帧原位，中间帧上移 5px；幅度很小，不会让标题晃动或影响点击。 */
 @keyframes logoFloat {
   0%,100% {
     transform:translateY(0);
@@ -104,12 +143,17 @@
     transform:translateY(-5px);
   }
 }
+/* .logo-tag：标题下的副标语，11px、5px 字距、淡蓝灰 #8fb4dc、上间距 3px。 */
 .logo-tag {
   margin-top:3px;
   font-size:11px;
   letter-spacing:5px;
   color:#8fb4dc;
 }
+/* 区块：首页战绩与主按钮（#homeStats 由 19-endless.js 的 renderHome() 用 innerHTML 写入若干 .st 胶囊，
+   数值来自本地存档：最高波次、无尽最高、星数、解锁进度等；#homeHint 的提示在下面。本段只定义外观）。 */
+/* .home-stats：flex 横排可换行（flex-wrap:wrap）、gap:7px、居中；min-height:26px 先占住一行高度，
+   战绩数据还在渲染或为空时，内容栏不会上下跳动。 */
 .home-stats {
   display:flex;
   gap:7px;
@@ -117,6 +161,8 @@
   justify-content:center;
   min-height:26px;
 }
+/* .home-stats .st：单枚战绩胶囊——padding 4px 10px、圆角 20px、11px 信息蓝文字、深蓝半透明底 + 淡蓝描边；
+   .st b 里的数字用金色 #ffd76a 突出（结构与数据由 renderHome() 生成）。 */
 .home-stats .st {
   padding:4px 10px;
   border-radius:20px;
@@ -125,9 +171,14 @@
   background:rgba(18,28,50,.78);
   border:1px solid rgba(90,140,220,.28);
 }
+/* 战绩胶囊中的数字为金色加粗（颜色由 .st b 指定，数值内容由 JS 写入）。 */
 .home-stats .st b {
   color:#ffd76a;
 }
+/* .btn-hero：主按钮“▶ 开始防御”的强化类（与 .btn 同用）。三处 !important 是刻意压过 .btn 的尺寸/边框：
+   padding 15px 46px、20px 字、6px 字距；高亮蓝渐变底；2.8s 无限呼吸，按压 scale(.97)。
+   视口高 ≤480px 时，02-responsive.css 的 .ov .btn（两个类 + !important）特异性高于这里的单类 .btn-hero，
+   主按钮会采用 02 更紧凑的尺寸；04-pixel.css 的金色边框与硬投影也会压过这里的发光表现。 */
 .btn-hero {
   padding:15px 46px !important;
   font-size:20px !important;
@@ -136,6 +187,7 @@
   border-color:rgba(150,225,255,.6) !important;
   animation:heroPulse 2.8s ease-in-out infinite;
 }
+/* 主按钮呼吸：首尾帧 20px 蓝光，中间帧增强到 38px 并更亮；下方 6px 投影保持不变，按钮不会上下移动。 */
 @keyframes heroPulse {
   0%,100% {
     box-shadow:0 0 20px rgba(60,150,255,.42),0 6px 16px rgba(30, 25, 41,.45);
@@ -144,9 +196,13 @@
     box-shadow:0 0 38px rgba(100,200,255,.75),0 6px 16px rgba(30, 25, 41,.45);
   }
 }
+/* 主按钮按下时缩小 3% 的触控反馈。 */
 .btn-hero:active {
   transform:scale(.97);
 }
+/* 区块：呼吸光环（.home-aura：inset:0 铺满 #startOv、z-index:1、pointer-events:none 不挡任何入口；
+   以 (50%,36%) 为中心叠青蓝(.20)→紫(.10)→透明的径向光晕，给标题区域罩一层氛围光；
+   04-pixel.css 会把这一装饰层隐藏，因为它认为像素网格背景已经盖住底层）。 */
 /* ===== v8.18 主界面重做：大标题 + 主按钮 + 图标网格（纯 CSS 动效，零图片资源）===== */ .home-aura {
   position:absolute;
   inset:0;
@@ -155,6 +211,7 @@
   background:radial-gradient(circle at 50% 36%,rgba(110,190,255,.20),rgba(150,110,255,.10) 38%,transparent 64%);
   animation:auraBreath 6.5s ease-in-out infinite;
 }
+/* 光环呼吸：首尾帧不透明度 .5、scale 1；中间帧不透明度 1、scale 1.05；6.5s 一个循环，只动 opacity/transform。 */
 @keyframes auraBreath {
   0%,100% {
     opacity:.5;
@@ -165,6 +222,12 @@
     transform:scale(1.05);
   }
 }
+/* 区块：首页入口网格与页脚（.home-menu 三列图标瓦片，六个入口依次是 #levelsBtn 选关、#homeEndlessBtn 无尽、
+   #homeDailyBtn 每日挑战、#tutBtn 教学、#bookBtn 图鉴、#setBtn1 设置；.home-menu2 两列辅助入口
+   #helpBtn 玩法与 #updCheckBtn 检查更新；.home-hint 是 #homeHint，.home-foot 是底部装饰文案）。
+   点击的事件绑定在 22-boot.js，本段只定义视觉。 */
+/* .home-menu：3 等列网格（repeat(3,1fr)）、gap:8px、占据内容栏全宽但最宽 400px 居中；
+   六个瓦片排成两行，窄屏靠网格列自动变窄，不做列数断点。 */
 .home-menu {
   display:grid;
   grid-template-columns:repeat(3,1fr);
@@ -190,22 +253,31 @@
   box-shadow:none;
   transition:transform .12s,border-color .18s,box-shadow .18s;
 }
+/* .home-menu .btn：把基础 .btn 的横向胶囊改成图标在上、文字在下的竖排瓦片（flex-direction:column、gap:3px）；
+   margin-top:0!important 去掉基础按钮的顶部间距，让网格行对齐；width:100%、圆角 14px、
+   padding:10px 4px !important、12px !important（压过 .btn 的 15px 46px 与 18px）；深蓝底 + 淡蓝描边、
+   box-shadow:none 去掉基础蓝光，transition 平滑按压缩放与边框/阴影变化。 */
+/* 瓦片图标 .ti：22px、行高 1.05，紧贴上方；与文字之间由瓦片按钮的 gap:3px 隔开。 */
 .home-menu .btn .ti {
   font-size:22px;
   line-height:1.05;
 }
+/* 按下瓦片缩小到 .94 的触控反馈；比主按钮的 .97 幅度略大，因为瓦片更小。 */
 .home-menu .btn:active {
   transform:scale(.94);
 }
+/* .hot：无尽模式入口（#homeEndlessBtn）的暖金强调——金色边框、暗金渐变底、轻微金色光晕。 */
 .home-menu .btn.hot {
   border-color:rgba(255,200,110,.6);
   box-shadow:0 0 14px rgba(255,180,60,.22);
   background:linear-gradient(180deg,rgba(58,44,16,.92),rgba(36,26,8,.92));
 }
+/* .pink：每日挑战入口（#homeDailyBtn）的粉紫强调——粉边 + 暗红紫渐变底，与暖金的“无尽”区分。 */
 .home-menu .btn.pink {
   border-color:rgba(255,140,200,.55);
   background:linear-gradient(180deg,rgba(52,20,40,.92),rgba(34,12,26,.92));
 }
+/* .home-menu2：次级入口的两列等宽网格（玩法、检查更新），gap:8px、宽 100%、最宽 400px。 */
 .home-menu2 {
   display:grid;
   grid-template-columns:1fr 1fr;
@@ -213,6 +285,9 @@
   width:100%;
   max-width:400px;
 }
+/* .home-menu2 .btn：两列里的横条小按钮——margin-top:0!important 去基础间距、宽 100%、圆角 12px、
+   padding:9px 4px !important、13px !important、去掉蓝光阴影；底色多由 index.html 的行内样式与 .btn 基础色给，
+   04-pixel.css 后面再统一覆盖。 */
 .home-menu2 .btn {
   margin-top:0 !important;
   width:100%;
@@ -222,12 +297,15 @@
   font-size:13px !important;
   box-shadow:none;
 }
+/* .home-hint：#homeHint 提示行，绿色 #7cf5c0、11px、0.5px 字距；min-height:14px 留出最少一行高度，
+   提示为空时内容栏也不跳动。 */
 .home-hint {
   min-height:14px;
   font-size:11px;
   color:#7cf5c0;
   letter-spacing:.5px;
 }
+/* .home-foot：页脚装饰文案，10px、暗蓝 #4d678f、1px 字距；不承载操作，在 640px 横屏压缩档里被隐藏省高度。 */
 .home-foot {
   font-size:10px;
   color:#4d678f;
@@ -238,56 +316,75 @@
      540px 高的手机上比视口还高 → 顶部那行版本号被挤出视口、底部「玩法/检查更新」被裁一半。
      原来只有 max-height:480px 一档，而横屏手机常见是 500~600px 高 → 完全不生效。
      这里补一档 640px 的压缩规则（只压缩、不隐藏内容，保证所有入口都完整可见）。 */ @media (max-height:640px) {
+  /* 区块：主界面矮视口压缩（max-height:640px；只作用于首页内部类，不改其它弹层或战场布局）。
+     只压缩间距与字号，除装饰性 .home-foot 外不隐藏任何入口，保证版本号、主按钮和全部网格入口都完整可见。
+     阈值 640 的来源见上方原有注释：横屏手机常见 500~600px 高，02 的 480px 档覆盖不到。
+     层叠：本档在 03 中最后出现，覆盖前文同名类；但视口高度同时 ≤480px 时，02 的 .ov .btn（两类 + !important）
+     优先于本档单类 .btn-hero 的尺寸覆盖，主按钮会采用 02 的更小尺寸。 */
+  /* 内容栏：gap 13→7px、padding 22px 18px→10px 16px，收紧纵向留白。 */
   #startOv .home-wrap {
     gap:7px;
     padding:10px 16px;
   }
+  /* 顶部细行字号 10→9.5px。 */
   .home-top {
     font-size:9.5px;
   }
+  /* 标题字号 clamp(24px,6.4vw,38px)（比默认 32~54px 更小）、字距 7→5px，给上下其它内容腾空间。 */
   .logo {
     font-size:clamp(24px,6.4vw,38px);
     letter-spacing:5px;
   }
+  /* 副标语 11→10px、字距 5→3px、上间距 3→1px。 */
   .logo-tag {
     font-size:10px;
     letter-spacing:3px;
     margin-top:1px;
   }
+  /* 战绩条：gap 7→5px、min-height 26→20px；胶囊 padding 4px 10px→3px 8px、字号 11→10.5px。 */
   .home-stats {
     gap:5px;
     min-height:20px;
   }
+  /* 单枚战绩胶囊的紧凑尺寸（配合上方 .home-stats 的压缩）。 */
   .home-stats .st {
     padding:3px 8px;
     font-size:10.5px;
   }
+  /* 提示行：字号 11→10px、min-height 14→12px。 */
   .home-hint {
     font-size:10px;
     min-height:12px;
   }
+  /* 主按钮：padding 11px 38px、17px 字、4px 字距（!important 压过基础 .btn；但 ≤480px 高时按块首说明由 02 的 .ov .btn 胜出）。 */
   .btn-hero {
     padding:11px 38px !important;
     font-size:17px !important;
     letter-spacing:4px !important;
   }
+  /* 入口网格：gap 8→6px。 */
   .home-menu {
     gap:6px;
   }
+  /* 网格瓦片：padding 10px 4px→7px 4px、圆角 14→12px（!important 压过基础瓦片规则）。 */
   .home-menu .btn {
     padding:7px 4px !important;
     border-radius:12px;
   }
+  /* 瓦片图标 .ti：22→17px。 */
   .home-menu .btn .ti {
     font-size:17px;
   }
+  /* 辅助入口网格：gap 8→6px。 */
   .home-menu2 {
     gap:6px;
   }
+  /* 辅助入口横条按钮：padding 9px 4px→6px 4px、字号 13→12px（!important）。 */
   .home-menu2 .btn {
     padding:6px 4px !important;
     font-size:12px !important;
   }
+  /* 页脚装饰文案在矮屏隐藏（display:none），不影响任何可点入口；版本号在 .home-top 里，不在这条。 */
   .home-foot {
     display:none;
   }

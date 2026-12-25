@@ -1,5 +1,41 @@
+/* ============================================================================
+   文件：camera-test/hardware.css —— camera-test 硬件测试目录的共享样式
+   ----------------------------------------------------------------------------
+   【用途】集中放置各测试页共用的小部件：左上角主题切换按钮样式、右上角「返回硬件大厅」按钮，
+           以及深色模式（body.dark-mode 与旧类 body.hardware-dark）下的通用配色。
+   【被谁引用】camera-test/index.html（href="hardware.css"）以及 tests/ 下的 audio、battery、camera、
+           device、flashlight、gamepad、microphone、network、privacy、screen、sensors、vibration
+           等页（href="../hardware.css"）；引用处当前没带 ?v= 查询参数。其它页（如 input、performance、
+           touch）即使出现 .hardware-back 类也不一定加载本文件，只改这里不会影响它们。
+   【与 hardware-lab/ 的关系】camera-test/ 与 hardware-lab/ 是两套独立维护的页面；这里的同名样式只服务
+           本目录，不要跨目录同步、复制或替换。
+   【依赖的 DOM 约定】
+      · body.dark-mode：由各页内联脚本读取 localStorage 后切换（新约定）；body.hardware-dark 是兼容
+        旧页面 / 旧缓存的旧类名，本目录页面当前不写它，规则保留着。
+      · .hardware-back：各测试页的返回大厅按钮（很多用内联 onclick 改 location.href），一般位于右上角。
+      · #hardware-theme-toggle：左上角圆形主题按钮的 id；本目录当前没有页面放这个元素，属于历史 / 预留样式。
+      · .controller / .key / .stick / .stick-dot / .trigger：手柄测试页（gamepad.html）的虚拟按键和摇杆。
+      · .card / .test-list button / input：多页卡片、入口列表按钮与输入框的通用深色兜底；
+        .hardware-test-box / .hardware-test-button 是历史预留类，本目录当前没有页面使用。
+   【亮 / 暗主题与层叠】本文件不用 CSS 自定义变量（--mm-* token），颜色全部硬编码；浅色是基础值，
+           深色靠 body 上的类名启用。文件内顺序是：通用部件 → 灰调深色 → 旧 hardware-dark 兼容 →
+           末尾紫色统一覆盖层，所以 body.dark-mode 在本文件内最终以最后的紫调为准。各页还会在 link 之后
+           再写自己的样式或 !important 覆盖层，最终颜色由「选择器特异性 + 文档顺序」共同决定；!important
+           在这里用于压过各页零散的浅色按钮 / 输入框规则，不要随手删除。
+   【响应式】没有媒体查询断点：按钮与卡片靠 width / max-width / 百分比自适应窄屏。fixed 按钮的
+           top / left / right 都是固定像素，没有处理刘海安全区；改动定位时小心在窄屏或共享外壳导航下重叠。
+   【修改注意点】只改本文件不会影响 hardware-lab/；若改了这里被多个页面引用的公共样式，发布时按全站
+           约定同步递增 sw.js 的 CACHE_NAME（引用处没有 ?v=，不要凭空添加或改动链接）。本轮注释任务
+           不修改任何数值、选择器、顺序与类名。
+   ============================================================================ */
+
 /* ===== 硬件测试通用 ===== */
 
+/* 区块：左上角圆形主题切换按钮（#hardware-theme-toggle）
+   位置与右上角的 .hardware-back 对称（top:20px，左、右各 20px），避免两个浮动按钮互相遮挡。
+   45px × 45px 是便于手指点按的圆形尺寸；z-index:9999 低于返回按钮的 99999，二者层叠关系由数值固定。
+   本目录当前没有页面的 HTML 使用这个 id（主题按钮样式属历史 / 预留）；保留它以免引用它的旧页掉样式。
+   亮色 #FBF9FE 浅紫白底配深灰字；深色版本在下方 body.dark-mode 与末尾紫调覆盖层里给出。 */
 #hardware-theme-toggle{
     position:fixed;
     top:20px;
@@ -26,6 +62,15 @@
 
 /* ===== 返回硬件大厅 ===== */
 
+/* 区块：右上角固定的返回按钮（.hardware-back）
+   用途：各测试页在按钮上写 class="hardware-back" 并配合内联 onclick 跳回 ../index.html。
+   为什么几乎每条属性都带 !important：各页自己的 button 通用规则（宽度、圆角、背景等）之外，
+   站点早期还可能有通用返回按钮样式，这里要确保共享按钮的形状和位置始终压得住页面局部规则。
+   位置：top/right 固定各 20px，同时写 left:auto、bottom:auto，是为了抵消别处可能遗留的定位覆盖值，
+   让按钮只锚定在右上；z-index:99999 让它浮在页面内容与普通浮层之上，但仍会被共享外壳的更高层覆盖。
+   外观：width:auto 的小胶囊、16px 字、浅紫底 #e5dcff 配紫字 #6543a4；圆角 20px、内边距 10px 16px。
+   注意：/site-shell.js 装上共享外壳后会给 body 加 mm-has-shell，并用 display:none !important 隐藏
+   .hardware-back（顶栏已提供导航）；所以不要靠这个按钮在装了外壳的页面里承担唯一返回入口。 */
 .hardware-back{
     position:fixed !important;
 
@@ -57,6 +102,7 @@
     transition:0.2s;
 }
 
+/* 按压反馈：手指按下时缩到 0.95 倍，配合父规则的 transition:0.2s 做轻微回弹动画；仅视觉变化。 */
 .hardware-back:active{
     transform:scale(0.95);
 }
@@ -66,12 +112,20 @@
 /*                    深色模式                       */
 /* ================================================= */
 
+/* 区块：深色模式（灰调基础版，body.dark-mode）
+   启用方式：各页内联脚本读 localStorage 后给 body 加 dark-mode 类，不依赖媒体查询 prefers-color-scheme，
+   所以系统深色不会自动生效，必须由页面脚本切换类名。
+   颜色约定：背景 #121212、文字 #eee；卡片 / 手柄面板 #1e1e1e；按键 / 摇杆 / 扳机底座 #333；
+   摇杆帽 #aaa；输入框 #292929 底、#FBF9FE 字、#555 边框。这里的灰调在文件末尾会被紫色覆盖层再刷一遍。
+   !important 的原因：各页基础样式与内联兜底对同一元素也写了颜色，需要胜出才能保证深色下不闪白底。
+   注意：标题注释「深色模式」是原有分区保留，新增的亮 / 暗规则不要删掉成对关系（下方还有 hardware-dark 版本）。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eee !important;
 }
 
 
+/* 手柄面板 / 信息卡片的深色底：比页面背景 #121212 略亮一档，用来区分卡片与底色。 */
 body.dark-mode .controller,
 body.dark-mode .card{
     background:#1e1e1e !important;
@@ -79,6 +133,7 @@ body.dark-mode .card{
 }
 
 
+/* 虚拟按键（手柄页 .key）的深灰底，和卡片再拉开一档层次。 */
 body.dark-mode .key{
     background:#333 !important;
     color:#eee !important;
@@ -100,12 +155,16 @@ body.dark-mode .trigger{
 }
 
 
+/* 所有按钮的深色兜底，但用 :not(.hardware-back) 把返回按钮排除在外：
+   返回按钮要保留自己的紫色系外观，不能被这里的深灰底、浅灰字覆盖。主题按钮 #hardware-theme-toggle
+   是 id 选择器，特异性比这里高，会在下面单独声明。 */
 body.dark-mode button:not(.hardware-back){
     background:#292929 !important;
     color:#eee !important;
 }
 
 
+/* 输入框（手柄 / 震动等页可能用到）：深色下改深灰底、浅字和 #555 边框，避免白底刺眼。 */
 body.dark-mode input{
     background:#292929 !important;
     color:#FBF9FE !important;
@@ -121,6 +180,9 @@ body.dark-mode #hardware-theme-toggle{
 
 /* ===== 深色模式返回按钮 ===== */
 
+/* 区块：深色下的返回按钮（灰调阶段的方案）
+   深色模式反而继续用浅紫底 #e5dcff、紫字 #6543a4，并去掉阴影 box-shadow:none；
+   这是早期高对比按钮方案，保留在灰调区；文件末尾紫色覆盖层会再把它改成深底紫字。 */
 body.dark-mode .hardware-back{
     background:#e5dcff !important;
     color:#6543a4 !important;
@@ -132,6 +194,12 @@ body.dark-mode .hardware-back{
 /*                 兼容旧 hardware-dark              */
 /* ================================================= */
 
+/* 区块：兼容旧版深色类名 body.hardware-dark
+   为什么保留：早期页面把深色状态写在 hardware-dark 类上（可能由旧脚本或缓存中的旧页面写入），
+   后来全站统一改用 dark-mode；这里把同一套灰调规则按旧类名再写一遍，让还没更新的旧页也能显示深色。
+   现状：本目录当前页面只切 dark-mode，没有人写 hardware-dark；也没有人用 prefers-color-scheme。
+   修改注意点：它与上一节 body.dark-mode 是两份平行规则（下方不包含紫调覆盖），改颜色或新增组件时要同步两处；
+   末尾的紫调覆盖层只针对 dark-mode 与通用按钮，并不作用在 hardware-dark 上。 */
 body.hardware-dark{
     background:#121212 !important;
     color:#eee !important;
@@ -186,6 +254,18 @@ body.hardware-dark .hardware-back{
    深色模式 · 紫调统一覆盖层（与主站 UI #7C5CBF 体系一致）
    覆盖前面的灰调(121212/1e1e1e/333)，统一为紫色系。
    ============================================================ */
+/* 区块：深色模式·紫调统一覆盖层（本文件最终生效的版本）
+   层叠原理：它与前面的灰调用了同样的 body.dark-mode 前缀和相同优先级，但写在文件最后，所以同属性以后者为准：
+     · 底色仍为 #121212，文字 #eee；
+     · .controller、.card、.test-list button 用 #1e1e1e 底、#eee 字、#333333 边框；
+     · .key / .stick / .trigger 统一 #333333 底、#eee 字，摇杆帽 .stick-dot 改成淡紫 #bb9cff；
+     · .hardware-back 与 #hardware-theme-toggle 用 #222222 深底、#bb9cff 淡紫字、#333333 边框
+       （覆盖了上面深色返回按钮的浅紫底方案）；
+     · 其它按钮的规则同时排除 .hardware-back 和 #hardware-theme-toggle，避免把两个浮动按钮改回灰底；
+     · input 改 #1e1e1e 底、#eee 字、#333333 边框；.hardware-test-box / .hardware-test-button 是
+       历史预留组件，目前本目录没有页面使用，保留只作兼容。
+   注意：无 --mm-* token、颜色硬编码；!important 用于压过前面声明与各页浅色内联样式。页面 link 之后
+   还有自己的黑调覆盖层，与本文件共同按特定性和顺序竞争，不要随意调整引用顺序。 */
 
 body.dark-mode{
     background:#121212 !important;
@@ -230,6 +310,8 @@ body.dark-mode input{
     border-color:#333333 !important;
 }
 
+/* 历史预留的通用测试框 / 按钮深色样式：本目录页面目前都不使用这两个类（只有本文件定义），
+   留着是为了旧页或将来引用时直接得到深色兜底；不要因为“搜不到使用者”当作废代码删掉。 */
 body.dark-mode .hardware-test-box,
 body.dark-mode .hardware-test-button{
     background:#1e1e1e !important;

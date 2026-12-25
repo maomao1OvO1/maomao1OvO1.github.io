@@ -3,8 +3,29 @@
  *
  * 来源：game.html 第 65-494 行（由 _split_game.sh 拆出，代码正文逐字符未改）
  * 作用域：独立样式表，由 index.html 按序号引入
+ *
+ * 【构建与加载】本文件是四个本地样式表中的第一个，由 src/index.html 用 link 按序引入；
+ *   build.js 按 CSS 数组顺序读入、strip() 去掉本头部块注释后，拼进 game.html 的单个内联 style。
+ *   因此文件必须以块注释开头，头注释之后的普通规则注释会保留到产物。要改游戏请改本文件后重建
+ *   产物，不要直接编辑构建出的 game.html。
+ * 【主题】这是纯深色固定配色，没有亮/暗主题切换，也没有全站 --mm-* 变量或亮色媒体查询。
+ *   主要固定色：深蓝黑底 #070a12、正文 #dfe8f5、信息蓝 #9fc4f0/#8fb4dc、金色 #ffd76a、
+ *   增益绿 #7cf5c0、危险红 #ff9a8a、亮白 #FBF9FE。04-pixel.css 最后加载，用一套紫色变量加
+ *   !important 覆盖本文件的许多颜色、圆角与阴影；改这里时要对照它，别以为只改一处就生效。
+ * 【布局】#wrap 固定铺满视口，用 flex 竖排：#top 顶部 HUD → 文档流中的 #rotHint / #waveInfo /
+ *   #tutBar（它们的显隐与样式由 index.html 行内 style 给）→ #canvasWrap 占满剩余高度。
+ *   网格边长、画布像素尺寸、面板坐标都由 JS 计算，CSS 只给容器尺寸、定位上下文和外观。
+ * 【低画质】低画质由 JS 的 LOWFX 开关控制，只让 canvas 绘制时的发光半径归零；本文件没有低画质
+ *   专用选择器，DOM 面板的描边、阴影和过渡照常存在。不要为了低画质改动或删掉这里的定位规则。
+ * 【层叠】#sideWin（z-index:22）< #sel 建塔面板（30）< .ov 全屏弹层（50）；04-pixel.css 里
+ *   #hintLine 是 70（只在游戏内短暂出现）。#tip 在 #canvasWrap 内未设 z-index，层级低于上述浮层。
+ *   手机横屏/小屏的压缩在 02-responsive.css，主界面的动效与 640px 高的压缩在 03-home.css。
  * ══════════════════════════════════════════════════════════════════════════ */
 
+/* 区块：全局重置（作用于整页，包括 JS 动态创建的节点） */
+/* 清掉浏览器默认外边距/内边距；border-box 让 width/height 包含边框与内边距，面板宽 100% 时不易撑破。
+   -webkit-tap-highlight-color:transparent 去掉移动端点击时的蓝色高亮闪块；
+   user-select:none 禁止长按选中界面文字（画布拖拽建塔时也更顺手）。 */
  * {
   margin:0;
   padding:0;
@@ -12,6 +33,9 @@
   -webkit-tap-highlight-color:transparent;
   user-select:none;
 }
+/* 区块：根节点与页面底板（整页固定满屏，不允许 body 滚动或橡皮筋；弹层各自用 .ov 滚动） */
+/* html/body 都铺满宽高，overflow:hidden 把浏览器默认滚动条和回弹收起，保持全屏游戏观感；
+   底色 #070a12 是深蓝黑，正文 #dfe8f5 是偏蓝的亮色；字体栈只用系统字体，不请求网络字体。 */
 html,body {
   width:100%;
   height:100%;
@@ -23,16 +47,26 @@ html,body {
 /* 战场画布：禁止浏览器的默认手势（2026-09-15 加）。
  * 不加的话，手指在画布上拖动会被当成「滚动 / 下拉刷新」，建塔与拖拽操作可能被吞掉；
  * 只加在画布上（不加到 body），页面其它区域的正常滚动不受影响。 */
+/* 补充：touch-action:none 让浏览器把触摸手势交给游戏脚本处理；不要删。 */
 canvas {
   touch-action:none;
 }
 /* ===== 页面骨架：竖排全屏布局（顶部 HUD → 波次情报 → 教学任务条 → 战场）===== */
+/* 区块：页面骨架（#wrap；DOM 中直接包住 #top、#rotHint、#waveInfo、#tutBar、#canvasWrap）。
+   position:fixed + inset:0 四边贴满视口；flex 列排列，子项不伸缩的写 flex:0 0 auto，
+   只有战场 #canvasWrap 用 flex:1 吃剩余高度。各全屏弹层 .ov 是 #wrap 的兄弟，fixed 后脱离此列。 */
 #wrap {
   position:fixed;
   inset:0;
   display:flex;
   flex-direction:column;
 }
+/* 区块：顶部 HUD（#top；DOM 在 #wrap 内，含金币 #gold、波次 #wave、地图名 #lvName、天气 #wxBox、
+   技能栏 #skillBar、倍速 #speedBtn、暂停 #pauseBtn、血条 #hpbar/#hpfill 与护盾文字 #shieldTxt）。
+   下面这条规则是顶部栏整体布局：flex-wrap:wrap 允许窄屏自动折行，row-gap:5px 是折行后的行距；
+   左右内边距用 calc(10px + env(safe-area-inset-*,0px))，在刘海/挖孔屏上躲开安全区，旧浏览器不支持
+   env 时用逗号后的 0px 兜底；背景是上亮下暗的深蓝半透明渐变，1px 蓝调下边线与下方条带分界。
+   各子元素的字体、圆角等细节由 .stat 或 index.html 行内 style 给；此区块不受低画质影响。 */
 /* v8.23 适配：HUD 两侧躲开刘海/挖孔（横屏时刘海可能在左也可能在右，所以两边都要留）*/ #top {
   flex:0 0 auto;
   display:flex;
@@ -44,10 +78,15 @@ canvas {
   background:linear-gradient(180deg,rgba(16,24,42,.95),rgba(10,14,26,.85));
   border-bottom:1px solid rgba(90,140,220,.25);
 }
+/* 区块：文字详略（body.brief，由 04-towers.js 的 applyUiBrief() 随设置切换；15-settings.js 把 brief 存进
+   localStorage 的 td_settings）。.udesc 是 JS 生成的面板说明文字，很多带行内 display:block，
+   所以这里必须 !important 才能盖过行内样式把说明隐藏；简易模式只隐藏视觉文字，不改数据与点击区域。 */
 /* v8.14 文字详略：所有文本面板共用的「简易模式」——被标记 .udesc 的说明文字在简易模式下隐藏 */ body.brief .udesc {
   display:none !important;
 }
 /* 顶部 HUD 的小胶囊（金币 / 波次 / 地图名 / 天气），b 里的数字用等宽数字避免跳动 */
+/* .stat：圆角 9px 的深蓝半透明胶囊（rgba(20,30,52,.8)）+ 蓝描边，12px 信息蓝文字；
+   gap 5px 让“图标 + 数值”贴紧，padding 5px 10px 给触控与呼吸空间。 */
 .stat {
   display:flex;
   align-items:center;
@@ -59,12 +98,16 @@ canvas {
   font-size:12px;
   color:#9fc4f0;
 }
+/* .stat b：数值用亮白 #FBF9FE、15px；font-variant-numeric:tabular-nums 让数字等宽，
+   金币/波次每秒变化时不会左右抖动。 */
 .stat b {
   color:#FBF9FE;
   font-size:15px;
   font-variant-numeric:tabular-nums;
 }
 /* 基地血条：外框（红调描边）+ 内层 #hpfill 按血量百分比设宽度 */
+/* #hpbar：flex:1 把顶部剩余横向空间都给血条，min-width:60px 防止极窄屏被压没；
+   height:12px、radius:6px 配 overflow:hidden 把内层填充裁成圆角；深暗底 + 半透明红描边。 */
 #hpbar {
   flex:1;
   position:relative;
@@ -76,6 +119,9 @@ canvas {
   min-width:60px;
 }
 /* 血条填充层：宽度由 updateHud() 按 hp/MAXHP 实时设置，带过渡动画 */
+/* #hpfill：初始 width:100%，13-hud.js 的 updateHud() 每帧按 hp/MAXHP 写入百分比（下限 0%）；
+   从红 #ff4d6d 到橙 #ff9a6d 的横向渐变表示危险度；transition:width .25s 让扣血有平滑过渡，
+   每帧高频改宽度时动画会追帧，属于视觉取舍；04-pixel.css 会把它覆盖成纯色红。 */
 #hpfill {
   height:100%;
   width:100%;
@@ -83,6 +129,9 @@ canvas {
   transition:width .25s;
 }
 /* 战场容器：占满剩余高度，position:relative 用于承载 canvas 与各浮层（信息栏/建塔面板/提示条）*/
+/* 区块：战场容器与画布（#canvasWrap 及其内部的 canvas#cv；#sideWin/#sel/#tip 也绝对定位在其中）。
+   flex:1 吃满 HUD 与提示条之外的高度；min-height:0 是 flex 布局的关键：不写它，子项的最小内容高度
+   可能把容器撑出视口；position:relative 是这些绝对定位浮层的坐标基准；overflow:hidden 裁掉溢出。 */
 #canvasWrap {
   flex:1;
   position:relative;
@@ -90,12 +139,18 @@ canvas {
   min-height:0;
 }
 /* 战场画布：铺满容器；实际像素尺寸由 resize() 按 DPR 设置 */
+/* canvas：display:block 去掉行内元素的基线空隙；width/height:100% 让显示尺寸跟随 #canvasWrap，
+   而画布缓冲区（width/height 属性）由 01-core.js 的 resize() 按 devicePixelRatio 设置（上限 2），
+   高 DPR 屏下用较少像素换取帧率。低画质 LOWFX 只改绘制时的 shadowBlur，不改这里的尺寸。 */
 canvas {
   display:block;
   width:100%;
   height:100%;
 }
 /* 旧版底部建塔栏样式：现版本建塔改由 #sel 面板承担，页面已无元素引用（保留未删）*/
+/* 区块：旧版底部建塔栏（#bottom、#towers、.tw 系列；现由 #sel 代替，当前 DOM 没有这些元素）。
+   以下规则是历史样式，保留未删，不要当成现用界面来调；若以后复用，#bottom 是底部渐变条，
+   #towers 横排居中，它们都排在 #wrap 的 flex 列中，不参与当前页面显示。 */
 #bottom {
   flex:0 0 auto;
   padding:8px 10px 12px;
@@ -108,6 +163,9 @@ canvas {
   justify-content:center;
 }
 /* 旧版塔按钮样式（同上：当前界面无引用）*/
+/* 旧 .tw 塔按钮：position:relative 给绝对定位的 .badge 做基准；按下时 scale(.95)；
+   .tw.sel 选中态用 inset 白色内描边 + 蓝色外发光；.tw.dis 用 opacity:.42 表示不可选；
+   下方 .ic（图标 22px）、.nm（名字 11px）、.pc（金色造价、tabular-nums 等宽数字）是它的子项。 */
 .tw {
   flex:1;
   max-width:86px;
@@ -143,6 +201,9 @@ canvas {
   opacity:.42;
 }
 /* 通用小徽标：图鉴/面板里的角色定位、稀有度等角标 */
+/* 区块：通用小徽标（.badge；绝对定位于最近的定位祖先右上角，如 #sel .card 或旧 .tw）。
+   top:-6px、right:-4px 的负偏移让角标半压在卡片边缘；金底 #ffcf4a、深字 #20180a、10px 加粗、
+   7px 圆角，不需要额外图片。 */
 .badge {
   position:absolute;
   top:-6px;
@@ -168,6 +229,12 @@ canvas {
   pointer-events:none;
   padding:6px 0 6px calc(5px + env(safe-area-inset-left,0px));
 }
+/* 区块：左侧常驻信息栏（#sideWin，DOM 在 #canvasWrap 内；五个入口 #swWx/#swBuff/#swDeb/#swCard/#swSet，
+   详情写入 #swBody，由 13-hud.js 的 updateSideBar()/sideToggle() 控制；展开状态写 #sideWin 的
+   data-open 并记到 localStorage）。层叠：absolute 贴左、z-index:22，在画布之上、建塔面板(30)和
+   全屏弹层(50)之下；left 与 padding-left 都引用 env(safe-area-inset-left,0px) 避开左刘海。 */
+/* #swStrip：折叠时唯一可见的窄图标带；竖排 5 个圆角图标按钮，深色半透明底 + 蓝描边；
+   点击它可展开/收起（22-boot.js 绑定），pointer-events:auto 让它能接收点击。 */
 #swStrip {
   pointer-events:auto;
   display:flex;
@@ -178,6 +245,8 @@ canvas {
   background:rgba(10,16,30,.72);
   border:1px solid rgba(90,140,220,.28);
 }
+/* .swChip：单个图标格，30×30px、圆角 9px、深蓝底 rgba(22,34,58,.92)，居中显示 emoji；
+   :active 缩到 .92 给触控反馈；.dim 是弱化（无内容或未激活），由 updateSideBar() 切换。 */
 .swChip {
   position:relative;
   width:30px;
@@ -190,12 +259,14 @@ canvas {
   background:rgba(22,34,58,.92);
   border:1px solid rgba(120,180,255,.28);
 }
+/* 按在图标格上的即时缩放反馈（class 与触摸态伪类分开，移动端由浏览器在按压时匹配）。 */
 .swChip:active {
   transform:scale(.92);
 }
 .swChip.dim {
   opacity:.38;
 }
+/* .swChip .n：右上角金色计数角标；13-hud.js 只在数量 > 0 时插入，超过 99 由 JS 显示为 99+。 */
 .swChip .n {
   position:absolute;
   right:-3px;
@@ -208,6 +279,10 @@ canvas {
   padding:0 3px;
   line-height:13px;
 }
+/* #swBody：展开后的详情面板，默认 display:none；由下方 #sideWin[data-open="1"] #swBody 显示为 block。
+   宽度 min(48vw,200px)：最多占半屏、上限 200px，避免遮住战场；max-height:100% + overflow-y:auto
+   让内容多时在面板内部滚动；-webkit-overflow-scrolling:touch 是旧 iOS 的惯性滚动补丁。
+   底色 rgba(10,16,30,.92) 几乎不透明，悬在画布上时仍能看清文字。 */
 #swBody {
   pointer-events:auto;
   display:none;
@@ -225,15 +300,19 @@ canvas {
   text-align:left;
   -webkit-overflow-scrolling:touch;
 }
+/* 展开状态选择器：JS 通过 dataset.open 把 #sideWin 的 data-open 设为 "1" 时显示 #swBody，
+   折叠态是 "0"（DOM 的初始属性）；它与 13-hud.js 的 sideToggle() 配套，不要只靠 .hidden 切换。 */
 #sideWin[data-open="1"] #swBody {
   display:block;
 }
+/* .swSec：详情里的一个分组（天气、加成、减益、强化卡、套装等）；组间 7px 间距，最后一组无下边距。 */
 .swSec {
   margin-bottom:7px;
 }
 .swSec:last-child {
   margin-bottom:0;
 }
+/* .swT：分组小标题，10.5px 加粗、淡蓝 #8fb4dc、1px 字距。 */
 .swT {
   font-size:10.5px;
   font-weight:700;
@@ -241,6 +320,7 @@ canvas {
   letter-spacing:1px;
   margin-bottom:3px;
 }
+/* .swRow：一行“名称 — 数值”，flex 两端对齐，值贴右；.k 是蓝色名称，.v 默认绿色加粗等宽数字（增益/有效）。 */
 .swRow {
   display:flex;
   justify-content:space-between;
@@ -255,6 +335,7 @@ canvas {
   font-weight:700;
   font-variant-numeric:tabular-nums;
 }
+/* .swRow.bad .v：减益/负面值用红 #ff9a8a，与绿色增益区分；下方 .swRow.dim .v 是弱化/未生效值（灰蓝、不加粗）。 */
 .swRow.bad .v {
   color:#ff9a8a;
 }
@@ -262,6 +343,8 @@ canvas {
   color:#6c7f9b;
   font-weight:400;
 }
+/* .swCardLine：已抽强化卡的列表行，图标+稀有度标+名字；.rn 是内联小标，用 currentColor 描边与文字，
+   具体颜色由 13-hud.js 的行内 style 按稀有度给，所以这里不写死颜色。 */
 .swCardLine {
   display:flex;
   gap:5px;
@@ -277,6 +360,11 @@ canvas {
   flex:0 0 auto;
 }
 /* 战场底部提示条：操作引导与 showTip() 弹出的一句话反馈 */
+/* 区块：战场底部提示条（#tip，操作引导文案与 13-hud.js 的 showTip() 反馈共用；绝对定位于 #canvasWrap 底部中央）。
+   left:50% + translateX(-50%) 居中、bottom:8px 贴底；pointer-events:none 不拦截点击；white-space:nowrap
+   默认不换行（02-responsive.css 在 max-width:560px 时改回 normal 并限宽 92vw）。
+   这里的默认文字颜色是信息蓝，showTip() 会临时写行内金色；04-pixel.css 又用 !important 覆盖文字色，
+   实际颜色随主题与调用方式而变，别把它当固定的金色。 */
 #tip {
   position:absolute;
   left:50%;
@@ -292,6 +380,12 @@ canvas {
   white-space:nowrap;
 }
 /* 全屏弹层通用样式：所有 class="ov" 的面板（首页/设置/图鉴/结算…）都用它铺满全屏并居中 */
+/* 区块：全屏弹层容器（.ov + .hidden 开关；共用它的有 #startOv 主界面、#verOv、#helpOv、#bookOv、
+   #pauseOv、#clearOv、#tutDoneOv、#buffOv、#levelsOv、#updOv、#introOv、#overOv、#setOv）。
+   position:fixed + inset:0 + z-index:50 盖住 HUD、侧栏和建塔面板；背景是中心略亮的径向深蓝黑渐变
+   （中心 rgba(14,24,46,.97) → 边缘 rgba(5,7,14,.995)），几乎不透明以遮住战场。
+   overflow-y:auto + overflow-x:hidden 让高内容能在弹层内滚动，不依赖被禁滚的 body；
+   -webkit-overflow-scrolling:touch 给旧 iOS 惯性滚动；text-align:center 让按钮/标题默认居中。 */
 .ov {
   position:fixed;
   inset:0;
@@ -308,9 +402,12 @@ canvas {
   overflow-x:hidden;
   -webkit-overflow-scrolling:touch;
 }
+/* .ov > *：弹性子项一律不伸不缩（flex:0 0 auto），保持标题、按钮、正文的自然高度，不被挤扁。 */
 .ov > * {
   flex:0 0 auto;
 }
+/* 首尾两条 auto 外边距配合：内容少时把子项推到中间（垂直居中），内容多时自动外边距归零，
+   又可以完整地从顶部向下滚动。比 justify-content:center 更安全——后者会让溢出内容顶到滚动区上方被裁切。 */
 .ov > :first-child {
   margin-top:auto;
 }
@@ -318,9 +415,16 @@ canvas {
   margin-bottom:auto;
 }
 /* 通用隐藏类：弹层开关就靠增删这个 class（display:none !important）*/
+/* .hidden：所有弹层默认带它，JS 用 classList.remove('hidden') 显示、add('hidden') 隐藏；
+   !important 用来压过 .ov 的 display:flex（以及其他带 display 的规则），否则弹层藏不掉。 */
 .hidden {
   display:none!important;
 }
+/* 区块：弹层通用文字与按钮（h1 是弹层大标题，.sub 是副标题，.btn 是胶囊按钮，.el 是玩法说明正文；
+   它们都配合 .ov 使用，04-pixel.css 在 .ov 内还会覆盖字色、圆角、边框与阴影）。 */
+/* h1：34px、5px 字距、800 加粗；文字用 90 度横向渐变（青 #5ad7ff → 紫 #8f7cff → 粉 #ff77c8），
+   通过 background-clip:text 裁进字形，并用 -webkit-text-fill-color:transparent 把填充透明化以露出渐变
+   （旧 WebKit/WebView 需要带前缀的写法）。不写 color:transparent，是因为部分 WebView 只认前缀属性。 */
 h1 {
   font-size:34px;
   letter-spacing:5px;
@@ -331,12 +435,16 @@ h1 {
   -webkit-text-fill-color:transparent;
 }
 /* 弹层副标题小字（标题下的说明行）*/
+/* .sub：13px、灰蓝 #93a6c4、行高 1.95；用来放标题下方的副说明或统计行，宽度由父级 flex 容器决定。 */
 .sub {
   font-size:13px;
   color:#93a6c4;
   line-height:1.95;
 }
 /* 通用按钮：所有弹层里的操作按钮共用（渐变底 + 描边 + 按下缩放）*/
+/* .btn：触控友好的大胶囊按钮——内边距 15px 46px、圆角 42px；蓝青描边 + 由上亮下暗的蓝色渐变底、
+   18px/3px 字距加粗亮白字、24px 蓝色外发光；margin-top:8px 与上一控件拉开。04-pixel.css 会把它整体
+   改成紫色实心直角+硬投影；03-home.css 也为首页主按钮和网格按钮加了局部的 !important 覆盖。 */
 .btn {
   margin-top:8px;
   padding:15px 46px;
@@ -350,6 +458,9 @@ h1 {
   box-shadow:0 0 24px rgba(60,150,255,.35);
 }
 /* 玩法说明正文块（#helpOv 里的 Markdown 式长文容器）*/
+/* .el：左对齐长文，12.5px、行高 1.9、灰蓝文字、max-width:330px。注意 #helpOv 里的 .el 有行内
+   max-width:520px，行内样式优先，所以玩法页实际比 330px 宽；330 是这个类在不被覆盖时的默认上限。
+   子项 b 是金色强调；i 取消斜体并换成绿色（被当作高亮关键词用，而非真正的斜体）。 */
 .el {
   font-size:12.5px;
   line-height:1.9;
@@ -365,6 +476,11 @@ h1 {
   color:#7cf5c0;
 }
 /* 建塔 / 升级面板：#sel 由 openBuild()/openTower() 动态填内容，位置由 placeMenu() 计算 */
+/* 区块：建塔/升级面板（#sel，DOM 在 #canvasWrap 内；14-input.js 的 openBuild()/openTower() 填内容，
+   placeMenu() 计算并写入 left/top）。absolute + z-index:30 高于左侧信息栏(22)、低于全屏弹层(50)；
+   初始 display:none，JS 打开后显示。深色底 rgba(14,22,40,.97)、蓝描边、14px 圆角、内边距 8px；
+   width:min(96vw,900px)：桌面最宽 900px，手机最多 96% 视口宽；max-height:90vh + overflow-y:auto
+   让内容超高时在面板内部滚动；text-size-adjust:100% 防止手机横屏时 WebView 自动把文字放大。 */
 #sel {
   position:absolute;
   z-index:30;
@@ -382,12 +498,17 @@ h1 {
   -webkit-text-size-adjust:100%;
   text-size-adjust:100%;
 }
+/* #sel .cards：塔卡网格，repeat(auto-fit,minmax(200px,1fr)) 让每列至少 200px，按面板宽度自动决定列数；
+   gap:5px 是卡片间距。窄屏下自然变成单列。 */
 #sel .cards {
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
   gap:5px;
 }
 /* 建塔面板里的单张塔卡（图标/名称/造价/定位/简介）*/
+/* #sel .card：单张塔卡是占满网格列的按钮，左对齐；min-width:0 防止 grid 子项被长内容撑宽；
+   圆角 10px、蓝调描边、深蓝底；:active 变亮蓝给触摸反馈，.dis（opacity:.42）是钱不够等不可选状态
+   由 14-input.js 加类。注意它和 .ov .card 等虽同名 .card，但靠 #sel 前缀限定作用范围。 */
 #sel .card {
   display:block;
   width:100%;
@@ -406,6 +527,9 @@ h1 {
 #sel .card.dis {
   opacity:.42;
 }
+/* 下方是塔卡内部排版：.ch 头部横排（.ci 图标 15px、名称加粗、.cp 造价用 margin-left:auto 推右、金色等宽数字）；
+   .cs 描述 10px 淡蓝、.ce 效果 10px 绿色、.cu 升级/提示 10px 橙色；三者都允许 overflow-wrap:anywhere，
+   这样中文或长词在手机窄卡片内能换行不横向溢出。 */
 #sel .ch {
   display:flex;
   align-items:center;

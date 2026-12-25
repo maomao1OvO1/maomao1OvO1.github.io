@@ -32,6 +32,24 @@
            并调用 addLog() 把事件追加到「事件记录」区（最多保留 50 条）。
         4. 手柄部分用 updateGamepadInfo() 读取当前手柄并轮询按钮/摇杆变化。
         5. 点击底部「清除统计与记录」按钮调用 resetAll()，重置所有统计与日志。
+    四、补充：依赖、界面节点、权限隐私与修改注意
+    依赖：共享 ../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css，
+    以及 /site-config.js、/gate.js、/site-shell.js；业务监听和样式都在本页内联，不另载业务脚本。
+    本页内联脚本把输入数据只放在内存与 DOM 中，不发起网络请求，也不写 localStorage/sessionStorage。
+    DOM：keyboardStatus/keyValue/keyDownCount/keyUpCount；mouseStatus/mouseValue；
+    touchStatus/touchValue/touchStartCount/maxTouch；gamepadStatus/gamepadValue/buttonCount/axisCount；
+    eventLog（事件日志容器）；底部清除按钮、顶部返回按钮、底部返回按钮都使用内联 onclick。
+    权限与隐私：键盘、鼠标、触摸监听不需要系统授权，只在页面位于前台并实际收到事件时记录；不要在本页
+    输入真实密码等敏感内容，因为键盘事件会捕获键名并短暂显示在页面日志中。鼠标只显示视口坐标，
+    触摸只显示触摸点数和次数，手柄只显示 id/数量与变化摘要。最多保留 50 条日志，不落盘、不上传、
+    不发送分析；刷新会清空页面统计与日志，清除按钮只重置 resetAll() 中列出的项目（手柄显示不清）。
+    兼容：Pointer Events 只统计 pointerType === "mouse" 的指针，触摸另有 Touch Events；桌面无触摸输入时
+    不会产生触摸统计；不支持 getGamepads 的浏览器用空数组回退，轮询仍继续但不会抛错。
+    CSS 的 user-select:none 防止拖动选字干扰测试，也导致日志文字不能直接选中；主题只读 localStorage.theme。
+    修改注意：只补注释无需改 ?v=/SW 缓存值；若改共享脚本或样式本身，按全站发布流程同步版本。
+    日志拼接使用了 innerHTML，现有调用包含键盘 event.key 与手柄 id 等外部字符串；注释任务不改变该行为，
+    新增日志来源时不要直接传入不可信 HTML；修复转义或改用 textContent 应作为单独评审的行为变更。
+    不要移除触摸监听的 passive:true（避免阻塞滚动）与日志上限 50；resetAll() 只清理其函数内列出的项目。
     ============================================================
 -->
 <html lang="zh-CN">
@@ -57,10 +75,15 @@ content="width=device-width,initial-scale=1.0">
 
 <style>
 
+/* 区块：亮色主题·基础布局与统计卡片 —— 未加 body.dark-mode 时的默认样式；本段含基础布局（body/h1/.desc/.card/.section）、
+   结果框与统计网格、日志、按钮和固定在右上角的 .hardware-back。没有自写 @media：.card 用 width:100%+max-width:700px
+   自适应宽度；.stats 固定两列（1fr 1fr），本页内联样式没有把它在窄屏改成单列的规则，改窄屏布局前需另行核对。 */
 *{
     box-sizing:border-box;
 }
 
+/* 页面基础：浅灰底、深色字、居中排版；user-select:none 与 -webkit- 前缀避免鼠标/触摸拖动时选中文字干扰测试
+   （日志也因此无法直接划选复制）；左右内边距较小，让窄屏卡片有更多可用宽度。 */
 body{
     margin:0;
     padding:20px 10px;
@@ -68,6 +91,8 @@ body{
     font-family:Arial,sans-serif;
     background:#f5f5f5;
     color:#222;
+    /* 禁止选中文本：测试时拖动/触摸不应选中页面文字；-webkit-user-select 是旧 Safari 前缀；
+       代价是日志文字也不能直接选中复制，这是当前页面设计。 */
     user-select:none;
     -webkit-user-select:none;
 }
@@ -81,6 +106,8 @@ h1{
     margin-bottom:18px;
 }
 
+/* 卡片容器（玻璃拟态）：width:100% + max-width:700px 配合 margin:15px auto，在宽屏居中、窄屏铺满可用宽度；
+   backdrop-filter 做背景模糊，-webkit- 前缀兼容旧版 Safari。 */
 .card{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
     width:100%;
     max-width:700px;
@@ -91,6 +118,8 @@ h1{
     box-shadow:0 5px 20px #0002;
 }
 
+/* 区块：亮色主题·测试分区与读数 —— 四个自研测试分区都是 .card 内的 .section（浅灰 #eee 圆角块）；
+   .status 表示等待/检测状态，.value 用于计数和数量，word-break:break-word 避免长手柄 id 或文字撑破窄屏。 */
 .section{
     margin:15px 0;
     padding:18px;
@@ -115,6 +144,7 @@ h1{
     word-break:break-word;
 }
 
+/* 当前值框 .event-box 也带 backdrop-filter 与 -webkit- 前缀；.event-value 用 24px 粗体突出最近按键、坐标、触摸点或手柄信息。 */
 .event-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
     min-height:90px;
     padding:15px;
@@ -134,6 +164,7 @@ h1{
     font-weight:bold;
 }
 
+/* 两列等宽统计网格：grid-template-columns:1fr 1fr 让每组两个计数并排，gap:10px 留间距；本页内联样式固定两列，没有窄屏改单列的媒体查询。 */
 .stats{
     display:grid;
     grid-template-columns:1fr 1fr;
@@ -141,6 +172,7 @@ h1{
     margin-top:12px;
 }
 
+/* .stat 是统计小卡，.small 是 13px 灰色标签，与粗体 .value 组成“标签 + 读数”；只作显示，不接收输入。 */
 .stat{
     padding:12px;
     background:#FBF9FE;
@@ -153,6 +185,8 @@ h1{
     line-height:1.6;
 }
 
+/* 区块：亮色主题·事件日志 —— .log-title 是“事件记录”小标题；#eventLog 限制 max-height:320px 并纵向滚动，
+   防止日志把页面无限拉长；每条 .log 为圆角浅灰块，内部 .log-time 为 12px 灰字，word-break:break-word 处理长键名/手柄名。 */
 .log-title{
     margin-top:25px;
     font-size:20px;
@@ -181,6 +215,8 @@ h1{
     font-size:12px;
 }
 
+/* 四条左侧 4px 色条用于快速区分设备来源，对应 addLog() 传入的 className：键盘紫 #6543a4、鼠标蓝 #3498db、
+   触摸粉 #e84393、手柄绿 #27ae60；这里只负责颜色，内容与时间由 addLog() 写入。 */
 .log-keyboard{
     border-left:4px solid #6543a4;
 }
@@ -197,6 +233,9 @@ h1{
     border-left:4px solid #27ae60;
 }
 
+/* 区块：亮色主题·操作按钮与固定返回键 —— 普通按钮为浅紫底、紫字，宽度上限 350px 并按压缩小 .97；
+   本段 .hardware-back 用 position:fixed、z-index:9999 固定在右上角，后续 ../hardware.css 还会用 !important 接管位置/尺寸/配色；
+   它也是 button，但自己的 width:auto/max-width:none 覆盖了普通按钮的宽度；:not(.hardware-back) 只用于暗色配色排除它。 */
 button{
     width:90%;
     max-width:350px;
@@ -230,6 +269,8 @@ button:active{
     z-index:9999;
 }
 
+/* 这条深色返回键规则保留浅紫配色，但后面第二段黑调覆盖层与随后加载的 ../hardware.css 都有 !important 的暗色返回键规则，
+   最终暗色是深底淡紫字（共享样式还额外设 border-color）；修改返回键颜色时需连同这两处层叠一起核对，不要只看这条。 */
 body.dark-mode .hardware-back{
     background:#e5dcff;
     color:#6543a4;
@@ -238,6 +279,10 @@ body.dark-mode .hardware-back{
 
 
 
+/* 区块：深色主题·第一段基础暗色 —— 由内联脚本读取 localStorage.theme === "dark" 并给 body 加 dark-mode 后生效；
+   本段覆盖页面背景/正文、玻璃卡片、说明文字、.section/.stat/.log/.event-box 与除 .hardware-back 外的普通按钮。
+   它位于亮色基础之后；第二段内联样式用 !important 再声明黑调，最后加载的 ../hardware.css 也有高优先级暗色规则，
+   实际颜色需按三者优先级与加载顺序判断，不要只看这一段。 */
 body.dark-mode{
     background:#121212;
     color:#eee;
@@ -262,6 +307,8 @@ body.dark-mode .event-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-b
     background: rgba(30, 30, 42, .72);
 }
 
+/* :not(.hardware-back) 只改普通按钮，显式放过返回键，避免它继承暗色按钮底/字；返回键在此段保留浅色，
+   后面第二段黑调覆盖层与再后面加载的 ../hardware.css 会把它改成深底淡紫字。 */
 body.dark-mode button:not(.hardware-back){
     background:#333;
     color:#FBF9FE;
@@ -278,6 +325,10 @@ body.dark-mode button:not(.hardware-back){
 
 
 <style>
+/* 区块：深色主题·黑调覆盖层 —— 本段是页面第二段内联 style，位于第一段内联样式之后，但早于后面的
+   ../hardware.css、bg.css、responsive.css、site-system.css；只在 body.dark-mode（脚本顶部读 theme）时命中，
+   用 !important 覆盖第一段通用配色。它会改通用 .card、标题/段落、button/input 和 .hardware-back 的黑底/紫字；
+   修改主题需同时对照第一段 dark-mode 规则与随后加载的外链样式，不能只改一处。 */
 /* 第二段样式：覆盖主站深色体系的黑调覆盖层（用 !important 强制覆盖配色） */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
@@ -319,6 +370,8 @@ body.dark-mode .hardware-back{
 <body>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：顶部导航与返回硬件大厅 —— .mm-back-home 指向主站 /；.hardware-back 是固定在右上角的内联 onclick，跳 ../index.html。
+     它们只是导航；因为键盘/鼠标/触摸监听挂在 window 上，点击或用键盘激活按钮也会被本页当作输入事件记录。 -->
 <!-- ====== 页面主体 ====== -->
 <!-- 顶部固定「返回硬件大厅」按钮，点击跳回上一级目录的 index.html -->
 <button
@@ -329,6 +382,7 @@ body.dark-mode .hardware-back{
 
 </button>
 
+<!-- 区块：页面标题与说明 —— 静态介绍本页四类测试（键盘、鼠标、触摸、手柄）；下方 .card 汇总四块结果与事件记录。 -->
 <h1>⌨️ 输入设备测试</h1>
 
 <p class="desc">
@@ -336,6 +390,8 @@ body.dark-mode .hardware-back{
 </p>
 
 
+<!-- 区块：输入测试总卡片 —— .card 内四个 .section 分别绑定键盘/鼠标/触摸/手柄的结果节点；#eventLog 记录最近 50 条，
+     所有统计与快照只存在本次页面内存中，不写入 localStorage/网络。 -->
 <div class="card">
 
 <!-- 主卡片：内部依次承载 键盘/鼠标/触摸/手柄 四块测试区 + 底部事件记录区 -->
@@ -345,6 +401,8 @@ body.dark-mode .hardware-back{
 <!-- 监听 keydown / keyup，统计按下/释放次数，显示最近按下的键名 -->
 <!-- ========================= -->
 
+<!-- 区块：键盘测试区 —— #keyboardStatus/#keyValue/#keyDownCount/#keyUpCount 由内联脚本在 window 的 keydown/keyup
+     回调中更新；计数是事件次数（长按自动重复也计），不是物理按键数；最近键名取 event.key（当前布局的键名）。 -->
 <div class="section">
 
 <h2>⌨️ 键盘</h2>
@@ -413,6 +471,8 @@ class="value">
 <!-- 监听 pointermove / pointerdown / pointerup / wheel，显示坐标并记录事件 -->
 <!-- ========================= -->
 
+<!-- 区块：鼠标测试区 —— #mouseStatus/#mouseValue 由 window 的 pointermove/pointerdown 回调更新；pointerup 与 wheel
+     只追加日志、不改状态或坐标；仅处理 pointerType === "mouse"，坐标为视口内取整后的 clientX/clientY。 -->
 <div class="section">
 
 <h2>🖱️ 鼠标</h2>
@@ -446,6 +506,8 @@ class="event-value">
 <!-- 监听 touchstart / touchmove / touchend，统计触摸点数与最大同时点数 -->
 <!-- ========================= -->
 
+<!-- 区块：触摸测试区 —— #touchStatus/#touchValue/#touchStartCount/#maxTouch 由 window 的 touchstart/touchmove/touchend
+     回调更新；点数取 event.touches.length（当前仍在屏幕上的手指数），最大值只在 touchstart 比较；只存内存。 -->
 <div class="section">
 
 <h2>👆 触摸</h2>
@@ -513,6 +575,9 @@ class="value">
 <!-- 监听 gamepadconnected / gamepaddisconnected，轮询按钮与摇杆状态 -->
 <!-- ========================= -->
 
+<!-- 区块：手柄信息测试区 —— #gamepadStatus/#gamepadValue/#buttonCount/#axisCount 由 gamepadconnected/gamepaddisconnected
+     和每帧 updateGamepadInfo() 写入；按钮变化与摇杆明显变化会追加 #eventLog；此处只有概况和日志，
+     不做按键/摇杆可视化（动画式手柄测试见 gamepad.html）。 -->
 <div class="section">
 
 <h2>🎮 手柄</h2>
@@ -580,6 +645,8 @@ class="value">
 <!-- 所有输入事件都会追加到下方列表，最多保留 50 条 -->
 <!-- ========================= -->
 
+<!-- 区块：事件日志区 —— .log-title 是标题，#eventLog 是列表；addLog() 把新记录 prepend 到顶部，超过 50 条就删除最旧（lastChild）；
+     .log-keyboard/.log-mouse/.log-touch/.log-gamepad 决定左侧色条，resetAll() 用 innerHTML="" 清空整个列表。 -->
 <div class="log-title">
 📋 事件记录
 </div>
@@ -591,6 +658,8 @@ class="value">
 </div>
 
 
+<!-- 区块：清除统计与记录 —— 按钮内联 onclick="resetAll()"；它把键盘/触摸计数与显示、鼠标显示和 #eventLog 复原，
+     但不清空 activeGamepad 或手柄信息、不取消监听/rAF 循环；点击按钮自身也是输入事件，详见 resetAll() 说明。 -->
 <!-- 底部「清除」按钮：点击后调用 resetAll() 重置所有统计并清空事件记录 -->
 <button onclick="resetAll()">
 🧹 清除统计与记录
@@ -601,6 +670,20 @@ class="value">
 
 <script>
 
+/* 区块：输入设备采集与统计（本页唯一内联脚本，文件级说明）
+ * 用途：在 window 上监听键盘、鼠标、触摸并轮询手柄，更新四块结果区和 #eventLog；按钮 onclick 调 resetAll()。
+ * 依赖 DOM：#keyboardStatus/#keyValue/#keyDownCount/#keyUpCount、#mouseStatus/#mouseValue、
+ *       #touchStatus/#touchValue/#touchStartCount/#maxTouch、#gamepadStatus/#gamepadValue/#buttonCount/#axisCount、#eventLog。
+ * 浏览器接口：KeyboardEvent 的 keydown/keyup；PointerEvent 的 pointermove/down/up（只接受 pointerType "mouse"）；
+ *       TouchEvent 的 touchstart/move/end（passive:true）；WheelEvent 的 wheel；Gamepad API（navigator.getGamepads 可能不存在）；
+ *       requestAnimationFrame、Date.toLocaleTimeString；localStorage 只读 theme。无 fetch、无外部业务脚本。
+ * 流程：顶部先应用主题 → 初始化内存计数/快照 → 依次注册各 window 监听 → 调用 gamepadLoop() 启动 rAF 轮询 → resetAll() 清统计。
+ * 隐私：只在本页 DOM/内存保存键名、视口坐标、触摸点数、手柄 id/按钮/轴摘要，日志最多 50 条；不写存储、不上传、不录制。
+ *       键盘监听能看到页面收到的一切键名，测试时不要输入密码等敏感内容；输入不会被 preventDefault 拦截。
+ * 注意：日志用 innerHTML 拼接部分浏览器/设备提供的字符串（event.key、gamepad.id），新增来源需防 HTML 注入；
+ *       所有监听未在页面卸载或重置时移除，rAF 循环无取消句柄；具体局限见各函数/监听处。
+ */
+
 // ============================================================
 // 脚本入口
 // 分区顺序：深色模式 → 数据 → 事件记录 → 键盘 → 鼠标 → 触摸 → 手柄 → 清除
@@ -610,12 +693,15 @@ class="value">
 // 深色模式
 // ============================
 
+/* 区块：主站深色模式（脚本顶部先执行）—— 只认 theme === "dark"，命中就给 body 加 dark-mode 触发内联暗色规则；
+   不兼容 darkMode 键、不写回存储、不监听 storage 变化；getItem 未包 try/catch，被禁用时抛错会阻断后续监听与轮询。 */
 // 读取 localStorage 中保存的主题，若为 "dark" 则给 body 添加 dark-mode 类
 if(
     localStorage.getItem("theme")
     === "dark"
 ){
 
+    /* 仅添加类名切换配色，不保存主题选择；若这里因存储访问抛错，后面的变量初始化和事件绑定都不会执行。 */
     document.body.classList.add(
         "dark-mode"
     );
@@ -636,6 +722,7 @@ let maxTouch=0;
 
 let activeGamepad=null;
 
+/* previousButtons/previousAxes 保存上一帧按钮按压布尔值和轴数值，只用于对比变化、防止每帧重复写日志；仅在内存里。 */
 let previousButtons=[];
 
 let previousAxes=[];
@@ -649,6 +736,10 @@ let previousAxes=[];
 //   参数 className : 决定日志左侧色条（区分键盘/鼠标/触摸/手柄）
 // ============================
 
+/* 补充：@param {string} type 日志标题前缀（可含表情）；@param {string} text 日志正文；@param {string} className
+ * 设备色条类名 log-keyboard/log-mouse/log-touch/log-gamepad。@returns {undefined} 无返回值。
+ * @副作用 新建 div.log，用本地 toLocaleTimeString() 写时间，prepend 到 #eventLog；超过 50 条时循环删除最旧（lastChild）。
+ * type/text 直接拼进 innerHTML，并非全是常量（event.key、手柄 id 来自浏览器/设备），新增外部来源时须防 HTML 被解析。 */
 function addLog(
     type,
     text,
@@ -680,10 +771,13 @@ function addLog(
         new Date();
 
 
+    /* 时间戳只用于页面显示，跟随访问者系统的区域/语言格式；不参与计算、不写入存储。 */
     const time =
         now.toLocaleTimeString();
 
 
+    /* 原实现直接拼 innerHTML，浏览器/设备提供的 type/text 不会自动做 HTML 转义；这些内容通常安全，
+       但不要新增不可信来源，彻底改为 textContent 或转义应另案评审，不在注释任务中改代码。 */
     // 用 HTML 字符串填充日志内容：时间 + 类型 + 内容
     item.innerHTML =
         '<div class="log-time">' +
@@ -701,6 +795,7 @@ function addLog(
     );
 
 
+    /* 50 条是内存/DOM 规模上限：用 while 而不是 if，一次超出多条也能裁回；新记录在最前，lastChild 是最旧的一条。 */
     // 限制日志最多保留 50 条，超出则删除最旧的一条
     while(
         log.children.length > 50
@@ -721,6 +816,9 @@ function addLog(
 // ============================
 
 // 按下任意键：按下计数 +1，显示键名，更新状态，追加日志
+/* 回调说明（匿名 function）：@param {KeyboardEvent} event 是键盘事件，读取 event.key（当前布局的键名/字符，不是物理键位 event.code）；
+ * 无返回值。@副作用 keyDownCount++ 并写 #keyDownCount、#keyValue、#keyboardStatus，addLog("⌨️ 键盘按下", event.key, "log-keyboard")。
+ * 不 preventDefault/stopPropagation：浏览器默认动作照常，长按自动重复的 keydown 也逐次计数；不检查事件目标，操作按钮或输入框的键也统计。 */
 window.addEventListener(
     "keydown",
     function(event){
@@ -762,6 +860,9 @@ window.addEventListener(
 
 
 // 释放任意键：释放计数 +1，更新显示，追加日志
+/* 回调说明（匿名 function）：@param {KeyboardEvent} event，取 event.key 写日志；无返回值。
+ * @副作用 keyUpCount++、写 #keyUpCount，并追加 "⌨️ 键盘释放" 日志；不改 #keyboardStatus/#keyValue，不拦截默认行为。
+ * 只有页面收到释放事件才计数，窗口失焦/切换应用等可能收不到 keyup，因此按下与释放次数不保证相等。 */
 window.addEventListener(
     "keyup",
     function(event){
@@ -794,7 +895,12 @@ window.addEventListener(
 // 只处理 pointerType 为 "mouse" 的事件，排除触摸/笔等其他指针
 // ============================
 
+/* 区块：鼠标指针事件（window 级）—— Pointer Events 统一鼠标/触摸/笔，但本页只接受 pointerType === "mouse"，
+   其余指针立即 return，避免与下方触摸区分重复计数；移动不写日志以免高频刷屏，也不拦截默认行为。 */
 // 鼠标移动：更新坐标并标记「检测到鼠标」
+/* 回调说明（匿名 function）：@param {PointerEvent} event；只有 pointerType === "mouse" 才继续，其余指针在下面 return。
+ * 无返回值。@副作用 把 #mouseValue 写成 Math.round(clientX) + " , " + Math.round(clientY)，并写 #mouseStatus="🟢 检测到鼠标"；
+ * 不记日志（移动事件高频）；clientX/clientY 是相对视口左上角的 CSS 像素，不是页面绝对坐标，取整只为显示。 */
 window.addEventListener(
     "pointermove",
     function(event){
@@ -834,6 +940,9 @@ window.addEventListener(
 
 
 // 鼠标按下：更新状态并追加日志
+/* 回调说明（匿名 function）：@param {PointerEvent} event；只接受 pointerType === "mouse"，其余立即返回；无返回值。
+ * @副作用 写 #mouseStatus="🟢 鼠标按下"，addLog("🖱️ 鼠标按下", "按钮 " + event.button, "log-mouse")。
+ * event.button 为按钮号（0 左、1 中、2 右，可能还有侧键）；代码不限制哪个按钮、不 preventDefault，所以右键菜单等默认动作仍会发生。 */
 window.addEventListener(
     "pointerdown",
     function(event){
@@ -869,6 +978,8 @@ window.addEventListener(
 
 
 // 鼠标释放：追加日志（仅鼠标事件）
+/* 回调说明（匿名 function）：@param {PointerEvent} event；只接受 pointerType === "mouse"；无返回值。
+ * @副作用 仅追加 addLog("🖱️ 鼠标释放", "按钮 " + event.button, "log-mouse")；不改 #mouseStatus/#mouseValue（按下文案会保留），不 preventDefault。 */
 window.addEventListener(
     "pointerup",
     function(event){
@@ -897,6 +1008,9 @@ window.addEventListener(
 
 
 // 鼠标滚轮：根据滚动方向追加日志
+/* 回调说明（匿名 function）：@param {WheelEvent} event；无返回值。@副作用 仅追加一条滚轮日志，不改坐标/状态，也不 preventDefault，页面照常滚动。
+ * 这里没有 pointerType 过滤（WheelEvent 没有该字段），鼠标轮、触控板甚至触屏滚动都可能触发；只按 deltaY > 0 判定向下，否则一律向上，
+ * 所以 deltaY === 0 或纯横向滚动也显示“向上”。滚动很密集时会高频写日志并很快达到 50 条上限。 */
 window.addEventListener(
     "wheel",
     function(event){
@@ -920,7 +1034,14 @@ window.addEventListener(
 // 各监听均使用 passive:true，避免影响页面滚动性能
 // ============================
 
+/* 区块：触摸事件（window 级）—— touchstart/touchmove/touchend 三个监听都传 {passive:true}；passive 表示监听器不会调用
+   preventDefault，浏览器不用等 JS 就能滚动页面，避免触摸卡顿。没有监听 touchcancel，被系统手势/来电等打断时可能收不到结束事件。
+   桌面浏览器通常不派发 Touch Events，不会凭空产生触摸统计；这些监听不需要系统授权。 */
 // 触摸开始：统计开始次数与当前点数，并记录最大同时点数
+/* 回调说明（匿名 function）：@param {TouchEvent} event，event.touches 是当前仍按在屏幕上的全部触点；无返回值。
+ * @副作用 touchStartCount++ 并写 #touchStartCount；写 #touchValue=当前点数 count，若 count > maxTouch 就更新 maxTouch 与 #maxTouch；
+ * 写 #touchStatus="🟢 检测到触摸"，addLog("👆 触摸开始", count + " 个触摸点", "log-touch")。
+ * 每次 touchstart 事件计一次（一个事件可新增多根手指），不是每根手指各加一次；最大值只在 start 里比较，move 不更新。 */
 window.addEventListener(
     "touchstart",
     function(event){
@@ -988,6 +1109,8 @@ window.addEventListener(
 
 
 // 触摸移动：只更新当前点数，不写日志（避免高频刷屏）
+/* 回调说明（匿名 function）：@param {TouchEvent} event；无返回值。@副作用 只用 event.touches.length 实时写 #touchValue，
+ * 不递增计数、不写日志（move 很频繁，写日志会刷屏并挤掉有效记录），不 preventDefault，滚动/缩放等手势不受拦截。 */
 window.addEventListener(
     "touchmove",
     function(event){
@@ -1017,6 +1140,9 @@ window.addEventListener(
 
 
 // 触摸结束：显示剩余点数并追加日志
+/* 回调说明（匿名 function）：@param {TouchEvent} event；无返回值。@副作用 把剩余触点数 event.touches.length 写进 #touchValue，
+ * addLog("👆 触摸结束", "剩余 " + count + " 个触摸点", "log-touch")；不减少 touchStartCount、不改 maxTouch、不更新 #touchStatus。
+ * event.touches 不包含刚离开的触点，所以显示的是剩余手指数；被系统取消的触摸走 touchcancel，本页没有该监听。 */
 window.addEventListener(
     "touchend",
     function(event){
@@ -1054,7 +1180,14 @@ window.addEventListener(
 // 监听「手柄接入」与「手柄拔出」事件
 // ============================
 
+/* 区块：手柄连接与断开事件（window 级）—— connected 保存 activeGamepad、清空上一只的按钮/轴快照并立即刷新；
+   disconnected 只在 index 与 activeGamepad 相同时清引用，但无论断开哪只都会重置显示和写日志；下一帧轮询可重新发现仍连接的手柄。
+   实际按钮/摇杆数值由下面的 rAF 轮询读取，两个事件只负责连接状态切换与日志。 */
 // 手柄接入：保存手柄对象并更新界面与日志
+/* 回调说明（匿名 function）：@param {GamepadEvent} event，event.gamepad 是刚接入的手柄对象/快照；无返回值。
+ * @副作用 activeGamepad=event.gamepad；previousButtons/previousAxes 清空，使旧设备的按压/摇杆基线失效、下一帧按未按/0 重新比较；
+ * 写 #gamepadStatus="🟢 手柄已连接"，addLog("🎮 手柄连接", event.gamepad.id, "log-gamepad")，再立即调用 updateGamepadInfo() 刷新 id/数量。
+ * 多只手柄先后接入时这里以最后接入的为当前手柄，直到它断开或轮询回退选择第一只；id 由浏览器/手柄提供，直接交给 addLog() 的 innerHTML。 */
 window.addEventListener(
     "gamepadconnected",
     function(event){
@@ -1096,6 +1229,10 @@ window.addEventListener(
 
 
 // 手柄拔出：清空对应手柄引用并重置显示
+/* 回调说明（匿名 function）：@param {GamepadEvent} event 为断开事件；无返回值。
+ * @副作用 仅当 event.gamepad.index === activeGamepad.index 时把 activeGamepad 置 null；之后总是把 #gamepadStatus="未检测到手柄"、
+ * #gamepadValue/#buttonCount/#axisCount 重置为 "--"，并 addLog("🎮 手柄断开", event.gamepad.id, "log-gamepad")。
+ * 这里没有清空 previousButtons/previousAxes（旧快照保留）；即使断开的是另一只手，也先清本区显示，下一帧若仍找到手柄会写回“已连接”。 */
 window.addEventListener(
     "gamepaddisconnected",
     function(event){
@@ -1157,9 +1294,15 @@ window.addEventListener(
 // updateGamepadInfo(): 读取当前手柄信息，并对比按钮/摇杆的状态变化
 // ============================
 
+/* 补充：无参数；@returns {undefined} 无返回值，只靠副作用更新 DOM 与日志。
+ * 副作用：读 navigator.getGamepads()（不存在时用 [] 兜底），优先取 activeGamepad.index 的最新条目，否则遍历非空项并重新绑定；
+ * 无可用手柄时提前返回，不主动改状态；找到手柄时写 #gamepadStatus/#gamepadValue/#buttonCount/#axisCount，并按变化追加日志。
+ * 浏览器不主动推送按钮/轴刷新，只有持续取得最新快照才会看到变化；按钮和轴都用 0 基下标循环，日志里按钮显示 i+1、轴显示 i。 */
 function updateGamepadInfo(){
 
     // 获取当前所有已连接手柄（API 不存在时用空数组兜底）
+    /* 特性判断用三元：没有 navigator.getGamepads 的老浏览器取 []，下面找不到 pad 会提前 return，不抛错；
+       这里只兼容“方法不存在”，若方法存在但同步抛错，本函数没有 try/catch 可接。 */
     const pads =
         navigator.getGamepads
         ? navigator.getGamepads()
@@ -1169,6 +1312,7 @@ function updateGamepadInfo(){
     let pad=null;
 
 
+    /* 优先按 index 从最新快照中取当前手柄：每帧返回的 Gamepad 对象可能不是同一引用，所以用 index 而不是对象相等比较。 */
     // 优先取上一次记录的手柄（通过 index 定位）
     if(activeGamepad){
 
@@ -1180,6 +1324,7 @@ function updateGamepadInfo(){
     }
 
 
+    /* 回退扫描：覆盖页面打开前已接入、connected 事件未派发、或记录项的 index 已取不到的情况；取第一只非空手柄并重新绑定。 */
     // 若取不到，则遍历所有手柄，找一个可用的作为当前手柄
     if(!pad){
 
@@ -1202,6 +1347,8 @@ function updateGamepadInfo(){
     }
 
 
+    /* 无可用手柄就提前返回、不改状态和 DOM（初始 HTML 或断开事件已给状态）；
+       若手柄静默消失又没触发断开事件，本函数不会主动把显示改成“未检测到手柄”。 */
     // 仍然没有任何手柄则直接返回
     if(!pad){
 
@@ -1210,6 +1357,7 @@ function updateGamepadInfo(){
     }
 
 
+    /* 找到手柄：每帧都更新状态文本、id、按钮数与摇杆数，即使值没变也重写 textContent；纯本地 DOM 操作，不写存储/网络。 */
     // 更新手柄状态与基本信息
     document.getElementById(
         "gamepadStatus"
@@ -1240,6 +1388,9 @@ function updateGamepadInfo(){
         );
 
 
+    /* 按钮变化检测：只比较布尔 pressed 与上一帧，状态翻转才记日志（按下一次/释放一次）；长按保持 true 不重复记。
+       previousButtons[i] || false 把没有历史记录的位置视为未按下；若按钮数量增加或快照被清空，当前按住的按钮会记一次“按下”。
+       日志编号用 i+1（从 1 开始，便于阅读），与轴号/数组下标（从 0 开始）不是同一种编号。 */
     // ========================
     // 手柄按钮变化
     // 逐一对比每个按钮「上次按压状态」，只有状态发生变化时才记录
@@ -1251,6 +1402,7 @@ function updateGamepadInfo(){
         i++
     ){
 
+        /* 每帧读当前按钮的布尔 pressed；这里不看模拟量 value，只有模拟量变化且未达到 pressed 判定时不会在本区记日志。 */
         // 当前按钮是否被按下
         const pressed =
             pad.buttons[i].pressed;
@@ -1287,6 +1439,9 @@ function updateGamepadInfo(){
     }
 
 
+    /* 摇杆轴变化检测：只比较相邻两帧的绝对差，Math.abs(value-old) > 0.15 才记日志，过滤静止噪声与手指轻微抖动；
+       old 取 previousAxes[i] || 0；previousAxes[i] 每帧无论是否写日志都会更新为 value，所以这是“相邻帧差”，不是“相对上次日志的累计变化”：
+       若摇杆每帧缓慢漂移、步长都不超过 0.15，即使累计偏移很大也不会产生日志，这是当前阈值方案的局限。 */
     // ========================
     // 摇杆变化
     // 逐一对比每根轴「上次数值」，变化超过 0.15 才记日志
@@ -1316,6 +1471,8 @@ function updateGamepadInfo(){
          */
 
         // 若变化超过 0.15 则追加日志
+        /* 阈值 0.15 是经验抗抖值，严格大于才记（等于不记）；轴值正常约 -1~1，没有另外设置中心死区，也不对比较用的值取整；
+           日志显示用 toFixed(2) 保留两位小数，轴号 i 从 0 起，与上方按钮日志的 i+1 不同。 */
         if(
             Math.abs(
                 value-old
@@ -1345,6 +1502,9 @@ function updateGamepadInfo(){
 
 // 手柄轮询主循环：每帧调用 updateGamepadInfo() 检查一次，
 // 随后通过 requestAnimationFrame 安排下一帧，实现持续轮询。
+/* 补充：无参数；@returns {undefined} 从不靠返回值结束，每帧都会再排下一帧。@副作用 调用 updateGamepadInfo() 读写 DOM/日志，
+ * 然后 requestAnimationFrame(gamepadLoop) 预约下一次回调。没有保存或取消 rAF 句柄的条件，页面存活期间持续运行；
+ * 标签页隐藏时浏览器可能降频或暂停，恢复可见后再继续；不支持 Gamepad API 的环境同样会跑循环，只是读取时用空数组返回。 */
 function gamepadLoop(){
 
     updateGamepadInfo();
@@ -1356,6 +1516,7 @@ function gamepadLoop(){
 }
 
 
+/* 脚本在 DOM 末尾执行，直接启动首帧；不等 gamepadconnected，因此会通过 getGamepads() 轮询发现页面加载前已连接的手柄。 */
 // 启动手柄轮询
 gamepadLoop();
 
@@ -1365,6 +1526,12 @@ gamepadLoop();
 // resetAll(): 重置所有统计数值与界面显示，并清空事件记录
 // ============================
 
+/* 补充：无参数；@returns {undefined} 无返回值。@副作用 将 keyDownCount、keyUpCount、touchStartCount、maxTouch 归零，
+ * previousButtons/previousAxes 置空数组；写回 #keyDownCount/#keyUpCount/#keyValue/#keyboardStatus、
+ * #touchStartCount/#maxTouch/#touchValue/#touchStatus、#mouseValue/#mouseStatus 的初始文案，并把 #eventLog.innerHTML 清空。
+ * 不清理：activeGamepad、#gamepadStatus/#gamepadValue/#buttonCount/#axisCount（手柄信息保持原样）、window 上的事件监听、
+ * gamepadLoop 的 rAF 循环，也不改变真实触摸/按键状态。清空快照后，若下一帧仍有按钮按住或轴偏离，可能马上出现新的“按下/摇杆”日志。
+ * 点击或按键激活清除按钮本身也会产生输入记录；不同输入方式的 keyup/pointerup 与 click 先后顺序不同，清空后仍可能留下本次激活的后续日志。 */
 function resetAll(){
 
     // 重置所有统计变量为初始值
@@ -1374,6 +1541,7 @@ function resetAll(){
     touchStartCount=0;
     maxTouch=0;
 
+    /* 只重置四个计数与两个对比基线；activeGamepad 和手柄信息区不清，下一帧会继续轮询并与空快照比较。 */
     previousButtons=[];
     previousAxes=[];
 

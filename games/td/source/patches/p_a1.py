@@ -18,6 +18,10 @@
 
 每处替换都要求「精确整段 + 全文唯一（count==1）」，不唯一/找不到就打印标签与匹配数并 exit(1)。
 """
+# 历史留档补充：目标路径由 GAME 写死的旧安卓单文件路径提供，可用 TD_PATCH_TARGET 覆盖；
+# 脚本只处理这一份 HTML，不是对当前 src/ 的构建工具。它先确认目标存在、按特征拒绝重复应用，
+# 再在内存中依次替换，全部命中后才以 UTF-8 写回（默认换行转换，可能把 CRLF 归一化）。
+# 下面的 OLD/NEW 是待写入旧版 HTML 的 JS 文本；本文件自身只做字符串替换，不会执行其中的 JS。
 import io
 import os
 import sys
@@ -27,6 +31,7 @@ GAME = '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 TARGET = os.environ.get('TD_PATCH_TARGET', GAME)
 
 # ---------------------------------------------------------------- ① 全局块
+# 这只锚点挂在 cy() 末尾，是新增工具和预览状态的插入点；要求唯一，防止加到别的版本或重复声明。
 GLOBALS_OLD = "function cy(r){ return OY + r * CELL + CELL/2; }\n"
 
 GLOBALS_NEW = """function cy(r){ return OY + r * CELL + CELL/2; }
@@ -71,10 +76,12 @@ function pvRing(x, y, rad, color, alpha, lw, fill){
 """
 
 # ---------------------------------------------------------------- ② hideSel 清空预览
+# 关闭选择面板时必须同时清掉预览状态，否则射程圈会残留到下一次打开面板。
 HIDESEL_OLD = "function hideSel(){ sel.style.display = 'none'; menuPause = false; }"
 HIDESEL_NEW = "function hideSel(){ sel.style.display = 'none'; menuPause = false; pvClear(); }"
 
 # ---------------------------------------------------------------- ③ draw() 里插射程圈（路径后 / 塔前）
+# 用“基地文字 + 共鸣连线”夹住绘制顺序；顺序错了会遮塔或盖住路径，旧版格式不同则宁可中止。
 DRAW_OLD = """  ctx.fillText('基地', s1.x, s1.y + CELL*0.12);
 
   // 共鸣连线
@@ -118,6 +125,7 @@ DRAW_NEW = """  ctx.fillText('基地', s1.x, s1.y + CELL*0.12);
 """
 
 # ---------------------------------------------------------------- ④ 发光：成对 shadowColor+shadowBlur → glow()
+# 每项只替换一对现有发光赋值，改由统一封装处理低画质。少改会让低画质仍发光，误伤则影响对应绘制。
 GLOWS = [
     ('塔身发光(drawTowerBody)',
      "  ctx.shadowBlur = 16; ctx.shadowColor = color;",
@@ -155,6 +163,7 @@ GLOWS = [
 ]
 
 # ---------------------------------------------------------------- ⑤ 高刷动画：写死 0.016 → frameDt
+# 旧版把每次动画扣减写死为约 60Hz；高刷屏帧更多导致动画偏快。必须逐处替换旧表达式，不能用全局搜索误改其它计时。
 FRAMEDT = [
     ('塔建造弹出用真实帧间隔',
      "    if (tw.buildT > 0) tw.buildT -= 0.016;",
@@ -180,11 +189,13 @@ FRAMEDT = [
 ]
 
 # ---------------------------------------------------------------- ⑦b 预览计时推进（面板打开时战场冻结，gameT 不动）
+# 只在已有震动计时衰减后追加预览时钟，保证面板冻结战场时射程圈仍能自己呼吸、流动。
 PVT_OLD = "  if (shakeT > 0) shakeT -= dt;\n"
 PVT_NEW = ("  if (shakeT > 0) shakeT -= dt;\n"
            "  pvT += dt;   // 射程圈预览计时：面板打开时 gameT 冻结，脉冲/虚线流动仍要继续\n")
 
 # ---------------------------------------------------------------- ⑥ 面板包装器：设置预览目标 + 卡牌划动切换元素
+# 包装旧版 openBuild/openTower 的启动钩子，保留原面板流程，仅在前后登记目标并添加卡牌悬停监听。
 MENUS_OLD = """(function patchMenus(){
   var ob = openBuild, ot = openTower;
   openBuild = function(c, r, px, py){ sel.dataset.c = c; sel.dataset.r = r; menuPause = true; ob(c, r, px, py); placeMenu(px, py); };
@@ -216,6 +227,7 @@ sel.addEventListener('pointermove', pvFocusFrom);
 """
 
 # ---------------------------------------------------------------- ⑦ 建塔成功后记住塔型（下次预览默认它）
+# 只改成功分支：花币建成后把该塔型记作默认预览；失败仍提示金币不足，不应更新选择记忆。
 BUILD_OLD = """    if (!addTower(cm, rm, b.dataset.mk)) showTip('金币不足');
     else showTip('已建造 · 相邻不同元素会共鸣');"""
 
@@ -224,6 +236,9 @@ BUILD_NEW = """    if (!addTower(cm, rm, b.dataset.mk)) showTip('金币不足');
 
 
 def build_reps():
+    # 汇总本补丁的全部 (标签, 旧片段, 新片段)，无参数。
+    # 返回替换清单，顺序决定内存中的应用顺序；只准备字符串，不读写文件、也不执行 JS。
+    # 修改旧片段时必须保持与对应历史版本逐字符一致，否则唯一匹配会失败。
     reps = [('① 全局块：LOWFX/setLowFX/glow/frameDt/射程预览状态', GLOBALS_OLD, GLOBALS_NEW)]
     reps.append(('② hideSel 清空射程预览', HIDESEL_OLD, HIDESEL_NEW))
     reps.append(('③ draw() 插入射程圈绘制块（路径后/塔前）', DRAW_OLD, DRAW_NEW))
@@ -238,6 +253,9 @@ def build_reps():
 
 
 def main():
+    # 检查目标并应用补丁，无返回值。
+    # 读取 TARGET（默认 GAME，可被环境变量覆盖）；缺文件或已含 pvRing/glow 标记时以 1 退出。
+    # 每段要求全文恰好命中一次，任何一段失败都在写回前退出；成功后覆盖目标 HTML 并打印替换清单。
     if not os.path.isfile(TARGET):
         print('❌ 目标文件不存在：' + TARGET)
         sys.exit(1)

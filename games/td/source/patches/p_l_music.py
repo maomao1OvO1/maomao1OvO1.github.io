@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v6.4 背景音乐（纯合成）+ 倍速下音效节流
+# 目标来自第一个命令行参数，否则是旧手机端默认单文件 game.html；本脚本只留档给旧版本使用。
+# 读取后逐段精确替换内存 s，每段必须恰好命中一次，全部成功才覆盖写回；不加载任何外部音频资料。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 def sub(old, new, tag):
+    # 替换全局 s 中唯一一处 old 为 new，tag 是日志标签，无返回值。
+    # 找不到或出现多次都会 exit(1) 且不写回，避免音频通道/设置读写漏配一边造成音乐关不掉或报错。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); print('  [OK]', tag)
 
 # ① tone() 支持音乐通道（音乐有独立开关，不受「音效」开关影响）
+# 只改静音守卫：o.music 为真时绕过 SFX_ON；其余声音仍受音效开关控制，不能把整条总线无条件放行。
 sub("""function tone(o){
   if (!SFX_ON) return;""",
 """function tone(o){
   if (!SFX_ON && !o.music) return;      // 音乐走 music 标志，与「音效」开关互不影响""", 'tone 音乐通道')
 
 # ② 音效总开关 + 音乐开关 + 每帧音效预算（倍速防爆音）
+# 保留旧 SFX_ON 声明并新增 MUSIC_ON 与 sfxBudget=10，预算不是防连击播报，而是限制塔开火/怪阵亡的每帧调用数。
 sub("var SFX_ON = true;   // 音效总开关（设置面板可关；持久化到 td_settings）",
 """var SFX_ON = true;    // 音效总开关（设置面板可关；持久化到 td_settings）
 var MUSIC_ON = true;  // 背景音乐开关（独立于音效）
@@ -24,6 +30,8 @@ var sfxBudget = 10;   // 每帧允许播放的音效数量：倍速越高给得�
                       // 否则 100x 时一帧内几十个子步同时开火 → 音效叠在一起爆响""", '音乐/预算变量')
 
 # ③ 背景音乐引擎（插在 enemyDie 之后）
+# 紧贴 SFX 对象前插入 MUSIC 计时/节拍、四和弦及低音表、musicTick(rawDt)。它用原始真实帧时长推进节拍，
+# 暂停/开面板时不推进；每帧最多补 8 拍防止卡顿后爆音，小节的合成音都带 music:true；此大块字符串须作为整体命中。
 sub("""var SFX = {""",
 """/* ===== v6.4 背景音乐：纯 Web Audio 合成（无素材），4 小节循环 Am-F-C-G + 动态变化 ===== */
 var MUSIC = { t: 0, beat: 0, bpm: 92 };
@@ -66,6 +74,7 @@ function musicTick(rawDt){
 var SFX = {""", '音乐引擎')
 
 # ④ 用音乐替换原来的「环境低音脉冲」
+# 旧 BGM 的整块节拍分支换成 musicTick(raw)；raw 不受倍速缩放，所以倍速战斗不加速配乐。不能错传 dt。
 sub("""  // 环境低音脉冲（有节奏感）
   if (running && !paused && AC){
     bgmT = (bgmT || 0) + dt;
@@ -84,12 +93,14 @@ sub("""  // 环境低音脉冲（有节奏感）
 """  musicTick(raw);   // v6.4 背景音乐（真实时间驱动，不随倍速加速）""", '替换旧 BGM')
 
 # ⑤ 每帧重置音效预算（倍速越高越少，防爆音）
+# 只在已有 frameDt=dt 行后追加预算赋值：>=20x 为 2 次、>=5x 为 4 次、其余 10 次；另处不重置预算。
 sub("""  frameDt = dt;   // 真实帧间隔交给 draw()：120Hz 屏上建造弹出/开炮闪光/出生弹出不再快一倍""",
 """  frameDt = dt;   // 真实帧间隔交给 draw()：120Hz 屏上建造弹出/开炮闪光/出生弹出不再快一倍
   /* 倍速越高，每帧允许的音效越少：100x 时一帧跑 20 子步，不限流会有几十个音效同时爆响 */
   sfxBudget = speedMul >= 20 ? 2 : (speedMul >= 5 ? 4 : 10);""", '每帧音效预算')
 
 # ⑥ 开火音 / 阵亡音走预算
+# 两个入口各先检查并消耗 sfxBudget，再走原各自发声；不改它们的音色/概率，但用完本帧预算就静默。
 sub("""function towerShot(elem, x){
   var v = TOWER_VOICE[elem];
   if (!v) return;""",
@@ -106,6 +117,8 @@ sub("""function enemyDie(type, combo, x){
   var pan = panOf(x);""", '阵亡音限流')
 
 # ⑦ 设置面板：音乐开关
+# 按钮 id=setMusBtn、设置存档 mus 字段、toggleMus、按钮文案/事件绑定须成组生效；音乐开关保存独立于 SFX_ON。
+# load/save 仍是 td_settings JSON，只扩展键；若只写不读或只绑按钮不改显示，会令玩家看到的状态与实际不符。
 sub("""  <button class="btn" id="setFxBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(40,60,100,.85)">✨ 画质：高</button>""",
 """  <button class="btn" id="setMusBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(40,60,100,.85)">🎵 音乐：开</button>
   <button class="btn" id="setFxBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(40,60,100,.85)">✨ 画质：高</button>""", '设置面板音乐按钮')

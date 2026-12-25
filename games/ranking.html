@@ -3,7 +3,21 @@
 <!-- 文件：games/ranking.html —— 小游戏排行榜（2026-12-23 重构版）
      逻辑保持原样：Firestore REST 只读拉取成绩与呼吸灯名单；
      数据契约、文档 ID 规则、站长判断、字段名均未改。 -->
+<!-- 文件说明：小游戏排行榜（公开页面，无需登录即可查看）。
+     用途：为 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋展示各游戏前 20 名。
+     依赖：共享外壳与访问门禁脚本 site-config.js、gate.js、site-shell.js 及公共样式/图标，均走版本号缓存；
+     页面不加载游戏本体，也不加载成绩上报脚本 report.js。
+     数据来源与去向：内联脚本通过 Firestore REST 公开只读接口拉取 special/vips（呼吸灯名单）和
+     scores（成绩集合，逐页读取，最多 30 页）；只在浏览器内排序、去重、渲染，不向 Firestore 写入、不发送管理凭据。
+     localStorage 只读 authUser、playerName，用于体验性显示；访问权限：公开读；成绩写入由玩家页经
+     report.js 且受 firestore.rules 约束，删除与名单写入仅站长可做。真实权限由云端规则执行，
+     前端隐藏/显示管理按钮只是体验，不能被当作权限；不要放宽规则，也不要往页面塞真实密钥。
+     修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限
+     与只显示前 20 名的规则；共享脚本/样式的缓存版本改动时，要同步对应页面引用与 sw.js 的 CACHE_NAME。
+     本文件内联脚本的注释只写普通文字，不能放脚本结束标签，否则浏览器会提前结束脚本。 -->
 <head>
+<!-- 区块：文档头部资源 —— 字符集、站点配置、访问门禁、图标与公共样式。
+     数据来自静态资源；?v= 为浏览器缓存破旧版本号，改动共享资源时按项目流程统一递增。 -->
 <meta charset="UTF-8">
 <script src="/site-config.js?v=3"></script>
 <script defer src="/gate.js?v=6"></script>
@@ -18,8 +32,10 @@
 </head>
 
 <body class="mm-page mm-rank-page">
+<!-- 区块：全局返回入口与主框架 —— 返回主站链接不依赖脚本；mm-main 是页面主内容容器。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <main id="main" class="mm-main">
+  <!-- 区块：页面标题区（静态文案）—— 返回游戏大厅链接 /games.html，不读写数据。 -->
   <section class="mm-page-hero">
     <div class="mm-container">
       <p class="mm-kicker">Leaderboard</p>
@@ -31,6 +47,9 @@
     </div>
   </section>
 
+  <!-- 区块：排行榜面板 —— 绑定 gameSel（游戏下拉）、msg（状态提示）、list（榜单列表）；
+       「查看榜单」按钮 onclick 调用内联脚本的 refresh()；adminBtn 由脚本按本地登录信息决定是否显示，
+       点击跳转同目录 admin.html。榜单由脚本读 Firestore scores 后写入 #list。 -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-card mm-rank-panel">
@@ -42,41 +61,87 @@
         <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">加载中...</p>
         <div id="list" class="mm-rank-list"></div>
       </div>
+      <!-- 这里初始用内联 style display:none 藏起管理按钮，避免普通访客先看到再闪烁消失；
+           仅改按钮显示，不代表授权，真正的后台访问由站长身份与规则/API 校验。属性内不便插注释。 -->
       <button id="adminBtn" class="mm-btn mm-btn--soft mm-btn--sm mm-admin-fab" style="display:none" onclick="location.href='admin.html'">⚙️ 管理</button>
       <!-- 说明：榜单数据来自 Firestore；站长登录后可能显示「管理」入口 -->
     </div>
   </section>
 </main>
 
+<!-- 区块：排行榜内联脚本 —— 本文件唯一的数据逻辑；无内联 style 块，按钮显隐样式在属性里。
+     依赖 DOM：#gameSel、#msg、#list、#adminBtn；依赖浏览器 localStorage、TextDecoder、fetch、
+     AbortController 与 Firestore REST（FS_BASE 只是项目地址，FS_KEY 是公开 Web API key，不是管理密钥）。
+     所有远程调用均为只读 GET；失败时只更新页面提示，不改云端或本地持久化数据。 -->
 <script>
+/* ============================================================================
+   内联脚本：games/ranking.html 排行榜渲染
+   【用途】建游戏下拉框，先取呼吸灯名单，再分页取 scores、筛当前游戏、排序并渲染前 20 名。
+   【加载与调用】页面解析到这里立即执行；「查看榜单」按钮的 onclick 调用 refresh()。
+   【依赖】DOM：#gameSel（选择游戏）、#msg（加载/错误/空榜提示）、#list（榜单容器）、
+   #adminBtn（站长管理入口）；浏览器全局：fetch、AbortController、TextDecoder、localStorage；
+   Firestore REST 公开配置 FS_BASE/FS_KEY；本地存储键 authUser（登录用户缓存）、playerName（玩家昵称）。
+   【主要流程】① 定义游戏与单位 → ② 填充下拉框 → ③ refresh 先 loadVip 再 loadRank →
+   → ④ fetchAllScores 逐页拉全量成绩 → ⑤ 按文档名去重、解码 docId 并筛本游戏 →
+   → ⑥ 按 best 规则排序取前 20，转义昵称拼 HTML 渲染。
+   【权限与边界】读接口对所有访客公开；这里不做写操作。管理按钮是否显示只读本地缓存，
+   是交互体验而非授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。
+   【修改注意】保留字段名、hex 文档 ID 编码、分页上限、每页超时和展示前 20 名的约定；
+   不要往昵称 innerHTML 拼接处移除 escHtml 转义，不要把公开 Web API key 误当秘密。
+   这里位于 HTML 内，改共享脚本缓存时按项目流程处理；不要改 ?v= 数值除非确实改了对应资源。
+   ========================================================================== */
 // Firestore 直连配置(与 report.js 相同)
+// FS_BASE：Firestore REST 的项目文档集合根地址；FS_KEY：Firebase Web 端公开 API key，
+// 用于标识项目（不是站长或管理密钥，规则仍按访问者身份与校验决定能否写入）。
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents";
 const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
 const OWNER = "毛毛";   // 默认呼吸灯名字（兜底）
 
 // 站长邮箱（混淆存储，防爬虫；与 login.js 一致）
+// 立即执行函数返回站长邮箱：atob 解码 Base64 文本 → 逐字符反转 → 转小写。只是混淆而非加密，
+// 仅用于减少源码被直接采集，不能当作安全认证；atob 对坏数据可能抛错，catch 返回空串表示未知。
 const OWNER_EMAIL = (function(){ try { return atob("bW9jLmxpYW1nQDFvdm8xb2Ftb2Ft").split("").reverse().join("").toLowerCase(); } catch(e){ return ""; } })();
 
 // 呼吸灯名单（默认先含毛毛；从 Firestore special/vips 读取，站长登录时自动加自己当前名字）
+// VIP 用 Set 保存不重复的名字（区分大小写），命中者在榜单上加皇冠与 owner 高亮样式。
 let VIP = new Set([OWNER]);
 
 // 玩家名公开可写，展示时必须转义（防 XSS）
+/**
+ * 把玩家昵称等文本转义成可以安全拼进 innerHTML 的 HTML 文本。
+ * @param {*} s 任意待展示值；null/undefined/空串都按空文本处理。
+ * @returns {string} &、小于号、大于号、双引号、单引号被替换为 HTML 实体后的字符串。
+ * 纯函数，不写 DOM；先转 & 再转其他字符，避免已生成的实体被二次转义破坏。
+ * 防的是存储型 XSS（跨站脚本）：昵称里的标签会被当文字显示，而不是作为页面代码执行。
+ */
 function escHtml(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 
 // ===== 站长专属：仅毛毛账号显示「管理」入口 =====
+// 下面是立即执行函数（IIFE）：定义后马上运行，只为在页面加载时决定管理按钮显隐，没有外部调用。
+// localStorage 是浏览器本地键值存储，访客可看懂并篡改 authUser，因此本判断只能改善体验：
+// 按钮显示不等于获得权限；即使手工把按钮显示出来，管理页操作与 Firestore 写入仍由云端身份/规则把关。
 (function(){
     try {
+        // authUser 不存在或不是合法 JSON 时 JSON.parse 会抛错，统一由 catch 静默忽略，保持按钮隐藏。
         var a = JSON.parse(localStorage.getItem("authUser") || "null");
         if (a) {
+            // 邮箱统一转小写再比较；名字按原样取。正则只用于前端显示：“@”前是固定标识，
+            // 域名限定 gmail 或 163（正则点已转义，$ 要求结尾）；/i 与 /毛毛|maomao1ovo1/i 的 i 表示不区分大小写。
+            // 这是历史兼容判断，并非权威的站长 UID + 邮箱验证；改身份策略时不要只改这里。
             var em = String(a.email || "").toLowerCase();
             var nm = String(a.name || "");
             var isMao = /maomao1ovo1@(gmail|163)\.com$/.test(em) || /毛毛|maomao1ovo1/i.test(nm);
             if (isMao) document.getElementById("adminBtn").style.display = "block";
         }
+        // 解析失败或本地存储不可用时保持入口隐藏，不影响榜单读取。
     } catch (e) {}
 })();
 
 // 游戏定义(与服务器 GAMES 一致; best=min 越小越好如猜数字, max 越大越好)
+// GAMES 的键就是 scores 文档里的 game 字段与下拉框 value；改键名或增删游戏需与
+// games/report.js、firestore.rules 的 gameOk 白名单、游戏上报端同时对齐。
+// best："max" 表示分数越大越好，降序排；"min" 只用于猜数字（用次数计成绩，越少越好），升序排。
+// label 是下拉可见文字，unit 是成绩后面的单位，只影响展示，不参与排序。
 const GAMES = {
     "2048":  { label: "2048",    best: "max", unit: "分" },
     "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
@@ -89,6 +154,9 @@ const GAMES = {
 };
 
 // 游戏下拉框
+// 遍历上面 GAMES 的自身可枚举键，按定义顺序为每个游戏创建 option。
+// 用 createElement/textContent 而非拼 HTML：值来自常量表，这里只是更稳妥的 DOM 写法；
+// opt.value 是提交用的游戏 id，opt.textContent 是给用户看的名称。填完立即首次刷新榜单。
 let gameSel = document.getElementById("gameSel");
 for (let id in GAMES) {
     let opt = document.createElement("option");
@@ -98,18 +166,34 @@ for (let id in GAMES) {
 refresh();
 
 // 先加载呼吸灯名单，再渲染榜单
+/**
+ * 刷新入口：先等名单读取结束（成功或失败兜底都会继续），再按当前下拉游戏加载榜单。
+ * @returns {void} 不返回数据；异步结果写入 #msg/#list，由内部函数各自捕获错误。
+ * 由页面初次加载与「查看榜单」按钮（内联 onclick）调用；名字必须保持全局可见。
+ */
 function refresh(){
     loadVip().then(loadRank);
 }
 
+/**
+ * 读取 special/vips 文档的 names 列表，更新全局 VIP，并尝试把站长当前使用的昵称也加入本机高亮。
+ * @returns {Promise<void>} 永远以已处理的结果结束：请求/解析失败在内部被捕获并保留兜底名单。
+ * 副作用：更新模块级 VIP（Set）并触发用于展示；不写 Firestore、不写 localStorage。
+ */
 function loadVip(){
+    // 公开读 REST：带 key 与路径;读取成功需 HTTP 2xx，否则抛错进入下面的兜底分支。
     return fetch(FS_BASE + "/special/vips?key=" + FS_KEY)
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then(function(d){
+        // Firestore REST 的 JSON 结构为 fields.names.arrayValue.values[]，逐项取 stringValue；
+        // 字段或数组缺失时用空数组，随后 filter(Boolean) 去掉空字符串等假值，避免空名亮灯。
+        // names.length 为 0 时回退到只含 OWNER 的集合，原因：名单未创建/被清空时仍保留默认呼吸灯。
         var arr = (d.fields && d.fields.names && d.fields.names.arrayValue && d.fields.names.arrayValue.values) || [];
         var names = arr.map(function(v){ return v.stringValue; }).filter(Boolean);
         VIP = new Set(names.length ? names : [OWNER]);
         // 站长登录时：把他正用着的名字也加进名单（不管改叫什么都亮）
+        // authUser 里的 email 是本站登录后写下的本地缓存，只有与混淆得到的 OWNER_EMAIL 相同才处理；
+        // 这是额外高亮体验，不代表管理员权限，失败/缺失 playerName 就不添加。
         try {
             var a = JSON.parse(localStorage.getItem("authUser") || "null");
             if (a && String(a.email || "").toLowerCase() === OWNER_EMAIL) {
@@ -118,88 +202,149 @@ function loadVip(){
             }
         } catch(e){}
     })
+    // 失败时保留默认/当前 VIP（规则未生效或暂无名单就只亮毛毛），不阻断后面的排行榜加载。
     .catch(function(){ /* 规则未生效/暂无名单 → 兜底只亮毛毛 */ });
 }
 
 // 文档 ID 格式: hex(游戏) + "_" + hex(名字) → 解码回 {game, name}
+/**
+ * 把成绩文档 ID（游戏名与玩家名的 UTF-8 字节十六进制再按下划线拼接）解码回来。
+ * @param {string} docId scores 文档资源路径的最后一段，例如 32303438_...。
+ * @returns {{game:string, name:string}|null} 解码成功返回游戏标识与玩家名，格式不合法返回 null。
+ * 纯函数无副作用；非法时返回 null 让调用方跳过该成绩，不抛异常中断整页加载。
+ */
 function decodeDocId(docId) {
+    // 十六进制字符不含 "_"，所以第一个 "_" 就是分隔位；查不到说明不符合写入约定，判为无法识别。
     const i = docId.indexOf("_");
     if (i < 0) return null;
+    /**
+     * 把一段十六进制字符串还原为 UTF-8 文本，供上面的 docId 解码复用。
+     * @param {string} h 每两个字符代表一个字节的十六进制串。
+     * @returns {string} 解码后的文本；奇数长度或解码出错时返回空串。
+     * 纯函数；不修改输入。之所以用 TextDecoder 而不是简单逐字节转字符，是为了让中文昵称等多字节文字能正确还原。
+     */
     const hexToStr = (h) => {
+        // 一个字节必须恰有两位十六进制；奇数长度说明文档 ID 被截断或拼错，直接判无效。
         if (h.length % 2) return "";
         const bytes = [];
         for (let j = 0; j < h.length; j += 2) bytes.push(parseInt(h.slice(j, j + 2), 16));
+        // Uint8Array 把普通数字数组变成字节数组交给浏览器内置 TextDecoder；异常时按空串处理。
         try { return new TextDecoder().decode(new Uint8Array(bytes)); } catch (e) { return ""; }
     };
     const game = hexToStr(docId.slice(0, i));
     const name = hexToStr(docId.slice(i + 1));
+    // 游戏或昵称为空都无法与 GAMES 对应/无法展示，按无效文档处理。
     if (!game || !name) return null;
     return { game: game, name: name };
 }
 
 // 2026-12-24：Firestore REST 单页最多 300 条，旧写法只取第一页会漏成绩。
 // 这里逐页拉取全部 scores（pageSize + nextPageToken），最多 30 页防死循环；每页 12 秒超时。
+/**
+ * 从 Firestore REST 顺序翻页取得 scores 集合的全部文档（不按游戏过滤，先全量取回再本地筛）。
+ * @returns {Promise<object[]>} 所有页合并后的文档资源数组；HTTP 出错、单页超时或超过页数上限时 Promise 被拒绝。
+ * 无本地副作用（中间只写内部的累加数组）；网络 GET 请求是主要副作用，不写入任何云端数据。
+ */
 function fetchAllScores() {
+    // PAGE_SIZE=300：REST list 每页上限，既兼容服务端限制又减少往返次数；
+    // MAX_PAGES=30：最多 30 页（约 9000 条），超过则报错而不是无限翻页，防异常 nextPageToken 死循环；
+    // TIMEOUT_MS=12000：每一页独立 12 秒超时，超时主动中止那一页的 fetch，避免界面一直卡在“加载中”。
     const PAGE_SIZE = 300, MAX_PAGES = 30, TIMEOUT_MS = 12000;
+    /**
+     * 递归读取一页并把文档累加进 acc。
+     * @param {string} token 上一页返回的 nextPageToken；空串表示第一页。
+     * @param {number} page 当前页的零起始序号，用于判断是否达到 MAX_PAGES。
+     * @param {object[]} acc 跨页复用的累加数组，本函数会把本页 documents 原地 push 进去。
+     * @returns {Promise<object[]>} 没有下一页时成功返回 acc；失败时拒绝并带错误说明。
+     */
     function onePage(token, page, acc) {
+        // 有翻页令牌时作为 pageToken 查询参数传回，并 encodeURIComponent 防止令牌里的保留字符破坏 URL。
         const url = FS_BASE + "/scores?key=" + FS_KEY + "&pageSize=" + PAGE_SIZE
             + (token ? "&pageToken=" + encodeURIComponent(token) : "");
+        // AbortController 是浏览器提供的请求取消器；定时到点调用 abort() 中止 fetch 的信号。
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
         return fetch(url, { signal: ctrl.signal })
             .then(r => {
+                // fetch 只在网络层失败时拒绝；HTTP 4xx/5xx 仍会正常返回响应（只是 r.ok 为 false），必须自己看 r.ok（200–299）。
                 if (!r.ok) throw new Error("HTTP " + r.status);
                 return r.json();
             })
             .then(data => {
+                // 末页可能不带 documents 字段；data.documents || [] 把它当空页，随后统一用 acc 返回。
                 (data.documents || []).forEach(d => acc.push(d));
                 if (data.nextPageToken) {
+                    // page 从 0 计；当前已是第 MAX_PAGES 页却仍有下一页，说明数据超出上限：
+                    // 宁可让整次加载提示失败，也不静默展示不完整的排行榜。
                     if (page + 1 >= MAX_PAGES) throw new Error("成绩数据超过分页上限");
                     return onePage(data.nextPageToken, page + 1, acc);
                 }
                 return acc;
             })
+            // 无论本页成功、失败还是超时都清掉本页定时器，防止残留回调在浏览器里累积。
             .finally(() => clearTimeout(timer));
     }
+    // 从第一页（空令牌、页号 0）和一个空累加数组开始；返回值是整条 Promise 链的最终结果。
     return onePage("", 0, []);
 }
 
+/**
+ * 加载并渲染当前所选游戏的排行榜前 20 名。
+ * @returns {void} 不返回数据；加载状态写入 #msg，榜单写入 #list，网络/分页错误在末尾转为提示文案。
+ * 副作用：发只读 GET 请求；修改 #msg 文本、#list 的 innerHTML 与显隐；不写 Firestore 或 localStorage。
+ */
 function loadRank() {
+    // 读当前选择并缓存两个消息/列表节点；函数不靠任何参数，由 refresh 的 Promise 链调度。
     const game = gameSel.value;
     const msg = document.getElementById("msg");
     const list = document.getElementById("list");
 
+    // 先把提示改为加载中并隐藏旧列表，避免用户误把上一个游戏的榜单当成本次结果。
     msg.innerText = "加载中...";
     list.style.display = "none";
 
     fetchAllScores()
     .then(docs => {
+        // entries 只收集当前游戏的 {name, score}；seenDocs 以完整文档名为键防止重复上榜。
         const entries = [];
         const seenDocs = new Set();
         docs.forEach(d => {
             if (seenDocs.has(d.name)) return; // 分页接缝可能重复返回同一条，按文档名去重
             seenDocs.add(d.name);
+            // d.name 是完整资源路径 projects/.../documents/scores/<docId>，取最后一段再解码。
             const id = decodeDocId(d.name.split("/").pop());
+            // 无法解码或属于其他游戏就跳过；前面已按游戏白名单和约定生成 docId。
             if (!id || id.game !== game) return;
             const f = d.fields || {};
+            // Firestore REST 用 integerValue 或 doubleValue 的字符串表示数值；Number 转为 JS 数值。
+            // 字段缺失或不能转数值时得到 NaN，下面直接跳过，避免污染排序（规则只接受整数）。
             const score = f.score ? Number(f.score.integerValue || f.score.doubleValue) : NaN;
+            // 优先展示文档里的 name 字段；旧数据/缺字段时回退到 docId 中解码出的名字。
             const name = f.name ? f.name.stringValue : id.name;
             if (isNaN(score)) return;
             entries.push({ name: name, score: score });
         });
 
+        // 当前游戏一条合法成绩都没有：给出空榜文案并提前返回，此时 #list 仍保持隐藏。
         if (entries.length === 0) {
             msg.innerText = "这个游戏还没有成绩，快去玩一把吧！";
             return;
         }
 
         // 排序: max 大在前, min 小在前
+        // dir 是排序方向：猜数字（min）用小到大，dir=1；其他游戏（max）用大到小，dir=-1。
+        // 比较函数乘 dir 后返回数值差，sort 会原地重排 entries；这个数组只在本函数内，不影响源数据。
         const dir = GAMES[game].best === "min" ? 1 : -1;
         entries.sort((a, b) => dir * (a.score - b.score));
+        // 只展示前 20 名（产品约定），但候选是上面分页取回并排序后的全部成绩，并非只取 20 条数据。
         const top = entries.slice(0, 20);
 
         msg.innerText = "";
         let html = "";
+        // 逐名拼榜单卡片：i 从 0 开始对应名次，前三名给金/银/铜牌，其余给普通奖牌；
+        // VIP.has 按昵称精确匹配决定是否加皇冠和 owner 高亮。用户可控昵称必须经 escHtml 转义，
+        // 防止恶意昵称里的标签被 innerHTML 当作 HTML/脚本执行（存储型 XSS）。
+        // score 已由 Number() 转成数值，只插数值与常量单位，不会把任意 HTML 拼进去。
         top.forEach((p, i) => {
             const medal = ["🥇","🥈","🥉"][i] || "🏅";
             const isOwner = VIP.has(p.name);
@@ -210,13 +355,16 @@ function loadRank() {
                 '<span class="score">' + p.score + ' ' + (GAMES[game].unit || "") + '</span>' +
                 '</div>';
         });
+        // 用 innerHTML 一次性替换整张榜单（可减少多次 DOM 操作），随后恢复显示。
         list.innerHTML = html;
         list.style.display = "block";
     })
+    // 网络失败、单页超时、超过 30 页上限等都会被统一转成可读提示，避免页面停在加载中。
     .catch(() => { msg.innerText = "加载失败，请稍后重试"; });
 }
 </script>
 
+<!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

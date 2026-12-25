@@ -11,7 +11,19 @@
    才会启用新底色与排版。每页专属布局放在 site-pages.css。
    ========================================================================== */
 
+/* 区块：加载方式与覆盖关系（补充）
+   各页面在旧 style.css（若加载）之后引入本文件；首页随后再加载 site-pages.css、owner-welcome.css。
+   新版页 body.mm-page 用本文件 token 重定调；旧页没有 mm-page，只吃 :root token、焦点态与共享组件。
+   深色 token 在 body.dark-mode 与 html[data-theme="dark"] 上同时成立（site-shell.js/main.js
+   切主题时两者一起写；html 属性是早期页面兼容）。改 token 前先看清是亮色还是暗色作用域。 */
 /* ============================ 1. 设计 token ============================ */
+/* 区块：亮色默认 token（:root）——所有 --mm-* 的默认值来源
+   color-scheme:light 让原生下拉框/滚动条/输入控件先按亮色绘制，暗色块再改 dark。
+   命名约定：--mm-surface 是半透明毛玻璃卡片面；--mm-surface-solid 是不透明面板面
+   （下拉菜单/弹窗用，避免透出下层文字）；--mm-surface-2 是最轻的半透明层。
+   --mm-brand 是品牌底色，深色下不变；--mm-brand-strong 才负责暗底上的紫色文字/描边；
+   --mm-brand-contrast 是品牌底上的浅色字，亮暗都用它；--mm-btn-bg 单独给按钮底色。
+   改色请成对改暗色块，并保持 --mm-ink / --mm-muted / --mm-line 的对比层级。 */
 :root {
   color-scheme: light;
 
@@ -105,6 +117,11 @@
   --mm-gutter: clamp(16px, 4vw, 32px);
 }
 
+/* 区块：深色 token 覆盖（body.dark-mode / html[data-theme="dark"]）
+   只覆盖需要换色的语义 token；圆角、间距、字号、动效时长与容器宽度沿用 :root——
+   这是设计系统的一致基础，不要在暗色块里重复或改掉它们。
+   半透明面在暗色下改成带紫的深色 rgba，不透明面 surface-solid 改成 #1D1927；
+   --mm-focus 换成更亮的 #8ab4ff 保证深底上焦点环可见。 */
 /* 深色主题：同时兼容旧页面的 body.dark-mode、主站切换按钮与早期 html[data-theme] */
 body.dark-mode,
 html[data-theme="dark"] {
@@ -165,6 +182,11 @@ html {
   text-size-adjust: 100%;
 }
 
+/* :focus-visible 只匹配键盘/辅助技术焦点；:where() 让整条规则特异性为 0，
+   页面组件可自行加更强的焦点样式（例如公告按钮的 inset 焦点框）而不必 !important。
+   ::selection 用固定半透明紫，不依赖主题 token，在亮/暗底上都可辨识。
+   [hidden] 强制 display:none 用 !important，防止 .mm-announcement 等 display:flex 组件
+   把 hidden 属性覆盖掉；JS 显隐这些组件请优先切 hidden 属性。 */
 /* 键盘焦点统一可见（鼠标点击不额外描边） */
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 3px solid var(--mm-focus);
@@ -177,6 +199,9 @@ html {
 
 [hidden] { display: none !important; }
 
+/* 跳转正文链接：平时 translateY(-160%) 移出视口，只有键盘 Tab 聚焦时滑入左上角；
+   z-index:3000 高于顶栏1200/抽屉1400/离线条2000（低于后文的公告弹窗10050；模态打开时以模态为准）。
+   它是“给键盘用户跳过导航”的无障碍入口，不要 display:none。 */
 .mm-skip-link {
   position: fixed;
   left: 12px;
@@ -193,6 +218,8 @@ html {
 }
 .mm-skip-link:focus { transform: translateY(0); }
 
+/* 仅供读屏器读取的隐藏文本：1px 盒 + overflow:hidden + clip，视觉不可见但仍进入
+   无障碍树。absolute 是为了不占文档流位置；!important 防止组件 display 覆盖。 */
 .mm-sr-only {
   position: absolute !important;
   width: 1px;
@@ -205,6 +232,10 @@ html {
   border: 0;
 }
 
+/* 全局减弱动效兜底：把动画/过渡时长压到 .001ms（用极小值而非 0 的常见理由之一，
+   是让依赖 animationend/transitionend 的脚本仍能收到结束事件）、循环动画只跑 1 次、
+   滚动变为瞬时。这里用 !important 压过组件层动画；个别组件仍会写自己的 reduced-motion
+   规则来移除位移/扫光或改回静态，那些是更明确的无障碍处理，别删除。 */
 /* 系统开启「减弱动效」时：全站关闭动画与平滑滚动 */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto !important; }
@@ -216,6 +247,12 @@ html {
   }
 }
 
+/* 区块：共享外壳的层叠表
+   顶栏 .mm-header 1200（sticky 随滚动留在顶部，backdrop blur 写 -webkit- 前缀兼容 Safari）；
+   抽屉 .mm-drawer 1400（fixed 覆盖全屏，高于顶栏）；离线条 2000；跳转链接 3000。
+   本文件末尾把 #loginGate 从旧 100000 压到 1100，低于顶栏，保证登录前主题按钮可点；
+   站长欢迎层 .ow-layer(100000) 与公告弹窗(10050) 仍在其上。
+   修改层级前先对照这些数值，别让菜单/登录门彼此遮挡；背景色全部来自亮/暗 token。 */
 /* ========================= 3. 共享外壳 ========================= */
 .mm-header {
   font-family: var(--mm-font);
@@ -332,6 +369,12 @@ html {
 .mm-icon-btn svg { width: 20px; height: 20px; display: block; }
 .mm-menu-btn { display: none; }
 
+/* 区块：移动端抽屉（.mm-drawer / .is-open 由 site-shell.js 切换）
+   默认 opacity/visibility 隐藏（不能用 display:none，否则无法过渡），open 时可见；
+   背后是固定全屏 .46 黑罩 + blur(3px)；面板宽 min(86vw,360px) 贴右，
+   高 100% 并预留上下安全区；translateX(18px) 只是入场前的轻位移，open 时归零。
+   body 加 .mm-menu-open 锁背景滚动；菜单链接是普通 a，无 JS 时不影响页面本身。
+   头部 title/label 用等宽字体小字母大写、抽屉链接受 aria-current 标当前页。 */
 /* 移动端抽屉 */
 .mm-drawer {
   font-family: var(--mm-font);
@@ -412,6 +455,9 @@ html {
   line-height: 1.7;
 }
 
+/* 面包屑：单行横向滚动、不换行；滚动条隐藏（标准 scrollbar-width + WebKit 伪元素）；
+   当前页 aria-current=page 用省略号截到 46vw 防挤爆；分隔符 .mm-crumb-sep 的
+   透明度在下方“对比度修复”处被 !important 拉回 1（原文 .5 太淡）。 */
 /* 面包屑 */
 .mm-crumbs {
   display: flex;
@@ -433,6 +479,10 @@ html {
 .mm-crumbs [aria-current="page"] { color: var(--mm-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
 .mm-crumbs .mm-crumb-sep { opacity: .5; }
 
+/* 页脚：全站共用深色底（--mm-footer-bg 在暗色下更黑），文字固定用 footer token，
+   不随亮色变白底。三栏网格 1.5:1:1；≤900px 变两栏且品牌区跨整行，≤520px 单栏。
+   底部条 flex space-between，≤520 改纵向；底部 padding 预留 env(safe-area-inset-bottom)
+   给全面屏手势区。链接最小高度 44px 与全站触控目标一致；标签 h3 为等宽小号大写。 */
 /* 页脚 */
 .mm-footer {
   font-family: var(--mm-font);
@@ -506,7 +556,15 @@ html {
   color: var(--mm-footer-ink);
 }
 
+/* 区块：通用组件（.mm-* 前缀只用于共享系统，不依赖旧 style.css）
+   颜色、圆角、间距、动效以 --mm-* token 为主，亮/暗主题自动跟随；组件内少量固定
+   rgba/#FBF9FE 用于阴影、内高光、品牌标志等不随主题改变的细节，改色时请分别核对。
+   按钮、输入、链接类控件的 44px 最小高度是触控命中区门槛，不要为紧凑而调小。
+   需要更窄行长的文字块用 ch 单位限宽，保持长文可读。 */
 /* ========================= 4. 通用组件 ========================= */
+/* 引导小标题 .mm-kicker：等宽大写 + 字距，::before 小圆点外圈用 brand-soft 做光晕；
+   .mm-chip 是胶囊标签（--brand/--mint/--warn 变体各自用亮暗 token）；
+   .mm-badge 是等宽小徽章，.mm-dot 是绿色在线小圆点（--mm-ok + mint-soft 外圈）。 */
 .mm-kicker {
   display: inline-flex;
   align-items: center;
@@ -547,6 +605,12 @@ html {
 .mm-chip--mint { background: var(--mm-mint-soft); border-color: transparent; color: var(--mm-mint); }
 .mm-chip--warn { background: var(--mm-warn-soft); border-color: transparent; color: var(--mm-warn); }
 
+/* 主按钮 .mm-btn：min-height 44px 触控目标、12px 圆角矩形（不再全胶囊）、flex 居中；
+   transition 只动 transform/background/box-shadow（不触发布局重排）。
+   hover 只写在 @media (hover:hover) and (pointer:fine) 内，避免触屏“粘住”悬停态；
+   :active 用 .985 缩放给按压反馈。变体：--ghost 透明描边、--soft 浅品牌底、
+   --sm 只缩 padding/字号而保留 44px 高度、--block 占满宽。
+   背景/边框色用 var(..., var(...)) 双层回退，旧页缺 token 时也不至于失效。 */
 .mm-btn {
   display: inline-flex;
   align-items: center;
@@ -589,6 +653,11 @@ html {
 .mm-btn--sm { min-height: 44px; padding: 0 12px; font-size: 13px; }
 .mm-btn--block { width: 100%; }
 
+/* 玻璃卡片 .mm-card：半透明 --mm-surface + 14px 模糊 + 140% 饱和 + 双层阴影
+   （--mm-shadow-1 与 --mm-shadow-inset 内高光）；padding 用 clamp 随视口微调。
+   区块工具：.mm-section 负责纵向留白，.mm-container 为 1160px 居中容器（gutter 16–32px），
+   .mm-section-head 让标题与说明左右分布（可换行）；.mm-lead/.mm-muted/.mm-small 是正文层级。
+   说明段 max-width:52ch 提升可读性。新卡片需要强调色时引用语义 token，不要写死紫/灰。 */
 .mm-card {
   padding: clamp(18px, 2.6vw, 26px);
   border: 1px solid var(--mm-line);
@@ -634,6 +703,11 @@ html {
 .mm-muted { color: var(--mm-muted); }
 .mm-small { font-size: 13px; line-height: 1.6; }
 
+/* 表单控件：统一 44px 高、1px 强描边、--mm-surface-solid 不透明底；
+   font-size:16px 是为 iOS Safari 聚焦输入框时不自动放大页面（不能改小）；
+   focus 用 3px brand-soft 外圈而不是默认 outline；.mm-textarea 可纵向拖拽。
+   空状态 .mm-state 用虚线框；错误变体用 danger-soft 底和半透明红边。
+   .mm-badge 是等宽小徽章；.mm-dot 是带 mint 光圈的绿色状态点。 */
 .mm-input, .mm-select, .mm-textarea {
   width: 100%;
   min-height: 44px;
@@ -691,6 +765,12 @@ html {
   box-shadow: 0 0 0 3px var(--mm-mint-soft);
 }
 
+/* 区块：改版页面基础（body.mm-page）
+   旧 style.css 把 body 设成 flex 居中并给 img/button/h1 全局规则；本文件加载在后，
+   body.mm-page（多一个类）把页面恢复成普通块级：min-height 100vh/100dvh 两行回退、
+   overflow-x:hidden、主题文字/底色、字体/字号/行高与字体平滑都在这里统一。
+   h1–h3 改 --mm-ink、链接继承颜色、img 只限 max-width:100%。只有带 mm-page 的页面启用。
+   旧页面没有 mm-page，仍用各自原有布局——不要把 body 选择器直接改成全局重置。 */
 /* ========================= 5. 改版页面基础 ========================= */
 body.mm-page {
   position: relative;
@@ -709,6 +789,10 @@ body.mm-page {
   text-align: left;
   overflow-x: hidden;
 }
+/* 改版页光场：fixed 的装饰伪元素（z-index:-1、pointer-events:none），
+   inset:-10% + 130% 尺寸为漂移/大屏留余量；三个 radial-gradient 用 --mm-glow-1/2/3。
+   它比 bg.css 的 body::before 多一个类（更具体），会覆盖同名 background-image 等属性；
+   亮暗切换全靠 token，不要在这里写死颜色。若 bg.css 也在页面加载，其漂移关键帧仍可作用于它。 */
 body.mm-page::before {
   content: "";
   position: fixed;
@@ -729,10 +813,15 @@ body.mm-page h1, body.mm-page h2, body.mm-page h3 {
 body.mm-page a { color: inherit; }
 body.mm-page img { max-width: 100%; }
 
+/* .mm-main 只是语义容器；.mm-shell-content 强制左对齐，覆盖旧页面 body 的 text-align:center
+   （旧首页/工具页会把内容居中）。 */
 /* 改版页主体与外壳衔接 */
 .mm-main { display: block; }
 .mm-shell-content { text-align: left; }
 
+/* 区块：共享外壳的响应式断点（自上而下覆盖）
+   ≤900px：主导航隐藏、显示汉堡按钮，顶栏压到 58px 并缩小品牌；页脚变两栏。
+   文末 1240px 的修复块会把隐藏导航/显示菜单提前到 ≤1240px，两处都保留是历史层叠。 */
 @media (max-width: 900px) {
   .mm-nav { display: none; }
   .mm-menu-btn { display: inline-grid; }
@@ -742,10 +831,14 @@ body.mm-page img { max-width: 100%; }
   .mm-footer-inner { grid-template-columns: 1fr 1fr; }
   .mm-footer-inner > :first-child { grid-column: 1 / -1; }
 }
+/* ≤520px：页脚收成单栏，底栏改纵向；返回主站的文案在 .mm-back-* 的媒体块里换短版。 */
 @media (max-width: 520px) {
   .mm-footer-inner { grid-template-columns: 1fr; gap: 26px; }
   .mm-footer-bottom { flex-direction: column; align-items: flex-start; }
 }
+/* ≤360px（覆盖 320px 物理窄屏）：隐藏顶栏外链图标（抽屉里仍有 GitHub），品牌和标志缩小；
+   ≤300px（对应 320px 屏再放大 150%/200% 后仅约 213px CSS 视口）：隐藏品牌文字只留星芒，
+   收紧内边距与动作区间距。这些是实测挤爆后加的，不要因为“桌面看起来空”就删。 */
 /* 超窄屏（320px）：品牌现在显示 maomaowang.top，隐藏顶栏外链图标避免挤压（菜单抽屉里仍有 GitHub） */
 @media (max-width: 360px) {
   .mm-header-actions > a.mm-icon-btn { display: none; }
@@ -759,8 +852,17 @@ body.mm-page img { max-width: 100%; }
   .mm-header-actions { gap: 2px; }
 }
 
+/* 抽屉打开时由 JS 给 body 加 .mm-menu-open：overflow:hidden 锁住背景滚动。
+   只在菜单打开期间生效，不能直接写死到 body（会禁止整页滚动）。 */
 .mm-menu-open{overflow:hidden}
 
+/* 区块：加载态与离线提示
+   mm-img-pending/ready 由 site-shell.js 懒加载观察器切换；ready 同时写 animation:none，
+   避免旧 style.css 全局 img{animation:show 1s} 与 220ms opacity 过渡叠加。
+   .mm-net-banner 是断网提示的底部胶囊：fixed + translateX(-50%) 居中、z-index:2000
+   （抽屉1400之上、跳转链接3000之下）、pointer-events:none 不挡操作，底部避开安全区。
+   .mm-btn[aria-busy=true] 由业务设置；::before 用透明右边框画缺口，mmSpin 无限旋转；
+   disabled/busy 时 pointer-events:none 防重复提交；全局减弱动效会把旋转停成静态。 */
 /* ========================= C：加载/过渡（2026-12-23） ========================= */
 /* 懒加载图片：JS 加 pending，load/error 后切 ready 淡入；reduced-motion 下由全局规则关闭过渡 */
 img.mm-img-pending { opacity: 0; }
@@ -800,6 +902,13 @@ img.mm-img-ready { opacity: 1; transition: opacity var(--mm-dur-2) ease-out; ani
 @keyframes mmSpin { to { transform: rotate(360deg); } }
 
 
+/* 区块：返回主站按钮与全站按钮样式统一（2026-12-23 第三期）
+   .mm-back-home 是无需 JS 的真实 a href="/"：默认 fixed 左上角、带安全区；
+   顶栏外壳初始化时 JS 把它移入 .mm-header-actions（position:static 去阴影），
+   z-index:1250 只在未进顶栏时生效（高于顶栏1200、低于抽屉1400）。
+   第三期对旧页面所有非共享按钮做视觉统一：:where(...) 零特异性外壳 + !important，
+   通过 :not() 排除 .mm-btn/.mm-icon-btn/.mm-menu-btn/.lg-eye/.mm-announcement-btn
+   与 .btn，让新版共享组件保持自身样式。改排除列表前先确认不会把设计系统按钮套成白底方块。 */
 /* ===================== 视觉统一（2026-12-23 第三期） ===================== */
 /* 1) 返回主站：静态页面自带的真实 <a href="/">，无需 JS 也可用 */
 .mm-back-home {
@@ -856,6 +965,11 @@ img.mm-img-ready { opacity: 1; transition: opacity var(--mm-dur-2) ease-out; ani
   .mm-brand > span:last-child { display: none; }
 }
 
+/* 全站裸按钮兜底选择器：:where() 本身特异性 0，但声明几乎都用 !important，
+   用来压过旧页面 style.css 的高优先级或内联按钮外观（只改视觉，不覆盖定位/显隐/宽高）。
+   本规则里 font-weight 先后写了 650 和 600，后者胜出；这是既有重复，只记录不改。
+   触控目标 min-height:44px!important；hover 仅在可悬停精确指针设备上启用；
+   :not(:disabled):active 与 .is-pressed 配套（Pointer Events 按压态）；禁用态保留可见但不可点。 */
 /* 2) 全站按钮统一：状态齐全、press 反馈不依赖 hover、触控 ≥44px
    说明：视觉属性用 !important 覆盖旧页面内联/高优先级按钮样式；不覆盖定位/显隐/宽高布局属性 */
 :where(button:not(.mm-btn):not(.mm-icon-btn):not(.mm-menu-btn):not(.lg-eye):not(.mm-announcement-btn), input[type="button"]:not(.mm-btn), input[type="submit"]:not(.mm-btn), input[type="reset"]:not(.mm-btn), .btn:not(.mm-btn)) {
@@ -897,6 +1011,8 @@ img.mm-img-ready { opacity: 1; transition: opacity var(--mm-dur-2) ease-out; ani
   transform: none !important;
 }
 /* 图标按钮例外（顶栏、抽屉关闭）：保留透明底与 44px 触控 */
+/* 图标按钮例外（顶栏/抽屉关闭）：透明底、无边框无阴影、始终 44px 命中区；
+   下面 .music-player button 的 50% 圆角覆盖全局兜底的 12px 圆角，保持旧唱片播放器的圆形键。 */
 .mm-icon-btn, .mm-menu-btn {
   background-color: transparent !important;
   color: var(--mm-ink-2) !important;
@@ -916,6 +1032,11 @@ img.mm-img-ready { opacity: 1; transition: opacity var(--mm-dur-2) ease-out; ani
 }
 
 
+/* 区块：body.mm-page 作用域修正
+   body.mm-page h1/h2/h3 和 body.mm-page a 的规则会盖到页脚、按钮里的标题/链接，
+   导致深色页脚字变 --mm-ink 或按钮字被继承色覆盖；这里用更高的 body.mm-page .mm-xxx
+   权重把各组件应有的 token 颜色恢复回来（页脚 h3 还需 !important）。
+   新增共享组件时若含 h1–h3/a 子元素，要检查是否也需要这类修正。 */
 /* ===== 修复 body.mm-page 通用规则对共享组件的误覆盖（2026-12-23） ===== */
 body.mm-page .mm-footer h3 { color: var(--mm-footer-ink) !important; }
 body.mm-page .mm-footer-brand { color: #FBF9FE; }
@@ -934,11 +1055,18 @@ body.mm-page .mm-crumbs a { color: var(--mm-muted); }
 body.mm-page .mm-footer-bottom code { color: var(--mm-footer-ink); }
 
 /* 对比度修复（2026-12-23 第三期） */
+/* 对比度修复：前面 .mm-crumbs .mm-crumb-sep{opacity:.5} 特异性更高，
+   这里只有单个类，必须用 !important 才能把分隔符恢复为不透明。 */
 .mm-crumb-sep { opacity: 1 !important; }
 
+/* .mm-btn 的 :active/.is-pressed 用 !important 压过 hover 与过渡中的 transform/背景；
+   两种状态都写是因为触屏没有 hover，而 site-shell.js 会用 Pointer Events 添加 .is-pressed
+   给键盘/触控统一的按压反馈。 */
 /* 共享按钮按压态（与 Pointer Events 的 .is-pressed 配套） */
 .mm-btn:active, .mm-btn.is-pressed { transform: translateY(0) scale(.985) !important; background: var(--mm-btn-bg-hover, var(--mm-brand-strong)) !important; }
 
+/* 触控目标硬门槛：品牌/导航/面包屑/页脚链接/小号按钮实际命中高度统一 ≥44px，
+   小按钮只减内边距不改高度。 */
 /* 触控目标硬门槛：所有共享可点击元素统一 ≥44px（2026-12-23） */
 .mm-brand { min-height: 44px; }
 .mm-nav a { min-height: 44px; }
@@ -947,10 +1075,20 @@ body.mm-page .mm-footer-bottom code { color: var(--mm-footer-ink); }
 .mm-btn--sm { min-height: 44px; }
 
 
+/* 区块：页面壳与旧 body 默认样式冲突修复
+   html 背景设 --mm-bg 给回弹/滚动条轨道用主题色，避免露白；.mm-has-shell 由
+   site-shell.js 加在带共享顶栏/页脚的页面 body 上，用 !important 清掉旧 body
+   默认 margin:8px 及 padding-bottom，根治页脚下多出的 8px 空白。
+   不要去掉这个类名判断，否则会波及没有共享外壳的旧页面布局。 */
 /* ===== 2026-12-23 第四轮：页脚下 8px 空白根因（旧页面 body 默认 margin 8px） ===== */
 html { background: var(--mm-bg); }
 body.mm-has-shell { margin: 0 !important; padding-bottom: 0 !important; }
 
+/* 共享按钮统一为 12px 圆角矩形（--mm-radius-sm），不再用全胶囊；.mm-btn--sm 只收紧
+   水平内边距。下方多态按钮选中态（围棋/五子棋/象棋模式、AI 先手、工具开关等）
+   用 aria-pressed="true" / .is-selected 标出，必须以 !important 压过按钮兜底与
+   hover/pressed 的配色，保证选中态始终是品牌紫底浅色字（对比度见原注释 4.66:1）。
+   .mode-buttons 是这些模式按钮的 flex 容器，窄屏自动换行。 */
 /* ===== 统一按钮造型：圆角矩形（12px），不再用全胶囊；文字按钮不呈圆球形 ===== */
 .mm-btn, .mm-btn--soft, .mm-btn--ghost { border-radius: var(--mm-radius-sm); }
 .mm-btn--sm { padding: 0 12px; }
@@ -968,12 +1106,23 @@ button.is-selected {
 /* 共享按钮的已选中状态文字对比度：沿用品牌按钮 4.66:1（亮暗一致） */
 
 
+/* 区块：全站公告条（.mm-announcement，由 site-shell.js 读取 site-config.js 的
+   window.SITE_ANNOUNCEMENT 后注入）
+   主色取 --mm-brand-soft/--mm-ink/--mm-brand/--mm-brand-contrast，悬停底色为固定半透明紫 rgba，亮暗自动适配；
+   原有布局说明在下一段注释，下面再补布局关键点、滚动动画与按钮/减弱动效的细节。 */
 /* 全站公告栏（2026-12-24，配置见 site-config.js window.SITE_ANNOUNCEMENT） */
 /* ===== 全站公告栏（2026-12-24 重做布局）=====
    结构：公告徽章 + flex:1 的滚动视口 + 右侧「暂停/继续」「关闭」两个栏内图标按钮。
    两个按钮不再绝对定位、不再靠 padding-right 预留空间，始终在公告条内部、同底色、无边框、无阴影；
    按钮类是全局按钮规则的豁免类（见上方 :not(.mm-announcement-btn)），不会被 44px 方块样式抢走。
    高度固定 min-height:44px，按钮 44×44 命中区完整落在条内；短公告隐藏暂停，只保留关闭。 */
+/* 公告条布局：flex 横排 [徽章 | 滚动视口 flex:1 min-width:0 | 操作按钮]；min-width:0
+   很关键，否则长文本会把视口撑开挤掉右侧按钮。padding-left:16px 给徽章留边；
+   [hidden] 用 !important 确保 JS 关闭后 display:none 不被这行 display:flex 覆盖。
+   动画 .mm-announcement-track 由 JS 克隆一份文案（.mm-announcement-clone，见 site-shell.js）
+   再 translateX(-50%) 实现无缝循环；时长由 JS 写 --mm-ann-duration（默认 18s）。
+   悬停仅在可悬停设备暂停；.is-paused 由暂停按钮切；.is-scrolling 控制是否滚动。
+   减弱动效时 track 允许换行、取消 nowrap 与动画，把所有文字静态展示出来。 */
 .mm-announcement{display:flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:0 4px 0 16px;background:var(--mm-brand-soft);color:var(--mm-ink);font-size:13px;line-height:1.5;position:relative;border-bottom:1px solid var(--mm-line)}
 .mm-announcement[hidden]{display:none!important}
 .mm-announcement-pill{flex:none;padding:2px 9px;border-radius:var(--mm-radius-pill);background:var(--mm-brand);color:var(--mm-brand-contrast);font-size:11px;font-weight:700;line-height:1.5}
@@ -996,6 +1145,16 @@ button.is-selected {
 @media(prefers-reduced-motion:reduce){.mm-announcement-track{white-space:normal}.mm-announcement.is-scrolling .mm-announcement-text{white-space:normal;padding-right:0}.mm-announcement-track.is-scrolling{animation:none}.mm-announcement-btn{transition:none}}
 @media(max-width:520px){.mm-announcement{padding-left:12px;gap:6px}}
 
+/* 区块：全站公告弹窗（.mm-ann-modal-*；DOM 由 site-shell.js 动态生成，非 HTML 静态标签）
+   遮罩 fixed inset:0、z-index:10050（高于抽屉1400/账号菜单9999/顶栏1200，低于站长欢迎层100000）；
+   四边 padding 用 max(16px, env(safe-area-inset-*)) 避开刘海/圆角。
+   弹窗用 --mm-surface-solid 不透明底 + --mm-ink 文字跟随亮暗主题；宽 min(680px,94vw)，
+   max-height 写两行：vh 回退 → min(86dvh,820px) 动态视口适配手机地址栏。
+   中间正文 flex:1 + min-height:0 才能在固定高度内滚动；overscroll-behavior:contain
+   防止滚到底继续带动背景页；-webkit-overflow-scrolling:touch 是旧 iOS 惯性滚动补丁。
+   文案用 white-space:pre-wrap 保留配置里的换行，overflow-wrap:anywhere + word-break:break-word
+   让长 URL 不撑爆。链接 min-height:44px；只提供“确定”按钮（.mm-btn），无右上角关闭 X。
+   ≤520px 收窄内边距并把确定按钮拉满宽；减弱动效下只关闭遮罩的 backdrop-filter。 */
 /* ===== 2026-12-25 全站公告弹窗：只能点“确定”关闭；按公告 ID 记忆 ===== */
 .mm-ann-modal-backdrop{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:rgba(20,16,32,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .mm-ann-modal{box-sizing:border-box;width:min(680px,94vw);max-height:86vh;max-height:min(86dvh,820px);display:flex;flex-direction:column;overflow:hidden;background:var(--mm-surface-solid);color:var(--mm-ink);border:1px solid var(--mm-line);border-radius:var(--mm-radius-md);box-shadow:0 24px 80px rgba(20,16,32,.42);font-family:var(--mm-font)}
@@ -1018,8 +1177,15 @@ button.is-selected {
 }
 @media(prefers-reduced-motion:reduce){.mm-ann-modal-backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}}
 
+/* 顶栏站长链接（.mm-owner-link）：叠加 .mm-icon-btn 时把 44px 方形宽度改成自适应文本胶囊；
+   ≤700px 隐藏，把顶栏空间让给导航与账号按钮（入口在抽屉/页面内仍有）。 */
 .mm-owner-link{width:auto;padding:0 10px;font-size:13px;font-weight:650}@media(max-width:700px){.mm-header-actions .mm-owner-link{display:none}}
 
+/* 区块：登录后顶栏溢出修复（≤1240px）
+   原有根因说明见下一段。这里补充：本块在文件靠后，.mm-nav 的隐藏和 .mm-menu-btn 的显示
+   与前述 ≤900px 媒体块有同样声明——后写的 1240 块把断点提前，两处不冲突。
+   .mm-header-actions > *{flex:none} 保证主题/菜单按钮不被压缩，仅账号按钮 flex:0 1 auto
+   可在必要时收缩；min-width:0 让收缩真正生效。不要用 overflow:hidden 把问题藏起来。 */
 /* ===== 2026-12-24：登录后顶栏溢出的响应式修复 =====
    根因：901–~1150px 时导航仍显示，登录后多出账号胶囊（最宽 190px），单行 flex 放不下，
    最右侧的主题按钮被挤到视口外（实测 980px 登录站长时页面 scrollWidth 1086 > 980）。
@@ -1041,4 +1207,7 @@ button.is-selected {
    登录门原本 z-index:100000，会把顶栏里的主题按钮盖住导致点不到；
    这里把登录门压到顶栏（z-index:1200）之下、正文之上（抽屉 1400/账号菜单仍在它之上），
    保证登录前/未登录状态主题按钮也可点，登录门本身流程不变。 */
+/* 补充层叠表：本行后加载覆盖 style.css 的 #loginGate{z-index:100000}（同 ID 选择器、
+   本文件在后），使登录门落在顶栏1200之下、正文之上；站长欢迎层 .ow-layer(100000)
+   与公告弹窗(10050) 仍在其上。调整顶栏/抽屉/登录门层级时请一并复核这里。 */
 #loginGate { z-index: 1100; }

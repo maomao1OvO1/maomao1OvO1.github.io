@@ -8,14 +8,47 @@
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
+/* ----------------------------------------------------------------------------
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=17" defer></script>。
+   依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
+   样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
+   接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
+   window.__MM_SHELL_LOADED 防止重复加载时把同一套导航/页脚建两遍。
+   【主要流程】外层立即执行函数（IIFE，定义完马上运行，内部变量不外泄）→ 防重入/白名单检查 →
+   构建顶栏（主题按钮、站长/GitHub 链接、可选的首页账号按钮、菜单按钮）和移动抽屉 → 构建面包屑、页脚 →
+   先插入 header → 执行公告 IIFE（先插公告栏，读取静态或 Firestore 公告，可能弹一次公告弹窗）→
+   插入抽屉/面包屑并把公告栏挪到导航正下方 → 插入“跳到正文”无障碍链接 → 兼容旧页面的内边距/旧返回按钮 →
+   追加页脚 → 懒加载图片淡入、离线提示条、按钮按触反馈兜底、旧多态按钮的选中态/ARIA 同步。
+   【公告两套记忆，不可合并】弹窗已读键是 mm_ann_modal_ack_<公告id>，只在用户点弹窗的“确定”按钮时写入；
+   顶栏公告已关闭键是 mm_ann_closed_<公告id>，只在用户点公告栏右侧关闭按钮时写入。确认过弹窗不代表关闭了公告栏，
+   关闭公告栏也不代表弹窗已读；公告 id 变了两套键都变，等于当作新公告重新提示。公告对象来自 Firestore
+   site_announcement/current（公开读）；请求失败、非 2xx 等异常才回退 site-config.js 的静态公告，线上文档能读到
+   但 enabled 为 false（或 text 为空）时按关闭处理，不会再回退静态配置。
+   【公告弹窗的硬约定】只能点“确定”关闭：Escape 只 preventDefault 不关闭、点遮罩不关闭、点正文空白也不关闭；
+   Tab/Shift+Tab 焦点陷阱在弹窗可见的链接/按钮/可聚焦元素间循环，打开期间 body overflow 锁定滚动，关闭时恢复
+   原来的内联 overflow、滚动位置和之前焦点。弹窗不在 /owner/（含其子路径）弹出，但公告栏本身不受此限制。
+   正文与链接标题用 textContent 写入（远程文本当纯文本，避免注入）；链接 href 来自公开数据，本文件不校验协议。
+   【修改注意点】改完必须同步递增引用页的 site-shell.js ?v= 与 sw.js 的 CACHE_NAME（本轮只补注释，不改数值、
+   不增删缓存条目、不改公告或登录逻辑）。不要顺手给遮罩/ESC 加关闭逻辑，不要把 ack 与 closed 合成一个键，
+   不要去掉 /owner/ 的静默判断；减弱动效时 JS 不克隆滚动副本、CSS 也停动画，需保持这条无障碍路径。
+   公告悬停暂停样式在 site-system.css 里只限定桌面 (hover:hover) and (pointer:fine)，不要再加回 :focus-within 暂停：
+   历史上点公告外链后焦点留在公告上会把滚动永久暂停（提交 3da6abd 已为此删掉 focus-within）。本轮不动 CSS。
+   ============================================================================ */
+// 整个文件是一个大 IIFE（立即调用的匿名函数）：定义后马上执行，参数无、显式返回值无；
+// 内部变量/函数都包在私有作用域，只把 window.__MM_SHELL_LOADED 写到全局作为“已经装过外壳”的幂等标记。
+// 副作用都是构建 DOM、注册事件、读取公告；除公告的 fetch/localStorage 外不碰其它业务状态。
 (function () {
   "use strict";
 
+  // 幂等守卫：同一页面万一重复引入本脚本，第二次直接 return，不再重复建顶栏/抽屉/页脚或重复注册事件。
+  // 先置 true 再检查 mm-no-shell，是为了豁免页面再次加载时也不再继续执行。
   if (window.__MM_SHELL_LOADED) return;
   window.__MM_SHELL_LOADED = true;
   if (document.body.classList.contains("mm-no-shell")) return;
 
   // 站点标志（极简星芒）
+  // 这里存的是内联 SVG 字符串（可缩放矢量图，不是图片文件）：viewBox 固定 24×24 坐标系，fill="currentColor"
+  // 跟随 CSS 文字颜色自动适配明暗主题，aria-hidden 表示纯装饰不读给读屏器。只嵌入到品牌位与页脚，不拼用户输入。
   var logoSvg =
     '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
     '<path d="M12 2.2c.6 5 3.8 8.2 8.8 8.8-5 .6-8.2 3.8-8.8 8.8-.6-5-3.8-8.2-8.8-8.8 5-.6 8.2-3.8 8.8-8.8Z"/>' +
@@ -24,6 +57,8 @@
     "</svg>";
 
   // 主导航（桌面顶部 + 移动抽屉共用）
+  // 每项 { id: 对应 activeId() 的键，用于 aria-current 高亮；label: 可见文字；href: 站点路径 }。
+  // 桌面导航与抽屉共用这一份数据，避免两处菜单写歪；改菜单时两处会一起变。
   var NAV = [
     { id: "home", label: "首页", href: "/" },
     { id: "blog", label: "博客", href: "/blog/" },
@@ -44,13 +79,24 @@
     { label: "在线工具站 ↗", href: "https://tools.maomaowang.top/", external: true },
     { label: "GitHub 主页 ↗", href: "https://github.com/maomao1OvO1", external: true }
   ];
+  // ↑ 上表 external:true 的项渲染时会加 target="_blank" 与 rel="noopener"：新窗口打开且不让新页通过
+  //   window.opener 反向操作本页；站内路径不加 external。抽屉里的额外入口不参与当前页 aria-current 高亮。
 
+  // 读取当前页面路径（不含查询串 ?… 和 #锚点）：location.pathname 为空时兜底 "/"，
+  // 并把站点常见的 "/index.html" 归一成 "/"，让首页在两种写法下都算 active 的 home。
+  // 参数：无（直接读浏览器 location）；返回：string 路径；无副作用，不发请求。
   function currentPath() {
     var p = location.pathname || "/";
     if (p === "/index.html") p = "/";
     return p;
   }
 
+  // 根据路径算出当前属于哪个主导航项，用来写 aria-current="page"。
+  // 参数 path：currentPath() 返回的路径字符串；返回：NAV 里的 id（"home"/"blog"/"games"/"ranking"/"hardware"/"works"/"music"），
+  // 都不匹配时返回空字符串（该页没有高亮项）。纯计算，无 DOM/存储副作用。
+  // 匹配顺序有讲究：先判断更具体的 /blog、/games/ranking.html，再判断泛前缀；/games.html 在 /games/ 前缀之前单独列出；
+  // /hardware-lab* 与旧路径 /camera-test* 都归 hardware，所以硬件测试与相机测试页面亮同一个大类；
+  // /photo.html 与 /video.html 都归 works；/index.html 也归 home（兼容未归一的调用）。
   function activeId(path) {
     if (path === "/blog" || path.indexOf("/blog/") === 0) return "blog";
     if (path === "/games/ranking.html") return "ranking";
@@ -62,10 +108,17 @@
     return "";
   }
 
+  // 创建并返回一个尚未挂到文档的 HTML 元素（DOM：浏览器把页面表示成节点树，这里用 document.createElement 建节点）。
+  // 参数 tag：标签名字符串（如 "a"、"button"）；attrs：可选的属性字典，值为 null/undefined/false 的项直接跳过
+  //   （所以 aria-current: null 表示不写这个属性），键为 "class" 时写 className、"text" 时写 textContent、"html" 时写 innerHTML，
+  //   其余键用 setAttribute 原样写为属性（如 href、aria-label、data-nav）；html：可选的第三个 HTML 字符串，truthy 时覆盖 innerHTML。
+  // 返回：新建的 Element；无文档级副作用（调用方 appendChild 后才进入页面）。
+  // 安全：innerHTML 只给本文件硬编码的 SVG/导航文字使用，绝不能把远程公告文本传进 attrs.html/html——远程文字走 attrs.text。
   function el(tag, attrs, html) {
     var node = document.createElement(tag);
     if (attrs) {
       Object.keys(attrs).forEach(function (k) {
+        // 上面的 forEach 匿名回调：参数 k 是 attrs 的一个键名，无返回值；按 k 的类型把值写到 node 上，null/undefined/false 属性省略。
         if (attrs[k] === null || attrs[k] === undefined || attrs[k] === false) return;
         if (k === "class") node.className = attrs[k];
         else if (k === "text") node.textContent = attrs[k];
@@ -77,9 +130,16 @@
     return node;
   }
 
+  // 备用工具：把一组导航数据转成文档片段（DocumentFragment：可容纳多个节点的轻量容器，一次性插入 DOM 时不产生多余包裹层）。
+  // 参数 items：形如 NAV 的对象数组 {id?, label, href, external?}；className：原本打算给链接设置的类名，
+  //   但当前实现没有使用它（不要以为传了就会加 class）。
+  // 返回：DocumentFragment，里面每个 a 带 href、data-nav、按当前 active 标记的 aria-current="page"，external 项带新窗口属性。
+  // 当前仓库内没有调用本函数（遗留备用工具）；它读取外层稍后声明的 var active（提升后在赋值前是 undefined），
+  // 若将来真要调用，先确保 active 已赋值并决定是否补齐 className 的用途。纯建节点，无副作用。
   function linkList(items, className) {
     var frag = document.createDocumentFragment();
     items.forEach(function (it) {
+      // 上面的 forEach 匿名回调：参数 it 是 items 中一条导航记录，无返回值；创建对应的 <a> 并追加到片段末尾（用的还是上面 el()）。
       var a = el("a", {
         href: it.href,
         "data-nav": it.id || "",
@@ -94,13 +154,18 @@
     return frag;
   }
 
+  // 当前页在主菜单的高亮键，桌面导航、抽屉与（若以后调用的）linkList 都读它；只算一次，避免重复读取 location。
   var active = activeId(currentPath());
 
   /* ------------------------ 顶部导航 ------------------------ */
+  // 以下节点先 detached（游离）创建，最后统一 insertBefore 挂到 body；所以下面 getElementById 找的是页面原有元素，
+  // 不是这些新节点。header id="mmHeader" 还被后面“跳到正文”兜底路径引用。
   var header = el("header", { class: "mm-header", id: "mmHeader" });
   // 注：若页面已有 #theme-toggle，下面会把它收进新顶栏（保持 main.js 绑定不变）
   var inner = el("div", { class: "mm-header-inner" });
 
+  // 品牌区：整个 a 指向首页，aria-label 给读屏器说明，可见文本拆成普通域名与 .top 后缀两部分（后缀用淡色类）。
+  // 星芒用的是上面硬编码的 logoSvg，innerHTML 里只有内置 SVG 与静态文字，不含外部输入。
   var brand = el("a", { class: "mm-brand", href: "/", "aria-label": "毛毛的网站 · 首页" });
   brand.innerHTML =
     '<span class="mm-brand-mark">' + logoSvg + "</span>" +
@@ -108,6 +173,8 @@
 
   var nav = el("nav", { class: "mm-nav", "aria-label": "主导航" });
   NAV.forEach(function (it) {
+    // 上面的 forEach 匿名回调：参数 it 是 NAV 中的一条菜单数据，无返回值；在桌面 <nav> 里创建一个链接。
+    // aria-current 仅当 it.id === active 时写 "page"，其它项为 null 被 el() 跳过，读屏器能念出当前页。
     var a = el("a", {
       href: it.href,
       "data-nav": it.id,
@@ -119,6 +186,8 @@
   var actions = el("div", { class: "mm-header-actions" });
 
   // 2026-12-23：把 HTML 里静态的「返回主站」移到顶栏左侧（无 JS 时它仍固定在左上角）
+  // 这里只选 body 的直接子元素 .mm-back-home；把已有节点 appendChild 到顶栏是“移动”而非复制，
+  // 所以它身上原有事件监听不受影响。加 mm-back-home--in-header 供样式知道它已被收进顶栏；找不到（多数新页）就跳过。
   var staticBack = document.querySelector("body > .mm-back-home");
   if (staticBack) {
     staticBack.classList.add("mm-back-home--in-header");
@@ -126,11 +195,15 @@
   }
 
   // 站长入口（所有外壳页面可见；移动端收进抽屉）
+  // 用 el 的 text:"站长"（textContent）而不是 innerHTML；href 指向站长后台，实际后台页面是否允许使用由它自己的鉴权决定。
+  // 这里只是全站通用的可见链接，并不表示浏览者是站长；窄屏由 CSS 隐藏该链接，功能可由抽屉里的 /owner/ 入口访问。
   actions.appendChild(el("a", {
     class: "mm-icon-btn mm-owner-link", href: "/owner/", "aria-label": "站长入口", title: "站长入口", text: "站长"
   }));
 
   // GitHub 快捷入口（外链）
+  // 仅图标按钮需要 aria-label/title；target="_blank" 新标签打开，rel="noopener" 防新页面经 window.opener 操纵本页。
+  // html 传的是本文件里硬编码的 GitHub 标志 SVG（aria-hidden 装饰），不是网络内容。
   actions.appendChild(el("a", {
     class: "mm-icon-btn",
     href: "https://github.com/maomao1OvO1",
@@ -143,6 +216,8 @@
 
   // 2026-12-24：首页的账号按钮收进共享顶栏（和主题、菜单同一行），不再固定在左下角压页脚。
   // 只有首页有 #accountBtn；其他页面没有这个元素就跳过。
+  // 这里不修改显示状态（首页初值 display:none，由 login.js 的 showUserBox 决定何时 inline-flex 显示），只加布局类并搬进 actions；
+  // 把原节点搬到顶栏保留了 index.html 内联 onclick="toggleAccountMenu(event)" 的绑定。
   var accountBtn = document.getElementById("accountBtn");
   if (accountBtn) {
     accountBtn.classList.add("mm-account-btn");
@@ -151,6 +226,8 @@
   }
 
   // 主题按钮：页面已有 #theme-toggle（首页 / main.js）就复用它，没有才新建
+  // hasBirth 这个变量名意为“页面原生已有按钮”：有则复用（若首页 HTML 里按钮初始 hidden，这里去掉 hidden 并补无障碍名与 type）；
+  // 没有才创建 id="mmThemeBtn" 的新按钮（默认月亮图标，浅色时点它变深色）。两种来源都加 mm-icon-btn 才能共用顶栏图标样式。
   var hasBirth = !!document.getElementById("theme-toggle");
   var themeBtn;
   if (hasBirth) {
@@ -172,11 +249,18 @@
     });
   }
 
+  // 同步“自建主题按钮”的图标：无参数、无返回值；仅改 themeBtn 的 textContent，副作用限 DOM 文本。
+  // 若 hasBirth 为真（原生 #theme-toggle 存在），直接 return：图标由 main.js 的 onclick 自己维护，避免两边抢着写。
+  // 约定：深色时显示太阳 ☀️（点击会切到浅色），浅色时显示月亮 🌙（点击会切到深色），图标表示“点击后去哪里”。
   function applyThemeIcon() {
     var dark = document.body.classList.contains("dark-mode");
     if (hasBirth) return; // 首页的图标由 main.js 自己维护
     themeBtn.textContent = dark ? "☀️" : "🌙";
   }
+  // 尽早恢复主题：无参数、无返回值；副作用是给 body 加 dark-mode、给 html 写 data-theme、调 applyThemeIcon() 改按钮图标。
+  // 读取 localStorage.theme 包在 try/catch 里：存储被禁或 file: 下抛错就按 dark=false（浅色）继续，不能因读存储失败让外壳停摆。
+  // 只处理 dark：只有保存值严格等于 "dark" 才加 body.dark-mode；非 dark 不主动移除已有类（与 site-config.js 的早期恢复互补）。
+  // 写入存储只在下面用户点击时发生；这里只读。
   function restoreTheme() {
     var dark = false;
     try { dark = localStorage.getItem("theme") === "dark"; } catch (e) {}
@@ -186,6 +270,10 @@
   }
   restoreTheme();
   if (!hasBirth) {
+    // 自建按钮的点击回调（匿名函数）：无显式参数（忽略 Event）、无返回值；把当前深浅状态取反并落到 body、html、存储、图标四处。
+    // 先算 dark = !当前是否深色，再用 classList.toggle(..., dark) 的第二个参数强制加/删，避免“读一次再 toggle”产生竞态。
+    // 写 localStorage 用 try/catch 包住：无痕/禁用存储时只影响下次记住偏好的能力，不影响本次切换和图标更新。
+    // 原生的 #theme-toggle 不注册这段，继续由 main.js 的 onclick 处理；site-shell.js 把它搬进顶栏时不会丢掉 main.js 绑定的处理函数。
     themeBtn.addEventListener("click", function () {
       var dark = !document.body.classList.contains("dark-mode");
       document.body.classList.toggle("dark-mode", dark);
@@ -214,6 +302,9 @@
   header.appendChild(inner);
 
   /* ------------------------ 移动抽屉 ------------------------ */
+  // 抽屉结构：.mm-drawer 是覆盖整页的容器（含遮罩，点击遮罩关闭），内部 .mm-drawer-panel 是右侧面板；
+  // role="dialog"/aria-modal 告诉辅助技术这是模态对话框，aria-label 是它的名称。默认 aria-hidden="true"、靠 is-open 类显示。
+  // menuBtn 上的 aria-controls="mmDrawer" 与这里的 id 对应，aria-expanded 会在开关时同步。
   var drawer = el("div", {
     class: "mm-drawer",
     id: "mmDrawer",
@@ -222,6 +313,7 @@
   var panel = el("div", { class: "mm-drawer-panel", role: "dialog", "aria-modal": "true", "aria-label": "站点菜单" });
   var drawerHead = el("div", { class: "mm-drawer-head" });
   drawerHead.appendChild(el("p", { class: "mm-drawer-title", text: "导航" }));
+  // 图标按钮：用内联 SVG 画两条交叉线当“关闭”，aria-label 提供文字名；图标本身 aria-hidden 不重复朗读。
   var closeBtn = el("button", {
     class: "mm-icon-btn",
     type: "button",
@@ -233,6 +325,7 @@
 
   var drawerLinks = el("nav", { class: "mm-drawer-links", "aria-label": "移动端主导航" });
   NAV.forEach(function (it) {
+    // 上面的 forEach 匿名回调：参数 it 是 NAV 中的一条记录，无返回值；在移动抽屉里再生成同名链接，并用 aria-current 标出当前页。
     drawerLinks.appendChild(el("a", {
       href: it.href,
       "aria-current": it.id === active ? "page" : null
@@ -242,6 +335,7 @@
   panel.appendChild(el("p", { class: "mm-drawer-label", text: "更多" }));
   var extraLinks = el("nav", { class: "mm-drawer-links", "aria-label": "更多入口" });
   EXTRA.forEach(function (it) {
+    // 上面的 forEach 匿名回调：参数 it 是 EXTRA 的一条补充入口，无返回值；创建普通链接，external:true 的加新窗口与 noopener。
     var a = el("a", { href: it.href }, it.label);
     if (it.external) { a.target = "_blank"; a.rel = "noopener"; }
     extraLinks.appendChild(a);
@@ -253,15 +347,23 @@
   }));
   drawer.appendChild(panel);
 
+  // 打开移动抽屉：无参数、无返回值。副作用：给 drawer 加 is-open、aria-hidden 改 false、menuBtn aria-expanded 改 true、
+  // body 加 mm-menu-open（site-system.css 用它设 overflow:hidden 锁住背景滚动）；先记下当前焦点 restores，30ms 后把焦点移到关闭按钮，
+  // 并在 document 捕获阶段注册 onKey 处理 Esc 与 Tab 焦点陷阱。30ms 是给切换留一点时间，避免焦点在面板刚显示前丢失；
+  // 先记 restores 再移焦点，关闭后才能回到打开抽屉前的那个元素。此函数没有“已打开”守卫，正常只由菜单按钮点一次触发。
   function openDrawer() {
     drawer.classList.add("is-open");
     drawer.setAttribute("aria-hidden", "false");
     menuBtn.setAttribute("aria-expanded", "true");
     document.body.classList.add("mm-menu-open");
     restores = document.activeElement;
+    // setTimeout 回调无参数、无返回值：延迟 30ms 将焦点送到关闭按钮，键盘/读屏用户进抽屉第一站就是明确的关闭控件。
     setTimeout(function () { closeBtn.focus(); }, 30);
     document.addEventListener("keydown", onKey, true);
   }
+  // 关闭移动抽屉：无参数、无返回值。若不是打开状态直接 return（幂等，点击遮罩/链接/Esc 重复调用也安全）。
+  // 反向恢复三个 aria/class：drawer 移除 is-open、aria-hidden=true、menuBtn aria-expanded=false、body 移除 mm-menu-open 解锁滚动；
+  // 移除 document 上的捕获键盘监听（只移除同一个 onKey 引用，不会误删其它监听）；若之前有可聚焦元素就把焦点还回去。
   function closeDrawer() {
     if (!drawer.classList.contains("is-open")) return;
     drawer.classList.remove("is-open");
@@ -271,29 +373,44 @@
     document.removeEventListener("keydown", onKey, true);
     if (restores && restores.focus) restores.focus();
   }
+  // 打开前焦点所在元素（通常是菜单按钮）：抽屉关闭后用它还原键盘位置；初值 null，由 openDrawer 每次覆盖记录。
   var restores = null;
+  // 抽屉打开期间的键盘处理：参数 e 是 document 捕获阶段的 KeyboardEvent；无返回值。
+  // Esc：调用 closeDrawer() 并返回（不 preventDefault，本事件也不依赖取消浏览器默认动作）。
+  // Tab（含 Shift+Tab 反向）：只在面板内找 a[href] 与未禁用的 button:not([disabled])（querySelectorAll 按文档顺序返回）。
+  // 焦点在最后一个再按 Tab、或第一个再按 Shift+Tab 时，preventDefault 阻止浏览器把焦点送到页面背景/地址栏，再手动跳到另一端，
+  // 形成焦点陷阱；在中间位置不拦截，让浏览器原生移动。只有到达边界时才有动作，所以前提是打开抽屉时已把焦点放进了面板。
   function onKey(e) {
     if (e.key === "Escape") { closeDrawer(); return; }
     if (e.key !== "Tab") return;
     var focusable = panel.querySelectorAll('a[href], button:not([disabled])');
     if (!focusable.length) return;
     var first = focusable[0], last = focusable[focusable.length - 1];
+    // 仅在边界处回绕：Shift+Tab 在第一个→跳到最后；Tab 在最后一个→跳回第一个。
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
   menuBtn.addEventListener("click", openDrawer);
   closeBtn.addEventListener("click", closeDrawer);
+  // 点击遮罩关闭：回调参数 e 是 click 事件，无返回值；只有 e.target 正是 drawer 本身（点在面板外遮罩）才关，点在面板内不关。
   drawer.addEventListener("click", function (e) { if (e.target === drawer) closeDrawer(); });
+  // 点击抽屉内任意链接先关闭抽屉：回调参数 e，无返回值；e.target.closest 向上找最近的 <a>，旧浏览器没有 closest 时返回 null。
+  // 关闭只隐藏抽屉、恢复滚动/焦点，不阻止链接默认跳转，所以随后仍会正常导航。点击面板内非链接区域不会触发。
   drawer.addEventListener("click", function (e) {
     var a = e.target.closest ? e.target.closest("a") : null;
     if (a) closeDrawer();
   });
 
   /* ------------------------ 面包屑 ------------------------ */
+  // 面包屑（当前位置导航）：无参数，返回一个尚未插入文档的 <nav class="mm-crumbs"> 元素；根路径 "/" 与 /construction.html 返回 null（不显示）。
+  // 数据来源：currentPath() 判断栏目、document.title 作为详情页名称；副作用只创建 DOM 与读取这两个来源，不发请求、不写存储。
   function buildCrumbs() {
     var path = currentPath();
     if (path === "/" || path === "/construction.html") return null;
     var nav = el("nav", { class: "mm-crumbs", "aria-label": "面包屑" });
+    // 嵌套函数 add：参数 text 是显示文字，href 是跳转目标（null 表示不可点），isCurrent 为真表示当前页；
+    // 无返回值，直接向闭包里的 nav 追加节点。分隔符 "/" 只在已存在子节点时加，并用 aria-hidden 防止读屏器重复念斜杠。
+    // 条件 isCurrent || !href 时渲染成当前页文本 span；否则渲染成可点链接 a。文字都经 el() 的 textContent 写入，不解析 HTML。
     function add(text, href, isCurrent) {
       if (nav.childNodes.length) {
         nav.appendChild(el("span", { class: "mm-crumb-sep", "aria-hidden": "true", text: "/" }));
@@ -305,7 +422,17 @@
       }
     }
     add("首页", "/", false);
+    // 从文档标题生成详情页面包屑：document.title 为空时兜底“页面”；正则 /\s*[·|—]\s*毛毛.*$/ 去掉末尾的“分隔符 + 毛毛…站点后缀”
+    // （如“游戏 · 毛毛的网站”只留“游戏”，支持 ·、|、— 三种分隔符与两侧空白），再用 trim() 去首尾空白。
+    // 正则对不上就原样保留整个标题；它只处理站点署名后缀，不对标题文字进行转义，输出到 DOM 时由 el() 用 textContent 写入。
     var pageTitle = (document.title || "页面").replace(/\s*[·|—]\s*毛毛.*$/, "").trim();
+    // 各栏目分支（add 的参数是：文字、上级链接、是否当前项）：
+    // 博客：/blog 或 /blog/ 只到“博客”；更深文章路径 → 可点“博客” + 截取标题前 40 个字符作当前项。
+    // 游戏：/games.html 本页；/games/ranking.html 用固定的“排行榜”；其它 /games/ 子页 → “游戏” + 标题前 30 字符。
+    // 硬件：/hardware-lab* 的首页只用当前项，子页是“硬件测试”链接 + 标题前 30 字符；
+    //       /camera-test* 也归入“硬件测试”栏目，其子页的“硬件测试”链接仍指到 /hardware-lab/（不是 /camera-test/，保持现状）。
+    // 其它固定页面：摄影、视频、音乐、JS 渲染、太阳系 3D、网页 TTS 各有固定名称；都不匹配时退回页面前 30 字符的当前项。
+    // 40（博客文章）/30（其它详情）是标题截断长度上限，防止超长 title 把导航条挤坏；超过就直接 slice 截断、不补省略号。
     if (path === "/blog" || path.indexOf("/blog/") === 0) {
       if (path === "/blog/" || path === "/blog") { add("博客", null, true); }
       else { add("博客", "/blog/", false); add(pageTitle.slice(0, 40), null, true); }
@@ -330,9 +457,14 @@
     else add(pageTitle.slice(0, 30), null, true);
     return nav;
   }
+  // 生成一次面包屑并缓存节点；此时还没插入页面，真正插入在文件较后面（在 header/drawer 之后，见“挂到页面”）。
   var crumbs = buildCrumbs();
 
   /* ------------------------ 页脚 ------------------------ */
+  // 页脚：一个常规 <footer class="mm-footer">，innerHTML 由本文件硬编码的静态链接 + logoSvg + 当年年份 + 站点模式拼成，不含外部数据。
+  // “© 年份”取 new Date().getFullYear()，跨年自动更新；“当前：<code>window.SITE_MODE || "unknown"</code>”显示 site-config.js
+  // 解析后的 live/construction（没加载到就写 unknown）；window.SITE_IS_LOCAL 为真时追加“本地预览”标记，方便分辨环境。
+  // 外链一律 target="_blank" rel="noopener"；以后若要往这段 innerHTML 加动态内容，必须先转义或改用 textContent，不可直接拼不可信值。
   var footer = el("footer", { class: "mm-footer" });
   footer.innerHTML =
     '<div class="mm-footer-inner">' +
@@ -366,17 +498,29 @@
     "</div>";
 
   /* ------------------------ 挂到页面 ------------------------ */
+  // 到这里才把顶栏插进文档最前面；公告 IIFE 紧接其后执行，需要 header 已在 DOM 中，才能把公告栏插到 header.nextSibling。
   document.body.insertBefore(header, document.body.firstChild);
   // 2026-12-24：全站公告栏。优先读 Firestore site_announcement/current（公开读），失败/未配置回退 site-config.js
+  // 这个公告 IIFE（立即执行的匿名函数）：无参数、无返回值；局部状态只在本次页面生命周期存在，不把函数泄漏到全局。
+  // 先取静态回退 window.SITE_ANNOUNCEMENT，再请求公开 Firestore REST 文档；请求成功按线上文档 show（即使它 enabled=false 也不回退），
+  // 只有网络/解析/非 2xx 等异常在 catch 才 show(静态配置)。show() 内会插公告栏，并在需要时弹出一次公告弹窗。
   (function () {
+    // 本次页面加载是否已处理过弹窗机会：第一次 show 时置 true，防止同一页面重复调用 show 再次弹。
+    // 它只活到页面卸载；真正跨刷新记忆靠 localStorage 的 ack 键，两者作用不同。
     var annModalDone = false;
+    // 本次页面加载内存里的“已读公告 id”表：点确定后先记这里，再尝试写 localStorage；存储被禁时同页至少不再重复弹。
+    // 键名是公告 id（来自配置/数据库）；annModalDone 已经保证一次页面最多走一次此判断，这里再按 id 查 localStorage。
     var annModalAckMemory = {};
     // 公告链接兼容：优先 links 数组 [{url,text}]；旧数据/旧回退配置只有 link/linkText 时当作一条。
+    // 参数 a：公告对象或 undefined；返回：规范化后的新数组 [{url:string, text:string}]，不会返回 null。
+    // 若 a.links 是数组（哪怕是空数组）就只处理它，不再看旧 link；每项非对象、url 非非空字符串的条目会被忽略，
+    // text 不是字符串时统一成空字符串（显示处会兜底“查看详情”）。本函数只整理数据，不校验 URL 协议/域名，也不改原对象。
     function annLinks(a) {
       var out = [];
       a = a || {};
       if (Array.isArray(a.links)) {
         a.links.forEach(function (item) {
+          // 上面的 forEach 匿名回调：参数 item 是 links 数组的一项，无返回值；过滤掉非法 url 后把 {url,text} 推进结果数组 out。
           if (!item || typeof item.url !== "string" || !item.url) return;
           out.push({ url: item.url, text: typeof item.text === "string" ? item.text : "" });
         });
@@ -387,12 +531,20 @@
       }
       return out;
     }
+    // 把 Firestore REST 返回的公告 links 字段或旧单链接字段规范化成 [{url,text}]。
+    // 参数 f：Firestore REST 文档对象里的 fields 字段表（每个字段都带类型包装，如 stringValue、arrayValue、mapValue.fields）；可空。
+    // 返回：新的链接数组；没有合法链接时为 []。Firestore REST 的 JSON 形态与页面 JS 对象不同：数组在 arrayValue.values，
+    // 每个对象在 mapValue.fields；url 只接受非空 stringValue，text 非 stringValue 时为空串。
+    // 只要 f.links.arrayValue 存在就只看它（即使 values 为空也直接返回 []），不会回头兼容旧 f.link；旧格式才用 f.link.stringValue
+    // 与 f.linkText.stringValue 合成一条。只做类型整理、不做 URL 协议校验或请求，不发副作用。
     function fieldLinks(f) {
       var out = [];
       if (f && f.links && f.links.arrayValue) {
         var vals = f.links.arrayValue.values;
         if (Array.isArray(vals)) {
           vals.forEach(function (v) {
+            // 上面的 forEach 匿名回调：参数 v 是数组里一项的 Firestore 包装对象，无返回值；取出它 mapValue.fields 中的 url/text。
+            // 包一层 (v && v.mapValue && v.mapValue.fields) || {} 是为了容忍某条数据缺字段，不会对 undefined 取属性而报错。
             var m = (v && v.mapValue && v.mapValue.fields) || {};
             var url = m.url && m.url.stringValue;
             if (typeof url === "string" && url) out.push({ url: url, text: (m.text && m.text.stringValue) || "" });
@@ -405,21 +557,34 @@
       }
       return out;
     }
+    // 打开公告弹窗：参数 a 是公告对象（用其中的正文 text），links 是 annLinks 规范化出的链接数组，id 是公告 id（用于 ack 键）。
+    // 无返回值；副作用是创建并挂载弹窗 DOM、把 body 的内联 overflow 暂存后设为 hidden 锁背景滚动、在 document 捕获阶段
+    // 注册键盘处理并聚焦“确定”；真正写 ack / 移除 DOM / 恢复滚动与焦点都在内部 close() 里，只有确定按钮的 click 能调用它。
+    // 原实现只提供“确定”一个关闭按钮；链接是新标签外链，不会关闭弹窗。
     function openAnnModal(a, links, id) {
+      // previousFocus 记录打开前焦点所在元素，关闭后要还回去；savedY 兼容旧浏览器的 scrollY/pageYOffset 取当前滚动量；
+      // previousOverflow 记下 body 原来的内联 overflow 字符串（可能为空，表示由样式表决定），关闭时原样恢复而不是一律写成空。
       var previousFocus = document.activeElement;
       var savedY = window.scrollY || window.pageYOffset || 0;
       var previousOverflow = document.body.style.overflow;
+      // backdrop 是全屏半透明遮罩兼居中容器；dialog 是对话框本体，role="dialog" 与 aria-modal="true" 声明模态语义，
+      // aria-labelledby="mmAnnModalTitle" 指向下面的 h2 标题 id，读屏器进入时能念出“站点公告”。这些 id/role 与 site-system.css 配套。
       var backdrop = el("div", { class: "mm-ann-modal-backdrop" });
       var dialog = el("div", { class: "mm-ann-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "mmAnnModalTitle" });
       var head = el("div", { class: "mm-ann-modal-head" });
       head.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" }));
       head.appendChild(el("h2", { class: "mm-ann-modal-title", id: "mmAnnModalTitle", text: "站点公告" }));
       var body = el("div", { class: "mm-ann-modal-body" });
+      // 正文用 el 的 text 选项（textContent），保留原始字符而不解释 HTML，远程公告即使含标签也只显示成文字；
+      // 换行/自动换行由 .mm-ann-modal-text 的 CSS（pre-wrap 等）处理，这里不拼 innerHTML。
       var text = el("p", { class: "mm-ann-modal-text", text: a.text });
       body.appendChild(text);
       if (links.length) {
         var linkBox = el("div", { class: "mm-ann-modal-links" });
         links.forEach(function (l, i) {
+          // 上面的 forEach 匿名回调：参数 l 是规范化后的 {url,text}，i 是下标；无返回值。第 0 条前不加分隔符，
+          // 之后每条前插入一个 aria-hidden 的“·” span；链接文案为空时兜底“查看详情”，用 textContent 写入防注入。
+          // 无论来源如何都加 target="_blank" 与 rel="noopener"，不把 opener 暴露给外链；href 本身来自公告数据，本函数不校验协议。
           if (i) linkBox.appendChild(el("span", { class: "mm-ann-modal-sep", "aria-hidden": "true", text: "·" }));
           var link = el("a", { href: l.url, text: l.text || "查看详情" });
           link.setAttribute("target", "_blank");
@@ -429,17 +594,29 @@
         body.appendChild(linkBox);
       }
       var foot = el("div", { class: "mm-ann-modal-foot" });
+      // 弹窗里唯一的关闭控件是“确定”（.mm-ann-modal-ok）：没有右上角 ×，Escape/点遮罩/点正文空白都不会关闭或写已读。
       var ok = el("button", { type: "button", class: "mm-btn mm-ann-modal-ok", text: "确定" });
       foot.appendChild(ok);
       dialog.appendChild(head); dialog.appendChild(body); dialog.appendChild(foot); backdrop.appendChild(dialog);
       document.body.appendChild(backdrop);
+      // 锁住背景滚动：只把 body 的内联 overflow 暂设为 hidden（不改样式表）；关闭时恢复之前的 inline 值并用 scrollTo 回到原位置。
       document.body.style.overflow = "hidden";
 
+      // 嵌套函数 focusable：无参数，返回当前弹窗内可见且可聚焦的节点数组（按文档顺序）。
+      // 选择器包含带 href 的链接、未禁用的 button、tabindex 不为 -1 的元素；再过滤 offsetParent !== null（隐藏元素不可聚焦）。
+      // 过滤的回调参数 n 是候选节点，返回 boolean；它让 Tab 焦点陷阱只在这些真正看得见的控件之间循环，不会停在隐藏节点上。
       function focusable() {
         return Array.prototype.slice.call(dialog.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(function (n) {
           return n && n.offsetParent !== null;
         });
       }
+      // 弹窗打开期间的键盘处理：参数 e 是 KeyboardEvent（document 捕获阶段调用）；无返回值。
+      // Escape：只调用 e.preventDefault() 然后返回，故意不关弹窗——这是“只能点确定关闭”的约定，避免用户误以为 ESC 等于已读确认。
+      // 其它非 Tab 键不管。Tab 时取当前可聚焦列表 f：
+      //   · 没有可聚焦项：preventDefault 后把焦点放回确定按钮，保证键盘不会掉到背景页面；
+      //   · Shift+Tab 在第一个（或焦点已不在 dialog 内）：阻止默认并跳到最后一个；
+      //   · Tab 在最后一个（或焦点已不在 dialog 内）：阻止默认并跳回第一个。
+      // 其它情况不阻止，让浏览器在弹窗内部原生切换焦点。first===last（只有确定按钮）时两个方向都会绕回 ok。
       function onKeydown(e) {
         if (e.key === "Escape") { e.preventDefault(); return; }
         if (e.key !== "Tab") return;
@@ -452,6 +629,13 @@
           e.preventDefault(); first.focus();
         }
       }
+      // 关闭弹窗（只有“确定”点击会调到这里）：无参数、无返回值。
+      // 1) 先移除 document 上同一个 onKeydown（捕获阶段；传 true 必须与注册时一致），不再劫持键盘；
+      // 2) 内存表记该 id 已确认，并尝试把 localStorage["mm_ann_modal_ack_" + id] 写成 "1"（存储异常静默，不挡关闭）；
+      //    注意这里写的是 ack，不是公告栏的 closed 键；只关公告栏不会走到这里，只有这里会记已读。
+      // 3) 从 DOM 移除 backdrop、恢复打开前的 body 内联 overflow、window.scrollTo 回 savedY；
+      // 4) 焦点还原：之前有焦点元素、不是 body、具有 focus 方法且仍在文档里，就尝试聚焦它；否则对当前元素 blur，
+      //    避免焦点留在已移除的弹窗节点/落到不确定的位置。focus 异常被内层 try/catch 吞掉，清理流程不中断。
       function close() {
         document.removeEventListener("keydown", onKeydown, true);
         annModalAckMemory[id] = true;
@@ -465,30 +649,63 @@
           try { document.activeElement.blur(); } catch (e) {}
         }
       }
+      // 只有“确定”按钮的 click 被绑定到 close()：它是唯一关闭入口，也是唯一写 ack 的入口。
       ok.addEventListener("click", close);
+      // 遮罩上的 mousedown 回调：参数 e 是鼠标/指针按下事件，无返回值；只有点在遮罩本身（不是弹窗面板）时 preventDefault()，
+      // 取消默认的文本选中/焦点移动等，但故意不调用 close()——点击遮罩不能关闭公告。键盘 Enter 激活确定按钮仍走 click。
       backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) e.preventDefault(); });
+      // 弹窗面板上的 mousedown 回调：参数 e；无返回值。只有落在真实可交互控件（a/button/input/select/textarea/[tabindex]）
+      // 上才提前返回让浏览器正常处理鼠标/点击；否则 e.preventDefault() 阻止点正文空白把焦点移出弹窗或开始拖选文字，
+      // 这同样不关闭弹窗、不写已读。closest 前先判断存在，兼容旧浏览器没有 Element.closest 的情况（那种情况下直接 preventDefault）。
       dialog.addEventListener("mousedown", function (e) {
         if (e.target && e.target.closest && e.target.closest("a, button, input, select, textarea, [tabindex]")) return;
         e.preventDefault();
       });
+      // 捕获阶段监听键盘：在页面其它 keydown 处理之前先处理 Esc/Tab 焦点陷阱；用同一个 onKeydown 引用以便 close 移除。
+      // ok.focus() 先同步聚焦确定按钮；随后 requestAnimationFrame（下一帧绘制前运行的回调）里若弹窗仍在文档中（isConnected）
+      // 再聚焦一次，防止刚 append/样式切换时浏览器丢失焦点。rAF 回调无参数、无返回值；若弹窗已关（isConnected=false）则跳过。
       document.addEventListener("keydown", onKeydown, true);
       ok.focus();
       requestAnimationFrame(function () { if (dialog.isConnected) ok.focus(); });
     }
+    // 展示一条公告：参数 a 是需要展示的公告对象/静态回退（含 enabled/id/text/links/pages 等）；无返回值。
+    // 两件事互相独立：① 满足条件且本页尚未处理过时，尝试打开一次弹窗（已 ack 或 /owner/ 下不弹）；
+    // ② 若公告栏没被关闭过，就创建并插入顶部公告栏。副作用：可能创建 DOM/锁滚动/注册监听，读写 localStorage，无显式返回。
     function show(a) {
+    // 早退条件：对象不存在、enabled 严格等于 false、或正文 text 为空 → 弹窗与公告栏都不展示。
+    // 注意只有严格 false 才算禁用（缺 enabled 的自定义调用仍可展示）；text 需为 truthy（非空字符串）。
     if (!a || a.enabled === false || !a.text) return;
+    // pages 仅特判 "home"：只有在根路径 "/" 或 "/index.html" 才继续；其它页面直接整体 return（弹窗和公告栏都跳过）。
+    // 其它 pages 值（如静态配置里的 "all"）当前不做限制。
     if (a.pages === "home" && !(location.pathname === "/" || location.pathname === "/index.html")) return;
+    // 公告 id 统一转成字符串作为缓存键后缀；没填 id 的公告都叫 "default"，会共用同一套 ack/closed 记忆。
+    // 链接先把两种数据格式统一为数组，下面弹窗与公告栏都用这个 links。
     var annId = String(a.id || "default");
     var links = annLinks(a);
     // 弹窗独立于公告条的 mm_ann_closed 判断；/owner/ 后台不弹。必须先点“确定”才写入 ack。
+    // 弹窗条件（按顺序）：
+    //   · annModalDone：本次页面只允许走一次弹窗判断，之后即便已读/无权或已经弹过也不再重复；
+    //   · 正则 /^\/owner(?:\/|$)/：路径以 /owner/ 开头（或正好是 /owner 后结束）时整个弹窗逻辑跳过，避免在站长管理后台被公告挡住；
+    //     它只匹配开头，因此 /owner-x 不算后台；仅禁止弹窗，下面公告栏在 /owner/ 仍会照常渲染（若用户没手动关闭）；
+    //   · 先查内存 annModalAckMemory[annId]（本次页面点的），再查 localStorage 的 mm_ann_modal_ack_<id> 是否严格等于 "1"。
+    // 只有都没确认过才 openAnnModal(a, links, annId)。ack 是弹窗自己的已读记录，绝不读下面公告栏的 mm_ann_closed_<id>；
+    // 因此只关顶栏公告不会让弹窗被当成已读，仍会弹；反过来点确定也不会让公告栏消失，用户要单独关闭公告栏。
+    // 存储读取失败的 catch 只是让本次尝试继续弹（无法判断是否已读就不冒险漏公告）；写 ack 在 openAnnModal 的 close() 里。
     if (!annModalDone && !/^\/owner(?:\/|$)/.test(location.pathname)) {
       annModalDone = true;
       var modalAcked = !!annModalAckMemory[annId];
       if (!modalAcked) { try { modalAcked = localStorage.getItem("mm_ann_modal_ack_" + annId) === "1"; } catch (e) {} }
       if (!modalAcked) openAnnModal(a, links, annId);
     }
+    // 公告栏自己的关闭记忆键：读 mm_ann_closed_<id> 严格等于 "1" 就 return，不渲染公告栏（此时弹窗判断已在上面独立做过）。
+    // 读取失败（隐私模式等）按未关闭处理；关闭按钮里写 key 的 try/catch 同样只是忽略失败。
     var key = "mm_ann_closed_" + annId;
     try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
+    // 公告栏用 <div role="region" aria-label="站点公告"> 标识为可定位区域。正文一律用 textContent 写入：
+    // 远程公告是可被站长编辑的纯文本数据，不应被当作 HTML 执行；换行与间距由 CSS 处理，不在这里拼 innerHTML。
+    // 有 links 时：先放纯文本正文，然后对每条链接插入分隔符（第一条是空格，之后是 " · "）和一个新窗口的 <a>；
+    // 回调参数 l 为 {url,text}、i 为下标，无返回值；链接文案为空时兜底“查看详情”；target=_blank + rel=noopener 防 opener 反向访问。
+    // 无 links 时只写正文文本，不创建任何 <a>。
     var bar = el("div", { class: "mm-announcement", role: "region", "aria-label": "站点公告" });
     var txt = el("span", { class: "mm-announcement-text" });
     if (links.length) {
@@ -499,16 +716,24 @@
         link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); txt.appendChild(link);
       });
     } else txt.textContent = a.text;
+    // viewport（.mm-announcement-viewport）是 overflow:hidden 的裁剪视口；track（.mm-announcement-track）是可能被 CSS 平移动画的轨道。
+    // 先把正文 txt 放进 track、再把 track 放进 viewport；短公告由样式居中显示，长公告是否克隆滚动稍后在 rAF 里测量决定。
     var viewport = el("div", { class: "mm-announcement-viewport" });
     var track = el("div", { class: "mm-announcement-track" });
     track.appendChild(txt); viewport.appendChild(track);
     // 公告栏自己的控件：单色内联 SVG（不再用彩色 emoji），和文字同条、无独立底板。
     // 暂停/继续图标；aria-label / aria-pressed / title 在点击时同步切换。
+    // ICON_PAUSE/ICON_PLAY/ICON_CLOSE 是写死的单色内联 SVG 字符串（非用户输入），只赋给按钮的 innerHTML；
+    // 图标本身 aria-hidden，按钮用 aria-label/title 提供可读名称与提示。pause 按钮初始 hidden，只有确实需要滚动时才显示。
     var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>';
     var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>';
     var ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
     var pause = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-pause", "aria-label": "暂停公告滚动", "aria-pressed": "false", title: "暂停公告滚动", html: ICON_PAUSE });
     pause.hidden = true;
+    // 暂停/继续按钮的 click 回调：无参数、无返回值；每次切换 bar 的 is-paused 类（CSS 让轨道 animation-play-state:paused），
+    // 返回的 paused 表示切换后的状态：同步 aria-pressed（true 表示当前已暂停）、aria-label/title 改为下一步动作（暂停↔继续），
+    // 并把图标换成 ICON_PLAY（已暂停，再点继续）或 ICON_PAUSE（播放中，再点暂停）。不写 localStorage，刷新后不保留手动暂停态；
+    // 这个手动状态独立于 CSS 的桌面 hover 暂停与减弱动效策略。
     pause.addEventListener("click", function () {
       var paused = bar.classList.toggle("is-paused");
       pause.setAttribute("aria-pressed", paused ? "true" : "false");
@@ -516,6 +741,10 @@
       pause.setAttribute("title", paused ? "继续公告滚动" : "暂停公告滚动");
       pause.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
     });
+    // 公告栏关闭按钮（变量名 close 与上面 openAnnModal 里的同名局部函数互不相关，作用域不同）：
+    // 它的 click 回调无参数、无返回值；把 bar.hidden 设 true（样式 .mm-announcement[hidden] 强制隐藏）并尝试写
+    // localStorage["mm_ann_closed_" + annId] = "1"，下次 show() 读到就跳过公告栏；try/catch 忽略存储失败。
+    // 它不写弹窗的 ack 键、不发请求、不删除 DOM（只 hidden）；它不关闭弹窗，反过来弹窗确定也不改这个 closed 键。
     var close = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-close", "aria-label": "关闭公告", title: "关闭公告", html: ICON_CLOSE });
     close.addEventListener("click", function () { bar.hidden = true; try { localStorage.setItem(key, "1"); } catch (e) {} });
     var actions = el("div", { class: "mm-announcement-actions" });
@@ -524,6 +753,20 @@
     // 放在 header 后面：无论静态配置还是 Firestore 异步返回，位置都在导航下方（不吸顶）
     document.body.insertBefore(bar, header.nextSibling);
     // 长公告自动横向滚动（短公告保持居中不滚）。减弱动效用户不滚动，保留可换行阅读。
+    // rAF（requestAnimationFrame，下一次重绘前执行的回调）安排自动滚动检测：无参数、无返回值。
+    // 必须等节点插入后量真实宽度，所以放在 insertBefore 之后；先确认 bar.isConnected（页面没被关闭/移除），再检查减弱动效偏好：
+    // window.matchMedia && ..."(prefers-reduced-motion: reduce)".matches 为真表示用户系统/浏览器要求减少动画，
+    // 这时直接 return：不克隆、不加 is-scrolling、不取消 pause.hidden，由 CSS 的减弱动效规则保留可换行静态阅读；无 matchMedia 的旧浏览器按正常动效走。
+    // 比较 txt.scrollWidth 与 viewport.clientWidth + 2：+2 是给亚像素取整留的容差，避免刚好塞满的短公告被误判溢出而多余滚动。
+    // 只有文本真的比视口宽才进入滚动分支：
+    //   · cloneNode(true) 深拷贝正文作为第二份，class mm-announcement-clone；设 aria-hidden 防读屏器把同一句念两遍；
+    //     把副本内所有 a/button 的 tabIndex 设为 -1，防止键盘 Tab 在重复内容上多停一遍（原正文仍可正常聚焦）。
+    //     副本里的 forEach 回调参数 n 是单个节点，无返回值，只写 n.tabIndex。把副本接到 track 后，CSS 从 0 平移到 -50% 就能首尾相接无缝循环。
+    //   · 给 bar 与 track 都加 is-scrolling：CSS 据此启用不换行/裁切/动画；pause.hidden=false 才显示暂停按钮。
+    //   · 时长 seconds = Math.max(10, txt.scrollWidth / 55)：按约 55px/秒的阅读速度随文本宽度线性增长，最低 10 秒，
+    //     防止短一点的公告滚太快看不清；结果四舍五入到 0.1 秒写入 CSS 自定义属性 --mm-ann-duration（CSS 动画读它，默认回退 18s）。
+    //   · 这只是一次性测量；窗口尺寸变化不会重新计算，直到下次页面加载（当前实现如此）。
+    //   · 悬停暂停由 site-system.css 的桌面媒体查询处理，本 JS 不监听 mouseenter/leave，也不应依赖 focus-within 来暂停（见文件头历史）。
     requestAnimationFrame(function () {
       if (!bar.isConnected) return;
       var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -543,9 +786,22 @@
     }
     var fallback = window.SITE_ANNOUNCEMENT;
     // 公开的 Firebase Web API Key（与 firebase-config.js 相同，仅用于公开读 Firestore；不是密钥）
+    // 上面 var fallback 保存的是 site-config.js 人工配置的静态公告对象（可能 enabled:false/无 text，show 自己会判断），仅用于请求异常时兜底。
+    // 这里的 FS_KEY 是公开的 Firebase Web API Key（只用于公开读 Firestore，不是管理密钥）；安全靠 Firestore 规则限制读写，不要换成服务账号私钥。
+    // 请求 Firestore REST 的公开文档 site_announcement/current：路径是 /v1/projects/项目/databases/(default)/documents/site_announcement/current。
+    // { cache: "no-store" } 让浏览器 HTTP 缓存不要直接提供旧公告，尽量每次页面加载拿线上最新；它不等于离线缓存，Service Worker 仍是另一层。
     var FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
     fetch("https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents/site_announcement/current?key=" + FS_KEY, { cache: "no-store" })
+      // 第一个 then 回调：参数 r 是 fetch 的 Response，无返回值（返回 json Promise）；HTTP 非 2xx（包括文档不存在）时
+      // r.ok 为 false，主动抛错进入下面 catch → 回退静态配置。r.ok 为真则 r.json() 解析 Firestore REST JSON。
+      // 注意最后那个 catch 也覆盖后面 .then(doc) 里抛出的解析/映射异常（乃至 show 自身抛错），都会落到同一个 fallback 分支。
       .then(function (r) { if (!r.ok) throw new Error("no announcement"); return r.json(); })
+      // 第二个 then 回调：参数 doc 是解析后的 Firestore REST 文档 JSON；无返回值。
+      // 把带类型包装的字段（fields.xxx.booleanValue/stringValue/...）映射成普通公告对象：
+      //   enabled 有字段且 booleanValue === true 才为 true；有字段但值不为 true 时为 false；整个 enabled 字段缺失时结果是 undefined。
+      //   id/text/pages 只取 stringValue；links 交给 fieldLinks(f)。注意 show() 只用严格相等判断 enabled === false，
+      //   因此缺 enabled 但 text 非空的线上文档按当前实现仍可能展示（别把注释理解成“缺字段一定关闭”，本次不改逻辑）。
+      // 映射完调用 show(a)：若线上文档可读但 enabled=false/text 为空，show 直接返回，不会回退到静态配置（这是设计上的“线上可关闭公告”）。
       .then(function (doc) {
         var f = doc.fields || {};
         var a = {
@@ -557,8 +813,13 @@
         };
         show(a);
       })
+      // 整条请求/解析链的失败回调：无参数、无返回值；网络错误、CORS 拒绝、非 2xx、JSON 异常等都会回退到静态公告 fallback 再 show；
+      // fallback 若 undefined/关闭状态则 show 什么都不做。这里静默清理，没有 loading 占位，不向访客弹错误。
       .catch(function () { show(fallback); });
   })();
+  // 插入顺序：公告 IIFE 已把公告栏 bar（若显示）插到 header 正下方。这里把 drawer 插到 header.nextSibling（落在 bar 之前），
+  // 紧接着把 crumbs（若有）插到 drawer.nextSibling；随后下面的 annNode 逻辑再把公告栏重新插回 header.nextSibling，
+  // 最终顺序是 header → 公告栏（若有）→ drawer → crumbs → 正文，公告栏保持在普通文档流内、不吸顶，也不会被挤出顶栏下方。
   document.body.insertBefore(drawer, header.nextSibling);
   if (crumbs) document.body.insertBefore(crumbs, drawer.nextSibling);
   // 2026-12-24：公告栏放到顶部导航下方、面包屑/正文上方（普通文档流，不吸顶）；必须放在这里，避免被抽屉/面包屑顺序插到下方
@@ -566,8 +827,17 @@
   if (annNode) document.body.insertBefore(annNode, header.nextSibling);
 
   // 可访问性：正文主区域（新页面自带 <main id="main">；旧页面则尽量找 main）
+  // 无障碍“跳到正文”链接（.mm-skip-link，平时由 CSS 视觉隐藏、键盘聚焦时出现）：一个 href="#目标id" 的 a，
+  // 让键盘/读屏用户不必逐个 Tab 过全部导航即可直达正文。下面只是普通 DOM 查询与给目标补 id/tabindex，不是函数。
   var skip = el("a", { class: "mm-skip-link", href: "#mmMain" }, "跳到正文");
   var main = document.querySelector("main, [role='main']");
+  // 先找语义主区域：页面已有 <main> 或 role="main" 就用它；没有 id 补 id="mmMain"，已有 id 就沿用该 id 写进 href。
+  // 找不到就进入下面的旧页面兜底：遍历 body 的直接子元素，跳过刚插入/将插入的 header、drawer、crumbs，
+  // 再用正则 /^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE)$/ 跳过这些非正文标签（正则只匹配完整 tagName），剩下的第一个元素就是候选正文首块 cand。
+  // 给 cand 补 id="mmMain" 与 tabindex="-1"：-1 不在正常 Tab 顺序里，但可被锚点/脚本聚焦，跳转后键盘可继续阅读；已有 id 不覆盖。
+  // 连候选都没有（极端空页）就退回顶栏 #mmHeader。skip 最后会插到 body 最前面；此处查找发生在插入 skip 之前，不会误选它自己。
+  // 注意现状：循环只排除 header/drawer/crumbs，没有排除 .mm-announcement；若旧页面无 <main> 且公告栏已经插入，
+  // 第一个非脚本子元素可能是公告栏而非正文，跳过链接就会指到公告栏。这里只如实标注这个边界，不改变行为。
   if (main) {
     if (!main.id) main.id = "mmMain";
     skip.setAttribute("href", "#" + main.id);
@@ -591,6 +861,9 @@
   document.body.insertBefore(skip, document.body.firstChild);
 
   // 旧页面接入：body 原有左右内边距会让顶栏/页脚缩进去，用负边距让外壳通栏
+  // 旧页面兼容（legacyShell）：新版页面 body 带 mm-page 类，老页面没有。老页面常在 body 设左右 padding，会让共享顶栏/页脚缩进。
+  // 这里读取 getComputedStyle(body) 当前的 paddingLeft/Right（parseFloat 把 "16px" 变 16，解析失败用 ||0），给 header/footer 设等量
+  // 负左右 margin 抵消，使外壳通栏。只在加载时测量一次并写内联样式；页面运行中再改 body padding 不会重新计算。
   var legacyShell = !document.body.classList.contains("mm-page");
   if (legacyShell) {
     var cs = window.getComputedStyle(document.body);
@@ -604,6 +877,9 @@
 
   // 旧页面的固定返回按钮与共享导航重复，接入外壳后统一隐藏
   document.body.classList.add("mm-has-shell");
+  // 给 body 加 mm-has-shell 标记后动态注入 <style>：只在此标记存在时隐藏旧类 .back-home/.back-games/.hardware-back 与
+  // #hardware-theme-toggle（!important 压过页面原样式），避免与共享顶栏重复；.mm-page 设 position:relative 提供定位上下文。
+  // 这些规则只在 JS 加上类后才生效，无脚本时静态页面仍保留旧返回按钮作为回退。最后把 footer 追加到 body 末尾。
   var style = document.createElement("style");
   style.textContent =
     "body.mm-has-shell .back-home,body.mm-has-shell .back-games,body.mm-has-shell .hardware-back{display:none!important}body.mm-has-shell #hardware-theme-toggle{display:none!important}" +
@@ -615,15 +891,23 @@
   /* ------------------------ C：轻量加载/过渡（2026-12-23） ------------------------ */
   // 1) 懒加载图片淡入（图片本来就在加载时，不隐藏已加载/缓存命中的图）
   (function () {
+    // 懒加载图片淡入 IIFE：脚本执行时页面已解析，这里只选带原生 loading="lazy" 的图片（滚动接近才下载）。
+    // 给尚未完成的图加 mm-img-pending（site-system.css 中 opacity:0），等 load/error 后换成 mm-img-ready 淡入（由 CSS 过渡）。
+    // 已 complete 的图（缓存命中、之前已加载或已失败）直接跳过，避免先隐藏再显示造成闪烁或永远透明。
+    // 循环里的 (function (img) {...})(imgs[i]) 是一个 IIFE：把该轮 i 的 img 作为实参捕捉住，给这张图单独绑定回调。
+    // 若直接在 for(var i...) 里写回调，所有闭包共享最终的 i，监听都会指向最后一张图。该 IIFE 无额外参数声明、无返回值，只改 class。
     var imgs = document.querySelectorAll('img[loading="lazy"]');
     for (var i = 0; i < imgs.length; i++) {
       (function (img) {
         if (img.complete) return;
         img.classList.add('mm-img-pending');
+        // ready 是 load/error 共用的完成回调：无参数、无返回值；移除 mm-img-pending 并加 mm-img-ready，让图片显示并淡入。
+        // 成功与出错都算“完成”：坏图也要去掉透明状态，不能让它永久占位隐形。
         function ready() {
           img.classList.remove('mm-img-pending');
           img.classList.add('mm-img-ready');
         }
+        // 成功加载或失败都调同一个 ready；{ once: true } 让每种监听只生效一次，触发后浏览器自动解绑。
         img.addEventListener('load', ready, { once: true });
         img.addEventListener('error', ready, { once: true });
       })(imgs[i]);
@@ -632,17 +916,23 @@
 
   // 2) 离线提示条（只提示，不阻塞操作；恢复网络自动收起）
   (function () {
+    // 离线提示 IIFE：动态建底部胶囊 .mm-net-banner（固定定位等样式见 site-system.css），role="status" 与 aria-live="polite"
+    // 让读屏器在内容变化时温和播报；初始 hidden。只做提示，不拦截任何操作、不缓存数据。
     var banner = document.createElement('div');
     banner.className = 'mm-net-banner';
     banner.setAttribute('role', 'status');
     banner.setAttribute('aria-live', 'polite');
     banner.hidden = true;
     document.body.appendChild(banner);
+    // update：无参数、无返回值；读 navigator.onLine，只有严格为 false 才认定离线，显示横幅并将 textContent 设为提示句；
+    // 在线时 hidden=true 且清空文本。onLine 只是浏览器估计（可能有网但后端不可达，或离线状态更新滞后），这里按原行为只作提示。
     function update() {
       var offline = navigator.onLine === false;
       banner.hidden = !offline;
       banner.textContent = offline ? '当前离线 —— 部分内容可能加载失败' : '';
     }
+    // offline/online 事件由浏览器网络状态变化触发；把同一个 update 直接注册为回调（无参数、无返回值），事件到达后重读状态。
+    // 现在立即 update() 一次，处理页面打开时就已经离线或在线的情况；监听挂在 window 上、无清理句柄，在页面生命周期内常驻。
     window.addEventListener('offline', update);
     window.addEventListener('online', update);
     update();
@@ -651,9 +941,17 @@
 
   /* ------------------------ 按钮按触反馈兜底（Pointer/Mouse/Touch） ------------------------ */
   (function () {
+  // 按钮按压反馈兜底 IIFE：某些按钮没有原生 :active 持续感或触屏抬起延迟；本段监听按下给匹配元素加 is-pressed 类（由 CSS 画缩放/颜色），
+  // 松开、取消或失焦时移除。同时监听 Pointer、Mouse、Touch 三套事件是兼容不同浏览器/输入设备（老浏览器没有 Pointer Events）。
+    // selector：哪些元素算可反馈按钮。包含 button 标签与站点几类按钮 class（.btn/.mm-btn/.mm-icon-btn/.mm-back-home）；
+    // pressed 记住当前唯一带 is-pressed 的元素，clear() 时只移除这一个，避免多个按钮同时“按着”。
     var selector = "button, .btn, .mm-btn, .mm-icon-btn, .mm-back-home";
     var pressed = null;
+    // clear：无参数、无返回值；如果有记下的 pressed，就移除它的 is-pressed 并清空记录。可重复调用（幂等），无其它副作用。
     function clear() { if (pressed) { pressed.classList.remove("is-pressed"); pressed = null; } }
+    // press：按下处理器，参数 e 是 pointerdown/mousedown/touchstart 事件；无返回值。只认主按钮：pointerdown 时 e.button 存在且不为 0
+    // （右键/中键）就忽略；触摸/触控笔通常 button=0。用 closest(selector) 从事件目标向上找命中的按钮，找不到或按钮 disabled 就返回。
+    // 命中先 clear() 上一次的按压状态，再记 pressed=t 并加 is-pressed；不改按钮的 disabled 或默认点击行为。
     function press(e) {
       if (e.type === "pointerdown" && e.button !== undefined && e.button !== 0) return;
       var t = e.target && e.target.closest ? e.target.closest(selector) : null;
@@ -662,23 +960,41 @@
       pressed = t;
       t.classList.add("is-pressed");
     }
+    // 三套按下事件都用 capture:true 在捕获阶段监听（即使目标脚本阻止冒泡也能先看到），passive:true 表明不会 preventDefault，
+    // 让浏览器可优化触屏滚动。同一手势在支持 Pointer 的浏览器可能同时触发 Pointer 与 Mouse/Touch；重复 press 会先 clear 再标记同一元素，结果一致。
     document.addEventListener("pointerdown", press, { passive: true, capture: true });
     document.addEventListener("mousedown", press, { passive: true, capture: true });
     document.addEventListener("touchstart", press, { passive: true, capture: true });
+    // 释放事件：三种输入的抬起/取消都调 clear（直接传函数引用，忽略事件参数），取消与失焦也要清，防止按住后拖出/切窗口留下永久 is-pressed。
+    // forEach 匿名回调：参数 ev 是事件名字符串，无返回值；为每个事件名注册同一 clear，passive:true + capture:true 与按下阶段对应。
     ["pointerup", "pointercancel", "mouseup", "touchend", "touchcancel"].forEach(function (ev) {
       document.addEventListener(ev, clear, { passive: true, capture: true });
     });
+    // window blur 也清一次：窗口失去焦点或切标签时浏览器可能不送 up 事件，避免样式卡在按下的缩放态。
     window.addEventListener("blur", clear);
   })();
 
 
   /* ------------------------ 多态按钮：模式/AI先手 选中态与 ARIA（2026-12-23） ------------------------ */
   (function () {
+  // 多态按钮 ARIA 同步 IIFE：面向仍在用内联 onclick 的旧页面（围棋/五子棋/象棋等的模式选择、开始按钮、AI先手开关）。
+  // 用样式类 is-selected（配合 CSS 高亮）和 aria-pressed 告诉读屏器按钮是否按下；不改 onclick 本身的行为。
+    // fnName：参数 b 是按钮元素；返回 string：读取它的行内 onclick 属性（不是运行时绑定的 onclick 属性）并匹配
+    // /^\s*(setMode|startGame|toggleAIFirst)\s*\(/，只认位于开头的这三类函数名之一，返回函数名字符串；不匹配返回 ""。
+    // ^ 锚定开头、s* 容忍前后空白、括号必须紧跟函数名，是为了不误伤 onclick 里普通脚本或别的函数；只针对这三类旧控件。
     function fnName(b) {
       var oc = b.getAttribute("onclick") || "";
       var m = oc.match(/^\s*(setMode|startGame|toggleAIFirst)\s*\(/);
       return m ? m[1] : "";
     }
+    // syncGroup：根据被点/默认按钮同步整组选中态与 ARIA。参数 btn 是目标按钮元素；无返回值。副作用是改兄弟按钮的 class 与属性。
+    // 按 fnName(btn) 分支：
+    //   · "setMode"/"startGame"：这是一组互斥单选项（同一父元素内）；把 btn 同父节点下所有带 onclick 的按钮逐个重置——
+    //     只有被点/被选中的这一个加 is-selected 且 aria-pressed="true"，其它全部去掉并设 "false"。注意选择器是“兄弟里所有 button[onclick]”，
+    //     不只筛同名函数；页面结构把互不相关的按钮混在同一父容器时要留意这个既有行为。
+    //   · "toggleAIFirst"：这是一个二态开关，不是单选组；根据按钮当前可见文字是否含“开启”（正则 /开启/ 的 test）判断它是开还是关，
+    //     再同步 is-selected 与 aria-pressed；所以必须在内联 onclick 改完文字之后才调用（下面点击监听用 setTimeout 延迟到之后）。
+    //   · 其它名字直接忽略，不碰 DOM。父元素不存在也安全返回。
     function syncGroup(btn) {
       var name = fnName(btn);
       if (name === "setMode" || name === "startGame") {
@@ -696,6 +1012,11 @@
         btn.setAttribute("aria-pressed", onAI ? "true" : "false");
       }
     }
+    // initGroups：无参数、无返回值；初始化页面已有按钮的选中态和 ARIA。遍历所有 button[onclick]，用 fnName 筛出三类旧控件：
+    //   · toggleAIFirst：每个都 syncGroup（开关按自身文字决定，可多个同时开启）；
+    //   · setMode/startGame：用 seen 按函数名去重，每个名字只处理首次出现的那组——在它所在父容器里找第一个同名按钮，
+    //     当作默认选中项调用 syncGroup 同步整组。seen 是本次遍历的普通对象（不是 Map）；多组同名按钮中除首个所在容器外不会被初始化，
+    //     这是现有页面每组只出现一次时的简化做法；点击时仍会正常同步被点那一组。
     function initGroups() {
       var seen = {};
       var all = document.querySelectorAll("button[onclick]");
@@ -713,6 +1034,10 @@
         if (picked) syncGroup(picked);
       }
     }
+    // document 级点击监听（匿名回调：参数 e 是 click 事件，无返回值）：从 e.target 向上找最近的 button[onclick]，
+    // 找不到、或它不属于 fnName 认的三类按钮就 return，不干预其它按钮。其它情况用 setTimeout(..., 0) 把同步工作推迟到当前
+    // 事件的目标行内 onclick 执行完之后（AI先手会在 onclick 里更新按钮文案，必须等它改完才能按文字同步选中态）。
+    // 延迟回调无参数、无返回值；内部只调用 syncGroup(b)，不 preventDefault、不阻止冒泡。
     document.addEventListener("click", function (e) {
       var b = e.target && e.target.closest ? e.target.closest("button[onclick]") : null;
       if (!b) return;
@@ -721,6 +1046,7 @@
       // 等内联 onclick 执行完再同步（AI 先手文案在 onclick 里更新）
       window.setTimeout(function () { syncGroup(b); }, 0);
     });
+    // 初始化一次；之后每次点击由上面的延迟回调同步对应按钮组。
     initGroups();
   })();
 

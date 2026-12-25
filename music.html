@@ -1,6 +1,14 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <!-- 文件：music.html —— dizzylab 收藏页（2026-12-25：不托管音频，只放官方链接/实测正确的官方徽章） -->
+<!-- 新手导读：本页只整理毛毛在 dizzylab 已购的 5 张专辑，卡片里的标题、作者、序号和官方外链是静态 HTML，
+  没有从 dizzylab 拉取数据，也没有脚本播放器。完整试听/购买去 dizzylab 官方页，本站不托管音频。
+  加载顺序：同步加载 /site-config.js（全站运行模式、主题），再 defer 加载 /gate.js（反爬门禁的生成物，
+  由 device-check.js + anti-bot.js 合成，不要直接改它）；末尾 /site-shell.js 延迟加载顶栏、移动抽屉、
+  主题按钮、页脚与全站公告栏。样式为 /site-system.css（共享设计变量）和 /site-pages.css（新版布局）。
+  本页仅有的自定义样式写在下方内联 style 的 .dl-* 类里，区块说明也写在那里。
+  修改提醒：不要改外链、专辑顺序、第 1 张的官方徽章或文案，不要添加站内音频/播放器；改引用资源后
+  要递增对应 ?v= 并同步 sw.js 的 CACHE_NAME。 -->
 <head>
 <meta charset="UTF-8">
 <script src="/site-config.js?v=3"></script>
@@ -14,24 +22,39 @@
 <link rel="stylesheet" href="/site-system.css?v=19">
 <link rel="stylesheet" href="/site-pages.css?v=18">
 <style>
+/* 区块：dizzylab 收藏页专用样式（仅本页使用，类名以 .dl- 开头，不改共享样式文件）。
+   颜色、圆角、阴影都读取 site-system.css 的 --mm-* 设计变量，因此主题切换由全站统一控制；
+   这里不写死深浅色，也不要用具体色值替换这些变量。 */
+/* 专辑网格：auto-fit + minmax(200px, 1fr) 让卡片按可用宽度自动换行并均分剩余空间；
+   200px 是单卡最小可读宽度，避免标题和按钮被挤坏。 */
 .dl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:24px}
+/* 单张专辑卡：纵向弹性布局，标题、作者、按钮依次向下排；min-height 让同一行卡片保持整齐，
+   按钮的 margin-top:auto 把「去 dizzylab 听」推到卡片底部。 */
 .dl-card{display:flex;flex-direction:column;gap:8px;min-height:220px;padding:18px;text-align:left;
   border:1px solid var(--mm-line);border-radius:var(--mm-radius-md);background:var(--mm-surface);
   color:var(--mm-ink);box-shadow:var(--mm-shadow-1),var(--mm-shadow-inset)}
 .dl-num{margin:0;font-family:var(--mm-mono);font-size:12px;letter-spacing:.08em;color:var(--mm-muted)}
+/* 专辑名允许在任意位置折行（overflow-wrap:anywhere），防止《Bon Bon Appétit!!》这类长名字撑破窄卡片。 */
 .dl-card h3{margin:0;font-size:19px;line-height:1.35;overflow-wrap:anywhere}
 .dl-author{margin:0;font-size:13px;color:var(--mm-muted)}
+/* 官方跳转按钮：占满卡片内宽、至少 44px 高方便触屏点按；margin-top:auto 承接卡片的纵向弹性布局。 */
 .dl-card .mm-btn{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:auto;padding:10px 14px;text-align:center}
+/* 官方徽章（只有《漫漫长夜》使用）：line-height:0 消掉图片下方的行内基线空隙；宽度受卡片限制、等比缩放。 */
 .dl-badge{display:block;align-self:flex-start;max-width:100%;line-height:0;margin-top:2px}
 .dl-badge img{display:block;max-width:100%;height:auto}
+/* 底部说明：较淡的辅助文字，解释为什么只给一张卡片放官方徽章；不属于脚本输出。 */
 .dl-note{margin:20px 0 0;font-size:13px;line-height:1.8;color:var(--mm-muted)}
+/* 很窄的手机屏（≤420px）改成单列：两列会让 200px 的卡片和长专辑名/按钮都过于拥挤。 */
 @media (max-width:420px){.dl-grid{grid-template-columns:1fr}}
 </style>
 </head>
 
 <body class="mm-page mm-media-page">
+<!-- 区块：返回主站入口（.mm-back-home）—— 指向首页 /；site-shell.js 会把静态返回链接收进顶栏。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 区块：页面主内容（main#main.mm-main）—— 包含顶部介绍与下方专辑列表，全部是静态内容。 -->
 <main id="main" class="mm-main">
+  <!-- 区块：音乐收藏首屏（.mm-page-hero）—— 标题与简介；两个按钮分别是 dizzylab 官方账号页和音乐站外链（均新标签页打开）。 -->
   <section class="mm-page-hero">
     <div class="mm-container">
       <p class="mm-kicker">Dizzylab collection</p>
@@ -44,6 +67,7 @@
     </div>
   </section>
 
+  <!-- 区块：已购专辑列表（section 通过 aria-labelledby="albums-title" 绑定下方 h2#albums-title）—— 纯静态收藏卡片，无脚本渲染。 -->
   <section class="mm-section mm-section--tight" aria-labelledby="albums-title">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -54,7 +78,9 @@
         <p>点开卡片会去 dizzylab 官方专辑页；本页只做收藏链接。</p>
       </div>
 
+      <!-- 区块：专辑网格（.dl-grid）—— 5 张卡片按 01~05 排列；只有 01《漫漫长夜》带官方 embed.svg 徽章，其余 4 张为自制文字卡片，不嵌封面也不放音频。 -->
       <div class="dl-grid">
+        <!-- 专辑 01《漫漫长夜》：主按钮去官方专辑页；下面的 dl-badge 是 dizzylab 官方 embed.svg 徽章（加载失败时只显示 alt 文本）。 -->
         <article class="dl-card">
           <p class="dl-num">01</p>
           <h3>漫漫长夜</h3>
@@ -64,24 +90,28 @@
             <img src="https://dizzylab.net/embed.svg?id=manmanchangye" width="250" height="80" alt="漫漫长夜 · dizzylab 官方徽章" loading="lazy">
           </a>
         </article>
+        <!-- 专辑 02《D.W.U》：仅序号、标题、作者与官方外链，无封面图、无播放器。 -->
         <article class="dl-card">
           <p class="dl-num">02</p>
           <h3>D.W.U</h3>
           <p class="dl-author">dizzylab</p>
           <a class="mm-btn mm-btn--sm" href="https://www.dizzylab.net/d/dwu/" target="_blank" rel="noopener">去 dizzylab 听 ↗</a>
         </article>
+        <!-- 专辑 03《无处安放》：链接指向 dizzylab 官方页，不在站内播放。 -->
         <article class="dl-card">
           <p class="dl-num">03</p>
           <h3>无处安放</h3>
           <p class="dl-author">dizzylab</p>
           <a class="mm-btn mm-btn--sm" href="https://www.dizzylab.net/d/wuchuanfang/" target="_blank" rel="noopener">去 dizzylab 听 ↗</a>
         </article>
+        <!-- 专辑 04《Bon Bon Appétit!!》：作者显示为砂糖协会；长标题由 .dl-card h3 的折行规则处理。 -->
         <article class="dl-card">
           <p class="dl-num">04</p>
           <h3>Bon Bon Appétit!!</h3>
           <p class="dl-author">砂糖协会</p>
           <a class="mm-btn mm-btn--sm" href="https://www.dizzylab.net/d/STXH1/" target="_blank" rel="noopener">去 dizzylab 听 ↗</a>
         </article>
+        <!-- 专辑 05《Mutown Grooove》：保持页面数据中的原拼写与官方链接，不要顺手改名。 -->
         <article class="dl-card">
           <p class="dl-num">05</p>
           <h3>Mutown Grooove</h3>
@@ -90,10 +120,12 @@
         </article>
       </div>
 
+      <!-- 区块：徽章取舍说明（.dl-note）—— 解释仅第 1 张嵌官方徽章的原因：其余 embed.svg 实测标题不匹配；不绕过登录、不托管音频。 -->
       <p class="dl-note">说明：dizzylab 官方提供的 <code>embed.svg</code> 徽章实测只有《漫漫长夜》显示正确标题，其余专辑会显示成别的专辑，所以这里只给《漫漫长夜》嵌入官方徽章，其余使用自制文字卡片；没有使用任何专辑封面。完整试听/购买请到 dizzylab 官方页；本站不托管音频，也不绕过登录。</p>
     </div>
   </section>
 </main>
+<!-- 区块：共享外壳脚本（/site-shell.js?v=17，defer）—— 注入顶栏导航、主题按钮、页脚和网站公告；不会接管专辑卡片。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

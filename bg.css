@@ -14,6 +14,15 @@
      · 不改 body 的背景色（各页面自己管），避免任何深色模式被干扰
    ========================================================================== */
 
+/* 区块：光场底图（body::before，全站旧页面通用）
+   给 body 的 ::before 伪元素铺三团低饱和径向柔光：左上紫、右上粉、底部青。
+   亮色渐变直接写在下面的规则里；暗色由紧随其后的 dark-mode / hardware-dark 覆盖。
+   层叠注意：改版页的 body.mm-page 在 site-system.css 里也定义了 body.mm-page::before
+   光场——那份选择器多一个类、更具体，会用 --mm-glow-* token 重画 background-image，
+   覆盖这里的亮色光团；若页面也加载了本文件，mmFieldDrift 动画仍会作用在那个伪元素上。
+   旧页面没有 mm-page，才使用下面这份亮色光团。两份都不写 body 自身底色，避免压掉主题。
+   inset:-10% + background-size:130% 是给渐变漂移留的外扩余量，防止边缘露出底色；
+   z-index:-1 + pointer-events:none 让它位于正文之后且绝不拦点击，fixed 则不随文档滚动。 */
 body::before {
     content: "";
     position: fixed;
@@ -31,6 +40,12 @@ body::before {
 }
 
 /* 深色：低饱和紫 / 青 / 品红；两种深色类名都覆盖 */
+/* 两套深色类名并存：dark-mode 是现行主题切换的输出（site-shell.js/main.js 同时写
+   body.dark-mode 与 html[data-theme]），hardware-dark 是硬件测试页历史兼容类名
+   （hardware-lab/hardware.css 里也有同名兼容规则）。这里只换渐变色，不改尺寸/底色；
+   不带这两类的旧页面保持亮色光团，即使它被别的旧深色规则改成了深底。 */
+/* 区块：深色光场（暗色渐变直接写死，不走 --mm-* token）
+   三团渐变分别换成低饱和紫 / 青 / 品红，透明度更低，避免暗底上过亮抢正文。 */
 body.dark-mode::before,
 body.hardware-dark::before {
     background-image:
@@ -39,11 +54,18 @@ body.hardware-dark::before {
         radial-gradient(78% 62% at 48% 104%, rgba(236, 72, 153, .18), transparent 68%);
 }
 
+/* 区块：光场漂移动画
+   只改变三团渐变的 background-position（不动 transform/布局），22 秒一程、
+   alternate 往返；起止坐标分别对应三团光核的初始/漂移后位置，幅度很小、只做呼吸感。
+   下方 prefers-reduced-motion 会把它停成静态光场，print 则整层隐藏。 */
 @keyframes mmFieldDrift {
     0%   { background-position: 0% 0%, 100% 0%, 50% 100%; }
     100% { background-position: 20% 16%, 80% 24%, 42% 84%; }
 }
 
+/* 区块：无障碍与打印降级
+   减弱动效只停漂移动画（保留静态柔光，不隐藏装饰，也不影响正文）；
+   打印时直接 display:none，避免把大块渐变底色印到纸上。 */
 @media (prefers-reduced-motion: reduce) {
     body::before { animation: none; }
 }

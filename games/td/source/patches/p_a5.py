@@ -14,6 +14,9 @@ DEFAULT_TARGET = '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.ht
 
 PATCHES = []
 def add(label, old, new):
+    # 把一项待替换内容加入内存清单，无返回值、不访问文件。
+    # label 给人读的定位说明；old 是旧 HTML 的精确锚点，new 是已构造好的整段替换文本。
+    # 只做列表追加。真正要求唯一命中及写回由 main() 完成，所以本函数自身没有失败退出。
     PATCHES.append((label, old, new))
 
 # ------------------------------------------------------------------ 1. 建塔悔棋
@@ -145,6 +148,8 @@ add('draw：塔身悔棋倒计时环',
   // 敌人''')
 
 # ------------------------------------------------------------------ 2. 设置面板
+# 设置面板由下面 SET_BLOCK 一次插入，包含音效、低画质、清档和二次确认；各个按钮与接口必须成组命中。
+# 画质开关调用另一路 LOWFX/setLowFX，这一路留出容错：宿主没有合入那个全局时，不抛错也不凭空实现画质。
 add('首页 ⚙ 设置按钮',
     '''  <button class="btn" id="startBtn">开始防守</button>
 </div>''',
@@ -315,6 +320,10 @@ add('事件绑定 + 启动应用设置',
 
 
 def main():
+    # 校验并应用完整补丁；--dry 只试算不写回。
+    # 从 sys.argv 去掉 -- 开头的选项：首个剩余参数是目标副本，否则取 DEFAULT_TARGET。
+    # 缺少目标或已出现 setOv/FRESH_TIME 防重标记时以 1 退出；PATCHES 按顺序做内存替换，每处必须恰好一次。
+    # 任一处失败都在写回前退出；成功且非 --dry 时用 UTF-8 覆盖目标，打印字符数变化，无返回值。
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     target = args[0] if args else DEFAULT_TARGET
     dry = '--dry' in sys.argv

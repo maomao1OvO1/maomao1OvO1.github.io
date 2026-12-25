@@ -29,6 +29,18 @@
   创建：2026-10-06
 ════════════════════════════════════════════════════════════════════ -->
 
+<!-- 新手导读：error.html 是独立的黑底红字「报错现场」特效页，不是给搜索引擎看的普通 404（普通兜底是 404.html）。
+  本页只同步引入同站的 /site-config.js?v=3（恢复主题/模式，施工模式仍可能按它跳转）和末尾的 /site-system.css?v=19；
+  不加载 gate.js、main.js、site-shell.js、第三方库、图片或字体，页面效果全部由本文件的内联 CSS 与末尾内联脚本完成。
+  页面层级：canvas#rain（z-index:1，JS 逐帧绘制的红色斜向字符雨）→ .stage 大字（z2，常亮，pointer-events:none）→
+  .flash 偶发红闪（z3，不接鼠标）→ .hud 上下终端提示字（z4）→ .exit 唯一外链按钮（z5）。除普通链接点击外，
+  页面唯一的自定义交互是 window 的 pointerdown：点/触任意处会在对应位置炸开一圈红字；它不会阻止点击 GitHub 链接。
+  数据来源：字符从脚本内 CHARS 字符池随机抽取，大小与颜色由 CSS/Canvas 现场计算，不读接口、不写存储。
+  阅读提醒：原有导语保留不动，但其中部分历史口径和现行代码不一致——「约 30°」「列数封顶 46」「尾巴 8~21 个字」是旧版；
+  当前 makeCol 用统一 slope=0.30（距竖直约 17°）、len=20~39 个字，resize 的列数上限按屏分档 90/150。下面新增的注释
+  按当前代码写明实际值，维护时以代码与新增注释为准。本页也没有 prefers-reduced-motion（减少动效）分支，样式和
+  requestAnimationFrame 动画会持续运行；本次只加说明，不改行为、数字、文案或结构，注释内不写 script 结束标签字面量。 -->
+
 <head>
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
@@ -39,20 +51,32 @@
 <title>这里不是首页哟 · 报错现场</title>
 
 <style>
+/* 区块：本页内联样式总览（只属于 error.html，不加载 site-pages.css；共享的 site-system.css 在本段之后引入）——
+   独立黑底红色主题，只用本页自定义变量 --red / --red-deep，不读取全站 --mm-* token，不随全站深浅色切换。
+   层叠顺序靠 position:fixed 加 z-index：画布 #rain=1、中央场景 .stage=2、红闪 .flash=3、HUD 小字 .hud=4、出口 .exit=5；
+   body 自身是底色。改 z-index 会影响装饰是否挡住 #rain 的点击与出口链接，必须成组理解。
+   动效：CSS 有 HUD 光标闪烁、6.5s 全屏红闪，JS 另有持续的 requestAnimationFrame 字符雨。现有样式没有写 @media
+   响应式断点（字号用 clamp/vw 自适应）也没有 prefers-reduced-motion 分支，若要补减弱动效需另行设计，不能直接删规则。 */
 /* ── 配色：全页只用红与黑，靠亮度层次做区分 ───────────────────── */
 :root{
     --red:      #FF8A9C;   /* 主红：大字 */
     --red-deep: #8b0000;   /* 暗红：光晕 */
 }
 
+/* 全局重置：border-box 统一盒模型、清掉浏览器默认 margin/padding，方便固定层铺满视口。 */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+/* 全屏舞台基底：html 与 body 都占满 100% 高度并锁住滚动（overflow:hidden），页面只显示一屏特效不产生滚动条；
+   深紫黑底 #1E1929 与后面 JS 每帧清屏、resize 清底用的颜色严格一致，脚本画出第一帧前也不会闪白。 */
 html, body {
     height: 100%;
     background: #1E1929;
     overflow: hidden;
 }
 
+/* 正文终端字体与防误操作：等宽字体栈（Courier New/Consolas，再回退中文字体）当终端质感；主文字默认 --red；
+   user-select:none 与 -webkit-tap-highlight-color:transparent 去掉长按选中和手机点按的高亮，避免破坏特效；
+   cursor:crosshair 是桌面端「准星」光标，暗示页面可点击。正文文字本身不参与 Canvas 绘制，由 HTML 节点直接显示。 */
 body {
     font-family: "Courier New", Consolas, monospace,
                  "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -64,9 +88,13 @@ body {
 }
 
 /* ① 字符流画布 —— 最底层，铺满全屏 */
+/* #rain 固定铺满视口的 Canvas（画布），是脚本 getElementById("rain") 的挂载点；默认 pointer-events 保持 auto，
+   让点击能命中它并向 window 冒泡触发爆点；遮罩层 .stage 与 .flash 专门设为 none 以便事件穿透到画布/窗口。 */
 #rain { position: fixed; inset: 0; display: block; z-index: 1; }
 
 /* ② 中央文字层 —— pointer-events:none 让点击穿透到画布（点哪炸哪） */
+/* .stage 是全屏 flex 容器：用 align-items/justify-content 把内部大字居中，padding 给窄屏留边距；层级 z2 位于画布之上、
+   .flash 之下，但 pointer-events:none 保证它只负责显示，不会截获指针事件（点击由 window 统一监听）。 */
 .stage {
     position: fixed; inset: 0; z-index: 2;
     display: flex; flex-direction: column;
@@ -75,6 +103,9 @@ body {
     pointer-events: none;
 }
 
+/* 主标题（.big/.line2）装饰细节：clamp(27px,7.6vw,66px) 让标题随视口缩放并设上下限，保证手机与桌面都够大；
+   font-weight:900、字距与行高控制两行排版紧凑；三层递进的 text-shadow 红辉光营造故障荧光，但它是静态阴影，
+   常亮不闪（闪烁交给雨和 .flash）；.line2 用 display:block 独占第二行，把「这里是报错」缩到 .84em 并换成更亮的红。 */
 /* 大字：红色 + 三层红色光晕 —— **常亮不闪**（闪的交给飘动的雨） */
 .big {
     font-size: clamp(27px, 7.6vw, 66px);
@@ -94,6 +125,9 @@ body {
 }
 
 /* ③ 上下两条 HUD 小字（终端味） */
+/* HUD（heads-up display，叠在画面上的提示字）固定贴视口两侧：极小的 clamp(10px,2.9vw,14px) 字号 + 大字距，
+   浅色文字靠 opacity 压淡。.top 距顶 16px，并用 blink 动画 2.1s 周期把透明度在 .8 与 .2 间闪动；.bot 距底 16px、
+   固定 opacity:.5 不闪。两行文字写死在 HTML 的 div.hud 里，不是 JS 填写；z4 在红闪层与画布之上，始终可读。 */
 .hud {
     position: fixed; left: 0; right: 0; z-index: 4;
     text-align: center;
@@ -107,6 +141,9 @@ body {
 @keyframes blink { 50% { opacity: .2; } }
 
 /* ④ 全屏偶尔红闪一下（营造"报错"的抽搐感，但很克制） */
+/* 红闪（.flash）的细节：全屏 z3 半透明红幕，默认 opacity:0 且不接指针；mix-blend-mode:screen 做滤色叠加，不是覆盖整屏纯红。
+   screenflash 周期 6.5 秒无限循环，只在每周期的 92%（.17）、94.5%（.10）出现两次很短脉冲，其余时间（含 0%~91%）透明；
+   动画只改 opacity，不改布局。z3 在 .stage(2) 之上 .hud(4) 之下。 */
 .flash {
     position: fixed; inset: 0; z-index: 3;
     background: #ff0000; opacity: 0;
@@ -122,6 +159,9 @@ body {
 }
 
 /* ⑤ 唯一出口：只指向毛毛的 GitHub 主页（README），不去别的地方 */
+/* 出口区域 .exit 固定贴住底部 z5，水平居中（flex），bottom:54px 避开下方 HUD 小字；链接本身 pointer-events:auto 可点击；
+   细红边、淡红底与红字为常态，悬停/按下时背景更亮、字色近白并加红色外发光，.18s 过渡；target 与 rel 写在 HTML 里，
+   这个按钮不参与脚本的点击爆点以外的业务逻辑。 */
 .exit {
     position: fixed; left: 0; right: 0; bottom: 54px; z-index: 5;
     display: flex; justify-content: center;
@@ -149,18 +189,23 @@ body {
 </head>
 
 <body>
+<!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；本页未加载 site-shell.js，不参与外壳搬家，只靠 site-system.css 的共享定位样式悬浮。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 字符流雨（JS 画） -->
+<!-- 区块：红色字符雨画布（canvas#rain）—— 由下方内联脚本用 getElementById("rain") 取得 2D 上下文逐帧绘制，不是图片或视频；固定铺满视口并处于 z-index:1 的底层。 -->
 <canvas id="rain"></canvas>
 
 <!-- 偶尔的全屏红闪 -->
+<!-- 区块：红闪装饰层（.flash）—— 纯 CSS opacity 动画，pointer-events:none 不接点击；z-index:3 压在大字上、HUD 下。 -->
 <div class="flash"></div>
 
 <!-- 上下 HUD -->
+<!-- 区块：顶部 HUD 小字（.hud.top，z-index:4）—— 静态的终端式报错标语，使用 &nbsp; 固定间隔；只作氛围文字，不绑定 JS。 -->
 <div class="hud top">ERROR&nbsp;404&nbsp;·&nbsp;PAGE_NOT_FOUND</div>
 
 <!-- 中央大字：常亮，不闪 -->
+<!-- 区块：中央报错大字（.stage > .big）—— 常亮的两行静态文字（「这里不是首页哟」/「这里是报错」）；.stage 不接鼠标事件，所以点击会穿透到 window 触发爆点。 -->
 <div class="stage">
     <div class="big">
         这里不是首页哟
@@ -168,14 +213,23 @@ body {
     </div>
 </div>
 
+<!-- 区块：底部 HUD 小字（.hud.bot，z-index:4，opacity:.5）—— 静态 SYSTEM ALERT 氛围标语，不闪烁、不参与脚本；位于出口链接上方。 -->
 <div class="hud bot">SYSTEM&nbsp;ALERT&nbsp;·&nbsp;RED&nbsp;ALERT&nbsp;·&nbsp;SYSTEM&nbsp;ALERT</div>
 
 <!-- 出口：只回毛毛的 GitHub 主页 -->
+<!-- 区块：唯一外链出口（.exit a）—— target="_blank" 在新标签打开 GitHub 主页（带 rel="noopener"），位于最高 z-index:5；普通 a 元素导航，不调用自写脚本。 -->
 <div class="exit">
     <a href="https://github.com/maomao1OvO1" target="_blank" rel="noopener">我的 GitHub ↗</a>
 </div>
 
 <script>
+/* 区块：红色斜向字符流（本页唯一的内联脚本，位于 body 末尾，是解析到就立即执行一次的 IIFE）——
+   依赖：canvas#rain 的 2D 绘图上下文；只读浏览器全局 window.innerWidth/innerHeight、devicePixelRatio、requestAnimationFrame，
+   不读写 localStorage/Cookie，不发网络请求；全部字符由本地随机数从 CHARS 字符池实时生成，没有外部数据。
+   结构顺序：随机/字号工具 → makeCol 创建单条流 → recycle 回收复用 → resize 按视口重建画布与列 → tick 每帧绘制并自适应减列
+   → burst 处理点击爆点 → 注册 window 指针/尺寸监听并启动。阅读提示：下面旧说明的「约 30°」「列数封顶 46」「尾巴 8~21 个字」
+   属于历史口径，现行实现见 makeCol 的 slope=0.30（约 17°）、len=20~39、resize 里按屏分档的 90/150 条上限；SLX/SLY
+   常量当前未被使用，仅为保留原语句。旧注释全部保留，实际值以当前代码和下面新增注释为准。 */
 /* ════════════════════════════════════════════════════════════════════
    红色字符流雨（Matrix 式 · 斜向）
 
@@ -201,6 +255,7 @@ body {
       列数按屏宽算并封顶 46 条；字符少画；dpr 上限 2 —— 手机也能跑满。
    ════════════════════════════════════════════════════════════════════ */
 (function () {
+    // 区块：取画布与上下文，准备共享绘制状态 —— 整个 IIFE 的私有变量只在本脚本内可见；#rain 必须先出现在脚本前（上面的 canvas 已保证），找不到或 2D 不可用时启动会抛错，现有代码不做兜底。
     var cv  = document.getElementById('rain');
     var ctx = cv.getContext('2d');
 
@@ -209,22 +264,43 @@ body {
 
     // 流向：左下 30°（单位向量）
     var SLX = 0.5, SLY = 0.866;
+    // 更正：SLX/SLY 在当前脚本里只有声明、没有任何读取处（旧版流向），它不参与下面的坐标计算；当前实际方向由 makeCol 的 slope 求出的 sx/sy 决定。保留这两行只为不改动原代码。
 
+    // 共享绘图状态：dpr 是设备像素比（一个 CSS 像素对应多少物理像素，上限 2）；W/H 是 canvas 后备缓冲区实际像素宽高；FS 是换算成物理像素的当前字号；cols 存全部流对象；lastT/slowN 供 tick 判断连续慢帧。这些值会由 resize 重置、由 tick 逐帧更新。
     var dpr = 1;         // 设备像素比（上限 2，省性能）
     var W = 0, H = 0;    // 画布实际像素尺寸
     var FS = 22;         // 当前字号（画布像素）
     var cols = [];       // 全部字符流
     var lastT = 0, slowN = 0;   // 帧率自适应：上次时间戳 / 连续偏慢计数
 
+    // 区块：基础工具函数（rndChar 与 pxFont）—— 都只读局部或全局状态、没有副作用，也不写画布。
+    /**
+     * 从 CHARS 字符池等概率随机挑一个字符。
+     * @returns {string} 一个随机字符；Math.random()*长度 后按位或 0 等价于向下取整，索引落在合法范围内，不会越界。
+     * 供 makeCol 初始化尾巴、tick 里的随机换字与 burst 爆点复用；无参数、无副作用。
+     */
     function rndChar() { return CHARS.charAt((Math.random() * CHARS.length) | 0); }
 
     // 字号：手机小一点、桌面大一点（毛毛要求"字大点"，所以整体调大了）
+    /**
+     * 按视口宽度选择逻辑字号（三档响应式尺寸，不依赖媒体查询）。
+     * @returns {number} innerWidth 小于 520 返回 19，小于 900 返回 22，否则返回 26，单位是 CSS 像素。
+     * 只读 window.innerWidth，无副作用；resize() 会把它乘以 dpr 变成画布物理字号 FS，再用于字体和字符间距。
+     */
     function pxFont() {
         var w = window.innerWidth;
         return w < 520 ? 19 : (w < 900 ? 22 : 26);
     }
 
     // 造一条流：长度随机 8~21 个字；起点默认在屏幕上方之外
+    /**
+     * 创建一条字符流的数据对象（只造数据，不直接画图）。
+     * @param {boolean} initial 是否首屏铺开的流：true 时纵向起点随机分散在 [-0.35H, 1.05H)，立刻遍布屏幕；
+     *   false 时起点位于屏幕上方之外，并额外留出 0~0.6H 的距离供 recycle 重新入场，避免整条流突然出现。
+     * @returns {Object} 流对象：hx/hy 头部坐标（画布物理像素）、sx/sy 单位方向（x 向左为正、y 向下为正）、
+     *   speed 每帧移动的前进量、len 字符个数、chars 随机字符数组、alpha 0.40~1.00 的基准亮度。
+     * 副作用：只读共享尺寸变量并调用随机数，不写 DOM、不画图。实际 len = 20 + 0~19 即 20~39 个字（旧注释的 8~21 已过时）。
+     */
     function makeCol(initial) {
         var len = 20 + ((Math.random() * 20) | 0);   // 尾巴 20~39 个字（拉长 ⇒ 纵向连成一片）
         var chars = [];
@@ -233,6 +309,7 @@ body {
         // 起始 y：首屏直接撒开；之后从屏幕上方之外进场
         var y0 = initial ? (Math.random() * H * 1.4 - H * 0.35)
                          : (-FS * len - Math.random() * H * 0.6);
+        // y0 是头部纵坐标：initial=true 时可在屏幕上半或下方不同高度铺开；false 时向上退出一条完整尾迹并再加 0~0.6H，确保头和尾都还在视口外。
 
         // ══ 起点 x 必须「反推」，不能随便撒 ═══════════════════════════
         // 这是「越往下越稀」的真凶（2026-10-06 修）：
@@ -254,10 +331,12 @@ body {
         // 起点横向外扩**，斜率统一之后均匀度照样 ~60% ⇒ 没必要让它们各飘各的。
         // 所以定成同一个角度：明显是斜的，又不会太吃横宽。
         var slope = 0.30;   // ≈ 17°
+        // 现行代码的最终口径：所有流统一用 slope = 0.30，即水平位移 / 竖直位移；atan(0.30) ≈ 16.7°，向左下（偏竖直）。上面关于「混合斜率」的旧注释是历史演进，现已不成立；不要再据此改回随机斜率，旧记录解释过乱飘的原因。约 30° 是更早版本的方向，也不同于这个值。
 
         // 方向单位向量（slope = 水平分量 / 竖直分量，所以要归一化）
         var inv = 1 / Math.sqrt(1 + slope * slope);
         var sx  = slope * inv, sy = inv;
+        // 归一化使 sx²+sy²=1；当 slope=0.30 时 sx≈0.287、sy≈0.958，即同样走一步，向下分量远大于向左分量。tick 的前进只用这两个局部向量，不使用顶部 SLX/SLY。
 
         // 起点 x 反推：先定「这条流走到屏幕中部时落在哪」（均匀铺满屏宽），
         // 再按它自己的 slope 把起点右移漂移量。
@@ -269,6 +348,7 @@ body {
         // 外面进场，走到下半屏正好补上右下角（模拟实测均匀度 55~62%）。
         var drift = (H * 0.5 - y0) * slope;
         var hx0   = Math.random() * (W + drift * 1.6);
+        // drift 是从起点下落到屏高一半时的累计横向漂移（纵向距离 × 水平/竖直比 = 纵向距离 × slope）。起点在 [0, W+drift*1.6) 上均匀撒开：右侧留出超过一轮漂移的空间，让从屏右外侧进场的流在下半屏补位；initial 的 y0 可跨过屏中线，drift 正负代入同一公式。1.6 是多次模拟后留下的经验补偿系数，不是随机误差。
 
         return {
             hx:    hx0,
@@ -281,6 +361,12 @@ body {
         };
     }
 
+    /**
+     * 回收已离开屏幕的流：用 makeCol(false) 生成全新参数并原地写回该对象，让它从右上外侧重新入场。
+     * @param {Object} c 要回收的已有流对象（cols 中的元素）；会被直接修改。
+     * @returns {void} 无返回值；不创建新数组元素，只复用这一个槽位，所以 cols.length 不变。
+     * 注意：这里没有覆盖 c.sx/c.sy，因为当前所有流共用同一 slope、方向永远一致；若以后改成每条流各自倾斜，必须一并复制方向（或在 cols 中替换整个对象），否则会继续沿旧角度移动。
+     */
     // 循环复用：把一条流送回右上方之外
     function recycle(c) {
         var n = makeCol(false);
@@ -292,20 +378,32 @@ body {
         c.alpha = n.alpha;
     }
 
+    /**
+     * 首次进入和窗口尺寸变化时，按当前视口重建画布后备缓冲区与全部字符流。
+     * @returns {void} 无参数、无返回值；副作用：读 window.innerWidth/innerHeight、devicePixelRatio，写 canvas#rain 的
+     *   width/height 属性与 style 宽高，重新设置 ctx.font/textBaseline，重置 W/H/FS/cols，并清一次底色。
+     * 全部旧流会被丢弃并由 makeCol(true) 重新铺开，不保留位置；所以拖窗口/转屏时图案跳变是重建的正常结果。
+     * 像素比上限 2：提升高分屏清晰度，同时限制绘制量，避免在 3x/4x 屏上以过高像素开销拖慢帧率。
+     */
     // 尺寸变化 / 首次进入：重排画布与字符流
     function resize() {
+        // devicePixelRatio 缺失时退回 1；Math.min 把 3、4 等高 DPR 封顶为 2。W/H 是实际绘制缓冲区尺寸，后面坐标都以它们为单位。
         dpr = Math.min(window.devicePixelRatio || 1, 2);
         W = cv.width  = Math.floor(window.innerWidth  * dpr);
         H = cv.height = Math.floor(window.innerHeight * dpr);
         cv.style.width  = window.innerWidth  + 'px';
         cv.style.height = window.innerHeight + 'px';
 
+        // pxFont() 返回逻辑字号 19/22/26 CSS 像素，乘 dpr 换算到画布物理像素；后面的 FS 既是 fillText 字号，也是字符间距与爆点半径的基准。
         FS = pxFont() * dpr;
+        // 字体与基线是 2D 上下文状态，context 在尺寸变化后可能重设，这里显式重定为等宽粗体、顶部为 baseline，避免文字位移。
         ctx.font = 'bold ' + FS + 'px "Courier New", monospace';
         ctx.textBaseline = 'top';
 
         // 列数：按屏宽排，封顶 46 条（斜向要铺满，多补几条）
         // 列数：间距压到 0.5 个字宽（横向近乎铺满），上限按屏分档封顶
+        // 实际公式：min(上限, ceil(W / (FS*0.5)) + 16)。上限在窄屏（视口 <520 CSS px）为 90、其他为 150；+16 是额外冗余保证铺满。
+        // 旧注释说的「封顶 46」已是历史值；当前字号越密、画布越宽列越多，超过封顶就截住以保手机/桌面帧率。
         var n = Math.min(window.innerWidth < 520 ? 90 : 150, Math.ceil(W / (FS * 0.5)) + 16);
         cols = [];
         for (var i = 0; i < n; i++) {
@@ -314,14 +412,24 @@ body {
             cols.push(makeCol(true));
         }
 
+        // 重建后先用与背景/HTML 相同的深紫黑清底，消除 resize 前留在缓冲区里的旧帧；tick 每帧也会再清一次。
         ctx.fillStyle = '#1E1929';
         ctx.fillRect(0, 0, W, H);   // 清一次底
     }
 
+    /**
+     * requestAnimationFrame 的逐帧回调：自适应降载 → 清屏 → 对每条流换字、画尾迹、前进、回收 → 预约下一帧。
+     * @param {number} [now] 浏览器给 requestAnimationFrame 回调的高精度时间戳（毫秒）；由 requestAnimationFrame(tick) 自动传入，
+     *   启动时没有手动调用，now 为假值时只跳过自适应统计，正常绘制。
+     * @returns {void} 不返回值；副作用是大量修改 canvas 像素与 cols 中各对象，并在末尾再次 requestAnimationFrame(tick) 维持循环。
+     * 性能自适应：now-lastT 大于 38ms（约低于 26fps）记一次偏慢；连续超过 36 个慢帧且列数大于 20 时，把长度截为
+     * floor(len*0.875)（约砍 1/8 列）并清零慢计数；任何一帧不慢也会将慢计数归零。只减不增，避免忽密忽疏。
+     */
     // 逐帧绘制
     function tick(now) {
         // 帧率自适应：单帧超过 ~38ms（低于 26fps）且连续偏慢 ⇒ 自动砍掉约 1/8 的列
         // （只减不增，避免忽密忽疏；这样「满屏」和「不卡」能同时保住）
+        // now 为假值（如 0）时跳过本段；lastT 初始为 0，代表首帧尚未有上一帧可比较，不会把首帧算作慢帧；lastT 只用来测帧间隔，不是显示用的墙上时钟。
         if (now) {
             if (lastT && now - lastT > 38) {
                 if (++slowN > 36 && cols.length > 20) {
@@ -332,14 +440,17 @@ body {
             lastT = now;
         }
 
+        // 每帧清掉整块画布（不靠半透明蒙版留残影），所以上一帧的点击爆点和旧位置都会消失，只保留各流当前帧计算出的尾迹。
         // 纯黑清屏：尾巴由"逐字降透明度"表达，不需要半透明覆盖留残影
         ctx.fillStyle = '#1E1929';
         ctx.fillRect(0, 0, W, H);
 
+        // 逐条流处理：先以 45% 的概率随机改一个字符，再从头部 k=0 画到尾巴末尾，最后移动头部并按边界回收；这个顺序不能调换。
         for (var i = 0; i < cols.length; i++) {
             var c = cols[i];
 
             // 字会变脸：随机换掉这条流里的一个字符
+            // 45% 是每帧变字的概率；被选中的流随机挑一个下标（(Math.random()*c.len)|0 取整，范围 0~len-1）换成新随机字符。突变每帧独立，可能连续改变同一位置。
             if (Math.random() < 0.45) {
                 c.chars[(Math.random() * c.len) | 0] = rndChar();
             }
@@ -351,17 +462,21 @@ body {
                 var tail = k / c.len;
                 var base = c.alpha * (tail < 0.85 ? 1 : (1 - (tail - 0.85) / 0.15));
                 if (base <= 0.07) break;   // 收到尾巴尖了 ⇒ 后面没字，直接收工
+                // tail 是归一化位置：k=0 在头部；前 85% 亮度保持基准 c.alpha，最后 15% 才线性淡出。base<=0.07 时直接 break 跳过余下更暗的字符（省绘制量），所以尾尖实际会提前截断而不会出现硬边；这是有意设计，不是漏画。
 
                 // ── 闪烁：每帧给这个字掷骰子，决定它这一帧亮还是灭 ──
                 //    （注意：上面 break 判的是 base，不能拿闪过的 a 去判，
                 //      否则会把后面还亮着的字一起掐掉 —— 这个坑记一下）
                 var a = base;
                 var roll = Math.random();
+                // roll 是 [0,1) 均匀随机数，三个区间决定当前字的亮度抖动：小于 0.18（约 18% 概率）压暗到 10%，大于 0.94（约 6%）额外加 0.5 并封顶 1，其余约 76% 不变。a 只影响这一帧的这个字；逐字独立所以同一行会闪。
                 if (roll < 0.18)      a = base * 0.10;                // 18%：这一帧「灭」一下
                 else if (roll > 0.94) a = Math.min(1, base + 0.5);    // 6%：这一帧「爆」一下
 
+                // 尾巴相对头部偏移：k 越大，cx 向右加 k*FS*sx、cy 向上减 k*FS*sy（因为头向下的 sy 为正）。两个轴都把字距乘以 FS 再乘方向分量，字符就沿各自斜线排开。
                 var cx = c.hx + k * FS * c.sx;   // 沿这条流自己的方向退 k 个字距
                 var cy = c.hy - k * FS * c.sy;
+                // 视口裁剪：只跳过中心已超过四个边界各留出一个 FS 余量的字；continue 仅跳过当前字符，不会中断后续 k 或后续流。
                 if (cy < -FS || cy > H + FS || cx < -FS || cx > W + FS) continue;
 
                 if (k === 0) {
@@ -369,23 +484,37 @@ body {
                     ctx.fillStyle = 'rgba(255, 74, 74, ' + Math.min(1, a + 0.50).toFixed(3) + ')';
                 } else {
                     // 身体：纯红，越靠尾越暗（绿蓝分量压低 ⇒ 红得正）
+                    // 身体字符的绿、蓝通道共用同一个随机整数 g（18 到 51），红通道固定 255，所以始终是深红系；透明度取当前帧的 a（含尾部淡出与闪烁）。头部与身体都用 fillStyle 的 rgba 透明度层次，不额外给字加 shadowBlur，避免逐字模糊拖慢帧率。
                     var g = 18 + ((Math.random() * 34) | 0);
                     ctx.fillStyle = 'rgba(255, ' + g + ', ' + g + ', ' + a.toFixed(3) + ')';
                 }
+                // 把该字符画在计算好的物理像素位置，颜色/透明度来自上一行设置的 fillStyle；canvas 2D 的上下文状态会沿用到下一字直到再次改 fillStyle。
                 ctx.fillText(c.chars[k], cx, cy);
             }
 
+            // 头部每帧位移：横向减少 speed*sx（向左），纵向增加 speed*sy（向下），因为 sy 为正；尾巴不是单独存储/移动的，而是在下一帧按新头部重新算。
             // 前进：往左 + 往下 ⇒ 整片雨右上 → 左下
             c.hx -= c.speed * c.sx;
             c.hy += c.speed * c.sy;
 
+            // 回收条件看两端：c.hy - len*FS*sy 是尾巴末端的纵坐标上界（按 k=len 多留一组字距），若它也 >H 说明整条流已在屏底以下；c.hx + len*FS*sx 是最右尾巴的横坐标上界，若它也 <-FS 说明整条流已在屏左外。满足任一条件就 recycle 回右上外重新入场；部分出屏（比如仍在右边外）的流继续绘制，由上面的单字裁剪处理不可见部分。
             // 整条流都离开屏幕（尾巴也出去了）→ 回收去右上角重来
             if (c.hy - c.len * FS * c.sy > H || c.hx + c.len * FS * c.sx < -FS) recycle(c);
         }
+        // 本帧结束再预约下一帧：浏览器在下次重绘前用新的时间戳调用 tick，形成由刷新率驱动的循环，而不是固定 setInterval。
         requestAnimationFrame(tick);
     }
 
     // ── 点哪儿炸哪儿：在手指位置炸开一小圈红字（轻量互动） ──────────
+    /**
+     * 在指定画布坐标以放射状画 16 个随机红字，模拟一次点击「炸开」的轻量反馈。
+     * @param {number} cx 爆点圆心的画布物理像素 x 坐标（调用方已把事件 clientX 乘 dpr）。
+     * @param {number} cy 爆点圆心的画布物理像素 y 坐标（同上，clientY × dpr）。
+     * @returns {void}；立即用 fillText 把 16 个字画到当前帧，不保存粒子数组、不设定时器，不清屏也不改字符流。
+     * 这些字在下一帧重绘前会留在原地，随后被 tick 的整屏清屏擦除；这里没有 reduced-motion 判断。
+     * 几何：i 从 0 到 15，基础角度 2π*i/16 把字均匀分成一圈，再叠 0~0.4 弧度随机扰动避免机械整齐；
+     * 半径在 2~5 倍 FS 随机，红字绿通道在 40~99 随机、透明度 0.55~1.0，形成一圈深浅不一的红字。字号沿用当前 FS，每次重设粗等宽字体保证状态正确。
+     */
     function burst(cx, cy) {
         ctx.font = 'bold ' + FS + 'px "Courier New", monospace';
         for (var i = 0; i < 16; i++) {
@@ -395,11 +524,14 @@ body {
             ctx.fillText(rndChar(), cx + Math.cos(ang) * len, cy + Math.sin(ang) * len);
         }
     }
+    // 注册全局 pointerdown 的匿名回调：目标在 window 上，所以画布、透明层或空白处的按下最后都会冒泡到这里；传入的 ev.clientX/Y 是相对视口的 CSS 像素，乘 dpr 才能与 #rain 后备缓冲区的物理像素对齐。{ passive: true } 承诺不调用 preventDefault，不阻塞页面默认手势；pointerdown 涵盖鼠标左键、触摸和触控笔。回调只调用 burst，没有返回值。
     window.addEventListener('pointerdown', function (ev) {
         burst(ev.clientX * dpr, ev.clientY * dpr);
     }, { passive: true });
 
+    // 把已定义的 resize 函数本身注册为窗口 resize 回调（不是重新调用一次）：改变窗口大小、缩放或转屏时重建画布、字体和 cols；passive:true 表示此监听器不调用 preventDefault，只做尺寸适配。
     window.addEventListener('resize', resize, { passive: true });
+    // 启动：先同步 resize() 建好物理像素画布与第一屏字符流，再用 requestAnimationFrame(tick) 预约首帧；之后每一帧都在 tick 末尾自续下一帧，无需保存定时器句柄，关闭页面时由浏览器清理。
     resize();
     requestAnimationFrame(tick);
 })();

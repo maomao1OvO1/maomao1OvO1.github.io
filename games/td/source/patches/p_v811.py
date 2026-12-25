@@ -1,12 +1,19 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.11 历史补丁：给敌人贴图增加 orbs（发光球）/shapes（几何）/faces（表情）/armored（装甲）
+# 四套程序绘制风格；重写 enemySprite、渲染调用时带风格与怪种，新增设置按钮、切换函数和保存设置里的 art 字段。
+# 目标 p 是启动工作目录下的旧单文件 game.html；UTF-8 整读 s，rep 以 assert 要求 cnt 次命中后改内存，末尾统一写入。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 替换全局 s 中的整段 old 为 new，label 供日志，cnt 为严格匹配次数（默认全文一次），无返回值。
+    # 断言不过会抛错止于内存阶段；由于函数/缓存键/调用点有联动，不能将某个 cnt 当宽松检查。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① 敌人贴图：支持 4 套美术风格（全部程序绘制、无图片资源，仍然走贴图缓存所以不损性能）
+# 整块替换原 enemySprite；新增 ENEMY_ART_LIST、ENEMY_SHAPE、enemyShapePath、多风格 enemySprite。缓存键加入 style/type，
+# 每种风格用同一 canvas 程序画渐变、表情或装甲块，不请求网络；新函数只有静态表和局部绘制，不修改敌人数值。
 rep("""function enemySprite(color, r, flash){
   var key = color + '|' + Math.round(r * 10) + '|' + (flash ? 1 : 0);
   if (enemyTex[key]) return enemyTex[key];
@@ -148,15 +155,19 @@ function enemySprite(color, r, flash, style, type){
 }""", '敌人多风格贴图')
 
 # ② 调用点带上风格与类型
+# 若只替换生成风格却漏改 drawImage 的调用，新增 type 分支与切换按钮都不会生效；所以要求这条调用唯一。
 rep("    var _tex = enemySprite(e.color, e.r, e.hitFlash > 0);",
     "    var _tex = enemySprite(e.color, e.r, e.hitFlash > 0, ENEMY_ART, e.type);   /* v8.11：按当前美术风格取贴图 */", '调用点带风格')
 
 # ③ 设置面板加「敌人美术」按钮
+# 在设置面板既有 setFxBtn 下方放 setArtBtn；按钮仅负责触发（本文件没有单独绑定它的点击），不能误删别的设置控件。
 rep("""  <button class="btn" id="setFxBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(40,60,100,.85)">✨ 画质：高</button>""",
 """  <button class="btn" id="setFxBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(40,60,100,.85)">✨ 画质：高</button>
   <button class="btn" id="setArtBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(60,40,100,.85)">🎨 敌人美术：发光球</button>""", '设置面板加美术按钮')
 
 # ④ 美术切换逻辑 + 持久化
+# 在 ENEMY_ART 初始声明紧跟 enemyArtName（未知名回落第一套）与 cycleEnemyArt（循环风格、清 enemyTex、更新按钮、
+# 提示、保存设置、重画并返回新 key）。清缓存用来避免沿用旧风格贴图；若漏掉会按钮变了但画面不变。
 rep("""var ENEMY_ART = 'orbs';""",
 """var ENEMY_ART = 'orbs';
 function enemyArtName(key){
@@ -178,6 +189,8 @@ function cycleEnemyArt(){
 }""", '美术切换逻辑')
 
 # ⑤ 存读设置里带上 art
+# 保存时只多写 art 字段；紧接着“读档恢复”是相同文本的占位，不提供读取 art 的逻辑，不能误以为已持久化恢复。
+# 此外本文件没有为 setArtBtn 添加事件监听；这两处是历史留档边界，仅报告，不在本轮修改原逻辑。
 rep("  try { localStorage.setItem('td_settings', JSON.stringify({ sfx: SFX_ON, fx: LOW_FX, mus: MUSIC_ON })); } catch (e) {}",
     "  try { localStorage.setItem('td_settings', JSON.stringify({ sfx: SFX_ON, fx: LOW_FX, mus: MUSIC_ON, art: ENEMY_ART })); } catch (e) {}", '保存美术设置')
 rep("""    var raw = localStorage.getItem('td_settings');""",

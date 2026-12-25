@@ -1,8 +1,13 @@
 # -*- coding: utf-8 -*-
 # v8.18 (4)(5) 游戏内左侧常驻信息栏：天气 / 加成 / 减益 / 本局强化卡 / 套装
+# 留档补充：p 是启动 cwd 下的旧单文件 game.html，不是当前 src/；整读 s，rep 用 assert 保证整段恰好 cnt 次后改内存，末尾一次写回。
+# 这块把左侧折叠图标带与可展开详情接到 updateHud/存档：显示数据来自天气、BUFFS、PACT、runCards、ELEM_SETS，
+# 还会在 grantCard 抽卡、无尽存读档、重置抽卡工具时记录/恢复/清空本局卡列表；只改展示与记录，不额外发放卡或修改战斗数值。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 将全局 s 中恰好 cnt 次的 old 换成 new，label 供日志；无返回值，断言失败不落盘。
+    # 下面 HTML/CSS/数据/存档/主循环多组联动，不能只命中一段就写回，否则会出现有按钮没渲染或存档丢卡。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
@@ -42,6 +47,8 @@ rep('  #tip{position:absolute;left:50%;bottom:8px;',
   .swCardLine .rn{font-size:9px;border:1px solid currentColor;border-radius:6px;padding:0 3px;flex:0 0 auto;}
   #tip{position:absolute;left:50%;bottom:8px;''',
     '信息栏 CSS')
+# 在 #tip 规则前追加 sideWin/swStrip/swBody 等样式：绝对定位在左侧安全区、外层 pointer-events:none、折叠默认 display:none；
+# 只有图标带与面板可点，避免遮住战场输入。CSS 只是外观，是否显示/展开由后面 JS 与 data-open 控制。
 
 # ---------- 2. HTML（放在 #canvasWrap 里，紧随 canvas 之后）----------
 rep('''    <canvas id="cv"></canvas>
@@ -60,6 +67,7 @@ rep('''    <canvas id="cv"></canvas>
     </div>
     <div id="sel"></div>''',
     '信息栏 HTML')
+# 新增 sideWin 容器、五个图标 chip（swWx/swBuff/swDeb/swCard/swSet）与 swBody；位置紧跟旧 canvas、在 sel 前以保持叠层语义。
 
 # ---------- 3. 本局已抽卡数组 ----------
 rep('''var SET_NEED = 3;
@@ -69,6 +77,8 @@ var SET_COUNT = {};
 /* v8.18 左侧信息栏要显示的「本局已获得的强化卡」——所有抽卡都走 grantCard()，在那里统一记一笔 */
 var runCards = [];''',
     'runCards 声明')
+# 新增 runCards 全局数组；resetDraftTools 在新一局清空，grantCard 在所有抽卡统一入口记下 {id,name,rar,elKey} 后再 apply。
+# 这里只记录摘要，不复制 apply 回调、不重新发效果；重置/抽卡锚点必须唯一，漏了 grantCard 会让信息栏跟踪不全。
 
 rep('''function resetDraftTools(){ rerollLeft = 3; banLeft = 2; bannedIds = {}; curPicks = []; banMode = false; }''',
     '''function resetDraftTools(){
@@ -96,6 +106,7 @@ rep('''  if (sv.buffs && sv.buffs.el){ BUFFS = sv.buffs; }''',
     '''  if (sv.buffs && sv.buffs.el){ BUFFS = sv.buffs; }
   runCards = (sv.cards && sv.cards.length) ? sv.cards : [];   /* v8.18：续玩时把抽卡记录也接上 */''',
     '无尽续玩恢复抽卡列表')
+# 两处分别让 saveEndless 的 JSON 增加 cards:runCards、resumeEndless 在恢复 BUFFS 后接回列表；空数组/旧档无 cards 时回退空。
 
 # ---------- 5. 信息栏渲染内核 ----------
 rep('''function updateHud(){''',
@@ -297,12 +308,18 @@ function updateSideBar(){
 }
 function updateHud(){''',
     '信息栏渲染内核')
+# 以上大字符串是待写入 HTML 的 JS（非本 Python 可执行函数）：新增 SIDE_MAIN/SIDE_EXTRA 加成行表和 WX_EFF_NAME 字段映射，
+# sideFmt/sideIsDefault 格式化/判默认，wxSplit 将天气 eff 分到增减两侧，pactDebuffs/pactBuffs 从 PACT 提炼代价，
+# sideRow/sideCardLine/swBodyHtml 拼只读 HTML（runCards 只展最后10张并标总数，套装遍历 ELEM_SETS 判定）。
+# sideToggle 改展开并写 td_sideOpen；updateSideBar 非运行隐藏，按签名缓存避免每帧重建 DOM，折叠只改角标，展开时绑定天气说明按钮。
+# 它只是展示派生值，不改原始 BUFFS；整段必须唯一，确保所有 helper 与入口在同一旧版布局里。
 
 # ---------- 6. updateHud 里同步 ----------
 rep('''  renderSkillBar();          /* v8.5：技能栏冷却/选择态同步 */''',
     '''  renderSkillBar();          /* v8.5：技能栏冷却/选择态同步 */
   updateSideBar();           /* v8.18：左侧信息栏（内部有签名比对，值没变就不动 DOM）*/''',
     'updateHud 同步信息栏')
+# 在 renderSkillBar 后追加 updateSideBar；主 HUD 每帧可调用，但签名未变时内部直接返回，避免反复建 DOM。
 
 # ---------- 7. 绑定图标带点击 ----------
 rep('''  on('homeEndlessBtn', function(){ enterEndless(); });        /* v8.18：首页直接进无尽 */''',
@@ -320,6 +337,8 @@ rep('''  on('homeEndlessBtn', function(){ enterEndless(); });        /* v8.18：
   })();
   on('homeEndlessBtn', function(){ enterEndless(); });        /* v8.18：首页直接进无尽 */''',
     '绑定信息栏交互')
+# 在首页无尽监听前插 IIFE：给 swStrip 统一委托点击，点 swWx 开天气说明，其他 chip 展开/收起；从 localStorage 恢复 sideOpen
+# 并清签名强制首绘。没有 swStrip 时仍恢复初值/刷新，不在缺失节点上绑事件；此段不改金币或波次。
 
 io.open(p,'w',encoding='utf-8').write(s)
 print('v8.18d 左侧信息栏补丁完成')

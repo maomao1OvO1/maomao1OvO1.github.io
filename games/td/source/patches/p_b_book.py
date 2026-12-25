@@ -9,6 +9,10 @@
   * 幂等：已含 BOOK_PATCH_V1 标记则直接跳过（exit 0），不重复插入；
   * 纯 ES5（var / function），不含 let/const/箭头函数/模板字符串。
 """
+# 留档补充：原头写“默认目标：game.html（同目录）”，但代码实际把 TARGET 拼成“本脚本目录/../game.html”
+# 并取绝对路径；二者位置不同，运行时以代码为准，未改原说明。目标可用第一个参数覆盖。
+# 阅读方式：脚本一启动读 HTML，MARK 命中则 exit(0)；否则 rep() 逐段改内存文本，全部通过才在末尾
+# 用 UTF-8 写回。BOOK_PATCH_V1 是实现块标记，幂等检查发生在第一次替换之前，并不验证整个仓库版本。
 import io
 import os
 import sys
@@ -62,6 +66,10 @@ rep('html: 首页 #bookBtn + #bookOv 弹窗', OLD_ENTRY, NEW_ENTRY)
 
 
 # ---------------------------------------------------------------- ② hideAll 收纳 bookOv + 图鉴引擎
+# 这一大段是待插入旧 HTML 的 JS 字符串，不是 Python 执行代码，因此不往字符串里补注释。
+# 它把 bookOv 纳入统一关闭，并加入 BOOK_RESO（字母序共鸣键）、MONSTER 展示顺序、分页状态和暂停记忆：
+# 怪物/塔按键表遍历数据，卡片用内联 HTML；特性/克制从 ENEMIES 字段推导，星格/组合从 ELEMS 与 BOOK_RESO 来；
+# 打开图鉴会记录并冻结 menuPause，关闭恢复原值，不直接改游戏数值。改数据字段时须同步这里读取的字段名。
 OLD_HIDEALL = """function hideAll(){
   hintBar(false); menuPause = false;
   ['startOv','overOv','pauseOv','clearOv','levelsOv','setOv'].forEach(function(id){
@@ -238,6 +246,7 @@ rep('js: hideAll 收纳 bookOv + 图鉴引擎', OLD_HIDEALL, NEW_HIDEALL)
 
 
 # ---------------------------------------------------------------- ③ 事件绑定
+# 只在设置入口之后增加首页入口、怪物/炮塔页切换、返回监听；旧设置绑定与启动顺序保留不动。
 OLD_BIND = """  on('setBtn1', function(){ showSet('start'); });"""
 NEW_BIND = """  on('setBtn1', function(){ showSet('start'); });
   /* —— 图鉴：入口 / 分页 / 返回 —— */
@@ -250,6 +259,7 @@ rep('js: 图鉴事件绑定', OLD_BIND, NEW_BIND)
 
 
 # ---------------------------------------------------------------- 写回
+# 到这里所有替换都已成功，才覆盖目标 HTML；若中途唯一命中断言退出，文件还未打开为写入模式。
 io.open(TARGET, 'w', encoding='utf-8').write(src)
 print('✅ 已应用 %d 处补丁 → %s' % (len(applied), TARGET))
 for i, t in enumerate(applied, 1):

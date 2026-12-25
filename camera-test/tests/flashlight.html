@@ -1,4 +1,23 @@
 <!DOCTYPE html>
+<!--
+  文件：camera-test/tests/flashlight.html（手电筒测试独立页面）
+  用途：检测浏览器能否通过摄像头轨道的 Torch（手电筒）能力控制设备闪光灯，并在页面内开关；
+        不包含屏幕补光或频闪测试。页面加载即检测，只有点击 #toggle 才切换闪光灯。
+  共享资源：/site-config.js?v=3（head 首部同步加载，负责全站运行模式与早期主题恢复）；
+            ../hardware.css（硬件测试通用按钮和深色样式）；/site-system.css?v=19（全站设计系统基础层）；
+            /site-shell.js?v=17（页尾 defer 延后加载的站点共享外壳）。本页不依赖第三方库。
+  DOM（Document Object Model，文档对象模型，即页面元素树）id：#icon 手电筒图标；#status 检测结果；
+            #toggle 开关按钮；#mode 控制方式；#flash 闪光灯能力；#support 接口支持；#state 开关文字；
+            #message 提示卡。它们都由第一段内联脚本写入。
+  脚本流程：getCamera() 申请摄像头并取首条视频轨道 → checkTorch() 读取轨道能力决定按钮是否可用 →
+            toggleTorch() 通过 applyConstraints 请求切换 Torch；pagehide 时尝试关灯并停止轨道；末尾脚本恢复主题。
+  权限与隐私：用户须在安全上下文（通常是 HTTPS 或 localhost）授权摄像头；本页只请求视频、不请求音频，
+            不预览、不录像、不上传也不保存画面，数据只由浏览器本地媒体接口处理。Torch 能力检测只说明
+            浏览器/设备是否开放控制接口，“未检测到”不等于硬件没有闪光灯。无接口或拒绝授权时禁用按钮并提示。
+  修改注意点：camera-test 与 hardware-lab 是独立维护的两套页面，禁止跨目录同步或整页覆盖；改代码或样式时
+            要同步核对本页 DOM id、三段内联样式、两个内联脚本及共享资源版本（?v= 与 sw.js 的 CACHE_NAME 由
+            维护者统一递增，本轮不改数值）。内联脚本的注释不得写 script 结束标签，否则会被 HTML 解析器提前截断。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -14,6 +33,7 @@ content="width=device-width,initial-scale=1.0">
 
 <style>
 
+/* 区块：亮色基础布局与排版（默认浅灰底、居中正文、全宽容器和卡片；.container 用 max-width 430px 约束宽度。页面没有 @media 断点，窄屏靠流式宽度、内边距和按钮 100% 宽度适配） */
 body{
     margin:0;
     padding:30px 20px;
@@ -36,6 +56,7 @@ h1{
     margin-bottom:25px;
 }
 
+/* 区块：卡片与发光图标；.flashlight-icon.on 的黄色投影由 toggleTorch() 增删 on 类触发，transition .2s 让开关反馈平滑，图标本身不显示真实摄像头画面 */
 .card{
     background:#FBF9FE;
     border-radius:24px;
@@ -54,6 +75,7 @@ h1{
     filter:drop-shadow(0 0 25px #ffd84d);
 }
 
+/* 区块：操作按钮；#toggle 是紫色可用态，.off 是较灰的关闭态，按下缩放 .97 提供触感。disabled 属性由脚本切换，本段没有单独的禁用配色 */
 button{
     width:100%;
     padding:16px;
@@ -78,6 +100,7 @@ button:active{
     transform:scale(.97);
 }
 
+/* 区块：检测结果、说明文字与语义色；.status 默认加粗，.warning/.success/.error 由 checkTorch()/toggleTorch() 连同文字一起切换；.info 放检测详情，.warning 等颜色是状态提示而非装饰 */
 .status{
     font-size:18px;
     font-weight:bold;
@@ -117,6 +140,7 @@ button:active{
 
 
 <style id="flashlight-dark-mode">
+/* 区块：手电筒旧版深色主题（body.dark-mode）；给背景、卡片、说明文字和返回入口换深色。它先于下一段黑调覆盖层加载，部分通用 .card/按钮颜色会被后者用 !important 覆盖，.subtitle/.info 等仍靠这里保证深色可读性 */
 
 body.dark-mode{
     background:#17151c;
@@ -142,6 +166,7 @@ body.dark-mode .hardware-back{
     box-shadow:0 4px 15px #0006;
 }
 
+/* 关闭态在旧深色主题里用较浅灰底维持文字对比；随后加载的黑调覆盖层会以 !important 统一按钮底色，排查主题时要同时看两段规则 */
 body.dark-mode #toggle.off{
     background:#3a3642;
     color:#eee;
@@ -158,6 +183,7 @@ body.dark-mode #message{
 
 
 <style>
+/* 区块：主站黑调深色覆盖层（加载顺序在后）；用 !important 压过前面的亮色、灰调及 ID 按钮规则，统一背景/卡片/按钮深色、标题紫色强调、正文灰色和返回按钮配色。 !important 是层叠优先级的一部分，不能当重复代码删掉；改主题需同时核对 ../hardware.css 与上一段深色规则 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
     background:#121212 !important;
@@ -192,6 +218,7 @@ body.dark-mode .hardware-back{
 </head>
 
 <body>
+<!-- 区块：全站返回入口与标题；.mm-back-home 指向主站根路径，供共享脚本 site-shell.js 识别并接管为统一外框入口；本页手电筒脚本不绑定此链接。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <div class="container">
@@ -203,6 +230,7 @@ body.dark-mode .hardware-back{
 </div>
 
 
+<!-- 区块：手电筒交互卡片；#icon 由 toggleTorch() 增删 on 类，#status/#toggle 由 checkTorch() 写检测结果与按钮文字和可用状态；点击 #toggle 由 toggleTorch() 处理。 -->
 <div class="card">
 
 <div id="icon"
@@ -222,6 +250,7 @@ class="status">
 </div>
 
 
+<!-- 区块：检测详情卡；#mode 显示控制方式，#flash 显示 Torch 支持情况，#support 显示浏览器接口结论，#state 只在 toggleTorch() 成功切换后更新。文字初值由 HTML 给出，checkTorch() 覆盖。 -->
 <div class="card">
 
 <div class="info">
@@ -251,12 +280,14 @@ class="status">
 </div>
 
 
+<!-- 区块：权限/兼容提示卡；#message 初始为等待检测，checkTorch() 与 toggleTorch() 用 innerHTML 更新授权、兼容或控制失败说明。 -->
 <div id="message"
 class="card">
 请等待检测完成。
 </div>
 
 
+<!-- 区块：硬件大厅返回按钮；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做本页相对路径跳转，不涉及设备权限。 -->
 <button
 class="hardware-back hardware-back"
 onclick="location.href='../index.html'">
@@ -267,7 +298,22 @@ onclick="location.href='../index.html'">
 
 
 <script>
+/*
+ * 文件：camera-test/tests/flashlight.html 的内联手电筒检测与开关脚本。
+ * 用途与流程：页面加载调用 checkTorch()：先检查摄像头 API，再 await getCamera() 申请摄像头并取首条视频轨道，
+ *   用 getCapabilities().torch 决定按钮是否可用；用户点 #toggle 时 toggleTorch() 请求切换 Torch 约束。
+ * 依赖：navigator.mediaDevices.getUserMedia、视频轨道 getCapabilities()/applyConstraints()；DOM（页面元素树）id
+ *   #toggle、#status、#message、#flash、#support、#mode、#state、#icon。API 指浏览器开放的编程接口。
+ * 状态：stream 保存整条媒体流，track 是首条视频轨道，torchSupported 记录能力检测结果，torchOn 是页面请求开关；
+ *   均只在内存中。各函数的返回值与失败回退见函数上方注释。
+ * 隐私与兼容：摄像头权限由浏览器询问用户，只请求视频且偏好后置，不预览、不录制、不上传、不保存画面。
+ *   缺少 mediaDevices/getUserMedia 时直接禁用按钮；没有视频轨道或拒绝授权时由 getCamera() 返回 null 并走警告回退。
+ * 修改注意点：保持 DOM id、能力字段 torch、约束 advanced/torch 与共享引用版本不变；改动后重跑注释等价校验。
+ *   本脚本注释内不得写 script 结束标签字面量。
+ */
 
+// 全局状态：stream 为 getUserMedia 返回的媒体流；track 为首条视频轨道；torchSupported 表示能力对象是否声明支持 Torch；
+// torchOn 只是页面记账，不代表已确认硬件实际点亮；四个变量执行本脚本后一直存活供事件回调复用。
 let stream=null;
 
 let track=null;
@@ -278,6 +324,13 @@ let torchOn=false;
 
 
 /*
+ * 申请摄像头并取出第一条视频轨道，供 Torch 控制使用。
+ * @returns {Promise<MediaStreamTrack|null>} 成功返回并保存该视频轨道；API 缺失、权限被拒、没有视频轨道或其他异常时，
+ *   打印原始 error 到控制台并返回 null；异常在本函数内吞掉，不向调用方抛出。
+ * 副作用：触发摄像头授权提示；把流和轨道写入外层 stream/track。
+ * 注意：facingMode 的 ideal:"environment" 只是尽量选后置摄像头，浏览器可以回退到其他摄像头；audio:false 明确不申请音频。
+ */
+/*
  * 获取后置摄像头。
  */
 
@@ -285,6 +338,7 @@ async function getCamera(){
 
     try{
 
+        // 只申请视频，不申请麦克风；ideal 表示后置是偏好而不是强制约束，可避免没有后置摄像头的设备直接失败。
         stream=
             await navigator.mediaDevices.getUserMedia({
 
@@ -299,10 +353,12 @@ async function getCamera(){
             });
 
 
+        // 一条媒体流可能包含多条轨道；Torch 是视频轨道的能力，这里只取视频轨道，不把音频轨道误当作控制目标。
         const tracks=
             stream.getVideoTracks();
 
 
+        // 极少数情况下拿到流却没有视频轨道，按失败处理，避免后面读取 undefined。
         if(!tracks.length){
 
             throw new Error(
@@ -319,6 +375,7 @@ async function getCamera(){
 
     }catch(error){
 
+        // 统一把浏览器异常降级为 null，由调用方展示可读提示；控制台保留原始错误方便排查权限或设备问题。
         console.error(error);
 
         return null;
@@ -328,6 +385,14 @@ async function getCamera(){
 }
 
 
+/*
+ * 检测浏览器/设备是否允许网页控制 Torch，并渲染检测结果与按钮初始状态。
+ * @returns {Promise<void>} 无显式返回值；异步完成后 DOM 已更新，本次检测的结果写入 torchSupported。
+ * 副作用：可能申请摄像头；写 #status/#flash/#support/#mode/#message 的文本或 HTML、#status 的 className、
+ *   #toggle 的 textContent 与 disabled，并更新全局 torchSupported（不修改 torchOn）。
+ * 失败回退：缺少摄像头 API 时立即禁用按钮；getCamera() 返回 null 时显示权限/兼容警告并禁用按钮；
+ *   能力未声明 Torch 时禁用按钮并说明浏览器未提供控制接口。
+ */
 /*
  * 检测手电筒能力。
  */
@@ -344,6 +409,7 @@ async function checkTorch(){
         document.getElementById("message");
 
 
+    // 先探测 API 是否存在，避免旧浏览器或非安全上下文访问 undefined.getUserMedia 时直接抛错；不满足时不再申请权限。
     if(
         !navigator.mediaDevices ||
         !navigator.mediaDevices.getUserMedia
@@ -369,6 +435,7 @@ async function checkTorch(){
         await getCamera();
 
 
+    // getCamera() 已把异常降级为 null；这里给用户可读的拒绝/无摄像头回退，并封住后续测试入口。
     if(!currentTrack){
 
         status.textContent=
@@ -405,12 +472,14 @@ async function checkTorch(){
     }
 
 
+    // getCapabilities 并非所有浏览器/轨道都提供；没有该方法时用空对象，后续按“无 Torch 能力”处理，而不是直接抛错。
     const capabilities=
         currentTrack.getCapabilities
         ? currentTrack.getCapabilities()
         : {};
 
 
+    // 采用严格比较，只有能力对象明确报告布尔 true 才开放按钮；不要把非布尔值误当支持。能力声明也不保证硬件一定执行成功。
     torchSupported=
         capabilities.torch === true;
 
@@ -437,6 +506,7 @@ async function checkTorch(){
         : "浏览器未提供控制接口";
 
 
+    // 能力可用：按钮保持可点击，提示用户下一步实测；真正切换在 toggleTorch()，这里不申请额外权限。
     if(torchSupported){
 
         status.textContent=
@@ -454,6 +524,7 @@ async function checkTorch(){
             "检测到浏览器提供的 Torch 控制接口。<br>" +
             "点击按钮测试实际闪光灯。";
 
+    // 无 Torch 能力：禁用按钮，并说明这可能是浏览器未开放网页控制接口，而不是断言设备没有闪光灯。
     }else{
 
         status.textContent=
@@ -482,11 +553,19 @@ async function checkTorch(){
 
 
 /*
+ * 点击 #toggle 时切换 Torch；只有已有轨道且能力检测为 true 才继续。
+ * @returns {Promise<void>} 无显式返回值；等待 applyConstraints 成功或失败后更新界面。
+ * 副作用：翻转 torchOn；请求 track.applyConstraints 的 advanced/torch 约束；更新 #state、#icon 的 on 类、
+ *   #status 的文字和 className、#toggle 的文字/off 类及 #message；失败时保留原始 error 到控制台。
+ * 注意：先翻转 torchOn 再 await；失败会恢复 torchOn=false 并写错误提示，但不会回滚所有旧界面文字和图标，详见 catch。
+ */
+/*
  * 开关手电筒。
  */
 
 async function toggleTorch(){
 
+    // 尚无可用轨道或能力不支持时静默返回，避免向不支持 Torch 的轨道发送约束。
     if(!track || !torchSupported){
         return;
     }
@@ -506,9 +585,11 @@ async function toggleTorch(){
 
     try{
 
+        // 乐观切换：先把内存目标翻转为另一态，再请求硬件；下方 await 成功后才会按 torchOn 的目标值更新界面。
         torchOn=!torchOn;
 
 
+        // 标准 Torch 约束写在 advanced 数组中；这是异步请求且可能被设备拒绝，因此必须 await 并放在 try 中。
         await track.applyConstraints({
 
             advanced:[
@@ -564,6 +645,8 @@ async function toggleTorch(){
 
         }
 
+    // 失败回退：把内存标记恢复为 false，避免后续继续沿用“已开”的假设。下面只改状态、提示和按钮文字，
+    // 没有把 #state 改回“关闭”、没有移除 #icon 的 on 类，也没有禁用按钮；若失败时硬件仍亮着，旧界面可能与实际不一致。
     }catch(error){
 
         console.error(error);
@@ -594,6 +677,11 @@ async function toggleTorch(){
 
 
 /*
+ * 页面隐藏或离开时的清理回调（pagehide 监听器里的匿名箭头函数；无参数、无返回值）。
+ * 副作用：有 track 时尝试请求关闭 Torch；随后对 stream 中每条轨道调用 stop() 释放摄像头。
+ * 注意：这里的 applyConstraints 未 await，try/catch 包不住异步拒绝，所以关灯只是尽力而为；stop() 才是释放采集的关键。
+ */
+/*
  * 页面离开时关闭摄像头。
  */
 
@@ -603,6 +691,7 @@ window.addEventListener(
 
         if(track){
 
+            // 旧实现可能不支持 Torch 约束；同步异常被空 catch 忽略，后面仍执行 stop()，避免因关灯失败而占着摄像头。
             try{
 
                 track.applyConstraints({
@@ -622,6 +711,7 @@ window.addEventListener(
 
         if(stream){
 
+            // getTracks() 包含流中的全部音视频轨道；匿名箭头回调接收 forEach 传入的每条轨道 t，调用 t.stop() 停止它并返回 undefined。
             stream.getTracks()
                 .forEach(
                     t=>t.stop()
@@ -633,6 +723,7 @@ window.addEventListener(
 );
 
 
+// 使用命名函数 toggleTorch 注册点击监听，不立即调用；每次点击触发一次异步切换。
 document.getElementById(
     "toggle"
 ).addEventListener(
@@ -641,13 +732,27 @@ document.getElementById(
 );
 
 
+// 页面加载即启动检测；这一步会触发摄像头授权提示，而不是等用户点按钮。
 checkTorch();
 
 </script>
 
 
 <script>
+/*
+ * 文件：camera-test/tests/flashlight.html 的主题同步脚本（独立于手电筒逻辑）。
+ * 用途：执行时读取主站偏好并切换 body 的 dark-mode 类，让三段内联 CSS 与共享样式显示对应主题。
+ * 依赖：localStorage 与已解析的 body（本脚本位于 body 末尾）。流程：读取两个兼容键 → applyMainTheme() → 立即调用一次。
+ * 无网络请求、不写存储、不监听运行中的主题变化。修改注意点：darkMode="1" 与 theme="dark" 是两个历史保存写法，
+ *   改键名会让旧主题偏好失效；本脚本注释内不得写 script 结束标签字面量。
+ */
 
+/*
+ * 按主站已保存的主题偏好切换深色类。
+ * @returns {void} 无返回值。
+ * 副作用：读取 localStorage 的 darkMode 与 theme，任一命中深色写法就给 document.body 切换 dark-mode 类；
+ *   不写存储、不发请求。localStorage 读取若被浏览器隐私策略禁止会抛错，本函数未捕获。
+ */
 function applyMainTheme(){
 
     const dark =
@@ -661,6 +766,7 @@ function applyMainTheme(){
 
 }
 
+// 加载后立即按当前偏好在首屏应用一次，不提供运行中的主题切换。
 applyMainTheme();
 
 </script>

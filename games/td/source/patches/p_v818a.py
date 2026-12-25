@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 # v8.18 (1) 天气介绍：点 HUD 天气框弹说明面板 + 图鉴新增「天气」页（全部数据驱动）
+# 留档补充：p 为启动工作目录下的旧单文件 game.html，不用于当前 src/；UTF-8 整读 s，rep 先 assert 全篇恰好 cnt 次，
+# 再改内存，全部成功才尾行写回。天气页与 WX_ADVICE 是说明展示，不替代实际天气结算，WEATHER_KEYS/weather/title 等为旧页面全局。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 将全局 s 中恰好 cnt 次出现的 old 换成 new，label 仅用于日志；无返回值，不满足次数即 AssertionError 中止。
+    # 说明弹层依赖「未进入选卡状态要隐藏跳过」等现有全局，与事件绑定/图鉴分发必须一起落地。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
@@ -10,6 +14,7 @@ def rep(old,new,label,cnt=1):
 rep('<div class="stat" id="wxBox" style="font-size:11px;border:1px solid rgba(255,200,110,.35)">\U0001F324 \u5e73\u7a33</div>',
     '<div class="stat" id="wxBox" style="font-size:11px;border:1px solid rgba(255,200,110,.35);cursor:pointer;">\U0001F324 \u5e73\u7a33</div>',
     'wxBox 可点样式')
+# 只在旧天气框样式末尾加 cursor:pointer，点击后由下面 showWeatherHelp 展示说明，不改天气效果。
 
 WX = u'''
 /* ===== v8.18 天气说明面板 =====
@@ -89,10 +94,13 @@ function showWeatherHelp(brief){
 rep('/* \u9009\u62e9\u6a21\u5f0f\u4e0b\u70b9\u6218\u573a\uff1a\u627e\u6700\u8fd1\u7684\u654c\u4eba / \u5bf9\u5e94\u7684\u5854 */',
     WX.strip() + '\n/* \u9009\u62e9\u6a21\u5f0f\u4e0b\u70b9\u6218\u573a\uff1a\u627e\u6700\u8fd1\u7684\u654c\u4eba / \u5bf9\u5e94\u7684\u5854 */',
     '插入 showWeatherHelp')
+# WX 是待写入 HTML 的 JS 源码字符串：WX_ADVICE 按天气 key 给应对建议，wxSwitchNote 只读当前模式/波次推算切换预告；
+# showWeatherHelp 复用 buffOv 展示天气，按 UI_BRIEF 切简洁/完整，关闭按钮恢复运行态。文案是说明，不是天气结算依赖。
 
 rep("  else if (lastPanel === 'skill') showSkillHelp(UI_BRIEF);",
     "  else if (lastPanel === 'skill') showSkillHelp(UI_BRIEF);\n  else if (lastPanel === 'weather') showWeatherHelp(UI_BRIEF);",
     'rerenderLastPanel 支持天气面板')
+# 在现有重渲染分派里登记 weather，切文字详略时才不会丢失当前天气面板；还需接通 HUD 天气框、图鉴页签与渲染。
 
 rep('<button class="btn" id="bookTabInfo" style="flex:1;min-width:30%;padding:9px 0;font-size:13px;letter-spacing:0;background:rgba(40,60,100,.85)">\U0001F4DC \u8d44\u6599</button>',
     '<button class="btn" id="bookTabInfo" style="flex:1;min-width:30%;padding:9px 0;font-size:13px;letter-spacing:0;background:rgba(40,60,100,.85)">\U0001F4DC \u8d44\u6599</button>\n'
@@ -102,6 +110,7 @@ rep('<button class="btn" id="bookTabInfo" style="flex:1;min-width:30%;padding:9p
 rep("  var ids = { mob:'bookTabMob', tower:'bookTabTower', reso:'bookTabReso', buff:'bookTabBuff', sys:'bookTabSys', info:'bookTabInfo' };",
     "  var ids = { mob:'bookTabMob', tower:'bookTabTower', reso:'bookTabReso', buff:'bookTabBuff', sys:'bookTabSys', info:'bookTabInfo', wx:'bookTabWx' };",
     '图鉴页签 id 表加天气')
+# 页签按钮、高亮映射、bookRender 的天气分支、副标题计数和 bookWeatherCard 缺一不可；卡片读 WEATHERS/WX_ADVICE 并标出当前天气。
 
 rep('''  } else if (bookTab === 'info'){
     h = bookInfoCard();''',
@@ -141,6 +150,7 @@ rep('function bookBuffCard(c){',
 }
 function bookBuffCard(c){''',
     'bookWeatherCard 渲染器')
+# 把 bookWeatherCard 紧贴旧 bookBuffCard 定义前插入；最后将 HUD 的 wxBox 点击接到 showWeatherHelp，样式 cursor 不改数值。
 
 rep("  on('pauseBtn', function(){ if (running && !paused) pauseGame(); });",
     "  on('pauseBtn', function(){ if (running && !paused) pauseGame(); });\n  on('wxBox', function(){ showWeatherHelp(); });      /* v8.18：点 HUD 天气框看完整说明 */",

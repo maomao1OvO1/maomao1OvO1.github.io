@@ -11,11 +11,16 @@ p_c_mobs.py —— v5.5 新增 5 种怪物（模块 C：怪物/MOB 系统）
   * 幂等保护：检测到已打补丁的标记直接跳过（不重复注入）
   * 全部为 ES5 风格（var/function），无 let/const/箭头函数/模板字符串
 """
+# 留档补充：目标取第一个参数，否则取相对名 'game.html'，相对路径按“脚本目录的上一级”解析成绝对路径。
+# 文件头说新增 5 种怪物，实际 ENEMIES 新增 6 条（5 种常规新怪 + 1 种仅由分裂产生的 spawnOnly 幼体）。
+# 流程：main 读旧 HTML → 见 MARK 则跳过 → 对内存 out 逐段要求唯一命中 → 首次创建 .pre_mobs.bak → 写回目标。
+# 下方 PATCHES 是十二组 Python 字符串编辑规则；游戏代码只在目标 HTML 中执行，本留档脚本不会导入它。
 import io, sys, os
 
 MARK = '/* ===== v5.5 MOB PACK ===== */'
 
 # ============================================================ ① ENEMIES 表
+# 把 BOSS 表尾的右花括号改成逗号后追加新怪；若旧表尾不同就报错，避免破坏对象字面量或漏怪。
 A1_OLD = """  boss:   { name:'BOSS',   hp:1050, speed:0.60, gold:90, color:'#ff4d6d', r:18, boss:true, armor:0.2 }
 };"""
 
@@ -56,6 +61,7 @@ A2_NEW = """    enraged: false, skill1T: d.boss ? 5.0 : 0, skill2T: d.boss ? 8.0
   });"""
 
 # ============================================================ ③ stepSim 安全点前置
+# 必须在波次是否结束的检查前清空待生成队列：最后一只分裂虫的幼体入队后，若先判空会误以为清场。
 A3_OLD = """function stepSim(d){
   if (waveActive){"""
 
@@ -66,6 +72,7 @@ A3_NEW = """function stepSim(d){
   if (waveActive){"""
 
 # ============================================================ ④ stepSim 调用新逻辑
+# 新怪技能需在敌人移动/扣血之前处理，才能让本子步的光环、冲锋与治疗生效；不移除原 BOSS 技能或安全点。
 A4_OLD = """  updateEnemies(d);
   updateBossSkills(d);            // BOSS 三技能（普通波自动空转）
   flushPendingSpawn();            // 安全点：把召唤的步兵真正放进战场"""
@@ -76,6 +83,8 @@ A4_NEW = """  updateMobSkills(d);             // v5.5 新怪：医疗兵治疗 /
   flushPendingSpawn();            // 安全点：把召唤的步兵真正放进战场"""
 
 # ============================================================ ⑤ 新增 updateMobSkills
+# 紧贴 updateEnemies 之前插入。实现分两遍：先收集存活光环/治疗源并推进冲锋计时，再分别算光环倍率、
+# 定时群体治疗与护甲包；位置用平方比较减少开方，冲锋结束后才重新计冷却。不直接增删 enemies。
 A5_OLD = """function updateEnemies(dt){
   for (var i = enemies.length - 1; i >= 0; i--){"""
 
@@ -147,6 +156,7 @@ function updateEnemies(dt){
   for (var i = enemies.length - 1; i >= 0; i--){"""
 
 # ============================================================ ⑥ 速度合成（光环/冲锋/冲刺）
+# 把每帧移动步长拆为原速度 × 减速 × 档位倍率：冲锋时不乘 slowF（短时免疫减速），自爆兵按路径比例冲刺。
 A6_OLD = """    var dist = Math.hypot(dx, dy);
     var step = e.speed * e.slowF * dt;"""
 
@@ -159,6 +169,7 @@ A6_NEW = """    var dist = Math.hypot(dx, dy);
     var step = e.speed * (e.chargingT > 0 ? 1 : e.slowF) * spdF * dt;"""
 
 # ============================================================ ⑦ 到终点扣血（自爆兵 2 点）
+# 继续先扣血、播受击/音效、从队列移除、刷 HUD，再判是否失守；自爆兵只是把扣血数由 1 提为 2 并额外飘字。
 A7_OLD = """    if (!tgt){
       hp--; flashHurt(); SFX.hurt(); enemies.splice(i, 1); updateHud();
       if (hp <= 0){ gameOver(); return; }
@@ -175,6 +186,7 @@ A7_NEW = """    if (!tgt){
     }"""
 
 # ============================================================ ⑧ killEnemy 双倍金币
+# 只改击杀金币的计算，保留原 BUFFS.gold 乘区；dblGold 是精英队长字段，未设时乘数为 1。
 A8_OLD = """function killEnemy(e, idx){
   var g2 = Math.round(e.gold * BUFFS.gold);"""
 
@@ -183,6 +195,8 @@ A8_NEW = """function killEnemy(e, idx){
   var g2 = Math.round(e.gold * BUFFS.gold * (e.dblGold ? 2 : 1));"""
 
 # ============================================================ ⑨ killEnemy 分裂（安全入队）
+# 在从 enemies 移除原怪前，把两只幼体交给 pendingSpawn；不能原地 push 改变正在遍历的数组。
+# 若把此块插错分支，会导致普通怪也分裂或在其它击杀结算路径漏掉。
 A9_OLD = """    SFX.combo(comboCount);
   }
   enemies.splice(idx, 1); updateHud();
@@ -201,6 +215,7 @@ A9_NEW = """    SFX.combo(comboCount);
 }"""
 
 # ============================================================ ⑩ waveComp 编入（第 1-4 波不变）
+# 保持原来的护盾/BOSS 投放条件，在两者之间追加五种怪物的登场门槛与阶梯数量；spawn2 不进波次生成表。
 A10_OLD = """  if (w >= 6) add('shield', 1 + Math.floor(w * 0.38) + Math.floor(late * 0.3), 1.15);
   if (w % 10 === 0) add('boss', 1, 1.7);"""
 
@@ -216,6 +231,7 @@ A10_NEW = """  if (w >= 6) add('shield', 1 + Math.floor(w * 0.38) + Math.floor(l
   if (w % 10 === 0) add('boss', 1, 1.7);"""
 
 # ============================================================ ⑪ 拖尾加长（冲刺/冲锋）
+# 仅改拖尾相对圆心的偏移系数：普通 0.9，冲刺 2.6，冲锋 2.4（后写者优先）；粒子的半径与原透明度不动。
 A11_OLD = """    ctx.globalAlpha = 0.28;
     ctx.fillStyle = e.color;
     ctx.beginPath(); ctx.arc(e.x - Math.cos(e.dir)*e.r*0.9, e.y - Math.sin(e.dir)*e.r*0.9, e.r*0.7*sp, 0, 6.3); ctx.fill();
@@ -231,6 +247,7 @@ A11_NEW = """    /* v5.5：自爆兵冲刺 / 重装冲锋时拖尾加长 */
     ctx.globalAlpha = 1;"""
 
 # ============================================================ ⑫ 视觉特征（形状/标记）
+# 在旧免疫减速圈之后、restore 与血条之前，给五种新怪追加光效标记；不引入图片，所有临时画布状态都须还原。
 A12_OLD = """    if (e.immuneSlow){
       ctx.strokeStyle = 'rgba(180,140,255,.9)'; ctx.lineWidth = 2.2;
       ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 3.5, 0, 6.3); ctx.stroke();
@@ -311,6 +328,9 @@ PATCHES = [
 ]
 
 def main():
+    # 读入、校验并应用 v5.5 MOB PACK；无正常返回值，错误时 sys.exit(1)，已应用时 sys.exit(0)。
+    # 第一个参数可以是绝对副本路径；相对路径基于脚本父目录（../参数，即 games/td）归一化。
+    # 保留首份 .pre_mobs.bak；只有全部 12 组替换通过才覆盖并写回，旧备份已存在时不覆盖。
     target = sys.argv[1] if len(sys.argv) > 1 else 'game.html'
     if not os.path.isabs(target):
         target = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', target)

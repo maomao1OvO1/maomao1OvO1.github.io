@@ -1,18 +1,29 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.14「简易/详细」文字模式历史补丁：给说明元素打 udesc 类，在 body.brief 下由 CSS 隐藏；
+# 新增全局 UI_BRIEF、lastPanel、applyUiBrief/toggleUiBrief/rerenderLastPanel/appendBriefToggle，接入多个面板、设置按钮和存档。
+# 目标 p 是启动目录下旧版 game.html；读写都是同一份文件的文本，rep 断言各片段恰好 cnt 次命中后改内存 s，末尾 UTF-8 写回。
+# 注意文件内存在 noop/占位及注释更新，都是原历史行为，注释只说明而未改正。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 把全局 s 的旧片段替换为 new，label 为日志说明，cnt 为断言的命中数，无返回值；失败时抛错且未落盘。
+    # cnt=0 的“占位”会故意断言该锚点当前不存在，替换不产生实际差异；不能把它误读成插入功能。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
 
 # ① CSS：简易模式下隐藏所有被标记为「说明文字」的元素
+# 在既有 .stat 规则前插入 body.brief .udesc{display:none !important;}；必须保留 !important 才能压过卡片的行内样式，
+# 隐藏的只是说明元素，不隐藏按钮/数值或结算信息。插在旧选择器唯一行前可避免覆盖原布局规则。
 rep("  .stat{display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:9px;",
 """  /* v8.14 文字详略：所有文本面板共用的「简易模式」——被标记 .udesc 的说明文字在简易模式下隐藏 */
   body.brief .udesc{display:none !important;}
   .stat{display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:9px;""", 'CSS 简易模式规则')
 
 # ② 全局开关 + 重渲染当前面板
+# 插在旧 skillHelpBrief 声明前：UI_BRIEF 默认 true，applyUiBrief 切换 document.body 的 brief 类；全局 body getter 可避免无 DOM 时抛错。
+# toggleUiBrief 取反、应用、保存、提示并按 lastPanel 重渲染当前界面；rerenderLastPanel 只分派已有面板 renderer，不重抽卡/不重开新局。
+# appendBriefToggle 创建底部切换按钮并绑定全局开关，返回按钮。函数均为待写入旧页面的 JS 字符串，不能直接在此块内插注释。
 rep("""var UI_BRIEF = true;""", """var UI_BRIEF = true;""", '占位', 0)
 rep("""var skillHelpBrief = true;      /* v8.12：技能说明默认「简短版」，可一键切「完整版」 */""",
 """/* ===== v8.14 全局「文字详略」开关 =====
@@ -55,6 +66,7 @@ function appendBriefToggle(container){
 var skillHelpBrief = true;      /* v8.12：技能说明默认「简短版」，可一键切「完整版」 */""", '全局详略开关')
 
 # ③ 存读设置带上详略
+# 在已有 td_settings 保存 JSON 增加 brief: UI_BRIEF，读取已有对象时优先检查 boolean，再同步 body 类；与美术/音乐字段共用一个存档键。
 rep("  try { localStorage.setItem('td_settings', JSON.stringify({ sfx: SFX_ON, fx: LOW_FX, mus: MUSIC_ON, art: ENEMY_ART })); } catch (e) {}",
     "  try { localStorage.setItem('td_settings', JSON.stringify({ sfx: SFX_ON, fx: LOW_FX, mus: MUSIC_ON, art: ENEMY_ART, brief: UI_BRIEF })); } catch (e) {}", '保存详略设置')
 rep("    if (o && typeof o.art === 'string'){",
@@ -62,6 +74,8 @@ rep("    if (o && typeof o.art === 'string'){",
     if (o && typeof o.art === 'string'){""", '读档恢复详略')
 
 # ④ 给各图鉴卡片的「说明文字」打标记
+# 八处只给怪物特性/克制、塔特效/升级收益/共鸣组合、共鸣效果、体系说明/专属成长等说明容器补 class="udesc"，
+# 不改其文字和数据来源；要求每行唯一，以免把始终该显示的名称或数值也误隐藏。锚点带原色/字号，适配旧图鉴模板。
 rep("    + '<div style=\"font-size:12.5px;color:#7cf5c0;\">特性：' + bookMobTraits(d).join(' · ') + '</div>'",
     "    + '<div class=\"udesc\" style=\"font-size:12.5px;color:#7cf5c0;\">特性：' + bookMobTraits(d).join(' · ') + '</div>'", '图鉴怪物-特性')
 rep("    + '<div style=\"font-size:12px;color:#9fc4f0;opacity:.9;\">克制提示：' + bookMobCounter(d).join(' ； ') + '</div>'",
@@ -80,6 +94,9 @@ rep("    + (ups.length ? ('<div style=\"font-size:11.5px;color:#ffb27a;margin-to
     "    + (ups.length ? ('<div class=\"udesc\" style=\"font-size:11.5px;color:#ffb27a;margin-top:4px;\">📈 专属成长（每级）：<br>' + ups.join('<br>') + '</div>') : '')", '图鉴体系-专属成长')
 
 # ⑤ 面板内说明文字打标记 + 记录面板类型 + 底部切换按钮
+# 天赋/商店描述加 udesc；契约说明刻意保留（代价与收益是核心），开幕提示的建议部分才隐藏；另有 noop 占位不改实际内容。
+# 后续给各种 renderer 首行写 lastPanel 标签，给天赋/商店/图鉴加切换入口，并将技能切换改成全局开关；
+# 这些标签必须覆盖旧函数名且唯一，否则重渲染可能指错界面。图鉴按钮用 id=bookBriefBtn 防重复插入。
 rep("""    btn.innerHTML = '<b>' + td.name + '</b><span style="float:right;color:#ffd76a;">'""",
     """    btn.innerHTML = '<b>' + td.name + '</b><span style="float:right;color:#ffd76a;">'""", '占位2', 1)
 rep("""      + '<br><span style="font-size:12px;color:#9fc4f0">' + td.desc + '</span>';""",
@@ -133,6 +150,8 @@ rep("""  if (list) list.innerHTML = h;""",
   }""", '图鉴加切换按钮')
 
 # ⑧ 设置面板加全局开关
+# 在 setArtBtn 后添加 setBriefBtn，点击切全局文字模式并把文案改成简易/详细；并同步设置面板打开时的按钮文字。
+# 只切说明文字的展示偏好，不改游戏难度、塔数值、卡池，也未改按钮的 `?v=` 或缓存版本号。
 rep("""  <button class="btn" id="setArtBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(60,40,100,.85)">🎨 敌人美术：发光球</button>""",
 """  <button class="btn" id="setArtBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(60,40,100,.85)">🎨 敌人美术：发光球</button>
   <button class="btn" id="setBriefBtn" style="margin-top:6px;padding:13px 30px;font-size:15px;background:rgba(30,70,90,.85)">📄 文字模式：简易</button>""", '设置加文字模式开关')

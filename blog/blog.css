@@ -1,18 +1,81 @@
 /* 博客样式（2026-12-24）：无纯黑白、用 site-system token，亮暗自动适配 */
+/* ============================================================================
+ * 文件：blog/blog.css —— 博客列表页、静态/动态文章页与站长中心预览区的公共样式
+ * 被谁用：blog/index.html、blog/post.html、静态文章页模板，以及 owner/index.html（只复用 .blog-content / .code-block 等预览排版，另有 owner.css）。
+ * 主题：不写死纯黑白，全部用 site-system.css 里的 --mm-* 变量（--mm-brand 品牌紫、--mm-ink / --mm-ink-2 正文、--mm-muted 次要文字、
+ *   --mm-line / --mm-line-strong 边线、--mm-surface / --mm-surface-solid 卡片底、--mm-surface-2 悬停底、--mm-bg-2 代码底、
+ *   --mm-radius-* 圆角、--mm-shadow-1 阴影、--mm-mono 等宽字体）；亮/暗主题由外壳切换这些变量的值，新增样式不要写死色值。
+ * 布局：列表页是单列卡片；文章页 .blog-layout 是「正文 + 240px 目录」两栏，视口宽度 <= 860px 时改单列并把目录放到正文上方。
+ * 触控与可达性：按钮/下拉最小高度 44px（移动端触控目标）；focus-visible 保留 2px 品牌色描边；部分颜色带回退值（如 --mm-link, #6446AA）。
+ * 维护：改本文件后在引用页递增 blog.css?v=，并按仓库惯例更新 sw.js 的 CACHE_NAME；下面第 2、3 行原本就是很长的压缩单行，
+ *   为避免大 diff 保持原样，它们的模块说明集中写在各行前的注释里。
+ * ========================================================================== */
+/* 区块：以下第 2 行是压缩在一起的基础样式，按出现顺序分为这些模块（修改时按类名找，不要整行重排）：
+ *   1) 页面容器与页头：.blog-wrap 上内边距 clamp(28px,5vw,56px) 随视口伸缩、底部 40px；.blog-head / h1 字号 clamp(32px,6vw,48px)、
+ *      .blog-sub 次要说明；.blog-top 工具条两端对齐、可换行（.blog-toolbar-main 在后面的区块定义）。
+ *   2) 类型筛选：.blog-filters button 最小高度 44px，边框用 --mm-line-strong；.is-active 用品牌色底 + 反色字表示当前类型；
+ *      .blog-rss 订阅链接颜色用 --mm-link（回退 #6446AA）。
+ *   3) 文章卡片：.blog-card 用 --mm-surface 底、--mm-radius-md 圆角、--mm-shadow-1 阴影、padding clamp(18px,3vw,28px)；
+ *      h2 字号 20–26px，标题链接 --mm-ink、悬停才出现下划线；摘要 p 行高 1.75；.blog-meta 是小字次要色（12.5px）、允许换行。
+ *      .blog-type 胶囊类型徽标（brand-soft 浅底 + brand-strong 深字）；.blog-tags 标签行；.blog-empty 空列表提示。
+ *   4) 文章页顶部：.blog-crumb 面包屑与「复制链接」按钮两端分布（.blog-copy 最小高度 44px）；
+ *      .blog-progress 阅读进度条（高 4px、圆角 999px 胶囊、overflow:hidden；内部 span 初始宽 0，由 blog.js 写 width 百分比、品牌色填充）。
+ *   5) 文章排版：.blog-layout 两栏网格 minmax(0,1fr) + 240px、间距 32px、顶对齐；minmax(0,...) 防止长代码或长 URL 撑破左栏。
+ *      .blog-article-head h1 字号 30–46px；.blog-lead 导语 17px；.blog-content 17px / 行高 1.9，overflow-wrap:anywhere 让长链接自动折行。
+ *      正文内 h2/h3、段落、链接（--mm-link，下划线偏移 2px）、列表、blockquote（左 3px 品牌边 + brand-soft 底）、
+ *      行内 code（--mm-bg-2 底、--mm-mono 字体、0.9em）、代码块 .code-block（相对定位留给复制按钮、横向滚动、13.5px/1.6 等宽、white-space:pre 保留空格）、
+ *      .code-lang 语言标签绝对定位在右上；图片自适应最大宽度并居中；hr 分隔线；.table-wrap 横向滚动包住 .blog-content table。
+ *   6) 目录侧栏：.blog-toc 粘性定位 top:84px（避开顶部导航），最大高度 calc(100vh - 120px)、超出内部滚动，13px；
+ *      h2 小号大写带字距；.toc-h3 左缩进 12px（三级标题比二级更深）；目录链接悬停变 --mm-brand-strong。
+ *      .blog-foot 文章页脚；.blog-nav 上一篇/下一篇按钮组；.blog-top-btn 固定右下角 44x44 返回顶部（bottom 叠加 env(safe-area-inset-bottom)
+ *      避开 iPhone 底部横条、z-index 900）；.blog-cover 封面图；.blog-filter-hidden 隐藏被筛掉的卡片（display:none !important 是为了压过卡片自身的 display）。
+ *   7) 本行末尾的两个媒体查询：@media(max-width:860px) 把文章页两栏改单列、目录改 static 且不限高、order:-1 把目录放到正文上面（手机先看目录）；
+ *      @media(prefers-reduced-motion:reduce) 把正文的平滑滚动改回 auto，尊重系统「减少动态效果」设置。
+ */
 .blog-wrap{padding-top:clamp(28px,5vw,56px);padding-bottom:40px}.blog-head{margin-bottom:28px}.blog-head h1{font-size:clamp(32px,6vw,48px);margin:8px 0;letter-spacing:-.02em}.blog-sub{color:var(--mm-muted);margin:0 0 18px}.blog-top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.blog-filters{display:flex;gap:8px;flex-wrap:wrap}.blog-filters button{min-height:44px;padding:0 16px;border:1px solid var(--mm-line-strong);border-radius:var(--mm-radius-sm);background:var(--mm-surface-solid);color:var(--mm-ink);font-weight:600;cursor:pointer}.blog-filters button.is-active{background:var(--mm-brand);color:var(--mm-brand-contrast);border-color:transparent}.blog-rss{color:var(--mm-link,#6446AA)}.blog-card{border:1px solid var(--mm-line);border-radius:var(--mm-radius-md);background:var(--mm-surface);padding:clamp(18px,3vw,28px);margin:0 0 16px;box-shadow:var(--mm-shadow-1)}.blog-card h2{margin:8px 0 10px;font-size:clamp(20px,3vw,26px);line-height:1.35}.blog-card h2 a{color:var(--mm-ink);text-decoration:none}.blog-card h2 a:hover{text-decoration:underline}.blog-card p{color:var(--mm-ink-2);margin:0 0 12px;line-height:1.75}.blog-meta{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;color:var(--mm-muted);font-size:12.5px}.blog-type{display:inline-block;padding:2px 9px;border-radius:var(--mm-radius-pill);background:var(--mm-brand-soft);color:var(--mm-brand-strong);font-weight:650}.blog-tags{display:flex;gap:8px;flex-wrap:wrap;color:var(--mm-muted);font-size:12.5px}.blog-empty{color:var(--mm-muted);padding:24px 0}.blog-crumb{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px}.blog-copy{min-height:44px;padding:0 14px;border:1px solid var(--mm-line-strong);border-radius:var(--mm-radius-sm);background:var(--mm-surface-solid);color:var(--mm-ink);cursor:pointer}.blog-progress{height:4px;border-radius:999px;background:var(--mm-line);margin:0 0 22px;overflow:hidden}.blog-progress span{display:block;height:100%;width:0;background:var(--mm-brand)}.blog-layout{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:32px;align-items:start}.blog-article-head h1{font-size:clamp(30px,5vw,46px);line-height:1.25;letter-spacing:-.02em;margin:10px 0 12px}.blog-lead{color:var(--mm-ink-2);font-size:17px;line-height:1.8;margin:0 0 12px}.blog-content{font-size:17px;line-height:1.9;overflow-wrap:anywhere}.blog-content h2{margin:1.7em 0 .6em;font-size:1.5em;line-height:1.35}.blog-content h3{margin:1.4em 0 .5em;font-size:1.22em}.blog-content p{margin:0 0 1.25em}.blog-content a{color:var(--mm-link,#6446AA);text-decoration:underline;text-underline-offset:2px}.blog-content ul,.blog-content ol{padding-left:1.4em;margin:0 0 1.25em}.blog-content li{margin:.35em 0}.blog-content blockquote{margin:1.4em 0;padding:12px 16px;border-left:3px solid var(--mm-brand);background:var(--mm-brand-soft);border-radius:0 var(--mm-radius-sm) var(--mm-radius-sm) 0;color:var(--mm-ink-2)}.blog-content blockquote p{margin:.35em 0}.blog-content code{font-family:var(--mm-mono);font-size:.9em;background:var(--mm-bg-2);padding:.12em .35em;border-radius:5px}.code-block{position:relative;margin:1.4em 0;padding:16px;border-radius:var(--mm-radius-sm);background:var(--mm-bg-2);border:1px solid var(--mm-line);overflow-x:auto}.code-block code{background:transparent;padding:0;font-size:13.5px;line-height:1.6;white-space:pre}.code-lang{position:absolute;right:10px;top:6px;font:11px var(--mm-mono);color:var(--mm-muted)}.blog-content img{max-width:100%;height:auto;border-radius:var(--mm-radius-sm);border:1px solid var(--mm-line);display:block;margin:1em auto}.blog-content hr{border:0;border-top:1px solid var(--mm-line);margin:2em 0}.table-wrap{overflow-x:auto;margin:1.2em 0}.blog-content table{border-collapse:collapse;width:100%;font-size:15px}.blog-content th,.blog-content td{border:1px solid var(--mm-line);padding:8px 10px;text-align:left}.blog-content th{background:var(--mm-bg-2)}.blog-toc{position:sticky;top:84px;border:1px solid var(--mm-line);border-radius:var(--mm-radius-sm);background:var(--mm-surface);padding:14px 16px;font-size:13px;max-height:calc(100vh - 120px);overflow:auto}.blog-toc h2{font-size:12px;color:var(--mm-muted);margin:0 0 8px;letter-spacing:.08em;text-transform:uppercase}.blog-toc ol{margin:0;padding:0;list-style:none}.blog-toc li{margin:6px 0}.blog-toc li.toc-h3{padding-left:12px}.blog-toc a{color:var(--mm-ink-2);text-decoration:none}.blog-toc a:hover{color:var(--mm-brand-strong)}.blog-foot{margin-top:36px;padding-top:18px;border-top:1px solid var(--mm-line);color:var(--mm-muted);font-size:13px}.blog-nav{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.blog-top-btn{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:12px;border:1px solid var(--mm-line-strong);background:var(--mm-surface-solid);color:var(--mm-ink);font-size:18px;cursor:pointer;z-index:900}.blog-cover{width:100%;height:auto;border-radius:var(--mm-radius-md);margin:14px 0 22px}.blog-filter-hidden{display:none!important}@media(max-width:860px){.blog-layout{grid-template-columns:1fr}.blog-toc{position:static;max-height:none;order:-1}}@media(prefers-reduced-motion:reduce){.blog-content{scroll-behavior:auto}}
+/* 区块：以下第 3 行压缩包含三块补充样式 + 一个手机断点：
+ *   · 标签筛选：.blog-tag-label 是「标签」文字 + 下拉的组合；.blog-tag-select 最小高度 44px、继承字体、实心表面底，跟随明暗 token。
+ *   · 代码块复制按钮：.blog-code-copy 绝对定位在代码块右上（right:8px; top:26px，让开 .code-lang 语言标签），高 36px，悬停换 --mm-surface-2；
+ *     按钮由 blog.js 动态插入，不写进 HTML。
+ *   · 目录高亮：.blog-toc a.is-current 用 --mm-brand-strong 加粗（由 IntersectionObserver 维护）。
+ *   · @media(max-width:520px)：手机窄屏收紧工具条与筛选间距、调小筛选按钮左右内边距，复制按钮上移到 top:22px。
+ */
 .blog-tag-label{display:inline-flex;align-items:center;gap:6px;color:var(--mm-muted);font-size:13px}.blog-tag-select{min-height:44px;padding:0 10px;border:1px solid var(--mm-line-strong);border-radius:var(--mm-radius-sm);background:var(--mm-surface-solid);color:var(--mm-ink);font:inherit}.blog-code-copy{position:absolute;right:8px;top:26px;min-height:36px;padding:0 10px;border:1px solid var(--mm-line-strong);border-radius:8px;background:var(--mm-surface-solid);color:var(--mm-ink);font-size:12px;cursor:pointer}.blog-code-copy:hover{background:var(--mm-surface-2)}.blog-toc a.is-current{color:var(--mm-brand-strong);font-weight:650}@media(max-width:520px){.blog-top{gap:10px}.blog-filters{gap:6px}.blog-filters button{padding:0 12px}.blog-code-copy{top:22px}}
 
 /* ===== 2026-12-24：时间/阅读时长/排序与站长快捷操作 ===== */
+/* 区块：排序 / 阅读时长 / 站长快捷操作（类名由 blog.js、blog-admin.js 与静态文章页模板使用）
+ *   .blog-toolbar-main 工具组（类型/标签 + 排序）；.blog-readtime 阅读时长文案（nowrap 防止「阅读约 3 分钟」断行）；
+ *   .blog-admin-actions 卡片底部/文章顶部的站长按钮组：上方虚线分隔、可换行；--article 修饰符去掉卡片式内边距与分隔线，用于文章页；
+ *   .blog-admin-btn--danger 红色删除文字；:disabled 半透明 + wait 光标表示删除请求进行中；
+ *   .blog-admin-toast 固定底部居中的提示条（14px 字号、行高 1.5、z-index 1200 高于返回顶部 900；bottom 叠加 safe-area；
+ *     max-width min(90vw,420px) 在窄屏不溢出；.is-error 用 --mm-danger 描边和文字）。
+ *   注意：下面只有排序按钮需要 !important —— 它是在全站普通按钮规则之上叠加状态，必须压过基础按钮的背景/文字/边框色。
+ *   维护：改本区块后递增引用页的 blog.css?v= 并更新 sw.js 的 CACHE_NAME。
+ */
 .blog-toolbar-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .blog-sort { padding: 0 16px; } /* 基础外框/44px 由全站普通按钮规则统一；这里只做排序状态 */
+/* 旧→新状态：品牌色实心高亮。三个 !important 是有意的：全站通用按钮及其悬停/聚焦规则的优先级更高，需要压过去；
+ * 只覆盖状态色，尺寸与 44px 最小高度仍由通用按钮规则提供；blog.js 同时会更新 aria-pressed 与 aria-label 给读屏。 */
 .blog-sort.is-old { background: var(--mm-brand) !important; color: var(--mm-brand-contrast) !important; border-color: transparent !important; }
+/* 键盘可达性：focus-visible 只在键盘/读屏聚焦时画 2px 品牌色描边、向外偏移 2px；鼠标点击不会出现外框。 */
 .blog-sort:focus-visible { outline: 2px solid var(--mm-brand); outline-offset: 2px; }
+/* 阅读时长：次要文字色并禁止换行，避免「阅读约 X 分钟」在卡片元信息行里被拆成两截。 */
 .blog-readtime { color: var(--mm-muted); white-space: nowrap; }
+/* 站长快捷按钮区（仅站长可见，普通访客的 DOM 里没有这些节点）：卡片底部用一条虚线分隔；整体可换行。 */
 .blog-admin-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--mm-line); }
+/* 文章页修饰符：放在面包屑后，不要卡片式的外边距、内边距与分隔线。 */
 .blog-admin-actions--article { margin: 0 0 16px; padding: 0; border-top: 0; }
+/* 触控尺寸：按钮沿用全站 .mm-btn 外观，这里只把最小高度抬到 44px，方便手机点按（删除不可恢复，更不能误触）。 */
 .blog-admin-actions .mm-btn { min-height: 44px; }
+/* 删除按钮专用红色文字；外框/背景仍继承 .mm-btn，只在提示错误或强调时用红色。 */
 .blog-admin-btn--danger { color: var(--mm-danger) !important; }
+/* 删除请求进行中：半透明 + 等待光标，表示已禁用、防止连点重复发送 DELETE。 */
 .blog-admin-btn:disabled { opacity: .55; cursor: wait; }
+/* 站长操作反馈条：fixed 固定在视口底部居中（left 50% + translateX(-50%)），bottom 叠加 safe-area 避开 iPhone 底部横条；
+ * z-index 1200 高于返回顶部按钮（900）与正文层，确保删除成功/失败提示可见；不透明表面底 + 阴影保证压在正文上也能读清。 */
 .blog-admin-toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 1200; max-width: min(90vw, 420px); padding: 12px 16px; border: 1px solid var(--mm-line-strong); border-radius: var(--mm-radius-sm); background: var(--mm-surface-solid); color: var(--mm-ink); box-shadow: var(--mm-shadow-1); font-size: 14px; line-height: 1.5; }
+/* 错误状态（如 401/403/404/网络失败）：用 --mm-danger 标出边框与文字。 */
 .blog-admin-toast.is-error { border-color: var(--mm-danger); color: var(--mm-danger); }
+/* @media (max-width:520px) 手机断点：站长按钮平分剩余宽度并居中（编辑/改时间/删除一行排开也点得准）；
+ * .blog-toolbar-main 占满整行，让排序按钮与类型/标签筛选在窄屏自然换行。 */
 @media (max-width: 520px) { .blog-admin-actions .mm-btn { flex: 1 1 auto; justify-content: center; } .blog-toolbar-main { width: 100%; } }

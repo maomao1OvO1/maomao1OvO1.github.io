@@ -1,4 +1,47 @@
 <!DOCTYPE html>
+<!-- ============================================================================
+     文件：camera-test/tests/performance.html —— 浏览器性能测试页（毛毛的网站 · 硬件测试目录）
+     ============================================================================
+     【用途与真实口径（以当前代码为准）】点 #startButton「开始完整压力测试」后，startTest() 依次 await：
+       1) detectEnvironment() 刷新测试环境；cpuStress() 在主线程用嵌套数学运算忙循环【约 5 秒】（duration=5000），
+          每秒左右记一段吞吐率（单位是代码自定义的 ops，每 500000 次内层循环记 100000 ops），显示平均/最高/最低/结果；
+       2) gpuStress() 实际是【轻量 WebGL 能力与兼容性检测】：离屏 320×180 画布，优先 WebGL 2 失败回退 WebGL 1，
+          读显卡/厂商字符串与最大纹理等参数，编译一个输出纯色的片元着色器和全屏顶点的着色器，只 drawArrays 20 次，
+          不持续压 GPU、不用 requestAnimationFrame、不调用 gl.finish()，渲染耗时只是 CPU 提交命令的墙钟时间；
+       3) canvasStress() 在离屏 1200×800 画布上【约 3 秒】连续画实心圆（每批 10000 个后让出主线程），显示总耗时与绘制数量；
+       4) fpsTest() 用 requestAnimationFrame 【采样约 5 秒】的帧间隔（毫秒差 delta<250 才计入），显示平均/最低/最高 FPS；
+       5) workerTest() 用 Blob 临时脚本创建 Web Worker 在后台算 12000000 次循环，主线程测启动到回消息的总耗时；
+       6) memoryTest() 读非标准 performance.memory 的三个 JS 堆数值（Chrome 系才有）；storageTest() 真的向
+          localStorage 写入 100 个键（每个 10000 个 x），计写入/读取耗时后逐个删除；
+       7) report(cpu,gpu,canvas,fps,worker) 生成 #report 的 HTML，用网页自定义的 calculateScore() 加总（满分 100）并
+          用 getGrade() 给 S+～D 的称号；Memory 与 Storage 只单独展示，不参与评分。
+     【与页面文案不一致的地方（只记录，本次不改任何文案/代码）】副标题、GPU 说明与 report() 文案写 CPU/GPU 约 10 秒、
+     GPU 持续压力/1920×1080、FPS 30 秒、CPU 10 秒、Canvas 持续 2D 等，和上面实际参数（CPU 5000ms、GPU 轻量 320×180
+     固定纯色 20 次、FPS 5000ms）不符；cpuStress() 结束时把状态写成“WebGL 能力检测完成”也疑似复制粘贴错误。注释按实际
+     代码解释，页面文案保持原样，避免改变行为。report() 开头写“不同项目不能直接合并为一个总分”却又给出 /100 总分，同样保留。
+     【依赖】/site-config.js?v=3（站点配置）、/site-system.css?v=19（主站样式体系）、/site-shell.js?v=17（defer 外壳）。
+            本页没有加载 ../hardware.css：.hardware-back 的定位样式写在页内第一个 style 中。没有独立 JS 文件，逻辑全在
+            唯一的较长内联脚本里。另有第二个 style 是主站黑调 !important 深色覆盖层。
+     【主要 DOM】环境：#cores #dpr #resolution #environmentInfo；CPU：#cpuResult #cpuAverage #cpuBest #cpuWorst
+            #cpuStatus #cpuProgress；GPU：#gpuResult #gpuAverage（WebGL 版本）#gpuMin（最大纹理）#gpuMax（渲染耗时）
+            #gpuStatus #gpuInfo #gpuProgress；Canvas：#canvasResult #canvasTime #canvasCount #canvasState；
+            FPS：#fpsResult #fpsAverage #fpsMin #fpsMax #fpsStatus；Worker：#workerResult #workerTime #workerSupport
+            #workerState；内存：#memoryResult #memoryInfo；存储：#storageResult #storageWrite #storageRead #storageState；
+            报告：#report；按钮：#startButton（onclick=startTest()）与 button.hardware-back。
+     【权限与隐私】不需要摄像头/麦克风/定位等任何授权，不弹权限框，不发网络请求，不上传任何结果，不把测试报告写入服务器。
+            · 点开始后会真实占用 CPU/主线程约 5 秒（批内完全同步，可能卡 UI；每一秒左右的批次间 await sleep(0) 让界面刷新）、
+              Canvas 约 3 秒、GPU 极轻量绘制；笔记本/手机会发热耗电，低端设备可能明显卡顿——这是测试本身的行为。
+            · Worker 脚本由当前页动态拼成 Blob + blob: URL，测试结束/出错会 terminate() 并 revokeObjectURL；没有外部脚本。
+            · Storage 测试会临时写入 localStorage 的 __performance_test_0 到 __performance_test_99 共 100 个键、每值
+              10000 个字符，读完后删除；成功路径会清干净。若中途抛错（如配额不足），catch 只改文案，已写入的键可能残留，
+              需要用站点存储设置清理（现状，只记录不改）。localStorage 被禁用时显示“不可用/浏览器限制”。
+            · memoryTest 只读浏览器公开的 JS 堆数字（不是系统 RAM）；FPS 只统计 rAF 回调间隔；主题只读 localStorage 的
+              theme 键（不兼容 darkMode），若读取失败后续脚本会中断。
+     【修改注意点】这是 camera-test 独立页面，不要同步或替换 hardware-lab/ 的文件；保留所有 ?v=、链接、文案与数值。
+            脚本里有多个模板字符串（GLSL 顶点/片元源码、Worker 源码）：不要把注释插进反引号内部，校验器把整个模板当一个
+             token；要说明请写在上方。内联脚本与内联事件属性的注释里绝不能出现 script 结束标签字面量。文件保持 CRLF。
+            改测试时长/画布尺寸/阈值时要同步检查各卡片初始文案与 report() 的硬编码描述（目前本来就不一致，见上）。
+     ============================================================================ -->
 <html lang="zh-CN">
 
 <head>
@@ -11,6 +54,10 @@ content="width=device-width,initial-scale=1.0">
 
 <title>⚡ 专业性能压力测试</title>
 
+<!-- 区块：本页基础样式（亮色默认值）。从上到下依次是：全局盒模型与居中版式 → .desc/.card 及各测试卡片内部组件
+     （.explain 说明、.result 大字结果、.grid 三列数据格、.item/.label/.value、.status、.progress/.progressBar 进度条、
+     .info 多行信息框）→ 通用按钮及其禁用态 → 页面级深色配色 → 窄屏媒体查询 → 自写的 .hardware-back 返回按钮。
+     页面无横向滚动设计：卡片 width:100%、max-width:760px 居中，窄屏由下方 @media(max-width:450px) 调整网格列数。 -->
 <style>
 
 *{
@@ -30,6 +77,10 @@ h1{
     margin:15px 0 8px;
 }
 
+/* 区块：标题下说明与卡片外壳（.desc / .card / .card h2）。
+   .desc：宽上限 680px 居中的灰色说明段（行高 1.7），告诉访客测试持续约“10 秒”——实际参数与文案不符见文件头说明。
+   .card：测试项目的浅紫白卡片（#FBF9FE、宽 100%、max-width:760px、居中、22px 圆角、20px 内边距、阴影）；
+   .card h2 是卡片标题，下边距 8px。亮色下背景/字色由这里给出，深色在下面的 body.dark-mode 及末尾黑调覆盖层重写。 */
 .desc{
     max-width:680px;
     margin:0 auto 22px;
@@ -51,6 +102,14 @@ h1{
     margin:0 0 8px;
 }
 
+/* 区块：测试卡片内部的结果展示组件（.explain、.result、.grid、.item、.label、.value、.status、.progress、.progressBar、.info）。
+   .explain 是 13px 灰色说明文字；.result 是 30px 加粗的大号结果/等待文案；.grid 是三列等宽网格（repeat(3,1fr)、gap 10px）
+   摆放 .item 小数据格：.item 浅灰 #eee 底、15px 圆角、14px 6px 内边距；.label 13px 灰色小标题；.value 19px 加粗、
+   word-break:break-word 让“ops/s”长数字或文本换行；.status 14px 灰字状态行。
+   .progress 是 10px 高的进度槽（#ddd、10px 圆角、overflow:hidden），其内 .progressBar 宽初始 0%、高 100%、主紫 #6543a4，
+   由脚本在 CPU/GPU 测试中动态改 style.width（GPU 结束直接 100%）。
+   .info 是灰底圆角多行信息框（13px、行高 1.7、white-space:pre-wrap 保留 \n 换行、word-break:break-word），
+   用于显示 User Agent/Platform 与 GPU 详细参数等文本；深色下这些组件颜色在下方统一重写。 */
 .explain{
     color:#777;
     font-size:13px;
@@ -121,6 +180,9 @@ h1{
     word-break:break-word;
 }
 
+/* 区块：通用按钮（开始测试等）与禁用态。宽 90%、max-width:360px、内边距 14px 20px、圆角 15px、浅紫白底紫字、
+   阴影、17px 字；:active 缩到 0.97 作按压反馈；:disabled 设 opacity:.5，用半透明表示测试进行中按钮不可再点
+   （startTest() 开始时 disabled=true 防止重入，结束后恢复 false）。 */
 button{
     width:90%;
     max-width:360px;
@@ -142,6 +204,11 @@ button:disabled{
     opacity:.5;
 }
 
+/* 区块：本页第一层深色配色（body.dark-mode，由脚本读 localStorage 的 theme 键后加类；不跟随系统 prefers-color-scheme）。
+   body 底 #121212、字 #eee；.desc/.explain/.label/.status 灰 #aaa；.card #1e1e1e；.item 与 .info #292929；
+   .progress 槽 #444；普通 button #333 底浅色字；.hardware-back 在深色下仍用浅紫底（rgb(228,219,254)）与紫字（rgb(124,92,191)）。
+   注意文件末尾还有带 !important 的黑调覆盖层，会把 .card/.item/button 等的颜色再统一（.item 最终 #1e1e1e 等），
+   而 .info、.progress、.progressBar、.status、.explain 不在覆盖层名单里，仍按本块与基础样式的值显示。 */
 body.dark-mode{
     background:#121212;
     color:#eee;
@@ -177,6 +244,9 @@ body.dark-mode .hardware-back{
     color:rgb(124,92,191);
 }
 
+/* 区块：唯一的响应式断点 @media(max-width:450px)。宽度不超过 450px（常见窄屏手机）时，把 .grid 从三列
+   （repeat(3,1fr)）改成两列（repeat(2,1fr)）；否则加粗数字/长文本每格过窄会挤成多行。其余尺寸与组件不变，
+   卡片和按钮靠 100%/90% 与 max-width 自适应；body 左右内边距固定 10px，未处理刘海安全区。 */
 @media(max-width:450px){
 
     .grid{
@@ -187,6 +257,10 @@ body.dark-mode .hardware-back{
 
 
 
+/* 区块：本页自写的返回硬件大厅按钮 .hardware-back（本页没有引入 ../hardware.css）。
+   fixed 定位固定在右上角（top/right 各 20px），width:auto + max-width:none 覆盖通用 button 的 90%/360px 宽度限制，
+   padding 12px 18px，z-index:9999 浮在卡片上方；具体背景/字号等继承通用 button 或被下方/共享样式覆盖。
+   链接目标由 HTML 里 button 的 inline onclick 设置 location.href='../index.html'；装共享外壳后按钮会被隐藏。 */
 .hardware-back{
     position:fixed;
     top:20px;
@@ -198,6 +272,9 @@ body.dark-mode .hardware-back{
 }
 
 
+/* 区块：自写返回按钮的深色变体（再次声明 body.dark-mode .hardware-back，覆盖上方同名的第一条规则并补上更深的阴影）。
+   背景/字色恒为浅紫底紫字，与普通深色按钮的 #333 区分；但末尾黑调覆盖层的 !important 最终会把返回按钮统一成
+   #222 底、#bb9cff 字（本块没有 !important，层叠后不生效）。两条同名规则是历史遗留，保留原样。 */
 body.dark-mode .hardware-back{
     background:rgb(228,219,254);
     color:rgb(124,92,191);
@@ -214,6 +291,12 @@ body.dark-mode .hardware-back{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
+/* 区块：主站深色体系的最后一层黑调覆盖（body.dark-mode，全部带 !important）。位于 /site-system.css?v=19 之前加载，
+   用来压过上面第一层深色与共享样式的颜色：深底 #121212、文字 #eeeeee、.card/.desc/.item/button 等统一 #1e1e1e、
+   标题与 .label 紫 #bb9cff、段落 #aaaaaa、返回按钮最终 #222 底 + #bb9cff 字。
+   本块的名单不含 .info / .progress / .progressBar / .status / .explain / .result 等，因此它们的深色观感仍由页面
+   第一层深色决定（改颜色时两层都要看）；首层里的 .hardware-back 浅紫规则会被这里带 !important 的灰色系覆盖。
+   不要随手删 !important 或调整它与后面 /site-system.css?v=19 的先后顺序。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -248,8 +331,11 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：主站返回链接（.mm-back-home，样式来自 /site-system.css?v=19；共享外壳会补全站点导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：页面标题与副标题。副标题说明测试覆盖 CPU、GPU、Canvas、FPS、Worker 与 JavaScript Heap，并写“CPU / GPU 测试持续约 10 秒”。
+     这是静态可见文案；实际 cpuStress() 是 5000ms、gpuStress() 是极轻量的 WebGL 检测，详见文件头与各函数注释（文案未改）。 -->
 <h1>⚡ 专业性能压力测试</h1>
 
 <p class="desc">
@@ -264,6 +350,9 @@ CPU / GPU 测试持续约 10 秒。
 <!-- 环境 -->
 <!-- ========================= -->
 
+<!-- 区块：测试环境卡片（#cores 逻辑处理器、#dpr 设备像素比、#resolution CSS 分辨率、#environmentInfo 多行环境文本）。
+     数据来自 navigator.hardwareConcurrency、window.devicePixelRatio、screen.width/height、navigator.userAgent/platform，
+     由 startTest() 在开始测试时调用 detectEnvironment() 写入；初始都是两个连字符的占位。 -->
 <div class="card">
 
 <h2>📱 测试环境</h2>
@@ -327,6 +416,9 @@ class="info">
 <!-- CPU -->
 <!-- ========================= -->
 
+<!-- 区块：CPU 持续压力卡片（#cpuResult 大号结果、#cpuAverage/#cpuBest/#cpuWorst 平均/最高/最低吞吐、#cpuStatus 状态文案、
+     #cpuProgress 进度条）。全部由 async function cpuStress() 写入：主线程约 5 秒的数学运算忙循环，每秒左右记一次吞吐
+     （自定义 ops/s），进度条宽度随已用时间百分比变化。本卡片说明文字的“约 10 秒”等与实现不同，见文件头说明。 -->
 <div class="card">
 
 <h2>🧠 CPU 持续压力</h2>
@@ -415,6 +507,10 @@ class="progressBar">
 <!-- GPU -->
 <!-- ========================= -->
 
+<!-- 区块：GPU 卡片（#gpuResult、#gpuAverage 显示 WebGL 版本、#gpuMin 显示最大纹理尺寸、#gpuMax 显示渲染耗时、
+     #gpuStatus 状态、#gpuInfo 多行显卡/能力详情、#gpuProgress 进度条）。由 async function gpuStress() 填充：
+     按实际代码是轻量 WebGL 能力/兼容性检测（离屏 320×180、20 次固定纯色绘制），不是持续压力测试/跑分——
+     卡片标题与说明里的“持续压力/1920×1080/约10秒”与实现不一致，仅为原样保留的文案（本次注释不改）。 -->
 <div class="card">
 
 <h2>🎮 GPU 持续压力</h2>
@@ -509,6 +605,9 @@ class="progressBar">
 <!-- Canvas -->
 <!-- ========================= -->
 
+<!-- 区块：Canvas 2D 卡片（#canvasResult 大号耗时、#canvasTime 总耗时、#canvasCount 绘制数量、#canvasState 状态）。
+     由 async function canvasStress() 写入：离屏 1200×800 画布约 3 秒连续 arc+fill 画实心圆（约每 10000 个一批让出主线程），
+     结束后显示实际耗时 ms（通常略大于 3000ms，因至少完整跑完最后一批）与累计绘制数量。 -->
 <div class="card">
 
 <h2>🎨 Canvas 2D</h2>
@@ -580,6 +679,9 @@ class="value">
 <!-- FPS -->
 <!-- ========================= -->
 
+<!-- 区块：浏览器实际 FPS 卡片（#fpsResult 平均大字、#fpsAverage/#fpsMin/#fpsMax、#fpsStatus 状态文案）。
+     由 function fpsTest() 写入：用 requestAnimationFrame 记录约 5 秒内每帧间隔，换算平均/最低/最高瞬时 FPS。
+     说明与状态/报告里写的“30 秒”与实际 5000ms 窗口不符（文案未改）；无有效样本时保持初始占位并 resolve(null)。 -->
 <div class="card">
 
 <h2>🎞️ 浏览器实际 FPS</h2>
@@ -657,6 +759,10 @@ class="status">
 <!-- Worker -->
 <!-- ========================= -->
 
+<!-- 区块：Web Worker 卡片（#workerResult 耗时大字、#workerTime 耗时、#workerSupport 支持/不支持、#workerState 状态）。
+     由 function workerTest() 写入：用 Blob + blob: URL 动态创建内联 Worker，在后台线程执行 12000000 次数学循环并回消息；
+     主线程显示从启动到收到回消息的墙钟耗时（worker 自报的内部耗时没有用于显示）。Blob URL/Worker 结束时清理；
+     不支持时显示“不可用/不支持/失败”。 -->
 <div class="card">
 
 <h2>🧵 Web Worker</h2>
@@ -728,6 +834,9 @@ class="value">
 <!-- Memory -->
 <!-- ========================= -->
 
+<!-- 区块：JavaScript Heap 内存卡片（#memoryResult 使用量大字、#memoryInfo 三行明细）。由 function memoryTest() 在测试
+     最后同步调用：只读 Chromium 系公开的非标准 performance.memory（usedJSHeapSize/totalJSHeapSize/jsHeapSizeLimit）；
+     其他浏览器不提供时显示“不可用”与提示。这里的数值是 JS 堆，不是整个手机/系统的 RAM 使用量。 -->
 <div class="card">
 
 <h2>💾 JavaScript Heap</h2>
@@ -759,6 +868,10 @@ class="status">
 <!-- Storage -->
 <!-- ========================= -->
 
+<!-- 区块：LocalStorage 卡片（#storageResult、#storageWrite 写入耗时、#storageRead 读取耗时、#storageState 状态）。
+     由 function storageTest() 写入：真实向 localStorage 写入 100 个测试键（每个约 10000 个 x 字符）并计时，再逐键读出计时，
+     最后删除这 100 个键；成功显示毫秒耗时与“完成”，被禁用/配额等出错显示“不可用/浏览器限制”（错误发生在写入途中时
+     已写的测试键可能残留，见函数注释）。 -->
 <div class="card">
 
 <h2>💽 LocalStorage</h2>
@@ -828,6 +941,9 @@ class="value">
 <!-- Report -->
 <!-- ========================= -->
 
+<!-- 区块：测试报告卡片 #report。初始是一行“完整测试结束后生成。”；startTest() 最后调用 report(cpu,gpu,canvas,fps,worker)，
+     用 innerHTML 写入拼接的 HTML：各完成项说明、发热/调度提醒、calculateScore 综合得分 /100 与 getGrade 等级称号。
+     Memory 与 Storage 的结果不参与该报告与评分；字符串均为代码内写死的文案和内部数值，不接收用户输入。 -->
 <div class="card">
 
 <h2>📊 测试报告</h2>
@@ -840,6 +956,8 @@ id="report">
 </div>
 
 
+<!-- 区块：主操作按钮 #startButton。inline onclick 调用全局 async 函数 startTest()：按顺序运行环境检测与 CPU、GPU、Canvas、
+     FPS、Worker、内存、存储并生成报告。测试期间 disabled=true（防重复进入、透明度变淡），结束后恢复可点并改文案为“重新…”。 -->
 <button
 id="startButton"
 onclick="startTest()">
@@ -850,18 +968,54 @@ onclick="startTest()">
 
 <br>
 
+<!-- 区块：返回硬件测试大厅按钮（button.hardware-back，样式为页内第一个 style 自写；onclick 用 location.href 跳到
+     ../index.html）。/site-shell.js 装上共享外壳后会隐藏它，导航由外壳接管。 -->
 <button onclick="location.href='../index.html'" class="hardware-back">
 ← 返回硬件大厅
 </button>
 
 
+<!-- 区块：性能测试逻辑（本页唯一的内联脚本）。按顺序包含：主题读取 → 工具函数 text/sleep/average → detectEnvironment →
+     cpuStress → gpuStress → canvasStress → fpsTest → workerTest → memoryTest → storageTest → calculateScore → getGrade →
+     report → startTest（总调度，由 #startButton 的 inline onclick 触发）。脚本末尾只会定义函数，不会自动跑测试，
+     只有用户点击开始按钮才执行；所有结果仅写入当前页 DOM（个别写入 window 全局或 localStorage 测试键，见各函数）。 -->
 <script>
 
 
+/*
+ * 文件级说明：本页唯一的内联脚本，提供浏览器性能/压力演示。无第三方依赖，全部用浏览器原生 API：
+ *   performance.now() —— 单调高精度毫秒时钟，用于所有计时（不受系统改时间影响）；
+ *   requestAnimationFrame（rAF）—— 浏览器下次重绘前回调，用于 FPS 采样；
+ *   Canvas 2D / WebGL（含 shader）—— 离屏画布绘制与轻量 GPU 能力/渲染检测；
+ *   Web Worker + Blob + URL.createObjectURL —— 在后台线程执行一段临时脚本；
+ *   performance.memory（非标准，Chromium 系）—— 只读 JS 堆占用；localStorage —— 读写性能测试与主题偏好只读。
+ * 主要函数与副作用：
+ *   text(id,value)                写某元素的 textContent（几乎所有结果展示都靠它）；
+ *   sleep(ms)                     返回定时 Promise，await 它把控制权交还事件循环，让界面有机会重绘/响应；
+ *   average(arr)                  求平均数，空数组回 0；
+ *   detectEnvironment()           刷新 #cores/#dpr/#resolution/#environmentInfo；
+ *   cpuStress()                  主线程忙算约 5 秒、写入 CPU 卡片并返回 {average,best,worst,totalOperations,totalTime}；
+ *   gpuStress()                  轻量 WebGL 能力/渲染检测（非持续压力），写 GPU 卡片并返回 result 或 null；
+ *   canvasStress()               离屏 Canvas 2D 画圆约 3 秒，写 Canvas 卡片并返回 {time,count} 或 null；
+ *   fpsTest()                    采样约 5 秒 rAF 帧间隔，写 FPS 卡片并返回 {average,min,max} 或 null；
+ *   workerTest()                 内联 Worker 后台计算，写 Worker 卡片并返回总耗时 ms 或 null；
+ *   memoryTest()                 读 performance.memory，写内存卡片并返回 {used,total,limit} 或 null；
+ *   storageTest()                写入/读取/删除 localStorage 测试键，写存储卡片并返回 {write,read} 或 null；
+ *   calculateScore(...) / getGrade(score)  网页自定义的加权评分（满分 100）与等级称号，纯函数；
+ *   report(...)                  把各结果对象拼成 #report 的 innerHTML，包含说明、得分与等级；
+ *   startTest()                  #startButton 的 onclick 入口：顺序 await 各测试，禁用/恢复按钮并生成报告。
+ * 执行时机与全局副作用：加载脚本时只做主题判断（读 localStorage）并定义函数，不自动跑测试；用户点开始后才会真正消耗
+ * CPU/主线程、创建 Worker/Blob URL、写入临时 localStorage 测试键（成功会删除）、改 window.__cpuBenchmarkValue。
+ * 结果不上传、不联网（本脚本没有任何 fetch/XHR）。注意：多个模板字符串（GLSL 源码、Worker 源码）内不要插入注释；
+ * 内联事件属性依赖全局函数名 startTest；本脚本注释里绝不能出现 script 结束标签字面量。文件保持 CRLF。
+ */
 /* =========================
    主题
 ========================= */
 
+// 脚本位于 body 末尾，body 已存在：只读 localStorage 的 theme 键，等于 "dark" 时给 body 加 dark-mode 类，
+// 让本页两个 style 中的 body.dark-mode 规则生效。没有兼容 darkMode 键、不跟随系统偏好、不监听变化；
+// 若浏览器禁用存储，getItem 可能抛异常让后续脚本全部不执行（现状，仅记录）。
 if(
     localStorage.getItem("theme")
     === "dark"
@@ -878,16 +1032,33 @@ if(
    工具
 ========================= */
 
+/*
+ * text —— 把字符串写到指定 id 元素的 textContent（纯文本，不解析 HTML）。
+ * @param {string} id 目标元素的 id（不带 #），页面中必须存在，否则 getElementById 返回 null 会抛 TypeError。
+ * @param {*} value 要显示的内容；非字符串会按 DOM 规则自动转成字符串（本页一般传 string 或 number）。
+ * @returns {undefined} 无返回值。
+ * 副作用：改写该元素的文本内容。本页所有卡片结果/状态几乎都通过它更新；用 textContent 而不是 innerHTML 可以避免把
+ *        结果字符串当 HTML 解析（唯一用 innerHTML 的是 report()，它拼接的是内部写死的标签与数值）。
+ */
 function text(id,value){
 
+    // getElementById(id) 取元素，再把 textContent 设为 value；原有的子元素（若有）会被文字替换（本页这些元素都只放文本）。
     document.getElementById(id)
         .textContent=value;
 
 }
 
 
+/*
+ * sleep —— 返回一个在 ms 毫秒后 fulfilled 的 Promise，用来“暂停”async 流程并把主线程让给浏览器处理绘制/事件。
+ * @param {number} ms 延迟毫秒数；传 0 表示排到后续任务队列，通常足以让浏览器在两段同步计算之间刷新一次界面。
+ * @returns {Promise<void>} 到期时 resolve 为 undefined 的 Promise（setTimeout 调用 resolve 时不传值）。
+ * 副作用：注册一个定时器。不阻塞线程；必须 await 或 .then 才有等待效果。
+ */
 function sleep(ms){
 
+    // new Promise 的 executor 接收 resolve 回调；箭头函数 resolve => setTimeout(resolve, ms) 等价于到期时调用 resolve()。
+    // resolve 本身作为 setTimeout 的回调被调用，不传参数，所以 Promise 以 undefined 兑现。
     return new Promise(
         resolve =>
             setTimeout(
@@ -899,11 +1070,20 @@ function sleep(ms){
 }
 
 
+/*
+ * average —— 求一组数字的算术平均值。
+ * @param {number[]} arr 数值数组（本页传每秒吞吐率数组 secondResults 或 FPS 采样数组 samples）。
+ * @returns {number} 各元素之和 ÷ 元素个数；空数组（没有样本）时返回 0，避免除零得到 NaN。
+ * 纯函数，无副作用。reduce 的第一个参数 (a,b)=>a+b 是累加回调：a 是已累计和（初始 0）、b 是当前元素。
+ * 注意：FPS 场景里这是“每帧瞬时 FPS 的算术平均”，不是总帧数 ÷ 总时长，两者在帧间隔波动时会有差异。
+ */
 function average(arr){
 
+    // 空数组保护：没有数据就返回 0（而不是 reduce 空数组抛 TypeError 或 0/0 得 NaN）。
     if(!arr.length)
         return 0;
 
+    // arr.reduce((累加和, 当前值) => 累加和 + 当前值, 0) / arr.length：先求和再除以个数；不修改原数组。
     return arr.reduce(
         (a,b)=>a+b,
         0
@@ -916,20 +1096,31 @@ function average(arr){
    环境
 ========================= */
 
+/*
+ * detectEnvironment —— 读取当前浏览器/屏幕环境并刷新“测试环境”卡片（文本可以多次调用，startTest 每次开始时刷新）。
+ * 无参数。@returns {undefined} 无返回值。
+ * 副作用：写 #cores（navigator.hardwareConcurrency，浏览器暴露的逻辑处理器核心数；缺失时显示“未提供”）、
+ *        #dpr（window.devicePixelRatio，设备像素比；0/undefined 时回退“未知”）、#resolution（screen.width × screen.height，
+ *        CSS 像素的屏幕尺寸，注意不是物理分辨率）、#environmentInfo（多行文本：User Agent 与 navigator.platform，
+ *        缺失显示“未提供”）。不修改任何状态、不联网、不请求权限。
+ */
 function detectEnvironment(){
 
+    // navigator.hardwareConcurrency：浏览器公开的 CPU 逻辑核心数，可能被隐私设置隐藏或低报，所以可能为 undefined。
     const cores =
         navigator.hardwareConcurrency;
 
 
     text(
         "cores",
+        // 有值就显示数字，否则中文“未提供”（而不是把 undefined 写到页面）。
         cores
         ? cores
         : "未提供"
     );
 
 
+    // devicePixelRatio（DPR）：物理像素 ÷ CSS 像素；用 || 把 0/undefined 等异常值统一回退为“未知”。
     text(
         "dpr",
         window.devicePixelRatio ||
@@ -937,6 +1128,7 @@ function detectEnvironment(){
     );
 
 
+    // 宽 × 高的屏幕 CSS 像素尺寸，用乘号 × 连接；与 DPR 一起可用于估算理论物理像素（本页不换算，直接展示）。
     text(
         "resolution",
         screen.width +
@@ -945,6 +1137,8 @@ function detectEnvironment(){
     );
 
 
+    // 两行环境文本：User Agent（浏览器发给服务器的身份字符串）和 Platform（navigator.platform，已废弃但多数浏览器仍有）。
+    // \n 是真实换行；#environmentInfo 的 CSS 设了 white-space:pre-wrap，所以会按两行显示。该字符串直接来自浏览器，只读展示。
     text(
         "environmentInfo",
 
@@ -967,25 +1161,46 @@ function detectEnvironment(){
    CPU 持续压力测试
 ========================= */
 
+/*
+ * cpuStress —— CPU 持续计算测试：在主线程用嵌套数学运算忙循环约 5 秒，按约每秒一桶统计吞吐率并刷新 CPU 卡片。
+ * 无参数。@returns {Promise<{average:number,best:number,worst:number,totalOperations:number,totalTime:number}>}
+ *   async 函数返回 Promise：average/best/worst 为每秒吞吐（网页自定义 ops/s）；totalOperations 为名义操作总数；
+ *   totalTime 为实际毫秒耗时。没有显式 reject 路径（若 DOM 元素缺失等会抛异常使 Promise 拒绝，startTest 没有 catch）。
+ * 副作用：阻塞主线程——每批 500000 次同步数学运算期间不能重绘或响应输入；每个结算桶后 await sleep(0) 让 UI 刷新一次；
+ *   写 #cpuStatus 多次、#cpuProgress.style.width、#cpuAverage/#cpuBest/#cpuWorst/#cpuResult，并设置
+ *   window.__cpuBenchmarkValue = accumulator。不联网、不写存储、不需要权限。
+ * 口径提醒：ops 是自定义计数（见内层批后说明），不是标准跑分；结果受设备、浏览器 JIT、温度/功耗调度、后台负载影响。
+ * 注意：函数里 duration 是 5000ms，而页面文案/报告写“10 秒”；结束时状态文案写“WebGL 能力检测完成”也疑似复制错误。
+ * 这些都按现状保留、只记录（本次只加注释，不改文案或数值）。
+ */
 async function cpuStress(){
 
+    // duration：忙循环的目标时长，单位毫秒。5000ms 即约 5 秒，不是页面说明中的 10 秒（文案不一致，仅记录）。
     const duration=5000;
 
+    // startTime：用 performance.now()（单调递增的高精度时钟，毫秒）记录开始时刻；后面所有耗时都相对它计算。
     const startTime=
         performance.now();
 
+    // secondResults：每个结算桶的吞吐率数组（自定义 ops/s）；之后 average/best/worst 都由它计算。
     const secondResults=[];
 
+    // totalOperations / operationsThisSecond：名义操作数累计值 / 当前结算桶内的名义操作数；
+    // “名义”是因为每 500000 次内层循环只记 100000 ops（详见内层批后的说明），不是国际标准单位。
     let totalOperations=0;
 
+    // lastSecond：上一结算桶的起点时间戳（初始为开始时间），用于计算本桶实际经过的秒数与每桶约 1 秒的分界。
     let lastSecond=
         startTime;
 
+    // operationsThisSecond：当前桶内累计的名义操作数，每次结算吞吐后清零重新累积。
     let operationsThisSecond=0;
 
+    // accumulator：贯穿所有批次的浮点累加器；每次计算依赖上一次结果，用来防止 JIT 把看似无用的循环优化删掉。
     let accumulator=0;
 
 
+    // 开始前把状态行改成启动提示，让用户知道点击已经生效。
     text(
         "cpuStatus",
         "CPU 高负载测试启动…"
@@ -1009,18 +1224,26 @@ async function cpuStress(){
          * 每批执行大量数学运算。
          */
 
+        // 内层固定 500000 次迭代的同步批处理（for 循环无 await，期间主线程完全被占用）。
+        // 外层 while 才检查耗时：所以计时只在批次之间检查，总时长会略超过 5000ms（跑完最后一批才退出）。
+        // 500000 是批次规模（不是显示的 ops 数，也不是时间）；拆成批次是为了能在批间更新进度、让出 UI。
         for(
             let i=0;
             i<500000;
             i++
         ){
 
+            // x = i + accumulator + 1：让输入依赖上一轮累加结果，形成循环携带依赖（loop-carried dependency），
+            // 引擎无法把整批计算视为常量折叠或提前算出；+1 避免 x 为 0 时的边界。
             const x =
                 i +
                 accumulator +
                 1;
 
 
+            // 核心负载：sqrt（开方）、sin、cos、tan、再嵌套 sin 的浮点超越函数运算，结果累加回 accumulator。
+            // 常数 0.37 与 0.013 是任取的缩放系数，用来打散角度、避免过于简单/重复的取值规律；它们不参与计分。
+            // 这些 Math.xxx 调用就是 CPU 工作的主体：执行次数与耗时共同决定自定义吞吐数值。
             accumulator +=
 
                 Math.sqrt(x) *
@@ -1040,8 +1263,11 @@ async function cpuStress(){
         }
 
 
+        // 计数口径：每完整跑完一批（内层 500000 次迭代）才名义记 100000 ops —— 即 1 op = 5 次内层迭代。
+        // 所以页面的 “ops/s” 是网页自定义的相对单位，不是行业标准 MIPS/FLOPS，只能同页面纵向比较量级。
         totalOperations += 100000;
 
+        // 当前约 1 秒结算桶的名义 ops 也同步加 100000，等桶满结算时除以实际秒数得到吞吐。
         operationsThisSecond += 100000;
 
 
@@ -1049,34 +1275,42 @@ async function cpuStress(){
          * 每秒记录一次吞吐。
          */
 
+        // 每批结束后读一次高精度时钟 now，作为是否结算本桶与更新进度的依据。
         const now=
             performance.now();
 
 
+        // 分桶条件：距上次结算（lastSecond）至少 1000ms（1 秒）就结算。因只在整批结束后才检查，
+        // 实际每个桶的跨度通常略大于 1 秒（一批的耗时叠加），并非严格等间隔的秒表。
         if(
             now-lastSecond>=1000
         ){
 
+            // seconds：本桶实际经过的秒数（毫秒差 ÷ 1000），用实际时长而不是固定 1 来平均，桶稍长时吞吐才不失真。
             const seconds=
                 (now-lastSecond)
                 /1000;
 
 
+            // throughput：本桶名义操作数 ÷ 实际秒数 = 平均每秒吞吐（自定义 ops/s）。
             const throughput=
                 operationsThisSecond
                 /seconds;
 
 
+            // 把本桶吞吐记入数组，供最后求平均、最大、最小；桶的粒度约 1 秒。
             secondResults.push(
                 throughput
             );
 
 
+            // 重置桶内计数，并把桶起点推进到此刻 now；下一桶从 0 重新累计。
             operationsThisSecond=0;
 
             lastSecond=now;
 
 
+            // progress：已耗时占 duration 的百分比；用 Math.min(100, …) 封顶，即使某批跑过头也最多显示 100%。
             const progress=
                 Math.min(
                     100,
@@ -1087,12 +1321,16 @@ async function cpuStress(){
                 );
 
 
+            // 实时更新 CPU 进度条宽度（百分比字符串）；进度条 .progressBar 的基础样式宽 0%，背景主紫。
             document.getElementById(
                 "cpuProgress"
             ).style.width=
                 progress+"%";
 
 
+            // 状态行显示两行：第一行进度百分比（Math.round 取整数），第二行当前桶吞吐。
+            // toLocaleString(undefined,{maximumFractionDigits:0}) 用浏览器默认地区格式把数字四舍五入到 0 位小数
+            // （可能带千位分隔符）；拼接单位 “ ops/s”。\n 在 .status（white-space 默认 normal）里会折叠成空格。
             text(
                 "cpuStatus",
 
@@ -1116,6 +1354,8 @@ async function cpuStress(){
              * 让 UI 有机会更新。
              */
 
+            // 关键让出：await sleep(0) 把主线程交还事件循环，浏览器才能重绘进度条/状态文字并处理输入；
+            // 若不 await，连续同步忙算会卡住渲染约 5 秒，界面看起来像死机。sleep(0) 只排到后续任务，不额外等一秒。
             await sleep(0);
 
         }
@@ -1127,21 +1367,28 @@ async function cpuStress(){
      * 防止编译器把计算完全优化掉。
      */
 
+    // 把最终累加值保存到 window 全局属性：结果在函数外可观察，引擎不能以“最终值没被使用”为由删掉整个循环；
+    // 这是一个全局副作用（同时方便开发者在控制台查看最后一次计算值），不属于正式测试结果。
     window.__cpuBenchmarkValue=
         accumulator;
 
 
+    // totalTime：实际总耗时（毫秒）= 当前单调时钟 − startTime；通常略大于 5000ms（最后一批完整跑完 + await 调度）。
     const totalTime=
         performance.now()
         -startTime;
 
 
+    // avg：各结算桶吞吐的算术平均（secondResults 为空时 average() 回 0）；* 注意这是“每秒吞吐桶的均值”。
     const avg=
         average(
             secondResults
         );
 
 
+    // best / worst：各桶吞吐的最大值与最小值（用展开运算符把数组元素作为 Math.max/Math.min 的参数）。
+    // 现状没有空数组保护：若 secondResults 为空，Math.max() 为 -Infinity、Math.min() 为 Infinity；
+    // 正常 5 秒内至少会结算出桶，所以实际不会遇到。
     const best=
         Math.max(
             ...secondResults
@@ -1154,6 +1401,9 @@ async function cpuStress(){
         );
 
 
+    // 下面四个 text() 依次写：#cpuAverage（平均）、#cpuBest（最高）、#cpuWorst（最低）、#cpuResult（大号结果，用平均值）。
+    // 数值都用 toLocaleString(undefined,{maximumFractionDigits:0}) 取整为带默认地区分组的整数，后接单位 “ ops/s”。
+    // 单位是前面约定的自定义名义 ops（每 100000 ops 对应 500000 次内层迭代），不是硬件标称跑分单位。
     text(
         "cpuAverage",
 
@@ -1209,10 +1459,13 @@ async function cpuStress(){
     text(
         "cpuStatus",
 
+        // 这里是 CPU 测试收尾，却写着“WebGL 能力检测完成”（疑似自 GPU 部分复制留下的错误文案）；
+        // 按“只加注释不改文案”原则原样保留，仅记录。
         "WebGL 能力检测完成"
     );
 
 
+    // 收尾前取进度条元素，若存在（if 防御，元素缺失也不报错）就把宽度强制设到 100%，确保结束显示满格。
         const cpuProgress =
         document.getElementById("cpuProgress");
 
@@ -1220,6 +1473,8 @@ async function cpuStress(){
         cpuProgress.style.width="100%";
     }
 
+    // 把汇总交回 await 调用方 startTest()：average/best/worst（ops/s）、totalOperations（名义总操作数）、
+    // totalTime（实际毫秒耗时）。其中 report/calculateScore 只用到 average。
 return {
         average:avg,
         best,
@@ -1235,6 +1490,18 @@ return {
    GPU 持续压力测试
 ========================= */
 
+/*
+ * gpuStress —— 实际的 WebGL 能力/兼容性检测与一次轻量渲染检查（不是持续 GPU 压力测试或显卡跑分）。
+ * 无参数。@returns {Promise<Object|null>} async 函数：
+ *    · 连 WebGL 上下文都创建不了时：写 GPU 卡片失败文案并返回 null；
+ *    · 否则返回 result 对象：{ webgl: "WebGL 2"|"WebGL 1", renderer, maxTexture, maxCube, maxTextureUnits,
+ *      maxVertexTextureUnits, maxVertexAttribs, renderTime, renderOK }（renderTime 是 20 次 drawArrays 的主线程墙钟毫秒）。
+ * 副作用：创建离屏 canvas 与 WebGL 上下文（页面不插入该画布，不显示任何画面）；写 #gpuResult、#gpuAverage、#gpuMin、
+ *   #gpuMax、#gpuStatus、#gpuProgress.style.width、#gpuInfo 多行文本。不联网、不请求权限。
+ * 口径说明（与页面文案不同，只记录不改）：实际是 320×180 画布、固定纯色片元着色器、20 次 drawArrays 的轻量验证；
+ *   卡片/说明里的“持续压力、1920×1080、约10秒”并不符合实现；没有 rAF 重复渲染、也没有 gl.finish()，renderTime 只测
+ *   CPU 提交绘制命令的耗时，不等于 GPU 真正算完的时间，不能当 GPU 性能跑分。
+ */
 async function gpuStress(){
 
     /*
@@ -1246,14 +1513,17 @@ async function gpuStress(){
      * 不追求跑满 GPU。
      */
 
+    // 新建离屏 canvas：不插入页面（无 appendChild），访客看不到任何画面，仅作为 WebGL 上下文的载体。
     const canvas =
         document.createElement("canvas");
 
 
+    // 绘图缓冲区 320×180（16:9 的小尺寸，开销很小）；只用于极轻量渲染验证，并非页面说明中的 1920×1080。
     canvas.width=320;
     canvas.height=180;
 
 
+    // 汇总结果对象，成功路径在末尾返回给 startTest()（供 report/calculateScore 使用）；renderer 等字段会在下面填充。
     const result={};
 
 
@@ -1263,6 +1533,11 @@ async function gpuStress(){
      * =========================
      */
 
+    // 先尝试 WebGL 2。第二个参数是 WebGLContextAttributes：
+    //   antialias:false —— 关闭多重采样抗锯齿（少做额外像素处理）；
+    //   depth:false / stencil:false —— 不分配深度与模板缓冲（本检测只画平面纯色，不需要它们）；
+    //   alpha:false —— 画布不带 alpha 通道；powerPreference:"high-performance" 是“优先用高性能 GPU”的提示，
+    //   只是建议，浏览器/系统可以不采纳。失败时返回 null（不会抛错）。
     let gl =
         canvas.getContext(
             "webgl2",
@@ -1277,6 +1552,7 @@ async function gpuStress(){
         );
 
 
+    // 先假定得到 WebGL 2；若下面回退成 WebGL 1，会把版本标签改成 "WebGL 1"。
     let webglVersion="WebGL 2";
 
 
@@ -1285,6 +1561,7 @@ async function gpuStress(){
      * 尝试 WebGL 1。
      */
 
+    // 回退路径：用同样的简化属性尝试旧标准 "webgl"（WebGL 1）。老设备/旧浏览器可能只支持 1 而不支持 2。
     if(!gl){
 
         gl =
@@ -1304,6 +1581,8 @@ async function gpuStress(){
     }
 
 
+    // 两次都拿不到上下文（浏览器禁用了 WebGL、没有可用 GPU、远程桌面等）：写三处失败文案并返回 null。
+    // 注意此时 GPU 卡片里的版本/纹理/耗时字段保持初始占位，进度条也不改动（仍是 0%）。
     if(!gl){
 
         text(
@@ -1325,6 +1604,7 @@ async function gpuStress(){
     }
 
 
+    // 记录实际使用的上下文版本到结果对象（"WebGL 2" 或 "WebGL 1"），后面 gpuAverage 卡片与 report 会显示它。
     result.webgl=webglVersion;
 
 
@@ -1334,6 +1614,7 @@ async function gpuStress(){
      * =========================
      */
 
+    // renderer / vendor 的默认文案：读取失败或被隐私策略屏蔽时保持“浏览器未公开”，不显示 undefined/空串。
     let renderer=
         "浏览器未公开";
 
@@ -1342,6 +1623,8 @@ async function gpuStress(){
         "浏览器未公开";
 
 
+    // 尝试读取显卡/驱动信息：优先用 WEBGL_debug_renderer_info 扩展取未脱敏的厂商名与渲染器名；
+    // 没有扩展（或扩展被屏蔽）就退回标准的 gl.VENDOR / gl.RENDERER（常被泛化脱敏）。读取本身只是指纹展示。
     try{
 
         const debug =
@@ -1352,6 +1635,8 @@ async function gpuStress(){
 
         if(debug){
 
+            // 扩展对象上带着两个常量名：UNMASKED_VENDOR_WEBGL（如 "Google Inc. (Intel)"）与
+            // UNMASKED_RENDERER_WEBGL（如 "ANGLE (Intel…)"）；通过 gl.getParameter 读取字符串。
             vendor =
                 gl.getParameter(
                     debug.UNMASKED_VENDOR_WEBGL
@@ -1365,6 +1650,7 @@ async function gpuStress(){
 
         }else{
 
+            // 无扩展时的兜底：标准 gl.VENDOR / gl.RENDERER 参数（可能是 "WebKit" 与 "WebKit WebGL" 之类的泛称）。
             vendor =
                 gl.getParameter(
                     gl.VENDOR
@@ -1378,9 +1664,11 @@ async function gpuStress(){
 
         }
 
+        // 空 catch：任何异常（扩展失效、getParameter 出错等）都静默忽略，保留默认或已经读到的值，不让测试中断。
     }catch{}
 
 
+    // 把渲染器字符串存入结果对象（vendor 只用于后面 gpuInfo 展示，没有放进 result）。
     result.renderer=renderer;
 
 
@@ -1390,6 +1678,10 @@ async function gpuStress(){
      * =========================
      */
 
+    // WebGL 能力上限参数（只读 gl.getParameter 查询，用来展示/评分，不影响渲染负担）：
+    // MAX_TEXTURE_SIZE —— 最大二维纹理边长（像素）；MAX_CUBE_MAP_TEXTURE_SIZE —— 最大立方体贴图边长；
+    // MAX_TEXTURE_IMAGE_UNITS / MAX_VERTEX_TEXTURE_IMAGE_UNITS —— 片段/顶点着色器可用的纹理采样单元数量；
+    // MAX_VERTEX_ATTRIBS —— 顶点属性槽位上限；MAX_VIEWPORT_DIMS —— 支持的最大视口宽高（这里返回类数组 [宽, 高]）。
     const maxTexture =
         gl.getParameter(
             gl.MAX_TEXTURE_SIZE
@@ -1440,12 +1732,15 @@ async function gpuStress(){
         maxVertexAttribs;
 
 
+    // maxViewport 没有存进 result，只在下面 gpuInfo 文字里用 maxViewport[0] × maxViewport[1] 显示。
     /*
      * =========================
      * 实际轻量渲染
      * =========================
      */
 
+    // 顶点着色器源码（模板字符串）：只有一个 vec2 属性 position，直接把它作为裁剪空间坐标 (position.x, position.y, 0.0, 1.0)
+    // 输出给 gl_Position；传入的 6 个顶点组成覆盖整个视口的两个三角形。注意：这是模板字符串，不要在其内部插注释。
     const vertexSource=`
 
         attribute vec2 position;
@@ -1464,6 +1759,8 @@ async function gpuStress(){
     `;
 
 
+    // 片元着色器源码（模板字符串）：mediump float 中等精度，每个片元固定输出 RGBA(0.45, 0.25, 0.85, 1.0) 的紫色；
+    // 没有纹理采样、循环、光照或复杂数学，所以是“极轻量渲染检测”，不构成 GPU 负载测试。不要在这个模板字符串内插注释。
     const fragmentSource=`
 
         precision mediump float;
@@ -1483,12 +1780,22 @@ async function gpuStress(){
     `;
 
 
+    /*
+     * compile —— 创建并编译一个 WebGL 着色器，返回着色器对象或 null。
+     * @param {number} type 着色器类型：gl.VERTEX_SHADER（顶点）或 gl.FRAGMENT_SHADER（片元）。
+     * @param {string} source 着色器源码字符串（上面两个模板字符串）。
+     * @returns {WebGLShader|null} 编译成功（COMPILE_STATUS 为真）返回着色器对象；失败返回 null，由外层把渲染判为异常。
+     * 副作用：在 gl 上创建着色器、绑定源码并同步编译（只在创建两个着色器时调用）；编译失败的对象没有显式 deleteShader
+     * （只创建两个、开销很小）。依赖外层 gpuStress 闭包里的 gl 上下文，不再单独接收 gl 参数。
+     */
     function compile(type,source){
 
+        // 按类型创建一个空的着色器对象。
         const shader =
             gl.createShader(type);
 
 
+        // 把源码字符串交给该着色器，然后编译成 GPU 可用的程序段（compileShader 是同步的）。
         gl.shaderSource(
             shader,
             source
@@ -1500,6 +1807,8 @@ async function gpuStress(){
         );
 
 
+        // 查询编译状态：COMPILE_STATUS 为 false 表示源码有错/驱动不支持，返回 null 让上层跳过渲染。
+        // 这里不读取 INFO_LOG_LENGTH/日志，也不调用 deleteShader（简化处理；失败原因只体现为“WebGL 异常”）。
         if(
             !gl.getShaderParameter(
                 shader,
@@ -1511,10 +1820,12 @@ async function gpuStress(){
         }
 
 
+        // 编译成功：返回着色器对象，外层用作「顶点/片元都编译成功」的条件。
         return shader;
     }
 
 
+    // 分别编译顶点着色器与片元着色器；任一返回 null（编译失败），下面的 if(vs && fs) 就不会进入渲染。
     const vs =
         compile(
             gl.VERTEX_SHADER,
@@ -1529,13 +1840,17 @@ async function gpuStress(){
         );
 
 
+    // renderOK：是否渲染正常（后面以 gl.getError() 为 NO_ERROR 判定）；renderTime：20 次 drawArrays 的墙钟毫秒。
+    // 先给默认值 false / 0：任何一步没跑成（着色器失败、链接失败、上下文丢失），最后都输出“WebGL 异常”。
     let renderOK=false;
 
     let renderTime=0;
 
 
+    // 只有两个着色器都编译成功才链接程序、绘制；否则跳过整个渲染块。
     if(vs && fs){
 
+        // 创建程序对象并挂上顶点/片元着色器；gl.linkProgram 把它们链接成可执行的 GPU 管线程序（同步）。
         const program =
             gl.createProgram();
 
@@ -1557,6 +1872,7 @@ async function gpuStress(){
         );
 
 
+        // 检查链接状态：链接成功才能 useProgram 并设置缓冲/绘制；失败就跳过，renderOK 保持 false。
         if(
             gl.getProgramParameter(
                 program,
@@ -1564,9 +1880,11 @@ async function gpuStress(){
             )
         ){
 
+            // 启用这个着色器程序，后面 drawArrays 的顶点处理与固定紫色输出都由它决定。
             gl.useProgram(program);
 
 
+            // 创建顶点缓冲对象（VBO）并绑定到 ARRAY_BUFFER 目标，为下面的顶点坐标上传做准备。
             const buffer =
                 gl.createBuffer();
 
@@ -1577,6 +1895,10 @@ async function gpuStress(){
             );
 
 
+            // 上传 6 个顶点 × 每点 2 个 float（x, y）共 12 个浮点：
+            //   三角形 1：(-1,-1) (1,-1) (-1,1)；三角形 2：(-1,1) (1,-1) (1,1)。
+            // 它们铺满裁剪空间 [-1,1]² 的两个直角三角形，组成一个全屏四边形（正对摄像机，无透视变化）。
+            // STATIC_DRAW 表示数据只上传一次、不会被频繁修改，让 GPU 按静态方式存储。
             gl.bufferData(
 
                 gl.ARRAY_BUFFER,
@@ -1597,6 +1919,7 @@ async function gpuStress(){
             );
 
 
+            // 取顶点着色器里属性 "position" 的位置下标（attribute location），供下面的启用与指针设置使用。
             const position =
                 gl.getAttribLocation(
                     program,
@@ -1604,6 +1927,8 @@ async function gpuStress(){
                 );
 
 
+            // 启用该属性数组，并告诉 WebGL 从 ARRAY_BUFFER 里按：每顶点 2 个 float、类型 FLOAT、不归一化、
+            // 步长 0（顶点紧密排列：每点 8 字节）、偏移 0 读取数据。与 Float32Array 里 x,y 成对一致。
             gl.enableVertexAttribArray(
                 position
             );
@@ -1623,10 +1948,13 @@ async function gpuStress(){
              * 只做很短的实际渲染。
              */
 
+            // 计时开始：performance.now() 是主线程墙钟，只量下面 20 次 drawArrays 调用本身。
             const start =
                 performance.now();
 
 
+            // 固定 20 次：每次用 TRIANGLES 模式从第 0 个顶点开始绘制 6 个顶点（两个三角形），输出一整屏纯紫色。
+            // 这是极短的一次性绘制验证，没有 requestAnimationFrame 循环、没有逐帧重绘、没有重负载；20 是写死的轻量次数。
             for(
                 let i=0;
                 i<20;
@@ -1642,19 +1970,24 @@ async function gpuStress(){
             }
 
 
+            // renderTime：20 次绘制调用在主线程上花掉的毫秒数（墙钟）。WebGL 是异步管线，没有调用 gl.finish()，
+            // 所以这个数主要是 JS 提交命令与驱动入队的时间，不包含 GPU 真正完成片元运算的完整时间，不能当显卡跑分。
             renderTime =
                 performance.now()
                 -start;
 
 
+            // 读一次 gl.getError()：NO_ERROR 表示前面的 WebGL 调用没有产生错误（该函数会清空错误标志）。
             const error =
                 gl.getError();
 
 
+            // 仅当错误码为 NO_ERROR 时才把渲染记为正常；上下文丢失、参数错误等都会让它为 false。
             renderOK =
                 error === gl.NO_ERROR;
 
 
+            // 把轻量渲染的耗时（毫秒）与正常标志存入 result，后面用于 gpuMax、gpuInfo 与 report 评分。
             result.renderTime=
                 renderTime;
 
@@ -1672,20 +2005,24 @@ async function gpuStress(){
      * =========================
      */
 
+    // 输出阶段：把渲染是否正常、WebGL 版本、最大纹理上限、渲染耗时写到大字与数据格，并把进度条拉满。
     text(
         "gpuResult",
+        // 三元选择普通文本结果：无错误显示“WebGL 正常”，否则显示“WebGL 异常”；.result 只负责加粗大字样式，不随结果变色。
         renderOK
         ? "WebGL 正常"
         : "WebGL 异常"
     );
 
 
+    // #gpuAverage 虽然 id 里带 Average，实际显示的是 WebGL 版本字符串（"WebGL 2"/"WebGL 1"），对应卡片标签“WebGL版本”。
     text(
         "gpuAverage",
         webglVersion
     );
 
 
+    // #gpuMin 实际显示最大纹理尺寸（不是最小值）：有效数字用 toLocaleString() 加千位分隔后拼上 “ px”；缺失则显示占位。
     text(
         "gpuMin",
         maxTexture
@@ -1694,17 +2031,20 @@ async function gpuStress(){
     );
 
 
+    // #gpuMax 实际显示上面测得的渲染耗时（毫秒），toFixed(2) 保留两位小数，后接 “ ms”。
     text(
         "gpuMax",
         renderTime.toFixed(2)+" ms"
     );
 
 
+    // 无错误路径走到这里就把 GPU 进度条宽度设为 100%（没有像 CPU 那样先判空，页面元素实际存在）。
     document.getElementById(
         "gpuProgress"
     ).style.width="100%";
 
 
+    // 状态行：渲染正常写“✅ GPU / WebGL 能力检测完成”（注意是能力检测，与文件头说明一致），失败写“⚠️ WebGL 实际渲染检测异常”。
     text(
         "gpuStatus",
         renderOK
@@ -1713,6 +2053,11 @@ async function gpuStress(){
     );
 
 
+    // gpuInfo：多行详细信息（#gpuInfo 的 .info 设了 white-space:pre-wrap，\n 与空行会按原样显示），依次为：
+    // GPU Renderer、GPU Vendor（可能被脱敏）、WebGL 版本、最大纹理尺寸、最大立方纹理尺寸、纹理采样单元、顶点纹理单元、
+    // 最大顶点属性、最大视口（用 maxViewport[0] × maxViewport[1]）、轻量实际渲染耗时（两位小数 ms）与正常/异常状态；
+    // 最后接代码里写死的提醒：“本项目用于检测浏览器 WebGL 能力与兼容性，不是 GPU 跑分。不会持续占满 GPU。”
+    // 这些文本由内部模板/数值拼接，不含用户输入。
     text(
         "gpuInfo",
 
@@ -1784,6 +2129,9 @@ async function gpuStress(){
     );
 
 
+    // 再次把 renderTime 写入 result（与渲染成功后那次赋值重复，属冗余但无害），并返回整个结果对象给 startTest()。
+    // result 中包含 webgl、renderer、maxTexture、maxCube、maxTextureUnits、maxVertexTextureUnits、maxVertexAttribs、
+    // renderTime、renderOK；vendor、maxViewport 只在 gpuInfo 文本里展示，未随 result 返回。
     result.renderTime=renderTime;
     return result;
 }
@@ -1793,25 +2141,37 @@ async function gpuStress(){
    Canvas 2D
 ========================= */
 
+/*
+ * canvasStress —— 在离屏 Canvas 2D 上持续绘制大量实心圆约 3 秒，统计总耗时与绘制个数。
+ * 无参数。@returns {Promise<{time:number,count:number}|null>} async 函数：
+ *    · 取不到 2D 上下文时写 #canvasResult “不可用”并返回 null（其他字段保持占位）；
+ *    · 正常结束返回 { time: 实际耗时毫秒, count: 绘制的圆个数 }。
+ * 副作用：主线程内每批同步画 10000 个圆（期间阻塞），每批后 await sleep(0) 让出；写 #canvasResult、#canvasTime、
+ *   #canvasCount、#canvasState。画布由 createElement 创建、不插入页面（不可见）；不联网、不写存储、不需权限。
+ */
 async function canvasStress(){
 
+    // 创建离屏画布：只存在于内存中（没有 append 到 DOM），用来隔离测试 2D 绘制管线，不显示也不干扰页面布局。
     const canvas=
         document.createElement(
             "canvas"
         );
 
 
+    // 绘图缓冲区 1200×800 像素（不随页面 CSS 缩放，离屏）；下面的坐标公式按这两个尺寸取模，让圆分布在整个缓冲区。
     canvas.width=1200;
 
     canvas.height=800;
 
 
+    // 取得 2D 绘图上下文：浏览器禁用 Canvas、内存不足等情况下可能返回 null，下面会单独兜底。
     const ctx=
         canvas.getContext(
             "2d"
         );
 
 
+    // 没有 2D 上下文：只把 #canvasResult 写成“不可用”并返回 null（canvasTime/Count/State 保持初始占位，进度/状态不变）。
     if(!ctx){
 
         text(
@@ -1824,10 +2184,12 @@ async function canvasStress(){
     }
 
 
+    // start：用单调高精度时钟记录本轮开始时刻（毫秒）；外层 while 用它判断约 3 秒窗口，结束后也用它算总耗时。
     const start=
         performance.now();
 
 
+    // count：已绘制（调用 arc+fill）的圆总数，跨所有批次累加；最后显示到 #canvasCount（toLocaleString 加千位分组）并返回。
     let count=0;
 
 
@@ -1835,28 +2197,39 @@ async function canvasStress(){
      * 约 3 秒持续 Canvas 工作。
      */
 
+    // 外层按时间循环：performance.now() - start 小于 3000（毫秒）就继续下一批；只在一整批 10000 个画完后才检查时间，
+    // 所以实际 time 会略大于 3000ms（跑完最后一批 + await 让出）。循环期间没有插入可见画布、不使用 requestAnimationFrame。
     while(
         performance.now()
         -start
         <3000
     ){
 
+        // 每批固定画 10000 个圆（同步循环，期间主线程被占用）；i 是本批内的序号，count 是跨批累计总数。
         for(
             let i=0;
             i<10000;
             i++
         ){
 
+            // x、y 是该批第 i 个圆的圆心坐标：用 (i*37 + count) % 1200 与 (i*71 + count) % 800 把位置分散到整个画布，
+            // 37 与 71 是任取的步进乘数（与宽高相对较互素，序列不易重复重合），count 让每一批的起点随之偏移；
+            // 取模保证 x 始终在 [0,1199]、y 在 [0,799] 内，不会画到缓冲区外。
             const x=
                 (i*37+count)%1200;
 
             const y=
                 (i*71+count)%800;
 
+            // 半径 size 取 2 + (i % 15)：i 对 15 取余得 0～14，所以半径在 2～16 像素之间循环变化，产生不同大小的圆。
+            // 这两个数（15、基值 2）只是为了让绘制有变化，与性能数值无直接对应关系。
             const size=
                 2+(i%15);
 
 
+            // 每个圆都先 beginPath() 开始新路径，避免与前一个圆的弧连成一条子路径；
+            // arc(x, y, 半径 size, 起始角 0, 结束角 Math.PI*2) 画出完整圆周（2π = 360°）。
+            // 随后 fill() 按当前填充色填充：本函数从未设置 fillStyle，所以用 Canvas 默认的黑色不透明。
             ctx.beginPath();
 
 
@@ -1872,21 +2245,28 @@ async function canvasStress(){
             ctx.fill();
 
 
+            // 每画完一个圆就把累计绘制个数加 1（无论视觉上是否与别的圆重叠，都算一次绘制）。
             count++;
 
         }
 
 
+        // 每画完一批 10000 个圆就让出一次事件循环（sleep(0) 仅排到后续任务，不额外等很久），
+        // 让浏览器有机会重绘/响应输入；若不 await，整个约 3 秒的同步循环会卡死界面。然后外层 while 再判断时间。
         await sleep(0);
 
     }
 
 
+    // time：本轮实际总耗时（毫秒）= 结束时的单调时钟 − start；因整批检查与 await 延迟，通常略大于 3000。
     const time=
         performance.now()
         -start;
 
 
+    // 把结果写入 Canvas 卡片四项：#canvasResult 大号耗时（保留 1 位小数 + " ms"）、#canvasTime 总耗时（同格式）、
+    // #canvasCount 用 toLocaleString() 按浏览器默认地区分组显示累计绘制数量（无单位）、#canvasState 写“完成”。
+    // 注意是“实际耗时”不是固定的 3000ms，也不要把它与绘制数量直接换算成 FPS（这不是逐帧渲染）。
     text(
         "canvasResult",
         time.toFixed(1) +
@@ -1913,6 +2293,7 @@ async function canvasStress(){
     );
 
 
+    // 返回耗时与绘制总数给 startTest()，其中 report/calculateScore 只用 canvas.time（各阈值按毫秒判断）。
     return {
         time,
         count
@@ -1925,13 +2306,28 @@ async function canvasStress(){
    FPS
 ========================= */
 
+/*
+ * fpsTest —— 用 requestAnimationFrame 采样约 5 秒的帧间时间，换算并显示瞬时 FPS 的平均/最低/最高。
+ * 无参数。@returns {Promise<{average:number,min:number,max:number}|null>} 手动构造的 Promise：
+ *    · 采样窗口结束后若没有一条有效样本（如页签一直在后台或每帧间隔都 ≥250ms）就 resolve(null)，卡片保持初始占位；
+ *    · 否则写 FPS 卡片并 resolve 统计对象。
+ * 副作用：注册 rAF 循环读取浏览器重绘节奏（不耗 GPU/不画东西）；结束时写 #fpsResult、#fpsAverage、#fpsMin、#fpsMax、
+ *    #fpsStatus。无需权限、不联网。
+ * 口径/差异：实际采样窗口是 5000ms（5 秒），页面状态与 report 文案却写“30 秒”（仅记录，不改）。FPS 是浏览器交付
+ *    rAF 回调的频率，不等于物理屏幕刷新率；后台/省电会暂停或降低 rAF。
+ */
 function fpsTest(){
 
+    // 手工构造 Promise：整个采样过程是异步的 rAF 回调，用 resolve 把最终统计（或 null）交回 await fpsTest() 的调用方。
+    // 这里没有 reject 路径：没有有效样本时 resolve(null)。
     return new Promise(
         resolve => {
 
+            // samples：保存每一帧的“瞬时 FPS”（1000 / 帧间隔毫秒），只收录间隔 >0 且 <250ms 的有效样本。
             const samples=[];
 
+            // last：上一帧的时间戳（毫秒），初始取启动时的 performance.now()，之后由每帧更新；
+            // start：采样窗口起点，等于初始 last（同一次时钟读数）。rAF 回调的 now 与 performance.now() 同一时间原点。
             let last=
                 performance.now();
 
@@ -1939,17 +2335,29 @@ function fpsTest(){
                 last;
 
 
+            /*
+             * frame —— requestAnimationFrame 的逐帧回调。
+             * @param {number} now 浏览器提供的该帧时间戳（DOMHighResTimeStamp，毫秒），与 performance.now() 同一时间原点。
+             * @returns {undefined} 无返回值；采样窗口未满就预约下一帧，满了调用 finish()。
+             * 副作用：把有效帧间隔换算成瞬时 FPS 推入闭包 samples；更新 last；预约 requestAnimationFrame(frame)。
+             * 闭包捕获 samples、start、last 与 finish。
+             */
             function frame(now){
 
+                // 当前帧与上一帧的间隔（毫秒）。第一帧的 now 与初始 last 相近，得到首段实际等待时间。
                 const delta=
                     now-last;
 
 
+                // 样本过滤：只接受 delta > 0（排除 0/负的异常时间戳）且 delta < 250ms 的帧。
+                // 250ms 对应约 4 FPS：超过这个间隔通常不是正常帧率，而是标签页被切到后台、系统卡顿或暂停后的恢复；
+                // 丢弃这些极端间隔可避免一次掉帧把“最低 FPS”和平均值拉得很低。250 是经验阈值，不是规范值。
                 if(
                     delta>0 &&
                     delta<250
                 ){
 
+                    // 瞬时 FPS = 1000 毫秒 ÷ 该帧间隔毫秒；例如 16.7ms 约 60 FPS。推入 samples 供后面求统计。
                     samples.push(
                         1000/delta
                     );
@@ -1957,19 +2365,24 @@ function fpsTest(){
                 }
 
 
+                // 无论本帧是否被计为样本都要更新 last 为 now，否则下一帧的 delta 会把被丢弃的间隔累计进去，导致连续误判。
                 last=now;
 
 
+                // 窗口判断：从 start 起不满 5000ms（约 5 秒）就预约下一帧继续采样；否则调用 finish() 结算。
+                // rAF 在后台会被暂停，now 不再推进，因此切到后台时这个 Promise 可能拖到回前台才完成。
                 if(
                     now-start<5000
                 ){
 
+                    // 预约下一帧：浏览器在下一次重绘前再次调用 frame（传入新的时间戳）。这是唯一的自续机制。
                     requestAnimationFrame(
                         frame
                     );
 
                 }else{
 
+                    // 已到/超过 5000ms 窗口：停止预约，进入结算函数。
                     finish();
 
                 }
@@ -1977,8 +2390,16 @@ function fpsTest(){
             }
 
 
+            /*
+             * finish —— 结束采样并结算：把 FPS 统计写入卡片并通过 resolve 兑现外层 Promise。
+             * 无参数。@returns {undefined} 无返回值。
+             * 副作用：无有效样本时 resolve(null) 并提前返回（不改 DOM）；否则计算平均/最低/最高并写 #fpsResult、#fpsAverage、
+             *   #fpsMin、#fpsMax、#fpsStatus，resolve({average,min,max})。只在窗口结束帧调用一次。
+             */
             function finish(){
 
+                // 没有任何有效样本（典型是全程后台、或每帧间隔都 ≥250ms 被过滤）：resolve(null) 并提前结束，
+                // 不改卡片，保留初始的“等待测试/--/测试 30 秒”；report/calculateScore 会把 null 当作未完成、不加分。
                 if(!samples.length){
 
                     resolve(null);
@@ -1987,6 +2408,7 @@ function fpsTest(){
                 }
 
 
+                // 三种统计量：avg 是各帧瞬时 FPS 的算术平均（注意不是总帧数 ÷ 总时长）；min/max 取样本的最小/最大值。
                 const avg=
                     average(samples);
 
@@ -2010,6 +2432,9 @@ function fpsTest(){
                 );
 
 
+                // 写 FPS 卡片：#fpsResult 显示平均 FPS（一行大字，保留 1 位小数 + " FPS"）；
+                // #fpsAverage、#fpsMin、#fpsMax 分别写平均、最小、最大（均保留 1 位小数、不带单位）；
+                // #fpsStatus 写“30 秒实际帧率测试完成”——实际只测了 5000ms（5 秒），这是过时/错误的硬编码文案，保留只记录。
                 text(
                     "fpsAverage",
                     avg.toFixed(1)
@@ -2043,6 +2468,7 @@ function fpsTest(){
             }
 
 
+            // 预约第一帧开始循环；frame 之后会自续直到满 5000ms 调用 finish。
             requestAnimationFrame(
                 frame
             );
@@ -2057,11 +2483,23 @@ function fpsTest(){
    Worker
 ========================= */
 
+/*
+ * workerTest —— 用 Blob + blob: URL 动态创建一个内联 Web Worker，让后台线程做 12000000 次数学循环并回传结果，主线程测总耗时。
+ * 无参数。@returns {Promise<number|null>} 手工构造的 Promise：成功收到 worker 回复时 resolve(total)（主线程墙钟毫秒）；
+ *    浏览器不支持 Worker、worker 执行出错时写失败文案并 resolve(null)；若 worker 永远不回复（例如被策略挂起）则没有超时、Promise 一直 pending。
+ * 副作用：不支持时写 #workerResult/#workerSupport/#workerState；支持时先写 #workerSupport “支持”，运行期间不更新状态（无进度条）；
+ *    回复后写 #workerResult、#workerTime（total.toFixed(1)+" ms"）与 #workerState “完成”或“失败/执行错误”；
+ *    terminate() 结束后台线程并 revokeObjectURL 释放 blob: URL；没有外部网络请求（临时脚本来自内存 Blob）。
+ *    不请求权限、不写 localStorage。
+ */
 function workerTest(){
 
+    // 手工构造 Promise：下面 worker 的 onmessage / onerror 是异步事件回调，由它们调用 resolve 把总耗时或 null 交回 await workerTest()。
     return new Promise(
         resolve => {
 
+            // 能力检测：window.Worker（Web Worker 构造器）不存在时，写结果“不可用”、支持“不支持”、状态“失败”，
+            // 然后 resolve(null) 并立即返回；startTest 会继续后续项目，report/calculateScore 对 null 不计分。
             if(!window.Worker){
 
                 text(
@@ -2086,12 +2524,20 @@ function workerTest(){
             }
 
 
+            // 走到这里表示浏览器提供 Worker：先把 #workerSupport 写为“支持”；#workerResult/#workerState 保持初始值，
+            // 直到 worker 首次回复（成功或出错）才更新（测试本身很短，没有中间进度显示）。
             text(
                 "workerSupport",
                 "支持"
             );
 
 
+            // 下面是交给后台线程执行的脚本源码（模板字符串——注意不要在反引号内部插注释）：
+            // 它的 self.onmessage 回调（由主线程 postMessage("start") 触发，不读取消息参数）先记 start = performance.now()，
+            // 令 x = 0，循环 i = 1…12000000：x += Math.sqrt(i) * Math.sin(i) * Math.cos(i * 0.37)；
+            // 这是让后台线程忙算的负载（与主线程 CPU 测试不同的组合：平方根 × sin × cos，无 tan、无嵌套 sin，循环次数固定）。
+            // 循环后 self.postMessage({ time: performance.now() - start, value: x }) 把 worker 内部计时与结果 x 发回主线程；
+            // value 让累加结果可观察、避免计算被优化掉。主线程收到后没有使用 e.data（显示的是主线程自己量的总耗时）。
             const code=`
 
                 self.onmessage=function(){
@@ -2133,6 +2579,8 @@ function workerTest(){
             `;
 
 
+            // 把脚本源码字符串包成 Blob（二进制大对象）：type 为 application/javascript 告诉浏览器这是 JS 源码；
+            // 整个 Blob 只存在内存里，不写入磁盘、不发网络请求。
             const blob=
                 new Blob(
                     [code],
@@ -2143,23 +2591,31 @@ function workerTest(){
                 );
 
 
+            // 为 Blob 生成一个临时 blob: URL，供 Worker 构造器加载；使用完必须 URL.revokeObjectURL(url) 释放，否则会占内存。
             const url=
                 URL.createObjectURL(
                     blob
                 );
 
 
+            // 新建 Web Worker：浏览器开一个独立后台线程加载该 blob URL 的脚本（构造是同步的）。
+            // 若被 CSP 禁止/URL 无效等会抛异常，本函数没有 try/catch 包裹构造函数（现状，仅记录）。
             const worker=
                 new Worker(url);
 
 
+            // 主线程的计时起点（毫秒）：记录在 postMessage 之前，总耗时包含创建后的启动/加载、后台计算与回消息的墙钟时间。
             const start=
                 performance.now();
 
 
+            // worker.onmessage：worker 调用 self.postMessage 后主线程收到消息时触发。参数 e 是 MessageEvent，
+            // 其 e.data 是 {time, value}，但这里没有使用——显示的 total 是主线程自己从 start 量出的墙钟耗时，
+            // 不是 worker 自报的纯计算 time（后者不含启动开销）。回调内写结果、终止线程、释放 URL，再 resolve。
             worker.onmessage=
                 function(e){
 
+                    // total：从 postMessage 前到收到回复之间的主线程墙钟毫秒数；既包含后台计算，也包含线程启动/消息传递开销。
                     const total=
                         performance.now()
                         -start;
@@ -2172,6 +2628,8 @@ function workerTest(){
                     );
 
 
+                    // 把同一个总耗时格式化到 #workerResult（大号结果）与 #workerTime（数据格），toFixed(1) 保留 1 位小数 + " ms"；
+                    // #workerState 写“完成”；之后必须清理资源，否则 Worker 线程/Blob URL 会一直占用。
                     text(
                         "workerTime",
                         total.toFixed(1)+
@@ -2187,6 +2645,7 @@ function workerTest(){
 
                     worker.terminate();
 
+                    // 释放临时 blob URL（测试已完成，不再需要）；然后 resolve(total) 把数字交回 await workerTest()。
                     URL.revokeObjectURL(
                         url
                     );
@@ -2197,6 +2656,9 @@ function workerTest(){
                 };
 
 
+            // worker.onerror：worker 脚本加载失败或执行出错时触发（这里未接收事件参数、未读取错误消息）。
+            // 写 #workerResult “失败”、#workerState “执行错误”；同样终止 worker 并释放 blob URL，
+            // 最后 resolve(null) 让串行流程继续（不 reject、不向外抛出错误）。
             worker.onerror=
                 function(){
 
@@ -2224,6 +2686,8 @@ function workerTest(){
                 };
 
 
+            // 发送启动消息给 worker：实参 "start" 只是触发信号，模板源码里的 self.onmessage 未使用它；
+            // 收到消息后计算开始，完成后通过 onmessage 把结果发回来。到此本函数同步部分结束，返回 pending 的 Promise。
             worker.postMessage(
                 "start"
             );
@@ -2238,8 +2702,19 @@ function workerTest(){
    Memory
 ========================= */
 
+/*
+ * memoryTest —— 读取 Chromium 系公开的非标准 performance.memory（JS 堆统计）并显示使用量、已分配量与上限。
+ * 无参数。@returns {{used:number,total:number,limit:number}|null} 不支持 performance.memory 时写“不可用”及说明并返回 null；
+ *    否则返回三个以 MiB（字节 ÷ 1024 ÷ 1024）为单位的数值。
+ * 副作用：只读 performance.memory 并写 #memoryResult（使用量一位小数 + " MB"）、#memoryInfo（使用/已分配/上限三行 + 提醒）。
+ *    不触发 GC、不分配测试对象、不上传。口径：这是当前页面的 JS 引擎堆（已用/已向系统申请/可达上限），不是整机 RAM
+ *    使用量，也不含图片解码、GPU、DOM 原生内存等；值可能被浏览器按隐私/安全原因量化或舍入（Chrome 有精度下限）。
+ *    非标准接口只在基于 Chromium 的浏览器存在，Safari/Firefox 会走不支持分支。
+ */
 function memoryTest(){
 
+    // 能力检测：performance.memory 不是标准接口（只有 Chromium 系提供），不存在时写结果“不可用”和说明文字，
+    // 返回 null；这张卡片不参与 report()/计算总分。
     if(
         !performance.memory
     ){
@@ -2261,6 +2736,9 @@ function memoryTest(){
     }
 
 
+    // 三个字段单位都是字节，连续 /1024 两次得到 MiB（页面单位写 “MB”，实际按 1024 二进制换算）：
+    // used = 当前 JS 堆已使用字节数；total = 当前已分配给 JS 堆的总字节数；limit = JS 堆可增长到的上限（估算）。
+    // 这些只是本页 JS 引擎的堆内存，不是设备 RAM 总用量，也不包含 DOM、图像、GPU 等浏览器其它内存。
     const used=
         performance.memory
         .usedJSHeapSize
@@ -2289,6 +2767,9 @@ function memoryTest(){
     );
 
 
+    // #memoryResult 显示当前已用堆大小（保留 1 位小数 + " MB"）；
+    // #memoryInfo 显示三行明细：当前使用（1 位小数）、已分配（1 位小数）、JS Heap 上限约（0 位小数），
+    // 最后一行文字提醒“不是手机系统 RAM”。字符串中的 \n 在 .status 默认 white-space 下会被折叠为空白，不影响语义。
     text(
         "memoryInfo",
 
@@ -2308,6 +2789,7 @@ function memoryTest(){
     );
 
 
+    // 返回 {used,total,limit}（单位 MiB）给 startTest()；只用于展示，不传给 report 也不参与评分。
     return {
         used,
         total,
@@ -2321,27 +2803,43 @@ function memoryTest(){
    Storage
 ========================= */
 
+/*
+ * storageTest —— 真实测一遍 localStorage 的写入与读取速度：写 100 个各 10000 字符的测试键、逐键读回计时、再删掉这 100 个键。
+ * 无参数。@returns {{write:number,read:number}|null} 全部成功时返回写入毫秒与读取毫秒；任一环节抛错被 catch 时返回 null。
+ * 副作用：向 localStorage 临时写入键 "__performance_test_0" 到 "__performance_test_99"（每个值 "x".repeat(10000)，
+ *    总计约 1,000,000 个字符的测试数据），读回后逐键 removeItem 清理；只动这 100 个键、不读写站点其他数据。
+ *    写入与读取是同步的，会阻塞主线程（100 次小写入/读通常很快，但配额紧张的设备可能慢）。不联网、不需权限。
+ *    注意：若在写入/读取中途出错（如配额超限、存储被禁用），catch 只写失败文案、直接返回 null，不会执行后面的清理循环，
+ *    已写入的 __performance_test_ 前缀键可能残留在 localStorage（现状，只记录不改；可在浏览器站点数据里清理）。
+ *    成功路径的耗时包含在浏览器实现中的页面缓存/序列化成本，只能作本机相对参考，不是磁盘吞吐量。
+ */
 function storageTest(){
 
+    // 整个测试包在一个 try 里：localStorage 被禁用可能抛 SecurityError，配额不足抛 QuotaExceededError，均进入 catch。
     try{
 
+        // 测试键前缀（下划线结尾）；后面用 key + i 拼出 key0…key99 共 100 个键名，与站点真实数据键区分开。
         const key=
             "__performance_test_";
 
 
+        // 每个键的值是 10000 个连续的 x 字符（repeat 生成）；不含任何用户数据，只是可预测的测试载荷。
         const data=
             "x".repeat(
                 10000
             );
 
 
+        // rounds = 100：写入与读取各做 100 个键，总计 100 × 10000 = 1,000,000 个字符量级的测试数据（实际存储字节按浏览器配额口径可能翻倍）。
         const rounds=100;
 
 
+        // 写入计时起点（高精度毫秒时钟）。
         let start=
             performance.now();
 
 
+        // 写入循环：逐个 localStorage.setItem(key + i, data) 共 100 个不同的键（每次同步写入约 10KB 文本）。
         for(
             let i=0;
             i<rounds;
@@ -2356,15 +2854,18 @@ function storageTest(){
         }
 
 
+        // write：100 次 setItem 的总毫秒耗时。
         const write=
             performance.now()
             -start;
 
 
+        // 重置计时起点，下面测读取。
         start=
             performance.now();
 
 
+        // 读取循环：逐个 getItem(key + i) 共 100 次；返回值（应为那 10000 个 x）故意不保存、不校验，只计读取调用的耗时。
         for(
             let i=0;
             i<rounds;
@@ -2378,11 +2879,13 @@ function storageTest(){
         }
 
 
+        // read：100 次 getItem 的总毫秒耗时。
         const read=
             performance.now()
             -start;
 
 
+        // 清理循环：把刚才写入的 100 个测试键逐个 removeItem(key + i)，尽量不给站点 localStorage 留下测试残留。
         for(
             let i=0;
             i<rounds;
@@ -2396,6 +2899,8 @@ function storageTest(){
         }
 
 
+        // 成功路径写四项：#storageResult “完成”、#storageWrite 写入耗时（1 位小数 + " ms"）、#storageRead 读取耗时（同格式）、
+        // #storageState “完成”；数字用 toFixed(1) 固定 1 位小数。
         text(
             "storageResult",
             "完成"
@@ -2422,6 +2927,7 @@ function storageTest(){
         );
 
 
+        // 返回写入/读取耗时（毫秒）给 startTest()；Storage 结果不进入 report 与综合评分。
         return {
             write,
             read
@@ -2429,6 +2935,8 @@ function storageTest(){
 
     }catch{
 
+        // 任一存储操作抛错（被禁用、隐私模式限制、配额不足等）：写结果“不可用”、状态“浏览器限制”，返回 null。
+        // 注意这里不会尝试清理可能已写入的部分测试键（如在第 50 次写入时配额不足），它们可能残留在站点存储中。
         text(
             "storageResult",
             "不可用"
@@ -2454,11 +2962,28 @@ function storageTest(){
 
 
 
+/*
+ * calculateScore —— 把 CPU/GPU/Canvas/FPS/Worker 的测试结果按网页自定义权重折算成 0～100 的“浏览器综合性能评分”。
+ * @param {Object|null} cpu cpuStress() 返回值或 null（用 cpu.average 每秒吞吐，自定义 ops 单位）。
+ * @param {Object|null} gpu gpuStress() 返回值或 null（用 gpu.maxTexture 最大纹理边长、gpu.renderTime 轻量渲染耗时）。
+ * @param {Object|null} canvas canvasStress() 返回值或 null（用 canvas.time 毫秒）。
+ * @param {Object|null} fps fpsTest() 返回值或 null（用 fps.average 平均 FPS）。
+ * @param {number|null} worker workerTest() 返回值或 null（非 null 即表示后台计算成功，只看有没有值）。
+ * @returns {number} 各子项得分之和（整数；各项都缺时为 0；全通过大致最高 100）。
+ * 纯函数、无副作用。权重：CPU 最高 30、GPU 最高 25、FPS 最高 25、Worker 10、Canvas 最高 10。
+ * 注意这是页面自定的启发式分数，不是标准跑分或横向设备排行：阈值是经验值；结果受设备/浏览器/温控/后台负载影响；
+ * 且 GPU 其实是轻量检测（renderTime 是 CPU 提交耗时，<1ms 常成立），Canvas 循环本身要 ≥3000ms 所以 <2000ms 的两档几乎不会得；
+ * Memory 与 Storage 不参评。修改阈值会直接改变页面得分，不要随意调整（本次仅注释）。
+ */
 function calculateScore(cpu,gpu,canvas,fps,worker){
 
+    // score 从 0 累加；每一段先用 if(param) 判断该测试结果是否存在——null（不支持/失败/无样本）表示该项不计分。
     let score=0;
 
 
+    // CPU 项（最多 30 分）：按 cpu.average 每秒自定义 ops 严格大于阈值分四档——
+    // > 5,000,000 → 30 分；> 3,000,000 → 25 分；> 1,500,000 → 20 分；其余（只要有结果对象）→ 10 分。
+    // 用严格 >，恰好等于阈值会落到下一档；阈值与单位都是网页自定的，仅供参考，不是行业基准。
     if(cpu){
 
         if(cpu.average>5000000)
@@ -2476,6 +3001,9 @@ function calculateScore(cpu,gpu,canvas,fps,worker){
     }
 
 
+    // GPU 项（最多 25 分）：只要 gpu 对象存在先给 10 分基础分；再看能力参数：maxTexture（最大纹理边长）≥ 8192 → +10 分；
+    // renderTime（20 次 drawArrays 的主线程墙钟毫秒）< 1 → +5 分。注意 renderTime 只是 CPU 提交命令的时间，
+    // 不含 GPU 真正完成的耗时，所以 <1ms 很容易成立；这并不代表 GPU 持续性能强，更不是显卡跑分。
     if(gpu){
 
         score+=10;
@@ -2491,6 +3019,8 @@ function calculateScore(cpu,gpu,canvas,fps,worker){
     }
 
 
+    // FPS 项（最多 25 分）：按 fps.average（rAF 平均瞬时帧率）分档：≥120 → 25 分；≥90 → 20 分；≥60 → 15 分；否则 5 分。
+    // FPS 是浏览器交付 rAF 回调的频率，不是物理屏幕刷新率；后台/省电模式/低端机都会拉低读数。
     if(fps){
 
         if(fps.average>=120)
@@ -2508,6 +3038,7 @@ function calculateScore(cpu,gpu,canvas,fps,worker){
     }
 
 
+    // Worker 项（10 分）：worker 参数非 null（后台线程在有限时间内成功回消息）即 +10 分；不比较耗时大小。
     if(worker){
 
         score+=10;
@@ -2515,6 +3046,9 @@ function calculateScore(cpu,gpu,canvas,fps,worker){
     }
 
 
+    // Canvas 项（最多 10 分）：按 canvas.time 毫秒分档：< 1000 → 10 分；< 2000 → 8 分；否则 5 分。
+    // 与实现不匹配的现状：canvasStress 的外层 while 至少要运行约 3000ms（性能计时只会在整批结束后 ≥3000 才退出），
+    // 所以前两档正常几乎不可达、实际一般只得 5 分（阈值过时，仅记录，不改）。
     if(canvas){
 
         if(canvas.time<1000)
@@ -2529,13 +3063,22 @@ function calculateScore(cpu,gpu,canvas,fps,worker){
     }
 
 
+    // 返回所有子项累加后的总分（0～100 的整数），由 report() 写入页面并交给 getGrade() 取等级称号。
     return score;
 
 }
 
 
+/*
+ * getGrade —— 把综合得分映射成页面使用的等级称号字符串。
+ * @param {number} score calculateScore() 返回的 0～100 分数。
+ * @returns {string} ≥90 “S+ 旗舰级”；≥80 “S 高性能”；≥70 “A 流畅”；≥60 “B 普通”；≥40 “C 入门”；其余 “D 较弱”。
+ * 纯函数，无副作用。等级阈值与称号都是页面自定义的展示文案，不是权威评测标准。
+ */
 function getGrade(score){
 
+    // 从高到低依次检查，第一个命中的 if 就 return，所以不需要写上界（如 80～89 的范围由前面的 ≥90 排除保证）。
+    // 40～59 为 C 入门，低于 40（含 0）为 D 较弱；非数字/NaN 的比较都为 false，会落到默认 D。
     if(score>=90)
         return "S+ 旗舰级";
 
@@ -2556,6 +3099,20 @@ function getGrade(score){
 }
 
 
+/*
+ * report —— 把五项测试的结果对象拼成 HTML 字符串并写入 #report（innerHTML），生成“测试报告”。
+ * @param {Object|null} cpu cpuStress() 的返回值或 null。
+ * @param {Object|null} gpu gpuStress() 的返回值或 null。
+ * @param {Object|null} canvas canvasStress() 的返回值或 null。
+ * @param {Object|null} fps fpsTest() 的返回值或 null。
+ * @param {number|null} worker workerTest() 的返回值或 null。
+ * @returns {undefined} 无返回值；副作用是把拼好的 HTML 写入 #report 的 innerHTML，并显示 calculateScore/getGrade 算出的总分。
+ * 说明：只有真值（对象/非 null 数字）的项才追加“完成”行；失败/不支持返回 null 的项被跳过。
+ *    报告文案是写死的（含“10 秒持续 JS 高负载”“10 秒持续 WebGL 高负载”“30 秒浏览器帧率统计”等），与当前实际参数
+ *    （CPU 5 秒、GPU 轻量检测、FPS 5 秒）并不一致；首句“不同项目不能直接合并为一个总分”又与后面 /100 总分并存——按原文保留只记录。
+ *    Memory/Storage 的结果没有参数传入，因此不出现在报告/评分里。拼接的值全部来自内部对象或写死文案，不接收用户输入；
+ *    但仍使用 innerHTML，若将来引入外部字符串应改用 textContent 或转义，避免 XSS。
+ */
 function report(
     cpu,
     gpu,
@@ -2564,11 +3121,14 @@ function report(
     worker
 ){
 
+    // html 是要交给 #report 的 HTML 片段：先放开头总述（原样保留它与下方总分口径的矛盾，见上）；<br> 控制换行。
     let html=
         "本次测试为浏览器环境压力测试，" +
         "不同项目不能直接合并为一个总分。<br><br>";
 
 
+    // 按参数真值逐项追加“已完成”行；没有值的项目不写对应行。以下每段文案是写死的（与实际时长不一致处见函数说明），
+    // 只有是否追加由结果对象是否非 null 决定。CPU 行写“10 秒”（实际 cpuStress duration 为 5000ms）。
     if(cpu){
 
         html+=
@@ -2577,6 +3137,7 @@ function report(
     }
 
 
+    // GPU 行写“10 秒持续 WebGL 高负载完成”，与 gpuStress() 实为轻量 WebGL 能力/渲染检测的实现不符（文案原样保留）。
     if(gpu){
 
         html+=
@@ -2585,6 +3146,7 @@ function report(
     }
 
 
+    // Canvas 行只说“持续 2D 绘制完成”，没有写死时长；实际 canvasStress 约 3 秒。
     if(canvas){
 
         html+=
@@ -2593,6 +3155,7 @@ function report(
     }
 
 
+    // FPS 行写“30 秒浏览器帧率统计完成”，但 fpsTest() 的采样窗口实际为 5000ms（5 秒），属于过时文案，仅记录。
     if(fps){
 
         html+=
@@ -2601,6 +3164,7 @@ function report(
     }
 
 
+    // Worker 行写“后台计算完成”；实际显示给用户的耗时 workerResult 是主线程计的总墙钟毫秒。
     if(worker){
 
         html+=
@@ -2609,6 +3173,9 @@ function report(
     }
 
 
+    // 追加两段固定提醒（原样保留）：① CPU/GPU 测试产生发热与功耗，Android、Chrome、系统调度、温度与功耗策略都可能影响结果；
+    // ② “高负载测试”只是网页尽力制造计算/渲染工作，不代表绕过系统调度，也不保证系统级 100% 占用。
+    // 虽然当前 GPU 部分很轻、提醒略不匹配，但文案不改。
     html+=
         "<br>" +
 
@@ -2621,6 +3188,7 @@ function report(
         "不代表能够绕过系统调度，也不保证系统级 100% 占用。";
 
 
+    // 计算综合得分：只传 cpu、gpu、canvas、fps、worker 五个结果；Memory 与 Storage 的结果不参评。
     const score =
         calculateScore(
             cpu,
@@ -2631,6 +3199,8 @@ function report(
         );
 
 
+    // 追加评分行：标题“浏览器综合性能评分”、score 数值、“ / 100”以及 getGrade(score) 的等级称号；
+    // 这里的 html 是拼接出来的 HTML 片段，所以 <br> 会实际产生换行效果、数字同样作为 HTML 文本插入。
     html +=
         "<br><br>" +
         "🏆 浏览器综合性能评分<br><br>" +
@@ -2639,6 +3209,7 @@ function report(
         getGrade(score);
 
 
+    // 把最终 HTML 一次性写入 #report 的 innerHTML，替换初始占位文字“完整测试结束后生成。”。
     document.getElementById(
         "report"
     ).innerHTML=
@@ -2651,24 +3222,41 @@ function report(
    总测试
 ========================= */
 
+/*
+ * startTest —— 「开始完整压力测试」按钮 (#startButton) 的 inline onclick 入口，总调度器：按固定顺序串行运行全部测试并生成报告。
+ * 无参数。@returns {Promise<void>} async 函数：所有测试与报告完成后 resolve 为 undefined。没有 try/catch/finally：
+ *    若中间某个 await 意外 reject（如 DOM 缺失、环境异常），函数会向上 reject，按钮保持 disabled 且报告不生成（现状）。
+ * 副作用：禁用 #startButton 并把文案改为“⏳ CPU / GPU 压力测试中…”以防重复点击/重入；刷新环境卡片；依次运行
+ *    cpuStress（约 5 秒主线程忙算）、gpuStress（轻量 WebGL）、canvasStress（约 3 秒离屏 2D 绘制）、fpsTest（约 5 秒 rAF 采样）、
+ *    workerTest（内联后台线程）、memoryTest（同步读 JS 堆）、storageTest（同步写/读/删 100 个 localStorage 测试键）与
+ *    report（写 #report innerHTML 与总分）；结束后恢复按钮可用并改成“🔄 重新进行完整测试”。
+ *    测试会真实占用 CPU、产生热量/耗电；不联网、不上传、不请求需授权的设备权限。整轮大约十几到二十几秒（含各段 sleep 让出）。
+ */
 async function startTest(){
 
+    // 取触发按钮元素，本函数只操作它的 disabled 与 textContent，用于测试期间防重入及状态提示。
     const button=
         document.getElementById(
             "startButton"
         );
 
 
+    // 先禁用按钮：整轮测试串行运行十几秒以上，若不锁住，重复点击会并发跑多份 CPU 忙循环并交错写同一批 DOM。
+    // disabled 由浏览器阻止后续点击/键盘激活，配合 CSS button:disabled{opacity:.5} 显示为半透明。
     button.disabled=true;
 
 
+    // 按钮文案改成进行中提示；这里只提 CPU / GPU，但后面还会跑 Canvas/FPS/Worker/Memory/Storage；运行中各阶段不再更新按钮文案。
     button.textContent=
         "⏳ CPU / GPU 压力测试中…";
 
 
+    // 开始前刷新一次“测试环境”卡片（逻辑处理器/DPR/分辨率/UA 与 Platform），每次重测都会更新。
     detectEnvironment();
 
 
+    // 让出 300ms：先让浏览器把按钮禁用态/文案重绘出来，再进入会阻塞主线程的同步 CPU 忙循环；
+    // 之后每两个测试之间也插 300ms（Worker 后是 200ms），让页面有机会渲染上一项结果、喘口气，避免一直卡着。
     await sleep(300);
 
 
@@ -2676,6 +3264,8 @@ async function startTest(){
      * CPU
      */
 
+    // CPU 项：await 约 5 秒的忙循环测试结束后拿到结果对象 {average,best,worst,totalOperations,totalTime}；
+    // 结果同时已写到 CPU 卡片，这个局部变量稍后要传给 report()/calculateScore()。
     const cpu=
         await cpuStress();
 
@@ -2687,6 +3277,7 @@ async function startTest(){
      * GPU
      */
 
+    // GPU 项：轻量 WebGL 检测，很快结束，返回 result 对象；若无法创建上下文则返回 null（仍继续后面的项目）。
     const gpu=
         await gpuStress();
 
@@ -2698,6 +3289,7 @@ async function startTest(){
      * Canvas
      */
 
+    // Canvas 项：await 约 3 秒的离屏 2D 绘制，返回 {time,count}；取不到 2D 上下文时为 null。
     const canvas=
         await canvasStress();
 
@@ -2709,6 +3301,7 @@ async function startTest(){
      * FPS
      */
 
+    // FPS 项：await 约 5 秒 rAF 采样，返回 {average,min,max}；无有效样本时为 null；整个期间页面保持可见才有意义。
     const fps=
         await fpsTest();
 
@@ -2720,6 +3313,7 @@ async function startTest(){
      * Worker
      */
 
+    // Worker 项：内联 Worker 在后台计算，成功 resolve 主线程测得的总毫秒数；不支持/出错时 workerTest 已写失败文案并 resolve(null)。
     const worker=
         await workerTest();
 
@@ -2731,6 +3325,8 @@ async function startTest(){
      * Memory
      */
 
+    // Memory 与 Storage 在最后同步执行（不是 Promise，无需 await）：memoryTest() 读 performance.memory 写内存卡片，
+    // storageTest() 写/读/删 localStorage 测试键写存储卡片。它们的结果不传给 report()，也不参与综合评分。
     memoryTest();
 
 
@@ -2738,9 +3334,11 @@ async function startTest(){
      * Storage
      */
 
+    // 同步测 localStorage 写入与读取速度；若存储被禁用/配额不足，storageTest 内部 catch 显示“不可用/浏览器限制”并返回 null。
     storageTest();
 
 
+    // 汇总生成报告：把五个主要结果对象交给 report() 写 #report（含说明、calculateScore 总分与 getGrade 等级）。
     report(
         cpu,
         gpu,
@@ -2750,6 +3348,8 @@ async function startTest(){
     );
 
 
+    // 全部完成：恢复按钮可用（解除防重入锁）并把文案改成“重新进行完整测试”；再次点击会完整重跑所有项目。
+    // 注意没有 try/finally，若上面某一步异常抛出，这两行不会执行，按钮会保持 disabled（现状，仅记录）。
     button.disabled=false;
 
 
@@ -2760,6 +3360,7 @@ async function startTest(){
 
 </script>
 
+<!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞上面的测试逻辑）。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

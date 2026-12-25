@@ -6,8 +6,25 @@
  * 【配色】取自作品集网站主色板（紫系）：#7c5cbf / #6543a5 / #bb9cff / #e5dcff。
  * 【想退回原样】删掉本文件 + index.html 里的这一行 <link> 即可，其余代码零改动。
  * 【内容】① 底色与字色统一 ② 去掉全部渐变与发光 ③ 圆角→直角、加粗描边与硬投影
+ *
+ * 【加载与层叠】这是四个本地 CSS 中的最后一个（01→02→03→04），在 index.html 的最后一条本地
+ *   样式表 link 引入，build.js 也按数组顺序把它放在内联 style 末尾。覆盖 01~03 的规则几乎都带
+ *   !important，故同一属性上压过前面的普通声明；本文件内部若两条 !important 选中同一元素，
+ *   后出现者胜（例如 ② 与 ⑪ 都改 .ov 的背景，最终以 ⑪ 的纯色 #120d22 为准）。
+ *   本文件没有媒体查询，02/03 的响应式断点、字号、显隐规则仍然生效，只被改掉颜色/边框/圆角/阴影。
+ * 【变量与主题】有两套游戏局部 CSS 变量：--px-* 是紫色像素框架色（背景、面板、描边、主紫、文字等，
+ *   定义在下面第一个 :root），--c-* 是 ⑩ 定义的语义色（金/红/青/绿/粉/橙/蓝，各司其职）。
+ *   固定紫调深色主题，无亮色版本、无 prefers-color-scheme 切换，也不依赖全站的 --mm-* 变量。
+ *   改色优先改对应变量，别把同一色值到处复制；还要注意哪些选择器带 !important 覆盖了它。
+ * 【低画质与动效】低画质 LOWFX 只管 canvas 的发光，不影响这里的 DOM 描边、硬投影、按钮与像素图标
+ *   （.pxi 是 21-pixel.js 动态插入的 img，不是 canvas）。本文件没有 @keyframes，也没有
+ *   prefers-reduced-motion 降级；03-home.css 的动画照旧执行，本文件还提供 #hintLine 的 .35s 过渡
+ *   和按钮按下的位移。主题入口只加在游戏页面，独立支持页自己的样式不受本文件影响。
  * ========================================================================== */
 
+/* 区块：像素主题框架色变量（--px-bg 深紫黑底、--px-panel/--px-panel2 两级面板底、--px-line/--px-line2 描边、
+   --px-p 主紫、--px-pd 深紫硬投影、--px-pl 亮紫、--px-pp 最亮紫白、--px-gold 金、--px-red 紫红、
+   --px-txt 默认淡紫文字、--px-dim 弱化文字）。整份像素风都引用这些值，想统一换色先改这里。 */
 :root{
   --px-bg:    #120d22;
   --px-panel: #1b1338;
@@ -25,15 +42,23 @@
 }
 
 /* ── ① 全局：底色、字色、去发光 ── */
+/* 全局底色与字色：把 01 的深蓝黑换成深紫黑 #120d22，正文改为淡紫白；下面 * 的 text-shadow:none!important
+   是“无文字光晕”的基准，压过 01~03 的所有文字阴影。注意后面 .logo 的选择器更具体且同样带 !important，
+   会单独加回硬边文字阴影（见 ⑦）——这是同文件内后置/更具体规则覆盖前置基准的例子。 */
 html, body, #wrap{ background:var(--px-bg) !important; color:var(--px-txt); }
 *{ text-shadow:none !important; }
 
 /* ── ② 全屏弹层（主界面 / 图鉴 / 暂停 / 结算 / 选关 / 强化卡…）── */
+/* 全屏弹层底色：把 01 的蓝色径向渐变改为紫黑 rgba(18,13,34,.975)，并用 backdrop-filter:none（带 -webkit 前缀
+   给旧 WebKit）关闭背景模糊——既省性能，也符合像素风无柔焦。⑪ 还会在后面把背景再覆盖成不透明的 #120d22。 */
 .ov{ background:rgba(18,13,34,.975) !important; backdrop-filter:none !important; -webkit-backdrop-filter:none !important; }
 /* ⚠️ v9.0 修正（毛毛 18:38 截图发现）：主界面的 .home-bg **不能隐藏**！
    它是盖住底层 HUD 的遮罩层 —— 一 display:none，底下的 #top（左上状态栏）和
    #sideWin（左侧 5 个信息格）就会透出来，变成几个莫名其妙的灰框。
    正确做法：保留这层，把「渐变光晕」换成「像素网格底」—— 既盖住底层又符合像素风。 */
+/* .ov .home-bg：保留 display:block 遮住底层 HUD，把 03-home.css 的彩色光晕/星点换成 #120d22 上的紫色方格纸：
+   横竖各一条 1px 线（rgba(124,92,191,.065)）按 26px×26px 重复平铺；opacity:1 保证整层不透明。
+   background-image 带 !important，压过 03 的多层 radial/linear-gradient；动画名 bgDrift 仍在但不再改颜色。 */
 .ov .home-bg{
   display:block !important;
   opacity:1 !important;
@@ -43,9 +68,15 @@ html, body, #wrap{ background:var(--px-bg) !important; color:var(--px-txt); }
     linear-gradient(90deg, rgba(124,92,191,.065) 1px, transparent 1px) !important;
   background-size:26px 26px !important;
 }
+/* .home-aura 可以安全隐藏：.ov 与 .home-bg 已把底层不透明盖住；它原本 pointer-events:none 不拦点击，隐藏不影响布局。 */
 .ov .home-aura{ display:none !important; }    /* 光晕层可以去（背景层已经盖住了） */
 
 /* ── ③ 面板 / 卡片 / 列表：直角 + 2px 描边 + 硬投影，去渐变 ── */
+/* 面板/卡片/列表的像素框：以下一整组选择器统一用 --px-panel 深紫底、去掉背景渐变、2px --px-line 描边、直角、
+   向右下 3px 3px 的半透明硬投影（不模糊，模拟像素块错位）。名单里的 #top/#sideWin/#sel/#tip 等属于游戏 HUD，
+   .home-menu/.home-wrap/.home-foot 等属于首页；被选中的元素都变成同款“像素面板”。后文 ⑪ 的
+   .home-wrap/.home-menu/.home-stats 会把这三者的背景单独改透明，⑫ 会给弹层内的卡片换更深底色；
+   同一属性以后出现或更具体的 !important 为准。 */
 .card, .el, .tw, .swRow, .swSec, .swChip, .swT, .badge,
 #sel, #sideWin, #waveInfo, #tutBar, #tip, #lvList, #buffList, #towers,
 .home-menu, .home-stats, .home-wrap, .home-foot, #top, #bottom{
@@ -57,6 +88,10 @@ html, body, #wrap{ background:var(--px-bg) !important; color:var(--px-txt); }
 }
 
 /* ── ④ 按钮：主紫实心 + 亮紫描边 + 硬位移投影 ── */
+/* 按钮统一成紫色实心“像素键帽”：--px-p 紫底、--px-pl 亮紫 2px 边、直角、亮白字、3px 3px 0 --px-pd 硬投影，
+   加粗并收紧字距（覆盖 01 的蓝色胶囊 .btn、03 的 .btn-hero 及其他原生 button）。
+   按下时投影缩到 1px 1px 并向右下位移 2px，像按键凹进去；个别更具体的选择器（如 03 的 .home-menu .btn:active
+   是三类选择器且仍是 scale）特异性更高，会保留自己的缩放，别看到位移未生效就误删规则。 */
 .btn, .btn-hero, button{
   background:var(--px-p) !important;
   background-image:none !important;
@@ -67,31 +102,46 @@ html, body, #wrap{ background:var(--px-bg) !important; color:var(--px-txt); }
   font-weight:700;
   letter-spacing:.5px;
 }
+/* 按下态：更紧的投影 + 2px 右下位移（只在中/小屏点按时出现，不影响常态几何）。 */
 button:active, .btn:active, .btn-hero:active{
   box-shadow:1px 1px 0 var(--px-pd) !important;
   transform:translate(2px,2px);
 }
 
 /* ── ⑤ 顶部状态栏 ── */
+/* 顶部状态栏：只保留底部边框，去掉左/右/上边（#top 的紫黑底与硬投影来自 ③）；.stat 胶囊改为 --px-panel2 底、
+   2px 紫描边、直角；.stat b 里的金币等数值改用金色 --px-gold。 */
 #top{ border-left:0 !important; border-right:0 !important; border-top:0 !important; }
 .stat{ background:var(--px-panel2) !important; border:2px solid var(--px-line) !important; border-radius:0 !important; }
 .stat b{ color:var(--px-gold) !important; }
 
 /* ── ⑥ 血条：直角 + 纯色（去渐变）── */
+/* 血条先改紫色系：槽用更深的紫 #2b2150 + 2px 紫描边、直角；填充先用亮紫 --px-pl。
+   注意 ⑩ 的语义色会把填充再改成红 --c-red、槽边改成暗红 #6b2e3a，最终像素主题的血条是红色。 */
 #hpbar{ background:#2b2150 !important; border:2px solid var(--px-line) !important; border-radius:0 !important; }
 #hpfill{ background:var(--px-pl) !important; border-radius:0 !important; }
 
 /* ── ⑦ 主界面标题：像素感粗描边字 ── */
+/* 首页标题的像素字：字色 --px-pp、字距 4px、字重 700，加 2px 2px 0 --px-pd 的硬边文字阴影（比全局
+   text-shadow:none 更具体且后出现，所以能恢复）；副标语用亮紫 --px-pl、字距 3px；.home-top 的英文小字用 --px-dim。
+   注意 03-home.css 的 .logo 还带 background-clip:text 与 -webkit-text-fill-color:transparent 等渐变裁字属性，
+   这里只改 color/text-shadow，不改那组属性；要彻底切换标题的渲染效果得连同 03 一起核对。 */
 .logo{ color:var(--px-pp) !important; letter-spacing:4px !important; font-weight:700;
   text-shadow:2px 2px 0 var(--px-pd) !important; }
 .logo-tag{ color:var(--px-pl) !important; letter-spacing:3px !important; }
 .home-top span{ color:var(--px-dim) !important; letter-spacing:2px; }
 
 /* ── ⑧ 文字层级 ── */
+/* 弱化文字统一 --px-dim：副标题 .sub、底部提示 #tip、首页提示 .home-hint、页脚 .home-foot、下一波情报 #waveInfo；
+   卡片名 .card .cn、旧塔按钮名 .tw .nm、侧栏分组标题 .swT 用最亮紫白 --px-pp。 */
 .sub, #tip, .home-hint, .home-foot, #waveInfo{ color:var(--px-dim) !important; }
 .card .cn, .tw .nm, .swT{ color:var(--px-pp) !important; }
 
 /* ── ⑨ 像素图标（22-pixel.js 动态插入的 <img class="pxi">）── */
+/* 区块：像素图标 .pxi。21-pixel.js 会把游戏里部分 emoji/图标替换成带 pxi 类的 img 元素（上方旧注释写的
+   22-pixel.js 是历史编号，按原样保留不改）。尺寸 1.05em 跟随所在文字大小，vertical-align:-.15em 与文字基线对齐，
+   display:inline-block 让宽高生效；image-rendering:pixelated 优先、crisp-edges 兜底，确保位图缩放用最近邻
+   保持硬边像素、不被浏览器平滑糊掉。.tw/.card 里的图标稍大到 1.15em。它是 img 不是 canvas，低画质不改变它。 */
 .pxi{
   width:1.05em; height:1.05em; vertical-align:-.15em; margin:0 1px;
   image-rendering:pixelated; image-rendering:crisp-edges;
@@ -108,6 +158,9 @@ button:active, .btn:active, .btn-hero:active{
  *      绿=增益·生命、粉=特殊、橙=警告、蓝=辅助 —— 一个色只干一件事
  *   ③ 强调色只落在【数值 / 状态 / 稀有度 / 图标】上，不铺大面积底色
  * ══════════════════════════════════════════════════════════════════════════ */
+/* 语义色变量表：金 --c-gold（货币/史诗/星数）、红 --c-red（危险/伤害/血量/减益）、青 --c-cyan（信息/冰/波次/天气）、
+   绿 --c-green（生命/成功/增益/剧毒）、粉 --c-pink（特殊/狙击/套装）、橙 --c-orange（警告/榴弹/满级提示）、
+   蓝 --c-blue（辅助/链接/教学）。语义色只点缀数值、状态、图标与描边，不要拿来铺满整块底色以免变花。 */
 :root{
   --c-gold:  #e6b95c;   /* 货币 · 史诗 · 星数 */
   --c-red:   #ff6b5a;   /* 危险 · 伤害 · 血量 · 减益 */
@@ -119,21 +172,29 @@ button:active, .btn:active, .btn-hero:active{
 }
 
 /* ── 顶部状态栏：每项数据一个色，一眼分清 ── */
+/* 顶部状态栏的数值配色：金币 #gold 用金色、波次 #wave 用青色。 */
 #gold{ color:var(--c-gold) !important; }
 #wave{ color:var(--c-cyan) !important; }
 
 /* ── 血条改红：危险感更明确（原来跟着紫走，太温）── */
+/* 血条最终改红：填充用 --c-red、槽的描边换暗红 #6b2e3a，覆盖 ⑥ 的紫色版（同带 !important，这里在后面）。 */
 #hpfill{ background:var(--c-red) !important; }
 #hpbar{ border-color:#6b2e3a !important; }
 
 /* ── 次波情报条：青色信息带 ── */
+/* 下一波情报 #waveInfo：青色文字、左侧 3px 青色竖条、rgba(77,208,225,.10) 的淡青底；盖过 ③ 给它的统一紫底，
+   成为一条“信息带”。 */
 #waveInfo{ color:var(--c-cyan) !important; border-left:3px solid var(--c-cyan) !important; background:rgba(77,208,225,.10) !important; }
 
 /* ── 主按钮：金色描边抢眼（只描边，不铺金色底，避免俗）── */
+/* 主按钮 .btn-hero 与 #startBtn：只把描边改金、硬投影改暗金 #8a6a24，底仍是 ④ 的紫色实心；
+   #speedBtn 的描边和文字也改金色（倍速是常用按钮，用金色强调）。 */
 .btn-hero, #startBtn{ border-color:var(--c-gold) !important; box-shadow:3px 3px 0 #8a6a24 !important; }
 #speedBtn{ border-color:var(--c-gold) !important; color:var(--c-gold) !important; }
 
 /* ── 左侧常驻信息栏：五个入口各一色，扫一眼就知道点哪个 ── */
+/* 左侧栏五个入口的边框各用语义色：天气 #swWx 青、加成 #swBuff 绿、减益 #swDeb 红、强化卡 #swCard 金、套装 #swSet 粉；
+   只改边框，不改 ③ 给它们的 --px-panel 底与硬投影。 */
 #swWx{ border-color:var(--c-cyan) !important; }      /* 天气 */
 #swBuff{ border-color:var(--c-green) !important; }   /* 加成 */
 #swDeb{ border-color:var(--c-red) !important; }      /* 减益 */
@@ -141,19 +202,26 @@ button:active, .btn:active, .btn-hero:active{
 #swSet{ border-color:var(--c-pink) !important; }     /* 套装 */
 
 /* ── 稀有度：边框颜色即等级（金 > 亮紫 > 暗紫），不用发光 ── */
+/* 稀有度用边框颜色分级：.card.epic 金 > .card.rare 亮紫(--px-pl) > .card.norm 暗紫(--px-line)；
+   只把史诗卡名 .card.epic .cn 改成金色。靠颜色而不是发光来区分，符合像素风。 */
 .card.epic{ border-color:var(--c-gold) !important; }
 .card.rare{ border-color:var(--px-pl) !important; }
 .card.norm{ border-color:var(--px-line) !important; }
 .card.epic .cn{ color:var(--c-gold) !important; }
 
 /* ── 技能栏：亮蓝，跟塔的紫区分开 ── */
+/* 技能栏 #skillBar 里的按钮与 .sk 图标格用辅助蓝 --c-blue 做边框，与紫色塔/面板区分。 */
 #skillBar button, #skillBar .sk{ border-color:var(--c-blue) !important; }
 
 /* ── 图鉴页签：激活态金色 ── */
+/* 选关节点与图鉴页签的激活态 .on：边框和文字都改金色（结构由 JS 切换 .on 类）。 */
 #lvList .on, .bookTab.on{ border-color:var(--c-gold) !important; color:var(--c-gold) !important; }
 
 
 /* ── ⑪ 弹层底：确保任何全屏弹层都盖住底层 UI（含每日挑战 / 图鉴 / 结算 / 暂停）── */
+/* 弹层不透明底：.ov 与 #startOv 最终改成纯 #120d22（这里在 ② 之后，用同优先级后出现覆盖 ② 的 rgba 半透明值），
+   确保任何全屏弹层都完全盖住底层 UI。.home-wrap/.home-menu/.home-stats 的 background 改 transparent
+   （覆盖 ③ 给它们的 --px-panel 底色），避免在实底 .ov 上再叠一层色块；它们的边框/硬投影仍来自 ③，只有背景被改掉。 */
 .ov{ background:#120d22 !important; }
 #startOv{ background:#120d22 !important; }
 /* 弹层内滚动区若是半透明也一并压住 */
@@ -172,13 +240,21 @@ button:active, .btn:active, .btn-hero:active{
  * ══════════════════════════════════════════════════════════════════════════ */
 
 /* ① 圆角全归零 */
+/* 弹层内圆角归零：.ov 自身及它的全部后代统一直角（!important 是安全项，没改颜色/布局），修“首页是像素风、
+   点进图鉴/玩法/设置等弹层又变回圆角”的不一致。 */
 .ov, .ov *{ border-radius:0 !important; }
 
 /* ② 12 个弹层容器统一底色 */
+/* 这 12 个全屏弹层统一深紫黑底：图鉴 #bookOv、强化卡/商店 #buffOv、设置 #setOv、选关 #levelsOv、暂停 #pauseOv、
+   失败结算 #overOv、关卡开幕 #introOv、玩法 #helpOv、更新 #updOv、版本 #verOv、通关结算 #clearOv、教学完成 #tutDoneOv。
+   首页 #startOv 已由 ⑪ 单独设为同色，所以不在这里重复。 */
 #bookOv, #buffOv, #setOv, #levelsOv, #pauseOv, #overOv, #introOv,
 #helpOv, #updOv, #verOv, #clearOv, #tutDoneOv{ background:#120d22 !important; }
 
 /* ③ 弹层内的卡片 / 行 / 格子（类名全部取自游戏里真实使用的） */
+/* 弹层内的卡片/行/格子：按游戏实际生成的类名逐一覆盖（.row/.st/.el/.card/.ci/.cp/.cr/.cs/.cu/.ce/.k/.t/.ti/
+   .udesc/.swRow/.swSec/.swT/.swCardLine/.refund/.sell），统一深紫底 #1b1338 + 2px 紫边 #4b3573 +
+   3px 3px 0 半透明硬投影、去背景渐变；全部限定在 .ov 内，不影响弹层外的同类元素。 */
 .ov .row, .ov .st, .ov .el, .ov .card, .ov .ci, .ov .cp, .ov .cr,
 .ov .cs, .ov .cu, .ov .ce, .ov .k, .ov .t, .ov .ti, .ov .udesc,
 .ov .swRow, .ov .swSec, .ov .swT, .ov .swCardLine, .ov .refund, .ov .sell{
@@ -189,12 +265,17 @@ button:active, .btn:active, .btn-hero:active{
 }
 
 /* ④ 弹层内按钮（含动态生成的）统一像素风 */
+/* 弹层内按钮（含 JS 动态生成的）：换回与 ④ 一致的紫色键帽——#7c5cbf 底、亮紫 --px-pl 2px 边、亮白字、
+   3px 3px 0 --px-pd 硬投影、去渐变。这组只限 .ov 内部。 */
 .ov button, .ov .btn{
   background:#7c5cbf !important; background-image:none !important;
   border:2px solid #bb9cff !important; color:#FBF9FE !important;
   box-shadow:3px 3px 0 #6543a5 !important;
 }
 /* 关闭 / 返回 / 次要按钮：暗紫，别抢主按钮 */
+/* 关闭/返回/次要按钮统一暗紫底 #2b2150 + 暗紫边 #6b4fa0（投影也改半透明深色）：图鉴返回 #bookBackBtn、
+   玩法返回 #helpBackBtn、选关返回 #lvBackBtn、版本关闭 #verCloseBtn、更新取消 #updCancelBtn、设置返回 #setBackBtn、
+   失败页“再来一局” #againBtn 与“重试” #retryBtn。弱于主操作，避免抢眼。 */
 .ov #bookBackBtn, .ov #helpBackBtn, .ov #lvBackBtn, .ov #verCloseBtn,
 .ov #updCancelBtn, .ov #setBackBtn, .ov #againBtn, .ov #retryBtn{
   background:#2b2150 !important; border-color:#6b4fa0 !important;
@@ -202,11 +283,15 @@ button:active, .btn:active, .btn-hero:active{
 }
 
 /* ⑤ 纯文字区（图鉴列表 / 玩法说明 / 版本信息）：压住底色，别透出底层 */
+/* 纯文字区：图鉴列表 #bookList、强化卡列表 #buffList、关卡说明 #introBody、版本信息 #verBody、暂停信息 #pauseInfo，
+   统一深紫底 + 2px 紫边，避免长文区域透出或与背景混在一起；这里只覆盖背景和边框，不改字号/圆角。 */
 .ov #bookList, .ov #buffList, .ov #introBody, .ov #verBody, .ov #pauseInfo{
   background:#1b1338 !important; border:2px solid #4b3573 !important;
 }
 
 /* ⑥ 弹层内的标题栏统一：亮紫字 + 下描边 */
+/* 弹层内标题（h1/h2/h3）：最亮紫白 #e5dcff !important + 1px 字距。01-base.css 的 h1 另有背景渐变裁字与
+   -webkit-text-fill-color 属性，这里没有覆盖那组属性，最终运行效果以浏览器层叠为准；要彻底改标题请一起核对。 */
 .ov h1, .ov h2, .ov h3{ color:#e5dcff !important; letter-spacing:1px; }
 
 
@@ -215,6 +300,10 @@ button:active, .btn:active, .btn-hero:active{
    中间那 1 秒会露出底下的战斗界面（HUD/血条/左侧栏）—— 毛毛报「进入游戏会卡一秒这个，才进去主页」。
    正确做法：**主界面照常显示**（它本身就是盖住底层的遮罩），只把底层战斗界面藏起来，
    renderHome() 渲染完再放出。这样既不会闪到战斗界面，也不会「空战绩跳变」。 */
+/* 冷启动遮罩：页面初始 <body class="boot">（见 index.html）。这一组把底层战斗界面设为 visibility:hidden——
+   #top、#waveInfo、#tutBar、#canvasWrap（连同其中的画布、侧栏 #sideWin、面板）、#tip、#rotHint。
+   主界面 #startOv 不带 boot 隐藏规则所以照常显示作遮罩；等 19-endless.js 的 renderHome() 把战绩渲染完、
+   移除 body 的 boot 类（classList.remove('boot')）后底层才出现。只隐藏可见性，不改状态、不暂停游戏。 */
 body.boot #top, body.boot #waveInfo, body.boot #tutBar,
 body.boot #canvasWrap, body.boot #tip, body.boot #rotHint{ visibility:hidden !important; }
 
@@ -222,6 +311,11 @@ body.boot #canvasWrap, body.boot #tip, body.boot #rotHint{ visibility:hidden !im
 /* ── ⑭ v9.9 弱指引提示层 ──
    「要弱指引，不要强制，让玩家一种是他自己发现的感觉」：顶部一行小字，
    4 秒自己淡掉；pointer-events:none 所以完全不挡点击，也不暂停游戏。 */
+/* 弱指引 #hintLine：20-book.js 的 showHint() 动态创建/更新，顶部 fixed 居中（left:50%、top:16px，初始
+   translate(-50%,-10px) 略靠上 10px）；紫底 rgba(28,20,52,.95)、2px 紫边 #7c5cbf、最亮紫白字、13px、硬投影；
+   opacity:0 默认不可见，加 .on 后 opacity:1 且下移到原位，transition .35s 淡入滑出。
+   pointer-events:none 不拦截任何点击也不暂停游戏；z-index:70 高于 .ov(50) 与浮层；max-width:88vw 限制长句宽度；
+   JS 约 4.2 秒后去掉 .on 开始淡出。 */
 #hintLine{
   position:fixed; left:50%; top:16px; transform:translate(-50%,-10px);
   background:rgba(28,20,52,.95); border:2px solid #7c5cbf; color:#e5dcff;
@@ -235,6 +329,11 @@ body.boot #canvasWrap, body.boot #tip, body.boot #rotHint{ visibility:hidden !im
 /* ── ⑮ v9.16 支持作者入口（主界面页脚 / 通关 / 失败，三处低调小字）──
    点开是线上「谢谢你玩到这里」页（赞赏码带访问量闸门）。
    APK 内走原生桥交给系统浏览器，网页版走新标签页。 */
+/* 支持作者入口：.home-support 用于首页页脚的 #supportBtn；.support-line 与 01 的 .sub 组合用于通关 #clearSupport、
+   失败 #overSupport（对应 index.html 里的类名）。12px 暗紫灰 #8f7fb8、带下划线（下划线离文字 3px，不紧贴）、
+   cursor:pointer 提示可点，按下 :active 变金色；.support-line 的 font-size 与 color 带 !important 以压过 .sub。
+   点击由 22-boot.js 绑定到 20-book.js 的 openSupport()：网页版新标签打开线上支持页，APK 内走 Android.openUrl
+   交系统浏览器。游戏本体只打开说明页，不在此处发起任何收款/支付。 */
 .home-support{
   margin-top:9px; font-size:12px; letter-spacing:.6px; color:#8f7fb8;
   cursor:pointer; text-align:center;

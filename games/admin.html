@@ -16,13 +16,45 @@
     （不做 innerHTML）以规避 XSS；删除按钮用事件委托 + dataset，避免把玩家名拼进内联 onclick。
     页面里的 FS_KEY 为 Web API 密钥（记为「密钥」，勿外泄）。
 ============================================================================ -->
+<!-- 【文件说明 · 用途与权限】这是小游戏排行榜的旧管理页（站长专用，页面带 noindex,nofollow），
+     用于按游戏查看/改/删成绩、为所选游戏添加或覆盖成绩、按玩家名批量删除成绩，以及维护
+     special/vips 呼吸灯名单。页面初始只显示 #gate 登录门、#panel 为 display:none，由下方
+     Firebase Auth 登录回调按前端显示名/邮箱匹配决定是否切换显示；这仅是前端体验与入口，
+     不等于授权。真正权限边界由 firestore.rules 与后台 API 执行：scores 的读取公开，
+     创建/更新 public（仍受 goodScore 白名单、范围和 ID 长度约束；公开上报无法证明成绩真实，
+     不能防作弊），删除仅 isOwner()（站长 UID + email_verified）；special 公开读、写入仅
+     isOwner()，所以保存名单与删除成绩要携带站长登录后的 Firebase ID token（Bearer）。
+     用户、留言、TTS 词表/偏好由 maomao-admin-api（Admin SDK）处理，本页不直接访问。
+     不要因为页面能显示就放宽规则，也不要擅自改规则、写真实凭据或发布线上规则。
+     【依赖与数据流向】依赖共享脚本 /site-config.js、/gate.js、/site-shell.js，共享样式
+     bg.css、responsive.css、/site-system.css 及图标；使用 gstatic 固定版本 9.23.0 的
+     Firebase compat app/auth（浏览器第三方 SDK）、../firebase-config.js 注入的
+     window.FIREBASE_CONFIG；浏览器 API：fetch、TextEncoder/TextDecoder、localStorage.theme、
+     Firebase Auth 登录状态。数据来自 Firestore REST 的 scores、special/vips；保存名单
+     PATCH special/vips，新增/覆盖/修改分数写 scores，删除带 ID token 删 scores 文档；
+     localStorage 只读 theme，不在这里持久化管理数据。所有写入都由云端规则检查，失败显示提示。
+     【修改注意】这是保留的旧管理页：loadAll 与 deletePlayerAll 的列表读取没做 nextPageToken
+     分页（只拿到 Firestore REST 默认一页），改动前先评估数据完整性；本文只补注释不修行为。
+     保留 docId = hex(游戏) + "_" + hex(玩家名) 与 report.js 的约定；玩家名一律用 textContent、
+     DOM API 或 dataset 传递，不能拼进 innerHTML/内联 onclick；删除与名单写入必须保持 Bearer
+     ID token，增改分数仍是公开写接口。勿改共享脚本/样式 ?v= 数值或 SW 缓存版本，除非确实改了
+     对应共享资源并按项目流程同步；别把公开前端配置（FS_KEY 等）当作管理员密钥。
+     内联脚本注释内不写 script 结束标签文字，避免提前截断脚本。 -->
 <html lang="zh-CN">
 
 <head>
+<!-- 区块：头部配置与内联兼容脚本 —— site-config.js 是站点公开配置；下面两个内联脚本只做
+     github.io 域名大小写归一与读取主题，不访问 Firestore。 -->
 <script src="/site-config.js?v=3"></script>
 <meta charset="UTF-8">
+<!-- 区块：GitHub Pages 域名小写归一 —— 只在主机名含 github.io 且有大写字母时整页跳转。 -->
 <script>
 // #maomao-lc-redirect 域名大小写统一：GitHub Pages 大小写同站，但 Firebase 授权域名区分大小写 → 强制全小写
+// 触发条件：hostname 包含 github.io（GitHub Pages 预览域）且不是全小写。Firebase Auth 的授权域名
+// 区分大小写，若浏览器地址保留大写主机名，登录授权会被拒，故先归一化再做登录。
+// location.href.indexOf(location.host) 找当前主机起始位置，只替换主机这一段，保留协议、路径、查询和锚点；
+// location.replace 进行整页替换导航（不留历史记录，用户不能靠后退回到会失败的大写地址）。
+// 此脚本没有自定义函数，也没有网络请求；普通小写域名或正式域名不进入分支。
 if (location.hostname.indexOf("github.io") >= 0 && location.hostname !== location.hostname.toLowerCase()) {
   var __i = location.href.indexOf(location.host);
   location.replace(location.href.slice(0, __i) + location.hostname.toLowerCase() + location.href.slice(__i + location.host.length));
@@ -37,17 +69,29 @@ if (location.hostname.indexOf("github.io") >= 0 && location.hostname !== locatio
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>排行榜管理 · 毛毛</title>
 <style>
+/* 区块：内联基础样式（亮色默认）—— 本页自带的旧版独立样式，与公共 site-system.css 等共同生效；
+   默认浅灰背景、深色文字、body 居中，标题用主题紫色 #7C5CBF。只服务本管理页，改色时同步暗色覆写。 */
 body { text-align:center; font-family:Arial, sans-serif; background:#f5f5f5; margin:0; padding:15px; }
 h1 { color:#7C5CBF; }
+/* 区块：半透明毛玻璃卡片（.box 为管理块，.gate 为登录门）—— 以带透明度的 rgba 浅紫白底叠在全站
+   柔光背景上；backdrop-filter 做模糊与饱和度提升，-webkit- 前缀兼容旧版 Safari/WebKit；
+   max-width 620px/480px 加 margin auto 控制阅读宽度并居中，圆角与阴影形成层级。 */
 .box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); max-width:620px; margin:10px auto; background: rgba(251, 249, 254, .62); padding:15px 18px; border-radius:15px; box-shadow:0 3px 12px rgba(30, 25, 41,0.12); text-align:left; }
 select, input, button { padding:9px 12px; border:none; border-radius:10px; font-size:15px; margin:4px; box-sizing:border-box; }
+/* 区块：表单与按钮状态 —— 输入框浅紫白底、灰色边框；按钮默认紫色，悬停时加深（#6543a5）作为可按反馈；
+   .sec 是次要按钮（浅紫底深紫字），.danger 是危险操作（删除/移除，红底并在悬停时变深红）。
+   box-sizing:border-box 让 padding/border 算进宽度，避免宽度 46%/60%/70% 的输入框撑破行。 */
 select, input { border:1px solid #ccc; background:#FBF9FE; }
 button { background:#7C5CBF; color:#FBF9FE; cursor:pointer; }
 button:hover { background:#6543a5; }
 button.sec { background:#e5dcff; color:#6543a5; }
 button.danger { background:#c94f4f; }
 button.danger:hover { background:#a83838; }
+/* .gate 额外用 40px 上边距和 25px 内边距，提示未获准访问；这里只负责外观，不负责拦截数据请求。 */
 .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); max-width:480px; margin:40px auto; background: rgba(251, 249, 254, .62); padding:25px; border-radius:15px; box-shadow:0 3px 12px rgba(30, 25, 41,0.12); }
+/* 区块：管理列表与提示状态 —— .rowhead/.sec-title 为小节标题（#7C5CBF/#6543a5 紫系层级）；
+   .rowsc 是名单/成绩行，底部细线分隔并用 padding-bottom 留白；.rmeta（成绩/名字）与 .btns（改/删）
+   用 inline-block 并排；small 放日期用灰色弱化；.msg 默认灰色，.err 红表示出错，.ok 绿表示成功。 */
 .rowhead { font-weight:bold; color:#7C5CBF; margin:6px 0; }
 .rowsc { margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid #eee; }
 .rowsc .rmeta { display:inline-block; margin-right:8px; }
@@ -58,7 +102,12 @@ button.danger:hover { background:#a83838; }
 .msg.ok { color:#2a8a3f; }
 .sec-title { margin-top:14px; font-weight:bold; color:#6543a5; }
 #list { max-width:600px; }
+/* 区块：固定返回/跳转链接 —— 右上角固定定位、z-index 9 盖在内容上方；浅紫底深紫字。同屏下方还有一个
+   「玩家汇总」链接用内联 style 改到左侧，在此不重复定义。 */
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
+/* 区块：暗色模式覆写 —— 由 body 里的主题脚本读取 localStorage.theme === "dark" 后给 body 加
+   .dark-mode 触发（不依赖 prefers-color-scheme 媒体查询）。深灰底浅字，卡片保留透明毛玻璃并压暗，
+   输入框、次要按钮、返回链接、行分隔线分别换成暗色配色；改动亮色颜色或新增组件时记得同步此处。 */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box, .dark-mode .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
 .dark-mode select, .dark-mode input { background:#333; color:#eee; border-color:#555; }
@@ -67,6 +116,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .rowsc { border-color:#333; }
 </style>
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
+<!-- 区块：外部连接预取与全站样式 —— preconnect 提前与 gstatic（Firebase SDK 域名）建立连接，
+     dns-prefetch 提前解析 Firestore 与 ipwho.is 域名（减少后续请求等待）；下面依次加载全站
+     柔光背景 bg.css、响应式 responsive.css、公共页面样式 site-system.css，版本号 ?v= 是缓存键。 -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
@@ -77,27 +129,38 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 </head>
 
 <body>
+<!-- 区块：返回主站入口 —— 固定右上角的静态链接（.mm-back-home），不依赖脚本与数据。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 深色模式：读取本地主题设置，若是 dark 就给 body 加 dark-mode class（见上方 CSS） -->
 <script>
 // ===== 读取深色模式 =====
+// 页面级小脚本：localStorage 是浏览器本地存储；theme === "dark" 时给 body 加 dark-mode 类，
+// 让上方原生样式的暗色覆写生效。无自定义函数、无网络请求，也不把主题写回存储。
 if(localStorage.getItem("theme") === "dark"){
     document.body.classList.add("dark-mode");
 }
 </script>
 
+<!-- 区块：页面标题 —— 静态文字；具体功能在下面登录门与管理面板。 -->
 <h1>🏆 排行榜管理</h1>
 
 <!-- 登录门 gate：未登录 or 非站长账号时显示这里，阻止进入管理面板 -->
+<!-- 区块：登录门 #gate —— 初始可见，只放提示；下方 onAuthStateChanged 回调在通过显示名匹配后
+     用 style.display 隐藏它并显示 #panel。它的隐藏不是安全凭据，数据访问仍由规则校验。 -->
 <div id="gate" class="gate">
     <p>⚠️ 这个页面只有<b>站长（毛毛账号）</b>能用。</p>
     <p id="gateWhy">请先登录毛毛账号。</p>
 </div>
 
 <!-- 管理主面板 panel：站长登录成功后才显示，包含四大块：查看/改/删、添加记录、删除玩家、呼吸灯名单 -->
+<!-- 区块：管理主面板 #panel —— 初始 style="display:none" 防止未通过前端登录检查前露出操作界面；
+     由下方主脚本的 Firebase Auth 状态回调切换。内部四块依次为成绩列表、添加/覆盖、按名删除、名单维护。 -->
 <div id="panel" style="display:none;">
     <!-- 第一块：选游戏 → 拉全部成绩 → 按所选游戏渲染列表，每行带「改/删」按钮 -->
+    <!-- 区块：成绩查看与改/删 —— 绑定 #gameSel、#msg、#list；「刷新」调用 loadAll() 只读 scores
+         （当前实现未翻页），按所选游戏筛出并排序渲染；每行「改」「删」由 #list 的点击事件委托处理，
+         分别调 modifyScore（公开 PATCH）与 deleteOne（带站长 ID token DELETE）。 -->
     <div class="box">
         <div class="sec-title">🎮 选择游戏　查看/改/删</div>
         <select id="gameSel"></select>
@@ -107,6 +170,8 @@ if(localStorage.getItem("theme") === "dark"){
     </div>
 
     <!-- 第二块：为当前所选游戏添加/覆盖一条记录（公开写，与 report.js 同样的文档 ID 规则） -->
+    <!-- 区块：添加/覆盖成绩 —— 绑定 #addName、#addScore 与按钮 addScore()；以当前 #gameSel 为游戏，
+         POST 创建 scores 文档，若 409 已存在则 PATCH 只更新 score/ts；写入字段受 goodScore 规则约束。 -->
     <div class="box">
         <div class="sec-title">➕ 添加 / 覆盖一条记录（用当前所选游戏）</div>
         <input id="addName" placeholder="玩家名" style="width:46%">
@@ -115,6 +180,8 @@ if(localStorage.getItem("theme") === "dark"){
     </div>
 
     <!-- 第三块：按名字删除某玩家【全部】记录（跨所有游戏），需站长 token -->
+    <!-- 区块：按玩家名批量删除 —— 绑定 #delName 与 deletePlayerAll()；读取 scores 后按名字匹配
+         （当前也只读一页），逐条带 Bearer ID token 发 DELETE，最后由 #msg 汇总成功/失败数量。 -->
     <div class="box">
         <div class="sec-title">🗑️ 按名字删除某玩家【全部】记录（跨所有游戏）</div>
         <input id="delName" placeholder="玩家名" style="width:70%">
@@ -122,6 +189,9 @@ if(localStorage.getItem("theme") === "dark"){
     </div>
 
     <!-- 第四块：呼吸灯名单（special/vips）——彩色特效名单的读/加/删。站长自己无论叫什么都自动亮，这里授权的人也会亮 -->
+    <!-- 区块：呼吸灯名单维护 —— 绑定 #vipMsg、#vipList、#vipName 与 addVip()；数据来自公开读
+         special/vips 的 names 数组，每个「移除」按钮在渲染时绑定 removeVip；保存由 saveVip 带
+         Bearer ID token PATCH special/vips 的 names 字段，规则只允许站长写入。 -->
     <div class="box">
         <div class="sec-title">🎨 呼吸灯名单（排行榜彩色特效 · 你 + 授权的人）</div>
         <div class="msg" id="vipMsg"></div>
@@ -137,10 +207,33 @@ if(localStorage.getItem("theme") === "dark"){
     <a href="allplayers.html" class="back-home" style="left:20px;right:auto;">👥 玩家汇总</a>
 </div>
 
+<!-- 区块：Firebase 依赖与公开配置 —— 固定版本 9.23.0 的 compat 构建提供全局 firebase；
+     ../firebase-config.js 设置 window.FIREBASE_CONFIG，供 auth 回调前初始化。这些脚本同步
+     加载并按顺序执行，必须先于下方使用 firebase 的主管理脚本。 -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="../firebase-config.js"></script>
 <script>
+/* ============================================================================
+   内联脚本：games/admin.html 排行榜旧管理面板
+   【用途】站长登录后管理 scores（按游戏查看、添加/覆盖、修改、单删、按玩家名跨游戏批量删除）
+   与 special/vips 呼吸灯名单（读、追加、移除、保存）。
+   【加载/调用】页面加载执行：初始化 Firebase、注册登录状态监听；按钮通过内联 onclick 调用全局
+   init/loadAll/addScore/deletePlayerAll/addVip；列表「改/删」「移除」按钮由 JS 事件绑定调用。
+   【依赖 DOM】#gate、#gateWhy、#panel、#gameSel、#msg、#list、#addName、#addScore、#delName、
+   #vipMsg、#vipList、#vipName。依赖全局 firebase（compat 版）与 window.FIREBASE_CONFIG；
+   浏览器 fetch、TextEncoder/TextDecoder、Date、localStorage；后端 Firestore REST 的 scores 与 special。
+   【主要流程】① Firebase Auth 登录回调按前端显示名/邮箱匹配判断是否展开面板并获取 ID token →
+   ② init 填游戏下拉并 loadAll（读成绩）与 refreshVip（读名单）→ ③ 增/改/删成绩按对应 REST 方法写库
+   （删除带站长 Bearer token）→ ④ 名单 add/remove 先读后整体保存 names，带 Bearer token PATCH。
+   【权限】前端隐藏/显示只是 UX；scores 公开读、创建/更新时间公开（规则校验字段和范围，不能证明成绩真实），
+   scores 删除与 special 写入依赖 isOwner()（站长 UID + 已验证邮箱）验 Bearer ID token；不修改规则，
+   不把 FS_KEY 或显示名判断当密钥/授权。旧页面 loadAll、deletePlayerAll 取数未分页、添加/修改只做
+   基本输入检查，详情见各函数说明；本轮只补注释。
+   【修改注意】保持 hex 文档 ID 编码、Firestore REST 字段结构、公开写与带 token 操作的边界；
+   玩家名不可拼 innerHTML/inline onclick；出错提示只是 UI，不要删掉 401/403 分支的说明；
+   改完同步测试（只做本地测试），不要访问线上数据。外面引用的共享脚本/样式版本号别乱改。
+   ========================================================================== */
 // ============================================================================
 // 配置区（与 report.js / ranking.html 保持一致）
 // FS_BASE：Firestore REST API 基础地址（项目 + 数据库路径）
@@ -153,9 +246,13 @@ if(localStorage.getItem("theme") === "dark"){
 // ===== 配置（与 report.js / ranking.html 一致）=====
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents"; // Firestore REST 基础地址
 const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // Web API 密钥（记为「密钥」，勿外泄）
+// 说明：FS_KEY 是 Firebase 的 Web API key，随前端源码公开下发，只是项目标识，不是管理员密钥；
+// 它不能替代 firestore.rules：分数公开增改受 goodScore 约束，删除与名单保存由站长身份规则/API 把关。
 // 站长邮箱（混淆存储，防爬虫；与 login.js 相同写法）
 var OWNER_EMAIL = ""; // 站长判定已移除邮箱（零痕迹）；真实鉴权由 admin-api 服务端完成
 var OWNER_EMAILS = [OWNER_EMAIL];   // 站长邮箱数组，方便扩展多个站长
+// 现状补充：本站长判定已不再用邮箱，OWNER_EMAIL 为空串、OWNER_EMAILS 仅作历史兼容且本页未用它们鉴权；
+// 本文件实际用 Firebase Auth 用户显示名/邮箱匹配控制面板显隐，并由 Firestore 规则裁决敏感写入。
 const GAMES = {   // 游戏定义表：label=展示名；best=max 越大越好 / min 越小越好；unit=分数单位
     "2048":  { label: "2048",    best: "max", unit: "分" },
     "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
@@ -180,17 +277,32 @@ const GAMES = {   // 游戏定义表：label=展示名；best=max 越大越好 /
 let __idToken = null;          // 站长登录后拿到的 ID token（用于删除操作鉴权）
 let __owner = false;           // 是否为站长的布尔标记
 
+// firebase.apps 记录本页是否已有 Firebase App 实例；未初始化才用公开配置初始化一次，
+// 避免重复 initializeApp 抛“重复应用”错误。window.FIREBASE_CONFIG 由 ../firebase-config.js 提供。
 if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); } // 只初始化一次 Firebase
 
 // 登录状态变化回调：决定放行还是拦截
+/**
+ * Firebase Auth 登录状态监听回调（匿名函数）：页面加载时注册，登录/退出或令牌刷新后由 SDK 自动调用。
+ * @param {object|null} user Firebase 用户对象；未登录时为 null。user.displayName/email 用于前端匹配。
+ * @returns {void} 不返回；副作用是切换 #gate/#panel 显隐、更新 #gateWhy，匹配时异步写全局 __idToken
+ * 并调用 init() 初始化界面。取消匹配或退出会把 __owner 复位为 false，但不会清空已获得的 __idToken。
+ * 显示名包含“毛毛”或“maomao1ovo1”（不区分大小写）就放行，仅为旧版 UX，不是安全边界：用户可改显示名，
+ * 真实删除/写名单仍必须由 Firestore 规则验证带过来的 ID token 与站长 UID/邮箱验证状态。
+ */
 firebase.auth().onAuthStateChanged(function(user){
     if (user && /毛毛|maomao1ovo1/i.test(String(user.displayName || user.email || ""))) {  // 显示名判定（零邮箱；服务端另有鉴权）
+        // 先按前端显示名规则开放管理面板；布尔标记与面板显隐本身不赋予 Firestore 权限。
         __owner = true;        // 是站长：解锁面板
         document.getElementById("gate").style.display = "none";   // 隐藏登录门
         document.getElementById("panel").style.display = "block"; // 显示管理面板
+        // 获取 Firebase ID token（短期身份令牌，getIdToken 返回 Promise，可能稍后才写入）；
+        // 敏感 DELETE/PATCH 请求以 Authorization: Bearer 携带它，由规则核验签名与身份。
+        // 下面的匿名回调参数 t 即 token 字符串；若尚未到手就点删除/保存，界面会提示稍等。
         user.getIdToken().then(function(t){ __idToken = t; });    // 取 ID token 供删除用
         init();                                                   // 初始化游戏下拉并加载数据
     } else {
+        // 未登录或未匹配：保持/恢复锁定；下面用三元表达式区分“已登录但非站长”与“访客未登录”。
         __owner = false;       // 非站长：保持锁定
         document.getElementById("gate").style.display = "block";   // 显示登录门
         document.getElementById("panel").style.display = "none";   // 隐藏面板
@@ -202,8 +314,15 @@ firebase.auth().onAuthStateChanged(function(user){
 });
 
 // ===== 初始化：游戏下拉 =====
+/**
+ * 初始化管理面板：清空并重建游戏下拉框，随后读取当前游戏的成绩和呼吸灯名单。
+ * @returns {void} 不返回数据；副作用是写 #gameSel 的 option 子节点并触发两个只读网络流程。
+ * 仅在登录回调前端匹配通过后调用；被 Firebase 登录状态变化再次触发时会重建列表。
+ */
 function init(){
     var sel = document.getElementById("gameSel");
+    // 先清空旧 option，防止登录状态重新触发时重复追加；选项用 DOM API + textContent 从常量表生成，
+    // value 是 scores 的 game 标识，显示文字是 label。随后异步加载成绩与名单（互不等待）。
     sel.innerHTML = "";
     for (var id in GAMES){
         var opt = document.createElement("option");
@@ -216,24 +335,43 @@ function init(){
 }
 
 // ===== 呼吸灯名单（special/vips）：读 / 加 / 删 / 存 =====
+/**
+ * 公开只读 special/vips 并渲染呼吸灯名单；读取失败时显示空名单。
+ * @returns {void} 不返回数据；异步更新 #vipMsg 与 #vipList（成功渲染真实名单，失败渲染空列表）。
+ * 发公开 GET 请求，不写 Firestore；失败只影响名单区域，不影响管理面板其他操作。
+ */
 function refreshVip(){
     var box = document.getElementById("vipList");
     var msg = document.getElementById("vipMsg");
+    // 名单容器存在才继续（防御 DOM 缺失）；把提示重置为普通样式并显示加载中，清掉之前成功/失败配色。
     if (!box) return;
     msg.textContent = "加载中..."; msg.className = "msg";
     fetch(FS_BASE + "/special/vips?key=" + FS_KEY)
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then(function(d){
+        // 按 Firestore REST 结构取 names 数组里的 stringValue，过滤空值后交给 renderVip 用纯文本渲染。
+        // special/vips 文档缺失、names 字段缺失或为空时 arr 为空数组，界面按空名单处理。
         var arr = (d.fields && d.fields.names && d.fields.names.arrayValue && d.fields.names.arrayValue.values) || [];
         renderVip(arr.map(function(v){ return v.stringValue; }).filter(Boolean));
     })
+    // 读取/解析失败也渲染空名单（保留默认只亮毛毛的提示）；注意失败和真正的空名单在界面上不可区分。
     .catch(function(){ renderVip([]); });
 }
+/**
+ * 把呼吸灯名单渲染为可操作列表：每行是名字文本和对应「移除」按钮。
+ * @param {string[]} names 要展示的名字数组（按原顺序，不在这里排序或去重）。
+ * @returns {void} 无返回值；会清空后重建 #vipList 子节点，并更新 #vipMsg 的人数/空名单提示。
+ * 名字来自云端可能存在任意字符，因此用 textContent 和 DOM API 写入，避免把玩家名当 HTML 执行。
+ */
 function renderVip(names){
     var box = document.getElementById("vipList");
     var msg = document.getElementById("vipMsg");
+    // 先清空旧行避免重复渲染；有人时显示数量，空数组时说明默认只有「毛毛」会亮（与排行榜页面兜底一致）。
     box.innerHTML = "";
     msg.textContent = names.length ? ("当前名单：" + names.length + " 人") : "名单为空（默认只有「毛毛」会亮）";
+    // 为每个名字创建一行：span.textContent 当纯文本显示、按钮点击通过闭包绑定当前名字 n，
+    // 不把 n 拼到 HTML 或内联 onclick 里，防止名字中的引号/标签破坏页面（XSS）。n 由 forEach 参数传入，
+    // 每次循环形成独立绑定，点击「移除」调用 removeVip(n) 从云端名单中删去该名字后保存。
     names.forEach(function(n){
         var row = document.createElement("div"); row.className = "rowsc"; row.style.borderBottom = "1px solid #eee";
         var span = document.createElement("span"); span.style.display = "inline-block"; span.style.minWidth = "120px"; span.textContent = n;
@@ -242,37 +380,70 @@ function renderVip(names){
         row.appendChild(span); row.appendChild(btn); box.appendChild(row);
     });
 }
+/**
+ * 读取 special/vips 当前的 names 列表，供添加/移除前取最新完整名单。
+ * @returns {Promise<string[]>} 成功时返回名字字符串数组；非 2xx、JSON 出错等失败情况返回空数组（不拒绝）。
+ * 副作用只有公开 GET 请求，不写库；调用方如 addVip/removeVip 在空数组上继续修改并保存，
+ * 所以读取失败可能让保存基于不完整名单，这里按现有行为只说明，不在此处改动。
+ */
 function readVipNames(){
     return fetch(FS_BASE + "/special/vips?key=" + FS_KEY)
+    // 非成功状态不抛错而是返回 []；数组随后经下一段 then 返回，catch 也返回 []。
     .then(function(r){ if(!r.ok) return []; return r.json(); })
     .then(function(d){
+        // 同上，Firestore REST 用 fields.names.arrayValue.values 表示数组，逐项取 stringValue 并去掉空名。
         var arr = (d && d.fields && d.fields.names && d.fields.names.arrayValue && d.fields.names.arrayValue.values) || [];
         return arr.map(function(v){ return v.stringValue; }).filter(Boolean);
     })
+    // 网络/解析异常统一返回空数组，保证返回的 Promise 总有数组可用。
     .catch(function(){ return []; });
 }
+/**
+ * 读取 #vipName 输入并把它加入呼吸灯名单（先查重，再整份保存）。
+ * @returns {void} 不返回数据；异步结果写 #vipMsg/#vipList（保存成功后由 saveVip 重新拉取）。
+ * 空名字在本地拦截并提示；查重使用严格相等的 indexOf（区分大小写），不存在的才 push 并 saveVip。
+ */
 function addVip(){
+    // 先确认输入框存在再取值，trim 去掉首尾空白；空串提示用户，避免给名单加入空名。
     var n = document.getElementById("vipName") ? document.getElementById("vipName").value.trim() : "";
     var msg = document.getElementById("vipMsg");
     if(!n){ msg.textContent = "请输入玩家名"; return; }
+    // 匿名回调：names 为读取到的最新名单；已在名单里（精确同名）就不重复保存，
+    // 否则把新名字追加到末尾并调用 saveVip 把整份名单写回。读失败时 names 为 []，会直接保存只含 n 的名单。
     readVipNames().then(function(names){
         if(names.indexOf(n) >= 0){ msg.textContent = "已在名单里"; return; }
         names.push(n);
         saveVip(names);
     });
 }
+/**
+ * 从呼吸灯名单移除一个名字并保存（根据调用时重新读取的名单过滤）。
+ * @param {string} n 要移除的玩家名（原样比较，区分大小写；名单里重复出现的同名都会被过滤掉）。
+ * @returns {void} 无返回值；异步读取后调用 saveVip 写云端，提示由 saveVip 更新。
+ */
 function removeVip(n){
+    // 匿名回调：filter 返回不含 n 的新数组 next，不原地修改 names；即使名单已无该名字也会再保存一次。
     readVipNames().then(function(names){
         var next = names.filter(function(x){ return x !== n; });
         saveVip(next);
     });
 }
+/**
+ * 把完整 names 名单以站长身份 PATCH 到 special/vips，并处理保存结果提示。
+ * @param {string[]} names 保存后的完整名单（会被转成 Firestore REST 的字符串数组结构）。
+ * @returns {void} 无返回值；成功会清提示为「已保存」并调用 refreshVip 回读，失败更新 #vipMsg。
+ * 副作用：写 Firestore（PATCH 请求，带站长 ID token 的 Authorization: Bearer）；没有本地存储写入。
+ */
 function saveVip(names){
     var msg = document.getElementById("vipMsg");
+    // 前端两道体验性拦截：未通过显示名匹配（__owner 为假）或 ID token 尚未取得时直接提示，不发请求。
     if(!__owner){ msg.textContent = "仅站长可改"; return; }
     if(!__idToken){ msg.textContent = "获取登录令牌中，稍后再试"; return; }
+    // Firestore REST 文档字段表示：names 是数组，元素为 { stringValue: 名字 }；整表替换 names。
     var body = { fields: { names: { arrayValue: { values: names.map(function(n){ return { stringValue: n }; }) } } } };
     // Firestore REST：PATCH = 更新或创建文档（无 PUT 方法）
+    // updateMask.fieldPaths=names 只更新 names 字段，避免覆盖 special/vips 文档可能存在的其他字段；
+    // 授权走 Authorization: Bearer + 站长 ID token，firestore.rules 的 special 写入仅 isOwner() 放行。
     var url = FS_BASE + "/special/vips?updateMask.fieldPaths=names";
     fetch(url, {
         method: "PATCH",
@@ -280,57 +451,112 @@ function saveVip(names){
         body: JSON.stringify(body)
     })
     .then(function(r){
+        // 成功：202/200 等 2xx 都算成功，提示后 refreshVip 重新读云端确认显示；失败按 HTTP 状态区分：
+        // 401/403 说明缺有效登录/非站长/规则未放行，其他状态只通用提示；错误文字不包含 token 本身。
         if(r.ok){ msg.textContent = "✅ 已保存"; refreshVip(); }
         else if(r.status === 401 || r.status === 403){ msg.textContent = "保存被拒：需先用站长账号登录，且 Firestore 规则已放行 special（见说明）"; }
         else { msg.textContent = "保存失败 HTTP " + r.status; }
     })
+    // 网络失败/抛错（如离线、CORS）显示异常信息，取不到 e.message 时用「网络错误」。
     .catch(function(e){ msg.textContent = "保存失败：" + (e.message || "网络错误"); });
 }
 
 // ===== 文档 ID 工具（与 report.js 一致：hex(游戏)+"_"+hex(名字)）=====
+/**
+ * 把文本按 UTF-8 编码成十六进制字符串（每个字节固定两位）。
+ * @param {string} s 待编码文本（游戏 id、玩家名等）。
+ * @returns {string} 小写十六进制串；空串编码为空串。
+ * 用 TextEncoder 先取 UTF-8 字节，中文名也能写成 ASCII 安全的文档 ID；
+ * padStart(2,"0") 给小于 16 的字节补前导 0，保证每个字节占两位、解码可按两位一组还原。
+ */
 function hexStr(s){
     var bytes = new TextEncoder().encode(s);
     var h = "";
     for (var i = 0; i < bytes.length; i++) h += bytes[i].toString(16).padStart(2, "0");
     return h;
 }
+/**
+ * 计算排行榜成绩文档 ID：hex(游戏) + 下划线 + hex(玩家名)，与 report.js/排行榜解码端一致。
+ * @param {string} game 游戏 id（GAMES 的键）。
+ * @param {string} name 玩家名（按原文，trim 由调用方决定）。
+ * @returns {string} 只由 0-9a-f 与下划线组成的文档 ID，因此可直接拼进 REST URL 路径/查询参数。
+ * 同一游戏同一名字总是得到同一个 ID，这正是覆盖/更新旧成绩所依赖的键。
+ */
 function docIdFor(game, name){ return hexStr(game) + "_" + hexStr(name); }
 
+/**
+ * 把 scores 文档 ID 解码回游戏与玩家名。
+ * @param {string} docId scores 文档的 ID（资源路径最后一段）。
+ * @returns {{game: string, name: string}|null} 格式正确时返回游戏、名字；找不到下划线或解码为空返回 null。
+ * 纯函数，不写 DOM。文档 ID 约定了 hex(游戏)_hex(名字)，十六进制字符不含下划线，所以按第一个下划线拆。
+ */
 function decodeDocId(docId){
     var i = docId.indexOf("_");
     if (i < 0) return null;
+    /**
+     * 十六进制串转回 UTF-8 文本的内部辅助函数（供 decodeDocId 分段调用）。
+     * @param {string} h 一段十六进制字符（每两字符一个字节）。
+     * @returns {string} 解码后的文本；长度为奇数或 decode 抛异常时返回空串。
+     * 纯函数；TextDecoder 能正确还原中文等多字节昵称，而不是把每个字节单独当字符。
+     */
     function h2s(h){
+        // 一个字节必须是两位十六进制；奇数长度说明 ID 损坏，判无效返回空串。
         if (h.length % 2) return "";
         var bytes = [];
         for (var j = 0; j < h.length; j += 2) bytes.push(parseInt(h.slice(j, j + 2), 16));
+        // 字节数组转 Uint8Array 后按 UTF-8 解码；异常时返回空串，由调用方按无效 ID 处理。
         try { return new TextDecoder().decode(new Uint8Array(bytes)); } catch(e){ return ""; }
     }
     var game = h2s(docId.slice(0, i));
     var name = h2s(docId.slice(i + 1));
+    // 任一段为空都视为无法识别，返回 null 让调用方跳过该文档。
     if (!game || !name) return null;
     return { game: game, name: name };
 }
 
 // ===== 小工具 =====
+/**
+ * 在主成绩面板 #msg 显示反馈信息，并按成功/失败切换颜色样式。
+ * @param {string} m 提示文字；用 textContent 写入，按纯文本显示（错误信息中的特殊字符不会被解析）。
+ * @param {boolean} ok 真表示成功（class "ok" 绿），假表示失败（class "err" 红）。
+ * @returns {void} 无返回值；副作用是改 #msg 的文本与 className（会覆盖 loading 的普通样式）。
+ */
 function setMsg(m, ok){
     var el = document.getElementById("msg");
     el.textContent = m;
     el.className = "msg " + (ok ? "ok" : "err");
 }
+/**
+ * 取得当前下拉选中的游戏 id。
+ * @returns {string} #gameSel 的当前 value，对应 GAMES 的某个键。
+ * 无副作用；添加、修改、列表读取都以它为当前游戏上下文。
+ */
 function getSelGame(){ return document.getElementById("gameSel").value; }
 
 // ===== 加载全部记录，按所选游戏渲染 =====
+/**
+ * 读取 scores 并渲染当前所选游戏的全部可见成绩行（旧管理页未分页，见下）。
+ * @returns {void} 不返回数据；写 #msg（加载中/条数/错误）与 #list 的 DOM，不写 Firestore。
+ * 请求公开 GET scores，不带 pageSize/nextPageToken：Firestore REST 一页默认最多返回有限条数，
+ * 这里只处理返回的文档，集合更大时看不到后续页（排行榜页已分页，此旧页保留现状）。
+ */
 function loadAll(){
     var msg = document.getElementById("msg");
     var list = document.getElementById("list");
+    // 先把旧状态改为普通样式的“加载中...”，并锁定当前所选游戏，避免后续切换下拉造成渲染与提示错位。
     msg.textContent = "加载中..."; msg.className = "msg";
     var game = getSelGame();
 
+    // 只读请求 scores?key=...；当前没有分页参数，data.documents 可能不存在（空集合/末页）下面用 || []。
     fetch(FS_BASE + "/scores?key=" + FS_KEY)
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then(function(data){
         var docs = data.documents || [];
         var entries = [];
+        // 匿名回调：逐个成绩文档解码 docId，只保留当前所选游戏的记录，跳过无法解码或分数非数值的脏数据；
+        // docId/name/score/ts 放进 entries 供排序和渲染，ts 缺失按 0（界面不显示日期）。
+        // Firestore REST 用 integerValue/doubleValue 字符串表示数字，Number 转成 JS 数值；name 优先取字段，
+        // 没有字段时回退到 docId 解码名（兼容旧数据）。ts 为 Date.now() 毫秒时间戳，用于 new Date 构造日期。
         docs.forEach(function(d){
             var id = decodeDocId(d.name.split("/").pop());
             if (!id || id.game !== game) return;
@@ -342,14 +568,22 @@ function loadAll(){
             entries.push({ docId: d.name.split("/").pop(), name: name, score: score, ts: ts });
         });
 
+        // 没有记录时只提示并提前结束，不排序、不重设列表（列表此前状态由这里保留）。
         if (!entries.length){ msg.textContent = "该游戏暂无记录"; return; }
 
+        // 与排行榜一致：max 类的游戏分数大的在前（dir=-1），猜数字 min 类次数少的在前（dir=1）。
+        // 这里不截取前 N 名，把当前页中匹配到的全部 entries 都渲染给站长管理。
         var dir = GAMES[game].best === "min" ? 1 : -1;
         entries.sort(function(a,b){ return dir * (a.score - b.score); });
 
+        // 清空旧列表（不同游戏/刷新时避免残留行）；之后用 DOM API 创建每一行而不是拼 innerHTML。
         list.innerHTML = "";
+        // 匿名回调：ent 是排好序的一条记录；生成“名字 + 分数单位 + 日期 + 改/删按钮”的行并追加到 #list。
+        // 玩家名是公开可写的不可信文本：b.textContent 只当纯文本显示；改/删按钮把名字、分数、docId 放进
+        // data-*（dataset）属性，由下方事件委托读取，不把玩家名拼进内联事件或 HTML，规避 XSS 与引号破坏。
         entries.forEach(function(ent){
             var dt = ent.ts ? new Date(ent.ts) : null;
+            // 日期取浏览器本地时区的年-月-日（月 +1 因为 getMonth 从 0 起）；ts 为 0 时不显示日期。
             var dtStr = dt ? (dt.getFullYear() + "-" + (dt.getMonth()+1) + "-" + dt.getDate()) : "";
 
             var row = document.createElement("div");
@@ -374,115 +608,200 @@ function loadAll(){
 
             list.appendChild(row);
         });
+        // 显示当前页筛选后的记录条数，让站长知道列表里有多少条可管理。
         msg.textContent = "共 " + entries.length + " 条";
     })
+    // HTTP 失败/网络/解析异常都在此显示错误详情（e.message）并切换为红色错误样式。
     .catch(function(e){ msg.textContent = "加载失败:" + e.message; msg.className = "msg err"; });
 }
 
 // 事件委托（改/删按钮），避免把玩家名拼进内联 onclick（XSS / 引号安全）
+/**
+ * #list 的点击事件委托处理器（匿名回调）：动态行只在容器注册一次监听，点击子按钮时统一分派。
+ * @param {MouseEvent} e 点击事件；e.target 可能是按钮内文字节点，需要 closest("button") 找到所属按钮。
+ * @returns {void} 无返回值；act=mod 调 modifyScore(name, Number(score))，act=del 调 deleteOne(name, docid)，
+ * 点击非按钮区域或其他 act 不做任何事。名字与 docId 从按钮 dataset（data-* 属性）读取，仍按文本处理，
+ * 不执行其中的 HTML/脚本；这种事件委托避免给每个动态按钮写内联 onclick，也避免拼接玩家名带来的注入风险。
+ */
 document.getElementById("list").addEventListener("click", function(e){
+    // closest 在部分旧环境/非元素 target 上不存在，先做能力与空值判断；找不到按钮就忽略。
     var b = e.target && e.target.closest ? e.target.closest("button") : null;
     if (!b) return;
     var act = b.dataset.act;
+    // dataset 里的值都是字符串：分数用 Number 转回数值（原渲染自 Number 解析的数值），docId 原样传。
     if (act === "mod") modifyScore(b.dataset.name, Number(b.dataset.score));
     else if (act === "del") deleteOne(b.dataset.name, b.dataset.docid);
 });
 
 // ===== 添加 / 覆盖（公开写，与报告一致）=====
+/**
+ * 读取 #addName/#addScore，把一条成绩添加或覆盖到当前所选游戏（公开写 REST）。
+ * @returns {void} 不返回数据；结果用 setMsg 提示，成功后 loadAll() 刷新列表；失败显示 HTTP 状态或异常信息。
+ * 副作用：POST scores?documentId=... 新建；若 409 文档已存在，再 PATCH 仅更新 score/ts（不带站长 token）。
+ * 校验：只检查玩家名非空、parseInt 得到非 NaN 的十进制整数；不检查规则的分值上下限，超限由服务端拒绝。
+ */
 function addScore(){
     var name = document.getElementById("addName").value.trim();
+    // parseInt(..., 10) 按十进制解析输入框字符串为整数；取不到数字得到 NaN，立即拦截提示。
+    // trim 去掉玩家名首尾空白，使同一名字生成的文档 ID 稳定（名字本身允许空格）。
     var score = parseInt(document.getElementById("addScore").value, 10);
     if (!name){ setMsg("请填玩家名", false); return; }
     if (isNaN(score)){ setMsg("请填有效分数", false); return; }
     var game = getSelGame();
     var id = docIdFor(game, name);
+    // Firestore REST 写入体：每个字段用类型标记包住。stringValue 是文本；integerValue 必须写成字符串
+    // 形式的整数（规则要求 score 为 int）；ts 写当前 Date.now() 毫秒值，覆盖时也用它刷新时间。
+    // 这些字段与 goodScore 白名单对应，缺少或多出字段会被规则拒绝。
     var body = { fields: {
         game:  { stringValue: game },
         name:  { stringValue: name },
         score: { integerValue: String(score) },
         ts:    { integerValue: String(Date.now()) }
     }};
+    // POST 到 scores?documentId=id 是“创建指定 ID 的文档”，只用公开 key、不带身份凭据；规则 scores 公开 create。
+    // documentId 来自 hexStr，只含十六进制字符和下划线，不含需要转义的 URL 字符。失败各状态见下。
     var url = FS_BASE + "/scores?documentId=" + id + "&key=" + FS_KEY;
     fetch(url, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) })
     .then(function(r){
+        // 200/201 表示创建成功（文档中写入四个字段）：提示后重新加载列表，让站长看到最新记录。
         if (r.status === 200 || r.status === 201){ setMsg("✅ 已添加/覆盖：" + name + " = " + score, true); loadAll(); return; }
+        // 409 Conflict：同一 docId 已存在（同游戏同玩家已有成绩）。改用 PATCH + updateMask 只更新 score、ts，
+        // 不覆盖 game/name 等字段，也不带 Authorization（scores 的 update 同样公开，受规则范围校验）。
+        // 这里未在 POST 前先查存在性，而是依靠 409 分支完成覆盖，减少一次额外往返。
         if (r.status === 409){
             var patchUrl = FS_BASE + "/scores/" + id + "?key=" + FS_KEY +
                 "&updateMask.fieldPaths=score&updateMask.fieldPaths=ts";
             return fetch(patchUrl, { method:"PATCH", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ fields: { score:{ integerValue:String(score) }, ts:{ integerValue:String(Date.now()) } } }) })
+            // PATCH 成功（2xx）再提示已覆盖并刷新；否则显示覆盖失败的 HTTP 状态，不误报成功。
             .then(function(p){ if(p.ok){ setMsg("✅ 已覆盖：" + name + " = " + score, true); loadAll(); } else { setMsg("覆盖失败 HTTP " + p.status, false); } });
         }
+        // 其他状态（如规则校验失败返回 403、格式/路径错误等）统一显示“添加失败 HTTP 状态码”。
         setMsg("添加失败 HTTP " + r.status, false);
     })
+    // fetch 网络异常（断网、CORS 等）进入这里；规则拒绝不是网络异常，会带 HTTP 状态走上面的分支。
     .catch(function(e){ setMsg("添加失败:" + e.message, false); });
 }
 
 // ===== 修改分数（公开写）=====
+/**
+ * 用 prompt 输入框修改当前所选游戏中某玩家的分数，并刷新该条记录的 ts（更新时间）。
+ * @param {string} name 要改分的玩家名（来自行按钮 dataset，同时用于生成文档 ID 与提示文案）。
+ * @param {number} curScore 当前分数，仅用作 prompt 预填默认值。
+ * @returns {void} 不返回数据；弹窗取消、输入非整数时不动云端；成功/失败由 setMsg 显示，成功会 loadAll。
+ * 副作用：prompt 模态交互；PATCH scores/{docId} 仅更新 score/ts（公开写，不带 token）。
+ */
 function modifyScore(name, curScore){
+    // prompt 返回用户输入字符串；点击取消返回 null（直接返回不修改）。预填当前分数便于小改。
     var now = prompt("修改「" + name + "」的分数（当前 " + curScore + "）：", curScore);
     if (now === null) return;
     now = parseInt(now, 10);
+    // 非数字输入提示「分数无效」；同样只做 parseInt 的本地校验，范围由 Firestore goodScore 规则把关。
     if (isNaN(now)){ setMsg("分数无效", false); return; }
     var game = getSelGame();
     var id = docIdFor(game, name);
+    // 只更新 score 与 ts 两次 fieldPaths，保留文档里的 game/name；分数以 REST integerValue 字符串整数提交，
+    // ts 刷新为 Date.now()。公开 update 必须通过规则（不允许超出该游戏的分数范围）。
     var patchUrl = FS_BASE + "/scores/" + id + "?key=" + FS_KEY +
         "&updateMask.fieldPaths=score&updateMask.fieldPaths=ts";
     fetch(patchUrl, { method:"PATCH", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ fields: { score:{ integerValue:String(now) }, ts:{ integerValue:String(Date.now()) } } }) })
     .then(function(r){
+        // r.ok 涵盖所有 2xx；成功后提示并 loadAll 重新读取，让分数和日期反映服务端结果。
         if (r.ok){ setMsg("✅ 已修改 " + name + " = " + now, true); loadAll(); }
         else { setMsg("修改失败 HTTP " + r.status, false); }
     })
+    // 网络异常显示具体 e.message；不会把失败误报成已修改。
     .catch(function(e){ setMsg("修改失败:" + e.message, false); });
 }
 
 // ===== 删除单条记录（需站长 token，规则里仅站长可删）=====
+/**
+ * 删除一条成绩文档：先本地确认，再携带 Firebase 登录 ID token 发 DELETE。
+ * @param {string} name 玩家名，只用于确认框和成功提示（不拼进请求地址）。
+ * @param {string} docId 要删的 scores 文档 ID（行按钮 dataset 传入），拼到 REST 文档路径末尾。
+ * @returns {void} 无返回值；成功后 setMsg 提示并 loadAll 刷新；取消/无权限/失败不改列表并显示原因。
+ * 副作用：confirm 模态框；DELETE 请求删 Firestore 文档（不可撤销）。__owner/__idToken 只是前端拦截，
+ * 即使绕过，Firestore 规则也会对不带有效站长身份的删除返回拒绝（401/403）。
+ */
 function deleteOne(name, docId){
+    // 先检查前端标记和确认框；不满足就不发请求。confirm 取消返回 false，因此也直接返回。
     if (!__owner){ setMsg("仅站长可删", false); return; }
     if (!confirm("确定删除「" + name + "」的这条记录？")) return;
+    // getIdToken 是异步取得的；尚未拿到 token 时提示稍后再点，不发送无凭据的删除。
     if (!__idToken){ setMsg("正在获取登录令牌，请稍后再试", false); return; }
+    // DELETE 不带公开 key，只带 Authorization: Bearer 站长 ID token；firestore.rules 的 allow delete: if isOwner()。
     var delUrl = FS_BASE + "/scores/" + docId;
     fetch(delUrl, { method:"DELETE", headers:{ "Authorization": "Bearer " + __idToken } })
     .then(function(r){
+        // 成功：提示后刷新列表；401/403：说明缺少有效登录、非站长或云端规则未放行删除，不是网络故障；
+        // 其他 HTTP 状态原样告知，避免误以为已删除。
         if (r.ok){ setMsg("✅ 已删除：" + name, true); loadAll(); }
         else if (r.status === 403 || r.status === 401){ setMsg("删除被拒：需先在 Firestore 规则里放行站长删除（见说明），且用站长账号登录", false); }
         else { setMsg("删除失败 HTTP " + r.status, false); }
     })
+    // 网络/其他异常不删除本地条目，仅显示失败原因。
     .catch(function(e){ setMsg("删除失败:" + e.message, false); });
 }
 
 // ===== 删除某玩家全部记录（跨所有游戏）=====
+/**
+ * 按 #delName 的名字，删除该玩家在 scores 中所有游戏的成绩（不可撤销的批量操作）。
+ * @returns {void} 无返回值；先校验输入/前端站长标记/二次确认/token，再读 scores 找到目标逐条删除。
+ * 副作用：公开 GET scores（未翻页，只扫描默认第一页）、多个带 Bearer token 的 DELETE、DOM 提示与 loadAll。
+ * 名字匹配采用从 f.name 或 docId 解码出的原始名字严格相等；删除结果按成功/失败计数汇总，单条失败不中断。
+ */
 function deletePlayerAll(){
     var name = document.getElementById("delName").value.trim();
+    // 依次守住四道门：非空名字、前端站长标记、用户确认、可用 ID token；任一不满足都不进入扫描删除。
+    // 前端标记仅 UX；服务器规则仍要独立验证每个 DELETE 携带的 token 是否站长。
     if (!name){ setMsg("请填要删除的玩家名", false); return; }
     if (!__owner){ setMsg("仅站长可删", false); return; }
     if (!confirm("确定删除玩家「" + name + "」在所有游戏里的全部记录？此操作不可撤销！")) return;
     if (!__idToken){ setMsg("正在获取登录令牌，请稍后再试", false); return; }
 
+    // 与 loadAll 一样未传 pageSize/pageToken：只读取 REST 默认第一页，集合更大时可能漏掉目标记录。
+    // 这里没有按名字过滤的服务端查询能力（字段名不在 URL 查询里），所以取回后在本地逐一匹配。
     fetch(FS_BASE + "/scores?key=" + FS_KEY)
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then(function(data){
         var docs = data.documents || [];
         var targets = [];
+        // 匿名回调：逐个文档确定玩家名——字段 name.stringValue 优先，否则解码 docId 取 name；
+        // 解码失败时 (… || {}).name 为 undefined，不会等于非空输入名。只有严格相等才把它加入 targets。
+        // 注意字段 name 与 docId 内的名字在本页添加时总是一致；若历史数据两者不一致，这里以字段 name 为准。
         docs.forEach(function(d){
             var f = d.fields || {};
             var pnm = f.name ? f.name.stringValue : (decodeDocId(d.name.split("/").pop()) || {}).name;
             if (pnm === name) targets.push(d.name.split("/").pop());
         });
+        // 一个匹配目标都没有时提示未找到并结束，不发送 DELETE。
         if (!targets.length){ setMsg("没有找到玩家「" + name + "」的记录", false); return; }
 
         var done = 0, failed = 0;
+        /**
+         * 串行删除 targets 中第 i 条成绩的内部递归函数：一条请求结束后再发下一条，全部处理完再汇总。
+         * @param {number} i 当前要删的目标下标（从 0 起）；达到 targets.length 表示结束。
+         * @returns {void} 不返回数据；副作用为 DELETE Firestore 成绩、累计 done/failed、结束提示与 loadAll 刷新。
+         * 单条网络/HTTP 失败只增加 failed 并继续后面的目标；这里不重试，因此可能留下部分记录，最终提示会显示失败数。
+         */
         function next(i){
+            // 终止条件：所有目标都处理过 → setMsg 汇总（failed===0 用成功绿色，否则错误红色），刷新列表。
             if (i >= targets.length){ setMsg("✅ 删除完成：成功 " + done + " 条" + (failed ? "，失败 " + failed + " 条" : ""), failed === 0); loadAll(); return; }
+            // 当前目标：把文档 ID 拼成 /scores/{id} 的 DELETE 地址；用 .replace 把斜杠防御性换成下划线，
+            // 防止意外值被当成多级路径。正常 docId 只有 hex 字符与下划线，本来已 URL 安全；不带公开 key。
+            // Authorization 仍是站长 ID token，每条 DELETE 都要由规则单次验权。
             var delUrl = FS_BASE + "/scores/" + targets[i].replace(/\//g, "_"); // docId 已 URL 安全
             fetch(delUrl, { method:"DELETE", headers:{ "Authorization": "Bearer " + __idToken } })
             .then(function(r){
+                // HTTP 2xx 记成功，其余（含 401/403/404）记失败；无论结果都推进到下一个目标。
                 if (r.ok) done++; else failed++;
                 next(i + 1);
             })
+            // 网络异常也记一次失败并继续其余目标，避免一张请求断网就卡住整个批次。
             .catch(function(){ failed++; next(i + 1); });
         }
         next(0);
     })
+    // 读取成绩列表失败（HTTP/网络/解析）时只提示读取失败，未进入删除阶段。
     .catch(function(e){ setMsg("读取失败:" + e.message, false); });
 }
 </script>

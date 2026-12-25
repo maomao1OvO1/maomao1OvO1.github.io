@@ -13,6 +13,24 @@
  * 被哪些页面引用：index.html / photo.html / games.html 等（所有加载了本脚本的页面）
  * =================================================================
  */
+/* ----------------------------------------------------------------------------
+   【当前实际加载与分工】首页 index.html 在文末以 <script defer src="./main.js?v=19"></script> 加载，
+   defer 让浏览器先解析完 HTML，再在执行前按文档顺序运行；其他页面是否引用要以各自页面为准。
+   本文件不实现登录门、AI 余额查询或公告回退：登录门在 login.js，AI 余额的 checkBalance()/
+   clearTokensState() 在 tokens.js（由 js/home/04-lazy-load-weather-tokens.js 在 window load 后异步引入），
+   公告回退/弹窗都在 site-shell.js。这里只在加载动画结束时可选地调用 window.showLoginGate()。
+   【依赖的 DOM / 接口】#theme-toggle（主题按钮）、#avatar 与 #easter-egg（头像彩蛋）、
+   #last-time（访问时间）、#quote（随机语录）、#nickname/#nicknameShow（玩家昵称）、
+   #loader 与 .progress-bar（旧版全屏加载层，可不存在）。浏览器接口：localStorage、navigator.serviceWorker。
+   【主要流程】恢复主题并接管切换 → 头像连点彩蛋 → 生成装饰粒子 → 写最后访问时间 → 渲染随机语录 →
+   恢复/保存玩家昵称 → hideLoader() 控制加载动画并按需唤起登录门 → 注册 /sw.js 离线缓存。
+   【修改注意点】改完要同步递增引用页的 ?v= 与 sw.js 的 CACHE_NAME，不要只改其中一处；
+   当前注册地址是 /sw.js?v=114，对应 sw.js 的 CACHE_NAME "maomao-v114"，且 sw.js 的 CORE_ASSETS
+   也写了 /main.js?v=19（本轮只补注释，不改数值、不增删缓存条目）。涉及本文件时通常要同步
+   index.html 的 main.js?v= 与 sw.js 里的清单条目/缓存代次；注意注释不要声称本文件负责了别的模块。
+   QUOTES 里的英文原文与出处供维护核对，页面只显示中文与作者；新增语录要查证并同步维护文档。
+   往页面写昵称等用户可控文本要继续用 textContent，不能为了省事改成 innerHTML。
+   ============================================================================ */
 
 // ===== 深色模式 =====
 // 主题切换按钮元素引用；页面内应存在 id 为 "theme-toggle" 的按钮
@@ -20,6 +38,8 @@ const themeBtn = document.getElementById("theme-toggle");
 
 // 读取保存主题
 // 根据 localStorage 里上次保存的主题，一进页面就套用深色模式（避免闪烁）
+// 这里补上 site-config.js 在 <head> 里已经先做的 data-theme，并同步 body 的类与按钮图标（旧逻辑依赖这两者）。
+// 只把保存值严格等于 "dark" 当深色，其它值按浅色；此处读写 localStorage 没有 try/catch。
 if(localStorage.getItem("theme") === "dark"){
     document.body.classList.add("dark-mode");
     document.documentElement.setAttribute("data-theme", "dark");
@@ -31,9 +51,12 @@ if(localStorage.getItem("theme") === "dark"){
 // 点击切换
 // 功能：点一下按钮切换深色/浅色，并把选择写回 localStorage 供下次读取
 // 按钮文案：深色时显示 "☀️"(点击切回浅色)；浅色时显示 "🌙"
+// 下面的 onclick 是匿名事件处理函数：无显式参数、无返回值；副作用见上一行原注释与函数内注释。
+// 它由 main.js 直接绑定，site-shell.js 会把同一按钮移进共享顶栏但不重绑，所以首页不会出现两份点击逻辑。
 if(themeBtn){
     themeBtn.onclick = function(){
         document.body.classList.toggle("dark-mode");
+        // 先 toggle body 上的 dark-mode，再按切换后的结果统一写存储、data-theme 与按钮图标，避免两处状态不一致。
         if(document.body.classList.contains("dark-mode")){
             localStorage.setItem("theme", "dark");
             document.documentElement.setAttribute("data-theme", "dark");
@@ -54,6 +77,10 @@ const avatar = document.getElementById("avatar");
 // 功能：连点头像 10 次触发一次彩蛋动画（利用 CSS 动画重放）
 // 关键逻辑：用 void egg.offsetWidth 强制 reflow，从而让同一个动画能从头再播；
 //           按时间轴依次播放大/小圆环与“shine”闪烁效果。
+// 下面的 onclick 是匿名事件处理函数：无显式参数、无返回值；副作用是改 #easter-egg 的 class/内联 animation
+// 并注册三个定时器。easterClicks 在内存里计数，刷新即清零，不写 localStorage、不发网络请求。
+// 10 是触发次数门槛：未满直接 return，满 10 次就归零，所以之后重新累计；
+// 早退时页面不会做任何 DOM 修改，也不弹提示，这是原有的“隐藏彩蛋”行为。
 if(avatar){
     avatar.onclick = function(){
         easterClicks++;
@@ -61,12 +88,17 @@ if(avatar){
         easterClicks = 0;
         const egg = document.getElementById("easter-egg");
         if(egg){
+            // 先移除上次留下的动画类与内联 animation，再用 void 读取 offsetWidth 强制浏览器同步计算布局（回流）；
+            // 同一元素上同名 CSS 动画只有先彻底清掉并触发一次重排，才能从头再播，否则可能直接停在结束状态。
             egg.classList.remove("shine");
             egg.classList.remove("circle-show");
             egg.classList.remove("small-circle-show");
             egg.style.animation = "none";
             void egg.offsetWidth;
             egg.style.animation = "easterPop 0.8s ease-out forwards";
+            // 三个 setTimeout 回调均无参数、无返回值，只是按时间轴改 class/样式：
+            // 800ms 显示大、小圆环；1000ms 清掉旧 shine 并用另一次强制回流重放闪烁；1800ms 开始 0.8 秒淡出。
+            // 这些毫秒数与 CSS 动画时长配合（0.8s）；它们是视觉效果参数，不是业务超时，不要随意改成不对应的值。
             setTimeout(function(){
                 egg.classList.add("circle-show");
                 egg.classList.add("small-circle-show");
@@ -90,6 +122,9 @@ particleBox.id = "floating-particles";
 // 生成的粒子数量
 const particleCount = 12;
 // 循环生成粒子：随机位置、随机尺寸、随机动画时长/延迟，让粒子分布与运动错落自然
+// 数值原因：12 个装饰星尘足以铺开氛围，又不至于在低端设备创建太多动画节点；
+// left/top 取 random()*100%（0–100%）；尺寸 3 + random()*5 即 3–8px；周期 8 + random()*8 即 8–16 秒；
+// 延迟 random()*8 即 0–8 秒，把各粒子的起步时间错开，免得 12 个同时闪动。每次刷新值都不同，属纯装饰、无业务状态。
 for (let i = 0; i < particleCount; i++) {
     const particle = document.createElement("div");
     particle.className = "particle";
@@ -111,6 +146,9 @@ let visitTime = new Date();
 // “最后访问时间”展示元素引用
 let lastTime = document.getElementById("last-time");
 // 功能：把当前访问时间拼接成中文（年月日 时:分:秒）写入页面
+// 这里没有自研函数：仅当页面存在 #last-time 时，把本次打开页面时的 Date 拆成年月日时分秒拼成字符串。
+// getMonth() 从 0 数到 11，所以 +1 才是日常的 1–12 月；拼接内容全是固定文字和数字，不存在用户输入。
+// 注意它只是“本次打开页面”的时间，不是从存储读出的真正历史最后访问时间；刷新即变。
 if(lastTime){
     lastTime.innerHTML = "你访问于：" +
         visitTime.getFullYear() + "年" +
@@ -128,6 +166,8 @@ if(lastTime){
 // 结构：{ text: 页面展示的中文, author: 作者, original: 英文原文, source: 一手来源 URL }
 // 页面只显示 text + " ——" + author；original/source 不显示，供维护核对（完整查证记录见 docs/quotes.md）。
 // 以后新增：先去 docs/quotes.md 按流程查证一手来源，再加入一条并同步更新文档与 main.js 版本号。
+// 这份数据表供下方随机取一条；original/source 是出处核对资料，不进入页面显示，也不应该删掉。
+// 改写文案时请保留作者与真实出处；页面渲染时只取 text 与 author，用 textContent 写入，不拼接 HTML。
 var QUOTES = [
   {
     text: "空谈无益，拿代码来。",
@@ -252,9 +292,11 @@ var QUOTES = [
 ];
 
 // 取一个随机下标（0 ~ QUOTES.length-1）；每次刷新都随机一次
+// Math.random() 的值域是 [0, 1)，乘长度再向下取整刚好落在 0 到 length-1，不会越界。
 var randomIndex = Math.floor(Math.random() * QUOTES.length);
 // 用 DOM 节点安全写入：textContent 分别写正文和作者，不用 innerHTML，避免将来新增数据时引入注入风险。
 // 作者整体不拆行（white-space: nowrap），放不下时整个 " ——作者" 换到下一行，避免 —— 被单独挤成一行。
+// 没有 #quote 的页面跳过整个渲染；有元素时先清空旧占位文字，再分别插入正文小标签和作者区。
 var quote = document.getElementById("quote");
 if (quote) {
   var chosen = QUOTES[randomIndex];
@@ -266,6 +308,8 @@ if (quote) {
   quoteAuthor.className = "mm-quote-author";
   // 破折号和作者第一个词绑成一个不可拆的小单元，避免只剩 “——” 在一行；
   // 作者较长时只允许在后面的单词之间换行。
+  // authorWords.shift() 会取出并删掉数组第一个词，拼到前导破折号后放进同一个不可拆的 span；
+  // 剩下的词用普通文本节点接回去（为空时就不追加），最后和正文一起挂进 #quote。
   var authorWords = String(chosen.author || "").split(" ");
   var authorLead = document.createElement("span");
   authorLead.className = "mm-quote-author-lead";
@@ -281,9 +325,16 @@ if (quote) {
 // 参数：无
 // 返回：无
 // 关键逻辑：用 textContent 而非 innerHTML 写入昵称，防止 XSS（昵称含 <img onerror> 不执行）
+// 补充：实际返回值是 undefined（无显式返回值）；副作用仅限写入 localStorage.playerName 与更新 #nicknameShow。
+// 函数假定页面有 #nickname 与 #nicknameShow 两个元素；它不从其他地方读昵称。
+// .replace(/\s+/g, " ") 把连续空白（空格、换行、制表等）压成一个空格，.trim() 去首尾空白；
+// 清空后为空字符串就什么都不做（不覆盖已有昵称，也不清空显示）。正则的 g 标志表示替换所有匹配。
 function saveNickname(){
     let name = document.getElementById("nickname").value.replace(/\s+/g, " ").trim();
     name = Array.from(name).slice(0, 24).join("");   // 与 report.js 的昵称限长保持一致
+    // Array.from 按 Unicode 码点拆字符，再取前 24 个后用 join("") 拼回，避免把代理对（如多数 emoji）截成半个乱码；
+    // 24 这个上限与输入框 maxlength、上报脚本一致，JS 再截一次可防绕过输入框限制直接写入超长昵称。
+    // 只有非空昵称才保存：localStorage.setItem 失败（隐私模式/禁用）时这里没有捕获，会向外抛错。
     if(name){
         localStorage.setItem("playerName", name);
         // 用 textContent 防 XSS(昵称含 <img onerror> 等不会执行)
@@ -293,6 +344,8 @@ function saveNickname(){
 
 // 自动读取昵称
 // 页面加载时读取之前保存的昵称并直接显示（无需点击保存）
+// 这是顶层回显语句，不是函数：只有 localStorage.playerName 有值时才把 "当前玩家：" + 昵称
+// 用 textContent 写进 #nicknameShow；不会自动填回输入框 #nickname，也不会恢复上次未保存的输入。
 let playerName = localStorage.getItem("playerName");
 if(playerName){
     document.getElementById("nicknameShow").textContent = "当前玩家：" + playerName;
@@ -306,9 +359,16 @@ if(playerName){
 //     资源慢→按真实进度爬。两者都到 100% 且保底时间到，才淡出进入主界面。
 //   - 对页面内所有 <img>/<link css>/<script src> 监听 load/error，
 //     任何资源完成即加一；6 秒兜底强制完成，防资源卡死。
+// 补充：参数无，显式返回值无（undefined）。副作用：读写 #loader、.progress-bar、body 的 class/style，
+// 注册资源事件与 window load，启动/清理定时器，淡出后可能调用 window.showLoginGate()。
+// 两种入口：① 新版首页没有 #loader → 直接移除 loading、加 page-show，并调用已有的登录门函数后返回；
+//           ② 旧页有 #loader 但找不到 .progress-bar → 直接 return，既不隐藏加载层也不调用登录门。
+// 进度规则按当前实现：真实资源完成比例与“已过去时间 / MIN_SHOW_MS”都到 100% 才会 finish()；
+// 原注释中个别“2 秒/6 秒”是历史值，下面新增说明以当前代码常量和超时为准（本次只加注释，不改行为）。
 function hideLoader(){
     let loader = document.getElementById("loader");
     // 2026-12-23 重构：新版首页不再放全屏 loader，直接显示内容并进入登录门
+    // 这条新路径不统计资源、不启动定时器，也没有后面的 300ms 淡出延迟。
     if(!loader){
         document.body.classList.remove("loading");
         document.body.classList.add("page-show");
@@ -316,6 +376,7 @@ function hideLoader(){
         return;
     }
     let bar = document.querySelector(".progress-bar");
+    // 旧页面 DOM 结构变了就可能找不到进度条；当前实现选择直接退出，避免对 null 写 style 抛异常。
     if(!bar){ return; }
 
     const MIN_SHOW_MS = 1000;      // 保底展示时长(1秒)
@@ -323,22 +384,33 @@ function hideLoader(){
     let done = 0, total = 0, finished = false;   // 已完成资源数 / 资源总数 / 是否已结束
 
     // 真实资源进度：已完成的资源占全部资源的百分比；无资源时视为 100%
+    // 嵌套函数 realPct：无参数，返回 0–100 的 number；只读闭包里的 done/total，不修改状态。
+    // total 为 0 时返回 100 是为了避免除以零，但真正能否结束还要看 maybeFinish 的 total > 0 条件。
     function realPct(){           // 真实资源进度
         return total > 0 ? (done / total * 100) : 100;
     }
     // 时间进度：按保底时长线性推进（0 → 100%）
+    // 嵌套函数 timePct：无参数，返回 0–100 的 number；从 startTime 起按 MIN_SHOW_MS 线性计算，Math.min 封顶。
+    // 行尾旧注释里的“2秒”是旧值：现在 MIN_SHOW_MS=1000，时间曲线在 1 秒内走完。
     function timePct(){           // 时间进度(2秒内线性)
         return Math.min(100, (Date.now() - startTime) / MIN_SHOW_MS * 100);
     }
     // 展示进度：取「真实进度」与「时间进度」二者较小，避免超前于真实加载，也不快于保底曲线
+    // 嵌套函数 displayPct：无参数，返回 0–100 的 number（两者取小），无副作用。
     function displayPct(){        // 二者取小: 不超前于真实, 也不快于保底曲线
         return Math.min(realPct(), timePct());
     }
     // 把当前展示进度写到进度条宽度（限制在 0~100%，且结束后不再更新）
+    // 嵌套函数 render：无参数，返回 undefined；仅当 bar 存在且尚未 finished 时写内联 width，副作用是 DOM 样式。
+    // Math.max(0, Math.min(100, …)) 把百分比夹在合法范围，计数万一超过 total 也不会画出超长宽度。
     function render(){
         if(bar && !finished) bar.style.width = Math.max(0, Math.min(100, displayPct())) + "%";
     }
     // 检查是否满足结束条件：真实资源全部完成 且 保底时间已到
+    // 嵌套函数 maybeFinish：无参数，返回 undefined；先 render 刷新显示，finished 时直接返回（幂等），
+    // 未到结束条件就等下一次 tick 或资源回调再试，不自己排定时器。
+    // 结束条件 total > 0 && done >= total && 已过 MIN_SHOW_MS：真实资源做完只是其一，还要熬过保底展示时间。
+    // 边界：total 为 0 时 total > 0 为 false，所以无资源页面不会自动 finish（详见 track() 的说明）。
     function maybeFinish(){
         if(finished) return;
         render();
@@ -348,6 +420,10 @@ function hideLoader(){
         }
     }
     // 播放完成：进度条拉满、淡出加载层、进入主界面，并触发登录门逻辑
+    // 嵌套函数 finish：无参数，返回 undefined；finished 是幂等标志，重复的资源回调/定时器不会再启动第二轮淡出。
+    // 先把进度条拉满、把 loader 的 opacity 设 0；300ms 给 CSS 淡出留时间，到点才 display:none，
+    // 再把 body 从 loading 切到 page-show（显示主界面），并调用 window.showLoginGate（若 login.js 已定义）。
+    // 副作用为 DOM 样式/类名与一个定时器；不写存储、不发网络请求。
     function finish(){
         if(finished) return;
         finished = true;
@@ -359,9 +435,12 @@ function hideLoader(){
             document.body.classList.add("page-show");
             if(window.showLoginGate) window.showLoginGate();
         }, 300);
+        // ↑ 上面的 setTimeout 回调无参数、无返回值，只负责“淡出结束后”隐藏加载层并进入主界面。
     }
 
     // 每 50ms 刷新一次(时间曲线推进, 让进度平滑)
+    // setInterval 回调无参数、无返回值：每 50ms 调 render() 让时间曲线平滑推进，再调 maybeFinish() 判断结束；
+    // 一旦 finished 就 clearInterval(tick) 停止轮询。50ms≈每秒 20 次，兼顾进度条观感与定时器开销。
     const tick = setInterval(function(){
         render();
         maybeFinish();
@@ -370,6 +449,7 @@ function hideLoader(){
 
     // ---- 实测: 页面加载了多少真实资源 ----
     // 统计页面内影响观感的资源：图片、样式表、外部脚本
+    // 嵌套函数 track：无参数，返回 undefined；重置 done/total 并扫描文档，副作用是修改闭包计数、注册监听、启动兜底定时器。
     function track(){
         if(finished) return;
         const docs = Array.from(document.querySelectorAll("img[src]"));            // 图片
@@ -382,11 +462,19 @@ function hideLoader(){
         // 没有任何资源：走纯时间曲线，保底时长结束后由 maybeFinish 完成
         if(total === 0){
             done = 0;              // 无资源: 走纯时间曲线, 2秒后完成
+            // 现状说明：total === 0 时 realPct() 虽然按 100% 返回，但 maybeFinish() 仍要求 total > 0，
+            // 所以没有资源的页面其实不会像旧注释说的“2秒后自动完成”，而会停在加载层。这里只如实补注，不修改行为。
             return;
         }
+        // onOne 是资源完成回调（函数表达式）：无参数，返回 undefined；每调用一次把 done 加 1 再尝试结束。
+        // load 成功与 error 失败共用它，让坏资源也能算“已处理”，避免一张坏图把加载层永远卡住。
         const onOne = function(){ done += 1; maybeFinish(); };  // 任一资源完成回调
         const all = [...docs, ...links, ...scripts];
+        // all.forEach 回调：参数 el 是单个 img、link 或 script 元素，无返回值；只为每个资源登记一次完成计数。
         all.forEach(function(el){
+            // 已能判定完成的直接计数；否则各挂一次性的 load/error（{once:true} 触发后自动移除监听）。
+            // 注意：普通外链 script/link 在现代浏览器通常没有图片那种 complete 语义，若错过它早已发生的 load，
+            // 监听可能永远等不到；这正是还需要下面 3 秒定时器与 window load 双兜底的原因。
             if(el.complete || el.readyState === "complete"){ onOne(); return; }    // 已加载完直接计数
             el.addEventListener("load", onOne, { once:true });                     // 加载完成
             el.addEventListener("error", onOne, { once:true });                    // 加载失败也计数
@@ -395,16 +483,25 @@ function hideLoader(){
         // 2026-09-14 性能优化：原为 6 秒。慢网（国内访问 GitHub 每个资源 2~6 秒）下，
         // 等满 6 秒才显示内容，访客体感就是"网站卡住了"；缩短到 3 秒，页面先用起来，
         // 没下完的资源继续在后台加载（图片/脚本各自就绪后自己补上）。
+        // 下面的 setTimeout 回调无参数、无返回值：到 3 秒就把 done 补成 total 再 maybeFinish；
+        // 只改计数，不取消资源监听、不中断下载。若还没到 MIN_SHOW_MS，则等 tick 时间曲线走完再结束；
+        // finished 的守卫使后续真实 load/error 或 window load 不会重复收尾。
         setTimeout(function(){ if(!finished){ done = total; maybeFinish(); } }, 3000);
     }
 
     track();
     // 兜底：页面 load 事件（全部资源就绪）到达时，强制把真实进度视为完成
+    // 这里的匿名事件回调无参数（不使用传入的 Event）、无返回值；{once:true} 只执行一次。
+    // 当某个资源在监听登记前就已加载完（可能不再触发 load），由整页 load 把计数补满；已完成或被 3 秒兜底收尾过，
+    // finished 守卫会让它不再重复动作。
     window.addEventListener("load", function(){
         if(!finished){ done = total; maybeFinish(); }
     }, { once:true });
 }
 
+// 启动 hideLoader：document.readyState 还是 "loading" 说明 HTML 尚未解析完，就等 DOMContentLoaded（把 hideLoader
+// 本身作为回调注册，它没有参数、不使用 Event，且靠内部状态防重入）；否则（defer 脚本通常已是 interactive）
+// 立即调用，让加载层尽早开始推进。
 if(document.readyState === "loading"){
     document.addEventListener("DOMContentLoaded", hideLoader);
 }else{
@@ -415,8 +512,14 @@ if(document.readyState === "loading"){
 // 功能：若浏览器支持，注册 /sw.js 作为 Service Worker，实现离线缓存与二次访问加速
 // 注意：Cloudflare 对 /sw.js 有 4 小时边缘缓存；注册 URL 带版本号并设置 updateViaCache:none，
 //       保证发布新 SW 后能绕过旧 CDN 缓存。每次 bump SW 的 CACHE_NAME 时同步更新这里的 v=。
+// 补充：register 第一项是 SW 脚本 URL（当前 /sw.js?v=114，需与 sw.js 的 CACHE_NAME 代次配套）；
+// 第二项 updateViaCache:"none" 表示检查/导入 SW 脚本时不走浏览器 HTTP 缓存，配合带版本号的地址，减少旧 sw.js 被缓存卡住更新。
+// register 返回 Promise，这里不保存它；先探测 navigator 是否有 serviceWorker，旧浏览器或非安全上下文就跳过。
+// 注意它只负责注册与触发浏览器更新检查；预缓存、清旧缓存和接管请求都在 sw.js 的 install/activate/fetch 里。
 if("serviceWorker" in navigator){
     navigator.serviceWorker.register("/sw.js?v=114", {updateViaCache:"none"})
+    // 失败回调：参数 error 是注册失败原因，无返回值；只打印到控制台，不弹窗、不阻塞页面其它功能。
+    // 常见失败：HTTP 非 localhost 不是安全上下文、浏览器禁用 Service Worker 或脚本地址错误。
     .catch(function(error){
         console.log("Service Worker 注册失败:", error);
     });

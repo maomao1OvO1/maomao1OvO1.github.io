@@ -12,6 +12,9 @@ p_a_combo.py —— 《共鸣之塔》A 路补丁：连杀提示重做（右侧�
   · 幂等：已打过（含 drawComboBadge 标记）则提示后退出 0；
   · 落盘前把原文件备份为 <目标>.pre_a_combo.bak。
 """
+# 留档补充：目标路径取第一个参数，否则为旧安卓 TARGET_DEFAULT；脚本不会构建 src/。
+# 五处 REPLACEMENTS 全在内存里逐段校验并应用，关键标记复查通过后才备份原 HTML 再覆盖写入。
+# 备份文件由运行时生成，不属于仓库交付物；本条只解释行为，不授权执行会写目标的历史脚本。
 
 import io
 import os
@@ -165,6 +168,11 @@ REPLACEMENTS = [
 
 
 def main():
+    # 应用“连杀提示重做”补丁或安全地拒绝重复/不兼容的目标，无返回值。
+    # 读取 sys.argv[1] 或旧版默认路径；缺文件 exit(1)，已有 drawComboBadge 标记时 exit(0)。
+    # 对内存副本逐段替换，任一处不是唯一命中便 exit(1) 且不落盘；最后检查实现、调用点和音效标记齐全，
+    # 并把 drawComboBadge 调用数限制为一，才把原文件写入 .pre_a_combo.bak、把结果覆盖原路径。
+    # 副作用是可能生成备份并覆盖单文件 HTML；参数不参与生成任何游戏逻辑。
     path = sys.argv[1] if len(sys.argv) > 1 else TARGET_DEFAULT
     if not os.path.isfile(path):
         sys.stderr.write('[A-COMBO] 目标不存在：%s\n' % path)

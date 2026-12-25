@@ -1,15 +1,23 @@
 #!/bin/bash
 # 一次性工具：把单文件 game.html 拆成 src/ 多文件结构（只切不改，切完逐段校验）
+# 留档说明（只读使用）：这是手机 Shell 环境下的旧拆分脚本，不应对当前仓库直接运行。
+# 前一条注释是原文件头。下面的 cd 写死为手机路径，G=game.html；会先用 cp 把原文件备份到写死的 _backup 目录，
+# 再创建 src/css、src/js，用重定向 > 覆盖写出 3 个 CSS、21 个 JS、src/index.html；不会生成 build.js，也不会自动恢复旧文件。
+# 所有路径均为安卓旧环境字面量，不是脚本所在目录；本任务仅加中文说明，不改命令也不运行。
 set -e
+# set -e：任一条普通命令失败就停止后续步骤（但函数内被调用命令的失败未必立刻退出，末尾逐段校验仍要读结论）。
 cd /storage/emulated/0/dsh/maomao1OvO1.github.io/games/td/source
 G=game.html
 
 # ---- 备份 ----
+# 先建旧机备份目录再复制原 game.html 为 .before-split；若目录/文件不可写，可能中止，别把这条当可回滚保证。
 mkdir -p /storage/emulated/0/dsh/_backup
 cp "$G" /storage/emulated/0/dsh/_backup/game.html.before-split
 
 mkdir -p src/css src/js
 
+# hdr() 是头部生成函数：参数依次为文件名、标题、起始行、结束行、作用域；用 printf 输出 “/*…*/” 中文头到标准输出。
+# 它只打印，不写文件；调用者通过重定向把 hdr 输出与 sed 切出的正文合并到目标文件。
 hdr() {  # 文件名 标题 起 止 作用域
   printf '/* %s\n' "══════════════════════════════════════════════════════════════════════════"
   printf ' * %s —— %s\n *\n' "$1" "$2"
@@ -19,6 +27,8 @@ hdr() {  # 文件名 标题 起 止 作用域
 }
 
 # ================= CSS（3 段）=================
+# 三个花括号组把 hdr 的注释头与 sed 取出的原行拼到各自 src/css 文件；第一段用 sed 去掉第 65 行的 <style> 前缀并保留第 66–494 行。
+# 后两段直接取原区间；这里是 > 覆盖目标，因此必须已确认输出目录与源行号。
 { hdr 01-base.css "基础样式：布局骨架 / 主题色 / 顶部 HUD / 战场 / 各类弹层" 65 494 "独立样式表，由 index.html 按序号引入";
   sed -n '65p' "$G" | sed 's/^<style>//'; sed -n '66,494p' "$G"; } > src/css/01-base.css
 { hdr 02-responsive.css "自适应分档：小屏与横屏（@media）" 495 616 "独立样式表，由 index.html 按序号引入";
@@ -27,6 +37,8 @@ hdr() {  # 文件名 标题 起 止 作用域
   sed -n '617,903p' "$G"; } > src/css/03-home.css
 
 # ================= JS（21 段）=================
+# J() 是 JS 分段包装函数：参数为文件名 f、标题 t、起止行 a/b；向标准输出打印 hdr 头和 sed 取出的对应行，不直接写盘。
+# 调用者重定向到 src/js/$f，将原 IIFE 内各段源码按原顺序复制；本段所有行号均为旧 game.html 的固定快照。
 J() { local f=$1 t=$2 a=$3 b=$4
   { hdr "$f" "$t" "$a" "$b" "与外层 IIFE 内其他 JS 文件共享同一作用域，按序号顺序加载"; sed -n "${a},${b}p" "$G"; } > "src/js/$f"; }
 
@@ -53,6 +65,8 @@ J 20-book.js     "图鉴与选关：怪物/炮塔/共鸣/强化卡/体系/资料
 J 21-boot.js     "启动绑定：事件接线、设置加载、首页渲染、进入主循环" 7230 7399
 
 # ================= index.html =================
+# 下面花括号组把原 head 前 64 行、三条 link、原 905–1163 行的界面、按 ls 排序的 js script 标签、7402 行到结尾拼成 src/index.html。
+# 重定向会覆盖文件；JS 排序按文件名序号，重跑前需确认源行号、旧 src 内容与原有资源一致，不能用于当前多版源码。
 {
   sed -n '1,64p' "$G"
   for f in 01-base.css 02-responsive.css 03-home.css; do echo "  <link rel=\"stylesheet\" href=\"css/$f\">"; done
@@ -62,8 +76,12 @@ J 21-boot.js     "启动绑定：事件接线、设置加载、首页渲染、�
 } > src/index.html
 
 # ================= 逐段校验（拆出的正文必须与原文件对应行完全一致）=================
+# 这里不是语言级编译检查，只比较 awk 去掉头部后的正文与 sed 取出的原文件对应行字符串。ok=1 记录总结果，任一段不等设 ok=0 但仍继续跑完。
+# awk 的 p 规则取第一个 */ 之后的正文并 tail 去掉紧随的空行，因此 hdr 头格式或行号变化会影响这项“逐段一致”判断。
 echo "=== 逐段校验 ==="
 ok=1
+# vex()：参数 f=要校验的拆出文件，a/b=旧 game.html 的起止行；local body 存去掉注释头后的实际文本，orig 存旧源对应行。
+# 两者完全相等打印 ✓，否则打印 ✗ 并令 ok=0；无正常显式返回值。它只比较字符串，不会自动修正生成文件。
 vex() { # 文件 起 止 [skipStyle]
   local f=$1 a=$2 b=$3
   local body; body=$(awk 'p{print} /\*\//{p=1}' "$f" | tail -n +2)
@@ -71,6 +89,7 @@ vex() { # 文件 起 止 [skipStyle]
   if [ "$body" = "$orig" ]; then printf '  ✓ %s\n' "$(basename "$f")"; else printf '  ✗ %s 不一致\n' "$(basename "$f")"; ok=0; fi
 }
 # CSS 第一段的 65 行去掉了 <style>，单独比
+# 01-base 的开头特意去掉了标签，故用下方单独的 body/orig 对比；其余 02/03 和 21 个 JS 各调用一次 vex，最终 ok 决定展示“全部一致”或“有文件不一致”。
 body=$(awk 'p{print} /\*\//{p=1}' src/css/01-base.css)
 orig="$(sed -n '65p' "$G" | sed 's/^<style>//')
 $(sed -n '66,494p' "$G")"

@@ -6,7 +6,29 @@
   所有测试页地址保持不变（tests/*.html），本页只重做导航与视觉。
   施工开关：site-config.js；共享外壳：site-shell.js。
   ════════════════════════════════════════════════════════════════════ -->
+<!--
+  补充说明（依赖、DOM 与维护约定）：
+    · 共享脚本：头部先同步加载 /site-config.js?v=3（站点基础配置），再以 defer
+      延迟加载 /gate.js?v=6（全站公共脚本）；文末 /site-shell.js?v=17 同样用 defer，
+      等 HTML 解析完再补全外壳。本页没有内联 script，不直接调用这些脚本的内部函数。
+    · 共享样式：/site-system.css?v=19 提供主站基础样式，/site-pages.css?v=18 补充
+      内容页版式；body 上的 .mm-page / .mm-hardware-page 是页面类型标记。大厅没有
+      自己的内联 style 或 CSS 文件，卡片网格、亮暗主题等外观均由这两张样式表决定。
+    · DOM 与数据：main#main 包住全部导航；.mm-back-home 返回主站；.mm-hero-actions
+      是首屏操作区；四组 .mm-section 内的 .mm-test-grid / .mm-test-card 是 15 个
+      静态入口（4 + 5 + 3 + 3）；.mm-note-card 是底部提示。卡片直接写在 HTML 里，
+      不靠 JS 生成，也不读取接口或存储里的列表数据，没有需要维护的卡片 id。
+    · 权限与隐私：大厅自身的业务只负责站内导航，不调用硬件 API，不申请权限、不读取设备，
+      也不上传或保存测试数据；共享外壳会按站点约定读取公开公告和本地主题偏好，与硬件
+      测试数据无关。真正的权限申请、数据读取在本机哪个子页、怎么处理，由所链接的
+      tests/*.html 自己的脚本决定；某些浏览器特性即使子页支持也需 HTTPS。
+    · 修改注意：只替换对应卡片的 href、文字或图标时，保留已有的类名、href 与
+      aria-hidden（装饰性图标让读屏软件跳过）；增减测试项要同步改首屏及提示里的
+      数量和对应分组。不要在纯导航页里写依赖未加载脚本的内联事件。?v= 是站点缓存
+      刷新版本，改相应共享资源后按主站约定统一更新，不要只改一个数；本页未被脚本生成。
+-->
 <head>
+<!-- 区块：文档头与共享资源（字符集、站点配置、全站公共脚本、图标与两张主站样式表） -->
 <meta charset="UTF-8">
 <script src="/site-config.js?v=3"></script>
 <script defer src="/gate.js?v=6"></script>
@@ -21,8 +43,10 @@
 </head>
 
 <body class="mm-page mm-hardware-page">
+<!-- 区块：返回主站入口与主体骨架（.mm-back-home 指向 /；main#main 包裹下方所有测试导航） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <main id="main" class="mm-main">
+  <!-- 区块：首屏标题与辅助入口（.mm-page-hero；.mm-hero-actions 里是去游戏大厅的链接，不触发测试） -->
   <section class="mm-page-hero">
     <div class="mm-container">
       <p class="mm-kicker">Hardware lab · 打开就能测</p>
@@ -34,6 +58,7 @@
     </div>
   </section>
 
+  <!-- 区块：影像与声音导航（4 张 .mm-test-card：camera、microphone、audio、flashlight；链接是相对 tests/ 的静态地址） -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -52,6 +77,7 @@
     </div>
   </section>
 
+  <!-- 区块：传感器与输入导航（5 张 .mm-test-card：sensors、touch、gamepad、input、vibration） -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -71,6 +97,7 @@
     </div>
   </section>
 
+  <!-- 区块：屏幕与网络导航（3 张 .mm-test-card：screen、network、performance） -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -88,6 +115,7 @@
     </div>
   </section>
 
+  <!-- 区块：系统与隐私导航（3 张 .mm-test-card：device、battery、privacy） -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -105,6 +133,7 @@
     </div>
   </section>
 
+  <!-- 区块：测试前提示（静态 .mm-note-card，提醒权限需用户操作、尽量在本机处理；本卡片自身没有脚本） -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-card mm-note-card">
@@ -115,6 +144,7 @@
   </section>
 </main>
 
+<!-- 区块：共享站点外壳脚本（defer 等解析完成再执行，补齐全站公共界面；本页没有自有脚本） -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

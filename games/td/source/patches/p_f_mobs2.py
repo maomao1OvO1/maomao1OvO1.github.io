@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v5.5 怪物特性重做：医疗兵变成真奶妈 + 全怪特性文案进图鉴
+# 目标路径取第一个参数，否则为写死的旧安卓单文件 game.html；是 v5.5 补丁组里承接怪物特性的历史存档。
+# 先读整份 HTML，TR 逐条验证唯一再改内存 s，其余的 sub 同样唯一匹配；末尾才 UTF-8 写回，不备份。
+# 这一版以医疗兵新光环、护罩文案和相关绘制为主，旧医疗兵逻辑的整块替换要求源码已包含前序补丁。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 def sub(old, new, tag):
+    # 替换一处唯一的旧片段，无返回值；tag 是失败时日志定位。
+    # 命中不是 1 就打印并 exit(1)，此时 s 的先前替换尚未写盘；命中则修改全局 s。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
     s = s.replace(old, new); print('  [OK]', tag)
 
 # ── ① 每种怪补上 fx（特性）与 tip（应对建议），图鉴直接读 ──
+# TR 中每行用稳定的独有字段尾巴定位 ENEMIES 条目，替换为去掉原尾花括号、追加 fx/tip 的新行。
+# 第一遍逐条只校验，第二次才逐条替换；任一条不唯一会在首次替换前退出。文案只供图鉴展示，不是战斗逻辑。
 TR = [
  ("normal",  "color:'#7ea8d8', r:11 },",
   "fx:'普通单位，没有特殊能力，胜在数量', tip:'任意元素塔都能处理'"),
@@ -56,6 +63,9 @@ sub("""function bookMobCounter(d){
   var a = [];""", '图鉴应对优先 tip')
 
 # ── ③ 医疗兵重做：常驻回血光环 + 爆发治疗/护罩（原来是「只治已受伤的怪」，实战几乎不触发）──
+# 同一个 updateMobSkills 内替换 healers 分支：常驻光环每 0.6 秒治疗 1.5% 最大生命，爆发治疗每 3 秒判定一次；
+# 爆发优先选半径 2 格内除自己外生命比例最低者，未满血回 15%；连它也已满血才给这个目标套 2 秒减伤护罩。
+# 修改了全局计时与每次 dt 的节拍，计时递减和多字段初始化必须同时应用；不要直接每帧加血导致倍速下失真。
 sub("""  if (healers.length){
     var hr = CELL * 2, hr2 = hr * hr;
     for (i = 0; i < healers.length; i++){
@@ -124,6 +134,9 @@ sub("""  if (healers.length){
   }""", '医疗兵重做')
 
 # ── ④ 治疗光束（寿命更长，看得见）＋ 护罩减伤 ──
+# addHealBeam 只追加淡绿 0.45 秒光束，原 addBeam 不变；hitEnemy 在已有的护罩判定后加 0.80 乘区。
+# 后续数字是这版补丁接上的出生护盾设置（BOSS 1.5 秒/普通 3.0 秒，受盾只吃 15% 伤害），不要拿本文件前面
+# 的旧版文本字符串当当前生效值；补丁按历史顺序串联，改错锚点会让 shieldT 或 buffT 永不递减。
 sub("function addBeam(x1, y1, x2, y2, color){ beams.push({ x1:x1, y1:y1, x2:x2, y2:y2, color:color, life:0.13, max:0.13 }); }",
     "function addBeam(x1, y1, x2, y2, color){ beams.push({ x1:x1, y1:y1, x2:x2, y2:y2, color:color, life:0.13, max:0.13 }); }\n"
     "function addHealBeam(x1, y1, x2, y2){ beams.push({ x1:x1, y1:y1, x2:x2, y2:y2, color:'rgba(140,255,180,.95)', life:0.45, max:0.45 }); }", '治疗光束')
@@ -137,12 +150,15 @@ sub("    heal: !!d.heal, healT: d.heal ? 4.0 : 0,                    // 医疗�
     "    heal: !!d.heal, healT: d.heal ? 3.0 : 0,                    // 医疗兵：爆发治疗冷却（每 3 秒一次）", '治疗冷却 3 秒')
 
 # ── ⑤ 计时递减 ──
+# 在原有 hitFlash/shieldT 计时处续加被治疗绿光与护罩的倒计时，均按 dt 并夹底到 0，防止负值延长视觉/减伤。
 sub("    if (e.shieldT > 0){ e.shieldT -= dt; if (e.shieldT < 0) e.shieldT = 0; }",
     "    if (e.shieldT > 0){ e.shieldT -= dt; if (e.shieldT < 0) e.shieldT = 0; }\n"
     "    if (e.healGlow > 0){ e.healGlow -= dt; if (e.healGlow < 0) e.healGlow = 0; }\n"
     "    if (e.shieldBuffT > 0){ e.shieldBuffT -= dt; if (e.shieldBuffT < 0) e.shieldBuffT = 0; }", '计时递减')
 
 # ── ⑥ 视觉：治疗范围虚线圈 + 被治疗者的绿光描边 ──
+# 仅扩展医疗兵绘制：用 save/restore 限定虚线设置，画半径 2 格的治疗范围；被治疗者的绿边强度由 healGlow 衰减决定；
+# 最后的旧绿色十字保留。不能覆盖或挪走其它新怪标记的判断。
 sub("""    if (e.heal){                                   // 医疗兵：绿色十字""",
 """    if (e.heal){                                   // 医疗兵：治疗范围（淡绿虚线圈）
       ctx.save();

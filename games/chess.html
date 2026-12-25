@@ -29,6 +29,22 @@
     · Web Worker：仅当选择“Stockfish AI”时创建，加载本地
       stockfish/stockfish-18-lite-single.js 并通过 UCI 协议通信。
     · report.js：可选的成绩上报脚本（reportScore 上报胜场）。
+  【页面接入、区块索引与维护补充】
+    · 共享资源：head 加载 site-config.js?v=3、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=19；
+      成绩依赖 report.js?v=4 的 reportScore()；末尾 defer site-shell.js?v=17 提供全站外壳。
+      Stockfish 是第三方开源国际象棋引擎，仅在选用 Stockfish AI 时由 initStockfish() 用 Web Worker（在后台线程运行脚本的浏览器接口）
+      加载本地 stockfish/stockfish-18-lite-single.js，并用 UCI（Universal Chess Interface，引擎文本命令协议）通信；该引擎目录不在本次修改范围。
+    · 主要 DOM：#board 由 draw() 清空并重建 64 个 .cell（data-x 为行、data-y 为列）；#info 是回合/状态提示；#stats 是统计面板；
+      模式按钮 onclick 调 setMode("player"/"normal"/"stockfish")，AI 先手按钮调 toggleAIFirst(this)，重置按钮调 resetStats()，重开按钮调 restart()。
+    · 数据：board/turn/mode/aiFirst/moved/lastMove/positionHistory/halfMoveClock 等状态在内存中；正式战绩由 recordWin() 保存在 localStorage 的 chess_stats 键，
+      player（双人）、normal（普通 AI）、stockfish（高级 AI）三种模式各存 whiteWins/blackWins，刷新后仍保留；主题读取 localStorage 的 theme 键。
+      胜局时 reportScore("chess", wins) 交给 report.js 先入本地待传队列、再尝试写入 Firestore 排行榜；wins 当前只累加各模式的 whiteWins（详见 recordWin 注释）。
+    · 主要流程：restart() 深拷贝初始阵容并清状态 → draw() 渲染/绑定点击 → clickCell() 选子 → tryMove() 判易位/启动动画 →
+      requestAnimationFrame(draw) 播 200ms 滑动，finishMove() 提交普通走子、升变、计步、换手、判和/将军/将死并安排 AI 延时走棋；
+      王车易位在 tryMove() 内直接完成，不走这条普通动画。普通 AI 是随机优先吃子；Stockfish AI 通过 Worker 要 bestmove。
+    · 修改注意点：改后同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME；不要改棋子 Unicode 颜色/大小写映射、x 是行 y 是列、初始阵容、升变映射、
+      统计键 chess_stats、模式字符串与游戏 id "chess"；动画用 50px 原始坐标并依靠 CSS --k 缩放，改 --cell 必须同步 --k；引擎路径和 8000ms 思考预算是现有约定。
+      特殊规则与合法性判断牵一发动全身，发现可疑行为先记录再评估，不能在纯注释任务里顺手改写。
   ------------------------------------------------------------
 ============================================================ -->
 <html lang="zh-CN">
@@ -43,6 +59,7 @@
 <meta name="theme-color" content="#7C5CBF">
 <title>♟️ 国际象棋</title>
 <style>
+/* 区块：全局版式（body 与 .back-home）：页面居中、Arial；右上角悬浮返回按钮的颜色和圆角。下方原样式里紧邻的 body/.back-home 声明有历史重复，浏览器以靠后者为准，本次仅说明、不移动或删除。 */
 /* ===== 全局版式 ===== */
 /* 页面居中 + 基础字体，保证桌面/手机都能正常显示棋盘 */
 body{text-align:center;font-family:Arial;}
@@ -50,6 +67,7 @@ body{text-align:center;font-family:Arial;}
 .back-home{position:fixed;top:20px;right:20px;background:#e5dcff;color:#6543a5;padding:10px 15px;border-radius:20px;text-decoration:none;font-size:16px;}
 body{text-align:center;font-family:Arial;}
 .back-home{position:fixed;top:20px;right:20px;background:#e5dcff;color:#6543a5;padding:10px 15px;border-radius:20px;text-decoration:none;font-size:16px;}
+/* 区块：棋盘网格与状态提示：#board 用 CSS Grid 排 8×8，格宽由 --cell 决定；#board 的 position:relative 给绝对定位动画层提供坐标基准。.light/.dark 按行列奇偶交替；.select 是声明过的选中描边类（当前 draw() 未实际给它加 class）；.cell.move-hint::after 是半透明合法落点圆点；.last-from/.last-to 标上一步起止格；.in-check 让被将军的王闪红，@keyframes blink 在 #ff6666 与 #ff0000 间 0.8s 往复；!important 让状态色压过格子底色。 */
 /* ===== 棋盘网格 ===== */
 /* 外层棋盘：尺寸由棋格变量 --cell 推导（桌面 8 × 50 = 400×400，与原设计一致），
    --cell 定义在下面的 .chess-wrapper 上，窄屏由文件末尾的 @media 调小。
@@ -72,14 +90,17 @@ body{text-align:center;font-family:Arial;}
 /* 正在被将军的王的格子：红色闪烁警示 */
 .cell.in-check{background-color:#ff6666 !important;animation:blink 0.8s infinite alternate;}
 @keyframes blink{from{background-color:#ff6666;}to{background-color:#ff0000;}}
+/* 区块：按钮与暗色主题：button 的圆角外观；body.dark-mode 由顶部脚本按 theme 添加，暗底浅字，统计面板半透明底；这里对 .cell 的颜色会被文件末尾 !important 的最终规则统一覆盖，下面按现有层叠保留。 */
 /* ===== 按钮与暗色主题 ===== */
 button{padding:10px 20px;border:none;border-radius:20px;margin:5px;cursor:pointer;font-size:16px;}
 body.dark-mode{background:#121212;color:#FBF9FE;}
 .dark-mode button{background:#333;color:#FBF9FE;}
 body.dark-mode .cell{color:#1E1929;}
+/* 区块：胜场统计面板 #stats：内联块居中，updateStatsDisplay() 写入当前模式双方胜场与总胜场；深色仅降低半透明背景对比。 */
 /* ===== 统计面板 ===== */
 #stats{margin:15px auto;padding:10px;font-size:18px;background:rgba(251, 249, 254,0.1);border-radius:10px;display:inline-block;}
 .dark-mode #stats{background:rgba(251, 249, 254,0.05);}
+/* 区块：坐标标签与棋盘行布局：.letters 顶栏宽 8×--cell，margin-left:40px 给左侧行号栏留位；.numbers 宽 40px、8 行等分，.board-row 用 flex 把行号和 #board 并排；标签是静态文案，不随落子变化，但格宽变化时必须一起缩放。 */
 /* ===== 行列坐标标签（棋盘外围的 a~h 列号 / 1~8 行号） ===== */
 /* 列号栏：宽 8 格、每格 --cell；左边缩进 40px 让出左侧行号栏的位置
    （与 .chess-wrapper 里 +40px 的算法一一对应，改一处必须改另一处） */
@@ -88,6 +109,7 @@ body.dark-mode .cell{color:#1E1929;}
 .numbers{width:40px;height:calc(var(--cell) * 8);display:grid;grid-template-rows:repeat(8,var(--cell));}
 .numbers span{display:flex;justify-content:center;align-items:center;}
 .board-row{display:flex;align-items:flex-start;}
+/* 区块：棋盘组 .chess-wrapper 的 CSS 尺寸变量：--cell 是格边长，--k=当前格宽÷50 用来缩放动画层以对齐 50px 原始动画坐标；宽度=8×--cell+40px 行号栏。--cell 与 --k 必须成对改，具体移动端原因和宽度推导见原注释。 */
 /* ===== 棋盘组尺寸（2026-10-14 手机端适配的核心） =====
    --cell：单个棋格的边长。桌面 50px（与原设计一致，外观不变）；
            窄屏由文件末尾的 @media 调小，棋盘组跟着等比缩，永不溢出。
@@ -102,6 +124,7 @@ body.dark-mode .cell{color:#1E1929;}
    这里去掉了原来的 max-width:100%：它对「内部还有定宽子元素」的容器本来就
    盖不住（这套棋盘就是典型），现在宽度由 --cell 从里到外统一控制，不再需要它。 */
 .chess-wrapper{--cell:50px;--k:calc(50 / 50);width:calc(var(--cell) * 8 + 40px);margin:30px auto;}
+/* 区块：走子动画层 #animation-layer 与 .anim-piece：层绝对定位覆盖棋盘、pointer-events:none 不拦点击，z-index:10；transform:scale(--k)、origin 左上角把按 50px 基准坐标画的棋子缩到当前格宽。.anim-piece 的 50px/36px/0.2s 是有意写原始尺寸与过渡时长，位于缩放层内，别改为 --cell；白/黑中间态颜色由 .white-piece/.black-piece 单独区分。 */
 /* ===== 走子动画层 ===== */
 /* 动画层覆盖整个棋盘，pointer-events:none 与 z-index:10 使其不拦截点击 */
 /* 走子动画层：JS 里的坐标按 50px 格宽写死，所以这里用 --k 把整层等比缩到当前格宽
@@ -116,6 +139,7 @@ body.dark-mode .cell{color:#1E1929;}
 .anim-piece.white-piece{color:#FBF9FE;text-shadow:0 0 2px black;}
 .anim-piece.black-piece{color:#1E1929;text-shadow:none;}
 
+/* 区块：窄屏响应式断点：@media (max-width:470px) 用 39px 格（39/50 缩放），@media (max-width:370px) 用 31px 格（31/50）；符合“8 格宽加 40px 行号栏再含页面边距不横向滚动”的分档，--cell 与 --k 同步变更，动画才不会偏离格子。 */
 /* ===== 窄屏适配：把棋格调小，整组棋盘跟着缩（2026-10-14 新增） =====
    判据：棋盘组总宽 = 8 × 格宽 + 40px（左侧行号栏），再加上 body 默认的左右各 8px
         边距，必须 ≤ 视口宽，否则就会出现横向滚动条。
@@ -136,6 +160,7 @@ body.dark-mode .cell{color:#1E1929;}
   .chess-wrapper{--cell:31px;--k:calc(31 / 50);}
 }
 
+/* 区块：棋子配色的最终覆盖：#board .cell 与 body.dark-mode #board .cell 用 !important 统一为深色字形且无阴影，优先级盖过 draw() 写在格子上的内联白子/黑子配色，避免浅色棋盘上白子看不清；只覆盖静态格子，动画中的 .anim-piece 仍用各自的白色/黑色样式。 */
 /* 2026-12-23：白/黑棋子统一用深色字形，靠空心/实心区分，避免浅底浅字 */
 #board .cell, body.dark-mode #board .cell { color: #2A2035 !important; text-shadow: none !important; }
 </style>
@@ -149,10 +174,12 @@ body.dark-mode .cell{color:#1E1929;}
 <link rel="stylesheet" href="/site-system.css?v=19">
 </head>
 <body>
+<!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（由 site-shell.js 增强）；原注释之后紧跟的单行内联主题脚本读取 localStorage["theme"]（浏览器按域名的本地键值存储），值为 dark 时给 body 加 dark-mode，尽早切换深色避免先亮后暗。该单行脚本无自定义函数，故在上方说明用途。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- 进入页面先读 localStorage 的 theme：若是暗色主题就立刻给 body 加上 dark-mode 类，
      因为写在 <body> 顶部，可避免“先亮后暗”的闪烁（FOUC） -->
 <script>if(localStorage.getItem("theme")==="dark"){document.body.classList.add("dark-mode");}</script>
+<!-- 区块：顶部导航与对局控制：.back-home 返回 ../games.html；三枚模式按钮通过 onclick 调用 setMode("player"/"normal"/"stockfish")，AI 先手按钮调用 toggleAIFirst(this) 更新自己的文案并重开；按钮只是入口，真正的状态在下方脚本全局变量中。 -->
 <!-- 顶部导航：返回小游戏入口 -->
 <a href="../games.html" class="back-home">🎮 返回小游戏</a>
 <h1>♟️ 国际象棋</h1>
@@ -162,11 +189,13 @@ body.dark-mode .cell{color:#1E1929;}
 <button onclick="setMode('stockfish')">Stockfish AI</button>
 <!-- 切换“是否让 AI 执白先手” -->
 <button onclick="toggleAIFirst(this)">AI先手：关闭</button>
+<!-- 区块：回合状态与本地战绩：#info 由 restart()/finishMove()/setMode()/aiMove()/stockfishMove() 等更新文案；#stats 由 updateStatsDisplay() 从 localStorage 的 chess_stats 读取当前模式白/黑胜场后写入；重置按钮通过 onclick 调 resetStats()，经确认才归零全部模式统计。 -->
 <!-- 当前回合/状态提示行 -->
 <p id="info">白方回合</p>
 <!-- 胜场统计面板 -->
 <div id="stats"></div>
 <button onclick="resetStats()" style="background:#ffcccb;color:#a00;">🔄 重置统计</button>
+<!-- 区块：棋盘与坐标标签 .chess-wrapper：.letters 静态 a~h，.numbers 静态 8~1；#board 本身为空，由 draw() 按 8×8 重建 64 个带 dataset.x/dataset.y 的 .cell 并绑定点击，走子时还要在其中创建 #animation-layer；格子样式和响应式中格宽见上方 CSS 同名区块。 -->
 <!-- 棋盘容器：上方是列号 a~h，下方是棋盘主体，左侧是行号 1~8 -->
 <div class="chess-wrapper">
 <div class="letters"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div>
@@ -175,10 +204,19 @@ body.dark-mode .cell{color:#1E1929;}
 <div id="board"></div>
 </div>
 </div>
+<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=4 提供 reportScore()（成绩先入本地待传队列再尝试上传，胜局时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
 <button onclick="restart()">重新开始</button>
 <!-- 加载可选的成绩上报脚本（若无该文件也能正常游玩） -->
 <script src="report.js?v=4"></script>
 <script>
+/* 脚本：国际象棋页面主逻辑（站长自研的原生 HTML/CSS/JS 引擎，非第三方棋类库）。依赖 reportScore() 及 #board、#info、#stats；Stockfish 只按需作为本地第三方引擎在 Worker 中运行，本脚本只发 UCI 命令、收 bestmove。
+ * 棋盘坐标：board[x][y]；x 为行（0=黑方底线，7=白方底线），y 为列（0=a，7=h，从左到右）；棋子用 Unicode，大写白子 ♔♕♖♗♘♙，小写黑子 ♚♛♜♝♞♟。下文“行/列”均按这个顺序，勿与 UCI 的 file/rank 混淆。
+ * 主要流程：restart() 深拷贝 startBoard 并清空 selected/gameEnd/moved/历史 → draw() 创建格子和提示 → clickCell() 选子 → tryMove()（易位直接提交；普通走子启动 200ms 动画）→ draw() 用 requestAnimationFrame 逐帧移动并最终调 finishMove() 提交棋盘、升变、计步、和棋/将军/将死、换手、安排 AI、重绘。
+ * AI：normal 为随机优先吃子；stockfish 通过 Worker 问 UCI 引擎，8000ms 思考预算；aiFirst 决定 AI 执白还是执黑，调度延时 500ms。
+ * 数据：实时状态在全局变量；本地胜场在 localStorage 的 chess_stats；上报 id "chess"；主题键 theme。
+ * 修改注意：棋子字符大小写和颜色、行/列顺序、初始阵容、升变映射、统计结构、模式标识、Stockfish 路径与思考预算是约定；改 CSS --cell 必须同步 --k 以匹配动画原始 50px 坐标；
+ * 改完同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME，并回归检验特殊规则与 AI 落子。这里只加注释，不改任何走子、判定或数值。
+ */
 // ============================================================
 // 完整国际象棋引擎 - 修复AI先手持续走棋
 // ============================================================
@@ -190,6 +228,7 @@ body.dark-mode .cell{color:#1E1929;}
 let board=[], turn="white", mode="player", aiFirst=false, stockfish=null;
 // positionHistory：已出现过的局面 FEN 列表（用于三次重复判和）
 // halfMoveClock：五十步规则计数器（每步/吃子清零）；moveCount：总步数
+// 对上方旧注释的补充核对：finishMove() 实际只在吃子或兵移动时清零 halfMoveClock，其余普通着法与易位处理会自增；moveCount 在本文件只被声明和 restart() 清零，未见递增或用于规则判定。
 let positionHistory=[], halfMoveClock=0, moveCount=0;
 // lastFrom/lastTo：上一步起止格（用于高亮）；inCheckKingPos：当前被将军的王的位置
 // selected：当前选中的棋子格；gameEnd：游戏是否已结束
@@ -214,39 +253,100 @@ const startBoard=[
 // animPiece：移动中的棋子；animStartTime：动画开始时刻；animCaptured：被吃的棋子
 let animating=false, animFrom=null, animTo=null, animPiece=null, animStartTime=0, animCaptured=null;
 // 动画时长（毫秒）：棋子从起点平滑滑到终点的时间
+// 200ms 与 CSS .anim-piece 的 left/top transition 0.2s 配对；它同时是 draw() 计算线性插值 progress 的总时长，改动画时长需两边一起核对。
 const ANIM_DURATION=200;
 
 // ===== 统计 =====
 // localStorage 存储键名：保存各模式的胜负统计
 const STATS_KEY='chess_stats';
 // 默认统计结构：三种模式各记录白方/黑方胜场
+/**
+ * 生成三种对局模式的默认胜场统计模板。
+ * 无参数。@returns {{player:{whiteWins:number,blackWins:number},normal:{whiteWins:number,blackWins:number},stockfish:{whiteWins:number,blackWins:number}}} 全新的全零嵌套对象；每次调用互相独立，无副作用。
+ */
 function defaultStats(){return{player:{whiteWins:0,blackWins:0},normal:{whiteWins:0,blackWins:0},stockfish:{whiteWins:0,blackWins:0}};}
 // 从 localStorage 读取统计；若数据结构缺失或损坏则回退到默认（容错处理）
+/**
+ * 从 localStorage 读取 chess_stats 并为缺失/异常的模式或字段补 0。
+ * 无参数。@returns {object} 各模式含 whiteWins/blackWins 的统计；无存档、JSON 解析失败或因解析结果结构异常而抛错时返回 defaultStats() 的新对象。只校验每个模式的字段是否为 number，不验证有限/非负，也不回写或刷新界面。
+ * 副作用：只读 localStorage；解析后的对象直接返回，缺失字段会在内存中补上默认值。
+ */
 function loadStats(){let d=localStorage.getItem(STATS_KEY);if(d){try{let p=JSON.parse(d);let def=defaultStats();for(let m in def){if(!p[m])p[m]=def[m];if(typeof p[m].whiteWins!=='number')p[m].whiteWins=0;if(typeof p[m].blackWins!=='number')p[m].blackWins=0;}return p;}catch(e){return defaultStats();}}return defaultStats();}
 // 把统计对象序列化写回 localStorage
+/**
+ * 把统计对象序列化保存到 localStorage。
+ * @param {object} s 包含 player/normal/stockfish 三种模式及各自 whiteWins/blackWins 的统计对象。
+ * @returns {undefined} 无返回值。副作用：JSON.stringify 后写入 chess_stats 键，不刷新界面；存储不可用或配额不足时可能抛异常（未捕获）。
+ */
 function saveStats(s){localStorage.setItem(STATS_KEY,JSON.stringify(s));}
 // 记录一局胜场：在当前 mode 下给对应颜色加一胜，并调用 reportScore 向后台上报总胜场
+/**
+ * 记录一局胜者的胜场，并把一个累计值上报到排行榜。
+ * @param {"white"|"black"} w 胜方颜色；若统计中存在当前 mode，对应 whiteWins 或 blackWins 加一后 saveStats 保存；其他字符串或未知 mode 只跳过本地计数，仍会走到上报。
+ * @returns {undefined} 无返回值。副作用：写 localStorage、调用 reportScore("chess", wins)。
+ * 上报口径：wins 遍历统计的所有模式，只累加各模式的 whiteWins（不含 blackWins），所以黑方获胜虽会写入 blackWins 却不会增加这里上报的数值；变量名与“总胜场”展示口径并不一致，是原有逻辑，这里仅说明，不改上报算法。
+ */
 function recordWin(w){let s=loadStats();if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;saveStats(s);}let wins=0;for(let m in s){wins+=(s[m].whiteWins||0);}reportScore("chess",wins);}
 // 刷新统计面板显示：展示当前模式的胜负情况与总胜场
+/**
+ * 刷新 #stats，显示当前模式的双方胜场与合计。
+ * 无参数。@returns {undefined} 无返回值。副作用：调用 loadStats() 只读存档；当前 mode 缺失则按双人零统计显示；总胜场 = 当前模式 whiteWins+blackWins；模式简称映射 player→双人模式、normal→普通AI、stockfish→高级AI（统计文案写高级AI，按钮写 Stockfish AI），未知回退原字符串；最后把拼接了 &nbsp; 占位的文案写入 #stats.innerHTML。
+ */
 function updateStatsDisplay(){let s=loadStats();let ms=s[mode]||{whiteWins:0,blackWins:0};let total=ms.whiteWins+ms.blackWins;let mn={'player':'双人模式','normal':'普通AI','stockfish':'高级AI'}[mode]||mode;document.getElementById('stats').innerHTML=`${mn}：白方 ${ms.whiteWins} 胜 &nbsp;|&nbsp; 黑方 ${ms.blackWins} 胜 &nbsp;|&nbsp; 总胜场 ${total}`;}
 // 重置统计：确认后恢复全零并刷新显示
+/**
+ * 经确认后清除全部模式的历史胜场统计。
+ * 无参数。@returns {undefined} 无返回值。副作用：confirm/alert；确认才 saveStats(defaultStats())、updateStatsDisplay() 并提示，取消无动作。不会重开当前局，也不改内存中的 board、turn、gameEnd 或已排队的 AI 定时器。
+ */
 function resetStats(){if(confirm('确定要重置所有模式的胜场统计吗？')){saveStats(defaultStats());updateStatsDisplay();alert('统计已重置！');}}
 
 // ===== 工具 =====
 // color(p)：根据棋子 Unicode 判断颜色——白子在大写集合中返回"white"，否则返回"black"
+/**
+ * 按棋子 Unicode 字符判断颜色。
+ * @param {string} p 棋子字符；只把白子集合 ♙♖♘♗♕♔ 中的字符判为 "white"，其余（黑子，以及空字符串）都落到 "black"。调用方通常先判非空。
+ * @returns {"white"|"black"} 颜色标签；纯查询无副作用。
+ */
 function color(p){if("♙♖♘♗♕♔".includes(p))return"white";return"black";}
 // copyBoard(): 深拷贝当前棋盘（用于模拟时不影响真实棋盘；本文件实际用 simulateMove 就地回滚）
+/**
+ * 深拷贝当前棋盘，供需要独立快照的逻辑使用。
+ * 无参数。@returns {string[][]} 8 个独立新行组成的 8×8 数组，修改返回值不会改到全局 board。
+ * 其中 board.map(r=>[...r]) 的匿名箭头回调逐个复制每一行（展开运算符生成新数组）；若只写 board.map(r=>r) 只会复制行引用。纯读取无副作用；当前文件的实际移动试验由 simulateMove() 就地处理，没有调用本函数。
+ */
 function copyBoard(){return board.map(r=>[...r]);}
 // setMode(m)：切换到指定对局模式（player/normal/stockfish），并初始化对应 AI、更新提示与统计
+/**
+ * 切换对局模式并更新提示与统计显示。
+ * @param {"player"|"normal"|"stockfish"} m 模式字符串；player 走 else，未知值也走 else 并按双人模式提示。
+ * @returns {undefined} 无返回值。副作用：覆盖全局 mode；写 #info 为对应模式提示；当 m==="stockfish" 时调用 initStockfish() 新建 Worker，并强制 aiFirst=false（不改“AI先手”按钮文案）；最后 updateStatsDisplay()。不立即重开棋局、不立即调度 AI，也不会终止此前已存在的 Worker 或取消旧定时器。
+ */
 function setMode(m){mode=m;if(m=="normal")document.getElementById("info").innerHTML="普通AI模式";else if(m=="stockfish"){document.getElementById("info").innerHTML="Stockfish AI模式";initStockfish();aiFirst=false;}else{document.getElementById("info").innerHTML="双人模式";}updateStatsDisplay();}
 // initStockfish()：创建 Stockfish Worker，先发 UCI 指令建立引擎通信；onerror 记录加载/运行错误
+/**
+ * 创建并启动本地 Stockfish 引擎的 Web Worker，建立 UCI 通道。
+ * 无参数。@returns {undefined} 无返回值。副作用：new Worker("stockfish/stockfish-18-lite-single.js") 赋给全局 stockfish（会覆盖旧实例但未 terminate() 旧线程），启动路径是本地第三方引擎文件；向 Worker postMessage("uci") 请求识别与初始化，再用 postMessage 发送局面/搜索命令。
+ * 本行内的匿名回调一：stockfish.onerror=function(e){...}，发生资源加载或运行错误时把 e.message 写 console.log。
+ * 本行内的匿名回调二：stockfish.onmessage=function(e){...}，默认把引擎返回的文本消息 e.data 原样打印；之后 stockfishMove() 会临时替换 onmessage 来解析 bestmove。
+ * UCI 引擎输出不是棋局状态，本函数不改变 board、turn 或 UI。
+ */
 function initStockfish(){stockfish=new Worker("stockfish/stockfish-18-lite-single.js");stockfish.onerror=function(e){console.log("Stockfish错误:",e.message);};stockfish.postMessage("uci");stockfish.onmessage=function(e){console.log("Stockfish:",e.data);};}
 // toggleAIFirst(btn)：切换“AI 是否执白先手”并重开一局
+/**
+ * 切换 AI 是否执白先手，并立即重开。
+ * @param {HTMLButtonElement} btn 页面上的“AI先手”按钮；本函数翻转全局 aiFirst，用 btn.innerHTML 把可见文案改为“AI先手：开启/关闭”（不保留原事件其他子节点），随后调用 restart()。
+ * @returns {undefined} 无返回值。副作用：改全局 aiFirst 与按钮内容、重开棋局；若 AI 先手已开启且不是双人模式，restart() 会安排 AI 执白首步。
+ */
 function toggleAIFirst(btn){aiFirst=!aiFirst;btn.innerHTML=aiFirst?"AI先手：开启":"AI先手：关闭";restart();}
 
 // ===== 核心 =====
 // restart()：重置棋盘与全部对局状态，重新开局；若开启 AI 先手且不是双人模式，
 //            则让 AI 白方延迟 500ms 走出第一步
+/**
+ * 重置全部对局状态并开始新一局（必要时安排 AI 先手首步）。
+ * 无参数。@returns {undefined} 无返回值。副作用：board 用 JSON.parse(JSON.stringify(startBoard)) 深拷贝回初始阵容；turn="white"、selected=null、gameEnd=false；moved 六个王/车标志全复位；positionHistory 清空、halfMoveClock=0、moveCount=0；lastFrom/lastTo/inCheckKingPos 清空；animating/animFrom/animTo/animPiece/animCaptured 复位；#info 写“白方回合”；draw() 重绘；updateStatsDisplay() 刷新统计。
+ * 若 aiFirst 且 mode!=="player"：把 #info 改为 AI 先手思考中、turn="white"，normal 用 setTimeout(aiMove, 500)，stockfish 用 setTimeout(stockfishMove, 500)；500ms 延迟给画面与上一步反馈留出间隔，避免同步阻塞渲染。定时句柄不保存也不能在此取消，快速切模式/重开可能留下旧任务（原有行为）。
+ */
 function restart(){
 board=JSON.parse(JSON.stringify(startBoard));turn="white";selected=null;gameEnd=false;
 moved={whiteKing:false,blackKing:false,whiteLeftRook:false,whiteRightRook:false,blackLeftRook:false,blackRightRook:false};
@@ -266,6 +366,11 @@ if(aiFirst && mode!="player"){
 updateStatsDisplay();
 }
 
+/**
+ * 渲染整张棋盘、合法落点提示以及当前走子动画帧；重绘时重新绑定每格点击。
+ * 无参数。@returns {undefined} 无返回值。副作用：清空 #board 再创建 #animation-layer 和 64 个 div.cell；按 (x+y)%2==0 赋 light/dark，dataset.x/y 记录行列；把棋子 Unicode 写入 cell.innerHTML 并按白/黑子预置内联颜色（最终颜色被 CSS !important 覆盖）；根据 lastFrom/lastTo/inCheckKingPos 加高亮类，依据 selected 所指己方棋子的 getMoves()+isLegalMove() 合法集合给目标格加 .move-hint；给每格绑定匿名点击回调 cell.onclick=function(){clickCell(x,y);}（闭包捕获本轮块级 let x、y）。
+ * 若 animating、animFrom、animTo、animPiece 均有效：从 animFrom 的行/列换算 50px 基准像素坐标（fromX=animFrom[1]、fromY=animFrom[0]），用 (Date.now()-animStartTime)/ANIM_DURATION 求 [0,1] 的 progress，在当前起止 left/top 间线性插值，创建 .anim-piece 显示 animPiece；progress<1 时 requestAnimationFrame(draw) 续帧，否则调用 finishMove() 提交。50px 是原始设计格宽，外层 #animation-layer 靠 CSS --k 缩放对齐实际格宽，不要随手改成 --cell。
+ */
 function draw(){
 let box=document.getElementById("board");box.innerHTML="";
 let layer=document.createElement('div');layer.id='animation-layer';box.appendChild(layer);
@@ -290,6 +395,15 @@ let div=document.createElement('div');div.className='anim-piece'+(color(animPiec
 div.style.left=curLeft+'px';div.style.top=curTop+'px';div.textContent=animPiece;layer.appendChild(div);
 if(progress<1){requestAnimationFrame(draw);}else{finishMove();}
 }}}
+/**
+ * 普通走子动画结束后真正落子、升变、记录并做和棋/将军/将死判断，然后更新回合与 AI 调度。
+ * 无参数。@returns {undefined} 无返回值；判和分支会提前 return。
+ * 副作用与流程：取全局 animFrom/animTo/animPiece/animCaptured；把 animPiece 写到终点、起点清空；白兵到行 0 或黑兵到行 7 时用 prompt("兵升变 Q后 R车 B象 N马") 询问，映射表把 Q/R/B/N 换成对应颜色的后/车/象/马，取消或非法输入回退 Q；写 lastMove={piece,from,to,doublePawn}，doublePawn 仅当兵从初始行两步到目标行（白 6→4、黑 1→3）；若 captured!=="" 或棋子是兵则 halfMoveClock=0，否则自增；把去尾的 FEN 局面签名 push 到 positionHistory。
+ * 换手后按顺序判和：当前签名在 positionHistory 中出现至少 3 次（三次重复局面）→ alert 和棋；halfMoveClock>=100（50 回合双方各走一步而无吃子/兵动）→ alert 和棋；isInsufficientMaterial() → alert 和棋。三种情况都置 gameEnd=true、animating=false、draw() 并 return。
+ * 否则若 check()：用 findKing(turn) 标 inCheckKingPos；若 noLegalMove(turn) 为真则 alert 将死、recordWin(胜方)、updateStatsDisplay()、gameEnd=true；否则仅 alert 将军。未将军时清空 inCheckKingPos，且此函数不会在“未被将军但无合法着法”时另行判逼和（原有实现）。
+ * 然后恢复 animating=false 并清空 animFrom/animTo/animPiece/animCaptured，写 #info 当前回合；若 !gameEnd 且 mode!=="player"，按 aiFirst&&turn==="white" 或 !aiFirst&&turn==="black" 判断轮到 AI：normal 写“🤖 普通AI思考中...”并 setTimeout(aiMove,500)，stockfish 直接 setTimeout(stockfishMove,500)，500ms 是把落子结果先交给浏览器绘制的延迟，句柄不保存；最后 draw()。
+ * 已知现状（只说明、不修）：吃过路兵在 pawnMove() 生成目标后，此提交段只按起终点搬子，并未移除侧翼被吃兵；实际对局中那个兵可能早在 isLegalMove()→simulateMove() 的模拟阶段被清掉且未还原（详见 simulateMove 注释）。胜负/和棋由上方分支处理。
+ */
 function finishMove(){
 let from=animFrom,to=animTo,piece=animPiece,captured=animCaptured;
 board[to[0]][to[1]]=piece;board[from[0]][from[1]]="";
@@ -321,9 +435,21 @@ if(!gameEnd && mode!="player"){
 }
 draw();
 }
+/**
+ * 处理棋盘格点击：第一次选己方棋子，第二次尝试走到目标格。
+ * @param {number} x 被点击格的行索引 0~7（0 为黑方底线）；@param {number} y 列索引 0~7（0 为 a 列）。
+ * @returns {undefined} 无返回值。副作用：若 gameEnd 或 animating 直接返回；selected==null 时仅当该格非空且 color(p)==turn 才把 selected=[x,y] 并 draw() 显示提示；selected 已有值时调用 tryMove(旧起点坐标,x,y)，无论成功与否随后都 selected=null 并 draw()（非法目标会取消选择，合法普通走法启动动画）。
+ */
 function clickCell(x,y){if(gameEnd||animating)return;if(selected==null){let p=board[x][y];if(p!=""&&color(p)==turn){selected=[x,y];draw();}}else{tryMove(selected[0],selected[1],x,y);selected=null;draw();}}
 
 // ===== tryMove：优先处理王车易位 =====
+/**
+ * 尝试一步走棋：先识别并直接执行王车易位，否则验证普通走法并启动滑动动画。
+ * @param {number} x1 起点行 0~7；@param {number} y1 起点列 0~7；@param {number} x2 目标行 0~7；@param {number} y2 目标列 0~7。
+ * @returns {undefined} 无返回值（成功与失败都不靠返回值表达）；副作用直接落在全局状态和界面上。
+ * 开头：gameEnd 或 animating 直接返回；起点棋子为空直接返回。若为白王 ♔/黑王 ♚ 且 isCastlingMove(x1,y1,x2,y2,piece) 为真：y2=6 是王翼，车从列 7→5；y2=2 是后翼，车从列 0→3，其它目标直接 return。立即在 board 同一行把王从列 4 移到 y2、把车移到 5/3 并清空原格；设置本方 moved 的王与左右两车标志；lastFrom=[x1,4]、lastTo=[x2,y2]、lastMove={piece,from,to,doublePawn:false}；halfMoveClock 自增；换手；算 FEN push 进 positionHistory；随后与 finishMove 类似做 check/noLegalMove 的将军或将死结算（将死时 recordWin/updateStatsDisplay/gameEnd=true），写 #info；再按模式与 aiFirst/turn 安排对应 AI 500ms 后走；draw() 后 return。易位在本函数直接落子，不走 200ms 动画也不进 finishMove。
+ * 普通走子：在合法性检查之前，若目标格恰是原位的白车 ♖（行 7、列 0/7）或黑车 ♜（行 0、列 0/7），先置对应 moved.whiteLeft/RightRook 或 blackLeft/RightRook=true。这段较早标记且不随后续非法返回回滚；反过来，普通走子在 tryMove()/finishMove() 中也没有在“王或车从初始格出发”时设置 moved 标志（王的 moved.*King 只有易位路径会设 true，车的 moved.*Rook 只有易位或目标格是原位车时才设 true），所以王/车移走再回到原位可能仍被当成未动——均为原有实现，仅记录、不修。然后 !isLegalMove(...) 直接 return；合法则把 animating=true、animFrom=[x1,y1]、animTo=[x2,y2]、animPiece=piece、animCaptured=board[x2][y2]、animStartTime=Date.now()，设 lastFrom/lastTo，再 draw()；board 真正变化延迟到动画末 finishMove()。
+ */
 function tryMove(x1,y1,x2,y2){
 if(gameEnd||animating)return;
 let piece=board[x1][y1];
@@ -398,6 +524,15 @@ draw();
 }
 
 // ===== 易位条件检查 =====
+/**
+ * 只读检查一步是否满足王车易位的全部前提，不移动棋子。
+ * @param {number} x1 王当前行（白王必须 7，黑王必须 0）；@param {number} y1 王当前列（必须为 4，即 e 列）。
+ * @param {number} x2 王目标行；本函数不读取它，实际用法要求与 x1 同行。
+ * @param {number} y2 王目标列：6 为王翼（短）易位，2 为后翼（长）易位，其余返回 false。
+ * @param {string} piece 起始棋子字符，♔ 白王、♚ 黑王，其它返回 false。
+ * @returns {boolean} 满足条件返回 true，否则 false；纯查询无副作用。
+ * 白王：未动过、在 [7,4]；y2=6 时己方王翼车必须仍在 [7,7] 且没动过，[7,5]/[7,6] 为空，[7,4]/[7,5]/[7,6] 都不受 isAttacked(...,"white") 攻击；y2=2 时后翼车在 [7,0] 未动，[7,1]/[7,2]/[7,3] 为空且 [7,4]/[7,3]/[7,2] 不被攻击。黑王在行 0 同样检查用 ♜ 与 "black"（王翼列 7/5/6，后翼列 0/1/2/3）。易位不要求车经过格 g/b 不被攻击，只查王经过的 e/f/g 或 e/d/c；getMoves() 里的易位提示条件与此重复，改规则必须两处同步。
+ */
 function isCastlingMove(x1,y1,x2,y2,piece){
     if(piece=="♔"){
         if(moved.whiteKing) return false;
@@ -433,6 +568,12 @@ function isCastlingMove(x1,y1,x2,y2,piece){
 }
 
 // ===== getMoves 添加易位目标 =====
+/**
+ * 生成指定棋子的伪合法着法集合（不检查走后己方王是否受攻击）。
+ * @param {number} x 起始行 0~7；@param {number} y 起始列 0~7。
+ * @returns {number[][]} 候选目标格 [行,列] 数组；空位或不能动的棋子返回 []。要得到真正合法着法，调用方还要用 isLegalMove() 模拟过滤送王。纯查询，只读 board/lastMove/moved，不写任何全局状态。
+ * 规则：白王/黑王八邻格用 addMove，按下标判断是否未动、初始位置、同侧原位车/间隙空/王经过三格不被攻击后追加易位的 y2=6 或 2（白王行 7 从列 4；黑王行 0 从列 4）；马走八种 L 形 (-2,-1) 等；车走行列四向、象走四斜向、后走八向，均由 lineMove 沿方向滑格；兵交 pawnMove（前进、初始双步、斜吃与吃过路兵候选）；其它棋子返回空数组。所有分支都忽略“走后王是否被将”。
+ */
 function getMoves(x,y){
 let p=board[x][y],r=[];
 if(p=="♔"||p=="♚"){
@@ -472,13 +613,58 @@ pawnMove(r,x,y,p);
 return r;
 }
 
+/**
+ * 向候选着法列表追加一个单格目标（用于王、马的短步移动）。
+ * @param {number[][]} arr 输出数组，原地追加 [x,y]。
+ * @param {number} x 候选目标行；@param {number} y 候选目标列；@param {string} p 出发棋子字符，用 color() 判定敌我。
+ * @returns {undefined} 无返回值；坐标不在 0~7 直接返回；仅当目标格为空或颜色与 p 不同才追加，己方占据则跳过。不检查棋子本身是否会这样走、路径或送王；副作用只有修改 arr。
+ */
 function addMove(arr,x,y,p){if(x<0||x>7||y<0||y>7)return;if(board[x][y]==""||color(board[x][y])!=color(p))arr.push([x,y]);}
+/**
+ * 沿方向向量逐格滑行，追加车/象/后的远程移动候选。
+ * @param {number[][]} arr 输出数组，原地追加目标格。
+ * @param {number} x 起点行；@param {number} y 起点列；@param {number[][]} dirs 方向数组，每项为 [行增量,列增量]（车为四正交、象为四斜向、后为八方向）。
+ * @returns {undefined} 无返回值。对每个方向从起点迈一格开始：越界停止；空格加入并继续；第一枚非空格若是对方棋子则加入可吃目标后停止，若是己方棋子则不加入并停止（被挡住）。只读 board/color，副作用仅向 arr 追加；不负责判断送王。
+ */
 function lineMove(arr,x,y,dirs){for(let d of dirs){let nx=x+d[0],ny=y+d[1];while(nx>=0&&nx<8&&ny>=0&&ny<8){if(board[nx][ny]==""){arr.push([nx,ny]);}else{if(color(board[nx][ny])!=color(board[x][y]))arr.push([nx,ny]);break;}nx+=d[0];ny+=d[1];}}}
+/**
+ * 计算兵（白兵 ♙ 向上往行号小处走，黑兵 ♟ 向下往行号大处走）的伪合法着法并追加到 arr。
+ * @param {number[][]} arr 输出数组，原地追加目标；@param {number} x 兵所在行 0~7；@param {number} y 列 0~7；@param {string} p 棋子字符，非 ♙/♟ 直接返回。
+ * @returns {undefined} 无返回值。方向 dir：白 -1、黑 +1。前方一格为空格则可前进一步；白兵初始在行 6、黑兵在行 1 且前两格均空时可走两格；左右斜前方在盘内且是敌方棋子时加入吃子目标；若 lastMove 是对方兵刚走两格且落点在相邻列、与己方兵同横排（白 x=3、黑 x=4），再追加斜进到过路目标 [x-1,ly]（白）或 [x+1,ly]（黑）。
+ * 只生成候选、不执行吃子；过路目标是否实际空由局面过程保证，之后是否合法由 simulateMove()/isLegalMove() 过滤，实际提交的现存缺陷见 finishMove 说明。只读 board/lastMove，副作用仅修改 arr。
+ */
 function pawnMove(arr,x,y,p){if(p!="♙"&&p!="♟")return;let dir=(p=="♙")?-1:1;if(board[x+dir]&&board[x+dir][y]=="")arr.push([x+dir,y]);if((p=="♙"&&x==6)||(p=="♟"&&x==1)){if(board[x+dir][y]==""&&board[x+dir*2][y]=="")arr.push([x+dir*2,y]);}for(let dy of[-1,1]){let nx=x+dir,ny=y+dy;if(board[nx]&&board[nx][ny]&&board[nx][ny]!=""&&color(board[nx][ny])!=color(p))arr.push([nx,ny]);}if(lastMove){let lx=lastMove.to[0],ly=lastMove.to[1];if(p=="♙"&&lastMove.piece=="♟"&&lastMove.doublePawn&&x==3&&Math.abs(y-ly)==1&&lx==3)arr.push([x-1,ly]);if(p=="♟"&&lastMove.piece=="♙"&&lastMove.doublePawn&&x==4&&Math.abs(y-ly)==1&&lx==4)arr.push([x+1,ly]);}}
+/**
+ * 在棋盘上查找指定颜色的王。
+ * @param {"white"|"black"} side 要查的颜色；白找 ♔，其它值按黑找 ♚。
+ * @returns {number[]|null} 找到时返回 [行,列]，没有则 null。按行 0→7、列 0→7 返回首个匹配，纯读取无副作用。
+ */
 function findKing(side){let k=side=="white"?"♔":"♚";for(let x=0;x<8;x++)for(let y=0;y<8;y++)if(board[x][y]==k)return[x,y];return null;}
+/**
+ * 判断目标格是否正受到 side 的对方任意棋子攻击。
+ * @param {number} x 目标行 0~7；@param {number} y 目标列 0~7；@param {"white"|"black"} side 被检查/被保护一方颜色：遍历时跳过空串和该颜色棋子，只看对方棋子。
+ * @returns {boolean} 存在任一对方棋子可攻击到 [x,y] 返回 true，否则 false；纯查询无副作用。
+ * 做法：遍历 8×8 的棋子 p；马从自己位置反向检查八种 L 形落点是否等于目标；王检查行、列差绝对值均 <=1（八邻域）；白兵 ♙ 从上一行（i-1==x）左右斜攻、黑兵 ♟ 从下一行（i+1==x）左右斜攻；车/后若同一行或列（dx==0||dy==0）且 clearPath(i,j,x,y) 无阻挡；象/后若 |dx|==|dy| 且 clearPath 无阻挡；否则不构成攻击。空字符串不算任何方。注意这里按“谁能走到该格”算，不会递归检查对方王是否被牵制（牵制王不能动的情形未建模，原逻辑）。
+ */
 function isAttacked(x,y,side){for(let i=0;i<8;i++)for(let j=0;j<8;j++){let p=board[i][j];if(p==""||color(p)==side)continue;if(p=="♘"||p=="♞"){let h=[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];for(let hh of h)if(i+hh[0]==x&&j+hh[1]==y)return true;}if(p=="♔"||p=="♚"){if(Math.abs(i-x)<=1&&Math.abs(j-y)<=1)return true;}if(p=="♙"){if(i-1==x&&Math.abs(j-y)==1)return true;}if(p=="♟"){if(i+1==x&&Math.abs(j-y)==1)return true;}let dx=x-i,dy=y-j;if(dx==0||dy==0){if(p=="♖"||p=="♜"||p=="♕"||p=="♛"){if(clearPath(i,j,x,y))return true;}}if(Math.abs(dx)==Math.abs(dy)){if(p=="♗"||p=="♝"||p=="♕"||p=="♛"){if(clearPath(i,j,x,y))return true;}}}return false;}
+/**
+ * 检查两格之间（不含起点和终点）是否没有任何棋子阻挡。
+ * @param {number} x1 滑行棋子起点行；@param {number} y1 起点列；@param {number} x2 目标行；@param {number} y2 目标列；调用方只传同行、同列或同对角线的坐标。
+ * @returns {boolean} 中间格全空返回 true，途中遇任何非空棋子返回 false；相邻目标没有中间格时返回 true。用 Math.sign 求步进 dx/dy（各 -1/0/1），从起点迈一步逐格 while 走到目标前；纯读 board，无副作用。不检查起点/终点本身，也不验证是否共线。
+ */
 function clearPath(x1,y1,x2,y2){let dx=Math.sign(x2-x1),dy=Math.sign(y2-y1);let x=x1+dx,y=y1+dy;while(x!=x2||y!=y2){if(board[x][y]!="")return false;x+=dx;y+=dy;}return true;}
+/**
+ * 检查当前轮到走棋一方（turn）的王是否正被将军。
+ * 无参数。@returns {boolean} 找到 turn 的对应王且 isAttacked(kx,ky,turn) 为真则 true；getKing 找不到对应王也返回 true（把无王视为受将，避免继续无王对局）；纯读取，无副作用。
+ */
 function check(){let kp=findKing(turn);if(!kp)return true;return isAttacked(kp[0],kp[1],turn);}
+/**
+ * 在真实 board 上临时试走一步，检查走后当前 turn 的王是否受攻击，供 isLegalMove() 排除送王。
+ * @param {number} x1 起点行；@param {number} y1 起点列；@param {number} x2 目标行；@param {number} y2 目标列；均 0~7，调用方已确保走法在候选集内。
+ * @returns {boolean} 试走后 check() 的结果：true 表示走后本方王被将军（该步不合法），isLegalMove 会拒绝；false 表示合法。
+ * 副作用：先记 old=board[x2][y2] 与 piece=board[x1][y1]；若白兵从行 3 斜走到行 2（或黑兵从行 4 斜走到行 5）且目标为空，把 [x1][y2] 的过路兵位置清空；再临时把 piece 移到终点、起点清空，调 check()，随后恢复起点和终点。
+ * 已知现状（仅解释、不修）：过路兵模拟清空的 [x1][y2] 没有保存也没在返回前还原，会遗留棋盘变化；本函数不模拟升变、也不模拟易位时的车移动。
+ */
 function simulateMove(x1,y1,x2,y2){
 let old=board[x2][y2], piece=board[x1][y1];
 if(piece=="♙"&&x1==3&&x2==2&&y1!=y2&&board[x2][y2]=="") board[x1][y2]="";
@@ -488,6 +674,12 @@ let result=check();
 board[x1][y1]=piece; board[x2][y2]=old;
 return result;
 }
+/**
+ * 判断一步棋是否真正合法：属于当前轮流方、在伪合法候选里，且走后己方王不受攻击。
+ * @param {number} x1 起点行 0~7；@param {number} y1 起点列 0~7；@param {number} x2 目标行 0~7；@param {number} y2 目标列 0~7。
+ * @returns {boolean} 通过全部检查返回 true，否则 false。流程：piece=board[x1][y1]；color(piece)!=turn 直接 false（空串被 color 归为 black，白方回合拒、黑方回合也会因候选为空拒）；getMoves(x1,y1) 里必须含 [x2,y2]；simulateMove(x1,y1,x2,y2) 为 true（送王）也 false；否则 true。
+ * 只验证不执行落子、不切回合、不写 DOM；内部模拟会临时改 board（过路兵还原缺陷见 simulateMove）。
+ */
 function isLegalMove(x1,y1,x2,y2){
 let piece=board[x1][y1];
 if(color(piece)!=turn)return false;
@@ -498,11 +690,33 @@ if(!can)return false;
 if(simulateMove(x1,y1,x2,y2))return false;
 return true;
 }
+/**
+ * 查询一方是否已完全没有合法着法。
+ * @param {"white"|"black"} side 要查的颜色；@returns {boolean} 遍历该方每一枚棋子，生成伪合法目标并逐个用 isLegalMove() 检查，只要有一步合法立刻返回 false；全部无合法步返回 true。
+ * 只读查询、不改回合；内部 isLegalMove() 以全局 turn 判断颜色门槛，所以实际要求传入 side 等于当前 turn（finishMove 换手后调用正满足）。无合法步可能意味着将死或逼和，但本函数本身不区分，finishMove 只在 check() 为真时用它判将死。
+ */
 function noLegalMove(side){for(let x=0;x<8;x++)for(let y=0;y<8;y++){let p=board[x][y];if(p!=""&&color(p)==side){let mvs=getMoves(x,y);for(let m of mvs)if(isLegalMove(x,y,m[0],m[1]))return false;}}return true;}
+/**
+ * 粗判双方剩余子力是否不足以将死，以自动判和。
+ * 无参数。@returns {boolean} 先统计除王外双方的象、马、车、后、兵数量；只要任一方仍有车、后、兵就返回 false；否则双方象/马总数 <=2 时返回 true，超过 2 返回 false。只读 board，无副作用。
+ * 这是简化规则：不区分象是否同格色、双马能否强制将死等细节，按总数门槛判定；只用于 finishMove 交换回合后的自动和棋检查。
+ */
 function isInsufficientMaterial(){let pc={white:{count:0,bishops:0,knights:0,rooks:0,queens:0,pawns:0},black:{count:0,bishops:0,knights:0,rooks:0,queens:0,pawns:0}};for(let x=0;x<8;x++)for(let y=0;y<8;y++){let p=board[x][y];if(p=="")continue;let c=color(p);if("♔♚".includes(p))continue;pc[c].count++;if("♗♝".includes(p))pc[c].bishops++;else if("♘♞".includes(p))pc[c].knights++;else if("♖♜".includes(p))pc[c].rooks++;else if("♕♛".includes(p))pc[c].queens++;else if("♙♟".includes(p))pc[c].pawns++;}if(pc.white.rooks>0||pc.white.queens>0||pc.white.pawns>0||pc.black.rooks>0||pc.black.queens>0||pc.black.pawns>0)return false;let total=pc.white.bishops+pc.white.knights+pc.black.bishops+pc.black.knights;return total<=2;}
+/**
+ * 把当前棋盘局面编码为 FEN（Forsyth–Edwards Notation，国际象棋标准局面字符串），用于重复局面比较与 Stockfish 输入。
+ * 无参数。@returns {string} 由“棋子布局 轮到谁 易位权 过路兵目标 0 1”拼成的局面串。
+ * 布局：x=0 行（黑方底线）对应第 8 横排，按 x=0→7、每行 y=0→7 输出；白子大写 P/R/N/B/Q/K，黑子小写 p/r/n/b/q/k；连续空格压缩成数字，行内完用 "/"；例如初始黑车在 a8 输出 r。
+ * 轮到谁：turn==="white" 写 w，否则 b。易位权：根据 moved 中王没动且对应侧车没动拼 K（白王翼）/Q（白后翼）/k（黑王翼）/q（黑后翼），全无写 "-"；这里只信 moved 标志，不重新核对王车是否在初始格。过路目标：仅 lastMove.doublePawn 为真时取 lastMove.to 的行列，黑兵双步目标格排在它上方一行、rank=8-x+1；白兵双步 rank=8-x-1；列用 String.fromCharCode(97+y) 转 a~h；否则 "-"。最后附加 " 0 1" 占位（不使用全局 halfMoveClock/moveCount），finishMove/易位提交用 replace(/ \d+ \d+$/, "") 去掉这两个尾字段后再比较重复局面。
+ * 纯读取、无副作用。
+ */
 function boardToFEN(){let fen="";for(let x=0;x<8;x++){let empty=0;for(let y=0;y<8;y++){let p=board[x][y];if(p==""){empty++;}else{if(empty>0){fen+=empty;empty=0;}let map={"♙":"P","♖":"R","♘":"N","♗":"B","♕":"Q","♔":"K","♟":"p","♜":"r","♞":"n","♝":"b","♛":"q","♚":"k"};fen+=map[p];}}if(empty>0)fen+=empty;if(x!=7)fen+="/";}fen+=(turn=="white")?" w ":" b ";let castle="";if(!moved.whiteKing&&!moved.whiteRightRook)castle+="K";if(!moved.whiteKing&&!moved.whiteLeftRook)castle+="Q";if(!moved.blackKing&&!moved.blackRightRook)castle+="k";if(!moved.blackKing&&!moved.blackLeftRook)castle+="q";if(castle=="")castle="-";fen+=castle;let enPassant="-";if(lastMove&&lastMove.doublePawn){if(lastMove.piece=="♟"){let x=lastMove.to[0],y=lastMove.to[1];enPassant=String.fromCharCode(97+y)+(8-x+1);}if(lastMove.piece=="♙"){let x=lastMove.to[0],y=lastMove.to[1];enPassant=String.fromCharCode(97+y)+(8-x-1);}}fen+=" "+enPassant+" 0 1";return fen;}
 
 // ===== AI 走棋（根据当前 turn） =====
+/**
+ * 普通 AI（normal 模式）的一步选择：随机性较强，但如果有吃子机会就只在吃子里随机选。
+ * 无参数。@returns {undefined} 无返回值；gameEnd 为真直接返回；如果当前 turn 没有任何真正合法着法也在最后 return（但此前已把 #info 写为思考中）。
+ * 副作用：先把 #info 写“🤖 普通AI思考中...”；锁定 currentTurn=turn，双重循环遍历每枚己方棋子，getMoves() 取得伪着法再用 isLegalMove() 过滤掉送王，收集 {from:[x,y],to:[目标行,目标列]} 到 moves；用 moves.filter(m=>board[m.to[0]][m.to[1]]!="") 的匿名箭头回调筛出目标格有棋子的吃子着法，有吃子则改为只在其中选（不区分价值、不识别吃过路兵）；最后用 Math.floor(Math.random()*moves.length) 等概率取一项（同分/位置无权重），调用 tryMove(from...,to...) 走正常动画与结算流程。
+ */
 function aiMove(){
     if(gameEnd) return;
     document.getElementById("info").innerHTML="🤖 普通AI思考中...";
@@ -522,6 +736,12 @@ function aiMove(){
     tryMove(move.from[0],move.from[1],move.to[0],move.to[1]);
 }
 
+/**
+ * 让本地 Stockfish 引擎为当前局面计算一步，并用返回的 bestmove 走棋。
+ * 无参数。@returns {undefined} 无返回值；若全局 stockfish 为 null 则 alert("Stockfish未启动") 并返回。
+ * 副作用：把 #info 写成“🤖 Stockfish AI思考中...”；用匿名函数重赋 stockfish.onmessage=function(e)：收到引擎文本消息 e.data，只处理 startsWith("bestmove") 的消息，取空白分隔的第二段作 UCI 坐标走法（如 e2e4）；fromFile=move[0]、fromRank=move[1]、toFile=move[2]、toRank=move[3]；用 charCodeAt(0)-97 把 a~h 字母转成列 y1/y2（0~7），用 8-Number(rank) 把第 1~8 横排转成行 x1/x2（8 在第 0 行），再调用 tryMove(x1,y1,x2,y2)。未校验 bestmove 为 (none)/0000 的情况，也不单独解析升变第五字符，是原有简化。
+ * 然后 stockfish.postMessage("position fen "+boardToFEN()) 把当前局面发给引擎；再 postMessage("go movetime 8000") 请求在最多约 8000 毫秒（8 秒）思考预算内返回最佳走法。onmessage 每次调用都会被替换，思考期间不能并行请求另一手；引擎是异步的，此处不返回 Promise，也不直接改 board。
+ */
 function stockfishMove(){
     if(!stockfish){alert("Stockfish未启动");return;}
     document.getElementById("info").innerHTML="🤖 Stockfish AI思考中...";
@@ -537,11 +757,14 @@ function stockfishMove(){
         }
     };
     stockfish.postMessage("position fen "+boardToFEN());
+// movetime 8000 是给引擎的思考时间预算（毫秒）：用约 8 秒换取更强搜索，但会异步阻塞这一手；数值是当前体验设定，不属注释任务修改范围。
     stockfish.postMessage("go movetime 8000");
 }
 
+// 页面主脚本加载完成即开始第一局：restart() 重置棋盘/状态、执行 draw() 并刷新统计；若默认双人模式且未开启 AI 先手则等待玩家点击。
 restart();
 </script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 </html>

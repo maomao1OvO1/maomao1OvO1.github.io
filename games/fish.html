@@ -22,6 +22,19 @@
                    localStorage 记录最高分（键名 fish_high_score）。
      【主题】跟随 <body>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a> 的 dark-mode 类切换深/浅色背景（localStorage 记忆）。
+     【页面接入、区块索引与维护】
+       · 共享资源：head 加载 site-config.js?v=3、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、
+         site-system.css?v=19；成绩依赖 report.js?v=4；末尾 defer site-shell.js?v=17 提供全站外壳。
+       · 主要 DOM：canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score 当前分数、#stats 最高分、#info 顶部提示；
+         按钮通过内联 onclick 调用 resetStats() 与 restart()，返回入口 .back-home，全站入口 .mm-back-home。
+       · 数据：player、fishes、score、targetX/targetY、animId、frame 都在内存中；最高分写 localStorage 的 fish_high_score 键。
+         玩家被大鱼吃掉时调用 reportScore("fish", score)，由 report.js 先入本地待传队列、再尝试写入 Firestore 排行榜；
+         只有玩家吃小鱼不会上报，死亡时按最终 score 上报。主题读 localStorage 的 theme 键。
+       · 主要流程：脚本初始化画布与最高分 → restart() 重置玩家/鱼群并启动 requestAnimationFrame 循环 loop() →
+         update() 推进玩家、AI 追逃与碰撞（或结算死亡） → draw() 绘制背景/鱼群/提示 → 玩家被吃时上报并停止循环。
+       · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改 800×800 逻辑坐标、半径成长与可吃阈值 1.2、
+         每秒帧循环的速度上限 6 或 0.15 跟随系数、鱼群数量、存储键、游戏 id "fish" 以及 reportScore 的调用位置。
+       · 主题：样式用 body.dark-mode 切换深/浅色背景，主题脚本位于 body 顶部并读取 localStorage；画布绘制函数 draw() 也会读取这个类决定填色。
      ------------------------------------------------------------
     ============================================================ -->
 <!DOCTYPE html>
@@ -42,6 +55,7 @@
          按钮以及深色主题（dark-mode）下的配色。
          ============================================================ -->
     <style>
+        /* 区块：全局页面布局：body 居中、无衬线字体、禁止选中文本、四周留白与颜色过渡；亮色默认，暗色覆盖在后面。 */
         body {
             /* 页面主体：居中对齐、禁用文本选中，背景/文字色带渐变过渡 */
             text-align: center;
@@ -52,6 +66,7 @@
             transition: background 0.3s, color 0.3s;
         }
 
+        /* 区块：悬浮返回入口 .back-home：固定在右上角，链接到 ../games.html；z-index:10 让它浮在游戏内容上方。 */
         .back-home {
             /* 右上角固定定位的「返回小游戏」链接按钮 */
             position: fixed;
@@ -72,6 +87,7 @@
             color: #6543a5;
         }
 
+        /* 区块：游戏画布 #gameCanvas：块级居中、圆角阴影、浅蓝默认底；max-width:100% 与 height:auto 让窄屏等比缩放（配合 width/height 属性），触摸手势由 JS 处理所以禁止浏览器默认滚动。 */
         canvas {
             /* 游戏画布：块级居中、浅蓝背景、圆角 + 阴影，禁用触摸滚动手势 */
             display: block;
@@ -84,6 +100,7 @@
             height: auto;
         }
 
+        /* 区块：顶部 HUD 文案 #info 与 #score：提示操作方式，分数加粗显示，实际数字由 update() 在吃鱼时写入。 */
         #info {
             /* 顶部操作提示文字 */
             font-size: 18px;
@@ -94,6 +111,7 @@
             font-weight: bold;
         }
 
+        /* 区块：操作按钮通用外观 button：圆角胶囊、可点击手形与间距；包括 #stats 下方的重置最高分和重新开始按钮。 */
         button {
             /* 通用按钮：圆角胶囊外观 */
             padding: 10px 20px;
@@ -104,6 +122,7 @@
             margin: 5px;
         }
 
+        /* 区块：深色主题覆盖：页面加暗底白字、画布用深蓝底、按钮改深灰白字，返回按钮仍保持浅紫；要配合顶部脚本按 theme 添加的 body.dark-mode 类。 */
         body.dark-mode {
             /* 深色主题：暗背景 + 白字 */
             background: #121212;
@@ -119,6 +138,7 @@
             color: #FBF9FE;
         }
 
+        /* 区块：最高分统计条 #stats：内联块显示，由 updateStatsDisplay() 写入带奖杯的 HTML；透明底不遮挡背景，宽度随文字收缩。 */
         #stats {
             /* 最高分统计条：内联块布局 */
             margin: 15px auto;
@@ -141,13 +161,16 @@
 
 <body>
 
+<!-- 区块：页面顶部主题恢复脚本：在页面正文之前读取 localStorage["theme"]（浏览器按域名的本地键值存储），值为 dark 则给 body 加 dark-mode；只恢复配色、不开始游戏。 -->
 <script>
+/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。只读 localStorage 的 theme 键，匹配 "dark" 就给 body.classList 添加 dark-mode；无返回值，不做游戏初始化。 */
     // 页面加载时读取 localStorage 中的主题设置：若是 dark 则为 <body> 加上深色类
     if (localStorage.getItem("theme") === "dark") {
         document.body.classList.add("dark-mode");
     }
 </script>
 
+<!-- 区块：返回大厅与顶部 HUD：.back-home 链接到 ../games.html；#info 含操作提示与 #score，后者在吃鱼时由 update() 更新 textContent，也在 restart() 中清零。 -->
 <!-- 返回小游戏列表页的链接 -->
 <a href="../games.html" class="back-home">🎮 返回小游戏</a>
 
@@ -155,6 +178,7 @@
 <h1>🐟 大鱼吃小鱼</h1>
 <p id="info">🖱️ 移动鼠标 / 手指拖动控制鱼 &nbsp;|&nbsp; 分数：<span id="score">0</span></p>
 
+<!-- 区块：本地最高分与操作按钮：#stats 由 updateStatsDisplay() 写最高分（localStorage 键 fish_high_score）；重置按钮 onclick 调用 resetStats()，重新开始按钮 onclick 调用 restart()，两者都位于 #gameCanvas 上方。 -->
 <!-- 最高分统计容器 -->
 <div id="stats"></div>
 <!-- 重置最高分按钮（调用 resetStats），重新开始按钮（调用 restart） -->
@@ -162,13 +186,22 @@
 <br>
 <button onclick="restart()">🔄 重新开始</button>
 
+<!-- 区块：游戏画布 #gameCanvas：width/height=800 是逻辑坐标，由 draw() 在上面的 2D 上下文绘制；实际显示由 CSS 等比缩放，setTarget() 负责把鼠标/触摸位置换算回逻辑坐标。 -->
 <!-- 游戏画布：逻辑尺寸 800x800 -->
 <canvas id="gameCanvas" width="800" height="800"></canvas>
 
+<!-- 区块：成绩依赖与主游戏脚本：report.js?v=4 在主脚本之前加载并提供 reportScore()，它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
 <!-- 引入成绩上报脚本 report.js（供 reportScore 使用） -->
 <script src="report.js?v=4"></script>
 <script>
     // ============================================================
+/* 脚本：大鱼吃小鱼主逻辑（站长自研）。依赖 #gameCanvas 的 2D 绘图上下文、#score、#stats，以及外部 reportScore()。
+ * 主要流程：updateStatsDisplay() 先读最高分 → restart() 初始化并请求动画帧 → loop() 每帧 update()（玩家追目标、AI 追逃、碰撞）再 draw() →
+ * 玩家被大鱼吃掉时 gameOver=true、最高分结算上报并停止后续循环。
+ * 修改注意：画布逻辑坐标 800×800 与 CSS 显示尺寸分离，输入必须经 setTarget() 缩放换算；半径单位是逻辑像素。
+ * 别改半径 1.2 倍吃鱼阈值、玩家最大半径 50、初始半径 20、每帧速度上限 6、追逃范围 180、鱼群 15~22 条、存储键 fish_high_score、分数上报 id "fish"。
+ * 改完要同步引用页 ?v= 与 sw.js 的 CACHE_NAME；仅补注释不应改这些数值、随机逻辑或渲染效果。
+ */
     // 大鱼吃小鱼 - 速度适中版（鱼慢，玩家跟手）
     // ============================================================
 
@@ -179,26 +212,44 @@
         H = 800;     // 画布逻辑高度
 
     // ----- 统计（最高分）-----
+// localStorage 是浏览器本地持久化键值存储：本页只把最高分存为字符串；键名不能随意改，否则旧记录读不到。
     const STATS_KEY = 'fish_high_score';  // 最高分在 localStorage 中的存储键名
 
     // 读取最高分：从 localStorage 读出并转成整数，空值返回 0
+/**
+ * 从本地存储读取历史最高分。
+ * @returns {number} 有值时返回 parseInt 解析出的数字，没有记录返回 0。只读存储、不改界面；不校验人为写坏的内容（可能得到 NaN）。
+ */
     function loadHighScore() {
         let val = localStorage.getItem(STATS_KEY);
         return val ? parseInt(val) : 0;
     }
 
     // 保存最高分：转为字符串存入 localStorage
+/**
+ * 把最高分写入本地存储。
+ * @param {number} val 要保存的分数，会先经过 String(val) 转成字符串。
+ * @returns {undefined} 无返回值。副作用：写 localStorage 的 fish_high_score 键；存储被禁用/配额不足时可能抛异常，本函数不刷新界面。
+ */
     function saveHighScore(val) {
         localStorage.setItem(STATS_KEY, String(val));
     }
 
     // 更新页面上的最高分显示
+/**
+ * 读取本地最高分并刷新 #stats 统计条。
+ * 无参数。@returns {undefined} 无返回值；副作用：把带奖杯图标的文案通过 innerHTML 写入 #stats，依赖页面存在该 id 的元素。
+ */
     function updateStatsDisplay() {
         let high = loadHighScore();
         document.getElementById('stats').innerHTML = `🏆 最高分：${high}`;
     }
 
     // 重置最高分（带确认弹窗），清零后刷新显示并提示
+/**
+ * 确认后把本地最高分重置为 0。
+ * 无参数。@returns {undefined} 无返回值。副作用：弹 confirm/alert；只有玩家确认才 saveHighScore(0)、刷新统计并提示；取消不做任何事。只改历史最高分，不重开本局、不清当前 score、不取消动画。
+ */
     function resetStats() {
         if (confirm('确定重置大鱼吃小鱼的最高分吗？')) {
             saveHighScore(0);
@@ -206,10 +257,12 @@
             alert('统计已重置！');
         }
     }
+// 脚本初始化阶段先显示已存最高分；之后 restart() 也会再次调用它。
     updateStatsDisplay();  // 页面加载时即刷新一次最高分显示
 
     // ----- 游戏状态 -----
     // 玩家鱼对象：位置(x,y)、半径 r、最大半径 maxR、朝向 angle
+// 所有坐标与半径都以画布逻辑像素计：玩家出生在中心，初始半径 20，成长上限 maxR=50（在 update() 碰撞吃鱼时使用），angle 是朝向弧度。
     let player = { x: W / 2, y: H / 2, r: 20, maxR: 50, angle: 0 };
     let fishes = [];            // 鱼群（AI 鱼对象数组）
     let score = 0;              // 当前得分（吃到一条小鱼 +1）
@@ -221,6 +274,18 @@
 
     // ----- 生成鱼（速度偏低）-----
     // 生成一条 AI 鱼并返回其对象
+/**
+ * 按玩家当前体型随机生成一条 AI 鱼的位置、外观和运动参数（不写入 fishes、不接触 DOM）。
+ * 无参数，隐式读取全局 player.r。
+ * @returns {{x:number,y:number,r:number,angle:number,speed:number,color:string,turnSpeed:number,tailPhase:number}} 新鱼对象：中心坐标、半径、朝向弧度、基础每帧速度（像素）、HSL 颜色、每帧转向速率（弧度）、尾巴相位。
+ * 随机与数值原因：
+ *  · 半径先取 minR=8 到 max(25, player.r*1.5)，再封顶 60；max(25,…) 保证玩家很小时也有大小层次，1.5 让鱼群随玩家成长，60 防鱼过大失衡。
+ *  · 30% 概率只在抽到 radius < player.r*0.8 时把它改为 player.r*(1+随机[0,0.8])，约四分之三的概率会超过玩家半径的 1.2 倍（此时它反而能吃玩家），迫使玩家躲避或成长；该特例在封顶之后执行，最终只保证不小于 8，不再受 60 限制。
+ *  · 位置 x/y 在 800×800 内重复抽签，直到离玩家距离不小于 player.r+新鱼半径+30；30 是出生安全间距，避免一出现就相撞。
+ *  · angle 在 [0,2π) 随机；speed 取 max(0.5, 2.0-radius/15)，大鱼慢、小鱼快；turnSpeed 在 0.015~0.04 弧度。
+ *  · 色相：半径<15 偏青绿（160~240），<25 偏橙（30~80），其余偏紫（280~350），再加 ±15 抖动并对 360 取模防越界；固定 hsl 饱和度 80%、亮度 55%；tailPhase 在 [0,2π) 随机，避免鱼尾同步摆动。
+ * 副作用：只消耗 Math.random 随机数、读取 player；不修改玩家或现有鱼群。
+ */
     function createFish() {
         let minR = 8;                                        // 逻辑上的最小鱼半径
         let maxR = Math.max(25, player.r * 1.5);             // 最大半径随玩家变大而变大
@@ -257,6 +322,11 @@
     }
 
     // 初始化鱼群：清空后生成 count 条 AI 鱼
+/**
+ * 重新生成一批野生 AI 鱼。
+ * @param {number} count 要生成的条数（正常开局传 15，循环按整数递增）。
+ * @returns {undefined} 无返回值。副作用：覆盖全局 fishes 为新数组，并调用 count 次 createFish()；每次都重新随机位置/体型，不保留旧鱼。
+ */
     function initFishes(count) {
         fishes = [];
         for (let i = 0; i < count; i++) {
@@ -265,6 +335,10 @@
     }
 
     // 重新开始 / 初始化整局游戏
+/**
+ * 重新开始一局：取消旧动画、复位玩家与分数、重建鱼群并启动新循环。
+ * 无参数。@returns {undefined} 无返回值。副作用：若 animId 有值先 cancelAnimationFrame；gameOver=false、score=0；玩家回中心、半径 20、朝向 0；目标点回中心；#score 文本清零；initFishes(15) 重建 15 条 AI 鱼；updateStatsDisplay() 刷新最高分；frame 归零并调用 loop() 启动 requestAnimationFrame。最高分存储不被清除。
+ */
     function restart() {
         if (animId) cancelAnimationFrame(animId);   // 取消上一次的动画帧，避免重复循环
         gameOver = false;                            // 重置结束标记
@@ -283,6 +357,11 @@
     }
 
     // 主游戏循环：每帧先 update 再 draw，然后注册下一帧
+/**
+ * 游戏主循环：每次浏览器动画帧先更新一帧逻辑，再绘制并预约下一帧。
+ * 无参数。@returns {undefined} 无返回值。副作用：gameOver 为真时直接返回以停止续订；否则 frame 自增，调用 update() 与 draw()，再用 requestAnimationFrame(loop) 预约下一帧并记到 animId。
+ * 若 update() 在本帧判定死亡，loop 仍会执行这一次 draw() 并预约一个回调；那个回调进入时因 gameOver 立即返回，循环随之停止。
+ */
     function loop() {
         if (gameOver) return;        // 游戏结束后停止循环
         frame++;                     // 帧计数 +1
@@ -293,6 +372,19 @@
 
     // ----- 更新（玩家更跟手，鱼更慢）-----
     // 每帧核心逻辑：更新玩家与所有 AI 鱼的位置，并处理碰撞
+/**
+ * 推进一帧游戏逻辑：玩家追踪目标 → 每条 AI 鱼追逃/转向/位移 → 玩家碰撞结算 → 补足鱼群数量。
+ * 无参数。@returns {undefined} 无返回值。副作用：读写 player、fishes、score、gameOver；吃鱼时写 #score；玩家被吃时可能写最高分、弹窗、调用 reportScore() 并取消当前帧句柄。它不绘制，随后由 draw() 画这一帧。
+ * 关键数值与规则：
+ *  · 玩家朝 (targetX,targetY) 移动：dist>1 才走（死区避免在目标附近来回抖），步长 min(6, dist*0.15)：0.15 是靠近比例、6 像素/帧是最大速度；角度用 atan2。最后把圆心限制在距画布边缘至少一个半径的范围内。
+ *  · 鱼群视野 VIEW_DIST=180 像素；对方半径比自身大 10% 以上（乘 1.1）视为威胁、取最近威胁朝反方向逃；自身比对方大 10% 以上视为猎物、仅在尚无目标时朝向猎物。威胁优先于猎物；猎物距离更新为最近值但已经设定的猎物方向不会因此重选（原有逻辑）。这里的 10% 用于转向，碰撞吃/死使用 20% 的 1.2 倍阈值，中间带只推挤不增减。
+ *  · 速度：有威胁每帧乘 1.2，有猎物每帧乘 1.1，两者都封顶 2.0；无威胁无猎物时每帧 2% 概率随机翻转 turnSpeed 的符号和大小，否则以 0.02 向基础速度 max(0.5, 2.0-r/15) 渐变；鱼转弯按当前 turnSpeed 累积。
+ *  · 转向：有目标时把角度差归一化到 [-π,π]，每帧最多转 turnSpeed*1.5 弧度，差足够小就直接对准；无目标则每帧按当前 turnSpeed 持续转向。位移 = cos/sin(angle)*speed；越过画布边缘一个半径后从对侧进入。
+ *  · 碰撞从鱼群末尾倒序遍历（删除后下标不跳）；玩家与鱼圆心距离 < 双方半径和才算撞上。玩家半径 > 鱼半径×1.2：score+1、#score 显示、按面积 πr² 吸收该鱼面积的 30%（0.3，不是全吸收）后开方回算新半径，并封顶 player.maxR=50；移除被吃鱼再补一条保持数量。
+ *  · 鱼半径 > 玩家半径×1.2：玩家被吃，gameOver=true；若 score 比本地最高分高则保存并提示新纪录，否则提示普通结束；调用 reportScore("fish", score)，取消 animId 并 return。两者都不到 1.2 倍（体型接近）：沿玩家到鱼的方向把鱼推开 2 像素，并随机偏转 ±0.25 弧度，不吃不扣分。
+ *  · 帧末把鱼群维持在 15~22 条：少于 15 补 createFish()，多于 22 随机移除（正常开局为 15，吃一条补一条通常保持 15，这是兜底约束）。
+ * 这是逐帧的轻量 AI，不是寻路；所有随机来自 Math.random，各鱼相位/转向相互独立。
+ */
     function update() {
         // 1. 玩家移动（更跟手：系数0.15，最大速度6）
         let dx = targetX - player.x;                              // 玩家与目标点的水平距离
@@ -310,6 +402,7 @@
         player.y = Math.max(player.r, Math.min(H - player.r, player.y));
 
         // 2. 鱼群AI（追逃）
+// 180 像素是鱼群局部感知半径：太远看不见彼此，让追逐只发生在附近，同时每帧对所有鱼做 O(n²) 两两比较；n 受上方 15~22 条约束。
         const VIEW_DIST = 180;                         // 鱼的视野半径
         for (let f of fishes) {
             let targetAngle = null;                    // 本帧的转向目标（角度），null 表示没有
@@ -322,6 +415,7 @@
                 let d = Math.hypot(f.x - other.x, f.y - other.y);  // 与目标鱼的距离
                 if (d > VIEW_DIST) continue;           // 超出视野则忽略
 
+// AI 追逃的体型差阈值是 10%（1.1 倍）；与碰撞结算的 20%（1.2 倍）不同，介于其间不会触发追逃目标，但撞上时仍会推挤。
                 if (other.r > f.r * 1.1) {
                     // 对方更大 → 威胁：朝远离方向逃，取最近的威胁
                     if (d < threatDist) {
@@ -350,6 +444,7 @@
                 f.speed = Math.min(f.speed * 1.1, 2.0);
             } else {
                 // 无威胁无猎物：小概率随机换向，缓慢向基础速度回归（巡游状态）
+// 闲逛时每帧 2% 的随机转向事件：用正负号配合 0.015~0.04 的幅度，让鱼群不会永远同方向绕圈；大部分帧不触发，所以转向变化较慢。
                 if (Math.random() < 0.02) {
                     f.turnSpeed = (Math.random() < 0.5 ? 1 : -1) * (0.015 + Math.random() * 0.025);
                 }
@@ -392,11 +487,13 @@
             let d = Math.hypot(player.x - f.x, player.y - f.y);  // 玩家与该鱼的圆心距离
             let threshold = player.r + f.r;                       // 碰撞判定阈值 = 两半径之和
             if (d < threshold) {                                 // 发生碰撞
+// 玩家至少比鱼大 20%（严格大于 1.2 倍）才可吃；与上方 AI 的 1.1 倍追逃阈值刻意不同。
                 if (player.r > f.r * 1.2) {
                     // 玩家明显更大（>1.2倍）→ 吃掉这条鱼：
                     score++;                                     // 得分 +1
                     document.getElementById('score').textContent = score;  // 更新分数显示
                     // 按面积守恒估算新半径（玩家面积 + 该鱼面积*0.3），并钳制到上限
+// 0.3 是成长吸收系数：新面积 = 玩家圆面积 + 被吃鱼圆面积×30%，再除以 π 开方回半径；所以每吃一条只长一部分，并会在下面被 maxR=50 截断。
                     let area = Math.PI * player.r * player.r + Math.PI * f.r * f.r * 0.3;
                     let newR = Math.sqrt(area / Math.PI);
                     player.r = Math.min(newR, player.maxR);
@@ -428,11 +525,26 @@
             }
         }
         // 维持鱼群数量：不足 15 条则补充，超过 22 条则随机移除
+// 15 是正常鱼群基准数、22 是上限；吃鱼时会当场替换，这里两行是每帧末尾兜底维持数量的约束，防止外部修改或其他路径让鱼群失衡。
         while (fishes.length < 15) fishes.push(createFish());
         while (fishes.length > 22) fishes.splice(Math.floor(Math.random() * fishes.length), 1);
     }
 
     // ----- 绘制（简笔 + 大尾巴 + 圆点）-----
+/**
+ * 在 Canvas 2D 上画一条鱼：身体椭圆、弯曲大尾巴、眼睛，以及状态光晕/玩家白点。
+ * @param {number} x 鱼中心的逻辑横坐标（像素）。
+ * @param {number} y 鱼中心的逻辑纵坐标（像素）。
+ * @param {number} r 碰撞用半径；也用来按比例算椭圆（长半轴 1.4r、短半轴 r）、尾巴和眼睛的尺寸。
+ * @param {string} color 非玩家鱼的 CSS 颜色字符串（通常为 hsl(...)）。
+ * @param {number} angle 朝向弧度；先旋转坐标系再画，所以局部 +x 是鱼头方向。
+ * @param {number} tailPhase 该鱼尾巴的相位弧度，由 createFish() 随机给。
+ * @param {boolean} [isPlayer=false] 是否玩家鱼：固定青色 #00e5ff、额外画中心白点；玩家不画可吃/危险光晕。
+ * @param {boolean} [edible=false] 仅非玩家使用：玩家能吃它时加绿色柔光提示。
+ * @param {boolean} [dangerous=false] 仅非玩家使用：它能吃玩家时加白色柔光提示。
+ * @returns {undefined} 无返回值。副作用：使用并改变共享 ctx 的变换、路径与样式；用 ctx.save()/ctx.restore() 成对保护，不会永久旋转后续绘制。只绘制，不改 x/y/r 或游戏状态。
+ * 尾巴偏转角 = sin(frame*0.06 + tailPhase)*0.3：0.06 控制摆动快慢、0.3 弧度控制幅度；眼睛/高光都是装饰，不影响碰撞圆。
+ */
     function drawFish(x, y, r, color, angle, tailPhase, isPlayer = false, edible = false, dangerous = false) {
         ctx.save();
         ctx.translate(x, y);
@@ -516,6 +628,11 @@
         ctx.restore();
     }
 
+/**
+ * 把当前一帧完整画到 #gameCanvas：背景、全部 AI 鱼、玩家、左上角状态文字。
+ * 无参数。@returns {undefined} 无返回值。副作用：清空并重填 ctx 的 800×800 画布，绘制每条鱼（只读 player/fishes/frame）。
+ * 背景根据 body 是否含 dark-mode 类选 #1a3a4a 或 #7ec8e3，必须与样式/主题脚本保持同步；遍历 AI 鱼时按碰撞同一口径 player.r > f.r*1.2 标可吃、f.r > player.r*1.2 标危险并传给 drawFish()；玩家最后画，叠在鱼群上方；HUD 用 round 后的体型、实时鱼群条数和图例作提示，不是可点击控件。
+ */
     function draw() {
         ctx.clearRect(0, 0, W, H);
         let bgColor = document.body.classList.contains('dark-mode') ? '#1a3a4a' : '#7ec8e3';
@@ -536,6 +653,13 @@
     }
 
     // ----- 控制（单指控制，双指缩放）-----
+/**
+ * 鼠标移动或单指触控时，更新玩家要游向的逻辑目标点。
+ * @param {MouseEvent|TouchEvent} e 浏览器输入事件：触摸事件从 e.touches[0] 取第一根手指；鼠标事件直接取 e.clientX/clientY。
+ * @returns {undefined} 无返回值。多指触摸（touches.length !== 1）直接返回、不更新目标；单指触摸会调用 e.preventDefault() 阻止页面滚动；鼠标事件无此调用。
+ * 副作用：只写 targetX/targetY（限制玩家圆心离各边至少一个 r），不立刻移动 player、不改分数。
+ * 坐标换算：浏览器 clientX/clientY 相对视口，先减画布 rect.left/top 得到显示坐标，再乘 canvas.width/rect.width 与 canvas.height/rect.height（逻辑尺寸÷CSS显示尺寸）得到 800×800 内的逻辑坐标；窄屏被 max-width:100% 缩小后不换算会导致操作位置偏移。
+ */
     function setTarget(e) {
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
@@ -566,13 +690,16 @@
     // 绑定控制事件：移动鼠标或单指拖动都实时刷新「目标点」。
     // 触摸事件必须用 passive:false，才能在 setTarget 里调用 preventDefault()，
     // 阻止页面跟随手指滑动（否则玩到一半页面会被拖着走）。
+// 事件注册：mousemove 在桌面鼠标移动时更新目标；两个触摸监听都显式 passive:false，因为 setTarget() 会 preventDefault() 停止页面跟随滚动（触摸开始和拖动都持续更新追踪点）。
     canvas.addEventListener('mousemove', setTarget);
     canvas.addEventListener('touchstart', setTarget, { passive: false });
     canvas.addEventListener('touchmove', setTarget, { passive: false });
 
+// 主脚本最后启动第一局：restart() 会复位状态、生成 15 条鱼并预约首个动画帧；此前已经 bind mousemove/touchstart/touchmove 到 setTarget()。
     restart();
 </script>
 
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

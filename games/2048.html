@@ -22,6 +22,22 @@
     【游戏玩法】方向键，或按住游戏区域滑动（≥30px），控制方块移动与合并；
                 所有成功合并得到的新数字累加即为当前分数。
     【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
+    【页面接入与维护补充】
+      · 共享资源：head 加载 site-config.js?v=3、defer gate.js?v=6；末尾 defer site-shell.js?v=17 提供全站外壳；
+        样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=19；本页依赖 report.js?v=4 的 reportScore()，
+        以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
+      · 主要 DOM：棋盘容器 #game（update() 创建 16 个 div.cell）、当前分数 #score、本地统计条 #stats；
+        按钮在内联 onclick 中调用 moveUp/moveLeft/moveDown/moveRight、restart() 与 resetStats()；
+        页面还监听 document 的 keydown 与 #game 的 touchstart/touchmove/touchend。
+      · 数据：board、score、gameEnd、winShown 在内存中；本地统计存 localStorage 的 game2048_stats 键，结构为 {highScore, winCount}，
+        默认全 0；达到 2048 时每局只把 winCount 加一并保存；最高分只在本局无路可走时按最终 score 更新。
+        游戏结束调用 reportScore("2048", score)，由 report.js 先写入本地待传队列、再尝试写入 Firestore 排行榜。主题读 localStorage 的 theme 键。
+      · 主要流程：startGame() 建立 4×4 全零棋盘并随机放两个 2 → 玩家操作 → 先存 oldBoard 快照 → 每行/列经 move() 委托 ArcadeRules.mergeRow
+        合并并累计 score → afterMove() 仅在棋盘确实变化时才 addNumber() 生成一个 2、update() 重绘、checkWin() 判 2048 首次达成，否则 checkGameOver()
+        检查无合法移动后更新最高分、提示、上报并自动 restart()。
+      · 修改注意点：改后同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME；不要改变 2048 的 4×4 棋盘、仅生成 2 的规则、合并计分、
+        存储键 game2048_stats、游戏 id "2048"、方向合并顺序或 arcade-rules.js 的调用约定；规则修改应改共享纯函数并验证，不要在本页复制一份。
+        自动生成的数字只有 2（不是常见移植版里 10% 的 4）；2048 胜利后仍可继续合成，gameEnd 只在无路可走时置位。
     ═══════════════════════════════════════════════════════════════════════
 -->
 <html lang="zh-CN">
@@ -41,6 +57,7 @@
 
 <style>
 
+/* 区块：页面基础版式：body 居中、Arial 字体、user-select:none 避免手机滑动棋盘时误选文字；亮色为默认，深色样式在下方统一覆盖。 */
 /* ===== 页面基础：居中、无衬线字体、禁用文字选中（避免滑动时误选文字）===== */
 body {
 
@@ -52,6 +69,7 @@ body {
 
 }
 
+/* 区块：悬浮返回入口 .back-home：固定在右上角、z-index:10 的浅紫胶囊，链接回 ../games.html；与顶部全站 mm-back-home 不是同一元素。 */
 /* ===== 返回小游戏按钮 ===== */
 
 .back-home {
@@ -79,6 +97,7 @@ body {
 }
 
 /* ===== 棋盘容器 ===== */
+/* 区块：棋盘容器 #game：CSS Grid 固定四列、四行由 16 个子格自然排成 4×4，gap/padding 均 10px；宽高与 box-sizing 的窄屏适配详见下方原注释；touch-action:none 禁止浏览器默认缩放手势，滑动由脚本接管。 */
 /* CSS Grid 排成 4 列；深色底 + 圆角；touch-action:none 屏蔽浏览器默认触摸手势
    ------------------------------------------------------------------
    【2026-10-14 手机端适配】溢出原因：原来写 width:320px，padding:10px 在默认的
@@ -117,6 +136,7 @@ body {
 
 }
 
+/* 区块：单个格子 .cell：宽占满网格、aspect-ratio 保持正方形、数字居中加粗；默认底色 #cdc1b4 是空格，非空值由 update() 根据 getCellStyle() 写内联背景和文字色。 */
 /* ===== 单个格子 ===== */
 /* 正方形、圆角，数字水平垂直居中；背景色会随数值变化（见 JS getCellStyle）*/
 .cell {
@@ -143,6 +163,7 @@ body {
 
 }
 
+/* 区块：方向按钮通用外观：button 为 70×60 的圆角块、点击手形，手机可点按；实际方向操作由 HTML 的 onclick 绑定 moveUp/moveLeft/moveDown/moveRight，也支持键盘与触摸。 */
 /* ===== 控制方向按钮 ===== */
 button {
 
@@ -162,6 +183,7 @@ button {
 
 }
 
+/* 区块：重新开始按钮 .restart：复用 button 外观并加宽到 130px、字号缩小，onclick 调用 restart() → startGame()；不会清空本地统计。 */
 /* ===== 重新开始按钮（更宽、字号小）===== */
 .restart {
 
@@ -171,6 +193,7 @@ button {
 
 }
 
+/* 区块：亮暗主题覆盖：body.dark-mode 由页面顶部主题脚本按 localStorage.theme 添加；只覆盖页面背景/文字和按钮，棋盘数字底色与 getCellStyle() 的配色保持游戏可读性。 */
 /* ===== 深色模式 ===== */
 
 body.dark-mode{
@@ -189,6 +212,7 @@ body.dark-mode{
 
 }
 
+/* 区块：本地统计条 #stats：updateStatsDisplay() 用 innerHTML 写最高分与达到 2048 次数；深色下只调低半透明背景强度，文字随 body 变浅。 */
 /* ===== 统计显示 ===== */
 #stats{
     margin:15px auto;
@@ -214,10 +238,12 @@ body.dark-mode{
 </head>
 
 <body>
+<!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（site-shell.js 会增强）；紧随其后的内联脚本在页面顶部读取 localStorage["theme"]，值为 dark 时给 body 加 dark-mode，使下方深色样式尽早生效。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
+/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。localStorage 是浏览器按域名保存的本地键值存储；这里只读取 theme 键，值为 "dark" 时给 body 加 dark-mode，无参数、无返回值，不改游戏状态。 */
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") === "dark"){
@@ -228,6 +254,7 @@ if(localStorage.getItem("theme") === "dark"){
 
 </script>
 
+<!-- 区块：返回小游戏入口、标题与当前分：.back-home 链接到 ../games.html；#score 的初始 0 是静态占位，真正数值由 update() 用内存中的 score 覆盖 textContent，startGame() 会先把 score 归零。 -->
 <a href="../games.html" class="back-home">
 
 🎮 返回小游戏
@@ -242,6 +269,7 @@ if(localStorage.getItem("theme") === "dark"){
 
 </p>
 
+<!-- 区块：本地统计与重置：#stats 由 updateStatsDisplay() 从 localStorage 的 game2048_stats 读取 highScore/winCount 后写入；下方按钮的内联 onclick 调用 resetStats()，经确认才把两项统计归零并刷新，不影响正在进行的棋盘与当前分数。 -->
 <!-- 统计显示区域 -->
 <div id="stats"></div>
 <!-- 重置统计按钮 -->
@@ -249,8 +277,10 @@ if(localStorage.getItem("theme") === "dark"){
 🔄 重置统计
 </button>
 
+<!-- 区块：4×4 棋盘容器 #game：HTML 里是空容器，update() 每次重绘都会清空后按行优先追加 16 个 .cell；触摸监听也绑定在此元素上，棋盘玩法由 #score 上方的方向按钮、document 键盘或在此区域滑动触发。 -->
 <div id="game"></div>
 
+<!-- 区块：方向操作区 .controls 与重开按钮：上/左/下/右按钮分别通过内联 onclick 调用 moveUp/moveLeft/moveDown/moveRight，下方 .restart 按钮调用 restart()；这些函数会先判 gameEnd，并由 afterMove() 决定是否生成新数字。 -->
 <div class="controls">
 
 <button onclick="moveUp()">⬆️</button>
@@ -271,11 +301,19 @@ if(localStorage.getItem("theme") === "dark"){
 
 </button>
 
+<!-- 区块：成绩/规则依赖与主逻辑：report.js?v=4 提供 reportScore(游戏id, 成绩)，负责本地待传队列并尝试写入排行榜；arcade-rules.js?v=1 提供纯规则全局 ArcadeRules（不碰 DOM，可在 Node 测试）。紧随其后的内联脚本在加载时立即 startGame()。 -->
 <script src="report.js?v=4"></script>
 <script src="arcade-rules.js?v=1"></script>
 
 <script>
 
+/* 脚本：2048 页面主逻辑（站长自研）。依赖 ArcadeRules.mergeRow / canMove2048 与 reportScore()；操作 #game、#score、#stats。
+ * 数据结构：全局 board[i][j] 为 4×4 数字矩阵（i 行 j 列），0 是空格；score 是所有合并新值之和。
+ * 流程：startGame() → addNumber() 放两块 2 → 用户方向输入 → 保存 oldBoard → move×4（内部调用 ArcadeRules.mergeRow 并累计得分）→
+ * afterMove() 仅在棋盘变化时补一个 2、update() 重绘、checkWin() 首次达到 2048 时记胜场，否则 checkGameOver() 判无路可走后保存最高分/上报/自动重开。
+ * 注意：本页仅生成数字 2；合并只左右/上下靠拢，每块每步只合并一次。存储键 game2048_stats、上报 id "2048"、4×4 尺寸与分数口径不能随手改；
+ * 改完同步引用页 ?v= 与 sw.js 的 CACHE_NAME。数组快照与 reverse 的顺序是方向正确性的关键，详见 moveRight/moveDown。
+ */
 // ===== 游戏数据 =====
 let board;                 // 4×4 棋盘（二维数组），0 表示空格
 let score;                 // 当前分数（所有合并产生的新数字之和）
@@ -284,14 +322,24 @@ let winShown = false; // 2048 只在第一次达到时弹窗/计次，之后继�
 
 // ===== 统计功能 =====
 // 存储键：把最高分/达到2048次数保存在浏览器 localStorage
+// 存储值是 JSON 字符串 { "highScore": 数字, "winCount": 数字 }；键名与字段名是历史存档的读取约定，改掉会读不到旧统计。
 const STATS_KEY = 'game2048_stats';
 
 // 默认统计值：最高分 0、胜利次数 0
+/**
+ * 生成一份全新的默认统计对象。
+ * 无参数。@returns {{highScore:number,winCount:number}} 新对象 {highScore:0, winCount:0}；每次调用都独立创建，避免多个调用共享同一个可变对象。无副作用。
+ */
 function defaultStats() {
     return { highScore: 0, winCount: 0 };
 }
 
 // 读取统计：从 localStorage 读并 JSON 解析；字段异常/解析失败就回退默认值
+/**
+ * 从 localStorage 读取统计并修正缺失/类型不对的字段。
+ * 无参数。@returns {{highScore:number,winCount:number}} 解析得到的统计；没有存档、JSON 解析失败或结构导致读取异常时回退到 defaultStats() 的新对象。只修正 highScore/winCount 不是 number 的情况，不回写存储，也不验证有限/非负。
+ * 副作用：只读 localStorage 的 game2048_stats 键，不改 DOM。
+ */
 function loadStats() {
     let data = localStorage.getItem(STATS_KEY);
     if (data) {
@@ -308,11 +356,20 @@ function loadStats() {
 }
 
 // 保存统计：把统计对象序列化写回 localStorage
+/**
+ * 把统计对象写回本地存储。
+ * @param {{highScore:number,winCount:number}} stats 要保存的统计；内部会 JSON.stringify 后写入。
+ * @returns {undefined} 无返回值。副作用：写 localStorage 的 game2048_stats 键；不更新界面，存储被禁用或配额不足时可能抛异常（未捕获）。
+ */
 function saveStats(stats) {
     localStorage.setItem(STATS_KEY, JSON.stringify(stats));
 }
 
 // 刷新统计面板显示（最高分 + 达到2048次数）
+/**
+ * 重新读取本地统计并刷新 #stats 文案。
+ * 无参数。@returns {undefined} 无返回值；副作用：用模板字符串把最高分和达到 2048 次数写入 #stats.innerHTML（含奖杯/礼花符号和空格占位），依赖页面已有该 id。不修改当前棋局分数。
+ */
 function updateStatsDisplay() {
     let stats = loadStats();
     document.getElementById('stats').innerHTML =
@@ -320,6 +377,10 @@ function updateStatsDisplay() {
 }
 
 // 重置统计：先确认，再清空并刷新显示
+/**
+ * 经玩家确认后重置本地统计。
+ * 无参数。@returns {undefined} 无返回值。副作用：弹 confirm；确认后把默认对象 {highScore:0, winCount:0} 保存、刷新统计显示并 alert；取消时什么都不做。只清历史统计，不清当前 board/score，不取消或重开正在进行的局。
+ */
 function resetStats() {
     if (confirm('确定要重置2048的统计吗？')) {
         saveStats(defaultStats());
@@ -330,7 +391,13 @@ function resetStats() {
 
 // ===== 检查是否达到2048（胜利） =====
 // 遍历整个棋盘，只要有一格是 2048 就判定胜利：累加胜利次数、保存、弹窗，返回 true
+/**
+ * 检查本局是否首次出现数值 2048 的方块。
+ * 无参数。@returns {boolean} 本局首次发现 2048 时记胜场并返回 true；winShown 已为真、或遍历完 4×4 没找到时返回 false。
+ * 副作用：首次命中会置 winShown=true（之后继续合成更大数字也不再重复触发），读取统计把 winCount 加一后 saveStats 保存、updateStatsDisplay 刷新并 alert 胜利。只读全局 board。
+ */
 function checkWin() {
+// 一局只计一次胜场/弹一次窗；winShown 由 startGame() 复位。达到 2048 后仍可继续玩，下一次移动后 checkWin 返回 false，流程会继续检查是否无路可走。
     if (winShown) return false;
     for (let i=0;i<4;i++) {
         for (let j=0;j<4;j++) {
@@ -350,6 +417,10 @@ function checkWin() {
 
 // ===== 开始游戏 =====
 
+/**
+ * 重置并启动一局新的 2048。
+ * 无参数。@returns {undefined} 无返回值。副作用：把全局 board 换成全新的 4×4 全零数组，score 清零，gameEnd=false，winShown=false；调用 addNumber() 两次，各随机在空格放一个数字 2；再 update() 重绘棋盘与 #score、updateStatsDisplay() 刷新本地最高分/胜场。不会清空已保存的统计，不创建定时器或重新绑定事件。
+ */
 function startGame(){
 
     board=[
@@ -378,6 +449,11 @@ function startGame(){
 }
 
 // ===== 数字颜色配置 =====
+/**
+ * 按方块数值选择底色与文字色。
+ * @param {number} value 方块上的数字（通常为 2、4、…、2048，也可能继续合成出更大的值）。
+ * @returns {{background:string,color:string}} 两个 CSS 颜色值（background、color），纯函数、无副作用。value>4 用浅字配中深底，2/4 用深棕字；2~2048 有专用底色映射，2048 以上未知值回退为深灰底 #3c3a32（仍配浅字）。
+ */
 function getCellStyle(value) {
     // 背景色
     const colors = {
@@ -401,6 +477,11 @@ function getCellStyle(value) {
 
 // ===== 刷新画面 =====
 
+/**
+ * 按当前 board、score 完整重绘界面。
+ * 无参数。@returns {undefined} 无返回值。副作用：清空 #game.innerHTML，再按行优先追加 16 个 div.cell；把 score 写到 #score.textContent；对每格读取 board[i][j]，非 0 时写 textContent 与 getCellStyle() 返回的内联颜色，空格设置浅褐底并清空内容。
+ * 每次调用会重建棋盘节点（不是移动动画），只读 board/score；不改数字、不保存统计、不触发游戏结束判断。
+ */
 function update(){
 
     let game=document.getElementById("game");
@@ -440,6 +521,11 @@ function update(){
 
 // ===== 生成数字 =====
 
+/**
+ * 在所有空格中等概率挑一格，写入新数字 2。
+ * 无参数。@returns {undefined} 无返回值。副作用：按行优先扫描全局 board 收集空格 [i,j] 到局部 empty；用 Math.floor(Math.random()*empty.length) 等概率选一格并写 board[i][j]=2；若 empty 为空则安全返回、不改棋盘。
+ * 当前规则只生成 2，不生成 4；不负责计分、重绘或判结束，调用方负责在合适的操作后 update()。
+ */
 function addNumber(){
 
     let empty=[];
@@ -470,6 +556,12 @@ function addNumber(){
 
 // ===== 合并 =====
 
+/**
+ * 把一行/一列朝左端合并，并把合并得分累计到本局分数。
+ * @param {number[]} row 已按移动方向排列的一维数组（长度 4）；向右/向下时调用方会先 reverse，使“向左合并”等价于对应方向。
+ * @returns {number[]} ArcadeRules.mergeRow(row) 返回的新数组：去掉 0 后从左扫描，相邻相同值只能合并一次并翻倍，其余保持顺序，右侧补 0 到 4 格；不原地修改入参。
+ * 副作用：把本次合并所得新数字之和 r.gained 加到全局 score；不写 DOM、不生成新块。纯合并算法在 arcade-rules.js，本页只负责计分适配。
+ */
 function move(row){
     // 2026-12-23：纯逻辑移到 arcade-rules.js（mergeRow），每次合并得分随结果返回
     const r = ArcadeRules.mergeRow(row);
@@ -478,10 +570,20 @@ function move(row){
 }
 
 // 仅当棋盘真的变化时才生成新数字/判结束（修复“按了无效方向也加块”的规则 bug）
+/**
+ * 比较移动前后的棋盘，判断这一步是否真的改变了局面。
+ * @param {number[][]} oldBoard 移动前的 4×4 棋盘快照（每行是独立拷贝）。
+ * @returns {boolean} 任一格的数值与当前全局 board 不同则为 true；16 格全部相同则为 false。纯读取，无副作用。
+ */
 function boardChanged(oldBoard){
     for(let i=0;i<4;i++) for(let j=0;j<4;j++) if(oldBoard[i][j]!==board[i][j]) return true;
     return false;
 }
+/**
+ * 一步方向操作完成后的统一收尾：检查有效性、补新数字、渲染并判胜负。
+ * @param {number[][]} oldBoard 移动前的深拷贝快照，用于 boardChanged()。
+ * @returns {undefined} 无返回值。副作用：若 boardChanged(oldBoard) 为 false 就立即返回，不补块、不重绘、不判结束（按无效方向不能白得新块）；有变化才 addNumber() 放一个新的 2、update() 重绘，然后 checkWin()；若本次没有触发首次胜利则再 checkGameOver() 检查无路可走。若刚好获胜，本步跳过结束检查，提示后可继续玩。
+ */
 function afterMove(oldBoard){
     if(!boardChanged(oldBoard)) return;
     addNumber();
@@ -493,6 +595,10 @@ function afterMove(oldBoard){
 
 // ===== 左 =====
 
+/**
+ * 控制方块整体向左移动一步。
+ * 无参数。@returns {undefined} 无返回值。副作用：gameEnd 为真时直接返回；先用 board.map(row => [...row]) 为每行创建独立拷贝作为 oldBoard 快照——其中的匿名箭头函数只复制一行，不能省，否则后面 reverse() 会连快照一起改；再对每一行 board[i]=move(board[i]) 向左靠拢合并并累计 score；最后 afterMove(oldBoard) 补块/重绘/判结束。
+ */
 function moveLeft(){
 
     if (gameEnd) return;
@@ -509,6 +615,10 @@ function moveLeft(){
 
 // ===== 右 =====
 
+/**
+ * 控制方块整体向右移动一步。
+ * 无参数。@returns {undefined} 无返回值。副作用：gameEnd 为真时直接返回；先用独立的按行拷贝保存 oldBoard；每行依次 reverse() → move() → reverse()，第一次倒序让原最右端变成“左端”参与合并，第二次还原列顺序，因而等价于向右合并，score 由 move() 按实际合并累计；最后 afterMove(oldBoard) 统一收尾。
+ */
 function moveRight(){
 
     if (gameEnd) return;
@@ -529,6 +639,10 @@ function moveRight(){
 
 // ===== 上 =====
 
+/**
+ * 控制方块整体向上移动一步。
+ * 无参数。@returns {undefined} 无返回值。副作用：gameEnd 为真时直接返回；保存独立 oldBoard；对每一列 j 从第 0 行到第 3 行收集成局部 column（上端在前），用 move(column) 做左向合并并累计 score，再逐行写回 board[i][j]=column[i]，等价于向上靠拢；最后 afterMove(oldBoard) 补块/重绘/判结束。
+ */
 function moveUp(){
 
     if (gameEnd) return;
@@ -559,6 +673,10 @@ function moveUp(){
 
 // ===== 下 =====
 
+/**
+ * 控制方块整体向下移动一步。
+ * 无参数。@returns {undefined} 无返回值。副作用：gameEnd 为真时直接返回；保存独立 oldBoard；每列从上到下拼出 column 后先 reverse()（使原下端在左端），经 move(column) 合并计分，再 reverse() 恢复行顺序并按 board[i][j]=column[i] 写回，等价于向下靠拢；最后 afterMove(oldBoard) 统一收尾。
+ */
 function moveDown(){
 
     if (gameEnd) return;
@@ -593,6 +711,10 @@ function moveDown(){
 
 // ===== 检查游戏结束 =====
 
+/**
+ * 检查是否已无任何合法移动；若是则完成本局结算并自动开局。
+ * 无参数。@returns {undefined} 无返回值。仅当 gameOver()（无空格且无相邻同值）为真时：读取本地统计；若 score 严格大于 stats.highScore，则更新最高分、saveStats 保存、updateStatsDisplay 刷新并 alert 新纪录，否则 alert 普通结束和当前分数；然后 gameEnd=true、调用 reportScore("2048", score) 交给排行榜上报（先本地队列再尝试上传），最后 restart() 自动开新局（startGame 会把 gameEnd 等状态复位）。无路可走时本局只结算一次。
+ */
 function checkGameOver(){
 
     if(gameOver()){
@@ -614,8 +736,14 @@ function checkGameOver(){
 
 // ===== 键盘控制 =====
 
+/**
+ * 全局键盘事件处理函数（匿名回调，注册在 document）：把方向键翻译为棋盘操作。
+ * @param {KeyboardEvent} e 浏览器键盘事件，e.key 为键名。
+ * @returns {undefined} 无返回值。副作用：所有以 "Arrow" 开头的键都调用 e.preventDefault() 阻止页面滚动，再把 ArrowLeft/ArrowRight/ArrowUp/ArrowDown 分别交给 moveLeft/moveRight/moveUp/moveDown；其它键无操作。gameEnd 时移动函数自己会直接返回；监听不会在结束后被移除。
+ */
 document.addEventListener("keydown",function(e){
 
+// 方向键的 key 都以 "Arrow" 开头，先统一阻止默认滚动/焦点移动，避免按方向键时棋盘滚出视野。
     if(e.key.indexOf("Arrow")===0) e.preventDefault();
 
     if(e.key=="ArrowLeft"){
@@ -648,16 +776,32 @@ document.addEventListener("keydown",function(e){
 const gameElement = document.getElementById('game');
 let touchStartX = 0, touchStartY = 0;
 
+/**
+ * #game 的 touchstart 匿名回调：记录触摸滑动的起点。
+ * @param {TouchEvent} e 浏览器触摸事件；取 e.touches[0] 的 clientX/clientY（相对浏览器视口的 CSS 像素坐标）。
+ * @returns {undefined} 无返回值。副作用：写外部变量 touchStartX/touchStartY；监听选项 passive:true 表示本回调不阻止默认行为，允许页面正常处理触摸。
+ */
 gameElement.addEventListener('touchstart', function(e) {
     let touch = e.touches[0];
     touchStartX = touch.clientX;
     touchStartY = touch.clientY;
 }, { passive: true });
 
+/**
+ * #game 的 touchmove 匿名回调：手指在棋盘上拖动期间阻止页面滚动。
+ * @param {TouchEvent} e 触摸移动事件。@returns {undefined} 无返回值；副作用是调用 e.preventDefault()。
+ * 必须显式 {passive:false} 才允许取消浏览器默认滚动/手势；这里不计算方向也不移动方块，方向只在 touchend 按起止位移统一判定。
+ */
 gameElement.addEventListener('touchmove', function(e) {
     e.preventDefault(); // 阻止页面滚动
 }, { passive: false });
 
+/**
+ * #game 的 touchend 匿名回调：把一次已结束的滑动翻译成方向操作。
+ * @param {TouchEvent} e 触摸结束事件；e.changedTouches[0] 是刚抬起的手指，其 clientX/clientY 用来计算位移。
+ * @returns {undefined} 无返回值（轻触/位移不足时提前 return）。副作用：若 touchStartX 与 touchStartY 都仍为 0 视为没有起点直接返回；算出 deltaX/deltaY 后，只有较大轴的绝对值至少 30px 才触发 moveRight/moveLeft/moveDown/moveUp，方向上横向优先按 |deltaX|>|deltaY| 判断；处理完把起点归零。
+ * 30px 阈值把轻点和手抖与明确滑动分开；不足阈值时不移动，该提前返回分支不会再清起点，但下一次 touchstart 会覆盖它。
+ */
 gameElement.addEventListener('touchend', function(e) {
     if (touchStartX === 0 && touchStartY === 0) return;
     let touchEnd = e.changedTouches[0];
@@ -681,6 +825,10 @@ gameElement.addEventListener('touchend', function(e) {
 
 // ===== 重开 =====
 
+/**
+ * 重新开始一局。
+ * 无参数。@returns {undefined} 无返回值。唯一动作是调用 startGame()：重置棋盘、分数、gameEnd/winShown，生成两个初始 2 并重绘；不清本地统计。
+ */
 function restart(){
 
     startGame();
@@ -689,6 +837,11 @@ function restart(){
 
 // ===== 判断游戏结束 =====
 
+/**
+ * 查询当前棋盘是否已经没有合法移动。
+ * 无参数。@returns {boolean} ArcadeRules.canMove2048(board) 的反值：存在空格或水平/垂直相邻同值则仍可走返回 false；否则返回 true。纯读取，无副作用；真正结算在 checkGameOver()。
+ * 共享规则放在 arcade-rules.js，本页只取反调用，避免在 HTML 里复制一份易漂移的判断。
+ */
 function gameOver(){
     // 2026-12-23：纯规则函数在 arcade-rules.js（空格或相邻同值仍可走）
     return !ArcadeRules.canMove2048(board);
@@ -696,10 +849,12 @@ function gameOver(){
 
 // ===== 启动 =====
 
+// 脚本加载时立即开始第一局：随机放两个 2、重绘并刷新统计显示；之后由按钮、键盘方向键和 #game 触屏滑动继续操作。
 startGame();
 
 </script>
 
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=17，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

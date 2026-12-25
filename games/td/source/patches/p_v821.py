@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 # v8.21 一次交付五项：BOSS 分阶段 / 成就系统 / 共鸣裂隙 / 6·7·8 关多入口 / 第 9 座塔
+# 留档补充：p 是启动 cwd 下的旧版 game.html（不是当前 src/）；UTF-8 整读 s，rep 通过 assert 核验每段恰好 cnt 次，
+# 改完内存后末尾统一写回。另含正则 dual() 修改三关数据，以及几处 cnt=2 的双注入口；任一断言失败都不落盘。
 import io, re
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 在全局 s 中替换 old 为 new，label 定位、cnt 为必须匹配次数；无返回值，失败抛 AssertionError。
+    # 这是硬检查，可防 BOSS/成就/裂隙/塔数据错插或漏接调用；成功也只改字符串，不执行其中的 JS。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
@@ -49,6 +53,8 @@ rep('''    /* ③ 沉默：每 10 秒让最近的 2 座塔停火 3 秒 */
     if (e.skill2T <= 0){
       e.skill2T = (e.stage >= 3) ? 5.0 : 10.0;''',
     'BOSS 阶段 III 沉默加快')
+# BOSS 两段：保留原 40% 狂暴与计时初值，在三阶段阈值 66%、33% 依次置 stage 并提示；二阶段起召唤间隔 6→3.5 秒，
+# 三阶段起沉默周期 10→5 秒。锚点只匹配旧召唤/沉默块，不能挪到普通怪或改动原狂暴条件。
 
 # ══════════ ② 成就系统 ══════════
 ACH = u'''
@@ -105,6 +111,9 @@ function checkAch(){
 var achTick = 0;
 '''
 rep('var SET_NEED = 3;', ACH.strip() + '\nvar SET_NEED = 3;', '插入成就系统')
+# ACH 块插入 SET_NEED 前：14 条成就及 achByKey/achCount/achUnlocked/unlockAch/checkAch，写 prog.ach 并 saveProg；
+# flawless 仅通关满血直接解锁，其它由每 2 秒的 achTick 或套装激活时检验。完成时只显示浮字/音效，不再重复发奖励。
+# 随后还须接通图鉴页签/卡片/副标题与通关、套装、主循环的挂钩；每个锚点必须唯一，否则某些成就永远不触发。
 
 # 主循环节流检查（2 秒一次）
 rep('''  musicTick(raw);   // v6.4 背景音乐（真实时间驱动，不随倍速加速）''',
@@ -167,6 +176,9 @@ function bookWeatherCard(k, cur){''',
     'bookAchCard 渲染器')
 
 # ══════════ ③ 共鸣裂隙 ══════════
+# RIFT 块插在 recalcResonance 前：rifts/riftKey/onRift/resetRifts/spawnRift/drawRifts 及新重算逻辑。
+# 无尽每 15 波在空格尝试生成、最多 3 个；裂隙塔 res 为中性并带标签 combo:0，不参与共鸣，其它塔正常并刷新体系缓存。
+# 下面 statAt 追加 +0.5 伤害、draw 调 drawRifts、清波生成、两处开局 resetRifts、存读档 rifts 后重算，配套缺一不可。
 RIFT = u'''
 /* ===== v8.21 共鸣裂隙（无尽专属）=====
    原方案是「裂隙格无法触发共鸣」，但那等于惩罚玩家精心布局，太硬。
@@ -265,6 +277,9 @@ rep('''  runCards = (sv.cards && sv.cards.length) ? sv.cards : [];   /* v8.18：
 # ══════════ ④ 第 6 / 7 / 8 关改双入口 + 平衡补偿 ══════════
 def dual(name, waves, gold, diff, path, path2, newgold, newdiff):
     # 各关的空白对齐不一致（有的 waves 前两个空格），用正则匹配最稳
+    # 参数 name 是关卡名，waves/gold/diff/path 为旧字段，path2 是新增第二入口，newgold/newdiff 是平衡后的初始金币/难度。
+    # 无返回值；pat.findall 必须恰好 1 条，否则 assert 中止尚未写回；再用 count=1 的 sub 改全局 s 的该条 LEVELS，
+    # 写入 path2 并替换金币/难度，保留 waves。re.escape 把字面字段里的空格/点数转义，不能去掉旧整段检查。
     global s
     pat = re.compile(r"\{ name:'" + re.escape(name) + r"',\s*waves:" + str(waves) +
                      r", gold:" + str(gold) + r", diff:" + re.escape(diff) +
@@ -295,6 +310,8 @@ rep("""  mortar:  { name:'榴弹',""",
              upName:'伤害 +30%/级（攻速按通用成长）' },
   mortar:  { name:'榴弹',""",
     '第 9 座塔：机枪')
+# 在 mortar 条目前插 gatling 纯数据（name/icon/color/cost/dmg/rate/range/sys/role/星数/fx/upName），不添加专用逻辑；
+# 面板/图鉴靠遍历 ELEMS 自动读到它。只匹配旧 mortar 开头一行，不能替换原条目或改动其它塔。
 
 io.open(p,'w',encoding='utf-8').write(s)
 print('v8.21 五项全部写入')

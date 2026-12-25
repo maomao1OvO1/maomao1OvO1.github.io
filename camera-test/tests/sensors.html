@@ -1,4 +1,31 @@
 <!DOCTYPE html>
+<!-- ============================================================================
+     文件：camera-test/tests/sensors.html —— 手机传感器测试页（毛毛的网站 · 硬件测试目录）
+     ============================================================================
+     【用途】实时读取并展示浏览器公开的传感器事件，共五块：加速度计（含重力的三轴加速度）、
+            标题为“陀螺仪”的方向角读数（实际是 deviceorientation 的 alpha/beta/gamma 欧拉角，单位为度，
+            不是角速度）、指南针航向（优先 iOS 的 webkitCompassHeading，否则用 360 − alpha 推算）、
+            屏幕方向（竖屏/横屏/倒置，来自 Screen Orientation API 的旋转角，与上面的方向角不是一回事）、
+            以及传感器权限状态。全部只读显示，没有校准、采样图表或保存功能。
+     【依赖】/site-config.js?v=3（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
+            /site-system.css?v=19（主站样式体系）、/site-shell.js?v=17（defer 的共享外壳）。
+            本页没有独立 JS 文件，数据来自浏览器原生的 devicemotion / deviceorientation 事件与
+            DeviceMotionEvent.requestPermission / DeviceOrientationEvent.requestPermission。
+     【主要 DOM】#accX #accY #accZ #accStatus（加速度计）；#alpha #beta #gamma #gyroStatus（方向角）；
+            #heading #compassDirection（航向与八方位）；#orientation（屏幕方向）；
+            #permission（权限/兼容状态）。按钮的 inline onclick 调 requestSensorPermission()；
+            全局函数另有 handleMotion、handleOrientation、format、getDirection、updateOrientation、startSensors。
+     【权限与隐私】不申请摄像头/麦克风/定位权限，也没有读取地理坐标。iOS 13+ Safari 需要用户在点击
+            「请求传感器权限」的手势中分别授权 DeviceMotionEvent 与 DeviceOrientationEvent（调用它们各自的
+            requestPermission()，返回 "granted" / "denied"）；安卓与桌面多数浏览器没有该函数，直接注册事件即可。
+            事件回调只把数值写入本页 DOM 文本，不上传、不保存、不写 localStorage（主题只读）。
+            浏览器不支持、设备没有对应硬件、被拒绝或非安全上下文时：字段保持 0 或占位符，状态栏显示
+            等待/失败文案；初始化时的“权限已开启”只表示已注册监听，不代表 iOS 已真正授权（现状，勿误读）。
+     【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不要改任何 ?v=、文案与链接。
+            主题仅认 localStorage 的 theme==="dark"，未兼容 darkMode 键；只应用一次。
+            内联脚本的注释里绝不能出现 script 结束标签字面量；文件保持 CRLF 行尾；脚本在 body 末尾、
+            按钮之前解析，全部是全局函数供 onclick 使用，改成模块或 IIFE 会让按钮失效。
+     ============================================================================ -->
 <html lang="zh-CN">
 
 <head>
@@ -11,6 +38,12 @@ content="width=device-width, initial-scale=1.0">
 
 <title>🧭 手机传感器测试</title>
 
+<!-- 区块：本页基础样式（亮色默认）。* 统一 border-box；body 居中、#f5f5f5 底 #222 字；
+     .desc 是副标题说明；.card 是唯一的读数卡片（max-width:460px 居中，内边距 22px，浅紫白 #FBF9FE）；
+     .sensor 每个传感器一段，用 1px #ddd 下边线分隔，:last-child 去掉最后一段的底边与多余内边距；
+     .value 是 22px 加粗读数行，.small 是 14px 灰色状态/方位文字；button 用 90% 宽度、上限 350px、浅紫底紫字。
+     页面没有媒体查询：卡片与按钮靠 max-width/百分比适配窄屏，body 的固定 20px 内边距未处理刘海安全区。
+     亮色值只写在这里，深色由后面 ../hardware.css 与最后的黑调覆盖层接管。 -->
 <style>
 
 *{
@@ -112,6 +145,12 @@ button:active{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
+/* 区块：主站深色体系的黑调覆盖层（body.dark-mode）。它在 ../hardware.css 之后、/site-system.css?v=19
+   之前加载，按主站紫色体系统一：底色 #121212、文字 #eeeeee、卡片/按钮等 #1e1e1e、标题紫 #bb9cff、
+   次要文字 #aaaaaa。所有声明都带 !important，用来压过本页上方亮色基础规则与共享样式，不能随手删除；
+   注意选择器只列了 .label / .note / .item / .test-list button / input / select 等通用类，本页实际用到的
+   .small、.desc 的最终颜色由选择器匹配与先后顺序决定，改深色时要在浏览器里实测本页，而不是只看本块。
+   返回按钮 .hardware-back 在深色下最终为 #222 底、#bb9cff 字。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -146,8 +185,11 @@ body.dark-mode .hardware-back{
 
 
 <body>
+<!-- 区块：返回主站链接（.mm-back-home，样式来自 /site-system.css?v=19；共享外壳会补全导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：页面标题与副标题。副标题沿用原文案“实时读取手机传感器数据”，实际数据刷新由脚本订阅的
+     devicemotion / deviceorientation 事件驱动，不会发网络请求。 -->
 <h1>🧭 手机传感器测试</h1>
 
 <p class="desc">
@@ -155,11 +197,17 @@ body.dark-mode .hardware-back{
 </p>
 
 
+<!-- 区块：传感器读数卡片（唯一的 .card）。五个 .sensor 子块从上到下依次为加速度计、方向角（标题“陀螺仪”）、
+     指南针、屏幕方向、传感器权限；各读数占位符（0、两个连字符的占位、检测中……、等待数据……）由内联脚本
+     的回调改写。整张卡片里的数值都是用浏览器的本地 API 算出来的，不来自服务器。 -->
 <div class="card">
 
 
 <!-- ===== 加速度 ===== -->
 
+<!-- 区块：加速度计读数（#accX、#accY、#accZ、#accStatus）。由 window 的 devicemotion 事件回调
+     handleMotion(event) 更新：取 event.accelerationIncludingGravity 的 x / y / z，经 format() 保留三位小数；
+     三轴单位是米每二次方秒（m/s²），含重力（静止时朝上的分量约为 9.8）。 -->
 <div class="sensor">
 
 <h2>📱 加速度计</h2>
@@ -186,6 +234,9 @@ class="small">
 
 <!-- ===== 陀螺仪 ===== -->
 
+<!-- 区块：标题“陀螺仪”的读数（#alpha、#beta、#gamma、#gyroStatus）。实际由 deviceorientation 事件回调
+     handleOrientation(event) 写入：alpha 是绕竖直轴的角度（0～360 度），beta 是前后俯仰（-180～180 度），
+     gamma 是左右翻滚（-90～90 度），都是设备方向角而非陀螺仪的角速度（rotationRate）。 -->
 <div class="sensor">
 
 <h2>🔄 陀螺仪</h2>
@@ -212,6 +263,9 @@ class="small">
 
 <!-- ===== 指南针 ===== -->
 
+<!-- 区块：指南针航向（#heading 的数字、#compassDirection 的八方位文字）。同一 handleOrientation 回调里计算：
+     优先用 event.webkitCompassHeading（iOS 专有的数值），否则用 360 − alpha 推算，再经 getDirection() 映射成方向。
+     #heading 的初始占位是两个连字符（不是数字），只有拿到数值后才更新；拿不到时保持“等待方向数据……”。 -->
 <div class="sensor">
 
 <h2>🧭 指南针</h2>
@@ -232,6 +286,9 @@ class="small">
 
 <!-- ===== 设备方向 ===== -->
 
+<!-- 区块：屏幕方向（#orientation）。由 updateOrientation() 根据 screen.orientation.angle（旧浏览器回退
+     window.orientation）换算成竖屏/横屏（向右）/横屏（向左）/倒置的文字；初始化、窗口 resize 或方向 change 时刷新。
+     这里的“方向”是屏幕旋转角度，与上面显示的 alpha/beta/gamma 设备姿态角无关。 -->
 <div class="sensor">
 
 <h2>📐 设备方向</h2>
@@ -246,6 +303,8 @@ id="orientation">
 
 <!-- ===== 权限 ===== -->
 
+<!-- 区块：传感器权限 / 兼容状态（#permission）。所有写入点：requestSensorPermission() 失败时写“权限被拒绝或浏览器不支持”；
+     startSensors() 写“传感器权限已开启”；初始化发现没有 DeviceMotionEvent 时写“浏览器不支持 DeviceMotion”。 -->
 <div class="sensor">
 
 <h2>🔐 传感器权限</h2>
@@ -260,6 +319,8 @@ class="small">
 </div>
 
 
+<!-- 区块：请求权限按钮。内联 onclick 调用全局 async 函数 requestSensorPermission()：在需要显式授权的 iOS Safari 中
+     借这次用户点击依次弹出运动与方向权限；不需要授权的浏览器则直接启动监听。不读取或上传任何数据。 -->
 <button onclick="requestSensorPermission()">
 🔓 请求传感器权限
 </button>
@@ -277,8 +338,20 @@ class="small">
 
 
 
+<!-- 区块：传感器逻辑（本页唯一的内联脚本）。所有 function 都是全局声明（按钮 onclick 与事件监听依赖它们）；
+     执行顺序：立即应用深色类 → 定义回调/工具函数 → 末尾初始化（先更新屏幕方向，再按 DeviceMotionEvent 是否存在
+     决定注册监听还是显示不支持）→ 注册 resize / screen.orientation 的 change 监听。 -->
 <script>
 
+/*
+ * 文件级说明：本脚本只使用浏览器原生传感器与屏幕接口，无第三方依赖：
+ *   window 的 devicemotion —— 加速度（含重力）事件；
+ *   window 的 deviceorientation —— 设备方向角 alpha / beta / gamma（以及 iOS 额外的 webkitCompassHeading）；
+ *   DeviceMotionEvent.requestPermission / DeviceOrientationEvent.requestPermission —— iOS 13+ 显式授权；
+ *   screen.orientation（回退 window.orientation）—— 屏幕旋转方向；localStorage —— 只读主题。
+ * 数据全部只写入当前页面的 DOM 文本，不上传、不存储；监听注册在 window 上且没有提供停止/移除入口。
+ * 注意：内联事件属性依赖这里的全局函数名；注释里绝不能出现 script 结束标签字面量；不要改动任何阈值、公式与单位。
+ */
 
 
 
@@ -289,6 +362,9 @@ class="small">
 // 主站深色模式
 // ============================
 
+// 页面脚本位于 body 末尾，body 已存在：只读取 localStorage 的 theme 键，等于 "dark" 时给 body 加 dark-mode 类，
+// 使上面 style 里的 body.dark-mode 规则生效。本页没有兼容 darkMode 键、不监听系统主题与 storage 事件；
+// 若浏览器禁用存储，这句读取可能抛异常导致后续脚本不执行（现状，仅记录，未改）。
 if(localStorage.getItem("theme") === "dark"){
     document.body.classList.add("dark-mode");
 }
@@ -297,12 +373,24 @@ if(localStorage.getItem("theme") === "dark"){
 // 加速度
 // ============================
 
+/*
+ * handleMotion —— devicemotion 事件的回调，把一次加速度采样显示到加速度计三行读数上。
+ * @param {DeviceMotionEvent} event 浏览器派发的事件；使用其 accelerationIncludingGravity（含重力的加速度，
+ *        单位通常为 m/s²）的 x、y、z 分量，可能为 null。
+ * @returns {undefined} 没有返回值；缺数据时提前 return，状态栏改为“浏览器没有提供加速度数据”，三轴保持原值。
+ * 副作用：每个事件最多写 4 个 DOM 元素的 textContent（accX、accY、accZ、accStatus），不存储不外发。
+ * 触发：由 startSensors() 注册到 window 的 devicemotion 事件；无硬件、未授权或桌面浏览器上可能一直不触发。
+ */
 function handleMotion(event){
 
+    // accelerationIncludingGravity 是“包含重力影响”的三轴加速度（部分旧实现只给这个字段）；
+    // 不用 event.acceleration（去重力版）是因为它在很多手机上为 null。设备静止平放时 z 分量约 9.8。
     const acc =
         event.accelerationIncludingGravity;
 
 
+    // 浏览器支持事件、但设备没有加速度计或受权限限制时，字段会是 null；此时明确提示而不是显示假的 0。
+    // 注意不重置三轴也保持之前的值（首次为初始的 0），仅改状态文字。
     if(!acc){
 
         document.getElementById(
@@ -315,6 +403,8 @@ function handleMotion(event){
     }
 
 
+    // 三个轴分别格式化：format() 把缺失/NaN 显示成两个连字符，其余保留 3 位小数。
+    // x 指向设备右侧、y 指向设备顶部、z 垂直屏幕朝外——随设备姿态不同，各轴读数会变化。
     document.getElementById(
         "accX"
     ).textContent =
@@ -333,6 +423,7 @@ function handleMotion(event){
         format(acc.z);
 
 
+    // 收到一次带数据的有效事件就把状态标成正常（只代表当前有数据，不等于做过精度校准）。
     document.getElementById(
         "accStatus"
     ).textContent =
@@ -345,8 +436,17 @@ function handleMotion(event){
 // 陀螺仪 / 方向
 // ============================
 
+/*
+ * handleOrientation —— deviceorientation 事件的回调：刷新 alpha/beta/gamma 三个方向角，并顺带计算指南针航向。
+ * @param {DeviceOrientationEvent} event 浏览器派发的事件；alpha（0～360 度，绕 z 轴）、beta（-180～180 度，
+ *        前后俯仰）、gamma（-90～90 度，左右翻滚）在无数据时为 null；iOS 还可能带私有的 webkitCompassHeading。
+ * @returns {undefined} 没有返回值；即使三个角都是 null 也会把状态写成“正常”（现状：只表示收到了事件），
+ *          而航向因没有可用数值保持原占位。
+ * 副作用：写 #alpha、#beta、#gamma、#gyroStatus；算得航向时还写 #heading 与 #compassDirection。
+ */
 function handleOrientation(event){
 
+    // 三个角度都交给 format()：null / undefined / NaN 显示两个连字符，有效数字固定 3 位小数。
     document.getElementById(
         "alpha"
     ).textContent =
@@ -365,6 +465,7 @@ function handleOrientation(event){
         format(event.gamma);
 
 
+    // 状态只表示“收到了 deviceorientation 事件”，并不逐个校验 alpha/beta/gamma 是否有效（保持原行为）。
     document.getElementById(
         "gyroStatus"
     ).textContent =
@@ -375,9 +476,12 @@ function handleOrientation(event){
     // 指南针
     // ========================
 
+    // heading（航向角，度）：null 表示本次事件里既没有 iOS 专属属性也没有数值型 alpha，无法计算，下面跳过不更新界面。
     let heading = null;
 
 
+    // 优先使用 iOS Safari 专有的 event.webkitCompassHeading（数值，相对磁北的航向，顺时针 0～360 度）；
+    // 它是 Safari 的私有扩展，安卓 Chrome 等通常没有。注意只认 typeof === "number"，null/undefined 不算。
     if(
         typeof event.webkitCompassHeading
         === "number"
@@ -386,6 +490,9 @@ function handleOrientation(event){
         heading =
             event.webkitCompassHeading;
 
+    // 没有该私有属性时退回 deviceorientation 的 alpha（标准方向角，从北起逆时针 0～360 度）；
+    // 用 360 − alpha 转成“从北起顺时针”的航向表示，与 webkitCompassHeading 朝向一致。
+    // alpha 的零点在不少设备上其实是相对起始朝向、并非校准过的磁北，所以这里只是推算值，不能当测绘罗盘。
     }else if(
         typeof event.alpha
         === "number"
@@ -397,20 +504,24 @@ function handleOrientation(event){
     }
 
 
+    // 两种来源都没得到数值时不更新 #heading 与 #compassDirection，让它们继续显示初始占位/等待提示。
     if(
         heading !== null
     ){
 
+        // 归一化到 [0, 360)：公式对负值补一圈 360，对 360 取余让 360 归为 0；避免小数累积或私有属性越界。
         heading =
             (heading + 360) % 360;
 
 
+        // 角度保留 1 位小数写入 #heading；#heading 的父行后面还有静态的度符号“°”。
         document.getElementById(
             "heading"
         ).textContent =
             heading.toFixed(1);
 
 
+        // 同一航向再经 getDirection() 映射到八方位中文标签（带方向 emoji），写入 #compassDirection。
         document.getElementById(
             "compassDirection"
         ).textContent =
@@ -425,8 +536,17 @@ function handleOrientation(event){
 // 格式化
 // ============================
 
+/*
+ * format —— 把传感器分量格式化成统一宽度的显示文本。
+ * @param {*} value 传感器给出的数值（通常是 number）；也接受 null、undefined、NaN。
+ * @returns {string} 缺失、null、undefined 或 NaN 时返回两个连字符组成的占位；其余用 Number(value).toFixed(3) 保留 3 位小数。
+ * 无副作用。解释：三轴读数固定 3 位小数便于对齐比较、避免浮点长尾；用两个连字符占位比 0 更能区分“没数据”。
+ * 注意：Number.isNaN(value) 不做类型转换，像字符串 "abc" 这样的非数字输入不会在此被拦下，
+ *       会走到 Number("abc").toFixed(3) 得到 "NaN"；事件字段目前只给 number 或 null，所以保持原实现。
+ */
 function format(value){
 
+    // 三个条件分别覆盖：显式 null、缺字段 undefined、已经是 NaN 的数值（例如某些坏数据）。
     if(
         value === null ||
         value === undefined ||
@@ -437,6 +557,7 @@ function format(value){
 
     }
 
+    // 统一转成数字再固定三位小数，返回字符串；toFixed 的四舍五入由 JS 引擎按浮点规则完成。
     return Number(value).toFixed(3);
 
 }
@@ -446,8 +567,16 @@ function format(value){
 // 指南针方向
 // ============================
 
+/*
+ * getDirection —— 把 0～360 度的航向角换算成八方位（北、东北、东、东南、南、西南、西、西北）的显示标签。
+ * @param {number} degree 航向角度，0 为正北，顺时针增大（度）；输入通常已由归一化保证在 [0, 360) 内。
+ * @returns {string} 带箭头 emoji 的方向中文标签，例如“⬆️ 北”。
+ * 无副作用。分档原因：八个正方向各占 45 度扇区，以正方向左右各 22.5 度作为该方位的范围。
+ */
 function getDirection(degree){
 
+    // 正北的扇区横跨 0 度：337.5 度～360 度以及 0 度～22.5 度，因此要用 “大于等于 337.5” 或 “小于 22.5” 两个条件，
+    // 不能只写成 degree < 22.5，否则北偏西的一圈会被归错。
     if(
         degree >= 337.5 ||
         degree < 22.5
@@ -457,6 +586,7 @@ function getDirection(degree){
 
     }
 
+    // 从这里起不再需要写各段的下界：上面的判断已经排除了更小的角度，每个 if 只需给出扇区的上界 22.5 + 45 × n。
     if(
         degree < 67.5
     ){
@@ -514,17 +644,28 @@ function getDirection(degree){
 // 屏幕方向
 // ============================
 
+/*
+ * updateOrientation —— 读取屏幕旋转角度并在 #orientation 显示竖屏/横屏/倒置等中文说明。
+ * @returns {undefined} 无返回值。
+ * 副作用：改写 #orientation 的 textContent。
+ * 触发：脚本末尾初始化一次；window resize 时；支持 Screen Orientation API 时其 change 事件也会调用。
+ */
 function updateOrientation(){
 
+    // 优先用标准的 screen.orientation.angle（现代浏览器），没有该对象时回退到已废弃的 window.orientation（旧 Safari 等），
+    // 两者都没有就按 0（竖屏）处理。angle 是屏幕相对“自然方向”的顺时针旋转角度（度），不同实现可能给出 -90 或 270。
     const angle =
         screen.orientation
         ? screen.orientation.angle
         : window.orientation || 0;
 
 
+    // 先声明显示文本，再由下面的分支赋值，统一在函数末尾写入 DOM，避免每个分支重复查元素。
     let text;
 
 
+    // 0 度是设备自然方向（手机通常竖屏）；90 度顺时针为横屏（向右转）；-90 或 270 度等价，为另一个方向的横屏；
+    // 180 度倒置；其他非预期角度保留原始数值提示“❓ x°”，不强行归类。注意这里是严格相等，非整数角度会走最后的默认。
     if(
         angle === 0
     ){
@@ -562,6 +703,7 @@ function updateOrientation(){
     }
 
 
+    // 只在函数末尾统一写 #orientation 的文本，所有分支最终都会走到这里。
     document.getElementById(
         "orientation"
     ).textContent =
@@ -574,21 +716,35 @@ function updateOrientation(){
 // 权限
 // ============================
 
+/*
+ * requestSensorPermission —— 响应「请求传感器权限」按钮的点击：在需要显式授权的浏览器上依次申请运动与方向权限，
+ * 两者都允许（或浏览器根本不需要显式授权）后才调用 startSensors() 注册传感器监听。
+ * @returns {Promise<void>} async 函数；成功时 resolve 为 undefined，任何失败都在内部 catch，
+ *         把 #permission 写成“❌ 权限被拒绝或浏览器不支持”，不会向调用方抛出拒绝。
+ * 副作用：可能弹出浏览器的传感器权限对话框；成功时通过 startSensors() 注册两个 window 事件并写四个状态文案；
+ *         失败时只改 #permission，不注册也不移除既有监听。
+ * 为什么必须挂在点击事件上：iOS 13+ Safari 要求 requestPermission() 在用户手势（如点击）里调用。
+ */
 async function requestSensorPermission(){
 
+    // 全程一个 try：任何一步抛错（权限拒绝时主动 throw 的 Error、浏览器拒绝返回的 Promise、API 内部异常）都汇入 catch。
     try{
 
+        // 只有实现了静态方法 requestPermission 的浏览器（典型是 iOS Safari）才需要询问；
+        // 安卓 Chrome、桌面浏览器没有这个方法，用 typeof === "function" 跳过该分支，保持原有可用性。
         if(
             typeof DeviceMotionEvent
                 .requestPermission
             === "function"
         ){
 
+            // await 等用户在弹窗里选择；结果是字符串 "granted"（允许）或 "denied"（拒绝）。
             const motion =
                 await DeviceMotionEvent
                     .requestPermission();
 
 
+            // 不是 granted 就主动抛错，直接跳出函数到 catch：宁可显示失败，也不要在未授权时假装启动成功。
             if(
                 motion !== "granted"
             ){
@@ -602,12 +758,15 @@ async function requestSensorPermission(){
         }
 
 
+        // 方向权限与运动权限在 iOS 上是两个独立的开关：即使运动已允许，也会继续问方向；
+        // 若第一步已被拒绝就不会走到这里（已经 throw 进 catch）。没有该方法的浏览器同样跳过。
         if(
             typeof DeviceOrientationEvent
                 .requestPermission
             === "function"
         ){
 
+            // 同样 await 浏览器对话框，并检查是否 "granted"。
             const orientation =
                 await DeviceOrientationEvent
                     .requestPermission();
@@ -626,9 +785,12 @@ async function requestSensorPermission(){
         }
 
 
+        // 走到这里说明：需要授权的两项都允许，或者浏览器根本不需要这个显式授权 API（如安卓 Chrome）。
+        // 注意若第一步已允许、第二步被拒，会直接进 catch，startSensors 不会被调用（现状，仅记录）。
         startSensors();
 
 
+        // 失败统一兜底文案：不细分是哪一项被拒、用户取消还是接口不存在；error 对象只用于进入 catch，未展示细节。
     }catch(error){
 
         document.getElementById(
@@ -645,20 +807,34 @@ async function requestSensorPermission(){
 // 启动传感器
 // ============================
 
+/*
+ * startSensors —— 注册两个 window 级传感器事件监听，并把权限与两项数据的等待/开启状态写到页面。
+ * @returns {undefined} 无返回值。
+ * 副作用：window.addEventListener 注册 devicemotion → handleMotion、deviceorientation → handleOrientation；
+ *         写 #permission “🟢 传感器权限已开启”、#accStatus “正在等待加速度数据……”、
+ *         #gyroStatus “正在等待方向数据……”。
+ * 可重复调用：同一 window、同一事件类型、同一个函数引用的重复注册会被浏览器忽略（不会叠加回调），
+ *             但状态文案会被再次重置。函数没有移除监听的配套逻辑。
+ */
 function startSensors(){
 
+    // 事件挂在 window 上而不是某个元素：设备姿态/运动事件由窗口统一派发。
+    // 传的是具名函数 handleMotion，因此重复注册会被浏览器去重；若改成匿名函数，每次调用都会多注册一个监听。
     window.addEventListener(
         "devicemotion",
         handleMotion
     );
 
 
+    // 方向事件交给 handleOrientation（它内部还会更新指南针）；同样用同一函数引用注册。
     window.addEventListener(
         "deviceorientation",
         handleOrientation
     );
 
 
+    // 先乐观地显示“权限已开启”。注意这只是“已经发起监听”的状态文案：iOS 上若还没通过按钮授权，
+    // 这里同样会这么写，但事件可能收不到数据（现状，勿把此文案当成真正的授权回执）。
     document.getElementById(
         "permission"
     ).textContent =
@@ -671,6 +847,7 @@ function startSensors(){
         "正在等待加速度数据……";
 
 
+    // 把两块传感器的状态重置为等待，覆盖之前可能的“正常/没有提供数据”提示；读数本身不在这里清空。
     document.getElementById(
         "gyroStatus"
     ).textContent =
@@ -683,9 +860,13 @@ function startSensors(){
 // 初始化
 // ============================
 
+// 先显示一次屏幕方向（不依赖传感器权限，桌面浏览器也能显示），后续变化由下面的监听刷新。
 updateOrientation();
 
 
+// 能力探测：只检查 window 上有没有 DeviceMotionEvent 这个构造器，用来判断浏览器是否支持运动事件。
+// 支持：直接注册两个事件（安卓 Chrome/桌面无需显式授权即可；iOS 需用户再点按钮授权后才会来数据）。
+// 不支持：把权限栏写成“浏览器不支持 DeviceMotion”，不注册监听。这里没有单独探测 DeviceOrientationEvent。
 if(
     "DeviceMotionEvent"
     in window
@@ -703,12 +884,15 @@ if(
 }
 
 
+// 窗口尺寸变化（旋转设备、拖动窗口等）时重新计算并展示屏幕方向；回调为上面的 updateOrientation。
 window.addEventListener(
     "resize",
     updateOrientation
 );
 
 
+// 优先额外监听 Screen Orientation API 的方向变化事件（旋转时有时比 resize 更直接、时机更早）；
+// 用 if 保护没有 screen.orientation 的旧浏览器，避免访问 undefined 的 addEventListener 抛 TypeError。
 if(screen.orientation){
 
     screen.orientation.addEventListener(
@@ -727,12 +911,15 @@ if(screen.orientation){
 
 
 
+<!-- 区块：返回硬件测试大厅（button.hardware-back，样式来自 ../hardware.css；onclick 用 location.href 跳到 ../index.html）。
+     共享外壳启用后会被隐藏，由外壳导航替代。 -->
 <button
 class="hardware-back"
 onclick="location.href='../index.html'">
 ← 返回硬件大厅
 </button>
 
+<!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞上面的传感器逻辑）。 -->
 <script src="/site-shell.js?v=17" defer></script>
 </body>
 

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 # v7.3 升级体系：每塔专属成长（up* 字段 + elemAt）+ 四大体系加成（sys + sysBonus）
+# 目标取第一个参数或写死的旧安卓单文件路径；本文件只描述 v7.3 的旧版补丁，不用于当前 src/。
+# 先用 sub 对硬替换检查唯一；UP 八塔字段通过同一函数逐项更新；末尾两处伤害/接口接入另见下方正则说明。
+# 注意脚本还把正则成功项记入 hits，正则未命中只打印警告并跳过；不会回退先前硬替换，读时要区分。
 import io, sys, re
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()
 hits = []
 def sub(old, new, tag):
+    # 替换内存 s 的唯一片段 old 为 new 并登记 hits，无返回值。
+    # tag 描述改动，命中数不为 1 时立即退出而不写回；这是硬检查，与末尾可选正则不同。
     global s
     if s.count(old) != 1:
         print('❌ [%s] 命中 %d 次，未写入' % (tag, s.count(old))); sys.exit(1)
@@ -30,6 +35,7 @@ UP = [
   "splashR:2.2, splashK:0.45, sys:'group',\n             upSplashR:0.15, upSplashK:0.03, upName:'溅射半径 +0.15 格 / 溅射伤害 +3%',\n             role:'范围', soloStar:1, groupStar:5,"),
 ]
 for tag, old, new in UP:
+    # 八条依次给每塔原有数值条目追加 sys 所属体系、专属 up* 字段和 upName；必须与旧条目完整匹配，漏塔会少成长。
     sub(old, new, tag + ' 专属')
 
 sub("function auraBonus(t){",
@@ -91,6 +97,8 @@ sub("  var spR = def.splashR || 0, spK = def.splashK || 0;",
   var spR = (def2.splashR || 0) * sysRangeMul(t.elem), spK = def2.splashK || 0;""", '溅射按等级+体系')
 
 # 毒伤 / 减速 / 单体伤害 / 控场：走体系与专属成长
+# 这里只把 applyDotTo 内的毒伤基数由原始 def.dot 改成 def2.dot；正则是字面片段，未命中仅警示“跳过”不中止。
+# 该处先记录旧 s 再替换，成功后记 hits；其余专属效果/面板在本补丁并未全部接入，由后续 p_n_upgrade2 等继续。
 s2 = s
 s2 = re.sub(r'applyDotTo\(e, def\.dot \* \(1 \+ \(t\.lv - 1\) \* 0\.4\)',
             'applyDotTo(e, def2.dot * (1 + (t.lv - 1) * 0.4)', s2)

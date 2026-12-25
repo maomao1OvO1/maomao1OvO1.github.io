@@ -1,7 +1,17 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.10 双入口多路径历史补丁（第一批），目标 p 为启动 cwd 下旧单文件 game.html；UTF-8 整读 s，
+# rep 对每块整段 assert 恰好 cnt 次命中才改内存，全部成功才写回。关键替换与影响：
+# ① 只为第9/12/15关旧 LEVELS 对象追加 path2，保留原 waves/gold/diff/path；整段加唯一匹配保证没改错关卡或破坏对象逗号；
+# ② 在 WAYPOINTS 初值后新增 WAYPOINTS2=null；buildPath 改局部 markPath(list)，分别把主/次路所有格标 pathSet（两条都不能建塔）；
+# ③ waypointPx(i,pi) 按 pi===1 选次路否则主路，pathLenToWp(i,pi) 按同路列表算累计距离；不传 pi 的旧调用仍走主路；
+# ④ spawnEnemy 有第二路时随机 pi=0/1，p0/p1、totalPath/pathIdx 都按该路；空降兵重定位也改用 _pl/pi 算 45% 路程；
+# ⑤ 移动 tgt 用 e.pathIdx||0 取自己的下一航点。末尾同文替换是保留锚点计数的 no-op；召唤继承父路由 p_v826 后续补。
+# 若只改寻路不改总长/初始 wp/寻路字段，次路敌人可能走错路或进度计算失真；所有入口要保持 0 主路、1 次路。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 将全局 s 中恰好 cnt 次的 old 换成 new，label 供日志定位，无返回值；assert 失败不写入。
+    # 两条路径的数据/可建格/寻路索引/生成字段必须配套；不唯一时无法判断位于哪个关卡或函数。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)

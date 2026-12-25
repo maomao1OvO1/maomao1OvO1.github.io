@@ -1,4 +1,23 @@
 <!DOCTYPE html>
+<!--
+  文件：camera-test/tests/microphone.html（麦克风输入电平测试独立页面）
+  用途：用户点击“打开麦克风”后申请音频输入，用 Web Audio API（浏览器音频编程接口）的 AnalyserNode 实时读取
+        时域采样，把当前振幅换算成 0% 到 100% 的条形图；音量超过 15% 时尝试让手机短振 50ms。不是录音或回放工具。
+  共享资源：/site-config.js?v=3（head 首部同步加载）；../hardware.css（硬件测试通用按钮与深色样式）；
+            /site-system.css?v=19（全站设计系统基础层）；/site-shell.js?v=17（页尾 defer 延后加载的共享外壳）。
+  DOM（Document Object Model，文档对象模型，即页面元素树）id：#status 状态文字；#level 电平条外框；#bar 按音量改 width 的
+            填充条。两个麦克风按钮与返回大厅按钮通过内联 onclick 调用全局 startMic()/stopMic() 或做页面跳转。
+  脚本流程：startMic() 申请音频流 → 创建 AudioContext（音频上下文）与 AnalyserNode，fftSize 设为 1024 →
+            detectSound() 每帧读取时域数据，算 RMS（均方根，用来衡量波动幅度）并更新 #bar，再预约下一帧 →
+            stopMic() 取消动画、停止媒体轨道、关闭上下文并把状态与条形图归零。
+  权限与隐私：只在用户点击“打开麦克风”后请求授权，仅申请音频、不申请摄像头；数据只在本地内存中分析并显示电平，
+            不录制、不播放、不上传、不保存。浏览器通常要求 HTTPS 或 localhost，拒绝/失败时 alert 显示原始错误。
+            麦克风在本页没有自动停止逻辑：开启后会持续采集并更新界面，直到用户点“关闭麦克风”或页面被浏览器销毁回收；
+            离开前应主动点关闭。navigator.vibrate 未做存在性检测，不支持的设备在音量超过阈值时可能报错并中断动画。
+  修改注意点：fftSize 1024、显示增益 500、阈值 15 和震动脉冲 50ms 是显示经验值，不是校准后的声压或 dB；startMic()
+            重复点击未做去重，失败路径也未释放已取得的流。camera-test 与 hardware-lab 独立维护，不要跨目录同步；
+            ?v= 与 sw.js 的 CACHE_NAME 不改，由维护者统一递增。页面现状保留脚本前后两个返回大厅按钮。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -13,12 +32,14 @@ content="width=device-width, initial-scale=1.0">
 
 <style>
 
+/* 区块：麦克风页亮色基础布局；body 居中并留 30px 内边距。深色由 ../hardware.css 与后面的主站覆盖层承担，本段没有 body.dark-mode 规则；页面也没有媒体查询，窄屏靠百分比宽度和最大宽度适配 */
 body{
     text-align:center;
     font-family:Arial,sans-serif;
     padding:30px;
 }
 
+/* 区块：电平条与状态文字；#level 宽 90%、最大 500px，固定高 30px 并裁切圆角；#bar 初始 0%，脚本每帧写其 style.width，transition .05s 仅让宽度变化更平滑，不等同于节流。下方 #status 显示开启/未开启状态 */
 #level{
     width:90%;
     max-width:500px;
@@ -36,6 +57,7 @@ body{
     transition:width 0.05s;
 }
 
+/* 区块：状态字号间距与麦克风按钮；button 只设内边距、圆角、字号，无禁用/深色规则。返回按钮的固定定位来自 ../hardware.css 的 .hardware-back，而不是本段 */
 #status{
     font-size:20px;
     margin:20px;
@@ -63,6 +85,7 @@ button{
 
 
 <style>
+/* 区块：主站黑调深色覆盖层（加载在 ../hardware.css 之后）；用 !important 压过前面亮色规则，统一背景、卡片、按钮深色，标题紫色强调、正文灰色并处理返回入口。改按钮或正文主题时需同时核对 ../hardware.css；本页第一段样式本身没有深色选择器 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
     background:#121212 !important;
@@ -97,16 +120,19 @@ body.dark-mode .hardware-back{
 </head>
 
 <body>
+<!-- 区块：全站返回入口与页面标题；.mm-back-home 指向主站根路径，供共享脚本 site-shell.js 识别并纳入统一外框，不参与麦克风逻辑。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <h1>🎤 麦克风测试</h1>
 
+<!-- 区块：麦克风状态与音量电平条；#status 由 startMic()/stopMic() 改写；detectSound() 每帧把 #bar 的 style.width 写成 0%..100%，#level 只作轨道，不涉及权限。 -->
 <p id="status">麦克风未开启</p>
 
 <div id="level">
     <div id="bar"></div>
 </div>
 
+<!-- 区块：麦克风启停按钮；两个内联 onclick 分别调用全局 startMic()/stopMic()，浏览器通常要求 startMic() 在用户点击手势内申请权限。按钮不会自动禁用，重复点击行为见函数注释。 -->
 <button onclick="startMic()">
 打开麦克风
 </button>
@@ -117,6 +143,7 @@ body.dark-mode .hardware-back{
 
 <br>
 
+<!-- 区块：硬件大厅返回按钮（第一枚，位于脚本前）；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做指向 ../index.html 的相对路径跳转，不调用 stopMic()。 -->
 <button onclick="location.href='../index.html'" class="hardware-back">
 ← 返回硬件大厅
 </button>
@@ -124,6 +151,21 @@ body.dark-mode .hardware-back{
 
 <script>
 
+/*
+ * 文件：camera-test/tests/microphone.html 的内联麦克风采集与电平绘制脚本。
+ * 用途：申请音频输入并用 Web Audio API 实时估算音量电平；不录制、不保存、不上传，也不连接到扬声器播放声音。
+ * 依赖：navigator.mediaDevices.getUserMedia({audio:true})、AudioContext（旧 Safari 回退 webkitAudioContext）、
+ *   createMediaStreamSource()/createAnalyser()、getByteTimeDomainData()、requestAnimationFrame、navigator.vibrate；
+ *   DOM（页面元素树）id：#status、#bar；按钮内联 onclick 调用全局 startMic()/stopMic()。
+ * 流程：用户点打开 → startMic() 取得流并建好分析节点 → detectSound() 逐帧读采样、更新条形图并预约下一帧 →
+ *   用户点关闭 → stopMic() 取消动画、停止媒体轨道、关闭音频上下文并复位界面。
+ * 状态声明：stream 保存 getUserMedia 得到的麦克风媒体流，audioContext 负责本地音频图，analyser 用于取样，
+ *   dataArray 是每帧复用的采样缓冲，animation 保存最近一次动画帧编号便于 stopMic() 取消；全部只在内存中，不持久化、不上传。
+ * 隐私与兼容：只在 startMic() 时由浏览器询问权限，只申请音频，数据只在本地处理，不录制/播放/上传/保存。
+ *   旧 Safari 的音频上下文有 webkit 前缀回退；navigator.vibrate 没有特性检测，支持与否由运行时决定。
+ * 修改注意点：函数名要同步 HTML 的 onclick，id 要同步选择器；采样、增益、阈值等常量属于行为，本轮只加注释不改。
+ *   本脚本注释内不得写 script 结束标签字面量，也不要手改第三段返回按钮/主题逻辑。
+ */
 let stream = null;
 let audioContext = null;
 let analyser = null;
@@ -131,32 +173,47 @@ let dataArray = null;
 let animation = null;
 
 
+/*
+ * 申请麦克风并初始化本地音频分析链，成功后启动逐帧电平检测。
+ * @returns {Promise<void>} 异步函数，无显式返回值；成功或失败（弹窗后）都以 undefined 结束。
+ * 副作用：触发浏览器麦克风授权提示；写全局 stream/audioContext/analyser/dataArray；成功时把 #status 改为已开启并
+ *   调用 detectSound() 启动动画。失败时在 catch 中 alert 原始错误；拒绝授权、无设备、非安全上下文等会进入这里。
+ * 注意：每次调用都会新建流和音频上下文并再次启动动画，没有先停止旧资源或防重复点击；若 getUserMedia 成功后
+ *   创建 AudioContext/节点失败，catch 只弹窗，没有停止已经取得的 stream，麦克风可能仍被占用。
+ */
 // 打开麦克风
 async function startMic(){
 
     try{
 
+        // 只申请音频，不申请视频；授权弹窗由浏览器决定，页面不能绕过。成功返回的流赋给全局 stream。
         stream = await navigator.mediaDevices.getUserMedia({
             audio:true
         });
 
+        // AudioContext 是 Web Audio 的处理环境；括号里的 || 为旧版 Safari 的 webkitAudioContext 前缀做回退。
         audioContext =
             new (window.AudioContext ||
             window.webkitAudioContext)();
 
+        // 把麦克风媒体流接成音源节点；source 只在本函数内使用，后续音源只接分析器。
         const source =
             audioContext.createMediaStreamSource(stream);
 
+        // AnalyserNode 能提供实时波形/频谱数据，本页只用它读取时域数据，不负责录音编码。
         analyser =
             audioContext.createAnalyser();
 
+        // fftSize 决定每帧时域采样点数为 1024（不是采样率）；数值越大窗口越长、缓冲和计算也更大，本页固定用这一档。
         analyser.fftSize = 1024;
 
+        // Uint8Array 是无符号 8 位字节数组；getByteTimeDomainData 会把 0..255 的时域采样写入这里，长度必须与 fftSize 一致。
         dataArray =
             new Uint8Array(
                 analyser.fftSize
             );
 
+        // 只把音源接到分析器，没有接到 audioContext.destination（音频输出），所以页面只测电平、不把麦克风声音播出来。
         source.connect(analyser);
 
         document.getElementById("status")
@@ -166,6 +223,7 @@ async function startMic(){
 
     }catch(error){
 
+        // 用浏览器模态 alert 显示原始错误文本；此处没有清理已经取得的 stream、关闭上下文或恢复状态显示。
         alert("无法打开麦克风：" + error);
 
     }
@@ -173,15 +231,24 @@ async function startMic(){
 }
 
 
+/*
+ * requestAnimationFrame 的逐帧回调：读一帧时域采样，估算响度并更新条形图，必要时尝试手机震动。
+ * 无参数、无返回值；副作用：写 #bar.style.width，按条件调用 navigator.vibrate(50)，并把全局 animation 更新为下一帧编号。
+ * 算法：1024 个无符号采样以 128 为零点，归一化到约 -1..1，平方后求平均再开根号得 RMS（均方根，反映振幅大小）；
+ *   volume = min(RMS * 500, 100)，乘 500 是让普通音量在 0%..100% 条上更明显的显示增益，不是校准后的声压或 dB。
+ * 注意：volume 是页面显示百分比；超过 15 就每帧请求一次 50ms 震动；navigator.vibrate 未做特性检测且没有 catch。
+ */
 // 实时检测声音
 function detectSound(){
 
+    // 每帧把最新时域波形覆写进复用的 dataArray（8 位无符号，静音附近约为 128），不会每帧新分配数组。
     analyser.getByteTimeDomainData(dataArray);
 
     let sum = 0;
 
     for(let i = 0; i < dataArray.length; i++){
 
+        // 以 128 为静音中点归一化到约 -1..1，再平方（负半周振幅也变为正数），供下一步求均方根。
         const value =
             (dataArray[i] - 128) / 128;
 
@@ -189,9 +256,11 @@ function detectSound(){
 
     }
 
+    // RMS：平方和除以样本数再开方，把正负波形折算成一个非负振幅指标；静音时接近 0。
     const rms =
         Math.sqrt(sum / dataArray.length);
 
+    // 乘 500 是经验显示增益，把较小的 RMS 放大为可见百分比；Math.min(100) 封顶。该值只用于画条和震动阈值，不是物理声压。
     const volume =
         Math.min(rms * 500, 100);
 
@@ -199,6 +268,8 @@ function detectSound(){
         .style.width = volume + "%";
 
 
+    // 15（即 15% 条高）是页面自定的震动阈值，不是声压标准；50 是每次震动的毫秒数。满足时每个动画帧都会再次调用；
+    // navigator.vibrate 不存在时会在下一行抛 TypeError，从而跳过本回调末尾的下一帧预约、停止电平更新（麦克风不会自动关闭）。
     // 真实声音达到一定强度才震动
     if(volume > 15){
 
@@ -207,15 +278,24 @@ function detectSound(){
     }
 
 
+    // 预约下一个显示帧继续检测，并把最新编号存入 animation；stopMic() 用这个编号取消下一帧。
     animation =
         requestAnimationFrame(detectSound);
 
 }
 
 
+/*
+ * 主动停止麦克风检测并释放本页持有的音频资源，恢复初始界面。
+ * 无参数、无返回值。
+ * 副作用：取消 animation 并置 null；停止 stream 的所有轨道并置 null；调用 audioContext.close()（异步，未 await/捕获）并置 null；
+ *   调用 navigator.vibrate(0) 请求停止震动；把 #bar 宽置 "0%"、#status 置“麦克风未开启”。
+ * 注意：不重置 analyser/dataArray（下次 startMic 会重建）；navigator.vibrate 不存在时这里会抛错，后续界面复位不会执行。
+ */
 // 关闭麦克风
 function stopMic(){
 
+    // 先取消下一帧预约，避免停止过程中 detectSound() 再访问已经关闭的分析器。
     if(animation){
 
         cancelAnimationFrame(animation);
@@ -225,6 +305,7 @@ function stopMic(){
 
     if(stream){
 
+        // 匿名箭头回调：forEach 把每条媒体轨道作为 track 传入，调用 track.stop() 停止采集并返回 undefined；之后 stream 引用置空。
         stream.getTracks().forEach(track => {
             track.stop();
         });
@@ -233,6 +314,7 @@ function stopMic(){
 
     }
 
+    // 关闭音频上下文释放本地音频图；close() 返回 Promise（异步释放），本函数没有等待它完成或捕获拒绝。
     if(audioContext){
 
         audioContext.close();
@@ -240,8 +322,10 @@ function stopMic(){
 
     }
 
+    // 参数 0 请求取消进行中的震动；若 navigator.vibrate 不存在，本行抛错会使后面的界面复位不执行。
     navigator.vibrate(0);
 
+    // 界面收尾：条形图宽度归零，状态文字恢复未开启。
     document.getElementById("bar")
         .style.width = "0%";
 
@@ -262,6 +346,7 @@ function stopMic(){
 
 
 
+<!-- 区块：硬件大厅返回按钮（第二枚，位于脚本后的重复入口）；class 与跳转目标同第一枚，本页现状保留两个返回入口，不在此处增删。 -->
 <button
 class="hardware-back hardware-back"
 onclick="location.href='../index.html'">
@@ -271,6 +356,19 @@ onclick="location.href='../index.html'">
 
 <script>
 
+/*
+ * 文件：camera-test/tests/microphone.html 的主题同步脚本（独立于麦克风逻辑）。
+ * 用途：执行时读主站偏好并给 body 切换 dark-mode 类，让 ../hardware.css 与内联深色覆盖层显示正确主题。
+ * 依赖：localStorage 与已解析的 body（脚本在 body 末尾）。流程：同时兼容 darkMode="1" 和 theme="dark" →
+ *   applyMainTheme() → 立即调用一次。无网络请求、不写存储、不监听后续主题变化。
+ * 修改注意点：两种键是历史兼容写法，不能只保留一个；改键名会让旧偏好失效。本脚本注释内不得写 script 结束标签字面量。
+ */
+/*
+ * 按主站保存的偏好切换 body 的深色类。
+ * @returns {void} 无返回值。
+ * 副作用：仅读取 localStorage 的 darkMode 与 theme，任一命中深色写法就给 document.body 切换 dark-mode 类；
+ *   不保存偏好、不发请求。localStorage 若被浏览器策略禁用会抛错，本函数未捕获。
+ */
 function applyMainTheme(){
 
     /*
@@ -291,6 +389,7 @@ function applyMainTheme(){
 
 }
 
+// 加载后立即应用一次；本页没有单独的主题切换按钮，之后主题变化需重新加载才能反映到这里。
 applyMainTheme();
 
 </script>

@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
+# 《共鸣之塔》v8.12 历史修复补丁：修“跳过换金币”被商店/说明等复用弹层反复刷钱、禁卡切换反复重抽，
+# 给技能说明增加简短/完整切换；以状态位和统一的顶部文案刷新把选卡与其他复用 buffOv 的面板隔开。
+# p 指向启动工作目录下的旧 game.html，非当前目录结构；UTF-8 读 s，rep 每次 assert 整段计数后只改内存，末尾写回。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):
+    # 将全局 s 的唯一（cnt=1）旧片段替换为 new，label 记录标签，无返回值；断言失败不写回。
+    # 跳过状态、各面板调用点与抽卡循环由同一组状态机关联，漏一处可能再次刷金币或重置当前三张卡。
     global s
     assert s.count(old)==cnt, (label, s.count(old))
     s=s.replace(old,new); print('OK',label)
@@ -23,6 +28,8 @@ rep("""  on('skipBuffBtn', function(){
     goldAdd(150);""", '跳过按钮加状态校验')
 
 # 标记位 + 各面板统一处理
+# buffChoiceOpen 为 false 默认，setSkipBtnVisible(on,key) 只改 skipBuffBtn 显示状态并同步标记；key 形参未用。
+# 强化卡显示时允许跳过，契约/商店/天赋/技能等复用界面必须把开关关掉，唯一性锚点避免错配某一入口。
 rep("""var rerollLeft = 3, banLeft = 2, bannedIds = {}, curPicks = [], banMode = false;""",
 """var rerollLeft = 3, banLeft = 2, bannedIds = {}, curPicks = [], banMode = false;
 /* v8.12：只有「波次结束的三选一」才允许用跳过换金币；其它复用同一弹层的面板（商店/技能说明/天赋）一律不算 */
@@ -53,6 +60,7 @@ rep("""function openTalents(){
   renderTalents();""", '天赋面板设状态')
 
 # ===== BUG 2：无限刷新（点禁卡→取消 = 重抽一次）=====
+# 点击禁卡按钮只切 banMode 并刷新标题/描边，不再调用 showBuffChoices 重抽；改动只涉及按钮的 effect，不改变禁卡扣除次数本身。
 rep("""  banBtn.addEventListener('click', function(ev){
     ev.stopPropagation();
     if (banLeft <= 0){ showTip('没有「禁卡」次数了'); return; }
@@ -71,6 +79,8 @@ rep("""  banBtn.addEventListener('click', function(ev){
   });""", '禁卡模式不重抽')
 
 # 把「顶部文案刷新」抽成独立函数（不重抽卡）
+# updateBuffHead 从原 showBuffChoices 中抽出，复用同一 archetypeNow 数据显示当前倾向与剩余刷新/禁卡次数，并设置 banBtn outline；
+# 原位置换成调用后再定义该函数，必须两侧都命中，否则出现未声明函数或重复顶部逻辑。
 rep("""  /* v8.7：顶部告诉玩家「现在凑的是什么流派」+ 还剩下多少可控手段 */
   var _bt = document.getElementById('buffTitle'), _bs = document.getElementById('buffSub');
   var _ar = archetypeNow();
@@ -92,6 +102,8 @@ rep("""function showBuffChoices(excludeIds){""",
 function showBuffChoices(excludeIds){""", '顶部文案函数')
 
 # ===== 需求 3：技能说明「简短 / 完整」切换 =====
+# showSkillHelp(brief) 先关闭跳过资格，未传 brief 时用 skillHelpBrief；按 brief 变体拼技能卡片，末尾按钮递归切换；
+# 新增 skillHelpBrief 属于显示偏好，不改 SKILLS 的解锁、冷却或技能效果。替换从签名到循环尾部的大块，须确保旧函数完整唯一。
 rep("""function showSkillHelp(){
   running = false; paused = true;
   var el = document.getElementById('buffList');

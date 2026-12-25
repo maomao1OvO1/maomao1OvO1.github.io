@@ -2,6 +2,15 @@
 <html lang="zh-CN">
 <!-- 文件：ab-blocked.html —— 反爬验证页（2026-12-23 重构版，逻辑未改）
      放行标记：sessionStorage.mm_ab_bypass=1，回到出错前页面或首页。 -->
+<!-- 新手导读：这是反爬守卫命中后展示的独立「访问验证」提示页，按钮文案面向真人；它不做真实的人机识别，
+  只负责展示提示、在点击时写放行标记并回跳。真正触发拦截的是页面 <head> 里加载的 /gate.js（生成物，
+  由 device-check.js + anti-bot.js 合成，不能手改）里的 anti-bot 部分：它写下来源 mm_ab_from 后跳到这里。
+  本页只同步加载 /site-config.js（模式/主题）与两套站内样式；故意不加载 gate.js（避免自己再被检测拦截）、
+  不加载 main.js 或 site-shell.js，因此顶栏/页脚不会由脚本注入，返回主站链接保持静态位置。
+  两个存储键分工：sessionStorage.mm_ab_bypass="1" 是当前标签页的会话放行标记；localStorage.mm_ab_trust
+  是毫秒时间戳，gate.js 在 24 小时内视为「已确认真人」免检。键名两边必须一致，改掉会让放行失效。
+  修改提醒：保留 id="abContinue"、两个存储键、同源校验与失败回退；不改链接、文案、标签与属性。
+  改脚本或样式引用后递增 ?v= 并同步 sw.js 的 CACHE_NAME；脚本注释不写 script 结束标签的字面量。 -->
 <head>
 <meta charset="UTF-8">
 <script src="/site-config.js?v=3"></script>
@@ -16,7 +25,9 @@
 <link rel="stylesheet" href="/site-pages.css?v=18">
 </head>
 <body class="mm-page mm-notice-page">
+<!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；本页不加载 site-shell.js，不移动这个节点。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 区块：访问验证提示卡（.mm-notice-card）—— 说明被误拦时如何继续；唯一交互是下面的 button#abContinue，由内联脚本绑定点击。 -->
 <main class="mm-notice">
   <div class="mm-notice-card">
     <p class="mm-chip mm-chip--warn">访问验证</p>
@@ -29,18 +40,32 @@
   </div>
 </main>
 <script>
+  /* 区块：真人放行交互（内联脚本，绑定 button#abContinue）—— 被 anti-bot 拦截并重定向到本页后，
+     点击按钮时写入两个放行标记，再按 sessionStorage.mm_ab_from 回到同源来源页。
+     外层是 IIFE（立即调用函数表达式）：解析到这里立即执行一次，变量和函数只活在本次调用内部，不污染全局。
+     存储说明：sessionStorage 是标签页会话级存储，关闭标签页即清；localStorage 是同源持久存储，可跨标签页、重开保留。
+     两个写入都放在 try/catch 中，因为隐私模式或浏览器禁用存储时访问它会抛异常，此时仍允许回跳，不能卡死按钮。
+     安全约定：回跳前必须校验同源（协议 + 主机 + 端口），失败一律回首页 "/"，防止被构造外站开放重定向。 */
   (function () {
     // 2026-12-24：验证页按钮用 addEventListener，不再用内联 onclick；回跳地址只允许同源。
+    /**
+     * 计算允许回跳的地址，只接受当前站点同源页面。
+     * @returns {string} 同源来源地址的 pathname + search + hash；来源缺失、解析失败或跨站时返回 "/"（站内首页）。
+     * 副作用：只读 sessionStorage 与 location，不写任何存储；try/catch 兜住存储不可用或非法 URL。
+     */
     function safeBack() {
       try {
         var f = sessionStorage.getItem("mm_ab_from");
         if (!f) return "/";
         var u = new URL(f, location.href);
+        // 只有 origin（源：协议、主机名、端口）与当前页面完全相等才放行；返回相对地址，不带外站域。
         if (u.origin === location.origin) return u.pathname + u.search + u.hash;
       } catch (e) {}
       return "/";
     }
     var btn = document.getElementById("abContinue");
+    // 点击回调：写本标签页放行标记 + 跨会话信任时间戳（毫秒），再跳回 safeBack() 算出的旧页面；不提交表单、不联网、不返回 Promise。
+    // inner try/catch 处理存储写入失败；若按钮不存在，if (btn) 防呆直接跳过绑定，后面的页面不受影响。
     if (btn) btn.addEventListener("click", function () {
       try { sessionStorage.setItem("mm_ab_bypass", "1"); localStorage.setItem("mm_ab_trust", String(Date.now())); } catch (e) {}
       location.href = safeBack();

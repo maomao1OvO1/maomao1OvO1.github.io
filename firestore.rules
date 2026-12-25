@@ -1,16 +1,40 @@
 rules_version = '2';
 // Firestore 安全规则（当前线上版本见 docs/firestore-rules.md 的发布记录）
 // 注意：公开上报无法仅靠规则证明分数真实；彻底防作弊需要服务端权威计分或 App Check。
+// 【文件用途】这是云端数据库 Firestore 的访问门卫：客户端（网页）每次读写都要在这里过检查，
+// 规则由 Firebase 服务端执行，不是前端装饰；后台 maomao-admin-api 持有 Admin SDK 凭据可绕过规则。
+// 【修改注意】此处任何字段、路径、条件或正则的增删都会改变线上权限；本次只补注释，未发布线上。
+// 发布前需备份、评审，并在未登录 / 普通用户 / 站长三类身份下回归；不要用浏览器结果或隐藏入口代替规则。
+// App Check 是 Firebase 的应用来源校验；它能抬高刷接口成本，但本仓库目前并未靠它证明成绩真实。
 service cloud.firestore {
+  // v2 规则语言；databases/{database}/documents 覆盖默认数据库下所有文档路径。
   match /databases/{database}/documents {
+    // 【站长身份判定】必须同时是已登录（request.auth != null）、Firebase 邮箱已验证、
+    // 且登录 UID 等于站长 Firebase UID，三者缺一不可。普通注册用户和未验证邮箱都不算站长；
+    // 前端 localStorage 里的邮箱/昵称只能决定按钮显不显示，绝不能拿来当写入凭据。
+    // 旧注释保留作历史提醒：真实邮箱不要写入仓库，比较改用不会泄露邮箱的 UID。
     function isOwner() {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.uid == "33IOWRVpxVVJ7G8j5YI3DWdUjUE2"; // 上线前替换为站长邮箱占位，不入库真实邮箱
     }
+    // 【游戏白名单】g 必须是字符串且在八款游戏的固定名单内，避免任意 game 值写进排行榜。
+    // 这里的名单与 games/ranking.html 的 GAMES、games/report.js 的上报白名单保持同一契约。
     function gameOk(g) {
       return g is string && g in ["2048","snake","typing","guess","gomoku","chess","fish","go"];
     }
+    // 【成绩文档校验】goodScore(d) 检查写入 scores 的新数据 d，只约束“形状与合理范围”，
+    // 不能证明分数真的由玩家打出：任何人都能直接调用公开 REST API 伪造合法范围内的分数。
+    // keys().hasOnly(...) 这是字段白名单：除了 game/name/score/ts 不能夹带其他字段。
+    // game 必须过白名单；name 必须为字符串且 1–24 个字符（按规则里的 size 计），空名与超长名拒绝。
+    // score 必须是整数（排除小数、NaN、字符串）并按游戏限制上限，原因如下：
+    //   snake（贪吃蛇）≤ 400（上限护栏）；
+    //   typing（打字）≤ 3000 字/分，防明显异常速度；guess（猜数字）≤ 100000 次（越小越好，这是上限护栏）；
+    //   2048/fish（2048、捕鱼）≤ 10000000；其余游戏（gomoku、chess、go）统一 ≤ 1000000。
+    // 所有分数都不能为负；这些上限只能降污染，不等同于可靠反作弊。
+    // ts 必须是正的整数且小于 9999999999999：拒绝零/负时间，并把单位限制在毫秒级合理区间，
+    // 规则无法确认它就是服务器时间；客户端以 Date.now() 毫秒时间戳上报。
+    // 注意 d 是 request.resource.data（本次想写入的完整文档），不是旧文档。
     function goodScore(d) {
       return d.keys().hasOnly(["game","name","score","ts"])
         && gameOk(d.game)
@@ -22,6 +46,12 @@ service cloud.firestore {
             : (d.score is int && d.score >= 0 && d.score <= 1000000))
         && d.ts is int && d.ts > 0 && d.ts < 9999999999999;
     }
+    // 【scores 集合：游戏成绩】文档 ID 按约定是 hex(游戏名) + "_" + hex(玩家名)，
+    // 同一玩家同一游戏由此落到同一文档，后上报会覆盖旧成绩（由客户端约定，规则不解析 ID）。
+    // 排行榜页面和上报脚本都公开访问这里；读对所有访问者开放，因为榜单本来就是公开信息。
+    // 创建/更新必须同时满足 goodScore 与 docId.size() <= 200：限制文档 ID 长度，防止超长键滥用。
+    // update 时不校验旧文档是否由同一人写入：公开上报端无法可靠证明提交者就是原作者，这正是模型边界。
+    // 删除仅站长可做，防止任何人清空榜单或删别人的记录；普通玩家没有删除权限。
     match /scores/{docId} {
       allow read: if true;
       // 仅允许创建/更新（覆盖）符合白名单与范围的分数；删除只给站长
@@ -29,11 +59,23 @@ service cloud.firestore {
         && docId.size() <= 200;
       allow delete: if isOwner();
     }
+    // 【special 集合：呼吸灯名单等站长数据】例如 special/vips 的 names 数组决定榜单上谁亮灯。
+    // 所有人可读（榜单展示需要）；任何写入（新增/修改/删除任意文档）都只允许站长 isOwner()，
+    // 所以普通用户不能自行把自己塞进名单，前端对名单的临时加工只影响本机显示。
     match /special/{docId} {
       allow read: if true;
       allow write: if isOwner();
     }
     // 2026-12-24 博客文章：公开只能读已发布；草稿只有站长读；所有写入仅站长
+    // 【博客文章校验】postOk(d, slug) 供站长创建/更新 blog_posts 时用，d 是待写入数据，
+    // slug 是 URL 中的文档 ID。该函数只检查数据形状与大小，不判断登录身份；调用处必须先过 isOwner()。
+    // 字段白名单限制为发布时间/更新相关字段与正文等，禁止随意夹带新字段。
+    // title 1–120 字符、summary ≤ 300 字符、content 1–200000 字符，兼顾防误存空稿与单文档体积；
+    // slug 必须与该文档路径中的 slug 完全相同，且用全串匹配只允许小写字母/数字开头后接小写字母、数字、连字符
+    // （长度 1–81：首字符加后续 0–80 个）。这样防止用路由外的名字、空格或大写键造成列表与链接不一致。
+    // type 只允许 article（文章）或 essay（随笔）；date 为 10–30 字符的日期字符串（旧 date-only 兼容）；
+    // published 必须为布尔值，控制公开读取开关；tags 必须为列表且最多 10 个（元素类型由站长前端保证）。
+    // createdAt/updatedAt 必须为 timestamp，避免时间字段写成字符串造成排序或显示异常。
     function postOk(d, slug) {
       return d.keys().hasOnly(["title","slug","type","date","updated","tags","summary","cover","content","published","createdAt","updatedAt"])
         && d.title is string && d.title.size() >= 1 && d.title.size() <= 120
@@ -46,6 +88,9 @@ service cloud.firestore {
         && d.tags is list && d.tags.size() <= 10
         && d.createdAt is timestamp && d.updatedAt is timestamp;
     }
+    // 【blog_posts：草稿与发布内容】读取放行给两类人：已发布（published == true）对所有人，
+    // 或站长（isOwner()）可读自己的草稿；草稿不会因为知道 URL 就能被匿名读出。
+    // 创建/更新必须既是站长又过 postOk 校验；删除只允许站长，不开放给访客或普通账号。
     match /blog_posts/{slug} {
       allow read: if resource.data.published == true || isOwner();
       allow create, update: if isOwner() && postOk(request.resource.data, slug);
@@ -53,6 +98,15 @@ service cloud.firestore {
     }
     // 2026-12-25 全站公告（单文档）：所有人可读，仅站长可写；公告文字/链接文字/URL 长度不限，仅受 Firestore 单文档大小限制。
     // links 为 [{url, text}] 数组；Firestore 规则不能遍历数组元素，元素级校验由站长前端负责。旧 link/linkText 字段继续可选以兼容。
+    // 【公告数据校验】annOk(d) 检查站点公告的正文、开关、显示范围与兼容旧字段；
+    // 它只负责数据契约，不判断是否为站长，调用处必须同时满足 isOwner() 和 annOk(...)。
+    // 白名单为 enabled/id/text/link/linkText/links/pages/updatedAt，不能写额外字段。
+    // enabled 控制公告条是否显示，必须是布尔；id 为 1–80 字符的字符串（公告换新 ID 让关闭过的人重新看到）；
+    // text 只要求字符串（按需求不设长度上限）；pages 只允许 all（全站）或 home（首页）；
+    // updatedAt 必须是 timestamp，供公告刷新/判断新旧。
+    // links 存在时必须是列表（可为空、不限数量，但规则不能遍历元素）；其内部 {url,text} 元素
+    // 由站长前端负责逐项校验，不能误以为该规则已经验证了每个链接的 URL。
+    // link/linkText 为可选旧单链接字段：linkText 若存在只需是字符串，实际展示由前端转义/校链。
     function annOk(d) {
       return d.keys().hasOnly(["enabled","id","text","link","linkText","links","pages","updatedAt"])
         && d.enabled is bool
@@ -65,12 +119,18 @@ service cloud.firestore {
         && (!("linkText" in d) || d.linkText is string)
         && d.updatedAt is timestamp;
     }
+    // 【站点公告：唯一固定路径 site_announcement/current】公开可读，供前台展示公告条/公告弹窗；
+    // 只有通过 isOwner() 的站长且写入数据通过 annOk() 才可整体写入（新增/覆盖）。
+    // 这里用的是 write（含 create/update/delete），其他公告文档不匹配此路径，会落到下面默认拒绝。
     match /site_announcement/current {
       allow read: if true;
       allow write: if isOwner() && annOk(request.resource.data);
     }
     // 留言 / 用户 / TTS 词表 / 偏好等均由 maomao-admin-api（Admin SDK）访问，客户端默认拒绝
     // 如未来前端需要直读，请单独按最小字段与 isOwner() 放开，而不是恢复 allow read/write: if true
+    // 【兜底默认拒绝】/{document=**} 递归匹配所有路径，凡上面没有明确放行的读写一律拒绝；
+    // 这样新增集合默认不暴露，用户清单、留言、TTS 偏好等敏感数据只能经后台 API 用 Admin SDK 访问。
+    // 不要为了省事把这里改成 if true：那会让全库变成公开可写，覆盖上面所有最小权限约束。
     match /{document=**} {
       allow read, write: if false;
     }
