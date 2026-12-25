@@ -5,7 +5,7 @@
      【玩法】黑白双方轮流在 19×19 棋盘落子；被围到无气的棋串被提走；一方点“结束棋局”是一次停手，
        连续两次停手才终局结算：数棋子 + 单方独围的空点，白方贴 7.5 目，分高者胜，相等为和棋。
        三种模式：双人模式（本地轮流）、普通AI（simpleAI：在最近中心的前 10 个空点里随机）、
-       最强AI（设计上走 KataGo Worker，但受同名函数覆盖影响，目前实际只会提示未加载，见下方说明）。
+       最强AI（KataGo Worker 真正加载；加载失败/思考超时会提示并由普通AI应手兜底）。
        “AI先手：开启”后非双人模式下 AI 执黑先行、玩家执白。
 
      【入口与共享资源】
@@ -33,10 +33,11 @@
      【第三方与修改注意】
        · 第三方仅存在于 games/go/katago-test/**（Web KaTrain 打包的 Worker/模型等），本页只通过 URL 引用其 worker-DzsLrmAN.js
          与 katago-small.bin.gz；本文件没有任何第三方打包/混淆代码，不改第三方目录、不手改 gate.js。
-       · 已知冲突（只记录不改）：页面底部加载的 katago-ai.js 也声明全局 loadKataGo()，会覆盖本页内联的同名函数；
-         所以目前“最强AI”走的是占位桩，kataWorker 不会被创建，askKataGo() 只提示“KataGo还未加载”。
-       · 已知缺陷（只记录不改）：普通AI/最强AI 模式下 .cell 的点击闸门把 turn（"black"/"white"）与 playerColor（CSS 色值 "#1E1929"/"#FBF9FE"）比较，恒不相等 → 非双人模式的点击一律 return。
-         因此玩家在两种 AI 模式下实际无法点击落子；只有 restartGame() 的 AI先手定时器会自动走一手（普通AI 落一子后停住；最强AI 因上一条同名覆盖只会提示未加载）。详见点击回调注释。
+        · 2026-12-26 修复记录（同名覆盖）：页面底部加载的 katago-ai.js 也声明全局 loadKataGo()，曾覆盖本页内联的同名函数，令“最强AI”只走占位桩。
+          现把内联真加载函数改名为 loadKataGoWorker()，内联调用全部改用它；katago-ai.js 的占位桩不再被页面调用，Worker 可以真正创建。
+        · 2026-12-26 修复记录（玩家颜色语义）：.cell 的点击闸门曾把 turn（"black"/"white"）与 playerColor（CSS 色值 "#1E1929"/"#FBF9FE"）比较，
+          二者恒不相等 → 非双人模式的点击一律被拦截。现 playerColor 与 turn 统一为 "black"/"white"，闸门同时检查 gameOver/aiThinking。
+          另外打劫点在合法落子后失效、终局后不再重复结算、recordWin 的联网请求失败不再抛未捕获异常。详见各函数注释。
        · 只补注释时不要重排；改到引用资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME。
      ============================================================ -->
 <html lang="zh-CN">
@@ -419,15 +420,39 @@ AI先手：关闭
    状态：board 指向 .board；kataWorker 指向第三方 Worker（仅内联 loadKataGo 会赋值，受同名覆盖影响实际保持 null）；
    aiThinking 防止最强AI重复请求，也是 8000ms 超时判定的标志。
    核心数据见下方「围棋核心数据」区：boardData（19×19，0空/1黑/2白）、cells（DOM 数组）、turn（"black"/"white"）、
-   playerColor（非双人模式下玩家的 CSS 颜色值，双人为 null）、mode（"双人模式"/"普通AI"/"最强AI"）、aiFirst、gameOver、passCount。
+   playerColor（非双人模式下玩家的颜色名 "black"/"white"，与 turn 同语义；双人为 null）、mode（"双人模式"/"普通AI"/"最强AI"）、aiFirst、gameOver、passCount。
    数据流：点击 .cell → playMove() 改 boardData → drawBoard() 重绘；AI 由 simpleAI() 直接 playMove，或 KataGo 回包后调 aiPlayMove()。
    副作用：写 DOM（#status/#stats/.cell）、localStorage["go_stats_v2"]、网络上报（reportScore 与 /win）、向 Worker 发消息。
-   注意：页面底部还加载 katago-ai.js，它声明的全局 loadKataGo() 会覆盖本脚本的同名函数（详见该函数注释）。 */
+   注意：页面底部仍加载 katago-ai.js，它的占位 loadKataGo() 不再被页面调用；内联真加载函数改名 loadKataGoWorker() 避开了同名覆盖。 */
 let board=document.querySelector(".board");
 
 let kataWorker = null;
 
 let aiThinking = false;
+
+// 2026-12-26 修复新增的 AI 调度/引擎状态（只影响非双人模式）：
+// kataGoReady：第三方 Worker 已发回 init_result 且 ok=true，可以接收 analyze 请求；
+// kataGoFailed：Worker 创建/加载/初始化失败；之后 AI 改用 simpleAI 兜底，不再无限等待。
+let kataGoReady = false;
+
+let kataGoFailed = false;
+
+// 下面几个定时器句柄用来“取消过期的 AI 动作”：重开/终局后旧定时器若仍触发，
+// 会在新一局里替玩家多下一手（或把刚结算的结果提示覆盖掉）。
+let aiMoveTimer = null;      // 点击后等 500ms 再让 AI 落子/发分析的定时器
+
+let aiTimeoutTimer = null;   // 一次 KataGo 分析请求的超时兜底
+
+let kataInitTimer = null;    // Worker 初始化结果的最长等待时间
+
+// aiRequestSeq 是“这一局第几次 AI 请求”的流水号：定时器/Worker 回包都要核对它，
+// 对不上说明已经重开、换模式或终局，是过期消息，必须忽略。
+let aiRequestSeq = 0;
+
+// 第三方只读资源地址（第三方目录不改，只通过 URL 引用）。
+const KATAGO_WORKER_URL = "/games/go/katago-test/assets/worker-DzsLrmAN.js";
+
+const KATAGO_MODEL_URL = "/games/go/katago-test/models/katago-small.bin.gz";
 
 
 // ============================================================
@@ -597,6 +622,13 @@ fetch("https://maomao-server.onrender.com/win",{
 
     })
 
+}).catch(function(err){
+
+    // 2026-12-26 修复：这个 POST 只是顺带广播，和上面已经保存成功的本地胜场互不依赖。
+    // 网络/CORS 失败时 fetch 会 reject；以前没写 catch，变成未处理的 Promise 拒绝（控制台红字）。
+    // 现在只打一条普通日志，不弹错、不回滚本地战绩，游戏照常继续。
+    console.log("围棋胜场已记在本地；联网上报未成功：", err);
+
 });
 
 
@@ -613,7 +645,7 @@ fetch("https://maomao-server.onrender.com/win",{
  * boardData：当前棋盘数据，0=空、1=黑、2=白，是唯一被 drawBoard() 渲染的数据源；
  * cells：361 个 .cell DOM 元素，按行优先，index = 行*19 + 列；
  * turn：当前该谁下，字符串 "black"/"white"（与颜色数值 1/2 不同，注意转换）；
- * playerColor：非双人模式下玩家执子的 CSS 颜色值（"#1E1929" 黑 / "#FBF9FE" 白），双人模式为 null；
+ * playerColor：非双人模式下玩家执子的颜色名（"black" 黑 / "white" 白，与 turn 同一套语义），双人模式为 null；
  * koPosition：简易打劫的禁着点 [行,列] 或 null；boardHistory：每手后的棋盘快照（只 push，目前没有读取/悔棋）；
  * moveHistory：落子记录数组 [{x,y,color}]（x=行、y=列、color=1|2），发给 KataGo 分析时原样带上；
  * backupBoard、previousBoard：只声明与清空、没有被读取（历史遗留变量）；confirmScore 同理。
@@ -650,7 +682,10 @@ let cells=[];
 
 let turn="black";
 
-let playerColor = "#1E1929"; // 玩家执黑或白（非双人模式）
+// 2026-12-26 修复：playerColor 改成和 turn 同一套“回合名”：玩家执黑为 "black"、执白为 "white"，双人模式为 null。
+// 旧代码这里存的是 CSS 颜色值（"#1E1929"/"#FBF9FE"），与 turn 的 "black"/"white" 永远不相等，
+// 导致下方 cell.onclick 的“是否轮到玩家”判断恒为真，普通AI/最强AI 里玩家点棋盘完全没反应。
+let playerColor = "black"; // 玩家执哪种颜色（"black"/"white"）；双人模式下为 null
 
 let index=0;
 
@@ -670,23 +705,19 @@ for(let i=0;i<19*19;i++){
     cell.className="cell";
 
 /* 点击回调（闭包捕获该格的行 x、列 y）：按当前模式走下面路径；无参数、无返回值。
- * ① 统一闸门（既有缺陷）：if (mode !== "双人模式" && turn !== playerColor) return;
- *    但 turn 只有 "black"/"white" 两种字符串，而 playerColor 是 CSS 色值 "#1E1929"/"#FBF9FE" 或 null，两者永远不相等，
- *    所以非双人模式下该条件恒为真，任何点击都在这里 return：普通AI/最强AI 模式下玩家目前实际无法点击落子。
- *    下面的 ③④ 分支因此不会由玩家点击触发；AI先手时由 restartGame() 的定时器直接调 AI（普通AI 落一子后停住）。
- *    双人模式因 mode === "双人模式" 短路跳过闸门，点击正常。这是既有逻辑错误，本次只记录不改。
- * ② 双人模式：直接 playMove(x,y)。
- * ③ 普通AI：先 copyBoard() 存快照 → playMove(x,y)；用 sameBoard(before, boardData) 判断是否真的落子成功，没变（占位/劫/自杀）就 return；
- *    成功才置 aiThinking=true、把 #status 写成「🤖 普通AI思考中...」，500ms 后 simpleAI() 并复位 aiThinking=false。
- * ④ 最强AI：aiThinking 为真直接 return；否则 playMove(x,y)、置 aiThinking=true，500ms 后 askKataGo() 发分析请求；
- *    另一个 8000ms 定时器发现 aiThinking 仍为真时复位并提示「⚠️ KataGo超时」。
- * 注意：与普通AI不同，最强AI分支没有用 sameBoard 检查落子是否成功——playMove 非法返回后仍会 askKataGo；
- * 超时后迟到的 Worker 回包仍可能落子。这些都是既有实现，本次只记录不改。
+ * ① 非双人模式的“轮到玩家了吗”闸门（2026-12-26 修复）：turn 与 playerColor 现在都是 "black"/"white" 同一套值，
+ *    只有“棋局未结束 + AI 不在思考 + 确实轮到玩家的颜色”才接受点击。
+ *    旧代码把 turn 与 CSS 色值比较恒不相等，导致普通AI/最强AI 玩家点击全被拦，这是根因。
+ *    AI 思考期间 turn 已经切到 AI 的颜色，所以连续点棋盘不会替 AI 落子。
+ * ② 双人模式：直接 playMove(x,y)，黑白轮流各点各的交叉点。
+ * ③ 普通AI / 最强AI：先 copyBoard() 存快照 → playMove(x,y)；落子没改变棋盘（占位/打劫/自杀）就不算一手，
+ *    不安排 AI，保持玩家回合。成功才调用 scheduleAIMove(500)：普通AI 由 simpleAI 应手；
+ *    最强AI 由 askKataGo 发给 Worker（加载失败/超时/回包不可用时提示并改用普通AI兜底，不会把回合卡在 AI 手里）。
  * 副作用：落子（改 boardData/DOM/#status）与定时调度。 */
     cell.onclick=function(){
 
-    // ---- 新增：非双人模式下，只有玩家回合才能点击 ----
-    if (mode !== "双人模式" && turn !== playerColor) {
+    // 2026-12-26：非双人模式下，棋局结束 / AI 正在思考 / 没轮到玩家，都不接受落子点击。
+    if (mode !== "双人模式" && (gameOver || aiThinking || turn !== playerColor)) {
         return;
     }
 
@@ -703,7 +734,7 @@ for(let i=0;i<19*19;i++){
     playMove(x,y);
 
 
-    // 检查玩家是否真的落子成功
+    // 没有真正落子（点已有子/打劫/自杀等）→ 不算一手，保持玩家回合，也不安排 AI。
     if(sameBoard(before,boardData)){
 
         return;
@@ -711,54 +742,30 @@ for(let i=0;i<19*19;i++){
     }
 
 
-    aiThinking=true;
-
-     document.getElementById("status").innerHTML =
-"🤖 普通AI思考中...";
-
-/* 延时回调（普通AI）：500ms 后调用 simpleAI() 让 AI 落子并复位 aiThinking=false；固定 500ms 只为让“思考中”提示看得见。 */
-    setTimeout(()=>{
-
-        simpleAI();
-
-        aiThinking=false;
-
-    },500);
+    // 2026-12-26：普通AI 与 最强AI 共用同一个调度入口 scheduleAIMove(500)：
+    // 普通AI 由 simpleAI() 应手；最强AI 由 askKataGo() 请求 Worker（失败/超时自动用普通AI兜底）。
+    scheduleAIMove(500);
 
 }
 
     else if(mode=="最强AI"){
 
-    if(aiThinking){
-        return;
-    }
+    // 2026-12-26 修复确认：最强AI分支同样必须先由玩家真实落子（与普通AI一致）。
+    // 统一调度时这里曾漏掉 playMove/sameBoard，结果玩家点击不落子，反而由兜底替当前行棋方下了一手；
+    // 现在：先存快照 → playMove；棋盘没变（占位/打劫/自杀）就不安排 AI，玩家可以重新点。
+    let before=copyBoard();
 
     playMove(x,y);
 
-    aiThinking=true;
+    if(sameBoard(before,boardData)){
 
-/* 延时回调（最强AI）：500ms 后 askKataGo() 发分析请求；此时 aiThinking 保持 true，等待 Worker 回包或 8 秒超时。 */
-    setTimeout(()=>{
+        return;
 
-        askKataGo();
+    }
 
-    },500);
-
-
-/* 延时回调（最强AI 超时）：8000ms 后若 aiThinking 仍为 true，说明还没收到落点：复位 aiThinking=false，把 #status 改成「⚠️ KataGo超时」。
- * 这是按固定时间而不是 Worker 实际状态判断；超时后迟到的 analyze_result 仍可能被 onmessage 处理并落子（既有实现）。 */
-    setTimeout(()=>{
-
-        if(aiThinking){
-
-            aiThinking=false;
-
-            document.getElementById("status").innerHTML=
-            "⚠️ KataGo超时";
-
-        }
-
-    },8000);
+    // 闸门已经检查过 gameOver / aiThinking / turn === playerColor；到这里是本手落子成功、turn 已切到 AI 的颜色。
+    // 统一交给 scheduleAIMove：500ms 后 askKataGo()，请求超时/失败由 finishAIMoveByFallback 用普通AI应手。
+    scheduleAIMove(500);
 
 }
 
@@ -771,67 +778,181 @@ for(let i=0;i<19*19;i++){
 
 }
 
-/* 区块：KataGo Worker 胶水 —— askKataGo / aiPlayMove / loadKataGo（自研胶水；第三方 Worker 与模型位于 games/go/katago-test/**，不改该目录） */
+/* 区块（2026-12-26 新增）：AI 调度与兜底 —— cancelPendingAI / scheduleAIMove / failKataGo / finishAIMoveByFallback
+ * 目的：普通AI与最强AI共用同一套“轮到 AI 才应手”的流程；最强AI的引擎加载失败/超时/回包不可用时，
+ *   明确提示并改用普通AI应下一手，保证棋局永远能继续，不会停在“AI思考中”。
+ *   这些函数只在非双人模式的玩家落子/AI先手/终局/重开时由页面自己调用。 */
+
+/**
+ * 取消所有还没完成的 AI 动作（重开、终局时调用）。
+ * @param 无；@returns 无。
+ * 副作用：清掉等待定时器与超时定时器、aiThinking 复位、aiRequestSeq 自增让旧定时器/旧 Worker 回包作废。
+ */
+function cancelPendingAI(){
+
+    clearTimeout(aiMoveTimer);
+    clearTimeout(aiTimeoutTimer);
+    aiMoveTimer = null;
+    aiTimeoutTimer = null;
+    aiThinking = false;
+    aiRequestSeq++;   // 旧定时器/旧 Worker 回包带的 requestId 从此对不上，被忽略
+
+}
+
+/**
+ * 在 delay 毫秒后按当前模式让 AI 应一手（只会在非双人、未终局时排程）。
+ * @param {number} delay 毫秒；@returns 无。
+ * 副作用：置 aiThinking=true、写 #status「思考中…」并启动定时器；真正落子/请求发生在定时器回调里。
+ */
+function scheduleAIMove(delay){
+
+    if (mode === "双人模式" || gameOver) return;
+    aiThinking = true;
+    const requestId = ++aiRequestSeq;
+    clearTimeout(aiMoveTimer);
+    document.getElementById("status").innerHTML = mode === "普通AI" ? "🤖 普通AI思考中..." : "🤖 AI思考中...";
+
+    aiMoveTimer = setTimeout(() => {
+        aiMoveTimer = null;
+        // 已重开/终局/换模式：这个旧定时器作废（requestId 与当前流水号不一致或已终局）。
+        if (requestId !== aiRequestSeq || gameOver) return;
+
+        if (mode === "普通AI") {
+            aiThinking = false;
+            simpleAI();
+            // 棋盘几乎下满、普通AI也无处可下时给个提示；玩家仍可点“结束棋局”结算或“重新开始”。
+            if (turn !== playerColor && !gameOver) {
+                document.getElementById("status").innerHTML = "⚠️ AI没有可落子的位置，请结束棋局结算或重新开始";
+            }
+        } else if (mode === "最强AI") {
+            askKataGo(); // 内部处理“未就绪/失败/回包”等情况
+        }
+    }, delay);
+
+}
+
+/**
+ * 用普通AI策略替“正在思考的这一手”应下去（只在最强AI兜底时调用）。
+ * @param {string} reason 兜底原因（给玩家看的中文短句）；@returns 无。
+ * 副作用：清超时器、aiThinking 复位、simpleAI() 落子、把 #status 覆盖为兜底说明。
+ */
+function finishAIMoveByFallback(reason){
+
+    clearTimeout(aiTimeoutTimer);
+    aiTimeoutTimer = null;
+    // 已经落过/已取消/已结束 → 直接返回，避免同一手重复应两次。
+    if (mode !== "最强AI" || gameOver || !aiThinking) return;
+    aiThinking = false;
+    const moved = simpleAI();   // 返回 true=真的落了一子并切换了回合
+    document.getElementById("status").innerHTML = moved
+        ? "⚠️ " + reason + "，已改用普通AI应手"
+        : "⚠️ " + reason + "，普通AI也没有可落子的位置，请结束棋局或重新开始";
+
+}
+
+/**
+ * KataGo 不可用时的统一收尾：清掉引擎、复位思考状态，并用普通AI应手兜底。
+ * @param {string} reason 给玩家看的简短中文原因（如“KataGo加载失败”）；@returns 无。
+ * 副作用：置 kataGoFailed、尽力终止 Worker、写 #status；若正等 AI 应手则 simpleAI() 落一手后提示。
+ */
+function failKataGo(reason){
+
+    kataGoFailed = true;
+    kataGoReady = false;
+    if (kataInitTimer) {
+        clearTimeout(kataInitTimer);
+        kataInitTimer = null;
+    }
+    if (kataWorker) {
+        try { kataWorker.terminate(); } catch (e) { /* 已退出时忽略 */ }
+        kataWorker = null;
+    }
+    // 玩家已经离开最强AI模式或棋局已结束：不用改提示，也不该替别的模式落子。
+    if (mode !== "最强AI" || gameOver) return;
+    if (aiThinking) {
+        finishAIMoveByFallback(reason);
+    } else {
+        document.getElementById("status").innerHTML = "⚠️ " + reason + "，接下来由普通AI应手";
+    }
+
+}
+
+/* 区块：KataGo Worker 胶水 —— askKataGo / aiPlayMove / loadKataGoWorker（自研胶水；第三方 Worker 与模型位于 games/go/katago-test/**，不改该目录） */
 /**
  * 让第三方 KataGo Worker 分析当前局面并请求落点（结果由 kataWorker.onmessage 异步接收）。
  * @param 无（读全局 boardData/moveHistory/kataWorker）；@returns 无。
- * 副作用：kataWorker 为 null 时只把 #status 写成「KataGo还未加载」并返回；否则写「🤖 KataGo AI思考中...」，
- * postMessage 发送：type:"katago:analyze"、id:Date.now()（时间戳作请求号）、board:19×19 的 "black"/"white"/null 矩阵、
- * currentPlayer 固定 "black"（不随 turn 变化）、moveHistory 原样（{x,y,color} 数值记录）、komi 7.5、
- * rules 为 simple 劫 / area 数子 / 无税 / 禁止多子自杀、modelUrl 指向 katago-test 的模型、visits 1000、maxTimeMs 5000。
- * 预算解释：visits=1000 次分析访问、maxTimeMs=5000ms 最长思考时间（先到者为准，由 Worker 决定）；前端 500ms 后才发请求，5 秒预算小于 8000ms 超时阈值，正常应在超时前回包。
- * 注意：不管谁执黑都发 currentPlayer:"black"，回包也没有请求 id 匹配，属既有简化。
+ * 2026-12-26 修复：旧版在 kataWorker 为 null 时只提示「KataGo还未加载」并把回合卡在 AI 手里；
+ *   现在未加载/加载失败/仍在初始化都会交给 finishAIMoveByFallback 用普通AI应手并提示。
+ * 副作用：写 #status；向 Worker 发送 type:"katago:analyze"、id:aiRequestSeq、board（[行][列] 的 "black"/"white"/null 矩阵）、
+ *   currentPlayer（当前 turn）、moveHistory（转换成第三方要求的 player 字段）、komi 7.5、rules:"chinese"、
+ *   modelUrl、visits 1000、maxTimeMs 5000；并启动 9000ms 超时兜底。
  */
 function askKataGo(){
 
-    if(!kataWorker){
+    // 只处理“最强AI模式、棋局还在进行、确实轮到 AI 思考”的请求；其余都是过期调用。
+    if (mode !== "最强AI" || gameOver || !aiThinking) return;
 
-        document.getElementById("status").innerHTML =
-        "KataGo还未加载";
-
+    // 引擎没建好/加载失败/仍在初始化：不再把回合挂起空等，直接由普通AI兜底应手并写在提示里。
+    if (kataGoFailed || !kataWorker) {
+        finishAIMoveByFallback(kataGoFailed ? "KataGo加载失败" : "KataGo未加载");
         return;
-
+    }
+    if (!kataGoReady) {
+        finishAIMoveByFallback("KataGo仍在加载");
+        return;
     }
 
-    document.getElementById("status").innerHTML =
-    "🤖 KataGo AI思考中...";
+    const requestId = aiRequestSeq;
+    document.getElementById("status").innerHTML = "🤖 KataGo AI思考中...";
+    try {
+        kataWorker.postMessage({
 
-    kataWorker.postMessage({
+            type:"katago:analyze",
 
-        type:"katago:analyze",
-
-        id:Date.now(),
+            id: requestId,       // 新增：请求编号；回包必须带回同一个 id 才允许落子
 
 /* 匿名回调（传值转换）：外层 row=> 把每行映射成新数组；内层 v=> 把格子值转成第三方协议：1→"black"、2→"white"、0→null。
  * 生成的是发给 Worker 的转换副本，不修改 boardData；行列顺序保持 [行][列] 不变。 */
-        board:boardData.map(row=>
-            row.map(v=>{
-                if(v==1) return "black";
-                if(v==2) return "white";
-                return null;
-            })
-        ),
+            board:boardData.map(row=>
+                row.map(v=>{
+                    if(v==1) return "black";
+                    if(v==2) return "white";
+                    return null;
+                })
+            ),
 
-        currentPlayer:"black",
+            // 2026-12-26 修复（对照第三方 Worker 协议）：currentPlayer 要求 "black"/"white"，且必须告诉引擎“现在轮到谁”；
+            // 旧代码固定发 "black"，AI 执白（玩家先手）时引擎会把局面当黑棋走，落点就不是白棋该走的棋。
+            currentPlayer: turn === "black" ? "black" : "white",
 
-        moveHistory:moveHistory,
+            // 2026-12-26 修复：第三方 moveHistory 每项要求 {x,y,player:"black"|"white"}，旧代码发 {x,y,color:1|2}，
+            // 引擎读到 player=undefined 会把历史手数都当白棋，搜索/劫判断跟着错。这里只转换发送副本，不改页面自己的记录。
+            moveHistory: moveHistory.map(m => ({ x:m.x, y:m.y, player: m.color === 1 ? "black" : "white" })),
 
-        komi:7.5,
+            komi:7.5,
 
-        rules:{
-            koRule:"simple",
-            scoringRule:"area",
-            taxRule:"none",
-            multiStoneSuicideLegal:false
-        },
+            // 2026-12-26 修复：第三方 Worker 只认 "chinese"/"korean"/"japanese" 字符串；旧代码发对象，被它回退成日本规则。
+            // 本页数子法计分（棋子+围空），所以传 "chinese"（中国数子规则）。
+            rules:"chinese",
 
-        modelUrl:
-        "/games/go/katago-test/models/katago-small.bin.gz",
+            modelUrl: KATAGO_MODEL_URL,
 
-        visits:1000,
-        maxTimeMs:5000
+            visits:1000,
+            maxTimeMs:5000
 
-    });
+        });
+    } catch(err) {
+        failKataGo("KataGo请求发送失败");
+        return;
+    }
+
+    // 新增：一次分析请求的超时兜底（Worker 预算 5000ms，再留约 4 秒给排队/设备慢的情况）。
+    // 到点还没回包 → 按失败处理，用普通AI应手并提示玩家，不再只把状态改成“超时”却把回合卡在 AI 手里。
+    clearTimeout(aiTimeoutTimer);
+    aiTimeoutTimer = setTimeout(() => {
+        aiTimeoutTimer = null;
+        if (requestId === aiRequestSeq && aiThinking) finishAIMoveByFallback("KataGo思考超时");
+    }, 9000);
 
 }
 
@@ -839,8 +960,7 @@ function askKataGo(){
 // 模式选择
 
 /* 流程开关：mode 是三种中文模式名之一（与统计桶英文名不同，映射见 modeMap()）；
- * aiFirst=是否 AI 先手（非双人模式下开启后 AI 执黑、玩家执白，见 restartGame 的 playerColor 设定；
- * 但受 cell.onclick 点击闸门类型不匹配的既有缺陷影响，AI 模式下玩家实际点不动，详见该回调注释）；
+ * aiFirst=是否 AI 先手（非双人模式下开启后 AI 执黑、玩家执白，见 restartGame 的 playerColor 设定）；
  * gameOver=终局后禁止落子；passCount=连续“结束棋局”次数，满 2 才结算；confirmScore=遗留未读变量（只赋值 false，从未读取）。 */
 let mode="双人模式"; // 默认
 
@@ -855,158 +975,135 @@ let confirmScore=false;
 
 /**
  * 让 KataGo 选好的点真正落到棋盘（simpleAI 直接调 playMove，不经过本函数；只有 Worker 回包路径走这里）。
- * @param {number} x 行下标；@param {number} y 列下标；@returns 无。
- * 副作用：先 console.log；若 boardData[x][y] 非空，只把 #status 写「AI位置被占」并复位 aiThinking=false 后返回（不落子）；
- * 否则调用 playMove(x,y) 落子（用当前 turn 的颜色）、复位 aiThinking=false，最后无条件把 #status 写成「白棋回合」。
- * 不校验 turn 是否 AI 回合，也不看 playMove 是否非法返回（既有实现）。
+ * @param {number} x 行下标；@param {number} y 列下标；@returns {boolean} true=真的落子成功（含提子/换手），false=点不可用/没落下去。
+ * 2026-12-26 修复：① 增加坐标边界校验——Worker 的“停一手”坐标是 (-1,-1)，旧代码直接读 boardData[-1] 会抛异常；
+ *   ② 用 before/after 快照判断 playMove 是否真的改变了棋盘（被占/打劫/自杀不改变）；③ 不再无条件写「白棋回合」，
+ *   把提示交给调用方按实际回合写（AI 执黑时旧代码会写错成白棋回合）。副作用：console.log、调用 playMove；
+ *   aiThinking 由调用方（onmessage）在成功时复位、失败时交给 finishAIMoveByFallback 兜底，本函数不提前复位。
  */
 function aiPlayMove(x,y){
 
     console.log("AI准备落子",x,y);
+    // 坐标必须是 0~18 的整数（不包括 -1,-1 的 pass）；越界直接当作没落子，交给调用方兜底。
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= 19 || y < 0 || y >= 19) {
+        return false;
+    }
 
     if(boardData[x][y]!=0){
 
         document.getElementById("status").innerHTML =
         "AI位置被占";
 
-        aiThinking=false;
-
-        return;
+        return false;
 
     }
 
+    let before = copyBoard();
 
     playMove(x,y);
 
 
-    aiThinking=false;
-
-
-    document.getElementById("status").innerHTML =
-    "白棋回合";
+    // 棋盘没有变化 = playMove 没有真正落子（打劫/无气等），返回 false 让调用方用普通AI兜底，别把回合卡住。
+    if (sameBoard(before, boardData)) return false;
+    return true;
 
 }
 
 /**
- * 【注意：会被覆盖】内联版 KataGo 加载函数 —— 设计意图是创建模块 Worker、注册回调并发送 katago:init。
+ * 加载第三方 KataGo 引擎（2026-12-26 修复：函数改名为 loadKataGoWorker，不再与 katago-ai.js 占位桩的 loadKataGo 同名）。
+ * 根因：页面底部最后加载的 katago-ai.js 也声明了全局 loadKataGo()，后加载的占位桩覆盖了这里真正创建 Worker 的函数，
+ *   所以旧版点“最强AI”永远只会看到“接口加载完成/还未加载/超时”。改名后页面内调用都走本函数，引擎才真正加载。
  * @param 无；@returns 无。
- * 副作用：kataWorker 已存在时只把 #status 写「🔥 KataGo已加载」并返回（幂等）；否则 new Worker("/games/go/katago-test/assets/worker-DzsLrmAN.js", {type:"module"})，
- * 绑定 onmessage 写状态并接收落点，随后 postMessage({type:"katago:init", modelUrl:"/games/go/katago-test/models/katago-small.bin.gz"})。
- * 没有绑定 onerror：Worker 加载失败时无提示。
- * 冲突（重点）：页面底部加载的 katago-ai.js 在全局再次声明了 async function loadKataGo()，后加载覆盖本函数；
- * 所以 startGame("最强AI") 实际执行的是占位桩，kataWorker 保持 null，askKataGo() 只会提示「KataGo还未加载」。
- * 也就是说下面的 onmessage 目前不会经由此路径触发。这是既有问题，本次只记录不改。第三方目录 games/go/katago-test/** 不改。
+ * 副作用：创建模块 Worker、注册 onmessage/onerror、发送 katago:init、启动 12 秒初始化超时。
+ *   失败（构造抛错 / onerror / init_result ok:false / 超时）都会走 failKataGo() → 提示并用普通AI兜底。
+ * 第三方目录 games/go/katago-test/** 只读使用、不改动；Worker 与模型只通过 URL 引用。
  */
-function loadKataGo(){
+function loadKataGoWorker(){
 
-    if(kataWorker){
-
-        document.getElementById("status").innerHTML =
-        "🔥 KataGo已加载";
-
+    if (kataWorker || kataGoFailed) return;   // 已经创建过或已确认失败：不重复加载
+    try {
+        // 创建模块 Worker：type:"module" 因为第三方打包入口是 ES module 格式；路径以站点根开头。
+        kataWorker = new Worker(KATAGO_WORKER_URL, {type:"module"});
+    } catch(err) {
+        kataWorker = null;
+        failKataGo("KataGo引擎无法启动");
         return;
-
     }
 
+    // 初始化超时：模型加载/编译慢或资源缺失时不让玩家无限等；到点按失败处理，AI 改由普通策略应手。
+    clearTimeout(kataInitTimer);
+    kataInitTimer = setTimeout(() => {
+        kataInitTimer = null;
+        if (!kataGoReady && !kataGoFailed) failKataGo("KataGo初始化超时");
+    }, 12000);
 
-// 创建模块 Worker：type:"module" 因为第三方打包入口是 ES module 格式；路径以站点根开头。
-// Worker 与同目录模型属第三方 Web KaTrain 打包产物，本页只通过 URL 引用、不内嵌其代码，也不在本次注释范围。
-    kataWorker = new Worker(
-        "/games/go/katago-test/assets/worker-DzsLrmAN.js",
-        {type:"module"}
-    );
-
-
-/**
- * kataWorker 的消息回调（内联 loadKataGo 中绑定）：e.data 是第三方 Worker 发回的消息对象。
- * @param {MessageEvent} e；@returns 无。
- * 分支：① 每条消息先把 #status 改成「收到消息：{type}」（type 如 katago:init_result / katago:analyze_result）；
- * ② katago:init_result：e.data.ok 为真写「🔥 KataGo就绪」，否则写「KataGo加载失败」；
- * ③ katago:analyze_result 且 e.data.analysis 存在：取 analysis.moves[0]（第一候选）——若存在，置 aiThinking=false、
- *    把「AI落子：{x},{y}」写进 #status，再调用 aiPlayMove(move.y, move.x)（行/列交换，以对应 boardData[行][列]）；
- *    若 moves 为空则既不落子也不复位 aiThinking（交给 8000ms 超时定时器兜底）。
- * 副作用：写 #status、经 aiPlayMove 落子。协议由第三方定义；未校验回包是否属于当前请求。
- */
+    /**
+     * 第三方 Worker 消息回调（协议来自只读查看的 worker-DzsLrmAN.js）：
+     * · init_result：ok=true 才是真就绪；ok=false 表示模型加载/编译失败（带 error 文本）。
+     * · analyze_result：带请求 id；ok=false 时没有 analysis（带 error）。成功时 analysis.moves[0] 是 {x:列, y:行}，
+     *   x/y 为 -1 表示“停一手”。只有“仍是最强AI + 正在等这一手 + id 与本局流水号一致”时才允许落子；
+     *   重开/终局/已超时兜底后的迟到回包一律忽略，防止在错误的一局或错误的回合落子。
+     * @param {MessageEvent} e；@returns 无。副作用：写 #status / 经 aiPlayMove 落子 / 失败走兜底。
+     */
     kataWorker.onmessage = function(e){
-
-
-
-document.getElementById("status").innerHTML =
-        "收到消息：" + e.data.type;
-
-
-
-        // AI初始化完成
-
-        if(e.data.type=="katago:init_result"){
-
-
-            if(e.data.ok){
-
-                document.getElementById("status").innerHTML =
-                "🔥 KataGo就绪";
-
+        const data = e.data || {};
+        if (data.type === "katago:init_result") {
+            if (!data.ok) {
+                failKataGo("KataGo加载失败" + (data.error ? "：" + data.error : ""));
+                return;
             }
-            else{
-
-                document.getElementById("status").innerHTML =
-                "KataGo加载失败";
-
+            kataGoReady = true;
+            clearTimeout(kataInitTimer);
+            kataInitTimer = null;
+            // 初始化是异步的：只有玩家正面对棋盘等落子时才更新状态，避免覆盖对局中的“AI思考中”或终局结果。
+            if (mode === "最强AI" && !gameOver && !aiThinking && turn === playerColor) {
+                document.getElementById("status").innerHTML = "🔥 KataGo就绪，轮到你落子";
             }
-
+            return;
         }
 
-
-
-        // AI返回棋步
-
-        if(e.data.type=="katago:analyze_result"){
-
-
-            if(e.data.analysis){
-
-
-                let move=e.data.analysis.moves[0];
-
-
-                if(move){
-
-
-                    aiThinking=false;
-
-
-                    document.getElementById("status").innerHTML =
-                    "AI落子："+move.x+","+move.y;
-
-
-                    aiPlayMove(
-                        move.y,
-                        move.x
-                    );
-
-
-                }
-
+        if (data.type === "katago:analyze_result") {
+            // 过期回包：已重开/换模式/终局（aiThinking=false 或流水号变了）→ 直接忽略。
+            if (mode !== "最强AI" || gameOver || !aiThinking || data.id !== aiRequestSeq) return;
+            if (!data.ok || !data.analysis || !Array.isArray(data.analysis.moves)) {
+                failKataGo("KataGo分析失败" + (data.error ? "：" + data.error : ""));
+                return;
             }
-
-
+            clearTimeout(aiTimeoutTimer);
+            aiTimeoutTimer = null;
+            const move = data.analysis.moves[0];
+            if (!move || typeof move.x !== "number" || typeof move.y !== "number" || move.x < 0 || move.y < 0) {
+                finishAIMoveByFallback("KataGo没有给出可落子的点");
+                return;
+            }
+            // 第三方回包的 x 是列、y 是行；页面 boardData 是 [行][列]，所以调 aiPlayMove(move.y, move.x) 交换。
+            const moved = aiPlayMove(move.y, move.x);
+            if (!moved) {
+                // 引擎给出的点被占/打劫/无气（理论上不该发生）：不把回合卡在 AI 手里，立刻用普通AI兜底。
+                // 注意：此时 aiThinking 仍为 true，finishAIMoveByFallback 的“这一手还在等 AI”检查才会通过。
+                finishAIMoveByFallback("KataGo给出的点无法落子");
+            } else {
+                aiThinking = false;   // 真的落下去了：结束“AI思考中”，接下来轮到玩家（turn 已由 playMove 切换）
+                document.getElementById("status").innerHTML =
+                    "🤖 KataGo已落子（第" + (move.y + 1) + "行，第" + (move.x + 1) + "列），" +
+                    (turn === "black" ? "轮到你（执黑）" : "轮到你（执白）");
+            }
+            return;
         }
-
-
     };
 
+    /**
+     * Worker 加载失败回调（脚本 404、模块语法错、WASM 初始化崩溃等）。
+     * preventDefault() 阻止浏览器把同一错误再作为未捕获异常打到控制台：这里已经转成页面内可理解的提示与兜底。
+     * @param {ErrorEvent} err；@returns 无。
+     */
+    kataWorker.onerror = function(err){
+        if (err && typeof err.preventDefault === "function") err.preventDefault();
+        failKataGo("KataGo引擎加载失败");
+    };
 
-
-// 初始化消息：type "katago:init" 请 Worker 加载站点绝对路径的模型 katago-small.bin.gz；结果异步由上面的 onmessage 处理。
-    kataWorker.postMessage({
-
-        type:"katago:init",
-
-        modelUrl:
-        "/games/go/katago-test/models/katago-small.bin.gz"
-
-    });
-
+    // 初始化消息：type "katago:init" 请 Worker 读取站点内只读模型 katago-small.bin.gz；结果异步由上面的 onmessage 处理。
+    kataWorker.postMessage({ type:"katago:init", modelUrl: KATAGO_MODEL_URL });
 
 }
 
@@ -1025,7 +1122,7 @@ function toggleAIFirst(btn){
 /**
  * 选择模式并开新局（页面加载末尾会以 '双人模式' 调用一次）。
  * @param {string} selectMode "双人模式" | "普通AI" | "最强AI"；其它值也会存入 mode，但没有对应状态提示/统计桶。
- * @returns 无。副作用：写全局 mode、改 #status 提示；选最强AI时调用 loadKataGo()；updateStatsDisplay() 刷新统计，
+ * @returns 无。副作用：写全局 mode；选最强AI时调用 loadKataGoWorker() 真正加载引擎；updateStatsDisplay() 刷新统计，
  * 再 restartGame() 清盘重开（按 aiFirst 可能安排 AI 先行）。
  */
 function startGame(selectMode){
@@ -1051,10 +1148,9 @@ function startGame(selectMode){
 
     else if(mode=="最强AI"){
 
-        document.getElementById("status").innerHTML =
-        "🔥 KataGo准备中...";
-
-        loadKataGo();
+        // 2026-12-26：调用内联的真加载函数 loadKataGoWorker()（旧名 loadKataGo 被底部 katago-ai.js 占位桩覆盖）。
+        // 这里不写“准备中”状态：restartGame() 会按引擎状态统一写“加载中/就绪/不可用”；加载结果异步更新 #status。
+        loadKataGoWorker();
 
     }
 
@@ -1072,13 +1168,16 @@ function startGame(selectMode){
  * findDeadGroups() 找出死棋串并逐个 removeGroup() 清掉，再 calculateScore() 数子。
  * 结算：黑分 > 白分 → 写「⚫ 黑胜 N.N 目」且 winner=1；白分更高 → 「⚪ 白胜」winner=2；相等 → 「和棋」winner=null。
  * 副作用：清子改 boardData；写 #status 的 innerHTML（含 <br>）；reportScore("go", score.black) 上报黑棋得分（report.js 会取整/校验范围）；
- * 有胜者时 recordWin(winner) 记本地并 POST。注意：不调用 drawBoard() 重绘被清掉的死子；gameOver 置真后也没有提前 return，
- * 终局后再点仍会再次结算（既有实现）。
+ * 有胜者时 recordWin(winner) 记本地并 POST。
+ * 2026-12-26 修复：函数开头 gameOver 为真直接 return —— 旧代码第三次点“结束棋局”会再次结算、再次 recordWin（本地胜场白加一，还重复上报）。
+ *   终局时调用 cancelPendingAI() 取消未完成的 AI 定时器/让旧回包失效，并 drawBoard() 重绘被清掉的死子（旧代码没重绘）。
  * 注意：passCount 只在点本按钮时 ++、restartGame() 时清零；playMove() 不会清零，也不区分是哪一方点的、没有逐方确认，
  * 所以中途正常落子后累计点两次“结束棋局”同样会终局（既有行为，与“双方各确认一次”的直觉不同）。
  */
 function endGame(){
 
+    // 2026-12-26 修复：一局只能结算一次。旧代码没有这道闸门，结算后每多点一次“结束棋局”就重复计分、重复记胜场和上报。
+    if (gameOver) return;
 
     passCount++;
 
@@ -1094,6 +1193,9 @@ function endGame(){
 
     gameOver=true;
 
+    // 终局后不再允许任何挂起的 AI 定时器/Worker 回包落子或覆盖结算提示（旧定时器若还在，会继续替 AI 落子）。
+    cancelPendingAI();
+
     // 清除死棋
 
 let deadGroups=findDeadGroups();
@@ -1104,6 +1206,9 @@ for(let group of deadGroups){
     removeGroup(group);
 
 }
+
+    // 2026-12-26：死棋被清掉后同步重绘棋盘，避免界面还显示已经被提走的棋子（旧代码只改了 boardData 没有重绘）。
+    drawBoard();
 
     let score=calculateScore();
 
@@ -1165,11 +1270,16 @@ for(let group of deadGroups){
  * 重开一局：清空棋盘与对局状态、设定玩家颜色、按需安排 AI 先手。
  * @param 无；@returns 无。
  * 副作用：boardData 全置 0，turn="black"，清零 passCount/gameOver/confirmScore/koPosition 与备份/历史数组，drawBoard() 重绘；
- * 非双人模式下按 aiFirst 设 playerColor（AI先手→玩家执白 "#FBF9FE"；否则玩家执黑 "#1E1929"），双人模式 playerColor=null 不设限；
- * 写 #status="等待开始"、刷新 #stats；若 aiFirst 且非双人，500ms 后按模式调 simpleAI() 或 askKataGo()
- * （最强AI 无 Worker 时先 loadKataGo() 再等 1500ms）。不清本地战绩；已存在的 kataWorker 复用；没有取消之前排队的定时器（既有实现）。
+ * 非双人模式下按 aiFirst 设 playerColor（AI先手→玩家执白 "white"；否则玩家执黑 "black"），双人模式 playerColor=null 不设限；
+ * 按模式写 #status 清晰提示（双人回合 / 轮到玩家 / KataGo 加载中·就绪·不可用）、刷新 #stats；
+ * 若 aiFirst 且非双人，调用 scheduleAIMove(500) 按模式安排 simpleAI() 或 askKataGo()。
+ * 2026-12-26 修复：开头 cancelPendingAI() 取消旧定时器并使旧 Worker 回包失效（旧代码不取消，重开后旧回调仍会落子/覆盖状态）；
+ *   不清本地战绩；已存在的 kataWorker 复用，加载失败的引擎由普通AI兜底。
  */
 function restartGame(){
+
+    // 2026-12-26 新增：先取消上一局还在排队的 AI 动作（例如“思考中”时点重开/换模式），防止旧回调落进新棋局。
+    cancelPendingAI();
 
     for(let i=0;i<19;i++){
 
@@ -1203,19 +1313,24 @@ function restartGame(){
     drawBoard();
 
 
-    // ---- 新增：设置玩家颜色 ----
+    // 2026-12-26 修复：playerColor 用与 turn 一致的 "black"/"white"（旧值是 CSS 颜色，导致 AI 模式点不动）。
     if (mode !== "双人模式") {
-        if (aiFirst) {
-            playerColor = "#FBF9FE";  // AI先手黑，玩家白
-        } else {
-            playerColor = "#1E1929";  // 玩家先手黑
-        }
+        playerColor = aiFirst ? "white" : "black";  // AI先手（AI执黑）→ 玩家执白；否则玩家执黑
     } else {
         playerColor = null; // 双人模式不限
     }
 
-    document.getElementById("status").innerHTML=
-    "等待开始";
+    // 2026-12-26：不再统一写模糊的“等待开始”，按模式给出玩家能照做的提示（#status 只是提示，不参与落子判断）。
+    const statusEl = document.getElementById("status");
+    if (mode === "双人模式") {
+        statusEl.innerHTML = "当前模式：双人模式，黑棋回合";
+    } else if (mode === "普通AI") {
+        statusEl.innerHTML = aiFirst ? "🤖 普通AI执黑先行，你执白" : "轮到你落子（执黑）";
+    } else if (mode === "最强AI") {
+        statusEl.innerHTML = kataGoFailed
+            ? "⚠️ KataGo不可用，将由普通AI应手"
+            : (kataGoReady ? "🔥 KataGo就绪，轮到你落子" : "🔥 KataGo加载中，请稍候…");
+    }
 
 
     updateStatsDisplay();
@@ -1225,45 +1340,9 @@ function restartGame(){
 
     if(aiFirst && mode!="双人模式"){
 
-        document.getElementById("status").innerHTML =
-        "🤖 AI先手思考中...";
-
-
-/* 延时回调（AI 先手）：500ms 后按当前模式安排第一手：普通AI 直接 simpleAI()；最强AI 若已有 Worker 就 askKataGo()，
- * 否则先 loadKataGo() 再嵌套等 1500ms 发请求（只靠固定延时，不等初始化回执）。 */
-        setTimeout(()=>{
-
-            if(mode=="普通AI"){
-
-                simpleAI();
-
-            }
-
-
-            if(mode=="最强AI"){
-
-                if(kataWorker){
-
-                    askKataGo();
-
-                }
-
-                else{
-
-                    loadKataGo();
-
-/* 嵌套延时回调：1500ms 后 askKataGo()，给刚创建的 Worker 留出加载/初始化时间；若此时 kataWorker 仍为 null，会在 askKataGo 内提示未加载。 */
-                    setTimeout(()=>{
-
-                        askKataGo();
-
-                    },1500);
-
-                }
-
-            }
-
-        },500);
+        // 2026-12-26：不再自己写一套 500ms + 1500ms 固定延时，统一交给 scheduleAIMove()。
+        // 它在 500ms 后按模式调用 simpleAI() 或 askKataGo()；KataGo 未就绪/失败/超时会用普通AI兜底并提示。
+        scheduleAIMove(500);
 
     }
 
@@ -2030,8 +2109,11 @@ if(eyes<2){
 /**
  * “普通AI”策略（为当前 turn 的颜色落子）：列出所有空点，按到中心 (9,9) 的曼哈顿距离 |x-9|+|y-9| 升序排列，
  * 在最近的 min(10, 空点数) 个点里随机选一个落子。
- * @param 无；@returns 无（没有空位时直接 return）。副作用：调用 playMove() 真正落子，并画盘、切回合、写 #status。
- * 注意：不检查当前 turn 是否轮到 AI（它能替当前颜色下，包括 AI 先手时的黑棋），也不预先检查自杀；合法性由 playMove 处理。
+ * @param 无；@returns {boolean} true=真的落子成功并切换回合；false=没有空位或所有候选都无法落子。
+ * 副作用：调用 playMove() 真正落子，并画盘、切回合、写 #status。
+ * 注意：不检查当前 turn 是否轮到 AI（它替当前颜色下，包括 AI 先手时的黑棋）；合法性由 playMove 处理。
+ * 2026-12-26 修复：随机选中的点若正好是打劫禁着点/自杀点，旧实现会 playMove 失败后直接结束，回合停在 AI 颜色，玩家也点不了。
+ *   现在失败会继续尝试其它空点（仍保留中心 10 点优先的随机首发），直到真正落下一子，避免棋局卡死；最强AI 兜底也复用它。
  */
 function simpleAI(){
 
@@ -2053,7 +2135,7 @@ function simpleAI(){
     }
 
 
-    if(empty.length==0) return;
+    if(empty.length==0) return false;
 
 
     // 靠近中心
@@ -2069,14 +2151,18 @@ function simpleAI(){
     });
 
 
-    let move=empty[
-        Math.floor(
-            Math.random()*Math.min(10,empty.length)
-        )
-    ];
+    let first=Math.floor(
+        Math.random()*Math.min(10,empty.length)
+    );
 
-
-    playMove(move[0],move[1]);
+    // 2026-12-26：先试随机选中的中心点；若它是禁着点，再依次试其它空点，保证 AI 能真正落一手。
+    let candidates=[empty[first]].concat(empty.filter((p,i)=>i!==first));
+    for(let move of candidates){
+        let before=copyBoard();
+        playMove(move[0],move[1]);
+        if(!sameBoard(before,boardData)) return true;   // 落子成功（可能含提子/换手）
+    }
+    return false; // 全盘无处可下（几乎下满/全是禁着点）
 
 }
 
@@ -2092,7 +2178,9 @@ function simpleAI(){
  * 对方被提后，检查己方整串是否有气（对方空出来的点可能成为己方的新气，所以必须先提对方再检己方）；
  * 若己方整串无气（自杀）→ boardData = backup 恢复快照、drawBoard()、提示「❌ 无气，不能落子」并 return（不换手、不记历史）。
  * 合法时：turn 在 "black"/"white" 间切换并写 #status 回合提示；boardHistory.push(copyBoard())；moveHistory.push({x,y,color})。
- * 局限：劫点由 removeGroup 在单颗提子时记录，但合法落子后不会清空旧 koPosition（可能长期禁止该点）；没有全局同形/多劫判断（既有简化）。
+ * 2026-12-26 修复：旧 koPosition 只在紧接着的下一手有效——本函数在落子前先清空旧劫点；本手提子时 removeGroup 会写入新劫点；
+ *   若最终判为自杀回滚，则把 koPosition 恢复成 previousKo。旧代码从不清空，导致找劫材后仍被永久禁止回提。
+ * 局限：仍没有全局同形/多劫判断（既有简化）。
  */
 function playMove(x, y) {
 
@@ -2108,6 +2196,11 @@ function playMove(x, y) {
 
     // 备份棋盘
     let backup = copyBoard();
+    let previousKo = koPosition;   // 新增：备份旧劫点，万一本手是自杀要恢复原状
+    // 2026-12-26 修复（打劫点长期不失效）：旧 koPosition 只在紧接着的下一手有效，先清空它。
+    // 本手若提子，removeGroup 会写入新的劫点；本手若提子后自己无气而回滚，就恢复 previousKo。
+    // 这样“找劫材（别处落子）后”就能回到原处回提，不再被永久禁止。
+    koPosition = null;
     let color = turn === "black" ? 1 : 2;
 
     // 落子
@@ -2152,6 +2245,7 @@ function playMove(x, y) {
     // 如果自己无气，非法落子，恢复棋盘并返回（不切换回合）
     if (!selfHasLiberty) {
         boardData = backup;
+        koPosition = previousKo;   // 新增：自杀回滚时恢复原劫点，不能把上一手留下的禁着点也弄丢
         drawBoard();
         document.getElementById("status").innerHTML = "❌ 无气，不能落子";
         return;
@@ -2179,7 +2273,8 @@ function playMove(x, y) {
 
 /** 把一整串棋子从 boardData 移除（每颗置 0）。@param {number[][]} group 坐标数组；@returns 无。
  * 副作用：改 boardData；若该串恰好只有 1 颗，把该点 [行,列] 记到 koPosition 当作下一手禁着点（简易打劫）。
- * 不是单颗提子时不会清除旧的 koPosition；本函数不负责绘制（drawBoard 由调用方决定）。 */
+ * 不是单颗提子时不会清除旧的 koPosition（旧劫点的清理/回滚由 playMove 开头和自杀分支统一负责）；
+ * 本函数不负责绘制（drawBoard 由调用方决定）。 */
 function removeGroup(group) {
     for (let stone of group) {
         let x = stone[0];
@@ -2240,9 +2335,9 @@ startGame('双人模式');
 
 </script>
 
-<!-- 区块：KataGo 占位桥接脚本 —— games/go/katago-ai.js（站长自研桩）在页面末尾加载；它声明的全局 loadKataGo() 与本页内联脚本同名，
-     后加载者覆盖前者：目前点「最强AI」调用的是 katago-ai.js 的占位版本，KataGo Worker 不会真正创建（既有实现，只记录不改）。 -->
-<script src="katago-ai.js"></script>
+<!-- 区块：KataGo 旧占位桥接脚本 —— games/go/katago-ai.js（站长自研桩）仍在页面末尾加载，但它声明的全局 loadKataGo() 已不再被页面调用：
+     2026-12-26 起内联真加载函数改名为 loadKataGoWorker()，避免被这份同名占位桩覆盖；页面内所有加载/请求都走 loadKataGoWorker/askKataGo。 -->
+<script src="katago-ai.js?v=2"></script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
 <script src="/site-shell.js?v=17" defer></script>

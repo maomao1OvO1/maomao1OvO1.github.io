@@ -252,6 +252,9 @@ const startBoard=[
 // animating：是否处于动画播放中；animFrom/animTo：动画起止格
 // animPiece：移动中的棋子；animStartTime：动画开始时刻；animCaptured：被吃的棋子
 let animating=false, animFrom=null, animTo=null, animPiece=null, animStartTime=0, animCaptured=null;
+// AI 回合调度句柄/代次：所有延时与 Stockfish 异步应答都要核对代次，重开或切模式时旧任务立即作废。
+// 旧代码只 setTimeout 不保存句柄，重开后过期 AI 会替人类走子；Stockfish 思考约 8 秒期间真人还能点走 AI 的棋子。
+let aiTimer=null, aiTurnId=0;
 // 动画时长（毫秒）：棋子从起点平滑滑到终点的时间
 // 200ms 与 CSS .anim-piece 的 left/top transition 0.2s 配对；它同时是 draw() 计算线性插值 progress 的总时长，改动画时长需两边一起核对。
 const ANIM_DURATION=200;
@@ -284,9 +287,9 @@ function saveStats(s){localStorage.setItem(STATS_KEY,JSON.stringify(s));}
  * 记录一局胜者的胜场，并把一个累计值上报到排行榜。
  * @param {"white"|"black"} w 胜方颜色；若统计中存在当前 mode，对应 whiteWins 或 blackWins 加一后 saveStats 保存；其他字符串或未知 mode 只跳过本地计数，仍会走到上报。
  * @returns {undefined} 无返回值。副作用：写 localStorage、调用 reportScore("chess", wins)。
- * 上报口径：wins 遍历统计的所有模式，只累加各模式的 whiteWins（不含 blackWins），所以黑方获胜虽会写入 blackWins 却不会增加这里上报的数值；变量名与“总胜场”展示口径并不一致，是原有逻辑，这里仅说明，不改上报算法。
+   * 上报口径（已修正）：wins 遍历统计的所有模式，累加 whiteWins 与 blackWins，与 #stats 的“总胜场”口径一致。旧实现只加 whiteWins，黑方胜局只进本地黑胜栏却不计入上报分数；现在两种颜色的胜局都计入。
  */
-function recordWin(w){let s=loadStats();if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;saveStats(s);}let wins=0;for(let m in s){wins+=(s[m].whiteWins||0);}reportScore("chess",wins);}
+function recordWin(w){let s=loadStats();if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;saveStats(s);}let wins=0;for(let m in s){wins+=((s[m].whiteWins||0)+(s[m].blackWins||0));}reportScore("chess",wins);}
 // 刷新统计面板显示：展示当前模式的胜负情况与总胜场
 /**
  * 刷新 #stats，显示当前模式的双方胜场与合计。
@@ -319,18 +322,38 @@ function copyBoard(){return board.map(r=>[...r]);}
 /**
  * 切换对局模式并更新提示与统计显示。
  * @param {"player"|"normal"|"stockfish"} m 模式字符串；player 走 else，未知值也走 else 并按双人模式提示。
- * @returns {undefined} 无返回值。副作用：覆盖全局 mode；写 #info 为对应模式提示；当 m==="stockfish" 时调用 initStockfish() 新建 Worker，并强制 aiFirst=false（不改“AI先手”按钮文案）；最后 updateStatsDisplay()。不立即重开棋局、不立即调度 AI，也不会终止此前已存在的 Worker 或取消旧定时器。
+ * @returns {undefined} 无返回值。副作用：先取消旧 AI 定时任务/旧引擎计算，再覆盖全局 mode、写 #info；当 m==="stockfish" 时重建 Worker 并强制 aiFirst=false，同时把“AI先手”按钮文案同步为关闭；最后刷新统计。若切换后当前恰是 AI 的回合，则立即按新模式安排 AI 走子，不再让旧模式回调抢走这一手。
  */
-function setMode(m){mode=m;if(m=="normal")document.getElementById("info").innerHTML="普通AI模式";else if(m=="stockfish"){document.getElementById("info").innerHTML="Stockfish AI模式";initStockfish();aiFirst=false;}else{document.getElementById("info").innerHTML="双人模式";}updateStatsDisplay();}
+function setMode(m){
+    // 切模式先撤销旧 AI 的待执行定时器/异步引擎应答；否则普通 AI 的旧回调会落到刚选的职业/Stockfish 新局里。
+    cancelAITimer();
+    mode=m;
+    if(m=="normal") document.getElementById("info").innerHTML="普通AI模式";
+    else if(m=="stockfish"){
+        document.getElementById("info").innerHTML="Stockfish AI模式";
+        initStockfish();
+        aiFirst=false;
+        // 旧实现只改全局值不改按钮，用户会看到“AI先手：开启”却实际关闭；这里只同步可见文案。
+        let aiFirstBtn=document.querySelector('button[onclick="toggleAIFirst(this)"]');
+        if(aiFirstBtn) aiFirstBtn.innerHTML="AI先手：关闭";
+    } else document.getElementById("info").innerHTML="双人模式";
+    updateStatsDisplay();
+    if(isAITurn()){
+        if(mode==="normal") document.getElementById("info").innerHTML="🤖 普通AI思考中...";
+        scheduleAIMove(500);
+    }
+}
 // initStockfish()：创建 Stockfish Worker，先发 UCI 指令建立引擎通信；onerror 记录加载/运行错误
 /**
  * 创建并启动本地 Stockfish 引擎的 Web Worker，建立 UCI 通道。
+ * 修复：该上游单线程构建默认拿脚本名把 .js 换成 .wasm（寻找不存在的 stockfish-18-lite-single.wasm）；
+ * 目录实际只提供 stockfish.wasm（大小与该构建一致）。脚本末尾支持以 #wasm 文件名指定镜像，因此传 #stockfish.wasm。
  * 无参数。@returns {undefined} 无返回值。副作用：new Worker("stockfish/stockfish-18-lite-single.js") 赋给全局 stockfish（会覆盖旧实例但未 terminate() 旧线程），启动路径是本地第三方引擎文件；向 Worker postMessage("uci") 请求识别与初始化，再用 postMessage 发送局面/搜索命令。
  * 本行内的匿名回调一：stockfish.onerror=function(e){...}，发生资源加载或运行错误时把 e.message 写 console.log。
  * 本行内的匿名回调二：stockfish.onmessage=function(e){...}，默认把引擎返回的文本消息 e.data 原样打印；之后 stockfishMove() 会临时替换 onmessage 来解析 bestmove。
  * UCI 引擎输出不是棋局状态，本函数不改变 board、turn 或 UI。
  */
-function initStockfish(){stockfish=new Worker("stockfish/stockfish-18-lite-single.js");stockfish.onerror=function(e){console.log("Stockfish错误:",e.message);};stockfish.postMessage("uci");stockfish.onmessage=function(e){console.log("Stockfish:",e.data);};}
+function initStockfish(){stockfish=new Worker("stockfish/stockfish-18-lite-single.js#stockfish.wasm");stockfish.onerror=function(e){console.log("Stockfish错误:",e.message);};stockfish.postMessage("uci");stockfish.onmessage=function(e){console.log("Stockfish:",e.data);};}
 // toggleAIFirst(btn)：切换“AI 是否执白先手”并重开一局
 /**
  * 切换 AI 是否执白先手，并立即重开。
@@ -339,15 +362,50 @@ function initStockfish(){stockfish=new Worker("stockfish/stockfish-18-lite-singl
  */
 function toggleAIFirst(btn){aiFirst=!aiFirst;btn.innerHTML=aiFirst?"AI先手：开启":"AI先手：关闭";restart();}
 
+/**
+ * 判断当前是否确实轮到电脑：只看模式、先手设置和当前回合；双人模式或已结束永远不是 AI 回合。
+ * 真人和 AI 共用 turn/board，所以还必须靠这个统一判断来封住“AI 思考时玩家替它点”的入口。
+ */
+function isAITurn(){return !gameEnd && mode!=="player" && ((aiFirst&&turn==="white")||(!aiFirst&&turn==="black"));}
+
+/**
+ * 撤销尚未执行的 AI 定时器并使上一代 AI 应答作废。若 Stockfish 正在后台算旧局面，就终止旧 Worker 并清空引用，
+ * 下一次需要引擎时由 scheduleAIMove()/setMode() 重建，避免旧局面 bestmove 在重开或切模式后落到新棋局。
+ */
+function cancelAITimer(){
+    if(aiTimer!==null){clearTimeout(aiTimer);aiTimer=null;}
+    aiTurnId++; // 代次+1：已经排进事件队列的旧回调或旧 Worker 消息看到代次不同就不再改棋盘
+    if(stockfish){stockfish.onmessage=null;stockfish.terminate();stockfish=null;}
+}
+
+/**
+ * 统一安排 AI 走子（普通/Stockfish 都在 500ms 后启动，与原延时一致）。
+ * 固定本次模式、回合与代次；触发时任一不符就退出。普通随机 AI 与 Stockfish 的异步应答都只服务自己的回合。
+ * @param {number} delay 毫秒等待，给落子动画后的画面留出反馈时间。
+ */
+function scheduleAIMove(delay){
+    if(aiTimer!==null){clearTimeout(aiTimer);aiTimer=null;}
+    if(!isAITurn()) return;
+    let scheduledMode=mode, scheduledTurn=turn, scheduledId=aiTurnId;
+    if(scheduledMode==="stockfish" && !stockfish) initStockfish();
+    aiTimer=setTimeout(function(){
+        aiTimer=null;
+        if(scheduledId!==aiTurnId || gameEnd || mode!==scheduledMode || turn!==scheduledTurn || !isAITurn()) return;
+        if(scheduledMode==="normal") aiMove();
+        else if(scheduledMode==="stockfish") stockfishMove();
+    },delay);
+}
+
 // ===== 核心 =====
 // restart()：重置棋盘与全部对局状态，重新开局；若开启 AI 先手且不是双人模式，
 //            则让 AI 白方延迟 500ms 走出第一步
 /**
  * 重置全部对局状态并开始新一局（必要时安排 AI 先手首步）。
  * 无参数。@returns {undefined} 无返回值。副作用：board 用 JSON.parse(JSON.stringify(startBoard)) 深拷贝回初始阵容；turn="white"、selected=null、gameEnd=false；moved 六个王/车标志全复位；positionHistory 清空、halfMoveClock=0、moveCount=0；lastFrom/lastTo/inCheckKingPos 清空；animating/animFrom/animTo/animPiece/animCaptured 复位；#info 写“白方回合”；draw() 重绘；updateStatsDisplay() 刷新统计。
- * 若 aiFirst 且 mode!=="player"：把 #info 改为 AI 先手思考中、turn="white"，normal 用 setTimeout(aiMove, 500)，stockfish 用 setTimeout(stockfishMove, 500)；500ms 延迟给画面与上一步反馈留出间隔，避免同步阻塞渲染。定时句柄不保存也不能在此取消，快速切模式/重开可能留下旧任务（原有行为）。
+ * 修复：先 cancelAITimer() 清除上一局待执行定时器/旧 Stockfish 应答与旧 Worker，再重置棋盘。若 aiFirst 且 mode!=="player"，把 #info 改为 AI 先手思考中并由 scheduleAIMove(500) 统一调度；旧 AI 不会在新局替人类落子。
  */
 function restart(){
+cancelAITimer(); // 重开时旧 AI 的 500ms 定时任务、旧 Stockfish 计算都必须作废，后续只按本局新状态安排
 board=JSON.parse(JSON.stringify(startBoard));turn="white";selected=null;gameEnd=false;
 moved={whiteKing:false,blackKing:false,whiteLeftRook:false,whiteRightRook:false,blackLeftRook:false,blackRightRook:false};
 positionHistory=[];halfMoveClock=0;moveCount=0;lastFrom=null;lastTo=null;inCheckKingPos=null;
@@ -357,11 +415,7 @@ draw();
 if(aiFirst && mode!="player"){
     document.getElementById("info").innerHTML="🤖 AI先手思考中...";
     turn = "white";
-    if(mode=="normal"){
-        setTimeout(aiMove,500);
-    } else if(mode=="stockfish"){
-        setTimeout(stockfishMove,500);
-    }
+    scheduleAIMove(500);
 }
 updateStatsDisplay();
 }
@@ -400,13 +454,26 @@ if(progress<1){requestAnimationFrame(draw);}else{finishMove();}
  * 无参数。@returns {undefined} 无返回值；判和分支会提前 return。
  * 副作用与流程：取全局 animFrom/animTo/animPiece/animCaptured；把 animPiece 写到终点、起点清空；白兵到行 0 或黑兵到行 7 时用 prompt("兵升变 Q后 R车 B象 N马") 询问，映射表把 Q/R/B/N 换成对应颜色的后/车/象/马，取消或非法输入回退 Q；写 lastMove={piece,from,to,doublePawn}，doublePawn 仅当兵从初始行两步到目标行（白 6→4、黑 1→3）；若 captured!=="" 或棋子是兵则 halfMoveClock=0，否则自增；把去尾的 FEN 局面签名 push 到 positionHistory。
  * 换手后按顺序判和：当前签名在 positionHistory 中出现至少 3 次（三次重复局面）→ alert 和棋；halfMoveClock>=100（50 回合双方各走一步而无吃子/兵动）→ alert 和棋；isInsufficientMaterial() → alert 和棋。三种情况都置 gameEnd=true、animating=false、draw() 并 return。
- * 否则若 check()：用 findKing(turn) 标 inCheckKingPos；若 noLegalMove(turn) 为真则 alert 将死、recordWin(胜方)、updateStatsDisplay()、gameEnd=true；否则仅 alert 将军。未将军时清空 inCheckKingPos，且此函数不会在“未被将军但无合法着法”时另行判逼和（原有实现）。
- * 然后恢复 animating=false 并清空 animFrom/animTo/animPiece/animCaptured，写 #info 当前回合；若 !gameEnd 且 mode!=="player"，按 aiFirst&&turn==="white" 或 !aiFirst&&turn==="black" 判断轮到 AI：normal 写“🤖 普通AI思考中...”并 setTimeout(aiMove,500)，stockfish 直接 setTimeout(stockfishMove,500)，500ms 是把落子结果先交给浏览器绘制的延迟，句柄不保存；最后 draw()。
- * 已知现状（只说明、不修）：吃过路兵在 pawnMove() 生成目标后，此提交段只按起终点搬子，并未移除侧翼被吃兵；实际对局中那个兵可能早在 isLegalMove()→simulateMove() 的模拟阶段被清掉且未还原（详见 simulateMove 注释）。胜负/和棋由上方分支处理。
+ * 然后恢复 animating=false 并清空 animFrom/animTo/animPiece/animCaptured，写 #info 当前回合；若轮到 AI，普通模式写“🤖 普通AI思考中...”，并由 scheduleAIMove(500) 统一延时调度（保存句柄、锁定模式/回合/代次）；最后 draw()。
+ * 修复记录：过路兵实际提交时清除侧翼被吃兵，且 moved.* 在合法提交后更新；未受将的 noLegalMove 判逼和并置 gameEnd。胜负/和棋由上方分支处理。
  */
 function finishMove(){
 let from=animFrom,to=animTo,piece=animPiece,captured=animCaptured;
 board[to[0]][to[1]]=piece;board[from[0]][from[1]]="";
+// 吃过路兵实际提交：被吃的不是终点上的子，而是起点同行、终点同列的侧翼兵。[to] 此时仍是空格，清掉那枚真兵。
+// 旧代码只搬走自己的兵，虽被 simulateMove 提前误删看似“能走”，修复提示恢复后若这里不清就会多留一枚黑/白兵。
+if(captured===""&&from[1]!==to[1]){
+    if(piece=="♙"&&from[0]===3&&to[0]===2) board[from[0]][to[1]]="";
+    if(piece=="♟"&&from[0]===4&&to[0]===5) board[from[0]][to[1]]="";
+}
+// 易位权随“真正提交”的走子/吃子更新：王或原位车一旦离开原位，本方对应侧终身失去易位权；原位车被吃也一样。
+// 旧代码只在易位路径里标记，普通走车/走王后 moved.* 仍为 false（FEN 也保留虚假的易位权）；还曾在合法性检查前误记吃子权，现只在这里提交。
+if(piece=="♔") moved.whiteKing=true;
+if(piece=="♚") moved.blackKing=true;
+if(piece=="♖"){if(from[0]===7&&from[1]===0)moved.whiteLeftRook=true;if(from[0]===7&&from[1]===7)moved.whiteRightRook=true;}
+if(piece=="♜"){if(from[0]===0&&from[1]===0)moved.blackLeftRook=true;if(from[0]===0&&from[1]===7)moved.blackRightRook=true;}
+if(captured=="♖"){if(to[0]===7&&to[1]===0)moved.whiteLeftRook=true;if(to[0]===7&&to[1]===7)moved.whiteRightRook=true;}
+if(captured=="♜"){if(to[0]===0&&to[1]===0)moved.blackLeftRook=true;if(to[0]===0&&to[1]===7)moved.blackRightRook=true;}
 if((piece=="♙"&&to[0]==0)||(piece=="♟"&&to[0]==7)){let c=prompt("兵升变 Q后 R车 B象 N马");let m={"♙":{R:"♖",B:"♗",N:"♘",Q:"♕"},"♟":{R:"♜",B:"♝",N:"♞",Q:"♛"}};board[to[0]][to[1]]=m[piece][c]||m[piece].Q;}
 lastMove={piece:piece,from:from,to:to,doublePawn:((piece=="♙"&&from[0]==6&&to[0]==4)||(piece=="♟"&&from[0]==1&&to[0]==3))};
 if(captured!==""||piece=="♙"||piece=="♟")halfMoveClock=0;else halfMoveClock++;
@@ -418,19 +485,23 @@ if(rep>=3){alert("♻️ 三次重复局面，和棋！");gameEnd=true;animating
 if(halfMoveClock>=100){alert("♻️ 五十步无吃子/兵移动，和棋！");gameEnd=true;animating=false;draw();return;}
 if(isInsufficientMaterial()){alert("♻️ 子力不足，无法将死，和棋！");gameEnd=true;animating=false;draw();return;}
 // 将军
-if(check()){let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){if(turn=="white"){alert("♟ 黑棋胜利！\n白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("♙ 白棋胜利！\n黑方被将死！");recordWin("white");updateStatsDisplay();}gameEnd=true;}else{alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");}}else{inCheckKingPos=null;}
+if(check()){let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){if(turn=="white"){alert("♟ 黑棋胜利！\n白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("♙ 白棋胜利！\n黑方被将死！");recordWin("white");updateStatsDisplay();}gameEnd=true;}else{alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");}}else{
+    inCheckKingPos=null;
+    // 逼和（stalemate）：当前方并未被将军，却已没有任何合法着法，应和棋并停止。旧代码只在 check() 分支查无子可动，
+    // 未受将的无路可走会被漏掉，轮到该方仍能选王/棋子或由 AI 空转；这里与将死分支并列，不改将死和正常将军判定。
+    if(noLegalMove(turn)){
+        alert("🤝 逼和！未被将军但无子可动，双方和棋。");
+        gameEnd=true;
+    }
+}
 animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;
 document.getElementById("info").innerHTML=(turn=="white")?"白方回合":"黑方回合";
 // ===== 检查是否轮到AI =====
 if(!gameEnd && mode!="player"){
-    if(aiFirst && turn=="white"){
-        // AI执白
-        if(mode=="normal"){ document.getElementById("info").innerHTML="🤖 普通AI思考中..."; setTimeout(aiMove,500); }
-        else if(mode=="stockfish"){ setTimeout(stockfishMove,500); }
-    } else if(!aiFirst && turn=="black"){
-        // AI执黑
-        if(mode=="normal"){ document.getElementById("info").innerHTML="🤖 普通AI思考中..."; setTimeout(aiMove,500); }
-        else if(mode=="stockfish"){ setTimeout(stockfishMove,500); }
+    // 统一交给 scheduleAIMove()：它判断 AI 是否轮到，并登记模式/回合/代次，过期定时器不能替另一方走子。
+    if(isAITurn()){
+        if(mode==="normal") document.getElementById("info").innerHTML="🤖 普通AI思考中...";
+        scheduleAIMove(500);
     }
 }
 draw();
@@ -438,9 +509,9 @@ draw();
 /**
  * 处理棋盘格点击：第一次选己方棋子，第二次尝试走到目标格。
  * @param {number} x 被点击格的行索引 0~7（0 为黑方底线）；@param {number} y 列索引 0~7（0 为 a 列）。
- * @returns {undefined} 无返回值。副作用：若 gameEnd 或 animating 直接返回；selected==null 时仅当该格非空且 color(p)==turn 才把 selected=[x,y] 并 draw() 显示提示；selected 已有值时调用 tryMove(旧起点坐标,x,y)，无论成功与否随后都 selected=null 并 draw()（非法目标会取消选择，合法普通走法启动动画）。
+ * @returns {undefined} 无返回值。副作用：若 gameEnd、animating 或当前是 AI 回合（isAITurn()，含等待定时器与 Stockfish 思考）直接返回，真人不能替 AI 选子/走子；selected==null 时仅当该格非空且 color(p)==turn 才把 selected=[x,y] 并 draw() 显示提示；selected 已有值时调用 tryMove(旧起点坐标,x,y)，无论成功与否随后都 selected=null 并 draw()（非法目标会取消选择，合法普通走法启动动画）。
  */
-function clickCell(x,y){if(gameEnd||animating)return;if(selected==null){let p=board[x][y];if(p!=""&&color(p)==turn){selected=[x,y];draw();}}else{tryMove(selected[0],selected[1],x,y);selected=null;draw();}}
+function clickCell(x,y){if(gameEnd||animating||isAITurn())return;if(selected==null){let p=board[x][y];if(p!=""&&color(p)==turn){selected=[x,y];draw();}}else{tryMove(selected[0],selected[1],x,y);selected=null;draw();}}
 
 // ===== tryMove：优先处理王车易位 =====
 /**
@@ -448,7 +519,7 @@ function clickCell(x,y){if(gameEnd||animating)return;if(selected==null){let p=bo
  * @param {number} x1 起点行 0~7；@param {number} y1 起点列 0~7；@param {number} x2 目标行 0~7；@param {number} y2 目标列 0~7。
  * @returns {undefined} 无返回值（成功与失败都不靠返回值表达）；副作用直接落在全局状态和界面上。
  * 开头：gameEnd 或 animating 直接返回；起点棋子为空直接返回。若为白王 ♔/黑王 ♚ 且 isCastlingMove(x1,y1,x2,y2,piece) 为真：y2=6 是王翼，车从列 7→5；y2=2 是后翼，车从列 0→3，其它目标直接 return。立即在 board 同一行把王从列 4 移到 y2、把车移到 5/3 并清空原格；设置本方 moved 的王与左右两车标志；lastFrom=[x1,4]、lastTo=[x2,y2]、lastMove={piece,from,to,doublePawn:false}；halfMoveClock 自增；换手；算 FEN push 进 positionHistory；随后与 finishMove 类似做 check/noLegalMove 的将军或将死结算（将死时 recordWin/updateStatsDisplay/gameEnd=true），写 #info；再按模式与 aiFirst/turn 安排对应 AI 500ms 后走；draw() 后 return。易位在本函数直接落子，不走 200ms 动画也不进 finishMove。
- * 普通走子：在合法性检查之前，若目标格恰是原位的白车 ♖（行 7、列 0/7）或黑车 ♜（行 0、列 0/7），先置对应 moved.whiteLeft/RightRook 或 blackLeft/RightRook=true。这段较早标记且不随后续非法返回回滚；反过来，普通走子在 tryMove()/finishMove() 中也没有在“王或车从初始格出发”时设置 moved 标志（王的 moved.*King 只有易位路径会设 true，车的 moved.*Rook 只有易位或目标格是原位车时才设 true），所以王/车移走再回到原位可能仍被当成未动——均为原有实现，仅记录、不修。然后 !isLegalMove(...) 直接 return；合法则把 animating=true、animFrom=[x1,y1]、animTo=[x2,y2]、animPiece=piece、animCaptured=board[x2][y2]、animStartTime=Date.now()，设 lastFrom/lastTo，再 draw()；board 真正变化延迟到动画末 finishMove()。
+ * 普通走子：先 !isLegalMove(...) 校验（不提前改 moved 易位权）；合法则把 animating=true、animFrom=[x1,y1]、animTo=[x2,y2]、animPiece=piece、animCaptured=board[x2][y2]、animStartTime=Date.now()，设 lastFrom/lastTo，再 draw()；board 真正变化延迟到动画末 finishMove()，由它统一提交 moved.*（走王/原位车、原位车被吃）、过路兵清除与胜负/逼和。
  */
 function tryMove(x1,y1,x2,y2){
 if(gameEnd||animating)return;
@@ -496,16 +567,18 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
         }else{
             alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");
         }
-    }else{inCheckKingPos=null;}
+    }else{
+        inCheckKingPos=null;
+        // 易位也可能把对方逼到“未受将却无合法着法”；与 finishMove() 同样按逼和结束，防止易位后仍可继续走。
+        if(noLegalMove(turn)){alert("🤝 逼和！未被将军但无子可动，双方和棋。");gameEnd=true;}
+    }
     document.getElementById("info").innerHTML=(turn=="white")?"白方回合":"黑方回合";
     // ===== 检查是否轮到AI =====
     if(!gameEnd && mode!="player"){
-        if(aiFirst && turn=="white"){
-            if(mode=="normal"){ document.getElementById("info").innerHTML="🤖 普通AI思考中..."; setTimeout(aiMove,500); }
-            else if(mode=="stockfish"){ setTimeout(stockfishMove,500); }
-        } else if(!aiFirst && turn=="black"){
-            if(mode=="normal"){ document.getElementById("info").innerHTML="🤖 普通AI思考中..."; setTimeout(aiMove,500); }
-            else if(mode=="stockfish"){ setTimeout(stockfishMove,500); }
+        // 易位同样使用统一 AI 调度，不能沿用原先无句柄的 setTimeout，否则重开后旧回调仍可能走子。
+        if(isAITurn()){
+            if(mode==="normal") document.getElementById("info").innerHTML="🤖 普通AI思考中...";
+            scheduleAIMove(500);
         }
     }
     draw();
@@ -513,9 +586,7 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
 }
 
 // 普通移动
-let target=board[x2][y2];
-if(target=="♖"){if(x2==7&&y2==0)moved.whiteLeftRook=true; if(x2==7&&y2==7)moved.whiteRightRook=true;}
-if(target=="♜"){if(x2==0&&y2==0)moved.blackLeftRook=true; if(x2==0&&y2==7)moved.blackRightRook=true;}
+// 被吃原位车的易位权改为在 finishMove() 合法提交后更新；这里不再提前改 moved，避免非法点击也永久取消易位权。
 if(!isLegalMove(x1,y1,x2,y2)) return;
 let captured=board[x2][y2];
 animating=true; animFrom=[x1,y1]; animTo=[x2,y2]; animPiece=piece; animCaptured=captured; animStartTime=Date.now();
@@ -663,15 +734,18 @@ function check(){let kp=findKing(turn);if(!kp)return true;return isAttacked(kp[0
  * @param {number} x1 起点行；@param {number} y1 起点列；@param {number} x2 目标行；@param {number} y2 目标列；均 0~7，调用方已确保走法在候选集内。
  * @returns {boolean} 试走后 check() 的结果：true 表示走后本方王被将军（该步不合法），isLegalMove 会拒绝；false 表示合法。
  * 副作用：先记 old=board[x2][y2] 与 piece=board[x1][y1]；若白兵从行 3 斜走到行 2（或黑兵从行 4 斜走到行 5）且目标为空，把 [x1][y2] 的过路兵位置清空；再临时把 piece 移到终点、起点清空，调 check()，随后恢复起点和终点。
- * 已知现状（仅解释、不修）：过路兵模拟清空的 [x1][y2] 没有保存也没在返回前还原，会遗留棋盘变化；本函数不模拟升变、也不模拟易位时的车移动。
+ * 过路兵修复：模拟时暂存并清空被吃的侧翼兵 [x1][y2]，返回前恢复。旧实现只清空不恢复，单是选中兵生成提示就会永久删掉对方的兵。本函数仍不模拟升变、也不模拟易位时的车移动。
  */
 function simulateMove(x1,y1,x2,y2){
 let old=board[x2][y2], piece=board[x1][y1];
+// 吃过路兵模拟会临时影响两格：终点和侧翼被吃兵格。两格都必须保存；旧代码漏存后者，提示计算后会残留删子。
+let sidePawn=board[x1][y2];
 if(piece=="♙"&&x1==3&&x2==2&&y1!=y2&&board[x2][y2]=="") board[x1][y2]="";
 if(piece=="♟"&&x1==4&&x2==5&&y1!=y2&&board[x2][y2]=="") board[x1][y2]="";
 board[x2][y2]=piece; board[x1][y1]="";
 let result=check();
 board[x1][y1]=piece; board[x2][y2]=old;
+board[x1][y2]=sidePawn; // 不论是否走到过路兵分支，都把模拟时动过的侧翼格恢复为原值
 return result;
 }
 /**
@@ -718,7 +792,8 @@ function boardToFEN(){let fen="";for(let x=0;x<8;x++){let empty=0;for(let y=0;y<
  * 副作用：先把 #info 写“🤖 普通AI思考中...”；锁定 currentTurn=turn，双重循环遍历每枚己方棋子，getMoves() 取得伪着法再用 isLegalMove() 过滤掉送王，收集 {from:[x,y],to:[目标行,目标列]} 到 moves；用 moves.filter(m=>board[m.to[0]][m.to[1]]!="") 的匿名箭头回调筛出目标格有棋子的吃子着法，有吃子则改为只在其中选（不区分价值、不识别吃过路兵）；最后用 Math.floor(Math.random()*moves.length) 等概率取一项（同分/位置无权重），调用 tryMove(from...,to...) 走正常动画与结算流程。
  */
 function aiMove(){
-    if(gameEnd) return;
+    // 普通 AI 只在确属自己的回合工作；旧定时器晚到、已切模式/重开时直接退出，避免用错 turn 为真人走子。
+    if(gameEnd || !isAITurn()) return;
     document.getElementById("info").innerHTML="🤖 普通AI思考中...";
     let moves=[];
     let currentTurn = turn;
@@ -738,17 +813,22 @@ function aiMove(){
 
 /**
  * 让本地 Stockfish 引擎为当前局面计算一步，并用返回的 bestmove 走棋。
- * 无参数。@returns {undefined} 无返回值；若全局 stockfish 为 null 则 alert("Stockfish未启动") 并返回。
+ * 无参数。@returns {undefined} 无返回值；只有当前确为 AI 的回合且引擎存在时才计算。回调锁定本次代次/回合，重开或切模式后旧 bestmove 不再生效。
  * 副作用：把 #info 写成“🤖 Stockfish AI思考中...”；用匿名函数重赋 stockfish.onmessage=function(e)：收到引擎文本消息 e.data，只处理 startsWith("bestmove") 的消息，取空白分隔的第二段作 UCI 坐标走法（如 e2e4）；fromFile=move[0]、fromRank=move[1]、toFile=move[2]、toRank=move[3]；用 charCodeAt(0)-97 把 a~h 字母转成列 y1/y2（0~7），用 8-Number(rank) 把第 1~8 横排转成行 x1/x2（8 在第 0 行），再调用 tryMove(x1,y1,x2,y2)。未校验 bestmove 为 (none)/0000 的情况，也不单独解析升变第五字符，是原有简化。
  * 然后 stockfish.postMessage("position fen "+boardToFEN()) 把当前局面发给引擎；再 postMessage("go movetime 8000") 请求在最多约 8000 毫秒（8 秒）思考预算内返回最佳走法。onmessage 每次调用都会被替换，思考期间不能并行请求另一手；引擎是异步的，此处不返回 Promise，也不直接改 board。
  */
 function stockfishMove(){
+    if(!isAITurn()) return;
     if(!stockfish){alert("Stockfish未启动");return;}
     document.getElementById("info").innerHTML="🤖 Stockfish AI思考中...";
+    // 异步引擎的应答可能晚于用户重开/切模式；锁定发起时的代次与回合，过期 bestmove 直接忽略，不能落到新棋局。
+    let requestId=aiTurnId, expectedTurn=turn;
     stockfish.onmessage=function(e){
         let msg=e.data;
         if(msg.startsWith("bestmove")){
+            if(requestId!==aiTurnId || !isAITurn() || turn!==expectedTurn) return;
             let move=msg.split(" ")[1];
+            if(!move || move==="(none)" || move==="0000"){document.getElementById("info").innerHTML="🤖 Stockfish 无可用走法";return;}
             let fromFile=move[0], fromRank=move[1];
             let toFile=move[2], toRank=move[3];
             let y1=fromFile.charCodeAt(0)-97, y2=toFile.charCodeAt(0)-97;

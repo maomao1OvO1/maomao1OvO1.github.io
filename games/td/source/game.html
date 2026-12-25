@@ -587,6 +587,11 @@ h1 {
   border:1px solid rgba(120,180,255,.35);
   background:rgba(26,40,70,.92);
   color:#dfe8f5;
+  /* 修面板横溢：.card 是 <button>，全站 /site-system.css 在游戏样式之后把按钮统一成 nowrap，
+     结果 390px 竖屏（以及桌面两列）的卡片说明不换行，被卡片右缘裁掉且出现横向滚动条。
+     这里只让塔卡恢复普通换行；长串数值/中文可任意断行，不改字号、卡片列数与点击逻辑。 */
+  white-space:normal;
+  overflow-wrap:anywhere;
 }
 #sel .card:active {
   background:rgba(60,110,190,.92);
@@ -625,6 +630,7 @@ h1 {
   font-size:10px;
   color:#7cf5c0;
   line-height:1.35;
+  overflow-wrap:anywhere;  /* 同上：效果说明在窄卡片内自动折行，不再被裁切 */
 }
 #sel .cu {
   font-size:10px;
@@ -792,6 +798,25 @@ h1 {
 /* 退款按钮按下时的亮金色反馈。 */
 #sel .refund:active {
   background:rgba(130,100,30,.95);
+}
+/* 区块：全站「← 返回主站」胶囊与塔防 HUD 重叠修复。
+   根因：单文件页面在内联样式之后加载全站 /site-system.css，其中的 .mm-back-home 是 fixed 左上角
+   宽胶囊（桌面约 103px，≤520px 显示短文案约 77px）。塔防 #top 又从最左侧开始排金币/波次，
+   实测 1280×900 与 390×844 下 document.elementFromPoint(金币位置) 都命中 mm-back-home，
+   金币和波次数字被导航按钮盖住，玩家看不到核心资源。这里不改全站样式，也不删返回入口：
+   在 #top 的 flex 第一行开头放一个与返回胶囊等宽的不可见占位（::before），让金币等从它右侧开始；
+   占位只参与第一行，换行后的技能栏仍用满整行宽度，不挤压手机按钮。桌面 100px 留白 + 8px gap，
+   窄屏 520px 以下短胶囊 77px + 90px 占位（含 8px 边距与 5px gap）；其余屏 113px 占位。 */
+#top::before {
+  content:'';
+  flex:0 0 112px;
+  height:44px;
+  pointer-events:none;
+}
+@media (max-width:520px) {
+  #top::before {
+    flex-basis:82px;
+  }
 }
 /* 区块：首页容器与背景层（#startOv 在 01 的 .ov 基础上改为垂直居中、可自身滚动且不留内边距；
    .home-bg 与下方 .home-aura 都是绝对定位装饰层，z-index 0/1 在内容之下、pointer-events:none 不挡按钮。
@@ -5213,9 +5238,9 @@ function addRing(x, y, color, rad, life){
  *      非链弹时 addBeam 从塔中心(cx/cy)到敌人。此阶段后主目标若已 hp<=0 也先不立即结算，等函数末尾。
  *
  * 二、减速与持续伤害（主目标，并可能范围扩散）：
- *   变量 def2 在本函数后部才 `var def2=elemAt(...)`；由于 var 提升，在这之前的读取（减速 slowT、毒 dot/dotT、
- *   范围 dotR）中 def2 都是 undefined，条件表达式回退到基础 def。也就是这些位置当前用原始塔数据（不减等级/专属
- *   强化成长）；修机制/改语句顺序前必须明确这一点并跑测试（本注释只记录现状，不改行为）。
+ *   def2 现在在函数开头由 elemAt(t.elem,t.lv) 取得（修复：原先声明在其后，var 提升使此前读取恒为 undefined）。
+ *   减速时长 slowT、减速范围 slowR、中毒范围 dotR 都从 def2 读取，含等级成长与 elemAt 负责的专属强化字段；
+ *   毒伤本体 dot 仍读原始 def 并显式乘等级成长，不与 def2.dot 重复计算。
  *   减速：resoSlowK=res.slowMul||1（超导/霜毒等减速慢化倍率）；ctrlK=sysCtrlMul(t.elem)；仅 def.slow 有基础减速值时，
  *       slowV=max(0.10, def.slow / resoSlowK / ctrlK / (1+tw.slowK) / (1+wxEff('iceSlow')))：多个更强减速来源作
  *       除数，越小越慢；下限 0.10 防止减速叠加到0/负数（最多减到原速10%）；无减速塔 slowV=1；
@@ -5224,20 +5249,20 @@ function addRing(x, y, color, rad, life){
  *       即：基础时长×冻结/超导1.8×控场体系×绝对零度等比例加成，加专属固定秒数，再乘随机词条与天气百分比（灼热-40%、
  *       寒潮+50%）；然后 `if (def.slow && !e.immuneSlow) applySlowTo(e, slowV, slowS)`。
  *   毒：dotK=res.dotMul||1（腐蚀/瘟疫等毒乘区）；仅 def.dot 有基础毒时：
- *       dotD1= ((def2?def2.dot:def.dot) × (1+(t.lv-1)×0.4) × dotK × (1+BUFFS.dotAdd) + (tw.dotFlat||0))
+ *       dotD1= (def.dot × (1+(t.lv-1)×0.4) × dotK × (1+BUFFS.dotAdd) + (tw.dotFlat||0))
  *              × (1+(tw.dotMul||0)) × (1+(af.dot||0)) × (1+wxEff('dot'))
  *       基础毒按等级每级 +40%，再乘共鸣、毒液浓缩/腐蚀酸液等加成，加专属固定毒伤，再乘专属乘区/蚀骨词条/天气毒伤；
  *       dotT1=def.dotT × (res.dotInstant?2.0:1) + (tw.dotT||0)；def.dot 为真就 applyDotTo(e,dotD1,dotT1)；
  *       燃爆(res.dotInstant 且 def.dot)还将立即额外扣血 def.dot×def.dotT×res.dotInstant×dotK（只此公式，不含上面多数加成，
  *       无视护甲；直接扣 e.hp，后续可能在 updateEnemies 判死）。
- *   范围上毒：def.dotR 为真时遍历除主目标外的存活敌人，inCells(de,e,(def2?def2.dotR:def.dotR)) 者同样 applyDotTo
- *       (de,dotD1,dotT1)（共享同一套毒强/时长）；addRing 绿色圈半径 CELL×def.dotR、寿命0.5s。按现状 def2 未赋值，
- *       使用基础 dotR（等级 upDotR/专属 dotR 的 elemAt 结果不会在此处生效）；若改顺序需重新验证。
- *   范围减速：slowRUse=def.slowR ? def.slowR + tw.slowR : 0（基础+专属卡固定格数；不读 def2.slowR/upSlowR）；
+ *   范围上毒：def2.dotR 为真时遍历除主目标外的存活敌人，inCells(de,e,def2.dotR) 者同样 applyDotTo
+ *       (de,dotD1,dotT1)（共享同一套毒强/时长）；addRing 绿色圈半径 CELL×def2.dotR、寿命0.5s；
+ *       def2.dotR 含等级 upDotR（每级 +0.08 格）与专属 dotR，范围升级现已生效。
+ *   范围减速：slowRUse=def.slowR ? def2.slowR : 0（基础+等级 upSlowR 每级 +0.06 格+专属 tw.slowR）；
  *       为真时遍历除主目标外存活敌人，inCells(se,e,slowRUse) 者 applySlowTo(se,slowV,slowS)，addRing 蓝色圈
  *       CELL×slowRUse、0.45s。
  *
- * 三、溅射（最后才用 def2=elemAt(t.elem,t.lv)||def，此时才是含等级/专属的副本）：
+ * 三、溅射（继续使用函数开头按等级/专属取好的 def2）：
  *   setSpR/setSpK 默认1；火塔激活烈焰套装 setSpR=1.3；榴弹激活轰炸套装 setSpR=1.3、setSpK=1.25；
  *   spR=((def2.splashR||0) × sysRangeMul(t.elem) + (af.splashR||0)) × (1+wxEff('splash')) × setSpR：
  *       基础溅射范围(格)×群体体系射程倍率 + 随机词条“扩散”的格数，再乘灼热天气/套装；spK=(def2.splashK||0)×
@@ -5254,6 +5279,11 @@ function addRing(x, y, color, rad, life){
  *       killEnemy(e, enemies.indexOf(e))；无返回值。被链弹调用的二次目标同样按这里的全公式结算。
  */
 function hitEnemy(t, e, st, def, isChain){
+  /* 根因修复：def2 原先在本函数靠后才用 var 赋值；var 声明提升后，前面读取 def2 恒为 undefined，
+   * 于是减速时长/减速范围/中毒范围一直回退到未升级的原始 def（冰塔升到 Lv6 减速时长也不涨、范围不扩，
+   * 毒塔 dotR 也不随等级变宽）。这里在函数开头一次取好含等级成长（以及对应专属强化）的 def2。
+   * 注意：下面的毒伤本体仍读 def.dot 并显式乘 (1+(lv-1)*0.4)，避免和 def2.dot 的等级成长重复计算。 */
+  var def2 = elemAt(t.elem, t.lv) || def;
   var res = t.res || null;
   var tw = twOf(t.elem);                                   // v7.8 本塔专属强化（无则 null）
   var af = t.affix || null;                                // v8.2 本塔随机词条
@@ -5301,12 +5331,12 @@ function hitEnemy(t, e, st, def, isChain){
   var ctrlK = sysCtrlMul(t.elem);                             // 控场体系加成
   /* v7.8 专属强化：slowK = 减速更强（速度压得更低）、slowT = 时长直接加秒 */
   var slowV = def.slow ? Math.max(0.10, def.slow / resoSlowK / ctrlK / (1 + ((tw && tw.slowK) || 0)) / (1 + wxEff('iceSlow'))) : 1;   /* v8.3 寒潮：减速更强 */
-  var slowS = ((def2 ? def2.slowT : def.slowT) * (res && res.freeze ? 1.8 : 1) * ctrlK * (1 + (BUFFS.slowAdd || 0))
+  var slowS = (def2.slowT * (res && res.freeze ? 1.8 : 1) * ctrlK * (1 + (BUFFS.slowAdd || 0))
             + ((tw && tw.slowT) || 0)) * (1 + ((af && af.slowT) || 0)) * (1 + wxEff('iceSlowT'));   // v7.4 绝对零度 ｜ v7.8 专属 ｜ v8.2 词条 ｜ v8.3 天气
   if (def.slow && !e.immuneSlow) applySlowTo(e, slowV, slowS);
   var dotK = (res && res.dotMul) ? res.dotMul : 1;                          // 腐蚀：毒伤 ×1.8
   /* v7.8 专属强化：dotFlat = 毒伤 +X/秒（数值）、dotMul = 毒伤乘区 */
-  var dotD1 = def.dot ? ( (def2 ? def2.dot : def.dot) * (1 + (t.lv - 1) * 0.4) * dotK * (1 + (BUFFS.dotAdd || 0))
+  var dotD1 = def.dot ? ( def.dot * (1 + (t.lv - 1) * 0.4) * dotK * (1 + (BUFFS.dotAdd || 0))
                          + ((tw && tw.dotFlat) || 0) ) * (1 + ((tw && tw.dotMul) || 0)) * (1 + ((af && af.dot) || 0)) * (1 + wxEff('dot')) : 0;   /* v8.3 天气毒伤 */   /* v8.2 词条「蚀骨」 */   // v7.4 毒液浓缩 / 毒伤含专属成长
   var dotT1 = def.dotT * (res && res.dotInstant ? 2.0 : 1) + ((tw && tw.dotT) || 0);
   if (def.dot) applyDotTo(e, dotD1, dotT1);
@@ -5314,17 +5344,18 @@ function hitEnemy(t, e, st, def, isChain){
   /* —— TOWERS_V6_PATCH 剧毒塔 dotR：命中点 1.2 格内「所有敌人」中毒 ——
      毒伤在 updateEnemies 里直接扣血（不走护甲系数）= 无视护甲；
      范围内只 push 一个命中圈，不每帧新建对象 */
-  if (def.dotR){
+  if (def2.dotR){
     for (var di = 0; di < enemies.length; di++){
       var de = enemies[di];
       if (de === e || de.hp <= 0) continue;
-      if (inCells(de, e, (def2 ? def2.dotR : def.dotR))) applyDotTo(de, dotD1, dotT1);
+      if (inCells(de, e, def2.dotR)) applyDotTo(de, dotD1, dotT1);
     }
-    addRing(e.x, e.y, '#4fe060', CELL * def.dotR, 0.5);
+    addRing(e.x, e.y, '#4fe060', CELL * def2.dotR, 0.5);
   }
   /* —— TOWERS_V6_PATCH 冰霜塔 slowR：命中点 1.0 格内「所有敌人」减速 ——
-     v7.8：口径改为 def.slowR + 专属强化 tw.slowR（tw 为空时与原逻辑完全一致）*/
-  var slowRUse = def.slowR ? (def.slowR + ((tw && tw.slowR) || 0)) : 0;
+     根因同上：原来读 def.slowR + tw.slowR，漏掉 elemAt 按等级加的 upSlowR（每级 +0.06 格）。
+     def2.slowR 已经等于 基础 slowR + 等级成长 + tw.slowR，直接用它既不漏成长也不重复加。 */
+  var slowRUse = def.slowR ? def2.slowR : 0;
   if (slowRUse){
     for (var si2 = 0; si2 < enemies.length; si2++){
       var se = enemies[si2];
@@ -5337,7 +5368,7 @@ function hitEnemy(t, e, st, def, isChain){
      火焰/榴弹的 def.splashR 与组合「热震」的 res.splash 叠加共存：
      半径取两者较大者、倍率取两者较大者，互不覆盖；
      只有主目标之外的敌人吃溅射伤害（减血后由 updateEnemies 统一结算死亡）*/
-  var def2 = elemAt(t.elem, t.lv) || def;            // v7.3：按等级取专属成长后的属性
+  // def2 已在函数开头按等级取好（修 var 提升）；以下是火花/榴弹等溅射半径与系数，继续读同一份 def2。
   var setSpR = 1, setSpK = 1;
   if (t.elem === 'fire' && setOn('fire')) setSpR = 1.3;                 /* v8.6 烈焰套装 */
   if (t.elem === 'mortar' && setOn('mortar')){ setSpR = 1.3; setSpK = 1.25; }   /* v8.6 轰炸套装 */
@@ -5365,7 +5396,6 @@ function hitEnemy(t, e, st, def, isChain){
   if (crit) SFX.crit(); else SFX.hit();
   if (e.hp <= 0) killEnemy(e, enemies.indexOf(e));
 }
-
 /* ================= 波次 ================= */
 // 生成第 w 波的出怪配置：@param {number} w 波次（整数，从 1 起；无尽可很大）；@returns {Array<{type:string,n:number,gap:number}>}
 // 按类型列出的组数组（顺序即出怪顺序；n 已乘 PACT.count 并四舍五入；gap 是该类型两只怪之间的基础间隔秒数，
@@ -6501,18 +6531,19 @@ function draw(){
         ctx.restore();
       }
     }
-    /* 到这里本敌人的拖尾/描边等临时状态已 restore 回刚进入本循环时的 ctx.save() 快照。 */
+    /* 到这里本敌人的拖尾/描边等临时状态已由上一行配平 restore 回刚进入本循环时的 ctx.save() 快照。 */
     ctx.restore();
     // 血条
     /* 血条（在敌人 save/restore 之外画，不受旋转/阴影影响）：底槽宽 2.4×r、高 4px，位置在敌人顶部上方 9px；
      * 先填深色槽，再按 hp/maxhp 比例画彩色前景。颜色阈值：>50% 绿 '#7cf5a0'，>22% 黄 '#ffd76a'，更低红 '#ff5a6a'；
      * 前景宽度乘 Math.max(0,hp/maxhp)（只防负数，不封顶到 1，正常血量不会超过上限）。 */
     var hw = e.r * 2.4;
-    /* 现状提醒（保留原调用，不在注释任务中改代码）：此时本敌人的 ctx.save() 已在上一行 ctx.restore() 配平；
-     * 当 sp<0.9（出生弹出前段）这里又执行一次 ctx.restore() 后才 continue，比 save 多恢复一次，会提前弹出
-     * draw() 最外层的保存状态，使后续光束等失去该层样式快照。它只影响绘制状态不直接改战斗数值；以后专项
-     * 排查渲染状态或改这段时请先核对 save/restore 的配对，这里只如实说明原代码行为。 */
-    if (sp < 0.9) { ctx.restore(); continue; }
+    /* 出生弹出前段（sp<0.9）只要跳过血条即可。原先这里多写了一次 ctx.restore()：本循环的 save 已在上一行
+     * 配平，这次多弹会提前弹掉 draw() 最外层的 save，末尾那次 restore 就落到空栈（浏览器对空栈 restore
+     * 直接忽略）。实测在 DPR=2 的手机视口给主画布 save/restore 计数：进教学约 1 秒 save 272 次、restore 288 次，
+     * 已有 16 次多余恢复；长时间运行会让外层样式快照/线宽/透明度失去隔离。根因是 save/restore 次数不等，
+     * 所以删掉多余的 restore，只保留 continue；不改变任何战斗数值。 */
+    if (sp < 0.9) continue;
     ctx.fillStyle = 'rgba(30, 25, 41,.55)'; ctx.fillRect(e.x - hw/2, e.y - e.r - 9, hw, 4);
     ctx.fillStyle = e.hp/e.maxhp > 0.5 ? '#7cf5a0' : (e.hp/e.maxhp > 0.22 ? '#ffd76a' : '#ff5a6a');
     ctx.fillRect(e.x - hw/2, e.y - e.r - 9, hw * Math.max(0, e.hp/e.maxhp), 4);
@@ -6610,8 +6641,7 @@ function draw(){
     ctx.fillText(fpsTxt, W - 8, H - 6);
     ctx.globalAlpha = 1;
   }
-  /* 恢复 draw() 最外层 ctx.save() 的上下文。提醒：若前面有敌人在出生前段触发过血条分支里多出来的 restore，
-   * save/restore 的层数可能已不配平；本任务只补注释，不更改该行为。 */
+  /* 与 draw() 开头的 ctx.save() 配平。敌人循环内已不再多调 restore，这一层样式快照不会提前弹出。 */
   ctx.restore();
 }
 
@@ -8042,9 +8072,12 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
       addFloat(cx(t5.c), cy(t5.r) - CELL * 0.4,
         (t5.spec === 'dmg' ? '精通：伤害 +40%' : '精通：攻速 +35%'), '#ffd76a');
       showTip('精通分支已选定（互斥，不可更改）');
-      /* 这里重开面板意在刷新成只读的精通结果，但事件处理器末尾还会无条件 hideSel()，
-       * 按现有语句顺序最终仍是关闭面板并解除 menuPause。保留该调用，不在此注释任务里调整顺序。 */
+      /* 选择精通后重开面板，是要让玩家看到刷新后的只读精通结果。旧代码没有在这里 return，
+       * 于是继续落到事件处理器末尾的 hideSel()，面板刚重开就被关掉，玩家看不到精通是否生效。
+       * 根因是「刷新面板」与「点击后统一收面板」的顺序冲突；return 直接结束本次点击处理，
+       * 保留 menuPause=true 与已刷新的只读面板，由玩家自己点空白/路径关掉（hideSel 仍会解除冻结）。 */
       openTower(t5, sel._px || 30, sel._py || 30);
+      return;
     }
   } else if (b.dataset.refund){
     // 建塔悔棋：5 秒内全额退款（普通出售只有 60%）
@@ -8091,6 +8124,26 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
  * 无参数、无返回值；先用闭包（闭包＝内部函数记住外层局部变量的能力）保存原始 openBuild/openTower
  * 到 ob/ot，再把全局 openBuild/openTower 重新赋值为带冻结与预览的包装函数。这样 16-loop 等已经
  * 按名字调用全局函数的模块会自动用到新版本，不用改它们的调用处；闭包里的 ob/ot 保证原实现仍可见。 */
+/* 触屏误触保护：修「手机竖屏点空地，刚点一下就自动扣钱建了塔 / 点塔被自动升级或出售」。
+ * 根因：地图在 pointerdown 时立刻打开 #sel；竖屏的底部抽屉正好出现在手指下方，同一次触摸
+ * 抬手后浏览器补发的兼容 click 会命中刚出现的塔卡或升级/出售按钮。桌面面板在另一侧通常不中招。
+ * 做法：本次手势还没 pointerup 前让面板暂不接收指针事件；pointerup 后下一个宏任务才恢复，
+ * 所以同一个手势的 click 一定被挡掉，玩家下一次真实点击又能正常选塔/升级（不是靠固定延时，
+ * 长按也不会漏；另设 5 秒兜底，避免极端情况下丢 pointerup 使面板一直不可点）。 */
+function shieldPanelFromTap(){
+  sel.style.pointerEvents = 'none';
+  var released = false, fallback = 0;
+  function release(){
+    if (released) return; released = true;
+    window.removeEventListener('pointerup', release, true);
+    window.removeEventListener('pointercancel', release, true);
+    clearTimeout(fallback);
+    setTimeout(function(){ sel.style.pointerEvents = ''; }, 0);
+  }
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  fallback = setTimeout(release, 5000);
+}
 (function patchMenus(){
   var ob = openBuild, ot = openTower;
   /* 包装后的 openBuild：在原始建房面板外补齐共享状态。
@@ -8102,6 +8155,7 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
     sel.dataset.c = c; sel.dataset.r = r; menuPause = true;
     pvAt(c, r, pvLastElem, null);            // 建塔面板：候选格中心亮射程圈（默认沿用上次建的塔型）
     ob(c, r, px, py); placeMenu(px, py);
+    shieldPanelFromTap();                    // 挡住开面板这一下手指抬起补发的 click（否则会直接点到塔卡）
   };
   /* 包装后的 openTower：为已有塔面板补状态。
    * @param {object} t 被点中的塔对象；@param {number} px/py 指针逻辑像素坐标（重开面板时可能沿用旧值）。
@@ -8111,6 +8165,7 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
     sel._tower = t; menuPause = true;
     pvAt(t.c, t.r, t.elem, t);               // 升级面板：该塔位置亮射程圈（按当前等级/共鸣算）
     ot(t, px, py); placeMenu(px, py);
+    shieldPanelFromTap();                    // 同理挡住同一次点击的兼容 click，避免刚点开塔就被自动升级/出售
   };
 })();
 // 面板里划动/悬停卡牌 → 切换预览元素，直观比较 6 种塔的射程差异
@@ -10122,9 +10177,10 @@ function startTutorial(){
   tutBarSync();
   showBanner('🎓 新兵训练');
   showTip('先点战场上的空地，建一座火焰塔');
-  /* 历史残留提示：v10.0 任务条退役后 TUT_STEPS 为空，TUT_STEPS[0] 是 undefined，这一行仍会
-   * 飘出「任务 1/5：undefined」；现行弱指引不依赖它。属于旧 UI 文案，本次只注明不改行为。 */
-  addFloat(W / 2, H * 0.45, '任务 1/5：' + TUT_STEPS[0], '#ffd76a');
+  /* v9.9 起任务清单已撤（TUT_TOTAL=0、TUT_STEPS=[]），旧的「任务 1/5」飘字却还在读 TUT_STEPS[0]，
+   * 每次进教学都会在屏幕中央闪出「任务 1/5：undefined」。根因是退役的任务条遗留调用；
+   * 改成一句不依赖旧任务数组的欢迎语，保留下方提示和全部教学机制，不再出现 undefined。 */
+  addFloat(W / 2, H * 0.45, '🎓 新兵训练 · 先点亮你的第一座塔', '#ffd76a');
 }
 /* 开始指定关卡：重置战场与全部局内状态、套用关卡与每日修正、初始化天赋，然后弹开幕提示。无尽也走它开局 */
 /* ══════════════════════════════════════════════════════════════════════════
@@ -10320,7 +10376,10 @@ function resumeEndless(){
   wave = sv.wave || 1;
   goldSet(sv.gold !== undefined ? sv.gold : 0);
   MAXHP = sv.maxhp || 20;
-  hp = Math.min(sv.hp || MAXHP, MAXHP);
+  /* 旧写法 sv.hp || MAXHP 会把 0 血存檔误当成满血（0 在 JS 里是假值）；改为只在缺少数值时用默认值，
+   * 正常存档仍按波末血量恢复，不再凭空回满。配合 gameOver 的清理，不会靠失败遗留档回血续打。 */
+  hp = Math.min((typeof sv.hp === 'number' && isFinite(sv.hp)) ? sv.hp : MAXHP, MAXHP);
+  if (hp < 0) hp = 0;
   kills = sv.kills || 0; built = sv.built || 0;
   if (sv.buffs && sv.buffs.el){ BUFFS = sv.buffs; }
   runCards = (sv.cards && sv.cards.length) ? sv.cards : [];   /* v8.18：续玩时把抽卡记录也接上 */
@@ -10490,6 +10549,10 @@ function startGame(){ hideAll(); startLevel(0); }
 function gameOver(){
   running = false;
   bgmSetVol(0.22);
+  /* 根因修复：无尽每波结束会自动写一份 td_endless_save 中途档，但旧版失败结算从不删除它，
+   * 于是基地归零、弹出「防线失守」后，回首页/选关仍出现「继续无尽」，点了又能回到本局上一波末继续打。
+   * 失败即结束这一局：只在无尽失败时清掉自动存档；普通关失败不动这个键，避免误删玩家主动保存的无尽进度。 */
+  if (endless) clearEndlessSave();
   /* v9.11 修 bug（毛毛：「有的关卡死了也有星核」）：
      主因就在这一行缺失 —— 每日挑战开局会把 isDaily 置 true，而只有通关才会清。
      于是「每日挑战失败 → isDaily 残留 → 之后随便打一关普通关卡通关，就被当成每日挑战发星核」。

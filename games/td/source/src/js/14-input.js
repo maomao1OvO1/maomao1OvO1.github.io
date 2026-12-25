@@ -411,9 +411,12 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
       addFloat(cx(t5.c), cy(t5.r) - CELL * 0.4,
         (t5.spec === 'dmg' ? '精通：伤害 +40%' : '精通：攻速 +35%'), '#ffd76a');
       showTip('精通分支已选定（互斥，不可更改）');
-      /* 这里重开面板意在刷新成只读的精通结果，但事件处理器末尾还会无条件 hideSel()，
-       * 按现有语句顺序最终仍是关闭面板并解除 menuPause。保留该调用，不在此注释任务里调整顺序。 */
+      /* 选择精通后重开面板，是要让玩家看到刷新后的只读精通结果。旧代码没有在这里 return，
+       * 于是继续落到事件处理器末尾的 hideSel()，面板刚重开就被关掉，玩家看不到精通是否生效。
+       * 根因是「刷新面板」与「点击后统一收面板」的顺序冲突；return 直接结束本次点击处理，
+       * 保留 menuPause=true 与已刷新的只读面板，由玩家自己点空白/路径关掉（hideSel 仍会解除冻结）。 */
       openTower(t5, sel._px || 30, sel._py || 30);
+      return;
     }
   } else if (b.dataset.refund){
     // 建塔悔棋：5 秒内全额退款（普通出售只有 60%）
@@ -460,6 +463,26 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
  * 无参数、无返回值；先用闭包（闭包＝内部函数记住外层局部变量的能力）保存原始 openBuild/openTower
  * 到 ob/ot，再把全局 openBuild/openTower 重新赋值为带冻结与预览的包装函数。这样 16-loop 等已经
  * 按名字调用全局函数的模块会自动用到新版本，不用改它们的调用处；闭包里的 ob/ot 保证原实现仍可见。 */
+/* 触屏误触保护：修「手机竖屏点空地，刚点一下就自动扣钱建了塔 / 点塔被自动升级或出售」。
+ * 根因：地图在 pointerdown 时立刻打开 #sel；竖屏的底部抽屉正好出现在手指下方，同一次触摸
+ * 抬手后浏览器补发的兼容 click 会命中刚出现的塔卡或升级/出售按钮。桌面面板在另一侧通常不中招。
+ * 做法：本次手势还没 pointerup 前让面板暂不接收指针事件；pointerup 后下一个宏任务才恢复，
+ * 所以同一个手势的 click 一定被挡掉，玩家下一次真实点击又能正常选塔/升级（不是靠固定延时，
+ * 长按也不会漏；另设 5 秒兜底，避免极端情况下丢 pointerup 使面板一直不可点）。 */
+function shieldPanelFromTap(){
+  sel.style.pointerEvents = 'none';
+  var released = false, fallback = 0;
+  function release(){
+    if (released) return; released = true;
+    window.removeEventListener('pointerup', release, true);
+    window.removeEventListener('pointercancel', release, true);
+    clearTimeout(fallback);
+    setTimeout(function(){ sel.style.pointerEvents = ''; }, 0);
+  }
+  window.addEventListener('pointerup', release, true);
+  window.addEventListener('pointercancel', release, true);
+  fallback = setTimeout(release, 5000);
+}
 (function patchMenus(){
   var ob = openBuild, ot = openTower;
   /* 包装后的 openBuild：在原始建房面板外补齐共享状态。
@@ -471,6 +494,7 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
     sel.dataset.c = c; sel.dataset.r = r; menuPause = true;
     pvAt(c, r, pvLastElem, null);            // 建塔面板：候选格中心亮射程圈（默认沿用上次建的塔型）
     ob(c, r, px, py); placeMenu(px, py);
+    shieldPanelFromTap();                    // 挡住开面板这一下手指抬起补发的 click（否则会直接点到塔卡）
   };
   /* 包装后的 openTower：为已有塔面板补状态。
    * @param {object} t 被点中的塔对象；@param {number} px/py 指针逻辑像素坐标（重开面板时可能沿用旧值）。
@@ -480,6 +504,7 @@ sel.addEventListener('click', function(ev){      /* v7.1：由 pointerdown 改 c
     sel._tower = t; menuPause = true;
     pvAt(t.c, t.r, t.elem, t);               // 升级面板：该塔位置亮射程圈（按当前等级/共鸣算）
     ot(t, px, py); placeMenu(px, py);
+    shieldPanelFromTap();                    // 同理挡住同一次点击的兼容 click，避免刚点开塔就被自动升级/出售
   };
 })();
 // 面板里划动/悬停卡牌 → 切换预览元素，直观比较 6 种塔的射程差异

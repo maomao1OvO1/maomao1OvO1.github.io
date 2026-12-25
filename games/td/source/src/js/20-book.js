@@ -1230,9 +1230,10 @@ function startTutorial(){
   tutBarSync();
   showBanner('🎓 新兵训练');
   showTip('先点战场上的空地，建一座火焰塔');
-  /* 历史残留提示：v10.0 任务条退役后 TUT_STEPS 为空，TUT_STEPS[0] 是 undefined，这一行仍会
-   * 飘出「任务 1/5：undefined」；现行弱指引不依赖它。属于旧 UI 文案，本次只注明不改行为。 */
-  addFloat(W / 2, H * 0.45, '任务 1/5：' + TUT_STEPS[0], '#ffd76a');
+  /* v9.9 起任务清单已撤（TUT_TOTAL=0、TUT_STEPS=[]），旧的「任务 1/5」飘字却还在读 TUT_STEPS[0]，
+   * 每次进教学都会在屏幕中央闪出「任务 1/5：undefined」。根因是退役的任务条遗留调用；
+   * 改成一句不依赖旧任务数组的欢迎语，保留下方提示和全部教学机制，不再出现 undefined。 */
+  addFloat(W / 2, H * 0.45, '🎓 新兵训练 · 先点亮你的第一座塔', '#ffd76a');
 }
 /* 开始指定关卡：重置战场与全部局内状态、套用关卡与每日修正、初始化天赋，然后弹开幕提示。无尽也走它开局 */
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1428,7 +1429,10 @@ function resumeEndless(){
   wave = sv.wave || 1;
   goldSet(sv.gold !== undefined ? sv.gold : 0);
   MAXHP = sv.maxhp || 20;
-  hp = Math.min(sv.hp || MAXHP, MAXHP);
+  /* 旧写法 sv.hp || MAXHP 会把 0 血存檔误当成满血（0 在 JS 里是假值）；改为只在缺少数值时用默认值，
+   * 正常存档仍按波末血量恢复，不再凭空回满。配合 gameOver 的清理，不会靠失败遗留档回血续打。 */
+  hp = Math.min((typeof sv.hp === 'number' && isFinite(sv.hp)) ? sv.hp : MAXHP, MAXHP);
+  if (hp < 0) hp = 0;
   kills = sv.kills || 0; built = sv.built || 0;
   if (sv.buffs && sv.buffs.el){ BUFFS = sv.buffs; }
   runCards = (sv.cards && sv.cards.length) ? sv.cards : [];   /* v8.18：续玩时把抽卡记录也接上 */
@@ -1598,6 +1602,10 @@ function startGame(){ hideAll(); startLevel(0); }
 function gameOver(){
   running = false;
   bgmSetVol(0.22);
+  /* 根因修复：无尽每波结束会自动写一份 td_endless_save 中途档，但旧版失败结算从不删除它，
+   * 于是基地归零、弹出「防线失守」后，回首页/选关仍出现「继续无尽」，点了又能回到本局上一波末继续打。
+   * 失败即结束这一局：只在无尽失败时清掉自动存档；普通关失败不动这个键，避免误删玩家主动保存的无尽进度。 */
+  if (endless) clearEndlessSave();
   /* v9.11 修 bug（毛毛：「有的关卡死了也有星核」）：
      主因就在这一行缺失 —— 每日挑战开局会把 isDaily 置 true，而只有通关才会清。
      于是「每日挑战失败 → isDaily 残留 → 之后随便打一关普通关卡通关，就被当成每日挑战发星核」。

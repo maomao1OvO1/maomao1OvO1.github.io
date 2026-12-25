@@ -22,6 +22,7 @@
        · 双人模式：两名玩家本地轮流落子。
        · 普通AI（ai）：轮到白棋时由程序自动走子，使用"Minimax + Alpha-Beta 剪枝 + 局面评估"。
        · 职业AI（pro）：依赖外部 proAI.js，若加载失败则降级为普通AI。
+       · AI 回合归属：AI 模式里玩家只执黑(1)，AI 只执白(2)；AI 思考时点击棋盘不会替 AI 落子，重开会撤销尚未执行的 AI 定时器。
 
      【数据约定】
        · board[i][j]：0 = 空，1 = 黑棋，2 = 白棋。（i 为行、j 为列，棋盘 15×15）
@@ -49,8 +50,8 @@
        · uploadScore() 是当前没有任何调用点的遗留 POST 函数，见其注释；真正生效的是 reportScore 这条异步上报链路。
 
      【修改注意】
-       · 只补注释时不要重排/格式化；黑=1、白=2 是主程序约定（普通 AI 执白=2）；外部 proAI.js 内部颜色约定与此相反，
-         它第一版只是一步评分式 AI，本页在 proAIMove 未定义时降级为普通 aiMove()。
+        · 只补注释时不要重排/格式化；黑=1、白=2 是主程序约定（普通 AI 执白=2）；proAI.js 实际也把 1 当玩家(黑)、
+          2 当 AI(白) 使用，早期把颜色叫反的旧注释已在 proAI.js 校准。它第一版只是一步评分式 AI，本页在 proAIMove 未定义时降级为普通 aiMove()。
        · AI 搜索很吃 CPU，aiTimeout=10000ms 是思考上限；局面评估/搜索未找到落点时 aiMove 有兜底评分，不要删。
        · 改到被引用的资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME；本页不缓存棋局，刷新即重开。
      ============================================================ -->
@@ -441,7 +442,7 @@ if(localStorage.getItem("theme") === "dark"){
 <!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()（按它自己的文件头说明，第一版是一步评分式 AI，搜索未完全接入）；
      本页若发现 proAIMove 未定义会降级调用普通 aiMove()。注意：proAI.js 内部把 1 当玩家(白)、2 当 AI(黑)，
      与本页主程序 1=黑、2=白 的约定相反，读两处代码时不要混淆（既有实现的不一致，只记录不改外部文件）。 -->
-<script src="proAI.js"></script>
+<script src="proAI.js?v=2"></script>
 
 <!-- 区块：五子棋主逻辑脚本 —— 统计存档 / 棋盘与落子 / AI 搜索与评估 / 胜负判定与成绩上报；全部函数为全局，供内联 onclick 与 AI 调用。 -->
 <script>
@@ -631,6 +632,40 @@ let aiStartTime = 0;
 // AI 思考的超时上限（毫秒），到期强制返回当前最优解，避免长时间卡顿。
 let aiTimeout = 10000;
 
+// 尚未触发的 AI 回合定时器句柄。旧代码到处直接 setTimeout 且从不保存，重开或切模式时旧回调仍会执行；
+// 现在所有 AI 调度统一经过 scheduleAIMove()，同一时刻最多只留一个待执行定时器。
+let aiTimer = null;
+
+// 撤掉上一局还排着队的 AI 思考任务；已经结束的回调即使晚到，也会在 scheduleAIMove() 内核对回合归属后自行退出。
+function cancelAITimer(){
+    if(aiTimer !== null){
+        clearTimeout(aiTimer);
+        aiTimer = null;
+    }
+}
+
+// 统一安排 AI 的 500ms 落子：先取消旧任务，再记住本次模式；回调真正执行前核对“游戏未结束、仍是同一模式、仍轮到白方(2)”。
+// 普通/职业 AI 只在 AI 自己的白方回合工作，避免重开、快速切模式或玩家抢点后把过期计算结果落到新棋局。
+function scheduleAIMove(delay){
+    cancelAITimer();
+    if(gameEnd || turn!==2 || (mode!="ai" && mode!="pro")) return;
+    let plannedMode = mode; // 用闭包锁定批准的模式，防止旧普通 AI 回调在已切到职业 AI 的新局里执行
+    aiTimer = setTimeout(function(){
+        aiTimer = null; // 定时器已触发，句柄不再有效
+        if(gameEnd || mode!==plannedMode || turn!==2) return;
+        if(plannedMode=="ai"){
+            aiMove();
+            return;
+        }
+        if(typeof proAIMove === 'function'){
+            proAIMove();
+        } else {
+            alert('职业AI未加载，降级为普通AI');
+            aiMove();
+        }
+    }, delay);
+}
+
 // 向远程服务器上报"本局有玩家获胜"（POST）。
 // 只发送游戏名和玩家名（无棋盘、分数等隐私信息），用于记录参与/获胜事件。
 /**
@@ -722,15 +757,25 @@ function createBoard(){
  * 一次落子尝试的完整流程（人类点击与 AI 走子都走这里）。
  * @param {number} x 行下标 0~14；@param {number} y 列下标 0~14；@returns 无。
  * 副作用：改 board/turn/gameEnd，写 #info；胜利时 recordWin()、黑胜再 addScore()、alert 弹窗；
- * 轮到 AI 时用 setTimeout 延时 500ms 调 aiMove() 或 proAIMove()。关键分支：已结束或该格有子直接 return；
- * 判胜后立即 return，不再切回合；只有黑棋(玩家,1)获胜才上报积分。注意：AI 思考的 500ms 内 gameEnd 仍为 false 且没有禁点标记，
- * 人类此时仍可点击落子（既有实现，未改动）。
+ * 轮到 AI 时由 scheduleAIMove() 延时 500ms 调 aiMove() 或 proAIMove()。关键分支：已结束或该格有子直接 return；
+ * 判胜后立即 return，不再切回合；只有黑棋(玩家,1)获胜才上报积分。
+ * @param {boolean} [byAI=false] 是否由本页的 AI 回合回调调用。普通点击（含 AI 思考时抢点）缺省为 false：
+ * AI 模式中只允许玩家在轮到黑(1)时落子；AI 自己执白(2)时必须显式传 true，且不能用于双人模式或非白方回合。
+ * 修复前 AI 思考期间仍能点白子，随后过期的 AI 回调又会用已换回的 turn 落子，导致替对手下棋。
  */
-function play(x, y){
+function play(x, y, byAI){
 
     if(gameEnd) return;
 
     if(board[x][y] != 0) return;
+
+    // 真人点击没有 byAI；AI 模式里只准黑方玩家点。定时器触发的 AI 必须持有自己的白方回合，
+    // 这样即使旧回调侥幸晚到、或玩家在“思考中”连续抢点，也不会有人借 AI 之手替另一方落子。
+    if(byAI === true){
+        if(mode=="player" || turn!==2) return;
+    } else if(mode!="player" && turn!==1){
+        return;
+    }
 
     board[x][y] = turn;
 
@@ -763,7 +808,7 @@ function play(x, y){
 
         document.getElementById("info").innerHTML = "🤖 普通AI思考中...";
 
-        setTimeout(aiMove, 500);
+        scheduleAIMove(500);
 
     }
 
@@ -771,17 +816,7 @@ function play(x, y){
 
         document.getElementById("info").innerHTML = "🔥 职业AI思考中...";
 
-        if(typeof proAIMove === 'function'){
-
-            setTimeout(proAIMove, 500);
-
-        } else {
-
-            alert('职业AI未加载，降级为普通AI');
-
-            setTimeout(aiMove, 500);
-
-        }
+        scheduleAIMove(500);
 
     }
 
@@ -888,10 +923,14 @@ function setMode(m){
 /**
  * 开新局：回合回到黑棋、清除 gameEnd、重建空棋盘并刷新显示与统计。
  * @param 无；@returns 无。副作用：改 turn/gameEnd/board 与 #board、#info、#stats；若 aiFirst 且为 AI 模式，
- * 把 turn 设为 2（白）并在 500ms 后调用 aiMove() 或 proAIMove()（未定义时退回 aiMove）。
- * 没有取消之前已排队的思考定时器：在 500ms 内重开，旧的 aiMove 仍可能执行一次（既有实现）。
+ * 把 turn 设为 2（白）并在 500ms 后由 scheduleAIMove() 统一调度 aiMove() 或 proAIMove()（未定义时退回 aiMove）。
+ * 修复：开新局前先 cancelAITimer()；被取消的旧回调不会再在新空盘上落子，新局只保留本次自己安排的 AI 回合。
  */
 function restart(){
+
+    // 上一局可能还在等 500ms 的 AI 思考定时器：先撤掉，再由本次开新局按需重新安排。
+    // setMode()/toggleAIFirst() 都经由 restart()，所以切模式/切换先手也会经过取消这一步。
+    cancelAITimer();
 
     turn = 1;
 
@@ -909,15 +948,7 @@ function restart(){
 
         document.getElementById("info").innerHTML = "🤖 AI先手思考中...";
 
-        if(mode=="ai") setTimeout(aiMove, 500);
-
-        if(mode=="pro"){
-
-            if(typeof proAIMove === 'function') setTimeout(proAIMove, 500);
-
-            else setTimeout(aiMove, 500);
-
-        }
+        scheduleAIMove(500);
 
     } else {
 
@@ -1159,8 +1190,8 @@ function findThreatSearch(){
 // ⑥ searchBestMove()           Minimax+剪枝全局计算
 // ⑦ 兜底：对候选点做"进攻+防守"加权评分（含随机扰动）取最高
 /**
- * 普通AI（执白=2）的决策总入口，由 setTimeout(aiMove, 500) 安排调用。
- * @param 无；@returns 无。副作用：通过 play() 真正落子（进而改棋盘/DOM/战绩）；不直接返回值。
+ * 普通AI（执白=2）的决策总入口，由 scheduleAIMove() 延时调度；只有当前确为普通 AI 模式且轮到白方时才工作。
+ * @param 无；@returns 无。副作用：通过 play(x,y,true) 真正为白方落子（进而改棋盘/DOM/战绩）；不直接返回值。
  * 优先级（命中即 return）：① findBestMove(2) 自己一步成五；② findThreatSearch() 评估≥10000；③ findBestMove(1) 封堵黑方成五；
  * ④ findDoubleThreatMove(1) 抢黑方双活三点；⑤ findThreatMove(1) 抢一般威胁；⑥ searchBestMove() Minimax 全局搜索；
  * ⑦ 兜底：候选点按 attack + defense×1.5 + search×0.3 + Math.random()×5 加权取最高。gameEnd 为真时立即返回。
@@ -1168,31 +1199,32 @@ function findThreatSearch(){
  */
 function aiMove(){
 
-    if(gameEnd)return;
+    // AI 只替白方(2)走普通 AI 模式；过期回调、切模式或双人/职业模式下的误调用都不会落子。
+    if(gameEnd || mode!="ai" || turn!=2)return;
 
     // ① 优先：AI 自己能否立即连成五子（白棋 player=2）。
     let move=findBestMove(2);
 
-    if(move){ play(move[0],move[1]); return; }
+    if(move){ play(move[0],move[1],true); return; }
 
     let threatMove=findThreatSearch();
 
-    if(threatMove){ play(threatMove[0],threatMove[1]); return; }
+    if(threatMove){ play(threatMove[0],threatMove[1],true); return; }
 
     // ③ 其次：黑棋(对手)是否下一步成五？若是，必须封堵。
     move=findBestMove(1);
 
-    if(move){ play(move[0],move[1]); return; }
+    if(move){ play(move[0],move[1],true); return; }
 
     // ④ 再查对手是否形成"双三"（两个活三），形成则近乎必败，需抢先破坏。
     move=findDoubleThreatMove(1);
 
-    if(move){ play(move[0],move[1]); return; }
+    if(move){ play(move[0],move[1],true); return; }
 
     // ⑤ 仍无急切威胁，再捡漏对手的一般性威胁。
     move=findThreatMove(1);
 
-    if(move){ play(move[0],move[1]); return; }
+    if(move){ play(move[0],move[1],true); return; }
 
     // 收集所有"周围有棋"的空位作为候选，供后续搜索与评分使用。
     let moves=[];
@@ -1210,7 +1242,7 @@ function aiMove(){
     // ⑥ Minimax 全局搜索给出一个"总体最优"点，若能找到则直接采用。
     let searchMove = searchBestMove();
 
-    if(searchMove){ play(searchMove[0],searchMove[1]); return; }
+    if(searchMove){ play(searchMove[0],searchMove[1],true); return; }
 
     // ⑦ 兜底加权评分：对每个候选点综合"进攻值、防守值、局部搜索结果"打分。
     let bestScore = -1, bestMove = null;
@@ -1233,7 +1265,7 @@ function aiMove(){
 
     }
 
-    if(bestMove) play(bestMove[0],bestMove[1]);
+    if(bestMove) play(bestMove[0],bestMove[1],true);
 
 }
 

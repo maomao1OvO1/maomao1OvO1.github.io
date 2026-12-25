@@ -148,6 +148,12 @@
             border-radius: 10px;
             display: inline-block;
         }
+
+        /* 【性能修复】本页是每帧都要重绘的 Canvas 实时游戏。全站 bg.css 给 body::before 铺了全屏光场，
+           并用 mmFieldDrift 持续改 background-position（每帧都要重画整屏渐变）。在没有硬件加速的电脑上
+           它会和 Canvas 抢光栅化时间，实测拖到只有几 fps、鼠标几乎跟不上。这里保留原来的静态光场底色，
+           只停掉本页的漂移动画；不影响其它页面，也不改 bg.css 本身。 */
+        body::before { animation: none !important; }
     </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -559,16 +565,18 @@
         ctx.stroke();
 
         if (!isPlayer) {
-            if (edible) {
-                ctx.shadowColor = 'rgba(0,255,0,0.2)';
-                ctx.shadowBlur = 10;
-                ctx.fill();
-                ctx.shadowBlur = 0;
-            } else if (dangerous) {
-                ctx.shadowColor = 'rgba(251, 249, 254,0.25)';
-                ctx.shadowBlur = 12;
-                ctx.fill();
-                ctx.shadowBlur = 0;
+            // 【性能修复】可吃/危险的「光晕」以前用 shadowBlur（高斯模糊）再 fill 一次。
+            // 实测在没有硬件加速的 Canvas 上，每帧为十几条鱼做模糊会把游戏拖到约 0.3fps，鼠标/触控几乎跟不上。
+            // 改成同一位置画一圈半透明粗椭圆描边：绿色仍代表可吃、白色仍代表危险，只是不再做昂贵的模糊；
+            // 只改画法，可吃/危险的判定、半径和其它绘制完全不变。
+            if (edible || dangerous) {
+                ctx.save();
+                ctx.strokeStyle = edible ? 'rgba(0,255,0,0.42)' : 'rgba(251,249,254,0.62)';
+                ctx.lineWidth = Math.max(2, r * 0.22);
+                ctx.beginPath();
+                ctx.ellipse(0, 0, r * 1.5, r * 1.12, 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
             }
         }
 
@@ -613,13 +621,16 @@
         // 玩家圆点
         if (isPlayer) {
             let dotR = r * 0.2;
+            // 【性能修复】白点的柔光以前同样靠 shadowBlur=12 的高斯模糊；改为先画一圈半透明大圆当光晕，
+            // 再画实心白点。远看仍是「玩家中心带白点」，少了每帧一次模糊的开销。
+            ctx.beginPath();
+            ctx.arc(0, 0, dotR * 2.1, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(251, 249, 254, 0.28)';
+            ctx.fill();
             ctx.beginPath();
             ctx.arc(0, 0, dotR, 0, Math.PI * 2);
             ctx.fillStyle = '#FBF9FE';
-            ctx.shadowColor = 'rgba(251, 249, 254,0.4)';
-            ctx.shadowBlur = 12;
             ctx.fill();
-            ctx.shadowBlur = 0;
             ctx.strokeStyle = 'rgba(251, 249, 254,0.3)';
             ctx.lineWidth = 1;
             ctx.stroke();

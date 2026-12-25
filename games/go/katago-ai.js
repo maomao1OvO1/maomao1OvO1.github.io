@@ -1,16 +1,18 @@
 /* ============================================================================
  * 文件头｜games/go/katago-ai.js —— KataGo「AI 接口」占位桩（站长自研，不是第三方库）
  *
- * 【用途】给围棋页预留的异步接口：loadKataGo() 初始化、kataGoMove(board) 请求着法。
+ * 【用途】给围棋页早期预留的异步接口：loadKataGo() 初始化、kataGoMove(board) 请求着法。
  *   当前没有任何真正的引擎或 WASM：loadKataGo 只把已加载标记置真；kataGoMove 只打印日志并返回 null。
  *   因此不要把 kataGoMove 的返回值当作合法坐标，这是尚未接入的占位实现。
+ *   2026-12-26 修复后：本文件仍被页面引用，但页面内已不再调用这里的 loadKataGo / kataGoMove；
+ *   真正的引擎加载与请求在 games/go/index.html 内联的 loadKataGoWorker() / askKataGo() 中完成（见下方“加载关系”）。
  *
  * 【加载关系】games/go/index.html 底部用 script 标签（src="katago-ai.js"）在页面内联主脚本之后加载。
- *   注意：go/index.html 的内联脚本里也定义了同名全局函数 loadKataGo()（负责创建 KataGo Worker），
- *   本文件的 async function loadKataGo 后加载，会覆盖内联那一个；目前页面「最强AI」实际走的是本文件的占位桩。
- *   两个同名函数不能同时生效，修整时需先决定由谁负责加载引擎。
+ *   2026-12-26 修复：go/index.html 内联的真加载函数已改名为 loadKataGoWorker()（负责创建 KataGo Worker、注册消息回调、
+ *   发送初始化并处理失败/超时兜底），页面内所有「最强AI」加载/请求都走 loadKataGoWorker / askKataGo。
+ *   本文件的占位 loadKataGo 仍保留给旧接口引用，但页面不再调用它，因此不会覆盖真正的加载函数；请勿把它当作真引擎。
  *
- * 【依赖】DOM id="status"（写 innerHTML）；全局（本文件顶层）变量 kataGoLoaded；
+ * 【依赖】DOM id="status"（占位函数写 innerHTML，页面当前不调用）；全局（本文件顶层）变量 kataGoLoaded；
  *   kataGoMove 的参数 board（19×19 数组，本实现完全不读取）。
  *
  * 【主要流程】① loadKataGo：已加载则直接返回；否则写“正在加载KataGo...”，置标记，
@@ -29,7 +31,7 @@ let kataGoLoaded = false;
 // 初始化KataGo
 
 /**
- * 异步初始化 KataGo 接口（占位实现：不创建 Worker、不加载 WASM 或模型文件）。
+ * 异步初始化 KataGo 接口（占位实现：不创建 Worker、不加载 WASM 或模型文件；2026-12-26 后页面已不调用，真正加载见 index.html 的 loadKataGoWorker）。
  * @param 无；@returns {Promise<void>} 立即 resolve 的空 Promise（async 函数，内部没有 await）。
  * 副作用：首次调用时写 #status 的 innerHTML 两次；已加载（kataGoLoaded 为真）时直接返回、什么都不做。
  * 关键分支：kataGoLoaded 是防重复初始化的幂等标记；这里在写提示后立即置真，所以重复调用不会再显示“正在加载”。

@@ -175,9 +175,9 @@ function addRing(x, y, color, rad, life){
  *      非链弹时 addBeam 从塔中心(cx/cy)到敌人。此阶段后主目标若已 hp<=0 也先不立即结算，等函数末尾。
  *
  * 二、减速与持续伤害（主目标，并可能范围扩散）：
- *   变量 def2 在本函数后部才 `var def2=elemAt(...)`；由于 var 提升，在这之前的读取（减速 slowT、毒 dot/dotT、
- *   范围 dotR）中 def2 都是 undefined，条件表达式回退到基础 def。也就是这些位置当前用原始塔数据（不减等级/专属
- *   强化成长）；修机制/改语句顺序前必须明确这一点并跑测试（本注释只记录现状，不改行为）。
+ *   def2 现在在函数开头由 elemAt(t.elem,t.lv) 取得（修复：原先声明在其后，var 提升使此前读取恒为 undefined）。
+ *   减速时长 slowT、减速范围 slowR、中毒范围 dotR 都从 def2 读取，含等级成长与 elemAt 负责的专属强化字段；
+ *   毒伤本体 dot 仍读原始 def 并显式乘等级成长，不与 def2.dot 重复计算。
  *   减速：resoSlowK=res.slowMul||1（超导/霜毒等减速慢化倍率）；ctrlK=sysCtrlMul(t.elem)；仅 def.slow 有基础减速值时，
  *       slowV=max(0.10, def.slow / resoSlowK / ctrlK / (1+tw.slowK) / (1+wxEff('iceSlow')))：多个更强减速来源作
  *       除数，越小越慢；下限 0.10 防止减速叠加到0/负数（最多减到原速10%）；无减速塔 slowV=1；
@@ -186,20 +186,20 @@ function addRing(x, y, color, rad, life){
  *       即：基础时长×冻结/超导1.8×控场体系×绝对零度等比例加成，加专属固定秒数，再乘随机词条与天气百分比（灼热-40%、
  *       寒潮+50%）；然后 `if (def.slow && !e.immuneSlow) applySlowTo(e, slowV, slowS)`。
  *   毒：dotK=res.dotMul||1（腐蚀/瘟疫等毒乘区）；仅 def.dot 有基础毒时：
- *       dotD1= ((def2?def2.dot:def.dot) × (1+(t.lv-1)×0.4) × dotK × (1+BUFFS.dotAdd) + (tw.dotFlat||0))
+ *       dotD1= (def.dot × (1+(t.lv-1)×0.4) × dotK × (1+BUFFS.dotAdd) + (tw.dotFlat||0))
  *              × (1+(tw.dotMul||0)) × (1+(af.dot||0)) × (1+wxEff('dot'))
  *       基础毒按等级每级 +40%，再乘共鸣、毒液浓缩/腐蚀酸液等加成，加专属固定毒伤，再乘专属乘区/蚀骨词条/天气毒伤；
  *       dotT1=def.dotT × (res.dotInstant?2.0:1) + (tw.dotT||0)；def.dot 为真就 applyDotTo(e,dotD1,dotT1)；
  *       燃爆(res.dotInstant 且 def.dot)还将立即额外扣血 def.dot×def.dotT×res.dotInstant×dotK（只此公式，不含上面多数加成，
  *       无视护甲；直接扣 e.hp，后续可能在 updateEnemies 判死）。
- *   范围上毒：def.dotR 为真时遍历除主目标外的存活敌人，inCells(de,e,(def2?def2.dotR:def.dotR)) 者同样 applyDotTo
- *       (de,dotD1,dotT1)（共享同一套毒强/时长）；addRing 绿色圈半径 CELL×def.dotR、寿命0.5s。按现状 def2 未赋值，
- *       使用基础 dotR（等级 upDotR/专属 dotR 的 elemAt 结果不会在此处生效）；若改顺序需重新验证。
- *   范围减速：slowRUse=def.slowR ? def.slowR + tw.slowR : 0（基础+专属卡固定格数；不读 def2.slowR/upSlowR）；
+ *   范围上毒：def2.dotR 为真时遍历除主目标外的存活敌人，inCells(de,e,def2.dotR) 者同样 applyDotTo
+ *       (de,dotD1,dotT1)（共享同一套毒强/时长）；addRing 绿色圈半径 CELL×def2.dotR、寿命0.5s；
+ *       def2.dotR 含等级 upDotR（每级 +0.08 格）与专属 dotR，范围升级现已生效。
+ *   范围减速：slowRUse=def.slowR ? def2.slowR : 0（基础+等级 upSlowR 每级 +0.06 格+专属 tw.slowR）；
  *       为真时遍历除主目标外存活敌人，inCells(se,e,slowRUse) 者 applySlowTo(se,slowV,slowS)，addRing 蓝色圈
  *       CELL×slowRUse、0.45s。
  *
- * 三、溅射（最后才用 def2=elemAt(t.elem,t.lv)||def，此时才是含等级/专属的副本）：
+ * 三、溅射（继续使用函数开头按等级/专属取好的 def2）：
  *   setSpR/setSpK 默认1；火塔激活烈焰套装 setSpR=1.3；榴弹激活轰炸套装 setSpR=1.3、setSpK=1.25；
  *   spR=((def2.splashR||0) × sysRangeMul(t.elem) + (af.splashR||0)) × (1+wxEff('splash')) × setSpR：
  *       基础溅射范围(格)×群体体系射程倍率 + 随机词条“扩散”的格数，再乘灼热天气/套装；spK=(def2.splashK||0)×
@@ -216,6 +216,11 @@ function addRing(x, y, color, rad, life){
  *       killEnemy(e, enemies.indexOf(e))；无返回值。被链弹调用的二次目标同样按这里的全公式结算。
  */
 function hitEnemy(t, e, st, def, isChain){
+  /* 根因修复：def2 原先在本函数靠后才用 var 赋值；var 声明提升后，前面读取 def2 恒为 undefined，
+   * 于是减速时长/减速范围/中毒范围一直回退到未升级的原始 def（冰塔升到 Lv6 减速时长也不涨、范围不扩，
+   * 毒塔 dotR 也不随等级变宽）。这里在函数开头一次取好含等级成长（以及对应专属强化）的 def2。
+   * 注意：下面的毒伤本体仍读 def.dot 并显式乘 (1+(lv-1)*0.4)，避免和 def2.dot 的等级成长重复计算。 */
+  var def2 = elemAt(t.elem, t.lv) || def;
   var res = t.res || null;
   var tw = twOf(t.elem);                                   // v7.8 本塔专属强化（无则 null）
   var af = t.affix || null;                                // v8.2 本塔随机词条
@@ -263,12 +268,12 @@ function hitEnemy(t, e, st, def, isChain){
   var ctrlK = sysCtrlMul(t.elem);                             // 控场体系加成
   /* v7.8 专属强化：slowK = 减速更强（速度压得更低）、slowT = 时长直接加秒 */
   var slowV = def.slow ? Math.max(0.10, def.slow / resoSlowK / ctrlK / (1 + ((tw && tw.slowK) || 0)) / (1 + wxEff('iceSlow'))) : 1;   /* v8.3 寒潮：减速更强 */
-  var slowS = ((def2 ? def2.slowT : def.slowT) * (res && res.freeze ? 1.8 : 1) * ctrlK * (1 + (BUFFS.slowAdd || 0))
+  var slowS = (def2.slowT * (res && res.freeze ? 1.8 : 1) * ctrlK * (1 + (BUFFS.slowAdd || 0))
             + ((tw && tw.slowT) || 0)) * (1 + ((af && af.slowT) || 0)) * (1 + wxEff('iceSlowT'));   // v7.4 绝对零度 ｜ v7.8 专属 ｜ v8.2 词条 ｜ v8.3 天气
   if (def.slow && !e.immuneSlow) applySlowTo(e, slowV, slowS);
   var dotK = (res && res.dotMul) ? res.dotMul : 1;                          // 腐蚀：毒伤 ×1.8
   /* v7.8 专属强化：dotFlat = 毒伤 +X/秒（数值）、dotMul = 毒伤乘区 */
-  var dotD1 = def.dot ? ( (def2 ? def2.dot : def.dot) * (1 + (t.lv - 1) * 0.4) * dotK * (1 + (BUFFS.dotAdd || 0))
+  var dotD1 = def.dot ? ( def.dot * (1 + (t.lv - 1) * 0.4) * dotK * (1 + (BUFFS.dotAdd || 0))
                          + ((tw && tw.dotFlat) || 0) ) * (1 + ((tw && tw.dotMul) || 0)) * (1 + ((af && af.dot) || 0)) * (1 + wxEff('dot')) : 0;   /* v8.3 天气毒伤 */   /* v8.2 词条「蚀骨」 */   // v7.4 毒液浓缩 / 毒伤含专属成长
   var dotT1 = def.dotT * (res && res.dotInstant ? 2.0 : 1) + ((tw && tw.dotT) || 0);
   if (def.dot) applyDotTo(e, dotD1, dotT1);
@@ -276,17 +281,18 @@ function hitEnemy(t, e, st, def, isChain){
   /* —— TOWERS_V6_PATCH 剧毒塔 dotR：命中点 1.2 格内「所有敌人」中毒 ——
      毒伤在 updateEnemies 里直接扣血（不走护甲系数）= 无视护甲；
      范围内只 push 一个命中圈，不每帧新建对象 */
-  if (def.dotR){
+  if (def2.dotR){
     for (var di = 0; di < enemies.length; di++){
       var de = enemies[di];
       if (de === e || de.hp <= 0) continue;
-      if (inCells(de, e, (def2 ? def2.dotR : def.dotR))) applyDotTo(de, dotD1, dotT1);
+      if (inCells(de, e, def2.dotR)) applyDotTo(de, dotD1, dotT1);
     }
-    addRing(e.x, e.y, '#4fe060', CELL * def.dotR, 0.5);
+    addRing(e.x, e.y, '#4fe060', CELL * def2.dotR, 0.5);
   }
   /* —— TOWERS_V6_PATCH 冰霜塔 slowR：命中点 1.0 格内「所有敌人」减速 ——
-     v7.8：口径改为 def.slowR + 专属强化 tw.slowR（tw 为空时与原逻辑完全一致）*/
-  var slowRUse = def.slowR ? (def.slowR + ((tw && tw.slowR) || 0)) : 0;
+     根因同上：原来读 def.slowR + tw.slowR，漏掉 elemAt 按等级加的 upSlowR（每级 +0.06 格）。
+     def2.slowR 已经等于 基础 slowR + 等级成长 + tw.slowR，直接用它既不漏成长也不重复加。 */
+  var slowRUse = def.slowR ? def2.slowR : 0;
   if (slowRUse){
     for (var si2 = 0; si2 < enemies.length; si2++){
       var se = enemies[si2];
@@ -299,7 +305,7 @@ function hitEnemy(t, e, st, def, isChain){
      火焰/榴弹的 def.splashR 与组合「热震」的 res.splash 叠加共存：
      半径取两者较大者、倍率取两者较大者，互不覆盖；
      只有主目标之外的敌人吃溅射伤害（减血后由 updateEnemies 统一结算死亡）*/
-  var def2 = elemAt(t.elem, t.lv) || def;            // v7.3：按等级取专属成长后的属性
+  // def2 已在函数开头按等级取好（修 var 提升）；以下是火花/榴弹等溅射半径与系数，继续读同一份 def2。
   var setSpR = 1, setSpK = 1;
   if (t.elem === 'fire' && setOn('fire')) setSpR = 1.3;                 /* v8.6 烈焰套装 */
   if (t.elem === 'mortar' && setOn('mortar')){ setSpR = 1.3; setSpK = 1.25; }   /* v8.6 轰炸套装 */
@@ -327,4 +333,3 @@ function hitEnemy(t, e, st, def, isChain){
   if (crit) SFX.crit(); else SFX.hit();
   if (e.hp <= 0) killEnemy(e, enemies.indexOf(e));
 }
-

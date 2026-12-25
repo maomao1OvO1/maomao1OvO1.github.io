@@ -998,18 +998,19 @@ function draw(){
         ctx.restore();
       }
     }
-    /* 到这里本敌人的拖尾/描边等临时状态已 restore 回刚进入本循环时的 ctx.save() 快照。 */
+    /* 到这里本敌人的拖尾/描边等临时状态已由上一行配平 restore 回刚进入本循环时的 ctx.save() 快照。 */
     ctx.restore();
     // 血条
     /* 血条（在敌人 save/restore 之外画，不受旋转/阴影影响）：底槽宽 2.4×r、高 4px，位置在敌人顶部上方 9px；
      * 先填深色槽，再按 hp/maxhp 比例画彩色前景。颜色阈值：>50% 绿 '#7cf5a0'，>22% 黄 '#ffd76a'，更低红 '#ff5a6a'；
      * 前景宽度乘 Math.max(0,hp/maxhp)（只防负数，不封顶到 1，正常血量不会超过上限）。 */
     var hw = e.r * 2.4;
-    /* 现状提醒（保留原调用，不在注释任务中改代码）：此时本敌人的 ctx.save() 已在上一行 ctx.restore() 配平；
-     * 当 sp<0.9（出生弹出前段）这里又执行一次 ctx.restore() 后才 continue，比 save 多恢复一次，会提前弹出
-     * draw() 最外层的保存状态，使后续光束等失去该层样式快照。它只影响绘制状态不直接改战斗数值；以后专项
-     * 排查渲染状态或改这段时请先核对 save/restore 的配对，这里只如实说明原代码行为。 */
-    if (sp < 0.9) { ctx.restore(); continue; }
+    /* 出生弹出前段（sp<0.9）只要跳过血条即可。原先这里多写了一次 ctx.restore()：本循环的 save 已在上一行
+     * 配平，这次多弹会提前弹掉 draw() 最外层的 save，末尾那次 restore 就落到空栈（浏览器对空栈 restore
+     * 直接忽略）。实测在 DPR=2 的手机视口给主画布 save/restore 计数：进教学约 1 秒 save 272 次、restore 288 次，
+     * 已有 16 次多余恢复；长时间运行会让外层样式快照/线宽/透明度失去隔离。根因是 save/restore 次数不等，
+     * 所以删掉多余的 restore，只保留 continue；不改变任何战斗数值。 */
+    if (sp < 0.9) continue;
     ctx.fillStyle = 'rgba(30, 25, 41,.55)'; ctx.fillRect(e.x - hw/2, e.y - e.r - 9, hw, 4);
     ctx.fillStyle = e.hp/e.maxhp > 0.5 ? '#7cf5a0' : (e.hp/e.maxhp > 0.22 ? '#ffd76a' : '#ff5a6a');
     ctx.fillRect(e.x - hw/2, e.y - e.r - 9, hw * Math.max(0, e.hp/e.maxhp), 4);
@@ -1107,8 +1108,7 @@ function draw(){
     ctx.fillText(fpsTxt, W - 8, H - 6);
     ctx.globalAlpha = 1;
   }
-  /* 恢复 draw() 最外层 ctx.save() 的上下文。提醒：若前面有敌人在出生前段触发过血条分支里多出来的 restore，
-   * save/restore 的层数可能已不配平；本任务只补注释，不更改该行为。 */
+  /* 与 draw() 开头的 ctx.save() 配平。敌人循环内已不再多调 restore，这一层样式快照不会提前弹出。 */
   ctx.restore();
 }
 
