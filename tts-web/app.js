@@ -3,7 +3,7 @@
  * 音色（pitch）与音量（applyVolume）：与云端 tts.js 相同的采样处理（照搬，保证听感一致）
  * 【用途】声库实验室网页版的主线程脚本：管理输入、滑块、进度、试听、下载、读音纠正等界面；
  *   真正加载模型与合成都在 tts-worker.js 里做，主线程只通过 postMessage 与它通信。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=28）。
+ * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=29）。
  *   整段代码包在一个立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
  *   2026-12-26 起本页对所有人公开，不再有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后直接启动本地 Worker。
  * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
@@ -22,7 +22,7 @@
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
  *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好与读音纠正文本。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=28 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
+ *   - 改本文件后同步递增 index.html 的 app.js?v=29 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
  *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与 sw.js 的模型缓存配套。
  *   - 采样处理（pitchShift/applyVolume/toWav）与云端 tts.js 保持一致；其中的阈值、缩放系数和 WAV 头不要随手改，会改变听感或文件格式。
  *   - 滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致。
@@ -87,6 +87,9 @@
   var lastWav = null, curObjUrl = null;
   var syncing = false;
   var baseLex = null;   // 原始 lexicon.txt 文本（下载时保留）
+  // 2026-12-26：模型下载失败后后台可能还会迟来几条「准备中」阶段消息；用此标记忽略它们，
+  // 避免底部进度区把刚显示的自然失败提示又覆盖成「正在准备…」，状态栏仍保持失败原因。
+  var modelLoadFailed = false;
 
   // ================= 模板同款：进度条平滑动画 + 状态显示 =================
   /* dispW 是进度条当前画出来的百分比，progTarget 是阶段实际目标，ANIM 是 setInterval 返回的定时器编号。 */
@@ -140,6 +143,30 @@
     statusEl.className = 'msg' + (cls ? ' ' + cls : '');
     // 显示/更新时淡入；清空状态仍同步执行，不能让旧提示在淡出期间盖住新的流程状态。
     if (statusEl.textContent && (oldTxt !== statusEl.textContent || oldCls !== statusEl.className)) fadeUpdate(statusEl);
+  }
+
+  /* ===== 2026-12-26 第六轮：显示层文案翻译（不改 Worker 协议、进度百分比和业务逻辑） =====
+   * 目的：访客只看到「正在准备语音模型…」「模型没下载好，检查一下网络再试」这类人话，
+   * 不把 wasm、glue、engine ready、HTTP 404、model.part1 等内部细节直接写进页面。
+   * 技术细节只放 console.warn 供维护排查，不拼进 DOM。 */
+  function plainStageMessage(msg) {
+    var raw = String(msg == null ? '' : msg).replace(/\s+/g, ' ').trim();
+    if (!raw) return '正在准备语音模型…';
+    // 纯 ASCII 或带内部关键词（wasm/glue/engine/runtime 等）的阶段输出一律翻译成同一句 visitor 文案。
+    if (/^[\x00-\x7F]+$/.test(raw) || /wasm|glue|engine|loading|ready|runtime|sherpa|Module/i.test(raw)) return '正在准备语音模型…';
+    // Worker 新发的慢速安抚/故障提示本身已是中文人话，直接展示；含旧式英文细节时兜底为准备中。
+    return raw;
+  }
+  // 把 Worker 抛出的异常归类成简短中文；不把堆栈、HTTP 状态、模块名或英文异常暴露给访客。
+  function plainWorkerError(msg) {
+    var raw = String(msg == null ? '' : msg).replace(/\s+/g, ' ').trim();
+    if (/读音纠正|词典/.test(raw)) return '读音纠正这次没保存成功，稍后再试一次。';
+    if (/音效设置/.test(raw)) return '音效设置这次没应用成功，刷新页面再试一次。';
+    if (/还在准备|还没就绪|还没准备好/.test(raw)) return '语音模型还在准备，稍等一会儿再试。';
+    if (/合成出错|合成失败|没合成成功/.test(raw)) return '这段文字没合成成功，再试一次看看。';
+    if (/初始化|接收模型|语音模型|引擎|wasm|HTTP|TypeError|ReferenceError|fetch/i.test(raw)) return '语音模型没准备好，刷新页面再试一次。';
+    if (/[\u4e00-\u9fff]/.test(raw)) return raw;
+    return '刚才出了点小问题，刷新页面再试一次。';
   }
 
   /* WAIT_TMR 是「已等待 N 秒」计时器的编号；为空表示当前没有在计时。 */
@@ -322,12 +349,13 @@
    * 地址：MODEL_BASE + 分卷/文件名 + '?v=3'——?v=3 是模型资源版本标识，也参与 Service Worker 模型缓存（MODELS_CACHE）的匹配键；
    *   换模型内容时要递增它并同步考虑 sw.js 的 MODELS_CACHE 版本，否则缓存优先策略可能继续返回旧模型。
    *   {cache:'no-cache'} 让浏览器 HTTP 缓存先向服务器校验新鲜度（是否命中 SW 的 MODELS_CACHE 仍由 sw.js 判断）。
-   * 收尾：成功后显示 100%「模型下载完成，正在初始化引擎」并等 Worker 的 ready；任何失败都走 catch，
-   *   把网络/CORS 类错误转成中文可操作提示，进度归零并标红显示；不会自动重试，用户可刷新或修正后再试。
+   * 收尾：成功后显示 100%「模型下载好了，正在准备语音模型」并等 Worker 的 ready；任何失败都走 catch，
+   *   2026-12-26 起把内部技术原因只记 console.warn，界面显示自然的网络/模型提示，进度归零并标红；不会自动重试。
    * 副作用：发起网络请求、写进度/状态 DOM、把模型 buffer transfer 给 Worker、可能更新 baseLex。 */
   function downloadModels() {
     var done = 0;
     var seq = Promise.resolve();
+    modelLoadFailed = false;
     /* 每个文件挂到 seq 链尾：上一个文件处理完（含把数据发送给 Worker）才开始下一个。 */
     MODEL_FILES.forEach(function (f) {
       seq = seq.then(function () {
@@ -369,8 +397,9 @@
                   }
                   var left = Math.max(0, MODEL_TOTAL - (done + received));
                   var estSec = spd > 0 ? left / spd : NaN;
-                  var txt = '正在下载 ' + fn + '（' + (received / 1048576).toFixed(1) + '/' + (totalSize / 1048576).toFixed(1) + ' MB'
-                    + (spd > 0 ? '，' + (spd / 1048576).toFixed(1) + ' MB/s，预计剩余 ' + fmtSec(estSec) + '，预计完成 ~' + fmtClock(estSec) : '') + '）';
+                  // 2026-12-26：进度文案不暴露 model.part1 等内部文件名，只显示已下载多少 MB 与预计还要多久；进度条百分比仍按真实字节计算。
+                  var txt = '正在准备语音模型…已下载 ' + ((done + received) / 1048576).toFixed(1) + ' / 约 ' + Math.ceil(MODEL_TOTAL / 1048576) + ' MB'
+                    + (spd > 0 ? '，预计还要 ' + fmtSec(estSec) : '');
                   showProg((done + received) / MODEL_TOTAL * 100, txt);
                   return pump();
                 });
@@ -413,49 +442,44 @@
         workerSend({ type: 'model-data', name: f.name, buffer: buf.buffer }, [buf.buffer]);
       });
     });
-    /* 所有文件都发送成功后的收尾：进度指到 100 并提示正在初始化引擎（接下来等 Worker 的 ready 消息）。
+    /* 所有文件都发送成功后的收尾：进度指到 100 并显示自然的「正在准备语音模型」提示（接下来等 Worker 的 ready 消息）。
      * catch 捕获下载/校验/合并链中的任何错误，转换成界面提示（模型未加载，进度归零）。 */
     seq.then(function () {
-      showProg(100, '模型下载完成，正在初始化引擎（约 10~30 秒）…');
+      showProg(100, '模型下载好了，正在准备语音模型（约 10~30 秒）…');
     }).catch(function (e) {
-      // 2026-12-24：CORS/网络失败给出可执行的中文提示，不再只在控制台报错或无限等待
       // 从异常里取原始文字：优先 e.message，再退到 e.toString()，最后 String(e)。
       var raw = (e && (e.message || e.toString())) || String(e);
-      var friendly = raw;
-      /* 把浏览器常见的网络/CORS 报错统一转成可操作的中文：Chrome 类跨域/断网多为 "Failed to fetch"（TypeError），
-       * Firefox 常见 "NetworkError"/"Load failed"，Safari 也用 "Load failed"；i 忽略大小写，TypeError 兜底。
-       * 提示要求模型托管地址返回 Access-Control-Allow-Origin，并给出本地预览时把仓库外 _offsite-assets/tts/models/ 的模型
-       * 复制到 tts-web/models/ 后重试的备用办法（路径是 Termux/Android 预览环境的示例）。 */
-      if (/Failed to fetch|NetworkError|Load failed|TypeError/i.test(raw)) {
-        friendly = '无法读取模型文件（可能是 CORS 跨域限制或网络中断）。请检查模型托管地址是否返回 Access-Control-Allow-Origin；本地预览可把 /storage/emulated/0/dsh/_offsite-assets/tts/models/ 复制到 tts-web/models/ 后重试。';
-      }
-      // 状态栏标红显示完整原因，进度区清零并提示下一步；没有自动重试。
-      setStatus('❌ 模型加载失败：' + friendly, 'err');
-      showProg(0, '模型未加载：请检查网络与模型托管 CORS 设置后重试');
+      // 2026-12-26：原始错误只留在 console.warn 供排查；页面统一显示游客能看懂的失败提示，不再显示 HTTP 404 / 文件名 / CORS。
+      console.warn('语音模型下载失败（技术详情，仅用于排查）:', raw);
+      modelLoadFailed = true;
+      setStatus('模型没下载好，检查一下网络再试。', 'err');
+      showProg(0, '语音模型还没准备好，检查网络后再试一次。');
     });
   }
 
   /* 创建后台合成 Worker 并注册消息处理：
-   *   - new Worker('tts-worker.js?v=23')：?v= 是防缓存的版本串，改 tts-worker.js 时同步递增它和 sw.js 的 VERSION；
+   *   - new Worker('tts-worker.js?v=24')：?v= 是防缓存的版本串，改 tts-worker.js 时同步递增它和 sw.js 的 VERSION；
    *   - worker.onmessage 接收 Worker 发来的阶段/进度/结果/错误消息，下面按 type 逐一处理并更新界面；
    *   - worker.onerror 捕获 Worker 加载失败或未捕获异常，恢复按钮并提示刷新。
    * 只应由 startAfterGate 的 go() 调用一次（started 守卫），重复调用会多开后台线程。 */
   function startWorker() {
-  worker = new Worker('tts-worker.js?v=23');
+  worker = new Worker('tts-worker.js?v=24');
     /* Worker 消息入口：ev.data 是 Worker postMessage 过来的对象，空值用 {} 兜底；按 m.type 分发（字段协议见 tts-worker.js 文件头）。 */
     worker.onmessage = function (ev) {
       var m = ev.data || {};
       // 引擎已导入、缺模型：开始下载；之后 Worker 逐个收到 model-data 并回 progress，都齐了才回 ready。
       if (m.type === 'need-models') { downloadModels(); return; }
-      // 阶段提示（load wasm、engine ready 等）直接写到进度说明区，前面加齿轮图标。
+      // 阶段提示可能来自 Worker 或胶水（如 load wasm、engine ready）；显示前统一经过 plainStageMessage 翻成人话。
       if (m.type === 'stage') {
-        var stageTxt = '⚙️ ' + m.msg;
+        // 已经报过模型下载失败时，忽略后台迟到的准备中提示，保留进度区的自然失败说明。
+        if (modelLoadFailed) return;
+        var stageTxt = plainStageMessage(m.msg);
         if (progTxt.textContent !== stageTxt) { progTxt.textContent = stageTxt; fadeUpdate(progTxt); }
         return;
       }
-      // 模型文件逐个到达 Worker（已写入虚拟文件系统 got/total）：显示接收进度；此时引擎仍在初始化，不能合成。
+      // 模型文件逐个到达 Worker（got/total）：用「已处理几项」表达进度，不向访客暴露虚拟文件系统/引擎等内部词。
       if (m.type === 'progress' && m.file && m.total) {
-        var saveTxt = '📥 模型已写入 ' + m.got + '/' + m.total + '（正在初始化引擎…）';
+        var saveTxt = '正在准备语音模型…（已处理 ' + m.got + ' / ' + m.total + ' 项）';
         if (progTxt.textContent !== saveTxt) { progTxt.textContent = saveTxt; fadeUpdate(progTxt); }
         return;
       }
@@ -464,22 +488,22 @@
         ready = true;
         goBtn.disabled = false;
         hideProg();
-        setStatus('✅ 就绪，输入文字开始合成吧', 'ok');
-        hintEl.textContent = '🌐 模型已缓存到本机（下次打开不用重新下载，离线也能用）。✏️ 输入文字，点「合成」——先试听，满意再下载。';
+        setStatus('语音准备好了，输入文字点「合成并试听」吧。', 'ok');
+        hintEl.textContent = '语音模型已经准备好，下次打开不用重新下载。输入文字，点「合成并试听」，满意再下载。';
         fadeUpdate(hintEl);
         return;
       }
       /* 音效参数变了触发引擎重建：Worker 用内存里的模型重建后会继续合成当前请求，
        * 这里把进度置满并启动“正在应用音效设置”的已等待计时，提示用户大约需要几十秒。 */
       if (m.type === 'rebuilding') {
-        showProg(100, '🎚️ 正在应用音效设置（模型已在内存，约 10~60 秒）…');
-        startWaitTxt('🎚️ 正在应用音效设置', '调参后需重载引擎，之后自动开始合成');
+        showProg(100, '正在应用音效设置，大约要等 10~60 秒…');
+        startWaitTxt('正在应用音效设置', '完成后会自动开始合成');
         return;
       }
       /* 读音纠正重载完成：隐藏进度，显示保存条数（m.count 是 Worker 回显的值，取决于主线程发 lex-update 时有没有带 count）。 */
       if (m.type === 'lex-ok') {
         hideProg();
-        setLexMessage('✅ 已保存 ' + m.count + ' 条读音纠正（引擎重载完成，现在合成生效）', 'msg ok');
+        setLexMessage('已保存 ' + m.count + ' 条读音纠正，后面的合成会按新读音来。', 'msg ok');
         return;
       }
       /* 合成成功：Worker 已完成计算，m.samples 是 Float32Array 的 ArrayBuffer（所有权已转移过来），m.sampleRate 是采样率（Hz），m.ms 是引擎耗时。
@@ -503,7 +527,8 @@
         /* 文件信息：合成耗时用 Worker 实测的 m.ms，音频时长用采样数 ÷ 实际采样率算；
          * “44100Hz WAV”是界面上固定写出的格式说明，真实输出采样率仍以 m.sampleRate 为准。
          * 同时隐藏进度并恢复「合成」「下载」两个按钮。 */
-        var infoTxt = '实际生成 ' + fmtSec(m.ms / 1000) + ' · 音频 ' + dur.toFixed(1) + ' 秒 · 44100Hz WAV（短于 1 秒时播放器显示 00:00，点 ▶ 播放即可）';
+        // 合成结果只说用了多久、音频多长、下一步能做什么；采样率/文件头等实现细节不放到访客界面上。
+        var infoTxt = '这次生成用了 ' + fmtSec(m.ms / 1000) + ' · 音频 ' + dur.toFixed(1) + ' 秒。满意的话可以下载 WAV。';
         if (fileInfo.textContent !== infoTxt) {
           fileInfo.textContent = infoTxt;
           // 首次显示由试听区整体淡入；之后同一区域再生成新结果时只让文件信息柔和更新。
@@ -513,24 +538,25 @@
         dlBtn.disabled = false;
         goBtn.disabled = false;
         // 采样为空（0 秒）时没有可播内容，提示换一段文字；否则尝试自动播放。
-        if (!dur) setStatus('⚠️ 生成音频为 0 秒，试试换一段文字', 'err');
+        if (!dur) setStatus('这次没生成出声音，换一段文字再试试。', 'err');
         else {
           // 合成成功即给出完成提示：自动播放成功时不会进入下面的 catch，旧代码会停在“正在合成（已等待 N 秒）”造成误解。
-          setStatus('✅ 合成完成，可试听或下载 WAV', 'ok');
+          setStatus('合成好了，可以试听或下载 WAV。', 'ok');
           /* player.play() 返回 Promise：浏览器自动播放策略可能拒绝（例如非用户手势触发），拦截时只提示点播放条 ▶，不算合成失败。 */
           player.play().catch(function () {
-            setStatus('✅ 完成 · 浏览器拦了自动播放，点播放条 ▶ 试听', 'ok');
+            setStatus('合成好了，点下面的播放条 ▶ 就能听。', 'ok');
           });
         }
         return;
       }
-      /* 合成失败：恢复按钮、停掉等待计时、隐藏进度，把 Worker 传来的中文原因标红显示（引擎仍可用，可重试）。 */
+      /* 合成失败：恢复按钮、停掉等待计时、隐藏进度，把 Worker 传来的原因先翻成自然中文再标红显示（引擎仍可用，可重试）。 */
       if (m.type === 'synth-err') {
         syncing = false;
         goBtn.disabled = false;
         stopWaitTxt();
         hideProg();
-        setStatus('❌ ' + m.message, 'err');
+        console.warn('语音处理失败（技术详情，仅用于排查）:', m.message);
+        setStatus(plainWorkerError(m.message), 'err');
         return;
       }
     };
@@ -541,7 +567,9 @@
       goBtn.disabled = false;
       stopWaitTxt();
       hideProg();
-      setStatus('❌ 引擎线程异常：' + (e && e.message || '未知') + '，请刷新页面', 'err');
+      // 技术异常只记 console.warn，界面给自然中文与明确的下一步。
+      console.warn('语音功能运行异常（技术详情，仅用于排查）:', e && (e.message || e));
+      setStatus('语音功能刚才出了点问题，刷新页面再试一次。', 'err');
     };
   }
 
@@ -631,9 +659,9 @@
    * 副作用：改按钮禁用状态/状态栏/进度区并投递消息；结果由 startWorker 里注册的 synth-ok / synth-err 分支接手。 */
   goBtn.addEventListener('click', function () {
     var text = textEl.value.trim();
-    if (!text) { setStatus('⚠️ 先输入文字', 'err'); return; }
-    if (!ready) { setStatus('⚠️ 模型还没准备好，稍等片刻再试', 'err'); return; }
-    if (syncing) { setStatus('⚠️ 上一次合成还没结束，稍等', 'err'); return; }
+    if (!text) { setStatus('先输入想让它念的文字吧。', 'err'); return; }
+    if (!ready) { setStatus('语音模型还在准备，稍等一会儿再试。', 'err'); return; }
+    if (syncing) { setStatus('上一句还在合成，稍等一下。', 'err'); return; }
     syncing = true;
     goBtn.disabled = true;
     dlBtn.disabled = true;
@@ -641,8 +669,8 @@
     var est = Math.max(5, Math.round(text.length * 0.3 / parseFloat(speedEl.value)));
     /* 初始 30% 只是“已开始等待”的占位目标（没有真实进度事件），等 Worker 回 synth-ok/synth-err 才结束；
      * startWaitTxt 每秒更新已等待秒数，避免长时间像卡死。 */
-    showProg(30, '⏳ 正在合成，预计剩余 ' + fmtSec(est) + '，预计完成 ~' + fmtClock(est));
-    startWaitTxt('🎙️ 正在合成', '预计总共 ' + fmtSec(est) + '');
+    showProg(30, '正在合成，预计还要 ' + fmtSec(est) + '，预计完成 ~' + fmtClock(est));
+    startWaitTxt('正在合成', '预计总共 ' + fmtSec(est));
     workerSend({
       type: 'synth',
       text: text,
@@ -748,7 +776,7 @@
    *    真正的重载成功提示由 Worker 的 lex-ok 消息更新。副作用：写 localStorage、发 Worker 消息、改 DOM、设定时器。 */
   lexSaveBtn.addEventListener('click', function () {
     if (!ready || !baseLex) {
-      setLexMessage('⚠️ 模型还没就绪，先等一下再保存', 'msg err');
+      setLexMessage('语音模型还在准备，稍等一会儿再保存。', 'msg err');
       return;
     }
     // 解析：有效行变成 lexicon 行，格式错误逐行收进 parsed.errors，不抛异常。
@@ -762,13 +790,13 @@
     // 用原始词典文本 + 有效条目生成完整的新 lexicon；随后只把文本发给 Worker，由它写入虚拟文件系统并重建引擎。
     var rebuilt = rebuildLex(parsed.entries);
     lexSaveBtn.disabled = true;
-    showProg(100, '🛠 正在重载词典并重建引擎（约 10~15 秒）…');
+    showProg(100, '正在应用读音纠正，大约要等 10~15 秒…');
     workerSend({ type: 'lex-update', text: rebuilt.text });
     // 有无效行时用警告样式提示「有效 N 条、忽略 M 行、第一条错误」；全部有效则提示已保存并等待重载。
     if (parsed.errors.length) {
       setLexMessage('⚠️ 有效 ' + parsed.entries.length + ' 条，忽略无效 ' + parsed.errors.length + ' 行：' + parsed.errors[0], 'msg err');
     } else {
-      setLexMessage('⏳ 已保存 ' + parsed.entries.length + ' 条，等待引擎重载…', 'msg');
+      setLexMessage('已保存 ' + parsed.entries.length + ' 条，正在应用读音纠正…', 'msg');
     }
     // 兜底：30 秒后恢复按钮，即使 Worker 没有回复也不会永久禁用（lex-ok/synth-err 都不会提前恢复它）。
     setTimeout(function () { lexSaveBtn.disabled = false; }, 30000);

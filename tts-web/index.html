@@ -5,12 +5,12 @@
 样式模板：games/tts.html（旧声库实验室，现已重定向到本页）黑紫风格 + 深色适配。
 【加载顺序（按文档出现顺序，改动时不能乱）】
   1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=23 三份样式。
-  2. body 末尾：内联主题脚本 → 主内容（顶部有本地合成/首次 170MB 大小提示、合成表单、读音纠正、底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=28。
+  2. body 末尾：内联主题脚本 → 主内容（顶部简要提示、文本框、常用语速/音色、更多设置折叠区、进度/试听与底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=29。
      php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；app.js 加载后直接启动本地 Worker，不再等待登录门禁。
 【主要脚本关系】
-  - app.js?v=28：主线程 UI，绑定主卡片里的 #text、六个滑块、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=23')，注册 sw.js；
+  - app.js?v=29：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
     模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
-  - tts-worker.js?v=23：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；
+  - tts-worker.js?v=24：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；发给页面的阶段/错误文案改成普通人话；
   - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（缓存名/VERSION 都在 sw.js 里维护）；
   - php2lex.js?v=22：原创拼音→lexicon 转换 + 第三方 opencpop-strict 词表（MIT）。
 【2026-12-26 公开化改动】
@@ -81,6 +81,64 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
    进度填充条 #progBar 的渐变与宽度由 app.js 改 style.width，文字 #progPct 由脚本更新。 */
 #progWrap .msg { margin-top:4px; }
 .dark-mode #progWrap > div > div { background:#333 !important; }
+
+/* ===== 2026-12-26 第六轮：首屏更像给普通访客用的「把文字念出来」，不是工程师调音台 ===== */
+/* 提示与底部说明：去掉原来分散在标签里的行内样式，统一成可随主题切换的 .tts-info；
+   顶部提示只保留首次下载与隐私，不在这里塞操作教学。 */
+.tts-info { color:#6543a5; background:#f3eeff; border-radius:8px; padding:7px 10px; line-height:1.7; }
+.dark-mode .tts-info { color:#e4d8ff; background:rgba(124,92,191,.22); }
+.tts-hint { margin:0 0 10px; }
+/* 主要输入框是最显眼的操作区域：字号 16px 防 iOS 自动放大，手机 390 宽度下随卡片收缩，不固定宽度。 */
+.box #text { min-height:132px; line-height:1.65; }
+/* 常用控制只留语速和音色；每行允许换行，label 可点（for 绑定 input），窄屏不固定宽度。 */
+.tts-basic { display:grid; gap:2px; margin-top:10px; }
+.tts-basic .ctl { margin:4px 0; }
+.tts-pitch .tts-presets { flex:1 1 100%; display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 4px; }
+.tts-presets button { min-height:44px; margin:0; padding:6px 15px; border:1px solid #d9d0ee; border-radius:10px; background:#ede7fb; color:#4e2f8e; font-size:13px; font-weight:650; }
+.tts-presets button:hover { background:#e2d8f7; }
+.dark-mode .tts-presets button { background:#2f2942; color:#d9ccff; border-color:#514665; }
+.dark-mode .tts-presets button:hover { background:#3b3154; }
+/* 主按钮「合成并试听」比下载按钮更醒目；下载在生成成功前为次要的描边样式，禁用时仍清楚表示还不能点。
+   两个按钮高度至少 44px 方便触屏；手机窄时 flex-wrap 自动换行，不撑破卡片。 */
+.tts-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px 0 0; }
+.tts-actions button { margin:0; min-height:46px; }
+#go { min-height:50px; padding:12px 28px; border:1px solid transparent; background:#7C5CBF; color:#FBF9FE; font-size:17px; font-weight:700; box-shadow:0 8px 20px rgba(124,92,191,.28); }
+#go:hover:not(:disabled) { background:#6543a5; }
+#go:disabled { background:#b9a7e0; color:#FBF9FE; border-color:transparent; box-shadow:none; cursor:wait; }
+#dl { background:transparent; color:#6543a5; border:1px solid #b9a7e0; padding:11px 16px; }
+#dl:hover:not(:disabled) { background:#ede7fb; }
+#dl:disabled { background:transparent; color:#8f84a3; border-color:#ddd4ea; cursor:not-allowed; opacity:.82; }
+.dark-mode #dl { background:transparent; color:#d4c6ff; border-color:#66568f; }
+.dark-mode #dl:hover:not(:disabled) { background:rgba(124,92,191,.22); }
+.dark-mode #dl:disabled { color:#8f86a3; border-color:#40394f; }
+.box #eta { margin:8px 0 0; font-size:13px; }
+/* 可展开的「更多设置」：默认收起，只暴露一行说明；体积、情绪、韵律、停顿、读音纠正都在里面。
+   使用原生 details/summary，键盘/触屏/读屏都能开关；summary 至少 46px 高，窄屏标题文字过长时说明可省略但不挤出箭头。 */
+.tts-more { margin-top:14px; border:1px solid #d9d0ee; border-radius:12px; background:rgba(124,92,191,.045); text-align:left; overflow:hidden; }
+.tts-more > summary { list-style:none; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; column-gap:8px; min-height:48px; padding:8px 14px; color:#4e2f8e; font-size:14px; font-weight:700; cursor:pointer; }
+.tts-more > summary::-webkit-details-marker { display:none; }
+.tts-more > summary::after { content:"▾"; color:#6543a5; font-size:12px; transition:transform var(--mm-dur-1, .2s) ease; }
+.tts-more[open] > summary::after { transform:rotate(180deg); }
+.tts-more > summary:hover, .tts-more[open] > summary { background:rgba(124,92,191,.08); }
+.tts-more > summary:focus-visible { outline:2px solid #7C5CBF; outline-offset:-2px; }
+.tts-more-note { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#6f6482; font-size:12px; font-weight:400; }
+.tts-more-body { display:grid; gap:2px; padding:8px 14px 14px; border-top:1px solid #e4dcf3; }
+.tts-more-body #lexBox { margin-top:8px; padding-top:10px; border-top:1px dashed #d9d0ee; }
+.tts-more-body #lexSave { min-height:44px; }
+.dark-mode .tts-more { border-color:#4a405d; background:rgba(124,92,191,.08); }
+.dark-mode .tts-more > summary { color:#d4c6ff; }
+.dark-mode .tts-more > summary::after { color:#c2b2f0; }
+.dark-mode .tts-more > summary:hover, .dark-mode .tts-more[open] > summary { background:rgba(124,92,191,.16); }
+.dark-mode .tts-more-note { color:#bfb4d8; }
+.dark-mode .tts-more-body { border-top-color:#4a405d; }
+.dark-mode .tts-more-body #lexBox { border-top-color:#4a405d; }
+/* 很窄屏幕：缩短左右内边距，让主按钮和高级设置仍有舒适空间；不改变字号防止 iOS 放大。 */
+@media (max-width:420px) {
+  .tts-actions { gap:8px; }
+  #go { padding-left:22px; padding-right:22px; }
+  .tts-more > summary { padding-left:12px; padding-right:12px; }
+  .tts-more-body { padding-left:12px; padding-right:12px; }
+}
 </style>
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
@@ -101,83 +159,97 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 
 <h1>把文字念出来</h1>
 
-<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=28 操作；下面每个带 id 的元素在 app.js 开头被缓存
+<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=29 操作；下面每个带 id 的元素在 app.js 开头被缓存
      （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）。
      改结构时保留这些 id；数据来源：模型下载/合成结果都来自本机 Worker，不来自远端接口。 -->
+<!-- 区块：主卡片 .box —— 2026-12-26 第六轮改为「常用在上、高级收起」：首屏只展示提示、文本框、语速/音色、合成并试听；
+     音量、情绪、韵律、句间停顿与读音纠正放进原生 details#moreSettings，展开后仍是原来的控件。
+     app.js 仍按 id 缓存全部控件（hint、text、六个滑块及值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go/dl、
+     progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）；DOM id 与默认值全部保留，改结构时不要删。 -->
 <div class="box">
-    <!-- 区块：顶部说明 #hint —— 初始写着本地合成与操作提示；app.js 收到 Worker 的 ready 后会把文字换成“模型已缓存到本机…”。 -->
-    <div class="msg" id="hint" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
-        在浏览器里把文字念成语音。不用装软件，文字也不会传出去。第一次打开要下载约 170MB 的模型，之后会缓存在这台设备上；输入文字、调好语速和音色，点「合成并试听」就行。
+    <!-- 区块：顶部说明 #hint —— 只讲人话：能做什么、文字不会外传、首次约 170MB。模型就绪后由 app.js 换成已准备好/可离线提示。 -->
+    <div class="msg tts-info tts-hint" id="hint">
+        把文字念成语音，不用装软件，文字也不会传出去。第一次打开要下载约 170MB 的模型，之后会缓存在这台设备上。
     </div>
 
-    <!-- 区块：合成文本输入 #text —— app.js 监听它的 input 事件由 updateEta 重算 #eta；点 #go 时读取并去掉首尾空白，作为 text 发给同源 Worker（只在本机内存，不上传）。 -->
-    <textarea id="text" placeholder="例如：大家好，我是毛毛的声音，欢迎来到我的声库实验室。"></textarea>
+    <!-- 区块：合成文本输入 #text —— app.js 监听 input 重算预计时间；点「合成并试听」时读取去空白后的文字，只经 postMessage 交给同源 Worker。 -->
+    <textarea id="text" placeholder="例如：欢迎来到毛毛的网站，今天想听点什么？"></textarea>
 
-    <!-- 区块：音效滑块 ① 语速 #speed（0.6~1.6，显示 #speedV）—— app.js 的 updateEta 与合成消息里的 speed 都读它；数值经 parseFloat 后参与估算/传给引擎，不是 WAV 后处理。 -->
-    <div class="ctl">
-        <label>语速</label>
-        <input type="range" id="speed" min="0.6" max="1.6" step="0.05" value="1.0">
-        <b id="speedV">1.00×</b>
+    <!-- 区块：常用控制（默认可见）—— ① 语速 #speed → #speedV；② 音色 #pitch → #pitchV，以及三个快捷音色按钮。
+         按钮不加行内小样式，改由 .tts-presets 统一保证 44px 触控高度与亮暗配色。 -->
+    <div class="tts-basic">
+        <div class="ctl">
+            <label for="speed">语速</label>
+            <input type="range" id="speed" min="0.6" max="1.6" step="0.05" value="1.0">
+            <b id="speedV">1.00×</b>
+        </div>
+        <div class="ctl tts-pitch">
+            <label for="pitch">音色</label>
+            <input type="range" id="pitch" min="0.75" max="1.35" step="0.05" value="1.0">
+            <b id="pitchV">原声</b>
+            <div class="tts-presets" role="group" aria-label="音色快捷选项">
+                <button id="pLow" class="mm-btn" type="button">低沉</button>
+                <button id="pNor" class="mm-btn" type="button">原声</button>
+                <button id="pHigh" class="mm-btn" type="button">清脆</button>
+            </div>
+        </div>
     </div>
-    <!-- 区块：音效滑块 ② 音量 #volume（1~8，步长 0.5，显示 #volumeV）—— 传给 app.js 的 applyVolume，实时/显示不是它，只改这个滑块；最终“÷4 → 增益 0.25~2.0”在合成成功后的采样处理里生效。 -->
-    <div class="ctl">
-        <label>音量</label>
-        <input type="range" id="volume" min="1" max="8" step="0.5" value="4">
-        <b id="volumeV">4.0×</b>
+
+    <!-- 区块：合成与下载按钮 —— #go 是主按钮（初始 disabled，Worker ready 后由 app.js 启用）；
+         #dl 在合成成功前 disabled、成功后由 app.js 启用并下载 lastWav。 -->
+    <div class="tts-actions">
+        <button id="go" class="mm-btn" type="button" disabled>合成并试听</button>
+        <button id="dl" class="mm-btn" type="button" disabled>下载 WAV</button>
     </div>
-    <!-- 区块：音效滑块 ③ 音色 #pitch（0.75~1.35，显示 #pitchV 用“原声/低沉/清脆”标签）与 #pLow（0.85）、#pNor（恢复六项默认）、#pHigh（1.2）快捷按钮；
-         音色由 app.js 的 pitchShift 在合成后重采样实现，所以只影响试听/下载的 WAV，不需重建引擎。 -->
-    <div class="ctl">
-        <label>🎚️ 音色</label>
-        <input type="range" id="pitch" min="0.75" max="1.35" step="0.05" value="1.0">
-        <b id="pitchV">原声</b>
-        <button id="pLow" style="padding:5px 8px;font-size:12px;">低沉</button>
-        <button id="pNor" style="padding:5px 8px;font-size:12px;">原声</button>
-        <button id="pHigh" style="padding:5px 8px;font-size:12px;">清脆</button>
-    </div>
-    <!-- 区块：音效滑块 ④ 情绪 #noise（0.4~1.1，显示 #noiseV 为乘以 100 的相对值）—— 对应 Worker 合成参数 noiseScale；它属于构建引擎时的参数，
-         改动会在下次合成时触发引擎重建（页面提示约 10 秒），所以旁边注明“调整后下次合成生效”。 -->
-    <div class="ctl">
-        <label>情绪</label>
-        <input type="range" id="noise" min="0.4" max="1.1" step="0.05" value="0.8">
-        <b id="noiseV">80</b>
-        <span class="note" style="margin:0;">低一点听起来更稳，高一点情绪更外放；下次合成时生效。</span>
-    </div>
-    <!-- 区块：音效滑块 ⑤ 韵律 #noiseW（0.4~1.2，显示 #noiseWV）—— 对应 Worker 的 noiseScaleW，同样在下次合成时按需重建引擎生效。 -->
-    <div class="ctl">
-        <label>韵律</label>
-        <input type="range" id="noiseW" min="0.4" max="1.2" step="0.05" value="0.95">
-        <b id="noiseWV">95</b>
-        <span class="note" style="margin:0;">低一点更平，高一点起伏更明显。</span>
-    </div>
-    <!-- 区块：音效滑块 ⑥ 句间停顿 #silence（0.08~0.6，显示 #silenceV）—— 对应 Worker 的 silenceScale，句号后的停顿缩放；也在下次合成时生效。 -->
-    <div class="ctl">
-        <label>句间停顿</label>
-        <input type="range" id="silence" min="0.08" max="0.6" step="0.02" value="0.2">
-        <b id="silenceV">20</b>
-        <span class="note" style="margin:0;">句号后面停多久。</span>
-    </div>
-    <!-- 区块：预计生成时间 #eta —— app.js 的 updateEta 根据 #text 字数与 #speed 估算的提示文字（默认“预计生成时间：—”），不是引擎实测。 -->
+
+    <!-- 区块：预计生成时间 #eta —— 由 app.js 根据字数和语速估算，仅作提示，不是引擎实测。 -->
     <div class="msg" id="eta">预计生成时间：—</div>
 
-    <!-- 区块：读音纠正 #lexBox —— #lexText 每行“词=带调拼音”（HTML 实体 &#10; 让 placeholder 里换行）；#lexSave 点击后 app.js 调 php2lex.js 的 pyToLexiconLine
-         转成词典行、rebuildLex 合并后经 Worker 热重载引擎；#lexMsg 显示保存/错误状态，草稿存 localStorage 的 'ttsLex'。 -->
-    <div id="lexBox">
-        <div class="msg" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
-            读音纠正（多音字）：每行一条 <b>词=带调拼音</b>，比如 <b>还书=huan2 shu1</b>、<b>重庆=chong2 qing4</b>，轻声写 0 或 5。保存后要重新载入模型，大约等 10~15 秒，之后的合成就按新读音来。
+    <!-- 区块：更多设置（默认折叠）—— 把原来平铺在首屏的音量、情绪、韵律、句间停顿、读音纠正收进来。
+         原生 details 不需新脚本；内部各控件 id 与事件绑定全部不变，收起时键盘 Tab 也不会跳过页面主要按钮直达次要滑块。 -->
+    <details id="moreSettings" class="tts-more">
+        <summary>更多设置<span class="tts-more-note">音量、情绪、韵律、停顿、读音纠正</span></summary>
+        <div class="tts-more-body">
+            <!-- 音量 #volume（1~8）→ #volumeV；合成成功后 app.js 的 applyVolume 才按它调增益。 -->
+            <div class="ctl">
+                <label for="volume">音量</label>
+                <input type="range" id="volume" min="1" max="8" step="0.5" value="4">
+                <b id="volumeV">4.0×</b>
+            </div>
+            <!-- 情绪 #noise（0.4~1.1）→ #noiseV；对应 Worker 的 noiseScale，属于构建引擎参数，下次合成生效。 -->
+            <div class="ctl">
+                <label for="noise">情绪</label>
+                <input type="range" id="noise" min="0.4" max="1.1" step="0.05" value="0.8">
+                <b id="noiseV">80</b>
+                <span class="note" style="margin:0;">低一点听起来更稳，高一点情绪更外放；下次合成时生效。</span>
+            </div>
+            <!-- 韵律 #noiseW（0.4~1.2）→ #noiseWV；对应 Worker 的 noiseScaleW，同样下次合成时按需重建。 -->
+            <div class="ctl">
+                <label for="noiseW">韵律</label>
+                <input type="range" id="noiseW" min="0.4" max="1.2" step="0.05" value="0.95">
+                <b id="noiseWV">95</b>
+                <span class="note" style="margin:0;">低一点更平，高一点起伏更明显。</span>
+            </div>
+            <!-- 句间停顿 #silence（0.08~0.6）→ #silenceV；对应 Worker 的 silenceScale，句号后的停顿缩放。 -->
+            <div class="ctl">
+                <label for="silence">句间停顿</label>
+                <input type="range" id="silence" min="0.08" max="0.6" step="0.02" value="0.2">
+                <b id="silenceV">20</b>
+                <span class="note" style="margin:0;">句号后面停多久。</span>
+            </div>
+            <!-- 读音纠正 #lexBox —— 文本和按钮功能不变；只在展开「更多设置」后出现。 -->
+            <div id="lexBox">
+                <div class="msg tts-info">
+                    读音纠正（多音字）：每行一条 <b>词=带调拼音</b>，比如 <b>还书=huan2 shu1</b>、<b>重庆=chong2 qing4</b>，轻声写 0 或 5。保存后要重新载入模型，大约等 10~15 秒，之后的合成就按新读音来。
+                </div>
+                <textarea id="lexText" style="width:100%;box-sizing:border-box;min-height:90px;" placeholder="还书=huan2 shu1&#10;觉得=jue2 de0&#10;重庆=chong2 qing4"></textarea>
+                <button id="lexSave" class="mm-btn" type="button">保存读音纠正</button>
+                <span class="msg" id="lexMsg"></span>
+            </div>
         </div>
-        <textarea id="lexText" style="width:100%;box-sizing:border-box;min-height:90px;" placeholder="还书=huan2 shu1&#10;觉得=jue2 de0&#10;重庆=chong2 qing4"></textarea>
-        <button id="lexSave">保存读音纠正</button>
-        <span class="msg" id="lexMsg"></span>
-    </div>
+    </details>
 
-    <!-- 区块：合成与下载按钮 —— #go（app.js 绑定点击流程；初始 disabled，收到 Worker ready 后才启用）；#dl（下载 lastWav，合成成功前 disabled）。
-         合成进行中两个按钮都会被禁用；按钮文字里的图标只是文案。 -->
-    <button id="go" disabled>合成并试听</button>
-    <button id="dl" style="margin-top:10px;" disabled>下载 WAV</button>
-
-    <!-- 区块：进度区 #progWrap —— 初始 display:none；app.js 的 showProg/hideProg 负责显隐。内层 #progBar 的 style.width 与 #progPct 的文字由 setProgW 更新
-         （外层底槽用 overflow:hidden 裁出圆角，百分比用绝对定位居中盖在填充条上）；#progTxt 显示下载/初始化/合成阶段说明。 -->
+    <!-- 区块：进度区 #progWrap —— 初始隐藏；下载/准备/合成时由 app.js 的 showProg/hideProg 显示并更新百分比，文案只说人话。 -->
     <div id="progWrap" style="display:none;margin-top:8px;">
         <div style="background:#efe9ff;border-radius:10px;height:22px;overflow:hidden;position:relative;border:1px solid #d9d0ee;">
             <div id="progBar" style="height:100%;width:0%;background:linear-gradient(90deg,#7C5CBF,#9d7ce0);transition:width .3s;"></div>
@@ -185,19 +257,17 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
         </div>
         <div class="msg" id="progTxt"></div>
     </div>
-    <!-- 区块：状态栏 #status —— app.js 的 setStatus(txt, cls) 写文字并切换 'msg' / 'msg ok' / 'msg err' 类（绿=成功、红=失败）。 -->
+    <!-- 区块：状态栏 #status —— app.js 的 setStatus(txt, cls) 写文字并切换 'msg' / 'msg ok' / 'msg err' 类；新文案不含内部技术词。 -->
     <div class="msg" id="status"></div>
 
-    <!-- 区块：试听区 #playerWrap —— 初始 display:none，合成成功（synth-ok）才显示；#player 是 audio 控件，app.js 把本次 WAV Blob 的临时 URL 赋给它的 src
-         并调用 load()/play()；#fileinfo 显示合成耗时、音频秒数与格式说明。每次换音频前旧的 blob URL 会被释放。 -->
+    <!-- 区块：试听区 #playerWrap —— 合成成功才显示，含 #player 与 #fileinfo；每次换新音频都会释放旧 blob URL。 -->
     <div id="playerWrap" style="display:none;">
         <audio id="player" controls></audio>
         <div class="fileinfo" id="fileinfo"></div>
     </div>
 
-    <!-- 区块：底部说明 .note —— 静态文案：本地合成、MeloTTS（MIT 可商用）、首次模型约 170MB、首次初始化约 10~30 秒、调音效/读音后首句约 10~15 秒。
-         这些耗时/大小是页面提示，真实模型清单与大小见 app.js 的 MODEL_FILES；改一处要同步核对另一处。 -->
-    <div class="note">语音引擎是 MeloTTS（MIT 许可，可商用）。模型约 170MB，第一次打开要下载，之后走浏览器缓存；第一次加载到这台设备大约 10~30 秒。改了音效或读音纠正后，第一句大约多等 10~15 秒。文字只在你的设备上合成。</div>
+    <!-- 区块：底部说明 .note —— 只保留游客需要知道的事实：本机合成、170MB、缓存、约略耗时、引擎与 MIT 许可。 -->
+    <div class="note">文字只在这台设备上合成，不会上传。模型约 170MB，第一次打开要下载，之后会走浏览器缓存；第一次准备大约需要 10~30 秒。调整音效或读音纠正后，第一句可能多等 10~15 秒。语音引擎是 MeloTTS（MIT 许可，可商用）。</div>
 </div>
 
 <!-- 区块：Emscripten wasm 的主线程配置 —— 下面内联脚本定义全局 Module 供 Emscripten（把 C/C++ 编译成 wasm 的工具链）胶水读取：
@@ -216,10 +286,10 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
   };
 </script>
 <!-- 区块：脚本加载顺序（不可调换）—— php2lex.js?v=22 先（暴露 PY_MAP 与 pyToLexiconLine，供 app.js 在保存读音纠正时调用），
-     app.js?v=28 后（主线程 UI，包在 IIFE 里，直接启动本地 Worker；不再挂 __ttsGate* 或需要任何登录门禁）。两者都是普通同步脚本；
+     app.js?v=29 后（主线程 UI，包在 IIFE 里，直接启动本地 Worker；不再挂 __ttsGate* 或需要任何登录门禁）。两者都是普通同步脚本；
      改文件内容要同步递增这里的 ?v= 与 sw.js 的 VERSION。 -->
 <script src="php2lex.js?v=22"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 
 <!-- 2026-12-26：TTS 对所有人公开。原先的登录门禁遮罩、Firebase 登录脚本、用户状态条与站长欢迎动画已整体移除；
      app.js 在加载后直接启动浏览器本地 Worker。文字只在访客自己的浏览器里合成，不上传服务器，也不需要任何站长令牌。 -->

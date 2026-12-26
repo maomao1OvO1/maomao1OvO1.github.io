@@ -1,6 +1,6 @@
 # 许可证范围 / License Scope
 
-最后更新：2026-12-25
+最后更新：2026-12-26
 
 本文件说明根目录 [LICENSE](./LICENSE) 里的 MIT 许可在本仓库中的适用范围。它不构成法律意见，也不是对第三方内容的授权。
 
@@ -24,7 +24,7 @@
 
 | 路径 / 文件 | 内容 | 作者 / 来源 | 许可 / 授权状态 | 适用本站 MIT？ |
 |---|---|---|---|---|
-| Dizzylab 账号/专辑链接与官方 `embed.svg` 徽章 | `music.html`、`index.html` 中的 dizzylab 官方链接；《漫漫长夜》一张官方徽章（外链加载） | Dizzylab 及对应专辑作者/权利人（5 张专辑：漫漫长夜、D.W.U、无处安放、Bon Bon Appétit!!、Mutown Grooove；见 [music.html](./music.html) 链接） | 第三方内容；只链接官方页面/使用官方徽章，**不复制音频或封面进仓库，不嵌入播放器**，不适用本站 MIT；版权归 dizzylab/原作者 | 否 |
+| Dizzylab 账号/专辑链接与官方 `embed.svg` 徽章 | `music.html`、`index.html` 中的 dizzylab 官方链接；五张专辑的官方徽章（均为 dizzylab 官方 `embed.svg` 外链加载：漫漫长夜、D.W.U、无处安放、Bon Bon Appétit!!、Mutown Grooove） | Dizzylab 及对应专辑作者/权利人；五张官方专辑页与徽章地址见 [music/README.md](./music/README.md) 与 [music.html](./music.html) | 第三方内容；只链接官方页面/使用官方徽章，**不复制官方 SVG、音频或封面进仓库，不嵌入播放器**，不适用本站 MIT；版权归 dizzylab/原作者 | 否 |
 | `games/stockfish/` | Stockfish.js 18.0.8 的 JS / WASM 引擎及包装元数据 | Stockfish.js：Nathan Rugg / Chess.com, LLC；基于 Stockfish（T. Romstad、M. Costalba、J. Kiiski、G. Linscott 等） | **GPLv3**（[许可证全文](./games/stockfish/LICENSE)）；对应源码、版本链接与构建方式见 [games/stockfish/SOURCE.md](./games/stockfish/SOURCE.md) | 否（按 GPLv3） |
 | `games/go/katago-test/` | Web KaTrain 离线 PWA 构建、棋盘主题、图标、模型、脚本与资源 | Web KaTrain 0.0.0（gitHash `7a0a487`，commitDate 2026-07-02；构建 2026-08-04），Copyright (c) 2026 Web KatRain Contributors；<https://github.com/Sir-Teo/web-katrain> | 应用 **MIT**（[全文](./games/go/katago-test/LICENSE)）；KataGo 小型测试网络、KaTrain/主题图像、PWA 资产与打包 JS 依赖的归属/许可见 [THIRD_PARTY_NOTICES.md](./games/go/katago-test/THIRD_PARTY_NOTICES.md) | 否 |
 | `games/go/katago-test/models/katago-small.bin.gz` | KataGo 小型测试网络 | 上游构建脚本从 `lightvector/KataGo` 获取；Copyright David J. Wu（"lightvector"）及贡献者 | KataGo 仓库整体 **MIT**（<https://github.com/lightvector/KataGo/blob/master/LICENSE>）；该测试网络按仓库 MIT 收录，详见 Web KaTrain [THIRD_PARTY_NOTICES.md](./games/go/katago-test/THIRD_PARTY_NOTICES.md) | 否 |
@@ -79,4 +79,4 @@
 
 ## English summary
 
-The MIT license in [LICENSE](./LICENSE) applies **only** to original source code, documentation and owned assets by `maomao1OvO1`, unless a file states otherwise. It does **not** cover third-party components, the Dizzylab links/embed badge, or any music/audio (the site currently hosts no audio files; the music page only links to Dizzylab official pages). Third-party components remain under their respective licenses: Stockfish.js is GPLv3 (with source information in `games/stockfish/SOURCE.md`); Web KaTrain, KataGo and its test network are MIT under their upstream licenses, with bundled dependency notices in `games/go/katago-test/THIRD_PARTY_NOTICES.md`; TTS model data is MeloTTS MIT / sherpa-onnx Apache-2.0 with notices in the `maomao-site-assets` repository; Solar System Scope textures are CC BY 4.0 and credited visibly on the page. Four unlicensed music tracks, four cover images, and the previously retained original game BGM were removed from the current public tree and site; originals are retained in a private backup. The music page now shows Dizzylab official links (and one tested-correct official badge) without hosting audio. The current tree has no unresolved “to be confirmed” license item. This notice is a scope clarification, not legal advice.
+The MIT license in [LICENSE](./LICENSE) applies **only** to original source code, documentation and owned assets by `maomao1OvO1`, unless a file states otherwise. It does **not** cover third-party components, the Dizzylab links/embed badges, or any music/audio (the site currently hosts no audio files; the music page only links to Dizzylab official pages). Third-party components remain under their respective licenses: Stockfish.js is GPLv3 (with source information in `games/stockfish/SOURCE.md`); Web KaTrain, KataGo and its test network are MIT under their upstream licenses, with bundled dependency notices in `games/go/katago-test/THIRD_PARTY_NOTICES.md`; TTS model data is MeloTTS MIT / sherpa-onnx Apache-2.0 with notices in the `maomao-site-assets` repository; Solar System Scope textures are CC BY 4.0 and credited visibly on the page. Four unlicensed music tracks, four cover images, and the previously retained original game BGM were removed from the current public tree and site; originals are retained in a private backup. The music page now shows Dizzylab official links and official external badges for all five albums without hosting audio, SVG copies, covers or a player. The current tree has no unresolved “to be confirmed” license item. This notice is a scope clarification, not legal advice.

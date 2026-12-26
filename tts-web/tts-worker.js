@@ -1,7 +1,7 @@
 /* 🎙️ 声库实验室 · 网页版 —— Web Worker：引擎 + 合成（模型由主线程下载后 transfer 过来）
  * 【用途】Web Worker（浏览器提供的后台线程脚本）在这里负责加载 sherpa-onnx wasm 引擎并在本机做 MeloTTS 离线合成；
  *   模型加载与推理很耗时，放进 Worker 就不会卡住页面按钮/进度条。文本只在内存里交给引擎，不会上传到任何服务器。
- * 【加载/调用方】tts-web/app.js 的 startWorker() 里 new Worker('tts-worker.js?v=23')；
+ * 【加载/调用方】tts-web/app.js 的 startWorker() 里 new Worker('tts-worker.js?v=24')；
  *   本 Worker 再用 importScripts 依次加载同目录的 sherpa-onnx-wasm-main-tts.js?v=21（wasm 胶水脚本）和
  *   sherpa-onnx-tts.js?v=21（JS 绑定）。这些第三方文件，以及 .wasm/.data，都由原提供方生成，不要手改或加注释。
  * 【依赖的全局对象/接口】Worker 作用域里的 self、importScripts、fetch、TextEncoder；
@@ -32,7 +32,7 @@
  *      把 samples.buffer transfer 回主线程；
  *   ⑤ 收到 lex-update → 用新文本重写虚拟 FS 里的 /lexicon.txt，再按上次音效参数重建引擎，让读音纠正生效。
  * 【修改注意点】
- *   - 改了本文件要同步递增 app.js 里 new Worker('tts-worker.js?v=23') 的 ?v=，并递增 tts-web/sw.js 的 VERSION；
+ *   - 改了本文件要同步递增 app.js 里 new Worker('tts-worker.js?v=24') 的 ?v=，并递增 tts-web/sw.js 的 VERSION；
  *     若动到 importScripts 的第三方版本（当前都 ?v=21），也要同步 ?v= 与 sw.js 的 CORE / VERSION。
  *   - 这里的 MODEL_FILES 名字必须与 app.js 里负责下载的 MODEL_FILES 对齐；写入的是 Emscripten 的虚拟文件系统
  *     （内存里的模拟目录，不是用户硬盘），所以每次打开页面都要由主线程喂一次模型字节。
@@ -63,7 +63,8 @@ var lastParams = null;
 /* 向主线程发消息的快捷封装。m 是消息对象；t 是可选的所有权转移列表，不传时用空数组表示不转移任何东西。 */
 var post = function (m, t) { self.postMessage(m, t || []); };
 // Worker 脚本一开始求值就报个平安，主线程收到后把这条 msg 显示到进度说明里。
-post({ type: 'stage', msg: 'worker started' });
+// 2026-12-26：发给页面的阶段提示改为日常中文；内部模块名、文件名、wasm/glue 细节不再直接显示给访客。
+post({ type: 'stage', msg: '正在准备语音模型…' });
 
 /* 检查是否还有模型没收到：遍历 MODEL_FILES，只要有一个名字在 got 里没被标记就到齐之前返回 true。
  * @returns {boolean} true 表示还缺模型文件。 */
@@ -103,7 +104,7 @@ function fetchEngineBytes() {
         return r.arrayBuffer();
       }).then(function (buf) {
         // 每取完一个就播报阶段与大小（1048576 = 1 MiB），并放进结果表供下面取用。
-        post({ type: 'stage', msg: '已就绪引擎文件 ' + n + '（' + (buf.byteLength / 1048576).toFixed(1) + 'MB）' });
+        post({ type: 'stage', msg: '正在准备语音模型…' });
         out[n] = buf;
       });
     });
@@ -126,7 +127,8 @@ var Module = {
 engineReady2 = fetchEngineBytes().then(function (files) {
   Module.wasmBinary = files['sherpa-onnx-wasm-main-tts.wasm'];
 }).catch(function (e) {
-  post({ type: 'stage', msg: '❌ 引擎文件预取失败：' + (e && e.message || e) });
+  console.warn('语音运行文件下载失败（技术详情）:', e && (e.message || e));
+  post({ type: 'stage', msg: '语音运行文件没准备好，刷新页面再试一次。' });
 });
 
 /* ★ 根治「模型先到、wasm 后到」竞态：模型先暂存内存，等 wasm 就绪（HEAP8 已定义）再写 FS */
@@ -164,12 +166,14 @@ function maybeInit() {
 /* Emscripten 运行时初始化完成后的回调：此时 wasm 已实例化、虚拟 FS 可用。
  * 先广播阶段、置 wasmReady，再调 maybeInit 处理「模型早到/wasm 晚到」两种情况；若初始化抛错则报 synth-err。 */
 Module.onRuntimeInitialized = function () {
-  post({ type: 'stage', msg: 'engine ready（wasm 初始化完成）' });
+  // 运行环境初始化完成只是内部阶段；访客只会看到统一的「正在准备语音模型…」。
+  post({ type: 'stage', msg: '正在准备语音模型…' });
   wasmReady = true;
   try {
     maybeInit();
   } catch (e) {
-    post({ type: 'synth-err', message: '初始化失败：' + (e && (e.message || e.toString()) || String(e)) });
+    console.warn('语音模型初始化失败（技术详情）:', e && (e.message || e.toString()) || e);
+    post({ type: 'synth-err', message: '语音模型没准备好，刷新页面再试一次。' });
   }
 };
 
@@ -245,7 +249,8 @@ self.onmessage = function (ev) {
       // 异常对象直接 JSON.stringify 常常得到 {}（属性不可枚举），所以补上自身属性名一起序列化，便于排查。
       var det = '';
       try { det = JSON.stringify(e, Object.getOwnPropertyNames(e)); } catch (x) { det = String(e); }
-      post({ type: 'synth-err', message: '接收模型失败（' + name + '）：' + det });
+      console.warn('语音数据接收失败（技术详情）:', det);
+      post({ type: 'synth-err', message: '语音模型没准备好，刷新页面再试一次。' });
     }
     return;
   }
@@ -261,13 +266,14 @@ self.onmessage = function (ev) {
       build(lastParams || ttsParamsDefault());
       post({ type: 'lex-ok', count: (msg.count || 0) });
     } catch (e) {
-      post({ type: 'synth-err', message: '读音纠正生效失败：' + (e && (e.message || e.toString()) || String(e)) });
+      console.warn('应用读音纠正失败（技术详情）:', e && (e.message || e.toString()) || e);
+      post({ type: 'synth-err', message: '读音纠正这次没保存成功，稍后再试一次。' });
     }
     return;
   }
   if (msg.type !== 'synth') return;
   // 引擎实例还没建好就拒绝，避免访问 null。
-  if (!tts) { post({ type: 'synth-err', message: '引擎还没就绪，稍等再试' }); return; }
+  if (!tts) { post({ type: 'synth-err', message: '语音模型还在准备，稍等一会儿再试。' }); return; }
   /* 三项音效参数（情绪/韵律/停顿）在构造引擎时就固定了，只能在引擎配置里生效：
    * 与上次不同则先通知主线程 rebuilding（界面显示「正在应用音效设置」），立即重建引擎；构建失败就报错返回，不尝试旧引擎。 */
   var p = msg.params || {};
@@ -276,7 +282,8 @@ self.onmessage = function (ev) {
     try {
       build(p);
     } catch (e) {
-      post({ type: 'synth-err', message: '应用音效设置失败：' + (e && (e.message || e.toString()) || String(e)) });
+      console.warn('应用音效设置失败（技术详情）:', e && (e.message || e.toString()) || e);
+      post({ type: 'synth-err', message: '音效设置这次没应用成功，刷新页面再试一次。' });
       return;
     }
   }
@@ -289,7 +296,8 @@ self.onmessage = function (ev) {
     var ms = Date.now() - t0;
     post({ type: 'synth-ok', samples: audio.samples.buffer, sampleRate: audio.sampleRate, ms: ms }, [audio.samples.buffer]);
   } catch (e) {
-    post({ type: 'synth-err', message: '合成出错：' + (e && (e.message || e.toString()) || String(e)) });
+    console.warn('文字合成失败（技术详情）:', e && (e.message || e.toString()) || e);
+    post({ type: 'synth-err', message: '这段文字没合成成功，再试一次看看。' });
   }
 };
 
@@ -299,27 +307,30 @@ self.onmessage = function (ev) {
  * 全部导入成功后，立刻向主线程要模型清单；随后两个 setTimeout 只做「等待太久」的安抚提示（10 秒编译中、40 秒仍没好），
  * 不取消任何操作，wasm 就绪后由 onRuntimeInitialized 正常推进。 */
 engineReady2.then(function () {
-  post({ type: 'stage', msg: 'loading wasm engine...' });
+  post({ type: 'stage', msg: '正在准备语音模型…' });
   try {
     importScripts('sherpa-onnx-wasm-main-tts.js?v=21');
   } catch (e) {
-    post({ type: 'stage', msg: '❌ GLUE THROW: ' + (e && (e.message || e.toString()) || String(e)) });
+    console.warn('语音运行环境加载失败（技术详情）:', e && (e.message || e.toString()) || e);
+    post({ type: 'stage', msg: '语音运行环境没启动成功，刷新页面再试一次。' });
     return;
   }
   try {
     importScripts('sherpa-onnx-tts.js?v=21');
   } catch (e) {
-    post({ type: 'stage', msg: '❌ BINDING THROW: ' + (e && (e.message || e.toString()) || String(e)) });
+    console.warn('语音绑定加载失败（技术详情）:', e && (e.message || e.toString()) || e);
+    post({ type: 'stage', msg: '语音运行环境没启动成功，刷新页面再试一次。' });
     return;
   }
-  post({ type: 'stage', msg: 'glue imported' });
+  post({ type: 'stage', msg: '正在准备语音模型…' });
   setTimeout(function () {
-    if (!wasmReady) post({ type: 'stage', msg: '⚙️ 引擎编译中（约 10~40 秒，模型已就位，请稍候）…' });
+    if (!wasmReady) post({ type: 'stage', msg: '正在准备语音模型，大约还要 10~40 秒…' });
   }, 10000);
   setTimeout(function () {
-    if (!wasmReady) post({ type: 'stage', msg: '⚠️ 引擎 40 秒仍未就绪（极少见；刷新重试）' });
+    if (!wasmReady) post({ type: 'stage', msg: '语音模型准备得有点久，可以刷新页面再试一次。' });
   }, 40000);
   post({ type: 'need-models', files: MODEL_FILES.map(function (f) { return f.name; }) });
 }).catch(function (e) {
-  post({ type: 'stage', msg: '❌ 引擎预取失败：' + (e && (e.message || e.toString()) || String(e)) });
+  console.warn('语音运行文件预取失败（技术详情）:', e && (e.message || e.toString()) || e);
+  post({ type: 'stage', msg: '语音运行文件没准备好，刷新页面再试一次。' });
 });

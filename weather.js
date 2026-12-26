@@ -1,14 +1,14 @@
 // ============================================================================
 // 文件：weather.js
 // 用途：网页上的「天气小部件」前端脚本。负责展示当前城市天气，并提供两类交互：
-//       1) 自动加载：优先用浏览器 localStorage 里保存的城市；没有则用 ipapi 接口
-//          按照当前访问者的公网 IP 反查位置；
+//       1) 自动加载：优先用浏览器 localStorage 里保存的手动城市；没有则用公开 IP 定位接口
+//          按当前访客的公网 IP 找城市；拿不到城市时不猜默认值，直接请访客自己输入；
 //       2) 手动修改："修改城市" 输入框通过 Open-Meteo 的地理编码接口把城市名
 //          转成经纬度，保存到 localStorage 后重新获取天气；"用 IP 获取天气"
 //          按钮则清空手动保存、回到按 IP 定位。
 // 数据来源（均为无需密钥的公开接口）：
 //       - 天气数据：Open-Meteo 天气预报 API（api.open-meteo.com）
-//       - 位置定位：ipapi 的 IP 定位接口（ipapi.co/json/）
+//       - 位置定位：ip.sb / ipwhois.app / ipwho.is / ipinfo.io 多源降级（见 ipLocate）
 //       - 城市查询：Open-Meteo 地理编码接口（geocoding-api.open-meteo.com/v1/search）
 // 被谁引用：由对应的 HTML 页面通过 <script src="weather.js"></script> 引入。
 // 注意：本文件调用的是公开免密钥接口，不含任何密钥/令牌值。
@@ -30,7 +30,7 @@
 //   - 隐私：选城市时会把城市名/经纬度保存到当前浏览器 localStorage（换设备不会同步）；IP 定位会直接请求第三方
 //     公开接口，对方能看到访客的公网 IP。这里没有本站中转，也不保存完整 IP。
 //   - 注意：文件是普通脚本而非模块，let 声明与函数处在全局作用域；不要在没有对应 DOM 的页面重复加载。
-//     修改后同步引用页的 `?v=`（目前 04 延迟加载器写的是 weather.js?v=4）和 sw.js 预缓存版本；本任务不改版本。
+//     修改后同步引用页的 `?v=`（04 延迟加载器当前写 weather.js?v=5）与站点缓存版本。
 // ============================================================================
 
 // ===== 读取保存城市 =====
@@ -42,7 +42,44 @@
 
 let savedCity = localStorage.getItem("city");   // 读取上次保存的城市名
 let savedLat = localStorage.getItem("lat");     // 读取上次保存的纬度
-let savedLon = localStorage.getItem("lon");     // 读取上次保存的经度
+let savedLon = localStorage.getItem("lon");
+
+// ===== 2026-12-26 第六轮：IP 定位只认真实返回的城市名，并给人看的城市名做常见中文显示 =====
+// 过去某个定位源缺 city 时会硬塞「北京」，容易把猜出来的城市当成事实；现在缺城市名就换下一个源，全部失败则引导访客自己填。
+// 常见英文城市名只在显示层本地化（不改经纬度、不写缓存、不把东京等任何城市当默认值）；未收录的城市原样展示接口返回的名称。
+const CITY_NAMES_ZH = {
+    tokyo: "东京", osaka: "大阪", kyoto: "京都", nagoya: "名古屋", fukuoka: "福冈", sapporo: "札幌",
+    seoul: "首尔", busan: "釜山", singapore: "新加坡", bangkok: "曼谷", "kuala lumpur": "吉隆坡",
+    "hong kong": "香港", macau: "澳门", taipei: "台北", kaohsiung: "高雄",
+    beijing: "北京", shanghai: "上海", guangzhou: "广州", shenzhen: "深圳", hangzhou: "杭州", chengdu: "成都",
+    london: "伦敦", paris: "巴黎", berlin: "柏林", frankfurt: "法兰克福", amsterdam: "阿姆斯特丹",
+    "new york": "纽约", "los angeles": "洛杉矶", "san francisco": "旧金山", "san jose": "圣何塞", chicago: "芝加哥", dallas: "达拉斯", ashburn: "阿什本", toronto: "多伦多",
+    sydney: "悉尼", melbourne: "墨尔本", mumbai: "孟买", delhi: "德里", dubai: "迪拜"
+};
+// 把接口返回的城市名清掉首尾空白并映射到常见中文写法；参数不是字符串时返回空串，调用方据此换源。
+function localizeCityName(name){
+    if(typeof name !== "string") return "";
+    var trimmed = name.trim();
+    if(!trimmed) return "";
+    return CITY_NAMES_ZH[trimmed.toLowerCase()] || trimmed;
+}
+
+// 把任意定位源的 JSON 归一成 {city, latitude, longitude}；缺真实城市名或坐标无效就抛错，让 ipLocate 尝试下一家。
+function readIpLocation(d){
+    var city = localizeCityName(d && d.city);
+    var lat = Number(d && d.latitude), lon = Number(d && d.longitude);
+    if(!city) throw new Error("定位接口没有返回城市名");
+    if(!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new Error("定位接口返回的坐标无效");
+    return { city: city, latitude: lat, longitude: lon };
+}
+
+// IP 定位彻底失败时的统一兜底：不显示 Tokyo/北京 等假定城市，明确告诉访客可以自己输入。
+// 初始化自动定位和手动点「用当前网络定位」失败都会调用它，因此标题不会卡在「正在获取位置…」。
+function showCityPrompt(){
+    document.getElementById("weather-location").textContent = "📍 没认出你的城市";
+    document.getElementById("weather-info").textContent = "直接输入城市名，就能查到那儿现在的天气。";
+}
+     // 读取上次保存的经度
 
 
 // ============================================================================
@@ -60,7 +97,8 @@ let savedLon = localStorage.getItem("lon");     // 读取上次保存的经度
 function getWeather(city, lat, lon){
 
     // 把传入的城市名显示在页面标题处（📍 前缀是定位图标）
-    document.getElementById("weather-location").textContent = "📍 " + city;
+    // 显示层使用中文城市名（例如 Tokyo → 东京），经纬度仍来自调用方传入的定位/手动选择结果。
+    document.getElementById("weather-location").textContent = "📍 " + localizeCityName(city);
 
      // -------------------- 第一步：发天气请求 --------------------
      // Open-Meteo 免费天气预报接口，不需要密钥。
@@ -199,7 +237,7 @@ function getWeather(city, lat, lon){
         console.log("天气获取失败:", error);
 
         document.getElementById("weather-info").textContent =
-            "⚠️ 天气获取失败，请检查网络或稍后重试";
+            "暂时没查到这里的天气，稍后再试一次。";
 
     });
 
@@ -249,9 +287,7 @@ else{
 
         console.log("IP定位失败:", error);
 
-        document.getElementById("weather-location").textContent = "📍 未获取到位置";
-
-        document.getElementById("weather-info").textContent = "定位失败，请手动输入城市";
+        showCityPrompt();
 
     });
 
@@ -270,31 +306,25 @@ function ipLocate(){
     // 顺序 = 实测可用性排序（2026-09-14 浏览器实测：ip.sb 可用；ipwho.is 间歇 429；
     //   ipwhois.app 带 Origin 时 403；ipinfo.io 常被 CORS 拦 → 后者一律留作兜底）
     // 每个元素：url 是接口地址；pick(d) 接收已解析 JSON（d），成功返回统一的 {city,latitude,longitude}，数据无效就 throw。
-    // 坐标统一用数字（+d.latitude / parseFloat）；城市缺失时先退到 region，最后用 "北京" 作为显示兜底——
-    // 坐标仍来自定位接口，兜底城市名只是标题，不表示定位到北京。各源字段不稳定或额度耗尽时靠后续源降级。
+    // 坐标统一转成数字；每个源都必须同时给出真实城市名与有效经纬度，缺一个就换下一源。
+    // 不再用 region 或固定城市名充当定位结果：全部失败时由 showCityPrompt 请访客自己选城市。
     var sources = [
         // 源 1：ip.sb 的 /geoip；实测优先。d.latitude / d.longitude 是真值条件的一部分，0 会被当作没取到。
         // +d.latitude 是一元加号：把接口常见的字符串坐标转成 Number，后续直接拼进天气 URL。
-        { url: "https://api.ip.sb/geoip", pick: function(d){
-            if(d && d.latitude && d.longitude) return { city: d.city || d.region || "北京", latitude: +d.latitude, longitude: +d.longitude };
-            throw new Error("ip.sb 数据无效");
-        }},
+        { url: "https://api.ip.sb/geoip", pick: function(d){ return readIpLocation(d); } },
         // 源 2：ipwhois.app/json/，字段布局与源 1 相同，但历史上带 Origin 会 403、运行时可能限流。
-        { url: "https://ipwhois.app/json/", pick: function(d){
-            if(d && d.latitude && d.longitude) return { city: d.city || d.region || "北京", latitude: +d.latitude, longitude: +d.longitude };
-            throw new Error("ipwhois.app 数据无效");
-        }},
+        { url: "https://ipwhois.app/json/", pick: function(d){ return readIpLocation(d); } },
         // 源 3：ipwho.is，额外要求 success !== false（若显式标注失败就不是可用结果），不能把错误响应里的数字当坐标。
         { url: "https://ipwho.is/", pick: function(d){
-            if(d && d.success !== false && d.latitude && d.longitude) return { city: d.city || d.region || "北京", latitude: +d.latitude, longitude: +d.longitude };
-            throw new Error("ipwho.is 数据无效");
+            if(!d || d.success === false) throw new Error("ipwho.is 数据无效");
+            return readIpLocation(d);
         }},
         // 源 4：ipinfo.io/json 返回的是 loc: "纬度,经度" 字符串，没有独立经纬度字段，所以 split(",") 后 parseFloat。
         // 只判逗号分段长度是否为 2、没有判 NaN / 范围；格式异常时 parseFloat 可能得到 NaN，这是原逻辑的边界。
         { url: "https://ipinfo.io/json", pick: function(d){
-            var loc = (d.loc || "").split(",");
-            if(loc.length === 2) return { city: d.city || "北京", latitude: parseFloat(loc[0]), longitude: parseFloat(loc[1]) };
-            throw new Error("ipinfo.io 数据无效");
+            var loc = String((d && d.loc) || "").split(",");
+            if(loc.length !== 2) throw new Error("ipinfo.io 数据无效");
+            return readIpLocation({ city: d.city, latitude: loc[0], longitude: loc[1] });
         }}
     ];
     // 递归尝试第 i 个定位源（i 从 0 起）。参数 i：sources 数组下标；返回值：Promise（成功为统一位置对象，越界即 reject）。
@@ -336,24 +366,23 @@ if(changeCityBtn){
     // 副作用：可能 alert；请求 Open-Meteo 地理编码与（多次）天气接口；保存 city/lat/lon 到 localStorage；改地点/天气文字。
     changeCityBtn.onclick = function(){
 
-        // 读取 #city-input 当前值；只判严格等于空字符串，没有 trim：纯空格也会进入请求，属现状不改。
-        let city = document.getElementById("city-input").value;
+        // 读取 #city-input 当前值并去掉首尾空白；只输空格不算城市名。
+        let city = document.getElementById("city-input").value.trim();
 
 
         if(city === ""){
 
-            alert("请输入城市");
+            alert("先输入城市名，比如「上海」或「杭州」");
 
             return;
 
         }
 
 
-        // 地理编码接口把城市名转成经纬度；count=1 只取匹配度最高的一条，language=zh 让中文地名返回中文写法。
-        // 注意：city 被原样插入查询串，没有用 encodeURIComponent 编码，包含 &、#、空格等特殊字符时 URL 可能被截断
-        // 或改变参数含义；这里保留原行为，只作提醒。正常输入如“北京”可正常工作。
+        // 地理编码接口把访客输入的城市名转成经纬度；count=1 取最匹配的一条，language=zh 尽量返回中文地名。
+        // 2026-12-26：用 encodeURIComponent 正确处理带空格/特殊字符的城市名（例如 New York）。
         fetch(
-            `https://geocoding-api.open-meteo.com/v1/search?name=${city}&count=1&language=zh`
+            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=zh`
         )
 
 
@@ -366,9 +395,9 @@ if(changeCityBtn){
 
             // 只判 !data.results 的真假：没有 found 时提示换名；若返回空数组 [] 仍为真，下面 results[0] 会 undefined 并抛错，
             // 没有走到 catch。此边界按原文保留，补注释不改查城流程。
-            if(!data.results){
+            if(!data.results || !data.results.length){
 
-                alert("⚠️ 没有找到这个城市，请换一个名称");
+                alert("没找到这个城市，换个名字试试。");
 
                 return;
 
@@ -438,6 +467,10 @@ getWeather(
     place.longitude
 );
 
+        }).catch(function(error){
+            // 地理编码失败时给出自然提示，不改已保存的城市缓存，访客可直接重试。
+            console.warn("城市查询失败:", error);
+            document.getElementById("weather-info").textContent = "暂时没查到这个城市，检查网络后再试一次。";
         });
 
 
@@ -460,8 +493,9 @@ if(ipWeatherBtn){
     // 顺序是先进入等待文案，再 ipLocate；定位成功后调用 getWeather，最后删除 localStorage 的三个手动城市键。
     ipWeatherBtn.onclick = function(){
 
-        // 立即给用户正在定位的反馈；若后续 ipLocate 全部失败，catch 只改 weather-info，这行标题会停留在“正在获取位置...”。
-        document.getElementById("weather-location").textContent = "📍 正在获取位置...";
+        // 立即给用户正在定位的反馈；后面 ipLocate 全部失败时由 showCityPrompt 同时恢复标题和说明，不再卡在等待文案。
+        document.getElementById("weather-location").textContent = "📍 正在按网络找你的城市…";
+        document.getElementById("weather-info").textContent = "正在准备天气…";
 
 
         ipLocate()
@@ -489,11 +523,11 @@ if(ipWeatherBtn){
 
 
         .catch(error => {
-            // 回调参数 error：仅定位链失败；天气获取失败不会冒到这里。只改 weather-info 为“定位失败”，不重置上一行等待标题。
+            // 回调参数 error：仅定位链失败；天气获取失败不会冒到这里。统一给出自然的手动选择提示。
 
             console.log("IP定位失败:", error);
 
-            document.getElementById("weather-info").textContent = "定位失败";
+            showCityPrompt();
 
         });
 

@@ -4,7 +4,7 @@
      逻辑保持原样：Firestore REST 只读拉取成绩与呼吸灯名单；
      数据契约、文档 ID 规则、站长判断、字段名均未改。 -->
 <!-- 文件说明：小游戏排行榜（公开页面，无需登录即可查看）。
-     用途：为 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋展示各游戏前 20 名。
+     用途：默认展示 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋的全站成绩总览（每个游戏前 3 条），也可在下拉框选单个游戏查看前 20 名。
      依赖：共享外壳与访问门禁脚本 site-config.js、gate.js、site-shell.js 及公共样式/图标，均走版本号缓存；
      页面不加载游戏本体，也不加载成绩上报脚本 report.js。
      数据来源与去向：内联脚本通过 Firestore REST 公开只读接口拉取 special/vips（呼吸灯名单）和
@@ -24,11 +24,11 @@
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="description" content="毛毛的小游戏排行榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等小游戏的全球榜单，实时更新。">
+<meta name="description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
 <meta name="theme-color" content="#15121C">
-<title>排行榜 · 毛毛的网站</title>
+<title>大家的成绩 · 毛毛的网站</title>
 <link rel="stylesheet" href="/site-system.css?v=23">
-<link rel="stylesheet" href="/site-pages.css?v=19">
+<link rel="stylesheet" href="/site-pages.css?v=20">
 <!-- 仅本页用的最小布局：给结果区过渡容器保留原来 #msg 与 #list 之间的 14px 间距，不改变 .mm-rank-panel 的宽度/对齐。 -->
 <style>
   .mm-rank-stage { display: grid; gap: 14px; min-width: 0; }
@@ -44,9 +44,9 @@
   <!-- 区块：页面标题区（静态文案）—— 返回游戏大厅链接 /games.html，不读写数据。 -->
   <section class="mm-page-hero">
     <div class="mm-container">
-      <p class="mm-kicker">Leaderboard</p>
-      <h1>小游戏排行榜</h1>
-      <p class="mm-lead">每个游戏各有一份全球榜单。选一个游戏，看看大家打到了多少分。</p>
+      <!-- 2026-12-26 第六轮：语气改成普通访客视角的「大家的成绩」，删去夸张的全球榜单说法和英文装饰小标。 -->
+      <h1>大家的成绩</h1>
+      <p class="mm-lead">全站小游戏的上榜记录都在这儿。看看大家玩到了多少，也可以自己来一局。</p>
       <div class="mm-hero-actions">
         <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../games.html">← 返回游戏大厅</a>
       </div>
@@ -62,11 +62,11 @@
         <div class="mm-rank-controls">
           <label class="mm-sr-only" for="gameSel">选择游戏</label>
           <select id="gameSel" class="mm-select"></select>
-          <button type="button" class="mm-btn mm-btn--sm" onclick="refresh()">查看榜单</button>
+          <button type="button" class="mm-btn mm-btn--sm" onclick="refresh()">看看成绩</button>
         </div>
         <!-- #rankStage 同时包住加载/错误/空榜提示和榜单，只对这个结果区做淡出→换文案/换榜→淡入；上方选游戏和“查看榜单”按钮不在淡出范围内，仍可快速操作。 -->
         <div id="rankStage" class="mm-rank-stage">
-          <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">加载中...</p>
+          <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">正在看大家的成绩…</p>
           <div id="list" class="mm-rank-list"></div>
         </div>
       </div>
@@ -85,15 +85,15 @@
 <script>
 /* ============================================================================
    内联脚本：games/ranking.html 排行榜渲染
-   【用途】建游戏下拉框，先取呼吸灯名单，再分页取 scores、筛当前游戏、排序并渲染前 20 名。
+   【用途】建游戏下拉框（默认「全部游戏 · 总览」），先取呼吸灯名单，再分页取 scores、按游戏归类并排序；总览每个游戏展示前 3 条，选中单个游戏时展示前 20 名。
    【加载与调用】页面解析到这里立即执行；「查看榜单」按钮的 onclick 调用 refresh()。
    【依赖】DOM：#gameSel（选择游戏）、#msg（加载/错误/空榜提示）、#list（榜单容器）、
    #adminBtn（站长管理入口）；浏览器全局：fetch、AbortController、TextDecoder、localStorage；
    Firestore REST 公开配置 FS_BASE/FS_KEY；本地存储键 authUser（登录用户缓存）、playerName（玩家昵称）。
-   【主要流程】① 定义游戏与单位 → ② 填充下拉框 → ③ refresh 先 loadVip 再 loadRank →
-   → ④ fetchAllScores 逐页拉全量成绩 → ⑤ 按文档名去重、解码 docId 并筛本游戏 →
-   → ⑥ 按 best 规则排序取前 20，转义昵称拼 HTML 渲染。
-   【权限与边界】读接口对所有访客公开；这里不做写操作。管理按钮是否显示只读本地缓存，
+   【主要流程】① 定义游戏与单位 → ② 插入总览选项并填充游戏下拉框 → ③ refresh 先 loadVip 再 loadRank →
+   → ④ fetchAllScores 逐页拉全量成绩 → ⑤ 按文档名去重、解码 docId，只保留适合公开上榜的正数有效成绩 →
+   → ⑥ 按各游戏 best 规则排序：总览渲染全部游戏卡片（有成绩的排前、空榜给邀请语），单游戏渲染前 20，昵称一律转义。
+   【权限与边界】读接口对所有访客公开；这里不做写操作，也不删除云端疑似试玩记录，只在公开展示层过滤。管理按钮是否显示由 MMOwner 判断，
    是交互体验而非授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。
    【修改注意】保留字段名、hex 文档 ID 编码、分页上限、每页超时和展示前 20 名的约定；
    不要往昵称 innerHTML 拼接处移除 escHtml 转义，不要把公开 Web API key 误当秘密。
@@ -152,6 +152,13 @@ const GAMES = {
     "go":    { label: "围棋",    best: "max", unit: "目" }
 };
 
+// 公开上榜资格（2026-12-26）：分数必须大于 0、昵称非空且不是站长默认名 OWNER。
+// 原因：云端保留的 0 分空记录和站长早期试玩（如 666）不适合作为「大家的成绩」的门面；
+// 只影响公开页面展示，原始记录、站长后台、游戏上报与 Firestore 规则都不改，也不会删除任何成绩。
+function isPublicScore(name, score) {
+    return typeof name === "string" && name.trim() !== "" && name !== OWNER && isFinite(score) && score > 0;
+}
+
 // 每次刷新先取一个递增编号：旧请求即使晚回来，也不能用旧游戏的成绩覆盖用户最新一次选择。
 let rankSeq = 0;
 
@@ -178,16 +185,20 @@ function showRankResult(seq, mutate) {
     withRankTransition(function () { if (seq === rankSeq) mutate(); });
 }
 
-// 游戏下拉框
-// 遍历上面 GAMES 的自身可枚举键，按定义顺序为每个游戏创建 option。
-// 用 createElement/textContent 而非拼 HTML：值来自常量表，这里只是更稳妥的 DOM 写法；
-// opt.value 是提交用的游戏 id，opt.textContent 是给用户看的名称。填完立即首次刷新榜单。
+// 游戏下拉框（2026-12-26：默认先看全部游戏总览，不再一上来只给 2048 的站长早期记录）
+// 第一个选项是总览 value="all"；之后遍历 GAMES 的自身可枚举键，按定义顺序为每个游戏创建 option。
+// 用 createElement/textContent 而非拼 HTML：值来自常量表，这里只是更稳妥的 DOM 写法。
+// opt.value 是提交用的游戏 id，opt.textContent 是给用户看的名称。填完立即首次刷新。
 let gameSel = document.getElementById("gameSel");
+let overviewOpt = document.createElement("option");
+overviewOpt.value = "all"; overviewOpt.textContent = "全部游戏 · 总览";
+gameSel.appendChild(overviewOpt);
 for (let id in GAMES) {
     let opt = document.createElement("option");
     opt.value = id; opt.textContent = GAMES[id].label;
     gameSel.appendChild(opt);
 }
+gameSel.value = "all";
 refresh();
 
 // 先加载呼吸灯名单，再渲染榜单
@@ -205,7 +216,7 @@ function refresh(){
         const msg = document.getElementById("msg");
         const list = document.getElementById("list");
         // 先把提示改为加载中并隐藏旧列表（原逻辑）；此回调返回后公共 swap 会把这段加载提示淡入。
-        msg.innerText = "加载中...";
+        msg.innerText = "正在看大家的成绩…";
         list.style.display = "none";
         // 后续的名单与成绩读取保持原样；等名单结束后，且仍是这一轮最新刷新才加载榜单。
         loadVip().then(function () { if (seq === rankSeq) loadRank(seq); });
@@ -331,49 +342,100 @@ function fetchAllScores() {
  */
 function loadRank(seq) {
     if (seq !== rankSeq) return;
-    // 读当前选择并缓存两个消息/列表节点；函数不靠任何参数，由 refresh 的 Promise 链调度。
+    // 读当前选择：all 是全部游戏总览；其余值为 GAMES 里的游戏 id。
     const game = gameSel.value;
+    const isOverview = game === "all";
     const msg = document.getElementById("msg");
     const list = document.getElementById("list");
 
     fetchAllScores()
     .then(docs => {
-        // entries 只收集当前游戏的 {name, score}；seenDocs 以完整文档名为键防止重复上榜。
-        const entries = [];
+        // 2026-12-26：先按游戏归类，再由各游戏自己按 best 方向排序（max 降序 / min 升序）。
+        // entriesByGame 的每个键都来自常量 GAMES，不接收昵称作为键；seenDocs 仍按完整文档路径去重。
+        const entriesByGame = {};
+        Object.keys(GAMES).forEach(function (gid) { entriesByGame[gid] = []; });
         const seenDocs = new Set();
         docs.forEach(d => {
             if (seenDocs.has(d.name)) return; // 分页接缝可能重复返回同一条，按文档名去重
             seenDocs.add(d.name);
             // d.name 是完整资源路径 projects/.../documents/scores/<docId>，取最后一段再解码。
             const id = decodeDocId(d.name.split("/").pop());
-            // 无法解码或属于其他游戏就跳过；前面已按游戏白名单和约定生成 docId。
-            if (!id || id.game !== game) return;
+            // 无法解码或不是当前支持的游戏就跳过；新增游戏仍需同步 GAMES、report.js 与规则白名单。
+            if (!id || !GAMES[id.game]) return;
             const f = d.fields || {};
-            // Firestore REST 用 integerValue 或 doubleValue 的字符串表示数值；Number 转为 JS 数值。
-            // 字段缺失或不能转数值时得到 NaN，下面直接跳过，避免污染排序（规则只接受整数）。
+            // Firestore REST 的整数可能是 integerValue 或 doubleValue（字符串），统一转成 JS 数字；
+            // 字段缺失或转出 NaN 的记录直接忽略，避免污染排序。
             const score = f.score ? Number(f.score.integerValue || f.score.doubleValue) : NaN;
             // 优先展示文档里的 name 字段；旧数据/缺字段时回退到 docId 中解码出的名字。
             const name = f.name ? f.name.stringValue : id.name;
-            if (isNaN(score)) return;
-            entries.push({ name: name, score: score });
+            // 只让适合公开的有效成绩进榜：站长早期试玩（毛毛）与 0 分空记录不拿来当普通玩家的门面。
+            if (!isPublicScore(name, score)) return;
+            entriesByGame[id.game].push({ name: name, score: score });
+        });
+        // 每个游戏独立排序，互不混榜；min 游戏（猜数字次数越少越好）用升序，其余用降序。
+        Object.keys(GAMES).forEach(function (gid) {
+            const dir = GAMES[gid].best === "min" ? 1 : -1;
+            entriesByGame[gid].sort((a, b) => dir * (a.score - b.score));
         });
 
-        // 当前游戏一条合法成绩都没有：给出空榜文案并提前返回，此时 #list 仍保持隐藏。
-        if (entries.length === 0) {
-            // 空榜也是结果：等加载文案淡出后再换成空榜提示并淡入，不让局部文字突然跳变；旧榜单保持隐藏。
+        // ===== 总览：全部游戏都露面，有真实有效成绩的排前面；没有成绩的游戏给出友好邀请，不拿假分数填充 =====
+        if (isOverview) {
+            const activeGames = Object.keys(GAMES).filter(gid => entriesByGame[gid].length > 0);
+            if (activeGames.length === 0) {
+                // 全站暂无符合条件的成绩：整块只显示一句自然的空榜提示，不伪造榜单。
+                showRankResult(seq, function () {
+                    msg.innerText = "还没人上榜，来玩一局，把名字挂这儿";
+                    list.innerHTML = "";
+                    list.style.display = "none";
+                });
+                return;
+            }
+            // 有成绩的游戏按 GAMES 固定顺序排前，空榜游戏排后并保持同样顺序，避免每次刷新乱跳。
+            const orderedGames = activeGames.concat(Object.keys(GAMES).filter(gid => entriesByGame[gid].length === 0));
+            let overviewHtml = "";
+            orderedGames.forEach(gid => {
+                const meta = GAMES[gid];
+                const rows = entriesByGame[gid];
+                let inner = "";
+                if (rows.length) {
+                    // 总览只展示每个游戏前 3 名；更多玩家请用上方下拉框选该游戏查看前 20。
+                    inner = rows.slice(0, 3).map(function (p, i) {
+                        const medal = ["🥇", "🥈", "🥉"][i] || "🏅";
+                        // VIP 仍沿用全站呼吸灯名单做体验高亮；OWNER 自己的记录已不参与公开榜。
+                        const isVip = VIP.has(p.name);
+                        return '<div class="rank-mini' + (isVip ? " is-vip" : "") + '">' +
+                            '<span class="rank-mini-medal" aria-hidden="true">' + medal + '</span>' +
+                            '<span class="name">' + (isVip ? "👑 " : "") + escHtml(p.name) + '</span>' +
+                            '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(meta.unit || "") + '</span>' +
+                            '</div>';
+                    }).join("");
+                } else {
+                    inner = '<p class="rank-mini-empty">还没人上榜，来玩一局，把名字挂这儿</p>';
+                }
+                overviewHtml += '<section class="rank-overview-card' + (rows.length ? "" : " is-empty") + '" aria-label="' + escHtml(meta.label) + ' 成绩">' +
+                    '<div class="rank-overview-head"><h2>' + escHtml(meta.label) + '</h2>' +
+                    (rows.length ? '<span class="rank-overview-unit">单位：' + escHtml(meta.unit || "") + '</span>' : '') +
+                    '</div>' + inner + '</section>';
+            });
             showRankResult(seq, function () {
-                msg.innerText = "这个游戏还没有成绩，快去玩一把吧！";
-                list.style.display = "none";
+                msg.innerText = "目前有 " + activeGames.length + " 个游戏有人上榜，其他游戏还在等第一位玩家。";
+                list.innerHTML = '<div class="rank-overview-grid">' + overviewHtml + '</div>';
+                list.style.display = "block";
             });
             return;
         }
 
-        // 排序: max 大在前, min 小在前
-        // dir 是排序方向：猜数字（min）用小到大，dir=1；其他游戏（max）用大到小，dir=-1。
-        // 比较函数乘 dir 后返回数值差，sort 会原地重排 entries；这个数组只在本函数内，不影响源数据。
-        const dir = GAMES[game].best === "min" ? 1 : -1;
-        entries.sort((a, b) => dir * (a.score - b.score));
-        // 只展示前 20 名（产品约定），但候选是上面分页取回并排序后的全部成绩，并非只取 20 条数据。
+        // ===== 单个游戏：沿用原有规则，最多展示前 20 名 =====
+        const entries = entriesByGame[game] || [];
+        // 当前游戏没有可公开展示的有效成绩：等淡出后换成自然的空榜邀请，旧榜隐藏。
+        if (entries.length === 0) {
+            showRankResult(seq, function () {
+                msg.innerText = "还没人上榜，来玩一局，把名字挂这儿";
+                list.innerHTML = "";
+                list.style.display = "none";
+            });
+            return;
+        }
         const top = entries.slice(0, 20);
 
         let html = "";
@@ -382,13 +444,13 @@ function loadRank(seq) {
         // 防止恶意昵称里的标签被 innerHTML 当作 HTML/脚本执行（存储型 XSS）。
         // score 已由 Number() 转成数值，只插数值与常量单位，不会把任意 HTML 拼进去。
         top.forEach((p, i) => {
-            const medal = ["🥇","🥈","🥉"][i] || "🏅";
+            const medal = ["🥇", "🥈", "🥉"][i] || "🏅";
             const isOwner = VIP.has(p.name);
             html +=
                 '<div class="rank-card' + (isOwner ? " owner" : "") + '">' +
                 '<span class="rank">' + medal + '</span>' +
                 '<span class="name">' + (isOwner ? "👑 " : "") + escHtml(p.name) + '</span>' +
-                '<span class="score">' + p.score + ' ' + (GAMES[game].unit || "") + '</span>' +
+                '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(GAMES[game].unit || "") + '</span>' +
                 '</div>';
         });
         // 等加载/旧内容淡出到最暗，再一次性换入新榜单并恢复显示，公共 swap 接着让新榜单淡入。
@@ -398,15 +460,17 @@ function loadRank(seq) {
             list.style.display = "block";
         });
     })
-    // 网络失败、单页超时、超过 30 页上限等都会被统一转成可读提示，避免页面停在加载中。
-    // 原错误分类/降级文案保持原样；同样等当前内容淡出后切到提示并淡入，旧榜不残留。过期请求的错误不覆盖最新一轮。
+    // 网络失败、单页超时、超过 30 页上限等都会被统一转成自然提示，避免页面停在加载中，也不显示技术错误。
+    // 过期请求的错误不覆盖最新一轮；失败时隐藏旧榜防误读。
     .catch(() => {
         showRankResult(seq, function () {
-            msg.innerText = "加载失败，请稍后重试";
+            msg.innerText = "成绩暂时没加载出来，稍后再试一次。";
+            list.innerHTML = "";
             list.style.display = "none";
         });
     });
 }
+
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->

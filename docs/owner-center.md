@@ -155,3 +155,15 @@
 - 子页：博客列表去掉英文 BLOG 小标，压缩页头留白、筛选工具条改成轻边框次要主次，空状态/筛选无结果改口语，动态文章失败提示改友好中文；游戏大厅去掉 GAMES/MINI GAMES/FEATURED 装饰标，首屏主按钮改为「先挑个小游戏」并锚到列表，排行榜变次按钮，游戏说明写具体玩法，塔防文案更直白；打字测试示范句换成站长口吻；硬件测试去掉英文装饰小标，一屏先看标题+15项说明+测试卡，去游戏大厅链接降为底部小链接，电池副标题说人话；网页 TTS 标题改「把文字念出来」，顶部提示、滑杆说明、读音纠正和底部说明去掉技术堆砌/过多 emoji，保留引擎 MeloTTS(MIT)、模型约170MB、首次约10~30秒、调整后约10~15秒等事实；音乐收藏去掉英文小标，标题「我的 dizzylab 收藏」，说明/底部徽章解释改口语，保留五张专辑和官方链接。
 - 版本：site-pages.css v19（追加 More 下拉、首页三列精选/工具 pair/内容三列，不改旧规则语义）、site-shell.js v23、blog.css v5、blog/dynamic.js v5、main.js v31（仅 SW 注册地址随缓存同步）、SW maomao-v126（注册 sw.js?v=126，CORE 同步）、tts-web/sw.js VERSION tts-web-v34（TTS index HTML 改变）；scripts/build-blog.mjs V 表已同步 sitePages19/siteShell23/blogCss5/dynamicJs5。
 - 验证边界：无真实凭据的登录/站长功能仅做本地 mock 回归；真实浏览器巡检与截图保存在仓库外 _tmp。业务 DOM id（如 #projects/#games/#tools/#works/#music/#about、#tdUpdateBtn、#weather-box、#tokens-box、#blogList/#blogEmpty、游戏 hooks）与链接保留。
+
+
+## 2026-12-26（第六轮）音乐官方徽章补齐与游客细节修复
+
+- 音乐：逐张访问官方专辑页并读取官方生成的嵌入代码，确认为五个 slug：manmanchangye、dwu、wuchuanfang、STXH1、DLCD06。观察：无斜杠 `/embed.svg?id=…` 对五张（甚至不存在 ID）都返回同一张《漫漫长夜》SVG（含 CDN HIT）；带尾斜杠 `/embed.svg/?id=…` 在同一官方域名返回各自正确标题的 SVG。页面使用 `https://www.dizzylab.net/embed.svg/?id=…` 外链图片，五张全部补齐；真实 Chrome 渲染核对标题，徽章只显示标题与 dB 数值，不显示作者；作者字段与官方页元数据逐一核对。仓库未新增任何 SVG/封面/音频，仅改 `music.html` 外链引用与排版。
+- `music.html`：五张等宽等高（明确 5/3/2/1 列 + `grid-auto-rows:1fr`）、徽章在按钮前、按钮 `margin-top:auto` 沉底；加载失败保留 alt 与不破版；底部开发排查话改为一句游客说明；`music/README.md`、`NOTICE.md`、README 的许可/功能叙述同步。
+- 首页：`index.html` 副标题改「这几样…」、小实验卡改名「硬件测试和 JS 小实验」；塔防技术链接和 `#tdUpdateBtn` 保留但收进 `details.mm-dev-links`「开发者入口」，普通入口仅「试玩《共鸣之塔》」「下载 APK」；昵称文案改「想上榜？先起个名」并说明不填也能玩（id/保存逻辑不变）；`#tokens-privacy` 明示 Key 只在本机浏览器且不上传站长；视频卡加暂未上线标注，`video.html` 去掉「持续更新中，敬请期待」预告口吻。
+- 排行榜：`games/ranking.html` 标题/文案改「大家的成绩 / 全站小游戏的上榜记录」，收紧标题区与面板间距；默认总览全部游戏（各前 3），保留单游戏前 20；公开显示层 `isPublicScore` 仅保留正数、非空且非站长默认名 OWNER 的记录，避免把 666/2 分和 0 分空记录当门面。未删除或改动 Firestore 任何成绩，管理页/上报/规则未改。
+- 天气与时长：`weather.js v5` 不再用 region 或硬编码北京替代真实城市，IP 返回 Tokyo 时显示层本地化「东京」，缺城市换下一源，全失败（含点网络定位失败）统一显示「没认出你的城市，直接输入城市名…」；手动城市仍优先并用 encodeURIComponent。当前开发机出口 IP 的定位结果确为 Tokyo，这是 IP 定位优先的真实结果而非默认值。`06-uptime-counter.js v3` 从第一个非零单位显示（当前「149 天…」），负差按0秒。
+- TTS：`tts-web/index.html` 默认只突出文本框、语速/音色及预设、合成并试听（下载为次要按钮），音量/情绪/韵律/停顿/读音纠正收进原生 details「更多设置」，全部原 DOM id/功能保留，placeholder 改「欢迎来到毛毛的网站」；`app.js v29`、`tts-worker.js v24` 把阶段、进度、错误、合成结果显示改成自然中文（技术详情只 console.warn），失败后忽略迟到阶段消息；模型 URL、170MB 说明、进度计算、合成/下载逻辑未改。
+- 版本：`site-pages.css v19→v20`（所有引用同步）、`main.js v31→v32`（仅注册地址/注释随缓存）、主 `sw.js CACHE_NAME maomao-v126→v127`（CORE 同步 site-pages v20/main v32）、`weather.js v4→v5`、加载器 v6→v7、`06-uptime-counter.js v2→v3`、TTS app v28→v29 / worker v23→v24 / TTS SW v34→v35；`scripts/build-blog.mjs` V.sitePages→20；未改 site-shell/site-system/tokens.js/业务权限/后端/Firestore 规则。
+- 验证与证据（均仓库外 `_tmp`）：官方徽章真实 Chrome 直接渲染与 SVG 响应证据在 `_tmp/music-badge-audit`；本地真实外网/只读成绩巡检 56/56、可控网络夹具回归 45/45、TTS 主按钮亮暗计算样式专项均通过；截图在 `_tmp/comment-audit/play/shots/round6-after`，JSON/日志在 `_tmp/comment-audit/copy-audit/round6-*`。
