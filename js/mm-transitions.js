@@ -6,7 +6,10 @@
  *   1) 整页进入：由 site-system.css 的 mmPageIn 动画负责（纯 CSS：opacity .86→1 + 下移 10px→原位，300ms）；
  *   2) 站内跳转离开：拦截普通左键站内链接，给 <html> 加 .mm-leaving 让当前页轻移到 .62 透明度、
  *      上移 8px（200ms 过渡）约 180ms 后就导航；新页面加载后再轻滑淡入。
- *      不支持的浏览器/减弱动效时直接放行，不影响导航。
+ *      支持跨文档 View Transitions 的浏览器（Chrome 126+ 等，返回 true）由 site-config.js 注入
+ *      @view-transition 并设置 MMTransitionMode.nativeViewTransitions = true：本文件直接放行链接，
+ *      不延迟导航、不加 .mm-leaving，改由浏览器原生快照做更有层次的过渡（见 site-system.css 末尾）。
+ *      不支持的浏览器/减弱动效时直接放行（前者走基础淡入淡出，后者直接切换）。
  *   3) 页面内内容切换：暴露 window.MMTransition.swap(el, mutate) 等小工具。swap 使用
  *      .mm-swap-out → .mm-swap-prep → .mm-swap-in：旧内容只淡到 .3 并上移 6px，新内容从下移 10px 滑回，
  *      全程保留内容轮廓、不会出现整块空白纯色；fadeIn/fadeOut 仍用 .mm-fade-in/.mm-fade-out 纯淡入淡出。
@@ -38,6 +41,18 @@
   try { reduceQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null; } catch (e) { reduceQuery = null; }
   /** 当前是否开启了系统/浏览器的“减弱动效”；没有 matchMedia 的旧浏览器当作未开启。 */
   function reduced() { return !!(reduceQuery && reduceQuery.matches); }
+  /**
+   * 当前是否由浏览器原生跨文档 View Transitions 接管整页过渡。
+   * 优先读 site-config.js 在 <head> 里的探测结果（它还决定了是否注入 @view-transition）；
+   * 若本文件被单独加载/旧缓存没有该结果，则按同样的能力检测兜底。强制回退开关见文件头。
+   */
+  function nativeViewTransitions() {
+    try {
+      if (window.MMTransitionMode) return !!window.MMTransitionMode.nativeViewTransitions;
+      return !window.MM_FORCE_PAGE_FADE && ("onpagereveal" in window) &&
+        !!(window.CSS && CSS.supports && CSS.supports("view-transition-name: none")) && !reduced();
+    } catch (e) { return false; }
+  }
 
   /* ------------------------------------------------------------------------
    * 一、整页离开淡出（站内普通链接点击）
@@ -53,9 +68,15 @@
     leaving = false;
     if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = 0; }
     if (leaveWatchdog) { clearTimeout(leaveWatchdog); leaveWatchdog = 0; }
+    if (vtPreviewTimer) { clearTimeout(vtPreviewTimer); vtPreviewTimer = 0; }
+    try { root.classList.remove("mm-vt-preleave"); } catch (e) { /* ignore */ }
     try { root.classList.remove("mm-leaving"); } catch (e) { /* ignore */ }
     originHref = location.href;
   }
+  // 原生 View Transitions 的“点击即反馈”轻预览：浏览器要等新页面加载完才拍快照开始过渡；
+  // 等待期间先让旧页轻微变淡上移 4px（180ms），点下去立刻有反馈；它不会阻止默认导航、不延迟任何请求。
+  // 若导航被取消/被拦截，1.6 秒后自动移除（pageshow/popstate 也会调用 clearLeaving 清理）。
+  var vtPreviewTimer = 0;
   // bfcache（浏览器后退/前进直接恢复内存里的旧页面）或普通加载完成时，必须清掉 mm-leaving，避免停在透明。
   window.addEventListener("pageshow", clearLeaving);
   window.addEventListener("popstate", clearLeaving);
@@ -82,6 +103,18 @@
     if (url.pathname === location.pathname && url.search === location.search) return; // 同页锚点/查询变化
     if (url.href === location.href) return;
     if (reduced()) return;                                  // 减弱动效：直接导航
+    // 原生 View Transitions 可用：不 preventDefault、不延迟导航，交回浏览器立即去加载新页面；
+    // 只给旧页加一个极轻的“点击反馈”类（mm-vt-preleave：180ms 内淡到 .9 并上移 4px），
+    // 让等待新页面的间隙也有即时反馈。新页面加载完由浏览器原生快照接管完整过渡。
+    if (nativeViewTransitions()) {
+      try { root.classList.add("mm-vt-preleave"); } catch (err) { /* ignore */ }
+      if (vtPreviewTimer) clearTimeout(vtPreviewTimer);
+      vtPreviewTimer = setTimeout(function () {
+        vtPreviewTimer = 0;
+        try { root.classList.remove("mm-vt-preleave"); } catch (err) { /* ignore */ }
+      }, 1600);
+      return;
+    }
 
     e.preventDefault();
     leaving = true;
@@ -219,6 +252,7 @@
   window.MMTransition = {
     __mmTransitionsLoaded: true,
     reduced: reduced,
+    nativeViewTransitions: nativeViewTransitions,
     swap: swap,
     fadeIn: fadeIn,
     fadeOut: fadeOut,

@@ -18,7 +18,7 @@
    ========================================================================== */
 /* ----------------------------------------------------------------------------
    【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=6"></script>），必须早于主题、外壳和页面脚本执行。
+   （例如 <script src="/site-config.js?v=7"></script>），必须早于主题、外壳和页面脚本执行。
    【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
    window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
    window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
@@ -100,20 +100,88 @@ window.SITE_ANNOUNCEMENT = {
   window.SITE_IS_LOCAL = isLocal;
   document.documentElement.setAttribute("data-site-mode", mode);
 
-  // 尽早恢复主题（旧页面一直用 localStorage.theme + body.dark-mode；新组件两套都认）
-  // 只有存过 "dark" 才算深色，其它值/没存过都按浅色；先把 html[data-theme] 设好，
-  // 让 CSS 在首屏绘制前就选对配色，减少深色用户看到白屏一闪。
-  // 这里暂不改 body.dark-mode 与按钮图标：main.js / site-shell.js 随后会补上。
-  // try/catch 是因为某些隐私设置或 file: 场景下 localStorage 读取会抛异常，主题恢复不能中断模式判断。
-  try {
-    var savedTheme = localStorage.getItem("theme");
-    document.documentElement.setAttribute(
-      "data-theme",
-      savedTheme === "dark" ? "dark" : "light"
-    );
-  } catch (e) {
-    document.documentElement.setAttribute("data-theme", "light");
+  // ===== 主题：默认深色 + 尽早定好首帧（2026-12-26 改）=====
+  // 新约定：只有用户明确保存过 "light" 才是浅色；没保存、读到其它值或 localStorage 不可用
+  // 一律按默认深色。这里在 <head> 同步执行，所以 html[data-theme] / color-scheme 在首屏
+  // 绘制前就生效；每个页面 <body> 开头还有一行极早的内联脚本，会把 dark-mode 同步给旧样式。
+  // 旧页面大量使用 body.dark-mode 选择器，新组件认 html[data-theme] 与 body.dark-mode；
+  // 两套都由本文件统一维护，页面自己的脚本只需调用 window.MMTheme，不要再各写一套默认色。
+  var rootThemeEl = document.documentElement;
+  /** 读取保存的主题；隐私模式/禁用存储时抛错，按“没有偏好（默认深色）”处理。 */
+  function mmReadTheme() {
+    try { return localStorage.getItem("theme"); } catch (e) { return null; }
   }
+  /** 把主题同步到 html 属性、原生控件配色（color-scheme）与浏览器地址栏颜色（theme-color）。 */
+  function mmSyncThemeColorAndScheme(dark) {
+    rootThemeEl.setAttribute("data-theme", dark ? "dark" : "light");
+    // 直接写内联 style：在样式表加载前就让滚动条、表单控件等原生 UI 与主题一致。
+    rootThemeEl.style.colorScheme = dark ? "dark" : "light";
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var color = dark ? "#15121C" : "#F4F1F9"; // 与 site-system.css 的 --mm-bg 两套底色一致
+    if (metas.length) {
+      for (var mi = 0; mi < metas.length; mi++) metas[mi].setAttribute("content", color);
+    } else if (document.head && document.readyState !== "loading") {
+      // 页面没写 theme-color 时由脚本补一个；解析中先不补，等 DOMContentLoaded 再补，避免与后面的静态标签重复。
+      var m = document.createElement("meta");
+      m.setAttribute("name", "theme-color");
+      m.setAttribute("content", color);
+      document.head.appendChild(m);
+    }
+  }
+  /**
+   * 应用主题到 DOM（不写 localStorage）。body 尚未解析时只设 html 属性，body 的 dark-mode
+   * 由 <body> 开头那行同步脚本负责；用户点击切换时 body 已存在，会同时切换 body.dark-mode。
+   */
+  function mmApplyTheme(dark) {
+    var isDark = !!dark;
+    mmSyncThemeColorAndScheme(isDark);
+    if (document.body) {
+      try { document.body.classList.toggle("dark-mode", isDark); } catch (e) { /* 极端旧浏览器忽略 */ }
+    }
+  }
+  var initialDarkTheme = mmReadTheme() !== "light";
+  mmApplyTheme(initialDarkTheme);
+  // 样式表还没到达前，<html> 默认是浏览器白底；先用与主题一致的内联底色兜住下载等待期，
+  // 避免慢网/新访客看到白屏一闪。DOMContentLoaded 时移除，把背景交回各页面自己的 CSS
+  //（太阳系/塔防等有自己的深色场景底色，不能被这个临时值长期覆盖）。
+  try { rootThemeEl.style.backgroundColor = initialDarkTheme ? "#15121C" : "#F4F1F9"; } catch (e) {}
+  // 首帧防白兜底：<body> 刚被解析出来、但 body 开头那行 dark-mode 同步脚本还没执行的极短间隙里，
+  // 有些旧页面自身的浅色底（如 #f5f5f5）可能先画一帧。这里在 head 里提前放一条只在“深色但 body
+  // 还没拿到 dark-mode”时命中的兜底底色；同步脚本一加类它就失效，页面自己的深色样式立即接管。
+  try {
+    var firstPaintGuard = document.createElement("style");
+    firstPaintGuard.id = "mm-first-paint-guard";
+    firstPaintGuard.textContent = 'html[data-theme="dark"] body:not(.dark-mode){background-color:#121212 !important;color:#eee !important;}';
+    (document.head || document.documentElement).appendChild(firstPaintGuard);
+  } catch (e) { /* 极旧浏览器忽略：body 同步脚本仍会加 dark-mode */ }
+  // DOM 解析完后 head 里的静态 theme-color 才全部就位，再同步一次它们的颜色与 body.dark-mode。
+  document.addEventListener("DOMContentLoaded", function () {
+    mmApplyTheme(rootThemeEl.getAttribute("data-theme") !== "light");
+    // 样式表已可用：撤掉首帧防白的临时内联底色，让各页面 CSS 的 html/body 背景接管。
+    try { rootThemeEl.style.backgroundColor = ""; } catch (e) {}
+  }, { once: true });
+  // 全站共享主题助手：main.js（首页按钮）、site-shell.js（其它页面按钮）与各页面脚本都调用它。
+  // remember(dark) 才会写入显式偏好（"dark"/"light"）；清除该键后刷新即回到默认深色。
+  window.MMTheme = {
+    /** 当前是否深色（以 html[data-theme] 为准）。 */
+    isDark: function () { return rootThemeEl.getAttribute("data-theme") !== "light"; },
+    /** 读取已保存的原始值；没有保存返回 null。 */
+    read: function () { return mmReadTheme(); },
+    /** 只改 DOM，不写存储（用于按已有偏好恢复界面）。 */
+    apply: function (dark) { mmApplyTheme(!!dark); },
+    /** 用户手动选择：写显式偏好并立即应用（记住浅色/深色）。 */
+    remember: function (dark) {
+      var isDark = !!dark;
+      mmApplyTheme(isDark);
+      try { localStorage.setItem("theme", isDark ? "dark" : "light"); } catch (e) { /* 存不了也允许本次切换 */ }
+    },
+    /** 在深/浅之间翻转并记住结果；返回切换后是否深色。 */
+    toggle: function () {
+      var next = rootThemeEl.getAttribute("data-theme") === "light";
+      this.remember(next);
+      return next;
+    }
+  };
 
   // 施工模式：除施工页自己以外全部跳走（唯一跳转点）
   // 正则 /\/construction\.html?$/ 匹配路径以 /construction.html 或 /construction.htm 结尾，
@@ -128,13 +196,78 @@ window.SITE_ANNOUNCEMENT = {
   // 澄清：本文件实际不创建 <link>、不加载样式；旧文件头里“自动挂上 site-system.css”是历史说法，
   // 现在以页面静态引入为准。不要把这段说明当作遗漏而擅自新增注入逻辑。
 
+  // ===== 跨文档 View Transitions 渐进增强（2026-12-26 新增）=====
+  // 支持的浏览器（Chrome 126+ 等有 PageRevealEvent 的）：由这里注入最小样式
+  //   @view-transition { navigation: auto; }
+  // 让同源整页跳转/后退前进由浏览器原生做快照过渡：旧画面淡出微移、新画面从下方淡入，
+  // 共享顶栏/页脚用命名组保持稳定（动画定义在 site-system.css 末尾）。
+  // 不支持的浏览器：这里不注入任何东西，js/mm-transitions.js 走原来的 JS 淡出→导航→CSS 淡入。
+  // 减弱动效：不启用原生过渡，直接导航（避免快照动画）；个别浏览器若在加载后才切减弱动效，
+  //   site-system.css 里的 reduced-motion 规则也会把快照动画关闭。
+  // 调试/回退开关：页面加载前设 window.MM_FORCE_PAGE_FADE = true 可强制使用 JS 淡入淡出基础方案。
+  var mmNativeVT = false;
+  try {
+    mmNativeVT = !window.MM_FORCE_PAGE_FADE &&
+      ("onpagereveal" in window) &&
+      !!(window.CSS && CSS.supports && CSS.supports("view-transition-name: none"));
+    if (mmNativeVT && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      mmNativeVT = false; // 减弱动效：不启用原生快照过渡；mm-transitions.js 也会直接放行链接
+    }
+  } catch (e) { mmNativeVT = false; }
+  window.MMTransitionMode = { nativeViewTransitions: mmNativeVT };
+  if (mmNativeVT) {
+    try {
+      var vtOptIn = document.createElement("style");
+      vtOptIn.id = "mm-view-transition-optin";
+      vtOptIn.textContent = "@view-transition { navigation: auto; }";
+      (document.head || document.documentElement).appendChild(vtOptIn);
+      // 新页面是被原生 View Transition 带进来的（pagereveal 带 viewTransition）时，给 <html> 记一个类：
+      // site-system.css 会因此取消新页本地的 mmPageIn 动画，避免“原生快照过渡播完又淡入一次”的双重动画；
+      // 同时清掉可能残留的离场/点击预览类（极少数后退缓存恢复场景）。直接输入地址/刷新不触发这个分支，
+      // 仍由 mmPageIn 做轻柔进入。
+      window.addEventListener("pagereveal", function (ev) {
+        if (ev && ev.viewTransition) {
+          try {
+            var vt = ev.viewTransition;
+            rootThemeEl.classList.add("mm-vt-arrived");
+            rootThemeEl.classList.remove("mm-vt-preleave", "mm-leaving");
+            if (window.MMTransitionMode) window.MMTransitionMode.arrivedByViewTransition = true;
+            // 浏览器可能因为视口尺寸变化（手机地址栏伸缩/旋转/调试模拟）或用户操作中止快照过渡。
+            // ViewTransition.ready / finished 被中止时会以 InvalidStateError/AbortError reject；不接住就会在
+            // 控制台留下未处理异常。这里静默接住，并移除 .mm-vt-arrived 让新页重新启用基础 mmPageIn 淡入，
+            // 画面不会卡在半透明，也不会白白没有进入动画。
+            var fallbackToPageIn = function () {
+              try {
+                rootThemeEl.classList.remove("mm-vt-arrived");
+                if (window.MMTransitionMode) window.MMTransitionMode.arrivedByViewTransition = false;
+              } catch (e) { /* ignore */ }
+            };
+            if (vt.ready && typeof vt.ready.catch === "function") vt.ready.catch(fallbackToPageIn);
+            if (vt.finished && typeof vt.finished.catch === "function") vt.finished.catch(fallbackToPageIn);
+            if (vt.updateCallbackDone && typeof vt.updateCallbackDone.catch === "function") vt.updateCallbackDone.catch(function () {});
+          } catch (e) { /* ignore */ }
+        }
+      });
+      // 旧页面一侧的 ViewTransition 也可能因同样的原因被中止；同样接住它的 Promise 拒绝，避免旧控制台报错。
+      window.addEventListener("pageswap", function (ev) {
+        if (!ev || !ev.viewTransition) return;
+        try {
+          var oldVt = ev.viewTransition;
+          if (oldVt.ready && typeof oldVt.ready.catch === "function") oldVt.ready.catch(function () {});
+          if (oldVt.finished && typeof oldVt.finished.catch === "function") oldVt.finished.catch(function () {});
+          if (oldVt.updateCallbackDone && typeof oldVt.updateCallbackDone.catch === "function") oldVt.updateCallbackDone.catch(function () {});
+        } catch (e) { /* ignore */ }
+      });
+    } catch (e) { window.MMTransitionMode.nativeViewTransitions = false; }
+  }
+
   // 全站界面过渡（2026-12-26）：所有页面都在 <head> 先加载本文件，所以由这里统一下发共享过渡脚本，
   // 不必逐页加 <script>。它负责站内跳转的淡出拦截和 window.MMTransition 内容切换助手；
   // 整页淡入由 site-system.css 的 mmPageIn 动画独立完成，即使本脚本加载失败也不影响页面可见可用。
   // async=false 表示按插入顺序尽快执行、不阻塞 HTML 解析；动态注入失败（极旧浏览器/异常）静默忽略。
   try {
     var mmTransitionsScript = document.createElement("script");
-    mmTransitionsScript.src = "/js/mm-transitions.js?v=3";
+    mmTransitionsScript.src = "/js/mm-transitions.js?v=4";
     mmTransitionsScript.async = false;
     (document.head || document.documentElement).appendChild(mmTransitionsScript);
   } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }

@@ -69,6 +69,10 @@
   --mm-glow-1: rgba(139, 122, 255, .26);
   --mm-glow-2: rgba(255, 122, 190, .16);
   --mm-glow-3: rgba(86, 198, 255, .18);
+  /* 2026-12-26 左上角常驻紫色光斑（body::after）：浅色模式用低饱和薰衣草紫轻轻提亮，
+     深色模式在下方 dark token 里换成更明确的紫。纯装饰、永远静态，不参与任何显隐动画。 */
+  --mm-aura-1: rgba(124, 92, 191, .13);
+  --mm-aura-2: rgba(124, 92, 191, .05);
 
   /* 阴影 / 圆角 */
   --mm-shadow-1: 0 1px 2px rgba(28, 16, 54, .05), 0 10px 28px rgba(78, 54, 130, .08);
@@ -171,6 +175,10 @@ html[data-theme="dark"] {
   --mm-glow-1: rgba(126, 108, 255, .26);
   --mm-glow-2: rgba(236, 72, 153, .14);
   --mm-glow-3: rgba(56, 189, 248, .13);
+  /* 深色左上角紫色光斑：与旧光场同一紫色系（约 rgb(134,112,255)），承载原来在登录门毛玻璃后
+     那块明显紫斑的观感；固定在左上，不随主题切换/叠加层退场而消失。 */
+  --mm-aura-1: rgba(134, 112, 255, .32);
+  --mm-aura-2: rgba(96, 70, 210, .12);
 
   --mm-shadow-1: 0 1px 2px rgba(10, 7, 18, .36), 0 10px 28px rgba(10, 7, 18, .32);
   --mm-shadow-2: 0 22px 60px rgba(10, 7, 18, .50);
@@ -186,6 +194,14 @@ html[data-theme="dark"] {
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+/* 根因修复（2026-12-26）：左上角光场/光斑是 body 的负层级伪元素（z-index:-1）。
+   如果 body 不是层叠上下文，负层级伪元素会被 body 自己的不透明底色盖住；以前只有进页动画
+   （mmPageIn/pageShow 让 body 暂时成为层叠上下文）那不到 1 秒里看得见，动画一结束紫色就“消失”。
+   给 body 永久 isolation:isolate 后，body 一直自成层叠上下文：底色在最底、两套光场稳定铺在上面、
+   所有正文/固定定位控件（z-index 更高）仍在最上，不改变任何布局或点击层级。 */
+body {
+  isolation: isolate;
 }
 
 /* :focus-visible 只匹配键盘/辅助技术焦点；:where() 让整条规则特异性为 0，
@@ -374,13 +390,40 @@ html {
 @media (hover: hover) and (pointer: fine) { .mm-icon-btn:hover { background: var(--mm-surface-2); color: var(--mm-ink); } }
 .mm-icon-btn svg { width: 20px; height: 20px; display: block; }
 .mm-menu-btn { display: none; }
+/* 2026-12-26：三横杠 → × 的平滑变形。三条独立横线叠成 20×14 的图标（中间线居中），
+   打开菜单时 aria-expanded 变 true：上/下两条各平移 6px 到中心并旋转 ±45° 交叉成 ×，
+   中间那条缩短淡出；关闭时按原路平滑收回。颜色用 currentColor，亮暗主题自动跟随。 */
+.mm-menu-bars {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 20px;
+  height: 14px;
+  pointer-events: none;
+}
+.mm-menu-bar {
+  display: block;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: 50% 50%;
+  transition: transform 220ms var(--mm-t-ease-out), opacity 160ms var(--mm-t-ease-out);
+}
+.mm-menu-btn[aria-expanded="true"] .mm-menu-bar:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.mm-menu-btn[aria-expanded="true"] .mm-menu-bar:nth-child(2) { opacity: 0; transform: scaleX(.35); }
+.mm-menu-btn[aria-expanded="true"] .mm-menu-bar:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
 
 /* 区块：移动端抽屉（.mm-drawer / .is-open 由 site-shell.js 切换）
-   默认 opacity/visibility 隐藏（不能用 display:none，否则无法过渡），open 时可见；
-   背后是固定全屏 .46 黑罩 + blur(3px)；面板宽 min(86vw,360px) 贴右，
-   高 100% 并预留上下安全区；translateX(18px) 只是入场前的轻位移，open 时归零。
-   body 加 .mm-menu-open 锁背景滚动；菜单链接是普通 a，无 JS 时不影响页面本身。
-   头部 title/label 用等宽字体小字母大写、抽屉链接受 aria-current 标当前页。 */
+   2026-12-26 重做开合过渡：旧版只从右侧挪 18px 并淡入，幅度小、看起来像突然出现；
+   现在关闭时整块面板在视口右侧之外（translate3d(100%,0,0)），打开时沿水平方向完整滑入
+   （280ms --mm-t-ease-out），同时遮罩从 0 淡到 .46、面板轻微提亮；关闭沿原路滑出并淡出。
+   .mm-drawer 用 opacity + 延迟切换 visibility（不用 display:none，否则没有退出过渡）：
+     打开 → visibility 立刻 visible，opacity/面板 transform 开始过渡；
+     关闭 → pointer-events 立即变 none 不挡页面，opacity/transform 在 280ms 内退场，结束后才 hidden。
+   overflow:hidden 把滑到右侧外面的面板裁掉，避免造成横向滚动；body.mm-menu-open 仍锁背景滚动。
+   减弱动效：下面的 reduced-motion 专用规则覆盖全站 .001ms 兜底，用 120ms 短淡入 + 12px 微滑，
+   保留“内容从右侧进来”的方向感但不做大幅移动；图标按全局规则瞬时切换。 */
 /* 移动端抽屉 */
 .mm-drawer {
   font-family: var(--mm-font);
@@ -389,14 +432,21 @@ html {
   z-index: 1400;
   display: flex;
   justify-content: flex-end;
+  overflow: hidden;
   background: rgba(10, 7, 18, .46);
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
   opacity: 0;
   visibility: hidden;
-  transition: opacity var(--mm-dur-2) var(--mm-ease), visibility var(--mm-dur-2);
+  pointer-events: none;
+  transition: opacity var(--mm-t) var(--mm-t-ease-out), visibility 0s linear 280ms;
 }
-.mm-drawer.is-open { opacity: 1; visibility: visible; }
+.mm-drawer.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity var(--mm-t) var(--mm-t-ease-out), visibility 0s linear 0s;
+}
 .mm-drawer-panel {
   display: flex;
   flex-direction: column;
@@ -406,12 +456,20 @@ html {
   background: var(--mm-bg);
   border-left: 1px solid var(--mm-line);
   box-shadow: -20px 0 60px rgba(30, 25, 41, .22);
-  transform: translateX(18px);
-  transition: transform var(--mm-dur-2) var(--mm-ease);
+  opacity: .94;
+  transform: translate3d(100%, 0, 0);
+  transition: transform 280ms var(--mm-t-ease-out), opacity var(--mm-t) var(--mm-t-ease-out);
   text-align: left;
   overflow-y: auto;
 }
-.mm-drawer.is-open .mm-drawer-panel { transform: translateX(0); }
+.mm-drawer.is-open .mm-drawer-panel { opacity: 1; transform: translate3d(0, 0, 0); }
+@media (prefers-reduced-motion: reduce) {
+  /* 特异性高于全局 * 的 !important 兜底：减弱动效时抽屉不是瞬移消失，而是 120ms 短淡 + 12px 微滑。 */
+  .mm-drawer { transition-duration: 120ms, 0s !important; transition-delay: 0s, 120ms !important; }
+  .mm-drawer.is-open { transition-duration: 120ms, 0s !important; transition-delay: 0s, 0s !important; }
+  .mm-drawer-panel { opacity: .75; transform: translate3d(12px, 0, 0); transition-duration: 120ms, 120ms !important; }
+  .mm-drawer.is-open .mm-drawer-panel { opacity: 1; transform: translate3d(0, 0, 0); }
+}
 .mm-drawer-head {
   display: flex;
   align-items: center;
@@ -812,6 +870,32 @@ body.mm-page::before {
     radial-gradient(52% 42% at 92% 12%, var(--mm-glow-2), transparent 68%),
     radial-gradient(64% 52% at 50% 106%, var(--mm-glow-3), transparent 68%);
 }
+/* 区块：左上角常驻紫色光斑（2026-12-26 新增；所有网站页面通用，不依赖 body.mm-page）
+   【由来】深色首次进入时，登录门/公告蒙层的 backdrop-filter 会把左上方原本的紫色光场
+   （body.mm-page::before 的 --mm-glow-1 径向柔光）整体糊成一块很明显的紫色；叠加层退场后
+   正文变清晰，那块紫色便“看不见了”。它是装饰光场而不是加载动画，因此这里用独立的 body::after
+   把它正式做成常驻光斑：位置仍是左上角、仍是同一紫色系的柔和径向渐变，不再依赖登录门/蒙层显示。
+   【实现】position:fixed 固定在视口左上（不随滚动、不占文档流），z-index:-1 位于正文之下，
+   pointer-events:none 绝不拦截导航/Logo/按钮点击；宽度用 clamp + vw，320 到 1920 都不会
+   超过视口造成横向滚动。亮/暗两套颜色由 :root / dark token 里的 --mm-aura-1/2 提供；
+   它是一直静态绘制的装饰，没有 opacity/class 切换，所以刷新、切换主题、开启减弱动效都保留。 */
+body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: clamp(300px, 48vw, 680px);
+  height: clamp(280px, 66vh, 620px);
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(62% 58% at 18% 22%, var(--mm-aura-1) 0%, var(--mm-aura-2) 46%, transparent 76%);
+}
+@media print { body::after { display: none; } }
+/* 深色首页在紫色光斑最亮区域上，大标题里的紫色高亮（原来 --mm-brand #7C5CBF）对比度会降到约 2.8，
+   低于大号粗体 3:1 的可读线。这里只把深色首页的这处高亮字提亮为同色系 #A58CF0（光斑最亮处 3.68、
+   正常底色 5+），不改按钮/链接等其它组件的品牌色。选择器含 html[data-theme] + body.mm-page + 三层类，
+   权重高于 site-pages.css 后加载的 .mm-hero-title span，所以放在本文件也能生效。 */
+html[data-theme="dark"] body.mm-page .mm-hero-title .mm-hero-line > span { color: #A58CF0; }
 body.mm-page h1, body.mm-page h2, body.mm-page h3 {
   color: var(--mm-ink);
   font-family: var(--mm-font);
@@ -962,6 +1046,10 @@ img.mm-img-ready { opacity: 1; transition: opacity var(--mm-dur-2) ease-out; ani
 @media (max-width: 520px) {
   .mm-back-long { display: none; }
   .mm-back-short { display: inline; }
+  /* 2026-12-26：手机上顶栏同时放品牌 +「← 主站」+主题按钮+三横杠时，camera-test 等旧测试页
+     实测会宽出 19–27px 导致整页横向滚动。≤520px 把返回主站按钮收进抽屉菜单（菜单第一项就是首页），
+     腾出空间后 390/320 顶栏不再溢出；521px 以上仍保留顶栏返回按钮。 */
+  .mm-header-actions > .mm-back-home { display: none; }
 }
 /* 窄屏给返回按钮和品牌腾空间：隐藏非必要 GitHub 图表，≤340px 只留标志 */
 @media (max-width: 480px) {
@@ -1241,8 +1329,17 @@ button.is-selected {
 @keyframes mmFadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mmSwapIn { from { opacity: .3; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 html:not(.mm-leaving) body { animation: mmPageIn var(--mm-t-slow) var(--mm-t-ease-out) backwards; }
+/* 2026-12-26 重要修复：旧 style.css 的 body.page-show > *:not(#loader):not(#weather-box)（两个 #id，特异性很高）
+   会给首页每个直接子元素永久挂上 pageShow 0.8s forwards。动画声明优先级高于普通样式与 CSS transition，
+   会一直占着 opacity：顶栏/公告遮罩/抽屉的淡入淡出全部失效（抽屉关闭时遮罩根本不动），动态插入的节点也会无故淡入。
+   现在整页进入由 mmPageIn（不支持原生 VT 时）或原生 View Transitions 统一负责，子元素自己的过渡由各自组件控制；
+   这里用 !important 彻底关掉这层旧动画（只关动画，不改任何布局/颜色，页面仍正常可见）。 */
+body.page-show > * { animation: none !important; }
 html.mm-leaving body { opacity: .62 !important; transform: translate3d(0, -8px, 0) !important; transition: opacity var(--mm-t-fast) var(--mm-t-ease-out), transform var(--mm-t-fast) var(--mm-t-ease-out) !important; pointer-events: none !important; }
 html.mm-leaving { cursor: progress; }
+/* 原生 View Transitions 的点击即时反馈：新页面还在加载时，旧页立刻轻淡到 .9 并上移 4px（180ms）。
+   不拦点击、不延迟导航；浏览器拍下旧页快照后做完整的 mmVtRootOut 淡出，若导航取消由 JS 1.6s 后移除。 */
+html.mm-vt-preleave:not(.mm-leaving) body { opacity: .9 !important; transform: translate3d(0, -4px, 0) !important; animation: none !important; transition: opacity 180ms var(--mm-t-ease-out), transform 180ms var(--mm-t-ease-out) !important; }
 .mm-fade-out { opacity: 0 !important; transition: opacity var(--mm-t-fast) var(--mm-t-ease-out) !important; pointer-events: none !important; }
 .mm-fade-prep { opacity: 0 !important; transition: none !important; }
 .mm-fade-in { animation: mmFadeIn var(--mm-t) var(--mm-t-ease-out) both !important; }
@@ -1252,16 +1349,64 @@ html.mm-leaving { cursor: progress; }
 @media (prefers-reduced-motion: reduce) {
   html:not(.mm-leaving) body, .mm-fade-in, .mm-swap-in { animation: none !important; }
   html.mm-leaving body, .mm-fade-out, .mm-swap-out { transition: none !important; }
-  html.mm-leaving body, .mm-swap-out, .mm-swap-prep { transform: none !important; }
+  html.mm-leaving body, html.mm-vt-preleave body, .mm-swap-out, .mm-swap-prep { transform: none !important; }
 }
 
 /* 区块：公告弹窗出现/消失的淡入淡出（2026-12-26 追加；DOM 由 site-shell.js 动态生成）
  * 打开：整个遮罩+弹窗用公共 mmFadeIn 0.24s 淡入（animation-fill-mode both 保证播完保持 opacity:1）。
  * 关闭：只能在“确定”click 里触发；site-shell.js 先同步完成 ack/解锁滚动/恢复焦点，再加 .mm-ann-leaving，
  *   遮罩 180ms 淡出且立即 pointer-events:none，190ms 后移除节点；无法点击遮罩/Esc 关闭的规则保持不变。 */
-.mm-ann-modal-backdrop { animation: mmFadeIn var(--mm-t) var(--mm-t-ease-out) both; }
+/* !important：旧 style.css 的 body.page-show > *:not(#loader):not(#weather-box)（两个 #id，特异性很高）
+   会把动态插入的公告遮罩强行改成 0.8s 的 pageShow 动画；这里要压过它，保证公告弹窗按统一的 240ms 淡入。 */
+.mm-ann-modal-backdrop { animation: mmFadeIn var(--mm-t) var(--mm-t-ease-out) both !important; }
 .mm-ann-modal-backdrop.mm-ann-leaving { animation: none !important; opacity: 0 !important; transition: opacity var(--mm-t-fast) var(--mm-t-ease-out) !important; pointer-events: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .mm-ann-modal-backdrop { animation: none !important; }
   .mm-ann-modal-backdrop.mm-ann-leaving { transition: none !important; }
+}
+
+/* ============================================================================
+ * 区块：跨文档 View Transitions 渐进增强（2026-12-26 新增；仅支持的浏览器生效）
+ * 【怎么开启】site-config.js 探测到浏览器支持（PageRevealEvent + view-transition-name）且未开启
+ *   减弱动效时，才在 <head> 注入 `@view-transition { navigation: auto; }`；不支持的浏览器不会加载这层，
+ *   继续使用上面 js/mm-transitions.js 的离页淡出 + mmPageIn 进页淡入（基础方案不受影响）。
+ * 【过渡设计】
+ *   - 共享顶栏 #mmHeader 与页脚 .mm-footer 起固定 view-transition-name（mm-header / mm-footer），
+ *     浏览器会把它们从整页快照里单独抠出；这里让命名组静止、旧快照隐去、新快照直接显示：
+ *     换页时顶栏/页脚原地稳定不动，只有中间内容在过渡，像同一站点的外壳持续存在。
+ *   - 其余内容（root 快照）：旧页 180ms 内淡出并微微上移 10px；新页同时从下方 12px、稍透明处
+ *     上浮到原位并变清晰（280ms ease-out）。两端动画同时开始，第一帧就有反馈；旧/新真实页面
+ *     快照交叠淡入淡出，不会出现纯色幕布、白屏或黑屏。内容位移很小，不缩放、不旋转、不弹跳。
+ *   - 时间使用 --mm-* 过渡 token；整体在 0.3 秒内完成，不拖延导航（导航由浏览器立即接管）。
+ * 【减弱动效】上面的 @media 已让旧/新快照静止；site-config 在加载时检测到减弱动效也不会注入
+ *   @view-transition，JS 也会直接放行链接——结果是瞬时切换，无快照位移或长动画。
+ * 【注意】view-transition-name 在同一文档内必须唯一：全站只给共享壳的 #mmHeader / .mm-footer 命名，
+ *   不要在页面里再定义同名；若某页没有共享壳（或没有页脚），命名组只在存在的一侧出现，动画仍可正常。
+ * ========================================================================== */
+@keyframes mmVtRootOut {
+  from { opacity: 1; transform: translate3d(0, 0, 0); }
+  to { opacity: 0; transform: translate3d(0, -10px, 0); }
+}
+@keyframes mmVtRootIn {
+  from { opacity: .35; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+/* 被原生 VT 带进来的新页面：取消本地 mmPageIn，避免原生快照动画结束后再淡入一次（双重动画）。
+   直接输入地址/刷新不会加 .mm-vt-arrived，仍保留 mmPageIn 的轻柔进入；若之后走回退离页 .mm-leaving，上面规则照常生效。 */
+html.mm-vt-arrived:not(.mm-leaving) body { animation: none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  #mmHeader { view-transition-name: mm-header; }
+  .mm-footer { view-transition-name: mm-footer; }
+  /* 共享顶栏/页脚：不移动、不做交叉淡化，直接保持新页面的原位外观（两页一致所以观感连续）。 */
+  ::view-transition-group(mm-header), ::view-transition-group(mm-footer) { animation: none; }
+  ::view-transition-old(mm-header), ::view-transition-old(mm-footer) { animation: none; opacity: 0; }
+  ::view-transition-new(mm-header), ::view-transition-new(mm-footer) { animation: none; opacity: 1; }
+  /* 页面内容：旧页向上轻退并淡出，新页从下方轻浮上来。 */
+  ::view-transition-old(root) { animation: mmVtRootOut 180ms var(--mm-t-ease-out) both; }
+  ::view-transition-new(root) { animation: mmVtRootIn 280ms var(--mm-t-ease-out) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root),
+  ::view-transition-old(mm-header), ::view-transition-new(mm-header),
+  ::view-transition-old(mm-footer), ::view-transition-new(mm-footer) { animation: none !important; }
 }

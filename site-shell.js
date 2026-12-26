@@ -9,7 +9,7 @@
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=19" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=20" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -257,15 +257,20 @@
     if (hasBirth) return; // 首页的图标由 main.js 自己维护
     themeBtn.textContent = dark ? "☀️" : "🌙";
   }
-  // 尽早恢复主题：无参数、无返回值；副作用是给 body 加 dark-mode、给 html 写 data-theme、调 applyThemeIcon() 改按钮图标。
-  // 读取 localStorage.theme 包在 try/catch 里：存储被禁或 file: 下抛错就按 dark=false（浅色）继续，不能因读存储失败让外壳停摆。
-  // 只处理 dark：只有保存值严格等于 "dark" 才加 body.dark-mode；非 dark 不主动移除已有类（与 site-config.js 的早期恢复互补）。
+  // 尽早恢复主题（2026-12-26 改为默认深色）：无参数、无返回值；副作用是同步 body.dark-mode、
+  // html[data-theme]、color-scheme、theme-color 与按钮图标。
+  // 规则与 site-config.js 一致：只有明确保存 "light" 才浅色；没保存、读到其它值或存储被禁用
+  // 一律默认深色。优先交给共享 window.MMTheme，旧缓存没加载它时用同样的判断手动同步。
   // 写入存储只在下面用户点击时发生；这里只读。
   function restoreTheme() {
-    var dark = false;
-    try { dark = localStorage.getItem("theme") === "dark"; } catch (e) {}
-    if (dark) document.body.classList.add("dark-mode");
-    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    var dark = true;
+    try { dark = localStorage.getItem("theme") !== "light"; } catch (e) { dark = true; }
+    if (window.MMTheme) {
+      window.MMTheme.apply(dark);
+    } else {
+      document.body.classList.toggle("dark-mode", dark);
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    }
     applyThemeIcon();
   }
   restoreTheme();
@@ -276,9 +281,14 @@
     // 原生的 #theme-toggle 不注册这段，继续由 main.js 的 onclick 处理；site-shell.js 把它搬进顶栏时不会丢掉 main.js 绑定的处理函数。
     themeBtn.addEventListener("click", function () {
       var dark = !document.body.classList.contains("dark-mode");
-      document.body.classList.toggle("dark-mode", dark);
-      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-      try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (e) {}
+      if (window.MMTheme) {
+        // remember 会写显式偏好并同步全部主题状态；手动切到浅色后跨页面都会记住。
+        window.MMTheme.remember(dark);
+      } else {
+        document.body.classList.toggle("dark-mode", dark);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (e) {}
+      }
       applyThemeIcon();
     });
   }
@@ -290,7 +300,9 @@
     "aria-label": "打开菜单",
     "aria-expanded": "false",
     "aria-controls": "mmDrawer",
-    html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>'
+    // 2026-12-26：三横杠改用三个独立的条形 span，CSS 才能平滑地把上/下两条移到中心并旋转成 ×、
+    // 中间一条淡出收起（原来单条 SVG path 无法分段做变形过渡）。aria-hidden 防止读屏器重复朗读装饰线。
+    html: '<span class="mm-menu-bars" aria-hidden="true"><span class="mm-menu-bar"></span><span class="mm-menu-bar"></span><span class="mm-menu-bar"></span></span>'
   });
   // 无论旧按钮原来在页面哪个位置，都收进顶栏（移动节点不影响已绑定的事件监听）
   actions.appendChild(themeBtn);
@@ -350,15 +362,27 @@
   // 打开移动抽屉：无参数、无返回值。副作用：给 drawer 加 is-open、aria-hidden 改 false、menuBtn aria-expanded 改 true、
   // body 加 mm-menu-open（site-system.css 用它设 overflow:hidden 锁住背景滚动）；先记下当前焦点 restores，30ms 后把焦点移到关闭按钮，
   // 并在 document 捕获阶段注册 onKey 处理 Esc 与 Tab 焦点陷阱。30ms 是给切换留一点时间，避免焦点在面板刚显示前丢失；
-  // 先记 restores 再移焦点，关闭后才能回到打开抽屉前的那个元素。此函数没有“已打开”守卫，正常只由菜单按钮点一次触发。
+  // 先记 restores 再移焦点，关闭后才能回到打开抽屉前的那个元素。
+  // 2026-12-26：加“已打开直接返回”守卫，快速连点/键盘重复触发时不会叠层、不会重置 restores 或重复注册监听。
+  // openFocusTimer 保存聚焦定时器：若用户在 30ms 内就关闭/再打开，旧回调必须作废，不能把焦点偷回已隐藏的面板。
+  var openFocusTimer = 0;
   function openDrawer() {
+    if (drawer.classList.contains("is-open")) return;
     drawer.classList.add("is-open");
     drawer.setAttribute("aria-hidden", "false");
     menuBtn.setAttribute("aria-expanded", "true");
     document.body.classList.add("mm-menu-open");
+    // 2026-12-26：同时给 <html> 加同一个类。页面实际滚动容器常是 html（body 设 overflow:hidden 锁不住
+    // 触屏/滚轮/脚本滚动）；html 与 body 都 hidden 才是真正的背景滚动锁，关闭时两处一起移除。
+    document.documentElement.classList.add("mm-menu-open");
     restores = document.activeElement;
+    if (openFocusTimer) clearTimeout(openFocusTimer);
     // setTimeout 回调无参数、无返回值：延迟 30ms 将焦点送到关闭按钮，键盘/读屏用户进抽屉第一站就是明确的关闭控件。
-    setTimeout(function () { closeBtn.focus(); }, 30);
+    openFocusTimer = setTimeout(function () {
+      openFocusTimer = 0;
+      // 双保险：到点时抽屉仍开着才聚焦，防止快速关闭后焦点落进隐藏面板。
+      if (drawer.classList.contains("is-open")) closeBtn.focus();
+    }, 30);
     document.addEventListener("keydown", onKey, true);
   }
   // 关闭移动抽屉：无参数、无返回值。若不是打开状态直接 return（幂等，点击遮罩/链接/Esc 重复调用也安全）。
@@ -366,10 +390,13 @@
   // 移除 document 上的捕获键盘监听（只移除同一个 onKey 引用，不会误删其它监听）；若之前有可聚焦元素就把焦点还回去。
   function closeDrawer() {
     if (!drawer.classList.contains("is-open")) return;
+    // 取消还没执行的“聚焦关闭按钮”回调，随后把焦点还给打开前的元素（通常是菜单按钮）。
+    if (openFocusTimer) { clearTimeout(openFocusTimer); openFocusTimer = 0; }
     drawer.classList.remove("is-open");
     drawer.setAttribute("aria-hidden", "true");
     menuBtn.setAttribute("aria-expanded", "false");
     document.body.classList.remove("mm-menu-open");
+    document.documentElement.classList.remove("mm-menu-open");
     document.removeEventListener("keydown", onKey, true);
     if (restores && restores.focus) restores.focus();
   }
@@ -390,7 +417,12 @@
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
-  menuBtn.addEventListener("click", openDrawer);
+  // 菜单按钮：关闭状态点它打开；若在关闭动画还没结束（遮罩 pointer-events 已放开）时又点到它，
+  // 也能接着反向打开，而不是忽略点击或叠出第二层。真正的关闭由关闭按钮/遮罩/Esc/链接负责。
+  menuBtn.addEventListener("click", function () {
+    if (drawer.classList.contains("is-open")) closeDrawer();
+    else openDrawer();
+  });
   closeBtn.addEventListener("click", closeDrawer);
   // 点击遮罩关闭：回调参数 e 是 click 事件，无返回值；只有 e.target 正是 drawer 本身（点在面板外遮罩）才关，点在面板内不关。
   drawer.addEventListener("click", function (e) { if (e.target === drawer) closeDrawer(); });

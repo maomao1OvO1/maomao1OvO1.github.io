@@ -33,7 +33,7 @@
 
 <head>
 <!-- 区块：文档头部资源 —— 站点配置、域名小写归一脚本、共享访问门禁、图标、标题与页面内联样式；?v= 为缓存版本。 -->
-<script src="/site-config.js?v=6"></script>
+<script src="/site-config.js?v=7"></script>
 <meta charset="UTF-8">
 <!-- 区块：GitHub Pages 域名小写归一内联脚本 —— 主机名含 github.io 且有大写时整页替换跳转，避免 Firebase
      授权域名区分大小写造成登录失败；脚本内注释说明条件、主机段替换与 location.replace 的副作用。 -->
@@ -52,7 +52,7 @@ if (location.hostname.indexOf("github.io") >= 0 && location.hostname !== locatio
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
-<meta name="theme-color" content="#7C5CBF">
+<meta name="theme-color" content="#15121C">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
 <title>站长留言箱 · 毛毛</title>
@@ -116,11 +116,13 @@ body.dark-mode h1 { color:#bb9cff; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=21">
+<link rel="stylesheet" href="/site-system.css?v=22">
 <meta name="description" content="站长留言箱 · 毛毛 —— 毛毛的网站">
 </head>
 
 <body>
+<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口 —— 右上角固定的全站公共返回链接，纯静态导航，不读写数据。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- 区块：页面标题 —— 静态文字。 -->
@@ -304,43 +306,38 @@ function deleteMessage(id, name) {
 }
 </script>
 <script>
-// 深色模式：优先跟随主站主题键 localStorage["theme"]；未设置过则跟随系统深色；实时响应切换
+// 深色模式（2026-12-26 改为默认深色）：读主站主题键 localStorage["theme"]，只有明确保存 "light" 才浅色；
+// 没保存/存储被禁用都默认深色。不再跟随系统 prefers-color-scheme（统一由全站默认值决定），仍响应跨标签页切换。
 /* ============================================================================
    内联脚本（主题脚本）：games/contact-manager.html 深色主题切换
-   【用途】根据主站主题设置或系统 prefers-color-scheme 给 body 切换 dark-mode 类，配合上方 CSS 暗色覆写。
-   【加载与调用】位于页面底部的内联脚本，解析即执行；调用 applyTheme() 初始化，并把它注册为系统配色变化和
-   跨标签页 localStorage 变化的监听器。无其他脚本调用；不访问后台、不发请求、不写 localStorage。
-   【依赖】DOM：body；浏览器 localStorage（读 theme 键）、window.matchMedia、addEventListener、classList。
-   【注意】整段包在 try/catch 中：存储被禁用或环境不支持时静默失败，不影响上方留言箱脚本和页面显示。
+   【用途】按全站主题约定给 body 切换 dark-mode 类，配合上方 CSS 暗色覆写；无偏好时默认深色。
+   【加载与调用】位于页面底部的内联脚本，解析即执行；调用 applyTheme() 初始化，并注册跨标签页
+   localStorage 变化的监听器。无其他脚本调用；不访问后台、不发请求、不写 localStorage。
+   【依赖】DOM：body；浏览器 localStorage（读 theme 键）、addEventListener、classList。
+   【注意】整段包在 try/catch 中：存储被禁用或环境不支持时仍按默认深色处理，不影响上方留言箱脚本和页面显示。
    ========================================================================== */
 try {
-  // mq 是 MediaQueryList（媒体查询对象）：查询系统是否为深色模式。先检查 window.matchMedia 是否存在，
-  // 不支持时得到 undefined，后面用 !!(mq && mq.matches) 兜底为 false（按亮色）。mq.matches 为 true 表示系统当前深色。
-  var mq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
   /**
-   * 计算并应用主题：读 localStorage.theme，有设置就按它（只有 "dark" 算深色，其余包括 "light" 算浅色）；
-   * 从未设置（空字符串/null）则跟随系统媒体查询 mq.matches。用 classList.toggle("dark-mode", dark) 强制加/减类。
+   * 计算并应用主题：读 localStorage.theme，只有明确保存 "light" 才是浅色；
+   * 从未设置（null）、读到其它值或存储读取抛错都按默认深色。用 classList.toggle("dark-mode", dark) 强制加/减类。
    * @returns {void} 不返回数据；只改 body 的 class，不写 localStorage、不发请求。也作为事件监听回调（忽略传入事件参数）。
-   * @throws 若访问 localStorage 抛错，由外层 try/catch 捕获并静默；此时主题保持原样。
    */
   function applyTheme() {
-    var t = localStorage.getItem("theme");
-    var dark = t ? t === "dark" : !!(mq && mq.matches);
+    var t = null;
+    try { t = localStorage.getItem("theme"); } catch (e) { t = null; }
+    var dark = t !== "light";
     document.body.classList.toggle("dark-mode", dark);
   }
-  // 页面初次应用一次，让已保存的主题/当前系统偏好立即生效。
+  // 页面初次应用一次：无保存偏好即深色，保存过浅色则恢复浅色。
   applyTheme();
-  // 支持 addEventListener 的系统媒体查询对象：注册 change 监听，系统明暗切换时重新计算（applyTheme 不用事件参数）；
-  // 老浏览器只有旧式 addListener 时这里不注册，不会报错，只是不能实时跟随系统变化。
-  if (mq && mq.addEventListener) mq.addEventListener("change", applyTheme);
   // 匿名回调 applyTheme：监听 storage 事件——同源的其他标签页修改 localStorage 时浏览器触发本页事件
   // （发起修改的标签页自己不会收到）。回调不读取事件细节，直接重新读 theme 键来同步深色类，实现多标签页主题同步。
   window.addEventListener("storage", applyTheme); // 主站其他标签页切主题时同步
-  // 存储/媒体查询不可用或注册异常：静默忽略，页面按当前 class 正常显示，不使管理功能中断。
+  // 注册异常：静默忽略，页面按当前 class 正常显示，不使管理功能中断。
 } catch (e) {}
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载全站公共页脚/浮层等，不参与留言接口鉴权或数据渲染。 -->
-<script src="/site-shell.js?v=19" defer></script>
+<script src="/site-shell.js?v=20" defer></script>
 </body>
 </html>

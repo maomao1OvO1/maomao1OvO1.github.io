@@ -9,12 +9,12 @@
   功率 #power、温度 #temperature、充电协议 #protocol，浏览器标准接口不提供这些字段，页面保持初始文案
   「系统未提供」，脚本从不猜测、不写入。点「🔄 刷新电池信息」会立即用当前对象重新渲染一次。
 【依赖的脚本与样式】（按加载顺序）
-  · /site-config.js?v=6：head 最前面的站点配置脚本（运行模式、尽早恢复主题等）。
+  · /site-config.js?v=7：head 最前面的站点配置脚本（运行模式、尽早恢复主题等）。
   · 内联样式第 1 段：本页基础布局（浅色默认值、电池图标与深色基础规则）。
   · ../hardware.css：camera-test 目录共享样式（返回按钮、按钮 / 卡片的深色通用兜底；独立于 hardware-lab/）。
   · 内联样式第 2 段：「深色模式·黑调覆盖层」，在共享样式之后统一主站黑调深色。
-  · /site-system.css?v=21：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=19（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
+  · /site-system.css?v=22：全站共享设计系统样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=20（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
   · 内联主脚本：读主题、监听电池变化并渲染本页（见脚本开头文件级说明）。
 【主要 DOM id】level（电量条填充，写 style.width）、percent（图标内百分比文字）、batteryLevel（电量文字）、
   charging（充电状态）、time（剩余 / 充满时间）、status（提示文案）、voltage / current / power / temperature /
@@ -42,7 +42,7 @@
 <html lang="zh-CN">
 
 <head>
-<script src="/site-config.js?v=6"></script>
+<script src="/site-config.js?v=7"></script>
 
 <meta charset="UTF-8">
 
@@ -291,12 +291,14 @@ body.dark-mode .hardware-back{
 }
 </style>
 <!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；?v=19 为全站统一版本，勿动。 -->
-<link rel="stylesheet" href="/site-system.css?v=21">
+<link rel="stylesheet" href="/site-system.css?v=22">
 <meta name="description" content="🔋 电池检测 —— 毛毛的网站">
 </head>
 
 
 <body>
+<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站链接（.mm-back-home）。若 /site-shell.js 启用会被移入统一顶栏；否则为普通链接。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
@@ -523,7 +525,7 @@ class="status">
 // 两个条件用 || 连接，所以同时存在时也只需其中一个为真；若想调整主题约定要同时照顾旧键用户。
 const dark =
     localStorage.getItem("darkMode") === "1" ||
-    localStorage.getItem("theme") === "dark";
+    localStorage.getItem("theme") !== "light";
 
 // 发现深色偏好就给 body 加 dark-mode 类（页面所有深色样式都靠这个类匹配）；只加不移除。
 if(dark){
@@ -788,7 +790,7 @@ init();
 
 <!-- 全站共享外壳脚本（defer：文档解析完再执行）。负责顶栏、面包屑、页脚、公告等公共部分，并把本页的
      .hardware-back 返回按钮隐藏起来换成统一导航；与本页电池检测逻辑无关，不会读取电池或申请任何权限。 -->
-<script src="/site-shell.js?v=19" defer></script>
+<script src="/site-shell.js?v=20" defer></script>
 </body>
 
 </html>

@@ -34,7 +34,7 @@ const SHOW_DRAFTS = process.argv.includes("--drafts");
 // 新增迁移时把 slug 加进来，并把原 Markdown 从 blog/posts/ 移除（旧 URL 会 302 到动态文章页）。
 const MIGRATED = new Set(["hello-blog"]);
 // 资源版本集中维护：改脚本/CSS 后在这里一起 bump，避免模板和页面版本不一致。
-const V = { siteSystem: "21", sitePages: "18", siteShell: "19", blogCss: "4", blogJs: "4", dynamicJs: "4", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
+const V = { siteSystem: "22", sitePages: "18", siteShell: "20", blogCss: "4", blogJs: "4", dynamicJs: "4", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
 /**
@@ -160,17 +160,19 @@ function renderMarkdown(md) {
  * 模板里的 HTML 注释会原样出现在每个生成的博客页开头；引用的版本号全部来自上方 V 表，不在这里写死数字。
  */
 const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page") => `<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=6"></script><!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
+<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=7"></script><!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- 区块：页面标题、描述、canonical 与社交分享卡片（og/twitter）、主题色、站点图标；标题和描述都从本函数参数转义后写出 -->
 <title>${esc(title)}</title><meta name="description" content="${attr(desc)}"><link rel="canonical" href="${esc(canonical)}">
 <meta property="og:title" content="${attr(title)}"><meta property="og:description" content="${attr(desc)}"><meta property="og:type" content="website"><meta property="og:url" content="${esc(canonical)}">
-<meta name="twitter:card" content="summary"><meta name="theme-color" content="#7C5CBF"><link rel="icon" type="image/png" href="/icon.png">
+<meta name="twitter:card" content="summary"><meta name="theme-color" content="#15121C"><link rel="icon" type="image/png" href="/icon.png">
 <!-- RSS 订阅自动发现；下面按版本表 V 引入 gate.js 与三个公共样式表 -->
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=${V.gate}"></script>
 <link rel="stylesheet" href="/site-system.css?v=${V.siteSystem}"><link rel="stylesheet" href="/site-pages.css?v=${V.sitePages}"><link rel="stylesheet" href="/blog/blog.css?v=${V.blogCss}">
 <!-- extraHead：文章页可追加 author meta 等；body 上的 mm-page 是通用页面钩子，第二个类由 bodyClass 参数决定（默认 mm-blog-page） -->${extraHead}</head><body class="mm-page ${bodyClass}">
+<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 公共返回主站链接（.mm-back-home，窄屏显示短文案）；之后由各页面模板拼接正文 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 `;

@@ -36,36 +36,39 @@
 // 主题切换按钮元素引用；页面内应存在 id 为 "theme-toggle" 的按钮
 const themeBtn = document.getElementById("theme-toggle");
 
-// 读取保存主题
-// 根据 localStorage 里上次保存的主题，一进页面就套用深色模式（避免闪烁）
-// 这里补上 site-config.js 在 <head> 里已经先做的 data-theme，并同步 body 的类与按钮图标（旧逻辑依赖这两者）。
-// 只把保存值严格等于 "dark" 当深色，其它值按浅色；此处读写 localStorage 没有 try/catch。
-if(localStorage.getItem("theme") === "dark"){
-    document.body.classList.add("dark-mode");
-    document.documentElement.setAttribute("data-theme", "dark");
-    if(themeBtn){
-        themeBtn.innerHTML = "☀️";
-    }
+// 主题（2026-12-26 改为默认深色，由 site-config.js 统一管理）：
+// 没有保存偏好时是深色，只有明确保存过 "light" 才是浅色。site-config.js 已在 <head> 里按这个规则
+// 设好 html[data-theme] / color-scheme / theme-color；这里再同步一次按钮图标与（在极旧缓存下的）降级状态。
+// 按钮约定：深色显示 "☀️"（点击切去浅色）；浅色显示 "🌙"（点击切去深色）。
+function mmSyncThemeButtonIcon(dark){
+    if(themeBtn) themeBtn.textContent = dark ? "☀️" : "🌙";
 }
+var mmStartDark = true;
+try { mmStartDark = localStorage.getItem("theme") !== "light"; } catch(e) { mmStartDark = true; }
+if(window.MMTheme){
+    // 只应用 DOM，不写存储：用户没点过按钮时继续保留“无偏好=默认深色”的状态。
+    window.MMTheme.apply(mmStartDark);
+}else{
+    // 降级：site-config.js 没加载成功（极旧缓存/异常）时，仍按同一规则手动同步两套类名。
+    document.body.classList.toggle("dark-mode", mmStartDark);
+    document.documentElement.setAttribute("data-theme", mmStartDark ? "dark" : "light");
+}
+mmSyncThemeButtonIcon(mmStartDark);
 
-// 点击切换
-// 功能：点一下按钮切换深色/浅色，并把选择写回 localStorage 供下次读取
-// 按钮文案：深色时显示 "☀️"(点击切回浅色)；浅色时显示 "🌙"
-// 下面的 onclick 是匿名事件处理函数：无显式参数、无返回值；副作用见上一行原注释与函数内注释。
+// 点击切换：调用共享 MMTheme.remember() 写显式偏好并同步 html/body/color-scheme/theme-color，
+// 再更新按钮图标；下次进任何页面都会按保存值恢复（选浅色会一直记住，直到用户再切回或清除该键）。
 // 它由 main.js 直接绑定，site-shell.js 会把同一按钮移进共享顶栏但不重绑，所以首页不会出现两份点击逻辑。
 if(themeBtn){
     themeBtn.onclick = function(){
-        document.body.classList.toggle("dark-mode");
-        // 先 toggle body 上的 dark-mode，再按切换后的结果统一写存储、data-theme 与按钮图标，避免两处状态不一致。
-        if(document.body.classList.contains("dark-mode")){
-            localStorage.setItem("theme", "dark");
-            document.documentElement.setAttribute("data-theme", "dark");
-            themeBtn.innerHTML = "☀️";
+        var dark = !document.body.classList.contains("dark-mode");
+        if(window.MMTheme){
+            window.MMTheme.remember(dark);
         }else{
-            localStorage.setItem("theme", "light");
-            document.documentElement.setAttribute("data-theme", "light");
-            themeBtn.innerHTML = "🌙";
+            document.body.classList.toggle("dark-mode", dark);
+            document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+            try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch(e) {}
         }
+        mmSyncThemeButtonIcon(dark);
     };
 }
 
@@ -517,7 +520,7 @@ if(document.readyState === "loading"){
 // register 返回 Promise，这里不保存它；先探测 navigator 是否有 serviceWorker，旧浏览器或非安全上下文就跳过。
 // 注意它只负责注册与触发浏览器更新检查；预缓存、清旧缓存和接管请求都在 sw.js 的 install/activate/fetch 里。
 if("serviceWorker" in navigator){
-navigator.serviceWorker.register("/sw.js?v=119", {updateViaCache:"none"})
+navigator.serviceWorker.register("/sw.js?v=120", {updateViaCache:"none"})
     // 失败回调：参数 error 是注册失败原因，无返回值；只打印到控制台，不弹窗、不阻塞页面其它功能。
     // 常见失败：HTTP 非 localhost 不是安全上下文、浏览器禁用 Service Worker 或脚本地址错误。
     .catch(function(error){

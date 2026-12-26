@@ -4,8 +4,8 @@
      不装 Termux、不连服务器、文字不出本机；模型首次下载约 170MB，之后走浏览器缓存/Service Worker 缓存，离线可用。
 样式模板：games/tts.html（声库实验室）同款黑紫风格 + 深色适配。
 【加载顺序（按文档出现顺序，改动时不能乱）】
-  1. head 里先 /site-config.js?v=6（全站配置）；Firebase 的 app/auth SDK、firebase-config.js?v=2、js/owner-welcome.js?v=1 都用 defer：
-     下载不阻塞解析，文档解析完再按出现顺序执行；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=21、owner-welcome.css?v=1 四份样式。
+  1. head 里先 /site-config.js?v=7（全站配置）；Firebase 的 app/auth SDK、firebase-config.js?v=2、js/owner-welcome.js?v=1 都用 defer：
+     下载不阻塞解析，文档解析完再按出现顺序执行；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=22、owner-welcome.css?v=1 四份样式。
   2. body 末尾：内联主题脚本 → 主内容 → 内联 Module 配置 → php2lex.js?v=22 → app.js?v=25 → 门禁遮罩/用户条 → 门禁内联脚本。
      php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；
      门禁内联脚本要在 app.js 之后，才能把 window.__ttsGatePass 等约定交给 app.js 并读取它挂出的回调。
@@ -25,13 +25,13 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=6"></script>
-<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=6，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
+<script src="/site-config.js?v=7"></script>
+<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=7，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#7C5CBF">
+<meta name="theme-color" content="#15121C">
 <meta name="description" content="声库实验室 · 网页版 —— 浏览器本地语音合成（sherpa-onnx + MeloTTS），文字不出本机，任何手机开网页就能用">
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
@@ -81,6 +81,24 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
    进度填充条 #progBar 的渐变与宽度由 app.js 改 style.width，文字 #progPct 由脚本更新。 */
 #progWrap .msg { margin-top:4px; }
 .dark-mode #progWrap > div > div { background:#333 !important; }
+/* 区块：登录门禁亮/暗主题与对比度（2026-12-26 新增）
+   门禁原本用内联样式写死紫渐变 + 白卡；页面默认深色后深色访客仍看到白卡，且灰字 #888/#aaa
+   在白底上对比度只有约 3.4/2.2。这里用 !important 盖过内联样式：亮色保留原紫渐变但把辅助字改成
+   更深的中性色；深色把遮罩换成同色系深紫渐变、卡片换成 #1D1927（与全站 --mm-surface-solid 一致），
+   标题/正文/按钮/错误条/链接全部换成高对比深浅搭配，避免深色模式看不清。 */
+#gateMask .tts-gate-lead { color:#4b4560 !important; }
+#gateMask .tts-gate-note, #gateMask .tts-gate-help { color:#5b5468 !important; }
+#gateMask .tts-gate-link { color:#5a3ca8 !important; font-weight:650; }
+#gateMask .tts-gate-msg { color:#a1261d !important; }
+#gateMask .tts-gate-github { background:#F1ECFA !important; color:#2b1b4d !important; border-color:#cfc4e6 !important; }
+body.dark-mode #gateMask { background:linear-gradient(160deg,#12101b 0%,#251c3d 60%,#12101b 100%) !important; }
+body.dark-mode #gateMask .tts-gate-card { background:#1D1927 !important; border:1px solid rgba(251,249,254,.12); box-shadow:0 18px 50px rgba(10,7,18,.55) !important; color:#EEEAF6 !important; }
+body.dark-mode #gateMask .tts-gate-title { color:#EEEAF6 !important; }
+body.dark-mode #gateMask .tts-gate-lead { color:#D6D0E2 !important; }
+body.dark-mode #gateMask .tts-gate-note, body.dark-mode #gateMask .tts-gate-help { color:#B8B1C8 !important; }
+body.dark-mode #gateMask .tts-gate-link { color:#C2B2F0 !important; }
+body.dark-mode #gateMask .tts-gate-msg { color:#ff9a9a !important; }
+body.dark-mode #gateMask .tts-gate-github { background:#2A2438 !important; color:#EEEAF6 !important; border-color:rgba(251,249,254,.22) !important; }
 </style>
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <!-- 预连接/预解析说明：gstatic 用 preconnect 并带 crossorigin，省 Firebase SDK 的 DNS+TCP+TLS 往返；
@@ -100,10 +118,12 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=21">
+<link rel="stylesheet" href="/site-system.css?v=22">
 <link rel="stylesheet" href="/owner-welcome.css?v=1">
 </head>
 <body>
+<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站链接 —— 全站统一的 .mm-back-home（样式在 /site-system.css 与 /responsive.css），默认显示长文案“← 返回主站”，窄屏切到短文案；不是脚本绑定元素。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
@@ -111,7 +131,7 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 /* 内联脚本：尽早恢复上次选择的主题（localStorage 是本站的本机键值存储；键 "theme" 的值等于 "dark" 就给 body 加 dark-mode 类，
    触发放进样式表末尾的深色覆盖）。必须紧跟在 body 开头、主内容之前执行，否则浅色会先闪一下再变暗。无函数/返回值；
    若浏览器禁用 localStorage，这里会抛出未捕获异常（按原样保留），但不影响后续 HTML 继续解析。 */
-if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dark-mode"); }
+if (localStorage.getItem("theme") !== "light") { document.body.classList.add("dark-mode"); }
 </script>
 
 <h1>🎙️ 声库实验室 · 网页版</h1>
@@ -250,23 +270,23 @@ if (localStorage.getItem("theme") === "dark") { document.body.classList.add("dar
 <div id="gateMask" style="display:flex;position:fixed;inset:0;z-index:1100;
      background:linear-gradient(160deg,#2b1b4d 0%,#4a3572 60%,#2b1b4d 100%);
      align-items:center;justify-content:center;padding:20px;">
-  <div style="max-width:420px;width:100%;background:#FBF9FE;border-radius:16px;padding:26px 22px;
+  <div class="tts-gate-card" style="max-width:420px;width:100%;background:#FBF9FE;border-radius:16px;padding:26px 22px;
        box-shadow:0 18px 50px rgba(30, 25, 41,.35);text-align:center;font-family:system-ui,-apple-system,'PingFang SC',sans-serif;">
     <div style="font-size:40px;line-height:1;">🔐</div>
-    <h2 style="margin:12px 0 6px;font-size:20px;color:#2b1b4d;">声库实验室 · 网页版</h2>
-    <p style="margin:0 0 4px;font-size:13px;color:#555;line-height:1.7;">
+    <h2 class="tts-gate-title" style="margin:12px 0 6px;font-size:20px;color:#2b1b4d;">声库实验室 · 网页版</h2>
+    <p class="tts-gate-lead" style="margin:0 0 4px;font-size:13px;color:#555;line-height:1.7;">
       这个声库和毛毛的网站账号绑定了 —— <b>登录后即可免费使用</b>。
     </p>
-    <p style="margin:0 0 18px;font-size:12px;color:#888;line-height:1.7;">
+    <p class="tts-gate-note" style="margin:0 0 18px;font-size:12px;color:#888;line-height:1.7;">
       文字只在你本机合成、不上传任何服务器；登录仅用于确认身份。
     </p>
     <button id="gateGoogle" style="width:100%;padding:12px;margin-bottom:10px;border:0;border-radius:10px;
             background:#7C5CBF;color:#FBF9FE;font-size:15px;font-weight:600;cursor:pointer;">用 Google 账号登录</button>
-    <button id="gateGithub" style="width:100%;padding:12px;border:1px solid #d5cdeb;border-radius:10px;
+    <button id="gateGithub" class="tts-gate-github" style="width:100%;padding:12px;border:1px solid #d5cdeb;border-radius:10px;
             background:#FBF9FE;color:#2b1b4d;font-size:15px;font-weight:600;cursor:pointer;">用 GitHub 账号登录</button>
-    <p id="gateMsg" style="margin:14px 0 0;font-size:12px;color:#c0392b;min-height:16px;"></p>
-    <p style="margin:10px 0 0;font-size:11px;color:#aaa;line-height:1.6;">
-      登录遇到问题？回 <a href="../index.html" style="color:#7C5CBF;">毛毛的网站</a> 登录一次再来。
+    <p id="gateMsg" class="tts-gate-msg" style="margin:14px 0 0;font-size:12px;color:#c0392b;min-height:16px;"></p>
+    <p class="tts-gate-help" style="margin:10px 0 0;font-size:11px;color:#aaa;line-height:1.6;">
+      登录遇到问题？回 <a class="tts-gate-link" href="../index.html" style="color:#7C5CBF;">毛毛的网站</a> 登录一次再来。
     </p>
   </div>
 </div>
