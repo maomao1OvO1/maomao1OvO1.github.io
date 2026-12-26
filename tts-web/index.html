@@ -32,10 +32,10 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#15121C">
-<meta name="description" content="声库实验室 · 网页版 —— 浏览器本地语音合成（sherpa-onnx + MeloTTS），文字不出本机，任何手机开网页就能用">
+<meta name="description" content="在浏览器里把文字念成语音，能调语速、音色并下载 WAV。第一次打开需下载约 170MB 的模型，文字不会上传。">
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
-<title>声库实验室 · 网页版 · 毛毛</title>
+<title>网页念文字 · 毛毛的网站</title>
 <style>
 /* 区块：页面基础与卡片容器 —— body 浅灰底、内容居中；h1 用主题紫 #7C5CBF；.box 是半透明毛玻璃卡片（backdrop-filter 模糊 + 阴影，桌面限宽 700px 居中）。
    这些类由本页的 HTML 直接使用，app.js 不增删 .box 的类，只改卡片内各 id 元素的内容/禁用状态。 */
@@ -99,7 +99,7 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 if (localStorage.getItem("theme") !== "light") { document.body.classList.add("dark-mode"); }
 </script>
 
-<h1>🎙️ 声库实验室 · 网页版</h1>
+<h1>把文字念出来</h1>
 
 <!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=28 操作；下面每个带 id 的元素在 app.js 开头被缓存
      （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）。
@@ -107,7 +107,7 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 <div class="box">
     <!-- 区块：顶部说明 #hint —— 初始写着本地合成与操作提示；app.js 收到 Worker 的 ready 后会把文字换成“模型已缓存到本机…”。 -->
     <div class="msg" id="hint" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
-        🌐 浏览器本地合成：不装 App、不连服务器、文字不出本机。✏️ 输入文字，调好语速/音量/音效，点「合成」——先试听，满意再下载。
+        在浏览器里把文字念成语音。不用装软件，文字也不会传出去。第一次打开要下载约 170MB 的模型，之后会缓存在这台设备上；输入文字、调好语速和音色，点「合成并试听」就行。
     </div>
 
     <!-- 区块：合成文本输入 #text —— app.js 监听它的 input 事件由 updateEta 重算 #eta；点 #go 时读取并去掉首尾空白，作为 text 发给同源 Worker（只在本机内存，不上传）。 -->
@@ -138,24 +138,24 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
     <!-- 区块：音效滑块 ④ 情绪 #noise（0.4~1.1，显示 #noiseV 为乘以 100 的相对值）—— 对应 Worker 合成参数 noiseScale；它属于构建引擎时的参数，
          改动会在下次合成时触发引擎重建（页面提示约 10 秒），所以旁边注明“调整后下次合成生效”。 -->
     <div class="ctl">
-        <label>🎭 情绪</label>
+        <label>情绪</label>
         <input type="range" id="noise" min="0.4" max="1.1" step="0.05" value="0.8">
         <b id="noiseV">80</b>
-        <span class="note" style="margin:0;">低=板正播音，高=情绪外放（调整后下次合成生效，应用约 10 秒）</span>
+        <span class="note" style="margin:0;">低一点听起来更稳，高一点情绪更外放；下次合成时生效。</span>
     </div>
     <!-- 区块：音效滑块 ⑤ 韵律 #noiseW（0.4~1.2，显示 #noiseWV）—— 对应 Worker 的 noiseScaleW，同样在下次合成时按需重建引擎生效。 -->
     <div class="ctl">
-        <label>🌀 韵律</label>
+        <label>韵律</label>
         <input type="range" id="noiseW" min="0.4" max="1.2" step="0.05" value="0.95">
         <b id="noiseWV">95</b>
-        <span class="note" style="margin:0;">低=平淡，高=抑扬顿挫</span>
+        <span class="note" style="margin:0;">低一点更平，高一点起伏更明显。</span>
     </div>
     <!-- 区块：音效滑块 ⑥ 句间停顿 #silence（0.08~0.6，显示 #silenceV）—— 对应 Worker 的 silenceScale，句号后的停顿缩放；也在下次合成时生效。 -->
     <div class="ctl">
-        <label>⏸ 句间停顿</label>
+        <label>句间停顿</label>
         <input type="range" id="silence" min="0.08" max="0.6" step="0.02" value="0.2">
         <b id="silenceV">20</b>
-        <span class="note" style="margin:0;">句号后停顿长短</span>
+        <span class="note" style="margin:0;">句号后面停多久。</span>
     </div>
     <!-- 区块：预计生成时间 #eta —— app.js 的 updateEta 根据 #text 字数与 #speed 估算的提示文字（默认“预计生成时间：—”），不是引擎实测。 -->
     <div class="msg" id="eta">预计生成时间：—</div>
@@ -164,17 +164,17 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
          转成词典行、rebuildLex 合并后经 Worker 热重载引擎；#lexMsg 显示保存/错误状态，草稿存 localStorage 的 'ttsLex'。 -->
     <div id="lexBox">
         <div class="msg" style="color:#6543a5;background:#f3eeff;border-radius:8px;padding:6px 10px;">
-            🛠 读音纠正（多音字）：每行一条 <b>词=带调拼音</b>，如 <b>还书=huan2 shu1</b>、<b>重庆=chong2 qing4</b>（轻声写 0 或 5）。保存后引擎重载（模型在内存，约 10~15 秒），之后合成生效。
+            读音纠正（多音字）：每行一条 <b>词=带调拼音</b>，比如 <b>还书=huan2 shu1</b>、<b>重庆=chong2 qing4</b>，轻声写 0 或 5。保存后要重新载入模型，大约等 10~15 秒，之后的合成就按新读音来。
         </div>
         <textarea id="lexText" style="width:100%;box-sizing:border-box;min-height:90px;" placeholder="还书=huan2 shu1&#10;觉得=jue2 de0&#10;重庆=chong2 qing4"></textarea>
-        <button id="lexSave">💾 保存读音纠正</button>
+        <button id="lexSave">保存读音纠正</button>
         <span class="msg" id="lexMsg"></span>
     </div>
 
     <!-- 区块：合成与下载按钮 —— #go（app.js 绑定点击流程；初始 disabled，收到 Worker ready 后才启用）；#dl（下载 lastWav，合成成功前 disabled）。
          合成进行中两个按钮都会被禁用；按钮文字里的图标只是文案。 -->
-    <button id="go" disabled>⚡ 合成并试听</button>
-    <button id="dl" style="margin-top:10px;" disabled>⬇️ 下载 WAV</button>
+    <button id="go" disabled>合成并试听</button>
+    <button id="dl" style="margin-top:10px;" disabled>下载 WAV</button>
 
     <!-- 区块：进度区 #progWrap —— 初始 display:none；app.js 的 showProg/hideProg 负责显隐。内层 #progBar 的 style.width 与 #progPct 的文字由 setProgW 更新
          （外层底槽用 overflow:hidden 裁出圆角，百分比用绝对定位居中盖在填充条上）；#progTxt 显示下载/初始化/合成阶段说明。 -->
@@ -197,7 +197,7 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 
     <!-- 区块：底部说明 .note —— 静态文案：本地合成、MeloTTS（MIT 可商用）、首次模型约 170MB、首次初始化约 10~30 秒、调音效/读音后首句约 10~15 秒。
          这些耗时/大小是页面提示，真实模型清单与大小见 app.js 的 MODEL_FILES；改一处要同步核对另一处。 -->
-    <div class="note">浏览器本地合成：MeloTTS（MIT · 可商用）· 首次打开需下载模型约 170MB（之后走缓存，离线可玩）· 首次初始化约 10~30 秒（模型加载到此手机内存）· 调整音效/读音纠正后首句应用约 10~15 秒 · 本站就是当前最新版本，游戏页里的旧入口也已自动指向这里。</div>
+    <div class="note">语音引擎是 MeloTTS（MIT 许可，可商用）。模型约 170MB，第一次打开要下载，之后走浏览器缓存；第一次加载到这台设备大约 10~30 秒。改了音效或读音纠正后，第一句大约多等 10~15 秒。文字只在你的设备上合成。</div>
 </div>
 
 <!-- 区块：Emscripten wasm 的主线程配置 —— 下面内联脚本定义全局 Module 供 Emscripten（把 C/C++ 编译成 wasm 的工具链）胶水读取：

@@ -9,7 +9,7 @@
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=22" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=23" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -65,19 +65,20 @@
     { id: "home", label: "首页", href: "/" },
     { id: "blog", label: "博客", href: "/blog/" },
     { id: "games", label: "游戏", href: "/games.html" },
-    { id: "ranking", label: "排行榜", href: "/games/ranking.html" },
-    { id: "hardware", label: "硬件测试", href: "/hardware-lab/" },
-    { id: "works", label: "作品", href: "/photo.html" },
-    { id: "music", label: "音乐", href: "/music.html" }
+    { id: "projects", label: "作品", href: "/#projects" }
   ];
 
   // 抽屉里的补充入口（外链 + 内容角落）。2026-12-26：「站长入口」标记 ownerOnly，默认隐藏，
   // 只有 window.MMOwner.onChange 确认真实站长（UID 匹配且邮箱已验证）后才显示；普通访客/普通登录用户看不到任何站长入口。
   var EXTRA = [
     { label: "站长入口", href: "/owner/", ownerOnly: true },
-    { label: "视频作品", href: "/video.html" },
-    { label: "太阳系 3D", href: "/solar-system/" },
+    { id: "hardware", label: "硬件测试", href: "/hardware-lab/" },
+    { id: "ranking", label: "排行榜", href: "/games/ranking.html" },
     { label: "网页 TTS", href: "/tts-web/" },
+    { label: "太阳系 3D", href: "/solar-system/" },
+    { id: "works", label: "摄影", href: "/photo.html" },
+    { label: "视频作品", href: "/video.html" },
+    { id: "music", label: "音乐收藏", href: "/music.html" },
     { label: "JS 渲染演示", href: "/render.html" },
     { label: "在线工具站 ↗", href: "https://tools.maomaowang.top/", external: true },
     { label: "GitHub 主页 ↗", href: "https://github.com/maomao1OvO1", external: true }
@@ -185,6 +186,24 @@
     }, it.label);
     nav.appendChild(a);
   });
+  // 桌面「更多」：顶部只留首页/博客/游戏/作品四个主入口，排行榜、硬件测试、音乐等次要页面收进这里；
+  // 移动端则直接在抽屉的「更多」组里看到同一批 EXTRA，一页都不少。原生 details/summary 自带键盘操作，无需aria-expanded脚本。
+  var navMore = el("details", { class: "mm-nav-more" });
+  var navMoreSummary = el("summary", { "aria-label": "更多页面" }, "更多");
+  var navMorePanel = el("div", { class: "mm-nav-more-panel" });
+  EXTRA.forEach(function (it) {
+    if (it.ownerOnly) return; // 站长入口仍只在确认真实站长后由 bindOwnerLinks 插入，不在普通访客「更多」里
+    var a = el("a", {
+      href: it.href,
+      "data-nav": it.id || null,
+      "aria-current": it.id && it.id === active ? "page" : null
+    }, it.label);
+    if (it.external) { a.target = "_blank"; a.rel = "noopener"; }
+    navMorePanel.appendChild(a);
+  });
+  navMore.appendChild(navMoreSummary);
+  navMore.appendChild(navMorePanel);
+  nav.appendChild(navMore);
 
   var actions = el("div", { class: "mm-header-actions" });
 
@@ -316,6 +335,13 @@
   inner.appendChild(nav);
   inner.appendChild(actions);
   header.appendChild(inner);
+  // 点页面别处或按 Esc 收起「更多」；Esc 把焦点还给「更多」按钮，避免键盘用户迷失。
+  document.addEventListener("click", function (ev) {
+    if (navMore.open && !navMore.contains(ev.target)) navMore.open = false;
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && navMore.open) { navMore.open = false; navMoreSummary.focus(); }
+  });
 
   /* ------------------------ 移动抽屉 ------------------------ */
   // 抽屉结构：.mm-drawer 是覆盖整页的容器（含遮罩，点击遮罩关闭），内部 .mm-drawer-panel 是右侧面板；
@@ -531,7 +557,7 @@
     '<div class="mm-footer-inner">' +
       '<div>' +
         '<a class="mm-footer-brand" href="/"><span class="mm-brand-mark">' + logoSvg + "</span><span>毛毛的网站</span></a>" +
-        '<p class="mm-footer-tagline">一个学生自己写、自己自托管的小站。从界面、代码到上线，一个人折腾出来的东西。</p>' +
+        '<p class="mm-footer-tagline">一个学生自己写、自己托管的小站。写代码、做游戏，也拍点照、听点歌。</p>' +
       "</div>" +
       "<div><h3>页面</h3><ul>" +
         '<li><a href="/">首页</a></li>' +
@@ -543,8 +569,8 @@
         '<li><a href="/video.html">视频</a></li>' +
         '<li><a href="/music.html">音乐</a></li>' +
       "</ul></div>" +
-      "<div><h3>作品与工具</h3><ul>" +
-        '<li><a href="https://tools.maomaowang.top/" target="_blank" rel="noopener">在线工具站 Baigong ↗</a></li>' +
+      "<div><h3>做的东西</h3><ul>" +
+        '<li><a href="https://tools.maomaowang.top/" target="_blank" rel="noopener">Baigong 工具袋 ↗</a></li>' +
         '<li><a href="https://maomaowang.top/nfc-tap-9f3a/" target="_blank" rel="noopener">音乐站 NFC ↗</a></li>' +
         '<li><a href="/solar-system/">太阳系 3D</a></li>' +
         '<li><a href="/tts-web/">网页 TTS</a></li>' +

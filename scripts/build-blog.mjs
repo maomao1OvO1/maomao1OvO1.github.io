@@ -34,7 +34,7 @@ const SHOW_DRAFTS = process.argv.includes("--drafts");
 // 新增迁移时把 slug 加进来，并把原 Markdown 从 blog/posts/ 移除（旧 URL 会 302 到动态文章页）。
 const MIGRATED = new Set(["hello-blog"]);
 // 资源版本集中维护：改脚本/CSS 后在这里一起 bump，避免模板和页面版本不一致。
-const V = { siteSystem: "23", sitePages: "18", siteShell: "22", blogCss: "4", blogJs: "4", dynamicJs: "4", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
+const V = { siteSystem: "23", sitePages: "19", siteShell: "23", blogCss: "5", blogJs: "4", dynamicJs: "5", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
 /**
@@ -197,12 +197,12 @@ function pageList(posts) {
     <div class="blog-meta"><time datetime="${attr(p.dateIso)}" data-date="${attr(p.date)}">${esc(p.dateLabel)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span class="blog-readtime">${esc(p.readLabel)}</span></div>
     <h2><a href="/blog/${esc(p.slug)}/">${esc(p.title)}</a></h2><p>${esc(p.summary)}</p>
     <div class="blog-tags">${p.tags.map(t => `<span>#${esc(t)}</span>`).join("")}</div></article>`).join("\n");
-  const body = `<main class="mm-main"><div class="mm-container blog-wrap"><header class="blog-head"><!-- 区块：博客列表页主内容（/blog/index.html 的 body 模板）：页头 + 筛选排序工具条 + 文章列表容器 --><p class="mm-eyebrow">BLOG</p><h1>博客</h1><p class="blog-sub">写代码、记想法，也写一点不想忘的感言。</p>
+  const body = `<main class="mm-main"><div class="mm-container blog-wrap"><header class="blog-head"><!-- 区块：博客列表页主内容（/blog/index.html 的 body 模板）：页头 + 筛选排序工具条 + 文章列表容器 --><h1>博客</h1><p class="blog-sub">写代码、记想法，也写一点不想忘的感言。</p>
   <!-- 区块：筛选与排序工具条。类型按钮 data-filter=all/article/essay、标签下拉 #blogTagFilter、排序按钮 #blogSort 都由 blog/blog.js 绑定并更新文案与 aria 状态；RSS 链接指向静态 feed.xml。列表数据：静态卡片由构建脚本写入 #blogList，动态文章由 blog/dynamic.js 追加到同一容器并调用 MM_BlogRefresh 统一排序/筛选；#blogEmpty 是完全无文章时的提示，#blogFilterMsg 是有文章但筛选无结果时的提示 -->
   <div class="blog-top"><div class="blog-toolbar-main"><div class="blog-filters" role="group" aria-label="筛选"><button type="button" class="is-active" data-filter="all">全部</button><button type="button" data-filter="article">文章</button><button type="button" data-filter="essay">感言</button><label class="blog-tag-label">标签 <select id="blogTagFilter" class="blog-tag-select"><option value="all">全部标签</option>${Array.from(new Set(posts.flatMap(p => p.tags))).map(t => `<option value="${attr(t)}">#${esc(t)}</option>`).join("")}</select></label></div><button type="button" id="blogSort" class="blog-sort" aria-pressed="false" aria-label="当前按发布时间从新到旧，点击切换为从旧到新" title="切换时间排序">时间：新 → 旧 ↓</button></div><a class="blog-rss" href="/blog/feed.xml">RSS 订阅</a></div></header>
-  <div id="blogList">${cards || ''}</div><div id="blogDynamic"></div><p id="blogEmpty" class="blog-empty"${cards ? ' hidden' : ''}>这里还没有公开的文章，先去看看别的吧。</p><p id="blogFilterMsg" class="blog-empty" role="status" hidden>没有符合筛选的内容。</p></div></main>`;
+  <div id="blogList">${cards || ''}</div><div id="blogDynamic"></div><p id="blogEmpty" class="blog-empty"${cards ? ' hidden' : ''}>这里还没有公开的文章。先去首页或游戏大厅逛逛吧。</p><p id="blogFilterMsg" class="blog-empty" role="status" hidden>这几个筛选条件下暂时没有内容，换个筛选试试。</p></div></main>`;
   // 拼装整页：公共头部 LEAD + 列表正文 body + 尾部脚本 BLOG_END（已含 shells 外壳）。
-  return LEAD("博客 · 毛毛的网站", "毛毛的博客：技术文章、读书笔记与生活感言。", SITE + "/blog/") + body + BLOG_END;
+  return LEAD("博客 · 毛毛的网站", "毛毛的博客：代码笔记、折腾记录，还有一些不想忘的感言。", SITE + "/blog/") + body + BLOG_END;
 }
 // —— 第一步：读取 blog/posts/*.md 并解析为文章对象 ——
 // 只处理 .md 文件；先把所有文章都解析出来（front matter 格式错误即使草稿也会报错，方便作者及时发现）。

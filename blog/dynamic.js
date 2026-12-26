@@ -142,7 +142,7 @@
     // 先校验再拼 URL：不合法就不发请求，直接显示中文提示，避免把任意字符带进 REST 路径。
     var slug = new URLSearchParams(location.search).get("slug") || "";
     var wrap = document.getElementById("liveContent");
-    if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) { wrap.textContent = "文章不存在或链接有误。"; return; }
+    if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) { wrap.textContent = "这篇文章的链接好像不太对。回博客列表看看别的吧。"; return; }
     // 读取单篇文档：HTTP 非 2xx（不存在/无权限）抛异常；拿到后再确认 published，未发布的文档即使被返回也当失败。
     // 这里只是体验层的双保险，真正的读权限由 firestore.rules 的 blog_posts read 规则强制（公开只能读 published == true）。
     fetch(BASE + "/blog_posts/" + encodeURIComponent(slug) + "?key=" + KEY).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (doc) {
@@ -164,6 +164,6 @@
       var r = md(content); wrap.innerHTML = r.html; if (r.toc.length) { var toc = document.getElementById("liveToc"); toc.innerHTML = '<h2>目录</h2><ol>' + r.toc.map(function (t) { return '<li class="toc-h' + t.lv + '"><a href="#' + t.id + '">' + esc(t.text) + "</a></li>"; }).join("") + "</ol>"; }
     // 统一失败文案：不区分“不存在 / 已删除 / 未发布 / 网络失败”，避免向访客暴露草稿是否存在；
     // 用 textContent 写入（不是 innerHTML），错误信息里没有任何 HTML 被解释的机会。
-    }).catch(function () { wrap.textContent = "文章不存在、已删除、尚未发布，或网络加载失败。"; });
+    }).catch(function () { wrap.textContent = "没找到这篇文章。可能已经被删掉、还没发布，或者刚才网络没连上。"; });
   }
 })();
