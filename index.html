@@ -482,7 +482,7 @@
 
 <!-- ===================== 弹窗 / 账号 / 登录门（旧结构与 id 全部保留） ===================== -->
 <!-- 区块：首页弹层与账号组件总说明——下面依次是留言弹窗 #contactBox、登录门 #loginGate、账号按钮 #accountBtn 与账号菜单 #accountMenu。它们视觉上默认藏在页面外或 display:none，由 contact.js、login.js、site-shell.js 按状态显隐；这些 id 与内联 onclick 指向的全局函数名是脚本契约。 -->
-<!-- 区块：站内留言弹窗（#contactBox.mail-overlay，初始内联 style="display:none;"）—— 由 contact.js 控制显隐及发送：联系卡的 openContact()、弹窗里的 closeContact()/subContact() 都由它暴露；依赖 Firebase Auth（需登录）和留言接口。注意：下面保留的旧注释和弹窗文案仍写「Firestore 直连」，但 contact.js 文件头与 API_BASE 已标明现在改走自建后台 maomao-admin-api.onrender.com（服务端 Admin SDK 写 Firestore），失败时把留言放 localStorage 待发队列并在下次打开自动补发；以脚本头部的现状说明为准，旧文案与旧注释本次不改。输入 #contactName（最多 20 字符）、#contactText（最多 500 字符）；#contactHoney 是不可见的蜜罐，真人不填，机器人若填了会被 contact.js 当作可疑提交静默拒绝。不要改这三个 id、内联 style 或按钮的 onclick。 -->
+<!-- 区块：站内留言弹窗（#contactBox.mail-overlay，初始内联 style="display:none;"）—— 由 contact.js 控制显隐及发送：openContact()/closeContact()/subContact() 由它暴露；依赖 Firebase Auth（需登录）和后台留言接口。联系文案里的旧“Firebase 直连”是历史措辞，现状是经 maomao-admin-api.onrender.com 由服务端 Admin SDK 写 Firestore，失败时进 localStorage 待发队列。输入 #contactName（最多 20 字符）、#contactText（最多 500 字符）；#contactCompanyUrl 是隐藏诱饵（name="company_url"，伪装成普通公司网址栏目），真人看不见、Tab 到不了、读屏不读，填了值会随 JSON 交给后台判定并静默丢弃，前端不会再单独拦截。不要改这三个 id、诱饵的 name/隐藏属性或按钮的 onclick。 -->
 <!-- 留言弹窗（默认隐藏；需登录 + Firestore 直连；含蜜罐防机器人） -->
 <div id="contactBox" class="mail-overlay" style="display:none;">
   <div class="mail-card">
@@ -492,9 +492,15 @@
     </p>
     <input id="contactName" class="lg-input" maxlength="20" placeholder="你的昵称" style="width:100%;margin-bottom:10px;">
     <textarea id="contactText" class="lg-input" maxlength="500" rows="4" placeholder="想说什么…" style="width:100%;resize:vertical;"></textarea>
-    <!-- 蜜罐：真人不填、机器人必填（填了=静默失败） -->
-    <input id="contactHoney" type="text" tabindex="-1" autocomplete="off"
-      style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;" aria-hidden="true">
+    <!-- 区块：留言表单的隐藏诱饵（前端蜜罐）—— 字段名/ID 故意伪装成普通“公司网址”，不叫 honeypot。
+         1) 真人不可见：绝对定位到屏幕左侧 -10000px、1×1 像素、透明、溢出隐藏且不接收指针事件；不改变弹窗布局。
+         2) 不可聚焦：tabindex="-1"；读屏忽略：aria-hidden="true"；没有 label/placeholder/aria-label。
+         3) 防误填：autocomplete="off"、拼写纠错关闭，并加常见密码管理器的忽略标记（data-lpignore / data-1p-ignore / data-bwignore）。
+         4) 不在这里用 JS 拦截提交；contact.js 会把它的值以 company_url 字段一并 POST 给后台，由后台独立识别。 -->
+    <input id="contactCompanyUrl" name="company_url" type="text" tabindex="-1" aria-hidden="true"
+      autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+      data-lpignore="true" data-1p-ignore="true" data-bwignore="true"
+      style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;padding:0;border:0;opacity:0;overflow:hidden;pointer-events:none;">
     <!-- 区块：留言弹窗操作区（.mail-ops）—— 「取消」调 closeContact() 只关闭弹窗，「发送」调 subContact() 校验并提交；函数来自 contact.js，触发由内联 onclick 完成。是否真正入库受登录状态与网络影响，失败进本地待发队列，不要靠这里的按钮文案推断提交成功。 -->
     <div class="mail-ops">
       <button class="lg-btn sec" onclick="closeContact()">取消</button>
@@ -649,18 +655,18 @@
 
 <!-- 主页交互主逻辑（昵称、主题、彩蛋、加载兜底、登录门触发） -->
 <!-- 区块：首页交互主脚本（./main.js?v=19，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
-<script defer src="./main.js?v=27"></script>
+<script defer src="./main.js?v=28"></script>
 
 <!-- ===== Firebase Auth SDK ===== -->
 <!-- 防火墙后端认证依赖：firebase-app-compat(核心) + firebase-auth-compat(认证)；
      加上项目各自的 firebase-config.js 与登录逻辑 login.js（defer 延迟执行） -->
-<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=27（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=2（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=5（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
+<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=27（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=2（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=6（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="firebase-config.js?v=2"></script>
 <script src="login.js?v=27" defer></script>
 <script src="/js/owner-welcome.js?v=2" defer></script>
-<script src="contact.js?v=5" defer></script>
+<script src="contact.js?v=6" defer></script>
 
 
 <!-- 区块：首页周边交互脚本组（按现有顺序）—— 07-td-update-button.js?v=1 同步执行，立即绑定 #tdUpdateBtn 并在点击时请求塔防版本 JSON；其后的 08-turnstile-gate.js?v=6 是 defer 的 Cloudflare Turnstile 真人验证（加载后把验证框插进登录门第 2 步，通过前锁住三个登录按钮，site key 缺失、官方脚本 4 秒超时或验证出错则自动解锁，保证不会挡住真人）。 -->

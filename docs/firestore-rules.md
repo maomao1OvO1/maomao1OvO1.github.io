@@ -64,3 +64,10 @@
 - 本轮审查确认现行线上 `isOwner()` 已是 `request.auth != null && request.auth.token.email_verified == true && request.auth.uid == "33IOWRVpxVVJ7G8j5YI3DWdUjUE2"`（UID + 邮箱已验证），与前端统一的 `MMOwner.isOwner`、后端 `OWNER_UID` + `email_verified` 判定完全一致；`scores` 公开创建/更新受 `goodScore` 限制、删除仅 `isOwner()`；`special` 公开读、写仅 `isOwner()`；`blog_posts` 草稿仅站长可读、写/删仅 `isOwner()`；`site_announcement/current` 公开读、写仅 `isOwner() && annOk()`；其余默认拒绝。
 - 本轮**没有修改、发布或回读任何 ruleset**，也没有写入生产 Firestore 数据；因此不需要备份/恢复线上规则或数据。原因仍是没有可用的 Firebase Rules 发布凭据，且现有规则已经强制 UID + 邮箱验证与最小权限，无需为了隐藏按钮或公开 TTS 放宽任何规则。
 - 公开 TTS（`/tts-web/`）是浏览器本地合成，不读写 Firestore，模型只来自公开静态仓库；TTS 云同步遗留接口继续通过后台 Admin SDK 访问仅站长可用的 `/api/tts*`、`/api/prefs`，未将任何 Firestore 集合向普通用户开放。
+
+
+## 2026-12-26（第三轮）留言箱蜜罐：规则未修改
+
+- 留言箱仍由 `maomao-admin-api` 用 Firebase Admin SDK 写入 `contact_messages`（绕过客户端规则）；`contact.js` 只调用后台 API，不直连 Firestore。本轮新增的 `company_url` 只是 `/api/feedback/send` 的请求诱饵字段，不写进 Firestore，也不改变任何集合/字段权限。
+- 本轮**没有修改、发布或回读任何 ruleset**，没有放宽或收紧 Firestore 规则，也没有在本地/线上写入生产 Firestore 测试留言。本地真实浏览器端到端验收全部使用仓库外假 firebase-admin 与内存假 Firestore，测试留言在假库内真实新增并由站长 UI 删除；生产数据始终未触碰。
+- 现行 `isOwner()`（站长 UID + 邮箱已验证）、公开读/仅站长写、草稿隔离、默认拒绝规则等全部保持上一轮现状。没有可用的 Firebase Rules 发布凭据；蜜罐属于后端业务降噪，不需要也不应该靠修改规则来实现。

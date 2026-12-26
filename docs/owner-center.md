@@ -88,3 +88,29 @@
 
 ### 4. 版本（2026-12-26 第二轮）
 - `site-config.js v8`、`site-shell.js v22`、`login.js v27`、`owner/owner.js v10`、`js/owner-welcome.js v2`、`blog/blog-admin.js v3`、`main.js v27`（仅 SW 注册地址随缓存更新）、`SW maomao-v122`（注册 `sw.js?v=122`）；`tts-web/app.js v28`、`tts-web/tts-worker.js v23`、`tts-web/sw.js VERSION tts-web-v33`。其它未改资源（site-system v23、site-pages v18、owner.css v5、contact.js v5 等）不回退。
+
+
+## 2026-12-26（第三轮）留言箱端到端蜜罐
+
+### 1. 旧实现为什么不够
+- 旧 `index.html` 里的 `#contactHoney` 只是前端隐藏输入框；`contact.js` 发现它有值就在本地直接 `closeContact(); return;`，**请求根本不发**。
+- 后端 `/api/feedback/send` 当时白名单只有 `name,text`，没有蜜罐判定。机器人只要绕过前端直接 POST，旧蜜罐完全无效；同时旧字段 id 直接叫 contactHoney，容易暴露。
+
+### 2. 前端改造（真实浏览器无感、机器人仍会被送进后端裁决）
+- `index.html` 留言弹窗：移除旧 `#contactHoney`；新诱饵是 `<input id="contactCompanyUrl" name="company_url" type="text">`，伪装成普通“公司网址”栏目，无 label / placeholder / aria-label / title。
+- 隐藏与防误填：绝对定位到屏幕左侧之外（测试实测 rect.left 约 -9486/-9979，1×1 px、opacity:0、overflow 裁剪、pointer-events:none），不占布局、不改弹窗外观/手机布局；`tabindex="-1"` 使真实 Tab/Shift+Tab 不经过它；`aria-hidden="true"` 使其在 Chrome 无障碍树中被忽略（读屏不读）；`autocomplete="off"`、`autocapitalize/autocorrect="off"`、`spellcheck="false"`，并加常见密码管理器忽略标记 `data-lpignore` / `data-1p-ignore` / `data-bwignore`。
+- `contact.js`（v6）：实时提交不再在前端直接 return 丢弃；总是读取诱饵（截到 ≤200 字符、不 trim）并把 `company_url` 一并放进发往 `/api/feedback/send` 的 JSON。攻击脚本即使能填写诱饵并点击发送，也会把值真实送到后端；后端返回与正常成功完全相同的 200 `{"ok":true}`，前端照常显示「留言已发送」并关闭。
+- 待补发队列：真人空诱饵失败入队条目同样带 `company_url:""`；命中诱饵的提交（无论成功响应还是网络失败）**不入队、不补发**，网络失败时对外仍只给正常成功提示。`flushQueue` 启动时再用 `filterQueueForFlush` 兜底：任何被污染的 `company_url` 非空/非空串异常条目直接丢弃、不取令牌、不发请求；旧客户端没有 `company_url` 字段的真人队列条目照常补发，并在补发请求里归一化为空串。旧版/损坏的非数组队列安全按空处理。
+
+### 3. 后端改造（maomao-admin-api/index.js，构建 sec-20261226-2）
+- `/api/feedback/send` 白名单扩展为可选 `company_url`，并在 `requireUser` 独立验签后校验：缺省视为空串；出现必须是字符串且 ≤200 个 UTF-16 码元，否则 400「参数不正确」。旧客户端只传 `{name,text}` 完全兼容。
+- 非空（含仅空白字符、仅诱饵没有 name/text 也按“只要非空”处理）：在每 IP 全局 `rateLimit("feedback",20,60000)` 之后、留言 `fbAllow` 与 Firestore 写入之前，累计内存计数并返回与正常成功一模一样的 HTTP 200 + `{"ok":true}`（Content-Type 相同）。不调用 Firestore、不进留言箱、不触发任何通知、无入队/重试；正常 `company_url` 为空或没传时原令牌、类型/长度/控制字符校验、同 uid/IP 60 秒限频与写入流程不变，且诱饵字段永不写进 Firestore。
+- 日志只输出 `[feedback-honeypot] hit count=N`（进程重启归零的内存计数），绝不记录诱饵值、昵称、正文、令牌、IP 或 uid；异常仍只记错误码。内置计数不新增公开接口。
+- /api/feedback/list、/api/feedback/delete、/api/users、/api/tts*、/api/prefs 等鉴权与限频均未放宽。
+
+### 4. 测试与版本
+- 后端隔离攻击测试（真实 Express + 假 firebase-admin/假 TTS）：90/90。新增覆盖：蜜罐命中与正常成功响应逐字段一致、零 Firestore add/write、日志仅计数；空白也算非空；缺 name/text 仍假成功；200 字符边界；201 字符/数字/null/数组/对象/布尔全部 400；夹带 role/uid 多余字段 400；未登录带蜜罐 401；蜜罐不消耗正常留言限频名额；`company_url:""` 正常写入且不落库该字段；原有 60 秒限频仍 429。
+- 真实 Chrome + 本地预览真实前端 + 本地真实 Express（假 firebase-admin/内存 Firestore，不连真实 Render/Google/生产数据）：端到端验收 53/53。覆盖 1440/390 × 亮暗四组合下诱饵屏幕外不可见/不可点/不可 Tab/无障碍树 ignored/视觉布局与零异常；普通登录账号（本地 mock SDK 身份）真实点击发送后后端写一条、站长留言箱真实 UI 显示并真实点击删除、数据库清空；手机 390 亮色真实浏览器机器人填诱饵提交 → 收到与正常成功完全相同的 200 与成功提示，但留言箱/数据库零新增零日志泄内容；诱饵+断网不入队不重试；队列污染条目绝不补发而旧客户端条目照常补发成功；真人断网入队重开页面自动补发成功；普通用户调管理接口 403、游客（含带诱饵）401。另回归原有留言登录提示测试 23/23。
+- 版本：`contact.js v6`、`main.js v28`（仅 SW 注册地址随缓存同步，引用页与 SW CORE 同步）、`SW maomao-v123`（注册 `sw.js?v=123`）；`index.html` 同步引用；`firestore.rules` 未改动。
+- 边界与限制：蜜罐是降噪手段不是身份认证，高级机器人可以不填；无真实普通账号/站长 OAuth 凭据，所以本地端到端用真实产品代码 + mock 身份 + 假云服务验证，未在生产写入测试留言；线上部署后做真实浏览器只读/拒绝类复验（真实线上访客，身份仍用 mock SDK）。
+- 未做可选“假后台登录/备份导出”诱饵入口：它会新增公网接口与统计视图，扩大攻击面和维护成本；本轮优先把必需的留言表单端到端蜜罐做扎实，暂不增加。
