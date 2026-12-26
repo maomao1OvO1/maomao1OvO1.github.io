@@ -114,3 +114,32 @@
 - 版本：`contact.js v6`、`main.js v28`（仅 SW 注册地址随缓存同步，引用页与 SW CORE 同步）、`SW maomao-v123`（注册 `sw.js?v=123`）；`index.html` 同步引用；`firestore.rules` 未改动。
 - 边界与限制：蜜罐是降噪手段不是身份认证，高级机器人可以不填；无真实普通账号/站长 OAuth 凭据，所以本地端到端用真实产品代码 + mock 身份 + 假云服务验证，未在生产写入测试留言；线上部署后做真实浏览器只读/拒绝类复验（真实线上访客，身份仍用 mock SDK）。
 - 未做可选“假后台登录/备份导出”诱饵入口：它会新增公网接口与统计视图，扩大攻击面和维护成本；本轮优先把必需的留言表单端到端蜜罐做扎实，暂不增加。
+
+
+## 2026-12-26（第四轮）假旧后台诱饵入口与站长蜜罐看板
+
+### 1. 诱饵入口（只给扫描器/自动化踩，不服务真实业务）
+- 地址：`https://maomaowang.top/old-admin/`（目录 `old-admin/index.html`、`style.css?v=1`、`app.js?v=1`）。**正常导航、页脚、首页、站长中心、sitemap、普通错误页均没有任何指向它的链接**；`robots.txt` 的 User-agent * / Googlebot / Baiduspider / Bingbot 四组都加了 `Disallow: /old-admin/`，页面自身 `meta robots="noindex, nofollow, noarchive"`、`referrer=no-referrer`。只有知道地址的站长或扫描器能直接进入；正常访客不误入。
+- 外观：独立的旧式深蓝灰“站长管理登录 / 数据维护入口”卡片，有管理员账号输入框、登录密码框、记住登录状态装饰、忘记密码装饰、登录后台按钮与安全提示。页面可见文案**不出现“蜜罐/诱饵/honeypot”**等暴露词；样式完全独立内联文件，不加载全站 CSS/字体/图标库，手机 390 与桌面 1440 都正常。
+- 隔离：不加载 site-config.js、login.js、owner/owner.js、owner-welcome.js、contact.js、site-shell.js、gate.js、firebase SDK、firebase-config.js 或任何真实后台脚本；`window.firebase`/`OwnerWelcome` 均不存在。不调用 Firebase Auth、不签发/保存 token、不写 localStorage/sessionStorage/cookie、不打印控制台、不触碰真实用户/文章/公告/留言。
+- 行为：加载时 `fetch(API_BASE + "/api/honeypot/visit", {body:"{}", credentials:"omit", keepalive:true})` 发轻量 beacon（失败静默，不影响假登录记录）；提交表单只把 `{username,password}` POST 到 `/api/honeypot/login`（无 Authorization、无 Cookie）。后端正常形状永远 401「账号或密码错误」；前端无论返回什么都只显示失败提示，不跳转真实后台、不进入成功状态；请求结束清空密码框。页面代码注释里有中文说明（源码中的 API 路径/注释不等同于可见文案）。
+
+### 2. 后端蜜罐接口与最小化记录（maomao-admin-api，构建 sec-20261226-3）
+- `POST /api/honeypot/visit`：公开 beacon，仅接受空对象 `{}`（白名单拒绝多余字段/查询参数）；按 IP 限频 30 次/分钟；写一条 `visit` 事件，返回 204 无内容。
+- `POST /api/honeypot/login`：公开假登录，仅接受 `{username,password}`，两者必须是字符串，账号 1–128、密码 1–256 个 UTF-16 码元；多余字段/非字符串/空值/超长返回 400「请求参数不正确」，但通过限频的这次请求仍只记一条最小 `login_attempt` 事件（恶意类型/超长也能被看板看到，不存任何内容）。正常形状在写入事件后固定/随机延迟 200–449ms，统一返回 `401 {"error":"账号或密码错误"}`；**从不返回成功、不发 token、不设 Set-Cookie、不写 Location、不查询真实 Firebase 用户**。按 IP 限频 10 次/分钟；请求体仍受全局 512KB 上限（超限 413，不写事件）。
+- 记录集合 `honeypot_events`，每条形如 `{ ts: serverTimestamp, type: "visit"|"login_attempt", source: "198.51.*.* · Chrome / Windows", path: "/old-admin/" }`。`source` 只由服务端从可信客户端 IP 与 UA 推：IPv4 仅前两段（末两段 *.*）；IPv6 仅 `IPv6#` + 12 位 SHA-256 短散列；UA 只归类浏览器（Edge/Opera/Firefox/Chrome/Safari/curl/脚本客户端/其他）与系统（Windows/Android/iOS/macOS/Linux/其他）大类。**不存 username、password、原文、完整请求体、完整 IP、完整 UA、Cookie、Authorization、令牌或其它业务数据**；后端不记录含凭据的日志（出错只记错误码）。
+- 自动清理：每次成功写入后删除最多 50 条超过 30 天的旧记录，并把集合总量压回最多 200 条（按 ts 新→旧保留）；统计接口只读最多 200 条、最近最多返回 50 条。高并发可能短暂略超，但每次写入都会继续清理。无公开删除接口，只有 Admin SDK 可管理。
+- `GET /api/honeypot/stats`：只允许站长。`requireOwner` 独立验 Firebase ID Token：无令牌/假令牌 401，普通用户/未验证站长/错邮箱 403，且拒绝统计前不会查询 honeypot_events；多余额外查询参数 400。站长返回 `{ok:true,total,today,recent:[{time,type,source,path}]}`，total 为当前保留记录数，today 为按北京时间（UTC+8）今日零点起算数量，recent 新→旧最多 50 条；仅白名单字段，不把 Firestore 文档其它字段/ID 原样透出。按 IP 限频 60 次/分钟。`honeypot_events` 不增加任何客户端规则，沿用 firestore.rules 兜底默认拒绝。
+
+### 3. 站长蜜罐看板（/owner/honeypot.html）
+- 入口：真实站长登录 `/owner/` →「其他工具」→「蜜罐看板」卡片（`#ownerToolHoneypot`，位于仅站长工作台 #ownerWork 内）；直达 `https://maomaowang.top/owner/honeypot.html`。不在全站共享导航/抽屉/普通用户任何可见区域出现；看板页不链接诱饵地址。
+- 三层权限：① 站长中心入口对游客/普通用户不可见；② 看板页默认只显示“正在确认站长身份”，用 `MMOwner.isOwner`（真实 User + UID + emailVerified）确认后才显示看板并请求数据，非站长（含未登录/普通用户/未验证站长）只显示「这里只有站长能看」，不发任何统计请求、不渲染数据，退出/降权立即清空；③ 数据只来自带 Bearer 的站长接口 `GET /api/honeypot/stats`，后端 requireOwner 永远独立拦截。前端不直读 Firestore、不硬编码记录。
+- 展示：累计命中、今日命中两张大数字卡；最近记录桌面为表格（时间/类型/来源概览/路径），<=640px 手机自动变为每条一张堆叠卡片；类型颜色标签区分「打开了假后台」「试了登录」；时间按北京时间显示；无记录显示安静空状态「这里还很安静」；有手动「刷新数据」按钮（忙碌时「刷新中…」、禁用防连点、完成后短暂提示「已刷新。」）；网络/500/503 等加载失败显示中文「读取失败…」提示并保留上次成功数据，401/403 立即收回看板转拦截卡。全部记录内容由 createElement + textContent 纯文本渲染。
+- 样式：复用 site-system.css / site-pages.css 的亮暗 --mm-* token，新增 `owner/honeypot.css?v=1`；桌面 1440 居中宽版、手机 390 单列；不引入外部依赖。默认深色与全站一致，主题切换/刷新保持。
+
+### 4. 验证与版本（2026-12-26 第四轮）
+- 后端隔离安全/回归测试（真实 Express + 假 firebase-admin/假 TTS/内存 Firestore）：112/112。新增覆盖：visit/login 存储字段白名单与来源掩码、假登录统一延迟 401 无 token/Cookie、特殊字符/中文/emoji/边界长度安全、10 类恶意类型/超长/空值/多余字段400、原型污染/畸形JSON/超512KB、IP 限频 visit30/login10、stats 游客401/假token401/普通403/未验证403/多余参数400/站长200白名单、今日数按北京时间与旧记录不计今日、超30天清理+200条上限、日志/存储无账号密码哨兵、不调用真实验签/留言集合。
+- 真实 Chrome 端到端（本地真实前端 + 本地真实 Express + 假云服务，全部仓库外夹具）：32/32。覆盖站长空状态→游客桌面打开诱饵页 beacon 记录 visit→提交明显假账号密码收到统一401且页面仅显示失败→站长点击刷新看到2条且类型/来源/时间/路径正确→模拟500显示友好中文并保留旧数据→手机390亮色普通登录身份打开/提交诱饵仍不加载Firebase→站长刷新4条→游客/普通用户直达看板只见拦截卡且零统计请求→站长看板 1440暗/1440亮/390暗/390亮表格/堆叠卡/主题/零溢出→站长中心真实/普通/游客三身份入口显隐与工作台正常→清理后看板恢复空状态。诱饵页桌面/手机均截图检查外观，无“蜜罐/诱饵”可见字样。
+- 既有功能回归：留言表单 company_url 端到端蜜罐 53/53 仍通过；后端原 90 项均在112项中通过；真实站长中心工作台显示/游客登录卡/普通用户只读提示正常（身份用本地 mock SDK 模拟）；未改动 contact.js/index.html 表单/owner.js/login.js/Firestore 规则。
+- 版本：`main.js v29`（SW 注册地址随缓存同步）、`SW maomao-v124`（注册 `sw.js?v=124`，CORE `/main.js?v=29`）；新增 `old-admin/style.css?v=1`、`old-admin/app.js?v=1`、`owner/honeypot.css?v=1`、`owner/honeypot.js?v=1`；`owner/index.html` 仅添加站长工具卡片；`contact.js v6` 未改。主站其它旧版本未回退。
+- 边界：无真实普通账号/站长 OAuth 凭据，因此所有数据写入/读取/清理/捕获看板完整链路均在本地真实产品代码 + mock 身份 + 假 Firestore 验证；线上仅做真实页面/资源/权限拒绝类只读复验，不向生产 honeypot_events 写入无法清理的测试命中。站长上线后可亲自打开 `/old-admin/` 提交任意明显假账号密码，再进看板刷新即可看到真实记录（生产记录会按 30 天/200 条自动清理，也可在 Firebase 控制台用 Admin 权限手动清除测试数据）。

@@ -71,3 +71,10 @@
 - 留言箱仍由 `maomao-admin-api` 用 Firebase Admin SDK 写入 `contact_messages`（绕过客户端规则）；`contact.js` 只调用后台 API，不直连 Firestore。本轮新增的 `company_url` 只是 `/api/feedback/send` 的请求诱饵字段，不写进 Firestore，也不改变任何集合/字段权限。
 - 本轮**没有修改、发布或回读任何 ruleset**，没有放宽或收紧 Firestore 规则，也没有在本地/线上写入生产 Firestore 测试留言。本地真实浏览器端到端验收全部使用仓库外假 firebase-admin 与内存假 Firestore，测试留言在假库内真实新增并由站长 UI 删除；生产数据始终未触碰。
 - 现行 `isOwner()`（站长 UID + 邮箱已验证）、公开读/仅站长写、草稿隔离、默认拒绝规则等全部保持上一轮现状。没有可用的 Firebase Rules 发布凭据；蜜罐属于后端业务降噪，不需要也不应该靠修改规则来实现。
+
+
+## 2026-12-26（第四轮）蜜罐事件集合：规则未修改
+
+- 新增集合 `honeypot_events` 只由 `maomao-admin-api` 使用 Firebase Admin SDK 读写（Admin SDK 绕过客户端规则）。根规则末尾 `match /{document=**}/ { allow read, write: if false; }` 已兜底拒绝它，不需要新增规则，更不能为了看板直读而放开。
+- 本轮**没有修改、发布或回读任何 ruleset**，也没有读写生产 Firestore；本地真实浏览器端到端测试使用仓库外假 firebase-admin 与内存假 Firestore，测试生成的 honeypot_events 仅存在夹具内存并在测试末尾清空。
+- 每条蜜罐事件只有 `ts/type/source/path`，来源脱敏且绝无账号密码原文；自动清理/200条上限由后端 Admin SDK 执行。原有 isOwner、contact_messages 客户端拒绝、留言/公告/游戏/博客规则全部保持现状。

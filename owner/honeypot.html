@@ -1,0 +1,114 @@
+<!--
+  文件：owner/honeypot.html —— 站长专属「蜜罐看板」页面（/owner/honeypot.html）
+  入口：只有真实站长进入 /owner/ 工作台 →「其他工具」才能看到「蜜罐看板」卡片；普通用户/游客没有可见入口。
+  权限三层：① 入口藏在站长工作台；② 本页先确认 MMOwner.isOwner（UID + 邮箱已验证）才请求数据；
+            ③ 数据接口 GET /api/honeypot/stats 由后端 requireOwner 独立验 ID Token + 站长身份，游客 401、普通用户 403。
+  数据来源：只调用站长专用统计接口，不直读 Firestore；页面不硬编码命中记录。
+  隐私：看板只展示时间、类型（打开假后台/试登录）、来源概览、路径；后端从未保存账号或密码原文。
+  样式：复用 site-system.css / site-pages.css 的设计 token 与背景，专属布局在 honeypot.css；亮/暗主题、390 手机与 1440 桌面均自适应。
+-->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <script src="/site-config.js?v=8"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="站长中心 · 蜜罐看板（仅站长可看）">
+  <meta name="theme-color" content="#15121C">
+  <title>蜜罐看板 · 站长中心</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/site-system.css?v=23">
+  <link rel="stylesheet" href="/site-pages.css?v=18">
+  <link rel="stylesheet" href="/owner/honeypot.css?v=1">
+</head>
+<body class="mm-page mm-honeypot-page">
+  <!-- 主题首帧同步：沿用全站约定，只有明确保存 light 才不加 body.dark-mode，默认深色不闪白。 -->
+  <script data-mm-theme-sync>if (document.documentElement.getAttribute("data-theme") !== "light") document.body.classList.add("dark-mode");</script>
+
+  <main class="mm-main hp-main">
+    <div class="mm-container hp-shell">
+      <!-- 顶部返回：回真实站长中心；不链接任何诱饵路径。 -->
+      <a class="hp-back" href="/owner/" aria-label="返回站长中心"><span aria-hidden="true">←</span> 返回站长中心</a>
+
+      <header class="hp-head">
+        <p class="mm-eyebrow">OWNER · 蜜罐看板</p>
+        <h1>假后台捕获记录</h1>
+        <p class="hp-sub">这里只统计隐藏假后台的访问与登录尝试，不保存输入的账号、密码或请求正文，仅供站长本人查看。</p>
+      </header>
+
+      <!-- 状态一：确认身份中，初始唯一可见；auth 回调后切换到 gate 或 board。 -->
+      <section id="hpLoading" class="hp-card hp-state" aria-live="polite">
+        <span class="hp-spinner" aria-hidden="true"></span>
+        <p>正在确认站长身份…</p>
+      </section>
+
+      <!-- 状态二：未登录/普通用户/邮箱未验证等非真实站长；默认隐藏，不显示任何统计或后台控件。 -->
+      <section id="hpGate" class="hp-card hp-state" hidden>
+        <div class="hp-gate-icon" aria-hidden="true">🔒</div>
+        <h2 id="hpGateTitle">这里只有站长能看</h2>
+        <p id="hpGateMsg">请先使用站长账号登录。</p>
+        <a class="hp-btn hp-btn--ghost" href="/owner/">返回站长中心</a>
+      </section>
+
+      <!-- 状态三：真实站长看板；数据全部来自后端 /api/honeypot/stats，DOM 默认空、无硬编码记录。 -->
+      <section id="hpBoard" class="hp-board" hidden aria-label="蜜罐命中统计">
+        <div class="hp-toolbar">
+          <div>
+            <h2 class="hp-toolbar-title">捕获概览</h2>
+            <p id="hpUpdated" class="hp-updated">等待加载…</p>
+          </div>
+          <button id="hpRefresh" class="hp-btn hp-btn--primary" type="button">刷新数据</button>
+        </div>
+
+        <!-- 加载失败/手动刷新成功的提示区；role=status 供读屏温和播报。 -->
+        <p id="hpNotice" class="hp-notice" role="status" aria-live="polite" hidden></p>
+
+        <div class="hp-stats">
+          <article class="hp-stat hp-card">
+            <span class="hp-stat-label">累计命中</span>
+            <strong id="hpTotal" class="hp-stat-num">0</strong>
+            <span class="hp-stat-hint">当前保留的最近记录总数</span>
+          </article>
+          <article class="hp-stat hp-card hp-stat--today">
+            <span class="hp-stat-label">今日命中</span>
+            <strong id="hpToday" class="hp-stat-num">0</strong>
+            <span class="hp-stat-hint">按北京时间今日零点起算</span>
+          </article>
+        </div>
+
+        <section class="hp-card hp-records" aria-labelledby="hpRecentTitle">
+          <div class="hp-section-head">
+            <div>
+              <h2 id="hpRecentTitle">最近记录</h2>
+              <p class="hp-section-sub">时间、事件类型和来源概览；来源只保留 IP 掩码/短散列与浏览器、系统大类。</p>
+            </div>
+            <span id="hpCountNote" class="hp-count-note"></span>
+          </div>
+
+          <!-- 安静的空状态：数据库没有任何记录时只显示这张轻提示，不显示空表格。 -->
+          <div id="hpEmpty" class="hp-empty" hidden>
+            <div class="hp-empty-mark" aria-hidden="true">◇</div>
+            <p class="hp-empty-title">这里还很安静</p>
+            <p class="hp-empty-text">目前还没有捕获到访问记录。当扫描器或有人打开假后台入口、尝试登录时，记录会出现在这里。</p>
+          </div>
+
+          <!-- 记录表：桌面完整表格；<=640px 用 CSS 改成每条一张堆叠卡片，避免横向滚动。JS 只用 textContent 填充。 -->
+          <div id="hpTableWrap" class="hp-table-wrap" hidden>
+            <table class="hp-table">
+              <thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col">来源概览</th><th scope="col">路径</th></tr></thead>
+              <tbody id="hpRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <!-- 只为验证站长身份并取短期 ID Token；不加载真实后台编辑脚本，不直读 Firestore。 -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="/firebase-config.js?v=2"></script>
+  <script src="/owner/honeypot.js?v=1" defer></script>
+</body>
+</html>
