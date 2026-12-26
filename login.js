@@ -28,7 +28,7 @@
  */
 /* ----------------------------------------------------------------------------
    【被谁加载 / 依赖什么】目前首页 index.html 在文末依次加载兼容版 Firebase SDK、firebase-config.js?v=2、
-   login.js?v=25（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
+   login.js?v=26（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
    window.FIREBASE_CONFIG、window.SITE_OWNER_UID；读写 localStorage 的 guestMode/authUser/__did；
    操作登录门（#loginGate/#gateStep1/#gateStep2）、账号按钮（#accountBtn/#accName/#accPhoto）、
    账号菜单（#accountMenu、#bindList、#bindEmailBox、#changePassBox 等）DOM。index.html 的内联 onclick
@@ -59,6 +59,18 @@ let auth = null;
 // 没加载到才用兜底常量。只在后面的界面判断里比较，不能单独当作授权凭据。
 const OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
 
+// ===== 2026-12-26：登录从「进门条件」改为「功能工具」=====
+// 新访客默认直接逛：showBrowseEntry() 把右上角账号胶囊显示成「登录」，不写 guestMode/authUser、不弹遮罩。
+// browseOnly=true 时点击该胶囊由 toggleAccountMenu 拦截，直接打开登录方式选择（Google/GitHub/邮箱）；
+// 已登录用户、游客（guestMode）与原有账号菜单逻辑完全不受影响。
+let browseOnly = false;
+// 打开登录弹窗前的焦点元素：关闭（×/Esc/点遮罩/取消）后把焦点还回去，键盘用户不会丢失位置。
+let loginGateOpener = null;
+// 需要登录的操作（例如留言）在登录成功后要继续做的事；只在用户主动「去登录」时登记，关闭弹窗即作废。
+let pendingLoginAction = null;
+// 轻提示弹窗（留言等需要登录时使用）的状态：元素、焦点陷阱监听、确认回调与关闭前的焦点。
+let mmPromptState = null;
+
 // 功能：判断 Firebase 配置是否真正填写好（不是模板占位符）
 // 参数：无
 // 返回：true=可初始化 Firebase；false=还没配置（引导用户先去 firebase-config.js 填）
@@ -80,7 +92,9 @@ function isConfigReady(){
 // 未填配置或全局 firebase SDK 不在时直接 return（不抛错、不给用户提示）。通常只在 DOMContentLoaded 调用一次；
 // 对同一个已初始化的默认应用重复 initializeApp 会报错，其它脚本不应随意重调。
 function initFirebase(){
-    if(!isConfigReady() || !firebase) return;
+    // 2026-12-26：用 typeof 检查 SDK 是否存在。离线/拦截第三方脚本时 window.firebase 未定义，
+    // 直接写 !firebase 会抛 ReferenceError；现在安静返回，由本地缓存/公开浏览入口兜住界面。
+    if(!isConfigReady() || typeof firebase === "undefined") return;
     firebase.initializeApp(window.FIREBASE_CONFIG);
     auth = firebase.auth();
     // ★ 本地站长模式（127.0.0.1 镜像由服务端注入 __LOCAL_MODE__）：不搞在线登录，直接以站长身份渲染
@@ -137,53 +151,232 @@ function initFirebase(){
                         const u = JSON.parse(saved);
                         showUserBox(u.name, u.photo, null);
                     }catch(e){
-                        // 缓存不是合法 JSON 或缺字段导致的异常在这里清除并回登录门；捕获异常后不再向外抛。
+                        // 缓存不是合法 JSON 或缺字段导致的异常在这里清除并回到公开浏览入口；捕获异常后不再向外抛。
                         localStorage.removeItem("authUser");
-                        showLoginGate();
+                        showBrowseEntry();
                     }
+                }
+                // 2026-12-26：既没有游客标记、也没有登录缓存、Firebase 也确认未登录 —— 保持/恢复公开浏览状态，
+                // 顶栏显示「登录」入口，绝不自动弹全屏登录门。
+                else if(!browseOnly && !(document.getElementById("loginGate") && document.getElementById("loginGate").style.display !== "none")) {
+                    // 注意：若用户刚点「切换账号」或主动打开登录弹窗，signOut 的异步回调可能晚于
+                    // openLoginDialog("choose") 到达；此时弹窗是故意开着的，不能再调 showBrowseEntry() 把它藏掉。
+                    showBrowseEntry();
                 }
             }
         }
     });
 }
 
-// ===================== 登录门 =====================
+// ===================== 登录弹窗 / 公开浏览入口（2026-12-26 改） =====================
 
-// 功能：显示「登录门」（全屏遮罩），或在已登录/游客模式下直接隐藏并恢复账号按钮
-// 参数：无
-// 返回：无
-// 关键逻辑：优先判断：游客模式→直接显示游客按钮；有本地登录缓存→直接恢复账号按钮；
-//           都没有→才显示登录门，且默认展示第一步（gateStep1）。
-// 补充：无显式返回值；只改 DOM 的 style.display，不调用 Firebase、不发请求。
-// 读取 authUser 的 JSON.parse 此处没有 try/catch（正常由前面的 DOMContentLoaded 恢复逻辑先清理坏缓存）；
-// 这里只负责 UI 显隐，不代表通过身份验证。
+// 功能：进入「公开浏览」状态（新访客、退出登录后、未登录且无游客标记时使用）。
+// 参数：无；返回：undefined。
+// 关键逻辑：不写 guestMode / authUser（不冒充游客、不触发匿名登录），只把右上角账号胶囊显示成「登录」，
+//   并把站长区/金色装饰重置掉。点击该胶囊由 toggleAccountMenu 拦截，直接打开登录方式选择。
+// 副作用：改 #accountBtn 的显示、文字、aria-label/title；隐藏任何已打开的登录弹窗与账号菜单；不写 localStorage。
+function showBrowseEntry(){
+    const g = document.getElementById("loginGate");
+    if(g && g.style.display !== "none") hideLoginGate();
+    hideAccountMenu();
+    // showUserBox 会先把 browseOnly 置回 false（它面向真实账号/游客）；调用完再切到浏览入口状态。
+    showUserBox("登录", "", null);
+    browseOnly = true;
+    const btn = document.getElementById("accountBtn");
+    if(btn){
+        btn.classList.add("mm-login-entry");
+        btn.setAttribute("aria-label", "登录或注册账号");
+        btn.setAttribute("title", "登录 / 注册（不登录也可以继续逛）");
+    }
+}
+
+// 功能：打开登录弹窗。默认直接展示「选择登录方式」（Google / GitHub / 邮箱），而不是拦住浏览的欢迎页。
+// 参数：
+//   - step："choose"（直接到登录方式，右上角登录入口/留言提示用）或 "start"（旧的两步入口页，切换账号/旧缓存降级用）
+//   - options（可选）：{ onSuccess: function } —— 登录成功后要接着做的操作（如打开留言箱）；用户关闭弹窗则作废。
+// 返回：无。
+// 副作用：显示 #loginGate、锁 html/body 滚动、记录打开前焦点、注册 Esc/Tab 焦点陷阱；不改任何权限或凭据判断。
+function openLoginDialog(step, options){
+    const g = document.getElementById("loginGate");
+    if(!g) return;
+    options = options || {};
+    if(g.style.display !== "flex"){
+        // 只在从隐藏变为显示时记录打开者，弹窗内部从第 1 步切第 2 步时不覆盖焦点来源。
+        loginGateOpener = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : null;
+        if(!loginGateOpener){
+            const ab = document.getElementById("accountBtn");
+            if(ab && ab.offsetParent !== null) loginGateOpener = ab;
+        }
+    }
+    pendingLoginAction = (typeof options.onSuccess === "function") ? options.onSuccess : null;
+    const s1 = document.getElementById("gateStep1");
+    const s2 = document.getElementById("gateStep2");
+    const choose = step === "choose";
+    if(s1) s1.style.display = choose ? "none" : "block";
+    if(s2) s2.style.display = choose ? "block" : "none";
+    g.style.display = "flex";
+    g.setAttribute("aria-hidden", "false");
+    // 2026-12-26：和公告/留言提示共用 mm-modal-open 滚动锁（html + body 都锁，避免实际滚动容器是 html 时漏锁）。
+    try { document.documentElement.classList.add("mm-enter-done"); document.documentElement.classList.add("mm-modal-open"); document.body.classList.add("mm-modal-open"); } catch(e) {}
+    document.addEventListener("keydown", onLoginGateKey, true);
+    // 延迟到本帧布局完成后聚焦：优先聚焦第一个可用登录方式按钮（Turnstile 尚未放行时它是 disabled，就退回关闭按钮）；
+    // 不在聚焦时抢滚动位置；键盘 Enter 可直接发起登录，Esc 随时关闭。
+    setTimeout(function(){
+        if(g.style.display !== "flex") return;
+        const first = choose ? (g.querySelector("#gateStep2 .lg-btn:not([disabled])") || g.querySelector("#loginGateClose")) : (g.querySelector("#gateStep1 .gate-main:not([disabled])") || g.querySelector("#loginGateClose"));
+        if(first && typeof first.focus === "function") { try { first.focus(); } catch(e) {} }
+    }, 30);
+}
+
+// 功能：用户主动取消登录（× / Esc / 点遮罩 / 从两步入口关闭）。参数、返回值：无。
+// 不写 guestMode，不改变账号状态；关闭后若仍是未登录且没有游客标记，会恢复右上角「登录」入口（切换账号取消时尤需）。
+function closeLoginDialog(){
+    pendingLoginAction = null;
+    hideLoginGate();
+    let guest = null, saved = null;
+    try { guest = localStorage.getItem("guestMode"); saved = localStorage.getItem("authUser"); } catch(e) {}
+    const current = auth && auth.currentUser;
+    if(!guest && !saved && !current) showBrowseEntry();
+}
+
+// 功能：隐藏登录弹窗并清理模态状态（不登出、不清理主题/昵称等任何缓存）。
+// 参数：无；返回：undefined。登录成功由 showLoginState 调用时也会走这里；待执行的登录后操作由 showLoginState 负责触发。
+function hideLoginGate(){
+    const g = document.getElementById("loginGate");
+    if(g){
+        g.style.display = "none";
+        g.setAttribute("aria-hidden", "true");
+    }
+    document.removeEventListener("keydown", onLoginGateKey, true);
+    try { document.documentElement.classList.remove("mm-modal-open"); document.body.classList.remove("mm-modal-open"); } catch(e) {}
+    // 焦点还原：只在打开者仍可见/可聚焦时还给它；若用户已登录（按钮文字/状态变化）同样能落回账号按钮。
+    const back = loginGateOpener;
+    loginGateOpener = null;
+    if(back && back.focus && document.documentElement.contains(back) && back.offsetParent !== null){
+        try { back.focus(); } catch(e) {}
+    }
+}
+
+// 登录弹窗的键盘处理（document 捕获阶段，仅在弹窗显示期间注册）：
+// Esc = 关闭；Tab / Shift+Tab = 在当前可见步骤内循环焦点，不跑到背后的页面控件上。
+function onLoginGateKey(e){
+    const g = document.getElementById("loginGate");
+    if(!g || g.style.display === "none") return;
+    if(e.key === "Escape"){ e.preventDefault(); closeLoginDialog(); return; }
+    if(e.key !== "Tab") return;
+    const card = g.querySelector(".gate-card");
+    if(!card) return;
+    const list = Array.prototype.filter.call(card.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled])'), function(el){
+        return !!(el.getClientRects().length) && getComputedStyle(el).visibility !== "hidden";
+    });
+    if(!list.length) return;
+    const first = list[0], last = list[list.length - 1];
+    if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+}
+
+// 兼容旧调用名：showLoginGate() 仍存在（旧缓存脚本/切换账号/邮箱验证失败会调用），但只作为显式的两步入口，
+// 绝不再由页面加载自动触发；游客与登录缓存恢复逻辑保持不变，然后走统一弹窗（带关闭按钮、Esc、遮罩关闭）。
 function showLoginGate(){
     const g = document.getElementById("loginGate");
     if(!g) return;
     if(localStorage.getItem("guestMode")){
-        g.style.display = "none";
-        showUserBox("游客", "", null);   // 游客模式也显示账号按钮(灰色头像+游客)
+        hideLoginGate();
+        showUserBox("游客", "", null);   // 游客模式显示账号按钮(灰色头像+游客)
         return;
     }
     if(localStorage.getItem("authUser")){
-        g.style.display = "none";
+        hideLoginGate();
         const u = JSON.parse(localStorage.getItem("authUser"));
         showUserBox(u.name, u.photo, null);
         return;
     }
-    g.style.display = "flex";
-    const s1 = document.getElementById("gateStep1");
-    const s2 = document.getElementById("gateStep2");
-    if(s1) s1.style.display = "block";
-    if(s2) s2.style.display = "none";
+    openLoginDialog("start");
 }
 
-// 功能：隐藏登录门（完整遮罩直接 display:none）
-// 参数：无；返回：undefined。只在 DOM 中存在 #loginGate 时改它的 display，不登出、不清理任何缓存。
-function hideLoginGate(){
-    const g = document.getElementById("loginGate");
-    if(g) g.style.display = "none";
+// ===================== 轻量登录提示（需要登录的操作调用） =====================
+
+// 功能：关闭需要登录的轻提示，移除滚动锁、键盘监听并恢复焦点。参数、返回值：无。
+function closeLoginPrompt(){
+    const st = mmPromptState;
+    if(!st) return;
+    mmPromptState = null;
+    document.removeEventListener("keydown", st.onKey, true);
+    try { document.documentElement.classList.remove("mm-modal-open"); document.body.classList.remove("mm-modal-open"); } catch(e) {}
+    if(st.el && st.el.classList) st.el.classList.add("mm-fade-out");
+    // 等公共 200ms 淡出结束再移除节点；期间 pointer-events:none 已不挡页面；立即恢复焦点到打开前元素。
+    if(st.el) setTimeout(function(){ if(st.el && st.el.parentNode) st.el.parentNode.removeChild(st.el); }, 200);
+    const back = st.opener;
+    if(back && back.focus && document.documentElement.contains(back) && back.offsetParent !== null){
+        try { back.focus(); } catch(e) {}
+    }
 }
+
+// 功能：打开礼貌的登录提示（非阻断式：只针对用户刚点的需要登录的操作）。
+// 参数 opts：{ icon, title, text, confirmText, cancelText, onConfirm }
+// 返回：无。行为：role=dialog/aria-modal；初始焦点在「先继续逛」（安全默认）；Esc / × / 点遮罩 / 先继续逛都关闭；
+//   「去登录」先关闭提示再执行 onConfirm（通常是 openLoginDialog("choose",{onSuccess})）；同一时刻只允许一个提示。
+function openLoginPrompt(opts){
+    opts = opts || {};
+    if(mmPromptState) closeLoginPrompt();
+    const opener = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : null;
+    const el = (tag, cls, text) => {
+        const n = document.createElement(tag);
+        if(cls) n.className = cls;
+        if(text != null) n.textContent = text;
+        return n;
+    };
+    const bd = el("div", "mm-prompt-backdrop mm-fade-in");
+    const dlg = el("div", "mm-prompt");
+    dlg.setAttribute("role", "dialog");
+    dlg.setAttribute("aria-modal", "true");
+    dlg.setAttribute("aria-labelledby", "mmPromptTitle");
+    dlg.setAttribute("aria-describedby", "mmPromptText");
+    const closeX = el("button", "mm-icon-btn mm-prompt-close", "");
+    closeX.type = "button";
+    closeX.setAttribute("aria-label", "关闭提示");
+    closeX.setAttribute("title", "关闭提示");
+    closeX.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    const icon = el("div", "mm-prompt-icon", opts.icon || "💬");
+    icon.setAttribute("aria-hidden", "true");
+    const title = el("h2", "mm-prompt-title", opts.title || "登录一下就可以啦");
+    title.id = "mmPromptTitle";
+    const text = el("p", "mm-prompt-text", opts.text || "登录只用于确认身份；不登录也可以继续逛。");
+    text.id = "mmPromptText";
+    const actions = el("div", "mm-prompt-actions");
+    const confirm = el("button", "mm-btn mm-prompt-confirm", opts.confirmText || "去登录");
+    confirm.type = "button";
+    const cancel = el("button", "mm-btn mm-btn--ghost mm-prompt-cancel", opts.cancelText || "先继续逛");
+    cancel.type = "button";
+    actions.appendChild(confirm); actions.appendChild(cancel);
+    dlg.appendChild(closeX); dlg.appendChild(icon); dlg.appendChild(title); dlg.appendChild(text); dlg.appendChild(actions);
+    bd.appendChild(dlg);
+    const onKey = function(e){
+        if(e.key === "Escape"){ e.preventDefault(); closeLoginPrompt(); return; }
+        if(e.key !== "Tab") return;
+        const list = [closeX, confirm, cancel];
+        const first = list[0], last = list[list.length - 1];
+        if(e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+        else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+    };
+    closeX.addEventListener("click", closeLoginPrompt);
+    cancel.addEventListener("click", closeLoginPrompt);
+    bd.addEventListener("click", function(e){ if(e.target === bd) closeLoginPrompt(); });
+    confirm.addEventListener("click", function(){
+        const cb = opts.onConfirm;
+        closeLoginPrompt();
+        if(typeof cb === "function") cb();
+    });
+    mmPromptState = { el: bd, opener: opener, onKey: onKey };
+    document.body.appendChild(bd);
+    document.addEventListener("keydown", onKey, true);
+    try { document.documentElement.classList.add("mm-enter-done"); document.documentElement.classList.add("mm-modal-open"); document.body.classList.add("mm-modal-open"); } catch(e) {}
+    // 默认焦点给「先继续逛」，避免一个回车就把访客推去登录；Tab 可到「去登录」。
+    setTimeout(function(){ if(mmPromptState && cancel.focus) { try { cancel.focus(); } catch(e) {} } }, 30);
+}
+
+// 暴露给 contact.js 等需要登录的动作使用；保留旧全局函数名兼容内联 onclick。
+window.MMLoginPrompt = { open: openLoginPrompt, close: closeLoginPrompt };
 
 // 功能：登录门第一步 → 第二步（隐藏「开始」步，显示「选择登录方式」步）
 // 参数：无；返回：undefined。假定两个步骤节点都存在（缺失会抛错）；只切 DOM，不清空上次输入。
@@ -207,6 +400,8 @@ function gateBack(){
 // signInAnonymously 创建的是真实 Firebase 匿名账号（不是假登录）；成功会再触发 onAuthStateChanged 的 user 分支，
 // showLoginState 通过 user.isAnonymous 识别为游客。注意匿名账号仍是已认证用户，其数据访问仍受服务端规则约束。
 function gateGuest(){
+    // 自愿选择游客进入：清掉可能来自留言等提示的“登录后继续”待办，避免以后真正登录时突然自动打开旧留言箱。
+    pendingLoginAction = null;
     localStorage.setItem("guestMode", "1");
     localStorage.removeItem("authUser");
     hideLoginGate();
@@ -449,6 +644,9 @@ function pickAvatar(user){
 // 副作用：写/删 localStorage.authUser、guestMode（无 try/catch），改按钮/联系方式 DOM，隐藏登录门。
 // 仅做展示映射：不检查 emailVerified、不保存密码或 ID Token；authUser 只有 name/email/photo，可被用户手改，不能当登录凭据。
 function showLoginState(user, loggedIn){
+    // 待执行的登录后操作（如留言提示里点「去登录」）：在 hideLoginGate 后取走并异步触发，避免丢失。
+    const afterLogin = pendingLoginAction;
+    pendingLoginAction = null;
     if(loggedIn && user){
         // isAnonymous 为真表示这是 Firebase 的匿名会话（游客），不是普通注册账号；它仍会在 onAuthStateChanged 里以 user 身份到来。
         const isGuest = !!(user.isAnonymous);          // 匿名账号 = 游客
@@ -460,6 +658,9 @@ function showLoginState(user, loggedIn){
         updateContactEmail(user);
     }
     hideLoginGate();
+    if(typeof afterLogin === "function"){
+        setTimeout(function(){ try { afterLogin(); } catch(e) {} }, 0);
+    }
 }
 
 // ===================== 账号按钮 + 菜单 =====================
@@ -481,6 +682,10 @@ function showLoginState(user, loggedIn){
 function showUserBox(name, photo, user){
     const btn = document.getElementById("accountBtn");
     if(!btn) return;
+    // 真实账号 / 游客状态覆盖公开浏览入口状态；去掉「登录」入口的临时类与 title。
+    browseOnly = false;
+    btn.classList.remove("mm-login-entry");
+    btn.removeAttribute("title");
     btn.style.display = "inline-flex";
     btn.setAttribute("aria-label", "账号菜单：" + (name || "游客"));
     const n = document.getElementById("accName");
@@ -524,6 +729,9 @@ function showUserBox(name, photo, user){
 // 刷新时把 auth && auth.currentUser 传给 updateAccountMenu：auth 未初始化或没有当前用户就是空值，会渲染游客/未登录空态。
 function toggleAccountMenu(event){
     if(event) event.stopPropagation();
+    // 2026-12-26：公开浏览状态下右上角胶囊只是一个「登录」入口 —— 点击直接打开登录方式选择，
+    // 而不是先弹出写着“游客/未登录”的账号菜单再让访客多点一次。已登录/游客仍走原有菜单。
+    if(browseOnly){ openLoginDialog("choose"); return; }
     const m = document.getElementById("accountMenu");
     if(!m) return;
     // 当前 display 不是 "block" 就视为关闭，本次点击打开；已经是 block 则关闭。display 受内联样式控制，不能用 hidden 属性替代。
@@ -842,7 +1050,8 @@ function switchAccount(){
     hideAccountMenu();
     const btn = document.getElementById("accountBtn");
     if(btn) btn.style.display = "none";
-    showLoginGate();
+    // 切换账号：直接呈现 Google / GitHub / 邮箱选择；右上角关闭后 closeLoginDialog 会恢复「登录」入口。
+    openLoginDialog("choose");
 }
 
 // 功能：正式退出登录（清缓存、隐藏账号按钮、回登录门）
@@ -853,9 +1062,9 @@ function logout(){
     localStorage.removeItem("authUser");
     localStorage.removeItem("guestMode");
     hideAccountMenu();
-    const btn = document.getElementById("accountBtn");
-    if(btn) btn.style.display = "none";
-    showLoginGate();
+    pendingLoginAction = null;
+    // 2026-12-26：退出后回到公开浏览状态（顶栏显示「登录」入口），不再立刻弹出登录弹窗打扰。
+    showBrowseEntry();
 }
 
 // ===================== 邮箱表单切换(登录门) =====================
@@ -932,11 +1141,17 @@ document.addEventListener("click", function(e){
         hideAccountMenu();
     }
 });
+// 登录弹窗点遮罩关闭：只有点到 #loginGate 这一层（卡片外面）才关，点卡片内部/输入框不关。
+// × 按钮用内联 onclick="closeLoginDialog()" 调用；Esc/Tab 焦点陷阱在上面的 onLoginGateKey 统一处理。
+(function(){
+    const g = document.getElementById("loginGate");
+    if(g) g.addEventListener("click", function(e){ if(e.target === g) closeLoginDialog(); });
+})();
 
 // DOMContentLoaded 回调：无参数（收到 Event 但未使用）、无返回值；脚本以 defer 加载，此时 DOM 已解析完，可查询下方所有元素。
-// 它负责两件事：① 先用本地缓存恢复首屏（无网/慢网也先看到账号按钮或登录门）；② 再异步初始化 Firebase，用真实 user 刷新。
+// 它负责两件事：① 先用本地缓存恢复首屏（游客/已登录显示对应账号胶囊；新访客显示「登录」入口并直接公开浏览）；② 再异步初始化 Firebase，用真实 user 刷新。
 document.addEventListener("DOMContentLoaded", function(){
-    // 1) 先用本地缓存立即恢复界面(无网/慢网也能看到账号按钮或登录门)
+    // 1) 先用本地缓存立即恢复界面(无网/慢网也能看到账号入口或游客/账号按钮)
     const guest = localStorage.getItem("guestMode");
     const saved = localStorage.getItem("authUser");
     if(guest){
@@ -951,12 +1166,12 @@ document.addEventListener("DOMContentLoaded", function(){
             showUserBox(u.name, u.photo, null);
             updateContactEmail(u && u.email ? { email: u.email } : null);
         }catch(e){
-            // authUser 损坏（JSON.parse 失败等）：删掉缓存并显示登录门，避免每刷新都继续尝试解析坏数据。
+            // authUser 损坏（JSON.parse 失败等）：删掉缓存并回到公开浏览入口（右上角「登录」），不再用遮罩拦住页面。
             localStorage.removeItem("authUser");
-            showLoginGate();
+            showBrowseEntry();
         }
     }else{
-        showLoginGate();   // 首次访问/已退出: 显示登录门
+        showBrowseEntry();   // 2026-12-26：首次访问/已退出 —— 直接公开浏览，右上角只放「登录」入口
     }
     // 2) Firebase 异步初始化, 有用户则刷新为真实登录态
     initFirebase();

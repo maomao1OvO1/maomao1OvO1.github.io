@@ -19,10 +19,10 @@
   <meta name="theme-color" content="#15121C">
   <title>站长中心 · 毛毛的网站</title>
   <link rel="icon" type="image/png" href="/icon.png">
-  <link rel="stylesheet" href="/site-system.css?v=22">
+  <link rel="stylesheet" href="/site-system.css?v=23">
   <link rel="stylesheet" href="/site-pages.css?v=18">
   <link rel="stylesheet" href="/blog/blog.css?v=4">
-  <link rel="stylesheet" href="/owner/owner.css?v=4">
+  <link rel="stylesheet" href="/owner/owner.css?v=5">
   <script defer src="/gate.js?v=6"></script>
 <link rel="stylesheet" href="/owner-welcome.css?v=1">
 </head>
@@ -244,7 +244,7 @@
           <div class="owner-section-head">
             <div>
               <h2>全站公告</h2>
-              <p class="owner-note">会显示在主导航下方。保存后刷新任意页面即可看到；关闭开关或清空文字就不会显示。</p>
+              <p class="owner-note">会显示在主导航下方的一张轻量公告条。保存后刷新任意页面即可看到；关闭开关或清空文字就不会显示。<strong>普通公告只出公告条，不自动弹窗；只有紧急公告才会自动弹一次（同一访客 7 天内最多一次）。</strong></p>
             </div>
           </div>
           <!-- 公告编辑/预览布局 .owner-ann-layout：宽屏两栏（表单 + 预览），<=900px 变单栏且取消预览的粘性定位 -->
@@ -255,6 +255,17 @@
                 <label for="aText">公告文字 <span class="owner-char-count" id="aTextCount">已输入 0 字</span></label>
                 <!-- aText 公告文字（不限长度，仅受 Firestore 单文档大小限制）；旁边 #aTextCount 实时显示「已输入 N 字」；文字为空或未启用时前台不显示公告。 -->
                 <textarea id="aText" rows="4" placeholder="例如：📢 博客开张：文章和感言都会发在这里"></textarea>
+              </div>
+              <!-- 2026-12-26 公告分级：不新增 Firestore 字段（线上 annOk 规则白名单不允许 level），级别编码在已有 id 的 "urgent-" 前缀上；
+                   普通 = 只显示公告条；紧急 = 首次访问自动弹窗一次（摘要 3 行 + 查看详情 / 知道了），同一访客 7 天内最多被打扰一次。
+                   #aLevel 由 owner.js 监听：切换时自动给 #aId 加/去 urgent- 前缀并刷新预览提示。 -->
+              <div class="owner-field">
+                <label for="aLevel">公告级别</label>
+                <select id="aLevel">
+                  <option value="normal">普通公告（只显示顶部公告条）</option>
+                  <option value="urgent">紧急公告（首次访问弹窗一次，同一访客 7 天内最多一次）</option>
+                </select>
+                <p class="owner-hint" id="aLevelHint">普通更新、日常说明请保持「普通」：只在导航下方显示一行公告条，访客点「查看详情」才看全文，绝不自动弹窗。只有停站维护、重大变更等真正紧急的情况才选「紧急」；紧急公告也只在首次访问自动弹一次，同一访客 7 天内最多被打扰一次。</p>
               </div>
               <!-- 公告多链接区：#addAnnLinkBtn 调用 createAnnLinkRow(null, true) 在 #annLinkRows 追加一行并聚焦网址输入框；每行含网址、可选文字与删除按钮（点击由 #annLinkRows 上的事件委托处理）；空网址行不保存；保存时同时把第一条镜像到旧字段 link/linkText 兼容旧缓存页面；读取优先 links 数组，旧文档只有 link/linkText 时兼容为一条。 -->
               <div class="owner-links-head">
@@ -271,17 +282,17 @@
                   <select id="aPages"><option value="all">全站页面</option><option value="home">仅首页</option></select>
                 </div>
                 <div class="owner-field">
-                  <!-- aId 公告 ID（只读，不需手输）：访客端用 localStorage 的 mm_ann_closed_<id> 记公告条关闭、mm_ann_modal_ack_<id> 记公告弹窗确认；改 ID 等于发布「新公告」，之前关闭过的人会重新看到。 -->
+                  <!-- aId 公告 ID（只读，不需手输）：它是访客本地记忆的键，也承载级别前缀 —— "urgent-" 开头 = 紧急公告（id 总长仍受 1–80 限制）；没有前缀 = 普通公告。访客端用 mm_ann_closed_<id> 记公告条关闭、mm_ann_modal_ack_<id> 记弹窗确认，两种记忆互不影响。 -->
                   <label for="aId">公告 ID（关闭条/弹窗记忆用）</label>
                   <input id="aId" type="text" readonly>
                 </div>
               </div>
               <div class="owner-ann-grid">
-                <!-- aEnabled 启用公告复选框；#newAnnIdBtn 由 owner.js 生成 ann-<时间36进制>-<随机4位> 的新 ID 并置 annDirty，提示保存后重新弹给访客 -->
+                <!-- aEnabled 启用公告复选框；#newAnnIdBtn 由 owner.js 生成 ann-<时间36进制>-<随机4位> 的基础 ID（若为紧急级别保留 urgent- 前缀）并置 annDirty。换新 ID 主要让公告条重新出现；紧急弹窗仍受每位访客 7 天冷却与已读记忆限制，不会反复打扰老朋友。 -->
                 <label class="owner-check" for="aEnabled"><input id="aEnabled" type="checkbox"> 启用公告</label>
-                <button type="button" class="owner-btn owner-btn--small" id="newAnnIdBtn">换新 ID（新公告会重新弹给所有人）</button>
+                <button type="button" class="owner-btn owner-btn--small" id="newAnnIdBtn">换新 ID（重新显示公告条）</button>
               </div>
-              <p class="owner-hint">ID 不用手输：点上面的按钮会自动生成一个新的；保存后，之前点过关闭或将弹窗点过“确定”的访客都会重新看到公告条和新公告弹窗。只改文字不改 ID，不会重新弹；想让所有人重新看到，请点「换新 ID」。</p>
+              <p class="owner-hint">ID 不用手输：点「换新 ID」会生成一个新的（紧急公告自动带 <code>urgent-</code> 前缀，前缀也计入 80 字符上限）。保存后，之前关过公告条的访客会重新看到新的公告条；只改文字不改 ID，已关闭/已读的人不会再次看到。紧急公告的弹窗按「同一访客、同一条 ID 只自动弹一次 + 7 天冷却」控制：换新 ID 不会让老朋友每次刷新都被弹一遍；冷却期内的新紧急公告只显示公告条，过期后新的紧急公告才会再弹一次。</p>
               <div class="owner-actions">
                 <!-- 公告保存/重置：#saveAnnBtn 调用 saveAnnouncement()（校验 ID 与每行链接格式，错误时中文提示并聚焦出错的网址输入框；成功写 Firestore 后更新 annSaved、清除 annDirty）；#resetAnnBtn 调用 loadAnnouncement(true) 丢弃未保存修改并重新读取已保存内容（不会删除线上公告）；#annMsg 是提示区。 -->
                 <button type="button" class="mm-btn" id="saveAnnBtn">保存公告</button>
@@ -341,10 +352,10 @@
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
   <script src="/firebase-config.js?v=2"></script>
   <script src="/blog/blog-time.js?v=2" defer></script>
-  <script src="/owner/owner.js?v=8" defer></script>
+  <script src="/owner/owner.js?v=9" defer></script>
   <!-- owner-welcome.js：站长欢迎动画。owner.js 的 armWelcome() 在用户主动点 Google/GitHub/邮箱登录前调用 window.OwnerWelcome.arm()，是否播放由该模块按站长 UID 与邮箱验证再判定 -->
   <script src="/js/owner-welcome.js?v=1" defer></script>
   <!-- site-shell.js：全站公共导航、公告条/弹窗与登录状态（默认值来自 site-config.js，优先读 Firestore 公告） -->
-  <script src="/site-shell.js?v=20" defer></script>
+  <script src="/site-shell.js?v=21" defer></script>
 </body>
 </html>

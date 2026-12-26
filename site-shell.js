@@ -9,30 +9,32 @@
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=20" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=21" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
    window.__MM_SHELL_LOADED 防止重复加载时把同一套导航/页脚建两遍。
    【主要流程】外层立即执行函数（IIFE，定义完马上运行，内部变量不外泄）→ 防重入/白名单检查 →
    构建顶栏（主题按钮、站长/GitHub 链接、可选的首页账号按钮、菜单按钮）和移动抽屉 → 构建面包屑、页脚 →
-   先插入 header → 执行公告 IIFE（先插公告栏，读取静态或 Firestore 公告，可能弹一次公告弹窗）→
+   先插入 header → 执行公告 IIFE（先插公告栏，读取静态或 Firestore 公告；只有紧急公告才可能弹一次弹窗）→
    插入抽屉/面包屑并把公告栏挪到导航正下方 → 插入“跳到正文”无障碍链接 → 兼容旧页面的内边距/旧返回按钮 →
    追加页脚 → 懒加载图片淡入、离线提示条、按钮按触反馈兜底、旧多态按钮的选中态/ARIA 同步。
-   【公告两套记忆，不可合并】弹窗已读键是 mm_ann_modal_ack_<公告id>，只在用户点弹窗的“确定”按钮时写入；
-   顶栏公告已关闭键是 mm_ann_closed_<公告id>，只在用户点公告栏右侧关闭按钮时写入。确认过弹窗不代表关闭了公告栏，
-   关闭公告栏也不代表弹窗已读；公告 id 变了两套键都变，等于当作新公告重新提示。公告对象来自 Firestore
-   site_announcement/current（公开读）；请求失败、非 2xx 等异常才回退 site-config.js 的静态公告，线上文档能读到
-   但 enabled 为 false（或 text 为空）时按关闭处理，不会再回退静态配置。
-   【公告弹窗的硬约定】只能点“确定”关闭：Escape 只 preventDefault 不关闭、点遮罩不关闭、点正文空白也不关闭；
-   Tab/Shift+Tab 焦点陷阱在弹窗可见的链接/按钮/可聚焦元素间循环，打开期间 body overflow 锁定滚动，关闭时恢复
-   原来的内联 overflow、滚动位置和之前焦点。弹窗不在 /owner/（含其子路径）弹出，但公告栏本身不受此限制。
+   【公告记忆三件套，不可合并】2026-12-26 起：
+   · mm_ann_modal_ack_<id>：紧急自动弹窗的已读键，右上角 ×、Esc、点遮罩、「知道了」任一关闭方式都写入；
+   · mm_ann_closed_<id>：只在用户点公告栏右侧关闭按钮时写入，只管公告条是否显示；
+   · mm_ann_urgent_last：最近一次**实际自动弹出**紧急弹窗的毫秒时间戳，用于 7 天冷却（不是关闭时间）。
+   确认过弹窗不代表关闭了公告栏，关闭公告栏也不代表弹窗已读。普通公告（无 urgent- 前缀、无 level:"urgent"）只出公告条，
+   永不自动弹窗也不写 ack/冷却；手动点「查看详情」不写 ack/冷却。公告对象来自 Firestore site_announcement/current（公开读）；
+   请求失败、非 2xx 等异常才回退 site-config.js 的静态公告，线上文档能读到但 enabled 为 false（或 text 为空）时按关闭处理。
+   【公告弹窗的友好关闭与无障碍】自动弹窗显示 3 行摘要 +「查看详情 / 知道了」，× / Esc / 点遮罩 / 「知道了」都能关；
+   Tab/Shift+Tab 焦点陷阱只在可见控件间循环；打开期间 html 与 body 加 mm-modal-open 锁滚动并停止 body 进页动画，
+   关闭时恢复滚动位置（focus 可能引起滚动，所以最后再次 scrollTo）与焦点（回打开前元素，自动弹窗回退到公告条「查看详情」）。
+   弹窗不在 /owner/（含其子路径）自动弹出，但公告栏仍按 pages 显示范围（home/all）正常渲染。
    正文与链接标题用 textContent 写入（远程文本当纯文本，避免注入）；链接 href 来自公开数据，本文件不校验协议。
-   【修改注意点】改完必须同步递增引用页的 site-shell.js ?v= 与 sw.js 的 CACHE_NAME（本轮只补注释，不改数值、
-   不增删缓存条目、不改公告或登录逻辑）。不要顺手给遮罩/ESC 加关闭逻辑，不要把 ack 与 closed 合成一个键，
-   不要去掉 /owner/ 的静默判断；减弱动效时 JS 不克隆滚动副本、CSS 也停动画，需保持这条无障碍路径。
+   【修改注意点】改完必须同步递增引用页的 site-shell.js ?v= 与 sw.js 的 CACHE_NAME。不要把 ack 与 closed 合成一个键，
+   不要去掉 /owner/ 的静默判断；减弱动效时 JS 不克隆滚动副本、CSS 用单行省略号并停动画，需保持这条无障碍路径。
    公告悬停暂停样式在 site-system.css 里只限定桌面 (hover:hover) and (pointer:fine)，不要再加回 :focus-within 暂停：
-   历史上点公告外链后焦点留在公告上会把滚动永久暂停（提交 3da6abd 已为此删掉 focus-within）。本轮不动 CSS。
+   历史上点公告外链后焦点留在公告上会把滚动永久暂停（提交 3da6abd 已为此删掉 focus-within）。
    ============================================================================ */
 // 整个文件是一个大 IIFE（立即调用的匿名函数）：定义后马上执行，参数无、显式返回值无；
 // 内部变量/函数都包在私有作用域，只把 window.__MM_SHELL_LOADED 写到全局作为“已经装过外壳”的幂等标记。
@@ -540,7 +542,7 @@
     // 本次页面加载是否已处理过弹窗机会：第一次 show 时置 true，防止同一页面重复调用 show 再次弹。
     // 它只活到页面卸载；真正跨刷新记忆靠 localStorage 的 ack 键，两者作用不同。
     var annModalDone = false;
-    // 本次页面加载内存里的“已读公告 id”表：点确定后先记这里，再尝试写 localStorage；存储被禁时同页至少不再重复弹。
+    // 本次页面加载内存里的“已读公告 id”表：自动弹窗任何方式关闭时先记这里，再尝试写 localStorage；存储被禁时同页至少不再重复弹。
     // 键名是公告 id（来自配置/数据库）；annModalDone 已经保证一次页面最多走一次此判断，这里再按 id 查 localStorage。
     var annModalAckMemory = {};
     // 公告链接兼容：优先 links 数组 [{url,text}]；旧数据/旧回退配置只有 link/linkText 时当作一条。
@@ -589,68 +591,126 @@
       }
       return out;
     }
-    // 打开公告弹窗：参数 a 是公告对象（用其中的正文 text），links 是 annLinks 规范化出的链接数组，id 是公告 id（用于 ack 键）。
-    // 无返回值；副作用是创建并挂载弹窗 DOM、把 body 的内联 overflow 暂存后设为 hidden 锁背景滚动、在 document 捕获阶段
-    // 注册键盘处理并聚焦“确定”；真正写 ack / 移除 DOM / 恢复滚动与焦点都在内部 close() 里，只有确定按钮的 click 能调用它。
-    // 原实现只提供“确定”一个关闭按钮；链接是新标签外链，不会关闭弹窗。
-    function openAnnModal(a, links, id) {
-      // previousFocus 记录打开前焦点所在元素，关闭后要还回去；savedY 兼容旧浏览器的 scrollY/pageYOffset 取当前滚动量；
-      // previousOverflow 记下 body 原来的内联 overflow 字符串（可能为空，表示由样式表决定），关闭时原样恢复而不是一律写成空。
-      var previousFocus = document.activeElement;
-      var savedY = window.scrollY || window.pageYOffset || 0;
-      var previousOverflow = document.body.style.overflow;
-      // backdrop 是全屏半透明遮罩兼居中容器；dialog 是对话框本体，role="dialog" 与 aria-modal="true" 声明模态语义，
-      // aria-labelledby="mmAnnModalTitle" 指向下面的 h2 标题 id，读屏器进入时能念出“站点公告”。这些 id/role 与 site-system.css 配套。
-      var backdrop = el("div", { class: "mm-ann-modal-backdrop" });
-      var dialog = el("div", { class: "mm-ann-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "mmAnnModalTitle" });
-      var head = el("div", { class: "mm-ann-modal-head" });
-      head.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" }));
-      head.appendChild(el("h2", { class: "mm-ann-modal-title", id: "mmAnnModalTitle", text: "站点公告" }));
-      var body = el("div", { class: "mm-ann-modal-body" });
-      // 正文用 el 的 text 选项（textContent），保留原始字符而不解释 HTML，远程公告即使含标签也只显示成文字；
-      // 换行/自动换行由 .mm-ann-modal-text 的 CSS（pre-wrap 等）处理，这里不拼 innerHTML。
-      var text = el("p", { class: "mm-ann-modal-text", text: a.text });
-      body.appendChild(text);
-      if (links.length) {
-        var linkBox = el("div", { class: "mm-ann-modal-links" });
-        links.forEach(function (l, i) {
-          // 上面的 forEach 匿名回调：参数 l 是规范化后的 {url,text}，i 是下标；无返回值。第 0 条前不加分隔符，
-          // 之后每条前插入一个 aria-hidden 的“·” span；链接文案为空时兜底“查看详情”，用 textContent 写入防注入。
-          // 无论来源如何都加 target="_blank" 与 rel="noopener"，不把 opener 暴露给外链；href 本身来自公告数据，本函数不校验协议。
-          if (i) linkBox.appendChild(el("span", { class: "mm-ann-modal-sep", "aria-hidden": "true", text: "·" }));
-          var link = el("a", { href: l.url, text: l.text || "查看详情" });
-          link.setAttribute("target", "_blank");
-          link.setAttribute("rel", "noopener");
-          linkBox.appendChild(link);
-        });
-        body.appendChild(linkBox);
-      }
-      var foot = el("div", { class: "mm-ann-modal-foot" });
-      // 弹窗里唯一的关闭控件是“确定”（.mm-ann-modal-ok）：没有右上角 ×，Escape/点遮罩/点正文空白都不会关闭或写已读。
-      var ok = el("button", { type: "button", class: "mm-btn mm-ann-modal-ok", text: "确定" });
-      foot.appendChild(ok);
-      dialog.appendChild(head); dialog.appendChild(body); dialog.appendChild(foot); backdrop.appendChild(dialog);
-      document.body.appendChild(backdrop);
-      // 锁住背景滚动：只把 body 的内联 overflow 暂设为 hidden（不改样式表）；关闭时恢复之前的 inline 值并用 scrollTo 回到原位置。
-      document.body.style.overflow = "hidden";
+    // ===== 2026-12-26 公告便签化：普通公告只出公告条，只有「紧急公告」才允许自动弹一次 =====
+    // 级别来源（不新增 Firestore 字段，因为线上 annOk 规则字段白名单严格且本轮不改规则）：
+    //   · 主要约定：公告 id 以 "urgent-" 开头（不区分大小写）即紧急；站长中心选择「紧急」时自动生成这个前缀；
+    //   · 只读兼容：如果数据里已经有 level:"urgent"（例如站长手动在控制台添加），也按紧急处理；前端从不写 level。
+    //   · 旧数据没有前缀、没有 level：一律普通公告 → 只显示顶部公告条，绝不自动弹窗。
+    var URGENT_PREFIX = /^urgent-/i;
+    var URGENT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 同一访客 7 天内最多被紧急公告自动打扰一次
+    var URGENT_LAST_KEY = "mm_ann_urgent_last";        // 最近一次“实际自动弹出”的时间戳（毫秒字符串）
+    var ANN_ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
 
-      // 嵌套函数 focusable：无参数，返回当前弹窗内可见且可聚焦的节点数组（按文档顺序）。
-      // 选择器包含带 href 的链接、未禁用的 button、tabindex 不为 -1 的元素；再过滤 offsetParent !== null（隐藏元素不可聚焦）。
-      // 过滤的回调参数 n 是候选节点，返回 boolean；它让 Tab 焦点陷阱只在这些真正看得见的控件之间循环，不会停在隐藏节点上。
+    // 判断一条公告是不是紧急级别。参数 a：公告对象；id：本次使用的公告 id。返回布尔值。
+    // 注意：这里只决定“是否允许自动弹窗”和徽标文案，不代表任何权限；所有访客都能手动点「查看详情」读全文。
+    function isUrgentAnnouncement(a, id) {
+      if (a && a.level === "urgent") return true;
+      return URGENT_PREFIX.test(String(id || ""));
+    }
+
+    // 当前是否已经有别的打断层开着（登录弹窗、留言登录提示、已有公告弹窗、原生 dialog 或抽屉）。
+    // 用于保证同一时刻最多只有一个打断访客的东西：紧急公告发现已有层时不叠层、本次跳过且不写 ack，下次刷新还有机会。
+    function otherDialogOpen() {
+      if (document.querySelector(".mm-ann-modal-backdrop, .mm-prompt-backdrop")) return true;
+      var gate = document.getElementById("loginGate");
+      if (gate && gate.style.display !== "none") {
+        try { if (getComputedStyle(gate).display !== "none") return true; } catch (e) { return true; }
+      }
+      var nativeOpen = document.querySelector("dialog[open]");
+      if (nativeOpen) return true;
+      // 抽屉打开时也会锁滚动（2026-12-26 抽屉升级后类名是 .mm-drawer/.mm-drawer-panel；保留旧类名兼容）。
+      var menuOpen = document.querySelector(".mm-drawer.is-open, .mm-drawer-panel.is-open, .mm-menu.is-open, .mm-menu-panel.is-open");
+      if (menuOpen) return true;
+      return false;
+    }
+
+    // 打开公告弹窗（2026-12-26 便签化重做）。
+    // 参数：a 公告对象；links 规范化后的 [{url,text}]；id 公告 id；opts 可选项 {auto:布尔, detail:布尔}。
+    //   · auto:true  —— 紧急公告自动弹出：先显示「标题 + 最多 3 行摘要 + 查看详情 / 知道了」，任何关闭方式都写 ack。
+    //   · auto:false（用户点公告条「查看详情」）—— 直接展开全文、可滚动、只有「知道了」与右上角 ×；不写 ack、不写冷却时间。
+    // 可访问性：role=dialog/aria-modal/aria-labelledby；Tab 焦点陷阱；打开锁 html+body 滚动、关闭恢复滚动位置与焦点；
+    // Esc、右上角 ×、点遮罩、「知道了」都能关闭；亮暗主题跟随站点 token，reduced-motion 由 CSS 去掉模糊/过渡。
+    function openAnnModal(a, links, id, opts) {
+      opts = opts || {};
+      var auto = opts.auto === true;
+      // auto 只表示「自动弹出」（任何关闭方式要写 ack）；urgentStyle 决定徽标/标题：紧急公告即使从公告条手动点开查看详情，也保留「重要」标识与红色胶囊。
+      var urgentStyle = opts.urgent === true || auto;
+      var expanded = opts.detail === true || !auto; // 手动打开直接读全文；自动弹窗默认只给摘要
+      links = links || [];
+      var textAll = String(a.text || "");
+      var textFlat = textAll.replace(/\s+/g, " ").trim();
+      // 记录打开前的焦点与滚动位置：关闭后把焦点还给原来的元素（或公告条「查看详情」）、把滚动位置还原。
+      var previousFocus = document.activeElement;
+      var savedY = typeof window.scrollY === "number" ? window.scrollY : (window.pageYOffset || 0);
+
+      var backdrop = el("div", { class: "mm-ann-modal-backdrop" });
+      // aria-labelledby 指向下面 h2 的 id（全页同一时刻最多一个公告弹窗）。
+      var dialog = el("div", { class: "mm-ann-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "mmAnnModalTitle" });
+
+      // 头部：级别徽标 + 标题 + 右上角 ×。
+      var head = el("div", { class: "mm-ann-modal-head" });
+      head.appendChild(el("span", { class: "mm-announcement-pill" + (urgentStyle ? " mm-announcement-pill--urgent" : ""), text: urgentStyle ? "重要" : "公告" }));
+      head.appendChild(el("h2", { class: "mm-ann-modal-title", id: "mmAnnModalTitle", text: urgentStyle ? "重要公告" : "站点公告" }));
+      var closeX = el("button", { type: "button", class: "mm-icon-btn mm-ann-modal-close", "aria-label": "关闭公告", title: "关闭公告", html: ANN_ICON_CLOSE });
+      head.appendChild(closeX);
+
+      // 摘要区：最多 3 行（CSS .mm-ann-modal-text--clamped 做 line-clamp），只展示折叠后的纯文本，避免一大段换行撑满手机。
+      var summary = el("div", { class: "mm-ann-modal-summary" });
+      summary.appendChild(el("p", { class: "mm-ann-modal-text mm-ann-modal-text--clamped", text: textFlat }));
+      // 全文区：保留原文换行/空格（CSS white-space:pre-wrap），限高后独立滚动；全部链接排在文末，点击不关闭弹窗。
+      var body = el("div", { class: "mm-ann-modal-body", id: "mmAnnModalDetail" });
+      body.appendChild(el("p", { class: "mm-ann-modal-text", text: textAll }));
+      if (links.length) {
+        var linksBox = el("div", { class: "mm-ann-modal-links" });
+        links.forEach(function (l, i) {
+          if (i > 0) linksBox.appendChild(el("span", { class: "mm-ann-modal-sep", "aria-hidden": "true", text: "·" }));
+          var link = el("a", { href: l.url, text: l.text || "查看详情", target: "_blank", rel: "noopener" });
+          linksBox.appendChild(link);
+        });
+        body.appendChild(linksBox);
+      }
+
+      // 底部按钮区：自动弹窗才有「查看详情 / 收起」切换；「知道了」始终是明确的关闭按钮。
+      var foot = el("div", { class: "mm-ann-modal-foot" });
+      var detailBtn = null;
+      if (auto) {
+        detailBtn = el("button", { type: "button", class: "mm-btn mm-btn--ghost mm-ann-modal-detail-btn", text: expanded ? "收起" : "查看详情", "aria-expanded": expanded ? "true" : "false", "aria-controls": "mmAnnModalDetail" });
+        foot.appendChild(detailBtn);
+      }
+      var ok = el("button", { type: "button", class: "mm-btn mm-ann-modal-ok", text: "知道了" });
+      foot.appendChild(ok);
+
+      dialog.appendChild(head); dialog.appendChild(summary); dialog.appendChild(body); dialog.appendChild(foot);
+      backdrop.appendChild(dialog);
+
+      // 根据当前展开状态切换摘要/全文显隐；hidden 属性让屏幕阅读器与 Tab 都跳过看不见的区域。
+      function renderMode() {
+        summary.hidden = expanded;
+        body.hidden = !expanded;
+        if (detailBtn) {
+          detailBtn.textContent = expanded ? "收起" : "查看详情";
+          detailBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        }
+      }
+      renderMode();
+      document.body.appendChild(backdrop);
+      // 锁背景滚动：html 与 body 同时 overflow:hidden（CSS html.mm-modal-open, body.mm-modal-open）；滚动位置由 scrollTo 还原。
+      // 进页 mmPageIn 会给 body 加 transform（fixed 定位会被影响）；打开模态时取消它并标记 enter-done，关闭后不会重播进页动画。
+      document.documentElement.classList.add("mm-enter-done");
+      document.documentElement.classList.add("mm-modal-open");
+      document.body.classList.add("mm-modal-open");
+
+      // 弹窗内可见且可聚焦的节点（用于 Tab 焦点陷阱）：过滤掉 hidden 区域里的链接与不可见节点。
       function focusable() {
         return Array.prototype.slice.call(dialog.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(function (n) {
-          return n && n.offsetParent !== null;
+          if (!n || n.disabled) return false;
+          if (n.closest && n.closest("[hidden]")) return false;
+          return n.getClientRects().length > 0;
         });
       }
-      // 弹窗打开期间的键盘处理：参数 e 是 KeyboardEvent（document 捕获阶段调用）；无返回值。
-      // Escape：只调用 e.preventDefault() 然后返回，故意不关弹窗——这是“只能点确定关闭”的约定，避免用户误以为 ESC 等于已读确认。
-      // 其它非 Tab 键不管。Tab 时取当前可聚焦列表 f：
-      //   · 没有可聚焦项：preventDefault 后把焦点放回确定按钮，保证键盘不会掉到背景页面；
-      //   · Shift+Tab 在第一个（或焦点已不在 dialog 内）：阻止默认并跳到最后一个；
-      //   · Tab 在最后一个（或焦点已不在 dialog 内）：阻止默认并跳回第一个。
-      // 其它情况不阻止，让浏览器在弹窗内部原生切换焦点。first===last（只有确定按钮）时两个方向都会绕回 ok。
+      // 捕获阶段键盘：Esc 关闭（四类关闭方式等价，都算已读）；Tab/Shift+Tab 在弹窗内循环，焦点不会跑到背景页面。
       function onKeydown(e) {
-        if (e.key === "Escape") { e.preventDefault(); return; }
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
         if (e.key !== "Tab") return;
         var f = focusable();
         if (!f.length) { e.preventDefault(); ok.focus(); return; }
@@ -661,180 +721,180 @@
           e.preventDefault(); first.focus();
         }
       }
-      // 关闭弹窗（只有“确定”点击会调到这里）：无参数、无返回值。
-      // 1) 先移除 document 上同一个 onKeydown（捕获阶段；传 true 必须与注册时一致），不再劫持键盘；
-      // 2) 内存表记该 id 已确认，并尝试把 localStorage["mm_ann_modal_ack_" + id] 写成 "1"（存储异常静默，不挡关闭）；
-      //    注意这里写的是 ack，不是公告栏的 closed 键；只关公告栏不会走到这里，只有这里会记已读。
-      // 3) 从 DOM 移除 backdrop、恢复打开前的 body 内联 overflow、window.scrollTo 回 savedY；
-      // 4) 焦点还原：之前有焦点元素、不是 body、具有 focus 方法且仍在文档里，就尝试聚焦它；否则对当前元素 blur，
-      //    避免焦点留在已移除的弹窗节点/落到不确定的位置。focus 异常被内层 try/catch 吞掉，清理流程不中断。
-      var closing = false;   // 过渡关闭期间防重复：只有真正开始关闭的那一次执行清理，连点“确定”不会重入。
+      var closing = false; // 淡出期间防重复关闭/重复写记忆
+      // 关闭弹窗：所有清理同步完成（不等淡出动画），然后遮罩淡出并移除节点。
       function close() {
         if (closing) return;
         closing = true;
-        // 以下状态清理全部同步完成，绝不等待淡出动画：键盘监听、已读记录、滚动锁、滚动位置、焦点都立即恢复，
-        // 这是公告弹窗“焦点陷阱/滚动锁/只能点确定关闭”回归不受动画影响的保证。
         document.removeEventListener("keydown", onKeydown, true);
-        annModalAckMemory[id] = true;
-        try { localStorage.setItem("mm_ann_modal_ack_" + id, "1"); } catch (e) {}
-        document.body.style.overflow = previousOverflow;
+        // 只有“自动弹出”的关闭才写弹窗确认记忆（mm_ann_modal_ack_<id>）；手动点公告条查看详情不写 ack、不写冷却时间，
+        // 也不碰公告条的 mm_ann_closed_<id>，两种记忆互不混用。
+        if (auto) {
+          annModalAckMemory[id] = true;
+          try { localStorage.setItem("mm_ann_modal_ack_" + id, "1"); } catch (e) {}
+        }
+        document.documentElement.classList.remove("mm-modal-open");
+        document.body.classList.remove("mm-modal-open");
         window.scrollTo(0, savedY);
+        // 焦点还原：优先打开前的元素（例如公告条上的「查看详情」按钮）；自动弹窗时打开者是 body，则回退到公告条详情按钮。
+        var restored = false;
         if (previousFocus && previousFocus !== document.body && previousFocus.focus && document.documentElement.contains(previousFocus)) {
-          try { previousFocus.focus(); } catch (e) {}
-        } else if (document.activeElement && document.activeElement.blur) {
+          try { previousFocus.focus(); restored = document.activeElement === previousFocus; } catch (e) {}
+        }
+        if (!restored) {
+          var detailOnBar = document.querySelector(".mm-announcement-detail");
+          if (detailOnBar && detailOnBar.getClientRects().length > 0 && !detailOnBar.closest("[hidden]")) {
+            try { detailOnBar.focus(); restored = document.activeElement === detailOnBar; } catch (e) {}
+          }
+        }
+        if (!restored && document.activeElement && document.activeElement.blur) {
           try { document.activeElement.blur(); } catch (e) {}
         }
-        // 2026-12-26 过渡：遮罩+弹窗一起 200ms 淡出（.mm-ann-leaving 见 site-system.css）；立即 pointer-events:none
-        // 不挡页面，也不拖慢清理。减弱动效下由 CSS 媒体查询关闭过渡，此处仍会在 200ms 后移除节点（期间已可操作）。
+        // 焦点还回某些元素时浏览器可能把它滚进视口（例如从较远滚动位置关闭）；最后再还原一次打开前滚动位置，保证滚动恢复。
+        window.scrollTo(0, savedY);
+        // 200ms 淡出（.mm-ann-leaving 见 site-system.css）；立即 pointer-events:none 不挡页面，减弱动效下也按时移除节点。
         if (backdrop.classList) backdrop.classList.add("mm-ann-leaving");
         setTimeout(function () { if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop); }, 200);
       }
-      // 只有“确定”按钮的 click 被绑定到 close()：它是唯一关闭入口，也是唯一写 ack 的入口。
+      // 关闭入口：右上角 ×、底部「知道了」、点遮罩空白处；点弹窗内部（含文字、链接、按钮）不关闭；Esc 由 onKeydown 处理。
       ok.addEventListener("click", close);
-      // 遮罩上的 mousedown 回调：参数 e 是鼠标/指针按下事件，无返回值；只有点在遮罩本身（不是弹窗面板）时 preventDefault()，
-      // 取消默认的文本选中/焦点移动等，但故意不调用 close()——点击遮罩不能关闭公告。键盘 Enter 激活确定按钮仍走 click。
-      backdrop.addEventListener("mousedown", function (e) { if (e.target === backdrop) e.preventDefault(); });
-      // 弹窗面板上的 mousedown 回调：参数 e；无返回值。只有落在真实可交互控件（a/button/input/select/textarea/[tabindex]）
-      // 上才提前返回让浏览器正常处理鼠标/点击；否则 e.preventDefault() 阻止点正文空白把焦点移出弹窗或开始拖选文字，
-      // 这同样不关闭弹窗、不写已读。closest 前先判断存在，兼容旧浏览器没有 Element.closest 的情况（那种情况下直接 preventDefault）。
-      dialog.addEventListener("mousedown", function (e) {
-        if (e.target && e.target.closest && e.target.closest("a, button, input, select, textarea, [tabindex]")) return;
-        e.preventDefault();
-      });
-      // 捕获阶段监听键盘：在页面其它 keydown 处理之前先处理 Esc/Tab 焦点陷阱；用同一个 onKeydown 引用以便 close 移除。
-      // ok.focus() 先同步聚焦确定按钮；随后 requestAnimationFrame（下一帧绘制前运行的回调）里若弹窗仍在文档中（isConnected）
-      // 再聚焦一次，防止刚 append/样式切换时浏览器丢失焦点。rAF 回调无参数、无返回值；若弹窗已关（isConnected=false）则跳过。
-      document.addEventListener("keydown", onKeydown, true);
-      ok.focus();
-      requestAnimationFrame(function () { if (dialog.isConnected) ok.focus(); });
-    }
-    // 展示一条公告：参数 a 是需要展示的公告对象/静态回退（含 enabled/id/text/links/pages 等）；无返回值。
-    // 两件事互相独立：① 满足条件且本页尚未处理过时，尝试打开一次弹窗（已 ack 或 /owner/ 下不弹）；
-    // ② 若公告栏没被关闭过，就创建并插入顶部公告栏。副作用：可能创建 DOM/锁滚动/注册监听，读写 localStorage，无显式返回。
-    function show(a) {
-    // 早退条件：对象不存在、enabled 严格等于 false、或正文 text 为空 → 弹窗与公告栏都不展示。
-    // 注意只有严格 false 才算禁用（缺 enabled 的自定义调用仍可展示）；text 需为 truthy（非空字符串）。
-    if (!a || a.enabled === false || !a.text) return;
-    // pages 仅特判 "home"：只有在根路径 "/" 或 "/index.html" 才继续；其它页面直接整体 return（弹窗和公告栏都跳过）。
-    // 其它 pages 值（如静态配置里的 "all"）当前不做限制。
-    if (a.pages === "home" && !(location.pathname === "/" || location.pathname === "/index.html")) return;
-    // 公告 id 统一转成字符串作为缓存键后缀；没填 id 的公告都叫 "default"，会共用同一套 ack/closed 记忆。
-    // 链接先把两种数据格式统一为数组，下面弹窗与公告栏都用这个 links。
-    var annId = String(a.id || "default");
-    var links = annLinks(a);
-    // 弹窗独立于公告条的 mm_ann_closed 判断；/owner/ 后台不弹。必须先点“确定”才写入 ack。
-    // 弹窗条件（按顺序）：
-    //   · annModalDone：本次页面只允许走一次弹窗判断，之后即便已读/无权或已经弹过也不再重复；
-    //   · 正则 /^\/owner(?:\/|$)/：路径以 /owner/ 开头（或正好是 /owner 后结束）时整个弹窗逻辑跳过，避免在站长管理后台被公告挡住；
-    //     它只匹配开头，因此 /owner-x 不算后台；仅禁止弹窗，下面公告栏在 /owner/ 仍会照常渲染（若用户没手动关闭）；
-    //   · 先查内存 annModalAckMemory[annId]（本次页面点的），再查 localStorage 的 mm_ann_modal_ack_<id> 是否严格等于 "1"。
-    // 只有都没确认过才 openAnnModal(a, links, annId)。ack 是弹窗自己的已读记录，绝不读下面公告栏的 mm_ann_closed_<id>；
-    // 因此只关顶栏公告不会让弹窗被当成已读，仍会弹；反过来点确定也不会让公告栏消失，用户要单独关闭公告栏。
-    // 存储读取失败的 catch 只是让本次尝试继续弹（无法判断是否已读就不冒险漏公告）；写 ack 在 openAnnModal 的 close() 里。
-    if (!annModalDone && !/^\/owner(?:\/|$)/.test(location.pathname)) {
-      annModalDone = true;
-      var modalAcked = !!annModalAckMemory[annId];
-      if (!modalAcked) { try { modalAcked = localStorage.getItem("mm_ann_modal_ack_" + annId) === "1"; } catch (e) {} }
-      if (!modalAcked) openAnnModal(a, links, annId);
-    }
-    // 公告栏自己的关闭记忆键：读 mm_ann_closed_<id> 严格等于 "1" 就 return，不渲染公告栏（此时弹窗判断已在上面独立做过）。
-    // 读取失败（隐私模式等）按未关闭处理；关闭按钮里写 key 的 try/catch 同样只是忽略失败。
-    var key = "mm_ann_closed_" + annId;
-    try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
-    // 公告栏用 <div role="region" aria-label="站点公告"> 标识为可定位区域。正文一律用 textContent 写入：
-    // 远程公告是可被站长编辑的纯文本数据，不应被当作 HTML 执行；换行与间距由 CSS 处理，不在这里拼 innerHTML。
-    // 有 links 时：先放纯文本正文，然后对每条链接插入分隔符（第一条是空格，之后是 " · "）和一个新窗口的 <a>；
-    // 回调参数 l 为 {url,text}、i 为下标，无返回值；链接文案为空时兜底“查看详情”；target=_blank + rel=noopener 防 opener 反向访问。
-    // 无 links 时只写正文文本，不创建任何 <a>。
-    var bar = el("div", { class: "mm-announcement", role: "region", "aria-label": "站点公告" });
-    var txt = el("span", { class: "mm-announcement-text" });
-    if (links.length) {
-      txt.textContent = a.text;
-      links.forEach(function (l, i) {
-        txt.appendChild(document.createTextNode(i === 0 ? " " : " · "));
-        var link = el("a", { href: l.url, text: l.text || "查看详情" });
-        link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); txt.appendChild(link);
-      });
-    } else txt.textContent = a.text;
-    // viewport（.mm-announcement-viewport）是 overflow:hidden 的裁剪视口；track（.mm-announcement-track）是可能被 CSS 平移动画的轨道。
-    // 先把正文 txt 放进 track、再把 track 放进 viewport；短公告由样式居中显示，长公告是否克隆滚动稍后在 rAF 里测量决定。
-    var viewport = el("div", { class: "mm-announcement-viewport" });
-    var track = el("div", { class: "mm-announcement-track" });
-    track.appendChild(txt); viewport.appendChild(track);
-    // 公告栏自己的控件：单色内联 SVG（不再用彩色 emoji），和文字同条、无独立底板。
-    // 暂停/继续图标；aria-label / aria-pressed / title 在点击时同步切换。
-    // ICON_PAUSE/ICON_PLAY/ICON_CLOSE 是写死的单色内联 SVG 字符串（非用户输入），只赋给按钮的 innerHTML；
-    // 图标本身 aria-hidden，按钮用 aria-label/title 提供可读名称与提示。pause 按钮初始 hidden，只有确实需要滚动时才显示。
-    var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>';
-    var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>';
-    var ICON_CLOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
-    var pause = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-pause", "aria-label": "暂停公告滚动", "aria-pressed": "false", title: "暂停公告滚动", html: ICON_PAUSE });
-    pause.hidden = true;
-    // 暂停/继续按钮的 click 回调：无参数、无返回值；每次切换 bar 的 is-paused 类（CSS 让轨道 animation-play-state:paused），
-    // 返回的 paused 表示切换后的状态：同步 aria-pressed（true 表示当前已暂停）、aria-label/title 改为下一步动作（暂停↔继续），
-    // 并把图标换成 ICON_PLAY（已暂停，再点继续）或 ICON_PAUSE（播放中，再点暂停）。不写 localStorage，刷新后不保留手动暂停态；
-    // 这个手动状态独立于 CSS 的桌面 hover 暂停与减弱动效策略。
-    pause.addEventListener("click", function () {
-      var paused = bar.classList.toggle("is-paused");
-      pause.setAttribute("aria-pressed", paused ? "true" : "false");
-      pause.setAttribute("aria-label", paused ? "继续公告滚动" : "暂停公告滚动");
-      pause.setAttribute("title", paused ? "继续公告滚动" : "暂停公告滚动");
-      pause.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
-    });
-    // 公告栏关闭按钮（变量名 close 与上面 openAnnModal 里的同名局部函数互不相关，作用域不同）：
-    // 它的 click 回调无参数、无返回值；把 bar.hidden 设 true（样式 .mm-announcement[hidden] 强制隐藏）并尝试写
-    // localStorage["mm_ann_closed_" + annId] = "1"，下次 show() 读到就跳过公告栏；try/catch 忽略存储失败。
-    // 它不写弹窗的 ack 键、不发请求、不删除 DOM（只 hidden）；它不关闭弹窗，反过来弹窗确定也不改这个 closed 键。
-    var close = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-close", "aria-label": "关闭公告", title: "关闭公告", html: ICON_CLOSE });
-    close.addEventListener("click", function () {
-      // 2026-12-26 过渡：公告栏先 200ms 淡出收起（mm-fade-out，--mm-t-fast=200ms），约 190ms 后设 hidden；
-      // 立即写 closed 记录并加 pointer-events:none，避免连点/重复触发。减少动效时 CSS 把过渡压到瞬时，
-      // 仍按同样时序收起，不会残留可见的透明条。
-      if (bar.classList && bar.classList.contains("mm-fade-out")) return;
-      try { localStorage.setItem(key, "1"); } catch (e) {}
-      if (bar.classList && window.MMTransition && !window.MMTransition.reduced()) {
-        bar.classList.add("mm-fade-out");
-        setTimeout(function () { bar.hidden = true; bar.classList.remove("mm-fade-out"); }, 190);
-      } else {
-        bar.hidden = true;
+      closeX.addEventListener("click", close);
+      backdrop.addEventListener("click", function (e) { if (e.target === backdrop) close(); });
+      // 「查看详情 / 收起」只切换摘要与全文，不关闭弹窗、不写 ack；展开后全文区可独立滚动。
+      if (detailBtn) {
+        detailBtn.addEventListener("click", function () {
+          expanded = !expanded;
+          renderMode();
+          // 收起时如果焦点在全文里的链接上，拉回切换按钮，避免焦点留在被 hidden 的区域里。
+          if (!expanded && !detailBtn.contains(document.activeElement)) { try { detailBtn.focus(); } catch (e) {} }
+        });
       }
-    });
-    var actions = el("div", { class: "mm-announcement-actions" });
-    actions.appendChild(pause); actions.appendChild(close);
-    bar.appendChild(el("span", { class: "mm-announcement-pill", text: "公告" })); bar.appendChild(viewport); bar.appendChild(actions);
-    // 放在 header 后面：无论静态配置还是 Firestore 异步返回，位置都在导航下方（不吸顶）
-    document.body.insertBefore(bar, header.nextSibling);
-    // 长公告自动横向滚动（短公告保持居中不滚）。减弱动效用户不滚动，保留可换行阅读。
-    // rAF（requestAnimationFrame，下一次重绘前执行的回调）安排自动滚动检测：无参数、无返回值。
-    // 必须等节点插入后量真实宽度，所以放在 insertBefore 之后；先确认 bar.isConnected（页面没被关闭/移除），再检查减弱动效偏好：
-    // window.matchMedia && ..."(prefers-reduced-motion: reduce)".matches 为真表示用户系统/浏览器要求减少动画，
-    // 这时直接 return：不克隆、不加 is-scrolling、不取消 pause.hidden，由 CSS 的减弱动效规则保留可换行静态阅读；无 matchMedia 的旧浏览器按正常动效走。
-    // 比较 txt.scrollWidth 与 viewport.clientWidth + 2：+2 是给亚像素取整留的容差，避免刚好塞满的短公告被误判溢出而多余滚动。
-    // 只有文本真的比视口宽才进入滚动分支：
-    //   · cloneNode(true) 深拷贝正文作为第二份，class mm-announcement-clone；设 aria-hidden 防读屏器把同一句念两遍；
-    //     把副本内所有 a/button 的 tabIndex 设为 -1，防止键盘 Tab 在重复内容上多停一遍（原正文仍可正常聚焦）。
-    //     副本里的 forEach 回调参数 n 是单个节点，无返回值，只写 n.tabIndex。把副本接到 track 后，CSS 从 0 平移到 -50% 就能首尾相接无缝循环。
-    //   · 给 bar 与 track 都加 is-scrolling：CSS 据此启用不换行/裁切/动画；pause.hidden=false 才显示暂停按钮。
-    //   · 时长 seconds = Math.max(10, txt.scrollWidth / 55)：按约 55px/秒的阅读速度随文本宽度线性增长，最低 10 秒，
-    //     防止短一点的公告滚太快看不清；结果四舍五入到 0.1 秒写入 CSS 自定义属性 --mm-ann-duration（CSS 动画读它，默认回退 18s）。
-    //   · 这只是一次性测量；窗口尺寸变化不会重新计算，直到下次页面加载（当前实现如此）。
-    //   · 悬停暂停由 site-system.css 的桌面媒体查询处理，本 JS 不监听 mouseenter/leave，也不应依赖 focus-within 来暂停（见文件头历史）。
-    requestAnimationFrame(function () {
-      if (!bar.isConnected) return;
-      var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (reduce) return;
-      if (txt.scrollWidth <= viewport.clientWidth + 2) return;
-      var clone = txt.cloneNode(true);
-      clone.classList.add("mm-announcement-clone");
-      clone.setAttribute("aria-hidden", "true");
-      Array.prototype.forEach.call(clone.querySelectorAll("a, button"), function (n) { n.tabIndex = -1; });
-      track.appendChild(clone);
-      bar.classList.add("is-scrolling");
-      track.classList.add("is-scrolling");
-      pause.hidden = false;
-      var seconds = Math.max(10, txt.scrollWidth / 55);
-      track.style.setProperty("--mm-ann-duration", seconds.toFixed(1) + "s");
-    });
+      document.addEventListener("keydown", onKeydown, true);
+      // 初始焦点放在「知道了」（最克制的关闭动作），不强迫访客点击链接或登录。
+      ok.focus();
+      requestAnimationFrame(function () { if (dialog.isConnected && !closing) { try { ok.focus(); } catch (e) {} } });
+    }
+
+    // 展示一条公告：参数 a 是公告对象/静态回退（含 enabled/id/text/links/pages/可选 level）；无返回值。
+    // 两件事互相独立但受「同屏最多一个打断层」约束：
+    //   ① 只有紧急公告才考虑自动弹窗：/owner/ 后台不弹；同 id 写过 ack 永不重复弹；距上次实际自动弹不足 7 天则本次压制
+    //      并把该新 id 也记 ack（冷却过后旧 id 不会补弹）；已有其它模态时跳过且不写任何记忆。
+    //   ② 公告条只看 mm_ann_closed_<id>：没关过就显示；点「查看详情」手动读全文不写 ack，也不隐藏公告条。
+    function show(a) {
+      // 早退：对象不存在、enabled 严格等于 false、或正文 text 为空 → 弹窗与公告栏都不展示。
+      if (!a || a.enabled === false || !a.text) return;
+      // pages 仅特判 "home"：只在根路径 "/" 或 "/index.html" 显示；其它值（如 "all"）不做限制。
+      if (a.pages === "home" && !(location.pathname === "/" || location.pathname === "/index.html")) return;
+      var annId = String(a.id || "default");
+      var links = annLinks(a);
+      var urgent = isUrgentAnnouncement(a, annId);
+      var isOwnerPage = /^\/owner(?:\/|$)/.test(location.pathname);
+
+      // ① 紧急公告自动弹窗：普通公告永远不进这个分支。
+      if (urgent && !annModalDone && !isOwnerPage) {
+        var acked = !!annModalAckMemory[annId];
+        if (!acked) { try { acked = localStorage.getItem("mm_ann_modal_ack_" + annId) === "1"; } catch (e) {} }
+        if (!acked) {
+          if (otherDialogOpen()) {
+            // 本次已有别的层：不叠层、不写 ack、不更新时间，下次正常访问还能弹；annModalDone 也不置位？本题一次 show 只调用一次，
+            // 保持简单：本次页面不再尝试，避免异步重入。
+            annModalDone = true;
+          } else {
+            annModalDone = true;
+            var now = Date.now();
+            var last = 0;
+            try { last = parseInt(localStorage.getItem(URGENT_LAST_KEY) || "0", 10) || 0; } catch (e) {}
+            // 冷却期从最近一次“实际自动弹出”的时间算起，7 天内新的紧急 ID 也只显示公告条、不弹窗；
+            // 同时给这个被压制的 ID 写 ack（标记已处理），避免冷却结束后它突然补弹打扰老朋友。
+            if (last > 0 && (now - last) < URGENT_COOLDOWN_MS) {
+              annModalAckMemory[annId] = true;
+              try { localStorage.setItem("mm_ann_modal_ack_" + annId, "1"); } catch (e) {}
+            } else {
+              try { localStorage.setItem(URGENT_LAST_KEY, String(now)); } catch (e) {}
+              openAnnModal(a, links, annId, { auto: true, detail: false });
+            }
+          }
+        } else {
+          annModalDone = true; // 已读：同 id 永不自动重复弹
+        }
+      }
+
+      // ② 公告条：按自己的 mm_ann_closed_<id> 记忆独立判断，与 ack / 冷却都无关。
+      var key = "mm_ann_closed_" + annId;
+      try { if (localStorage.getItem(key) === "1") return; } catch (e) {}
+      // 结构：[级别胶囊] [一行摘要：正文 + 外链] [查看详情] [暂停/继续（仅长文）] [关闭]；全部中文注释的新增控件见下。
+      var bar = el("div", { class: "mm-announcement" + (urgent ? " mm-announcement--urgent" : ""), role: "region", "aria-label": urgent ? "重要公告" : "站点公告" });
+      var txt = el("span", { class: "mm-announcement-text" });
+      // 公告条正文用 textContent 写纯文本（不把可编辑公告当 HTML）；链接单独创建并加 target=_blank + rel=noopener。
+      if (links.length) {
+        txt.textContent = a.text;
+        links.forEach(function (l, i) {
+          txt.appendChild(document.createTextNode(i === 0 ? " " : " · "));
+          var link = el("a", { href: l.url, text: l.text || "查看详情" });
+          link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); txt.appendChild(link);
+        });
+      } else txt.textContent = a.text;
+      var viewport = el("div", { class: "mm-announcement-viewport" });
+      var track = el("div", { class: "mm-announcement-track" });
+      track.appendChild(txt); viewport.appendChild(track);
+
+      // 图标是写死的单色内联 SVG（非用户输入），只赋给按钮的 innerHTML。
+      var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>';
+      var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>';
+      var ICON_CLOSE = ANN_ICON_CLOSE;
+      var pause = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-pause", "aria-label": "暂停公告滚动", "aria-pressed": "false", title: "暂停公告滚动", html: ICON_PAUSE });
+      pause.hidden = true;
+      // 暂停/继续：切换 is-paused（CSS 让轨道 animation-play-state:paused），同步 aria-pressed / aria-label / title 与图标；不写存储。
+      pause.addEventListener("click", function () {
+        var paused = bar.classList.toggle("is-paused");
+        pause.setAttribute("aria-pressed", paused ? "true" : "false");
+        pause.setAttribute("aria-label", paused ? "继续公告滚动" : "暂停公告滚动");
+        pause.setAttribute("title", paused ? "继续公告滚动" : "暂停公告滚动");
+        pause.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
+      });
+      // 关闭公告条：只写 mm_ann_closed_<id>，不碰弹窗 ack / 冷却；淡出约 190ms 后 hidden（减弱动效直接 hidden）。
+      var close = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-close", "aria-label": "关闭公告", title: "关闭公告", html: ICON_CLOSE });
+      close.addEventListener("click", function () {
+        if (bar.classList && bar.classList.contains("mm-fade-out")) return;
+        try { localStorage.setItem(key, "1"); } catch (e) {}
+        if (bar.classList && window.MMTransition && !window.MMTransition.reduced()) {
+          bar.classList.add("mm-fade-out");
+          setTimeout(function () { bar.hidden = true; bar.classList.remove("mm-fade-out"); }, 190);
+        } else {
+          bar.hidden = true;
+        }
+      });
+      // 「查看详情」：公告条上的显式入口，任何级别都能点；点开前若已有模态（例如正在看登录弹窗）则不叠层，直接忽略这次点击。
+      var detail = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-detail", "aria-label": "查看公告详情", title: "查看完整公告" });
+      detail.appendChild(el("span", { class: "mm-ann-detail-long", text: "查看详情" }));
+      detail.appendChild(el("span", { class: "mm-ann-detail-short", text: "详情" }));
+      detail.addEventListener("click", function () {
+        if (otherDialogOpen()) return;
+        openAnnModal(a, links, annId, { auto: false, detail: true, urgent: urgent });
+      });
+      var actions = el("div", { class: "mm-announcement-actions" });
+      actions.appendChild(detail); actions.appendChild(pause); actions.appendChild(close);
+      bar.appendChild(el("span", { class: "mm-announcement-pill", text: urgent ? "重要" : "公告" })); bar.appendChild(viewport); bar.appendChild(actions);
+      // 放在 header 后面：无论静态配置还是 Firestore 异步返回，都在导航下方（不吸顶）；不抢 Hero 的视觉重心。
+      document.body.insertBefore(bar, header.nextSibling);
+      // 长公告自动横向滚动（短公告保持居中不滚）。减弱动效用户不滚动：CSS 用单行省略号显示，可点「查看详情」读全文与链接。
+      // rAF 必须等节点插入后量真实宽度；只有文本真的比视口宽（+2px 亚像素容差）才克隆副本并启动动画。
+      requestAnimationFrame(function () {
+        if (!bar.isConnected) return;
+        var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (reduce) return;
+        if (txt.scrollWidth <= viewport.clientWidth + 2) return;
+        var clone = txt.cloneNode(true);
+        clone.classList.add("mm-announcement-clone");
+        clone.setAttribute("aria-hidden", "true");
+        var focusables = clone.querySelectorAll("a, button");
+        Array.prototype.forEach.call(focusables, function (n) { n.tabIndex = -1; });
+        track.appendChild(clone);
+        bar.classList.add("is-scrolling"); track.classList.add("is-scrolling");
+        pause.hidden = false;
+        var seconds = Math.max(10, txt.scrollWidth / 55);
+        track.style.setProperty("--mm-ann-duration", seconds.toFixed(1) + "s");
+      });
     }
     var fallback = window.SITE_ANNOUNCEMENT;
     // 公开的 Firebase Web API Key（与 firebase-config.js 相同，仅用于公开读 Firestore；不是密钥）
@@ -861,7 +921,11 @@
           id: f.id && f.id.stringValue,
           text: f.text && f.text.stringValue,
           links: fieldLinks(f),
-          pages: f.pages && f.pages.stringValue
+          pages: f.pages && f.pages.stringValue,
+
+          // 只读兼容：若数据里已有 level:"urgent" 也按紧急处理；站长中心保存时只写 id 前缀，从不写 level（规则白名单不允许）。
+
+          level: f.level && f.level.stringValue
         };
         show(a);
       })

@@ -805,6 +805,39 @@
     if (!link) return true;
     return /^(https?:\/\/\S+|\/\S*)$/.test(link);
   }
+  // ===== 2026-12-26 公告分级辅助（普通 / 紧急）=====
+  // 为什么用 ID 前缀而不是新增 level 字段：线上 firestore.rules 的 annOk 严格限制字段白名单（keys().hasOnly(...)），
+  // 本轮不改规则、不写线上测试数据；所以把级别编码到规则本来就允许的 id 里：紧急公告 id 以 "urgent-" 开头。
+  // 旧数据没有前缀一律按普通公告；若数据里已经有 level:"urgent"（只读兼容）也视为紧急。保存时绝不写 level。
+  var URGENT_ID_PREFIX = "urgent-";
+  /**
+   * 判断一份公告数据是否紧急（只读判断，不修改数据）。
+   * @param {object} a 公告对象
+   * @returns {boolean} level === "urgent" 或 id 以 urgent- 开头（不区分大小写）时为 true。
+   */
+  function annIsUrgentData(a) {
+    a = a || {};
+    return a.level === "urgent" || /^urgent-/i.test(String(a.id || ""));
+  }
+  /**
+   * 去掉公告 ID 的紧急前缀，得到「基础 ID」。用于切换普通/紧急时保留同一段随机 ID。
+   * @param {string} id 原 ID
+   * @returns {string} 不含开头 urgent- 的 ID（trim 后返回）。
+   */
+  function annBaseId(id) {
+    return String(id || "").replace(/^urgent-/i, "").trim();
+  }
+  /**
+   * 按级别给基础 ID 加上或去掉紧急前缀。基础 ID 为空时返回空串（让保存校验去报错）。
+   * @param {string} base 基础 ID（不含前缀）
+   * @param {boolean} urgent 是否紧急
+   * @returns {string} 最终写入 #aId 的 ID；紧急时是 "urgent-" + base。
+   */
+  function annIdWithLevel(base, urgent) {
+    base = String(base || "").trim();
+    if (!base) return "";
+    return urgent ? (URGENT_ID_PREFIX + base) : base;
+  }
   // 读取兼容：优先 links 数组；旧文档没有 links 时用 link/linkText 当作一条。
   /**
    * 把公告文档或默认配置归一化成统一的链接数组。
@@ -892,24 +925,29 @@
     var box = $("annPreview"), hint = $("annPreviewHint");
     var text = $("aText").value.trim();
     var enabled = $("aEnabled").checked, pages = $("aPages").value;
+    // 2026-12-26：预览按所选级别显示不同徽标与说明；普通只出公告条，紧急才自动弹窗（且有 7 天冷却）。
+    var urgent = $("aLevel").value === "urgent";
+    var levelHint = urgent
+      ? "当前为「紧急公告」：首次访问自动弹出一次（标题 + 最多 3 行摘要 + 查看详情 / 知道了），点右上角 ×、按 Esc、点遮罩或「知道了」都能关闭，全文在弹窗内可滚动。同一访客同一条只自动弹一次，且 7 天内最多被打扰一次；换新 ID 主要让公告条重新出现，冷却期内不会重复弹。"
+      : "当前为「普通公告」：只在导航下方显示一行轻量公告条，访客点「查看详情」才看全文，绝不自动弹窗。";
     box.innerHTML = "";
     // 与前台一致：enabled 为假或文字为空时都不展示；预览用灰底占位提示说明原因。
     if (!enabled || !text) {
       box.className = "owner-ann-preview owner-ann-preview--off";
-      box.textContent = "公告已关闭或没有文字，前台不会显示公告栏。";
-      hint.textContent = "";
+      box.textContent = "公告已关闭或没有文字，前台不会显示公告栏（当前级别：" + (urgent ? "紧急" : "普通") + "）。";
+      hint.textContent = levelHint;
       return;
     }
     box.className = "owner-ann-preview";
     // 有效状态：用 DOM API 创建胶囊与文字节点（textContent，不拼 HTML）；链接逐条追加，第一条前用空格、之后用中点分隔。
-    var pill = document.createElement("span"); pill.className = "owner-ann-preview-pill"; pill.textContent = "公告"; box.appendChild(pill);
+    var pill = document.createElement("span"); pill.className = "owner-ann-preview-pill" + (urgent ? " owner-ann-preview-pill--urgent" : ""); pill.textContent = urgent ? "重要" : "公告"; box.appendChild(pill);
     var t = document.createElement("span"); t.textContent = text; box.appendChild(t);
     var links = readAnnLinkRows().filter(function (l) { return l.url && annLinkOk(l.url); });
     links.forEach(function (l, i) {
       box.appendChild(document.createTextNode(i === 0 ? " " : " · "));
       var a = document.createElement("a"); a.href = l.url; a.textContent = l.text || "查看详情"; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a);
     });
-    hint.textContent = "保存后刷新页面生效；字体等细节以线上真实页面为准。" + (pages === "home" ? "（仅首页显示）" : "（全站显示）");
+    hint.textContent = "保存后刷新页面生效；" + (pages === "home" ? "仅首页显示。" : "全站显示。") + levelHint + "（字体等细节以线上真实页面为准）";
   }
   /**
    * 用一份公告数据填充公告表单（作为编辑初始值，不写库）。
@@ -928,7 +966,11 @@
     else links.forEach(function (l) { createAnnLinkRow(l, false); });
     // 默认开启（只有显式 enabled === false 才关）；没有文字时复选框不勾选，与前台「无文字不显示」一致。
     $("aPages").value = a.pages === "home" ? "home" : "all"; $("aEnabled").checked = a.enabled !== false && !!a.text;
-    $("aId").value = a.id || ("ann-" + Date.now().toString(36));
+    // 2026-12-26：由 id 的 urgent- 前缀（或只读兼容的 level:"urgent"）恢复级别选择；ID 显示时规范化成带/不带前缀的形式。
+    var savedId = a.id || ("ann-" + Date.now().toString(36));
+    var urgent = annIsUrgentData(a);
+    $("aLevel").value = urgent ? "urgent" : "normal";
+    $("aId").value = annIdWithLevel(annBaseId(savedId), urgent) || savedId;
     updateAnnTextCount();
     state.annDirty = false; annPreview();
   }
@@ -953,17 +995,21 @@
     });
   }
   /**
-   * 校验并保存公告到 Firestore 的 site_announcement/current（字段：enabled、id、text、pages、links、updatedAt）。
+   * 校验并保存公告到 Firestore 的 site_announcement/current（字段：enabled、id、text、pages、links、updatedAt；绝不写 level）。
    * @returns {void}；副作用：校验失败在 #annMsg 写中文错误（链接出错时聚焦对应网址框）；保存期间禁用 #saveAnnBtn；成功更新 state.annSaved 并清除 annDirty。
-   * 规则：ID 不能为空、最长 80、不能以空格开头；每行链接必须过 annLinkOk，空网址行直接忽略；链接行号按所有行（含空行）计数；
+   * 规则：ID 不能为空、最长 80（紧急公告的 urgent- 前缀也计入）、不能以空格开头；普通/紧急级别通过 id 前缀体现，数据里不新增字段（现有 Firestore 规则白名单严格）；
+   *   每行链接必须过 annLinkOk，空网址行直接忽略；链接行号按所有行（含空行）计数；
    *   保存时同时把第一条镜像到旧字段 link/linkText 兼容旧缓存与旧外壳；没有链接不写旧字段；updatedAt 用服务器时间戳。
    * 真正的写权限由 firestore.rules 的 isOwner() 判断，失败时显示 friendlyError 的中文提示。
    */
   function saveAnnouncement() {
     var text = $("aText").value.trim();
-    var id = $("aId").value.trim();
-    // 公告 ID：非空白开头、总长 1–80；它决定访客本地记忆键（换 ID 才会重新弹公告），格式错会让关闭记忆失效。
-    if (!/^[^\s].{0,79}$/.test(id)) { msg($("annMsg"), "公告 ID 不能为空，最长 80 个字符，且不能以空格开头。", "owner-msg--error"); return; }
+    // 2026-12-26：级别来自下拉框；最终 ID = 基础 ID +（紧急时）"urgent-" 前缀。先规范化只读输入，让站长看到真正保存的 ID。
+    var urgent = $("aLevel").value === "urgent";
+    var id = annIdWithLevel(annBaseId($("aId").value), urgent);
+    $("aId").value = id;
+    // 公告 ID：非空白开头、总长 1–80（含紧急前缀）；它决定访客本地记忆键与前台是否自动弹窗，格式错会让记忆/分级失效。
+    if (!/^[^\s].{0,79}$/.test(id)) { msg($("annMsg"), "公告 ID 不能为空，最长 80 个字符（紧急公告的 urgent- 前缀也计入），且不能以空格开头。", "owner-msg--error"); return; }
     var rows = readAnnLinkRows(), links = [];
     // 逐行收集有效链接：空网址行直接跳过（不保存）；有网址则校验格式，错误提示里的行号 i+1 是按页面上所有行算的。
     for (var i = 0; i < rows.length; i++) {
@@ -981,7 +1027,7 @@
     var btn = $("saveAnnBtn"); btn.disabled = true; msg($("annMsg"), "保存中…");
     db.collection("site_announcement").doc("current").set(data).then(function () {
       btn.disabled = false; state.annDirty = false; state.annSaved = data;
-      msg($("annMsg"), "公告已保存。刷新首页/博客页面即可看到新的公告。", "owner-msg--ok");
+      msg($("annMsg"), "公告已保存为" + (urgent ? "紧急公告" : "普通公告") + "。刷新首页/博客页面即可看到新的公告。", "owner-msg--ok");
     }).catch(function (e) {
       btn.disabled = false;
       console.warn("[owner] announcement save failed:", (e && (e.code || e.message)) || "unknown");
@@ -1149,6 +1195,16 @@
     $("annForm").addEventListener("input", function () {
       state.annDirty = true; updateAnnTextCount(); annPreview();
     });
+    // 「公告级别」切换：自动给只读 #aId 加/去 urgent- 前缀（保留原基础 ID），标脏并刷新预览与提示；保存后才生效。
+    $("aLevel").addEventListener("change", function () {
+      var urgent = this.value === "urgent";
+      var normalized = annIdWithLevel(annBaseId($("aId").value), urgent);
+      if (normalized) $("aId").value = normalized;
+      state.annDirty = true; annPreview();
+      msg($("annMsg"), urgent
+        ? "已切换为紧急公告：ID 已加 urgent- 前缀。保存后首次访问会弹出一次；同一访客 7 天内最多被打扰一次。"
+        : "已切换为普通公告：ID 已去掉 urgent- 前缀。保存后只显示公告条，不会自动弹窗。", "owner-msg--ok");
+    });
     // 「＋ 添加链接」：追加一个新的空链接行并聚焦其网址框，标脏并刷新预览。
     $("addAnnLinkBtn").addEventListener("click", function () {
       state.annDirty = true; createAnnLinkRow(null, true); annPreview();
@@ -1171,10 +1227,15 @@
       }
       state.annDirty = true; annPreview();
     });
-    // 「换新 ID」：生成 ann-<时间36进制>-<4位随机>，只改只读输入 #aId 并置 annDirty（保存后才生效）；提示保存后访客会重新看到公告。
+    // 「换新 ID」：生成 ann-<时间36进制>-<4位随机>，按当前级别保留/添加 urgent- 前缀，只改只读输入 #aId 并置 annDirty（保存后才生效）。
+    // 2026-12-26：文案明确「主要让公告条重新出现」；紧急弹窗仍受同访客 7 天冷却与已读记忆约束，不会反复弹。
     $("newAnnIdBtn").addEventListener("click", function () {
-      $("aId").value = "ann-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
-      state.annDirty = true; msg($("annMsg"), "已生成新 ID；保存后，之前关闭过公告的访客会重新看到。", "owner-msg--ok");
+      var urgent = $("aLevel").value === "urgent";
+      $("aId").value = annIdWithLevel("ann-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6), urgent);
+      state.annDirty = true; annPreview();
+      msg($("annMsg"), "已生成新 ID；保存后公告条会重新显示。" + (urgent
+        ? "紧急弹窗仍受每位访客 7 天冷却与已读记忆限制，不会反复打扰老朋友。"
+        : "普通公告只显示公告条，不会自动弹窗。"), "owner-msg--ok");
     });
     // 保存公告按钮与表单 submit 共用 saveAnnouncement（按钮 type=button 不会触发 submit，所以两处都要绑）。
     $("saveAnnBtn").addEventListener("click", saveAnnouncement);

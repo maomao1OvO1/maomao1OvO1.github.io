@@ -49,3 +49,11 @@
 - 真实站长回归（2026-12-25，本地 `/owner/` + 生产 Firestore/新规则）：旧单链接公告加载为一行；396 字文字、>500 字符合法 URL、>40 字链接文字保存成功；4 条 links 保存且 `link/linkText` 镜像首条；空行忽略；无效 URL 中文报错且不写库；删除/添加行保留其他输入并正确聚焦；刷新后 3 条 links 仍在；非站长写 `permission-denied`；未登录 PATCH 403；测试后原公告字段逐字段恢复（见备份 `/storage/emulated/0/maomao-private/announcement-backup-20261225-014500.json`）。
 - 前台（本地 mock 长公告 + 4 链接）：`links` 4 条按顺序渲染、全部 `target=_blank rel=noopener`、无 label 显示“查看详情”、克隆链接 `tabIndex=-1`/`aria-hidden`；长文滚动时长约 132s（不再 28s 上限）；暂停/继续、焦点不暂停、外链返回继续滚动、`prefers-reduced-motion`、旧 link/linkText、静态 fallback、短公告均有回归记录。详情见 `重构验证/ann-multilink-test.out.json`、`ann-multilink-front-test.out.json`。
 - 未用 emulator；`links` 元素级校验属于前端职责（规则无法遍历 list），旧 `link` 的 URL 正则仍在线上规则中。
+
+
+## 2026-12-26 公告分级：未修改规则
+
+- **现行线上规则未动**：`annOk` 仍严格要求字段白名单 `keys().hasOnly(["enabled","id","text","link","linkText","links","pages","updatedAt"])`，`isOwner()`、未登录/普通用户权限、`id` 1–80、`pages in ["all","home"]`、`link` URL 正则等全部保持原样。本轮没有发布或回读任何 ruleset，也没有写入线上公告数据。
+- **为什么不用 `level` 字段**：本机没有可用的 Firebase/gcloud 发布凭据（无 CLI、无 configstore/gcloud 凭据或服务账号文件），而增加 `level` 字段必须改并发布规则，否则新规则下发前的写入会被 `annOk` 白名单拒绝、旧规则也不允许 level；不应为了界面体验放宽或绕过规则。因此级别只编码在规则本就允许的 `id` 字符串里：**id 以 `urgent-` 开头 = 紧急公告**，其余（含所有旧数据）一律普通公告。站长中心保存前把所选级别规范化为 `urgent-` 前缀，写入对象只含上述白名单字段，**绝不写 `level`**；`urgent-` 前缀计入 `id` 的 1–80 字符限制，由站长中心前端校验、线上规则照常强制。
+- **只读兼容**：前台（`site-shell.js`）与站长中心（`owner/owner.js`）判断紧急时兼容读取已有的 `level === "urgent"`（例如站长日后在 Firebase 控制台手动添加），但读取 Firestore REST 时只映射现有字段并可选读 `level.stringValue`，不写回、不依赖它。
+- **测试方式与边界**：公告分级、冷却、独立记忆、站长中心编辑保存均用本地真实 Chrome + 本地 mock Firestore REST / mock Firebase SDK 验证，不接触生产凭据；未对线上规则/公告做真实写入测试，因此不存在需要恢复的线上测试字段。真实站长登录保存回归建议本人在已发布规则下用原字段验证（`id` 带 `urgent-` 前缀仍在原规则范围内，无需改规则）。

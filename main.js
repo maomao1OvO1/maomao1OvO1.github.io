@@ -16,17 +16,18 @@
 /* ----------------------------------------------------------------------------
    【当前实际加载与分工】首页 index.html 在文末以 <script defer src="./main.js?v=19"></script> 加载，
    defer 让浏览器先解析完 HTML，再在执行前按文档顺序运行；其他页面是否引用要以各自页面为准。
-   本文件不实现登录门、AI 余额查询或公告回退：登录门在 login.js，AI 余额的 checkBalance()/
+本文件不实现登录弹窗、AI 余额查询或公告回退：登录弹窗在 login.js，AI 余额的 checkBalance()/
    clearTokensState() 在 tokens.js（由 js/home/04-lazy-load-weather-tokens.js 在 window load 后异步引入），
-   公告回退/弹窗都在 site-shell.js。这里只在加载动画结束时可选地调用 window.showLoginGate()。
+公告回退/弹窗都在 site-shell.js。这里只在加载动画结束时可选地调用 window.showBrowseEntry()，
+让新访客默认直接浏览并看到顶栏「登录」入口（2026-12-26 起不再自动弹全屏登录门）。
    【依赖的 DOM / 接口】#theme-toggle（主题按钮）、#avatar 与 #easter-egg（头像彩蛋）、
    #last-time（访问时间）、#quote（随机语录）、#nickname/#nicknameShow（玩家昵称）、
    #loader 与 .progress-bar（旧版全屏加载层，可不存在）。浏览器接口：localStorage、navigator.serviceWorker。
    【主要流程】恢复主题并接管切换 → 头像连点彩蛋 → 生成装饰粒子 → 写最后访问时间 → 渲染随机语录 →
-   恢复/保存玩家昵称 → hideLoader() 控制加载动画并按需唤起登录门 → 注册 /sw.js 离线缓存。
+恢复/保存玩家昵称 → hideLoader() 控制加载动画并显示公开浏览入口 → 注册 /sw.js 离线缓存。
    【修改注意点】改完要同步递增引用页的 ?v= 与 sw.js 的 CACHE_NAME，不要只改其中一处；
-   当前注册地址是 /sw.js?v=114，对应 sw.js 的 CACHE_NAME "maomao-v114"，且 sw.js 的 CORE_ASSETS
-   也写了 /main.js?v=19（本轮只补注释，不改数值、不增删缓存条目）。涉及本文件时通常要同步
+   当前注册地址是 /sw.js?v=121，对应 sw.js 的 CACHE_NAME "maomao-v121"，且 sw.js 的 CORE_ASSETS
+   也写了 /main.js?v=26。涉及本文件时通常要同步
    index.html 的 main.js?v= 与 sw.js 里的清单条目/缓存代次；注意注释不要声称本文件负责了别的模块。
    QUOTES 里的英文原文与出处供维护核对，页面只显示中文与作者；新增语录要查证并同步维护文档。
    往页面写昵称等用户可控文本要继续用 textContent，不能为了省事改成 innerHTML。
@@ -363,19 +364,20 @@ if(playerName){
 //   - 对页面内所有 <img>/<link css>/<script src> 监听 load/error，
 //     任何资源完成即加一；6 秒兜底强制完成，防资源卡死。
 // 补充：参数无，显式返回值无（undefined）。副作用：读写 #loader、.progress-bar、body 的 class/style，
-// 注册资源事件与 window load，启动/清理定时器，淡出后可能调用 window.showLoginGate()。
+// 注册资源事件与 window load，启动/清理定时器，淡出后调用 window.showBrowseEntry() 显示公开浏览入口。
 // 两种入口：① 新版首页没有 #loader → 直接移除 loading、加 page-show，并调用已有的登录门函数后返回；
 //           ② 旧页有 #loader 但找不到 .progress-bar → 直接 return，既不隐藏加载层也不调用登录门。
 // 进度规则按当前实现：真实资源完成比例与“已过去时间 / MIN_SHOW_MS”都到 100% 才会 finish()；
 // 原注释中个别“2 秒/6 秒”是历史值，下面新增说明以当前代码常量和超时为准（本次只加注释，不改行为）。
 function hideLoader(){
     let loader = document.getElementById("loader");
-    // 2026-12-23 重构：新版首页不再放全屏 loader，直接显示内容并进入登录门
+    // 2026-12-23 重构：新版首页不再放全屏 loader，直接显示内容；2026-12-26 起不再自动弹登录门，
+    // 改为在顶栏显示「登录」入口（showBrowseEntry），新访客直接看到完整首页。
     // 这条新路径不统计资源、不启动定时器，也没有后面的 300ms 淡出延迟。
     if(!loader){
         document.body.classList.remove("loading");
         document.body.classList.add("page-show");
-        if(window.showLoginGate) window.showLoginGate();
+        if(window.showBrowseEntry) window.showBrowseEntry();
         return;
     }
     let bar = document.querySelector(".progress-bar");
@@ -425,7 +427,7 @@ function hideLoader(){
     // 播放完成：进度条拉满、淡出加载层、进入主界面，并触发登录门逻辑
     // 嵌套函数 finish：无参数，返回 undefined；finished 是幂等标志，重复的资源回调/定时器不会再启动第二轮淡出。
     // 先把进度条拉满、把 loader 的 opacity 设 0；300ms 给 CSS 淡出留时间，到点才 display:none，
-    // 再把 body 从 loading 切到 page-show（显示主界面），并调用 window.showLoginGate（若 login.js 已定义）。
+// 再把 body 从 loading 切到 page-show（显示主界面），并调用 window.showBrowseEntry（若 login.js 已定义）。
     // 副作用为 DOM 样式/类名与一个定时器；不写存储、不发网络请求。
     function finish(){
         if(finished) return;
@@ -436,7 +438,7 @@ function hideLoader(){
             loader.style.display = "none";
             document.body.classList.remove("loading");
             document.body.classList.add("page-show");
-            if(window.showLoginGate) window.showLoginGate();
+            if(window.showBrowseEntry) window.showBrowseEntry();
         }, 300);
         // ↑ 上面的 setTimeout 回调无参数、无返回值，只负责“淡出结束后”隐藏加载层并进入主界面。
     }
@@ -520,7 +522,7 @@ if(document.readyState === "loading"){
 // register 返回 Promise，这里不保存它；先探测 navigator 是否有 serviceWorker，旧浏览器或非安全上下文就跳过。
 // 注意它只负责注册与触发浏览器更新检查；预缓存、清旧缓存和接管请求都在 sw.js 的 install/activate/fetch 里。
 if("serviceWorker" in navigator){
-navigator.serviceWorker.register("/sw.js?v=120", {updateViaCache:"none"})
+navigator.serviceWorker.register("/sw.js?v=121", {updateViaCache:"none"})
     // 失败回调：参数 error 是注册失败原因，无返回值；只打印到控制台，不弹窗、不阻塞页面其它功能。
     // 常见失败：HTTP 非 localhost 不是安全上下文、浏览器禁用 Service Worker 或脚本地址错误。
     .catch(function(error){

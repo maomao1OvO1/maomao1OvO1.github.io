@@ -66,7 +66,7 @@
 <!-- 旧样式继续负责登录门 / 账号菜单 / 留言等弹窗；新布局在 site-pages.css 覆盖 -->
 <link rel="stylesheet" href="style.css?v=43">
 <link rel="stylesheet" href="/responsive.css?v=3">
-<link rel="stylesheet" href="/site-system.css?v=22">
+<link rel="stylesheet" href="/site-system.css?v=23">
 <link rel="stylesheet" href="/site-pages.css?v=18">
 
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
@@ -503,18 +503,20 @@
   </div>
 </div>
 
-<!-- ===== 登录门（加载条结束后弹出） ===== -->
-<!-- 登录门/登录弹窗：页面加载完成后弹出的全屏遮罩登录框（逻辑在 login.js）。
-     它有两个步骤：gateStep1 是「登录 / 游客进入」选择页；gateStep2 是具体登录方式页面 -->
+<!-- ===== 登录弹窗（2026-12-26 起：默认不再自动弹出，只由「登录」按钮或需要登录的功能打开） ===== -->
+<!-- 登录弹窗：新访客直接浏览首页，顶栏右上角显示「登录」入口；点击后直接进入第 2 步选择 Google/GitHub/邮箱，不再用全屏登录门拦人。
+     它保留两个步骤：gateStep1 是「登录 / 游客进入」选择页（切换账号、返回时可见）；gateStep2 是具体登录方式页面。 -->
 
-<!-- 区块：登录门（#loginGate，由 login.js 控制，依赖 Firebase Auth）—— login.js 在加载条结束后显示遮罩：先选「登录」或「游客进入」，点登录进入第 2 步选 Google/GitHub/邮箱。所有按钮的 onclick 都指向 login.js 暴露的全局函数；#gateStep1/#gateStep2 的初始 style display 值是步骤切换的起点，不要改动。第 2 步的登录按钮还会被 08-turnstile-gate.js 在真人验证未通过前暂时锁定，验证脚本加载失败或超时则自动解锁（fail-open）。登录成功后的数据与显示由 login.js 写入账号区和 Firebase 会话。 -->
-<div id="loginGate">
+<!-- 区块：登录弹窗（#loginGate，由 login.js 控制，依赖 Firebase Auth）—— 只由用户点击登录入口、留言等需要登录的操作或切换账号时显示；可点右上角 ×、按 Esc 或点遮罩关闭，不登录也能继续浏览。所有按钮的 onclick 都指向 login.js 暴露的全局函数；#gateStep1/#gateStep2 的初始 style display 值是步骤切换的起点，不要改动。第 2 步的登录按钮还会被 08-turnstile-gate.js 在真人验证未通过前暂时锁定，验证脚本加载失败或超时则自动解锁（fail-open）。登录成功后的数据与显示由 login.js 写入账号区和 Firebase 会话。 -->
+<div id="loginGate" role="dialog" aria-modal="true" aria-label="登录或注册账号">
     <div class="gate-card">
+        <!-- 关闭按钮：登录从「强制城门」变成按需打开的弹窗后，右上角 × 是明确的取消出口（Esc / 点遮罩也能关）。 -->
+        <button type="button" class="mm-icon-btn gate-close" id="loginGateClose" aria-label="关闭登录" title="关闭登录" onclick="closeLoginDialog()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <!-- 第 1 步：登录入口选择页（默认 display:block 显示） -->
         <!-- 区块：登录门第 1 步（#gateStep1）—— 两个 button：gateLogin() 只切到 #gateStep2，不直接登录；gateGuest() 写 guestMode 标记、收起登录门、切换到游客账号显示并尝试匿名 Firebase 登录（失败不影响游客继续浏览），入口在 login.js。 -->
         <div id="gateStep1" style="display:block;">
-            <h2>🌐 毛毛的网站</h2>
-            <p>登录后进入，或直接以游客身份浏览</p>
+            <h2>🌐 欢迎来到毛毛的网站</h2>
+            <p>不登录也可以随意逛；登录后可以留言、使用站长工具等。</p>
             <!-- 走登录流程（切到 gateStep2） -->
             <button class="gate-main" onclick="gateLogin()">🔐 登录</button>
             <!-- 以游客身份直接进入（不登录） -->
@@ -524,6 +526,7 @@
         <!-- 区块：登录门第 2 步（#gateStep2）—— 三种登录方式：Google OAuth 按钮 loginProvider('google')、GitHub OAuth 按钮 loginProvider('github') 由 login.js 发起弹窗授权；邮箱路径用 #lgEmail/#lgPass 配合 #lgSubmit 的内联 onclick 调 emailLogin(邮箱, 密码, 是否注册)，是否注册由 #emailMode 的 data-mode 决定，toggleEmailMode() 在登录/注册间切换并显示 #lgPass2Wrap、#lgPass2、#lgPassHint（注册需两次密码一致且至少 6 位）。#emailVerifyHint 提醒需先点邮箱确认链接；gateBack() 回到第 1 步；各密码框右侧小眼睛调用 togglePassEye(输入框id, this) 在明文/密文间切换且不改密码值。这些初始隐藏/默认值请保持。 -->
         <div id="gateStep2" style="display:none;">
             <h3>选择登录方式</h3>
+            <p class="gate-note">登录只用于留言、保存账号资料和站长工具；不登录也可以继续逛。</p>
             <!-- Google OAuth 登录 -->
             <button class="lg-btn google" onclick="loginProvider('google')">谷歌 登录</button>
             <!-- GitHub OAuth 登录 -->
@@ -646,18 +649,18 @@
 
 <!-- 主页交互主逻辑（昵称、主题、彩蛋、加载兜底、登录门触发） -->
 <!-- 区块：首页交互主脚本（./main.js?v=19，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
-<script defer src="./main.js?v=25"></script>
+<script defer src="./main.js?v=26"></script>
 
 <!-- ===== Firebase Auth SDK ===== -->
 <!-- 防火墙后端认证依赖：firebase-app-compat(核心) + firebase-auth-compat(认证)；
      加上项目各自的 firebase-config.js 与登录逻辑 login.js（defer 延迟执行） -->
-<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=25（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=1（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=4（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
+<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=26（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=1（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=5（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="firebase-config.js?v=2"></script>
-<script src="login.js?v=25" defer></script>
+<script src="login.js?v=26" defer></script>
 <script src="/js/owner-welcome.js?v=1" defer></script>
-<script src="contact.js?v=4" defer></script>
+<script src="contact.js?v=5" defer></script>
 
 
 <!-- 区块：首页周边交互脚本组（按现有顺序）—— 07-td-update-button.js?v=1 同步执行，立即绑定 #tdUpdateBtn 并在点击时请求塔防版本 JSON；其后的 08-turnstile-gate.js?v=6 是 defer 的 Cloudflare Turnstile 真人验证（加载后把验证框插进登录门第 2 步，通过前锁住三个登录按钮，site key 缺失、官方脚本 4 秒超时或验证出错则自动解锁，保证不会挡住真人）。 -->
@@ -666,8 +669,8 @@
      自带 fail-open —— site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
 <script src="/js/home/08-turnstile-gate.js?v=6" defer></script>
 
-<!-- 区块：共享外壳脚本（/site-shell.js?v=20，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、已登录的 #accountBtn 收进顶栏，生成导航、移动抽屉、页脚，并动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->
-<script src="/site-shell.js?v=20" defer></script>
+<!-- 区块：共享外壳脚本（/site-shell.js?v=21，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、已登录的 #accountBtn 收进顶栏，生成导航、移动抽屉、页脚，并动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->
+<script src="/site-shell.js?v=21" defer></script>
 </body>
 
 </html>

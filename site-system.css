@@ -1217,9 +1217,13 @@ button.is-selected {
    再 translateX(-50%) 实现无缝循环；时长由 JS 写 --mm-ann-duration（默认 18s）。
    悬停仅在可悬停设备暂停；.is-paused 由暂停按钮切；.is-scrolling 控制是否滚动。
    减弱动效时 track 允许换行、取消 nowrap 与动画，把所有文字静态展示出来。 */
-.mm-announcement{display:flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:0 4px 0 16px;background:var(--mm-brand-soft);color:var(--mm-ink);font-size:13px;line-height:1.5;position:relative;border-bottom:1px solid var(--mm-line)}
+/* 2026-12-26 公告便签化：背景改成中性的 --mm-surface（不再整条高饱和紫底抢 Hero 视线），仍是一行 44px；
+   普通公告只在这里出现，完整正文/多链接点右侧「查看详情」在弹窗里读，不在首屏铺开。 */
+.mm-announcement{display:flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:0 4px 0 16px;background:var(--mm-surface);color:var(--mm-ink);font-size:13px;line-height:1.5;position:relative;border-bottom:1px solid var(--mm-line)}
 .mm-announcement[hidden]{display:none!important}
 .mm-announcement-pill{flex:none;padding:2px 9px;border-radius:var(--mm-radius-pill);background:var(--mm-brand);color:var(--mm-brand-contrast);font-size:11px;font-weight:700;line-height:1.5}
+/* 紧急公告的徽标：深红底白字（亮暗主题对比度均 > 6:1），与普通公告的品牌紫区分；仅作视觉标识，不改变权限。 */
+.mm-announcement--urgent .mm-announcement-pill,.mm-announcement-pill--urgent{background:#b3263d;color:#fff}
 .mm-announcement-viewport{flex:1;min-width:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
 .mm-announcement.is-scrolling .mm-announcement-viewport{justify-content:flex-start}
 .mm-announcement-track{display:inline-flex;align-items:center;white-space:nowrap}
@@ -1233,43 +1237,85 @@ button.is-selected {
 .mm-announcement-btn{box-sizing:border-box;flex:none;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;min-height:44px;margin:0;padding:0;border:0!important;border-radius:8px;background:transparent!important;box-shadow:none!important;color:var(--mm-ink);font:inherit;line-height:1;appearance:none;-webkit-appearance:none;cursor:pointer;opacity:.78;transition:background-color .15s ease,opacity .15s ease}
 .mm-announcement-btn svg{display:block;width:18px;height:18px;pointer-events:none}
 .mm-announcement-btn[hidden]{display:none!important}
+/* 公告条的「查看详情」按钮：与暂停/关闭同属条内轻按钮，但需要放文字；复用 .mm-announcement-btn 的透明底/焦点/44px 命中区，
+   再单独取消固定 44px 宽度并收紧字号。≤360px 显示短文案「详情」，aria-label 仍完整说明。 */
+.mm-announcement-btn.mm-announcement-detail{width:auto;min-width:44px;padding:0 8px;font-size:12.5px;font-weight:650;color:var(--mm-link,#6446AA);white-space:nowrap}
+.mm-ann-detail-long{display:inline}.mm-ann-detail-short{display:none}
+@media(max-width:360px){.mm-ann-detail-long{display:none}.mm-ann-detail-short{display:inline}}
 @media (hover:hover) and (pointer:fine){.mm-announcement-btn:hover{opacity:1;background:rgba(124,92,191,.14)!important}}
 .mm-announcement-btn:active{opacity:1;background:rgba(124,92,191,.22)!important}
 .mm-announcement-btn:focus-visible{outline:2px solid var(--mm-brand);outline-offset:-3px;opacity:1}
-@media(prefers-reduced-motion:reduce){.mm-announcement-track{white-space:normal}.mm-announcement.is-scrolling .mm-announcement-text{white-space:normal;padding-right:0}.mm-announcement-track.is-scrolling{animation:none}.mm-announcement-btn{transition:none}}
+/* 减弱动效：不滚动、不换行铺高；公告条固定单行省略号，完整文字/链接照样能点「查看详情」阅读。 */
+@media(prefers-reduced-motion:reduce){.mm-announcement-track{display:block;white-space:nowrap;max-width:100%;overflow:hidden}.mm-announcement-text{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mm-announcement.is-scrolling .mm-announcement-text{white-space:nowrap;padding-right:0}.mm-announcement-track.is-scrolling{animation:none}.mm-announcement-btn{transition:none}}
 @media(max-width:520px){.mm-announcement{padding-left:12px;gap:6px}}
 
-/* 区块：全站公告弹窗（.mm-ann-modal-*；DOM 由 site-shell.js 动态生成，非 HTML 静态标签）
-   遮罩 fixed inset:0、z-index:10050（高于抽屉1400/账号菜单9999/顶栏1200，低于站长欢迎层100000）；
-   四边 padding 用 max(16px, env(safe-area-inset-*)) 避开刘海/圆角。
-   弹窗用 --mm-surface-solid 不透明底 + --mm-ink 文字跟随亮暗主题；宽 min(680px,94vw)，
-   max-height 写两行：vh 回退 → min(86dvh,820px) 动态视口适配手机地址栏。
-   中间正文 flex:1 + min-height:0 才能在固定高度内滚动；overscroll-behavior:contain
-   防止滚到底继续带动背景页；-webkit-overflow-scrolling:touch 是旧 iOS 惯性滚动补丁。
-   文案用 white-space:pre-wrap 保留配置里的换行，overflow-wrap:anywhere + word-break:break-word
-   让长 URL 不撑爆。链接 min-height:44px；只提供“确定”按钮（.mm-btn），无右上角关闭 X。
-   ≤520px 收窄内边距并把确定按钮拉满宽；减弱动效下只关闭遮罩的 backdrop-filter。 */
-/* ===== 2026-12-25 全站公告弹窗：只能点“确定”关闭；按公告 ID 记忆 ===== */
+/* 区块：全站公告弹窗（.mm-ann-modal-*；DOM 由 site-shell.js 动态生成）
+   2026-12-26 便签化重做：普通公告不再自动弹窗；只有紧急公告（id 以 urgent- 开头）首次访问自动弹一次。
+   弹窗默认「摘要 3 行 + 查看详情 / 知道了」，展开后全文区域独立滚动并限高；右上角 ×、Esc、点遮罩、
+   「知道了」都可关闭。role=dialog/aria-modal/焦点陷阱/滚动锁/恢复焦点/亮暗主题/reduced-motion 均保留。 */
 .mm-ann-modal-backdrop{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:rgba(20,16,32,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .mm-ann-modal{box-sizing:border-box;width:min(680px,94vw);max-height:86vh;max-height:min(86dvh,820px);display:flex;flex-direction:column;overflow:hidden;background:var(--mm-surface-solid);color:var(--mm-ink);border:1px solid var(--mm-line);border-radius:var(--mm-radius-md);box-shadow:0 24px 80px rgba(20,16,32,.42);font-family:var(--mm-font)}
-.mm-ann-modal-head{display:flex;align-items:center;gap:10px;flex:none;padding:18px 20px 12px;border-bottom:1px solid var(--mm-line);background:var(--mm-surface-solid)}
+.mm-ann-modal-head{display:flex;align-items:center;gap:10px;flex:none;padding:16px 12px 12px 20px;border-bottom:1px solid var(--mm-line);background:var(--mm-surface-solid)}
 .mm-ann-modal-title{margin:0;font-size:18px;font-weight:750;line-height:1.35;color:var(--mm-ink)}
-.mm-ann-modal-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 20px;-webkit-overflow-scrolling:touch}
+.mm-ann-modal-close{margin-left:auto;flex:none}
+.mm-ann-modal-summary{padding:16px 20px 8px}
+.mm-ann-modal-text--clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;white-space:normal}
+.mm-ann-modal-body{flex:0 1 auto;min-height:0;max-height:min(46vh,380px);max-height:min(46dvh,380px);overflow:auto;overscroll-behavior:contain;padding:16px 20px;-webkit-overflow-scrolling:touch}
 .mm-ann-modal-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:15px;line-height:1.85;color:var(--mm-ink)}
 .mm-ann-modal-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--mm-line);font-size:14px;line-height:1.6}
 .mm-ann-modal-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 2px;color:var(--mm-link,#6446AA);font-weight:650;text-decoration:underline;overflow-wrap:anywhere}
 .mm-ann-modal-sep{color:var(--mm-muted);flex:none}
-.mm-ann-modal-foot{display:flex;flex:none;justify-content:flex-end;padding:12px 20px max(16px,env(safe-area-inset-bottom));border-top:1px solid var(--mm-line);background:var(--mm-surface-solid)}
-.mm-ann-modal-ok{min-width:112px;min-height:44px}
-.mm-ann-modal-ok:focus-visible{outline:2px solid var(--mm-brand);outline-offset:2px}
+.mm-ann-modal-foot{display:flex;flex:none;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding:12px 20px max(16px,env(safe-area-inset-bottom));border-top:1px solid var(--mm-line);background:var(--mm-surface-solid)}
+.mm-ann-modal-ok,.mm-ann-modal-detail-btn{min-width:112px;min-height:44px}
+.mm-ann-modal-ok:focus-visible,.mm-ann-modal-detail-btn:focus-visible,.mm-ann-modal-close:focus-visible{outline:2px solid var(--mm-brand);outline-offset:2px}
 @media(max-width:520px){
   .mm-ann-modal{width:94vw;max-height:88vh;max-height:min(88dvh,820px)}
-  .mm-ann-modal-head{padding:16px 16px 10px}
-  .mm-ann-modal-body{padding:14px 16px}
-  .mm-ann-modal-foot{padding:10px 16px max(14px,env(safe-area-inset-bottom))}
-  .mm-ann-modal-ok{width:100%}
+  .mm-ann-modal-head{padding:12px 8px 10px 16px}
+  .mm-ann-modal-summary{padding:14px 16px 6px}
+  .mm-ann-modal-body{padding:14px 16px;max-height:min(42vh,340px);max-height:min(42dvh,340px)}
+  .mm-ann-modal-foot{padding:10px 16px max(14px,env(safe-area-inset-bottom));gap:8px}
+  .mm-ann-modal-foot > .mm-btn{flex:1 1 130px;width:auto}
 }
 @media(prefers-reduced-motion:reduce){.mm-ann-modal-backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+/* 区块：滚动锁（登录弹窗 / 留言登录提示 / 公告弹窗共用）
+   页面实际滚动容器可能是 html；两边都加 mm-modal-open 才能锁住滚轮、触控与脚本滚动；关闭时移除。 */
+html.mm-modal-open, body.mm-modal-open { overflow:hidden !important; }
+/* 进页 mmPageIn 会给 body 临时加 transform；此时若紧急公告很快到达并打开 fixed 弹窗，
+   transform 会让 body 临时成为 fixed 子元素的包含块，导致弹窗定位/焦点滚动异常。
+   任何模态打开时（mm-modal-open）停止 body 的进页动画，让弹窗始终相对视口居中、不带动页面跳动。 */
+html.mm-modal-open body { animation: none !important; }
+/* 标记「本页进页动画已经结束/已被模态取消」：模态关闭后 body 不会再重新播一遍进页动画（否则会闪一下且短暂影响滚动/定位）。
+   该标记只在本次页面生命周期有效，整页刷新即重新开始。 */
+html.mm-enter-done:not(.mm-leaving) body { animation: none !important; }
+
+/* 区块：登录弹窗补充样式（#loginGate 原有玻璃卡片/亮暗主题沿用 style.css + site-pages.css）
+   2026-12-26：不再自动弹出；右上角 × 关闭；卡片顶部留出关闭按钮空间；步骤二加一句“为什么不登录也能逛”。 */
+#loginGate .gate-card{position:relative;padding-top:46px}
+#loginGate .gate-close{position:absolute;top:8px;right:8px;color:var(--mm-muted)}
+#loginGate .gate-close:hover{color:var(--mm-ink)}
+#loginGate .gate-note{margin:-8px 0 14px;font-size:13px;line-height:1.65;color:var(--mm-muted) !important}
+#loginGate .gate-main{min-height:48px}
+#accountBtn.mm-login-entry{background:var(--mm-surface-2)}
+/* 窄屏原本会把账号胶囊里的文字藏起来只留头像（≤760px 的 #accLabelWrap{display:none!important}）。
+   新访客的「登录」入口必须一眼能认出来，所以公开浏览状态下特例恢复文字；已登录/游客仍按原样式只在窄屏显示头像。 */
+.mm-header-actions #accountBtn.mm-login-entry #accLabelWrap{display:inline!important}
+
+/* 区块：需要登录时的轻量提示（.mm-prompt-*，由 login.js 动态创建）
+   z-index 10060 高于公告弹窗；半透明暗底 + 毛玻璃；卡片用 --mm-surface-solid 跟随亮暗；
+   最多 380px 宽、手机 94vw；两个按钮至少 44px、窄屏上下排；× / Esc / 点遮罩 / 先继续逛都可关闭，
+   标题说明原因与好处；不阻断继续浏览。 */
+.mm-prompt-backdrop{position:fixed;inset:0;z-index:10060;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:rgba(20,16,32,.56);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.mm-prompt{position:relative;box-sizing:border-box;width:min(380px,94vw);padding:24px 22px 20px;border:1px solid var(--mm-line);border-radius:var(--mm-radius-md);background:var(--mm-surface-solid);color:var(--mm-ink);box-shadow:0 24px 80px rgba(20,16,32,.42);font-family:var(--mm-font);text-align:center}
+.mm-prompt-close{position:absolute;top:6px;right:6px;color:var(--mm-muted)}
+.mm-prompt-icon{font-size:34px;line-height:1;margin-bottom:10px}
+.mm-prompt-title{margin:0 0 8px;font-size:18px;font-weight:750;line-height:1.45;color:var(--mm-ink)}
+.mm-prompt-text{margin:0 0 18px;font-size:14px;line-height:1.75;color:var(--mm-ink-2)}
+.mm-prompt-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.mm-prompt-actions .mm-btn{flex:1 1 130px;min-height:44px}
+@media(max-width:420px){.mm-prompt{padding:22px 18px 18px}.mm-prompt-actions{flex-direction:column}/* 窄屏改纵向后必须取消行方向的 flex:1 1 130px（那是宽度基准，纵向会变成 130px 高）；按钮统一 44px 高、整行宽。 */.mm-prompt-actions .mm-btn{flex:0 0 auto;width:100%}}
+/* 减弱动效：按需打开的登录弹窗与留言提示都不做背景模糊，避免大面积半透明效果；主题与排版不变。 */
+@media(prefers-reduced-motion:reduce){.mm-prompt-backdrop{-webkit-backdrop-filter:none;backdrop-filter:none}#loginGate{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}}
 
 /* 顶栏站长链接（.mm-owner-link）：叠加 .mm-icon-btn 时把 44px 方形宽度改成自适应文本胶囊；
    ≤700px 隐藏，把顶栏空间让给导航与账号按钮（入口在抽屉/页面内仍有）。 */
@@ -1352,10 +1398,10 @@ html.mm-vt-preleave:not(.mm-leaving) body { opacity: .9 !important; transform: t
   html.mm-leaving body, html.mm-vt-preleave body, .mm-swap-out, .mm-swap-prep { transform: none !important; }
 }
 
-/* 区块：公告弹窗出现/消失的淡入淡出（2026-12-26 追加；DOM 由 site-shell.js 动态生成）
+/* 区块：公告弹窗出现/消失的淡入淡出（2026-12-26；DOM 由 site-shell.js 动态生成）
  * 打开：整个遮罩+弹窗用公共 mmFadeIn 0.24s 淡入（animation-fill-mode both 保证播完保持 opacity:1）。
- * 关闭：只能在“确定”click 里触发；site-shell.js 先同步完成 ack/解锁滚动/恢复焦点，再加 .mm-ann-leaving，
- *   遮罩 180ms 淡出且立即 pointer-events:none，190ms 后移除节点；无法点击遮罩/Esc 关闭的规则保持不变。 */
+ * 关闭：× / Esc / 点遮罩 / 「知道了」都能触发；site-shell.js 先同步完成 ack（仅自动弹窗）/解锁滚动/恢复焦点，
+ *   再加 .mm-ann-leaving，遮罩 200ms 淡出且立即 pointer-events:none，200ms 后移除节点；减弱动效下直接移除过渡。 */
 /* !important：旧 style.css 的 body.page-show > *:not(#loader):not(#weather-box)（两个 #id，特异性很高）
    会把动态插入的公告遮罩强行改成 0.8s 的 pageShow 动画；这里要压过它，保证公告弹窗按统一的 240ms 淡入。 */
 .mm-ann-modal-backdrop { animation: mmFadeIn var(--mm-t) var(--mm-t-ease-out) both !important; }

@@ -34,7 +34,7 @@ const SHOW_DRAFTS = process.argv.includes("--drafts");
 // 新增迁移时把 slug 加进来，并把原 Markdown 从 blog/posts/ 移除（旧 URL 会 302 到动态文章页）。
 const MIGRATED = new Set(["hello-blog"]);
 // 资源版本集中维护：改脚本/CSS 后在这里一起 bump，避免模板和页面版本不一致。
-const V = { siteSystem: "22", sitePages: "18", siteShell: "20", blogCss: "4", blogJs: "4", dynamicJs: "4", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
+const V = { siteSystem: "23", sitePages: "18", siteShell: "21", blogCss: "4", blogJs: "4", dynamicJs: "4", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
 /**

@@ -18,7 +18,8 @@
  *     页面加载时若已登录，会尝试按顺序补发本地队列。
  *   - 安全提醒：蜜罐、长度截断、5 分钟限频、队列都只是浏览器端防误触/降低垃圾量的辅助，用户可以绕过；
  *     真正的身份校验和限流必须由后台完成。别在留言里收集密码、API Key 等敏感信息，localStorage 明文可见。
- *   - 修改注意：不要改动后台接口约定（/api/feedback/send、Bearer Token、{name,text}）；不要 bump ?v= 或缓存版本。
+ *   - 修改注意：不要改动后台接口约定（/api/feedback/send、Bearer Token、{name,text}）；改本脚本后按仓库惯例同步 bump 引用页的 contact.js?v= 与 sw.js 缓存。
+ *   - 2026-12-26：未登录点「联系我」不再 alert，改用 login.js 提供的 MMLoginPrompt 轻提示（去登录 / 先继续逛）；登录成功后自动继续打开留言箱；已登录/游客逻辑与后台接口不变。
  */
 (function () {
     // IIFE（立即执行函数）：包住私有辅助函数和队列变量，只把三个按钮回调暴露到全局。
@@ -43,14 +44,33 @@
 
     /* ── 打开/关闭弹窗 ── */
     // 打开留言弹窗。参数、返回值：无。
-    // 副作用：未登录 alert 提示；已登录时把 #contactBox 的 display 改为 flex 以显示。
+    // 副作用：已登录时把 #contactBox 的 display 改为 flex 以显示；未登录时不再用 alert 训人，
+    // 而是弹出礼貌的轻量提示（说明好处 + 「去登录」/「先继续逛」出口），不阻断继续浏览。
     // 这里查 firebase.auth().currentUser 只是界面层门槛，不能替代后台对 Token 的验证。
     function openContact() {
         var box = document.getElementById("contactBox");
         if (!box) return;
         // 需登录：登录本身要能访问 Google（国外/挂梯子用户），符合站长「国内不可达」筛选意图
         if (!window.firebase || !firebase.auth || !firebase.auth().currentUser) {
-            alert("请先登录后再留言（登录需访问 Google 服务）。");
+            // 2026-12-26：friendly login prompt. 点「去登录」打开登录选择方式弹窗；登录成功后自动再调用 openContact()
+            // 打开留言箱（此时 currentUser 已存在）。点「先继续逛」/×/Esc/遮罩只关闭提示，留言箱保持关闭，可继续逛首页。
+            if (window.MMLoginPrompt && typeof window.MMLoginPrompt.open === "function") {
+                window.MMLoginPrompt.open({
+                    icon: "💬",
+                    title: "发留言需要登录一下～",
+                    text: "这样毛毛才知道你是谁，也能避免留言被冒名或刷屏。登录只用于确认身份；不登录也可以继续逛。",
+                    confirmText: "去登录",
+                    cancelText: "先继续逛",
+                    onConfirm: function () {
+                        if (typeof window.openLoginDialog === "function") {
+                            window.openLoginDialog("choose", { onSuccess: function () { openContact(); } });
+                        }
+                    }
+                });
+            } else {
+                // 极旧缓存没有提示组件时的兜底：仍不自动跳转或强制登录，只说明一下。
+                alert("发留言需要登录一下（登录需访问 Google 服务）；不登录也可以继续逛。");
+            }
             return;
         }
         box.style.display = "flex";
