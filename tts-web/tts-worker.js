@@ -1,7 +1,7 @@
 /* 🎙️ 声库实验室 · 网页版 —— Web Worker：引擎 + 合成（模型由主线程下载后 transfer 过来）
  * 【用途】Web Worker（浏览器提供的后台线程脚本）在这里负责加载 sherpa-onnx wasm 引擎并在本机做 MeloTTS 离线合成；
  *   模型加载与推理很耗时，放进 Worker 就不会卡住页面按钮/进度条。文本只在内存里交给引擎，不会上传到任何服务器。
- * 【加载/调用方】tts-web/app.js 的 startWorker() 里 new Worker('tts-worker.js?v=22')；
+ * 【加载/调用方】tts-web/app.js 的 startWorker() 里 new Worker('tts-worker.js?v=23')；
  *   本 Worker 再用 importScripts 依次加载同目录的 sherpa-onnx-wasm-main-tts.js?v=21（wasm 胶水脚本）和
  *   sherpa-onnx-tts.js?v=21（JS 绑定）。这些第三方文件，以及 .wasm/.data，都由原提供方生成，不要手改或加注释。
  * 【依赖的全局对象/接口】Worker 作用域里的 self、importScripts、fetch、TextEncoder；
@@ -32,7 +32,7 @@
  *      把 samples.buffer transfer 回主线程；
  *   ⑤ 收到 lex-update → 用新文本重写虚拟 FS 里的 /lexicon.txt，再按上次音效参数重建引擎，让读音纠正生效。
  * 【修改注意点】
- *   - 改了本文件要同步递增 app.js 里 new Worker('tts-worker.js?v=22') 的 ?v=，并递增 tts-web/sw.js 的 VERSION；
+ *   - 改了本文件要同步递增 app.js 里 new Worker('tts-worker.js?v=23') 的 ?v=，并递增 tts-web/sw.js 的 VERSION；
  *     若动到 importScripts 的第三方版本（当前都 ?v=21），也要同步 ?v= 与 sw.js 的 CORE / VERSION。
  *   - 这里的 MODEL_FILES 名字必须与 app.js 里负责下载的 MODEL_FILES 对齐；写入的是 Emscripten 的虚拟文件系统
  *     （内存里的模拟目录，不是用户硬盘），所以每次打开页面都要由主线程喂一次模型字节。
@@ -81,9 +81,11 @@ function tryFinishPreload() {
 }
 
 /* 引擎文件全部预取为字节（绕开 wasm fetch / data XHR 依赖挂起），就绪前不依赖任何网络 */
-/* ENGINE_URL 是线上引擎文件的固定绝对地址：胶水、wasm 绑定与 .data 都从这个目录取；
- * 写成绝对地址是为了不管页面在哪个子路径/预览环境，都能找到同套部署的引擎资源（改部署位置时需一起核对）。 */
-var ENGINE_URL = 'https://maomao1ovo1.github.io/tts-web/';
+/* ENGINE_URL 是引擎文件的所在目录：胶水、wasm 与 .data 都从这里取。
+ * 2026-12-26：改为与 Worker 同源的 ./tts-web/（由 Worker 自身 URL 推导）。线上即 https://maomaowang.top/tts-web/，
+ * 本地预览即 http://127.0.0.1:PORT/tts-web/：都直接用同仓库部署的引擎文件，不再请求旧 github.io 域再经 301 跳转，
+ * 也避免跨域 CORS/重定向失败；公开 TTS 仍不需要任何账号或令牌。 */
+var ENGINE_URL = new URL('./', self.location.href).href;
 var engineReady2 = null;
 /* 把引擎运行时需要的两个大文件预取成 ArrayBuffer，避免交给第三方胶水自己去猜地址/发起 XHR。
  * 逐个串行 fetch（前一个完成再下一个），好让进度提示有序、也不与后面的胶水加载抢带宽。

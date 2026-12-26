@@ -28,7 +28,7 @@
  */
 /* ----------------------------------------------------------------------------
    【被谁加载 / 依赖什么】目前首页 index.html 在文末依次加载兼容版 Firebase SDK、firebase-config.js?v=2、
-   login.js?v=26（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
+   login.js?v=27（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
    window.FIREBASE_CONFIG、window.SITE_OWNER_UID；读写 localStorage 的 guestMode/authUser/__did；
    操作登录门（#loginGate/#gateStep1/#gateStep2）、账号按钮（#accountBtn/#accName/#accPhoto）、
    账号菜单（#accountMenu、#bindList、#bindEmailBox、#changePassBox 等）DOM。index.html 的内联 onclick
@@ -701,9 +701,9 @@ function showUserBox(name, photo, user){
             n.classList.remove("gold-name");
         }
     }
-    // 站长中心入口：仅当当前用户就是站长 UID 且邮箱已验证时显示
-    // emailVerified === true 是严格比较：缺失、字符串 "true"、false 都不算已验证；真实授权仍由服务端核对。
-    const isOwnerNow = !!(user && user.uid === OWNER_UID && user.emailVerified === true);
+// 站长中心入口：统一调用 site-config.js 的 MMOwner.isOwner（真实 User、UID 相等且 emailVerified === true）。
+// 缺省兜底保持同款严格比较；缓存展示调用 showUserBox 时第三参传 null，因此缓存里改昵称/头像也永远不会露出站长入口。
+const isOwnerNow = !!(window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(user) : (user && user.uid === OWNER_UID && user.emailVerified === true));
     const ownerSec = document.getElementById("accOwnerSection");
     if(ownerSec) ownerSec.style.display = isOwnerNow ? "block" : "none";
     const img = document.getElementById("accPhoto");
@@ -795,8 +795,8 @@ function updateAccountMenu(user){
     const photoEl = document.getElementById("menuPhoto");
     const list = document.getElementById("bindList");
     const ownerSec = document.getElementById("accOwnerSection");
-    // 与 showUserBox 相同的站长区判断：只认真实 User 的 UID 与 emailVerified === true；这里只管显示，不是授权。
-    if(ownerSec) ownerSec.style.display = (user && user.uid === OWNER_UID && user.emailVerified === true) ? "block" : "none";
+// 与 showUserBox 相同的统一站长区判断（MMOwner.isOwner）：只认真实 User 的 UID 与 emailVerified === true；这里只管显示，不是授权。
+if(ownerSec) ownerSec.style.display = (window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(user) : (user && user.uid === OWNER_UID && user.emailVerified === true)) ? "block" : "none";
     var bottomButtons = document.querySelector("#accountMenu .acc-btns");
     // .acc-btns 是菜单底部“切换账号/退出登录”按钮的容器；它的父区块只在传入的 user 为 truthy 时显示。
     // user 为空时底部按钮隐藏，只由下面 bindList 的空态内容提供“登录 / 切换账号”。

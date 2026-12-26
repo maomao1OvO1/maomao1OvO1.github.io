@@ -3,10 +3,9 @@
  * 音色（pitch）与音量（applyVolume）：与云端 tts.js 相同的采样处理（照搬，保证听感一致）
  * 【用途】声库实验室网页版的主线程脚本：管理输入、滑块、进度、试听、下载、读音纠正等界面；
  *   真正加载模型与合成都在 tts-worker.js 里做，主线程只通过 postMessage 与它通信。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=25）。
+ * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=28）。
  *   整段代码包在一个立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
- *   只有两个约定名字经 window 暴露给同页登录门禁的内联脚本：__ttsGatePass（门禁放行时调用的回调）、
- *   __ttsGatePassed（门禁设置的已登录标记，本文件读取）；__ttsGateDecided 也由门禁设置。
+ *   2026-12-26 起本页对所有人公开，不再有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后直接启动本地 Worker。
  * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
  *   silence/silenceV、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、
  *   status、playerWrap/player/fileinfo。这些 id 都由 index.html 提供，脚本开头就取到并调用 addEventListener，
@@ -15,7 +14,7 @@
  *   navigator.serviceWorker、audio 元素；可选全局 window.TTS_MODEL_BASE（自定义模型源）；依赖 php2lex.js 的 pyToLexiconLine。
  * 【主要流程】
  *   ① 取 DOM、绑定滑块/按钮/文本输入，读取上次音效偏好，注册 Worker 消息回调与 Service Worker；
- *   ② 等登录门禁放行（或 3 秒兜底）后 startWorker() 创建 Worker；Worker 要模型时 downloadModels() 串行下载
+ *   ② 直接 startWorker() 创建 Worker；Worker 要模型时 downloadModels() 串行下载
  *      （流式报告字节进度，再把模型 buffer 所有权转移给 Worker），收到 ready 才允许合成；
  *   ③ 点「合成」把文字、语速与三项音效参数发给 Worker；收到 synth-ok 的 Float32 采样后先变调再调音量、
  *      编码成 WAV Blob，生成试听 URL 并启用下载；失败在状态栏提示并恢复按钮；
@@ -23,7 +22,7 @@
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
  *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好与读音纠正文本。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=25 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
+ *   - 改本文件后同步递增 index.html 的 app.js?v=28 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
  *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与 sw.js 的模型缓存配套。
  *   - 采样处理（pitchShift/applyVolume/toWav）与云端 tts.js 保持一致；其中的阈值、缩放系数和 WAV 头不要随手改，会改变听感或文件格式。
  *   - 滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致。
@@ -437,12 +436,12 @@
   }
 
   /* 创建后台合成 Worker 并注册消息处理：
-   *   - new Worker('tts-worker.js?v=22')：?v= 是防缓存的版本串，改 tts-worker.js 时同步递增它和 sw.js 的 VERSION；
+   *   - new Worker('tts-worker.js?v=23')：?v= 是防缓存的版本串，改 tts-worker.js 时同步递增它和 sw.js 的 VERSION；
    *   - worker.onmessage 接收 Worker 发来的阶段/进度/结果/错误消息，下面按 type 逐一处理并更新界面；
    *   - worker.onerror 捕获 Worker 加载失败或未捕获异常，恢复按钮并提示刷新。
    * 只应由 startAfterGate 的 go() 调用一次（started 守卫），重复调用会多开后台线程。 */
   function startWorker() {
-    worker = new Worker('tts-worker.js?v=22');
+  worker = new Worker('tts-worker.js?v=23');
     /* Worker 消息入口：ev.data 是 Worker postMessage 过来的对象，空值用 {} 兜底；按 m.type 分发（字段协议见 tts-worker.js 文件头）。 */
     worker.onmessage = function (ev) {
       var m = ev.data || {};
@@ -516,6 +515,8 @@
         // 采样为空（0 秒）时没有可播内容，提示换一段文字；否则尝试自动播放。
         if (!dur) setStatus('⚠️ 生成音频为 0 秒，试试换一段文字', 'err');
         else {
+          // 合成成功即给出完成提示：自动播放成功时不会进入下面的 catch，旧代码会停在“正在合成（已等待 N 秒）”造成误解。
+          setStatus('✅ 合成完成，可试听或下载 WAV', 'ok');
           /* player.play() 返回 Promise：浏览器自动播放策略可能拒绝（例如非用户手势触发），拦截时只提示点播放条 ▶，不算合成失败。 */
           player.play().catch(function () {
             setStatus('✅ 完成 · 浏览器拦了自动播放，点播放条 ▶ 试听', 'ok');
@@ -784,38 +785,9 @@
     });
   }
 
-  /* 启动时机（2026-09-15 改）：
-   * 原来是无条件 startWorker() —— 未登录用户打开页面照样拉 12 MB wasm + 170 MB 模型
-   * （门禁只把 UI 遮住，资源一点没省）。现在三档逻辑：
-   *   ① 门禁放行（已登录）→ 立即启动；
-   *   ② 门禁判定为「未登录」→ 先不启动，等用户登录后 pass() 再启动（省流量）；
-   *   ③ 门禁脚本没跑起来（Firebase 被墙 / 报错）→ 3 秒兜底启动，保证「一定能用」。 */
-  /* 门禁与启动的约定（和 index.html 底部的门禁内联脚本配合）：
-   *   window.__ttsGatePassed：门禁确认已登录时设为 true；window.__ttsGateDecided：门禁已作出判定（无论通过与否）；
-   *   window.__ttsGatePass：门禁放行时调用的函数，本文件把它指向 go()，用户登录后立即启动 Worker 并下载模型。
-   * 三档结果见上面的旧注释；go() 里的 started 防重入，保证无论走哪条路径（立即放行、登录后回调、3 秒兜底）都只启动一次。
-   * 副作用：挂全局回调、可能延时创建 Worker/下载模型；这里只决定资源何时加载，不参与合成权限或隐私处理。 */
-  (function startAfterGate() {
-    var started = false;
-    /* 真正启动：started 保证只执行一次（多处触发时后续直接返回）；先打日志记录触发原因，再 startWorker()。 */
-    function go(reason) {
-      if (started) return;
-      started = true;
-      console.log('[tts] 启动合成引擎：' + reason);
-      startWorker();
-    }
-    // 暴露给门禁脚本的放行回调：登录成功（或已登录）时会调用它。
-    window.__ttsGatePass = function () { go('门禁已放行'); };
-    // 情况①：页面加载时门禁已经确认登录 → 立刻启动；否则安排 3 秒后的兜底定时器。
-    if (window.__ttsGatePassed) { go('页面加载时已登录'); return; }
-    setTimeout(function () {
-      /* 情况②：3 秒内门禁已判定为未登录/未放行（__ttsGateDecided 为真且 __ttsGatePassed 为假）→ 不预载模型（省流量），
-       * 返回并等待用户登录后由 __ttsGatePass 启动；情况③：3 秒到了门禁仍未回应（Firebase 被墙/脚本失败）→ 兜底启动。 */
-      if (window.__ttsGateDecided && !window.__ttsGatePassed) {
-        console.log('[tts] 门禁判定为「未登录」→ 不预载模型（省流量）；登录后会自动启动');
-        return;
-      }
-      go('门禁未在 3 秒内回应 → 兜底启动');
-    }, 3000);
-  })();
+  /* 启动时机（2026-12-26：对所有人公开后简化）：
+   * /tts-web/ 是纯浏览器本地合成，不要求登录，也不再加载 Firebase 或等待任何门禁回调。
+   * 脚本加载到这里就启动 Worker：Worker 先取同源 wasm 运行时，再向主线程要公开模型（约 170MB，首次较慢，之后走缓存）。
+   * 代码仍全部在本机执行，合成文字只经 postMessage 交给同源 Worker，不上传任何服务器；也不需要任何站长令牌。 */
+  startWorker();
 })();

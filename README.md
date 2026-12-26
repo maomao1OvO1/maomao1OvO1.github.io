@@ -65,7 +65,7 @@
 
 **🎵 音乐 · 相册 · 💬 留言箱**　音乐页改为 **dizzylab 收藏**：5 张已购专辑的官方链接卡片，不托管音频、不嵌播放器；首页 `#music` 只做收藏入口，内容角落卡片同步。相册是私藏角落；留言需登录后发送，经站长后台 API 写入，带蜜罐 / 本地 5 分钟限频 / 长度限制，**源码零邮箱**。
 
-**🔊 声库实验室（TTS）**　`/tts-web/` 在浏览器本地合成（sherpa-onnx wasm + MeloTTS），模型首次下载约 170MB，之后走浏览器/Service Worker 缓存；模型已从主站仓库外置到公开资源仓库 `maomao-site-assets`（raw + CORS），主站只保留页面与运行时代码。本地预览可从仓库外 `_offsite-assets/tts/models` 回退读取。
+**🔊 声库实验室（TTS）**　`/tts-web/` 在浏览器本地合成（sherpa-onnx wasm + MeloTTS），**2026-12-26 起对所有人公开：未登录游客、普通登录用户、站长都直接进入使用，不要求登录、不判断站长身份、不加载 Firebase 或站长欢迎脚本**。wasm/胶水与 `.data` 从当前站点同源 `/tts-web/` 读取，模型首次下载约 170MB，之后走浏览器/Service Worker 缓存；模型外置在公开资源仓库 `maomao-site-assets`（raw + CORS），不向页面下发任何账号令牌、管理凭据或私钥，文字只在本机合成不上传。旧地址 `/games/tts.html` 已改为跳转到 `/tts-web/`。本地预览可从仓库外 `_offsite-assets/tts/models` 回退读取。
 
 **👤 登录系统（Firebase）**　Google / GitHub / 邮箱 / 游客可用；支持绑定解绑三方账号、邮箱验证、修改密码需当前密码验证；**2026-12-26 起首页默认直接公开浏览**，不再自动弹全屏登录门，顶栏右上角保留「登录」入口（按需打开登录方式选择，可 ×/Esc/点遮罩关闭）；只有发留言等确需身份的操作才给可取消的礼貌提示；登录方式弹窗带 Cloudflare Turnstile 真人验证。
 
@@ -206,8 +206,9 @@ python3 -m http.server 3000 --bind 127.0.0.1
 - **新访客与游客**：默认直接公开浏览，不写任何身份标记；原「游客」（`guestMode`）能力照常保留。右上角「登录」按需打开登录弹窗；留言等需登录的操作会先给「去登录 / 先继续逛」提示，取消不阻断浏览。
 - **邮箱验证**：注册后需在邮件里点确认链接（没收到记得看垃圾箱）；未验证账号不能进入站长权限判断。
 - **Turnstile**：首页登录方式弹窗（第 2 步）里有 Cloudflare Turnstile「我是真人」验证，未通过前锁住登录按钮（`js/home/08-turnstile-gate.js`）；验证机制本身未改动。
-- **站长身份**：`site-config.js` 里的 `SITE_OWNER_UID` 只用于前端入口显示；Firestore 规则 `isOwner()` 同时校验 UID 与 `email_verified`。
-- **联系方式 = 留言箱**：登录后发送，前端源码零邮箱；经 `maomao-admin-api` 写入 Firestore，带蜜罐、本地限频与长度限制。
+- **站长身份与入口**：`site-config.js` 提供全站统一的 `MMOwner.isOwner(user)`（真实 Firebase User、`uid === SITE_OWNER_UID` 且 `emailVerified === true`）。顶栏「站长」、手机抽屉「站长入口」、账号菜单「进入站长中心」、博客编辑/改时间/删除、排行榜「管理」、用户/留言/玩家汇总等管理入口只对真实站长显示；未登录游客和普通登录用户页面上看不到任何站长/管理入口。直接打开 `/owner/` 或管理页：未登录只给登录卡或友好引导，普通用户只看到「这里是站长自留地，你不是站长哦」与「回首页」，不显示后台表单或数据；站长本人照常进入完整工作台。前端隐藏只是体验，真正权限仍由 Firestore 规则与后台 API 强制校验。
+- **后台 API 安全（2026-12-26）**：`maomao-admin-api` 的所有敏感接口独立验证 Firebase ID Token，站长判定统一为服务端 `OWNER_UID` + `email_verified === true`（兼容可选已验 `OWNER_EMAIL`），不信任客户端 uid/role；请求体上限 512KB、字段白名单/类型/长度/格式校验并拒绝多余字段，固定官方 Admin SDK 查询，统一中文错误、安全响应头、单请求超时与内存限频（同 uid/IP 60 秒留言限流），日志不打印 token/邮箱/服务账号/内部异常原文。公开 `/tts-web/` 是浏览器本地合成，不调用后台 `/api/tts*`；后者是仅站长可用的遗留服务端声库工具。
+- **联系方式 = 留言箱**：登录后发送，前端源码零邮箱；经 `maomao-admin-api` 写入 Firestore，带前端蜜罐、本地限频与长度限制；服务端同样校验 ID Token、字段白名单/类型/长度并做同 uid/IP 60 秒限流。
 - **AI Key**：只在你自己的浏览器里直连官方接口，**不写入仓库和 Firestore**。
 - **站点门禁**：反爬 v6 会在自动化环境跳到独立验证页（`ab-blocked.html`）；被误拦可点「我是真人，放我进去」；本地 `?ab=preview` 可自测。设备适配门禁已关闭；`construction.html` 仅在 `SITE_MODE` 改为施工模式时启用。
 - **隐私红线**：仓库不保存密钥、不写真实邮箱/令牌；测试数据不进排行榜与仓库；`maomao-site-assets` 只放公开静态 TTS 模型。

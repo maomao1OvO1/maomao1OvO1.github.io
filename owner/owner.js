@@ -279,6 +279,9 @@
    */
   function setView(name) {
     ["ownerLoading", "ownerLogin", "ownerReadonly", "ownerWork"].forEach(function (id) { $(id).hidden = id !== name; });
+    // 2026-12-26：页面大标题「站长中心」只在真实站长工作台显示；登录卡/普通用户提示/加载态都不显示后台标题，
+    // 直接访问 /owner/ 的普通用户只会看到一张友好的提示卡与「回首页」按钮，不会看到半截后台。
+    var head = $("ownerHead"); if (head) head.hidden = name !== "ownerWork";
     // 2026-12-26：登录卡/只读提示/工作台这些身份视图切换后，让刚显示的内容轻淡入一次。
     // 初始的加载占位不另加动画（整页进入已有公共 mmPageIn）；过渡脚本尚未加载或用户减弱动效时直接保持可见，不阻塞登录判断。
     if (name !== "ownerLoading") {
@@ -334,7 +337,8 @@
     state.user = user || null;
     // 身份判定：UID 匹配只是第一步，还必须邮箱已验证；state.isOwner 是所有编辑/删除操作的前置条件。
     var uidOk = !!(user && user.uid === OWNER_UID);
-    state.isOwner = !!(uidOk && user.emailVerified === true);
+    // 统一走 site-config.js 的 MMOwner.isOwner（UID 相等 + emailVerified === true）；无该助手时保持同款严格兜底。
+    state.isOwner = !!(window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(user) : (uidOk && user && user.emailVerified === true));
     // 同一站长可能会因为 token 刷新/重新校验触发多次 onAuthStateChanged；
     // 如果还是同一个站长，保持当前页面不动，避免正在编辑的文章被意外收起或丢改动。
     if (user && prevUser && prevUser.uid === user.uid && state.isOwner) return;
@@ -345,12 +349,12 @@
       msg($("loginMsg"), "");
       setView("ownerLogin"); return;
     }
-    // 情况二：已登录但不是「UID 匹配且邮箱已验证」的站长。按两种原因给出提示：站长的邮箱未验证 / 普通账号；只显示只读卡。
+    // 情况二：已登录但不是「UID 匹配且邮箱已验证」的站长。只显示友好的中文提示卡（无任何后台表单/数据/入口），可回首页或退出换号。
     if (!state.isOwner) {
       var who = $("readonlyWho");
       if (who) who.textContent = uidOk && !user.emailVerified
-        ? "当前账号是站长账号，但邮箱还没有验证完成；验证邮箱后才能编辑。"
-        : "当前登录：" + (user.email || user.displayName || "已登录账号") + "（不是站长账号）";
+        ? "你登录的是站长账号，但邮箱还没有验证完成；验证邮箱后才能进入后台。"
+        : "当前登录：" + (user.email || user.displayName || "已登录账号") + "。这里是站长自留地，只有站长本人可以进入。";
       setView("ownerReadonly"); return;
     }
     // 情况三：确认站长。写身份条文案 → 显示工作台 → 若编辑器开着先 leaveEditor → 默认打开「文章」标签 → 拉取文章（loadPosts）与公告（loadAnnouncement(false) 不显示重置提示）。

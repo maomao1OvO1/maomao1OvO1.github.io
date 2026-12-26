@@ -1,32 +1,32 @@
 <!--
 文件：tts-web/index.html
-用途：声库「网页版」——浏览器本地合成（sherpa-onnx wasm + MeloTTS），任何手机开网页就能用：
-     不装 Termux、不连服务器、文字不出本机；模型首次下载约 170MB，之后走浏览器缓存/Service Worker 缓存，离线可用。
-样式模板：games/tts.html（声库实验室）同款黑紫风格 + 深色适配。
+用途：声库「网页版」——浏览器本地合成（sherpa-onnx wasm + MeloTTS），所有访客都能直接使用：
+     不要求登录、不判断站长身份、不连后台 API、不拿任何账号令牌；文字不出本机，模型首次下载约 170MB，之后走浏览器/Service Worker 缓存。
+样式模板：games/tts.html（旧声库实验室，现已重定向到本页）黑紫风格 + 深色适配。
 【加载顺序（按文档出现顺序，改动时不能乱）】
-  1. head 里先 /site-config.js?v=7（全站配置）；Firebase 的 app/auth SDK、firebase-config.js?v=2、js/owner-welcome.js?v=1 都用 defer：
-     下载不阻塞解析，文档解析完再按出现顺序执行；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=23、owner-welcome.css?v=1 四份样式。
-  2. body 末尾：内联主题脚本 → 主内容 → 内联 Module 配置 → php2lex.js?v=22 → app.js?v=25 → 门禁遮罩/用户条 → 门禁内联脚本。
-     php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；
-     门禁内联脚本要在 app.js 之后，才能把 window.__ttsGatePass 等约定交给 app.js 并读取它挂出的回调。
+  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=23 三份样式。
+  2. body 末尾：内联主题脚本 → 主内容（顶部有本地合成/首次 170MB 大小提示、合成表单、读音纠正、底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=28。
+     php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；app.js 加载后直接启动本地 Worker，不再等待登录门禁。
 【主要脚本关系】
-  - app.js?v=25：主线程 UI，绑定主卡片里的 #text、六个滑块、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=22')，注册 sw.js；
+  - app.js?v=28：主线程 UI，绑定主卡片里的 #text、六个滑块、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=23')，注册 sw.js；
     模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
-  - tts-worker.js?v=22：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；
+  - tts-worker.js?v=23：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；
   - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（缓存名/VERSION 都在 sw.js 里维护）；
-  - php2lex.js?v=22：原创拼音→lexicon 转换 + 第三方 opencpop-strict 词表（MIT）；
-  - js/owner-welcome.js?v=1 与 owner-welcome.css?v=1：站长登录后的欢迎动画（OwnerWelcome.arm() 只是预约，不参与登录授权）。
+  - php2lex.js?v=22：原创拼音→lexicon 转换 + 第三方 opencpop-strict 词表（MIT）。
+【2026-12-26 公开化改动】
+  - 移除了整页登录遮罩 #gateMask、#userBar、门禁内联脚本、Firebase app/auth SDK、firebase-config.js 与 owner-welcome 脚本/样式。
+  - 本页不再有 #gateGoogle/#gateGithub/#gateLogout、__ttsGate* 等标识；app.js 直接 startWorker()；模型源只读公开仓库 maomao-site-assets（本地预览回退 ./models/）。
+  - 公开的只有浏览器本地合成能力；没有向页面下发站长账号令牌、管理凭据、服务账号或任何私钥，也不调用站长后台 API。
 【修改注意点】
-  - 不要改任何 DOM id：app.js 与门禁脚本都按 id 取元素；改文案/结构时保留 id 与控件顺序。
-  - 改任意脚本内容后，同步递增这里引用它的 ?v= 与 sw.js 的 VERSION；模型文件名/大小/默认音效值改动还要对齐 app.js 与 tts-worker.js。
+  - 保留 app.js 需要的 DOM id 与控件顺序（见下），不要重新引入登录/Firebase/站长判断。
+  - 改任意脚本内容后，同步递增这里引用它的 ?v= 与 tts-web/sw.js 的 VERSION；模型文件名/大小/默认音效值改动还要对齐 app.js 与 tts-worker.js。
   - 本页内联脚本的注释里不能出现 script 结束标签的字面量（浏览器会把它误当标签结束）；需要提及时写“script 结束标签”。
-  - 站长登录入口与欢迎动画只对满足条件（站长 UID 且邮箱已验证）的账号播放，别把判断改成无条件显示。
 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=7"></script>
-<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=7，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
+<script src="/site-config.js?v=8"></script>
+<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=8，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -81,45 +81,10 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
    进度填充条 #progBar 的渐变与宽度由 app.js 改 style.width，文字 #progPct 由脚本更新。 */
 #progWrap .msg { margin-top:4px; }
 .dark-mode #progWrap > div > div { background:#333 !important; }
-/* 区块：登录门禁亮/暗主题与对比度（2026-12-26 新增）
-   门禁原本用内联样式写死紫渐变 + 白卡；页面默认深色后深色访客仍看到白卡，且灰字 #888/#aaa
-   在白底上对比度只有约 3.4/2.2。这里用 !important 盖过内联样式：亮色保留原紫渐变但把辅助字改成
-   更深的中性色；深色把遮罩换成同色系深紫渐变、卡片换成 #1D1927（与全站 --mm-surface-solid 一致），
-   标题/正文/按钮/错误条/链接全部换成高对比深浅搭配，避免深色模式看不清。 */
-#gateMask .tts-gate-lead { color:#4b4560 !important; }
-#gateMask .tts-gate-note, #gateMask .tts-gate-help { color:#5b5468 !important; }
-#gateMask .tts-gate-link { color:#5a3ca8 !important; font-weight:650; }
-#gateMask .tts-gate-msg { color:#a1261d !important; }
-#gateMask .tts-gate-github { background:#F1ECFA !important; color:#2b1b4d !important; border-color:#cfc4e6 !important; }
-body.dark-mode #gateMask { background:linear-gradient(160deg,#12101b 0%,#251c3d 60%,#12101b 100%) !important; }
-body.dark-mode #gateMask .tts-gate-card { background:#1D1927 !important; border:1px solid rgba(251,249,254,.12); box-shadow:0 18px 50px rgba(10,7,18,.55) !important; color:#EEEAF6 !important; }
-body.dark-mode #gateMask .tts-gate-title { color:#EEEAF6 !important; }
-body.dark-mode #gateMask .tts-gate-lead { color:#D6D0E2 !important; }
-body.dark-mode #gateMask .tts-gate-note, body.dark-mode #gateMask .tts-gate-help { color:#B8B1C8 !important; }
-body.dark-mode #gateMask .tts-gate-link { color:#C2B2F0 !important; }
-body.dark-mode #gateMask .tts-gate-msg { color:#ff9a9a !important; }
-body.dark-mode #gateMask .tts-gate-github { background:#2A2438 !important; color:#EEEAF6 !important; border-color:rgba(251,249,254,.22) !important; }
 </style>
-<!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
-<!-- 预连接/预解析说明：gstatic 用 preconnect 并带 crossorigin，省 Firebase SDK 的 DNS+TCP+TLS 往返；
-     firestore.googleapis.com 与 ipwho.is 只做 dns-prefetch（仅提前解析域名）；这些都是浏览器网络提示，不执行代码、不改变页面内容。 -->
-<!-- 登录门禁依赖（2026-09-15 新增）：Firebase Auth SDK + 毛毛网站共用的 Web 配置。
-     用 defer 加载，不阻塞页面渲染；门禁遮罩本身在页面一渲染就显示（见 body 末尾），
-     所以不会出现「先用上、后被拦」的闪现。 -->
-<!-- 区块：登录门禁的 defer 依赖 —— firebase-app-compat.js 与 firebase-auth-compat.js（gstatic 上的 9.23.0 版本，提供 window.firebase）、
-     ../firebase-config.js?v=2（提供 window.FIREBASE_CONFIG）、/js/owner-welcome.js?v=1（提供 window.OwnerWelcome，仅站长欢迎动画）。
-     它们带 defer，会按此顺序在文档解析完成后、DOMContentLoaded 之前执行，所以门禁 init 必须等到 DOMContentLoaded。 -->
-<script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script defer src="../firebase-config.js?v=2"></script>
-<script defer src="/js/owner-welcome.js?v=1"></script>
-<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-<link rel="dns-prefetch" href="https://firestore.googleapis.com">
-<link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
 <link rel="stylesheet" href="/site-system.css?v=23">
-<link rel="stylesheet" href="/owner-welcome.css?v=1">
 </head>
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -136,7 +101,7 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 
 <h1>🎙️ 声库实验室 · 网页版</h1>
 
-<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=25 操作；下面每个带 id 的元素在 app.js 开头被缓存
+<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=28 操作；下面每个带 id 的元素在 app.js 开头被缓存
      （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）。
      改结构时保留这些 id；数据来源：模型下载/合成结果都来自本机 Worker，不来自远端接口。 -->
 <div class="box">
@@ -242,197 +207,21 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
   /* Module 配置对象（Emscripten 胶水会读取并补充它）：
    * print(t)：引擎标准输出，t 是文字，转发到 console.log（前缀 [wasm]），不返回值；
    * printErr(t)：引擎错误/警告，转发到 console.error，不返回值；
-   * locateFile(p)：p 是引擎请求的文件名，拼到固定线上目录后返回 URL 字符串，保证 wasm/data 从部署目录取；
-   * 这些方法只写控制台或返回字符串，无其它副作用。注意地址写死为线上域名（本地预览也会从线上取 wasm）。 */
+   * locateFile(p)：p 是引擎请求的文件名，拼到与页面同源的 ./tts-web/ 后返回 URL 字符串，保证 wasm/data 从当前部署目录取；
+   * 这些方法只写控制台或返回字符串，无其它副作用（2026-12-26：不再写死旧 github.io 域名，本地预览也同源取 wasm）。 */
   var Module = {
     print: function (t) { console.log('[wasm]', t); },
     printErr: function (t) { console.error('[wasm]', t); },
-    locateFile: function (p) { return 'https://maomao1ovo1.github.io/tts-web/' + p; }
+    locateFile: function (p) { return new URL('./', location.href).href + p; }
   };
 </script>
 <!-- 区块：脚本加载顺序（不可调换）—— php2lex.js?v=22 先（暴露 PY_MAP 与 pyToLexiconLine，供 app.js 在保存读音纠正时调用），
-     app.js?v=25 后（主线程 UI，包在 IIFE 里，并挂 window.__ttsGatePass 等给后面的门禁内联脚本）。两者都是普通同步脚本；
+     app.js?v=28 后（主线程 UI，包在 IIFE 里，直接启动本地 Worker；不再挂 __ttsGate* 或需要任何登录门禁）。两者都是普通同步脚本；
      改文件内容要同步递增这里的 ?v= 与 sw.js 的 VERSION。 -->
 <script src="php2lex.js?v=22"></script>
-<script src="app.js?v=25"></script>
+<script src="app.js?v=28"></script>
 
-<!-- ============================================================================
-     登录门禁（2026-09-15 新增）：网页版声库与毛毛的网站账号绑定。
-     规则：未登录 → 用遮罩挡住整页，只显示登录入口；登录成功 → 自动放行。
-     为什么要遮罩而不是隐藏内容：防止「先能看到页面、再被拦」，观感更清楚。
-     登录方式与主站一致（Google / GitHub 弹窗），共用同一套 Firebase 账号体系，
-     所以在主站登录过的用户，这里点一下登录即认。
-     ============================================================================ -->
-<!-- 区块：登录门禁遮罩 #gateMask —— 初始 display:flex 就盖住整页（position:fixed、z-index:1100），未登录时只露出登录弹窗；
-     底部内联门禁脚本用 #gateMsg 展示状态，登录成功后隐藏遮罩并显示 #userBar。遮罩内两个按钮：#gateGoogle → login('google')、#gateGithub → login('github')。
-     用途是确认身份并让 app.js 在未登录时先不预载约 170MB 模型；不是把合成放到服务器：文字只在浏览器本机合成，登录不向合成服务上传文本。
-     最下方“回毛毛的网站登录”链接指向 ../index.html（主站登录页），只是普通链接，不参与脚本判断。 -->
-<div id="gateMask" style="display:flex;position:fixed;inset:0;z-index:1100;
-     background:linear-gradient(160deg,#2b1b4d 0%,#4a3572 60%,#2b1b4d 100%);
-     align-items:center;justify-content:center;padding:20px;">
-  <div class="tts-gate-card" style="max-width:420px;width:100%;background:#FBF9FE;border-radius:16px;padding:26px 22px;
-       box-shadow:0 18px 50px rgba(30, 25, 41,.35);text-align:center;font-family:system-ui,-apple-system,'PingFang SC',sans-serif;">
-    <div style="font-size:40px;line-height:1;">🔐</div>
-    <h2 class="tts-gate-title" style="margin:12px 0 6px;font-size:20px;color:#2b1b4d;">声库实验室 · 网页版</h2>
-    <p class="tts-gate-lead" style="margin:0 0 4px;font-size:13px;color:#555;line-height:1.7;">
-      这个声库和毛毛的网站账号绑定了 —— <b>登录后即可免费使用</b>。
-    </p>
-    <p class="tts-gate-note" style="margin:0 0 18px;font-size:12px;color:#888;line-height:1.7;">
-      文字只在你本机合成、不上传任何服务器；登录仅用于确认身份。
-    </p>
-    <button id="gateGoogle" style="width:100%;padding:12px;margin-bottom:10px;border:0;border-radius:10px;
-            background:#7C5CBF;color:#FBF9FE;font-size:15px;font-weight:600;cursor:pointer;">用 Google 账号登录</button>
-    <button id="gateGithub" class="tts-gate-github" style="width:100%;padding:12px;border:1px solid #d5cdeb;border-radius:10px;
-            background:#FBF9FE;color:#2b1b4d;font-size:15px;font-weight:600;cursor:pointer;">用 GitHub 账号登录</button>
-    <p id="gateMsg" class="tts-gate-msg" style="margin:14px 0 0;font-size:12px;color:#c0392b;min-height:16px;"></p>
-    <p class="tts-gate-help" style="margin:10px 0 0;font-size:11px;color:#aaa;line-height:1.6;">
-      登录遇到问题？回 <a class="tts-gate-link" href="../index.html" style="color:#7C5CBF;">毛毛的网站</a> 登录一次再来。
-    </p>
-  </div>
-</div>
-
-<!-- 已登录后的状态条（右下角，可退出换账号） -->
-<!-- 区块：已登录状态条 #userBar —— 初始 display:none；门禁 pass(user) 时显示。右下角固定胶囊（z-index:9998，比遮罩层高，但 show() 会同时把它隐藏，避免未登录时露出）；
-     #userEmail 由门禁脚本填账号邮箱/显示名；#gateLogout 点击时退出 Firebase 登录并重新显示遮罩。 -->
-<div id="userBar" style="display:none;position:fixed;right:12px;bottom:12px;z-index:9998;
-     background:rgba(43,27,77,.92);color:#FBF9FE;padding:7px 12px;border-radius:20px;font-size:12px;
-     font-family:system-ui,-apple-system,'PingFang SC',sans-serif;box-shadow:0 4px 16px rgba(30, 25, 41,.25);">
-  <span id="userEmail">已登录</span>
-  <button id="gateLogout" style="margin-left:8px;border:0;border-radius:12px;padding:3px 9px;
-          background:rgba(251, 249, 254,.18);color:#FBF9FE;font-size:12px;cursor:pointer;">退出</button>
-</div>
-
-<!-- 区块：门禁内联脚本（初始化/登录/退出/监听登录态）—— 与 app.js 的约定：
-     window.__ttsGatePassed（已登录标记）、window.__ttsGateDecided（门禁已有判定）、window.__ttsGatePass（app.js 挂出的放行回调，调用即启动 Worker 并下载模型）。
-     show() 设 __ttsGateDecided 并显示遮罩/隐藏状态条；pass() 设两个成功标记、调用 __ttsGatePass()、隐藏遮罩/显示状态条。
-     依赖的 DOM id：#gateMask、#gateMsg、#userBar、#userEmail、#gateGoogle、#gateGithub、#gateLogout；依赖全局 firebase 与 window.FIREBASE_CONFIG（defer 加载）。
-     初始化放在 DOMContentLoaded 后，因为 defer 的 Firebase SDK 与配置脚本会在文档解析完成后、DOMContentLoaded 之前按顺序执行。 -->
-<script>
-(function () {
-  "use strict";
-  /* 缓存门禁相关的 DOM：mask 遮罩、msg 遮罩内提示文字、bar 已登录状态条、emailEl 状态条里的账号显示；避免每次用到时重新查询。 */
-  var mask = document.getElementById("gateMask");
-  var msg = document.getElementById("gateMsg");
-  var bar = document.getElementById("userBar");
-  var emailEl = document.getElementById("userEmail");
-
-  /* 界面层过渡：只用公共 window.MMTransition 的 opacity 淡入淡出（没有助手就保持原来的瞬时显隐）。
-   * 每次调用时再取助手，兼容脚本晚到；视觉切换之前，门禁标志、遮罩可点性与状态条内容仍同步更新。 */
-  function revealLayer(el, display) {
-    if (!el) return;
-    // 从隐藏出现，或在淡出途中被重新显示，都重播淡入；助手会取消上一轮隐藏定时器，防旧回调把新界面藏掉。
-    var wasVisible = el.style.display !== "none" && !el.classList.contains("mm-fade-out");
-    el.style.display = display;
-    if (el === mask) {
-      // 重新显示门禁时立即恢复可读、可聚焦、可点；初始已显示时这里只同步属性，不重播动画。
-      mask.removeAttribute("aria-hidden");
-      try { mask.inert = false; } catch (e) {}
-    }
-    var T = window.MMTransition;
-    if (!wasVisible && T) T.fadeIn(el);
-  }
-  function dismissLayer(el, finish) {
-    if (!el || el.style.display === "none" || el.classList.contains("mm-fade-out")) return;
-    // 先从可访问性树/键盘/指针层撤下，再播放视觉淡出；收尾只负责改回 display:none，不碰业务状态。
-    el.setAttribute("aria-hidden", "true");
-    try { el.inert = true; } catch (e) {}
-    var T = window.MMTransition;
-    // 减弱动效时公共 fadeOut 会立即调用 finish；没有公共助手也直接收尾，不会依赖动画才能隐藏。
-    if (T) T.fadeOut(el, finish); else finish();
-  }
-
-  /* 显示门禁遮罩并隐藏已登录状态条（未登录/拒绝/退出/初始化失败时的统一入口）。
-   * @param {string} [text] 可选提示文字；只有是字符串时才写入 #gateMsg，不传则保留原有提示。
-   * 无论 text 是什么，都先把 window.__ttsGateDecided 置 true，告诉 app.js「门禁已作出判定」——未登录时它会跳过模型预载，
-   * 等真正登录放行再启动。无返回值；副作用：改全局标志、改 DOM 显隐与提示文字。 */
-  function show(text) {
-    /* 2026-09-15：把「门禁已作出判定」告诉 app.js —— 未登录时它会跳过 170 MB 模型预载 */
-    window.__ttsGateDecided = true;
-    revealLayer(mask, "flex");
-    dismissLayer(bar, function () { bar.style.display = "none"; });
-    if (msg && typeof text === "string") msg.textContent = text;
-  }
-  /* 登录放行：把 __ttsGateDecided 与 __ttsGatePassed 都置 true，若 app.js 已挂出 window.__ttsGatePass 就调用它（启动 Worker/下载模型），
-   * 再隐藏遮罩、显示右下角状态条，并把 #userEmail 填成账号邮箱（没有邮箱用显示名，再没有就“已登录”）。
-   * @param {Object} user Firebase 用户对象（onAuthStateChanged 回调传入）；
-   * 无返回值；副作用：改全局标志、改三个 DOM 元素，并间接触发 app.js 的门禁放行流程。 */
-  function pass(user) {
-    /* 2026-09-15：登录放行 → 通知 app.js 开始建 worker、下模型（此前是无条件启动） */
-    window.__ttsGateDecided = true;
-    window.__ttsGatePassed = true;
-    if (typeof window.__ttsGatePass === "function") window.__ttsGatePass();
-    // 遮罩从完全盖住切到放行时才给主卡片补一次淡入；重复的登录态回调不重播。
-    var wasCovered = mask && mask.style.display !== "none" && !mask.classList.contains("mm-fade-out");
-    // 放行标记和 Worker 回调已同步完成；遮罩先变为不可点/不可聚焦，再用淡出收尾，绝不延迟输入权限。
-    dismissLayer(mask, function () { mask.style.display = "none"; });
-    revealLayer(bar, "block");
-    if (emailEl) emailEl.textContent = (user.email || user.displayName || "已登录");
-    var box = document.querySelector(".box");
-    if (wasCovered && box && window.MMTransition) window.MMTransition.fadeIn(box);
-  }
-
-  // 登录入口：与主站一致，用弹窗授权
-  /* 打开第三方账号登录弹窗并更新提示：
-   * @param {string} providerName 登录方式；等于 'github' 用 firebase.auth.GithubAuthProvider，其它值（Google 按钮传 'google'）用 GoogleAuthProvider。
-   * 先写 #gateMsg「正在打开登录窗口…」；如果站长欢迎动画模块存在且暴露了 arm()，就在登录动作前告知它
-   * （arm 只负责预约欢迎动画：仅站长 UID 且邮箱已验证时才播放，不参与也不影响授权结果）。
-   * 再调用 firebase.auth().signInWithPopup(p)：成功时清空提示；失败时在 #gateMsg 显示错误码（可能是用户取消、弹窗被拦、网络问题等），
-   * 并建议回主站登录。若 Firebase 尚未加载/初始化而抛异常，则提示刷新页面。无返回值；副作用：弹窗授权、改 #gateMsg、可能播放欢迎动画。 */
-  function login(providerName) {
-    if (msg) msg.textContent = "正在打开登录窗口…";
-    try {
-      var p = providerName === "github"
-        ? new firebase.auth.GithubAuthProvider()
-        : new firebase.auth.GoogleAuthProvider();
-      // 2026-12-24：登录动作前告知欢迎动画模块（只有站长 UID + 邮箱已验证会播放）
-      if (window.OwnerWelcome && window.OwnerWelcome.arm) window.OwnerWelcome.arm();
-      firebase.auth().signInWithPopup(p)
-        .then(function () { if (msg) msg.textContent = ""; })
-        .catch(function (e) {
-          if (msg) msg.textContent = "登录失败：" + (e && e.code ? e.code : "未知错误") + "（可回主站登录后再来）";
-        });
-    } catch (e) {
-      if (msg) msg.textContent = "登录组件未就绪，请刷新页面重试。";
-    }
-  }
-  /* 绑定两个登录按钮的点击处理：Google 按钮传 'google'（login 里除 github 外都走 Google），GitHub 按钮传 'github'；用 onclick 直接挂函数。 */
-  var g = document.getElementById("gateGoogle");
-  var h = document.getElementById("gateGithub");
-  if (g) g.onclick = function () { login("google"); };
-  if (h) h.onclick = function () { login("github"); };
-
-  // Firebase 用 defer 加载 → 这里在 DOMContentLoaded 后执行一定已经就绪
-  /* 门禁初始化（由下面在 DOMContentLoaded 时调用）：
-   * ① 先检查 window.firebase 与 window.FIREBASE_CONFIG：缺任一个说明 defer 的 SDK/站点配置没加载成功（如网络失败），
-   *    用 show() 在遮罩内显示可操作的提示并 return（遮罩保持显示，不会误放行）；
-   * ② 用 FIREBASE_CONFIG 初始化 Firebase，但已有 app（firebase.apps.length 非 0）就跳过，避免重复初始化报错；
-   * ③ 注册 firebase.auth().onAuthStateChanged 回调：已登录 → pass(user)；未登录 → show("")（遮罩 + 已判定标志，app.js 据此不预载模型）。
-   * 无返回值；副作用：初始化 SDK、注册监听、改全局标志与 DOM。 */
-  function init() {
-    if (!window.firebase || !window.FIREBASE_CONFIG) {
-      show("登录组件加载失败（可能是网络问题），刷新一次试试。");
-      return;
-    }
-    try { if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG); } catch (e) {}
-    firebase.auth().onAuthStateChanged(function (user) {
-      if (user) { pass(user); } else { show(""); }
-    });
-  }
-  /* 退出按钮：调用 firebase.auth().signOut() 清除登录态（组件未就绪等异常用 try/catch 吞掉），并立即 show() 显示遮罩与提示；
-   * 随后 onAuthStateChanged 也会以 user=null 再触发一次 show("")，结果一致。 */
-  var lo = document.getElementById("gateLogout");
-  if (lo) lo.onclick = function () { try { firebase.auth().signOut(); } catch (e) {} show("已退出，请重新登录。"); };
-
-  /* 启动时机：Firebase SDK 用 defer 加载，浏览器解析到这里时 readyState 通常还是 "loading"，此时直接调 init 会拿不到 firebase；
-   * 所以注册 DOMContentLoaded 回调（defer 脚本在此之前已按顺序执行完）再初始化。
-   * 若本脚本被延后到解析完成之后才执行（readyState 已不是 "loading"），就立刻 init，避免永远等不到事件。 */
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
-})();
-</script>
-
+<!-- 2026-12-26：TTS 对所有人公开。原先的登录门禁遮罩、Firebase 登录脚本、用户状态条与站长欢迎动画已整体移除；
+     app.js 在加载后直接启动浏览器本地 Worker。文字只在访客自己的浏览器里合成，不上传服务器，也不需要任何站长令牌。 -->
 </body>
 </html>

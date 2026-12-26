@@ -18,7 +18,7 @@
    ========================================================================== */
 /* ----------------------------------------------------------------------------
    【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=7"></script>），必须早于主题、外壳和页面脚本执行。
+   （例如 <script src="/site-config.js?v=8"></script>），必须早于主题、外壳和页面脚本执行。
    【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
    window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
    window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
@@ -43,6 +43,101 @@
 // 真正能否读写站长数据要由服务端安全规则检查已登录身份、邮箱验证状态与 UID。
 // 改 UID 时要一起改 firestore.rules 的 isOwner()；login.js 与 js/owner-welcome.js 也会读取本全局。
 window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
+
+/* ===== 2026-12-26：全站统一的站长判定 + 按需加载 Firebase Auth =====
+ * 背景：以前 site-shell 把「站长」入口无条件写给所有人、排行榜用可篡改的 localStorage 显示管理按钮；
+ * 现在所有站长/管理入口默认隐藏，只有 Firebase 当前真实用户同时满足「UID 等于 SITE_OWNER_UID」且「emailVerified === true」
+ * 才显示。这里只负责前端体验：真正权限仍由 Firestore 规则 isOwner() 与后台 maomao-admin-api 强制校验。
+ * 为什么按需加载：绝大多数页面原来不引 Firebase；site-shell 等模块调用 onChange() 时，若页面已有 window.firebase 就复用，
+ * 否则异步加载公开的 firebase-config.js 与官方 firebase-app/auth compat（仅公开 Web 配置，不含任何密钥）。
+ * 加载失败/离线时所有订阅者保持“非站长”的隐藏状态，不抛未捕获异常，不影响页面公开内容。
+ */
+(function () {
+  "use strict";
+  var subscribers = [];
+  var fb = null;
+  var authUser = null;
+  var ready = false;
+  var started = false;
+
+  /** 全站唯一的站长用户判定：真实 Firebase User、UID 严格相等、邮箱已验证（true 布尔值），三者缺一不可。 */
+  function isOwner(user) {
+    return !!(user && window.SITE_OWNER_UID && user.uid === window.SITE_OWNER_UID && user.emailVerified === true);
+  }
+
+  /** 向所有订阅者广播当前状态；每个回调独立 try/catch，单个页面脚本出错不会影响其它入口或页面。 */
+  function emit() {
+    var owner = ready && isOwner(authUser);
+    subscribers.slice().forEach(function (cb) {
+      try { cb(owner, authUser); } catch (e) {}
+    });
+  }
+
+  /** 动态插入一个同源/官方脚本；失败静默调用 fail（不打印、不阻塞页面），成功后调用 ok。 */
+  function loadScript(src, ok, fail) {
+    try {
+      var s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = ok;
+      s.onerror = fail;
+      (document.head || document.documentElement).appendChild(s);
+    } catch (e) { if (fail) fail(); }
+  }
+
+  /** 复用页面已有或刚加载的 SDK 并初始化一次 App；随后订阅认证状态，每次登录/退出/刷新令牌都重新广播。 */
+  function initSdk() {
+    if (fb) return;
+    try {
+      if (!window.firebase || !window.firebase.auth || !window.firebase.apps) return;
+      if (!window.firebase.apps.length) {
+        if (!window.FIREBASE_CONFIG) return;
+        window.firebase.initializeApp(window.FIREBASE_CONFIG);
+      }
+      fb = window.firebase;
+      var auth = fb.auth();
+      authUser = auth.currentUser || null;
+      auth.onAuthStateChanged(function (user) {
+        authUser = user || null;
+        ready = true;
+        emit();
+      });
+    } catch (e) { fb = null; }
+  }
+
+  /** 启动按需加载：先复用已有 SDK；否则补公开配置，再依次加载 compat app/auth 两个公开脚本。 */
+  function start() {
+    if (started) return;
+    started = true;
+    setTimeout(function () {
+      if (window.firebase && window.firebase.auth) { initSdk(); return; }
+      function loadSdk() {
+        if (window.firebase && window.firebase.auth) { initSdk(); return; }
+        loadScript("https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js", function () {
+          loadScript("https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js", initSdk, function () {});
+        }, function () {});
+      }
+      if (!window.FIREBASE_CONFIG) loadScript("/firebase-config.js?v=2", loadSdk, function () {});
+      else loadSdk();
+    }, 0);
+  }
+
+  window.MMOwner = {
+    /** 纯函数判定：传入 Firebase User 或 null，返回是否真实站长；不读缓存、不认昵称/邮箱。 */
+    isOwner: isOwner,
+    /**
+     * 订阅站长身份：回调参数 (isOwner:boolean, user:FirebaseUser|null)，认证状态每次变化都会调用。
+     * 首次订阅时按需加载 SDK 并读取当前会话；返回取消订阅函数，方便测试或组件卸载。
+     */
+    onChange: function (cb) {
+      if (typeof cb !== "function") return function () {};
+      subscribers.push(cb);
+      if (ready) { try { cb(isOwner(authUser), authUser); } catch (e) {} }
+      else start();
+      return function () { var i = subscribers.indexOf(cb); if (i >= 0) subscribers.splice(i, 1); };
+    }
+  };
+})();
 
 window.SITE_ANNOUNCEMENT = {
   id: "blog-launch-20261224",

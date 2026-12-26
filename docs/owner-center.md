@@ -14,7 +14,7 @@
 
 ## 站长登录欢迎动画（2026-12-24）
 - 触发：只有站长（`uid === window.SITE_OWNER_UID` 且 `emailVerified === true`）在一次**主动登录动作**完成后才会显示一次金色「站长，欢迎回来」。
-- 覆盖登录入口：首页登录门（Google/GitHub/邮箱）、`/owner/` 登录（Google/GitHub/邮箱）、`/tts-web/` 登录（Google/GitHub）；各入口在发起登录前调用 `OwnerWelcome.arm()`（位于 `js/owner-welcome.js`）。
+- 覆盖登录入口：首页登录弹窗（Google/GitHub/邮箱）、`/owner/` 登录（Google/GitHub/邮箱）；各入口在发起登录前调用 `OwnerWelcome.arm()`（位于 `js/owner-welcome.js`）。**2026-12-26 起 `/tts-web/` 对所有人公开，不再有登录入口，也不再加载本模块。**
 - 不触发：刷新/重新打开时已登录、普通账号、游客、认证令牌刷新、同一登录动作的重复回调。退出后再次登录会重新触发。
 - 文件：`js/owner-welcome.js`、`owner-welcome.css`；在 `index.html`、`owner/index.html`、`tts-web/index.html` 引入；主站 SW (`maomao-v98`) 与 TTS SW (`tts-web-v28`) 已更新预缓存。
 - 动画：0.65s 缩放入场 → 停留 3 秒（金色扫光 2 次）→ 0.4s 淡出；总时长约 4.1 秒；`pointer-events:none` 不挡操作；`role=status` 读屏播报一次；`prefers-reduced-motion` 下取消缩放与扫光、约 3 秒后淡出。
@@ -36,7 +36,7 @@
 以下为 2026-12-26「第一印象调整」后的现行规则（覆盖旧实现与旧验证记录）。
 
 ### 1. 登录：从「城门」降级为「门把手」
-- 新访客（无 `guestMode`、无 `authUser`）打开首页/全站默认直接看到完整内容：**不再自动弹 `#loginGate`、不再模糊背景、不自动写 `guestMode` 或匿名登录**。全站只有这一个登录弹窗；管理员/站长工具、TTS、绘图等页面自己的功能门禁保留原样（它们仍要求登录/站长身份，不影响主站继续浏览）。
+- 新访客（无 `guestMode`、无 `authUser`）打开首页/全站默认直接看到完整内容：**不再自动弹 `#loginGate`、不再模糊背景、不自动写 `guestMode` 或匿名登录**。全站只有这一个登录弹窗；**2026-12-26 起 TTS 声库实验室已公开、不再有登录/站长门禁**；`/owner/` 与用户管理、留言管理、玩家汇总、排行榜管理等真正的站长工具仍是功能门禁（未登录/普通用户只显示友好引导）。
 - 顶栏右上角始终有清晰的「登录」入口（`#accountBtn.mm-login-entry`）：点击直接进入登录方式选择（Google / GitHub / 邮箱登录与注册），不需要先点「登录」再走到第二步；Turnstile、Firebase Auth、站长 UID + 邮箱验证、Firestore 规则等安全机制全部保持原样。
 - 登录弹窗可以关闭：右上角 ×、`Esc`、点遮罩均可；带 `role=dialog`、`aria-modal=true`、焦点陷阱和滚动锁；关闭后不写身份标记、焦点回到打开前的元素（或顶栏登录入口），「登录」入口恢复。
 - 游客能力保留：通过登录弹窗里的「不登录，直接进入」仍可写入 `guestMode` 并显示游客账号；也可直接用右上角入口选择登录。已登录用户的头像、昵称、退出、站长入口（仅站长 UID 且 `emailVerified === true` 真实账号）照旧；退出后回到公开浏览状态（右上角「登录」），不立刻弹窗。
@@ -59,3 +59,32 @@
 ### 3. 版本与验证（2026-12-26）
 - 版本：`site-shell.js v21`、`site-system.css v23`、`main.js v26`、`login.js v26`、`contact.js v5`、`owner/owner.js v9`、`owner/owner.css v5`、`SW maomao-v121`（注册 `sw.js?v=121`）；`site-config.js v7`、`site-pages.css v18` 未改动。
 - 验证：本地真实 Chrome（无头）全新 profile / 清存储的 1440、390、768、320 首屏与登录、留言提示、普通/紧急公告本地 mock Firestore REST 全部分支、冷却/换 ID/独立记忆/不叠层/站长中心 mock 编辑保存/亮暗/reduced/键盘；Pages 构建后线上真实 Chrome 桌面与手机新访客复验。真实线上公告数据与规则均未写入或改动；站长真实登录、真实 OAuth/Turnstile 完整登录提交和真实 TTS 合成仍建议本人用真实账号走一遍。
+
+
+## 2026-12-26（第二轮）TTS 公开、站长入口统一隐藏、后端安全加固
+
+### 1. TTS 声库实验室对所有人公开
+- `/tts-web/` 是纯浏览器本地合成（sherpa-onnx wasm + MeloTTS），不经过 `maomao-admin-api`，不需要也不会拿到任何站长令牌/管理凭据。公开化移除了整页登录遮罩、用户状态条、Firebase app/auth SDK、firebase-config.js 与 owner-welcome 脚本/样式；`tts-web/app.js` 在加载后直接 `startWorker()`，不再有 `__ttsGate*` 回调、3 秒兜底或任何站长 UID 检查。
+- 引擎胶水/wasm/.data 改为与页面同源（`tts-web/tts-worker.js` 用 `new URL("./", self.location.href)` 推导，线上即 `https://maomaowang.top/tts-web/`，本地预览即 `http://127.0.0.1:PORT/tts-web/`），不再写死旧 `maomao1ovo1.github.io` 再 301。模型仍只从公开仓库 `maomao-site-assets` 的 `tts/` 原始地址读取；文字只经 postMessage 给同源 Worker、本机合成，不上传。
+- 首页作品卡、共享抽屉/页脚、`/tts-web/` 本身都对未登录游客、普通登录用户、站长公开；亮暗主题、加载进度、首次约 170MB 大体积提示/缓存说明保留。旧页面 `/games/tts.html`（原本仅站长且依赖 127.0.0.1:3081 本机服务，公开访客不可用）改为安全跳转到 `/tts-web/`，不再有仅站长门槛或坏掉的合成表单。
+- 公开的只有浏览器本地合成能力；`maomao-admin-api` 里遗留的服务端 `/api/tts*`、`/api/prefs`、`/api/tts/lexicon` 仍只供站长使用（未向普通用户/游客开放任何服务器合成额度或凭据）。公开 TTS 输入受 HTML 控件范围与 `tts-web/app.js` 校验约束（文本来自本地 textarea，只进相同源 Worker；读音纠正本地解析/存储）。
+- 版本：`tts-web/app.js v28`、`tts-web/tts-worker.js v23`、`tts-web/sw.js VERSION tts-web-v33`（CORE 移除 owner-welcome 资源）；`games/tts.html` 改为纯跳转页。
+
+### 2. 站长/管理入口只对真实站长显示
+- 统一判定：`site-config.js` 暴露 `window.MMOwner.isOwner(user)` = 真实 Firebase User、`user.uid === SITE_OWNER_UID` 且 `user.emailVerified === true`，严格布尔；同时提供 `MMOwner.onChange(cb)` 按需复用/加载公开 Firebase Auth SDK（页面已有 SDK 则复用；否则异步加载公开 `firebase-config.js` 与官方 compat app/auth；失败/离线保持非站长、不抛未捕获异常）。
+- 共享外壳 `site-shell.js`：顶栏「站长」和抽屉「站长入口」默认**不插入 DOM**；只有 `MMOwner.onChange` 报告真实站长才插回原位置，退出/降权立即移除。游客与普通登录用户页面中没有任何站长/管理链接，手机抽屉同样不可见。
+- 首页账号菜单 `#accOwnerSection`、登录欢迎动画 `js/owner-welcome.js`、博客快捷操作 `blog/blog-admin.js` 全部走 `MMOwner.isOwner`（或同款严格兜底）；缓存 `authUser` 恢复时第三参传 null，不显示站长入口；普通用户主动登录不会播放金色欢迎动画，只有站长主动登录才播放一次。
+- 管理页统一：`games/admin.html` 删除“显示名含毛毛/maomao1ovo1就放行”的危险旧逻辑，改 `MMOwner.isOwner`；`games/users.html`、`games/allplayers.html` 删除可逆混淆的邮箱匹配，改 `MMOwner.isOwner`；`games/contact-manager.html` 不再“只要登录就显示面板”，改仅真实站长显示/请求；`games/ranking.html` 删除读可篡改 `localStorage.authUser` 邮箱/昵称正则显示「管理」的逻辑，改 `MMOwner.onChange`，站长当前昵称高亮也只在真实站长时添加。
+- 直接访问处理：`/owner/` 加载态不显示后台标题（`#ownerHead` 默认 hidden，仅 `ownerWork` 时显示）；未登录只显示「这里是站长自留地」登录卡 + 回首页/去读博客；普通登录用户（含站长 UID 但邮箱未验证）只显示「这里是站长自留地，你不是站长哦」+ 回首页 + 退出当前账号，不加载文章/公告，不显示任何后台表单、工具或数据；站长本人显示原完整工作台。
+- 其他管理页（排行榜管理、用户管理、玩家汇总、站长留言箱）：页面标题默认中性友好文案，真正管理标题 `#adminPageTitle` 默认 `display:none`，`#panel` 默认隐藏且只有真实站长才展示；未登录显示友好登录引导与「回首页」，普通登录用户显示「这里是站长自留地，你不是站长哦」+「回首页」；普通用户不会调用 `/api/users`、`/api/feedback/list` 等后台接口，登出时清空已渲染的表格/留言/令牌引用；异步请求返回时再次确认仍是真实站长才渲染，防止加载中途退出后旧数据残留。
+- 前端隐藏只是体验：Firestore `isOwner()`（UID + `email_verified`）与后台 API 的独立令牌校验仍是真正边界；本次未放宽任何规则。
+
+### 3. 后端 maomao-admin-api 安全加固（2026-12-26，独立私有仓库）
+- 站长判定统一 `OWNER_UID`（默认与 `site-config.js` / `firestore.rules` 相同）+ `email_verified === true`（若配置 `OWNER_EMAIL` 还要求已验邮箱匹配）；不再只比邮箱，更不认显示名/本地缓存/客户端 uid/role。每个敏感接口独立 `verifyIdToken`（8 秒超时）；未登录 401、非站长/未验证 403。
+- 全局：`trust proxy`、安全响应头（nosniff/DENY/Referrer-Policy/Permissions-Policy/CSP/HSTS/no-store/自定义构建号）、`x-powered-by` 关闭、JSON 仅普通对象（拒绝数组/null/异常类型/原型污染字段）、512KB 请求体上限、25 秒请求超时；统一中文错误且不返回堆栈/路径/第三方原文；日志只记错误码。
+- 输入校验：留言发送 `{name,text}` 仅这两个字段，必须字符串、trim 后非空、昵称 ≤20/正文 ≤500、拒绝 NUL/控制字符与昵称换行；uid 只取已验 token；同 IP 或同 uid 60 秒内最多 1 条；每 IP 另有分钟级限频。留言删除仅 `{id}` 字符串 1–64 位安全字符且拒绝 `__proto__`/`constructor`/`prototype`；留言列表只接受空对象；`/api/hello` 仅 `{device}` 字符串 ≤64 安全字符且按 token uid 节流；`/api/users` 仅固定官方 Admin SDK `listUsers(1000)` 与固定集合读取；`/api/tts` 仅站长且文字 ≤50000/数值必须有限 number 并按白名单范围夹紧；`/api/prefs` 严格数值类型/范围；`/api/tts/lexicon` 限 20000 字符/2000 行。
+- `/api/diag` 改为仅站长可读的脱敏状态；公开 `/api/health` 只返回 `{ok,build}`；新增未知接口统一 404 JSON；TTS 任务 ID 继续用 16 字节密码学随机值，并定期清理超 1 小时任务/临时音频。
+- 本地攻击测试（真实 Express + 假 firebase-admin/假 TTS，79 项全通过）覆盖：未登录/普通用户/未验证站长/错误邮箱站长访问 `/api/users`、`/api/feedback/*`、`/api/tts*`、`/api/prefs`、`/api/diag`；伪造 `uid/role/email` 多余字段；数组/null/畸形 JSON/超 512KB/原型污染字段；非字符串/超长/控制字符/注入型留言 ID、设备码、任务 ID；错误类型/越界数值；限频 429；异常日志脱敏。线上匿名只读攻击面复验见本轮最终汇报；无真实站长/普通测试账号凭据，线上正向登录接口回归由本地 mock 覆盖并如实说明。
+
+### 4. 版本（2026-12-26 第二轮）
+- `site-config.js v8`、`site-shell.js v22`、`login.js v27`、`owner/owner.js v10`、`js/owner-welcome.js v2`、`blog/blog-admin.js v3`、`main.js v27`（仅 SW 注册地址随缓存更新）、`SW maomao-v122`（注册 `sw.js?v=122`）；`tts-web/app.js v28`、`tts-web/tts-worker.js v23`、`tts-web/sw.js VERSION tts-web-v33`。其它未改资源（site-system v23、site-pages v18、owner.css v5、contact.js v5 等）不回退。

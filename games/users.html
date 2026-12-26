@@ -34,7 +34,7 @@
 
 <head>
 <!-- 区块：文档头部资源 —— 站点公开配置、内联域名归一脚本、共享访问门禁、图标、页面标题与内联样式。 -->
-<script src="/site-config.js?v=7"></script>
+<script src="/site-config.js?v=8"></script>
 <meta charset="UTF-8">
 <!-- 区块：GitHub Pages 域名小写归一内联脚本 —— 只在 hostname 含 github.io 且有大写字母时整页替换跳转，
      Firebase Auth 的授权域名区分大小写；下面脚本内部注释说明替换 location.href 主机段的做法。 -->
@@ -123,14 +123,15 @@ if(localStorage.getItem("theme") !== "light"){
 }
 </script>
 
-<!-- 区块：页面标题 —— 静态文案。 -->
-<h1>👥 用户管理</h1>
+<!-- 区块：页面标题 —— 非站长只看到友好提示标题；#adminPageTitle 默认隐藏，真实站长验证通过后才显示。 -->
+<h1 id="ownerGateTitle">这里是站长自留地</h1>
+<h1 id="adminPageTitle" style="display:none">👥 用户管理</h1>
 
-<!-- 区块：登录门 #gate —— 初始显示，只说明仅站长可用；匹配站长邮箱并取得 token 后由登录状态回调隐藏。
-     #gateWhy 由回调写入“已登录但非站长”或“请先登录”的动态提示。 -->
+<!-- 区块：登录门 #gate —— 未登录/普通用户只给友好中文提示与「回首页」，不显示任何管理表单；
+     统一由 MMOwner.isOwner（真实 User + UID 匹配 + emailVerified === true）放行本站长，后台还会独立校验 ID token。 -->
 <div id="gate" class="gate">
-    <p>⚠️ 这个页面只有<b>站长（毛毛账号）</b>能用。</p>
-    <p id="gateWhy">请先登录毛毛账号。</p>
+    <p id="gateWhy">这里是站长自留地，只有站长本人可以进入。请先回首页登录站长账号。</p>
+    <a href="/" style="display:inline-block;margin-top:10px;padding:10px 18px;border-radius:10px;background:#7C5CBF;color:#FBF9FE;text-decoration:none;font-weight:600;">← 回首页</a>
 </div>
 
 <!-- 区块：用户管理面板 #panel —— 初始 style="display:none"，站长邮箱通过前端检查后显示；#msg 是加载/错误/人数
@@ -179,11 +180,9 @@ if(localStorage.getItem("theme") !== "light"){
 // ===== 配置 =====
 const API_BASE = "https://maomao-admin-api.onrender.com";   // 站长后台 API（maomao-admin-api）
 // API_BASE 是 Render 上部署的站长后台地址；本页只调用同源的 /api/users 路径（GET，带 Bearer 令牌）。
-// 站长邮箱（混淆存储，防爬虫；与 login.js 一致）
-// 立即执行函数：atob 把 Base64 还原为文本 → split("") 拆成字符 → reverse 逆序 → join 拼回 → toLowerCase 转小写；
-// 任一解码步骤抛错则 catch 返回空串，此时正常用户邮箱无法与 "" 匹配，面板不会显示（失败关闭界面入口）。
-// 混淆不是加密或权限控制，只是降低源码直接采集站长邮箱的门槛；真正的用户数据授权在后端。
-const OWNER_EMAIL = (function(){ try { return atob("bW9jLmxpYW1nQDFvdm8xb2Ftb2Ft").split("").reverse().join("").toLowerCase(); } catch(e){ return ""; } })();
+// 站长判定（2026-12-26 统一）：不再在前端保存可逆的混淆邮箱，也不读显示名/缓存；
+// 统一调用 site-config.js 的 MMOwner.isOwner(user) —— 真实 Firebase User、UID === SITE_OWNER_UID、emailVerified === true。
+// 真正的数据授权仍由后台 maomao-admin-api 独立验证 Bearer ID token（UID + 邮箱已验证）。
 
 // __idToken：Firebase 登录后拿到的短期身份令牌（ID token）。初始为 null，由下面的回调异步填入；
 // 它只放在 Authorization: Bearer 请求头里发给后台，不写入 localStorage、不打印；loadUsers 没有 token 时只提示等待。
@@ -199,20 +198,27 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
  * 副作用仅界面显隐与后续 API 读取。前端邮箱比较只是入口体验，数据授权由后台验证 Bearer token 决定。
  */
 firebase.auth().onAuthStateChanged(function(user){
-    if (user && String(user.email || "").toLowerCase() === OWNER_EMAIL) {
-        // 匹配站长邮箱：先切换显示，再把“取 token → 加载用户”串成异步链，保证请求时已拿到令牌。
+    if (window.MMOwner && window.MMOwner.isOwner(user)) {
+        // 真实站长：恢复管理页标题与面板，再把“取 token → 加载用户”串成异步链，保证请求时已拿到令牌。
         document.getElementById("gate").style.display = "none";
+        document.getElementById("ownerGateTitle").style.display = "none";
+        document.getElementById("adminPageTitle").style.display = "block";
         document.getElementById("panel").style.display = "block";
         // 匿名回调 t：getIdToken() 成功返回后收到 Firebase ID token 字符串（短期身份凭证）；存入模块级 __idToken
         // 后立刻调 loadUsers()。如果用户很快退出，令牌过期/失效由后台返回 401，前端只提示重新登录。
-        user.getIdToken().then(function(t){ __idToken = t; loadUsers(); });
+        user.getIdToken().then(function(t){ if (window.MMOwner.isOwner(firebase.auth().currentUser)) { __idToken = t; loadUsers(); } });
     } else {
-        // 未登录或邮箱不匹配：恢复门禁、隐藏面板；三元表达式按是否有 user 给出不同提示文字。
+        // 未登录/普通用户/未验证：恢复友好提示、隐藏面板并清空已渲染行和令牌引用，不给普通用户看到半截后台。
+        __idToken = null;
         document.getElementById("gate").style.display = "block";
         document.getElementById("panel").style.display = "none";
+        document.getElementById("ownerGateTitle").style.display = "block";
+        document.getElementById("adminPageTitle").style.display = "none";
+        var tb = document.getElementById("tbody"); if (tb) tb.innerHTML = "";
+        var msgEl = document.getElementById("msg"); if (msgEl) msgEl.textContent = "加载中...";
         document.getElementById("gateWhy").textContent = user
-            ? "当前登录：" + user.email + "（不是站长账号）"
-            : "请先登录毛毛账号。";
+            ? "这里是站长自留地，你不是站长哦。"
+            : "这里是站长自留地，只有站长本人可以进入。请先回首页登录站长账号。";
     }
 });
 
@@ -252,6 +258,8 @@ function loadUsers(){
     // 匿名回调：d 是上一步的响应数据（错误分支为 null）；null 时静默返回，否则把 users 数组（缺省为 []）交给渲染。
     .then(function(d){
         if(!d) return;
+        // 异步返回时再确认当前仍是真实站长；期间退出/切换账号则丢弃结果，不渲染到隐藏面板。
+        if (!(window.MMOwner && window.MMOwner.isOwner(firebase.auth().currentUser))) return;
         renderUsers(d.users || []);
     })
     // 匿名回调（错误处理）：网络错误、JSON 解析异常等 → 显示 e.message，没有消息则显示“网络错误”，使用红色样式。
@@ -316,6 +324,6 @@ function fmtTime(t){
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载公共页脚/浮层等；不参与用户列表接口或鉴权。 -->
-<script src="/site-shell.js?v=21" defer></script>
+<script src="/site-shell.js?v=22" defer></script>
 </body>
 </html>

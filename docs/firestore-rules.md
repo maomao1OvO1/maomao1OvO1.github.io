@@ -57,3 +57,10 @@
 - **为什么不用 `level` 字段**：本机没有可用的 Firebase/gcloud 发布凭据（无 CLI、无 configstore/gcloud 凭据或服务账号文件），而增加 `level` 字段必须改并发布规则，否则新规则下发前的写入会被 `annOk` 白名单拒绝、旧规则也不允许 level；不应为了界面体验放宽或绕过规则。因此级别只编码在规则本就允许的 `id` 字符串里：**id 以 `urgent-` 开头 = 紧急公告**，其余（含所有旧数据）一律普通公告。站长中心保存前把所选级别规范化为 `urgent-` 前缀，写入对象只含上述白名单字段，**绝不写 `level`**；`urgent-` 前缀计入 `id` 的 1–80 字符限制，由站长中心前端校验、线上规则照常强制。
 - **只读兼容**：前台（`site-shell.js`）与站长中心（`owner/owner.js`）判断紧急时兼容读取已有的 `level === "urgent"`（例如站长日后在 Firebase 控制台手动添加），但读取 Firestore REST 时只映射现有字段并可选读 `level.stringValue`，不写回、不依赖它。
 - **测试方式与边界**：公告分级、冷却、独立记忆、站长中心编辑保存均用本地真实 Chrome + 本地 mock Firestore REST / mock Firebase SDK 验证，不接触生产凭据；未对线上规则/公告做真实写入测试，因此不存在需要恢复的线上测试字段。真实站长登录保存回归建议本人在已发布规则下用原字段验证（`id` 带 `urgent-` 前缀仍在原规则范围内，无需改规则）。
+
+
+## 2026-12-26（第二轮）安全加固：规则未修改
+
+- 本轮审查确认现行线上 `isOwner()` 已是 `request.auth != null && request.auth.token.email_verified == true && request.auth.uid == "33IOWRVpxVVJ7G8j5YI3DWdUjUE2"`（UID + 邮箱已验证），与前端统一的 `MMOwner.isOwner`、后端 `OWNER_UID` + `email_verified` 判定完全一致；`scores` 公开创建/更新受 `goodScore` 限制、删除仅 `isOwner()`；`special` 公开读、写仅 `isOwner()`；`blog_posts` 草稿仅站长可读、写/删仅 `isOwner()`；`site_announcement/current` 公开读、写仅 `isOwner() && annOk()`；其余默认拒绝。
+- 本轮**没有修改、发布或回读任何 ruleset**，也没有写入生产 Firestore 数据；因此不需要备份/恢复线上规则或数据。原因仍是没有可用的 Firebase Rules 发布凭据，且现有规则已经强制 UID + 邮箱验证与最小权限，无需为了隐藏按钮或公开 TTS 放宽任何规则。
+- 公开 TTS（`/tts-web/`）是浏览器本地合成，不读写 Firestore，模型只来自公开静态仓库；TTS 云同步遗留接口继续通过后台 Admin SDK 访问仅站长可用的 `/api/tts*`、`/api/prefs`，未将任何 Firestore 集合向普通用户开放。

@@ -19,7 +19,7 @@
 <!-- 区块：文档头部资源 —— 字符集、站点配置、访问门禁、图标与公共样式。
      数据来自静态资源；?v= 为浏览器缓存破旧版本号，改动共享资源时按项目流程统一递增。 -->
 <meta charset="UTF-8">
-<script src="/site-config.js?v=7"></script>
+<script src="/site-config.js?v=8"></script>
 <script defer src="/gate.js?v=6"></script>
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
@@ -106,14 +106,23 @@ const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/datab
 const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
 const OWNER = "毛毛";   // 默认呼吸灯名字（兜底）
 
-// 站长邮箱（混淆存储，防爬虫；与 login.js 一致）
-// 立即执行函数返回站长邮箱：atob 解码 Base64 文本 → 逐字符反转 → 转小写。只是混淆而非加密，
-// 仅用于减少源码被直接采集，不能当作安全认证；atob 对坏数据可能抛错，catch 返回空串表示未知。
-const OWNER_EMAIL = (function(){ try { return atob("bW9jLmxpYW1nQDFvdm8xb2Ftb2Ft").split("").reverse().join("").toLowerCase(); } catch(e){ return ""; } })();
-
 // 呼吸灯名单（默认先含毛毛；从 Firestore special/vips 读取，站长登录时自动加自己当前名字）
 // VIP 用 Set 保存不重复的名字（区分大小写），命中者在榜单上加皇冠与 owner 高亮样式。
 let VIP = new Set([OWNER]);
+// 2026-12-26：是否真实站长由 site-config.js 的 MMOwner 统一判断（真实 Firebase User + UID 相等 + emailVerified === true）。
+// 不再读可被篡改的 localStorage.authUser/昵称/邮箱；管理按钮默认隐藏，只有确认后才显示；普通用户/游客永远看不到入口。
+let mmIsOwner = false;
+if (window.MMOwner && typeof window.MMOwner.onChange === "function") {
+    window.MMOwner.onChange(function (ok) {
+        mmIsOwner = ok === true;
+        var adminBtn = document.getElementById("adminBtn");
+        if (adminBtn) adminBtn.style.display = mmIsOwner ? "" : "none";
+        if (mmIsOwner) {
+            // 站长当前昵称也加入本机呼吸灯高亮（沿用原体验；不需要写任何数据）。
+            try { var ownerPlayer = localStorage.getItem("playerName"); if (ownerPlayer) VIP.add(ownerPlayer); } catch (e) {}
+        }
+    });
+}
 
 // 玩家名公开可写，展示时必须转义（防 XSS）
 /**
@@ -125,26 +134,7 @@ let VIP = new Set([OWNER]);
  */
 function escHtml(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 
-// ===== 站长专属：仅毛毛账号显示「管理」入口 =====
-// 下面是立即执行函数（IIFE）：定义后马上运行，只为在页面加载时决定管理按钮显隐，没有外部调用。
-// localStorage 是浏览器本地键值存储，访客可看懂并篡改 authUser，因此本判断只能改善体验：
-// 按钮显示不等于获得权限；即使手工把按钮显示出来，管理页操作与 Firestore 写入仍由云端身份/规则把关。
-(function(){
-    try {
-        // authUser 不存在或不是合法 JSON 时 JSON.parse 会抛错，统一由 catch 静默忽略，保持按钮隐藏。
-        var a = JSON.parse(localStorage.getItem("authUser") || "null");
-        if (a) {
-            // 邮箱统一转小写再比较；名字按原样取。正则只用于前端显示：“@”前是固定标识，
-            // 域名限定 gmail 或 163（正则点已转义，$ 要求结尾）；/i 与 /毛毛|maomao1ovo1/i 的 i 表示不区分大小写。
-            // 这是历史兼容判断，并非权威的站长 UID + 邮箱验证；改身份策略时不要只改这里。
-            var em = String(a.email || "").toLowerCase();
-            var nm = String(a.name || "");
-            var isMao = /maomao1ovo1@(gmail|163)\.com$/.test(em) || /毛毛|maomao1ovo1/i.test(nm);
-            if (isMao) document.getElementById("adminBtn").style.display = "block";
-        }
-        // 解析失败或本地存储不可用时保持入口隐藏，不影响榜单读取。
-    } catch (e) {}
-})();
+// 管理员入口显隐已统一到上面的 MMOwner.onChange（在 VIP 定义之后）；旧的 localStorage 邮箱/昵称正则判断已移除。
 
 // 游戏定义(与服务器 GAMES 一致; best=min 越小越好如猜数字, max 越大越好)
 // GAMES 的键就是 scores 文档里的 game 字段与下拉框 value；改键名或增删游戏需与
@@ -238,12 +228,10 @@ function loadVip(){
         var arr = (d.fields && d.fields.names && d.fields.names.arrayValue && d.fields.names.arrayValue.values) || [];
         var names = arr.map(function(v){ return v.stringValue; }).filter(Boolean);
         VIP = new Set(names.length ? names : [OWNER]);
-        // 站长登录时：把他正用着的名字也加进名单（不管改叫什么都亮）
-        // authUser 里的 email 是本站登录后写下的本地缓存，只有与混淆得到的 OWNER_EMAIL 相同才处理；
-        // 这是额外高亮体验，不代表管理员权限，失败/缺失 playerName 就不添加。
+        // 站长登录时：把他正用着的名字也加进名单（不管改叫什么都亮）。
+        // mmIsOwner 只由 MMOwner.onChange 根据真实 Firebase 用户设置；这是额外高亮体验，不代表管理员权限，失败/缺失 playerName 就不添加。
         try {
-            var a = JSON.parse(localStorage.getItem("authUser") || "null");
-            if (a && String(a.email || "").toLowerCase() === OWNER_EMAIL) {
+            if (mmIsOwner) {
                 var pn = localStorage.getItem("playerName");
                 if (pn) VIP.add(pn);
             }
@@ -422,6 +410,6 @@ function loadRank(seq) {
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
-<script src="/site-shell.js?v=21" defer></script>
+<script src="/site-shell.js?v=22" defer></script>
 </body>
 </html>

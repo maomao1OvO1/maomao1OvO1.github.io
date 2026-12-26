@@ -11,20 +11,20 @@
  *   ③ fetch：模型请求走「缓存优先→网络→写模型缓存」；页面导航走「网络优先→断网回退缓存」；
  *      其余同源 GET 静态资源走「缓存优先 + 后台刷新」。
  * 【修改注意点】
- *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v31），
- *     并更新 index.html 里引用脚本的 ?v=（app.js?v=25、tts-worker.js?v=22、php2lex.js?v=22 等），
+ *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v33），
+ *     并更新 index.html 里引用脚本的 ?v=（app.js?v=28、tts-worker.js?v=23、php2lex.js?v=22 等），
  *     否则老访客的浏览器会继续用旧缓存，出现「改了没生效」。
  *   - MODELS_CACHE 故意和 VERSION 分开管理：只有模型内容/存放布局变化时才递增它（当前 tts-web-models-v7），
  *     不要跟着每次发版一起改，否则会把用户已下载的 170MB 模型一起清掉，逼他们重新下载。
  *   - CORE 里的每一项都必须真实存在且可访问：addAll 是原子操作，只要有一项失败，本次安装就整体失败、新 SW 不生效。
  *   - 不要随手改动匹配规则或缓存键，否则旧缓存可能匹配不到、白占存储空间。
  */
-const VERSION = 'tts-web-v31';   // 2026-12-26：TTS 登录门禁接入深/浅主题并提高小字对比度，页面壳缓存作废
+const VERSION = 'tts-web-v33';   // 2026-12-26：TTS 取消登录门禁、对所有人公开（移除 Firebase/owner-welcome 依赖），页面壳缓存作废
 const MODELS_CACHE = 'tts-web-models-v7';
 /* 预缓存清单 CORE：SW 安装时一次性取回的页面运行骨架。
  * './'、'./index.html' 是页面壳；'./app.js' 是主线程 UI；'./tts-worker.js' 是合成 Worker；
  * './sherpa-onnx-wasm-main-tts.js/.wasm/.data' 依次是 wasm 胶水脚本、wasm 字节、打包的数据文件；
- * './sherpa-onnx-tts.js' 是 JS 绑定；最后两项是站长登录后的欢迎动画脚本/样式（同源绝对路径）。
+ * './sherpa-onnx-tts.js' 是 JS 绑定。2026-12-26 起页面不再加载登录/Firebase/站长欢迎动画，因此清单也移除它们。
  * 这里没有列 php2lex.js（它以 ?v=22 直接加载）：它不进预缓存，首次请求时由下面的静态资源分支纳入缓存。 */
 const CORE = [
   './',
@@ -34,9 +34,7 @@ const CORE = [
   './sherpa-onnx-wasm-main-tts.js',
   './sherpa-onnx-wasm-main-tts.wasm',
   './sherpa-onnx-wasm-main-tts.data',
-  './sherpa-onnx-tts.js',
-  '/owner-welcome.css?v=1',
-  '/js/owner-welcome.js?v=1'
+  './sherpa-onnx-tts.js'
 ];
 
 /* install 事件：预缓存 CORE 里的全部资源。
@@ -96,7 +94,7 @@ self.addEventListener('fetch', (e) => {
   }
 
   /* 非模型的动态请求不碰：只接管同源 GET 静态资源。
-   * 跨域请求（Firebase 登录/鉴权、外部统计等）和 POST/PUT 等写请求直接放行，避免把账号/动态数据缓存成旧副本。 */
+   * 跨域请求（公开模型源、外部统计等）和 POST/PUT 等写请求直接放行，避免把非本站资源或动态数据错误缓存。 */
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
 
   /* 页面导航：网络优先（2026-09-15 加）—— 原来导航也走 cache-first，改完页面老用户要二次访问才看到新版。 */

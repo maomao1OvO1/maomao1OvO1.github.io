@@ -206,13 +206,14 @@
     // 其它情况一律视为无权限并移除按钮。这只是体验层，删除请求最终仍由 Firestore 规则校验。
     auth.onAuthStateChanged(function (user) {
       currentUser = user || null;
-      isOwner = !!(currentUser && currentUser.uid === window.SITE_OWNER_UID && currentUser.emailVerified === true);
+      // 统一站长判定：site-config.js 的 MMOwner.isOwner（真实 User、UID 相等、邮箱已验证）；缺失时保留同款兜底。
+      isOwner = !!(currentUser && (window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(currentUser) : (currentUser.uid === window.SITE_OWNER_UID && currentUser.emailVerified === true)));
       if (isOwner) scan(); else removeActions();
     });
     // 注册订阅时 SDK 可能已恢复上次登录（onAuthStateChanged 稍后才回调）：先按当前用户立刻扫一次，减少按钮出现的延迟。
     if (auth.currentUser) {
       currentUser = auth.currentUser;
-      isOwner = !!(currentUser && currentUser.uid === window.SITE_OWNER_UID && currentUser.emailVerified === true);
+      isOwner = !!(currentUser && (window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(currentUser) : (currentUser.uid === window.SITE_OWNER_UID && currentUser.emailVerified === true)));
       if (isOwner) scan();
     }
   }

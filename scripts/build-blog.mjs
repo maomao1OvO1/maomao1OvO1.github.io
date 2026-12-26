@@ -34,7 +34,7 @@ const SHOW_DRAFTS = process.argv.includes("--drafts");
 // 新增迁移时把 slug 加进来，并把原 Markdown 从 blog/posts/ 移除（旧 URL 会 302 到动态文章页）。
 const MIGRATED = new Set(["hello-blog"]);
 // 资源版本集中维护：改脚本/CSS 后在这里一起 bump，避免模板和页面版本不一致。
-const V = { siteSystem: "23", sitePages: "18", siteShell: "21", blogCss: "4", blogJs: "4", dynamicJs: "4", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
+const V = { siteSystem: "23", sitePages: "18", siteShell: "22", blogCss: "4", blogJs: "4", dynamicJs: "4", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
 /**
@@ -160,7 +160,7 @@ function renderMarkdown(md) {
  * 模板里的 HTML 注释会原样出现在每个生成的博客页开头；引用的版本号全部来自上方 V 表，不在这里写死数字。
  */
 const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page") => `<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=7"></script><!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
+<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=8"></script><!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- 区块：页面标题、描述、canonical 与社交分享卡片（og/twitter）、主题色、站点图标；标题和描述都从本函数参数转义后写出 -->
 <title>${esc(title)}</title><meta name="description" content="${attr(desc)}"><link rel="canonical" href="${esc(canonical)}">

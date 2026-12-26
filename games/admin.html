@@ -45,7 +45,7 @@
 <head>
 <!-- 区块：头部配置与内联兼容脚本 —— site-config.js 是站点公开配置；下面两个内联脚本只做
      github.io 域名大小写归一与读取主题，不访问 Firestore。 -->
-<script src="/site-config.js?v=7"></script>
+<script src="/site-config.js?v=8"></script>
 <meta charset="UTF-8">
 <!-- 区块：GitHub Pages 域名小写归一 —— 只在主机名含 github.io 且有大写字母时整页跳转。 -->
 <script>
@@ -144,15 +144,15 @@ if(localStorage.getItem("theme") !== "light"){
 }
 </script>
 
-<!-- 区块：页面标题 —— 静态文字；具体功能在下面登录门与管理面板。 -->
-<h1>🏆 排行榜管理</h1>
+<!-- 区块：页面标题 —— 2026-12-26 起普通访客只看到友好提示标题；真正的管理页标题 #adminPageTitle 默认 hidden，
+     仅 MMOwner.isOwner（UID 匹配且邮箱已验证）通过后显示，避免直接访问时露出半截后台。 -->
+<h1 id="ownerGateTitle">这里是站长自留地</h1>
+<h1 id="adminPageTitle" style="display:none">🏆 排行榜管理</h1>
 
-<!-- 登录门 gate：未登录 or 非站长账号时显示这里，阻止进入管理面板 -->
-<!-- 区块：登录门 #gate —— 初始可见，只放提示；下方 onAuthStateChanged 回调在通过显示名匹配后
-     用 style.display 隐藏它并显示 #panel。它的隐藏不是安全凭据，数据访问仍由规则校验。 -->
+<!-- 登录门 gate：未登录 / 普通用户时显示友好中文提示与「回首页」，不显示任何管理表单；只有真实站长才隐藏它并显示 #panel。 -->
 <div id="gate" class="gate">
-    <p>⚠️ 这个页面只有<b>站长（毛毛账号）</b>能用。</p>
-    <p id="gateWhy">请先登录毛毛账号。</p>
+    <p id="gateWhy">这里是站长自留地，只有站长本人可以进入。请先回首页登录站长账号。</p>
+    <a href="/" style="display:inline-block;margin-top:10px;padding:10px 18px;border-radius:10px;background:#7C5CBF;color:#FBF9FE;text-decoration:none;font-weight:600;">← 回首页</a>
 </div>
 
 <!-- 管理主面板 panel：站长登录成功后才显示，包含四大块：查看/改/删、添加记录、删除玩家、呼吸灯名单 -->
@@ -293,25 +293,34 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); } /
  * 真实删除/写名单仍必须由 Firestore 规则验证带过来的 ID token 与站长 UID/邮箱验证状态。
  */
 firebase.auth().onAuthStateChanged(function(user){
-    if (user && /毛毛|maomao1ovo1/i.test(String(user.displayName || user.email || ""))) {  // 显示名判定（零邮箱；服务端另有鉴权）
-        // 先按前端显示名规则开放管理面板；布尔标记与面板显隐本身不赋予 Firestore 权限。
-        __owner = true;        // 是站长：解锁面板
+    // 2026-12-26 安全修复：旧版用“显示名包含毛毛/maomao1ovo1”判断，任何用户改昵称即可误开管理面板。
+    // 现在统一使用 site-config.js 的 MMOwner.isOwner：真实 Firebase User、UID === SITE_OWNER_UID 且 emailVerified === true。
+    // 本轮只保留站长可见入口；真正的删除/名单写入仍由 Firestore 规则验证 ID token 与 isOwner()（后端不在这里放权）。
+    var isOwner = !!(window.MMOwner && window.MMOwner.isOwner(user));
+    if (isOwner) {
+        __owner = true;        // 是真实站长：解锁面板
         document.getElementById("gate").style.display = "none";   // 隐藏登录门
+        document.getElementById("ownerGateTitle").style.display = "none";
+        document.getElementById("adminPageTitle").style.display = "block";
         document.getElementById("panel").style.display = "block"; // 显示管理面板
         // 获取 Firebase ID token（短期身份令牌，getIdToken 返回 Promise，可能稍后才写入）；
         // 敏感 DELETE/PATCH 请求以 Authorization: Bearer 携带它，由规则核验签名与身份。
         // 下面的匿名回调参数 t 即 token 字符串；若尚未到手就点删除/保存，界面会提示稍等。
-        user.getIdToken().then(function(t){ __idToken = t; });    // 取 ID token 供删除用
+        user.getIdToken().then(function(t){ if (__owner) __idToken = t; });    // 取 ID token 供删除用；期间若退出则丢弃
         init();                                                   // 初始化游戏下拉并加载数据
     } else {
-        // 未登录或未匹配：保持/恢复锁定；下面用三元表达式区分“已登录但非站长”与“访客未登录”。
-        __owner = false;       // 非站长：保持锁定
+        // 未登录、普通用户、未验证邮箱或被降权：隐藏后台、清掉敏感引用与已渲染内容，只给友好提示和回首页。
+        __owner = false; __idToken = null;
         document.getElementById("gate").style.display = "block";   // 显示登录门
         document.getElementById("panel").style.display = "none";   // 隐藏面板
+        document.getElementById("ownerGateTitle").style.display = "block";
+        document.getElementById("adminPageTitle").style.display = "none";
+        var listEl = document.getElementById("list"); if (listEl) listEl.innerHTML = "";
+        var vipEl = document.getElementById("vipList"); if (vipEl) vipEl.innerHTML = "";
         var why = document.getElementById("gateWhy");
         why.textContent = user
-            ? "当前登录：" + user.email + "（不是站长账号，无法进入）"  // 已登录但不是站长
-            : "请先登录毛毛账号（邮箱/Google 登录均可）。";            // 完全未登录
+            ? "这里是站长自留地，你不是站长哦。"                    // 已登录但不是真实站长
+            : "这里是站长自留地，只有站长本人可以进入。请先回首页登录站长账号。"; // 完全未登录
     }
 });
 
@@ -811,6 +820,6 @@ function deletePlayerAll(){
 
 
 
-<script src="/site-shell.js?v=21" defer></script>
+<script src="/site-shell.js?v=22" defer></script>
 </body>
 </html>

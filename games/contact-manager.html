@@ -33,7 +33,7 @@
 
 <head>
 <!-- 区块：文档头部资源 —— 站点配置、域名小写归一脚本、共享访问门禁、图标、标题与页面内联样式；?v= 为缓存版本。 -->
-<script src="/site-config.js?v=7"></script>
+<script src="/site-config.js?v=8"></script>
 <meta charset="UTF-8">
 <!-- 区块：GitHub Pages 域名小写归一内联脚本 —— 主机名含 github.io 且有大写时整页替换跳转，避免 Firebase
      授权域名区分大小写造成登录失败；脚本内注释说明条件、主机段替换与 location.replace 的副作用。 -->
@@ -125,15 +125,16 @@ body.dark-mode h1 { color:#bb9cff; }
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口 —— 右上角固定的全站公共返回链接，纯静态导航，不读写数据。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
-<!-- 区块：页面标题 —— 静态文字。 -->
-<h1>📨 站长留言箱</h1>
+<!-- 区块：页面标题 —— 非站长只看到友好提示标题；#adminPageTitle 默认隐藏，真实站长验证通过后才显示。 -->
+<h1 id="ownerGateTitle">这里是站长自留地</h1>
+<h1 id="adminPageTitle" style="display:none">📨 站长留言箱</h1>
 
-<!-- 区块：登录引导门 #gate —— 初始可见，提示登录站长账号；「刷新」按钮 onclick="location.reload()" 只是
-     重新加载整页读取新的登录状态（不是读取留言）。下方登录状态回调检测到已登录用户后隐藏它。 -->
+<!-- 区块：登录引导门 #gate —— 未登录/普通用户只给友好中文提示与「回首页」，不显示任何留言数据或刷新重试；
+     统一由 MMOwner.isOwner 放行真实站长；后台 /api/feedback/list 仍独立验证 Bearer ID token。 -->
 <div class="gate" id="gate">
-  <h1 class="hd">🔐 仅站长可用</h1>
-  <p class="msg">登录站长账号后即可查看访客留言。</p>
-  <button onclick="location.reload()">我已经登录，刷新</button>
+<h1 class="hd" id="cmGateTitle">这里是站长自留地</h1>
+<p class="msg" id="cmGateMsg">只有站长本人可以查看访客留言。请先回首页登录站长账号。</p>
+<a href="/" style="display:inline-block;margin-top:10px;padding:10px 18px;border-radius:10px;background:#7C5CBF;color:#FBF9FE;text-decoration:none;font-weight:600;">← 回首页</a>
 </div>
 
 <!-- 区块：留言面板 #panel —— 初始 style="display:none" 防止访客直接看到；#msg 显示加载/空列表/错误提示，
@@ -187,15 +188,28 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
  * 这是有意的界面分工：是否有权读/删留言由后台 API 验 Bearer ID token 决定，不能把此处当做权限边界。
  */
 firebase.auth().onAuthStateChanged(function (user) {
-  if (user) {
-    // 已登录（不限站长与否）：先展开面板，再由 loadMessages 向后台请求；无权限时后台 403、页面提示仅站长可用。
+  // 2026-12-26：旧版只要“已登录”就显示面板并向后台请求，普通用户会看到管理面板外壳 + 403 提示（像半个后台）。
+  // 现在统一用 site-config.js 的 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）；普通用户/游客只看到友好提示与回首页，
+  // 根本不调用 /api/feedback/list；后台仍会独立验 ID token + 站长身份，前端判断不是安全边界。
+  if (window.MMOwner && window.MMOwner.isOwner(user)) {
+    // 真实站长：显示管理页标题与留言面板，再向后台请求列表。
     document.getElementById("gate").style.display = "none";
+    document.getElementById("ownerGateTitle").style.display = "none";
+    document.getElementById("adminPageTitle").style.display = "block";
     document.getElementById("panel").style.display = "block";
     loadMessages();
   } else {
-    // 退出或没有登录用户：收起面板，显示登录引导页；无需发请求。
+    // 退出/普通登录/未登录：收起面板并清空已渲染留言（防止切换账号后旧数据留在隐藏 DOM），显示友好提示。
     document.getElementById("gate").style.display = "block";
     document.getElementById("panel").style.display = "none";
+    document.getElementById("ownerGateTitle").style.display = "block";
+    document.getElementById("adminPageTitle").style.display = "none";
+    var listEl = document.getElementById("list"); if (listEl) listEl.innerHTML = "";
+    var msgEl = document.getElementById("msg"); if (msgEl) { msgEl.textContent = "加载中…"; msgEl.className = "msg"; }
+    document.getElementById("cmGateTitle").textContent = "这里是站长自留地";
+    document.getElementById("cmGateMsg").textContent = user
+      ? "这里是站长自留地，你不是站长哦。请回首页继续逛吧。"
+      : "只有站长本人可以查看访客留言。请先回首页登录站长账号。";
   }
 });
 
@@ -236,6 +250,8 @@ function loadMessages() {
     if (!r.ok) throw new Error("http_" + r.status);
     return r.json();
   }).then(function (d) {
+    // 异步返回时再次确认仍是真实站长：加载期间退出或被降权就丢弃结果，不写入已隐藏的列表。
+    if (!(window.MMOwner && window.MMOwner.isOwner(firebase.auth().currentUser))) return;
     // 匿名回调 d：后台响应 JSON，约定 messages 为留言对象数组（缺失时按空数组）。先隐藏加载中提示。
     var docs = (d.messages || []);
     msg.style.display = "none";
@@ -338,6 +354,6 @@ try {
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载全站公共页脚/浮层等，不参与留言接口鉴权或数据渲染。 -->
-<script src="/site-shell.js?v=21" defer></script>
+<script src="/site-shell.js?v=22" defer></script>
 </body>
 </html>

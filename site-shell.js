@@ -9,7 +9,7 @@
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=21" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=22" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -71,9 +71,10 @@
     { id: "music", label: "音乐", href: "/music.html" }
   ];
 
-  // 抽屉里的补充入口（外链 + 内容角落）
+  // 抽屉里的补充入口（外链 + 内容角落）。2026-12-26：「站长入口」标记 ownerOnly，默认隐藏，
+  // 只有 window.MMOwner.onChange 确认真实站长（UID 匹配且邮箱已验证）后才显示；普通访客/普通登录用户看不到任何站长入口。
   var EXTRA = [
-    { label: "站长入口", href: "/owner/" },
+    { label: "站长入口", href: "/owner/", ownerOnly: true },
     { label: "视频作品", href: "/video.html" },
     { label: "太阳系 3D", href: "/solar-system/" },
     { label: "网页 TTS", href: "/tts-web/" },
@@ -196,12 +197,13 @@
     actions.appendChild(staticBack);
   }
 
-  // 站长入口（所有外壳页面可见；移动端收进抽屉）
-  // 用 el 的 text:"站长"（textContent）而不是 innerHTML；href 指向站长后台，实际后台页面是否允许使用由它自己的鉴权决定。
-  // 这里只是全站通用的可见链接，并不表示浏览者是站长；窄屏由 CSS 隐藏该链接，功能可由抽屉里的 /owner/ 入口访问。
-  actions.appendChild(el("a", {
+  // 站长入口（2026-12-26）：默认隐藏，不是“所有人可见的链接”。只有 window.MMOwner 按真实 Firebase 用户
+  // （UID === SITE_OWNER_UID 且 emailVerified === true）确认后才显示；普通访客、普通登录用户、游客都看不到。
+  // 窄屏仍由 CSS 隐藏顶栏这一枚，改用抽屉里的站长入口；两处共用同一个授权结果。
+  var ownerNavLink = el("a", {
     class: "mm-icon-btn mm-owner-link", href: "/owner/", "aria-label": "站长入口", title: "站长入口", text: "站长"
-  }));
+  });
+  // 默认先不挂进 DOM（连隐藏节点都不给普通用户/游客）；只有确认真实站长后在下方 bindOwnerLinks 插入 GitHub 图标之前。
 
   // GitHub 快捷入口（外链）
   // 仅图标按钮需要 aria-label/title；target="_blank" 新标签打开，rel="noopener" 防新页面经 window.opener 操纵本页。
@@ -348,10 +350,12 @@
   panel.appendChild(drawerLinks);
   panel.appendChild(el("p", { class: "mm-drawer-label", text: "更多" }));
   var extraLinks = el("nav", { class: "mm-drawer-links", "aria-label": "更多入口" });
+  var ownerDrawerLink = null;
   EXTRA.forEach(function (it) {
     // 上面的 forEach 匿名回调：参数 it 是 EXTRA 的一条补充入口，无返回值；创建普通链接，external:true 的加新窗口与 noopener。
     var a = el("a", { href: it.href }, it.label);
     if (it.external) { a.target = "_blank"; a.rel = "noopener"; }
+    if (it.ownerOnly) { ownerDrawerLink = a; return; } // 站长入口检测通过后再插到抽屉最前；其它入口照常公开
     extraLinks.appendChild(a);
   });
   panel.appendChild(extraLinks);
@@ -360,6 +364,29 @@
     text: "毛毛的网站 · 一个学生自己写、自己托管的小站。本地写，出门用手机接着写。"
   }));
   drawer.appendChild(panel);
+
+  // 全站站长入口统一在这里受控：默认两处都 display:none；site-config.js 的 MMOwner 按需复用/加载 Firebase Auth，
+  // 每次认证状态变化都重新判定 UID + emailVerified。判定失败/离线/普通用户/游客都保持隐藏；站长本人恢复原位置与样式。
+  (function bindOwnerLinks() {
+    function applyOwner(ok) {
+      var show = ok === true;
+      // 顶栏：插到 GitHub 图标前（与旧布局一致）；非站长时从 DOM 移除，不留任何站长链接。
+      var gh = actions.querySelector('a[href="https://github.com/maomao1OvO1"]');
+      if (show) {
+        if (!ownerNavLink.parentNode) {
+          if (gh && gh.parentNode === actions) actions.insertBefore(ownerNavLink, gh); else actions.appendChild(ownerNavLink);
+        }
+        if (ownerDrawerLink && !ownerDrawerLink.parentNode) extraLinks.insertBefore(ownerDrawerLink, extraLinks.firstChild);
+      } else {
+        if (ownerNavLink.parentNode) ownerNavLink.parentNode.removeChild(ownerNavLink);
+        if (ownerDrawerLink && ownerDrawerLink.parentNode) ownerDrawerLink.parentNode.removeChild(ownerDrawerLink);
+      }
+    }
+    try {
+      if (window.MMOwner && typeof window.MMOwner.onChange === "function") window.MMOwner.onChange(applyOwner);
+      else applyOwner(false);
+    } catch (e) { applyOwner(false); }
+  })();
 
   // 打开移动抽屉：无参数、无返回值。副作用：给 drawer 加 is-open、aria-hidden 改 false、menuBtn aria-expanded 改 true、
   // body 加 mm-menu-open（site-system.css 用它设 overflow:hidden 锁住背景滚动）；先记下当前焦点 restores，30ms 后把焦点移到关闭按钮，

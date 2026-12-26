@@ -39,7 +39,7 @@
 <head>
 <!-- 区块：文档头部资源 —— 站点配置、公共访问门禁、图标、页面标题与内联样式；
      ?v= 后缀是共享脚本/样式的浏览器缓存版本，不属于本页数据。 -->
-<script src="/site-config.js?v=7"></script>
+<script src="/site-config.js?v=8"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="robots" content="noindex, nofollow">
@@ -124,20 +124,20 @@ if(localStorage.getItem("theme") !== "light"){
 }
 </script>
 
-<!-- 区块：页面标题 —— 纯静态文字，居中显示；具体汇总在 #panel 内。 -->
-<h1>👥 玩家汇总（全部游戏）</h1>
+<!-- 区块：页面标题 —— 非站长只看到友好提示标题；#adminPageTitle 默认隐藏，真实站长验证通过后才显示。 -->
+<h1 id="ownerGateTitle">这里是站长自留地</h1>
+<h1 id="adminPageTitle" style="display:none">👥 玩家汇总（全部游戏）</h1>
 
 <!--
     门禁卡片（gate）：
     未登录 / 非站长账号时显示此卡片并隐藏数据面板。
     只有校验通过的玩家才能看到下方的 panel。
 -->
-<!-- 区块：登录门 #gate —— 未登录或非站长时显示 #gate 与 #gateWhy 提示，并提供回 admin.html 的链接；
-     下方 Firebase Auth 状态回调匹配站长邮箱后隐藏它、显示 #panel 并 loadAll。门只是界面层的遮挡。 -->
+<!-- 区块：登录门 #gate —— 未登录或非站长时只给友好中文提示与「回首页」，绝不显示管理入口或后台内容；
+     下方 Firebase Auth 状态回调统一用 MMOwner.isOwner（UID + 邮箱已验证）放行真实站长。 -->
 <div id="gate" class="gate">
-    <p>⚠️ 这个页面只有<b>站长（毛毛账号）</b>能用。</p>
-    <p id="gateWhy">请先登录毛毛账号。</p>
-    <a href="admin.html" class="back-home">⚙️ 回管理页</a>
+    <p id="gateWhy">这里是站长自留地，只有站长本人可以进入。请先回首页登录站长账号。</p>
+    <a href="/" style="display:inline-block;margin-top:10px;padding:10px 18px;border-radius:10px;background:#7C5CBF;color:#FBF9FE;text-decoration:none;font-weight:600;">← 回首页</a>
 </div>
 
 <!--
@@ -206,12 +206,9 @@ const GAMES = {
 // GAMES 的键必须覆盖 scores 文档解码出的 game 值；表头取 label 和 unit，未知游戏键会在组装表头时出错。
 // 本页排序只用“已玩数量 + 名字”，best 虽保留在定义中但不参与本页排序；修改游戏清单需与 rules/report.js 对齐。
 
-// ===== 站长邮箱（对用户不可见，编码混淆）=====
-// 把一段 base64 字符串逆序后再转回小写，得到站长邮箱；用 try/catch 兜底，
-// 防止在某些环境解码失败时抛异常。它只用于和登录用户比对，不对外展示。
-// 代码实际步骤是 atob 先把 Base64 解成原文本 → split 拆成字符数组 → reverse 逆序 → join 拼回 → toLowerCase 转小写。
-// 这只是混淆（增加源码直接采集邮箱的难度），不是加密；也不是安全授权，页面保护靠后面的邮箱匹配体验 + 平台账号。
-const OWNER_EMAIL = (function(){ try { return atob("bW9jLmxpYW1nQDFvdm8xb2Ftb2Ft").split("").reverse().join("").toLowerCase(); } catch(e){ return ""; } })();
+// ===== 站长判定（2026-12-26 统一）=====
+// 不再使用可逆的混淆邮箱，也不读显示名/本地缓存；统一调用 site-config.js 的 MMOwner.isOwner(user)：
+// 必须当前是真实 Firebase User、uid === SITE_OWNER_UID 且 emailVerified === true。前端只控制显隐，不发放任何授权。
 
 // ===== 初始化 Firebase（只初始化一次）=====
 // firebase.apps 是本页已初始化的应用实例数组；非空跳过，避免重复 initializeApp 抛错。
@@ -229,18 +226,26 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
  * 仅控制界面显隐；本页数据接口本来公开可读，不能把这里的邮箱比较当作服务端授权或敏感数据保护。
  */
 firebase.auth().onAuthStateChanged(function(user){
-    if (user && String(user.email || "").toLowerCase() === OWNER_EMAIL) {
-        // 匹配成功：仅改 CSS display；#panel 内 #msg/#tbl 的加载由 loadAll 负责。
+    if (window.MMOwner && window.MMOwner.isOwner(user)) {
+        // 真实站长：隐藏友好提示、恢复管理页标题，显示面板并加载公开只读成绩。
         document.getElementById("gate").style.display = "none";
+        document.getElementById("ownerGateTitle").style.display = "none";
+        document.getElementById("adminPageTitle").style.display = "block";
         document.getElementById("panel").style.display = "block";
         loadAll();
     } else {
-        // 未匹配：显示门禁、隐藏面板；三元表达式区分“已登录但不是站长”和“没有用户”。
+        // 未登录/普通用户/未验证：隐藏面板并清空已渲染表格，不向非站长提供任何管理入口；
+        // scores 虽按规则公开可读，但本页只给真正站长使用，普通用户直接访问只看到提示与回首页。
         document.getElementById("gate").style.display = "block";
         document.getElementById("panel").style.display = "none";
+        document.getElementById("ownerGateTitle").style.display = "block";
+        document.getElementById("adminPageTitle").style.display = "none";
+        var msgEl = document.getElementById("msg"); if (msgEl) msgEl.textContent = "加载中...";
+        var headEl = document.querySelector("#tbl thead"); if (headEl) headEl.innerHTML = "";
+        var bodyEl = document.querySelector("#tbl tbody"); if (bodyEl) bodyEl.innerHTML = "";
         document.getElementById("gateWhy").textContent = user
-            ? "当前登录：" + user.email + "（不是站长账号）"
-            : "请先登录毛毛账号。";
+            ? "这里是站长自留地，你不是站长哦。"
+            : "这里是站长自留地，只有站长本人可以进入。请先回首页登录站长账号。";
     }
 });
 
@@ -292,8 +297,10 @@ function loadAll(){
     // 匿名回调：检查 HTTP 响应是否 2xx，非成功抛出带状态码的错误交给 catch；成功则解析 JSON 交给下一段。
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     // 匿名回调：data 为 scores 列表 REST JSON；下面完成聚合、排序和整张表的 HTML 拼接与写入。
-    .then(function(data){
-        var docs = data.documents || [];
+.then(function(data){
+// 异步返回时再次确认当前仍是真实站长：若加载期间已退出/被降权，直接丢弃结果，不把数据写回已隐藏的面板。
+if (!(window.MMOwner && window.MMOwner.isOwner(firebase.auth().currentUser))) return;
+var docs = data.documents || [];
         // players 是“玩家名 → { 游戏id → 分数 }”的普通对象，用来按行归并；同一玩家同一游戏只保留最后遍历到的值。
         // usedGames 记录出现过的游戏 id，决定表头要展示哪些列（Object.keys 的顺序决定列顺序）。
         var players = {};   // name -> { gameId: score }        （玩家成绩映射）
@@ -386,6 +393,6 @@ function esc(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与汇总数据读写。 -->
-<script src="/site-shell.js?v=21" defer></script>
+<script src="/site-shell.js?v=22" defer></script>
 </body>
 </html>

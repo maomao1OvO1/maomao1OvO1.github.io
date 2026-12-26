@@ -26,8 +26,8 @@
    【主要流程】恢复主题并接管切换 → 头像连点彩蛋 → 生成装饰粒子 → 写最后访问时间 → 渲染随机语录 →
 恢复/保存玩家昵称 → hideLoader() 控制加载动画并显示公开浏览入口 → 注册 /sw.js 离线缓存。
    【修改注意点】改完要同步递增引用页的 ?v= 与 sw.js 的 CACHE_NAME，不要只改其中一处；
-   当前注册地址是 /sw.js?v=121，对应 sw.js 的 CACHE_NAME "maomao-v121"，且 sw.js 的 CORE_ASSETS
-   也写了 /main.js?v=26。涉及本文件时通常要同步
+   当前注册地址是 /sw.js?v=122，对应 sw.js 的 CACHE_NAME "maomao-v122"，且 sw.js 的 CORE_ASSETS
+   也写了 /main.js?v=27。涉及本文件时通常要同步
    index.html 的 main.js?v= 与 sw.js 里的清单条目/缓存代次；注意注释不要声称本文件负责了别的模块。
    QUOTES 里的英文原文与出处供维护核对，页面只显示中文与作者；新增语录要查证并同步维护文档。
    往页面写昵称等用户可控文本要继续用 textContent，不能为了省事改成 innerHTML。
@@ -522,7 +522,7 @@ if(document.readyState === "loading"){
 // register 返回 Promise，这里不保存它；先探测 navigator 是否有 serviceWorker，旧浏览器或非安全上下文就跳过。
 // 注意它只负责注册与触发浏览器更新检查；预缓存、清旧缓存和接管请求都在 sw.js 的 install/activate/fetch 里。
 if("serviceWorker" in navigator){
-navigator.serviceWorker.register("/sw.js?v=121", {updateViaCache:"none"})
+navigator.serviceWorker.register("/sw.js?v=122", {updateViaCache:"none"})
     // 失败回调：参数 error 是注册失败原因，无返回值；只打印到控制台，不弹窗、不阻塞页面其它功能。
     // 常见失败：HTTP 非 localhost 不是安全上下文、浏览器禁用 Service Worker 或脚本地址错误。
     .catch(function(error){

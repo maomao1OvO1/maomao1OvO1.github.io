@@ -2,7 +2,7 @@
  * 文件：js/owner-welcome.js —— 站长登录欢迎动画的共享触发模块（2026-12-24）
  * 功能：检测到「站长刚刚完成登录」时，调用一次金色「站长，欢迎回来」动画；
  *       刷新/重新打开时已经登录、普通账号、游客都不显示。
- * 被谁用：index.html、owner/index.html、tts-web/index.html（目前所有 Firebase 登录入口）
+ * 被谁用：index.html、owner/index.html（TTS 页 2026-12-26 起对所有人公开、不再登录，因此不再加载本模块）
  * 依赖：window.SITE_OWNER_UID（site-config.js，缺省用同款常量）、Firebase Auth 已初始化
  *       OwnerWelcome.arm() 由各登录入口在“发起登录”前调用；不写后端、不读数据。
  * 主要流程：
@@ -69,6 +69,7 @@
     // 参数 user：Firebase Auth 回调给的用户对象或 null；返回 true 仅当 uid 精确匹配且邮箱验证通过。
     // 不读昵称、不读邮箱前缀：它们可能重复或伪造，昵称碰撞/改邮箱不能拐走站长欢迎动画。
     // 必须只按 UID + 邮箱验证判断，不用昵称/邮箱前缀，避免普通账号误触发
+    if (window.MMOwner && typeof window.MMOwner.isOwner === "function") return window.MMOwner.isOwner(user);
     return !!(user && user.uid === OWNER_UID && user.emailVerified === true);
   }
 
