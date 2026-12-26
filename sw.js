@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=128",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=129",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -25,7 +25,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=128 与 CACHE_NAME "maomao-v128" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=129 与 CACHE_NAME "maomao-v129" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】本轮只增加注释，不修改 CACHE_NAME、?v=、清单条目、超时值或任何策略。
@@ -33,13 +33,13 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v128"。
-// 末尾 128 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=128 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v128";   /* 2026-12-27 第二阶段：全站功能性 emoji 换原创软陶徽章；新增 site-icons.css/js v1 与 assets/icons 107 枚，site-shell v24 / main.js v33 / weather v6 / tokens v4 / login v28；旧缓存作废 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v129"。
+// 末尾 129 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=129 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v129";   /* 2026-12-27 游戏修复与原创美术轮：预缓存贪吃蛇/大鱼吃小鱼新原创 PNG（共 27 张），main.js v34 同步 SW 注册版本；旧缓存作废 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=33 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=34 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
@@ -52,7 +52,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/site-config.js?v=8",
     "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；2026-12-26 含原生 VT 检测与回退）
     "/site-shell.js?v=24",                // 共享导航 / 抽屉 / 面包屑 / 页脚
-    "/main.js?v=33",                    // 首页交互脚本（第二阶段：主题图标换原创图；注册 SW 的 ?v= 同步到 128）
+    "/main.js?v=34",                    // 首页交互脚本（2026-12-27 游戏修复轮：仅同步 SW 注册版本到 129，功能未改）
     "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
     "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
     "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
@@ -188,7 +188,39 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/icons/icon-weather-rain.png",
     "/assets/icons/icon-weather-snow.png",
     "/assets/icons/icon-weather-storm.png",
-    "/assets/icons/icon-weather-temperature.png"
+    "/assets/icons/icon-weather-temperature.png",
+    // 2026-12-27 游戏原创美术：贪吃蛇 17 张（棋盘亮/暗 + 四向蛇头 + 直身 + 四向转弯 + 四向尾巴 + 食物），
+    // 全部来自 scripts/generate_snake_assets.py 的 Pillow 原创几何绘制；?v=1 与 games/snake.html 里的引用一致，
+    // 重画素材时要把这里和页面里的 ?v= 一起递增，否则缓存优先策略会继续发旧图。
+    "/assets/games/snake/board_light.png?v=1",
+    "/assets/games/snake/board_dark.png?v=1",
+    "/assets/games/snake/head_up.png?v=1",
+    "/assets/games/snake/head_down.png?v=1",
+    "/assets/games/snake/head_left.png?v=1",
+    "/assets/games/snake/head_right.png?v=1",
+    "/assets/games/snake/body_h.png?v=1",
+    "/assets/games/snake/body_v.png?v=1",
+    "/assets/games/snake/bend_ur.png?v=1",
+    "/assets/games/snake/bend_rd.png?v=1",
+    "/assets/games/snake/bend_dl.png?v=1",
+    "/assets/games/snake/bend_lu.png?v=1",
+    "/assets/games/snake/tail_up.png?v=1",
+    "/assets/games/snake/tail_down.png?v=1",
+    "/assets/games/snake/tail_left.png?v=1",
+    "/assets/games/snake/tail_right.png?v=1",
+    "/assets/games/snake/food.png?v=1",
+    // 2026-12-27 游戏原创美术：大鱼吃小鱼 10 张（玩家鱼 + 2 小鱼 + 2 中鱼 + 2 大鱼 + 亮/暗背景 + 气泡），
+    // 全部来自 scripts/generate_fish_assets.py；?v=1 与 games/fish.html 的 ASSET_VERSION 一致。
+    "/assets/games/fish/fish_player.png?v=1",
+    "/assets/games/fish/fish_small_mint.png?v=1",
+    "/assets/games/fish/fish_small_sky.png?v=1",
+    "/assets/games/fish/fish_medium_apricot.png?v=1",
+    "/assets/games/fish/fish_medium_orchid.png?v=1",
+    "/assets/games/fish/fish_large_berry.png?v=1",
+    "/assets/games/fish/fish_large_grape.png?v=1",
+    "/assets/games/fish/bg_light.png?v=1",
+    "/assets/games/fish/bg_dark.png?v=1",
+    "/assets/games/fish/bubble.png?v=1"
 ];
 
 // 安装事件：预缓存核心文件（首次安装或 SW 更新时执行）

@@ -1,0 +1,854 @@
+# -*- coding: utf-8 -*-
+"""maomaowang.top · 贪吃蛇「星屑软陶」原创素材生成脚本（2026-12-27）。
+
+【这是什么】
+  给 games/snake.html 画整套棋格素材：亮/暗棋盘各一张、四个朝向的蛇头、直线蛇身、四个转弯、
+  四个朝向的尾巴、一颗星屑莓果食物。全部由本脚本用标准库 + Pillow 的几何/像素绘制原创生成，
+  不联网、不读取任何外部图片、不用字体/emoji/AI 生图/现成图标库。
+
+【风格来源】
+  延续 scripts/generate_icons.py 与 assets/icons/ 的「星屑软陶徽章」：圆角柔和、上亮下暗、
+  深色陶土底沿、奶油白高光与四角星；颜色取自 site-system.css 的 --mm-* 色系
+  （紫 / 莓粉 / 薄荷 / 杏金），在亮色与深色棋盘上都用「深色描边 + 亮面主体」保证对比。
+
+【怎么重新生成】
+  用带 Pillow 的捆绑 Python（系统 PATH 里的 python 没有 Pillow）：
+    & 'C:\\Users\\maomao\\.dsh\\dsh-runtimes\\dsh-primary-runtime\\dependencies\\python\\python.exe' scripts\\generate_snake_assets.py
+  可选：加 --preview C:\\...\\snake-preview.png 在仓库外额外输出一张预览拼图（绝不写进仓库，
+        正式素材目录只有下面这些 PNG）。--preview 的路径如果在仓库内会直接报错退出。
+
+【输出目录与文件】（固定写到仓库的 assets/games/snake/）
+  - board_light.png / board_dark.png   640×640 RGBA 不透明棋盘背景（20×20 格，每格 32px）
+  - head_up.png / head_down.png / head_left.png / head_right.png   160×160 透明底，蛇头「朝向」对应方向
+  - body_h.png / body_v.png            160×160 透明底，水平/竖直直身
+  - bend_ur.png / bend_rd.png / bend_dl.png / bend_lu.png
+                                       160×160 透明底，蛇身转弯；字母是这条弯管连接的两条相邻边：
+                                       ur=上+右、rd=右+下、dl=下+左、lu=左+上（不是“朝向”，是连接方向）
+  - tail_up.png / tail_down.png / tail_left.png / tail_right.png   160×160 透明底，尾尖「朝向」对应方向
+  - food.png                           160×160 透明底，星屑莓果（食物）
+  共 17 张。图片文件名与页面 games/snake.html 里的 CSS 类一一对应，改文件名要同步改页面。
+
+【格子的坐标与无缝约定】
+  - 每个格子素材用 0–100 的设计坐标绘制：中心 (50,50)，x 向右、y 向下；先在 400×400 画布
+    （4 倍超采样）上画，再用 LANCZOS 缩到 160×160 RGBA。页面把素材等比铺满每个格子，
+    所以格与格之间没有缝：直线的管道、转弯的两端都一直画到画布外（-10 / 110），被画布裁齐，
+    相邻两格在公共边上是同一宽度、同一截面着色的“软陶圆管”，拼起来就是一条连续的蛇。
+  - 蛇身截面：中心线半径 30.5 设计单位（管宽 61），外面再包 4 单位深青色陶土轮廓（共宽 69）。
+    截面的明暗按「圆柱受光」生成两张 400px 的截面颜色图（水平管只随 y 变、竖直管只随 x 变）：
+    光从左上方来，左/上亮面偏薄荷白，右/下暗面偏深青，最亮处有奶油色柔和高光；再用 Pillow 的
+    圆头粗线蒙版裁出管道形状。因为直身的颜色只随截面变化，相邻格子拼接时颜色完全连续；
+    转弯在两个端口分别取竖直/水平截面图、在拐角处顺滑混合，所以接缝与弯头都没有硬色块。
+  - 方向约定：head_* 的字母 = 蛇头面朝的移动方向；tail_* 的字母 = 粉珠尾尖指向的方向
+    （例如蛇尾在头的左边时用 tail_left）；bend_* 见上。脚本只画「右向」基准，再无损旋转 90°
+    得到其它方向，四张成品文件彼此独立、完全对称。
+  - 视觉记号：蛇头是大号薄荷软陶脸 + 两只靠前的奶油白大眼（瞳孔偏前）+ 粉腮红 + 向前伸出的小粉信子；
+    蛇身是薄荷圆管 + 每格一颗粉色软陶小糖珠；尾巴逐渐收细并以一颗深青描边的粉珠收尾；
+    食物是带金色四角星高光、薄荷叶片与柔和光晕的莓粉糖球，在亮/暗棋盘上都一眼可见。
+
+【修改注意点】
+  - 本文件只生成 PNG，不改 HTML/CSS/JS；改了配色或形状后，如页面引用带 ?v=N，
+    要按仓库惯例同步递增页面里素材 URL 的 ?v=（由维护者按发布流程处理）。
+  - 新增/删除素材时同步修改 OUT_DIR 下的文件清单、页面 CSS 与预览拼图的样例摆放。
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import random
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+# ---------------------------------------------------------------------------
+# 路径与尺寸常量（改这些数字前先看文件头的约定）
+# ---------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parent.parent          # 仓库根目录：本脚本位于 scripts/ 下
+OUT_DIR = ROOT / "assets" / "games" / "snake"          # 正式素材只写这里
+CELL_FINAL = 160                                       # 网站用格子素材边长（px）；页面每格显示约 15–18 CSS px，160 足够 3x 屏清晰
+BOARD_FINAL = 640                                      # 网站用棋盘边长（px）：20 格 × 32px，缩小显示仍清晰
+BOARD_CELLS = 20                                       # 棋盘 20×20，与 ArcadeRules 的 size=20 一致
+DESIGN = 100.0                                         # 格子素材的设计坐标范围 0..100
+SS = 4                                                 # 格子素材超采样倍率：100 设计单位 → 400px 画布，最后 LANCZOS 缩到 160
+CANVAS = int(DESIGN * SS)                              # 400
+BOARD_SS = 2                                           # 棋盘超采样倍率：把每格 32px 画成 64px 再缩回，细线和圆点更干净
+BOARD_CANVAS = BOARD_FINAL * BOARD_SS                  # 1280
+
+# 管道尺寸（设计单位）：所有蛇身素材共用，保证拼接处宽度一致
+TUBE_RADIUS = 30.5                                     # 内芯半宽：管宽 61，占一格约 61%
+TUBE_OUTLINE = 4.0                                     # 深青外轮廓厚度：加到内芯外侧，总宽 69
+RIM_RADIUS = TUBE_RADIUS + TUBE_OUTLINE                # 外轮廓半宽 = 34.5
+LIGHT_SIDE = 0.58                                      # 光源方向的水平分量大小（光从左上来，左侧更亮）
+LIGHT_VERTICAL = 0.81                                  # 光源方向的竖直分量大小（光从上来，上侧更亮）
+
+
+# ---------------------------------------------------------------------------
+# 颜色工具与色板（取自 generate_icons.py 同款 --mm-* 延展色）
+# ---------------------------------------------------------------------------
+def rgb(value: str) -> tuple[int, int, int]:
+    """把 #RRGGBB 十六进制颜色转为 (r, g, b) 三元组。value 必须以 # 开头、共 7 个字符。"""
+    value = value.lstrip("#")
+    return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(a, b, t: float):
+    """在两色之间线性插值：t=0 返回 a，t=1 返回 b；用于渐变与边缘过渡。"""
+    t = max(0.0, min(1.0, t))
+    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
+
+
+def alpha(color, a: float) -> tuple[int, int, int, int]:
+    """给 RGB 三元组加一个透明度（0–255），返回 RGBA 四元组；超出范围自动夹紧。"""
+    return (color[0], color[1], color[2], max(0, min(255, int(round(a)))))
+
+
+def clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
+    """把数值夹到 [lo, hi] 之间（画边界抗锯齿与光照强度时反复用到）。"""
+    return max(lo, min(hi, v))
+
+
+def smoothstep(t: float) -> float:
+    """平滑插值 3t²-2t³：让渐变/高光边缘不出现生硬的折线。"""
+    t = clamp(t)
+    return t * t * (3 - 2 * t)
+
+
+# 蛇的薄荷软陶色：top 亮面、base 主色、shade 暗面、rim 深青轮廓、hilite 奶油高光、pink 系用于粉糖珠
+MINT_TOP = rgb("#A9F3E3")
+MINT_BASE = rgb("#4FC9B2")
+MINT_SHADE = rgb("#21877D")
+MINT_RIM = rgb("#10514B")
+MINT_HILITE = rgb("#FFF6E7")
+MINT_HEAD_TOP = rgb("#C2F8EC")                        # 头顶受光面比身体更亮，突出“头”
+MINT_HEAD_MID = rgb("#6ADBC4")
+MINT_HEAD_BOTTOM = rgb("#2B9A8D")
+
+PINK_DEEP = rgb("#B84C86")                             # 粉糖珠底部暗面
+PINK_BASE = rgb("#FF9FC9")                             # 粉糖珠主色
+PINK_LIGHT = rgb("#FFD3E8")                            # 粉糖珠左上亮面
+CREAM = rgb("#FFF6E7")                                 # 奶油白：眼白、高光、星屑
+PLUM_DEEP = rgb("#2B1E3E")                             # 深梅色：瞳孔
+TONGUE = rgb("#FF7FA8")                                # 蛇信子的莓粉色
+TONGUE_RIM = rgb("#8A2B54")                            # 信子的深莓描边，浅色背景上也看得清
+
+# 食物（星屑莓果）色板
+FOOD_TOP = rgb("#FFC4DF")
+FOOD_MID = rgb("#F58BB6")
+FOOD_BASE = rgb("#DC5F97")
+FOOD_RIM = rgb("#7A2853")
+FOOD_HILITE = rgb("#FFF0F6")
+LEAF_TOP = rgb("#A4F0DF")
+LEAF_BASE = rgb("#3CB7A0")
+LEAF_RIM = rgb("#17665C")
+GOLD = rgb("#FFD56E")
+GOLD_LIGHT = rgb("#FFF0B8")
+GOLD_DEEP = rgb("#E7A83D")
+
+# 棋盘色板：light 是近白的浅紫棋盘，dark 是深紫棋盘；两套都刻意压低了装饰对比，避免抢蛇与食物
+BOARD_LIGHT = {
+    "bg_top": rgb("#FCF9FF"), "bg_bottom": rgb("#F0E9FA"),
+    "cell_a": rgb("#FBF8FF"), "cell_b": rgb("#F3EDFB"),
+    "line": rgb("#DCD0EF"), "dot": rgb("#D3C5EC"),
+    "glow_a": rgb("#FFFFFF"), "glow_b": rgb("#E6D9FF"),
+    "stars": [rgb("#C6B4EA"), rgb("#E7A7C8"), rgb("#8FD6C6"), rgb("#E8BE7A")],
+    "star_alpha": (34, 70),
+}
+BOARD_DARK = {
+    "bg_top": rgb("#221A38"), "bg_bottom": rgb("#171126"),
+    "cell_a": rgb("#231B3A"), "cell_b": rgb("#1D1631"),
+    "line": rgb("#33294F"), "dot": rgb("#3D3259"),
+    "glow_a": rgb("#8B7AFF"), "glow_b": rgb("#56C6FF"),
+    "stars": [rgb("#B8A3FF"), rgb("#FF9FCF"), rgb("#8FE6D3"), rgb("#FFD98A")],
+    "star_alpha": (34, 78),
+}
+
+
+# ---------------------------------------------------------------------------
+# 通用小画笔：坐标单位都是设计单位（0–100），内部统一乘 SS 换成 400 画布像素
+# ---------------------------------------------------------------------------
+def s(value: float) -> int:
+    """设计坐标 → 400 画布像素坐标（四舍五入到整数，交给 Pillow 绘制）。"""
+    return int(round(value * SS))
+
+
+def box_px(box) -> tuple[int, int, int, int]:
+    """把设计坐标的 (左, 上, 右, 下) 矩形框换算成画布像素框。"""
+    return tuple(s(v) for v in box)
+
+
+def new_layer() -> Image.Image:
+    """新建一张 400×400 的全透明 RGBA 图层，所有形状先画在它上面再合成。"""
+    return Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
+
+
+def finish_cell(layer: Image.Image) -> Image.Image:
+    """把 400×400 的绘制图层用 LANCZOS 缩小到网站使用的 160×160 RGBA（透明背景保留）。"""
+    return layer.resize((CELL_FINAL, CELL_FINAL), Image.Resampling.LANCZOS)
+
+
+def rotated(img: Image.Image, turns: int) -> Image.Image:
+    """把 160×160 成品顺时针旋转 turns 个 90°（0–3）。90° 整数倍旋转不重采样，像素完全无损。"""
+    k = turns % 4
+    if k == 1:
+        return img.transpose(Image.Transpose.ROTATE_270)   # Pillow 的 ROTATE_270 = 逆时针 270° = 顺时针 90°
+    if k == 2:
+        return img.transpose(Image.Transpose.ROTATE_180)
+    if k == 3:
+        return img.transpose(Image.Transpose.ROTATE_90)    # 逆时针 90° = 顺时针 270°
+    return img.copy()
+
+
+def stroke_round(draw: ImageDraw.ImageDraw, points, width: float, fill):
+    """在设计坐标里画一条圆头圆角粗折线：joint='curve' 让拐角圆润，两端再补圆帽。"""
+    pts = [(s(x), s(y)) for x, y in points]
+    w = max(1, s(width))
+    draw.line(pts, fill=fill, width=w, joint="curve")
+    r = w / 2
+    for x, y in (pts[0], pts[-1]):
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=fill)
+
+
+def star4(draw: ImageDraw.ImageDraw, cx: float, cy: float, radius: float, fill, alpha_value: int = 255, inner: float = 0.30):
+    """画本站的四角星母题（四个长尖角 + 四个短凹角），用于食物高光与头顶点缀；fill 为 RGB。"""
+    pts = []
+    for i in range(8):
+        ang = -math.pi / 2 + i * math.pi / 4
+        rr = radius if i % 2 == 0 else radius * inner
+        pts.append((s(cx + math.cos(ang) * rr), s(cy + math.sin(ang) * rr)))
+    draw.polygon(pts, fill=alpha(fill, alpha_value))
+
+
+def ellipse_mask(box) -> Image.Image:
+    """返回 400 画布的 L 蒙版：box（设计坐标）范围内的椭圆为白，其余为黑；用来裁切渐变/高光。"""
+    mask = Image.new("L", (CANVAS, CANVAS), 0)
+    ImageDraw.Draw(mask).ellipse(box_px(box), fill=255)
+    return mask
+
+
+def soft_ellipse(layer: Image.Image, box, fill, alpha_value: float, blur_units: float = 0.0, clip_mask: Image.Image | None = None):
+    """在 layer 上叠一块柔边椭圆（高光/腮红/阴影）：blur_units 是设计单位的高斯模糊半径；
+    clip_mask 非空时先乘上它，保证模糊后的高光不会漏出蛇头/果体轮廓。"""
+    overlay = new_layer()
+    ImageDraw.Draw(overlay).ellipse(box_px(box), fill=alpha(fill, alpha_value))
+    if blur_units > 0:
+        overlay = overlay.filter(ImageFilter.GaussianBlur(blur_units * SS))
+    if clip_mask is not None:
+        overlay.putalpha(ImageChops.multiply(overlay.getchannel("A"), clip_mask))
+    layer.alpha_composite(overlay)
+
+
+def vertical_gradient(top, mid, bottom, y_top: float = 12.0, y_bottom: float = 88.0, mid_pos: float = 0.45) -> Image.Image:
+    """生成一整张 400 画布的竖直三段渐变（顶→中→底）；头/果体用它填充椭圆蒙版，模拟软陶受光。"""
+    img = Image.new("RGBA", (CANVAS, CANVAS), alpha(bottom, 255))
+    draw = ImageDraw.Draw(img)
+    y0, y1 = y_top * SS, y_bottom * SS
+    for yy in range(CANVAS):
+        t = clamp((yy - y0) / max(1.0, y1 - y0))
+        if t < mid_pos:
+            col = mix(top, mid, smoothstep(t / mid_pos))
+        else:
+            col = mix(mid, bottom, smoothstep((t - mid_pos) / (1 - mid_pos)))
+        draw.line([(0, yy), (CANVAS, yy)], fill=alpha(col, 255))
+    return img
+
+
+def gradient_through_mask(top, mid, bottom, mask: Image.Image, y_top: float = 12.0, y_bottom: float = 88.0, mid_pos: float = 0.45) -> Image.Image:
+    """返回一张只有蒙版内部不透明的 RGBA 图层（竖直渐变被椭圆 mask 裁切），供 alpha_composite 叠底。"""
+    grad = vertical_gradient(top, mid, bottom, y_top, y_bottom, mid_pos)
+    grad.putalpha(ImageChops.multiply(grad.getchannel("A"), mask))
+    return grad
+
+
+def add_pink_bead(layer: Image.Image, cx: float, cy: float, r: float):
+    """在 layer 上画一颗粉色软陶小糖珠（深粉底圆 + 亮粉主体 + 左上白色高光 + 右下小反光）。
+    (cx,cy) 是设计坐标圆心，r 是主色半径；调用方保证它落在管道/头部内部，不会碰外轮廓。"""
+    d = ImageDraw.Draw(layer)
+    d.ellipse(box_px((cx - r * 1.08, cy - r * 1.04, cx + r * 1.08, cy + r * 1.04)), fill=alpha(PINK_DEEP, 255))
+    d.ellipse(box_px((cx - r * 0.95, cy - r * 1.0, cx + r * 0.86, cy + r * 0.82)), fill=alpha(PINK_BASE, 255))
+    # 上方亮面：一个略偏左上的浅粉椭圆，制造“圆润凸起”的软陶感
+    d.ellipse(box_px((cx - r * 0.62, cy - r * 0.72, cx + r * 0.28, cy + r * 0.05)), fill=alpha(PINK_LIGHT, 205))
+    # 奶油白小高光点（两点：一大一小）
+    d.ellipse(box_px((cx - r * 0.52, cy - r * 0.62, cx - r * 0.12, cy - r * 0.24)), fill=alpha(CREAM, 235))
+    d.ellipse(box_px((cx + r * 0.34, cy + r * 0.34, cx + r * 0.56, cy + r * 0.54)), fill=alpha(PINK_LIGHT, 220))
+
+
+def add_cream_sparkle(layer: Image.Image, cx: float, cy: float, r: float, a: int = 220, fill=CREAM):
+    """在 layer 上画一颗奶油色四角星小高光（软陶徽章同款星屑母题），a 为透明度。"""
+    overlay = new_layer()
+    star4(ImageDraw.Draw(overlay), cx, cy, r, fill, a)
+    layer.alpha_composite(overlay)
+
+
+# ---------------------------------------------------------------------------
+# 圆柱软陶质感：截面受光颜色图 + 蒙版拼接（蛇身/转弯/尾巴/蛇颈共用）
+# ---------------------------------------------------------------------------
+def profile_color(lit: float) -> tuple[int, int, int]:
+    """把「受光强度」lit（约 -1 到 1，1 表示正对左上光源）换算成软陶管截面的 RGB。
+    暗部由深青过渡到主色薄荷，再过渡到亮薄荷；最靠光源的一条截面叠奶油白柔和高光。
+    颜色随 lit 连续变化，所以截面上是平滑渐变，不会出现一条条硬色带。"""
+    t = clamp(0.5 + 0.5 * lit)
+    if t < 0.5:
+        col = mix(MINT_SHADE, MINT_BASE, smoothstep(t / 0.5))
+    else:
+        col = mix(MINT_BASE, MINT_TOP, smoothstep((t - 0.5) / 0.5))
+    spec = clamp((lit - 0.35) / 0.65)                    # 仅最亮的一小条截面带出奶油高光
+    if spec > 0:
+        col = mix(col, MINT_HILITE, (spec ** 2.0) * 0.62)
+    return col
+
+
+def lit_horizontal(u: float) -> float:
+    """水平圆管截面上、位置 u=(y-50)/R（-1 最上，+1 最下）的受光强度。
+    上侧最亮（-LIGHT_VERTICAL × -1 = +0.81）；中间靠“朝屏幕外”的分量保持柔和过渡；下侧背光最暗。
+    0.56 是朝观察者的光分量：让管子中段也有体积感，而不是只在最上/最下一条线才亮或暗。"""
+    return -LIGHT_VERTICAL * u + 0.56 * math.sqrt(max(0.0, 1.0 - u * u))
+
+
+def lit_vertical(u: float) -> float:
+    """竖直圆管截面上、位置 u=(x-50)/R（-1 最左，+1 最右）的受光强度；左侧靠光源更亮。"""
+    return -LIGHT_SIDE * u + 0.56 * math.sqrt(max(0.0, 1.0 - u * u))
+
+
+def h_profile_image() -> Image.Image:
+    """生成 400×400 的「水平管截面颜色图」：每一整行同色（只随 y 变化），
+    所以水平相邻两格拼接时，公共边上的颜色完全连续。"""
+    img = Image.new("RGBA", (CANVAS, CANVAS), alpha(MINT_SHADE, 255))
+    draw = ImageDraw.Draw(img)
+    r_px = TUBE_RADIUS * SS                              # 122px：管半径在设计画布上的像素值
+    for yy in range(CANVAS):
+        u = clamp(((yy + 0.5) - 50.0 * SS) / r_px, -1.0, 1.0)
+        draw.line([(0, yy), (CANVAS, yy)], fill=alpha(profile_color(lit_horizontal(u)), 255))
+    return img
+
+
+def v_profile_image() -> Image.Image:
+    """生成 400×400 的「竖直管截面颜色图」：每一整列同色（只随 x 变化），
+    所以竖直相邻两格拼接时颜色连续。"""
+    img = Image.new("RGBA", (CANVAS, CANVAS), alpha(MINT_SHADE, 255))
+    draw = ImageDraw.Draw(img)
+    r_px = TUBE_RADIUS * SS
+    for xx in range(CANVAS):
+        u = clamp(((xx + 0.5) - 50.0 * SS) / r_px, -1.0, 1.0)
+        draw.line([(xx, 0), (xx, CANVAS)], fill=alpha(profile_color(lit_vertical(u)), 255))
+    return img
+
+
+def bend_profile_image() -> Image.Image:
+    """生成「上+右」转弯专用的内芯颜色图（400×400 RGBA）。
+    做法：对每个像素求它到弯管中心线（上方竖直段 (50,t≤26)、半径 24 的圆弧（圆心 (74,26)）、右方水平段
+    (t≥74,50)）的最近点 Q，再用与直身相同的圆柱截面光照公式着色：
+        u = 到中心线的距离 / 管半径，n = 从 Q 指向该像素的单位方向，
+        lit = u × (n · 指向左上光源的方向) + 0.56 × √(1-u²)（最后一项是朝观察者的受光分量）。
+    这样入口/出口处的截面颜色与 body_v / body_h 严格一致（相邻格拼接无缝），弯头外侧由亮渐暗、内侧由暗渐亮，
+    是连续自然的立体渐变，不会出现把两种渐变硬混出来的“X 形亮带”。粗管拐角内侧的中轴法线翻转处
+    （圆弧半径 24 小于管半径 30.5）可能有一条很细的跳变，最后用 3px 高斯模糊把颜色图柔化（形状由蒙版决定，
+    不受模糊影响）。只会给内芯半径 30.5 以内的像素填色，其余透明。"""
+    cx, cy, rc = 74.0, 26.0, 24.0                        # 中心线圆弧的圆心与半径（设计坐标）
+    r = TUBE_RADIUS
+    pixels = [(0, 0, 0, 0)] * (CANVAS * CANVAS)
+    for py in range(CANVAS):
+        y = (py + 0.5) / SS
+        for px in range(CANVAS):
+            x = (px + 0.5) / SS
+            # 候选 1：上方竖直中心线 (50, t)，t 最大到 26；y>26 时最近点是端点 (50,26)
+            q1x, q1y = 50.0, min(y, cy)
+            d1 = (x - q1x) ** 2 + (y - q1y) ** 2
+            # 候选 2：右方水平中心线 (t, 50)，t 最小从 74 开始；x<74 时最近点是端点 (74,50)
+            q2x, q2y = max(x, cx), 50.0
+            d2 = (x - q2x) ** 2 + (y - q2y) ** 2
+            # 候选 3：圆弧只覆盖圆心的左下方 90°–180°（x≤74 且 y≥26）；范围外时最近点必为两个端点之一
+            dx, dy = x - cx, y - cy
+            if dx <= 0.0 and dy >= 0.0:
+                rr = math.hypot(dx, dy)
+                if rr < 1e-9:
+                    q3x, q3y = cx - rc, cy               # 兜底：圆心不在圆弧上，实际不会走到
+                else:
+                    q3x, q3y = cx + dx / rr * rc, cy + dy / rr * rc   # 把像素方向投影到圆弧半径上
+                d3 = (x - q3x) ** 2 + (y - q3y) ** 2
+            else:
+                da = (x - 50.0) ** 2 + (y - cy) ** 2  # 到弧起点 (50,26) 的距离平方
+                db = (x - cx) ** 2 + (y - 50.0) ** 2  # 到弧终点 (74,50) 的距离平方
+                if da <= db:
+                    q3x, q3y, d3 = 50.0, cy, da
+                else:
+                    q3x, q3y, d3 = cx, 50.0, db
+            # 三个候选取最近的中心线点
+            if d1 <= d2 and d1 <= d3:
+                qx, qy, dist2 = q1x, q1y, d1
+            elif d2 <= d3:
+                qx, qy, dist2 = q2x, q2y, d2
+            else:
+                qx, qy, dist2 = q3x, q3y, d3
+            d = math.sqrt(dist2)
+            if d > r + 0.02:
+                continue
+            u = clamp(d / r)                             # 截面上的相对位置：0=轴心，1=内芯表面
+            if d < 1e-9:
+                lit = 0.56                               # 正好在中心线上：取中间受光
+            else:
+                nx, ny = (x - qx) / d, (y - qy) / d      # 从中心轴指向像素的屏幕内法线
+                lit = u * (-LIGHT_SIDE * nx - LIGHT_VERTICAL * ny) + 0.56 * math.sqrt(max(0.0, 1.0 - u * u))
+            col = profile_color(lit)
+            pixels[py * CANVAS + px] = (col[0], col[1], col[2], 255)
+    img = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
+    img.putdata(pixels)
+    img = img.filter(ImageFilter.GaussianBlur(3.0))      # 柔化内侧中轴的细跳变；后面还会用硬边蒙版裁出管道形状
+    return img
+
+
+def stroke_mask(points, half_width: float) -> Image.Image:
+    """在 400 画布上把折线画成一条宽 2×half_width（设计单位）的粗圆头线，返回 L 蒙版（255=管道内部）。
+    Pillow 的宽线 joint='curve' 自动把拐角画成圆角；每个顶点再补一个圆，端点因此是圆帽，弯头也更圆润。
+    蒙版只用来裁形状、不直接显示，颜色由截面颜色图提供。"""
+    mask = Image.new("L", (CANVAS, CANVAS), 0)
+    draw = ImageDraw.Draw(mask)
+    pts = [(s(x), s(y)) for x, y in points]
+    width = max(1, int(round(half_width * 2 * SS)))
+    draw.line(pts, fill=255, width=width, joint="curve")
+    r = width / 2
+    for x, y in pts:
+        draw.ellipse((x - r, y - r, x + r, y + r), fill=255)
+    return mask
+
+
+def tube_layer(points, color_map: Image.Image | None = None) -> Image.Image:
+    """把一条中心线折线画成完整的「软陶圆管」图层（400 画布 RGBA）：
+    ① 用 stroke_mask 画出半径 34.5（内芯 30.5 + 轮廓 4）的外轮廓蒙版并填深青色；
+    ② 用半径 30.5 的内芯蒙版裁出颜色图（默认水平截面图；转弯传 bend_profile_image()，尾巴自行处理）；
+    ③ 把内芯叠在外轮廓上。蒙版边缘的锯齿会在 400→160 的 LANCZOS 缩小里被平滑掉。"""
+    outer_mask = stroke_mask(points, RIM_RADIUS)
+    core_mask = stroke_mask(points, TUBE_RADIUS)
+    cmap = color_map if color_map is not None else h_profile_image()
+    layer = new_layer()
+    rim_layer = Image.new("RGBA", (CANVAS, CANVAS), alpha(MINT_RIM, 255))
+    rim_layer.putalpha(outer_mask)
+    layer.alpha_composite(rim_layer)
+    core = cmap.copy()
+    core.putalpha(ImageChops.multiply(core.getchannel("A"), core_mask))
+    layer.alpha_composite(core)
+    return layer
+
+
+# ---------------------------------------------------------------------------
+# 蛇身：直身 / 四个转弯（只需画一份基准，再旋转出其余方向）
+# ---------------------------------------------------------------------------
+def bend_ur_points():
+    """「连接上边与右边」的转弯中心线：从上边外 (50,-10) 向下，到拐角处以半径 24 的圆弧
+    顺时针转到右边，再从 (76,50) 水平走到右边外 (110,50)。返回设计坐标点列。"""
+    rc = 24.0
+    cx, cy = 50.0 + rc, 50.0 - rc                        # 圆心 (74,26)：弧的起点 (50,26)、终点 (74,50)
+    pts = [(50.0, -10.0), (50.0, cy)]
+    # 从 180° 到 90° 采样 13 段（每段 7.5°），Pillow 的圆头折线会把这些小段连成光滑的圆弧
+    for i in range(1, 13):
+        ang = math.radians(180.0 - i * 7.5)
+        pts.append((cx + rc * math.cos(ang), cy + rc * math.sin(ang)))
+    pts.extend([(50.0 + rc, 50.0), (110.0, 50.0)])
+    return pts
+
+
+def make_body_h() -> Image.Image:
+    """水平直身：一根从画布左外贯穿到右外的软陶圆管，中心一颗粉色软陶糖珠。返回 160×160 成品。"""
+    layer = tube_layer([(-12.0, 50.0), (112.0, 50.0)])
+    add_pink_bead(layer, 50.0, 50.0, 6.4)
+    return finish_cell(layer)
+
+
+def make_bend_ur() -> Image.Image:
+    """「上+右」转弯基准：粗软陶圆管拐 90°，在圆弧中点 (57.6,42.4) 放一颗粉糖珠。返回 160×160 成品。"""
+    layer = tube_layer(bend_ur_points(), color_map=bend_profile_image())
+    # 圆弧中点 = 圆心 + 半径 × (cos135°, sin135°) = (74-16.97, 26+16.97) ≈ (57.0, 43.0)；略内收一点放在管道中心
+    add_pink_bead(layer, 57.0, 43.0, 6.4)
+    return finish_cell(layer)
+
+
+def make_tail_right() -> Image.Image:
+    """尾尖朝右的尾巴（连接身体的接口在左侧）：左边保持与直身完全相同的 61 宽圆管与截面颜色，
+    在 x=36 处接一个右半椭圆，平滑收细到 x=84；外轮廓用同样的几何再整体放大 4 单位（深青包边）。
+    内芯颜色直接取 h_profile_image()（只随 y 变化），所以左边缘与 body_h 的右边缘像素一致、无缝衔接。
+    最后在 (86,50) 放一颗深青描边的粉色软陶尾珠，明确标出尾尖方向。返回 160×160 成品。"""
+    core_px = int(round(TUBE_RADIUS * SS))               # 内芯半宽（像素）
+    rim_px = int(round(RIM_RADIUS * SS))                 # 外轮廓半宽（像素）
+    extra_px = rim_px - core_px                          # 轮廓厚度（像素）：外轮廓形状比内芯大 4 设计单位
+    cy = int(round(50.0 * SS))                           # 管道中心 y（像素）
+    x_start = int(round(-12.0 * SS))                     # 左端放到画布外
+    x_join = int(round(36.0 * SS))                       # 直管与收尖椭圆的衔接处
+    x_tip = int(round(84.0 * SS))                        # 内芯收尖到一点的位置
+
+    def tail_mask(half_px: int, grow_px: int) -> Image.Image:
+        """返回尾巴形状的 L 蒙版：直管（-12 到 36，宽 2×half_px）+ 右半收尖椭圆（x 从 36 到 84，半径多 grow_px）。"""
+        m = Image.new("L", (CANVAS, CANVAS), 0)
+        md = ImageDraw.Draw(m)
+        md.line([(x_start, cy), (x_join, cy)], fill=255, width=half_px * 2)
+        for ex in (x_start, x_join):
+            md.ellipse((ex - half_px, cy - half_px, ex + half_px, cy + half_px), fill=255)
+        # 完整椭圆：中心在 x=36（衔接处最宽，恰好等于管道半宽），水平半径 48 设计单位 → 右半从 x=36 平滑收尖到 x=84。
+        # 左半（x<36）都落在直管内部、被直管覆盖；外轮廓 grow_px>0 时中心不变、半径和右端各多出 grow_px，包住内芯。
+        md.ellipse((x_join - (x_tip - x_join) - grow_px, cy - half_px, x_tip + grow_px, cy + half_px), fill=255)
+        return m
+
+    core_mask = tail_mask(core_px, 0)
+    outer_mask = tail_mask(rim_px, extra_px)
+    layer = new_layer()
+    rim_layer = Image.new("RGBA", (CANVAS, CANVAS), alpha(MINT_RIM, 255))
+    rim_layer.putalpha(outer_mask)
+    layer.alpha_composite(rim_layer)
+    core = h_profile_image()
+    core.putalpha(ImageChops.multiply(core.getchannel("A"), core_mask))
+    layer.alpha_composite(core)
+    # 尾珠：先把深青圆当外轮廓（包住收尖后的管口），再叠粉色渐变圆、左上高光和奶油白小星
+    d = ImageDraw.Draw(layer)
+    bead_cx, bead_cy = 86.0, 50.0
+    d.ellipse(box_px((bead_cx - 10.4, bead_cy - 10.4, bead_cx + 10.4, bead_cy + 10.4)), fill=alpha(MINT_RIM, 255))
+    bead_mask = ellipse_mask((bead_cx - 6.9, bead_cy - 6.9, bead_cx + 6.9, bead_cy + 6.9))
+    layer.alpha_composite(gradient_through_mask(PINK_LIGHT, PINK_BASE, PINK_DEEP, bead_mask, y_top=43.1, y_bottom=56.9))
+    # 尾珠左上高光（裁剪在小圆内）与小亮点
+    bead_clip = ellipse_mask((bead_cx - 6.9, bead_cy - 6.9, bead_cx + 6.9, bead_cy + 6.9))
+    soft_ellipse(layer, (bead_cx - 4.6, bead_cy - 5.2, bead_cx - 0.2, bead_cy - 1.0), (255, 255, 255), 170, 0.4, bead_clip)
+    add_cream_sparkle(layer, bead_cx - 2.6, bead_cy - 2.8, 2.5, 235)
+    return finish_cell(layer)
+
+
+# ---------------------------------------------------------------------------
+# 蛇头：朝右基准（脸部 + 靠前的大眼 + 腮红 + 小粉信子），旋转得到另外三个朝向
+# ---------------------------------------------------------------------------
+def make_head_right() -> Image.Image:
+    """蛇头朝右基准：左侧先铺一段与直身同宽同色的“脖子”（以 (50,50) 为圆帽终点，圆帽完整藏在头部轮廓内），
+    再叠一颗偏右的薄荷软陶圆头：深青轮廓、三段竖直渐变、柔和高光与底部暗影、两只靠前的大眼、
+    粉腮红、头顶奶油小星，最后从右前方伸出两条分叉小信子。返回 160×160 成品。"""
+    layer = new_layer()
+
+    # ① 脖子：从画布左外 (-12,50) 到 (50,50)，用与 body_h 相同的水平截面颜色图，左边缘像素与身体右边缘完全一致；
+    #    圆帽半径为 30.5（外轮廓 34.5），最右到 x=80.5（外轮廓 84.5），完整藏在头部内芯（到 82.5）/外轮廓（到 86）后面
+    layer.alpha_composite(tube_layer([(-12.0, 50.0), (50.0, 50.0)]))
+
+    # ② 头部轮廓与内芯：内芯椭圆略偏右（前端更突出），外轮廓比内芯大 3.5–3.8 单位（约 4 单位的深青陶边）
+    draw = ImageDraw.Draw(layer)
+    draw.ellipse(box_px((22.0, 12.0, 86.0, 88.0)), fill=alpha(MINT_RIM, 255))          # 深青外轮廓
+    inner_box = (25.5, 16.0, 82.5, 84.5)                                                # 内芯椭圆：中心 (54,50.25)，rx 28.5、ry 34.25
+    inner_mask = ellipse_mask(inner_box)
+    layer.alpha_composite(gradient_through_mask(MINT_HEAD_TOP, MINT_HEAD_MID, MINT_HEAD_BOTTOM, inner_mask, y_top=16.0, y_bottom=84.5, mid_pos=0.42))
+
+    # ③ 软陶高光与暗部（都裁剪在内芯里，模糊后不会溢到深青轮廓外）
+    soft_ellipse(layer, (29.0, 16.5, 68.0, 36.0), (255, 255, 255), 92, 3.2, inner_mask)       # 头顶左侧柔光
+    soft_ellipse(layer, (30.0, 17.5, 47.0, 24.0), (255, 255, 255), 135, 1.6, inner_mask)      # 头顶一条更亮的小高光弧
+    soft_ellipse(layer, (31.0, 61.0, 83.0, 88.0), MINT_RIM, 100, 4.5, inner_mask)             # 下颌与右下的陶土暗影
+    soft_ellipse(layer, (71.0, 30.0, 86.0, 82.0), MINT_RIM, 60, 5.0, inner_mask)              # 右侧轮廓内部的微弱环境暗部
+
+    # ④ 粉腮红：两团柔边粉色椭圆（裁剪在内芯；位于眼睛下方、嘴两侧）
+    soft_ellipse(layer, (32.5, 51.0, 46.0, 60.5), (255, 140, 190), 105, 1.6, inner_mask)
+    soft_ellipse(layer, (64.0, 52.5, 76.0, 61.0), (255, 140, 190), 105, 1.6, inner_mask)
+
+    # ⑤ 两只大眼睛：眼白奶油色 + 深青细描边；瞳孔深梅色并向右偏（朝前看）；左上白色高光点
+    d = ImageDraw.Draw(layer)
+    for ex, ey in ((45.5, 37.0), (64.5, 37.2)):
+        d.ellipse(box_px((ex - 9.6, ey - 11.6, ex + 9.6, ey + 11.6)), fill=alpha(MINT_RIM, 255))   # 眼睛外圈（深青）
+        d.ellipse(box_px((ex - 8.1, ey - 10.0, ex + 8.1, ey + 10.0)), fill=alpha(CREAM, 255))      # 奶油白眼白
+        # 眼白底部一小块淡紫阴影，像软陶釉面在下缘的反光
+        d.ellipse(box_px((ex - 5.6, ey + 2.8, ex + 5.8, ey + 8.7)), fill=alpha(rgb("#F3E3FA"), 190))
+        px, py = ex + 2.1, ey + 0.7                                                                 # 瞳孔中心向右前偏移
+        d.ellipse(box_px((px - 4.9, py - 5.9, px + 4.9, py + 6.1)), fill=alpha(PLUM_DEEP, 255))    # 瞳孔
+        d.ellipse(box_px((px - 2.6, py - 3.9, px - 0.5, py - 1.6)), fill=(255, 255, 255, 255))       # 瞳孔大片白高光
+        d.ellipse(box_px((px + 1.2, py + 2.2, px + 2.7, py + 3.8)), fill=alpha(rgb("#FFD6E8"), 215)) # 瞳孔右下小反光
+
+    # ⑥ 头顶的奶油小星屑（避开眼睛，落在左上高光带上）
+    add_cream_sparkle(layer, 33.0, 26.5, 4.2, 225)
+    add_cream_sparkle(layer, 40.0, 21.5, 1.7, 190)
+
+    # ⑦ 向前伸出的小信子：先画深莓描边再画亮粉丝带，主干在头前下方向右伸出，末端分叉（Y 形）；舌尖留 2 单位透明边
+    for color, width in ((TONGUE_RIM, 5.6), (TONGUE, 3.2)):
+        stroke_round(d, [(78.0, 63.5), (88.0, 63.5), (95.0, 58.0)], width, alpha(color, 255))
+        stroke_round(d, [(88.0, 63.5), (95.0, 69.2)], width, alpha(color, 255))
+    return finish_cell(layer)
+
+
+# ---------------------------------------------------------------------------
+# 食物：星屑莓果（透明背景上带柔光、薄荷小叶与金色四角星高光）
+# ---------------------------------------------------------------------------
+def rotated_ellipse_layer(box, fill, turns_ccw: float) -> Image.Image:
+    """在 400 画布上画一个椭圆，再绕画布中心旋转（角度为逆时针度数），返回独立 RGBA 图层。
+    用于莓果顶上的两片斜向薄荷叶：椭圆形状好看且边缘圆润，不需要手写复杂曲线。"""
+    tmp = new_layer()
+    ImageDraw.Draw(tmp).ellipse(box_px(box), fill=fill)
+    tmp = tmp.rotate(turns_ccw, resample=Image.Resampling.BICUBIC, center=(CANVAS / 2, CANVAS / 2))
+    return tmp
+
+
+def make_food() -> Image.Image:
+    """星屑莓果：底层一圈很淡的粉色径向光晕（由多层透明度递增的圆 + 模糊叠成），
+    上面是深莓轮廓的圆润莓果（竖直渐变 + 左上高光 + 右下暗部）、顶部两片薄荷小叶、
+    右上金色四角星和左侧小金点与奶油小星。返回 160×160 成品（四角透明）。"""
+    layer = new_layer()
+    # ① 光晕：先在一张独立图层画 22 层由大到小的粉色圆，重叠后中心最亮；再高斯模糊让边缘完全化开
+    glow = new_layer()
+    gd = ImageDraw.Draw(glow)
+    for i in range(22):
+        rr = 46.0 - i * 1.45
+        gd.ellipse(box_px((50 - rr, 52 - rr, 50 + rr, 52 + rr)), fill=alpha(rgb("#FF9FC9"), 4.0))
+    glow = glow.filter(ImageFilter.GaussianBlur(2.2 * SS))
+    layer.alpha_composite(glow)
+
+    # ② 薄荷小叶：两片斜放的椭圆叶，先画深青描边的“大叶”再画亮色“小叶”，最后各加一条叶脉
+    layer.alpha_composite(rotated_ellipse_layer((30.0, 22.0, 62.0, 40.0), alpha(LEAF_RIM, 255), 28.0))
+    layer.alpha_composite(rotated_ellipse_layer((32.0, 24.0, 60.0, 38.0), alpha(LEAF_BASE, 255), 28.0))
+    layer.alpha_composite(rotated_ellipse_layer((34.0, 25.0, 56.0, 33.5), alpha(LEAF_TOP, 235), 28.0))
+    layer.alpha_composite(rotated_ellipse_layer((38.0, 16.5, 68.0, 30.0), alpha(LEAF_RIM, 255), -40.0))
+    layer.alpha_composite(rotated_ellipse_layer((40.0, 18.3, 66.0, 28.4), alpha(LEAF_BASE, 255), -40.0))
+    layer.alpha_composite(rotated_ellipse_layer((42.0, 19.4, 61.0, 25.0), alpha(LEAF_TOP, 230), -40.0))
+    leaf_draw = ImageDraw.Draw(layer)
+    stroke_round(leaf_draw, [(36.5, 34.0), (54.0, 25.0)], 1.3, alpha(LEAF_RIM, 150))       # 左叶的叶脉（深青细线）
+    stroke_round(leaf_draw, [(49.5, 30.5), (65.0, 21.5)], 1.3, alpha(LEAF_RIM, 150))       # 右叶的叶脉
+
+    # ③ 莓果主体：深莓外轮廓椭圆 + 竖直渐变内芯（上亮下暗）
+    draw = ImageDraw.Draw(layer)
+    draw.ellipse(box_px((22.0, 26.0, 80.0, 86.0)), fill=alpha(FOOD_RIM, 255))
+    body_mask = ellipse_mask((25.5, 29.5, 76.5, 82.5))
+    layer.alpha_composite(gradient_through_mask(FOOD_TOP, FOOD_MID, FOOD_BASE, body_mask, y_top=29.5, y_bottom=82.5, mid_pos=0.42))
+
+    # ④ 果体的软陶高光与暗部（裁剪在果体内）
+    soft_ellipse(layer, (28.0, 30.0, 68.0, 55.0), (255, 255, 255), 72, 3.2, body_mask)       # 左上半透明柔光
+    soft_ellipse(layer, (31.5, 33.0, 48.0, 41.0), (255, 255, 255), 170, 1.3, body_mask)      # 左上一条椭圆高光
+    soft_ellipse(layer, (40.0, 33.0, 43.2, 37.2), (255, 255, 255), 235, 0.25, body_mask)     # 高光里的亮点
+    soft_ellipse(layer, (36.0, 66.0, 82.0, 88.0), FOOD_RIM, 95, 4.0, body_mask)              # 右下的深莓暗部
+    soft_ellipse(layer, (58.0, 61.0, 74.0, 76.0), FOOD_HILITE, 55, 3.0, body_mask)           # 右下一小片反光（软糖透光感）
+
+    # ⑤ 金色四角星（莓果的“星屑”亮点）：深金底星 + 亮金内星 + 奶油小亮点
+    star_draw = ImageDraw.Draw(layer)
+    star4(star_draw, 67.5, 61.0, 13.5, GOLD_DEEP, 255)
+    star4(star_draw, 67.5, 60.5, 11.6, GOLD, 255)
+    star4(star_draw, 66.6, 59.4, 7.0, GOLD_LIGHT, 255)
+    draw = ImageDraw.Draw(layer)
+    draw.ellipse(box_px((64.2, 56.6, 67.4, 59.8)), fill=(255, 255, 255, 235))
+    # 果体外围的小星点：左上奶油小星、右上小金点、左下薄荷/金小圆点，增加“星屑”氛围但不抢主体
+    add_cream_sparkle(layer, 20.5, 31.0, 3.6, 225, GOLD_LIGHT)
+    add_cream_sparkle(layer, 82.0, 37.5, 2.6, 220, CREAM)
+    star4(draw, 79.0, 22.0, 3.1, GOLD_LIGHT, 235)
+    draw = ImageDraw.Draw(layer)
+    draw.ellipse(box_px((15.0, 43.0, 18.6, 46.6)), fill=alpha(GOLD_LIGHT, 210))
+    draw.ellipse(box_px((79.5, 77.0, 83.3, 80.8)), fill=alpha(CREAM, 205))
+    return finish_cell(layer)
+
+
+# ---------------------------------------------------------------------------
+# 棋盘背景：亮 / 暗两套 640×640（2x 超采样后 LANCZOS 缩回）
+# ---------------------------------------------------------------------------
+def make_board(dark: bool) -> Image.Image:
+    """生成一整张 20×20 棋盘背景（640×640 RGBA，不透明）。dark=False 是浅色主题，True 是深色主题。
+    画法（在 1280×1280 画布上）：竖直底色渐变 → 逐格交替两种极接近的底色（方便数格子又不干扰蛇）
+    → 细网格线 → 每格中心一个小圆点（星屑落点）→ 固定随机种子的低对比星屑（小圆点/四角星）
+    → 左上与右下两团很淡的柔光。全部几何原创，固定种子保证每次重新生成结果一致。"""
+    pal = BOARD_DARK if dark else BOARD_LIGHT
+    W = BOARD_CANVAS
+    cell = W / BOARD_CELLS                               # 2x 画布上每格 64px
+    # ① 底色：上浅下深的细微渐变（逐行画线，1280 行，很快）
+    img = Image.new("RGBA", (W, W), alpha(pal["bg_bottom"], 255))
+    d = ImageDraw.Draw(img)
+    for yy in range(W):
+        t = yy / (W - 1)
+        d.line([(0, yy), (W, yy)], fill=alpha(mix(pal["bg_top"], pal["bg_bottom"], smoothstep(t)), 255))
+    # ② 20×20 格：两种底色按 (x+y) 的奇偶交替，模拟极柔和的格纹
+    for gy in range(BOARD_CELLS):
+        for gx in range(BOARD_CELLS):
+            col = pal["cell_a"] if (gx + gy) % 2 == 0 else pal["cell_b"]
+            x0, y0 = round(gx * cell), round(gy * cell)
+            x1, y1 = round((gx + 1) * cell), round((gy + 1) * cell)
+            d.rectangle((x0, y0, x1 - 1, y1 - 1), fill=alpha(col, 255))
+    # ③ 网格线：极细（2x 下的 2px，缩回 640 后约 1px），颜色只比底色略深/略亮，用来帮助“数格子”
+    for i in range(BOARD_CELLS + 1):
+        pos = round(i * cell)
+        d.line([(pos, 0), (pos, W)], fill=alpha(pal["line"], 255), width=2)
+        d.line([(0, pos), (W, pos)], fill=alpha(pal["line"], 255), width=2)
+    # ④ 每格中心一个小圆点：像落在棋盘上的星屑；半径约为格宽 5%，很淡
+    dot_r = cell * 0.055
+    for gy in range(BOARD_CELLS):
+        for gx in range(BOARD_CELLS):
+            cx, cy = (gx + 0.5) * cell, (gy + 0.5) * cell
+            d.ellipse((cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r), fill=alpha(pal["dot"], 255))
+    # ⑤ 随机的低对比星屑：固定种子 20261227（站点图标的日期），每次生成都完全相同
+    rng = random.Random(20261227)
+    overlay = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    lo, hi = pal["star_alpha"]
+    for i in range(74):
+        cx = rng.uniform(cell * 0.35, W - cell * 0.35)
+        cy = rng.uniform(cell * 0.35, W - cell * 0.35)
+        col = pal["stars"][rng.randrange(len(pal["stars"]))]
+        a = rng.randint(lo, hi)
+        if i % 3 == 0:
+            # 四角小星（只用一种很简单的 8 点多边形，尖角较长）：尺寸约 0.10–0.22 格
+            rr = cell * rng.uniform(0.10, 0.22)
+            pts = []
+            for k in range(8):
+                ang = -math.pi / 2 + k * math.pi / 4
+                r2 = rr if k % 2 == 0 else rr * 0.3
+                pts.append((cx + math.cos(ang) * r2, cy + math.sin(ang) * r2))
+            od.polygon(pts, fill=alpha(col, a))
+        else:
+            rr = cell * rng.uniform(0.035, 0.085)
+            od.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=alpha(col, a))
+    img.alpha_composite(overlay)
+    # ⑥ 两团低透明度柔光：由 26 层同心椭圆叠出径向过渡（层数多所以看不出色带），只画在 overlay 再合成
+    for (cx, cy, base_r, col) in ((W * 0.20, W * 0.16, W * 0.52, pal["glow_a"]), (W * 0.84, W * 0.88, W * 0.50, pal["glow_b"])):
+        glow = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(glow)
+        for i in range(26):
+            rr = base_r * (1.0 - i / 26.0)
+            gd.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=alpha(col, 2.2))
+        glow = glow.filter(ImageFilter.GaussianBlur(10))
+        img.alpha_composite(glow)
+    return img.resize((BOARD_FINAL, BOARD_FINAL), Image.Resampling.LANCZOS)
+
+
+# ---------------------------------------------------------------------------
+# 保存与校验
+# ---------------------------------------------------------------------------
+def save_png(img: Image.Image, name: str, out_dir: Path) -> Path:
+    """把一张 RGBA 图保存为 PNG（optimize=True 压缩，不改变像素）；返回写入的完整路径。"""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / name
+    img.save(target, "PNG", optimize=True)
+    return target
+
+
+def build_all(out_dir: Path = OUT_DIR) -> list[Path]:
+    """按固定清单生成 17 张正式素材，返回写入的文件路径列表（顺序与清单一致，方便核对）。"""
+    files: list[Path] = []
+    # ① 棋盘两套（不透明 RGBA）
+    for dark, name in ((False, "board_light.png"), (True, "board_dark.png")):
+        files.append(save_png(make_board(dark), name, out_dir))
+
+    # ② 蛇身：水平直身画一份；顺时针 90° 得到竖直直身
+    body_h = make_body_h()
+    files.append(save_png(body_h, "body_h.png", out_dir))
+    files.append(save_png(rotated(body_h, 1), "body_v.png", out_dir))
+
+    # ③ 转弯：基准「上+右」；顺时针 90° 依次是「右+下」「下+左」「左+上」
+    bend_ur = make_bend_ur()
+    for turns, name in enumerate(("bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png")):
+        files.append(save_png(rotated(bend_ur, turns), name, out_dir))
+
+    # ④ 尾巴：基准尾尖朝右；顺时针 90° 依次朝下、朝左、朝上
+    tail_right = make_tail_right()
+    for turns, name in enumerate(("tail_right.png", "tail_down.png", "tail_left.png", "tail_up.png")):
+        files.append(save_png(rotated(tail_right, turns), name, out_dir))
+
+    # ⑤ 蛇头：基准朝右；顺时针 90° 依次朝下、朝左、朝上
+    head_right = make_head_right()
+    for turns, name in enumerate(("head_right.png", "head_down.png", "head_left.png", "head_up.png")):
+        files.append(save_png(rotated(head_right, turns), name, out_dir))
+
+    # ⑥ 食物只有一张，不随方向变化
+    files.append(save_png(make_food(), "food.png", out_dir))
+    return files
+
+
+def validate_outputs(out_dir: Path) -> None:
+    """自检输出：文件齐全、RGBA 模式、尺寸正确、格子素材四角透明、棋盘不透明。不合格直接抛错，避免坏素材进仓库。"""
+    cell_names = ["head_up.png", "head_down.png", "head_left.png", "head_right.png", "body_h.png", "body_v.png",
+                  "bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png",
+                  "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png"]
+    for name in ("board_light.png", "board_dark.png"):
+        with Image.open(out_dir / name) as im:
+            assert im.mode == "RGBA", f"{name} 必须是 RGBA，实际 {im.mode}"
+            assert im.size == (BOARD_FINAL, BOARD_FINAL), f"{name} 尺寸应为 {BOARD_FINAL}，实际 {im.size}"
+            assert im.getchannel("A").getextrema() == (255, 255), f"{name} 棋盘应整张不透明"
+    for name in cell_names:
+        with Image.open(out_dir / name) as im:
+            assert im.mode == "RGBA", f"{name} 必须是 RGBA，实际 {im.mode}"
+            assert im.size == (CELL_FINAL, CELL_FINAL), f"{name} 尺寸应为 {CELL_FINAL}，实际 {im.size}"
+            a = im.getchannel("A")
+            # 四个角（2×2 像素）必须完全透明：证明素材是透明底，不是带底色的整块图
+            for x, y in ((0, 0), (CELL_FINAL - 1, 0), (0, CELL_FINAL - 1), (CELL_FINAL - 1, CELL_FINAL - 1)):
+                assert a.getpixel((x, y)) == 0, f"{name} 的角 ({x},{y}) 不是透明的（alpha={a.getpixel((x, y))}）"
+            # 中间区域必须有不透明像素（防止画出空白素材）；尾巴尾珠、食物的透明边距大，因此只要求存在不透明像素
+            lo, hi = a.getextrema()
+            assert hi == 255 and lo == 0, f"{name} 的 alpha 范围应包含 0 和 255，实际 {lo}..{hi}"
+
+
+# ---------------------------------------------------------------------------
+# 可选预览拼图（只写到仓库外，例如 _tmp；不进仓库、不被页面引用）
+# ---------------------------------------------------------------------------
+def build_preview(out_dir: Path, preview_path: Path) -> None:
+    """把正式素材拼成一张检查图：上方左右两块棋盘（亮/暗）各摆一条示例蛇和食物；
+    下方在亮/暗底带上各排一遍 16 张格子素材（每张 72px），用来肉眼检查高光、描边、接缝与透明度。
+    预览图里的 “light / dark” 字样只出现在检查图，不会进入任何正式素材。"""
+    preview_path = preview_path.resolve()
+    if preview_path == ROOT or ROOT in preview_path.parents:
+        raise SystemExit("预览图不能写进仓库（assets 素材会随站点发布）；请把 --preview 指到仓库外，例如 _tmp/ 下。")
+    preview_path.parent.mkdir(parents=True, exist_ok=True)
+    cell_assets = {p.name[:-4]: Image.open(p).convert("RGBA") for p in sorted(out_dir.glob("*.png")) if not p.name.startswith("board_")}
+    names = ["head_right", "head_down", "head_left", "head_up", "body_h", "body_v",
+             "bend_ur", "bend_rd", "bend_dl", "bend_lu", "tail_right", "tail_down", "tail_left", "tail_up", "food"]
+
+    canvas = Image.new("RGBA", (1320, 990), (244, 241, 249, 255))
+    d = ImageDraw.Draw(canvas)
+
+    def place_snake(board_img: Image.Image, board_size: int, items) -> None:
+        """把一份示例蛇（角色名, x, y 列表）贴到已经缩到 board_size 的棋盘图上；每格 = board_size/20。"""
+        step = board_size / BOARD_CELLS
+        for role, gx, gy in items:
+            tile = cell_assets[role].resize((round(step), round(step)), Image.Resampling.LANCZOS)
+            board_img.alpha_composite(tile, (round(gx * step), round(gy * step)))
+
+    sample_a = [
+        ("food", 4, 3), ("food", 12, 6),
+        ("tail_down", 6, 8), ("body_v", 6, 7), ("body_v", 6, 6), ("body_v", 6, 5), ("bend_rd", 6, 4),
+        ("body_h", 7, 4), ("body_h", 8, 4), ("body_h", 9, 4), ("head_right", 10, 4),
+    ]
+    sample_b = [
+        ("food", 9, 9),
+        ("tail_up", 16, 9), ("body_v", 16, 10), ("bend_lu", 16, 11), ("body_h", 15, 11), ("body_h", 14, 11), ("head_left", 13, 11),
+        ("tail_left", 11, 15), ("body_h", 12, 15), ("bend_ur", 13, 15), ("body_v", 13, 16), ("body_v", 13, 17), ("head_down", 13, 18),
+    ]
+    for i, (name, dark, sample) in enumerate((("board_light.png", False, sample_a), ("board_dark.png", True, sample_b))):
+        board_size = 480
+        board = Image.open(out_dir / name).convert("RGBA").resize((board_size, board_size), Image.Resampling.LANCZOS)
+        # 棋盘在预览里也裁成圆角，接近网页上的真实观感
+        mask = Image.new("L", (board_size, board_size), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, board_size - 1, board_size - 1), radius=26, fill=255)
+        board.putalpha(mask)
+        place_snake(board, board_size, sample)
+        x, y = 160 + i * (board_size + 40), 44             # 两块棋盘并排居中：x=160 与 x=680
+        canvas.alpha_composite(board, (x, y))
+        d.text((x + 6, 18), f"{'dark' if dark else 'light'} board + sample snake (480px)", fill=(40, 30, 60, 255))
+
+    # 底部素材条：亮底与暗底各一条，每张 64px（16 张一行放不下就折成两行，每行 8 张）
+    tile = 64
+    gap = 6
+    for row, (bg, is_dark) in enumerate((((248, 245, 253, 255), False), ((28, 22, 48, 255), True))):
+        y0 = 556 + row * 202
+        d.rounded_rectangle((40, y0, 1280, y0 + 186), radius=22, fill=bg)
+        x0 = 72
+        for i, nm in enumerate(names):
+            if i == 8:
+                x0 = 72
+                y = y0 + 98
+            else:
+                y = y0 + 14 if i < 8 else y0 + 98
+            im = cell_assets[nm].resize((tile, tile), Image.Resampling.LANCZOS)
+            canvas.alpha_composite(im, (x0, y))
+            d.text((x0, y + tile + 2), nm, fill=(210, 200, 230, 255) if is_dark else (80, 66, 110, 255))
+            x0 += tile + gap
+        d.text((52, y0 + 4), "dark tiles on dark" if is_dark else "light tiles on light", fill=(60, 48, 86, 255))
+    canvas.convert("RGB").save(preview_path, "PNG", optimize=True)
+
+
+def main() -> None:
+    """命令行入口：解析 --preview（可选），生成全部素材、自检并打印清单与体积。"""
+    parser = argparse.ArgumentParser(description="生成 maomaowang.top 贪吃蛇「星屑软陶」原创素材（Pillow）")
+    parser.add_argument("--preview", type=Path, default=None, help="可选：在仓库外另存一张预览拼图，例如 C:\\Users\\maomao\\dsh\\_tmp\\snake-preview.png")
+    parser.add_argument("--out", type=Path, default=OUT_DIR, help="正式素材输出目录（默认仓库 assets/games/snake/，一般不需要改）")
+    args = parser.parse_args()
+    out_dir = args.out.resolve()
+    files = build_all(out_dir)
+    validate_outputs(out_dir)
+    total = sum(p.stat().st_size for p in files)
+    print(f"已生成 {len(files)} 张贪吃蛇素材 → {out_dir}（合计 {total / 1024:.1f} KB）")
+    for p in files:
+        with Image.open(p) as im:
+            print(f"  {p.name:<18} {im.width}×{im.height} {im.mode:<4} {p.stat().st_size / 1024:6.1f} KB")
+    if args.preview is not None:
+        build_preview(out_dir, args.preview)
+        print(f"预览拼图（仅检查用，勿提交）→ {args.preview}")
+
+
+if __name__ == "__main__":
+    main()

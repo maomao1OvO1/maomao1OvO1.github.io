@@ -1,0 +1,978 @@
+# -*- coding: utf-8 -*-
+"""maomaowang.top · 大鱼吃小鱼（games/fish.html）原创素材生成脚本。
+
+用途
+----
+为《大鱼吃小鱼》用 Python + Pillow 的几何绘制原创生成整套素材，输出到
+assets/games/fish/（由 games/fish.html 在运行时通过 /assets/games/fish/... 加载）：
+  - 7 张鱼素材（320×320 RGBA 透明 PNG）：玩家鱼、2 种小鱼、2 种中鱼、2 种大鱼；
+  - 2 张水下背景（800×800 不透明 RGB PNG）：亮色主题 bg_light.png、暗色主题 bg_dark.png；
+  - 1 张动态气泡（64×64 RGBA 透明 PNG）：bubble.png，页面里用它做少量上浮气泡装饰。
+
+设计约定（改素材或改绘制代码前先看）
+------------------------------------
+1. 风格对齐站内「星屑软陶徽章」：圆润饱满的软陶体块、上亮下深的柔和渐变、
+   左上方釉面高光、深色同系描边、金杏色四角星屑点缀；颜色取自 site-system.css
+   的 --mm-*（紫罗兰 / 兰花粉 / 薄荷 / 杏橙 / 浆果红）并延伸成软陶色板。
+2. 所有图片都由下面的几何形状原创画出，不使用 emoji、字体、外部图片、AI 生图或网络。
+3. 鱼素材都朝 +x（向右）：碰撞圆心 = 图像正中心 (160,160)，图像半宽 = 2.2 × 碰撞半径 r，
+   也就是整个图像宽度 = 4.4r（常量 ART_SPAN，必须与 games/fish.html 里的 ART_SPAN 一致）。
+   因此游戏里按「圆心 (x,y)、目标边长 4.4r」绘制时，图像中心和碰撞圆完全对齐，
+   尾巴、背鳍和星屑在透明留白里，不影响碰撞圆大小。
+4. 绘制时先在 4 倍超采样画布上画，再 LANCZOS 缩到成品尺寸，边缘柔和没有锯齿。
+   背景使用 2 倍超采样（1600→800），细节低对比、把视觉中心让给鱼。
+5. 随机只使用固定种子的 random.Random(...)（背景的小星点），每次运行结果稳定可复现。
+
+如何重新生成（只需要标准库 + Pillow，不联网、不读第三方图片）
+------------------------------------------------------------
+    <捆绑 python> scripts/generate_fish_assets.py
+    <捆绑 python> scripts/generate_fish_assets.py --only fish_player,fish_large_berry
+    <捆绑 python> scripts/generate_fish_assets.py --preview-dir C:/.../_tmp/fish-verify/preview
+--only 写素材名（不含 .png），逗号分隔；--preview-dir 把素材预览拼图写到仓库外的目录（不参与线上）。
+只重画素材后，记得让 games/fish.html 的引用 ?v= 与站点的 sw.js 预缓存清单/缓存名同步（由主维护者统一处理）。
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import random
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw
+
+# ---------------------------------------------------------------------------
+# 基础常量：路径、尺寸、超采样倍率与“图像半宽 = 多少倍碰撞半径”
+# ---------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parent.parent            # 仓库根目录（本脚本在 scripts/ 下）
+OUT_DIR = ROOT / "assets" / "games" / "fish"             # 默认输出目录（仅此目录下的 PNG 会入库）
+
+FISH_SIZE = 320          # 鱼素材成品边长（px）：最大鱼 r=60 时游戏里绘制 4.4×60=264px，320 够清晰不浪费
+FISH_SUPER = 4           # 鱼素材超采样倍率：320 → 1280 画布上绘制，最后 LANCZOS 缩回 320
+ART_SPAN = 2.2           # 图像半宽 = ART_SPAN × 碰撞半径 r（与 games/fish.html 的 ART_SPAN 保持一致）
+
+BG_SIZE = 800            # 背景成品边长（px），正好等于画布逻辑尺寸 800×800
+BG_SUPER = 2             # 背景超采样倍率：800 → 1600 画布上画，再缩回 800
+
+BUBBLE_SIZE = 64         # 气泡素材成品边长（px），页面里按 12~64px 缩放绘制
+BUBBLE_SUPER = 4         # 气泡超采样倍率
+
+# 四个方向都保留的“透明安全角”：鱼用 +x 朝向，左右两端分别可能被尾鳍/嘴占用；
+# 素材生成后会检查四角完全透明（alpha=0），防止误把背景或矩形底烘焙进素材。
+TRANSPARENT_CORNERS = 4
+
+# ---------------------------------------------------------------------------
+# 颜色工具与调色板
+# ---------------------------------------------------------------------------
+
+
+def rgb(value: str) -> tuple[int, int, int]:
+    """把 #RRGGBB 十六进制颜色字符串转成 Pillow 用的整数 RGB 三元组。"""
+    value = value.lstrip("#")
+    return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def mix(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    """两色线性插值：t=0 返回 a，t=1 返回 b；用来做上亮下暗的软陶渐变。"""
+    t = min(1.0, max(0.0, t))
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def interp_stops(stops: list[tuple[float, tuple[int, int, int]]], t: float) -> tuple[int, int, int]:
+    """按若干颜色停靠点（位置 0~1 + RGB）求 t 处的颜色；用于一条渐变的多个明暗层次。"""
+    if t <= stops[0][0]:
+        return stops[0][1]
+    for i in range(1, len(stops)):
+        p0, c0 = stops[i - 1]
+        p1, c1 = stops[i]
+        if t <= p1:
+            return mix(c0, c1, (t - p0) / max(1e-9, p1 - p0))
+    return stops[-1][1]
+
+
+def make_vgrad(w: int, h: int, stops: list[tuple[float, tuple[int, int, int]]]) -> Image.Image:
+    """生成一张 w×h 的竖直渐变 RGB 图（从上到下按 stops 插值）。
+    做法：先生成 1×h 的单列像素再横向放大（最近邻），比逐行画线快，也足够平滑。"""
+    h = max(1, int(h))
+    w = max(1, int(w))
+    column = Image.new("RGB", (1, h))
+    column.putdata([interp_stops(stops, i / max(1, h - 1)) for i in range(h)])
+    return column.resize((w, h), Image.Resampling.NEAREST)
+
+
+# ---------------------------------------------------------------------------
+# 贝塞尔曲线与小工具
+# ---------------------------------------------------------------------------
+
+
+def bez(p0, p1, p2, p3, n: int = 20) -> list[tuple[float, float]]:
+    """三次贝塞尔曲线采样成折线点列表（不含起点，含终点；方便多段拼接成一条闭合轮廓）。
+    软陶风格里的尾巴、背鳍、鱼鳍都用它画出圆润的弧线，而不是硬邦邦的直线多边形。"""
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        u = 1 - t
+        x = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0]
+        y = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]
+        out.append((x, y))
+    return out
+
+
+def sine_wave(x0: float, x1: float, y0: float, amp: float, period: float, phase: float, steps: int = 48):
+    """生成一条水平正弦波折线（水波/沙丘轮廓用）：y = y0 + amp × sin(2π·x/period + phase)。"""
+    pts = []
+    for i in range(steps + 1):
+        x = x0 + (x1 - x0) * i / steps
+        y = y0 + amp * math.sin((x / period) * math.tau + phase)
+        pts.append((x, y))
+    return pts
+
+
+_RADIAL_CACHE: dict[tuple[int, int], Image.Image] = {}
+
+
+def radial_mask(w: int, h: int) -> Image.Image:
+    """生成一张 w×h 的 L 模式径向蒙版：中心 255、边缘 0，边缘用 smoothstep 平滑过渡。
+    用它给背景叠加很淡的柔光/光晕（不用高斯模糊，速度快且不会出现矩形边界）。
+    先在 96×96 小图上逐像素计算再双三次放大，避免大图逐像素循环太慢。"""
+    w = max(2, int(w))
+    h = max(2, int(h))
+    key = (w, h)
+    if key not in _RADIAL_CACHE:
+        n = 96
+        small = Image.new("L", (n, n))
+        vals = []
+        for j in range(n):
+            for i in range(n):
+                dx = (i + 0.5) / n * 2 - 1          # 归一化到 [-1,1)
+                dy = (j + 0.5) / n * 2 - 1
+                d = math.sqrt(dx * dx + dy * dy)
+                v = max(0.0, 1.0 - d)               # 到椭圆边缘线性衰减到 0
+                v = v * v * (3 - 2 * v)             # smoothstep 让光斑边缘更柔和
+                vals.append(int(round(255 * v)))
+        small.putdata(vals)
+        _RADIAL_CACHE[key] = small.resize((w, h), Image.Resampling.BICUBIC)
+    return _RADIAL_CACHE[key]
+
+
+# ---------------------------------------------------------------------------
+# ClayCanvas：带超采样的小画笔。所有坐标都按“设计坐标”传入，内部乘 k 换算到超采样像素。
+# ---------------------------------------------------------------------------
+
+
+class ClayCanvas:
+    """在 RGBA 画布上分层作画的小工具，专门服务软陶风格：
+    - 不透明填充用 paste/gradient + 蒙版（形状边缘由蒙版决定，缩小时抗锯齿）；
+    - 半透明叠加（高光、腮红、水波、星屑）统一放在临时透明图层里画，再 alpha_composite 融入，
+      避免 Pillow 直接往 RGBA 图上画半透明色时“覆盖 alpha”导致颜色发脏；
+    - 需要限制在某个形状里的高光/花纹，用 clip 蒙版（L 图）裁剪临时图层的 alpha。"""
+
+    def __init__(self, design_w: int, design_h: int, final_w: int, final_h: int, supersample: int):
+        self.design_w = design_w
+        self.design_h = design_h
+        self.final_w = final_w
+        self.final_h = final_h
+        self.k = final_w * supersample / design_w      # 设计单位 → 超采样像素的倍率
+        self.W = int(round(design_w * self.k))         # 超采样画布宽
+        self.H = int(round(design_h * self.k))         # 超采样画布高
+        self.img = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
+
+    # ---- 坐标换算 ----
+    def _v(self, value: float) -> int:
+        """单个设计坐标 → 超采样像素坐标（四舍五入）。"""
+        return int(round(value * self.k))
+
+    def _p(self, point) -> tuple[int, int]:
+        """点 (x,y) 设计坐标 → 超采样像素坐标。"""
+        return (self._v(point[0]), self._v(point[1]))
+
+    def _box(self, box) -> tuple[int, int, int, int]:
+        """框 (x0,y0,x1,y1) 设计坐标 → 超采样像素框。"""
+        return tuple(self._v(value) for value in box)
+
+    def _pts(self, points) -> list[tuple[int, int]]:
+        return [self._p(point) for point in points]
+
+    def _w(self, width: float) -> int:
+        """线宽（设计像素）→ 超采样像素，至少 1px 以免细线消失。"""
+        return max(1, int(round(width * self.k)))
+
+    # ---- 蒙版 ----
+    def mask_ellipse(self, box) -> Image.Image:
+        """生成椭圆形状的 L 蒙版（255 表示形状内部）。"""
+        mask = Image.new("L", (self.W, self.H), 0)
+        ImageDraw.Draw(mask).ellipse(self._box(box), fill=255)
+        return mask
+
+    def mask_poly(self, points) -> Image.Image:
+        """生成多边形/闭合曲线的 L 蒙版。"""
+        mask = Image.new("L", (self.W, self.H), 0)
+        ImageDraw.Draw(mask).polygon(self._pts(points), fill=255)
+        return mask
+
+    # ---- 图层 ----
+    def new_layer(self) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+        """新建一张与画布同尺寸的全透明 RGBA 临时图层，返回 (图层, 它的 Draw 对象)。
+        用法：layer, d = c.new_layer(); d.ellipse(...); c.composite(layer[, clip=蒙版])。"""
+        layer = Image.new("RGBA", (self.W, self.H), (0, 0, 0, 0))
+        return layer, ImageDraw.Draw(layer)
+
+    def composite(self, layer: Image.Image, clip: Image.Image | None = None) -> None:
+        """把临时图层叠回主画布；clip 是一个 L 蒙版，给了就把图层的透明度乘上它（只留在蒙版范围内）。"""
+        if clip is not None:
+            layer.putalpha(ImageChops.multiply(layer.getchannel("A"), clip))
+        self.img.alpha_composite(layer)
+
+    # ---- 渐变填充（不透明）----
+    def fill_grad_poly(self, points, stops, y0: float | None = None, y1: float | None = None) -> None:
+        """用竖直渐变填满一个多边形/闭合曲线；渐变范围默认取形状的上下边界（设计坐标 y0、y1）。"""
+        if y0 is None:
+            y0 = min(p[1] for p in points)
+        if y1 is None:
+            y1 = max(p[1] for p in points)
+        mask = self.mask_poly(points)
+        self._paste_mask_grad(mask, y0, y1, stops)
+
+    def fill_grad_ellipse(self, box, stops) -> None:
+        """用竖直渐变填满一个椭圆；渐变范围取椭圆的上下边界。"""
+        mask = self.mask_ellipse(box)
+        self._paste_mask_grad(mask, box[1], box[3], stops)
+
+    def _paste_mask_grad(self, mask: Image.Image, y0: float, y1: float, stops) -> None:
+        """内部工具：把 y0~y1 范围的竖直渐变按蒙版贴到主画布（蒙版外保持原样）。"""
+        py0 = max(0, self._v(y0))
+        py1 = min(self.H, self._v(y1))
+        full = make_vgrad(self.W, max(1, py1 - py0), stops)
+        # 只处理蒙版的包围盒，避免整幅 paste 做无谓的拷贝：
+        bbox = mask.getbbox()
+        if not bbox:
+            return
+        bx0, by0, bx1, by1 = bbox
+        bx0, by0 = max(bx0, 0), max(by0, py0)
+        bx1, by1 = min(bx1, self.W), min(by1, py1)
+        if bx1 <= bx0 or by1 <= by0:
+            return
+        sub_grad = full.crop((bx0, by0 - py0, bx1, by1 - py0))
+        sub_mask = mask.crop((bx0, by0, bx1, by1))
+        self.img.paste(sub_grad, (bx0, by0), sub_mask)
+
+    def fill_solid_poly(self, points, color: tuple[int, int, int]) -> None:
+        """用纯色不透明地填满多边形（背景沙丘等不需要渐变的大块面用）。"""
+        mask = self.mask_poly(points)
+        self.img.paste(Image.new("RGB", (self.W, self.H), color), (0, 0), mask)
+
+    # ---- 半透明叠加笔触 ----
+    def stroke(self, points, color: tuple[int, int, int, int], width: float, closed: bool = False,
+               clip: Image.Image | None = None, caps: bool = True) -> None:
+        """画一条或多条圆头折线（半透明颜色也可以）。width 是设计像素线宽。
+        caps=True 时在端点补圆点模拟圆头笔触；closed=True 时首尾相连（轮廓线用）。"""
+        layer, d = self.new_layer()
+        pts = self._pts(points)
+        w = self._w(width)
+        if closed:
+            pts = pts + [pts[0]]
+        if len(pts) >= 2:
+            d.line(pts, fill=color, width=w, joint="curve")
+        if caps or closed:
+            r = w / 2.0
+            cap_pts = pts if closed else (pts[0], pts[-1])
+            for x, y in cap_pts:
+                d.ellipse((x - r, y - r, x + r, y + r), fill=color)
+        self.composite(layer, clip)
+
+    def fill_ellipse_overlay(self, box, color: tuple[int, int, int, int], clip: Image.Image | None = None) -> None:
+        """在临时图层上画一个半透明椭圆并叠回（高光、腮红、肚皮等）。"""
+        layer, d = self.new_layer()
+        d.ellipse(self._box(box), fill=color)
+        self.composite(layer, clip)
+
+    def fill_poly_overlay(self, points, color: tuple[int, int, int, int], clip: Image.Image | None = None) -> None:
+        """在临时图层上画一个半透明多边形并叠回（柔光带、色块等）。"""
+        layer, d = self.new_layer()
+        d.polygon(self._pts(points), fill=color)
+        self.composite(layer, clip)
+
+    def star4(self, cx: float, cy: float, radius: float, color: tuple[int, int, int, int],
+              inner: float = 0.30, clip: Image.Image | None = None) -> None:
+        """本站星屑母题：四角星（四个长尖角 + 四个很短的凹角），用于玩家/鱼身/背景点缀。
+        inner 控制凹进去的比例，0.30 看起来像柔和的软陶四角星而不是尖锐十字。"""
+        pts = []
+        for i in range(8):
+            ang = -math.pi / 2 + i * math.pi / 4
+            r = radius if i % 2 == 0 else radius * inner
+            pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+        self.fill_poly_overlay(pts, color, clip)
+
+    def soft_spot(self, cx: float, cy: float, rx: float, ry: float, color: tuple[int, int, int], alpha: int) -> None:
+        """柔光斑：用径向蒙版做出中心较亮、边缘渐隐到透明的大椭圆光晕（背景光场用）。"""
+        w = max(2, int(round(rx * 2 * self.k)))
+        h = max(2, int(round(ry * 2 * self.k)))
+        grad = radial_mask(w, h).point(lambda v: int(v * alpha / 255))
+        full = Image.new("L", (self.W, self.H), 0)
+        x0 = int(round(cx * self.k - w / 2))
+        y0 = int(round(cy * self.k - h / 2))
+        # 手动裁剪到画布内（光斑允许伸出画布边缘，超出的部分直接丢掉）
+        sx0, sy0 = max(0, -x0), max(0, -y0)
+        dx0, dy0 = max(0, x0), max(0, y0)
+        cw = min(w - sx0, self.W - dx0)
+        ch = min(h - sy0, self.H - dy0)
+        if cw <= 0 or ch <= 0:
+            return
+        full.paste(grad.crop((sx0, sy0, sx0 + cw, sy0 + ch)), (dx0, dy0))
+        layer = Image.new("RGBA", (self.W, self.H), color + (0,))
+        layer.putalpha(full)
+        self.img.alpha_composite(layer)
+
+    def finish(self) -> Image.Image:
+        """把超采样画布缩小到成品尺寸（LANCZOS 高质量缩小，边缘柔和不锯齿），返回成品 RGBA 图。"""
+        img = self.img
+        if img.size != (self.final_w, self.final_h):
+            img = img.resize((self.final_w, self.final_h), Image.Resampling.LANCZOS)
+        return img
+
+
+# ---------------------------------------------------------------------------
+# 鱼的色板与外观规格
+# 每个槽位的含义：
+#   top/base/bottom  身体从上到下的软陶渐变（顶部受光最亮，腹部最沉）
+#   outline          深色同系描边（亮/暗背景下都能把鱼从水里“抠”出来）
+#   belly            肚皮浅色；cheek 腮红；star 星屑/亮点；pattern 花纹色
+#   fin_top/fin_bottom/fin_hi  背鳍/腹鳍/胸鳍的渐变与高光；tail_* 是尾鳍专用颜色
+#   eye_white/pupil/eye_glint/brow/mouth  眼睛与表情
+# 所有颜色都是 6 位十六进制，统一用 rgb() 转成整数三元组再参与渐变。
+# ---------------------------------------------------------------------------
+FISH_SPECS: dict[str, dict] = {
+    # 玩家鱼：紫罗兰身体 + 金色背鳍/胸鳍/尾尖 + 身侧四角星屑 + 大亮眼，辨识度最高
+    "fish_player": {
+        "kind": "player", "body_len": 1.38, "body_h": 0.97, "tail_len": 2.00, "tail_spread": 0.86,
+        "dorsal": "crown", "eye_style": "bright", "eye_r": 0.255, "pattern": "stars", "star_scale": 1.0,
+        "colors": {
+            "top": rgb("#C4ABFF"), "base": rgb("#906EEC"), "bottom": rgb("#6747CB"),
+            "outline": rgb("#38246E"), "belly": rgb("#F1E6FF"), "cheek": rgb("#FF8FC8"),
+            "fin_top": rgb("#FFE9A6"), "fin_bottom": rgb("#F3AE52"), "fin_hi": rgb("#FFF8DA"),
+            "tail_top": rgb("#A688F4"), "tail_bottom": rgb("#6F50D2"), "tail_hi": rgb("#FFE18A"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#2B1746"), "eye_glint": rgb("#FFD978"),
+            "brow": rgb("#38246E"), "mouth": rgb("#3A2365"), "star": rgb("#FFE07A"),
+            "pattern": rgb("#E3D4FF"), "shade": rgb("#5B3FB0"),
+        },
+    },
+    # 小鱼 A：薄荷绿圆滚滚的小鱼（薄荷取自 --mm-mint，深薄荷描边保证亮底可读）
+    "fish_small_mint": {
+        "kind": "small", "body_len": 1.30, "body_h": 0.98, "tail_len": 1.86, "tail_spread": 0.76,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.275, "pattern": "dots_small", "star_scale": 0.72,
+        "colors": {
+            "top": rgb("#A7F5E4"), "base": rgb("#57D8C2"), "bottom": rgb("#2BA792"),
+            "outline": rgb("#11544D"), "belly": rgb("#E2FCF5"), "cheek": rgb("#FFA9CF"),
+            "fin_top": rgb("#66DCC8"), "fin_bottom": rgb("#1D8679"), "fin_hi": rgb("#D2FAF1"),
+            "tail_top": rgb("#57D2BF"), "tail_bottom": rgb("#1B7E73"), "tail_hi": rgb("#C9F7EE"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#1C2B33"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#11544D"), "mouth": rgb("#135E56"), "star": rgb("#FFF4C2"),
+            "pattern": rgb("#DFFCF5"), "shade": rgb("#177668"),
+        },
+    },
+    # 小鱼 B：天蓝奶油条纹小鱼（同一体型的小变体，让小鱼群不千篇一律）
+    "fish_small_sky": {
+        "kind": "small", "body_len": 1.30, "body_h": 0.98, "tail_len": 1.86, "tail_spread": 0.76,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.275, "pattern": "stripes", "star_scale": 0.72,
+        "colors": {
+            "top": rgb("#BBDDFF"), "base": rgb("#7CBBF4"), "bottom": rgb("#4D91DE"),
+            "outline": rgb("#24437D"), "belly": rgb("#ECF6FF"), "cheek": rgb("#FFA9CF"),
+            "fin_top": rgb("#8FC5F7"), "fin_bottom": rgb("#3B76C4"), "fin_hi": rgb("#E4F3FF"),
+            "tail_top": rgb("#74B2EE"), "tail_bottom": rgb("#3168B4"), "tail_hi": rgb("#D7ECFF"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#1E2A4A"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#24437D"), "mouth": rgb("#26467E"), "star": rgb("#FFF4C2"),
+            "pattern": rgb("#FFF1D2"), "shade": rgb("#3268AE"),
+        },
+    },
+    # 中鱼 A：杏橙/金鱼（取自 PALETTES["apricot"] 的暖色，身上有奶油小圆点）
+    "fish_medium_apricot": {
+        "kind": "medium", "body_len": 1.40, "body_h": 0.97, "tail_len": 1.98, "tail_spread": 0.84,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.235, "pattern": "dots", "star_scale": 0.85,
+        "colors": {
+            "top": rgb("#FFDDA6"), "base": rgb("#F5AC62"), "bottom": rgb("#DD833E"),
+            "outline": rgb("#7A4524"), "belly": rgb("#FFEDD0"), "cheek": rgb("#FF9AA6"),
+            "fin_top": rgb("#FFC77C"), "fin_bottom": rgb("#D96F3E"), "fin_hi": rgb("#FFF0CD"),
+            "tail_top": rgb("#F2A25D"), "tail_bottom": rgb("#C25E36"), "tail_hi": rgb("#FFE3B5"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#3A2118"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#7A4524"), "mouth": rgb("#7A3E22"), "star": rgb("#FFF6D8"),
+            "pattern": rgb("#FFF2D9"), "shade": rgb("#B9682F"),
+        },
+    },
+    # 中鱼 B：兰花粉中鱼（取自 PALETTES["orchid"]，和杏橙中鱼同为“可吃”层次）
+    "fish_medium_orchid": {
+        "kind": "medium", "body_len": 1.40, "body_h": 0.97, "tail_len": 1.98, "tail_spread": 0.84,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.235, "pattern": "dots", "star_scale": 0.85,
+        "colors": {
+            "top": rgb("#FFC2E2"), "base": rgb("#EE86C1"), "bottom": rgb("#CB5CA0"),
+            "outline": rgb("#6E2456"), "belly": rgb("#FFE5F2"), "cheek": rgb("#FFE08C"),
+            "fin_top": rgb("#F6A2D2"), "fin_bottom": rgb("#A8468F"), "fin_hi": rgb("#FFE6F3"),
+            "tail_top": rgb("#E784C0"), "tail_bottom": rgb("#993C82"), "tail_hi": rgb("#FFD4EA"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#3A1A35"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#6E2456"), "mouth": rgb("#6E2456"), "star": rgb("#FFF4C2"),
+            "pattern": rgb("#FFE9F4"), "shade": rgb("#A6438B"),
+        },
+    },
+    # 大鱼 A：浆果红/莓紫大鱼（威胁层）：长身、尖刺背鳍、眯眼斜眉、露一颗小尖牙、暖色凶光
+    "fish_large_berry": {
+        "kind": "large", "body_len": 1.46, "body_h": 1.00, "tail_len": 2.04, "tail_spread": 0.90,
+        "dorsal": "spiky", "eye_style": "fierce", "eye_r": 0.175, "pattern": "scales", "star_scale": 0.9,
+        "colors": {
+            "top": rgb("#E27A99"), "base": rgb("#AD3B64"), "bottom": rgb("#75274B"),
+            "outline": rgb("#2C0F2B"), "belly": rgb("#E995AB"), "cheek": rgb("#D24C6C"),
+            "fin_top": rgb("#8A3A78"), "fin_bottom": rgb("#43194C"), "fin_hi": rgb("#D07AA2"),
+            "tail_top": rgb("#8C3A76"), "tail_bottom": rgb("#3E1845"), "tail_hi": rgb("#D987AC"),
+            "eye_white": rgb("#FFEBD9"), "pupil": rgb("#2A0E26"), "eye_glint": rgb("#FFB86B"),
+            "brow": rgb("#2A0E26"), "mouth": rgb("#2A0E26"), "star": rgb("#FFD6C2"),
+            "pattern": rgb("#F0A3B9"), "shade": rgb("#5B1C3E"),
+        },
+    },
+    # 大鱼 B：葡萄紫大鱼（威胁层的第二种皮肤），深紫身体 + 蓝紫鳍，表情同样凶
+    "fish_large_grape": {
+        "kind": "large", "body_len": 1.46, "body_h": 1.00, "tail_len": 2.04, "tail_spread": 0.90,
+        "dorsal": "spiky", "eye_style": "fierce", "eye_r": 0.175, "pattern": "dots", "star_scale": 0.9,
+        "colors": {
+            "top": rgb("#9A7EEB"), "base": rgb("#6346C1"), "bottom": rgb("#3B2487"),
+            "outline": rgb("#1B1140"), "belly": rgb("#AC96EF"), "cheek": rgb("#C65CA0"),
+            "fin_top": rgb("#4B3AA2"), "fin_bottom": rgb("#24185E"), "fin_hi": rgb("#9A88E4"),
+            "tail_top": rgb("#4E3CA6"), "tail_bottom": rgb("#221656"), "tail_hi": rgb("#B0A0F0"),
+            "eye_white": rgb("#FFEBD9"), "pupil": rgb("#1E123A"), "eye_glint": rgb("#FFD56E"),
+            "brow": rgb("#1B1140"), "mouth": rgb("#1B1140"), "star": rgb("#FFE08A"),
+            "pattern": rgb("#C2AEF7"), "shade": rgb("#30206E"),
+        },
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# 鱼素材绘制：以 (160,160) 为碰撞圆心，R = 160 / ART_SPAN ≈ 72.7 为“1 倍半径”的设计单位
+# ---------------------------------------------------------------------------
+
+
+def draw_fish_art(name: str, spec: dict) -> Image.Image:
+    """按规格绘制一条鱼并返回 320×320 RGBA 成品图（透明背景，朝 +x，碰撞圆心=图像中心）。
+    步骤（从后到前）：尾鳍 → 背鳍/腹鳍 → 身体渐变 → 肚皮/花纹/星屑 → 釉面高光 → 身体描边
+    → 胸鳍 → 腮红与鳃线 → 眼睛/眉毛/嘴 → 前景星屑。每个部件的形状都由坐标相对圆心与 R 计算，
+    这样不同体型只改相对比例，视觉大小始终与碰撞半径 r 对齐。"""
+    size = FISH_SIZE
+    c = ClayCanvas(size, size, size, size, FISH_SUPER)
+    cx = cy = size / 2.0                       # 设计坐标里的鱼身圆心 = 碰撞圆心
+    R = size / (2.0 * ART_SPAN)               # 设计坐标里的 1 倍碰撞半径
+    col = spec["colors"]
+    kind = spec["kind"]
+
+    def X(dx: float) -> float:
+        """相对圆心横向偏移（单位：R）→ 设计坐标 x；正数朝鱼头方向。"""
+        return cx + dx * R
+
+    def Y(dy: float) -> float:
+        return cy + dy * R
+
+    body_len, body_h = spec["body_len"], spec["body_h"]
+    tail_len, tail_spread = spec["tail_len"], spec["tail_spread"]
+
+    # ---------------- ① 尾鳍：从尾根分叉出上下两片圆润尾叶，中间凹入 ----------------
+    # 轮廓由四段三次贝塞尔组成：上尾叶外弧、上尾叶内弧回凹口、下尾叶内弧、下尾叶外弧回尾根。
+    tail = []
+    tail.append((X(-0.98), Y(-0.22)))                                     # 尾根上侧（会被身体盖住）
+    tail += bez((X(-0.98), Y(-0.22)), (X(-1.34), Y(-0.46)), (X(-(tail_len - 0.18)), Y(-(tail_spread + 0.14))), (X(-tail_len), Y(-tail_spread)))
+    tail += bez((X(-tail_len), Y(-tail_spread)), (X(-(tail_len - 0.20)), Y(-(tail_spread - 0.30))), (X(-1.62), Y(-0.16)), (X(-1.68), Y(0.0)))
+    tail += bez((X(-1.68), Y(0.0)), (X(-1.62), Y(0.16)), (X(-(tail_len - 0.20)), Y(tail_spread - 0.30)), (X(-tail_len), Y(tail_spread)))
+    tail += bez((X(-tail_len), Y(tail_spread)), (X(-(tail_len - 0.18)), Y(tail_spread + 0.14)), (X(-1.34), Y(0.46)), (X(-0.98), Y(0.22)))
+    tail.append((X(-0.86), Y(0.0)))                                       # 尾根内侧闭合点（在身体后面，看不见）
+    c.fill_grad_poly(tail, [(0.0, col["tail_top"]), (1.0, col["tail_bottom"])], Y(-(tail_spread + 0.14)), Y(tail_spread + 0.14))
+    # 尾鳍外轮廓：深色同系描边，让尾叶在亮/暗水里都利落；再画两道鳍条亮线增加手作层次。
+    c.stroke(tail + [tail[0]], col["outline"] + (235,), 0.050, closed=True)
+    c.stroke(bez((X(-1.16), Y(-0.04)), (X(-1.42), Y(-0.22)), (X(-1.66), Y(-0.52)), (X(-(tail_len - 0.10)), Y(-(tail_spread - 0.12)))),
+             col["tail_hi"] + (120,), 0.052)
+    c.stroke(bez((X(-1.16), Y(0.04)), (X(-1.42), Y(0.22)), (X(-1.66), Y(0.52)), (X(-(tail_len - 0.10)), Y(tail_spread - 0.12))),
+             col["tail_bottom"] + (150,), 0.045)
+    # 玩家尾叶上额外缀一颗很小金星（与身体星屑呼应，但不影响碰撞圆）
+    if kind == "player":
+        c.star4(X(-(tail_len - 0.24)), Y(-(tail_spread - 0.06)), 0.105 * R, col["star"] + (235,))
+
+    # ---------------- ② 背鳍与腹鳍（位于身体后方，根部被身体遮住）----------------
+    if spec["dorsal"] == "spiky":
+        # 大鱼：锯齿状尖背鳍，三枚尖刺，颜色比身体更深 → 第一眼就“不好惹”
+        dorsal = [(X(-0.82), Y(-0.70)), (X(-0.64), Y(-1.34)), (X(-0.42), Y(-0.92)), (X(-0.20), Y(-1.40)),
+                  (X(0.02), Y(-0.88)), (X(0.22), Y(-1.14)), (X(0.34), Y(-0.72))]
+        c.fill_grad_poly(dorsal, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(-1.40), Y(-0.70))
+        c.stroke(dorsal, col["outline"] + (245,), 0.055, closed=True)
+        # 尖刺受光的小亮线
+        c.stroke([(X(-0.60), Y(-1.16)), (X(-0.62), Y(-1.26))], col["fin_hi"] + (120,), 0.045)
+        c.stroke([(X(-0.16), Y(-1.20)), (X(-0.19), Y(-1.32))], col["fin_hi"] + (120,), 0.045)
+        # 腹鳍（大鱼尖一些）
+        belly_fin = [(X(0.26), Y(0.82)), (X(-0.02), Y(1.08)), (X(-0.46), Y(1.30)), (X(-0.34), Y(1.04)), (X(-0.16), Y(0.76))]
+        c.fill_grad_poly(belly_fin, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(0.76), Y(1.30))
+        c.stroke(belly_fin, col["outline"] + (240,), 0.050, closed=True)
+    else:
+        # 玩家：金色“小帆冠”背鳍（顶部圆润带一颗小星）；小鱼/中鱼：圆润单峰背鳍
+        if kind == "player":
+            # 玩家专属的“金冠”背鳍：比普通鳍更高、更饱满，顶部正中再缀一颗小金星（见下方）
+            dorsal = bez((X(-0.68), Y(-0.78)), (X(-0.72), Y(-1.20)), (X(-0.36), Y(-1.44)), (X(-0.04), Y(-1.40)))
+            dorsal += bez((X(-0.04), Y(-1.40)), (X(0.20), Y(-1.36)), (X(0.37), Y(-1.16)), (X(0.33), Y(-0.96)))
+            dorsal += bez((X(0.33), Y(-0.96)), (X(0.27), Y(-0.84)), (X(0.17), Y(-0.76)), (X(0.10), Y(-0.72)))
+        else:
+            dorsal = bez((X(-0.58), Y(-0.80)), (X(-0.56), Y(-1.16)), (X(-0.14), Y(-1.36)), (X(0.12), Y(-1.24)))
+            dorsal += bez((X(0.12), Y(-1.24)), (X(0.26), Y(-1.14)), (X(0.26), Y(-0.94)), (X(0.12), Y(-0.76)))
+        dorsal.append((X(-0.52), Y(-0.62)))
+        c.fill_grad_poly(dorsal, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(-1.40), Y(-0.62))
+        c.stroke(dorsal, col["outline"] + (235,), 0.048, closed=True)
+        c.stroke(bez((X(-0.40), Y(-1.04)), (X(-0.26), Y(-1.20)), (X(-0.06), Y(-1.26)), (X(0.06), Y(-1.18))),
+                 col["fin_hi"] + (150,), 0.050)
+        if kind == "player":
+            # 金冠上的小星：位于背鳍外露的顶部（y < -0.9R，不会被身体遮住），是玩家鱼的第二处辨识标记
+            # 星星用奶油白而不是金色：金底上的金星对比太弱，缩到游戏小小一条时几乎看不见。
+            c.star4(X(-0.14), Y(-1.15), 0.125 * R, rgb("#FFFDF5") + (245,))
+            c.fill_ellipse_overlay((X(0.16) - 0.045 * R, Y(-1.06) - 0.045 * R, X(0.16) + 0.045 * R, Y(-1.06) + 0.045 * R), rgb("#FFFDF5") + (225,))
+        # 腹鳍（玩家金色，中/小鱼用鳍色）
+        belly_fin = bez((X(0.14), Y(0.84)), (X(-0.04), Y(1.00)), (X(-0.26), Y(1.16)), (X(-0.42), Y(1.24)))
+        belly_fin += bez((X(-0.42), Y(1.24)), (X(-0.40), Y(1.06)), (X(-0.32), Y(0.88)), (X(-0.18), Y(0.74)))
+        c.fill_grad_poly(belly_fin, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(0.74), Y(1.26))
+        c.stroke(belly_fin, col["outline"] + (235,), 0.042, closed=True)
+
+    # ---------------- ③ 身体：三段渐变椭圆（上亮、中段主色、下腹沉）----------------
+    body_box = (X(-body_len), Y(-body_h), X(body_len), Y(body_h))
+    c.fill_grad_ellipse(body_box, [(0.0, col["top"]), (0.50, col["base"]), (1.0, col["bottom"])])
+    body_mask = c.mask_ellipse(body_box)       # 后续肚皮、花纹、高光都用它裁剪，保证不涂出身体
+
+    # 肚皮：下半部的浅色椭圆，裁剪在身体内，像软陶鱼鼓鼓的浅色小肚子。
+    belly_box = (X(-0.98), Y(0.10), X(1.08), Y(1.08))
+    c.fill_ellipse_overlay(belly_box, col["belly"] + (150 if kind != "large" else 105,), clip=body_mask)
+    # 肚皮上沿一条很淡的亮弧（软陶过渡），让浅色肚皮和主色之间有柔和边界
+    c.stroke(bez((X(-0.74), Y(0.34)), (X(-0.28), Y(0.60)), (X(0.30), Y(0.62)), (X(0.82), Y(0.30))),
+             col["belly"] + (95,), 0.055, clip=body_mask)
+
+    # ---------------- ④ 花纹（都在身体蒙版内，不影响外形）----------------
+    pattern = spec["pattern"]
+    if pattern == "stripes":
+        # 天蓝小鱼：三条奶油色圆润竖纹（微弯），像软陶上的糖霜条纹
+        for dx0 in (-0.62, -0.10, 0.42):
+            band = bez((X(dx0 + 0.10), Y(-0.96)), (X(dx0 - 0.12), Y(-0.40)), (X(dx0 - 0.12), Y(0.40)), (X(dx0 + 0.08), Y(0.96)), n=16)
+            back = bez((X(dx0 + 0.08), Y(0.96)), (X(dx0 + 0.03), Y(0.40)), (X(dx0 + 0.03), Y(-0.40)), (X(dx0 + 0.10), Y(-0.96)), n=16)
+            c.fill_poly_overlay(band + back, col["pattern"] + (185,), clip=body_mask)
+    elif pattern in ("dots", "dots_small"):
+        # 中鱼/葡萄紫大鱼：身侧几颗奶油色小圆点；小鱼：一颗小圆点 + 星屑，点到为止
+        dot_r = 0.075 if pattern == "dots" else 0.055
+        dots = [(-0.50, -0.30, 1.0), (-0.08, -0.42, 0.78), (0.24, -0.06, 0.62), (-0.32, 0.16, 0.55)] if pattern == "dots" else [(-0.28, -0.34, 1.0)]
+        for dx, dy, k in dots:
+            rr = dot_r * k * R
+            c.fill_ellipse_overlay((X(dx) - rr, Y(dy) - rr, X(dx) + rr, Y(dy) + rr), col["pattern"] + (165,), clip=body_mask)
+    elif pattern == "scales":
+        # 浆果红大鱼：三组浅色鱼鳞弧线（比底色略亮、透明度低），只做暗示不抢眼睛
+        for dx, dy in ((-0.36, -0.30), (0.02, -0.44), (-0.10, -0.02)):
+            arc = bez((X(dx - 0.20), Y(dy - 0.10)), (X(dx - 0.06), Y(dy + 0.16)), (X(dx + 0.12), Y(dy + 0.16)), (X(dx + 0.24), Y(dy - 0.10)), n=12)
+            c.stroke(arc, col["pattern"] + (105,), 0.045, clip=body_mask)
+
+    # 星屑圆点/四角星（玩家：身体左侧两颗小点 + 上缘一颗金色大星；其他鱼按 star_scale 小缀一颗）
+    star_scale = spec["star_scale"]
+    if kind == "player":
+        for dx, dy, rr in ((-0.62, 0.20, 0.070), (-0.36, 0.42, 0.050), (0.10, 0.38, 0.045)):
+            c.fill_ellipse_overlay((X(dx) - rr * R, Y(dy) - rr * R, X(dx) + rr * R, Y(dy) + rr * R), col["star"] + (215,), clip=body_mask)
+        # 玩家身侧的大星屑：外圈浅金星晕 + 实心金四角星，是玩家鱼最醒目的标记
+        c.fill_ellipse_overlay((X(-0.06) - 0.22 * R, Y(-0.44) - 0.22 * R, X(-0.06) + 0.22 * R, Y(-0.44) + 0.22 * R), col["star"] + (70,), clip=body_mask)
+        c.star4(X(-0.06), Y(-0.44), 0.17 * R, col["star"] + (250,), clip=body_mask)
+        c.star4(X(-0.06), Y(-0.44), 0.07 * R, rgb("#FFFBEF") + (245,), clip=body_mask)
+    elif pattern not in ("stripes",):
+        c.star4(X(-0.44), Y(-0.36), 0.11 * R * star_scale, col["star"] + (215,), clip=body_mask)
+    if pattern == "stripes":
+        # 条纹小鱼身侧的小星放在条纹上方、近背部，避免和奶油条纹混在一起
+        c.star4(X(-0.20), Y(-0.50), 0.11 * R * star_scale, col["star"] + (225,), clip=body_mask)
+
+    # ---------------- ⑤ 软陶釉面高光（都裁剪在身体里）----------------
+    # 左上大块柔光（alpha 38）+ 上缘一条弧形亮带（alpha 95）+ 额头小亮点，模拟软陶表面的柔和反光
+    c.fill_ellipse_overlay((X(-0.96), Y(-0.82), X(0.22), Y(-0.42)), (255, 255, 255, 36), clip=body_mask)
+    c.stroke(bez((X(-0.90), Y(-0.48)), (X(-0.56), Y(-0.80)), (X(-0.10), Y(-0.86)), (X(0.28), Y(-0.76))),
+             (255, 255, 255, 92), 0.070, clip=body_mask)
+    c.fill_ellipse_overlay((X(0.42), Y(-0.60), X(0.62), Y(-0.48)), (255, 255, 255, 70), clip=body_mask)
+
+    # 身体轮廓：深色同系描边（alpha 245，宽 0.050R），让鱼在亮色浅底也有清楚边缘
+    outline_layer = Image.new("RGBA", (c.W, c.H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(outline_layer)
+    od.ellipse(c._box(body_box), outline=col["outline"] + (245,), width=c._w(0.050))
+    c.composite(outline_layer)
+
+    # ---------------- ⑥ 胸鳍（身体前的小鳍，向后下方伸）----------------
+    pect = bez((X(0.26), Y(0.24)), (X(0.08), Y(0.26)), (X(-0.38), Y(0.48)), (X(-0.58), Y(0.76)))
+    pect += bez((X(-0.58), Y(0.76)), (X(-0.34), Y(0.88)), (X(0.04), Y(0.72)), (X(0.24), Y(0.42)))
+    pect.append((X(0.26), Y(0.24)))
+    c.fill_grad_poly(pect, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(0.24), Y(0.88))
+    c.stroke(pect, col["outline"] + (225,), 0.045, closed=True)
+    c.stroke(bez((X(0.08), Y(0.36)), (X(-0.10), Y(0.44)), (X(-0.30), Y(0.58)), (X(-0.44), Y(0.72))),
+             col["fin_hi"] + (150,), 0.050)
+
+    # ---------------- ⑦ 腮红与鳃线 ----------------
+    c.fill_ellipse_overlay((X(0.24), Y(0.12), X(0.62), Y(0.42)), col["cheek"] + (105,), clip=body_mask)
+    c.stroke(bez((X(0.40), Y(-0.26)), (X(0.32), Y(-0.04)), (X(0.32), Y(0.10)), (X(0.40), Y(0.26))),
+             col["shade"] + (105,), 0.040, clip=body_mask)
+
+    # ---------------- ⑧ 眼睛、眉毛、嘴 ----------------
+    style = spec["eye_style"]
+    er = spec["eye_r"]                              # 眼白半径（相对 R）
+    ex, ey = 0.60, -0.20                            # 眼睛中心相对圆心 (dx, dy)
+    # 眼睛背后一圈很淡的同系暗影，让眼睛从身体上“浮”出来（软陶贴片感）
+    c.fill_ellipse_overlay((X(ex) - (er + 0.06) * R, Y(ey) - (er + 0.06) * R, X(ex) + (er + 0.06) * R, Y(ey) + (er + 0.06) * R),
+                           col["shade"] + (70,), clip=body_mask)
+    if style == "fierce":
+        # 大鱼：半眯凶眼 —— 眼白只露下半，上眼睑压低，粗斜眉向鼻梁下压，瞳孔小、带暖色反光
+        c.fill_ellipse_overlay((X(ex) - er * R, Y(ey) - er * 0.86 * R, X(ex) + er * R, Y(ey) + er * 0.82 * R), col["eye_white"] + (255,))
+        # 上眼睑：斜切的深色眼皮只盖住眼白上半（不超出眼白范围），前侧（靠鼻梁）压得更低 → 眼睛看起来在向下瞪人
+        lid = [(X(ex) - er * 1.02 * R, Y(ey) - er * 1.00 * R), (X(ex) + er * 1.02 * R, Y(ey) - er * 1.00 * R),
+               (X(ex) + er * 1.02 * R, Y(ey) + er * 0.06 * R), (X(ex) - er * 0.98 * R, Y(ey) - er * 0.34 * R)]
+        c.fill_poly_overlay(lid, col["outline"] + (255,))
+        # 眼睑下缘的深色压线，让眯眼更明确
+        c.stroke([(X(ex) - er * 0.98 * R, Y(ey) - er * 0.34 * R), (X(ex) + er * 0.20 * R, Y(ey) - er * 0.14 * R), (X(ex) + er * 1.02 * R, Y(ey) + er * 0.06 * R)],
+                 col["outline"] + (255,), 0.050)
+        # 瞳孔：小而靠前，暖色小亮点像捕食者的反光
+        pr = er * 0.54 * R
+        px, py = X(ex + 0.08), Y(ey + 0.30 * er)
+        c.fill_ellipse_overlay((px - pr, py - pr, px + pr, py + pr), col["pupil"] + (255,))
+        c.fill_ellipse_overlay((px - pr * 0.28, py - pr * 0.66, px + pr * 0.06, py - pr * 0.24), col["eye_glint"] + (245,))
+        # 粗斜眉：单独一笔悬在眼睑上方（中间露一条身体底色），从眼后上方斜压向前下方，是“凶”的主要来源
+        c.stroke([(X(ex - 0.40), Y(ey - 0.56)), (X(ex - 0.02), Y(ey - 0.44)), (X(ex + 0.26), Y(ey - 0.30))],
+                 col["brow"] + (250,), 0.115)
+        # 眼下小眼袋弧线
+        c.stroke(bez((X(ex - 0.08), Y(ey + 0.34)), (X(ex + 0.04), Y(ey + 0.42)), (X(ex + 0.16), Y(ey + 0.40)), (X(ex + 0.26), Y(ey + 0.28))),
+                 col["shade"] + (140,), 0.035)
+    else:
+        # 玩家/小鱼/中鱼：圆亮大眼 —— 奶油白眼白 + 深梅色瞳孔 + 一主一副两颗白色高光
+        c.fill_ellipse_overlay((X(ex) - er * R, Y(ey) - er * R, X(ex) + er * R, Y(ey) + er * R), col["eye_white"] + (255,))
+        eye_outline = Image.new("RGBA", (c.W, c.H), (0, 0, 0, 0))
+        ImageDraw.Draw(eye_outline).ellipse(c._box((X(ex) - er * R, Y(ey) - er * R, X(ex) + er * R, Y(ey) + er * R)),
+                                            outline=col["outline"] + (230,), width=c._w(0.036))
+        c.composite(eye_outline)
+        pr = er * (0.56 if kind != "player" else 0.58) * R
+        px, py = X(ex + 0.075), Y(ey + 0.02)
+        # 玩家是紫金眼：瞳孔外层带一圈淡淡金色虹膜，别的鱼是纯深色瞳孔
+        if kind == "player":
+            ir = pr * 1.28
+            c.fill_ellipse_overlay((px - ir, py - ir, px + ir, py + ir), col["eye_glint"] + (210,))
+        c.fill_ellipse_overlay((px - pr, py - pr, px + pr, py + pr), col["pupil"] + (255,))
+        # 高光：左上方大亮点 + 右下方小亮点（让眼睛水汪汪）
+        c.fill_ellipse_overlay((px - pr * 0.52, py - pr * 0.64, px - pr * 0.02, py - pr * 0.14), rgb("#FFFFFF") + (248,))
+        c.fill_ellipse_overlay((px + pr * 0.14, py + pr * 0.18, px + pr * 0.46, py + pr * 0.50), rgb("#FFFFFF") + (205,))
+        if kind == "player":
+            # 玩家鱼额前再加一颗很小的金色星屑，强调“主角”
+            c.star4(X(ex - 0.02), Y(ey - er - 0.14), 0.095 * R, col["star"] + (245,))
+
+    # 嘴：普通鱼是上扬微笑弧；大鱼向下撇嘴并露出奶油色小尖牙（有威胁感但不凶残）
+    if style == "fierce":
+        c.stroke(bez((X(1.38), Y(0.20)), (X(1.30), Y(0.44)), (X(1.08), Y(0.50)), (X(0.90), Y(0.38))),
+                 col["mouth"] + (240,), 0.058)
+        # 小尖牙：圆角三角，奶油色
+        tooth = [(X(1.20), Y(0.34)), (X(1.04), Y(0.34)), (X(1.13), Y(0.58))]
+        c.fill_poly_overlay(tooth, col["eye_white"] + (250,))
+        c.stroke([tooth[0], tooth[1], tooth[2], tooth[0]], col["mouth"] + (220,), 0.030, closed=True)
+    else:
+        c.stroke(bez((X(1.36), Y(0.10)), (X(1.28), Y(0.30)), (X(1.06), Y(0.32)), (X(0.94), Y(0.18))),
+                 col["mouth"] + (235,), 0.050)
+        # 嘴角一点腮红高光（圆润感）
+        c.fill_ellipse_overlay((X(1.04) - 0.035 * R, Y(0.40) - 0.025 * R, X(1.04) + 0.035 * R, Y(0.40) + 0.025 * R), col["cheek"] + (110,))
+
+    return c.finish()
+
+
+# ---------------------------------------------------------------------------
+# 背景素材：亮色 = 淡薰衣草/雾蓝浅水；暗色 = 深紫/靛蓝静水
+# 整体原则：低对比、低频、四角留白，仅用柔和光斑、细细水波、底部沙丘/水草/静态气泡/少量星屑点缀；
+# 画面中央尽量干净（玩家从中心出生），把高饱和的鱼与状态光环让出来。
+# ---------------------------------------------------------------------------
+
+
+def draw_background(theme: str) -> Image.Image:
+    """绘制 800×800 不透明背景（theme 只能是 'light' 或 'dark'），返回 RGB 成品图。"""
+    dark = theme == "dark"
+    size = BG_SIZE
+    c = ClayCanvas(size, size, size, size, BG_SUPER)
+    rng = random.Random(20261227 if dark else 20261226)   # 固定随机种子：每次重画结果一致
+
+    # ① 整幅基础水色渐变：顶部透光、越往下越深
+    stops = ([(0.0, rgb("#191331")), (0.36, rgb("#221B40")), (0.72, rgb("#2B2154")), (1.0, rgb("#33275F"))]
+             if dark else
+             [(0.0, rgb("#F2EDFD")), (0.36, rgb("#E5DEF9")), (0.72, rgb("#D5D5F5")), (1.0, rgb("#C5CAF0"))])
+    c.img.paste(make_vgrad(c.W, c.H, stops), (0, 0))
+
+    # ② 柔光场：顶部有光从水面照下来，形成几个大而淡的紫色/粉色光斑（不画硬边）
+    if dark:
+        c.soft_spot(400, -60, 560, 330, rgb("#8B77E8"), 82)
+        c.soft_spot(140, 110, 280, 200, rgb("#EC8BC6"), 30)
+        c.soft_spot(690, 70, 260, 190, rgb("#58A6E8"), 34)
+        c.soft_spot(400, 800, 560, 210, rgb("#0D0A1D"), 105)
+    else:
+        c.soft_spot(180, -50, 420, 280, rgb("#FFFFFF"), 120)
+        c.soft_spot(660, 10, 340, 230, rgb("#FFE7F4"), 95)
+        c.soft_spot(430, 330, 460, 300, rgb("#FFFFFF"), 48)
+        c.soft_spot(400, 810, 560, 180, rgb("#B7B8E8"), 60)
+
+    # ③ 细水波光带：6 条横跨画面的低透明正弦线，错开相位与周期，像水面折射的柔光
+    wave_layer, wd = c.new_layer()
+    for i, (y0, amp, period, phase, alpha) in enumerate([
+        (92, 11, 330, 0.4, 62 if not dark else 26), (150, 14, 420, 1.9, 48 if not dark else 20),
+        (225, 10, 300, 3.1, 40 if not dark else 18), (318, 16, 470, 0.8, 34 if not dark else 14),
+        (425, 12, 380, 2.4, 28 if not dark else 12), (552, 15, 440, 4.0, 24 if not dark else 10),
+    ]):
+        pts = sine_wave(-20, size + 20, y0, amp, period, phase, steps=56)
+        color = ((196, 180, 255, alpha) if dark else (255, 255, 255, alpha))
+        wd.line(c._pts(pts), fill=color, width=c._w(2.2), joint="curve")
+    c.composite(wave_layer)
+
+    # ④ 底部沙丘：两层柔和起伏的圆丘，颜色只比水色深浅差一点（暗色更暗、亮色略偏紫）
+    if dark:
+        dune_far, dune_near = rgb("#2C2355"), rgb("#1D163A")
+    else:
+        dune_far, dune_near = rgb("#CFC5EF"), rgb("#BDB2E5")
+    far_top = sine_wave(-30, size + 30, 688, 26, 430, 0.5, steps=32)
+    c.fill_solid_poly(far_top + [(size + 30, size + 10), (-30, size + 10)], dune_far)
+    near_top = sine_wave(-30, size + 30, 742, 18, 330, 2.3, steps=32)
+    c.fill_solid_poly(near_top + [(size + 30, size + 10), (-30, size + 10)], dune_near)
+    # 沙丘上沿一条柔光描边（低 alpha），让丘线利落但不抢戏
+    c.stroke(far_top, (rgb("#A999E6") if dark else rgb("#F4EFFD")) + ((85,) if dark else (150,)), 2.6)
+
+    # ⑤ 水草：只在左下、右下和右侧靠边生长（高度 70~250px，颜色与背景同系略深/略亮），
+    # 中间底部只放矮小的两丛，绝不盖住中央游动区。每株是一条向上弯曲的圆头带子 + 几片圆叶。
+    grass_layer, gd = c.new_layer()
+    stalk_colors = ([rgb("#463A82"), rgb("#3A2F6C"), rgb("#52448F")] if dark
+                    else [rgb("#A99BDD"), rgb("#B7A9E4"), rgb("#9C8ED3")])
+    leaf_colors = ([rgb("#514397"), rgb("#453782")] if dark else [rgb("#B9A9E6"), rgb("#ABA0DE")])
+
+    def grass_cluster(x0: float, base_y: float, height: float, lean: float, width: float, col_i: int):
+        """画一丛水草：主茎是一条 S 形圆头粗线，两侧点缀 3~5 片圆润叶片。"""
+        sway = lean * height
+        stalk = bez((x0, base_y), (x0 + sway * 0.35, base_y - height * 0.35), (x0 + sway * 0.55, base_y - height * 0.68), (x0 + sway, base_y - height), n=18)
+        stalk = [(x0, base_y)] + stalk
+        gd.line(c._pts(stalk), fill=stalk_colors[col_i % 3] + (185,), width=c._w(width), joint="curve")
+        tip = c._p(stalk[-1])
+        r = c._w(width) / 2
+        gd.ellipse((tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r), fill=stalk_colors[col_i % 3] + (185,))
+        # 叶片：沿茎的不同高度长出小椭圆叶（旋转后贴到临时小图层再合成，保持圆润方向）
+        for frac, side, length in ((0.28, -1, 0.34), (0.46, 1, 0.30), (0.64, -1, 0.26), (0.80, 1, 0.20)):
+            idx = min(len(stalk) - 1, int(len(stalk) * frac))
+            bx, by = stalk[idx]
+            ang = math.radians(-90 + side * (46 + frac * 16))       # 叶片从茎向上侧方伸出
+            lw, lh = length * height, width * 0.62
+            leaf = Image.new("RGBA", (c._w(lw * 1.3), c._w(lh * 1.8)), (0, 0, 0, 0))
+            ld = ImageDraw.Draw(leaf)
+            ld.ellipse((0, 0, leaf.width - 1, leaf.height - 1), fill=leaf_colors[(col_i + int(frac * 10)) % 2] + (150,))
+            leaf = leaf.rotate(-math.degrees(ang), resample=Image.Resampling.BICUBIC, expand=True)
+            px = int(round((bx + math.cos(ang) * length * height * 0.42) * c.k - leaf.size[0] / 2))
+            py = int(round((by + math.sin(ang) * length * height * 0.42) * c.k - leaf.size[1] / 2))
+            # 手动限制粘贴范围在画布内
+            sx0, sy0 = max(0, -px), max(0, -py)
+            dx0, dy0 = max(0, px), max(0, py)
+            cw = min(leaf.size[0] - sx0, grass_layer.width - dx0)
+            ch = min(leaf.size[1] - sy0, grass_layer.height - dy0)
+            if cw > 0 and ch > 0:
+                grass_layer.alpha_composite(leaf.crop((sx0, sy0, sx0 + cw, sy0 + ch)), (dx0, dy0))
+
+    # 左侧三株高草 + 右侧三株高草（错落高度与倾斜方向）
+    grass_cluster(42, 790, 232, 0.14, 15, 0)
+    grass_cluster(78, 792, 168, -0.10, 13, 1)
+    grass_cluster(112, 794, 118, 0.22, 11, 2)
+    grass_cluster(760, 792, 246, -0.13, 16, 1)
+    grass_cluster(722, 794, 176, 0.10, 13, 0)
+    grass_cluster(688, 796, 108, -0.20, 11, 2)
+    # 中间偏左/右各一丛矮草（不超过 84px），只做底部层次
+    grass_cluster(250, 798, 76, 0.18, 10, 2)
+    grass_cluster(566, 798, 64, -0.18, 9, 0)
+    c.composite(grass_layer)
+
+    # ⑥ 静态小气泡：两两成组、稀疏分布在画面两侧与上方，越靠上越透明（会被中央的鱼群盖过）
+    bubble_layer, bd = c.new_layer()
+    bubble_pos = [(92, 462, 7), (122, 418, 4), (706, 370, 8), (678, 332, 4.5), (742, 520, 5), (60, 250, 5),
+                  (236, 132, 6), (262, 108, 3.5), (608, 84, 4.5), (56, 640, 4), (748, 680, 3.5), (392, 70, 3.5)]
+    for bx, by, br in bubble_pos:
+        alpha = 92 if dark else 130
+        ring = (rgb("#CFC3FF") if dark else rgb("#FFFFFF")) + (alpha,)
+        bd.ellipse(c._box((bx - br, by - br, bx + br, by + br)), outline=ring, width=c._w(1.9))
+        # 左上小高光
+        hr = br * 0.26
+        bd.ellipse(c._box((bx - br * 0.46 - hr, by - br * 0.46 - hr, bx - br * 0.46 + hr, by - br * 0.46 + hr)),
+                   fill=(rgb("#E9E2FF") if dark else rgb("#FFFFFF")) + (min(255, alpha + 90),))
+    c.composite(bubble_layer)
+
+    # ⑦ 星屑微点：少量四角星与小圆点散布在上方和两侧，颜色很淡（金色只在暗色主题稍微亮一点）
+    for _ in range(26):
+        x = rng.uniform(26, size - 26)
+        y = rng.uniform(24, 560)
+        # 避开画面中央的游动区：离中心太近的点不画，防止和鱼身/光环混在一起
+        if math.hypot(x - size / 2, y - size / 2) < 200:
+            continue
+        if rng.random() < 0.42:
+            r = rng.uniform(3.2, 6.4)
+            gold = rng.random() < 0.35
+            if dark:
+                color = (rgb("#FFE09A") if gold else rgb("#E2D6FF")) + (rng.randint(80, 150),)
+            else:
+                color = (rgb("#FFFFFF") if not gold else rgb("#FFE9B8")) + (rng.randint(120, 190),)
+            c.star4(x, y, r, color)
+        else:
+            r = rng.uniform(1.4, 2.8)
+            color = ((rgb("#CFC1FF") if dark else rgb("#FFFFFF")) + (rng.randint(60, 120),))
+            c.fill_ellipse_overlay((x - r, y - r, x + r, y + r), color)
+
+    # ⑧ 底部极淡的一层柔光/压暗，把水草和沙丘融进背景，减少“贴上去”的生硬感
+    if dark:
+        c.soft_spot(400, 812, 560, 150, rgb("#120E26"), 90)
+    else:
+        c.soft_spot(400, 815, 560, 130, rgb("#EFEAFC"), 80)
+
+    return c.finish().convert("RGB")
+
+
+# ---------------------------------------------------------------------------
+# 动态气泡素材：64×64 RGBA，页面里用 drawImage 做少量上浮气泡装饰
+# ---------------------------------------------------------------------------
+
+
+def draw_bubble() -> Image.Image:
+    """画一枚圆润的半透明气泡：淡蓝紫内芯 + 淡白圆环 + 左上高光弧与亮点，四角透明。"""
+    size = BUBBLE_SIZE
+    c = ClayCanvas(size, size, size, size, BUBBLE_SUPER)
+    cx = cy = size / 2.0
+    r = 25.0
+    # 内芯：很淡的蓝紫色、中心稍亮（两枚叠加同心圆模拟球面）
+    c.fill_ellipse_overlay((cx - r, cy - r, cx + r, cy + r), rgb("#BBD8FF") + (58,))
+    c.fill_ellipse_overlay((cx - r * 0.62, cy - r * 0.66, cx + r * 0.36, cy + r * 0.28), rgb("#FFFFFF") + (36,))
+    # 外环
+    ring_layer, rd = c.new_layer()
+    rd.ellipse(c._box((cx - r, cy - r, cx + r, cy + r)), outline=rgb("#F4F0FF") + (190,), width=c._w(3.2))
+    c.composite(ring_layer)
+    # 左上高光弧（两条不同长度的圆弧，圆头）
+    c.stroke([(cx + r * math.cos(math.radians(a)) * 0.78, cy + r * math.sin(math.radians(a)) * 0.78) for a in range(196, 251, 5)],
+             rgb("#FFFFFF") + (225,), 3.4)
+    c.stroke([(cx + r * math.cos(math.radians(a)) * 0.82, cy + r * math.sin(math.radians(a)) * 0.82) for a in range(160, 176, 4)],
+             rgb("#FFFFFF") + (150,), 2.2)
+    # 右下淡反光弧
+    c.stroke([(cx + r * math.cos(math.radians(a)) * 0.80, cy + r * math.sin(math.radians(a)) * 0.80) for a in range(30, 66, 6)],
+             rgb("#E8DCFF") + (120,), 2.4)
+    return c.finish()
+
+
+# ---------------------------------------------------------------------------
+# 生成、清单与自检
+# ---------------------------------------------------------------------------
+
+# 所有需要生成的素材（名字 → 生成函数）。dict 保持插入顺序，main 按此顺序汇报。
+def build_asset(name: str) -> Image.Image:
+    """按素材名生成对应的 PIL 图片对象（尚未保存）。名字不存在时抛出 ValueError，防止拼错名字静默跳过。"""
+    if name in FISH_SPECS:
+        return draw_fish_art(name, FISH_SPECS[name])
+    if name == "bg_light":
+        return draw_background("light")
+    if name == "bg_dark":
+        return draw_background("dark")
+    if name == "bubble":
+        return draw_bubble()
+    raise ValueError(f"未知素材名: {name}（可选: {', '.join(all_asset_names())}）")
+
+
+def all_asset_names() -> list[str]:
+    """全部素材名（不含 .png）：7 张鱼 + 2 张背景 + 1 张气泡。"""
+    return list(FISH_SPECS.keys()) + ["bg_light", "bg_dark", "bubble"]
+
+
+def save_asset(name: str, img: Image.Image, out_dir: Path) -> Path:
+    """保存素材并做自检（尺寸/模式/透明角），返回写入的文件路径；不合规直接抛错，避免坏素材入库。"""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if name in FISH_SPECS:
+        assert img.size == (FISH_SIZE, FISH_SIZE) and img.mode == "RGBA", f"{name} 尺寸/模式不符: {img.size} {img.mode}"
+        # 四角必须完全透明（alpha=0）；顺便检查中间碰撞圆心位置有内容（alpha>200），避免素材画偏
+        for x, y in ((0, 0), (FISH_SIZE - 1, 0), (0, FISH_SIZE - 1), (FISH_SIZE - 1, FISH_SIZE - 1)):
+            assert img.getpixel((x, y))[3] == 0, f"{name} 角 ({x},{y}) 不是透明的"
+        assert img.getpixel((FISH_SIZE // 2, FISH_SIZE // 2))[3] > 200, f"{name} 图像中心没有鱼身"
+    elif name in ("bg_light", "bg_dark"):
+        assert img.size == (BG_SIZE, BG_SIZE) and img.mode == "RGB", f"{name} 尺寸/模式不符: {img.size} {img.mode}"
+    elif name == "bubble":
+        assert img.size == (BUBBLE_SIZE, BUBBLE_SIZE) and img.mode == "RGBA", f"bubble 尺寸/模式不符: {img.size} {img.mode}"
+        assert img.getpixel((0, 0))[3] == 0, "bubble 左上角不是透明的"
+    path = out_dir / f"{name}.png"
+    img.save(path, format="PNG", optimize=True)
+    return path
+
+
+# ---------------------------------------------------------------------------
+# 预览拼图（可选，写到仓库外目录，仅供人工/read_image 检查，不参与线上）
+# ---------------------------------------------------------------------------
+
+
+def compose_preview(out_dir: Path, preview_dir: Path) -> list[Path]:
+    """用刚生成的素材拼出便于肉眼检查的预览图（亮/暗游戏画面 + 透明素材一览），返回写出的文件列表。"""
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    saved: list[Path] = []
+
+    def load(name: str) -> Image.Image:
+        return Image.open(out_dir / f"{name}.png").convert("RGBA")
+
+    # 预览 A/B：模拟 800×800 游戏里的实际大小（边长 = 4.4×r，圆心对齐），亮/暗各一张
+    layout = [  # (素材名, 圆心 x, 圆心 y, 碰撞半径 r)
+        ("fish_small_mint", 150, 196, 11.5), ("fish_small_sky", 655, 152, 12.5), ("fish_small_mint", 244, 610, 10),
+        ("fish_medium_apricot", 688, 462, 20), ("fish_medium_orchid", 136, 430, 21), ("fish_medium_orchid", 560, 700, 18),
+        ("fish_large_berry", 648, 268, 38), ("fish_large_grape", 152, 596, 33),
+    ]
+    for theme in ("light", "dark"):
+        canvas = load(f"bg_{theme}")
+        bubble = load("bubble")
+        # 先放三枚动态气泡示意
+        for bx, by, bs in ((238, 336, 26), (520, 250, 18), (430, 690, 14)):
+            b = bubble.resize((bs, bs), Image.Resampling.LANCZOS)
+            canvas.alpha_composite(b, (bx - bs // 2, by - bs // 2))
+        for name, x, y, r in layout:
+            size = int(round(4.4 * r))
+            art = load(name).resize((size, size), Image.Resampling.LANCZOS)
+            canvas.alpha_composite(art, (int(round(x - size / 2)), int(round(y - size / 2))))
+        # 玩家鱼：放在下方中央（r=26），与其他鱼保持距离
+        size = int(round(4.4 * 26))
+        art = load("fish_player").resize((size, size), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(art, (int(round(400 - size / 2)), int(round(440 - size / 2))))
+        out = preview_dir / f"preview_{theme}.png"
+        canvas.convert("RGB").save(out, format="PNG")
+        saved.append(out)
+
+    # 预览 C：素材一览（浅紫软陶底 + 两行排布，每条 240px 宽），直观检查透明背景、描边与颜色
+    sheet = Image.new("RGBA", (1560, 560), rgb("#EEE8FA") + (255,))
+    order = ["fish_player", "fish_small_mint", "fish_small_sky", "fish_medium_apricot", "fish_medium_orchid", "fish_large_berry", "fish_large_grape"]
+    for i, name in enumerate(order):
+        col_i, row_i = i % 4, i // 4
+        cell = Image.new("RGBA", (360, 250), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cell)
+        cd.rounded_rectangle((6, 6, 354, 244), radius=28, fill=(251, 249, 254, 220), outline=(56, 35, 98, 30), width=2)
+        art = load(name).resize((224, 224), Image.Resampling.LANCZOS)
+        cell.alpha_composite(art, (68, 13))
+        sheet.alpha_composite(cell, (18 + col_i * 378, 18 + row_i * 268))
+    out = preview_dir / "preview_assets.png"
+    sheet.convert("RGB").save(out, format="PNG")
+    saved.append(out)
+
+    # 预览 D：亮/暗背景并排（缩成各 400 高），快速看水波/水草/气泡是否太抢戏
+    pair = Image.new("RGB", (840, 420), rgb("#1E1929"))
+    pair.paste(load("bg_light").convert("RGB").resize((400, 400), Image.Resampling.LANCZOS), (10, 10))
+    pair.paste(load("bg_dark").convert("RGB").resize((400, 400), Image.Resampling.LANCZOS), (430, 10))
+    out = preview_dir / "preview_backgrounds.png"
+    pair.save(out, format="PNG")
+    saved.append(out)
+    return saved
+
+
+def main() -> None:
+    """命令行入口：解析参数 → 逐个生成素材 → 自检并打印清单 → 可选输出预览拼图。"""
+    parser = argparse.ArgumentParser(description="生成《大鱼吃小鱼》原创 PNG 素材（Pillow 几何绘制，不联网）")
+    parser.add_argument("--only", default="", help="只生成指定素材，多个用逗号分隔（如 fish_player,bg_dark）")
+    parser.add_argument("--out", default=str(OUT_DIR), help="输出目录（默认仓库 assets/games/fish）")
+    parser.add_argument("--preview-dir", default="", help="额外输出预览拼图到该目录（建议放仓库外的 _tmp 下）")
+    args = parser.parse_args()
+
+    names = [n.strip() for n in args.only.split(",") if n.strip()] or all_asset_names()
+    unknown = [n for n in names if n not in all_asset_names()]
+    if unknown:
+        raise SystemExit(f"未知素材名: {', '.join(unknown)}；可选: {', '.join(all_asset_names())}")
+    out_dir = Path(args.out)
+    for name in names:
+        img = build_asset(name)
+        path = save_asset(name, img, out_dir)
+        print(f"OK {name:22s} {img.size[0]}x{img.size[1]} {img.mode:4s} {path.stat().st_size:>8d} bytes  -> {path}")
+    if args.preview_dir:
+        # 预览要用到全部素材，所以先确保其余素材已存在（缺失时按默认目录补齐检查）
+        for p in compose_preview(out_dir, Path(args.preview_dir)):
+            print(f"PREVIEW {p}")
+
+
+if __name__ == "__main__":
+    main()

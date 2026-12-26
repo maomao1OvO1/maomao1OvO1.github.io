@@ -42,6 +42,8 @@
        · #mode 当前模式提示、#info 回合/思考提示、#stats 当前模式胜场；
        · #board 棋盘容器（脚本生成 15×15=225 个 .cell，格子内插入 .piece.black-piece / .white-piece）；
        · #board-wrapper 仅做毛玻璃底与间距；按钮用内联 onclick 调全局函数 setMode / toggleAIFirst / restart / resetStats。
+       · 2026-12-27 几何约定：每个 .cell 的中心就是横竖线的交叉点，星位（.cell.star）也画在中心；
+         棋盘线由 #board 的背景 tile 平铺在每格 50% 处，棋子由 flex 居中在格心，点击某格即取该格中心（最近的交叉点）。
 
      【数据流】
        · localStorage["gomoku_stats_v2"] ⇄ loadStats / saveStats → updateStatsDisplay() 写 #stats。
@@ -142,6 +144,9 @@ body {
    background-size:100% 100% —— 背景图会被拉伸到棋盘实际大小，
    24px（= 360 ÷ 15）的线距跟着等比缩放，棋子与线依旧对齐。
    棋子本身是 grid 单元格的子元素，靠 1fr 轨道定位，也是自适应的。
+   【2026-12-27 注】上面“repeating-linear-gradient 的 24px 线距会跟着等比缩放”的说法与 CSS 规范不符
+   （repeating 渐变的色标是固定长度，不会随元素宽度缩放）。现已改用 calc(100% / 15) 的 tile 平铺画线，
+   详见下方“棋盘网格”区块的新说明；本段 2026-10-14 的尺寸适配结论（min() 宽度 + aspect-ratio）仍然有效。
    ------------------------------------------------------------------ */
 
 #board-wrapper { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -161,11 +166,19 @@ body {
 }
 
 /* 区块：棋盘网格 —— #board / background-image
-   #board 是 15×15 的 CSS Grid（列/行各 15 条 1fr 轨道）；棋盘线不是 DOM 边框，而是两层 repeating-linear-gradient：
-   竖线 to right + 横线 to bottom，每 24px 重复 1px 实线（#5a3d2b）。background-size:100% 100% 指定渐变绘制的背景框铺满 #board，
-   既有说明认为背景图会随棋盘宽度等比缩放、线距仍与 1fr 网格对齐；但按 CSS 渐变规范，repeating-linear-gradient 的 24px 色标
-   固定在绘制坐标系内、不会因窄屏而缩放，窄于 360px 时网格格距（宽度的 1/15）与 24px 线距可能对不上（未在本任务实测，
-   仅记录不改样式；2026-10-14 的适配说明见上方原注释）。 */
+   #board 是 15×15 的 CSS Grid（列/行各 15 条 1fr 轨道）；棋盘线不是 DOM 边框，而是背景渐变。
+   【2026-12-27 修正：棋子要落在线的交叉点上】旧画法用两层 repeating-linear-gradient 每隔固定 24px 画一条线：
+   桌面 360px 时线恰好压在格子边界上，而棋子由 flex 居中在格子中心 → 出现“棋子在格子中心、线在格子边”的错位；
+   窄屏格距不再是 24px 时，固定 24px 的线距还会和格子对不上。
+   现在的画法：把棋盘按 15×15 等分，每块背景小图（tile）恰好盖住一个 .cell，并在 tile 正中心画 1 条竖线 + 1 条横线：
+     · background-size: calc(100% / 15) calc(100% / 15)：tile 宽高等于格距，用百分比跟着 #board 实际宽度等比缩放
+       （桌面 360/15=24px，390px 手机宽 330/15=22px），线距永远等于格距；
+     · 线画在 tile 的 50% 处（calc(50% - 0.5px) 到 calc(50% + 0.5px)，即 1px 宽），所以 15 条竖线、15 条横线
+       分别穿过第 0~14 列/行格子的正中心，两两相交于格心；最外圈线只连到最外一圈交叉点，四边各留半格（桌面 12px），
+       上下左右完全对称；#board 没有 overflow:hidden 或圆角裁切，最外圈线不会被裁掉；
+     · 棋子 .piece 由 .cell 的 flex 居中，圆心也在格心；星位 .cell.star::before 用 left/top:50% 定位，同样落在格心。
+   结论：线、棋子圆心、星位、点击热区（每个 .cell 本身）四者共用同一个坐标——格子中心，不靠平移棋子去“凑”线。
+   颜色沿用原配色：浅木底 #deb887 + 深棕线 #5a3d2b；亮/暗主题下棋盘都是木色底，棋子靠自身渐变/投影与木底区分。 */
 #board {
 
     /* 桌面 360px（15 格 × 24px 线距）；窄屏用 min() 跟着视口收，
@@ -184,53 +197,43 @@ body {
 
     background-color: #deb887; /* 棋盘底色 */
 
-    /* 使用背景渐变绘制网格线，不添加额外边框 */
+    /* 2026-12-27：每格一块 tile，第一层竖线画在 tile 的 50% 处（to right），第二层横线画在 tile 的 50% 处（to bottom）；
+       两个渐变的非线区域都是 transparent，互不遮挡；线宽 1px（0.5px 向两侧各留一半，线中心正好压在 50%）。 */
 
     background-image:
 
-        /* 竖线：从0到360px，每隔24px一条，线宽1px */
-
-        repeating-linear-gradient(
-
+        linear-gradient(
             to right,
-
-            #5a3d2b 0px,
-
-            #5a3d2b 1px,
-
-            transparent 1px,
-
-            transparent 24px
-
+            transparent calc(50% - 0.5px),
+            #5a3d2b calc(50% - 0.5px),
+            #5a3d2b calc(50% + 0.5px),
+            transparent calc(50% + 0.5px)
         ),
 
-        /* 横线：同理 */
-
-        repeating-linear-gradient(
-
+        linear-gradient(
             to bottom,
-
-            #5a3d2b 0px,
-
-            #5a3d2b 1px,
-
-            transparent 1px,
-
-            transparent 24px
-
+            transparent calc(50% - 0.5px),
+            #5a3d2b calc(50% - 0.5px),
+            #5a3d2b calc(50% + 0.5px),
+            transparent calc(50% + 0.5px)
         );
 
-    background-size: 100% 100%;
+    /* tile 大小 = 格距（百分比相对 #board 的 padding 盒，本元素没有 padding，即棋盘实际宽高）；15×15 块刚好铺满整盘 */
+    background-size: calc(100% / 15) calc(100% / 15);
 
-    background-repeat: no-repeat;
+    /* 平铺：把一块“中心十字线”的小 tile 复制成 15×15 张，拼成 15 条横线 + 15 条竖线的线网（旧写法是 no-repeat，不能沿用） */
+    background-repeat: repeat;
 
-    /* 因为每个格子宽24px，线正好在边界，包含边缘线，但不会额外多出边框 */
+    /* 每条线从第一格中心画到最后一格中心：最外圈交叉点之外各留半格对称边距，不会贴到棋盘边缘 */
 
 }
 
 /* 区块：格子与点击热区 —— .cell
    每格占满一个 1fr 单元、position:relative 作为棋子定位父级；flex 居中让 80% 大小的棋子落在格心。
-   cursor:pointer 提示可点；点击事件由 createBoard() 用 cell.onclick 绑定到 play(i,j)。box-sizing:border-box 保证边框不撑破等分网格。 */
+   cursor:pointer 提示可点；点击事件由 createBoard() 用 cell.onclick 绑定到 play(i,j)。box-sizing:border-box 保证边框不撑破等分网格。
+   【2026-12-27】格心就是棋盘交叉点（线由 #board 背景平铺画在每格 50% 处，见上方说明）；.cell 的整块方形区域
+   就是该交叉点的命中热区：区域内任一点到本格中心的距离都小于到其它格中心的距离，所以点在第 i 行第 j 列格内
+   就落在 (i,j) 这个最近的交叉点上，无需另做坐标换算。 */
 .cell {
 
     width: 100%;
@@ -253,9 +256,41 @@ body {
 
 }
 
+/* 区块：星位标记 —— .cell.star::before
+   15 路五子棋的标准星位：四角星 (3,3)/(3,11)/(11,3)/(11,11) 与天元 (7,7)（行列下标从 0 起，即第 4/8/12 路），
+   createBoard() 给这些格子加 .star 类。::before 用 left/top:50% + translate(-50%,-50%) 把小圆点钉在格心，
+   与交叉点、棋子圆心共用同一个坐标；宽高 20% 是相对格子大小，桌面约 4.8px、390px 手机约 4.4px，自动等比缩放。
+   颜色与棋盘线一致 #5a3d2b；pointer-events:none 保证圆点不抢点击，点击仍落到父格 .cell。 */
+.cell.star::before {
+
+    content: "";
+
+    position: absolute;
+
+    left: 50%;
+
+    top: 50%;
+
+    width: 20%;
+
+    height: 20%;
+
+    transform: translate(-50%, -50%);
+
+    border-radius: 50%;
+
+    background: #5a3d2b;
+
+    pointer-events: none;
+
+}
+
 /* 区块：棋子外观 —— .piece / .black-piece / .white-piece
    .piece 是 update() 按 board 值动态插入的圆形子，宽高 80% 留出格子边线；pointer-events:none 让点击穿透到父格 .cell，
-   否则点在棋子上时收不到格子 onclick。黑/白用径向渐变（高光在左上 35%）模拟立体感，box-shadow 做投影。 */
+   否则点在棋子上时收不到格子 onclick。黑/白用径向渐变（高光在左上 35%）模拟立体感，box-shadow 做投影。
+   【2026-12-27】补 position:relative + z-index:1：星位 ::before 是绝对定位元素，默认绘制在普通流子元素之上；
+   把棋子显式抬高一层，保证有子时星位点被棋子盖住，不会画在棋子表面。宽高仍是 80%（桌面 19.2px，格距 24px），
+   圆心仍由 .cell 的 flex 居中在格心，即交叉点。 */
 /* 棋子 */
 
 .piece {
@@ -263,6 +298,10 @@ body {
     width: 80%;
 
     height: 80%;
+
+    position: relative;
+
+    z-index: 1;
 
     border-radius: 50%;
 
@@ -436,6 +475,8 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：棋盘 —— #board-wrapper 只负责毛玻璃衬底与留白；#board 是 15×15 的 CSS Grid，单元格与点击事件由 createBoard() 生成，
      每个 .cell 的点击调 play(i,j)，update() 按 board 数组往格子内插入 .piece 棋子；空棋盘是脚本生成，不是静态 HTML。 -->
+<!-- 2026-12-27 几何说明：#board 的背景 tile 把棋盘线画在每个 .cell 的正中心（即交叉点）；每个 .cell 同时是该交叉点的点击热区，
+     棋子/星位都由格心居中定位，因此线、子、星位、命中区域天然对齐。 -->
 <div id="board-wrapper">
 
     <div id="board"></div>
@@ -711,10 +752,13 @@ function uploadScore(color){
 // - 二维数组 board 全部置 0（空）
 // - 用 dataset 记录行列坐标，并绑定点击事件 play(i,j)
 // - 棋盘一共 15×15 个格子
+// 2026-12-27：每个 .cell 的中心就是棋盘交叉点（棋盘线由 #board 背景 tile 画在每格 50% 处）；
+// 这里额外给标准 5 个星位（四角星 + 天元）的格子加 .star 类，CSS 用 ::before 在同一个格心画星位小圆点。
 /**
  * 初始化棋盘数据并生成 225 个可点击的 .cell 元素。
  * @param 无；@returns 无。副作用：把全局 board 重置为 15 行全 0；清空 #board 的 innerHTML 再逐个 append .cell。
  * 每个格子用 dataset.x=行、dataset.y=列记录坐标，但落子实际由闭包捕获的 i,j 决定；格子顺序=行优先，update() 依赖这个顺序。
+ * 星位格（天元 (7,7) 与四角星 (3,3)/(3,11)/(11,3)/(11,11)）额外带 .star 类；类名只影响 CSS 装饰，不改变初始化的 board 值或点击逻辑。
  */
 function createBoard(){
 
@@ -739,6 +783,13 @@ function createBoard(){
             cell.dataset.x = i;
 
             cell.dataset.y = j;
+
+            // 2026-12-27：15 路五子棋的标准 5 个星位 = 天元 (7,7) + 四角星 (3,3)/(3,11)/(11,3)/(11,11)（下标从 0 起）。
+            // 注意不是 3×3 九点：只有角上的 4 个和正中 1 个，其余 4 个交点不算星位，所以不能简单把 3/7/11 两两组合。
+            // 只加装饰类，不改变点击闭包与 board 数据。
+            if ((i === 7 && j === 7) || ((i === 3 || i === 11) && (j === 3 || j === 11))) {
+                cell.classList.add("star");
+            }
 
 // 点击回调（闭包捕获当前轮次的 i 行、j 列）：调用 play(i,j) 尝试落子；是否允许落子由 play() 统一判断。
             cell.onclick = function(){ play(i, j); };
@@ -837,6 +888,7 @@ function play(x, y, byAI){
 /**
  * 根据 board 重绘整盘：按 .cell 的出现顺序逐个清空 innerHTML，值为 1 插入 .piece.black-piece，值为 2 插入 .piece.white-piece。
  * @param 无；@returns 无。副作用：批量写 225 个 .cell 的 DOM；只读 board，不修改棋局数据。
+ * 注：innerHTML="" 只清子元素，不动 .cell 自己的 .star 类和星位伪元素；棋子由 flex 居中在格心，与交叉点对齐。
  */
 function update(){
 

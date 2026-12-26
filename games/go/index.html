@@ -18,6 +18,9 @@
        · .board 棋盘 Grid（脚本生成 19×19=361 个 .cell，每个 .cell 的 onclick 闭包带上行列坐标）；
        · .stone.black / .stone.white 棋子；#status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；
        · 按钮内联 onclick 调全局函数：startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()。
+       · 2026-12-27 几何约定：每个 .cell（去掉边框后的整块方形）的中心就是棋盘横竖线的交叉点；
+         棋盘线由 .board 的背景 tile 平铺在每格 50% 处，星位（.cell.star 上的 ::before 小圆点）也画在格心，
+         棋子 .stone 用 left/top:50% + translate(-50%,-50%) 居中在格心；点击哪一格就取该格中心（最近的交叉点）。
 
      【数据流】
        · boardData[行][列]：0 空、1 黑、2 白，是唯一棋盘数据源 → drawBoard() 渲染出 .stone。
@@ -35,10 +38,15 @@
          与 katago-small.bin.gz；本文件没有任何第三方打包/混淆代码，不改第三方目录、不手改 gate.js。
         · 2026-12-26 修复记录（同名覆盖）：页面底部加载的 katago-ai.js 也声明全局 loadKataGo()，曾覆盖本页内联的同名函数，令“最强AI”只走占位桩。
           现把内联真加载函数改名为 loadKataGoWorker()，内联调用全部改用它；katago-ai.js 的占位桩不再被页面调用，Worker 可以真正创建。
-        · 2026-12-26 修复记录（玩家颜色语义）：.cell 的点击闸门曾把 turn（"black"/"white"）与 playerColor（CSS 色值 "#1E1929"/"#FBF9FE"）比较，
+       · 2026-12-26 修复记录（玩家颜色语义）：.cell 的点击闸门曾把 turn（"black"/"white"）与 playerColor（CSS 色值 "#1E1929"/"#FBF9FE"）比较，
           二者恒不相等 → 非双人模式的点击一律被拦截。现 playerColor 与 turn 统一为 "black"/"white"，闸门同时检查 gameOver/aiThinking。
           另外打劫点在合法落子后失效、终局后不再重复结算、recordWin 的联网请求失败不再抛未捕获异常。详见各函数注释。
-       · 只补注释时不要重排；改到引用资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME。
+       · 2026-12-27 几何修正记录（本轮）：旧样式把棋盘线画在 .cell 的 1px 边框上（线在格子边界），而 .stone 绝对定位在
+           格子中心 → 棋子落在方格中心、不在线的交叉点上；同时旧的 @media .stone{12px} 写在基础 18px 之前被覆盖，
+           手机上棋子实际仍是固定 18px。现改为：.cell 不再带边框，.board 用背景 tile 在每格中心画线；
+           新增标准 9 个星位（小圆点）；.stone 宽高改为 92% 随格子等比缩放（桌面约 16.5px，手机约 16px），
+           box-sizing:border-box 让白棋的 1px 描边算进尺寸、黑白同径。点击闭包/落子/提子/计分/上报/AI 逻辑一律未改。
+        · 只补注释时不要重排；改到引用资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME。
      ============================================================ -->
 <html lang="zh-CN">
 
@@ -110,7 +118,20 @@ body {
    19×19 的 CSS Grid（列/行各 repeat(19,1fr)），木色底 #dca85d，内边距 10px；宽度 min(360px, calc(100vw - 40px)) 让窄屏收缩、
    桌面仍是最多 360px（上方 2026-10-15 的注释记录了以前写死 360px 导致 320px 屏横向溢出的教训）；
    height:auto + aspect-ratio:1/1 让高度跟着宽度等比，格子自动缩成正方形；box-sizing:border-box 把 padding 算进宽度。
-   棋盘线来自 .cell 的 1px 边框，棋子由脚本动态插入 .stone。 */
+   【2026-12-27 修正：棋子落在交叉点上】旧样式的棋盘线来自每个 .cell 的 1px 边框，线在格子边界；
+   而 .stone 绝对定位在格子中心 → 棋子圆心落在方格中心而不是交叉点。现在 .cell 去掉边框，棋盘线改由 .board 的
+   两层背景渐变按“每格一块 tile、线画在 tile 的 50% 处”平铺得到：
+     · background-size: calc(100% / 19) calc(100% / 19)：tile 恰好是一格；百分比以 content-box 为基准（见下方 background-origin），
+       所以 tile 宽 = (棋盘宽 - 左右 padding 20px) / 19；桌面 360px 时 = 340/19 ≈ 17.895px，390px 手机宽 350px 时 = 330/19 ≈ 17.368px；
+     · background-origin: content-box 让背景的定位原点与百分比尺寸都从“去掉 10px padding 后的内容区”算起，
+       正好与 19×19 个 .cell 占据的内容区重合（默认的 padding-box 原点会多算 padding，导致整体错位 10px）；
+     · 每块 tile 在 50% 处画 1px 宽的竖线/横线（#333，与原边框同色）：第 k 条线的中心 = 内容区起点 + (k + 0.5) × 格距，
+       而第 k 个 .cell 的中心 = 内容区起点 + (k + 0.5) × 格距，两者是同一个公式，所以 19 条横线、19 条竖线全部穿过格子中心；
+     · 最外圈线只连到最外一圈交叉点，线到棋盘边缘的距离 = 10px padding + 半格 ≈ 18.95px（桌面），上下左右对称；
+       tile 只铺在 content-box 内，不会画进 padding 区，也不会被裁切；
+     · 星位 .cell.star::before 用 left/top:50% 画在格心，棋子 .stone 用 top/left:50% + translate(-50%,-50%) 居中在格心。
+   结论：线、棋子圆心、星位、点击热区（.cell 的整个方形区域，即最近的交叉点）四者共用一个坐标——格子中心。
+   亮/暗主题共用同一块木色棋盘（#dca85d 底 + #333 线）；黑子 #1E1929、白子 #FBF9FE 带 1px #555 描边，两种主题都可辨。 */
 /* ===== 棋盘 ===== */
 
 .board {
@@ -130,7 +151,30 @@ body {
 
     aspect-ratio:1 / 1;
 
-    background:#dca85d;
+    /* 棋盘底色先单独声明；线由下方 background-image 的 tile 平铺绘制（不再用 .cell 边框） */
+    background-color:#dca85d;
+
+    /* 2026-12-27：两层渐变 —— 第一层在 tile 的 50% 处画竖线（to right），第二层在 50% 处画横线（to bottom），线宽 1px（#333） */
+    background-image:
+        linear-gradient(
+            to right,
+            transparent calc(50% - 0.5px),
+            #333 calc(50% - 0.5px),
+            #333 calc(50% + 0.5px),
+            transparent calc(50% + 0.5px)
+        ),
+        linear-gradient(
+            to bottom,
+            transparent calc(50% - 0.5px),
+            #333 calc(50% - 0.5px),
+            #333 calc(50% + 0.5px),
+            transparent calc(50% + 0.5px)
+        );
+
+    /* 每块 tile 恰好一格大小（100% 的 1/19）；content-box 原点让 tile 与 19×19 个 .cell 的内容区完全重合 */
+    background-origin: content-box;
+    background-size: calc(100% / 19) calc(100% / 19);
+    background-repeat: repeat;
 
     display:grid;
 
@@ -144,47 +188,73 @@ body {
 
 }
 
-/* 区块（媒体查询）：窄屏棋子缩小到 12px 的意图 —— 注意本 @media 块写在下方 .stone 基础规则（18px）之前，
-   两者选择器权重相同，CSS 同权重后写者生效，所以 .stone 的 18px 会覆盖这里的 12px，这段目前实际不生效。
-   这是既有样式顺序问题，本次只加说明、不调整行为。 */
-/* 棋子：棋盘缩小时每格也变小，18px 的固定棋子会在小屏上互相压住。
-   用媒体查询在窄屏把棋子缩到 12px（约等于小屏格子的大小），保持「一子一格」的观感。 */
-@media (max-width: 400px) {
-
-    .stone {
-
-        width:12px;
-
-        height:12px;
-
-    }
-
-}
+/* 区块（历史媒体查询，2026-12-27 已移除）：这里原本有一段 @media (max-width:400px){ .stone{ width:12px; height:12px } }，
+   想在窄屏把固定 18px 的棋子缩到 12px。但它写在后面 .stone 基础规则（18px）之前，两者选择器权重相同，
+   同权重后写者生效 → 12px 实际从来没有生效（既有样式顺序问题）。
+   现在 .stone 的宽高改成 92% 百分比（相对每个 .cell 的格距，见下方），桌面与手机都随棋盘等比缩放，
+   不再需要这段固定像素的媒体查询；若保留它反而会在窄屏把棋子压成固定 12px、与格距脱节，所以整段删除并留此注记。 */
 
 
 
 /* 区块：棋盘格子 —— .cell
-   每格 1px #333 边框拼成网格线；position:relative 让内部的 .stone（absolute + top/left 50% + translate）相对格子居中。
-   361 个格子由主脚本用 for 循环按行优先创建并绑定 onclick，CSS 只负责外观与定位。 */
+   【2026-12-27】去掉了原来的 1px #333 边框：线已改由 .board 背景 tile 画在每格中心（见上方“棋盘容器”说明），
+   若保留边框线会跑到格子边界上、与交叉点错开。现在 .cell 只是不可见的命中热区 + 定位父级：
+   position:relative 让内部的 .stone（absolute + top/left 50% + translate）相对格子中心定位；
+   361 个格子由主脚本用 for 循环按行优先创建并绑定 onclick，点击任何一格都映射到该格中心这个最近的交叉点。
+   格子自身没有边框后，每个 .cell 的实际宽高就是格距，百分比定位/尺寸都以它为基准。 */
 .cell {
 
-    border:1px solid #333;
-
     position:relative;
+
+}
+
+/* 区块：星位 —— .cell.star::before
+   19 路围棋标准 9 个星位：第 4/10/16 路（下标从 0 起是 3/9/15）两两组合，共 3×3 个，正中心 (9,9) 为天元。
+   主脚本创建格子时按坐标给这些 .cell 加 .star 类，这里用 ::before 在格子正中心画小圆点：
+   left/top:50% + translate(-50%,-50%) 把圆心钉在格心，即横竖线交叉点；宽高 24%（相对格距，约 4.3px）自适应缩放。
+   颜色 #333 与棋盘线一致；pointer-events:none 不抢点击；.stone 的 z-index:1 保证有子时棋子盖住星位点。 */
+.cell.star::before {
+
+    content:"";
+
+    position:absolute;
+
+    top:50%;
+
+    left:50%;
+
+    width:24%;
+
+    height:24%;
+
+    transform:translate(-50%,-50%);
+
+    border-radius:50%;
+
+    background:#333;
+
+    pointer-events:none;
 
 }
 
 
 
 /* 区块：棋子 —— .stone / .black / .white
-   .stone 为 18px 圆形（border-radius:50%），绝对定位到格心；.black 深色底 #1E1929；.white 暖白底 #FBF9FE + 1px #555 边便于和木色棋盘区分。 */
+   .stone 为圆形（border-radius:50%），绝对定位到格心；.black 深色底 #1E1929；.white 暖白底 #FBF9FE + 1px #555 边便于和木色棋盘区分。
+   【2026-12-27】宽高由固定 18px 改为 92%（相对格距）：桌面 360px 棋盘格距约 17.895px → 棋子约 16.46px；
+   390px 手机棋盘 350px → 格距约 17.368px → 棋子约 15.98px；始终略小于格距（留出约 8% 缝隙），相邻棋子不重叠、
+   也不会因为固定像素在手机上顶到相邻交叉点。box-sizing:border-box 把白棋的 1px 描边算进直径，黑白棋子外径一致
+   （旧写法 content-box 下白棋实际是 18+2=20px）。top/left:50% + translate(-50%,-50%) 让圆心与格子中心（交叉点）重合；
+   z-index:1 让棋子位于星位 ::before 之上。 */
 /* ===== 棋子 ===== */
 
 .stone {
 
-    width:18px;
+    width:92%;
 
-    height:18px;
+    height:92%;
+
+    box-sizing:border-box;
 
     border-radius:50%;
 
@@ -195,6 +265,8 @@ body {
     left:50%;
 
     transform:translate(-50%,-50%);
+
+    z-index:1;
 
 }
 
@@ -404,6 +476,8 @@ AI先手：关闭
 
 
 <!-- 区块：棋盘 —— .board 是空的 CSS Grid 容器，主脚本紧接着生成 361 个 .cell 并 append 进来；.stone 由 drawBoard() 按 boardData 重绘。 -->
+<!-- 2026-12-27 几何说明：.board 的背景 tile 把 19 条横线/19 条竖线画在每个 .cell 的正中心（交叉点）；
+     每个 .cell 同时是该交叉点的点击热区，星位用 .cell.star::before 画在同一个格心，.stone 也居中在格心，四者对齐。 -->
 <div class="board"></div>
 
 
@@ -699,6 +773,8 @@ let index=0;
 
 // 创建 361 个 .cell，按行优先顺序 append 到 .board；DOM 下标 i 与 drawBoard() 的 i*19+j 一一对应。
 // x=Math.floor(i/19) 是行、y=i%19 是列；let 每轮迭代独立作用域，onclick 闭包捕获的是本轮 x/y（不会全指向最后一格）。
+// 2026-12-27：每个 .cell 的中心就是棋盘交叉点（线由 .board 背景 tile 画在每格 50% 处，见 CSS“棋盘容器”说明）；
+// 这里给 9 个标准星位的格子加 .star 类（第 4/10/16 路，即下标 3/9/15 的行列两两组合），CSS 用 ::before 在格心画星位点。
 for(let i=0;i<19*19;i++){
 
     let x=Math.floor(i/19);
@@ -709,6 +785,11 @@ for(let i=0;i<19*19;i++){
     let cell=document.createElement("div");
 
     cell.className="cell";
+
+    // 2026-12-27：标准 19 路九星位 = 行、列都属于 {3,9,15} 的格子；(9,9) 为天元。只加装饰类，不影响点击闭包、boardData 或落子规则。
+    if([3,9,15].includes(x) && [3,9,15].includes(y)){
+        cell.classList.add("star");
+    }
 
 /* 点击回调（闭包捕获该格的行 x、列 y）：按当前模式走下面路径；无参数、无返回值。
  * ① 非双人模式的“轮到玩家了吗”闸门（2026-12-26 修复）：turn 与 playerColor 现在都是 "black"/"white" 同一套值，
@@ -2319,7 +2400,8 @@ function removeGroup(group) {
 
 /** 按 boardData 重绘棋盘 DOM：遍历 19×19，清空 cells[index] 的 innerHTML，值为 1 插入 .stone.black、值为 2 插入 .stone.white。
  * @param 无；@returns 无。副作用：批量写 361 个 .cell 的 DOM；只读 boardData，不改棋局逻辑状态。
- * index = i*19 + j，与创建格子时的行优先顺序一致，所以 cells[index] 正好对应 boardData[i][j]。 */
+ * index = i*19 + j，与创建格子时的行优先顺序一致，所以 cells[index] 正好对应 boardData[i][j]。
+ * 注（2026-12-27）：清空 innerHTML 只移除棋子/提子后的旧子，不动 .cell 自己的 .star 类和星位伪元素；棋子圆心在格心（交叉点）。 */
 function drawBoard(){
 
     for(let i=0;i<19;i++){

@@ -59,6 +59,8 @@
 
 **🎮 小游戏大厅**　2048 · 贪吃蛇 · 打字 · 猜数字 · 五子棋 · 象棋 · 捕鱼 · 围棋，**全部接入排行榜**（Firestore）。
 
+**🎨 游戏原创美术「星屑软陶」**　2026-12-27 为《贪吃蛇》《大鱼吃小鱼》用 Python/Pillow 重画整套原创美术并接进游戏：贪吃蛇 17 张 PNG（亮/暗棋盘、四向蛇头、直身、四向转弯、四向尾巴、莓果食物，`assets/games/snake/`，`scripts/generate_snake_assets.py`）；大鱼吃小鱼 10 张 PNG（玩家鱼、2 小鱼、2 中鱼、2 大鱼、亮/暗水下背景、气泡，`assets/games/fish/`，`scripts/generate_fish_assets.py`）。全部为本站原创几何绘制（无 emoji 当游戏美术、无 AI 生图、无外网/图标库素材），风格延续 `assets/icons/` 的圆润软陶、高光与浅渐变，亮暗主题各有一套配色；维护与重画见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
+
 **🏆 排行榜（Firestore 云数据库）**　免费额度、永久保存、零冷启动；同名玩家自动覆盖；排行榜已分页读取；站长可增删改分数、删除某玩家全部记录、查看玩家汇总、维护「呼吸灯名单」、管理用户；真实权限走 Firestore 规则与站长后台 API。
 
 **📱 硬件测试大厅**　浏览器里检测摄像头、麦克风、屏幕、电池、网络、传感器、手柄、触摸等设备能力，免装 App。
@@ -151,11 +153,14 @@
 ├── docs/                   # 站长中心、Firestore 规则、随机语录核对表、原创图标说明、代码注释说明
 ├── scripts/build-blog.mjs  # Markdown 静态博客生成器
 ├── scripts/generate_icons.py   # 107 枚「星屑软陶徽章」原创几何绘制脚本（Pillow，可单枚重画）
+├── scripts/generate_snake_assets.py   # 贪吃蛇 17 张「星屑软陶」PNG 生成脚本（Pillow，可输出仓库外预览）
+├── scripts/generate_fish_assets.py    # 大鱼吃小鱼 10 张「星屑软陶」PNG 生成脚本（Pillow，可单张重画）
 ├── main.js · login.js · weather.js · contact.js · tokens.js
 ├── site-config.js          # 全站 SITE_MODE / 站长 UID / 静态公告配置
 ├── site-system.css · site-pages.css · site-shell.js   # 设计 token / 页面布局 / 共享导航·页脚·公告栏
 ├── site-icons.css · site-icons.js   # 第二阶段：原创图标显示/无障碍尺寸 + MMIcon 动态换图/提示层
 ├── assets/icons/           # 107 枚 96×96 RGBA 原创软陶徽章 PNG（约 837 KB，Service Worker 离线预缓存）
+├── assets/games/snake/ · assets/games/fish/   # 2026-12-27 游戏原创美术 PNG（17 + 10 张，SW 预缓存）
 ├── sw.js                   # 主站 Service Worker（预缓存 + CACHE_NAME）
 ├── firestore.rules         # Firestore 安全规则
 ├── gate.js · anti-bot.js · device-check.js   # 门禁合集（生成物）/ 反爬 v6 / 设备门禁 v19（已关闸）
@@ -233,6 +238,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 ## 🔄 最近更新
 
+- **2026-12-27（游戏体验修复与原创美术）**　① **贪吃蛇**修复“一进去还没玩就自动撞墙死亡、结束后又自动重开再撞死”的根因：页面加载/新开一局先停在安全等待态（初始三节蛇居中朝右），首次**有效**方向输入（方向键或触屏方向按钮；初始按左是反向、不启动只轻抖提示）才启动唯一的 250ms 定时器；单定时器 + 令牌防旧回调、反复重开不叠加、切后台暂停且回前台不补步、真实撞墙/撞身仍由 `ArcadeRules.stepSnake` 判定；结束改为页内结算卡片（游戏结束/新纪录/填满棋盘 + 本局分数 + 历史最高 + 再来一局），不再原生 `alert`、不再自动重开；`snake_high_score` 与 `reportScore("snake", …)` 不变。视觉换成 17 张 Pillow 原创「星屑软陶」PNG（亮/暗棋盘、四向蛇头、直身、四向转弯、四向尾巴、莓果食物），DOM 格子按方向/邻居关系切精灵类，方向按钮改内联 SVG 箭头不再用 emoji。② **大鱼吃小鱼**修复鱼群互相重叠与贴脸瞬死：新鱼出生用边缘候选安全采样（距玩家至少 `玩家半径+新鱼半径+200px`、与现有鱼至少 `半径和+32px`、底线也 ≥ `半径和+4px`），开局 15 条与每次补充同口径；新鱼有入场引导与 150 帧保护（保护期内不追猎、大鱼不判玩家死只推开；保护结束立即恢复），600 帧（约 10 秒）内不主动把玩家当猎物、与玩家间隙 <120px 还会紧急避让；满 600 帧后追玩家也要进入 110px 且比玩家大 1.1 倍（完全不动 60 秒仍会被抓，不是永久无敌）；新增 2.5 步鱼鱼分离（按体型反比推开，最小缝隙 `8+0.12×半径和`，4 次迭代）+ 0.09 弧度避让转向 + 每条鱼 0.85~1.15 preyBias 打散围追；出界改为安全重入场不再对侧瞬移贴脸；公平规则（玩家>鱼×1.2 才吃、鱼>玩家×1.2 才被吃、相近体型只推挤、+1 分/面积吸收 30%/上限 50）、`fish_high_score`、`reportScore("fish", …)`、800×800 逻辑坐标与输入换算不变。视觉换成 10 张 Pillow 原创 PNG（玩家鱼、2 小鱼、2 中鱼、2 大鱼、亮/暗水下背景、气泡），`draw()` 用 `drawImage` 旋转缩放绘制并按主题选背景，图例由 Canvas 自绘不再用 emoji。③ **棋类**：五子棋（15×15）与围棋（19×19）棋盘线从格子边框改为“每格中心十字”的背景 tile（`calc(100% / 格数)`），棋子圆心、星位点（五子棋 5 星位、围棋 9 星位）与点击热区全部对齐到线的交叉点；围棋棋子改 92% 格距等比缩放、黑白同径；国际象棋为格子棋盘（棋子在格心是正确设计）核查后未改。版本：`sw.js` `CACHE_NAME="maomao-v129"`（注册 `/sw.js?v=129`）、`main.js v34`（`index.html` 同步），SW 预缓存新增两套共 27 张原创 PNG；新增脚本 `scripts/generate_snake_assets.py`、`scripts/generate_fish_assets.py` 与说明 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。未改权限、Firestore 规则、后台、公告/留言、塔防与其它小游戏。
 - **2026-12-27（第二阶段 · 原创图标上线）**　按站长批准的第二稿，把第一阶段仓库外预览的 **107 枚「星屑软陶徽章」**正式落入 `assets/icons/`，并把生成脚本纳入 `scripts/generate_icons.py`。新增 `site-icons.css` / `site-icons.js`：静态 HTML 的站点自有图标直接换 `<img>`；42 个动态页面用 `data-auto-icons` 跟随 JS 状态更新；`weather.js` / `tokens.js` / `login.js` / `main.js` / `site-shell.js` 等用安全转义助手输出原创图；游戏/留言/注册等含图标原生 `alert` 改用亮暗自适应、焦点可返回的页面内 `alertdialog`。覆盖首页、游戏大厅与各游戏状态/统计、15 张硬件入口与两套硬件子页内部（含旧公开路径 `camera-test/`）、账号登录第二层、完整动态天气、奖牌皇冠、管理员固定入口/状态等；用户公告/留言/昵称/剪贴板、棋类规则符号、塔防内部玩法美术、官方外链徽章及已有内联 SVG 均保留不动。版本：`site-icons.css/js v1`、`site-shell.js v24`、`main.js v33`、`weather.js v6`（懒加载器 v8）、`tokens.js v4`、`login.js v28`、`07-td-update-button.js v2`、`08-turnstile-gate.js v7`；主站 `SW maomao-v128`（注册 `?v=128`，预缓存助手、样式和全部 107 PNG），`tts-web/sw.js VERSION tts-web-v36`；`scripts/build-blog.mjs` 模板与版本表同步重建。未改后端、Firestore 规则、权限、公告/留言内容、游戏玩法或塔防生成物。维护细节见 [`docs/原创图标说明.md`](./docs/原创图标说明.md)。
 - **2026-12-26（第六轮）**　在现有默认深色、导航精简与首页主次上补细节：① 音乐页五张专辑全部改为 dizzylab 官方外链徽章；官方专辑页嵌入代码里的无斜杠 `/embed.svg?id=…` 当天对五张都返回同一张《漫漫长夜》，改用同一官方域名带尾斜杠的 `/embed.svg/?id=…` 后分别返回各自 SVG（真实 Chrome 逐张核对标题：漫漫长夜、D.W.U、无处安放、Bon Bon Appétit!!、Mutown Grooove；徽章不显示作者，卡片作者另按官方页元数据核对）；只做外链加载，不复制官方 SVG/封面/音频，无 iframe/播放器；卡片改为明确列数 + `grid-auto-rows:1fr`，五张等宽等高、按钮沉底、失败保留 alt；底部改为一句游客说明并同步 `music/README.md`、`NOTICE.md`。② 首页副标题改「这几样」，小实验卡改名「硬件测试和 JS 小实验」；《共鸣之塔》开发者链接与检查更新收进默认折叠的「开发者入口」，默认只见试玩/下载 APK；昵称改「想上榜？先起个名」并说明不填也能玩；API Key 旁明确「只存在你自己的浏览器，不会上传给站长」；视频卡标「还在剪 · 暂未上线」，视频页改实话实说。③ 排行榜改「大家的成绩」，默认全部游戏总览（每个游戏前 3，仍可看单游戏前 20），紧凑标题/榜单间距；公开页只展示正数普通昵称成绩，不把站长早期试玩（毛毛 666/2 分）和 0 分记录当门面，未删除/修改任何云端数据。④ 天气继续 IP 定位优先，去掉缺城市时硬塞默认城市；常见英文城市名中文化、全部失败引导自己输入且不卡在等待文案；运行时间从第一个非零单位显示，不再出现「0 年」。版本：`site-pages.css v20`、`weather.js v5`、加载器 `04-lazy-load-weather-tokens.js v7`、`06-uptime-counter.js v3`、`main.js v32`（仅 SW 注册同步）、主站 `SW maomao-v127`；TTS `app.js v29`、`tts-worker.js v24`、`tts-web/sw.js VERSION tts-web-v35`；`scripts/build-blog.mjs` V 表同步 sitePages 20。真实浏览器验收：直连真实外网/公开只读成绩的巡检 56/56 通过（五张官方徽章真实加载、1440/390 亮暗及默认深色、首页/音乐/真实排行榜）；可控网络夹具回归 45/45 通过（天气成功/失败/缺城市回退、首页真实交互、徽章加载失败 alt 不破版、TTS 折叠与展开/状态翻译/模拟合成结果、排行榜多游戏/空榜/失败）；另核对 TTS 主按钮在亮暗两套均为品牌实底、次要下载按钮描边。业务权限、公告、留言蜜罐、站长后台、游戏玩法、Firestore 规则与后端均未改。
 - **2026-12-26（第五轮）**　访客文案去模板腔与主次梳理：首页首屏保留原句「把脑子里的点子，做成真能用的东西。」与「也拍照、听歌、折腾硬件。」；主按钮改为「先看代表作」，次要入口改为「玩小游戏」「读博客」。精选作品从 6 张同权重卡收成 4 个代表（共鸣之塔、Baigong 工具袋、太阳系 3D、网页 TTS）+ 一张更轻的「还在折腾」小实验链接卡；删掉首页重复的 Baigong 大卡、单独的音乐大节、重复的太阳系/音乐角落卡和联系卡里的重复外链，把摄影、视频、dizzylab 收藏合成后面的「随便逛逛」三张个人角落卡（保留 #music/#works 锚点、music.html 与 dizzylab 外链）；常用工具只留天气与 API 余额两个小部件。顶部导航只留首页/博客/游戏/作品，排行榜、硬件测试、网页 TTS、太阳系、摄影、视频、音乐、JS 渲染演示、工具站和 GitHub 收进桌面「更多」下拉与手机抽屉；移动端仍能找到全部页面。博客、游戏大厅/小游戏、硬件测试、网页 TTS、电池测试、音乐收藏同步改为更具体的日常说法，并弱化博客筛选工具条。新增 `site-pages.css v19`（More 下拉与首页精选/工具/个人角落布局）、`site-shell.js v23`、`blog.css v5`、`blog/dynamic.js v5`、`main.js v31`、`SW maomao-v126`（注册 `sw.js?v=126`）、`tts-web/sw.js VERSION tts-web-v34`；所有链接、锚点、DOM hook、业务逻辑、登录/权限/公告/留言蜜罐/游戏玩法均保持不变，Firestore 规则未改。
