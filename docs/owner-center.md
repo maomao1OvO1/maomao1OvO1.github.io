@@ -124,10 +124,10 @@
 - 隔离：不加载 site-config.js、login.js、owner/owner.js、owner-welcome.js、contact.js、site-shell.js、gate.js、firebase SDK、firebase-config.js 或任何真实后台脚本；`window.firebase`/`OwnerWelcome` 均不存在。不调用 Firebase Auth、不签发/保存 token、不写 localStorage/sessionStorage/cookie、不打印控制台、不触碰真实用户/文章/公告/留言。
 - 行为：加载时 `fetch(API_BASE + "/api/honeypot/visit", {body:"{}", credentials:"omit", keepalive:true})` 发轻量 beacon（失败静默，不影响假登录记录）；提交表单只把 `{username,password}` POST 到 `/api/honeypot/login`（无 Authorization、无 Cookie）。后端正常形状永远 401「账号或密码错误」；前端无论返回什么都只显示失败提示，不跳转真实后台、不进入成功状态；请求结束清空密码框。页面代码注释里有中文说明（源码中的 API 路径/注释不等同于可见文案）。
 
-### 2. 后端蜜罐接口与最小化记录（maomao-admin-api，构建 sec-20261226-3）
+### 2. 后端蜜罐接口与最小化记录（maomao-admin-api，构建 sec-20261226-4）
 - `POST /api/honeypot/visit`：公开 beacon，仅接受空对象 `{}`（白名单拒绝多余字段/查询参数）；按 IP 限频 30 次/分钟；写一条 `visit` 事件，返回 204 无内容。
 - `POST /api/honeypot/login`：公开假登录，仅接受 `{username,password}`，两者必须是字符串，账号 1–128、密码 1–256 个 UTF-16 码元；多余字段/非字符串/空值/超长返回 400「请求参数不正确」，但通过限频的这次请求仍只记一条最小 `login_attempt` 事件（恶意类型/超长也能被看板看到，不存任何内容）。正常形状在写入事件后固定/随机延迟 200–449ms，统一返回 `401 {"error":"账号或密码错误"}`；**从不返回成功、不发 token、不设 Set-Cookie、不写 Location、不查询真实 Firebase 用户**。按 IP 限频 10 次/分钟；请求体仍受全局 512KB 上限（超限 413，不写事件）。
-- 记录集合 `honeypot_events`，每条形如 `{ ts: serverTimestamp, type: "visit"|"login_attempt", source: "198.51.*.* · Chrome / Windows", path: "/old-admin/" }`。`source` 只由服务端从可信客户端 IP 与 UA 推：IPv4 仅前两段（末两段 *.*）；IPv6 仅 `IPv6#` + 12 位 SHA-256 短散列；UA 只归类浏览器（Edge/Opera/Firefox/Chrome/Safari/curl/脚本客户端/其他）与系统（Windows/Android/iOS/macOS/Linux/其他）大类。**不存 username、password、原文、完整请求体、完整 IP、完整 UA、Cookie、Authorization、令牌或其它业务数据**；后端不记录含凭据的日志（出错只记错误码）。
+- 记录集合 `honeypot_events`，每条形如 `{ ts: serverTimestamp, type: "visit"|"login_attempt", source: "198.51.100.42 · Chrome / Windows", path: "/old-admin/" }`。`source` 由服务端从可信客户端 IP 与 UA 推：**按站长要求完整保存来源 IP，不再掩码或哈希**——IPv4 为点分十进制原样（如 `198.51.100.42`），IPv6 为小写规范化后的完整地址；UA 仍只归类浏览器（Edge/Opera/Firefox/Chrome/Safari/curl/脚本客户端/其他）与系统（Windows/Android/iOS/macOS/Linux/其他）大类。**不存 username、password、原文、完整请求体、完整 UA、Cookie、Authorization、令牌或其它业务数据**；后端不记录含凭据的日志（出错只记错误码）。
 - 自动清理：每次成功写入后删除最多 50 条超过 30 天的旧记录，并把集合总量压回最多 200 条（按 ts 新→旧保留）；统计接口只读最多 200 条、最近最多返回 50 条。高并发可能短暂略超，但每次写入都会继续清理。无公开删除接口，只有 Admin SDK 可管理。
 - `GET /api/honeypot/stats`：只允许站长。`requireOwner` 独立验 Firebase ID Token：无令牌/假令牌 401，普通用户/未验证站长/错邮箱 403，且拒绝统计前不会查询 honeypot_events；多余额外查询参数 400。站长返回 `{ok:true,total,today,recent:[{time,type,source,path}]}`，total 为当前保留记录数，today 为按北京时间（UTC+8）今日零点起算数量，recent 新→旧最多 50 条；仅白名单字段，不把 Firestore 文档其它字段/ID 原样透出。按 IP 限频 60 次/分钟。`honeypot_events` 不增加任何客户端规则，沿用 firestore.rules 兜底默认拒绝。
 
@@ -138,8 +138,10 @@
 - 样式：复用 site-system.css / site-pages.css 的亮暗 --mm-* token，新增 `owner/honeypot.css?v=1`；桌面 1440 居中宽版、手机 390 单列；不引入外部依赖。默认深色与全站一致，主题切换/刷新保持。
 
 ### 4. 验证与版本（2026-12-26 第四轮）
-- 后端隔离安全/回归测试（真实 Express + 假 firebase-admin/假 TTS/内存 Firestore）：112/112。新增覆盖：visit/login 存储字段白名单与来源掩码、假登录统一延迟 401 无 token/Cookie、特殊字符/中文/emoji/边界长度安全、10 类恶意类型/超长/空值/多余字段400、原型污染/畸形JSON/超512KB、IP 限频 visit30/login10、stats 游客401/假token401/普通403/未验证403/多余参数400/站长200白名单、今日数按北京时间与旧记录不计今日、超30天清理+200条上限、日志/存储无账号密码哨兵、不调用真实验签/留言集合。
+- 后端隔离安全/回归测试（真实 Express + 假 firebase-admin/假 TTS/内存 Firestore）：113/113。新增覆盖：visit/login 存储字段白名单与完整 IPv4/IPv6 来源（IPv6 小写规范化完整显示）、假登录统一延迟 401 无 token/Cookie、特殊字符/中文/emoji/边界长度安全、10 类恶意类型/超长/空值/多余字段400、原型污染/畸形JSON/超512KB、IP 限频 visit30/login10、stats 游客401/假token401/普通403/未验证403/多余参数400/站长200白名单、今日数按北京时间与旧记录不计今日、超30天清理+200条上限、日志/存储无账号密码哨兵、不调用真实验签/留言集合。
 - 真实 Chrome 端到端（本地真实前端 + 本地真实 Express + 假云服务，全部仓库外夹具）：32/32。覆盖站长空状态→游客桌面打开诱饵页 beacon 记录 visit→提交明显假账号密码收到统一401且页面仅显示失败→站长点击刷新看到2条且类型/来源/时间/路径正确→模拟500显示友好中文并保留旧数据→手机390亮色普通登录身份打开/提交诱饵仍不加载Firebase→站长刷新4条→游客/普通用户直达看板只见拦截卡且零统计请求→站长看板 1440暗/1440亮/390暗/390亮表格/堆叠卡/主题/零溢出→站长中心真实/普通/游客三身份入口显隐与工作台正常→清理后看板恢复空状态。诱饵页桌面/手机均截图检查外观，无“蜜罐/诱饵”可见字样。
-- 既有功能回归：留言表单 company_url 端到端蜜罐 53/53 仍通过；后端原 90 项均在112项中通过；真实站长中心工作台显示/游客登录卡/普通用户只读提示正常（身份用本地 mock SDK 模拟）；未改动 contact.js/index.html 表单/owner.js/login.js/Firestore 规则。
-- 版本：`main.js v29`（SW 注册地址随缓存同步）、`SW maomao-v124`（注册 `sw.js?v=124`，CORE `/main.js?v=29`）；新增 `old-admin/style.css?v=1`、`old-admin/app.js?v=1`、`owner/honeypot.css?v=1`、`owner/honeypot.js?v=1`；`owner/index.html` 仅添加站长工具卡片；`contact.js v6` 未改。主站其它旧版本未回退。
+- 既有功能回归：留言表单 company_url 端到端蜜罐 53/53 仍通过；后端原 90 项均在113项中通过；真实站长中心工作台显示/游客登录卡/普通用户只读提示正常（身份用本地 mock SDK 模拟）；未改动 contact.js/index.html 表单/owner.js/login.js/Firestore 规则。
+- 版本：`main.js v30`（SW 注册地址随缓存同步）、`SW maomao-v125`（注册 `sw.js?v=125`，CORE `/main.js?v=30`）；新增 `old-admin/style.css?v=1`、`old-admin/app.js?v=1`、`owner/honeypot.css?v=1`、`owner/honeypot.js?v=1`；`owner/index.html` 仅添加站长工具卡片；`contact.js v6` 未改。主站其它旧版本未回退。
 - 边界：无真实普通账号/站长 OAuth 凭据，因此所有数据写入/读取/清理/捕获看板完整链路均在本地真实产品代码 + mock 身份 + 假 Firestore 验证；线上仅做真实页面/资源/权限拒绝类只读复验，不向生产 honeypot_events 写入无法清理的测试命中。站长上线后可亲自打开 `/old-admin/` 提交任意明显假账号密码，再进看板刷新即可看到真实记录（生产记录会按 30 天/200 条自动清理，也可在 Firebase 控制台用 Admin 权限手动清除测试数据）。
+
+- 2026-12-26 第四轮修订：按站长明确要求，假后台蜜罐的 `source` 改为保存并展示完整 IP（IPv4 原样、IPv6 规范化），不再掩码或短散列；看板文案同步更新，后端构建 `sec-20261226-4`、`main.js v30`、`SW maomao-v125`。此前旧版本已写入的掩码/散列记录不可逆、无法还原成完整 IP；新版本起新写入的记录才完整显示。账号、密码原文、请求正文、完整 UA/令牌仍不保存。
