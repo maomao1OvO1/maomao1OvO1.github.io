@@ -30,7 +30,7 @@
  * 作者：毛毛· 2026-10-07 · v1
  *
  * 【新手补充：现行实现、锁/解锁全表与安全边界（只读注释，不改下面的流程）】
- *   - 被谁加载：index.html 底部 `<script src="/js/home/08-turnstile-gate.js?v=6" defer></script>`（上面用法里的 ?v=1 是旧示例，
+ *   - 被谁加载：index.html 底部 `<script src="/js/home/08-turnstile-gate.js?v=7" defer></script>`（上面用法里的 ?v=1 是旧示例，
  *     当前引用页为 v6）；其他登录页目前没有接这个文件。它在 DOM 就绪后 boot，依赖 index.html 的 #gateStep2
  *     （登录方式页，默认 display:none；外层 #loginGate 可选，用来观察整扇门的显隐）和其中三个 .lg-btn（Google、GitHub、邮箱登录）；自身创建
  *     #mm-turnstile-style、#mm-turnstile-box、#mm-turnstile-widget，并读取全局 window.turnstile（Cloudflare 官方脚本加载后提供）。
@@ -110,10 +110,11 @@
 
     var box = document.createElement('div');
     box.id = BOX_ID;
-    // innerHTML 只拼本文件写死的静态提示文案与空宿主 div，不含接口、用户名或 token，故不会引入注入；
+    // innerHTML 只拼本文件写死的静态提示文案、受信任的原创机器人 PNG 与空宿主 div，不含接口、用户名或 token；
     // #mm-turnstile-widget 是稍后 window.turnstile.render(host, …) 的目标，Cloudflare 会把验证组件画到这个 div 内。
+    // 第二阶段：🤖 改为 icon-ui-robot 徽章；句尾只作指向下方控件的 👇 装饰直接去掉，不改变提示文字含义与布局顺序。
     box.innerHTML =
-      '<p class="mm-ts-tip">🤖 先证明一下你是真人，再登录 👇</p>' +
+      '<p class="mm-ts-tip">' + MMIcon.img('icon-ui-robot') + ' 先证明一下你是真人，再登录</p>' +
       '<div id="mm-turnstile-widget"></div>';
 
     var h3 = step2.querySelector('h3');
@@ -174,7 +175,8 @@
         // 找到提示行后把文案改为更明确的操作指导，并标红（#d9534f）让用户知道为什么点了没反应；找不到提示行时仍已拦下点击。
         var tip = document.querySelector('#' + BOX_ID + ' .mm-ts-tip');
         if (tip) {
-          tip.textContent = '👉 请先完成上面的验证（点一下方框）';
+          // 第二阶段：句首只作指向装饰的 👉 去掉，保留明确的操作指导文字；不需要为纯装饰再生成新图。
+          tip.textContent = '请先完成上面的验证（点一下方框）';
           tip.style.color = '#d9534f';
         }
       }

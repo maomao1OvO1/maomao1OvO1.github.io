@@ -4,7 +4,7 @@
    用途：塔防更新日志按钮交互
    注意：页面里用 <script src> 同步引入（无 defer），保证与拆分前完全相同的执行时机
    【新手补充】
-   - 被谁加载：index.html 底部同步引入（当前 ?v=1）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
+   - 被谁加载：index.html 底部同步引入（当前 ?v=2）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
    - 依赖：DOM 元素、浏览器 fetch/confirm/alert、相对路径 games/td/version.json 发布的版本清单（含 version、versionCode、
      可选的 date、size、note、url）。无外网 API、无 storage、无账号权限；数据是静态 JSON，不是用户可编辑输入。
    - 主要流程：点按钮 → 临时显示“正在检查…” → 请求带时间戳且禁用缓存的版本清单 → 成功恢复按钮文字并弹出 confirm
@@ -22,7 +22,9 @@
   // click 事件回调（无显式参数、无返回值；事件对象不使用）：副作用是改按钮文案、发请求，并可能打开 confirm/alert 或跳转。
   // 点击后先显示“正在检查…”给反馈；此时并没有禁用按钮，用户连点仍可再进一次回调，每次都是独立请求链，属原样保留的行为。
   b.addEventListener('click', function(){
-    b.textContent = '🔍 正在检查…';
+    // 第二阶段：搜索/加载标识复用已批准的 icon-ui-search（原 🔎 与按钮里的写法 🔍 是同概念），
+    // 用 MMIcon.set 输出 PNG + 纯文字，检查期间按钮仍保持原来的可读文案与点击区域。
+    MMIcon.set(b, '🔍 正在检查…');
     // 请求塔防更新清单：?t=当前毫秒时间戳让 URL 每次不同，cache:'no-store' 告诉浏览器不要读/写 HTTP 缓存，
     // 两层一起避免拿到旧版本清单。相对路径与页面同源，具体前缀按当前页面位置解析。
     fetch('games/td/version.json?t=' + Date.now(), { cache: 'no-store' })
@@ -32,7 +34,7 @@
       // 用 confirm 让用户明确决定是否现在下载：取消什么都不做；确定才让 location.href 导航到 j.url（由静态清单配置），
       // 未配置 url 时退回同目录默认 APK。j 里字段来自本站清单而非用户输入，但仍需保证发布清单可信，别把 url 指向恶意文件。
       .then(function(j){
-        b.textContent = '🔄 检查更新（看是否已是最新版）';
+        MMIcon.set(b, '🔄 检查更新（看是否已是最新版）');
         var msg = '最新版本：v' + j.version + '（' + j.versionCode + '）'
                 + (j.date ? '\n发布时间：' + j.date : '')
                 + (j.size ? '\n安装包大小：' + j.size : '')
@@ -44,7 +46,7 @@
       })
       // 失败回调参数 e：Error/其他异常。恢复原按钮文案并用 alert 给出 e.message（没有就用通用网络文案），无自动重试；不跳转。
       .catch(function(e){
-        b.textContent = '🔄 检查更新（看是否已是最新版）';
+        MMIcon.set(b, '🔄 检查更新（看是否已是最新版）');
         alert('检查更新失败：' + (e && e.message ? e.message : '网络不可用'));
       });
   });

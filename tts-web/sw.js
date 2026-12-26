@@ -11,7 +11,7 @@
  *   ③ fetch：模型请求走「缓存优先→网络→写模型缓存」；页面导航走「网络优先→断网回退缓存」；
  *      其余同源 GET 静态资源走「缓存优先 + 后台刷新」。
  * 【修改注意点】
- *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v35），
+ *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v36），
  *     并更新 index.html 里引用脚本的 ?v=（app.js?v=29、tts-worker.js?v=24、php2lex.js?v=22 等）以及 app.js 里 Worker 的 ?v=，
  *     否则老访客的浏览器会继续用旧缓存，出现「改了没生效」。
  *   - MODELS_CACHE 故意和 VERSION 分开管理：只有模型内容/存放布局变化时才递增它（当前 tts-web-models-v7），
@@ -19,7 +19,7 @@
  *   - CORE 里的每一项都必须真实存在且可访问：addAll 是原子操作，只要有一项失败，本次安装就整体失败、新 SW 不生效。
  *   - 不要随手改动匹配规则或缓存键，否则旧缓存可能匹配不到、白占存储空间。
  */
-const VERSION = 'tts-web-v35';   // 2026-12-26 第六轮：TTS 首屏常用/更多设置分层、状态与报错改人话，app.js/worker/页面壳缓存作废
+const VERSION = 'tts-web-v36';   // 2026-12-27 第二阶段：页面壳引入全站原创图标显示层/助手，旧页面壳与共享资源缓存作废
 const MODELS_CACHE = 'tts-web-models-v7';
 /* 预缓存清单 CORE：SW 安装时一次性取回的页面运行骨架。
  * './'、'./index.html' 是页面壳；'./app.js' 是主线程 UI；'./tts-worker.js' 是合成 Worker；
@@ -34,7 +34,10 @@ const CORE = [
   './sherpa-onnx-wasm-main-tts.js',
   './sherpa-onnx-wasm-main-tts.wasm',
   './sherpa-onnx-wasm-main-tts.data',
-  './sherpa-onnx-tts.js'
+  './sherpa-onnx-tts.js',
+  // 第二阶段：TTS 动态状态里的机器人/播放/警告图标来自站点根目录的原创徽章助手，离线也可用。
+  '/site-icons.css?v=1',
+  '/site-icons.js?v=1'
 ];
 
 /* install 事件：预缓存 CORE 里的全部资源。

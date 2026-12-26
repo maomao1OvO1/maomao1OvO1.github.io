@@ -118,6 +118,10 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 </style>
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
 <link rel="stylesheet" href="/site-system.css?v=23">
+
+<!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
+<link rel="stylesheet" href="/site-icons.css?v=1">
+<script src="/site-icons.js?v=1" data-auto-icons></script>
 </head>
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -133,9 +137,10 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
      #bOrbit 切换轨道线显隐，#bLabel 切换名称显隐，#bFollow 跟拍中显示（点它退出），#bReset 复位视角/缩放/平移、退出跟拍并关卡片。
      署名链接用 target=_blank 与 rel=noopener 新开窗口，不向新页面交出控制权。 -->
 <div id="top">
-  <div class="pill title">☀️ 太阳系</div>
+  <div class="pill title"><img class="mm-emoji-icon" src="/assets/icons/icon-theme-sun.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 太阳系</div>
   <div class="pill credit">贴图 © <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
-  <div class="btn" id="bPause">⏸</div>
+  <!-- 第二阶段：暂停键换成原创软陶徽章后，装饰 img 的 alt 为空；这个只有图标的控件用 aria-label/title 保留可读名称，并补键盘 Enter/空格操作。 -->
+  <div class="btn" id="bPause" role="button" tabindex="0" aria-label="暂停模拟时间" title="暂停模拟时间"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-pause.png" alt="" aria-hidden="true" draggable="false" decoding="async"></div>
   <div class="btn" id="bSpeed">×1 天/秒</div>
   <div class="spacer"></div>
   <div class="btn on" id="bOrbit">轨道</div>
@@ -1158,6 +1163,14 @@ var SPEEDS = [1, 5, 20, 100, 500];
 document.getElementById('bPause').addEventListener('click', function () {
   S.paused = !S.paused; this.textContent = S.paused ? '▶' : '⏸';
   this.classList.toggle('on', S.paused);
+  // 第二阶段：图标是装饰层，状态切换时同步更新可读名称（显示▶表示可继续，显示⏸表示可暂停）。
+  var pauseName = S.paused ? '继续模拟时间' : '暂停模拟时间';
+  this.setAttribute('aria-label', pauseName);
+  this.title = pauseName;
+});
+// 把它当真正的按钮用：键盘 Enter/空格触发与鼠标点击相同的暂停/继续逻辑（原有 div 只绑定 click）。
+document.getElementById('bPause').addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.click(); }
 });
 /* 切时间倍率：indexOf 找当前档位，取下一档并用取模循环回开头；按钮文字显示「×N 天/秒」。
  * 若 S.speed 被改成不在 SPEEDS 里的值，indexOf 返回 -1，下一档会是 SPEEDS[0]。 */
@@ -1204,5 +1217,6 @@ window.addEventListener('orientationchange', function () { setTimeout(resize, 26
 resize();
 requestAnimationFrame(loop);
 </script>
+
 </body>
 </html>

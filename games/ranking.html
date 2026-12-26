@@ -33,6 +33,10 @@
 <style>
   .mm-rank-stage { display: grid; gap: 14px; min-width: 0; }
 </style>
+
+<!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
+<link rel="stylesheet" href="/site-icons.css?v=1">
+<script src="/site-icons.js?v=1"></script>
 </head>
 
 <body class="mm-page mm-rank-page">
@@ -72,7 +76,7 @@
       </div>
       <!-- 这里初始用内联 style display:none 藏起管理按钮，避免普通访客先看到再闪烁消失；
            仅改按钮显示，不代表授权，真正的后台访问由站长身份与规则/API 校验。属性内不便插注释。 -->
-      <button id="adminBtn" class="mm-btn mm-btn--soft mm-btn--sm mm-admin-fab" style="display:none" onclick="location.href='admin.html'">⚙️ 管理</button>
+      <button id="adminBtn" class="mm-btn mm-btn--soft mm-btn--sm mm-admin-fab" style="display:none" onclick="location.href='admin.html'"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-settings.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 管理</button>
       <!-- 说明：榜单数据来自 Firestore；站长登录后可能显示「管理」入口 -->
     </div>
   </section>
@@ -400,12 +404,13 @@ function loadRank(seq) {
                 if (rows.length) {
                     // 总览只展示每个游戏前 3 名；更多玩家请用上方下拉框选该游戏查看前 20。
                     inner = rows.slice(0, 3).map(function (p, i) {
-                        const medal = ["🥇", "🥈", "🥉"][i] || "🏅";
+                        // 第二阶段：总览前三名/普通奖牌改为原创软陶徽章；只处理固定奖牌位，玩家昵称原样转义显示。
+                        const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
                         // VIP 仍沿用全站呼吸灯名单做体验高亮；OWNER 自己的记录已不参与公开榜。
                         const isVip = VIP.has(p.name);
                         return '<div class="rank-mini' + (isVip ? " is-vip" : "") + '">' +
-                            '<span class="rank-mini-medal" aria-hidden="true">' + medal + '</span>' +
-                            '<span class="name">' + (isVip ? "👑 " : "") + escHtml(p.name) + '</span>' +
+                            '<span class="rank-mini-medal" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
+                            '<span class="name">' + (isVip ? MMIcon.img("icon-rank-crown", "mm-rank-crown") : "") + escHtml(p.name) + '</span>' +
                             '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(meta.unit || "") + '</span>' +
                             '</div>';
                     }).join("");
@@ -444,12 +449,13 @@ function loadRank(seq) {
         // 防止恶意昵称里的标签被 innerHTML 当作 HTML/脚本执行（存储型 XSS）。
         // score 已由 Number() 转成数值，只插数值与常量单位，不会把任意 HTML 拼进去。
         top.forEach((p, i) => {
-            const medal = ["🥇", "🥈", "🥉"][i] || "🏅";
+            // 第二阶段：单游戏前20名同样用原创奖牌/皇冠；昵称/分数仍走 escHtml、不交给图标助手处理。
+            const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
             const isOwner = VIP.has(p.name);
             html +=
                 '<div class="rank-card' + (isOwner ? " owner" : "") + '">' +
-                '<span class="rank">' + medal + '</span>' +
-                '<span class="name">' + (isOwner ? "👑 " : "") + escHtml(p.name) + '</span>' +
+                '<span class="rank" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
+                '<span class="name">' + (isOwner ? MMIcon.img("icon-rank-crown", "mm-rank-crown") : "") + escHtml(p.name) + '</span>' +
                 '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(GAMES[game].unit || "") + '</span>' +
                 '</div>';
         });
@@ -474,6 +480,7 @@ function loadRank(seq) {
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
-<script src="/site-shell.js?v=23" defer></script>
+<script src="/site-shell.js?v=24" defer></script>
+
 </body>
 </html>

@@ -30,7 +30,7 @@
 //   - 隐私：选城市时会把城市名/经纬度保存到当前浏览器 localStorage（换设备不会同步）；IP 定位会直接请求第三方
 //     公开接口，对方能看到访客的公网 IP。这里没有本站中转，也不保存完整 IP。
 //   - 注意：文件是普通脚本而非模块，let 声明与函数处在全局作用域；不要在没有对应 DOM 的页面重复加载。
-//     修改后同步引用页的 `?v=`（04 延迟加载器当前写 weather.js?v=5）与站点缓存版本。
+//     修改后同步引用页的 `?v=`（04 延迟加载器当前写 weather.js?v=6）与站点缓存版本。
 // ============================================================================
 
 // ===== 读取保存城市 =====
@@ -76,7 +76,9 @@ function readIpLocation(d){
 // IP 定位彻底失败时的统一兜底：不显示 Tokyo/北京 等假定城市，明确告诉访客可以自己输入。
 // 初始化自动定位和手动点「用当前网络定位」失败都会调用它，因此标题不会卡在「正在获取位置…」。
 function showCityPrompt(){
-    document.getElementById("weather-location").textContent = "📍 没认出你的城市";
+    // 第二阶段：地点/温度/湿度/天气状况的 emoji 前缀统一由 MMIcon.set 输出为原创软陶徽章；
+    // 内部先转义普通文字，所以城市名、接口数字仍按纯文本显示，防注入边界与原 textContent 相同。
+    MMIcon.set(document.getElementById("weather-location"), "📍 没认出你的城市");
     document.getElementById("weather-info").textContent = "直接输入城市名，就能查到那儿现在的天气。";
 }
      // 读取上次保存的经度
@@ -92,13 +94,13 @@ function showCityPrompt(){
 // 返回值：undefined（不返回 fetch 的 Promise），下方链式回调才负责渲染。
 // 副作用：先把地点标题改成 "📍 city"；向 Open-Meteo 发一次跨域 GET；把天气/错误文字写入 #weather-info，
 //         并用 console.log 打印返回数据/错误。函数内部用 .catch 收敛整条 Promise 链的失败，不向上抛出。
-// 注意：经纬度是定位接口/地理编码返回后直接拼进 URL 的，没有在这里再做范围校验；显示值使用 textContent。
+// 注意：经纬度是定位接口/地理编码返回后直接拼进 URL 的，没有在这里再做范围校验；显示值使用 MMIcon.set（转义后输出图标+文字）。
 // ============================================================================
 function getWeather(city, lat, lon){
 
     // 把传入的城市名显示在页面标题处（📍 前缀是定位图标）
     // 显示层使用中文城市名（例如 Tokyo → 东京），经纬度仍来自调用方传入的定位/手动选择结果。
-    document.getElementById("weather-location").textContent = "📍 " + localizeCityName(city);
+    MMIcon.set(document.getElementById("weather-location"), "📍 " + localizeCityName(city));
 
      // -------------------- 第一步：发天气请求 --------------------
      // Open-Meteo 免费天气预报接口，不需要密钥。
@@ -224,9 +226,10 @@ function getWeather(city, lat, lon){
 
 
 
-        // 渲染只用已取出的数值 + 固定中文文案；用 textContent 当纯文字显示，温度/湿度是接口原始数值（不做四舍五入）。
-        document.getElementById("weather-info").textContent =
-            weatherText + " · 🌡 温度: " + temp + "℃ · 💧 湿度: " + humidity + "%";
+        // 渲染只用已取出的数值 + 固定中文文案；温度/湿度仍是接口原始数值（不做四舍五入）。
+        // MMIcon.set 会转义所有文字，只把固定天气/温度/湿度符号换成原创图，接口数字、城市名不会当 HTML 解析。
+        MMIcon.set(document.getElementById("weather-info"),
+            weatherText + " · 🌡 温度: " + temp + "℃ · 💧 湿度: " + humidity + "%");
     })
 
 
@@ -408,7 +411,7 @@ if(changeCityBtn){
 
             // 先用接口返回的规范地名更新标题；随后把名称/坐标保存，下次刷新就能直接按保存坐标查天气（不必再次地理编码）。
             // localStorage 只能存字符串，数字坐标写入时会自动转成字符串，读取时再原样拼进请求 URL。
-            document.getElementById("weather-location").textContent = "📍 " + place.name;
+            MMIcon.set(document.getElementById("weather-location"), "📍 " + place.name);
 
 // 保存用户选择的城市
 
@@ -494,7 +497,7 @@ if(ipWeatherBtn){
     ipWeatherBtn.onclick = function(){
 
         // 立即给用户正在定位的反馈；后面 ipLocate 全部失败时由 showCityPrompt 同时恢复标题和说明，不再卡在等待文案。
-        document.getElementById("weather-location").textContent = "📍 正在按网络找你的城市…";
+        MMIcon.set(document.getElementById("weather-location"), "📍 正在按网络找你的城市…");
         document.getElementById("weather-info").textContent = "正在准备天气…";
 
 

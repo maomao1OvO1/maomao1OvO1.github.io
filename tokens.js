@@ -165,7 +165,8 @@ function checkBalance() {
     }
 
     resultBox.className = "tokens-result";
-    resultBox.innerHTML = "⏳ 正在查询...";
+    // 第二阶段：加载/成功/失败前缀都换成原创软陶徽章；MMIcon.set 只加白名单图标并转义其它文字，接口结果仍是纯文本。
+    MMIcon.set(resultBox, "⏳ 正在查询...");
 
     // 直连官方余额接口：fetch 不传 method 默认 GET；Authorization 存放该访客的 Key，Accept 要求 JSON。
     // 浏览器跨域能否成功取决于厂商 CORS（跨域资源共享）策略；本页既不经本站代理，也没有其他中转。不要把 Key 拼进 URL，
@@ -191,14 +192,14 @@ function checkBalance() {
 
     .then(data => {
         const balance = getByPath(data, cfg.path);
-        // 2026-12-23：接口返回文本不再拼进 innerHTML，全部用 textContent
+        // 2026-12-23：接口返回文本不再直接拼进 innerHTML；第二阶段改用 MMIcon.set 生成图标 + 已转义文字，防 XSS 的边界不变。
         // 原因：接口内容可能含 HTML/脚本字符，直接拼 innerHTML 会被浏览器当标记解析，形成 XSS（跨站脚本）风险。
         // 下面先建 span/b/small 节点再赋 textContent：只把余额当成纯文字，哪怕含 `<img ...>` 也只显示不执行。
         // 注意 class 先标为 tokens-ok，但取不到余额字段时也只是显示提示文字，不代表一定有余额（现状保留）。
         resultBox.className = "tokens-result tokens-ok";
         resultBox.textContent = "";
         const line = document.createElement("span");
-        line.textContent = "✅ " + provider + " 余额：";
+        MMIcon.set(line, "✅ " + provider + " 余额：");
         const b = document.createElement("b");
         b.textContent = (balance === null || balance === undefined ? "未找到余额字段" : balance) + (cfg.unit ? " " + cfg.unit : "");
         line.appendChild(b);
@@ -215,7 +216,8 @@ function checkBalance() {
         // error 可能是网络/CORS 失败、上面主动抛的提示、或 JSON 解析失败；优先展示其 message，没有就给通用文案。
         // 用 textContent 同样避免把异常内容当 HTML；清理错误不会清掉本地保存的 Key，方便用户修正后重试。
         resultBox.className = "tokens-result tokens-error";
-        resultBox.textContent = "❌ " + (error && error.message ? error.message : "查询失败");
+        // 错误消息可能来自网络/接口，由 MMIcon.set 先做 HTML 转义；只有固定的 ❌ 会变成原创错误徽章。
+        MMIcon.set(resultBox, "❌ " + (error && error.message ? error.message : "查询失败"));
     });
 
 }

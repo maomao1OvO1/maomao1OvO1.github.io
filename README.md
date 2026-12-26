@@ -75,6 +75,8 @@
 
 **🌙 共享设计系统**　`site-system.css` 提供亮/暗两套设计 token（不再是整页纯黑/纯白或旧的 `#121212 / #1e1e1e / #333` 固定配色）；`site-pages.css`、`site-shell.js` 统一页面布局与导航/页脚/公告栏，页面内组件跟随主题 token。
 
+**🎨 全站原创图标「星屑软陶徽章」**　2026-12-27 第二阶段落地：全站功能性界面 emoji 改为站点自己用 Python 画的 **107 枚原创 96×96 RGBA PNG**，存放在 `assets/icons/`，同源离线可用、不依赖设备 emoji 字体/外链图标库/字体图标。`site-icons.css` 负责陶牌尺寸、旧浅底容器、按钮/奖牌与提示框亮暗；`site-icons.js` 提供 `MMIcon.img/html/set`、安全的动态文本 `data-auto-icons` 增强及含图标原生 `alert` 的 `alertdialog` 替代层。覆盖首页/导航/八款游戏与大厅、15 张硬件入口及两套硬件子页内部状态、账号登录、动态天气整组、排行榜奖牌皇冠、游戏 AI/胜负/俏皮提示等。**保留**：Dizzylab 官方徽章、站标与已有内联 SVG、棋类棋子/方向/评分等规则符号、塔防内部上百个玩法美术、公告/语录/昵称/留言/剪贴板等用户内容与普通排版符号。生成脚本已纳入 `scripts/generate_icons.py`；维护方法、安全边界与逐项范围见 [`docs/原创图标说明.md`](./docs/原创图标说明.md)。
+
 **🧪 JS 渲染演示页**　`render.html`，单文件、零依赖、零请求：HTML 里只留一个空的 `<div id="app"></div>`，标题 / 卡片 / 标签 / 页脚全部由 JS 现场创建（数据驱动 + 打字机 + 卡片 3D 倾斜）。
 
 ---
@@ -146,18 +148,21 @@
 ├── music/ · photoz/        # music/ 仅保留说明（不托管音频；见 music/README.md）/ 站长个人摄影
 ├── js/home/                # 首页分段脚本（访客计数、天气/余额懒加载、时钟、运行时间、Turnstile 门等）
 ├── js/owner-welcome.js · owner-welcome.css   # 站长登录欢迎动画
-├── docs/                   # 站长中心、Firestore 规则、随机语录核对表、代码注释说明
+├── docs/                   # 站长中心、Firestore 规则、随机语录核对表、原创图标说明、代码注释说明
 ├── scripts/build-blog.mjs  # Markdown 静态博客生成器
+├── scripts/generate_icons.py   # 107 枚「星屑软陶徽章」原创几何绘制脚本（Pillow，可单枚重画）
 ├── main.js · login.js · weather.js · contact.js · tokens.js
 ├── site-config.js          # 全站 SITE_MODE / 站长 UID / 静态公告配置
 ├── site-system.css · site-pages.css · site-shell.js   # 设计 token / 页面布局 / 共享导航·页脚·公告栏
+├── site-icons.css · site-icons.js   # 第二阶段：原创图标显示/无障碍尺寸 + MMIcon 动态换图/提示层
+├── assets/icons/           # 107 枚 96×96 RGBA 原创软陶徽章 PNG（约 837 KB，Service Worker 离线预缓存）
 ├── sw.js                   # 主站 Service Worker（预缓存 + CACHE_NAME）
 ├── firestore.rules         # Firestore 安全规则
 ├── gate.js · anti-bot.js · device-check.js   # 门禁合集（生成物）/ 反爬 v6 / 设备门禁 v19（已关闸）
 ├── construction.html · ab-blocked.html · device-blocked.html · why-blocked*.html
 ├── firebase-config.js · tokens-server.js · manifest.json · sitemap.xml · robots.txt
 ├── 404.html · error.html · render.html · music.html · photo.html · video.html · games.html
-├── app/version.json · assets/ · icon.png
+├── app/version.json · assets/readme-tagline.svg · assets/speedtest.bin · icon.png
 └── CNAME · LICENSE · NOTICE.md · README.md
 ```
 
@@ -219,7 +224,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 ## 🌐 部署与版本约定
 
 - 推送 `main` → GitHub Pages 自动构建；自定义域是 `maomaowang.top`（Cloudflare 前置）。改 CNAME / Pages / 域名设置会影响线上，本仓库默认不动它们。
-- 改 CSS / JS 后按仓库惯例同步 bump 页面引用 `?v=`（例如 `site-system.css?v=N`、`site-pages.css?v=N`、`site-shell.js?v=N`、`main.js?v=N`、`login.js?v=N`），并 bump `sw.js` 的 `CACHE_NAME`；否则 Service Worker/Cloudflare 可能继续发旧文件。
+- 改 CSS / JS 后按仓库惯例同步 bump 页面引用 `?v=`（例如 `site-system.css?v=N`、`site-pages.css?v=N`、`site-shell.js?v=N`、`main.js?v=N`、`login.js?v=N`、`site-icons.css/js?v=N`），并 bump `sw.js` 的 `CACHE_NAME`；否则 Service Worker/Cloudflare 可能继续发旧文件。改 `assets/icons/` 内已发布图片也需 bump 引用它的助手/CSS 版本并让 SW 换缓存。
 - 博客相关：静态文章更新后运行 `scripts/build-blog.mjs`；不要把 `--drafts` 产物提交；动态博客文章不走静态构建。
 - 站点结构/门禁：改 `site-config.js` 的 `SITE_MODE` 会全局生效；`gate.js` 是 `device-check.js + anti-bot.js` 的生成物，改源文件后按头部说明合并，不直接手改生成物。
 - 规则与后台：改 `firestore.rules` 或 `maomao-admin-api` 前先在测试环境/控制台确认，发布后回读并做未登录/普通用户/站长三类验证；规则发布记录和备份说明写在 `docs/firestore-rules.md`。
@@ -228,6 +233,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 ## 🔄 最近更新
 
+- **2026-12-27（第二阶段 · 原创图标上线）**　按站长批准的第二稿，把第一阶段仓库外预览的 **107 枚「星屑软陶徽章」**正式落入 `assets/icons/`，并把生成脚本纳入 `scripts/generate_icons.py`。新增 `site-icons.css` / `site-icons.js`：静态 HTML 的站点自有图标直接换 `<img>`；42 个动态页面用 `data-auto-icons` 跟随 JS 状态更新；`weather.js` / `tokens.js` / `login.js` / `main.js` / `site-shell.js` 等用安全转义助手输出原创图；游戏/留言/注册等含图标原生 `alert` 改用亮暗自适应、焦点可返回的页面内 `alertdialog`。覆盖首页、游戏大厅与各游戏状态/统计、15 张硬件入口与两套硬件子页内部（含旧公开路径 `camera-test/`）、账号登录第二层、完整动态天气、奖牌皇冠、管理员固定入口/状态等；用户公告/留言/昵称/剪贴板、棋类规则符号、塔防内部玩法美术、官方外链徽章及已有内联 SVG 均保留不动。版本：`site-icons.css/js v1`、`site-shell.js v24`、`main.js v33`、`weather.js v6`（懒加载器 v8）、`tokens.js v4`、`login.js v28`、`07-td-update-button.js v2`、`08-turnstile-gate.js v7`；主站 `SW maomao-v128`（注册 `?v=128`，预缓存助手、样式和全部 107 PNG），`tts-web/sw.js VERSION tts-web-v36`；`scripts/build-blog.mjs` 模板与版本表同步重建。未改后端、Firestore 规则、权限、公告/留言内容、游戏玩法或塔防生成物。维护细节见 [`docs/原创图标说明.md`](./docs/原创图标说明.md)。
 - **2026-12-26（第六轮）**　在现有默认深色、导航精简与首页主次上补细节：① 音乐页五张专辑全部改为 dizzylab 官方外链徽章；官方专辑页嵌入代码里的无斜杠 `/embed.svg?id=…` 当天对五张都返回同一张《漫漫长夜》，改用同一官方域名带尾斜杠的 `/embed.svg/?id=…` 后分别返回各自 SVG（真实 Chrome 逐张核对标题：漫漫长夜、D.W.U、无处安放、Bon Bon Appétit!!、Mutown Grooove；徽章不显示作者，卡片作者另按官方页元数据核对）；只做外链加载，不复制官方 SVG/封面/音频，无 iframe/播放器；卡片改为明确列数 + `grid-auto-rows:1fr`，五张等宽等高、按钮沉底、失败保留 alt；底部改为一句游客说明并同步 `music/README.md`、`NOTICE.md`。② 首页副标题改「这几样」，小实验卡改名「硬件测试和 JS 小实验」；《共鸣之塔》开发者链接与检查更新收进默认折叠的「开发者入口」，默认只见试玩/下载 APK；昵称改「想上榜？先起个名」并说明不填也能玩；API Key 旁明确「只存在你自己的浏览器，不会上传给站长」；视频卡标「还在剪 · 暂未上线」，视频页改实话实说。③ 排行榜改「大家的成绩」，默认全部游戏总览（每个游戏前 3，仍可看单游戏前 20），紧凑标题/榜单间距；公开页只展示正数普通昵称成绩，不把站长早期试玩（毛毛 666/2 分）和 0 分记录当门面，未删除/修改任何云端数据。④ 天气继续 IP 定位优先，去掉缺城市时硬塞默认城市；常见英文城市名中文化、全部失败引导自己输入且不卡在等待文案；运行时间从第一个非零单位显示，不再出现「0 年」。版本：`site-pages.css v20`、`weather.js v5`、加载器 `04-lazy-load-weather-tokens.js v7`、`06-uptime-counter.js v3`、`main.js v32`（仅 SW 注册同步）、主站 `SW maomao-v127`；TTS `app.js v29`、`tts-worker.js v24`、`tts-web/sw.js VERSION tts-web-v35`；`scripts/build-blog.mjs` V 表同步 sitePages 20。真实浏览器验收：直连真实外网/公开只读成绩的巡检 56/56 通过（五张官方徽章真实加载、1440/390 亮暗及默认深色、首页/音乐/真实排行榜）；可控网络夹具回归 45/45 通过（天气成功/失败/缺城市回退、首页真实交互、徽章加载失败 alt 不破版、TTS 折叠与展开/状态翻译/模拟合成结果、排行榜多游戏/空榜/失败）；另核对 TTS 主按钮在亮暗两套均为品牌实底、次要下载按钮描边。业务权限、公告、留言蜜罐、站长后台、游戏玩法、Firestore 规则与后端均未改。
 - **2026-12-26（第五轮）**　访客文案去模板腔与主次梳理：首页首屏保留原句「把脑子里的点子，做成真能用的东西。」与「也拍照、听歌、折腾硬件。」；主按钮改为「先看代表作」，次要入口改为「玩小游戏」「读博客」。精选作品从 6 张同权重卡收成 4 个代表（共鸣之塔、Baigong 工具袋、太阳系 3D、网页 TTS）+ 一张更轻的「还在折腾」小实验链接卡；删掉首页重复的 Baigong 大卡、单独的音乐大节、重复的太阳系/音乐角落卡和联系卡里的重复外链，把摄影、视频、dizzylab 收藏合成后面的「随便逛逛」三张个人角落卡（保留 #music/#works 锚点、music.html 与 dizzylab 外链）；常用工具只留天气与 API 余额两个小部件。顶部导航只留首页/博客/游戏/作品，排行榜、硬件测试、网页 TTS、太阳系、摄影、视频、音乐、JS 渲染演示、工具站和 GitHub 收进桌面「更多」下拉与手机抽屉；移动端仍能找到全部页面。博客、游戏大厅/小游戏、硬件测试、网页 TTS、电池测试、音乐收藏同步改为更具体的日常说法，并弱化博客筛选工具条。新增 `site-pages.css v19`（More 下拉与首页精选/工具/个人角落布局）、`site-shell.js v23`、`blog.css v5`、`blog/dynamic.js v5`、`main.js v31`、`SW maomao-v126`（注册 `sw.js?v=126`）、`tts-web/sw.js VERSION tts-web-v34`；所有链接、锚点、DOM hook、业务逻辑、登录/权限/公告/留言蜜罐/游戏玩法均保持不变，Firestore 规则未改。
 - **2026-12-26（第四轮修订）**　按站长要求，假后台蜜罐事件来源改为**完整 IP**（IPv4 点分十进制原样、IPv6 小写规范化），不再做掩码或短散列；看板同步显示完整来源 IP，后端构建 `sec-20261226-4`、`main.js v30`、`SW maomao-v125`。旧版本已写入的掩码/散列记录无法还原完整 IP；从新版本开始的新记录完整显示。

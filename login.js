@@ -28,13 +28,13 @@
  */
 /* ----------------------------------------------------------------------------
    【被谁加载 / 依赖什么】目前首页 index.html 在文末依次加载兼容版 Firebase SDK、firebase-config.js?v=2、
-   login.js?v=27（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
+   login.js?v=28（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
    window.FIREBASE_CONFIG、window.SITE_OWNER_UID；读写 localStorage 的 guestMode/authUser/__did；
    操作登录门（#loginGate/#gateStep1/#gateStep2）、账号按钮（#accountBtn/#accName/#accPhoto）、
    账号菜单（#accountMenu、#bindList、#bindEmailBox、#changePassBox 等）DOM。index.html 的内联 onclick
    直接按全局函数名调用本文件函数，所以不要随意改函数名或把它们包进模块作用域。
    【与 Turnstile 的分工】本文件不实现 Turnstile，也不校验人机令牌。首页由独立的
-   /js/home/08-turnstile-gate.js?v=6 在登录门第二步插入 Cloudflare Turnstile 的“我是真人”框，并在本地
+   /js/home/08-turnstile-gate.js?v=7 在登录门第二步插入 Cloudflare Turnstile 的“我是真人”框，并在本地
    点住时拦截/放开三个登录按钮；缺 key、官方脚本超时或出错会按该文件策略 fail-open 放行。它只是前端
    挡机器人的体验层，真正的服务端校验（siteverify）不在本文件；不要把通过 Turnstile 当成数据权限。
    【主要流程】DOMContentLoaded：先用本地缓存恢复界面 → initFirebase() 初始化并监听登录态 →
@@ -337,7 +337,10 @@ function openLoginPrompt(opts){
     closeX.setAttribute("aria-label", "关闭提示");
     closeX.setAttribute("title", "关闭提示");
     closeX.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-    const icon = el("div", "mm-prompt-icon", opts.icon || "💬");
+    // 第二阶段：登录/留言提示顶部的图标改成原创软陶徽章（默认消息、可选其它已批准字符），
+    // MMIcon.html 会转义普通字符，不把调用方传入的标题/自定义内容当 HTML；aria-hidden 装饰语义不变。
+    const icon = el("div", "mm-prompt-icon");
+    icon.innerHTML = MMIcon.html(opts.icon || "💬");
     icon.setAttribute("aria-hidden", "true");
     const title = el("h2", "mm-prompt-title", opts.title || "登录一下就可以啦");
     title.id = "mmPromptTitle";

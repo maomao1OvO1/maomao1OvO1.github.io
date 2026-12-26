@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=127",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=128",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -25,7 +25,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=127 与 CACHE_NAME "maomao-v127" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=128 与 CACHE_NAME "maomao-v128" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】本轮只增加注释，不修改 CACHE_NAME、?v=、清单条目、超时值或任何策略。
@@ -33,13 +33,13 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v127"。
-// 末尾 122 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=122 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v127";   /* 2026-12-26 第六轮：音乐官方徽章、首页折叠开发者入口、排行榜总览、天气/运行时间/视频/API 提示、TTS 简洁首屏；site-pages v20 / main.js v32；旧缓存作废 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v128"。
+// 末尾 128 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=128 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v128";   /* 2026-12-27 第二阶段：全站功能性 emoji 换原创软陶徽章；新增 site-icons.css/js v1 与 assets/icons 107 枚，site-shell v24 / main.js v33 / weather v6 / tokens v4 / login v28；旧缓存作废 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=32 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=33 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
@@ -51,9 +51,11 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/site-pages.css?v=20",               // 改版页面布局（第六轮新增开发者入口、排行榜总览、Key 提示等）
     "/site-config.js?v=8",
     "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；2026-12-26 含原生 VT 检测与回退）
-    "/site-shell.js?v=23",                // 共享导航 / 抽屉 / 面包屑 / 页脚
-    "/main.js?v=32",                    // 首页交互脚本（2026-12-26 第六轮：注册 SW 的 ?v= 同步到 127）
-    "/tokens.js",
+    "/site-shell.js?v=24",                // 共享导航 / 抽屉 / 面包屑 / 页脚
+    "/main.js?v=33",                    // 首页交互脚本（第二阶段：主题图标换原创图；注册 SW 的 ?v= 同步到 128）
+    "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
+    "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
+    "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
     "/manifest.json",
     "/icon.png",
     "/gate.js?v=6",                      // 站点门禁合集（设备提示 + 反爬）
@@ -78,7 +80,115 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/music.html",
     "/photo.html",
     "/video.html",
-    "/hardware-lab/index.html"
+    "/hardware-lab/index.html",
+    // 第二阶段：批准的全部 107 枚原创「星屑软陶徽章」；首页/硬件/游戏离线也能显示同一套 PNG，不回落系统 emoji。
+    "/assets/icons/icon-account-user.png",
+    "/assets/icons/icon-drink-coffee.png",
+    "/assets/icons/icon-drink-tea.png",
+    "/assets/icons/icon-feature-home.png",
+    "/assets/icons/icon-feature-lab.png",
+    "/assets/icons/icon-feature-planet.png",
+    "/assets/icons/icon-feature-toolbox.png",
+    "/assets/icons/icon-feature-tower.png",
+    "/assets/icons/icon-feature-voice.png",
+    "/assets/icons/icon-game-chess.png",
+    "/assets/icons/icon-game-fish.png",
+    "/assets/icons/icon-game-gamepad.png",
+    "/assets/icons/icon-game-go.png",
+    "/assets/icons/icon-game-gomoku.png",
+    "/assets/icons/icon-game-guess.png",
+    "/assets/icons/icon-game-merge.png",
+    "/assets/icons/icon-game-snake.png",
+    "/assets/icons/icon-game-typing.png",
+    "/assets/icons/icon-hw-audio.png",
+    "/assets/icons/icon-hw-battery.png",
+    "/assets/icons/icon-hw-cpu.png",
+    "/assets/icons/icon-hw-film.png",
+    "/assets/icons/icon-hw-flashlight.png",
+    "/assets/icons/icon-hw-latency.png",
+    "/assets/icons/icon-hw-measure.png",
+    "/assets/icons/icon-hw-network.png",
+    "/assets/icons/icon-hw-palette.png",
+    "/assets/icons/icon-hw-screen.png",
+    "/assets/icons/icon-hw-sensors.png",
+    "/assets/icons/icon-hw-speed.png",
+    "/assets/icons/icon-hw-stats.png",
+    "/assets/icons/icon-hw-storage.png",
+    "/assets/icons/icon-hw-thread.png",
+    "/assets/icons/icon-hw-touch.png",
+    "/assets/icons/icon-hw-vibration.png",
+    "/assets/icons/icon-hw-waveform.png",
+    "/assets/icons/icon-hw-wireless.png",
+    "/assets/icons/icon-mail-envelope.png",
+    "/assets/icons/icon-media-camera.png",
+    "/assets/icons/icon-media-clapper.png",
+    "/assets/icons/icon-media-music.png",
+    "/assets/icons/icon-mood-dizzy.png",
+    "/assets/icons/icon-mood-sad.png",
+    "/assets/icons/icon-mood-smile.png",
+    "/assets/icons/icon-mood-yummy.png",
+    "/assets/icons/icon-privacy-dna.png",
+    "/assets/icons/icon-privacy-lock.png",
+    "/assets/icons/icon-privacy-unlock.png",
+    "/assets/icons/icon-rank-crown.png",
+    "/assets/icons/icon-rank-medal-bronze.png",
+    "/assets/icons/icon-rank-medal-generic.png",
+    "/assets/icons/icon-rank-medal-gold.png",
+    "/assets/icons/icon-rank-medal-silver.png",
+    "/assets/icons/icon-rank-trophy.png",
+    "/assets/icons/icon-stat-visitors.png",
+    "/assets/icons/icon-status-celebrate.png",
+    "/assets/icons/icon-status-dot-green.png",
+    "/assets/icons/icon-status-dot-orange.png",
+    "/assets/icons/icon-status-dot-red.png",
+    "/assets/icons/icon-status-dot-yellow.png",
+    "/assets/icons/icon-status-error.png",
+    "/assets/icons/icon-status-handshake.png",
+    "/assets/icons/icon-status-info.png",
+    "/assets/icons/icon-status-loading.png",
+    "/assets/icons/icon-status-stop.png",
+    "/assets/icons/icon-status-success.png",
+    "/assets/icons/icon-status-warning.png",
+    "/assets/icons/icon-theme-moon.png",
+    "/assets/icons/icon-theme-sun.png",
+    "/assets/icons/icon-tool-api-key.png",
+    "/assets/icons/icon-tool-weather.png",
+    "/assets/icons/icon-ui-bell.png",
+    "/assets/icons/icon-ui-broom.png",
+    "/assets/icons/icon-ui-clipboard.png",
+    "/assets/icons/icon-ui-download.png",
+    "/assets/icons/icon-ui-flag.png",
+    "/assets/icons/icon-ui-flame.png",
+    "/assets/icons/icon-ui-folder.png",
+    "/assets/icons/icon-ui-fullscreen.png",
+    "/assets/icons/icon-ui-heart.png",
+    "/assets/icons/icon-ui-help.png",
+    "/assets/icons/icon-ui-link.png",
+    "/assets/icons/icon-ui-location.png",
+    "/assets/icons/icon-ui-message.png",
+    "/assets/icons/icon-ui-mouse.png",
+    "/assets/icons/icon-ui-pause.png",
+    "/assets/icons/icon-ui-play.png",
+    "/assets/icons/icon-ui-plug.png",
+    "/assets/icons/icon-ui-recycle.png",
+    "/assets/icons/icon-ui-refresh.png",
+    "/assets/icons/icon-ui-robot.png",
+    "/assets/icons/icon-ui-rocket.png",
+    "/assets/icons/icon-ui-search.png",
+    "/assets/icons/icon-ui-settings.png",
+    "/assets/icons/icon-ui-sliders.png",
+    "/assets/icons/icon-ui-stopwatch.png",
+    "/assets/icons/icon-ui-target.png",
+    "/assets/icons/icon-ui-wrench.png",
+    "/assets/icons/icon-weather-cloud.png",
+    "/assets/icons/icon-weather-drizzle.png",
+    "/assets/icons/icon-weather-fog.png",
+    "/assets/icons/icon-weather-humidity.png",
+    "/assets/icons/icon-weather-ice.png",
+    "/assets/icons/icon-weather-rain.png",
+    "/assets/icons/icon-weather-snow.png",
+    "/assets/icons/icon-weather-storm.png",
+    "/assets/icons/icon-weather-temperature.png"
 ];
 
 // 安装事件：预缓存核心文件（首次安装或 SW 更新时执行）

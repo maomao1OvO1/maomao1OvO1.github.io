@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=1" defer></script>
+         <script src="/site-shell.js?v=24" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=23" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=24" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -268,7 +268,8 @@
       type: "button",
       "aria-label": "切换深浅色主题",
       title: "切换深浅色主题",
-      text: "🌙"
+      // 第二阶段：自建主题按钮也使用原创月亮/太阳 PNG；aria-label/title 仍是给读屏和悬停用的可读标签。
+      html: (window.MMIcon ? window.MMIcon.img("icon-theme-moon") : "")
     });
   }
 
@@ -278,7 +279,8 @@
   function applyThemeIcon() {
     var dark = document.body.classList.contains("dark-mode");
     if (hasBirth) return; // 首页的图标由 main.js 自己维护
-    themeBtn.textContent = dark ? "☀️" : "🌙";
+    // 第二阶段：对应原 ☀️/🌙 换成原创软陶徽章；仍只改图标节点，不写 localStorage，不改按钮可读名称。
+    themeBtn.innerHTML = window.MMIcon ? window.MMIcon.img(dark ? "icon-theme-sun" : "icon-theme-moon") : "";
   }
   // 尽早恢复主题（2026-12-26 改为默认深色）：无参数、无返回值；副作用是同步 body.dark-mode、
   // html[data-theme]、color-scheme、theme-color 与按钮图标。
