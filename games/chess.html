@@ -31,8 +31,8 @@
       stockfish/stockfish-18-lite-single.js 并通过 UCI 协议通信。
     · report.js：可选的成绩上报脚本（reportScore 上报胜场）。
   【页面接入、区块索引与维护补充】
-    · 共享资源：head 加载 site-config.js?v=8、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=23；
-      成绩依赖 report.js?v=4 的 reportScore()；末尾 defer site-shell.js?v=24 提供全站外壳。
+    · 共享资源：head 加载 site-config.js?v=8、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=24；
+      成绩依赖 report.js?v=5 的 reportScore()；末尾 defer site-shell.js?v=25 提供全站外壳。
       Stockfish 是第三方开源国际象棋引擎，仅在选用 Stockfish AI 时由 initStockfish() 用 Web Worker（在后台线程运行脚本的浏览器接口）
       加载本地 stockfish/stockfish-18-lite-single.js，并用 UCI（Universal Chess Interface，引擎文本命令协议）通信；该引擎目录不在本次修改范围。
     · 主要 DOM：#board 由 draw() 清空并重建 64 个 .cell（data-x 为行、data-y 为列）；#info 是回合/状态提示；#stats 是统计面板；
@@ -173,11 +173,27 @@ body.dark-mode .cell{color:#1E1929;}
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=23">
+<link rel="stylesheet" href="/site-system.css?v=24">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
-<script src="/site-icons.js?v=1" data-auto-icons></script>
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-chess.png） -->
+<link rel="canonical" href="https://maomaowang.top/games/chess.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="♟️ 国际象棋">
+<meta property="og:description" content="♟️ 国际象棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
+<meta property="og:url" content="https://maomaowang.top/games/chess.html">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-chess.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="♟️ 国际象棋 分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="♟️ 国际象棋">
+<meta name="twitter:description" content="♟️ 国际象棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-chess.png?v=1">
 </head>
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -190,8 +206,8 @@ body.dark-mode .cell{color:#1E1929;}
 <script>if(localStorage.getItem("theme")!== "light"){document.body.classList.add("dark-mode");}</script>
 <!-- 区块：顶部导航与对局控制：.back-home 返回 ../games.html；三枚模式按钮通过 onclick 调用 setMode("player"/"normal"/"stockfish")，AI 先手按钮调用 toggleAIFirst(this) 更新自己的文案并重开；按钮只是入口，真正的状态在下方脚本全局变量中。 -->
 <!-- 顶部导航：返回小游戏入口 -->
-<a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 返回小游戏</a>
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 国际象棋</h1>
+<a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏</a>
+<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 国际象棋</h1>
 <!-- 对局模式选择按钮：双人同屏 / 普通随机 AI / Stockfish 强 AI -->
 <button onclick="setMode('player')">双人模式</button>
 <button onclick="setMode('normal')">普通AI</button>
@@ -203,7 +219,7 @@ body.dark-mode .cell{color:#1E1929;}
 <p id="info">白方回合</p>
 <!-- 胜场统计面板 -->
 <div id="stats"></div>
-<button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 重置统计</button>
+<button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计</button>
 <!-- 区块：棋盘与坐标标签 .chess-wrapper：.letters 静态 a~h，.numbers 静态 8~1；#board 本身为空，由 draw() 按 8×8 重建 64 个带 dataset.x/dataset.y 的 .cell 并绑定点击，走子时还要在其中创建 #animation-layer；格子样式和响应式中格宽见上方 CSS 同名区块。 -->
 <!-- 棋盘容器：上方是列号 a~h，下方是棋盘主体，左侧是行号 1~8 -->
 <div class="chess-wrapper">
@@ -213,10 +229,10 @@ body.dark-mode .cell{color:#1E1929;}
 <div id="board"></div>
 </div>
 </div>
-<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=4 提供 reportScore()（成绩先入本地待传队列再尝试上传，胜局时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
+<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=5 提供 reportScore()（成绩先入本地待传队列再尝试上传，胜局时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
 <button onclick="restart()">重新开始</button>
 <!-- 加载可选的成绩上报脚本（若无该文件也能正常游玩） -->
-<script src="report.js?v=4"></script>
+<script src="report.js?v=5"></script>
 <script>
 /* 脚本：国际象棋页面主逻辑（站长自研的原生 HTML/CSS/JS 引擎，非第三方棋类库）。依赖 reportScore() 及 #board、#info、#stats；Stockfish 只按需作为本地第三方引擎在 Worker 中运行，本脚本只发 UCI 命令、收 bestmove。
 * 棋盘坐标：board[x][y]；x 为行（0=黑方底线，7=白方底线），y 为列（0=a，7=h，从左到右）；棋子用 Unicode，大写白子 ♔♕♖♗♘♙，小写黑子 ♚♛♜♝♞♟。下文“行/列”均按这个顺序，勿与 UCI 的 file/rank 混淆。
@@ -301,7 +317,9 @@ function saveStats(s){localStorage.setItem(STATS_KEY,JSON.stringify(s));}
  * @param {"white"|"black"} w 胜方颜色；若统计中存在当前 mode，对应 whiteWins 或 blackWins 加一后 saveStats 保存；其他字符串或未知 mode 只跳过本地计数，仍会走到上报。
  * @returns {undefined} 无返回值。副作用：写 localStorage、调用 reportScore("chess", wins)。
    * 上报口径（已修正）：wins 遍历统计的所有模式，累加 whiteWins 与 blackWins，与 #stats 的“总胜场”口径一致。旧实现只加 whiteWins，黑方胜局只进本地黑胜栏却不计入上报分数；现在两种颜色的胜局都计入。
-   * 调用点：finishMove() 与 tryMove() 易位分支的将死结算（传入胜方颜色）。
+ * 调用点：finishMove() 与 tryMove() 易位分支的将死结算（传入胜方颜色）。
+ * 【2026-12-27 注】两个调用点在进入本函数前都先置 gameEnd=true（原先在 recordWin 之后才置位）：alert 被 site-icons.js
+ * 换成非阻塞页内层后，同步流程虽不变，但先上锁可防任何重入/连点在同一局重复 recordWin → 重复 reportScore。
  */
 function recordWin(w){let s=loadStats();if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;saveStats(s);}let wins=0;for(let m in s){wins+=((s[m].whiteWins||0)+(s[m].blackWins||0));}reportScore("chess",wins);}
 // 刷新统计面板显示：展示当前模式的胜负情况与总胜场
@@ -575,7 +593,7 @@ if(rep>=3){alert("♻️ 三次重复局面，和棋！");gameEnd=true;animating
 if(halfMoveClock>=100){alert("♻️ 五十步无吃子/兵移动，和棋！");gameEnd=true;animating=false;draw();return;}
 if(isInsufficientMaterial()){alert("♻️ 子力不足，无法将死，和棋！");gameEnd=true;animating=false;draw();return;}
 // 将军
-if(check()){let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){if(turn=="white"){alert("♟ 黑棋胜利！\n白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("♙ 白棋胜利！\n黑方被将死！");recordWin("white");updateStatsDisplay();}gameEnd=true;}else{alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");}}else{
+if(check()){let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){gameEnd=true;if(turn=="white"){alert("♟ 黑棋胜利！\n白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("♙ 白棋胜利！\n黑方被将死！");recordWin("white");updateStatsDisplay();}}else{alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");}}else{
     inCheckKingPos=null;
     // 逼和（stalemate）：当前方并未被将军，却已没有任何合法着法，应和棋并停止。旧代码只在 check() 分支查无子可动，
     // 未受将的无路可走会被漏掉，轮到该方仍能选王/棋子或由 AI 空转；这里与将死分支并列，不改将死和正常将军判定。
@@ -653,9 +671,9 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
         let kp=findKing(turn);
         if(kp) inCheckKingPos=kp;
         if(noLegalMove(turn)){
+            gameEnd=true; // 【2026-12-27 注】先上锁再记胜场/上报（原在 recordWin 之后），防重入重复上报
             if(turn=="white"){alert("♟ 黑棋胜利！\n白方被将死！");recordWin("black");updateStatsDisplay();}
             else{alert("♙ 白棋胜利！\n黑方被将死！");recordWin("white");updateStatsDisplay();}
-            gameEnd=true;
         }else{
             alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");
         }
@@ -952,8 +970,8 @@ function stockfishMove(){
 // 页面主脚本加载完成即开始第一局：restart() 重置棋盘/状态、执行 draw() 并刷新统计；若默认双人模式且未开启 AI 先手则等待玩家点击。
 restart();
 </script>
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=24，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
-<script src="/site-shell.js?v=24" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=25，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
+<script src="/site-shell.js?v=25" defer></script>
 
 </body>
 </html>

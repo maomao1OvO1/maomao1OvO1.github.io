@@ -14,15 +14,18 @@
  *   拿到就返回（失败再去缓存找）；stale-while-revalidate（后台刷新）＝先把旧缓存立刻交给页面，同时后台取新版本写入缓存、
  *   下次访问才拿到新版。三种策略的取舍都是“快 / 新 / 省流量”的平衡，下面各分支注释分别说明原因。
  * 【修改注意点】
- *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v36），
- *     并更新 index.html 里引用脚本的 ?v=（app.js?v=29、tts-worker.js?v=24、php2lex.js?v=22 等）以及 app.js 里 Worker 的 ?v=，
+ *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v37），
+ *     并更新 index.html 里引用脚本的 ?v=（app.js?v=30、tts-worker.js?v=24、php2lex.js?v=22 等）以及 app.js 里 Worker 的 ?v=，
  *     否则老访客的浏览器会继续用旧缓存，出现「改了没生效」。
+ *     【2026-12-27 下午注】当前 app.js 引用已升到 ?v=30（下载进度按字节单调推进、失败保留进度并可重试、进度条亮暗配色），
+ *     VERSION 升到 tts-web-v37；CORE 清单没有新增/改名文件（进度条样式写在内联 style，重试按钮在内联 HTML，没有独立 CSS/JS）。
+ *     MODELS_CACHE 保持 tts-web-models-v7 不变，老访客已下载的 170MB 模型不会因为这次页面更新被清掉。
  *   - MODELS_CACHE 故意和 VERSION 分开管理：只有模型内容/存放布局变化时才递增它（当前 tts-web-models-v7），
  *     不要跟着每次发版一起改，否则会把用户已下载的 170MB 模型一起清掉，逼他们重新下载。
  *   - CORE 里的每一项都必须真实存在且可访问：addAll 是原子操作，只要有一项失败，本次安装就整体失败、新 SW 不生效。
  *   - 不要随手改动匹配规则或缓存键，否则旧缓存可能匹配不到、白占存储空间。
  */
-const VERSION = 'tts-web-v36';   // 2026-12-27 第二阶段：页面壳引入全站原创图标显示层/助手，旧页面壳与共享资源缓存作废
+const VERSION = 'tts-web-v37';   // 2026-12-27 下午：TTS 下载进度/失败重试/进度条配色修复（index.html 内联样式+结构、app.js?v=30）；模型缓存 MODELS_CACHE 不变
 const MODELS_CACHE = 'tts-web-models-v7';
 /* 预缓存清单 CORE：SW 安装时一次性取回的页面运行骨架。
  * './'、'./index.html' 是页面壳；'./app.js' 是主线程 UI；'./tts-worker.js' 是合成 Worker；

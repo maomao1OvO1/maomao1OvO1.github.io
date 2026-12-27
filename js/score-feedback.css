@@ -1,0 +1,179 @@
+/* ============================================================================
+   文件：js/score-feedback.css —— 全站统一「成绩上报」提示面板样式（2026-12-27 新增）
+   ----------------------------------------------------------------------------
+   用途：给 js/score-feedback.js 创建的面板 #mmScoreFeedback 提供亮/暗主题、桌面/手机一致的外观。
+   加载方式：不由页面静态引用，而是 games/report.js 按自身地址推导站点根后动态注入
+   （这样 fish.html、snake.html 等没有改动的页面也能自动获得统一样式）；Lead 收尾时可改为静态引用。
+   设计要点：
+     · 固定视口底部居中，只占自身面板范围（约 430px 宽，手机为视口宽 - 24px），不加全屏遮罩、
+       不锁滚动、不拦截面板外的点击，所以不会挡住棋盘/落子/输入等游戏操作；
+     · 颜色优先用全站 --mm-* token（亮暗主题由 site-system.css 切换），同时每个 var() 都带兜底值，
+       即使某页面未加载 site-system.css 也能看清；
+     · 遵循 prefers-reduced-motion：减弱动效时去掉滑入动画与过渡；
+     · 320px 窄屏：宽度用 calc(100vw - 24px) + box-sizing:border-box，按钮区 flex-wrap 换行，不横向溢出；
+     · 状态点只用 CSS 圆点（不用 emoji），避免被 site-icons.js 的自动图标替换改掉含义。
+   ========================================================================== */
+
+.mm-score-fb {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 0);
+  z-index: 9000; /* 低于站内结算 alertdialog（10080）与登录提示（10060），高于页面普通内容 */
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: min(430px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--mm-line-strong, rgba(56, 35, 98, .22));
+  border-radius: var(--mm-radius-md, 16px);
+  background: var(--mm-surface-solid, #FBF9FE);
+  color: var(--mm-ink, #1E1929);
+  box-shadow: var(--mm-shadow-2, 0 16px 40px rgba(28, 16, 54, .22));
+  font: 400 14px/1.5 var(--mm-font, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+  text-align: left;
+  opacity: 0;
+  pointer-events: auto;
+  transition: opacity var(--mm-t, 240ms) ease, transform var(--mm-t, 240ms) ease;
+}
+
+.mm-score-fb[hidden] { display: none !important; }
+.mm-score-fb.is-visible { opacity: 1; transform: translate(-50%, 0); }
+/* 初始位置比最终位置低 8px，显示时向上滑入；注意 transform 始终包含 translateX(-50%) 保持居中 */
+.mm-score-fb:not(.is-visible) { transform: translate(-50%, 8px); }
+
+.mm-score-fb__dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--mm-brand, #7c5cbf);
+  box-shadow: 0 0 0 4px var(--mm-brand-soft, rgba(124, 92, 191, .16));
+}
+.mm-score-fb[data-kind="success"] .mm-score-fb__dot {
+  background: var(--mm-ok, #27965f);
+  box-shadow: 0 0 0 4px var(--mm-mint-soft, #e3f6f1);
+}
+.mm-score-fb[data-kind="guest"] .mm-score-fb__dot,
+.mm-score-fb[data-kind="warn"] .mm-score-fb__dot {
+  background: var(--mm-warn, #875800);
+  box-shadow: 0 0 0 4px var(--mm-warn-soft, #fdf3d8);
+}
+.mm-score-fb[data-kind="error"] .mm-score-fb__dot {
+  background: var(--mm-danger, #d24c62);
+  box-shadow: 0 0 0 4px var(--mm-danger-soft, #fdeaee);
+}
+
+.mm-score-fb__body { flex: 1 1 auto; min-width: 0; }
+.mm-score-fb__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.mm-score-fb__text {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--mm-muted, #6A637B);
+  overflow-wrap: anywhere;
+}
+.mm-score-fb__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 9px;
+}
+.mm-score-fb__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 6px 14px;
+  border: 1px solid var(--mm-line-strong, rgba(56, 35, 98, .22));
+  border-radius: var(--mm-radius-pill, 999px);
+  background: transparent;
+  color: var(--mm-ink, #1E1929);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mm-score-fb__btn:hover { background: var(--mm-brand-soft, rgba(124, 92, 191, .12)); }
+.mm-score-fb__btn--primary {
+  border-color: transparent;
+  background: var(--mm-btn-bg, #7C5CBF);
+  color: var(--mm-brand-contrast, #F7F4FC);
+}
+.mm-score-fb__btn--primary:hover { background: var(--mm-btn-bg-hover, #6446AA); }
+.mm-score-fb__close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin: -4px -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mm-muted, #6A637B);
+  font: 400 22px/1 var(--mm-font, system-ui, sans-serif);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.mm-score-fb__close:hover { background: var(--mm-brand-soft, rgba(124, 92, 191, .12)); }
+.mm-score-fb__btn:focus-visible,
+.mm-score-fb__close:focus-visible {
+  outline: 3px solid var(--mm-focus, #2b6fe0);
+  outline-offset: 2px;
+}
+
+/* 深色主题：兼容 body.dark-mode（旧页面脚本）与 html[data-theme="dark"]（site-config.js）两套写法。
+   token 在 site-system.css 中会切换，但个别游戏页未加载它或加载较晚，这里显式兜底颜色。 */
+body.dark-mode .mm-score-fb,
+html[data-theme="dark"] .mm-score-fb {
+  border-color: rgba(238, 234, 246, .18);
+  background: #221C31;
+  color: #EEEAF6;
+}
+body.dark-mode .mm-score-fb__text,
+html[data-theme="dark"] .mm-score-fb__text { color: #B9B0CC; }
+body.dark-mode .mm-score-fb__close,
+html[data-theme="dark"] .mm-score-fb__close { color: #C9C1DA; }
+body.dark-mode .mm-score-fb__btn,
+html[data-theme="dark"] .mm-score-fb__btn { color: #EEEAF6; border-color: rgba(238, 234, 246, .22); }
+body.dark-mode .mm-score-fb__btn--primary,
+html[data-theme="dark"] .mm-score-fb__btn--primary { background: #8E6FD6; color: #17121F; }
+body.dark-mode .mm-score-fb__btn--primary:hover,
+html[data-theme="dark"] .mm-score-fb__btn--primary:hover { background: #A185E4; }
+
+/* 手机窄屏（含 320/390）：左右各留 10px，内边距略收紧，长文案与按钮自然换行 */
+@media (max-width: 420px) {
+  .mm-score-fb {
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    gap: 8px;
+    padding: 10px 10px 10px 12px;
+    font-size: 13.5px;
+  }
+  .mm-score-fb__title { font-size: 14.5px; }
+  .mm-score-fb__text { font-size: 12.5px; }
+  .mm-score-fb__btn { min-height: 36px; padding: 7px 12px; }
+  .mm-score-fb__close { width: 32px; height: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-score-fb { transition: none; transform: translate(-50%, 0); }
+  .mm-score-fb.is-visible,
+  .mm-score-fb:not(.is-visible) { transform: translate(-50%, 0); }
+}

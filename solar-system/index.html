@@ -15,7 +15,7 @@
          Pointer Events：浏览器把鼠标、触摸屏、触控笔统一成 pointer 事件的接口，一套逻辑就能处理单指/双指手势；
          DPR 是设备像素比（1 个 CSS 像素对应几个物理像素），本页最高按 2 倍渲染以兼顾清晰度与手机性能。
  【加载/调用方】独立页面，由浏览器直接打开或全站链接进入；不依赖 tts-web，也没有别的页面调用本页脚本。
-         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=3 与 /site-system.css?v=23（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
+         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=3 与 /site-system.css?v=24（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
  【依赖的 DOM id】#cv（画布）、#hint、#top 里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset/#backHall、
          #card 里的 #cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree、#exitFollow。
  【2026-12-27 注】当前页面的 HTML 里没有 id 为 backHall 的元素：脚本里针对它的显隐逻辑会因找不到元素而直接返回、不报错；
@@ -123,11 +123,27 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #card .focus button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8);border-color:transparent;font-weight:600}
 </style>
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=23">
+<link rel="stylesheet" href="/site-system.css?v=24">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
-<script src="/site-icons.js?v=1" data-auto-icons></script>
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-solar.png） -->
+<link rel="canonical" href="https://maomaowang.top/solar-system/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="太阳系 · 3D 可探索模型">
+<meta property="og:description" content="3D 太阳系：行星公转自转、可缩放细看、时间加速、轨道显示，附带每颗行星的科普资料。">
+<meta property="og:url" content="https://maomaowang.top/solar-system/">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-solar.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="太阳系 · 3D 可探索模型 分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="太阳系 · 3D 可探索模型">
+<meta name="twitter:description" content="3D 太阳系：行星公转自转、可缩放细看、时间加速、轨道显示，附带每颗行星的科普资料。">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-solar.png?v=1">
 </head>
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -143,10 +159,10 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
      #bOrbit 切换轨道线显隐，#bLabel 切换名称显隐，#bFollow 跟拍中显示（点它退出），#bReset 复位视角/缩放/平移、退出跟拍并关卡片。
      署名链接用 target=_blank 与 rel=noopener 新开窗口，不向新页面交出控制权。 -->
 <div id="top">
-  <div class="pill title"><img class="mm-emoji-icon" src="/assets/icons/icon-theme-sun.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 太阳系</div>
+  <div class="pill title"><img class="mm-emoji-icon" src="/assets/icons/icon-theme-sun.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 太阳系</div>
   <div class="pill credit">贴图 © <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
   <!-- 第二阶段：暂停键换成原创软陶徽章后，装饰 img 的 alt 为空；这个只有图标的控件用 aria-label/title 保留可读名称，并补键盘 Enter/空格操作。 -->
-  <div class="btn" id="bPause" role="button" tabindex="0" aria-label="暂停模拟时间" title="暂停模拟时间"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-pause.png" alt="" aria-hidden="true" draggable="false" decoding="async"></div>
+  <div class="btn" id="bPause" role="button" tabindex="0" aria-label="暂停模拟时间" title="暂停模拟时间"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-pause.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></div>
   <div class="btn" id="bSpeed">×1 天/秒</div>
   <div class="spacer"></div>
   <div class="btn on" id="bOrbit">轨道</div>

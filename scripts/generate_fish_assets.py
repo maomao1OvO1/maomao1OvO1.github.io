@@ -65,11 +65,13 @@ assets/games/fish/（由 games/fish.html 在运行时通过 /assets/games/fish/.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import math
 import random
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 # ---------------------------------------------------------------------------
 # 基础常量：路径、尺寸、超采样倍率与“图像半宽 = 多少倍碰撞半径”
@@ -496,7 +498,106 @@ FISH_SPECS: dict[str, dict] = {
             "pattern": rgb("#C2AEF7"), "shade": rgb("#30206E"),
         },
     },
+    # 【2026-12-27 下午新增 6 种原创鱼种】下面 6 条与上面 7 条使用同一套软陶几何画法、同一 320×320 透明 PNG 约定
+    # （中心=碰撞圆心、半宽=2.2×r），文件名与体型分层沿用 fish_<small|medium|large>_<颜色>。
+    # 新增的 pattern（waves 波浪 / chevron 人字纹 / bubbles 泡泡环）、dorsal（wave 圆帆背鳍）与 eye_style（gentle 温柔垂眼皮）
+    # 都只在下面的 draw_fish_art() 里新增分支，不改旧 7 条的坐标与颜色，所以旧素材重生成后保持逐字节一致。
+    # 每条新鱼在页面里的“性格”（temper）由 games/fish.html 的 FISH_TEMPER 决定，这里只管外观：
+    #   small_lemon  柠檬黄 + 奶油人字纹（页面：合群 schooler，不追猎）
+    #   small_coral  珊瑚粉 + 奶白泡泡环（页面：胆小 skittish，遇险短促快逃、不追猎）
+    #   medium_jade  翡翠绿 + 金色波浪纹（页面：温和 gentle，不捕食）
+    #   medium_cobalt 靛蓝 + 奶油人字纹（页面：悠闲 glider，慢巡游、不捕猎）
+    #   large_ember  琥珀橙红 + 金色波浪纹 + 尖背鳍/凶眼（页面：普通 normal，保留原有追猎与 600 帧冷静期）
+    #   large_tide   深海蓝 + 圆帆背鳍 + 温柔垂眼皮 + 奶白泡泡环（页面：悠闲 glider，慢巡游、不追玩家）
+    "fish_small_lemon": {
+        "kind": "small", "body_len": 1.32, "body_h": 1.00, "tail_len": 1.82, "tail_spread": 0.72,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.285, "pattern": "chevron", "star_scale": 0.72,
+        "colors": {
+            "top": rgb("#FFF4A8"), "base": rgb("#F6D34C"), "bottom": rgb("#E0A92A"),
+            "outline": rgb("#75530F"), "belly": rgb("#FFF9DC"), "cheek": rgb("#FF8E86"),
+            "fin_top": rgb("#FFE98A"), "fin_bottom": rgb("#E89A2B"), "fin_hi": rgb("#FFFBE0"),
+            "tail_top": rgb("#F5CE4A"), "tail_bottom": rgb("#D4951F"), "tail_hi": rgb("#FFF2B0"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#3A2B10"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#75530F"), "mouth": rgb("#75530F"), "star": rgb("#FFFDF0"),
+            "pattern": rgb("#FFFDF0"), "shade": rgb("#C08A1E"),
+        },
+    },
+    "fish_small_coral": {
+        "kind": "small", "body_len": 1.28, "body_h": 0.96, "tail_len": 1.90, "tail_spread": 0.78,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.275, "pattern": "bubbles", "star_scale": 0.72,
+        "colors": {
+            "top": rgb("#FFC7BD"), "base": rgb("#FF8E84"), "bottom": rgb("#E2636B"),
+            "outline": rgb("#7A2C3A"), "belly": rgb("#FFE9E2"), "cheek": rgb("#FFD27A"),
+            "fin_top": rgb("#FFA49A"), "fin_bottom": rgb("#D95762"), "fin_hi": rgb("#FFF0EA"),
+            "tail_top": rgb("#FF9A8E"), "tail_bottom": rgb("#D35462"), "tail_hi": rgb("#FFE2DA"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#3A1A26"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#7A2C3A"), "mouth": rgb("#7A2C3A"), "star": rgb("#FFF6D8"),
+            "pattern": rgb("#FFF3EC"), "shade": rgb("#C34A57"),
+        },
+    },
+    "fish_medium_jade": {
+        "kind": "medium", "body_len": 1.42, "body_h": 0.98, "tail_len": 2.00, "tail_spread": 0.84,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.235, "pattern": "waves", "star_scale": 0.85,
+        "colors": {
+            "top": rgb("#8BE8D2"), "base": rgb("#2FAD93"), "bottom": rgb("#16786F"),
+            "outline": rgb("#0B3F3B"), "belly": rgb("#DDFBF1"), "cheek": rgb("#FFB0C8"),
+            "fin_top": rgb("#58D2BB"), "fin_bottom": rgb("#0F625C"), "fin_hi": rgb("#D5FBF0"),
+            "tail_top": rgb("#35B89E"), "tail_bottom": rgb("#0E5B55"), "tail_hi": rgb("#BFF5E7"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#0F2A2A"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#0B3F3B"), "mouth": rgb("#0E4A45"), "star": rgb("#FFE38A"),
+            "pattern": rgb("#FFE08A"), "shade": rgb("#0F6A63"),
+        },
+    },
+    "fish_medium_cobalt": {
+        "kind": "medium", "body_len": 1.38, "body_h": 0.95, "tail_len": 2.02, "tail_spread": 0.86,
+        "dorsal": "soft", "eye_style": "round", "eye_r": 0.235, "pattern": "chevron", "star_scale": 0.85,
+        "colors": {
+            "top": rgb("#9DB9FF"), "base": rgb("#4C6FE0"), "bottom": rgb("#2C43A6"),
+            "outline": rgb("#131E5A"), "belly": rgb("#E4ECFF"), "cheek": rgb("#FF9CCB"),
+            "fin_top": rgb("#7C9BF5"), "fin_bottom": rgb("#223489"), "fin_hi": rgb("#E0EAFF"),
+            "tail_top": rgb("#5679E6"), "tail_bottom": rgb("#1F2F82"), "tail_hi": rgb("#C9D9FF"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#0D1330"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#131E5A"), "mouth": rgb("#18225E"), "star": rgb("#FFE38A"),
+            "pattern": rgb("#FFE9B8"), "shade": rgb("#24388E"),
+        },
+    },
+    "fish_large_ember": {
+        "kind": "large", "body_len": 1.46, "body_h": 1.00, "tail_len": 2.04, "tail_spread": 0.90,
+        "dorsal": "spiky", "eye_style": "fierce", "eye_r": 0.175, "pattern": "waves", "star_scale": 0.9,
+        "colors": {
+            "top": rgb("#FFC07A"), "base": rgb("#F07A3E"), "bottom": rgb("#B9402A"),
+            "outline": rgb("#4A1614"), "belly": rgb("#FFE0BC"), "cheek": rgb("#FF6B5E"),
+            "fin_top": rgb("#FFB25A"), "fin_bottom": rgb("#A8321F"), "fin_hi": rgb("#FFE7C4"),
+            "tail_top": rgb("#F08A44"), "tail_bottom": rgb("#A3321F"), "tail_hi": rgb("#FFD9A8"),
+            "eye_white": rgb("#FFEBD9"), "pupil": rgb("#2E120E"), "eye_glint": rgb("#FFD56E"),
+            "brow": rgb("#2E120E"), "mouth": rgb("#2E120E"), "star": rgb("#FFE7B0"),
+            "pattern": rgb("#FFE9A8"), "shade": rgb("#8E2C1C"),
+        },
+    },
+    "fish_large_tide": {
+        "kind": "large", "body_len": 1.50, "body_h": 1.08, "tail_len": 1.92, "tail_spread": 0.80,
+        "dorsal": "wave", "eye_style": "gentle", "eye_r": 0.255, "pattern": "bubbles", "star_scale": 0.9,
+        "colors": {
+            "top": rgb("#8AD8EE"), "base": rgb("#3A8FC0"), "bottom": rgb("#1C4F7E"),
+            "outline": rgb("#0B2644"), "belly": rgb("#DDF4FB"), "cheek": rgb("#FF9BC5"),
+            "fin_top": rgb("#6CCBE8"), "fin_bottom": rgb("#1A4D7C"), "fin_hi": rgb("#D5F3FC"),
+            "tail_top": rgb("#4AA4D2"), "tail_bottom": rgb("#184674"), "tail_hi": rgb("#BDE8F5"),
+            "eye_white": rgb("#FFF9EE"), "pupil": rgb("#0B1F35"), "eye_glint": rgb("#FFFFFF"),
+            "brow": rgb("#0B2644"), "mouth": rgb("#0B2644"), "star": rgb("#FFE7A6"),
+            "pattern": rgb("#FFF2D0"), "shade": rgb("#1A4A74"),
+        },
+    },
 }
+
+# 【2026-12-27 下午新增】下午这一轮新增的 6 种鱼（顺序 = 生成/预览展示顺序）。
+# 旧 7 种（玩家 + 6 种 AI 鱼）的名字、外观规格与绘制分支都没有改动，所以重新生成时旧 7 张 PNG 保持逐字节一致；
+# 这 6 张是新文件，页面里与旧皮肤并存（不替换任何旧文件）。--group new 与预览里的 [NEW] 标记都读这个元组。
+NEW_SPECIES: tuple[str, ...] = (
+    "fish_small_lemon", "fish_small_coral",
+    "fish_medium_jade", "fish_medium_cobalt",
+    "fish_large_ember", "fish_large_tide",
+)
+assert all(n in FISH_SPECS for n in NEW_SPECIES), "NEW_SPECIES 里有不在 FISH_SPECS 的名字"
 
 
 # ---------------------------------------------------------------------------
@@ -566,6 +667,28 @@ def draw_fish_art(name: str, spec: dict) -> Image.Image:
         belly_fin = [(X(0.26), Y(0.82)), (X(-0.02), Y(1.08)), (X(-0.46), Y(1.30)), (X(-0.34), Y(1.04)), (X(-0.16), Y(0.76))]
         c.fill_grad_poly(belly_fin, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(0.76), Y(1.30))
         c.stroke(belly_fin, col["outline"] + (240,), 0.050, closed=True)
+    elif spec["dorsal"] == "wave":
+        # 【2026-12-27 下午新增】深海蓝大鱼（fish_large_tide）的“圆帆背鳍”：一整片圆鼓鼓的帆形背鳍 + 一个小圆峰，
+        # 配合同样圆胖的身体（body_h 1.08）和温柔垂眼皮，让大鱼层也有不靠尖刺/凶眼就能一眼认出的成员。
+        # 造型仍由贝塞尔曲线围成（与玩家金冠/普通圆鳍同一画法），颜色取该鱼色板的鳍色。
+        dorsal = bez((X(-0.76), Y(-0.78)), (X(-0.80), Y(-1.22)), (X(-0.42), Y(-1.42)), (X(-0.06), Y(-1.34)))
+        dorsal += bez((X(-0.06), Y(-1.34)), (X(0.24), Y(-1.26)), (X(0.40), Y(-1.06)), (X(0.30), Y(-0.88)))
+        dorsal += bez((X(0.30), Y(-0.88)), (X(0.24), Y(-0.78)), (X(0.14), Y(-0.74)), (X(0.08), Y(-0.72)))
+        dorsal.append((X(-0.52), Y(-0.62)))
+        c.fill_grad_poly(dorsal, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(-1.42), Y(-0.62))
+        c.stroke(dorsal, col["outline"] + (240,), 0.052, closed=True)
+        # 帆面上一道柔和高光弧 + 两颗小水珠亮点（仍是软陶手作感，不画硬尖角）
+        c.stroke(bez((X(-0.46), Y(-1.02)), (X(-0.30), Y(-1.24)), (X(-0.08), Y(-1.30)), (X(0.08), Y(-1.24))),
+                 col["fin_hi"] + (165,), 0.055)
+        c.fill_ellipse_overlay((X(-0.30) - 0.045 * R, Y(-1.16) - 0.045 * R, X(-0.30) + 0.045 * R, Y(-1.16) + 0.045 * R), col["fin_hi"] + (185,))
+        c.fill_ellipse_overlay((X(0.02) - 0.032 * R, Y(-1.22) - 0.032 * R, X(0.02) + 0.032 * R, Y(-1.22) + 0.032 * R), col["fin_hi"] + (165,))
+        # 圆润的大腹鳍（与尖刺大鱼的腹鳍同位置，但改成圆角轮廓）
+        belly_fin = bez((X(0.26), Y(0.84)), (X(0.10), Y(1.06)), (X(-0.22), Y(1.24)), (X(-0.44), Y(1.26)))
+        belly_fin += bez((X(-0.44), Y(1.26)), (X(-0.44), Y(1.08)), (X(-0.34), Y(0.90)), (X(-0.18), Y(0.78)))
+        c.fill_grad_poly(belly_fin, [(0.0, col["fin_top"]), (1.0, col["fin_bottom"])], Y(0.74), Y(1.30))
+        c.stroke(belly_fin, col["outline"] + (235,), 0.048, closed=True)
+        c.stroke(bez((X(0.02), Y(0.96)), (X(-0.12), Y(1.06)), (X(-0.26), Y(1.14)), (X(-0.36), Y(1.16))),
+                 col["fin_hi"] + (150,), 0.046)
     else:
         # 玩家：金色“小帆冠”背鳍（顶部圆润带一颗小星）；小鱼/中鱼：圆润单峰背鳍
         if kind == "player":
@@ -624,6 +747,25 @@ def draw_fish_art(name: str, spec: dict) -> Image.Image:
         for dx, dy in ((-0.36, -0.30), (0.02, -0.44), (-0.10, -0.02)):
             arc = bez((X(dx - 0.20), Y(dy - 0.10)), (X(dx - 0.06), Y(dy + 0.16)), (X(dx + 0.12), Y(dy + 0.16)), (X(dx + 0.24), Y(dy - 0.10)), n=12)
             c.stroke(arc, col["pattern"] + (105,), 0.045, clip=body_mask)
+    elif pattern == "waves":
+        # 【2026-12-27 下午新增】横向波浪纹（翡翠绿中鱼、琥珀橙红大鱼）：三条平行的圆头正弦软陶糖霜线。
+        # 每条线用 33 个采样点连成折线，振幅 0.085R、周期约 1.2R；clip=body_mask 保证线不涂出身体椭圆。
+        for dy0 in (-0.50, -0.08, 0.34):
+            wavy = [(X(-0.96 + 1.92 * i / 32), Y(dy0 + 0.085 * math.sin((i / 32) * math.tau * 1.7 + dy0 * 4.0))) for i in range(33)]
+            c.stroke(wavy, col["pattern"] + (160,), 0.060, clip=body_mask)
+    elif pattern == "chevron":
+        # 【2026-12-27 下午新增】人字纹（柠檬黄小鱼、靛蓝中鱼）：三条上下折返的“V”形软陶糖霜线，圆头笔触。
+        for dx0 in (-0.68, -0.22, 0.24):
+            zig = [(X(dx0), Y(-0.64)), (X(dx0 + 0.24), Y(-0.22)), (X(dx0), Y(0.22)), (X(dx0 + 0.24), Y(0.64))]
+            c.stroke(zig, col["pattern"] + (175,), 0.072, clip=body_mask)
+    elif pattern == "bubbles":
+        # 【2026-12-27 下午新增】泡泡环（珊瑚粉小鱼、深海蓝大鱼）：五枚空心小圆环，像软陶上压出的水泡印。
+        # 每枚环先在透明临时图层上画 outline，再用 composite(layer, body_mask) 只保留身体内部的部分。
+        for dx, dy, rr in ((-0.54, -0.24, 0.105), (-0.22, -0.46, 0.070), (-0.04, -0.10, 0.125), (0.34, -0.40, 0.060), (-0.46, 0.20, 0.070)):
+            ring_layer, ring_draw = c.new_layer()
+            ring_draw.ellipse(c._box((X(dx) - rr * R, Y(dy) - rr * R, X(dx) + rr * R, Y(dy) + rr * R)),
+                              outline=col["pattern"] + (185,), width=c._w(0.048))
+            c.composite(ring_layer, body_mask)
 
     # 星屑圆点/四角星（玩家：身体左侧两颗小点 + 上缘一颗金色大星；其他鱼按 star_scale 小缀一颗）
     star_scale = spec["star_scale"]
@@ -695,6 +837,29 @@ def draw_fish_art(name: str, spec: dict) -> Image.Image:
         # 眼下小眼袋弧线
         c.stroke(bez((X(ex - 0.08), Y(ey + 0.34)), (X(ex + 0.04), Y(ey + 0.42)), (X(ex + 0.16), Y(ey + 0.40)), (X(ex + 0.26), Y(ey + 0.28))),
                  col["shade"] + (140,), 0.035)
+    elif style == "gentle":
+        # 【2026-12-27 下午新增】温柔大眼（只用于 fish_large_tide）：圆亮眼白 + 稍微下垂的上眼皮 + 眼尾两根小翘睫毛。
+        # 与 fierce 的区别：不压斜眉、不露牙，瞳孔仍是圆的；上眼皮是身体同系 shade 色、半透明叠在眼白上缘，
+        # 所以看起来像在安静地看人，而不是瞪人。眼睛位置/大小仍按 ex=0.60、ey=-0.20、eye_r 计算，只影响造型不影响碰撞。
+        c.fill_ellipse_overlay((X(ex) - er * R, Y(ey) - er * R, X(ex) + er * R, Y(ey) + er * R), col["eye_white"] + (255,))
+        eye_outline = Image.new("RGBA", (c.W, c.H), (0, 0, 0, 0))
+        ImageDraw.Draw(eye_outline).ellipse(c._box((X(ex) - er * R, Y(ey) - er * R, X(ex) + er * R, Y(ey) + er * R)),
+                                            outline=col["outline"] + (230,), width=c._w(0.036))
+        c.composite(eye_outline)
+        pr = er * 0.60 * R
+        px, py = X(ex + 0.06), Y(ey + 0.04)
+        c.fill_ellipse_overlay((px - pr, py - pr, px + pr, py + pr), col["pupil"] + (255,))
+        c.fill_ellipse_overlay((px - pr * 0.52, py - pr * 0.64, px - pr * 0.02, py - pr * 0.14), rgb("#FFFFFF") + (248,))
+        c.fill_ellipse_overlay((px + pr * 0.14, py + pr * 0.18, px + pr * 0.46, py + pr * 0.50), rgb("#FFFFFF") + (205,))
+        # 温柔的上眼皮：只盖住眼白最上面一小条（高度约 0.22×眼球半径），颜色用 shade 的半透明；clip 到眼睛椭圆里
+        lid_layer, lid_draw = c.new_layer()
+        lid_draw.ellipse(c._box((X(ex) - er * 1.02 * R, Y(ey - er * 1.06), X(ex) + er * 1.02 * R, Y(ey + er * 0.10))),
+                         fill=col["shade"] + (120,))
+        eye_disk = c.mask_ellipse((X(ex) - er * 0.94 * R, Y(ey - er * 0.94), X(ex) + er * 0.94 * R, Y(ey + er * 0.94)))
+        c.composite(lid_layer, eye_disk)
+        # 眼尾两根小翘睫毛（从眼睛左上缘向外上方翘起，圆头短线）
+        c.stroke([(X(ex - 0.74 * er), Y(ey - 0.78 * er)), (X(ex - 1.02 * er), Y(ey - 1.04 * er))], col["outline"] + (235,), 0.040)
+        c.stroke([(X(ex - 0.92 * er), Y(ey - 0.44 * er)), (X(ex - 1.24 * er), Y(ey - 0.58 * er))], col["outline"] + (225,), 0.036)
     else:
         # 玩家/小鱼/中鱼：圆亮大眼 —— 奶油白眼白 + 深梅色瞳孔 + 一主一副两颗白色高光
         c.fill_ellipse_overlay((X(ex) - er * R, Y(ey) - er * R, X(ex) + er * R, Y(ey) + er * R), col["eye_white"] + (255,))
@@ -931,6 +1096,7 @@ def build_asset(name: str) -> Image.Image:
     # 【2026-12-27 注】名字到绘制函数的映射：FISH_SPECS 的 7 个键 → draw_fish_art(name, FISH_SPECS[name])；
     #   "bg_light" / "bg_dark" → draw_background("light" / "dark")；"bubble" → draw_bubble()。返回的是内存里的 PIL Image（还没写盘）；
     #   未知名字抛 ValueError，错误信息里带上全部可选名。
+    # 【2026-12-27 下午注】FISH_SPECS 已扩到 13 个键（原 7 + 新 6），这里不用改：所有鱼都走 draw_fish_art(name, spec) 同一入口。
     if name in FISH_SPECS:
         return draw_fish_art(name, FISH_SPECS[name])
     if name == "bg_light":
@@ -943,10 +1109,75 @@ def build_asset(name: str) -> Image.Image:
 
 
 def all_asset_names() -> list[str]:
-    """全部素材名（不含 .png）：7 张鱼 + 2 张背景 + 1 张气泡。"""
+    """全部素材名（不含 .png）：7 张鱼 + 2 张背景 + 1 张气泡。
+    【2026-12-27 下午注】现在是 13 张鱼（原 7 + 新 6）+ 2 张背景 + 1 张气泡 = 16 张；顺序仍为 FISH_SPECS 的定义顺序在前、背景/气泡在后。"""
     # 【2026-12-27 注】顺序 = FISH_SPECS 的 7 个键（按定义顺序）+ ["bg_light", "bg_dark", "bubble"]，共 10 项；
     #   main() 的全量生成、名字校验与未知名字的错误提示都用这个列表。
     return list(FISH_SPECS.keys()) + ["bg_light", "bg_dark", "bubble"]
+
+
+def asset_groups() -> dict[str, list[str]]:
+    """【2026-12-27 下午新增】把 16 个素材名按体型/用途分组，供 --group 批量生成与 --list 打印使用。
+    返回 {分组名: [素材名...]}：
+      player（玩家鱼）/ small（4 条小鱼）/ medium（4 条中鱼）/ large（4 条大鱼）/ bg（亮暗背景）/ bubble（气泡）
+      fish（= FISH_SPECS 全部 13 条鱼）/ new（下午新增的 6 种鱼）/ all（全部 16 个素材）。
+    分组按 FISH_SPECS 的 kind 字段自动归类，所以以后往 FISH_SPECS 加鱼不用手工改这里。
+    """
+    groups: dict[str, list[str]] = {"player": [], "small": [], "medium": [], "large": [], "bg": ["bg_light", "bg_dark"], "bubble": ["bubble"]}
+    for name, spec in FISH_SPECS.items():
+        kind = spec["kind"]
+        if kind == "player":
+            groups["player"].append(name)
+        elif kind in ("small", "medium", "large"):
+            groups[kind].append(name)
+    groups["fish"] = list(FISH_SPECS.keys())
+    groups["new"] = list(NEW_SPECIES)
+    groups["all"] = all_asset_names()
+    return groups
+
+
+def resolve_names(only: str, group_arg: str) -> list[str]:
+    """【2026-12-27 下午新增】把命令行里的 --only 与 --group 解析成最终要处理的素材名列表。
+    @param only 逗号分隔的精确素材名（不含 .png），例如 "fish_player,fish_large_tide"。
+    @param group_arg 逗号分隔的分组名，例如 "small,new" 或 "all"（可选名见 asset_groups()）。
+    @returns list[str]：去重后的素材名，顺序固定为 all_asset_names() 的定义顺序；两者都为空时返回全部 16 项。
+    错误处理：未知素材名或未知分组名 → SystemExit 并列出全部可选项（避免拼错后静默跳过）。不读写文件。
+    """
+    groups = asset_groups()
+    only_names = [n.strip() for n in only.split(",") if n.strip()]
+    group_names = [g.strip().lower() for g in group_arg.split(",") if g.strip()]
+    if not only_names and not group_names:
+        return all_asset_names()
+    known = set(all_asset_names())
+    unknown = [n for n in only_names if n not in known]
+    if unknown:
+        raise SystemExit(f"未知素材名: {', '.join(unknown)}；可选: {', '.join(all_asset_names())}")
+    unknown_groups = [g for g in group_names if g not in groups]
+    if unknown_groups:
+        raise SystemExit(f"未知素材分组: {', '.join(unknown_groups)}；可选: {', '.join(groups.keys())}")
+    chosen: set[str] = set(only_names)
+    for g in group_names:
+        chosen.update(groups[g])
+    return [n for n in all_asset_names() if n in chosen]
+
+
+def print_asset_list() -> None:
+    """【2026-12-27 下午新增】--list 的实现：把分组与逐项规格打印到标准输出，不读写任何文件。"""
+    groups = asset_groups()
+    print(f"《大鱼吃小鱼》原创素材共 {len(all_asset_names())} 项（鱼 {len(FISH_SPECS)}：原 7 + 新 {len(NEW_SPECIES)}；背景 2；气泡 1）")
+    print("分组（--group 可用名）：")
+    for g in ("player", "small", "medium", "large", "new", "fish", "bg", "bubble", "all"):
+        print(f"  {g:7s} ({len(groups[g]):2d}): {', '.join(groups[g])}")
+    print("逐项：")
+    for name in all_asset_names():
+        if name in FISH_SPECS:
+            sp = FISH_SPECS[name]
+            mark = " [NEW]" if name in NEW_SPECIES else ""
+            print(f"  {name:20s} 320x320 RGBA  fish   kind={sp['kind']:6s} pattern={sp['pattern']:10s} dorsal={sp['dorsal']:5s} eye={sp['eye_style']:6s}{mark}")
+        elif name == "bubble":
+            print(f"  {name:20s} 64x64   RGBA  bubble")
+        else:
+            print(f"  {name:20s} 800x800 RGB   background")
 
 
 def save_asset(name: str, img: Image.Image, out_dir: Path) -> Path:
@@ -977,7 +1208,78 @@ def save_asset(name: str, img: Image.Image, out_dir: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def compose_preview(out_dir: Path, preview_dir: Path) -> list[Path]:
+def _preview_font(size: int):
+    """【2026-12-27 下午新增】预览图标签字体：优先用 Pillow 自带的默认字体（支持 size 参数的版本），老版本回退到固定字号。
+    不读取任何外部字体文件；这些文字只出现在仓库外的预览拼图里，线上 PNG 素材本身不含文字。"""
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _fish_sheet(order: list[str], loader, out_path: Path, dark: bool, title: str = "") -> Path:
+    """【2026-12-27 下午新增】把若干鱼素材排成圆角卡片一览图并保存（亮/暗两套配色），返回写出的路径。
+    @param order 鱼素材名列表；@param loader 读取素材 RGBA 图的函数；@param out_path 输出 PNG 路径；
+    @param dark True=深色底（#1E1929 底 + 深紫卡片 + 浅色字），False=浅紫底（#EEE8FA + 奶白卡片 + 深紫字）；
+    @param title 可选英文标题（默认字体只保证 ASCII 清晰，所以标题用英文）。
+    布局：5 列，每格 320×226；鱼图缩到 190×190 居中偏上，底部一行小字写素材短名（新鱼加 [NEW]）。
+    只用于仓库外预览（--preview-dir），不写 assets/，不在线上出现。"""
+    cols, cell_w, cell_h, art_px, pad, gap = 5, 320, 226, 190, 14, 12
+    rows = (len(order) + cols - 1) // cols
+    top = 34 if title else 0
+    width = pad * 2 + cols * cell_w + (cols - 1) * gap
+    height = pad * 2 + top + rows * cell_h + (rows - 1) * gap
+    bg = rgb("#1E1929") if dark else rgb("#EEE8FA")
+    card_fill = (39, 31, 72, 255) if dark else (251, 249, 254, 235)
+    card_outline = (255, 255, 255, 34) if dark else (56, 35, 98, 34)
+    text_fill = (244, 238, 255) if dark else (56, 42, 96)
+    sheet = Image.new("RGBA", (width, height), bg + (255,))
+    if title:
+        ImageDraw.Draw(sheet).text((pad + 4, pad - 2), title, fill=text_fill, font=_preview_font(19))
+    label_font = _preview_font(15)
+    for i, name in enumerate(order):
+        cx = pad + (i % cols) * (cell_w + gap)
+        cy = pad + top + (i // cols) * (cell_h + gap)
+        cell = Image.new("RGBA", (cell_w, cell_h), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cell)
+        cd.rounded_rectangle((1, 1, cell_w - 2, cell_h - 2), radius=26, fill=card_fill, outline=card_outline, width=2)
+        art = loader(name).resize((art_px, art_px), Image.Resampling.LANCZOS)
+        cell.alpha_composite(art, ((cell_w - art_px) // 2, 8))
+        label = name.replace("fish_", "") + ("  [NEW]" if name in NEW_SPECIES else "")
+        tw = cd.textlength(label, font=label_font)
+        cd.text(((cell_w - tw) / 2, cell_h - 28), label, fill=text_fill, font=label_font)
+        sheet.alpha_composite(cell, (cx, cy))
+    sheet.convert("RGB").save(out_path, format="PNG")
+    return out_path
+
+
+def _new_species_sheet(out_path: Path, loader) -> Path:
+    """【2026-12-27 下午新增】新增 6 种鱼的亮底（上排）/暗底（下排）对照图：检查新鱼在两种主题下水里的辨识度。
+    每格 300×216，鱼图缩到 164×164；上排奶白卡片，下排深紫卡片，底部标注素材短名与 (light)/(dark)。"""
+    cols, cell_w, cell_h, art_px, pad, gap = len(NEW_SPECIES), 300, 216, 164, 14, 12
+    width = pad * 2 + cols * cell_w + (cols - 1) * gap
+    height = pad * 2 + cell_h * 2 + gap
+    sheet = Image.new("RGBA", (width, height), rgb("#E9E2FA") + (255,))
+    label_font = _preview_font(15)
+    for row, dark in enumerate((False, True)):
+        card_fill = (34, 27, 60, 255) if dark else (251, 249, 254, 240)
+        card_outline = (255, 255, 255, 36) if dark else (56, 35, 98, 36)
+        text_fill = (245, 240, 255) if dark else (48, 34, 80)
+        for col, name in enumerate(NEW_SPECIES):
+            cell = Image.new("RGBA", (cell_w, cell_h), (0, 0, 0, 0))
+            cd = ImageDraw.Draw(cell)
+            cd.rounded_rectangle((1, 1, cell_w - 2, cell_h - 2), radius=24, fill=card_fill, outline=card_outline, width=2)
+            art = loader(name).resize((art_px, art_px), Image.Resampling.LANCZOS)
+            cell.alpha_composite(art, ((cell_w - art_px) // 2, 6))
+            label = name.replace("fish_", "") + ("  (light)" if not dark else "  (dark)")
+            tw = cd.textlength(label, font=label_font)
+            cd.text(((cell_w - tw) / 2, cell_h - 28), label, fill=text_fill, font=label_font)
+            sheet.alpha_composite(cell, (pad + col * (cell_w + gap), pad + row * (cell_h + gap)))
+    sheet.convert("RGB").save(out_path, format="PNG")
+    return out_path
+
+
+def compose_preview(out_dir: Path, preview_dir: Path, fallback_dir: Path | None = None) -> list[Path]:
     """用刚生成的素材拼出便于肉眼检查的预览图（亮/暗游戏画面 + 透明素材一览），返回写出的文件列表。"""
     # 【2026-12-27 注】产出 4 张图到 preview_dir（不是 out_dir），返回它们的路径列表：
     #   · preview_light.png / preview_dark.png：800×800 模拟游戏画面——背景 + 3 枚动态气泡（三个三元组依次是 中心 x、中心 y、边长像素：(238,336,26)(520,250,18)(430,690,14)）+ layout 里的 8 条鱼 + 玩家鱼（r=26，圆心 (400,440)）；
@@ -986,17 +1288,32 @@ def compose_preview(out_dir: Path, preview_dir: Path) -> list[Path]:
     #   预览里的鱼按“边长 = round(4.4×r)、图像中心对准圆心”贴上去，正是页面 drawImage 的实际尺寸关系；layout 每项是 (素材名, 圆心 x, 圆心 y, 碰撞半径 r)。
     #   它只读 out_dir 里的 PNG（load() 用 Image.open），所以 --only 只生成一部分素材时预览可能因缺其它素材而 FileNotFoundError；
     #   preview_dir 不做“必须在仓库外”的检查（与 snake 脚本不同），请自己放在仓库外或 _tmp。
+    # 【2026-12-27 下午注】现状更新（上面旧注释保留作历史）：
+    #   · 现在产出 6 张：preview_light.png / preview_dark.png（重新排布为 13 条 AI 鱼 + 玩家，圆心互不压住）、
+    #     preview_assets.png（亮底 13 张鱼一览，5 列×3 行）、preview_assets_dark.png（同排布暗底一览，检查亮暗主题都可读）、
+    #     preview_new_species.png（下午新增 6 种鱼，上排亮底/下排暗底对照）、preview_backgrounds.png（亮暗背景并排）。
+    #   · 新增 fallback_dir 参数（默认 OUT_DIR）：out_dir 缺文件时按顺序到 fallback_dir 只读查找，两处都没有才抛 FileNotFoundError
+    #     （错误信息带缺失素材名）。所以“--only / --group 部分生成 + --preview-dir”也能拼出完整预览。
     preview_dir.mkdir(parents=True, exist_ok=True)
     saved: list[Path] = []
+    fallback = fallback_dir if fallback_dir is not None else OUT_DIR
 
     def load(name: str) -> Image.Image:
-        return Image.open(out_dir / f"{name}.png").convert("RGBA")
+        for folder in (out_dir, fallback):
+            candidate = folder / f"{name}.png"
+            if candidate.exists():
+                return Image.open(candidate).convert("RGBA")
+        raise FileNotFoundError(f"预览需要素材 {name}.png，但 {out_dir} 与 {fallback} 里都没有；请先完整生成一次")
 
     # 预览 A/B：模拟 800×800 游戏里的实际大小（边长 = 4.4×r，圆心对齐），亮/暗各一张
     layout = [  # (素材名, 圆心 x, 圆心 y, 碰撞半径 r)
-        ("fish_small_mint", 150, 196, 11.5), ("fish_small_sky", 655, 152, 12.5), ("fish_small_mint", 244, 610, 10),
-        ("fish_medium_apricot", 688, 462, 20), ("fish_medium_orchid", 136, 430, 21), ("fish_medium_orchid", 560, 700, 18),
-        ("fish_large_berry", 648, 268, 38), ("fish_large_grape", 152, 596, 33),
+        ("fish_small_mint", 150, 196, 11.5), ("fish_small_sky", 655, 132, 12.5),
+        ("fish_small_lemon", 258, 618, 10.5), ("fish_small_coral", 556, 704, 11.5),
+        ("fish_medium_apricot", 688, 470, 20), ("fish_medium_orchid", 130, 438, 21),
+        ("fish_medium_jade", 548, 228, 20), ("fish_medium_cobalt", 300, 128, 19),
+        ("fish_large_berry", 660, 318, 38), ("fish_large_grape", 138, 618, 33),
+        ("fish_large_ember", 430, 690, 32), ("fish_large_tide", 360, 330, 36),
+        ("fish_small_coral", 470, 530, 9.5),
     ]
     for theme in ("light", "dark"):
         canvas = load(f"bg_{theme}")
@@ -1009,7 +1326,7 @@ def compose_preview(out_dir: Path, preview_dir: Path) -> list[Path]:
             size = int(round(4.4 * r))
             art = load(name).resize((size, size), Image.Resampling.LANCZOS)
             canvas.alpha_composite(art, (int(round(x - size / 2)), int(round(y - size / 2))))
-        # 玩家鱼：放在下方中央（r=26），与其他鱼保持距离
+        # 玩家鱼：放在下方中央偏上（r=26），与其他鱼保持距离
         size = int(round(4.4 * 26))
         art = load("fish_player").resize((size, size), Image.Resampling.LANCZOS)
         canvas.alpha_composite(art, (int(round(400 - size / 2)), int(round(440 - size / 2))))
@@ -1017,20 +1334,15 @@ def compose_preview(out_dir: Path, preview_dir: Path) -> list[Path]:
         canvas.convert("RGB").save(out, format="PNG")
         saved.append(out)
 
-    # 预览 C：素材一览（浅紫软陶底 + 两行排布，每条 240px 宽），直观检查透明背景、描边与颜色
-    sheet = Image.new("RGBA", (1560, 560), rgb("#EEE8FA") + (255,))
-    order = ["fish_player", "fish_small_mint", "fish_small_sky", "fish_medium_apricot", "fish_medium_orchid", "fish_large_berry", "fish_large_grape"]
-    for i, name in enumerate(order):
-        col_i, row_i = i % 4, i // 4
-        cell = Image.new("RGBA", (360, 250), (0, 0, 0, 0))
-        cd = ImageDraw.Draw(cell)
-        cd.rounded_rectangle((6, 6, 354, 244), radius=28, fill=(251, 249, 254, 220), outline=(56, 35, 98, 30), width=2)
-        art = load(name).resize((224, 224), Image.Resampling.LANCZOS)
-        cell.alpha_composite(art, (68, 13))
-        sheet.alpha_composite(cell, (18 + col_i * 378, 18 + row_i * 268))
-    out = preview_dir / "preview_assets.png"
-    sheet.convert("RGB").save(out, format="PNG")
-    saved.append(out)
+    # 预览 C：素材一览（亮底 + 暗底各一张），直观检查透明背景、描边与颜色在两种主题下的可读性
+    order = ["fish_player", "fish_small_mint", "fish_small_sky", "fish_small_lemon", "fish_small_coral",
+             "fish_medium_apricot", "fish_medium_orchid", "fish_medium_jade", "fish_medium_cobalt",
+             "fish_large_berry", "fish_large_grape", "fish_large_ember", "fish_large_tide"]
+    assert sorted(order) == sorted(FISH_SPECS.keys()), "预览清单与 FISH_SPECS 不一致"
+    saved.append(_fish_sheet(order, load, preview_dir / "preview_assets.png", False, "Star-clay fish assets - light"))
+    saved.append(_fish_sheet(order, load, preview_dir / "preview_assets_dark.png", True, "Star-clay fish assets - dark"))
+    # 预览 C2：下午新增 6 种鱼在亮/暗底的对照
+    saved.append(_new_species_sheet(preview_dir / "preview_new_species.png", load))
 
     # 预览 D：亮/暗背景并排（缩成各 400 高），快速看水波/水草/气泡是否太抢戏
     pair = Image.new("RGB", (840, 420), rgb("#1E1929"))
@@ -1042,32 +1354,87 @@ def compose_preview(out_dir: Path, preview_dir: Path) -> list[Path]:
     return saved
 
 
+def _png_bytes(img: Image.Image) -> bytes:
+    """【2026-12-27 下午新增】把 PIL 图片按与 save_asset() 完全相同的参数（PNG、optimize=True）编码成字节，内存中完成、不写盘。
+    --check 用它和磁盘上的 PNG 做逐字节比较，从而确认“同一脚本重复生成结果一致”。"""
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def check_assets(names: list[str], out_dir: Path) -> int:
+    """【2026-12-27 下午新增】--check 的实现：把 names 在内存里重新生成，与 out_dir 里已入库的 PNG 逐字节比较（不写任何文件）。
+    @param names 要核对的素材名；@param out_dir 已入库 PNG 所在目录（通常就是仓库 assets/games/fish）。
+    @returns int：缺失或像素不一致的条目数（0 = 全部通过）。副作用：只读磁盘 + 在内存里画图，不改任何文件。
+    每行输出：SAME（字节一致 + sha256 前 12 位）/ PIXEL（字节不同但解码后像素完全一致）/ DIFF（像素不同）/ MISSING（文件不存在）。
+    【2026-12-27 手机端补充】PNG 编码器（zlib/Pillow 版本）不同会造成“像素一致但文件字节不同”：
+    在手机 Pillow 13 上重生成 16 张素材时，旧 10 张与新 6 张全部像素一致、仅压缩字节相差几十到几百字节。
+    因此判定标准改为“像素完全一致即通过”，字节不一致单独标 PIXEL；只有缺失或像素不同才计入失败（退出码非 0）。
+    """
+    diffs = 0
+    for name in names:
+        path = out_dir / f"{name}.png"
+        img = build_asset(name)
+        fresh = _png_bytes(img)
+        digest = hashlib.sha256(fresh).hexdigest()[:12]
+        if not path.exists():
+            print(f"MISSING {name:20s} 期望 {len(fresh)} bytes (sha256 {digest})，但 {path} 不存在")
+            diffs += 1
+            continue
+        disk = path.read_bytes()
+        if disk == fresh:
+            print(f"SAME    {name:20s} {len(fresh):>7d} bytes  sha256 {digest}")
+        else:
+            same_pixels = False
+            try:
+                same_pixels = Image.open(io.BytesIO(disk)).convert("RGBA").tobytes() == img.convert("RGBA").tobytes()
+            except Exception:
+                same_pixels = False
+            if same_pixels:
+                print(f"PIXEL   {name:20s} 磁盘 {len(disk)} bytes / 重新生成 {len(fresh)} bytes (sha256 {digest})，像素一致（仅编码字节不同）")
+            else:
+                print(f"DIFF    {name:20s} 磁盘 {len(disk)} bytes / 重新生成 {len(fresh)} bytes (sha256 {digest})，像素不一致")
+                diffs += 1
+    print(f"CHECK {len(names) - diffs}/{len(names)} 通过（像素一致；字节差异标 PIXEL，目录：{out_dir}）")
+    return diffs
+
+
 def main() -> None:
     """命令行入口：解析参数 → 逐个生成素材 → 自检并打印清单 → 可选输出预览拼图。"""
     # 【2026-12-27 注】步骤：① argparse 解析 --only / --out / --preview-dir；② names = --only 按逗号拆分、去空格、丢掉空项，空则 all_asset_names()；
     #   ③ 逐个校验名字（未知 → SystemExit 列出全部可选名）；④ 逐个 build_asset() → save_asset() → 打印 “OK 名字 宽x高 模式 字节数 -> 路径”；
     #   ⑤ 如果给了 --preview-dir 就 compose_preview(out_dir, preview_dir) 并打印 “PREVIEW 路径”。
     #   注意：--out 没有“必须在仓库外”的保护，不传就是直接覆盖仓库 assets/games/fish/ 的正式素材；试验时请用 --out 指到 _tmp 或仓库外。
+    # 【2026-12-27 下午注】CLI 扩展（旧参数行为不变）：
+    #   单张：--only fish_large_tide
+    #   批量：--group small / --group new / --group fish / --group small,medium / --group all（分组名见 --list）；--only 与 --group 可同时给（取并集，去重）
+    #   清单：--list（只打印分组 + 逐项规格，不生成）
+    #   预览：--preview-dir <仓库外目录>（6 张拼图；缺的素材会从仓库默认目录只读回退，所以 --only/--group 后也能预览）
+    #   校验：--check（把 out_dir 里的 PNG 与“当前脚本内存重生成”的结果逐字节比较，不写盘；全一致退出码 0，否则非 0）
+    #   可复现：背景的随机星屑用固定种子；画面不使用任何未固定种子的随机数，同一 Pillow 版本下重复生成字节一致。
     parser = argparse.ArgumentParser(description="生成《大鱼吃小鱼》原创 PNG 素材（Pillow 几何绘制，不联网）")
     parser.add_argument("--only", default="", help="只生成指定素材，多个用逗号分隔（如 fish_player,bg_dark）")
+    parser.add_argument("--group", default="", help="按分组批量生成，逗号分隔：player/small/medium/large/new/fish/bg/bubble/all（清单用 --list 查看）")
     parser.add_argument("--out", default=str(OUT_DIR), help="输出目录（默认仓库 assets/games/fish）")
     parser.add_argument("--preview-dir", default="", help="额外输出预览拼图到该目录（建议放仓库外的 _tmp 下）")
+    parser.add_argument("--list", action="store_true", help="只打印分组与逐项素材清单后退出（不生成文件）")
+    parser.add_argument("--check", action="store_true", help="不写文件：校验 out_dir 中已入库 PNG 是否与当前脚本重新生成的结果逐字节一致")
     args = parser.parse_args()
 
-    names = [n.strip() for n in args.only.split(",") if n.strip()] or all_asset_names()
-    unknown = [n for n in names if n not in all_asset_names()]
-    if unknown:
-        raise SystemExit(f"未知素材名: {', '.join(unknown)}；可选: {', '.join(all_asset_names())}")
+    if args.list:
+        print_asset_list()
+        return
+    names = resolve_names(args.only, args.group)
     out_dir = Path(args.out)
+    if args.check:
+        # 退出码 = 不一致/缺失数量；0 表示全部一致。注意这里不会创建目录或写任何素材。
+        raise SystemExit(check_assets(names, out_dir))
     for name in names:
         img = build_asset(name)
         path = save_asset(name, img, out_dir)
         print(f"OK {name:22s} {img.size[0]}x{img.size[1]} {img.mode:4s} {path.stat().st_size:>8d} bytes  -> {path}")
     if args.preview_dir:
-        # 预览要用到全部素材，所以先确保其余素材已存在（缺失时按默认目录补齐检查）
-        # 【2026-12-27 注】上面括号里的“缺失时按默认目录补齐检查”与实际代码不符：这里没有补齐逻辑，compose_preview 只会从 out_dir 读取
-        #   全部 10 张 PNG；如果之前用 --only 只生成了一部分、又不把缺失素材补进 out_dir，预览会因 FileNotFoundError 失败。
-        #   需要预览时请先完整生成（不带 --only）或确认 out_dir 里 10 张齐全。
+        # 预览要用到全部素材；compose_preview 会先找 out_dir，缺的再只读回退到仓库默认目录 OUT_DIR（原“缺文件直接报错”已放宽，见函数注释）。
         for p in compose_preview(out_dir, Path(args.preview_dir)):
             print(f"PREVIEW {p}")
 

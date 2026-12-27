@@ -4,12 +4,15 @@
      不要求登录、不判断站长身份、不连后台 API、不拿任何账号令牌；文字不出本机，模型首次下载约 170MB，之后走浏览器/Service Worker 缓存。
 样式模板：games/tts.html（旧声库实验室，现已重定向到本页）黑紫风格 + 深色适配。
 【加载顺序（按文档出现顺序，改动时不能乱）】
-  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=23 三份样式。
+  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=24 三份样式。
      【2026-12-27 注】head 末尾还加载了 /site-icons.css?v=1 与 /site-icons.js?v=1：全站原创图标显示层（把图片/按钮等 emoji 容器换成软陶徽章，并补提示框样式），资源都在本站、无外链字体。
-  2. body 末尾：内联主题脚本 → 主内容（顶部简要提示、文本框、常用语速/音色、更多设置折叠区、进度/试听与底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=29。
+  2. body 末尾：内联主题脚本 → 主内容（顶部简要提示、文本框、常用语速/音色、更多设置折叠区、进度/试听与底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=30。
      php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；app.js 加载后直接启动本地 Worker，不再等待登录门禁。
+     【2026-12-27 下午注】app.js 从 ?v=29 升到 ?v=30：下载进度改为按真实字节单调推进（去掉会被每块重置的平滑动画）、
+     进度条改用设计系统主色渐变（亮/暗各一套，百分比数字移到条外右侧）、下载失败保留当前进度并出现「重试下载」按钮；
+     tts-web/sw.js 的 VERSION 同步升到 tts-web-v37。样式仍写在本页内联 <style>，没有新增独立 CSS 文件，CORE 清单无需增加条目。
 【主要脚本关系】
-  - app.js?v=29：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
+  - app.js?v=30：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度/重试与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
     模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
   - tts-worker.js?v=24：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；发给页面的阶段/错误文案改成普通人话；
   - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（缓存名/VERSION 都在 sw.js 里维护）；
@@ -85,11 +88,28 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .ctl b { color:#C2B2F0; }
 .dark-mode .msg { color:#C9C2D8; }
 .dark-mode .back-home { background:#333; color:#bb9cff; }
-/* 区块：进度区细节 —— #progWrap 里阶段说明 .msg 的顶部间距；最后一条选择器命中进度条的 #progBar 与百分比盖层 #progPct，
-   暗色下用 !important 把这两个内层子元素的内联背景改成 #333（内联样式优先级更高，不加 !important 盖不住）。
-   进度填充条 #progBar 的渐变与宽度由 app.js 改 style.width，文字 #progPct 由脚本更新。 */
+/* 区块：进度区细节 —— #progWrap 里阶段说明 .msg 的顶部间距。
+   进度填充条 #progBar 的宽度由 app.js 改 style.width；颜色、过渡与百分比数字的样式在下方 .tts-prog-* 规则里统一维护。
+   【2026-12-27 下午注】旧代码这里有一条 `.dark-mode #progWrap > div > div { background:#333 !important; }`：
+   它本来只想给百分比文字垫一层深色底，却同时命中了填充条 #progBar，把内联的紫色渐变盖成 #333——默认深色主题下
+   下载进度条因此看起来「没有颜色」。现在填充条与数字拆开成独立元素（数字移到条外右侧），这条 !important 覆盖已删除。 */
 #progWrap .msg { margin-top:4px; }
-.dark-mode #progWrap > div > div { background:#333 !important; }
+
+/* 区块：2026-12-27 下午重做的进度条配色与布局 —— 轨道（.tts-prog-track）自适应宽度，填充条（.tts-prog-bar）从 0 长到 100%，
+   百分比数字（.tts-prog-pct）固定在条外右侧，不随填充多少改变位置或对比度。颜色取自设计系统主色 --mm-brand / --mm-brand-strong：
+   亮色是深紫→薰衣草渐变（在浅紫轨道 #e6dcf7 上清楚），暗色换成更亮的紫渐变（在深紫轨道 #2a2340 上清楚），数字分别用
+   深紫 #4e2f8e / 浅紫 #e4d8ff。宽度过渡只负责视觉顺滑（真实百分比由 app.js 按字节单调写入，不会回退）；
+   系统开启「减少动态效果」时取消过渡。下载失败的说明文字用 .msg.err（红色），重试按钮沿用全站 .mm-btn 样式，至少 44px 高。 */
+.tts-prog-row { display:flex; align-items:center; gap:10px; }
+.tts-prog-track { flex:1 1 auto; min-width:0; height:22px; border-radius:999px; overflow:hidden; background:#e6dcf7; border:1px solid #cdbde9; box-shadow:inset 0 1px 2px rgba(46,27,84,.12); }
+.tts-prog-bar { height:100%; width:0%; background:linear-gradient(90deg, var(--mm-brand-strong, #6446aa) 0%, var(--mm-brand, #7c5cbf) 45%, #b79cf2 100%); transition:width var(--mm-t-slow, 300ms) var(--mm-t-ease-out, ease-out); }
+.tts-prog-pct { flex:0 0 auto; min-width:3.4em; text-align:right; font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; color:#4e2f8e; }
+body.dark-mode .tts-prog-track, html[data-theme="dark"] .tts-prog-track { background:#2a2340; border-color:#4a3f66; box-shadow:inset 0 1px 3px rgba(0,0,0,.45); }
+body.dark-mode .tts-prog-bar, html[data-theme="dark"] .tts-prog-bar { background:linear-gradient(90deg, #7f5fd0 0%, #a98cf0 55%, #d7c4ff 100%); }
+body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d8ff; }
+.tts-prog-actions { margin-top:8px; }
+.tts-prog-actions button { min-height:44px; margin:0; }
+@media (prefers-reduced-motion: reduce) { .tts-prog-bar { transition:none; } }
 
 /* ===== 2026-12-26 第六轮：首屏更像给普通访客用的「把文字念出来」，不是工程师调音台 ===== */
 /* 提示与底部说明：去掉原来分散在标签里的行内样式，统一成可随主题切换的 .tts-info；
@@ -151,12 +171,28 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 </style>
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=23">
+<link rel="stylesheet" href="/site-system.css?v=24">
 <!-- 全站系统样式：提供亮/暗主题变量、.mm-back-home 返回按钮外观、过渡助手 window.MMTransition，以及名为 mm-dur-1 的 CSS 动画时长自定义属性（本页 .tts-more 的箭头过渡在用），所以要在本页样式之后加载。 -->
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
-<script src="/site-icons.js?v=1" data-auto-icons></script>
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-tts.png） -->
+<link rel="canonical" href="https://maomaowang.top/tts-web/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="网页念文字 · 毛毛的网站">
+<meta property="og:description" content="在浏览器里把文字念成语音，能调语速、音色并下载 WAV。第一次打开需下载约 170MB 的模型，文字不会上传。">
+<meta property="og:url" content="https://maomaowang.top/tts-web/">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-tts.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="网页念文字 · 毛毛的网站 分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="网页念文字 · 毛毛的网站">
+<meta name="twitter:description" content="在浏览器里把文字念成语音，能调语速、音色并下载 WAV。第一次打开需下载约 170MB 的模型，文字不会上传。">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-tts.png?v=1">
 </head>
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -175,8 +211,9 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 
 <h1>把文字念出来</h1>
 
-<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=29 操作；下面每个带 id 的元素在 app.js 开头被缓存
+<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=30 操作；下面每个带 id 的元素在 app.js 开头被缓存
      （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）。
+     2026-12-27 下午起 app.js 还会读取进度区新增的 progTrack 与 retryBtn，用于无障碍进度值与下载失败后的重试。
      改结构时保留这些 id；数据来源：模型下载/合成结果都来自本机 Worker，不来自远端接口。 -->
 <!-- 区块：主卡片 .box —— 2026-12-26 第六轮改为「常用在上、高级收起」：首屏只展示提示、文本框、语速/音色、合成并试听；
      音量、情绪、韵律、句间停顿与读音纠正放进原生 details#moreSettings，展开后仍是原来的控件。
@@ -265,13 +302,19 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
         </div>
     </details>
 
-    <!-- 区块：进度区 #progWrap —— 初始隐藏；下载/准备/合成时由 app.js 的 showProg/hideProg 显示并更新百分比，文案只说人话。 -->
+    <!-- 区块：进度区 #progWrap —— 初始隐藏；下载/准备/合成时由 app.js 的 showProg/hideProg 显示并更新百分比，文案只说人话。
+         2026-12-27 下午重做（下载进度修复）：轨道 #progTrack 与填充条 #progBar 的颜色改为 CSS 类 .tts-prog-track/.tts-prog-bar 控制，
+         不再用内联 background（旧的暗色 !important 会把内联渐变盖成灰色）；百分比数字 #progPct 移到进度条右侧的固定位置；
+         下载失败时保留进度并显示 #retryBtn「重试下载」，点击后由 app.js 从失败的那一卷接着下，百分比不回到 0。 -->
     <div id="progWrap" style="display:none;margin-top:8px;">
-        <div style="background:#efe9ff;border-radius:10px;height:22px;overflow:hidden;position:relative;border:1px solid #d9d0ee;">
-            <div id="progBar" style="height:100%;width:0%;background:linear-gradient(90deg,#7C5CBF,#9d7ce0);transition:width .3s;"></div>
-            <div id="progPct" style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#FBF9FE;text-shadow:0 1px 2px rgba(30, 25, 41,0.5);">0%</div>
+        <div class="tts-prog-row">
+            <div id="progTrack" class="tts-prog-track" role="progressbar" aria-label="模型下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="progBar" class="tts-prog-bar"></div>
+            </div>
+            <div id="progPct" class="tts-prog-pct">0%</div>
         </div>
         <div class="msg" id="progTxt"></div>
+        <div class="tts-prog-actions"><button id="retryBtn" class="mm-btn" type="button" hidden>重试下载</button></div>
     </div>
     <!-- 区块：状态栏 #status —— app.js 的 setStatus(txt, cls) 写文字并切换 'msg' / 'msg ok' / 'msg err' 类；新文案不含内部技术词。 -->
     <div class="msg" id="status"></div>
@@ -302,10 +345,10 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
   };
 </script>
 <!-- 区块：脚本加载顺序（不可调换）—— php2lex.js?v=22 先（暴露 PY_MAP 与 pyToLexiconLine，供 app.js 在保存读音纠正时调用），
-     app.js?v=29 后（主线程 UI，包在 IIFE 里，直接启动本地 Worker；不再挂 __ttsGate* 或需要任何登录门禁）。两者都是普通同步脚本；
+     app.js?v=30 后（主线程 UI，包在 IIFE 里，直接启动本地 Worker；不再挂 __ttsGate* 或需要任何登录门禁）。两者都是普通同步脚本；
      改文件内容要同步递增这里的 ?v= 与 sw.js 的 VERSION。 -->
 <script src="php2lex.js?v=22"></script>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=30"></script>
 
 <!-- 2026-12-26：TTS 对所有人公开。原先的登录门禁遮罩、Firebase 登录脚本、用户状态条与站长欢迎动画已整体移除；
      app.js 在加载后直接启动浏览器本地 Worker。文字只在访客自己的浏览器里合成，不上传服务器，也不需要任何站长令牌。 -->

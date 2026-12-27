@@ -169,3 +169,37 @@
 - TTS：`tts-web/index.html` 默认只突出文本框、语速/音色及预设、合成并试听（下载为次要按钮），音量/情绪/韵律/停顿/读音纠正收进原生 details「更多设置」，全部原 DOM id/功能保留，placeholder 改「欢迎来到毛毛的网站」；`app.js v29`、`tts-worker.js v24` 把阶段、进度、错误、合成结果显示改成自然中文（技术详情只 console.warn），失败后忽略迟到阶段消息；模型 URL、170MB 说明、进度计算、合成/下载逻辑未改。
 - 版本：`site-pages.css v19→v20`（所有引用同步）、`main.js v31→v32`（仅注册地址/注释随缓存）、主 `sw.js CACHE_NAME maomao-v126→v127`（CORE 同步 site-pages v20/main v32）、`weather.js v4→v5`、加载器 v6→v7、`06-uptime-counter.js v2→v3`、TTS app v28→v29 / worker v23→v24 / TTS SW v34→v35；`scripts/build-blog.mjs` V.sitePages→20；未改 site-shell/site-system/tokens.js/业务权限/后端/Firestore 规则。
 - 验证与证据（均仓库外 `_tmp`）：官方徽章真实 Chrome 直接渲染与 SVG 响应证据在 `_tmp/music-badge-audit`；本地真实外网/只读成绩巡检 56/56、可控网络夹具回归 45/45、TTS 主按钮亮暗计算样式专项均通过；截图在 `_tmp/comment-audit/play/shots/round6-after`，JSON/日志在 `_tmp/comment-audit/copy-audit/round6-*`。
+
+
+---
+
+## 2026-12-27 下午 · 站长中心重做收尾（手机端验收版）
+
+### 打开后先看总览
+- `/owner/` 默认落在「总览」：文章（总数/已发布/草稿/最近修改）、当前公告（线上已保存或内置默认、级别、启用/范围/链接数/更新时间）、最近留言（共几条 + 最近 3 条）、蜜罐捕获（累计/今日/最近一条）。每张卡有加载/成功/空/失败/无权限状态，点卡片按钮一步进入对应标签；「更多工具」保留声库实验室、Firebase 控制台、排行榜管理、蜜罐看板。
+- 顶部「刷新总览」会并行重读四块数据（文章与公告来自 Firestore，留言与蜜罐来自站长后台 API）。
+
+### 统一导航（7 项）
+- 总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐，由 `owner/owner-nav.js?v=1` 渲染，**只在 MMOwner 确认真实站长（UID 匹配 + 邮箱已验证）时出现**，普通用户/游客/退出时不会渲染任何后台链接。
+- `/owner/` 内 5 个标签无刷新切换并同步地址栏 `?tab=`；排行榜（`/games/admin.html`）与蜜罐（`/owner/honeypot.html`）整页跳转；旧 5 个管理页保留原 URL，套用 `owner/owner-admin.css?v=1` 统一皮肤并高亮对应导航项。
+- 旧页：`games/admin.html`（排行榜管理）、`games/users.html`（用户）、`games/allplayers.html`（玩家汇总）、`games/contact-manager.html`（留言箱）、`owner/honeypot.html`（蜜罐看板）。**这些页面的脚本、接口、权限判断没有改动**，只加了皮肤与导航引用及少量布局包装。
+
+### 文章编辑器
+- 状态徽章 `#editorBadge`：新文章·未保存 / 草稿 / 已发布 / 有未保存的修改 / 保存中… / 草稿已保存 / 已保存修改 / 已取消发布 / 保存失败；旁边 `#editorState` 给一句说明。
+- 工具栏分组（文字格式 / 插入），按钮 ≥44px；Markdown 预览用 requestAnimationFrame 合并刷新；手机端有「编辑 / 预览」切换；sticky 保存条（发布/保存草稿/取消发布/删除/查看）始终可达；返回列表、切标签、退出登录、关闭页面在有未保存修改时都会二次确认；保存失败保留表单并给中文原因。
+- 写入契约不变：`blog_posts/<slug>` 整篇 `set()`，`createdAt` 保留原值、`updatedAt` 每次写 `serverTimestamp()`；删除前 `askConfirm`。
+
+### 公告
+- 主区为文字/级别/链接行 + 顶部启用开关；显示范围、只读 ID、换新 ID 收进「高级设置」`<details id="annAdvanced">`（默认折叠）。
+- 徽章 `#annBadge`：已保存 / 内置默认 / 有未保存的修改 / 保存中… / 保存失败 / 读取失败；保存/失败/重置（有修改先确认）/离开公告页（未保存先确认）。
+- 保存字段与旧版一致（`enabled/id/text/pages/links/updatedAt`，**不写 `level`**，紧急级别由 `urgent-` ID 前缀表达）。
+
+### 留言（内嵌）
+- 留言卡片显示昵称/北京时间/IP/正文；长留言（>140 字或 >3 行）默认折叠 4 行 + 「展开全文 / 收起」；删除按钮 ≥44px，删除前 `#ownerDialog` 二次确认。
+- 接口不变：`POST /api/feedback/list`（body `{}`）与 `POST /api/feedback/delete`（body 只有 `{id}`），Bearer ID Token 只放 Authorization 头；只在 `state.isOwner` 为真且当前用户仍是真实站长时请求。401/403 显示「登录过期 / 没有权限」，其它失败显示中文原因与重试引导。
+
+### 权限、清理与验证
+- 权限判断仍走 `site-config.js` 的 `MMOwner.isOwner(user)`（uid === SITE_OWNER_UID 且 emailVerified === true），未改后台接口、Firestore 规则或角色逻辑；身份切换用 `state.epoch` 作废旧响应，退出/降权调用 `clearSensitiveData()` 清空文章/公告/留言/蜜罐/表单 DOM 并移除导航。
+- 版本：`owner/owner.css?v=6`、`owner/owner.js?v=11`、新增 `owner/owner-admin.css?v=1`、`owner/owner-nav.js?v=1`；主站 `sw.js` `CACHE_NAME=maomao-v130` 已同步预缓存。
+- 手机端验收（2026-12-27，Playwright Firefox 162，本地预览 + mock Firebase/Firestore/后台 API，**不是真实线上写入**）`owner-verify.cjs` **65/65 通过**：游客/普通用户/未验证站长的只读拦截与零后台请求；站长总览四卡数据；7 项导航与高亮；文章搜索/编辑/工具栏插入/未保存确认/保存修改/取消发布/删除；公告读取/未保存确认/重置/保存（写入 mock Firestore，links/updatedAt 正确、未写 level）；留言列表/长留言展开/删除确认与 `{id}` 请求；用户与玩家入口；刷新总览；退出清空敏感数据；390 亮色与 320 暗色无横向溢出、导航与按钮 ≥44px；API 403/500 与 Firestore 读取失败的「没有权限/读取失败」中文状态；旧 5 页统一导航/高亮/皮肤与游客门禁（390 与 1440）。
+- **未验证**：真实站长登录后的线上写入（文章/公告/留言删除/旧页改分等）需要站长本人真机走一遍；本机无真实凭据，全部是前端 mock；390 验证中曾出现过一次测量瞬间的 32px 溢出（淡入过渡期间），复测稳定后无溢出，已如实记录。

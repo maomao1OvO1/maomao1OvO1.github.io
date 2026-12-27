@@ -78,3 +78,12 @@
 - 新增集合 `honeypot_events` 只由 `maomao-admin-api` 使用 Firebase Admin SDK 读写（Admin SDK 绕过客户端规则）。根规则末尾 `match /{document=**}/ { allow read, write: if false; }` 已兜底拒绝它，不需要新增规则，更不能为了看板直读而放开。
 - 本轮**没有修改、发布或回读任何 ruleset**，也没有读写生产 Firestore；本地真实浏览器端到端测试使用仓库外假 firebase-admin 与内存假 Firestore，测试生成的 honeypot_events 仅存在夹具内存并在测试末尾清空。
 - 每条蜜罐事件只有 `ts/type/source/path`，来源为完整 IP（按站长要求不再掩码/哈希）与浏览器/系统大类，绝无账号密码原文；自动清理/200条上限由后端 Admin SDK 执行。原有 isOwner、contact_messages 客户端拒绝、留言/公告/游戏/博客规则全部保持现状。
+
+
+---
+
+## 2026-12-27 下午 · 本轮未改规则
+
+- 站长后台重做、统一成绩提示、排行榜修复均**没有修改 `firestore.rules`**，也没有写任何线上测试数据/假分数；`scores` 集合仍按 `goodScore` 允许公开写入（含未登录请求）。
+- 新加的“游客/未登录不提交成绩”是 `games/report.js` 的**前端行为层**：优先用 Firebase Auth 真实用户（`isAnonymous` 视为游客），离线时回退 `localStorage.guestMode/authUser`；缓存可被篡改，**不是权限边界**，直接调用 REST 仍可能写入合法范围的数据，真正的防滥用仍要靠后续服务端方案（规则/App Check/服务端权威计分）。
+- 排行榜页只做只读 GET（分页最多 60 页/约 18000 条，超限给出“可能不完整”提示并补拉当前昵称的 8 个成绩文档），不写任何数据。

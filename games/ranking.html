@@ -15,6 +15,14 @@
      修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限
      与只显示前 20 名的规则；共享脚本/样式的缓存版本改动时，要同步对应页面引用与 sw.js 的 CACHE_NAME。
      本文件内联脚本的注释只写普通文字，不能放脚本结束标签，否则浏览器会提前结束脚本。 -->
+<!-- 【2026-12-27 注 · 站长成绩消失的根因与修复】
+     旧 isPublicScore() 把 name === "毛毛"（OWNER 默认名）一律过滤，导致站长用自己昵称玩的真实成绩从公开榜消失，
+     与上报是否成功无关；云端记录一直存在。自 2026-12-27 起：不再按站长昵称过滤；空名/非有限数/非正数/
+     超出该游戏合理上限的数据仍丢弃（上限与 report.js GAME_LIMITS、firestore.rules goodScore 对齐）。
+     旧站长试玩记录（如 666 分）和 0 分记录里凡是 >0 的会如实一起显示，不删云端数据、不写假数据。
+     分页上限从 30 页(9000 条)提到 60 页(18000 条)，达到上限时不再整页报错，而是用已取部分 + 提示“可能不完整”，
+     并补拉当前 playerName 自己的成绩文档（避免新成绩落在未翻到的页里看不到）。切回标签页/窗口重新聚焦会
+     节流自动刷新；单游戏视图在 #msg 显示“你的成绩：第 N 名 · 分数”。站长管理入口仍只由 MMOwner 真实身份控制。 -->
 <!-- 【2026-12-27 注】上面两份说明中“localStorage 只读 authUser、playerName”已不完全成立：当前脚本只读取 playerName，
      仅用于站长本人呼吸灯高亮的体验性补充；authUser 已不再被本页读取或信任。登录与站长入口判断由 site-config.js 的 MMOwner 统一负责
      （真实 Firebase User + UID 匹配 + emailVerified === true），前端显隐仍不是权限边界。 -->
@@ -30,7 +38,7 @@
 <meta name="description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
 <meta name="theme-color" content="#15121C">
 <title>大家的成绩 · 毛毛的网站</title>
-<link rel="stylesheet" href="/site-system.css?v=23">
+<link rel="stylesheet" href="/site-system.css?v=24">
 <link rel="stylesheet" href="/site-pages.css?v=20">
 <!-- 仅本页用的最小布局：给结果区过渡容器保留原来 #msg 与 #list 之间的 14px 间距，不改变 .mm-rank-panel 的宽度/对齐。 -->
 <style>
@@ -39,7 +47,23 @@
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
-<script src="/site-icons.js?v=1"></script>
+<script defer src="/site-icons.js?v=1"></script>
+<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-ranking.png） -->
+<link rel="canonical" href="https://maomaowang.top/games/ranking.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="大家的成绩 · 毛毛的网站">
+<meta property="og:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
+<meta property="og:url" content="https://maomaowang.top/games/ranking.html">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="大家的成绩 · 毛毛的网站 分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="大家的成绩 · 毛毛的网站">
+<meta name="twitter:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=1">
 </head>
 
 <body class="mm-page mm-rank-page">
@@ -79,7 +103,7 @@
       </div>
       <!-- 这里初始用内联 style display:none 藏起管理按钮，避免普通访客先看到再闪烁消失；
            仅改按钮显示，不代表授权，真正的后台访问由站长身份与规则/API 校验。属性内不便插注释。 -->
-      <button id="adminBtn" class="mm-btn mm-btn--soft mm-btn--sm mm-admin-fab" style="display:none" onclick="location.href='admin.html'"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-settings.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 管理</button>
+      <button id="adminBtn" class="mm-btn mm-btn--soft mm-btn--sm mm-admin-fab" style="display:none" onclick="location.href='admin.html'"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-settings.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 管理</button>
       <!-- 说明：榜单数据来自 Firestore；站长登录后可能显示「管理」入口 -->
     </div>
   </section>
@@ -98,7 +122,7 @@
    #adminBtn（站长管理入口）；浏览器全局：fetch、AbortController、TextDecoder、localStorage；
    Firestore REST 公开配置 FS_BASE/FS_KEY；本地存储键 authUser（登录用户缓存）、playerName（玩家昵称）。
    【主要流程】① 定义游戏与单位 → ② 插入总览选项并填充游戏下拉框 → ③ refresh 先 loadVip 再 loadRank →
-   → ④ fetchAllScores 逐页拉全量成绩 → ⑤ 按文档名去重、解码 docId，只保留适合公开上榜的正数有效成绩 →
+   → ④ fetchAllScores 逐页拉全量成绩（达到 60 页上限时标记 truncated 并补拉自己的文档）→ ⑤ 按文档名去重、解码 docId，只保留适合公开上榜的正数有效成绩 →
    → ⑥ 按各游戏 best 规则排序：总览渲染全部游戏卡片（有成绩的排前、空榜给邀请语），单游戏渲染前 20，昵称一律转义。
    【权限与边界】读接口对所有访客公开；这里不做写操作，也不删除云端疑似试玩记录，只在公开展示层过滤。管理按钮是否显示由 MMOwner 判断，
    是交互体验而非授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。
@@ -108,6 +132,8 @@
    ========================================================================== */
 // 【2026-12-27 注】脚本头提到的本地存储键 authUser 现已不再读取；本页只读取 playerName，且仅用于站长本人呼吸灯高亮的体验性补充，
 // 不参与登录/权限判断（管理入口显隐统一由 MMOwner.onChange 控制）。
+// 【2026-12-27 注】现在 playerName 还用于单游戏视图的“你的成绩：第 N 名”提示与分页到上限时补拉自己的文档（只读、仅匹配同名公开成绩），
+// 同样不参与登录/权限判断；authUser 仍不读取。
 // Firestore 直连配置(与 report.js 相同)
 // FS_BASE：Firestore REST 的项目文档集合根地址；FS_KEY：Firebase Web 端公开 API key，
 // 用于标识项目（不是站长或管理密钥，规则仍按访问者身份与校验决定能否写入）。
@@ -161,15 +187,44 @@ const GAMES = {
     "go":    { label: "围棋",    best: "max", unit: "目" }
 };
 
-// 公开上榜资格（2026-12-26）：分数必须大于 0、昵称非空且不是站长默认名 OWNER。
-// 原因：云端保留的 0 分空记录和站长早期试玩（如 666）不适合作为「大家的成绩」的门面；
+// 各游戏公开成绩的合理上限（与 report.js GAME_LIMITS、firestore.rules goodScore 对齐；公开榜只收 >0 的分数）。
+// 下限固定为 1：0 分记录（云端旧空记录/未得分局）不作为公开榜成绩，但游戏内“已上传 0 分”仍由提示如实说明。
+const SCORE_LIMITS = {
+    "2048": 10000000,
+    "snake": 400,
+    "typing": 3000,
+    "guess": 100000,
+    "gomoku": 1000000,
+    "chess": 1000000,
+    "fish": 10000000,
+    "go": 1000000
+};
+
+// 公开上榜资格（2026-12-27 修订）：分数必须大于 0 且昵称非空。
+// 【2026-12-27 根因修复】旧版本在这里还有 `name !== OWNER`（OWNER="毛毛"），把站长的真实成绩整体过滤掉了，
+// 造成“站长玩了几把、排行榜搜不到”。现在不再按昵称排除任何人（包括站长默认名“毛毛”）；旧站长试玩记录
+// 只要 >0 也会如实显示。舍去条件只保留：空名、非有限数、非正数、超出该游戏上限（见 isValidRankScore）。
 // 只影响公开页面展示，原始记录、站长后台、游戏上报与 Firestore 规则都不改，也不会删除任何成绩。
 function isPublicScore(name, score) {
-    return typeof name === "string" && name.trim() !== "" && name !== OWNER && isFinite(score) && score > 0;
+    return typeof name === "string" && name.trim() !== "" && Number.isFinite(score) && score > 0;
+}
+
+/**
+ * 校验一条成绩是否能进入对应游戏的公开榜（在 isPublicScore 基础上加该游戏的合理上限）。
+ * @param {string} game GAMES 里的游戏 id；@param {*} name 展示昵称；@param {*} score 数值分数。
+ * @returns {boolean} 游戏已知、昵称非空、分数是 >0 的有限数且不超过 SCORE_LIMITS[game] 时为 true。
+ * 纯函数；越界/NaN/负分/空名直接丢弃，不抛错；上限与上报端、Firestore 规则一致，避免异常旧数据污染排序。
+ */
+function isValidRankScore(game, name, score) {
+    if (!isPublicScore(name, score)) return false;
+    const max = SCORE_LIMITS[game];
+    return typeof max === "number" && score <= max;
 }
 
 // 每次刷新先取一个递增编号：旧请求即使晚回来，也不能用旧游戏的成绩覆盖用户最新一次选择。
 let rankSeq = 0;
+// 最近一次真正发起榜单读取的时间（毫秒时间戳）；切回标签页/窗口聚焦时用于节流，避免抖动式重复请求。
+let lastRankLoadAt = 0;
 
 /**
  * 对榜单结果区（#msg 与 #list 的父容器 #rankStage）做一次“淡出 → mutate → 淡入”。
@@ -231,6 +286,21 @@ function refresh(){
         loadVip().then(function () { if (seq === rankSeq) loadRank(seq); });
     });
 }
+
+// 2026-12-27：自动刷新机制——用户从别的标签页/窗口回到排行榜时，若距离上次读取已超过 4 秒就自动刷新一次，
+// 这样刚上传的成绩切回来就能看到，不必手动点“看看成绩”。4 秒节流防止 focus 与 visibilitychange 连续触发重复请求；
+// 页面隐藏时不刷新；refresh() 内部有 rankSeq 保护，过期结果不会覆盖新结果。不轮询，不增加后台流量。
+/**
+ * 页面重新可见/窗口重新聚焦时的节流刷新；无参数、无返回值。
+ * 副作用：满足条件时调用 refresh()（会发只读 Firestore 请求并更新 #msg/#list）。
+ */
+function autoRefreshIfStale(){
+    if (document.visibilityState === "hidden") return;
+    if (Date.now() - lastRankLoadAt < 4000) return;
+    refresh();
+}
+document.addEventListener("visibilitychange", function(){ if (!document.hidden) autoRefreshIfStale(); });
+window.addEventListener("focus", autoRefreshIfStale);
 
 /**
  * 读取 special/vips 文档的 names 列表，更新全局 VIP，并尝试把站长当前使用的昵称也加入本机高亮。
@@ -295,16 +365,20 @@ function decodeDocId(docId) {
 
 // 2026-12-24：Firestore REST 单页最多 300 条，旧写法只取第一页会漏成绩。
 // 这里逐页拉取全部 scores（pageSize + nextPageToken），最多 30 页防死循环；每页 12 秒超时。
+// 【2026-12-27 注】旧版到 30 页上限时整页抛错，用户会看到“成绩暂时没加载出来”。新版：上限提到 60 页(约 18000 条)，
+// 到上限仍有下一页时不再抛错，而是返回已取到的部分并在数组上标记 truncated=true；loadRank 会显示“可能不完整”
+// 的提示，并在用户有本地昵称时补拉自己的成绩文档（fetchPlayerDocs），保证自己的最新成绩不会因分页顺序看不到。
 /**
  * 从 Firestore REST 顺序翻页取得 scores 集合的全部文档（不按游戏过滤，先全量取回再本地筛）。
- * @returns {Promise<object[]>} 所有页合并后的文档资源数组；HTTP 出错、单页超时或超过页数上限时 Promise 被拒绝。
+ * @returns {Promise<object[]>} 所有页合并后的文档资源数组；HTTP 出错或单页超时仍会拒绝；
+ *   达到页数上限时返回已取部分并在数组上附加 truncated=true（非文档属性，不会混入遍历）。
  * 无本地副作用（中间只写内部的累加数组）；网络 GET 请求是主要副作用，不写入任何云端数据。
  */
 function fetchAllScores() {
     // PAGE_SIZE=300：REST list 每页上限，既兼容服务端限制又减少往返次数；
-    // MAX_PAGES=30：最多 30 页（约 9000 条），超过则报错而不是无限翻页，防异常 nextPageToken 死循环；
+    // MAX_PAGES=60：最多 60 页（约 18000 条），超过则停止翻页并标记 truncated，防异常 nextPageToken 死循环；
     // TIMEOUT_MS=12000：每一页独立 12 秒超时，超时主动中止那一页的 fetch，避免界面一直卡在“加载中”。
-    const PAGE_SIZE = 300, MAX_PAGES = 30, TIMEOUT_MS = 12000;
+    const PAGE_SIZE = 300, MAX_PAGES = 60, TIMEOUT_MS = 12000;
     /**
      * 递归读取一页并把文档累加进 acc。
      * @param {string} token 上一页返回的 nextPageToken；空串表示第一页。
@@ -329,9 +403,9 @@ function fetchAllScores() {
                 // 末页可能不带 documents 字段；data.documents || [] 把它当空页，随后统一用 acc 返回。
                 (data.documents || []).forEach(d => acc.push(d));
                 if (data.nextPageToken) {
-                    // page 从 0 计；当前已是第 MAX_PAGES 页却仍有下一页，说明数据超出上限：
-                    // 宁可让整次加载提示失败，也不静默展示不完整的排行榜。
-                    if (page + 1 >= MAX_PAGES) throw new Error("成绩数据超过分页上限");
+                    // page 从 0 计；当前已是第 MAX_PAGES 页却仍有下一页：停止翻页并标记 truncated，
+                    // 不再整页失败（2026-12-27）；loadRank 会显示“可能不完整”并补拉当前玩家自己的文档。
+                    if (page + 1 >= MAX_PAGES) { acc.truncated = true; return acc; }
                     return onePage(data.nextPageToken, page + 1, acc);
                 }
                 return acc;
@@ -341,6 +415,38 @@ function fetchAllScores() {
     }
     // 从第一页（空令牌、页号 0）和一个空累加数组开始；返回值是整条 Promise 链的最终结果。
     return onePage("", 0, []);
+}
+
+/**
+ * 把字符串按 UTF-8 编码成小写十六进制 ASCII 串，用于拼 scores 文档 ID（与 report.js 的 docId 约定一致）。
+ * @param {string} s 待编码文本（游戏 id 或玩家名）；@returns {string} 每字节两位的十六进制串；空串返回空串。
+ * 纯函数，仅补拉自己的文档时使用；编码规则与 decodeDocId 对称。
+ */
+function encodeHex(s) {
+    const bytes = new TextEncoder().encode(s);
+    let h = "";
+    bytes.forEach(function(b){ h += b.toString(16).padStart(2, "0"); });
+    return h;
+}
+
+/**
+ * 达到分页上限时，按“游戏 id + 当前本地昵称”逐个只读 GET 自己的成绩文档（Firestore 单文档 REST 接口）。
+ * @param {string} name 清洗后的玩家昵称（来自 localStorage.playerName）；@returns {Promise<object[]>} 找到的文档
+ *   资源数组（{name, fields} 结构，与 list 返回的元素同形）；404/超时/网络错误都忽略为 null 并过滤掉，永不 reject。
+ * 副作用：最多 8 个公开只读 GET 请求（每游戏一个），不写云端、不写本地存储。拿到后按完整文档路径与已取数据去重。
+ * 注意：本地昵称可能为任何文本，必须经 encodeHex 编成纯 ASCII 再拼 URL，不能直接塞进路径。
+ */
+function fetchPlayerDocs(name) {
+    if (!name) return Promise.resolve([]);
+    return Promise.all(Object.keys(GAMES).map(function(gid){
+        const ctrl = new AbortController();
+        const timer = setTimeout(function(){ ctrl.abort(); }, 8000);
+        const url = FS_BASE + "/scores/" + encodeHex(gid) + "_" + encodeHex(name) + "?key=" + FS_KEY;
+        return fetch(url, { signal: ctrl.signal })
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .catch(function(){ return null; })
+            .finally(function(){ clearTimeout(timer); });
+    })).then(function(list){ return list.filter(function(d){ return d && d.fields; }); });
 }
 
 /**
@@ -356,16 +462,30 @@ function loadRank(seq) {
     const isOverview = game === "all";
     const msg = document.getElementById("msg");
     const list = document.getElementById("list");
+    // 本地昵称只用于单游戏视图“你的成绩”提示与分页不完整时补拉自己的文档；不是登录/权限判断。
+    let myName = "";
+    try { myName = (localStorage.getItem("playerName") || "").trim(); } catch (e) {}
+    lastRankLoadAt = Date.now();
 
     fetchAllScores()
-    .then(docs => {
+    .then(function (docs) {
+        // 分页达到上限（truncated）：额外只读补拉当前昵称的 8 个游戏文档，避免自己的最新成绩落在未翻到的页里看不到。
+        if (docs.truncated !== true || !myName) return { docs: docs, truncated: docs.truncated === true };
+        return fetchPlayerDocs(myName).then(function (extra) {
+            return { docs: docs.concat(extra), truncated: true };
+        });
+    })
+    .then(function (result) {
+        if (seq !== rankSeq) return; // 期间用户又点了刷新：旧结果不再处理（后面的 showRankResult 也会再校验）
+        const docs = result.docs;
+        const truncated = result.truncated === true;
         // 2026-12-26：先按游戏归类，再由各游戏自己按 best 方向排序（max 降序 / min 升序）。
         // entriesByGame 的每个键都来自常量 GAMES，不接收昵称作为键；seenDocs 仍按完整文档路径去重。
         const entriesByGame = {};
         Object.keys(GAMES).forEach(function (gid) { entriesByGame[gid] = []; });
         const seenDocs = new Set();
         docs.forEach(d => {
-            if (seenDocs.has(d.name)) return; // 分页接缝可能重复返回同一条，按文档名去重
+            if (seenDocs.has(d.name)) return; // 分页接缝可能重复返回同一条，按文档名去重（补拉结果与已取数据也按此去重）
             seenDocs.add(d.name);
             // d.name 是完整资源路径 projects/.../documents/scores/<docId>，取最后一段再解码。
             const id = decodeDocId(d.name.split("/").pop());
@@ -377,15 +497,20 @@ function loadRank(seq) {
             const score = f.score ? Number(f.score.integerValue || f.score.doubleValue) : NaN;
             // 优先展示文档里的 name 字段；旧数据/缺字段时回退到 docId 中解码出的名字。
             const name = f.name ? f.name.stringValue : id.name;
-            // 只让适合公开的有效成绩进榜：站长早期试玩（毛毛）与 0 分空记录不拿来当普通玩家的门面。
-            if (!isPublicScore(name, score)) return;
-            entriesByGame[id.game].push({ name: name, score: score });
+            // 2026-12-27：不再按站长昵称过滤；只丢弃空名/非有限数/非正数/超出该游戏上限的数据。
+            if (!isValidRankScore(id.game, name, score)) return;
+            // ts 只用于同分时的次级排序（新成绩排前面）；缺失/非法按 0 处理，不影响主排序。
+            const tsRaw = f.ts ? Number(f.ts.integerValue || f.ts.doubleValue) : 0;
+            const ts = Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : 0;
+            entriesByGame[id.game].push({ name: name, score: score, ts: ts });
         });
-        // 每个游戏独立排序，互不混榜；min 游戏（猜数字次数越少越好）用升序，其余用降序。
+        // 每个游戏独立排序，互不混榜；min 游戏（猜数字次数越少越好）用升序，其余用降序；同分时新成绩在前（ts 降序）。
         Object.keys(GAMES).forEach(function (gid) {
             const dir = GAMES[gid].best === "min" ? 1 : -1;
-            entriesByGame[gid].sort((a, b) => dir * (a.score - b.score));
+            entriesByGame[gid].sort((a, b) => (dir * (a.score - b.score)) || (b.ts - a.ts));
         });
+        // 分页达到上限时显示的如实提示（附加在 #msg 末尾）；没有达到上限时为空串，不改变原有文案。
+        const truncatedNote = " 成绩数据较多，本次只加载了前 18000 条，榜单可能不完整；已尽量补查你的成绩。";
 
         // ===== 总览：全部游戏都露面，有真实有效成绩的排前面；没有成绩的游戏给出友好邀请，不拿假分数填充 =====
         if (isOverview) {
@@ -393,7 +518,7 @@ function loadRank(seq) {
             if (activeGames.length === 0) {
                 // 全站暂无符合条件的成绩：整块只显示一句自然的空榜提示，不伪造榜单。
                 showRankResult(seq, function () {
-                    msg.innerText = "还没人上榜，来玩一局，把名字挂这儿";
+                    msg.innerText = "还没人上榜，来玩一局，把名字挂这儿" + (truncated ? truncatedNote : "");
                     list.innerHTML = "";
                     list.style.display = "none";
                 });
@@ -411,7 +536,7 @@ function loadRank(seq) {
                     inner = rows.slice(0, 3).map(function (p, i) {
                         // 第二阶段：总览前三名/普通奖牌改为原创软陶徽章；只处理固定奖牌位，玩家昵称原样转义显示。
                         const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
-                        // VIP 仍沿用全站呼吸灯名单做体验高亮；OWNER 自己的记录已不参与公开榜。
+                        // VIP 仍沿用全站呼吸灯名单做体验高亮；2026-12-27 起站长默认名 OWNER 的成绩也正常参与公开榜并高亮。
                         const isVip = VIP.has(p.name);
                         return '<div class="rank-mini' + (isVip ? " is-vip" : "") + '">' +
                             '<span class="rank-mini-medal" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
@@ -428,7 +553,7 @@ function loadRank(seq) {
                     '</div>' + inner + '</section>';
             });
             showRankResult(seq, function () {
-                msg.innerText = "目前有 " + activeGames.length + " 个游戏有人上榜，其他游戏还在等第一位玩家。";
+                msg.innerText = "目前有 " + activeGames.length + " 个游戏有人上榜，其他游戏还在等第一位玩家。" + (truncated ? truncatedNote : "");
                 list.innerHTML = '<div class="rank-overview-grid">' + overviewHtml + '</div>';
                 list.style.display = "block";
             });
@@ -440,11 +565,20 @@ function loadRank(seq) {
         // 当前游戏没有可公开展示的有效成绩：等淡出后换成自然的空榜邀请，旧榜隐藏。
         if (entries.length === 0) {
             showRankResult(seq, function () {
-                msg.innerText = "还没人上榜，来玩一局，把名字挂这儿";
+                msg.innerText = "还没人上榜，来玩一局，把名字挂这儿" + (truncated ? truncatedNote : "");
                 list.innerHTML = "";
                 list.style.display = "none";
             });
             return;
+        }
+        // 2026-12-27：单游戏视图计算“你的成绩”（与本地昵称同名的第一条，即按排序规则最好的那条）。
+        // 即使名次在 20 名之外也显示名次与分数，并注明前 20 名才展示在榜单上。只读展示，不当作登录证明。
+        let myLine = "";
+        if (myName) {
+            const myIndex = entries.findIndex(p => p.name === myName);
+            if (myIndex >= 0) {
+                myLine = "你的成绩：" + entries[myIndex].name + " · 第 " + (myIndex + 1) + " 名 · " + entries[myIndex].score + " " + (GAMES[game].unit || "") + (myIndex >= 20 ? "（前 20 名才展示在榜单上）" : "");
+            }
         }
         const top = entries.slice(0, 20);
 
@@ -466,12 +600,12 @@ function loadRank(seq) {
         });
         // 等加载/旧内容淡出到最暗，再一次性换入新榜单并恢复显示，公共 swap 接着让新榜单淡入。
         showRankResult(seq, function () {
-            msg.innerText = "";
+            msg.innerText = myLine + (truncated ? (myLine ? " " : "") + truncatedNote : "");
             list.innerHTML = html;
             list.style.display = "block";
         });
     })
-    // 网络失败、单页超时、超过 30 页上限等都会被统一转成自然提示，避免页面停在加载中，也不显示技术错误。
+    // 网络失败、单页超时等都会被统一转成自然提示，避免页面停在加载中，也不显示技术错误。
     // 过期请求的错误不覆盖最新一轮；失败时隐藏旧榜防误读。
     .catch(() => {
         showRankResult(seq, function () {
@@ -485,7 +619,7 @@ function loadRank(seq) {
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
-<script src="/site-shell.js?v=24" defer></script>
+<script src="/site-shell.js?v=25" defer></script>
 
 </body>
 </html>

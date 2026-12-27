@@ -132,15 +132,18 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=23">
+<link rel="stylesheet" href="/site-system.css?v=24">
+<!-- 2026-12-27：站长后台统一皮肤（owner-admin.css 在旧内联 style 之后加载，用 token 覆盖旧灰底/毛玻璃外观；不改变本页脚本与权限）。 -->
+<link rel="stylesheet" href="/owner/owner-admin.css?v=1">
 <meta name="description" content="排行榜管理 · 毛毛 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
-<script src="/site-icons.js?v=1"></script>
+<script defer src="/site-icons.js?v=1"></script>
 </head>
 
-<body>
+<!-- 2026-12-27：data-admin-page="leaderboard" 让统一后台导航把「排行榜」高亮；mm-admin-page 触发 owner-admin.css 的旧页统一皮肤。 -->
+<body class="mm-admin-page" data-admin-page="leaderboard">
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口 —— 固定右上角的静态链接（.mm-back-home），不依赖脚本与数据。 -->
@@ -161,7 +164,7 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 区块：页面标题 —— 2026-12-26 起普通访客只看到友好提示标题；真正的管理页标题 #adminPageTitle 默认 hidden，
      仅 MMOwner.isOwner（UID 匹配且邮箱已验证）通过后显示，避免直接访问时露出半截后台。 -->
 <h1 id="ownerGateTitle">这里是站长自留地</h1>
-<h1 id="adminPageTitle" style="display:none"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 排行榜管理</h1>
+<h1 id="adminPageTitle" style="display:none"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 排行榜管理</h1>
 
 <!-- 登录门 gate：未登录 / 普通用户时显示友好中文提示与「回首页」，不显示任何管理表单；只有真实站长才隐藏它并显示 #panel。 -->
 <div id="gate" class="gate">
@@ -177,50 +180,60 @@ if(localStorage.getItem("theme") !== "light"){
     <!-- 区块：成绩查看与改/删 —— 绑定 #gameSel、#msg、#list；「刷新」调用 loadAll() 只读 scores
          （当前实现未翻页），按所选游戏筛出并排序渲染；每行「改」「删」由 #list 的点击事件委托处理，
          分别调 modifyScore（公开 PATCH）与 deleteOne（带站长 ID token DELETE）。 -->
-    <div class="box">
-        <div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 选择游戏　查看/改/删</div>
-        <select id="gameSel"></select>
-        <button onclick="loadAll()">刷新</button>
-        <div class="msg" id="msg">加载中...</div>
-        <div id="list"></div>
-    </div>
+	<div class="box">
+		<div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 选择游戏　查看/改/删</div>
+		<!-- 2026-12-27 布局微调：下拉与刷新放进弹性行 adm-toolbar（id、onclick、脚本全部不变）；窄屏自动换行。 -->
+		<div class="adm-toolbar">
+			<select id="gameSel" aria-label="选择游戏"></select>
+			<button onclick="loadAll()">刷新</button>
+		</div>
+		<div class="msg" id="msg">加载中...</div>
+		<div id="list"></div>
+	</div>
 
     <!-- 第二块：为当前所选游戏添加/覆盖一条记录（公开写，与 report.js 同样的文档 ID 规则） -->
     <!-- 区块：添加/覆盖成绩 —— 绑定 #addName、#addScore 与按钮 addScore()；以当前 #gameSel 为游戏，
          POST 创建 scores 文档，若 409 已存在则 PATCH 只更新 score/ts；写入字段受 goodScore 规则约束。 -->
-    <div class="box">
-        <div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 添加 / 覆盖一条记录（用当前所选游戏）</div>
-        <input id="addName" placeholder="玩家名" style="width:46%">
-        <input id="addScore" type="number" placeholder="分数" style="width:46%">
-        <button onclick="addScore()">添加 / 覆盖</button>
-    </div>
+	<div class="box">
+		<div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 添加 / 覆盖一条记录（用当前所选游戏）</div>
+		<!-- 2026-12-27 布局微调：两个输入框与按钮放进 adm-form-row；去掉内联 width，由 owner-admin.css 统一宽度与 44px 高度。 -->
+		<div class="adm-form-row">
+			<input id="addName" placeholder="玩家名" aria-label="玩家名">
+			<input id="addScore" type="number" placeholder="分数" aria-label="分数">
+			<button onclick="addScore()">添加 / 覆盖</button>
+		</div>
+	</div>
 
     <!-- 第三块：按名字删除某玩家【全部】记录（跨所有游戏），需站长 token -->
     <!-- 区块：按玩家名批量删除 —— 绑定 #delName 与 deletePlayerAll()；读取 scores 后按名字匹配
          （当前也只读一页），逐条带 Bearer ID token 发 DELETE，最后由 #msg 汇总成功/失败数量。 -->
-    <div class="box">
-        <div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 按名字删除某玩家【全部】记录（跨所有游戏）</div>
-        <input id="delName" placeholder="玩家名" style="width:70%">
-        <button class="danger" onclick="deletePlayerAll()">删除该玩家全部记录</button>
-    </div>
+	<div class="box">
+		<div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 按名字删除某玩家【全部】记录（跨所有游戏）</div>
+		<!-- 2026-12-27 布局微调：输入框与危险按钮放进 adm-form-row（id、class、onclick 与批量删除逻辑不变）。 -->
+		<div class="adm-form-row">
+			<input id="delName" placeholder="玩家名" aria-label="要删除全部记录的玩家名">
+			<button class="danger" onclick="deletePlayerAll()">删除该玩家全部记录</button>
+		</div>
+	</div>
 
     <!-- 第四块：呼吸灯名单（special/vips）——彩色特效名单的读/加/删。站长自己无论叫什么都自动亮，这里授权的人也会亮 -->
     <!-- 区块：呼吸灯名单维护 —— 绑定 #vipMsg、#vipList、#vipName 与 addVip()；数据来自公开读
          special/vips 的 names 数组，每个「移除」按钮在渲染时绑定 removeVip；保存由 saveVip 带
          Bearer ID token PATCH special/vips 的 names 字段，规则只允许站长写入。 -->
     <div class="box">
-        <div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-hw-palette.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 呼吸灯名单（排行榜彩色特效 · 你 + 授权的人）</div>
-        <div class="msg" id="vipMsg"></div>
-        <div id="vipList"></div>
-        <div style="margin-top:8px;">
-            <input id="vipName" placeholder="玩家名" style="width:60%">
-            <button onclick="addVip()">加入名单</button>
-        </div>
-        <div class="msg" style="font-size:12px;color:#999;">提示：你本人无论叫什么都会自动亮；这里授权的人也会亮。</div>
-    </div>
+        <div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-hw-palette.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 呼吸灯名单（排行榜彩色特效 · 你 + 授权的人）</div>
+		<div class="msg" id="vipMsg"></div>
+		<div id="vipList"></div>
+		<!-- 2026-12-27 布局微调：呼吸灯名单的输入与按钮放进 adm-form-row；提示文字改用 .adm-inline-note 跟随亮暗主题。 -->
+		<div class="adm-form-row adm-form-row--vip" style="margin-top:8px;">
+			<input id="vipName" placeholder="玩家名" aria-label="加入呼吸灯名单的玩家名">
+			<button onclick="addVip()">加入名单</button>
+		</div>
+		<p class="adm-inline-note">提示：你本人无论叫什么都会自动亮；这里授权的人也会亮。</p>
+	</div>
 
-    <a href="ranking.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 回排行榜</a>
-    <a href="allplayers.html" class="back-home" style="left:20px;right:auto;"><img class="mm-emoji-icon" src="/assets/icons/icon-stat-visitors.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 玩家汇总</a>
+    <a href="ranking.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 回排行榜</a>
+    <a href="allplayers.html" class="back-home" style="left:20px;right:auto;"><img class="mm-emoji-icon" src="/assets/icons/icon-stat-visitors.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 玩家汇总</a>
 </div>
 
 <!-- 区块：Firebase 依赖与公开配置 —— 固定版本 9.23.0 的 compat 构建提供全局 firebase；
@@ -846,7 +859,9 @@ function deletePlayerAll(){
 
 
 
-<script src="/site-shell.js?v=24" defer></script>
+<!-- 2026-12-27：统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与成绩读写）。 -->
+<script src="/owner/owner-nav.js?v=1" defer></script>
+<script src="/site-shell.js?v=25" defer></script>
 
 </body>
 </html>

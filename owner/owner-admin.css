@@ -1,0 +1,511 @@
+/* ============================================================================
+ * 文件：owner/owner-admin.css —— 站长后台统一设计系统（2026-12-27 下午重做新增）
+ * 用途：给 /owner/ 与五个旧管理页（games/admin.html、games/users.html、games/allplayers.html、
+ *       games/contact-manager.html、owner/honeypot.html）提供同一套「后台导航」与同一套亮/暗皮肤，
+ *       让站长从总览跳到旧页面时不会突然换一张陌生皮肤。
+ * 被谁加载：五个旧管理页与 honeypot.html 在各自原有样式之后追加本文件（后加载才能覆盖旧内联样式）；
+ *       /owner/ 也在 owner.css 之后加载它（使用其中的 .adm-* 后备样式与导航回退）。
+ * 依赖：尽量只读 site-system.css 的 --mm-* 语义 token；所有 var() 都带亮色回退值，
+ *       所以即使某页没加载公共 CSS 也能显示可读的亮色；暗色仍由 site-system.css 的
+ *       body.dark-mode token 自动切换（本文件不写死主题色，除危险按钮的红色需要固定深底白字保证对比度）。
+ * 约定：本文件只写「外观与布局」，不改变旧页脚本、DOM id、权限判断或数据请求。
+ *       旧页皮肤选择器统一以 body.mm-admin-page 开头，权重高于旧内联样式（.dark-mode .box 等），
+ *       加载顺序也在旧 <style> 之后，因此无需删除旧样式。
+ * 修改注意：新增旧页组件时请检查亮/暗两种主题与 390/320 窄屏；改完同步引用页的 ?v= 与 sw.js 预缓存（由 Lead 统一收尾）。
+ * ========================================================================== */
+/* 区块总览：
+ *   1) 后台统一导航 .adm-nav（所有站长后台页共用）；
+ *   2) 旧管理页皮肤：body.mm-admin-page 基础、标题、门禁卡 .gate、内容卡 .box、表单控件、按钮、状态文字；
+ *   3) 排行榜管理页（games/admin.html）的列表行、呼吸灯名单与表单行；
+ *   4) 用户管理 / 玩家汇总（games/users.html、games/allplayers.html）的表格与窄屏卡片化；
+ *   5) 旧留言箱（games/contact-manager.html）的留言条目；
+ *   6) 蜜罐看板（owner/honeypot.html）的少量适配；
+ *   7) 响应式断点（900px / 720px / 640px / 380px）与 prefers-reduced-motion。
+ */
+
+/* ========================= 1) 后台统一导航 ========================= */
+/* 导航由 owner/owner-nav.js 用 DOM API 生成：容器 .adm-nav（整宽、居中限宽 1040px），内部 .adm-nav-inner
+ * 是一条圆角表面卡：左侧标题「站长后台」，中间 7 个链接（总览/文章/公告/留言/用户与玩家/排行榜/蜜罐），
+ * 链接最小高度 44px 满足触控；窄屏时链接行横向滚动（只在导航条内部滚动，页面本身不横向溢出）。
+ * 颜色全部走 token + 回退：亮色取 --mm-surface / --mm-ink，暗色由 site-system.css 的暗色 token 自动换。 */
+.adm-nav {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1040px;
+  margin: 14px auto 0;
+  padding: 0 16px;
+  font-family: var(--mm-font, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif);
+  color: var(--mm-ink, #1E1929);
+  text-align: left;
+}
+.adm-nav[hidden] { display: none !important; }
+.adm-nav-inner {
+  display: flex;
+  align-items: center;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+  border-radius: var(--mm-radius-md, 18px);
+  background: var(--mm-surface, #FBF9FE);
+  box-shadow: var(--mm-shadow-1, 0 1px 2px rgba(28, 16, 54, .05));
+  box-sizing: border-box;
+  min-width: 0;
+}
+.adm-nav-title {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--mm-ink, #1E1929);
+  white-space: nowrap;
+}
+.adm-nav-title::before {
+  /* 小菱形品牌标记：纯 CSS 形状，不引入图片或字体图标。 */
+  content: "";
+  width: 8px; height: 8px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: var(--mm-brand, #7c5cbf);
+}
+.adm-nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 320px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.adm-nav-item {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--mm-radius-sm, 12px);
+  border: 1px solid transparent;
+  color: var(--mm-ink-2, #443C57);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+.adm-nav-item:hover { background: var(--mm-bg-2, #EAE4F4); color: var(--mm-ink, #1E1929); }
+.adm-nav-item:focus-visible { outline: 2px solid var(--mm-brand, #7c5cbf); outline-offset: 2px; }
+/* 当前所在页：品牌浅底 + 品牌强调字 + 下边框，不只靠颜色区分（同时写了 aria-current）。 */
+.adm-nav-item[aria-current="page"] {
+  background: var(--mm-brand-soft, #ece5fa);
+  color: var(--mm-brand-strong, #6446aa);
+  border-color: var(--mm-line, rgba(56, 35, 98, .12));
+}
+.dark-mode .adm-nav-item[aria-current="page"],
+html[data-theme="dark"] .adm-nav-item[aria-current="page"] { color: var(--mm-brand-strong, #C2B2F0); }
+.adm-nav-hint { display: none; }
+
+/* ========================= 2) 旧管理页统一皮肤 ========================= */
+/* body.mm-admin-page：由旧管理页 body 自身的 class 触发（旧页 <body class="mm-admin-page">）。
+ * 只重置旧页的灰色浅底/Arial/居中布局，让所有内容落在同一套 token 背景、字体与左对齐卡片里；
+ * 字体 --mm-font 来自公共层，回退值给出系统中文字体。 */
+body.mm-admin-page {
+  margin: 0;
+  padding: 0 0 44px;
+  min-height: 100vh;
+  background: var(--mm-bg, #F4F1F9);
+  color: var(--mm-ink, #1E1929);
+  font-family: var(--mm-font, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: 15px;
+  line-height: 1.6;
+  text-align: left;
+  -webkit-text-size-adjust: 100%;
+}
+/* 页面主标题：旧页 #adminPageTitle 只在真实站长身份下由旧脚本显示（display:block），
+ * 这里只改外观不改显示逻辑；普通访客看到的 #ownerGateTitle 仍走下面的门禁卡样式。 */
+body.mm-admin-page #adminPageTitle {
+  max-width: 1040px;
+  margin: 22px auto 14px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  color: var(--mm-ink, #1E1929);
+  font-size: clamp(23px, 3.2vw, 31px);
+  font-weight: 760;
+  line-height: 1.25;
+  letter-spacing: -.01em;
+  text-align: left;
+}
+body.mm-admin-page #adminPageTitle .mm-emoji-icon { vertical-align: -4px; }
+/* 非站长看到的友好标题 #ownerGateTitle：居中在门禁卡上方，与卡片对齐。 */
+body.mm-admin-page #ownerGateTitle {
+  max-width: 520px;
+  margin: 36px auto 0;
+  padding: 0 16px;
+  box-sizing: border-box;
+  color: var(--mm-ink, #1E1929);
+  font-size: clamp(22px, 3vw, 28px);
+  font-weight: 760;
+  line-height: 1.3;
+  text-align: left;
+}
+/* 门禁卡 .gate（未登录/非站长）：与全站卡片同一表面色、边框与圆角；旧页原本的毛玻璃与阴影在这里统一。
+ * 注意只覆盖视觉，不动 display（旧脚本用内联 display:block/none 切换显隐）。 */
+body.mm-admin-page .gate {
+  max-width: 520px;
+  margin: 22px auto 0;
+  padding: clamp(20px, 4vw, 30px);
+  box-sizing: border-box;
+  background: var(--mm-surface, #FBF9FE);
+  border: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+  border-radius: var(--mm-radius-md, 18px);
+  box-shadow: var(--mm-shadow-1, 0 1px 2px rgba(28, 16, 54, .05));
+  color: var(--mm-ink, #1E1929);
+  text-align: left;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body.mm-admin-page .gate h1,
+body.mm-admin-page .gate .hd {
+  margin: 0 0 8px;
+  color: var(--mm-ink, #1E1929);
+  font-size: clamp(19px, 2.6vw, 23px);
+  line-height: 1.35;
+}
+body.mm-admin-page .gate p { margin: 0; color: var(--mm-ink-2, #443C57); line-height: 1.75; }
+/* 门禁卡里的「← 回首页」是带内联样式的 <a>：用 !important 覆盖内联背景/圆角/内边距，
+ * 让游客看到的入口与全站主按钮一致，触控高度 ≥44px。 */
+body.mm-admin-page .gate > a {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 14px !important;
+  padding: 0 18px !important;
+  border-radius: var(--mm-radius-sm, 12px) !important;
+  border: 1px solid transparent !important;
+  background: var(--mm-btn-bg, #7C5CBF) !important;
+  color: var(--mm-brand-contrast, #F7F4FC) !important;
+  font-weight: 650 !important;
+  text-decoration: none !important;
+  box-sizing: border-box;
+}
+body.mm-admin-page .gate > a:hover { background: var(--mm-btn-bg-hover, #6446AA) !important; }
+body.mm-admin-page .gate > a:focus-visible { outline: 2px solid var(--mm-focus, #2b6fe0); outline-offset: 2px; }
+/* 内容卡 .box：旧页四块的公共容器，统一限宽 1040px、表面色、圆角与间距；
+ * 覆盖旧的 620/640/700/900px 上限，宽屏不空旷、窄屏有左右内边距。 */
+body.mm-admin-page .box {
+  max-width: 1040px;
+  margin: 0 auto 16px;
+  padding: clamp(16px, 2.4vw, 24px);
+  box-sizing: border-box;
+  background: var(--mm-surface, #FBF9FE);
+  border: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+  border-radius: var(--mm-radius-md, 18px);
+  box-shadow: var(--mm-shadow-1, 0 1px 2px rgba(28, 16, 54, .05));
+  color: var(--mm-ink, #1E1929);
+  text-align: left;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body.mm-admin-page #panel { padding: 0 16px; box-sizing: border-box; }
+/* 区块小标题（旧页 .sec-title / .rowhead）：统一字号、墨色与底部间距。 */
+body.mm-admin-page .sec-title,
+body.mm-admin-page .rowhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--mm-ink, #1E1929);
+  font-size: 16px;
+  font-weight: 720;
+  line-height: 1.45;
+  flex-wrap: wrap;
+}
+body.mm-admin-page .hd { color: var(--mm-ink, #1E1929); font-size: 17px; }
+body.mm-admin-page .rowhead { margin-top: 4px; }
+/* 表单控件：旧页 select/input 的灰边白底在暗色下不统一，这里用 token；触控高度 44px。
+ * 复选框/单选框不套用文本输入框样式。 */
+body.mm-admin-page select,
+body.mm-admin-page input:not([type="checkbox"]):not([type="radio"]) {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--mm-line-strong, rgba(56, 35, 98, .22));
+  border-radius: var(--mm-radius-sm, 12px);
+  background: var(--mm-surface-solid, #FBF9FE);
+  color: var(--mm-ink, #1E1929);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.4;
+}
+body.mm-admin-page select:focus-visible,
+body.mm-admin-page input:focus-visible {
+  outline: 2px solid var(--mm-brand, #7c5cbf);
+  outline-offset: 1px;
+}
+body.mm-admin-page select { min-width: 168px; max-width: 100%; }
+/* 按钮：公共层的旧页按钮兜底把背景/边框设成了 !important 的表面色，这里用更高权重 + !important
+ * 重新分出主次：普通按钮（主操作）品牌实心、.sec 次要描边、.danger 固定深红底白字（亮暗都 ≥4.5:1）。
+ * 高度全部 ≥44px；hover 仅在可悬停精确指针设备上生效（与全站一致）。 */
+body.mm-admin-page button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px !important;
+  margin: 0;
+  padding: 0 16px !important;
+  border-radius: var(--mm-radius-sm, 12px) !important;
+  border: 1px solid transparent !important;
+  background-color: var(--mm-btn-bg, #7C5CBF) !important;
+  color: var(--mm-brand-contrast, #F7F4FC) !important;
+  font-family: inherit !important;
+  font-size: 14px !important;
+  font-weight: 650 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap;
+  cursor: pointer !important;
+  touch-action: manipulation;
+  box-sizing: border-box;
+  text-decoration: none;
+}
+body.mm-admin-page button.sec {
+  background-color: var(--mm-surface-solid, #FBF9FE) !important;
+  color: var(--mm-ink, #1E1929) !important;
+  border-color: var(--mm-line-strong, rgba(56, 35, 98, .22)) !important;
+}
+body.mm-admin-page button.danger {
+  background-color: #c23b52 !important;
+  color: #ffffff !important;
+  border-color: #c23b52 !important;
+}
+body.mm-admin-page button:disabled {
+  opacity: .6 !important;
+  cursor: wait !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  body.mm-admin-page button:not(:disabled):not(.danger):not(.sec):hover { background-color: var(--mm-btn-bg-hover, #6446AA) !important; }
+  body.mm-admin-page button.sec:hover { background-color: var(--mm-bg-2, #EAE4F4) !important; border-color: var(--mm-brand, #7c5cbf) !important; }
+  body.mm-admin-page button.danger:hover { background-color: #a83046 !important; border-color: #a83046 !important; }
+}
+body.mm-admin-page button:not(:disabled):active {
+  transform: translateY(1px);
+}
+/* 状态提示 #msg / #vipMsg 等：普通中性、.err 危险色、.ok 成功色；覆盖旧暗色下 #bbb 等硬编码。 */
+body.mm-admin-page .msg {
+  min-height: 1.4em;
+  margin: 8px 0;
+  color: var(--mm-muted, #6A637B);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+body.mm-admin-page .msg.err { color: var(--mm-danger, #d24c62); }
+body.mm-admin-page .msg.ok { color: var(--mm-ok, #27965f); }
+/* 旧页固定的悬浮返回按钮（回排行榜/玩家汇总/回管理页）：统一导航已提供同一组入口，
+ * 隐藏这些固定定位胶囊，避免遮挡内容和在 320 窄屏与顶栏重叠；导航里对应入口仍可达。 */
+body.mm-admin-page .back-home { display: none !important; }
+/* 旧的提示性小字（呼吸灯名单下的提示）在内联 style 里写了 color:#999；用 !important 跟随主题。 */
+body.mm-admin-page .box .msg[style*="font-size"] { color: var(--mm-muted, #6A637B) !important; font-size: 13px !important; }
+
+/* ========================= 3) 排行榜管理页（games/admin.html） ========================= */
+/* 行式工具条：游戏下拉 + 刷新按钮一行，窄屏自动换行。 */
+body.mm-admin-page .adm-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+body.mm-admin-page .adm-toolbar select { flex: 1 1 200px; }
+body.mm-admin-page .adm-form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+body.mm-admin-page .adm-form-row input { flex: 1 1 160px; min-width: 0; }
+body.mm-admin-page .adm-form-row button { flex: none; }
+body.mm-admin-page .adm-form-row + .msg { margin-top: 10px; }
+body.mm-admin-page .adm-inline-note { margin: 10px 0 0; color: var(--mm-muted, #6A637B); font-size: 13px; line-height: 1.65; }
+/* 成绩/名单行 .rowsc：旧脚本动态创建并带内联 border-bottom / margin 等；
+ * 用 !important 让分隔线回到 token 颜色，行内弹性布局让「改 / 删 / 移除」落到右侧。 */
+body.mm-admin-page .rowsc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 !important;
+  padding: 10px 0 !important;
+  border-bottom: 1px solid var(--mm-line, rgba(56, 35, 98, .12)) !important;
+}
+body.mm-admin-page .rowsc .rmeta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+body.mm-admin-page .rowsc .rmeta b { color: var(--mm-ink, #1E1929); font-weight: 700; }
+body.mm-admin-page .rowsc small { color: var(--mm-muted, #6A637B); font-size: 12.5px; }
+body.mm-admin-page .rowsc .btns { display: inline-flex; gap: 6px; margin-left: auto; }
+body.mm-admin-page #list > .rowsc:last-child,
+body.mm-admin-page #vipList > .rowsc:last-child { border-bottom-color: transparent !important; }
+body.mm-admin-page #vipList .rowsc > span:first-child { min-width: 0 !important; overflow-wrap: anywhere; color: var(--mm-ink, #1E1929); font-weight: 600; }
+body.mm-admin-page #vipList .rowsc button { margin-left: auto !important; }
+body.mm-admin-page #msg:empty { display: none; }
+
+/* ========================= 4) 用户管理 / 玩家汇总表格 ========================= */
+/* 表格容器 .scroll：列多时只在容器内部横向滚动，页面本身不出现横向滚动条。 */
+body.mm-admin-page .scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+  border-radius: var(--mm-radius-sm, 12px);
+  background: var(--mm-surface-solid, #FBF9FE);
+}
+body.mm-admin-page table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 14px;
+  color: var(--mm-ink-2, #443C57);
+}
+body.mm-admin-page th,
+body.mm-admin-page td {
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+  color: inherit;
+  vertical-align: top;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+body.mm-admin-page th {
+  border-top: 0;
+  background: var(--mm-bg-2, #EAE4F4);
+  color: var(--mm-ink-2, #443C57);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+}
+body.mm-admin-page td { text-align: left; }
+body.mm-admin-page td.mail { word-break: break-all; color: var(--mm-ink, #1E1929); font-weight: 600; }
+body.mm-admin-page allplayers-table,
+body.mm-admin-page #tbl th.pname,
+body.mm-admin-page #tbl td.pname { text-align: left; }
+body.mm-admin-page #tbl td.pname { color: var(--mm-ink, #1E1929); font-weight: 700; }
+/* 玩家汇总页的游戏表头含单位小字（<br><small>），保持次要色并允许换行。 */
+body.mm-admin-page #tbl th small { display: block; color: var(--mm-muted, #6A637B); font-weight: 500; font-size: 11.5px; }
+/* 用户管理窄屏（<=720px）：隐藏表头，把每一行变成一张卡片；六个单元格用 nth-child 的 ::before
+ * 显示列名（旧脚本未写 data-label，列顺序固定为 邮箱/账号、登录方式、注册时间、上次登录、IP、游客编号）。 */
+@media (max-width: 720px) {
+  body.mm-admin-page .scroll:has(#tbl td.mail) { overflow-x: visible; border: 0; background: transparent; }
+  body.mm-admin-page #tbl:has(td.mail) thead { display: none; }
+  body.mm-admin-page #tbl:has(td.mail),
+  body.mm-admin-page #tbl:has(td.mail) tbody,
+  body.mm-admin-page #tbl:has(td.mail) tr,
+  body.mm-admin-page #tbl:has(td.mail) td { display: block; width: 100%; box-sizing: border-box; }
+  body.mm-admin-page #tbl:has(td.mail) tr {
+    margin-bottom: 10px;
+    padding: 8px 14px;
+    border: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+    border-radius: var(--mm-radius-sm, 12px);
+    background: var(--mm-surface-solid, #FBF9FE);
+  }
+  body.mm-admin-page #tbl:has(td.mail) tr:last-child { margin-bottom: 0; }
+  body.mm-admin-page #tbl:has(td.mail) td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 7px 0;
+    border: 0;
+    border-top: 1px dashed var(--mm-line, rgba(56, 35, 98, .12));
+    text-align: right;
+    min-width: 0;
+  }
+  body.mm-admin-page #tbl:has(td.mail) td:first-child { border-top: 0; }
+  body.mm-admin-page #tbl:has(td.mail) td::before {
+    flex: none;
+    color: var(--mm-muted, #6A637B);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+  }
+  body.mm-admin-page #tbl:has(td.mail) td:nth-child(1)::before { content: "邮箱/账号"; }
+  body.mm-admin-page #tbl:has(td.mail) td:nth-child(2)::before { content: "登录方式"; }
+  body.mm-admin-page #tbl:has(td.mail) td:nth-child(3)::before { content: "注册时间"; }
+  body.mm-admin-page #tbl:has(td.mail) td:nth-child(4)::before { content: "上次登录"; }
+  body.mm-admin-page #tbl:has(td.mail) td:nth-child(5)::before { content: "IP"; }
+  body.mm-admin-page #tbl:has(td.mail) td:nth-child(6)::before { content: "游客编号"; }
+}
+/* 玩家汇总（allplayers.html）：表格列数随游戏动态变化且表头由脚本重建，保留横向滚动，
+ * 只保证表格在窄屏有最小可读宽度并让首列（玩家名）不换行得太碎。 */
+body.mm-admin-page #tbl:not(:has(td.mail)) { min-width: 520px; }
+body.mm-admin-page #tbl .pname { white-space: nowrap; }
+
+/* ========================= 5) 旧留言箱（games/contact-manager.html） ========================= */
+/* 旧页留言条目 .item：从半透明毛玻璃改成与其他卡片一致的表面卡；正文保留换行、长链接可断行。 */
+body.mm-admin-page .item {
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  background: var(--mm-surface-solid, #FBF9FE);
+  border: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+  border-radius: var(--mm-radius-sm, 12px);
+  color: var(--mm-ink-2, #443C57);
+  text-align: left;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body.mm-admin-page .item b { color: var(--mm-ink, #1E1929); font-size: 15px; }
+body.mm-admin-page .item small { color: var(--mm-muted, #6A637B); font-size: 12.5px; overflow-wrap: anywhere; }
+body.mm-admin-page .item .txt { margin-top: 8px; color: var(--mm-ink-2, #443C57); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; line-height: 1.7; }
+body.mm-admin-page .item .del {
+  margin: 8px 0 0;
+  padding: 0 12px !important;
+  min-height: 44px !important;
+  background-color: var(--mm-surface-solid, #FBF9FE) !important;
+  color: #c23b52 !important;
+  border: 1px solid #c23b52 !important;
+}
+@media (hover: hover) and (pointer: fine) {
+  body.mm-admin-page .item .del:hover { background-color: var(--mm-danger-soft, #fdeaee) !important; }
+}
+
+/* ========================= 6) 蜜罐看板（owner/honeypot.html） ========================= */
+/* 蜜罐页自带 honeypot.css，这里只补充：统一导航后隐藏重复的返回链接、收紧顶部留白。 */
+body.mm-admin-page .hp-main { padding-top: 0; }
+body.mm-admin-page .hp-back { display: none; }
+body.mm-admin-page .hp-main:has(> .hp-shell) { padding-left: 0; padding-right: 0; }
+@media (max-width: 640px) {
+  /* honeypot.css 在窄屏给 .hp-main 加了 14px 左右内边距；.adm-nav 已有 16px，去掉重复内边距保持同一条左边线。 */
+  body.mm-admin-page .hp-main { padding-left: 0; padding-right: 0; }
+}
+
+/* ========================= 7) 响应式与减弱动效 ========================= */
+@media (max-width: 640px) {
+  body.mm-admin-page #adminPageTitle { margin: 18px auto 12px; padding: 0 16px; }
+  body.mm-admin-page #ownerGateTitle { margin-top: 24px; padding: 0 16px; }
+  body.mm-admin-page .gate { margin: 16px 16px 0; max-width: none; }
+  body.mm-admin-page #panel { padding: 0 12px; }
+  body.mm-admin-page .box { padding: 14px; border-radius: var(--mm-radius-sm, 12px); margin-bottom: 12px; }
+  body.mm-admin-page .adm-form-row { flex-direction: column; align-items: stretch; }
+  body.mm-admin-page .adm-form-row input,
+  body.mm-admin-page .adm-form-row select,
+  body.mm-admin-page .adm-form-row button { width: 100% !important; flex: 1 1 auto; }
+  body.mm-admin-page .adm-toolbar select { flex: 1 1 100%; }
+  body.mm-admin-page .adm-toolbar button { flex: 1 1 auto; }
+  body.mm-admin-page .rowsc .btns { margin-left: 0; width: 100%; }
+  body.mm-admin-page .rowsc .btns button { flex: 1 1 auto; }
+  body.mm-admin-page #vipList .rowsc > span:first-child { flex: 1 1 100%; }
+  body.mm-admin-page #vipList .rowsc button { flex: 1 1 auto; }
+  .adm-nav { margin-top: 10px; padding: 0 12px; }
+  .adm-nav-inner { padding: 6px 8px; gap: 4px 8px; }
+  .adm-nav-title { min-height: 36px; font-size: 13px; padding: 0 4px; }
+  .adm-nav-links { flex: 1 1 100%; }
+}
+@media (max-width: 380px) {
+  .adm-nav { padding: 0 10px; }
+  .adm-nav-item { padding: 0 10px; font-size: 13.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .adm-nav-item, body.mm-admin-page button { transition: none !important; }
+}

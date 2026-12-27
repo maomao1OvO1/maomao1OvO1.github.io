@@ -3,12 +3,13 @@
  * 音色（pitch）与音量（applyVolume）：与云端 tts.js 相同的采样处理（照搬，保证听感一致）
  * 【用途】声库实验室网页版的主线程脚本：管理输入、滑块、进度、试听、下载、读音纠正等界面；
  *   真正加载模型与合成都在 tts-worker.js 里做，主线程只通过 postMessage 与它通信。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=29）。
+ * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=30）。
  *   整段代码包在一个立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
  *   2026-12-26 起本页对所有人公开，不再有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后直接启动本地 Worker。
  * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
  *   silence/silenceV、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、
- *   status、playerWrap/player/fileinfo。这些 id 都由 index.html 提供，脚本开头就取到并调用 addEventListener，
+ *   status、playerWrap/player/fileinfo；2026-12-27 下午起还会读取进度区的 progTrack、retryBtn（均可缺省，代码里判空）。
+ *   这些 id 都由 index.html 提供，脚本开头就取到并调用 addEventListener，
  *   所以改名要两边同步，缺元素会在初始化时直接报错。
  * 【依赖的浏览器接口】localStorage（本机键值存储，键 ttsPrefs、ttsLex）、Worker、Blob/URL.createObjectURL、
  *   navigator.serviceWorker、audio 元素；可选全局 window.TTS_MODEL_BASE（自定义模型源）；依赖 php2lex.js 的 pyToLexiconLine。
@@ -22,11 +23,23 @@
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
  *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好与读音纠正文本。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=29 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
+ *   - 改本文件后同步递增 index.html 的 app.js?v=30 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
  *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与 sw.js 的模型缓存配套。
  *   - 采样处理（pitchShift/applyVolume/toWav）与云端 tts.js 保持一致；其中的阈值、缩放系数和 WAV 头不要随手改，会改变听感或文件格式。
  *   - 滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致。
  *   - 读音纠正依赖下载 lexicon.txt 时留下的 baseLex 原文；调整 downloadModels 的流程时注意保留这个赋值。
+ * 【2026-12-27 下午 · 下载进度与失败重试重做】
+ *   用户反馈下载百分比会从 89% 突然变成个位数、进度条没有颜色。根因与修法：
+ *   ① 旧 showProg() 每次都用 setInterval 从 0 重新“平滑追赶”目标，而下载循环每收到一块就调用它 → 动画被反复清零；
+ *      现在去掉 JS 动画，直接显示真实百分比（宽度过渡交给 CSS），单调性由 downloadModels 里的字节统计保证；
+ *   ② 旧下载没有“唯一事实来源”：showProg 的百分比、Worker 的「已处理 n/7 项」、stage 文案各自写 #progTxt 互相覆盖；
+ *      现在 dl 对象按字节记账，下载/准备阶段不让 Worker 的 stage/progress 覆盖下载文案；
+ *   ③ 旧失败分支把进度归零且没有重试按钮；现在失败保留真实进度、显示中文说明与「重试下载」（#retryBtn），
+ *      重试从失败的那一卷接着下（已读完的卷、已发给 Worker 的文件不重下），百分比不回到 0；
+ *   ④ 旧 res.body 回退分支只返回 arrayBuffer()、没有放进 buffers/累计字节；现在回退与流式读取共用 finishPart 记账与完整性校验；
+ *   ⑤ 顺手修了既有疑点：baseLex 只在多分卷分支赋值（lexicon.txt 是单卷 → 永远为 null）改为单/多卷统一赋值；
+ *      lex-update 消息补上 count 字段，Worker 回显的已保存条数不再恒为 0。
+ *   测试留意：进度以 MODEL_TOTAL（MODEL_FILES 名义字节之和）为分母，下载中上限 99%，全部文件下载/拼接/交给 Worker 后才写 100%。
  */
 (function () {
   'use strict';
@@ -42,6 +55,9 @@
   var goBtn = $('go'), dlBtn = $('dl');
   /* 进度与状态：progWrap 进度区容器、progBar 填充条、progPct 百分比文字、progTxt 阶段说明、eta 预计生成时间、status 状态栏。 */
   var progWrap = $('progWrap'), progBar = $('progBar'), progPct = $('progPct'), progTxt = $('progTxt');
+  /* 2026-12-27 下午新增：progTrack 是带 role="progressbar" 的轨道（用来同步 aria-valuenow，读屏能读到进度）；
+   * retryBtn 是下载失败时出现的「重试下载」按钮。两者在 index.html 里都有 id，这里仍判空，防止旧缓存页面结构不匹配时直接报错。 */
+  var progTrack = $('progTrack'), retryBtn = $('retryBtn');
   var etaEl = $('eta'), statusEl = $('status'), player = $('player'), fileInfo = $('fileinfo');
   /* playerWrap 是音频播放器所在区块（生成成功才显示）；lexTextEl/lexSaveBtn/lexMsgEl 是「读音纠正」的输入框、保存按钮、提示文字。 */
   var playerWrap = $('playerWrap');
@@ -86,56 +102,48 @@
    *   为它在内存里生成的临时本地地址（形如 blob:…），只在当前页面有效，#player 的 src 就指向它，页面关闭或 revoke 后失效。
    * baseLex：下载时想保留的原始 lexicon.txt 文本，作为读音纠正的替换底稿（赋值处的实际执行情况见 downloadModels 注释）。 */
   var worker = null, ready = false;
+  /* 2026-12-27 下午新增：Worker 回传的「已收到几个模型文件」计数，只用于记录/排查，不再写到 #progTxt 覆盖下载文案。 */
+  var workerGotModels = 0;
   var lastWav = null, curObjUrl = null;
   var syncing = false;
   var baseLex = null;   // 原始 lexicon.txt 文本（下载时保留）
   // 2026-12-26：模型下载失败后后台可能还会迟来几条「准备中」阶段消息；用此标记忽略它们，
   // 避免底部进度区把刚显示的自然失败提示又覆盖成「正在准备…」，状态栏仍保持失败原因。
+  // 【2026-12-27 下午注】现在下载失败后进度区由 dl.phase='failed' 保持失败文案与重试按钮，modelLoadFailed 仍负责拦下迟到的 stage 消息。
   var modelLoadFailed = false;
 
-  // ================= 模板同款：进度条平滑动画 + 状态显示 =================
-  /* dispW 是进度条当前画出来的百分比，progTarget 是阶段实际目标，ANIM 是 setInterval 返回的定时器编号。 */
-  var dispW = 0, progTarget = 0, ANIM = null;
-  /* 让进度条平滑追近目标值（每 300ms 刷新一次）：
-   * 每次走剩余差距的 15%，但至少 0.5，避免快接近目标时肉眼几乎不动；非有限或负数一律纠回安全值
-   * （防 NaN 把宽度写成 NaN%）；progTarget 到 100 就直接显示 100。副作用：重置唯一的 setInterval 定时器，
-   * 先 clearInterval 旧的，防止多次调用叠加出多个定时器。 */
-  function startAnim() {
-    if (ANIM) clearInterval(ANIM);
-    dispW = 0;
-    ANIM = setInterval(function () {
-      if (!isFinite(progTarget) || progTarget < 0) progTarget = 5;
-      if (!isFinite(dispW) || dispW < 0) dispW = 0;
-      if (progTarget >= 100) dispW = 100;
-      else {
-        var step = Math.max((progTarget - dispW) * 0.15, 0.5);
-        dispW = Math.min(progTarget, dispW + step);
-      }
-      setProgW(dispW);
-    }, 300);
-  }
-  /* 把当前显示百分比真正画到进度条上：v 先做有限数检查并夹到 0~100，非法值当 0；
-   * 写 #progBar 的 style.width 与 #progPct 的取整文字。try/catch 静默兜底，避免元素缺失或样式受限时打断流程。 */
+  // ================= 进度条显示（2026-12-27 下午重做：直接显示真实值，不再用 JS 平滑动画） =================
+  /* 【旧实现的问题】旧代码用 dispW（当前画出的百分比）/progTarget（目标）/ANIM（setInterval 编号）做“每 300ms 追近目标”的动画；
+   * 但 showProg() 每次都调用 startAnim()，而 startAnim() 第一行就是 dispW = 0 并重建定时器。下载循环每收到一小块就调用
+   * showProg → 动画显示值被反复清零：数据连续到达时定时器总被重置（停在旧值/0%），两块之间一停顿定时器才从 0 追高目标，
+   * 复现时出现 45% → 停顿后 89% → 再来 64KiB 后 14% 的回落。现在直接写真实百分比（单调性由 downloadModels 的字节统计保证），
+   * 顺滑感交给 .tts-prog-bar 的 CSS width transition；没有 JS 动画定时器，也就没有“动画目标被小值覆盖”的问题。 */
+  var shownPct = 0;   // 当前已画到 DOM 的百分比（整数，0..100），只用于记录/调试，不再驱动任何动画
+  /* 把百分比 v 真正画到 DOM：非法/越界先纠正（非有限数当 0，夹到 0..100 并向下取整），写 #progBar 的 style.width、
+   * #progPct 的文字与 #progTrack 的 aria-valuenow（读屏能读到进度）。try/catch 静默兜底，避免元素缺失或样式受限时打断流程。
+   * 注意这里不限制“只能增加”——下载阶段的单调由 dl.pct 的 Math.max 负责；合成/准备等阶段可以合法地切到别的占位值。 */
   function setProgW(v) {
     try {
-      v = isFinite(v) ? Math.max(0, Math.min(100, v)) : 0;
+      v = isFinite(v) ? Math.max(0, Math.min(100, Math.floor(v))) : 0;
+      shownPct = v;
       progBar.style.width = v + '%';
-      progPct.textContent = Math.round(v) + '%';
+      progPct.textContent = v + '%';
+      if (progTrack) progTrack.setAttribute('aria-valuenow', String(v));
     } catch (e) {}
   }
-  /* 显示进度区域并设置目标百分比 pct 与说明文字 txt：先显示 #progWrap，再启动平滑动画、更新 #progTxt。
-   * 只改 progTarget 目标值，真实宽度由 startAnim 每 300ms 逐步追赶。 */
+  /* 显示进度区并把百分比设为 pct、说明文字设为 txt（txt 省略时保留原文字；本文件的调用都传了文字）。
+   * 先记下面板/文字是否已显示，再 showPanel、setProgW(pct)；文字有变化且原本已显示时给说明一句淡入（纯视觉层，不影响数值）。
+   * 无返回值；不再启动任何定时器。 */
   function showProg(pct, txt) {
     // 记录是否已经可见，避免面板刚淡入时又给内部说明叠加一层淡入而显得过暗。
     var wasShown = progWrap.style.display !== 'none' && !progWrap.classList.contains('mm-fade-out');
     var oldTxt = progTxt.textContent;
     showPanel(progWrap);
-    progTarget = pct;
-    startAnim();
-    progTxt.textContent = txt;
-    if (wasShown && oldTxt !== txt) fadeUpdate(progTxt);
+    setProgW(pct);
+    if (txt !== undefined) progTxt.textContent = txt;
+    if (wasShown && oldTxt !== progTxt.textContent) fadeUpdate(progTxt);
   }
-  /* 隐藏进度区（#progWrap）；不改缓存的显示宽度/progTarget，下次 showProg 会重新设置。 */
+  /* 隐藏进度区（#progWrap）；不改已缓存的百分比与下载状态，下次 showProg 会按真实值重新写回。 */
   function hideProg() { hidePanel(progWrap); }
   /* 更新状态提示文字并切换样式：txt 为空显示空串；cls 可为 'ok' 或 'err'，拼在基础类名 'msg' 后面
    * （对应 index.html 里 .msg.ok 绿色、.msg.err 红色）。副作用只有写 #status 的 DOM。 */
@@ -347,124 +355,262 @@
   /* 把清单里各文件的名义大小加起来（合计约 169.3 MiB，页面文案口语化写作“约 170MB”），只用于算已下载百分比与剩余量；
    * reduce 的 a 是累计值，f 是当前文件项。
    * 【2026-12-27 注】按当前清单逐项相加为 177,422,469 字节，约 169.2 MiB（原注释的 169.3 MiB 略有出入）；页面上的“约 170MB”是口语化取整。
+   * 【2026-12-27 下午更正】逐项重新相加（170,429,550 + 6,838,024 + 655 + 59,154 + 64,482 + 88,630 + 21,974）实际为 177,502,469 字节
+   * （约 169.28 MiB）；上一条的 177,422,469 少了 80,000。运行时以代码求和结果 MODEL_TOTAL 为准，这个数字只影响百分比与预估。
    * 这个数只影响百分比与剩余时间估算，不会用来截断下载数据。 */
   var MODEL_TOTAL = MODEL_FILES.reduce(function (a, f) { return a + f.size; }, 0);
 
-  /* 下载全部模型并逐个把字节所有权交给 Worker；本函数没有返回值，进度和错误都直接写界面。
-   * 串行方式：seq 是文件级 Promise 链，保证同一时刻只下一个文件、按清单顺序推进，避免同时开多个大文件请求；
-   *   每个文件内部再用 fileSeq 串行下载各分卷，最后在内存合并。
-   * 进度：done 是此前已完整下载的字节数；每收到一块用 (done + received) / MODEL_TOTAL 算百分比，
-   *   并按每 1.5 秒的采样窗口估算速度、剩余时间与预计完成时钟。
-   * 地址：MODEL_BASE + 分卷/文件名 + '?v=3'——?v=3 是模型资源版本标识，也参与 Service Worker 模型缓存（MODELS_CACHE）的匹配键；
-   *   换模型内容时要递增它并同步考虑 sw.js 的 MODELS_CACHE 版本，否则缓存优先策略可能继续返回旧模型。
-   *   {cache:'no-cache'} 让浏览器 HTTP 缓存先向服务器校验新鲜度（是否命中 SW 的 MODELS_CACHE 仍由 sw.js 判断）。
-   * 收尾：成功后显示 100%「模型下载好了，正在准备语音模型」并等 Worker 的 ready；任何失败都走 catch，
-   *   2026-12-26 起把内部技术原因只记 console.warn，界面显示自然的网络/模型提示，进度归零并标红；不会自动重试。
-   * 副作用：发起网络请求、写进度/状态 DOM、把模型 buffer transfer 给 Worker、可能更新 baseLex。 */
+  /* ================= 模型下载：按真实字节汇总的单调进度（2026-12-27 下午重做） =================
+   * 【旧实现的问题】旧下载循环每收到一小块就调用 showProg((done+received)/MODEL_TOTAL*100)，而旧的 showProg 每次都会
+   *   重建 300ms 动画定时器并把动画显示值清零（见上方进度条注释）→ 百分比剧烈跳动；Worker 的 stage /「已处理 n/7 项」
+   *   还会直接改写 #progTxt，与下载文案互相覆盖；失败时 showProg(0, …) 把进度归零且没有重试入口；res.body 回退分支
+   *   只 return arrayBuffer()，没有把数据放进 buffers，随后必然抛「下载为空」。
+   * 【现在的规则】
+   *   1) 唯一事实来源是字节：dl.completedBytes 是已经整卷读完并收进 buffers 的字节数（含此前已发送给 Worker 的文件），
+   *      dl.inflight 是当前这一卷已经收到的字节数；当前总字节 = completedBytes + inflight。
+   *   2) 百分比 = floor(已显示字节 / MODEL_TOTAL * 100)，与 dl.pct 取较大值（只增不减）；下载过程中最多 99%，
+   *      只有全部文件下载、拼接完成并交给 Worker（fileIndex 走到末尾）才由 finishDownload() 写成 100%。
+   *   3) dl.shownBytes 是界面曾显示过的最大字节数：重试重新读同一卷时字节从头接收，但百分比与“已下载 X MB”都不回退。
+   *   4) 重试复用 dl 的 fileIndex/partIndex/buffers/completedBytes/shownBytes/pct：已发给 Worker 的文件、当前文件已读完的
+   *      分卷不重下，从失败的那一卷继续（按卷重新请求；不依赖服务器支持 Range）。界面文案会明确写“正在重试下载模型…”。
+   *   5) 失败只把技术原因写 console.warn（文件名/HTTP 状态/字节数只用于排查），界面保留当前真实进度并标红说明，
+   *      同时显示「重试下载」按钮；不暴露内部细节给访客。
+   *   6) Worker 的 stage / progress 在下载、准备、失败阶段不再覆盖进度文案（见 onmessage 对应分支）；准备阶段单独显示
+   *      “模型已下载，正在准备语音模型（约 10~30 秒）…”，与下载百分比区分开。
+   * 【下载状态对象字段】
+   *   fileIndex      下一个要下载/发送的文件在 MODEL_FILES 中的下标（0..7）
+   *   partIndex      当前文件下一个要下载的分卷下标（单文件文件为 0）
+   *   buffers        当前文件已读完的分卷字节（Uint8Array 数组，按下载顺序）
+   *   completedBytes 已读完的卷的字节总和（含已发送给 Worker 的文件）
+   *   inflight       当前正在读的那一卷已收到的字节
+   *   shownBytes     界面曾显示过的最大字节数（只增不减）
+   *   pct            界面当前百分比（0..99 下载中 / 100 完成）
+   *   running        是否有一轮下载链正在跑（防止连点「重试」造成两套下载并发）
+   *   phase          'idle' 未开始 / 'downloading' 下载中 / 'preparing' 模型已交给 Worker 等待准备 / 'ready' 可合成 / 'failed' 失败待重试
+   *   attempts       尝试次数（0=未开始，首次为 1，每次重试 +1）
+   *   retrying       本次尝试是否为重试（attempts>0 时开始的）
+   *   spd/v0/tPrev   最近一次速度采样（字节/秒）及采样基准的字节数与时间
+   * 首次请求模型时创建 dl；之后的重试一直复用它，所以进度不会归零。 */
+  var dl = null;
+
+  /* 创建一份全新的下载状态（只在页面首次请求模型时调用；重试不调用它，避免进度归零）。
+   * @returns {Object} 字段含义见上方【下载状态对象字段】。 */
+  function newDownloadState() {
+    return {
+      fileIndex: 0, partIndex: 0, buffers: [], completedBytes: 0, inflight: 0, shownBytes: 0, pct: 0,
+      running: false, phase: 'idle', attempts: 0, retrying: false, spd: 0, v0: 0, tPrev: 0
+    };
+  }
+  /* 重置速度采样基准（每次开始/重试下载时调用）：v0 取界面已显示字节、tPrev 取当前时间、spd 清 0。
+   * 这样重试刚开始不会拿旧的采样窗口算出夸张的速度；等真正又收到新字节并过 1.5 秒后再估算。
+   * 无返回值，只改 dl 的 v0/tPrev/spd 三个字段。 */
+  function dlResetSpeed() { dl.v0 = dl.shownBytes; dl.tPrev = Date.now(); dl.spd = 0; }
+  /* 显示/隐藏下载失败后的「重试下载」按钮；按钮在 #progWrap 内，隐藏进度区时会一起看不到。
+   * 无返回值，只改 #retryBtn 的 hidden 属性（retryBtn 来自 index.html，缺失时静默跳过）。 */
+  function hideRetryBtn() { if (retryBtn) retryBtn.hidden = true; }
+  function showRetryBtn() { if (retryBtn) retryBtn.hidden = false; }
+  /* 把当前下载状态渲染到进度区（不显示/隐藏面板，也不切换阶段）：写宽度、右侧百分比、aria-valuenow 与下载文案。
+   * 百分比只增不减：取 min(99, floor(shownBytes / MODEL_TOTAL * 100)) 与 dl.pct 的较大值；99% 的上限保证
+   * “全部文件下载/拼接完成前不显示 100%”。速度每 ≥1.5 秒用 shownBytes 的增量估算一次（跨卷、跨重试都正确），
+   * 有速度才显示“预计还要 X 秒”；没有就省略。文案/百分比变化才写 DOM，避免无意义的布局。
+   * 无返回值；副作用是写进度区 DOM（setProgW、#progTxt）与 dl.pct/spd/v0/tPrev。 */
+  function dlRender() {
+    if (!dl) return;
+    var pct = Math.min(99, Math.floor(dl.shownBytes / MODEL_TOTAL * 100));
+    if (!isFinite(pct) || pct < 0) pct = 0;
+    if (pct > dl.pct) dl.pct = pct;          // 单调不减：晚到的计算值更小也不会把界面数字拉回去
+    var now = Date.now();
+    if (dl.tPrev && now - dl.tPrev >= 1500) {
+      var gain = dl.shownBytes - dl.v0;
+      if (gain > 0) dl.spd = gain / ((now - dl.tPrev) / 1000);
+      dl.v0 = dl.shownBytes; dl.tPrev = now;
+    }
+    var mb = (Math.min(dl.shownBytes, MODEL_TOTAL) / 1048576).toFixed(1);
+    var left = Math.max(0, MODEL_TOTAL - dl.shownBytes);
+    // 1048576 是 1 MiB；Math.ceil(MODEL_TOTAL / 1048576) 得到 170，与页面“约 170MB”的口径一致。
+    var txt = (dl.retrying ? '正在重试下载模型…' : '正在准备语音模型…') + '已下载 ' + mb + ' / 约 ' + Math.ceil(MODEL_TOTAL / 1048576) + ' MB'
+      + (dl.spd > 0 ? '，预计还要 ' + fmtSec(left / dl.spd) : '');
+    setProgW(dl.pct);
+    if (progTxt.textContent !== txt) progTxt.textContent = txt;
+  }
+  /* 开始（或重试）下载全部模型并逐个把字节所有权交给 Worker；没有返回值，进度和失败都直接写界面。
+   * 调用时机：① Worker 发来 need-models → 首次开始；② 用户点「重试下载」→ 从上次失败的位置继续。
+   *  - 首次：创建 dl；重试：复用 dl（fileIndex/partIndex/buffers/completedBytes/shownBytes/pct 全保留），attempts+1、retrying=true。
+   *  - running / preparing / ready 时直接返回，防止连点造成两条下载链并发，也防止重复发送同一批文件。
+   *  - 每轮都重新挂一条长度固定（MODEL_FILES.length）的 Promise 链；downloadOneFileStep() 每次读取 dl.fileIndex 的当前值，
+   *    所以重试时链从上次没做完的文件继续；成功 finishDownload()，任何失败 failDownload(e)（保留进度与位置）。
+   *  - 进度文案由 dlRender() 写；模型准备阶段的 Worker 消息不再覆盖它（见 onmessage 的 stage/progress 分支）。
+   * 副作用：发起网络请求（经 mock/浏览器/SW 缓存）、写进度/状态 DOM、把模型 buffer transfer 给 Worker、更新 baseLex。 */
   function downloadModels() {
-    var done = 0;
-    var seq = Promise.resolve();
+    if (!dl) dl = newDownloadState();
+    if (dl.running || dl.phase === 'ready' || dl.phase === 'preparing') return;
+    dl.phase = 'downloading';
+    dl.retrying = dl.attempts > 0;
+    dl.attempts += 1;
+    dl.inflight = 0;
+    dl.running = true;
     modelLoadFailed = false;
-    /* 每个文件挂到 seq 链尾：上一个文件处理完（含把数据发送给 Worker）才开始下一个。 */
-    MODEL_FILES.forEach(function (f) {
-      seq = seq.then(function () {
-        var fileNames = f.parts || [f.name];
-        // 分卷/单文件：逐个下载（进度串联），最后拼接成完整模型
-        /* buffers 收集该文件各分卷的 Uint8Array（按下载顺序），最后拼成一个完整文件；
-         * fileSeq 让分卷也串联下载（上一卷读完再下一卷），进度数字按单条下载流推进。 */
-        var buffers = [];
-        var fileSeq = Promise.resolve();
-        fileNames.forEach(function (fn) {
-          fileSeq = fileSeq.then(function () {
-            /* 下载一个分卷：先看 HTTP 状态，非 2xx 直接抛错（不能把错误页当模型数据）；
-             * 再读 Content-Length 与响应体，用 getReader() 流式读取。 */
-            return fetch(MODEL_BASE + fn + '?v=3', { cache: 'no-cache' }).then(function (res) {
-              if (!res.ok) throw new Error(fn + ' 下载失败 HTTP ' + res.status);
-              var totalSize = Number(res.headers.get('Content-Length')) || 0;
-              /* 兼容不支持 res.body 流式读取的环境：退回一次性 arrayBuffer()。
-               * 注意这条回退分支没有把结果 push 进 buffers，按当前代码往下会触发「下载为空」错误；
-               * 现代浏览器的 fetch 都带可读流，这里按原样保留，不在注释任务中改动行为。 */
-              if (!res.body) return res.arrayBuffer();
-              /* 流式读取所需的局部状态：reader 是读流器；chunks 暂存每次收到的零散块；
-               * received 是本卷已收字节；v0/tPrev 是上一次速度采样的基准；spd 是算出的平均速度（字节/秒，0 表示还未知）。 */
-              var reader = res.body.getReader();
-              var chunks = [], received = 0, v0 = 0, tPrev = Date.now(), spd = 0;
-              /* 递归读取下一块并更新进度：reader.read() 每次返回 {done, value}，value 是一小块 Uint8Array；done 为 true 表示本卷读完。
-               * 把 value 收进 chunks、累加 received；每到 1500ms 的采样窗口，用 (received - v0) / 经过秒数 算出区间平均速度，
-               * 并把基准更新为当前 received/时间。left 是总剩余字节 = 名义总量 - 已完整下载 - 本卷已收（不小于 0），
-               * 尚未算出速度时 estSec 为 NaN，fmtSec 会显示 '--'。进度文字里 1048576 是 1 MiB 的字节数，
-               * 显示本卷已收/总长（MB）、速度（MB/s）、预计剩余秒数与预计完成时钟。返回的 Promise 在本卷读完后 resolve。 */
-              function pump() {
-                return reader.read().then(function (r) {
-                  if (r.done) return;
-                  chunks.push(r.value);
-                  received += r.value.length;
-                  var now = Date.now();
-                  if (now - tPrev >= 1500) {
-                    spd = (received - v0) / ((now - tPrev) / 1000);
-                    v0 = received; tPrev = now;
-                  }
-                  var left = Math.max(0, MODEL_TOTAL - (done + received));
-                  var estSec = spd > 0 ? left / spd : NaN;
-                  // 2026-12-26：进度文案不暴露 model.part1 等内部文件名，只显示已下载多少 MB 与预计还要多久；进度条百分比仍按真实字节计算。
-                  var txt = '正在准备语音模型…已下载 ' + ((done + received) / 1048576).toFixed(1) + ' / 约 ' + Math.ceil(MODEL_TOTAL / 1048576) + ' MB'
-                    + (spd > 0 ? '，预计还要 ' + fmtSec(estSec) : '');
-                  showProg((done + received) / MODEL_TOTAL * 100, txt);
-                  return pump();
-                });
-              }
-              /* 本卷读完：把零散 chunks 依次拷进一块连续的 Uint8Array（按 received 预分配），
-               * 把本卷字节累加到总进度 done、收进 buffers，并返回该块供上层拼接或发送（连续数组便于整块 transfer）。 */
-              return pump().then(function () {
-                var buf = new Uint8Array(received);
-                var off = 0;
-                chunks.forEach(function (c) { buf.set(c, off); off += c.length; });
-                done += received;
-                buffers.push(buf);
-                return buf;
-              });
-            });
-          });
-        });
-        /* 该文件全部分卷下载完后的校验/合并：
-         * - 一块都没拿到（例如走了上面没有 push 的 res.body 回退分支）直接抛「下载为空」；
-         * - 单文件：直接用唯一那块；
-         * - 多分卷：按下载顺序把所有块拷进一块新的 Uint8Array（model.part1 在前、model.part2 在后）。
-         * 原意是把 lexicon.txt 原文解码存进 baseLex，供读音纠正做替换底稿；但请留意：这段赋值只在多分卷合并分支里，
-         * lexicon.txt 只有一卷，已在上面的「单文件」提前 return，按当前控制流不会执行到这里（已记录为疑点，未改代码）。 */
-        return fileSeq.then(function () {
-          if (buffers.length === 0) throw new Error(f.name + ' 下载为空');
-          if (fileNames.length === 1) return buffers[0];
-          var total = 0;
-          buffers.forEach(function (b) { total += b.length; });
-          var merged = new Uint8Array(total);
-          var off = 0;
-          buffers.forEach(function (b) { merged.set(b, off); off += b.length; });
-          if (f.name === 'lexicon.txt') {
-            try { baseLex = new TextDecoder('utf-8').decode(merged); } catch (e) {}
-          }
-          return merged;
-        });
-      }).then(function (buf) {
-        /* 把合并好的文件发送给 Worker：把 buffer.buffer 放进 transfer 列表，所有权移交 Worker，主线程之后不再碰这个视图（零拷贝省内存）。
-         * name 用目标文件名 f.name（例如 model.onnx），不是分卷名。 */
-        workerSend({ type: 'model-data', name: f.name, buffer: buf.buffer }, [buf.buffer]);
-      });
-    });
-    /* 所有文件都发送成功后的收尾：进度指到 100 并显示自然的「正在准备语音模型」提示（接下来等 Worker 的 ready 消息）。
-     * catch 捕获下载/校验/合并链中的任何错误，转换成界面提示（模型未加载，进度归零）。 */
-    seq.then(function () {
-      showProg(100, '模型下载好了，正在准备语音模型（约 10~30 秒）…');
-    }).catch(function (e) {
-      // 从异常里取原始文字：优先 e.message，再退到 e.toString()，最后 String(e)。
-      var raw = (e && (e.message || e.toString())) || String(e);
-      // 2026-12-26：原始错误只留在 console.warn 供排查；页面统一显示游客能看懂的失败提示，不再显示 HTTP 404 / 文件名 / CORS。
-      console.warn('语音模型下载失败（技术详情，仅用于排查）:', raw);
-      modelLoadFailed = true;
-      setStatus('模型没下载好，检查一下网络再试。', 'err');
-      showProg(0, '语音模型还没准备好，检查网络后再试一次。');
+    dlResetSpeed();
+    hideRetryBtn();
+    progTxt.className = 'msg';
+    showProg(dl.pct, dl.retrying ? '正在重新连接，继续下载模型…' : '正在准备语音模型…');
+    dlRender();
+    var chain = Promise.resolve();
+    MODEL_FILES.forEach(function () { chain = chain.then(downloadOneFileStep); });
+    chain.then(finishDownload).catch(failDownload);
+  }
+  /* 下载清单里的“下一个文件”（下标取 dl.fileIndex 的当前值）到结束：先从 dl.partIndex 开始把剩余分卷串行读完，
+   * 再把各分卷按顺序拼成完整文件、交给 Worker。
+   *  - 分卷读取用 downloadOnePart()；每读完一卷，finishPart() 把它放进 dl.buffers、累加 completedBytes、partIndex+1。
+   *  - 全部卷读完：一块都没有 → 抛错（由 failDownload 转为界面失败）；单文件直接用唯一块；多分卷按顺序拼成新数组。
+   *    无论单文件还是多分卷，只要是 lexicon.txt 就把 UTF-8 原文存进 baseLex（读音纠正的底稿）。
+   *    【2026-12-27 下午注】旧代码把 baseLex 赋值写在“多分卷合并”分支里，而 lexicon.txt 只有一卷、会在单文件分支提前返回，
+   *    所以 baseLex 始终为 null、读音纠正一直提示“还在准备”。这里把判断移到分支外，单文件也能保存底稿。
+   *  - 发送前把 dl.fileIndex 推进到下一个文件、清空当前文件的分卷缓存（dl.buffers=[]、dl.partIndex=0），
+   *    再把 buf.buffer 以 transfer 方式零拷贝交给 Worker（name 用目标文件名而不是分卷名）。
+   *  - 任何一步 reject 都向上抛给 downloadModels 的 catch；此时 dl.fileIndex/partIndex/buffers/completedBytes 恰好停在
+   *    “最后一个读完的位置”，重试从这里继续。返回 Promise<void>。 */
+  function downloadOneFileStep() {
+    var fi = dl.fileIndex;
+    if (fi >= MODEL_FILES.length) return Promise.resolve();
+    var f = MODEL_FILES[fi];
+    var fileNames = f.parts || [f.name];
+    var partChain = Promise.resolve();
+    for (var pi = dl.partIndex; pi < fileNames.length; pi++) {
+      (function (partIdx) {
+        // 用 IIFE 捕获当前分卷下标，保证每个 .then 下载的是各自的那一卷（var 在循环里不捕获会拿到最后的值）。
+        partChain = partChain.then(function () { return downloadOnePart(f, fileNames[partIdx]); });
+      })(pi);
+    }
+    return partChain.then(function () {
+      if (dl.buffers.length === 0) throw new Error(f.name + ' 下载为空');
+      var buf;
+      if (fileNames.length === 1) {
+        buf = dl.buffers[0];
+      } else {
+        // 多分卷合并：model.part1 在前、model.part2 在后，按 dl.buffers 的顺序拷进一块新的连续数组。
+        var total = 0;
+        dl.buffers.forEach(function (b) { total += b.length; });
+        buf = new Uint8Array(total);
+        var off = 0;
+        dl.buffers.forEach(function (b) { buf.set(b, off); off += b.length; });
+      }
+      if (f.name === 'lexicon.txt') {
+        try { baseLex = new TextDecoder('utf-8').decode(buf); } catch (e) {}
+      }
+      dl.buffers = [];
+      dl.partIndex = 0;
+      dl.fileIndex = fi + 1;
+      workerSend({ type: 'model-data', name: f.name, buffer: buf.buffer }, [buf.buffer]);
     });
   }
+  /* 一卷读完后的统一记账（流式读取与 arrayBuffer 回退都走这里）：completedBytes += 本卷字节、partIndex+1、
+   * inflight 归零、buffers 收进这卷的连续 Uint8Array；shownBytes 只增不减（正常情况下 completedBytes 已追上，不需额外提升）。
+   * 无返回值；只改 dl 字段并重绘进度。 */
+  function finishPart(buf) {
+    dl.completedBytes += buf.length;
+    dl.buffers.push(buf);
+    dl.partIndex += 1;
+    dl.inflight = 0;
+    if (dl.completedBytes > dl.shownBytes) dl.shownBytes = dl.completedBytes;
+    dlRender();
+  }
+  /* 下载一个分卷/单文件（fn 是实际请求的文件名，f 是它所属的逻辑文件）并流式累计进度：
+   *  - 地址 MODEL_BASE + fn + '?v=3'：?v=3 是模型资源版本标识，也参与 Service Worker 模型缓存（MODELS_CACHE）的匹配键；
+   *    换模型内容时要递增它并同步考虑 sw.js 的 MODELS_CACHE 版本；{cache:'no-cache'} 让浏览器 HTTP 缓存先向服务器校验新鲜度
+   *    （是否命中 SW 的 MODELS_CACHE 仍由 sw.js 判断）。非 2xx 直接抛错（不能把错误页当模型数据）。
+   *  - Content-Length 只用于完整性校验（缺失/为 0 时不校验）；进度一律按真实收到的字节数，不依赖响应头。
+   *  - 现代浏览器都有 res.body 可读流：getReader() 逐块读，chunks 暂存（最后按 received 预分配一块连续 Uint8Array），
+   *    每收一块：received += 块长 → dl.inflight = received → 更新 dl.shownBytes（只取更大值）→ dlRender()。
+   *  - res.body 不可用（旧环境/特殊响应）回退到 res.arrayBuffer()：同样把整卷字节交给 finishPart()（计入进度、缓冲区、
+   *    完整性校验），修复旧代码只 return arrayBuffer()、没有放进 buffers 与累计字节、随后必报“下载为空”的问题。
+   *  - 读完后校验：Content-Length 存在且与实收字节不符 → 抛“数据不完整”（例如连接被提前截断），交给 failDownload 显示失败；
+   *    重试会从这一卷重新下载（已读完的前面分卷保留在 dl.buffers 里，不会重下）。
+   * 副作用：发网络请求、写 dl 字段与进度 DOM（经 dlRender）。返回 Promise<void>，读完并记账后 resolve，异常时 reject。 */
+  function downloadOnePart(f, fn) {
+    return fetch(MODEL_BASE + fn + '?v=3', { cache: 'no-cache' }).then(function (res) {
+      if (!res.ok) throw new Error(fn + ' 下载失败 HTTP ' + res.status);
+      var clen = Number(res.headers.get('Content-Length')) || 0;
+      /* 本卷读完后的校验+记账（流式与回退共用）。Content-Length 大于 0 时实收字节必须完全相等，否则视为截断失败。 */
+      function complete(buf) {
+        if (clen > 0 && buf.length !== clen) throw new Error(fn + ' 数据不完整（收到 ' + buf.length + ' 字节，响应声明 ' + clen + ' 字节）');
+        finishPart(buf);
+      }
+      if (!res.body) {
+        // 回退分支：一次读完整个响应；没有中间块进度，但整卷字节仍计入 shownBytes/completedBytes 并进入 buffers。
+        return res.arrayBuffer().then(function (ab) {
+          var whole = new Uint8Array(ab);
+          dl.inflight = whole.length;
+          dl.shownBytes = Math.max(dl.shownBytes, dl.completedBytes + dl.inflight);
+          dlRender();
+          complete(whole);
+        });
+      }
+      var reader = res.body.getReader();
+      var chunks = [], received = 0;
+      /* 递归读取下一块：reader.read() 返回 {done, value}，value 是一小块 Uint8Array；done 为 true 表示本卷读完。
+       * 每块先收进 chunks、累加 received，再更新 dl 的 inflight/shownBytes 并刷新进度；返回的 Promise 在本卷读完后 resolve。 */
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) return;
+          var chunk = r.value;
+          chunks.push(chunk);
+          received += chunk.length;
+          dl.inflight = received;
+          // shownBytes 取历史最大值：重试重新读同一卷时，界面百分比与“已下载 X MB”都不会往回跳。
+          dl.shownBytes = Math.max(dl.shownBytes, dl.completedBytes + received);
+          dlRender();
+          return pump();
+        });
+      }
+      return pump().then(function () {
+        // 把零散 chunks 依次拷进一块连续的 Uint8Array（按 received 预分配），便于整块拼接或 transfer 给 Worker。
+        var buf = new Uint8Array(received);
+        var off = 0;
+        chunks.forEach(function (c) { buf.set(c, off); off += c.length; });
+        complete(buf);
+      });
+    });
+  }
+  /* 模型全部下载/校验/交给 Worker 后的收尾：这是唯一允许写 100% 的地方。
+   * 确保百分比 100、文字切到“模型已下载，正在准备语音模型（约 10~30 秒）…”，阶段置 preparing；
+   * 之后 Worker 发 ready 才解锁「合成并试听」并隐藏进度区。无返回值，副作用写 DOM 与 dl。 */
+  function finishDownload() {
+    if (!dl) return;
+    dl.running = false;
+    dl.phase = 'preparing';
+    dl.retrying = false;
+    dl.inflight = 0;
+    dl.pct = 100;
+    hideRetryBtn();
+    progTxt.className = 'msg';
+    setProgW(100);
+    progTxt.textContent = '模型已下载，正在准备语音模型（约 10~30 秒）…';
+  }
+  /* 下载链任一环节失败：技术原因只记 console.warn（含文件名/HTTP 状态/字节数，供维护排查），界面给普通中文；
+   * 保留当前真实百分比与 dl 位置（不归零、不清 buffers），状态栏标红，进度说明下方出现「重试下载」按钮。
+   * 无返回值；副作用写控制台与 DOM（#status、#progTxt 标红、#retryBtn 显示、#progBar 保持当前值）。 */
+  function failDownload(e) {
+    var raw = (e && (e.message || e.toString())) || String(e);
+    console.warn('语音模型下载失败（技术详情，仅用于排查）:', raw);
+    modelLoadFailed = true;
+    if (dl) {
+      dl.running = false;
+      dl.phase = 'failed';
+      dl.retrying = false;
+    }
+    setStatus('模型没下载好，检查一下网络再试一次。', 'err');
+    showPanel(progWrap);
+    progTxt.className = 'msg err';
+    progTxt.textContent = '模型没下载好，检查一下网络，点「重试下载」再试一次。';
+    setProgW(dl ? dl.pct : 0);
+    showRetryBtn();
+  }
+  /* 「重试下载」点击：仅在下载失败且没有下载链在跑时生效；downloadModels() 会复用 dl 的位置与字节数，百分比不回退。 */
+  if (retryBtn) retryBtn.addEventListener('click', function () {
+    if (!dl || dl.phase !== 'failed' || dl.running) return;
+    downloadModels();
+  });
 
   /* 创建后台合成 Worker 并注册消息处理：
    *   - new Worker('tts-worker.js?v=24')：?v= 是防缓存的版本串，改 tts-worker.js 时同步递增它和 sw.js 的 VERSION；
@@ -481,22 +627,29 @@
       // 引擎已导入、缺模型：开始下载；之后 Worker 逐个收到 model-data 并回 progress，都齐了才回 ready。
       if (m.type === 'need-models') { downloadModels(); return; }
       // 阶段提示可能来自 Worker 或胶水（如 load wasm、engine ready）；显示前统一经过 plainStageMessage 翻成人话。
+      // 【2026-12-27 下午注】只有尚未开始下载（idle）或已就绪（ready）时才把阶段提示写进 #progTxt；
+      // 下载中（downloading）、模型已交给 Worker 等待准备（preparing）与失败（failed）时，进度文案由下载状态机统一维护，
+      // 否则 Worker 的“正在准备语音模型…”会像旧版那样把“已下载 160.0 / 约 170 MB”覆盖掉。
       if (m.type === 'stage') {
         // 已经报过模型下载失败时，忽略后台迟到的准备中提示，保留进度区的自然失败说明。
         if (modelLoadFailed) return;
+        if (dl && dl.phase !== 'idle' && dl.phase !== 'ready') return;
         var stageTxt = plainStageMessage(m.msg);
         if (progTxt.textContent !== stageTxt) { progTxt.textContent = stageTxt; fadeUpdate(progTxt); }
         return;
       }
-      // 模型文件逐个到达 Worker（got/total）：用「已处理几项」表达进度，不向访客暴露虚拟文件系统/引擎等内部词。
+      // 模型文件逐个到达 Worker（got/total）：旧代码用「已处理 n/7 项」覆盖 #progTxt，会与下载字节文案互相覆盖；
+      // 【2026-12-27 下午注】现在只记录计数，不改进度百分比与文案。下载进度只由 dl 的真实字节驱动；
+      // 文件全部交给 Worker 后进度区显示固定的“模型已下载，正在准备语音模型…”文案，直到 Worker 回 ready 才隐藏。
       if (m.type === 'progress' && m.file && m.total) {
-        var saveTxt = '正在准备语音模型…（已处理 ' + m.got + ' / ' + m.total + ' 项）';
-        if (progTxt.textContent !== saveTxt) { progTxt.textContent = saveTxt; fadeUpdate(progTxt); }
+        workerGotModels = m.got;
         return;
       }
       /* 全部模型写入且引擎构建完成：解锁合成按钮、隐藏进度、把状态置为成功，并把顶部 hint 换成缓存/离线说明。 */
       if (m.type === 'ready') {
         ready = true;
+        if (dl) { dl.phase = 'ready'; dl.running = false; }
+        hideRetryBtn();
         goBtn.disabled = false;
         hideProg();
         setStatus('语音准备好了，输入文字点「合成并试听」吧。', 'ok');
@@ -567,6 +720,9 @@
         syncing = false;
         goBtn.disabled = false;
         stopWaitTxt();
+        // 模型已全部交给 Worker、但引擎准备阶段就出错（例如初始化失败）：下载已结束，重试下载没有意义；
+        // 保留旧版“提示刷新”的行为，同时把下载阶段置为 failed，阻止迟到的 stage 文案覆盖错误提示（不显示重试按钮）。
+        if (dl && dl.phase === 'preparing') { dl.phase = 'failed'; dl.running = false; modelLoadFailed = true; }
         hideProg();
         console.warn('语音处理失败（技术详情，仅用于排查）:', m.message);
         setStatus(plainWorkerError(m.message), 'err');
@@ -579,6 +735,7 @@
       syncing = false;
       goBtn.disabled = false;
       stopWaitTxt();
+      if (dl && dl.phase === 'preparing') { dl.phase = 'failed'; dl.running = false; modelLoadFailed = true; }
       hideProg();
       // 技术异常只记 console.warn，界面给自然中文与明确的下一步。
       console.warn('语音功能运行异常（技术详情，仅用于排查）:', e && (e.message || e));
@@ -783,11 +940,13 @@
   /* “保存读音纠正”按钮点击处理：解析文本 → 保存草稿 → 重建词典文本 → 通知 Worker 热重载引擎。
    * 1) 必须同时满足 ready（引擎已就绪）且 baseLex 存在（有原始词典可改写），否则只提示并 return；
    *    注意 baseLex 依赖 downloadModels 里那个未执行的赋值，按当前控制流它可能始终为 null（详见该处注释与汇报疑点）。
+   *    【2026-12-27 下午注】已修复：下载流程现在对单文件/多分卷统一保存 lexicon.txt 的 baseLex 原文，读音纠正不再卡在“还在准备”。
    * 2) parsed = parseLexLines(文本框内容)；没有任何有效条目就报错返回（不保存空内容，避免误清空）。
    *    有无效行但至少 1 条有效时继续，稍后以警告形式提示第一条错误、其余无效行忽略。
    * 3) 把文本框原文写进 localStorage 'ttsLex'（try/catch 静默失败）；rebuildLex 把有效条目合并进原始词典得到 rebuilt.text。
    * 4) 禁用按钮（防连点），进度置 100% 并提示正在重载；向 Worker 发 {type:'lex-update', text: rebuilt.text}。
    *    这里只发 text、没带 count，因此 Worker 回的 lex-ok.count 会按缺省 0 处理（已记录为疑点，未改）。
+   *    【2026-12-27 下午注】已修复：消息补上 count: parsed.entries.length，Worker 回显的已保存条数不再恒为 0。
    * 5) 立即更新 #lexMsg 的提示/样式，并设 30 秒后无条件恢复按钮（兜底，不管成功失败）；
    *    真正的重载成功提示由 Worker 的 lex-ok 消息更新。副作用：写 localStorage、发 Worker 消息、改 DOM、设定时器。 */
   lexSaveBtn.addEventListener('click', function () {
@@ -807,7 +966,8 @@
     var rebuilt = rebuildLex(parsed.entries);
     lexSaveBtn.disabled = true;
     showProg(100, '正在应用读音纠正，大约要等 10~15 秒…');
-    workerSend({ type: 'lex-update', text: rebuilt.text });
+    // count 只用于 Worker 原样回显给界面“已保存 N 条读音纠正”；不传时 Worker 按缺省 0 处理，会出现“已保存 0 条”的误导。
+    workerSend({ type: 'lex-update', text: rebuilt.text, count: parsed.entries.length });
     // 有无效行时用警告样式提示「有效 N 条、忽略 M 行、第一条错误」；全部有效则提示已保存并等待重载。
     if (parsed.errors.length) {
       setLexMessage('⚠️ 有效 ' + parsed.entries.length + ' 条，忽略无效 ' + parsed.errors.length + ' 行：' + parsed.errors[0], 'msg err');

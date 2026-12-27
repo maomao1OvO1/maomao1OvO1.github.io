@@ -15,13 +15,13 @@
         重合（撞自身）。撞尾不算死，因为尾巴此刻正在移走。
       - 方向防反转：changeDir 里禁止蛇直接掉头，防止穿身自杀。
   引用资源：
-      - report.js?v=4：游戏结束调用 reportScore("snake", 分数) 上报排行榜。
+      - report.js?v=5：游戏结束调用 reportScore("snake", 分数) 上报排行榜。
   视觉特性：
       - 深色模式：读取 localStorage 的 theme，为 dark 时给 body 加 dark-mode 类；
       - 蛇头用 outline 高亮、蛇尾用稍深色区分，食物为圆形红点。
   页面接入与维护补充：
-      · 共享资源：head 加载 site-config.js?v=8、gate.js?v=6，尾部加载 site-shell.js?v=24；
-        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=23。成绩脚本 report.js?v=4 提供 reportScore()，
+      · 共享资源：head 加载 site-config.js?v=8、gate.js?v=6，尾部加载 site-shell.js?v=25；
+        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=24。成绩脚本 report.js?v=5 提供 reportScore()，
         纯规则 arcade-rules.js?v=1 提供全局 ArcadeRules（mergeRow/canMove2048/enqueueDirection/stepSnake/spawnFood 中的本页会用到的部分）。
       · 主要 DOM：棋盘 #game（由 buildBoard() 一次性建 400 个 .cell，update() 只改 class）、当前分数 #score、最高分 #stats；
         按钮通过内联 onclick 调用 changeDir(方向)、restart() 与 resetStats()。
@@ -48,6 +48,22 @@
            仍是 20×20、400 个 .cell DOM；update() 按蛇头方向、蛇身前后邻居关系切 CSS 精灵类，不重建节点、不用 emoji 当游戏美术。
            初始蛇改为 3 节：头 (10,10)、身体 (9,10)(8,10)，头朝右，居中等候第一次方向输入；任何有效首方向都不会立刻撞墙/撞身。
         ⑥ 素材 URL 统一带 ?v=1；本页自身版本号（sw.js 预缓存清单、CACHE_NAME、?v= 引用）与文档由 Lead 统一更新，本文件不触碰 sw.js/main.js/index.html/README/NOTICE/docs。
+        ⑦ 【2026-12-27 下午 · 手感重调】用户实测“一格一格蹦、只能直角转弯、速度太快或太慢、吃东西没反馈”，本轮在不改规则的前提下重做渲染与节奏：
+           · 渲染：逻辑仍走固定网格 tick（ArcadeRules.stepSnake / enqueueDirection、20×20、方向缓冲上限 2、禁止 180°、首次有效方向才出发、ready/running/over、
+             切后台不补步、重开不叠加定时器全部保留）；计时从 setInterval(250) 改为 requestAnimationFrame 单一循环，按真实时间累积（帧率无关），
+             渲染在上一逻辑状态 prevSnake 与当前 snake 之间按 t=accumulator/currentInterval 线性插值；节点位置严格是相邻逻辑格之间的直线，不切角、不错位。
+             视觉精灵在 #game 内的 .snake-layer 里：头(head_right)、旋转的直管身体(body_h)、关节圆盖(新增 joint.png)、尾巴(tail_right)、食物(food)，
+             每帧写 transform；拐角朝向做指数阻尼平滑（CORNER_ANIM_TAU=46ms）+ 圆形关节遮缝 → 转弯柔和。.cell 仍是 20×20 逻辑格镜像（不再显示精灵）。
+           · 速度：SPEED_START=160ms/格（6.25 格/秒），每吃 1 颗（+1 分）步长缩短 4ms，下限 SPEED_MIN=90ms/格（≈11.11 格/秒，18 分起封顶）；
+             逻辑步进按真实时间累积，30/60/120fps 与 CPU 降速下每分钟格数一致；切后台/回前台重置累积器，不补步。
+           · 反馈：吃到食物时分数逻辑立即 +1，等画面蛇头滑到旧食物格（flushArrival）时触发：9 颗软陶粒子（含 2 颗四角星）+ “+1”浮动字 + 分数数字/陶牌弹跳 +
+             蛇头缩放弹跳 + 新尾节原地弹性长出（grow 0→1）+ WebAudio 合成“叮—铃”（首次用户手势后才创建/恢复 AudioContext，无任何音频文件）+ navigator.vibrate 短震动（try/catch）。
+             新增 HUD 音效开关 #soundToggle（onclick="toggleSound()"，aria-pressed 表示静音；偏好存 localStorage["snake_sound_muted"]，'1' 静音、'0' 开，不影响最高分键）。
+             prefers-reduced-motion: reduce 时：粒子/浮动字/分数弹跳/蛇头弹跳/食物呼吸/朝向缓动/震动全部取消，新尾直接完整出现，只保留必要状态变化（位置移动、分数、蛇身长度）与音效。
+           · 素材：新增 1 张 assets/games/snake/joint.png?v=1（关节圆盖，由 generate_snake_assets.py 原创生成），原 17 张素材与 ?v=1 不变；
+             sw.js 预缓存清单需追加 assets/games/snake/joint.png?v=1（由 Lead 收尾），页面本文件不改 sw.js。
+           · 只读调试：window.MMSnakeDebug.snapshot() 返回逻辑状态 + 最近一帧视觉节点 + DOM 中心（无 setter，不参与玩法）；供自动化验收使用。
+           · 未改：snake_high_score、reportScore("snake", score) 每局一次、结算面板/状态条文案与结构、方向按钮 onclick、arcade-rules.js、report.js。
 -->
 
 <head>
@@ -107,6 +123,7 @@ body {
     --sn-restart-rim: rgba(124, 92, 191, .26);
     --sn-restart-edge: rgba(255, 255, 255, .95);
     --sn-focus: #2b6fe0;
+    --sn-float: #c77a10;
 
 }
 
@@ -448,6 +465,9 @@ h1 {
 
     isolation: isolate;
 
+    /* 【2026-12-27 下午】平滑渲染层 .snake-layer 以 #game 为定位参照绝对铺满棋盘；#game 自己的 20×20 Grid 与 400 个 .cell 保持不变。 */
+    position: relative;
+
     background-color: #f4effb;
 
     background-image: url("/assets/games/snake/board_light.png?v=1");
@@ -514,7 +534,10 @@ body.dark-mode #game {
 
     background-size: 100% 100%;
 
-    background-image: var(--sn-sprite, none);
+    /* 【2026-12-27 下午】平滑渲染后 .cell 只作逻辑格 DOM：不再显示静态精灵，否则会和 .snake-layer 里连续移动的精灵重影。
+       旧精灵类 .cell.head-* / .body-* / .bend-* / .tail-* / .food 的规则与 15 处 ?v=1 仍然保留（素材映射参考 / 预加载清单），
+       但 .cell 自己不显示；真正上屏的是下方 .snake-layer 里的 .sn-head/.sn-seg/.sn-joint/.sn-tail/.sn-food，用的是同一批 PNG。 */
+    background-image: none;
 
     pointer-events: none;   /* 格子只是画面，不挡点击/触摸；交互都交给下方真正的按钮 */
 
@@ -550,6 +573,183 @@ body.dark-mode #game {
 .cell.tail-right { --sn-sprite: url("/assets/games/snake/tail_right.png?v=1"); }
 
 .cell.food { --sn-sprite: url("/assets/games/snake/food.png?v=1"); }
+
+/* 区块：平滑渲染层 .snake-layer（2026-12-27 下午新增）：
+   由脚本 ensureVisualLayer() 在 #game 内创建（absolute inset:0，不参与 20×20 Grid，挡不住任何按钮/手势）。
+   每帧由 requestAnimationFrame 的 renderFrame() 用 transform 更新各精灵的位置/旋转/缩放：
+     · .sn-head  蛇头（素材 head_right 朝 +x，按视觉方向连续旋转；眼/信子跟着方向转）
+     · .sn-seg   连接相邻两个蛇节的软陶圆管（素材 body_h 横向朝 +x，按段方向旋转，scaleX=段长，四角透明无拉伸糊边）
+     · .sn-joint 关节圆盖（新增素材 joint.png，只在身体内部节点 = 节点 1..n-2 上放）：遮住转弯时两段管子之间的缝，
+                 让 90° 拐角看起来像圆润的软陶弯头——直线/转弯都用「旋转的直管 + 关节圆盖」，不再按格切换 bend_* 静态弯管；
+                 bend_ur/rd/dl/lu 四张素材仍保留在素材目录与 SW 预缓存清单里（旧 .cell 映射/文档仍引用），只是平滑层不再使用。
+     · .sn-tail  尾巴（素材 tail_right 朝 +x，按尾尖朝向旋转）
+     · .sn-food  食物（food.png，格心；轻量呼吸缩放由 JS 在非减弱动效时施加）
+   尺寸：每个精灵宽高都是层的 5%（层与棋盘同宽，20 格 → 每格正好 5%），精灵中心对准格子中心，样式统一由 JS 写 transform，
+   不改格子布局、不新增 Grid 轨道。素材全部 160×160 透明 PNG（亮/暗棋盘上通用），?v=1 与 preloadSprites()/CSS 一致。 */
+.snake-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+    border-radius: 20px;
+}
+
+.sn-p,
+.sn-food,
+.sn-fx {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 5%;
+    height: 5%;
+    box-sizing: border-box;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    pointer-events: none;
+}
+
+.sn-p {
+    transform-origin: 50% 50%;
+    will-change: transform;
+}
+
+.sn-head { background-image: url("/assets/games/snake/head_right.png?v=1"); z-index: 4; }
+.sn-seg { background-image: url("/assets/games/snake/body_h.png?v=1"); z-index: 1; }
+.sn-joint { background-image: url("/assets/games/snake/joint.png?v=1"); z-index: 2; }
+.sn-tail { background-image: url("/assets/games/snake/tail_right.png?v=1"); z-index: 3; }
+.sn-food { background-image: url("/assets/games/snake/food.png?v=1"); z-index: 0; transform-origin: 50% 50%; will-change: transform; }
+.sn-fx { transform-origin: 50% 50%; z-index: 6; }
+
+/* 区块：吃食物反馈（2026-12-27 下午新增）：粒子、+1 浮动字、分数弹跳。
+   都是装饰性动效：prefers-reduced-motion: reduce 时 JS 不创建粒子/浮动字、不加 .is-pop，CSS 里也把动画关掉；
+   静帧仍保留“分数 +1、蛇身变长、食物换位置”的必要状态变化。
+   · .sn-particle：9 个小陶粒（其中两颗四角星），--dx/--dy/--rot/--c/--dur 由 JS 写在元素 style 上；animation 结束后由 JS 移除。
+   · .sn-float：“+1”在食物格上方浮起 620ms 后淡出（库外再移除）。
+   · #score.is-pop / .score-chip.is-pop：分数数字弹跳 + 陶牌描边微亮 340ms。 */
+.sn-particle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 30%;
+    height: 30%;
+    margin: -15% 0 0 -15%;
+    border-radius: 50%;
+    background: var(--c, #ffd56e);
+    box-shadow: 0 0 4px rgba(255, 255, 255, .35);
+    animation: sn-particle var(--dur, 560ms) cubic-bezier(.15, .7, .3, 1) forwards;
+}
+
+.sn-particle.is-star {
+    border-radius: 0;
+    box-shadow: none;
+    clip-path: polygon(50% 0%, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0% 50%, 39% 38%);
+}
+
+@keyframes sn-particle {
+    0% { opacity: 1; transform: translate(-50%, -50%) translate(0, 0) scale(.7) rotate(0deg); }
+    70% { opacity: .95; }
+    100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, -20px)) scale(.25) rotate(var(--rot, 120deg)); }
+}
+
+.sn-float {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    font: 800 12px/1 Arial, "Microsoft YaHei", sans-serif;
+    color: var(--sn-float, #ffd56e);
+    text-shadow: 0 1px 0 rgba(43, 30, 62, .7), 0 0 6px rgba(255, 213, 110, .3);
+    white-space: nowrap;
+    animation: sn-float .62s ease-out forwards;
+}
+
+@keyframes sn-float {
+    0% { opacity: 0; transform: translate(-50%, -40%) scale(.7); }
+    22% { opacity: 1; transform: translate(-50%, -105%) scale(1.12); }
+    100% { opacity: 0; transform: translate(-50%, -240%) scale(1); }
+}
+
+#score {
+    display: inline-block;
+    transform-origin: 50% 60%;
+}
+
+#score.is-pop {
+    animation: sn-score-pop .34s cubic-bezier(.2, 1.5, .4, 1);
+}
+
+@keyframes sn-score-pop {
+    0% { transform: scale(1) translateY(0); }
+    35% { transform: scale(1.45) translateY(-3px); }
+    100% { transform: scale(1) translateY(0); }
+}
+
+.score-chip.is-pop {
+    animation: sn-chip-pop .34s ease;
+}
+
+@keyframes sn-chip-pop {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 213, 110, 0); }
+    35% { box-shadow: 0 0 0 4px rgba(255, 213, 110, .35); }
+}
+
+/* 区块：音效开关按钮 .sound-toggle（2026-12-27 下午新增）：
+   放在 .hud 行尾的 34×34 圆形陶牌图标按钮，内联 SVG 扬声器（.sn-wave-on 两条声波 / .sn-wave-off 一个叉），
+   aria-pressed="true" 表示已静音；点击调用 toggleSound() 并写 localStorage 的 snake_sound_muted（"1" 静音 / "0" 开）。
+   与 .reset-high 一样，必须用带类名的 !important 盖过 site-system.css 对裸 button 的强制边框/圆角/底色。 */
+.sound-toggle {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--sn-chip-border);
+    border-radius: 50%;
+    background: var(--sn-chip-bg);
+    color: var(--sn-ink);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.sound-toggle svg {
+    width: 19px;
+    height: 19px;
+    display: block;
+    pointer-events: none;
+}
+
+.sound-toggle .sn-wave-off { display: none; }
+.sound-toggle[aria-pressed="true"] .sn-wave-on { display: none; }
+.sound-toggle[aria-pressed="true"] .sn-wave-off { display: block; }
+.sound-toggle[aria-pressed="true"] {
+    color: var(--sn-reset-ink);
+    background: var(--sn-reset-bg);
+    border-color: var(--sn-reset-border);
+}
+
+.sound-toggle:focus-visible {
+    outline: 3px solid var(--sn-focus);
+    outline-offset: 3px;
+}
+
+button.sound-toggle {
+    color: var(--sn-ink) !important;
+    border: 1px solid var(--sn-chip-border) !important;
+    border-radius: 50% !important;
+    background-color: var(--sn-chip-bg) !important;
+}
+
+button.sound-toggle[aria-pressed="true"] {
+    color: var(--sn-reset-ink) !important;
+    border-color: var(--sn-reset-border) !important;
+    background-color: var(--sn-reset-bg) !important;
+}
 
 /* 区块：结算面板 #resultPanel（2026-12-27 新增，替代旧的原生 alert 结束提示）：
    finishGame() 在结束时去掉 [hidden]，面板绝对定位盖在 #game 的圆角棋盘上（inset:7px = 画框 border 1px + padding 6px，正好对齐棋盘边）；
@@ -985,6 +1185,7 @@ body.dark-mode {
     --sn-restart-rim: rgba(170, 148, 240, .28);
     --sn-restart-edge: rgba(255, 255, 255, .14);
     --sn-focus: #8fb4ff;
+    --sn-float: #ffd56e;
 
     background: #121212;
 
@@ -1017,6 +1218,21 @@ body.dark-mode {
     .restart {
 
         transition: none;
+
+    }
+
+    /* 【2026-12-27 下午】减弱动效：分数弹跳/粒子/浮动字一律停用（JS 同时不创建、不加类）；蛇身生长直接出现、食物不呼吸、蛇头不弹跳。 */
+    #score.is-pop,
+    .score-chip.is-pop {
+
+        animation: none;
+
+    }
+
+    .sn-particle,
+    .sn-float {
+
+        display: none !important;
 
     }
 
@@ -1057,11 +1273,27 @@ body.dark-mode {
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=23">
+<link rel="stylesheet" href="/site-system.css?v=24">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
-<script src="/site-icons.js?v=1" data-auto-icons></script>
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-snake.png） -->
+<link rel="canonical" href="https://maomaowang.top/games/snake.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="贪吃蛇小游戏">
+<meta property="og:description" content="贪吃蛇小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
+<meta property="og:url" content="https://maomaowang.top/games/snake.html">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-snake.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="贪吃蛇小游戏 分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="贪吃蛇小游戏">
+<meta name="twitter:description" content="贪吃蛇小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-snake.png?v=1">
 </head>
 
 <body>
@@ -1088,11 +1320,11 @@ if(localStorage.getItem("theme") !== "light"){
      标题与返回入口的图标都是 /assets/icons/ 的原创 PNG（非 emoji 字体），保持不变。 -->
 <a href="../games.html" class="back-home">
 
-<img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 返回小游戏
+<img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏
 
 </a>
 
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-snake.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 贪吃蛇</h1>
+<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-snake.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 贪吃蛇</h1>
 
 <!-- 区块：本局信息条（2026-12-27 新增 .hud 容器）：当前分数 #score、本地最高分 #stats 与「重置最高分」按钮排成一行。
      #stats 由 updateStatsDisplay() 读取 localStorage 键 snake_high_score 后写入（奖杯 PNG + 数字）；这里预置同样的静态占位，脚本执行前不空白。
@@ -1102,10 +1334,14 @@ if(localStorage.getItem("theme") !== "light"){
 <p class="score-chip">分数：<span id="score">0</span></p>
 
 <!-- 统计显示区域（最高分） -->
-<div id="stats"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 最高分：0</div>
+<div id="stats"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 最高分：0</div>
 <!-- 重置统计按钮 -->
 <button type="button" class="reset-high" onclick="resetStats()">
-<img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 重置最高分
+<img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分
+</button>
+<!-- 音效开关（2026-12-27 下午新增）：内联 SVG 扬声器，aria-pressed="true" 表示静音；onclick 调用 toggleSound()，状态存 localStorage["snake_sound_muted"]。 -->
+<button type="button" class="sound-toggle" id="soundToggle" onclick="toggleSound()" aria-pressed="false" aria-label="音效：开（点击静音）" title="音效：开">
+<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor"/><path class="sn-wave-on" d="M15.4 9.2a4.1 4.1 0 0 1 0 5.6M18 6.7a7.6 7.6 0 0 1 0 10.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="sn-wave-off" d="M15.6 9.6l5 4.8m0-4.8l-5 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
 </button>
 
 </div>
@@ -1127,7 +1363,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <div class="result-card">
 
-<img class="result-badge mm-emoji-icon" id="resultBadge" src="/assets/icons/icon-game-snake.png" alt="" aria-hidden="true" draggable="false" decoding="async">
+<img class="result-badge mm-emoji-icon" id="resultBadge" src="/assets/icons/icon-game-snake.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">
 
 <h2 class="result-title" id="resultTitle">游戏结束</h2>
 
@@ -1173,8 +1409,8 @@ if(localStorage.getItem("theme") !== "light"){
 
 </button>
 
-<!-- 区块：成绩与规则依赖：report.js?v=4 提供 reportScore()（成绩先入本地待传队列，再尝试写入排行榜）；arcade-rules.js?v=1 以浏览器全局 ArcadeRules 暴露纯规则（不吃 DOM、可在 Node 测试）。紧随其后的主脚本加载时只进入等待态（不再自动开始计时）。 -->
-<script src="report.js?v=4"></script>
+<!-- 区块：成绩与规则依赖：report.js?v=5 提供 reportScore()（成绩先入本地待传队列，再尝试写入排行榜）；arcade-rules.js?v=1 以浏览器全局 ArcadeRules 暴露纯规则（不吃 DOM、可在 Node 测试）。紧随其后的主脚本加载时只进入等待态（不再自动开始计时）。 -->
+<script src="report.js?v=5"></script>
 <script src="arcade-rules.js?v=1"></script>
 
 <script>
@@ -1194,16 +1430,52 @@ if(localStorage.getItem("theme") !== "light"){
 // ============================================================
 
 // ----- 全局变量 -----
-let snake;          // 蛇身体坐标数组，索引0为头部
-let food;           // 食物坐标 {x, y}
+let snake;          // 蛇身体坐标数组，索引0为头部（逻辑格坐标，0..19）
+let food;           // 食物坐标 {x, y}（逻辑格；分数与判定都看它）
 let direction;      // 当前移动方向
-let score;          // 当前得分
-let timer;          // 定时器句柄
+let score;          // 当前得分（每颗食物 +1）
+let timer = null;   // 【2026-12-27 下午】requestAnimationFrame 句柄：非 null = 进行中的 rAF 循环正在排下一帧（旧版是 setInterval 句柄，判空语义不变）
 let dirQueue = [];  // 方向指令缓冲（同一 tick 内连按按顺序生效，避免 180° 直接反向撞自己）
 let cells = null;   // 20×20 的格子 DOM 只建一次，之后只改 className
 // gameEnded：与 phase 并行维护的旧结束布尔标记（startGame 清回 false、finishGame 置 true）；实际流程判断以 phase 为准，保留它兼容旧代码/测试的读取习惯。
 let gameEnded = false;
-const SPEED = 250;  // 移动间隔（毫秒）
+// 【2026-12-27 下午】速度重调（原 const SPEED = 250，即 4 格/秒；用户反馈“速度太快或太慢”，实测后改为下面这条曲线）：
+//   · SPEED_START = 160ms/格 → 初始 6.25 格/秒：比旧版 4 格/秒更跟手，又不至于在手机 18px 小格上反应不及。
+//   · SPEED_STEP = 4ms：每吃 1 颗食物（+1 分）本步间隔缩短 4ms，即每分约 +0.16 格/秒，属于“轻微加速”。
+//   · SPEED_MIN = 90ms/格 → 上限约 11.11 格/秒（160 - 4×18 = 88 < 90，所以达到 18 分后封顶；20×20 棋盘最快 1.8 秒穿屏）。
+//   逻辑步进按真实时间累积（rAF 时间戳的帧间隔累加到 accumulator），与屏幕刷新率/掉帧无关；渲染只在相邻逻辑状态之间插值。
+//   手算曲线：0 分 160ms；5 分 140ms；10 分 120ms；15 分 100ms；18 分起 90ms。
+const SPEED_START = 160;    // 起始步长（毫秒/格）= 6.25 格/秒
+const SPEED_STEP = 4;       // 每 +1 分缩短的毫秒数
+const SPEED_MIN = 90;       // 最快步长下限（毫秒/格）≈ 11.11 格/秒
+const MAX_FRAME_DT = 250;   // 单帧最多计入的毫秒数：标签页被系统挂起/长卡顿后回来不会一口气补好几步，正常 30–120fps 完全不受影响
+const MAX_CATCHUP_TICKS = 3; // 一帧内最多补的逻辑步数（防极端卡顿死循环；正常 30fps 每帧 33ms 远小于 160ms，不会触发）
+const CORNER_ANIM_TAU = 46; // 转弯朝向平滑的时间常数（毫秒）：头/尾/身体段在拐角处用指数阻尼转向，约 3 帧转过 2/3，柔和但不拖沓
+const POP_MS = 260;         // 吃到食物时蛇头缩放弹跳的时长（毫秒）
+
+// ----- 平滑渲染 / 反馈状态（2026-12-27 下午新增）-----
+// 思路：逻辑状态（snake/food/score/phase）只在固定网格 tick 里更新，规则仍是 ArcadeRules.stepSnake / enqueueDirection，一点不改；
+// 渲染层保留“上一逻辑状态 prevSnake + 当前逻辑状态 snake”，每帧按 t = accumulator / 当前步长 做线性插值，
+// 并让 snake 的滞后只影响画面（画面在 tick 后开始滑、到下一 tick 时刚好到达当前逻辑格心），碰撞/吃/计分永远按逻辑格。
+let prevSnake = null;       // 上一逻辑状态（格坐标副本数组）；t=0 时画面显示它，t=1 时显示 snake
+let accumulator = 0;        // 距上一个逻辑 tick 已累积的毫秒数（固定步长累加器的余数）
+let currentInterval = SPEED_START; // 当前这一步的步长（毫秒）；吃到食物后按 stepMsFor(score) 更新，下一段补间即用新节奏
+let hasMotion = false;      // 是否有可插值的 prev→cur 过渡：刚出发/第一 tick 前、ready、over、暂停后归位均为 false → 直接按逻辑格心静止显示
+let pendingEat = null;      // 已由逻辑判定吃到、但视觉蛇头尚未滑到旧食物格的“到达反馈”：{ cell:{x,y} }；到达时播放粒子/音效/分数弹跳并切到新食物
+let tickCount = 0;          // 本局已执行的逻辑 tick 数（只读调试快照用；重开归零）
+let lastFrameTs = null;     // 上一帧 rAF 时间戳（毫秒，performance.now 同源）；为 null 表示下一帧只校准时间、不累计
+let headPopAt = -1;         // 最近一次触发蛇头弹跳的时间戳；-1 表示不在弹跳
+let scorePopTimer = 0;      // 移除分数 .is-pop 类的定时器句柄（重复触发先清旧的，避免叠加）
+
+/**
+ * 由分数计算当前每一步的步长（毫秒/格）。
+ * @param {number} sc 当前逻辑分数（0、1、2…）。
+ * @returns {number} 步长毫秒：max(SPEED_MIN, SPEED_START - SPEED_STEP × sc)。纯函数，不读写任何状态。
+ * 调用点：startGame() 重置、move() 吃到食物后更新下一段、startTicker() 启动/回前台恢复时。
+ */
+function stepMsFor(sc){
+    return Math.max(SPEED_MIN, SPEED_START - SPEED_STEP * sc);
+}
 
 // ----- 状态机与常量（2026-12-27 新增）-----
 // phase 是一局游戏的唯一阶段标记：只有 "running" 才允许计时器推进蛇。
@@ -1216,7 +1488,7 @@ const DIRECTIONS = { up: true, down: true, left: true, right: true };          /
 const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };     // 与 arcade-rules.js 内部一致的反向对照表；
 // 仅用于等待态判断“首个输入是不是反向”（反向不算有效方向输入）；进行中的方向去重/防反向/上限 2 仍然全部交给 ArcadeRules.enqueueDirection。
 // 【2026-12-27 注】内联 CSS 里 15 个精灵类的 ?v=1 是硬编码，不会自动跟随 SPRITE_VERSION；更新素材时要同时改本常量、CSS 这 15 处 ?v=1 以及两张棋盘底图（board_light/board_dark）的 ?v=1，并按维护约定同步 sw.js 预缓存与 CACHE_NAME（本轮只说明，不改任何版本号）。
-const SPRITE_VERSION = "1"; // 格子素材 URL 的版本查询（与 CSS 中 ?v=1 对应；只生成了这一版素材，改 PNG 时要两边一起递增）
+const SPRITE_VERSION = "1"; // 素材 URL 的版本查询（与 CSS 中 ?v=1 对应；【2026-12-27 下午】新增 joint.png 也用 ?v=1，旧 17 张素材未改像素、?v 保持不变）
 
 // ----- 最高分统计（localStorage）-----
 // localStorage 的键名属于用户已有存档的读取约定，改名会让旧最高分读不到；只改展示文案，不改键名。
@@ -1251,7 +1523,7 @@ function saveHighScore(val) {
  */
 function updateStatsDisplay() {
     let high = loadHighScore();
-    document.getElementById('stats').innerHTML = '<img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 最高分：' + high;
+    document.getElementById('stats').innerHTML = '<img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 最高分：' + high;
 }
 
 /**
@@ -1297,11 +1569,12 @@ function updateStatus() {
  * 调用点：restart()、startGame()、finishGame()，以及 visibilitychange 监听里切后台的暂停分支。
  */
 function stopTicker() {
-    if (timer) {
-        clearInterval(timer);
+    // 【2026-12-27 下午】计时器从 setInterval 改为 rAF 循环：timer 存 requestAnimationFrame 句柄（null = 没有排帧）。
+    if (timer !== null) {
+        cancelAnimationFrame(timer);
     }
-    timer = null;       // 无论原来有没有表都显式归零：等待态/结束态对外读取也始终是“无定时器”（初始 undefined 也统一成 null）
-    tickerToken++;      // 即使没有 timer 也递增：之前已排队的旧回调执行时令牌对不上，会被回调里的守卫拦掉
+    timer = null;       // 无论原来有没有帧都显式归零：等待态/结束态对外读取也始终是“没有计时器”
+    tickerToken++;      // 即使没有句柄也递增：已排队/旧代的 rAF 回调令牌对不上，会被回调里的守卫拦掉
 }
 
 /**
@@ -1312,12 +1585,37 @@ function stopTicker() {
  * 调用点：beginRunning() 与 visibilitychange 回前台分支（phase==="running" 且 !timer 时）。
  */
 function startTicker() {
-    if (phase !== "running" || document.hidden || timer) return;
+    if (phase !== "running" || document.hidden || timer !== null) return;
+    // 【2026-12-27 下午】改为“真实时间累积 + requestAnimationFrame 连续渲染”的单一循环（不再用 setInterval）：
+    //   · 每帧 dt（毫秒，rAF 时间戳之差，钳制在 0..MAX_FRAME_DT）累加到 accumulator；accumulator 每满一个 currentInterval 就执行一步 move()。
+    //     这样 30/60/120 帧或 CPU 变慢时，每秒的逻辑步数只由真实时间决定，与帧率无关。
+    //   · 渲染每帧都跑，t = accumulator / currentInterval ∈ [0,1)：在上一逻辑状态与当前逻辑状态之间插值，蛇头/身体/尾巴连续移动不瞬移。
+    //   · 每个 rAF 回调先核对 token（代数令牌）与 phase/可见性：结束、重开、切后台后旧回调自动失效；同一时刻只可能有一个循环。
+    //   · 启动或回前台恢复时 accumulator 从 0 开始：回前台要重新等一个完整步长，不补后台经过的时间。
     const token = ++tickerToken;
-    timer = setInterval(function () {
-        if (token !== tickerToken || phase !== "running" || document.hidden) return;
-        move();
-    }, SPEED);
+    accumulator = 0;
+    lastFrameTs = null;
+    currentInterval = stepMsFor(score);
+    function frame(ts) {
+        if (token !== tickerToken || phase !== "running" || document.hidden) { if (token === tickerToken) timer = null; return; }
+        if (lastFrameTs === null) lastFrameTs = ts;   // 首帧只校准时间戳，dt=0
+        let dt = ts - lastFrameTs;
+        lastFrameTs = ts;
+        if (!(dt > 0)) dt = 0;
+        if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;     // 长卡顿/被系统挂起后最多计入 250ms，不会一口气连跳多步
+        accumulator += dt;
+        let guard = 0;
+        while (accumulator >= currentInterval && phase === "running" && !document.hidden && guard < MAX_CATCHUP_TICKS) {
+            accumulator -= currentInterval;
+            flushArrival();   // 画面已滑到上一段补间终点：播放延迟的“吃到”反馈并把食物切到新位置
+            move();           // 固定网格逻辑一步（ArcadeRules.stepSnake / enqueueDirection 规则完全不变）；可能结束本局或改变 currentInterval
+            guard++;
+        }
+        if (token !== tickerToken || phase !== "running" || document.hidden) return;   // move() 里结算/切后台后不再排帧
+        renderFrame(ts);      // 只读逻辑状态，画 t = accumulator / currentInterval 的平滑插值
+        timer = requestAnimationFrame(frame);
+    }
+    timer = requestAnimationFrame(frame);
 }
 
 /**
@@ -1329,6 +1627,9 @@ function startTicker() {
 function beginRunning() {
     if (phase !== "ready") return;
     phase = "running";
+    hasMotion = false;      // 首次 tick 之前没有“上一逻辑状态→当前”的过渡：画面静帧显示初始蛇，首 tick 后才开始滑向新格
+    prevSnake = null;
+    pendingEat = null;
     startTicker();
     updateStatus();
 }
@@ -1347,6 +1648,398 @@ function nudgeStartHint() {
     bar.classList.add("is-nudge");
     clearTimeout(bar._nudgeTimer);
     bar._nudgeTimer = setTimeout(function () { bar.classList.remove("is-nudge"); }, 320);
+}
+
+// ============================================================
+// 平滑渲染层、吃食物反馈、合成音效与静音开关（2026-12-27 下午新增）
+// ============================================================
+// 素材 URL 统一用 SPRITE_VERSION（"1"）；新增 1 张 joint.png（关节圆盖），其余 17 张沿用既有星屑软陶素材。
+// 这一整块只负责“画得顺、有反馈、有声音”，不读写 ArcadeRules、不改 food/score/snake 的判定规则。
+const SOUND_MUTED_KEY = "snake_sound_muted"; // localStorage：'1' 静音、'0' 开；只是本页偏好，不影响最高分键 snake_high_score
+const vis = {
+    layer: null, fx: null, food: null, head: null, tail: null,   // 平滑层与固定精灵元素
+    segs: [], joints: [],                                         // 身体段与关节圆盖的 DOM 池（按蛇长复用）
+    ang: { head: 0, tail: 0, segs: [] },                          // 各可旋转精灵当前渲染角度（弧度，拐角阻尼平滑用）
+};
+let lastVisual = null;      // 最近一帧的视觉快照（格单位坐标、t、角度；只读调试用，不影响逻辑）
+let lastRenderTs = 0;       // 上一渲染帧时间戳（角度阻尼用）
+let fxHideTimer = 0;        // 特效容器延时隐藏的定时器句柄
+let soundMuted = false;     // 音效是否静音（初值由 loadSoundPref() 从 localStorage 恢复）
+let audioCtx = null;        // WebAudio 上下文：首次用户手势后才创建/恢复，避免自动播放策略告警
+
+/**
+ * 当前系统是否开启“减弱动效”（prefers-reduced-motion: reduce）。
+ * @returns {boolean} 实时查询，运行中切换系统设置也会生效；matchMedia 不可用时按未开启处理（返回 false）。
+ */
+function prefersReduced(){
+    try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
+    catch (e) { return false; }
+}
+
+/**
+ * 把弧度角规范化到 (-π, π]，用于角度阻尼时走最短方向（例如 170°→-170° 只差 20°）。
+ * @param {number} a 弧度。
+ * @returns {number} 等价的最短表示。
+ */
+function wrapAngle(a){ return Math.atan2(Math.sin(a), Math.cos(a)); }
+
+/**
+ * 指数阻尼角度逼近（帧率无关）：dt 越大追得越多；时间常数 CORNER_ANIM_TAU=46ms。
+ * @param {number} cur 当前渲染角度（弧度）。
+ * @param {number} target 目标角度（弧度，画面上相邻两节的连线方向）。
+ * @param {number} dt 距上一帧的毫秒数。
+ * @returns {number} 新角度（弧度）。
+ */
+function dampAngle(cur, target, dt){
+    const diff = wrapAngle(target - cur);
+    return cur + diff * (1 - Math.exp(-dt / CORNER_ANIM_TAU));
+}
+
+/**
+ * 确保平滑渲染层 .snake-layer 存在并挂在 #game 内（只建一次，重开复用；若 #game 被 buildBoard 清空会自动重建）。
+ * 无参数、无返回值；副作用：创建层与固定元素并写入 vis。不创建/删除 .cell。
+ */
+function ensureVisual(){
+    const game = document.getElementById("game");
+    if (vis.layer && vis.layer.parentNode === game) return;
+    const oldLayer = game.querySelector(".snake-layer");
+    if (oldLayer) oldLayer.remove();
+    const layer = document.createElement("div");
+    layer.className = "snake-layer";
+    layer.id = "snakeLayer";
+    layer.setAttribute("aria-hidden", "true");
+    const foodEl = document.createElement("div"); foodEl.className = "sn-food"; foodEl.id = "snFood";
+    const tailEl = document.createElement("div"); tailEl.className = "sn-p sn-tail";
+    const headEl = document.createElement("div"); headEl.className = "sn-p sn-head";
+    const fxEl = document.createElement("div"); fxEl.className = "sn-fx"; fxEl.id = "snFx"; fxEl.style.display = "none";
+    layer.appendChild(foodEl); layer.appendChild(tailEl); layer.appendChild(headEl); layer.appendChild(fxEl);
+    game.appendChild(layer);
+    vis.layer = layer; vis.food = foodEl; vis.fx = fxEl; vis.head = headEl; vis.tail = tailEl;
+    vis.segs = []; vis.joints = [];
+    vis.ang = { head: 0, tail: 0, segs: [] };
+}
+
+/**
+ * 按当前蛇长同步精灵池：需要 n-1 段身体管、max(0,n-2) 个关节盖；多余元素仅隐藏（display:none）不删除，重开时直接复用。
+ * @param {number} n 逻辑蛇长 snake.length。
+ * 副作用：增删 .sn-seg/.sn-joint 元素（只增不删）、同步 vis.ang.segs 长度。必须在 renderFrame() 写 transform 前调用。
+ */
+function syncSpritePool(n){
+    ensureVisual();
+    const layer = vis.layer;
+    function ensure(arr, cls, count){
+        while (arr.length < count) {
+            const el = document.createElement("div");
+            el.className = "sn-p " + cls;
+            layer.insertBefore(el, vis.fx);
+            arr.push(el);
+        }
+        for (let i = 0; i < arr.length; i++) arr[i].style.display = i < count ? "" : "none";
+    }
+    ensure(vis.segs, "sn-seg", Math.max(0, n - 1));
+    ensure(vis.joints, "sn-joint", Math.max(0, n - 2));
+    while (vis.ang.segs.length < vis.segs.length) vis.ang.segs.push(0);
+    if (vis.ang.segs.length > vis.segs.length) vis.ang.segs.length = vis.segs.length;
+    vis.head.style.display = n > 0 ? "" : "none";
+    vis.tail.style.display = n > 1 ? "" : "none";
+}
+
+/**
+ * 写一个精灵的 CSS transform：元素 1 格见方（宽高 = 层的 5%），把它的中心放到棋盘格坐标 (gx, gy)。
+ * @param {HTMLElement} el 目标精灵（.sn-head/.sn-seg/.sn-joint/.sn-tail/.sn-food）。
+ * @param {number} gx 中心横坐标（格单位，0..20 可带小数）。
+ * @param {number} gy 中心纵坐标（格单位）。
+ * @param {number} rot 旋转弧度（素材默认朝 +x/向右，顺时针为正）。
+ * @param {number} sx 横向缩放（段管用它表示段长；头/尾/食物用它做弹跳/呼吸）。
+ * @param {number} sy 纵向缩放。
+ * @param {number} cell 一格多少 CSS 像素（棋盘实测宽度 / 20）。
+ * 无返回值；只写 style.transform（合成层，不触发重排）。
+ */
+function placeSprite(el, gx, gy, rot, sx, sy, cell){
+    const tx = (gx * cell - cell / 2).toFixed(2);
+    const ty = (gy * cell - cell / 2).toFixed(2);
+    el.style.transform = "translate3d(" + tx + "px," + ty + "px,0) rotate(" + (rot * 180 / Math.PI).toFixed(2) + "deg) scale(" + (sx == null ? 1 : sx).toFixed(3) + "," + (sy == null ? 1 : sy).toFixed(3) + ")";
+}
+
+/**
+ * 计算当前帧蛇身各视觉节点的格坐标（浮点）。
+ * @param {number} t 插值参数 0..1：0 = 上一逻辑状态（prevSnake），1 = 当前逻辑状态（snake）。
+ * @returns {{x:number,y:number,grow:number}[]} 与 snake 等长；grow 只对“本 tick 新长出的尾节”小于 1（弹出动画），其余为 1。
+ * 纯读取：不改逻辑状态、不读 DOM。没有 hasMotion/prevSnake（等待、结束、暂停归位）时直接返回逻辑格心。
+ * 生长时的规则：蛇头吃到 → snake 比 prevSnake 多 1 节；新尾没有“上一位置”，所以固定在旧尾格心（cur 的最后一节），
+ * grow 从 0 弹性长到 1；其余节点照常从 prevSnake[i] 滑向 snake[i]。这保证 t=0 画面与上一帧完全一致、t=1 与逻辑完全一致。
+ */
+function visualNodes(t){
+    const n = snake.length;
+    const out = new Array(n);
+    const pv = hasMotion && prevSnake ? prevSnake : null;
+    if (!pv) {
+        for (let i = 0; i < n; i++) out[i] = { x: snake[i].x, y: snake[i].y, grow: 1 };
+        return out;
+    }
+    for (let i = 0; i < n; i++) {
+        const cur = snake[i];
+        if (i < pv.length) {
+            const old = pv[i];
+            out[i] = { x: old.x + (cur.x - old.x) * t, y: old.y + (cur.y - old.y) * t, grow: 1 };
+        } else {
+            let g = 1;
+            if (!prefersReduced()) {
+                // 前 12% 等身体先动一点，再让新尾节原地“冒”出来；缓动 = easeOutBack（轻微过冲回弹，有软陶 Q 弹感）
+                const p = Math.max(0, Math.min(1, (t - 0.12) / 0.88));
+                g = p <= 0 ? 0 : p >= 1 ? 1 : 1 + 1.9 * Math.pow(p - 1, 3) + 0.9 * Math.pow(p - 1, 2);
+            }
+            out[i] = { x: cur.x, y: cur.y, grow: g };
+        }
+    }
+    return out;
+}
+
+/**
+ * 每帧渲染：把蛇头/身体段/关节圆盖/尾巴/食物画到插值位置（只读逻辑状态，绝不动 snake/food/score/phase）。
+ * @param {number} [ts] rAF 时间戳（毫秒）；省略时用 performance.now()。
+ * 无返回值。副作用：写 .snake-layer 内元素的 transform/display；更新 lastVisual；更新蛇头弹跳计时与 lastRenderTs。
+ * 插值 t = accumulator / currentInterval：逻辑 tick 后 acc 归零 → t=0 画面在上一状态；到下一次 tick 前 acc 逼近步长 → t→1 到达逻辑格心。
+ * 没有 hasMotion（首次 tick 前/暂停归位/结束/等待）时不插值，直接按逻辑格心静止显示。减弱动效时仍保持位置插值（这是移动本身），
+ * 但取消蛇头缩放弹跳、食物呼吸与朝向缓动（朝向直接对齐），并把新尾节直接显示为完整大小。
+ */
+function renderFrame(ts){
+    const game = document.getElementById("game");
+    if (!snake || !cells) return;
+    ensureVisual();
+    const now = (typeof ts === "number") ? ts : performance.now();
+    const reduced = prefersReduced();
+    const n = snake.length;
+    syncSpritePool(n);
+    const gameRect = game.getBoundingClientRect();
+    const cell = (gameRect.width || vis.layer.clientWidth || 0) / 20;
+    if (!cell) return;
+    const live = phase === "running" && timer !== null && hasMotion && !!prevSnake;
+    const t = live ? Math.max(0, Math.min(1, accumulator / currentInterval)) : 1;
+    const nodes = visualNodes(live ? t : 1);
+    let dt = now - lastRenderTs;
+    lastRenderTs = now;
+    if (!(dt > 0 && dt < 120)) dt = 16.7;
+    const settle = !live || reduced;   // 静帧或减弱动效：朝向直接对齐目标，不做缓动
+    // ① 蛇头：位置在节点 0；朝向从节点 1 指向节点 0（即前进方向）。素材 head_right 朝 +x，绕中心旋转。
+    let headAngle = vis.ang.head;
+    {
+        const h0 = nodes[0], h1 = nodes[1] || nodes[0];
+        const dx = h0.x - h1.x, dy = h0.y - h1.y;
+        if (Math.hypot(dx, dy) > 0.1) {
+            const target = Math.atan2(dy, dx);
+            headAngle = settle ? target : dampAngle(vis.ang.head, target, dt);
+        }
+        vis.ang.head = headAngle;
+        let pop = 0;
+        if (!reduced && headPopAt >= 0) {
+            const q = (now - headPopAt) / POP_MS;
+            if (q >= 1) headPopAt = -1;
+            else if (q > 0) pop = Math.sin(Math.PI * q) * 0.2;   // 0→+20%→0：吃到食物时蛇头“Q 弹”一下
+        }
+        placeSprite(vis.head, h0.x, h0.y, headAngle, 1 + pop, 1 + pop, cell);
+    }
+    // ② 身体段：第 j 段连接节点 j 与 j+1，放在两点中点，朝向两点连线（body_h 朝 +x），scaleX=弦长（×1.06 让相邻管端略搭接）。
+    //    朝向用阻尼缓动：节点到达拐点格心时目标角瞬间转 90°，画面在约 100ms 内柔和转过去（位置始终在直线上，不切角、不错位）。
+    const segN = Math.max(0, n - 1);
+    for (let j = 0; j < segN; j++) {
+        const a = nodes[j], b = nodes[j + 1];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy);
+        const target = dist > 0.08 ? Math.atan2(dy, dx) : vis.ang.segs[j];
+        const ang = settle ? target : dampAngle(vis.ang.segs[j], target, dt);
+        vis.ang.segs[j] = ang;
+        // 生长起点时“新尾前一节”与“新尾”会短暂重合（dist→0）：这时管子缩到几乎不可见，随尾巴长出再拉到正常长度，避免尾端突然多出一截。
+        placeSprite(vis.segs[j], (a.x + b.x) / 2, (a.y + b.y) / 2, ang, dist > 0.02 ? dist * 1.06 : 0.001, 1, cell);
+    }
+    // ③ 关节圆盖：节点 1..n-2（身体内部节点）各一个，盖在相邻两段管的接缝上；转弯时它始终在节点位置，遮缝并柔化拐角。
+    for (let k = 1; k <= n - 2; k++) {
+        const v = nodes[k];
+        // 生长瞬间：新尾与前一节重合，节点 k 两侧间距从 0 拉到 1 格；圆盖按相邻间距缩放淡入（稳态间距≈1 → 完整大小），避免尾端闪出一个圆盖。
+        const gapA = Math.hypot(v.x - nodes[k - 1].x, v.y - nodes[k - 1].y);
+        const gapB = Math.hypot(v.x - nodes[k + 1].x, v.y - nodes[k + 1].y);
+        const gs = Math.max(0, Math.min(1, gapA / 0.5)) * Math.max(0, Math.min(1, gapB / 0.5));
+        placeSprite(vis.joints[k - 1], v.x, v.y, 0, gs, gs, cell);
+    }
+    // ④ 尾巴：放在最后节点，朝向“倒数第二节 → 尾”（tail_right 的粉珠在 +x 尾尖一侧）；新长出的尾节同时按 grow 弹出（缩放）。
+    if (n > 1) {
+        const p0 = nodes[n - 1], p1 = nodes[n - 2];
+        const dx = p0.x - p1.x, dy = p0.y - p1.y;
+        const target = Math.hypot(dx, dy) > 0.1 ? Math.atan2(dy, dx) : vis.ang.tail;
+        const tang = settle ? target : dampAngle(vis.ang.tail, target, dt);
+        vis.ang.tail = tang;
+        const g = nodes[n - 1].grow;
+        placeSprite(vis.tail, p0.x, p0.y, tang, g, g, cell);
+    }
+    // ⑤ 食物：吃到后的补间期间仍显示“旧食物”（蛇头正滑向它），到达时 flushArrival() 播放反馈，下一帧才切到新食物。
+    const showFood = pendingEat ? pendingEat.cell : food;
+    if (showFood) {
+        vis.food.style.display = "";
+        const pulse = reduced ? 1 : 1 + 0.045 * Math.sin(now / 240);   // 约 1.5 秒一次的轻微呼吸；减弱动效时静止
+        placeSprite(vis.food, showFood.x, showFood.y, 0, pulse, pulse, cell);
+    } else {
+        vis.food.style.display = "none";
+    }
+    lastVisual = {
+        t: live ? t : 1, live: !!live, reduced: reduced,
+        nodes: nodes.map(function(v){ return { x: +v.x.toFixed(4), y: +v.y.toFixed(4), grow: +v.grow.toFixed(3) }; }),
+        headAngle: +(headAngle * 180 / Math.PI).toFixed(2),
+        cellPx: +cell.toFixed(3), displayFood: showFood ? { x: showFood.x, y: showFood.y } : null
+    };
+}
+
+/**
+ * 视觉到达终点：播放“已判定吃到”的延迟反馈并释放食物显示（pendingEat 置空后下一帧渲染新 food）。
+ * 调用点：rAF 循环里 accumulator 跨过步长、准备执行下一个逻辑 tick 之前；以及 finishGame()/切后台归位时。
+ * 幂等：没有 pendingEat 时直接返回。只触发视觉/声音反馈，不改变分数（分数在逻辑 tick 时已 +1）。
+ */
+function flushArrival(){
+    if (!pendingEat) return;
+    const cell = pendingEat.cell;
+    pendingEat = null;
+    playEatFeedback(cell);
+}
+
+/**
+ * 吃到食物的反馈总入口：分数数字弹跳、蛇头弹跳、粒子与“+1”、合成“叮铃”音、短震动。
+ * @param {{x:number,y:number}} cell 被吃掉的旧食物格坐标。
+ * 减弱动效时：不加 .is-pop、不生成粒子/浮动字、蛇头不弹跳、不震动；只保留音效与逻辑上已经发生的分数/蛇身变化。
+ */
+function playEatFeedback(cell){
+    const reduced = prefersReduced();
+    const scoreEl = document.getElementById("score");
+    if (scoreEl && !reduced) {
+        scoreEl.classList.remove("is-pop");
+        const chip = scoreEl.closest ? scoreEl.closest(".score-chip") : null;
+        if (chip) chip.classList.remove("is-pop");
+        void scoreEl.offsetWidth;   // 强制回流一次，让连续吃食物时 CSS 动画能重新开始
+        scoreEl.classList.add("is-pop");
+        if (chip) chip.classList.add("is-pop");
+        clearTimeout(scorePopTimer);
+        scorePopTimer = setTimeout(function(){
+            scoreEl.classList.remove("is-pop");
+            if (chip) chip.classList.remove("is-pop");
+        }, 380);
+    }
+    if (!reduced && cell) {
+        headPopAt = performance.now();
+        spawnEatFx(cell);
+    }
+    playEatSound();
+    if (!reduced) buzz(12);
+}
+
+/**
+ * 在食物格位置生成 9 颗轻量粒子（7 颗软陶圆粒 + 2 颗四角星）和“+1”浮动字，760ms 后自动隐藏并清空容器。
+ * @param {{x:number,y:number}} cell 食物格坐标。
+ * 副作用：只操作 #snFx（z-index 6 的装饰层）；不改蛇/分数/食物；不参与任何命中测试（pointer-events:none）。
+ * 减弱动效时不会被调用（见 playEatFeedback）。粒子统一用 CSS animation 驱动，JS 不逐帧更新它们。
+ */
+function spawnEatFx(cell){
+    ensureVisual();
+    const fx = vis.fx;
+    const board = document.getElementById("game").getBoundingClientRect();
+    const cellPx = (board.width || 360) / 20;
+    fx.innerHTML = "";
+    fx.style.display = "";
+    fx.style.transform = "translate3d(" + (cell.x * cellPx - cellPx / 2).toFixed(2) + "px," + (cell.y * cellPx - cellPx / 2).toFixed(2) + "px,0)";
+    const colors = ["#FFD56E", "#FF9FC9", "#8BE6D4", "#FFF6E7", "#F58BB6"];   // 星屑软陶色板：金/莓粉/薄荷/奶油/果粉
+    for (let i = 0; i < 9; i++) {
+        const p = document.createElement("i");
+        p.className = "sn-particle" + (i < 2 ? " is-star" : "");
+        const ang = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.5;
+        const dist = cellPx * (1.7 + Math.random() * 1.9);
+        p.style.setProperty("--dx", (Math.cos(ang) * dist).toFixed(1) + "px");
+        p.style.setProperty("--dy", (Math.sin(ang) * dist - cellPx * 0.5).toFixed(1) + "px");
+        p.style.setProperty("--rot", (Math.random() * 180 - 90).toFixed(0) + "deg");
+        p.style.setProperty("--c", colors[i % colors.length]);
+        p.style.setProperty("--dur", (480 + Math.random() * 180).toFixed(0) + "ms");
+        fx.appendChild(p);
+    }
+    const fl = document.createElement("span");
+    fl.className = "sn-float";
+    fl.textContent = "+1";
+    fx.appendChild(fl);
+    clearTimeout(fxHideTimer);
+    fxHideTimer = setTimeout(function(){ fx.style.display = "none"; fx.innerHTML = ""; }, 760);
+}
+
+// ----- 合成音效与静音开关（WebAudio，无任何音频文件）-----
+/** 读取静音偏好：localStorage["snake_sound_muted"] === "1" 为静音；存储不可用时按“开”处理。无返回值。 */
+function loadSoundPref(){
+    try { soundMuted = localStorage.getItem(SOUND_MUTED_KEY) === "1"; }
+    catch (e) { soundMuted = false; }
+}
+/** 把静音状态同步到 #soundToggle 的 aria-pressed / aria-label / title（无障碍文案与 CSS 斜线图标共用）。 */
+function updateSoundButton(){
+    const b = document.getElementById("soundToggle");
+    if (!b) return;
+    b.setAttribute("aria-pressed", soundMuted ? "true" : "false");
+    const label = soundMuted ? "音效：关（点击开启）" : "音效：开（点击静音）";
+    b.setAttribute("aria-label", label);
+    b.title = label;
+}
+/**
+ * 在用户手势里解锁 WebAudio：静音时不创建；已存在则 resume()。
+ * 浏览器自动播放策略要求 AudioContext 在用户手势后创建/恢复；由捕获阶段的 pointerdown/keydown 监听与 changeDir/restart/toggleSound 调用。
+ * 不支持、被策略拒绝或隐私模式异常都静默吞掉，不影响游戏。无返回值。
+ */
+function unlockAudio(){
+    if (soundMuted) return;
+    try {
+        if (!audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            audioCtx = new AC();
+        }
+        if (audioCtx.state === "suspended") { const pr = audioCtx.resume(); if (pr && pr.catch) pr.catch(function(){}); }
+    } catch (e) {}
+}
+/**
+ * 合成一个短音（无外部音频文件）：freq→endFreq 指数滑音，type 波形，start 延迟秒，dur 时长秒，peak 峰值增益。
+ * 静音、无音频上下文或上下文未运行时直接返回；任何 WebAudio 异常都静默。无返回值。
+ */
+function playTone(freq, start, dur, type, peak, endFreq){
+    if (soundMuted || !audioCtx || audioCtx.state !== "running") return;
+    try {
+        const t0 = audioCtx.currentTime + start;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t0);
+        if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(t0); osc.stop(t0 + dur + 0.04);
+    } catch (e) {}
+}
+/** 吃到食物：两声短促上行的“叮—铃”（三角波 + 正弦），音高随当前分数最多升一个八度（2^(min(score,24)/24)），音量很低。 */
+function playEatSound(){
+    if (soundMuted) return;
+    unlockAudio();
+    const lift = Math.pow(2, Math.min(score, 24) / 24);
+    playTone(880 * lift, 0, 0.075, "triangle", 0.05);
+    playTone(1318.5 * lift, 0.06, 0.13, "sine", 0.055);
+}
+/** 结束（撞墙/撞身）：短促下滑音（三角波 300Hz→95Hz，0.3 秒），受静音开关控制。 */
+function playDeathSound(){
+    if (soundMuted) return;
+    unlockAudio();
+    playTone(300, 0, 0.3, "triangle", 0.05, 95);
+}
+/** 触觉震动（毫秒数或节奏数组）：不支持或被策略禁止时静默；减弱动效时不震动。 */
+function buzz(pattern){
+    if (prefersReduced()) return;
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+}
+/** 音效开关：翻转静音、写 localStorage、未静音时在当前手势里解锁音频并更新按钮；不改变任何游戏状态/计时。 */
+function toggleSound(){
+    soundMuted = !soundMuted;
+    try { localStorage.setItem(SOUND_MUTED_KEY, soundMuted ? "1" : "0"); } catch (e) {}
+    if (!soundMuted) unlockAudio();
+    updateSoundButton();
 }
 
 // ----- 开始游戏（初始化） -----
@@ -1370,6 +2063,16 @@ function startGame(){
     direction = "right";
     score = 0;
     food = null;
+    // 【2026-12-27 下午】重置平滑/反馈状态：清空上一局的补间、延迟反馈、粒子与弹跳，朝向回到初始朝右（0 弧度）。
+    prevSnake = null; hasMotion = false; pendingEat = null; accumulator = 0; tickCount = 0;
+    currentInterval = stepMsFor(0); lastFrameTs = null; headPopAt = -1; lastRenderTs = 0;
+    vis.ang = { head: 0, tail: 0, segs: [] };
+    if (vis.fx) { vis.fx.style.display = "none"; vis.fx.innerHTML = ""; }
+    clearTimeout(fxHideTimer);
+    const scoreEl = document.getElementById("score");
+    if (scoreEl) scoreEl.classList.remove("is-pop");
+    const chipEl = scoreEl && scoreEl.closest ? scoreEl.closest(".score-chip") : null;
+    if (chipEl) chipEl.classList.remove("is-pop");
     createFood();
     update();
     updateStatsDisplay();
@@ -1445,7 +2148,10 @@ function bodySpriteClass(self, towardHead, towardTail) {
  * 先清蛇再放食物：食物永远不会与蛇身同格（ArcadeRules.spawnFood 只选空格），顺序不影响结果。
  * 调用点：startGame()、move()、finishGame()。
  */
-function update(){
+function paintCells(){
+    // 【2026-12-27 下午注】本函数由原 update() 改名而来：只做“逻辑格镜像”并调用 updateScoreText() 写分数；
+    //   .cell 不再显示背景精灵（CSS 已改 background-image:none），屏幕上真正运动的是 renderFrame() 画的 .snake-layer。
+    //   仍先清蛇再放食物、只切 class 不建节点；.cell.food 用逻辑食物（视觉食物在 pendingEat 期间会延迟切到新位置，见 renderFrame）。
     let game = document.getElementById("game");
     if(!cells || !cells.length || cells[0].parentNode !== game) buildBoard();
     for(let i=0; i<cells.length; i++) cells[i].className = "cell";
@@ -1469,7 +2175,25 @@ function update(){
         let foodCell = cells[food.y * 20 + food.x];
         if(foodCell) foodCell.classList.add("food");
     }
-    document.getElementById("score").textContent = score;
+    updateScoreText();
+}
+
+/**
+ * 把逻辑分数写进 #score（值不变就不写 DOM）。无返回值；不触发弹跳（弹跳由 playEatFeedback() 在视觉到达时加 .is-pop）。
+ */
+function updateScoreText(){
+    const el = document.getElementById("score");
+    if (el && el.textContent !== String(score)) el.textContent = score;
+}
+
+/**
+ * update()（保留原函数名；2026-12-27 下午改为组合）：逻辑格镜像 + 分数文本 + 立即渲染一帧（没有 rAF 时也能看到最新画面）。
+ * 无参数、无返回值；不改蛇/分数/计时。调用点：startGame()、createFood() 满盘结算路径、finishGame()；rAF 循环内部不调用它。
+ */
+function update(){
+    paintCells();
+    updateScoreText();
+    renderFrame();
 }
 
 // ----- 蛇移动（规则在 arcade-rules.js：撞墙/撞身/吃食物/尾巴让位） -----
@@ -1483,20 +2207,36 @@ function update(){
  */
 function move(){
     if(phase !== "running" || document.hidden) return;
+    tickCount++;
+    // 【2026-12-27 下午】固定网格逻辑一步 + 记录插值起点：
+    //   ① 先把当前 snake/food 复制为 oldSnake/oldFood（上一逻辑状态），再让 ArcadeRules.stepSnake 算下一步（规则一字未改）；
+    //   ② 成功移动后 prevSnake=oldSnake、hasMotion=true：从这里到下一个 tick，renderFrame 用 t=accumulator/currentInterval
+    //      在 oldSnake→snake 之间线性插值（画面连续滑行）；判定（撞墙/撞身/吃）仍然只看逻辑格与逻辑 tick；
+    //   ③ 吃到：分数立即 +1、立即生成新食物（逻辑不变）；粒子和音效延迟到画面蛇头滑到旧食物格（flushArrival）再触发，
+    //      期间食物仍显示被吃的那一颗（pendingEat），避免“头还没到食物就消失”；
+    //   ④ 撞墙/撞身：不改 snake，交给 gameOver()→finishGame("dead") 定格与结算（每局 reportScore 仍只调用一次）。
+    const oldSnake = snake.map(function(p){ return { x: p.x, y: p.y }; });
+    const oldFood = food ? { x: food.x, y: food.y } : null;
     if(dirQueue.length) direction = dirQueue.shift();
     let res = ArcadeRules.stepSnake(snake, direction, food, 20);
     if(res.status === "dead"){ gameOver(); return; }
     snake = res.snake;
+    prevSnake = oldSnake;
+    hasMotion = true;
     let ateThisTick = false;
     if(res.ate){
         score++;
         ateThisTick = true;
+        pendingEat = oldFood ? { cell: oldFood } : null;   // 延迟到视觉到达旧食物格时播放反馈；旧食物在补间期间继续显示
         createFood();
-        if(phase !== "running") return;   // 填满棋盘时 createFood 已调用 finishGame("win") 结算并停表，不能再 update 覆盖结算状态
+        if(phase !== "running") return;   // 填满棋盘：createFood 已调用 finishGame("win") 停表结算（其中会归位画面并 flushArrival），不能再覆盖结算状态
     }
-    update();
-    // 只在真正吃到食物的这一 tick 让分数淡入；普通移动/每 250ms 的刷新不添加动画，不影响方向缓冲与触控。
+    currentInterval = stepMsFor(score);   // 吃到后下一段补间立即用更短的步长（0 分 160ms → 18 分起 90ms）
+    paintCells();                         // 逻辑格镜像（.cell 类名）与分数文本（立即反映逻辑分数）
+    updateScoreText();
+    // 只在真正吃到食物的这一 tick 让分数文本保留旧的淡入过渡；粒子/弹跳在视觉到达时由 playEatFeedback() 触发。
     if (ateThisTick && window.MMTransition) window.MMTransition.fadeIn(document.getElementById("score"));
+    if (timer === null) renderFrame();    // 仅当被外部直接调用（不在 rAF 循环内）时补画一帧；正常由 frame() 统一渲染
 }
 
 // ----- 生成食物（只在空格里生成；棋盘填满即通关） -----
@@ -1534,6 +2274,7 @@ function createFood(){
  * 调用点：四个方向按钮的 onclick（changeDir('up'|'left'|'down'|'right')）与 document 的 keydown 监听回调。
  */
 function changeDir(dir){
+    unlockAudio();   // 【2026-12-27 下午】方向键/方向按钮都是用户手势：顺手创建/恢复 WebAudio（静音时内部直接返回）
     if(phase === "ready"){
         // 等待态只接受四个自有键（of 会把 "constructor" 之类的原型属性当合法方向，这里必须用 hasOwnProperty）
         if(!Object.prototype.hasOwnProperty.call(DIRECTIONS, dir)) return;
@@ -1579,9 +2320,17 @@ document.addEventListener("keydown", function(e){
  */
 document.addEventListener("visibilitychange", function(){
     if(document.hidden){
-        if(phase === "running") stopTicker();     // 只暂停进行中的局；等待态本来就没有定时器
-    }else if(phase === "running" && !timer){
-        startTicker();                            // 只恢复进行中的局；ready / over 绝不自动开始
+        if(phase === "running"){
+            stopTicker();                         // 只暂停进行中的局：取消 rAF、令牌 +1；等待态本来就没有计时
+            // 【2026-12-27 下午】切后台：把当前补间归位到逻辑状态（回前台从逻辑格心静帧开始），立即触发已判定吃到的延迟反馈；
+            // 计时时间戳在 startTicker() 恢复时重置、accumulator 归零，所以后台经过多久都不累计、不补步、不连跳。
+            hasMotion = false;
+            prevSnake = null;
+            flushArrival();
+            update();
+        }
+    }else if(phase === "running" && timer === null){
+        startTicker();                            // 只恢复进行中的局：重新等一个完整步长；ready / over 绝不自动开始
     }
 });
 
@@ -1617,6 +2366,12 @@ function finishGame(reason){
     stopTicker();
     phase = "over";
     gameEnded = true;
+    // 【2026-12-27 下午】结束即定格：取消插值（画面回到当前逻辑格心，死亡时贴着墙/身体），立即触发还在等待到达的吃了反馈（如填满盘最后一颗），
+    // 并播放低沉结束音/震动（受静音与减弱动效控制）。之后沿用下面的最高分、reportScore、棋盘定格与结算面板流程。
+    hasMotion = false; prevSnake = null; accumulator = 0;
+    flushArrival();
+    playDeathSound();
+    if (reason === "dead") buzz([22, 28, 22]);
     let high = loadHighScore();
     let isRecord = score > high;        // 与原逻辑一致：严格大于旧纪录才算新纪录（旧值非法为 NaN 时按新纪录处理，原容错边界）
     if(isRecord){
@@ -1654,7 +2409,7 @@ function restart(){
 
 // ----- 素材预热与启动（2026-12-27 新增） -----
 /**
- * 预加载 15 张格子素材（两张棋盘底图由 CSS 背景图按主题加载，不在这里重复请求）。
+ * 预加载格子素材（两张棋盘底图由 CSS 背景图按主题加载，不在这里重复请求）。【2026-12-27 下午】15 张 → 16 张：追加 joint.png（关节圆盖）。
  * 无参数、@returns {undefined} 无返回值。副作用：新建 Image 对象并设置与 CSS 完全相同的 src（含 ?v=1），让浏览器提前缓存，
  * 第一次按上/下/左时蛇头/转弯/尾巴素材已经就绪、不闪空。预加载失败不影响逻辑，CSS 真正用到时浏览器仍会请求。
  * 调用点：脚本末尾启动时调用一次（在 startGame() 之前）。
@@ -1662,7 +2417,9 @@ function restart(){
 function preloadSprites(){
     const files = ["head_up.png", "head_down.png", "head_left.png", "head_right.png", "body_h.png", "body_v.png",
         "bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png",
-        "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png"];
+        "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png", "joint.png"];
+    // 【2026-12-27 下午】新增 joint.png（关节圆盖，160×160 透明 PNG，脚本 generate_snake_assets.py 第 18 张素材）；
+    //   旧 15 张仍保留预加载与样式映射（.cell 静态映射 + 兼容），平滑层实际用 head_right/body_h/joint/tail_right/food 五张。
     files.forEach(function(name){
         const img = new Image();
         img.src = "/assets/games/snake/" + name + "?v=" + SPRITE_VERSION;
@@ -1673,12 +2430,58 @@ function preloadSprites(){
 // 【2026-12-27 改】旧版这里直接 startGame() 立即开局并在其中 setInterval(move, 250)；现在 startGame() 只初始化并进入安全等待态（不创建计时器），
 // 等玩家第一次有效方向输入才启动。preloadSprites() 只预热素材，不改变任何游戏状态。
 preloadSprites();
+// 【2026-12-27 下午】静音偏好恢复 + 音效按钮状态初始化；首次点击/触摸/按键（捕获阶段）解锁 WebAudio，不改动任何游戏状态。
+loadSoundPref();
+updateSoundButton();
+document.addEventListener("pointerdown", function(){ unlockAudio(); }, { capture: true, passive: true });
+document.addEventListener("keydown", function(){ unlockAudio(); }, { capture: true });
 startGame();
+
+// 【2026-12-27 下午】只读调试快照 window.MMSnakeDebug.snapshot()：给自动化验收/排障读取渲染与逻辑状态。
+// 没有任何 setter，不能改分/改蛇/改速度；正常玩法不会调用。dom.* 是实测 getBoundingClientRect 中心（格单位，相对棋盘左上角），
+// 用来核对“屏幕上的蛇头/尾/食物”与逻辑格/插值是否一致。
+window.MMSnakeDebug = {
+    snapshot: function(){
+        const game = document.getElementById("game");
+        const board = game ? game.getBoundingClientRect() : { left: 0, top: 0, width: 0 };
+        const cell = (board.width || 0) / 20;
+        function centerOf(el){
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { x: +(((r.left + r.width / 2 - board.left) / (cell || 1)).toFixed(4)), y: +(((r.top + r.height / 2 - board.top) / (cell || 1)).toFixed(4)), px: +((r.left + r.width / 2 - board.left).toFixed(2)), py: +((r.top + r.height / 2 - board.top).toFixed(2)) };
+        }
+        function copy(p){ return p ? { x: p.x, y: p.y } : null; }
+        const foodEl = document.querySelector("#game .sn-food");
+        const foodDom = (foodEl && getComputedStyle(foodEl).display !== "none") ? centerOf(foodEl) : null;
+        return {
+            phase: phase, gameEnded: gameEnded, score: score, direction: direction, dirQueue: dirQueue.slice(),
+            snake: snake ? snake.map(copy) : [], prevSnake: prevSnake ? prevSnake.map(copy) : null,
+            food: copy(food), displayFood: pendingEat ? copy(pendingEat.cell) : copy(food), pendingEat: pendingEat ? { cell: copy(pendingEat.cell) } : null,
+            tickCount: tickCount, rafOn: timer !== null, intervalMs: currentInterval, speedPerSec: +(1000 / currentInterval).toFixed(3),
+            accumulatorMs: +accumulator.toFixed(2), hasMotion: hasMotion,
+            soundMuted: soundMuted, hasAudioCtx: !!audioCtx, audioState: audioCtx ? audioCtx.state : "none", reducedMotion: prefersReduced(),
+            lastVisual: lastVisual,
+            dom: {
+                cells: document.querySelectorAll("#game .cell").length,
+                head: centerOf(document.querySelector("#game .sn-head")), tail: centerOf(document.querySelector("#game .sn-tail")), food: foodDom,
+                segsVisible: Array.prototype.filter.call(document.querySelectorAll("#game .sn-seg"), function(el){ return el.style.display !== "none"; }).length,
+                jointsVisible: Array.prototype.filter.call(document.querySelectorAll("#game .sn-joint"), function(el){ return el.style.display !== "none"; }).length,
+                particles: document.querySelectorAll("#game .sn-particle").length, floaters: document.querySelectorAll("#game .sn-float").length,
+                scorePop: !!(document.getElementById("score") && document.getElementById("score").classList.contains("is-pop")),
+                layer: !!document.querySelector("#game .snake-layer"), boardW: +board.width.toFixed(2)
+            },
+            panelHidden: document.getElementById("resultPanel") ? document.getElementById("resultPanel").hidden : null,
+            highScore: loadHighScore(), scoreText: (document.getElementById("score") || {}).textContent,
+            barText: (document.getElementById("stateBar") || {}).textContent || "", barClass: (document.getElementById("stateBar") || {}).className || ""
+        };
+    }
+};
+window.addEventListener("resize", function(){ if (phase !== "running" || timer === null) renderFrame(); });
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=24（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
-<script src="/site-shell.js?v=24" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=25（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
+<script src="/site-shell.js?v=25" defer></script>
 
 </body>
 

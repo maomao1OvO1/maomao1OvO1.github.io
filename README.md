@@ -38,7 +38,7 @@
 - **网页 TTS**：`/tts-web/` 用 sherpa-onnx WASM + MeloTTS 在浏览器本地合成，文字不上传；模型外置，首次下载约 170MB。
 - **博客与站长中心**：博客支持静态 Markdown 与 Firestore 在线文章统一展示；`/owner/` 是站长专属工作台。
 - **自写自托管的小部件与内容**：AI 余额查询盒（Key 只在浏览器里）、天气、随机语录、留言箱、音乐收藏（dizzylab 外链）、相册、太阳系 3D、站长登录欢迎动画。
-- **原创美术**：全站功能图标是站点自己用 Python 画出的 **107 枚「星屑软陶徽章」**；贪吃蛇 17 张、大鱼吃小鱼 10 张同风格游戏素材也都是自绘 PNG。
+- **原创美术**：全站功能图标是站点自己用 Python 画出的 **107 枚「星屑软陶徽章」**；贪吃蛇 18 张（含关节圆盖）、大鱼吃小鱼 16 张（含 6 种新鱼）同风格游戏素材也都是自绘 PNG；另有 20 张 1200×630 分享卡（`assets/share/`）。
 
 **想动手改代码或本地跑起来？** 看专门给新人的 [docs/开发入门.md](./docs/开发入门.md)：从目录怎么读、本地怎么预览，到每个功能该改哪个文件、版本号怎么升、提交前要检查什么，都在里面。
 
@@ -88,7 +88,7 @@
 
 **🎵 音乐 · 相册 · 💬 留言箱**　音乐页是 **dizzylab 收藏**：5 张已购专辑各带 dizzylab 官方 `embed.svg` 外链徽章（2026-12-26 起五张补齐，统一用官方带尾斜杠地址，真实浏览器逐张核对标题），卡片等宽等高、按钮沉底、加载失败保留 alt；不复制官方 SVG/封面、不托管音频、不嵌播放器；首页 `#music` 只做收藏入口。相册是私藏角落；留言需登录后发送，经站长后台 API 写入，带**前后端端到端蜜罐**（页面隐藏诱饵 `company_url` 随请求上送，后端对非空诱饵返回与成功相同的响应但零落库、零通知、不重试）/ 本地 5 分钟限频 / 长度限制，**源码零邮箱**。
 
-**🔊 声库实验室（TTS）**　`/tts-web/` 在浏览器本地合成（sherpa-onnx wasm + MeloTTS），**2026-12-26 起对所有人公开：未登录游客、普通登录用户、站长都直接进入使用，不要求登录、不判断站长身份、不加载 Firebase 或站长欢迎脚本**。wasm/胶水与 `.data` 从当前站点同源 `/tts-web/` 读取，模型首次下载约 170MB，之后走浏览器/Service Worker 缓存；模型外置在公开资源仓库 `maomao-site-assets`（raw + CORS），不向页面下发任何账号令牌、管理凭据或私钥，文字只在本机合成不上传。旧地址 `/games/tts.html` 已改为跳转到 `/tts-web/`。2026-12-26 第六轮首屏只突出文本框、语速/音色与「合成并试听」，音量、情绪、韵律、句间停顿、读音纠正收进可展开的「更多设置」；准备、进度、失败与合成状态都改为日常中文（不直接展示 wasm、model.part1、HTTP 404 等内部细节），功能与模型地址不变。本地预览可从仓库外 `_offsite-assets/tts/models` 回退读取（TTS 缓存版本独立，当前 `tts-web/sw.js` 的 `VERSION` 为 `tts-web-v36`）。
+**🔊 声库实验室（TTS）**　`/tts-web/` 在浏览器本地合成（sherpa-onnx wasm + MeloTTS），**2026-12-26 起对所有人公开：未登录游客、普通登录用户、站长都直接进入使用，不要求登录、不判断站长身份、不加载 Firebase 或站长欢迎脚本**。wasm/胶水与 `.data` 从当前站点同源 `/tts-web/` 读取，模型首次下载约 170MB，之后走浏览器/Service Worker 缓存；模型外置在公开资源仓库 `maomao-site-assets`（raw + CORS），不向页面下发任何账号令牌、管理凭据或私钥，文字只在本机合成不上传。旧地址 `/games/tts.html` 已改为跳转到 `/tts-web/`。2026-12-26 第六轮首屏只突出文本框、语速/音色与「合成并试听」，音量、情绪、韵律、句间停顿、读音纠正收进可展开的「更多设置」；准备、进度、失败与合成状态都改为日常中文（不直接展示 wasm、model.part1、HTTP 404 等内部细节），功能与模型地址不变。本地预览可从仓库外 `_offsite-assets/tts/models` 回退读取（TTS 缓存版本独立，当前 `tts-web/sw.js` 的 `VERSION` 为 `tts-web-v37`，页面 `app.js?v=30`；下载进度按真实字节单调推进，失败保留进度可从失败分卷重试）。
 
 **👤 登录系统（Firebase）**　Google / GitHub / 邮箱 / 游客可用；支持绑定解绑三方账号、邮箱验证、修改密码需当前密码验证；**2026-12-26 起首页默认直接公开浏览**，不再自动弹全屏登录门，顶栏右上角保留「登录」入口（按需打开登录方式选择，可 ×/Esc/点遮罩关闭）；只有发留言等确需身份的操作才给可取消的礼貌提示；登录方式弹窗带 Cloudflare Turnstile 真人验证。
 
@@ -143,7 +143,7 @@
 | **托管** | GitHub Pages；Cloudflare 前置（自定义域 `maomaowang.top`）；`github.io` 301 到主站 |
 | **Firebase Auth** | Google / GitHub / 邮箱密码 / 游客；邮箱需验证；首页登录方式弹窗使用 Cloudflare Turnstile 真人验证 |
 | **Firestore** | `scores`（排行榜）、`special`（呼吸灯名单）、`blog_posts`（在线文章）、`site_announcement`（公告）；`contact_messages`、用户/TTS 词表/偏好由站长后台 API 用 Admin SDK 访问；集合与安全规则见 [`firestore.rules`](./firestore.rules) 与 [`docs/firestore-rules.md`](./docs/firestore-rules.md) |
-| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v129"`、`CORE_ASSETS` 172 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v36`） |
+| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v130"`、`CORE_ASSETS` 206 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v37`） |
 | **站长后台 API** | `maomao-admin-api`（Render）：用户管理、留言列表/收发、部分站长操作；带限频与安全头（具体实现见其后端仓库，不在本仓库） |
 | **TTS 资源** | 声库模型在公开仓库 `maomao-site-assets` 的 `tts/`（raw + CORS）；本地预览可从仓库外 `_offsite-assets/tts/models` 回退 |
 | **本地预览** | `tokens-server.js`：只用 Node 内置模块的静态预览服务器，端口 `PORT`（默认 3000）；TTS 本地模型回退也在这里处理 |
@@ -175,8 +175,8 @@
 | `hardware-lab/`、`camera-test/` | 两套独立维护的硬件 / 摄像头 / 传感器测试页（各 1 个入口 + 15 个测试页 + 样式） |
 | `tts-web/` | 网页 TTS：`index.html`、`app.js`、`tts-worker.js`、`sw.js`、`php2lex.js`（第三方词表 `PY_MAP` 数据区不动）、`sherpa-onnx-*` 第三方运行时（不改） |
 | `solar-system/` | 太阳系 3D 交互页（Canvas 2D 手写 3D）与 `textures/` 贴图（来源署名见页面与 `NOTICE.md`） |
-| `scripts/` | `build-blog.mjs`、`generate_icons.py`、`generate_snake_assets.py`、`generate_fish_assets.py` |
-| `assets/` | 原创图标 `icons/`（107 PNG）、游戏原创素材 `games/snake/`（17）与 `games/fish/`（10）、`readme-tagline.svg`、`speedtest.bin` 等 |
+| `scripts/` | `build-blog.mjs`、`generate_icons.py`、`generate_snake_assets.py`、`generate_fish_assets.py`、`generate_share_cards.py` |
+| `assets/` | 原创图标 `icons/`（107 PNG）、游戏原创素材 `games/snake/`（18）与 `games/fish/`（16）、分享卡 `share/`（20 张 1200×630）、`readme-tagline.svg`、`speedtest.bin` 等 |
 | `docs/` | [开发入门](./docs/开发入门.md)、[代码注释说明](./docs/代码注释说明.md)、[原创图标说明](./docs/原创图标说明.md)、[游戏原创美术说明](./docs/游戏原创美术说明.md)、[站长中心说明](./docs/owner-center.md)、[Firestore 规则](./docs/firestore-rules.md) 与 [测试用例](./docs/firestore-rules-cases.md)、[语录核对表](./docs/quotes.md) |
 | `music/`、`photoz/`、`app/`、`manifest.json`、`sitemap.xml`、`robots.txt`、`CNAME`、`LICENSE`、`NOTICE.md` | 音乐说明（不托管音频）、相册图片、旧版应用版本信息、PWA 清单、站点地图、爬虫规则、自定义域、许可与第三方声明 |
 
@@ -208,12 +208,14 @@
 ├── docs/                   # 开发入门、代码注释说明、原创图标说明、游戏原创美术说明、站长中心、Firestore 规则与用例、quotes
 ├── scripts/build-blog.mjs  # Markdown 静态博客生成器
 ├── scripts/generate_icons.py          # 107 枚「星屑软陶徽章」原创图标生成脚本（Pillow，可单枚重画）
-├── scripts/generate_snake_assets.py   # 贪吃蛇 17 张原创 PNG 生成脚本（Pillow，可输出仓库外预览）
-├── scripts/generate_fish_assets.py    # 大鱼吃小鱼 10 张原创 PNG 生成脚本（Pillow，可单张重画）
+├── scripts/generate_snake_assets.py   # 贪吃蛇 18 张原创 PNG 生成脚本（含 joint.png，Pillow，可输出仓库外预览）
+├── scripts/generate_fish_assets.py    # 大鱼吃小鱼 16 张原创 PNG 生成脚本（6 种新鱼，--group/--check，Pillow）
+├── scripts/generate_share_cards.py    # 20 张 1200×630 分享卡生成脚本（--article 文章卡，Pillow）
 ├── main.js · login.js · weather.js · contact.js · tokens.js · site-config.js · site-shell.js · site-icons.js
 ├── site-system.css · site-pages.css · site-icons.css · style.css · bg.css · responsive.css · owner-welcome.css
 ├── assets/icons/           # 107 枚 96×96 RGBA 原创图标 PNG（SW 预缓存）
-├── assets/games/snake/ · assets/games/fish/   # 游戏原创美术 PNG（17 + 10 张，SW 预缓存）
+├── assets/games/snake/ · assets/games/fish/   # 游戏原创美术 PNG（18 + 16 张，SW 预缓存）
+├── assets/share/           # 20 张 1200×630 分享卡（og-<key>.png，SW 预缓存）
 ├── sw.js · firebase-config.js · tokens-server.js · firestore.rules · gate.js · anti-bot.js · device-check.js
 ├── manifest.json · robots.txt · sitemap.xml · 404.html · error.html · render.html · music.html · photo.html · video.html
 ├── app/version.json · assets/readme-tagline.svg · assets/speedtest.bin · icon.png
@@ -285,7 +287,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 | 站长中心 / 蜜罐看板 | `owner/index.html`、`owner/owner.js`、`owner/owner.css`、`owner/honeypot.*` | 使用说明见 `docs/owner-center.md`；蜜罐注释只写公开行为，不写后端内部细节 |
 | 留言箱与隐藏诱饵页 | `contact.js`、`old-admin/*` + 后台 API | 留言需登录；前端源码不含邮箱；不要写绕过限频 / 蜜罐的方法 |
 | 硬件 / 摄像头测试 | `hardware-lab/`、`camera-test/`（各 `index.html`、`hardware.css`、`tests/` 15 页） | 两套目录独立维护；需要 HTTPS / `localhost` 与用户授权；保持“本机计算、不上传、不保存” |
-| 网页 TTS | `tts-web/index.html`、`app.js`、`tts-worker.js`、`tts-web/sw.js`；`php2lex.js` 只改数据区之外的代码 | `tts-web/sw.js` 的 `VERSION`（当前 `tts-web-v36`）独立于主站 SW；`PY_MAP` 与 `sherpa-onnx-*` 不要手改 |
+| 网页 TTS | `tts-web/index.html`、`app.js`、`tts-worker.js`、`tts-web/sw.js`；`php2lex.js` 只改数据区之外的代码 | `tts-web/sw.js` 的 `VERSION`（当前 `tts-web-v37`）独立于主站 SW；`PY_MAP` 与 `sherpa-onnx-*` 不要手改 |
 | 太阳系 3D | `solar-system/index.html`、`solar-system/textures/` | 纯 Canvas 2D；保留顶部 CC BY 4.0 署名 |
 | 全站原创图标 | 显示层 `site-icons.css/js`；素材 `assets/icons/`；生成脚本 `scripts/generate_icons.py` | 先改脚本再重画，只写 `assets/icons/`；新增图标进 `sw.js` 预缓存并升级版本；见 `docs/原创图标说明.md` |
 | 贪吃蛇 / 大鱼吃小鱼美术 | `scripts/generate_snake_assets.py`、`scripts/generate_fish_assets.py`、`assets/games/{snake,fish}/` | Pillow 重画只写 `assets/games/`；对齐页面素材 `?v=1` 与 `sw.js` 预缓存；见 `docs/游戏原创美术说明.md` |
@@ -295,8 +297,8 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 **版本与缓存约定（一句话版）**：
 
-- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=23`、`site-pages.css?v=20`、`site-shell.js?v=24`、`site-icons.css/js?v=1`、`main.js?v=34`、`report.js?v=4`）；多个页面共用的文件要各页同步。
-- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v129`）与 `main.js` 注册的 `/sw.js?v=129`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
+- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=24`、`site-pages.css?v=20`、`site-shell.js?v=25`、`site-icons.css/js?v=1`、`main.js?v=35`、`report.js?v=5`、`share.js/css?v=1`）；多个页面共用的文件要各页同步。
+- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v130`）与 `main.js` 注册的 `/sw.js?v=130`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
 - 只改源文件，不手改生成物：塔防 `game.html` 用 `build.js` 重建；博客页面用 `scripts/build-blog.mjs` 重建；`gate.js` 由两个源合并。
 - **纯注释 / 纯文档改动**（语义等价）按仓库约定不需要升版本号。
 
@@ -373,6 +375,7 @@ git diff --check
 
 ## 🔄 最近更新
 
+- **2026-12-27 下午（大改收尾轮 · 站长需求 9 项）**　① **大鱼吃小鱼**：玩家移动改固定 60Hz 步 + 360px/s/加速度模型（帧率无关、跟手匀速），不可吃鱼改双向位置分离（want = 半径和 + 8 + 0.12×半径和）解决“卡住/穿模”，新增 6 种原创鱼（lemon/coral/jade/cobalt/ember/tide，含群游/胆小/温和/滑翔性格），素材 10→16 张（`?v=2`），保护期/1.2 倍规则/600 帧冷静/成长/最高分/上报不变。② **贪吃蛇**：rAF 插值平滑层（逻辑仍按 20×20 网格），速度 160ms 起步/每分 -4ms/下限 90ms，吃食粒子/分数弹跳/蛇头弹跳/合成音效/静音开关/减弱动效；新增第 18 张素材 `joint.png`；切后台暂停不补步、重开不叠加循环、每局上报一次保持不变。③ **排行榜与统一成绩提示**：去掉 `ranking.html` 对站长昵称“毛毛”的过滤；`report.js` 重写为“真实 Firebase 登录才上传（游客/未登录只提示不上报）+ 在途新局不覆盖 + 429/5xx 重试、4xx 中文原因 + 队列并发修复”，新增 `js/score-feedback.js/.css` 统一面板（所有游戏自动生效）；五子棋/象棋判胜提前置 `gameEnd` 锁；规则未改。④ **站长后台**：`/owner/` 默认总览四卡（文章/公告/留言/蜜罐）、7 项统一导航（`owner-nav.js`）、编辑器状态徽章 + rAF 预览 + sticky 保存条 + 未保存确认、公告高级设置折叠、内嵌留言（长留言折叠/删除确认/二次确认）、用户与玩家入口；旧 5 页（admin/users/allplayers/contact-manager/honeypot）加统一皮肤 `owner-admin.css` 与导航，接口/权限/脚本未改。⑤ **TTS**：下载进度改按真实字节汇总（单调不降、下载中≤99%、全部完成才 100%、准备阶段单独文案）、彩色进度条、失败保留进度 + 中文提示 + 从失败分卷重试；修 `baseLex` 单文件不赋值与 `lex-update count`；`app.js?v=30`、`tts-web/sw.js` v36→v37。⑥ **弱网/手机体验**：全站站点图标补 `width/height/loading=lazy/decoding=async`（55 个 HTML、334 处）、`site-icons.js` 改 defer（67 个页面/模板）、`owner-welcome.css` 非阻塞、首页头像 `fetchpriority=high`；`body.mm-page` 的 `100dvh` 改 `100svh`；进页/离页/跨文档 View Transition 的整页上下位移改成纯透明度淡入淡出（`site-system.css` v24）。⑦ **分享**：17 个页面补 canonical/og/twitter（绝对地址 + 1200×630 卡片），博客模板与 `blog/post.html`、塔防源码同步；生成 20 张分享卡（`assets/share/`）；`site-shell.js` v25 增加顶栏分享图标（≤620px 隐藏）与抽屉“分享本页”，按需加载 `share.css/share.js?v=1`；**手写二维码编码器与参考实现对照未通过，二维码按钮暂隐藏**。⑧ **版本/文档**：`sw.js` `CACHE_NAME=maomao-v130`、`CORE_ASSETS` 206 项（16 张鱼 `?v=2`、`snake/joint.png`、owner 新文件、score-feedback、share、20 张分享卡、report.js v5）；`main.js` v35（注册 `/sw.js?v=130`）；新增 `docs/share.md`、`docs/lighthouse.md`，更新 README/开发入门/代码注释说明/美术说明/owner-center/firestore-rules。⑨ **验证（手机端，Playwright Firefox 162 无头 + mock，不写线上）**：fish 64/64、snake 83/83、TTS 47/47、排行榜/统一提示 59/59 + 真实结算 E2E 9/9、站长后台 65/65、分享面板 28/28；`games/test/*.test.cjs` 12/12；Lighthouse 真机数据见 `docs/lighthouse.md`。**未完成/需站长操作**：真实手机浏览器与外部社交卡片抓取未验；Lighthouse 桌面只测部分页面；二维码未开放；手机环境无法稳定跑 Chrome，所有浏览器验收是 Firefox 无头；Git 提交后推送需要站长提供仓库写权限方式（手机无凭据）。
 - **2026-12-27（公开教程级中文注释与文档升级）**　只改注释与文档、不改网站行为与版本号：把全站 **279 个原创源码**（HTML / CSS / JS / MJS / CJS / Python / Shell / Firestore 规则）逐文件审阅并补成面向新手的公开教程级中文注释（原 267 个 + 12 个新增或此前漏计：`js/mm-transitions.js`、`site-icons.css`、`site-icons.js`、`owner/honeypot.css/html/js`、`old-admin/index.html/style.css/app.js`、`scripts/generate_icons.py`、`generate_snake_assets.py`、`generate_fish_assets.py`）；旧注释与现状不符时保留原文并追加【2026-12-27 注】澄清（主题默认深色口径、图标 / 提示层增强、动态过渡脚本来源、过时版本号等）。生成物与第三方文件不改：`gate.js`、`games/td/source/game.html`（由源重建并校验注释等价）、博客生成物、`games/stockfish/**`、`games/go/katago/**`、`games/go/katago-test/**`、`tts-web/sherpa-onnx-*`、`tts-web/php2lex.js` 的 `PY_MAP` 数据区、贴图与二进制素材。校验：改动文件全部通过去注释等价 + 语法检查，HTML 注释规范扫描通过，`git diff --check` 干净，`node --test` 8/8，真实浏览器抽查主要页面正常。文档：新增 [`docs/开发入门.md`](./docs/开发入门.md)，更新本 README、[`docs/代码注释说明.md`](./docs/代码注释说明.md)、[`games/td/source/README.md`](./games/td/source/README.md) 等过时计数与索引；站长 GitHub 个人主页 README 另行更新。缓存版本不变（SW `maomao-v129`、`main.js v34`、TTS `tts-web-v36`）。
 - **2026-12-27（游戏体验修复与原创美术）**　① **贪吃蛇**修复“一进去还没玩就自动撞墙死亡、结束后又自动重开再撞死”的根因：页面加载/新开一局先停在安全等待态（初始三节蛇居中朝右），首次**有效**方向输入（方向键或触屏方向按钮；初始按左是反向、不启动只轻抖提示）才启动唯一的 250ms 定时器；单定时器 + 令牌防旧回调、反复重开不叠加、切后台暂停且回前台不补步、真实撞墙/撞身仍由 `ArcadeRules.stepSnake` 判定；结束改为页内结算卡片（游戏结束/新纪录/填满棋盘 + 本局分数 + 历史最高 + 再来一局），不再原生 `alert`、不再自动重开；`snake_high_score` 与 `reportScore("snake", …)` 不变。视觉换成 17 张 Pillow 原创「星屑软陶」PNG（亮/暗棋盘、四向蛇头、直身、四向转弯、四向尾巴、莓果食物），DOM 格子按方向/邻居关系切精灵类，方向按钮改内联 SVG 箭头不再用 emoji。② **大鱼吃小鱼**修复鱼群互相重叠与贴脸瞬死：新鱼出生用边缘候选安全采样（距玩家至少 `玩家半径+新鱼半径+200px`、与现有鱼至少 `半径和+32px`、底线也 ≥ `半径和+4px`），开局 15 条与每次补充同口径；新鱼有入场引导与 150 帧保护（保护期内不追猎、大鱼不判玩家死只推开；保护结束立即恢复），600 帧（约 10 秒）内不主动把玩家当猎物、与玩家间隙 <120px 还会紧急避让；满 600 帧后追玩家也要进入 110px 且比玩家大 1.1 倍（完全不动 60 秒仍会被抓，不是永久无敌）；新增 2.5 步鱼鱼分离（按体型反比推开，最小缝隙 `8+0.12×半径和`，4 次迭代）+ 0.09 弧度避让转向 + 每条鱼 0.85~1.15 preyBias 打散围追；出界改为安全重入场不再对侧瞬移贴脸；公平规则（玩家>鱼×1.2 才吃、鱼>玩家×1.2 才被吃、相近体型只推挤、+1 分/面积吸收 30%/上限 50）、`fish_high_score`、`reportScore("fish", …)`、800×800 逻辑坐标与输入换算不变。视觉换成 10 张 Pillow 原创 PNG（玩家鱼、2 小鱼、2 中鱼、2 大鱼、亮/暗水下背景、气泡），`draw()` 用 `drawImage` 旋转缩放绘制并按主题选背景，图例由 Canvas 自绘不再用 emoji。③ **棋类**：五子棋（15×15）与围棋（19×19）棋盘线从格子边框改为“每格中心十字”的背景 tile（`calc(100% / 格数)`），棋子圆心、星位点（五子棋 5 星位、围棋 9 星位）与点击热区全部对齐到线的交叉点；围棋棋子改 92% 格距等比缩放、黑白同径；国际象棋为格子棋盘（棋子在格心是正确设计）核查后未改。版本：`sw.js` `CACHE_NAME="maomao-v129"`（注册 `/sw.js?v=129`）、`main.js v34`（`index.html` 同步），SW 预缓存新增两套共 27 张原创 PNG；新增脚本 `scripts/generate_snake_assets.py`、`scripts/generate_fish_assets.py` 与说明 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。未改权限、Firestore 规则、后台、公告/留言、塔防与其它小游戏。
 - **2026-12-27（第二阶段 · 原创图标上线）**　按站长批准的第二稿，把第一阶段仓库外预览的 **107 枚「星屑软陶徽章」**正式落入 `assets/icons/`，并把生成脚本纳入 `scripts/generate_icons.py`。新增 `site-icons.css` / `site-icons.js`：静态 HTML 的站点自有图标直接换 `<img>`；42 个动态页面用 `data-auto-icons` 跟随 JS 状态更新；`weather.js` / `tokens.js` / `login.js` / `main.js` / `site-shell.js` 等用安全转义助手输出原创图；游戏/留言/注册等含图标原生 `alert` 改用亮暗自适应、焦点可返回的页面内 `alertdialog`。覆盖首页、游戏大厅与各游戏状态/统计、15 张硬件入口与两套硬件子页内部（含旧公开路径 `camera-test/`）、账号登录第二层、完整动态天气、奖牌皇冠、管理员固定入口/状态等；用户公告/留言/昵称/剪贴板、棋类规则符号、塔防内部玩法美术、官方外链徽章及已有内联 SVG 均保留不动。版本：`site-icons.css/js v1`、`site-shell.js v24`、`main.js v33`、`weather.js v6`（懒加载器 v8）、`tokens.js v4`、`login.js v28`、`07-td-update-button.js v2`、`08-turnstile-gate.js v7`；主站 `SW maomao-v128`（注册 `?v=128`，预缓存助手、样式和全部 107 PNG），`tts-web/sw.js VERSION tts-web-v36`；`scripts/build-blog.mjs` 模板与版本表同步重建。未改后端、Firestore 规则、权限、公告/留言内容、游戏玩法或塔防生成物。维护细节见 [`docs/原创图标说明.md`](./docs/原创图标说明.md)。
@@ -397,7 +400,9 @@ git diff --check
 | [docs/开发入门.md](./docs/开发入门.md) | **新人从这里开始**：目录地图、本地运行与外部依赖、每个功能改哪里、版本号 / 缓存约定、提交前检查清单、术语表 |
 | [docs/代码注释说明.md](./docs/代码注释说明.md) | 注释的长期约定、279 个原创源码的覆盖范围与校验结果、跳过 / 不改的第三方与生成物清单、历轮记录 |
 | [docs/原创图标说明.md](./docs/原创图标说明.md) | 107 枚「星屑软陶徽章」的设计、替换范围、安全边界与重新生成方法 |
-| [docs/游戏原创美术说明.md](./docs/游戏原创美术说明.md) | 贪吃蛇 17 张、大鱼吃小鱼 10 张素材的清单、配色 / 坐标约定与接入方式 |
+| [docs/游戏原创美术说明.md](./docs/游戏原创美术说明.md) | 贪吃蛇 18 张、大鱼吃小鱼 16 张素材的清单、配色 / 坐标约定与接入方式 |
+| [docs/share.md](./docs/share.md) | 全站 meta 规范、20 张分享卡、统一分享面板行为与验证边界（二维码暂未开放） |
+| [docs/lighthouse.md](./docs/lighthouse.md) | 7 页 Lighthouse 改前（bdc0427）/改后真实分数、扣分项与手机端限制 |
 | [docs/owner-center.md](./docs/owner-center.md) | 站长中心使用说明与历次改版的版本记录 |
 | [docs/firestore-rules.md](./docs/firestore-rules.md) | Firestore 规则设计、发布与备份记录 |
 | [docs/firestore-rules-cases.md](./docs/firestore-rules-cases.md) | Firestore 规则测试用例清单 |

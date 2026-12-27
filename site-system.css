@@ -22,7 +22,7 @@
      site-pages.css 负责首页等页面自己的 1080/1000/880/700/600/560 断点，两者不要混改。
    · 层叠（z-index）基准：顶栏 1200、抽屉 1400、离线条 2000、跳转正文链接 3000、登录门 1100（文件末尾把 style.css 的 100000 压下来）、
      公告弹窗 10050、“需要登录”提示 10060、图标提示框 10080（site-icons.css）、站长欢迎层 100000（owner-welcome.css）。
-   · 修改注意：改任何 token/选择器/动画时长后，按仓库惯例递增引用页的 ?v=（index.html 当前 site-system.css?v=23）并同步 sw.js 的
+   · 修改注意：改任何 token/选择器/动画时长后，按仓库惯例递增引用页的 ?v=（index.html 当前 site-system.css?v=24）并同步 sw.js 的
      CACHE_NAME；全局 prefers-reduced-motion 兜底用 .001ms 而非 0，是为了让 animationend/transitionend 仍能触发，别改成 0。
    ========================================================================== */
 
@@ -514,6 +514,29 @@ body {
   font-weight: 600;
 }
 .mm-drawer-links a:hover { background: var(--mm-surface-2); }
+/* 2026-12-27：抽屉里的“分享本页”按钮与抽屉链接同样式（48px 触控高度、文字左对齐、无边框背景） */
+.mm-drawer-links .mm-drawer-share {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--mm-radius-sm);
+  background: transparent;
+  color: var(--mm-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.mm-drawer-links .mm-drawer-share:hover { background: var(--mm-surface-2); }
+/* 顶栏分享图标：手机上收进抽屉（CSS 隐藏），桌面显示 */
+@media (max-width: 620px) {
+  .mm-header-actions .mm-share-btn { display: none; }
+}
 .mm-drawer-links a[aria-current="page"] {
   background: var(--mm-brand-soft);
   color: var(--mm-brand-strong);
@@ -854,7 +877,9 @@ body {
 body.mm-page {
   position: relative;
   min-height: 100vh;
-  min-height: 100dvh;
+  /* 2026-12-27：原来用 100dvh（动态视口高度）。手机浏览器地址栏伸缩时 dvh 会变，切页瞬间页面高度/滚动位置跟着抖；
+     改用 svh（小视口高度，地址栏展开时的稳定高度），不支持 svh 的旧浏览器继续用上面的 100vh。 */
+  min-height: 100svh;
   margin: 0;
   padding: 0;
   display: block;
@@ -1386,7 +1411,9 @@ html.mm-enter-done:not(.mm-leaving) body { animation: none !important; }
  *   keyframes 生效、结束即交还正常样式（opacity 1 / transform none），离页 transition 才能从 1→.62、0→-8px。
  * 减弱动效：下面 @media 关闭这些动画/过渡并强制无位移（JS 的 reduced() 也会让内容切换同步执行、离开直接导航）。
  * ========================================================================== */
-@keyframes mmPageIn { from { opacity: .86; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+/* 2026-12-27：进页动画只保留透明度淡入，不再从下方 10px 上移。手机上切页时整屏内容“从上往下抖一下”的观感主要来自
+   这里的位移叠加浏览器滚动恢复/动态视口；去掉位移后过渡仍在，但页面位置从第一帧就是最终位置。 */
+@keyframes mmPageIn { from { opacity: .86; } to { opacity: 1; } }
 @keyframes mmFadeIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mmSwapIn { from { opacity: .3; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 html:not(.mm-leaving) body { animation: mmPageIn var(--mm-t-slow) var(--mm-t-ease-out) backwards; }
@@ -1400,7 +1427,8 @@ html.mm-leaving body { opacity: .62 !important; transform: translate3d(0, -8px, 
 html.mm-leaving { cursor: progress; }
 /* 原生 View Transitions 的点击即时反馈：新页面还在加载时，旧页立刻轻淡到 .9 并上移 4px（180ms）。
    不拦点击、不延迟导航；浏览器拍下旧页快照后做完整的 mmVtRootOut 淡出，若导航取消由 JS 1.6s 后移除。 */
-html.mm-vt-preleave:not(.mm-leaving) body { opacity: .9 !important; transform: translate3d(0, -4px, 0) !important; animation: none !important; transition: opacity 180ms var(--mm-t-ease-out), transform 180ms var(--mm-t-ease-out) !important; }
+/* 2026-12-27：离页预淡出也只改透明度，不再上移 4px（与 mmPageIn 同步去掉整页位移，保留淡入淡出）。 */
+html.mm-vt-preleave:not(.mm-leaving) body { opacity: .9 !important; animation: none !important; transition: opacity 180ms var(--mm-t-ease-out) !important; }
 .mm-fade-out { opacity: 0 !important; transition: opacity var(--mm-t-fast) var(--mm-t-ease-out) !important; pointer-events: none !important; }
 .mm-fade-prep { opacity: 0 !important; transition: none !important; }
 .mm-fade-in { animation: mmFadeIn var(--mm-t) var(--mm-t-ease-out) both !important; }
@@ -1444,13 +1472,15 @@ html.mm-vt-preleave:not(.mm-leaving) body { opacity: .9 !important; transform: t
  * 【注意】view-transition-name 在同一文档内必须唯一：全站只给共享壳的 #mmHeader / .mm-footer 命名，
  *   不要在页面里再定义同名；若某页没有共享壳（或没有页脚），命名组只在存在的一侧出现，动画仍可正常。
  * ========================================================================== */
+/* 2026-12-27：原生跨文档 View Transition 的整页快照也只做淡入淡出（原来旧页上移 -10px、新页从 +12px 上浮，与滚动恢复
+   叠加时手机上会看到整屏上下抖一下）。顶栏/页脚的命名过渡保持原样，不受影响。 */
 @keyframes mmVtRootOut {
-  from { opacity: 1; transform: translate3d(0, 0, 0); }
-  to { opacity: 0; transform: translate3d(0, -10px, 0); }
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 @keyframes mmVtRootIn {
-  from { opacity: .35; transform: translate3d(0, 12px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
+  from { opacity: .35; }
+  to { opacity: 1; }
 }
 /* 被原生 VT 带进来的新页面：取消本地 mmPageIn，避免原生快照动画结束后再淡入一次（双重动画）。
    直接输入地址/刷新不会加 .mm-vt-arrived，仍保留 mmPageIn 的轻柔进入；若之后走回退离页 .mm-leaving，上面规则照常生效。 */

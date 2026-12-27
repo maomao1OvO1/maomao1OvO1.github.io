@@ -1,33 +1,43 @@
 /* ============================================================================
- * 文件：owner/owner.js —— 站长中心交互（2026-12-24 重做）
- * 用途：/owner/ 的登录门、只读提示、文章增删改/发布/草稿、Markdown 预览、公告编辑
- * 依赖：Firebase Auth/Firestore 兼容版 SDK、window.FIREBASE_CONFIG、window.SITE_OWNER_UID
+ * 文件：owner/owner.js —— 站长中心交互（2026-12-24 重做；2026-12-27 下午大改）
+ * 用途：/owner/ 的登录门、只读提示、总览卡片、文章增删改/发布/草稿、Markdown 预览、公告编辑、
+ *       留言查看/删除（站长后台接口）、用户与玩家入口；主导航由 owner/owner-nav.js 单独渲染。
+ * 依赖：Firebase Auth/Firestore 兼容版 SDK、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、
+ *       window.SITE_ANNOUNCEMENT、window.BlogTime、window.MMOwner、window.OwnerAdminNav、window.MMTransition。
  * 被谁用：owner/index.html
  * 新手流程：
  *   1. 等 Firebase 登录状态 → 未登录显示登录卡；不是站长显示只读卡；站长才显示工作台
- *   2. 工作台默认「文章」：列表可筛选/搜索；点新建或编辑进入第二视图（一次只做一件事）
- *   3. 编辑器里改内容 → 实时预览（转义后的安全 Markdown）；保存草稿/发布/取消发布/删除
- *   4. 「公告」标签编辑全站公告，保存后外壳下次加载就会读取新内容
- * 安全：前端只决定显示什么；真正的权限由 firestore.rules 的 isOwner() 强制。
- * 修改注意：改脚本后同步 owner.js?v= 版本与 sw.js 缓存；错误提示不要直接输出英文异常。
+ *   2. 工作台默认「总览」：四张卡片分别读文章（Firestore blog_posts）、公告（site_announcement/current）、
+ *      留言（POST /api/feedback/list）、蜜罐（GET /api/honeypot/stats），各自有 loading/成功/空/失败状态；
+ *      卡片按钮一步切到「文章 / 公告 / 留言」标签
+ *   3. 「文章」：列表可筛选/搜索；新建或编辑进入编辑器（状态徽章 + rAF 节流的实时预览 + sticky 保存条）
+ *   4. 「公告」：编辑全站公告（主区文字/级别/链接，高级设置折叠）；保存前实时预览；保存后外壳下次加载读新内容
+ *   5. 「留言」：读取/逐条删除留言（二次确认 + 结果提示）；「用户与玩家」：进入统一皮肤的旧管理页
+ * 安全：前端只决定显示什么、请求什么；真正的权限由 firestore.rules 的 isOwner() 与后台接口 requireOwner 强制。
+ *       留言与蜜罐接口只在 state.isOwner 为真且当前 Firebase 用户仍是真实站长时请求；退出/降权立即清空数据。
+ *       后台 ID Token 只放 Authorization 请求头，不写入 URL、localStorage、页面或控制台。
+ * 修改注意：改脚本后同步 owner/index.html 的 owner.js?v= 与 sw.js 缓存（由 Lead 统一收尾）；错误提示不要直接输出英文异常。
  * ========================================================================== */
 /* 补充说明（DOM、数据与维护）：
  *   · 被谁加载：仅 owner/index.html；脚本带 defer，执行时 DOM 已就绪，Firebase SDK 与 firebase-config.js 已先加载。
  *   · 依赖的浏览器全局：window.firebase（Auth 与 Firestore）、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、window.BlogTime、
- *     window.SITE_ANNOUNCEMENT、window.OwnerWelcome。
- *   · 绑定的 DOM：四个身份区块、文章列表/编辑器、公告表单、#ownerDialog 确认框、所有带 data-md 的工具栏按钮（详见各段注释）。
- *   · 数据：auth.onAuthStateChanged 决定身份；Firestore 集合 blog_posts（每篇一个文档，id 即 slug）与 site_announcement/current（公告）。
- *   · 所有写操作（保存文章、取消发布、删除、保存公告）都要求站长 UID 且邮箱已验证，由 firestore.rules 的 isOwner() 强制；
+ *     window.SITE_ANNOUNCEMENT、window.OwnerWelcome、window.MMOwner、window.OwnerAdminNav。
+ *   · 绑定的 DOM：四个身份区块、总览卡片、文章列表/编辑器、公告表单、留言列表、#ownerDialog 确认框、所有带 data-md 的工具栏按钮。
+ *   · 数据：auth.onAuthStateChanged 决定身份；Firestore 集合 blog_posts（每篇一个文档，id 即 slug）与 site_announcement/current（公告）；
+ *     站长后台接口（API_BASE + /api/feedback/list、/api/feedback/delete、/api/honeypot/stats）只读/删留言与读蜜罐统计。
+ *   · 所有写操作（保存文章、取消发布、删除、保存公告、删除留言）都要求站长 UID 且邮箱已验证，由 firestore.rules 与后台接口强制；
  *     界面上的隐藏、只读锁定只是体验层，不能替代规则。
- *   · 改脚本后按仓库惯例递增 owner/index.html 的 owner.js?v= 与 sw.js 的 CACHE_NAME；错误提示不要直接输出英文异常。
+ *   · 身份切换（state.epoch 自增）后在途的异步响应一律丢弃，退出/降权时清空已渲染内容，防止旧数据残留。
  */
 (function () {
   "use strict";
 
-  // 站长 UID 优先取 site-config.js 里的全局值；这里带一个硬编码兜底，避免配置脚本加载失败时所有人被误判成站长。
-  // 【2026-12-27 注】更准确的理解：这个兜底是为了在 site-config.js 没能注入 window.SITE_OWNER_UID 时，站长本人仍能被识别出来（避免配置加载失败导致谁都进不了后台）；
-  // 它不会让普通账号通过，因为后面还要求 emailVerified === true。无论走全局值还是兜底，注释都不复述真实 UID；前端判断只是体验层，最终权限仍由 Firestore 规则校验。
-  // 真正的判断在 enterIdentity() 与 Firestore 规则里：还必须 emailVerified === true；不要为了方便放宽这个条件。
+  // 站长后台 API 基地址（与旧留言箱、蜜罐看板、用户管理同一服务）；本页只拼出留言列表/删除与蜜罐统计路径。
+  // 这是公开的前端地址，不是密钥；令牌只放 Authorization 请求头，不打印、不存储。
+  var API_BASE = "https://maomao-admin-api.onrender.com";
+
+  // 站长 UID 优先取 site-config.js 里的全局值；兜底值不会让普通账号通过，因为还要求 emailVerified === true。
+  // 【2026-12-27 注】前端判断只是体验层，最终权限仍由 Firestore 规则与后台接口校验；不要为了方便放宽条件。
   var OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
   /**
    * document.getElementById 的简写。
@@ -41,15 +51,41 @@
   var dialogOk = $("dialogOk");
   var dialogCancel = $("dialogCancel");
 
-  // 页面状态：集中放在一个对象里，避免散落的全局变量导致不同身份串数据
-  // state 字段速查：user 当前用户；isOwner 是否站长且邮箱已验证；docs 文章数组（每项带 __id、__sort）；current 正在编辑的原文文档；
-  //   editingSlug 正在编辑的文档 id；isNew 是否新建未保存；slugTouched 用户手改过 slug 否（没改则跟随标题自动生成）；
-  //   autoSlug 新建时的兜底 slug；dirty 文章表单未保存；saving 正在保存；activeTab 当前标签；annSaved 已保存公告原文；annDirty 公告未保存；
-  //   confirmResolve 等待对话框结果的 Promise resolve；openedFromQuery 已因地址栏参数自动打开过的 slug（防止重复打开）。
+  // 页面状态：集中放在一个对象里，避免散落的全局变量导致不同身份串数据。
+  // user 当前用户；isOwner 是否站长且邮箱已验证；wasOwner 上一次回调是否站长（邮箱刚验证时不被“同一用户”早退吞掉）；
+  // epoch 身份代数：每次身份变化自增，在途响应回来时代数不同就丢弃；
+  // docs 文章数组（每项带 __id、__sort）；docsStatus idle/loading/ok/error；docsSeq 文章请求序号；
+  // messages 留言数组、messagesStatus idle/loading/ok/error/forbidden、messagesError、messagesSeq、messagesAt；
+  // hpTotal/hpToday/hpRecent/hpStatus/hpError/hpSeq 蜜罐总览数据与状态；
+  // annSaved 已保存公告原文、annLoaded、annStatus、annError、annSeq、annDirty、annSaving、annExists（Firestore 是否已有文档）；
+  // current 正在编辑的原文文档；editingSlug 正在编辑的文档 id；isNew 是否新建未保存；slugTouched 用户手改过 slug 否；
+  // autoSlug 新建时的兜底 slug；dirty 文章表单未保存；saving 正在保存；activeTab 当前标签（overview/posts/ann/messages/people）；
+  // confirmResolve 等待对话框结果的 Promise resolve；openedFromQuery 已因地址栏参数自动打开过的 slug（防止重复打开）。
   var state = {
     user: null,
     isOwner: false,
+    wasOwner: false,
+    epoch: 0,
     docs: [],
+    docsStatus: "idle",
+    docsError: "",
+    docsSeq: 0,
+    messages: [],
+    messagesStatus: "idle",
+    messagesError: "",
+    messagesSeq: 0,
+    messagesAt: 0,
+    hpTotal: 0,
+    hpToday: 0,
+    hpRecent: [],
+    hpStatus: "idle",
+    hpError: "",
+    hpSeq: 0,
+    annSaved: null,
+    annStatus: "idle",
+    annError: "",
+    annSeq: 0,
+    annExists: false,
     current: null,
     editingSlug: null,
     isNew: false,
@@ -57,9 +93,9 @@
     autoSlug: "",
     dirty: false,
     saving: false,
-    activeTab: "posts",
-    annSaved: null,
+    activeTab: "overview",
     annDirty: false,
+    annSaving: false,
     confirmResolve: null,
     openedFromQuery: null
   };
@@ -68,6 +104,10 @@
   var auth = null;
   var db = null;
   var booted = false;
+
+  // 工作台内置的五个标签（导航键与面板 id 一一对应：overview→tabOverview、posts→tabPosts…）。
+  // 排行榜（/games/admin.html）与蜜罐（/owner/honeypot.html）是独立页面，不在这个数组里。
+  var TABS = ["overview", "posts", "ann", "messages", "people"];
 
   /**
    * 把 Firebase 的英文错误码翻译成新手/站长能看懂的中文，绝不直接显示原始异常。
@@ -95,11 +135,9 @@
     // 先精确匹配登录错误；下面按子串归类 Firestore 权限、网络等错误，因为不同 SDK 版本的 code 可能带额外前缀。
     if (authMap[code]) return authMap[code];
     // 权限被拒时按身份分别提示：没登录 → 登录已过期；登录了但不是站长 → 没有站长权限；是站长仍被拒 → 多半是字段/链接不符合规则或规则未更新。
-    // 先判断身份，避免把站长的规则校验失败误报成“没有权限”，也不向普通用户暴露规则细节。
     if (code.indexOf("permission-denied") >= 0 || code.indexOf("Missing or insufficient") >= 0) {
       if (!state.user) return "登录已过期，请重新登录后再试。";
       if (!state.isOwner) return "当前账号没有站长权限，无法修改内容。";
-      // 用调用方传入的动作名（如「保存文章」）拼出更具体的提示。
       return (action || "操作") + "失败：数据没有通过权限规则校验（请检查字段/链接格式，或规则未更新）。";
     }
     // 以下按子串匹配 Firestore / Auth 的常见错误：服务暂不可用、未认证、参数非法、不存在、操作太频繁、文档已存在。
@@ -122,6 +160,17 @@
     if (!el) return;
     el.textContent = text || "";
     el.className = (el.id === "editorMsg" || el.id === "annMsg" || el.id === "loginMsg") ? "owner-msg" + (cls ? " " + cls : "") : el.className;
+  }
+
+  /**
+   * 设置留言页操作结果提示条的文本与状态色（成功/失败/中性）。
+   * @param {HTMLElement|null} el 提示条元素（#msgNotice）；@param {string} text 文案；@param {string} [kind] "ok" / "error" / 空串。
+   * @returns {void}；副作用：改 textContent 与 className（owner-msg--ok/--error）；元素为空时无操作。
+   */
+  function setNotice(el, text, kind) {
+    if (!el) return;
+    el.textContent = text || "";
+    el.className = "owner-msg owner-msg--notice" + (kind ? " owner-msg--" + kind : "");
   }
 
   /**
@@ -326,48 +375,322 @@
     });
   }
 
+  // ---------- 状态徽章（编辑器 / 公告 / 留言） ----------
+  /**
+   * 统一设置编辑器状态徽章与旁边的纯文字状态。
+   * @param {string} kind 状态键：new/draft/published/saved/dirty/saving/error（决定徽章圆点与浅底色）
+   * @param {string} text 徽章短文案（如「草稿」「有未保存的修改」「保存中…」）
+   * @param {string} [detail] 徽章右侧的补充说明（如「仅站长可见」）
+   * @returns {void}；副作用：改 #editorBadge 的 data-state/textContent 与 #editorState.textContent。
+   */
+  function setEditorStatus(kind, text, detail) {
+    var b = $("editorBadge"), s = $("editorState");
+    if (b) { b.setAttribute("data-state", kind); b.textContent = text || ""; }
+    if (s) s.textContent = detail || "";
+  }
+  /**
+   * 设置公告状态徽章（#annBadge）。
+   * @param {string} kind saved/dirty/saving/error；@param {string} text 徽章文案
+   * @returns {void}；副作用：改 #annBadge 的 data-state/textContent。
+   */
+  function setAnnStatus(kind, text) {
+    var b = $("annBadge");
+    if (b) { b.setAttribute("data-state", kind); b.textContent = text || ""; }
+  }
+  /**
+   * 设置留言页状态徽章（#msgBadge）。
+   * @param {string} kind loading/ok/error；@param {string} text 徽章文案
+   * @returns {void}；副作用：改 #msgBadge 的 data-state/textContent。
+   */
+  function setMsgBadge(kind, text) {
+    var b = $("msgBadge");
+    if (b) { b.setAttribute("data-state", kind); b.textContent = text || ""; }
+  }
+
+  // ---------- 站长后台接口（只读留言 / 删留言 / 蜜罐统计） ----------
+  /**
+   * 带 Firebase ID Token 请求站长专用后台接口（只在 state.isOwner 且当前 Firebase 用户仍为真实站长时才会发请求）。
+   * @param {string} path 以 /api/ 开头的路径（如 /api/feedback/list）
+   * @param {string} method HTTP 方法（GET 或 POST）
+   * @param {*} [body] 需要 JSON 请求体时传入对象；GET 请求请省略（不发送 body）
+   * @returns {Promise<Response>} fetch 的响应；未登录/非站长/已退出时 reject 一个带 code 的对象（no-user / not-owner），
+   *   由调用方用 apiErrorText() 翻成中文。ID Token 只放 Authorization 请求头，不写 URL、不写存储、不打印。
+   * @throws {object} {code:"no-user"|"not-owner"} —— 非 Error 实例的轻量对象，调用方统一 catch。
+   */
+  function apiFetch(path, method, body) {
+    var user = auth && auth.currentUser;
+    if (!user) return Promise.reject({ code: "no-user" });
+    if (!state.isOwner) return Promise.reject({ code: "not-owner" });
+    var epoch = state.epoch;
+    return user.getIdToken().then(function (tk) {
+      // 取令牌期间身份可能已变化（退出/降权/换号）：再次确认后才发请求，且令牌绝不离开本请求头。
+      if (!state.isOwner || epoch !== state.epoch || !auth.currentUser) throw { code: "not-owner" };
+      var headers = { "Authorization": "Bearer " + tk };
+      var init = { method: method, headers: headers, cache: "no-store" };
+      if (body !== undefined) { headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
+      return fetch(API_BASE + path, init);
+    });
+  }
+  /**
+   * 把后台接口请求失败翻成中文提示（不显示英文异常、不包含任何令牌或服务端内部细节）。
+   * @param {*} e catch 到的错误（apiFetch 的 {code} 或 http-状态码/bad-json）；@param {string} [action] 动作名（如「读取留言」）
+   * @returns {string} 中文提示。
+   */
+  function apiErrorText(e, action) {
+    var code = String((e && e.code) || "");
+    if (code === "no-user" || code === "not-owner") return "登录状态已变化，请重新登录站长账号后再试。";
+    if (code === "http-401") return "登录状态已过期，请重新登录站长账号后再试。";
+    if (code === "http-403") return "当前账号没有权限（仅站长可用）。";
+    if (code === "http-429") return "操作太频繁，请稍后再试。";
+    if (code === "bad-json") return (action || "操作") + "失败：返回的数据格式不正确，请稍后再试。";
+    if (code.indexOf("http-") === 0) return (action || "操作") + "失败：后台服务暂时不可用，请稍后再试。";
+    return (action || "操作") + "失败：暂时连不上后台服务，请检查网络后重试。";
+  }
+  /**
+   * 把留言/蜜罐记录里的时间值格式化成北京时间「YYYY-MM-DD HH:mm」；缺失或无法解析时给出可读回退。
+   * @param {string|number|Date|object} v ISO 字符串、毫秒时间戳、Date 或 Firestore Timestamp；@returns {string} 展示文案。
+   */
+  function formatMsgTime(v) {
+    if (v === null || v === undefined || v === "") return "时间未知";
+    if (typeof v === "object" && typeof v.toDate === "function") { try { v = v.toDate(); } catch (e) {} }
+    var d = v instanceof Date ? v : new Date(v);
+    if (isNaN(d.getTime())) return String(v);
+    try {
+      return new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hour12: false
+      }).format(d);
+    } catch (e) { return d.toLocaleString("zh-CN"); }
+  }
+
+  // ---------- 清空敏感数据（退出 / 降权 / 换号） ----------
+  /**
+   * 把工作台里已加载的文章/公告/留言/蜜罐数据和表单内容全部清空，并把总览卡片复位为未加载态。
+   * @returns {void}；副作用：改 state 字段与多个 DOM 节点的 textContent/value/hidden；不发任何请求。
+   * 用途：未登录、普通用户、退出或身份切换时调用，确保旧数据不在隐藏的 DOM 里残留。
+   */
+  function clearSensitiveData() {
+    state.docs = []; state.docsStatus = "idle"; state.docsError = ""; state.docsSeq++;
+    state.messages = []; state.messagesStatus = "idle"; state.messagesError = ""; state.messagesAt = 0; state.messagesSeq++;
+    state.hpTotal = 0; state.hpToday = 0; state.hpRecent = []; state.hpStatus = "idle"; state.hpError = ""; state.hpSeq++;
+    state.annSaved = null; state.annStatus = "idle"; state.annError = ""; state.annSeq++; state.annExists = false;
+    state.annDirty = false; state.annSaving = false;
+    state.current = null; state.editingSlug = null; state.isNew = false; state.slugTouched = false; state.autoSlug = "";
+    state.dirty = false; state.saving = false; state.openedFromQuery = null;
+    var setText = function (id, text) { var el = $(id); if (el) el.textContent = text; };
+    var setVal = function (id, val) { var el = $(id); if (el) el.value = val; };
+    // 总览卡片复位
+    setText("ovPostsTotal", "—"); setText("ovPostsSplit", ""); setText("ovPostsMeta", "");
+    setText("ovAnnMeta", ""); setText("ovAnnText", ""); setText("ovMsgCount", "");
+    setText("ovHpTotal", "—"); setText("ovHpToday", "—"); setText("ovHpRecent", "");
+    ["ovPostsState", "ovAnnState", "ovMessagesState", "ovHpState"].forEach(function (id) {
+      var el = $(id); if (el) { el.setAttribute("data-state", "loading"); el.textContent = "正在读取…"; }
+    });
+    var ol = $("ovMsgList"); if (ol) ol.textContent = "";
+    var lv = $("ovAnnLevel"); if (lv) { lv.textContent = "—"; lv.className = "owner-badge"; }
+    // 文章列表 / 编辑器
+    var pl = $("postsList"); if (pl) pl.textContent = "";
+    setText("postCount", ""); var pe = $("postsEmpty"); if (pe) { pe.hidden = true; pe.textContent = ""; }
+    ["pTitle", "pSlug", "pTags", "pSummary", "pCover", "pContent", "pDate"].forEach(function (id) { setVal(id, ""); });
+    var pr = $("postPreview"); if (pr) { pr.hidden = true; pr.textContent = ""; }
+    var pvEmpty = $("previewEmpty"); if (pvEmpty) pvEmpty.hidden = false;
+    setText("summaryCount", "0/300"); setText("wordCount", "");
+    setText("editorMsg", ""); setText("slugHint", "小写字母、数字和连字符；保存后不能修改。");
+    setText("editorTitle", "新建文章");
+    var pw = $("publishBtn"); if (pw) pw.textContent = "发布";
+    ["unpublishBtn", "deleteBtn", "viewPostLink"].forEach(function (id) { var el = $(id); if (el) el.hidden = true; });
+    var slugEl = $("pSlug"); if (slugEl) slugEl.readOnly = false;
+    var pfl = $("postForm"); if (pfl && pfl.reset) pfl.reset();
+    var pf = $("postEditor"); if (pf) pf.hidden = true;
+    var plv = $("postListView"); if (plv) plv.hidden = false;
+    var ms = $("statusFilter"); if (ms) ms.value = "all"; var mt = $("typeFilter"); if (mt) mt.value = "all"; var ps = $("postSearch"); if (ps) ps.value = "";
+    setEditorStatus("new", "新文章", "");
+    // 公告
+    setVal("aText", ""); setVal("aId", "");
+    var ae = $("aEnabled"); if (ae) ae.checked = false;
+    var al = $("aLevel"); if (al) al.value = "normal";
+    var ap = $("aPages"); if (ap) ap.value = "all";
+    var np = $("annLinkRows"); if (np) np.textContent = "";
+    var apv = $("annPreview"); if (apv) { apv.textContent = ""; apv.className = "owner-ann-preview"; }
+    setText("annPreviewHint", ""); setText("aTextCount", "已输入 0 字"); setText("annMsg", "");
+    var ad = $("annAdvanced"); if (ad) ad.open = false;
+    setAnnStatus("saved", "已保存");
+    // 留言
+    var ml = $("msgList"); if (ml) ml.textContent = "";
+    var me = $("msgEmpty"); if (me) me.hidden = true;
+    setText("msgNotice", ""); if ($("msgNotice")) $("msgNotice").className = "owner-msg owner-msg--notice";
+    setMsgBadge("loading", "正在读取…");
+  }
+
+  // ---------- 标签与导航 ----------
+  /**
+   * 把标签键转成面板元素 id：overview→tabOverview、posts→tabPosts、ann→tabAnn…。
+   * @param {string} tab 标签键；@returns {string} 面板 id。
+   */
+  function panelIdFor(tab) { return "tab" + tab.charAt(0).toUpperCase() + tab.slice(1); }
+  /**
+   * 从地址栏推导站长登录后应打开的初始标签：带 ?post= 时打开文章（随后自动打开该文章编辑器）；
+   * 带 ?tab=posts|ann|messages|people 时打开对应标签；其它一律总览。
+   * @returns {string} 标签键（TABS 之一）。
+   */
+  function tabFromLocation() {
+    var q;
+    try { q = new URLSearchParams(location.search); } catch (e) { return "overview"; }
+    if (q.get("post")) return "posts";
+    var t = q.get("tab");
+    if (t === "posts" || t === "ann" || t === "messages" || t === "people") return t;
+    return "overview";
+  }
+  /**
+   * 不带动画地立即显示某个标签面板（登录完成后的初始布局用；避免加载瞬间闪动）。
+   * @param {string} tab 标签键；@returns {void}；副作用：设置各面板 hidden 与 state.activeTab。
+   */
+  function showPanelImmediate(tab) {
+    state.activeTab = tab;
+    TABS.forEach(function (t) { var panel = $(panelIdFor(t)); if (panel) panel.hidden = t !== tab; });
+  }
+  /**
+   * 告诉统一导航组件当前高亮哪个标签（不触发页面跳转）。
+   * @param {string} tab 标签键；@returns {void}；OwnerAdminNav 缺失时静默忽略。
+   */
+  function syncNavActive(tab) {
+    try { if (window.OwnerAdminNav && typeof window.OwnerAdminNav.setActive === "function") window.OwnerAdminNav.setActive(tab); } catch (e) {}
+  }
+  /**
+   * 用户切换标签后把地址栏同步为 ?tab=…（去掉一次性的 ?post= 与 ?focus=，保留其它参数与 hash）；
+   * 用 history.replaceState 不新增历史记录，刷新页面时仍停在同一个标签。
+   * @param {string} tab 标签键；@returns {void}；副作用：改地址栏查询串（不重新加载页面）。
+   */
+  function syncUrlTab(tab) {
+    if (!window.history || typeof history.replaceState !== "function") return;
+    try {
+      var q = new URLSearchParams(location.search);
+      q.delete("post"); q.delete("focus");
+      if (tab === "overview") q.delete("tab"); else q.set("tab", tab);
+      var qs = q.toString();
+      history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    } catch (e) {}
+  }
+  /**
+   * 切到某个标签后按需补拉数据：文章加载失败时重试；公告读取失败时重试；留言还没加载或上次失败时自动读取；
+   * 总览总是按当前 state 重绘一遍。forbidden（401/403）不自动重试，交给「刷新留言」按钮让站长主动再试。
+   * @param {string} tab 标签键；@returns {void}；可能触发只读网络请求（仅在 state.isOwner 时）。
+   */
+  function onTabShown(tab) {
+    if (!state.isOwner) return;
+    if (tab === "overview") renderOverview();
+    if (tab === "posts" && state.docsStatus === "error") loadPosts();
+    if (tab === "ann" && state.annStatus === "error") loadAnnouncement(false);
+    if (tab === "messages" && (state.messagesStatus === "idle" || state.messagesStatus === "error")) loadMessages(false);
+  }
+  /**
+   * 切换标签的界面状态（不处理未保存确认，那由 switchTab 做）。
+   * @param {string} tab 目标标签（TABS 之一）
+   * @returns {void}；副作用：立即更新 state.activeTab、导航高亮与地址栏，待 #ownerPanels 淡出到最暗再更新面板 hidden、
+   *   淡入新内容，随后 onTabShown() 按需补拉数据。
+   * 对同一个 #ownerPanels 连续 swap 时，公共助手会取消上一次定时器并丢弃较早的 applyPanels，所以快速连点只会显示最后选中的标签；
+   * 缺少 MMTransition 时同步完成，不会留下透明或不可点的界面。
+   */
+  function goTab(tab) {
+    state.activeTab = tab;
+    var panels = $("ownerPanels");
+    function applyPanels() {
+      TABS.forEach(function (t) { var panel = $(panelIdFor(t)); if (panel) panel.hidden = t !== tab; });
+    }
+    if (!panels) { applyPanels(); } else { swapOrRun(panels, applyPanels); }
+    syncNavActive(tab);
+    syncUrlTab(tab);
+    onTabShown(tab);
+  }
+  /**
+   * 用户点击导航/按钮时切标签：处理文章编辑器未保存、公告未保存的二次确认后再 goTab。
+   * @param {string} tab 目标标签；已在当前标签时直接 resolve(true)。
+   * @returns {Promise<boolean>} 真正切换/留在目标标签 resolve(true)；用户在确认框点了取消 resolve(false)。
+   * 副作用：可能弹出确认框；若离开编辑器会先 leaveEditor()（清 dirty 标记）。
+   */
+  function switchTab(tab) {
+    if (tab === state.activeTab) return Promise.resolve(true);
+    var editing = !$("postEditor").hidden;
+    if (editing && state.dirty) {
+      return askConfirm("文章还有未保存的修改，切换页面会丢掉它们。确定切换吗？", "丢弃修改").then(function (ok) {
+        if (!ok) return false;
+        state.dirty = false; leaveEditor(); goTab(tab); return true;
+      });
+    }
+    if (state.activeTab === "ann" && state.annDirty) {
+      return askConfirm("公告还有未保存的修改，离开公告页会丢掉它们。确定离开吗？", "丢弃修改").then(function (ok) {
+        if (!ok) return false;
+        state.annDirty = false;
+        if (editing) leaveEditor();
+        goTab(tab); return true;
+      });
+    }
+    if (editing) leaveEditor();
+    goTab(tab);
+    return Promise.resolve(true);
+  }
+  /**
+   * 总览/导航的「写新文章」入口：先切到文章标签（处理未保存确认），成功后再打开空白编辑器。
+   * @returns {void}；副作用：可能弹确认框、切标签并 openNew()。
+   */
+  function startNewPost() {
+    switchTab("posts").then(function (ok) { if (ok) openNew(); });
+  }
+
+  // ---------- 登录 / 身份状态 ----------
   /**
    * 根据 Firebase 登录用户切换页面身份视图（auth.onAuthStateChanged 的回调）。
    * @param {object|null} user Firebase User 或 null（退出）
    * @returns {void}；只负责显示/隐藏与加载数据，不返回值。
    * 站长判定：uid 必须严格等于 OWNER_UID，且 emailVerified === true（邮箱验证过）；二者缺一只显示只读提示。
-   * 副作用：写各处身份文案、setView 切区块；站长进入时重置到文章标签并加载文章与公告；若编辑器开着会先离开编辑器。
+   * 副作用：写身份文案、清空或重载数据；每次身份变化 state.epoch 自增，使在途响应失效；
+   *   站长进入时按地址栏决定初始标签（默认总览），并行读取文章、公告、留言与蜜罐统计。
    */
   function enterIdentity(user) {
     if (!booted) return;
     var prevUser = state.user;
     state.user = user || null;
-    // 身份判定：UID 匹配只是第一步，还必须邮箱已验证；state.isOwner 是所有编辑/删除操作的前置条件。
+    // 身份判定：UID 匹配只是第一步，还必须邮箱已验证；state.isOwner 是所有编辑/删除/后台请求的前置条件。
     var uidOk = !!(user && user.uid === OWNER_UID);
     // 统一走 site-config.js 的 MMOwner.isOwner（UID 相等 + emailVerified === true）；无该助手时保持同款严格兜底。
     state.isOwner = !!(window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(user) : (uidOk && user && user.emailVerified === true));
     // 同一站长可能会因为 token 刷新/重新校验触发多次 onAuthStateChanged；
-    // 如果还是同一个站长，保持当前页面不动，避免正在编辑的文章被意外收起或丢改动。
-    if (user && prevUser && prevUser.uid === user.uid && state.isOwner) return;
-    // 情况一：未登录（主动退出或会话过期）。清掉 isOwner 与 dirty，恢复三个登录按钮可点，清空登录提示，只显示登录卡。
+    // 只有“上一次也是站长、这次仍是同一站长”时才保持当前页面不动，避免正在编辑的文章被收起或丢改动。
+    // （2026-12-27 修正：上一次不是站长时不能早退，否则同一账号邮箱刚验证通过后不会进入工作台。）
+    if (user && prevUser && prevUser.uid === user.uid && state.wasOwner && state.isOwner) return;
+    state.wasOwner = state.isOwner;
+    // 身份已变化：作废所有在途请求（旧响应回来时会因 epoch 不一致被丢弃）。
+    state.epoch++;
+    // 情况一：未登录（主动退出或会话过期）。清掉 isOwner 与已加载内容，恢复三个登录按钮可点，清空登录提示，只显示登录卡。
     if (!user) {
       state.isOwner = false; state.dirty = false;
-      ["ownerGoogle", "ownerGithub", "ownerEmailBtn"].forEach(function (id) { $(id).disabled = false; });
+      clearSensitiveData();
+      ["ownerGoogle", "ownerGithub", "ownerEmailBtn"].forEach(function (id) { var b = $(id); if (b) b.disabled = false; });
       msg($("loginMsg"), "");
       setView("ownerLogin"); return;
     }
-    // 情况二：已登录但不是「UID 匹配且邮箱已验证」的站长。只显示友好的中文提示卡（无任何后台表单/数据/入口），可回首页或退出换号。
+    // 情况二：已登录但不是「UID 匹配且邮箱已验证」的站长。清空后台数据，只显示友好的中文提示卡（无任何后台表单/数据/入口）。
     if (!state.isOwner) {
+      clearSensitiveData();
       var who = $("readonlyWho");
       if (who) who.textContent = uidOk && !user.emailVerified
         ? "你登录的是站长账号，但邮箱还没有验证完成；验证邮箱后才能进入后台。"
         : "当前登录：" + (user.email || user.displayName || "已登录账号") + "。这里是站长自留地，只有站长本人可以进入。";
       setView("ownerReadonly"); return;
     }
-    // 情况三：确认站长。写身份条文案 → 显示工作台 → 若编辑器开着先 leaveEditor → 默认打开「文章」标签 → 拉取文章（loadPosts）与公告（loadAnnouncement(false) 不显示重置提示）。
+    // 情况三：确认站长。重置旧内容 → 写身份条 → 显示工作台 → 按地址栏决定初始标签（默认总览）→ 并行加载四块数据。
+    clearSensitiveData();
     $("workWho").textContent = "站长：" + (user.displayName || user.email || "已登录");
     $("workWhoSub").textContent = "邮箱已验证 · 只在这里编辑，其他页面保持只读";
     setView("ownerWork");
-    if (!$("postEditor").hidden) leaveEditor();
-    state.activeTab = "posts";
-    switchTab("posts");
+    var startTab = tabFromLocation();
+    showPanelImmediate(startTab);
+    syncNavActive(startTab);
+    // 四块数据并行读取，各自维护 loading/ok/error 状态并重绘总览与对应面板；全部是真实请求，不写假数据。
     loadPosts();
     loadAnnouncement(false);
+    loadMessages(false);
+    loadHoneypot();
   }
 
   /**
@@ -400,15 +723,20 @@
 
   // ---------- 文章列表 ----------
   /**
-   * 读取 Firestore 集合 blog_posts 下的全部文章（含草稿），排好序后存进 state.docs 并渲染列表。
-   * @returns {Promise<Array|undefined>} 成功 resolve 归一化并按修改时间新→旧排序的文章数组（每项带 __id 与 __sort）；失败 resolve undefined。
-   * 副作用：更新 #postCount、渲染 #postsList；成功后调用 openFromQuery() 处理 ?post=<slug> 自动打开；失败把中文提示写进 #editorMsg 与 #postsEmpty。
+   * 读取 Firestore 集合 blog_posts 下的全部文章（含草稿），排好序后存进 state.docs 并渲染列表与总览。
+   * @returns {Promise<Array>} 成功 resolve 归一化并按修改时间新→旧排序的文章数组（每项带 __id 与 __sort）；失败或过期 resolve []。
+   * 副作用：更新 state.docsStatus/docsError 与 #postCount、渲染 #postsList 与总览文章卡片；成功后调用 openFromQuery() 处理 ?post=<slug> 自动打开；
+   *   失败把中文提示写进 #editorMsg 与 #postsEmpty。请求序号 docsSeq 与身份代数 epoch 保证只接受最新一次、当前身份的响应。
    * 为什么不加 where：站长要能看到并管理草稿；能读全部的前提是站长邮箱已验证，由 Firestore 规则保证。
    */
   function loadPosts() {
-    // 加载中：先提示正在加载，避免用户误以为列表为空。
+    if (!state.isOwner || !db) return Promise.resolve([]);
+    var epoch = state.epoch, seq = ++state.docsSeq;
+    state.docsStatus = "loading"; state.docsError = "";
     $("postCount").textContent = "正在加载文章…";
+    renderOverview();
     return db.collection("blog_posts").get().then(function (snap) {
+      if (epoch !== state.epoch || seq !== state.docsSeq) return [];
       var arr = [];
       // 每篇文档转成普通对象；额外挂 __id（文档 id，即 slug）和 __sort（排序时间戳），不改数据库中的字段。
       snap.forEach(function (doc) {
@@ -419,16 +747,21 @@
       });
       // 站长列表固定按「更新时间新→旧」排（b - a 降序）；与公开博客的排序规则无关。
       arr.sort(function (a, b) { return b.__sort - a.__sort; });
-      state.docs = arr;
+      state.docs = arr; state.docsStatus = "ok";
       renderPosts();
+      renderOverview();
       openFromQuery();
       return arr;
     }).catch(function (err) {
-      // 读取失败：清空计数，把翻译后的中文错误显示在编辑器提示区与空列表位置（postsEmpty 取消隐藏并说明失败原因）。
+      if (epoch !== state.epoch || seq !== state.docsSeq) return [];
+      // 读取失败：清空计数，把翻译后的中文错误显示在编辑器提示区、空列表位置与总览卡片。
+      state.docsStatus = "error"; state.docsError = "文章列表读取失败：" + friendlyError(err);
       $("postCount").textContent = "";
       msg($("editorMsg"), friendlyError(err), "owner-msg--error");
       $("postsEmpty").hidden = false;
       $("postsEmpty").textContent = "文章加载失败：" + friendlyError(err);
+      renderOverview();
+      return [];
     });
   }
 
@@ -443,7 +776,7 @@
     // 老浏览器可能没有 URLSearchParams：解析失败就当作没有快捷参数，不影响正常使用。
     var q;
     try { q = new URLSearchParams(location.search); } catch (e) { return; }
-    // 只有带 ?post=<slug> 才自动打开；普通进入 /owner/ 只显示列表。
+    // 只有带 ?post=<slug> 才自动打开；普通进入 /owner/ 只显示总览/列表。
     var slug = q.get("post"); if (!slug) return;
     if (state.openedFromQuery === slug) return;
     var p = state.docs.filter(function (x) { return x.__id === slug; })[0];
@@ -560,7 +893,7 @@
   /**
    * 刷新实时预览与计数：把正文 Markdown 用 renderMarkdown() 转成安全 HTML 写入 #postPreview，空则显示 #previewEmpty；
    * 同时更新摘要字数 #summaryCount 与阅读时长 #wordCount。
-   * @returns {void}；副作用：改 #postPreview.innerHTML 与隐藏态、两个计数文案；不写数据库。每次表单输入与打开编辑器时调用，用最新输入即时反馈。
+   * @returns {void}；副作用：改 #postPreview.innerHTML 与隐藏态、两个计数文案；不写数据库。打开编辑器、切换预览或工具栏插入后同步调用。
    */
   function renderPreview() {
     var html = renderMarkdown($("pContent").value);
@@ -569,6 +902,18 @@
     $("previewEmpty").hidden = !!html;
     $("summaryCount").textContent = $("pSummary").value.length + "/300";
     $("wordCount").textContent = window.BlogTime ? window.BlogTime.readingLabel($("pContent").value) : "阅读时长计算中";
+  }
+  // 2026-12-27：输入时不再每个按键都同步重排整篇 Markdown，而是用 requestAnimationFrame 合并到下一帧（schedulePreview）。
+  // 长文连续输入/粘贴时只渲染最后一帧的内容，避免卡顿；打开编辑器和切换「预览」仍用同步 renderPreview（立即看到结果）。
+  var previewRaf = 0;
+  /**
+   * 安排下一帧刷新预览（同一帧内多次调用只渲染一次）。
+   * @returns {void}；副作用：通过 requestAnimationFrame（或 16ms setTimeout 兜底）稍后调用 renderPreview()。
+   */
+  function schedulePreview() {
+    if (previewRaf) return;
+    var raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+    previewRaf = raf(function () { previewRaf = 0; renderPreview(); });
   }
   /**
    * 根据「是否新建 / 是否已发布」刷新编辑器里按钮与字段的状态（幂等，不依赖 DOM 初始值）。
@@ -587,10 +932,10 @@
     var ub = $("unpublishBtn"); if (ub) ub.hidden = !isPublished;
     $("slugHint").textContent = state.isNew ? "小写字母、数字和连字符；保存后不能修改。" : "已发布/已保存的文章不能改 slug（避免产生重复文章）。";
   }
-  // 标记文章表单有未保存修改：置 state.dirty 并更新状态文字；用于离开、切换标签、退出登录与关闭页面前的提醒。副作用：写 #editorState。
+  // 标记文章表单有未保存修改：置 state.dirty 并更新状态徽章；用于离开、切换标签、退出登录与关闭页面前的提醒。副作用：写 #editorBadge/#editorState。
   function markDirty() {
     state.dirty = true;
-    $("editorState").textContent = "有未保存的修改";
+    setEditorStatus("dirty", "有未保存的修改", "离开或刷新前会先问你");
   }
   /**
    * 打开「新建文章」编辑器：清空并重置表单，填好默认值（类型 article、发布时间为当前北京时间、临时 slug），进入编辑视图。
@@ -608,7 +953,7 @@
     $("pTitle").value = ""; $("pSlug").value = ""; $("pType").value = "article"; $("pDate").value = nowInput();
     $("pTags").value = ""; $("pSummary").value = ""; $("pCover").value = ""; $("pContent").value = "";
     $("editorTitle").textContent = "新建文章";
-    $("editorMsg").textContent = ""; $("editorState").textContent = "新文章";
+    $("editorMsg").textContent = ""; setEditorStatus("new", "新文章 · 未保存", "还没保存到草稿或发布");
     state.dirty = false; state.saving = false;
     setLockState(); setEditorMode(false); renderPreview();
     // 2026-12-26：列表 ↔ 编辑器是同一标签内的两个视图。#tabPosts 淡出到最暗时再互换 hidden，然后淡入编辑器。
@@ -635,7 +980,9 @@
     $("pDate").value = dateToInput(p.date) || nowInput(); $("pTags").value = (Array.isArray(p.tags) ? p.tags : []).join(", ");
     $("pSummary").value = p.summary || ""; $("pCover").value = p.cover || ""; $("pContent").value = p.content || "";
     $("editorTitle").textContent = "编辑文章";
-    $("editorMsg").textContent = ""; $("editorState").textContent = p.published ? "已发布" : "草稿";
+    $("editorMsg").textContent = "";
+    if (p.published) setEditorStatus("published", "已发布", "公开可见 · 改完点「保存修改」");
+    else setEditorStatus("draft", "草稿", "仅站长可见 · 发布后博客才显示");
     state.dirty = false; state.saving = false;
     setLockState(); setEditorMode(false); renderPreview();
     // 与新建文章相同：淡出列表、切到已回填的编辑视图后再淡入并聚焦标题；无过渡助手/减弱动效时 swapOrRun 会同步切好，逻辑不分叉。
@@ -655,7 +1002,9 @@
     swapOrRun($("tabPosts"), function () {
       $("postEditor").hidden = true; $("postListView").hidden = false;
       $("editorMsg").textContent = "";
-      $("newPostBtn").focus();
+      var nb = $("newPostBtn");
+      if (nb && nb.offsetParent !== null) nb.focus();
+      else if ($("ovNewPostBtn")) $("ovNewPostBtn").focus();
     });
   }
   /**
@@ -703,15 +1052,17 @@
     ["saveDraftBtn", "publishBtn", "unpublishBtn", "deleteBtn"].forEach(function (id) { var b = $(id); if (b) b.disabled = on; });
   }
   /**
-   * 保存文章（新建或更新）到 Firestore 的 blog_posts/<slug> 文档。
+   * 保存文章（新建或更新）到 Firestore 的 blog_posts/<slug> 文档（字段与旧版完全一致，不改写入契约）。
    * @param {boolean} published true=发布/保持发布，false=保存为草稿或取消发布
    * @param {string} [label] 成功后状态与提示里的动作名（如「发布成功」「已保存修改」「已取消发布（转为草稿）」）；缺省按 published 取文案
-   * @returns {void}；副作用：校验失败在 #editorMsg 显示中文错误；保存中禁用按钮；成功后更新 state、重新加载列表、锁定 slug、刷新预览与按钮；
-   *   失败时恢复按钮并把 friendlyError 翻译的中文写进 #editorMsg。写入用 set() 覆盖整篇文档（幂等），createdAt 保留原值，updatedAt 每次取 serverTimestamp。
+   * @returns {void}；副作用：校验失败在 #editorMsg 显示中文错误；保存中禁用按钮并把状态徽章设为「保存中…」；
+   *   成功后更新 state、重新加载列表、锁定 slug、刷新预览与按钮，徽章显示「已保存/已发布/已保存修改」；失败恢复按钮、徽章显示「保存失败」并写中文提示。
+   *   写入用 set() 覆盖整篇文档（幂等），createdAt 保留原值，updatedAt 每次取 serverTimestamp。
    */
   function savePost(published, label) {
     // saving 标志防重入：即使按钮被绕过（键盘连按）也不会并发写两份；校验不通过只提示，不改状态。
     if (state.saving) return;
+    if (!state.isOwner) { msg($("editorMsg"), "当前账号没有站长权限，无法修改内容。", "owner-msg--error"); return; }
     var err = validatePost();
     if (err) { msg($("editorMsg"), err, "owner-msg--error"); return; }
     var title = $("pTitle").value.trim(), slug = $("pSlug").value.trim();
@@ -725,7 +1076,7 @@
     var currentCreatedAt = state.current && state.current.createdAt ? state.current.createdAt : null;
     data.createdAt = currentCreatedAt || firebase.firestore.FieldValue.serverTimestamp();
     data.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
-    setSaving(true); msg($("editorMsg"), "保存中…");
+    setSaving(true); setEditorStatus("saving", "保存中…", "正在写入 Firestore，请稍等"); msg($("editorMsg"), "保存中…");
     // 新建前先 get() 一次检查文档 id 是否已存在，已存在就抛 already-exists（更早、更明确的中文提示）；已存在文章直接进入 set()，不做额外读取。
     // 注意判断与写入之间不是原子事务，并发靠规则与最后写入生效（前端已用 saving 防重入）。
     var precheck = state.isNew ? db.collection("blog_posts").doc(slug).get().then(function (d) {
@@ -743,13 +1094,19 @@
       state.current = (arr || state.docs).filter(function (x) { return x.__id === slug; })[0] || state.current;
       setLockState(); renderPreview();
       $("editorTitle").textContent = "编辑文章";
-      $("editorState").textContent = label || (published ? "已发布" : "草稿");
-      msg($("editorMsg"), (label ? label + "。" : (published ? "发布成功。" : "草稿已保存。")) + "刷新博客即可看到最新内容。", "owner-msg--ok");
       setSaving(false);
+      // 徽章短文案：发布成功→已发布；保存修改→已保存修改；取消发布→已取消发布；其余→草稿已保存。
+      var shortBadge = published
+        ? ((label === "已保存修改") ? "已保存修改" : "已发布")
+        : ((label && label.indexOf("取消") >= 0) ? "已取消发布" : "草稿已保存");
+      setEditorStatus("saved", shortBadge, published ? "已写入 Firestore · 刷新博客即可看到最新内容" : "草稿已保存 · 仅站长可见");
+      msg($("editorMsg"), (label ? label + "。" : (published ? "发布成功。" : "草稿已保存。")) + "刷新博客即可看到最新内容。", "owner-msg--ok");
+      renderOverview();
     }).catch(function (e) {
       setSaving(false);
       // 任何一步失败（预检、写入、刷新）都恢复按钮；控制台留一行便于排查，界面只显示 friendlyError 的中文提示，不暴露英文堆栈。
       console.warn("[owner] post save failed:", (e && (e.code || e.message)) || "unknown");
+      setEditorStatus("error", "保存失败", "修改还在表单里；看下方原因后重试");
       msg($("editorMsg"), friendlyError(e, "保存文章"), "owner-msg--error");
     });
   }
@@ -763,6 +1120,7 @@
   function askDelete(id, title) {
     askConfirm("确定删除《" + (title || id) + "》吗？删除后不能恢复。", "删除").then(function (ok) {
       if (!ok) return;
+      if (!state.isOwner) return;
       // 用户已确认：直接按文档 id 删除；删除不可恢复，此处不再二次确认。
       db.collection("blog_posts").doc(id).delete().then(function () {
         // 若恰好正在编辑被删除的文章，先离开编辑器回到列表，避免继续编辑已不存在的文档。
@@ -921,6 +1279,13 @@
   function updateAnnTextCount() {
     $("aTextCount").textContent = "已输入 " + $("aText").value.length + " 字";
   }
+  // 标记公告有未保存修改并同步状态徽章/字数/预览（公告文字输入、级别、链接行增删、换新 ID、启用开关、显示范围变化时调用）。
+  function markAnnDirty() {
+    state.annDirty = true;
+    setAnnStatus("dirty", "有未保存的修改");
+    updateAnnTextCount();
+    annPreview();
+  }
   /**
    * 按表单当前值重建公告前台效果预览（纯视觉，不写数据库、不发请求）。
    * @returns {void}；副作用：重写 #annPreview 的子节点与类名、设置 #annPreviewHint 文案。
@@ -983,32 +1348,48 @@
   /**
    * 从 Firestore 读取当前公告并回填表单；文档不存在时退回 site-config.js 的 SITE_ANNOUNCEMENT 默认值。
    * @param {boolean} showMsg 是否在成功后显示「已重置为已保存的内容。」（重置按钮传 true，首次加载传 false）
-   * @returns {Promise<void>}；副作用：写 state.annSaved（记录已保存状态）、回填表单；失败在 #annMsg 显示中文错误。只读，不写数据库。
+   * @returns {Promise<void>}；副作用：写 state.annSaved / annExists / annStatus（总览据此显示「线上已保存」或「内置默认」）、
+   *   回填表单并刷新总览公告卡片；失败在 #annMsg 写中文错误并把徽章设为「读取失败」。只读，不写数据库。
+   *   请求序号 annSeq 与身份代数 epoch 保证较晚返回的旧响应被丢弃。
    */
   function loadAnnouncement(showMsg) {
+    if (!state.isOwner || !db) return Promise.resolve();
+    var epoch = state.epoch, seq = ++state.annSeq;
+    state.annStatus = "loading"; state.annError = "";
+    renderOverview();
     return db.collection("site_announcement").doc("current").get().then(function (doc) {
+      if (epoch !== state.epoch || seq !== state.annSeq) return;
       // 有线上文档就以它为准（含站长刚保存的内容）；不存在（从未发布过公告）才用配置脚本里的默认公告。
       if (doc.exists) {
-        var d = doc.data() || {}; state.annSaved = d; fillAnnouncement(d);
+        var d = doc.data() || {}; state.annSaved = d; state.annExists = true; state.annStatus = "ok"; fillAnnouncement(d);
       } else {
         var fallback = window.SITE_ANNOUNCEMENT || {};
-        state.annSaved = fallback; fillAnnouncement(fallback);
+        state.annSaved = fallback; state.annExists = false; state.annStatus = "ok"; fillAnnouncement(fallback);
       }
+      setAnnStatus("saved", state.annExists ? "已保存" : "内置默认");
+      renderOverview();
       // 重置入口传 showMsg=true 才提示；首次加载不打扰用户。
       if (showMsg) msg($("annMsg"), "已重置为已保存的内容。");
     }).catch(function (e) {
+      if (epoch !== state.epoch || seq !== state.annSeq) return;
+      state.annStatus = "error"; state.annError = "读取公告失败：" + friendlyError(e);
+      setAnnStatus("error", "读取失败");
       msg($("annMsg"), "读取公告失败：" + friendlyError(e), "owner-msg--error");
+      renderOverview();
     });
   }
   /**
-   * 校验并保存公告到 Firestore 的 site_announcement/current（字段：enabled、id、text、pages、links、updatedAt；绝不写 level）。
-   * @returns {void}；副作用：校验失败在 #annMsg 写中文错误（链接出错时聚焦对应网址框）；保存期间禁用 #saveAnnBtn；成功更新 state.annSaved 并清除 annDirty。
+   * 校验并保存公告到 Firestore 的 site_announcement/current（字段：enabled、id、text、pages、links、updatedAt，及旧字段镜像 link/linkText；绝不写 level）。
+   * @returns {void}；副作用：校验失败在 #annMsg 写中文错误（链接出错时聚焦对应网址框）；保存期间禁用 #saveAnnBtn/#resetAnnBtn 并把徽章设为「保存中…」；
+   *   成功更新 state.annSaved、annExists、清除 annDirty、徽章「已保存」并刷新总览公告卡片；失败恢复按钮、徽章「保存失败」并显示中文错误。
    * 规则：ID 不能为空、最长 80（紧急公告的 urgent- 前缀也计入）、不能以空格开头；普通/紧急级别通过 id 前缀体现，数据里不新增字段（现有 Firestore 规则白名单严格）；
    *   每行链接必须过 annLinkOk，空网址行直接忽略；链接行号按所有行（含空行）计数；
    *   保存时同时把第一条镜像到旧字段 link/linkText 兼容旧缓存与旧外壳；没有链接不写旧字段；updatedAt 用服务器时间戳。
-   * 真正的写权限由 firestore.rules 的 isOwner() 判断，失败时显示 friendlyError 的中文提示。
+   *   真正的写权限由 firestore.rules 的 isOwner() 判断，失败时显示 friendlyError 的中文提示。
    */
   function saveAnnouncement() {
+    if (state.annSaving) return;
+    if (!state.isOwner) { msg($("annMsg"), "当前账号没有站长权限，无法修改公告。", "owner-msg--error"); return; }
     var text = $("aText").value.trim();
     // 2026-12-26：级别来自下拉框；最终 ID = 基础 ID +（紧急时）"urgent-" 前缀。先规范化只读输入，让站长看到真正保存的 ID。
     var urgent = $("aLevel").value === "urgent";
@@ -1029,64 +1410,345 @@
     // 组装文档：以 links 数组保存全部链接；同时把第一条镜像到旧字段 link/linkText（只有链接文字非空才写 linkText），兼容旧缓存页面与旧外壳读取。
     var data = { enabled: $("aEnabled").checked, id: id, text: text, pages: $("aPages").value === "home" ? "home" : "all", links: links, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
     if (links.length) { data.link = links[0].url; if (links[0].text) data.linkText = links[0].text; }
-    // 提交中禁用保存按钮防重复点击；成功后恢复按钮、更新 annSaved 并清除未保存标记，失败恢复按钮并显示中文错误。
-    var btn = $("saveAnnBtn"); btn.disabled = true; msg($("annMsg"), "保存中…");
+    // 提交中禁用保存/重置按钮防重复点击并显示「保存中…」；成功后恢复按钮、更新 annSaved 并清除未保存标记，失败恢复按钮并显示中文错误。
+    var btn = $("saveAnnBtn"), resetBtn = $("resetAnnBtn");
+    state.annSaving = true;
+    btn.disabled = true; if (resetBtn) resetBtn.disabled = true;
+    setAnnStatus("saving", "保存中…");
+    msg($("annMsg"), "保存中…");
     db.collection("site_announcement").doc("current").set(data).then(function () {
-      btn.disabled = false; state.annDirty = false; state.annSaved = data;
+      state.annSaving = false;
+      btn.disabled = false; if (resetBtn) resetBtn.disabled = false;
+      state.annDirty = false; state.annSaved = data; state.annExists = true; state.annStatus = "ok";
+      setAnnStatus("saved", "已保存");
+      renderOverview();
       msg($("annMsg"), "公告已保存为" + (urgent ? "紧急公告" : "普通公告") + "。刷新首页/博客页面即可看到新的公告。", "owner-msg--ok");
     }).catch(function (e) {
-      btn.disabled = false;
+      state.annSaving = false;
+      btn.disabled = false; if (resetBtn) resetBtn.disabled = false;
+      setAnnStatus("error", "保存失败");
       console.warn("[owner] announcement save failed:", (e && (e.code || e.message)) || "unknown");
       msg($("annMsg"), friendlyError(e, "保存公告"), "owner-msg--error");
     });
   }
 
-  // ---------- Tabs ----------
+  // ---------- 留言（站长后台接口，内嵌在总览与「留言」标签） ----------
   /**
-   * 切换标签的界面状态（不处理未保存确认，那由 switchTab 做）。
-   * @param {"posts"|"ann"|"tools"} tab 目标标签
-   * @returns {void}；副作用：立即更新三个标签按钮的 aria-selected 与 state.activeTab，待 #ownerPanels 淡出到最暗再更新面板 hidden、淡入新内容。
-   * 通过首字母大写拼出按钮 id（tabBtnPosts/tabBtnAnn/tabBtnTools）与面板 id（tabPosts/tabAnn/tabTools）。
+   * 读取访客留言列表（POST /api/feedback/list，Bearer ID Token；与旧留言箱同一接口、同一字段：messages:[{id,name,ts,ip,text}]）。
+   * @param {boolean} [manual] 是否用户主动点「刷新留言」（成功时在 #msgNotice 显示「留言已刷新。」；自动加载不打扰）
+   * @returns {void}；副作用：置 state.messagesStatus=loading 并立即重绘留言页与总览卡片；成功后写 state.messages/messagesStatus=ok/at 并重绘；
+   *   401/403 → messagesStatus="forbidden" + 中文原因；其它失败 → messagesStatus="error" + apiErrorText；旧响应（epoch/seq 不匹配）一律丢弃。
+   *   只在 state.isOwner 时调用；未登录/普通用户不会触发本函数。
    */
-  function goTab(tab) {
-    // 2026-12-26：先把“最后一次选中的目标”记下来并立刻移动标签栏高亮，面板内容等淡出后再换。
-    // 这样淡出期间快速再点别的标签时，switchTab 的“已在当前标签”判断比较的是最新目标，不会把最后一次点击当成重复点击吞掉。
-    state.activeTab = tab;
-    ["posts", "ann", "tools"].forEach(function (t) {
-      var btn = $("tabBtn" + t.charAt(0).toUpperCase() + t.slice(1));
-      if (btn) btn.setAttribute("aria-selected", t === tab ? "true" : "false");
-    });
-    // 只让三个标签面板所在的 #ownerPanels 淡出/淡入，标签栏保持不动、仍可继续点。
-    // 对同一个容器连续调用 swap 时，公共助手会取消上一次定时器并丢弃较早的 applyPanels，所以快速连点只会显示最后选中的标签；
-    // 缺少 #ownerPanels（旧缓存 HTML）或 MMTransition 时立刻走原逻辑，不影响切换。
-    var panels = $("ownerPanels");
-    function applyPanels() {
-      ["posts", "ann", "tools"].forEach(function (t) {
-        var panel = $("tab" + t.charAt(0).toUpperCase() + t.slice(1));
-        if (panel) panel.hidden = t !== tab;
+  function loadMessages(manual) {
+    if (!state.isOwner || !auth) return;
+    var epoch = state.epoch, seq = ++state.messagesSeq;
+    state.messagesStatus = "loading"; state.messagesError = "";
+    if (manual) setNotice($("msgNotice"), "", "");
+    renderMessages(); renderOverview();
+    apiFetch("/api/feedback/list", "POST", {}).then(function (res) {
+      if (epoch !== state.epoch || seq !== state.messagesSeq) return null;
+      if (res.status === 401 || res.status === 403) {
+        state.messagesStatus = "forbidden"; state.messages = [];
+        state.messagesError = res.status === 401 ? "登录状态已过期，请重新登录站长账号后再试。" : "当前账号没有查看留言的权限（仅站长可用）。";
+        renderMessages(); renderOverview(); return null;
+      }
+      if (!res.ok) throw { code: "http-" + res.status };
+      return res.json().catch(function () { throw { code: "bad-json" }; }).then(function (d) {
+        if (epoch !== state.epoch || seq !== state.messagesSeq) return;
+        if (!state.isOwner) return;
+        state.messages = (d && Array.isArray(d.messages) ? d.messages : []).filter(function (m) { return m && typeof m === "object"; });
+        state.messagesStatus = "ok"; state.messagesError = ""; state.messagesAt = Date.now();
+        renderMessages(); renderOverview();
+        if (manual) setNotice($("msgNotice"), state.messages.length ? "留言已刷新。" : "留言已刷新，目前没有留言。", "ok");
       });
-    }
-    if (!panels) { applyPanels(); return; }
-    swapOrRun(panels, applyPanels);
+    }).catch(function (e) {
+      if (epoch !== state.epoch || seq !== state.messagesSeq) return;
+      state.messagesStatus = "error"; state.messagesError = apiErrorText(e, "读取留言");
+      renderMessages(); renderOverview();
+    });
   }
   /**
-   * 用户点击标签时调用：处理离开编辑器与未保存确认后再 goTab(tab)。
-   * @param {string} tab 目标标签；已在当前标签直接忽略。
-   * @returns {void}；副作用：若编辑器打开且有未保存修改，先 askConfirm；同意后清除 dirty、leaveEditor() 并 goTab；不同意则留在原处。
+   * 渲染「留言」标签：按 state.messagesStatus 显示加载中 / 空 / 失败 / 无权限 / 留言卡片列表。
+   * @returns {void}；副作用：清空并重建 #msgList、切换 #msgEmpty 的文案与 hidden、更新 #msgBadge。
+   * 安全：昵称、时间、IP、正文全部由 createElement + textContent 写入（访客可写内容，绝不当 HTML 解析）。
+   * 手机 390：每条是一张卡片；超过 140 字或超过 3 行的正文默认折叠 4 行，可点「展开全文 / 收起」。
    */
-  function switchTab(tab) {
-    if (tab === state.activeTab) return;
-    // 正在编辑器里且有未保存修改：不能直接切走（表单会被收起、改动会丢），先二次确认。
-    var editing = !$("postEditor").hidden;
-    if (editing && state.dirty) {
-      askConfirm("文章还有未保存的修改，切换标签会丢掉它们。确定切换吗？", "丢弃修改").then(function (ok) {
-        if (!ok) return;
-        state.dirty = false; leaveEditor(); goTab(tab);
-      });
+  function renderMessages() {
+    var list = $("msgList"), empty = $("msgEmpty"), title = $("msgEmptyTitle"), text = $("msgEmptyText");
+    if (!list) return;
+    list.textContent = "";
+    var status = state.messagesStatus;
+    if (status === "loading" || status === "idle") {
+      setMsgBadge("loading", "正在读取…");
+      if (empty) { empty.hidden = false; empty.setAttribute("data-state", "loading"); }
+      if (title) title.textContent = "正在读取留言…";
+      if (text) text.textContent = "稍等一下，正在从站长后台取最新留言。";
       return;
     }
-    if (editing) leaveEditor();
-    goTab(tab);
+    if (status === "error" || status === "forbidden") {
+      setMsgBadge("error", status === "forbidden" ? "没有权限" : "读取失败");
+      if (empty) { empty.hidden = false; empty.setAttribute("data-state", "error"); }
+      if (title) title.textContent = status === "forbidden" ? "现在看不了留言" : "留言加载失败";
+      if (text) text.textContent = (state.messagesError || "留言读取失败。") + " 可以点右上角「刷新留言」再试一次。";
+      return;
+    }
+    // status === "ok"
+    setMsgBadge("ok", state.messages.length ? "共 " + state.messages.length + " 条" : "暂无留言");
+    if (!state.messages.length) {
+      if (empty) { empty.hidden = false; empty.setAttribute("data-state", "empty"); }
+      if (title) title.textContent = "还没有留言";
+      if (text) text.textContent = "访客在「联系我」里发来的留言会出现在这里；有新留言时点「刷新留言」。";
+      return;
+    }
+    if (empty) empty.hidden = true;
+    var frag = document.createDocumentFragment();
+    state.messages.forEach(function (m) {
+      var card = document.createElement("article"); card.className = "owner-msg-card";
+      var head = document.createElement("div"); head.className = "owner-msg-head";
+      var name = document.createElement("strong"); name.className = "owner-msg-name"; name.textContent = m.name || "(匿名)";
+      var time = document.createElement("time"); time.className = "owner-msg-time"; time.textContent = formatMsgTime(m.ts);
+      head.appendChild(name); head.appendChild(time); card.appendChild(head);
+      var ip = document.createElement("p"); ip.className = "owner-msg-ip"; ip.textContent = "IP：" + (m.ip || "未记录"); card.appendChild(ip);
+      var bodyText = String(m.text == null ? "" : m.text);
+      var p = document.createElement("p"); p.className = "owner-msg-text"; p.textContent = bodyText || "（空留言）"; card.appendChild(p);
+      var actions = document.createElement("div"); actions.className = "owner-msg-actions";
+      // 长留言折叠：字符数或换行超过阈值才出现「展开全文」，短留言不增加多余按钮。
+      var isLong = bodyText.length > 140 || (bodyText.match(/\n/g) || []).length > 3;
+      if (isLong) {
+        p.classList.add("is-clamped");
+        var toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "owner-btn owner-msg-toggle";
+        toggle.setAttribute("aria-expanded", "false"); toggle.textContent = "展开全文";
+        toggle.addEventListener("click", function () {
+          var clamped = p.classList.toggle("is-clamped");
+          toggle.setAttribute("aria-expanded", clamped ? "false" : "true");
+          toggle.textContent = clamped ? "展开全文" : "收起";
+        });
+        actions.appendChild(toggle);
+      }
+      var del = document.createElement("button"); del.type = "button"; del.className = "owner-btn owner-btn--danger owner-msg-del"; del.textContent = "删除";
+      del.addEventListener("click", function () { if (del.disabled) return; deleteMessage(m, del); });
+      actions.appendChild(del);
+      card.appendChild(actions);
+      frag.appendChild(card);
+    });
+    list.appendChild(frag);
+  }
+  /**
+   * 删除一条留言：先弹 #ownerDialog 二次确认，确认后带 Bearer ID Token 调 POST /api/feedback/delete（请求体只有 {id}，与旧留言箱完全一致）。
+   * @param {object} m 留言对象（至少含 id、name；来自刚读取的列表）；@param {HTMLButtonElement|null} btn 触发删除的按钮（请求期间禁用防连点）
+   * @returns {void}；副作用：确认框、网络请求、成功后提示「已删除…」并重新拉取列表（不做本地乐观删除，避免与服务器不一致）；
+   *   失败恢复按钮、保留列表并在 #msgNotice 显示中文原因（401/403 提示重新登录或无权限）。真正权限由后台 requireOwner 判定。
+   */
+  function deleteMessage(m, btn) {
+    var name = (m && m.name) ? m.name : "(匿名)";
+    var id = m && m.id;
+    if (!id) { setNotice($("msgNotice"), "这条留言缺少编号，刷新后再试。", "error"); return; }
+    askConfirm("确定删除「" + name + "」的这条留言吗？删除后不能恢复。", "删除").then(function (ok) {
+      if (!ok) return;
+      if (!state.isOwner) return;
+      var epoch = state.epoch;
+      if (btn) { btn.disabled = true; btn.textContent = "删除中…"; }
+      setNotice($("msgNotice"), "正在删除这条留言…", "");
+      apiFetch("/api/feedback/delete", "POST", { id: id }).then(function (res) {
+        if (epoch !== state.epoch) return;
+        if (!res.ok) throw { code: "http-" + res.status };
+        setNotice($("msgNotice"), "已删除「" + name + "」的留言。", "ok");
+        loadMessages(false);
+      }).catch(function (e) {
+        if (epoch !== state.epoch) return;
+        if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "删除"; }
+        setNotice($("msgNotice"), apiErrorText(e, "删除留言"), "error");
+      });
+    });
+  }
+
+  // ---------- 蜜罐总览（/api/honeypot/stats，仅站长） ----------
+  /**
+   * 读取蜜罐统计（GET /api/honeypot/stats，带 Bearer ID Token；与 honeypot.js 同一接口、同一字段 {total,today,recent}）。
+   * @returns {void}；副作用：置 state.hpStatus=loading 并重绘总览蜜罐卡片；成功写入 hpTotal/hpToday/hpRecent（只保留最近 3 条）并重绘；
+   *   401/403 → hpStatus="forbidden" + 中文原因；其它失败 → hpStatus="error" + apiErrorText；过期响应丢弃。只在 state.isOwner 时调用。
+   */
+  function loadHoneypot() {
+    if (!state.isOwner || !auth) return;
+    var epoch = state.epoch, seq = ++state.hpSeq;
+    state.hpStatus = "loading"; state.hpError = "";
+    renderOvHp();
+    apiFetch("/api/honeypot/stats", "GET").then(function (res) {
+      if (epoch !== state.epoch || seq !== state.hpSeq) return null;
+      if (res.status === 401 || res.status === 403) {
+        state.hpStatus = "forbidden";
+        state.hpError = res.status === 401 ? "登录状态已过期，请重新登录站长账号。" : "当前账号没有查看蜜罐统计的权限（仅站长可用）。";
+        renderOvHp(); return null;
+      }
+      if (!res.ok) throw { code: "http-" + res.status };
+      return res.json().catch(function () { throw { code: "bad-json" }; }).then(function (d) {
+        if (epoch !== state.epoch || seq !== state.hpSeq) return;
+        var total = Number(d && d.total), today = Number(d && d.today);
+        state.hpTotal = Number.isFinite(total) && total >= 0 ? Math.floor(total) : 0;
+        state.hpToday = Number.isFinite(today) && today >= 0 ? Math.floor(today) : 0;
+        state.hpRecent = (d && Array.isArray(d.recent)) ? d.recent.slice(0, 3) : [];
+        state.hpStatus = "ok"; state.hpError = "";
+        renderOvHp();
+      });
+    }).catch(function (e) {
+      if (epoch !== state.epoch || seq !== state.hpSeq) return;
+      state.hpStatus = "error"; state.hpError = apiErrorText(e, "读取蜜罐统计");
+      renderOvHp();
+    });
+  }
+
+  // ---------- 总览 ----------
+  /**
+   * 设置总览卡片右上角的小状态文字（正在读取… / 已更新 / 读取失败 / 没有权限）。
+   * @param {string} id 状态元素 id（ovPostsState 等）；@param {string} kind loading/ok/error；@param {string} text 文案
+   * @returns {void}；副作用：改 data-state 与 textContent（样式见 owner.css .owner-ov-state）。
+   */
+  function setOvState(id, kind, text) {
+    var el = $(id);
+    if (!el) return;
+    el.setAttribute("data-state", kind);
+    el.textContent = text;
+  }
+  // 在总览「最近留言」列表里放一条安静的占位说明（空/加载/失败时使用），纯文本写入。
+  function addOvMsgEmpty(text) {
+    var ul = $("ovMsgList"); if (!ul) return;
+    var li = document.createElement("li"); li.className = "owner-ov-empty"; li.textContent = text; ul.appendChild(li);
+  }
+  /**
+   * 渲染总览「文章」卡片：总数、已发布/草稿拆分、最近修改的一篇；按 state.docsStatus 显示 loading/失败/成功。
+   * @returns {void}；副作用：改 #ovPostsState/#ovPostsTotal/#ovPostsSplit/#ovPostsMeta。
+   */
+  function renderOvPosts() {
+    var total = $("ovPostsTotal"), split = $("ovPostsSplit"), meta = $("ovPostsMeta");
+    if (!total) return;
+    if (state.docsStatus === "idle" || state.docsStatus === "loading") {
+      setOvState("ovPostsState", "loading", "正在读取…");
+      total.textContent = "—"; split.textContent = ""; meta.textContent = "正在从 Firestore 读取文章列表（含草稿）…";
+      return;
+    }
+    if (state.docsStatus === "error") {
+      setOvState("ovPostsState", "error", "读取失败");
+      total.textContent = "—"; split.textContent = ""; meta.textContent = state.docsError || "文章列表读取失败。";
+      return;
+    }
+    var published = state.docs.filter(function (p) { return !!p.published; }).length;
+    var drafts = state.docs.length - published;
+    setOvState("ovPostsState", "ok", "已更新");
+    total.textContent = String(state.docs.length);
+    split.textContent = state.docs.length ? "已发布 " + published + " · 草稿 " + drafts : "";
+    if (!state.docs.length) { meta.textContent = "还没有文章。点「写新文章」开始第一篇。"; return; }
+    var latest = state.docs[0];
+    meta.textContent = "最近修改：《" + (latest.title || latest.__id) + "》· " + (latest.published ? "已发布" : "草稿") + (latest.date ? " · " + dateLabel(latest.date) : "");
+  }
+  /**
+   * 渲染总览「当前公告」卡片：级别徽标、启用/范围/链接数、文字摘要；区分「线上已保存」与「内置默认」（Firestore 无文档时）。
+   * @returns {void}；副作用：改 #ovAnnState/#ovAnnLevel/#ovAnnMeta/#ovAnnText。
+   */
+  function renderOvAnn() {
+    var level = $("ovAnnLevel"), meta = $("ovAnnMeta"), text = $("ovAnnText");
+    if (!level) return;
+    if (state.annStatus === "idle" || state.annStatus === "loading") {
+      setOvState("ovAnnState", "loading", "正在读取…");
+      level.textContent = "—"; level.className = "owner-badge"; meta.textContent = ""; text.textContent = "正在读取当前公告…";
+      return;
+    }
+    if (state.annStatus === "error") {
+      setOvState("ovAnnState", "error", "读取失败");
+      level.textContent = "—"; level.className = "owner-badge"; meta.textContent = ""; text.textContent = state.annError || "公告读取失败。";
+      return;
+    }
+    var a = state.annSaved || {};
+    var urgent = annIsUrgentData(a);
+    var enabled = a.enabled !== false && !!a.text;
+    setOvState("ovAnnState", "ok", state.annExists ? "线上已保存" : "内置默认");
+    level.textContent = urgent ? "紧急" : "公告";
+    level.className = "owner-badge" + (urgent ? " owner-badge--urgent" : "");
+    var links = annNormalizedLinks(a);
+    var updated = (a.updatedAt && fmtTime(a.updatedAt)) ? " · 更新于 " + fmtTime(a.updatedAt) : "";
+    meta.textContent = (enabled ? "已启用" : "未启用") + " · " + (a.pages === "home" ? "仅首页" : "全站") + " · 链接 " + links.length + " 条" + updated;
+    if (a.text) {
+      text.textContent = a.text.length > 120 ? a.text.slice(0, 120) + "…" : a.text;
+    } else {
+      text.textContent = state.annExists ? "公告文字为空（前台不显示公告条）。" : "线上还没有公告文档，前台使用 site-config.js 的内置默认公告。点「编辑公告」可修改并保存。";
+    }
+  }
+  /**
+   * 渲染总览「最近留言」卡片：总数、最近 3 条（昵称/时间/两行摘要）；按 messagesStatus 显示读取中/空/失败/无权限。
+   * @returns {void}；副作用：改 #ovMessagesState/#ovMsgCount 并重建 #ovMsgList（全部 textContent 写入）。
+   */
+  function renderOvMessages() {
+    var count = $("ovMsgCount"), ul = $("ovMsgList");
+    if (!ul) return;
+    ul.textContent = "";
+    if (state.messagesStatus === "idle" || state.messagesStatus === "loading") {
+      setOvState("ovMessagesState", "loading", "正在读取…");
+      if (count) count.textContent = "正在从站长后台读取最新留言…";
+      addOvMsgEmpty("读取中…"); return;
+    }
+    if (state.messagesStatus === "error" || state.messagesStatus === "forbidden") {
+      setOvState("ovMessagesState", "error", state.messagesStatus === "forbidden" ? "没有权限" : "读取失败");
+      if (count) count.textContent = state.messagesError || "留言读取失败。";
+      addOvMsgEmpty("留言暂时没有加载出来，点「查看全部留言」里可重试。"); return;
+    }
+    setOvState("ovMessagesState", "ok", "已更新");
+    if (!state.messages.length) {
+      if (count) count.textContent = "共 0 条留言";
+      addOvMsgEmpty("还没有留言。"); return;
+    }
+    if (count) count.textContent = "共 " + state.messages.length + " 条留言 · 最近 " + Math.min(3, state.messages.length) + " 条";
+    state.messages.slice(0, 3).forEach(function (m) {
+      var li = document.createElement("li");
+      var head = document.createElement("div"); head.className = "owner-ov-msg-head";
+      var b = document.createElement("strong"); b.textContent = m.name || "(匿名)";
+      var t = document.createElement("time"); t.textContent = formatMsgTime(m.ts);
+      head.appendChild(b); head.appendChild(t);
+      var p = document.createElement("p"); p.textContent = m.text || "（空留言）";
+      li.appendChild(head); li.appendChild(p); ul.appendChild(li);
+    });
+  }
+  /**
+   * 渲染总览「蜜罐捕获」卡片：累计/今日数字与最近一条记录摘要；按 hpStatus 显示读取中/失败/无权限。
+   * @returns {void}；副作用：改 #ovHpState/#ovHpTotal/#ovHpToday/#ovHpRecent。
+   */
+  function renderOvHp() {
+    var total = $("ovHpTotal"), today = $("ovHpToday"), recent = $("ovHpRecent");
+    if (!total) return;
+    if (state.hpStatus === "idle" || state.hpStatus === "loading") {
+      setOvState("ovHpState", "loading", "正在读取…");
+      total.textContent = "—"; today.textContent = "—"; recent.textContent = "正在从站长后台读取蜜罐统计…";
+      return;
+    }
+    if (state.hpStatus === "error" || state.hpStatus === "forbidden") {
+      setOvState("ovHpState", "error", state.hpStatus === "forbidden" ? "没有权限" : "读取失败");
+      total.textContent = "—"; today.textContent = "—"; recent.textContent = state.hpError || "蜜罐统计读取失败。";
+      return;
+    }
+    setOvState("ovHpState", "ok", "已更新");
+    total.textContent = String(state.hpTotal); today.textContent = String(state.hpToday);
+    if (!state.hpRecent.length) { recent.textContent = state.hpTotal ? "目前没有可显示的最近记录（累计 " + state.hpTotal + " 条）。" : "目前还没有捕获记录。"; return; }
+    var r = state.hpRecent[0] || {};
+    var typ = r.type === "login_attempt" ? "试了登录" : "打开了假后台";
+    var src = (typeof r.source === "string" && r.source) ? r.source : "未知来源";
+    recent.textContent = "最近一次：" + typ + " · " + formatMsgTime(r.time) + " · " + src;
+  }
+  /**
+   * 按当前 state 重绘总览四张卡片（不发起请求）。
+   * @returns {void}；副作用：依次调用四个 renderOv* 与 addOvMsgEmpty 等 DOM 写入。
+   */
+  function renderOverview() {
+    renderOvPosts(); renderOvAnn(); renderOvMessages(); renderOvHp();
+  }
+  /**
+   * 点「刷新总览」：重新读取文章、公告、留言、蜜罐四块数据（各卡片立刻进入「正在读取…」状态并各自处理成功/失败）。
+   * @returns {void}；仅在 state.isOwner 时触发请求。
+   */
+  function refreshOverview() {
+    if (!state.isOwner) return;
+    loadPosts();
+    loadAnnouncement(false);
+    loadMessages(false);
+    loadHoneypot();
   }
 
   // ---------- 二次确认弹窗 ----------
@@ -1120,7 +1782,7 @@
   // ---------- 绑定事件 ----------
   /**
    * 集中绑定页面上的所有事件监听（只绑一次，boot 时调用）。
-   * @returns {void}；副作用：为登录、标签、文章编辑器、公告表单、确认对话框与 beforeunload 注册处理器。
+   * @returns {void}；副作用：为登录、统一导航拦截、总览快捷按钮、文章编辑器、公告表单、留言按钮、确认对话框与 beforeunload 注册处理器。
    * 所有按钮都是 type=button 或由脚本 preventDefault，提交与保存全部走 owner.js，不刷新页面。
    */
   function bindEvents() {
@@ -1143,16 +1805,41 @@
     });
     // 只读提示卡的退出按钮：直接退出，onAuthStateChanged 收到 null 后回到登录卡。
     $("readonlyLogout").addEventListener("click", function () { auth.signOut(); });
-    // 工作台退出：文章有未保存修改时先 askConfirm，确认后才清 dirty 并 signOut；没有修改就直接退出。
+    // 工作台退出：文章或公告有未保存修改时先 askConfirm，确认后才清 dirty/annDirty 并 signOut；没有修改就直接退出。
     $("workLogout").addEventListener("click", function () {
-      if (state.dirty) askConfirm("文章还有未保存的修改，退出登录会丢掉它们。确定退出吗？", "退出登录").then(function (ok) { if (ok) { state.dirty = false; auth.signOut(); } });
-      else auth.signOut();
+      if (state.dirty || state.annDirty) {
+        askConfirm("还有没保存的修改，退出登录会丢掉它们。确定退出吗？", "退出登录").then(function (ok) {
+          if (ok) { state.dirty = false; state.annDirty = false; auth.signOut(); }
+        });
+      } else auth.signOut();
     });
-    // 三个标签按钮：从 id 去掉 tabBtn 再转小写得到 posts/ann/tools，点击走 switchTab（内部处理未保存确认）。
-    ["tabBtnPosts", "tabBtnAnn", "tabBtnTools"].forEach(function (id) {
-      var tab = id.replace("tabBtn", "").toLowerCase();
-      $(id).addEventListener("click", function () { switchTab(tab); });
+
+    // 统一后台导航：由 owner-nav.js 渲染 <a class="adm-nav-item" data-nav="…">；这里拦截 /owner/ 内的五个标签链接，
+    // 不刷新页面直接切换（有未保存修改会先走 switchTab 的二次确认）；「排行榜」「蜜罐」是独立页面，照常整页跳转。
+    document.addEventListener("click", function (e) {
+      var a = e.target && e.target.closest ? e.target.closest("a.adm-nav-item[data-nav]") : null;
+      if (!a) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var key = a.getAttribute("data-nav");
+      if (TABS.indexOf(key) < 0) return;
+      if (a.pathname !== "/owner/" && a.pathname !== "/owner/index.html") return;
+      e.preventDefault();
+      switchTab(key);
     });
+
+    // 总览快捷按钮：写新文章（先切标签处理未保存确认，再打开空白编辑器）、改公告、看留言、刷新总览。
+    var ovNew = $("ovNewPostBtn"); if (ovNew) ovNew.addEventListener("click", startNewPost);
+    var ovNew2 = $("ovNewPostBtn2"); if (ovNew2) ovNew2.addEventListener("click", startNewPost);
+    var ovGoPosts = $("ovGoPosts"); if (ovGoPosts) ovGoPosts.addEventListener("click", function () { switchTab("posts"); });
+    var ovGoAnn = $("ovGoAnn"); if (ovGoAnn) ovGoAnn.addEventListener("click", function () { switchTab("ann"); });
+    var ovEditAnn = $("ovEditAnnBtn"); if (ovEditAnn) ovEditAnn.addEventListener("click", function () { switchTab("ann"); });
+    var ovGoMessages = $("ovGoMessages"); if (ovGoMessages) ovGoMessages.addEventListener("click", function () { switchTab("messages"); });
+    var ovMessagesBtn = $("ovMessagesBtn"); if (ovMessagesBtn) ovMessagesBtn.addEventListener("click", function () { switchTab("messages"); });
+    var ovRefreshBtn = $("ovRefreshBtn"); if (ovRefreshBtn) ovRefreshBtn.addEventListener("click", refreshOverview);
+
+    // 留言页「刷新留言」：主动重读列表（成功/失败都会更新徽章、提示条与总览卡片）。
+    var msgRefreshBtn = $("msgRefreshBtn"); if (msgRefreshBtn) msgRefreshBtn.addEventListener("click", function () { loadMessages(true); });
+
     // 「新建文章」直接打开空白编辑器。
     $("newPostBtn").addEventListener("click", openNew);
     // 「返回文章列表」经过 askBack：有改动先确认。
@@ -1168,17 +1855,22 @@
       if (!state.editingSlug) return;
       askConfirm("确定删除《" + ($("pTitle").value || state.editingSlug) + "》吗？删除后不能恢复。", "删除").then(function (ok) {
         if (!ok) return;
+        if (!state.isOwner) return;
         db.collection("blog_posts").doc(state.editingSlug).delete().then(function () {
           leaveEditor(); loadPosts(); $("postCount").textContent = "已删除，列表已刷新。";
         }).catch(function (e) { msg($("editorMsg"), friendlyError(e), "owner-msg--error"); });
       });
     });
-    // 文章表单任意输入：标脏 + 刷新预览；若是新建文章、还没手改过 slug、且正在编辑标题，就跟着标题自动生成 slug（slugify 结果为空时用 autoSlug 兜底）。
+    // 文章表单任意输入：标脏（更新状态徽章）+ 下一帧刷新预览；若是新建文章、还没手改过 slug、且正在编辑标题，就跟着标题自动生成 slug（slugify 结果为空时用 autoSlug 兜底）。
     $("postForm").addEventListener("input", function (e) {
-      markDirty(); renderPreview();
+      markDirty(); schedulePreview();
       if (e.target === $("pTitle") && state.isNew && !state.slugTouched) {
         $("pSlug").value = slugify($("pTitle").value) || state.autoSlug;
       }
+    });
+    // 下拉框（类型）在部分浏览器只稳定触发 change：补一次标脏 + 预览，确保状态徽章不会漏更新。
+    $("postForm").addEventListener("change", function (e) {
+      if (e.target && e.target.tagName === "SELECT") { markDirty(); schedulePreview(); }
     });
     // 用户手改 slug 后置 slugTouched=true：之后改标题不再覆盖用户自己定的网址。
     $("pSlug").addEventListener("input", function () { state.slugTouched = true; });
@@ -1193,27 +1885,28 @@
     ["statusFilter", "typeFilter", "postSearch"].forEach(function (id) {
       $(id).addEventListener("input", renderPosts); $(id).addEventListener("change", renderPosts);
     });
-    // 搜索框再单独绑一次 input（原代码保留）：renderPosts 是幂等的，只是多触发一次重渲染。
-    $("postSearch").addEventListener("input", renderPosts);
     // 公告表单提交：阻止刷新，走 saveAnnouncement()（按钮是 type=button，这里是防止在输入框里回车提交绕过按钮禁用）。
     $("annForm").addEventListener("submit", function (e) { e.preventDefault(); saveAnnouncement(); });
-    // 公告任一输入变化：置 annDirty、刷新字数计数与实时预览。
-    $("annForm").addEventListener("input", function () {
-      state.annDirty = true; updateAnnTextCount(); annPreview();
+    // 公告任一输入变化：置 annDirty、更新状态徽章、刷新字数计数与实时预览。
+    $("annForm").addEventListener("input", function () { markAnnDirty(); });
+    // 下拉框/复选框的 change 兜底（aLevel 有单独处理，这里跳过避免重复提示）：确保显示范围、启用开关也能标脏。
+    $("annForm").addEventListener("change", function (e) {
+      if (e.target && e.target.id === "aLevel") return;
+      markAnnDirty();
     });
     // 「公告级别」切换：自动给只读 #aId 加/去 urgent- 前缀（保留原基础 ID），标脏并刷新预览与提示；保存后才生效。
     $("aLevel").addEventListener("change", function () {
       var urgent = this.value === "urgent";
       var normalized = annIdWithLevel(annBaseId($("aId").value), urgent);
       if (normalized) $("aId").value = normalized;
-      state.annDirty = true; annPreview();
+      state.annDirty = true; setAnnStatus("dirty", "有未保存的修改"); annPreview();
       msg($("annMsg"), urgent
         ? "已切换为紧急公告：ID 已加 urgent- 前缀。保存后首次访问会弹出一次；同一访客 7 天内最多被打扰一次。"
         : "已切换为普通公告：ID 已去掉 urgent- 前缀。保存后只显示公告条，不会自动弹窗。", "owner-msg--ok");
     });
     // 「＋ 添加链接」：追加一个新的空链接行并聚焦其网址框，标脏并刷新预览。
     $("addAnnLinkBtn").addEventListener("click", function () {
-      state.annDirty = true; createAnnLinkRow(null, true); annPreview();
+      state.annDirty = true; setAnnStatus("dirty", "有未保存的修改"); createAnnLinkRow(null, true); annPreview();
     });
     // 链接行的删除按钮用事件委托（行是动态生成的）：删掉整行；若删空就补一个空行保持可输入，否则把焦点移到相邻（被删位置或最后一行）的网址框；标脏并刷新预览。
     $("annLinkRows").addEventListener("click", function (e) {
@@ -1231,22 +1924,26 @@
         var urlInput = next.querySelector(".owner-link-url");
         if (urlInput) urlInput.focus();
       }
-      state.annDirty = true; annPreview();
+      state.annDirty = true; setAnnStatus("dirty", "有未保存的修改"); annPreview();
     });
     // 「换新 ID」：生成 ann-<时间36进制>-<4位随机>，按当前级别保留/添加 urgent- 前缀，只改只读输入 #aId 并置 annDirty（保存后才生效）。
     // 2026-12-26：文案明确「主要让公告条重新出现」；紧急弹窗仍受同访客 7 天冷却与已读记忆约束，不会反复弹。
     $("newAnnIdBtn").addEventListener("click", function () {
       var urgent = $("aLevel").value === "urgent";
       $("aId").value = annIdWithLevel("ann-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6), urgent);
-      state.annDirty = true; annPreview();
+      state.annDirty = true; setAnnStatus("dirty", "有未保存的修改"); annPreview();
       msg($("annMsg"), "已生成新 ID；保存后公告条会重新显示。" + (urgent
         ? "紧急弹窗仍受每位访客 7 天冷却与已读记忆限制，不会反复打扰老朋友。"
         : "普通公告只显示公告条，不会自动弹窗。"), "owner-msg--ok");
     });
     // 保存公告按钮与表单 submit 共用 saveAnnouncement（按钮 type=button 不会触发 submit，所以两处都要绑）。
     $("saveAnnBtn").addEventListener("click", saveAnnouncement);
-    // 「重置为已保存的内容」：重新读库并回填（showMsg=true 会提示），未保存修改被丢弃；线上数据不变。
-    $("resetAnnBtn").addEventListener("click", function () { loadAnnouncement(true); });
+    // 「重置为已保存的内容」：有未保存修改先 askConfirm 二次确认，确认后重新读库并回填（showMsg=true 会提示），线上数据不变。
+    $("resetAnnBtn").addEventListener("click", function () {
+      if (state.annDirty) {
+        askConfirm("公告还有未保存的修改，重置会丢掉它们。确定重置为已保存的内容吗？", "重置").then(function (ok) { if (ok) loadAnnouncement(true); });
+      } else loadAnnouncement(true);
+    });
     // 确认对话框：确认按钮 resolve(true)，下一行取消按钮 resolve(false)。
     $("dialogOk").addEventListener("click", function () { closeConfirm(true); });
     $("dialogCancel").addEventListener("click", function () { closeConfirm(false); });

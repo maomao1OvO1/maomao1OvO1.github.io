@@ -19,7 +19,7 @@
 - `photoz/` 中的个人摄影照片：站点页面声明为站长原创摄影集；如个别照片实际由他人拍摄或来自第三方，请权利人联系更正。
 - 站点图标 `icon.png`、头像 `maomao.jpg`、自绘界面图形与未标注第三方来源的其他自制素材。
 - **全站原创界面图标「星屑软陶徽章」**：`assets/icons/` 下 107 枚 96×96 PNG 与 `scripts/generate_icons.py` 均由站长项目用 Python/Pillow 的几何绘制原创生成（2026-12-27 第二阶段上线），未复制 Apple/Twemoji/Noto、图标库、字体或 AI 图片，按本站 MIT 许可覆盖；它们只替换站点自己生成的界面图标，不包含或改写 Dizzylab 官方外链徽章、站标、既有内联 SVG、棋类/游戏规则符号、第三方引擎资源及访客/公告内容。
-- **游戏原创美术「星屑软陶」系列**：`assets/games/snake/` 下 17 张 PNG（棋盘背景亮/暗、四向蛇头、直身、四向转弯、四向尾巴、食物）与 `scripts/generate_snake_assets.py`，以及 `assets/games/fish/` 下 10 张 PNG（玩家鱼、6 种 AI 鱼、亮/暗水下背景、气泡）与 `scripts/generate_fish_assets.py`，均由本站项目用 Python/Pillow 的几何形状原创绘制生成（2026-12-27 上线）；未使用 AI 生图、外网素材、emoji、字体或现成图标库，不含或复制第三方图片，按本站 MIT 许可覆盖。维护与重画说明见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
+- **游戏原创美术「星屑软陶」系列**：`assets/games/snake/` 下 18 张 PNG（棋盘背景亮/暗、四向蛇头、直身、四向转弯、四向尾巴、食物、关节圆盖 joint.png）与 `scripts/generate_snake_assets.py`，以及 `assets/games/fish/` 下 16 张 PNG（玩家鱼、12 种 AI 鱼、亮/暗水下背景、气泡）与 `scripts/generate_fish_assets.py`，另有 `assets/share/` 下 20 张 1200×630 分享卡与 `scripts/generate_share_cards.py`，均由本站项目用 Python/Pillow 的几何形状原创绘制生成（2026-12-27 上线）；未使用 AI 生图、外网素材、emoji、字体或现成图标库，不含或复制第三方图片，按本站 MIT 许可覆盖。维护与重画说明见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
 - 本站自有的赞赏二维码 `games/td/donate/reward_qrcode.png`（站长提供、用于本站赞赏页；不纳入本站 MIT，见下表）。
 
 ## 三、不适用本站 MIT / 第三方内容

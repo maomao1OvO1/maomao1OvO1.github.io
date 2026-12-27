@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=24" defer></script>
+         <script src="/site-shell.js?v=25" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=24" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=25" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -205,6 +205,34 @@
   navMore.appendChild(navMorePanel);
   nav.appendChild(navMore);
 
+  // 2026-12-27：分享入口（顶栏图标 + 抽屉“分享本页”）。share.js 约 64KB，按需加载：第一次点击才注入 share.css/share.js，
+  // 不给首屏增加阻塞；加载完成后打开统一分享面板。极端离线加载失败时退化为把当前链接写进剪贴板（失败也不弹错误）。
+  var shareLoading = false;
+  function openSharePanel() {
+    function fallbackCopy() {
+      try {
+        var u = location.href.split("#")[0];
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).catch(function () {});
+      } catch (e) {}
+    }
+    if (window.MMShare && typeof window.MMShare.open === "function") { window.MMShare.open(); return; }
+    if (!document.querySelector("link[data-mm-share-css]")) {
+      var l = document.createElement("link");
+      l.rel = "stylesheet"; l.href = "/share.css?v=1"; l.setAttribute("data-mm-share-css", "");
+      (document.head || document.documentElement).appendChild(l);
+    }
+    if (shareLoading) return;
+    shareLoading = true;
+    var sc = document.querySelector("script[data-mm-share-js]");
+    function onReady() { shareLoading = false; if (window.MMShare && typeof window.MMShare.open === "function") window.MMShare.open(); else fallbackCopy(); }
+    if (sc) { sc.addEventListener("load", onReady); sc.addEventListener("error", function () { shareLoading = false; fallbackCopy(); }); return; }
+    sc = document.createElement("script");
+    sc.src = "/share.js?v=1"; sc.async = true; sc.setAttribute("data-mm-share-js", "");
+    sc.onload = onReady;
+    sc.onerror = function () { shareLoading = false; fallbackCopy(); };
+    (document.head || document.documentElement).appendChild(sc);
+  }
+
   var actions = el("div", { class: "mm-header-actions" });
 
   // 2026-12-23：把 HTML 里静态的「返回主站」移到顶栏左侧（无 JS 时它仍固定在左上角）
@@ -329,8 +357,15 @@
     // 中间一条淡出收起（原来单条 SVG path 无法分段做变形过渡）。aria-hidden 防止读屏器重复朗读装饰线。
     html: '<span class="mm-menu-bars" aria-hidden="true"><span class="mm-menu-bar"></span><span class="mm-menu-bar"></span><span class="mm-menu-bar"></span></span>'
   });
+  // 2026-12-27：顶栏“分享本页”图标按钮（窄屏由 CSS 隐藏，改用抽屉里的“分享本页”，避免 320/390 顶栏过挤）
+  var shareBtn = el("button", {
+    class: "mm-icon-btn mm-share-btn", type: "button", id: "mmShareBtn", "aria-label": "分享本页", title: "分享本页",
+    html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'
+  });
+  shareBtn.addEventListener("click", openSharePanel);
   // 无论旧按钮原来在页面哪个位置，都收进顶栏（移动节点不影响已绑定的事件监听）
   actions.appendChild(themeBtn);
+  actions.appendChild(shareBtn);
   actions.appendChild(menuBtn);
 
   inner.appendChild(brand);
@@ -375,6 +410,10 @@
       "aria-current": it.id === active ? "page" : null
     }, it.label));
   });
+  // 2026-12-27：移动端抽屉里的“分享本页”（与顶栏图标同一功能；手机在抽屉里随时可用）
+  var drawerShare = el("button", { type: "button", class: "mm-drawer-share", text: "分享本页" });
+  drawerShare.addEventListener("click", function () { closeDrawer(); openSharePanel(); });
+  drawerLinks.appendChild(drawerShare);
   panel.appendChild(drawerLinks);
   panel.appendChild(el("p", { class: "mm-drawer-label", text: "更多" }));
   var extraLinks = el("nav", { class: "mm-drawer-links", "aria-label": "更多入口" });

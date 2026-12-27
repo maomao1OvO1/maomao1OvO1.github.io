@@ -56,7 +56,7 @@ const MIGRATED = new Set(["hello-blog"]);
 //   gate → gate.js（6）
 // 模板里还有几处直接写死、不经过 V 表的版本：site-config.js?v=8、site-icons.css?v=1、site-icons.js?v=1；
 // 以及固定的 /icon.png、/blog/feed.xml。改这些对应文件时要直接改模板字符串里的数字。
-const V = { siteSystem: "23", sitePages: "20", siteShell: "24", blogCss: "5", blogJs: "4", dynamicJs: "5", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
+const V = { siteSystem: "24", sitePages: "20", siteShell: "25", blogCss: "5", blogJs: "4", dynamicJs: "5", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
 /**
@@ -211,19 +211,23 @@ function renderMarkdown(md) {
  * @returns {string} HTML 头部字符串片段；不读写文件，由调用方拼上正文与尾部脚本后写出。
  * 模板里的 HTML 注释会原样出现在每个生成的博客页开头；引用的版本号全部来自上方 V 表，不在这里写死数字。
  */
-const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page") => `<!DOCTYPE html>
+const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page", ogImage = "og-blog.png") => `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=8"></script><!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<!-- 区块：页面标题、描述、canonical 与社交分享卡片（og/twitter）、主题色、站点图标；标题和描述都从本函数参数转义后写出 -->
+<!-- 区块：页面标题、描述、canonical 与社交分享卡片（og/twitter）—— 2026-12-27 补齐 og:site_name/og:image/twitter summary_large_image，
+     og:image 指向 1200×630 的原创分享卡 assets/share/<ogImage>；标题和描述都从本函数参数转义后写出 -->
 <title>${esc(title)}</title><meta name="description" content="${attr(desc)}"><link rel="canonical" href="${esc(canonical)}">
-<meta property="og:title" content="${attr(title)}"><meta property="og:description" content="${attr(desc)}"><meta property="og:type" content="website"><meta property="og:url" content="${esc(canonical)}">
-<meta name="twitter:card" content="summary"><meta name="theme-color" content="#15121C"><link rel="icon" type="image/png" href="/icon.png">
+<meta property="og:type" content="website"><meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="${attr(title)}"><meta property="og:description" content="${attr(desc)}"><meta property="og:url" content="${esc(canonical)}">
+<meta property="og:image" content="${SITE}/assets/share/${attr(ogImage)}?v=1"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${attr(title)} 分享图"><meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${attr(title)}"><meta name="twitter:description" content="${attr(desc)}"><meta name="twitter:image" content="${SITE}/assets/share/${attr(ogImage)}?v=1">
+<meta name="theme-color" content="#15121C"><link rel="icon" type="image/png" href="/icon.png">
 <!-- RSS 订阅自动发现；下面按版本表 V 引入 gate.js 与三个公共样式表 -->
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=${V.gate}"></script>
 <link rel="stylesheet" href="/site-system.css?v=${V.siteSystem}"><link rel="stylesheet" href="/site-pages.css?v=${V.sitePages}"><link rel="stylesheet" href="/blog/blog.css?v=${V.blogCss}">
 <!-- 区块：全站原创图标显示层与助手（星屑软陶徽章）——主题按钮等站点自有图标用本地 PNG；博客正文/评论里的用户表情不扫描 -->
-<link rel="stylesheet" href="/site-icons.css?v=1"><script src="/site-icons.js?v=1"></script>
+<link rel="stylesheet" href="/site-icons.css?v=1"><script defer src="/site-icons.js?v=1"></script>
 <!-- extraHead：文章页可追加 author meta 等；body 上的 mm-page 是通用页面钩子，第二个类由 bodyClass 参数决定（默认 mm-blog-page） -->${extraHead}</head><body class="mm-page ${bodyClass}">
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
@@ -319,7 +323,7 @@ for (const name of fs.readdirSync(OUT)) {
 function migratedPage(slug) {
   const target = "/blog/post.html?slug=" + encodeURIComponent(slug);
   // 第二阶段：极简跳转页也保持全站图标助手/样式引用一致；跳转目标 blog/post.html 再显示主题图标，本页不发业务请求。
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="robots" content="noindex, follow"><meta http-equiv="refresh" content="0;url=${attr(target)}"><link rel="canonical" href="${SITE}${attr(target)}"><title>文章已迁移 · 毛毛的博客</title><link rel="stylesheet" href="/site-icons.css?v=1"><script src="/site-icons.js?v=1"></script></head><body><p><a class="mm-back-home" href="/">← 返回主站</a></p><p>这篇文章已迁移到 <a href="${attr(target)}">新地址</a>，正在跳转…</p><script>/* 已迁移到 Firestore 的旧文章地址兼容跳转页：本页 noindex，只负责跳转；location.replace 不新增历史记录，并保留原地址的 #hash 锚点；真正的文章内容由 blog/post.html 向 Firestore 读取，删除后不会显示旧静态正文。 */location.replace(${JSON.stringify(target)} + location.hash);</script></body></html>`;
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="robots" content="noindex, follow"><meta http-equiv="refresh" content="0;url=${attr(target)}"><link rel="canonical" href="${SITE}${attr(target)}"><title>文章已迁移 · 毛毛的博客</title><link rel="stylesheet" href="/site-icons.css?v=1"><script defer src="/site-icons.js?v=1"></script></head><body><p><a class="mm-back-home" href="/">← 返回主站</a></p><p>这篇文章已迁移到 <a href="${attr(target)}">新地址</a>，正在跳转…</p><script>/* 已迁移到 Firestore 的旧文章地址兼容跳转页：本页 noindex，只负责跳转；location.replace 不新增历史记录，并保留原地址的 #hash 锚点；真正的文章内容由 blog/post.html 向 Firestore 读取，删除后不会显示旧静态正文。 */location.replace(${JSON.stringify(target)} + location.hash);</script></body></html>`;
 }
 // —— 第二步：为每个已迁移的旧 slug 生成重定向页（不会进静态列表、feed、sitemap）——
 // 【2026-12-27 注】MIGRATED 里的每一项都会写出 blog/<slug>/index.html，重复构建只是覆盖；页面内容见下方 migratedPage()。
@@ -357,7 +361,7 @@ for (const p of posts) {
   // 写文件：LEAD(标题、摘要、canonical、额外的 author meta) + 文章正文（其中已拼接尾部脚本 BLOG_END）。
   // 【2026-12-27 注】注意 body 模板末尾已经拼了 BLOG_END（含 shells 的 </body></html>），不要再重复追加；LEAD 只负责 <head> 到 <body> 开头的公共头部。
   // 每篇文章写 blog/<slug>/index.html（UTF-8）；目录名就是 slug，写之前 mkdirSync(recursive) 确保存在。
-  fs.writeFileSync(path.join(dir, "index.html"), LEAD(p.title + " · 博客 · 毛毛的网站", p.summary, SITE + "/blog/" + p.slug + "/", '<meta name="author" content="毛毛">') + body);
+  fs.writeFileSync(path.join(dir, "index.html"), LEAD(p.title + " · 博客 · 毛毛的网站", p.summary, SITE + "/blog/" + p.slug + "/", '<meta name="author" content="毛毛">', "mm-blog-page", "og-blog-post.png") + body);
 }
 // —— 第五步：生成 RSS（blog/feed.xml）并更新根 sitemap.xml 的博客条目 ——
 // feed 的 pubDate 用同一个 BlogTime.parseMs 转成 UTC 字符串。

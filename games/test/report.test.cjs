@@ -3,6 +3,9 @@
    文件：games/test/report.test.cjs —— 成绩上报脚本的纯函数回归测试
    【用途】验证 games/report.js 导出的昵称清洗、分数白名单/范围校验、待传队列条目重建（防额外字段/原型污染），
    不测试真实网络上报或 Firestore；任何失败都不应联网重试。
+   【2026-12-27 扩展】新增登录态判定（resolveSignInState：Firebase 权威优先、游客匿名不算登录、缓存回退）、
+   可重试状态码（isRetryableStatus：429/5xx 可重试，4xx 规则拒绝不自动重试）、docId/buildDoc 契约与提示文案表覆盖。
+   仍然只测纯函数：不启动浏览器、不读写 localStorage、不发任何请求、不需要凭据。
    【运行方式】仓库根目录执行 node --test games/test/report.test.cjs；也可以 node --test
    games/test/arcade-rules.test.cjs games/test/report.test.cjs 一起运行这两个本地测试。games/package.json 未定义
    test 脚本，Node v24 下直接把目录传给 node --test 会被当成模块路径而报错，请显式列出文件。只在本机执行，不访问线上 Firestore、
@@ -55,4 +58,66 @@ test('队列条目重建：丢弃非法项并剥离额外字段（防原型污�
   assert.equal(Object.prototype.polluted, undefined);
   assert.equal(R.normalizeEntry(null), null);
   assert.equal(R.normalizeEntry({game:'2048',score:NaN,name:'a'}), null);
+});
+
+test('登录态判定：Firebase 权威优先，游客匿名/未登录不提交，缓存回退只用于离线/慢网', () => {
+  // 普通已登录用户（非匿名）→ 允许提交；来源 firebase。
+  assert.deepEqual(R.resolveSignInState({ firebaseReady: true, firebaseUser: { uid: 'u1', isAnonymous: false } }), { signedIn: true, source: 'firebase' });
+  // 匿名 Firebase 账号 = 游客：即使 localStorage 里还残留 authUser 缓存也不提交（匿名账号仍算游客）。
+  assert.deepEqual(R.resolveSignInState({ firebaseReady: true, firebaseUser: { uid: 'anon', isAnonymous: true }, authUserRaw: '{"name":"游客"}' }), { signedIn: false, source: 'firebase-anonymous' });
+  // Firebase 已回调但 user 为 null（已退出）→ 以真实权威为准，不信任残留缓存。
+  assert.deepEqual(R.resolveSignInState({ firebaseReady: true, firebaseUser: null, authUserRaw: '{"name":"旧缓存"}' }), { signedIn: false, source: 'firebase-logged-out' });
+  // Firebase 尚未回调（离线/gstatic 慢）：guestMode 优先判游客；否则 authUser 是 JSON 对象判已登录。
+  assert.deepEqual(R.resolveSignInState({ firebaseReady: false, guestMode: true, authUserRaw: '{"name":"游客"}' }), { signedIn: false, source: 'cache-guest' });
+  assert.deepEqual(R.resolveSignInState({ firebaseReady: false, authUserRaw: '{"name":"普通玩家"}' }), { signedIn: true, source: 'cache-authUser' });
+  // 缓存损坏、数组 JSON、什么都没有 → 都按未登录（不提交）。
+  assert.deepEqual(R.resolveSignInState({ firebaseReady: false, authUserRaw: '{bad json' }), { signedIn: false, source: 'cache-none' });
+  assert.deepEqual(R.resolveSignInState({ firebaseReady: false, authUserRaw: '[1,2]' }), { signedIn: false, source: 'cache-none' });
+  assert.deepEqual(R.resolveSignInState({}), { signedIn: false, source: 'cache-none' });
+});
+
+test('可重试状态码：429 与 5xx 可重试，规则拒绝/格式错误等 4xx 不自动重试', () => {
+  // 429 限流、500/502/503/599 服务端暂时故障 → 重试计数（留在本地队列）。
+  assert.equal(R.isRetryableStatus(429), true);
+  assert.equal(R.isRetryableStatus(500), true);
+  assert.equal(R.isRetryableStatus(502), true);
+  assert.equal(R.isRetryableStatus(503), true);
+  assert.equal(R.isRetryableStatus(599), true);
+  // 400/401/403/404/409 与 200、非数字 → 不是“稍后重试可能成功”的类别（4xx 由统一提示给出原因与手动重试）。
+  assert.equal(R.isRetryableStatus(400), false);
+  assert.equal(R.isRetryableStatus(401), false);
+  assert.equal(R.isRetryableStatus(403), false);
+  assert.equal(R.isRetryableStatus(404), false);
+  assert.equal(R.isRetryableStatus(409), false);
+  assert.equal(R.isRetryableStatus(200), false);
+  assert.equal(R.isRetryableStatus(600), false);
+  assert.equal(R.isRetryableStatus(undefined), false);
+});
+
+test('docId/buildDoc 契约：与排行榜/Firestore 规则的 hex 路径和四字段白名单保持一致', () => {
+  // 旧注释示例：snake + 毛毛 的文档 ID 为两段 UTF-8 十六进制以下划线连接。
+  assert.equal(R.docId({ game: 'snake', name: '毛毛' }), '736e616b65_e6af9be6af9b');
+  const item = { game: 'guess', score: 3, name: '甲', ts: 1766800000000 };
+  const doc = R.buildDoc(item);
+  assert.deepEqual(Object.keys(doc.fields).sort(), ['game', 'name', 'score', 'ts']);
+  assert.equal(doc.fields.game.stringValue, 'guess');
+  assert.equal(doc.fields.score.integerValue, '3');
+  assert.equal(doc.fields.ts.integerValue, '1766800000000');
+  // itemKey 用不可见分隔符拼接四个字段：任一项不同都应得到不同的 key（ts/score 变化不会误判为同一条）。
+  assert.notEqual(R.itemKey({ game: 'snake', score: 5, name: 'a', ts: 1 }), R.itemKey({ game: 'snake', score: 5, name: 'a', ts: 2 }));
+  assert.notEqual(R.itemKey({ game: 'snake', score: 5, name: 'a', ts: 1 }), R.itemKey({ game: 'snake', score: 6, name: 'a', ts: 1 }));
+});
+
+test('统一提示文案表覆盖全部八个游戏，且 GAME_LIMITS 键与之一致', () => {
+  const ids = Object.keys(R.GAME_LIMITS).sort();
+  assert.deepEqual(ids, ['2048', 'chess', 'fish', 'go', 'gomoku', 'guess', 'snake', 'typing']);
+  for (const id of ids) {
+    assert.equal(typeof R.GAME_LABELS[id], 'string');
+    assert.ok(R.GAME_LABELS[id].length > 0);
+    assert.equal(typeof R.GAME_UNITS[id], 'string');
+    assert.ok(R.GAME_UNITS[id].length > 0);
+  }
+  assert.equal(R.GAME_LABELS.snake, '贪吃蛇');
+  assert.equal(R.GAME_UNITS.typing, '字/分');
+  assert.equal(R.GAME_UNITS.guess, '次');
 });

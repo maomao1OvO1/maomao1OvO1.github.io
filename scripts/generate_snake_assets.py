@@ -27,6 +27,10 @@
   - tail_up.png / tail_down.png / tail_left.png / tail_right.png   160×160 透明底，尾尖「朝向」对应方向
   - food.png                           160×160 透明底，星屑莓果（食物）
   共 17 张。图片文件名与页面 games/snake.html 里的 CSS 类一一对应，改文件名要同步改页面。
+  【2026-12-27 下午增补】新增第 18 张 joint.png（160×160 透明底）：供贪吃蛇平滑渲染层的「关节圆盖」使用——游戏改为用旋转的
+  直管 body_h 沿路径摆放后，转弯处两段直管在节点拼接；在节点上盖一枚与管道同宽（外径 2×RIM_RADIUS=69 设计单位、内芯 2×TUBE_RADIUS=61）
+  的圆形软陶盖片，遮住接缝并让直角拐角看起来圆润。颜色沿用水平管的竖直截面渐变（上亮薄荷→下深青）+ 左上高光，不加粉珠/星屑（旋转无方向性）。
+  其余 17 张素材的像素与文件名不变；页面只在平滑层里多引用一张 joint.png?v=1，sw.js 预缓存需追加这一条（由维护者收尾）。
 
 【格子的坐标与无缝约定】
   - 每个格子素材用 0–100 的设计坐标绘制：中心 (50,50)，x 向右、y 向下；先在 400×400 画布
@@ -605,6 +609,29 @@ def make_head_right() -> Image.Image:
 
 
 # ---------------------------------------------------------------------------
+# 关节圆盖（2026-12-27 下午新增，第 18 张素材）
+# ---------------------------------------------------------------------------
+def make_joint() -> Image.Image:
+    """圆形软陶关节盖片：外轮廓半径 RIM_RADIUS(34.5)、内芯半径 TUBE_RADIUS(30.5)，与 body_h/body_v 的管截面同宽。
+    先在 400×400 超采样画布上画、再缩到 160×160。中心 (50,50)；深青外圈 + 竖直渐变内芯（上亮下暗，与水平管截面一致）+
+    左上一团柔和高光与一小条亮弧 + 右下很淡的环境暗部；不画粉珠、不画星屑（它在转弯时会随节点旋转/缩放，保持无方向性最稳）。
+    返回 160×160 RGBA 透明底成品；页面 .sn-joint 用它盖住旋转直管在节点处的接缝。"""
+    layer = new_layer()
+    cx = cy = 50.0
+    d = ImageDraw.Draw(layer)
+    # ① 深青外轮廓整圆（与直管外轮廓同色同宽）
+    d.ellipse(box_px((cx - RIM_RADIUS, cy - RIM_RADIUS, cx + RIM_RADIUS, cy + RIM_RADIUS)), fill=alpha(MINT_RIM, 255))
+    # ② 内芯整圆：竖直渐变（上亮薄荷白 → 薄荷 → 深青），色板与 body_h 的截面一致
+    inner_mask = ellipse_mask((cx - TUBE_RADIUS, cy - TUBE_RADIUS, cx + TUBE_RADIUS, cy + TUBE_RADIUS))
+    layer.alpha_composite(gradient_through_mask(MINT_TOP, MINT_BASE, MINT_SHADE, inner_mask, y_top=cy - TUBE_RADIUS, y_bottom=cy + TUBE_RADIUS, mid_pos=0.42))
+    # ③ 软陶高光与暗部（都裁剪在内芯里，模糊后不溢到深青轮廓上）
+    soft_ellipse(layer, (cx - 24.0, cy - 26.0, cx + 2.0, cy - 8.0), (255, 255, 255), 120, 3.2, inner_mask)   # 左上柔光
+    soft_ellipse(layer, (cx - 15.0, cy - 24.0, cx - 5.0, cy - 16.0), (255, 255, 255), 150, 1.4, inner_mask)   # 左上更亮的小弧
+    soft_ellipse(layer, (cx + 2.0, cy + 12.0, cx + 30.0, cy + 32.0), MINT_RIM, 80, 4.0, inner_mask)           # 右下环境暗部
+    return finish_cell(layer)
+
+
+# ---------------------------------------------------------------------------
 # 食物：星屑莓果（透明背景上带柔光、薄荷小叶与金色四角星高光）
 # ---------------------------------------------------------------------------
 def rotated_ellipse_layer(box, fill, turns_ccw: float) -> Image.Image:
@@ -788,6 +815,8 @@ def build_all(out_dir: Path = OUT_DIR) -> list[Path]:
 
     # ⑥ 食物只有一张，不随方向变化
     files.append(save_png(make_food(), "food.png", out_dir))
+    # ⑦ 关节圆盖（2026-12-27 下午新增，第 18 张）：平滑渲染层盖在旋转直管的节点接缝处；不改前面 17 张的生成方式
+    files.append(save_png(make_joint(), "joint.png", out_dir))
     return files
 
 
@@ -802,7 +831,7 @@ def validate_outputs(out_dir: Path) -> None:
     #   局限：只抽样四角而不是全部留白区，也不做像素级对比；画面细节仍需 --preview 拼图肉眼确认。
     cell_names = ["head_up.png", "head_down.png", "head_left.png", "head_right.png", "body_h.png", "body_v.png",
                   "bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png",
-                  "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png"]
+                  "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png", "joint.png"]
     for name in ("board_light.png", "board_dark.png"):
         with Image.open(out_dir / name) as im:
             assert im.mode == "RGBA", f"{name} 必须是 RGBA，实际 {im.mode}"
@@ -841,6 +870,7 @@ def build_preview(out_dir: Path, preview_path: Path) -> None:
     cell_assets = {p.name[:-4]: Image.open(p).convert("RGBA") for p in sorted(out_dir.glob("*.png")) if not p.name.startswith("board_")}
     names = ["head_right", "head_down", "head_left", "head_up", "body_h", "body_v",
              "bend_ur", "bend_rd", "bend_dl", "bend_lu", "tail_right", "tail_down", "tail_left", "tail_up", "food"]
+    names.append("joint")   # 【2026-12-27 下午】第 18 张：关节圆盖；加入后素材条正好两行各 8 张
 
     canvas = Image.new("RGBA", (1320, 990), (244, 241, 249, 255))
     d = ImageDraw.Draw(canvas)
