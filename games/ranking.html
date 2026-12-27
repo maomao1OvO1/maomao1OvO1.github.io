@@ -1,29 +1,31 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!-- 文件：games/ranking.html —— 小游戏排行榜（公开页面，无需登录即可查看）
-     用途：默认展示 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋的全站成绩总览（每个游戏前 3 条），
-     也可在下拉框选单个游戏查看前 20 名。
+<!-- 文件：games/ranking.html —— 小游戏排行榜（2026-12-23 重构版）
+     逻辑保持原样：Firestore REST 只读拉取成绩与呼吸灯名单；
+     数据契约、文档 ID 规则、站长判断、字段名均未改。 -->
+<!-- 文件说明：小游戏排行榜（公开页面，无需登录即可查看）。
+     用途：默认展示 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋的全站成绩总览（每个游戏前 3 条），也可在下拉框选单个游戏查看前 20 名。
      依赖：共享外壳与访问门禁脚本 site-config.js、gate.js、site-shell.js 及公共样式/图标，均走版本号缓存；
-     页面不加载游戏本体，也不加载成绩上报脚本 report.js；在数据脚本前加载本地静态种子 games/leaderboard-seed.js?v=1。
-     数据来源与去向：内联脚本通过 Firestore REST 公开只读接口拉取 special/vips（呼吸灯名单）和 scores
-     （成绩集合，逐页读取，最多 60 页/约 18000 条）；另外把本地静态文件 leaderboard-seed.js 里的展示种子
-     在浏览器内合并进榜单（站长 2026-12-27 授权；**不是真实玩家成绩、不在 Firestore 里、不上传、不覆盖真实成绩**；
-     开关与说明见 docs/leaderboard-seed.md）。只在浏览器内排序、去重、渲染，不向 Firestore 写入、不发送管理凭据。
-     localStorage 只读取 playerName，用于单游戏视图「你的成绩」提示与分页到上限时补拉自己的真实文档；
-     登录/站长入口判断由 site-config.js 的 MMOwner 统一负责（真实 Firebase User + UID 匹配 + emailVerified === true），
-     前端显隐与 localStorage 都不是权限边界。真实权限由云端规则执行，不要放宽规则，也不要往页面塞真实密钥。
-     合并口径：真实数据优先（同一 game + name 同时有云端成绩和种子时只保留真实条目）；种子条目 isSeed:true，
-     不参与 VIP/皇冠高亮，也不参与「你的成绩」；排序沿用原规则（猜数字次数越少越好升序，其余越大越好降序；
-     同分时 ts 新的在前，完全并列时真实条目排在种子前），总览取前 3、单游戏取前 20。
-     2026-12-27 起不再按站长昵称“毛毛”过滤公开成绩（旧 isPublicScore 的 name !== OWNER 条件已移除），
-     舍去条件只保留空名、非有限数、非正数、超出该游戏合理上限；上限与 report.js GAME_LIMITS、firestore.rules
-     goodScore 对齐。站长试玩记录（>0）会如实显示，不删云端数据。分页到 60 页上限时用已取部分并在 #msg 提示
-     “可能不完整”，同时补拉当前 playerName 自己的真实成绩文档（fetchPlayerDocs，只有真实数据）。切回标签页/
-     窗口重新聚焦会节流自动刷新；单游戏视图在 #msg 显示“你的成绩：第 N 名 · 分数”。站长管理入口只由 MMOwner
-     真实身份控制（管理页 games/admin.html 不读取本页种子，只显示真实成绩）。
-     修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限；
-     共享脚本/样式的缓存版本改动时，要同步对应页面引用与 sw.js 的 CACHE_NAME；本文件内联脚本的注释只写普通文字，
-     不能放脚本结束标签，否则浏览器会提前结束脚本。 -->
+     页面不加载游戏本体，也不加载成绩上报脚本 report.js。
+     数据来源与去向：内联脚本通过 Firestore REST 公开只读接口拉取 special/vips（呼吸灯名单）和
+     scores（成绩集合，逐页读取，最多 30 页）；只在浏览器内排序、去重、渲染，不向 Firestore 写入、不发送管理凭据。
+     localStorage 只读 authUser、playerName，用于体验性显示；访问权限：公开读；成绩写入由玩家页经
+     report.js 且受 firestore.rules 约束，删除与名单写入仅站长可做。真实权限由云端规则执行，
+     前端隐藏/显示管理按钮只是体验，不能被当作权限；不要放宽规则，也不要往页面塞真实密钥。
+     修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限
+     与只显示前 20 名的规则；共享脚本/样式的缓存版本改动时，要同步对应页面引用与 sw.js 的 CACHE_NAME。
+     本文件内联脚本的注释只写普通文字，不能放脚本结束标签，否则浏览器会提前结束脚本。 -->
+<!-- 【2026-12-27 注 · 站长成绩消失的根因与修复】
+     旧 isPublicScore() 把 name === "毛毛"（OWNER 默认名）一律过滤，导致站长用自己昵称玩的真实成绩从公开榜消失，
+     与上报是否成功无关；云端记录一直存在。自 2026-12-27 起：不再按站长昵称过滤；空名/非有限数/非正数/
+     超出该游戏合理上限的数据仍丢弃（上限与 report.js GAME_LIMITS、firestore.rules goodScore 对齐）。
+     旧站长试玩记录（如 666 分）和 0 分记录里凡是 >0 的会如实一起显示，不删云端数据、不写假数据。
+     分页上限从 30 页(9000 条)提到 60 页(18000 条)，达到上限时不再整页报错，而是用已取部分 + 提示“可能不完整”，
+     并补拉当前 playerName 自己的成绩文档（避免新成绩落在未翻到的页里看不到）。切回标签页/窗口重新聚焦会
+     节流自动刷新；单游戏视图在 #msg 显示“你的成绩：第 N 名 · 分数”。站长管理入口仍只由 MMOwner 真实身份控制。 -->
+<!-- 【2026-12-27 注】上面两份说明中“localStorage 只读 authUser、playerName”已不完全成立：当前脚本只读取 playerName，
+     仅用于站长本人呼吸灯高亮的体验性补充；authUser 已不再被本页读取或信任。登录与站长入口判断由 site-config.js 的 MMOwner 统一负责
+     （真实 Firebase User + UID 匹配 + emailVerified === true），前端显隐仍不是权限边界。 -->
 <head>
 <!-- 区块：文档头部资源 —— 字符集、站点配置、访问门禁、图标与公共样式。
      数据来自静态资源；?v= 为浏览器缓存破旧版本号，改动共享资源时按项目流程统一递增。 -->
@@ -107,11 +109,6 @@
   </section>
 </main>
 
-<!-- 区块：展示用种子数据（站长 2026-12-27 授权）—— 本地静态文件，不是真实玩家成绩、不写 Firestore；
-     必须在下方排行榜主脚本之前同步加载，内联脚本首次 refresh() 才会读到 window.MMLeaderboardSeed。
-     停用：把 leaderboard-seed.js 的 enabled 改成 false，或删掉本行与 sw.js 的预缓存条目。 -->
-<script src="leaderboard-seed.js?v=1"></script>
-
 <!-- 区块：排行榜内联脚本 —— 本文件唯一的数据逻辑；无内联 style 块，按钮显隐样式在属性里。
      依赖 DOM：#gameSel、#msg、#list、#adminBtn；依赖浏览器 localStorage、TextDecoder、fetch、
      AbortController 与 Firestore REST（FS_BASE 只是项目地址，FS_KEY 是公开 Web API key，不是管理密钥）。
@@ -119,25 +116,24 @@
 <script>
 /* ============================================================================
    内联脚本：games/ranking.html 排行榜渲染
-   【用途】建游戏下拉框（默认「全部游戏 · 总览」），先取呼吸灯名单，再分页取 scores、按游戏归类，
-   合并本地展示种子（window.MMLeaderboardSeed，站长授权、非真实成绩、不写库）并排序；总览每个游戏展示
-   前 3 条，选中单个游戏时展示前 20 名。
-   【加载与调用】页面解析到这里立即执行；前置的 <script src="leaderboard-seed.js?v=1"> 已同步加载；
-   「查看榜单」按钮的 onclick 调用 refresh()。
+   【用途】建游戏下拉框（默认「全部游戏 · 总览」），先取呼吸灯名单，再分页取 scores、按游戏归类并排序；总览每个游戏展示前 3 条，选中单个游戏时展示前 20 名。
+   【加载与调用】页面解析到这里立即执行；「查看榜单」按钮的 onclick 调用 refresh()。
    【依赖】DOM：#gameSel（选择游戏）、#msg（加载/错误/空榜提示）、#list（榜单容器）、
    #adminBtn（站长管理入口）；浏览器全局：fetch、AbortController、TextDecoder、localStorage；
-   Firestore REST 公开配置 FS_BASE/FS_KEY；本地存储键 playerName（仅展示与补拉自己的真实成绩）；
-   可选全局 window.MMLeaderboardSeed（enabled=true 才合并）。
+   Firestore REST 公开配置 FS_BASE/FS_KEY；本地存储键 authUser（登录用户缓存）、playerName（玩家昵称）。
    【主要流程】① 定义游戏与单位 → ② 插入总览选项并填充游戏下拉框 → ③ refresh 先 loadVip 再 loadRank →
-   ④ fetchAllScores 逐页拉全量真实成绩（达到 60 页上限时标记 truncated 并补拉自己的真实文档）→
-   ⑤ 按文档名去重、解码 docId，只保留适合公开上榜的正数有效成绩 → ⑥ 校验并合并展示种子（真实 game+name 优先；
-   种子 isSeed:true，不参与 VIP/「你的成绩」）→ ⑦ 按各游戏 best 规则排序（同分 ts 降序；完全并列时真实在前）→
-   总览渲染全部游戏卡片（有成绩的排前、空榜给邀请语），单游戏渲染前 20，昵称一律转义。
-   【权限与边界】读接口对所有访客公开；这里不做写操作，不删除云端疑似试玩记录，只在公开展示层过滤；
-   种子只在浏览器内合并，绝不写入 Firestore，也不参与 admin.html 的管理列表。
+   → ④ fetchAllScores 逐页拉全量成绩（达到 60 页上限时标记 truncated 并补拉自己的文档）→ ⑤ 按文档名去重、解码 docId，只保留适合公开上榜的正数有效成绩 →
+   → ⑥ 按各游戏 best 规则排序：总览渲染全部游戏卡片（有成绩的排前、空榜给邀请语），单游戏渲染前 20，昵称一律转义。
+   【权限与边界】读接口对所有访客公开；这里不做写操作，也不删除云端疑似试玩记录，只在公开展示层过滤。管理按钮是否显示由 MMOwner 判断，
+   是交互体验而非授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。
    【修改注意】保留字段名、hex 文档 ID 编码、分页上限、每页超时和展示前 20 名的约定；
    不要往昵称 innerHTML 拼接处移除 escHtml 转义，不要把公开 Web API key 误当秘密。
+   这里位于 HTML 内，改共享脚本缓存时按项目流程处理；不要改 ?v= 数值除非确实改了对应资源。
    ========================================================================== */
+// 【2026-12-27 注】脚本头提到的本地存储键 authUser 现已不再读取；本页只读取 playerName，且仅用于站长本人呼吸灯高亮的体验性补充，
+// 不参与登录/权限判断（管理入口显隐统一由 MMOwner.onChange 控制）。
+// 【2026-12-27 注】现在 playerName 还用于单游戏视图的“你的成绩：第 N 名”提示与分页到上限时补拉自己的文档（只读、仅匹配同名公开成绩），
+// 同样不参与登录/权限判断；authUser 仍不读取。
 // Firestore 直连配置(与 report.js 相同)
 // FS_BASE：Firestore REST 的项目文档集合根地址；FS_KEY：Firebase Web 端公开 API key，
 // 用于标识项目（不是站长或管理密钥，规则仍按访问者身份与校验决定能否写入）。
@@ -223,54 +219,6 @@ function isValidRankScore(game, name, score) {
     if (!isPublicScore(name, score)) return false;
     const max = SCORE_LIMITS[game];
     return typeof max === "number" && score <= max;
-}
-
-// ===== 展示用种子（站长 2026-12-27 授权；详见 docs/leaderboard-seed.md）=====
-// 种子来自前置加载的本地静态文件 games/leaderboard-seed.js（window.MMLeaderboardSeed）。它不是真实玩家成绩，
-// 不在 Firestore 里，只在本页做展示合并：不写库、不上传、不参与 VIP/皇冠高亮、不参与「你的成绩」。
-const SEED_TS_MAX = 9999999999999; // 与 firestore.rules goodScore 的 ts 上界一致
-
-/**
- * 校验一条种子是否可展示：游戏键合法、昵称 1–24 字符且无首尾空格/控制字符、分数为 >0 整数且不超上限、
- * ts 为 0<ts<9999999999999 的整数（同分排序用）。
- * @param {*} entry 种子条目 { game, name, score, ts }；@returns {boolean} 合法为 true。
- * 纯函数，不修改 entry；不合法就静默丢弃，不抛错，避免手改坏的数据文件把整页带崩。
- */
-function isValidSeedEntry(entry) {
-    if (!entry || typeof entry !== "object") return false;
-    if (!Object.prototype.hasOwnProperty.call(GAMES, entry.game)) return false;
-    if (typeof entry.name !== "string") return false;
-    const name = entry.name;
-    if (name !== name.trim() || name.length < 1 || name.length > 24) return false;
-    if (/[\u0000-\u001f\u007f]/.test(name)) return false;
-    if (!Number.isInteger(entry.score) || !isValidRankScore(entry.game, name, entry.score)) return false;
-    if (!Number.isInteger(entry.ts) || entry.ts <= 0 || entry.ts >= SEED_TS_MAX) return false;
-    return true;
-}
-
-/**
- * 把 window.MMLeaderboardSeed 的合法条目并入 entriesByGame（原地 push，isSeed:true）。
- * 真实数据优先：同一 game + name 已有云端真实成绩时忽略种子；同游戏内重复的种子也只保留第一条；
- * enabled !== true 或 entries 不是数组时什么都不做（返回 0）。
- * @param {Object<string, Array<object>>} entriesByGame 已按游戏归类的条目表（此时只含真实成绩）。
- * @returns {number} 实际并入的种子条数；纯本地副作用，不写 Firestore/localStorage、不发请求。
- */
-function mergeSeedEntries(entriesByGame) {
-    const seed = window.MMLeaderboardSeed;
-    if (!seed || seed.enabled !== true || !Array.isArray(seed.entries)) return 0;
-    const usedNames = {};
-    Object.keys(GAMES).forEach(function (gid) {
-        usedNames[gid] = new Set(entriesByGame[gid].map(function (p) { return p.name; }));
-    });
-    let added = 0;
-    seed.entries.forEach(function (entry) {
-        if (!isValidSeedEntry(entry)) return;
-        if (usedNames[entry.game].has(entry.name)) return; // 真实成绩优先；重复种子也跳过
-        usedNames[entry.game].add(entry.name);
-        entriesByGame[entry.game].push({ name: entry.name, score: entry.score, ts: entry.ts, isSeed: true });
-        added++;
-    });
-    return added;
 }
 
 // 每次刷新先取一个递增编号：旧请求即使晚回来，也不能用旧游戏的成绩覆盖用户最新一次选择。
@@ -554,24 +502,21 @@ function loadRank(seq) {
             // ts 只用于同分时的次级排序（新成绩排前面）；缺失/非法按 0 处理，不影响主排序。
             const tsRaw = f.ts ? Number(f.ts.integerValue || f.ts.doubleValue) : 0;
             const ts = Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : 0;
-            entriesByGame[id.game].push({ name: name, score: score, ts: ts, isSeed: false });
+            entriesByGame[id.game].push({ name: name, score: score, ts: ts });
         });
-        // 站长授权展示种子（本地静态数据、非真实成绩）：在真实成绩归类完后合并；同 game+name 真实优先。
-        mergeSeedEntries(entriesByGame);
-        // 每个游戏独立排序，互不混榜；min 游戏（猜数字次数越少越好）用升序，其余用降序；同分时新成绩在前（ts 降序）；
-        // 分数与 ts 都完全并列时真实条目排在种子前面（isSeed:true 记 1），避免种子压住真实成绩。
+        // 每个游戏独立排序，互不混榜；min 游戏（猜数字次数越少越好）用升序，其余用降序；同分时新成绩在前（ts 降序）。
         Object.keys(GAMES).forEach(function (gid) {
             const dir = GAMES[gid].best === "min" ? 1 : -1;
-            entriesByGame[gid].sort((a, b) => (dir * (a.score - b.score)) || (b.ts - a.ts) || ((a.isSeed ? 1 : 0) - (b.isSeed ? 1 : 0)));
+            entriesByGame[gid].sort((a, b) => (dir * (a.score - b.score)) || (b.ts - a.ts));
         });
         // 分页达到上限时显示的如实提示（附加在 #msg 末尾）；没有达到上限时为空串，不改变原有文案。
         const truncatedNote = " 成绩数据较多，本次只加载了前 18000 条，榜单可能不完整；已尽量补查你的成绩。";
 
-        // ===== 总览：全部游戏都露面，有有效条目（真实成绩或站长授权种子）的排前面；没有成绩的游戏给出友好邀请 =====
+        // ===== 总览：全部游戏都露面，有真实有效成绩的排前面；没有成绩的游戏给出友好邀请，不拿假分数填充 =====
         if (isOverview) {
             const activeGames = Object.keys(GAMES).filter(gid => entriesByGame[gid].length > 0);
             if (activeGames.length === 0) {
-                // 全站暂无有效成绩且种子未启用/为空（leaderboard-seed.js 的 enabled=false 或没有合法条目）：显示空榜邀请。
+                // 全站暂无符合条件的成绩：整块只显示一句自然的空榜提示，不伪造榜单。
                 showRankResult(seq, function () {
                     msg.innerText = "还没人上榜，来玩一局，把名字挂这儿" + (truncated ? truncatedNote : "");
                     list.innerHTML = "";
@@ -591,9 +536,8 @@ function loadRank(seq) {
                     inner = rows.slice(0, 3).map(function (p, i) {
                         // 第二阶段：总览前三名/普通奖牌改为原创软陶徽章；只处理固定奖牌位，玩家昵称原样转义显示。
                         const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
-                        // VIP 仍沿用全站呼吸灯名单做体验高亮；2026-12-27 起站长默认名 OWNER 的真实成绩也正常参与公开榜并高亮。
-                        // 展示种子（isSeed）一律不拿皇冠/呼吸灯：高亮只属于真实云端条目。
-                        const isVip = !p.isSeed && VIP.has(p.name);
+                        // VIP 仍沿用全站呼吸灯名单做体验高亮；2026-12-27 起站长默认名 OWNER 的成绩也正常参与公开榜并高亮。
+                        const isVip = VIP.has(p.name);
                         return '<div class="rank-mini' + (isVip ? " is-vip" : "") + '">' +
                             '<span class="rank-mini-medal" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
                             '<span class="name">' + (isVip ? MMIcon.img("icon-rank-crown", "mm-rank-crown") : "") + escHtml(p.name) + '</span>' +
@@ -627,11 +571,11 @@ function loadRank(seq) {
             });
             return;
         }
-        // 2026-12-27：单游戏视图计算“你的成绩”（与本地昵称同名、且来自云端的真实条目；种子不算）。
+        // 2026-12-27：单游戏视图计算“你的成绩”（与本地昵称同名的第一条，即按排序规则最好的那条）。
         // 即使名次在 20 名之外也显示名次与分数，并注明前 20 名才展示在榜单上。只读展示，不当作登录证明。
         let myLine = "";
         if (myName) {
-            const myIndex = entries.findIndex(p => !p.isSeed && p.name === myName);
+            const myIndex = entries.findIndex(p => p.name === myName);
             if (myIndex >= 0) {
                 myLine = "你的成绩：" + entries[myIndex].name + " · 第 " + (myIndex + 1) + " 名 · " + entries[myIndex].score + " " + (GAMES[game].unit || "") + (myIndex >= 20 ? "（前 20 名才展示在榜单上）" : "");
             }
@@ -640,14 +584,13 @@ function loadRank(seq) {
 
         let html = "";
         // 逐名拼榜单卡片：i 从 0 开始对应名次，前三名给金/银/铜牌，其余给普通奖牌；
-        // 真实 VIP 按昵称精确匹配决定是否加皇冠和 owner 高亮（种子不高亮）。用户可控昵称必须经 escHtml 转义，
+        // VIP.has 按昵称精确匹配决定是否加皇冠和 owner 高亮。用户可控昵称必须经 escHtml 转义，
         // 防止恶意昵称里的标签被 innerHTML 当作 HTML/脚本执行（存储型 XSS）。
         // score 已由 Number() 转成数值，只插数值与常量单位，不会把任意 HTML 拼进去。
         top.forEach((p, i) => {
             // 第二阶段：单游戏前20名同样用原创奖牌/皇冠；昵称/分数仍走 escHtml、不交给图标助手处理。
             const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
-            // 皇冠/呼吸灯只给真实 VIP 条目；种子即使与 VIP 同名也不高亮（合并时真实同名已优先，这里再兜底）。
-            const isOwner = !p.isSeed && VIP.has(p.name);
+            const isOwner = VIP.has(p.name);
             html +=
                 '<div class="rank-card' + (isOwner ? " owner" : "") + '">' +
                 '<span class="rank" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
