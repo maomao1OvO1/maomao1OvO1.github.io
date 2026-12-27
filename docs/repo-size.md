@@ -84,7 +84,8 @@
 
 - 共享 CSS 死规则清理（`style.css` 65 条整规则 + 3 处选择器部分元、`site-pages.css` 25 条 + 4 部分、`site-system.css` 3 条 + 3 部分、`responsive.css` 1 条；按“类/ID 在全部 HTML/JS/MJS/CJS/PY 文本中找不到且动态前缀不存在”判定，逐条记录在仓库外 `tmp/check-comments/css-removed.txt`，运行时在 26 个页面 DOM 中复核 0 命中、320/390/1440 亮暗无溢出）：`style.css` 约 97KB→85KB、`site-pages.css` 约 67.6KB→64.4KB、`site-system.css` 约 84.2KB→83.8KB（均为含注释的字节数，收益不大但风险已回归）。
 - 塔防旧测试/死代码清理（`TUT_STEPS` 等删除、`slowR` 修复、测试 59/59 通过）不影响工作树体积。
-- 关于 `.git` 与整仓最终体积、GitHub API `size` 字段：详见仓库根 README 最近更新与推送后追加记录（本文件在提交后如有新数字会在此补充）。
+- **二轮提交 `af59d6f` 推送后实测**：`.git` **82M**、工作树 **56M**、整仓 **137M**（新增 wasm/HTML 变更与文档归档对象约 +7M `.git`）；GitHub API `size` 字段约 **63.7 MiB（65224 KB）**；Pages 对 `af59d6f` 构建成功；线上关键文件 26/26 与本地 sha256 一致；GitHub Release `td-v9.19` 两个资产下载 URL 实测 200（4,627,936 B / 353,754 B）。
+- 测试/备份位置：本轮所有临时脚本、日志、截图都在仓库外 `tmp/redo-20261227/`、`tmp/td-debts-20261227/`、`tmp/hw-fix-20261227/`、`tmp/speedtest-20261227/`、`tmp/katago-sw-20261227/`、`tmp/check-comments/`；原始 10MiB 测速文件备份在 `_backup/speedtest-20261227/`，塔防 APK/zip 备份在 `_backup/round2-20261227/td-assets/`，二轮前整仓 bundle 备份在 `_backup/round2-20261227/pre-round2.bundle`（71M）。新备份 `_backup/repo-size-20261227-1623` 未动。
 
 ## 4. 以后怎么再安全瘦身 / 防复发
 
