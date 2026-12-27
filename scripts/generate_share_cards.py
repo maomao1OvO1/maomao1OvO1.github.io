@@ -251,7 +251,7 @@ CARDS = [
     dict(key="typing", title="打字测试", subtitle="测测手速与准确率，看看一分钟能敲多少字。",
          eyebrow="小游戏 · 浏览器直接玩", url=SITE + "/games/typing.html", icon="icon-game-typing", palette="violet", satellites=[]),
     dict(key="td", title="共鸣之塔", subtitle="布塔、配招，迎战一波波敌人。",
-         eyebrow="原创塔防 · 浏览器直接玩", url=SITE + "/games/td/source/game.html", icon="icon-feature-tower", palette="apricot", satellites=[]),
+         eyebrow="原创塔防 · 浏览器直接玩", url=SITE + "/maomao-td/source/game.html", icon="icon-feature-tower", palette="apricot", satellites=[]),
     dict(key="orbit", title="星轨 · 引力弹弓", subtitle="拖拽发射飞船，让星球的引力替你转弯。",
          eyebrow="小游戏 · 浏览器直接玩", url=SITE + "/games/orbit.html", icon="icon-ui-rocket", palette="grape",
          satellites=["icon-feature-planet"]),

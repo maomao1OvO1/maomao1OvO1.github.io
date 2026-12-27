@@ -1,6 +1,6 @@
 # 许可证范围 / License Scope
 
-最后更新：2026-12-27
+最后更新：2026-12-28
 
 本文件说明根目录 [LICENSE](./LICENSE) 里的 MIT 许可在本仓库中的适用范围。它不构成法律意见，也不是对第三方内容的授权。
 
@@ -14,13 +14,12 @@
 ## 二、按 MIT 覆盖的原创/自有内容
 
 - 站点原创代码：HTML、CSS、JavaScript、构建脚本、配置与工具脚本等。
-- 站长原创的游戏代码与自制美术（如 `games/td/`；当前不使用外部 BGM/音频文件）。
+- 主站原创的游戏代码与自制美术（小游戏大厅、2048、贪吃蛇、大鱼吃小鱼、围棋、国际象棋、猜数字、打字、星轨等；当前不使用外部 BGM/音频文件）。**《共鸣之塔》已于 2026-12-28 迁到独立仓库 [`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)，其游戏代码/美术/文档的许可见新仓库 `LICENSE` 与 `NOTICE.md`，不在本仓库正文范围内。**
 - 站长原创文档（README、`docs/` 中未标注第三方来源的说明、博客文章等）。
 - `photoz/` 中的个人摄影照片：站点页面声明为站长原创摄影集；如个别照片实际由他人拍摄或来自第三方，请权利人联系更正。
 - 站点图标 `icon.png`、头像 `maomao.jpg`、自绘界面图形与未标注第三方来源的其他自制素材。
 - **全站原创界面图标「星屑软陶徽章」**：`assets/icons/` 下 107 枚 96×96 PNG 与 `scripts/generate_icons.py` 均由站长项目用 Python/Pillow 的几何绘制原创生成（2026-12-27 第二阶段上线），未复制 Apple/Twemoji/Noto、图标库、字体或 AI 图片，按本站 MIT 许可覆盖；它们只替换站点自己生成的界面图标，不包含或改写 Dizzylab 官方外链徽章、站标、既有内联 SVG、棋类/游戏规则符号、第三方引擎资源及访客/公告内容。
 - **游戏原创美术「星屑软陶」系列**：`assets/games/snake/` 下 18 张 PNG（棋盘背景亮/暗、四向蛇头、直身、四向转弯、四向尾巴、食物、关节圆盖 joint.png）与 `scripts/generate_snake_assets.py`，以及 `assets/games/fish/` 下 16 张 PNG（玩家鱼、12 种 AI 鱼、亮/暗水下背景、气泡）与 `scripts/generate_fish_assets.py`，另有 `assets/share/` 下 20 张 1200×630 分享卡与 `scripts/generate_share_cards.py`，均由本站项目用 Python/Pillow 的几何形状原创绘制生成（2026-12-27 上线）；未使用 AI 生图、外网素材、emoji、字体或现成图标库，不含或复制第三方图片，按本站 MIT 许可覆盖。维护与重画说明见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
-- 本站自有的赞赏二维码 `games/td/donate/reward_qrcode.png`（站长提供、用于本站赞赏页；不纳入本站 MIT，见下表）。
 
 ## 三、不适用本站 MIT / 第三方内容
 
@@ -37,7 +36,6 @@
 | `tts-web/php2lex.js` 中的 opencpop-strict 词表 | 多音字注音规则数据 | 取自 MeloTTS 仓库的 `melo/text/opencpop-strict.txt` | 随 MeloTTS 仓库 **MIT** 许可；脚本代码本身为本站原创（MIT） | 词表部分否（MIT）；代码部分适用本站 MIT |
 | `games/go/katago-test/assets/` 内打包 JS 依赖 | TensorFlow.js、React、JSZip、pako、react-icons、zustand 等 | 各依赖作者（版本/版权/链接见 Web KaTrain [THIRD_PARTY_NOTICES.md](./games/go/katago-test/THIRD_PARTY_NOTICES.md)） | Apache-2.0 / MIT 等各自上游许可；完整许可文本在 `games/go/katago-test/LICENSES/` | 否 |
 | `solar-system/textures/*.webp` | 太阳系页面 2K 行星/卫星贴图（WebP） | [Solar System Scope Textures](https://www.solarsystemscope.com/textures/)，署名 Solar System Scope；上游说明基于 NASA 影像/数据 | **CC BY 4.0**（[许可页](https://creativecommons.org/licenses/by/4.0/)）；页面顶部已提供可见署名和许可链接；贴图由 Solar System Scope 上游 JPG 经 WebP 格式转换/压缩（quality 86，2048×1024 分辨率不变，原始 JPG 已备份到仓库外），来源与授权范围不变，仅做格式压缩，运行时再缩放渲染 | 否 |
-| `games/td/donate/reward_qrcode.png` | 《共鸣之塔》赞赏码 | 站长提供、用于本站赞赏页 | 站长自有素材；按约定不纳入本站 MIT，如平台/权利人要求会更换或移除 | 否 |
 | `main.js` 的 `QUOTES`、相关显示与 [`docs/quotes.md`](./docs/quotes.md) | 随机展示的名言引文与出处记录 | 各引文作者（逐条出处见 `docs/quotes.md`） | 各引文属原作者/来源方；本站只做署名引用，不纳入 MIT | 否 |
 
 ### Stockfish GPLv3 源码说明
@@ -67,11 +65,19 @@
 
 2026-12-25 按站长要求，原《共鸣之塔》背景音乐文件也已从当前公开仓库/站点移出，原件保留在私有备份；当前 `music/` 不托管音频，首页音乐区和塔防外部音频均不再使用。站点历史提交中可能仍能检索到已移出文件的旧版本；为避免破坏公开历史，未对公开 `main` 做 force-push，当前树与线上站点不再引用这些文件。
 
+2026-12-28 起，《共鸣之塔》全部正文（源码、测试、文档、赞赏码、Release 资产）迁到独立仓库 `maomao1OvO1/maomao-td`；主站只保留旧地址跳转页、游戏入口与旧版 `version.json` 兼容清单。赞赏码不纳入 MIT 的约定随迁至新仓库 `NOTICE.md`；主站当前树不再包含塔防游戏源码与赞赏码。
+
 ### 当前许可状态
 
 截至 2026-12-25，本仓库当前树不含任何音频文件（`music/` 仅说明文档）；音乐收藏为 dizzylab 官方链接，TTS 模型、Web KaTrain 打包资源/依赖、Stockfish 源码提供、Solar System Scope 署名均已逐项处理或记录；未确认授权的内容不再公开分发。若上游许可发生变化，以对应上游为准。
 
-## 四、联系方式 / Contact
+## 四、已迁移到独立仓库的内容
+
+- 《共鸣之塔》全部内容（`source/`、`docs/`、`donate/`、`support.html`、`version.json`、`patches/`、APK/源码包）现位于 **[`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)**，许可范围以该仓库 [LICENSE](https://github.com/maomao1OvO1/maomao-td/blob/main/LICENSE) / [NOTICE.md](https://github.com/maomao1OvO1/maomao-td/blob/main/NOTICE.md) 为准（原创代码/文档/自制素材 MIT；赞赏码 `donate/reward_qrcode.png` 不纳入 MIT）。
+- 主站该仓库的 `games/td/` 仅保留 4 个跳转页（`index.html`、`source/game.html`、`support.html`、`source/src/index.html`）和旧版 `version.json` 兼容清单；旧主站 Release `td-v9.19` 暂时保留，供旧外部链接使用（可后续单独清理）。
+- 主站 `assets/share/og-td.png` 仍随主站分享卡保留（已按新游戏 URL 重生成，也复制到新仓库）；`scripts/generate_share_cards.py` 里的 TD 卡片保留，指向新仓库游戏页。
+
+## 五、联系方式 / Contact
 
 如果你是本仓库或站点中任何音乐、图片、代码、模型等内容的权利人或其授权代表，认为展示/使用不当，或希望更正署名、补充许可信息或下架，请联系：
 

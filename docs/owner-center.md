@@ -1,7 +1,7 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-27 无障碍修复轮：`sw.js` `maomao-v134`、`main.js?v=39`、`site-shell.js?v=28`、`owner/owner.css?v=7`、`owner/owner.js?v=13`、`tts-web/sw.js` `tts-web-v40`）。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-27 无障碍修复轮：`sw.js` `maomao-v135`、`main.js?v=40`、`site-shell.js?v=28`、`owner/owner.css?v=7`、`owner/owner.js?v=13`、`tts-web/sw.js` `tts-web-v40`）。
 
 - 入口：电脑端顶部导航右侧「站长」；手机端点右上角菜单，抽屉里「站长入口」；也可直接打开 `/owner/`。
 - 身份：未登录 → 只显示登录卡（Google / GitHub / 邮箱），没有退出按钮；非站长登录 → 只读提示，没有编辑表单；站长（对应 UID 且邮箱已验证）→ 工作台。

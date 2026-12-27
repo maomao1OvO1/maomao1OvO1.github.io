@@ -6,7 +6,7 @@
 
 🧰 **工具站**：[Baigong · 工具袋](https://tools.maomaowang.top/) —— 61 个在浏览器里跑完的在线小工具，文件不上传、不用注册，中 / 英 / 日三语。
 
-📝 **现在去逛**　[🏠 主站](https://maomaowang.top/) ｜ [📝 博客](https://maomaowang.top/blog/) ｜ [🛠 站长中心](https://maomaowang.top/owner/) ｜ [🗼 玩《共鸣之塔》](https://maomaowang.top/games/td/source/game.html) ｜ [🎮 游戏大厅](https://maomaowang.top/games.html) ｜ [🏆 排行榜](https://maomaowang.top/games/ranking.html) ｜ [📱 硬件测试](https://maomaowang.top/hardware-lab/) ｜ [🔊 声库实验室](https://maomaowang.top/tts-web/)
+📝 **现在去逛**　[🏠 主站](https://maomaowang.top/) ｜ [📝 博客](https://maomaowang.top/blog/) ｜ [🛠 站长中心](https://maomaowang.top/owner/) ｜ [🗼 玩《共鸣之塔》](https://maomaowang.top/maomao-td/source/game.html) ｜ [🎮 游戏大厅](https://maomaowang.top/games.html) ｜ [🏆 排行榜](https://maomaowang.top/games/ranking.html) ｜ [📱 硬件测试](https://maomaowang.top/hardware-lab/) ｜ [🔊 声库实验室](https://maomaowang.top/tts-web/)
 
 ![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)
 ![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)
@@ -32,7 +32,7 @@
 
 打开就能看到 / 玩到的主要东西（按当前代码实际）：
 
-- **原创塔防《共鸣之塔》**：元素共鸣、8 座塔、强化卡、无尽模式、图鉴与每日挑战；Canvas 绘制，零图片素材，可打包安卓 APK。
+- **原创塔防《共鸣之塔》**（已迁到独立开源仓库 [`maomao-td`](https://github.com/maomao1OvO1/maomao-td)）：元素共鸣、9 座塔、91 种共鸣、强化卡、无尽模式、每日挑战、图鉴与教学；纯 Canvas 绘制、零外部图片/音频素材，网页直接玩，也可下载安卓 APK。
 - **8 款小游戏**：2048、贪吃蛇、大鱼吃小鱼、打字、猜数字、五子棋、国际象棋、围棋，全部接入在线排行榜（Firestore）；另有不在大厅卡片里的独立小游戏《星轨 · 引力弹弓》（`games/orbit.html`，可直达）。
 - **硬件 / 摄像头测试**：在浏览器里检测摄像头、麦克风、屏幕、电池、网络、传感器、手柄、触摸、手电筒等设备能力，数据只在本机计算，不上传、不保存。
 - **网页 TTS**：`/tts-web/` 用 sherpa-onnx WASM + MeloTTS 在浏览器本地合成，文字不上传；模型外置，首次下载约 170MB。
@@ -49,7 +49,7 @@
 - [🧭 这是什么站](#-这是什么站)
 - [✨ 功能亮点](#-功能亮点)
 - [📝 博客与站长中心](#-博客与站长中心)
-- [🗼 原创塔防《共鸣之塔》](#-原创塔防共鸣之塔)
+- [🗼 原创塔防《共鸣之塔》（独立仓库）](#-原创塔防共鸣之塔独立仓库)
 - [🛠️ 技术栈与架构](#️-技术栈与架构)
 - [🗂 项目结构与阅读地图](#-项目结构与阅读地图)
 - [🚀 本地运行与预览](#-本地运行与预览)
@@ -118,19 +118,22 @@
 
 ---
 
-## 🗼 原创塔防《共鸣之塔》
+## 🗼 原创塔防《共鸣之塔》（独立仓库）
 
-> 自己一个人写的塔防 —— 2026 年 9 月上线，是这个站里最“重”的作品。
+> 自己一个人写的像素塔防 —— 2026 年 9 月上线，是这个站里最“重”的作品。**2026-12-28 起已迁到独立公开仓库 [`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)**：源码、测试、文档、APK/源码包 Release 都在新仓库；主站只保留入口、卡片和旧地址跳转。
 
 | | |
 |---|---|
-| 🎯 **玩法** | **元素共鸣**（相邻不同元素的塔互相增幅，91 种组合）· 8 座塔 · 强化卡 · 无尽模式 · 图鉴 · 每日挑战 |
-| 🎨 **美术** | **像素风**、**零图片素材** —— 40 款图标全部**用代码绘制**（20×20 像素网格放大成真方块边） |
+| 🎯 **玩法** | **元素共鸣**（相邻不同元素的塔互相增幅，91 种组合：两两 21 + 三元素 35 + 四元素 35）· **9 座塔** · 76 张强化卡 · 15 关 · 无尽模式 · 每日挑战 · 图鉴 · 教学 |
+| 🎨 **美术** | **像素风**、**零外部图片/音频素材** —— 游戏内图形用 Canvas/CSS 绘制，音效/BGM 用 Web Audio 合成 |
 | 📦 **两种玩法** | 网页直接开玩 ｜ 打包成 **安卓 APK**（覆盖安装友好，存档保留） |
-| 🔓 **源码完全开放** | 配套《完整说明》与《改造指南》：**想改数值、加塔、加关卡，照着改就行**（打包流程也写在里面） |
+| 🔓 **源码完全开放** | **MIT**：新仓库含 `source/src/`（4 CSS + 22 JS）、59 个 Node 测试、完整说明与改造指南；想改数值、加塔、加关卡照着改就行 |
 
-👉 **马上玩**：https://maomaowang.top/games/td/source/game.html
-📖 **源码与文档**：[games/td/source/README.md](./games/td/source/README.md) · [完整说明](./games/td/docs/manual.md) · [改造指南](./games/td/docs/modding.md)
+- 🎮 **马上玩（新仓库 Pages）**：<https://maomaowang.top/maomao-td/source/game.html>
+- 📦 **APK / 源码包**：新仓库 Release <https://github.com/maomao1OvO1/maomao-td/releases/tag/td-v9.19>（`maomao-td-latest.apk` / `maomao-td-source.zip`）；旧主站 Release `td-v9.19` 暂时保留
+- 📖 **源码与文档**：[新仓库 README](https://github.com/maomao1OvO1/maomao-td) · [源码说明](https://github.com/maomao1OvO1/maomao-td/blob/main/source/README.md) · [完整说明](https://github.com/maomao1OvO1/maomao-td/blob/main/docs/manual.md) · [改造指南](https://github.com/maomao1OvO1/maomao-td/blob/main/docs/modding.md)
+- 🔁 **旧地址**：`https://maomaowang.top/games/td/source/game.html` 与 `.../support.html` 现在都是跳转页，会自动前往新仓库 Pages；旧 `version.json` 也保留兼容
+- 🧩 **与主站的关系**：塔防页的公共外壳（`site-config.js`、`responsive.css`、`site-system.css`、原创图标层、分享面板及图标资源）仍从主站 `maomaowang.top` 加载；游戏本体、素材、测试、文档与 Release 都在新仓库。新仓库的构建/测试：`node source/src/build.js`、`cd source && for t in test/*.js; do node "$t" game.html | tail -1; done`
 
 ---
 
@@ -143,7 +146,7 @@
 | **托管** | GitHub Pages；Cloudflare 前置（自定义域 `maomaowang.top`）；`github.io` 301 到主站 |
 | **Firebase Auth** | Google / GitHub / 邮箱密码 / 游客；邮箱需验证；首页登录方式弹窗使用 Cloudflare Turnstile 真人验证 |
 | **Firestore** | `scores`（排行榜）、`special`（呼吸灯名单）、`blog_posts`（在线文章）、`site_announcement`（公告）；`contact_messages`、用户/TTS 词表/偏好由站长后台 API 用 Admin SDK 访问；集合与安全规则见 [`firestore.rules`](./firestore.rules) 与 [`docs/firestore-rules.md`](./docs/firestore-rules.md) |
-| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v134"`、`CORE_ASSETS` 207 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v40`） |
+| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v135"`、`CORE_ASSETS` 207 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v40`） |
 | **站长后台 API** | `maomao-admin-api`（Render）：用户管理、留言列表/收发、部分站长操作；带限频与安全头（具体实现见其后端仓库，不在本仓库） |
 | **TTS 资源** | 声库模型在公开仓库 `maomao-site-assets` 的 `tts/`（raw + CORS）；本地预览可从仓库外 `_offsite-assets/tts/models` 回退 |
 | **本地预览** | `tokens-server.js`：只用 Node 内置模块的静态预览服务器，端口 `PORT`（默认 3000）；TTS 本地模型回退也在这里处理 |
@@ -171,7 +174,7 @@
 | `old-admin/` | 隐藏的假旧后台诱饵页（无真实认证与数据写入，只记录访问尝试到公开蜜罐接口） |
 | `games/` | 8 款小游戏页 + 独立页 `orbit.html`、公共规则 `arcade-rules.js`、上报队列 `report.js`、五子棋 AI `proAI.js`、排行榜与站长管理页、`test/` 下 Node 规则测试 |
 | `games/go/`、`games/stockfish/` | 围棋页与 KataGo 桥接、国际象棋 Stockfish 引擎；`katago/`、`katago-test/`、`stockfish/` 为第三方目录，不改 |
-| `games/td/` | 原创塔防《共鸣之塔》：`source/src/` 源码、`source/game.html` 单文件产物、`source/test/` 59 个测试、`source/patches/` 历史补丁、`docs/manual.md`、`docs/modding.md`、`version.json`、`support.html`；**APK / 源码包不再存在仓库，已外置到 GitHub Releases**（见下方「最近更新」） |
+| `games/td/` | **已迁移**：塔防正文在独立仓库 [`maomao-td`](https://github.com/maomao1OvO1/maomao-td)；主站只保留 `games/td/index.html`、`source/game.html`、`support.html` 跳转页与 `source/src/index.html` 跳转，以及旧版 `version.json` 兼容清单（供旧客户端检查更新）。新仓库 Pages：<https://maomaowang.top/maomao-td/> |
 | `hardware-lab/`、`camera-test/` | 两套独立维护的硬件 / 摄像头 / 传感器测试页（各 1 个入口 + 15 个测试页 + 样式） |
 | `tts-web/` | 网页 TTS：`index.html`、`app.js`、`tts-worker.js`、`sw.js`、`php2lex.js`（第三方词表 `PY_MAP` 数据区不动）、`sherpa-onnx-*` 第三方运行时（不改） |
 | `solar-system/` | 太阳系 3D 交互页（Canvas 2D 手写 3D）与 `textures/` 贴图（来源署名见页面与 `NOTICE.md`） |
@@ -197,7 +200,7 @@
 │   ├── arcade-rules.js · report.js · proAI.js · test/（两个 node --test 回归）
 │   ├── go/                 # index.html · katago-ai.js · katago-test.js（+ 第三方 katago/、katago-test/）
 │   ├── stockfish/          # 第三方 Stockfish 引擎（GPLv3，见 SOURCE.md）
-│   └── td/                 # 🗼《共鸣之塔》：source/（src/ + game.html + test/ 59 个 + patches/）· docs/ · version.json · support.html（APK / 源码包在 GitHub Releases，不在仓库）
+│   └── td/                 # 🗼《共鸣之塔》旧入口跳转（index.html / source/game.html / support.html / source/src/index.html）+ version.json 兼容清单；正文在新仓库 maomao-td
 ├── hardware-lab/           # 硬件测试大厅（index.html · hardware.css · tests/ 15 页）
 ├── camera-test/            # 摄像头 / 传感器测试页（独立一套：index.html · hardware.css · tests/ 15 页）
 ├── tts-web/                # 网页声库实验室（app.js · index.html · tts-worker.js · sw.js · php2lex.js；sherpa-onnx-* 第三方）
@@ -224,7 +227,7 @@
 
 </details>
 
-> **不能直接手改的文件**：`gate.js`（由 `anti-bot.js` + `device-check.js` 合并）、`games/td/source/game.html`（由 `games/td/source/src/build.js` 重建）、`blog/index.html` 与静态文章页 / `blog/feed.xml` / `sitemap.xml` 博客条目（由 `scripts/build-blog.mjs` 生成）、`tts-web/sherpa-onnx-*` 与 `games/{stockfish,go/katago,go/katago-test}/**`（第三方）、`tts-web/php2lex.js` 的 `PY_MAP` 数据区（第三方词表）。完整说明见 [docs/开发入门.md](./docs/开发入门.md) 与 [docs/代码注释说明.md](./docs/代码注释说明.md)。
+> **不能直接手改的文件**：`gate.js`（由 `anti-bot.js` + `device-check.js` 合并）、`blog/index.html` 与静态文章页 / `blog/feed.xml` / `sitemap.xml` 博客条目（由 `scripts/build-blog.mjs` 生成）、`tts-web/sherpa-onnx-*` 与 `games/{stockfish,go/katago,go/katago-test}/**`（第三方）、`tts-web/php2lex.js` 的 `PY_MAP` 数据区（第三方词表）。完整说明见 [docs/开发入门.md](./docs/开发入门.md) 与 [docs/代码注释说明.md](./docs/代码注释说明.md)。
 
 ---
 
@@ -292,14 +295,14 @@ python3 -m http.server 3000 --bind 127.0.0.1
 | 全站原创图标 | 显示层 `site-icons.css/js`；素材 `assets/icons/`；生成脚本 `scripts/generate_icons.py` | 先改脚本再重画，只写 `assets/icons/`；新增图标进 `sw.js` 预缓存并升级版本；见 `docs/原创图标说明.md` |
 | 贪吃蛇 / 大鱼吃小鱼美术 | `scripts/generate_snake_assets.py`、`scripts/generate_fish_assets.py`、`assets/games/{snake,fish}/` | Pillow 重画只写 `assets/games/`；对齐页面素材 `?v=1` 与 `sw.js` 预缓存；见 `docs/游戏原创美术说明.md` |
 | 门禁 / 反爬 / 施工模式 | `anti-bot.js`、`device-check.js`、`site-config.js` 的 `SITE_MODE`；`gate.js` 只是生成物 | 设备门禁 v19 当前已关闭放行、`SITE_MODE="live"`；改门禁会影响所有访客，需单独确认与实测 |
-| 《共鸣之塔》玩法 / 数值 / 美术 | `games/td/source/src/js/*.js`、`src/css/*.css`、`src/index.html`、`src/build.js` | 改完运行 `node games/td/source/src/build.js` 重建 `games/td/source/game.html`；数据表位置见 `games/td/source/README.md` |
+| 《共鸣之塔》玩法 / 数值 / 美术 | **独立仓库 [`maomao-td`](https://github.com/maomao1OvO1/maomao-td)**：`source/src/js/*.js`、`src/css/*.css`、`src/index.html`、`src/build.js` | 改完运行 `node source/src/build.js` 重建 `source/game.html`；数据表位置见新仓库 `source/README.md`；主站只保留跳转/入口 |
 | 版本号 / 缓存 / 预缓存 | `sw.js`（`CACHE_NAME`、`CORE_ASSETS`）、`main.js`（`/sw.js?v=` 注册）、各页面 `?v=`；`tts-web/sw.js`（`VERSION`） | **纯注释 / 纯文档改动不 bump**；改前端代码、样式或素材时才同步升级 |
 
 **版本与缓存约定（一句话版）**：
 
-- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=27`、`site-pages.css?v=22`、`site-shell.js?v=28`、`site-icons.css/js?v=1`、`main.js?v=39`、`blog/dynamic.js?v=9`、`report.js?v=5`、`share.js/css?v=3`、`share-lazy.js?v=1`）；多个页面共用的文件要各页同步。
-- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v134`）与 `main.js` 注册的 `/sw.js?v=134`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
-- 只改源文件，不手改生成物：塔防 `game.html` 用 `build.js` 重建；博客页面用 `scripts/build-blog.mjs` 重建；`gate.js` 由两个源合并。
+- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=27`、`site-pages.css?v=22`、`site-shell.js?v=28`、`site-icons.css/js?v=1`、`main.js?v=40`、`blog/dynamic.js?v=9`、`report.js?v=5`、`share.js/css?v=3`、`share-lazy.js?v=2`）；多个页面共用的文件要各页同步。
+- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v135`）与 `main.js` 注册的 `/sw.js?v=135`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
+- 只改源文件，不手改生成物：塔防 `game.html` 在新仓库用 `node source/src/build.js` 重建；博客页面用 `scripts/build-blog.mjs` 重建；`gate.js` 由两个源合并。
 - **纯注释 / 纯文档改动**（语义等价）按仓库约定不需要升版本号。
 
 **提交前至少做这些**（完整清单见 [docs/开发入门.md](./docs/开发入门.md) 第 6 节）：
@@ -311,9 +314,9 @@ node --check 某个文件.js
 # 2) 小游戏纯规则单元测试（不联网、不写 Firestore）
 node --test games/test/arcade-rules.test.cjs games/test/report.test.cjs
 
-# 3) 改了塔防源码后：重建单文件并跑一个测试
-node games/td/source/src/build.js
-node games/td/source/test/deep4.js games/td/source/game.html
+# 3) 塔防在新仓库 maomao-td：重建单文件并跑测试（在主站仓库之外）
+#    node source/src/build.js
+#    cd source && for t in test/*.js; do node "$t" game.html | tail -1; done
 
 # 4) 改了博客模板 / 文章后重建静态博客（不要提交 --drafts 产物）
 node scripts/build-blog.mjs
@@ -375,10 +378,11 @@ git diff --check
 
 ## 🔄 最近更新
 
-- **2026-12-27 深夜（全站无障碍修复，塔防除外）**　按 [docs/a11y.md](./docs/a11y.md) 的逐项清单修复审查报告里的 P0/P1/P2（P0 7/7、P1 27/27、P2 25/25；塔防 P0-8、P1-9/P1-27 的 td 部分、P2-26 跳过，`games/td/**` 未动）：公告条名称/共享弹层 `inert` 背景、登录错误与对比、owner/旧管理页、2048/贪吃蛇/排行榜、围棋/象棋/五子棋键盘棋盘与坐标落子、orbit/大鱼/猜数字/打字、太阳系天体列表与卡片、TTS 状态播报与禁用对比、博客/状态页/渲染页、硬件与摄像头测试页（弹窗改页内提示、取消/超时/进度、main/h1/隐私说明）。**axe 最终 90 个页面/状态 + owner 21 状态 + 硬件/相机 28 组 + TTS 14 状态全部 0 违规**；`node --test` 21/21、hw-general 92/92、TTS 48/48+78/78 等回归见文档。版本：`sw.js` `CACHE_NAME="maomao-v134"`（CORE 207 项）、`main.js?v=39`（注册 `/sw.js?v=134`）、`site-system.css?v=27`、`site-pages.css?v=22`、`site-shell.js?v=28`、`style.css?v=45`、`login.js?v=30`、`share.js/css?v=3`、`owner/owner.js?v=13`、`owner/owner.css?v=7`、`owner/owner-admin.css?v=2`、`blog/blog.js?v=6`、`blog/dynamic.js?v=9`、`tts-web/sw.js` `VERSION=tts-web-v40`、`tts-web/app.js?v=32`；重建 `blog/**` 两次 sha256 一致。真实读屏器/真机/真实 TTS 170MB/真实后台写入未测，详见文档 §5。
-- **2026-12-27 晚（动态文章代码块修复）**　修复 `blog/dynamic.js` 的 Markdown 解析器：闭围栏前误调 `flush()` 会把代码行当成普通段落输出，`<pre>` 里只剩语言标签；现在只在开围栏时收尾段落。`blog/dynamic.js?v=9`、`main.js?v=39`、`sw.js` 的 `CACHE_NAME="maomao-v134"` 并注册 `/sw.js?v=134`（`CORE_ASSETS` 仍 207 项）。本地 Playwright Firefox 加真实 Firestore 验证动态文章 3 个代码块都渲染进 `pre > code`（111/94/55 字符），正文没有泄漏代码行，无 pageerror；线上 Pages 构建成功，`blog/dynamic.js?v=9` 已含修复。
+- **2026-12-28（塔防迁到独立公开仓库 `maomao-td`）**　按站长决定，《共鸣之塔》从主站仓库整体迁出到独立公开仓库 **<https://github.com/maomao1OvO1/maomao-td>**（MIT，GitHub Pages：<https://maomaowang.top/maomao-td/>，`maomao1OvO1.github.io/maomao-td/` 会自动 301 到这里）：用 `git subtree split -P games/td` 保留 25 个历史提交，迁出 161 个文件（`source/src/`、`source/game.html`、59 个测试、`docs/`、`patches/`、`support.html`、`version.json`、`donate/` 等）；新仓库补 `LICENSE`、`NOTICE.md`、`.nojekyll`、`.gitignore`、独立 `README.md` 与根 `index.html`；更新检查/支持页/分享 meta/canonical 改为新仓库 Pages；APK 与源码包重新上传到新仓库 `td-v9.19` Release（文件名与 sha256 与旧资产一致，旧主站 Release 暂时保留）。主站 `games/td/**` 只保留 `index.html`、`source/game.html`、`support.html`、`source/src/index.html` 跳转页与 `version.json` 兼容清单，删除其余正文；大厅/首页/404/render/sitemap/分享卡/更新按钮/文档引用全部更新。主站版本：`sw.js` `CACHE_NAME="maomao-v135"`（CORE 仍 207 项）、`main.js?v=40`（注册 `/sw.js?v=135`）、`share-lazy.js?v=2`、`og-td.png?v=3`（按新游戏 URL 重生成）、`js/home/07-td-update-button.js?v=4`；主站不再改 `games/td` 游戏代码。三份 README（主站、新塔防仓库、个人主页）已重写。真实读屏器/真机与旧 Release 清理待站长决定。
+- **2026-12-27 深夜（全站无障碍修复，塔防除外）**　按 [docs/a11y.md](./docs/a11y.md) 的逐项清单修复审查报告里的 P0/P1/P2（P0 7/7、P1 27/27、P2 25/25；塔防 P0-8、P1-9/P1-27 的 td 部分、P2-26 跳过，`games/td/**` 未动）：公告条名称/共享弹层 `inert` 背景、登录错误与对比、owner/旧管理页、2048/贪吃蛇/排行榜、围棋/象棋/五子棋键盘棋盘与坐标落子、orbit/大鱼/猜数字/打字、太阳系天体列表与卡片、TTS 状态播报与禁用对比、博客/状态页/渲染页、硬件与摄像头测试页（弹窗改页内提示、取消/超时/进度、main/h1/隐私说明）。**axe 最终 90 个页面/状态 + owner 21 状态 + 硬件/相机 28 组 + TTS 14 状态全部 0 违规**；`node --test` 21/21、hw-general 92/92、TTS 48/48+78/78 等回归见文档。版本：`sw.js` `CACHE_NAME="maomao-v135"`（CORE 207 项）、`main.js?v=40`（注册 `/sw.js?v=135`）、`site-system.css?v=27`、`site-pages.css?v=22`、`site-shell.js?v=28`、`style.css?v=45`、`login.js?v=30`、`share.js/css?v=3`、`owner/owner.js?v=13`、`owner/owner.css?v=7`、`owner/owner-admin.css?v=2`、`blog/blog.js?v=6`、`blog/dynamic.js?v=9`、`tts-web/sw.js` `VERSION=tts-web-v40`、`tts-web/app.js?v=32`；重建 `blog/**` 两次 sha256 一致。真实读屏器/真机/真实 TTS 170MB/真实后台写入未测，详见文档 §5。
+- **2026-12-27 晚（动态文章代码块修复）**　修复 `blog/dynamic.js` 的 Markdown 解析器：闭围栏前误调 `flush()` 会把代码行当成普通段落输出，`<pre>` 里只剩语言标签；现在只在开围栏时收尾段落。`blog/dynamic.js?v=9`、`main.js?v=40`、`sw.js` 的 `CACHE_NAME="maomao-v135"` 并注册 `/sw.js?v=135`（`CORE_ASSETS` 仍 207 项）。本地 Playwright Firefox 加真实 Firestore 验证动态文章 3 个代码块都渲染进 `pre > code`（111/94/55 字符），正文没有泄漏代码行，无 pageerror；线上 Pages 构建成功，`blog/dynamic.js?v=9` 已含修复。
 - **2026-12-27 晚（手机端收尾轮）**　① **排行榜本周目标**：8 个游戏各配固定目标 + 一句挑战提示 +「去玩」按钮，总览 / 单游戏 / 空榜都显示；是否达标只看真实第一名成绩，**不写假数据**。② **Service Worker 新版本提示**：`main.js` 在已有旧 SW 控制的页面检测到新 SW 接管时，底部弹一条不打扰的提示（点「刷新更新」才 reload，可点「稍后」关闭）。③ **分享**：**移除二维码**（手写编码器对照未通过）；新增 `share-lazy.js` 给 TTS / 太阳系 / 塔防单文件页懒加载分享入口；动态文章加载后同步 og/twitter 标题摘要与 canonical/og:url；20 张分享卡重新生成并量化压缩（约 4.9MB→1.4MB，`?v=2`）。④ **TTS**：下载显示速度 / 剩余时间、取消下载（保留已完成分卷、可重试）、清理模型缓存（只清 `tts-web-models-*`）；`app.js?v=32`、`tts-web-v40`（SW 取消传播）。⑤ **博客**：无静态文章时输出 3 张骨架占位卡；首页 Firebase SDK 与 5 个辅助脚本改 `defer`。⑥ **历史遗留**：管理页成绩全量分页；围棋停一手清劫点、落子清零 `passCount`；塔防新局清旧无尽档、重复 `id="endlessBtn"` 改 `endlessQuickBtn`、机枪塔音色；`solar-system` 火星纹理修复 + 14 张贴图转 WebP（9.7→4.74MiB，署名保留）；`sitemap` 去过渡页补塔防页。⑦ **验证**：单测 21/21、TTS 48/48+39/39、分享 30/30+41/41、静态文章 5/5、太阳系 73/73、博客/首页 7/7、SW 7/7、排行榜 17/17、管理页 7/7+11/11、塔防 `deep54` 通过；Lighthouse 新测见 `docs/lighthouse.md`。⑧ **清理**：旧 bundle 与测试临时按站长授权清理（见 `docs/repo-size.md`）；未重写 main 历史。
-- **2026-12-27（本轮文档/部署事实 · 版本以本文件与 `sw.js` 为准）**　① **塔防外置**：APK 与源码包已迁到 GitHub Releases 固定地址 —— `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk` 与 `.../maomao-td-source.zip`，`games/td/` 不再保存二进制（源码包仍是旧 v9.19 快照，当前仓库 `games/td/source/src/` 为准）；`games/td/version.json` 的 `url`、`UPDATE_JSON_URL` 与支持页地址都已迁到 `https://maomaowang.top/...`。② **测速文件**：`assets/speedtest.bin` 改为 4MiB，测速按 3 轮累计 ≥10MiB（实际 12 MiB）计算。③ **KataGo**：`games/go/katago-test/assets/tfjs/` 第三方 wasm 已补齐（simd / threaded-simd / 基础版）。④ **TTS**：`tts-web/sw.js` 在模型分卷经 SW 中转时把页面取消传播到上游（`tts-web-v40`）。⑤ **塔防测试**：`games/td/source/test/` 59 个脚本。⑥ **注释、死代码与无障碍**：全站旧注释就地改写（HTML/JS/CSS/MJS/PY 中「【日期 注】」计数 0；`firestore.rules` 按红线未动）；删除确认无引用的 `toggleDevSub`、`plainText`、`backupBoard/previousBoard/confirmScore`、`OWNER_EMAIL(S)`、`SLX/SLY`、`render.html` 的 `text()` 与塔防旧 `TUT_STEPS`；共享 CSS 删除确认无引用的规则（`style.css` 65 条整规则 + 3 处部分选择器，四文件合计约 16KB，运行时 26 页 0 命中、320/390/1440 亮暗回归通过）；snake/fish/TTS 补 `<main>`/`h2`/`aria-label`，7 页移动端 A11y 全 100（LH 单次：home 89 / blog 72 / games 92 / snake 82 / fish 89 / tts 94 / owner 56，详见 `docs/lighthouse.md` §7）；文档瘦身并新增 `docs/归档-文档长文.md`。⑦ **当前版本**：`sw.js` `CACHE_NAME="maomao-v132"`（以 `sw.js` 为准）、`main.js?v=37`、`site-system.css?v=27`、`site-shell.js?v=28`、`share.js/css?v=3`、`share-lazy.js?v=1`、`tts-web/app.js?v=32`、`tts-web/sw.js` 的 `VERSION` 为 `tts-web-v40`。
+- **2026-12-27（本轮文档/部署事实 · 版本以本文件与 `sw.js` 为准）**　① **塔防外置**：APK 与源码包已迁到 GitHub Releases 固定地址 —— `https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.19/maomao-td-latest.apk` 与 `.../maomao-td-source.zip`（2026-12-28 起迁移到新仓库 `maomao-td`），`games/td/` 不再保存二进制（源码包仍是旧 v9.19 快照，当前仓库 `games/td/source/src/` 为准）；`games/td/version.json` 的 `url`、`UPDATE_JSON_URL` 与支持页地址都已迁到 `https://maomaowang.top/...`。② **测速文件**：`assets/speedtest.bin` 改为 4MiB，测速按 3 轮累计 ≥10MiB（实际 12 MiB）计算。③ **KataGo**：`games/go/katago-test/assets/tfjs/` 第三方 wasm 已补齐（simd / threaded-simd / 基础版）。④ **TTS**：`tts-web/sw.js` 在模型分卷经 SW 中转时把页面取消传播到上游（`tts-web-v40`）。⑤ **塔防测试**：`games/td/source/test/` 59 个脚本。⑥ **注释、死代码与无障碍**：全站旧注释就地改写（HTML/JS/CSS/MJS/PY 中「【日期 注】」计数 0；`firestore.rules` 按红线未动）；删除确认无引用的 `toggleDevSub`、`plainText`、`backupBoard/previousBoard/confirmScore`、`OWNER_EMAIL(S)`、`SLX/SLY`、`render.html` 的 `text()` 与塔防旧 `TUT_STEPS`；共享 CSS 删除确认无引用的规则（`style.css` 65 条整规则 + 3 处部分选择器，四文件合计约 16KB，运行时 26 页 0 命中、320/390/1440 亮暗回归通过）；snake/fish/TTS 补 `<main>`/`h2`/`aria-label`，7 页移动端 A11y 全 100（LH 单次：home 89 / blog 72 / games 92 / snake 82 / fish 89 / tts 94 / owner 56，详见 `docs/lighthouse.md` §7）；文档瘦身并新增 `docs/归档-文档长文.md`。⑦ **当前版本**：`sw.js` `CACHE_NAME="maomao-v132"`（以 `sw.js` 为准）、`main.js?v=37`、`site-system.css?v=27`、`site-shell.js?v=28`、`share.js/css?v=3`、`share-lazy.js?v=2`、`tts-web/app.js?v=32`、`tts-web/sw.js` 的 `VERSION` 为 `tts-web-v40`。
 - **2026-12-27 16:25~16:40（仓库瘦身，无功能改动）**　`.git` 约 1.1G → 备份 + 本地安全清理 + 经站长同意处理 10 个旧 tag/Release 后 → **66M**（GitHub 全新克隆实测 67M），整仓 139M；`main` 历史未重写。备份与回滚、限制与新 `.gitignore` 规则见 [docs/repo-size.md](./docs/repo-size.md)。
 - **更早的更新条目**（2026-12-27 游戏体验修复与原创美术、第二阶段原创图标上线、2026-12-26 第三～六轮、2026-12-24、2026-12-23、2026-10 与 2026-09 等）已归档到 [`docs/归档-文档长文.md`](./docs/归档-文档长文.md) 第一节，原文保留。
 
@@ -402,8 +406,8 @@ git diff --check
 | [docs/quotes.md](./docs/quotes.md) | 首页 20 条随机语录的作者与出处核对表 |
 | [docs/归档-文档长文.md](./docs/归档-文档长文.md) | 各文档移出的旧历史 / 旧版本记录 / 教程级细节（按来源文档标注，原文保留） |
 | [blog/README.md](./blog/README.md) | 博客两套文章来源、front matter、草稿与构建说明 |
-| [games/td/source/README.md](./games/td/source/README.md) | 《共鸣之塔》源码目录、数据表入口、构建与测试 |
-| [games/td/docs/manual.md](./games/td/docs/manual.md) · [modding.md](./games/td/docs/modding.md) | 塔防机制 / 数值说明与改造指南 |
+| [maomao-td · README](https://github.com/maomao1OvO1/maomao-td) | **独立仓库**《共鸣之塔》：源码、构建/测试、文档、APK/源码包 Release、许可与Pages 地址 |
+| [maomao-td/docs/manual.md](https://github.com/maomao1OvO1/maomao-td/blob/main/docs/manual.md) · [modding.md](https://github.com/maomao1OvO1/maomao-td/blob/main/docs/modding.md) | 塔防机制 / 数值说明与改造指南（新仓库） |
 | [music/README.md](./music/README.md) | dizzylab 收藏来源与许可边界 |
 | [games/stockfish/SOURCE.md](./games/stockfish/SOURCE.md) | Stockfish 引擎来源与 GPLv3 说明 |
 | [NOTICE.md](./NOTICE.md) · [LICENSE](./LICENSE) | 第三方许可范围与代码 MIT 许可（法律文本以原文为准） |
@@ -413,6 +417,7 @@ git diff --check
 ## 📄 许可声明
 
 - **原创代码、文档与站长自有素材**：采用 [MIT](./LICENSE)（Copyright 2026 maomao1OvO1），可自由使用、修改、分发，包括商业用途，但须保留版权与许可声明。
+- **《共鸣之塔》**：已于 2026-12-28 迁到独立仓库 [`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)，其源码、文档、素材与赞赏码例外按新仓库的 [LICENSE](https://github.com/maomao1OvO1/maomao-td/blob/main/LICENSE) / [NOTICE.md](https://github.com/maomao1OvO1/maomao-td/blob/main/NOTICE.md) 处理；主站不再包含塔防正文，只保留跳转页与旧版更新清单。
 - **`music/` / Dizzylab**：当前仓库不托管音频、封面或官方 SVG 文件；音乐页只展示 dizzylab 官方链接和五张官方徽章（运行时外链加载），版权归 dizzylab/原作者，不适用 MIT。五张来源与官方地址见 [music/README.md](./music/README.md)，许可范围见 [NOTICE.md](./NOTICE.md)。
 - **第三方资源**：`games/stockfish/` 为 GPLv3（对应源码见 [SOURCE.md](./games/stockfish/SOURCE.md)）；Web KaTrain / KataGo、TTS 运行时与 MeloTTS 模型、Solar System Scope 贴图、dizzylab 链接/徽章按各自上游条款；许可清单与第三方通知见 [NOTICE.md](./NOTICE.md) 与各子目录通知文件。当前树不含音频，也未使用任何未确认许可的封面。
 - **未明确授权的内容**：默认保留所有权利；如你是权利人希望更正署名或下架，请通过本站首页「联系我」留言箱或本仓库 Issue 联系。
@@ -424,7 +429,7 @@ git diff --check
 - 改动先在本地自测：手机端 Chrome / 桌面端、明暗主题、登录、缓存版本号、控制台无报错；关键页面在桌面与手机宽度各看一遍。
 - **只改必要范围**：不顺手重构无关代码，不整文件格式化，不改无关文件的换行风格（仓库里部分文件是 CRLF，部分是 LF）。过时注释直接就地改写成符合现状的描述（不再保留旧注释 + 【日期 注】的双层写法），文件头不要堆变更日志；历史写在最近更新或归档文档。
 - **注释要求**：新增或修改代码时同步写面向新人的中文注释（文件头、函数参数 / 返回 / 副作用 / 调用方、关键阈值与原因）；HTML 大区块用 `<!-- 区块：… -->`，CSS 用 `/* 区块：… */`，详见 [docs/代码注释说明.md](./docs/代码注释说明.md)。
-- **生成物只改源**：`gate.js`、`games/td/source/game.html`、博客生成物不要直接手改；塔防与博客改后按构建说明重建并验证。
+- **生成物只改源**：`gate.js`、博客生成物不要直接手改；塔防 `game.html` 在独立仓库由 `build.js` 重建；改后按构建说明验证。
 - 改完 CSS / JS bump 版本号与 SW 缓存；纯注释 / 纯文档且语义等价时不 bump；改完博客静态源稿重新构建并确认草稿未混入。
 - 所有改动验证通过后再一次性提交，确认远端 `main` 没有新提交后推送（不 force）；推送后等 Pages 构建并做线上核对。
 - 不写入密钥、令牌、真实邮箱、私有服务器地址或后台绕过细节到仓库或前端；不删线上数据、不改无关仓库历史；涉及规则 / 域名 / Pages 的变更单独确认并留回滚说明。

@@ -4,8 +4,8 @@
    用途：塔防更新日志按钮交互
    注意：页面里用 <script src> 同步引入（无 defer），保证与拆分前完全相同的执行时机
    【新手补充】
-   - 被谁加载：index.html 底部同步引入（当前 ?v=2）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
-   - 依赖：DOM 元素、浏览器 fetch/confirm/alert、相对路径 games/td/version.json 发布的版本清单（含 version、versionCode、
+   - 被谁加载：index.html 底部同步引入（当前 ?v=4）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
+   - 依赖：DOM 元素、浏览器 fetch/confirm/alert、新仓库 https://maomaowang.top/maomao-td/version.json 发布的版本清单（含 version、versionCode、
      可选的 date、size、note、url）。无外网 API、无 storage、无账号权限；数据是静态 JSON，不是用户可编辑输入。
    - 额外依赖 MMIcon：按钮文案不是直接写 textContent，而是调用 MMIcon.set(按钮, 文案)——site-icons.js 提供的全局工具，
      会把普通文字安全转义写入，并把文案里已批准的图标字符换成原创 PNG。site-icons.js 在 index.html 头部同步加载、早于本脚本；
@@ -29,8 +29,8 @@
     // 用 MMIcon.set 输出 PNG + 纯文字，检查期间按钮仍保持原来的可读文案与点击区域。
     MMIcon.set(b, '🔍 正在检查…');
     // 请求塔防更新清单：?t=当前毫秒时间戳让 URL 每次不同，cache:'no-store' 告诉浏览器不要读/写 HTTP 缓存，
-    // 两层一起避免拿到旧版本清单。相对路径与页面同源，具体前缀按当前页面位置解析。
-    fetch('games/td/version.json?t=' + Date.now(), { cache: 'no-store' })
+    // 两层一起避免拿到旧版本清单。改为绝对地址，指向独立仓库 maomao-td 的 GitHub Pages（与主站同域 /maomao-td/ 路径）。
+    fetch('https://maomaowang.top/maomao-td/version.json?t=' + Date.now(), { cache: 'no-store' })
       // 回调参数 r：fetch 的 Response。非 2xx 当失败抛错误；否则解析为 JSON，解析失败或 HTML 错误页同样去 catch。
       .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       // 回调参数 j：解析后的版本清单对象。先恢复按钮文字，再拼提示文案；version/versionCode 必填，日期/大小/更新说明若缺/空则省略对应行。
@@ -44,7 +44,7 @@
                 + (j.note ? '\n更新内容：' + j.note : '')
                 + '\n\n要现在下载吗？';
         if (confirm(msg)){
-          location.href = j.url || 'https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk';
+          location.href = j.url || 'https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.19/maomao-td-latest.apk';
         }
       })
       // 失败回调参数 e：Error/其他异常。恢复原按钮文案并用 alert 给出 e.message（没有就用通用网络文案），无自动重试；不跳转。

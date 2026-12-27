@@ -1,9 +1,9 @@
 /* ============================================================================
  * 文件：share-lazy.js —— 没有加载 site-shell 的页面用的分享入口小脚本（2026-12-27 新增）
  *
- * 【谁用】/tts-web/、/solar-system/、塔防单文件（games/td/source/game.html）等不带全站外壳的页面；
+ * 【谁用】/tts-web/、/solar-system/、塔防单文件（现为独立仓库 maomao-td 的 /maomao-td/source/game.html）等不带全站外壳的页面；
  *   页面里放一个带 data-mm-share 属性的按钮（如 <button class="mm-btn mm-btn--soft mm-btn--sm"
- *   data-mm-share>分享本页</button>），再在页面底部 defer 引入本文件（/share-lazy.js?v=1）。
+ *   data-mm-share>分享本页</button>），再在页面底部 defer 引入本文件（/share-lazy.js?v=2）。
  *   有 site-shell 的页面（首页、游戏大厅、各游戏页、博客等）不需要本文件——site-shell.js 自带同功能入口。
  *
  * 【做什么】第一次点（或对 role=button 的触发元素按 Enter/空格）[data-mm-share] 时才按需注入 /share.css 与 /share.js，然后调用 window.MMShare.open()；
@@ -11,7 +11,7 @@
  *   share.js 加载完成后它自己的 document 委托会接管 [data-mm-share] 点击，本脚本检测到 window.MMShare 已存在就直接返回，
  *   避免同一次点击打开两次。只读/只写自己创建的 link/script 元素，不改页面已有 DOM、不发业务请求、不写存储。
  *
- * 【停用】删除本文件、页面里的按钮与 <script src="/share-lazy.js?v=1" defer> 引用，并同步 sw.js 预缓存/版本。
+ * 【停用】删除本文件、页面里的按钮与 <script src="/share-lazy.js?v=2" defer> 引用，并同步 sw.js 预缓存/版本。
  * ========================================================================== */
 (function () {
   "use strict";
