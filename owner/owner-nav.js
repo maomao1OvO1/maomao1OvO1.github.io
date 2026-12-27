@@ -5,7 +5,8 @@
  * 被谁加载：owner/index.html、owner/honeypot.html、games/admin.html、games/users.html、
  *       games/allplayers.html、games/contact-manager.html（均 defer，并在 site-config.js 之后）。
  * 依赖：window.MMOwner.onChange（site-config.js 提供的全站统一站长判定：真实 Firebase User + UID 匹配 + 邮箱已验证）。
- *       不直接读写 Firestore / 后台 API，不持有任何令牌，也不做任何业务操作。
+ *       不直接读写 Firestore，不保存任何令牌；2026-12-28 v2 起会为真站长调用只读的 /api/visit-log/alerts
+ *       在「访问记录」「蜜罐」旁显示今日告警角标（短期 ID Token 只放 Authorization 头，拿到结果即丢弃）。
  * 权限与显隐：
  *   · 未确认真实站长时，容器保持 hidden 且内容为空 —— 游客和普通登录用户的 DOM 里不会出现后台导航链接。
  *   · MMOwner.onChange 报告是真实站长时才渲染并显示；退出/降权立即清空并隐藏（与旧页面板显隐逻辑一致）。
@@ -46,6 +47,13 @@
   var activeKey = "";      // 当前高亮键；setActive() 与每次 render() 都会更新
   var navEl = null;        // 当前渲染出来的 <nav> 节点（非站长/退出时会被移除并置空）
   var allowed = false;     // MMOwner.onChange 最近一次报告的真实站长状态
+  // 2026-12-28 v2：告警角标。只对真站长拉一次今日告警数（蜜罐命中 + 高风险访问），不轮询、不落盘、不存令牌。
+  var API_BASE = "https://maomao-admin-api.onrender.com";
+  var ALERTS_URL = API_BASE + "/api/visit-log/alerts";
+  var BADGE_KEYS = ["visits", "honeypot"];
+  var badgeCount = 0;      // 0 = 不显示角标
+  var badgeFetched = false;
+  var badgeEpoch = 0;
 
   /**
    * 从当前页面推导默认高亮键。
@@ -76,6 +84,63 @@
     Array.prototype.forEach.call(navEl.querySelectorAll("a.adm-nav-item"), function (a) {
       if (a.getAttribute("data-nav") === activeKey) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
+    });
+  }
+
+  /** 取得导航项固定中文名（只读内部常量，绝不使用接口返回值）。 */
+  function navLabel(key) {
+    for (var i = 0; i < NAV_ITEMS.length; i++) if (NAV_ITEMS[i].key === key) return NAV_ITEMS[i].label;
+    return "";
+  }
+
+  /** 给「访问记录」「蜜罐」链接同步今日告警角标；只改这两项，其他导航项保持原样。 */
+  function updateBadges() {
+    if (!navEl) return;
+    Array.prototype.forEach.call(navEl.querySelectorAll("a.adm-nav-item"), function (a) {
+      var key = a.getAttribute("data-nav");
+      if (BADGE_KEYS.indexOf(key) < 0) return;
+      var old = a.querySelector(".adm-nav-badge");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var label = navLabel(key) || a.textContent || "";
+      if (badgeCount > 0) {
+        var b = document.createElement("span");
+        b.className = "adm-nav-badge";
+        b.setAttribute("aria-hidden", "true");
+        b.textContent = badgeCount > 99 ? "99+" : String(badgeCount);
+        a.appendChild(b);
+        a.setAttribute("aria-label", label + "（今日 " + badgeCount + " 条安全告警）");
+      } else {
+        a.removeAttribute("aria-label");
+      }
+    });
+  }
+
+  /** 拉取今日告警摘要：只对真站长；404/403/网络失败静默清空角标，不打印错误、不影响导航。 */
+  function refreshAlerts(user) {
+    if (!user || typeof user.getIdToken !== "function") return;
+    var epoch = ++badgeEpoch;
+    user.getIdToken().then(function (token) {
+      return fetch(ALERTS_URL, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+        body: "{}",
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store"
+      });
+    }).then(function (res) {
+      if (epoch !== badgeEpoch) return null;
+      if (!res.ok) throw { code: "http-" + res.status };
+      return res.json();
+    }).then(function (data) {
+      if (epoch !== badgeEpoch) return;
+      var n = Number(data && data.alertsToday);
+      badgeCount = Number.isFinite(n) && n > 0 ? Math.min(999, Math.floor(n)) : 0;
+      updateBadges();
+    }).catch(function () {
+      if (epoch !== badgeEpoch) return;
+      badgeCount = 0;
+      updateBadges();
     });
   }
 
@@ -133,6 +198,7 @@
       document.body.insertBefore(navEl, document.body.firstChild);
     }
     paintActive();
+    updateBadges();
   }
 
   /**
@@ -158,10 +224,20 @@
    */
   function boot() {
     if (!window.MMOwner || typeof window.MMOwner.onChange !== "function") return;
-    window.MMOwner.onChange(function (isOwner) {
+    window.MMOwner.onChange(function (isOwner, user) {
       allowed = isOwner === true;
+      if (!allowed) {
+        // 非站长/退出：清空角标、作废在途告警请求，再移除导航（DOM 里不会残留告警数字）。
+        badgeCount = 0; badgeFetched = false; badgeEpoch++;
+        render();
+        return;
+      }
       // 任何身份变化都重新渲染：true → 在当前页面位置构建并高亮；false → 清空并移除，不残留链接。
       render();
+      if (!badgeFetched && user) {
+        badgeFetched = true;
+        refreshAlerts(user);
+      }
     });
   }
 

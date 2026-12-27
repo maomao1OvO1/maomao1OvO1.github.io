@@ -13,7 +13,7 @@
 - **`scores`**：公开 create/update 受字段白名单、游戏白名单、分数范围、昵称长度、时间戳约束；delete 仅站长。**`special`**：公开读、仅站长写。**`blog_posts/{slug}`**：公开读仅 `published == true`（草稿仅站长可读），create/update/delete 仅站长并校验字段白名单 / 标题摘要正文长度 / type / tags / 日期 / slug / `createdAt`/`updatedAt`。
 - **`site_announcement/current`**：公开读、仅站长写。`annOk` 字段白名单 `enabled/id/text/link/linkText/links/pages/updatedAt`；`links` 可选、只要求 list（元素级校验由 `owner/` 前端负责，Firestore Rules 不能遍历数组）；`text` / `linkText` 只要求 string（2026-12-25 起取消长度上限）；`link` 可选，空串或整串 URL 正则 `^(https?://|/)[^ ]*$`；`id` 1–80、`pages in ["all","home"]`、`updatedAt is timestamp`、`isOwner()`。**公告级别不改字段**：紧急公告用 `id` 前缀 `urgent-` 表达（旧数据无前缀一律普通），保存时**绝不写 `level`**。
 - **`honeypot_events`**：只由 `maomao-admin-api` 用 Admin SDK 读写；根规则末尾兜底 `match /{document=**}/ { allow read, write: if false; }` 已拒绝它，**不要为了看板直读而放开**。
-- **`visit_logs`（2026-12-28 新增）**：全站访问日志，只由后台 Admin SDK 写/读；客户端默认拒绝，仓库规则另有显式 `allow read, write: if false`（未发布）。公开采集走 `POST /api/visit-log`，查询/统计/删除/清空走后端 `/api/visit-log/*` 并由 `requireOwner` 独立鉴权；不要给客户端开放任何读写。
+- **`visit_logs`（2026-12-28 新增）**：全站访问日志，只由后台 Admin SDK 写/读；客户端默认拒绝，仓库规则另有显式 `allow read, write: if false`（未发布）。公开采集走 `POST /api/visit-log`，查询/统计/删除/清空走后端 `/api/visit-log/*` 并由 `requireOwner` 独立鉴权；不要给客户端开放任何读写。**访问日志 v2（风险标记/按 IP 关联/告警）没有新增任何集合或规则改动**，风险与关联查询全部由后台接口用 Admin SDK 完成；`/api/visit-log/ip`、`/api/visit-log/alerts` 同样只允许站长。
 - **`blog_posts` 公开列表查询不要再加 `orderBy("date")`**（会要求复合索引，实测 400）；`blog/dynamic.js` 只带 `where published == true + limit`，客户端再按 date 排序；站长管理列表只有 `orderBy(updatedAt)` 无 where，无需复合索引。
 - **重要限制**：公开上报无法证明分数真实，规则只能降低污染；彻底防作弊需 App Check 或服务端权威计分。
 - **未安装 / 未运行 Firebase emulator**：线上规则通过 Firebase Rules API 发布并做真实读写回归；规则单测用例见 [`firestore-rules-cases.md`](./firestore-rules-cases.md)（尚未在 emulator 中运行）。

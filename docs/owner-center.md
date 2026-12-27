@@ -1,7 +1,64 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 访问日志轮：`sw.js` `maomao-v136`、`main.js?v=41`、`site-config.js?v=9`、`site-shell.js?v=29`、`owner/owner.css?v=7`、`owner/owner.js?v=14`、`owner/owner-nav.js?v=2`、`owner/honeypot.js?v=2`、`owner/visit-log.js/css?v=1`、`tts-web/sw.js` `tts-web-v41`）。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 访问日志 v2 轮：`sw.js` `maomao-v137`、`main.js?v=42`、`site-config.js?v=9`、`site-shell.js?v=29`、`owner/owner.css?v=7`、`owner/owner.js?v=14`、`owner/owner-nav.js?v=3`、`owner/owner-admin.css?v=3`、`owner/honeypot.js?v=3`、`owner/visit-log.js/css?v=2`、`tts-web/sw.js` `tts-web-v41`）。
+
+## 2026-12-28 · 访问日志 v2：风险标记、按 IP 关联与安全告警
+
+> 在 v1「访问记录」基础上增加安全分析；v1 的采集字段、隐私说明、90 天保留、两处入口全部保留不动。**风险标记只提醒站长，不自动封 IP、不自动删除，也不修改蜜罐/留言原数据。**
+
+### 风险规则（后端读时统一计算，旧记录无需迁移）
+
+- `riskLevel`：`high` / `medium` / `low` / `normal`；`reasons` 为中文短标签，随每条列表/详情记录返回。
+- **敏感路径（high）**：`/owner`、`/old-admin`、`/.env`、`/.git`、`/wp-`、`/xmlrpc`、`/phpmyadmin`、`/actuator`、`/server-status` 前缀（原因「敏感路径探测」）。
+- **可疑路径（medium）**：`/admin`、`/backup`、`/config`、`/api/`、`/cgi-bin/`、`/vendor/`、`/.aws`、`/.svn`、`/phpinfo`（「可疑路径探测」）。
+- **高频**：同 IP 10 分钟 ≥30 次或 1 小时 ≥100 次 → medium；10 分钟 ≥60 次或 1 小时 ≥200 次 → high（「高频访问」）。同 IP 10 分钟 ≥15 个不同路径 → medium「短时间内访问多个路径」。
+- **蜜罐关联（high）**：该 IP 的任一条访问与 `honeypot_events` 命中相隔 ≤24 小时（「24小时内蜜罐关联」）。
+- **脚本/异常客户端**：curl/wget/python/scrapy/无头浏览器/扫描器 UA → medium「脚本/扫描器客户端」；缺少 UA → low；客户端 payload 6 组字段 ≤1 组 → low「客户端字段缺失」（正常无 JS 访问不会上报，不会误伤）。
+- **反复试探**：同 IP 10 分钟 ≥3 个未知/可疑路径 → medium「短时间内试探多个未知路径」；单个未知路径 → low「访问未知路径」；`.php/.zip/.bak/.sql` 等可疑扩展名 → medium「可疑文件探测」。
+- **阈值环境变量**（Render，可选；括号为默认值）：`VISIT_RISK_MEDIUM_10M`(30)、`VISIT_RISK_HIGH_10M`(60)、`VISIT_RISK_MEDIUM_1H`(100)、`VISIT_RISK_HIGH_1H`(200)、`VISIT_RISK_PATHS_10M`(15)、`VISIT_RISK_PROBE_PATHS_10M`(3)、`VISIT_RISK_HONEYPOT_HOURS`(24)、`VISIT_RISK_ACTIVITY_SAMPLE`(1000)、`VISIT_LOG_IP_QUERY_LIMIT`(2000)、`VISIT_LOG_ALERTS_SAMPLE`(500)。后端 README 有完整说明。
+- **样本边界**：列表风险统计最近 `VISIT_RISK_ACTIVITY_SAMPLE` 条（默认 1000）；stats 基于今日最近 1000 条 + 最近 500 条；alerts 只读今日最近 500 条；超过样本时计数为样本内值，响应带 `sampled/todaySampled/activitySampled`。
+
+### 新接口（全部仅站长；未登录 401、普通用户 403）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/visit-log/ip` | Body `{ip, limit?}`；`ip` 只接受合法 IPv4/IPv6（服务端 `normalizeIpText` 规范化），`limit` 1–200（默认 100）；返回 `{ok, ip, visits, honeypotHits, messages, summary}`。每类最多返回 200 条（访问按 IP 最近 `VISIT_LOG_IP_QUERY_LIMIT` 条样本，蜜罐按现有 200 条上限，留言按现有集合查询）；字段全部白名单化。 |
+| POST | `/api/visit-log/alerts` | 仅空对象；返回 `{ok, alertsToday, highRiskToday, mediumRiskToday, lowRiskToday, suspiciousToday, honeypotHitsToday, sampled, generatedAt}`；给 owner-nav 角标用，只读今日最近样本。 |
+| POST | `/api/visit-log/list`（v2 增强） | 新增 `risk=high|medium|low|normal`、`onlySuspicious=true|1`；每条返回 `riskLevel/reasons`；响应带 `risk/onlySuspicious/activitySampled`。 |
+| POST | `/api/visit-log/stats`（v2 增强） | 新增 `suspiciousToday/highRiskToday/mediumRiskToday/lowRiskToday/honeypotHitsToday/alertsToday/topSuspiciousIps/securityEvents/riskThresholds`。`securityEvents` 为最近 20 条高/中风险访问 + 蜜罐命中（`{time,tsMs,ip,type,riskLevel,reasons,path,title,label,id}`）。 |
+
+- `GET /api/honeypot/stats` 的 `recent[]` 只追加一个 `ip` 字段（从现有 `source` 解析，不改变原结构/原表）；蜜罐原有统计、登录诱饵、清理全部不变。
+- **IP 详情摘要**：`{visitsCount, visitsSampled, uniquePaths, honeypotHits, messages, highestRisk, firstSeenTs, lastSeenTs, firstSeen, lastSeen}`。首次/最近时间取访问、蜜罐、留言三类中的最早/最晚；有蜜罐命中时 `highestRisk` 至少为 `high`。不存在/空数据 IP 返回空数组与零摘要（兼容旧数据）。
+- 留言在 IP 详情里按现有 `contact_messages` 字段返回（`name/text/ip/ts/tsMs`，与现有站长留言箱一致），只读；删除留言复用既有 `POST /api/feedback/delete`。蜜罐命中在 IP 详情里**只读**（不新增/不修改蜜罐表，也不在此删除）。
+
+### 前端两处后台
+
+- **`/owner/?tab=visits` 与 `/owner/honeypot.html` 的「访问记录」标签**（共用 `owner/visit-log.js`）：
+  - 列表每条显示风险徽标（普通/低风险/中风险/高风险）、原因小标签、「蜜罐命中」标记（有蜜罐关联时）；IP 变成可点击按钮。
+  - 筛选新增「风险等级」下拉与「只看可疑（含低/中/高风险）」复选框；请求带 `risk` / `onlySuspicious`。
+  - 顶部安全概览新增卡片：今日可疑访问（高/中/低拆分）、今日蜜罐命中、最新安全事件数；原有今日访问/独立 IP/保留记录总数/保留周期保留。
+  - **热门可疑 IP（今日 Top 5）**：每项 IP 可点击打开详情；**最新安全事件**：蜜罐命中高亮，列出时间、类型、IP、风险、路径/标题/原因，IP 可点击。
+  - **IP 详情弹层**（原生 `<dialog>`，只对真站长开放）：摘要 7 卡（首次/最近出现、访问次数、独立路径、蜜罐命中、留言、最高风险）；筛选按钮「全部 / 访问 / 蜜罐命中 / 留言」带计数；合并时间线按时间倒序；访问记录可删除（二次确认 + `visit-log/delete`，成功后重载详情并刷新主列表）；留言可删除（二次确认 + `feedback/delete`）；蜜罐命中只读不删。关闭/换 IP/退出站长时清空弹层 DOM 并作废在途响应。390/1440 亮暗无横向溢出。
+  - CSV 导出新增「风险等级」「风险原因」列，仍本地生成、BOM、转义、防公式注入。
+- **`/owner/honeypot.html` 蜜罐记录**：来源概览里的 IP 变成可点击按钮，点击直接打开同一个 IP 详情弹层，看它在访问日志里的轨迹；蜜罐原统计/表格/标签切换/数字不受影响。
+- **告警角标**（`owner/owner-nav.js`）：真站长进入后台页面时调用一次 `/api/visit-log/alerts`，在「访问记录」「蜜罐」旁显示 `今日高风险访问 + 今日蜜罐命中` 数量（>99 显示 99+）；只对真站长渲染，不轮询、不落盘；接口 404/401/网络失败静默不显示角标，不影响导航与原页面。v1 默认打开总览不请求 `/api/visit-log/list|stats` 的行为保留（仅多一个 alert 摘要请求）。
+- 所有新渲染仍只用 `createElement` + `textContent`，不使用 `innerHTML`；IP/路径/UA/标题/原因/留言均不可信输入。
+
+### 可选外部 webhook
+
+- 环境变量 `ALERT_WEBHOOK_URL`，**默认未设置 = 不发送**；只在**高风险访问**或**蜜罐命中**时 POST 最小 JSON：`{time, ip, type, reason, path}`（`type` = `visit` / `honeypot`；不含 UA、请求头、账号、密码或令牌）。
+- 5 秒超时、失败只记错误码、不重试、不阻塞访问/蜜罐写入；地址只允许 `https://` 或本机 `http://127.0.0.1`/`http://localhost`；不写死第三方平台、不打印 URL。由站长自行在 Render 后台配置，本轮未设置。
+
+### 验证与收尾
+
+- 后端本地（假 Firestore + 真 express/cors）：**72/72 通过**（v1 的 33 项继续通过 + 风险单元 14 项 + IP 关联/参数/权限/空数据/上限 + stats/alerts + webhook 本地 HTTP 捕获）。
+- 前端本地 Playwright Firefox（真实页面 + mock v2 API，不写线上）：**v2 45/45 + v1 回归 51/51 通过**；覆盖风险徽标/原因/只看可疑/风险筛选、安全概览卡/安全事件/可疑 IP Top、IP 详情（三类合并/筛选/删除访问与留言/关闭清空/403）、蜜罐页 IP 点击与原有面板保留、告警角标（真站长显示/401 静默）、游客与普通用户无入口无数据无请求、XSS、390+1440 亮暗弹层/页面无横向溢出、按钮 ≥44px、无 pageerror/console.error。
+- 现有小游戏规则测试 21/21 通过；`node --check` 通过；`build-blog` 重建无异常。
+- **未完成/待站长**：
+  1. 删除 v1 线上测试记录：路径 `/_visit_log_deploy_check_`、标题「部署验证测试记录（站长可删）」；本轮没有站长登录凭据，未删除；请登录 `/owner/?tab=visits` 找到并删除。
+  2. 发布 `firestore.rules`：仓库已含 `match /visit_logs/{docId} { allow read, write: if false; }`，本机仍无 Firebase Rules 发布凭据，未发布；线上默认拒绝已生效。不要为看板放开客户端读写。
+  3. 真实站长登录后的线上查看/删除/清空与告警角标验证；真实公网页面受 Cloudflare 反爬拦截，无头浏览器只验证到 `ab-blocked.html` 的采集脚本；`ALERT_WEBHOOK_URL` 未配置（默认不发）；`VISIT_LOG_RETENTION_DAYS` 未配置（默认 90 天）。
 
 ## 2026-12-28 · 访问记录（全站访问日志）
 

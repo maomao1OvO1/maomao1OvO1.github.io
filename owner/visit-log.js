@@ -3,14 +3,18 @@
  * 被谁加载：/owner/（站长中心「访问记录」标签）与 /owner/honeypot.html（蜜罐看板「访问记录」面板）。
  * 依赖：window.MMOwner（site-config.js 提供的真实站长判定）、window.firebase.auth（仅取短期 ID Token）。
  * 数据接口（全部 POST，Bearer ID Token 只放 Authorization 头，不写 URL / 本地存储 / 控制台）：
- *   /api/visit-log/list   分页列表（limit/beforeTs/fromTs/toTs/path/ip/device）
- *   /api/visit-log/stats  今日与最近样本概览
- *   /api/visit-log/delete 删除单条 {id}
- *   /api/visit-log/clear  清空 {confirm:true}（页面里先做一次浏览器二次确认）
+ *   /api/visit-log/list   分页列表（limit/beforeTs/fromTs/toTs/path/ip/device/risk/onlySuspicious）
+ *   /api/visit-log/stats  今日/安全概览/分类统计/最新安全事件
+ *   /api/visit-log/ip     按 IP 串起访问 + 蜜罐命中 + 留言（站长专用）
+ *   /api/visit-log/delete 删除单条访问 {id}
+ *   /api/visit-log/clear  清空访问记录 {confirm:true}（页面里先做一次浏览器二次确认）
+ *   /api/feedback/delete  在 IP 详情里删除单条留言（复用现有留言删除接口）
  * 权限：未登录/普通用户/邮箱未验证 → 不请求、不渲染数据；401/403 清空已加载数据并显示中文原因。
  * 安全：所有字段（IP、UA、URL、标题、路径、来源……）都是不可信输入，一律 createElement + textContent 写入，
  *       从不使用 innerHTML；JSON 详情放在 textContent 的 <pre> 里；CSV 只在本地生成并转义引号。
  * 修改注意：改本文件后同步 bump 引用页 owner/visit-log.js?v= 与 sw.js 预缓存（由统一收尾流程处理）。
+ * 2026-12-28 v2：新增风险徽标/原因、只看可疑/风险筛选、安全概览卡、最新安全事件、IP 详情弹层
+ * （时间线合并访问/蜜罐/留言，支持删除访问或留言）；蜜罐命中不在本组件删除，避免改动蜜罐原数据。
  * ========================================================================== */
 (function () {
   "use strict";
@@ -28,7 +32,12 @@
     seq: 0,
     items: [],
     nextCursor: null,
-    stats: null
+    stats: null,
+    ip: "",
+    ipData: null,
+    ipFilter: "all",
+    ipSeq: 0,
+    ipLoading: false
   };
   var ui = {};
 
@@ -66,6 +75,58 @@
         hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
       }).format(d);
     } catch (e) { return d.toLocaleString("zh-CN"); }
+  }
+
+  var RISK_LABELS = { normal: "普通", low: "低风险", medium: "中风险", high: "高风险" };
+
+  /** 把后端返回的风险等级限制在四档枚举内；未知值按普通处理。 */
+  function riskLevel(v) {
+    return (v === "high" || v === "medium" || v === "low") ? v : "normal";
+  }
+
+  /** 风险徽标（普通/低风险/中风险/高风险）；只用 textContent 写入固定中文。 */
+  function riskBadge(level, extraText) {
+    var lv = riskLevel(level);
+    return make("span", "vl-risk vl-risk--" + lv, extraText || RISK_LABELS[lv]);
+  }
+
+  /** 原因小标签；最多显示 5 个，超出时补“+N”。reasons 是不可信/半可信文本，仍只用 textContent。 */
+  function appendReasons(container, reasons) {
+    if (!Array.isArray(reasons) || !reasons.length) return container;
+    var box = make("div", "vl-reasons");
+    reasons.slice(0, 5).forEach(function (r) { box.appendChild(make("span", "vl-reason", String(r).slice(0, 80))); });
+    if (reasons.length > 5) box.appendChild(make("span", "vl-reason vl-reason--more", "+" + (reasons.length - 5)));
+    container.appendChild(box);
+    return container;
+  }
+
+  /** 是否是表单里可点击的 IP（IPv4 0–255 或含冒号的 IPv6 粗校验；最终以后端 normalizeIpText 为准）。 */
+  function isLikelyIp(raw) {
+    var s = String(raw || "").trim();
+    if (!s) return false;
+    if (s === "unknown") return false;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) {
+      return s.split(".").every(function (n) { var x = Number(n); return x >= 0 && x <= 255; });
+    }
+    return s.indexOf(":") > 0 && /^[0-9a-fA-F:]+$/.test(s);
+  }
+
+  /** 生成可点击的 IP 按钮；无效 IP 退回纯文本 span（绝不把任意字符串当查询参数发给后端）。 */
+  function makeIpElement(ip, className) {
+    var text = String(ip || "").trim() || "未知 IP";
+    if (!isLikelyIp(text)) return make("span", "vl-ip " + (className || ""), text);
+    var btn = make("button", "vl-ip-link " + (className || ""), text);
+    btn.type = "button";
+    btn.setAttribute("aria-label", "查看 IP " + text + " 的关联记录");
+    btn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); openIp(text); });
+    return btn;
+  }
+
+  /** 统计展示用的数字格式化：非有限/负值显示“—”，其它取整。 */
+  function statNum(v) {
+    if (v === null || v === undefined) return "—";
+    var n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? String(Math.floor(n)) : "—";
   }
 
   /** 显示/隐藏提示条；kind 为 error / ok / 空。 */
@@ -186,14 +247,26 @@
     });
     ui.limit = sel;
 
+    var riskSel = make("select"); riskSel.id = "vlRisk";
+    [["", "全部风险"], ["high", "高风险"], ["medium", "中风险"], ["low", "低风险"]].forEach(function (it) {
+      var o = document.createElement("option"); o.value = it[0]; o.textContent = it[1]; riskSel.appendChild(o);
+    });
+    ui.risk = riskSel;
+
     ui.form.appendChild(buildField("开始时间（本地）", ui.from));
     ui.form.appendChild(buildField("结束时间（本地）", ui.to));
     ui.form.appendChild(buildField("IP / 访客标识", ui.ip));
     ui.form.appendChild(buildField("路径 / 标题", ui.path));
     ui.form.appendChild(buildField("设备 / 浏览器 / 系统", ui.device));
+    ui.form.appendChild(buildField("风险等级", ui.risk));
     ui.form.appendChild(buildField("每页条数", ui.limit));
 
     var btns = make("div", "vl-filter-actions");
+    ui.onlySuspicious = make("input"); ui.onlySuspicious.type = "checkbox"; ui.onlySuspicious.id = "vlOnlySuspicious";
+    var checkLabel = make("label", "vl-check");
+    checkLabel.appendChild(ui.onlySuspicious);
+    checkLabel.appendChild(make("span", "", "只看可疑（含低/中/高风险）"));
+    btns.appendChild(checkLabel);
     ui.apply = make("button", "vl-btn vl-btn--primary", "应用筛选");
     ui.apply.type = "submit"; ui.apply.id = "vlApply";
     ui.reset = make("button", "vl-btn", "重置");
@@ -211,7 +284,22 @@
     ui.breakdowns = make("div", "vl-breakdowns");
     ui.breakdowns.id = "vlBreakdowns";
     ui.statsHint = make("p", "vl-hint", "概览由今日与最近样本统计；只展示数量，不展示访客输入或凭据。");
+    // 安全概览：热门可疑 IP Top 5 + 最新安全事件（蜜罐命中/高风险/中风险），都用纯文本/DOM API 渲染。
+    ui.securityWrap = make("section", "vl-security");
+    ui.securityWrap.setAttribute("aria-label", "安全概览");
+    ui.securityWrap.appendChild(make("h3", "vl-section-title", "安全概览"));
+    var suspBox = make("div", "vl-security-block");
+    suspBox.appendChild(make("h4", "vl-security-subtitle", "热门可疑 IP（今日 Top 5）"));
+    ui.suspiciousList = make("div", "vl-suspicious-list"); ui.suspiciousList.id = "vlSuspicious";
+    suspBox.appendChild(ui.suspiciousList);
+    ui.securityWrap.appendChild(suspBox);
+    var eventBox = make("div", "vl-security-block");
+    eventBox.appendChild(make("h4", "vl-security-subtitle", "最新安全事件"));
+    ui.eventsList = make("div", "vl-events-list"); ui.eventsList.id = "vlEvents";
+    eventBox.appendChild(ui.eventsList);
+    ui.securityWrap.appendChild(eventBox);
     ui.statsWrap.appendChild(ui.statsCards);
+    ui.statsWrap.appendChild(ui.securityWrap);
     ui.statsWrap.appendChild(ui.breakdowns);
     ui.statsWrap.appendChild(ui.statsHint);
     return ui.statsWrap;
@@ -276,9 +364,23 @@
     ui.statsCards.appendChild(statCard("今日独立 IP", uip, (s.todaySampled !== undefined ? "基于今日样本 " + s.todaySampled + " 条" : "基于今日样本"), "vlTodayUnique"));
     ui.statsCards.appendChild(statCard("保留记录总数", total, "管理员清空或过期清理后会减少", "vlTotal"));
     ui.statsCards.appendChild(statCard("保留周期", String(days) + " 天", "超期记录自动清理", "vlRetention"));
+    // 2026-12-28 v2：安全概览新增三张卡（按等级拆开显示可疑数）。
+    var susp = statNum(s.suspiciousToday);
+    var riskHint = "高 " + statNum(s.highRiskToday) + " · 中 " + statNum(s.mediumRiskToday) + " · 低 " + statNum(s.lowRiskToday);
+    ui.statsCards.appendChild(statCard("今日可疑访问", susp, riskHint, "vlSuspiciousToday"));
+    ui.statsCards.appendChild(statCard("今日蜜罐命中", statNum(s.honeypotHitsToday), "来自 honeypot_events", "vlHoneypotToday"));
+    var eventCount = Array.isArray(s.securityEvents) ? s.securityEvents.length : null;
+    ui.statsCards.appendChild(statCard("最新安全事件", statNum(eventCount), "最近高风险/中风险访问与蜜罐命中", "vlSecurityEvents"));
 
     ui.breakdowns.textContent = "";
-    if (!stats) { ui.breakdowns.appendChild(make("p", "vl-breakdown-placeholder", "概览会在读取后显示。")); return; }
+    if (!stats) {
+      renderSuspiciousIps(null);
+      renderSecurityEvents(null);
+      ui.breakdowns.appendChild(make("p", "vl-breakdown-placeholder", "概览会在读取后显示。"));
+      return;
+    }
+    renderSuspiciousIps(stats.topSuspiciousIps);
+    renderSecurityEvents(stats.securityEvents);
     var defs = [
       ["热门页面", "topPages", function (v) { return v; }],
       ["来源主机", "topReferrers", function (v) { return v; }],
@@ -319,6 +421,60 @@
       ui.breakdowns.appendChild(box);
       if (key === "topCountries") ui.statsHint.textContent = "概览由今日与最近样本统计（样本 " + (stats.sampled || 0) + " 条）；只展示数量与公开分类，不展示访客输入或凭据。";
     });
+  }
+
+  /** 渲染“热门可疑 IP Top 5”：可点击 IP 打开详情；为空/无数据显示“暂无”。 */
+  function renderSuspiciousIps(list) {
+    if (!ui.suspiciousList) return;
+    ui.suspiciousList.textContent = "";
+    if (!Array.isArray(list) || !list.length) {
+      ui.suspiciousList.appendChild(make("p", "vl-breakdown-empty", list ? "今日暂无高风险/中风险/低风险访问。" : "概览会在读取后显示。"));
+      return;
+    }
+    list.slice(0, 5).forEach(function (it) {
+      var row = make("div", "vl-suspicious-item");
+      var main = make("div", "vl-suspicious-main");
+      main.appendChild(makeIpElement(it && it.ip, "vl-ip--small"));
+      main.appendChild(riskBadge(it && it.riskLevel));
+      main.appendChild(make("span", "vl-suspicious-count", (Number(it && it.count) || 0) + " 次"));
+      row.appendChild(main);
+      if (it && Array.isArray(it.reasons) && it.reasons.length) appendReasons(row, it.reasons);
+      ui.suspiciousList.appendChild(row);
+    });
+  }
+
+  /** 渲染“最新安全事件”：蜜罐命中高亮，高风险/中风险访问列时间、IP、路径与原因；IP 可点开详情。 */
+  function renderSecurityEvents(list) {
+    if (!ui.eventsList) return;
+    ui.eventsList.textContent = "";
+    if (!Array.isArray(list) || !list.length) {
+      ui.eventsList.appendChild(make("p", "vl-breakdown-empty", list ? "暂无安全事件。" : "概览会在读取后显示。"));
+      return;
+    }
+    var ul = make("div", "vl-event-list"); // 普通 div 列表，避免 ul/li 默认样式在蜜罐页被覆盖
+    list.slice(0, 20).forEach(function (ev) {
+      if (!ev || typeof ev !== "object") return;
+      var row = make("div", "vl-event" + (ev.type === "honeypot" ? " vl-event--honeypot" : ""));
+      var head = make("div", "vl-event-head");
+      head.appendChild(make("time", "vl-event-time", formatTime(ev.tsMs)));
+      var typeText = ev.type === "honeypot" ? "蜜罐命中" : (ev.type === "visit" ? "访问" : "事件");
+      var typeTag = make("span", "vl-event-type", typeText);
+      if (ev.type === "honeypot") typeTag.className += " vl-event-type--honeypot";
+      head.appendChild(typeTag);
+      if (ev.ip) head.appendChild(makeIpElement(ev.ip, "vl-ip--small"));
+      head.appendChild(riskBadge(ev.riskLevel || (ev.type === "honeypot" ? "high" : "normal"), ev.type === "honeypot" ? "蜜罐命中" : null));
+      row.appendChild(head);
+      var detail = make("div", "vl-event-detail");
+      var label = ev.label || (ev.type === "honeypot" ? "蜜罐命中" : "访问");
+      var path = ev.path || "/";
+      detail.appendChild(make("span", "vl-event-label", String(label)));
+      detail.appendChild(make("span", "vl-event-path", String(path)));
+      if (ev.title && ev.type === "visit") detail.appendChild(make("span", "vl-event-title", String(ev.title)));
+      row.appendChild(detail);
+      if (Array.isArray(ev.reasons) && ev.reasons.length) appendReasons(row, ev.reasons);
+      ul.appendChild(row);
+    });
+    ui.eventsList.appendChild(ul);
   }
 
   /* ---------------- 列表渲染 ---------------- */
@@ -372,8 +528,12 @@
     var time = make("time", "vl-time", formatTime(item.tsMs));
     time.setAttribute("datetime", item.time || "");
     head.appendChild(time);
-    head.appendChild(make("span", "vl-ip", item.ip || "未知 IP"));
+    head.appendChild(makeIpElement(item.ip || "未知 IP"));
     head.appendChild(make("span", "vl-type-tag", page.type || "other"));
+    head.appendChild(riskBadge(item.riskLevel));
+    if (Array.isArray(item.reasons) && item.reasons.some(function (r) { return String(r).indexOf("蜜罐") >= 0; })) {
+      head.appendChild(make("span", "vl-type-tag vl-type-tag--honeypot", "蜜罐命中"));
+    }
     head.appendChild(make("span", "vl-spacer"));
     var del = make("button", "vl-btn vl-btn--danger vl-btn--small", "删除");
     del.type = "button";
@@ -390,6 +550,7 @@
     summary.appendChild(summaryField("屏幕/视口", screenText(item)));
     summary.appendChild(summaryField("国家/地区", cf["cf-ipcountry"] || "未知"));
     card.appendChild(summary);
+    if (Array.isArray(item.reasons) && item.reasons.length) appendReasons(card, item.reasons);
 
     var uaLine = make("p", "vl-ua", "UA：" + (item.userAgent || browser.userAgent || "未记录"));
     card.appendChild(uaLine);
@@ -443,6 +604,8 @@
     if (ui.ip.value.trim()) body.ip = ui.ip.value.trim();
     if (ui.path.value.trim()) body.path = ui.path.value.trim();
     if (ui.device.value.trim()) body.device = ui.device.value.trim();
+    if (ui.risk && ui.risk.value) body.risk = ui.risk.value;
+    if (ui.onlySuspicious && ui.onlySuspicious.checked) body.onlySuspicious = true;
     return body;
   }
 
@@ -615,7 +778,7 @@
   /** 本地生成 CSV；数据来自当前已加载列表，包含关键列与完整 JSON，不额外请求服务器。 */
   function exportCsv() {
     if (!state.items.length) return;
-    var header = ["时间(北京时间)", "IP", "IP链", "页面路径", "标题", "来源", "设备类型", "浏览器", "系统", "语言", "时区", "屏幕/视口", "国家/地区", "UA", "完整JSON"];
+    var header = ["时间(北京时间)", "IP", "IP链", "风险等级", "风险原因", "页面路径", "标题", "来源", "设备类型", "浏览器", "系统", "语言", "时区", "屏幕/视口", "国家/地区", "UA", "完整JSON"];
     var rows = [header];
     state.items.forEach(function (it) {
       var page = (it.client && it.client.page) || {};
@@ -624,7 +787,8 @@
       var cf = it.cf || {};
       var ua = it.ua || {};
       rows.push([
-        formatTime(it.tsMs), it.ip || "", it.ipChain || "", page.pathname || "", page.title || "",
+        formatTime(it.tsMs), it.ip || "", it.ipChain || "", RISK_LABELS[riskLevel(it.riskLevel)], (it.reasons || []).join("；"),
+        page.pathname || "", page.title || "",
         referrerText(it), mappedDeviceType(it), ua.browser || "", ua.os || "", browser.language || "",
         locale.timeZone || "", screenText(it), cf["cf-ipcountry"] || "", it.userAgent || "", JSON.stringify(it)
       ]);
@@ -645,6 +809,295 @@
       setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
       setNotice("已生成 CSV（" + state.items.length + " 条，本地导出）。", "ok");
     } catch (e) { setNotice("导出失败：当前浏览器不支持本地下载。", "error"); }
+  }
+
+  /* ---------------- IP 详情弹层：按 IP 合并访问 / 蜜罐 / 留言时间线（2026-12-28 v2） ---------------- */
+  /** 弹层内的提示条（与主列表提示条分开，互不覆盖）。 */
+  function setIpNotice(text, kind) {
+    if (!ui.ipNotice) return;
+    if (!text) { ui.ipNotice.hidden = true; ui.ipNotice.textContent = ""; ui.ipNotice.className = "vl-notice"; return; }
+    ui.ipNotice.textContent = String(text);
+    ui.ipNotice.className = "vl-notice" + (kind ? " is-" + kind : "");
+    ui.ipNotice.hidden = false;
+  }
+
+  /** 惰性创建原生 <dialog>；只建一次，追加到 body，避免页面主布局被它撑开。 */
+  function ensureIpDialog() {
+    if (ui.ipDialog) return ui.ipDialog;
+    var dlg = document.createElement("dialog");
+    dlg.className = "vl-ip-dialog"; dlg.id = "vlIpDialog";
+    dlg.setAttribute("aria-labelledby", "vlIpTitle");
+    var head = make("div", "vl-ip-head");
+    var left = make("div", "vl-ip-head-main");
+    left.appendChild(make("p", "vl-eyebrow", "IP 关联"));
+    var h2 = make("h2", "vl-ip-title", "IP 详情"); h2.id = "vlIpTitle";
+    left.appendChild(h2);
+    ui.ipSub = make("p", "vl-updated", ""); ui.ipSub.id = "vlIpSub";
+    left.appendChild(ui.ipSub);
+    ui.ipClose = make("button", "vl-btn", "关闭");
+    ui.ipClose.type = "button"; ui.ipClose.id = "vlIpClose";
+    head.appendChild(left); head.appendChild(ui.ipClose);
+    dlg.appendChild(head);
+    ui.ipNotice = make("p", "vl-notice"); ui.ipNotice.id = "vlIpNotice";
+    ui.ipNotice.setAttribute("role", "status"); ui.ipNotice.setAttribute("aria-live", "polite"); ui.ipNotice.hidden = true;
+    dlg.appendChild(ui.ipNotice);
+    ui.ipSummary = make("div", "vl-ip-summary"); ui.ipSummary.id = "vlIpSummary";
+    dlg.appendChild(ui.ipSummary);
+    ui.ipFilters = make("div", "vl-ip-filters"); ui.ipFilters.id = "vlIpFilters";
+    dlg.appendChild(ui.ipFilters);
+    ui.ipTimeline = make("div", "vl-timeline"); ui.ipTimeline.id = "vlIpTimeline";
+    ui.ipTimeline.setAttribute("aria-live", "polite");
+    dlg.appendChild(ui.ipTimeline);
+    document.body.appendChild(dlg);
+    ui.ipDialog = dlg;
+    ui.ipClose.addEventListener("click", closeIp);
+    dlg.addEventListener("click", function (e) { if (e.target === dlg) closeIp(); });
+    dlg.addEventListener("close", clearIpContent);
+    return dlg;
+  }
+
+  /** 清空弹层里的敏感 DOM（关闭/换 IP 时调用，不发请求）。 */
+  function clearIpContent() {
+    state.ipData = null;
+    state.ipFilter = "all";
+    state.ip = "";
+    state.ipLoading = false;
+    if (ui.ipSub) ui.ipSub.textContent = "";
+    if (ui.ipSummary) ui.ipSummary.textContent = "";
+    if (ui.ipFilters) ui.ipFilters.textContent = "";
+    if (ui.ipTimeline) ui.ipTimeline.textContent = "";
+    setIpNotice("", "");
+  }
+
+  /** 关闭 IP 详情弹层并作废在途响应；不清空主列表数据。 */
+  function closeIp() {
+    state.ipSeq++;
+    if (!ui.ipDialog) return;
+    try {
+      if (ui.ipDialog.open && typeof ui.ipDialog.close === "function") ui.ipDialog.close();
+      else { ui.ipDialog.removeAttribute("open"); clearIpContent(); }
+    } catch (e) { clearIpContent(); }
+  }
+
+  /** 打开某个 IP 的详情：只对已确认真实站长开放；弹层内请求失败不影响下面的原页面。 */
+  function openIp(ip) {
+    if (!state.ownerReady || !isOwnerUser(currentUser())) return;
+    if (!isLikelyIp(ip)) { setNotice("IP 格式不正确，无法查看详情。", "error"); return; }
+    ensureIpDialog();
+    clearIpContent();
+    state.ip = String(ip).trim();
+    state.ipLoading = true;
+    var epoch = ++state.ipSeq;
+    ui.ipSub.textContent = "正在读取该 IP 的访问 / 蜜罐 / 留言…";
+    if (!ui.ipDialog.open) {
+      try {
+        if (typeof ui.ipDialog.showModal === "function") ui.ipDialog.showModal();
+        else ui.ipDialog.setAttribute("open", "");
+      } catch (e) {}
+    }
+    ui.ipSummary.appendChild(make("p", "vl-breakdown-empty", "正在读取 IP 关联记录…"));
+    loadIp(state.ip, epoch);
+  }
+
+  /** 拉取 IP 详情；401/403 关闭弹层并清空整页数据，其他错误只在弹层里提示。 */
+  function loadIp(ip, epoch) {
+    if (!state.ownerReady) return;
+    apiFetch("/api/visit-log/ip", { ip: ip, limit: 200 }).then(function (res) {
+      if (epoch !== state.ipSeq) return null;
+      if (res.status === 401 || res.status === 403) {
+        closeIp();
+        showForbidden(res.status === 401 ? "登录状态已过期，请重新登录站长账号。" : "当前账号没有查看访问记录的权限（仅站长可用）。");
+        return null;
+      }
+      if (!res.ok) throw { code: "http-" + res.status };
+      return res.json().catch(function () { throw { code: "bad-json" }; }).then(function (data) {
+        if (epoch !== state.ipSeq) return;
+        if (!data || typeof data !== "object") throw { code: "bad-json" };
+        state.ipData = data;
+        state.ipFilter = "all";
+        state.ipLoading = false;
+        renderIp();
+      });
+    }).catch(function (e) {
+      if (epoch !== state.ipSeq) return;
+      state.ipLoading = false;
+      if (e && e.code === "no-owner") {
+        closeIp(); state.ownerReady = false;
+        showForbidden("登录状态已过期，请重新登录站长账号。");
+        return;
+      }
+      var msg = e && /^http-/.test(e.code || "") ? statusMessage(Number(String(e.code).slice(5))) : "读取失败：暂时连不上后台服务，请检查网络后重试。";
+      setIpNotice(msg, "error");
+      if (ui.ipTimeline) {
+        ui.ipTimeline.textContent = "";
+        ui.ipTimeline.appendChild(make("p", "vl-breakdown-empty", "读取失败：" + msg));
+      }
+    });
+  }
+
+  /** 弹层顶部摘要卡：首次/最近出现、次数、独立路径、蜜罐、留言、最高风险。 */
+  function renderIpSummary(data) {
+    if (!ui.ipSummary) return;
+    ui.ipSummary.textContent = "";
+    var s = data.summary || {};
+    function card(label, valueNode, hint, id) {
+      var c = make("article", "vl-ip-stat");
+      c.appendChild(make("span", "vl-ip-stat-label", label));
+      var v = make("strong", "vl-ip-stat-val");
+      if (valueNode && valueNode.nodeType === 1) v.appendChild(valueNode);
+      else v.textContent = String(valueNode === undefined || valueNode === null ? "—" : valueNode);
+      c.appendChild(v);
+      if (id) c.id = id;
+      if (hint) c.appendChild(make("span", "vl-ip-stat-hint", hint));
+      ui.ipSummary.appendChild(c);
+    }
+    card("首次出现", s.firstSeenTs ? formatTime(s.firstSeenTs) : "—", "访问/蜜罐/留言中最早时间", "vlIpFirst");
+    card("最近出现", s.lastSeenTs ? formatTime(s.lastSeenTs) : "—", "访问/蜜罐/留言中最新时间", "vlIpLast");
+    var visitsHint = (s.visitsSampled !== undefined && s.visitsCount !== undefined && s.visitsSampled !== s.visitsCount) ? "返回样本 " + s.visitsSampled + " / 共 " + s.visitsCount : "访问日志条数";
+    card("访问次数", statNum(s.visitsCount), visitsHint, "vlIpVisitsCount");
+    card("独立路径", statNum(s.uniquePaths), "基于已拉取的访问样本", "vlIpUniquePaths");
+    card("蜜罐命中", statNum(s.honeypotHits), "honeypot_events（不在此删除）", "vlIpHoneypot");
+    card("留言", statNum(s.messages), "contact_messages", "vlIpMessages");
+    card("最高风险", riskBadge(s.highestRisk || "normal"), "综合访问/蜜罐命中", "vlIpHighestRisk");
+  }
+
+  /** 弹层筛选按钮：全部 / 访问 / 蜜罐命中 / 留言；数字来自摘要总数。 */
+  function renderIpFilters() {
+    if (!ui.ipFilters) return;
+    ui.ipFilters.textContent = "";
+    var data = state.ipData || {};
+    var s = data.summary || {};
+    var defs = [
+      ["all", "全部", (data.visits ? data.visits.length : 0) + (data.honeypotHits ? data.honeypotHits.length : 0) + (data.messages ? data.messages.length : 0)],
+      ["visit", "访问", s.visitsCount !== undefined ? s.visitsCount : (data.visits ? data.visits.length : 0)],
+      ["honeypot", "蜜罐命中", s.honeypotHits !== undefined ? s.honeypotHits : (data.honeypotHits ? data.honeypotHits.length : 0)],
+      ["message", "留言", s.messages !== undefined ? s.messages : (data.messages ? data.messages.length : 0)]
+    ];
+    defs.forEach(function (d) {
+      var active = state.ipFilter === d[0];
+      var b = make("button", "vl-ip-filter" + (active ? " is-active" : ""), d[1] + "（" + d[2] + "）");
+      b.type = "button";
+      b.setAttribute("aria-pressed", active ? "true" : "false");
+      b.addEventListener("click", function () {
+        state.ipFilter = d[0];
+        renderIpFilters();
+        renderIpTimeline();
+      });
+      ui.ipFilters.appendChild(b);
+    });
+  }
+
+  /** 合并三类事件并按时间倒序渲染；事件内容全部是 textContent。 */
+  function renderIpTimeline() {
+    if (!ui.ipTimeline) return;
+    ui.ipTimeline.textContent = "";
+    var data = state.ipData || {};
+    var events = [];
+    (data.visits || []).forEach(function (v) { events.push({ kind: "visit", tsMs: Number(v.tsMs) || 0, item: v }); });
+    (data.honeypotHits || []).forEach(function (h) { events.push({ kind: "honeypot", tsMs: Number(h.tsMs) || 0, item: h }); });
+    (data.messages || []).forEach(function (m) { events.push({ kind: "message", tsMs: Number(m.tsMs) || 0, item: m }); });
+    if (state.ipFilter !== "all") events = events.filter(function (e) { return e.kind === state.ipFilter; });
+    events.sort(function (a, b) { return b.tsMs - a.tsMs; });
+    if (!events.length) {
+      ui.ipTimeline.appendChild(make("p", "vl-breakdown-empty", "该 IP 暂无相关记录，或当前筛选下为空。"));
+      return;
+    }
+    var frag = document.createDocumentFragment();
+    events.forEach(function (ev) {
+      var it = ev.item || {};
+      var row = make("article", "vl-timeline-item vl-timeline--" + ev.kind);
+      var head = make("div", "vl-timeline-head");
+      head.appendChild(make("time", "vl-event-time", formatTime(ev.tsMs)));
+      var kindLabel = ev.kind === "visit" ? "访问" : (ev.kind === "honeypot" ? "蜜罐命中" : "留言");
+      head.appendChild(make("span", "vl-event-type" + (ev.kind === "honeypot" ? " vl-event-type--honeypot" : ""), kindLabel));
+      if (ev.kind === "visit") head.appendChild(riskBadge(it.riskLevel));
+      else if (ev.kind === "honeypot") head.appendChild(riskBadge("high", "高风险"));
+      head.appendChild(make("span", "vl-spacer"));
+      if (ev.kind === "visit" && it.id) {
+        var delV = make("button", "vl-btn vl-btn--danger vl-btn--small", "删除");
+        delV.type = "button"; delV.setAttribute("aria-label", "删除这条访问记录");
+        delV.addEventListener("click", function () { deleteIpVisit(it, delV); });
+        head.appendChild(delV);
+      } else if (ev.kind === "message" && it.id) {
+        var delM = make("button", "vl-btn vl-btn--danger vl-btn--small", "删除留言");
+        delM.type = "button"; delM.setAttribute("aria-label", "删除这条留言");
+        delM.addEventListener("click", function () { deleteIpMessage(it, delM); });
+        head.appendChild(delM);
+      }
+      row.appendChild(head);
+      if (ev.kind === "visit") {
+        var page = (it.client && it.client.page) || {};
+        row.appendChild(make("p", "vl-timeline-main", (page.pathname || "/") + (page.title ? " · " + page.title : "")));
+        if (Array.isArray(it.reasons) && it.reasons.length) appendReasons(row, it.reasons);
+      } else if (ev.kind === "honeypot") {
+        var hpLabel = it.type === "login_attempt" ? "尝试假登录" : "打开假后台";
+        row.appendChild(make("p", "vl-timeline-main", hpLabel + " · " + (it.path || "/old-admin/")));
+        row.appendChild(make("p", "vl-timeline-sub", "来源：" + (it.source || "未知来源")));
+      } else {
+        row.appendChild(make("p", "vl-timeline-main", (it.name || "(匿名)") + "：" + (it.text || "（空留言）")));
+        row.appendChild(make("p", "vl-timeline-sub", "IP：" + (it.ip || state.ip || "未记录")));
+      }
+      frag.appendChild(row);
+    });
+    ui.ipTimeline.appendChild(frag);
+  }
+
+  /** 渲染整个 IP 详情弹层（摘要 + 筛选 + 时间线）。 */
+  function renderIp() {
+    var data = state.ipData;
+    if (!data) return;
+    var visits = Array.isArray(data.visits) ? data.visits : [];
+    var hp = Array.isArray(data.honeypotHits) ? data.honeypotHits : [];
+    var msgs = Array.isArray(data.messages) ? data.messages : [];
+    ui.ipSub.textContent = "IP：" + (data.ip || state.ip) + " · 已返回 " + visits.length + " 条访问 / " + hp.length + " 条蜜罐 / " + msgs.length + " 条留言（按时间倒序）";
+    renderIpSummary(data);
+    renderIpFilters();
+    renderIpTimeline();
+  }
+
+  /** 在 IP 详情里删除一条访问记录（二次确认 + visit-log/delete）；成功后重载详情并刷新主列表。 */
+  function deleteIpVisit(item, btn) {
+    if (!item || !item.id) return;
+    var ok = false;
+    try { ok = window.confirm("确定删除这条访问记录吗？删除后不能恢复。\nIP：" + (item.ip || state.ip || "未知")); } catch (e) { ok = false; }
+    if (!ok) return;
+    if (btn) { btn.disabled = true; btn.textContent = "删除中…"; }
+    apiFetch("/api/visit-log/delete", { id: item.id }).then(function (res) {
+      if (res.status === 401 || res.status === 403) {
+        closeIp(); showForbidden(res.status === 401 ? "登录状态已过期，请重新登录站长账号。" : "当前账号没有查看访问记录的权限（仅站长可用）。");
+        return null;
+      }
+      if (!res.ok) throw { code: "http-" + res.status };
+      var ip = state.ip;
+      openIp(ip);
+      setIpNotice("已删除这条访问记录。", "ok");
+      if (state.loadedOnce) refresh();
+    }).catch(function (e) {
+      if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "删除"; }
+      setIpNotice(e && /^http-/.test(e.code || "") ? statusMessage(Number(String(e.code).slice(5))) : "删除失败：暂时连不上后台服务，请稍后重试。", "error");
+    });
+  }
+
+  /** 在 IP 详情里删除一条留言（二次确认 + 既有 feedback/delete）；不触碰蜜罐数据。 */
+  function deleteIpMessage(item, btn) {
+    if (!item || !item.id) return;
+    var ok = false;
+    try { ok = window.confirm("确定删除这条留言吗？删除后不能恢复。\nIP：" + (item.ip || state.ip || "未知")); } catch (e) { ok = false; }
+    if (!ok) return;
+    if (btn) { btn.disabled = true; btn.textContent = "删除中…"; }
+    apiFetch("/api/feedback/delete", { id: item.id }).then(function (res) {
+      if (res.status === 401 || res.status === 403) {
+        closeIp(); showForbidden(res.status === 401 ? "登录状态已过期，请重新登录站长账号。" : "当前账号没有查看访问记录的权限（仅站长可用）。");
+        return null;
+      }
+      if (!res.ok) throw { code: "http-" + res.status };
+      var ip = state.ip;
+      openIp(ip);
+      setIpNotice("已删除这条留言。", "ok");
+    }).catch(function (e) {
+      if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "删除留言"; }
+      setIpNotice(e && /^http-/.test(e.code || "") ? statusMessage(Number(String(e.code).slice(5))) : "删除失败：暂时连不上后台服务，请稍后重试。", "error");
+    });
   }
 
   function bindEvents() {
@@ -670,6 +1123,8 @@
     ui.reset.addEventListener("click", function () {
       ui.from.value = ""; ui.to.value = ""; ui.ip.value = ""; ui.path.value = ""; ui.device.value = "";
       ui.limit.value = String(LIMIT_DEFAULT);
+      if (ui.risk) ui.risk.value = "";
+      if (ui.onlySuspicious) ui.onlySuspicious.checked = false;
       if (!state.ownerReady) return;
       state.seq++;
       var epoch = state.seq;
@@ -699,6 +1154,7 @@
       var changed = state.ownerReady !== ok;
       state.ownerReady = ok;
       if (!ok) {
+        closeIp();
         if (changed || !gateShown) {
           gateShown = true;
           state.seq++;
@@ -765,7 +1221,9 @@
   // 对外暴露最小接口：owner.js 在切到「访问记录」标签、honeypot 页在切到访问记录面板时调用 activate()。
   window.MMVisitLog = {
     activate: activate,
-    refresh: function () { refresh(); }
+    refresh: function () { refresh(); },
+    openIp: openIp,
+    closeIp: closeIp
   };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });

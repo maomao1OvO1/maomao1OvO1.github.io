@@ -145,6 +145,43 @@
         elRefresh.textContent = loading ? "刷新中…" : "刷新数据";
     }
 
+    /** 是否是可用于 IP 详情查询的 IP 文本（粗校验；真正校验在后端）。 */
+    function isIpLike(raw) {
+        var s = String(raw || "").trim();
+        if (!s || s === "unknown") return false;
+        if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) return s.split(".").every(function (n) { var x = Number(n); return x >= 0 && x <= 255; });
+        return s.indexOf(":") > 0 && /^[0-9a-fA-F:]+$/.test(s);
+    }
+
+    /** 把来源概览里的 IP 做成可点击按钮：点击打开共用组件的 IP 详情（2026-12-28 v2）。 */
+    function appendSourceCell(td, item, text) {
+        var ip = (item && typeof item.ip === "string" && isIpLike(item.ip)) ? item.ip.trim() : "";
+        var rest = text;
+        if (!ip) {
+            var first = text.split(/ · |\s+/)[0];
+            if (isIpLike(first)) ip = first;
+        }
+        if (!ip || !window.MMVisitLog || typeof window.MMVisitLog.openIp !== "function") {
+            td.textContent = text;
+            return;
+        }
+        if (text.indexOf(ip) === 0) rest = text.slice(ip.length);
+        else rest = text.replace(ip, "");
+        rest = rest.replace(/^\s*(?:·\s*)?/, "");
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "vl-ip-link hp-ip-link";
+        btn.textContent = ip;
+        btn.setAttribute("aria-label", "查看 IP " + ip + " 的关联记录");
+        btn.addEventListener("click", function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            try { window.MMVisitLog.openIp(ip); } catch (err) {}
+        });
+        td.appendChild(btn);
+        if (rest) td.appendChild(document.createTextNode(" · " + rest));
+    }
+
     // 用纯 DOM API 创建一条记录行；桌面是表格行，手机由 CSS 改为堆叠卡片（td[data-label] 为字段名）。
     /**
      * 把一条最近记录转成 <tr>（4 个 td：时间、类型、来源概览、路径）。
@@ -158,7 +195,7 @@
         var cells = [
             { label: "时间", text: formatTime(item && item.time), cls: "hp-time" },
             { label: "类型", text: TYPE_LABELS[type] || "未知事件", cls: "hp-tag-cell", tag: type },
-            { label: "来源概览", text: (item && typeof item.source === "string" && item.source) ? item.source : "未知来源", cls: "hp-source" },
+            { label: "来源概览", text: (item && typeof item.source === "string" && item.source) ? item.source : "未知来源", cls: "hp-source", source: true },
             { label: "路径", text: (item && typeof item.path === "string" && item.path) ? item.path : "/old-admin/", cls: "hp-path" }
         ];
         cells.forEach(function (c) {
@@ -171,6 +208,8 @@
                 tag.className = "hp-tag " + (c.tag === "login_attempt" ? "hp-tag--login" : "hp-tag--visit");
                 tag.textContent = c.text;
                 td.appendChild(tag);
+            } else if (c.source) {
+                appendSourceCell(td, item, c.text);
             } else {
                 td.textContent = c.text;
             }
