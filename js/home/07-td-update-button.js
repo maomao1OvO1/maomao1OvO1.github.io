@@ -7,6 +7,9 @@
    - 被谁加载：index.html 底部同步引入（当前 ?v=2）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
    - 依赖：DOM 元素、浏览器 fetch/confirm/alert、相对路径 games/td/version.json 发布的版本清单（含 version、versionCode、
      可选的 date、size、note、url）。无外网 API、无 storage、无账号权限；数据是静态 JSON，不是用户可编辑输入。
+   - 额外依赖 MMIcon：按钮文案不是直接写 textContent，而是调用 MMIcon.set(按钮, 文案)——site-icons.js 提供的全局工具，
+     会把普通文字安全转义写入，并把文案里已批准的图标字符换成原创 PNG。site-icons.js 在 index.html 头部同步加载、早于本脚本；
+     若它缺失或加载失败，点击时第一句 MMIcon.set 会抛 ReferenceError，后面的 fetch 不会发出（这一句不在 fetch 的 catch 内）。
    - 主要流程：点按钮 → 临时显示“正在检查…” → 请求带时间戳且禁用缓存的版本清单 → 成功恢复按钮文字并弹出 confirm
      展示版本/日期/大小/说明 → 用户点确定才跳去清单里的下载地址（没有 url 时落到默认 APK 相对路径）；取消则不发下载。
    - 失败回退：HTTP 非 2xx、网络错误或 JSON 解析失败都进入 catch，恢复按钮文案并 alert 原因；不会自动下载或跳转。

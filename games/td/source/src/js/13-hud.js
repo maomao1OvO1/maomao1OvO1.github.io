@@ -624,6 +624,9 @@ function towerShot(elem, x){
   tone({ freq:v.f1, freq2:v.f2, dur:v.dur, vol:v.vol, type:v.type, pan:pan });
 }
 /* 十一种怪各自的「阵亡音」 */
+/* 【2026-12-27 注】「十一种」是旧口径：DIE_VOICE 实际只登记了 10 种基础敌人（normal/fast/armor/shield/healer/
+ * splitter/spawn2/bomber/elite/charger）；BOSS 不走本表（enemyDie 单独调 SFX.bossKill），未登记的
+ * thief/phase/bulwark/airdrop 会回退 normal 的音色，详见下方 DIE_VOICE 表说明。 */
 /* DIE_VOICE 数据表：key=基础敌人类型键；字段同 TOWER_VOICE：n 可选噪声 [时长,音量,截止Hz] 或 null，
  * f1/f2 起止频率 Hz，dur 秒，vol 峰值，type 波形。不同基础兵种用不同走势：normal/fast/shield/healer/splitter
  * 等向上扫频或轻高音，armor/bomber/charger 等向下扫频配低频噪声作厚重爆裂；数值是听感配方，不是战斗伤害。

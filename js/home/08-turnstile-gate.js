@@ -34,9 +34,11 @@
  *     当前引用页为 v6）；其他登录页目前没有接这个文件。它在 DOM 就绪后 boot，依赖 index.html 的 #gateStep2
  *     （登录方式页，默认 display:none；外层 #loginGate 可选，用来观察整扇门的显隐）和其中三个 .lg-btn（Google、GitHub、邮箱登录）；自身创建
  *     #mm-turnstile-style、#mm-turnstile-box、#mm-turnstile-widget，并读取全局 window.turnstile（Cloudflare 官方脚本加载后提供）。
+ *     【2026-12-27 注】以上段为准：index.html 当前引用的是 ?v=7（本段开头的写法正确），“当前引用页为 v6”是上一版注释时的缓存值，保留作历史。
  *   - 术语：Turnstile 是 Cloudflare 提供的人机验证组件；site key 是可公开写在前端的站点标识（不是密码），
  *     真正校验 token 需要配套的 secret key，只能在服务端/Worker 使用，绝不能把 secret key 写进本文件或 HTML。
  *     token 是 Turnstile 验证通过后发出的短期、一次性凭证，只证明“这个组件刚完成过人机验证”，不等于 Firebase 登录。
+ *     fail-open（失效开放）指验证组件缺席、超时或出错时按“放行”处理，优先保住真人能登录；它不是验证通过，后端若要防机器人必须独立校验凭证。
  *   - 正常流程：boot 等 #gateStep2 可见（MutationObserver 监听 style/class）→ begin 注入样式、放框、先锁三按钮 →
  *     加载官方脚本（现用显式 render 模式）→ render 到 #mm-turnstile-widget → 真人完成后 callback 保存 token 并解锁。
  *   - 何时会解锁（fail-open 可用性优先，不是安全放行）：

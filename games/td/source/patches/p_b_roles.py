@@ -25,6 +25,22 @@
 # 留档补充：源码用第一个参数，否则按“本脚本目录/../game.html”定位目标并转绝对路径；只读已有 ELEMS，
 # 缺字段时显示破折号。执行链：读入 src → 检查 ROLES_PATCH_V1 标记 → 三处 rep 逐段改内存 →
 # 全部通过后把旧目标复制为 .pre_roles.bak → UTF-8 覆盖目标。标记来自下面的辅助函数字符串，防重复注入。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：B 路补丁——炮塔角色标签 UI：在建塔面板卡片与图鉴炮塔页展示「角色徽标 + 对单/对群星级」，数据来自 ELEMS 的 role / soloStar / groupStar（由 p_a_towers 一路写入，本补丁只读）。
+# 改了什么（3 次 rep()，每次 old 必须全文恰好命中 1 次）：
+#   ① 在 function buildCard(k){ 之前插入 HELPERS（以 ROLES_PATCH_V1 注释为标记）：ROLE_DASH='—'、ROLE_COLORS 角色→颜色表、roleTagOf / roleColorOf / roleBgOf /
+#      starValOf / starTxtOf / roleRowHTML / roleBookLineHTML 等只读辅助函数（均为旧页面收到的 JS 源码，本 Python 文件不会执行它们）；
+#   ② buildCard：在名称/造价行之后、数值行 statLine(k, 1) 之前插入 roleRowHTML(k)（徽标 + 「对单 ☆☆☆☆☆　对群 ☆☆☆☆☆」，样式全内联、单行不撑高）；
+#   ③ bookTowerCard：在数值行 line2 之后、特效行之前插入 roleBookLineHTML(k)（「角色：… · 对单 … · 对群 …」）。
+# 关键规则与兜底（在 HELPERS 的 JS 里）：roleTagOf 只接受字符串，先用正则 /^[\s\u3000]+|[\s\u3000]+$/g 去掉首尾半角空白与全角空格（U+3000），空串或缺失返回 '—'，超过 4 个字符截断到 4 字（双列卡片窄，防换行）；
+#   roleBgOf 把 #rrggbb 拆成 r,g,b 生成 16% 透明度的 rgba 底色，非法色值回退 rgba(120,160,220,.18)；starValOf 只接受 number 且 isFinite，四舍五入后必须在 1..5，否则返回 -1；
+#   starTxtOf 对 -1 显示「—」，对 1..5 输出 5 个 span（前 n 个实心 ★ 用 onColor，其余空心 ☆ 用暗灰蓝）；roleRowHTML 对单用 #ffd76a、对群用 #8fe4ff。
+# 怎么使用（历史留档）：python3 patches/p_b_roles.py [旧版 html 副本]；不传参数时 TARGET = 脚本目录/../game.html 的绝对路径。
+#   当前仓库源码在 src/ 多文件，单文件 game.html 是生成物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / os / shutil / sys；纯字符串替换（HELPERS 是 raw 字符串 r"""..."""，里面的 \u2605 等转义按字面写入 JS，由浏览器 JS 解释）。
+# 风险与副作用：启动即 io.open(TARGET) 读取（未做存在性判断，目标不存在会抛 FileNotFoundError）；已含 MARK='/* ==== ROLES_PATCH_V1' 则打印跳过并 exit(0)；
+#   rep() 任一处非唯一即 exit(1) 且未写回；三处全部成功后才 shutil.copyfile(TARGET, BAK) 备份为 <目标>.pre_roles.bak 再覆盖写回 TARGET（同名旧备份会被覆盖）。
+# 改版注意：字段约定 d.role / d.soloStar / d.groupStar 可能暂时不存在，缺字段 / 非数字 / 越界一律显示「—」，绝不出现 undefined；改角色名请同步 ROLE_COLORS（未知角色回落 #9fc4f0）。
 import io
 import os
 import shutil

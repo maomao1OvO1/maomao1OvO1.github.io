@@ -20,6 +20,8 @@
  *
  * 【依赖】site-system.css 里的 .mm-leaving / .mm-swap-out / .mm-swap-prep / .mm-swap-in /
  *   .mm-fade-out / .mm-fade-prep / .mm-fade-in 与 @keyframes mmPageIn / mmSwapIn / mmFadeIn。
+ *   - 强制回退：页面加载前设 window.MM_FORCE_PAGE_FADE = true，site-config.js 就不注入 @view-transition，并把
+ *     window.MMTransitionMode.nativeViewTransitions 置为 false；本文件随即走“淡出→导航→CSS 淡入”的基础方案（见 nativeViewTransitions）。
  *
  * 【修改注意点】
  *   - 离开过渡 CSS 用 --mm-t-fast（200ms），本文件 LEAVE_MS=180：在过渡接近完成时就发起导航，
@@ -148,12 +150,25 @@
   var IN_MS = 240;     // 淡入动画时长，与 CSS --mm-t（240ms）一致
   var hasWeakMap = typeof WeakMap === "function";
   var stateMap = hasWeakMap ? new WeakMap() : null;
+  /**
+   * 取某个容器专属的过渡状态（定时器 id + 递增 token）。同一容器连续调用 swap / fadeIn / fadeOut 时，
+   * 每次 token++，旧的 setTimeout 回调醒来发现 token 对不上就自动作废，避免旧内容写回或动画叠加。
+   * @param {Element} el 容器元素。
+   * @returns {{timer:number, token:number}} 该元素共享的可变状态；优先存 WeakMap（元素移除后可被回收，不污染 DOM），
+   *   不支持 WeakMap 的旧浏览器退回元素上的 __mmTState 私有属性。
+   */
   function stateOf(el) {
     if (!hasWeakMap) { return el.__mmTState || (el.__mmTState = { timer: 0, token: 0 }); }
     var st = stateMap.get(el);
     if (!st) { st = { timer: 0, token: 0 }; stateMap.set(el, st); }
     return st;
   }
+  /**
+   * 判断容器当前是否“看不见”：未挂到文档、带 hidden 属性、display:none、visibility:hidden，或没有任何布局盒且不是 fixed。
+   * 隐藏元素没有可观察的过渡，调用方会跳过动画直接执行回调/返回。
+   * @param {Element|null} el 待检查元素；@returns {boolean} true = 隐藏。
+   * 读取计算样式/尺寸可能触发一次布局计算；检测过程若抛错则返回 false（按“可见”处理，走正常动画）。
+   */
   function isHidden(el) {
     try {
       if (!el || !el.isConnected) return true;
@@ -163,6 +178,11 @@
       return el.getClientRects().length === 0 && cs.position !== "fixed";
     } catch (e) { return false; }
   }
+  /**
+   * 清掉本脚本在容器上加过的全部过渡类（fade 系列 + swap 系列）。每次新过渡开始前先调用，
+   * 防止上一轮残留的 .mm-fade-out（opacity:0 !important）把新内容一直压成透明（见下方 swap 的 2026-12-26 修复说明）。
+   * @param {Element} el 容器；内部捕获异常，不向上抛。
+   */
   function clean(el) {
     try { el.classList.remove("mm-fade-out", "mm-fade-prep", "mm-fade-in", "mm-swap-out", "mm-swap-prep", "mm-swap-in"); } catch (e) { /* ignore */ }
   }
@@ -173,6 +193,8 @@
    * @param {{out?:number,in?:number}} [opts] 可选时长（毫秒）；默认 out=140、in=240。
    * @returns {undefined} 无返回值；副作用是修改 el 的 class、设置定时器；减弱动效/隐藏元素时同步执行 mutate。
    */
+  // 时长对不上会被看出来：opts.out / opts.in 只决定 JS 何时执行 mutate、何时移除动画类，并不会改 CSS 的动画时长——
+  // 真正的视觉节奏由 site-system.css 的 .mm-swap-out(140ms) 与 .mm-swap-in(240ms，--mm-t) 决定；改 CSS 时长要同步这里的 OUT_MS / IN_MS。
   function swap(el, mutate, opts) {
     if (typeof el === "string") { try { el = document.querySelector(el); } catch (e) { el = null; } }
     if (typeof mutate !== "function") mutate = function () {};
@@ -214,6 +236,7 @@
   /**
    * 让指定容器播一次淡入（用于刚插入 DOM / 刚取消隐藏的内容）。
    * @param {Element|string} el 容器；减弱动效或不可见时不添加动画类。
+   * @param {{in?:number}} [opts] 可选清理时长（毫秒），默认 240；只决定何时移除 .mm-fade-in，动画时长由该类的 CSS（var(--mm-t) 240ms）固定。
    */
   function fadeIn(el, opts) {
     if (typeof el === "string") { try { el = document.querySelector(el); } catch (e) { el = null; } }
@@ -231,6 +254,9 @@
   /**
    * 淡出并在结束后调用 done（用于要关闭/移除/隐藏的面板）；不会自动恢复可见，
    * 调用方可在需要时用 swap/fadeIn 重新显示。减弱动效或隐藏元素时立即调用 done。
+   * @param {Element|string} el 容器；@param {Function} [done] 等待结束后的回调（默认空函数）；
+   * @param {{out?:number}} [opts] 等待时长（毫秒），默认 140。注意默认 out=140 与 .mm-fade-out 的 CSS 过渡（--mm-t-fast=200ms）不同，
+   *   到 140ms 就调用 done，调用方若要等视觉完全消失需自行再延迟（或只改内容不立刻移除节点）。
    */
   function fadeOut(el, done, opts) {
     if (typeof el === "string") { try { el = document.querySelector(el); } catch (e) { el = null; } }

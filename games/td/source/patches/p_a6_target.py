@@ -4,6 +4,17 @@
 # 运行方式：python3 p_a6_target.py [旧版 html 副本]；不传参时读取写死的旧手机端 game.html。
 # 该脚本把索敌评分从“航点序号减塔距离”改为“已走累计路程减当前血量”，同时给召唤怪补齐累计路程。
 # 仅演示对旧单文件的纯文本替换，不自动构建或回写当前仓库；修改、调用前都应备份到仓库外。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.2 索敌与路径进度补丁——让塔优先打离基地最近的怪，其次打残血怪；给中途召唤的敌人补齐已走路程。
+# 改了什么（5 次 sub()，每次要求旧片段唯一命中）：
+#   ① 敌人生成对象字面量里加 done: 0（「已走路径距离」，单位：路径像素）；② 移动分支到达航点时累加 dist、未到达时累加本帧 step；
+#   ③ 索敌评分 prog 由「e.wp * 10000 - 塔到怪的直线距离」改为「(e.done || 0) * 1e6 - e.hp」（1e6 让路程差压过血量差，血量作次序）；
+#   ④ 在 spawnEnemyAt 前新增 pathLenToWp(i) 累加前 i 个航点之间的直线距离；⑤ 召唤怪设好 e.wp 后补 e.done = pathLenToWp(e.wp)。
+# 怎么使用（历史留档）：python3 p_a6_target.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。只是历史留档，不要对当前 src/ 或当前 game.html 运行。
+# 依赖：Python 3 标准库 io / sys；纯文本替换，不执行 JS。
+# 风险与副作用：sub(old, new, tag, expect=1) 检查命中数等于 expect（本文件只用默认 1），不等则打印后 exit(1) 且未写回；
+#   全部成功后末尾 io.open(P, 'w') 覆盖目标（无备份、无幂等检查、文本模式写出）。
+# 改版注意：e.done 字段、pathLenToWp 与 1e6 系数要和移动/索敌代码配套；锚点来自旧快照，不应为了匹配新源码改 OLD/NEW。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

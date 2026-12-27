@@ -34,6 +34,12 @@
      要评估分页（本轮只补注释不改行为）。保留 score/name 的字段兼容（name 缺失回退解码名）、
      hex 文档 ID 规则、玩家名 HTML 转义 esc 与 GAMES 契约；改共享资源版本号时按项目流程同步缓存版本。
      内联脚本注释里不要出现 script 结束标签文字，以免浏览器提前结束脚本。 -->
+<!-- 【2026-12-27 注】上面两份旧说明里有三处历史措辞已与现状不符，请以本条为准：
+     ① 不再是“读取邮箱与混淆保存的站长邮箱比较”：站长门统一由 site-config.js 的 MMOwner.isOwner(user) 判断（真实 Firebase User + UID 与配置相等 + emailVerified === true），
+        本页不保存、不比较、不显示任何真实邮箱；普通用户/未验证用户只看到友好拦截卡。
+     ② 原注释说的“Firestore 读取密钥”就是代码里的 FS_KEY，它实际是公开的 Firebase Web API Key（项目/应用标识），不是管理员密钥，注释不复制它的值；
+        能否读写由 firestore.rules 裁决，不能把它当作秘密或授权。
+     ③ 前端隐藏/显示只是界面门；scores 本身按规则公开可读，本页只发公开只读 GET、不带凭据、不写数据。 -->
 <html lang="zh-CN">
 
 <head>
@@ -87,6 +93,7 @@ th.pname, td.pname { text-align:left; font-weight:bold; }
 /* 区块：暗色模式覆写 —— body 主题脚本读 localStorage.theme，为 "dark" 时给 body 加 .dark-mode；
    页面底色转 #121212、文字浅色，卡片保留模糊但背景压暗，表头/表格线/返回链接换成暗色紫色系。
    修改亮色配色、新增组件或表格子元素时要同步这里的对比度，否则暗色下可能看不清。 */
+/* 【2026-12-27 注】上面“为 dark 时才加 .dark-mode”是旧说法：现在的页面脚本只在明确保存 "light" 时保持浅色，其余情况（含从未设置）默认加深色类。 */
 /* ===== 深色模式配色（跟随全局 theme 变量）===== */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box, .dark-mode .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
@@ -123,6 +130,7 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 // 使整站（含本页表格/门禁卡片）切换到深色配色。
 // 这段位于 body 开头、表格渲染之前，先定主题避免深色用户看到亮色闪烁；localStorage 是浏览器本地键值存储，
 // 此处只读不写；没有自定义函数、不会发请求，也不会改变汇总数据。
+// 【2026-12-27 注】条件实际是“不等于 light 就加 dark-mode”，即默认深色；上方“若是 dark 就加”是旧版说明。
 if(localStorage.getItem("theme") !== "light"){
     document.body.classList.add("dark-mode");
 }
@@ -182,6 +190,8 @@ if(localStorage.getItem("theme") !== "light"){
    前必须经过 esc 转义；字段名、hex docId 约定与 GAMES 键要保持和 report.js/ranking.html 一致。
    改共享脚本/样式版本号时按项目流程同步缓存，不在注释里写 script 结束标签文字。
    ========================================================================== */
+// 【2026-12-27 注】脚本头里“混淆的 OWNER_EMAIL”已废弃：本页不再读取或比较邮箱，站长门统一由 MMOwner.isOwner(user) 判定
+// （真实 User + UID 匹配 + 邮箱已验证）；脚本实际也未使用其依赖清单里列出的 atob。
 // ============================================================
 // Firestore REST 读取逻辑（本页核心）
 // ============================================================
@@ -229,6 +239,8 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
  * 不匹配时反向切换，并以 #gateWhy 的 textContent 显示“已登录非站长”或“请先登录”。不携带 token、不发写请求。
  * 仅控制界面显隐；本页数据接口本来公开可读，不能把这里的邮箱比较当作服务端授权或敏感数据保护。
  */
+// 【2026-12-27 注】上面 JSDoc 的“取 email 转小写与 OWNER_EMAIL 全等比较”是旧实现：回调实际调用 MMOwner.isOwner(user)，
+// 要求真实 Firebase User、UID 匹配且邮箱已验证；不读 OWNER_EMAIL 也不再比较邮箱。前端仍只控制显隐，不是授权。
 firebase.auth().onAuthStateChanged(function(user){
     if (window.MMOwner && window.MMOwner.isOwner(user)) {
         // 真实站长：隐藏友好提示、恢复管理页标题，显示面板并加载公开只读成绩。

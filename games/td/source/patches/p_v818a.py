@@ -2,6 +2,25 @@
 # v8.18 (1) 天气介绍：点 HUD 天气框弹说明面板 + 图鉴新增「天气」页（全部数据驱动）
 # 留档补充：p 为启动工作目录下的旧单文件 game.html，不用于当前 src/；UTF-8 整读 s，rep 先 assert 全篇恰好 cnt 次，
 # 再改内存，全部成功才尾行写回。天气页与 WX_ADVICE 是说明展示，不替代实际天气结算，WEATHER_KEYS/weather/title 等为旧页面全局。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.18 (1) 天气介绍——点 HUD 上的天气框弹出「元素天气说明」面板（列出每种天气的效果与应对建议，当前生效高亮）；图鉴新增第 7 个页签「🌤 天气」页（同样数据驱动，读 WEATHERS / WEATHER_KEYS）。
+# 改了什么（共 9 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① HUD 的 <div class="stat" id="wxBox" …> 行内样式末尾追加 cursor:pointer;（提示可点，不改天气结算）；
+#   ② 在「选择模式下点战场：找最近的敌人 / 对应的塔」注释前插入 WX 代码块（WX.strip()）：
+#      WX_ADVICE：七种天气 key（none / heat / cold / storm / miasma / iron / silence）的中文应对建议（quote 自 WEATHERS[x].desc 之外的手写建议）；
+#      wxSwitchNote()：isDaily 时返回「每日挑战天气锁定」；wave <= 3 返回「前 3 波固定平稳，第 4 波开始每 3 波换一次」；否则从 nxt = wave + 1 起 while ((nxt - 4) % 3 !== 0) nxt++ 找到下一个 4+3k 的切换波次，显示 WEATHERS[nextWeather] 的图标、名称与预告文字；
+#      showWeatherHelp(brief)：lastPanel = 'weather'；running = false; paused = true；setSkipBtnVisible(false)（复用 #buffOv 必须禁掉「跳过换金币」）；brief 未传则取全局 UI_BRIEF；在 #buffList 渲染标题与说明、wxSwitchNote()；遍历 WEATHER_KEYS 为每种天气生成卡片（当前天气 w 对应 weather 时高亮并挂「本波生效」徽章；简短版只显示 头部 + 应对建议，完整版显示 头部 + 「效果：w.desc」+「应对：WX_ADVICE」）；随后 appendBriefToggle(el) 加详略切换按钮；末尾 #wxHelpClose「知道了」按钮点击 stopPropagation → closeBuffPanel() → running = true; paused = false; last = 0；最后移除 #buffOv 的 hidden；
+#   ③ rerenderLastPanel 的 else-if 链在 skill 之后追加 `else if (lastPanel === 'weather') showWeatherHelp(UI_BRIEF);`；
+#   ④ 图鉴页签在 #bookTabInfo 之后新增 `<button class="btn" id="bookTabWx" …>🌤 天气</button>`；⑤ bookRenderTabs 的 ids 表增加 wx:'bookTabWx'；
+#   ⑥ bookRender 在 `} else if (bookTab === 'info'){ h = bookInfoCard();` 之前插入 `} else if (bookTab === 'wx'){` 分支：_wcur = (typeof weather === 'string') ? weather : 'none'；先拼说明（前 3 波平稳、第 4 波起每 3 波换一次、切换前一波在顶部预告栏提示；顺序固定循环 WEATHER_KEYS 的 图标+名称 用 ' → ' 连接；天气同时影响塔与敌人），再遍历 _wkeys = ['none'].concat(WEATHER_KEYS)，逐个 h += bookWeatherCard(key, _wcur)；
+#   ⑦ #bookSub 副标题在 `(bookTab === 'sys') ? …` 之前插入 `(bookTab === 'wx') ? ('共 ' + (WEATHER_KEYS.length + 1) + ' 种天气 · 每 3 波切换 · 有得有失')`；
+#   ⑧ 在 function bookBuffCard(c){ 之前插入 bookWeatherCard(k, cur)：从 WEATHERS[k] 取 icon/name/desc，k === cur 时高亮并在标题右侧加「当前」徽章；应对建议行带 class="udesc"（简易模式下隐藏说明，呼应 v8.14）；
+#   ⑨ 在 on('pauseBtn', …) 之后绑定 `on('wxBox', function(){ showWeatherHelp(); });`。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v818a.py（脚本读写相对路径 p='game.html'，不是脚本目录）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 v8.18 之前的天气系统全局（WEATHERS、WEATHER_KEYS、weather、nextWeather、isDaily、wx()、closeBuffPanel）、p_v812（setSkipBtnVisible）、p_v814（UI_BRIEF、lastPanel、appendBriefToggle、udesc）、p_r_codex（bookRenderTabs ids 表、bookRender 分支、bookBuffCard 锚点、RESO_LIST）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；9 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。WX 块与天气说明只用于展示，不参与实际天气伤害/减速结算。
+# 阅读提示（仅按代码可见行为）：本文件只给 HUD 的 #wxBox 绑定了点击，也把 #bookTabWx 按钮加进了 HTML 与高亮 ids 表，但没有写 on('bookTabWx', …) 的页签点击监听——这正是 p_v825 后来修的「图鉴天气页签点不动」根因之一（v8.25 补绑定）。
+# 改版注意：以后新增图鉴页签必须同时补 按钮 HTML、bookRenderTabs 的 ids 表、bookRender 分支与 #bookSub 文案、以及 on('bookTabXxx', …) 事件绑定四处；新增天气往 WEATHERS 加条目后天气页会自动多一条。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

@@ -4,6 +4,24 @@
 # 目标路径来自第一个命令行参数，缺省为旧手机端单文件 game.html；这里不改当前 src/ 或构建产物。
 # 工作方式：把主循环“世界更新”抽成 stepSim(d) 并按时长拆子步，speedSteps 决定子步数；每处 sub 都要求
 # 旧片段唯一命中，全部成功才 UTF-8 写回。速度档位只在普通 1/2 与无尽多档之间切换，并在开局重置。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.3 无尽模式倍速——普通关卡仍只有 1x / 2x，无尽模式扩展为 1 / 2 / 5 / 10 / 100x；高倍速用「子步推进」保证塔照常开火、怪不会一帧瞬移穿过射程或漏判。
+# 改了什么（5 次 sub()，每次旧片段必须恰好命中 1 次）：
+#   ① 主循环：原来直接写在 if (running && !paused && !menuPause) 里的世界更新，改成 simSteps = speedSteps()、simSub = dt / simSteps，
+#      循环 simSteps 次：gameT += simSub; stepSim(simSub); 若中途 running / paused / menuPause 变化（波次结算、失守等）就 break；循环后 updateHud()；
+#   ② 在 speedMul 声明后新增 SPEED_LIST_NORMAL=[1,2]、SPEED_LIST_ENDLESS=[1,2,5,10,100]、speedSteps()、updateSpeedBtn() 与「一个子步的世界更新」stepSim(d)；
+#   ③ #speedBtn 点击处理改为按当前模式对应档位表循环切换（找不到旧值时 idx=0），用 updateSpeedBtn() 刷新按钮文字；仍保留 last=0 防止跨倍速跳时间；
+#   ④ startLevel 里 hideSel() 之后加 speedMul = 1; updateSpeedBtn(); ⑤ 进入无尽模式的 endless = true; 后也重置为 1x 并刷新按钮。
+# 关键数值：speedSteps() 中 speedMul ≤ 2 时返回 max(1, round(speedMul))；≤ 5 返回 5；≤ 10 返回 10；否则返回 20。
+#   于是 5x = 5 个子步 × 每步 1 倍、10x = 10 个 × 1 倍、100x = 20 个子步 × 每步 5 倍时间——单个子步最多只推进「约 5 倍」的页面帧，避免一次 dt 过大。
+#   子步内闪电/传送仍为同一套 updateEnemies / updateBossSkills / flushPendingSpawn / updateTowers 顺序。
+# 怎么使用（历史留档）：python3 p_a10_speed.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前 src/ 多文件版本不适用，不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；纯字符串替换，不执行 JS。
+# 风险与副作用：sub 命中≠1 则打印并 exit(1)，退出前尚未写回；5 处全成功才 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+#   抽出的 stepSim(d) 与原循环必须一致；如果只改主循环没加 stepSim（或反之）会直接出错，因此五处需整组看。
+# 改版注意：倍速上限、子步表（5/10/20）与当前主循环的暂停/结算中断条件配套；调倍速记得同步按钮提示、SPEED_LIST 与测试对 dt 的假设。
+# 补充阅读：重写后的主循环只把每个子步交给 stepSim(d)，原来写在主循环里的「波次生成 / 清波奖励 / 结算与弹强化选择 / 敌人 / BOSS / 塔开火」全部移到 stepSim；
+#   stepSim 内不再调用 updateHud（由外层每帧最后统一调用一次），也不再有 else 的 updateHud。子步循环靠 running / paused / menuPause 变化提前 break，防止强化弹窗已经弹出后继续推进战场。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

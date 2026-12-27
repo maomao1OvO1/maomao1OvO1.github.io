@@ -8,6 +8,26 @@
 用法：python3 p_a5.py [目标html] [--dry]
       每处替换精确整段匹配，唯一性断言失败即报错退出（不写回）
 """
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：a5 补丁两项——① 建塔悔棋：新建的塔在 5 秒内可全额退款拆除（普通出售只返还 60%）；② 设置面板：音效开关、画质高/低、清除进度（从首页与暂停面板进入）。
+# 改了什么（所有替换先由 add(label, old, new) 追加进 PATCHES 列表，main() 再顺序校验并应用，共 17 项）：
+#   悔棋部分：CSS 新增 #sel .refund 配色；新增 FRESH_TIME = 5 常量；塔对象加 fresh 初值；openBuild 清零 sel._refundShown；
+#     openTower 按 t.fresh > 0 插入「↩ 全额退款（N 秒）」按钮（带 data-refund）；面板点击处理新增 data-refund 分支（加回金额、移除塔与 grid 格子、重算共鸣）；
+#     新增 syncRefundBtn() 刷新倒计时文字；frame 里在 running && !paused 时逐塔递减 fresh（到 0 归零）并刷新按钮；
+#     draw 里塔身外画 5 秒倒计时进度环（-π/2 从 12 点方向开始，6.2832≈2π 转满一圈，进度 = fresh / FRESH_TIME）。
+#   设置部分：首页加 #setBtn1、暂停面板加 #setBtn2、新增 #setOv 弹窗（音效 / 画质 / 清除进度 / 返回）；tone 与 noiseSfx 开头加 SFX_ON 静音守卫；
+#     插入 SET_BLOCK：LOW_FX、setFrom、clearArm 状态与 loadSettings / saveSettings（localStorage 键 td_settings）/ setMsg / syncSetBtns / applyLowFX /
+#      showSet / hideSet / toggleSfx / toggleFx / clearProgress（两次点击确认，removeItem td_prog、td_best、td_endless_best 并把 prog 重置为 { unlocked:1, best:{} }）；
+#      hideAll 的 id 列表加入 setOv；启动绑定 6 个设置按钮的 on()，并 loadSettings()、applyLowFX(LOW_FX)、syncSetBtns()。
+# 怎么使用（历史留档）：python3 p_a5.py [旧版 html 副本] [--dry]；不传目标则读取旧安卓单文件路径。--dry 只做全部替换和打印、不写回目标，适合离线核对锚点。
+#   当前仓库源码在 src/ 多文件，game.html 是构建产物；本脚本仅作历史留档，不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys / os；纯字符串替换，替换文本中的 JS 不会在本进程执行。
+# 风险与副作用：目标不存在 exit(1)；检测到 'id="setOv"' 或 'FRESH_TIME' 时认为已应用过并 exit(1)（不写回）；PATCHES 任一项命中 ≠1 都中止且不写回；
+#   非 --dry 成功时 io.open(target, 'w') 覆盖目标（无备份）。游戏内「清除进度」会不可恢复地删除浏览器本地进度（仅影响玩家浏览器 localStorage）。
+#   画质：本补丁用 LOW_FX 记录选择，经 applyLowFX() 调另一路补丁提供的 setLowFX/LOWFX；宿主没有那一全局变量时静默跳过、不抛错，因此单独打本补丁不会凭空获得低画质渲染。
+# 改版注意：FRESH_TIME=5 与普通出售 60% 返还比例是玩法数值；新增设置项时记得同时补 syncSetBtns、loadSettings/saveSettings 与 hideAll 列表。
+# 补充阅读：main() 里先过滤掉以 -- 开头的参数，剩下的第一个位置参数才是目标路径；幂等保护检测到 'id="setOv"' 或 'FRESH_TIME' 任意一个即中止（exit(1)），
+#   因此对已打过补丁或源码已包含这些字符串的新版本会直接报错退出；--dry 仍会完整打印每项替换是否命中，只是不写回。
 import io, sys, os
 
 DEFAULT_TARGET = '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'

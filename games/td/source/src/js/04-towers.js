@@ -143,6 +143,9 @@ var twStamp = 0;
 // @param {string} elem 塔元素 key；@param {string} field 专属加成字段名；@param {number} v 增量（按加法累加）。
 // @returns {undefined}；副作用：懒创建 BUFFS.tw[elem] 对象并累加、twStamp++ 令缓存键失效、elemCache 置空。
 // 所有专属卡 apply 必须走这里，不能直接改 BUFFS.tw，否则 elemAt 可能返回旧缓存。
+/* 【2026-12-27 注】下面行尾旧注释的「缓存最多 48 项」是 8 座塔×6 级时的口径：现行缓存键为
+ * `元素#等级#twStamp#weather`（见 06-upgrades.js 的 elemAt），9 座塔、每次 twAdd 和天气变化都会改变键，
+ * 条目数不再固定为 48；把整张 elemCache 清空的做法仍然正确，只是重建成本随条目数略增。 */
 function twAdd(elem, field, v){
   if (!BUFFS.tw) BUFFS.tw = {};
   var o = BUFFS.tw[elem] || (BUFFS.tw[elem] = {});
@@ -395,6 +398,8 @@ var runCards = [];
 // 注：原注释“3 座同系塔”与现行实现不符——激活条件看 grantCard() 累加的 SET_COUNT 专属卡张数。
 function setOn(k){ return !!(BUFFS.sets && BUFFS.sets[k]); }
 /* 检查元素套装：场上某元素塔达到 3 座即激活并永久生效，同时飘字提示。建塔/拆塔后调用 */
+/* 【2026-12-27 注】旧句「3 座塔、建塔/拆塔后调用」已不适用：现行判定看 SET_COUNT（已获得的同元素专属强化卡张数，
+ * 满 SET_NEED=3 即激活），调用点只有 grantCard()（抽到带 elKey 的卡时）；拆塔/卖塔不会撤销已点亮的 BUFFS.sets[k]。 */
 // 无参数、无返回值。实际触发条件是 SET_COUNT[k] >= SET_NEED（3 张同元素专属卡），且之前未激活；
 // 对每个新激活套装：BUFFS.sets[k]=1（本局持续），在画面中央上方飘名字、burst 粒子、SFX.upgrade()、
 // 横幅、showTip 效果说明，并立即 checkAch() 让“套装大师”等成就跟上；不重算塔属性缓存，由调用链决定。
@@ -1644,6 +1649,9 @@ var FRESH_TIME = 5;   // 建塔悔棋窗口（秒）：这段时间内拆塔全�
 // 秒数常量：新建塔对象 fresh 初始化为该值，16-loop 每帧递减；14-input 据此判断用全额退款还是 60% 出售。
 /* 动态造价：场上塔越多，下一座越贵（每座 +5.5%）
    —— 目的：让玩家在中后期转向「升级 / 精选位置 / 元素共鸣」，而不是无脑铺塔挂机 */
+/* 【2026-12-27 注】上面「每座 +5.5%」是旧版固定斜率；现行公式见下方 @param 两行：
+ * slope = 0.040 + min(0.060, max(0, wave-1)×0.0021)，即基础 +4%、随波次最高 +10%（约第 30 波封顶），
+ * 再乘 (1 - twCut) 的专属/全局折扣（总封顶 50%）。旧文保留作历史记录。 */
 // @param {string} elem 塔元素 key（必须在 ELEMS 中）；@returns {number} 四舍五入后的实际建塔金币价。
 // 纯计算无副作用。公式：round(基础造价 × (1 + towers.length × slope) × (1 - twCut))。
 // slope=0.040 + min(0.060, max(0, wave-1)×0.0021)：基础每座 +4%，随波次线性加大到最多 +6%（第 30 波左右封顶 10%）。

@@ -2,6 +2,20 @@
 # 《共鸣之塔》v8.12 历史修复补丁：修“跳过换金币”被商店/说明等复用弹层反复刷钱、禁卡切换反复重抽，
 # 给技能说明增加简短/完整切换；以状态位和统一的顶部文案刷新把选卡与其他复用 buffOv 的面板隔开。
 # p 指向启动工作目录下的旧 game.html，非当前目录结构；UTF-8 读 s，rep 每次 assert 整段计数后只改内存，末尾写回。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.12 修复与体验补丁——BUG1 修「跳过换金币」在商店/技能说明/天赋等复用 buffOv 弹层里也能点、导致无限刷金币；BUG2 修「禁卡」开关反复调用 showBuffChoices() 重抽三张卡（等于无限刷新）；需求 3 给技能说明加「简短 / 完整」一键切换。
+# 改了什么（共 10 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   BUG1（状态位 buffChoiceOpen + 统一显隐函数）：① skipBuffBtn 回调在检查 #buffOv 可见之后再要求 if (!buffChoiceOpen){ showTip('只有每波结束选强化卡时才能跳过换金币'); return; }，通过后先 buffChoiceOpen = false 再走教学标记与 goldAdd(150) 等原有逻辑；
+#   ② 在 rerollLeft/banLeft/bannedIds/curPicks/banMode 声明后新增 var buffChoiceOpen = false 与 setSkipBtnVisible(on, key){ 设置 #skipBuffBtn 的 display 为 '' 或 'none'；buffChoiceOpen = !!on; }（key 形参未使用）；
+#   ③ showBuffChoices 开头把直接显示 #skipBuffBtn 的两行改成 setSkipBtnVisible(true)（只有强化卡三选一才允许跳过）；④ showPactChoices 隐藏按钮改为 setSkipBtnVisible(false)；⑤ openShop 开头设 setSkipBtnVisible(false)；⑥ openTalents 开头设 setSkipBtnVisible(false)；
+#   BUG2（禁卡不重抽）：⑦ banBtn 点击回调里 banMode = !banMode 之后不再调用 showBuffChoices()，改为 updateBuffHead()，取消时提示文案为「已取消禁卡」；
+#   ⑧ 把 showBuffChoices 里原来「v8.7 顶部文案」那段（读 #buffTitle/#buffSub、archetypeNow()、写标题与倾向/次数提示）替换为一行 updateBuffHead();；⑨ 在 function showBuffChoices(excludeIds){ 之前定义 updateBuffHead()：做与 ⑧ 被移走内容相同的事（标题在 banMode 时显示「🚫 选一张禁掉（本局不再出现）」否则「选择强化」；副标题显示当前倾向名与 hint、剩余换一批 rerollLeft 次与禁卡 banLeft 次），并设置 #banBtn.style.outline 为 '2px solid #ffd76a' 或 'none'；
+#   需求 3（技能说明）：⑩ 整块替换 showSkillHelp：新增 var skillHelpBrief = true（默认简短版）；showSkillHelp(brief) 先 setSkipBtnVisible(false)，brief === undefined 时取 skillHelpBrief，然后写回 skillHelpBrief = brief；
+#      简短版（brief 为真）每个技能只显示图标名、冷却 N 秒、skHowTo(key) 用法与解锁状态（字号/内边距更小）；完整版显示图标名、冷却、sk.desc 描述、用法与解锁状态；末尾追加 id 为 skillHelpSw 的切换按钮（简短时写「📖 切换到「完整说明」（带效果与数值）」，完整时写「📄 切换到「简短说明」（只留用法）」），点击调用 showSkillHelp(!brief) 重绘；只改显示偏好，不改 SKILLS 的解锁、冷却或技能效果。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v812.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v80a/p_v81（showPactChoices、openShop、showBuffChoices 的 _sb2 行）、p_h_tutorial（skipBuffBtn 中的教学标记行）、以及更早版本已有的 openTalents、archetypeNow()、rerollLeft/banLeft/banBtn/rerollBtn、SKILLS、skHowTo、skillUnlocked、skillUnlockLv、goldAdd 等。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；10 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。「跳过」修改后必须同时有 setSkipBtnVisible(true) 才能生效（默认 false）。
+# 改版注意：以后任何复用 #buffOv / #buffList 的新面板（如后续的天气、天赋、共鸣说明等）都应在打开时调用 setSkipBtnVisible(false)，否则会重现刷金币漏洞；禁卡、换一批等只改界面状态的按钮应调用 updateBuffHead() 而不是 showBuffChoices()（后者会重抽三张卡）；简短/完整的偏好只存在内存变量 skillHelpBrief，不写入 td_settings。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

@@ -381,9 +381,16 @@ function closeCamera(){
  * @returns {void} 不返回数据。
  * 副作用：只读 localStorage 的 "theme"（"dark" 表示深色），按结果增删 body 的 "dark-mode" 类；
  *         不写存储、不主动触发亮暗切换。只在页面脚本执行时调用一次，没有监听后续主题变化。
+ * 【2026-12-27 注】本页实际判断是 `localStorage.getItem("theme") === "dark"`：只有明确存成 "dark" 才加
+ *   dark-mode；未保存主题（getItem 返回 null）或其它值时本脚本不加深色类（页面开头的 data-mm-theme-sync
+ *   会根据站点主题另加一次，默认深色站点下仍会显示深色）。与 “不等于 light” 写法的页面不同，改主题逻辑前
+ *   请以本页代码为准。
  */
 function applyMainTheme(){
 
+    // 【2026-12-27 注】下一行行尾的旧注释“只有明确保存 "light" 才是浅色，其余（含未保存）默认深色”与本页
+    // 代码写反了：这里比较的是 `=== "dark"`，只有明确存成 "dark" 才为深色，未保存/其它值时不加类（是否最终
+    // 显示深色还取决于页面开头 data-mm-theme-sync 那一句）。
     const dark =
         localStorage.getItem("theme")   // 主站主题：只有明确保存 "light" 才是浅色，其余（含未保存）默认深色
         === "dark";

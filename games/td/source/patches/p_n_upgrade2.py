@@ -3,6 +3,20 @@
 # v7.3 升级体系（续）：把专属成长与体系加成接到伤害/射程/链弹/减速/毒/高价值目标 + 面板显示
 # 目标来自第一个参数或默认的旧安卓单文件；这份续补丁只把前份 elemAt/sysBonus 等函数接入旧版调用点。
 # 逐段 sub 均以整段命中数 == 1 为前提，任一处失败在内存阶段就退出，最终一次 UTF-8 写回；不改当前源码。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v7.3 升级体系（下半份 / 续）——把 p_n_upgrade 已定义的 elemAt 与体系加成接入战斗（伤害、射程、链弹、减速、毒伤、毒范围），并在升级面板显示专属成长与体系进度。
+# 改了什么（6 次 sub()，每次旧片段必须恰好命中 1 次）：
+#   ① statAt：伤害公式末尾乘 sysDmgMul(t.elem)（单体体系给 solo 塔加伤）；射程改为 (d.range + upR) * (1 + (lv - 1) * 0.08) * r.rangeMul * BUFFS.range，其中 upR = (lv - 1) * (d.upRange || 0)（狙击塔专属射程成长）；
+#   ② 链弹：用 chD = elemAt(t.elem, t.lv) || def 取代原始 def 决定 chainK 与 chain - 1 的跳数上限（雷电塔每级 +0.4 链弹目标）；
+#   ③ 减速：读 ctrlK = sysCtrlMul(t.elem)；slowV = def.slow ? Math.max(0.10, def.slow / resoSlowK / ctrlK) : 1（旧下限 0.12，本补丁改为 0.10）；slowS = (def2 ? def2.slowT : def.slowT) * (res.freeze ? 1.8 : 1) * ctrlK（控场体系同时加强减速幅度与时长）；
+#   ④ 毒伤与毒范围：dotD1 的基数改为 (def2 ? def2.dot : def.dot)；dotR 范围判定改为 (def2 ? def2.dotR : def.dotR)；
+#   ⑤ 原注释写「跳过：本版伤害计算行写法特殊（可选功能，不影响核心）」——本文件没有对高价值目标 upHV 等再做接线，只保留这条说明；
+#   ⑥ 升级面板 sel.innerHTML：在原有塔名/共鸣摘要 res 之后追加 upLine（有 d.upName 时显示「📈 专属成长（每级）：…」）与 sysTxt（有 d.sys 时显示「🏷 体系名 总 Lv sl（当前 +N% · 还需 X 级 → +M% / 已满档）」，
+#      下一档取 SYS_TIER[d.sys] 中第一个 sl < lv 的档位）。只读数据拼 HTML，不写存档。
+# 怎么使用（历史留档）：python3 p_n_upgrade2.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys / re（re 在本文件中未使用）；目标需已按历史顺序应用 p_n_upgrade（elemAt、SYS_NAME、SYS_TIER、sysLevel、sysBonus、sysDmgMul/sysRangeMul/sysCtrlMul/sysAuraMul，以及 hitEnemy 中的 def2 定义）和 p_a_towers/p_a3 的相应旧行。
+# 风险与副作用：sub 命中≠1 则打印并 exit(1)，此前只改内存未写回；6 处全通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+# 改版注意：0.12→0.10 的减速下限、1.8 倍超导冻结延长、每级 8% 基础射程等是当时数值；改动面板展示（upLine/sysTxt）不影响战斗，但战斗接入漏一处就会出现面板显示加成而实际没收益（原注释已提醒）。
 import io, sys, re
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

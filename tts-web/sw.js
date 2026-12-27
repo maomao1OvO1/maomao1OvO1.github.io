@@ -10,6 +10,9 @@
  *   ② activate：删掉旧版本缓存（保留 MODELS_CACHE），再 clients.claim 接管已经打开的页面；
  *   ③ fetch：模型请求走「缓存优先→网络→写模型缓存」；页面导航走「网络优先→断网回退缓存」；
  *      其余同源 GET 静态资源走「缓存优先 + 后台刷新」。
+ * 【策略术语】cache-first（缓存优先）＝先查本地缓存，命中就直接用、不再上网；network-first（网络优先）＝先上网，
+ *   拿到就返回（失败再去缓存找）；stale-while-revalidate（后台刷新）＝先把旧缓存立刻交给页面，同时后台取新版本写入缓存、
+ *   下次访问才拿到新版。三种策略的取舍都是“快 / 新 / 省流量”的平衡，下面各分支注释分别说明原因。
  * 【修改注意点】
  *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v36），
  *     并更新 index.html 里引用脚本的 ?v=（app.js?v=29、tts-worker.js?v=24、php2lex.js?v=22 等）以及 app.js 里 Worker 的 ?v=，
@@ -36,6 +39,8 @@ const CORE = [
   './sherpa-onnx-wasm-main-tts.data',
   './sherpa-onnx-tts.js',
   // 第二阶段：TTS 动态状态里的机器人/播放/警告图标来自站点根目录的原创徽章助手，离线也可用。
+  // 【2026-12-27 注】这两个 URL 以 / 开头，位于站点根目录、不在 tts-web/ 作用域内；同一个 Service Worker 仍可预缓存并返回同源请求。
+  // 站点根目录通用的图标/样式改了版本号时，记得同步这两行的 ?v=（本轮不改版本号）。
   '/site-icons.css?v=1',
   '/site-icons.js?v=1'
 ];
@@ -67,7 +72,9 @@ self.addEventListener('fetch', (e) => {
    * ② 后缀为 .onnx 或 .fst（忽略大小写）：MeloTTS 模型本体及日期/数字/电话/多音字规则 FST；
    * ③ GitHub Releases 资源、LFS 对象、release 下载链接；
    * ④ 本项目公开模型仓 maomao-site-assets 的 raw 地址（tts-web/app.js 的默认线上模型源）。
-   * 跨域模型靠这一组规则也能进入专门的 MODELS_CACHE，和页面壳缓存分开，发版时不必重下。 */
+   * 跨域模型靠这一组规则也能进入专门的 MODELS_CACHE，和页面壳缓存分开，发版时不必重下。
+   * 【2026-12-27 注】正则末尾的 i 表示忽略大小写（.ONNX、.FST 也命中）；第③条的 .+ 匹配 releases 下的任意仓库路径，
+   * 只用来判断“这是不是大模型/发布附件”，不校验文件内容。 */
   const isModel =
     url.pathname.includes('/assets/') ||
     url.pathname.includes('/models/') ||
@@ -103,7 +110,10 @@ self.addEventListener('fetch', (e) => {
   /* 页面导航：网络优先（2026-09-15 加）—— 原来导航也走 cache-first，改完页面老用户要二次访问才看到新版。 */
   if (e.request.mode === 'navigate') {
     /* 网络优先：先向站点要最新 HTML，只有 200 且 basic（同源正常响应）才顺手更新缓存；
-     * 断网或请求失败时 .catch 回退到 caches.match 里任意缓存命中的旧页面，保证离线仍能打开。 */
+     * 断网或请求失败时 .catch 回退到 caches.match 里任意缓存命中的旧页面，保证离线仍能打开。
+     * 【2026-12-27 注】CORE 里同时预缓存了 './' 与 './index.html'：访客分别用 /tts-web/ 和 /tts-web/index.html 打开时，
+     * 离线回退的 caches.match(e.request) 按完整 URL 精确匹配，两条都要有货才能都命中。
+     * 另外这里写缓存的 caches.open(VERSION) 没有 await，属于“顺手更新”；即使写入失败也不影响本次返回的页面。 */
     e.respondWith(
       fetch(e.request).then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {

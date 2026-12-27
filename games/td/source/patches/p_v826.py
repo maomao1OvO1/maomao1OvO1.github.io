@@ -4,6 +4,21 @@
 #   ② 「退出商店会刷新」—— 商店的离开按钮调 showBuffChoices() 会重抽 3 张（v8.12 修过同类，这里漏了）
 # 留档补充：p 是启动 cwd 下的旧 game.html；UTF-8 整读 s，rep 断言每块恰好 cnt 次命中后改内存，末尾写回。此处只讲补丁，不运行。
 # 原头用 pathIdx 泛指“入口”；从本文件旧代码可见旧版实际由 spawnEnemy 随机 pi，v8.10 才把已选入口存为 pathIdx。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.26 修两个 bug——① 分裂虫/BOSS 召唤出来的怪物在双入口地图上「不在轨道上乱跑」：spawnEnemy 内部会随机分配入口，而生成坐标 (x, y) 继承自父怪所在的那条路，入口不一致时召唤物会斜穿到另一条路去找航点；② 「退出商店会刷新」：商店的「离开」按钮调用 showBuffChoices() 会重新抽 3 张卡（v8.12 修过禁卡导致重抽的同类问题，这里漏了）。
+# 改了什么（共 5 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 整块替换 spawnEnemyAt / flushPendingSpawn 并给 spawnEnemyAt 增加第 5 个形参 pi：
+#      myPi = (typeof pi === 'number' && pi === 1 && WAYPOINTS2) ? 1 : 0；myList = (myPi === 1 && WAYPOINTS2) ? WAYPOINTS2 : WAYPOINTS；e.pathIdx = myPi（强制继承父级入口）；
+#      方向错开用 nx2 = waypointPx((wp || 0) + 1, myPi) || { x: x, y: y }、angS = atan2(nx2.y - y, nx2.x - x)、offS = (Math.random() - 0.5) * CELL * 0.6，使召唤物沿该条路的切线方向落位；
+#      lastWp = myList.length - 2（最小 0）；e.wp = clamp(wp, 0, lastWp)；e.done = pathLenToWp(e.wp, myPi)；e.totalPath = pathLenToWp(myList.length - 1, myPi) || 1（自爆兵路程进度也按同一条路）；e.spawnT = 0.36；flushPendingSpawn 改为 spawnEnemyAt(q.type, q.x, q.y, q.wp, q.pi)；
+#   ② 分裂虫死亡入队：pendingSpawn.push({ type:'spawn2', x:e.x, y:e.y, wp:e.wp, n:2, pi: e.pathIdx || 0 })；
+#   ③ BOSS 召唤入队：pendingSpawn.push({ type:'normal', x:e.x, y:e.y, wp:e.wp, n:2, pi: e.pathIdx || 0 })；
+#   ④ showBuffChoices(excludeIds) 改成 showBuffChoices(excludeIds, reuse)：抽卡行 `var picks = pickBuffs(3, excludeIds); curPicks = picks.slice();` 改为 `if (!reuse || !curPicks || !curPicks.length) curPicks = pickBuffs(3, excludeIds).slice(); var picks = curPicks;`（reuse 为真且手上有卡时沿用当前三张）；
+#   ⑤ 商店「离开商店」按钮（lv 的 click 回调）：closeBuffPanel() 之后的 showBuffChoices(); 改为 showBuffChoices(undefined, true);（回到强化卡界面时显示原来的三张，不重抽）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v826.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_a3（spawnEnemyAt/flushPendingSpawn 的 v8.22 前版本，含 `nx2 = waypointPx((wp || 0) + 1)` 等）、p_c_mobs（分裂虫 pendingSpawn 行）、p_v81（商店按钮旧文本，但中间补丁已把隐藏 buffOv 换成 closeBuffPanel()）、p_v812（showBuffChoices 的 setSkipBtnVisible(true) 与旧抽卡两行）以及双入口系统补丁（WAYPOINTS2、waypointPx(i, pi)、pathLenToWp(i, pi) 第二参数、e.pathIdx）。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；5 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：以后任何新的召唤/入队来源（如新怪的 pendingSpawn.push）都必须带 pi: e.pathIdx || 0 并沿传给 spawnEnemyAt；任何「打开/返回强化卡界面但不该重抽」的入口都应调用 showBuffChoices(undefined, true) 或先确保 curPicks 有效（v8.12 之外，本补丁补上了商店出口）。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

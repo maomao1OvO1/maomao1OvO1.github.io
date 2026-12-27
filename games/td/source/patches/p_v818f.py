@@ -3,6 +3,17 @@
 # 留档补充：本脚本有两个写入目标。先 p='game.html'（启动 cwd 下旧单页）整读并替换首页网格，assert 唯一命中后写回；
 # 然后 q='test/deep39_reso.js' 整读，替换一条测试断言并再次写入，测试目标同样相对启动目录，不是脚本自身目录。
 # 本任务只阅读此历史脚本并加注释，没有运行它、没有改 test/、game.html 或当前 src/。测试改动是历史旁路副作用。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.18 收口 2——① 把「新手教学」入口从首页副行移回图标网格（放在 #bookBtn 之前）；② 顺手修正旧测试 test/deep39_reso.js 里一条写错的分组断言。
+# 改了什么（1 次 rep() + 1 次直接字符串替换，两个写入目标）：
+#   ① game.html（p='game.html'，相对启动 cwd）：rep 整段替换首页网格——把 #homeDailyBtn 之后、.home-menu2 里的 #tutBtn 一起重排：教学入口（保留 TUTORIAL_PATCH_V1 注释与 id="tutBtn"）改为 `<span class="ti">🎓</span><span>教学</span>` 并移到图标网格内 #bookBtn 之前、#homeDailyBtn 之后；原网格里的 #bookBtn/#setBtn1 留在第一行网格末尾；原 .home-menu2 只保留 #helpBtn（去掉 .ti 图标，改为「❓ 玩法」），成为第二行副行（检查更新按钮在 v8.18c 的旧文本里，本补丁的替换锚点与结果中未包含它，以实际旧文本为准）；随后 io.open(p, 'w') 写回 game.html；
+#   ② test/deep39_reso.js（q='test/deep39_reso.js'，同样相对启动 cwd）：把旧断言（错误地用 code.indexOf 搜索 `data-reso-group="'two'"` 这种把引号拼进搜索串、根本不会命中的写法）替换为新断言：
+#      var _grp = String(R.el('bookList')._html || ''); var _grpAll = ['special','two','three','four'].every(function(g){ return _grp.indexOf('data-reso-group="' + g + '"') >= 0; }); ok(_grpAll, '图鉴有 4 个可折叠分组（特殊 / 两两 / 三元素 / 四元素）');
+#      即改为检查渲染后的 #bookList HTML 里是否含四个 data-reso-group="…" 属性；assert t.count(old)==1 通过后替换并 io.open(q, 'w') 写回测试文件。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v818f.py（它同时读写 cwd 下的 game.html 与 test/deep39_reso.js，不是脚本所在目录）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；① 需要目标首页已是 p_v818c（及中间补丁）改过的图标网格结构；② 需要 test/deep39_reso.js 中存在那段旧断言文本（旧测试目录，当前仓库未必保留）。
+# 风险与副作用：① 的 assert 失败会在写任何文件之前抛出；但 ① 一旦写回 game.html，随后 ② 读取/断言 test/deep39_reso.js 若失败（文件不存在抛 FileNotFoundError，或旧断言命中次数≠1 抛 AssertionError），game.html 已经被修改且不会回滚——两处写回不是原子操作；两个目标均为覆盖写回（无备份、无幂等检查）。
+# 改版注意：这是本组唯一连带修改测试文件的历史补丁，test/deep39_reso.js 不在本组清单内、当前仓库也不存在该路径的修改；阅读时把它当作旧环境副作用的记录即可。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

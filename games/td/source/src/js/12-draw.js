@@ -609,6 +609,9 @@ function enemySprite(color, r, flash, style, type){
 /* draw：把一帧完整的战场画面画到主画布 ctx 上（不要与 DOM 的 HUD 更新混淆，HUD 由 updateHud 负责）。
  * 无参数、@returns {undefined}。副作用：执行 Canvas 绘制命令并修改 ctx 状态（全程 save/restore 包住，
  * 但见下方出生敌人血条的现状提醒）；每调用一次还会把 tw.buildT、tw.flash、e.spawnT 按 frameDt 递减，
+ * 【2026-12-27 注】上面提到的「现状提醒」是历史问题记录：下方出生血条前那处多余的 ctx.restore() 已在
+ * 现行源码中删除（见「血条」段的根因注释），外层这一对 save/restore 不再会被提前弹掉——开头一次
+ * ctx.save() 与末尾一次 ctx.restore() 配平，中间各绘制段自己的 save/restore 也各自成对。
  * 并经 drawComboBadge 更新连杀展示时间戳；不主动修改金币、血量、敌人位置等战斗数值。
  * 分层顺序：底与震屏 → 缓存网格/路径 → 共鸣裂隙 → 两条能量带与入口/基地 → 射程预览 → 共鸣连线 →
  * 塔 → 敌人 → 光束 → 命中圈 → 粒子 → 飘字 → 飞行金币 → 连杀徽章 → 波次横幅 → 受击红闪 → FPS。

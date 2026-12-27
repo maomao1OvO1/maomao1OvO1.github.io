@@ -4,6 +4,29 @@
 # 目标取第一个参数或旧手机端写死的 game.html 路径；仅用于这份历史单文件，不执行、不用于当前 src/。
 # 读入内存 s：核心卡池/稀有度用 sub 唯一命中；部分战斗接线用 sub_soft，允许未命中后跳过；末尾统一写回。
 # 因此不能把“已生成文件”直接当成全部新卡效果一定生效，需核对每条软替换的日志。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v7.4 强化卡重做——给强化卡加稀有度三档（common / rare / epic）、抽卡按波次给高级卡加权、卡池整表重写为 26 张（7 普通 + 8 稀有 + 5 史诗 = 20 张通用卡，另有 6 张 elKey 局部专精卡：5 张 rare + epic 的 el_aura），并尝试把新卡效果接入战斗。
+# 改了什么（硬替换 sub()、软替换 sub_soft()、s.index 切块、re.sub 组合使用；hits 记录实际生效项）：
+#   ① BUFFS 增加 9 个新字段 costCut / interest / regen / bossDmg / pierceAdd / slowAdd / splashDmg / dotAdd / elBoost：
+#      初始定义用 sub() 整段替换；开局重置处（缩进不同的 _b_old/_b_new）用 s.count(_b_old) 要求 ≥1 次后 s.replace 全量替换并记录「BUFFS 重置 ×N」，不要求恰好一次；
+#   ② sub_soft 在 var BUFF_POOL = [ 之前插入 RARITY 表（common: w=100 色 #8fe4ff；rare: w=34 色 #b98cff；epic: w=7 色 #ffd76a）与 rarityWeight(rar, w)：取对应档位基础权重（未知按 common），rare 再加 w*1.6、epic 再加 w*3.2，返回权重；
+#   ③ 卡池整段重写：用 s.index("var BUFF_POOL = [") 与 s.index("];", s.index("{ id:'el_aura'")) + 2 定位旧池起点与终点（依赖 el_aura 是最后一卡），替换为 new_pool 26 张卡（带 rar 字段；通用卡 apply 改 BUFFS / hp / gold；专精卡带 elKey 并只改 BUFFS.el[元素] 或 BUFFS.aura）；
+#   ④ 抽卡（硬 sub）：保留 filter 掉带 elKey 的专精卡，while 循环中每次按当前池计算 w[i] = rarityWeight(pool[i].rar, wave) 与 total，r = Math.random() * total 后逐项扣减 w[i]，r <= 0 时选中下标 pick，pool.splice(pick, 1)[0] 取出，实现不重复的三选一；
+#   ⑤ 卡片显示（硬 sub）：按 RARITY[b.rar] || RARITY.common 设置按钮边框色 borderColor 与 boxShadow '0 0 12px ' + rar.color + '55'，并在卡名后插入档位徽章 span；不改点击应用逻辑；
+#   ⑥ 战斗接入：
+#      · 先有一次 noop 占位（sub 新旧文本相同，随即 hits.pop() 撤销标签，不改 s）；随后 re.sub 把 towerCost 里 `return Math.round(base * (1 + towers.length * slope));` 改为末尾乘 `* (1 - (BUFFS.costCut || 0))` 接入塔位折扣——正则逐段：return Math\. 匹配「return Math.」、round\( 匹配「round(」、base \* 匹配「base * 」、\(1 \+ towers\.length \* slope\) 匹配「(1 + towers.length * slope)」、\); 匹配「);」；未命中仅打印警告「塔价行未命中」；
+#      · sub_soft 金库利息：在清波奖励行 `var bonus = 22 + Math.min(70, wave * 5); gold += bonus;` 后插入 if (BUFFS.interest > 0) 时按当前金币 round(gold * interest) 加利息与飘字；
+#      · sub_soft 修复无人机：在 showBanner('第 ' + wave + ' 波'); SFX.wave(); bgmAdapt(); 两行之间插入 if (BUFFS.regen > 0 && hp < MAXHP) 回血并飘字（v7.5 会改成满血转护盾）；
+#      · sub_soft 穿甲弹芯：把 armor 行 `var armor = 1 - (e.armor || 0) * (1 - (def.pierce || 0));` 改为再减去 (BUFFS.pierceAdd || 0)；
+#      · re.sub(..., count=1) BOSS 猎手：把第一处 `(crit ? 2.5 : 1)` 改为 `(crit ? 2.5 : 1) * (e.boss ? (1 + (BUFFS.bossDmg || 0)) : 1)`；逐段：( 字面括号、crit \? 匹配「crit ?」、2\.5 匹配「2.5」、 : 1\) 匹配「 : 1)」；未命中打印警告；
+#      · 硬 sub 绝对零度：slowS 行末尾乘 `* (1 + (BUFFS.slowAdd || 0))`（只放大减速时长，slowV 未乘）；硬 sub 毒液浓缩：dotD1 行末尾乘 `* (1 + (BUFFS.dotAdd || 0))`；
+#      · 硬 sub 元素超载：把 `var elK = (BUFFS.el && BUFFS.el[t.elem]) ? BUFFS.el[t.elem] : 1;` 改为先取 elKB，再 `elK = 1 + (elKB - 1) * (1 + (BUFFS.elBoost || 0))`（放大元素专精超出 1 的收益）。
+# 怎么使用（历史留档）：python3 p_o_cards.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys / re；目标需已包含 p_a_towers、p_k_endless（towerCost 的 slope 公式）、p_n_upgrade + p_n_upgrade2（def2、slowS/dotD1 行）等前序补丁，以及一个已定义 bgmAdapt() 的中间版本。
+# 风险与副作用：硬 sub 命中≠1 立即 exit(1) 且未写回；sub_soft 未命中（0 次或多于 1 次）只打印「⚠️ …跳过」并继续；re.sub 软接入只看是否变化（未命中打印警告）；s.index 边界找不到会直接抛 ValueError，均发生在写回之前；
+#   全部结束后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。所以「跑了没报错」不等于所有新卡效果都接上了，要对照控制台 hits 与警告。
+#   阅读提示（仅按代码可见行为）：new_pool 定义了 BUFFS.splashDmg（连锁爆破：溅射伤害 +40%），但本文件的战斗接入段没有读取 splashDmg 的替换；绝对零度的描述是「减速效果 ×1.5、持续时间 +30%」，代码只把 slowAdd 乘进 slowS 时长。这些是历史补丁的既有缺口，本轮只记录不改代码。
+# 改版注意：卡池边界依赖 { id:'el_aura' 之后的第一个 `];`，改卡池时不要删掉 el_aura 或在其后增加其它 `];`；rarityWeight 的 w 是当前 wave；三档权重和 26 张卡与 p_b_book 的图鉴/测试数据有关联。
 import io, sys, re
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

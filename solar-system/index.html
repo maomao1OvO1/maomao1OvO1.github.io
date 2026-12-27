@@ -10,10 +10,16 @@
  文件：solar-system/index.html —— “太阳系 · 3D 可探索模型”（原创单文件页面：HTML + 内联 CSS + 内联 JS 全部手写，无第三方库或压缩代码片段）
  【用途】把太阳、八大行星、谷神星、冥王星及部分卫星按真实相对关系摆出来并在屏幕上实时公转/自转：距离与大小经过可视化夸张，不是等比例模型。
          用纯 Canvas 2D 手写 3D（旋转 + 透视投影；球体逐列采样贴图并按太阳方向打光），支持拖拽转视角、双指平移/捏合、跟拍天体与科普卡片、时间加速、轨道/名称开关。
+ 【术语】Canvas 2D：浏览器自带的平面画布绘图接口，本页没用 3D 库，而是自己把三维坐标算成屏幕坐标，再用圆、竖条、贴图拼出球体；
+         透视投影：近大远小，project() 用 900 / (900 + 旋转后的深度 + 相机距离) × 缩放倍率把世界坐标映射到屏幕；
+         Pointer Events：浏览器把鼠标、触摸屏、触控笔统一成 pointer 事件的接口，一套逻辑就能处理单指/双指手势；
+         DPR 是设备像素比（1 个 CSS 像素对应几个物理像素），本页最高按 2 倍渲染以兼顾清晰度与手机性能。
  【加载/调用方】独立页面，由浏览器直接打开或全站链接进入；不依赖 tts-web，也没有别的页面调用本页脚本。
          head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=3 与 /site-system.css?v=23（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
  【依赖的 DOM id】#cv（画布）、#hint、#top 里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset/#backHall、
          #card 里的 #cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree、#exitFollow。
+ 【2026-12-27 注】当前页面的 HTML 里没有 id 为 backHall 的元素：脚本里针对它的显隐逻辑会因找不到元素而直接返回、不报错；
+         以后若要恢复“返回大厅”，需要先补上这个元素。
  【数据来源与许可】BODIES / MOONS 的科普资料是站长整理的静态文本（直径、距离、周期等取自公开天文资料）；真实贴图 textures/*.jpg 来自 Solar System Scope，
          页面顶部可见“贴图 © Solar System Scope · CC BY 4.0”署名与许可链接，不能删除或改动。
          真实贴图加载失败或不可读时回退到 makeTexture 生成的程序纹理（见 loadReal 与 drawSphere）。本页脚本不发起数据上报、不保存用户输入，渲染与交互都在本机内存里。
@@ -287,6 +293,8 @@ var W = 0, H = 0, DPR = 1;
  *   t：真实累计秒数（驱动星空闪烁）；spin：独立自转计时（每秒 +0.55，暂停和跟拍时仍走，方便细看球面）；
  *   pinch/pinchMid：双指手势上一次的指距与中点（用来算缩放比例与平移增量）；panX/panY/panZ：自由视角的观察中心世界偏移。
  * 初始 rotX=0.42（约 24°，从稍高角度俯视）、camZ=900，与 project 的焦距 900 配套。 */
+/* 【2026-12-27 注】下面 speed 行内注释的“每天多少秒”是旧写法，容易和“1 天 = 1 秒”混淆：这里 speed 的单位是「地球日 / 真实秒」，
+ * 即每过 1 真实秒，模拟时间前进多少个地球日；loop 里用 S.days += dt * S.speed，1 表示 1 倍速、每真实秒过 1 个地球日。 */
 var S = {
   days: 0,               // 模拟时间（地球日）
   speed: 1,              // 每天多少秒（1 = 1 天/秒）
@@ -355,6 +363,9 @@ function makeTexture(b) {
     spots(18, '#2f7d3a', 9, 0.95); spots(10, '#7d6a35', 6, 0.8); spots(5, '#3b8c46', 7, 0.7);
     band(0, 1.2, '#f2f6ff', 0.95); band(TEXH - 1.2, 1.2, '#f2f6ff', 0.95);
   } else if (b.tex === 'mars') {                // 火星：铁锈色 + 暗斑 + 极冠
+    /* 【2026-12-27 注】下面第二个 band 调用只传了 3 个实参，而 band(y, h, col, alpha) 需要 4 个：
+     * 实际收到 h = '#f6efe6'（字符串）、col = 0.8、alpha = undefined。fillRect 的高度是非法值不会绘制，globalAlpha 被设成 undefined（随后被函数复位为 1），
+     * 所以这里想画的南极冠实际画不出来（上一行的北极冠 4 个实参都正常）。真实贴图加载成功后显示真实火星，不受这段程序纹理影响；按约定本轮不改代码。 */
     spots(24, '#8f3410', 8, 0.55); spots(14, '#e07a4a', 6, 0.5);
     band(0, 1, '#f6efe6', 0.9); band(TEXH - 1, '#f6efe6', 0.8);
   } else if (b.tex === 'crater') {              // 水星：灰色 + 陨石坑
@@ -362,6 +373,7 @@ function makeTexture(b) {
   } else if (b.tex === 'cloud') {               // 金星：厚云层
     spots(26, '#fff0cf', 11, 0.6); spots(16, '#d8b477', 8, 0.5);
   } else {                                      // 天王星/海王星：细腻的淡斑
+    /* 【2026-12-27 注】这个 else 不只包含天王星、海王星：所有没有专门分支的 tex 值（太阳的 sun、天王星/海王星以及月球、木卫一/二、土卫六、海卫一等 plain 卫星）都会走这里，只是底色用各自的 b.color。 */
     spots(10, '#FBF9FE', 7, 0.14);
   }
   // 把整张离屏纹理读成 RGBA 字节数组（这是自己生成的 canvas，不涉及 file:// 跨源图片，所以可以安全 getImageData）。
@@ -392,6 +404,9 @@ var IMGS = {};
 /* 网站版：贴图走相对路径 textures/（HTTP 下按需加载、可缓存）——
  * 从文件管理器打开时 URL 是 content://…，相对路径 textures/ 不解析，贴图会永远加载不上。
  * 内嵌之后无论怎么打开都能看到真实地表。 */
+/* 【2026-12-27 注】上面“内嵌之后无论怎么打开都能看到真实地表”是旧版本的描述，已不适用于当前源码：现在 TEXB64 里存的就是相对路径，
+ * 没有把图片转成 base64 内嵌。HTTP(S) 下按相对路径加载真实贴图；以 file:// 打开时相对路径通常仍能显示同目录图片（但不能用 getImageData 读像素，见上面的踩坑注释）；
+ * 以 content:// 等方式打开而相对路径无法解析时，loadReal 的 onerror 会静默失败，drawSphere 自动回退到程序纹理。 */
 /* TEXB64：天体 id → 贴图相对路径（变量名沿用旧叫法，内容其实是 URL 而非 base64）。
  * 太阳与八大行星用真实 2K 贴图；卫星里只有月球在表中有对应文件（其它卫星用程序纹理兜底）；谷神星、冥王星没有真实照片，分别用 2k_ceres_fictional.jpg 与 2k_eris_fictional.jpg 的“虚构外观”贴图
  * （文件在 textures/，不许改）。路径相对本页：HTTP 下按需加载可缓存；file:// 与 content:// 打开的路径区别见上面原注释。 */
@@ -508,6 +523,8 @@ function project(x, y, z) {
 function viewCenter() {
   // 跟拍 + 平移叠加：中心 = 星球实时位置 + 平移偏移。
   // 这样跟拍时两指拖动 = 绕着星球挪视角（起「轨道环绕」的作用），而不是把跟拍顶掉。
+  // 【2026-12-27 注】上面“平移叠加”的说法已过时：当前代码跟拍时直接返回星球的世界坐标、不叠加 pan（下一行注释“不叠加 pan”才是现状）；
+  // 跟拍中双指拖动是在 pointermove 里改相机角度 rotY/rotX，效果仍是绕着星球转视角，且星球始终留在画面中心。
   if (S.follow && S.selected) {
     var w = worldOf(S.selected);
     if (w) return w;   // 关键：不叠加 pan，否则一拖就把星球推出画面
@@ -525,6 +542,8 @@ function viewCenter() {
  *   · 倾角：轨道平面相对黄道倾斜真实角度（水星 7°、金星 3.39°…），所以从侧面看不是一张纸
  *   · 近快远慢：一阶近似里带上了 2e·sinθ 项，近日点附近确实会走得快一点
  */
+/* 【2026-12-27 注】上面这段 JSDoc 描述的是主天体的椭圆轨道公式，对应函数是下方的 posOf()，不是紧接着的 moonWorld()；
+ * moonWorld 的说明就在下一段。原注释位置属历史遗留，本轮按约定不重排已有注释。 */
 /**
  * 卫星的世界坐标：绕母星的小圆（半径与周期按真实关系压缩过）
  * 相位 a = S.days / m.period × 2π − 1.6（−1.6 是统一起始相位偏移，避免所有卫星在页面刚打开时排成一条线）；
@@ -654,6 +673,7 @@ function drawSphere(cx, cy, r, body, screenSun, spin) {
   if (!cols || !cols.length) cols = [[170, 176, 190]];   // 极端兜底：宁可画成灰球，也绝不让整体渲染崩掉
   var texW = cols.length;
   // 每帧画多少列：随屏幕半径 r 自适应（约直径 2r 乘 2.4 再取整），下限 16 防小球锯齿，上限 384 平衡手机性能与放大后的边缘平滑。
+  // 【2026-12-27 注】实际公式是 round(r × 2.4)，按半径而不是直径来算（上面括号里“直径 2r 乘 2.4”是笔误）；列数越多球面越圆滑、绘制开销也越大。
   var N = Math.max(16, Math.min(384, Math.round(r * 2.4)));   // 列数按半径给，上限 384：贴脸放大时球面边缘才不显棱角
 
   // 光照方向单位向量：由行星中心指向太阳屏幕位置 (lx,ly)；ll 是长度，用 ||1 防止太阳自身（两坐标差为 0）处除以 0。
@@ -1142,7 +1162,8 @@ document.getElementById('cFollow').addEventListener('click', function () {
 document.getElementById('cFree').addEventListener('click', exitFollow);
 // 「返回大厅」只在网站版显示：本地单文件（file:// / content://）回不到大厅，露出来只会是死链
 /* 返回大厅链接显隐（IIFE：定义后立即执行的函数）：#backHall 默认 display:none；只有通过 http/https 打开（网站版）时加 .show 显示。
- * 无返回值；副作用是改 #backHall 的 class；元素不存在就直接返回。 */
+ * 无返回值；副作用是改 #backHall 的 class；元素不存在就直接返回。
+ * 【2026-12-27 注】当前页面的 HTML 并没有 id="backHall" 的元素，所以这个函数每次都会在 if (!bh) return; 直接返回，不会显示任何按钮，也不会报错。 */
 (function () {
   var bh = document.getElementById('backHall');
   if (!bh) return;
@@ -1159,7 +1180,9 @@ document.getElementById('bFollow').addEventListener('click', exitFollow);   // �
 /* 时间倍率档位 SPEEDS（单位：地球日/真实秒）：#bSpeed 每点一次切到下一档（到末尾回到 1）。500 档让外行星也能很快看出移动。 */
 var SPEEDS = [1, 5, 20, 100, 500];
 /* 暂停/继续按钮（this 是被点的按钮）：翻转 S.paused，文字在 ⏸ 与 ▶ 间切换，.on 类表示“已暂停”。
- * 暂停只停 S.days（公转），自转 S.spin 与星空闪烁 S.t 独立推进，照常运行。 */
+ * 暂停只停 S.days（公转），自转 S.spin 与星空闪烁 S.t 独立推进，照常运行。
+ * 【2026-12-27 注】HTML 里 #bPause 初始内容是原创软陶徽章图片（只有图标，可读名称写在 aria-label/title）；这里的 this.textContent = ... 会把 img 子节点
+ * 整个替换成字符 ▶ 或 ⏸，所以第一次点击后按钮显示的是字符而不是图标。这是当前实现的现状，本轮只记录不改代码。 */
 document.getElementById('bPause').addEventListener('click', function () {
   S.paused = !S.paused; this.textContent = S.paused ? '▶' : '⏸';
   this.classList.toggle('on', S.paused);

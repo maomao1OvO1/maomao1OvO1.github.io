@@ -2,6 +2,22 @@
 # 《共鸣之塔》v8.2a 历史补丁：新增每塔随机词条池与「随机词条＋Lv3 互斥精通分支」：建塔时 rollAffix 抽词条，
 # statAt 加词条/专精乘区，hitEnemy 接暴击/破甲/王伤/减速/毒伤/溅射，面板展示并按 data-spec 点击选一次分支。
 # p 是启动 cwd 下旧单文件 game.html，不是当前 src/；UTF-8 整读 s，各 rep 先 assert 整段恰好 cnt 次命中后只改内存，末尾写回。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.2a 补丁——给每座塔加「随机词条」（建成时从 9 种里抽 1 个）与「Lv3 解锁的互斥精通分支」（强化弹头：伤害 +40% 或 超载循环：攻速 +35%，选定不可改），让同一种塔也不再千篇一律。
+# 改了什么（共 13 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 在 var SHOP_POOL = [ 之前插入 AFFIX_POOL 9 个词条与 rollAffix()：sharp 锐利 dmg+0.12、rapid 迅捷 rate+0.10、long 远视 range+0.12、critA 致命 crit+0.08、pierceA 穿透 pierce+0.12、splashA 扩散 splashR+0.20 格、
+#      dotA 蚀骨 dot+0.25、slowA 霜纹 slowT+0.15、bossA 猎王 boss+0.20；rollAffix() 只随机返回池中一项对象，不直接改塔；
+#   ② addTower 的塔对象字面量末尾加 `affix: rollAffix(), spec: null`（建塔即抽词条、精通未选）；
+#   ③ statAt：取 af = t.affix || null、sp = t.spec || null；twD *= 1 + (af.dmg || 0)、twG *= 1 + (af.range || 0)、twS *= 1 + (af.rate || 0)；若 sp === 'dmg' 则 twD *= 1.40（强化弹头），若 sp === 'rate' 则 twS *= 1.35（超载循环）；
+#   ④ hitEnemy 接入词条（均为「这一座塔」级别，不改全局 BUFFS）：取 af = t.affix；pierceAll = Math.min(1, (BUFFS.pierceAdd || 0) + (af.pierce || 0))，armor 公式非 pierceFull 分支改为 (1 - (e.armor || 0) * (1 - pierceAll))；
+#      crit 概率加 (af.crit || 0)；bossMul 加 (af.boss || 0)；slowS 改为（原公式含 tw.slowT）再整体乘 (1 + (af.slowT || 0))；dotD1 末尾乘 (1 + (af.dot || 0))；spR 在 (def2.splashR || 0) * sysRangeMul(t.elem) 之后加 (af.splashR || 0)；
+#   ⑤ 升级面板（openTower）：在 sel.innerHTML 赋值前构造 affixHtml（有词条时显示「✨ 词条：名称（desc）」紫色行）与 specHtml（光环塔不显示；lv < 3 提示「升到 Lv3 解锁」；lv >= 3 且未选时显示两个按钮 data-spec="dmg"「🔥 强化弹头 伤害 +40%」与 data-spec="rate"「⚡ 超载循环 攻速 +35%」，注明互斥、选定不可改；已选显示对应效果行），同时存 sel._px = px; sel._py = py；
+#      然后在拼 HTML 的 dmgBox 与 buffTxt 之间插入 affixHtml + specHtml；
+#   ⑥ 面板点击处理：在 `} else if (b.dataset.refund){` 之前插入 `} else if (b.dataset.spec){` 分支：t5 = sel._tower；若 t5 && t5.lv >= 3 && !t5.spec 则 t5.spec = b.dataset.spec，随后 recalcResonance(); updateHud(); SFX.upgrade()；飘字「精通：伤害 +40%」或「精通：攻速 +35%」；showTip('精通分支已选定（互斥，不可更改）')；并用 openTower(t5, sel._px || 30, sel._py || 30) 重开面板（不扣金币、不改其它塔）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v82a.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_a5 + p_a9（塔对象字面量同时含 fresh: FRESH_TIME 与 paid: cost）、p_a_towers / p_scaling 等（hitEnemy 旧公式含 pierceFull 与 BUFFS.pierceAdd、spR、bossMul）、p_n_upgrade/p_n_upgrade2/p_o_cards/p_p_quality（def2、ctrlK、upLine、sysTxt）以及中间 v7.8 补丁（tw = twOf(t.elem) 专属强化、bossMul、slowS/dotD1 的多段乘区）等。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；13 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。注意 v8.2a 的锚点 `var SHOP_POOL = [` 与 v8.19 的 showEndlessIntro、v8.0 的 PACT_POOL 等补丁在同一带插入，历史重放顺序决定最终顺序。
+# 改版注意：词条在建成时抽一次、不会随升级重抽；精通的 dmg/rate 只作用于 statAt 的 twD/twS，一旦写入 t.spec 没有重置入口；光环塔（d.aura）不显示精通分支；穿透词条与全局 pierceAdd 相加但封顶 1；新增词条字段时要同时在 statAt/hitEnemy 对应位置消费。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

@@ -9,6 +9,24 @@
 #    stunT=0.35（只短暂卡顿，不扣塔或改永久数值）；死亡爆炸在 killEnemy 开头对1.2格内塔写 stunT 至少2秒并加特效；
 # ⑤ 绘制在 enemySprite 前画词缀环/图标并 save/restore，hidden 时临时 globalAlpha=0.35、贴图后恢复为1，避免血条等继续透明。
 # 所有效果必须是局部/运行时状态；锚点重复可能把效果错误施加到所有敌人、其它塔或静态贴图。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.8 敌人词缀补丁——部分敌人生成时随机带 1 个词缀（越后期越常见），共 6 种：狂暴 / 硬化 / 死亡爆炸 / 隐匿 / 反伤 / 自愈；行为与视觉都跟着变化。注意与塔的随机词条 AFFIX_POOL 区分：本文件的 ENEMY_AFFIXES 是敌人词缀。
+# 改了什么（共 9 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 在 var AFFIX_POOL = [ 之前插入 ENEMY_AFFIXES 6 项（key/name/icon/color/minWave/chance/fx/tip）：rage 狂暴（minWave 6，chance 0.10，血量低于 50% 后移速 +60%）、tough 硬化（8，0.12，受击 25% 概率只吃 40% 伤害）、boom 死亡爆炸（9，0.12，死亡时原地爆炸、1.2 格内的塔被眩晕 2 秒）、
+#      stealth 隐匿（11，0.10，周期性隐身 3 秒、隐身期间塔无法锁定）、thorn 反伤（13，0.10，被击中时反噬攻击塔使其短暂卡顿）、regen 自愈（15，0.09，每秒回复 1.5% 最大血量）；
+#      rollEnemyAffix(w)：按数组顺序遍历，w < minWave 的跳过；ch = Math.min(0.30, a.chance + (w - a.minWave) * 0.004)（每多 1 波概率 +0.4 个百分点、封顶 30%）；Math.random() < ch 时立刻返回该项目（所以最多一个词缀，顺序靠前者优先），全部未中返回 null；
+#   ② spawnEnemy 对象追加 aff: (d.boss || d.spawnOnly) ? null : rollEnemyAffix(wave)（BOSS 与分裂幼体不抽词缀）、hidden: false、stealthT: 4.5；
+#   ③ updateEnemies：在毒伤结算行（`if (e.dotT > 0){ … }`）之后，若 e.aff：stealth → stealthT -= dt，<= 0 时 hidden = !hidden，并按新状态设 stealthT = hidden ? 3.0 : 6.0（首次 4.5 秒后隐身 3 秒、显形 6 秒循环）；regen → e.hp = Math.min(e.maxhp, e.hp + e.maxhp * 0.015 * dt)；
+#   ④ 速度合成：`var spdF = e.auraF || 1;` 之后加 `if (e.aff && e.aff.key === 'rage' && e.hp < e.maxhp * 0.5) spdF *= 1.6;`；
+#   ⑤ 索敌：`var e = enemies[j];` 之后、距离判定前加 `if (e.hidden) continue;`（隐身期间所有塔都不能锁定它）；
+#   ⑥ hitEnemy 在壁垒兵注释之前加：tough 且 Math.random() < 0.25 → dmg *= 0.4；thorn 且 t.stunT !== undefined && t.stunT <= 0 → t.stunT = 0.35（给攻击塔 0.35 秒短暂卡顿，不叠加、不覆盖更长眩晕）；
+#   ⑦ killEnemy 开头（瘟疫套装注释之前）加 boom：br = CELL * 1.2；遍历 towers，若塔中心到死亡点距离平方 <= br²，则 bt.stunT = Math.max(bt.stunT || 0, 2.0) 并计数；随后 addRing(e.x, e.y, '#ffb04a', br, 0.55)、burst(e.x, e.y, '#ffb04a', 18)、有塔被晕时飘「N 座塔被眩晕」、shakeT = Math.max(shakeT, 0.2)；
+#   ⑧ 绘制：在 `var _tex = enemySprite(e.color, e.r, e.hitFlash > 0);` 之前，若 e.aff 用 save/restore 画外圈光环（半径 e.r + 5.5、线宽 2、颜色 aff.color，隐身时光环透明度 0.3 否则 0.85）与头顶图标（字号 max(11, round(e.r * 1.05))px bold、fillText(aff.icon, e.x, e.y - e.r - 7)）；随后 `if (e.hidden) ctx.globalAlpha = 0.35;` 让球体贴图半透明；
+#   ⑨ 在 `if (e.immuneSlow){` 之前加 `if (e.hidden) ctx.globalAlpha = 1;` 还原透明度（隐身只影响球体，之后画的血条等保持不透明）。
+# 怎么使用（历史留档）：在旧单文件游戏所在地目录运行 python3 p_v88.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v86b（killEnemy 的瘟疫套装注释行）、p_v81（hitEnemy 的壁垒兵注释行）、p_a3 / p_a_towers（速度合成 spdF 行、索敌循环行）、p_v80a（spawnEnemy 的 steal 字段行位置）、p_q_perf（enemySprite 调用行）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；9 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。词缀只在运行时每个敌人对象上（aff 是 ENEMY_AFFIXES 里的对象引用），不写存档，每局生成时重新抽取。
+# 改版注意：隐身只让索敌跳过该敌人，溅射/链式/毒等既有逻辑不受影响（所以 tips 建议用溅射/链式盲打）；rollEnemyAffix 用的是调用时的全局 wave（BOSS 在波次里召唤的怪也用当前波数）；新增词缀字段时要同时在 updateEnemies / hitEnemy / killEnemy / 绘制四处对应位置补上。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

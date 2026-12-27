@@ -498,7 +498,8 @@ body.dark-mode #game {
      · 食物 .food（星屑莓果）
    全部用 background-image 铺满整格（160×160 等比到正方形格子），四角透明所以棋盘底图/光晕能透出来。
    旧的 .snake/.snake-head/.snake-tail/.food 类名仍由 update() 添加，保留作语义标记（测试与样式钩子也读它们）。
-   注意：不能每 tick 重建这 400 个节点（每格一张背景图，重建会闪且浪费），满盘/重开都复用同一批格子。 */
+   注意：不能每 tick 重建这 400 个节点（每格一张背景图，重建会闪且浪费），满盘/重开都复用同一批格子。
+   术语：精灵（sprite）指把每种状态要显示的样子预先画成一张小图，运行时按 class 整张切换而不是临时绘制；.cell 用 background-image: var(--sn-sprite, none) 读取下面各精灵类设置的 --sn-sprite 地址，?v=1 是图片缓存版本查询。 */
 .cell {
 
     width: 100%;
@@ -1066,12 +1067,13 @@ body.dark-mode {
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（site-shell.js 会增强）；随后的内联脚本读取 localStorage["theme"]，若为 dark 就给 body 加 dark-mode，让下方深色样式在首屏生效。 -->
+<!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（site-shell.js 会增强）；随后的内联脚本读取 localStorage["theme"]，若为 dark 就给 body 加 dark-mode，让下方深色样式在首屏生效。【2026-12-27 注】旧说明“若为 dark 才加”不准确：脚本实际判断 theme !== "light"，只有明确保存 "light" 才不加 dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本口径一致。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
-/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存的本地键值存储；这里只读 theme 键，值为 "dark" 时给 body 加 dark-mode，无参数、无返回值，只改配色类。 */
+/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存的本地键值存储；这里只读 theme 键，值为 "dark" 时给 body 加 dark-mode，无参数、无返回值，只改配色类。
+ * 【2026-12-27 注】代码实际判断是 localStorage.getItem("theme") !== "light"：只有明确保存 "light" 才不加 dark-mode（默认深色），不是只在值为 "dark" 时才加；与上方 data-mm-theme-sync 首帧同步脚本口径一致。 */
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") !== "light"){
@@ -1199,6 +1201,7 @@ let score;          // 当前得分
 let timer;          // 定时器句柄
 let dirQueue = [];  // 方向指令缓冲（同一 tick 内连按按顺序生效，避免 180° 直接反向撞自己）
 let cells = null;   // 20×20 的格子 DOM 只建一次，之后只改 className
+// gameEnded：与 phase 并行维护的旧结束布尔标记（startGame 清回 false、finishGame 置 true）；实际流程判断以 phase 为准，保留它兼容旧代码/测试的读取习惯。
 let gameEnded = false;
 const SPEED = 250;  // 移动间隔（毫秒）
 
@@ -1212,6 +1215,7 @@ let tickerToken = 0;        // 定时器代数令牌：stopTicker() 每次都自
 const DIRECTIONS = { up: true, down: true, left: true, right: true };          // 四个合法方向（用自有键表判断，避免原型属性混入）
 const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };     // 与 arcade-rules.js 内部一致的反向对照表；
 // 仅用于等待态判断“首个输入是不是反向”（反向不算有效方向输入）；进行中的方向去重/防反向/上限 2 仍然全部交给 ArcadeRules.enqueueDirection。
+// 【2026-12-27 注】内联 CSS 里 15 个精灵类的 ?v=1 是硬编码，不会自动跟随 SPRITE_VERSION；更新素材时要同时改本常量、CSS 这 15 处 ?v=1 以及两张棋盘底图（board_light/board_dark）的 ?v=1，并按维护约定同步 sw.js 预缓存与 CACHE_NAME（本轮只说明，不改任何版本号）。
 const SPRITE_VERSION = "1"; // 格子素材 URL 的版本查询（与 CSS 中 ?v=1 对应；只生成了这一版素材，改 PNG 时要两边一起递增）
 
 // ----- 最高分统计（localStorage）-----
@@ -1221,6 +1225,7 @@ const HIGH_SCORE_KEY = 'snake_high_score';
 /**
  * 读取本地保存的贪吃蛇最高分。
  * @returns {number} 把 localStorage 中对应键的字符串用 parseInt 解析成数字；没有记录时返回 0。只读、不改界面；若存储被手动改成非数字，parseInt 可能得到 NaN（原有容错边界）。
+ * 调用点：updateStatsDisplay()、finishGame()。
  */
 function loadHighScore() {
     let val = localStorage.getItem(HIGH_SCORE_KEY);
@@ -1231,6 +1236,7 @@ function loadHighScore() {
  * 把新的最高分写回本地存储。
  * @param {number} val 要保存的整数分数；会先转成字符串。
  * @returns {undefined} 无返回值。副作用：写 localStorage 的 snake_high_score 键，不刷新界面；存储被禁用或配额不足时可能抛异常（本函数不捕获）。
+ * 调用点：resetStats()、finishGame()。
  */
 function saveHighScore(val) {
     localStorage.setItem(HIGH_SCORE_KEY, String(val));
@@ -1241,6 +1247,7 @@ function saveHighScore(val) {
  * 无参数。@returns {undefined} 无返回值；副作用：把带奖杯文案的 HTML 写入 #stats，因此依赖 DOM 中有该 id 的元素。
  * 【2026-12-27】改为直接写原创奖杯 PNG（/assets/icons/icon-rank-trophy.png）+ “最高分：数字”，不再依赖 data-auto-icons 二次替换 emoji；
  * 数字由 parseInt 得到，可能是 NaN（原容错边界原样保留），不含用户输入，不会引入 HTML 注入。
+ * 调用点：resetStats()、startGame()、finishGame()。
  */
 function updateStatsDisplay() {
     let high = loadHighScore();
@@ -1250,6 +1257,7 @@ function updateStatsDisplay() {
 /**
  * 经玩家确认后把最高分清零并刷新显示。
  * 无参数。@returns {undefined} 无返回值；副作用：弹出 confirm/alert；确认后把 0 写入本地存储并调用 updateStatsDisplay()；取消时什么都不做。不会重置当前这一局、分数或定时器。
+ * 调用点：「重置最高分」按钮的 onclick="resetStats()"。
  */
 function resetStats() {
     if (confirm('确定要重置贪吃蛇的最高分吗？')) {
@@ -1286,6 +1294,7 @@ function updateStatus() {
  * 停止当前 250ms 推进定时器，并让所有已排队/旧代的回调失效。
  * 无参数、@returns {undefined} 无返回值。副作用：若 timer 存在则 clearInterval 并置 null；无论是否存在都让 tickerToken 自增。
  * 幂等：等待态/结束态/重复调用都安全（没有 timer 时只递增令牌）。任何重开、结算、切后台暂停都会先走这里，保证不会叠加定时器。
+ * 调用点：restart()、startGame()、finishGame()，以及 visibilitychange 监听里切后台的暂停分支。
  */
 function stopTicker() {
     if (timer) {
@@ -1300,6 +1309,7 @@ function stopTicker() {
  * 无参数、@returns {undefined} 无返回值。副作用：创建 interval 并写入 timer；若 phase 不是 running、页面不可见（document.hidden）或 timer 已存在，则直接返回、不创建。
  * 回调先核对令牌、阶段与可见性：旧定时器即使被浏览器排队执行也不会推进蛇；页面在后台时什么都不做（不补步）。
  * 只负责计时器；能否真的移动还会在 move() 开头再次检查 phase 与 document.hidden；撞墙/撞身仍由 ArcadeRules.stepSnake 判定。
+ * 调用点：beginRunning() 与 visibilitychange 回前台分支（phase==="running" 且 !timer 时）。
  */
 function startTicker() {
     if (phase !== "running" || document.hidden || timer) return;
@@ -1314,6 +1324,7 @@ function startTicker() {
  * 从等待态（ready）进入进行中（running）：只在首次有效方向输入时调用一次。
  * 无参数、@returns {undefined} 无返回值。副作用：把 phase 设为 running、调用 startTicker() 与 updateStatus()。
  * 若此时页面恰好不可见（正常操作不会发生），startTicker 的守卫不会建计时器，phase 保持 running，回到前台时再由 visibilitychange 恢复。
+ * 调用点：changeDir() 在等待态收到有效首方向时。
  */
 function beginRunning() {
     if (phase !== "ready") return;
@@ -1326,6 +1337,7 @@ function beginRunning() {
  * 玩家在等待态按了反向键时的轻提示：让状态条左右轻抖一次，不改变任何游戏状态（不启动、不入队、不改蛇）。
  * 无参数、@returns {undefined} 无返回值。副作用：给 #stateBar 加 .is-nudge 类，320ms 后移除（与 CSS 动画 .32s 一致）；
  * 计时器句柄挂在 bar._nudgeTimer，连续按反向键会清掉旧的移除定时器，不会叠加。开启“减弱动效”时 CSS 会改为描边提示。
+ * 调用点：changeDir() 在等待态收到反向输入时。
  */
 function nudgeStartHint() {
     const bar = document.getElementById("stateBar");
@@ -1347,6 +1359,7 @@ function nudgeStartHint() {
  *       score=0、food=null → createFood() 在空格随机放食物 → update() 刷新棋盘与分数、updateStatsDisplay() 刷新最高分、updateStatus() 回到等待态并隐藏结算面板。
  * 等待态没有 250ms 定时器、蛇不移动也不判死；直到玩家第一次有效方向输入（changeDir → beginRunning）才由 startTicker() 开始计时。
  * 反复调用（点重新开始）只会让状态重新回到这里，不会叠加计时器。
+ * 调用点：脚本末尾初始化，以及 restart()（底部「重新开始」与结算面板「再来一局」按钮都经 restart()）。
  */
 function startGame(){
     stopTicker();
@@ -1371,6 +1384,7 @@ function startGame(){
  * 首次建立 20×20 的格子 DOM 缓存，之后重绘不再重建节点。
  * 无参数。@returns {undefined} 无返回值。副作用：清空 #game、重建并覆盖全局 cells：按行优先推入 20×20=400 个 div.cell，索引 index = y * 20 + x，与 CSS Grid 的 20 列排布一一对应。
  * 棋盘满或重新开始时格子本身仍复用，除非检测到缓存缺失或被其他代码清掉。
+ * 调用点：update() 检测到 cells 缺失、为空或第一个格子的父节点不再是 #game 时调用（首次渲染由 startGame() → update() 触发）。
  */
 function buildBoard(){
     let game = document.getElementById("game");
@@ -1389,6 +1403,7 @@ function buildBoard(){
  * @param {{x:number,y:number}} from 起点格坐标。
  * @param {{x:number,y:number}} to 终点格坐标（正常游戏里一定与 from 上下或左右相邻，只差一格）。
  * @returns {string} 从 from 指向 to 的方向："left" / "right" / "up" / "down"；若两点不在同一行/列（不该出现），按 x 的符号退化为左右，否则按上下返回，保证渲染不抛错。
+ * 调用点：bodySpriteClass() 与 update() 的尾巴分支。
  */
 function dirBetween(from, to) {
     if (to.x > from.x) return "right";
@@ -1404,6 +1419,7 @@ function dirBetween(from, to) {
  * @param {{x:number,y:number}} towardTail 靠尾一侧的相邻蛇节。
  * @returns {string} "body-h" / "body-v" / "bend-ur" / "bend-rd" / "bend-dl" / "bend-lu"；异常（两邻居既不相对也不相邻）时退回 "body-h"，保证不丢蛇身。
  * 命名对照（与 generate_snake_assets.py、页面 CSS 一致）：弯角字母是连接的两条边 ur=上+右、rd=右+下、dl=下+左、lu=左+上。
+ * 调用点：update() 给中间身体节加精灵类时。
  */
 function bodySpriteClass(self, towardHead, towardTail) {
     const a = dirBetween(self, towardHead);
@@ -1427,6 +1443,7 @@ function bodySpriteClass(self, towardHead, towardTail) {
  *   · 中间身体：snake、body-h/body-v/bend-* → body_h/body_v/bend_*.png（由前后两邻居的方向决定直线还是转弯、是哪一种转弯）；
  *   · 食物：food → food.png。
  * 先清蛇再放食物：食物永远不会与蛇身同格（ArcadeRules.spawnFood 只选空格），顺序不影响结果。
+ * 调用点：startGame()、move()、finishGame()。
  */
 function update(){
     let game = document.getElementById("game");
@@ -1462,6 +1479,7 @@ function update(){
  * 【2026-12-27】开头加入守卫：只有 phase==="running" 且页面可见时才推进；等待态/结束态/后台的迟到回调一律直接返回，不移动、不判死。
  *   吃到后若 createFood() 发现无空位会调用 finishGame("win") 把 phase 改成 "over" 并停表，所以这里用 phase !== "running" 判断通关并直接返回（旧代码看 gameEnded）。
  *   撞墙/撞身仍完全由 ArcadeRules.stepSnake 返回的 status==="dead" 决定，没有放宽死亡判定。
+ * 调用点：startTicker() 创建的 250ms interval 回调（令牌/阶段/可见性校验通过后执行）。
  */
 function move(){
     if(phase !== "running" || document.hidden) return;
@@ -1488,6 +1506,7 @@ function move(){
  * 注意：这条通关分支直接结算重开，不经过 gameOver()，所以当前不会更新本地最高分或显示新纪录，只有死亡结算会走那段逻辑。
  * 【2026-12-27 改】上面“直接结算重开、不算最高分”的旧行为已修正：无空位时调用 finishGame("win") —— 停表、进入 over、同样比较并写入最高分、
  *   调用 reportScore("snake", score) 一次、显示「填满棋盘！」的页内结算面板，不再 alert 后立刻 restart（旧版会把满盘画面清掉并自动开新局）。
+ * 调用点：startGame()（摆第一颗食物）与 move()（吃到食物后重新生成）。
  */
 function createFood(){
     food = ArcadeRules.spawnFood(snake, 20);
@@ -1512,6 +1531,7 @@ function createFood(){
  *       有效输入统一调用 beginRunning()：phase 变 running、创建唯一 250ms 定时器、刷新状态条。
  *   · phase === "running"：完全保持原逻辑，把输入交给 ArcadeRules.enqueueDirection(direction, dirQueue, dir)。
  *   · phase === "over"：忽略方向键（必须点「再来一局」或「重新开始」才会回到等待态，不会自动重开）。
+ * 调用点：四个方向按钮的 onclick（changeDir('up'|'left'|'down'|'right')）与 document 的 keydown 监听回调。
  */
 function changeDir(dir){
     if(phase === "ready"){
@@ -1573,6 +1593,7 @@ document.addEventListener("visibilitychange", function(){
  *   → 显示页内结算面板（标题「新纪录！」或「游戏结束」、本局分数、历史最高、「再来一局」按钮）→ 状态条显示「本局结束」。
  *   原注释（旧行为，保留作历史记录）：置 gameEnded=true，清除并置空 timer；读取本地最高分，若 score 严格大于旧纪录则保存新分、刷新 #stats 并弹出新纪录提示，否则弹出普通结束提示；接着调用 reportScore("snake", score) 上报本局分数，最后 restart() 自动开新局（startGame() 会把 gameEnded 清回 false）。
  *   为什么改：原 alert 被 site-icons.js 换成非阻塞的页内提示后立即返回，后面的 restart() 当场清盘重开，造成“闪现假死 + 每 2.5 秒循环游戏结束”。
+ * 调用点：move() 在 ArcadeRules.stepSnake 返回 status==="dead" 时调用。
  */
 function gameOver(){
     finishGame("dead");
@@ -1589,6 +1610,7 @@ function gameOver(){
  *   ④ 调用 reportScore("snake", score)：游戏 id 与分数参数与原 gameOver() 完全一致（report.js 负责先落盘待传队列再上传；测试时截获的是同一个全局函数调用）；
  *   ⑤ 先 update() 把棋盘/分数定格在当前画面（死亡时 snake 未变，保持撞墙前位置；满盘时 food=null 不画食物），再写结算面板各字段；
  *   ⑥ updateStatus() 显示 #resultPanel、给 #game 加 is-over 暗化类、把状态条改成「本局结束…」。
+ * 调用点：gameOver()（reason="dead"）与 createFood()（无空位，reason="win"）。
  */
 function finishGame(reason){
     if(phase === "over") return;
@@ -1623,6 +1645,7 @@ function finishGame(reason){
  * 无参数。@returns {undefined} 无返回值。副作用：先 stopTicker() 防旧计时器继续跑（清句柄并推进令牌），再调用 startGame() 重置内存状态；startGame() 现在只回到等待态、不再自动创建计时器，
  * 所以反复点任意多次都只会得到“安全等待态 + 0 个 250ms 定时器”，之后还需玩家再按一次有效方向才会出发；不会叠加定时器，也不会闪现旧局的“游戏结束”。
  * 原注释保留：startGame 内部的再次清理是无害的幂等操作。
+ * 调用点：底部「重新开始」按钮与结算面板「再来一局」按钮的 onclick="restart()"。
  */
 function restart(){
     stopTicker();
@@ -1634,6 +1657,7 @@ function restart(){
  * 预加载 15 张格子素材（两张棋盘底图由 CSS 背景图按主题加载，不在这里重复请求）。
  * 无参数、@returns {undefined} 无返回值。副作用：新建 Image 对象并设置与 CSS 完全相同的 src（含 ?v=1），让浏览器提前缓存，
  * 第一次按上/下/左时蛇头/转弯/尾巴素材已经就绪、不闪空。预加载失败不影响逻辑，CSS 真正用到时浏览器仍会请求。
+ * 调用点：脚本末尾启动时调用一次（在 startGame() 之前）。
  */
 function preloadSprites(){
     const files = ["head_up.png", "head_down.png", "head_left.png", "head_right.png", "body_h.png", "body_v.png",

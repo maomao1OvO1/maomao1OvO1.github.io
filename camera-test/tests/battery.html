@@ -35,6 +35,8 @@
   · 浏览器只给 level、charging、chargingTime、dischargingTime；不要为了「好看」用电压 / 电流推算或伪造
     温度的缺省值，那会误导用户。页面不定义充电协议解析，保持静态文案。
   · 新键主题 "theme": "dark" 与旧键 "darkMode": "1" 同时兼容，改键名会让老用户主题错乱。
+    【2026-12-27 注】theme 键的实际判断并非“等于 dark”：代码是 `theme !== "light"` 且 `darkMode === "1"`，
+    只要旧键为 "1" 或 theme 不是 "light"（含未保存）就会加深色类，即“默认深色、明确 light 才亮色”。
   · 只改本页，不要和 hardware-lab/ 下的电池页或本目录其它测试页同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME
     由全站统一维护；本轮只加注释，不改文案、数值、链接、脚本。原始文件为 CRLF 行尾，脚本注释禁止出现 script 结束标签。
 ============================================================================
@@ -210,6 +212,8 @@ button:active{
 
 /* 区块：深色模式基础配色（body.dark-mode）
    启用条件：脚本读 localStorage 的 darkMode="1" 或 theme="dark" 任意一个成立即给 body 加 dark-mode 类。
+   【2026-12-27 注】theme 部分实际是 `theme !== "light"`：未保存 theme 时也为真，因此默认是深色，只有
+   明确认 "light"（且旧键不为 "1"）才保持浅色。
    这里把背景 / 卡片 / 辅助文字 / 信息格 / 状态条 / 按钮压暗；电量图形的紫色边框、填充与 .percent 文字保持
    主站紫和继承色。后续的 hardware.css 与第 2 段黑调覆盖层会再统一改写部分配色（!important）。 */
 body.dark-mode{
@@ -290,7 +294,8 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；?v=19 为全站统一版本，勿动。 -->
+<!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；?v=19 为全站统一版本，勿动。
+     【2026-12-27 注】注释里的 ?v=19 是旧值，下一行实际引用 /site-system.css?v=23，以实际链接为准。 -->
 <link rel="stylesheet" href="/site-system.css?v=23">
 <meta name="description" content="🔋 电池检测 —— 毛毛的网站">
 
@@ -505,6 +510,7 @@ class="status">
      电压、电流、功率、温度、充电协议不是该接口的标准字段，本页不猜测、不更新，保持 HTML 初始文案。
    【加载与主流程】脚本在 body 末尾，加载时依次：
      ① 同步主题：兼容读取 localStorage 的旧键 darkMode="1" 与新键 theme="dark"，成立就给 body 加 dark-mode 类；
+        【2026-12-27 注】新键条件实际写作 `theme !== "light"`：只有明确保存 "light" 且旧键不是 "1" 时才不加类；
      ② 声明模块级 battery 与 formatTime / updateBattery / init 三个自研函数；
      ③ 最后一行调用 async init()：特性检测 → await navigator.getBattery() → updateBattery() 首次渲染 →
         注册 levelchange / chargingchange / chargingtimechange / dischargingtimechange 四个事件监听。
@@ -526,6 +532,8 @@ class="status">
 
 // 兼容两套持久化主题键：旧布局 / 旧脚本写的 darkMode 只认字符串 "1"，现行主站的 theme 只认 "dark"；
 // 任一成立即为深色。localStorage 是随域名保存在浏览器里的键值对，这里只读取、不写入，未做 try/catch。
+// 【2026-12-27 注】“theme 只认 dark”与代码不符：这里是 `!== "light"`，所以没存过 theme 的新访客也会
+// 走深色分支（与全站默认深色一致）；只有显式保存过 "light" 且没有旧键 darkMode="1" 才不加 dark-mode。
 // 两个条件用 || 连接，所以同时存在时也只需其中一个为真；若想调整主题约定要同时照顾旧键用户。
 const dark =
     localStorage.getItem("darkMode") === "1" ||

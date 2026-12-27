@@ -6,10 +6,14 @@
   数据来源：只调用站长专用统计接口，不直读 Firestore；页面不硬编码命中记录。
   隐私：看板只展示时间、类型（打开假后台/试登录）、来源概览、路径；后端从未保存账号或密码原文。
   样式：复用 site-system.css / site-pages.css 的设计 token 与背景，专属布局在 honeypot.css；亮/暗主题、390 手机与 1440 桌面均自适应。
+  安全边界（2026-12-27 注）：前端只在 MMOwner.isOwner 为真（真实 Firebase User + UID 匹配 + emailVerified === true）时显示看板并调用统计接口；
+            非站长不发请求、不渲染数据。前端隐藏不是安全边界，统计接口每次都由后端 requireOwner 独立校验。注释不记录真实 UID、邮箱或 Token。
 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+  <!-- 区块：文档头部资源 —— robots 用 noindex,nofollow 阻止被搜索收录；先同步加载 site-config.js（提供 window.MMOwner 等公共助手，必须先于 honeypot.js），
+       再加载全站设计 token 样式 site-system.css / site-pages.css 与本页专属 honeypot.css（?v= 为缓存版本键，改资源时按仓库惯例递增）。 -->
   <meta charset="UTF-8">
   <script src="/site-config.js?v=8"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -26,24 +30,29 @@
   <!-- 主题首帧同步：沿用全站约定，只有明确保存 light 才不加 body.dark-mode，默认深色不闪白。 -->
   <script data-mm-theme-sync>if (document.documentElement.getAttribute("data-theme") !== "light") document.body.classList.add("dark-mode");</script>
 
+  <!-- 区块：页面主体（.hp-main > .hp-shell）—— 返回站长中心链接、页头说明，以及下方由 honeypot.js 控制显隐的三种互斥状态。 -->
   <main class="mm-main hp-main">
     <div class="mm-container hp-shell">
       <!-- 顶部返回：回真实站长中心；不链接任何诱饵路径。 -->
       <a class="hp-back" href="/owner/" aria-label="返回站长中心"><span aria-hidden="true">←</span> 返回站长中心</a>
 
+      <!-- 区块：页头说明（静态文案）—— 标题与副标题只做解释；统计数字与记录全部由脚本从站长专用接口读取后写入，不硬编码在任何地方。 -->
       <header class="hp-head">
         <p class="mm-eyebrow">OWNER · 蜜罐看板</p>
         <h1>假后台捕获记录</h1>
         <p class="hp-sub">这里只统计隐藏假后台的访问与登录尝试，不保存输入的账号、密码或请求正文，仅供站长本人查看。</p>
       </header>
 
+      <!-- 区块：三种互斥状态（#hpLoading / #hpGate / #hpBoard）—— 初始只显示“确认身份中”；honeypot.js 的 Auth 回调确认是真实站长后显示 #hpBoard 并拉数据，
+           未登录/普通用户/邮箱未验证则显示 #hpGate（友好拦截卡，不发统计请求）。从站长切换为其他身份时会清空已渲染记录并作废在途请求。 -->
       <!-- 状态一：确认身份中，初始唯一可见；auth 回调后切换到 gate 或 board。 -->
       <section id="hpLoading" class="hp-card hp-state" aria-live="polite">
         <span class="hp-spinner" aria-hidden="true"></span>
         <p>正在确认站长身份…</p>
       </section>
 
-      <!-- 状态二：未登录/普通用户/邮箱未验证等非真实站长；默认隐藏，不显示任何统计或后台控件。 -->
+      <!-- 状态二：未登录/普通用户/邮箱未验证等非真实站长；默认隐藏，不显示任何统计或后台控件。
+           这里的隐藏只是界面体验，不是安全边界：即使有人改前端把 #hpBoard 显示出来，没有站长身份也拿不到统计接口的数据，后端 requireOwner 会独立校验并拒绝。 -->
       <section id="hpGate" class="hp-card hp-state" hidden>
         <div class="hp-gate-icon" aria-hidden="true">🔒</div>
         <h2 id="hpGateTitle">这里只有站长能看</h2>
@@ -51,8 +60,9 @@
         <a class="hp-btn hp-btn--ghost" href="/owner/">返回站长中心</a>
       </section>
 
-      <!-- 状态三：真实站长看板；数据全部来自后端 /api/honeypot/stats，DOM 默认空、无硬编码记录。 -->
+      <!-- 状态三：真实站长看板；数据全部来自站长专用统计接口（地址见 honeypot.js 顶部常量），DOM 默认空、无硬编码记录。 -->
       <section id="hpBoard" class="hp-board" hidden aria-label="蜜罐命中统计">
+        <!-- 区块：看板工具栏 —— 左侧标题与 #hpUpdated（“更新于 …（北京时间）”或“正在读取最新记录…”），右侧 #hpRefresh 手动刷新按钮（请求期间禁用并显示“刷新中…”）。 -->
         <div class="hp-toolbar">
           <div>
             <h2 class="hp-toolbar-title">捕获概览</h2>
@@ -61,9 +71,11 @@
           <button id="hpRefresh" class="hp-btn hp-btn--primary" type="button">刷新数据</button>
         </div>
 
-        <!-- 加载失败/手动刷新成功的提示区；role=status 供读屏温和播报。 -->
+        <!-- 区块：看板提示条 #hpNotice —— 手动刷新成功显示绿色“已刷新。”，失败显示红色中文原因；自动加载过程中不打断用户。role=status 供读屏温和播报，隐藏时由脚本同时清空文字。 -->
         <p id="hpNotice" class="hp-notice" role="status" aria-live="polite" hidden></p>
 
+        <!-- 区块：两张统计卡 —— #hpTotal 累计命中（当前保留的最近记录总数）与 #hpToday 今日命中（按北京时间今天零点起算）；
+             数字由 honeypot.js 的 renderStats() 写入，只接受非负有限数字并向下取整，缺失或非法时显示 0。 -->
         <div class="hp-stats">
           <article class="hp-stat hp-card">
             <span class="hp-stat-label">累计命中</span>
@@ -77,6 +89,8 @@
           </article>
         </div>
 
+        <!-- 区块：最近记录区 —— 区头、空状态 #hpEmpty 与表格 #hpTableWrap / #hpRows；接口返回空数组时显示安静空状态并隐藏表格，有记录时相反，
+             并在 #hpCountNote 写“显示最近 N 条”。 -->
         <section class="hp-card hp-records" aria-labelledby="hpRecentTitle">
           <div class="hp-section-head">
             <div>
@@ -105,7 +119,9 @@
     </div>
   </main>
 
-  <!-- 只为验证站长身份并取短期 ID Token；不加载真实后台编辑脚本，不直读 Firestore。 -->
+  <!-- 区块：尾部脚本 —— 只加载 Firebase compat 版 app/auth（仅用于确认当前登录身份并取短期 ID Token，不加载 Firestore SDK）、
+       firebase-config.js 提供的公开前端配置，以及本页唯一业务脚本 honeypot.js（defer，等 DOM 就绪后执行）。
+       本页不包含文章/公告编辑逻辑，也不直读 Firestore；统计请求与权限校验都交给站长专用接口和后端 requireOwner。 -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="/firebase-config.js?v=2"></script>

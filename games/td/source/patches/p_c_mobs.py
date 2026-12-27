@@ -15,6 +15,27 @@ p_c_mobs.py —— v5.5 新增 5 种怪物（模块 C：怪物/MOB 系统）
 # 文件头说新增 5 种怪物，实际 ENEMIES 新增 6 条（5 种常规新怪 + 1 种仅由分裂产生的 spawnOnly 幼体）。
 # 流程：main 读旧 HTML → 见 MARK 则跳过 → 对内存 out 逐段要求唯一命中 → 首次创建 .pre_mobs.bak → 写回目标。
 # 下方 PATCHES 是十二组 Python 字符串编辑规则；游戏代码只在目标 HTML 中执行，本留档脚本不会导入它。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.5「MOB PACK」——在旧单文件版新增 5 种机制怪（医疗兵 healer / 分裂虫 splitter + 仅分裂出的幼体 spawn2 / 自爆兵 bomber / 精英队长 elite / 重装冲锋 charger），
+#   并接入技能结算、速度合成、击杀奖励、波次编入与绘制标记。
+# 改了什么（PATCHES 共 12 组，main() 中按顺序对内存 out 逐组要求 old 恰好命中 1 次）：
+#   ① ENEMIES 表在 boss 之后追加 6 条（带 MARK '/* ===== v5.5 MOB PACK ===== */' 与字段说明）；数值：healer hp92/speed1.15/gold16、splitter hp240/0.95/22、
+#      spawn2 hp80/1.75/5（spawnOnly，不进波次）、bomber hp80/1.10/14、elite hp460/0.90/20（aura+dblGold）、charger hp360/0.62/26（armor 0.5 + charge）；
+#   ② spawnEnemy 对象追加 heal/healT(4.0)、split、bomb/sprinting、aura/auraF(1)、dblGold、charge/chargeCd(5.0)/chargingT(0)、totalPath=pathLenToWp(WAYPOINTS.length - 1) || 1；
+#   ③ stepSim 开头在波次判定之前先 flushPendingSpawn()（否则最后一只分裂虫的幼体入队后可能提前清场）；④ stepSim 在 updateEnemies(d) 之前调用 updateMobSkills(d)；
+#   ⑤ 在 updateEnemies 前新增 updateMobSkills(dt)：先收集存活精英/医疗兵并推进冲锋状态机（冲锋 1.5 秒，结束后冷却 3.5 秒，合计每 5 秒一次；首次 chargeCd=5.0），
+#      再算精英光环（半径 2.5 格 CELL*2.5 内其他怪速度 ×1.3，不叠加只取最强，auraF 每帧重算）与医疗兵治疗（每 4 秒给半径 2 格内 hp<maxhp 的其他怪回各自 maxhp 的 8%，不超上限）；
+#   ⑥ updateEnemies 速度合成：spdF = auraF||1；chargingT>0 时 ×1.8；自爆兵 done/totalPath > 0.7 后 sprinting 且 ×2.2；冲锋时 slowF 不参与（免疫减速）；
+#   ⑦ 到终点时 baseDmg = bomb ? 2 : 1（自爆兵扣基地 2 点血并额外飘字）；⑧ killEnemy 金币 ×(dblGold ? 2 : 1)；⑨ 分裂：死亡时把 2 只 spawn2 入队 pendingSpawn（禁止遍历中直接 push）；
+#   ⑩ waveComp 在 shield 与 boss 之间追加：w>=5 healer 1+floor((w-5)/3) 间隔 1.50；w>=6 splitter 1+floor((w-6)/4) 1.35；w>=7 bomber 1+floor((w-7)/3) 0.95；
+#      w>=8 elite 1+floor((w-8)/5) 1.60；w>=9 charger 1+floor((w-9)/5) 1.60；⑪ 拖尾偏移系数 _tk 平时 0.9、sprinting 2.6、chargingT>0 2.4；⑫ 新怪绘制标记（绿十字、紫裂纹、橙红闪烁圈、金圈星标、重甲环与冲锋速度线）。
+# 怎么使用（历史留档）：python3 patches/p_c_mobs.py [旧版 html 副本]；不传参数默认目标名 'game.html'，相对路径不是相对当前工作目录，而是相对「本脚本目录的上一级」（games/td）规范化成绝对路径。
+#   当前仓库源码在 src/ 多文件，单文件 game.html 是 src/build.js 的生成物；不要对当前 checkout 运行本脚本。
+# 依赖：Python 3 标准库 io / sys / os；纯字符串替换，不执行替换进去的 JS。
+# 风险与副作用：目标不是文件则打印并 exit(1)；已含 MARK 则打印跳过并 exit(0)；任一组命中 ≠1 立即 exit(1) 且未写回；
+#   全部通过后才备份：仅当 <目标>.pre_mobs.bak 不存在时写出首份 old 原文（已存在则不覆盖，保留最早备份），随后覆盖写回目标（文本模式可能统一换行）。
+# 改版注意：新怪字段与 updateMobSkills / updateEnemies / killEnemy / waveComp 多处耦合，12 组必须整组应用；所有技能按 dt 推进，倍速子步下也安全。
+#   阅读提示（仅按代码可见行为）：updateMobSkills 只在 elites.length > 0 时重算每个敌人的 auraF；若场上精英全部死亡，之前被加速的怪不会在本函数里把 auraF 复位为 1——这是历史补丁的既有行为，本轮只记录、不改代码。
 import io, sys, os
 
 MARK = '/* ===== v5.5 MOB PACK ===== */'

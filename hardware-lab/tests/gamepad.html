@@ -22,6 +22,8 @@
   【PASS/FAIL 判定】
     能检测到手柄并实时反馈按键/摇杆/扳机 → 状态显示「手柄已连接」；
     手柄任何交互能在页面上高亮/移动 → 该项通过；否则显示「未检测到手柄」。
+    【2026-12-27 注】页面脚本里并没有“未检测到手柄”这句文案：没有手柄时 #status 保持初始的
+    “请连接手柄，然后按任意普通按键”（或断开事件写入的“手柄已断开”），面板停在默认静态外观。
   【补充：依赖、界面节点、权限与隐私、修改注意】
     依赖：共享 ../hardware.css?v=2 与 ../../bg.css、/responsive.css、/site-system.css，全站
     /site-config.js、/gate.js、/site-shell.js；全部业务逻辑与主题处理在本页唯一内联 script。
@@ -247,6 +249,8 @@ body.dark-mode input{
 
 <style>
 /* 区块：深色主题·黑调覆盖层 —— 本页唯一内联脚本开头检测 localStorage.theme === "dark" 后给 body 加 dark-mode，
+   【2026-12-27 注】实际检测条件是 `theme !== "light"`：只有明确保存 "light" 才不加类，未保存或其它值都按
+   深色（全站默认深色）。
    本段才命中。它在 ../hardware.css 与第一段内联样式之后，但早于下方 bg.css、responsive.css、site-system.css；
    用 !important 把背景、button/input、通用 .card/.item、标题/段落和 .hardware-back 改成主站黑调。
    它不针对 .key/.stick 等专用组件，控制器暗色仍看第一段样式的深色规则；改配色时需核对两段优先级。 */
@@ -585,7 +589,9 @@ onclick="location.href='../index.html'">
 ============================ */
 
 /* 区块：主站深色模式（脚本内最先执行）—— 本页只认 theme === "dark"，命中就给 body 加 dark-mode，供两段内联样式使用；
-   没有 darkMode === "1" 分支，不写回也不监听 storage；getItem 没有 try/catch，若抛错会阻断后面的事件绑定与轮询。 */
+   没有 darkMode === "1" 分支，不写回也不监听 storage；getItem 没有 try/catch，若抛错会阻断后面的事件绑定与轮询。
+   【2026-12-27 注】“只认 theme === "dark"”不准确：代码判断 `theme !== "light"`，只有明确保存 "light" 才不加
+   dark-mode，未保存或其它值都按深色；确实没有 darkMode 分支。 */
 if(localStorage.getItem("theme") !== "light"){
 
     /* 仅添加类名触发暗色规则，不保存任何主题选择；刷新后重新读取 localStorage 判断一次。 */

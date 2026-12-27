@@ -2,6 +2,28 @@
 # 《共鸣之塔》v8.3 元素天气历史补丁：添加 HUD 天气框、WEATHERS 与 wx()/wxEff()/pickWeather()/wxReset()；
 # 天气影响塔伤害/攻速/射程/暴击/破甲/减速/毒/溅射、医疗兵治疗及敌人速度护甲，并把天气并入缓存键与开局重置。
 # p 为启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 逐段 assert 旧文次数匹配后改内存，全部成功才末尾写回，不改当前 src/。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.3 元素天气补丁——新增 HUD 天气框、WEATHERS 七种天气（平稳 + 六种元素倾向）与 wx()/wxEff()/pickWeather()/wxReset()；天气按波次切换（前 3 波平稳，第 4 波起每 3 波换一次并在前一波预告）；天气同时影响塔与敌人（有得有失），并接入缓存键与开局重置。
+# 改了什么（共 21 次 rep() 调用，其中 1 次为相同文本的占位；每次 assert 旧片段恰好命中 cnt 次）：
+#   ① HUD：在 #lvName 之后新增 `<div class="stat" id="wxBox" …>🌤 平稳</div>`；
+#   ② 在 var AFFIX_POOL = [ 之前插入天气实现：WEATHERS 中 none 平稳（无 eff）；heat 灼热 eff { fireDmg:0.35, splash:0.20, iceSlowT:-0.40, dot:0.20 }；cold 寒潮 { iceSlow:0.50, fireRate:-0.20, enemySpeed:-0.10 }；
+#      storm 雷暴 { thunderChain:2, physCrit:0.10, sniperRange:-0.15 }；miasma 瘴气 { dot:0.50, healCut:0.30, nonPoisonDmg:-0.10 }；iron 铁潮 { physAntiArmor:0.50, enemyArmor:0.15 }；silence 静默 { auraOff:1, dmg:0.30 }；
+#      WEATHER_KEYS = ['heat','cold','storm','miasma','iron','silence']（切换池与顺序，不含 none）；weather = 'none'、nextWeather = 'none'；wx() 返回当前天气对象（缺失回落 none）；wxEff(k) 返回当前 eff[k] 或 0；
+#      pickWeather() 随机取一个 WEATHER_KEYS；wxReset() 把 weather 置 'none' 并 nextWeather = pickWeather()；
+#   ③ elemAt：缓存键 ck 末尾加 '#' + weather（天气变化后必须重算，否则会沿用旧等级副本）；占位 rep（`if (tw.chain) o.chain = Math.round((o.chain || 0) + tw.chain);` 新旧相同）不改内容；
+#   ④ elemAt 末尾（elemCache[ck] = o 之前）加入雷暴链弹：if (elem === 'thunder'){ var wxc = wxEff('thunderChain'); if (wxc) o.chain = (o.chain || 0) + wxc; }；
+#   ⑤ statAt 在精通分支后追加天气：twD += wxEff('dmg')；火焰塔 twD += fireDmg、twS += fireRate；狙击塔 twG += sniperRange；非剧毒且非光环塔（t.elem !== 'poison' && !ELEMS[t.elem].aura）twD += nonPoisonDmg；最后 twD/twS/twG 三个乘区系数下限都夹到 0.2；
+#   ⑥ auraBonus 开头：if (wxEff('auraOff')) return { dmg:0, rate:0 };（静默天气下辅助塔光环失效）；
+#   ⑦ spawnEnemy：speed 末尾乘 (1 + wxEff('enemySpeed'))；armor 改为 Math.min(0.85, (d.armor || 0) + (PACT.armor || 0) + wxEff('enemyArmor'))；
+#   ⑧ hitEnemy 追加天气：暴击概率加 wxCrit = (t.elem === 'phys') ? wxEff('physCrit') : 0；antiK 加物理塔 wxEff('physAntiArmor')；slowV 再除 (1 + wxEff('iceSlow'))；slowS 再乘 (1 + wxEff('iceSlowT'))；dotD1 再乘 (1 + wxEff('dot'))；spR 整体乘 (1 + wxEff('splash'))；
+#   ⑨ 医疗兵治疗：持续治疗量 o.maxhp * 0.015 改为再乘 (1 - wxEff('healCut'))；爆发治疗 worst.maxhp * 0.15 也再乘 (1 - wxEff('healCut'))；
+#   ⑩ startWave：在 spawnQueue = waveComp(wave) 之前插入天气切换——wave <= 3 时 weather = 'none'；else if ((wave - 4) % 3 === 0) 时 weather = nextWeather; nextWeather = pickWeather(); elemCache = {}; 并用 showTip 播报「icon 天气变化：name —— desc」与 SFX.wave()；随后 updateHud() 再生成波次队列；
+#   ⑪ updateHud：在取 #gold 之前刷新 #wxBox 的 textContent（icon + ' ' + name）与 title（desc）；⑫ updateWaveInfo：在下一波文本后追加 `(wave + 1 >= 4) ? '　｜　' + WEATHERS[nextWeather].icon + ' 天气预告：' + name : ''`；
+#   ⑬ 开局重置：在 pactReset(); 行后追加 wxReset();，cnt=2（两处新一局入口都重置天气与下一项预告）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v83.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v82a（statAt 的 spec 行与 hitEnemy 的 crit/antiK/slowV/slowS/dotD1/spR 旧行）、p_f_mobs2（医疗兵 0.015 / 0.15 两处治疗行）、p_v80a（PACT.speed / PACT.armor 敌人公式）、p_a2（updateWaveInfo 旧行）、p_p_quality + 中间补丁（elemCache 与 twStamp 专属强化版本号的 ck 定义）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；21 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。天气本身只存于页面全局变量（不写 localStorage），每局由 wxReset() 重置。
+# 改版注意：天气的正负都有意义——例如 heat 的 iceSlowT 是负值（冰塔减速时长 -40%）、cold 的 fireRate 是负值；改 WEATHERS.eff 时要用到各字段的地方（statAt、hitEnemy、spawnEnemy、医疗兵、elemAt）都读取同一套键名；另外 p_v818a 的 WX_ADVICE 和 p_v818d 的 WX_EFF_NAME 也用同一批字段名，改键名需同步。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

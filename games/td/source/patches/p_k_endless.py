@@ -3,6 +3,20 @@
 # v6.0 无尽模式后期平衡：造价随波次递增 + 回血削弱 + 单波怪数封顶（超出转强度）
 # 目标取第一个参数，否则为写死的旧手机端 game.html；仅对旧版单文件字符串生效，不改当前源码。
 # UTF-8 整读后由 sub 逐段精确唯一匹配并写入内存 s，全部成功后写回；任一处缺失/重复就退出且尚未落盘。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v6.0 无尽模式后期平衡——① 塔的造价斜率随波次递增（每多建一座塔更贵，后期堆塔不再划算）；② 回血削弱（不再每波回 2 血，上限与成长都调低）；③ 单波怪物总数封顶 120，超出的数量换成「单只更硬」的血量补偿。
+# 改了什么（5 次 sub()，每次旧片段必须恰好命中 1 次）：
+#   ① towerCost(elem)：旧版固定斜率 towers.length * 0.040，改为 slope = 0.040 + Math.min(0.060, Math.max(0, wave - 1) * 0.0021)（每波 +0.21 个百分点，增幅最多 +0.060，约第 30 波封顶；4% → 最高 10%），仍 Math.round 后返回；
+#   ② 无尽回血块：血上限 capHP 由 20 + floor(wave / 5) * 5 封顶 60 改为 20 + floor(wave / 10) * 5 封顶 50（每 10 波 +5）；回血条件加上 wave % 5 === 0（每 5 波才回 2 血）；
+#   ③ 在 startWave 前新增 MAX_WAVE_MOBS = 120、packMul = 1 与 packFactor(list)：统计总怪数 total，不超 120 返回 1；否则 k = 120 / total，把每类数量改为 max(1, floor(n * k))（每类保底 1 只，BOSS 不会消失），返回 total / max(1, newTotal) 作为血量补偿；
+#      startWave() 里 spawnQueue = waveComp(wave) 之后写 packMul = packFactor(spawnQueue)（只对本波生效）；
+#   ④ 波次血量公式行末尾乘 * (packMul || 1)（mul 变为 (1 + (wave - 1) * 0.27 + late * late * 0.026) * lvDiff * (packMul || 1)，原公式数字不动）；
+#   ⑤ updateWaveInfo() 在 var comp = waveComp(wave + 1), parts = [], isBoss = false; 之后调用 packFactor(comp) 并忽略返回值：只改这份预告副本的数据，让「下一波」名单显示封顶后的数量，不污染本波 packMul。
+# 怎么使用（历史留档）：python3 p_k_endless.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；目标需已包含 p_a2（updateWaveInfo 旧片段）、p_a11（无尽回血块旧文本）、p_a9 之后的造价公式版本（旧锚点是 towers.length * 0.040，不是更早的 0.055）等前序补丁。
+# 风险与副作用：sub 命中≠1 则打印并 exit(1)，此前只改内存未写回；5 处全通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+# 改版注意：packFactor 会原地修改传入数组每项的 n，因此必须传真实队列（startWave 的 spawnQueue）或副本（updateWaveInfo 的 comp）；血量补偿只由 startWave 写入全局 packMul，别把预告算出的倍率写回；
+#   0.040 / 0.0021 / 0.060 / 120 / wave % 5 等数字与无尽难度、奖励节奏配套，改当前版本请编辑 src/ 源文件并重跑塔防测试。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

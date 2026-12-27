@@ -20,6 +20,9 @@
     - 支持：显示电量% + ⚡正在充电 / 🔋正在放电 + 预计时间
     - 不支持：状态栏显示 ❌ 浏览器不支持 Battery Status API
     - 电压/电流/功率/温度/协议 网页无法读取，固定显示“系统未提供”（不做猜测）
+    【2026-12-27 注】“不支持”文案实际分两种：init() 发现没有 navigator.getBattery 时写
+    “❌ 当前浏览器没有提供电池 API”；已有 getBattery 但读取失败/点刷新时 battery 仍为空，才写
+    “❌ 浏览器不支持 Battery Status API”。两者含义不同（没有接口 vs 接口存在但没拿到对象）。
 ============================================================ -->
 <!--
   补充：依赖、DOM、权限与修改边界
@@ -315,6 +318,8 @@ body.dark-mode .hardware-back{
 <!-- 区块：页面标题与说明（h1、.desc 是静态文案；不代表读取成功状态） -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-battery.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 电池检测</h1>
 
+<!-- 【2026-12-27 注】上面这句简介提到“温度”，但标准 Battery Status API 不提供温度字段，本页的“电池温度”
+     格固定显示“系统未提供”，脚本不会读取、猜测或改写它；文案保持原文，仅在此说明。 -->
 <p class="desc">
 看看这台设备的电量、充电状态和温度。
 </p>
@@ -498,6 +503,8 @@ class="status">
    依赖：navigator.getBattery 返回的 BatteryManager（battery.level 为 0~1 小数，charging 布尔，
    chargingTime/dischargingTime 秒数；Infinity 或 0 常表示未知/不适用）；document.getElementById；
    localStorage 的 darkMode("1") 与 theme("dark")。不需要点击或其他权限，init() 在脚本末尾立即运行。
+   【2026-12-27 注】theme 的实际判断是 `!== "light"`（不是等于 "dark"）：未保存或其它值都按深色，只有
+   明确保存 "light" 且旧键 darkMode 不是 "1" 才为浅色；本页 init() 不弹授权框，也不需要用户手势。
    流程：读取主题并加 body.dark-mode → init 检测 API、await getBattery、立即 updateBattery → 注册
    levelchange / chargingchange / chargingtimechange / dischargingtimechange 四个事件，回调都是
    updateBattery（无参数、无返回值，读全局 battery 写多个节点）→ 用户点刷新只重绘，不重新取对象。
@@ -513,6 +520,8 @@ class="status">
 
 // 兼容主站的 darkMode / theme 两种保存方式，深色时加 dark-mode 类
 // darkMode === "1" 是旧页面的约定，theme === "dark" 是新版约定；任一命中即加类。
+// 【2026-12-27 注】“theme === "dark"”与代码不符：实际是 `theme !== "light"`，未保存 theme 时也成立，
+// 所以没有旧键的新访客默认得到 dark-mode；只有 theme === "light" 且 darkMode !== "1" 才不加类。
 // 这一步只读取并在加载时切换一次，不写回 localStorage，也不监听其他标签页的主题变化。
 const dark =
     localStorage.getItem("darkMode") === "1" ||

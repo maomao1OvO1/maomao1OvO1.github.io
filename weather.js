@@ -23,6 +23,8 @@
 //   - 依赖 DOM id：weather-location（地点标题）、weather-info（温度湿度/失败提示）、city-input（城市输入框）、
 //     change-city（修改城市按钮）、use-ip-weather（回到 IP 定位按钮）。依赖浏览器 localStorage、fetch、
 //     可选 AbortController；不依赖本站后端或密钥。
+//     【2026-12-27 注】另外依赖 site-icons.js 暴露的全局 MMIcon.set（页面需先加载它）：本文件所有地点/天气文字
+//     都经它转义并换原创图标；若 MMIcon 缺失，这些赋值会抛错，属于必须的加载依赖（原清单漏列）。
 //   - 主要流程：脚本顶层判断本地是否已有完整的城市/经纬度 → 有就直接 getWeather，没有就 ipLocate 后 getWeather；
 //     两个按钮分别处理“城市名→地理编码→保存→展示”和“清掉手动城市→IP 定位→展示”。
 //   - 主题/样式：本文件只把纯文本写进 textContent，不写颜色、主题类或 innerHTML；亮色/暗色都由引用页 CSS 负责。
@@ -82,6 +84,9 @@ function showCityPrompt(){
     document.getElementById("weather-info").textContent = "直接输入城市名，就能查到那儿现在的天气。";
 }
      // 读取上次保存的经度
+     // 【2026-12-27 注】上面这行“读取上次保存的经度”是位置错位的旧注释：它描述的是文件开头
+     // savedLon = localStorage.getItem("lon") 那一行，逻辑上应属于那里，并不是 showCityPrompt 的说明。
+     // 按要求保留原文与位置不动；读代码时请以上方 savedCity/savedLat/savedLon 三行为准。
 
 
 // ============================================================================
@@ -314,6 +319,9 @@ function ipLocate(){
     var sources = [
         // 源 1：ip.sb 的 /geoip；实测优先。d.latitude / d.longitude 是真值条件的一部分，0 会被当作没取到。
         // +d.latitude 是一元加号：把接口常见的字符串坐标转成 Number，后续直接拼进天气 URL。
+        // 【2026-12-27 注】上面两行是旧实现说明：现在 pick 统一调用 readIpLocation(d)，内部用 Number(d.latitude) 转数值，
+        // 再检查 isFinite 与范围（|lat|<=90、|lon|<=180）。纬度 0（赤道）或经度 0（本初子午线）是合法坐标，
+        // 不会被当成“没取到”；只有缺失/非数字（NaN）或超范围才抛错并换下一源。代码里并不存在一元加号 +d.latitude。
         { url: "https://api.ip.sb/geoip", pick: function(d){ return readIpLocation(d); } },
         // 源 2：ipwhois.app/json/，字段布局与源 1 相同，但历史上带 Origin 会 403、运行时可能限流。
         { url: "https://ipwhois.app/json/", pick: function(d){ return readIpLocation(d); } },
@@ -324,6 +332,9 @@ function ipLocate(){
         }},
         // 源 4：ipinfo.io/json 返回的是 loc: "纬度,经度" 字符串，没有独立经纬度字段，所以 split(",") 后 parseFloat。
         // 只判逗号分段长度是否为 2、没有判 NaN / 范围；格式异常时 parseFloat 可能得到 NaN，这是原逻辑的边界。
+        // 【2026-12-27 注】上面两行是旧说明：现行代码把 loc[0]/loc[1] 交给 readIpLocation()，由它用 Number() 转数值并
+        // 校验 isFinite 与经纬度范围；NaN 或超范围会抛错，由 attempt 的 catch 换下一源（全部失败则 reject）。这里并不
+        // 调用 parseFloat，split 只检查分段数是否为 2，真正的格式/范围兜底在 readIpLocation()。
         { url: "https://ipinfo.io/json", pick: function(d){
             var loc = String((d && d.loc) || "").split(",");
             if(loc.length !== 2) throw new Error("ipinfo.io 数据无效");
@@ -391,6 +402,9 @@ if(changeCityBtn){
 
         .then(response => response.json())
         // 上一行回调参数 response：Response，只解析 JSON、未检查 response.ok；地理编码链也没有 .catch，网络/CORS/解析失败会成为未处理的 rejection。
+        // 【2026-12-27 注】“没有 .catch”是旧说明：本链末尾（本文件靠后的 .catch(function(error){...})）挂着统一失败回调，
+        // 会 console.warn("城市查询失败:", error) 并把 #weather-info 改成网络重试提示；它同时接住解析失败和回调内抛错。
+        // “只解析 JSON、未检查 response.ok”仍然成立：HTTP 报错若返回 JSON，会因没有 results 走“没找到这个城市”提示。
 
 
         .then(data => {
@@ -398,6 +412,8 @@ if(changeCityBtn){
 
             // 只判 !data.results 的真假：没有 found 时提示换名；若返回空数组 [] 仍为真，下面 results[0] 会 undefined 并抛错，
             // 没有走到 catch。此边界按原文保留，补注释不改查城流程。
+            // 【2026-12-27 注】上面这段是旧说明：紧接着的 if 条件实际写的是 !data.results || !data.results.length，
+            // 空数组 [] 会被 !data.results.length 拦下并弹出“没找到这个城市，换个名字试试。”，不会执行 results[0] 而抛错。
             if(!data.results || !data.results.length){
 
                 alert("没找到这个城市，换个名字试试。");

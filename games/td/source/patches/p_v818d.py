@@ -3,6 +3,28 @@
 # 留档补充：p 是启动 cwd 下的旧单文件 game.html，不是当前 src/；整读 s，rep 用 assert 保证整段恰好 cnt 次后改内存，末尾一次写回。
 # 这块把左侧折叠图标带与可展开详情接到 updateHud/存档：显示数据来自天气、BUFFS、PACT、runCards、ELEM_SETS，
 # 还会在 grantCard 抽卡、无尽存读档、重置抽卡工具时记录/恢复/清空本局卡列表；只改展示与记录，不额外发放卡或修改战斗数值。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.18 (4)(5) 游戏内左侧常驻信息栏——折叠成一条窄图标带（天气 / 加成 / 减益 / 本局强化卡 / 已激活套装五个角标），点开显示详情：当前天气与说明入口、天气影响、全局加成、减益（代价）、本局已获得的强化卡（最近 10 张）、已激活套装；并把「本局抽到的卡」接入无尽存档/续玩。
+# 改了什么（共 10 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① CSS：在 #tip 规则前插入 #sideWin 系列样式（绝对定位 left: env(safe-area-inset-left,0px)、top/bottom 0、z-index 22、外层 pointer-events:none 不吃战场点击；#swStrip/#swBody 单独 pointer-events:auto；#swBody 默认 display:none，只有 #sideWin[data-open="1"] #swBody 才 display:block；.swChip 30×30、.dim 透明度 .38、.n 金色角标；#swBody width:min(48vw,200px)、max-height:100%、overflow-y:auto；.swRow/.swSec/.swT/.swCardLine 等）；
+#   ② HTML：在 #canvasWrap 内紧随 <canvas id="cv"> 之后、<div id="sel"> 之前插入 `<div id="sideWin" data-open="0">`：里面 #swStrip 五个 .swChip（#swWx 🌤 当前天气 / #swBuff 📈 本局加成 / #swDeb 🔻 本局减益 / #swCard 🎴 本局已获得的强化卡 / #swSet 🧩 已激活的套装，各带 title）与 #swBody 详情容器；
+#   ③ 在 SET_NEED/SET_COUNT 后声明 var runCards = []；resetDraftTools 改写为多行：保留原重置并清空 runCards；grantCard(card) 在 card.apply() 之前 runCards.push({ id: card.id || card.name, name: card.name, rar: card.rar || 'common', elKey: card.elKey || null })（只记摘要，不复制 apply、不重复发效果）；
+#   ④ saveEndless 的 JSON 在 buffs: BUFFS 后增加 cards: runCards；resumeEndless 在恢复 BUFFS 的行后增加 runCards = (sv.cards && sv.cards.length) ? sv.cards : [];（旧档无 cards 时回退空数组）；
+#   ⑤ 在 function updateHud(){ 之前插入整块渲染内核：
+#      · 状态：sideOpen = false、sideSig = ''、SIDE_KEY = 'td_sideOpen'；SIDE_MAIN 5 行（dmg 全塔伤害 ×、rate 攻速 ×、range 射程 ×、crit 暴击率 p d:0、gold 金币收益 ×）与 SIDE_EXTRA 15 行（reso 共鸣效果 ×、splash 溅射 ×、aura 光环 ×、combo 连杀加成 ×、critDmg 暴击倍率 ×、bossDmg 对 BOSS p d:0、elBoost 元素专精 p d:0、splashDmg 溅射伤害 p d:0、dotAdd 毒伤附加 n d:0、slowAdd 减速加成 p d:0、pierceAdd 破甲 p d:0、costCut 建塔折扣 p d:0、interest 金库利息 p d:0、regen 每波回血 n d:0、shieldHP 护盾 n d:0）；f 表示格式：'x' 乘区、'p' 百分比、'n' 数值；
+#      · WX_EFF_NAME 16 个天气效果字段到中文名映射；sideFmt(v, f, def)（p：带正负号四舍五入百分比；n：一位小数；其它：× 保留两位）；sideIsDefault(v, def)（def === 0 按 0 判，其余按 |v-1| < 1e-9）；
+#      · wxSplit()：读 wx().eff，把正数放 up（thunderChain 用 'n' 其它用 'p'）、负数放 down（'p'）、auraOff 为真放 down 显示「失效」；
+#      · pactDebuffs()/pactBuffs()：从 PACT 提炼减益（hp>1、speed>1、armor>0、count>1、gold<1、bossEvery<10）与金币收益加成（gold>1）；
+#      · sideRow / sideCardLine（按 RARITY[c.rar] 着色，带稀有度标签、元素图标或 🌐、卡名）/ swBodyHtml（拼六块：🌤 当前天气 + desc + #swWxMore「📖 全部天气说明」按钮；🌦 天气影响；📈 全局加成（SIDE_MAIN 始终列出、默认值加 dim，SIDE_EXTRA 只列非默认）；🔻 减益（代价）（pactDebuffs() 与 pactBuffs() 合并后都以 bad 类显示）；🎴 本局强化卡 · N 张（空时给提示；否则只显示最后 10 张，更早的折叠为「…前 N 张已折叠」）；🧩 已激活套装 · N（遍历 ELEM_SETS 用 setOn(k) 判定，空时提示「集齐 3 张同元素专属卡即激活」））；
+#      · sideToggle(force)：翻转或按 force 设置 sideOpen，try 写 localStorage td_sideOpen 为 '1'/'0'，清空 sideSig 强制重绘并 updateSideBar()；
+#      · updateSideBar()：取 #sideWin（无则 return）；!running 时 display='none' 隐藏；否则显示并计算签名 sig = [sideOpen?1:0, weather, runCards.length, PACT.hp/speed/armor/count/gold/bossEvery, 各 BUFFS 值, 各 ELEM_SETS 激活位, 最后一张卡名]；sig === sideSig 直接 return（updateHud 每帧调用，避免重建 DOM）；变化时更新 sideSig、win.setAttribute('data-open', sideOpen?'1':'0')，重算五个 chip 的图标与角标（swWx n=0；swBuff n=1+天气正面数；swDeb n=天气负面数+pactDebuffs 数；swCard n=runCards.length；swSet n=激活套装数；>99 显示 '99+'；n>0 移除 dim 否则加上 dim），展开时用 swBodyHtml() 重写 #swBody，给 #swWxMore 绑 click → stopPropagation + showWeatherHelp()，并设 #swStrip.title = '点一下收起'；
+#   ⑥ updateHud：在 renderSkillBar(); 之后追加 updateSideBar();；
+#   ⑦ 在 on('homeEndlessBtn', …) 之前插入 IIFE：给 #swStrip 绑 click 委托（stopPropagation；若点击目标 id 为 'swWx' 则 showWeatherHelp() 并 return；其它 chip 调 sideToggle()）；从 localStorage 的 td_sideOpen === '1' 恢复 sideOpen（try/catch），清空 sideSig 并 updateSideBar()。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v818d.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v818a（showWeatherHelp）、p_v818c（homeEndlessBtn 行）、p_j_save（saveEndless/resumeEndless 旧行）、p_o_cards（卡 rar/elKey）、以及更早的 wx()、weather、PACT、BUFFS、RARITY、ELEMS、ELEM_SETS、setOn、closeBuffPanel 等全局；v8.18e 后来针对本文件写入的 sideIsDefault 调用、win.setAttribute 与 classList 做了极简 DOM 兼容修订。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；10 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。游戏侧只写 localStorage 键 td_sideOpen（展开状态）与 td_endless_save 的 cards 字段（续玩恢复依赖它）。
+# 阅读提示（仅按代码可见行为）：swBodyHtml 的「🔻 减益（代价）」区块把 pactBuffs() 的正向金币收益也并入并统一用 bad 色显示（代码 `var db = pactDebuffs(), pb = pactBuffs(); … db.push(pb[i])`）；而图标角标 swDeb 的数量只算天气负面 + pactDebuffs()，不含 pb。这两处是历史实现细节，本轮只记录不改代码。
+# 改版注意：侧栏只在 running 时显示；签名未包含 runCards 内容（只含 length 与最后一张卡名），所以同长度且最后一张同名时列表变化可能不刷新；updateSideBar 每帧被 updateHud 调用，保持签名缓存，不要在里面做重 DOM 操作。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

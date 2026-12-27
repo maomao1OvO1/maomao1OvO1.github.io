@@ -10,7 +10,7 @@
  * 【加载顺序 / 被谁调用】第 3 个加载，位于 02-map-grid.js 之后、04-towers.js 之前。
  *         setLowFX() 由 15-settings.js 的画质加载/切换调用；glow()/pvRing()/pvCoverCount()
  *         等由 12-draw.js 绘制读取；pvAt()/pvClear() 由 14-input.js 打开/关闭建塔或升级面板时
- *         调用；frameDt 由 16-loop.js 的 frame() 每帧写入供 draw() 使用；buildPath() 在文件
+ *         调用；frameDt 与 pvT 都由 16-loop.js 的 frame() 每帧写入（pvT 供射程圈呼吸动画）；buildPath() 在文件
  *         末尾先执行一次，并由 20-book.js 的开局/教学流程换图时再次调用；isPath() 供建塔
  *         拦截、路径格集合与 pvCoverCount() 查询。
  * 【依赖】01-core.js 的 ctx、W、H、DPR 等；02-map-grid.js 的 COLS/ROWS/CELL/OX/OY/cx/cy；
@@ -42,6 +42,8 @@ var frameDt = 0.016;   // 真实帧间隔（秒）：frame() 每帧写入；draw
 // pvTower 升级已有塔时的塔对象（无则 null）；pvLastElem 记住上次选择，下一次建塔预览默认沿用；pvT 以秒计时的预览动画钟。
 var pvOn = false, pvC = -1, pvR = -1, pvElem = '', pvTower = null, pvLastElem = 'fire';
 var pvT = 0;    // 预览专用计时：面板打开时战场冻结（gameT 不动），但射程圈仍要呼吸/流动
+// 【2026-12-27 注】pvT 的递增方是 16-loop.js 的 frame()：每帧执行 pvT += dt；暂停或打开面板时 dt 退回真实帧间隔 raw，
+// 所以面板打开时 gameT 停住而射程圈的脉冲/虚线仍会流动。本文件只声明并读取它，不在这里推进。
 // 设置射程预览目标：@param {number} c 列号；@param {number} r 行号；@param {string} elem 塔元素 key（可空）；
 // @param {object|null} tower 升级预览的塔对象（建塔传 null）。无返回值；直接改写上面的预览全局变量，不触发布局/绘制。
 function pvAt(c, r, elem, tower){           // 预览目标：建塔=空格(c,r)，升级=已有塔

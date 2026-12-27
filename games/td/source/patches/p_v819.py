@@ -2,6 +2,21 @@
 # v8.19 修复毛毛报的 bug：点「无尽模式」却先弹「第 1 关」的关卡开幕提示
 # 留档补充：p 指向启动 cwd 下旧单文件 game.html；整读 s 后 rep 用 assert 确认各整段恰好 cnt 次命中，统一改内存，末尾写回。
 # 改的是模式分派与开场说明，不是战斗规则：无尽借第 1 关地形开始但走 showEndlessIntro，续玩跳过说明直接开打。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.19 修复 bug——点「无尽模式」时先弹出「第 1 关」的关卡开幕提示；改为按模式分流：普通关卡走 showLevelIntro(i)，无尽模式走新增的 showEndlessIntro()（介绍无尽专属机制），续玩（resumeEndless）跳过任何开场直接开打。
+#   根因（按旧注释与代码）：startEndless() 内部复用 startLevel(0) 借第 1 关地图，而 startLevel 末尾无条件调用 showLevelIntro(0)，于是无尽借用了第 1 关的模板。
+# 改了什么（共 5 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 在 var SHOP_POOL = [ 之前插入 showEndlessIntro()（INTRO.strip()）：若 typeof NO_INTRO !== 'undefined' && NO_INTRO 则 running=true; paused=false 直接返回；
+#      否则填 #introTitle「♾ 无尽模式」、#introSub「波次无上限 · 打得越远越硬 · 没有终点」，把 #introBody 设为 7 条「无尽专属机制（普通关卡没有）」卡片（天气每 3 波一换、无尽契约每 5 波必选、波间商店 10 种商品物价随波涨、双 BOSS 每 20 波、盗金贼第 12 波起、维护费、转生撑到 50 波每 10 波 1 星核）——说明行带 class="udesc"；
+#      再追加「本局便利」：4 个主动技能全部解锁（无尽视为后期）、倍速 1x/2x/5x/10x/100x，以及一条 udesc 提示（每波结束自动存档、暂停面板可保存并退出；血上限每 10 波 +5 封顶 50、每 5 波回 2 血）；最后 running=false; paused=true 并显示 #introOv；
+#   ② startLevel(i) 改成 startLevel(i, asEndless, noIntro)：原 `endless = false;` 改为 `endless = !!asEndless;`（asEndless 为真表示以无尽模式开局）；
+#   ③ startLevel 末尾的 showLevelIntro(i); 改为：if (noIntro){ running = true; paused = false; } else if (endless) showEndlessIntro(); else showLevelIntro(i);（旧调用 startLevel(i) 不传参仍为普通关卡）；
+#   ④ startEndless() 改成 startEndless(silent)：内部由 startLevel(0) 加 endless = true 改为一行 `startLevel(0, true, silent);`，随后保留 speedMul = 1; updateSpeedBtn()；
+#   ⑤ resumeEndless：把 startEndless(); 改为 startEndless(true);（续玩直接接着打第 N 波、不弹开场）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v819.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_j_save（startEndless / resumeEndless 旧文本）、p_a10_speed（startEndless 中 speedMul=1; updateSpeedBtn() 行）、p_h_tutorial（startLevel 的开头锚点含 `endless = false; // 普通关卡` 注释行）、p_v812? 不需要；以及更早的 #introOv/#introTitle/#introSub/#introBody/showLevelIntro 开幕系统、NO_INTRO、转生/每日/成就/商店等全局（来自其它版本补丁）。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；5 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：showEndlessIntro 里的说明数字（契约 wave%5、维护费 lvSum*3、盗金贼 12、双 BOSS 每 20 波、转生 50 波起每 10 波 1 星核、血上限每 10 波 +5 封顶 50）与代码同源，改数值时要同步文案；endless 标记已统一由 startLevel 的 asEndless 参数设置，不能只在 startEndless 里赋值；enterEndless 等后续入口调用 startEndless() 时 silent 为 undefined（会弹开场）。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

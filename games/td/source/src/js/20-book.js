@@ -18,6 +18,8 @@
  * ACHIEVEMENTS/achUnlocked/achCount/unlockAch、WEATHERS/WEATHER_KEYS/WX_ADVICE、LEVELS、
  * SKILLS、buildPath/towerAt、spawnWave/startWave、updateHud、resize/draw、hideSel、hintBar 等
  * 其它全局函数/对象；结局函数会改 prog、running、paused、tutorial、endless、hp、gold 等。
+ * 【2026-12-27 注】上面的依赖清单里 `spawnWave` 在现行源码中并不存在（是早期版本/草稿名）；
+ * 出兵调度实际由 10-waves.js 的 waveComp()（生成怪物组配置）与 startWave()（开始一波）负责。
  * DOM 影响（按功能）：图鉴 #bookList/#bookSub/#bookBriefBtn/#bookOv/#startOv；选关 #lvList/
  * #lvMapWrap/#levelsOv、按钮 #endlessBtn/#dailyBtn；开局 #lvName、#tutBar、#tip、#startOv 等
  * 经 showTip/showBanner/addFloat/hintBar/hideAll；结算 #clearStars/#clearNewRec/#clearInfo/
@@ -63,8 +65,12 @@ var BOOK_RESO = [
   { pair:'support',      name:'增幅场', note:'相邻攻击塔 伤害+20% / 射程+10%' }
 ];
 /* 怪物展示顺序：常见怪在前，BOSS 收尾；表里以后新增的怪会自动追加到末尾 */
+/* 【2026-12-27 注】由于未列入 BOOK_MOB_ORDER 的怪物会被 bookMobKeys() 追加在末尾，BOSS 实际是第 5 条，
+   并不是整个图鉴的最后一条（其余 10 种怪排在它后面）；「BOSS 收尾」只在预设的 5 条内部成立。 */
 var BOOK_MOB_ORDER = ['normal', 'fast', 'armor', 'shield', 'boss'];
 var bookTab = 'mob';          /* 当前分页：mob=怪物 / tower=炮塔 */
+/* 【2026-12-27 注】上面是旧版的两页注释；现行图鉴有 8 个分页：mob 怪物 / tower 炮塔 / reso 共鸣 / buff 强化卡 /
+   sys 体系 / info 资料 / wx 天气 / ach 成就（见 bookRender 与 bookRenderTabs 的 ids 表）。 */
 var bookPausePrev = false;    /* 打开图鉴前的 menuPause（关闭时原样恢复，避免把状态搞乱） */
 
 /* 生成怪物图鉴的展示键顺序：先按 BOOK_MOB_ORDER 排常见怪到 BOSS，只收 ENEMIES 里实际存在
@@ -395,7 +401,11 @@ function resoNameOf(list){
  * @description 副作用：替换全局 RESO_NAMED，生成两两 21 种、三元素 12 种具名、四元素 8 种
  *   具名的展示记录，其余枚举组合由 resoNameOf 走通用保底。图鉴文本与战斗实际倍率可能
  *   各自维护，改共鸣数值必须对照 09-fire.js 等战斗实现、BOOK_RESO、RESO_LIST 与
- *   games/td/docs/manual.md。末尾 RESO_NAMED['fire+ice'] 自赋值是占位无效操作，不改值。 */
+ *   games/td/docs/manual.md。末尾 RESO_NAMED['fire+ice'] 自赋值是占位无效操作，不改值。
+ * 【2026-12-27 注】resoAllCombos() 的固定名单只有 fire/ice/thunder/poison/phys/sniper/mortar 这 7 个元素，
+ *   不含机枪 gatling，所以图鉴枚举的 21 种两两 / 35 种三元素 / 35 种四元素组合（共 91 种）里没有含 gatling 的组合；
+ *   战斗里 gatling 的两两组合会落入 resonanceOf() 的兜底 +25%「共鸣」，三/四元素命中具名组合则照常生效、
+ *   否则走保底。改塔表、图鉴口径与战斗实现时要同步核对这几处。 */
 function buildResoNamed(){
   RESO_NAMED = {};
     /* 内部工具：把一组元素登记成具名共鸣（key 为元素字母序拼接）*/
@@ -579,7 +589,10 @@ function bookSysCard(sys){
  *   26 秒等静态文案）、核心机制说明、我的战绩（从 localStorage 读 td_best、td_endless_best，
  *   解析失败当 0；累加 prog.stars，显示解锁进度）。只读存储/DOM 无关，不写存储。
  * @description 技能、机制与奖励文案有写死数值，改 SKILLS/关卡/经济时需同时核对；
- *   这里不保证存档数据完整，读取抛错都由 try/catch 兜底。 */
+ *   这里不保证存档数据完整，读取抛错都由 try/catch 兜底。
+ * 【2026-12-27 注】正文「主动技能」目前只硬编码了「全屏冻结（26 秒）」这一条，现行 SKILLS 共 4 个
+ *   （冰冻/标记/过载/维修，解锁关卡见 SKILL_UNLOCK）；「动态造价每多建一座贵 4%」等也是静态文案。
+ *   关卡列表读运行时 LEVELS 自动更新，但技能/机制描述不会自动跟随数据表，需人工同步。 */
 function bookInfoCard(){
   var out = [], i, k;
   out.push('<div style="padding:10px 12px;border-radius:12px;background:rgba(28,20,52,.8);border:1px solid rgba(160,140,255,.28);text-align:left;">'
@@ -977,6 +990,8 @@ function showLevels(){
 /* ==== TUTORIAL_PATCH_V1 : 新手教学关（独立配置 + 5 步分步引导）====
    设计约束：
      · 教学配置独立于 LEVELS 数组（不新增关卡项 → 选关页仍是「5 关 + 无尽」= 6 项）；
+     · 【2026-12-27 注】「5 关」是旧口径：现行选关页是 15 关 + 无尽 + 每日挑战三个入口（教学不进选关地图）；
+       教学配置独立于 LEVELS 的约束保持不变。
      · 教学模式全部走本段新增代码：startLevel 只在「有待发放的教学奖励」时多结算一次金币；
      · startTutorial() 复制 startLevel 的重置骨架（startLevel 既有行为保持不变）；
      · 教学通关不写 prog.unlocked / prog.best / prog.stars（不污染正式进度与选关）；
@@ -1409,7 +1424,10 @@ function loadEndlessSave(){
 /* 清除 `td_endless_save`（无尽中途存档）。无参数无返回值；异常吞掉，不影响其它键。
  * @description 注意现有源码里没有调用点：重开/新局顶多在下一次存档时覆盖，失败 gameOver 也
  * 没有调它，所以无尽失败后旧的中途存档仍可能让首页/选关提供「继续」。上方旧注释写的
- * 「重开或结算后调用」与现状不符，本次只注明、不改变行为。 */
+ * 「重开或结算后调用」与现状不符，本次只注明、不改变行为。
+ * 【2026-12-27 注】上面「没有调用点 / gameOver 也没调它」已与现行代码不符：20-book.js 的 gameOver()
+ * 在 `if (endless) clearEndlessSave();` 处调用本函数，无尽模式失败时会删除 td_endless_save；
+ * 普通关卡失败不会动这个键。旧说明保留作历史记录，本次不改任何代码。 */
 function clearEndlessSave(){ try { localStorage.removeItem(ENDLESS_SAVE_KEY); } catch (e) {} }
 /* 从存档续玩：重建塔、金币、血量、强化 */
 /* 用 `td_endless_save` 继续无尽战局。无参数。
@@ -1600,7 +1618,11 @@ function startGame(){ hideAll(); startLevel(0); }
  * @description 失败结算没有调用 clearEndlessSave，也不清 endless；因此最后一次每波自动存档
  *   仍留在 td_endless_save，首页/选关之后可能仍给「继续」入口（上方旧注释说清无尽存档与
  *   现状不符，本次只注明不改逻辑）。失败不涨 prog.dailyBonus、不写 prog.unlocked，普通
- *   关卡失败也不会得星核。 */
+ *   关卡失败也不会得星核。
+ * 【2026-12-27 注】上面「没有调用 clearEndlessSave」已过时：现行函数体开头有
+ *   `if (endless) clearEndlessSave();`，无尽失败会删掉 td_endless_save（普通关卡失败不动该键）；
+ *   全局变量 endless 本身在这里不清，仍为 true，直到下一次 startLevel/startEndless 重新赋值或界面流程处理。
+ *   其余结论（不涨 dailyBonus、不写 unlocked、普通关卡失败不得星核）仍与现行代码一致。 */
 function gameOver(){
   running = false;
   bgmSetVol(0.22);

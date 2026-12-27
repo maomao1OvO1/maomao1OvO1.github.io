@@ -22,6 +22,22 @@
 # 脚本只处理这一份 HTML，不是对当前 src/ 的构建工具。它先确认目标存在、按特征拒绝重复应用，
 # 再在内存中依次替换，全部命中后才以 UTF-8 写回（默认换行转换，可能把 CRLF 归一化）。
 # 下面的 OLD/NEW 是待写入旧版 HTML 的 JS 文本；本文件自身只做字符串替换，不会执行其中的 JS。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：A1 路补丁（《共鸣之塔》早期单文件版本；正文头部已列出三件事：射程预览、低画质开关、高刷动画修正）。
+# 改了什么（按代码实际可见的全部替换归纳）：
+#   ① GLOBALS：在 cy() 后插入全局开关 LOWFX、setLowFX(v)、glow(color, blur)、frameDt 与预览状态 pvOn/pvC/pvR/pvElem/pvTower/pvLastElem/pvT；
+#   ② HIDESEL：hideSel() 末尾调用 pvClear()，关闭建塔/升级面板时收起射程圈；
+#   ③ DRAW：draw() 里「基地」文字与「共鸣连线」之间插入射程圈绘制（主圈、建塔时候选 5 种塔的细虚线、候选格高亮、射程数字）；
+#   ④ GLOWS：11 处成对的 ctx.shadowBlur/shadowColor 改成 glow(颜色, 半径)；
+#   ⑤ FRAMEDT：塔 buildT/flash、敌人 spawnT 三处减去 0.016 改成减去 frameDt，并在 frame() 写入 frameDt = dt；
+#   ⑤b PVT：主循环里在 shakeT 衰减后追加 pvT += dt；⑥ MENUS：包装 openBuild/openTower 登记预览目标，并给 #sel 绑定 pointerover/pointermove；
+#   ⑦ BUILD：建塔成功分支里记住 pvLastElem（下一次建塔预览默认沿用该塔型）。
+# 怎么使用（历史留档）：默认 GAME 是旧安卓手机上的单文件游戏路径；可用环境变量 TD_PATCH_TARGET 指向仓库外的一份旧版 HTML 副本做验证。
+#   当前仓库源码已拆到 src/ 多文件，单文件 game.html 是 src/build.js 的生成物；不要对当前 checkout 运行本脚本，也不要靠它改生成物。
+# 依赖：Python 3 标准库 io / os / sys；无第三方包、无网络；脚本只做字符串替换，替换文本里的 JS 仅作为文字写入，不会在本进程执行。
+# 风险与副作用：整份 UTF-8 读入内存，全部锚点命中后才 open(TARGET, 'w') 覆盖目标（文本模式写出，CRLF 可能被归一化为 LF），没有自动备份；
+#   若检测到 'function pvRing(' 或 'function glow(' 会认为已打过并以 exit(1) 退出。失败时均未写盘，不会留下半套改动。
+# 改版注意：OLD/NEW 是旧版 JS 的逐字符快照，不要随当前 src/ 源码同步改写；如需把射程预览/低画质带到现版本，请修改 src/ 源文件后重建并跑测试。
 import io
 import os
 import sys
@@ -124,6 +140,9 @@ DRAW_NEW = """  ctx.fillText('基地', s1.x, s1.y + CELL*0.12);
   // 共鸣连线
 """
 
+# 图中 / 下面 GLOWS 每项是 (标签, 旧片段, 新片段)：数字 16/14/18/22/10/20/24 是各处原先写死的 Canvas shadowBlur 光晕半径（像素），
+# 改写成 glow(颜色, 同一半径) 后数值不变，只是低画质（LOWFX=true）时由 glow() 把 shadowBlur 置 0，省掉昂贵的模糊绘制；
+# 因此这里一个数字都不能改，否则高画质画面的发光强弱会变。
 # ---------------------------------------------------------------- ④ 发光：成对 shadowColor+shadowBlur → glow()
 # 每项只替换一对现有发光赋值，改由统一封装处理低画质。少改会让低画质仍发光，误伤则影响对应绘制。
 GLOWS = [
@@ -164,6 +183,8 @@ GLOWS = [
 
 # ---------------------------------------------------------------- ⑤ 高刷动画：写死 0.016 → frameDt
 # 旧版把每次动画扣减写死为约 60Hz；高刷屏帧更多导致动画偏快。必须逐处替换旧表达式，不能用全局搜索误改其它计时。
+# 0.016 秒约等于 60Hz 屏幕一帧（1/60≈0.0167 秒）：旧代码假设每帧都隔 0.016 秒，120Hz/144Hz 屏每秒回调更多次，动画就会快一倍左右。
+# FRAMEDT 每项是 (标签, 旧片段, 新片段)，其中最后一项同时给 frame() 里写 frameDt = dt（游戏时间，含倍速/暂停保护），供 draw() 读取。
 FRAMEDT = [
     ('塔建造弹出用真实帧间隔',
      "    if (tw.buildT > 0) tw.buildT -= 0.016;",

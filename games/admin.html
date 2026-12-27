@@ -40,6 +40,12 @@
      ID token，增改分数仍是公开写接口。勿改共享脚本/样式 ?v= 数值或 SW 缓存版本，除非确实改了
      对应共享资源并按项目流程同步；别把公开前端配置（FS_KEY 等）当作管理员密钥。
      内联脚本注释内不写 script 结束标签文字，避免提前截断脚本。 -->
+<!-- 【2026-12-27 注】上面两份旧说明中的以下措辞已经过时，请以本条为准：
+     ① “邮箱匹配 OWNER_EMAIL / 显示名匹配”是旧实现；现在面板显隐只看 site-config.js 的 MMOwner.isOwner（真实 Firebase User + UID 与配置相等 + emailVerified === true）。
+        显示名和邮箱不再参与放行，本页也不保存真实邮箱或 UID 字面量。
+     ② FS_KEY 是公开的 Firebase Web API Key（项目/应用标识），不是管理员密钥，注释不复制其值；它不能替代规则。
+     ③ 前端是否显示面板只是体验层；scores 的删除、special/vips 的写入最终由 firestore.rules 校验请求里的 Bearer ID Token（isOwner()）决定，
+        新增/修改成绩走公开写且受 goodScore 约束，不能防止公开写接口被滥用。 -->
 <html lang="zh-CN">
 
 <head>
@@ -108,6 +114,8 @@ button.danger:hover { background:#a83838; }
 /* 区块：暗色模式覆写 —— 由 body 里的主题脚本读取 localStorage.theme === "dark" 后给 body 加
    .dark-mode 触发（不依赖 prefers-color-scheme 媒体查询）。深灰底浅字，卡片保留透明毛玻璃并压暗，
    输入框、次要按钮、返回链接、行分隔线分别换成暗色配色；改动亮色颜色或新增组件时记得同步此处。 */
+/* 【2026-12-27 注】触发条件以上面的脚本为准：只有明确保存 "light" 才不加 .dark-mode，未设置/其他值默认深色；
+   body 开头的主题首帧同步脚本还会先按 html[data-theme] 设类，避免先浅后深。 */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box, .dark-mode .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
 .dark-mode select, .dark-mode input { background:#333; color:#eee; border-color:#555; }
@@ -143,6 +151,8 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 // ===== 读取深色模式 =====
 // 页面级小脚本：localStorage 是浏览器本地存储；theme === "dark" 时给 body 加 dark-mode 类，
 // 让上方原生样式的暗色覆写生效。无自定义函数、无网络请求，也不把主题写回存储。
+// 【2026-12-27 注】当前规则是“只有明确保存 light 才不加”：theme 为 dark、缺失、其他值或 storage 被禁用时都默认加 dark-mode；
+// 上面“theme === dark 时”是旧说法。body 开头的主题首帧同步脚本还会先按 html[data-theme] 加一次，避免闪白。
 if(localStorage.getItem("theme") !== "light"){
     document.body.classList.add("dark-mode");
 }
@@ -240,6 +250,8 @@ if(localStorage.getItem("theme") !== "light"){
    玩家名不可拼 innerHTML/inline onclick；出错提示只是 UI，不要删掉 401/403 分支的说明；
    改完同步测试（只做本地测试），不要访问线上数据。外面引用的共享脚本/样式版本号别乱改。
    ========================================================================== */
+// 【2026-12-27 注】脚本头里的“按前端显示名/邮箱匹配判断是否展开面板”是旧实现：当前回调只看 MMOwner.isOwner(user)
+// （真实 Firebase User + UID 匹配 + emailVerified === true），不再用显示名/邮箱放行。
 // ============================================================================
 // 配置区（与 report.js / ranking.html 保持一致）
 // FS_BASE：Firestore REST API 基础地址（项目 + 数据库路径）
@@ -249,6 +261,8 @@ if(localStorage.getItem("theme") !== "light"){
 // GAMES：游戏 id → 展示名/最优方向/单位。best=min 表示分数越小越好（如猜数字），
 //        max 表示越大越好；排序时用到。
 // ============================================================================
+// 【2026-12-27 注】配置区头的“FS_KEY 勿外泄”与“显示名匹配”是旧说法：FS_KEY 是公开的 Firebase Web API Key（项目标识，不是管理密钥）；
+// 当前站长判定用 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）。注释不复述任何真实密钥/UID 值。
 // ===== 配置（与 report.js / ranking.html 一致）=====
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents"; // Firestore REST 基础地址
 const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // Web API 密钥（记为「密钥」，勿外泄）
@@ -259,6 +273,8 @@ var OWNER_EMAIL = ""; // 站长判定已移除邮箱（零痕迹）；真实鉴�
 var OWNER_EMAILS = [OWNER_EMAIL];   // 站长邮箱数组，方便扩展多个站长
 // 现状补充：本站长判定已不再用邮箱，OWNER_EMAIL 为空串、OWNER_EMAILS 仅作历史兼容且本页未用它们鉴权；
 // 本文件实际用 Firebase Auth 用户显示名/邮箱匹配控制面板显隐，并由 Firestore 规则裁决敏感写入。
+// 【2026-12-27 注】“用显示名/邮箱匹配控制面板显隐”已过时：2026-12-26 安全修复后统一用 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）；
+// 显示名/邮箱不再参与放行，OWNER_EMAILS 也不再被读取。前端只控制显隐，删除/名单写入的最终权限仍由 Firestore 规则校验 Bearer ID Token。
 const GAMES = {   // 游戏定义表：label=展示名；best=max 越大越好 / min 越小越好；unit=分数单位
     "2048":  { label: "2048",    best: "max", unit: "分" },
     "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
@@ -296,6 +312,8 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); } /
  * 显示名包含“毛毛”或“maomao1ovo1”（不区分大小写）就放行，仅为旧版 UX，不是安全边界：用户可改显示名，
  * 真实删除/写名单仍必须由 Firestore 规则验证带过来的 ID token 与站长 UID/邮箱验证状态。
  */
+// 【2026-12-27 注】上面的 JSDoc 是旧版实现说明：当前回调只看 MMOwner.isOwner(user)，不再用 displayName/email 匹配；
+// 非站长分支会同时把 __owner 与 __idToken 清空（不再保留旧令牌），并清空已渲染的成绩列表与呼吸灯名单。
 firebase.auth().onAuthStateChanged(function(user){
     // 2026-12-26 安全修复：旧版用“显示名包含毛毛/maomao1ovo1”判断，任何用户改昵称即可误开管理面板。
     // 现在统一使用 site-config.js 的 MMOwner.isOwner：真实 Firebase User、UID === SITE_OWNER_UID 且 emailVerified === true。
@@ -334,6 +352,7 @@ firebase.auth().onAuthStateChanged(function(user){
  * @returns {void} 不返回数据；副作用是写 #gameSel 的 option 子节点并触发两个只读网络流程。
  * 仅在登录回调前端匹配通过后调用；被 Firebase 登录状态变化再次触发时会重建列表。
  */
+// 【2026-12-27 注】“前端匹配通过”现在指 MMOwner.isOwner(user)（真实 User + UID 匹配 + 邮箱已验证），不是显示名/邮箱匹配。
 function init(){
     var sel = document.getElementById("gameSel");
     // 先清空旧 option，防止登录状态重新触发时重复追加；选项用 DOM API + textContent 从常量表生成，
@@ -452,6 +471,7 @@ function removeVip(n){
 function saveVip(names){
     var msg = document.getElementById("vipMsg");
     // 前端两道体验性拦截：未通过显示名匹配（__owner 为假）或 ID token 尚未取得时直接提示，不发请求。
+    // 【2026-12-27 注】__owner 由 MMOwner.isOwner 设置（真实用户 + UID 匹配 + 邮箱已验证），不是显示名匹配；这两道检查只是体验层，最终仍看规则是否接受 Bearer token。
     if(!__owner){ msg.textContent = "仅站长可改"; return; }
     if(!__idToken){ msg.textContent = "获取登录令牌中，稍后再试"; return; }
     // Firestore REST 文档字段表示：names 是数组，元素为 { stringValue: 名字 }；整表替换 names。

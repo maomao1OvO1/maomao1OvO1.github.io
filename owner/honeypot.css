@@ -3,9 +3,17 @@
  * 颜色全部复用 site-system.css 的亮/暗 CSS 变量（--mm-*），不在本文件硬写主题色；默认深色由 body.dark-mode token 覆盖。
  * 断点：桌面 1440 居中宽版（最大 1040px）；<=640px 手机单列、表格改堆叠记录卡；不引入外部字体/库。
  */
+/* 区块：强制隐藏与页面外框（[hidden] / .hp-main / .hp-shell）。
+ *   [hidden] 的 !important：honeypot.html 用 hidden 属性切换「确认身份中 / 非站长拦截卡 / 站长看板」三种互斥状态，
+ *   下面很多容器带 display:grid / flex，会覆盖浏览器自带的 [hidden]{display:none}，所以必须在这里强制隐藏。
+ *   亮暗主题：颜色全部取 site-system.css 的 --mm-* 变量，亮色由 :root 定义、暗色由 body.dark-mode 覆盖；本文件不写死主题色，切换主题不需要改这里。
+ *   宽度：.hp-shell 最大 1040px 居中（桌面宽屏不无限拉宽），.hp-main 上下留白用 clamp 随视口伸缩，避免手机顶得太紧。 */
 [hidden] { display: none !important; }
 .hp-main { padding-top: clamp(18px, 4vw, 38px); padding-bottom: clamp(40px, 7vw, 80px); }
 .hp-shell { width: 100%; max-width: 1040px; margin: 0 auto; }
+/* 区块：返回链接与页头（.hp-back / .hp-head / .hp-head h1 / .hp-sub）。
+ *   .hp-back 是回到站长中心的文字链接，最小高度 40px 方便手指点；focus-visible 与按钮共用 3px 的品牌色焦点描边。
+ *   页头 h1 字号 clamp(28px, 4.2vw, 40px)、副标题限宽 760px 并给足行高 1.8，长说明在宽屏也不会一行铺满。 */
 .hp-back {
   display: inline-flex; align-items: center; gap: 7px; min-height: 40px; margin-bottom: 14px;
   color: var(--mm-muted); text-decoration: none; font-size: var(--mm-text-sm); font-weight: 600;
@@ -16,6 +24,10 @@
 .hp-head { margin-bottom: clamp(18px, 3vw, 28px); }
 .hp-head h1 { margin: 6px 0 9px; font-size: clamp(28px, 4.2vw, 40px); line-height: 1.2; letter-spacing: -.02em; color: var(--mm-ink); }
 .hp-sub { margin: 0; max-width: 760px; color: var(--mm-muted); line-height: 1.8; font-size: var(--mm-text-base); }
+/* 区块：通用卡片与状态卡（.hp-card / .hp-state / .hp-state h2 / .hp-state .hp-btn）。
+ *   .hp-card 是看板与两张状态卡共用的表面：--mm-surface 底、--mm-line 细边、--mm-radius-md 圆角、外层阴影加内高光（--mm-shadow-inset）；
+ *   它只依赖 token，亮/暗主题自动换色。.hp-state 用于 #hpLoading 与 #hpGate 的居中提示，内边距 clamp(28px,5vw,46px) 随视口缩放；
+ *   段落限宽 560px、行高 1.8，说明文字在桌面不会被拉成很长的一行。 */
 .hp-card {
   background: var(--mm-surface);
   border: 1px solid var(--mm-line);
@@ -27,6 +39,9 @@
 .hp-state > p { margin: 10px auto 0; max-width: 560px; color: var(--mm-muted); line-height: 1.8; }
 .hp-state h2 { margin: 10px 0 4px; font-size: clamp(21px, 3vw, 26px); color: var(--mm-ink); }
 .hp-state .hp-btn { margin-top: 20px; }
+/* 区块：确认身份中的旋转指示器（.hp-spinner / @keyframes hp-spin）。
+ *   24px 圆环，只给上边框上品牌色（border-top-color: --mm-brand），通过旋转做出加载感；HTML 里带 aria-hidden="true"，读屏只念旁边的文字。
+ *   0.9s 一圈、linear 匀速、infinite 循环。系统开启「减少动态效果」时不直接停掉，而是把周期放慢到 2.4s，仍能提示“还在确认”，又明显更温和。 */
 .hp-spinner {
   display: inline-block; width: 24px; height: 24px; border-radius: 50%;
   border: 2.5px solid var(--mm-line-strong); border-top-color: var(--mm-brand);
@@ -34,10 +49,18 @@
 }
 @keyframes hp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .hp-spinner { animation-duration: 2.4s; } }
+/* 区块：拦截卡的锁图标底块（.hp-gate-icon）。
+ *   54px 圆角方块、居中摆放，品牌浅底 + 细边；图标字符由 HTML 文本提供（aria-hidden 的装饰），这里只管尺寸与底色。 */
 .hp-gate-icon {
   width: 54px; height: 54px; margin: 0 auto; border-radius: 16px; display: grid; place-items: center; font-size: 25px;
   background: var(--mm-brand-soft); border: 1px solid var(--mm-line);
 }
+/* 区块：按钮（.hp-btn 及 --primary / --ghost / :disabled / :focus-visible）。
+ *   基础按钮用 appearance:none 清掉系统样式，最小高度 44px（移动端触控目标），内部 flex 居中、不换行；
+ *   过渡只变背景色、边框色、透明度与 1px 的按下位移。
+ *   --primary：品牌实心按钮（“刷新数据”），用 --mm-btn-bg / --mm-btn-bg-hover token；阴影 rgba(90,60,150,.2) 是品牌紫的柔光，亮暗主题下都不刺眼。
+ *   --ghost：描边次要按钮（“返回站长中心”），表面底 + 品牌色文字。:disabled 降透明度并改等待光标，对应 honeypot.js setLoading(true)。
+ *   :focus-visible 的 3px 品牌色焦点描边定义在上面的 .hp-back 分组规则里，键盘/读屏聚焦才出现。 */
 .hp-btn {
   appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 44px; padding: 0 18px; border-radius: var(--mm-radius-sm);
@@ -50,6 +73,10 @@
 .hp-btn--ghost { color: var(--mm-link); background: var(--mm-surface-solid); border-color: var(--mm-line-strong); text-decoration: none; }
 .hp-btn--ghost:hover { border-color: var(--mm-brand); }
 .hp-btn:disabled { opacity: .6; cursor: wait; }
+/* 区块：看板工具栏与提示条（.hp-toolbar / .hp-toolbar-title / .hp-updated / .hp-notice）。
+ *   工具栏左右两端对齐：左侧标题 + “更新于…”时间，右侧刷新按钮；窄屏允许换行。
+ *   .hp-notice 是 #hpNotice 的可显隐提示条，默认中性灰面；.is-error / .is-ok 由 honeypot.js 的 showNotice(text, kind) 切换，
+ *   边框与背景用 color-mix 把 --mm-danger / --mm-ok 混入 36% 和对应的浅色底，保证亮暗主题中都柔和可读。 */
 .hp-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
 .hp-toolbar-title { margin: 0 0 3px; font-size: var(--mm-text-lg); color: var(--mm-ink); font-weight: 680; }
 .hp-updated { margin: 0; color: var(--mm-muted); font-size: var(--mm-text-xs); line-height: 1.6; }
@@ -60,6 +87,11 @@
 }
 .hp-notice.is-error { color: var(--mm-danger); border-color: color-mix(in srgb, var(--mm-danger) 36%, transparent); background: var(--mm-danger-soft); }
 .hp-notice.is-ok { color: var(--mm-ok); border-color: color-mix(in srgb, var(--mm-ok) 36%, transparent); background: var(--mm-mint-soft); }
+/* 区块：统计概览两张卡（.hp-stats / .hp-stat / .hp-stat::after / --today / 文字层级）。
+ *   网格固定两列等宽（minmax(0,1fr) 防止长数字撑破），间距 clamp(12px,2vw,18px)。
+ *   每张卡最小高度 164px，纵向 flex 排列：标签 → 大数字（等宽字体 --mm-mono，字号 clamp(38px,6vw,54px)）→ 底部提示贴底（margin-top:auto）。
+ *   ::after 是右上角一枚 126px 的径向柔光圆斑，--mm-glow-1 用于累计、--mm-glow-2 用于今日；pointer-events:none 不挡点击，overflow:hidden 把超出卡片的部分裁掉。
+ *   “今日命中”的数字用 --mm-link 提亮，与累计数字区分层次。 */
 .hp-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 2vw, 18px); margin-bottom: clamp(14px, 2vw, 18px); }
 .hp-stat { position: relative; overflow: hidden; padding: clamp(18px, 2.5vw, 26px); display: flex; flex-direction: column; min-height: 164px; }
 .hp-stat::after {
@@ -71,6 +103,10 @@
 .hp-stat-num { margin: 8px 0 6px; color: var(--mm-ink); font-family: var(--mm-mono); font-size: clamp(38px, 6vw, 54px); line-height: 1.05; font-weight: 720; letter-spacing: -.04em; }
 .hp-stat--today .hp-stat-num { color: var(--mm-link); }
 .hp-stat-hint { margin-top: auto; color: var(--mm-muted); font-size: var(--mm-text-xs); line-height: 1.6; }
+/* 区块：最近记录区、区头与安静空状态（.hp-records / .hp-section-head / .hp-section-sub / .hp-count-note / .hp-empty*）。
+ *   .hp-records 是装着表头、空状态与表格的大卡片；区头左侧标题 + 说明，右侧 #hpCountNote 显示“显示最近 N 条”且不允许换行。
+ *   空状态 #hpEmpty 只在接口返回空数组时由脚本显示：50px 圆形符号底块、标题、居中的说明，最多 480px 宽；不显示空表格。
+ *   桌面下区头左右排，<=640px 时在手机断点改成上下排。 */
 .hp-records { padding: clamp(18px, 2.6vw, 28px); }
 .hp-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
 .hp-section-head h2 { margin: 0 0 5px; font-size: var(--mm-text-lg); color: var(--mm-ink); font-weight: 680; }
@@ -80,6 +116,12 @@
 .hp-empty-mark { width: 50px; height: 50px; margin: 0 auto 10px; display: grid; place-items: center; border-radius: 50%; background: var(--mm-brand-soft); color: var(--mm-link); font-size: 27px; line-height: 1; }
 .hp-empty-title { margin: 0 0 6px; color: var(--mm-ink); font-weight: 680; font-size: var(--mm-text-base); }
 .hp-empty-text { margin: 0 auto; max-width: 480px; color: var(--mm-muted); font-size: var(--mm-text-sm); line-height: 1.8; }
+/* 区块：记录表（.hp-table-wrap / .hp-table / th / td / .hp-time / .hp-tag / .hp-source / .hp-path）。
+ *   外层 .hp-table-wrap 负责圆角描边与横向溢出滚动（桌面列多/来源文字长时不撑破页面）；表格 width:100% 且合并边框。
+ *   th 用 --mm-bg-2 底 + 次要色小字、不换行；td 顶部对齐、行高 1.65、overflow-wrap:anywhere 允许长路径/来源串折行；
+ *   行与行之间只用 1px --mm-line 上边线。.hp-time 用等宽字体、不换行；.hp-path 用等宽小字弱化显示；
+ *   .hp-tag 是事件类型胶囊：login_attempt 类“试了登录”用危险色（--mm-danger / --mm-danger-soft），visit 类“打开了假后台”用品牌色（--mm-link / --mm-brand-soft）。
+ *   注意：.hp-table td 的 data-label 由 honeypot.js 的 buildRow() 写入，手机断点靠 attr(data-label) 显示字段名，改名要两边同步。 */
 .hp-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--mm-line); border-radius: var(--mm-radius-sm); background: var(--mm-surface-2); }
 .hp-table { width: 100%; border-collapse: collapse; font-size: var(--mm-text-sm); }
 .hp-table th { text-align: left; padding: 10px 12px; color: var(--mm-muted); font-size: var(--mm-text-xs); font-weight: 650; letter-spacing: .04em; white-space: nowrap; background: var(--mm-bg-2); }
@@ -90,6 +132,11 @@
 .hp-tag--visit { color: var(--mm-link); background: var(--mm-brand-soft); }
 .hp-source { overflow-wrap: anywhere; }
 .hp-path { font-family: var(--mm-mono); font-size: 12px; color: var(--mm-muted); overflow-wrap: anywhere; }
+/* 区块：手机断点（<= 640px）—— 主区域左右各留 14px；标题缩到 29px；工具栏底部对齐；统计卡仍两列但高度降到 144px、内边距与数字字号收紧；
+ *   记录区与区头改成上下排列。
+ *   表格改“每条记录一张卡片”：隐藏 thead，table/tbody/tr/td 全部 display:block；tr 变成带描边、圆角与轻阴影的卡片；
+ *   每个 td 用 flex 两端对齐，左侧字段名由 td::before 的 content:attr(data-label) 从 DOM 属性读取（不是写死在 CSS），
+ *   右侧是值；时间允许折行，类型徽标垂直居中。这样窄屏不需要横向滚动表格，读屏顺序仍是 时间→类型→来源概览→路径。 */
 @media (max-width: 640px) {
   .hp-main { padding-left: 14px; padding-right: 14px; }
   .hp-head h1 { font-size: 29px; }
@@ -112,6 +159,7 @@
   .hp-table td.hp-time { white-space: normal; font-size: 12px; }
   .hp-table td.hp-tag-cell { align-items: center; }
 }
+/* 区块：超窄屏断点（<= 340px）—— 两张统计卡从两列改为一列，避免 320px 级屏幕上大数字与卡片内边距互相挤压。 */
 @media (max-width: 340px) {
   .hp-stats { grid-template-columns: 1fr; }
 }

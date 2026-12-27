@@ -187,9 +187,10 @@
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 
-<!-- 区块：页面顶部主题恢复脚本：在页面正文之前读取 localStorage["theme"]（浏览器按域名的本地键值存储），值为 dark 则给 body 加 dark-mode；只恢复配色、不开始游戏。 -->
+<!-- 区块：页面顶部主题恢复脚本：在页面正文之前读取 localStorage["theme"]（浏览器按域名的本地键值存储），值为 dark 则给 body 加 dark-mode；只恢复配色、不开始游戏。【2026-12-27 注】上面“值为 dark 则加”不准确：脚本实际判断 theme !== "light"，只要不是明确保存的 "light" 就加 dark-mode（默认深色）；与上方 data-mm-theme-sync 首帧同步脚本口径一致。 -->
 <script>
-/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。只读 localStorage 的 theme 键，匹配 "dark" 就给 body.classList 添加 dark-mode；无返回值，不做游戏初始化。 */
+/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。只读 localStorage 的 theme 键，匹配 "dark" 就给 body.classList 添加 dark-mode；无返回值，不做游戏初始化。
+ * 【2026-12-27 注】代码实际判断是 localStorage.getItem("theme") !== "light"：只有明确保存 "light" 才不加 dark-mode（默认深色），不是只在等于 "dark" 时才加；与上方 data-mm-theme-sync 首帧同步脚本一致。 */
     // 页面加载时读取 localStorage 中的主题设置：默认深色，只有明确保存 "light" 才不加 dark-mode
     if (localStorage.getItem("theme") !== "light") {
         document.body.classList.add("dark-mode");
@@ -248,6 +249,7 @@
 /**
  * 从本地存储读取历史最高分。
  * @returns {number} 有值时返回 parseInt 解析出的数字，没有记录返回 0。只读存储、不改界面；不校验人为写坏的内容（可能得到 NaN）。
+ * 调用点：updateStatsDisplay()、update() 的死亡结算分支。
  */
     function loadHighScore() {
         let val = localStorage.getItem(STATS_KEY);
@@ -259,6 +261,7 @@
  * 把最高分写入本地存储。
  * @param {number} val 要保存的分数，会先经过 String(val) 转成字符串。
  * @returns {undefined} 无返回值。副作用：写 localStorage 的 fish_high_score 键；存储被禁用/配额不足时可能抛异常，本函数不刷新界面。
+ * 调用点：resetStats()、update() 的死亡新纪录分支。
  */
     function saveHighScore(val) {
         localStorage.setItem(STATS_KEY, String(val));
@@ -268,6 +271,8 @@
 /**
  * 读取本地最高分并刷新 #stats 统计条。
  * 无参数。@returns {undefined} 无返回值；副作用：把带奖杯图标的文案通过 innerHTML 写入 #stats，依赖页面存在该 id 的元素。
+ * 写入的字符串是 🏆 emoji + 数字，页面头部加载的 site-icons.js（data-auto-icons）会把该 emoji 自动替换为站内原创奖杯图（与贪吃蛇页直接写 PNG 的写法不同但效果一致）；内容只含本地数字，不含用户输入，不引入 HTML 注入。
+ * 调用点：resetStats()、restart()、update() 的死亡新纪录分支，以及脚本初始化处。
  */
     function updateStatsDisplay() {
         let high = loadHighScore();
@@ -278,6 +283,7 @@
 /**
  * 确认后把本地最高分重置为 0。
  * 无参数。@returns {undefined} 无返回值。副作用：弹 confirm/alert；只有玩家确认才 saveHighScore(0)、刷新统计并提示；取消不做任何事。只改历史最高分，不重开本局、不清当前 score、不取消动画。
+ * 调用点：「重置最高分」按钮的 onclick="resetStats()"。
  */
     function resetStats() {
         if (confirm('确定重置大鱼吃小鱼的最高分吗？')) {
@@ -301,7 +307,9 @@
     let targetX = W / 2,        // 玩家目标点 X（由鼠标/触摸决定）
         targetY = W / 2;        // 玩家目标点 Y
     let animId = null;          // requestAnimationFrame 的句柄（用于取消动画）
+    // 术语：requestAnimationFrame（简称 rAF）是浏览器提供的动画帧接口，会在下一次重绘前调用回调（通常约 60 次/秒），比 setInterval 更贴合屏幕刷新节奏；本页用 loop() 递归预约它来驱动每帧的 update() 与 draw()。
     let frame = 0;              // 帧计数器（用于尾巴摆动相位计算）
+    // 【2026-12-27 注】frame 除用于尾巴摆动相位外，还驱动 drawFish() 里整图轻摆（sway）以及 drawBubbles() 的气泡上浮/左右摆动进度。
     let fishSeq = 0;            // 每条鱼的唯一编号（只用于调试快照/测试区分新旧鱼，不影响玩法）
 
     // ----- 原创素材预加载（2026-12-27）-----
@@ -327,7 +335,8 @@
      * @returns {undefined} 无返回值。副作用：向 FISH_ASSETS 写入一条记录并设置 img.src 发起网络请求；
      *   onload 时把 ready 置为 true（且确认 naturalWidth/naturalHeight 有效），onerror 时标记 failed。
      *   onerror 不抛出异常，draw() 看到 ready=false 会回退绘制，所以断网/404/慢网都不影响更新与碰撞逻辑。
-     * 注意：onload 里用 rec.ready 判断，避免对未解码完成的图调用 drawImage 造成空白或异常。
+ * 注意：onload 里用 rec.ready 判断，避免对未解码完成的图调用 drawImage 造成空白或异常。
+ * 调用点：initFishAssets() 逐个素材登记时。
      */
     function loadFishAsset(key, file) {
         const img = new Image();
@@ -346,7 +355,8 @@
     /**
      * 启动时一次性登记全部素材并开始加载（只调用一次，放在 restart() 之前）。
      * 无参数、无返回值。7 张鱼素材与 Python 生成脚本输出的 fish_*.png 一一对应；背景与气泡也来自同一脚本。
-     * 加载失败时不会重试/阻塞：本函数只是发出请求，游戏先用纯色/简笔回退，加载成功后下一帧 draw() 自动换成素材。
+ * 加载失败时不会重试/阻塞：本函数只是发出请求，游戏先用纯色/简笔回退，加载成功后下一帧 draw() 自动换成素材。
+ * 调用点：脚本末尾启动时调用一次（在 restart() 之前）。
      */
     function initFishAssets() {
         loadFishAsset('player', 'fish_player.png');
@@ -394,7 +404,8 @@
      * 为什么这样选：① 距离玩家至少 200px 余量，保证玩家静止时不会“刚出生就在脸上”；② 同时避开现有鱼，保证刷新后
      * 鱼群不叠在一起；③ 候选主要在四条边的内侧边缘带（内缩 margin + 0~48px），评分偏好离玩家更远 → 新鱼从画布边缘
      * 远离玩家的一侧游进来；④ 万一边缘带被占满，还有 12 个全画布随机候选；仍没有完美点就依次退到“不重叠的次优”与
-     * “只保证离玩家安全”的兜底，绝不无限重抽或写出重叠坐标。
+ * “只保证离玩家安全”的兜底，绝不无限重抽或写出重叠坐标。
+ * 调用点：createFish()（新鱼出生）与 repositionFish()（游出画布后重新入场）。
      */
     function pickSpawnPoint(radius, ignoreFish) {
         const own = ignoreFish || null;
@@ -465,7 +476,8 @@
      * @returns {number} 弧度。候选 = 从玩家指向出生点的“远离方向”加上 ±60°~±100° 的切向，以及 ±35° 的略向外方向。
      * 评估方法：预测沿该方向以基础速度游约 90 帧（60fps 约 1.5 秒）后的位置——仍在画布内、离玩家更远的得分高；
      * 这样新鱼不会一出生就朝玩家/画布中央游，前几秒和玩家保持安全距离，同时沿边游不会马上出界被频繁重置。
-     * 只用 Math.random 做小幅扰动打散同侧鱼群，不修改状态。
+ * 只用 Math.random 做小幅扰动打散同侧鱼群，不修改状态。
+ * 调用点：createFish()（生成入场角）与 repositionFish()（重新入场时重选）。
      */
     function pickIntroAngle(x, y, radius) {
         const away = Math.atan2(y - player.y, x - player.x);   // 从玩家指向出生点：远离玩家的方向角
@@ -491,7 +503,8 @@
      * @returns {undefined} 无返回值。副作用：把 f 的位置改到 pickSpawnPoint(f.r, f) 选出的安全点（远离玩家、不叠现有鱼），
      *   并把 f.age 清零 → 重新获得 ENTRY_GRACE_FRAMES 帧的入场保护；朝向改为新的入场角，速度回到基础巡游速度。
      * 为什么改：原来鱼从画布一侧出界后会直接从对侧进入，如果玩家正好在对侧，就等于一条大鱼瞬移到玩家脸上，
-     * 是“途中瞬死”的隐藏原因之一。现在任何入场都要先过安全距离，并有入场保护给玩家反应时间。
+ * 是“途中瞬死”的隐藏原因之一。现在任何入场都要先过安全距离，并有入场保护给玩家反应时间。
+ * 调用点：update() 的鱼群循环里，鱼心越过 OUT_FACTOR×r 时调用。
      */
     function repositionFish(f) {
         const pos = pickSpawnPoint(f.r, f);
@@ -528,6 +541,7 @@
  *  · 返回对象新增字段：id（唯一编号，调试用）、skin（素材皮肤键）、age（入场帧数，出生为 0）、introAngle（入场朝向）、
  *    preyBias（0.85~1.15 的猎物偏好系数，只参与 AI 选择猎物的距离打分，不影响吃/被吃判定）。
  *  · speed/turnSpeed 公式与原来完全一致（速度与体型成反比：最大 2.0、最小 0.5）。
+ * 调用点：initFishes()、update()（玩家吃鱼后补一条，以及帧末不足 15 条时补充）。
  */
     function createFish() {
         let minR = 8;                                        // 逻辑上的最小鱼半径
@@ -572,6 +586,7 @@
  * @returns {undefined} 无返回值。副作用：覆盖全局 fishes 为新数组，并调用 count 次 createFish()；每次都重新随机位置/体型，不保留旧鱼。
  * 【2026-12-27 注记】必须先 fishes = [] 再逐条 push(createFish())：createFish() 会读取“已经进数组的先前鱼”来避开它们，
  * 所以第 k 条鱼校验的是前 k-1 条鱼与玩家，最终 15 条两两满足最小间距、没有重叠。若改成先全部生成再一次性赋值，就会失去这个保护。
+ * 调用点：restart()（每局开局生成 15 条）。
  */
     function initFishes(count) {
         fishes = [];
@@ -584,6 +599,7 @@
 /**
  * 重新开始一局：取消旧动画、复位玩家与分数、重建鱼群并启动新循环。
  * 无参数。@returns {undefined} 无返回值。副作用：若 animId 有值先 cancelAnimationFrame；gameOver=false、score=0；玩家回中心、半径 20、朝向 0；目标点回中心；#score 文本清零；initFishes(15) 重建 15 条 AI 鱼；updateStatsDisplay() 刷新最高分；frame 归零并调用 loop() 启动 requestAnimationFrame。最高分存储不被清除。
+ * 调用点：「重新开始」按钮的 onclick="restart()"，以及脚本末尾的初始启动。
  */
     function restart() {
         if (animId) cancelAnimationFrame(animId);   // 取消上一次的动画帧，避免重复循环
@@ -611,6 +627,7 @@
  * 游戏主循环：每次浏览器动画帧先更新一帧逻辑，再绘制并预约下一帧。
  * 无参数。@returns {undefined} 无返回值。副作用：gameOver 为真时直接返回以停止续订；否则 frame 自增，调用 update() 与 draw()，再用 requestAnimationFrame(loop) 预约下一帧并记到 animId。
  * 若 update() 在本帧判定死亡，loop 仍会执行这一次 draw() 并预约一个回调；那个回调进入时因 gameOver 立即返回，循环随之停止。
+ * 调用点：restart() 首次调用；之后由自身末尾的 requestAnimationFrame(loop) 在每次浏览器重绘前续订。
  */
     function loop() {
         if (gameOver) return;        // 游戏结束后停止循环
@@ -655,6 +672,7 @@
  *    按实际重叠量推到刚好相切再多 1.5px，并保留“随机偏转 ±0.25 弧度、不增减分、不死亡”。死亡时的最高分结算、alert、
  *    reportScore("fish", score)、cancelAnimationFrame(animId) 与 return 位置完全保留。
  *  · 每帧末尾维持 15~22 条：不足 15 时补的 createFish() 同样走安全出生采样（远离玩家、不叠现有鱼、带入场保护）。
+ * 调用点：loop() 每帧先调用它，再由 draw() 绘制；玩家被吃的死亡分支在内部直接 return。
  */
     function update() {
         // 1. 玩家移动（更跟手：系数0.15，最大速度6）
@@ -915,7 +933,8 @@
      * @returns {undefined} 无返回值。副作用：把 f 沿“远离玩家”方向推出到两圆刚好相切再多 1.5px，并把 f.angle 随机偏转
      *   （Math.random()-0.5）×0.5 即 ±0.25 弧度。不改玩家位置、不改分数/半径、不判死亡。
      * 原逻辑是固定推鱼 2px，两个已经重叠较深的圆推不开、看起来仍嵌在一起；现在按实际重叠量推，视觉上保证碰撞后分开。
-     * 若圆心几乎重合（d≈0）则沿鱼头反方向加一点随机侧偏兜底，防止除零产生 NaN 坐标。
+ * 若圆心几乎重合（d≈0）则沿鱼头反方向加一点随机侧偏兜底，防止除零产生 NaN 坐标。
+ * 调用点：update() 碰撞分支——新入场大鱼仍在保护期（f.age < ENTRY_GRACE_FRAMES）或体型相近（双方都不到 1.2 倍）时。
      */
     function pushFishApart(f, d) {
         let dx = f.x - player.x;
@@ -944,12 +963,14 @@
  * @param {boolean} [isPlayer=false] 是否玩家鱼：固定青色 #00e5ff、额外画中心白点；玩家不画可吃/危险光晕。
  * @param {boolean} [edible=false] 仅非玩家使用：玩家能吃它时加绿色柔光提示。
  * @param {boolean} [dangerous=false] 仅非玩家使用：它能吃玩家时加白色柔光提示。
+ * @param {string} [skin=''] 仅非玩家使用：AI 鱼的素材皮肤键（'small_mint'/'small_sky'/'medium_apricot'/'medium_orchid'/'large_berry'/'large_grape'，由 createFish() 按体型分层随机选出）；drawFish 用它从 FISH_ASSETS 取 PNG。玩家鱼忽略此参数，固定使用 FISH_ASSETS.player。
  * @returns {undefined} 无返回值。副作用：使用并改变共享 ctx 的变换、路径与样式；用 ctx.save()/ctx.restore() 成对保护，不会永久旋转后续绘制。只绘制，不改 x/y/r 或游戏状态。
  * 尾巴偏转角 = sin(frame*0.06 + tailPhase)*0.3：0.06 控制摆动快慢、0.3 弧度控制幅度；眼睛/高光都是装饰，不影响碰撞圆。
  * 【2026-12-27 变更注记】主绘制路径已改为 drawImage 绘制原创软陶 PNG：skin 选素材（玩家固定 fish_player），
  * 图像中心=碰撞圆心、图像半宽=ART_SPAN×r；参数 color 只在素材未就绪/失败时供椭圆简笔兜底使用。
  * 原来的椭圆身体/尾巴/眼睛/玩家白点代码原样移到 drawFishFallback()；新鱼不带可吃/危险光环时仍不画面光晕。
  * 状态光环改为清晰的双层实色椭圆描边（绿=可吃；奶白+莓红托边=危险），仍不使用 shadowBlur（原性能修复注释仍有效）。
+ * 【2026-12-27 注】参数 color 现在是按皮肤分层的十六进制兜底主色（来自 FISH_SKIN_COLORS，例如 small_mint 为 '#57D8C2'），不再是旧参数注释里说的随机 hsl(...)；它只在图片未就绪/加载失败时交给 drawFishFallback()。调用点：draw() 对每条 AI 鱼各调用一次，最后再对玩家鱼调用一次。
  */
     function drawFish(x, y, r, color, angle, tailPhase, isPlayer = false, edible = false, dangerous = false, skin = '') {
         ctx.save();
@@ -1006,7 +1027,8 @@
      * @param {number} tailPhase 尾巴摆动相位（弧度），来自鱼对象的随机相位。
      * @param {number} sway 叠加在尾巴上的细小摆动（弧度），由 drawFish 传入。
      * @returns {undefined} 无返回值；调用方已把 ctx translate/rotate 到鱼的位置与朝向并保存/恢复上下文，本函数只绘制。
-     * 失败/副作用：无（不改游戏状态）；画布绘制不会抛异常。
+ * 失败/副作用：无（不改游戏状态）；画布绘制不会抛异常。
+ * 调用点：drawFish() 在对应素材未就绪（art.ready 为假或找不到皮肤记录）时调用。
      */
     function drawFishFallback(r, color, isPlayer, tailPhase, sway) {
         // 身体椭圆
@@ -1090,7 +1112,8 @@
      * 在背景与鱼群之间画几枚缓慢上浮的动态气泡。
      * 无参数。@returns {undefined} 无返回值；只读 frame 与 BUBBLES 常量，不改游戏状态。
      * 副作用：改 ctx.globalAlpha 后在 ctx.save()/restore() 内恢复；bubble.png 未就绪/失败时直接返回（不抛异常）。
-     * 性能：最多 9 次 drawImage、不创建新对象，不使用模糊/滤镜。
+ * 性能：最多 9 次 drawImage、不创建新对象，不使用模糊/滤镜。
+ * 调用点：draw() 在画完背景、画鱼群之前调用。
      */
     function drawBubbles() {
         const art = FISH_ASSETS.bubble;
@@ -1116,7 +1139,8 @@
      * 画一个圆角矩形路径（不填充/描边，由调用方决定样式）。
      * @param {CanvasRenderingContext2D} c 绘图上下文。
      * @param {number} x 左上角横坐标；@param {number} y 左上角纵坐标；@param {number} w 宽；@param {number} h 高；@param {number} r 圆角半径。
-     * @returns {undefined} 无返回值。副作用：在 c 上开始一条闭合路径（不 fill/stroke）。手写贝塞尔圆角兼容不支持 ctx.roundRect 的旧浏览器。
+ * @returns {undefined} 无返回值。副作用：在 c 上开始一条闭合路径（不 fill/stroke）。手写贝塞尔圆角兼容不支持 ctx.roundRect 的旧浏览器。
+ * 调用点：drawHud() 画左上角半透明底板时。
      */
     function roundRectPath(c, x, y, w, h, r) {
         c.beginPath();
@@ -1136,7 +1160,8 @@
      * 画 HUD 图例里的一枚小圆环（与鱼身上光环同配色，让玩家把图例和鱼对应起来）。
      * @param {number} cx 圆心横坐标；@param {number} cy 圆心纵坐标；@param {number} rad 半径（逻辑像素）。
      * @param {'edible'|'danger'} kind 图例类型：'edible' 绿环；'danger' 白环外加深莓色托边。
-     * @returns {undefined} 无返回值。只绘制、只用 ctx 状态；调用方在 save/restore 内调用。
+ * @returns {undefined} 无返回值。只绘制、只用 ctx 状态；调用方在 save/restore 内调用。
+ * 调用点：drawHud() 画“可吃”“危险”两枚图例圆环时各调用一次。
      */
     function drawLegendRing(cx, cy, rad, kind) {
         ctx.beginPath();
@@ -1167,7 +1192,8 @@
      * @param {boolean} isDark 是否暗色主题：决定文字色和半透明底板色（由 draw() 读取 body.dark-mode 后传入）。
      * @returns {undefined} 无返回值；只读 player.r/fishes.length 并绘制，不改状态。
      * 第一行“体型: xx  鱼群: n”保留原信息；第二行图例：绿色圆环 = 可吃，白色圆环（深莓托边） = 危险。
-     * 底板用圆角矩形半透明色，保证在亮色水波与暗色光斑上都清晰；不用 emoji 字符、不依赖外部字体。
+ * 底板用圆角矩形半透明色，保证在亮色水波与暗色光斑上都清晰；不用 emoji 字符、不依赖外部字体。
+ * 调用点：draw() 每帧在画完所有鱼之后调用。
      */
     function drawHud(isDark) {
         const textColor = isDark ? '#F5F0FF' : '#2E2248';
@@ -1204,6 +1230,7 @@
  * 背景之后先画轻量动态气泡，再画鱼群；可吃/危险判定仍与碰撞同一口径（1.2 倍），但“危险白环”只在鱼.age≥ENTRY_GRACE_FRAMES
  * （过了入场保护、确实会吃玩家）时显示；入场保护中的新鱼不显示白环、可吃绿环照常显示。HUD 改成 Canvas 自绘的圆角底板 +
  * 彩色圆环图例（绿=可吃、白=危险），不再用 emoji 字符；每帧只读一次 body.dark-mode，不读 localStorage、不新建 Image。
+ * 调用点：loop() 在 update() 之后调用。
  */
     function draw() {
         ctx.clearRect(0, 0, W, H);
@@ -1236,6 +1263,7 @@
  * @returns {undefined} 无返回值。多指触摸（touches.length !== 1）直接返回、不更新目标；单指触摸会调用 e.preventDefault() 阻止页面滚动；鼠标事件无此调用。
  * 副作用：只写 targetX/targetY（限制玩家圆心离各边至少一个 r），不立刻移动 player、不改分数。
  * 坐标换算：浏览器 clientX/clientY 相对视口，先减画布 rect.left/top 得到显示坐标，再乘 canvas.width/rect.width 与 canvas.height/rect.height（逻辑尺寸÷CSS显示尺寸）得到 800×800 内的逻辑坐标；窄屏被 max-width:100% 缩小后不换算会导致操作位置偏移。
+ * 调用点：canvas 的 mousemove / touchstart / touchmove 三个事件监听（见脚本末尾的 addEventListener）。
  */
     function setTarget(e) {
         const rect = canvas.getBoundingClientRect();
@@ -1277,6 +1305,7 @@
     // 不能通过它改分、改半径或暂停游戏（游戏状态仍只由 update()/restart() 等正常逻辑改写）。
     // 字段说明：frame/score/gameOver/targetX/targetY/player/fishes/assets/theme/rules；fishes 里附带按 1.2 口径算好的
     // edible/dangerous 供测试核对；rules 是只读规则常量拷贝，便于验收脚本断言阈值没有被偷偷改掉。
+    // 调用点：只由自动化验收脚本在控制台/测试里调用 window.MMFishDebug.snapshot()；本页游戏逻辑从不调用它，也不依赖它。
     window.MMFishDebug = Object.freeze({
         snapshot: function () {
             const fishList = [];

@@ -82,6 +82,8 @@
   /* worker：后台合成线程；ready：是否已收到 Worker 的 ready（模型与引擎就绪，才允许点合成）；
    * lastWav：最后一次合成成功的 WAV Blob（下载按钮直接用它）；curObjUrl：当前试听用的 blob URL，
    *   每次换新音频前要 revokeObjectURL 释放，否则旧音频的内存一直被占着；syncing：是否正在合成（防连点/重入）；
+   *   【2026-12-27 注】Blob 是浏览器里“一块只读的二进制数据”（这里是一段 WAV 文件内容）；blob URL 是 URL.createObjectURL
+   *   为它在内存里生成的临时本地地址（形如 blob:…），只在当前页面有效，#player 的 src 就指向它，页面关闭或 revoke 后失效。
    * baseLex：下载时想保留的原始 lexicon.txt 文本，作为读音纠正的替换底稿（赋值处的实际执行情况见 downloadModels 注释）。 */
   var worker = null, ready = false;
   var lastWav = null, curObjUrl = null;
@@ -194,7 +196,10 @@
     return s >= 60 ? Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒' : s + ' 秒';
   }
   /* 把「大约还有 sec 秒」换算成本地时钟的预计完成时刻 HH:MM（24 小时制、两位补零）。
-   * 负数按 0 处理（Math.max）；调用方只在知道下载/合成速度时才调用，免得 NaN 变成 Invalid Date。 */
+   * 负数按 0 处理（Math.max）；调用方只在知道下载/合成速度时才调用，免得 NaN 变成 Invalid Date。
+   * 【2026-12-27 注】Math.max(0, sec) 只挡负数，挡不住 NaN：sec 若为 NaN 结果仍是 NaN，时钟会显示成「NaN:NaN」。
+   * 当前调用方传入的都是有限数（由字数/语速或已下载字节/速度算出的估算秒数，语速滑块下限 0.6）；以后新增调用时要先保证 sec 是有限数。
+   * 另外“只在知道速度时才调用”已不准确：点合成后一开始就按经验估算秒数显示预计完成时刻，那同样是估算而非实测。 */
   function fmtClock(sec) {
     var t = new Date(Date.now() + Math.max(0, sec) * 1000);
     return ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
@@ -303,7 +308,9 @@
 
   // ================= Worker 通信 =================
   /* 向 Worker 发消息的快捷封装：m 是消息对象，transfer 是可选的 ArrayBuffer 所有权转移列表（不传就空数组）。
-   * Worker 还没创建（门禁尚未放行/尚未启动）时静默不发，避免访问 null。副作用：异步投递给 Worker。 */
+   * Worker 还没创建（门禁尚未放行/尚未启动）时静默不发，避免访问 null。副作用：异步投递给 Worker。
+   * 【2026-12-27 注】“门禁尚未放行”是旧流程的说法：2026-12-26 起页面已没有登录门禁，脚本加载完就直接 startWorker() 创建 Worker；
+   * 这里的 if (worker) 只是防御性判空（避免某些初始化顺序下访问 null）。 */
   function workerSend(m, transfer) { if (worker) worker.postMessage(m, transfer || []); }
 
   // ===== 模型托管地址（唯一配置点；改这里即可，改完同步 bump sw.js VERSION 和 index.html 的 app.js?v=） =====
@@ -338,7 +345,9 @@
     { name: 'new_heteronym.fst', size: 21974 }
   ];
   /* 把清单里各文件的名义大小加起来（合计约 169.3 MiB，页面文案口语化写作“约 170MB”），只用于算已下载百分比与剩余量；
-   * reduce 的 a 是累计值，f 是当前文件项。 */
+   * reduce 的 a 是累计值，f 是当前文件项。
+   * 【2026-12-27 注】按当前清单逐项相加为 177,422,469 字节，约 169.2 MiB（原注释的 169.3 MiB 略有出入）；页面上的“约 170MB”是口语化取整。
+   * 这个数只影响百分比与剩余时间估算，不会用来截断下载数据。 */
   var MODEL_TOTAL = MODEL_FILES.reduce(function (a, f) { return a + f.size; }, 0);
 
   /* 下载全部模型并逐个把字节所有权交给 Worker；本函数没有返回值，进度和错误都直接写界面。
@@ -461,7 +470,9 @@
    *   - new Worker('tts-worker.js?v=24')：?v= 是防缓存的版本串，改 tts-worker.js 时同步递增它和 sw.js 的 VERSION；
    *   - worker.onmessage 接收 Worker 发来的阶段/进度/结果/错误消息，下面按 type 逐一处理并更新界面；
    *   - worker.onerror 捕获 Worker 加载失败或未捕获异常，恢复按钮并提示刷新。
-   * 只应由 startAfterGate 的 go() 调用一次（started 守卫），重复调用会多开后台线程。 */
+   * 只应由 startAfterGate 的 go() 调用一次（started 守卫），重复调用会多开后台线程。
+   * 【2026-12-27 注】现在没有 startAfterGate、go() 或 started 守卫：唯一调用点是本文件末尾直接执行的 startWorker()。
+   * 维护时不要在其他地方再调用它，否则会多开 Worker 线程、出现两套消息回调。 */
   function startWorker() {
   worker = new Worker('tts-worker.js?v=24');
     /* Worker 消息入口：ev.data 是 Worker postMessage 过来的对象，空值用 {} 兜底；按 m.type 分发（字段协议见 tts-worker.js 文件头）。 */
@@ -526,7 +537,9 @@
         var dur = samples.length / m.sampleRate;
         /* 文件信息：合成耗时用 Worker 实测的 m.ms，音频时长用采样数 ÷ 实际采样率算；
          * “44100Hz WAV”是界面上固定写出的格式说明，真实输出采样率仍以 m.sampleRate 为准。
-         * 同时隐藏进度并恢复「合成」「下载」两个按钮。 */
+         * 同时隐藏进度并恢复「合成」「下载」两个按钮。
+         * 【2026-12-27 注】“界面上固定写出的格式说明”已不再成立：现在 infoTxt 只写生成耗时、音频时长和下载提示，不显示采样率。
+         * 真实输出采样率仍以 Worker 传来的 m.sampleRate 为准：它写进 WAV 头，也参与上面的时长计算。 */
         // 合成结果只说用了多久、音频多长、下一步能做什么；采样率/文件头等实现细节不放到访客界面上。
         var infoTxt = '这次生成用了 ' + fmtSec(m.ms / 1000) + ' · 音频 ' + dur.toFixed(1) + ' 秒。满意的话可以下载 WAV。';
         if (fileInfo.textContent !== infoTxt) {
@@ -688,7 +701,10 @@
    * 文件名由 'maomao_tts_' + 当前 UTC 时间（toISOString）截前 17 个字符（到分钟为止，形如 YYYY-MM-DDTHH:MM），
    * 再用正则 /[-:T]/g 去掉连字符、冒号和 T，得到纯数字时间戳；例：maomao_tts_202612251430.wav。
    * 3 秒后由 setTimeout 移除临时链接并 revokeObjectURL 释放内存（延迟释放是兼容某些浏览器异步启动下载，提前释放会失败）。
-   * 副作用：创建/点击 DOM 元素、临时 blob URL 与定时器。 */
+   * 副作用：创建/点击 DOM 元素、临时 blob URL 与定时器。
+   * 【2026-12-27 注】toISOString() 的前 17 个字符实际是 "YYYY-MM-DDTHH:MM:"（多带了分钟后的冒号），
+   * 这个冒号正好被 /[-:T]/g 一起去掉，最后得到 12 位 YYYYMMDDHHMM，与上面的示例一致；文件名用的是 UTC 时间，不是本地时区。
+   * 那个 <a download> 只是临时创建、不在页面上展示的链接触发器，点完 3 秒后移除。 */
   dlBtn.addEventListener('click', function () {
     if (!lastWav) return;
     var a = document.createElement('a');

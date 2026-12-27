@@ -5,6 +5,7 @@
 样式模板：games/tts.html（旧声库实验室，现已重定向到本页）黑紫风格 + 深色适配。
 【加载顺序（按文档出现顺序，改动时不能乱）】
   1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=23 三份样式。
+     【2026-12-27 注】head 末尾还加载了 /site-icons.css?v=1 与 /site-icons.js?v=1：全站原创图标显示层（把图片/按钮等 emoji 容器换成软陶徽章，并补提示框样式），资源都在本站、无外链字体。
   2. body 末尾：内联主题脚本 → 主内容（顶部简要提示、文本框、常用语速/音色、更多设置折叠区、进度/试听与底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=29。
      php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；app.js 加载后直接启动本地 Worker，不再等待登录门禁。
 【主要脚本关系】
@@ -43,12 +44,15 @@ body { text-align:center; font-family:Arial, sans-serif; background:#f5f5f5; mar
 h1 { color:#7C5CBF; }
 .box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); max-width:700px; margin:10px auto; background: rgba(251, 249, 254, .62); padding:15px 18px; border-radius:15px; box-shadow:0 3px 12px rgba(30, 25, 41,0.12); text-align:left; }
 /* 区块：按钮与禁用态 —— app.js 在未就绪/合成中把 #go、#dl、#lexSave 设为 disabled；:disabled 用浅紫 + cursor:wait 表示正在忙、暂不可点。
-   :hover 加深紫色是可用按钮的悬停反馈；#pLow/#pNor/#pHigh 与 #dl、#lexSave 另有内联的小尺寸样式覆盖。 */
+   :hover 加深紫色是可用按钮的悬停反馈；#pLow/#pNor/#pHigh 与 #dl、#lexSave 另有内联的小尺寸样式覆盖。
+   【2026-12-27 注】后面这句已过时：#pLow/#pNor/#pHigh 与 #dl、#lexSave 现在没有行内小尺寸样式，尺寸与配色统一由下方的 .tts-presets、#dl、#lexSave 规则控制；
+   另外 #dl:disabled 在后面的专属规则里是 cursor:not-allowed，不是这里的 wait。 */
 button { padding:11px 16px; border:none; border-radius:10px; font-size:16px; margin:6px 4px; background:#7C5CBF; color:#FBF9FE; cursor:pointer; }
 button:hover { background:#6543a5; }
 button:disabled { background:#b9a7e0; cursor:wait; }
 /* 区块：通用状态文字 .msg —— #hint、#eta、#status、#lexMsg、#progTxt 共用基础样式；
-   app.js 的 setStatus 与读音纠正提示会在 .msg 上追加 .ok（成功绿）或 .err（失败红）；#hint 另有内联的淡紫提示底。 */
+   app.js 的 setStatus 与读音纠正提示会在 .msg 上追加 .ok（成功绿）或 .err（失败红）；#hint 另有内联的淡紫提示底。
+   【2026-12-27 注】#hint 的淡紫提示底来自本页样式表后文的 .tts-info 类（不是元素行内 style）；新增同类提示可直接复用 .tts-info 与 .tts-hint。 */
 .msg { color:#666; margin:6px 0; font-size:14px; }
 .msg.ok { color:#2e8b57; }
 .msg.err { color:#c94f4f; }
@@ -60,13 +64,18 @@ textarea { width:100%; box-sizing:border-box; min-height:110px; font-size:16px; 
 .ctl input[type=range] { flex:1; min-width:150px; accent-color:#7C5CBF; }
 .ctl b { min-width:44px; text-align:right; font-size:14px; color:#4E2F8E; }
 /* 区块：试听、返回链接与说明文字 —— audio 占满卡片宽、.fileinfo 显示合成耗时与音频格式（#fileinfo）；
-   .back-home 固定在右上角，响应式样式会替换为全站的 .mm-back-home 外观；.note 是灰色小字（滑块说明与底部版权/缓存提示）。 */
+   .back-home 固定在右上角，响应式样式会替换为全站的 .mm-back-home 外观；.note 是灰色小字（滑块说明与底部版权/缓存提示）。
+   【2026-12-27 注】#fileinfo 目前只显示生成耗时、音频时长和下载提示，不显示采样率或文件格式；
+   .back-home 是早期返回链接样式，现在页面 body 里用的是全站的 .mm-back-home（样式在 /site-system.css 与 /responsive.css），
+   本页已没有元素使用这条 .back-home 规则，保留不动。 */
 audio { width:100%; margin-top:8px; }
 .fileinfo { font-size:13px; color:#777; word-break:break-all; }
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
 .note { font-size:12px; color:#5E576D; margin-top:6px; }
 /* 区块：深色模式覆盖 —— 由 body 顶部的内联主题脚本按 localStorage.theme === 'dark' 给 body 加 dark-mode 类后生效；
-   下面依次覆盖背景/文字、毛玻璃卡片、输入框、滑块标签与数值、信息文字、状态文字、返回链接；新增元素颜色时要同时补亮/暗两套。 */
+   下面依次覆盖背景/文字、毛玻璃卡片、输入框、滑块标签与数值、信息文字、状态文字、返回链接；新增元素颜色时要同时补亮/暗两套。
+   【2026-12-27 注】现在的判定是“只要没有明确保存 light 就加 dark-mode”（默认深色），与 body 开头的两段主题脚本一致；
+   触发方式没变，仍是给 body 加 dark-mode 类后命中下面这些覆盖。 */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
 .dark-mode textarea { background:#2a2a2a; color:#eee; border-color:#444; }
@@ -143,6 +152,7 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
 <link rel="stylesheet" href="/site-system.css?v=23">
+<!-- 全站系统样式：提供亮/暗主题变量、.mm-back-home 返回按钮外观、过渡助手 window.MMTransition，以及名为 mm-dur-1 的 CSS 动画时长自定义属性（本页 .tts-more 的箭头过渡在用），所以要在本页样式之后加载。 -->
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -157,7 +167,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <script>
 /* 内联脚本：尽早恢复上次选择的主题（localStorage 是本站的本机键值存储；键 "theme" 的值等于 "dark" 就给 body 加 dark-mode 类，
    触发放进样式表末尾的深色覆盖）。必须紧跟在 body 开头、主内容之前执行，否则浅色会先闪一下再变暗。无函数/返回值；
-   若浏览器禁用 localStorage，这里会抛出未捕获异常（按原样保留），但不影响后续 HTML 继续解析。 */
+   若浏览器禁用 localStorage，这里会抛出未捕获异常（按原样保留），但不影响后续 HTML 继续解析。
+   【2026-12-27 注】上面“值等于 dark 才加”与“样式表末尾的深色覆盖”是旧描述：当前代码是“只要不是 light 就加 dark-mode”（从没存过主题也按默认深色），
+   深色覆盖规则在页首 style 区块中部的 body.dark-mode 等选择器里；在这段之前还有一段 data-mm-theme-sync 脚本先按 data-theme 属性做首帧同步。 */
 if (localStorage.getItem("theme") !== "light") { document.body.classList.add("dark-mode"); }
 </script>
 

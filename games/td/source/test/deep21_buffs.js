@@ -7,6 +7,7 @@
  */
 
 // v7.5 逐卡体检：26 张强化卡是否真的生效（字段 + 端到端指标）
+// 【2026-12-27 注】上面「26 张」是 v7.5 时的历史数字；本脚本按 BUFF_POOL 实际长度逐张体检，不写死张数。按 deep22_towercards.js 当前的结构断言，卡池共 76 张（40 张通用 + 36 张专属）；通用卡数量随版本增删，容器标题里的 26 不再代表现状。
 var fs = require('fs');
 var html = fs.readFileSync(process.argv[2], 'utf8');
 var code = html.match(/<script>[\s\S]*?<\/script>/g).pop().replace(/^<script>/, '').replace(/<\/script>$/, '');

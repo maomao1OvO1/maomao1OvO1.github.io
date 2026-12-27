@@ -4,6 +4,16 @@
 #   ② 冷启动首页缺战绩胶囊与提示行（初始化从没调用 renderHome，只有 hideAll 里调）
 # 留档补充：p 为启动 cwd 下旧单页 game.html；UTF-8 读 s，rep 用 assert 精确计次后改内存，全部通过才统一写回。
 # 三处都是绘制/初绘修复：双入口两条流动带与两个起点标记，以及启动收尾补 renderHome；不改路径或寻路逻辑。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.22 修复两个 bug——① 双入口地图只有一条路有流动光点（流动能量带动画画了 WAYPOINTS，漏了第二入口 WAYPOINTS2）；② 冷启动首页缺战绩胶囊与提示行（初始化从没调用 renderHome，只有 hideAll 里调，导致「直接进入游戏」与「选一关再返回」首页不同）。
+# 改了什么（共 3 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 整块替换流动能量带绘制：保留外层 ctx.save()、虚线 setLineDash([CELL*0.5, CELL*0.62])、lineDashOffset = -(gameT * CELL * 1.5) % (CELL * 1.12) 与 restore()；新增 _pathN = WAYPOINTS2 ? 2 : 1，对 _pn = 0.._pathN-1 取 _plist = (_pn === 1) ? WAYPOINTS2 : WAYPOINTS（不存在则 continue），遍历 _plist 用 waypointPx(wi, _pn) 取坐标（返回空则 continue），每条路先画 lineWidth 8 / rgba(120,220,255,.22) 的宽淡线，再画 lineWidth 2.4 / rgba(180,240,255,.7) 的窄亮线；
+#   ② 起点/终点标记：保留终点 s1 = waypointPx(WAYPOINTS.length - 1) 只算一次（终点共用基地），起点改为循环 _sp = 0..(WAYPOINTS2 ? 2 : 1) 用 waypointPx(0, _sp) 取两条路各自的起点，画半径 CELL * 0.35 的半透明圆（rgba(120,200,255,.25)）；
+#   ③ 启动 IIFE 末尾在 `applyLowFX(LOW_FX); syncSetBtns(); })();` 的 syncSetBtns(); 之后调用 renderHome();，让冷启动首页也渲染战绩胶囊（最高波次 / 无尽 / 已解锁 / 星数）与无尽存档提示行。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v822.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_d_render（v5.4 把流动能量带改成双层描边的旧文本）、p_i_home / p_v818c（renderHome 与首页结构）、p_a5（启动尾部的 applyLowFX / syncSetBtns 行）以及双入口地图相关补丁（WAYPOINTS2、waypointPx(i, pi) 第二参数、静态层两条路径）。p_v822 旧注释里没有提到路径逻辑本身有任何改动。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；3 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。渲染改动只影响画面，不改路径、寻路、伤害或存档。
+# 改版注意：WAYPOINTS2 不存在时 _pathN 为 1，行为与单入口一致；waypointPx 的第二个参数 pi 0/1 是入口下标；新增静态层绘制路径时也要像这里一样同时遍历两条路（静态层此前已支持两条，只有动画段漏了）；renderHome 依赖 #homeStats/#homeEndlessBtn/#homeDailyBtn/#homeHint 等 DOM（来自 v5.8/8.18c）。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

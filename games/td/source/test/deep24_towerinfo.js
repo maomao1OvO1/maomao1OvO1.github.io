@@ -1,5 +1,5 @@
 /*
- * v7.10 塔详情伤害显示专项：点开已放塔时 #sel 面板应显示 💥 每发伤害、⚡ 暴击、单体 DPS，且每发与 statAt(t,lv).dmg 差 <0.05、暴击=每发×2.5（差 <0.1）、DPS=每发÷statAt 的 rate 字段（差 <0.1；此版本 statAt.rate 是射击间隔，不是次数/秒）；升级后显示实时变化；暴击率按全局+共鸣+专属合计显示（12%→27%），狙击专属不串给火塔；火力强化使伤害升高，纯溅射专属不改单体每发；辅助塔不显示每发行但保留光环；所有塔面板无 NaN/undefined 且无异常。
+ * v7.10 塔详情伤害显示专项：点开已放塔时 #sel 面板应显示 💥 每发伤害、⚡ 暴击、单体 DPS，且每发与 statAt(t,lv).dmg 差 <0.05、暴击=每发×2.5（差 <0.1）、DPS=每发÷statAt 的 rate 字段（差 <0.1；此版本 statAt.rate 是射击间隔，不是次数/秒）；升级后显示实时变化；暴击率按全局+共鸣+专属合计显示（12%→27%），【2026-12-27 注】本脚本第 ③ 段实际只验证了全局 +12% 与狙击专属 +15% 合计为 12%→27%，并未单独建雷塔验证「共鸣」暴击来源，勿把标题里的合计口径当作三项都已被覆盖；狙击专属不串给火塔；火力强化使伤害升高，纯溅射专属不改单体每发；辅助塔不显示每发行但保留光环；所有塔面板无 NaN/undefined 且无异常。
  * 运行：node test/deep24_towerinfo.js game.html（process.argv[2] 为已构建的单文件 HTML，必需）。
  * 依赖：仅 Node 内置 fs 与脚本内假 DOM/Canvas；内存注入 window.__T 导出 startLevel/frame/addTower/openTower/statAt/elemAt/ELEMS、getter 读 BUFFS、twAdd、applyCard(id)、setGold（走 goldSet）、getS 与 el，不写文件。
  * 判定：ok 累计 fail，末尾 fail>0 才 exit(1)；数值用 parseFloat 从 HTML 正则捕获结果再和 statAt 口径比较，固定容差 0.05（伤害）与 0.1（暴击/DPS）只吸收显示四舍五入误差；暴击倍率 2.5 与示例卡 +12%/+15% 是当前设计值。

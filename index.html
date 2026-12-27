@@ -6,18 +6,29 @@
   定位：整个网站的主入口页面。
   信息架构：我是谁（Hero）→ 精选作品 → 小游戏 → 常用工具（工具站/天气/AI余额）
             → 音乐 → 内容角落 → 关于与联系
+  【2026-12-27 注】现行信息架构与上面这行历史目录略有不同：Hero → 精选作品（#projects：共鸣之塔、Baigong 工具袋、
+  太阳系 3D、网页 TTS、硬件测试和 JS 小实验）→ 小游戏（#games）→ 常用工具（#tools：只有天气与 API 余额两个盒子，
+  Baigong 工具袋外链已移到精选作品）→ 随便逛逛（#works：摄影 / 视频 / dizzylab 收藏，原「音乐收藏」与「内容角落」
+  合并于此）→ 关于与联系（#about）。原“常用工具（工具站/天气/AI余额）→ 音乐 → 内容角落”是历史口径；
+  本页没有静态页脚，页脚与导航由末尾的 site-shell.js 动态生成（见文末注释）。
   保留的功能钩子（改版不改功能，所有旧 id 都还在）：
     访问计数 #visitor、天气 #weather-*、AI 余额 #tokens-*、时钟 #time、
     运行计时 #runtime、昨日/今日一句 #quote、玩家昵称 #nickname/#nicknameShow、
     dizzylab 收藏入口 #music（官方链接卡片，不托管音频）、
     Firebase 登录门 #loginGate、账号菜单 #accountMenu、留言 #contactBox、
     头像彩蛋 #easter-egg、塔防更新按钮 #tdUpdateBtn。
+  【2026-12-27 注】其中 #quote 现在不是“昨日/今日一句”：main.js 在每次页面加载时从内置 QUOTES 随机挑一句（含作者），
+  不按日期切换、不读接口、不写存储；#last-time 显示的也只是本次打开页面的本地时间（“你访问于：…”），不是历史访问记录。
   施工开关：统一在 site-config.js（线上 construction / 本地 live），本页不再写跳转。
   样式：style.css 仍负责旧弹窗/登录门/账号菜单，site-pages.css 负责本页新版布局。
   ════════════════════════════════════════════════════════════════════ -->
 <!-- 新手导读：index.html 是主站首页，本页自身没有内联 style 或内联 script，所有交互来自下方外部脚本和标签上的
   onclick 钩子。页面结构从 hero、状态卡一路往下是精选作品、小游戏、常用工具、音乐收藏、内容角落、关于与联系，
   底部还有默认隐藏的留言弹窗、登录门与账号菜单；这些旧组件的 id 都是 JS 依赖，不能随意改名或移动。
+  【2026-12-27 注】“本页自身没有内联 style 或内联 script”应理解为：本页没有内联样式表块，也没有内联业务脚本。
+  实际上页面里有多处元素级 style 属性（例如弹层初始 display:none、隐藏的 #contactEmail、音乐说明的 margin-top），
+  以及 body 开头一段 data-mm-theme-sync 主题首帧同步内联脚本（只按主题给 body 加 dark-mode 类）；
+  交互逻辑仍全部由外部脚本完成。上面目录里的“音乐收藏、内容角落”现已合并为 #works“随便逛逛”。
   一、加载顺序（不要重排）：
     · <head> 最先同步加载 /site-config.js?v=8 —— 全站唯一运行模式来源（SITE_MODE 控制是否跳 construction.html），
       同时尽早恢复 data-theme、设置 window.SITE_MODE / window.SITE_IS_LOCAL，并定义 window.SITE_OWNER_UID 与
@@ -37,6 +48,10 @@
   四、全站公告栏不在本页静态 HTML 里，由最后 defer 的 /site-shell.js 动态创建 .mm-announcement：优先读取 Firestore
     公开文档，失败或未配置才回退到 site-config.js 的 window.SITE_ANNOUNCEMENT。site-shell.js 还负责把 #theme-toggle、
     已登录显示的 #accountBtn 收进共享顶栏，并生成导航、抽屉、页脚；它缺失时首页主体仍可看，但外壳与公告不会出现。
+    【2026-12-27 注】公告回退的更精确流程：site-shell.js 先取 window.SITE_ANNOUNCEMENT 作为静态回退，再请求公开
+    Firestore REST 文档 site_announcement/current；请求成功时以线上文档为准（即使线上 enabled=false 也不回退），
+    请求失败或未配置才使用回退对象。另自 2026-12-26 起新访客默认公开浏览，未登录时 #accountBtn 也会以「登录」入口
+    显示（由 login.js 的 showBrowseEntry() 控制，按钮文字为「登录」，点击直接打开登录方式选择），并非只在登录后出现；详见下方账号按钮与 site-shell 的注释。
   五、修改提醒：内联 onclick 指向的 saveNickname()/openContact()/closeContact()/subContact()/checkBalance()/
     clearTokensState() 等都是外部脚本提供的全局函数，事件属性里不能插注释；保留所有 id、链接、文案、属性与顺序。
     改动任一资源后，递增本页对应的 ?v= 并同步更新 sw.js 的 CACHE_NAME 让缓存换新，不要只改引用不改缓存策略；
@@ -69,6 +84,7 @@
 <link rel="stylesheet" href="/site-system.css?v=23">
 <link rel="stylesheet" href="/site-pages.css?v=20">
 
+<!-- 区块：第三方连接预热（preconnect / dns-prefetch）—— preconnect 提前与 www.gstatic.com 建立连接（crossorigin 表示使用跨域连接池，供后面的 Firebase SDK 脚本等资源复用）；dns-prefetch 只预先解析 Firestore、IP 定位与天气接口的域名。它们只是浏览器性能提示，不发数据请求、不加载脚本，也不代表这些接口一定会被调用；真正请求由后续脚本按功能触发。 -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
@@ -148,6 +164,7 @@
 
   <!-- ===================== 精选作品 ===================== -->
   <!-- 区块：精选作品（section#projects，标题 id=projects-title）—— hero 的「看看作品」滚到这里；项目卡片数据静态写在本页，非 JS 渲染。塔防卡的更新按钮 #tdUpdateBtn 由 07-td-update-button.js 绑定，读取 games/td/version.json 检查新版；其余按钮是页面/外部链接与下载。 -->
+  <!-- 【2026-12-27 注】hero 里滚到这里的按钮当前文案是「先看代表作」（href="#projects"），原文的「看看作品」是旧文案；锚点 id 与卡片内容都以本页现状为准。工具袋外链等外部链接点击前不会预取目标页面内容。 -->
   <section class="mm-section" id="projects" aria-labelledby="projects-title">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -253,6 +270,7 @@
 
   <!-- ===================== 小游戏 ===================== -->
   <!-- 区块：小游戏（section#games，标题 id=games-title）—— hero 的「进游戏大厅」锚点；8 张游戏入口卡与底部「全部游戏」「查看排行榜」都是静态相对链接；子页负责自己的计分与上报。下方的玩家昵称表单属于 main.js 绑定，见 nickname-box 注释。 -->
+  <!-- 【2026-12-27 注】hero 里跳到本区的按钮当前文案是「玩小游戏」（href="#games"），原文的「进游戏大厅」是旧文案；8 张入口卡的显示顺序与 href 均直接写在本页，不需要 JS 生成。 -->
   <section class="mm-section mm-section--tight" id="games" aria-labelledby="games-title">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -297,6 +315,7 @@
 
   <!-- ===================== 常用工具 ===================== -->
   <!-- 区块：常用工具（section#tools，标题 id=tools-title）—— 左侧 Baigong 工具袋是外部工具站链接，不绑定脚本；右侧天气与 AI 余额两个小部件初始只显示静态占位文字，由页面下方 04 号按需加载器在 load 后注入的 weather.js、tokens.js 接管（见各自盒子注释）。 -->
+  <!-- 【2026-12-27 注】当前 #tools 内只有两张卡片：天气盒子与 AI 余额盒子（mm-tools-grid 的 pair 修饰类让它们并排），没有 Baigong 工具袋卡片；Baigong 工具袋外链在 #projects 的「Baigong 工具袋」项目卡里。两个盒子初始显示的是 HTML 里的静态占位文字，脚本在 window load 后按需加载并接管。 -->
   <section class="mm-section" id="tools" aria-labelledby="tools-title">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -309,6 +328,7 @@
       <div class="mm-tools-grid mm-tools-grid--pair">
         <!-- ===== 天气盒子（脚本 /js/home/04-lazy-load-weather-tokens.js 延迟注入 weather.js） ===== -->
         <!-- 区块：天气盒子（#weather-box，由延迟注入的 weather.js 操作）—— 卡片先显示静态占位；脚本写入 #weather-location、#weather-info 等结果并绑定三个控件：#city-input 输入城市后点 #change-city 手动查询，#use-ip-weather 按 IP 定位，可能还会请求浏览器定位和天气接口。数据不在 HTML 里直接给出；DOM id 和按钮初始 type=button 不能改。 -->
+        <!-- 【2026-12-27 注】weather.js 并不使用浏览器 Geolocation API、不会弹出定位授权：自动加载时先看本地有没有保存过的手动城市，没有才请求公开 IP 定位接口；「用当前网络定位」会清掉手动城市并按 IP 定位（依次尝试 ip.sb、ipwhois.app、ipwho.is、ipinfo.io 等公开源，都拿不到城市时提示手动输入）；手动输入城市走 Open-Meteo 地理编码接口，再用 api.open-meteo.com 查天气。手动保存的城市与经纬度只存在当前浏览器 localStorage（键名 city / lat / lon），换设备不同步；结果用 textContent 写入，避免把接口返回当 HTML 执行。 -->
         <div id="weather-box" class="mm-widget">
           <div id="weather-title"><img class="mm-emoji-icon" src="/assets/icons/icon-tool-weather.png" alt="" aria-hidden="true" draggable="false" decoding="async"> 天气</div>
           <div id="weather-location">正在按网络找你的城市…</div>
@@ -323,6 +343,7 @@
 
         <!-- ===== AI 余额盒子（Key 只保存在本地浏览器；tokens.js 直连官方接口） ===== -->
         <!-- 区块：AI 余额盒子（#tokens-box，由延迟注入的 tokens.js 操作）—— 服务商下拉 #tokens-provider 提供 DeepSeek、Moonshot/Kimi、OpenAI，密码框 #tokens-key 输入使用者自己的 API Key；三个按钮的内联 onclick 分别调 checkBalance()、checkBalance()、clearTokensState()（前两个查询/刷新按钮共用 checkBalance()，第三个清除调用 clearTokensState()，两个函数都由 tokens.js 定义）。查询时由 tokens.js 直连所选服务商官方余额接口，#tokens-result 带 role=status、aria-live=polite 用于无刷新结果播报。Key 由 tokens.js 存在本机浏览器，不发给本站自有服务器；不要在此处写任何真实 Key。 -->
+        <!-- 【2026-12-27 注】Key 与所选厂商存在 localStorage 的 tokens_provider、tokens_key 两个键里；查询时浏览器带 Authorization: Bearer 直连厂商官方接口。「清除」只清掉本机这两项、清空输入并恢复默认厂商，不会撤销或删除服务商那边的 Key。tokens.js 自己标注 OpenAI 官方没有稳定的余额接口，所以选 OpenAI 可能查不到结果；DeepSeek 与 Moonshot/Kimi 按各自官方余额接口读取。 -->
         <div id="tokens-box" class="mm-widget">
           <div id="tokens-title"><img class="mm-emoji-icon" src="/assets/icons/icon-tool-api-key.png" alt="" aria-hidden="true" draggable="false" decoding="async"> API 余额</div>
           <div id="tokens-sub">填你自己的 Key，看看还剩多少钱。</div>
@@ -389,6 +410,7 @@
 
   <!-- ===================== 关于与联系 ===================== -->
   <!-- 区块：关于与联系（section#about，标题 id=about-title，页内锚点目标）—— 左列是个人介绍与无序列表的技能标签（.mm-tags），静态内容；右列联系卡上的「联系我」按钮内联 onclick="openContact()" 打开 #contactBox 留言弹窗（contact.js 提供），GitHub、工具站、塔防致谢都是普通外链/站内链接。#contactEmail 是隐藏的旧钩子，仍保留在 DOM 里不删除。 -->
+  <!-- 【2026-12-27 注】目前 #about 里能点的只有联系卡的「去留言」按钮与下方「《共鸣之塔》的致谢页」站内链接；GitHub 源码外链在 #projects 的「硬件测试和 JS 小实验」卡片里，Baigong 工具袋外链在 #projects 的「Baigong 工具袋」卡片里，都不在 #about 区块内。 #contactEmail 仍隐藏保留。 -->
   <section class="mm-section" id="about" aria-labelledby="about-title">
     <div class="mm-container mm-about-grid">
       <div>
@@ -459,6 +481,7 @@
      它保留两个步骤：gateStep1 是「登录 / 游客进入」选择页（切换账号、返回时可见）；gateStep2 是具体登录方式页面。 -->
 
 <!-- 区块：登录弹窗（#loginGate，由 login.js 控制，依赖 Firebase Auth）—— 只由用户点击登录入口、留言等需要登录的操作或切换账号时显示；可点右上角 ×、按 Esc 或点遮罩关闭，不登录也能继续浏览。所有按钮的 onclick 都指向 login.js 暴露的全局函数；#gateStep1/#gateStep2 的初始 style display 值是步骤切换的起点，不要改动。第 2 步的登录按钮还会被 08-turnstile-gate.js 在真人验证未通过前暂时锁定，验证脚本加载失败或超时则自动解锁（fail-open）。登录成功后的数据与显示由 login.js 写入账号区和 Firebase 会话。 -->
+<!-- 【2026-12-27 注】未登录时点「去留言」，contact.js 会先调用 login.js 的轻提示 MMLoginPrompt（点「去登录」才打开本弹窗并直接进入第 2 步选择登录方式）；登录成功后自动继续打开留言箱，而 #contactBox 本身仍只在已登录后打开。本弹窗的关闭方式（右上角 ×、Esc、点遮罩）与步骤切换由 login.js 实现，初始 display 值保持原样。 -->
 <div id="loginGate" role="dialog" aria-modal="true" aria-label="登录或注册账号">
     <div class="gate-card">
         <!-- 关闭按钮：登录从「强制城门」变成按需打开的弹窗后，右上角 × 是明确的取消出口（Esc / 点遮罩也能关）。 -->
@@ -515,6 +538,7 @@
 
 <!-- 区块：账号入口（button#accountBtn，初始 display:none，未登录不显示）—— login.js 在 Firebase 登录状态确认后填入 #accPhoto 头像、#accName 昵称并显示按钮；site-shell.js 把它收进共享顶栏。点击的内联 onclick="toggleAccountMenu(event)" 由 login.js 处理开关 #accountMenu，并通过 aria-expanded、aria-controls 告知辅助技术。 -->
 <!-- 登录后才显示的账号按钮（默认 display:none 隐藏）：由 site-shell.js 收进顶栏，只显示头像、昵称、箭头 -->
+<!-- 【2026-12-27 注】2026-12-26 起新访客默认公开浏览，login.js 的 showBrowseEntry() 会把 #accountBtn 显示成「登录」入口（按钮文字由 showUserBox 写成“登录”，点击时 toggleAccountMenu 发现处于公开浏览状态就直接打开登录方式选择，不弹账号菜单），所以上文“未登录不显示”与下一行“登录后才显示”应理解为“登录后才显示头像、昵称与账号菜单等完整账号信息”。初始 style="display:none" 只是避免脚本未执行时按钮闪现；之后由 login.js 与 site-shell.js 接管显示。 -->
 <button id="accountBtn" type="button" style="display:none;" aria-haspopup="menu" aria-controls="accountMenu" aria-expanded="false" onclick="toggleAccountMenu(event)">
     <img id="accPhoto" alt="账号头像" width="26" height="26" style="border-radius:50%;object-fit:cover;">
     <span id="accLabelWrap" style="display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.2;">
@@ -615,12 +639,14 @@
 
 
 <!-- 区块：首页周边交互脚本组（按现有顺序）—— 07-td-update-button.js?v=2 同步执行，立即绑定 #tdUpdateBtn 并在点击时请求塔防版本 JSON；其后的 08-turnstile-gate.js?v=7 是 defer 的 Cloudflare Turnstile 真人验证（加载后把验证框插进登录门第 2 步，通过前锁住三个登录按钮，site key 缺失、官方脚本 4 秒超时或验证出错则自动解锁，保证不会挡住真人）。 -->
+<!-- 【2026-12-27 注】这里的“锁住”是浏览器界面层的软门闩：08-turnstile-gate.js 给第 2 步的三个 .lg-btn 加 data-mm-locked 样式，并在 document 捕获阶段拦截点击，不使用原生 disabled，也不构成服务端安全校验；通过验证只代表可以点登录按钮，账号权限仍由 Firebase 登录态、Firestore 安全规则与后台/API 独立校验决定。验证过期回调会重新锁定，其余失败按 fail-open 解锁，这是为了不误挡真人。 -->
 <script src="/js/home/07-td-update-button.js?v=2"></script>
 <!-- 登录门「我是真人」验证（Cloudflare Turnstile）：未通过前锁住三个登录按钮；
      自带 fail-open —— site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
 <script src="/js/home/08-turnstile-gate.js?v=7" defer></script>
 
 <!-- 区块：共享外壳脚本（/site-shell.js?v=24，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、已登录的 #accountBtn 收进顶栏，生成导航、移动抽屉、页脚，并动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->
+<!-- 【2026-12-27 注】#accountBtn 不是“只有已登录才有”的节点：未登录时它也会以「登录」入口显示，site-shell.js 同样会把这个已有按钮收进顶栏；登录态由 login.js 往按钮里填头像/昵称并切换点击行为。页脚与导航都由 site-shell.js 现场生成，本页 HTML 里没有静态 footer 或导航容器；公告栏也一样是本页加载后才出现的 .mm-announcement 元素，不是静态 HTML。 -->
 <script src="/site-shell.js?v=24" defer></script>
 
 </body>

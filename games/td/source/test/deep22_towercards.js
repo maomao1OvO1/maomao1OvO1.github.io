@@ -7,6 +7,7 @@
  */
 
 // v7.8 炮塔专属强化专项：32 张专属卡逐张验证「真的作用到对应那一座塔」
+// 【2026-12-27 注】上面「32 张专属卡」是 v7.8 时的历史数字；现行断言为 9 座塔 × 4 张 = 36 张专属卡（另有 40 张通用卡，共 76 张，见文件头与第 ① 段）。
 var fs = require('fs');
 var html = fs.readFileSync(process.argv[2], 'utf8');
 var code = html.match(/<script>[\s\S]*?<\/script>/g).pop().replace(/^<script>/, '').replace(/<\/script>$/, '');

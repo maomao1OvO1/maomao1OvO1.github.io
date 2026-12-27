@@ -3,6 +3,21 @@
 # 留档补充：改旧版单文件 p='game.html'（相对启动时的 cwd）；整读 s 后 rep 逐段 assert 精确计数、只替换内存，
 # 末尾一次写回。此次重排首页按钮、加重力呼吸/Logo 辉光/网格样式、补继续无尽与每日状态以及首页入口绑定；
 # 不自行改游戏数值。版本占位 v__VERSION__ 属于旧版文本，不在本轮任务中改版本号或缓存值。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.18 (3) 主界面 UI 重做——大标题光效（Logo 辉光呼吸）、主按钮、三列图标网格（选关 / 无尽 / 每日挑战 / 图鉴 / 设置 / 玩法）与两列副行（新手教学 / 检查更新），首页入口带上动态状态（继续无尽第 N 波、每日已完成打勾、教学提示），全程纯 CSS 动效零图片。
+# 改了什么（共 6 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① CSS 主界面样式重做：把旧 .home-menu（两列）与 .home-menu .btn、.home-foot 三段替换为：.home-aura（径向渐变呼吸光环 + auraBreath 6.5 秒 scale 1→1.05、opacity .5→1）、.home-menu（repeat(3,1fr) 三列、gap 8px、max-width 400px）、.home-menu .btn（纵向 flex：图标 .ti 22px 在上、文字在下，margin-top 0 !important、圆角 14px、padding 10px 4px !important、字号 12px !important、:active scale(.94)、.hot 金色高亮、.pink 粉色高亮）、.home-menu2（两列副行）、.home-hint（min-height 14px 绿色提示）、.home-foot（不变）；
+#      注释提醒：#bookBtn 的 class 必须是「btn」本身（旧测试 deep11 有断言），所以新样式不能靠额外类名挂，而是写在 .home-menu .btn 上；
+#   ② Logo 辉光：.logo 的 animation 由单个 logoFloat 改为 `logoFloat 4.6s …, logoGlow 5.2s …`，并新增 @keyframes logoGlow（两段 drop-shadow 在 14px/45% 与 28px/80% 之间呼吸）；
+#   ③ 首页结构整块替换 #startOv 内部：新增 <div class="home-aura"></div> 与 <div class="home-hint" id="homeHint"></div>；logo-tag 改为带空格的「元 素 共 鸣 · 塔 防」；主按钮 #startBtn 独占一行；.home-menu 改为六个图标瓦片（每个按钮内是 <span class="ti">图标</span><span>文字</span>）——#levelsBtn（🗺 选关）、#homeEndlessBtn（♾ 无尽，带 hot 类）、#homeDailyBtn（📅 每日挑战，带 pink 类）、#bookBtn（📖 图鉴）、#setBtn1（⚙ 设置）、#helpBtn（❓ 玩法）；
+#      原来在主按钮下方的 #updCheckBtn（🔄 检查更新）与 #tutBtn（🎓 新手教学）移到下方 .home-menu2 两列副行；#homeVer 里的 v__VERSION__ 是旧版占位文本（历史上由发布流程替换，本轮不改）；
+#   ④ renderHome：在原有四格战绩输出之后追加动态状态：try loadEndlessSave() 取 sv；#homeEndlessBtn 文案（有存档时显示「继续 N 波」，否则「无尽」）；#homeDailyBtn 文案（dailyDoneToday() 为真时「每日 ✓」否则「每日挑战」）；#homeHint 文案（有存档提示「上次的无尽进度还在 · 点继续接着打」；否则若 prog.tutorialDone 为空；否则提示先过新手教学「6 波、5 步引导」）；只读不改存档；
+#   ⑤ 在 function startEndless(){ 之前插入 enterEndless()：若 !endlessUnlocked() → showTip('♾ 无尽模式要先通关第 1 关')、try SFX.click()、return false；否则 loadEndlessSave() 为真走 resumeEndless()，否则 startEndless()；return true（与选关页无尽入口同一套判定）；
+#   ⑥ 在 on('wxBox', …) 之后绑定 on('homeEndlessBtn', function(){ enterEndless(); }); 与 on('homeDailyBtn', function(){ startDaily(true); });。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v818c.py（脚本读写相对路径 p='game.html'，不是脚本目录）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_i_home（home-bg/home-wrap/logo 等首页基础）、p_h_tutorial（#tutBtn 布局）、p_v818a（wxBox 行）、p_v80a/p_v81/p_v814（renderHome 的四格输出、loadEndlessSave/resumeEndless、dailyDoneToday/startDaily/updCheckBtn 等更早或并行的补丁文本）。注意 #startOv 旧 HTML 锚点是一大段逐字符匹配，含注释里的「选关列表仍为 15 关 + 无尽 + 每日」等历史文案。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；6 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：网页 DOM id 与事件绑定必须一一对应（#homeEndlessBtn → enterEndless、#homeDailyBtn → startDaily(true)、#homeHint 由 renderHome 写、#homeEndlessBtn/#homeDailyBtn 的 innerHTML 也由 renderHome 重写）；home-menu 的三列布局与 .home-menu .btn 的 !important 覆盖依赖旧 .btn 样式；改样式时保留 #bookBtn 的 class="btn" 约束。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

@@ -2,6 +2,27 @@
 # 《共鸣之塔》v8.16 历史补丁：在已有两两/三元素共鸣上加入中心塔四正交邻格全异的四元素共鸣；
 # 把图鉴共鸣页改为程序枚举 2/3/4 元素组合的可折叠分组，具名组合读 RESO_NAMED，其余显示保底文案。
 # 目标 p 是启动 cwd 下的旧单文件 game.html；以 UTF-8 全读 s，每段 rep 由 assert 核准次数后改内存，全部通过才写回。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.16 补丁——在已有两两/三元素共鸣之上加入「四元素共鸣」（中心塔上下左右四邻格全部存在、元素与中心共 5 个互不相同）；并把图鉴共鸣页从手写 RESO_LIST 改为程序枚举 2/3/4 元素组合（C(7,2)=21、C(7,3)=35、C(7,4)=35，共 91 种）的可折叠分组，具名组合读取 RESO_NAMED，其余显示保底文案。
+# 改了什么（共 5 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 在 `res.tags = res.tags.filter(...)` 之前插入四元素共鸣（保存在 IIFE 内、执行后立即返回）：q = [towerAt(t.c-1, t.r), towerAt(t.c+1, t.r), towerAt(t.c, t.r-1), towerAt(t.c, t.r+1)] 四个正交邻格；
+#      要求 4 个邻居都存在且 elem 都不是 'support'；list = [t.elem, q[0..3].elem]；seen 对象要求这 5 个元素全部互不相同（旧注释写「四座各不相同」，按代码实际是含中心共 5 座元素两两不同）；quad = list.slice().sort().join('+')；
+#      8 个具名四元组合：fire+ice+sniper+thunder 🌌元素洪流（dmgMul +1.10、rateMul +0.35、critAdd +0.20、freeze）、fire+ice+mortar+poison 🌌灾厄领域（splash = max(原值, 1.70)、splashBurn = 12、splashDot = 10、splashSlow = 0.60）、
+#      mortar+phys+sniper+thunder 🌌战争矩阵（pierceFull、dmgMul +0.80、splash = max(原值, 1.50)）、fire+ice+poison+thunder 🌌四相漩涡（dmgMul +0.85、dotMul = 1.8、slowMul = max(原值, 2.0)）、
+#      fire+ice+phys+sniper 🌌绝对猎杀（pierceFull、critAdd +0.30、dmgMul +0.70、freeze）、fire+poison+thunder+sniper 🌌雷火毒狙（dmgMul +0.90、dotMul = 2.0、rateMul +0.25）、
+#      ice+mortar+poison+thunder 🌌霜雷毒爆（splash = max(原值, 1.50)、splashDot = 9、splashSlow = 0.60、dmgMul +0.50）、fire+mortar+phys+sniper 🌌重炮矩阵（splash = max(原值, 1.50)、armorBreak = 1.7、critAdd +0.20）；其余保底：dmgMul += 0.75、rateMul += 0.20、tags.push('🌌四元素共鸣')；
+#   ② 在 bookResoCard 之前插入图鉴枚举实现：RESO_NAMED = {}（key = 元素字母序拼接，value = [名称, 效果]）、resoElemKey(list) = list.slice().sort().join('+')、resoAllCombos(n)（在攻击塔数组 ['fire','ice','thunder','poison','phys','sniper','mortar'] 上用递归 walk(start, cur) 取所有长度为 n 的递增下标组合，不含辅助塔）、
+#      resoIconOf(e)（ELEMS[e].icon，缺则返回原名）、resoNameOf(list)（RESO_NAMED 命中返回其值，否则按长度 2/3/4 返回 ['普通共鸣'/'⭐三元素共鸣'/'🌌四元素共鸣', '伤害 +25%'/'伤害 +45%'/'伤害 +75%、攻速 +20%']）、buildResoNamed()（重置 RESO_NAMED 后逐条 add(list, name, fx)：21 条两两 + 12 条三元素 + 8 条四元素具名；末尾 `RESO_NAMED['fire+ice'] = RESO_NAMED['fire+ice'];` 是自赋值占位，无实际作用）；
+#   ③ 图鉴共鸣页树状分组（替换 bookRender 中 reso 分支的开头）：若 !RESO_NAMED['fire+ice'] 先 buildResoNamed()；`if (typeof resoOpenGroups === 'undefined') var resoOpenGroups = null;`；groups 四组：special（RESO_LIST 中名称是「共振」或「增幅场」的行）、two / three / four（resoAllCombos(2/3/4)）；
+#      默认 resoOpenGroups = { special:false, two:true, three:false, four:false }（只展开两两，避免 100+ 条堆一屏）；allOpen 为四组全开；渲染 #resoAllBtn（全开时显示「📕 全部收起」，否则「📖 全部展开（把 100+ 种组合一次看完）」）；
+#      每组渲染一个 data-reso-group="key" 的按钮（带 ▶/▼ 前缀、标题与数量）；展开时 special 逐条 bookResoCard(g.items[i], i)，其余把每个组合 c 映射成 ic = c.map(resoIconOf).join(' + ')、nm = resoNameOf(c)，再 bookResoCard([ic, nm[0], nm[1]], i)；
+#   ④ 在 `bookRenderTabs(); }` 之前插入 #bookList 的点击事件委托：list2._resoBound 防重复绑定；点击最近 button：b.id === 'resoAllBtn' 时把所有组翻成当前全开的反值并 bookRender()；b.dataset.resoGroup 时翻转对应组并 bookRender()；命中按钮后都会 ev.stopPropagation()；
+#   ⑤ 图鉴副标题：bookTab === 'reso' 时文案由 `'共 ' + RESO_LIST.length + ' 种共鸣组合 · 相邻摆放即触发'` 改为 `'共 ' + (7 * 6 / 2 + 35 + 35) + ' 种组合（2/3/4 元素）· 点分组标题展开'`（21 + 35 + 35 = 91 种）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v816.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v815（resonanceOf 的 res.tags 去重行仍在原处、RESO_LIST 已扩充）、p_r_codex（RESO_LIST / bookResoCard / bookRender / bookRenderTabs）、p_b_book、p_a3 等。p_v816 的 ① 与 ② 使用同一个锚点 `res.tags = res.tags.filter(...)`，必须按顺序在 p_v815 之后运行。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；5 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 阅读提示（仅按代码可见行为）：③ 中 `var resoOpenGroups` 声明在 bookRender 函数体内，每次调用 bookRender 都是新的局部变量（初始为 undefined，随即被置 null 并赋默认 {two:true,...}），所以 ④ 点击回调翻转的也是该次调用的局部变量、重绘后又恢复默认——分组展开状态可能无法保留；RESO_NAMED / RESO_LIST 是展示副本，与 resonanceOf 的结算表必须两边同步。
+# 改版注意：枚举只含 7 座攻击塔，辅助塔走「增幅场」特殊组；新增共鸣分支时既要改 resonanceOf（结算）也要改 buildResoNamed（展示）；RESO_NAMED 的 key 必须与结算里 sort().join('+') 的元素名顺序完全一致。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

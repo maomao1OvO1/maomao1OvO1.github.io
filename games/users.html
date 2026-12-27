@@ -29,6 +29,10 @@
      修改注意：保留 Bearer 头、401/403 分支的提示与后端二次校验；不要放宽权限或用前端邮箱匹配替换后端校验；
      不要在源码、注释、控制台打印任何真实 token/邮箱/用户数据；所有用户字段用 textContent 写入防 XSS；
      改共享脚本/样式时走项目缓存策略，不随意改 ?v= 数字；脚本注释里不写 script 结束标签文字。 -->
+<!-- 【2026-12-27 注】上面两份旧说明里的“站长邮箱混淆存储 / 把用户邮箱转小写与 OWNER_EMAIL 全等比较才显示面板”已废弃：
+     当前统一用 site-config.js 的 MMOwner.isOwner(user) 判断（真实 Firebase User + UID 匹配 + emailVerified === true）；本页不保存、不比较、不输出真实邮箱。
+     前端显隐不是安全边界：/api/users 每次由站长后台 API 独立校验请求头里的 Bearer ID Token 与站长身份（401 令牌无效、403 非站长），
+     用户数据由后台读取，本页只发只读 GET、无增删改、不直连 Firestore。注释不复述真实地址、令牌或用户数据；旧说明列出的 atob 目前代码并未使用。 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 
@@ -88,6 +92,7 @@ td.mail { text-align:left; word-break:break-all; }
 /* 区块：暗色模式覆写 —— 由 body 的主题脚本读 localStorage.theme，为 "dark" 时给 body 加 .dark-mode；
    背景 #121212、文字浅色，卡片保留毛玻璃但压暗到 rgba(30,30,42,.72)，表头/边框/返回链接换为暗紫配色。
    亮色改动或新增元素时需同步这里，保持暗色下的可读对比；响应式由公共 responsive.css 与本页 .scroll 协作。 */
+/* 【2026-12-27 注】触发条件现已改为“只有明确保存 light 才不加 dark-mode”，未设置/其他值默认深色（见 body 开头主题首帧同步脚本与下方主题脚本）。 */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box, .dark-mode .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
 .dark-mode th { background:#2a2438; color:#bb9cff; }
@@ -122,6 +127,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 // ===== 读取深色模式 =====
 // 页面级小脚本：localStorage 是浏览器本地键值存储，只读 theme 键；用 classList.add 让 body.dark-mode 生效。
 // 即使不存在或不可读也按亮色继续（读取异常未被此脚本捕获，一般浏览器环境可用）；不涉及用户数据或 token。
+// 【2026-12-27 注】上面关于默认值和异常的说法需要纠正：条件是 !== "light"，即从未设置、其他值都按默认深色处理（不是亮色）；
+// localStorage 读取抛错时本脚本会中断，但 body 开头带 data-mm-theme-sync 的首帧同步脚本已按 html[data-theme] 先加好 dark-mode，所以通常仍显示深色。
+// 本页没有跨标签页监听；其它页面（如 contact-manager.html）才有 storage 监听。
 if(localStorage.getItem("theme") !== "light"){
     document.body.classList.add("dark-mode");
 }
@@ -181,6 +189,8 @@ if(localStorage.getItem("theme") !== "light"){
    保留 API 返回结构 users（数组）与字段名 email/displayName/guestName/providers/createdAt/lastSignInAt/ip；
    改共享资源版本号按项目流程走；注释中不写脚本结束标签文字，不打印真实凭据/用户数据。
    ========================================================================== */
+// 【2026-12-27 注】脚本头里“定义混淆站长邮箱 / 登录回调按邮箱匹配”已过时：本页现在不保存邮箱、不读混淆值，
+// 统一由 MMOwner.isOwner(user) 判定（真实 User + UID 匹配 + 邮箱已验证）；脚本实际也未使用其依赖清单里列出的 atob。
 // ===== 配置 =====
 const API_BASE = "https://maomao-admin-api.onrender.com";   // 站长后台 API（maomao-admin-api）
 // API_BASE 是 Render 上部署的站长后台地址；本页只调用同源的 /api/users 路径（GET，带 Bearer 令牌）。
@@ -201,6 +211,8 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
  * 不匹配时显示门禁、隐藏面板，并写 #gateWhy 为“已登录但不是站长”或“请先登录”提示。token 获取失败没有 catch 提示。
  * 副作用仅界面显隐与后续 API 读取。前端邮箱比较只是入口体验，数据授权由后台验证 Bearer token 决定。
  */
+// 【2026-12-27 注】上面 JSDoc 的“用 user.email 小写后与 OWNER_EMAIL 全等比较”是旧实现：当前回调只看 MMOwner.isOwner(user)（真实 User + UID 匹配 + 邮箱已验证），
+// 不再读取或比较邮箱，也不会把邮箱用于权限判断；token 获取失败仍无本地 catch，后续接口错误由后台返回 401/403 体现。
 firebase.auth().onAuthStateChanged(function(user){
     if (window.MMOwner && window.MMOwner.isOwner(user)) {
         // 真实站长：恢复管理页标题与面板，再把“取 token → 加载用户”串成异步链，保证请求时已拿到令牌。

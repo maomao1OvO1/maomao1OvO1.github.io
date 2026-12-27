@@ -3,6 +3,25 @@
 #      ② 新增「版本信息」面板：点版本号展开，再点一下关上（方便别人反馈 bug 时提供版本/环境）
 # 留档补充：p 是启动 cwd 下的旧单文件 game.html，不是当前 src/；UTF-8 读 s，rep 先 assert 每处整段恰好 cnt 次，
 # 再在内存改文本，全部通过后文件尾才写回。历史脚本还从 navigator.userAgent 取设备信息，内容只读展示/复制，不写业务存档。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.23 两项——① 修主界面横屏被裁切（版本号与底部按钮显示不全）：新增 max-height:640px 的压缩档；② 新增「版本信息」面板：点主界面右上角版本号打开、再点或按关闭按钮收起，列出游戏/构建/环境和本机进度，并能一键复制以便反馈 bug。
+# 改了什么（共 8 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 在 .home-foot 规则后追加 @media (max-height:640px){ … }：压缩 #startOv .home-wrap 的 gap/padding、.home-top/.logo/.logo-tag/.home-stats/.home-hint/.btn-hero/.home-menu/.home-menu .btn/.home-menu .btn .ti/.home-menu2/.home-menu2 .btn 的字号与间距（多为 !important 以压过旧 .btn 规则），并隐藏 .home-foot；只压缩不隐藏菜单入口；
+#   ② 首页 .home-top 中 `<span id="homeVer">v__VERSION__</span>` 换成 `<button id="homeVer" title="点这里看版本与运行环境（反馈问题时用得上）">v__VERSION__ ▾</button>`；
+#   ③ .home-top 样式增加 align-items:center，并新增 #homeVer 按钮样式（padding:2px 8px; border-radius:9px; cursor:pointer; 10px 字号、蓝色描边与底色，:active scale(.96)、:hover 加深）；
+#   ④ 在 <div class="ov hidden" id="helpOv"> 之前插入版本信息弹层 #verOv：h1「版本信息」、#verSub、#verBody（可滚动 max-height:56vh）、#verCopyBtn「📋 复制全部信息」、#verCloseBtn「关 闭」；
+#   ⑤ 在 function updateHud(){ 之前插入版本信息 JS：verInfoRows()（见下）、verInfoText()、showVerInfo()、hideVerInfo()、toggleVerInfo()；
+#   ⑥ 在 var BUILD_CODE = 69; 之后新增 `var GAME_VER = '8.23';`（注释写与 version.json 同步，是当时的版本号常量）；
+#   ⑦ 在 on('wxBox', …) 之后绑定：on('homeVer') → toggleVerInfo()；on('verCloseBtn') → hideVerInfo()；on('verCopyBtn') → t = verInfoText(); try okc = saveToClipboard(t)；成功 showTip('📋 已复制版本信息，直接粘贴给对方就行')，失败则创建一个 textarea 填入文本并插入 #verBody 最前面、showTip 提示长按手动复制；
+#   ⑧ hideAll 的弹层 id 数组末尾追加 'verOv'。
+# verInfoRows() 细节（写进旧页面的 JS）：从 navigator.userAgent 用三个正则提取信息——/Android\s+([0-9.]+)/ 取 Android 版本、/Chrome\/([0-9.]+)/ 取 Chrome/WebView 版本、/;\s*([^;)]+)\s+Build\// 取机型，未命中回落「未知」；
+#   屏幕取运行时 W × H 与 devicePixelRatio；localStorage 读 td_best 与 td_endless_best；累加 prog.stars；try achCount() 取成就数；统计 ELEMS 条目数、BUFF_POOL.length；
+#   行表：游戏版本 'v' + GAME_VER + '（构建号 ' + BUILD_CODE + '）'、构建日期（写死 '2026-09-13'）、本包内容（塔数 · 关卡数 · 强化卡数 · 成就数）、许可 'MIT · 完全开源，可自由修改分发（已移除加固）'、空行、系统版本、机型、WebView、屏幕与 DPR、空行、最高波次、无尽最高、已解锁、星数、成就、空行、源码与文档（GitHub 仓库地址的 games/td/ 路径）。
+#   verInfoText() 拼成「《共鸣之塔》版本信息」+ 每行「名称：值」（空行转空串），以换行连接；showVerInfo() 把行渲染到 #verBody 并显示 #verOv；hideVerInfo() 加 hidden；toggleVerInfo() 根据 #verOv 是否已隐藏在两之间切换。只读展示，不写任何存档或业务状态。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v823.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v818c（.home-foot 与 .home-top、首页 #homeVer 所在结构）、p_v818a（wxBox 行）、p_a5 + 后续补丁（hideAll 列表含 'bookOv','helpOv','introOv','updOv'）、以及更早的 BUILD_CODE、GAME_VER 相关变量、achCount()、ACHIEVEMENTS、saveToClipboard、showTip 等全局。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；8 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：构建日期 '2026-09-13'、GAME_VER '8.23'、BUILD_CODE 和首页的 v__VERSION__ 都是当时版本快照，发版时应由流程统一更新（本轮不改）；UA 解析只用于展示，某些浏览器 UA 不含 Android/Build 字样时显示「未知」属正常；#verOv 已加入 hideAll 统一收纳，新增弹层时注意把 id 补进该数组。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

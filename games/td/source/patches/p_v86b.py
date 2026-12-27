@@ -10,6 +10,25 @@
 #    破军对甲+0.30、狙击暴击倍率3.2、火/榴弹半径×1.3、榴弹溅射伤害×1.25，瘟疫中毒死亡向1.5格其它存活敌人传播毒。
 # p 是启动 cwd 下旧 game.html；UTF-8 整读 s，rep 每条 assert 整段恰好 cnt 次命中才改内存（BUFFS/开局重置为 cnt=2），
 # 全成功才写回。旧锚点依赖 p_v85/v86 等前置补丁，多个同类重载点必须用计数防重改或漏改；本任务不运行。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.6 阶段 A-2~A-5 与 B——接续 p_v86 的 SKILL_UNLOCK 解锁表：技能未解锁时点按钮只给提示；技能栏加锁图标与「?」说明按钮、新增 skHowTo / showSkillHelp 说明面板；关卡开幕提示列出本关技能；并新增「元素套装卡」系统（集齐 3 张同元素专属强化卡激活套装，效果接入链弹/光环/暴击/破甲/狙击暴击倍率/溅射/毒传播），所有抽卡统一走 grantCard 计数。
+# 改了什么（共 19 次 rep() 调用，其中 3 次 cnt=2；每次 assert 旧片段恰好命中 cnt 次）：
+#   A-2：onSkillBtn 在 `if (!sk || sk.t > 0) return;` 后加 `if (!skillUnlocked(key)){ showTip(sk.icon + ' ' + sk.name + ' 还没解锁 —— 第 ' + skillUnlockLv(key) + ' 关开始可用'); return; }`；
+#   A-3：技能栏重建分支（`if (skillBtns.length !== SKILLS.length){ … for (var i = 0; i < SKILLS.length; i++){`）在技能按钮前先追加「?」说明按钮（id 'sk_help'、蓝边、title「主动技能说明：怎么用 / 什么时候解锁」、点击 stopPropagation + showSkillHelp()）；
+#      渲染循环（`for (var k = 0; k < SKILLS.length; k++){ var el = skillBtns[k]; …`）改为按 un = skillUnlocked(sk2.key)：未解锁显示 '🔒' 且 opacity .45，已解锁显示 icon + 冷却秒数，outline 选中态不变，title 在已解锁时为「名称：desc　【用法】skHowTo(key)」，未解锁时为「名称：第 N 关解锁」；
+#   A-4：在「选择模式下点战场：找最近的敌人 / 对应的塔」注释前插入 skHowTo(key)（freeze → '点按钮直接释放（不需要选目标）'；mark → '点按钮 → 再点战场上的一个敌人'；overload → '点按钮 → 再点一座已建好的塔'；其它 → '点按钮直接释放（不需要选目标）'）与 showSkillHelp()（running=false; paused=true；在 #buffList 渲染标题「⚡ 主动技能说明」与副标题（endless 显示无尽 4 个技能全部可用，否则提示带 🔒 的技能要打到对应关卡才解锁）；遍历 SKILLS 为每个技能建卡片（icon + 名称、冷却 N 秒、desc、🖐 用法：skHowTo、✅ 已解锁 / 🔒 第 N 关解锁），未解锁卡片半透明；末尾「✅ 知道了」按钮点击隐藏 #buffOv 并 running=true; paused=false; last=0；最后显示 #buffOv）；
+#   A-5：showLevelIntro 中「🗺 地图：<b>L.name</b>」注释与那行 h += 之前插入「⚡ 本关主动技能」：遍历 SKILLS，skillUnlockedAt(sk.key, idx) 为真的按 skillUnlockLv(sk.key) === idx + 1 分入 skNew（本关新解锁）或 skHave（已有）；skNew 渲染金色卡片（🆕 icon name（冷却 N 秒） skHowTo + desc），skHave 渲染「已有：…（点技能栏「?」看用法）」行；两者皆空显示「本关暂无可用技能」；
+#   B 套装：在 `/* 技能解锁进度：第几关开始有这个技能 */` 之前插入 ELEM_SETS 八套（fire 🔥 烈焰套装：火焰塔溅射半径 +30%；ice ❄️ 永冻套装：被减速的敌人承受的暴击率 +20%；thunder ⚡ 雷暴套装：链弹不再衰减；poison ☠️ 瘟疫套装：中毒死亡的敌人把毒传播给 1.5 格内其他敌人；phys 🔨 破军套装：物理塔对有护甲目标再 +30%；support 📡 共鸣套装：辅助塔光环效果 +50%；sniper 🎯 狙击套装：暴击伤害 2.5 → 3.2 倍；mortar 💥 轰炸套装：榴弹塔溅射半径 +30%、溅射伤害 +25%）、
+#      SET_NEED = 3、SET_COUNT = {}；setOn(k)（读 BUFFS.sets[k]）、checkElemSets()（某元素计数达到 SET_NEED 且尚未激活时写 BUFFS.sets[k] = 1，并飘字、burst 26 粒、SFX.upgrade()、showBanner、showTip）、grantCard(card)（if (!card) return; card.apply(); 若 card.elKey 则 SET_COUNT[elKey]++ 并 checkElemSets()）；
+#   BUFFS：初始定义与两处重置（cnt=2）的 `tw:{} };` 改为 `tw:{}, sets:{} };`；两处开局（cnt=2）在 wxReset(); 行后加 `SET_COUNT = {};`；
+#   抽卡三处改走 grantCard：商店 SHOP_POOL 的战术档案（apply 里 `var c = BUFF_POOL[...]; c.apply();` → `grantCard(BUFF_POOL[...]);`）、苦行契约的 for 循环（两处 `var c = …; c.apply();` → `grantCard(BUFF_POOL[...]);`）、强化卡点击（`b.apply();` → `grantCard(b);`，保留后面的教学标记）；
+#   套装效果接入七处：① elemAt 雷暴分支改为 `if (elem === 'thunder'){ …; if (setOn('thunder')) o.chainK = 1; }`；② statAt 里 `au = auraBonus(t)` 后加 `if (setOn('support')){ au = { dmg: au.dmg * 1.5, rate: au.rate * 1.5 }; }`；③ hitEnemy crit 行前加 `var setCrit = (setOn('ice') && e.slowT > 0) ? 0.20 : 0;` 并把 `+ setCrit` 加进暴击概率；
+#      ④ antiK 行后加 `+ ((t.elem === 'phys' && setOn('phys')) ? 0.30 : 0)`；⑤ `var dmg = … (crit ? 2.5 : 1) …` 改为先算 `var critMul = (crit && setOn('sniper')) ? 3.2 : 2.5;` 再 `(crit ? critMul : 1)`；⑥ spR/spK 行前算 setSpR/setSpK（fire 塔有 fire 套 → 1.3；mortar 塔有 mortar 套 → setSpR 1.3、setSpK 1.25），两行末尾分别乘 setSpR、setSpK；
+#      ⑦ killEnemy 开头（`/* v5.5：精英队长掉落双倍金币 */` 之前）插入瘟疫传播：若 setOn('poison') && e.dotT > 0 && e.dotD > 0，则遍历存活的其他敌人，距离在 1.5 格内（inCells(qe, e, 1.5)）的施加 applyDotTo(qe, e.dotD, Math.max(1.5, e.dotT))，并 addRing(e.x, e.y, '#4fe060', CELL * 1.5, 0.5)。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v86b.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v86（skillUnlocked / skillUnlockLv / skillUnlockedAt）、p_v85 及中间未留档的 skillBtns 版 renderSkillBar（本文件旧文本用 `skillBtns` 数组而非 `bar.children`）、p_v84（showLevelIntro 的「地图特征」行）、p_v83（wxReset 行、elemAt 雷暴行、crit 行、antiK 行、spR/spK 行）、p_v80a + p_v81（苦行契约与商店 apply 行）、p_v82a（crit、spR 行）、p_o_cards / p_p_quality（BUFFS 的 tw:{} 字段）等。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；19 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：套装只统计带 elKey 的同元素专属强化卡（通用卡不计），3 张激活并由 BUFFS.sets 记录；BUFFS.sets 必须在初始定义与两处重置里都声明（cnt=2），SET_COUNT 也必须在两处开局清空，否则套装跨局残留或激活状态丢失；新增抽卡入口（包括免费送卡的契约/商店）必须走 grantCard() 才会计数；新增套装效果时在对应乘区用 setOn('元素') 读取，且不要重复 apply 卡牌效果。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

@@ -2,6 +2,22 @@
 # 《共鸣之塔》v8.2b 历史补丁：加入无尽转生天赋（到 50 波后每 10 波折 1 星核，按 TALENT_DEF 花费星核升级永久天赋）、
 # 结束界面显示并记录获得星核，教学/普通关开局应用已拥有天赋，启动读 td_talents；并补结束页天赋按钮和监听。
 # p 为启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 用 assert 要求 old 恰好 cnt 次，改内存全部成功后才写回。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.2b 补丁——加入无尽「转生 / 传承天赋」系统：无尽撑到 50 波起结束时可获得星核（每 10 波 = 1 星核），星核在「传承天赋」面板里升级 4 项永久天赋（下一局开局生效）；结束界面显示本次获得的星核与「传承天赋」入口按钮；教学关与普通关卡开局都会应用已拥有的天赋；启动时读取天赋存档。
+# 改了什么（共 7 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 在 rollAffix 定义后插入转生天赋实现：TALENT_DEF 四项（gold「💰 启动资金」每级开局金币 +50、max 5、cost 1；hp「🛡 加固基座」每级基地血上限 +2、max 3、cost 2；dmg「🔥 战意传承」每级全塔伤害 +5%、max 5、cost 3；coin「🪙 猎金本能」每级击杀金币 +10%、max 5、cost 2）；
+#      talents = { gold:0, hp:0, dmg:0, coin:0 }；loadTalents()（读 localStorage 键 td_talents 的 JSON，各字段 | 0 取整，异常则全归 0）；saveTalents()（写回 td_talents）；starcore()（读 localStorage 键 td_starcore，异常 0）；
+#      addStarcore(n)（v = Math.max(0, starcore() + n)，写回并返回新值）；applyTalents()（gold：goldAdd(50 * talents.gold)；hp：MAXHP += 2 * talents.hp; hp = MAXHP；dmg：BUFFS.dmg += 0.05 * talents.dmg；coin：BUFFS.gold += 0.10 * talents.coin）；
+#      renderTalents()（在 #buffList 渲染标题「🌟 传承天赋 · 星核 N」与说明「无尽撑到 50 波起可转生：每 10 波 = 1 星核（永久生效，每局开局自动应用）」；对 TALENT_DEF 每项建按钮：满级/星核不足置灰，显示「已满级 LvN」或「LvX/max　升级 N 星核」与 desc；点击时已满级提示、星核不足提示，否则 addStarcore(-cost)、talents[id] = lv + 1、saveTalents()、SFX.upgrade()、重绘并 showTip「名称 → LvN（下一局生效）」；末尾「✅ 关闭」按钮给 #buffOv 加 hidden）；openTalents()（renderTalents() 后显示 #buffOv）；
+#   ② gameOver 里 #ovEndless 之前新增：var gained = 0; if (endless && wave >= 50){ gained = Math.floor(wave / 10); addStarcore(gained); }；#ovEndless 文本在评分后追加 `(gained > 0 ? '　🌟 转生 +' + gained + ' 星核（累计 ' + starcore() + '）' : '')`；并取 #talentBtn，存在时 display='inline-block'、textContent='🌟 传承天赋（星核 N）'；
+#   ③ 结束页 HTML 在 #ovEndless div 后新增隐藏按钮 `<button class="btn" id="talentBtn" style="display:none;margin-top:6px;font-size:13px;">🌟 传承天赋（星核 0）</button>`；
+#   ④ 在 on('againBtn', …) 之后绑定 on('talentBtn', function(){ openTalents(); });
+#   ⑤ 教学关开局：在 `MAXHP = 20; hp = MAXHP; goldSet(TUTORIAL.gold); wave = 1; kills = 0; built = 0;` 后追加 applyTalents();；⑥ 普通关卡开局：在 `MAXHP = 20; hp = MAXHP; goldSet(LEVELS[i].gold); wave = 1; kills = 0; built = 0;` 后追加 applyTalents();；
+#   ⑦ 启动时在 prog 读档那一行（try { var pj = JSON.parse(localStorage.getItem('td_prog') || '{}'); … } catch (e) {}）之后调用 loadTalents();。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v82b.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v82a（rollAffix 行）、p_v80a + p_v81（#ovEndless 的评分行）、p_h_tutorial（TUTORIAL 开局行，且中间版本已把 gold= 改为 goldSet()）、p_a4（MAXHP 复位行）、p_v81（结束页按钮与 againBtn 绑定）等前序补丁；以及更早的 goldAdd、SFX.upgrade、showTip 等全局。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；7 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。游戏运行时只读写玩家浏览器 localStorage 的 td_talents 与 td_starcore 两个键。
+# 改版注意：天赋只在开局初始化之后调用一次 applyTalents()，所以面板提示「下一局生效」；星核结算只在 endless 且 wave >= 50 时发生，每次结束都会加 floor(wave / 10)（没有单独的转生次数记录）；星核不足/已满级都会在面板里拦下，不会扣成负数（addStarcore 也有 Math.max(0, …) 兜底）。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

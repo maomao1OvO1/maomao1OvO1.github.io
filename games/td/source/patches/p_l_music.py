@@ -3,6 +3,26 @@
 # v6.4 背景音乐（纯合成）+ 倍速下音效节流
 # 目标来自第一个命令行参数，否则是旧手机端默认单文件 game.html；本脚本只留档给旧版本使用。
 # 读取后逐段精确替换内存 s，每段必须恰好命中一次，全部成功才覆盖写回；不加载任何外部音频资料。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v6.4 音效与配乐升级——新增纯 Web Audio 合成的背景音乐引擎（独立「音乐」开关）与暂停/开面板静音行为；并给倍速战斗加每帧音效预算，防止高倍速下几十个音效同帧叠响爆音。
+# 改了什么（共 13 次 sub()，每次旧片段必须恰好命中 1 次）：
+#   ① tone(o)：静音守卫由 if (!SFX_ON) return; 改为 if (!SFX_ON && !o.music) return;，让带 o.music 标志的合成音绕过「音效」开关，由音乐开关单独控制；
+#   ② 在 SFX_ON 旁新增 MUSIC_ON = true、sfxBudget = 10（每帧允许播放的音效数）；
+#   ③ 在 var SFX = { 之前插入 MUSIC = { t: 0, beat: 0, bpm: 92 }、M_CHORDS 四小节和弦表（Am [220,261.63,329.63] / F [174.61,220,261.63] / C [196,246.94,329.63] / G [196,246.94,293.66]）、
+#      M_BASS [110,87.31,98,98] 与 musicTick(rawDt)：无 AC 或 !MUSIC_ON 或 !running || paused || menuPause 时直接 return（暂停/开面板不推进节拍）；
+#      bpm = 92 + min(22, wave * 1.2)，hp <= 6 时再 +10；每拍秒数 spb = 60 / bpm；MUSIC.t += rawDt（真实帧时长，倍速不加速配乐）；while (MUSIC.t >= spb && guard++ < 8) 每帧最多补 8 拍防卡顿后爆音；
+#      beat 取 b % 4 为拍内位置、floor(b / 4) % 4 为小节序号；小节头（inBar === 0）叠三音和弦（triangle，1.4 秒，各延迟 0.025*i）、低音 sine 与 62→42Hz 底鼓；第 3 拍（inBar === 2）五度低音 + 6200Hz 轻镲；其余拍 7000Hz 轻镲；
+#      wave % 10 === 0 且小节头加 44→30Hz 低频；hp <= 6 且奇数拍加 1500Hz；comboCount >= 10 且 inBar === 3 加 (300 + comboCount * 5)Hz；每个音带 music: true，最后 MUSIC.beat = (b + 1) % 16（4 小节 × 4 拍循环）；
+#   ④ 用一行 musicTick(raw); 替换旧 frame 里的「环境低音脉冲」整块（旧版按 dt 计 bgmT、0.62 秒鼓点、残血 ×0.82、BOSS 波低鼓、combo 节奏点）；因为传的是 raw 而非 dt，倍速战斗时配乐速度不变；
+#   ⑤ frame 中 frameDt = dt; 之后追加 sfxBudget = speedMul >= 20 ? 2 : (speedMul >= 5 ? 4 : 10);（每帧重置预算，倍速越高允许的音效越少：100x 只给 2 次、5x/10x 给 4 次、其余 10 次）；
+#   ⑥ towerShot(elem, x) 与 enemyDie(type, combo, x) 开头各加 if (sfxBudget <= 0) return; sfxBudget--;（不改音色/概率/连杀公式，只限制每帧次数，超出即静默）；
+#   ⑦ 设置面板：在 #setFxBtn 之前插入 #setMusBtn「🎵 音乐：开」；loadSettings 读取 td_settings 的 mus 字段写入 MUSIC_ON；saveSettings 写回 { sfx, fx, mus }；
+#      在 toggleFx 前新增 toggleMus()（翻转、saveSettings、syncSetBtns、setMsg、SFX.click）；syncSetBtns 同步 setMusBtn 文案（开 / 🔕 关）；在 on('setSfxBtn', toggleSfx) 之后绑定 on('setMusBtn', toggleMus)。
+# 怎么使用（历史留档）：python3 p_l_music.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；目标需已包含 p_a1（frameDt = dt 行）、p_a5（SFX_ON、tone 静音守卫、设置面板 loadSettings/saveSettings/syncSetBtns/toggleFx/on('setSfxBtn')）、
+#   p_a10（speedMul）、p_g_audio（towerShot/enemyDie 与旧配乐块）等前序补丁文本；不加载外部音频文件，全部由旧版 tone() 合成。
+# 风险与副作用：sub 命中≠1 则打印并 exit(1)，此前只改内存未写回；13 处全通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）；游戏内开关状态只写到玩家浏览器 localStorage 的 td_settings。
+# 改版注意：MUSIC_ON 与 SFX_ON 独立——音乐合成音必须带 music:true；musicTick 必须用真实帧时长 raw，暂停时直接 return、恢复后不会补拍；改 BPM/和弦/拍数时注意 beat 循环长度 16 与 inBar 分支；预算只在 frame 中重置，别在别处清零或漏掉消耗点。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

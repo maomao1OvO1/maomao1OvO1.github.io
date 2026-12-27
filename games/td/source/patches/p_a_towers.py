@@ -22,6 +22,27 @@ p_a_towers.py —— 《共鸣之塔》补丁：炮塔定位重构（六塔重�
 # 留档补充：目标取第一个参数，否则是相对路径 DEFAULT_TARGET = 'game.html'，由启动时的工作目录解析，
 # 与下面 B 路工具按脚本目录找 ../game.html 的规则不同。MARK 写进旧 HTML；本脚本自身只是 Python 文本工具。
 # 流程为：全 REPS 检查唯一命中 → 先备份旧目标 → 内存顺序替换 → self_check 检查新文本 → UTF-8 写回。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：《共鸣之塔》炮塔定位重构（旧单文件版本）——六座旧塔分工重定位、新增狙击（sniper）与榴弹（mortar）两塔、共鸣补 5 组、图鉴同步。
+# 改了什么（REPS 共 13 条替换规则，由 rep() 先收集，main() 统一校验后才应用）：
+#   ① ELEMS 八塔数值表：改写火焰/冰霜/雷电/剧毒/物理/辅助的数值与定位字段，新增 sniper（120 金、95 伤害、射程 4.5、highValue 优先锁高价值目标）与
+#      mortar（115 金、12 伤害、splashR 2.2 格、splashK 45% 范围伤）；每塔统一增加 role / soloStar / groupStar 展示字段；物理塔原来的 pierce 穿甲改为 antiArmor 0.35（对有甲目标 +35%）；
+#   ② resonanceOf：在 phys+poison 之后、旧 support 分支之前插入 5 组新组合——fire+mortar 燃烧弹（splashBurn=8）、mortar+poison 毒气弹、ice+mortar 冰爆（splashSlow=0.5）、
+#      sniper+thunder 电磁狙击（dmgMul+0.60、pierceFull）、phys+sniper 破甲弹（pierceFull + armorBreak 1.4）；组合 key 按字母序拼接，else-if 顺序决定命中，不能重排；
+#   ③ 在 hitEnemy 前新增 inCells（平方距离比较，省 hypot）、applyDotTo / applySlowTo（只加强不削弱的状态合并）、addRing（命中圈特效池，rings.length > 60 直接丢弃）；
+#   ④ hitEnemy 改写：去掉 def.pierce 穿甲，新增 antiMul、dotR 范围毒（1.2 格）、slowR 范围减速（1.0 格）、统一溅射入口（def.splashR / def.splashK 与热震 res.splash 取较大值叠加，溅射半径再乘 BUFFS.splash）；
+#   ⑤ updateTowers：带 highValue 的塔（狙击）把治疗兵 / 精英队长 / BOSS 单独排一档优先；链弹由 3 跳 ×0.6 改为 5 跳每跳 ×chainK(0.85)，跳跃半径 1.6→1.9 格；
+#   ⑥ drawTowerBody：狙击三角底座 + 瞄准十字，榴弹八角底座 + 圆鼓弹仓；炮管与闪光位置按塔型分支；
+#   ⑦ 特效池 rings：声明、开新关卡清空、按 dt 递减、绘制四步；⑧ 图鉴 BOOK_RESO 补 5 条（key 与 resonanceOf 完全一致）。
+# self_check(s) 说明：只检查传入的候选 HTML 文本、不写文件，返回错误文案列表（空列表即通过）；粗查八塔必填字段（cost/role/soloStar/groupStar/fx）、
+#   确认全文不再出现 'def.pierce' 或 'pierce:'、MARKER（TOWERS_V6_PATCH）出现次数 ≥4、以及 9 个关键探针字符串（chain:5、antiArmor:0.35、splashR:1.0、dotR:1.2、slowR:1.0、splashR:2.2、highValue:true、rings = []、addRing）。
+# 怎么使用（历史留档）：python3 patches/p_a_towers.py [旧版 html 副本]；不传参数默认 target 为相对启动工作目录的 game.html（DEFAULT_TARGET），不是 ../game.html，也不是当前 src/。
+#   当前仓库源码在 src/ 多文件，单文件 game.html 是 src/build.js 的生成物；不要对当前 checkout 运行本脚本。
+# 依赖：Python 3 标准库 io / os / shutil / sys；纯文本替换，不执行替换文本里的 JS。
+# 风险与副作用：目标不存在返回 1；s 中已含 MARKER 时打印跳过并返回 0（幂等保护）；① 先对 REPS 全部检查唯一命中，任一异常列出所有失败并返回 1、不写任何内容；
+#   ② shutil.copy 生成备份 <目标>.pre_towers.bak；③ 在内存按序 replace；④ self_check 若失败会返回 1 且不覆盖目标（但②的备份已生成，原目标内容没变）；通过才覆盖写回目标。
+#   备份只保留同名一份。13 条规则互相配套：ELEMS 的 role/antiArmor/highValue/chainK/splashR 等字段必须在 hitEnemy / updateTowers 里被读取，漏改会导致机制不生效或自检失败。
+# 改版注意：约束是 ES5 风格、范围状态走 dt 通道（dotT/slowT 由 updateEnemies 按 dt 结算，兼容倍速子步）、每发子弹只 addRing 一个对象；这些数字都是旧版平衡值，调参或移植请编辑 src/ 源文件并重跑塔防测试。
 import io
 import os
 import shutil
@@ -480,6 +501,7 @@ rep('图鉴 BOOK_RESO：补 5 组新共鸣', OLD_BOOK, NEW_BOOK)
 # ============================================================================
 def self_check(s):
     """写后自检：8 条字段齐全 / 无残留穿刺穿刺字段 / 关键实现都在"""
+    # （【2026-12-27 注】旧 docstring 里的「写后」指替换完成后的写回前检查；实际调用点在 main() 的「④ 自检 + 写回」之前，并不会先写文件。）
     # 只检查传入的候选 HTML 文本，不写文件；返回错误文案列表，空列表表示通过。
     # 查八塔必填展示字段、旧 pierce 残留、MARK 数量和若干实现探针；它是粗粒度检查，不是完整语法验证。
     errs = []

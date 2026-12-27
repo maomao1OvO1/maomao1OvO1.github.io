@@ -2,6 +2,24 @@
 # 《共鸣之塔》v8.15 共鸣扩充历史补丁：补齐八座塔中的缺失两两组合（由 13 扩到 21），新增 L 形三元素共鸣，
 # 并把新增 8 组两两和 13 行三元素说明补入图鉴的 RESO_LIST。只处理旧版单文件 game.html；p 相对启动 cwd，不是当前 src/。
 # UTF-8 整读 s，rep 以 assert 要求每块整段恰好 cnt 次命中，内存替换三次均成功后才写回；唯一性可防分支错插或说明错表。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.15 共鸣扩充补丁——补齐 8 座塔此前缺失的两两共鸣（由 13 种扩到 21 种，覆盖 7 座攻击塔的全部两两组合）；新增 L 形三元素共鸣（12 个具名 + 保底）；把新增 8 组两两与 12+1 行三元素说明补进图鉴 RESO_LIST（展示表）。
+# 改了什么（共 3 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 在 `/* —— 辅助塔：只给相邻的「攻击塔」增幅（自己不加，避免自环） —— */` 之前（即辅助塔分支之前，保证新 else-if 先被命中）插入 8 个两两组合：
+#      fire+sniper 燃烧狙击（dmgMul +0.55、splashBurn = 6）、ice+sniper 冻结狙击（critAdd +0.20、freeze = true）、ice+poison 霜毒（dotMul = 1.6、slowMul = 1.5）、poison+thunder 电弧腐蚀（dmgMul +0.35、dotMul = 1.7）、
+#      mortar+thunder 电磁爆炸（splash = max(splash||1, 1.35)、dmgMul +0.30）、poison+sniper 毒狙（dmgMul +0.45、dotMul = 2.0）、mortar+phys 破片重锤（splash = max(splash||1, 1.30)、armorBreak = 1.5）、mortar+sniper 抛射狙击（rangeMul +0.30、splash = max(splash||1, 1.25)）；
+#   ② 在 `res.tags = res.tags.filter(...)` 去重行之前插入三元素共鸣：LSHAPES = [[1,1],[1,-1],[-1,1],[-1,-1]] 表示以当前塔 t 为一角、向右/向左与向上/向下各取一个正交邻格组成的 4 种 L 形；pa = towerAt(t.c + dc, t.r)、pb = towerAt(t.c, t.r + dr)；
+#      要求 pa、pb 都存在且 pa !== pb，三座塔都不是 support，且三者元素两两不同；trio = 三元素按字母序 sort().join('+')；trioDone[trio] 保证当前塔的同一种三元素只结算一次；然后按 trio 分配加成（12 个具名 + 其余保底 dmgMul += 0.45 ⭐三元素共鸣）：
+#      fire+ice+thunder ⭐元素风暴（dmgMul +0.90、rateMul +0.30、slowMul = max(原值, 2.5)）、fire+mortar+poison ⭐燃烧大地（splashBurn = 10、splashDot = 8、splash = max(原值, 1.40)）、
+#      mortar+phys+thunder ⭐电磁风暴（pierceFull、dmgMul +0.50、splash = max(原值, 1.40)）、fire+ice+mortar ⭐冰火爆裂（dmgMul +0.40、splash = max(原值, 1.60)、splashSlow = 0.55）、
+#      ice+phys+sniper ⭐破冰穿甲（pierceFull、freeze、critAdd +0.25）、fire+phys+sniper ⭐熔金狙击（armorBreak = 1.6、critAdd +0.20、dmgMul +0.30）、poison+thunder+sniper ⭐腐蚀雷狙（dotMul = 2.0、pierceFull、dmgMul +0.30）、
+#      ice+mortar+poison ⭐霜毒轰炸（splashSlow = 0.60、splashDot = 9、splash = max(原值, 1.30)）、fire+ice+sniper ⭐冰火狙击（dmgMul +0.60、critAdd +0.15、freeze）、fire+poison+sniper ⭐毒火狙击（dotMul = 1.8、splashBurn = 7、dmgMul +0.35）、
+#      ice+poison+thunder ⭐雷霜毒（dotMul = 1.7、slowMul = 2.0、dmgMul +0.40）、phys+poison+sniper ⭐腐蚀穿甲（pierceFull、dotMul = 1.9、dmgMul +0.35）；三元素加成叠加在已算出的两两 res 之上，不覆盖原值；
+#   ③ 图鉴：在 RESO_LIST 的 `['攻击塔 + 📡', '增幅场', ...]` 之后、数组 `];` 之前追加 8 行两两说明 + 12 行具名三元素 + 1 行「任意三元素 → ⭐三元素共鸣 伤害 +45%（保底）」——只是展示表，不改 resonanceOf 结算；文案数值需与 ① ② 保持一致。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v815.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_a_towers（辅助塔注释锚点）、p_a3（resonanceOf 的 else-if 结构与 res 字段）、p_r_codex（RESO_LIST 尾部与增幅场行）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；3 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：新增两两分支必须保持在辅助塔分支之前、默认共振分支之前，else-if 顺序会影响命中；trioDone 是当前塔 res 计算的局部对象，每座参与 L 形的塔会各自获得三元素加成；三元素判定里「右/左 + 上/下」4 种 L 已覆盖网格中所有三座两两相邻的形态（网格里三座两两相邻只能是 L 形）。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

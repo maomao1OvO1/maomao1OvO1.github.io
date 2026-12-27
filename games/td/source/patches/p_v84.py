@@ -2,6 +2,25 @@
 # 《共鸣之塔》v8.4 历史补丁：选关改为横滑地图节点（可看星数/最佳/锁定／无尽入口），关卡开赛前加 introOv 介绍新敌人，
 # 并将各关敌人首次登场表与 intro 文案一起注入；把 startLevel 的收尾改为先 showLevelIntro，点“开始战斗”才继续。
 # p 是启动 cwd 下旧 game.html；UTF-8 整读 s，rep 断言整段命中次数后改内存，全部通过末尾写回。只解释历史存档，不执行。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.4 补丁——① 选关界面改为 PVZ 风格可横滑的关卡节点地图（圆形节点、蜿蜒连线、星数/最佳/锁定状态、末尾无尽节点）；② 关卡开赛前新增 #introOv 开幕介绍（本关比上一关新出现的敌人、新手提示、元素天气说明），startLevel 末尾先弹它，点「开始战斗」才真正开打。
+# 改了什么（共 7 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 选关 HTML：把原纵向 #lvList（flex-direction:column）行替换为横滑容器 #lvMapWrap（overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch; padding:2px 0 0）包住横向 #lvList（align-items:flex-start; gap:0; padding:6px 22px 12px; min-width:max-content），说明文案改为「通关解锁下一张地图 · 每关波数与敌人配置都不同」，下方加提示「← 左右滑动查看全部 15 张地图 · 点圆形节点进入关卡 →」；
+#   ② 在 #overOv 之前插入 #introOv：h1#introTitle「第 1 关」、#introSub、#introBody（max-height:46vh 可滚动）、#introBtn「⚔ 开始战斗」；
+#   ③ 在 var SHOP_POOL = [ 之前插入开幕提示逻辑：ENEMY_INTRO_WAVE 手写登场波次表（normal:1、fast:2、armor:4、shield:6、healer:5、splitter:6、bomber:7、elite:8、charger:9、boss:10、thief:12、phase:14、bulwark:16、airdrop:18）；
+#      ENEMY_INTRO_ORDER 展示顺序数组（同上的 key 顺序）；levelNewEnemies(idx)：prevMax = idx > 0 ? LEVELS[idx-1].waves : 0，curMax = LEVELS[idx].waves，遍历 ENEMY_INTRO_ORDER 把满足 w > prevMax && w <= curMax 的敌人收入 { key, wave }，按 wave 升序排序返回（即本关区间内首次登场、上一关还没有的怪）；
+#      showLevelIntro(idx)：取 L = LEVELS[idx]，设 #introTitle = '第 ' + (idx+1) + ' 关 · ' + (L.name.split('·')[1] || '').trim()；#introSub = L.waves + ' 波 · 初始金币 ' + L.gold + ' · 难度系数 ' + L.diff；
+#      #introBody 渲染「🆕 本关新出现（上一关还没有）」卡片（第 N 波、敌人名、e.fx、e.tip），无新敌人时给「本关没有新敌人 —— 但强度更高、波数更多…」；idx === 0 时追加新手提示（相邻异元素触发元素共鸣、同元素为共振、点塔看伤害与暴击）；所有关卡都追加元素天气说明（第 4 波起每 3 波切换、有得有失、切换前在下一波提示里预告）；
+#      最后 running = false; paused = true; 并显示 #introOv（只读数据、不推进波次）；
+#   ④ 在 on('talentBtn', …) 之后绑定 on('introBtn')：给 #introOv 加 hidden，running = true; paused = false; last = 0;；⑤ hideAll 的弹层 id 数组追加 'introOv'（旧数组为 startOv/overOv/pauseOv/clearOv/levelsOv/setOv/bookOv/helpOv）；
+#   ⑥ startLevel 末尾：在 `initAudio(); startWave(); updateHud(); updateWaveInfo();` 后追加 showLevelIntro(i);（锚点带 `}` 与「/* 无尽模式：地图固定用第 1 关」注释，确保只插在 startLevel 收尾）；
+#   ⑦ showLevels 的 #lvList 渲染整块替换为节点地图：对每个 LEVELS[i] 计算 locked = i >= prog.unlocked、best、st，yOff = Math.round(Math.sin(i * 0.85) * 32) 做上下蜿蜒，节点 div 宽 84、margin-top = 46 + yOff；圆形按钮 56×56（锁定灰、已得星金色、未通关绿色），文字为 🔒 或 i+1，title 带关卡名/波数/初始金币/最佳；下方依次是星数行（有星显示 starStr(st)，未通关显示「未通关」）、名字（L.name.split('·')[1] || L.name）、波数；收集进 nodes；
+#      无尽节点：u = endlessUnlocked()、eb = endlessBest()、svNow = loadEndlessSave()；62×62 圆按钮 #endlessBtn（♾ 或 🔒），title「无尽模式：波次无上限」，点击：u && svNow → resumeEndless()，否则 u → startEndless()；下方显示「最高 N 波」或「存到 N 波」、名字「继续无尽」或「无尽模式」、底部「无上限」或「需先通关第 1 关」；
+#      相邻节点之间插入连线 div（宽 22、高 3、margin-top = round((prevTop + curTop) / 2 + 26)、蓝色渐变）；最后 setTimeout 40ms 把 #lvMapWrap 滚到当前进度关卡：target = Math.min(Math.max(0, prog.unlocked - 1), LEVELS.length - 1)，w.scrollLeft = Math.max(0, nodes[target].offsetLeft - w.clientWidth / 2 + 40)。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v84.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_a4（星数/无尽基础与选关）、p_j_save（loadEndlessSave/resumeEndless）、p_h_tutorial（talentBtn 行在 p_v82b 里、开始前 state）、p_v82b（on('talentBtn', …) 行）、p_v80a/p_v81/p_v83（无尽与天气说明涉及的数据）、p_v82b（openTalents）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；7 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：ENEMY_INTRO_WAVE 是手写展示表，必须与 waveComp() 的登场条件同步（改波次规则时两边一起改）；introBtn 的恢复与 showLevelIntro 里的暂停必须成对，否则点「开始战斗」后游戏不跑或一直暂停；#introOv 已加入 hideAll；v8.19 的 p_v819 后来把 startLevel 收尾改为按模式分流（普通关卡 showLevelIntro，无尽 showEndlessIntro）。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

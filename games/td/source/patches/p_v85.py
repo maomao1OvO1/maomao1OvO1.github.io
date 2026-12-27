@@ -2,6 +2,28 @@
 # 《共鸣之塔》v8.5 历史补丁：把单一冰冻 HUD 按钮扩成技能栏，新增冰冻/标记/过载/维修四技能的计时、选目标、HUD 刷新与战斗接线。
 # 标记让所有塔索敌加权优先、过载加攻速伤害后眩晕、维修回血并清晕；这些是历史存档内容，不应与当前版本机制混同。
 # p 是启动 cwd 下旧单文件 game.html；UTF-8 整读 s，rep 先 assert 每块恰好 cnt 次（开局重置两处 cnt=2），末尾写回，失败不落盘。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.5 主动技能扩展——把 HUD 上的单个「❄️ 冰冻」按钮扩成技能栏，新增冰冻 / 标记 / 过载 / 维修四个各有独立冷却的技能（其中标记、过载需要先点按钮进入选目标模式，再点战场上的敌人或塔）。
+# 改了什么（共 9 次 rep() 调用，其中 2 次 cnt=2；每次 assert 旧片段恰好命中 cnt 次）：
+#   ① HUD：把 `<button id="skillBtn" …>❄️ 冰冻</button>` 替换为空容器 `<span id="skillBar" style="display:flex;gap:4px;"></span>`，按钮由 renderSkillBar() 动态生成；
+#   ② 整块替换旧 `var SKILL = { cd: 0, max: 26 };`：新增 SKILLS 四条——
+#      freeze 冰冻（cd 26 秒，need 'none'，全屏冻结：所有敌人减速 92% 持续 3.2 秒）、mark 标记（cd 18 秒，need 'enemy'，标记一个敌人 5 秒、所有塔优先集火它）、
+#      overload 过载（cd 22 秒，need 'tower'，指定一座塔 5 秒内攻速 ×2.5、伤害 ×1.5，结束后眩晕 3 秒）、repair 维修（cd 30 秒，need 'none'，立刻回 3 点基地血并清除所有塔的眩晕）；
+#      skillMode = null（正在等待选目标：'mark' | 'overload' | null）；函数 skillByKey(k)、skillReady(k)、skillTick(dt)（递减所有 SKILLS[i].t；遍历 towers：overT > 0 递减、到 0 时写 stunT = 3.0 并飘「过载结束 · 眩晕」，stunT > 0 递减；遍历 enemies：markT > 0 递减）、
+#      skillResetAll()（所有技能 t 归 0、skillMode = null）、renderSkillBar()（#skillBar 子节点数不等于 SKILLS.length 时清空重建四个按钮：id 为 'sk_' + key、class btn、title=名称+desc、点击 stopPropagation + onSkillBtn(key)；随后逐个更新文字为 icon + 剩余冷却秒数（Math.ceil）、冷却中 opacity .45、被选为目标的技能 outline 金色）、
+#      onSkillBtn(key)（未运行/暂停/未就绪直接返回；need !== 'none' 时切换或取消 skillMode 并 showTip、renderSkillBar 后返回；need 为 'none' 则 releaseSkill(key, null)）、
+#      releaseSkill(key, target)（freeze：所有敌人 slowF = 0.08、slowT = 3.2、飘「冻结」，burst 40 粒、shakeT = 0.35、SFX.freeze()、showBanner('全屏冻结！')；mark：需要 target，target.markT = 5.0、addRing、飘「已标记 · 集火 5 秒」、SFX.upgrade()、showTip；overload：需要 target，target.overT = 5.0、stunT = 0、addRing、飘「过载 · 攻速×2.5 伤害×1.5」、showTip；repair：hp = Math.min(MAXHP, hp + 3)，所有塔 stunT = 0，飘字、showTip；最后 sk.t = sk.cd、skillMode = null、renderSkillBar()、updateHud()、return true）、
+#      pickEnemyAt(px, py, maxPx)（默认 46px 命中半径：遍历存活敌人，在距离平方 <= bd + e.r² 的范围内找最近的一个并返回，没有返回 null）；
+#   ③ 主循环：原来 `if (SKILL.cd > 0){ … 更新 skillBtn 文字 }` 整行替换为 `skillTick(dt);`；④ 两处开局重置（cnt=2）：`comboCount = 0; comboT = 0; SKILL.cd = 0; coinFly = []; shakeT = 0;` 中的 `SKILL.cd = 0` 改为 `skillResetAll()`；
+#   ⑤ 删除旧的 `on('skillBtn', function(){ … })` 整段监听（原单个冰冻逻辑），换成 `renderSkillBar();`（新栏按钮各自的监听由 renderSkillBar 生成）；
+#   ⑥ 画布 pointerdown 监听开头（算出 px/py 后、计算格子 c/r 前）插入选目标分支：skillMode === 'mark' 时 pickEnemyAt(px, py, 52)，命中则 releaseSkill('mark', tgt)，否则提示「没点到敌人…」，一律 return（不再触发建塔/选塔）；skillMode === 'overload' 时按 (px,py) 算格 (c0,r0) 调 towerAt(c0, r0)，命中则 releaseSkill('overload', t0)，否则提示「没点到塔…」，return；
+#   ⑦ 索敌：在 `var prog = (e.done || 0) * 1e6 - e.hp;` 之后插入 `if (e.markT > 0) prog += 1e12;`（被标记的敌人在普通候选里绝对优先；高价值分支 def.highValue && vip 仍先选 vip，保持狙击的高价值优先）；
+#   ⑧ statAt 在精通分支后追加：过载 t.overT > 0 → twD *= 1.5、twS *= 2.5；眩晕 t.stunT > 0 → 直接 return { dmg: …, range: d.range, rate: 1e9 }（rate 置 1e9 相当于停火，dmg 为不含光环的精简公式）；
+#   ⑨ updateHud：在取 #wxBox（`var _wxEl = document.getElementById('wxBox');`）之前调用 renderSkillBar();。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v85.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含更早版本的 `var SKILL = { cd: 0, max: 26 };`、#skillBtn 按钮与监听、开局的 `SKILL.cd = 0` 行、p_a_towers 的索敌 prog 行、p_v82a 的精通分支行、p_v83 的 #wxBox 行等；p_v86 在此之后插入技能解锁表（SKILL_UNLOCK），p_v86b 继续改造技能栏（其旧文本里的 `skillBtns` 数组表明中间还做过一次未单独留档的 renderSkillBar 调整）。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；9 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：技能冷却与过载/眩晕/标记全部是挂在 tower / enemy 上的临时字段（overT、stunT、markT），由 skillTick(dt) 随 dt 递减——必须放在主循环实际推进处，倍速子步不重复递减；选目标模式下 pointerdown 会 return，需按提示再点或点技能按钮取消；pickEnemyAt 用平方距离比较，maxPx 是按像素（不是格）的命中半径。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

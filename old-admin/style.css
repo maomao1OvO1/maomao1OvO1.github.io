@@ -3,8 +3,16 @@
  * 设计目标：像一个多年前留下的旧版维护后台（深蓝灰、方正表单、紧凑版本号），风格克制，不抢真实站长中心的主视觉。
  * 不引用全站设计系统 CSS，也不加载任何第三方字体/图标；手机上单列自适应，不做动画干扰。
  */
+/* 补充说明（给新手）：
+ *   · 本文件只被 old-admin/index.html 通过 /old-admin/style.css?v=1 加载，选择器全部是 .legacy-* 与 .legacy-* 内部元素，不会影响站点其它页面。
+ *   · 固定深色配色：页面是独立静态页，不读取主题开关、不响应 prefers-color-scheme；下面的颜色值直接写在属性里，改色时检查 .legacy-message 三种状态与表单 focus 状态的对比度。
+ *   · 唯一断点是文件末尾的 @media (max-width: 480px)，为窄屏手机收紧内边距并把输入控件字号提到 16px，避免 iOS 聚焦时自动放大页面。
+ */
+/* 区块：盒模型与页面底色 —— * 统一 border-box，让带 padding/border 的表单控件宽度可预测；html/body 至少铺满视口高度。 */
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
+/* 区块：页面居中与背景 —— body 用 flex 水平垂直居中；背景由两层 radial-gradient 柔光叠加在 #101622 底色上（左上偏蓝、右下偏暗蓝），没有外部图片请求。
+   字体只用系统字体栈（system-ui、Segoe UI、微软雅黑、苹方等），不引入 webfont；-webkit-font-smoothing 只影响 WebKit 的字形渲染观感。 */
 body {
   margin: 0;
   padding: 28px 16px;
@@ -20,7 +28,10 @@ body {
   font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+/* 区块：整体容器 —— 登录卡片最大宽度 456px，窄屏时 width:100% 撑满可用宽度；margin 由父级 flex 居中控制。 */
 .legacy-shell { width: 100%; max-width: 456px; }
+/* 区块：顶栏（品牌 + 版本徽标）—— 两端对齐；brand-mark 是 26px 圆角方块“M”字标（纯 CSS 渐变，不是图片），
+   legacy-version 是只读的静态版本文字（不要把这里改成构建版本注入）。 */
 .legacy-topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 0 4px 14px; color: #b8c3d9;
@@ -34,6 +45,8 @@ body {
   box-shadow: inset 0 1px 0 rgba(255,255,255,.24);
 }
 .legacy-version { font-size: 11px; letter-spacing: .06em; color: #8491a9; border: 1px solid rgba(157, 175, 208, .24); border-radius: 4px; padding: 3px 7px; white-space: nowrap; }
+/* 区块：登录卡片外壳与标题区 —— .legacy-login 是深蓝渐变表面、细描边和顶部 3px 亮蓝强调线；大阴影把它从背景里托起。
+   .legacy-badge 是锁图标的 50px 圆角底块（内联 SVG 由 HTML 提供）；kicker / h1 / lead 只负责视觉层级与原本文案。 */
 .legacy-login {
   position: relative;
   background: linear-gradient(180deg, #202b3e 0%, #1a2334 100%);
@@ -51,6 +64,8 @@ body {
 .legacy-kicker { margin: 0 0 7px; font-size: 11px; letter-spacing: .12em; color: #8fa6d1; text-transform: uppercase; }
 .legacy-login h1 { margin: 0 0 9px; font-size: 24px; line-height: 1.3; font-weight: 680; color: #f2f5fb; letter-spacing: .02em; }
 .legacy-lead { margin: 0 0 22px; font-size: 13px; line-height: 1.75; color: #9aa8c0; }
+/* 区块：表单字段（账号 / 密码）—— label 独占一行；input 固定 44px 高、满宽、深色底；focus 只换边框色并加 3px 半透明外圈。
+   过渡只动 border-color 与 box-shadow，持续 0.15s，属于轻量反馈，不涉及布局位移。 */
 .legacy-field { margin-bottom: 15px; }
 .legacy-field label { display: block; margin-bottom: 7px; font-size: 13px; font-weight: 600; color: #c5d0e3; }
 .legacy-field input {
@@ -60,6 +75,9 @@ body {
 }
 .legacy-field input::placeholder { color: #65738b; }
 .legacy-field input:focus { border-color: #7e9bd6; box-shadow: 0 0 0 3px rgba(107, 138, 203, .22); }
+/* 区块：记住登录 / 忘记密码 / 提交按钮 —— 选项行两端对齐；“记住登录状态”只是静态外观，app.js 不读取该复选框；忘记密码只由脚本显示固定提示。
+   提交按钮用蓝色渐变；:hover:not(:disabled) 让禁用态（脚本提交中）不出现悬停变色；:focus-visible 只在键盘聚焦时显示 3px 外框；
+   :disabled 降透明度并改等待光标，对应 app.js setBusy(true) 的“正在验证…”。 */
 .legacy-options { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 3px 0 18px; font-size: 12px; }
 .legacy-remember { display: inline-flex; align-items: center; gap: 6px; color: #95a3bc; cursor: default; }
 .legacy-remember input { accent-color: #6b8acb; margin: 0; width: 14px; height: 14px; }
@@ -74,14 +92,21 @@ body {
 .legacy-submit:hover:not(:disabled) { background: linear-gradient(180deg, #7190cf 0%, #5b7cbb 100%); }
 .legacy-submit:focus-visible { outline: 3px solid rgba(155, 184, 242, .7); outline-offset: 2px; }
 .legacy-submit:disabled { opacity: .68; cursor: wait; }
+/* 区块：状态提示文字（#legacyMessage）—— 默认浅灰蓝；is-error 红、is-info 蓝、is-warn 黄由 app.js 的 setMessage(text, kind) 切换。
+   min-height 预留一行高度，提示出现/消失时卡片不上下跳动；固定样式类名与脚本里的 class 拼接保持一致。 */
 .legacy-message { min-height: 21px; margin: 12px 0 0; font-size: 13px; line-height: 1.6; color: #a8b5ca; }
 .legacy-message.is-error { color: #ff9d9d; }
 .legacy-message.is-info { color: #a8c4f5; }
 .legacy-message.is-warn { color: #ffd28a; }
+/* 区块：分隔线与说明区 —— “安全提示”两侧用 ::before/::after 两条 1px 细线（flex:1）填满中间空隙；
+   .legacy-note 为 12px 弱化说明文字；.legacy-footer 两端对齐、允许换行，窄屏时改居中。 */
 .legacy-divider { display: flex; align-items: center; gap: 10px; margin: 20px 0 12px; color: #73829b; font-size: 11px; letter-spacing: .08em; }
 .legacy-divider::before, .legacy-divider::after { content: ""; flex: 1; height: 1px; background: rgba(145, 164, 196, .16); }
 .legacy-note { margin: 0; font-size: 12px; line-height: 1.75; color: #7f8da6; }
 .legacy-footer { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 16px 4px 0; font-size: 11px; color: #64738c; }
+/* 区块：手机断点（视口 <= 480px）—— body 改为顶部对齐（键盘弹出时更容易看到表单顶部）、内边距收紧；
+   .legacy-shell 用 margin:auto 0 保留垂直剩余空间的分配；隐藏版本徽标节省横向空间；卡片内边距与标题字号调小；
+   input 与提交按钮升到 46px 高、16px 字号（16px 可避免 iOS Safari 聚焦输入框时自动缩放页面）；选项/说明文字略放大提升可读性；页脚居中。 */
 @media (max-width: 480px) {
   body { padding: 18px 12px; align-items: flex-start; }
   .legacy-shell { margin: auto 0; }

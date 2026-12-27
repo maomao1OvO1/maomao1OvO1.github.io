@@ -4,6 +4,27 @@
 # 目标为第一个参数或写死的旧安卓单文件路径；需要已打过 B 路图鉴及升级/卡牌补丁的旧 HTML，非当前构建工具。
 # 先整读 s，通过 sub 硬校验及位置索引改内存文本，全部变更完成后末尾 UTF-8 写回；异常或唯一校验失败不落盘。
 # 这里改的是运行后的阅读/展示数据与 DOM，不是游戏数值；读档统计只读，不写 localStorage。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v7.7 图鉴扩充——在 p_b_book 的两页图鉴（怪物 / 炮塔）基础上增加到六页：共鸣、强化卡、体系、资料；并把页签高亮与分发逻辑通用化。
+# 改了什么（硬 sub() / 一次 s.replace(..., 1) / s.index + 花括号计数整段替换 / noop 占位）：
+#   ① 页签按钮：整块把 2 个按钮替换为 6 个（#bookTabMob 👾 怪物、#bookTabTower 🗼 炮塔、#bookTabReso 🔗 共鸣、#bookTabBuff 🎴 强化卡、#bookTabSys 🏷 体系、#bookTabInfo 📜 资料），样式改为 flex:1; min-width:30%（两行三列）；
+#      随后 s.replace(..., 1) 给页签容器加 flex-wrap:wrap 与 gap:6px，只有 s2 != s 才记 hits「页签容器换行」（没有唯一性断言）；
+#   ② 在 function bookRenderTabs(){ 之前插入展示层：
+#      · RESO_LIST：15 条 [图标组合, 名称, 说明] 静态展示表（热震、等离子、超导、燃爆、电磁炮、熔铁、碎冰、腐蚀、燃烧弹、毒气弹、冰爆、电磁狙击、破甲弹、共振、增幅场），只供阅读，不是结算数据源；
+#      · bookResoCard(row, idx)：把一行 RESO_LIST 拼成卡片 HTML；bookBuffCard(c)：从 RARITY[c.rar] || RARITY.common 取档位色与名称徽章，kind = c.elKey ? '局部强化' : '通用'，显示卡名与 desc；
+#      · bookSysCard(sys)：遍历 ELEMS 找 ELEMS[k].sys === sys 的成员图标/名字，列出 SYS_TIER[sys] 各档（总 Lv → +百分比），按 sys 显示加成对象文案 what（solo 伤害 / group 范围（溅射半径/链弹） / ctrl 控制（减速时长与强度） / 其它光环效果），并列出该体系各塔的 upName 专属成长；
+#      · bookInfoCard()：拼四块——关卡列表（读 LEVELS 的 name/waves/gold）、主动技能（全屏冻结冷却 26 秒的说明文案）、核心机制说明（索敌 / 狙击塔例外 / 出生护盾 3 秒内仅 15% / 动态造价 4% 随波次升到 10% / 单波封顶 120 / 悔棋 5 秒）、我的战绩（try/catch 读 localStorage td_best、td_endless_best 与 prog.stars / prog.unlocked，只读不写，空值显示 '—'）。
+#   ③ 页签高亮通用化：先有 `old_tabs_end = ... if False else None` 的死代码（条件恒假，不执行右侧 s.index）；真正的做法是用 s.index("function bookRenderTabs(){") 定位旧函数起点，从其后的第一个 '{' 起按花括号深度 ±1 找到配对的 '}'，把整段替换为新 bookRenderTabs()：
+#      新函数遍历 ids = { mob:'bookTabMob', tower:'bookTabTower', reso:'bookTabReso', buff:'bookTabBuff', sys:'bookTabSys', info:'bookTabInfo' }，给对应按钮设置选中（边框 #ffd76a / 字色 #ffd76a / 背景 rgba(80,60,20,.9)）或未选中样式；这里没有次数断言，且花括号计数不跳过字符串/注释里的花括号，属于历史文本编辑手法。
+#   ④ bookRender 分发器整段替换：bookTab === 'reso' → 逐条 RESO_LIST 调 bookResoCard；'buff' → BUFF_POOL.slice().sort 按 order = { epic:0, rare:1, common:2 }（未知档位当 9）排前面，并加一行「越到后期越容易抽到高级卡（稀有 +1.6/波、史诗 +3.2/波 权重）」说明，再逐张 bookBuffCard；'sys' → 按 ['solo','group','ctrl','support'] 逐项 bookSysCard；'info' → bookInfoCard()；其余（mob / tower）沿用旧列表渲染；
+#      #bookSub 文案按当前页签分别显示统计或说明，最后调用 bookRenderTabs()；
+#   ⑤ noop 占位：sub 相同文本「克制提示：」行并立即 hits.pop()，实际没有给炮塔页新增「专属成长」行（与本文件 ⑤ 注释一致，原有行为保留）；
+#   ⑥ 事件绑定：在 on('bookTabTower', ...) 之后追加 4 个新页签的 on(...)：bookTabReso → bookTab='reso'、bookTabBuff → 'buff'、bookTabSys → 'sys'、bookTabInfo → 'info'，各自 bookRender(); SFX.bookTab();。
+# 怎么使用（历史留档）：python3 p_r_codex.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；目标需已包含 p_b_book（图鉴两页与 bookRenderTabs/bookRender/on('bookTab...') 旧文本）、p_n_upgrade（SYS_NAME / SYS_TIER / upName / ELEMS[k].sys）、p_o_cards（RARITY / BUFF_POOL / rar / elKey）、p_g_audio（SFX.bookTab）等前序补丁。
+# 风险与副作用：硬 sub 命中≠1 则打印并 exit(1)（此前只改内存未写回）；s.index 找不到文本会抛 ValueError（也未写回）；页签容器换行失败的边界是「仍继续执行、布局可能仍挤在一行」；全部结束后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+#   阅读提示（仅按代码可见行为）：RESO_LIST / bookInfoCard 文案是展示层手写内容，与战斗结算可能不同步——例如共振一行写「伤害 +35%、射程 +15%」，而 p_b_book 的旧派生文案与 p_a3 默认共振是不同数值；出生护盾「3 秒内仅 15%」对应 p_f_mobs2 那一版的 3.0/0.15；改平衡后记得同步这些展示表与 p_b_book 的图鉴文案。
+# 改版注意：以后再加图鉴页签，需要同时改 ① 按钮、③ bookRenderTabs 的 ids 表、④ bookRender 的分支与 #bookSub 文案、⑥ on() 绑定四处（v8.25 的 p_v825 就是为漏绑的天气/成就页签补 click）；bookRenderTabs 的整段替换依赖旧函数内没有多余花括号，改代码时优先用编辑器而不是这种字符扫描。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

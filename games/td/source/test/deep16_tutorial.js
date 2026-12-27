@@ -9,6 +9,7 @@
 // deep16_tutorial.js —— 新手教学关专项验证（补丁 patches/p_h_tutorial.py）
 // 覆盖：入口 #tutBtn / 独立配置 TUTORIAL / 5 步分步引导 / 教学通关与奖励只发一次 /
 //       非教学模式下 #tutBar 不显示 / 教学关内暂停·重开·返回选关 / 存档旧版本兜底 / 0 运行时报错
+// 【2026-12-27 注】上面「5 步分步引导」已过时：v9.9/v9.10 起撤除了 5 步任务条、TUT_TOTAL/TUT_STEPS 步骤推进与相关飘字断言，教学关改为弱指引（只用真实建塔、共鸣、升级、打完首波选卡等动作走完流程）；文件头与第 ④ 段后的多处 v9.9 注释已按现行行为说明。
 var fs = require('fs');
 var html = fs.readFileSync(process.argv[2], 'utf8');
 var blocks = html.match(/<script>[\s\S]*?<\/script>/g);

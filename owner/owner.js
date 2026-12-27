@@ -25,6 +25,8 @@
   "use strict";
 
   // 站长 UID 优先取 site-config.js 里的全局值；这里带一个硬编码兜底，避免配置脚本加载失败时所有人被误判成站长。
+  // 【2026-12-27 注】更准确的理解：这个兜底是为了在 site-config.js 没能注入 window.SITE_OWNER_UID 时，站长本人仍能被识别出来（避免配置加载失败导致谁都进不了后台）；
+  // 它不会让普通账号通过，因为后面还要求 emailVerified === true。无论走全局值还是兜底，注释都不复述真实 UID；前端判断只是体验层，最终权限仍由 Firestore 规则校验。
   // 真正的判断在 enterIdentity() 与 Firestore 规则里：还必须 emailVerified === true；不要为了方便放宽这个条件。
   var OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
   /**

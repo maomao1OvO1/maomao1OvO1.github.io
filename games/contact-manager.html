@@ -28,6 +28,11 @@
      等不可信内容一律按纯文本写入，不能改 innerHTML）；不要在本页放真实凭据或把 token 写进 URL/日志；
      改共享脚本/样式版本号按项目流程同步；脚本注释内不写 script 结束标签文字。
      补充：主管理脚本之后的页面末尾还有一段独立的主题脚本；主题脚本只切 body 的 dark-mode 类。 -->
+<!-- 【2026-12-27 注】以上旧说明中“服务端校验站长邮箱”“只要有已登录 user 就先显示面板并取 ID token、非站长由后台回 403 再提示”属于历史实现：
+     2026-12-26 起前端统一用 MMOwner.isOwner(user)（真实 Firebase User + UID 匹配 + emailVerified === true）才显示面板并调用接口；
+     普通登录用户/游客在前端就只会看到友好提示卡，不会发出留言列表请求。
+     前端显隐仍不是安全边界：站长后台 API 对每个请求的 Bearer ID Token 独立校验站长身份，未授权或令牌失效时返回 401/403；
+     本页只把 403 当作“仅站长可用”、其它非 2xx 当作通用读取失败，不在注释或页面里复述真实凭据、令牌或后台实现细节。 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 
@@ -92,6 +97,9 @@ button.sec { background:#e5dcff; color:#6543a5; }
    并监听切换）；这里用固定暗紫/深灰配色：底色 #121212、文字浅色、标题和 .hd 转亮紫，卡片背景压暗为
    rgba(30,30,42,.72)，提示信息提高对比（浅灰/亮红/亮绿），留言条目换深色边框、正文浅灰、删除按钮深紫底。
    所有选择器都依赖祖先的 .dark-mode（body 上的类），不要只加到单个卡片；改亮色时需同步检查暗色对比度。 */
+/* 【2026-12-27 注】上面“主题脚本给 body 加 .dark-mode（优先 localStorage.theme，再跟随系统深色，并监听切换）”已过时：
+   只有明确保存 "light" 才是浅色，未设置/其他值/读取失败都默认深色，不跟随系统 prefers-color-scheme；body 开头的主题首帧同步脚本也会先按 html[data-theme] 设类；
+   底部主题脚本初始调用一次 applyTheme()，之后只在同源其它标签页修改 localStorage 的 storage 事件里重新应用，实现跨标签页同步。 */
 /* ===== 深色模式（主题键=dark 或系统深色，与主站同款紫白风）===== */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 body.dark-mode h1 { color:#bb9cff; }
@@ -178,6 +186,8 @@ body.dark-mode h1 { color:#bb9cff; }
    【修改注意】保留 Authorization 头与 JSON Content-Type、body 结构与字段名（messages、m.id/name/ts/ip/text）；
    不要把令牌放进 URL/日志/本地存储；不要改共享脚本/样式版本号除非按流程同步缓存。注释不写 script 结束标签。
    ========================================================================== */
+// 【2026-12-27 注】上面脚本头里的“只要有已登录 user 就显示面板并 loadMessages”是旧行为；当前回调只在 MMOwner.isOwner(user) 为真时才显示面板并发请求。
+// 后台仍独立校验 Bearer ID Token，前端显隐不作为权限依据。
 const API_BASE = "https://maomao-admin-api.onrender.com";   // 站长后台 API（maomao-admin-api）
 // API_BASE 是后台服务的公开基地址；本页只用它的 /api/feedback/list（读）与 /api/feedback/delete（删）两个 POST 接口。
 // 后台持有管理凭据并用 Admin SDK 操作数据；前端只拿当前登录用户的 ID token 证明身份，绝不在这里存放管理密钥。
@@ -191,6 +201,8 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
  * 注意这里只判断“确实有已登录用户”，不检查邮箱/角色，所以普通登录用户也会看到面板外壳并得到 403 提示；
  * 这是有意的界面分工：是否有权读/删留言由后台 API 验 Bearer ID token 决定，不能把此处当做权限边界。
  */
+// 【2026-12-27 注】上面的“只判断确实有已登录用户、不检查邮箱/角色”已过时：当前回调先过 MMOwner.isOwner(user)（真实 User + UID 匹配 + emailVerified === true）；
+// 普通用户/游客只看到拦截提示，不会触发 loadMessages。后台对 Bearer token 的校验仍是最终权限边界。
 firebase.auth().onAuthStateChanged(function (user) {
   // 2026-12-26：旧版只要“已登录”就显示面板并向后台请求，普通用户会看到管理面板外壳 + 403 提示（像半个后台）。
   // 现在统一用 site-config.js 的 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）；普通用户/游客只看到友好提示与回首页，

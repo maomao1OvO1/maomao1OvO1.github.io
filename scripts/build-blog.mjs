@@ -14,6 +14,18 @@
  *   · 清理已删除文章遗留的旧生成目录（只认带 blog-article 标记的目录）。
  * 修改注意：模板字符串里的 HTML 注释会原样进入生成页，是生成物中文注释的来源；模板里的内联脚本注释不能出现 script 结束标签字面量；
  *   改脚本或模板后按仓库惯例更新下方 V 版本表并同步 sw.js 的 CACHE_NAME；不要直接手改生成物。
+ *
+ * 【2026-12-27 注】运行环境与现状（给第一次读本脚本的读者）：
+ *   · 只依赖 Node 标准库；脚本用到 import.meta.dirname，需要 Node.js 20.11+（或 21.2+）才能直接运行，更老的 Node 会得到 undefined 而把 ROOT 算错。
+ *   · 当前 blog/posts/ 只有两篇 draft: true 的示例稿：正常构建不生成任何静态文章页，也不会往 feed.xml/sitemap.xml 写文章条目；
+ *     实际写出的是 blog/index.html（空列表页）、blog/hello-blog/index.html（迁移重定向页）、blog/feed.xml（无 item）与根 sitemap.xml（只有 /blog/ 一条）。
+ *   · 构建不是“全部算完再原子写盘”：解析全部 .md（含草稿）并校验字段在前，写重定向页/列表/文章/feed 与改 sitemap 在后；
+ *     中途任何抛错都会终止，但之前写出的文件已经落盘。生成物不要手改，改源或模板后重新构建。
+ *   · 重复构建是幂等的（卡片、文章页、feed 由同一输入得到相同文本；sitemap 的 lastmod 是构建当天的 UTC 日期，跨天重跑会变）。
+ *   · 本轮（2026-12-27）只补 JS 注释，不动模板字符串；模板里已有面向读者的 HTML 注释，若改动模板字符串必须重新构建并用 check.mjs 单独校验生成物。
+ *   · 安全边界：插值进 HTML/XML 的文本都走 esc()/attr()；safeUrl() 只放行 http(s)、站内绝对路径、锚点和相对路径；
+ *     Markdown 里的原始 HTML 会被转义成文本而不是原样输出；slug 直接当目录名用（来自文件名或 front matter），不要手写带 / 或 .. 的 slug。
+ *   · 纯注释改动不递增 V 表里的版本，也不改 sw.js 的 CACHE_NAME；只有改了脚本/模板/样式的行为时才按仓库惯例 bump。
  * ========================================================================== */
 // 博客生成器：读取 blog/posts/*.md → 生成列表/文章页/feed/sitemap（只用 Node 标准库）
 // 用法：node scripts/build-blog.mjs    草稿预览：node scripts/build-blog.mjs --drafts
@@ -33,7 +45,17 @@ const SHOW_DRAFTS = process.argv.includes("--drafts");
 // 已迁移到 Firestore 的旧静态文章：只生成兼容重定向页，不再进静态列表/feed/sitemap。
 // 新增迁移时把 slug 加进来，并把原 Markdown 从 blog/posts/ 移除（旧 URL 会 302 到动态文章页）。
 const MIGRATED = new Set(["hello-blog"]);
+// 【2026-12-27 注】hello-blog 的 Markdown 源 blog/posts/hello-blog.md 已删除；当前 blog/hello-blog/index.html 是下面 migratedPage() 生成的 noindex 跳转页，
+// 不是手写的静态文章。往这个集合里加 slug 时，同样要删掉 blog/posts/<slug>.md，否则下方迁移检查会抛错。
 // 资源版本集中维护：改脚本/CSS 后在这里一起 bump，避免模板和页面版本不一致。
+// 【2026-12-27 注】V 各键对应的引用对象（改哪个文件就 bump 哪个键；同一文件还被别的页面引用时，那些页面的 ?v= 与 sw.js 的 CACHE_NAME 也要同步）：
+//   siteSystem → site-system.css（当前 23）      sitePages → site-pages.css（20）       siteShell → site-shell.js（24）
+//   blogCss → blog/blog.css（5）                 blogJs → blog/blog.js（4）             dynamicJs → blog/dynamic.js（5）
+//   blogTimeJs → blog/blog-time.js（2）          blogAdminJs → blog/blog-admin.js（2）  firebaseConfig → firebase-config.js（2）
+//   firebaseSdk → Firebase SDK 版本号 9.23.0：只是记录用的元数据，模板里没有插值引用它
+//   gate → gate.js（6）
+// 模板里还有几处直接写死、不经过 V 表的版本：site-config.js?v=8、site-icons.css?v=1、site-icons.js?v=1；
+// 以及固定的 /icon.png、/blog/feed.xml。改这些对应文件时要直接改模板字符串里的数字。
 const V = { siteSystem: "23", sitePages: "20", siteShell: "24", blogCss: "5", blogJs: "4", dynamicJs: "5", blogTimeJs: "2", blogAdminJs: "2", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
@@ -43,18 +65,23 @@ const SITE = "https://maomaowang.top";
  * @returns {string} 可安全放进 HTML/XML 文本或双引号属性里的字符串
  */
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// 【2026-12-27 注】替换表覆盖 5 个字符：& < > " '；它只负责“放进 HTML/XML 文本或双引号属性”的安全转义，不判断 URL 协议是否合法（那是 safeUrl 的活）。
+// 所有页面标题、摘要、标签、正文与 feed 字段都必须先过这里，再拼进模板。
 /**
  * 属性值转义：先做 HTML 转义，再把换行替换成空格，保证属性只占一行、不会截断标签。
  * @param {*} s 原始值
  * @returns {string} 可放进双引号属性的字符串
  */
 const attr = s => esc(s).replace(/\n/g, " ");
+// 【2026-12-27 注】esc 之后只把 \n 换成空格（front matter 的值是逐行解析的，不会带换行；\r 已在解析前按行切掉），这样属性不会跨行截断标签。
 /**
  * 粗略去标签：把 HTML 标签与常见实体替换成空格后 trim，用于目录文字等纯文本展示。
  * @param {string} s HTML 片段
  * @returns {string} 纯文本
  */
 const plain = s => String(s).replace(/<[^>]+>/g, "").replace(/&[a-z#0-9]+;/gi, " ").trim();
+// 【2026-12-27 注】顺序是：先去标签（<[^>]+> 换成空串），再把常见实体（&...;）换成空格，最后 trim。它不解码实体（&amp; 不会还原成 &），
+// 只用于目录文字等纯文本展示；锚点 id 由下方 slug() 从原始 Markdown 生成，不走这里。
 /**
  * 解析静态 Markdown 文件开头的 front matter（两条分隔线之间的元数据块）。
  * @param {string} text 整个 .md 文件内容（UTF-8）
@@ -64,6 +91,13 @@ const plain = s => String(s).replace(/<[^>]+>/g, "").replace(/&[a-z#0-9]+;/gi, "
  */
 function parseFront(text) {
   // front matter 必须在文件最开头：开头一行 ---、下一处独立的 --- 结束（兼容 CRLF 与 LF），结束行后可紧跟正文。
+  // 【2026-12-27 注】逐段看正则 /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/：
+  //   ^---        文件第一个字符起就是三个连字符（前面有 BOM 或空行就匹配不到，会报“缺少 front matter”）；
+  //   \r?\n       第一行结尾，CRLF 或 LF 都行；
+  //   ([\s\S]*?)  非贪婪捕获两条分隔线之间的全部内容（[\s\S] 让换行也被捕获）；
+  //   \r?\n---\r?\n?  要求结束分隔线另起一行、独占一行，后面可跟一个换行；body 从整个匹配结束处切下去（text.slice(m[0].length)）。
+  // 逐行解析：先跳过空行和 # 开头的注释行；用第一个冒号切 key/value（值里允许再有冒号，例如时间 03:12）；
+  // 值两侧的首尾引号会被去掉；没有冒号的非空行直接抛错，报错带原文便于定位。
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   if (!m) throw new Error("缺少 front matter");
   const data = {}, body = text.slice(m[0].length);
@@ -84,6 +118,14 @@ function parseFront(text) {
  * 图片懒加载 + 异步解码；正则里的 &quot; 是因为整行已先转义过。
  */
 function inline(s) {
+  // 【2026-12-27 注】替换顺序有讲究，后面每一步都基于前面已转义的文本：
+  //   ① 先整行 esc，原文里的 < > & " ' 变成实体，所以 Markdown 中写原始 HTML 只会显示成文字；
+  //   ② 反引号包裹的 code → <code>…</code>（里面的内容不再做粗体/链接解析，保持已转义文本）；
+  //   ③ 图片 ![alt](src "title")：正则里写的是 &quot;，因为原始双引号在第 ① 步已经变成 &quot;；
+  //      title 组用 [^&]* 防止跨过下一个实体；src 只取非空白、非 ) 的字符串，再经 safeUrl 白名单后用 attr 转义写进 src/alt/title；
+  //   ④ 链接 [文字](地址)：正则本身只放行 http(s)://… 或站内 /… 两种地址，所以 javascript: 之类根本匹配不上；
+  //      只有 http 开头的链接才加 target="_blank" rel="noopener"（新窗口且不向目标页暴露 window.opener）；
+  //   ⑤ **粗体** 先于 *斜体* 替换，避免粗体被斜体规则先吃掉；两者都不跨行、不处理转义星号，也不支持嵌套。
   let out = esc(s);
   out = out.replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`);
   out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, alt, src, title) => `<img src="${attr(safeUrl(src))}" alt="${attr(alt)}"${title ? ` title="${attr(title)}"` : ""} loading="lazy" decoding="async">`);
@@ -98,6 +140,10 @@ function inline(s) {
  * @returns {string} 安全的地址或 #
  */
 function safeUrl(u){ u=String(u||"").trim(); return /^(https?:\/\/|\/|#|\.\.?\/)/i.test(u) ? u : "#"; }
+// 【2026-12-27 注】白名单正则逐段解释：/^ https?:\/\/ | \/ | # | \.\.?\/ /i
+//   https?:// 外链；/ 站内绝对路径（如 /blog/assets/a.png）；# 页内锚点；./ 或 ../ 相对路径；i 表示大小写不敏感。
+//   其它一切（javascript:、data:、vbscript:、mailto: 等）一律返回 "#"。
+//   目前只有 inline() 的图片语法调用它；链接语法 [文字](地址) 由正则自己限定 http(s) 或 / 开头，没走 safeUrl，但同样经 attr 转义。
 /**
  * 把一篇静态文章的 Markdown 正文渲染成 HTML，同时收集 h2/h3 标题生成目录。
  * @param {string} md 正文 Markdown 原文
@@ -114,8 +160,14 @@ function renderMarkdown(md) {
   const flushP = () => { if (para.length) { html.push("<p>" + para.join(" ") + "</p>"); para = []; } };
   const flushList = () => { if (list) { html.push("<" + list + ">" + listItems.join("") + "</" + list + ">"); list = null; listItems = []; } };
   const slug = s => { let id = s.toLowerCase().replace(/<[^>]+>/g, "").replace(/[^\w\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "") || "section"; let n = id, k = 2; while (used.has(n)) n = id + "-" + k++; used.add(n); return n; };
+  // 【2026-12-27 注】slug 逐段：先转小写 → 去掉 <...> 标签 → 把“不属于 \w 或汉字区 \u4e00–\u9fff”的连续字符压成一个 - → 去掉首尾 -；结果为空就用 "section"。
+  //   注意 \w 在 JS 正则里只含 ASCII 字母数字下划线，所以空格、标点、其它 Unicode 字符都会变成 -；同名标题用 used 集合追加 -2、-3…，保证页内 id 唯一。
+  //   这套 slug 规则同时用于目录锚点与 HTML id，改它会让旧链接的 #锚点 失效。
   const cell = s => inline(s.trim());
   // 逐行扫描：围栏内原样收进 code 不解析 Markdown；其它行按「围栏 → 空行 → 标题 → 列表 → 引用 → 分隔线 → 表格 → 普通段落」的顺序判断。
+  // 【2026-12-27 注】按行线性扫描：每轮先用 raw = lines[i++] 取走当前行，再按下面的顺序判断；“引用”分支里会从 i-1 开始回看并把连续引用行一次吃完。
+  //   不支持的写法（按现状如实说明）：#### 及更深的标题（只认 1–3 个 #）会落入普通段落；列表只有一层、不解析嵌套；表格不处理单元格内转义的 |
+  //   与 :--- 对齐符（只用来识别分隔行，不输出对齐样式）；围栏只认三反引号开头（不认 ~~~），且除显示语言名外没有高亮逻辑。
   let i = 0;
   while (i < lines.length) {
     const raw = lines[i++];
@@ -208,6 +260,7 @@ function pageList(posts) {
 }
 // —— 第一步：读取 blog/posts/*.md 并解析为文章对象 ——
 // 只处理 .md 文件；先把所有文章都解析出来（front matter 格式错误即使草稿也会报错，方便作者及时发现）。
+// 【2026-12-27 注】readdirSync(POSTS) 只读 blog/posts 顶层、不递归子目录；readFileSync 统一按 UTF-8 读；map 回调里 f 是文件名（含 .md）。
 const posts = fs.readdirSync(POSTS).filter(f => f.endsWith(".md")).map(f => {
   const { data, body } = parseFront(fs.readFileSync(path.join(POSTS, f), "utf8"));
   // 必填字段缺失直接抛错（带文件名），避免生成半成品页面。
@@ -220,6 +273,8 @@ const posts = fs.readdirSync(POSTS).filter(f => f.endsWith(".md")).map(f => {
   const parsedDate = BlogTime.parse(rawDate);
   if (!parsedDate) throw new Error(f + " 的 date 格式不对（支持 YYYY-MM-DD 或 YYYY-MM-DD HH:mm）");
   // 归一化：type 只认 essay，其它都当 article；渲染正文、slug 默认取文件名（去掉 .md）、阅读时长由 BlogTime 计算。
+  // 【2026-12-27 注】slug 优先级：front matter 的 slug 字段 > 文件名去 .md；它会被直接拼成 blog/<slug>/ 目录与 URL，手写时只用安全字符。
+  // 阅读时长有两个函数：BlogTime.readingMinutes(body) 给结构化分钟数（minutes，模板没直接显示），BlogTime.readingLabel(body) 给“阅读约 X 分钟”展示文案（readLabel）。
   const type = data.type === "essay" ? "essay" : "article";
   const rendered = renderMarkdown(body);
   const slug = data.slug || f.replace(/\.md$/, "");
@@ -227,9 +282,13 @@ const posts = fs.readdirSync(POSTS).filter(f => f.endsWith(".md")).map(f => {
   // 展开原始元数据并补上计算好的字段：date 归一化存储值、dateLabel 展示文案、dateIso 含时区的 ISO、slug、type、tags 数组、draft 布尔、html/toc、minutes、readLabel。
   return { ...data, date: parsedDate.value, dateLabel: parsedDate.label, dateIso: parsedDate.iso, slug, type, tags: Array.isArray(data.tags) ? data.tags : [], draft: /^true$/i.test(String(data.draft || "")), html: rendered.html, toc: rendered.toc, minutes, readLabel: BlogTime.readingLabel(body) };
 // 草稿过滤：只有命令行带 --drafts 时才保留 draft: true 的文章；正常构建不发布草稿。
+// 【2026-12-27 注】draft 的判定写在上面返回对象里：/^true$/i.test(String(data.draft || ""))，只有 true（不分大小写）才算草稿，
+// 写 yes / 1 / 空都不会被当草稿；但无论是否草稿，正文渲染与字段校验都已执行，所以草稿格式坏了构建一样报错。
+// 过滤发生在排序与所有写盘之前：--drafts 的预览产物可能包含草稿文章页，绝不提交。
 }).filter(p => SHOW_DRAFTS || !p.draft);
 // 防止把已经迁移到 Firestore 的文章又放回静态目录（否则列表会重复、旧 URL 会被静态页覆盖）
 for (const p of posts) if (MIGRATED.has(p.slug)) throw new Error("已迁移到 Firestore 的文章仍留在 blog/posts/：" + p.slug + "（请删除对应 .md）");
+// 【2026-12-27 注】这道检查在草稿过滤之后；只有“会被本次构建发布”的文章才触发报错，草稿状态里残留已迁移 slug 不会中断构建。
 // 静态文章按真实发布时间新→旧排序（与公开列表默认一致，无 JS 时静态列表也是这个顺序）；同一时间固定按 slug 升序。
 posts.sort((a, b) => BlogTime.comparePosts(a, b, "new"));
 // 确保输出目录存在（已存在时不报错）。
@@ -237,6 +296,11 @@ fs.mkdirSync(OUT, { recursive: true });
 // 清理已删除文章留下的旧生成目录（只认带 blog-article 标记的目录，不碰 assets/posts/tests/README）
 const keepSlugs = new Set(posts.map(p => p.slug));
 // 清理旧文章目录的遍历：白名单跳过非文章目录/文件与已迁移的 slug；只删除带 blog-article 标记的旧文章目录，避免误删 assets、posts、tests 等。
+// 【2026-12-27 注】这是整份脚本唯一会删除仓库文件的地方，保护有三层：
+//   ① 跳过白名单 assets / posts / tests / README.md / blog.css / blog.js / feed.xml，遇到非目录也跳过；
+//   ② 跳过本次要生成的 slug（keepSlugs）与 MIGRATED 里的 slug（重定向页由第二步重新写出）；
+//   ③ 目录里必须同时有 index.html 且内容含 class="blog-article" 才 fs.rmSync 递归删除——手动维护的页面或测试目录不会被误删。
+//   name 是 blog/ 下的直接子项名；被删的是“曾经由本脚本生成、现在已没有对应文章”的旧文章目录。
 for (const name of fs.readdirSync(OUT)) {
   if (["assets", "posts", "tests", "README.md", "blog.css", "blog.js", "feed.xml"].includes(name)) continue;
   const d = path.join(OUT, name);
@@ -258,6 +322,7 @@ function migratedPage(slug) {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="robots" content="noindex, follow"><meta http-equiv="refresh" content="0;url=${attr(target)}"><link rel="canonical" href="${SITE}${attr(target)}"><title>文章已迁移 · 毛毛的博客</title><link rel="stylesheet" href="/site-icons.css?v=1"><script src="/site-icons.js?v=1"></script></head><body><p><a class="mm-back-home" href="/">← 返回主站</a></p><p>这篇文章已迁移到 <a href="${attr(target)}">新地址</a>，正在跳转…</p><script>/* 已迁移到 Firestore 的旧文章地址兼容跳转页：本页 noindex，只负责跳转；location.replace 不新增历史记录，并保留原地址的 #hash 锚点；真正的文章内容由 blog/post.html 向 Firestore 读取，删除后不会显示旧静态正文。 */location.replace(${JSON.stringify(target)} + location.hash);</script></body></html>`;
 }
 // —— 第二步：为每个已迁移的旧 slug 生成重定向页（不会进静态列表、feed、sitemap）——
+// 【2026-12-27 注】MIGRATED 里的每一项都会写出 blog/<slug>/index.html，重复构建只是覆盖；页面内容见下方 migratedPage()。
 for (const slug of MIGRATED) {
   const dir = path.join(OUT, slug); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "index.html"), migratedPage(slug));
@@ -266,14 +331,20 @@ for (const slug of MIGRATED) {
 fs.writeFileSync(path.join(OUT, "index.html"), pageList(posts));
 // —— 第四步：为每篇已发布静态文章生成 /blog/<slug>/index.html ——
 // posts 已按新→旧排序：prev 是更新的一篇，next 是更早的一篇，页脚导航按此顺序；i 是当前下标。
+// 【2026-12-27 注】posts 为空（当前只有草稿时）整个循环不执行；非空时 indexOf(p) 按对象引用找到下标（数组里是同一批对象），
+// 首篇 prev 为 undefined、末篇 next 为 undefined，模板里有则渲染按钮、没有就不渲染。
 for (const p of posts) {
   const dir = path.join(OUT, p.slug); fs.mkdirSync(dir, { recursive: true });
   const i = posts.indexOf(p), prev = posts[i - 1], next = posts[i + 1];
   // 目录：有 h2/h3 才渲染 nav.blog-toc，lv 决定 toc-h2/toc-h3 缩进，id 与正文标题锚点一致。
+  // 【2026-12-27 注】toc 条目来自 renderMarkdown() 收集的 {lv, id, text}；text 已经过 plain() 去标签，再用 esc() 放进链接文字；id 来自 slug()（只含字母数字汉字与连字符），直接进 href="#…"。
   const toc = p.toc.length ? `<nav class="blog-toc" aria-label="文章目录"><h2>目录</h2><ol>${p.toc.map(t => `<li class="toc-${t.lv}"><a href="#${t.id}">${esc(t.text)}</a></li>`).join("")}</ol></nav>` : "";
   // 可选 updated 字段由 BlogTime 解析成显示文案；JSON-LD 的 dateModified 使用 +08:00 ISO，缺失时与 datePublished 相同。
+  // 【2026-12-27 注】BlogTime.parse 对格式不对的 updated 返回空，这里用 && 短路当作“没有更新于”；updated 不是必填，写错不会让构建失败，只是不显示。
   const updatedLabel = p.updated && BlogTime.parse(p.updated) ? BlogTime.label(p.updated) : "";
   // 结构化数据（Schema.org BlogPosting）：标题、发布/修改时间、作者、摘要与主页面地址；末尾把小于号转成 Unicode 转义，防止正文里的标签提前结束脚本块。
+  // 【2026-12-27 注】JSON.stringify 默认不转义 <；模板里用 jsonld.replace(/</g, "\u003c") 把所有 < 换成字符串里的 \u003c 写法，
+  // 这样即使标题/摘要里有 </script> 也不会提前结束 <script type="application/ld+json"> 块。author 是写死的 "毛毛"，与页面署名一致。
   const jsonld = JSON.stringify({ "@context": "https://schema.org", "@type": "BlogPosting", headline: p.title, datePublished: p.dateIso, dateModified: p.updated && BlogTime.parse(p.updated) ? BlogTime.iso(p.updated) : p.dateIso, author: { "@type": "Person", name: "毛毛" }, description: p.summary, mainEntityOfPage: SITE + "/blog/" + p.slug + "/" });
   // 文章页正文模板：面包屑与复制链接、阅读进度条、文章头（时间/类型/时长/标题/导语/标签/可选封面）、渲染好的正文、页脚（作者、可选更新于、上一篇/下一篇）。
   const body = `<main class="mm-main"><div class="mm-container blog-wrap blog-article-wrap"><!-- 区块：文章页主内容（/blog/<slug>/index.html 由 build-blog.mjs 生成；时间、类型、阅读时长在构建时写入；data-post-slug 与 data-source=static 供 blog.js、blog-admin.js 使用） --><p class="blog-crumb"><a href="/blog/">← 返回博客</a><button type="button" id="copyLink" class="blog-copy">复制链接</button></p>
@@ -284,20 +355,32 @@ for (const p of posts) {
   <!-- 文章页脚：作者、类型、可选「更新于」；上一篇/下一篇按钮由 posts 中的相邻文章生成（没有就不渲染） -->
   <footer class="blog-foot"><p>作者：毛毛 · ${p.type === "essay" ? "感言" : "文章"}${updatedLabel ? ` · 更新于 ${esc(updatedLabel)}` : ""}</p><div class="blog-nav">${prev ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(prev.slug)}/">← ${esc(prev.title)}</a>` : ""}${next ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(next.slug)}/">${esc(next.title)} →</a>` : ""}</div></footer></article>${toc}</div></div></main><script type="application/ld+json">${jsonld.replace(/</g, "\u003c")}</script>` + BLOG_END;
   // 写文件：LEAD(标题、摘要、canonical、额外的 author meta) + 文章正文（其中已拼接尾部脚本 BLOG_END）。
+  // 【2026-12-27 注】注意 body 模板末尾已经拼了 BLOG_END（含 shells 的 </body></html>），不要再重复追加；LEAD 只负责 <head> 到 <body> 开头的公共头部。
+  // 每篇文章写 blog/<slug>/index.html（UTF-8）；目录名就是 slug，写之前 mkdirSync(recursive) 确保存在。
   fs.writeFileSync(path.join(dir, "index.html"), LEAD(p.title + " · 博客 · 毛毛的网站", p.summary, SITE + "/blog/" + p.slug + "/", '<meta name="author" content="毛毛">') + body);
 }
 // —— 第五步：生成 RSS（blog/feed.xml）并更新根 sitemap.xml 的博客条目 ——
 // feed 的 pubDate 用同一个 BlogTime.parseMs 转成 UTC 字符串。
+// 【2026-12-27 注】RSS 2.0 只收静态文章（posts 数组，不含 Firestore 动态文章与已迁移文章）；没有正文，只有标题/链接/guid/时间/摘要，全部字段经 esc() 转义。
+// pubDate 是 RFC 1123 格式的 UTC 时间（toUTCString），阅读器自己换算时区；guid 用文章永久链接并标 isPermaLink="true"。
 const feedItems = posts.map(p => `<item><title>${esc(p.title)}</title><link>${SITE}/blog/${esc(p.slug)}/</link><guid isPermaLink="true">${SITE}/blog/${esc(p.slug)}/</guid><pubDate>${new Date(BlogTime.parseMs(p.date)).toUTCString()}</pubDate><description>${esc(p.summary)}</description></item>`).join("");
 // RSS 2.0 XML：标题、链接、guid、发布时间与摘要都经 esc()；这是 XML 模板，不能写 HTML 注释。
 fs.writeFileSync(path.join(OUT, "feed.xml"), `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>毛毛的博客</title><link>${SITE}/blog/</link><description>文章与感言</description><language>zh-CN</language>${feedItems}</channel></rss>`);
 // sitemap.xml：先删掉旧的 /blog/ 条目（只匹配 /blog/ 开头的 url 块，保留其它页面），再补上列表页与每个静态文章地址；lastmod 用构建当天的 UTC 日期。
 // 这是 XML 文本处理，不加 HTML 注释。
+// 【2026-12-27 注】删除正则 /\s*<url><loc>https:\/\/maomaowang\.top\/blog\/[^<]*<\/loc>.*?<\/url>/g 逐段：
+//   \s* 先吃掉条目前的空白换行；<url><loc> 要求两个标签紧挨着；https:\/\/maomaowang\.top\/blog\/ 固定域名+路径前缀；[^<]* 到 </loc> 前；.*? 非贪婪到最近的 </url>。
+//   它只删“/blog/ 开头的 url 块”，首页等其它页面保留；如果以后手工把 sitemap 里的博客条目改成多行或换了属性顺序，这个正则会匹配不到，导致重复条目——要同步改正则。
+//   后面 lastmod 用 new Date().toISOString().slice(0, 10)：toISOString 是 UTC，所以日期不是北京时间的“今天”；
+//   每次构建都会把全部 /blog/ 条目的 lastmod 改成当天——只是重跑构建也可能看到 sitemap.xml 的日期 diff，提交前确认是不是自己想要的，不要顺手提交无关日期改动。
+//   写入前先检查存在 </urlset>（防止文件被破坏后静默写坏）。
 let sm = fs.readFileSync(path.join(ROOT, "sitemap.xml"), "utf8");
 sm = sm.replace(/\s*<url><loc>https:\/\/maomaowang\.top\/blog\/[^<]*<\/loc>.*?<\/url>/g, "");
 const urls = ["/blog/"].concat(posts.map(p => "/blog/" + p.slug + "/"));
+// 【2026-12-27 注】urls 的顺序就是 sitemap 里写入的顺序：先是博客列表页 /blog/，再按 posts 的新→旧顺序列静态文章；已迁移文章不会出现在这里。
 let add = urls.map(u => `  <url><loc>${SITE}${u}</loc><lastmod>${new Date().toISOString().slice(0, 10)}</lastmod></url>`).join("\n");
 if (!sm.includes("</urlset>")) throw new Error("sitemap 缺少 </urlset>");
 sm = sm.replace("</urlset>", add + "\n</urlset>"); fs.writeFileSync(path.join(ROOT, "sitemap.xml"), sm);
 // 构建结果摘要：文章数、是否含草稿与写出的路径（--drafts 预览产物不要提交）。
+// 【2026-12-27 注】这里打印的“篇”是 posts 数组长度（当前无已发布静态文章时为 0 篇）；含草稿时会追加“（含草稿）”提醒不要提交预览产物。
 console.log(`博客构建完成：${posts.length} 篇` + (SHOW_DRAFTS ? "（含草稿）" : "") + "；" + urls.join(" "));

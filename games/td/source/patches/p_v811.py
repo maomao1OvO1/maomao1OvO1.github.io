@@ -2,6 +2,22 @@
 # 《共鸣之塔》v8.11 历史补丁：给敌人贴图增加 orbs（发光球）/shapes（几何）/faces（表情）/armored（装甲）
 # 四套程序绘制风格；重写 enemySprite、渲染调用时带风格与怪种，新增设置按钮、切换函数和保存设置里的 art 字段。
 # 目标 p 是启动工作目录下的旧单文件 game.html；UTF-8 整读 s，rep 以 assert 要求 cnt 次命中后改内存，末尾统一写入。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.11 补丁——敌人美术风格可切换：提供 orbs（发光球，原版）/ shapes（几何派）/ faces（表情派）/ armored（装甲派）四套纯 Canvas 程序绘制风格（零图片资源，仍走 enemyTex 贴图缓存）；新增设置面板按钮与切换函数 cycleEnemyArt()。
+# 改了什么（共 6 次 rep()，每次 assert 旧片段恰好命中 1 次）：
+#   ① 整块替换 enemySprite：新增 ENEMY_ART = 'orbs'、ENEMY_ART_LIST 四套风格（key/name/tip）、ENEMY_SHAPE 把 16 种敌人映射到形状（normal circle、fast tri、armor hex、shield ring、boss star、healer cross、splitter blob、spawn2 circle、bomber spike、elite star、charger rect、thief diamond、phase ring、bulwark hex、airdrop tri）、
+#      enemyShapePath(g, shape, cc, rad)（按 shape 构建 Canvas 路径：tri 三顶点、hex 六顶点、star 10 顶点交替换半径 rad 与 rad*0.52、rect 方形、diamond 菱形、spike 16 顶点锯齿、cross 十字、blob 12 顶点半径带 sin 扰动、ring 内外两圆、其余整圆，最后 closePath）；
+#      新 enemySprite(color, r, flash, style, type)：style 默认 ENEMY_ART || 'orbs'；缓存键扩展为 color|Math.round(r*10)|flash|style|type；rr = Math.max(6, r) * 1.3，size = Math.ceil(rr * 2.6)（旧版 2.3，为装饰留出边距）；
+#      按 style 分支绘制：shapes 用几何路径 + 渐变填充 + 描边（线宽 max(1.6, rr*0.14)）+ 左上白色高光；faces 为球体 + 双眼（眼白与瞳孔）+ 嘴（boss/elite/charger 画锯齿凶嘴，其余画微笑弧）；armored 画半径 rr*0.84 球体 + 6 段外圈装甲弧（步长 1.047 rad）+ 内圈白弧 + 中心亮点；其余走原版发光球；
+#   ② 调用点：`var _tex = enemySprite(e.color, e.r, e.hitFlash > 0);` 改为多传 ENEMY_ART 与 e.type；
+#   ③ 设置面板在 #setFxBtn 之后新增 #setArtBtn「🎨 敌人美术：发光球」（背景 rgba(60,40,100,.85)）；
+#   ④ 在 var ENEMY_ART = 'orbs'; 之后紧跟 enemyArtName(key)（查 ENEMY_ART_LIST 返回 name，未知 key 回落第一个名称）与 cycleEnemyArt()（按当前 ENEMY_ART 在列表中的下标取下一项、更新 ENEMY_ART、清空 enemyTex = {} 让贴图按新风格重建、更新 #setArtBtn 文案、showTip 介绍、try saveSettings()、若 draw 存在则立即重绘、返回新 key）；
+#   ⑤ saveSettings 的 td_settings JSON 增加 art: ENEMY_ART 字段；紧接的 ⑥ 是相同文本的占位 rep（`var raw = localStorage.getItem('td_settings');` 新旧相同），没有真正从存档恢复 ENEMY_ART。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v811.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_q_perf（旧 enemySprite/enemyTex 与新调用点 `_tex = enemySprite(e.color, e.r, e.hitFlash > 0)`）、p_l_music（saveSettings 三元 JSON 行与 #setFxBtn 行）、p_a5（loadSettings 的 `var raw = ...` 行）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；6 处都通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 阅读提示（仅按代码可见行为）：本文件没有给 #setArtBtn 绑定 click 监听，cycleEnemyArt() 在可见代码中没有调用点；同时 ⑥ 是占位，loadSettings 没有读取 art 字段——所以「保存美术设置」写了键但重进游戏不会自动恢复风格，按钮点击也不会触发切换（这些缺口旧注释已指出，本轮只记录不改代码）。
+# 改版注意：四套风格共用 enemyTex 缓存字典，切风格必须清缓存（cycleEnemyArt 已做）；「装甲派」只是外观，和壁垒兵/重甲等战斗机制无关；ENEMY_SHAPE 漏掉的新怪会回落 circle；改绘制只影响贴图，不改变敌人半径/速度/血量等战斗数值。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

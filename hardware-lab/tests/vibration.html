@@ -14,6 +14,8 @@
         代码用 "vibrate" in navigator 做特性检测，缺失时 alert「你的浏览器不支持网页震动」。调用来自按钮 onclick（用户手势），
         部分浏览器/省电模式仍可能忽略或要求页面可见；navigator.vibrate 的布尔返回值没有被检查，失败时页面没有额外提示。
         主题只读取 localStorage 的 "darkMode"（兼容旧格式值 "1"）与 "theme"（值 "dark"），不写入。
+        【2026-12-27 注】“theme（值 "dark"）”不准确：实际判断是 `theme !== "light"`，即明确保存 "light" 且
+        旧键 darkMode 不是 "1" 时才为浅色，未保存或其它值都按深色（全站默认深色）。
   修改注意点：秒→毫秒乘 1000 与 0 表示停止是 Vibration API 的约定，不要改；输入框的 min/step/value 与提示文案不要随意改；
         stopVibrate() 没有先检测 vibrate 是否存在（不支持时点击会抛 TypeError，仅记录未改）；NaN（非数字输入）不会触发 <=0 的拦截，仅记录未改；
         外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释里不能出现 script 结束标签字面量。本次只新增中文注释，代码/数值/文案未改。
@@ -226,6 +228,8 @@ function stopVibrate() {
  * 文件：vibration.html 的第二段内联脚本（主题兼容，只被本页加载）
  * 用途：把主站保存在 localStorage 的主题偏好应用到本页 body。同时读取两种键：
  *   "darkMode" === "1"（较早的主站主题存储格式）或 "theme" === "dark"（当前格式），任一成立就加 dark-mode 类，都不成立就移除。
+ *   【2026-12-27 注】第二项实际是 `theme !== "light"`：未保存 theme（getItem 返回 null）也成立，
+ *   所以新访客默认加 dark-mode；只有明确 theme === "light" 且 darkMode !== "1" 才移除。
  * 函数：applyMainTheme() 只读存储、切换 body 的 class；脚本末尾立即调用一次，让暗色覆盖层样式在没有闪烁判断的情况下生效。
  * 注意：只读取不写入；若浏览器禁用存储，访问 localStorage 可能抛异常且此处未 try/catch（现状，仅记录）；不涉及网络/设备权限。
  * 修改注意点：若以后新增主题存储键，需要同步更新这里的兼容判断；内联脚本注释里不能出现 script 结束标签字面量。
@@ -234,6 +238,8 @@ function stopVibrate() {
 /**
  * 读取主站保存的主题并应用到本页：localStorage 的 "darkMode" 等于 "1"（旧键格式）或 "theme" 等于 "dark"（现键格式）任一成立，
  * 就通过 classList.toggle 给 body 加上 dark-mode 类；都不成立则移除该类（切回浅色）。
+ * 【2026-12-27 注】现键条件实际是 `theme !== "light"`：未保存 theme 时也成立（默认深色），只有明确保存
+ * "light" 且旧键不为 "1" 才会移除 dark-mode。
  * @returns {void} 无参数、无返回；副作用是改 body 的 class 列表，直接让上面第二段暗色样式生效或失效，无需刷新页面。
  *   注意：禁用存储时访问 localStorage 可能抛异常，此函数未包 try/catch（现状，仅记录）。
  */
@@ -248,6 +254,8 @@ function applyMainTheme(){
 
     // 两个条件用 || 合并：兼容旧格式 darkMode="1" 与新格式 theme="dark"；getItem 不存在该键时返回 null，与字符串比较为 false。
     // 注意 "1" 是字符串而不是数字；只读取这两个键，不写回、不删除。
+    // 【2026-12-27 注】第二项是 `!== "light"`，不是“等于 dark”：theme 键不存在时返回 null，`null !== "light"`
+    // 为 true，所以未保存主题的新访客也会被加成深色；上面的“不存在时为 false”只适用于第一项。
     const dark =
         localStorage.getItem("darkMode") === "1" ||
         localStorage.getItem("theme") !== "light";
@@ -267,6 +275,8 @@ applyMainTheme();
 </script>
 
 
+<!-- 区块：返回硬件大厅按钮（.hardware-back 由 ../hardware.css?v=2 固定到右上角，内联 onclick 只做相对路径跳转；
+     它位于主题脚本之后，不调用本页的 vibrate/stopVibrate；共享外壳生效后会被统一导航替代）。 -->
 <button
 class="hardware-back"
 onclick="location.href='../index.html'">

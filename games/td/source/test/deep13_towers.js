@@ -9,6 +9,7 @@
 
 // v6 炮塔定位重构 + 新增 2 塔（狙击 / 榴弹）专项验证
 // 用法: node test/deep13_towers.js work/t_role.html
+// 【2026-12-27 注】上面旧用法里的 work/t_role.html 是开发期样例文件，现仓库已不再提供；现在请传构建后的单文件 HTML，即 node test/deep13_towers.js game.html（参数仍是 argv[2]，脚本行为不变）。
 var fs = require('fs');
 var html = fs.readFileSync(process.argv[2], 'utf8');
 var blocks = html.match(/<script>[\s\S]*?<\/script>/g);

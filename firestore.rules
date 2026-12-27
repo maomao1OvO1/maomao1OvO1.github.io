@@ -1,4 +1,5 @@
 rules_version = '2';
+// 【2026-12-27 注】第 1 行的 rules_version = '2' 是 Firestore 规则语言版本（不是网站/应用版本号），不要改写或删除。
 // Firestore 安全规则（当前线上版本见 docs/firestore-rules.md 的发布记录）
 // 注意：公开上报无法仅靠规则证明分数真实；彻底防作弊需要服务端权威计分或 App Check。
 // 【文件用途】这是云端数据库 Firestore 的访问门卫：客户端（网页）每次读写都要在这里过检查，
@@ -6,6 +7,11 @@ rules_version = '2';
 // 【修改注意】此处任何字段、路径、条件或正则的增删都会改变线上权限；本次只补注释，未发布线上。
 // 发布前需备份、评审，并在未登录 / 普通用户 / 站长三类身份下回归；不要用浏览器结果或隐藏入口代替规则。
 // App Check 是 Firebase 的应用来源校验；它能抬高刷接口成本，但本仓库目前并未靠它证明成绩真实。
+// 【阅读导览】本文件从上到下分两层：先定义 5 个辅助函数（isOwner 识别站长身份；gameOk / goodScore 校验游戏成绩；
+// postOk 校验博客文章；annOk 校验站点公告），再按集合逐条 match 决定谁能读、谁能写；最后 /{document=**} 是默认拒绝兜底。
+// 常用对象：request.auth 是发起本次请求的登录用户（未登录为 null）；request.resource.data 是“这次想写入的新数据”；
+// resource.data 是“已存在的旧数据”（读取、更新、删除时才用得到）。allow read 同时管 get/list，allow write 同时管 create/update/delete；
+// 这些函数只做“数据形状 + 身份”的校验，不能证明成绩真实，也不能检查数组里每个元素的内容。
 service cloud.firestore {
   // v2 规则语言；databases/{database}/documents 覆盖默认数据库下所有文档路径。
   match /databases/{database}/documents {
@@ -13,6 +19,8 @@ service cloud.firestore {
     // 且登录 UID 等于站长 Firebase UID，三者缺一不可。普通注册用户和未验证邮箱都不算站长；
     // 前端 localStorage 里的邮箱/昵称只能决定按钮显不显示，绝不能拿来当写入凭据。
     // 旧注释保留作历史提醒：真实邮箱不要写入仓库，比较改用不会泄露邮箱的 UID。
+    // 【2026-12-27 注】下方 return 第三行行尾的旧注释“替换为站长邮箱占位”已过时：现在比较的是已配置好的站长 UID 常量
+    // （不是邮箱，也不要把它或真实邮箱复制进任何注释）；前两条要求“已登录 + 邮箱已验证”，第三条才比对 UID。
     function isOwner() {
       return request.auth != null
         && request.auth.token.email_verified == true

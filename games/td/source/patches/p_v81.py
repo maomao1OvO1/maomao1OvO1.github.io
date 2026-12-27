@@ -3,6 +3,27 @@
 # 以及三种机制新怪（壁垒兵高爆发减伤、相位兵轮流免疫元素/物理、空降兵从 45% 路程出现），并加无尽维护费。
 # p 是启动工作目录下的旧单文件 game.html（不是脚本目录），不是当前 src/ 的工具；UTF-8 整读 s，rep 以
 # assert 确认每块整段锚点恰好 cnt 次后只改内存，全部成功才在末尾统一写回，因此断言失败不落盘。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.1 补丁——① 新增波间商店（用金币购买即时战力，价格随波上涨、每轮 4 件、可付费刷新）作为金币出口；② 新增三种机制轮换怪：壁垒兵（高爆发减伤）、相位兵（轮流免疫元素/物理）、空降兵（从 45% 路程处出现）；③ 加无尽专属维护费。
+# 改了什么（共 9 次 rep()，rep 用 assert s.count(old) == cnt 校验后改内存 s）：
+#   ① 在 var PACT_POOL = [ 之前插入商店实现：SHOP_POOL 10 件商品（紧急维修 80 金回 3 血、能量护盾 120 金护盾 +4、战术档案 200 金随机 1 张强化卡 apply、军火补给 350 全塔伤害 +8%、超频模块 350 攻速 +8%、雷达组网 280 射程 +8%、腐蚀弹头 300 无视护甲 +15%（封顶 1）、投资合约 400 利息 +6%、寒流预置 260 减速持续时间 +20%、毒素储备 300 中毒伤害 +25%）；
+#      shopStock 库存数组；shopPrice(base) = Math.round(base * (1 + Math.min(3, wave * 0.05)))（每波 +5%，最多加价到 +300%）；rollShop() 从 SHOP_POOL.slice() 随机抽 4 件不重复商品（sold:false）；
+#      renderShop() 在 #buffList 渲染「🛒 波间商店 · 第 N 波」、当前金币 goldText()、每件商品按钮（买不起/已售罄置灰，已售罄显示「已售罄」）、点击时 goldSub(price) + item.apply() + item.sold = true + recalcResonance/updateHud/SFX.coin/飘字/重绘；
+#      底部「🔄 刷新商品」花 shopPrice(60) 金币重新 rollShop；「🚪 离开商店」隐藏 #buffOv 并 showBuffChoices()；openShop() 设 running=false; paused=true，若库存为空或全部售罄则 rollShop()，renderShop() 后显示 #buffOv；
+#   ② 在 showBuffChoices 的 `el.appendChild(btn); }); document.getElementById('buffOv').classList.remove('hidden'); } function recalcResonance(){` 之间插入「🛒 进波间商店」按钮（点击隐藏 #buffOv 后 openShop()）；
+#   ③ 在 v8.0 盗金贼注释前新增 ENEMIES 三条：bulwark（壁垒兵 hp430 speed0.70 gold30 armor0.15 absorb:true）、phase（相位兵 hp270 speed1.05 gold26 phase:true）、airdrop（空降兵 hp210 speed1.20 gold24 airdrop:true）；
+#   ④ spawnEnemy 对象追加 absorb: !!d.absorb、phase: !!d.phase / phaseElem: 0 / phaseT: 5.0（0=免疫元素，1=免疫物理）、airdrop: !!d.airdrop；
+#   ⑤ hitEnemy 在 shieldBuffT 减伤两行后追加：壁垒兵 if (e.absorb && dmg > e.maxhp * 0.25) dmg *= 0.35（单次伤害超过其最大血量 25% 时减免 65%）；
+#      相位兵：isElemTower = fire/ice/thunder/poison，isPhysTower = phys/sniper/mortar，当 (phaseElem === 0 且是元素塔) 或 (phaseElem === 1 且是物理塔) 时 dmg *= 0.15；
+#   ⑥ updateMobSkills 的 if (e.charge){ 之前插入相位兵切换：phaseT -= dt，<= 0 时重置为 5.0 并翻转 phaseElem；
+#   ⑦ spawnEnemy 末尾（totalPath 赋值与 `}); }` 之后）对 d.airdrop 重定位：total2 = pathLenToWp(WAYPOINTS.length - 1) || 1，target2 = total2 * 0.45，找第一个 pathLenToWp(k3 + 1) >= target2 的航点 wpi2，把最新敌人 eDrop 的 x/y/wp/done 设为该航点坐标与累计路程；
+#   ⑧ waveComp 在 thief 行之后新增：w >= 14 加 phase 1 + floor((w - 14) / 5) 间隔 1.45；w >= 16 加 bulwark 1 + floor((w - 16) / 5) 1.70；w >= 18 加 airdrop 1 + floor((w - 18) / 6) 1.50；
+#   ⑨ 在 `if (endless) saveEndless(true);` 之前插入维护费：if (endless && towers.length){ lvSum = 所有塔 lv 之和；upkeep = lvSum * 3；若 upkeep > 0 则 goldSub(upkeep) 并飘「维护费 -N（M 塔 · 共 S 级）」}。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v81.py（脚本读写相对路径 p='game.html'，不是脚本目录）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已应用 p_v80a（PACT_POOL 锚点、盗金贼注释行、thief 的 spawnEnemy 字段行、waveComp 的 thief 行、showBuffChoices 旧结尾）、p_p_quality（BUFFS.shieldHP）、p_o_cards（BUFF_POOL）、p_a4/p_j_save（saveEndless(true) 行）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；全部 9 处通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 【2026-12-27 注】⑧ 的旧注释写维护费按「塔数 × 等级总和 × 3」，但按代码实际 upkeep = lvSum * 3，只乘等级总和；towers.length 只用于判断非空和显示「N 塔」，并不乘进费用。
+# 改版注意：商店复用 #buffOv / #buffList 弹层（与强化卡、契约、技能说明共用）——v8.12 因此要给这些面板补 setSkipBtnVisible(false) 防刷金币；商店价格是每波 +5% 线性涨（封顶 +300%），刷新固定按 60 金基准计价；空降兵的 done 必须同步设置，否则索敌会把它当刚出生。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

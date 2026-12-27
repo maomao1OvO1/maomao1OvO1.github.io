@@ -57,7 +57,7 @@
     #localStorage/#sessionStorage/#cookie/#serviceWorker；#userAgent（内联小字样式）。
     .ok/.no/.warn 分别表示可用或允许/不可用或拒绝/提示或未询问；刷新按钮 location.reload()，
     .hardware-back 与 .mm-back-home 只负责跳转。没有列表查询接口或动态生成的卡片。
-  · 权限与隐私：页面加载即自动做特性探测，不需要用户点击。摄像头与麦克风只查“权限状态”
+  · 权限与隐私：页面加载即自动做特性探测，不需要用户点击；其中电池（navigator.getBattery）不需要授权弹窗。摄像头与麦克风只查“权限状态”
     （navigator.permissions.query，不调用 getUserMedia、不弹授权、不打开设备，浏览器不支持或
     不允许查询时显示橙色提示）。地理定位只查 navigator.geolocation 是否存在，不请求位置；
     振动只查 navigator.vibrate 是否存在，不触发振动；Service Worker 只做存在性判断，不注册；
@@ -65,7 +65,8 @@
     __device_test__ 后立即删除（只在浏览器存储内，不落库/不上传）；电池是本页唯一异步读取实际
     电量/充电状态的能力（navigator.getBattery，主要见于 Chromium 系，其他浏览器可能无此 API 或拒绝读取）。
     UA 字符串会显示在页面，属于可被用于粗粒度识别浏览器的信息，但只在本机 DOM 展示，不上传/保存。
-  · 修改注意：新增状态项要同时补 HTML 的 id、set() 的用法及对应状态类；别把各能力探测结果改成
+  · 修改注意：新增状态项要同时补 HTML 的 id、set() 的用法及对应状态类；本页在加载时读一次
+    localStorage.theme 决定深色类（实际条件 `theme !== "light"`，未保存按深色），不写回存储；别把各能力探测结果改成
     实际调用（会触发授权或振动）。特性“存在”不等于授权允许/硬件可用；电池、权限、存储、时间
     各自失败时要保留回退文案。共享脚本/样式更新按站点约定改 ?v=；本页手写内联脚本、style 内
     注释不能放入模板字符串，也不能写 script 结束标签的字面量；不要把测试数据送入网络请求。
@@ -563,6 +564,8 @@ color:#777;
    sessionStorage；"serviceWorker" in navigator。除最后直接写 textContent 的 #userAgent 外，DOM 写入
    都通过 set(id,text,type) 找已有 .value 节点；卡片 id 清单见文件头。
    主要流程：① 只读 localStorage.theme，为 "dark" 时加 body.dark-mode；② 同步填基本信息、屏幕/像素估算、
+   【2026-12-27 注】第①步实际是 `theme !== "light"`：只有明确保存 "light" 才不加 dark-mode，未保存或其它值都
+   按深色（全站默认深色）；本页不读旧键 darkMode。
    性能；③ 用 in/布尔探测手柄、振动、触摸、地理定位、电池，再经 yesNo/set 上色；④ 不 await 地发起
    两个权限查询和 getBattery 的 Promise 链，结果晚到会覆盖对应单元格；⑤ 用“写后删”试探两种 Web
    存储，读 cookieEnabled、探测 Service Worker、显示 UA；⑥ 给 online/offline 和屏幕方向 change
@@ -585,6 +588,8 @@ color:#777;
 // 读取 localStorage 中保存的主题值；若为 "dark" 则给 body 加上 dark-mode 类，
 // 使页面切换到深色外观（对应上方"深色模式·黑调覆盖层"样式）。
 // 区块：加载时主题恢复（只认 theme 键；不像 battery.html 那样兼容旧 darkMode==="1"）。
+// 【2026-12-27 注】实际判断是 `!== "light"`：明确保存 "light" 才不加 dark-mode，未保存或其它值都按深色
+// （全站默认深色）。
 // 这里只读取，不写回也不监听变化；若存储访问被浏览器禁用而抛错，后面整段检测脚本都不会执行。
 
 if(

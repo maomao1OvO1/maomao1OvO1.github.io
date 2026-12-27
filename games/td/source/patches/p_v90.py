@@ -7,6 +7,21 @@
 # ④ spawnEnemy 有第二路时随机 pi=0/1，p0/p1、totalPath/pathIdx 都按该路；空降兵重定位也改用 _pl/pi 算 45% 路程；
 # ⑤ 移动 tgt 用 e.pathIdx||0 取自己的下一航点。末尾同文替换是保留锚点计数的 no-op；召唤继承父路由 p_v826 后续补。
 # 若只改寻路不改总长/初始 wp/寻路字段，次路敌人可能走错路或进度计算失真；所有入口要保持 0 主路、1 次路。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.10 双入口多路径补丁（第一批）——给第 9 / 12 / 15 关加第二条入口路径 path2；新增 WAYPOINTS2 全局、buildPath 标记两条路的路径格（都不能建塔）；waypointPx / pathLenToWp 增加入口参数 pi（0=主路，1=次路）；敌人生成时随机分配到两条入口之一并记录 pathIdx，行进/空降/长度全部沿自己的入口计算。
+# 改了什么（共 12 次 rep() 调用，其中 1 次为相同文本的占位；每次 assert 旧片段恰好命中 1 次）：
+#   ①–③ LEVELS：为 `9 · 阶梯`（waves 26、gold 138、diff 0.96）追加 path2:[[0,9],[5,9],[5,6],[10,6],[10,9],[15,9]]；为 `12 · 交错`（waves 32、gold 126、diff 1.10）追加 path2:[[11,0],[11,3],[15,3],[15,9]]；为 `15 · 终局`（waves 38、gold 112、diff 1.26）追加 path2:[[4,9],[4,6],[9,6],[9,2],[14,2],[14,9],[15,9]]；
+#   ④ 在 `var WAYPOINTS = LEVELS[0].path;` 后新增 `var WAYPOINTS2 = null;`；⑤ buildPath 重写：把原单路循环抽成局部函数 markPath(list)（对 list 相邻航点之间的每个格写 pathSet[x + ',' + y] = true），先后调用 markPath(WAYPOINTS) 与 markPath(WAYPOINTS2)（两条路的格子都不可建塔）；
+#   ⑥ waypointPx(i) 改为 waypointPx(i, pi)：list = (pi === 1) ? WAYPOINTS2 : WAYPOINTS，取 list[i]，返回 { x: cx(w[0]), y: cy(w[1]) } 或 null；不传 pi 的旧调用仍走主路；
+#   ⑦ pathLenToWp(i) 改为 pathLenToWp(i, pi)：list = (pi === 1 && WAYPOINTS2) ? WAYPOINTS2 : WAYPOINTS，循环 k < i && k < list.length - 1 累加 waypointPx(k, pi) 到 waypointPx(k + 1, pi) 的直线距离；
+#   ⑧ spawnEnemy：新增 `var pi = (WAYPOINTS2 && Math.random() < 0.5) ? 1 : 0;` 并用 waypointPx(0, pi)、waypointPx(1, pi) 取起点/下一航点（只有存在 WAYPOINTS2 的地图才随机二选一）；
+#   ⑨ spawnEnemy 对象：在 totalPath 之前新增 pathIdx: pi，totalPath 改为 pathLenToWp((pi === 1 ? WAYPOINTS2.length - 1 : WAYPOINTS.length - 1), pi) || 1；
+#   ⑩ 空降兵重定位块：_pl = (pi === 1 && WAYPOINTS2) ? WAYPOINTS2 : WAYPOINTS；total2 = pathLenToWp(_pl.length - 1, pi) || 1；wpi2 循环用 pathLenToWp(k3 + 1, pi)；pp2 = waypointPx(wpi2, pi)；eDrop.done = pathLenToWp(wpi2, pi)；
+#   ⑪ 行进：`var tgt = waypointPx(e.wp + 1);` 改为 `waypointPx(e.wp + 1, e.pathIdx || 0)`；⑫ 占位 rep：`var nx2 = waypointPx((wp || 0) + 1) || { x: x, y: y };` 新旧相同，不改内容（召唤物继承父级入口由后续 p_v826 补上）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v90.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_a4 / 更早版本的 LEVELS 三条关卡定义、p_v81（空降兵重定位旧块）、p_c_mobs（totalPath 字段行）、p_v80a（spawnEnemy 的 steal 字段行附近结构）、p_a3 / p_v83（pathLenToWp 原实现、waypointPx 原实现）等前序补丁；本补丁只完成第一批，还需 p_v90b 在 startLevel / 静态底图 / 开场提示里接入 path2。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；12 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
+# 改版注意：入口约定始终是 0 = 主路（WAYPOINTS）、1 = 次路（WAYPOINTS2）；WAYPOINTS2 为 null 时所有查询回落主路（单入口地图与教学关行为不变）；任何按航点索引取坐标或算长度的新代码都要带上 pi/e.pathIdx，否则双入口地图会混路；两条路的 pathSet 都要标成禁建格。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

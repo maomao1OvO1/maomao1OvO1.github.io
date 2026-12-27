@@ -366,6 +366,8 @@ onclick="location.href='../index.html'">
  * 文件：camera-test/tests/microphone.html 的主题同步脚本（独立于麦克风逻辑）。
  * 用途：执行时读主站偏好并给 body 切换 dark-mode 类，让 ../hardware.css 与内联深色覆盖层显示正确主题。
  * 依赖：localStorage 与已解析的 body（脚本在 body 末尾）。流程：同时兼容 darkMode="1" 和 theme="dark" →
+ *   【2026-12-27 注】theme 分支实际写作 `theme !== "light"`：未保存或其它值都算深色，只有明确保存 "light"
+ *   且旧键 darkMode 不是 "1" 时才移除 dark-mode（全站默认深色，不是“theme 等于 dark 才算深色”）。
  *   applyMainTheme() → 立即调用一次。无网络请求、不写存储、不监听后续主题变化。
  * 修改注意点：两种键是历史兼容写法，不能只保留一个；改键名会让旧偏好失效。本脚本注释内不得写 script 结束标签字面量。
  */
@@ -374,6 +376,8 @@ onclick="location.href='../index.html'">
  * @returns {void} 无返回值。
  * 副作用：仅读取 localStorage 的 darkMode 与 theme，任一命中深色写法就给 document.body 切换 dark-mode 类；
  *   不保存偏好、不发请求。localStorage 若被浏览器策略禁用会抛错，本函数未捕获。
+ *   【2026-12-27 注】“任一命中深色写法”对 theme 来说实际是“不等于 light”：theme 未保存的新访客也会被
+ *   判为深色（全站默认深色）；真正回到浅色需要 theme === "light" 且 darkMode !== "1"。
  */
 function applyMainTheme(){
 

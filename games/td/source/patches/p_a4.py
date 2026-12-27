@@ -5,6 +5,26 @@
 # 目标来源：第一个命令行参数优先，否则用旧手机端 DEFAULT；不是当前 src/ 的补丁入口。
 # 工作方式：按 PATCHES 顺序对内存文本替换，全部成功后才 UTF-8 覆盖写回；若已有新标记则直接 exit(0)。
 # 迁移注意：选关/结算/存档零散但相互依赖，须整组成功；不能只落一半导致星数/无尽按钮与读档字段失配。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v4.1 补丁两项——① 无尽模式（地图沿用第 1 关、波次无上限、记录最高波次）；② 三星评价（按通关时基地剩余血量给 1–3 星）。
+# 改了什么（PATCHES 共 13 项，按列表顺序对内存文本做整段替换，每处 old 必须全文恰好命中 1 次）：
+#   ① #clearOv 加 #clearStars（☆☆☆）与 #clearNewRec（新纪录行）；② #overOv 加 #ovEndless（♾ 无尽最高波次）；
+#   ③ 主循环里给 levelClear 条件加 !endless；④ td_prog 存档增加 stars 字段并补旧存档兜底，新增 starsForHp / starStr、endless 标记、endlessUnlocked / endlessBest / saveEndlessBest；
+#   ⑤ 选关界面显示每关已得星数（有星标黄）并追加 ♾ 无尽按钮 #endlessBtn（未解锁时半透明并加锁）；⑥ startLevel 先置 endless=false；
+#   ⑦ 新增 startEndless()：startLevel(0) → endless=true → WAVES_TOTAL=999 → 标题改「♾ 无尽」；⑧ 暂停面板在无尽模式不显示「/ 总波数」；
+#   ⑨ levelClear 计算本次星数，仅当优于 prog.stars[lvIndex] 时写入，并更新星数/新纪录文字；⑩ gameOver 调 saveEndlessBest() 写 td_endless_best 并显示 #ovEndless；
+#   ⑪ restartBtn 在无尽模式改调 startEndless()；⑫ toLevelsBtn 退出前在无尽模式补记最高波次；⑬ resumeGame 在无尽模式不再弹出第一关新手提示栏。
+# 关键数值：基地满血 MAXHP=20，starsForHp：hp>=18 三星、hp>=12 二星、其余一星；starStr 把星数夹在 0..3；
+#   无尽解锁条件 endlessUnlocked() = prog.unlocked >= 2 或 prog.best[0] > 0（至少通过第 1 关）；WAVES_TOTAL=999 用大数模拟「无上限」；
+#   localStorage 键：进度 td_prog、最佳波次 td_endless_best。它们都是旧版浏览器本地存储，不涉及服务器。
+# 怎么使用（历史留档）：python3 p_a4.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前 src/ 多文件版本不适用，不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys / os；纯文本替换，不执行 JS。
+# 风险与副作用：目标不存在 exit(1)；若同时检测到 'function startEndless()'、'td_endless_best'、'starsForHp' 三个标记，会打印“已打过”并 exit(0)，不写回；
+#   任一锚点非唯一则 exit(1) 且未写回；13 处都成功才 io.open(target, 'w') 覆盖目标（无备份）。三个幂等标记只防重复，不等于逐条验证。
+# 改版注意：选关 / 结算 / 存档互相依赖，13 项必须成组应用；当前版本要调星数阈值、无尽解锁或存档结构，请改 src/ 源文件并跑对应测试。
+# 逐项阅读提示：③ 的旧代码是主循环里 `if (wave >= WAVES_TOTAL){ levelClear(); return; }`，新代码加 !endless 即可让无尽模式永不结算；
+#   ⑦ startEndless() 必须先 startLevel(0) 再单独设 endless=true 与 WAVES_TOTAL=999（startLevel 自己会把 endless 置回 false）；⑨ 新纪录只在「本次星数 > 历史最好星数」时写 prog.stars[lvIndex]；
+#   ⑩ saveEndlessBest() 内部有 if (!endless) return 0; 所以普通关调用不会写入无尽纪录；⑬ 新手提示栏只给普通第一关保留。
 import io, sys, os
 
 DEFAULT = '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'

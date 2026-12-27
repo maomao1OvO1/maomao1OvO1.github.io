@@ -345,7 +345,8 @@ button {
 
 /* 区块：深色主题覆盖 —— body.dark-mode / .dark-mode button
    由页首内联脚本按 localStorage["theme"] === "dark" 给 body 加 .dark-mode 后生效；
-   这是页面级手动深色覆盖（只改页面背景/文字与按钮），不等同于系统 prefers-color-scheme 自动暗色。 */
+   这是页面级手动深色覆盖（只改页面背景/文字与按钮），不等同于系统 prefers-color-scheme 自动暗色。
+   【2026-12-27 注】旧说明“=== "dark" 才加”不准确：脚本实际判断 theme !== "light"——只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本口径一致；prefers-color-scheme 是浏览器的系统配色媒体查询，本页没有使用它。 */
 /* ===== 深色模式 ===== */
 
 body.dark-mode{
@@ -418,10 +419,11 @@ body.dark-mode{
      本页的 addScore() 只在黑棋（玩家）获胜时调用它；分数要经过 report.js 的 GAME_LIMITS["gomoku"] 白名单与范围校验（0~1000000 的整数）。 -->
 <script src="report.js?v=4"></script>
 
-<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键，等于 "dark" 时给 body 加 .dark-mode；放在内容前以免先亮后暗闪烁。 -->
+<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键，等于 "dark" 时给 body 加 .dark-mode；放在内容前以免先亮后暗闪烁。【2026-12-27 注】实际判断是 theme !== "light"：只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本一致。 -->
 <script>
 
 // 初始化：读的是全站约定的 localStorage 键 "theme"，用严格等于比较值 "dark"；该键由全站主题切换器写入。
+// 【2026-12-27 注】上面“用严格等于比较值 'dark'”与实际不符：代码是 if(localStorage.getItem("theme") !== "light")，只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本口径一致。
 // 本段只给 body 加一次 .dark-mode 类，不写存储；localStorage 被禁用时访问可能抛错（与其它页面的主题读取写法相同，未改）。
 // ===== 读取深色模式 =====
 
@@ -488,7 +490,8 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()（按它自己的文件头说明，第一版是一步评分式 AI，搜索未完全接入）；
      本页若发现 proAIMove 未定义会降级调用普通 aiMove()。注意：proAI.js 内部把 1 当玩家(白)、2 当 AI(黑)，
-     与本页主程序 1=黑、2=白 的约定相反，读两处代码时不要混淆（既有实现的不一致，只记录不改外部文件）。 -->
+     与本页主程序 1=黑、2=白 的约定相反，读两处代码时不要混淆（既有实现的不一致，只记录不改外部文件）。
+     【2026-12-27 注】上面“proAI.js 把 1 当玩家(白)、2 当 AI(黑)”的说法已过时：按 games/proAI.js 当前文件头与代码，它的数字角色与本页一致（1=玩家黑棋，2=AI 白棋），旧注释已在 proAI.js 里校准；职业 AI 落子同样调用本页全局 play(x,y,true)，由 play() 校验当前确为白方 AI 的回合。 -->
 <script src="proAI.js?v=2"></script>
 
 <!-- 区块：五子棋主逻辑脚本 —— 统计存档 / 棋盘与落子 / AI 搜索与评估 / 胜负判定与成绩上报；全部函数为全局，供内联 onclick 与 AI 调用。 -->
@@ -519,6 +522,7 @@ const STATS_KEY = 'gomoku_stats_v2';
  * 构造三种模式（player/ai/pro）的默认零胜场统计模板。
  * @param 无；@returns {object} 全新的 {player, ai, pro} 对象，每桶含 blackWins/whiteWins 两个 0。
  * 无副作用；每次调用都新建对象，避免多个调用方共享同一引用而被意外修改。
+ * 调用点：loadStats()、resetStats()。
  */
 function defaultStats() {
 
@@ -540,6 +544,7 @@ function defaultStats() {
  * 从 localStorage["gomoku_stats_v2"] 读取统计，并逐模式兼容补齐缺失字段。
  * @param 无；@returns {object} 结构同 defaultStats() 的对象；无存档或 JSON 损坏时返回默认值。
  * 副作用：只读 localStorage，不写回。try/catch 兜住 JSON.parse 失败与异常结构（如存档是 null），避免旧/坏存档让页面崩。
+ * 调用点：updateStatsDisplay()、recordWin()、addScore()。
  */
 function loadStats() {
 
@@ -582,6 +587,7 @@ function loadStats() {
  * 把完整统计对象以 JSON 写回 localStorage["gomoku_stats_v2"]。
  * @param {object} stats 统计对象（结构同 defaultStats）；@returns 无（undefined）。
  * 副作用：写 localStorage；存储被禁用或配额满时 setItem 会抛错，本函数与调用方都未捕获（既有实现）。
+ * 调用点：resetStats()、recordWin()。
  */
 function saveStats(stats) {
 
@@ -595,6 +601,7 @@ function saveStats(stats) {
  * 刷新统计显示：按当前模式取黑白胜场，用 innerHTML 写一行到 #stats。
  * @param 无；@returns 无。副作用：读 localStorage、重写 #stats 的 innerHTML（只拼自产数字与固定文案）。
  * 缺桶或字段缺失用 0 兜底；modeName 把内部键映射成中文显示名（双人/普通AI/职业AI）。
+ * 调用点：resetStats()、recordWin()、resetGomokuBoard() 及脚本末尾的启动初始化。
  */
 function updateStatsDisplay() {
 
@@ -616,6 +623,7 @@ function updateStatsDisplay() {
 /**
  * 重置所有模式的胜场统计（先 confirm 确认，再保存默认值、刷新界面并 alert 提示）。
  * @param 无；@returns 无（点取消则什么也不做）。副作用：confirm/alert 阻塞弹窗、写 localStorage、重绘 #stats；一经确认不可撤销。
+ * 调用点：「重置统计」按钮的 onclick="resetStats()"。
  */
 function resetStats() {
 
@@ -636,6 +644,7 @@ function resetStats() {
  * 记一次胜场：按当前模式给获胜颜色对应的计数加 1。
  * @param {number} color 获胜方颜色（1=黑加 blackWins，2=白加 whiteWins；其它值不累加但仍会保存并刷新）。
  * @returns 无。副作用：读/写 localStorage["gomoku_stats_v2"] 并重绘 #stats；不弹窗、不直接发网络请求。
+ * 调用点：play() 的 checkWin 判胜分支（传入获胜方颜色）。
  */
 function recordWin(color) {
 
@@ -684,6 +693,7 @@ let aiTimeout = 10000;
 let aiTimer = null;
 
 // 撤掉上一局还排着队的 AI 思考任务；已经结束的回调即使晚到，也会在 scheduleAIMove() 内核对回合归属后自行退出。
+// 调用点：scheduleAIMove()（排新任务前先清旧的）、restart()、resetGomokuBoard()。
 function cancelAITimer(){
     if(aiTimer !== null){
         clearTimeout(aiTimer);
@@ -693,6 +703,8 @@ function cancelAITimer(){
 
 // 统一安排 AI 的 500ms 落子：先取消旧任务，再记住本次模式；回调真正执行前核对“游戏未结束、仍是同一模式、仍轮到白方(2)”。
 // 普通/职业 AI 只在 AI 自己的白方回合工作，避免重开、快速切模式或玩家抢点后把过期计算结果落到新棋局。
+// 这里的“闭包”指回调函数会记住并使用它定义时外层函数里的局部变量，例如下面的 plannedMode；即使外层函数已返回，回调执行时读到的仍是当时那一份值。
+// 调用点：play()（轮到白方时）、resetGomokuBoard()（AI 先手时）。
 function scheduleAIMove(delay){
     cancelAITimer();
     if(gameEnd || turn!==2 || (mode!="ai" && mode!="pro")) return;
@@ -759,6 +771,7 @@ function uploadScore(color){
  * @param 无；@returns 无。副作用：把全局 board 重置为 15 行全 0；清空 #board 的 innerHTML 再逐个 append .cell。
  * 每个格子用 dataset.x=行、dataset.y=列记录坐标，但落子实际由闭包捕获的 i,j 决定；格子顺序=行优先，update() 依赖这个顺序。
  * 星位格（天元 (7,7) 与四角星 (3,3)/(3,11)/(11,3)/(11,11)）额外带 .star 类；类名只影响 CSS 装饰，不改变初始化的 board 值或点击逻辑。
+ * 调用点：resetGomokuBoard()（每次开局）与脚本末尾的启动初始化；onclick 闭包捕获的 i、j 就是这里创建格子时的行列。
  */
 function createBoard(){
 
@@ -819,6 +832,7 @@ function createBoard(){
  * @param {boolean} [byAI=false] 是否由本页的 AI 回合回调调用。普通点击（含 AI 思考时抢点）缺省为 false：
  * AI 模式中只允许玩家在轮到黑(1)时落子；AI 自己执白(2)时必须显式传 true，且不能用于双人模式或非白方回合。
  * 修复前 AI 思考期间仍能点白子，随后过期的 AI 回调又会用已换回的 turn 落子，导致替对手下棋。
+ * 调用点：createBoard() 为每格绑定的 onclick 闭包（真人点击）、本页 aiMove()，以及 games/proAI.js 的 proAIMove()；后两者都显式传 byAI=true。
  */
 function play(x, y, byAI){
 
@@ -889,6 +903,7 @@ function play(x, y, byAI){
  * 根据 board 重绘整盘：按 .cell 的出现顺序逐个清空 innerHTML，值为 1 插入 .piece.black-piece，值为 2 插入 .piece.white-piece。
  * @param 无；@returns 无。副作用：批量写 225 个 .cell 的 DOM；只读 board，不修改棋局数据。
  * 注：innerHTML="" 只清子元素，不动 .cell 自己的 .star 类和星位伪元素；棋子由 flex 居中在格心，与交叉点对齐。
+ * 调用点：play() 落子后、resetGomokuBoard() 重开时，以及脚本末尾的启动初始化。
  */
 function update(){
 
@@ -938,6 +953,7 @@ function update(){
  * 翻转“AI先手”开关并重开本局。
  * @param {HTMLButtonElement} btn 被点击的按钮（用于改文案）；@returns 无。
  * 副作用：改全局 aiFirst、写 btn.innerHTML（“AI先手：开启/关闭”），再 restart()（保留累计胜场）。
+ * 调用点：“AI先手”按钮的 onclick="toggleAIFirst(this)"。
  */
 function toggleAIFirst(btn){
 
@@ -957,6 +973,7 @@ function toggleAIFirst(btn){
  * 切换游戏模式并重开本局。
  * @param {string} m "player" 双人 / "ai" 普通AI / "pro" 职业AI；其它值按双人提示处理。@returns 无。
  * 副作用：改全局 mode、写 #mode 的 innerHTML，再 restart()；不校验 m，调用方只传三个内联按钮里的常量。
+ * 调用点：三个模式按钮的 onclick（setMode('player'|'ai'|'pro')）。
  */
 function setMode(m){
 
@@ -993,7 +1010,7 @@ function setMode(m){
  *   · 降级：没有 MMTransition（脚本被拦/老浏览器）或系统开了 prefers-reduced-motion: reduce 时，
  *     公共 swap 直接同步执行回调，效果与原先“点一下立即重开”一致。
  * ========================================================================== */
-/* 更新 #info 回合/提示文字；默认在文字真的变化时给状态区播一次公共淡入（柔和提示变化）。 */
+/* 更新 #info 回合/提示文字；默认在文字真的变化时给状态区播一次公共淡入（柔和提示变化）。调用点：play()（换手与思考提示）、resetGomokuBoard()（开局提示）。 */
 function setGomokuInfo(html, pulse){
     let el = document.getElementById("info");
     if(!el) return;
@@ -1004,7 +1021,8 @@ function setGomokuInfo(html, pulse){
     }
 }
 /* 重开入口（模式按钮 / AI先手 / 重新开始按钮都走这里）：同步取消旧 AI，然后用公共 swap
- * 让棋盘与状态区淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步重开 resetGomokuBoard()。 */
+ * 让棋盘与状态区淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步重开 resetGomokuBoard()。
+ * 调用点：setMode()、toggleAIFirst() 与「重新开始」按钮的 onclick。 */
 function restart(){
     cancelAITimer();
     let T = window.MMTransition;
@@ -1023,6 +1041,7 @@ function restart(){
  * @param 无；@returns 无。副作用：改 turn/gameEnd/board 与 #board、#info、#stats；若 aiFirst 且为 AI 模式，
  * 把 turn 设为 2（白）并在 500ms 后由 scheduleAIMove() 统一调度 aiMove() 或 proAIMove()（未定义时退回 aiMove）。
  * 修复：开新局前先 cancelAITimer()；被取消的旧回调不会再在新空盘上落子，新局只保留本次自己安排的 AI 回合。
+ * 调用点：restart()（有 MMTransition 时作为 T.swap(boardBox, resetGomokuBoard) 的回调，在棋盘淡出到最暗时执行；没有则直接同步调用）。
  */
 function resetGomokuBoard(){
 
@@ -1057,7 +1076,8 @@ function resetGomokuBoard(){
 }
 
 /* 区块：普通AI 决策 —— 威胁优先 + Minimax(Alpha-Beta) + 启发式评分；AI 固定执白（2），人类/对手执黑（1）
-   搜索全程用 aiStartTime 与 aiTimeout(10000ms) 限时；评估函数会临时改 board，再在原位恢复。 */
+   搜索全程用 aiStartTime 与 aiTimeout(10000ms) 限时；评估函数会临时改 board，再在原位恢复。
+   术语：启发式（heuristic）指按经验规则直接打分、求快但不能保证找到最优解的算法；本区的 evaluatePoint()、maxLine()、findThreatMove() 等都是启发式评分，只有 searchBestMove()/minimax() 是带剪枝的有限深度搜索（深度固定 5 层，到时限即停止）。 */
 // ============================================================
 
 // 以下为 AI 函数（Minimax 搜索 + 评估等）
@@ -1074,6 +1094,7 @@ function resetGomokuBoard(){
  * 副作用：重置 aiStartTime=Date.now()；每次试探把 board[i][j] 临时设为 2、调用 minimax(5,false,-999999,999999) 后还原为 0。
  * 关键点：空盘且候选只有天元时直接返回 [7,7]；每格前检查 Date.now()-aiStartTime > aiTimeout 就立即返回当前 bestMove；
  * bestMove 初始为 null，若一超时就返回或没有 nearChess 候选则为 null，由调用方 aiMove 退回兜底评分。
+ * 调用点：aiMove() 第⑥步（找到的落点会立即经 play(..., true) 落下）。
  */
 function searchBestMove(){
 
@@ -1131,6 +1152,7 @@ function searchBestMove(){
  * 收集所有“邻近已有棋子”的空位（nearChess），用于缩小 Minimax 的分支。
  * @param 无；@returns {number[][]} 候选坐标数组 [[行,列], …]；棋盘全空时返回 [[7,7]]（天元）作为先手建议。
  * 无副作用（只读 board）。空盘兜底和 searchBestMove 的天元直返条件互相配合。
+ * 调用点：searchBestMove()、minimax()。
  */
 function getCandidateMoves(){
 
@@ -1170,6 +1192,7 @@ function getCandidateMoves(){
  * @returns {number} 该子树根节点的估值（越大对 AI 越有利）。
  * 副作用：在 board 上试探落子（白 2/黑 1），递归返回后立即恢复为 0；读全局 aiStartTime/aiTimeout。
  * 超时在任意一层直接 evaluateBoard()；不做“已五连”的终局截断，靠启发式分值体现；beta <= alpha 时剪掉余下兄弟分支。
+ * 调用点：searchBestMove() 在顶层对每个候选点调用一次（深度 5），之后由本函数自身递归。
  */
 function minimax(depth,isAI,alpha,beta){
 
@@ -1222,6 +1245,7 @@ function minimax(depth,isAI,alpha,beta){
 /**
  * 全盘叶子评估：每个白子加 evaluatePoint(i,j,2)，每个黑子减 evaluatePoint(i,j,1)，累加为白方视角净分。
  * @param 无；@returns {number} 净分（越大对 AI 越有利）；无持久副作用（evaluatePoint 内部临时落子后会恢复）。
+ * 调用点：minimax() 在 depth==0 或搜索超时时的叶子评估。
  */
 function evaluateBoard(){
 
@@ -1250,6 +1274,7 @@ function evaluateBoard(){
  * @param 无；@returns {number[]|null} 最后一个命中的 [行,列]（循环不 break，后命中会覆盖前一个）；都没有则 null。
  * 副作用：仅在 board 上试探落白子(2)、算 evaluatePoint(i,j,2) 后立即还原。阈值 10000 不只代表成五（成五是 1000000）：
  * 按 evaluatePoint 的分值表，活三（恰 3 连且两端空）也正好得 10000。
+ * 调用点：aiMove() 第②步（命中即直接落子）。
  */
 function findThreatSearch(){
 
@@ -1294,6 +1319,7 @@ function findThreatSearch(){
  * ④ findDoubleThreatMove(1) 抢黑方双活三点；⑤ findThreatMove(1) 抢一般威胁；⑥ searchBestMove() Minimax 全局搜索；
  * ⑦ 兜底：候选点按 attack + defense×1.5 + search×0.3 + Math.random()×5 加权取最高。gameEnd 为真时立即返回。
  * Math.random()*5 用来打破同分僵局；相同局面不保证总选同一点。
+ * 调用点：scheduleAIMove() 的定时器回调（普通 AI 模式，或职业 AI 脚本未加载时的降级分支）。
  */
 function aiMove(){
 
@@ -1372,6 +1398,7 @@ function aiMove(){
 /**
  * 判断 (x,y) 的 3×3 邻域（含自己）内是否已有棋子。
  * @param {number} x 行；@param {number} y 列；@returns {boolean} 邻域有子为 true；无副作用（只读 board）；调用方保证坐标在 0~14 内。
+ * 调用点：getCandidateMoves()、searchBestMove()、aiMove() 的候选收集。
  */
 function nearChess(x,y){
 
@@ -1397,6 +1424,7 @@ function nearChess(x,y){
  * 计算 (x,y) 处现有棋形在横/竖/两条对角线四个方向上最长的同色连续子数。
  * @param {number} x 行；@param {number} y 列；@param {number} p 颜色（1黑/2白）；@returns {number} 四个方向中的最大连子数。
  * 无副作用（只读 board）。注意本函数不临时落子：countLine 从相邻格起算，中心固定算 1 个。
+ * 调用点：findThreatMove()（在试探落子之后调用，用来判断是否 ≥4 连）。
  */
 function maxLine(x,y,p){
 
@@ -1436,6 +1464,7 @@ function maxLine(x,y,p){
  * 副作用：先把 board[x][y] 临时设为 player，结束前恢复为旧值 old（试探不会残留）。
  * 分值表：≥5 连 1000000；4 连双活端 500000、单端 100000；3 连双活端 10000、单端 1000；2 连双活端 500；其余不额外加分。
  * 局限：只看连续子与两端空位，不识别跳三/组合形；是速度与棋力的折中，分数不直接等于胜负。
+ * 调用点：evaluateBoard()、findThreatSearch()、aiMove() 第⑦步兜底评分、minimaxScore()。
  */
 function evaluatePoint(x,y,player){
 
@@ -1498,6 +1527,7 @@ function evaluatePoint(x,y,player){
  * 副作用：先置 board[x][y]=2；对邻域每个空格试探落黑子(1)，算 evaluatePoint(i,j,1)（若成五把 score 改 999999）后立即置回 0；
  * 最后把 board[x][y] 置回 0。注意：worst 初值 999999 且用 score<worst 取最小值，而黑成五的 999999 不会被当成更小值——
  * 这与“记录对手最狠得分”的本意不完全吻合，属既有近似算法（本次只加注释，不改行为）。
+ * 调用点：aiMove() 第⑦步兜底评分里对每个候选点调用一次。
  */
 function minimaxScore(x,y){
 
@@ -1543,6 +1573,7 @@ function minimaxScore(x,y){
  * 查找能让 player 色“一步成五”的空位（用于 AI 自己取胜或封堵对手）。
  * @param {number} player 颜色（1黑/2白）；@returns {number[]|null} 第一个可立即获胜的 [行,列]，找不到返回 null。
  * 副作用：对每个空格临时放 player 子、checkWin(i,j,player) 后立即还原为 0。空盘时必返回 null。
+ * 调用点：aiMove() 第①步（player=2 找自己成五点）与第③步（player=1 找对手成五点以封堵）。
  */
 function findBestMove(player){
 
@@ -1577,6 +1608,7 @@ function findBestMove(player){
  * @param {number} x 行；@param {number} y 列；@param {number} player 颜色；@returns {boolean} 任一方向满足即 true。
  * 副作用：先把 board[x][y] 临时设为 player，结束前恢复为旧值 old。只看连续三子，不识别跳三（如 XX_X）。
  * 注意调用方式：findThreatMove 先把它还原成 0 再调用本函数，所以本函数会自己在该点重新放入 player 来判定。
+ * 调用点：findThreatMove()。
  */
 function isOpenThree(x,y,player){
 
@@ -1626,6 +1658,7 @@ function isOpenThree(x,y,player){
  * 查找让 player 色落下后同时在 ≥2 个方向形成活三的空位（“双三”致命威胁）。
  * @param {number} player 颜色；@returns {number[]|null} 第一个满足的 [行,列]，找不到为 null。
  * 副作用：临时落子、用 countOpenThree 统计后立即还原为 0。aiMove 传 player=1 找黑方双三点并抢占以破坏威胁，属启发式而非完整必胜搜索。
+ * 调用点：aiMove() 第④步（player=1）。
  */
 function findDoubleThreatMove(player){
 
@@ -1659,6 +1692,7 @@ function findDoubleThreatMove(player){
  * 统计在 (x,y) 落 player 色后，有几个方向各自形成两端都空的恰好 3 连。
  * @param {number} x 行；@param {number} y 列；@param {number} player 颜色；@returns {number} 方向计数 0~4。
  * 副作用：先临时把 board[x][y] 设为 player，结束恢复旧值 old；四个方向为横、竖、主对角、副对角。
+ * 调用点：findDoubleThreatMove()（返回值 ≥2 即记作双三威胁点）。
  */
 function countOpenThree(x,y,player){
 
@@ -1706,6 +1740,7 @@ function countOpenThree(x,y,player){
  * 查找让 player 色形成 4 连及以上（maxLine≥4）或活三（isOpenThree）的第一个空位。
  * @param {number} player 颜色；@returns {number[]|null} [行,列] 或 null；副作用：在每个空格试探落子后立即还原为 0。
  * 返回按行优先遇到的第一个威胁点，不是在所有威胁中选最优。
+ * 调用点：aiMove() 第⑤步（player=1，找黑方的一般威胁点并抢先落子）。
  */
 function findThreatMove(player){
 
@@ -1744,6 +1779,7 @@ function findThreatMove(player){
  * @param 无；@returns 无。副作用：读本地统计，把 player/ai/pro 三种模式的 blackWins 求和，再调用外部 reportScore("gomoku", wins)。
  * reportScore 来自 games/report.js：先写本地待传队列，再尽力上传 Firestore（失败补传）；本函数不直接发 fetch。
  * play() 在 checkWin 判胜后先 recordWin(turn) 再调用本函数，所以此时黑胜场至少已加 1。
+ * 调用点：play() 的 checkWin 判胜且 turn==1（黑棋）分支。
  */
 function addScore(){
 
@@ -1765,6 +1801,7 @@ function addScore(){
  * 判断“假设 p 色棋子落在 (x,y)”是否连成五子及以上（只判 ≥5，不处理长连/禁手）。
  * @param {number} x 行；@param {number} y 列；@param {number} p 颜色（1黑/2白）；@returns {boolean} 四方向中任一方向总数 ≥5 为 true。
  * 无副作用（只读 board）。中心点固定先记 1，并不检查 board[x][y] 本身的值；因此调用方需先真正落子或临时写入该点。
+ * 调用点：play()（真落子后判胜）、findBestMove()、minimaxScore()。
  */
 function checkWin(x,y,p){
 
@@ -1793,6 +1830,7 @@ function checkWin(x,y,p){
  * 从 (x,y) 的下一格开始，沿 (dx,dy) 方向统计连续同色棋子数量（不含起点）。
  * @param {number} x 起点行；@param {number} y 起点列；@param {number} dx 行方向步长（-1/0/1）；@param {number} dy 列方向步长；
  * @param {number} p 颜色（1黑/2白）；@returns {number} 连续 p 色棋子的个数；无副作用（只读 board），碰边界或其它颜色即停。
+ * 调用点：checkWin()、maxLine()、evaluatePoint()、isOpenThree()、countOpenThree()。
  */
 function countLine(x,y,dx,dy,p){
 

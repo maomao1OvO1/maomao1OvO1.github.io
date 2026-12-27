@@ -20,6 +20,9 @@
   修改注意点：DOM id 与脚本里 getElementById 一一对应；方向角度原始值可能为 null，format() 已回退为两个短横线的占位符；
         八方位划分的 22.5° 边界与屏幕角度映射在 getDirection/updateOrientation 中，改动要同步说明；
         startSensors() 目前没有防重复注册标志（重复点击请求按钮会重复 addEventListener），本次只记录未改；
+        【2026-12-27 注】按 DOM 规范，同一 window、同一事件类型、同一函数引用（这里是具名 handleMotion /
+        handleOrientation）重复 addEventListener 会被浏览器忽略，不会叠加回调，只是会重新写一遍等待状态文字；
+        因此“重复注册会让同一事件被多次触发”的旧说法不准确（现状确实没有 removeEventListener）。
         外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释里不能出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
@@ -372,6 +375,8 @@ class="small">
 // ============================
 
 // 主题初始化：读取全站共享的 localStorage "theme" 键，值为 "dark" 时给 body 加 dark-mode 类（本页暗色样式见第二段带 !important 的覆盖层）。
+// 【2026-12-27 注】实际判断是 `theme !== "light"`：只有明确保存 "light" 才不加类，未保存或其它值都加 dark-mode
+// （全站默认深色）。
 // 只读不写；禁用存储时访问 localStorage 可能抛异常，这段没有 try/catch（现状仅记录）。
 if(localStorage.getItem("theme") !== "light"){
     document.body.classList.add("dark-mode");
@@ -722,6 +727,8 @@ function updateOrientation(){
  *   失败（任一项结果不是 granted 而抛错，或整个调用抛异常）在 catch 里把 #permission 写成「❌ 权限被拒绝或浏览器不支持」，不会继续往下走。
  * 注意：必须在用户手势的同步调用栈中发起（本页靠按钮 onclick 保证），且通常需要 HTTPS；
  *   每次成功调用都会再次 startSensors()，同一个监听会被重复注册（现状，仅记录）。
+ *   【2026-12-27 注】“同一个监听会被重复注册”不准确：addEventListener 对相同的 window + 事件名 + 函数引用
+ *   会自动去重，所以不会叠加多条回调；只是再次调用会重复执行写状态文字等副作用。
  */
 async function requestSensorPermission(){
 
@@ -808,6 +815,7 @@ async function requestSensorPermission(){
  * 并把 #permission/#accStatus/#gyroStatus 写成「已开启/正在等待数据」的初始状态。
  * @returns {void} 无参数、无返回。
  * @sideeffect 添加全局事件监听（未保存引用、没有对应的 removeEventListener，也没有防重复注册标志）；写三个状态 DOM 的文字。
+ *   注意：同一函数引用重复 addEventListener 会被浏览器去重，不会产生多份回调；没有防重复标志只意味着状态文字会被再次写入。
  *   登记监听后还需要浏览器真正派发事件才有读数；在 iOS 未授权时事件不会来，但这里仍会把 #permission 写成「已开启」（现状，仅记录）。
  */
 function startSensors(){

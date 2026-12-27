@@ -65,6 +65,8 @@
     return !!at && now - at <= ARMED_TTL_MS;
   }
 
+  // 优先复用 site-config.js 暴露的全站统一站长判定 window.MMOwner.isOwner（同为纯函数：UID 精确匹配 + 邮箱已验证，不认昵称/邮箱）；
+  // 这样欢迎动画与登录、后台入口等脚本口径一致；只有该全局不存在时，才退回下面本文件内置的同一套判断。
   function isOwner(user) {
     // 参数 user：Firebase Auth 回调给的用户对象或 null；返回 true 仅当 uid 精确匹配且邮箱验证通过。
     // 不读昵称、不读邮箱前缀：它们可能重复或伪造，昵称碰撞/改邮箱不能拐走站长欢迎动画。

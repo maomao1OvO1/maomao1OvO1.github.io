@@ -13,6 +13,25 @@
 # 并取绝对路径；二者位置不同，运行时以代码为准，未改原说明。目标可用第一个参数覆盖。
 # 阅读方式：脚本一启动读 HTML，MARK 命中则 exit(0)；否则 rep() 逐段改内存文本，全部通过才在末尾
 # 用 UTF-8 写回。BOOK_PATCH_V1 是实现块标记，幂等检查发生在第一次替换之前，并不验证整个仓库版本。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：B 路补丁——给旧单文件版主界面增加「图鉴」：怪物图鉴（读取 ENEMIES 数据表）与炮塔图鉴（读取 ELEMS 数据表），数据驱动，新增怪/塔会自动出现在图鉴里。
+# 改了什么（3 次 rep()，按顺序在内存整段替换，每处 old 必须全文恰好命中 1 次）：
+#   ① HTML：首页在 #setBtn1 之后新增 #bookBtn「📖 图鉴」；在 #pauseOv 之前新增 #bookOv 弹窗（标题、#bookSub 说明、两个页签按钮 #bookTabMob / #bookTabTower、#bookList 卡片列表、#bookBackBtn 返回）；
+#   ② JS：hideAll() 的关闭列表加入 'bookOv'，并追加整块图鉴引擎（以 BOOK_PATCH_V1 注释为标记）：
+#      - BOOK_RESO：9 条共鸣展示表（pair 键与 resonanceOf 的字母序一致；'support' 是特殊条目）；
+#      - BOOK_MOB_ORDER = ['normal','fast','armor','shield','boss'] 指定常见怪在前、BOSS 收尾，数据表里多出的怪自动排在末尾；
+#      - bookTab（'mob' / 'tower'）、bookPausePrev（打开前的 menuPause，关闭时恢复）；
+#      - bookMobKeys / bookTowerKeys（按表取键）、bookMobTraits（由 armor / immuneSlow / boss 推导特性文案）、bookMobCounter（推导克制提示）、
+#        bookResoTags（列出某塔参与的组合）、bookMobCard / bookTowerCard（拼卡片 HTML）、bookRenderTabs（只切页签高亮样式，不绑事件）、
+#        bookRender（按当前页签重绘列表与说明文字）、bookShow（记录并冻结 menuPause、隐藏首页、显示图鉴、重绘、播 SFX.click）、bookHide（反向恢复）。
+#   ③ JS：在 on('setBtn1', ...) 之后绑定 on('bookBtn') / on('bookTabMob') / on('bookTabTower') / on('bookBackBtn', bookHide)。
+# 怎么使用（历史留档）：python3 patches/p_b_book.py [旧版 html 副本]；不传参数时 TARGET = 脚本目录/../game.html 的绝对路径（不是“同目录”，原 docstring 已由留档补充澄清）。
+#   当前仓库源码在 src/ 多文件，单文件 game.html 是 src/build.js 的生成物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / os / sys；纯字符串替换，不执行替换进去的 JS。
+# 风险与副作用：python 启动时直接 io.open(TARGET) 读取（没有 try/except，目标不存在会抛 FileNotFoundError）；若已含 MARK='/* ==== BOOK_PATCH_V1' 则打印跳过并 exit(0)；
+#   rep() 任一处命中 ≠1 会 exit(1) 且不写回；3 处都成功后 io.open(TARGET, 'w') 覆盖目标——本脚本不生成备份（与 p_b_roles / p_a_towers 不同）。
+# 改版注意：图鉴页签按钮的高亮在 bookRenderTabs，真正的事件绑定在 ③ 的 on() 列表；以后新增页签必须同时补这两处（历史上 v8.18/v8.21 加天气/成就页签漏绑，v8.25 才补上）。
+#   卡片里部分文案是写死的（如升级收益「每级 +30% 伤害 / +12% 攻速 / +8% 射程」、同元素共振「伤害+35% / 射程+15%」）；改平衡数值时留意同步图鉴文案。
 import io
 import os
 import sys
@@ -70,6 +89,11 @@ rep('html: 首页 #bookBtn + #bookOv 弹窗', OLD_ENTRY, NEW_ENTRY)
 # 它把 bookOv 纳入统一关闭，并加入 BOOK_RESO（字母序共鸣键）、MONSTER 展示顺序、分页状态和暂停记忆：
 # 怪物/塔按键表遍历数据，卡片用内联 HTML；特性/克制从 ENEMIES 字段推导，星格/组合从 ELEMS 与 BOOK_RESO 来；
 # 打开图鉴会记录并冻结 menuPause，关闭恢复原值，不直接改游戏数值。改数据字段时须同步这里读取的字段名。
+# 函数速查（都在 NEW_HIDEALL 字符串里，属于写入旧页面的 JS，不是本 Python 文件的函数）：
+#   bookMobKeys() 先按 BOOK_MOB_ORDER 取存在的键，再补 ENEMIES 中其余自有属性；bookTowerKeys() 遍历 ELEMS 自有属性；
+#   bookMobCard(k) 用 ENEMIES[k] 拼怪物卡片（血量 hp、速度 speed、掉落 gold、特性、克制提示）；bookTowerCard(k) 用 ELEMS[k] 拼炮塔卡片
+#   （光环塔显示 auraDmg/auraRate 百分比，攻击塔显示 dmg、由 rate 换算的 1/rate 次每秒、range、fx 与共鸣组合）；
+#   bookRender() 调 bookRenderTabs()，后者只改两个页签按钮的边框/文字/背景色，没有任何 addEventListener。
 OLD_HIDEALL = """function hideAll(){
   hintBar(false); menuPause = false;
   ['startOv','overOv','pauseOv','clearOv','levelsOv','setOv'].forEach(function(id){

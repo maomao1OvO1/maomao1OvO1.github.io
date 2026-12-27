@@ -553,6 +553,10 @@ function drawRifts(){
 // 若塔位于裂隙格：t.rift=true，t.res 直接给中性结果 {dmgMul:1,rateMul:1,rangeMul:1,tags:['裂隙+50%'],combo:0}
 // （不调用 resonanceOf，故不吃任何两两/三/四元素共鸣，也不给邻塔提供共鸣/辅助光环）；否则 t.rift=false 并
 // 重新调用 resonanceOf(t) 缓存到 t.res。statAt 看到 t.rift 后在单塔乘区加 +50% 伤害。
+// 【2026-12-27 注】核对现行 resonanceOf() 可知它只按四邻的 elem 计算，并不检查对方是不是裂隙塔。
+// 所以括号里「也不给邻塔提供共鸣/辅助光环」的说法不成立：孤立只作用于裂隙塔自己（自身 t.res 被置为中性、
+// 改吃 +50% 伤害）；邻座普通塔结算共鸣时仍会把这座裂隙塔当作普通邻居，照常获得共振/共鸣/增幅场加成。
+// 本注只澄清现状、未改代码；若要让裂隙真正双向孤立，需要修改 resonanceOf 并回归测试。
 // 建塔/拆塔/升级/词条或裂隙变化后要调它；不负责清 elemCache（那是 twAdd/天气流程的事）。
 function recalcResonance(){
   for (var i = 0; i < towers.length; i++){

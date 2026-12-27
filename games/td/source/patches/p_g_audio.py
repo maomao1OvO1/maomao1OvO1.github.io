@@ -3,6 +3,26 @@
 # v5.7 音效增强：立体声定位 + 每塔/每怪专属音色 + 动态配乐 + UI 音
 # 目标路径取第一个参数，否则用写死的旧手机端 game.html；脚本只写那份单文件，不改当前源码或音频资源。
 # 以 UTF-8 读取，sub 逐段要求旧片段恰好命中一次，先改内存 s，全部通过后覆盖写回；任何写回的拒绝都不改文件。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.7 音效增强——用 Web Audio 合成实现：左右声像定位、每座塔专属开火音、每种怪专属阵亡音、按波次/血量/连杀变化的动态配乐，以及面板/图鉴/无尽里程碑 UI 音。
+#   全部音色仍由旧版 tone() / noiseSfx() / chord() 实时合成，不加载任何外部音频文件。
+# 改了什么（共 12 次 sub()，每次旧片段必须恰好命中 1 次）：
+#   ① tone()：osc.connect(g) 之后，若传了 o.pan 且浏览器支持 AC.createStereoPanner，则经 StereoPanner（pan.value = o.pan）再连主输出，否则直连；原增益包络不变；
+#   ② noiseSfx() 签名扩为 (dur, vol, cut, delay, pan)，并把连接改为可选经过第二个 StereoPanner；旧调用只传 4 个实参时 pan 为 undefined，走直连；
+#   ③ 在 var SFX = { 之前插入：panOf(x)（画布 x → 声像：p = (x / W) * 1.7 - 0.85，限幅 [-0.85, 0.85]，W 为 0 时返回 0）、TOWER_VOICE 八种塔音色表（support: null 表示辅助塔不攻击不开火音）、
+#      towerShot(elem, x)（未知塔直接 return；先按 v.n 播噪声再播扫频 tone）、DIE_VOICE 十一种怪阵亡音表（BOSS 不在表内）、enemyDie(type, combo, x)（BOSS 走 SFX.bossKill()；未知怪回落 DIE_VOICE.normal；
+#      连杀音高 k = 1 + min(combo || 0, 25) * 0.03，即最多 +75%；有 v.n 时叠噪声）；
+#   ④ 开火音：保留 if (Math.random() < 0.35) 的 35% 随机限流，把 SFX.shoot() 改为 towerShot(t.elem, cx(t.c))；
+#   ⑤ 阵亡音：把 if (e.boss) SFX.bossKill(); else SFX.kill(comboCount); 整体换成 enemyDie(e.type, comboCount, e.x)；
+#   ⑥ 动态配乐：鼓点间隔 beat = 0.62 - min(0.24, wave * 0.012)（波次越高越快，最快 0.38 秒）；hp <= 6 时 beat *= 0.82；base = 62 + (wave % 5) * 4；
+#      wave % 10 === 0 加 44→30Hz 低沉鼓；hp <= 6 加 1400Hz 心跳点缀；comboCount >= 10 加 (240 + comboCount * 6)Hz 节奏点；
+#   ⑦ UI 音：openBuild 末尾加 SFX.panelOpen()；hideSel 末尾加 SFX.panelClose()；startWave 里若 endless && wave % 10 === 0 则 chord([392, 523, 659, 784], 0.5, 0.05, 'triangle') 并飘「♾ 第 N 波」；
+#      SFX 对象在 click 之后新增 panelOpen / panelClose / bookTab 三个合成音；on('bookTabMob', ...) 的回调把 SFX.click() 改成 SFX.bookTab()。
+# 怎么使用（历史留档）：python3 p_g_audio.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；目标页面需支持 Web Audio（旧版已用 AC / StereoPanner 的能力检测）；纯字符串替换，不执行 JS。
+# 风险与副作用：sub 命中≠1 则打印并 exit(1)，此前只改内存未写回；12 处全通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+# 阅读提示（仅按代码可见行为）：本文件只把「图鉴怪物页签」bookTabMob 的点击音换成 SFX.bookTab()，炮塔页签 on('bookTabTower', ...) 在旧文本里仍是 SFX.click()；辅助塔（support）与 BOSS 阵亡有各自的空音/保留旧 bossKill 分支。
+# 改版注意：开火 35% 限流是为了避免后期爆音；声像由画布 x 相对 W 计算，改画布布局/宽度时 panOf 随之变化；改音色只动 TOWER_VOICE / DIE_VOICE 数值表即可，别动函数签名与旧调用点的参数个数兼容。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

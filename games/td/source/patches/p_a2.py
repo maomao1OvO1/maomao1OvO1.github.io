@@ -4,6 +4,25 @@
 # 用法：python3 p_a2.py [目标html]     默认目标 = game.html
 # 留档定位：这里默认的是早期安卓单文件副本，并非当前仓库的 src/；可用第一个命令行参数指定副本。
 # 以 UTF-8 读取整个 HTML，sub() 逐段唯一替换并累积到内存；直到末尾才整体写回。脚本本身不改代码逻辑。
+#   （【2026-12-27 注】「脚本本身不改代码逻辑」是指这份 Python 文件自身不含游戏逻辑；它实际会改写目标 HTML 里的 HTML/JS 字符串。）
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：A2 路补丁（《共鸣之塔》早期单文件版本，三项玩法/界面特性：2 倍速按钮、下一波预告、波次强化改为可跳过换金币）。
+# 改了什么（全文件共 6 次 sub()，每次让旧片段在内存原文中恰好命中 1 次才替换）：
+#   ① HTML：HUD 的冻结与暂停按钮之间新增 #speedBtn（初始「⏩ 1x」），并在 #canvasWrap 之前新增 #waveInfo 预告栏（初始「下一波：--」）；
+#   ② startWave() 末尾调用 updateWaveInfo()，并紧接着定义 updateWaveInfo()：用 waveComp(wave+1) + ENEMIES 名称拼出下一波名单，
+#      BOSS 波前加 ⚠️ 前缀，wave 达到 WAVES_TOTAL 时显示「最后一波 · 坚持住！」；找不到 #waveInfo 时直接 return（防御旧页面缺节点）；
+#   ②-2 startLevel() 里 startWave() 之后补 updateWaveInfo()，保证开局预告与当前波次同步；
+#   ①-2 新增 speedMul（1 或 2），把 frame() 的 dt 拆成 raw（真实帧间隔，上限 0.05 秒）与 dt = raw * speedMul；暂停 / 未运行 / 开面板冻结时改回 dt = raw，特效也不会加速；
+#   ③ buffOv 弹窗内、#buffList 之后新增 #skipBuffBtn（故意放在列表外，保留旧代码用 buffList.children[0] 取第一张卡的逻辑）；
+#   on() 绑定区新增两个监听器：#speedBtn 在 1↔2 倍速间切换并把 last 清零（避免切换瞬间时间差跳变），#skipBuffBtn 仅在 #buffOv 不含 hidden 时
+#      加 150 金币、关闭弹窗、恢复 running=true / paused=false 并清零 last。
+# 怎么使用（历史留档）：python3 p_a2.py [目标html]；不传参数时读取写死的旧安卓单文件路径。仅用于旧版 HTML 留档/研究，
+#   当前仓库源码在 src/ 多文件，game.html 是构建产物；不要在当前 checkout 重放。
+# 依赖：Python 3 标准库 io / sys；❄️⏸⏩⚠️ 等表情刻意用 \u 码位拼接（ICE_SNOW 带变体选择符 \ufe0f，PAUSE_SYM 不带），
+#   因为旧源码里表情的变体选择符并不统一，写成可读表情可能整段匹配失败。
+# 风险与副作用：全程只改内存字符串 src，最后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查、文本模式写出可能统一换行）；
+#   任何一处 sub 命中 ≠1 都会打印标签并 exit(1)，此时文件尚未写回。不要拿它指向当前仓库的 game.html 或 src/ 下任何文件。
+# 改版注意：6 段 old 都是旧 HTML 的逐字符快照；当前版本若还要这些特性应在 src/js/ 源文件里实现并重建，而不是改这些锚点。
 import io, sys
 
 DEFAULT = '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'

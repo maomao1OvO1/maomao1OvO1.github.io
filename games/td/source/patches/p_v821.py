@@ -2,6 +2,37 @@
 # v8.21 一次交付五项：BOSS 分阶段 / 成就系统 / 共鸣裂隙 / 6·7·8 关多入口 / 第 9 座塔
 # 留档补充：p 是启动 cwd 下的旧版 game.html（不是当前 src/）；UTF-8 整读 s，rep 通过 assert 核验每段恰好 cnt 次，
 # 改完内存后末尾统一写回。另含正则 dual() 修改三关数据，以及几处 cnt=2 的双注入口；任一断言失败都不落盘。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.21 一次交付五项——① BOSS 分阶段（66% / 33% 两个新阈值）；② 成就系统（14 个成就 + 图鉴成就页）；③ 共鸣裂隙（无尽专属：站在裂隙上的塔伤害 +50% 但不参与任何共鸣）；④ 第 6 / 7 / 8 关改双入口并做难度/金币补偿；⑤ 第 9 座塔「机枪」（纯数据）。
+# 改了什么（共 19 次 rep() 调用，其中 1 次 cnt=2；另有 dual() 用正则改 3 个关卡）：
+#   ① BOSS 分阶段：updateBossSkills 的召唤块之前插入阶段判定（e.stage 初始 1；_hr = e.hp / e.maxhp；stage < 2 且 _hr <= 0.66 → stage = 2，飘「BOSS 暴怒 · 阶段 II」、burst 14、SFX.rage()、shakeT = 0.3；stage < 3 且 _hr <= 0.33 → stage = 3，飘「BOSS 绝境 · 阶段 III」、burst 22、SFX.rage()、shakeT = 0.45），并把召唤周期改为 `e.skill1T = (e.stage >= 2) ? 3.5 : 6.0;`；
+#   ② 沉默周期改为 `e.skill2T = (e.stage >= 3) ? 5.0 : 10.0;`（阶段 III 起沉默更快）。原有「40% 狂暴」（移速 ×1.6、护甲 +0.2）完全保留，新阶段是纯叠加；
+#   ③ 在 var SET_NEED = 3; 之前插入成就系统：ACHIEVEMENTS 14 条——tutorial 学以致用（prog.tutorialDone）、first 初次防御（prog.unlocked >= 2）、three 三星指挥（任一关 prog.stars[k] >= 3）、allstar 满星大师（全部 LEVELS.length 关 3 星）、
+#      unlock 地图全开（prog.unlocked > LEVELS.length）、flawless 毫发无伤（test 恒返回 false，只在通关那一刻由 levelClear 满血时直接 unlockAch）、e30/e50/e100 撑住 30/50/100 波（endlessBest() >= 30/50/100）、
+#      rebirth 第一次转生（starcore() > 0 或 prog.starTotal > 0）、sets3 套装大师（一局同时激活 3 个元素套装）、tower40 塔海（built >= 40）、slayer 千军万马（kills >= 1000）、daily 每日打卡（!!prog.daily）；
+#      achByKey、achCount（遍历 prog.ach 数真值）、achUnlocked(k)、unlockAch(key)（无 prog.ach 时初始化；已解锁返回 false；否则 prog.ach[key] = 1、saveProg()、running 且 addFloat 存在时飘「🏆 成就达成：name」、try SFX.upgrade()、返回 true）、
+#      checkAch()（遍历 ACHIEVEMENTS 跳过已解锁的，try { if (a.test()) unlockAch(a.key); } catch (e) {}）；存储只用 prog.ach（跟随 td_prog 存档），尾声明 var achTick = 0；
+#   ④ 主循环在 musicTick(raw); 之后加 `achTick += raw; if (achTick >= 2){ achTick = 0; checkAch(); }`（用真实帧时长 raw 累加，每 2 秒检查一次）；
+#   ⑤ levelClear 在 `var st = starsForHp(hp);` 之前加 `if (hp >= MAXHP) unlockAch('flawless');`；⑥ checkElemSets 在 showBanner(w.name + ' 激活'); 之后加 checkAch();；
+#   ⑦ 图鉴成就页：在 #bookTabWx 按钮之后新增 #bookTabAch「🏆 成就」按钮；⑧ bookRenderTabs 的 ids 表加 ach:'bookTabAch'；⑨ bookRender 在 `} else if (bookTab === 'info'){ h = bookInfoCard();` 之前加 ach 分支（「已达成 N / 14 · 成就跟着存档走，删档会一起清掉」+ 遍历 bookAchCard(ACHIEVEMENTS[i]) + 全达成提示）；
+#   ⑩ #bookSub 在 wx 行后加 `(bookTab === 'ach') ? ('共 ' + ACHIEVEMENTS.length + ' 个成就 · 已达成 ' + achCount() + ' 个')`；⑪ 在 function bookWeatherCard(k, cur){ 之前插入 bookAchCard(a)（已达成金色底/金边/金名 + ✅ 已达成；未达成置灰、图标 opacity .3 与 grayscale(1)、显示「未达成」；desc 带 class="udesc"）；
+#   ⑫ 共鸣裂隙：在 recalcResonance 单行之前插入 RIFT 块（rifts = []；riftKey(c, r) = c + ',' + r；onRift(c, r)；resetRifts()；spawnRift()：rifts.length >= 3 返回 false，否则最多 80 次随机尝试内部格 c = 1 + floor(random * (COLS - 2))、r = 1 + floor(random * (ROWS - 2))，跳过 isPath(c, r)、已有塔 grid[c + ',' + r]、已有裂隙格，命中后 push、飘「⚡ 共鸣裂隙」、burst 18、showTip 说明「建在上面的塔伤害 +50%，但不参与任何共鸣」、recalcResonance()、返回 true；
+#      drawRifts()：逐个解析裂隙格，h = CELL * 0.5，save/restore 内画闪烁紫框（alpha 0.55 + 0.25*sin(gameT*3 + i*1.7)，strokeRect(x-h+2, y-h+2, CELL-4, CELL-4)）和 #c9a6ff 线宽 2.6 的四点闪电折线）；
+#      并把 recalcResonance() 改写为：遍历 towers，若 onRift(t.c, t.r) 则 t.rift = true、t.res = { dmgMul:1, rateMul:1, rangeMul:1, tags:['裂隙+50%'], combo:0 }（中性、不参与共鸣），否则 t.rift = false、t.res = resonanceOf(t)；最后 refreshSysCache()；
+#   ⑬ statAt 在 `if (twD < 0.2) …` 之前加 `if (t.rift) twD += 0.5;`（裂隙塔伤害系数 +50%）；⑭ draw 在 drawStaticBg(); 之后加 drawRifts();；
+#   ⑮ 波次结束：在 `if (endless) saveEndless(true);` 之前加 `if (endless && wave > 0 && wave % 15 === 0) spawnRift();`；⑯ 两处开局（cnt=2）在 resetDraftTools(); 行后加 resetRifts();；
+#   ⑰ saveEndless 的 JSON 在 cards: runCards 后加 rifts: rifts；⑱ resumeEndless 在 runCards 恢复行之后加 `rifts = (sv.rifts && sv.rifts.length) ? sv.rifts.slice() : [];` 与 recalcResonance();；
+#   ⑲ 第 9 座塔：在 ELEMS 的 mortar 条目前插入 gatling 纯数据（name '机枪'、icon '🔫'、color '#c8d8ee'、cost 96、dmg 6、rate 0.16、range 2.3、sys 'solo'、role '速射'、soloStar 3、groupStar 2、fx、upName '伤害 +30%/级（攻速按通用成长）'），不添加任何专用逻辑，靠遍历 ELEMS 自动进面板/图鉴/升级/专属卡池。
+# ④ dual(name, waves, gold, diff, path, path2, newgold, newdiff) 正则说明：pat = re.compile(r"\{ name:'" + re.escape(name) + r"',\s*waves:" + str(waves) + r", gold:" + str(gold) + r", diff:" + re.escape(diff) + r",\s*path:" + re.escape(path) + r" \}")——
+#      其中 \{ 是字面左花括号；name:'…' 是关卡名；\s* 允许零个或多个空白（各关空白对齐不同）；waves:N, gold:N, diff:0.xx, path:[[...]] 均按字面匹配（re.escape 把方括号/逗号等转义）；r" \}" 匹配「空格 + 右花括号」结尾；
+#      assert len(pat.findall(s)) == 1 保证旧条目全文恰好 1 条；pat.sub(lambda m: new, s, count=1) 写回新条目（保留 waves，替换 gold 与 diff，并加 path2 与注释）；三关为：
+#      6 · 蛇行（waves 20，gold 150→218，diff 0.85→0.50，path2 [[0,0],[6,0],[6,4],[12,4],[12,9],[15,9]]）、7 · 回旋镖（waves 22，gold 146→212，diff 0.88→0.52，path2 [[0,9],[2,9],[2,6],[9,6],[9,9],[15,9]]）、
+#      8 · 十字口（waves 24，gold 142→206，diff 0.92→0.53，path2 [[0,0],[4,0],[4,3],[11,3],[11,9],[15,9]]）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v821.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / re；目标需已包含 p_a3（BOSS 召唤/沉默旧块）、p_a4（starsForHp 行、endlessBest）、p_v86b（checkElemSets 的 showBanner 行、ELEM_SETS/setOn、BUFFS.sets）、p_v818a（#bookTabWx 行、bookWeatherCard 定义行、wx 副标题行）、p_p_quality（recalcResonance 单行 + refreshSysCache）、p_v83（statAt 的 twD 下限行）、p_d_render（drawStaticBg 行）、p_v80a + p_j_save + p_v818d（saveEndless/resumeEndless 的 cards 行）、p_v87（resetDraftTools 行）、p_v90（第 6/7/8 关旧定义）等前序补丁。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；19 处 rep 与 3 次 dual 全部通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。游戏运行时成就存在 prog.ach（随 td_prog 存档）；裂隙存在内存 rifts 数组并随无尽存档的 rifts 字段保存/恢复。
+# 阅读提示（仅按代码可见行为）：本文件加了 #bookTabAch 按钮、ids 表、bookRender 分支、副标题与 bookAchCard，但没有添加 on('bookTabAch', …) 的页签点击监听——这正是 p_v825 后来修的「成就页签点不动」根因（与 v8.18 的天气页签相同的遗漏）；另外 flawless 的 test() 恒为 false，只能依赖 levelClear 的满血分支解锁。
+# 改版注意：BOSS 阶段阈值 66% / 33%、召唤 6→3.5 秒、沉默 10→5 秒与裂隙（每 15 波、最多 3 个、伤害 +50%、不参与共鸣）都是玩法数值；成就判定依赖 running / kills / built / endlessBest / starcore / ELEM_SETS 等运行时与存档字段；新增成就时在 ACHIEVEMENTS 里加条目并确认 test 可在 2 秒节流检查里通过（或像 flawless 那样在事件点直接 unlockAch）。
 import io, re
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

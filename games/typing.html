@@ -22,6 +22,14 @@
       · 主要流程：打开即展示 words → 点击「开始测试」清空并计时 → 每次输入检查是否与目标完全一致 → 首次一致时算速度、写 #result 并上报一次。
       · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改动目标文案、精确匹配规则、最小计时保护或游戏 id "typing"。
       · 主题：顶部内联脚本读取 localStorage 的 theme 键，值为 dark 时给 body 加 dark-mode，下方样式据此切换深色配色。
+      · 【2026-12-27 注】现状补充：主题实际由 body 开头的 data-mm-theme-sync 内联脚本同步——只有明确保存 light 才不加
+        dark-mode，默认深色（上面两处“只有 dark 才加类”的旧描述已过时，保留原文供对照）。
+        页面还加载 site-icons.css?v=1 与带 data-auto-icons 的 site-icons.js?v=1，完成文案里的 🎉 会被 MMIcon 按白名单
+        自动换成原创图标，文字不变；site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，
+        startTest()/showResult() 用到的 MMTransition.swap 是可选增强（未注入或减弱动效时直接执行/写文本）。
+        成绩语义：速度越大越好，排行榜 games/ranking.html 的 GAMES 表把 typing 配成 best:"max"、单位“字/分”；
+        report.js 的 GAME_LIMITS.typing 限定 0~3000 的整数（与 firestore.rules 的 goodScore 一致），超出范围的上报会被
+        reportScore 直接忽略。由于题目只有几十个字、按 0.001 秒下限保护，实际速度有上限；改题面长度或下限都会影响可达成绩。
 -->
 
 <head>
@@ -277,6 +285,9 @@ let finished = false;
 /**
  * 开始（或重新开始）一轮打字测试，并安装这一轮的输入判定。
  * @returns {undefined} 无返回值。副作用：清空 #input 与 #result、置 finished=false、聚焦输入框；记录 startTime=Date.now()（从点击按钮开始计时），并给 oninput 赋新回调、向 compositionend 再注册 check。目标 words 与 #text 不会在此重置。
+ * 【2026-12-27 注】函数体内的 MMTransition 来自 site-config.js 动态注入的 /js/mm-transitions.js?v=4，可能尚未加载或用户开启减弱动效；
+ *   两种情况都会走 beginRound() 直接开始的分支。beginRound() 里的 showResult() 用 swap(stage, …) 淡出旧测试区后再写 #result 并淡入，
+ *   换题面时只改 #result 文本、不会清空或重建 #input；重开时旧 oninput 先被置 null，避免淡出期间旧闭包再次判完成。
  */
 function startTest(){
 

@@ -26,6 +26,11 @@
       · 共享资源：head 加载 site-config.js?v=8、defer gate.js?v=6；末尾 defer site-shell.js?v=24 提供全站外壳；
         样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=23；本页依赖 report.js?v=4 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
+      · 【2026-12-27 注】共享资源现状补充：head 还加载 site-icons.css?v=1 与 site-icons.js?v=1（script 标签带 data-auto-icons），
+        负责全站原创图标显示与动态文本换图；site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，
+        所以脚本里 window.MMTransition 的淡入/过渡属于可选增强（未注入或减弱动效时直接执行，不影响玩法）。
+        主题首帧同步脚本在 body 开头（data-mm-theme-sync）：只有明确保存 light 才不加 dark-mode，默认是深色，
+        并非旧注释暗示的“只有 theme 为 dark 才加类”。
       · 主要 DOM：棋盘容器 #game（update() 创建 16 个 div.cell）、当前分数 #score、本地统计条 #stats；
         按钮在内联 onclick 中调用 moveUp/moveLeft/moveDown/moveRight、restart() 与 resetStats()；
         页面还监听 document 的 keydown 与 #game 的 touchstart/touchmove/touchend。
@@ -375,6 +380,7 @@ function saveStats(stats) {
 /**
  * 重新读取本地统计并刷新 #stats 文案。
  * 无参数。@returns {undefined} 无返回值；副作用：用模板字符串把最高分和达到 2048 次数写入 #stats.innerHTML（含奖杯/礼花符号和空格占位），依赖页面已有该 id。不修改当前棋局分数。
+ * 【2026-12-27 注】写入的 🏆/🎉 仍是文本，但页面以 data-auto-icons 加载了 site-icons.js，MMIcon 的自动增强会按白名单把它们换成原创徽章 PNG（文字“最高分/达到2048次数”保持原样）；#stats 的 innerHTML 只拼本地统计数字，没有外部输入。
  */
 function updateStatsDisplay() {
     let stats = loadStats();
@@ -386,6 +392,7 @@ function updateStatsDisplay() {
 /**
  * 经玩家确认后重置本地统计。
  * 无参数。@returns {undefined} 无返回值。副作用：弹 confirm；确认后把默认对象 {highScore:0, winCount:0} 保存、刷新统计显示并 alert；取消时什么都不做。只清历史统计，不清当前 board/score，不取消或重开正在进行的局。
+ * 【2026-12-27 注】site-icons.js 只包装 window.alert：含批准图标的提示改用页内 alertdialog，普通提示（如本函数这句“统计已重置！”）仍是原生 alert；confirm 未被替换。保存与刷新显示的顺序不变。
  */
 function resetStats() {
     if (confirm('确定要重置2048的统计吗？')) {
@@ -403,6 +410,7 @@ function resetStats() {
  * 检查本局是否首次出现数值 2048 的方块。
  * 无参数。@returns {boolean} 本局首次发现 2048 时记胜场并返回 true；winShown 已为真、或遍历完 4×4 没找到时返回 false。
  * 副作用：首次命中会置 winShown=true（之后继续合成更大数字也不再重复触发），读取统计把 winCount 加一后 saveStats 保存、updateStatsDisplay 刷新并 alert 胜利。只读全局 board。
+ * 【2026-12-27 注】提示串里的 🎉 属站内批准图标，site-icons.js 可用时这条 alert 会由 MMIcon 以页内提示层（role=alertdialog）呈现，文案与触发时机不变；胜场统计、保存与返回值逻辑不受影响（旧注释说的 alert 仍是对 window.alert 的调用）。
  */
 function checkWin() {
 // 一局只计一次胜场/弹一次窗；winShown 由 startGame() 复位。达到 2048 后仍可继续玩，下一次移动后 checkWin 返回 false，流程会继续检查是否无路可走。
@@ -731,6 +739,7 @@ function moveDown(){
 /**
  * 检查是否已无任何合法移动；若是则完成本局结算并自动开局。
  * 无参数。@returns {undefined} 无返回值。仅当 gameOver()（无空格且无相邻同值）为真时：读取本地统计；若 score 严格大于 stats.highScore，则更新最高分、saveStats 保存、updateStatsDisplay 刷新并 alert 新纪录，否则 alert 普通结束和当前分数；然后 gameEnd=true、调用 reportScore("2048", score) 交给排行榜上报（先本地队列再尝试上传），最后 restart() 自动开新局（startGame 会把 gameEnd 等状态复位）。无路可走时本局只结算一次。
+ * 【2026-12-27 注】两处带 🎯/😢 图标的 alert 在 site-icons.js 可用时同样由 MMIcon 换成页内提示层；最高分写入、reportScore 调用与 restart 的顺序保持原样。site-icons.js 的提示层不改变本函数“先结算再自动重开”的流程。
  */
 function checkGameOver(){
 

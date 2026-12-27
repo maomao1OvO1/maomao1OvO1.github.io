@@ -374,6 +374,8 @@ onclick="location.href='../index.html'">
  *   track ：当前使用的视频轨 MediaStreamTrack（用于控制 torch）
  *   torchSupported：浏览器/设备是否暴露 torch 手电筒能力（PAYS/FAIL 依据）
  *   torchOn：手电筒当前是否点亮
+ *   【2026-12-27 注】torchOn 只是本页的“期望开关状态”记账（toggleTorch 先翻转它再 await 约束），
+ *   不代表已经确认硬件真正点亮；torchSupported 才是能力检测结果（旧注释的“PAYS/FAIL”为笔误）。
  * ============================================================ */
 
 let stream=null;
@@ -639,6 +641,8 @@ async function checkTorch(){
  *   ④ 更新「当前状态」文字、状态条、图标发光效果与按钮文案/样式。
  *   ⑤ 失败（浏览器/设备限制，如权限或硬件不支持）→ 重置 torchOn=false，
  *      提示「手电筒控制失败」并禁用操作。
+ *      【2026-12-27 注】“并禁用操作”与实际不符：catch 分支只改状态文字、提示卡和按钮文字，
+ *      不会设置 disabled，也不会回滚 #state 或图标的 .on 类（下方 catch 处的补充注释已说明）。
  * 【结果判定】torchOn=true → 「手电筒已开启」；torchOn=false → 「手电筒已关闭」。
  */
 
@@ -852,6 +856,8 @@ checkTorch();
 /* 补充：无参数；@returns {void}。@副作用 通过 classList.toggle 增加或移除 body 的 dark-mode 类。
  * 同时兼容 darkMode === "1"（字符串 "1"）与 theme === "dark" 两种主站存储约定，任一成立即用暗色；
  * 第二参数是布尔值，false 时会确保移除类，不会在两种键矛盾时来回翻转。
+ * 【2026-12-27 注】theme 分支实际是 `theme !== "light"`（并非 “=== "dark"”）：未保存主题也会让整体为真，
+ * 因此默认得到暗色；只有 theme 明确为 "light" 且 darkMode 不为 "1" 时才会移除 dark-mode。
  * 这里只读，不迁移也不删除键，避免两个键互相覆盖；localStorage 抛错时没有 catch，会中断本段脚本。
  */
 function applyMainTheme(){

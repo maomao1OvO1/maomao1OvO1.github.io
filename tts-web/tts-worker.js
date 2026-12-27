@@ -1,6 +1,8 @@
 /* 🎙️ 声库实验室 · 网页版 —— Web Worker：引擎 + 合成（模型由主线程下载后 transfer 过来）
  * 【用途】Web Worker（浏览器提供的后台线程脚本）在这里负责加载 sherpa-onnx wasm 引擎并在本机做 MeloTTS 离线合成；
  *   模型加载与推理很耗时，放进 Worker 就不会卡住页面按钮/进度条。文本只在内存里交给引擎，不会上传到任何服务器。
+ *   术语：wasm（WebAssembly）是浏览器里运行的一种接近原生速度的二进制指令格式，sherpa-onnx 的 C/C++ 引擎被编译成 .wasm；
+ *   sherpa-onnx 是开源的离线语音推理引擎，MeloTTS 是开源的本地语音合成模型（本页使用其中的中文模型与配套词表/规则文件）。
  * 【加载/调用方】tts-web/app.js 的 startWorker() 里 new Worker('tts-worker.js?v=24')；
  *   本 Worker 再用 importScripts 依次加载同目录的 sherpa-onnx-wasm-main-tts.js?v=21（wasm 胶水脚本）和
  *   sherpa-onnx-tts.js?v=21（JS 绑定）。这些第三方文件，以及 .wasm/.data，都由原提供方生成，不要手改或加注释。
@@ -50,7 +52,9 @@
 /* 本 Worker 需要的 7 个模型文件（顺序即约定/进度统计顺序）：
  * model.onnx 是 MeloTTS 声学模型本体（主线程下载时拆成两卷、在内存合并后再发来），
  * lexicon.txt 是词到音素的对照表（读音纠正会改写它），tokens.txt 是音素/符号词表，
- * 四个 .fst 是日期、数字、电话、多音字的文本规整规则。这里只需要文件名。 */
+ * 四个 .fst 是日期、数字、电话、多音字的文本规整规则。这里只需要文件名。
+ * 【2026-12-27 注】FST（Finite-State Transducer，有限状态转换器）可以理解成“按规则改写文字的小型状态机”：
+ * 例如把“2026年”改写成能读出来的“二零二六年”、把一串数字按电话号码的读法展开；四个 .fst 在 ttsParams() 里通过 ruleFsts 一起交给引擎。 */
 var MODEL_FILES = [
   { name: 'model.onnx' }, { name: 'lexicon.txt' }, { name: 'tokens.txt' },
   { name: 'date.fst' }, { name: 'number.fst' }, { name: 'phone.fst' }, { name: 'new_heteronym.fst' }
@@ -287,6 +291,8 @@ self.onmessage = function (ev) {
       return;
     }
   }
+  /* 【2026-12-27 注】t0 放在参数重建之后：ms 只统计 tts.generate() 这次同步合成本身的耗时，
+   * 不含前面的重建引擎，也不含主线程后续的变调、音量与 WAV 编码。 */
   var t0 = Date.now();
   try {
     /* 真正合成：sid:0 是音色编号（当前模型只有默认音色），speed 为页面语速倍率；

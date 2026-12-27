@@ -4,6 +4,22 @@
 # 目标来自第一个参数或默认的旧手机端 game.html；这是接在 v7.4 卡池/体系之后的单文件历史补丁。
 # 先以 UTF-8 读入内存 s：通用字段替换只要求至少命中一次并全量替换，其余 sub 要求恰好一次，末尾才写回。
 # 补丁涉及每波经济资源（修复/护盾）和每帧性能缓存，失败时未落盘，改错则可能出现白盾或加成过期。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v7.5 质量修复（接在 v7.4 卡池/体系之后）——修复无人机满血时也能转成护盾、护盾先于基地血量抵挡漏怪伤害、HUD 显示护盾值、体系加成与 elemAt 结果加缓存以消除每帧重复遍历/分配。
+# 改了什么（10 次硬 sub() + 2 次按计数的 s.replace）：
+#   ① BUFFS 字段：把 `costCut:0, interest:0, regen:0, bossDmg:0, pierceAdd:0, slowAdd:0,` 全量替换为在末尾追加 `shieldHP:0,`（s.count(old_b) 要求 ≥1，不验证恰好两处；初始定义与开局重置两处的缩进/前缀正好都含这一行）；
+#   ② 修复无人机（startWave 每波开始）：外层条件改为 if (BUFFS.regen > 0)：hp < MAXHP 时照旧回血+飘字；否则（满血）BUFFS.shieldHP = (BUFFS.shieldHP || 0) + BUFFS.regen 并飘「满血 → 护盾 +N」；分支后统一 updateHud()；
+#   ③ 敌人到基地：先读 _sh = BUFFS.shieldHP || 0，若 >0 取 _used = Math.min(_sh, baseDmg)，shieldHP 减 _used、baseDmg 减 _used，飘「护盾 -N（剩 X）」；只有 baseDmg > 0 才扣基地血量 / flashHurt / SFX.hurt / 自爆兵 -2 飘字；随后照旧移除越线敌人、updateHud()、hp<=0 触发 gameOver()；
+#   ④ HUD 护盾显示（4 次 sub）：updateHud 开头读 #shieldTxt，BUFFS.shieldHP > 0 时写入 '🛡' + shieldHP，否则清空；在 #hpbar 内追加 <span id="shieldTxt">（绝对定位 right:5px; top:-2px; 11px 蓝字发光）；#hpbar 的 CSS 加 position:relative 作为定位参照；修复无人机卡片 desc 文案由「每波开始回复 2 点基地血量」改为「每波开始回 2 血（满血时转成等量护盾）」；
+#   ⑤ 体系加成缓存（2 次 sub）：把 p_n_upgrade 的 sysBonus（每次调用遍历全场塔 sysLevel → O(塔数²)）替换为 sysCache = { solo:0, group:0, ctrl:0, support:0 }、refreshSysCache()（遍历 towers 一次按 d.sys 累加 lv，套 SYS_TIER 阈值写入 sysCache）与只读缓存的 sysBonus(sys) { return sysCache[sys] || 0; }；
+#      并在 recalcResonance() 单行末尾追加 refreshSysCache();（建塔/卖塔/升级/读档等会调用 recalcResonance 的路径都会刷新）；
+#   ⑥ elemAt 缓存（2 次 sub）：新增 var elemCache = {}；elemAt 在 n>0 且非 1 级时先算 ck = elem + '#' + (lv || 1)，命中直接返回缓存对象；未命中才复制字段与累加 up* 成长，末尾把 o 存入 elemCache[ck]。
+# 怎么使用（历史留档）：python3 p_p_quality.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；目标需已包含 p_o_cards（regen 介入块旧文本与 BUFFS 字段列表）、p_n_upgrade（sysBonus 旧函数、elemAt 原实现、SYS_TIER）与 p_n_upgrade2 等前序补丁。
+# 风险与副作用：sub 命中≠1 立即 exit(1) 且未写回；全部通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+#   读提示（仅按代码可见行为）：elemCache 的键是 elem + '#' + (lv || 1)，任何 ≥2 的等级都会新增一项，旧注释「8 座塔 × 6 级，最多 48 项」是设计估算而非硬上限；缓存返回的是共享对象，调用方不可原地修改其属性，否则会污染同元素同等级的所有塔。
+#   体系缓存 sysCache 只在 recalcResonance（与后续补丁中开新局初始化）时刷新；如果直接改 towers 数组而不重算共鸣，加成会停留在旧值；读档/开局若未调用刷新，也会读到上一局缓存。
+# 改版注意：#shieldTxt 的绝对定位依赖 #hpbar 的 position:relative；满血转护盾的时机是每波开始（startWave → 修复无人机分支），不是每帧；护盾只抵挡敌人走到终点时的基地扣血（含自爆兵 2 点、可部分抵消），不影响其它扣血路径。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

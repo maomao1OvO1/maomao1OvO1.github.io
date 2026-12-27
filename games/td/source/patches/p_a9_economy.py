@@ -4,6 +4,23 @@
 # 目标来源：第一个参数指定的旧版 game.html 副本，不传则用默认安卓路径；脚本不参与当前 src/ 构建。
 # 工作方式：先在内存按“旧串必须恰好出现一次”检查 R 中五项，再逐项替换；后面显示价与退款两处
 # 用断言 s2 != s / s3 != s 确认确实改到，最后才 UTF-8 写回整份 HTML。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.2 经济系统补丁——引入动态造价：场上每多一座塔，下一座塔的造价在基础价上多 5.5%，让塔数自然收敛，避免后期无脑铺塔挂机。
+# 改了什么（分三段应用，全部在内存字符串 s 上进行）：
+#   ① R 列表 5 项（两遍处理：先全部检查唯一命中，再逐项 replace）：
+#      - 新增 towerCost(elem) = Math.round(ELEMS[elem].cost * (1 + towers.length * 0.055))，addTower 改用动态价扣款；
+#      - 塔对象新增 paid: cost 记录实付价；upgradeCost 与 sellValue 改以 t.paid 为基数（没有 paid 时回退 d.cost）；
+#      - 建塔面板判定「买不起」时改用动态价 cost 而不是静态 d.cost；
+#   ② s2：建塔面板显示的价格由 d.cost 改为 cost（towerCost 结果），并用 assert s2 != s 确认至少改到一处；
+#   ③ s3：悔棋退款金额 fBack 与按钮文字金额改用 t.paid || 原名价格，并用 assert s3 != s 确认；
+#      注意 s3 的断言只证明「两处替换中至少有一处生效」，不能单独证明两处都成功（旧注释已说明，需人工对照旧副本）。
+# 怎么使用（历史留档）：python3 p_a9_economy.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库的源码在 src/ 多文件，单文件 game.html 是构建产物，
+#   本脚本只是历史修订记录，不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；纯字符串替换，不执行 JS。
+# 风险与副作用：R 中任一项未唯一命中会 exit(1) 且未写回；s2/s3 只是 s.replace 后断言有变化，replace 不会校验旧片段出现次数；
+#   全部通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+# 改版注意：动态价的 0.055（5.5%）、升级/出售倍率 0.7 + lv*0.55、出售返还 60% 是配套经济公式，改一个要同时看面板显示、实付退款与测试；
+#   想改当前版本请编辑 src/ 里的对应源文件再重建。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

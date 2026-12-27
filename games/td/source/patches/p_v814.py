@@ -3,6 +3,26 @@
 # 新增全局 UI_BRIEF、lastPanel、applyUiBrief/toggleUiBrief/rerenderLastPanel/appendBriefToggle，接入多个面板、设置按钮和存档。
 # 目标 p 是启动目录下旧版 game.html；读写都是同一份文件的文本，rep 断言各片段恰好 cnt 次命中后改内存 s，末尾 UTF-8 写回。
 # 注意文件内存在 noop/占位及注释更新，都是原历史行为，注释只说明而未改正。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.14「简易 / 详细」文字模式补丁——给所有说明性文字容器加 class="udesc"，在 body.brief 下用 CSS 隐藏；新增全局开关 UI_BRIEF、面板记录 lastPanel 与切换/重渲染函数，并接入图鉴、天赋、商店、技能说明、设置按钮与 td_settings 存档。
+# 改了什么（共 31 次 rep() 调用，其中 3 次是 noop/占位、1 次 cnt=0；每次 assert s.count(old) == cnt 后替换内存 s）：
+#   ① CSS：在 .stat 规则前插入 body.brief .udesc{display:none !important;}（!important 用来压过带行内 display 样式的说明元素；只隐藏说明，不隐藏按钮与数值）；
+#   ② 两次占位/开关：第一次 rep('var UI_BRIEF = true;', 同文, cnt=0) 断言旧版还没有 UI_BRIEF 且不改内容；第二次在 `var skillHelpBrief = true;` 声明前插入整块全局详略实现：
+#      UI_BRIEF = true（true=简易只显示要点，false=详细）、lastPanel = null；applyUiBrief()（经 global_doc_body() 给 body 加/去 'brief' 类，try/catch 吞异常）、global_doc_body()（无 document/document.body 时返回 null，供无 DOM 测试环境使用）、
+#      toggleUiBrief()（翻转 UI_BRIEF → applyUiBrief → try saveSettings → showTip → rerenderLastPanel）、rerenderLastPanel()（按 lastPanel：'talent'→renderTalents、'shop'→renderShop、'pact'→showPactChoices、'skill'→showSkillHelp(UI_BRIEF)、'book'→bookRender、'buff'→updateBuffHead）、
+#      appendBriefToggle(container)（往容器底部追加切换按钮，文案随 UI_BRIEF 为「📖 显示完整说明（切到详细模式）」或「📄 收起说明（切到简易模式）」，点击 stopPropagation + toggleUiBrief()，返回按钮或 null）；
+#   ③ 存档：saveSettings 的 td_settings JSON 在 art 字段后增加 brief: UI_BRIEF；loadSettings 在 `if (o && typeof o.art === 'string'){` 前插入 `if (o && typeof o.brief === 'boolean'){ UI_BRIEF = o.brief; applyUiBrief(); }`；
+#   ④ 图鉴八处（每处只在原有 div/span 的 style 前加 class="udesc"，不改文字/数据）：bookMobCard 的特性行与克制提示行、bookTowerCard 的特效行 / 升级收益行 / 共鸣组合行、bookResoCard 的 row[2] 效果 span、bookSysCard 的体系说明行与专属成长行；
+#   ⑤ 面板说明：一次 noop 占位（天赋按钮 innerHTML 相同文本）；天赋 renderTalents 的 td.desc span 加 udesc；商店 renderShop 的 item.desc span 加 udesc；契约 showPactChoices 的 p.desc 新旧相同（有意保留——代价与收益是核心信息，不隐藏）；开幕提示的 e.tip span 加 udesc；
+#   ⑥ 记录 lastPanel（各函数体开头插入赋值）：renderTalents → 'talent'；renderShop → 'shop'；showPactChoices → 'pact'；showSkillHelp(brief) → 'skill'；bookRender → 'book'；
+#   ⑦ 各面板底部入口：天赋面板在「✅ 关闭」按钮前 appendBriefToggle(el) 并把关闭按钮 margin-top 由 8px 改为 6px；商店面板 appendBriefToggle(el) 后追加刷新/离开行；技能面板的切换注释改为「全局开关」，切换按钮点击由 showSkillHelp(!brief) 改为 toggleUiBrief()；
+#      图鉴在 `if (list) list.innerHTML = h;` 之后，若 #bookList 存在且还没有 #bookBriefBtn，则创建 id=bookBriefBtn 的按钮（「📖 显示完整说明」/「📄 收起说明」，点击 toggleUiBrief()）并由 _bt2.parentNode.insertBefore(bb, _bt2) 插到 #bookList 之前（每次 bookRender 存在性检查，只插一次）；
+#   ⑧ 设置面板：在 #setArtBtn 后新增 #setBriefBtn「📄 文字模式：简易」（背景 rgba(30,70,90,.85)）；在 `on('setArtBtn', function(){` 之前绑定 on('setBriefBtn')：调 toggleUiBrief() 并把按钮文案改为「📄 文字模式：简易/详细」；在设置同步处 `var _ab3 = document.getElementById('setArtBtn');` 之前同步 #setBriefBtn 文案。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v814.py（脚本读写相对路径 p='game.html'，不是脚本目录）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_b_book / p_r_codex（图鉴模板与 RESO_LIST）、p_v815? 不，本补丁早于 v8.15；需要 p_v80a / p_v81（renderShop / showPactChoices）、p_v812（skillHelpBrief、showSkillHelp 的 sw 按钮、updateBuffHead）、以及 p_v811 之后的中间补丁（#setArtBtn、saveSettings 含 art 的 JSON 行、loadSettings 的 `if (o && typeof o.art === 'string'){` 行）。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；全部 rep 通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查、文本模式写出）。
+# 阅读提示（仅按代码可见行为）：rerenderLastPanel 支持 'buff' → updateBuffHead()，但本文件写入的 lastPanel 赋值只有 'talent'、'shop'、'pact'、'skill'、'book' 五处，未见 lastPanel='buff' 的赋值；切换详略只影响显示偏好（UI_BRIEF 存在 td_settings.brief），不改伤害/金币/卡池。
+# 改版注意：body.brief .udesc 依赖 !important 才能压过行内 display:block；新增带说明文字的界面时给它加 class="udesc" 并在打开时设置 lastPanel，才能随全局开关显示/隐藏；技能说明底部按钮与设置里的按钮现在共用 UI_BRIEF，不再只改 v8.12 的局部 skillHelpBrief。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

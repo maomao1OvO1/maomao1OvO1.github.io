@@ -12,8 +12,8 @@
 
 ```
 assets/index.html      ← 页面骨架（HTML，引用下面的 css / js）
-assets/css/*.css       ← 样式（3 个文件：base / responsive / home）
-assets/js/*.js         ← 逻辑（21 个文件，按序号顺序加载）
+assets/css/*.css       ← 样式（旧包里是 base / responsive / home 3 个；仓库当前 src/ 另有 04-pixel.css 像素主题覆盖层）
+assets/js/*.js         ← 逻辑（旧包 21 个；仓库当前 src/ 为 22 个，按序号顺序加载）
 （当前公开版本不含外部 BGM；游戏使用内置 Web Audio 合成音乐）
 ```
 
@@ -159,13 +159,13 @@ slime: { name:'史莱姆', hp:300, speed:0.9, gold:20, color:'#8f8', r:13, fx:'�
 3. **别改 `data-mk` / `id=` 这些属性名**：界面的事件绑定靠它们，改了按钮就点不动了。
 4. **存的是 localStorage**：改测试用浏览器开控制台执行 `localStorage.clear()` 就能重置进度。
 5. **体积会变大**：`index.html` 是明文单文件，你自己加的东西直接加上去；但注意别把大图片塞进去（原版全靠纯 CSS 和 Canvas 画，没有图片资源）。
-6. **想自己发版本**：记得改 `var BUILD_CODE`（当前值 106，发新版本时 +1，位置在 `src/js/20-book.js`）（游戏内「检查更新」靠它和线上 version.json 比大小）——当然，你要是不用那个功能就无所谓。
+6. **想自己发版本**：记得改 `var BUILD_CODE`（当前值 109，发新版本时 +1，位置在 `src/js/20-book.js`；同时更新 `version.json` 的 `versionCode`）（游戏内「检查更新」靠它和线上 version.json 比大小）——当然，你要是不用那个功能就无所谓。
 
 ---
 
 ## 五、这游戏的"骨架"长什么样（想大改先看这个）
 
-> 仓库里的源码已经**按模块拆开**在 `src/`（HTML 骨架 + 3 个 CSS + 21 个 JS，每个文件开头都写清了职责），
+> 仓库里的源码已经**按模块拆开**在 `src/`（HTML 骨架 + 4 个 CSS + 22 个 JS，每个文件开头都写清了职责），
 > 下面是**打包成单文件 / APK 之后**的样子 —— 两者内容完全等价，`node src/build.js` 可以把 `src/` 拼回单文件。
 > 想按模块改就看 `src/`，想直接改一个文件就按下面来。
 
@@ -228,4 +228,4 @@ apksigner sign --ks my.jks --out 我的共鸣之塔.apk unsigned.apk
 完全欢迎。这份文档和游戏源码都以「可自由修改」的方式给出。
 如果做了有意思的版本，欢迎告诉作者 —— 但**没有这个义务**，你想怎么改就怎么改。
 
-*本指南对应 v9.16 / versionCode 106。数值权威说明见 [manual.md](manual.md)。*
+*本指南对应 v9.16 / versionCode 106；当前线上版本以 [version.json](../version.json) 为准（当前 v9.19 / versionCode 109）。数值权威说明见 [manual.md](manual.md)，有出入时以 `games/td/source/src/` 为准。*

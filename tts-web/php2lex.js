@@ -483,6 +483,7 @@ function pySplitInit(body) {
  * 把「词 + 带调拼音串」转换成 MeloTTS lexicon 的一行文本（纯计算，无副作用、不改入参）。
  * 输出格式：词在最前，接着是每个字拆出的全部音素，最后是声调数字列表；声调按音素逐个重复，与音素一一对应。
  * @param {string} word 要纠正读音的汉字词；这里的长度按 JS 字符串的 UTF-16 码元数计算。
+ *   常见汉字占 1 个码元；生僻字、表情符号等属于“代理对”、会占 2 个码元，所以不能写进这种逐字对齐的词条（会与拼音个数对不上）。
  * @param {string} pinyins 每个汉字一段带调拼音，用空格或逗号分隔，声调 1~4，轻声可写 0 或 5。
  * @returns {string} 可直接写进 lexicon.txt 的一行，例如「还书 h uan sh u 2 2 1 1」。
  * @throws {Error} 拼音个数与汉字数不一致、某段缺少合法声调数字、或音节不在 PY_MAP 时抛出中文错误。
@@ -500,7 +501,9 @@ function pyToLexiconLine(word, pinyins) {
     // 轻声兼容两种写法：词表约定用 5 表示轻声，因此把末尾的 0 先改写成 5，其它 1~4 保持不动。
     if (py.slice(-1) === "0") py = py.slice(0, -1) + "5";
     /* 必须带 1~5 的声调数字（此时末尾的 0 已被改成 5）：没有声调或结尾不是数字都无效，
-     * 因为输出里每个音素都要配一个声调；错误提示告诉用户正确格式。 */
+     * 因为输出里每个音素都要配一个声调；错误提示告诉用户正确格式。
+     * 【2026-12-27 注】空拼音要先靠前面的 !py 拦下：JS 里 "12345".indexOf("") 返回 0（看起来像“找到了”），
+     * 不先判空的话空串会误过这一关。 */
     if (!py || "12345".indexOf(py.slice(-1)) < 0) throw new Error("拼音必须带声调数字(2/3/4/5/1)：" + py);
     // 拆出最后一位数字作为该字的声调；body 是去掉末位数字后的无声调拼音，接着拆声母/韵母并查表。
     var tone = parseInt(py.slice(-1), 10);
@@ -512,7 +515,10 @@ function pyToLexiconLine(word, pinyins) {
      *   再拼成「声母+韵母」的音节键（如 sh + ui → shui）。
      * 没有声母：先试 PY_ZERO_REP 的整音节改写（ing→ying、i→yi、in→yin、u→wu）；
      *   不命中再看是不是 i/u/ü(v) 开头，把首字母换成 y/w/yu（如 ia→ya、ua→wa、ve→yue）；
-     *   以 a/o/e 开头保持原样（an、ou、er 等键本身就是零声母拼写），y/w 开头的也原样去查表。 */
+     *   以 a/o/e 开头保持原样（an、ou、er 等键本身就是零声母拼写），y/w 开头的也原样去查表。
+     * 【2026-12-27 注】声母表里没有 y、w：像 yi、ying、wu、ya 这类以 y/w 开头的写法会走“没有声母”分支，
+     *   既不属于 PY_ZERO_REP 的四个整音节改写，首字母 y/w 也不在 PY_ZERO_SINGLE 里，所以原样当键去查表（PY_MAP 本身就有 yi/ying/wu/ya 等键）。
+     *   零声母的 ü（键盘常打 v，如 v2、ve4）则靠 PY_ZERO_SINGLE 的 v→yu 变成 yu、yue 再查表。 */
     if (sp[0]) {
       var fin = PY_V_REP[sp[1]] || sp[1];
       key = sp[0] + fin;

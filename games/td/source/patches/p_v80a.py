@@ -3,6 +3,29 @@
 # 不封顶的后期血量曲线、盗金贼偷金与敌人数/BOSS 节奏变化、冲波评分和契约池重置。
 # 这是旧版单文件 game.html 的字符串补丁：p 为相对启动工作目录的 game.html，不是当前 src/；UTF-8 整读 s，
 # 每个 rep 先 assert 全文出现次数等于 cnt，再替换内存文本；只有全部断言通过才在末尾一次性写回。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.0「无尽契约」补丁——普通关卡完全不动，只给无尽模式加「代价与收益并存的契约」：每 5 波清场后必选一份契约（三选一），累积改变后续波次的敌人强度、金币或强化；同时把后期血量从硬封顶改为缓慢不封顶增长，加入盗金贼、双 BOSS、敌人数量/速度/护甲契约倍率、冲波评分与新局契约重置。
+# 改了什么（共 14 次 rep()，rep(old, new, label, cnt=1) 用 assert s.count(old) == cnt 校验后替换内存 s，label 仅日志）：
+#   ① 在 goldText() 后插入 PACT 状态 { hp:1, speed:1, armor:0, gold:1, count:1, bossEvery:10, taken:[] }、pactReset() 与 PACT_POOL 8 份契约（apply 直接修改 PACT / BUFFS / BUFF_POOL 随机卡）：
+#      血祭（hp ×1.25、gold +0.30）、钢铁（armor +0.12、护盾 +3）、疾风（speed ×1.10、rate +0.10）、兽潮（count ×1.25、dmg +0.18）、悬赏（bossEvery=8、gold +1.0）、
+#      贪婪（gold +0.80、hp ×1.20）、苦行（gold = max(0.2, gold - 0.30)、随机 2 张 BUFF_POOL 卡各 apply 一次）、破军（hp ×1.15、crit +0.12）；
+#   ② 血量曲线：旧 `if (hpRaw > 61) hpRaw = 61;` 改为 `if (hpRaw > 61) hpRaw = 61 * Math.pow(1.09, wave - 105);`（第 105 波后每波 ×1.09 缓慢复合、不封顶），并在 mul 末尾乘 (PACT.hp || 1)；
+#   ③ 速度乘 (PACT.speed || 1)；④ 护甲改为 Math.min(0.85, (d.armor || 0) + (PACT.armor || 0))（封顶 85%）；
+#   ⑤ 在 charger 条目后新增盗金贼 ENEMIES.thief（hp180 speed1.45 gold8 steal:true 及 fx/tip 文案）；
+#   ⑥ spawnEnemy 对象追加 steal: !!d.steal、stealT: d.steal ? 2.0 : 0、stolen: 0；
+#   ⑦ waveComp 里 add(type, n, gap) 先把 n 改成 Math.round(n * pc)，pc = (PACT && PACT.count) || 1；
+#   ⑧ waveComp：w >= 12 加 thief 1 + floor((w - 12) / 6) 间隔 1.30；BOSS 行改为 bossN = (w % 20 === 0) ? 2 : 1、当 w % ((PACT && PACT.bossEvery) || 10) === 0 时 add('boss', bossN, 1.7)（每 20 波双 BOSS，悬赏契约把周期提前到 8 波）；
+#   ⑨ updateMobSkills 在精英光环注释前插入盗金贼偷金循环：stealT 每 2 秒触发一次，take = Math.min(120, Math.max(5, Math.round(gold * 0.02)))；仅当 take > 0 且 gold >= take 时 goldSub(take)、e.stolen += take、飘「偷走 N」；
+#   ⑩ killEnemy 的 g2 改为 Math.round(e.gold * BUFFS.gold * (e.dblGold ? 2 : 1) * (PACT.gold || 1)) + (e.stolen || 0)（契约金币倍率 + 被盗金币全额归还）；
+#   ⑪ stepSim 无尽结算判断之后、showBuffChoices() 之前插入 if (endless && wave % 5 === 0){ showPactChoices(); return; }；
+#   ⑫ 在 showBuffChoices 前新增 showPactChoices()：running=false; paused=true；隐藏 #skipBuffBtn（契约必选，不能跳过）；从 PACT_POOL.slice() 随机抽 3 份不重复契约渲染进 #buffList / #buffOv；点击后执行 apply()、PACT.taken.push(name)、recalcResonance()、updateHud()、隐藏 buffOv、running=true; paused=false; last=0; SFX.upgrade()、飘字，然后 showBuffChoices() 继续本波的强化卡三选一；
+#      同时 showBuffChoices 开头改为恢复 #skipBuffBtn 显示（_sb2.style.display = ''）；
+#   ⑬ gameOver：新增冲波评分 score = wave * 1000 + MAXHP * 100 + kills * 10 + Math.floor(gold / 100)，读写 localStorage 键 td_endless_score（仅 endless 且分数更高时写入），并在 #ovEndless 文本追加「🏆 本局评分 N · 评分王 M」；
+#   ⑭ cnt=2：在 `twStamp++; elemCache = {}; pickedIds = {};` 行后追加 pactReset();，要求该行在目标中恰好出现 2 次（两处开局/重开路径都重置契约）。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v80a.py（脚本读写相对路径 p='game.html'，不是脚本目录）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_a3/p_a11/p_c_mobs（updateMobSkills 的精英光环注释锚点、清波奖励与无尽块）、p_g_audio? 不直接依赖，但依赖 v8.0 之前若干版本已有的 goldText/goldBig、goldSub、BUFFS.shieldHP、BUFF_POOL、pathLenToWp、packMul、lateK、recalcResonance、SFX.upgrade 等全局符号；锚点不匹配时 assert 失败。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此时只有内存改动、未写盘；全部 rep 通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查、文本模式写出）。
+# 改版注意：PACT 的 hp/speed/armor/gold/count/bossEvery 分别在血量公式、spawnEnemy 速度/护甲、waveComp 数量与 BOSS、killEnemy 金币处消费；pactReset() 只在开局重置行 cnt=2 的两处调用；苦行契约直接对随机 BUFF_POOL 卡调 apply()（含 BUFF_POOL 为 v7.4 的 26 张表）；「普通关不受影响」是因为这些倍率只在无尽契约生效且正式关卡 wave 不会到 105。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

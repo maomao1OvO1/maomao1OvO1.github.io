@@ -2,6 +2,17 @@
 # v8.23 适配补全：① HUD 左右安全区（横屏刘海/挖孔）② 竖屏提示条
 # 留档补充：p 是启动 cwd 下的旧单文件 game.html；UTF-8 读 s，rep 以 assert 要求每块整段恰好 cnt 次命中，改完内存末尾写回。
 # 本次是布局响应式修复：CSS 安全区留白、竖屏提示 DOM、resize 时切换提示、hideAll 时收起再 resize；不读取传感器或改玩法。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.23 适配补全——① 横屏刘海/挖孔屏时 HUD 左右留出安全区；② 竖屏时显示「横屏体验更好」提示条。
+# 改了什么（4 次 rep()，每次断言旧片段恰好命中 1 次）：
+#   ① CSS #top 的 padding 改为 calc(10px + env(safe-area-inset-right,0px)) / calc(10px + env(safe-area-inset-left,0px))：env() 读取系统安全区，第二参数 0px 是不支持时的回退；
+#   ② 在 #waveInfo 之前插入初始 display:none 的 #rotHint 提示条（不阻塞操作，不替换预告栏）；
+#   ③ resize() 末尾读取 #rotHint，按画布内部高度 H > W（竖屏）显示 block，否则 none；
+#   ④ hideAll() 里 tutBarSync() 之后先隐藏 #rotHint 再调用 resize()，避免首页/弹层打开时提示条露在战场上。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v823b.py（脚本读写相对路径 p='game.html'）；不接收参数。当前 src/ 多文件版本不适用，不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；纯文本替换（改的是 CSS/HTML/JS 文本），不执行 JS、不读取设备方向传感器。
+# 风险与副作用：rep 断言命中数后改内存，全部成功才 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）；失败不写回。
+# 改版注意：H/W 是画布内部分辨率（与 DPR/布局相关），不是 window.innerWidth/innerHeight；改 HUD padding 时保留左右 env() 安全区，否则横屏刘海会挡住金币/波次。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

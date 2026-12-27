@@ -15,6 +15,24 @@ p_a_combo.py —— 《共鸣之塔》A 路补丁：连杀提示重做（右侧�
 # 留档补充：目标路径取第一个参数，否则为旧安卓 TARGET_DEFAULT；脚本不会构建 src/。
 # 五处 REPLACEMENTS 全在内存里逐段校验并应用，关键标记复查通过后才备份原 HTML 再覆盖写入。
 # 备份文件由运行时生成，不属于仓库交付物；本条只解释行为，不授权执行会写目标的历史脚本。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：A 路补丁（《共鸣之塔》早期单文件版本）——重做连杀提示：原本的「连杀 ×N」居中压在战场 W/2 上、只有橙色单档；
+#   现在改为画布右侧右对齐、五档配色（3~4 / 5~9 / 10~19 / 20~39 / 40+）与分级动画（弹入、抖动、脉冲、旋转、彩虹光环），并把切档音效与里程碑飘字颜色接上。
+# 改了什么（REPLACEMENTS 共 5 项，按顺序在内存中整段唯一替换）：
+#   1/5 NEW_VAR：在旧连杀变量声明后增加 COMBO_T_MAX = 2.4、comboShown = -99（记录弹入时刻的 gameT 时间戳，不是计时器）、comboShownN / comboShownTier（已处理过的连杀数 / 档位）；
+#   2/5 NEW_KILL_INC：每次击杀执行 comboCount++; comboT = 2.2; 前后比较 comboTier，档位变化或刚满 3 连时调 comboTierSfx(新档位) 叠加切档音效；
+#   3/5 NEW_MILESTONE：里程碑（5/10/20 或 25 的倍数）提示时长由写死 2.4 改用 COMBO_T_MAX，飘字颜色由固定 '#ff9a4a' 改 comboColor(comboCount)，保留 addFloat 与 SFX.combo；
+#   4/5 HELPERS：在 function draw(){ 前插入整块新实现（comboTier、COMBO_FILL/EDGE/GLOW/TAG/RAINBOW 色表、comboColor、comboTierSfx、comboPopScale、drawComboBadge）；
+#   5/5 NEW_DRAW：把 draw() 里旧的居中橙色连杀提示块替换为一行 drawComboBadge(); 调用。
+# 关键数值速查（都在 HELPERS 字符串里，属于写入旧 HTML 的 JS 快照）：3 连起显示；档位阈值 5 / 10 / 20 / 40；弹入总时长 0.34 秒（前 62% 由 0.6 倍弹到 1.15、后 38% 回落到 1.0）；
+#   10 连起左右抖动；20 连起 ±6% 脉冲与 ±0.052 弧度摇摆；40+ 画 3 圈扩散彩虹环（周期 1.1 秒）与 6 层彩虹描边；文字右对齐于 x≈W*0.96 并随档位右移/上移（夹到 0.995W 与 0.09H），整体半透明约 0.78 倍以免挡住右侧塔位。
+#   旧击杀代码里的 comboT = 2.2 仍保留（2.2 秒是旧提示时长），新绘制只看 comboT > 0；COMBO_T_MAX=2.4 与 killEnemy 的里程碑赋值保持一致。
+# 怎么使用（历史留档）：python3 p_a_combo.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / os / sys；纯字符串替换，替换文本里的 JS（tone/chord/noiseSfx/glow 等）只作为文字写入目标，不会在本进程执行。
+# 风险与副作用：目标不存在 exit(1)；已含 IDEMPOTENT_MARK（function drawComboBadge(){）时打印“已打过”并 exit(0)（0 表示无需改动，不是失败）；
+#   任一段命中 ≠1 则 exit(1) 且未写回；替换后还会自检 5 个标记齐全且 drawComboBadge(); 只出现 1 次，不通过同样不写回；
+#   全部通过后先把原文件写到 <目标>.pre_a_combo.bak 备份，再覆盖写回目标（备份只保留一份同名文件，会覆盖上次备份）。
+# 改版注意：新实现依赖旧版的 gameT、comboT、comboCount、W/H、glow()/tone()/chord()/noiseSfx() 等全局；改连杀动画或档位阈值只需改 HELPERS 里的对应常量与数组，不要动旧 REPLACEMENTS 的锚点。
 
 import io
 import os
@@ -51,6 +69,9 @@ NEW_MILESTONE = """  if (comboCount === 5 || comboCount === 10 || comboCount ===
     SFX.combo(comboCount);                                    // 原音效保留（切档音效另行叠加）
   }"""
 
+# 补丁 2/5 的 'comboT = 2.2;'：2.2 秒是旧版连杀提示的存续时间，旧注释/数值保持不动；新实现的里程碑会把它设为 COMBO_T_MAX（2.4 秒），
+# 两者的差别只影响里程碑那次提示的显示时长，不影响击杀计数的 comboCount。
+# 补丁 4/5 的 HELPERS 是整段新 JS 实现（不是 Python 函数）：它追加在 'function draw(){' 之前，因此 drawComboBadge 等函数在 draw() 里可直接调用。
 # ---------------------------------------------------------------- 补丁 4/5：插入实现块（draw 之前）
 HELPERS = """/* ================= 连杀提示重做（A 路）：右侧定位 + 五档配色 + 分级动画 =================
    档位：0 = 3~4 连 | 1 = 5~9 连 | 2 = 10~19 连 | 3 = 20~39 连 | 4 = 40+ 连

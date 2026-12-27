@@ -8,6 +8,24 @@
 # ③ 在 resetDraftTools 后清 isDaily，并按 window.__WX_KEEP 决定是否清 WX_LOCK，cnt=2 保证教学/普通两处都接，避免当日状态残留；
 # ④ 选关地图末尾节点 IIFE 在连线前加入，读今天 seed/mod/打卡状态生成按钮和“今日/已通关”文案，点击 startDaily(true)，只推入 nodes。
 # 日期由设备本地时间决定，只写目标页面的 prog/localStorage，不涉及在线同步或当前仓库。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.9 每日挑战（含种子）——每天按设备本地日期生成一个固定种子，决定当日锁定的天气、指定关卡与敌人血量/金币/数量修正；通关当天首次可获得星核奖励；选关地图末尾新增「每日挑战」节点。
+# 改了什么（共 4 次 rep() 调用，其中 1 次 cnt=2；每次 assert 旧片段恰好命中 cnt 次）：
+#   ① 在 `/* ===== v8.8 敌人词缀 ===== */` 之前插入每日挑战实现：isDaily = false、dailySeed = 0、dailyMods = null；
+#      todaySeed()：本地时间 d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()（如 20261227 这样的数字）；
+#      buildDailyMods(seed)：weather = WEATHER_KEYS[seed % WEATHER_KEYS.length]（按种子取当日锁定天气）；hp = 1 + (seed % 5) * 0.10（1.00~1.40，敌人血量倍率）；gold = 1 + ((Math.floor(seed / 7) % 4) * 0.15)（1.00~1.45，击杀金币倍率）；count = (seed % 3 === 0) ? 1.20 : 1.0（敌人数量偶 +20%）；lv = seed % LEVELS.length（指定关卡下标）；返回 { weather, hp, gold, count, lv }；
+#      dailyDesc(m)：拼「icon 天气锁定「name」　敌人血量 ×hp　击杀金币 ×gold（若 count > 1 再加 敌人数量 ×count）」；
+#      dailyDoneToday()：prog.daily === String(todaySeed())（当天是否已领奖）；startDaily(fromNode)（fromNode 参数未使用）：设 dailySeed = todaySeed()、m = buildDailyMods(dailySeed)、dailyMods = m、isDaily = true；
+#      先 startLevel(m.lv) 正常开局（会重置天气/契约/套装等），再设 WX_LOCK = m.weather（锁定天气）、PACT.hp = m.hp、PACT.gold = m.gold、PACT.count = m.count，并清空 elemCache = {}；把 #lvName 文本改为「📅 每日挑战」，showBanner('📅 每日挑战 #' + dailySeed)，showTip 显示今日修正与（今年已领过 / 通关可得星核）；
+#   ② levelClear 开头在 `bgmSetVol(0.30);` 之后插入每日结算：if (isDaily){ 取 #clearNewRec；若 !dailyDoneToday()：gain = 2 + Math.floor(hp / 5)，addStarcore(gain)，prog.daily = String(todaySeed())，#clearNewRec 写「📅 每日挑战完成！获得 N 星核（累计 M）」，并飘「📅 每日挑战 +N 星核」；
+#      否则 #clearNewRec 写「📅 今天的每日挑战已领过奖励（dailySeed）」；最后 isDaily = false；}；
+#   ③ 两处开局（cnt=2）在 `resetDraftTools(); /* v8.7… */` 行后追加：`isDaily = false; if (typeof WX_LOCK !== 'undefined' && !window.__WX_KEEP) WX_LOCK = false;`（普通开局清掉每日挑战残留；window.__WX_KEEP 用于需要保留锁定天气的场合）；
+#   ④ showLevels 的节点地图末尾（在「节点之间画连线」注释之前）加入每日挑战节点 IIFE：ds = todaySeed()、dm = buildDailyMods(ds)、done = dailyDoneToday()；节点 div 宽 96、margin-top 46；圆形按钮 62×62（id 'dailyBtn'，粉色渐变），文字 '📅'，title = '每日挑战 #' + ds + '：' + dailyDesc(dm)，点击 stopPropagation 后 startDaily(true)；下方依次显示「已通关」或「今日」、「每日挑战」、'#' + String(ds).slice(4)（种子后四位，即月日）；把节点 push 进 nodes。
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v89.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_v83（WEATHERS / WEATHER_KEYS）、p_v80a（PACT）、p_v82b（addStarcore / starcore）、p_v84（选关节点地图与「节点之间画连线」注释、levelClear 相关）、p_v87（resetDraftTools 行与注释）、以及 WX_LOCK 与 window.__WX_KEEP 相关的天气锁定补丁（不在本文件内）。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；4 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。游戏运行时写 prog.daily（随存档保存）与 td_starcore（星核），不联网；日期取用户设备本地时间，修改系统日期/时区会改变种子与「今日已领」判断。
+# 阅读提示（仅按代码可见行为）：startDaily 先设 isDaily = true 再调用 startLevel(m.lv)，而 startLevel 内部就是 ③ 那两处重置之一（会把 isDaily 置回 false）；startDaily 之后只重设了 WX_LOCK 与 PACT，没有再写 isDaily = true——按本文件可见的代码顺序，每日挑战的 isDaily 会被开局重置清掉，levelClear 的每日结算分支可能不会触发（需结合完整运行时与后续补丁核对；本轮只记录不改代码）。
+# 改版注意：startDaily 依赖 window.__WX_KEEP 让 startLevel 里不清 WX_LOCK（本仓库其余补丁是否设置该标记需另查）；每日修正是把倍率直接写进 PACT 全局对象，所以无尽契约面板/左侧信息栏也会把它们当契约减益显示；同日重复通关只结算一次，其他日期自动失效。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

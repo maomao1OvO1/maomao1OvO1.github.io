@@ -3,6 +3,22 @@
 # v5.8 主界面美术重做：Logo + 战绩 + 大按钮 + 玩法弹窗 + 动态背景
 # 目标为第一个参数指定的旧版 HTML，否则用写死的旧手机端 game.html；本文件只作历史补丁留档。
 # 以 UTF-8 整读，sub 对内存文本要求精确片段恰好出现一次，全部成功后才覆盖写回；首次失败不会落盘。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.8 主界面美术重做——首页加 Logo（渐变文字 + 漂浮动画）、本地战绩条、大号主按钮、四宫格菜单、动态星点背景，并把原来直接摆在首页的玩法说明搬进独立的「玩法」弹窗 #helpOv。
+# 改了什么（共 5 次 sub()，每次旧片段必须恰好命中 1 次）：
+#   ① 首页 HTML 整块替换：旧的 #startOv 内容（标题、玩法说明、startBtn/setBtn1/bookBtn）换成 home-bg / home-wrap / home-top（含写死的版本文字 #homeVer = v5.8）/ home-logo（h1.logo 共鸣之塔 + logo-tag）/ home-stats#homeStats /
+#      btn-hero #startBtn「▶ 开始防御」/ home-menu 四个按钮（#bookBtn、#setBtn1、#helpBtn、#levelsBtn）/ home-foot；玩法说明原文搬入新弹窗 #helpOv（含 #helpBackBtn、补充了新塔新怪说明）；
+#   ② 在 </style> 之前追加纯 CSS 美术（无外部图片）：#startOv 居中可滚动、.home-bg 多层 radial-gradient 星点 + bgDrift 24 秒漂移、.logo 渐变裁切文字 + drop-shadow + logoFloat 上下 5px 浮动、
+#      .btn-hero 的 !important 覆盖与 heroPulse 脉冲阴影、.home-menu 两列网格；③ 新增 renderHome()（紧贴 hideAll 前）：从 localStorage 读 td_best / td_endless_best，从 prog.stars 累加星数、prog.unlocked 取已解锁关数（夹到 LEVELS.length、否则 1），
+#      拼 4 个统计胶囊（最高波次 / 无尽 / 已解锁 / 星数 /总星数 LEVELS.length*3），空值显示 '—'；只读展示、不写存档，异常时用 0 / 1 兜底；
+#   ④ hideAll() 开头（hintBar 之后）调用 renderHome() 刷新战绩，并把 'helpOv' 加入统一隐藏的 id 列表；
+#   ⑤ 事件绑定：新增 on('helpBtn'，hideAll 后显示 helpOv 并 SFX.panelOpen)、on('helpBackBtn'，hideAll 后显示 startOv 并 SFX.panelClose)、on('levelsBtn'，showLevels + SFX.click)。
+# 怎么使用（历史留档）：python3 p_i_home.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；目标 HTML 需已按历史顺序包含 p_a4（td_best / td_endless_best / prog.stars）、p_a5（setBtn1 / setOv / hideAll）、p_b_book（bookBtn / bookOv）、p_g_audio（SFX.panelOpen / panelClose / click）等前序改动，
+#   否则首页整块旧串或 hideAll 锚点不会恰好命中。
+# 风险与副作用：sub 命中≠1 则打印并 exit(1)，此前只改内存未写回；5 处全通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+# 改版注意：必须保留旧 ID startBtn / setBtn1 / bookBtn，新增 helpBtn / levelsBtn / helpOv / helpBackBtn / homeStats；#homeVer 的 'v5.8' 只是旧单文件里的展示文字，当前版本号以仓库 version.json 等为准；
+#   CSS 中 .btn-hero 与 .home-menu .btn 用 !important 覆盖旧 .btn 的 padding/font-size/margin，改通用 .btn 样式时注意这两处。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

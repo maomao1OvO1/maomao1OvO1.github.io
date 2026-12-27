@@ -4,6 +4,24 @@
 # 目标路径取第一个参数，否则为写死的旧安卓单文件 game.html；是 v5.5 补丁组里承接怪物特性的历史存档。
 # 先读整份 HTML，TR 逐条验证唯一再改内存 s，其余的 sub 同样唯一匹配；末尾才 UTF-8 写回，不备份。
 # 这一版以医疗兵新光环、护罩文案和相关绘制为主，旧医疗兵逻辑的整块替换要求源码已包含前序补丁。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.5 怪物特性重做——把医疗兵从「只治已受伤的怪、几乎不触发」改成常驻回血光环 + 爆发治疗/护罩；同时把 11 种怪的特性与应对建议文案写进 ENEMIES（fx / tip），供图鉴直接读取。
+# 改了什么（TR 表 11 条 + 1 次 import re as _re + 9 次 sub()）：
+#   ① TR：对 normal / fast / armor / shield / boss / healer / splitter / spawn2 / bomber / elite / charger 逐一在旧 ENEMIES 行尾花括号前插入 fx 与 tip 字段；
+#      生成新行的公式 newline = line[:-2] + ", " + extra + " }," 即砍掉旧行末尾的 ' },'、补 ', fx:…, tip:… },'；替换前要求旧行尾片段全文恰好出现 1 次；
+#   ② bookMobTraits 开头优先 return [d.fx]（有 fx 就用），bookMobCounter 开头优先 return [d.tip]（缺失才走旧推导）；
+#   ③ 医疗兵 healers 分支整块替换：新增常驻回血光环 healAuraT（每 0.6 秒给半径 2 格内 hp<maxhp 的其他怪回 maxhp 的 1.5%，并置 healGlow=0.35）与爆发治疗 healT（每 3.0 秒选半径内除自己外血量比例最低的怪：未满血回 15% 并画 addHealBeam / 飘字 / healFx=0.7 / healGlow=0.8；若最残的也已满血则给它 shieldBuffT=2.0 的 2 秒减伤护罩并飘「护罩」）；
+#   ④ 新增 addHealBeam（0.45 秒浅绿光束）并在 hitEnemy 中加 shieldBuffT>0 时 dmg *= 0.80（医疗兵护罩减伤 20%）；
+#      同组还把 spawnEnemy 的出生护盾写成 shieldT: d.boss ? 1.5 : 3.0、新增 healAuraT:0.6 / healGlow:0 / shieldBuffT:0，并把医疗兵初始 healT 由 4.0 改为 3.0；
+#   ⑤ updateEnemies 在 shieldT 递减之后追加 healGlow 与 shieldBuffT 的按 dt 递减（夹到 0）；⑥ draw 给医疗兵加半径 CELL*2 的淡绿虚线治疗范围圈，并给 healGlow>0 的怪加淡绿描边（alpha = min(0.9, healGlow*1.6)）。
+# 重要背景：本补丁锚点里的旧出生护盾文本是「shieldT: d.boss ? 1.5 : 3.0」「dmg *= 0.15 // 减伤 85%」，与 p_e_shield.py（v5.4）写入的 1.2/2.2 与 0.25（减伤 75%）不同，说明两者之间还有一次未单独留档的护盾数值调整；
+#   不要把本文件前面旧片段字符串里的数值当成当时实际生效值，以被替换的目标 HTML 为准。
+# 【2026-12-27 注】原文说 TR「第一遍逐条只校验，第二次才逐条替换」，但按代码实际是同一个 for 循环内逐条「先 count 校验、随即 replace」；
+#   若中途某条不唯一会 exit(1)，此时前面几条已在内存改动但还没有写回磁盘（写回只在文件末尾一次），所以磁盘上的目标仍保持原样。
+# 怎么使用（历史留档）：python3 p_f_mobs2.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys（另有一行未使用的 import re as _re）；要求目标已按历史顺序应用过 p_c_mobs、p_e_shield 及中间护盾调整等前序补丁。
+# 风险与副作用：TR 或 sub 任一处命中≠1 打印并 exit(1)、尚未写回；全部成功后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查、文本模式写出）。
+# 改版注意：医疗兵光环/爆发冷却 healAuraT(0.6)、healT(3.0)、1.5% / 15% / 2 秒护罩、shieldBuffT 减伤 0.80 相互配套；shieldBuffT 也必须在 updateEnemies 递减、在 draw 之外不残留。fx/tip 只是图鉴文案，不影响战斗逻辑。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

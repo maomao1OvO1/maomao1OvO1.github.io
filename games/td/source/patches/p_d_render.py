@@ -3,6 +3,20 @@
 # v5.4 渲染优化：静态层缓存 + 去掉高开销 shadowBlur（治「高画质卡顿」）+ FPS 自检
 # 目标路径是第一个参数，不传时用写死的旧手机端 game.html；只存档，不会对当前 src/ 运行。
 # 脚本先以 UTF-8 整读 HTML，再通过 sub 依次修改内存 s；每处旧片段必须只出现一次，最后统一写回。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v5.4 渲染优化——把每帧重复绘制的静态底图（网格 + 路径底色）缓存到离屏 canvas；去掉流动能量带/光束的 shadowBlur 改双层描边；发光半径缩到约 55%；加右下角 FPS 自检。
+# 改了什么（共 8 次 sub()，每次旧片段必须恰好命中 1 次，全成功才写回）：
+#   ① 在 function draw(){ 之前插入 bgCv/bgKey 与 drawStaticBg()：缓存键 = COLS x ROWS | round(CELL) | round(OX) | round(OY) | lvIndex | DPR；
+#      键变化才重建离屏 canvas（宽高 floor(W*DPR) / floor(H*DPR)，至少 1），按 DPR setTransform 后画网格线与两次路径描边（粗底 + 细亮边），平时只 ctx.drawImage(bgCv, 0, 0, W, H)；
+#   ② draw() 里原来的网格 + 路径绘制块整段替换为 drawStaticBg(); ③ 流动能量带：去掉 glow('#5ad7ff', 14)，改 lineWidth 8 的半透明外线 + lineWidth 2.4 的亮线双层描边；
+#   ④ 光束：去掉每条光束的 save/restore 与 glow(b.color, 14)，改为外层 globalAlpha = a*0.35、宽 8*a+1.4 的彩色线 + 内层 globalAlpha = a、宽 2.2*a+0.5 的白线，末尾恢复 globalAlpha=1；
+#   ⑤ glow(color, blur)：低画质仍为 0，高画质由直接用 blur 改为 Math.round(blur * 0.55)（约 55%，旧注释写的“减半”只是口语近似）；⑥ FPS 统计：在 frame 中用真实帧时长 raw 累加 fpsAcc、fpsN++，满 0.5 秒算一次 fpsTxt = round(fpsN / fpsAcc) + ' FPS' 并清零；
+#   ⑦ FPS 绘制：受击红闪之后、ctx.restore() 之前，在右下角 (W-8, H-6) 以右对齐 monospace（字号 max(10, CELL*0.24)）半透明 0.7 画出；⑧ 在 'var speedMul = 1;' 之前声明 fpsTxt/fpsAcc/fpsN。
+# 怎么使用（历史留档）：python3 p_d_render.py [旧版 html 副本]；不传参数则读取旧安卓单文件路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io / sys；纯字符串替换，不执行 JS。⑥⑦⑧ 与 ①–⑤ 须与当前主循环变量（raw、draw()、glow、gameT）配套。
+# 风险与副作用：sub 命中≠1 则打印并 exit(1)，此前只改内存未写回；8 处全部通过后 io.open(P, 'w') 覆盖目标（无备份、无幂等检查）。
+# 改版注意：静态层缓存只画不变的网格与路径底图（动态塔/路径光带仍每帧画）；改 COLS/ROWS/CELL/OX/OY/DPR/关卡路径布局时要保证缓存键同步变化，否则底图不会重建。
+#   FPS 仅用于自检显示，不参与结算；它累加的是 raw（真实帧时长）而不是游戏 dt，所以暂停/开面板时 FPS 仍反映屏幕刷新情况。
 import io, sys
 P = sys.argv[1] if len(sys.argv) > 1 else '/data/data/com.dsharnessmobile.shell/files/home/tmp/td/game.html'
 s = io.open(P, encoding='utf-8').read()

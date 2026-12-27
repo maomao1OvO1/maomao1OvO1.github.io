@@ -10,6 +10,30 @@
 #    同时改签名透传 excludeIds，签名与调用配套；每过5波在契约前 addDraftTools，两处开局 resetDraftTools，防止跨局继承；
 # ⑥ 旧无尽奖励改为>=50 波 floor(wave/10)，低波 floor(wave/20) 且只给>0，星核只加不扣；retryBtn 按 endless 重开并 hideAll。
 # p_v812 之后会修“仅切禁卡模式时又重抽”的坑；p_v826 再处理从商店返回复用原卡。本文件是历史阶段，不运行。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：v8.7 肉鸽闭环补强——强化卡界面加入「换一批（刷新次数每局 3 次、每过 5 波补 1 次）」「禁一张（每局 2 次，本局不再出现该卡）」，顶部显示「当前流派倾向」；结束界面新增「🔁 立刻重开本关」；无尽转生星核在不足 50 波时也按每 20 波 1 颗给（失败不再白打）。
+# 改了什么（共 14 次 rep() 调用，其中 1 次 cnt=2；每次 assert 旧片段恰好命中 cnt 次）：
+#   ① #buffOv 的 `<h1>选择强化</h1>` 改为 `<h1 id="buffTitle">`、`<div class="sub">…</div>` 改为 `<div class="sub" id="buffSub">`（用于动态显示流派与剩余次数，不改结构、不新增子元素）；
+#   ② 结束界面在 #againBtn 之前新增 #retryBtn「🔁 立刻重开本关」（绿色渐变）；
+#   ③ 在 `/* ===== v8.6 元素套装卡（构筑联动）=====` 之前插入：rerollLeft = 3, banLeft = 2, bannedIds = {}, curPicks = [], banMode = false；
+#      resetDraftTools()（五者恢复初值）、addDraftTools()（rerollLeft += 1）；ARCHETYPES 六种流派计分器（🔥 灼烧流：SET_COUNT.fire + SET_COUNT.poison + min(3, floor(dotAdd / 0.3)) + min(3, floor(splashDmg / 0.4))；⚡ 连锁流：SET_COUNT.thunder + countTowersOf('thunder') + min(4, floor((rate - 1) / 0.2))；
+#      ❄️ 永冻流：SET_COUNT.ice + countTowersOf('ice') + min(3, floor(slowAdd / 0.3))；🎯 暴击流：min(4, floor(crit / 0.12)) + SET_COUNT.sniper + min(2, floor(bossDmg / 0.4))；💰 经济流：min(4, floor(interest / 0.08)) + min(2, floor((gold - 1) / 0.35)) + min(2, floor(costCut / 0.15))；🏰 塔海流：min(6, floor(towers.length / 6))）；
+#      countTowersOf(elem)（同元素塔数，封顶 3）；archetypeNow()（遍历取最高分者，分数 <= 0 返回 { name:'未成型', … }）；只读 BUFFS / SET_COUNT / towers，不改战斗；
+#   ④ pickBuffs(n) 改为 pickBuffs(n, excludeIds)：ex = excludeIds || {}；okCard = function(b){ return !bannedIds[b.id] && !ex[b.id]; }；专属池两条 filter 加 `&& okCard(b)`（最后一条兜底 `experts = BUFF_POOL.filter(function(b){ return b.elKey; })` 保持不变，保证总能抽到专属卡）；通用池 `BUFF_POOL.filter(function(b){ return !b.elKey && okCard(b); })`（freshPool 继续排除 pickedIds）；
+#   ⑤ showBuffChoices 记录 curPicks = picks.slice()；顶部用 #buffTitle/#buffSub 显示标题（banMode 时「🚫 选一张禁掉（本局不再出现）」否则「选择强化」）与「🎯 当前倾向：… hint … 🔄 换一批 N 次　🚫 禁卡 M 次」；
+#      卡牌点击回调在 grantCard(b) 之前插入禁卡分支：if (banMode && banLeft > 0){ bannedIds[b.id] = 1; banLeft--; banMode = false; showTip(...); SFX.upgrade(); showBuffChoices(); return; }；
+#      旧单个「🛒 进波间商店」按钮块替换为一行三按钮 #rerollBtn / #banBtn / #shopBtn（flex:1）：
+#      #rerollBtn 显示「🔄 换一批 剩 N 次」，点击时 rerollLeft <= 0 提示；否则 rerollLeft--，把 curPicks 的 id 收进 ex，SFX.upgrade(); showBuffChoices(ex); showTip；
+#      #banBtn 显示「🚫 禁一张 剩 N 次」，点击时 banLeft <= 0 提示；否则 banMode = !banMode 后直接调用 showBuffChoices() 并 showTip（此处会重抽——就是后来 p_v812 修的「反复重抽」坑）；
+#      #shopBtn 显示「🛒 商店 N 金」，点击隐藏 #buffOv 后 openShop()；
+#   ⑥ 让「换一批」真的排除当前三张：showBuffChoices() 签名改 showBuffChoices(excludeIds)，`var picks = pickBuffs(3);` 改 `pickBuffs(3, excludeIds)`；#rerollBtn 里 `showBuffChoices();` 改 `showBuffChoices(ex);`；
+#   ⑦ 在「/* v8.0 无尽：每 5 波先弹「无尽契约」… */」注释之前插入 addDraftTools();（每过 5 波补 1 次「换一批」）；⑧ 两处开局（cnt=2）在 `SET_COUNT = {};` 行后加 resetDraftTools();；
+#   ⑨ 星核结算：旧的 `if (endless && wave >= 50){ gained = Math.floor(wave / 10); addStarcore(gained); }` 改为 `if (endless){ gained = (wave >= 50) ? Math.floor(wave / 10) : Math.floor(wave / 20); if (gained > 0) addStarcore(gained); }`；
+#   ⑩ 在 on('talentBtn', …) 之后绑定 on('retryBtn')：if (endless) startEndless(); else startLevel(lvIndex | 0); hideAll();
+# 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v87.py（脚本读写相对路径 p='game.html'）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+# 依赖：Python 3 标准库 io；目标需已包含 p_a2（buffOv 的标题/副标题行）、p_a4（againBtn 行）、p_v86b（SET_COUNT、grantCard、套装块注释）、p_v82b（星核结算与 talentBtn 绑定）、p_v81（旧商店入口按钮块）、p_v80a（每 5 波无尽契约注释行）以及更早的 BUFF_POOL / pickBuffs（含 builtElemSet、pickedIds、freshPool）等。
+# 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；14 处全通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。草稿工具次数只存在内存变量，新局由 resetDraftTools() 重置（两处 cnt=2）。
+# 改版注意：本文件的禁卡按钮在切换 banMode 时调用 showBuffChoices() 会重抽三张（p_v812 才改为 updateBuffHead()）；商店返回后的「沿用原三张」由 p_v826 的 reuse 参数处理；BANNED 列表 bannedIds 只在当前局有效，新局清空；流派分只是提示，不参与结算。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()
 def rep(old,new,label,cnt=1):

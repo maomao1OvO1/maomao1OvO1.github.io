@@ -24,6 +24,41 @@
 # 留档补充：目标取第一个参数或“本脚本目录/../game.html”的绝对路径，下面读取的是单文件旧版。
 # 新目标逐段精确匹配后才写回；已含 MARK 的目标会先辨别 rev1/rev2：rev2 直接退出，rev1 仅升级三处差异，
 # 若升级版有改动则备份 .pre_tutorial_rev2.bak 并覆盖目标。正常从旧版安装时才做全组替换并备份 .pre_tutorial.bak。
+# 【2026-12-27 公开教程级留档说明】
+# 版本 / 用途：补丁 H —— 新手教学关（首页入口 #tutBtn + 独立配置 TUTORIAL + 5 步分步引导 + 专属结算与奖励）。本文件同时带 rev1→rev2 修订升级器：
+#   rev1 是初版（金币 220、单条直线路径 [[0,6],[8,6]]、无每波补给、第 5 步文案较短）；rev2 改为金币 320、三段直廊 [[0,3],[8,3],[8,10],[0,10]]（22 格）、每波结束基地修复 +5、第 5 步文案「守住基地：继续建塔、升级，打完 N 波」。
+# 文件结构速读：
+#   MARK = '/* ==== TUTORIAL_PATCH_V1'；rep(tag, old, new)：全新安装用，old 必须全文恰好命中 1 次，否则 exit(1) 未写回；
+#   rep_soft(tag, old, new)：仅 rev1→rev2 升级用，先看 new 是否已在 src 中（在则跳过返回 False），否则要求 old 唯一命中并替换返回 True；
+#   upgrade_rev1()：依次软升级 OLD_CFG→NEW_CFG（金币/路径）、OLD_HEAL_UP→NEW_HEAL（补每波基地修复 +5 的代码块）、OLD_STEP5→NEW_STEP5（第 5 步文案），
+#     只要 changed > 0 就备份 <目标>.pre_tutorial_rev2.bak 再覆盖写回并返回 True；无改动返回 False（不改文件）。
+#   启动分支：若 src 已有 MARK，并且同时含两项 rev2 特征 FEAT_HEAL（'教学补给：基地修复 +5'）与 FEAT_STEP5（'继续建塔、升级，打完 '）则打印跳过并 exit(0)；
+#     否则调用 upgrade_rev1() 后 exit(0)（注意：即使升级失败/无改动也以 0 退出；失败是 rep_soft 内部 exit(1)）。
+#   若没有 MARK（全新安装），执行 18 次 rep()（注释编号 ①–⑮、⑰、⑱，缺 ⑯）：
+#     ① HTML 在 #waveInfo 与 #canvasWrap 之间加 #tutBar 任务条（文档流内不遮战场，默认 display:none）；
+#     ② 首页 #startBtn 与 .home-menu 之间加 #tutBtn「🎓 新手教学」（不放进选关页，选关仍 5 关 + 无尽 = 6 项）；
+#     ③ 在 #buffOv 前加 #tutDoneOv 完成弹窗（#tutDoneInfo、#tutGoBtn、#tutAgainBtn、#tutHomeBtn）；
+#     ④ SFX 在 silence 之后新增 tutOk（chord([784,1047,1319],0.18,0.038,'triangle') + 1568Hz 延迟 0.1s 的 tone）；⑤ prog 增加 tutorialDone=false / tutReward=false / tutBonus=0 兜底字段；
+#     ⑥ 在 function startLevel(i){ 之前插入整块 TUT_JS：TUTORIAL 配置（name 🎓 新兵训练、waves 6、gold 320、diff 0.90 仅占位、path 三段直廊）、状态 tutorial/tutStep/tutBuffCount/tutStep4Base/
+#        TUT_TOTAL=5/TUT_HINT_TXT/TUT_STEPS 五步；函数 tutBarText、tutBarSync、tutMark('buff')、tutAnyLv2、tutHasAdjDiff（上下左右 4 邻格存在不同元素塔）、
+#        tutAdvance（步进、到第 4 步时记录 tutStep4Base=tutBuffCount、刷条、两条飘字与 SFX.tutOk）、tutTick（每帧按步骤判定：1 塔数≥1 / 2 相邻异元素 / 3 任一塔 lv≥2 / 4 点击强化或跳过计数增加）、
+#        tutorialExit、syncTutLabel（首页主按钮后缀「（建议先过教学）」，先循环去掉旧后缀防重复）、tutorialClear（教学通关：running=false、tutorial=false、tutStep=5、首通且无待发放时 prog.tutBonus=50、saveProg、
+#        弹 #tutDoneOv 文案、showBanner、SFX.clear+tutOk；不写 prog.unlocked/best/stars）、startTutorial（复制 startLevel 的重置骨架，WAYPOINTS=TUTORIAL.path、WAVES_TOTAL=TUTORIAL.waves、gold=TUTORIAL.gold、
+#        清空 towers/grid/enemies/spawnQueue/beams/floats/parts/rings，BUFFS 重置，speedMul=1 并 updateSpeedBtn，hintBar(true)，initAudio/startWave/updateHud/updateWaveInfo/tutBarSync，横幅与任务 1 飘字）；
+#     ⑦ hideAll 末尾加 tutBarSync() 并隐藏 #tutDoneOv；⑧ stepSim 波次达标分支改为 if (tutorial){ tutorialClear(); return; } 再走 levelClear()；
+#     ⑨ stepSim 清波奖励两行之后插入教学每波补给：if (tutorial && hp > 0 && hp < MAXHP) hp = min(MAXHP, hp + 5) 并飘「教学补给：基地修复 +5」；
+#     ⑨b frame 中在 bannerT 递减前插入 if (tutorial) tutTick();（暂停/面板冻结时也照常判定）；⑩ 强化卡 b.apply() 后加 if (tutorial) tutMark('buff')；
+#     ⑪ skipBuffBtn 回调在 hidden 检查之后加 if (tutorial) tutMark('buff')；⑫ pauseGame 暂停页标题在非无尽且教学时显示 TUTORIAL.name；⑬ restartBtn 在 tutorial 时改调 startTutorial()；
+#     ⑭ startLevel 在 MAXHP=20 赋值行后加 if (tutorial) tutorialExit(); 以及 i===0 且 prog.tutBonus>0 且 !prog.tutReward 时发放金币（gold += tutBonus、清零 tutBonus、tutReward=true、saveProg、飘字）；
+#     ⑮ showLevels 开头调用 tutorialExit()；⑰ lvBackBtn 回调末尾 syncTutLabel()；⑱ 在设置启动注释前新增 on('tutBtn')/on('tutAgainBtn')/on('tutGoBtn')/on('tutHomeBtn') 绑定，并启动即 syncTutLabel(); tutBarSync();。
+# 怎么使用（历史留档）：python3 patches/p_h_tutorial.py [旧版 html 副本]；不传参数时 TARGET = 脚本目录/../game.html 的绝对路径。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
+#   全新安装会读取目标 → 检查 MARK → 18 处 rep → 末尾若 TARGET 存在则 shutil.copyfile 备份为 .pre_tutorial.bak → io.open(TARGET, 'w') 覆盖。
+# 依赖：Python 3 标准库 io / os / shutil / sys；目标需已包含 p_a2（#waveInfo、#skipBuffBtn、updateWaveInfo）、p_a4/p_a10（startLevel/restartBtn 等）、p_a5（setBtn2 与设置启动注释锚点）、
+#   p_b_book（首页书按钮布局）、p_g_audio（tutOk 要接在 silence 之后的 SFX 对象尾部）、p_a_towers（rings 数组）等前序补丁的文本；锚点不匹配就会在写回前退出。
+# 风险与副作用：rep / rep_soft 命中≠1 打印并 exit(1)（此时只在内存改过、尚未写回）；升级路径会备份 .pre_tutorial_rev2.bak，全新安装路径会备份 .pre_tutorial.bak（同名会覆盖）。
+#   教学关奖励只发一次：prog.tutReward 标记已发放、prog.tutBonus 是待发放额度（50），在进入第 1 关（startLevel(0)）时结算；教学完成不写 prog.unlocked / best / stars，不弹普通「关卡完成」选关流程。
+# 改版注意：TUT_STEPS、TUT_TOTAL=5 与 tutTick 的分支编号一一对应；修改第 4 步判定要保住 tutStep4Base 快照，防止第 4 步之前点过的强化卡直接通关；rev2 特征字符串 FEAT_HEAL / FEAT_STEP5 用于识别可升级的 rev1，
+#   改文案时若不想让旧 rev1 再被识别为待升级，需要同步这三组 OLD/NEW（OLD_CFG、OLD_HEAL_UP、OLD_STEP5）；教学配置刻意独立于 LEVELS 数组，不新增正式关卡。
 import io
 import os
 import shutil
