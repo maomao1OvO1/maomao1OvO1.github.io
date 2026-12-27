@@ -11,9 +11,9 @@
              前端显隐只是界面门，不是授权；scores 按 firestore.rules 对所有访客公开可读，本页只发公开只读 GET、
              不带凭据、不写 Firestore、不调用后台管理 API；页面代码只读 localStorage.theme，登录会话由 Firebase SDK 维护。
     【依赖】/site-config.js?v=8、/gate.js?v=6、Firebase compat SDK 9.23.0（gstatic）、../firebase-config.js
-             （window.FIREBASE_CONFIG）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=26、
-             /owner/owner-admin.css?v=1、图标层 /site-icons.css?v=1 与 /site-icons.js?v=1、
-             /owner/owner-nav.js?v=1、/site-shell.js?v=27；浏览器 fetch、TextDecoder、localStorage.theme。
+             （window.FIREBASE_CONFIG）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
+             /owner/owner-admin.css?v=2、图标层 /site-icons.css?v=1 与 /site-icons.js?v=1、
+             /owner/owner-nav.js?v=1、/site-shell.js?v=28；浏览器 fetch、TextDecoder、localStorage.theme。
              FS_KEY 是公开的 Firebase Web API Key（项目 / 应用标识），不是管理员密钥，注释与文档不要复制它的值；
              能否读写由 firestore.rules 裁决。
     【主要流程】① 读 localStorage.theme（只有明确保存 "light" 才保持浅色，其余情况默认给 body 加 dark-mode）→
@@ -76,6 +76,7 @@ th.pname, td.pname { text-align:left; font-weight:bold; }
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
 /* ===== 表格过宽时横向滚动，避免撑破布局 ===== */
 .scroll { overflow-x:auto; }
+.scroll:focus-visible { outline:3px solid #8ab4ff; outline-offset:2px; }
 /* 区块：暗色模式覆写 —— 页面脚本读 localStorage.theme，只要不等于 "light"（含从未设置）就给 body 加 .dark-mode；
    页面底色转 #121212、文字浅色，卡片保留模糊但背景压暗，表头/表格线/返回链接换成暗色紫色系。
    修改亮色配色、新增组件或表格子元素时要同步这里的对比度，否则暗色下可能看不清。 */
@@ -94,9 +95,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <!-- 站长后台统一皮肤：owner-admin.css 在旧内联 style 之后加载，统一卡片/表格/按钮并保持亮暗一致；不改本页脚本与权限。 -->
-<link rel="stylesheet" href="/owner/owner-admin.css?v=1">
+<link rel="stylesheet" href="/owner/owner-admin.css?v=2">
 <meta name="description" content="玩家汇总 · 毛毛 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -124,6 +125,7 @@ if(localStorage.getItem("theme") !== "light"){
 </script>
 
 <!-- 区块：页面标题 —— 非站长只看到友好提示标题；#adminPageTitle 默认隐藏，真实站长验证通过后才显示。 -->
+<main id="mmMain">
 <h1 id="ownerGateTitle">这里是站长自留地</h1>
 <h1 id="adminPageTitle" style="display:none"><img class="mm-emoji-icon" src="/assets/icons/icon-stat-visitors.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 玩家汇总（全部游戏）</h1>
 
@@ -147,8 +149,8 @@ if(localStorage.getItem("theme") !== "light"){
      #tbl 的 thead/tbody 由内联脚本按 scores 数据重建，.scroll 在列很多时横向滚动。 -->
 <div id="panel" style="display:none;">
     <div class="box">
-        <div class="msg" id="msg">加载中...</div>
-        <div class="scroll"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+        <div class="msg" id="msg" role="status" aria-live="polite">加载中...</div>
+        <div class="scroll" tabindex="0" role="region" aria-label="玩家汇总表格"><table id="tbl"><thead></thead><tbody></tbody></table></div>
     </div>
     <a href="admin.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-settings.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 回管理页</a>
 </div>
@@ -156,6 +158,7 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 引入 Firebase 认证（兼容旧版），以及项目自己的 firebase-config 配置 -->
 <!-- 区块：Firebase 认证依赖 —— gstatic 固定版本 9.23.0 compat 构建依次提供全局 firebase；../firebase-config.js
      注入 window.FIREBASE_CONFIG（公开前端配置）。必须先于下方调用 firebase.initializeApp/onAuthStateChanged 的脚本。 -->
+</main>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="../firebase-config.js"></script>
@@ -344,12 +347,12 @@ var docs = data.documents || [];
 
         // ---- 组装表头：玩家列 + 每个已玩游戏的列 + “已玩”统计列 ----
         var gids = Object.keys(usedGames);
-        var thead = "<tr><th class='pname'>玩家</th>";
+        var thead = "<tr><th scope='col' class='pname'>玩家</th>";
         // 匿名回调：g 是一个出现过的游戏 id；用常量表 GAMES 的展示名和单位生成表头（单位不存在则空串）。
         // 这里拼进 innerHTML 的 label/unit 来自可信常量而非玩家输入；前提是 id.game 存在于 GAMES（未知旧数据会在
         // 读取 GAMES[g].label 时抛 TypeError，并被下方 catch 转成加载失败提示）。
-        gids.forEach(function(g){ thead += "<th>" + GAMES[g].label + "<br><small>" + (GAMES[g].unit||"") + "</small></th>"; });
-        thead += "<th>已玩</th></tr>";
+        gids.forEach(function(g){ thead += "<th scope='col'>" + GAMES[g].label + "<br><small>" + (GAMES[g].unit||"") + "</small></th>"; });
+        thead += "<th scope='col'>已玩</th></tr>";
         // 一次性替换表头 HTML；第一列“玩家”、中间各游戏列、最后一列“已玩”统计。
         tbl.tHead.innerHTML = thead;
 
@@ -395,7 +398,7 @@ function esc(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与汇总数据读写。 -->
 <!-- 统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与公开成绩读取）。 -->
 <script src="/owner/owner-nav.js?v=1" defer></script>
-<script src="/site-shell.js?v=27" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 </html>

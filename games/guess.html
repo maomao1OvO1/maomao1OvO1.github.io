@@ -15,8 +15,8 @@
       - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
         dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
   页面接入与维护补充：
-      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=8、gate.js?v=6、site-shell.js?v=27；
-        共享样式为 bg.css?v=8、responsive.css?v=4、site-system.css?v=26，上报脚本为 report.js?v=5；
+      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=8、gate.js?v=6、site-shell.js?v=28；
+        共享样式为 bg.css?v=8、responsive.css?v=4、site-system.css?v=27，上报脚本为 report.js?v=5；
         head 还加载 site-icons.css?v=1 与带 data-auto-icons 的 site-icons.js?v=1，反馈文案里白名单内的 emoji（如 🎉、⬇️）
         会由 MMIcon 自动换成原创图标，不在白名单的符号（如 ⬆️）保持原文；显示文字不变。
         site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，showFeedback 的 MMTransition.swap 属于
@@ -117,6 +117,35 @@ button {
     min-height: 1.5em;
 }
 
+/* 【无障碍 P1-27】全站外壳 site-shell 的页脚有 h3「页面 / 做的东西」，而本页 h1 之后没有 h2 → 标题跳级（axe heading-order）。
+   在 h1 后的正文里放一个视觉隐藏的 h2 分组（猜数字怎么玩），层级变成 h1→h2→h3。
+   视觉隐藏样式与全站 .mm-sr-only 一致：读屏可读、屏幕上不占位。 */
+.guess-sr-only {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* 【无障碍 P0/P1-27】键盘焦点可见：输入框、按钮、返回入口统一 3px 亮蓝描边（深底约 7.7:1，亮底用深蓝 #3b5bdb）。
+   原来只靠浏览器默认 outline，这里显式给 :focus-visible，保证 320/390/1440 都看得清。 */
+.guess-box input:focus-visible, .guess-box button:focus-visible, .back-home:focus-visible, .mm-back-home:focus-visible {
+    outline: 3px solid #3b5bdb;
+    outline-offset: 2px;
+}
+body.dark-mode .guess-box input:focus-visible, body.dark-mode .guess-box button:focus-visible,
+body.dark-mode .back-home:focus-visible, body.dark-mode .mm-back-home:focus-visible {
+    outline-color: #8ab4ff;
+}
+/* 触控目标：返回小游戏链接与「猜一下」按钮最小 44px（2.5.8）。 */
+.back-home { min-height: 44px; display: inline-flex; align-items: center; }
+button { min-height: 44px; }
+
 /* 区块：悬浮返回入口 .back-home：固定在右上角，链接到小游戏大厅；共享外壳仍可能接管全站导航，这里保留原样式。 */
 /* ===== 返回小游戏按钮 ===== */
 
@@ -190,7 +219,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -241,29 +270,43 @@ if(localStorage.getItem("theme") !== "light"){
 </a>
 
 <!-- 区块：猜数字游戏卡片 .game-box：标题与提示是静态文案；#guess 供输入，#result 由 checkGuess() 写入反馈，「猜一下」按钮通过 onclick 调用它；卡片样式见上方 .game-box 模块。 -->
+<!-- 【无障碍 P1-27】页面结构：本页没有自己的 header/main/footer，靠 site-shell.js?v=28（页面底部 defer）注入
+     header/nav/main/footer 与 skip link；这里把正文包进 <main id="gameMain">（site-shell 会复用已有的 main），
+     并补一个视觉隐藏的 h2，修复 h1 直接跳到页脚 h3 的 heading-order。 -->
+<main id="gameMain" class="guess-box">
 <!-- 游戏主体：标题、提示文案、输入框、按钮、结果显示 -->
 <div class="game-box">
 
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-ui-target.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 猜数字</h1>
+<h2 class="guess-sr-only">游戏说明与输入</h2>
 
 <p>我已经想好了一个 1~100 的数字</p>
 
+<!-- 【无障碍 P0/P1-27】用 <form> 包住输入框与「猜一下」：键盘在输入框里按 Enter 就能提交（原无 form 时 Enter 无反应，
+     键盘用户必须 Tab 到按钮再按）。onsubmit 阻止页面跳转并调用同一个 checkGuess()；按钮 type="submit" 保留原 onclick，
+     鼠标/触摸点击行为与原来完全一致（不额外触发一次）。 -->
+<form class="guess-form" onsubmit="checkGuess();return false;">
 <!-- 玩家输入所猜数字的文本框 -->
-<input id="guess" type="number" aria-label="输入你猜的数字（1~100）">
+<input id="guess" type="number" inputmode="numeric" aria-label="输入你猜的数字（1~100）">
 
 <br>
 
 <!-- 点击后调用 checkGuess() 判断本次猜测 -->
-<button onclick="checkGuess()">
+<button type="submit" onclick="checkGuess()">
 
 猜一下
 
 </button>
+</form>
 
-<!-- 用于显示「太大 / 太小 / 猜中了」的反馈文字 -->
-<p id="result"></p>
+<!-- 用于显示「太大 / 太小 / 猜中了」的反馈文字。
+     【无障碍 P1-10】#result 加 role="status" 与 aria-live="polite"：每次猜完的反馈（太大/太小/猜中了/请输入整数）
+     都会被读屏播报；showFeedback() 经 MMTransition.swap 回调写 textContent，最终写入的是同一节点，live 区域照常播报。
+     文案与计次规则不变，不会每次按键播报（只在点「猜一下」后写入）。 -->
+<p id="result" role="status" aria-live="polite" aria-atomic="true"></p>
 
 </div>
+</main>
 
 <!-- 区块：成绩上报依赖与主脚本：report.js?v=5 提供全局 reportScore(游戏id, 成绩)；它把合法成绩先放进本地待传队列，再尝试写排行榜。下方内联脚本负责出题、校验与计次。 -->
 <script src="report.js?v=5"></script>
@@ -335,7 +378,7 @@ function checkGuess(){
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

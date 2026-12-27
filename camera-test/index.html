@@ -13,8 +13,8 @@
   · hardware.css：camera-test 目录共享样式（主题切换按钮、返回硬件大厅按钮、深色覆盖层）。
   · 内联样式 id="index-back-final"：单独给返回按钮配色的历史兜底块。
   · 内联样式第 3 段：「深色模式·黑调覆盖层」，在共享样式之后统一深色下的底色与字色。
-  · /site-system.css?v=26：全站共享设计系统基础样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=27（带 defer，页面解析完再执行）：共享外壳（顶栏、面包屑、页脚、公告等），
+  · /site-system.css?v=27：全站共享设计系统基础样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=28（带 defer，页面解析完再执行）：共享外壳（顶栏、面包屑、页脚、公告等），
     会把 body 里的 .mm-back-home 收进顶栏；本页同时保留自己的顶部固定按钮样式。
 【主要 DOM 与数据】
   · 唯一被样式块引用的 id 是 index-back-final（只是一个内联样式节点，内联脚本不查询任何 id）。
@@ -48,7 +48,7 @@
 <meta name="viewport"
 content="width=device-width, initial-scale=1.0">
 
-<title>📱 硬件测试大厅</title>
+<title>硬件测试大厅</title>
 
 <style>
 
@@ -80,7 +80,8 @@ h1{
     margin:auto;
 }
 
-.test-list button{
+.test-list button,
+.test-list a{
     display:block;
     width:100%;
     padding:16px 20px;
@@ -93,9 +94,18 @@ h1{
     font-size:18px;
     cursor:pointer;
     transition:0.2s;
+    color:inherit;
+    text-decoration:none;
+    min-height:44px;
 }
 
-.test-list button:active{
+.test-list a:focus-visible{
+    outline:3px solid #8ab4ff;
+    outline-offset:3px;
+}
+
+.test-list button:active,
+.test-list a:active{
     transform:scale(0.97);
 }
 
@@ -110,7 +120,16 @@ body.dark-mode{
     color:#eee;
 }
 
-body.dark-mode .test-list button{
+.cam-privacy{
+    max-width:400px;
+    margin:0 auto 18px;
+    font-size:14px;
+    line-height:1.6;
+    color:#595959;
+}
+
+body.dark-mode .test-list button,
+body.dark-mode .test-list a{
     background:#292929;
     color:#eee;
     box-shadow:0 4px 15px #0006;
@@ -124,19 +143,13 @@ body.dark-mode .test-list button{
    position:fixed 让按钮始终留在视口右上；z-index:99999 是历史防遮挡值，用来压过页面其他浮层。
    本页没有这个按钮的 HTML 节点（各测试子页里才使用），规则写在这里是历史遗留的兜底样式。 */
 .hardware-back{
-    position:fixed;
+    position:static;
 
-    top:20px;
-    right:20px;
-
-    left:auto;
-    bottom:auto;
-
-    z-index:99999;
+    z-index:auto;
 
     width:auto;
 
-    margin:0;
+    margin:0 auto 10px;
     padding:10px 16px;
 
     border:none;
@@ -208,6 +221,7 @@ body.dark-mode .desc,
 body.dark-mode .note,
 body.dark-mode .item,
 body.dark-mode .test-list button,
+body.dark-mode .test-list a,
 body.dark-mode button,
 body.dark-mode input,
 body.dark-mode select{
@@ -220,7 +234,7 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
@@ -229,8 +243,8 @@ body.dark-mode .hardware-back{
 </style>
 <!-- 全站共享设计系统样式：提供统一的配色 token、无障碍焦点态和减弱动效基础规则。
      当前引用版本 ?v=25，由全站统一维护；修改这张样式表后要同步更新这里的 ?v=（以及 sw.js 里同一资源的条目），注释不代替版本递增。 -->
-<link rel="stylesheet" href="/site-system.css?v=26">
-<meta name="description" content="📱 硬件测试大厅 —— 毛毛的网站">
+<link rel="stylesheet" href="/site-system.css?v=27">
+<meta name="description" content="硬件测试大厅 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -245,89 +259,95 @@ body.dark-mode .hardware-back{
      长文案 .mm-back-long 与短文案 .mm-back-short 由站点样式按屏幕宽度切换，本页不操作它们。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<main id="mmMain">
+
 <!-- 区块：页面标题与测试入口列表
      .test-list 是单列居中容器（最大宽 400px）；下面每个 button 都通过内联 onclick 改 location.href
      整页跳转到 tests/ 下的相对路径，不调用任何自定义函数，也不把权限传给目标页。 -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-vibration.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 硬件测试大厅</h1>
 
+<!-- 无障碍：隐私说明（子页也各有一份；大厅只说明，不申请权限） -->
+<p class="cam-privacy">隐私说明：所有测试数据只在本机处理，不会上传。只有点进测试页并点击按钮后，浏览器才会询问对应权限。</p>
+
 <div class="test-list">
 
     <!-- 入口：摄像头测试（tests/camera.html，使用 getUserMedia 申请摄像头权限的是目标页） -->
-    <button onclick="location.href='tests/camera.html'">
+    <a href="tests/camera.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-media-camera.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 摄像头
-    </button>
+    </a>
 
     <!-- 入口：震动测试（tests/vibration.html） -->
-    <button onclick="location.href='tests/vibration.html'">
+    <a href="tests/vibration.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-vibration.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 震动
-    </button>
+    </a>
 
     <!-- 入口：麦克风测试（tests/microphone.html） -->
-    <button onclick="location.href='tests/microphone.html'">
+    <a href="tests/microphone.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-feature-voice.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 麦克风
-    </button>
+    </a>
 
     <!-- 入口：手柄测试（tests/gamepad.html） -->
-    <button onclick="location.href='tests/gamepad.html'">
+    <a href="tests/gamepad.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 手柄
-    </button>
+    </a>
 
     <!-- 入口：手机传感器测试（tests/sensors.html） -->
-    <button onclick="location.href='tests/sensors.html'">
+    <a href="tests/sensors.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-sensors.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 手机传感器
-    </button>
+    </a>
 
     <!-- 入口：音频分析（tests/audio.html，需要麦克风权限） -->
-    <button onclick="location.href='tests/audio.html'">
+    <a href="tests/audio.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-audio.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 音频分析
-    </button>
+    </a>
 
     <!-- 入口：屏幕 / 全屏测试（tests/screen.html） -->
-    <button onclick="location.href='tests/screen.html'">
+    <a href="tests/screen.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-screen.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 屏幕 / 全屏
-    </button>
+    </a>
 
     <!-- 入口：网络测试（tests/network.html） -->
-    <button onclick="location.href='tests/network.html'">
+    <a href="tests/network.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-network.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 网络测试
-    </button>
+    </a>
 
     <!-- 入口：电池检测（tests/battery.html，依赖 Battery Status API） -->
-    <button onclick="location.href='tests/battery.html'">
+    <a href="tests/battery.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-battery.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 电池检测
-    </button>
+    </a>
 
     <!-- 入口：触摸屏测试（tests/touch.html） -->
-    <button onclick="location.href='tests/touch.html'">
+    <a href="tests/touch.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-vibration.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 触摸屏测试
-    </button>
+    </a>
 
     <!-- 入口：输入设备测试（tests/input.html） -->
-    <button onclick="location.href='tests/input.html'">
+    <a href="tests/input.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-ui-mouse.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 输入设备测试
-    </button>
+    </a>
 
     <!-- 入口：设备信息（tests/device.html） -->
-    <button onclick="location.href='tests/device.html'">
+    <a href="tests/device.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 设备信息
-    </button>
+    </a>
 
     <!-- 入口：隐私泄露检测（tests/privacy.html） -->
-    <button onclick="location.href='tests/privacy.html'">
+    <a href="tests/privacy.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-privacy-lock.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 隐私泄露
-    </button>
+    </a>
 
     <!-- 入口：性能测试（tests/performance.html） -->
-    <button onclick="location.href='tests/performance.html'">
+    <a href="tests/performance.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-speed.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 性能测试
-    </button>
+    </a>
 
     <!-- 入口：手电筒测试（tests/flashlight.html） -->
-    <button onclick="location.href='tests/flashlight.html'">
+    <a href="tests/flashlight.html">
         <img class="mm-emoji-icon" src="/assets/icons/icon-hw-flashlight.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 手电筒测试
-    </button>
+    </a>
 
 </div>
+</main>
 
 
 
@@ -374,7 +394,7 @@ applyMainTheme();
 <!-- 全站共享外壳脚本（defer：等 HTML 解析完成后再执行，不阻塞页面显示）。
      负责导航、面包屑、页脚、公告等公共部分，并把 body 里的 .mm-back-home 收进顶栏；
      本页的 .test-list 按钮不依赖它；它只做外壳，不参与测试逻辑，也不会替本页申请任何权限。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

@@ -4,7 +4,7 @@
   用途：用户点击“打开麦克风”后申请音频输入，用 Web Audio API（浏览器音频编程接口）的 AnalyserNode 实时读取
         时域采样，把当前振幅换算成 0% 到 100% 的条形图；音量超过 15% 时尝试让手机短振 50ms。不是录音或回放工具。
   共享资源：/site-config.js?v=8（head 首部同步加载）；../hardware.css（硬件测试通用按钮与深色样式）；
-            /site-system.css?v=26（全站设计系统基础层）；/site-shell.js?v=27（页尾 defer 延后加载的共享外壳）。
+            /site-system.css?v=27（全站设计系统基础层）；/site-shell.js?v=28（页尾 defer 延后加载的共享外壳）。
   DOM（Document Object Model，文档对象模型，即页面元素树）id：#status 状态文字；#level 电平条外框；#bar 按音量改 width 的
             填充条。两个麦克风按钮与返回大厅按钮通过内联 onclick 调用全局 startMic()/stopMic() 或做页面跳转。
   脚本流程：startMic() 申请音频流 → 创建 AudioContext（音频上下文）与 AnalyserNode，fftSize 设为 1024 →
@@ -108,19 +108,52 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🎤 麦克风测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 <body>
@@ -129,10 +162,20 @@ body.dark-mode .hardware-back{
 <!-- 区块：全站返回入口与页面标题；.mm-back-home 指向主站根路径，供共享脚本 site-shell.js 识别并纳入统一外框，不参与麦克风逻辑。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<main id="mmMain">
+<button onclick="location.href='../index.html'" class="hardware-back">
+← 返回硬件大厅
+</button>
+
+
+
+
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-feature-voice.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 麦克风测试</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <!-- 区块：麦克风状态与音量电平条；#status 由 startMic()/stopMic() 改写；detectSound() 每帧把 #bar 的 style.width 写成 0%..100%，#level 只作轨道，不涉及权限。 -->
-<p id="status">麦克风未开启</p>
+<p id="status" role="status" aria-live="polite" aria-atomic="true">麦克风未开启。点「打开麦克风」，并在浏览器提示里允许使用。</p>
 
 <div id="level">
     <div id="bar"></div>
@@ -150,11 +193,6 @@ body.dark-mode .hardware-back{
 <br>
 
 <!-- 区块：硬件大厅返回按钮（第一枚，位于脚本前）；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做指向 ../index.html 的相对路径跳转，不调用 stopMic()。 -->
-<button onclick="location.href='../index.html'" class="hardware-back">
-← 返回硬件大厅
-</button>
-
-
 <script>
 
 /*
@@ -179,7 +217,6 @@ let dataArray = null;
 let animation = null;
 let micBusy = false;      // startMic 是否正在等待授权/搭建音频图，用于防重入
 let micSession = 0;       // 会话代次：stopMic 递增它，让仍在等待的旧取流结果作废并停止轨道
-
 
 /*
  * 申请麦克风并初始化本地音频分析链，成功后启动逐帧电平检测。
@@ -269,7 +306,7 @@ async function startMic(){
 
         }
 
-        alert("无法打开麦克风：" + error);
+        camSay(document.getElementById("status"), camMediaError(error, "microphone"), {isError: true});;
 
     }finally{
 
@@ -278,7 +315,6 @@ async function startMic(){
     }
 
 }
-
 
 /*
  * requestAnimationFrame 的逐帧回调：读一帧时域采样，估算响度并更新条形图，必要时尝试手机震动。
@@ -316,7 +352,6 @@ function detectSound(){
     document.getElementById("bar")
         .style.width = volume + "%";
 
-
     // 15（即 15% 条高）是页面自定的震动阈值，不是声压标准；50 是每次震动的毫秒数。满足时每个动画帧都会再次调用；
     // navigator.vibrate 不存在时会在下一行抛 TypeError，从而跳过本回调末尾的下一帧预约、停止电平更新（麦克风不会自动关闭）。
     // 真实声音达到一定强度才震动
@@ -326,13 +361,11 @@ function detectSound(){
 
     }
 
-
     // 预约下一个显示帧继续检测，并把最新编号存入 animation；stopMic() 用这个编号取消下一帧。
     animation =
         requestAnimationFrame(detectSound);
 
 }
-
 
 /*
  * 主动停止麦克风检测并释放本页持有的音频资源，恢复初始界面。
@@ -396,24 +429,7 @@ function stopMic(){
 
 </script>
 
-
-
-
-
-
-
-
-
-
-
 <!-- 区块：硬件大厅返回按钮（第二枚，位于脚本后的重复入口）；class 与跳转目标同第一枚，本页现状保留两个返回入口，不在此处增删。 -->
-<button
-class="hardware-back hardware-back"
-onclick="location.href='../index.html'">
-← 返回硬件大厅
-</button>
-
-
 <script>
 
 /*
@@ -448,7 +464,11 @@ applyMainTheme();
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

@@ -5,7 +5,7 @@
   文件：render.html —— 「JS 渲染」演示页（原生 · 无框架 · 单文件）
   用途：演示「JS 渲染的网页」—— 静态 HTML 只有返回主站链接和空的 <div id="app"></div>；
         标题、说明、6 张作品卡片、页脚和打字机文字全部由文件末尾的内联脚本根据 PROJECTS/LINES 数组现场创建。
-  加载：/site-config.js?v=8（同步，全站运行模式与主题），/site-system.css?v=26（在 <style> 之后加载），
+  加载：/site-config.js?v=8（同步，全站运行模式与主题），/site-system.css?v=27（在 <style> 之后加载），
         /site-icons.css?v=1 与 /site-icons.js?v=1（defer，data-auto-icons），以及 body 开头的 data-mm-theme-sync
         主题首帧同步脚本。不加载框架、CDN、字体、数据接口、gate.js、main.js 或 site-shell.js，因此没有外壳注入的顶栏
         和公告；返回链接保留原位。6 张卡片的链接只在点击时跳转到 SITE 所指向的地址。
@@ -13,9 +13,14 @@
         PROJECTS 的每个项目包含 ico/name/desc/tags/more/url 字段，LINES 是打字机文案。
         动效：卡片依次入场、指针 3D 倾斜并浮起、点击或可聚焦后 Enter 展开详情、标题打字机、背景光斑缓慢流动；
         倾斜用 CSS transform，不写 requestAnimationFrame 死循环。
+  无障碍结构（2026-12-27）：静态 HTML 提供 <main> 包裹（#app 在 main#main 里）、「跳到正文」链接、
+        真实页面标题 h1「JS 渲染演示」、h2「页面说明」「作品一览」分组与 h2「页脚信息」；卡片是 <article> + 标题里的
+        真实 <a href>（新标签打开）、卡片内「展开详情 / 收起详情」是原生 button（aria-expanded 同步）。
+        JS 生成的内容保证渲染后标题顺序 h1→h2→h3。「点这里」改为「去主站首页」并始终带下划线。
+  减少动效：prefers-reduced-motion: reduce 时背景光斑、光标闪烁动画都停止（不走全站 .001ms 兜底，
+        避免变成高频闪烁），打字机只显示第一句不再循环；卡片仍可见。
   修改注意：标题、简介、标签使用 textContent/文本节点，h 的 html 分支只用于本文件中写死的提示/页脚字符串；
-        改数组即可改内容。本页样式与脚本没有处理 prefers-reduced-motion，改版前需单独评估；
-        内联脚本注释不写 script 结束标签字面量，不要顺手改结构、节拍数字或样式。
+        改数组即可改内容；内联脚本注释不写 script 结束标签字面量，不要顺手改结构、节拍数字或样式。
   ════════════════════════════════════════════════════════════════════ -->
 
 <head>
@@ -71,12 +76,15 @@ body::before, body::after {
 body::before {
     width: 60vw; height: 60vw; left: -18vw; top: -12vw;
     background: radial-gradient(circle, var(--purple), transparent 70%);
-    animation: drift1 22s ease-in-out infinite alternate;
 }
 body::after {
     width: 55vw; height: 55vw; right: -16vw; bottom: -14vw;
     background: radial-gradient(circle, var(--green), transparent 70%);
-    animation: drift2 26s ease-in-out infinite alternate;
+}
+/* 减弱动效：光斑停在起始位置，不做漂移动画（下方 @media 里把 animation 设为 none，而不是让全站兜底压成 .001ms）。 */
+@media (prefers-reduced-motion: no-preference) {
+    body::before { animation: drift1 22s ease-in-out infinite alternate; }
+    body::after { animation: drift2 26s ease-in-out infinite alternate; }
 }
 @keyframes drift1 { to { transform: translate(14vw, 10vh) scale(1.15); } }
 @keyframes drift2 { to { transform: translate(-12vw, -8vh) scale(1.2); } }
@@ -84,6 +92,11 @@ body::after {
 /* 页面内容挂载容器：position:relative + z-index:1 叠在光斑上方，水平居中并限制最大宽度 1080px；
    上/下留白由 padding 控制，里面所有子节点都是 JS 现场插入的（见脚本的「组装页面」区块）。 */
 #app { position: relative; z-index: 1; padding: 30px 18px 60px; max-width: 1080px; margin: 0 auto; }
+/* 「跳到正文」链接：平时视觉隐藏（仍可被读屏识别），键盘 Tab 聚焦时固定显示在左上角。 */
+.skip-link { position: absolute; left: 12px; top: 0; z-index: 10; transform: translateY(-150%); padding: 10px 14px; border-radius: 8px; background: var(--ink); color: #1A1523; font-size: 14px; font-weight: 700; text-decoration: underline; }
+.skip-link:focus { transform: none; }
+/* 只给读屏器读的补充文字（不占视觉空间）。 */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(1px, 1px, 1px, 1px); clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 /* ── 顶部 ─────────────────────────────────────────────────────── */
 /* 顶部标题组（.hd）：居中排版；.badge 是胶囊小标签，.title 用四色线性渐变做文字填充：
@@ -97,6 +110,7 @@ body::after {
     background: rgba(159,122,234,.10);
 }
 .title {
+    /* 2026-12-27：装饰大标题改为 p.title（语义 h1 是静态隐藏的「JS 渲染演示」），样式不变 */
     margin: 16px 0 10px; font-size: clamp(24px, 6.4vw, 42px); font-weight: 800;
     background: linear-gradient(96deg, var(--pink), var(--purple) 45%, var(--cyan) 75%, var(--green));
     -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -104,7 +118,8 @@ body::after {
 /* 打字机行（.typer）：min-height 预留 1.6em 高度，文字逐字出现/消失时标题不会上下跳动；
    .cur 是跟着末字的绿块光标，blink 每 0.9s 一次，用 steps(1) 硬切明灭（不做渐变）；光标由脚本移动，不单独定位。 */
 .typer { min-height: 1.6em; font-size: clamp(13px, 3.6vw, 16px); color: var(--muted); }
-.typer .cur { display: inline-block; width: 8px; background: var(--green); animation: blink .9s steps(1) infinite; }
+.typer .cur { display: inline-block; width: 8px; background: var(--green); }
+@media (prefers-reduced-motion: no-preference) { .typer .cur { animation: blink .9s steps(1) infinite; } }
 @keyframes blink { 50% { opacity: 0; } }
 
 /* 说明卡片（.note）：浅绿背景、左侧 3px 绿色竖线、右侧圆角，提醒访客这一页的 HTML 只有空容器；
@@ -134,22 +149,23 @@ body::after {
     box-shadow: 0 10px 30px rgba(30, 25, 41,.35);
     transform-style: preserve-3d;
     transition: transform .18s ease, box-shadow .25s ease, border-color .25s ease;
-    cursor: pointer;
-    /* 入场：初始下沉 + 透明，JS 加 .in 类后弹上来（并由 JS 设不同延迟） */
+    /* 入场：初始下沉 + 透明，JS 加 .in 类后弹上来（并由 JS 设不同延迟）。减弱动效时由下方 @media 直接可见。 */
     opacity: 0; transform: translateY(22px) scale(.97);
 }
 /* 入场完成态：脚本加 .in 后完全不透明并回到原位；之后鼠标/触摸倾斜会写行内 transform（优先级高于类），
    移出时清掉行内值就回到这里的中性姿态。 */
 .card.in { opacity: 1; transform: translateY(0) scale(1); }
-/* 悬停和键盘聚焦共用一套粉色高亮与内阴影；:focus-visible 只对键盘聚焦显示描边高亮并移除浏览器默认 outline，
-   卡片用 tabindex=0 进入 Tab 顺序，配合脚本的 Enter 键处理实现无鼠标操作，所以这两条不要拆。 */
-.card:hover, .card:focus-visible {
+/* 悬停/焦点高亮：鼠标悬停给卡片描边；键盘焦点落在卡片内链接或按钮上时，用 :focus-within 让整张卡片也高亮，
+   链接/按钮自身另有 3px 焦点环（见下方 .card a:focus-visible / .card .more-btn:focus-visible），不依赖颜色区分。 */
+.card:hover, .card:focus-within {
     border-color: var(--pink);
     box-shadow: 0 18px 46px rgba(255,110,199,.28), 0 0 0 1px rgba(255,110,199,.25) inset;
-    outline: none;
 }
+.card a:focus-visible, .card .more-btn:focus-visible { outline: 3px solid #8AB4FF; outline-offset: 3px; border-radius: 6px; }
 .card .ico { font-size: 30px; line-height: 1; }
 .card h3 { margin: 10px 0 6px; font-size: 17px; color: var(--ink); }
+.card h3 a { color: var(--ink); text-decoration: underline; text-decoration-color: rgba(243,238,255,.45); text-underline-offset: 3px; }
+.card h3 a:hover { text-decoration-color: var(--pink); }
 .card p  { font-size: 13.5px; line-height: 1.7; color: var(--muted); }
 /* 标签行（.tags/.tags span）：flex 自动换行、gap 控制间距；每个标签由 JS 的 p.tags.map 生成一个 span，小圆角胶囊样式由本规则提供。 */
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -166,12 +182,20 @@ body::after {
     margin-top: 12px; max-height: 0; overflow: hidden;
     font-size: 13px; color: var(--green); transition: max-height .28s ease, margin .28s ease;
 }
-.card.open .more { max-height: 90px; }
+.card.open .more { max-height: 120px; }
+/* 卡片内的「展开详情 / 收起详情」原生按钮：44px 高方便触屏点按，外观是次要文字色的小按钮。 */
+.card .more-btn {
+    margin-top: 12px; min-height: 44px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid rgba(159,122,234,.45); background: rgba(159,122,234,.12);
+    color: #E4D8FF; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.card .more-btn:hover { background: rgba(159,122,234,.24); }
 .card .go {
     position: absolute; right: 14px; top: 14px; font-size: 13px;
-    color: #FFF0B3; opacity: 1; transition: opacity .2s, transform .2s;
+    color: #FFF0B3; opacity: 1; transition: transform .2s;
+    display: inline-block;
 }
-.card:hover .go { opacity: 1; transform: translate(2px, -2px); }
+.card:hover .go { transform: translate(2px, -2px); }
 
 /* ── 页脚 ─────────────────────────────────────────────────────── */
 /* 页脚（.ft）：也由 JS 生成；居中排版，13px 次要文字、2 倍行高。项目/标签统计与静态文案由脚本用
@@ -179,10 +203,22 @@ body::after {
 .ft { margin-top: 42px; text-align: center; color: var(--muted); font-size: 13px; line-height: 2; }
 .ft .k { display: inline-block; margin: 0 8px; padding: 3px 10px; border-radius: 8px;
          background: rgba(159,122,234,.14); color: #D6C7FF; }
-.ft a { color: var(--cyan); text-decoration: none; }
-.ft a:hover { text-decoration: underline; }
+.ft a { color: var(--cyan); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.ft a:hover { text-decoration-thickness: 2px; }
+/* 页脚回主站链接：44px 触控高度（原来只有 20px 高）。 */
+.ft a.ft-home { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+
+/* 减弱动效：背景光斑不飘、光标不闪、卡片直接显示不淡入；打字机由脚本只显示第一句（不循环）。 */
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    body::before, body::after { animation: none !important; }
+    .typer .cur { animation: none !important; opacity: .9; }
+    .card { opacity: 1; transform: none; transition: none; }
+    .card .more { transition: none; }
+    .card .go { transition: none; }
+}
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="JS 渲染演示 · 毛毛的小站 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -197,8 +233,14 @@ body::after {
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- ⚠️ 整个页面就这一个容器 —— 里面的东西全是 JS 造出来的 -->
-<!-- 区块：页面唯一挂载点（div#app，具体内容由下方内联脚本创建）—— 静态 HTML 只占这一个空节点；脚本用 document.getElementById("app") 找到它后，依次插入页头、说明、卡片网格和页脚。不要在这里手写同名结构，以免脚本重复渲染。 -->
-<div id="app"></div>
+<!-- 区块：「跳到正文」无障碍链接：无 site-shell 注入，本页自备；平时视觉隐藏，键盘 Tab 聚焦时显示。 -->
+<a class="skip-link" href="#main">跳到正文</a>
+<!-- 区块：主内容地标 main#main —— 静态 HTML 先提供 h1「JS 渲染演示」（读屏与无 JS 场景可读），下面 #app 里由脚本追加的页头 h1 是隐藏重复（aria-hidden），保证只有 1 个语义 h1。 -->
+<main id="main">
+  <div class="sr-only"><h1>JS 渲染演示</h1><p>这一页的标题、卡片、标签、页脚全部由 JavaScript 现场生成。</p></div>
+  <!-- 区块：页面唯一挂载点（div#app，具体内容由下方内联脚本创建）—— 脚本用 document.getElementById("app") 找到它后，依次插入页头、说明、卡片分组、页脚。主标题与页脚标题由脚本以 aria-hidden 的装饰形式呈现，语义标题由本段静态内容承担。 -->
+  <div id="app"></div>
+</main>
 
 <script>
 /* 区块：整页的内联渲染脚本（本页唯一的脚本，位于 #app 之后，解析到就立即执行）——
@@ -273,12 +315,13 @@ body::after {
     // ── ③ 组装页面 ────────────────────────────────────────────────
     var app = document.getElementById("app");
 
-    // 页头 header.hd 包含三个子节点：胶囊徽章 .badge、唯一主标题 h1.title、空的 .typer（稍后由打字机填充并保留光标）。
+    // 页头 header.hd 包含三个子节点：胶囊徽章 .badge、装饰大标题 h1.title（aria-hidden：语义 h1 是静态的「JS 渲染演示」）、
+    // 空的 .typer（稍后由打字机填充并保留光标；aria-hidden 因为它是循环变化的动态标语，第一句已在静态 h1 旁给出）。
     // 这些文字直接传给 h 的 text 属性走 textContent，用户看不到注入风险；标题的渐变色由 CSS .title 负责。
     var hd = h("header", { class: "hd" }, [
-        h("div", { class: "badge", text: "全部由 JavaScript 现场生成" }),
-        h("h1", { class: "title", text: "毛毛的小站 · 作品一览" }),
-        h("div", { class: "typer" }, [])   // 打字机稍后填
+        h("div", { class: "badge", "aria-hidden": "true", text: "全部由 JavaScript 现场生成" }),
+        h("p", { class: "title", "aria-hidden": "true", text: "毛毛的小站 · 作品一览" }),
+        h("div", { class: "typer", "aria-hidden": "true" }, [])   // 打字机稍后填
     ]);
     app.appendChild(hd);
 
@@ -289,32 +332,48 @@ body::after {
     typer.appendChild(cur);
 
     // 说明卡 .note：原样显示一段会介绍本页机制的文案，用少量 b 强调，所以本地可信字符串走 h 的 html 分支。
-    // 注意其中 &lt;div&gt; 是写死的转义文本，只用于显示字面尖括号，不是脚本拼接的输入。
-    app.appendChild(h("div", { class: "note", html:
-        "这一页的 <b>HTML 里只有一个空的 &lt;div&gt;</b> —— " +
-        "标题、卡片、标签、页脚，全都是 JS 拿到一段数组后<b>现场创建</b>并插进页面的。" +
-        "改数据就改页面，HTML 一个字都不用动。" }));
+    // 注意其中 &lt;div&gt; 是写死的转义文本，只用于显示字面尖括号，不是脚本拼接的输入。外面加 section + h2「页面说明」，
+    // 让标题顺序是 h1 → h2 → h3（作品标题）。
+    var noteSection = h("section", { "aria-labelledby": "render-note-title" }, [
+        h("h2", { id: "render-note-title", class: "sr-only", text: "页面说明" }),
+        h("div", { class: "note", html:
+            "这一页的 <b>HTML 里只有一个空的 &lt;div&gt;</b> —— " +
+            "标题、卡片、标签、页脚，全都是 JS 拿到一段数组后<b>现场创建</b>并插进页面的。" +
+            "改数据就改页面，HTML 一个字都不用动。" })
+    ]);
+    app.appendChild(noteSection);
 
-    // 卡片网格 .grid 目前为空，接下来由 PROJECTS.forEach 逐条向它追加 article.card；它本身只是布局容器，不绑事件。
+    // 作品分组：section + 视觉隐藏的 h2「作品一览」分组（标题顺序 h1 → h2 → 卡片 h3），网格 .grid 由 PROJECTS.forEach 逐条追加 article.card。
     var grid = h("div", { class: "grid" });
-    app.appendChild(grid);
+    app.appendChild(h("section", { "aria-labelledby": "render-works-title" }, [
+        h("h2", { id: "render-works-title", class: "sr-only", text: "作品一览" }),
+        grid
+    ]));
 
     /* 区块：逐条生成作品卡片（PROJECTS.forEach 的匿名回调）—— p 是当前项目数据对象，i 是从 0 开始的索引；
        每张卡用 h 组装：右上角箭头 .go、图标 .ico、标题 h3、简介 p、标签容器（内部 map 出若干 span）与隐藏的详情 .more。
        所有内容取自本地数据并用 text 属性转成纯文本；卡片先收进内存、最后由 grid.appendChild 挂上页面。
        回调没有返回值；每轮还注册了入场定时器、指针倾斜、点击/键盘事件，闭包让每个回调记住自己的 p 与 card。 */
     PROJECTS.forEach(function (p, i) {
-        // article.card 加 tabindex="0"：article 本来不可键盘聚焦，用 0 让它按正常 Tab 顺序进入，
-        // 配合后面的 keydown Enter 处理。p.tags.map 的回调把每个标签字符串转成一个 span 文本节点，不插入未过滤的 HTML。
-        var card = h("article", { class: "card", tabindex: "0" }, [
-            h("span", { class: "go", text: "↗" }),
-            h("div", { class: "ico", text: p.ico }),
-            h("h3", { text: p.name }),
+        // article.card 不再加 tabindex、不再整卡点击：标题里是真实 <a href>（新标签打开、原生 Enter 激活），
+        // 右上角 ↗ 也在链接内（用 aria-hidden 装饰，链接名称就是作品名）；「展开详情 / 收起详情」是原生 button，
+        // aria-expanded 表示展开状态，aria-controls 指向 .more。读屏读到的是链接+按钮，不是 article。
+        var moreId = "render-more-" + i;
+        var moreBtn = h("button", { type: "button", class: "more-btn", "aria-expanded": "false", "aria-controls": moreId }, []);
+        moreBtn.textContent = "展开详情";
+        var card = h("article", { class: "card" }, [
+            h("h3", {}, [ h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, [
+                h("span", { class: "go", "aria-hidden": "true", text: "↗" }),
+                // 链接的可访问名称只放作品名与「（新标签打开）」提示，图标/标签/简介留在链接外。
+                h("span", { text: p.name })
+            ]) ]),
+            h("div", { class: "ico", "aria-hidden": "true", text: p.ico }),
             h("p", { text: p.desc }),
             h("div", { class: "tags" }, p.tags.map(function (t) {
                 return h("span", { text: t });
             })),
-            h("div", { class: "more", text: p.more })
+            moreBtn,
+            h("div", { class: "more", id: moreId, text: p.more })
         ]);
 
         // 匿名定时回调：延迟 90 + i*70 毫秒后给第 i 张卡加 .in 类，触发 CSS 的淡入上浮。90ms 是统一首帧缓冲，
@@ -349,28 +408,13 @@ body::after {
         card.addEventListener("pointermove", tilt);
         card.addEventListener("pointerleave", untilt);
 
-        /**
-         * 匿名点击处理器：点右上角箭头则打开项目链接，点卡片其他位置则切换详情展开/收起。
-         * @param {MouseEvent} ev 点击事件；ev.target 是实际点到的子节点（可能是 .go 或文字，键盘触发时是卡片本身）。
-         * @returns {void}；有副作用：箭头分支调用 window.open(p.url, "_blank", "noopener") 打开新标签页，不切换展开；
-         *   其余分支切换 card 的 .open 类，并把 .more 的文本在 p.more（收起）与 p.more + 展开提示（展开）间更新。
-         *   不 preventDefault、不提交表单、不写存储。noopener 让新页面拿不到本页 window.opener，避免反向操控本页。
-         */
-        // 点击：展开详情；再点收起（同时把 ↗ 变成可点链接）
-        card.addEventListener("click", function (ev) {
-            // 只有指针直接在 .go（右上角箭头 span）上才走跳转；若点的是卡片其它地方，则继续走下面的展开切换。
-            var onGo = ev.target.classList.contains("go");
-            if (onGo) { window.open(p.url, "_blank", "noopener"); return; }
-            // toggle 返回当前是否新加上了 .open；CSS 据此把 .more 的 max-height 从 0 展开到 90px，实现收起/展开动画。
-            card.classList.toggle("open");
-            // 展开时只在显示文本后追加操作提示；收起时 textContent 恢复为原始 p.more。文字内容不是 HTML，所以用 textContent。
-            card.querySelector(".more").textContent = card.classList.contains("open")
-                ? p.more + "　↗ 点右上角去玩" : p.more;
-        });
-        // 匿名 keydown 回调：给可 Tab 聚焦的 article 补上键盘激活。只处理 Enter（调用 card.click() 复用点击逻辑）；
-        // 其它键忽略，不阻止默认行为。Enter 触发时 ev.target 是 card，不含 .go，所以键盘只会展开/收起，不开新窗口。
-        card.addEventListener("keydown", function (ev) {
-            if (ev.key === "Enter") card.click();
+        // 展开/收起：只有「展开详情」按钮触发（原生 button，Enter/Space 都可用）；点卡片空白处不再切换。
+        // 展开时切换 .open 类（CSS 把 .more 的 max-height 从 0 展开）并同步 aria-expanded 与按钮文字；
+        // 链接本身不 preventDefault，原生新标签打开。
+        moreBtn.addEventListener("click", function () {
+            var open = card.classList.toggle("open");
+            moreBtn.setAttribute("aria-expanded", open ? "true" : "false");
+            moreBtn.textContent = open ? "收起详情" : "展开详情";
         });
 
         // 六张卡片全部组装并挂到当前项目对象对应的位置后，forEach 回调结束；下一轮使用新的 p/i 和新的闭包变量。
@@ -382,12 +426,15 @@ body::after {
        所以增删项目/标签时数字自动更新；这里的两段 html 都只用本地拼出的数字和常量，不读外部输入。 */
     // 页脚（也是 JS 生成的）：项目数 / 语言 / 一行入口
     var ft = h("footer", { class: "ft" }, [
+        // 页脚标题：视觉隐藏的 h2「页脚信息」，保证 h1→h2→h3 顺序（卡片 h3 之后回到 h2 级页脚）。
+        h("h2", { class: "sr-only", text: "页脚信息" }),
         // 下方统计里的 reduce 匿名回调：n 是累计标签数（初值 0），p 是当前项目对象；每轮返回 n + p.tags.length，只读计算，不修改 PROJECTS。
         h("div", { html:
             "共 <span class='k'>" + PROJECTS.length + " 个项目</span>" +
             "<span class='k'>" + PROJECTS.reduce(function (n, p) { return n + p.tags.length; }, 0) + " 个标签</span>" +
             "<span class='k'>0 个外部依赖</span>" }),
-        h("div", { html: "想回主站？<a href='" + SITE + "'>点这里</a> ｜ 这一页的源码：右键「查看网页源代码」" })
+        // 回主站链接文字改为明确的「去主站首页」，并用 .ft-home 撑到 44px 触控高度；链接始终带下划线（非颜色区分）。
+        h("div", { html: "想回主站？<a class='ft-home' href='" + SITE + "'>去主站首页</a> ｜ 这一页的源码：右键「查看网页源代码」" })
     ]);
     app.appendChild(ft);
 
@@ -425,7 +472,15 @@ body::after {
         setTimeout(type, wait);
     }
     // 立即启动第一步：此时 ci=0、del=false，第一步会显示当前句首字符，随后由定时器自动维持整条循环。之后 IIFE 返回，残留的是已登记的回调与定时器。
-    type();
+    // 用户开启「减弱动效」时不启动循环，只显示第一句（配合 @media 里光标不闪），避免持续变化的文字。
+    var reduceMotion = false;
+    try { reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) {}
+    if (reduceMotion) {
+        typer.textContent = LINES[0];
+        typer.appendChild(cur);
+    } else {
+        type();
+    }
 })();
 </script>
 

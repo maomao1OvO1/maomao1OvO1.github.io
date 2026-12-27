@@ -3,9 +3,9 @@
   页面：hardware-lab/tests/vibration.html —— 硬件实验室的「手机震动测试」页。
   用途：在 #time 输入框中填震动秒数（默认 1、最小 0.1、步进 0.1），点「开始震动」把秒数换算成毫秒交给 Vibration API（navigator.vibrate）
         让设备震动；点「停止震动」调用 navigator.vibrate(0) 取消当前震动。页面不显示震动结果/状态，只通过 alert 提示输入错误或浏览器不支持。
-  依赖脚本：/site-config.js?v=8（同步）、/gate.js?v=6（defer）、/site-shell.js?v=27（defer）。本页有两段内联脚本：
+  依赖脚本：/site-config.js?v=8（同步）、/gate.js?v=6（defer）、/site-shell.js?v=28（defer）。本页有两段内联脚本：
         第一段定义 vibrate()/stopVibrate()（按钮 onclick 调用）；第二段定义并立即调用 applyMainTheme() 恢复主题。
-  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=26；本页第一段内联样式只写浅色基础排版，
+  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27；本页第一段内联样式只写浅色基础排版，
         暗色完全由第二段「黑调覆盖层」（带 !important 的 body.dark-mode 规则）提供。
   主要 DOM id：#time（type=number 的秒数输入框，aria-label 为「震动时长（秒）」）；两个按钮分别内联 onclick="vibrate()" 与 "stopVibrate()"；
         底部 .hardware-back 的 onclick 跳回 ../index.html。
@@ -107,7 +107,7 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -117,13 +117,22 @@ body.dark-mode .hardware-back{
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+
+<!-- 无障碍：主内容区（skip link「跳到正文」的落点，站壳按 main 的 id 生成 href） -->
+<main id="mmMain" class="hw-main">
 <!-- 区块：全站返回链接 —— mm-back-home 指向站点根 "/"，长/短文案随宽度切换（由全站样式控制）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：标题与输入提示 —— 静态文字，说明本页是手机震动测试，并提示下面输入的是「震动时间（秒）」。 -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-vibration.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 手机震动测试</h1>
 
+
+<!-- 无障碍（P2-21）：h1 之后补一个视觉隐藏的 h2，避免标题直接跳到页脚 h3 -->
+<h2 class="sr-only hw-sr">本页测试内容</h2>
 <p>输入震动时间（秒）</p>
+
+<!-- 无障碍：状态区（role="status" 读屏会播报；输入非法或不支持时的中文说明写在这里，不再弹 alert） -->
+<p id="vibStatus" class="hw-status" role="status" aria-live="polite" aria-atomic="true">填好秒数后点「开始震动」，点「停止震动」可随时停下。</p>
 
 <!-- 区块：震动时长输入框 #time —— type=number、min=0.1、step=0.1、value=1，浏览器自带步进按钮；vibrate() 用 getElementById("time").value 读它。
      属性只是浏览器原生校验提示，vibrate() 里仍会自己做 seconds <= 0 的检查并用 alert 拦截。 -->
@@ -163,6 +172,15 @@ body.dark-mode .hardware-back{
  *   只接受有限且大于 0 的秒数：空字符串/NaN/Infinity/0/负数都会提示后中止；
  *   navigator.vibrate 的布尔返回值（是否成功调度）也没有被检查。
  */
+// 无障碍：写状态区文字；错误时切换成 role="alert" 立即播报。
+function setVibStatus(message, isError){
+    var el = document.getElementById("vibStatus");
+    if(!el) return;
+    el.textContent = message;
+    el.setAttribute("role", isError ? "alert" : "status");
+    el.classList.toggle("is-error", !!isError);
+}
+
 function vibrate() {
 
     // input.value 永远是字符串，用 Number(...) 转成数字再参与比较与乘法；输入框本身已限制 type=number、min=0.1、step=0.1。
@@ -170,7 +188,7 @@ function vibrate() {
 
     // 拦截非有限值、0 与负数（不合法时长）：弹 alert 后直接 return，不调用震动接口；超大时长交给浏览器自行处理。
     if (!Number.isFinite(seconds) || seconds <= 0) {
-        alert("请输入大于 0 的数字");
+        setVibStatus("震动时长要填大于 0 的数字（单位是秒），例如 1。", true);
         return;
     }
 
@@ -182,10 +200,11 @@ function vibrate() {
     if ("vibrate" in navigator) {
 
         navigator.vibrate(milliseconds);
+        setVibStatus("已开始震动约 " + seconds + " 秒。", false);
 
     } else {
 
-        alert("你的浏览器不支持网页震动");
+        setVibStatus("当前浏览器不支持网页震动（常见于 iOS 或桌面浏览器），请换用手机上的新版浏览器再试。", true);
 
     }
 }
@@ -204,6 +223,7 @@ function stopVibrate() {
     if ("vibrate" in navigator) {
 
         navigator.vibrate(0);
+        setVibStatus("已停止震动。", false);
 
     }
 
@@ -276,7 +296,12 @@ onclick="location.href='../index.html'">
 </button>
 
 <!-- 区块：全站外壳脚本 —— defer 等 DOM 解析完成后执行，负责站点级导航/外壳，与本页震动逻辑独立。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<p class="hw-priv" id="hwPriv">隐私说明：本页所有测试数据只在本机处理，不会上传、不会保存。浏览器只在你点击按钮后才会申请对应权限。</p>
+</main>
+
+<!-- 无障碍：页内状态提示 / 中文错误说明 / 触摸目标补丁（硬件测试子页共用） -->
+<script src="../hardware-a11y.js?v=1" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 </html>

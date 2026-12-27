@@ -11,8 +11,8 @@
   · 内联样式第 1 段：本页基础布局与深色模式基础配色（浅色默认 #f5f5f5 / #FBF9FE）。
   · ../hardware.css：camera-test 目录共享样式（返回按钮、深色通用覆盖层等；与 hardware-lab/ 无关）。
   · 内联样式第 2 段：「深色模式·黑调覆盖层」，位于共享样式之后，把深色下的底色统一成主站黑调。
-  · /site-system.css?v=26：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=27（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等），位于末尾、不阻塞渲染。
+  · /site-system.css?v=27：全站共享设计系统样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=28（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等），位于末尾、不阻塞渲染。
   · 内联主脚本：所有分析逻辑（见脚本开头的文件级说明）。
 【主要 DOM id】volume（当前 dB）、volumeBar（音量条填充）、status（状态文字）、waveCanvas（波形画布）、
   spectrumCanvas（频谱画布）、low / mid / high（三个频段的相对能量数值）、peak（峰值 dB）、average（平均 dB）。
@@ -74,7 +74,7 @@ h1{
 }
 
 .desc{
-    color:#777;
+    color:#595959;
     margin-bottom:25px;
 }
 
@@ -94,7 +94,7 @@ h1{
 }
 
 .label{
-    color:#777;
+    color:#595959;
     font-size:14px;
     margin-bottom:8px;
 }
@@ -175,7 +175,7 @@ canvas{
 /* 状态行（#status）：显示「请点击开始 / 麦克风已开启 / 权限失败 / 已停止」等提示。
    min-height:22px 预留一行高度，避免状态切换时下方按钮和布局忽然跳动。 */
 #status{
-    color:#777;
+    color:#595959;
     min-height:22px;
 }
 
@@ -261,7 +261,7 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
@@ -270,12 +270,46 @@ body.dark-mode .hardware-back{
 </style>
 <!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；当前引用版本 ?v=25，由全站统一维护；
      改样式表后要同步更新这里的 ?v= 与 sw.js 里同一资源的条目。 -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🔊 音频分析 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 
@@ -286,12 +320,18 @@ body.dark-mode .hardware-back{
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：页面标题与简介（纯静态文字，脚本不修改）。 -->
+<main id="mmMain">
+<button onclick="location.href='../index.html'" class="hardware-back">
+← 返回硬件大厅
+</button>
+
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-audio.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 音频分析</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <p class="desc">
 实时分析麦克风声音
 </p>
-
 
 <!-- 区块：实时音量卡片。
      #volume 由 updateVolume() 写入当前帧的 dB 值；#volumeBar 是音量条填充，脚本写它的 style.width 百分比；
@@ -305,7 +345,7 @@ id="volume">
 -- dB
 </div>
 
-<div class="bar">
+<div class="bar" id="volumeProgress" role="progressbar" aria-label="实时音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0%">
 
 <div class="bar-fill"
 id="volumeBar">
@@ -313,12 +353,14 @@ id="volumeBar">
 
 </div>
 
-<div id="status">
+<!-- 无障碍（P1-20）：音量条读屏可读；每帧只更新属性，不逐帧播报 -->
+<p id="volumeText" class="cam-vh">当前音量 0%</p>
+
+<div id="status" role="status" aria-live="polite" aria-atomic="true">
 点击下面开始分析
 </div>
 
 </div>
-
 
 <!-- 区块：实时波形卡片。
      #waveCanvas 是 2D canvas（宽 600、高 200 的绘图像素；显示尺寸由 CSS 缩到 100% × 160px）。
@@ -330,11 +372,12 @@ id="volumeBar">
 <canvas
 id="waveCanvas"
 width="600"
-height="200">
+height="200"
+role="img"
+aria-label="麦克风实时波形图">
 </canvas>
 
 </div>
-
 
 <!-- 区块：频谱分析卡片。
      #spectrumCanvas 同样为 600 × 200 绘图像素的 2D canvas；drawSpectrum() 每帧按频点强度从底部向上画柱。 -->
@@ -345,11 +388,12 @@ height="200">
 <canvas
 id="spectrumCanvas"
 width="600"
-height="200">
+height="200"
+role="img"
+aria-label="麦克风实时频谱柱状图">
 </canvas>
 
 </div>
-
 
 <!-- 区块：低 / 中 / 高频段能量卡片。
      #low（<250Hz）、#mid（250Hz 到 4000Hz）、#high（>=4000Hz）由 updateFrequencyBands() 每帧写整数，取值 0 到 255
@@ -373,7 +417,6 @@ id="low">
 
 </div>
 
-
 <div>
 
 <div class="label">
@@ -386,7 +429,6 @@ id="mid">
 </div>
 
 </div>
-
 
 <div>
 
@@ -404,7 +446,6 @@ id="high">
 </div>
 
 </div>
-
 
 <!-- 区块：本次分析会话的音量统计卡片。
      #peak 是开始以来 updateVolume() 见过的最大 dB；#average 是各动画帧 dB 的算术平均（按帧计数，不是按时间加权）。
@@ -433,7 +474,6 @@ id="average">
 
 </div>
 
-
 <!-- 区块：操作按钮。
      「开始音频分析」→ startAudio()：首次点击才会弹麦克风权限并创建 AudioContext，已开始时只负责恢复挂起的音频上下文。
      「停止分析」→ stopAudio()：停掉麦克风轨道、取消动画帧并关闭 AudioContext；不会离开本页。
@@ -449,11 +489,6 @@ id="average">
 </button>
 
 <br>
-
-<button onclick="location.href='../index.html'" class="hardware-back">
-← 返回硬件大厅
-</button>
-
 
 <script>
 
@@ -485,7 +520,6 @@ id="average">
      · 本脚本注释中不得出现 script 结束标签字面量，否则浏览器会提前结束脚本块。
    ============================================================================ */
 
-
 // ============================
 // 深色模式
 // ============================
@@ -503,7 +537,6 @@ if(
     );
 
 }
-
 
 // ============================
 // 全局变量
@@ -541,7 +574,6 @@ let totalVolume = 0;
 // volumeSamples：已累计的 dB 帧数，作为平均值的分母；startAudio() 成功启动时会与 totalVolume 一起清零。
 let volumeSamples = 0;
 
-
 // ============================
 // Canvas
 // ============================
@@ -556,7 +588,6 @@ const waveCanvas =
 const waveCtx =
     waveCanvas.getContext("2d");
 
-
 // 频谱画布：与波形画布同样的模式，spectrumCanvas 是元素、spectrumCtx 是 2D 上下文，供 drawSpectrum() 每帧重绘。
 const spectrumCanvas =
     document.getElementById(
@@ -565,7 +596,6 @@ const spectrumCanvas =
 
 const spectrumCtx =
     spectrumCanvas.getContext("2d");
-
 
 // ============================
 // 开始
@@ -703,7 +733,6 @@ async function startAudio(){
 
 }
 
-
 // ============================
 // 停止
 // ============================
@@ -733,7 +762,6 @@ function stopAudio(){
 
     }
 
-
     // 取消尚未执行的那一帧绘图（animationId 是 requestAnimationFrame 返回的非零整数句柄）；
     // 这里没有把 animationId 清零，但下一次 draw() 会重新赋值，重复取消同一个旧句柄也无副作用。
     if(
@@ -746,7 +774,6 @@ function stopAudio(){
 
     }
 
-
     // 清空状态引用：analyser 置 null 是主循环的停机信号（draw 第一行会检查它），
     // 之后重新点开始会按首次流程重新申请麦克风并新建这些对象；旧 AudioContext 被 close 后不能复用。
     stream =
@@ -758,7 +785,6 @@ function stopAudio(){
     analyser =
         null;
 
-
     // close() 返回 Promise（异步完成），本页不 await 它（已接住失败），而是立刻把 audioContext 置 null；
     // 关闭后音频图释放，下次启动会创建新的 AudioContext。
     if(audioContext){
@@ -768,10 +794,8 @@ function stopAudio(){
 
     }
 
-
     audioContext =
         null;
-
 
     // 状态行提示已停止；它不隐藏画布 / 读数，保留最后一帧结果供用户查看。
     document.getElementById(
@@ -780,7 +804,6 @@ function stopAudio(){
         "⏹️ 音频分析已停止";
 
 }
-
 
 // ============================
 // 主循环
@@ -800,14 +823,12 @@ function draw(){
     // 没有 analyser 说明尚未启动或已 stopAudio()：直接结束这一帧，不再预约，也不会再读任何音频数据。
     if(!analyser) return;
 
-
     // 先预约下一帧（回调就是 draw 自身，无参数、无返回值）并把 rAF 返回的整数句柄存进 animationId，
     // 这样 stopAudio() 可以 cancelAnimationFrame(animationId)；用全局 handle 而不是递归同步调用，避免阻塞渲染。
     animationId =
         requestAnimationFrame(
             draw
         );
-
 
     // 同一帧里顺序执行三件事：重画波形、重画频谱、更新音量读数与频段能量（updateFrequencyBands 在后者内部调用）。
     drawWave();
@@ -817,7 +838,6 @@ function draw(){
     updateVolume();
 
 }
-
 
 // ============================
 // 波形
@@ -839,12 +859,10 @@ function drawWave(){
             analyser.fftSize
         );
 
-
     // 让浏览器把 2048 个时域采样复制进 data（0 到 255 的纵向幅度，不是频率数据）。
     analyser.getByteTimeDomainData(
         data
     );
-
 
     // 坐标一律用 canvas 的内部绘图尺寸 width/height（HTML 属性 600 × 200），不是 CSS 里缩放后的显示尺寸；
     // 这样无论屏幕宽窄，绘图坐标和像素网格一一对应，CSS 负责等比 / 自适应显示。
@@ -854,7 +872,6 @@ function drawWave(){
     const height =
         waveCanvas.height;
 
-
     // 先清空整块画布，否则上一帧的折线会残留叠加；0,0 为左上角原点。
     waveCtx.clearRect(
         0,
@@ -863,10 +880,8 @@ function drawWave(){
         height
     );
 
-
     // 开始一条新路径，下面的 moveTo / lineTo 都累积在这条路径里，最后统一 stroke() 一次画出来。
     waveCtx.beginPath();
-
 
     for(
         let i = 0;
@@ -881,14 +896,12 @@ function drawWave(){
             (data.length - 1) *
             width;
 
-
         // 纵坐标：0..255 直接按比例映射到 0..height。canvas 的 y 轴向下，所以静音 128 落在中间附近，
         // 小值靠上、大值靠下；注意这里没有把 (data[i]-128) 放大成上下摆动，显示幅度是实际幅度的一半。
         const y =
             data[i] /
             255 *
             height;
-
 
         // 第一个点只作为起点 moveTo（不画线），其余点依次 lineTo 连成折线。
         if(i === 0){
@@ -909,7 +922,6 @@ function drawWave(){
 
     }
 
-
     // 统一设置线条颜色为品牌紫 (#6543a4)、线宽 2 像素（在 600×200 绘图坐标中），再一次 stroke() 描边路径。
     waveCtx.strokeStyle =
         "#6543a4";
@@ -920,7 +932,6 @@ function drawWave(){
     waveCtx.stroke();
 
 }
-
 
 // ============================
 // 频谱
@@ -942,12 +953,10 @@ function drawSpectrum(){
             analyser.frequencyBinCount
         );
 
-
     // 取当前频域强度的 8 位快照进 data；AnalyserNode 已按 smoothingTimeConstant=0.75 做过帧间平滑。
     analyser.getByteFrequencyData(
         data
     );
-
 
     // 同样使用 canvas 的内部绘图尺寸（600 × 200 像素）作为坐标系，与 CSS 缩放后的显示高度 160px 无关。
     const width =
@@ -955,7 +964,6 @@ function drawSpectrum(){
 
     const height =
         spectrumCanvas.height;
-
 
     // 先清掉上一帧的所有柱子，再绘制新一帧。
     spectrumCtx.clearRect(
@@ -965,12 +973,10 @@ function drawSpectrum(){
         height
     );
 
-
     // 每个频点分到的理论宽度：600 / 1024 ≈ 0.586 像素，所以下面画矩形时要限制最小可见宽度为 1 像素。
     const barWidth =
         width /
         data.length;
-
 
     for(
         let i = 0;
@@ -982,16 +988,13 @@ function drawSpectrum(){
         const value =
             data[i] / 255;
 
-
         // 柱高按画布高度缩放：静音时接近 0，满强度时到画布顶部。
         const barHeight =
             value * height;
 
-
         // 所有柱子统一用品牌紫 #6543a4 填充（每轮循环重复设置同样颜色，行为无变化）。
         spectrumCtx.fillStyle =
             "#6543a4";
-
 
         // 从画布底部向上画柱：x = i × 每柱理论宽度（低频 i 小在左，高频在右）；
         // y = height - 柱高，让柱子顶端上升而不是从顶部往下坠；
@@ -1016,7 +1019,6 @@ function drawSpectrum(){
 
 }
 
-
 // ============================
 // 音量
 // ============================
@@ -1037,16 +1039,13 @@ function updateVolume(){
             analyser.fftSize
         );
 
-
     // 复制当前时域快照到 data，下面用它算 RMS（均方根）能量。
     analyser.getByteTimeDomainData(
         data
     );
 
-
     // sum 用来累加每个采样归一化后的平方值：先平方再平均再开方就是 RMS。
     let sum = 0;
-
 
     for(
         let i = 0;
@@ -1060,12 +1059,10 @@ function updateVolume(){
             (data[i] - 128) /
             128;
 
-
         sum +=
             value * value;
 
     }
-
 
     // RMS 根均方值：平方和的平均值再开方，范围 0..1；0 表示所有采样都在中点 128（静音）。
     const rms =
@@ -1073,10 +1070,8 @@ function updateVolume(){
             sum / data.length
         );
 
-
     // dB 由振幅比取对数换算：20 × log10(RMS)。RMS=1（满幅正弦）时为 0 dB；每小十倍约降 20 dB。
     let db;
-
 
     if(rms > 0){
 
@@ -1095,7 +1090,6 @@ function updateVolume(){
 
     }
 
-
     // 显示范围钳制：下限 -100 dB（静音 / 极微弱），上限 0 dB（满幅），保证读数与进度条有界且不出现 NaN。
     db =
         Math.max(
@@ -1106,12 +1100,10 @@ function updateVolume(){
             )
         );
 
-
     // 累积统计：totalVolume 记录所有已采样帧的 dB 总和，volumeSamples 记录帧数；二者在 startAudio() 成功时清零。
     totalVolume += db;
 
     volumeSamples++;
-
 
     // 峰值只增不减：初始 peakValue 为 -Infinity，所以第一帧一定进入分支；后续只有更大的 dB 才覆盖。
     if(
@@ -1123,7 +1115,6 @@ function updateVolume(){
 
     }
 
-
     // 写读数：当前音量 #volume、本次峰值 #peak 都保留 1 位小数并带 " dB" 单位（toFixed 返回字符串）。
     document.getElementById(
         "volume"
@@ -1131,13 +1122,11 @@ function updateVolume(){
         db.toFixed(1) +
         " dB";
 
-
     document.getElementById(
         "peak"
     ).textContent =
         peakValue.toFixed(1) +
         " dB";
-
 
     // 平均音量 #average = 帧 dB 总和 ÷ 帧数；函数只会在已启动后调用，所以 volumeSamples 至少为 1。
     // 这是各帧 dB 的算术平均（每帧权重相同），把分贝直接平均得到的是近似值，不代表能量平均或时间加权平均。
@@ -1149,7 +1138,6 @@ function updateVolume(){
             volumeSamples
         ).toFixed(1) +
         " dB";
-
 
     // 把 dB 线性换算成进度条百分比：以 -60 dB 为 0%、0 dB 为 100%，超过两端都夹到 0..100。
     // 也就是每升高 1 dB 增加约 1.67%；低于 -60 dB 的安静环境一律显示空条，避免负宽度，是显示防呆。
@@ -1164,7 +1152,6 @@ function updateVolume(){
             )
         );
 
-
     // 写内联 style.width 驱动音量条；.bar 的 overflow:hidden 保证超过 100% 的部分不会溢出圆角轨道。
     // 注意 percent 只由 dB 范围决定，这里没有额外的小数位舍入。
     document.getElementById(
@@ -1172,12 +1159,19 @@ function updateVolume(){
     ).style.width =
         percent + "%";
 
+    // 无障碍（P1-20）：只更新进度条属性与视觉隐藏文本，不改变 live 区域，避免每帧刷屏
+    const vp = document.getElementById("volumeProgress");
+    if (vp) {
+        vp.setAttribute("aria-valuenow", String(Math.round(percent)));
+        vp.setAttribute("aria-valuetext", Math.round(percent) + "%（" + db.toFixed(1) + " dB）");
+    }
+    const vt = document.getElementById("volumeText");
+    if (vt) vt.textContent = "当前音量 " + Math.round(percent) + "%";
 
     // 每帧最后刷新频段能量（读的是频域数据，不是这里的时域 data）。
     updateFrequencyBands();
 
 }
-
 
 // ============================
 // 频段
@@ -1199,22 +1193,18 @@ function updateFrequencyBands(){
             analyser.frequencyBinCount
         );
 
-
     // 取当前频域快照；analyser.fftSize=2048 且 smoothingTimeConstant=0.75，所以数据是平滑后的。
     analyser.getByteFrequencyData(
         data
     );
 
-
     // 当前音频上下文的采样率（Hz，例如常见的 44100 或 48000）；不同设备 / 浏览器可能不同。
     const sampleRate =
         audioContext.sampleRate;
 
-
     // 奈奎斯特频率 = 采样率 ÷ 2，是这套采样能表示的最高频率；频域 1024 个 bin 从 0Hz 线性排到它。
     const nyquist =
         sampleRate / 2;
-
 
     // 三个频段的强度累加器（先把每个 bin 的 0..255 强度加总，循环后再除以各自 bin 数量）。
     let low = 0;
@@ -1223,14 +1213,12 @@ function updateFrequencyBands(){
 
     let high = 0;
 
-
     // 三个频段各自的 bin 计数，用来算平均值并防止除零。
     let lowCount = 0;
 
     let midCount = 0;
 
     let highCount = 0;
-
 
     for(
         let i = 0;
@@ -1245,11 +1233,9 @@ function updateFrequencyBands(){
             data.length *
             nyquist;
 
-
         // 该频点的强度字节（0..255），下面按频率累加进对应的频段。
         const value =
             data[i];
-
 
         // 按频率分三段（阈值是页面自己定的固定值，依据只是常见的听感划分）：
         //   <250Hz → 低频（low）：低音、环境隆隆声、男声基频附近；
@@ -1279,7 +1265,6 @@ function updateFrequencyBands(){
 
     }
 
-
     // 用各段 bin 数求平均强度；三目运算符是对除零的防呆：极低采样率等情况下某段可能一个 bin 都没有，
     // 此时计数为 0，用 0 代替 0/0 产生的 NaN，保证页面显示数字而不是 NaN。
     low =
@@ -1287,18 +1272,15 @@ function updateFrequencyBands(){
         ? low / lowCount
         : 0;
 
-
     mid =
         midCount
         ? mid / midCount
         : 0;
 
-
     high =
         highCount
         ? high / highCount
         : 0;
-
 
     // 写入三个频段读数：toFixed(0) 保留 0 位小数（四舍五入并转成字符串），界面只显示 0 到 255 的相对强度，无单位。
     document.getElementById(
@@ -1306,12 +1288,10 @@ function updateFrequencyBands(){
     ).textContent =
         low.toFixed(0);
 
-
     document.getElementById(
         "mid"
     ).textContent =
         mid.toFixed(0);
-
 
     document.getElementById(
         "high"
@@ -1324,7 +1304,11 @@ function updateFrequencyBands(){
 
 <!-- 全站共享外壳脚本（defer：文档解析完再执行）。负责顶栏、面包屑、页脚、公告等公共部分，并把本页的
      .hardware-back 返回按钮隐藏起来换成统一导航；与本页音频分析无关，不会申请麦克风或读取音频。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

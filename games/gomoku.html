@@ -15,8 +15,8 @@
 
      【入口与依赖】从 index.html、games.html 的「五子棋」卡片进入；无构建步骤。
        共享脚本：/site-config.js?v=8、/gate.js?v=6（访问校验生成物，源文件 device-check.js + anti-bot.js，不手改）、
-       report.js?v=5（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=27（defer）。
-       样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=26；内联样式只负责本页布局、棋盘与深色覆盖。
+       report.js?v=5（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=28（defer）。
+       样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=27；内联样式只负责本页布局、棋盘与深色覆盖。
        DOM：#mode 模式提示、#info 回合/思考提示、#stats 当前模式胜场；#board 由脚本生成 15×15 个 .cell，
        格内插入 .piece.black-piece/.white-piece；#board-wrapper 只做毛玻璃底与间距；按钮内联 onclick 调用
        setMode / toggleAIFirst / restart / resetStats。
@@ -349,6 +349,41 @@ body.dark-mode{
 
 }
 
+/* 区块（2026-12-27 无障碍修复）：页面结构、棋盘键盘焦点、白子/黑子形状区分与坐标落子表单。
+   · .gk-skip：默认视觉隐藏，键盘 Tab 聚焦时露在左上角；
+   · #board .cell:focus-visible：3px 高对比焦点环（亮色深紫 #1E1929、暗色亮蓝 #8ab4ff，对木底/深底 ≥3:1）；
+   · 黑子/白子不只靠颜色：黑子 .black-piece 半径更小、白子 .white-piece 边缘有深色描边（border:1px solid #5a3d2b）且
+     中心加一个小圆点（::after），黑子没有（.piece 的父格 role=gridcell aria-label 也写“黑子/白子”）。
+     两者在木底 #deb887 上的轮廓都通过明暗 + 尺寸 + 圆点形状区分；白子描边 #5a3d2b 对白子底 #f0f0f0 ≥8:1，
+     对木底 ≥4.5:1；
+   · #coordForm：可见 <label> 输入框 + 44px 按钮；#gomokuCoordMsg 为错误/成功提示，role=status；
+   · 统计与页脚文字补深色模式下的对比颜色。 */
+.gk-skip{position:absolute;left:8px;top:-200px;z-index:2000;background:#FBF9FE;color:#1E1929;padding:10px 16px;border-radius:10px;font-size:16px;text-decoration:underline;}
+.gk-skip:focus{top:8px;}
+.gk-header,.gk-main,.gk-footer{display:block;}
+#board-rows,.grow{display:contents;}
+#board .cell:focus-visible{outline:3px solid #1E1929;outline-offset:-3px;z-index:3;border-radius:3px;}
+body.dark-mode #board .cell:focus-visible{outline-color:#8ab4ff;}
+#board .cell:focus:not(:focus-visible){outline:none;}
+/* 白子形状/明暗区别：白子偏大、带深棕描边 + 中心深色小圆点；黑子保持原径向渐变但不加圆点 */
+.piece.white-piece{border:1px solid #5a3d2b;box-sizing:border-box;}
+.piece.white-piece::after{content:"";position:absolute;left:50%;top:50%;width:26%;height:26%;transform:translate(-50%,-50%);border-radius:50%;background:#5a3d2b;opacity:.85;}
+.piece.black-piece{width:76%;height:76%;}
+#board-header{font-size:16px;margin:10px auto 0;}
+#coordForm{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 10px;width:min(440px,100%);margin:8px auto 6px;padding:8px 6px;box-sizing:border-box;}
+#coordForm label{font-size:15px;}
+#coordInput{min-height:44px;min-width:0;width:min(190px,100%);padding:8px 12px;box-sizing:border-box;border-radius:10px;border:2px solid #6543a5;background:#FBF9FE;color:#1E1929;font-size:16px;}
+body.dark-mode #coordInput{background:#1E1929;color:#FBF9FE;border-color:#B9B0CC;}
+#coordInput:focus-visible{outline:3px solid #1E1929;outline-offset:2px;}
+body.dark-mode #coordInput:focus-visible{outline-color:#8ab4ff;}
+#coordForm button{margin:0;min-height:44px;min-width:44px;}
+.gk-coord-msg{margin:0 0 8px;font-size:15px;min-height:1.3em;}
+.gk-help{font-size:14px;max-width:380px;margin:0 auto;padding:0 8px;}
+#info{font-size:18px;font-weight:600;min-height:1.4em;}
+.gk-footer{text-align:center;}
+.gk-footer-link{display:inline-block;min-height:44px;line-height:44px;padding:0 8px;color:#6543a5;text-decoration:underline;}
+body.dark-mode .gk-footer-link{color:#D9CCF5;}
+@media (max-width: 360px){ #coordForm label{width:100%;} }
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -357,7 +392,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -406,6 +441,9 @@ if(localStorage.getItem("theme") !== "light"){
 
 </script>
 
+<!-- 2026-12-27 无障碍修复：结构地标 + 跳到棋盘快捷链接。header 放标题/模式控制/状态区，main 放统计、棋盘、坐标落子、重开，footer 放返回入口。 -->
+<a class="gk-skip" href="#gomoku-main">跳到棋盘区域</a>
+<header class="gk-header">
 <!-- 区块：页面标题与返回入口 —— .back-home 链到 ../games.html（小游戏列表）；h1 标题纯展示；#mode、#info 是后续脚本要写的提示节点。 -->
 <a href="../games.html" class="back-home">
 
@@ -429,8 +467,12 @@ if(localStorage.getItem("theme") !== "light"){
 
 <button onclick="toggleAIFirst(this)">AI先手：关闭</button>
 
-<!-- 回合提示区 #info —— play()/restart()/AI 调度处在这里写「轮到黑棋/白棋」「🤖 普通AI思考中...」等；初始文案为黑棋先手。 -->
-<p id="info">黑棋先手</p>
+<!-- 回合提示区 #info —— play()/restart()/AI 调度处在这里写「轮到黑棋/白棋」「🤖 普通AI思考中...」等；初始文案为黑棋先手。
+     2026-12-27 无障碍修复：加 role=status + aria-live=polite；回合切换、AI 思考、胜负终局都在同一 live 区播报，不嵌套其它 live。 -->
+<p id="info" role="status" aria-live="polite">黑棋先手</p>
+</header>
+
+<main class="gk-main" id="gomoku-main">
 
 <!-- 区块：成绩统计 —— #stats 显示当前模式的黑/白胜场（updateStatsDisplay 写 innerHTML），数据来自 localStorage["gomoku_stats_v2"]。 -->
 <!-- 统计显示区域 -->
@@ -450,14 +492,34 @@ if(localStorage.getItem("theme") !== "light"){
      每个 .cell 的点击调 play(i,j)，update() 按 board 数组往格子内插入 .piece 棋子；空棋盘是脚本生成，不是静态 HTML。 -->
 <!-- 几何说明：#board 的背景 tile 把棋盘线画在每个 .cell 的正中心（即交叉点）；每个 .cell 同时是该交叉点的点击热区，
      棋子/星位都由格心居中定位，因此线、子、星位、命中区域天然对齐。 -->
+<h2 id="board-header">15×15 五子棋棋盘与落子</h2>
+<!-- 2026-12-27 无障碍修复：#board 是 role=grid 可聚焦区域（aria-label + 说明），只有当前格 tabindex=0（roving tabindex），
+     方向键在 225 格间移动（Home/End 到行首/行尾，Ctrl+Home/End 到四角），Enter/空格落子（与点击同一个 play(i,j)）；每格 role=gridcell，
+     读屏名称「第X行第Y列 空/黑子/白子」；focus-visible 焦点环 3px 高对比。 -->
 <div id="board-wrapper">
 
-    <div id="board"></div>
+    <!-- 2026-12-27 无障碍修复：role=grid 的直接子元素必须是 role=row（aria-required-children），所以 #board 内再包一层 #board-rows 放 15 个 .grow；
+         #board 自己仍是 CSS Grid（15×15），#board-rows 设为 display:contents，.grow 也 display:contents，视觉网格不变。 -->
+    <div id="board" role="grid" aria-label="15 路五子棋棋盘" aria-describedby="gomoku-help" aria-rowcount="15" aria-colcount="15"><div id="board-rows" style="display:contents;"></div></div>
 
 </div>
+<p class="gk-help" id="gomoku-help">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。黑子较小、白子带描边和中心圆点，不只看颜色。</p>
+
+<!-- 2026-12-27 新增：坐标落子替代入口（棋盘单格 320/390 宽时约 17–22px）：输入「如 H8」（列 A–O 字母 + 行 1–15，第 1 行在上）
+     或「8,8」（行,列 1–15），点 44px 高的「落子」按钮；走与点击相同的 play(x,y)，与 AI 交替/输赢规则一致；错误输入提示且不落子。 -->
+<form id="coordForm" novalidate onsubmit="return gomokuCoordSubmit(event)">
+  <label for="coordInput">坐标落子（如 H8 或 8,8）</label>
+  <input id="coordInput" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="如 H8 / 8,8">
+  <button type="submit"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 落子</button>
+</form>
+<p id="gomokuCoordMsg" class="gk-coord-msg" role="status" aria-live="polite"></p>
 
 <!-- 区块：重新开始 —— onclick="restart()" 重建空棋盘、重置回合与结束标记，保留累计战绩并刷新 #stats；若开着 AI先手则重新安排 AI 先行。 -->
 <button onclick="restart()">重新开始</button>
+</main>
+<footer class="gk-footer">
+<p style="font-size:14px;"><a class="gk-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="gk-footer-link" href="/">返回主站</a></p>
+</footer>
 
 <!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()，数字角色与本页一致（1=玩家黑棋、2=AI 白棋）；
      职业 AI 落子同样调用本页全局 play(x,y,true)，由 play() 校验当前确为白方 AI 的回合。若 proAIMove 未定义，本页降级调用普通 aiMove()。 -->
@@ -716,11 +778,24 @@ function createBoard(){
 
     let box = document.getElementById("board");
 
-    box.innerHTML = "";
+    // 2026-12-27 无障碍修复：grid 的行用 role=row 包住（#board-rows 里放 15 个 .grow）；#board 自身保留 role=grid。
+    box.innerHTML = '<div id="board-rows" role="presentation" style="display:contents;"></div>';
+
+    let rowsBox = box.querySelector("#board-rows");
 
     for(let i=0; i<15; i++){
 
         board[i] = [];
+
+        let rowEl = document.createElement("div");
+
+        rowEl.className = "grow";
+
+        rowEl.setAttribute("role", "row");
+
+        rowEl.style.display = "contents";
+
+        rowsBox.appendChild(rowEl);
 
         for(let j=0; j<15; j++){
 
@@ -734,6 +809,16 @@ function createBoard(){
 
             cell.dataset.y = j;
 
+            // 2026-12-27 无障碍修复：role=gridcell + roving tabindex（只有 gomokuFocus 指向的格为 0，其余 -1）；
+            // 行/列索引与中文名称由 updateGomokuCellA11y() 刷新。
+            cell.setAttribute("role", "gridcell");
+
+            cell.setAttribute("aria-rowindex", String(i + 1));
+
+            cell.setAttribute("aria-colindex", String(j + 1));
+
+            cell.tabIndex = (i === gomokuFocus.x && j === gomokuFocus.y) ? 0 : -1;
+
             // 15 路五子棋的标准 5 个星位 = 天元 (7,7) + 四角星 (3,3)/(3,11)/(11,3)/(11,11)（下标从 0 起）。
             // 注意不是 3×3 九点：只有角上的 4 个和正中 1 个，其余 4 个交点不算星位，所以不能简单把 3/7/11 两两组合。
             // 只加装饰类，不改变点击闭包与 board 数据。
@@ -744,12 +829,119 @@ function createBoard(){
 // 点击回调（闭包捕获当前轮次的 i 行、j 列）：调用 play(i,j) 尝试落子；是否允许落子由 play() 统一判断。
             cell.onclick = function(){ play(i, j); };
 
-            box.appendChild(cell);
+            rowEl.appendChild(cell);
 
         }
 
     }
 
+    updateGomokuCellA11y();
+
+}
+
+/* 区块（2026-12-27 无障碍修复）：五子棋棋盘键盘/读屏交互辅助（只做焦点、名称与坐标解析，不改落子/判胜/AI 规则）。
+ *   · gomokuFocus = {x:行,y:列}（0 起始）：roving tabindex 当前格；全盘只有该格 tabindex=0；
+ *   · gomokuCellName(i,j)：中文可访问名称「第X行第Y列 空/黑子/白子」（board 0/1/2）；
+ *   · updateGomokuCellA11y()：重绘后刷新 225 格的 aria-label / 索引 / tabindex；
+ *   · gomokuMoveFocus(x,y,doFocus)：夹在 0–14，更新 tabindex，必要时 focus()；
+ *   · gomokuKeyDown(e)：方向键/Home/End 移动焦点；Enter/空格调 play(x,y)（与点击相同入口，内部按当前回合/AI/终局判断）；
+ *   · parseGomokuCoord(text)：接受「H8」（列 A–O，行 1–15，第 1 行在上）或「8,8」（行,列 1–15）；
+ *   · gomokuCoordSubmit(e)：非法给中文提示；合法则先移动 roving 焦点再 play(x,y)，并提示成功/不能落子原因。
+ */
+let gomokuFocus = { x: 7, y: 7 }, gomokuFocusInBoard = false;
+function gomokuCellName(i, j) {
+    let v = board[i] ? board[i][j] : 0;
+    let state = v == 1 ? "黑子" : (v == 2 ? "白子" : "空");
+    return "第" + (i + 1) + "行第" + (j + 1) + "列 " + state;
+}
+function updateGomokuCellA11y() {
+    let box = document.getElementById("board");
+    if (!box) return;
+    let all = box.querySelectorAll(".cell");
+    for (let idx = 0; idx < all.length; idx++) {
+        let i = Math.floor(idx / 15), j = idx % 15;
+        all[idx].setAttribute("aria-label", gomokuCellName(i, j));
+        all[idx].setAttribute("aria-rowindex", String(i + 1));
+        all[idx].setAttribute("aria-colindex", String(j + 1));
+        all[idx].tabIndex = (i === gomokuFocus.x && j === gomokuFocus.y) ? 0 : -1;
+    }
+}
+function gomokuMoveFocus(x, y, doFocus) {
+    x = Math.max(0, Math.min(14, x));
+    y = Math.max(0, Math.min(14, y));
+    gomokuFocus = { x: x, y: y };
+    let box = document.getElementById("board");
+    if (!box) return;
+    let all = box.querySelectorAll(".cell");
+    for (let idx = 0; idx < all.length; idx++) {
+        all[idx].tabIndex = (Math.floor(idx / 15) === x && idx % 15 === y) ? 0 : -1;
+    }
+    if (doFocus) {
+        let t = all[x * 15 + y];
+        if (t) { try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); } }
+    }
+}
+let gomokuKeyBound = null;
+function gomokuKeyDown(e) {
+    let cell = e.target && e.target.closest ? e.target.closest(".cell") : null;
+    if (!cell) return;
+    let x = parseInt(cell.dataset.x, 10), y = parseInt(cell.dataset.y, 10);
+    if (isNaN(x) || isNaN(y)) return;
+    if (e.key === "ArrowRight") { y++; }
+    else if (e.key === "ArrowLeft") { y--; }
+    else if (e.key === "ArrowDown") { x++; }
+    else if (e.key === "ArrowUp") { x--; }
+    else if (e.key === "Home") { y = 0; if (e.ctrlKey) x = 0; }
+    else if (e.key === "End") { y = 14; if (e.ctrlKey) x = 14; }
+    else if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") {
+        // Enter/空格：与点击同一个 play(x,y)（内部校验回合归属、AI 思考、终局）。
+        e.preventDefault();
+        play(x, y);
+        return;
+    } else { return; }
+    e.preventDefault();
+    gomokuMoveFocus(x, y, true);
+}
+function parseGomokuCoord(text) {
+    let s = String(text || "").trim().toUpperCase();
+    if (!s) return { error: "请输入坐标，例如 H8 或 8,8" };
+    let m = /^([A-O])\s*-?\s*(\d{1,2})$/.exec(s);
+    if (m) {
+        let col = m[1].charCodeAt(0) - 65;      // A=0 … O=14（五子棋用 A–O，不跳字母）
+        let row = parseInt(m[2], 10);
+        if (row < 1 || row > 15) return { error: "坐标超出范围：列 A–O，行 1–15" };
+        return { x: row - 1, y: col };
+    }
+    let n = /^(\d{1,2})\s*[,，\s]\s*(\d{1,2})$/.exec(s);
+    if (n) {
+        let row = parseInt(n[1], 10), col = parseInt(n[2], 10);
+        if (row < 1 || row > 15 || col < 1 || col > 15) return { error: "坐标超出范围：行、列都应为 1–15" };
+        return { x: row - 1, y: col - 1 };
+    }
+    return { error: "无法识别坐标，请输入如 H8 或 8,8" };
+}
+function gomokuCoordSubmit(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    let input = document.getElementById("coordInput"), msg = document.getElementById("gomokuCoordMsg");
+    let r = parseGomokuCoord(input ? input.value : "");
+    if (r.error) {
+        if (msg) msg.textContent = r.error;
+        if (input) input.setAttribute("aria-invalid", "true");
+        return false;
+    }
+    if (input) input.removeAttribute("aria-invalid");
+    if (gameEnd) { if (msg) msg.textContent = "棋局已结束，请重新开始或切换模式"; return false; }
+    if (board[r.x][r.y] != 0) { if (msg) msg.textContent = "该点已有棋子，请换一个坐标"; return false; }
+    if (mode != "player" && turn !== 1) { if (msg) msg.textContent = "现在轮到 AI 落子，请稍候"; return false; }
+    let wasInBoard = gomokuFocusInBoard;
+    gomokuMoveFocus(r.x, r.y, wasInBoard);
+    play(r.x, r.y);
+    let moved = board[r.x][r.y] != 0;
+    if (msg) msg.textContent = moved
+        ? "已在 " + "ABCDEFGHIJKLMNO".charAt(r.y) + (r.x + 1) + " 落子"
+        : "该点不能落子";
+    if (moved && input) input.value = "";
+    return false;
 }
 
 /* 区块：落子主流程 —— play()：合法性检查 → 写入 board → 判胜/记分/上报 → 换手 → 安排 AI */
@@ -805,7 +997,9 @@ function play(x, y, byAI){
 
     }
 
-    alert(turn==1 ? "⚫ 黑棋胜利！" : "⚪ 白棋胜利！");
+    // 2026-12-27 无障碍修复：胜负结果同时写入 #info（role=status，读屏播报）；去掉 emoji，避免 site-icons.js 把带图标的胜利提示换成页内 alertdialog。
+    setGomokuInfo(turn == 1 ? "黑棋胜利！" : "白棋胜利！");
+    alert(turn==1 ? "黑棋胜利！" : "白棋胜利！");
 
     return;
 
@@ -865,6 +1059,8 @@ function update(){
 
                 div.className = "piece black-piece";
 
+                div.setAttribute("aria-hidden", "true");
+
                 cell.appendChild(div);
 
             } else if(board[i][j] == 2){
@@ -872,6 +1068,8 @@ function update(){
                 let div = document.createElement("div");
 
                 div.className = "piece white-piece";
+
+                div.setAttribute("aria-hidden", "true");
 
                 cell.appendChild(div);
 
@@ -882,6 +1080,9 @@ function update(){
         }
 
     }
+
+    // 2026-12-27 无障碍修复：重绘后刷新 225 格的 aria-label（第X行第Y列 空/黑子/白子）与 roving tabindex（保留当前焦点格）。
+    updateGomokuCellA11y();
 
 }
 
@@ -989,6 +1190,9 @@ function resetGomokuBoard(){
     // setMode()/toggleAIFirst() 都经由 restart()，所以切模式/切换先手也会经过取消这一步。
     cancelAITimer();
 
+    // 2026-12-27 无障碍修复：先记录“重开前焦点是否在棋盘内”（createBoard 重建格子时旧格子会失焦），重开后再恢复到当前 roving 格。
+    let wasInBoard = gomokuFocusInBoard || !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#board"));
+
     turn = 1;
 
     gameEnd = false;
@@ -996,6 +1200,14 @@ function resetGomokuBoard(){
     createBoard();
 
     update();
+
+    // 2026-12-27 无障碍修复：重开/换边后棋盘重建（createBoard 清空 #board 并重建 225 格），
+    // 若重开前焦点在棋盘内则把焦点恢复到当前 roving 格（gomokuFocus 保持有效），保证键盘可继续落子。
+    if (wasInBoard) {
+        let box = document.getElementById("board");
+        let t = box ? box.querySelectorAll(".cell")[gomokuFocus.x * 15 + gomokuFocus.y] : null;
+        if (t) { try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); } }
+    }
 
     updateStatsDisplay();
 
@@ -1792,6 +2004,28 @@ function countLine(x,y,dx,dy,p){
 // ===== 启动游戏 =====
 
 // 页面加载完成后的初始化顺序：建棋盘 → 按空棋盘重绘 → 刷新模式统计 → 设初始提示。
+// 2026-12-27 无障碍修复：给 #board 注册一次委托监听：keydown 处理方向键移动与 Enter/空格落子；
+// focusin 同步 roving 焦点为实际获得焦点的格（鼠标/触摸点击、Tab 进入棋盘），保证重绘/重开后 tabindex 位置不漂。
+(function(){
+    let box = document.getElementById("board");
+    if (!box) return;
+    box.addEventListener("keydown", gomokuKeyDown);
+    box.addEventListener("focusin", function(e){
+        let cell = e.target && e.target.closest ? e.target.closest(".cell") : null;
+        if (!cell) return;
+        let x = parseInt(cell.dataset.x, 10), y = parseInt(cell.dataset.y, 10);
+        if (isNaN(x) || isNaN(y)) return;
+        gomokuMoveFocus(x, y, false);
+        gomokuFocusInBoard = true;
+    });
+    box.addEventListener("focusout", function(e){
+        // 焦点离开棋盘（Tab 去输入框/按钮）：记录状态，重开时不强行拉回焦点。
+        setTimeout(function(){
+            let a = document.activeElement;
+            gomokuFocusInBoard = !!(a && box.contains(a));
+        }, 0);
+    });
+})();
 createBoard();
 
 update();
@@ -1803,7 +2037,7 @@ document.getElementById("info").innerHTML = "黑棋先手";
 </script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 提供全站通用外壳行为；defer 表示解析完 HTML 后再执行、不阻塞前面的内容渲染。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

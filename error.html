@@ -5,7 +5,7 @@
   文件：error.html —— 黑底红字「报错现场」特效页（原生 · 单文件）
   用途：照《黑客帝国》字符流雨的做法做红色斜向报错特效：整片雨从右上向左下走，中央红色大字常亮不闪，
         闪的是飘动的雨；与 404.html（与主站风格一致的中文兜底页）刻意分开，本页不加载 style.css / bg.css。
-  加载：/site-config.js?v=8（同步，主题/运行模式），/site-system.css?v=26（本页 <style> 之后）、
+  加载：/site-config.js?v=8（同步，主题/运行模式），/site-system.css?v=27（本页 <style> 之后）、
         /site-icons.css?v=1 与 /site-icons.js?v=1（本地原创图标层），body 开头 data-mm-theme-sync 主题首帧同步脚本；
         不加载 site-pages.css、gate.js、main.js、site-shell.js、第三方库、字体或图片，页面效果全部由内联 CSS 和末尾内联脚本完成。
   页面层级：canvas#rain（z-index:1，JS 逐帧绘制的红色字符雨）→ .stage 大字（z2，常亮，pointer-events:none）→
@@ -17,8 +17,12 @@
         线性淡出，≤0.07 的尾字直接跳过；头部比身体更亮，整体为纯红系；每帧清屏重绘，不靠残影；
         列数上限按视口宽度分档 90（<520 CSS px）/ 150，帧率持续偏低时自动减少 1/8 列；方向由 makeCol 的 slope 计算。
   数据来源：字符从脚本内 CHARS 字符池随机抽取，大小与颜色由 CSS/Canvas 现场计算，不读接口、不写存储。
-  阅读提醒：本页没有 prefers-reduced-motion 分支，样式和 requestAnimationFrame 动画会持续运行；
-        只补注释时不要改行为、数字、文案或结构，注释内不写 script 结束标签字面量。
+  无障碍结构（2026-12-27）：补了 header（含 h1「这里不是首页哟」）、main#main（说明与出口链接）、footer 与
+        「跳到正文」链接（本页不加载 site-shell.js，自备）；纯装饰的英文 HUD、中央大字、canvas 与红闪层都标 aria-hidden，
+        读屏不会重复念装饰英文；语义 h1 视觉隐藏但与可见大字同一句，链接仍是可见的「我的 GitHub ↗」。
+  减弱动效：prefers-reduced-motion: reduce 时字符雨只在一次性绘制静态首帧后停住（不启动 requestAnimationFrame 循环），
+        红闪/HUD 闪烁动画也关闭；用 matchMedia 监听设置变化，切换后自动停/启动画。点击爆点在 reduce 下也不绘制。
+  修改注意：只补注释时不要改行为、数字、文案或结构，注释内不写 script 结束标签字面量。
   ════════════════════════════════════════════════════════════════════ -->
 
 
@@ -72,6 +76,10 @@ body {
 /* #rain 固定铺满视口的 Canvas（画布），是脚本 getElementById("rain") 的挂载点；默认 pointer-events 保持 auto，
    让点击能命中它并向 window 冒泡触发爆点；遮罩层 .stage 与 .flash 专门设为 none 以便事件穿透到画布/窗口。 */
 #rain { position: fixed; inset: 0; display: block; z-index: 1; }
+/* 语义标题/说明（视觉隐藏，只给读屏用）：与可见大字同一句，位置在文档流里，不影响固定层。 */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(1px, 1px, 1px, 1px); clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* main 默认块级，无固定定位，不改变层级（真正视觉在 .stage / .exit）。 */
+main { position: static; }
 
 /* ② 中央文字层 —— pointer-events:none 让点击穿透到画布（点哪炸哪） */
 /* .stage 是全屏 flex 容器：用 align-items/justify-content 把内部大字居中，padding 给窄屏留边距；层级 z2 位于画布之上、
@@ -117,7 +125,8 @@ body {
     color: #FFF1F4;
     opacity: .8;
 }
-.hud.top { top: 16px;  animation: blink 2.1s infinite; }
+.hud.top { top: 16px; }
+@media (prefers-reduced-motion: no-preference) { .hud.top { animation: blink 2.1s infinite; } }
 .hud.bot { bottom: 16px; opacity: .5; }
 @keyframes blink { 50% { opacity: .2; } }
 
@@ -129,7 +138,11 @@ body {
     position: fixed; inset: 0; z-index: 3;
     background: #ff0000; opacity: 0;
     pointer-events: none; mix-blend-mode: screen;
-    animation: screenflash 6.5s infinite;
+}
+@media (prefers-reduced-motion: no-preference) { .flash { animation: screenflash 6.5s infinite; } }
+/* 减弱动效：红闪与 HUD 闪烁动画直接不生效；用 !important 压过 site-system.css 的全局 .001ms 兜底（避免变成高频闪烁）。 */
+@media (prefers-reduced-motion: reduce) {
+    .flash, .hud.top { animation: none !important; }
 }
 @keyframes screenflash {
     0%, 91%, 100% { opacity: 0; }
@@ -166,34 +179,54 @@ body {
     box-shadow: 0 0 20px #ff000055;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1"></script>
+<!-- 区块：无障碍小补丁（2026-12-27，仅本页）—— 「跳到正文」链接平时视觉隐藏、键盘聚焦时显示；不使用 site-shell，本页自备。视觉隐藏的语义标题/辅助文字也用它。 -->
+<style>.skip-link{position:fixed;left:12px;top:10px;z-index:1300;padding:10px 14px;border-radius:8px;background:var(--mm-ink,#F3EEFF);color:#15121C;font-size:14px;font-weight:700;text-decoration:underline;transform:translateY(-500%)}.skip-link:focus{transform:none}.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(1px,1px,1px,1px);clip-path:inset(50%);white-space:nowrap;border:0}</style>
 </head>
 
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；本页未加载 site-shell.js，不参与外壳搬家，只靠 site-system.css 的共享定位样式悬浮。 -->
+<!-- 区块：「跳到正文」无障碍链接（2026-12-27 补；本页无 site-shell 注入，自备）—— 指向 main#main。 -->
+<a class="skip-link" href="#main">跳到正文</a>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 区块：语义结构（2026-12-27 补）—— header 里是唯一 h1「这里不是首页哟」（视觉隐藏，与下方装饰大字同一句）；
+     main#main 里是说明与「回主站首页」链接（视觉仍是底部 .exit 的 GitHub 链接）；footer 里是背景装饰的文字说明。
+     所有固定层（画布/大字/红闪/HUD/出口）在视觉上叠在页面上，但读屏按这个文档顺序读。 -->
+<header>
+    <div class="sr-only"><h1>这里不是首页哟</h1></div>
+</header>
+<main id="main">
+    <div class="sr-only">
+        <p>这里是报错现场：你打开的地址出了点问题或页面搬走了。可以返回主站，或到我的 GitHub 主页看看。</p>
+        <p><a href="/">回主站首页</a></p>
+    </div>
+</main>
+<footer>
+    <div class="sr-only"><p>页面背景是红色字符雨特效；底下的链接「我的 GitHub ↗」可打开毛毛的 GitHub 主页。</p></div>
+</footer>
+
 <!-- 字符流雨（JS 画） -->
-<!-- 区块：红色字符雨画布（canvas#rain）—— 由下方内联脚本用 getElementById("rain") 取得 2D 上下文逐帧绘制，不是图片或视频；固定铺满视口并处于 z-index:1 的底层。 -->
-<canvas id="rain"></canvas>
+<!-- 区块：红色字符雨画布（canvas#rain）—— 由下方内联脚本用 getElementById("rain") 取得 2D 上下文逐帧绘制，不是图片或视频；固定铺满视口并处于 z-index:1 的底层。纯装饰，aria-hidden。 -->
+<canvas id="rain" aria-hidden="true"></canvas>
 
 <!-- 偶尔的全屏红闪 -->
 <!-- 区块：红闪装饰层（.flash）—— 纯 CSS opacity 动画，pointer-events:none 不接点击；z-index:3 压在大字上、HUD 下。 -->
-<div class="flash"></div>
+<div class="flash" aria-hidden="true"></div>
 
 <!-- 上下 HUD -->
 <!-- 区块：顶部 HUD 小字（.hud.top，z-index:4）—— 静态的终端式报错标语，使用 &nbsp; 固定间隔；只作氛围文字，不绑定 JS。 -->
-<div class="hud top">ERROR&nbsp;404&nbsp;·&nbsp;PAGE_NOT_FOUND</div>
+<div class="hud top" aria-hidden="true">ERROR&nbsp;404&nbsp;·&nbsp;PAGE_NOT_FOUND</div>
 
 <!-- 中央大字：常亮，不闪 -->
 <!-- 区块：中央报错大字（.stage > .big）—— 常亮的两行静态文字（「这里不是首页哟」/「这里是报错」）；.stage 不接鼠标事件，所以点击会穿透到 window 触发爆点。 -->
-<div class="stage">
+<div class="stage" aria-hidden="true">
     <div class="big">
         这里不是首页哟
         <span class="line2">这里是报错</span>
@@ -201,12 +234,12 @@ body {
 </div>
 
 <!-- 区块：底部 HUD 小字（.hud.bot，z-index:4，opacity:.5）—— 静态 SYSTEM ALERT 氛围标语，不闪烁、不参与脚本；位于出口链接上方。 -->
-<div class="hud bot">SYSTEM&nbsp;ALERT&nbsp;·&nbsp;RED&nbsp;ALERT&nbsp;·&nbsp;SYSTEM&nbsp;ALERT</div>
+<div class="hud bot" aria-hidden="true">SYSTEM&nbsp;ALERT&nbsp;·&nbsp;RED&nbsp;ALERT&nbsp;·&nbsp;SYSTEM&nbsp;ALERT</div>
 
 <!-- 出口：只回毛毛的 GitHub 主页 -->
 <!-- 区块：唯一外链出口（.exit a）—— target="_blank" 在新标签打开 GitHub 主页（带 rel="noopener"），位于最高 z-index:5；普通 a 元素导航，不调用自写脚本。 -->
 <div class="exit">
-    <a href="https://github.com/maomao1OvO1" target="_blank" rel="noopener">我的 GitHub ↗</a>
+    <a href="https://github.com/maomao1OvO1" target="_blank" rel="noopener">我的 GitHub ↗<span class="sr-only">（在新标签页打开）</span></a>
 </div>
 
 <script>
@@ -364,6 +397,8 @@ body {
         // 重建后先用与背景/HTML 相同的深紫黑清底，消除 resize 前留在缓冲区里的旧帧；tick 每帧也会再清一次。
         ctx.fillStyle = '#1E1929';
         ctx.fillRect(0, 0, W, H);   // 清一次底
+        // 2026-12-27：减弱动效下（循环没在跑）resize 后要重画一帧静态首帧，否则会只剩空底色。
+        if (!running && mq && mq.matches && typeof drawOnce === 'function') drawOnce();
     }
 
     /**
@@ -378,7 +413,7 @@ body {
     function tick(now) {
         // 帧率自适应：单帧超过 ~38ms（低于 26fps）且连续偏慢 ⇒ 自动砍掉约 1/8 的列
         // （只减不增，避免忽密忽疏；这样「满屏」和「不卡」能同时保住）
-        // now 为假值（如 0）时跳过本段；lastT 初始为 0，代表首帧尚未有上一帧可比较，不会把首帧算作慢帧；lastT 只用来测帧间隔，不是显示用的墙上时钟。
+        // now 为假值（首次同步调用）时跳过本段；lastT 初始为 0，代表首帧尚未有上一帧可比较，不会把首帧算作慢帧；lastT 只用来测帧间隔，不是显示用的墙上时钟。
         if (now) {
             if (lastT && now - lastT > 38) {
                 if (++slowN > 36 && cols.length > 20) {
@@ -451,7 +486,8 @@ body {
             if (c.hy - c.len * FS * c.sy > H || c.hx + c.len * FS * c.sx < -FS) recycle(c);
         }
         // 本帧结束再预约下一帧：浏览器在下次重绘前用新的时间戳调用 tick，形成由刷新率驱动的循环，而不是固定 setInterval。
-        requestAnimationFrame(tick);
+        // 2026-12-27：减弱动效停掉循环后（running=false）不再续帧。
+        if (running) rafId = requestAnimationFrame(tick);
     }
 
     // ── 点哪儿炸哪儿：在手指位置炸开一小圈红字（轻量互动） ──────────
@@ -475,14 +511,52 @@ body {
     }
     // 注册全局 pointerdown 的匿名回调：目标在 window 上，所以画布、透明层或空白处的按下最后都会冒泡到这里；传入的 ev.clientX/Y 是相对视口的 CSS 像素，乘 dpr 才能与 #rain 后备缓冲区的物理像素对齐。{ passive: true } 承诺不调用 preventDefault，不阻塞页面默认手势；pointerdown 涵盖鼠标左键、触摸和触控笔。回调只调用 burst，没有返回值。
     window.addEventListener('pointerdown', function (ev) {
+        // 2026-12-27：减弱动效下不绘制点击爆点（静态首帧保持不变）。
+        if (mq && mq.matches) return;
         burst(ev.clientX * dpr, ev.clientY * dpr);
     }, { passive: true });
 
     // 把已定义的 resize 函数本身注册为窗口 resize 回调（不是重新调用一次）：改变窗口大小、缩放或转屏时重建画布、字体和 cols；passive:true 表示此监听器不调用 preventDefault，只做尺寸适配。
     window.addEventListener('resize', resize, { passive: true });
-    // 启动：先同步 resize() 建好物理像素画布与第一屏字符流，再用 requestAnimationFrame(tick) 预约首帧；之后每一帧都在 tick 末尾自续下一帧，无需保存定时器句柄，关闭页面时由浏览器清理。
+
+    // ── 减弱动效（2026-12-27 补）──
+    // reduce 时只画一帧静态画面就停（不进入 requestAnimationFrame 循环）；matchMedia 的 change 监听让用户在系统里
+    // 切换「减弱动态效果」后不用刷新也会停/启。running 记录循环是否在跑，rafId 记录最近一次预约的帧号（停时取消）。
+    var mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    var running = false, rafId = 0;
+    // drawOnce：清屏并按当前 cols 画一帧（不推进、不换字、不闪烁、不预约下一帧）——静态首帧。
+    function drawOnce() {
+        ctx.fillStyle = '#1E1929';
+        ctx.fillRect(0, 0, W, H);
+        for (var i = 0; i < cols.length; i++) {
+            var c = cols[i];
+            for (var k = 0; k < c.len; k++) {
+                var tail = k / c.len;
+                var base = c.alpha * (tail < 0.85 ? 1 : (1 - (tail - 0.85) / 0.15));
+                if (base <= 0.07) break;
+                var cx = c.hx + k * FS * c.sx, cy = c.hy - k * FS * c.sy;
+                if (cy < -FS || cy > H + FS || cx < -FS || cx > W + FS) continue;
+                ctx.fillStyle = k === 0 ? 'rgba(255, 74, 74, ' + Math.min(1, base + 0.50).toFixed(3) + ')' : 'rgba(255, 24, 24, ' + base.toFixed(3) + ')';
+                ctx.fillText(c.chars[k], cx, cy);
+            }
+        }
+    }
+    // start：启动循环（先立即同步画一帧 letFrame=true 的 tick，画面马上出现；再预约下一帧）；
+    // stop：取消已预约的帧并置 running=false（画面停在当前帧）。
+    function start() { if (running) return; running = true; tick(); }
+    function stop() { running = false; if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } }
+    // applyMotion：按当前系统设置决定跑循环还是只画静态首帧。
+    function applyMotion() {
+        var reduce = !!(mq && mq.matches);
+        if (reduce) { stop(); drawOnce(); } else { start(); }
+    }
+    // 首次启动：先同步 resize() 建好物理像素画布与第一屏字符流，再按系统设置跑循环或只画静态首帧。
     resize();
-    requestAnimationFrame(tick);
+    applyMotion();
+    if (mq) {
+        var onMotion = function () { applyMotion(); };
+        if (mq.addEventListener) mq.addEventListener('change', onMotion); else if (mq.addListener) mq.addListener(onMotion);
+    }
 })();
 </script>
 

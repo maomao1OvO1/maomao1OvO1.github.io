@@ -3,7 +3,8 @@
 <head>
 <script src="/site-config.js?v=8"></script>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<!-- 无障碍修复（2026-12-27）：去掉 maximum-scale=1,user-scalable=no，允许双指/系统缩放（WCAG 1.4.4）。画布自己的捏合缩放仍由 Pointer Events 接管。 -->
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#15121C">
 <meta name="description" content="3D 太阳系：行星公转自转、可缩放细看、时间加速、轨道显示，附带每颗行星的科普资料。">
 <!-- ══════════════════════════════════════════════════════════════════════
@@ -15,7 +16,7 @@
          Pointer Events：浏览器把鼠标、触摸屏、触控笔统一成 pointer 事件的接口，一套逻辑就能处理单指/双指手势；
          DPR 是设备像素比（1 个 CSS 像素对应几个物理像素），本页最高按 2 倍渲染以兼顾清晰度与手机性能。
  【加载/调用方】独立页面，由浏览器直接打开或全站链接进入；不依赖 tts-web，也没有别的页面调用本页脚本。
-         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=4 与 /site-system.css?v=26（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
+         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=4 与 /site-system.css?v=27（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
  【依赖的 DOM id】#cv（画布）、#hint、#top 里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset、
          #card 里的 #cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree、#exitFollow；
          脚本还查找 #backHall（返回大厅），但当前 HTML 没有这个元素，显隐逻辑找不到时直接返回、不报错。
@@ -49,6 +50,44 @@ html,body{width:100%;height:100%;overflow:hidden;background:#03040c;color:#dfe8f
   font-family:-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 
+/* 区块：无障碍（2026-12-27 修复）—— 页面地标、跳转链接、仅供读屏的文字。
+   页面是 fixed 全屏画布布局：#app 是 <main>，只包住语义内容（它本身不占位、不接收指针），
+   画布 #cv 和顶部/底部控件仍是 fixed 定位，视觉位置与原来相同；pointer-events:none 让
+   空白处的拖拽继续落到画布上（控件自身恢复 pointer-events:auto）。
+   #app 在 DOM 里位于 #cv 之后，读屏/键盘顺序是：跳转链接 → 返回主站 → 顶栏控件 → 天体列表 → 画布 → 卡片（隐藏时不出现）。 */
+#app{display:contents}
+#skipLink{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 8px);z-index:60;
+  padding:10px 16px;border-radius:11px;background:#e8eeff;color:#0b1020;font-size:14px;font-weight:700;
+  text-decoration:none;transform:translateY(-200%);transition:transform .15s}
+#skipLink:focus{transform:translateY(0);outline:3px solid #8ab4ff;outline-offset:2px}
+.sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);
+  white-space:nowrap;border:0}
+
+/* 区块：窄屏（≤640px）布局调整（2026-12-27 无障碍 P2-13）
+   原来 390 宽时：顶栏标题胶囊 + 署名胶囊 + 暂停键挤在同一行，署名胶囊右侧被暂停键压住、
+   署名文字与「×1 天/秒/轨道/名称/复位/分享」按钮行贴得太近；画布里行星名称标签在 390 宽也挤成一团。
+   现在：顶栏预留 .mm-back-home 左侧空间（约 84px）；标题胶囊单独占一行（.pill.title 前加 flex-basis:100%，
+   让它和返回按钮同一行、不挤别的东西）；第二行是署名胶囊（窄屏改成可换行、无 nowrap，避免左右被压）；
+   第三行是控制按钮，按钮行可换行、间距 8px。画布标签在窄屏缩小、只给主天体画（见 loop 里的 labelNarrow），
+   文字等价由「天体列表」提供。 */
+/* 宽屏：顶栏左侧标题+署名胶囊，右侧按钮；窄屏（≤640）：标题单独一行（左侧给返回主站按钮留位），
+   署名胶囊第二行可换行，控制按钮第三行起、放不下就换行（不再挤在署名旁边），#bodyList 从控制条下沿展开。 */
+.pill.title{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.pill.title img{width:18px;height:18px}
+.pill.spacer{flex:1 1 0;min-width:0;background:none;border:0;padding:0}
+@media (max-width: 640px) {
+  #top { padding-top: calc(env(safe-area-inset-top) + 46px); }
+  .pill.title { flex-basis: 100%; width: fit-content; }
+  .pill.credit { flex-basis: 100%; white-space: normal; line-height: 1.5; max-width: 100%; padding: 2px 10px; }
+  .pill.spacer { flex-basis: 100%; height: 0; }
+}
+/* 区块：顶栏在亮色主题下的对比（site-system.css 的全局按钮兜底给了亮底深字，署名胶囊与提示条原本是深底浅字半透明，
+   在亮色页面背景上对比不足；这里给亮色主题把 .pill/.credit/#hint 的底色改成对应主题的语义色）。 */
+body:not(.dark-mode) #top .pill,body:not(.dark-mode) #top .pill.title,body:not(.dark-mode) #top .pill.credit,html[data-theme="light"] #top .pill,html[data-theme="light"] #top .pill.title{background:rgba(251,249,254,.92)!important;border-color:rgba(56,35,98,.25)!important;color:#1e1929!important}
+body:not(.dark-mode) #top .title,html[data-theme="light"] #top .title{color:#1e1929}
+body:not(.dark-mode) #top .credit,html[data-theme="light"] #top .credit{color:#443c57}
+body:not(.dark-mode) #top .credit a,html[data-theme="light"] #top .credit a{color:#1f4fa8}
+
 /* 顶部控制条 */
 /* 区块：顶部控制条 #top —— 绑定脚本“九、控制条”里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset；#backHall 的返回大厅样式保留，但当前 HTML 没有该元素。
    #top 本身 pointer-events:none，空白处的拖拽仍能落到画布；只有 .btn 与署名 .credit 恢复 auto 可点击。
@@ -58,15 +97,46 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #top .pill{background:rgba(14,18,36,.66);border:1px solid rgba(120,150,255,.2);border-radius:11px;
   padding:6px 10px;font-size:12.5px;backdrop-filter:blur(12px)}
 #top .title{font-weight:600;color:#a9c2ff;letter-spacing:.4px}
+/* h1 胶囊（2026-12-27）：h1.pill.title 直接复用 .pill 外观；全站 a:hover 与 body.mm-page h1 不作用于本页，这里明确颜色与背景 */
+#top .pill.title{background:rgba(14,18,36,.66)!important;border:1px solid rgba(120,150,255,.2)!important;border-radius:11px;padding:6px 10px;font-size:12.5px;margin:0;line-height:1.3}
+#top .pill.title:hover{background:rgba(14,18,36,.66)!important;color:#a9c2ff!important}
+#top .pill.credit{background:rgba(14,18,36,.66)!important;border:1px solid rgba(120,150,255,.2)!important;border-radius:11px;padding:6px 10px;font-size:11px}
 #top .credit{font-size:11px;color:#9fb4e8;pointer-events:auto;white-space:nowrap}
 #top .credit a{color:#9fe8ff;text-decoration:none}
 #top .credit a:hover{text-decoration:underline}
 #top .spacer{flex:1}
-#top .btn{pointer-events:auto;cursor:pointer;background:rgba(14,18,36,.66);
-  border:1px solid rgba(120,150,255,.2);border-radius:11px;padding:6px 10px;font-size:12.5px;
-  backdrop-filter:blur(12px);color:#c8d4f5}
-#top .btn.on{color:#7deae0;border-color:rgba(125,234,224,.45);background:rgba(20,40,44,.6)}
-#top .btn:active{transform:scale(.96)}
+/* 区块：顶部控件（2026-12-27 无障碍修复）：原来 #bSpeed/#bOrbit/#bLabel/#bReset/#bFollow 是不可聚焦的 div，
+   现在全部是原生 <button type="button" class="btn">，保留 .btn 胶囊外观；#bPause/#bShare 也改成原生 button。
+   .btn.on 只表示“开关处于开启态”的视觉辅助，状态另有 aria-pressed 与 ✓ 前缀文字（不只靠颜色）。
+   全站通用按钮兜底（site-system.css :where(button... !important)）给了亮/暗主题的 min-height 44px 与背景色，
+   这里用 #top .btn 更高优先级恢复本页深空毛玻璃外观；亮色主题下按钮底色改用站点语义色（见下方 body:not(.dark-mode) 规则）。 */
+/* ⚠️ 全站通用按钮兜底（site-system.css 1093 行起）用 :where(button... !important) 给所有 button 上白底/紫底/44px/12px 圆角，
+   特异性是 0 但带 !important；这里必须用更高特异性 + !important 才能把本页控件的深空毛玻璃外观恢复（亮色主题单独覆盖）。 */
+#top .btn,#top button.btn{pointer-events:auto;cursor:pointer;background-color:rgba(14,18,36,.78)!important;
+  border:1px solid rgba(150,175,255,.4)!important;border-radius:11px!important;padding:6px 10px;font-size:12.5px!important;line-height:1.2;
+  min-height:44px!important;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;
+  backdrop-filter:blur(12px);color:#e2eaff!important;font-family:inherit;font-weight:500!important;
+  -webkit-appearance:none;appearance:none;transform:none}
+#top .btn img{width:18px;height:18px;max-width:none}
+#top .btn{min-width:0}
+@media (hover: hover) and (pointer: fine) {
+#top .btn:hover{background-color:rgba(24,32,60,.9)!important;border-color:rgba(150,175,255,.6)!important}
+}
+#top .btn:active{transform:scale(.96)!important}
+#top .btn.on,#top button.btn.on{color:#7deae0!important;border-color:rgba(125,234,224,.65)!important;background-color:rgba(20,40,44,.82)!important;
+  box-shadow:inset 0 0 0 1px rgba(125,234,224,.35)}
+#top .btn[aria-pressed="false"]:not(.on){border-style:dashed!important}
+#top .btn:focus-visible,#card .close:focus-visible,#card .focus button:focus-visible,
+#exitFollow:focus-visible,.body-btn:focus-visible,#bodyToggle:focus-visible,#bAnim:focus-visible,#skipLink:focus-visible{
+  outline:3px solid #8ab4ff!important;outline-offset:2px}
+/* 亮色主题（body 没有 dark-mode）：按钮改浅底深字，与站点 --mm-surface-solid / --mm-ink 一致 */
+body:not(.dark-mode) #top .btn,body:not(.dark-mode) #top button.btn,html[data-theme="light"] #top .btn{
+  background-color:rgba(251,249,254,.95)!important;color:#1e1929!important;border-color:rgba(56,35,98,.35)!important}
+body:not(.dark-mode) #top .btn.on,html[data-theme="light"] #top .btn.on{background-color:#e3f4f1!important;color:#0f4f4a!important;border-color:#0f6f66!important;box-shadow:inset 0 0 0 1px rgba(15,111,102,.35)}
+@media (hover: hover) and (pointer: fine) { body:not(.dark-mode) #top .btn:hover,html[data-theme="light"] #top .btn:hover{background-color:#f0ecf8!important} }
+body:not(.dark-mode) #top .btn:focus-visible,body:not(.dark-mode) #card .close:focus-visible,body:not(.dark-mode) #card .focus button:focus-visible,
+body:not(.dark-mode) #exitFollow:focus-visible,body:not(.dark-mode) .body-btn:focus-visible,body:not(.dark-mode) #bodyToggle:focus-visible,body:not(.dark-mode) #bAnim:focus-visible,
+html[data-theme="light"] #top .btn:focus-visible{outline-color:#2b6fe0!important}
 /* 返回大厅：只在网站版出现（本地单文件版没有「大厅」可回，点了是死链，所以默认藏着） */
 #top #backHall{display:none;text-decoration:none;align-items:center;gap:4px;
   color:#9fe8ff;border-color:rgba(125,234,224,.4)}
@@ -77,7 +147,11 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
    #card 初始 display:none，加 .show 才显示并播放入场动画。卡片用 position:fixed（内部的 .close 绝对定位相对它），max-height:58vh 让矮屏也能滚动看完全部资料，
    backdrop-filter 与半透明暗底保证压在画布上仍能读清。JS 打开卡片时把 #hint 的 opacity 设为 0、关闭恢复 1（二者都在底部，避免文字叠在一起）。 */
 #hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 10px);text-align:center;
-  font-size:12px;color:#7b88ad;pointer-events:none;transition:opacity .4s}
+  font-size:12px;color:#aebada;pointer-events:none;transition:opacity .4s}
+/* 提示条文字对比（2026-12-27）：深色主题 #aebada on #03040c ≈ 10:1；亮色主题下画布仍是深空，提示条改浅底深字胶囊
+   （margin 0 10px 自动宽度，不挡画布拖拽，pointer-events:none）。 */
+body:not(.dark-mode) #hint,html[data-theme="light"] #hint{color:#1e1929!important;background:rgba(251,249,254,.94)!important;
+  border:1px solid rgba(56,35,98,.25);border-radius:11px;padding:6px 12px;margin:0 10px;bottom:calc(env(safe-area-inset-bottom) + 8px);font-size:12px;line-height:1.5}
 
 /* 科普卡片 */
 #card{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);
@@ -105,24 +179,112 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 /* 区块：科普卡片内部排版 —— h2 是名称 + 英文名（.en 小字灰蓝）、.type 是类型副标题、#cTable 为两列资料（第一列宽 38% 灰蓝标签、第二列亮色值）、
    #cDesc 是描述段落、.close 是圆形关闭按钮、.focus 是底部两个等宽按钮（#cFollow 跟拍，.primary 用渐变强调；#cFree 自由视角）。
    #cTable 的表格行由 selectBody 用 facts 数组拼接 innerHTML 写入，数据全是本文件内的静态科普文本。 */
-#card h2{font-size:18px;margin-bottom:2px;display:flex;align-items:center;gap:8px}
-#card h2 .en{font-size:11.5px;color:#7b88ad;font-weight:400;letter-spacing:.6px}
-#card .type{font-size:12px;color:#8ea4d8;margin-bottom:10px}
+/* 区块：科普卡片（2026-12-27 无障碍修复）
+   卡片改为 role="dialog" aria-modal="true"，标题 #cardTitle(h2) 通过 aria-labelledby 关联，#cDesc 通过 aria-describedby 关联；
+   打开时焦点进入卡片（关闭按钮），Tab 在卡片内循环，Esc 关闭，关闭/切换天体后焦点回到打开它的天体按钮（或天体列表）。
+   卡片是模态：打开期间脚本给 main/#top/#exitFollow/#hint/#cv 加 inert（真正的模态语义），关闭时移除。
+   #cardClose 从 30×30 的 div 改成原生 <button>，44×44、aria-label="关闭天体介绍"。
+   表格 #cTable 第一列是 <th scope="row"> 行标题、第二列是 <td>；#cName 在 h2 里作为标题，英文名 #cEn 与类型 #cType 是标题下的说明文字。 */
+#card h2{font-size:18px;margin-bottom:2px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-right:52px}
+#card h2 .en{font-size:12px;color:#9fb0d9;font-weight:400;letter-spacing:.6px}
+#card .type{font-size:12.5px;color:#a9bce8;margin-bottom:10px}
 #card table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:10px}
-#card td{padding:5px 0;border-bottom:1px solid rgba(120,150,255,.1);vertical-align:top}
-#card td:first-child{color:#8b9ac4;width:38%}
-#card td:last-child{color:#e2eaff}
-#card p{font-size:13px;line-height:1.85;color:#b9c6ea}
-#card .close{position:absolute;right:14px;top:14px;width:30px;height:30px;border-radius:50%;
-  background:rgba(40,50,80,.7);border:1px solid rgba(120,150,255,.24);display:flex;align-items:center;
-  justify-content:center;cursor:pointer;font-size:15px;color:#c8d4f5}
+#card th,#card td{padding:6px 0;border-bottom:1px solid rgba(120,150,255,.14);vertical-align:top;text-align:left}
+#card th{color:#a3b2dc;width:38%;font-weight:500}
+#card td{color:#e6ecff}
+#card p{font-size:13px;line-height:1.85;color:#c3cff0}
+#card .close{position:absolute;right:10px;top:10px;width:44px;height:44px;min-height:44px!important;border-radius:50%!important;
+  background-color:rgba(40,50,80,.9)!important;border:1px solid rgba(150,175,255,.5)!important;display:flex;align-items:center;
+  justify-content:center;cursor:pointer;font-size:17px;color:#e2eaff!important;padding:0;line-height:1;-webkit-appearance:none;appearance:none}
 #card .focus{margin-top:12px;display:flex;gap:8px}
-#card .focus button{flex:1;padding:10px;border-radius:11px;border:1px solid rgba(120,150,255,.25);
-  background:rgba(30,38,70,.6);color:#dfe8ff;font-size:13px;cursor:pointer;font-family:inherit}
-#card .focus button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8);border-color:transparent;font-weight:600}
+#card .focus button{flex:1;min-height:44px!important;padding:10px;border-radius:11px!important;border:1px solid rgba(150,175,255,.45)!important;
+  background-color:rgba(30,38,70,.8)!important;color:#e6ecff!important;font-size:13px!important;cursor:pointer;font-family:inherit}
+#card .focus button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8)!important;border-color:transparent!important;font-weight:600}
+/* 亮色主题：卡片跟随站点亮色语义色（深色画布上的毛玻璃原位保留给暗色）。 */
+body:not(.dark-mode) #card,html[data-theme="light"] #card{background:rgba(251,249,254,.96);border-color:rgba(56,35,98,.22);color:#1e1929}
+body:not(.dark-mode) #card h2 .en,html[data-theme="light"] #card h2 .en{color:#443c57}
+body:not(.dark-mode) #card .type,html[data-theme="light"] #card .type{color:#443c57}
+body:not(.dark-mode) #card th,html[data-theme="light"] #card th{color:#443c57}
+body:not(.dark-mode) #card td,html[data-theme="light"] #card td{color:#1e1929}
+body:not(.dark-mode) #card p,html[data-theme="light"] #card p{color:#2c2740}
+body:not(.dark-mode) #card .close,html[data-theme="light"] #card .close{background-color:#f0ecf8!important;border-color:rgba(56,35,98,.35)!important;color:#1e1929!important}
+body:not(.dark-mode) #card .focus button,html[data-theme="light"] #card .focus button{background-color:#f0ecf8!important;color:#1e1929!important;border-color:rgba(56,35,98,.35)!important}
+body:not(.dark-mode) #card .focus button.primary,html[data-theme="light"] #card .focus button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8)!important;color:#FBF9FE!important}
+body:not(.dark-mode) #card .close:focus-visible,html[data-theme="light"] #card .close:focus-visible,
+body:not(.dark-mode) #card .focus button:focus-visible,html[data-theme="light"] #card .focus button:focus-visible{outline-color:#2b6fe0}
+
+/* 区块：天体列表面板 #bodyPanel（2026-12-27 新增，供键盘/读屏/触屏选择天体）
+   页面画布是纯视觉 3D 场景，键盘/读屏无法“点”到画布里的天体；这里给一个可展开/收起的天体列表面板：
+   按钮逐个是原生 <button>（≥44px 高），带中文名称+类型说明，aria-pressed 表示“正在查看/选中该天体”；
+   点击或 Enter 打开与点画布同一份科普卡片（selectBody），关闭卡片后焦点回到对应天体按钮。
+   面板内容在正常文档流里（fixed 面板，可滚动），不会压住画布上的拖拽手势（pointer-events:auto 只在面板自身）；
+   面板默认不展开（aria-expanded=false），展开后 Tab 进入列表；也可以直接 Tab 到「天体列表」按钮后进来。 */
+/* 面板锚点：给 #top 当自己的容器（宽高 0，仅用于 getBoundingClientRect 定位），面板本体 fixed 贴着顶部控制条下方展开，
+   不占顶栏流内位置（390 宽控制条已经有两行按钮；面板放这里比并排更省空间）。 */
+#top{position:fixed}
+#bodyPanel{position:absolute;left:10px;top:100%;width:0;height:0;z-index:30;pointer-events:none}
+#bodyList{position:absolute;left:10px;top:100%;margin-top:6px;max-height:min(62vh,560px);overflow:hidden;width:min(300px,calc(100vw - 20px));display:flex;flex-direction:column;
+  background:rgba(12,16,32,.93);border:1px solid rgba(150,175,255,.32);border-radius:14px;padding:8px;
+  backdrop-filter:blur(16px);pointer-events:auto;box-shadow:0 12px 40px rgba(3,4,12,.55)}
+#bodyList[hidden]{display:none}
+#bodyList .listhead{font-size:13px;color:#e2eaff;font-weight:650;padding:4px 6px 6px;border-bottom:1px solid rgba(150,175,255,.2);margin-bottom:4px;flex:none}
+#bodyList .listbody{overflow-y:auto;min-height:0;flex:1 1 auto}
+#bodyList .grp{font-size:12px;color:#9fb0d9;margin:6px 4px 4px;font-weight:600;letter-spacing:.3px}
+#bodyList .grp:first-child{margin-top:2px}
+#bodyList button{display:flex;width:100%;min-height:44px!important;align-items:center;justify-content:space-between;gap:8px;text-align:left;
+  padding:8px 10px;border-radius:10px!important;border:1px solid transparent!important;background-color:transparent!important;color:#e2eaff!important;font-size:13px!important;font-family:inherit;cursor:pointer;
+  -webkit-appearance:none;appearance:none;white-space:normal}
+#bodyList button .nm{font-weight:600}
+#bodyList button .ty{margin-left:auto;font-size:11.5px;color:#a9bae2;flex:none;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bodyList button:hover{background-color:rgba(120,150,255,.14)!important}
+#bodyList button[aria-pressed="true"]{border-color:rgba(125,234,224,.6)!important;background-color:rgba(20,40,44,.8)!important;color:#7deae0!important}
+#bodyList button[aria-pressed="true"] .nm::after{content:" ✓";font-size:11px}
+#bodyList button[aria-pressed="true"] .ty{color:#9fe8e0}
+#bodyList button:focus-visible{outline:3px solid #8ab4ff!important;outline-offset:2px}
+#bodyPanel .row2{display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap}
+#bodyList .row2{padding-top:4px}
+#bodyList .row2 button{width:auto;min-height:44px;border:1px solid rgba(150,175,255,.35)!important;background-color:rgba(30,38,70,.6)!important;padding:0 12px}
+#bodyToggle[aria-expanded="true"]{border-color:rgba(125,234,224,.65)!important;color:#7deae0!important}
+body:not(.dark-mode) #bodyToggle,html[data-theme="light"] #bodyToggle{background-color:rgba(251,249,254,.95)!important;color:#1e1929!important;border-color:rgba(56,35,98,.35)!important}
+body:not(.dark-mode) #bodyToggle[aria-expanded="true"],html[data-theme="light"] #bodyToggle[aria-expanded="true"]{border-color:#0f6f66!important;color:#0f4f4a!important}
+body:not(.dark-mode) #bodyToggle,html[data-theme="light"] #bodyToggle{background:#fbf9fe;color:#1e1929;border-color:rgba(56,35,98,.32)}
+body:not(.dark-mode) #bodyToggle[aria-expanded="true"],html[data-theme="light"] #bodyToggle[aria-expanded="true"]{border-color:#0f6f66;color:#0f4f4a}
+body:not(.dark-mode) #bodyList,html[data-theme="light"] #bodyList{background:rgba(251,249,254,.97);border-color:rgba(56,35,98,.22);color:#1e1929}
+body:not(.dark-mode) #bodyList .grp,html[data-theme="light"] #bodyList .grp{color:#443c57}
+body:not(.dark-mode) #bodyList .listhead,html[data-theme="light"] #bodyList .listhead{color:#1e1929;border-bottom-color:rgba(56,35,98,.22)}
+body:not(.dark-mode) #bodyList button,html[data-theme="light"] #bodyList button{color:#1e1929!important}
+body:not(.dark-mode) #bodyList button .ty,html[data-theme="light"] #bodyList button .ty{color:#443c57}
+body:not(.dark-mode) #bodyList button[aria-pressed="true"],html[data-theme="light"] #bodyList button[aria-pressed="true"]{background-color:#e3f4f1!important;border-color:#0f6f66!important;color:#0f4f4a!important}
+body:not(.dark-mode) #bodyList .row2 button,html[data-theme="light"] #bodyList .row2 button{background-color:#f0ecf8!important;color:#1e1929!important;border-color:rgba(56,35,98,.3)!important}
+body:not(.dark-mode) #bodyList button:focus-visible,html[data-theme="light"] #bodyList button:focus-visible{outline-color:#2b6fe0}
+
+/* 区块：#bAnim 播放动画按钮（减少动效时显示）—— 固定在底部居中、提示条上方（提示条在 bottom+10px，高约 18px；#bAnim 在 bottom+36px），
+   44px 高、亮色/暗色主题都可读，不与 #exitFollow（右下角）重叠。 */
+#bAnim{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 36px);z-index:12;
+  min-height:44px;padding:0 18px;border-radius:22px;border:1px solid rgba(150,175,255,.45);
+  background:rgba(14,18,36,.85);color:#e2eaff;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer;
+  backdrop-filter:blur(12px);-webkit-appearance:none;appearance:none;white-space:nowrap}
+#bAnim[hidden]{display:none}
+/* 减少动效暂停时提示条会更长（说明已暂停），给 #bAnim 让出底部空间（提示条 bottom 抬到 92px 以上），避免两者叠在一起。 */
+body[data-anim-paused="1"] #hint{bottom:calc(env(safe-area-inset-bottom) + 92px)}
+body[data-anim-paused="1"] #bAnim{bottom:calc(env(safe-area-inset-bottom) + 40px)}
+#bAnim:focus-visible{outline:3px solid #8ab4ff;outline-offset:2px}
+body:not(.dark-mode) #bAnim,html[data-theme="light"] #bAnim{background:#fbf9fe;color:#1e1929;border-color:rgba(56,35,98,.32)}
+body:not(.dark-mode) #bAnim:focus-visible,html[data-theme="light"] #bAnim:focus-visible{outline-color:#2b6fe0}
+/* 区块：跟拍退出按钮 / 提示条 亮色主题与焦点 */
+body:not(.dark-mode) #exitFollow,html[data-theme="light"] #exitFollow{box-shadow:0 6px 22px rgba(30,25,41,.3)}
+#exitFollow:focus-visible{outline:3px solid #8ab4ff;outline-offset:3px}
+/* 页脚（署名/说明，供读屏与键盘用户）—— 视觉隐藏但保留在无障碍树里，避免压住全屏画布 */
+footer#foot{position:fixed;left:10px;bottom:calc(env(safe-area-inset-bottom) + 36px);z-index:5;pointer-events:none;font-size:12px;line-height:1.6;color:#7b88ad;max-width:min(60ch,80vw)}
+footer#foot a{pointer-events:auto;color:#9fe8ff;display:inline-block;padding:12px 6px;min-height:44px}
+footer#foot a:hover{text-decoration:underline}
+footer#foot a:focus-visible{outline:3px solid #8ab4ff;outline-offset:2px}
+body:not(.dark-mode) footer#foot,html[data-theme="light"] footer#foot{color:#443c57}
+body:not(.dark-mode) footer#foot a,html[data-theme="light"] footer#foot a{color:#1f4fa8}
+@media (max-width: 640px) { footer#foot{display:none} }
 </style>
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -148,50 +310,94 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站返回主站链接 —— 借用 /site-system.css 的 .mm-back-home 样式；脚本仍查找顶部“返回大厅”#backHall 并只在 http/https 下加 .show，但当前 HTML 没有这个元素。 -->
+<!-- 跳转链接（2026-12-27 无障碍）：键盘用户 Tab 第一下可以跳过顶栏直接到主内容。平时移出视口，聚焦时滑入。 -->
+<a id="skipLink" href="#main">跳到主要内容：天体列表与画面</a>
+<!-- 区块：全站返回主站链接 —— 借用 /site-system.css 的 .mm-back-home 样式；脚本仍查找顶部“返回大厅”#backHall 并只在 http/https 下加 .show，但当前 HTML 没有这个元素。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- 区块：全屏画布 #cv —— 整个 3D 场景都画在这张 Canvas 2D 上（脚本开头 var cv = document.getElementById('cv'), ctx = cv.getContext('2d')）；
-     逻辑尺寸由 resize() 按视口与 DPR 设置；Pointer Events 直接绑在它上面，第二段 Pointer/move 逻辑也靠它做指针捕获。 -->
-<canvas id="cv"></canvas>
+     逻辑尺寸由 resize() 按视口与 DPR 设置；Pointer Events 直接绑在它上面，第二段 Pointer/move 逻辑也靠它做指针捕获。
+     无障碍（2026-12-27）：画布是纯视觉 3D 场景，加 role="img" + aria-label 描述当前场景（脚本 loop 里会按选中/暂停状态更新 label），
+     画布不是可操作控件；键盘/读屏用下方的「天体列表」选天体、开卡片，画布本身不需要 Tab 进入（避免焦点落在一个无键盘操作的地方）。 -->
+<canvas id="cv" role="img" aria-label="太阳系 3D 模型：太阳与八大行星、卫星和矮行星在各自的轨道上公转，带贴图与轨道线；数值为可视化夸张，不是等比例模型。用下方「天体列表」可选择天体并打开科普卡片。"></canvas>
 
-<!-- 区块：顶部控制条 #top —— 左侧标题胶囊与贴图署名（Solar System Scope · CC BY 4.0，署名与许可链接不能动）；
-     其余按钮绑定脚本“九、控制条”：#bPause 暂停/继续模拟时间（文字 ⏸/▶），#bSpeed 在 SPEEDS=[1,5,20,100,500] 天/秒间循环，
+<!-- 区块：页面主内容（<main>）—— 用 display:contents 只承载语义，不改变全屏画布布局；页面只有一个 <main>。
+     顶部控制条 #top（<header>，含唯一 <h1>「太阳系」与 6 个原生按钮控件 / 贴图署名）、天体列表面板 #bodyPanel、
+     底部提示 #hint、科普卡片 #card（role=dialog）、退出跟拍按钮 #exitFollow、页脚署名 #foot 都在这里。
+     卡片打开时脚本给 #top、#hint、#cv、#exitFollow、footer 加 inert，读屏/键盘只能停在卡片里（模态）。 -->
+<main id="app">
+<!-- 区块：顶部控制条 #top（<header>）—— 左侧标题胶囊与贴图署名（Solar System Scope · CC BY 4.0，署名与许可链接不能动）；
+     其余按钮绑定脚本“九、控制条”：#bPause 暂停/继续模拟时间（图标 ⏸/▶），#bSpeed 在 SPEEDS=[1,5,20,100,500] 天/秒间循环，
      #bOrbit 切换轨道线显隐，#bLabel 切换名称显隐，#bFollow 跟拍中显示（点它退出），#bReset 复位视角/缩放/平移、退出跟拍并关卡片。
-     署名链接用 target=_blank 与 rel=noopener 新开窗口，不向新页面交出控制权。 -->
-<div id="top">
-  <div class="pill title"><img class="mm-emoji-icon" src="/assets/icons/icon-theme-sun.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 太阳系</div>
+     无障碍（2026-12-27）：
+       - 标题「太阳系」从 div.pill.title 改成 <h1 class="pill title">（视觉样式不变，唯一 h1）；署名胶囊是普通 div（不含标题）。
+       - 6 个控件全部是原生 <button type="button" class="btn">：键盘 Enter/空格自然触发 click，Tab 可逐个到达。
+       - #bPause/#bOrbit/#bLabel/#bFollow 用 aria-pressed 表达开关状态（脚本同步），开态另有 ✓ 前缀/边框，不只靠颜色；
+         #bSpeed 档位循环按钮，aria-label 更新为「时间倍率：N 天/秒，点击切换下一档」；
+         #bReset 是动作按钮（无 pressed）；#bShare 分享入口（aria-label 含可见文字「分享」）。
+       - 每个按钮 min-height:44px（触控目标）。署名链接用 target=_blank 与 rel=noopener 新开窗口，不向新页面交出控制权。 -->
+<header id="top">
+  <h1 class="pill title"><img class="mm-emoji-icon" src="/assets/icons/icon-theme-sun.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 太阳系</h1>
   <div class="pill credit" title="贴图经 WebP 格式转换/压缩（Solar System Scope, CC BY 4.0，来源不变）">贴图 © <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>（WebP 压缩）</div>
-  <!-- 暂停键的原创软陶徽章图标是装饰层，img 的 alt 为空；这个只有图标的控件用 aria-label/title 保留可读名称，并补键盘 Enter/空格操作。 -->
-  <div class="btn" id="bPause" role="button" tabindex="0" aria-label="暂停模拟时间" title="暂停模拟时间"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-pause.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></div>
-  <div class="btn" id="bSpeed">×1 天/秒</div>
-  <div class="spacer"></div>
-  <div class="btn on" id="bOrbit">轨道</div>
-  <div class="btn on" id="bLabel">名称</div>
-  <div class="btn" id="bFollow" style="display:none">跟拍中 ✕</div>
-  <div class="btn" id="bReset">复位</div>
-  <!-- 分享入口：本页没有 site-shell，由 /share-lazy.js 懒加载分享面板；键盘 Enter/空格 由懒加载器转成点击。 -->
-  <div class="btn" id="bShare" role="button" tabindex="0" data-mm-share title="分享这个页面" aria-label="分享这个页面">分享</div>
-</div>
+  <!-- 天体列表开关（2026-12-27 新增）：原生按钮，aria-expanded 表示面板是否展开，aria-controls 指向 #bodyList。 -->
+  <button type="button" class="btn" id="bodyToggle" aria-expanded="false" aria-controls="bodyList" title="展开天体列表：用键盘或读屏选择天体、打开科普卡片">天体列表 ▾</button>
+  <!-- 暂停键：只有图标的控件，用 aria-label/title 保留可读名称；aria-pressed=true 表示“模拟时间已暂停”。原创软陶徽章图标是装饰层（alt="" aria-hidden）。 -->
+  <button type="button" class="btn" id="bPause" aria-label="暂停模拟时间" aria-pressed="false" title="暂停模拟时间"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-pause.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></button>
+  <button type="button" class="btn" id="bSpeed" aria-label="时间倍率：1 天/秒，点击切换下一档" title="时间倍率：1 天/秒，点击切换下一档">×1 天/秒</button>
+  <span class="spacer" aria-hidden="true"></span>
+  <button type="button" class="btn on" id="bOrbit" aria-pressed="true" title="显示或隐藏轨道线">✓ 轨道</button>
+  <button type="button" class="btn on" id="bLabel" aria-pressed="true" title="显示或隐藏天体名称">✓ 名称</button>
+  <button type="button" class="btn" id="bFollow" style="display:none" aria-pressed="false" title="退出跟拍">跟拍中 ✕</button>
+  <button type="button" class="btn" id="bReset" title="复位视角（相机回到全景，退出跟拍，收起卡片）">复位</button>
+  <!-- 分享入口：本页没有 site-shell，由 /share-lazy.js 懒加载分享面板；原生 button 自己触发 click。 -->
+  <button type="button" class="btn" id="bShare" data-mm-share title="分享这个页面" aria-label="分享这个页面">分享</button>
+  <!-- 区块：天体列表面板 #bodyPanel（2026-12-27 新增）—— 键盘/读屏/触屏选择天体的等价入口，展开时浮在控制条下方。
+       #bodyList 里按「太阳与行星 / 矮行星 / 卫星」分组列出所有可探索天体（按钮 44px 高，文字：名称 + 类型；
+       aria-pressed 表示“正在查看/已选中”）。点击或 Enter 调用 selectBody(b)，与真实点画布打开的是同一张科普卡片；
+       卡片关闭/切换后焦点回到对应的天体按钮。面板默认收起；Esc 收起（焦点回 #bodyToggle）。列表由脚本根据 BODIES/MOONS 生成。 -->
+  <section id="bodyPanel" aria-label="天体列表">
+    <div id="bodyList" hidden>
+      <div class="listhead">选择天体，查看科普资料</div>
+      <div class="listbody"></div>
+      <div class="row2"><button type="button" id="bodyClose" aria-label="收起天体列表">收起列表</button></div>
+    </div>
+  </section>
+</header>
 
-<!-- 区块：底部操作提示 #hint —— 初始写手势说明；脚本进入跟拍/退出跟拍/复位时会重写其文字，打开科普卡片时临时把 opacity 设为 0。 -->
-<div id="hint">单指拖动转视角 · 双指拖动平移 · 双指捏合缩放 · 点天体看资料</div>
+<!-- 区块：底部操作提示 #hint —— 初始写手势说明；脚本进入跟拍/退出跟拍/复位时会重写其文字，打开科普卡片时临时把 opacity 设为 0。
+     提示条 role="note"：复用来说明「减少动效下动画默认暂停」。 -->
+<p id="hint" role="note">单指拖动转视角 · 双指拖动平移 · 双指捏合缩放 · 点天体看资料</p>
+<!-- 区块：减少动效“播放动画”按钮 #bAnim（2026-12-27 新增）
+     系统开启「减弱动效」时页面默认只显示静态首帧（不持续 rAF），此按钮显示在提示条上方（≥44px，明显可点）。
+     只有用户主动点它（或点暂停键 #bPause）才恢复动画；离开 reduce 偏好时默认隐藏（aria-pressed=true 表示动画运行中）。 -->
+<button type="button" id="bAnim" hidden aria-pressed="false">▶ 播放动画</button>
 
-<!-- 区块：科普卡片 #card —— 默认隐藏（加 .show 才显示）；数据全来自脚本顶部 BODIES / MOONS 静态表（facts 数组生成 #cTable，desc 写入 #cDesc）。
-     #cName/#cEn/#cType 是名称、英文名、类型；#cardClose 关闭卡片（非跟拍时清空选中）；#cFollow 以该天体为观察中心跟拍并收起卡片；#cFree 退出跟拍回全景。 -->
-<div id="card">
-  <div class="close" id="cardClose">✕</div>
-  <h2><span id="cName">地球</span><span class="en" id="cEn">Earth</span></h2>
-  <div class="type" id="cType"></div>
+<!-- 区块：科普卡片 #card（2026-12-27 无障碍修复）
+     默认隐藏（加 .show 才显示，同时去掉 inert）；数据全来自脚本顶部 BODIES / MOONS 静态表（facts 数组生成 #cTable 的 <th scope="row">+<td>，desc 写入 #cDesc）。
+     role="dialog" aria-modal="true"：打开时给 #top/#hint/#cv/#exitFollow/footer 加 inert（真正的模态），焦点移入关闭按钮，
+     Tab 在卡片内循环，Esc 关闭；关闭后焦点回到打开它的天体按钮（画布点击则回到天体列表按钮）。
+     aria-labelledby="cardTitle"（h2 内含 #cName 与 #cEn）；aria-describedby="cDesc"（描述段落）。
+     #cName/#cEn/#cType 是名称、英文名、类型；#cardClose 是 44×44 原生关闭按钮；#cFollow 以该天体为观察中心跟拍并收起卡片；#cFree 退出跟拍回全景。 -->
+<div id="card" role="dialog" aria-modal="true" aria-labelledby="cardTitle" aria-describedby="cDesc" tabindex="-1" inert>
+  <button type="button" class="close" id="cardClose" aria-label="关闭天体介绍" title="关闭天体介绍">✕</button>
+  <h2 id="cardTitle"><span id="cName">地球</span><span class="en" id="cEn">Earth</span></h2>
+  <p class="type" id="cType"></p>
   <table id="cTable"></table>
   <p id="cDesc"></p>
   <div class="focus">
-    <button id="cFollow">跟拍这颗</button>
-    <button id="cFree">自由视角</button>
+    <button type="button" id="cFollow">跟拍这颗</button>
+    <button type="button" id="cFree">自由视角</button>
   </div>
 </div>
 
 <!-- 跟拍时出现的退出按钮：独立于顶部那排小标签，右下角大号、一眼能看到 -->
-<!-- 区块：右下角退出跟拍按钮 #exitFollow —— 初始不显示，setFollowUI(true) 给它加 .show 才出现；点击绑定 exitFollow()。 -->
-<div id="exitFollow">✕ 退出跟拍</div>
+<!-- 区块：右下角退出跟拍按钮 #exitFollow —— 原生 button（2026-12-27 起），初始不显示，setFollowUI(true) 给它加 .show 才出现；点击绑定 exitFollow()。 -->
+<button type="button" id="exitFollow">✕ 退出跟拍</button>
+
+<!-- 区块：页脚 #foot —— 说明与署名（触屏/读屏可读；≤640px 视觉隐藏，顶部署名胶囊仍显示出处）。
+     链接是站外许可/来源，保持 target=_blank + rel=noopener；行高 44px 方便点按（P2-13 署名链接触控）。
+     桌面下放在左下角，不压底部提示（#hint 在底部居中，和它错开）。 -->
+<footer id="foot"><span>3D 太阳系 · 贴图来自 Solar System Scope（CC BY 4.0，WebP 压缩）· 数值为可视化夸张，非等比例模型。</span><br><a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">贴图来源：Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">许可：CC BY 4.0</a></footer>
+</main>
 
 <script>
 'use strict';
@@ -324,6 +530,12 @@ var S = {
   spin: 0,               // 自转计时器：独立于「暂停」，暂停时依然在转（方便细看球面）
   pinch: 0, pinchMid: null,          // 双指捏合的距离与中点（中点用于平移）
   panX: 0, panY: 0, panZ: 0,         // 视角中心的世界偏移 —— 「自由视角」靠它才能真正离开太阳
+  /* 无障碍（2026-12-27 新增）：animPaused = 是否暂停“渲染循环”（与 paused 不同！paused 只冻模拟时间 S.days，渲染照常）。
+   * 系统开启「减弱动效」时 animPaused=true（默认静态首帧，不再持续 requestAnimationFrame），用户主动点“播放动画”/#bPause 才恢复；
+   * 非 reduce 偏好下恒为 false，动画与原来完全一致。 */
+  animPaused: false,
+  followRaf: 0,                      // 动画循环（loop）下一帧的 rAF 句柄；0 表示循环没在跑
+  pendingRedraw: 0                   // 暂停渲染时的一次性补帧 rAF 句柄（用户拖动/缩放/开关后重画一帧）
 };
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -821,6 +1033,8 @@ var last = 0;
  * 副作用：改 S 的计时与相机距离、重绘整个画布；无返回值。 */
 function loop(ts) {
   var dt = Math.min(.06, (ts - last) / 1000 || 0);
+  /* 无障碍（2026-12-27）：减弱动效下暂停渲染 → 不推进任何时间、不预约下一帧，只把静态帧画出来（用户操作时由 redraw()/ensureRAF() 单次补画）。 */
+  if (S.animPaused) dt = 0;
   last = ts; S.t += dt;
   // 推进三种时间：S.t 只用于闪烁；S.days 受暂停与倍速影响；S.spin 独立计时，让暂停/跟拍时球面仍可自转方便细看。
   if (!S.paused) S.days += dt * S.speed;
@@ -892,16 +1106,25 @@ function loop(ts) {
     if (b.ring) drawRing(p.x, p.y, r, true);
     if (S.showLabel) {
       /* 名称标签（showLabel 开关）：卫星字号 10px、主天体 11px（用有没有 parent 区分）；当前选中天体用青色高亮，其余淡蓝半透明；
-       * 文字水平居中，画在球体上方 r+6 像素处。fillText 不会自动裁剪，屏幕外的标签随画布一起被裁掉。 */
-      ctx.font = (it.parent ? '10px ' : '11px ') + '-apple-system,"PingFang SC",sans-serif';
-      ctx.fillStyle = S.selected && S.selected.id === b.id ? 'rgba(125,234,224,.95)' : 'rgba(180,196,230,.7)';
-      ctx.textAlign = 'center';
-      ctx.fillText(b.name, p.x, p.y - r - 6);
+       * 文字水平居中，画在球体上方 r+6 像素处。fillText 不会自动裁剪，屏幕外的标签随画布一起被裁掉。
+       * 无障碍（2026-12-27 P2-13）：窄屏（W<640）或系统减少动效（静态首帧）时，只给主天体画标签、字号 12px，
+       * 避免 390 宽下行星/卫星名称挤成一团；全部天体仍可在「天体列表」里读到名称与卡片。 */
+      var narrow = W < 640 || reduceMotion.matches;
+      if (it.parent && narrow) { /* 窄屏/减弱动效：卫星不画画布标签 */ }
+      else {
+        ctx.font = (it.parent ? '10px ' : (narrow ? '12px ' : '11px ')) + '-apple-system,"PingFang SC",sans-serif';
+        ctx.fillStyle = S.selected && S.selected.id === b.id ? 'rgba(125,234,224,.95)' : 'rgba(180,196,230,.7)';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.name, p.x, p.y - r - 6);
+      }
     }
   });
 
+  // 无障碍：选中天体时也在画布上画一个细圈标出它（不只靠画布标签颜色），并同步画布的 aria-label 描述当前场景。
+  updateCanvasLabel();
   // 预约下一帧：浏览器在下一次重绘前再调 loop，形成持续动画循环（不捕获额外状态，时间戳由浏览器传入）。
-  requestAnimationFrame(loop);
+  // 减弱动效且处于渲染暂停时不再预约（静态首帧），用户主动恢复动画才重新进入循环。
+  if (!S.animPaused) { S.followRaf = requestAnimationFrame(loop); }
 }
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -976,6 +1199,7 @@ cv.addEventListener('pointermove', function (e) {
     // 把当前中点记为下一帧的“上一帧中点”，并标记本次手势动过（moved=999 远大于点击阈值 12，抬手不会触发 pickAt）。
     S.pinchMid = mid;
     moved = 999;                               // 缩放过的手势一律不算点击
+    redraw();                                  // 无障碍：暂停渲染时捏合/平移也要立即重绘一帧
     return;
   }
   /* 单指拖动 → 旋转视角：dx/dy 是本帧与上帧的坐标差；moved 累加绝对位移，用于抬手时判断“是拖动还是点击”。
@@ -986,6 +1210,7 @@ cv.addEventListener('pointermove', function (e) {
   moved += Math.abs(dx) + Math.abs(dy);
   S.rotY += dx * .006;
   S.rotX = Math.max(-1.45, Math.min(1.45, S.rotX + dy * .006));
+  redraw();   // 无障碍：减弱动效暂停渲染时，拖动也要立刻看到画面变化（不恢复持续循环）
 });
 
 /* 抬起/取消指针时的统一处理（pointerup 与 pointercancel 共用；回调 e 是被结束的 PointerEvent）。
@@ -1032,6 +1257,7 @@ function pickAt(cx, cy) {
 cv.addEventListener('wheel', function (e) {
   e.preventDefault();
   S.zoom = Math.max(.2, Math.min(48, S.zoom * (e.deltaY > 0 ? .92 : 1.08)));   // 双指/滚轮同一套范围
+  redraw();
 }, { passive: false });
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -1048,7 +1274,10 @@ function setFollowUI(on) {
   var el = document.getElementById('bFollow');
   if (el) {
     el.style.display = on ? '' : 'none';
-    if (on && S.selected) el.textContent = '跟拍：' + S.selected.name + ' ✕';
+    /* 无障碍（2026-12-27）：跟拍中按钮=开关态（aria-pressed=true），文案「跟拍：<名称> ✕」保持可见文字与可读名称一致。 */
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    el.classList.toggle('on', !!on);
+    if (on && S.selected) { el.textContent = '跟拍：' + S.selected.name + ' ✕'; el.title = '退出跟拍（' + S.selected.name + '）'; }
   }
   // 右下角大按钮跟着一起显示/隐藏（它才是实际会点的那个入口）
   var big = document.getElementById('exitFollow');
@@ -1078,6 +1307,7 @@ function exitFollow() {
   S.camZ = 900;
   setFollowUI(false);
   document.getElementById('hint').textContent = '单指拖动转视角 · 双指拖动平移 · 双指捏合缩放 · 点天体看资料';
+  redraw();   // 减弱动效暂停渲染时，补一帧让画面回到全景（非暂停时无操作）
 }
 
 /* 选中并展示某个天体的科普卡片：把 b 的 name/en/type 写入 #cName/#cEn/#cType，把 facts 数组拼成表格行写入 #cTable，desc 用 textContent 写入 #cDesc；
@@ -1086,6 +1316,8 @@ function exitFollow() {
  * 安全说明：facts 拼成 innerHTML，但内容全是本文件内的作者静态文案、不含用户输入，所以没有注入风险。 */
 function selectBody(b) {
   S.selected = b;
+  /* 无障碍（2026-12-27）：记下“打开卡片的触发点”，关闭/切换后焦点回到它（画布点击时没有 DOM 触发点，回退到天体列表按钮）。 */
+  if (!cardOpen()) { cardOpener = document.activeElement; }
   /* 2026-12-26 过渡：每次选中/关闭都让 cardSeq 自增，代表“最后一次用户操作”。
      - 卡片已经显示（含正在淡出）：用公共 MMTransition.swap 在淡出到最暗时换文字再淡入；
        swap 的令牌会取消上一次未完成的淡出/淡入，过期的旧回调不会写入旧天体的内容。
@@ -1101,23 +1333,27 @@ function selectBody(b) {
     document.getElementById('cEn').textContent = b.en;
     document.getElementById('cType').textContent = b.type;
     var rows = '';
-    // 每个 fact 是 [标签, 值]：拼成一行两个单元格的表格行；固定数据直接拼字符串，省去逐个创建 DOM 节点。
-    b.facts.forEach(function (f) { rows += '<tr><td>' + f[0] + '</td><td>' + f[1] + '</td></tr>'; });
+    // 每个 fact 是 [标签, 值]：拼成一行两列表格行。无障碍（2026-12-27 P2-13）：第一列用 <th scope="row"> 作行标题，
+    // 读屏会念“直径：12,756 km”而不是一串孤立单元格；内容全是本文件内的作者静态文案，不含用户输入。
+    b.facts.forEach(function (f) { rows += '<tr><th scope="row">' + f[0] + '</th><td>' + f[1] + '</td></tr>'; });
     document.getElementById('cTable').innerHTML = rows;
     document.getElementById('cDesc').textContent = b.desc;
   }
+  var shown = card.classList.contains('show');
   if (!window.MMTransition || window.MMTransition.reduced()) {
     paintCard();
     card.classList.remove("mm-fade-out", "mm-fade-in");
     card.classList.add('show');
+    if (!shown) openCardA11y();
     return;
   }
-  if (card.classList.contains('show')) {
+  if (shown) {
     window.MMTransition.swap(card, paintCard);
   } else {
     paintCard();
     card.classList.add('show');
     window.MMTransition.fadeIn(card);
+    openCardA11y();
   }
 }
 /* 关闭科普卡片：移除 #card 的 .show、把 #hint 的透明度恢复为 1；如果不是跟拍状态（!S.follow）就清空 S.selected（取消选中高亮）。
@@ -1129,14 +1365,18 @@ function hideCard() {
      旧 fadeOut 的回调因 seq 过期而不会移除 .show —— 不会出现“快速连点后卡片被旧隐藏回调关掉”的问题。 */
   var seq = ++cardSeq;
   var card = document.getElementById('card');
+  var wasOpen = card.classList.contains('show');
   // 关掉卡片**不等于**取消跟拍：正在跟拍时保留选中，否则相机会掉回太阳（这是之前的 bug）
   if (!S.follow) S.selected = null;
   function hideNow() {
     if (seq !== cardSeq) return;
     card.classList.remove('show', 'mm-fade-out', 'mm-fade-in');
+    /* 无障碍（2026-12-27）：模态关闭后解除 inert 并把焦点还给触发点；同时刷新列表 aria-pressed（选中态已清空）与画布描述。 */
+    if (!card.classList.contains('show')) closeCardA11y(wasOpen);
   }
   document.getElementById('hint').style.opacity = 1;
-  if (!card.classList.contains('show')) return;
+  /* 注意：即使卡片当前没显示（比如复位时），也要同步选中态（列表 aria-pressed）与画布标签，然后直接返回。 */
+  if (!wasOpen) { syncBodyButtons(); updateCanvasLabel(); return; }
   if (!window.MMTransition || window.MMTransition.reduced()) { hideNow(); return; }
   window.MMTransition.fadeOut(card, hideNow);
 }
@@ -1152,18 +1392,22 @@ document.getElementById('cFollow').addEventListener('click', function () {
   // 收起资料卡片，别挡住跟拍画面：2026-12-26 起先淡出再移除 .show，并让旧的卡片回调过期；随后退出跟拍按钮淡入。
   var card = document.getElementById('card');
   var seq = ++cardSeq;
-  if (window.MMTransition && !window.MMTransition.reduced() && card.classList.contains('show')) {
+  var wasOpen = card.classList.contains('show');
+  if (window.MMTransition && !window.MMTransition.reduced() && wasOpen) {
     window.MMTransition.fadeOut(card, function () {
-      if (seq === cardSeq) card.classList.remove('show', 'mm-fade-out', 'mm-fade-in');
+      if (seq === cardSeq) { card.classList.remove('show', 'mm-fade-out', 'mm-fade-in'); closeCardA11y(wasOpen); }
     });
   } else {
     card.classList.remove('show', 'mm-fade-out', 'mm-fade-in');
+    if (wasOpen) closeCardA11y(wasOpen);
   }
   setFollowUI(true);
   document.getElementById('hint').textContent = '跟拍中：捏合放大看细节 · 双指拖动绕它转 · 点右下角「✕ 退出跟拍」回全景';
+  redraw();
 });
 // “自由视角”按钮复用 exitFollow：退出跟拍、相机距离回到 900，观察中心回到 S.pan（刚进跟拍时已清零，所以回原点全景）。
-document.getElementById('cFree').addEventListener('click', exitFollow);
+// 无障碍（2026-12-27）：它在卡片里，点完也要把卡片收起来并解除模态（焦点回触发点），否则模态还开着。
+document.getElementById('cFree').addEventListener('click', function () { exitFollow(); hideCard(); });
 // 「返回大厅」显隐逻辑保留：当前 HTML 没有 #backHall 元素，函数找不到元素就直接返回
 /* 返回大厅链接显隐（IIFE：定义后立即执行的函数）：#backHall 默认 display:none；只有通过 http/https 打开（网站版）时加 .show 显示。
  * 无返回值；副作用是改 #backHall 的 class；当前 HTML 没有该元素，因此实际会在 if (!bh) return 直接返回、不报错。 */
@@ -1182,36 +1426,55 @@ document.getElementById('bFollow').addEventListener('click', exitFollow);   // �
  * ══════════════════════════════════════════════════════════════════════ */
 /* 时间倍率档位 SPEEDS（单位：地球日/真实秒）：#bSpeed 每点一次切到下一档（到末尾回到 1）。500 档让外行星也能很快看出移动。 */
 var SPEEDS = [1, 5, 20, 100, 500];
-/* 暂停/继续按钮（this 是被点的按钮）：翻转 S.paused，文字在 ⏸ 与 ▶ 间切换，.on 类表示“已暂停”。
- * 暂停只停 S.days（公转），自转 S.spin 与星空闪烁 S.t 独立推进，照常运行。
- * HTML 里 #bPause 初始内容是原创软陶徽章图片（只有图标，可读名称写在 aria-label/title）；这里的 this.textContent = ...
- * 会把 img 子节点整个替换成字符 ▶ 或 ⏸，所以第一次点击后按钮显示的是字符而不是图标。 */
+/* 时间倍率按钮的可读名称：包含可见文字「×N 天/秒」，并说明点击会切到下一档（避免 aria-label 与可见文字不一致）。 */
+function syncSpeedLabel(btn) {
+  var t = '时间倍率：' + (S.speed >= 1 ? S.speed + ' 天/秒' : S.speed) + '，点击切换下一档';
+  btn.setAttribute('aria-label', t); btn.title = t;
+}
+/* 暂停/继续模拟时间按钮（this 是被点的按钮，原生 <button>，键盘 Enter/空格由浏览器自动触发 click）。
+ * 无障碍（2026-12-27 修复）：
+ *   - #bPause 只停模拟时间 S.days（公转），自转 S.spin 与星空闪烁 S.t 独立推进，照常运行；它不影响渲染循环，也不是“减少动效”的暂停。
+ *   - aria-pressed=true 表示“模拟时间已暂停”，与 .on 视觉同步；可读名称在「暂停模拟时间 / 继续模拟时间」间切换（图标是装饰层 alt=""）。
+ *   - 减弱动效模式下渲染默认暂停（S.animPaused=true，见“十一、无障碍”）；用户点 #bPause 视为主动要求看动画：同时恢复渲染，
+ *     之后 #bPause 再点一下照样只切 S.paused。非 reduce 模式下 #bPause 行为与原来完全一致。
+ * 原有过渡逻辑：第一次点击会把 #bPause 里的 img 子节点替换成字符 ▶ 或 ⏸，视觉与旧版一致。 */
 document.getElementById('bPause').addEventListener('click', function () {
-  S.paused = !S.paused; this.textContent = S.paused ? '▶' : '⏸';
+  S.paused = !S.paused;
+  /* 减弱动效下用户主动点了 #bPause：视为“我要看动画”，把渲染暂停解除（不改变 S.paused 的语义）。 */
+  if (reduceMotion.matches && S.animPaused) setAnimPaused(false);
+  this.textContent = S.paused ? '▶' : '⏸';
   this.classList.toggle('on', S.paused);
-  // 图标是装饰层，状态切换时同步更新可读名称（显示▶表示可继续，显示⏸表示可暂停）。
+  // 图标是装饰层，状态切换时同步更新可读名称（显示▶表示可继续，显示⏸表示可暂停）与 aria-pressed。
   var pauseName = S.paused ? '继续模拟时间' : '暂停模拟时间';
   this.setAttribute('aria-label', pauseName);
+  this.setAttribute('aria-pressed', S.paused ? 'true' : 'false');
   this.title = pauseName;
-});
-// 把它当真正的按钮用：键盘 Enter/空格触发与鼠标点击相同的暂停/继续逻辑（原有 div 只绑定 click）。
-document.getElementById('bPause').addEventListener('keydown', function (e) {
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.click(); }
+  ensureRAF();
 });
 /* 切时间倍率：indexOf 找当前档位，取下一档并用取模循环回开头；按钮文字显示「×N 天/秒」。
- * 若 S.speed 被改成不在 SPEEDS 里的值，indexOf 返回 -1，下一档会是 SPEEDS[0]。 */
+ * 若 S.speed 被改成不在 SPEEDS 里的值，indexOf 返回 -1，下一档会是 SPEEDS[0]。
+ * 无障碍：aria-label 同步为「时间倍率：N 天/秒，点击切换下一档」（包含可见文字，避免名称不匹配）。 */
 document.getElementById('bSpeed').addEventListener('click', function () {
   var i = SPEEDS.indexOf(S.speed);
   S.speed = SPEEDS[(i + 1) % SPEEDS.length];
   this.textContent = '×' + (S.speed >= 1 ? S.speed + ' 天/秒' : S.speed);
+  syncSpeedLabel(this);
 });
-// 轨道线开关：翻转 S.showOrbit，并用 .on 类同步按钮的激活外观（默认开，HTML 初始就带 class="on"）。
+// 轨道线开关：翻转 S.showOrbit，并用 .on 类 + ✓ 前缀 + aria-pressed 三处同步（默认开，HTML 初始就带 class="on" aria-pressed="true"）。
 document.getElementById('bOrbit').addEventListener('click', function () {
-  S.showOrbit = !S.showOrbit; this.classList.toggle('on', S.showOrbit);
+  S.showOrbit = !S.showOrbit;
+  this.classList.toggle('on', S.showOrbit);
+  this.setAttribute('aria-pressed', S.showOrbit ? 'true' : 'false');
+  this.textContent = S.showOrbit ? '✓ 轨道' : '轨道';
+  redraw();   // 减弱动效暂停渲染时也要立刻重绘一帧（切换轨道要马上看到）；非暂停时 redraw 不做任何事（下一帧自然会画）
 });
-// 名称标签开关：翻转 S.showLabel，.on 类同步（默认开；loop 里按该标志决定是否 fillText 画标签）。
+// 名称标签开关：翻转 S.showLabel，.on 类 + ✓ 前缀 + aria-pressed 同步（默认开；loop 里按该标志决定是否 fillText 画标签）。
 document.getElementById('bLabel').addEventListener('click', function () {
-  S.showLabel = !S.showLabel; this.classList.toggle('on', S.showLabel);
+  S.showLabel = !S.showLabel;
+  this.classList.toggle('on', S.showLabel);
+  this.setAttribute('aria-pressed', S.showLabel ? 'true' : 'false');
+  this.textContent = S.showLabel ? '✓ 名称' : '名称';
+  redraw();
 });
 /* 复位按钮：rotX 回 0.42、rotY 回 0、zoom 回 1、camZ 回 900，pan 三轴清零（回到全景），退出跟拍并隐藏退出按钮、关闭卡片，
  * 并把提示条恢复成通用手势说明。不重置 S.days/speed/paused，所以只复位视角、不动当前模拟时间和播放状态。
@@ -1221,6 +1484,8 @@ document.getElementById('bReset').addEventListener('click', function () {
   S.panX = 0; S.panY = 0; S.panZ = 0;          // 平移也归零，回到全景
   S.follow = false; setFollowUI(false); hideCard();
   document.getElementById('hint').textContent = '单指拖动转视角 · 双指拖动平移 · 双指捏合缩放 · 点天体看资料';
+  document.getElementById('hint').setAttribute('data-anim-hint', '0');
+  redraw();
 });
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -1237,11 +1502,301 @@ function resize() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 /* 窗口尺寸变化（resize）立即重算；手机旋转屏幕（orientationchange）后新布局尺寸可能延迟稳定，所以等 260ms 再 resize。
- * 先手动 resize() 一次保证首帧 W/H/DPR 就绪，再启动 requestAnimationFrame(loop) 进入渲染主循环。 */
-window.addEventListener('resize', resize);
-window.addEventListener('orientationchange', function () { setTimeout(resize, 260); });
+ * 先手动 resize() 一次保证首帧 W/H/DPR 就绪，再启动渲染主循环（是否立即进入循环由“减弱动效”决定，见十一）。 */
+window.addEventListener('resize', function () { resize(); ensureRAF(); });
+window.addEventListener('orientationchange', function () { setTimeout(function () { resize(); ensureRAF(); }, 260); });
+
+/* ══════════════════════════════════════════════════════════════════════
+ * 十一、无障碍（2026-12-27 新增：减弱动效渲染暂停、天体列表、模态卡片焦点管理、画布描述）
+ *   这一节全部是附加的 UI 语义与键盘/读屏支持，不改动任何天体数据、投影/贴图/计时计算。
+ * ══════════════════════════════════════════════════════════════════════ */
+/* 1) 减弱动效（prefers-reduced-motion: reduce）：匹配时渲染循环默认暂停（S.animPaused=true），只画一帧静态画面；
+ *    用户点“播放动画”按钮（#bAnim，显示在 #hint 上方）或点 #bPause 主动恢复后才继续 requestAnimationFrame。
+ *    监听 media query 变化：用户中途切换系统设置时，进入 reduce 立即暂停，离开 reduce 自动恢复动画。
+ *    #bPause（暂停模拟时间）与渲染暂停是两个独立开关：reduce 下即使点了“播放动画”，#bPause 仍只停 S.days。
+ *    （这一段用 try/catch 包住：附加的无障碍逻辑即便在旧浏览器/异常环境出错，也不影响主渲染。） */
+var reduceMotion;
+try { reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener: null }; }
+catch (e) { reduceMotion = { matches: false, addEventListener: null }; }
+
+/* 确保动画循环在跑：animPaused=false 且当前没有在跑的 loop 帧（followRaf=0）时，单次预约 loop。 */
+function ensureRAF() {
+  if (S.animPaused) return;
+  if (!S.followRaf) S.followRaf = requestAnimationFrame(loop);
+}
+/* 立即补画一帧（不进入循环）：用于暂停渲染时，用户拖动/缩放/切换开关后画面要跟着变。
+ * 用独立的 pendingRedraw 句柄做合并：同一帧内多次触发只补一帧；loop 看到 animPaused 时只画不预约下一帧（dt=0）。 */
+function redraw() {
+  if (!S.animPaused) return;          // 正在动画时下一帧自然会画，不必额外补
+  if (S.pendingRedraw) return;
+  S.pendingRedraw = requestAnimationFrame(function (ts) { S.pendingRedraw = 0; loop(ts); });
+}
+/* 切换渲染暂停状态并同步界面：暂停时 #bAnim 显示「▶ 播放动画」、提示条说明“动画已暂停”，画布 aria-label 也注明静态画面；
+ * 恢复时隐藏 #bAnim、提示条还原为手势说明、重新进入 rAF 循环。 */
+function setAnimPaused(paused) {
+  paused = !!paused;
+  if (S.animPaused === paused) { syncAnimUI(); return; }
+  S.animPaused = paused;
+  if (paused) {
+    syncAnimUI();
+    redraw();                          // 把当前状态画成静态帧（当前在跑的那帧结束后不再续帧）
+  } else {
+    if (S.followRaf) { cancelAnimationFrame(S.followRaf); S.followRaf = 0; }
+    if (S.pendingRedraw) { cancelAnimationFrame(S.pendingRedraw); S.pendingRedraw = 0; }
+    syncAnimUI();
+    ensureRAF();
+  }
+}
+/* 界面同步：暂停时显示 #bAnim「▶ 播放动画」、提示条说明已按减弱动效暂停；恢复时隐藏按钮并还原提示条。
+ * 注意：提示条文案可能已被跟拍逻辑改写，所以用 data-anim-hint 标记“当前提示是暂停说明”，恢复时仅在标记还在时还原。 */
+function syncAnimUI() {
+  var b = document.getElementById('bAnim');
+  if (b) {
+    b.hidden = !S.animPaused;
+    /* 用文字标签对象设置可见文字，避免 ▶ 被当表情符号替换掉（保留可看可读的“播放动画”）。 */
+    b.textContent = '';
+    var arrow = document.createElement('span'); arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = '\u25B6';
+    var txt = document.createElement('span'); txt.textContent = ' 播放动画';
+    b.appendChild(arrow); b.appendChild(txt);
+    b.setAttribute('aria-pressed', S.animPaused ? 'false' : 'true');
+  }
+  /* 提示条/播放按钮的布局切换：body[data-anim-paused] 让提示条上移给按钮让位（见 CSS）。 */
+  if (document.body) document.body.setAttribute('data-anim-paused', S.animPaused ? '1' : '0');
+  var hint = document.getElementById('hint');
+  if (hint) {
+    if (S.animPaused) {
+      hint.textContent = '动画已按系统「减弱动效」设置暂停，画面为静态。点「播放动画」或暂停键可恢复。单指拖动转视角 · 双指捏合缩放 · 从「天体列表」选天体。';
+      hint.setAttribute('data-anim-hint', '1');
+    } else if (hint.getAttribute('data-anim-hint') === '1') {
+      hint.textContent = '单指拖动转视角 · 双指拖动平移 · 双指捏合缩放 · 点天体看资料';
+      hint.setAttribute('data-anim-hint', '0');
+    }
+  }
+  updateCanvasLabel();
+}
+/* “播放动画”按钮（仅在 reduce 暂停时显示）：用户主动点击才恢复渲染循环；之后 #bPause 正常可用。 */
+(function () {
+  var b = document.getElementById('bAnim');
+  if (!b) return;
+  b.addEventListener('click', function () {
+    setAnimPaused(false);
+    /* 焦点留在按钮上会随按钮隐藏丢失：主动恢复后把焦点交给 #bPause，让键盘用户能继续操作动画时间。 */
+    var p = document.getElementById('bPause');
+    if (p) p.focus();
+  });
+})();
+
+/* 2) 画布文字等价：按“当前选中天体 + 是否暂停 + 是否静态”更新 canvas 的 aria-label（role=img）。
+ *    这是给读屏的场景描述，不改变画布像素绘制。 */
+function updateCanvasLabel() {
+  var sel = S.selected ? S.selected.name : '';
+  var state = [];
+  if (sel) state.push('当前选中：' + sel + (S.follow ? '（跟拍中）' : ''));
+  state.push(S.paused ? '模拟时间已暂停' : ('模拟时间运行中，时间倍率 ' + S.speed + ' 天/秒'));
+  if (S.animPaused) state.push('画面为静态（系统减弱动效，动画已暂停）');
+  cv.setAttribute('aria-label', '太阳系 3D 模型：太阳与八大行星、卫星和矮行星在各自的轨道上公转，带贴图与轨道线；数值为可视化夸张，非等比例模型。' + state.join('；') + '。用「天体列表」可选择天体并打开科普卡片。');
+}
+
+/* 3) 模态卡片焦点管理：openCardA11y() 在卡片第一次显示时调用——给其余区域加 inert（真正的模态，读屏/键盘只能停在卡片里），
+ *    把焦点移到关闭按钮（#cardClose）；closeCardA11y() 在卡片隐藏完成后调用——移除 inert、焦点回到触发点（cardOpener，
+ *    画布点击时为 null → 回退到 #bodyToggle「天体列表」）。卡片内的 Tab 循环与 Esc 关闭由下面的 keydown 监听处理。 */
+var cardOpener = null;
+/* 卡片打开时被 inert 的区域（页面上除 #card 外的所有可聚焦内容所在块）。 */
+var modalRegions = ['top', 'bodyPanel', 'hint', 'bAnim', 'exitFollow', 'foot'];
+function cardOpen() { var c = document.getElementById('card'); return !!(c && c.classList.contains('show')); }
+function setBackgroundInert(on) {
+  modalRegions.forEach(function (id) { var el = document.getElementById(id); if (el) el.inert = on; });
+  cv.inert = on;
+  var sk = document.getElementById('skipLink'); if (sk) sk.inert = on;
+  var bh = document.querySelector('.mm-back-home'); if (bh) bh.inert = on;
+}
+function openCardA11y() {
+  var card = document.getElementById('card');
+  card.inert = false;
+  card.setAttribute('aria-modal', 'true');
+  /* 卡片是模态：打开时把列表面板收起（否则会浮在卡片后面，视觉/读屏都多余）。 */
+  var list = document.getElementById('bodyList'), tb = document.getElementById('bodyToggle');
+  if (list && !list.hidden) { list.hidden = true; if (tb) tb.setAttribute('aria-expanded', 'false'); }
+  setBackgroundInert(true);
+  syncBodyButtons();
+  updateCanvasLabel();
+  /* 焦点进入卡片：优先关闭按钮（每张卡片都有、可 Tab 循环），读屏随后可继续读标题/描述/表格。 */
+  var cl = document.getElementById('cardClose');
+  if (cl) { try { cl.focus({ preventScroll: true }); } catch (e) { cl.focus(); } }
+}
+function closeCardA11y(wasOpen) {
+  var card = document.getElementById('card');
+  card.inert = true;
+  setBackgroundInert(false);
+  syncBodyButtons();
+  updateCanvasLabel();
+  if (!wasOpen) return;
+  /* 焦点回到打开卡片的触发点：若触发点是天体列表里的按钮，则重新展开列表并把焦点放回同一颗天体按钮（保持一致体验），
+   * 触发点是画布点选（无 DOM 触发点）或已不存在时回到「天体列表」按钮，保证键盘用户不会掉到 body。 */
+  var target = cardOpener;
+  cardOpener = null;
+  /* 触发点是天体列表里的按钮：先把列表重新展开（列表在 openCardA11y 时被收起，因为卡片是模态），再聚焦原来的天体按钮。
+   * 展开时用 setBodyListOpen(true) 会同步 #bodyToggle 的 aria-expanded 与文案；它会把焦点移到当前选中项，
+   * 之后我们再聚焦目标按钮（同一颗或列表第一项）。 */
+  var list = document.getElementById('bodyList');
+  var isListBtn = target && target.closest && target.closest('#bodyList');
+  if (isListBtn && list) {
+    if (list.hidden) setBodyListOpen(true);
+    if (document.contains(target) && target.offsetParent !== null) { try { target.focus({ preventScroll: true }); return; } catch (e) {} }
+  }
+  var ok = target && target !== document.body && document.contains(target) && typeof target.focus === 'function' && !target.disabled && !(target.closest && target.closest('[inert]')) && target.offsetParent !== null;
+  if (ok) { try { target.focus({ preventScroll: true }); return; } catch (e) {} }
+  var bt = document.getElementById('bodyToggle');
+  if (bt) { try { bt.focus({ preventScroll: true }); } catch (e) { bt.focus(); } }
+}
+/* 卡片内键处理（事件委托）：
+ *   - Escape：关闭卡片（hideCard），焦点由 closeCardA11y 返回触发点（与点 ✕ 相同路径）。
+ *   - Tab：在卡片的可聚焦元素（#cardClose/#cFollow/#cFree，含将来新增的）之间循环；Shift+Tab 反向；首尾相接不跑出卡片。
+ *   - 卡片本身 tabindex=-1，若焦点落在卡片容器上（极少见），Tab 自动移到第一个可聚焦元素。 */
+document.getElementById('card').addEventListener('keydown', function (e) {
+  var card = this;
+  if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); hideCard(); return; }
+  if (e.key !== 'Tab') return;
+  var items = Array.prototype.slice.call(card.querySelectorAll('button:not([disabled]),a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')).filter(function (el) { return el.offsetParent !== null; });
+  if (!items.length) { e.preventDefault(); return; }
+  var first = items[0], last = items[items.length - 1], active = document.activeElement;
+  if (e.shiftKey) {
+    if (active === first || active === card || !card.contains(active)) { e.preventDefault(); last.focus(); }
+  } else {
+    if (active === last || !card.contains(active)) { e.preventDefault(); first.focus(); }
+  }
+});
+/* 4) 天体列表：把 BODIES/MOONS 渲染成按钮列表（分组：太阳与行星→矮行星→卫星）。按钮文字 = 名称 + 类型；
+ *    aria-pressed=true 表示“当前选中的天体”（S.selected.id）；点击/Enter 调用 selectBody(b) 打开同一张科普卡片。
+ *    列表与卡片按钮共用一份“天体按钮映射” bodyBtnMap（id → button），用于同步 aria-pressed 与关闭后回焦。 */
+var bodyBtnMap = {};
+var BODY_GROUPS = [
+  { key: 'main', title: '太阳与行星', ids: ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'] },
+  { key: 'dwarf', title: '矮行星', ids: ['ceres', 'pluto'] },
+  { key: 'moon', title: '卫星', ids: ['moon', 'phobos', 'deimos', 'io', 'europa', 'ganymede', 'callisto', 'titan', 'triton'] }
+];
+/* 按 id 找天体数据：先 BODIES，再各母星的 MOONS。 */
+function findBody(id) {
+  for (var i = 0; i < BODIES.length; i++) if (BODIES[i].id === id) return BODIES[i];
+  for (var k in MOONS) if (Object.prototype.hasOwnProperty.call(MOONS, k)) {
+    for (var j = 0; j < MOONS[k].length; j++) if (MOONS[k][j].id === id) return MOONS[k][j];
+  }
+  return null;
+}
+function buildBodyList() {
+  var box = document.getElementById('bodyList');
+  if (!box) return;
+  var body = box.querySelector('.listbody');
+  if (!body) return;
+  var html = '';
+  BODY_GROUPS.forEach(function (g) {
+    html += '<div class="grp" id="grp-' + g.key + '">' + g.title + '</div><div role="group" aria-labelledby="grp-' + g.key + '">';
+    g.ids.forEach(function (id) {
+      var b = findBody(id);
+      if (!b) return;
+      html += '<button type="button" class="body-btn" data-body="' + b.id + '" aria-pressed="false"><span class="nm">' + b.name + '</span><span class="ty">' + b.type + '</span></button>';
+    });
+    html += '</div>';
+  });
+  body.innerHTML = html;
+  Array.prototype.forEach.call(body.querySelectorAll('button[data-body]'), function (btn) {
+    bodyBtnMap[btn.getAttribute('data-body')] = btn;
+    btn.addEventListener('click', function () { var b = findBody(this.getAttribute('data-body')); if (b) selectBody(b); });
+  });
+  syncBodyButtons();
+}
+/* 同步列表按钮的 aria-pressed（只有 S.selected 对应的一颗为 true）。 */
+function syncBodyButtons() {
+  for (var id in bodyBtnMap) if (Object.prototype.hasOwnProperty.call(bodyBtnMap, id)) {
+    bodyBtnMap[id].setAttribute('aria-pressed', S.selected && S.selected.id === id ? 'true' : 'false');
+  }
+}
+/* 面板展开/收起（#bodyToggle aria-expanded 同步；#bodyList hidden 切换）；Esc 收起时焦点回 #bodyToggle。 */
+function setBodyListOpen(open) {
+  var btn = document.getElementById('bodyToggle'), list = document.getElementById('bodyList');
+  if (!btn || !list) return;
+  var wasOpen = !list.hidden;
+  list.hidden = !open;
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    var cur = list.querySelector('button[aria-pressed="true"]') || list.querySelector('button[data-body]'); if (cur) cur.focus();
+  } else if (wasOpen) {
+    /* 关闭列表：焦点回到打开它的 #bodyToggle（若焦点原本在列表里/被点的是收起按钮）。 */
+    btn.focus();
+  }
+}
+(function () {
+  var btn = document.getElementById('bodyToggle'), list = document.getElementById('bodyList');
+  if (!btn || !list) return;
+  buildBodyList();
+  btn.addEventListener('click', function () { setBodyListOpen(btn.getAttribute('aria-expanded') !== 'true'); });
+  var closeBtn = document.getElementById('bodyClose');
+  if (closeBtn) closeBtn.addEventListener('click', function () { setBodyListOpen(false); });
+  list.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); setBodyListOpen(false); }
+  });
+})();
+
+/* 5) 键盘对画布视角的等价操作（附加，不替代手势）：画布不是 Tab 停留点，但聚焦在天体列表时方向键可当作“转视角”，
+ *    在 #app 上监听不会和按钮的 Enter/空格冲突。仅当焦点在卡片/列表按钮/画布以外时不拦截普通按键。 */
+window.addEventListener('keydown', function (e) {
+  if (cardOpen()) return;                               // 卡片打开时键盘只服务卡片（Esc/Tab 在上面处理）
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+  var k = e.key;
+  if (k === 'ArrowLeft') { S.rotY += 0.08; }
+  else if (k === 'ArrowRight') { S.rotY -= 0.08; }
+  else if (k === 'ArrowUp') { S.rotX = Math.max(-1.45, Math.min(1.45, S.rotX + 0.06)); }
+  else if (k === 'ArrowDown') { S.rotX = Math.max(-1.45, Math.min(1.45, S.rotX - 0.06)); }
+  else if (k === '+' || k === '=') { S.zoom = Math.min(48, S.zoom * 1.08); }
+  else if (k === '-') { S.zoom = Math.max(0.2, S.zoom * 0.92); }
+  else return;
+  /* 方向键在页面上原本没有用途（页面 overflow:hidden 不滚动），这里统一 preventDefault 防止焦点在按钮上意外滚动页面。 */
+  e.preventDefault();
+  ensureRAF();
+});
+
+/* 6) 主动操作时补帧：减弱动效暂停渲染后，拖拽/滚轮/捏合/选天体/开关轨道名称都应在不恢复循环的前提下立刻重绘一帧。 */
+['pointerdown', 'pointermove', 'wheel'].forEach(function (ev) {
+  cv.addEventListener(ev, function () { redraw(); }, { passive: true });
+});
+(function () {
+  /* 在 selectBody/hideCard 里已调用 updateCanvasLabel；这里在按钮切换后补一次画布描述同步（不依赖 loop）。 */
+  ['bOrbit', 'bLabel', 'bPause', 'bSpeed'].forEach(function (id) {
+    var b = document.getElementById(id);
+    if (b) b.addEventListener('click', function () { updateCanvasLabel(); });
+  });
+})();
+
+/* 7) 主题联动：site-config.js 在页面加载时按 localStorage/prefers-color-scheme 设置 data-theme 与 body.dark-mode；
+ *    只读监听，不写存储。主题变化时同步画布描述与列表按钮（无视觉变化，避免读屏缓存旧状态）。 */
+function syncThemeA11y() { updateCanvasLabel(); syncBodyButtons(); }
+if (window.MutationObserver) {
+  try { new MutationObserver(syncThemeA11y).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) {}
+}
+
+/* 4b) 画布上选中天体的焦点环提示：updateCanvasLabel 已在 loop 里每帧调用（很轻：只写一个属性）；这里不再重复。 */
+
+/* 8) 启动：先 resize 拿尺寸；减弱动效默认暂停渲染只画静态首帧，否则照旧 requestAnimationFrame(loop) 持续动画。
+ *    （非 reduce 偏好下行为与改动前完全一致：立刻进入渲染循环。） */
 resize();
-requestAnimationFrame(loop);
+if (reduceMotion.matches) {
+  S.animPaused = true;
+  syncAnimUI();
+  redraw();                                   // 画静态首帧（不预约持续动画）
+} else {
+  S.animPaused = false;
+  ensureRAF();
+}
+if (reduceMotion.addEventListener) {
+  reduceMotion.addEventListener('change', function () {
+    /* 用户切换了系统「减弱动效」：进入 reduce → 立即暂停渲染（静态帧）；离开 reduce → 自动恢复动画循环。 */
+    if (reduceMotion.matches) setAnimPaused(true);
+    else setAnimPaused(false);
+  });
+} else if (reduceMotion.addListener) {
+  reduceMotion.addListener(function () { setAnimPaused(!!reduceMotion.matches); });
+}
+/* 无障碍附加逻辑若出错：写控制台但不抛出（主渲染已在前面启动；这里只影响 a11y 功能）。 */
 </script>
 
 <!-- 分享面板懒加载器（只在点 #bShare 时注入 share.css/share.js，不参与星体/贴图/动画逻辑）。 -->

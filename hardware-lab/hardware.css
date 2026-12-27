@@ -3,7 +3,7 @@
   用途：被 hardware-lab/tests/ 下的测试页（camera/vibration/microphone/gamepad/
         sensors/audio/screen/network/battery/touch/input/device/privacy/
         performance/flashlight）通过 ../hardware.css?v=2 引入；入口页 index.html 不加载本文件，
-        它走主站 /site-system.css?v=26 与 /site-pages.css?v=21。
+        它走主站 /site-system.css?v=27 与 /site-pages.css?v=22。
         负责两类工作：① 每个测试页都要用到的「主题切换按钮」与
         「返回硬件大厅」按钮；② 明/暗两套配色中暗色（deep-mode）的
         颜色覆盖体系。
@@ -334,4 +334,203 @@ body.dark-mode .hardware-test-box{ backdrop-filter: blur(22px) saturate(180%); -
     background: rgba(30, 30, 42, .72) !important;
     color:#eeeeee !important;
     border-color:#333333 !important;
+}
+
+/* =========================================================================
+   区块：2026-12-27 无障碍修复补充（只追加规则，不改动上方既有配色层）
+   内容：② 数字输入框至少 44px 高（P2-1/P2-22 触控目标）；
+         ③ 各页新增的状态区 .hw-status 与页内提示条 .hw-a11y-toast（替代 alert）；
+         ④ 隐私说明 .hw-priv 的样式；
+         ⑤ 暗色下 .ok/.no/.warn 状态色提亮到 4.5:1 以上。
+   说明：!important 用于压过各页内联 style 里对 .hardware-back 的固定定位；
+         若页面内联样式在加载本文件之后又写了 position:fixed 的 .hardware-back，
+         会被下面的 !important 规则盖掉，这是有意为之。
+   ========================================================================= */
+
+/* ② 数字输入框 44px 触控高度（强/弱震动时长、震动时长等），保留 min/max/step 与原有宽度 */
+input[type="number"]{
+    min-height:44px !important;
+    font-size:16px;
+    padding:6px 8px;
+    box-sizing:border-box;
+}
+
+/* ③ 状态区：默认继承正文色（暗色 #eee、亮色 #222），错误态用更深的文字区分（不只靠颜色：文案本身含原因） */
+.hw-status{
+    margin:12px auto;
+    padding:10px 14px;
+    max-width:700px;
+    border-radius:12px;
+    background:rgba(124,92,191,.10);
+    border:1px solid rgba(124,92,191,.35);
+    color:#222;
+    line-height:1.6;
+}
+.hw-status.is-error{
+    background:#fdecea;
+    border-color:#c0392b;
+    color:#a5281b;
+}
+body.dark-mode .hw-status,
+body.hardware-dark .hw-status{
+    background:rgba(187,156,255,.12) !important;
+    border-color:rgba(187,156,255,.4) !important;
+    color:#eeeeee !important;
+}
+body.dark-mode .hw-status.is-error,
+body.hardware-dark .hw-status.is-error{
+    background:#3a1f1c !important;
+    border-color:#ff8a80 !important;
+    color:#ffd7d2 !important;
+}
+
+/* 页内提示条（替代 alert）：固定在页面底部，宽度自适应，文字清晰可读 */
+.hw-a11y-toast{
+    position:fixed;
+    left:50%;
+    bottom:16px;
+    transform:translate(-50%, 150%);
+    z-index:100000;
+    display:none;
+    align-items:center;
+    gap:12px;
+    width:min(92vw, 560px);
+    padding:14px 16px;
+    border-radius:14px;
+    background:#2b2638;
+    color:#f7f4fc;
+    box-shadow:0 8px 24px #0006;
+    line-height:1.6;
+    text-align:left;
+}
+.hw-a11y-toast.is-visible{
+    display:flex;
+    animation:hwToastIn .2s ease-out;
+}
+.hw-a11y-toast.is-error{
+    background:#5a1f1a;
+    border:1px solid #ff8a80;
+    color:#ffe7e3;
+}
+.hw-a11y-toast-text{
+    flex:1 1 auto;
+}
+.hw-a11y-toast-close{
+    flex:0 0 auto;
+    min-height:44px;
+    min-width:44px;
+    padding:8px 14px;
+    border:none;
+    border-radius:10px;
+    background:#7c5cbf;
+    color:#fff;
+    font-size:15px;
+    cursor:pointer;
+}
+@keyframes hwToastIn{
+    from{ transform:translate(-50%, 120%); opacity:0; }
+    to{ transform:translate(-50%, 0); opacity:1; }
+}
+@media (prefers-reduced-motion: reduce){
+    .hw-a11y-toast.is-visible{ animation:none; transform:translate(-50%, 0); }
+}
+
+/* ④ 隐私说明（每个测试子页 main 末尾一行，页脚之前） */
+.hw-priv{
+    max-width:700px;
+    margin:18px auto 8px;
+    padding:10px 14px;
+    border-radius:12px;
+    background:rgba(124,92,191,.10);
+    color:#4a4458;
+    font-size:14px;
+    line-height:1.6;
+    text-align:center;
+}
+body.dark-mode .hw-priv,
+body.hardware-dark .hw-priv{
+    background:rgba(187,156,255,.12) !important;
+    color:#d2c8e6 !important;
+}
+
+/* ⑤ 暗色状态色提亮：.ok/.no/.warn 在 #1e1e2a 卡片上达到 4.5:1 以上（亮色用各页基础色） */
+body.dark-mode .ok,
+body.hardware-dark .ok{ color:#6ee7a0 !important; }
+body.dark-mode .no,
+body.hardware-dark .no{ color:#ff8a80 !important; }
+body.dark-mode .warn,
+body.hardware-dark .warn{ color:#ffc266 !important; }
+
+/* 亮色状态色加深（在 #fbf9fe/#eee 底上均 ≥4.5:1） */
+.ok{ color:#1d7a4a; }
+.no{ color:#c0392b; }
+.warn{ color:#9a5200; }
+
+
+/* =========================================================================
+   区块：2026-12-27 无障碍修复补充（硬件测试页覆盖层，写在最后）
+   内容：① 返回按钮 .hardware-back 从「fixed 右上角」改成内容流里的右浮动定位，
+         避免与站壳 header / 公告条重叠；② 硬件页内状态文字在暗色下提亮到足够对比度
+         （盖过本文件后面各页内联深色覆盖层对 p/.desc 等写的 #aaaaaa）。
+   ========================================================================= */
+/* ① 返回按钮：不再 fixed 浮在右上角，改为相对定位、靠右放在内容流里，页头/公告条不再被遮挡 */
+.hardware-back{
+    position:relative !important;
+    top:auto !important;
+    right:auto !important;
+    left:auto !important;
+    bottom:auto !important;
+    z-index:auto !important;
+    display:inline-block;
+    float:right;
+    margin:8px 0 12px 12px !important;
+    min-height:44px !important;
+    line-height:1.4;
+}
+/* 链接形式的返回按钮（头部 .mm-back-home 由站壳样式控制，这里只管 .hardware-back 按钮） */
+a.hardware-back{
+    text-decoration:none;
+    text-align:center;
+}
+
+
+/* 硬件页内状态文字：暗色下保持足够亮（盖过各页内联覆盖层的 #aaaaaa 规则） */
+body.dark-mode #status,
+body.dark-mode #message,
+body.dark-mode .hw-status{
+    color:#eeeeee !important;
+}
+body.dark-mode #status.is-error,
+body.dark-mode #message.is-error{
+    color:#ffd7d2 !important;
+}
+/* 内联写了 color:#595959 的说明文字（#userAgent、sensors 的 .small 等）在暗色卡片上只有 2.44:1：
+   硬件测试页统一在暗色下提亮到 #b8b8c8 以上；各页内联样式优先级低于带 !important 的规则，可覆盖。 */
+body.dark-mode #userAgent,
+body.dark-mode .small,
+body.dark-mode .note,
+body.dark-mode .desc{
+    color:#c6c6d4 !important;
+}
+body.dark-mode #status,
+body.dark-mode .status{
+    color:#eeeeee !important;
+}
+/* #micHint 等带内联 color 的提示文字：暗色卡片上原 #595959 只有 2.45:1，统一提亮 */
+body.dark-mode #micHint{
+    color:#c6c6d4 !important;
+}
+
+/* 视觉隐藏但对读屏可见的标题（P2-21：h1 后补 h2 避免跳到页脚 h3 跳级） */
+.sr-only,
+.hw-sr{
+    position:absolute !important;
+    width:1px !important;
+    height:1px !important;
+    padding:0 !important;
+    margin:-1px !important;
+    overflow:hidden !important;
+    clip:rect(0,0,0,0) !important;
+    white-space:nowrap !important;
+    border:0 !important;
 }

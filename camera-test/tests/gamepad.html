@@ -4,7 +4,7 @@
   用途：显示浏览器 Gamepad（游戏手柄）接口提供的设备信息；把标准布局上的按钮、扳机和左右摇杆实时映射到
         视觉指示；按输入秒数请求手柄震动执行器（vibrationActuator）的 dual-rumble（双马达）震动效果。
   共享资源：/site-config.js?v=8（head 首部同步加载）；../hardware.css（硬件测试通用主题和返回按钮）；
-            /site-system.css?v=26（全站设计系统基础层）；/site-shell.js?v=27（页尾 defer 延后加载的共享外壳）。
+            /site-system.css?v=27（全站设计系统基础层）；/site-shell.js?v=28（页尾 defer 延后加载的共享外壳）。
   DOM（Document Object Model，文档对象模型，即页面元素树）id：#status 连接状态；#device 设备 id；
             #strongTime/#weakTime 左右震动秒数；视觉反馈 #b0..#b5、#b8/#b9、#b12..#b15、#lt/#rt、#ltValue/#rtValue、
             #leftDot/#leftValue、#rightDot/#rightValue。震动按钮用内联 onclick 调全局函数，不通过 id 绑定。
@@ -53,7 +53,7 @@ h1{
 }
 
 #device{
-    color:#666;
+    color:#595959;
     font-size:14px;
     word-break:break-all;
 }
@@ -133,7 +133,7 @@ h1{
 .value{
     font-size:13px;
     margin-top:8px;
-    color:#666;
+    color:#595959;
 }
 
 button{
@@ -226,19 +226,52 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🎮 手柄测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 <body>
@@ -247,15 +280,23 @@ body.dark-mode .hardware-back{
 <!-- 区块：全站返回入口与页面标题；.mm-back-home 指向主站根路径，供共享脚本 site-shell.js 识别并纳入统一外框，不绑定手柄逻辑。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<main id="mmMain">
+<button
+class="hardware-back"
+onclick="location.href='../index.html'">
+← 返回硬件大厅
+</button>
+
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 手柄测试</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <!-- 区块：手柄连接状态；#status 由连接/断开事件和 getCurrentGamepad() 更新，#device 显示 event.gamepad.id 或轮询到的 pad.id，初始提示用户先连接并按任意普通按键。 -->
-<div id="status">
+<div id="status" role="status" aria-live="polite" aria-atomic="true">
 请连接手柄，然后按任意普通按键
 </div>
 
 <div id="device"></div>
-
 
 <!-- 区块：手柄震动面板；#strongTime 是左/强马达秒数，#weakTime 是右/弱马达秒数，四个按钮的内联 onclick 分别调用全局 vibrateStrong()、vibrateWeak()、vibrateBoth()、stopGamepadVibration()。结果只体现在设备是否震动，不在面板显示文字。 -->
 <div class="controller">
@@ -271,7 +312,8 @@ id="strongTime"
 type="number"
 min="0.1"
 step="0.1"
-value="1">
+value="1"
+aria-label="强震动持续秒数">
 
 秒
 
@@ -286,7 +328,8 @@ id="weakTime"
 type="number"
 min="0.1"
 step="0.1"
-value="1">
+value="1"
+aria-label="弱震动持续秒数">
 
 秒
 
@@ -312,7 +355,6 @@ value="1">
 
 </div>
 
-
 <!-- 区块：肩键 LB/RB；#b4/#b5 的 pressed 类由 updateButton() 按标准 buttons[4]/[5].pressed 切换，这里只显示状态、不接收点击。 -->
 <div class="row">
 
@@ -326,7 +368,6 @@ LB
 
 </div>
 
-
 <div>
 
 <b>RB</b>
@@ -338,7 +379,6 @@ RB
 </div>
 
 </div>
-
 
 <!-- 区块：模拟扳机 LT/RT；#lt/#rt 是填充条，updateTrigger() 按标准 buttons[6]/[7].value 改其 width，#ltValue/#rtValue 写四舍五入后的百分比文字。 -->
 <div class="row">
@@ -362,7 +402,6 @@ class="value">
 
 </div>
 
-
 <div>
 
 <b>RT</b>
@@ -384,7 +423,6 @@ class="value">
 
 </div>
 
-
 <!-- 区块：面键 X/Y/B/A；页面从左到右固定为 #b2(X)、#b3(Y)、#b1(B)、#b0(A)，不是按画面顺序编号；updateButton() 按标准 buttons 索引切换 pressed 类。 -->
 <div class="row">
 
@@ -405,7 +443,6 @@ A
 </div>
 
 </div>
-
 
 <!-- 区块：左右摇杆；updateStick() 读取标准 axes[0..3]，移动 #leftDot/#rightDot 并在 #leftValue/#rightValue 写 X/Y 两位小数；底座和圆点尺寸由上方 .stick/.stick-dot 控制。 -->
 <div class="row">
@@ -432,7 +469,6 @@ Y 0.00
 
 </div>
 
-
 <div>
 
 <h3>右摇杆</h3>
@@ -456,7 +492,6 @@ Y 0.00
 </div>
 
 </div>
-
 
 <!-- 区块：十字键；#b12/#b14/#b13/#b15 分别代表上/左/下/右，由标准 buttons[12..15].pressed 驱动 updateButton() 的 pressed 类。 -->
 <h3>十字键</h3>
@@ -485,7 +520,6 @@ Y 0.00
 
 </div>
 
-
 <!-- 区块：菜单/辅助键；#b8/#b9 对应常见标准布局中的选择/开始等按键，仍由 updateButton() 按 buttons[8]/[9].pressed 同步状态。 -->
 <div class="row">
 
@@ -499,15 +533,7 @@ Y 0.00
 
 </div>
 
-
 <!-- 区块：硬件大厅返回按钮；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做相对路径跳转，不涉及手柄权限。 -->
-<button
-class="hardware-back hardware-back"
-onclick="location.href='../index.html'">
-← 返回硬件大厅
-</button>
-
-
 <script>
 
 /*
@@ -536,7 +562,6 @@ if(localStorage.getItem("theme") !== "light"){
 
 }
 
-
 /* ============================
    手柄
 ============================ */
@@ -545,7 +570,6 @@ if(localStorage.getItem("theme") !== "light"){
 let gamepad = null;
 
 let vibrationBusy = false;  // 一次 playEffect 尚未结束时忽略新的震动请求，避免并发/状态重叠
-
 
 /*
  * gamepadconnected 事件的匿名回调（无返回值）。
@@ -571,7 +595,6 @@ window.addEventListener(
 
     }
 );
-
 
 /*
  * gamepaddisconnected 事件的匿名回调（无返回值）。
@@ -603,7 +626,6 @@ window.addEventListener(
     }
 );
 
-
 /*
  * 从浏览器取得当前应显示的 Gamepad 最新状态。
  * @returns {Gamepad|null} 先按已记住的 gamepad.index 查（数组槽可能为空）；否则遍历所有非空槽，选中后同步
@@ -629,7 +651,6 @@ function getCurrentGamepad(){
         return pads[gamepad.index];
 
     }
-
 
     // 事件未触发或旧引用失效时，从浏览器列表补选第一个非空手柄；选中后把连接状态和设备信息同步到界面。
     for(
@@ -659,7 +680,6 @@ function getCurrentGamepad(){
     return null;
 
 }
-
 
 /*
  * 取得当前手柄的震动执行器，并在不可用时用浏览器 alert（阻塞式提示框）告知用户。
@@ -698,7 +718,6 @@ function getVibrationActuator(){
     return pad.vibrationActuator;
 
 }
-
 
 /*
  * 按 #strongTime 的秒数请求左/强马达震动，同时把右/弱马达强度设为 0。
@@ -755,7 +774,6 @@ function playDualRumble(actuator, durationMs, strongMagnitude, weakMagnitude){
 
 }
 
-
 function vibrateStrong(){
 
     const actuator =
@@ -773,7 +791,6 @@ function vibrateStrong(){
     playDualRumble(actuator, seconds * 1000, 1, 0);
 
 }
-
 
 /*
  * 按 #weakTime 的秒数请求右/弱马达震动，同时把左/强马达强度设为 0。
@@ -798,7 +815,6 @@ function vibrateWeak(){
     playDualRumble(actuator, seconds * 1000, 0, 1);
 
 }
-
 
 /*
  * 同时请求强、弱两个马达震动，时长取 #strongTime 与 #weakTime 中较大的秒数。
@@ -831,7 +847,6 @@ function vibrateBoth(){
 
 }
 
-
 /*
  * 请求停止当前手柄震动（“停止”按钮的内联 onclick 调用它）。
  * @returns {void} 无返回值。
@@ -862,7 +877,6 @@ function stopGamepadVibration(){
     }
 
 }
-
 
 /* ============================
    按钮
@@ -911,7 +925,6 @@ function updateButton(
 
 }
 
-
 /* ============================
    摇杆
 ============================ */
@@ -940,12 +953,10 @@ function updateStick(
     let py =
         pad.axes[y] || 0;
 
-
     const dot =
         document.getElementById(
             dotId
         );
-
 
     // left/top 都以 47px 为起点、45px 为每单位轴值的偏移；圆点宽 25px，所以 -1 到 1 时位置约在 2px 到 92px。
     dot.style.left =
@@ -953,7 +964,6 @@ function updateStick(
 
     dot.style.top =
         (47 + py * 45) + "px";
-
 
     // 读数用 innerHTML 的换行标签分两行；px/py 已被 Number 轴值转换为数字，toFixed(2) 固定两位小数。
     document.getElementById(
@@ -965,7 +975,6 @@ function updateStick(
         py.toFixed(2);
 
 }
-
 
 /* ============================
    扳机
@@ -990,12 +999,10 @@ function updateTrigger(
     const value =
         pad.buttons[index]?.value || 0;
 
-
     document.getElementById(
         fillId
     ).style.width =
         value * 100 + "%";
-
 
     document.getElementById(
         valueId
@@ -1005,7 +1012,6 @@ function updateTrigger(
         ) + "%";
 
 }
-
 
 /* ============================
    主循环
@@ -1021,7 +1027,6 @@ function update(){
 
     const pad =
         getCurrentGamepad();
-
 
     // 只有取到 pad 才读取 buttons/axes；没有手柄时保留面板上次静态样式，继续循环等待，不清空也不报错。
     if(pad){
@@ -1040,7 +1045,6 @@ function update(){
 
         }
 
-
         // 标准映射：左摇杆占 axes[0]、axes[1]（先水平后垂直）；下方右摇杆占 axes[2]、axes[3]。
         updateStick(
             pad,
@@ -1050,7 +1054,6 @@ function update(){
             "leftValue"
         );
 
-
         updateStick(
             pad,
             2,
@@ -1059,7 +1062,6 @@ function update(){
             "rightValue"
         );
 
-
         // 标准映射：buttons[6] 是 LT、buttons[7] 是 RT，使用模拟值 value（约 0 到 1）而不是 pressed 布尔值。
         updateTrigger(
             pad,
@@ -1067,7 +1069,6 @@ function update(){
             "lt",
             "ltValue"
         );
-
 
         updateTrigger(
             pad,
@@ -1078,7 +1079,6 @@ function update(){
 
     }
 
-
     // 预约下一个显示帧再执行 update()；持续轮询是发现未触发连接事件的手柄所需的代价，本页没有取消循环的逻辑。
     requestAnimationFrame(
         update
@@ -1086,13 +1086,16 @@ function update(){
 
 }
 
-
 // 脚本加载后立即启动第一帧轮询，不需要先连接手柄。
 update();
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

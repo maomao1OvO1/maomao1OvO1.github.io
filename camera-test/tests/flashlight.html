@@ -4,8 +4,8 @@
   用途：检测浏览器能否通过摄像头轨道的 Torch（手电筒）能力控制设备闪光灯，并在页面内开关；
         不包含屏幕补光或频闪测试。页面加载即检测，只有点击 #toggle 才切换闪光灯。
   共享资源：/site-config.js?v=8（head 首部同步加载，负责全站运行模式与早期主题恢复）；
-            ../hardware.css（硬件测试通用按钮和深色样式）；/site-system.css?v=26（全站设计系统基础层）；
-            /site-shell.js?v=27（页尾 defer 延后加载的站点共享外壳）。本页不依赖第三方库。
+            ../hardware.css（硬件测试通用按钮和深色样式）；/site-system.css?v=27（全站设计系统基础层）；
+            /site-shell.js?v=28（页尾 defer 延后加载的站点共享外壳）。本页不依赖第三方库。
   DOM（Document Object Model，文档对象模型，即页面元素树）id：#icon 手电筒图标；#status 检测结果；
             #toggle 开关按钮；#mode 控制方式；#flash 闪光灯能力；#support 接口支持；#state 开关文字；
             #message 提示卡。它们都由第一段内联脚本写入。
@@ -27,7 +27,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1.0">
 
-<title>🔦 手电筒测试</title>
+<title>手电筒测试</title>
 
 <link rel="stylesheet" href="../hardware.css">
 
@@ -52,7 +52,7 @@ h1{
 }
 
 .subtitle{
-    color:#777;
+    color:#595959;
     margin-bottom:25px;
 }
 
@@ -206,19 +206,52 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🔦 手电筒测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 <body>
@@ -229,12 +262,19 @@ body.dark-mode .hardware-back{
 
 <div class="container">
 
+<main id="mmMain">
+<button
+class="hardware-back hardware-back"
+onclick="location.href='../index.html'">
+← 返回硬件大厅
+</button>
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-flashlight.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 手电筒测试</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <div class="subtitle">
 测试设备摄像头闪光灯 / 手电筒控制能力
 </div>
-
 
 <!-- 区块：手电筒交互卡片；#icon 由 toggleTorch() 增删 on 类，#status/#toggle 由 checkTorch() 写检测结果与按钮文字和可用状态；点击 #toggle 由 toggleTorch() 处理。 -->
 <div class="card">
@@ -245,7 +285,10 @@ class="flashlight-icon">
 </div>
 
 <div id="status"
-class="status">
+class="status"
+role="status"
+aria-live="polite"
+aria-atomic="true">
 正在检测……
 </div>
 
@@ -254,7 +297,6 @@ class="status">
 </button>
 
 </div>
-
 
 <!-- 区块：检测详情卡；#mode 显示控制方式，#flash 显示 Torch 支持情况，#support 显示浏览器接口结论，#state 只在 toggleTorch() 成功切换后更新。文字初值由 HTML 给出，checkTorch() 覆盖。 -->
 <div class="card">
@@ -285,23 +327,17 @@ class="status">
 
 </div>
 
-
 <!-- 区块：权限/兼容提示卡；#message 初始为等待检测，checkTorch() 与 toggleTorch() 用 innerHTML 更新授权、兼容或控制失败说明。 -->
 <div id="message"
-class="card">
+class="card"
+role="status"
+aria-live="polite"
+aria-atomic="true">
 请等待检测完成。
 </div>
 
-
 <!-- 区块：硬件大厅返回按钮；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做本页相对路径跳转，不涉及设备权限。 -->
-<button
-class="hardware-back hardware-back"
-onclick="location.href='../index.html'">
-← 返回硬件大厅
-</button>
-
 </div>
-
 
 <script>
 /*
@@ -329,7 +365,6 @@ let torchSupported=false;
 let torchOn=false;
 
 let torchBusy=false;  // 开关约束请求进行中：连点会被忽略，避免并发 applyConstraints 与状态错乱
-
 
 /*
  * 申请摄像头并取出第一条视频轨道，供 Torch 控制使用。
@@ -360,11 +395,9 @@ async function getCamera(){
 
             });
 
-
         // 一条媒体流可能包含多条轨道；Torch 是视频轨道的能力，这里只取视频轨道，不把音频轨道误当作控制目标。
         const tracks=
             stream.getVideoTracks();
-
 
         // 极少数情况下拿到流却没有视频轨道，按失败处理，避免后面读取 undefined。
         if(!tracks.length){
@@ -375,9 +408,7 @@ async function getCamera(){
 
         }
 
-
         track=tracks[0];
-
 
         return track;
 
@@ -391,7 +422,6 @@ async function getCamera(){
     }
 
 }
-
 
 /*
  * 检测浏览器/设备是否允许网页控制 Torch，并渲染检测结果与按钮初始状态。
@@ -416,7 +446,6 @@ async function checkTorch(){
     const message=
         document.getElementById("message");
 
-
     // 先探测 API 是否存在，避免旧浏览器或非安全上下文访问 undefined.getUserMedia 时直接抛错；不满足时不再申请权限。
     if(
         !navigator.mediaDevices ||
@@ -438,10 +467,8 @@ async function checkTorch(){
 
     }
 
-
     const currentTrack=
         await getCamera();
-
 
     // getCamera() 已把异常降级为 null；这里给用户可读的拒绝/无摄像头回退，并封住后续测试入口。
     if(!currentTrack){
@@ -457,28 +484,23 @@ async function checkTorch(){
         ).textContent=
             "无法检测";
 
-
         document.getElementById(
             "support"
         ).textContent=
             "无法确认";
-
 
         button.textContent=
             "无法测试";
 
         button.disabled=true;
 
-
         message.innerHTML=
             "请允许浏览器使用摄像头权限。<br>" +
             "手电筒控制通常依赖后置摄像头的闪光灯。";
 
-
         return;
 
     }
-
 
     // getCapabilities 并非所有浏览器/轨道都提供；没有该方法时用空对象，后续按“无 Torch 能力”处理，而不是直接抛错。
     const capabilities=
@@ -486,17 +508,14 @@ async function checkTorch(){
         ? currentTrack.getCapabilities()
         : {};
 
-
     // 采用严格比较，只有能力对象明确报告布尔 true 才开放按钮；不要把非布尔值误当支持。能力声明也不保证硬件一定执行成功。
     torchSupported=
         capabilities.torch === true;
-
 
     document.getElementById(
         "mode"
     ).textContent=
         "Camera Track";
-
 
     document.getElementById(
         "flash"
@@ -505,14 +524,12 @@ async function checkTorch(){
         ? "支持"
         : "未检测到";
 
-
     document.getElementById(
         "support"
     ).textContent=
         torchSupported
         ? "支持手电筒控制"
         : "浏览器未提供控制接口";
-
 
     // 能力可用：按钮保持可点击，提示用户下一步实测；真正切换在 toggleTorch()，这里不申请额外权限。
     if(torchSupported){
@@ -523,10 +540,8 @@ async function checkTorch(){
         status.className=
             "status success";
 
-
         button.textContent=
             "🔦 打开手电筒";
-
 
         message.innerHTML=
             "检测到浏览器提供的 Torch 控制接口。<br>" +
@@ -541,13 +556,10 @@ async function checkTorch(){
         status.className=
             "status warning";
 
-
         button.textContent=
             "不支持";
 
-
         button.disabled=true;
-
 
         message.innerHTML=
             "当前设备或浏览器没有提供 " +
@@ -558,7 +570,6 @@ async function checkTorch(){
     }
 
 }
-
 
 /*
  * 点击 #toggle 时切换 Torch；只有已有轨道且能力检测为 true 才继续。
@@ -586,18 +597,14 @@ async function toggleTorch(){
 
     torchBusy = true;
 
-
     const button=
         document.getElementById("toggle");
-
 
     const status=
         document.getElementById("status");
 
-
     const icon=
         document.getElementById("icon");
-
 
     // 记录上一次「已确认」的状态：失败时回滚到它，而不是一律当作关闭，避免关闭失败后界面谎称已关灯。
     const previousOn=
@@ -605,7 +612,6 @@ async function toggleTorch(){
 
     const nextOn=
         !previousOn;
-
 
     try{
 
@@ -621,7 +627,6 @@ async function toggleTorch(){
 
         });
 
-
         /* 已 await 成功，才把本地状态与界面同步为目标值。 */
         torchOn = nextOn;
 
@@ -631,7 +636,6 @@ async function toggleTorch(){
             torchOn
             ? "开启"
             : "关闭";
-
 
         /* 开启成功：图标加 .on 发光、状态用 success，按钮切成关闭动作并移除 .off；
            关闭成功：恢复默认状态色，按钮加 .off 变灰并切回打开动作。 */
@@ -697,13 +701,11 @@ async function toggleTorch(){
         status.className=
             "status error";
 
-
         document.getElementById(
             "message"
         ).innerHTML=
             "浏览器拒绝了手电筒控制请求。<br>" +
             "这通常是浏览器或设备权限限制。";
-
 
         button.textContent=
             previousOn
@@ -723,7 +725,6 @@ async function toggleTorch(){
     }
 
 }
-
 
 /*
  * 页面隐藏或离开时的清理回调（pagehide 监听器里的匿名箭头函数；无参数、无返回值）。
@@ -760,7 +761,6 @@ window.addEventListener(
 
         }
 
-
         if(stream){
 
             // getTracks() 包含流中的全部音视频轨道；匿名箭头回调接收 forEach 传入的每条轨道 t，调用 t.stop() 停止它并返回 undefined。
@@ -774,7 +774,6 @@ window.addEventListener(
     }
 );
 
-
 // 使用命名函数 toggleTorch 注册点击监听，不立即调用；每次点击触发一次异步切换。
 document.getElementById(
     "toggle"
@@ -783,12 +782,10 @@ document.getElementById(
     toggleTorch
 );
 
-
 // 页面加载即启动检测；这一步会触发摄像头授权提示，而不是等用户点按钮。
 checkTorch();
 
 </script>
-
 
 <script>
 /*
@@ -822,7 +819,11 @@ applyMainTheme();
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

@@ -12,9 +12,9 @@
     用户、留言、TTS 词表/偏好由 maomao-admin-api（Admin SDK）处理，本页不直接访问。
     不要因为页面能显示就放宽规则，也不要擅自改规则、写真实凭据或发布线上规则。
 
-    【依赖与数据】/site-config.js?v=8、/gate.js?v=6、/site-shell.js?v=27、
-    /owner/owner-admin.css?v=1、/owner/owner-nav.js?v=1，全站样式 bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=26 与图标层；gstatic 固定 9.23.0 的 Firebase
+    【依赖与数据】/site-config.js?v=8、/gate.js?v=6、/site-shell.js?v=28、
+    /owner/owner-admin.css?v=2、/owner/owner-nav.js?v=1，全站样式 bg.css?v=8、
+    responsive.css?v=4、site-system.css?v=27 与图标层；gstatic 固定 9.23.0 的 Firebase
     compat app/auth，../firebase-config.js 注入 window.FIREBASE_CONFIG。数据来自 Firestore
     REST 的 scores、special/vips；保存名单 PATCH special/vips，新增/覆盖/修改分数写 scores，
     删除带 ID token 删 scores 文档；localStorage 只读 theme。
@@ -115,9 +115,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <!-- 站长后台统一皮肤：owner-admin.css 在旧内联 style 之后加载，用 token 覆盖旧灰底/毛玻璃外观；不改变本页脚本与权限。 -->
-<link rel="stylesheet" href="/owner/owner-admin.css?v=1">
+<link rel="stylesheet" href="/owner/owner-admin.css?v=2">
 <meta name="description" content="排行榜管理 · 毛毛 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -144,6 +144,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：页面标题 —— 普通访客只看到友好提示标题；真正的管理页标题 #adminPageTitle 默认 hidden，
      仅 MMOwner.isOwner（UID 匹配且邮箱已验证）通过后显示，避免直接访问时露出半截后台。 -->
+<main id="mmMain">
 <h1 id="ownerGateTitle">这里是站长自留地</h1>
 <h1 id="adminPageTitle" style="display:none"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 排行榜管理</h1>
 
@@ -169,8 +170,8 @@ if(localStorage.getItem("theme") !== "light"){
 			<select id="gameSel" aria-label="选择游戏"></select>
 			<button onclick="loadAll()">刷新</button>
 		</div>
-		<div class="msg" id="msg">加载中...</div>
-		<div id="list"></div>
+		<div class="msg" id="msg" role="status" aria-live="polite">加载中...</div>
+		<div id="list" role="table" aria-label="当前游戏成绩列表"></div>
 	</div>
 
     <!-- 第二块：为当前所选游戏添加/覆盖一条记录（公开写，与 report.js 同样的文档 ID 规则） -->
@@ -206,7 +207,7 @@ if(localStorage.getItem("theme") !== "light"){
     <div class="box">
         <div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-hw-palette.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 呼吸灯名单（排行榜彩色特效 · 你 + 授权的人）</div>
 		<div class="msg" id="vipMsg"></div>
-		<div id="vipList"></div>
+		<div id="vipList" role="list" aria-label="呼吸灯名单"></div>
 		<!-- 呼吸灯名单的输入与按钮放在 adm-form-row；提示文字用 .adm-inline-note 跟随亮暗主题。 -->
 		<div class="adm-form-row adm-form-row--vip" style="margin-top:8px;">
 			<input id="vipName" placeholder="玩家名" aria-label="加入呼吸灯名单的玩家名">
@@ -222,6 +223,7 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 区块：Firebase 依赖与公开配置 —— 固定版本 9.23.0 的 compat 构建提供全局 firebase；
      ../firebase-config.js 设置 window.FIREBASE_CONFIG，供 auth 回调前初始化。这些脚本同步
      加载并按顺序执行，必须先于下方使用 firebase 的主管理脚本。 -->
+</main>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="../firebase-config.js"></script>
@@ -387,9 +389,10 @@ function renderVip(names){
     // 不把 n 拼到 HTML 或内联 onclick 里，防止名字中的引号/标签破坏页面（XSS）。n 由 forEach 参数传入，
     // 每次循环形成独立绑定，点击「移除」调用 removeVip(n) 从云端名单中删去该名字后保存。
     names.forEach(function(n){
-        var row = document.createElement("div"); row.className = "rowsc"; row.style.borderBottom = "1px solid #eee";
+        var row = document.createElement("div"); row.className = "rowsc"; row.style.borderBottom = "1px solid #eee"; row.setAttribute("role", "listitem");
         var span = document.createElement("span"); span.style.display = "inline-block"; span.style.minWidth = "120px"; span.textContent = n;
         var btn = document.createElement("button"); btn.className = "danger"; btn.textContent = "移除"; btn.style.marginLeft = "8px";
+        btn.setAttribute("aria-label", "从呼吸灯名单移除 " + n);
         btn.onclick = function(){ removeVip(n); };
         row.appendChild(span); row.appendChild(btn); box.appendChild(row);
     });
@@ -664,20 +667,25 @@ function loadAll(){
 
             var row = document.createElement("div");
             row.className = "rowsc";
+            row.setAttribute("role", "row");
 
             var meta = document.createElement("span");
             meta.className = "rmeta";
+            meta.setAttribute("role", "cell");
             var b = document.createElement("b"); b.textContent = ent.name; meta.appendChild(b);
             meta.appendChild(document.createTextNode("　" + ent.score + " " + (GAMES[game].unit||"")));
             row.appendChild(meta);
 
-            if (dtStr){ var sm = document.createElement("small"); sm.textContent = "(" + dtStr + ")"; row.appendChild(sm); }
+            if (dtStr){ var sm = document.createElement("small"); sm.textContent = "(" + dtStr + ")"; sm.setAttribute("role", "cell"); row.appendChild(sm); }
 
             var btns = document.createElement("span");
             btns.className = "btns";
+            btns.setAttribute("role", "cell");
             var mb = document.createElement("button"); mb.className = "sec"; mb.textContent = "改";
+            mb.setAttribute("aria-label", "修改玩家 " + ent.name + " 的成绩");
             mb.dataset.act = "mod"; mb.dataset.name = ent.name; mb.dataset.score = ent.score;
             var db = document.createElement("button"); db.className = "danger"; db.textContent = "删";
+            db.setAttribute("aria-label", "删除玩家 " + ent.name + " 的成绩");
             db.dataset.act = "del"; db.dataset.name = ent.name; db.dataset.docid = ent.docId;
             btns.appendChild(mb); btns.appendChild(db);
             row.appendChild(btns);
@@ -889,7 +897,7 @@ function deletePlayerAll(){
 
 <!-- 统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与成绩读写）。 -->
 <script src="/owner/owner-nav.js?v=1" defer></script>
-<script src="/site-shell.js?v=27" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 </html>

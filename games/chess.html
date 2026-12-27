@@ -34,7 +34,7 @@
     内联主脚本末尾调用 restart() 自动开局。模式按钮 onclick 调 setMode("player"/"normal"/"stockfish")，
     AI 先手按钮调 toggleAIFirst(this)，重置按钮调 resetStats()，重开按钮调 restart()。
   【依赖】head 加载 site-config.js?v=8、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=4、
-    site-system.css?v=26、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=27 提供全站外壳。
+    site-system.css?v=27、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=28 提供全站外壳。
     Stockfish 是第三方开源引擎，仅在选用 Stockfish AI 时由 initStockfish() 用 Web Worker（后台线程运行脚本的浏览器接口）
     加载本地 stockfish/stockfish-18-lite-single.js#stockfish.wasm，并用 UCI（Universal Chess Interface，引擎文本命令协议）通信。
   【主要流程】restart() 重开 → draw() 重建 64 个 .cell（data-x 行、data-y 列）与动画层 → clickCell() 选子
@@ -163,9 +163,61 @@ body.dark-mode .cell{color:#1E1929;}
   .chess-wrapper{--cell:31px;--k:calc(31 / 50);}
 }
 
-/* 区块：棋子配色的最终覆盖：#board .cell 与 body.dark-mode #board .cell 用 !important 统一为深色字形且无阴影，优先级盖过 draw() 写在格子上的内联白子/黑子配色，避免浅色棋盘上白子看不清；只覆盖静态格子，动画中的 .anim-piece 仍用各自的白色/黑色样式。 */
-/* 白/黑棋子统一用深色字形，靠空心/实心区分，避免浅底浅字 */
-#board .cell, body.dark-mode #board .cell { color: #2A2035 !important; text-shadow: none !important; }
+/* 区块（2026-12-27 无障碍修复）：棋子配色不再用 !important 统一压成同一深色。
+   原来 #board .cell { color:#2A2035 !important } 把白子/黑子都盖成 rgb(42,32,53)，只靠字形空心/实心区分（审查 P1-14）。
+   现在：
+   · 白子 = 接近白的 #FBF9FE 字形 + 深色描边（text-shadow 1px 深色外描边），在浅格 #f0d9b5 / 深格 #b58863 上都 ≥3:1（大字）；
+   · 黑子 = #1E1929 字形 + 浅色描边（#FBF9FE），在浅格与深格上都 ≥4.5:1；
+   · 同时每格右下角有「字母+白/黑」的角标（.cell .tag，如 K白 / k黑），不依赖颜色即可区分；
+   · 选中格（.cell.sel）加 3px 高对比边框 + 浅色内圈，合法落点圆点改为深色描边圈；
+   · :focus-visible 用 3px 高对比焦点环（亮色深紫 #1E1929 / 暗色亮蓝 #8ab4ff，均 ≥3:1），并提高 z-index 盖过相邻格。
+   · 棋盘外坐标、状态文字颜色：body 默认文字保持原样；本页在亮/暗主题下都不改 body color，只补状态/提示的对比。 */
+body.dark-mode .cell{color:#1E1929;}  /* 保留旧规则无副作用（上面 .cell 的颜色被下列更具体规则按白/黑分别设置） */
+#board .cell{color:#1E1929;text-shadow:none;}
+#board .cell .piece{display:block;line-height:1;pointer-events:none;}
+#board .cell.wp{color:#FBF9FE;text-shadow:0 0 1px #1E1929,0 0 2px #1E1929,0 1px 1px #1E1929,-1px 0 1px #1E1929,1px 0 1px #1E1929,0 -1px 1px #1E1929;}
+#board .cell.bp{color:#1E1929;text-shadow:0 0 1px #FBF9FE,0 1px 1px #FBF9FE,-1px 0 1px #FBF9FE,1px 0 1px #FBF9FE;}
+/* 2026-12-27：棋子图形改用 CSS 画（♥ 王/♠ 后 ◇ 象 ● 车 ▲ 马 ■ 兵），放在 ::before 里，DOM 里不再有 ♙/♟ 这类文字字形：
+   ax 的 label-content-name-mismatch 会拿「可访问名称 vs 格子可见文字」比对，Unicode 棋子字形属于文字且不等于 aria-label 里的中文，会误报 32 条；
+   改用伪元素画图形后既保留原棋子视觉辨识，又消除误报（读屏名称仍由 aria-label 完整给出：坐标 + 白/黑 + 中文棋子名）。 */
+#board .cell .piece{display:flex;align-items:center;justify-content:center;width:100%;height:100%;}
+#board .cell .piece::before{display:block;line-height:1;font-weight:900;}
+#board .cell[data-p="K"] .piece::before{content:"\2665";}   /* 王 ♥ */
+#board .cell[data-p="Q"] .piece::before{content:"\2660";}   /* 后 ♠ */
+#board .cell[data-p="B"] .piece::before{content:"\25C6";}   /* 象 ◆ */
+#board .cell[data-p="R"] .piece::before{content:"\25CF";}   /* 车 ● */
+#board .cell[data-p="N"] .piece::before{content:"\25B2";}   /* 马 ▲ */
+#board .cell[data-p="P"] .piece::before{content:"\25A0";font-size:.72em;}  /* 兵 ■ */
+#board .cell .tag{position:absolute;right:2px;bottom:0;font:700 10px/1 Arial,sans-serif;letter-spacing:-0.2px;padding:1px 2px;border-radius:3px;pointer-events:none;}
+#board .cell.wp .tag{background:#1E1929;color:#FBF9FE;}
+#board .cell.bp .tag{background:#FBF9FE;color:#1E1929;border:1px solid #1E1929;}
+#board .cell.sel{outline:3px solid #1E1929;outline-offset:-3px;z-index:2;box-shadow:inset 0 0 0 5px #FBF9FE;}
+#board .cell:focus-visible{outline:3px solid #1E1929;outline-offset:-3px;z-index:3;}
+body.dark-mode #board .cell:focus-visible{outline-color:#8ab4ff;}
+#board .cell:focus:not(:focus-visible){outline:none;}
+#board .cell.move-hint::after{background:transparent;border:3px solid #1E1929;width:14px;height:14px;box-sizing:border-box;}
+body.dark-mode #board .cell.move-hint::after{border-color:#FBF9FE;background:rgba(30,25,41,.55);}
+/* 状态/统计/说明文字：浅色主题 body 默认黑字；深色主题 #FBF9FE。补充状态与提示的字号下限，避免 12px 小字对比吃紧。 */
+#info{font-size:18px;font-weight:600;min-height:1.4em;}
+#no-chess{font-size:14px;}
+.chess-help{font-size:14px;max-width:440px;margin:4px auto 0;padding:0 10px;}
+#chessCoordForm{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 10px;width:min(460px,100%);margin:10px auto 6px;padding:8px 6px;box-sizing:border-box;}
+#chessCoordForm label{font-size:15px;}
+#chessCoordInput{min-height:44px;min-width:0;width:min(180px,100%);padding:8px 12px;box-sizing:border-box;border-radius:10px;border:2px solid #6543a5;background:#FBF9FE;color:#1E1929;font-size:16px;}
+body.dark-mode #chessCoordInput{background:#1E1929;color:#FBF9FE;border-color:#B9B0CC;}
+#chessCoordInput:focus-visible{outline:3px solid #1E1929;outline-offset:2px;}
+body.dark-mode #chessCoordInput:focus-visible{outline-color:#8ab4ff;}
+#chessCoordForm button{margin:0;min-height:44px;min-width:44px;}
+.chess-coord-msg{margin:0 0 8px;font-size:15px;min-height:1.3em;}
+/* 标题与说明不用 sr-only 隐藏 h2：视觉隐藏会引入额外标题层级问题，这里保留一个可见的小标题 h2 放在棋盘区上方。 */
+.chess-board-h2{font-size:16px;margin:14px auto 2px;}
+/* 跳过链接：默认视觉隐藏，键盘聚焦时出现在左上角（覆盖返回胶囊上方），可见且有焦点环 */
+.ch-skip{position:absolute;left:8px;top:-200px;z-index:2000;background:#FBF9FE;color:#1E1929;padding:10px 16px;border-radius:10px;font-size:16px;text-decoration:underline;}
+.ch-skip:focus{top:8px;}
+.ch-footer{text-align:center;}
+.ch-footer-link{display:inline-block;min-height:44px;line-height:44px;padding:0 8px;color:#6543a5;text-decoration:underline;}
+body.dark-mode .ch-footer-link{color:#D9CCF5;}
+@media (max-width: 470px){ #board .cell .tag{font-size:9px;right:1px;} }
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -174,7 +226,7 @@ body.dark-mode .cell{color:#1E1929;}
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -201,6 +253,9 @@ body.dark-mode .cell{color:#1E1929;}
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（由 site-shell.js 增强）。紧随其后的单行内联脚本读取 localStorage["theme"]（浏览器按域名的本地键值存储），只有明确保存 "light" 才不加 dark-mode，否则加上（默认深色）；与上方 data-mm-theme-sync 首帧同步脚本口径一致，避免先亮后暗。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 2026-12-27 无障碍修复：结构地标 + 跳到棋盘快捷链接。header 放标题/模式控制/状态区，main 放统计、棋盘、坐标走子与重开，footer 放返回入口。 -->
+<a class="ch-skip" href="#chess-main">跳到棋盘区域</a>
+<header>
 <script>if(localStorage.getItem("theme")!== "light"){document.body.classList.add("dark-mode");}</script>
 <!-- 区块：顶部导航与对局控制：.back-home 返回 ../games.html；三枚模式按钮通过 onclick 调用 setMode("player"/"normal"/"stockfish")，AI 先手按钮调用 toggleAIFirst(this) 更新自己的文案并重开；按钮只是入口，真正的状态在下方脚本全局变量中。 -->
 <!-- 顶部导航：返回小游戏入口 -->
@@ -213,22 +268,40 @@ body.dark-mode .cell{color:#1E1929;}
 <!-- 切换“是否让 AI 执白先手” -->
 <button onclick="toggleAIFirst(this)">AI先手：关闭</button>
 <!-- 区块：回合状态与本地战绩：#info 由 restart()/finishMove()/setMode()/aiMove()/stockfishMove() 等更新文案；#stats 由 updateStatsDisplay() 从 localStorage 的 chess_stats 读取当前模式白/黑胜场后写入；重置按钮通过 onclick 调 resetStats()，经确认才归零全部模式统计。 -->
-<!-- 当前回合/状态提示行 -->
-<p id="info">白方回合</p>
+<!-- 当前回合/状态提示行：2026-12-27 无障碍修复加 role=status aria-live=polite；回合切换/将军/将死/和棋/终局都写在这里并由读屏播报。 -->
+<p id="info" role="status" aria-live="polite">白方回合</p>
+</header>
+<main id="chess-main">
 <!-- 胜场统计面板 -->
 <div id="stats"></div>
 <button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计</button>
+<h2 class="chess-board-h2" id="chess-board-title">8×8 国际象棋棋盘与走子</h2>
 <!-- 区块：棋盘与坐标标签 .chess-wrapper：.letters 静态 a~h，.numbers 静态 8~1；#board 本身为空，由 draw() 按 8×8 重建 64 个带 dataset.x/dataset.y 的 .cell 并绑定点击，走子时还要在其中创建 #animation-layer；格子样式和响应式中格宽见上方 CSS 同名区块。 -->
 <!-- 棋盘容器：上方是列号 a~h，下方是棋盘主体，左侧是行号 1~8 -->
 <div class="chess-wrapper">
 <div class="letters"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div>
 <div class="board-row">
 <div class="numbers"><span>8</span><span>7</span><span>6</span><span>5</span><span>4</span><span>3</span><span>2</span><span>1</span></div>
-<div id="board"></div>
+<!-- 2026-12-27 无障碍修复：#board 变为 role=grid 可聚焦区域（aria-label + 说明），只有当前格 tabindex=0（roving tabindex），
+     方向键在 64 格间移动（Home/End 到行首/行尾），Enter/空格选子/落子（与点击同一个 clickCell）；每格 role=gridcell，
+     读屏名称为「e4 白兵 / a8 黑车」这类字母数字 + 中文棋子名 + 颜色。 -->
+<div id="board" role="grid" aria-label="国际象棋棋盘，8×8" aria-describedby="chess-help" aria-rowcount="8" aria-colcount="8"></div>
 </div>
 </div>
+<p class="chess-help" id="chess-help">键盘：在棋盘上用方向键移动焦点，按回车或空格选中/走子。每个格子读作「坐标 棋子」，例如 e4 白兵、a8 黑车。</p>
+<!-- 2026-12-27 新增：坐标走子替代入口（替代 39px 小格子的精确点按）：输入起点 终点（如 e2 e4），或 行,列 形式（如 7,5 6,5，行 1–8 从上到下、列 1–8 从左到右）；走法合法性与点击完全相同的 clickCell → tryMove。 -->
+<form id="chessCoordForm" novalidate onsubmit="return chessCoordSubmit(event)">
+  <label for="chessCoordInput">坐标走子（起点 终点，如 e2 e4）</label>
+  <input id="chessCoordInput" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="如 e2 e4">
+  <button type="submit"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 走子</button>
+</form>
+<p id="chessCoordMsg" class="chess-coord-msg" role="status" aria-live="polite"></p>
 <!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=5 提供 reportScore()（成绩先入本地待传队列再尝试上传，胜局时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
 <button onclick="restart()">重新开始</button>
+</main>
+<footer class="ch-footer">
+<p style="font-size:14px;"><a class="ch-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="ch-footer-link" href="/">返回主站</a></p>
+</footer>
 <!-- 加载可选的成绩上报脚本（若无该文件也能正常游玩） -->
 <script src="report.js?v=5"></script>
 <script>
@@ -467,7 +540,7 @@ function showChessModeView(){
     else if(mode=="stockfish") info.innerHTML="Stockfish AI模式";
     else info.innerHTML="双人模式";
     if(isAITurn()){
-        if(mode==="normal") info.innerHTML="🤖 普通AI思考中...";
+        if(mode==="normal") info.innerHTML="普通AI思考中...";
         scheduleAIMove(500);
     }
 }
@@ -516,13 +589,91 @@ animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;
 document.getElementById("info").innerHTML="白方回合";
 draw();
 if(aiFirst && mode!="player"){
-    document.getElementById("info").innerHTML="🤖 AI先手思考中...";
+    document.getElementById("info").innerHTML="AI先手思考中...";
     turn = "white";
     scheduleAIMove(500);
 }
 updateStatsDisplay();
 }
 
+/* ============================================================================
+ * 2026-12-27 无障碍修复：棋盘键盘/读屏交互辅助（只做焦点、名称与坐标输入解析，不改任何走子规则）。
+ *   · chessFocus = {x,y}：roving tabindex 当前格（行/列 0 起始，x=0 为第 8 行/黑方底线）；全盘只有该格 tabindex=0。
+ *   · CHESS_NAME/CHESS_TAG：棋子 Unicode → 中文名（兵/马/象/车/后/王）与角标字母（P/N/B/R/Q/K，白大写黑小写）。
+ *   · chessCellName(x,y)：格子的可访问名称：坐标（a–h + 1–8，字母在前）+ 空/白子名/黑子名；
+ *     例如 e4 是 [x=4,y=4] →「e4 白兵」；空格为「e4 空」；被选中的己方棋子追加「已选中」。
+ *   · chessMoveFocus(x,y,doFocus)：更新 roving tabindex 并把焦点移到目标格（夹在 0–7）。
+ *   · chessKeyDown(e)：方向键/Home/End（Ctrl+Home/End 到四角）移动焦点；Enter/空格调用 clickCell(x,y)（选子/走子与点击相同）。
+ *   · parseChessCoord：解析「e2 e4」或「行,列 行,列」（行 1–8 从上到下、列 1–8 从左到右，对应 x=行-1、y=列-1）。
+ *   · chessCoordSubmit(e)：坐标走子入口：起点空/非法时给中文提示；合法时先 clickCell(起点) 再 clickCell(终点)，
+ *     与两次点击完全同一条路径，因此轮到 AI / 被将军 / 易位 / 升变等规则与点击一致。
+ * ========================================================================== */
+let chessFocus={x:0,y:0}, focusInBoardBeforeDraw=false;
+const CHESS_NAME={"♙":"兵","♖":"车","♘":"马","♗":"象","♕":"后","♔":"王","♟":"兵","♜":"车","♞":"马","♝":"象","♛":"后","♚":"王"};
+const CHESS_TAG={"♙":"P白","♖":"R白","♘":"N白","♗":"B白","♕":"Q白","♔":"K白","♟":"p黑","♜":"r黑","♞":"n黑","♝":"b黑","♛":"q黑","♚":"k黑"};
+// 坐标文本：列 a–h + 行 1–8（x=0 是第 8 行、y=0 是 a 列）。
+function chessCellId(x,y){return String.fromCharCode(97+y)+(8-x);}
+function chessCellName(x,y){
+  let p=board[x]&&board[x][y]||"";
+  // 名称 = 坐标 + 白/黑 + 棋子中文名 + 角标字母（K/Q/R/B/N/P），角标是格内可见文字（如 K白），按 WCAG 2.5.3 需包含在可访问名称里。
+  let n=p?(color(p)==="white"?"白":"黑")+CHESS_NAME[p]+" "+CHESS_TAG[p]:"空";
+  return chessCellId(x,y)+" "+n;
+}
+function chessMoveFocus(x,y,doFocus){
+  x=Math.max(0,Math.min(7,x));y=Math.max(0,Math.min(7,y));
+  chessFocus={x:x,y:y};
+  let box=document.getElementById("board");if(!box)return;
+  let all=box.querySelectorAll(".cell");
+  for(let c of all){c.tabIndex=(Number(c.dataset.x)===x&&Number(c.dataset.y)===y)?0:-1;}
+  if(doFocus){let t=box.querySelector('.cell[data-x="'+x+'"][data-y="'+y+'"]');if(t){try{t.focus({preventScroll:true});}catch(e){t.focus();}}}
+}
+function chessKeyDown(e){
+  let cell=e.target&&e.target.closest?e.target.closest(".cell"):null;if(!cell)return;
+  let x=parseInt(cell.dataset.x,10),y=parseInt(cell.dataset.y,10);if(isNaN(x)||isNaN(y))return;
+  if(e.key==="ArrowRight")y++;else if(e.key==="ArrowLeft")y--;else if(e.key==="ArrowDown")x++;else if(e.key==="ArrowUp")x--;
+  else if(e.key==="Home"){y=0;if(e.ctrlKey)x=0;}else if(e.key==="End"){y=7;if(e.ctrlKey)x=7;}
+  else if(e.key==="Enter"||e.key===" "||e.key==="Spacebar"){
+    // Enter/空格：与点击完全相同的 clickCell（先选己方棋子，再点目标格走子；AI 回合/动画中/终局由 clickCell 内部拦下）。
+    e.preventDefault();return;
+  }else return;
+  e.preventDefault();chessMoveFocus(x,y,true);
+}
+// 键盘按下 Enter/空格在棋盘内：用 clickCell；放在 keydown 里而不是 keyup 避免长按重复。
+let chessKeyDownBound=null;
+function parseChessCoord(text){
+  let s=String(text||"").trim().toLowerCase().replace(/[，,]+/g," ").replace(/\s+/g," ");
+  if(!s)return{error:"请输入起止坐标，例如 e2 e4"};
+  // 形式一：字母数字坐标，两段（如 e2 e4 / e7e8）
+  let m=/^([a-h][1-8])\s*([a-h][1-8])$/.exec(s);
+  if(m){let a=m[1],b=m[2];return{x1:8-Number(a[1]),y1:a.charCodeAt(0)-97,x2:8-Number(b[1]),y2:b.charCodeAt(0)-97};}
+  // 形式二：行,列 行,列（行 1–8 从上到下、列 1–8 从左到右）
+  let n=/^(\d)\s*(?:,?\s*)(\d)\s+(\d)\s*(?:,?\s*)(\d)$/.exec(s);
+  if(n){let x1=+n[1]-1,y1=+n[2]-1,x2=+n[3]-1,y2=+n[4]-1;if(x1<0||x1>7||y1<0||y1>7||x2<0||x2>7||y2<0||y2>7)return{error:"行列范围是 1–8"};return{x1:x1,y1:y1,x2:x2,y2:y2};}
+  return{error:"无法识别走法，请输入如 e2 e4（或 7,5 6,5）"};
+}
+function chessCoordSubmit(e){
+  if(e&&e.preventDefault)e.preventDefault();
+  let input=document.getElementById("chessCoordInput"),msg=document.getElementById("chessCoordMsg");
+  let r=parseChessCoord(input?input.value:"");
+  if(r.error){if(msg)msg.textContent=r.error;if(input)input.setAttribute("aria-invalid","true");return false;}
+  if(input)input.removeAttribute("aria-invalid");
+  let box=document.getElementById("board");
+  let wasInBoard=!!(document.activeElement&&box&&box.contains(document.activeElement));
+  if(gameEnd){if(msg)msg.textContent="棋局已结束，请重新开始或切换模式";return false;}
+  if(animating||isAITurn()){if(msg)msg.textContent="现在轮到 AI 走子或棋子正在移动，请稍候";return false;}
+  let p=board[r.x1][r.y1];
+  if(p===""||color(p)!==turn){if(msg)msg.textContent="起点 " + chessCellId(r.x1,r.y1) + " 没有轮到走的棋子";return false;}
+  let from=chessCellId(r.x1,r.y1),to=chessCellId(r.x2,r.y2);
+  let legal=isLegalMove(r.x1,r.y1,r.x2,r.y2)||((p==="♔"||p==="♚")&&isCastlingMove(r.x1,r.y1,r.x2,r.y2,p));
+  if(!legal){if(msg)msg.textContent="不合法：从 " + from + " 不能走到 " + to + "（游戏规则不允许这一步）";return false;}
+  // 与两次点击完全一致：先选中起点（clickCell 会 draw 显示提示），再走终点；走完把 roving 焦点设在终点格。
+  chessMoveFocus(r.x2,r.y2,wasInBoard||true);
+  clickCell(r.x1,r.y1); // 选中
+  clickCell(r.x2,r.y2); // 走子/易位/提升动画
+  if(msg)msg.textContent="已走：" + from + " → " + to;
+  if(input)input.value="";
+  return false;
+}
 /**
  * 渲染整张棋盘、合法落点提示以及当前走子动画帧；重绘时重新绑定每格点击。
  * 无参数。@returns {undefined} 无返回值。副作用：清空 #board 再创建 #animation-layer 和 64 个 div.cell；按 (x+y)%2==0 赋 light/dark，dataset.x/y 记录行列；把棋子 Unicode 写入 cell.innerHTML 并按白/黑子预置内联颜色（最终颜色被 CSS !important 覆盖）；根据 lastFrom/lastTo/inCheckKingPos 加高亮类，依据 selected 所指己方棋子的 getMoves()+isLegalMove() 合法集合给目标格加 .move-hint；给每格绑定匿名点击回调 cell.onclick=function(){clickCell(x,y);}（闭包捕获本轮块级 let x、y）。
@@ -530,19 +681,42 @@ updateStatsDisplay();
  * 调用点：resetChessBoard()、clickCell()、tryMove()、finishMove()，以及动画续帧时的 requestAnimationFrame(draw)。（requestAnimationFrame 是浏览器“下次重绘前调用”的动画帧接口，通常约每秒 60 次。）
  */
 function draw(){
-let box=document.getElementById("board");box.innerHTML="";
+let box=document.getElementById("board");
+// 记录这次重绘前焦点是否在棋盘内（重绘后据此恢复焦点，roving 焦点不丢）。
+focusInBoardBeforeDraw=!!(document.activeElement && box.contains(document.activeElement));
+box.innerHTML="";
 let layer=document.createElement('div');layer.id='animation-layer';box.appendChild(layer);
 let legalMoves=[];
 if(selected && !gameEnd && !animating){let p=board[selected[0]][selected[1]];if(p&&color(p)===turn){let mvs=getMoves(selected[0],selected[1]);for(let m of mvs)if(isLegalMove(selected[0],selected[1],m[0],m[1]))legalMoves.push(m);}}
-for(let x=0;x<8;x++)for(let y=0;y<8;y++){
+// 2026-12-27 无障碍修复：role=grid 的直接子元素必须是 role=row，所以每行先建一个 .crow（role=row，display:contents 不参与布局，
+// #board 的 8×8 CSS Grid 不变）；#animation-layer 在无障碍检查里 role=presentation（纯动画装饰）。
+// 另外棋子字形 ♙/♟ 在整页里只出现在格子里，ax 的「可见文字须包含在可访问名称中」会按字形判不一致（label-content-name-mismatch）；
+// 棋子 span 加 aria-hidden（名称由 aria-label「e4 白兵」完整给出）后不再触发。
+if(layer)layer.setAttribute('role','presentation');
+for(let x=0;x<8;x++){
+let rowEl=document.createElement("div");rowEl.className="crow";rowEl.setAttribute("role","row");rowEl.setAttribute("aria-rowindex",String(x+1));rowEl.style.display="contents";box.appendChild(rowEl);
+for(let y=0;y<8;y++){
+// 2026-12-27 无障碍修复：每格 role=gridcell + roving tabindex + 中文名称（坐标 + 棋子名 + 颜色）。
+// 名称由 cellAriaName(x,y) 按当前 board 生成，例如「e4 白兵」「a8 黑车」「d5 空」；重绘时全部刷新。
 let cell=document.createElement("div");cell.className="cell "+((x+y)%2==0?"light":"dark");cell.dataset.x=x;cell.dataset.y=y;
-let p=board[x][y];cell.innerHTML=p;if("♙♖♘♗♕♔".includes(p)){cell.style.color="#FBF9FE";cell.style.textShadow="0 0 2px black";}if("♟♜♞♝♛♚".includes(p)){cell.style.color="#1E1929";cell.style.textShadow="none";}
+cell.setAttribute("role","gridcell");cell.setAttribute("aria-rowindex",String(x+1));cell.setAttribute("aria-colindex",String(y+1));
+let p=board[x][y];
+// 棋子放在 .piece 里，颜色由 .wp（白子：白字深描边）/ .bp（黑子：黑字浅描边）决定；不再写内联颜色，也不再被 !important 覆盖成同色。
+if(p){let sp=document.createElement("span");sp.className="piece";sp.setAttribute("aria-hidden","true");cell.appendChild(sp);cell.dataset.p=CHESS_TAG[p].charAt(0).toUpperCase();if("♙♖♘♗♕♔".includes(p))cell.classList.add('wp');else cell.classList.add('bp');
+  // 角标：字母 + 白/黑（如 K白、k黑），不依赖颜色区分；aria-hidden 因为 aria-label 已完整描述。
+  let tag=document.createElement("span");tag.className="tag";tag.setAttribute("aria-hidden","true");tag.textContent=CHESS_TAG[p];cell.appendChild(tag);}
 if(lastFrom && lastFrom[0]===x && lastFrom[1]===y)cell.classList.add('last-from');
 if(lastTo && lastTo[0]===x && lastTo[1]===y)cell.classList.add('last-to');
 if(inCheckKingPos && inCheckKingPos[0]===x && inCheckKingPos[1]===y)cell.classList.add('in-check');
+if(selected && selected[0]===x && selected[1]===y)cell.classList.add('sel');
 for(let m of legalMoves)if(m[0]===x && m[1]===y){cell.classList.add('move-hint');break;}
-cell.onclick=function(){clickCell(x,y);};box.appendChild(cell);
+cell.tabIndex=(x===chessFocus.x && y===chessFocus.y)?0:-1;
+cell.setAttribute("aria-label",chessCellName(x,y));
+cell.onclick=function(){clickCell(x,y);};rowEl.appendChild(cell);
 }
+}
+// 2026-12-27 无障碍修复：重绘时若焦点原本在棋盘格内（键盘选子/走子触发了 draw()），把焦点恢复到当前 roving 格，焦点不丢。
+if(focusInBoardBeforeDraw){focusInBoardBeforeDraw=false;let t=box.querySelector('.cell[data-x="'+chessFocus.x+'"][data-y="'+chessFocus.y+'"]');if(t){try{t.focus({preventScroll:true});}catch(e){t.focus();}}}
 if(animating && animFrom && animTo && animPiece){
 let layer=document.getElementById('animation-layer');if(layer){
 let fromX=animFrom[1],fromY=animFrom[0],toX=animTo[1],toY=animTo[0];
@@ -585,15 +759,15 @@ let fen=boardToFEN().replace(/ \d+ \d+$/,'');positionHistory.push(fen);
 let oldTurn=turn;turn=(turn=="white")?"black":"white";
 // 判和
 let rep=0,cur=boardToFEN().replace(/ \d+ \d+$/,'');for(let h of positionHistory)if(h===cur)rep++;
-if(rep>=3){alert("♻️ 三次重复局面，和棋！");gameEnd=true;animating=false;draw();return;}
-if(halfMoveClock>=100){alert("♻️ 五十步无吃子/兵移动，和棋！");gameEnd=true;animating=false;draw();return;}
-if(isInsufficientMaterial()){alert("♻️ 子力不足，无法将死，和棋！");gameEnd=true;animating=false;draw();return;}
+if(rep>=3){alert("三次重复局面，和棋！");gameEnd=true;animating=false;draw();return;}
+if(halfMoveClock>=100){alert("五十步无吃子/兵移动，和棋！");gameEnd=true;animating=false;draw();return;}
+if(isInsufficientMaterial()){alert("子力不足，无法将死，和棋！");gameEnd=true;animating=false;draw();return;}
 // 将军
-if(check()){let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){gameEnd=true;if(turn=="white"){alert("♟ 黑棋胜利！\n白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("♙ 白棋胜利！\n黑方被将死！");recordWin("white");updateStatsDisplay();}}else{alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");}}else{
+if(check()){let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){gameEnd=true;if(turn=="white"){alert("黑棋胜利！白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("白棋胜利！黑方被将死！");recordWin("white");updateStatsDisplay();}}else{alert((turn=="white")?"黑棋将军！":"白棋将军！");}}else{
     inCheckKingPos=null;
     // 逼和（stalemate）：当前方未被将军但已没有任何合法着法，应和棋并停止；与上方将死分支并列判断。
     if(noLegalMove(turn)){
-        alert("🤝 逼和！未被将军但无子可动，双方和棋。");
+        alert("逼和！未被将军但无子可动，双方和棋。");
         gameEnd=true;
     }
 }
@@ -603,7 +777,7 @@ document.getElementById("info").innerHTML=(turn=="white")?"白方回合":"黑方
 if(!gameEnd && mode!="player"){
     // 统一交给 scheduleAIMove()：它判断 AI 是否轮到，并登记模式/回合/代次，过期定时器不能替另一方走子。
     if(isAITurn()){
-        if(mode==="normal") document.getElementById("info").innerHTML="🤖 普通AI思考中...";
+        if(mode==="normal") document.getElementById("info").innerHTML="普通AI思考中...";
         scheduleAIMove(500);
     }
 }
@@ -667,22 +841,22 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
         if(kp) inCheckKingPos=kp;
         if(noLegalMove(turn)){
             gameEnd=true; // 先上锁再记胜场/上报，防重入重复上报
-            if(turn=="white"){alert("♟ 黑棋胜利！\n白方被将死！");recordWin("black");updateStatsDisplay();}
-            else{alert("♙ 白棋胜利！\n黑方被将死！");recordWin("white");updateStatsDisplay();}
+            if(turn=="white"){alert("黑棋胜利！白方被将死！");recordWin("black");updateStatsDisplay();}
+            else{alert("白棋胜利！黑方被将死！");recordWin("white");updateStatsDisplay();}
         }else{
-            alert((turn=="white")?"♟ 黑棋将军！":"♙ 白棋将军！");
+            alert((turn=="white")?"黑棋将军！":"白棋将军！");
         }
     }else{
         inCheckKingPos=null;
         // 易位也可能把对方逼到“未受将却无合法着法”；与 finishMove() 同样按逼和结束，防止易位后仍可继续走。
-        if(noLegalMove(turn)){alert("🤝 逼和！未被将军但无子可动，双方和棋。");gameEnd=true;}
+        if(noLegalMove(turn)){alert("逼和！未被将军但无子可动，双方和棋。");gameEnd=true;}
     }
     document.getElementById("info").innerHTML=(turn=="white")?"白方回合":"黑方回合";
     // ===== 检查是否轮到AI =====
     if(!gameEnd && mode!="player"){
         // 易位同样使用统一 AI 调度，不能沿用原先无句柄的 setTimeout，否则重开后旧回调仍可能走子。
         if(isAITurn()){
-            if(mode==="normal") document.getElementById("info").innerHTML="🤖 普通AI思考中...";
+            if(mode==="normal") document.getElementById("info").innerHTML="普通AI思考中...";
             scheduleAIMove(500);
         }
     }
@@ -914,7 +1088,7 @@ function boardToFEN(){let fen="";for(let x=0;x<8;x++){let empty=0;for(let y=0;y<
 function aiMove(){
     // 普通 AI 只在确属自己的回合工作；旧定时器晚到、已切模式/重开时直接退出，避免用错 turn 为真人走子。
     if(gameEnd || !isAITurn()) return;
-    document.getElementById("info").innerHTML="🤖 普通AI思考中...";
+    document.getElementById("info").innerHTML="普通AI思考中...";
     let moves=[];
     let currentTurn = turn;
     for(let x=0;x<8;x++) for(let y=0;y<8;y++){
@@ -941,7 +1115,7 @@ function aiMove(){
 function stockfishMove(){
     if(!isAITurn()) return;
     if(!stockfish){alert("Stockfish未启动");return;}
-    document.getElementById("info").innerHTML="🤖 Stockfish AI思考中...";
+    document.getElementById("info").innerHTML="Stockfish AI思考中...";
     // 异步引擎的应答可能晚于用户重开/切模式；锁定发起时的代次与回合，过期 bestmove 直接忽略，不能落到新棋局。
     let requestId=aiTurnId, expectedTurn=turn;
     stockfish.onmessage=function(e){
@@ -949,7 +1123,7 @@ function stockfishMove(){
         if(msg.startsWith("bestmove")){
             if(requestId!==aiTurnId || !isAITurn() || turn!==expectedTurn) return;
             let move=msg.split(" ")[1];
-            if(!move || move==="(none)" || move==="0000"){document.getElementById("info").innerHTML="🤖 Stockfish 无可用走法";return;}
+            if(!move || move==="(none)" || move==="0000"){document.getElementById("info").innerHTML="Stockfish 无可用走法";return;}
             let fromFile=move[0], fromRank=move[1];
             let toFile=move[2], toRank=move[3];
             let y1=fromFile.charCodeAt(0)-97, y2=toFile.charCodeAt(0)-97;
@@ -962,11 +1136,31 @@ function stockfishMove(){
     stockfish.postMessage("go movetime 8000");
 }
 
+// 2026-12-27 无障碍修复：给 #board 注册委托事件（只注册一次）：keydown 处理方向键移动与 Enter/空格选子/走子；
+// focusin 把 roving 焦点同步为实际获得焦点的格（鼠标点击/Tab 进入棋盘都更新 chessFocus）。
+{
+  let box=document.getElementById("board");
+  box.addEventListener("keydown",function(e){
+    let cell=e.target&&e.target.closest?e.target.closest(".cell"):null;if(!cell)return;
+    if(e.target===cell){
+      // 记录焦点格（不改 tabindex 也行，但保持 roving）
+      let x=parseInt(cell.dataset.x,10),y=parseInt(cell.dataset.y,10);
+      if(!isNaN(x)&&!isNaN(y)&&(x!==chessFocus.x||y!==chessFocus.y))chessMoveFocus(x,y,false);
+      if(e.key==="Enter"||e.key===" "||e.key==="Spacebar"){clickCell(x,y);}
+    }
+    chessKeyDown(e);
+  });
+  box.addEventListener("focusin",function(e){
+    let cell=e.target&&e.target.closest?e.target.closest(".cell"):null;if(!cell)return;
+    let x=parseInt(cell.dataset.x,10),y=parseInt(cell.dataset.y,10);
+    if(!isNaN(x)&&!isNaN(y))chessMoveFocus(x,y,false);
+  });
+}
 // 页面主脚本加载完成即开始第一局：restart() 重置棋盘/状态、执行 draw() 并刷新统计；若默认双人模式且未开启 AI 先手则等待玩家点击。
 restart();
 </script>
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=27，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=28，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 </html>

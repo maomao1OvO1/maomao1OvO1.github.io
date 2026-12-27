@@ -8,7 +8,7 @@
             屏幕方向（竖屏/横屏/倒置，来自 Screen Orientation API 的旋转角，与上面的方向角不是一回事）、
             以及传感器权限状态。全部只读显示，没有校准、采样图表或保存功能。
      【依赖】/site-config.js?v=8（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
-            /site-system.css?v=26（主站样式体系）、/site-shell.js?v=27（defer 的共享外壳）。
+            /site-system.css?v=27（主站样式体系）、/site-shell.js?v=28（defer 的共享外壳）。
             本页没有独立 JS 文件，数据来自浏览器原生的 devicemotion / deviceorientation 事件与
             DeviceMotionEvent.requestPermission / DeviceOrientationEvent.requestPermission。
      【主要 DOM】#accX #accY #accZ #accStatus（加速度计）；#alpha #beta #gamma #gyroStatus（方向角）；
@@ -65,7 +65,7 @@ h1{
 }
 
 .desc{
-    color:#777;
+    color:#595959;
     margin-bottom:25px;
 }
 
@@ -101,7 +101,7 @@ h1{
 
 .small{
     font-size:14px;
-    color:#777;
+    color:#595959;
 }
 
 button{
@@ -146,7 +146,7 @@ button:active{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
-/* 区块：主站深色体系的黑调覆盖层（body.dark-mode）。它在 ../hardware.css 之后、/site-system.css?v=26
+/* 区块：主站深色体系的黑调覆盖层（body.dark-mode）。它在 ../hardware.css 之后、/site-system.css?v=27
    之前加载，按主站紫色体系统一：底色 #121212、文字 #eeeeee、卡片/按钮等 #1e1e1e、标题紫 #bb9cff、
    次要文字 #aaaaaa。所有声明都带 !important，用来压过本页上方亮色基础规则与共享样式，不能随手删除；
    注意选择器只列了 .label / .note / .item / .test-list button / input / select 等通用类，本页实际用到的
@@ -173,42 +173,81 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🧭 手机传感器测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：返回主站链接（.mm-back-home，样式来自 /site-system.css?v=26；共享外壳会补全导航）。 -->
+<!-- 区块：返回主站链接（.mm-back-home，样式来自 /site-system.css?v=27；共享外壳会补全导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：页面标题与副标题。副标题沿用原文案“实时读取手机传感器数据”，实际数据刷新由脚本订阅的
      devicemotion / deviceorientation 事件驱动，不会发网络请求。 -->
+<main id="mmMain">
+<button
+class="hardware-back"
+onclick="location.href='../index.html'">
+← 返回硬件大厅
+</button>
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-sensors.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 手机传感器测试</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <p class="desc">
 实时读取手机传感器数据
 </p>
 
-
 <!-- 区块：传感器读数卡片（唯一的 .card）。五个 .sensor 子块从上到下依次为加速度计、方向角（标题“陀螺仪”）、
      指南针、屏幕方向、传感器权限；各读数占位符（0、两个连字符的占位、检测中……、等待数据……）由内联脚本
      的回调改写。整张卡片里的数值都是用浏览器的本地 API 算出来的，不来自服务器。 -->
 <div class="card">
-
 
 <!-- ===== 加速度 ===== -->
 
@@ -232,12 +271,14 @@ Z：<span id="accZ">0</span>
 </div>
 
 <div id="accStatus"
-class="small">
+class="small"
+role="status"
+aria-live="polite"
+aria-atomic="true">
 等待数据……
 </div>
 
 </div>
-
 
 <!-- ===== 陀螺仪 ===== -->
 
@@ -261,12 +302,14 @@ Gamma：<span id="gamma">0</span>°
 </div>
 
 <div id="gyroStatus"
-class="small">
+class="small"
+role="status"
+aria-live="polite"
+aria-atomic="true">
 等待数据……
 </div>
 
 </div>
-
 
 <!-- ===== 指南针 ===== -->
 
@@ -284,12 +327,14 @@ class="small">
 </div>
 
 <div id="compassDirection"
-class="small">
+class="small"
+role="status"
+aria-live="polite"
+aria-atomic="true">
 等待方向数据……
 </div>
 
 </div>
-
 
 <!-- ===== 设备方向 ===== -->
 
@@ -307,7 +352,6 @@ id="orientation">
 
 </div>
 
-
 <!-- ===== 权限 ===== -->
 
 <!-- 区块：传感器权限 / 兼容状态（#permission）。所有写入点：requestSensorPermission() 失败时写“权限被拒绝或浏览器不支持”；
@@ -317,14 +361,16 @@ id="orientation">
 <h2><img class="mm-emoji-icon" src="/assets/icons/icon-privacy-lock.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 传感器权限</h2>
 
 <div id="permission"
-class="small">
+class="small"
+role="status"
+aria-live="polite"
+aria-atomic="true">
 检测中……
 </div>
 
 </div>
 
 </div>
-
 
 <!-- 区块：请求权限按钮。内联 onclick 调用全局 async 函数 requestSensorPermission()：在需要显式授权的 iOS Safari 中
      借这次用户点击依次弹出运动与方向权限；不需要授权的浏览器则直接启动监听。不读取或上传任何数据。 -->
@@ -333,17 +379,6 @@ class="small">
 </button>
 
 <br>
-
-
-
-
-
-
-
-
-
-
-
 
 <!-- 区块：传感器逻辑（本页唯一的内联脚本）。所有 function 都是全局声明（按钮 onclick 与事件监听依赖它们）；
      执行顺序：立即应用深色类 → 定义回调/工具函数 → 末尾初始化（先更新屏幕方向，再按 DeviceMotionEvent 是否存在
@@ -359,11 +394,6 @@ class="small">
  * 数据全部只写入当前页面的 DOM 文本，不上传、不存储；监听注册在 window 上且没有提供停止/移除入口。
  * 注意：内联事件属性依赖这里的全局函数名；注释里绝不能出现 script 结束标签字面量；不要改动任何阈值、公式与单位。
  */
-
-
-
-
-
 
 // ============================
 // 主站深色模式
@@ -395,7 +425,6 @@ function handleMotion(event){
     const acc =
         event.accelerationIncludingGravity;
 
-
     // 浏览器支持事件、但设备没有加速度计或受权限限制时，字段会是 null；此时明确提示而不是显示假的 0。
     // 注意不重置三轴也保持之前的值（首次为初始的 0），仅改状态文字。
     if(!acc){
@@ -409,7 +438,6 @@ function handleMotion(event){
 
     }
 
-
     // 三个轴分别格式化：format() 把缺失/NaN 显示成两个连字符，其余保留 3 位小数。
     // x 指向设备右侧、y 指向设备顶部、z 垂直屏幕朝外——随设备姿态不同，各轴读数会变化。
     document.getElementById(
@@ -417,18 +445,15 @@ function handleMotion(event){
     ).textContent =
         format(acc.x);
 
-
     document.getElementById(
         "accY"
     ).textContent =
         format(acc.y);
 
-
     document.getElementById(
         "accZ"
     ).textContent =
         format(acc.z);
-
 
     // 收到一次带数据的有效事件就把状态标成正常（只代表当前有数据，不等于做过精度校准）。
     document.getElementById(
@@ -437,7 +462,6 @@ function handleMotion(event){
         "🟢 加速度计正常";
 
 }
-
 
 // ============================
 // 陀螺仪 / 方向
@@ -459,18 +483,15 @@ function handleOrientation(event){
     ).textContent =
         format(event.alpha);
 
-
     document.getElementById(
         "beta"
     ).textContent =
         format(event.beta);
 
-
     document.getElementById(
         "gamma"
     ).textContent =
         format(event.gamma);
-
 
     // 状态只表示“收到了 deviceorientation 事件”，并不逐个校验 alpha/beta/gamma 是否有效（保持原行为）。
     document.getElementById(
@@ -478,14 +499,12 @@ function handleOrientation(event){
     ).textContent =
         "🟢 设备方向传感器正常";
 
-
     // ========================
     // 指南针
     // ========================
 
     // heading（航向角，度）：null 表示本次事件里既没有 iOS 专属属性也没有数值型 alpha，无法计算，下面跳过不更新界面。
     let heading = null;
-
 
     // 优先使用 iOS Safari 专有的 event.webkitCompassHeading（数值，相对磁北的航向，顺时针 0～360 度）；
     // 它是 Safari 的私有扩展，安卓 Chrome 等通常没有。只认有限且非负的 number；iOS 无有效航向时会返回 -1，必须忽略并回退到 alpha，否则会被折成 359° 假装朝北。
@@ -512,7 +531,6 @@ function handleOrientation(event){
 
     }
 
-
     // 两种来源都没得到数值时不更新 #heading 与 #compassDirection，让它们继续显示初始占位/等待提示。
     if(
         heading !== null
@@ -522,13 +540,11 @@ function handleOrientation(event){
         heading =
             (heading + 360) % 360;
 
-
         // 角度保留 1 位小数写入 #heading；#heading 的父行后面还有静态的度符号“°”。
         document.getElementById(
             "heading"
         ).textContent =
             heading.toFixed(1);
-
 
         // 同一航向再经 getDirection() 映射到八方位中文标签（带方向 emoji），写入 #compassDirection。
         document.getElementById(
@@ -539,7 +555,6 @@ function handleOrientation(event){
     }
 
 }
-
 
 // ============================
 // 格式化
@@ -570,7 +585,6 @@ function format(value){
     return Number(value).toFixed(3);
 
 }
-
 
 // ============================
 // 指南针方向
@@ -648,7 +662,6 @@ function getDirection(degree){
 
 }
 
-
 // ============================
 // 屏幕方向
 // ============================
@@ -668,10 +681,8 @@ function updateOrientation(){
         ? screen.orientation.angle
         : window.orientation || 0;
 
-
     // 先声明显示文本，再由下面的分支赋值，统一在函数末尾写入 DOM，避免每个分支重复查元素。
     let text;
-
 
     // 0 度是设备自然方向（手机通常竖屏）；90 度顺时针为横屏（向右转）；-90 或 270 度等价，为另一个方向的横屏；
     // 180 度倒置；其他非预期角度保留原始数值提示“❓ x°”，不强行归类。注意这里是严格相等，非整数角度会走最后的默认。
@@ -711,7 +722,6 @@ function updateOrientation(){
 
     }
 
-
     // 只在函数末尾统一写 #orientation 的文本，所有分支最终都会走到这里。
     document.getElementById(
         "orientation"
@@ -719,7 +729,6 @@ function updateOrientation(){
         text;
 
 }
-
 
 // ============================
 // 权限
@@ -759,7 +768,6 @@ async function requestSensorPermission(){
                 await DeviceMotionEvent
                     .requestPermission();
 
-
             // 不是 granted 就主动抛错，直接跳出函数到 catch：宁可显示失败，也不要在未授权时假装启动成功。
             if(
                 motion !== "granted"
@@ -772,7 +780,6 @@ async function requestSensorPermission(){
             }
 
         }
-
 
         // 方向权限与运动权限在 iOS 上是两个独立的开关：即使运动已允许，也会继续问方向；
         // 若第一步已被拒绝就不会走到这里（已经 throw 进 catch）。没有该方法的浏览器同样跳过。
@@ -787,7 +794,6 @@ async function requestSensorPermission(){
                 await DeviceOrientationEvent
                     .requestPermission();
 
-
             if(
                 orientation !== "granted"
             ){
@@ -800,11 +806,9 @@ async function requestSensorPermission(){
 
         }
 
-
         // 走到这里说明：需要授权的两项都允许，或者浏览器根本不需要这个显式授权 API（如安卓 Chrome）。
         // 注意若第一步已允许、第二步被拒，会直接进 catch，startSensors 不会被调用（现状，仅记录）。
         startSensors();
-
 
         // 失败统一兜底文案：不细分是哪一项被拒、用户取消还是接口不存在；error 对象只用于进入 catch，未展示细节。
     }catch(error){
@@ -816,7 +820,6 @@ async function requestSensorPermission(){
 
     }
 
-
     finally{
 
         // 无论成功、拒绝还是异常都解锁：用户可以再次点击重试。
@@ -824,7 +827,6 @@ async function requestSensorPermission(){
 
     }
 }
-
 
 // ============================
 // 启动传感器
@@ -862,7 +864,6 @@ function startSensors(){
 
     }
 
-
     // 先乐观地显示“权限已开启”。注意这只是“已经发起监听”的状态文案：iOS 上若还没通过按钮授权，
     // 这里同样会这么写，但事件可能收不到数据（现状，勿把此文案当成真正的授权回执）。
     document.getElementById(
@@ -870,12 +871,10 @@ function startSensors(){
     ).textContent =
         "🟢 传感器权限已开启";
 
-
     document.getElementById(
         "accStatus"
     ).textContent =
         "正在等待加速度数据……";
-
 
     // 把两块传感器的状态重置为等待，覆盖之前可能的“正常/没有提供数据”提示；读数本身不在这里清空。
     document.getElementById(
@@ -885,14 +884,12 @@ function startSensors(){
 
 }
 
-
 // ============================
 // 初始化
 // ============================
 
 // 先显示一次屏幕方向（不依赖传感器权限，桌面浏览器也能显示），后续变化由下面的监听刷新。
 updateOrientation();
-
 
 // 能力探测：只检查 window 上有没有 DeviceMotionEvent 这个构造器，用来判断浏览器是否支持运动事件。
 // 支持：直接注册两个事件（安卓 Chrome/桌面无需显式授权即可；iOS 需用户再点按钮授权后才会来数据）。
@@ -913,13 +910,11 @@ if(
 
 }
 
-
 // 窗口尺寸变化（旋转设备、拖动窗口等）时重新计算并展示屏幕方向；回调为上面的 updateOrientation。
 window.addEventListener(
     "resize",
     updateOrientation
 );
-
 
 // 优先额外监听 Screen Orientation API 的方向变化事件（旋转时有时比 resize 更直接、时机更早）；
 // 用 if 保护没有 screen.orientation 的旧浏览器，避免访问 undefined 的 addEventListener 抛 TypeError。
@@ -934,23 +929,14 @@ if(screen.orientation){
 
 </script>
 
-
-
-
-
-
-
-
 <!-- 区块：返回硬件测试大厅（button.hardware-back，样式来自 ../hardware.css；onclick 用 location.href 跳到 ../index.html）。
      共享外壳启用后会被隐藏，由外壳导航替代。 -->
-<button
-class="hardware-back"
-onclick="location.href='../index.html'">
-← 返回硬件大厅
-</button>
-
 <!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞上面的传感器逻辑）。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

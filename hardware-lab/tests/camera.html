@@ -22,8 +22,8 @@
 <!--
   补充：依赖、DOM、权限与修改边界
   · 共享脚本：/site-config.js?v=8 尽早同步加载以决定站点模式；/gate.js?v=6 与文末的
-    /site-shell.js?v=27 都带 defer，等页面解析完再执行；它们不是本页的相机业务函数。
-  · 样式依赖：/site-system.css?v=26（主站基础组件）、/responsive.css?v=4（全站响应式补丁）、
+    /site-shell.js?v=28 都带 defer，等页面解析完再执行；它们不是本页的相机业务函数。
+  · 样式依赖：/site-system.css?v=27（主站基础组件）、/responsive.css?v=4（全站响应式补丁）、
     ../../bg.css?v=8（全站背景与玻璃质感）、../hardware.css?v=2（硬件测试子页共享样式），
     再加上本页两段内联 style；书写顺序靠后的覆盖层会参与最终配色。
   · DOM 绑定：video#camera 是脚本唯一查询的元素；三个按钮的 onclick 分别调用全局
@@ -156,7 +156,7 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -167,12 +167,15 @@ body.dark-mode .hardware-back{
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：全站返回入口（.mm-back-home 指向站点根 /，与右侧的 .hardware-back 各司其职） -->
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<!-- 无障碍：主内容区（skip link「跳到正文」的落点，站壳按 main 的 id 生成 href） -->
+<main id="mmMain" class="hw-main">
 <!-- 区块：页面标题（静态说明文字，不参与判定、不绑定事件） -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-media-camera.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 摄像头测试</h1>
 
+
+<!-- 无障碍（P2-21）：h1 之后补一个视觉隐藏的 h2，避免标题直接跳到页脚 h3 -->
+<h2 class="sr-only hw-sr">本页测试内容</h2>
 <!-- 区块：摄像头控制按钮组（onclick 绑定下方内联脚本的 openCamera、switchCamera、closeCamera；没有 addEventListener 或表单提交） -->
 <!-- 控制按钮组：打开 / 切换 / 关闭 摄像头（切换仅在已打开时有效） -->
 <button onclick="openCamera()">
@@ -188,6 +191,9 @@ body.dark-mode .hardware-back{
 </button>
 
 
+<!-- 无障碍：状态区（role="status" 会被读屏播报；失败原因与下一步用中文写在这里，不再弹 alert） -->
+<p id="hwStatus" class="hw-status" role="status" aria-live="polite" aria-atomic="true">摄像头还没打开。点击「打开摄像头」，并在浏览器弹窗里允许使用。</p>
+
 <br>
 
 <!-- 区块：实时视频容器（video#camera：读取权在下方脚本，openCamera 设置 srcObject 并显示；closeCamera 停止轨道、解绑并隐藏） -->
@@ -195,7 +201,9 @@ body.dark-mode .hardware-back{
 <video
     id="camera"
     autoplay
-    playsinline>
+    playsinline
+    aria-hidden="true"
+    aria-label="摄像头实时画面（点击「打开摄像头」并允许权限后显示）">
 </video>
 
 
@@ -238,6 +246,16 @@ let cameraRequestId = 0;  // 取流请求代次：closeCamera() 会递增它，�
  *         stream 与 video.srcObject、把 video.style.display 设为 block；失败时 alert 展示错误。
  * 隐私：只申请 video 轨道（不含 audio），不录制、不读取画布像素、不上传或保存画面。
  */
+// 无障碍：把提示写到页内状态区 #hwStatus。isError=true 时用 role="alert" 立即播报，否则用 role="status"。
+// 这里只改状态文字/角色，不影响相机流程。
+function setCameraStatus(message, isError){
+    var el = document.getElementById("hwStatus");
+    if(!el) return;
+    el.textContent = message;
+    el.setAttribute("role", isError ? "alert" : "status");
+    el.classList.toggle("is-error", !!isError);
+}
+
 async function openCamera(){
 
     // 防重入：取流还在等待授权/设备时再次点击直接忽略，否则会并发申请出多条流、只记住最后一条，旧轨道泄漏。
@@ -286,14 +304,17 @@ async function openCamera(){
         video.style.display =
             "block";          // 显示视频元素
 
+        // 无障碍：画面出现后去掉初始的 aria-hidden 并补状态文字；关闭时再恢复隐藏标记。
+        video.removeAttribute("aria-hidden");
+
+        setCameraStatus("摄像头已打开，正在显示实时画面。点「切换摄像头」可换前后镜头，点「关闭摄像头」结束。", false);
+
 
     }catch(error){
 
-        // 整个 try 内的失败（权限拒绝、安全上下文不满足、没有摄像头等）在这里收口；只提示，不保存或重试。
-        alert(               // 失败提示（如用户拒绝权限、无摄像头硬件）
-            "无法打开摄像头：" +
-            error
-        );
+        // 整个 try 内的失败（权限拒绝、安全上下文不满足、没有摄像头等）在这里收口：
+        // 把 error.name 归类成中文原因与下一步，写到页内状态区（读屏会播报），不再弹 alert、不直接把英文异常给用户。
+        setCameraStatus(mediaErrorText(error, "camera"), true);
 
     }finally{
 
@@ -327,7 +348,8 @@ async function switchCamera(){
 
     if(!stream){
 
-        alert("请先打开摄像头");
+        // 未打开时不能切换：在页内状态区说明下一步，不再弹 alert。
+        setCameraStatus("还没打开摄像头，先点「打开摄像头」，等画面出来后，再点「切换摄像头」换另一颗镜头。", true);
 
         return;
 
@@ -399,6 +421,11 @@ function closeCamera(){
     video.style.display =
         "none";                                   // 隐藏视频元素
 
+    // 无障碍：画面隐藏后恢复初始 aria-hidden，并在页内状态区说明当前已关闭。
+    video.setAttribute("aria-hidden","true");
+
+    setCameraStatus("摄像头已关闭。需要时可以再点「打开摄像头」。", false);
+
 }
 
 
@@ -448,7 +475,12 @@ applyMainTheme();  // 页面加载即应用主题
 </button>
 
 
-<script src="/site-shell.js?v=27" defer></script>
+<p class="hw-priv" id="hwPriv">隐私说明：本页所有测试数据只在本机处理，不会上传、不会保存。浏览器只在你点击按钮后才会申请对应权限。</p>
+</main>
+
+<!-- 无障碍：页内状态提示 / 中文错误说明 / 触摸目标补丁（硬件测试子页共用） -->
+<script src="../hardware-a11y.js?v=1" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

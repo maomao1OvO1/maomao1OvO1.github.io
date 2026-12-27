@@ -28,7 +28,7 @@
  */
 /* ----------------------------------------------------------------------------
    【被谁加载 / 依赖什么】目前首页 index.html 在文末依次加载兼容版 Firebase SDK、firebase-config.js?v=2、
-   login.js?v=29（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
+   login.js?v=30（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
    window.FIREBASE_CONFIG、window.SITE_OWNER_UID；读写 localStorage 的 guestMode/authUser/__did；
    操作登录门（#loginGate/#gateStep1/#gateStep2）、账号按钮（#accountBtn/#accName/#accPhoto）、
    账号菜单（#accountMenu、#bindList、#bindEmailBox、#changePassBox 等）DOM。index.html 的内联 onclick
@@ -185,7 +185,8 @@ function showBrowseEntry(){
     const btn = document.getElementById("accountBtn");
     if(btn){
         btn.classList.add("mm-login-entry");
-        btn.setAttribute("aria-label", "登录或注册账号");
+        // 无障碍（2026-12-27）：可见文字是「登录 ▾」，aria-label 必须包含可见文字（label-content-name-mismatch）。
+        btn.setAttribute("aria-label", "登录或注册账号（登录）");
         btn.setAttribute("title", "登录 / 注册（不登录也可以继续逛）");
     }
 }
@@ -218,6 +219,11 @@ function openLoginDialog(step, options){
     g.setAttribute("aria-hidden", "false");
     // 2026-12-26：和公告/留言提示共用 mm-modal-open 滚动锁（html + body 都锁，避免实际滚动容器是 html 时漏锁）。
     try { document.documentElement.classList.add("mm-enter-done"); document.documentElement.classList.add("mm-modal-open"); document.body.classList.add("mm-modal-open"); } catch(e) {}
+    // 无障碍 P1-2（2026-12-27）：弹窗打开时把背景整体 inert（site-shell.js 的 window.__MMOverlay；不支持 inert 的浏览器退化为 aria-hidden），
+    // 关闭时 hideLoginGate() 里出栈还原。只隐藏背景，弹窗自身（#loginGate）始终留在无障碍树里。
+    try { if (window.__MMOverlay) window.__MMOverlay.hide(g); } catch(e) {}
+    // 无障碍 P1-4：每次打开都清掉上次留下的错误提示与输入框 aria-invalid。
+    clearLoginError();
     document.addEventListener("keydown", onLoginGateKey, true);
     // 延迟到本帧布局完成后聚焦：优先聚焦第一个可用登录方式按钮（Turnstile 尚未放行时它是 disabled，就退回关闭按钮）；
     // 不在聚焦时抢滚动位置；键盘 Enter 可直接发起登录，Esc 随时关闭。
@@ -249,6 +255,8 @@ function hideLoginGate(){
     }
     document.removeEventListener("keydown", onLoginGateKey, true);
     try { document.documentElement.classList.remove("mm-modal-open"); document.body.classList.remove("mm-modal-open"); } catch(e) {}
+    // 无障碍 P1-2：出栈并还原背景 inert/aria-hidden（焦点元素多在背景里，必须在还原焦点之前做）。
+    try { if (window.__MMOverlay) window.__MMOverlay.show(g); } catch(e) {}
     // 焦点还原：只在打开者仍可见/可聚焦时还给它；若用户已登录（按钮文字/状态变化）同样能落回账号按钮。
     const back = loginGateOpener;
     loginGateOpener = null;
@@ -306,6 +314,8 @@ function closeLoginPrompt(){
     if(st.el && st.el.classList) st.el.classList.add("mm-fade-out");
     // 等公共 200ms 淡出结束再移除节点；期间 pointer-events:none 已不挡页面；立即恢复焦点到打开前元素。
     if(st.el) setTimeout(function(){ if(st.el && st.el.parentNode) st.el.parentNode.removeChild(st.el); }, 200);
+    // 无障碍 P1-2：轻提示关闭时先还原背景 inert，再把焦点还给打开者。
+    try { if (st && st.el && window.__MMOverlay) window.__MMOverlay.show(st.el); } catch(e) {}
     const back = st.opener;
     if(back && back.focus && document.documentElement.contains(back) && back.offsetParent !== null){
         try { back.focus(); } catch(e) {}
@@ -372,6 +382,8 @@ function openLoginPrompt(opts){
     });
     mmPromptState = { el: bd, opener: opener, onKey: onKey };
     document.body.appendChild(bd);
+    // 无障碍 P1-2：轻提示打开时背景 inert（关闭时 closeLoginPrompt 出栈）。
+    try { if (window.__MMOverlay) window.__MMOverlay.hide(bd); } catch(e) {}
     document.addEventListener("keydown", onKey, true);
     try { document.documentElement.classList.add("mm-enter-done"); document.documentElement.classList.add("mm-modal-open"); document.body.classList.add("mm-modal-open"); } catch(e) {}
     // 默认焦点给「先继续逛」，避免一个回车就把访客推去登录；Tab 可到「去登录」。
@@ -393,6 +405,7 @@ function gateLogin(){
 function gateBack(){
     document.getElementById("gateStep1").style.display = "block";
     document.getElementById("gateStep2").style.display = "none";
+    clearLoginError();
 }
 
 // 功能：进入「游客模式」——不登录就能逛
@@ -471,18 +484,96 @@ function loginProvider(providerName){
 // 两次输入必须完全一致。用错误码而不是文案分支判断，因为 code 稳定、message 随语言/SDK 变；错误映射只改善提示，不是权限判断。
 // 安全说明：u.emailVerified 的检查只在这个客户端流程里做拦截并尝试 signOut；从 signIn 成功到登出之间是异步的，
 // 不能把这里当作服务端强制措施。真正的写权限必须靠 Firestore 规则/后端验证已验证邮箱与身份。
+// ===================== 登录弹窗可见错误提示（2026-12-27 无障碍 P1-4） =====================
+// 功能：把登录/注册表单的校验错误显示到弹窗内可见的 role=status 区域（#loginGateMsg），并把焦点移到对应输入框。
+// 参数 msg：中文错误文案；focusId：可选的输入框 id（缺省聚焦错误区本身）。
+// 返回：无。副作用：写 #loginGateMsg 的 textContent（不存在时动态创建并插到登录按钮上方）、取消 hidden、
+//       给输入框设 aria-invalid + aria-describedby 指向错误区、聚焦。区域本身是空的 role=status（aria-live=polite），
+//       读屏会播报新文案；同时它可见，认知/键盘用户不再只看到“按钮没反应”。
+// 注意：不弹 alert（原生 alert 会打断且不可被读屏/视觉保留），只更新页面内元素。
+function showLoginError(msg, focusId){
+    const g = document.getElementById("loginGate");
+    if(!g) return;
+    let box = document.getElementById("loginGateMsg");
+    if(!box){
+        box = document.createElement("div");
+        box.id = "loginGateMsg";
+        box.className = "lg-error";
+        box.setAttribute("role", "status");
+        box.setAttribute("aria-live", "polite");
+        box.setAttribute("aria-atomic", "true");
+        box.hidden = true;
+        const anchor = document.getElementById("emailMode") || document.getElementById("lgSubmit");
+        if(anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+        else g.appendChild(box);
+    }
+    // 先清空再写：同一句错误连续提交两次也能被读屏重新播报。
+    box.textContent = "";
+    box.hidden = false;
+    // 清掉上次的 aria-invalid / aria-describedby
+    ["lgEmail", "lgPass", "lgPass2"].forEach(function(id){
+        const el = document.getElementById(id);
+        if(!el) return;
+        el.removeAttribute("aria-invalid");
+        el.removeAttribute("aria-describedby");
+    });
+    if(msg){
+        const target = focusId ? document.getElementById(focusId) : null;
+        if(target){
+            target.setAttribute("aria-invalid", "true");
+            target.setAttribute("aria-describedby", "loginGateMsg");
+        }
+        // 下一帧写文字，确保屏幕阅读器把“从空到有”的变化当作新播报；同时保留可见文本。
+        setTimeout(function(){ if(box) box.textContent = msg; }, 30);
+        if(target && typeof target.focus === "function") {
+            try { target.focus(); } catch(e) {}
+        } else {
+            // 错误区不是可聚焦元素：给它 tabindex=-1 临时可聚焦？不——用 focus 落到正文字段更自然（邮箱框）。
+            const em = document.getElementById("lgEmail");
+            if(em && typeof em.focus === "function"){ try { em.focus(); } catch(e) {} }
+        }
+    }
+}
+
+// 功能：清空登录弹窗的错误提示与输入框错误态（每次打开弹窗、切换步骤时调用）。
+function clearLoginError(){
+    const box = document.getElementById("loginGateMsg");
+    if(box){ box.textContent = ""; box.hidden = true; }
+    ["lgEmail", "lgPass", "lgPass2"].forEach(function(id){
+        const el = document.getElementById(id);
+        if(!el) return;
+        el.removeAttribute("aria-invalid");
+        el.removeAttribute("aria-describedby");
+    });
+}
+
 function emailLogin(email, pass, isSignup){
-    if(!auth){ alert("登录需先在 firebase-config.js 填入你的 Firebase 配置"); return; }
+    if(!auth){ showLoginError("登录服务暂时不可用，请稍后刷新页面再试", "lgEmail"); return; }
     email = String(email||"").trim();
-    if(!email || !pass){ alert("请填写邮箱和密码"); return; }
+    // 无障碍 P1-4：空提交/格式错误不再静默 return（或弹 alert），而是在弹窗内显示可见错误并聚焦第一个出错的输入框。
+    // 邮箱格式用简单的本地校验（含 @ 和域名点）；真正的合法性仍由 Firebase 判定。
+    if(!email){
+        showLoginError("请先填写邮箱", "lgEmail");
+        return;
+    }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+        showLoginError("邮箱格式不正确，请检查后再试（例如 name@example.com）", "lgEmail");
+        return;
+    }
+    if(!pass){
+        showLoginError("请填写密码", "lgPass");
+        return;
+    }
     if(isSignup){
         // 注册：两遍输入确认（新网页软件通用样式）
         // 确认框 #lgPass2 不存在时按空字符串处理，随后“两次输入不一致”会拦截；修改登录门 HTML 时不能改这个 id。
         const pass2 = document.getElementById("lgPass2");
         const p2 = pass2 ? pass2.value : "";
-        if(pass.length < 6){ alert("密码太短啦：至少 6 位"); return; }
-        if(pass !== p2){ alert("两次输入的密码不一致，请重新确认"); return; }
+        if(pass.length < 6){ showLoginError("密码太短啦：至少 6 位", "lgPass"); return; }
+        if(pass !== p2){ showLoginError("两次输入的密码不一致，请重新确认", "lgPass2"); return; }
     }
+    // 校验通过：清掉上一次的错误提示，再继续登录流程。
+    clearLoginError();
     // 只有基本表单校验通过才 arm；普通账号或最终失败时，owner-welcome 自己核对 UID/验证状态/时效，不会误播。
     armOwnerWelcome();
     // f 是 Firebase 创建账号或邮箱登录的 Promise；两条路都异步，先挂回调，不阻塞页面。
@@ -504,12 +595,12 @@ function emailLogin(email, pass, isSignup){
                 .then(function(){ return auth.signOut(); })
                 .then(function(){
                     clearAuthCache();
-                    alert("✅ 注册成功！已往 " + email + " 发送验证邮件，请去邮箱点「确认」链接，验证通过后再回来登录。");
+                    showLoginError("注册成功！已往 " + email + " 发送验证邮件，请去邮箱点「确认」链接，验证通过后再回来登录。");
                 })
                 .catch(function(err){
                     // 注册验证支路的失败回调：err 是链中抛出的错误，无返回值；清本地缓存并提示发信失败，不自动登录。
                     clearAuthCache();
-                    alert("⚠️ 注册成功，但验证邮件发送失败（" + (err.message||err) + "）。请稍后重新登录再试；邮箱验证前暂时登不进。");
+                    showLoginError("注册成功，但验证邮件发送失败（" + (err.message||err) + "）。请稍后重新登录再试；邮箱验证前暂时登不进。");
                 });
         }
         if(u.emailVerified){
@@ -523,11 +614,11 @@ function emailLogin(email, pass, isSignup){
             .then(function(){ return auth.signOut(); })
             .then(function(){
                 clearAuthCache();
-                alert("⚠️ 该邮箱还没验证，暂时不能登录。已重新发送验证邮件，请到邮箱点「确认」链接后再来登录。");
+                showLoginError("该邮箱还没验证，暂时不能登录。已重新发送验证邮件，请到邮箱点「确认」链接后再来登录。");
             })
             .catch(function(err){
                 clearAuthCache();
-                alert("⚠️ 邮箱还没验证。已重新发验证邮件（" + (err.message||err) + "），请到邮箱点「确认」链接后再来登录。");
+                showLoginError("邮箱还没验证。已重新发验证邮件（" + (err.message||err) + "），请到邮箱点「确认」链接后再来登录。");
             });
     })
     .catch(function(err){
@@ -536,15 +627,15 @@ function emailLogin(email, pass, isSignup){
 // 统一提示邮箱或密码不正确、或该邮箱没设密码）、账号未注册、尝试太频繁、邮箱格式错等。
         // 注意提示里把 invalid-credential / invalid-login-credentials 与 wrong-password 合并，是为了兼容新版 SDK 不再泄露具体原因。
         if(isSignup){
-            if(err.code === "auth/email-already-in-use") alert("该邮箱已注册，请直接登录");
-            else if(err.code === "auth/weak-password") alert("密码太弱：至少 6 位");
-            else alert("邮箱注册失败：" + (err.message || err));
+            if(err.code === "auth/email-already-in-use") showLoginError("该邮箱已注册，请直接登录");
+            else if(err.code === "auth/weak-password") showLoginError("密码太弱：至少 6 位", "lgPass");
+            else showLoginError("邮箱注册失败：" + (err.message || err));
         }else{
-            if(err.code === "auth/wrong-password" || err.code === "auth/invalid-credential" || err.code === "auth/invalid-login-credentials") alert("邮箱或密码不正确，或该邮箱还没设密码（若是谷歌/GitHub 账号，请用对应方式登录）");
-            else if(err.code === "auth/user-not-found") alert("该邮箱还没注册，请先注册");
-            else if(err.code === "auth/too-many-requests") alert("尝试次数太多，请稍后再试");
-            else if(err.code === "auth/invalid-email") alert("邮箱格式不正确");
-            else alert("邮箱登录失败：" + (err.message || err));
+            if(err.code === "auth/wrong-password" || err.code === "auth/invalid-credential" || err.code === "auth/invalid-login-credentials") showLoginError("邮箱或密码不正确，或该邮箱还没设密码（若是谷歌/GitHub 账号，请用对应方式登录）", "lgPass");
+            else if(err.code === "auth/user-not-found") showLoginError("该邮箱还没注册，请先注册", "lgEmail");
+            else if(err.code === "auth/too-many-requests") showLoginError("尝试次数太多，请稍后再试");
+            else if(err.code === "auth/invalid-email") showLoginError("邮箱格式不正确", "lgEmail");
+            else showLoginError("邮箱登录失败：" + (err.message || err));
         }
     });
 }
@@ -1085,11 +1176,20 @@ function toggleEmailMode(){
     if(wrap) wrap.style.display = signup ? "block" : "none";
     if(hint) hint.style.display = signup ? "block" : "none";
     if(submit) submit.textContent = signup ? "邮箱注册" : "邮箱登录";
+    // 无障碍 P1-3/1.3.5：密码框的 autocomplete 随登录/注册模式切换（登录 current-password、注册 new-password），方便密码管理器识别。
+    var lp = document.getElementById("lgPass");
+    if(lp) lp.setAttribute("autocomplete", signup ? "new-password" : "current-password");
+    var l2 = document.getElementById("lgPass2");
+    if(l2) l2.setAttribute("autocomplete", signup ? "new-password" : "off");
     // 谷歌/GitHub 按钮：跟随模式显示 登录/注册
+    // 无障碍 P2-8（2026-12-27）：第三方登录按钮文案与站长中心登录卡统一为「使用 Google 登录 / 使用 GitHub 登录」，
+    // 注册态「使用 Google 注册 / 使用 GitHub 注册」；不再写「谷歌 登录」。
     var gb = document.querySelector(".lg-btn.google");
     var ghb = document.querySelector(".lg-btn.github");
-    if(gb) gb.textContent = signup ? "谷歌 注册" : "谷歌 登录";
-    if(ghb) ghb.textContent = signup ? "GitHub 注册" : "GitHub 登录";
+    if(gb) gb.textContent = signup ? "使用 Google 注册" : "使用 Google 登录";
+    if(ghb) ghb.textContent = signup ? "使用 GitHub 注册" : "使用 GitHub 登录";
+    // 切换模式时清掉旧错误提示（避免“请填写密码”留在注册态里误导）。
+    clearLoginError();
 }
 
 // 密码显示/隐藏（眼睛按钮：隐藏时闭眼划线，显示时睁眼，两态外观明确不同）

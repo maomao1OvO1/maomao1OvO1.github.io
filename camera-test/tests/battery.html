@@ -13,8 +13,8 @@
   · 内联样式第 1 段：本页基础布局（浅色默认值、电池图标与深色基础规则）。
   · ../hardware.css：camera-test 目录共享样式（返回按钮、按钮 / 卡片的深色通用兜底；独立于 hardware-lab/）。
   · 内联样式第 2 段：「深色模式·黑调覆盖层」，在共享样式之后统一主站黑调深色。
-  · /site-system.css?v=26：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=27（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
+  · /site-system.css?v=27：全站共享设计系统样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=28（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
   · 内联主脚本：读主题、监听电池变化并渲染本页（见脚本开头文件级说明）。
 【主要 DOM id】level（电量条填充，写 style.width）、percent（图标内百分比文字）、batteryLevel（电量文字）、
   charging（充电状态）、time（剩余 / 充满时间）、status（提示文案）、voltage / current / power / temperature /
@@ -79,7 +79,7 @@ h1{
 }
 
 .desc{
-    color:#777;
+    color:#595959;
     margin-bottom:25px;
 }
 
@@ -162,7 +162,7 @@ h1{
 }
 
 .label{
-    color:#777;
+    color:#595959;
     font-size:13px;
     margin-bottom:7px;
 }
@@ -181,14 +181,14 @@ h1{
     padding:12px;
     border-radius:14px;
     background:#eee;
-    color:#666;
+    color:#595959;
 }
 
 .note{
     margin-top:18px;
     font-size:13px;
     line-height:1.6;
-    color:#888;
+    color:#595959;
 }
 
 button{
@@ -285,7 +285,7 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
@@ -294,12 +294,45 @@ body.dark-mode .hardware-back{
 </style>
 <!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；当前引用版本 ?v=25，由全站统一维护；
      改样式表后要同步更新这里的 ?v= 与 sw.js 里同一资源的条目。 -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🔋 电池检测 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 
@@ -310,12 +343,18 @@ body.dark-mode .hardware-back{
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：页面标题与简介（静态文字，脚本不修改）。 -->
+<main id="mmMain">
+<button onclick="location.href='../index.html'" class="hardware-back">
+← 返回硬件大厅
+</button>
+
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-battery.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 电池检测</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <p class="desc">
 实时检测设备电池信息
 </p>
-
 
 <!-- 区块：电池信息主卡片（.card）。
      内部依次是：电池图形、八格信息、读取状态、静态说明；所有动态数值都由内联脚本 init() / updateBattery() 填充。 -->
@@ -335,12 +374,10 @@ class="percent">
 
 </div>
 
-
 <!-- 区块：八格信息网格（.grid），每格 .item 是「名称 .label + 读数 .value」。
      前两格 #batteryLevel（电量文字）与 #charging（充电状态）由 updateBattery() 写入；
      第三到第七格是网页拿不到的硬件字段，保持初始的静态文案「系统未提供」；最后一格 #time 是预计剩余 / 充满时间。 -->
 <div class="grid">
-
 
 <!-- 格：电池电量文字（#batteryLevel），脚本写 Math.round(level × 100) + "%"。 -->
 <div class="item">
@@ -356,7 +393,6 @@ class="value">
 
 </div>
 
-
 <!-- 格：充电状态（#charging），由 updateBattery() 按 battery.charging 写「⚡ 正在充电」或「🔋 正在放电」。 -->
 <div class="item">
 
@@ -370,7 +406,6 @@ class="value">
 </div>
 
 </div>
-
 
 <!-- 格：电池电压（#voltage）—— 静态只读。Battery Status API 没有电压字段，脚本不写它，保持「系统未提供」。 -->
 <div class="item">
@@ -386,7 +421,6 @@ class="value">
 
 </div>
 
-
 <!-- 格：充电电流（#current）—— 静态只读。网页 API 不提供电流，脚本不写它，保持「系统未提供」。 -->
 <div class="item">
 
@@ -400,7 +434,6 @@ class="value">
 </div>
 
 </div>
-
 
 <!-- 格：充电功率（#power）—— 静态只读。网页拿不到功率，脚本不写它，保持「系统未提供」。 -->
 <div class="item">
@@ -416,7 +449,6 @@ class="value">
 
 </div>
 
-
 <!-- 格：电池温度（#temperature）—— 静态只读。Battery Status API 不暴露温度，脚本不写它，保持「系统未提供」。 -->
 <div class="item">
 
@@ -431,7 +463,6 @@ class="value">
 
 </div>
 
-
 <!-- 格：充电协议（#protocol）—— 静态只读。标准网页接口不提供协议识别，脚本不写它，保持「系统未提供」。 -->
 <div class="item">
 
@@ -445,7 +476,6 @@ class="value">
 </div>
 
 </div>
-
 
 <!-- 格：预计剩余时间 / 充满时间（#time）。充电时写 formatTime(battery.chargingTime)，放电时写
      formatTime(battery.dischargingTime)；时间未知（非有限值或小于等于 60 秒）时文案为「系统未提供」。 -->
@@ -462,9 +492,7 @@ class="value">
 
 </div>
 
-
 </div>
-
 
 <!-- 读取状态行（#status）：初始「正在读取电池信息……」；init() 成功后写成功提示，不支持 / 失败时写对应失败文案；
      updateBattery() 在拿到电池对象时也会写成功文案。 -->
@@ -472,7 +500,6 @@ class="value">
 class="status">
 正在读取电池信息……
 </div>
-
 
 <!-- 静态说明区（.note，脚本不修改）：向用户解释为何缺少电压 / 电流 / 功率 / 温度 / 充电协议字段——不猜测、不伪造。 -->
 <div class="note">
@@ -482,7 +509,6 @@ class="status">
 
 </div>
 
-
 <!-- 区块：操作按钮。
      「🔄 刷新电池信息」→ updateBattery()：用已经取得的 battery 对象立即重新渲染一次（不会重新调用 getBattery）；
      「← 返回硬件大厅」是 .hardware-back 浮动按钮，内联跳转到 ../index.html，共享外壳启用时由顶栏导航替代。 -->
@@ -491,11 +517,6 @@ class="status">
 </button>
 
 <br>
-
-<button onclick="location.href='../index.html'" class="hardware-back">
-← 返回硬件大厅
-</button>
-
 
 <script>
 
@@ -523,7 +544,6 @@ class="status">
      新增事件监听时记得回调仍用 updateBattery；不要把浏览器不提供的字段改成猜测值；主题两个键不要删。
    ============================================================================ */
 
-
 // ============================
 // 深色模式
 // ============================
@@ -539,7 +559,6 @@ if(dark){
     document.body.classList.add("dark-mode");
 }
 
-
 // ============================
 // 电池
 // ============================
@@ -547,7 +566,6 @@ if(dark){
 // BatteryManager 实例（浏览器提供的只读电池对象，带事件监听）：初始 null，init() 成功取得后才有值；
 // updateBattery() 会先检查它是否为空。它只保存在当前页面的内存里，刷新页面即重新获取。
 let battery = null;
-
 
 // ============================
 // 时间
@@ -603,7 +621,6 @@ function formatTime(seconds){
 
 }
 
-
 // ============================
 // 更新
 // ============================
@@ -631,7 +648,6 @@ function updateBattery(){
 
     }
 
-
     // battery.level 是 0 到 1 的小数；乘 100 后用 Math.round 四舍五入成 0 到 100 的整数百分比。
     // 同一个百分数同时用于文字（#batteryLevel、#percent）和电量条宽度（#level 的 style.width）。
     const percent =
@@ -639,25 +655,21 @@ function updateBattery(){
             battery.level * 100
         );
 
-
     document.getElementById(
         "batteryLevel"
     ).textContent =
         percent + "%";
-
 
     document.getElementById(
         "percent"
     ).textContent =
         percent + "%";
 
-
     // 写内联宽度驱动填充条；CSS 的 transition:width .5s 负责平滑过渡，百分比已经被钳在 0..100 之内。
     document.getElementById(
         "level"
     ).style.width =
         percent + "%";
-
 
     // 根据充电状态选择对应文案和对应的时间估算字段：
     // charging 为 true → 显示充电中，#time 读 chargingTime（预计多久充满，单位秒）；
@@ -695,7 +707,6 @@ function updateBattery(){
 
     }
 
-
     // 走到这里说明 battery 存在且四个字段都已被读取并渲染；更新 #status 为成功文案。
     // 这一行不覆盖 #voltage 等静态格子，它们永远保持「系统未提供」。
     document.getElementById(
@@ -704,7 +715,6 @@ function updateBattery(){
         "🟢 电池基本信息读取成功";
 
 }
-
 
 // ============================
 // 初始化
@@ -734,7 +744,6 @@ async function init(){
 
     }
 
-
     // getBattery() 返回 Promise（异步结果）。用 try/catch 包住等待过程：接口存在但被策略禁止 / 内部失败时
     // 会抛错，由下面的 catch 统一提示。await 期间页面先保持「正在读取电池信息……」的初始文案。
     try{
@@ -743,10 +752,8 @@ async function init(){
         battery =
             await navigator.getBattery();
 
-
         // 首次读取成功后立即渲染一次，把电量、充电状态、预计时间与状态行填上。
         updateBattery();
-
 
         // 订阅四类电池变化事件，回调统一是 updateBattery（只读取 battery 当前值重绘；事件对象参数会被忽略），
         // 于是用户插拔电源或电量变化时页面无需手动刷新即可自动更新。
@@ -755,24 +762,20 @@ async function init(){
             updateBattery
         );
 
-
         battery.addEventListener(
             "chargingchange",
             updateBattery
         );
-
 
         battery.addEventListener(
             "chargingtimechange",
             updateBattery
         );
 
-
         battery.addEventListener(
             "dischargingtimechange",
             updateBattery
         );
-
 
     // 读取失败（API 存在但 getBattery 抛错 / 被拒）回退：状态行提示无法读取，原始错误仅输出到本地控制台。
     // 此时 battery 仍为 null，用户点「刷新电池信息」会走 updateBattery() 开头的防御分支显示不支持 API。
@@ -789,7 +792,6 @@ async function init(){
 
 }
 
-
 // 脚本加载后立即初始化（异步执行，不阻塞页面渲染）；本页不需要用户先点按钮才会读取电池。
 init();
 
@@ -797,7 +799,11 @@ init();
 
 <!-- 全站共享外壳脚本（defer：文档解析完再执行）。负责顶栏、面包屑、页脚、公告等公共部分，并把本页的
      .hardware-back 返回按钮隐藏起来换成统一导航；与本页电池检测逻辑无关，不会读取电池或申请任何权限。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

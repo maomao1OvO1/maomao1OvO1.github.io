@@ -152,7 +152,7 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -162,15 +162,21 @@ body.dark-mode .hardware-back{
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+
+<!-- 无障碍：主内容区（skip link「跳到正文」的落点，站壳按 main 的 id 生成 href） -->
+<main id="mmMain" class="hw-main">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：页面标题 —— 主站入口 .mm-back-home 只负责跳转 /，本区不参与麦克风采集。 -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-feature-voice.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 麦克风测试</h1>
 
+
+<!-- 无障碍（P2-21）：h1 之后补一个视觉隐藏的 h2，避免标题直接跳到页脚 h3 -->
+<h2 class="sr-only hw-sr">本页测试内容</h2>
 <!-- 区块：状态与电平显示 —— #status 由 startMic()/stopMic() 改写；#level 内含 #bar，
      detectSound() 每帧写 #bar.style.width（0%~100%）；#level 只负责外框样式与裁切圆角。 -->
 <!-- 状态提示：麦克风是否已开启 -->
-<p id="status">麦克风未开启</p>
+<p id="status" role="status" aria-live="polite" aria-atomic="true">麦克风未开启</p>
 
 <!-- 音量电平条：外层 #level 是轨道，内层 #bar 是随音量变宽的填充 -->
 <div id="level">
@@ -307,7 +313,9 @@ async function startMic(){
 
         }
 
-        alert("无法打开麦克风：" + error);
+        // 无障碍：把权限/设备/不支持等错误归类成中文原因与下一步，写到页内 #status（读屏会播报），不再弹 alert、不显示英文异常。
+        const statusEl = document.getElementById("status");
+        if(statusEl){ statusEl.textContent = mediaErrorText(error, "microphone"); }
 
     }finally{
 
@@ -481,7 +489,12 @@ applyMainTheme();
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<p class="hw-priv" id="hwPriv">隐私说明：本页所有测试数据只在本机处理，不会上传、不会保存。浏览器只在你点击按钮后才会申请对应权限。</p>
+</main>
+
+<!-- 无障碍：页内状态提示 / 中文错误说明 / 触摸目标补丁（硬件测试子页共用） -->
+<script src="../hardware-a11y.js?v=1" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

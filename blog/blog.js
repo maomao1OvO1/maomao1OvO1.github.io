@@ -33,11 +33,13 @@
   function orderFromUrl() {
     try { return new URLSearchParams(location.search).get("sort") === "old" ? "old" : "new"; } catch (e) { return "new"; }
   }
-  // 把当前排序状态同步到按钮：文字、箭头、高亮（is-old）、aria-pressed、aria-label 全部变化
+  // 把当前排序状态同步到按钮：文案、箭头、高亮（is-old）、aria-pressed 一起变化
   /**
-   * 把当前 order 同步到排序按钮：文案、箭头、高亮类 is-old、aria-pressed、aria-label 一起改。
+   * 把当前 order 同步到排序按钮：文案、箭头、高亮类 is-old、aria-pressed 一起改。
    * @returns {void}；副作用：写 #blogSort 的文本与属性（页面没有该按钮时直接返回）。
-   * 为什么不能只改文字：读屏软件靠 aria-pressed/aria-label 知道当前状态，视觉高亮靠 is-old 类。
+   * 2026-12-27 无障碍修复（P1-18，WCAG 2.5.3）：不再写 aria-label——按钮的可访问名称就是可见文字
+   *   「时间：新 → 旧 ↓」/「时间：旧 → 新 ↑」（旧→新时 aria-pressed=true 且整块高亮），避免名称与可见文字不一致；
+   *   补充说明只用 title（鼠标悬停提示，不参与名称计算）。
    */
   function paintSort() {
     if (!sortBtn) return;
@@ -45,10 +47,8 @@
     sortBtn.textContent = old ? "时间：旧 → 新 ↑" : "时间：新 → 旧 ↓";
     sortBtn.classList.toggle("is-old", old);
     sortBtn.setAttribute("aria-pressed", old ? "true" : "false");
-    sortBtn.setAttribute("aria-label", old
-      ? "当前按发布时间从旧到新，点击切换为从新到旧"
-      : "当前按发布时间从新到旧，点击切换为从旧到新");
-    sortBtn.title = "切换时间排序";
+    sortBtn.removeAttribute("aria-label");
+    sortBtn.title = old ? "当前按发布时间从旧到新，点击切换为从新到旧" : "当前按发布时间从新到旧，点击切换为从旧到新";
   }
   /**
    * 把当前排序写回地址栏：old 时带 ?sort=old，new 时删掉该参数（保持默认地址干净）。
@@ -117,9 +117,19 @@
     sortCards();
     applyFilters();
     var empty = document.getElementById("blogEmpty");
+    var errBox = document.getElementById("blogLoadError");
     // 2026-12-27：骨架占位（#blogSkeleton）还在时先不要显示“还没有公开的文章”，否则加载中会闪出空状态再被文章顶掉；
     // dynamic.js 拉取结束/失败会移除骨架并再次调用 refreshList，此时才按真实卡片数量决定空状态。
-    if (empty) empty.hidden = !!document.getElementById("blogSkeleton") || !!(list && list.querySelector(".blog-card"));
+    var loading = !!document.getElementById("blogSkeleton");
+    var hasCards = !!(list && list.querySelector(".blog-card"));
+    // 2026-12-27 无障碍修复（P2-10）：空态与失败态分开——dynamic.js 请求失败时给 #blogList 设 data-load-error="1"，
+    // 这里据此显示「文章列表没加载出来…」（#blogLoadError），空态 #blogEmpty 只在成功但没有文章时显示，两者不会同时出现。
+    var failed = !!(list && list.getAttribute("data-load-error") === "1");
+    if (empty) empty.hidden = loading || hasCards || failed;
+    if (errBox) errBox.hidden = loading || hasCards || !failed;
+    var sub = document.getElementById("blogSub");
+    // 失败且没有任何静态文章时，页头副标题与下方失败提示保持一致（不写「暂无文章」之类会与失败态矛盾的话）。
+    if (sub) sub.textContent = failed && !hasCards ? "文章列表没加载出来，稍后刷新再试试。" : "写代码、记想法，也写一点不想忘的感言。";
   }
   /**
    * 列表统一刷新入口：2026-12-26 起用公共 MMTransition.swap 先让 #blogList 淡出，再按“此刻最新”的类型/标签/排序更新卡片，最后淡入。
@@ -142,7 +152,11 @@
     filters.addEventListener("click", function (e) {
       var btn = e.target.closest("button[data-filter]");
       if (!btn) return;
-      Array.prototype.forEach.call(filters.querySelectorAll("button[data-filter]"), function (b) { b.classList.toggle("is-active", b === btn); });
+      // 2026-12-27 无障碍修复（P2-10）：选中的类型按钮同步 aria-pressed（true/false），不只靠底色区分。
+      Array.prototype.forEach.call(filters.querySelectorAll("button[data-filter]"), function (b) {
+        b.classList.toggle("is-active", b === btn);
+        b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+      });
       refreshList();
     });
     // 标签下拉变化：直接复用刷新入口，当前排序状态不会丢。

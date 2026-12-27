@@ -3,8 +3,8 @@
   文件：camera-test/tests/input.html（输入设备测试独立页面）
   用途：在当前页面监听并统计键盘按下/释放、鼠标指针位置与按键、滚轮、触摸点数和手柄按钮/摇杆变化，以及连接信息；
         用彩色事件日志辅助逐个检查输入设备是否响应。不测轮询率、延迟或按键无冲。
-  共享资源：/site-config.js?v=8（head 首部同步加载）；/site-system.css?v=26（全站设计系统基础层）；
-            /site-shell.js?v=27（页尾 defer 延后加载的共享外壳）。本页没有引用 ../hardware.css，
+  共享资源：/site-config.js?v=8（head 首部同步加载）；/site-system.css?v=27（全站设计系统基础层）；
+            /site-shell.js?v=28（页尾 defer 延后加载的共享外壳）。本页没有引用 ../hardware.css，
             亮色、深色覆盖和固定返回按钮等样式全部写在内联 style 中。
   DOM（Document Object Model，文档对象模型，即页面元素树）id：#keyboardStatus/#keyValue/#keyDownCount/#keyUpCount；
             #mouseStatus/#mouseValue；#touchStatus/#touchValue/#touchStartCount/#maxTouch；
@@ -56,7 +56,7 @@ h1{
 
 /* 区块：说明文字和主卡片；.card 宽 100%、最大 700px 并自动居中，所有设备统计都在这一张卡片里；页面没有 @media 断点 */
 .desc{
-    color:#777;
+    color:#595959;
     margin-bottom:18px;
 }
 
@@ -106,7 +106,7 @@ h1{
 
 .event-title{
     font-size:14px;
-    color:#777;
+    color:#595959;
 }
 
 .event-value{
@@ -129,7 +129,7 @@ h1{
 }
 
 .small{
-    color:#777;
+    color:#595959;
     font-size:13px;
     line-height:1.6;
 }
@@ -159,7 +159,7 @@ h1{
 }
 
 .log-time{
-    color:#888;
+    color:#595959;
     font-size:12px;
 }
 
@@ -286,19 +286,52 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="⌨️ 输入设备测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 
@@ -316,15 +349,15 @@ body.dark-mode .hardware-back{
 
 </button>
 
+<main id="mmMain">
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 输入设备测试</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <p class="desc">
 分别测试键盘、鼠标、触摸与手柄
 </p>
 
-
 <div class="card">
-
 
 <!-- ========================= -->
 <!-- 键盘 -->
@@ -389,7 +422,6 @@ class="value">
 
 </div>
 
-
 <!-- ========================= -->
 <!-- 鼠标 -->
 <!-- ========================= -->
@@ -420,7 +452,6 @@ class="event-value">
 </div>
 
 </div>
-
 
 <!-- ========================= -->
 <!-- 触摸 -->
@@ -485,7 +516,6 @@ class="value">
 
 </div>
 
-
 <!-- ========================= -->
 <!-- 手柄 -->
 <!-- ========================= -->
@@ -549,7 +579,6 @@ class="value">
 
 </div>
 
-
 <!-- ========================= -->
 <!-- 事件日志 -->
 <!-- ========================= -->
@@ -559,19 +588,14 @@ class="value">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 事件记录
 </div>
 
-<div id="eventLog"></div>
-
+<div id="eventLog" role="log" aria-live="polite" aria-label="输入事件日志（最新在最上面）" aria-relevant="additions text" tabindex="0"></div>
 
 </div>
-
 
 <!-- 区块：统计重置按钮；内联 onclick 调用 resetAll()，清除键盘/触摸计数、鼠标与触摸显示、全部日志和手柄差异快照，但保留 activeGamepad 与手柄连接信息，详见函数注释。 -->
 <button onclick="resetAll()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 清除统计与记录
 </button>
-
-
-
 
 <script>
 
@@ -605,7 +629,6 @@ if(
 
 }
 
-
 // ============================
 // 数据
 // ============================
@@ -625,7 +648,6 @@ let activeGamepad=null;
 let previousButtons=[];
 
 let previousAxes=[];
-
 
 /*
  * 把一条带时间戳的事件追加到可见日志顶部。
@@ -650,26 +672,21 @@ function addLog(
             "eventLog"
         );
 
-
     const item =
         document.createElement(
             "div"
         );
 
-
     item.className =
         "log " +
         className;
-
 
     // 时间只用于日志显示：toLocaleTimeString() 按浏览器当前区域设置格式化，不参与事件顺序判断（顺序由 prepend 决定）。
     const now =
         new Date();
 
-
     const time =
         now.toLocaleTimeString();
-
 
     // 用安全的 DOM 节点组装日志：时间 / 类型 / 正文都走 textContent 或文本节点，
     // 事件字段或手柄 id 等外部字符串不会被当成 HTML 解析（保持原来的显示结构）。
@@ -684,7 +701,6 @@ function addLog(
     timeEl.textContent =
         time;
 
-
     const typeEl =
         document.createElement(
             "b"
@@ -692,7 +708,6 @@ function addLog(
 
     typeEl.textContent =
         type;
-
 
     item.appendChild(
         timeEl
@@ -709,11 +724,9 @@ function addLog(
         )
     );
 
-
     log.prepend(
         item
     );
-
 
     // 日志上限 50：新条目每次 prepend 到顶部，超限就从尾部删最旧节点，最终只保留最近 50 条。
     while(
@@ -727,7 +740,6 @@ function addLog(
     }
 
 }
-
 
 // ============================
 // 键盘
@@ -745,24 +757,20 @@ window.addEventListener(
 
         keyDownCount++;
 
-
         document.getElementById(
             "keyDownCount"
         ).textContent =
             keyDownCount;
-
 
         document.getElementById(
             "keyValue"
         ).textContent =
             event.key;
 
-
         document.getElementById(
             "keyboardStatus"
         ).textContent =
             "🟢 检测到键盘输入";
-
 
         addLog(
             "⌨️ 键盘按下",
@@ -772,7 +780,6 @@ window.addEventListener(
 
     }
 );
-
 
 /*
  * window keyup 事件的匿名回调（无返回值）。
@@ -786,12 +793,10 @@ window.addEventListener(
 
         keyUpCount++;
 
-
         document.getElementById(
             "keyUpCount"
         ).textContent =
             keyUpCount;
-
 
         addLog(
             "⌨️ 键盘释放",
@@ -801,7 +806,6 @@ window.addEventListener(
 
     }
 );
-
 
 // ============================
 // 鼠标
@@ -827,7 +831,6 @@ window.addEventListener(
 
         }
 
-
         document.getElementById(
             "mouseValue"
         ).textContent =
@@ -839,7 +842,6 @@ window.addEventListener(
                 event.clientY
             );
 
-
         document.getElementById(
             "mouseStatus"
         ).textContent =
@@ -847,7 +849,6 @@ window.addEventListener(
 
     }
 );
-
 
 /*
  * window pointerdown 事件的匿名回调（无返回值）。
@@ -868,12 +869,10 @@ window.addEventListener(
 
         }
 
-
         document.getElementById(
             "mouseStatus"
         ).textContent =
             "🟢 鼠标按下";
-
 
         addLog(
             "🖱️ 鼠标按下",
@@ -884,7 +883,6 @@ window.addEventListener(
 
     }
 );
-
 
 /*
  * window pointerup 事件的匿名回调（无返回值）。
@@ -904,7 +902,6 @@ window.addEventListener(
 
         }
 
-
         addLog(
             "🖱️ 鼠标释放",
             "按钮 " +
@@ -914,7 +911,6 @@ window.addEventListener(
 
     }
 );
-
 
 /*
  * window wheel 事件的匿名回调（无返回值）。
@@ -937,7 +933,6 @@ window.addEventListener(
     }
 );
 
-
 // ============================
 // 触摸
 // ============================
@@ -956,21 +951,17 @@ window.addEventListener(
         const count =
             event.touches.length;
 
-
         touchStartCount++;
-
 
         document.getElementById(
             "touchStartCount"
         ).textContent =
             touchStartCount;
 
-
         document.getElementById(
             "touchValue"
         ).textContent =
             count;
-
 
         // 只刷新历史峰值：较小的同时触摸点数不会把 #maxTouch 改小；初始 maxTouch 为 0，任何正数首次都会触发。
         if(
@@ -980,7 +971,6 @@ window.addEventListener(
             maxTouch =
                 count;
 
-
             document.getElementById(
                 "maxTouch"
             ).textContent =
@@ -988,12 +978,10 @@ window.addEventListener(
 
         }
 
-
         document.getElementById(
             "touchStatus"
         ).textContent =
             "🟢 检测到触摸";
-
 
         addLog(
             "👆 触摸开始",
@@ -1008,7 +996,6 @@ window.addEventListener(
     }
 );
 
-
 /*
  * window touchmove 事件的匿名回调（无返回值）。
  * @param {TouchEvent} event 触摸移动事件；读取 event.touches.length 写 #touchValue 显示当前点数。
@@ -1022,12 +1009,10 @@ window.addEventListener(
         const count =
             event.touches.length;
 
-
         document.getElementById(
             "touchValue"
         ).textContent =
             count;
-
 
         /*
          * 移动事件可能非常频繁，
@@ -1039,7 +1024,6 @@ window.addEventListener(
         passive:true
     }
 );
-
 
 /*
  * window touchend 事件的匿名回调（无返回值）。
@@ -1054,12 +1038,10 @@ window.addEventListener(
         const count =
             event.touches.length;
 
-
         document.getElementById(
             "touchValue"
         ).textContent =
             count;
-
 
         addLog(
             "👆 触摸结束",
@@ -1074,7 +1056,6 @@ window.addEventListener(
         passive:true
     }
 );
-
 
 // ============================
 // 手柄连接
@@ -1093,20 +1074,16 @@ window.addEventListener(
         activeGamepad =
             event.gamepad;
 
-
         previousButtons =
             [];
 
-
         previousAxes =
             [];
-
 
         document.getElementById(
             "gamepadStatus"
         ).textContent =
             "🟢 手柄已连接";
-
 
         addLog(
             "🎮 手柄连接",
@@ -1114,12 +1091,10 @@ window.addEventListener(
             "log-gamepad"
         );
 
-
         updateGamepadInfo();
 
     }
 );
-
 
 /*
  * window gamepaddisconnected 事件的匿名回调（无返回值）。
@@ -1142,30 +1117,25 @@ window.addEventListener(
 
         }
 
-
         document.getElementById(
             "gamepadStatus"
         ).textContent =
             "未检测到手柄";
-
 
         document.getElementById(
             "gamepadValue"
         ).textContent =
             "--";
 
-
         document.getElementById(
             "buttonCount"
         ).textContent =
             "--";
 
-
         document.getElementById(
             "axisCount"
         ).textContent =
             "--";
-
 
         addLog(
             "🎮 手柄断开",
@@ -1175,7 +1145,6 @@ window.addEventListener(
 
     }
 );
-
 
 /*
  * 读取手柄最新状态，更新连接概览，并按“上一帧到这一帧”的差异记录按钮和轴变化。
@@ -1196,9 +1165,7 @@ function updateGamepadInfo(){
         ? navigator.getGamepads()
         : [];
 
-
     let pad=null;
-
 
     // 优先沿用已选手柄的 index；同一 index 下拿到的是浏览器最新状态，多手柄时也不会每帧在设备间来回切换。
     if(activeGamepad){
@@ -1209,7 +1176,6 @@ function updateGamepadInfo(){
             ];
 
     }
-
 
     // 兜底：当前引用为空或该 index 已取不到时，取列表中第一个非空手柄，并同步 activeGamepad 与界面连接信息。
     if(!pad){
@@ -1232,7 +1198,6 @@ function updateGamepadInfo(){
 
     }
 
-
     // 空槽或没有可用手柄：保留现有概览和快照直接返回，不在这里强制判定为断开。
     if(!pad){
 
@@ -1240,24 +1205,20 @@ function updateGamepadInfo(){
 
     }
 
-
     document.getElementById(
         "gamepadStatus"
     ).textContent =
         "🟢 手柄已连接";
-
 
     document.getElementById(
         "gamepadValue"
     ).textContent =
         pad.id;
 
-
     document.getElementById(
         "buttonCount"
     ).textContent =
         pad.buttons.length;
-
 
     // “摇杆数量”并非浏览器提供的独立字段，而是把全部轴数除以 2 后向下取整；这假设常见双轴摇杆布局，未识别非标准轴。
     document.getElementById(
@@ -1266,7 +1227,6 @@ function updateGamepadInfo(){
         Math.floor(
             pad.axes.length / 2
         );
-
 
     // ========================
     // 手柄按钮变化
@@ -1282,11 +1242,9 @@ function updateGamepadInfo(){
         const pressed =
             pad.buttons[i].pressed;
 
-
         const old =
             previousButtons[i] ||
             false;
-
 
         // 差异检测：上一帧未记录时以 false 为旧值，所以首次按下会记录，一直按住不会每帧重复记。
         if(
@@ -1305,12 +1263,10 @@ function updateGamepadInfo(){
 
         }
 
-
         // 不管有没有写日志，都把本帧 pressed 保存为下一帧比较的基线。
         previousButtons[i]=pressed;
 
     }
-
 
     // ========================
     // 摇杆变化
@@ -1326,11 +1282,9 @@ function updateGamepadInfo(){
         const value =
             pad.axes[i];
 
-
         const old =
             previousAxes[i] ||
             0;
-
 
         // 0.15 是本页自定的“日志死区”，不是手柄硬件死区或校准阈值；只对逐帧差值做判断，小于等于 0.15 不记日志但下一帧仍以本帧值为基线。
         // 因此非常缓慢的漂移可能一直不触发；超过阈值才记一条，可减少摇杆微小抖动刷满 50 条日志。
@@ -1357,14 +1311,12 @@ function updateGamepadInfo(){
 
         }
 
-
         // 无论是否写日志都更新该轴的本帧值，作为下一帧差值比较的基线。
         previousAxes[i]=value;
 
     }
 
 }
-
 
 /*
  * 手柄轮询循环入口。
@@ -1381,10 +1333,8 @@ function gamepadLoop(){
 
 }
 
-
 // 页面加载立即启动轮询；第一帧不要求手柄已经连接。
 gamepadLoop();
-
 
 /*
  * 清除本页累计的统计、显示和事件日志（“清除统计与记录”按钮的内联 onclick 调用）。
@@ -1410,59 +1360,48 @@ function resetAll(){
     previousButtons=[];
     previousAxes=[];
 
-
     document.getElementById(
         "keyDownCount"
     ).textContent="0";
-
 
     document.getElementById(
         "keyUpCount"
     ).textContent="0";
 
-
     document.getElementById(
         "keyValue"
     ).textContent="--";
-
 
     document.getElementById(
         "keyboardStatus"
     ).textContent=
         "等待键盘输入";
 
-
     document.getElementById(
         "touchStartCount"
     ).textContent="0";
-
 
     document.getElementById(
         "maxTouch"
     ).textContent="0";
 
-
     document.getElementById(
         "touchValue"
     ).textContent="0";
-
 
     document.getElementById(
         "touchStatus"
     ).textContent=
         "等待触摸";
 
-
     document.getElementById(
         "mouseValue"
     ).textContent="--";
-
 
     document.getElementById(
         "mouseStatus"
     ).textContent=
         "等待鼠标输入";
-
 
     // 清空日志容器会移除全部 .log 子节点，只影响本页显示，不涉及存储或网络。
     document.getElementById(
@@ -1473,7 +1412,11 @@ function resetAll(){
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

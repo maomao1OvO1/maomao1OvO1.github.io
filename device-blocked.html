@@ -6,7 +6,7 @@
     device-check.js 重新合并进 gate.js，不能直接手改生成的 gate.js。
   【谁加载/调用】历史上由 gate.js 设备判定跳转；本页自身不加载 gate.js、main.js 或 site-shell.js，
     也没有内联业务脚本，不执行设备判断或提示页回跳（site-config.js 仍会按全站 SITE_MODE 决定是否跳施工页）。
-  【依赖】同步加载 /site-config.js?v=8（恢复模式/主题）与 /site-system.css?v=26、/site-pages.css?v=21 两套共享样式；
+  【依赖】同步加载 /site-config.js?v=8（恢复模式/主题）与 /site-system.css?v=27、/site-pages.css?v=22 两套共享样式；
     <head> 末尾加载 /site-icons.css?v=1 与 /site-icons.js?v=1；body 开头的 data-mm-theme-sync 内联主题脚本
     只按已保存主题给 body 加 dark-mode 类，不执行设备判断或回跳。
   【内容】静态文案与外链，不依赖 JavaScript；操作按钮不依赖 JavaScript；“继续访问”带 ?dc_ok=1，是旧设备门禁
@@ -22,24 +22,29 @@
 <link rel="apple-touch-icon" href="icon.png">
 <title>设备限制提示 - 毛毛的个人主页</title>
 <meta name="description" content="设备限制提示 —— 毛毛的网站">
-<link rel="stylesheet" href="/site-system.css?v=26">
-<link rel="stylesheet" href="/site-pages.css?v=21">
+<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-pages.css?v=22">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1"></script>
+<!-- 区块：无障碍小补丁（2026-12-27，仅本页）—— 「跳到正文」链接平时视觉隐藏、键盘聚焦时显示；不使用 site-shell，本页自备。视觉隐藏的语义标题/辅助文字也用它。 -->
+<style>.skip-link{position:fixed;left:12px;top:10px;z-index:1300;padding:10px 14px;border-radius:8px;background:var(--mm-ink,#F3EEFF);color:#15121C;font-size:14px;font-weight:700;text-decoration:underline;transform:translateY(-500%)}.skip-link:focus{transform:none}.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(1px,1px,1px,1px);clip-path:inset(50%);white-space:nowrap;border:0}</style>
 </head>
 <body class="mm-page mm-notice-page">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /，本页没有 site-shell.js 搬家，保持原位可用。 -->
+<!-- 区块：「跳到正文」无障碍链接（2026-12-27 补；本页无 site-shell 注入，自备）—— 指向 main#main。 -->
+<a class="skip-link" href="#main">跳到正文</a>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- 区块：设备限制提示卡（main.mm-notice 内的 .mm-notice-card）—— 说明支持的设备与微信内打开建议；当前无脚本参与。 -->
-<main class="mm-notice">
+<main id="main" class="mm-notice">
   <div class="mm-notice-card">
-    <p class="mm-chip mm-chip--warn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-wrench.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 设备限制提示</p>
+    <!-- chip 的「设备限制提示」与 h1「设备适配提示」文字不同，保留可读并标 role=status，便于读屏知道当前状态。 -->
+    <p class="mm-chip mm-chip--warn" role="status"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-wrench.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 设备限制提示</p>
     <div class="mm-notice-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-hw-vibration.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></div>
-    <h1>设备适配提示</h1>
+    <h1 aria-hidden="true">设备适配提示</h1>
     <p>本站暂不支持你的设备，请使用安卓手机 / 平板或 Windows 电脑访问。</p>
     <p class="mm-small mm-muted">已检测到你的系统 · 请改用安卓手机 / 安卓平板 / Windows 电脑打开 · 若你是在微信内打开的，请点右上角在浏览器打开。</p>
     <!-- 区块：提示页操作区（.mm-actions）—— 第一个链接带 ?dc_ok=1，是旧设备门禁识别的一次性放行凭证（gate.js 中的 DC_OK）；只有设备闸门恢复拦截时，gate.js 才会在进入首页后为它补上持久放行标记，当前 v19 已关闸，它只是普通回首页链接。第二个链接打开同目录的 why-blocked.html 设备说明页。两处链接原样保留，不改成 JS 跳转。 -->
@@ -51,6 +56,10 @@
     <p class="mm-small mm-muted">毛毛的个人主页 · maomaowang.top</p>
   </div>
 </main>
+<!-- 2026-12-27 无障碍：头尾地标（本页无 site-shell，站点没有共享页脚，这里补 header 与 footer 两个 landmark 包住本页标题与出口链接；
+     并把本页显式写出的 h1 用 aria-hidden 隐藏重复，只留这两个 landmark 里的 h1，保证 h1 只有一个且读屏按 header→main→footer 读）。 -->
 
+<header><div class="sr-only"><h1>设备适配提示</h1></div></header>
+<footer><div class="sr-only"><p><a href="/">回主站首页</a></p></div></footer>
 </body>
 </html>

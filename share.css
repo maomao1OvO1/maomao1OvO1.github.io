@@ -1,6 +1,6 @@
 /* ============================================================================
 文件：share.css ｜ 全站统一「分享」面板样式（与根目录 share.js 配套）
-谁加载：各页面在 </head> 前引入 <link rel="stylesheet" href="/share.css?v=2">（根相对路径，子目录页面也能取到）；
+谁加载：各页面在 </head> 前引入 <link rel="stylesheet" href="/share.css?v=3">（根相对路径，子目录页面也能取到）；
         需要分享按钮的页面再加 <button type="button" class="mm-share-trigger" data-mm-share>…</button> 或调用 MMShare.open()。
 作用域：除可选的触发按钮类 .mm-share-trigger 外，所有规则都以 .mm-share-overlay / .mm-share-* 命名空间开头，
         不会改到页面现有元素、布局或全局按钮样式。面板 DOM 由 share.js 懒创建在 <body> 末尾。
@@ -118,7 +118,7 @@
     background: var(--mm-surface-solid, #FBF9FE);
     color: var(--mm-ink, #1E1929);
     box-shadow: var(--mm-shadow-2, 0 22px 60px rgba(78, 54, 130, .16));
-    outline: none;                          /* 面板容器由脚本聚焦以朗读对话框；焦点环只在内部控件上显示 */
+    outline: none;                          /* 面板容器由脚本聚焦以朗读对话框；普通鼠标点击不画环 */
     transform: translateY(12px) scale(.98);
     opacity: 0;
     transition: transform var(--mm-t-fast, 200ms) var(--mm-t-ease-out, cubic-bezier(.22, .61, .36, 1)),
@@ -128,6 +128,15 @@
 .mm-share-overlay.is-open .mm-share-panel {
     transform: translateY(0) scale(1);
     opacity: 1;
+}
+/* 无障碍 P2-4（2026-12-27）：面板容器由脚本 focus() 进来以朗读对话框，.mm-share-panel{outline:none} 让键盘用户看不到焦点。
+   只在 :focus-visible（键盘/读屏/脚本聚焦）时画 3px 高对比内描边环，鼠标点开不画；内部按钮的 focus-visible 不变。 */
+/* 无障碍 P2-4（2026-12-27）：面板容器由脚本 focus() 进来，程序聚焦不一定匹配 :focus-visible（实测 Firefox 为 false），
+   用户看不出焦点在哪。改为 :focus 直接显示 3px 高对比内描边环（不动内部按钮的 :focus-visible 规则）；
+   鼠标点开时容器本来就不聚焦（点击后焦点在按钮/遮罩），所以不会多画。 */
+.mm-share-panel:focus {
+    outline: 3px solid var(--mm-focus, #2b6fe0);
+    outline-offset: -3px;
 }
 
 /* 3.1 头部：标题 + 关闭 */

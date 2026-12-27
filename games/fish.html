@@ -28,7 +28,7 @@
        · 加载顺序：<head> 依次加载 site-config.js?v=8、defer gate.js?v=6、site-icons.css?v=1、
          defer site-icons.js?v=1（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=5
          （位于 main 之后、主脚本之前，提供 reportScore()，主脚本执行时已就绪）、样式 bg.css?v=8、
-         responsive.css?v=4、site-system.css?v=26；末尾 defer site-shell.js?v=27 提供全站外壳；
+         responsive.css?v=4、site-system.css?v=27；末尾 defer site-shell.js?v=28 提供全站外壳；
          主内联脚本在最后同步执行。
        · 主要 DOM：<main id="gameMain"> 包住游戏主体（site-shell 的 header/footer 在 main 之外）；
          canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score 当前分数、#stats 最高分、#info 顶部
@@ -164,6 +164,28 @@
             display: inline-block;
         }
 
+        /* 【无障碍 P1-12】新增：暂停/继续按钮（≥44px）、状态文字 sr-only、结算面板与焦点环。
+           - #pauseBtn 复用通用 button 外观，这里只补 min-height/min-width 44px 与焦点环（3px 亮蓝对深底 7.7:1）。
+           - .fish-sr-only 视觉隐藏但保留无障碍树（状态播报/键盘说明用）。
+           - #fishOverlay 可复用为「被吃后」的结算面板（role=dialog，见脚本 gameOverReason 分支），初始 display:none。 */
+        #pauseBtn { min-height: 44px; min-width: 44px; }
+        button:focus-visible, a:focus-visible, #gameCanvas:focus-visible { outline: 3px solid #8ab4ff; outline-offset: 2px; }
+        body:not(.dark-mode) button:focus-visible { outline-color: #3b5bdb; }
+        .fish-sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+        /* 状态播报行：视觉上只占一行（读屏由 role=status 播报）。 */
+        #fishStatus { margin: 6px 0; font-size: 14px; line-height: 1.4; }
+        #fishOverlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 1300;
+            background: radial-gradient(circle at 50% 45%, rgba(18, 14, 30, .72), rgba(6, 4, 12, .9)); padding: 20px; text-align: center; }
+        #fishOverlay.show { display: flex; }
+        #fishOverlay .fish-dialog-card { width: min(88vw, 360px); border-radius: 18px; padding: 22px 20px;
+            background: #FBF9FE; color: #1b1526; border: 1px solid rgba(120, 150, 255, .35); box-shadow: 0 20px 60px rgba(10, 8, 20, .55); }
+        body.dark-mode #fishOverlay .fish-dialog-card { background: #1b1730; color: #FBF9FE; }
+        #fishOverlay h2 { margin: 0 0 8px; font-size: 20px; }
+        #fishOverlay p { margin: 0 0 14px; font-size: 15px; line-height: 1.6; }
+        #fishOverlay .fish-overlay-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+        #fishOverlay button { margin: 0; min-height: 44px; }
+        body.dark-mode #fishOverlay button:not(.primary) { background: #3a3558; color: #FBF9FE; }
+        #fishOverlay button.primary { background: linear-gradient(135deg, #3b5bdb, #7048e8); color: #FBF9FE; font-weight: 600; }
         /* 【性能修复】本页是每帧都要重绘的 Canvas 实时游戏。全站 bg.css 给 body::before 铺了全屏光场，
            并用 mmFieldDrift 持续改 background-position（每帧都要重画整屏渐变）。在没有硬件加速的电脑上
            它会和 Canvas 抢光栅化时间，实测拖到只有几 fps、鼠标几乎跟不上。这里保留原来的静态光场底色，
@@ -177,7 +199,7 @@
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -221,9 +243,9 @@
 <main id="gameMain">
 <a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏</a>
 
-<!-- 页面标题与顶部操作提示（移动鼠标/手指可控制鱼） -->
+<!-- 页面标题与顶部操作提示（移动鼠标/手指可控制鱼；【无障碍 P1-12】补一句键盘操作说明） -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-fish.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 大鱼吃小鱼</h1>
-<p id="info"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-mouse.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 移动鼠标 / 手指拖动控制鱼 &nbsp;|&nbsp; 分数：<span id="score">0</span></p>
+<p id="info"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-mouse.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 移动鼠标 / 手指拖动控制鱼，或用方向键 / WASD 移动（空格暂停） &nbsp;|&nbsp; 分数：<span id="score">0</span></p>
 
 <!-- 区块：本地最高分与操作按钮：#stats 由 updateStatsDisplay() 写最高分（localStorage 键 fish_high_score）；重置按钮 onclick 调用 resetStats()，重新开始按钮 onclick 调用 restart()，两者都位于 #gameCanvas 上方。 -->
 <!-- 最高分统计容器 -->
@@ -232,13 +254,39 @@
 <button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分</button>
 <br>
 <button onclick="restart()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+<!-- 【无障碍 P1-12】暂停 / 继续按钮：≥44px 原生 button，带明确名称与 aria-pressed 状态；等价于按空格键。
+     暂停时 update() 不再推进（玩家、鱼群、碰撞全部冻结），恢复后从同一帧继续；不影响结束/重开逻辑。 -->
+<button type="button" id="pauseBtn" aria-pressed="false">暂停</button>
 
-<!-- 区块：游戏画布 #gameCanvas：width/height=800 是逻辑坐标，由 draw() 在上面的 2D 上下文绘制；实际显示由 CSS 等比缩放，setTarget() 负责把鼠标/触摸位置换算回逻辑坐标。 -->
+<!-- 【无障碍 P1-12】状态播报区：role=status aria-live=polite，文字随状态变化（开始/暂停/继续/吃鱼/被吃/重来），
+     脚本用 setStatusText() 节流写入，不会每帧刷屏。视觉上只显示一行状态，读屏通过 live 区播报。 -->
+<p id="fishStatus" role="status" aria-live="polite" aria-atomic="true">游戏开始：用鼠标或手指拖动，或方向键 / WASD 移动</p>
+
+<!-- 区块：游戏画布 #gameCanvas：width/height=800 是逻辑坐标，由 draw() 在上面的 2D 上下文绘制；实际显示由 CSS 等比缩放，setTarget() 负责把鼠标/触摸位置换算回逻辑坐标。
+     【无障碍 P1-12 / P2-17】canvas 不是装饰：role="img" + aria-label 描述画面内容与操作方式；
+     标签内 fallback 文字在无 ARIA 支持的旧浏览器/读屏里也能读到。canvas 可聚焦（tabindex=0）以便键盘玩家直接用方向键操作。 -->
 <h2 class="game-sr-only">大鱼吃小鱼游戏画布</h2>
 <!-- 游戏画布：逻辑尺寸 800x800 -->
-<canvas id="gameCanvas" width="800" height="800"></canvas>
+<canvas id="gameCanvas" width="800" height="800" tabindex="0" role="img" aria-label="大鱼吃小鱼游戏画面：你的紫色小鱼在画面中间，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键或 WASD 移动，空格暂停或继续；也可以用鼠标或手指拖动。">大鱼吃小鱼游戏画面：紫色小鱼是玩家，比它小的鱼可以吃掉，比它大的鱼会吃掉你。用方向键 / WASD 移动，空格暂停，也可以用鼠标或手指拖动。</canvas>
+<!-- 【无障碍 P1-12】键盘操作说明（视觉隐藏、读屏可读）：方向键/WASD 移动、空格暂停的替代操作说明；
+     画布游戏的视觉识别仍依赖指针/屏幕，已在报告「遗留」中说明。 -->
+<p class="fish-sr-only" id="fishKeysHelp">键盘操作：方向键或 WASD 让玩家鱼持续朝该方向游，松开后减速停下；空格键暂停或继续；暂停时所有鱼不动、计时也停住。Tab 可聚焦画布、暂停按钮、重新开始与重置最高分按钮。被大鱼吃掉后会弹出结算面板，可用 Tab 切换按钮、Enter 确认，Esc 关闭。</p>
 
 </main>
+
+<!-- 【无障碍 P1-12】被吃后的结算面板：role=dialog，标题/说明用 aria-labelledby / aria-describedby 关联，焦点进入「再来一局」，关闭后回到触发点。
+     初始隐藏；脚本在玩家被大鱼吃掉时填充文字并显示（代替原来的 alert；仍保留原 alert 文案内容作说明）。
+     面板是模态遮罩（fixed inset:0 拦截指针），aria-modal=true 与事实一致；没有做 Tab 陷阱（只有两个按钮），Esc 关闭。 -->
+<div id="fishOverlay" role="dialog" aria-modal="true" aria-labelledby="fishOverlayTitle" aria-describedby="fishOverlayDesc" tabindex="-1" hidden>
+  <div class="fish-dialog-card">
+    <h2 id="fishOverlayTitle">游戏结束</h2>
+    <p id="fishOverlayDesc"></p>
+    <div class="fish-overlay-row">
+      <button type="button" class="primary" id="fishAgainBtn">再来一局</button>
+      <button type="button" id="fishCloseBtn">关闭</button>
+    </div>
+  </div>
+</div>
 
 <!-- 区块：成绩依赖与主游戏脚本：defer report.js?v=5 在主脚本之前加载并提供 reportScore()（脚本执行时已就绪），它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
 <!-- 引入成绩上报脚本 report.js（供 reportScore 使用） -->
@@ -249,7 +297,9 @@
  * 主要流程：updateStatsDisplay() 先读最高分 → restart() 初始化并请求动画帧 → loop() 每帧 update()（玩家移动、AI 追逃、鱼鱼分离、碰撞）再 draw() →
  * 玩家被大鱼吃掉时 gameOver=true、最高分结算上报并停止后续循环。
  * 修改注意：画布逻辑坐标 800×800 与 CSS 显示尺寸分离，输入必须经 setTarget() 缩放换算；半径单位是逻辑像素；
- * 玩家移动为固定 1/60s 物理步内按真实时间积分的速度模型（PLAYER_MAX_SPEED=360px/s、PLAYER_ACCEL=3600px/s²、PLAYER_SPEED_GAIN=10/s），
+ * 玩家移动为固定 1/60s 物理步内按真实时间积分的速度模型（PLAYER_MAX_SPEED=360px/s、PLAYER_ACCEL=3600px/s²、PLAYER_SPEED_GAIN=10/s）；
+ * 无障碍（P1-12）：键盘方向键/WASD 经 keyVec 叠加成持续目标点（与原指针目标共存），空格/暂停按钮冻结 update()（paused），
+ *   被吃时用页内 role=dialog 结算面板（#fishOverlay）替代 alert，状态经 #fishStatus role=status 节流播报；
  * loop() 由真实 rAF 时间戳驱动固定步累加器（单帧最多计入 0.25s、最多补 15 步）。
  * 别改 1.2 倍吃鱼阈值、玩家最大半径 50、初始半径 20、追逃范围 180、鱼群 15~22 条、存储键 fish_high_score、分数上报 id "fish"。
  * 改完要同步引用页 ?v= 与 sw.js 的 CACHE_NAME；仅补注释不应改这些数值、随机逻辑或渲染效果。
@@ -304,6 +354,137 @@
     function updateStatsDisplay() {
         let high = loadHighScore();
         document.getElementById('stats').innerHTML = `🏆 最高分：${high}`;
+    }
+
+    // ----- 无障碍：状态播报、暂停、键盘控制（P1-12）-----
+    // 【设计说明】
+    //  · 状态播报 #fishStatus（role=status aria-live=polite）只在“游戏开始/暂停/继续/被吃/吃鱼/重来”等阶段变化时写文字，
+    //    用 setStatusText() 合并同一帧的多次写入；吃鱼只在分数变化时播报，且每 1.2 秒最多一次，避免读屏刷屏。
+    //  · 暂停：paused 为 true 时 loop() 不再执行 update()（玩家移动/鱼群 AI/碰撞全部冻结），只保留 requestAnimationFrame
+    //    预约与静态画面，方便继续时从同一帧恢复；暂停期间固定步累加器不累积，恢复后不会瞬间快进。
+    //  · 键盘：方向键/WASD 设置一份“按键方向向量”（keyVec），updatePlayerMotion() 里把它叠加成持续移动的目标点；
+    //    鼠标/触摸仍是 setTarget()（用户离开指针后立即切回指针目标），互不干扰，原有物理/1.2 倍吃与被吃/保护期/上报全部不变。
+    //    空格键在画布聚焦时（或全局非输入控件聚焦时）切换暂停；画布 tabindex=0 可聚焦。
+    //  · 结算面板 #fishOverlay：玩家被吃时显示（替代 alert），焦点进入「再来一局」，Esc 关闭或点「关闭」后焦点回到「重新开始」。
+    let paused = false;                       // 是否暂停（暂停时 update() 不执行）
+    let keyboardActive = false;               // 当前是否由键盘方向驱动玩家目标（false 时用 targetX/targetY 的指针目标）
+    let keyVec = { x: 0, y: 0 };              // 键盘方向向量：(-1/0/1, -1/0/1)，对角线归一化
+    const keysDown = Object.create(null);     // 当前按下的方向键集合（'ArrowLeft'/'a' 等）
+    const KEY_STEP = 34;                      // 键盘方向目标点在玩家前方的距离（逻辑像素）：远大于 PLAYER_STOP_EPS(0.5)，保证持续移动
+    let statusTimer = 0;                      // 合并同一帧内的状态文字写入
+    let lastEatAnnounce = 0;                  // 上次播报吃鱼的时间戳（ms），节流用
+    let lastAnnouncedScore = 0;               // 上次播报时的分数（用于“只在分数变化时播报”）
+    let slowStatusTimer = 0;                  // 吃鱼播报的节流定时器
+    /**
+     * 写入状态播报区 #fishStatus（role=status aria-live=polite）。
+     * @param {string} text 要播报的状态文字；同一帧多次调用只写最后一次（requestAnimationFrame 合并）。
+     * @returns {undefined} 无返回值。副作用：写 #fishStatus 的 textContent。
+     */
+    function setStatusText(text) {
+        if (statusTimer) return;
+        statusTimer = requestAnimationFrame(function () {
+            statusTimer = 0;
+            const el = document.getElementById('fishStatus');
+            if (el) el.textContent = text;
+        });
+    }
+    /**
+     * 暂停/继续切换（空格键或 #pauseBtn 点击共用）。
+     * @param {boolean} [force] 强制设为指定状态；不传则取反。
+     * @returns {undefined} 无返回值。副作用：改 paused、#pauseBtn 文案/aria-pressed、#fishStatus 播报；不动任何游戏数据。
+     */
+    function setPaused(force) {
+        if (gameOver) return;
+        const next = (typeof force === 'boolean') ? force : !paused;
+        if (next === paused) return;
+        paused = next;
+        const btn = document.getElementById('pauseBtn');
+        if (btn) { btn.textContent = paused ? '继续' : '暂停'; btn.setAttribute('aria-pressed', paused ? 'true' : 'false'); }
+        setStatusText(paused ? '已暂停：按空格或「继续」按钮恢复' : '继续游戏');
+    }
+    /**
+     * 根据当前按下的方向键刷新 keyVec；键盘向量归零时回到指针目标（keyboardActive=false）。
+     * @returns {undefined} 无返回值。副作用：改 keyVec/keyboardActive，并让键盘目标立即成为当前目标点。
+     */
+    function refreshKeyVec() {
+        let x = 0, y = 0;
+        if (keysDown.ArrowLeft || keysDown.a || keysDown.A) x -= 1;
+        if (keysDown.ArrowRight || keysDown.d || keysDown.D) x += 1;
+        if (keysDown.ArrowUp || keysDown.w || keysDown.W) y -= 1;
+        if (keysDown.ArrowDown || keysDown.s || keysDown.S) y += 1;
+        const len = Math.hypot(x, y);
+        if (len > 0) { x /= len; y /= len; keyboardActive = true; } else { keyboardActive = false; }
+        keyVec.x = x; keyVec.y = y;
+    }
+    /**
+     * 键盘按下：方向键/WASD 加入 keysDown，空格切换暂停（仅在画布聚焦或焦点不在输入控件/按钮时，避免和按钮的 Enter/Space 冲突）。
+     * @param {KeyboardEvent} e
+     * @returns {undefined}。副作用：改 keysDown/keyVec、可能切换暂停；对方向键与空格 preventDefault，防止页面滚动。
+     */
+    function onKeyDown(e) {
+        const k = e.key;
+        const isArrow = (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown');
+        const isWasd = (k.length === 1 && 'wasdWASD'.indexOf(k) >= 0);
+        if (isArrow || isWasd) {
+            // 只在本页（未聚焦输入框/按钮）时接管；方向键在页面可滚动时也不滚动（游戏占据整个视口区）。
+            e.preventDefault();
+            keysDown[k] = true;
+            refreshKeyVec();
+            return;
+        }
+        if (k === ' ' || k === 'Spacebar') {
+            // 空格暂停：若焦点在按钮/链接上，交给浏览器原生激活（避免空格同时触发按钮与暂停）；焦点在画布或 body 时切换暂停。
+            const ae = document.activeElement;
+            if (ae && (ae.tagName === 'BUTTON' || ae.tagName === 'A' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+            e.preventDefault();
+            setPaused();
+        }
+    }
+    /**
+     * 键盘抬起：从 keysDown 移除并刷新方向向量。
+     * @param {KeyboardEvent} e
+     * @returns {undefined}。副作用：改 keysDown/keyVec。
+     */
+    function onKeyUp(e) {
+        const k = e.key;
+        if (keysDown[k]) { delete keysDown[k]; refreshKeyVec(); }
+    }
+    // 失焦（切标签页等）时清空按键，避免“卡键”一直朝某方向游；也清空暂停以外的输入状态。
+    function onBlurClearKeys() { for (const k in keysDown) delete keysDown[k]; refreshKeyVec(); }
+    /**
+     * 被大鱼吃掉后的结算面板（替代 alert，保留原 alert 文案含义）：填充标题/说明，显示 dialog 并移入焦点。
+     * @param {string} text 结算说明（如“🎉 新纪录！最高分：12”或“😵 游戏结束！得分：3”）。
+     * @returns {undefined}。副作用：写 #fishOverlayTitle/#fishOverlayDesc、给 #fishOverlay 加 .show、记触发点、聚焦「再来一局」。
+     */
+    let overlayReturnFocus = null;
+    function showFishOverlay(text) {
+        const ov = document.getElementById('fishOverlay');
+        if (!ov) return;
+        document.getElementById('fishOverlayTitle').textContent = /新纪录/.test(text) ? '新纪录！' : '游戏结束';
+        document.getElementById('fishOverlayDesc').textContent = text + '　点击「再来一局」重新开始，或按 Esc 关闭。';
+        overlayReturnFocus = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+        ov.hidden = false;
+        ov.classList.add('show');
+        setTimeout(function () {
+            const again = document.getElementById('fishAgainBtn');
+            if (again) { try { again.focus(); } catch (e) {} }
+        }, 0);
+    }
+    /**
+     * 关闭结算面板（「关闭」按钮或 Esc）。只在面板打开时生效；关闭后把焦点还给打开前的触发点（兜底「重新开始」按钮）。
+     * @returns {undefined}。副作用：隐藏 #fishOverlay 并恢复焦点。
+     */
+    function hideFishOverlay() {
+        const ov = document.getElementById('fishOverlay');
+        if (!ov || !ov.classList.contains('show')) return;
+        ov.classList.remove('show');
+        ov.hidden = true;
+        const t = overlayReturnFocus; overlayReturnFocus = null;
+        if (t && t.isConnected && t.offsetParent !== null) { try { t.focus(); return; } catch (e) {} }
+        // 兜底：被吃时焦点通常还在画布/body（或已是隐藏的面板按钮），关掉面板后把焦点交给「重新开始」按钮，
+        // 键盘/读屏用户接着按 Enter 就能重开（而不是掉到 body 从头 Tab）。
+        const restartBtn = [...document.querySelectorAll('main button')].find(function (b) { return /重新开始/.test(b.textContent || ''); });
+        if (restartBtn) { try { restartBtn.focus(); } catch (e) {} }
     }
 
     // 重置最高分（带确认弹窗），清零后刷新显示并提示
@@ -697,6 +878,17 @@
  */
     function restart() {
         if (animId) cancelAnimationFrame(animId);   // 取消上一次的动画帧，避免重复循环
+        // 【无障碍 P1-12】重开时复位暂停/键盘状态（不改原玩法参数与成长规则）：
+        //  paused=false、按键清空、状态播报“游戏开始”；关闭被吃结算面板（如有）。
+        paused = false;
+        for (const k in keysDown) delete keysDown[k];
+        keyboardActive = false; keyVec.x = 0; keyVec.y = 0;
+        lastAnnouncedScore = 0;
+        const pb = document.getElementById('pauseBtn');
+        if (pb) { pb.textContent = '暂停'; pb.setAttribute('aria-pressed', 'false'); }
+        const ov = document.getElementById('fishOverlay');
+        if (ov && ov.classList.contains('show')) { ov.classList.remove('show'); ov.hidden = true; }
+        setStatusText('游戏开始：用鼠标或手指拖动，或方向键 / WASD 移动，空格暂停');
         gameOver = false;                            // 重置结束标记
         score = 0;                                   // 清零得分
         player.x = W / 2;                            // 玩家位置回到画布中心
@@ -741,6 +933,15 @@
      */
     function loop(ts) {
         if (gameOver) return;        // 游戏结束后停止循环
+        // 【无障碍 P1-12】暂停：不推进任何逻辑（update 不跑、固定步累加器不累积），只重绘一次静态画面并继续预约 rAF；
+        // 恢复时 lastFrameTime 重新取当前时间戳（见下），所以暂停期间不会攒下时间导致恢复瞬间快进。
+        if (paused) {
+            lastFrameTime = null;
+            stepAccumulator = 0;
+            draw();
+            animId = requestAnimationFrame(loop);
+            return;
+        }
         const now = (typeof ts === 'number' && isFinite(ts)) ? ts : performance.now();
         if (lastFrameTime === null) {
             // 第一帧（restart 同步调用或 rAF 首次回调）：回拨一个固定步，让这一帧恰好执行一次 update()，保持“重开后立即推进一帧”的旧行为
@@ -812,6 +1013,13 @@
      */
     function updatePlayerMotion(dt) {
         // ① 有效目标：先把输入目标夹到玩家当前半径可达的范围（吃鱼后半径变大时目标可能落在界外）
+        // 【无障碍 P1-12】键盘操作：当有方向键/WASD 按下时，目标点改为“玩家当前位置 + 方向 × KEY_STEP”，
+        // 每步刷新 → 玩家会持续朝该方向游（速度仍受 PLAYER_MAX_SPEED/PLAYER_ACCEL 原模型约束），松开后 keyVec 归零，
+        // 回到鼠标/触摸的 targetX/targetY（指针目标），玩家自然减速；原物理、碰撞与吃/被吃规则完全不变。
+        if (keyboardActive) {
+            targetX = player.x + keyVec.x * KEY_STEP;
+            targetY = player.y + keyVec.y * KEY_STEP;
+        }
         const aimX = Math.max(player.r, Math.min(W - player.r, targetX));
         const aimY = Math.max(player.r, Math.min(H - player.r, targetY));
         const dx = aimX - player.x;                              // 与有效目标的水平距离
@@ -1072,6 +1280,22 @@
                 // 玩家明显更大（>1.2倍）→ 吃掉这条鱼：
                 score++;                                     // 得分 +1
                 document.getElementById('score').textContent = score;  // 更新分数显示
+                // 【无障碍 P1-12】吃鱼反馈节流播报：分数变化才播报，且每 1.2 秒最多一次（避免连吃时读屏刷屏）。
+                // 播报文案来自 #fishStatus（role=status），这里只写文字，不改分数/成长/碰撞逻辑。
+                if (score !== lastAnnouncedScore) {
+                    lastAnnouncedScore = score;
+                    const nowMs = Date.now();
+                    if (!slowStatusTimer && nowMs - lastEatAnnounce >= 1200) {
+                        lastEatAnnounce = nowMs;
+                        setStatusText('吃掉一条小鱼，分数 ' + score);
+                    } else if (!slowStatusTimer) {
+                        slowStatusTimer = setTimeout(function () {
+                            slowStatusTimer = 0;
+                            lastEatAnnounce = Date.now();
+                            setStatusText('吃掉小鱼，当前分数 ' + score);
+                        }, 1200 - (nowMs - lastEatAnnounce));
+                    }
+                }
                 // 只在吃到鱼的这一帧让分数数字淡入一次（不碰 Canvas 本体），其余帧仍只做原来的逻辑与绘制。
                 if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('score'));
                 // 按面积守恒估算新半径（玩家面积 + 该鱼面积*0.3），并钳制到上限
@@ -1094,16 +1318,22 @@
                     } else {
                         // 对方明显更大（>1.2倍）→ 玩家被吃，游戏结束：
                         gameOver = true;                             // 置结束标记
+                        // 【无障碍 P1-12】被吃时不再用阻塞式 alert：改用页内结算面板 #fishOverlay（role=dialog，焦点进入「再来一局」，
+                        // Esc 可关）；#fishStatus 同步播报一次结果。原提示文案（新纪录/游戏结束得分）保留在面板说明里。
+                        // 上报 reportScore("fish", score) 的位置与 id 完全不变，仍在同一分支、同一时刻调用。
                         let high = loadHighScore();                  // 读取历史最高分（键 fish_high_score 未变）
+                        let overText;
                         if (score > high) {
                             // 破了纪录：保存新纪录并提示
                             saveHighScore(score);
                             updateStatsDisplay();
-                            alert(`🎉 新纪录！最高分：${score}`);
+                            overText = `🎉 新纪录！最高分：${score}`;
                         } else {
-                            alert(`😵 游戏结束！得分：${score}`);     // 未破纪录，普通结束提示
+                            overText = `😵 游戏结束！得分：${score}`;     // 未破纪录，普通结束提示
                         }
                         reportScore("fish", score);                  // ⚠️ 上报成绩到 statistics 接口（位置与 id "fish" 未变）
+                        setStatusText(overText);
+                        showFishOverlay(overText);
                         cancelAnimationFrame(animId);                 // 停止动画循环
                         return;                                      // 结束本帧 update
                     }
@@ -1577,6 +1807,9 @@
         let canvasY = (clientY - rect.top) * scaleY;
         targetX = Math.max(player.r, Math.min(W - player.r, canvasX));
         targetY = Math.max(player.r, Math.min(H - player.r, canvasY));
+        // 【无障碍 P1-12】鼠标/触摸一旦移动，就切回指针目标（清掉键盘方向），两种输入共存且互不抢：
+        // 键盘按住时若又动鼠标，以最后动作的一方为准；松开键盘键后不会把指针目标覆盖回去。
+        if (keyboardActive) { for (const k in keysDown) delete keysDown[k]; keyboardActive = false; keyVec.x = 0; keyVec.y = 0; }
     }
 
     // 绑定控制事件：移动鼠标或单指拖动都实时刷新「目标点」。
@@ -1586,6 +1819,24 @@
     canvas.addEventListener('mousemove', setTarget);
     canvas.addEventListener('touchstart', setTarget, { passive: false });
     canvas.addEventListener('touchmove', setTarget, { passive: false });
+
+    // 【无障碍 P1-12】键盘控制事件：方向键/WASD 移动（按住持续游、松开减速停）、空格暂停/继续。
+    // 监听挂在 document 上：焦点在画布、body 或按钮时都能用（空格在按钮/链接上时让给原生激活，不抢按钮）。
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlurClearKeys);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) onBlurClearKeys(); });
+    // 暂停按钮点击 → setPaused() 切换；按钮名称/状态由 setPaused 同步（暂停/继续 + aria-pressed）。
+    document.getElementById('pauseBtn').addEventListener('click', function () { setPaused(); });
+    // 结算面板按钮：再来一局 → restart()（restart 内部关闭面板并复位）；关闭 → hideFishOverlay()；Esc → 关闭。
+    document.getElementById('fishAgainBtn').addEventListener('click', function () { hideFishOverlay(); restart(); });
+    document.getElementById('fishCloseBtn').addEventListener('click', function () { hideFishOverlay(); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            const ov = document.getElementById('fishOverlay');
+            if (ov && ov.classList.contains('show')) { e.preventDefault(); hideFishOverlay(); }
+        }
+    });
 
     // ----- 只读调试快照（自动化验收用；正常玩法不会调用，因此不影响帧率与分数）-----
     // 只提供 snapshot()：每次返回全新的普通对象（数值/数组都是拷贝），不暴露 fishes/player 原对象引用，也没有任何 setter；
@@ -1613,6 +1864,8 @@
             }
             return {
                 w: W, h: H, frame: frame, score: score, gameOver: gameOver, targetX: targetX, targetY: targetY,
+                // 【无障碍 P1-12】只读状态：暂停与键盘方向（供无障碍验收断言；同样没有任何写入口）。
+                paused: paused, keyboardActive: keyboardActive, keyVec: { x: keyVec.x, y: keyVec.y },
                 player: { x: player.x, y: player.y, r: player.r, maxR: player.maxR, angle: player.angle, vx: player.vx, vy: player.vy },
                 fishes: fishList, assets: assets,
                 theme: document.body.classList.contains('dark-mode') ? 'dark' : 'light',
@@ -1640,8 +1893,8 @@
     restart();
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=27，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=28，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

@@ -71,10 +71,10 @@
 <title>毛毛的个人主页</title>
 
 <!-- 旧样式继续负责登录门 / 账号菜单 / 留言等弹窗；新布局在 site-pages.css 覆盖 -->
-<link rel="stylesheet" href="style.css?v=44">
+<link rel="stylesheet" href="style.css?v=45">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=26">
-<link rel="stylesheet" href="/site-pages.css?v=21">
+<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-pages.css?v=22">
 
 <!-- 区块：第三方连接预热（preconnect / dns-prefetch）—— preconnect 提前与 www.gstatic.com 建立连接（crossorigin 表示使用跨域连接池，供后面的 Firebase SDK 脚本等资源复用）；dns-prefetch 只预先解析 Firestore、IP 定位与天气接口的域名。它们只是浏览器性能提示，不发数据请求、不加载脚本，也不代表这些接口一定会被调用；真正请求由后续脚本按功能触发。 -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
@@ -340,7 +340,7 @@
           <div id="weather-info">正在准备天气…</div>
           <div class="mm-widget-form">
             <label class="mm-sr-only" for="city-input">城市名</label>
-            <input id="city-input" class="mm-input" placeholder="输入城市名">
+            <input id="city-input" class="mm-input" placeholder="输入城市名" autocomplete="off">
             <button id="change-city" class="mm-btn mm-btn--sm" type="button">查这座城市</button>
           </div>
           <button id="use-ip-weather" class="mm-btn mm-btn--ghost mm-btn--sm" type="button">用当前网络定位</button>
@@ -460,7 +460,10 @@
     <p class="mail-hint">
       留言直达站长后台（Firebase）。需登录后发送；本机需能访问 Google 服务，部分网络环境可能暂时无法发送（会存本机稍后自动补发）。
     </p>
-    <input id="contactName" class="lg-input" maxlength="20" placeholder="你的昵称" style="width:100%;margin-bottom:10px;">
+    <!-- 无障碍 P1-3（2026-12-27）：留言框补可访问名称（视觉隐藏 label，不改变现有布局）；id/class/onclick 不变。 -->
+    <label class="mm-sr-only" for="contactName">你的昵称</label>
+    <input id="contactName" class="lg-input" maxlength="20" placeholder="你的昵称" autocomplete="nickname" style="width:100%;margin-bottom:10px;">
+    <label class="mm-sr-only" for="contactText">留言内容</label>
     <textarea id="contactText" class="lg-input" maxlength="500" rows="4" placeholder="想说什么…" style="width:100%;resize:vertical;"></textarea>
     <!-- 区块：留言表单的隐藏诱饵（前端蜜罐）—— 字段名/ID 故意伪装成普通“公司网址”，不叫 honeypot。
          1) 真人不可见：绝对定位到屏幕左侧 -10000px、1×1 像素、透明、溢出隐藏且不接收指针事件；不改变弹窗布局。
@@ -503,27 +506,33 @@
         <div id="gateStep2" style="display:none;">
             <h3>选择登录方式</h3>
             <p class="gate-note">登录只用于留言、保存账号资料和站长工具；不登录也可以继续逛。</p>
-            <!-- Google OAuth 登录 -->
-            <button class="lg-btn google" onclick="loginProvider('google')">谷歌 登录</button>
+            <!-- Google OAuth 登录（无障碍 P2-8：文案与站长中心登录卡统一为「使用 Google 登录」） -->
+            <button class="lg-btn google" onclick="loginProvider('google')">使用 Google 登录</button>
             <!-- GitHub OAuth 登录 -->
-            <button class="lg-btn github" onclick="loginProvider('github')">GitHub 登录</button>
-            <!-- 「或」分隔条 -->
+            <button class="lg-btn github" onclick="loginProvider('github')">使用 GitHub 登录</button>
+            <!-- 「或」分隔条（P1-4：颜色改 --mm-muted，亮色 5.4:1） -->
             <div class="lg-divider"><span>或</span></div>
-            <!-- 邮箱输入框 -->
-            <input id="lgEmail" class="lg-input" type="email" placeholder="邮箱">
-            <!-- 密码输入框（带小眼睛切换显示/隐藏） -->
+            <!-- 邮箱输入框（无障碍 P1-3：视觉隐藏 label + autocomplete=email；label 文字与可见 placeholder 一致） -->
+            <label class="mm-sr-only" for="lgEmail">邮箱</label>
+            <input id="lgEmail" class="lg-input" type="email" placeholder="邮箱" autocomplete="email" autocapitalize="off" spellcheck="false">
+            <!-- 密码输入框（带小眼睛切换显示/隐藏；P1-3：label「密码」+ autocomplete 由 login.js/注册切换同步） -->
+            <label class="mm-sr-only" for="lgPass">密码</label>
             <div class="lg-pass-wrap">
-                <input id="lgPass" class="lg-input" type="password" placeholder="密码">
+                <input id="lgPass" class="lg-input" type="password" placeholder="密码" autocomplete="current-password">
                 <!-- 显示/隐藏密码小眼睛，togglePassEye('lgPass', this) -->
                 <button type="button" class="lg-eye" onclick="togglePassEye('lgPass', this)" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg class="lg-eye-icon lg-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg><svg class="lg-eye-icon lg-eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
             <!-- 确认密码框：仅注册模式下显示（display:none 默认隐藏） -->
             <div class="lg-pass-wrap" id="lgPass2Wrap" style="display:none;">
+                <label class="mm-sr-only" for="lgPass2">确认密码</label>
                 <input id="lgPass2" class="lg-input" type="password" placeholder="确认密码" autocomplete="new-password">
                 <button type="button" class="lg-eye" onclick="togglePassEye('lgPass2', this)" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg class="lg-eye-icon lg-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg><svg class="lg-eye-icon lg-eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
             <!-- 密码规则提示：两遍密码需一致且至少 6 位（注册时才显示） -->
             <div class="lg-pass-hint" id="lgPassHint" style="display:none;"><img class="mm-emoji-icon" src="/assets/icons/icon-privacy-lock.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 密码至少 6 位，两遍输入需保持一致</div>
+            <!-- 无障碍 P1-4：可见错误/结果提示区（role=status + aria-live）；login.js 的 showLoginError() 写入文字并取消 hidden。
+                 平时隐藏不占位；空提交/格式错误/Firebase 失败都在这里显示并聚焦到对应输入框。 -->
+            <div id="loginGateMsg" class="lg-error" role="status" aria-live="polite" aria-atomic="true" hidden></div>
             <!-- 邮箱登录按钮：根据 emailMode 的 data-mode 判断是「登录」还是「注册」 -->
             <button class="lg-btn email" id="lgSubmit" onclick="emailLogin(document.getElementById('lgEmail').value, document.getElementById('lgPass').value, document.getElementById('emailMode').getAttribute('data-mode')==='signup')">邮箱登录</button>
             <!-- 邮箱验证提示：提醒用户去邮箱点确认链接，没收到查垃圾箱 -->
@@ -574,8 +583,10 @@
         <div id="bindList"></div>
         <!-- 绑定邮箱表单（默认隐藏） -->
         <div id="bindEmailBox" style="display:none;">
-            <input id="bindEmail" type="email" placeholder="邮箱">
-            <input id="bindPass" type="password" placeholder="密码">
+            <label class="mm-sr-only" for="bindEmail">绑定邮箱</label>
+            <input id="bindEmail" type="email" placeholder="邮箱" autocomplete="email">
+            <label class="mm-sr-only" for="bindPass">密码</label>
+            <input id="bindPass" type="password" placeholder="密码" autocomplete="current-password">
             <button class="acc-small" onclick="linkEmail()">绑定邮箱</button>
             <div class="acc-hint"><img class="mm-emoji-icon" src="/assets/icons/icon-mail-envelope.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 验证邮件可能被当成垃圾邮件，没看到就去<strong>垃圾箱</strong>找找，标为「非垃圾」</div>
         </div>
@@ -594,17 +605,20 @@
             </div>
             <!-- 当前密码 -->
             <div class="lg-pass-wrap">
-                <input id="changeOldPass" class="lg-input" type="password" placeholder="当前密码">
+                <label class="mm-sr-only" for="changeOldPass">当前密码</label>
+                <input id="changeOldPass" class="lg-input" type="password" placeholder="当前密码" autocomplete="current-password">
                 <button type="button" class="lg-eye" onclick="togglePassEye('changeOldPass', this)" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg class="lg-eye-icon lg-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg><svg class="lg-eye-icon lg-eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
             <!-- 新密码 -->
             <div class="lg-pass-wrap">
-                <input id="changeNewPass" class="lg-input" type="password" placeholder="新密码（至少 6 位）">
+                <label class="mm-sr-only" for="changeNewPass">新密码</label>
+                <input id="changeNewPass" class="lg-input" type="password" placeholder="新密码（至少 6 位）" autocomplete="new-password">
                 <button type="button" class="lg-eye" onclick="togglePassEye('changeNewPass', this)" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg class="lg-eye-icon lg-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg><svg class="lg-eye-icon lg-eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
             <!-- 确认新密码 -->
             <div class="lg-pass-wrap">
-                <input id="changeNewPass2" class="lg-input" type="password" placeholder="确认新密码">
+                <label class="mm-sr-only" for="changeNewPass2">确认新密码</label>
+                <input id="changeNewPass2" class="lg-input" type="password" placeholder="确认新密码" autocomplete="new-password">
                 <button type="button" class="lg-eye" onclick="togglePassEye('changeNewPass2', this)" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg class="lg-eye-icon lg-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg><svg class="lg-eye-icon lg-eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
             </div>
             <!-- 确认修改按钮 -->
@@ -624,17 +638,17 @@
 </div>
 
 <!-- 主页交互主逻辑（昵称、主题、彩蛋、加载兜底、登录门触发） -->
-<!-- 区块：首页交互主脚本（./main.js?v=38，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
-<script defer src="./main.js?v=38"></script>
+<!-- 区块：首页交互主脚本（./main.js?v=39，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
+<script defer src="./main.js?v=39"></script>
 
 <!-- ===== Firebase Auth SDK ===== -->
 <!-- 防火墙后端认证依赖：firebase-app-compat(核心) + firebase-auth-compat(认证)；
      加上项目各自的 firebase-config.js 与登录逻辑 login.js（defer 延迟执行） -->
-<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=29（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=2（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=6（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
+<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=30（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=2（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=6（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="firebase-config.js?v=2"></script>
-<script src="login.js?v=29" defer></script>
+<script src="login.js?v=30" defer></script>
 <script src="/js/owner-welcome.js?v=2" defer></script>
 <script src="contact.js?v=6" defer></script>
 
@@ -645,8 +659,8 @@
      自带 fail-open —— site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
 <script src="/js/home/08-turnstile-gate.js?v=7" defer></script>
 
-<!-- 区块：共享外壳脚本（/site-shell.js?v=27，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、#accountBtn（未登录时是「登录」入口，登录后显示头像/昵称）收进顶栏，生成导航、移动抽屉、页脚；本页 HTML 里没有静态 footer 或导航容器。它还动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<!-- 区块：共享外壳脚本（/site-shell.js?v=28，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、#accountBtn（未登录时是「登录」入口，登录后显示头像/昵称）收进顶栏，生成导航、移动抽屉、页脚；本页 HTML 里没有静态 footer 或导航容器。它还动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

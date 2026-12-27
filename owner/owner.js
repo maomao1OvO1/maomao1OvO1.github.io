@@ -1291,6 +1291,9 @@
    */
   function annPreview() {
     var box = $("annPreview"), hint = $("annPreviewHint");
+    // 预览是 aria-hidden 的视觉检查区：用 inert 把其中链接移出 Tab 顺序，避免读屏隐藏区里出现可聚焦元素（P1-23）；
+    // 旧浏览器不支持 inert 时，下面创建每个链接也手动 tabIndex=-1 兜底。
+    if (box) box.inert = true;
     var text = $("aText").value.trim();
     var enabled = $("aEnabled").checked, pages = $("aPages").value;
     // 预览按所选级别显示不同徽标与说明；普通只出公告条，紧急才自动弹窗（且有 7 天冷却）。
@@ -1313,7 +1316,7 @@
     var links = readAnnLinkRows().filter(function (l) { return l.url && annLinkOk(l.url); });
     links.forEach(function (l, i) {
       box.appendChild(document.createTextNode(i === 0 ? " " : " · "));
-      var a = document.createElement("a"); a.href = l.url; a.textContent = l.text || "查看详情"; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a);
+      var a = document.createElement("a"); a.href = l.url; a.textContent = l.text || "查看详情"; a.target = "_blank"; a.rel = "noopener"; a.tabIndex = -1; box.appendChild(a);
     });
     hint.textContent = "保存后刷新页面生效；" + (pages === "home" ? "仅首页显示。" : "全站显示。") + levelHint + "（字体等细节以线上真实页面为准）";
   }
@@ -1763,6 +1766,8 @@
       dialogOk.textContent = okLabel || "确认";
       state.confirmResolve = resolve;
       if (!dialog.open) dialog.showModal();
+      // 初始焦点固定落在「取消」上，避免依赖浏览器对 dialog 首焦点的实现差异。
+      try { (dialogCancel || dialog).focus(); } catch (e) {}
     });
   }
   /**
@@ -1944,6 +1949,21 @@
     // 确认对话框：确认按钮 resolve(true)，下一行取消按钮 resolve(false)。
     $("dialogOk").addEventListener("click", function () { closeConfirm(true); });
     $("dialogCancel").addEventListener("click", function () { closeConfirm(false); });
+    // 无障碍 P2-6：确认框内 Tab 循环兜底（Firefox 无头下偶发把焦点丢到 body）；
+    // 正常时浏览器原生 dialog 会处理，这里只兜住边界与焦点跑出 dialog 的情况。
+    if (dialog) {
+      dialog.addEventListener("keydown", function (e) {
+        if (e.key !== "Tab" || !dialog.open) return;
+        var f = Array.prototype.slice.call(dialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter(function (el) { return !el.disabled && el.offsetParent !== null; });
+        if (!f.length) { e.preventDefault(); dialog.focus(); return; }
+        var first = f[0], last = f[f.length - 1], a = document.activeElement;
+        if (e.shiftKey) { if (a === first || !dialog.contains(a)) { e.preventDefault(); last.focus(); } }
+        else if (a === last || !dialog.contains(a)) { e.preventDefault(); first.focus(); }
+      });
+      document.addEventListener("focusin", function (e) {
+        if (dialog.open && e.target && !dialog.contains(e.target)) { try { (dialogCancel || dialog).focus(); } catch (err) {} }
+      });
+    }
     // 原生 dialog 按 Esc 会触发 cancel：阻止默认关闭并手动按「取消」收尾，确保待处理的 Promise 一定被兑现，不留下挂起的确认。
     if (dialog) dialog.addEventListener("cancel", function (e) { e.preventDefault(); closeConfirm(false); });
     // 关闭、刷新或跳转页面前：文章或公告有未保存修改时触发浏览器的离开确认（returnValue 设为空串只是启用提示，提示文案由浏览器决定）。

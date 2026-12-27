@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=27" defer></script>
+         <script src="/site-shell.js?v=28" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=27" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=28" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -207,27 +207,35 @@
 
   // 2026-12-27：分享入口（顶栏图标 + 抽屉“分享本页”）。share.js 约 64KB，按需加载：第一次点击才注入 share.css/share.js，
   // 不给首屏增加阻塞；加载完成后打开统一分享面板。极端离线加载失败时退化为把当前链接写进剪贴板（失败也不弹错误）。
+  // sharePendingTrigger：share.js 还没加载完时先记住是谁触发的分享，加载完打开面板时交还给分享脚本做焦点归还。
+  // （顶栏分享按钮 = 自己；抽屉「分享本页」= 那个按钮；抽屉关闭后焦点已回菜单按钮，不能只靠 activeElement。）
   var shareLoading = false;
-  function openSharePanel() {
+  var sharePendingTrigger = null;
+  function openSharePanel(evOrTrigger) {
     function fallbackCopy() {
       try {
         var u = location.href.split("#")[0];
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(u).catch(function () {});
       } catch (e) {}
     }
-    if (window.MMShare && typeof window.MMShare.open === "function") { window.MMShare.open(); return; }
+    if (evOrTrigger && evOrTrigger.nodeType === 1) sharePendingTrigger = evOrTrigger;
+    // 分享面板关闭后焦点要回到“真正的触发按钮”（顶栏分享图标 / 抽屉「分享本页」），而不是抽屉关闭后 activeElement 指向的菜单按钮。
+    // 2026-12-27 起 share.js 支持 opts.trigger；它在已打开时也只更新 lastActive 不重复锁滚动。老的缓存版 share.js 不识别 opts 时
+    // 会把 opts 当内容覆盖项，但里面只有 trigger 一个未知键，collect() 会忽略，不会改坏标题/摘要。
+    var shareOpts = sharePendingTrigger ? { trigger: sharePendingTrigger } : undefined;
+    if (window.MMShare && typeof window.MMShare.open === "function") { window.MMShare.open(shareOpts); return; }
     if (!document.querySelector("link[data-mm-share-css]")) {
       var l = document.createElement("link");
-      l.rel = "stylesheet"; l.href = "/share.css?v=2"; l.setAttribute("data-mm-share-css", "");
+      l.rel = "stylesheet"; l.href = "/share.css?v=3"; l.setAttribute("data-mm-share-css", "");
       (document.head || document.documentElement).appendChild(l);
     }
     if (shareLoading) return;
     shareLoading = true;
     var sc = document.querySelector("script[data-mm-share-js]");
-    function onReady() { shareLoading = false; if (window.MMShare && typeof window.MMShare.open === "function") window.MMShare.open(); else fallbackCopy(); }
+    function onReady() { shareLoading = false; if (window.MMShare && typeof window.MMShare.open === "function") window.MMShare.open(sharePendingTrigger ? { trigger: sharePendingTrigger } : undefined); else fallbackCopy(); }
     if (sc) { sc.addEventListener("load", onReady); sc.addEventListener("error", function () { shareLoading = false; fallbackCopy(); }); return; }
     sc = document.createElement("script");
-    sc.src = "/share.js?v=2"; sc.async = true; sc.setAttribute("data-mm-share-js", "");
+    sc.src = "/share.js?v=3"; sc.async = true; sc.setAttribute("data-mm-share-js", "");
     sc.onload = onReady;
     sc.onerror = function () { shareLoading = false; fallbackCopy(); };
     (document.head || document.documentElement).appendChild(sc);
@@ -241,6 +249,14 @@
   var staticBack = document.querySelector("body > .mm-back-home");
   if (staticBack) {
     staticBack.classList.add("mm-back-home--in-header");
+    // 无障碍（2026-12-27，label-content-name-mismatch 同类）：各页面自带的 .mm-back-home 写成 aria-label="返回主站"，
+    // 但宽屏可见文字是「← 返回主站」、≤520px 是「← 主站」，名称不含可见文字。这里把 aria-label 补全为「返回主站 ← 返回主站 ← 主站」
+    // 的可见文字变体：改成「返回主站（← 主站）」不够通用 —— 直接取两段 span 的文案拼进 aria-label，保证任何宽度都包含可见文字。
+    var backShort = staticBack.querySelector(".mm-back-short");
+    var backShortText = backShort ? backShort.textContent.replace(/[←→↑↓]\s*/g, "").trim() : "";
+    var backLabel = "返回主站";
+    if (backShortText && backLabel.indexOf(backShortText) === -1) backLabel += "（" + backShortText + "）";
+    staticBack.setAttribute("aria-label", backLabel);
     actions.appendChild(staticBack);
   }
 
@@ -362,7 +378,7 @@
     class: "mm-icon-btn mm-share-btn", type: "button", id: "mmShareBtn", "aria-label": "分享本页", title: "分享本页",
     html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'
   });
-  shareBtn.addEventListener("click", openSharePanel);
+  shareBtn.addEventListener("click", function () { openSharePanel(shareBtn); });
   // 无论旧按钮原来在页面哪个位置，都收进顶栏（移动节点不影响已绑定的事件监听）
   actions.appendChild(themeBtn);
   actions.appendChild(shareBtn);
@@ -379,6 +395,123 @@
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && navMore.open) { navMore.open = false; navMoreSummary.focus(); }
   });
+
+  /* ------------------------ 无障碍：模态层背景 inert 栈（2026-12-27） ------------------------ */
+  // 问题来源：无障碍审查 P1-2 —— 登录、紧急公告、分享、抽屉四种弹层打开时，背景控件仍能被 Tab/读屏访问。
+  // 做法：所有弹层共用这一套「背景隐藏栈」window.__MMOverlay：
+  //   栈项是弹层自身的最外层元素（overlay / 弹层节点），数组顺序即先后（后开 = 在上）。
+  //   hide(el)：对 body 每个直接子元素，凡是「不在栈里、也不是栈内某项的祖先、也不是控制这些弹层的 SCRIPT」的，
+  //           加上 inert（现代浏览器：整体移出无障碍树与 Tab 顺序）；不支持 inert 的浏览器退化为 aria-hidden="true"。
+  //           原先已有的 inert/aria-hidden 会被记住；栈清空时只恢复自己改过的，不覆盖业务自己写的属性。
+  //   show(el)：把某弹层出栈（关闭）；栈空时还原全部背景，栈非空时重新收拢新出现的背景节点。
+  //   「祖先」规则：弹层嵌在某个容器里时，该容器本身与栈内 overlay 不被隐藏，所以「当前打开的 overlay」始终留在无障碍树里。
+  //   嵌套（先开抽屉、点「分享本页」）：drawerShare 的回调先 closeDrawer()（抽屉出栈、背景还原）再 openSharePanel()（分享入栈），
+  //   栈里最后只剩分享面板；分享关闭后背景全部还原。
+  //   不会把 inert 加到弹层自身、HEAD/BODY/HTML 或 SCRIPT 上。每个弹层打开时必须调用 hide()、关闭时调用 show()（幂等）。
+  (function initOverlayInert() {
+    if (window.__MMOverlay && window.__MMOverlay.version >= 1) return;
+    var supportsInert = "inert" in document.body || (typeof HTMLElement !== "undefined" && "inert" in HTMLElement.prototype);
+    var stack = [];
+    // 自己改过的节点记录：WeakMap 值 {inert:bool, aria:bool}，表示这两项是不是本次栈加的。
+    // 记录在 emitHide 全栈都加完时才写入，避免“半途失败留下永远清不掉的 inert”。
+    var touched = typeof WeakMap === "function" ? new WeakMap() : null;
+    var touchedList = []; // 不支持 WeakMap 时的降级数组（几乎不会走到）。
+    var pending = null; // 本次 emitHide 过程中待记录的节点（成功后写进 touched）。
+    function recOf(el) {
+      if (touched) return touched.get(el) || null;
+      for (var i = 0; i < touchedList.length; i++) if (touchedList[i].el === el) return touchedList[i].rec;
+      return null;
+    }
+    function dropRec(el) {
+      if (touched) { touched.delete(el); return; }
+      for (var k = 0; k < touchedList.length; k++) if (touchedList[k].el === el) { touchedList.splice(k, 1); break; }
+    }
+    function isOverlayNode(el) {
+      for (var i = 0; i < stack.length; i++) {
+        var o = stack[i];
+        if (o === el) return true;
+        if (!o || o.nodeType !== 1) continue;
+        // 弹层嵌在 el 里（el 是它的祖先）：el 不能被 inert，否则弹层也被一起隐藏。
+        // 例：某页弹层直接挂在 body>main>…#contactBox；只跳过那个真正“包含弹层”的容器，顶栏/公告条/页脚等外壳兄弟照常被 inert。
+        if (el.contains(o)) return true;
+        // 同一 overlay 内的兄弟节点（如 .mm-share-backdrop 与 .mm-share-panel）由 o === el 命中。
+      }
+      return false;
+    }
+    function emitHide() {
+      if (!document.body || !stack.length) return;
+      pending = [];
+      var kids = document.body.children;
+      for (var i = 0; i < kids.length; i++) {
+        var ch = kids[i];
+        if (/^(SCRIPT|TEMPLATE|LINK|STYLE|NOSCRIPT|HEAD)$/.test(ch.tagName)) continue;
+        if (isOverlayNode(ch)) continue;
+        if (recOf(ch)) continue;
+        var rec = { inert: false, aria: false };
+        if (supportsInert) {
+          if (!ch.inert) { ch.inert = true; rec.inert = true; }
+        } else if (ch.getAttribute("aria-hidden") !== "true") {
+          ch.setAttribute("aria-hidden", "true"); rec.aria = true;
+        }
+        if (rec.inert || rec.aria) pending.push([ch, rec]);
+      }
+    }
+    function commitHide() {
+      if (!pending) return;
+      for (var i = 0; i < pending.length; i++) {
+        var el = pending[i][0], rec = pending[i][1];
+        if (touched) touched.set(el, rec);
+        else touchedList.push({ el: el, rec: rec });
+      }
+      pending = null;
+    }
+    function restoreBackground() {
+      pending = null;
+      if (!document.body) return;
+      var kids = document.body.children;
+      for (var i = 0; i < kids.length; i++) {
+        var ch = kids[i];
+        var rec = recOf(ch);
+        if (!rec) continue;
+        if (rec.inert && "inert" in ch) ch.inert = false;
+        if (rec.aria && ch.getAttribute("aria-hidden") === "true") ch.removeAttribute("aria-hidden");
+        dropRec(ch);
+      }
+    }
+    // 栈里可能有已从 body 移除的旧节点（dialog 关闭淡出后被移除/已消失）：入栈前清掉失效项。
+    function prune() {
+      for (var i = stack.length - 1; i >= 0; i--) {
+        var o = stack[i];
+        if (!o || (o.nodeType === 1 && !o.isConnected && o.id !== "loginGate")) stack.splice(i, 1);
+      }
+    }
+    window.__MMOverlay = {
+      version: 1,
+      supportsInert: supportsInert,
+      // 打开弹层：入栈并隐藏其余背景；重复入栈同一节点视为幂等（幂等由内部去重保证）。
+      hide: function (el) {
+        if (!el) return;
+        prune();
+        if (stack.indexOf(el) === -1) stack.push(el);
+        emitHide();
+        commitHide();
+      },
+      // 关闭弹层：出栈；栈空时恢复背景。找不到时也安全。
+      show: function (el) {
+        var wasEmpty = stack.length <= 1;
+        var i = stack.indexOf(el);
+        if (i >= 0) stack.splice(i, 1);
+        if (!stack.length) {
+          restoreBackground();
+        } else if (i >= 0 && !wasEmpty) {
+          // 还有别的弹层开着：重新收拢背景（之前被单独放出的节点不误恢复，只处理新增的背景节点）。
+          emitHide(); commitHide();
+        }
+      },
+      // 当前是否隐藏中（测试/调试用）。
+      active: function () { return stack.slice(); }
+    };
+  })();
 
   /* ------------------------ 移动抽屉 ------------------------ */
   // 抽屉结构：.mm-drawer 是覆盖整页的容器（含遮罩，点击遮罩关闭），内部 .mm-drawer-panel 是右侧面板；
@@ -412,7 +545,9 @@
   });
   // 2026-12-27：移动端抽屉里的“分享本页”（与顶栏图标同一功能；手机在抽屉里随时可用）
   var drawerShare = el("button", { type: "button", class: "mm-drawer-share", text: "分享本页" });
-  drawerShare.addEventListener("click", function () { closeDrawer(); openSharePanel(); });
+  // 无障碍：抽屉里点「分享本页」会先关抽屉（抽屉隐藏后焦点回到菜单按钮），再把真实触发按钮传给分享面板。
+  // 分享面板关闭时若按钮已不可见（drawer 关闭且 visibility 过渡后 hidden），share.js 的焦点归还失败会自动退到菜单按钮。
+  drawerShare.addEventListener("click", function () { closeDrawer(); openSharePanel(drawerShare); });
   drawerLinks.appendChild(drawerShare);
   panel.appendChild(drawerLinks);
   panel.appendChild(el("p", { class: "mm-drawer-label", text: "更多" }));
@@ -466,6 +601,8 @@
     if (drawer.classList.contains("is-open")) return;
     drawer.classList.add("is-open");
     drawer.setAttribute("aria-hidden", "false");
+    // 无障碍 P1-2：抽屉打开时背景 inert（不支持 inert 时退化为 aria-hidden），关闭时还原。
+    if (window.__MMOverlay) window.__MMOverlay.hide(drawer);
     menuBtn.setAttribute("aria-expanded", "true");
     document.body.classList.add("mm-menu-open");
     // 2026-12-26：同时给 <html> 加同一个类。页面实际滚动容器常是 html（body 设 overflow:hidden 锁不住
@@ -490,6 +627,8 @@
     if (openFocusTimer) { clearTimeout(openFocusTimer); openFocusTimer = 0; }
     drawer.classList.remove("is-open");
     drawer.setAttribute("aria-hidden", "true");
+    // 无障碍 P1-2：关闭抽屉后出栈、恢复背景（抽屉里点「分享本页」时先关抽屉再由分享面板入栈，不会叠错）。
+    if (window.__MMOverlay) window.__MMOverlay.show(drawer);
     menuBtn.setAttribute("aria-expanded", "false");
     document.body.classList.remove("mm-menu-open");
     document.documentElement.classList.remove("mm-menu-open");
@@ -600,7 +739,7 @@
         '<a class="mm-footer-brand" href="/"><span class="mm-brand-mark">' + logoSvg + "</span><span>毛毛的网站</span></a>" +
         '<p class="mm-footer-tagline">一个学生自己写、自己托管的小站。写代码、做游戏，也拍点照、听点歌。</p>' +
       "</div>" +
-      "<div><h3>页面</h3><ul>" +
+      "<div><h2>页面</h2><ul>" +
         '<li><a href="/">首页</a></li>' +
         '<li><a href="/blog/">博客</a></li>' +
         '<li><a href="/games.html">游戏大厅</a></li>' +
@@ -610,7 +749,7 @@
         '<li><a href="/video.html">视频</a></li>' +
         '<li><a href="/music.html">音乐</a></li>' +
       "</ul></div>" +
-      "<div><h3>做的东西</h3><ul>" +
+      "<div><h2>做的东西</h2><ul>" +
         '<li><a href="https://tools.maomaowang.top/" target="_blank" rel="noopener">Baigong 工具袋 ↗</a></li>' +
         '<li><a href="https://maomaowang.top/nfc-tap-9f3a/" target="_blank" rel="noopener">音乐站 NFC ↗</a></li>' +
         '<li><a href="/solar-system/">太阳系 3D</a></li>' +
@@ -738,8 +877,8 @@
       var savedY = typeof window.scrollY === "number" ? window.scrollY : (window.pageYOffset || 0);
 
       var backdrop = el("div", { class: "mm-ann-modal-backdrop" });
-      // aria-labelledby 指向下面 h2 的 id（全页同一时刻最多一个公告弹窗）。
-      var dialog = el("div", { class: "mm-ann-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "mmAnnModalTitle" });
+      // aria-labelledby 指向下面 h2 的 id（全页同一时刻最多一个公告弹窗）；aria-describedby 指向摘要文字（P2-3，读屏打开弹窗先读标题再读摘要）。
+      var dialog = el("div", { class: "mm-ann-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "mmAnnModalTitle", "aria-describedby": "mmAnnModalSummary" });
 
       // 头部：级别徽标 + 标题 + 右上角 ×。
       var head = el("div", { class: "mm-ann-modal-head" });
@@ -750,7 +889,7 @@
 
       // 摘要区：最多 3 行（CSS .mm-ann-modal-text--clamped 做 line-clamp），只展示折叠后的纯文本，避免一大段换行撑满手机。
       var summary = el("div", { class: "mm-ann-modal-summary" });
-      summary.appendChild(el("p", { class: "mm-ann-modal-text mm-ann-modal-text--clamped", text: textFlat }));
+      summary.appendChild(el("p", { class: "mm-ann-modal-text mm-ann-modal-text--clamped", id: "mmAnnModalSummary", text: textFlat }));
       // 全文区：保留原文换行/空格（CSS white-space:pre-wrap），限高后独立滚动；全部链接排在文末，点击不关闭弹窗。
       var body = el("div", { class: "mm-ann-modal-body", id: "mmAnnModalDetail" });
       body.appendChild(el("p", { class: "mm-ann-modal-text", text: textAll }));
@@ -793,6 +932,8 @@
       document.documentElement.classList.add("mm-enter-done");
       document.documentElement.classList.add("mm-modal-open");
       document.body.classList.add("mm-modal-open");
+      // 无障碍 P1-2：弹窗打开时背景 inert（不支持 inert 时退化为 aria-hidden），关闭时还原。
+      if (window.__MMOverlay) window.__MMOverlay.hide(backdrop);
 
       // 弹窗内可见且可聚焦的节点（用于 Tab 焦点陷阱）：过滤掉 hidden 区域里的链接与不可见节点。
       function focusable() {
@@ -821,6 +962,8 @@
         if (closing) return;
         closing = true;
         document.removeEventListener("keydown", onKeydown, true);
+        // 无障碍 P1-2：先还原背景 inert，再还原焦点（焦点元素很可能在刚被 inert 的背景里）。
+        if (window.__MMOverlay) window.__MMOverlay.show(backdrop);
         // 只有“自动弹出”的关闭才写弹窗确认记忆（mm_ann_modal_ack_<id>）；手动点公告条查看详情不写 ack、不写冷却时间，
         // 也不碰公告条的 mm_ann_closed_<id>，两种记忆互不混用。
         if (auto) {
@@ -947,21 +1090,71 @@
         pause.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
       });
       // 关闭公告条：只写 mm_ann_closed_<id>，不碰弹窗 ack / 冷却；淡出约 190ms 后 hidden（减弱动效直接 hidden）。
+      // 无障碍 P2-2：关闭后焦点不能落 body —— 先移回公告条里的「查看详情」按钮；若公告条自身要同时隐藏则移到相邻合理元素（页头品牌）。
       var close = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-close", "aria-label": "关闭公告", title: "关闭公告", html: ICON_CLOSE });
       close.addEventListener("click", function () {
         if (bar.classList && bar.classList.contains("mm-fade-out")) return;
         try { localStorage.setItem(key, "1"); } catch (e) {}
+        // 无障碍 P2-2：关闭后焦点不能落 body。
+        //  · 公告条会淡出：先立即把焦点移回条内「查看详情」按钮（它随公告条一起淡出，190ms 内仍可见）；
+        //  · 随后（淡出结束隐藏时 / 减弱动效立即隐藏时）把焦点交给相邻合理元素：公告条正下方的第一个正文可聚焦元素，
+        //    没有就退回页头品牌链接，绝不留在被隐藏的按钮上导致焦点掉到 body。
+        function nextFocusTarget() {
+          // 只在「可见、非 inert」的元素里找：紧跟公告条的兄弟是 mmDrawer（关闭态 aria-hidden/不可聚焦），
+          // 再往后是 main 正文（首屏内的可聚焦元素通常要滚动才可见），所以先试正文，失败再退页头品牌链接。
+          var after = bar.nextElementSibling;
+          while (after) {
+            if (!/^(SCRIPT|STYLE|LINK|TEMPLATE|NOSCRIPT)$/.test(after.tagName) && !(after.classList && after.classList.contains("mm-drawer"))) {
+              var cand = null;
+              if (after.matches && after.matches('a[href], button:not([disabled]), [tabindex="0"], input, select, textarea, summary')) cand = after;
+              else if (after.querySelector) cand = after.querySelector('a[href], button:not([disabled]), [tabindex="0"], input:not([disabled]), select, textarea, summary');
+              if (cand && cand.getClientRects && cand.getClientRects().length > 0 && !(cand.closest && cand.closest("[inert]"))) return cand;
+            }
+            after = after.nextElementSibling;
+          }
+          var brandLink = document.querySelector(".mm-header .mm-brand, .mm-header a[href]");
+          return brandLink || null;
+        }
+        function moveFocusAway() {
+          // 依次尝试：公告条正下方第一个可聚焦正文元素 → 页头品牌链接 → 页头任意可聚焦元素。只要焦点不是 body 就停。
+          var tries = [];
+          var t = nextFocusTarget();
+          if (t) tries.push(t);
+          var bl = document.querySelector(".mm-header a[href], .mm-header button:not([disabled])");
+          if (bl) tries.push(bl);
+          var hd = document.querySelector(".mm-header button:not([disabled]), .mm-header a[href]");
+          if (hd && tries.indexOf(hd) === -1) tries.push(hd);
+          for (var ti = 0; ti < tries.length; ti++) {
+            var el = tries[ti];
+            if (el && el.focus) { try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) {} } }
+            if (document.activeElement && document.activeElement !== document.body) return;
+          }
+        }
+        if (detail && detail.focus) { try { detail.focus({ preventScroll: true }); } catch (e) { try { detail.focus(); } catch (e2) {} } }
         if (bar.classList && window.MMTransition && !window.MMTransition.reduced()) {
           bar.classList.add("mm-fade-out");
-          setTimeout(function () { bar.hidden = true; bar.classList.remove("mm-fade-out"); }, 190);
+          setTimeout(function () { bar.hidden = true; bar.classList.remove("mm-fade-out"); moveFocusAway(); }, 190);
         } else {
           bar.hidden = true;
+          moveFocusAway();
         }
       });
       // 「查看详情」：公告条上的显式入口，任何级别都能点；点开前若已有模态（例如正在看登录弹窗）则不叠层，直接忽略这次点击。
-      var detail = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-detail", "aria-label": "查看公告详情", title: "查看完整公告" });
-      detail.appendChild(el("span", { class: "mm-ann-detail-long", text: "查看详情" }));
-      detail.appendChild(el("span", { class: "mm-ann-detail-short", text: "详情" }));
+      // 无障碍 P1-1：可访问名称必须包含可见文字 —— 去掉写死的 aria-label，让读屏名称就是按钮内可见文字
+      // （宽屏「查看详情」、≤360px 显示「详情」），避免 label-content-name-mismatch；title 仍作鼠标悬停提示。
+      var detail = el("button", { type: "button", class: "mm-announcement-btn mm-announcement-detail", title: "查看完整公告" });
+      var detailLong = el("span", { class: "mm-ann-detail-long", text: "查看详情" });
+      var detailShort = el("span", { class: "mm-ann-detail-short", text: "详情" });
+      detail.appendChild(detailLong); detail.appendChild(detailShort);
+      // 无障碍 P1-1（2026-12-27）：只让「当前真正显示的」文案进入无障碍树（≤360px 显示「详情」，否则「查看详情」）。
+      // 靠 CSS 媒体查询切换 display 时两个 span 都会被读屏念到；这里用 hidden 属性让不显示的那个直接移出无障碍树，并监听宽度变化同步。
+      function syncAnnDetailLabel() {
+        var narrow = (window.innerWidth || document.documentElement.clientWidth || 999) <= 360;
+        detailLong.hidden = narrow;
+        detailShort.hidden = !narrow;
+      }
+      syncAnnDetailLabel();
+      window.addEventListener("resize", syncAnnDetailLabel);
       detail.addEventListener("click", function () {
         if (otherDialogOpen()) return;
         openAnnModal(a, links, annId, { auto: false, detail: true, urgent: urgent });
@@ -1046,17 +1239,18 @@
   // 再用正则 /^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE)$/ 跳过这些非正文标签（正则只匹配完整 tagName），剩下的第一个元素就是候选正文首块 cand。
   // 给 cand 补 id="mmMain" 与 tabindex="-1"：-1 不在正常 Tab 顺序里，但可被锚点/脚本聚焦，跳转后键盘可继续阅读；已有 id 不覆盖。
   // 连候选都没有（极端空页）就退回顶栏 #mmHeader。skip 最后会插到 body 最前面；此处查找发生在插入 skip 之前，不会误选它自己。
-  // 注意现状：循环只排除 header/drawer/crumbs，没有排除 .mm-announcement；若旧页面无 <main> 且公告栏已经插入，
-  // 第一个非脚本子元素可能是公告栏而非正文，跳过链接就会指到公告栏。这里只如实标注这个边界，不改变行为。
+  // 无障碍 P2-25（2026-12-27）：旧页面无 <main> 时，循环除 header/drawer/crumbs 外还要排除 .mm-announcement（公告条）、
+  // error/footer 等外壳元素；否则公告栏先插进 body 后 skip link 会指向公告条而不是正文。
   if (main) {
     if (!main.id) main.id = "mmMain";
     skip.setAttribute("href", "#" + main.id);
   } else {
-    // 旧页面没有 <main>：把「第一个正文元素」作为跳转目标（跳过导航）
+    // 旧页面没有 <main>：把「第一个正文元素」作为跳转目标（跳过导航与公告条）
     var cand = null;
     for (var ci = 0; ci < document.body.children.length; ci++) {
       var ch = document.body.children[ci];
-      if (ch === header || ch === drawer || ch === crumbs) continue;
+      if (ch === header || ch === drawer || ch === crumbs || ch === footer) continue;
+      if (ch.classList && (ch.classList.contains("mm-announcement") || ch.classList.contains("mm-skip-link") || ch.classList.contains("mm-footer"))) continue;
       if (/^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE)$/.test(ch.tagName)) continue;
       cand = ch; break;
     }
@@ -1068,6 +1262,20 @@
       skip.setAttribute("href", "#mmHeader");
     }
   }
+  // 无障碍 P2-25：skip link 聚焦时必须出现在视口内（g5 旧页 rect.top=-58）。
+  // 除了 CSS .mm-skip-link:focus{transform:none}，这里在键盘聚焦时兜底：若因页面样式/过渡导致不在视口内，直接写内联 transform 与 top 兜底
+  // （鼠标点击得到焦点不算 :focus-visible，但 skip link 只有键盘/读屏会碰到，实际按 :focus 处理）。失焦时清掉内联样式，交还 CSS。
+  skip.addEventListener("focus", function () {
+    if (!skip.getClientRects().length) return;
+    var r = skip.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > (window.innerHeight || document.documentElement.clientHeight)) {
+      skip.style.transform = "none";
+      skip.style.top = "12px";
+      skip.style.left = "max(12px, env(safe-area-inset-left, 0px))";
+      skip.style.zIndex = "3000";
+    }
+  });
+  skip.addEventListener("blur", function () { skip.style.transform = ""; skip.style.top = ""; skip.style.left = ""; skip.style.zIndex = ""; });
   document.body.insertBefore(skip, document.body.firstChild);
 
   // 旧页面接入：body 原有左右内边距会让顶栏/页脚缩进去，用负边距让外壳通栏

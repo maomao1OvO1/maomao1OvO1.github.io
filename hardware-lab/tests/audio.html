@@ -16,10 +16,10 @@
 <!--
   补充：依赖、DOM、权限与修改边界
   · 共享脚本：/site-config.js?v=8（站点配置，同步加载）、/gate.js?v=6（defer，全站公共脚本）、
-    文末 /site-shell.js?v=27（defer，全站外壳）；音频分析业务全部在下方自己的内联脚本里。
+    文末 /site-shell.js?v=28（defer，全站外壳）；音频分析业务全部在下方自己的内联脚本里。
   · 样式依赖：第一段内联 style（亮色基础）→ ../hardware.css?v=2（硬件测试共享样式）→ 第二段
     内联 style（本页深色最终覆盖）→ ../../bg.css?v=8（全站背景与玻璃效果）→ /responsive.css?v=4
-    （全站响应式补丁）→ /site-system.css?v=26（主站基础样式）。后写的规则参与层叠，不要随意调换。
+    （全站响应式补丁）→ /site-system.css?v=27（主站基础样式）。后写的规则参与层叠，不要随意调换。
   · DOM 绑定：#volume、#volumeBar、#status、#waveCanvas、#spectrumCanvas、#low、#mid、#high、
     #peak、#average。按钮 onclick 直接调用全局 startAudio() / stopAudio()，返回按钮用内联
     location.href。除这些节点，脚本不依赖其他页面数据、接口或存储；所有统计都从麦克风采样计算。
@@ -81,7 +81,7 @@ h1{
 
 /* 描述段落：灰色辅助文字 */
 .desc{
-    color:#777;
+    color:#595959;
     margin-bottom:25px;
 }
 
@@ -104,7 +104,7 @@ h1{
 
 /* 字段小标签 */
 .label{
-    color:#777;
+    color:#595959;
     font-size:14px;
     margin-bottom:8px;
 }
@@ -179,7 +179,7 @@ canvas{
 
 /* 页脚状态提示文字 */
 #status{
-    color:#777;
+    color:#595959;
     min-height:22px;
 }
 
@@ -268,7 +268,7 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -279,6 +279,9 @@ body.dark-mode .hardware-back{
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+
+<!-- 无障碍：主内容区（skip link「跳到正文」的落点，站壳按 main 的 id 生成 href） -->
+<main id="mmMain" class="hw-main">
 <!-- 区块：全站返回入口（.mm-back-home 指向主站根 /，纯链接，不绑定音频脚本） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
@@ -302,7 +305,7 @@ id="volume">
 </div>
 
 <!-- 音量进度条：内嵌填充条 #volumeBar 由 JS 按音量百分比设置宽度 -->
-<div class="bar">
+<div class="bar" role="progressbar" aria-label="当前音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 
 <div class="bar-fill"
 id="volumeBar">
@@ -310,7 +313,7 @@ id="volumeBar">
 
 </div>
 
-<div id="status">
+<div id="status" role="status" aria-live="polite" aria-atomic="true">
 点击下面开始分析
 </div>
 
@@ -326,7 +329,9 @@ id="volumeBar">
 <canvas
 id="waveCanvas"
 width="600"
-height="200">
+height="200"
+role="img"
+aria-label="麦克风实时波形图（音量随时间变化的曲线，开启麦克风后开始绘制）">
 </canvas>
 
 </div>
@@ -340,7 +345,9 @@ height="200">
 <canvas
 id="spectrumCanvas"
 width="600"
-height="200">
+height="200"
+role="img"
+aria-label="麦克风实时频谱图（不同频率声音的强度，开启麦克风后开始绘制）">
 </canvas>
 
 </div>
@@ -1270,7 +1277,12 @@ function updateFrequencyBands(){
 </script>
 
 <!-- 区块：共享站点外壳脚本（defer 等 HTML 解析后补齐全站外壳；上面的内联脚本没有调用它） -->
-<script src="/site-shell.js?v=27" defer></script>
+<p class="hw-priv" id="hwPriv">隐私说明：本页所有测试数据只在本机处理，不会上传、不会保存。浏览器只在你点击按钮后才会申请对应权限。</p>
+</main>
+
+<!-- 无障碍：页内状态提示 / 中文错误说明 / 触摸目标补丁（硬件测试子页共用） -->
+<script src="../hardware-a11y.js?v=1" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

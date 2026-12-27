@@ -2,7 +2,7 @@
  * 【用途】声库实验室网页版的主线程脚本（Web Worker 在 tts-worker.js，主线程只通过 postMessage 与它通信）：
  *   管理输入、滑块、预计等待/剩余/完成时间、进度条（真实字节进度、速度与剩余时间、失败重试、取消下载）、
  *   试听与下载 WAV、读音纠正、清理模型缓存。音色（pitchShift）与音量（applyVolume）的采样处理与云端 tts.js 相同（照搬，保证听感一致）。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=31）。
+ * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=32）。
  *   整段代码包在立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
  *   本页对所有人公开，没有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后末尾直接 startWorker() 启动本地 Worker。
  * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
@@ -25,7 +25,7 @@
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
  *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好（ttsPrefs）与读音纠正文本（ttsLex）。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=31 与 sw.js 的 VERSION（当前 tts-web-v39）及 CORE 里的 app.js?v=31 条目；
+ *   - 改本文件后同步递增 index.html 的 app.js?v=32 与 sw.js 的 VERSION（当前 tts-web-v40）及 CORE 里的 app.js?v=32 条目；
  *     改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
  *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与
  *     sw.js 的 MODELS_CACHE（tts-web-models-v7）配套；本文件的 TTS_MODELS_CACHE 也要与之一致，清缓存只按 tts-web-models-* 前缀删。
@@ -126,7 +126,11 @@
       shownPct = v;
       progBar.style.width = v + '%';
       progPct.textContent = v + '%';
-      if (progTrack) progTrack.setAttribute('aria-valuenow', String(v));
+      if (progTrack) {
+        progTrack.setAttribute('aria-valuenow', String(v));
+        // 无障碍 P1-16：同步 aria-valuetext（读屏聚焦进度条时读「已下载 42%」）；进度条本身不是 live，不会随每个数据块播报。
+        progTrack.setAttribute('aria-valuetext', '已下载 ' + v + '%');
+      }
     } catch (e) {}
   }
   /* 显示进度区并把百分比设为 pct、说明文字设为 txt（txt 省略时保留原文字；本文件的调用都传了文字）。
@@ -143,6 +147,37 @@
   }
   /* 隐藏进度区（#progWrap）；不改已缓存的百分比与下载状态，下次 showProg 会按真实值重新写回。 */
   function hideProg() { hidePanel(progWrap); }
+  /* ===== 无障碍 P1-16：视觉隐藏的阶段播报（#srProg，role=status aria-live=polite）=====
+   * 目的：让读屏用户听到「开始下载模型」「模型准备中」「模型已下载…」「下载失败」「已取消下载」「开始合成」「合成完成」「已清理」这些阶段；
+   * 进度百分比不进 live（会刷屏）：下载中最多每 5 秒或每 10% 播一次「已下载 42%」，其余时间只更新 aria-valuenow/valuetext。
+   * 旧缓存页面没有 #srProg 时静默跳过（判空），不影响流程。 */
+  var srProgEl = $('srProg');
+  var annState = { lastPct: -1, lastT: 0, lastText: '' };
+  /* 写入阶段播报文案；same=true 时即使文字相同也重写一遍（例如重试下载时「开始下载」要再次播报：
+   * 先清空再写，读屏才会认为区域内容有新变化）。返回 undefined。 */
+  function announce(text, same, targetEl) {
+    var el = targetEl || srProgEl;
+    if (!el || !text) return;
+    if (!same && text === annState.lastText) return;
+    if (!targetEl) annState.lastText = text;
+    // 同步写入（不延迟），与页面其它文案更新同一时刻生效；若文字与当前区域内容完全相同，先清空，下一拍再写入，
+    // 保证同文案的再次播报（如连续两次「开始下载模型」）也能被读屏识别为变化。
+    if (el.textContent === text) {
+      el.textContent = '';
+      setTimeout(function () { el.textContent = text; }, 30);
+    } else {
+      el.textContent = text;
+    }
+  }
+  /* 下载进度播报节流：距上次不足 5 秒且百分比增量不足 10 时不播；force=true 时立刻播（开始/结束/失败/取消等阶段切换）。 */
+  function announceProgress(pct, force) {
+    var now = Date.now();
+    pct = Math.max(0, Math.min(100, Math.floor(isFinite(pct) ? pct : 0)));
+    if (!force && pct < 100 && pct - annState.lastPct < 10 && now - annState.lastT < 5000) return;
+    annState.lastPct = pct;
+    annState.lastT = now;
+    announce('已下载 ' + pct + '%', !!force);
+  }
   /* 更新状态提示文字并切换样式：txt 为空显示空串；cls 可为 'ok' 或 'err'，拼在基础类名 'msg' 后面
    * （对应 index.html 里 .msg.ok 绿色、.msg.err 红色）。副作用只有写 #status 的 DOM。 */
   function setStatus(txt, cls) {
@@ -253,6 +288,23 @@
   updateEta();
 
   // ================= 滑块显示（模板同款）=================
+  /* 无障碍 P2-9：给六个滑块同步 aria-valuetext（读屏拖动时读「语速 1.2 倍」「音色 清脆1.2×」等）。
+   * 单独用一个函数，input 事件与程序改值（applyPrefs、原声按钮）两处都调用；滑块没有 live，不会刷屏。 */
+  function syncRangeValue(ranges) {
+    ranges.forEach(function (r) {
+      var el = document.getElementById(r.id);
+      if (el) el.setAttribute('aria-valuetext', r.fmt(el.value));
+    });
+  }
+  /* 六个滑块的 aria-valuetext 文案（与界面显示 #speedV/#pitchV/... 同一套格式，只是多了中文量词）。 */
+  var RANGE_TEXT = [
+    { id: 'speed', fmt: function (v) { return '语速 ' + parseFloat(v).toFixed(2) + ' 倍'; } },
+    { id: 'volume', fmt: function (v) { return '音量 ' + parseFloat(v).toFixed(1) + ' 倍'; } },
+    { id: 'pitch', fmt: function (v) { return '音色 ' + pitchLabel(v); } },
+    { id: 'noise', fmt: function (v) { return '情绪 ' + Math.round(v * 100); } },
+    { id: 'noiseW', fmt: function (v) { return '韵律 ' + Math.round(v * 100); } },
+    { id: 'silence', fmt: function (v) { return '句间停顿 ' + Math.round(v * 100); } }
+  ];
   /* 把音色倍率变成中文标签：约等于 1.0（误差小于 0.03）叫「原声」；否则小于 1 为「低沉」、大于 1 为「清脆」，
    * 并带上两位小数的倍率。0.03 的容差用来吸收滑块浮点值/微小偏差，避免 1.0 被误标成低沉或清脆。
    * @param {string|number} v 滑块值；@returns {string} 中文显示文字；无副作用。 */
@@ -265,7 +317,13 @@
    * @param {HTMLInputElement} el 滑块；@param {HTMLElement} displayEl 显示数值的元素；
    * @param {function(string):string} fmt 调用方提供的格式化函数。返回 undefined，无其它副作用。 */
   function bindRange(el, displayEl, fmt) {
-    el.addEventListener('input', function () { displayEl.textContent = fmt(el.value); });
+    el.addEventListener('input', function () {
+      displayEl.textContent = fmt(el.value);
+      // 无障碍 P2-9：同一个 input 事件里同步 aria-valuetext，读屏拖动/键盘微调时能读到当前值。
+      var rt = null;
+      for (var i = 0; i < RANGE_TEXT.length; i++) if (RANGE_TEXT[i].id === el.id) rt = RANGE_TEXT[i];
+      if (rt) el.setAttribute('aria-valuetext', rt.fmt(el.value));
+    });
   }
   /* 给六个滑块分别绑定显示格式：语速保留两位小数、音量保留一位小数、音色用 pitchLabel，
    * 情绪/韵律/停顿三个 0~1 左右的小数乘 100 取整，显示成 0~100 的相对强度。 */
@@ -331,7 +389,11 @@
     $('noiseV').textContent = String(Math.round(noiseEl.value * 100));
     $('noiseWV').textContent = String(Math.round(noiseWEl.value * 100));
     $('silenceV').textContent = String(Math.round(silenceEl.value * 100));
+    // 无障碍 P2-9：程序改 value 不会触发 input，这里补一次 aria-valuetext 同步。
+    syncRangeValue(RANGE_TEXT);
   })();
+  // 页面加载时按默认值先同步一次六个滑块的 aria-valuetext（没有保存偏好时也会执行）。
+  syncRangeValue(RANGE_TEXT);
 
   // ================= Worker 通信 =================
   /* 向 Worker 发消息的快捷封装：m 是消息对象，transfer 是可选的 ArrayBuffer 所有权转移列表（不传就空数组）。
@@ -469,6 +531,8 @@
     if (pct > dl.pct) dl.pct = pct;          // 单调不减：晚到的计算值更小也不会把界面数字拉回去
     // 进度条与百分比始终按最新值写（CSS 过渡负责顺滑），不受下面文案节流影响。
     setProgW(dl.pct);
+    // 无障碍 P1-16：进度百分比不进 live；这里按 5 秒/10% 节流播报一次（announceProgress 内部判断）。
+    announceProgress(dl.pct, false);
     var now = Date.now();
     // 速度采样：至少间隔 200ms 记一个点；只保留最近约 4 秒，避免长下载时数组无限增长。
     var samples = dl.speedSamples;
@@ -533,6 +597,9 @@
     showCancelBtn();
     progTxt.className = 'msg';
     showProg(dl.pct, dl.retrying ? '正在重新连接，继续下载模型…' : '正在准备语音模型…');
+    // 无障碍 P1-16：阶段变化立刻播报（开始/继续下载），进度百分比照旧只每秒/每 10% 节流播。
+    announce(dl.retrying ? '继续下载模型' : '开始下载模型', true);
+    announceProgress(dl.pct, true);
     dlRender(true);
     var chain = Promise.resolve();
     MODEL_FILES.forEach(function () {
@@ -691,6 +758,9 @@
     progTxt.className = 'msg';
     setProgW(100);
     progTxt.textContent = '模型已下载，正在准备语音模型（约 10~30 秒）…';
+    // 无障碍 P1-16：模型下载完成（100%）立刻播报，之后等待 Worker ready 会由 #status 播报「语音准备好了」。
+    announce('模型已下载，正在准备语音模型', true);
+    announceProgress(100, true);
   }
   /* 下载链任一环节失败：技术原因只记 console.warn（含文件名/HTTP 状态/字节数，供维护排查），界面给普通中文；
    * 保留当前真实百分比与 dl 位置（不归零、不清 buffers），状态栏标红，进度说明下方出现「重试下载」按钮。
@@ -711,6 +781,8 @@
     progTxt.className = 'msg err';
     progTxt.textContent = '模型没下载好，检查一下网络，点「重试下载」再试一次。';
     setProgW(dl.pct);
+    // 无障碍 P1-16：失败阶段也播报一次（#status 已是 role=status，这一条是阶段播报区的补充，文案简短）。
+    announce('下载失败，已下载 ' + dl.pct + '%', true);
     showRetryBtn('重试下载');
   }
   /* 取消下载（「取消下载」按钮的点击处理）：仅在 phase === 'downloading' 且下载链在跑时生效。
@@ -733,6 +805,7 @@
     progTxt.textContent = '下载已取消，已下载的部分会保留；点「继续下载」接着下。';
     setProgW(dl.pct);
     setStatus('已取消下载。需要时点「继续下载」，不用从头开始。', '');
+    announce('已取消下载，已下载 ' + dl.pct + '%', true);
     showRetryBtn('继续下载');
   }
   /* 「取消下载」点击：只调用 cancelDownload()，真正的状态判断都在里面（非下载中点击无效果）。 */
@@ -746,7 +819,7 @@
 
   /* ================= 清理模型缓存 =================
    * 设计：只删除 Cache Storage 里 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7）；页面静态缓存
-   * tts-web-v39 和主站 maomao-v* 不动。模型请求带 cache:'no-cache'，就算没有 SW 缓存也会向服务器校验新鲜度，
+   * tts-web-v40 和主站 maomao-v* 不动。模型请求带 cache:'no-cache'，就算没有 SW 缓存也会向服务器校验新鲜度，
    * 因此清掉 Cache Storage 后下一次下载会重新取回模型。清理成功还要终止当前 Worker（内存里的旧模型作废）、
    * 重置页面状态并把按钮换成「重新下载模型」；用户点它或刷新页面即可重新走完整下载流程。 */
   /* 清理成功后的页面状态重置：停止计时器/旧 Worker/旧下载链，清空模型相关内存状态（dl、baseLex、lastWav、播放器），
@@ -792,8 +865,9 @@
     if (reloadModelsBtn) { reloadModelsBtn.hidden = false; reloadModelsBtn.disabled = false; }
     if (clearCacheBtn) clearCacheBtn.disabled = false;
     setStatus('已清理，下次使用时需要重新下载模型。', 'ok');
-    hintEl.textContent = '模型缓存已清理，下次使用需要重新下载约 170MB 的模型；点「重新下载模型」可以马上开始。';
-    fadeUpdate(hintEl);
+    // 无障碍 P1-16：清理结果由 #status 播报；这里同步清掉阶段播报区的旧百分比，避免读屏残留旧进度。
+    announce('模型缓存已清理', true);
+    announce('模型缓存已清理，下次使用需要重新下载约 170MB 的模型；点「重新下载模型」可以马上开始。', true, hintEl);
   }
   /* 真正执行 Cache Storage 清理（已确认后调用）：只挑 TTS 模型缓存前缀，逐个 caches.delete，成功后重置页面状态。
    * 浏览器不支持 Cache Storage 或删除失败时给中文提示并恢复按钮，不误报“已清理”。 */
@@ -818,8 +892,37 @@
       setStatus('清理模型缓存没成功，刷新页面后再试一次。', 'err');
     });
   }
+  /* 清理缓存确认对话框（无障碍 P2-9：原生 window.confirm 的按钮由系统绘制、页面不能命名，改成页内 <dialog>）：
+   *   - #clearDialog 是原生 <dialog class="tts-dialog">，showModal() 自带背景遮罩、Esc 取消与焦点陷阱；
+   *   - 「取消」按钮 value=cancel、「确定清理」按钮 value=ok，点后先记下 clearDialogResult，再由 <form method=dialog> 关闭对话框；
+   *   - 关闭后（close 事件）按结果处理：ok → 原来的 clearModelCache()；cancel / Esc → 只把「已取消清理」写进 #status；
+   *   - 关闭后焦点回到 #clearCacheBtn（读屏不会丢焦点）；
+   *   - 没有 <dialog> 支持（很旧的浏览器）时退回原生 confirm，行为与原版相同。 */
+  var clearDialog = $('clearDialog'), clearCancelBtn = $('clearCancelBtn'), clearOkBtn = $('clearOkBtn');
+  var clearDialogResult = '';   // '' 未点按钮（Esc/点遮罩关闭）→ 按取消处理；'ok' → 确认清理；'cancel' → 取消
+  function closeClearDialog(result) {
+    clearDialogResult = result || 'cancel';
+    try { clearDialog.close(); } catch (e) {}
+  }
+  if (clearDialog && typeof clearDialog.showModal === 'function') {
+    if (clearOkBtn) clearOkBtn.addEventListener('click', function () { clearDialogResult = 'ok'; });
+    if (clearCancelBtn) clearCancelBtn.addEventListener('click', function () { clearDialogResult = 'cancel'; });
+    // close 事件在 dialog 真正关闭后触发：统一回焦 + 按结果清理或写「已取消」。
+    clearDialog.addEventListener('close', function () {
+      var result = clearDialogResult || 'cancel';
+      clearDialogResult = '';
+      // 回焦放到下一拍：用「确定清理」提交关闭时，浏览器可能在 close 事件之后才把焦点复位，同步 focus 会被冲掉；
+      // 键盘回车确认时底层按钮可能已被卸载/状态变化，再补一次短延迟确保 focus 真正落到 #clearCacheBtn。
+      setTimeout(function () { if (clearCacheBtn) { try { clearCacheBtn.focus(); } catch (e) {} } }, 0);
+      setTimeout(function () {
+        if (clearCacheBtn && document.activeElement !== clearCacheBtn) { try { clearCacheBtn.focus(); } catch (e) {} }
+      }, 120);
+      if (result === 'ok') clearModelCache();
+      else setStatus('已取消清理，模型缓存没有改动。', '');
+    });
+  }
   /* 「清理模型缓存」点击：先拦截合成中/下载中/准备中（不让清理和在途请求或内存合成互相打架），
-   * 再用原生 confirm 做二次确认；取消确认或失败都不改状态。 */
+   * 再打开页内确认对话框（#clearDialog）；取消确认或失败都不改状态。 */
   if (clearCacheBtn) clearCacheBtn.addEventListener('click', function () {
     if (syncing) {
       setStatus('正在合成，等合成结束后再清理模型缓存。', 'err');
@@ -829,6 +932,12 @@
       setStatus(dl.phase === 'downloading' ? '模型正在下载，先点「取消下载」再清理缓存。' : '模型正在准备，稍等一会儿再清理缓存。', 'err');
       return;
     }
+    if (clearDialog && typeof clearDialog.showModal === 'function') {
+      clearDialogResult = '';
+      try { clearDialog.showModal(); if (clearOkBtn) clearOkBtn.focus(); } catch (e) {}
+      return;
+    }
+    // 旧浏览器没有 <dialog>：退回原来的原生 confirm（文案不变）。
     var ok = false;
     try {
       ok = window.confirm('确定清理模型缓存吗？清理后下次使用需要重新下载约 170MB 的模型。');
@@ -887,7 +996,10 @@
         goBtn.disabled = false;
         hideProg();
         setStatus('语音准备好了，输入文字点「合成并试听」吧。', 'ok');
-        hintEl.textContent = '语音模型已经准备好，下次打开不用重新下载。输入文字，点「合成并试听」，满意再下载。';
+        // 无障碍 P1-16：模型就绪阶段也写入阶段播报区（#status 也会播「语音准备好了」，两条都是低频状态句）。
+        announce('模型准备完成，可以合成', true);
+        // 无障碍 P1-16：#hint 是 role=status，模型就绪时把新说明写入（announce 会把文字写进 #hint，读屏随之播报）。
+        announce('语音模型已经准备好，下次打开不用重新下载。输入文字，点「合成并试听」，满意再下载。', true, hintEl);
         fadeUpdate(hintEl);
         return;
       }
@@ -895,6 +1007,7 @@
        * 这里把进度置满并启动“正在应用音效设置”的已等待计时，提示用户大约需要几十秒。 */
       if (m.type === 'rebuilding') {
         showProg(100, '正在应用音效设置，大约要等 10~60 秒…');
+        announce('正在应用音效设置', true);
         startWaitTxt('正在应用音效设置', '完成后会自动开始合成');
         return;
       }
@@ -902,6 +1015,7 @@
       if (m.type === 'lex-ok') {
         hideProg();
         setLexMessage('已保存 ' + m.count + ' 条读音纠正，后面的合成会按新读音来。', 'msg ok');
+        announce('读音纠正已应用', true);
         return;
       }
       /* 合成成功：Worker 已完成计算，m.samples 是 Float32Array 的 ArrayBuffer（所有权已转移过来），m.sampleRate 是采样率（Hz），m.ms 是引擎耗时。
@@ -937,10 +1051,11 @@
         dlBtn.disabled = false;
         goBtn.disabled = false;
         // 采样为空（0 秒）时没有可播内容，提示换一段文字；否则尝试自动播放。
-        if (!dur) setStatus('这次没生成出声音，换一段文字再试试。', 'err');
+        if (!dur) { setStatus('这次没生成出声音，换一段文字再试试。', 'err'); announce('合成没生成出声音', true); }
         else {
           // 合成成功即给出完成提示：自动播放成功时不会进入下面的 catch，旧代码会停在“正在合成（已等待 N 秒）”造成误解。
           setStatus('合成好了，可以试听或下载 WAV。', 'ok');
+          announce('合成完成，可以试听', true);
           /* player.play() 返回 Promise：浏览器自动播放策略可能拒绝（例如非用户手势触发），拦截时只提示点播放条 ▶，不算合成失败。 */
           player.play().catch(function () {
             setStatus('合成好了，点下面的播放条 ▶ 就能听。', 'ok');
@@ -959,6 +1074,7 @@
         hideProg();
         console.warn('语音处理失败（技术详情，仅用于排查）:', m.message);
         setStatus(plainWorkerError(m.message), 'err');
+        announce('合成失败', true);
         return;
       }
     };
@@ -973,6 +1089,7 @@
       // 技术异常只记 console.warn，界面给自然中文与明确的下一步。
       console.warn('语音功能运行异常（技术详情，仅用于排查）:', e && (e.message || e));
       setStatus('语音功能刚才出了点问题，刷新页面再试一次。', 'err');
+      announce('语音功能出了点问题', true);
     };
   }
 
@@ -1073,6 +1190,8 @@
     /* 初始 30% 只是“已开始等待”的占位目标（没有真实进度事件），等 Worker 回 synth-ok/synth-err 才结束；
      * startWaitTxt 每秒更新已等待秒数，避免长时间像卡死。 */
     showProg(30, '正在合成，预计还要 ' + fmtSec(est) + '，预计完成 ~' + fmtClock(est));
+    // 无障碍 P1-16：开始合成阶段播报一次；之后每秒的已等待秒数只更新 #status，不重复进阶段播报区。
+    announce('开始合成', true);
     startWaitTxt('正在合成', '预计总共 ' + fmtSec(est));
     workerSend({
       type: 'synth',
@@ -1195,6 +1314,8 @@
     var rebuilt = rebuildLex(parsed.entries);
     lexSaveBtn.disabled = true;
     showProg(100, '正在应用读音纠正，大约要等 10~15 秒…');
+    // 无障碍 P1-16：#lexMsg 已是 role=status，这里把「正在应用」阶段写进它（下面的 setLexMessage 随后会覆盖成「已保存…正在应用」）。
+    setLexMessage('正在应用读音纠正，大约要等 10~15 秒…', 'msg');
     // count 只用于 Worker 原样回显给界面“已保存 N 条读音纠正”；不传时 Worker 按缺省 0 处理，会出现“已保存 0 条”的误导。
     workerSend({ type: 'lex-update', text: rebuilt.text, count: parsed.entries.length });
     // 有无效行时用警告样式提示「有效 N 条、忽略 M 行、第一条错误」；全部有效则提示已保存并等待重载。

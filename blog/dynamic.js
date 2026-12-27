@@ -93,10 +93,11 @@
       if (code) { buf.push(raw); continue; }
       // 空行：结束当前段落；代码模式里的空行已被上面的 if (code) 接住，不会走到这里。
       if (!raw.trim()) { flush(); continue; }
-      // 标题只认 1–3 个 #。h1 不生成 id、不进目录；h2/h3 生成唯一锚点 id 并记进 toc。
+      // 标题只认 1–3 个 #。正文里的 # 一级标题降成 h2（2026-12-27 无障碍：文章页 h1 已经是文章标题，不能出现第二个 h1），
+      // 与 h2 一样生成锚点 id 并进目录；h2/h3 生成唯一锚点 id 并记进 toc。
       // id 取标题文本：小写、非字母数字/汉字转连字符、去首尾连字符；重复时追加 -2、-3…（used 记录已用过的 id），保证目录链接不撞车。
       var m = raw.match(/^(#{1,3})\s+(.+)$/);
-      if (m) { flush(); var lv = m[1].length, txt = inl(m[2]); if (lv >= 2) { var id = String(m[2]).toLowerCase().replace(/[^\w\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "") || "section"; var n = id, k = 2; while (used[n]) n = id + "-" + k++; used[n] = 1; toc.push({ lv: lv, id: n, text: m[2] }); out.push("<h" + lv + ' id="' + n + '">' + txt + "</h" + lv + ">"); } else out.push("<h1>" + txt + "</h1>"); continue; }
+      if (m) { flush(); var lv = m[1].length, txt = inl(m[2]); if (lv === 1) lv = 2; var id = String(m[2]).toLowerCase().replace(/[^\w\u4e00-\u9fff]+/g, "-").replace(/^-+|-+$/g, "") || "section"; var n = id, k = 2; while (used[n]) n = id + "-" + k++; used[n] = 1; toc.push({ lv: lv, id: n, text: m[2] }); out.push("<h" + lv + ' id="' + n + '">' + txt + "</h" + lv + ">"); continue; }
       // 列表：连续列表行合成一个 ul 或 ol（按第一行是 -/* 还是 数字. 决定）；每项去掉列表符号后继续走 inl()。
       if (/^\s*([-*]|\d+\.)\s+/.test(raw)) { flush(); var ol = /^\s*\d+\./.test(raw), items = []; while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) items.push("<li>" + inl(lines[i++].replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>"); out.push("<" + (ol ? "ol" : "ul") + ">" + items.join("") + "</" + (ol ? "ol" : "ul") + ">"); continue; }
       // 引用块：连续以 > 开头的行合并成一个 blockquote，每行一个 p；引用块也可以有多段。
@@ -124,9 +125,12 @@
    * 列表读取结束（成功或失败）后的收尾：移除 #blogSkeleton 骨架占位，再让 blog.js 统一刷新排序/筛选/空状态。
    * @returns {void}；无骨架元素或 blog.js 未加载时静默跳过，不抛错。
    */
-  function finishList() {
+  function finishList(failed) {
     var sk = document.getElementById("blogSkeleton");
     if (sk && sk.parentNode) sk.parentNode.removeChild(sk);
+    // 2026-12-27 无障碍修复（P2-10）：把「这是失败」标在 #blogList 上，blog.js 的 renderListNow 据此显示
+    // #blogLoadError「文章列表没加载出来…」而不是和空态共用的 #blogEmpty；成功路径显式清掉标记，避免重试后残留。
+    if (list) { if (failed) list.setAttribute("data-load-error", "1"); else list.removeAttribute("data-load-error"); }
     if (typeof window.MM_BlogRefresh === "function") window.MM_BlogRefresh();
   }
   if (list) {
@@ -142,11 +146,12 @@
         var sel = document.getElementById("blogTagFilter");
         if (sel) ps.forEach(function (p) { p.tags.forEach(function (t) { if (!Array.prototype.some.call(sel.options, function (o) { return o.value === t; })) { var o = document.createElement("option"); o.value = t; o.textContent = "#" + t; sel.appendChild(o); } }); });
         // 合并完成后移除骨架占位，并交给 blog.js 统一排序、套用当前筛选、维护空状态（避免静态/动态各自排序）。
-        finishList();
+        finishList(false);
       })
       // 4) 读取失败（断网、规则、配额等）不提示也不清空列表：静态文章继续可读，等下次刷新再试；
-      //    骨架占位仍要移除并刷新空状态（否则没有静态文章时会一直停在骨架上）。
-      .catch(function () { finishList(); });
+      //    骨架占位仍要移除并刷新状态；2026-12-27 起失败会显示独立的「文章列表没加载出来…」提示（P2-10），
+      //    h1 保持「博客」不变，不与正文矛盾。
+      .catch(function () { finishList(true); });
   }
   // ================= 文章页分支：只有 #livePost 才读取单篇在线文章 =================
   // 地址形如 /blog/post.html?slug=<slug>；读取成功后填充壳里预留的标题、元信息、正文与目录。
@@ -156,7 +161,9 @@
     // 先校验再拼 URL：不合法就不发请求，直接显示中文提示，避免把任意字符带进 REST 路径。
     var slug = new URLSearchParams(location.search).get("slug") || "";
     var wrap = document.getElementById("liveContent");
-    if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) { wrap.textContent = "这篇文章的链接好像不太对。回博客列表看看别的吧。"; return; }
+    // 2026-12-27 无障碍（P2-10）：失败/链接不对时 h1 也从「加载中…」改成与正文一致的「没找到这篇文章」。
+    function failPost(msg) { wrap.textContent = msg; var h = live.querySelector("h1"); if (h) h.textContent = "没找到这篇文章"; }
+    if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) { failPost("这篇文章的链接好像不太对。回博客列表看看别的吧。"); return; }
     // 读取单篇文档：HTTP 非 2xx（不存在/无权限）抛异常；拿到后再确认 published，未发布的文档即使被返回也当失败。
     // 这里只是体验层的双保险，真正的读权限由 firestore.rules 的 blog_posts read 规则强制（公开只能读 published == true）。
     fetch(BASE + "/blog_posts/" + encodeURIComponent(slug) + "?key=" + KEY).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (doc) {
@@ -181,7 +188,7 @@
       var articleUrl = "https://maomaowang.top" + location.pathname + "?slug=" + encodeURIComponent(slug);
       var canonicalEl = document.querySelector('link[rel="canonical"]'); if (canonicalEl) canonicalEl.setAttribute("href", articleUrl);
       setMeta('meta[property="og:url"]', "content", articleUrl);
-      live.querySelector("h1").textContent = title; live.querySelector(".blog-lead").textContent = summary || "";
+      live.querySelector("h1").textContent = title || "文章"; live.querySelector(".blog-lead").textContent = summary || "";
       // 时间与阅读时长都走 BlogTime：显示文本给人看，datetime 放 +08:00 的 ISO，data-date 保留原始值供排序/编辑回填。
       var timeEl = live.querySelector("time"); timeEl.textContent = BT ? BT.label(date) : date; timeEl.setAttribute("datetime", BT ? BT.iso(date) : date); timeEl.setAttribute("data-date", date);
       live.querySelector(".blog-type").textContent = type === "essay" ? "感言" : "文章";
@@ -191,6 +198,6 @@
       var r = md(content); wrap.innerHTML = r.html; if (r.toc.length) { var toc = document.getElementById("liveToc"); toc.innerHTML = '<h2>目录</h2><ol>' + r.toc.map(function (t) { return '<li class="toc-h' + t.lv + '"><a href="#' + t.id + '">' + esc(t.text) + "</a></li>"; }).join("") + "</ol>"; }
     // 统一失败文案：不区分“不存在 / 已删除 / 未发布 / 网络失败”，避免向访客暴露草稿是否存在；
     // 用 textContent 写入（不是 innerHTML），错误信息里没有任何 HTML 被解释的机会。
-    }).catch(function () { wrap.textContent = "没找到这篇文章。可能已经被删掉、还没发布，或者刚才网络没连上。"; });
+    }).catch(function () { failPost("没找到这篇文章。可能已经被删掉、还没发布，或者刚才网络没连上。"); });
   }
 })();

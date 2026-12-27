@@ -4,7 +4,7 @@
   用途：显示 navigator.onLine（浏览器报告的联网状态）与 Network Information 连接类型（若浏览器提供）；
         点击“开始网络测试”后串行做 5 次 HEAD 探测和按轮次循环的测速文件下载（当前 3 轮 × 4 MiB），给出延迟毫秒、十进制 Mbps 与 MB/s。
   共享资源：/site-config.js?v=8（head 首部同步加载）；../hardware.css（硬件测试通用按钮与深色样式）；
-            /site-system.css?v=26（全站设计系统基础层）；/site-shell.js?v=27（页尾 defer 延后加载的共享外壳）。
+            /site-system.css?v=27（全站设计系统基础层）；/site-shell.js?v=28（页尾 defer 延后加载的共享外壳）。
             下载资源是站内 /assets/speedtest.bin（当前 4 MiB），路径相对站点根目录；每轮下载读完整响应体，
             循环到至少 10 MiB 总量（当前 3 轮 × 4 MiB = 12 MiB；不少于原单次 10 MiB 下载的总字节）。
   DOM（Document Object Model，文档对象模型，即页面元素树）id：#online 网络状态；#connection 连接类型；
@@ -68,7 +68,7 @@ h1{
 }
 
 .label{
-    color:#777;
+    color:#595959;
     font-size:14px;
     margin-bottom:6px;
 }
@@ -103,7 +103,7 @@ button:disabled{
 
 #message{
     margin:15px;
-    color:#666;
+    color:#595959;
     min-height:20px;
 }
 
@@ -142,19 +142,63 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🌐 网络测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+
+/* 无障碍（P1-22）：进度条/取消按钮/说明样式 */
+.cam-hint{max-width:700px;margin:8px auto 14px;padding:0 12px;font-size:14px;line-height:1.7;color:#595959;text-align:left;}
+body.dark-mode .cam-hint{color:#b0b0b0;}
+.net-progress{max-width:360px;height:12px;margin:12px auto 6px;background:#ddd;border-radius:10px;overflow:hidden;}
+.net-progress-bar{width:0%;height:100%;background:#6543a4;border-radius:10px;transition:width .15s linear;}
+body.dark-mode .net-progress{background:#444;}
+.cam-progress-text{font-size:13px;color:#595959;margin:0 0 8px;}
+body.dark-mode .cam-progress-text{color:#b0b0b0;}
+.cam-cancel{min-height:44px;min-width:44px;background:#e5dcff;color:#3d2a6b;font-weight:600;}
+body.dark-mode .cam-cancel{background:#3a2f55 !important;color:#f0e8ff !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 <body>
@@ -163,8 +207,17 @@ body.dark-mode .hardware-back{
 <!-- 区块：全站返回入口与页面标题；.mm-back-home 指向主站根路径，供共享脚本 site-shell.js 识别并纳入统一外框，不参与网络测试。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
+<main id="mmMain">
+<button onclick="location.href='../index.html'" class="hardware-back">
+← 返回硬件大厅
+</button>
+
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-network.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 网络测试</h1>
 
+<!-- 无障碍（P1-22）：提前说明数据量与时长，并告知可随时取消 -->
+<p class="cam-hint" id="netHint">本测试依次做延迟探测与下载测速：下载站内 4 MiB 文件 3 轮，共约 12 MiB（按实际网速约 10–30 秒），会消耗流量；点「取消测试」可随时中止，已发出的请求会中止，不上传任何数据。</p>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <!-- 区块：网络概览卡；updateNetworkInfo() 读取 navigator.onLine 与 navigator.connection（含 moz/webkit 前缀回退）写 #online/#connection；只在首屏和 runTest() 开始时刷新，不监听后续变化。 -->
 <div class="card">
@@ -181,7 +234,6 @@ body.dark-mode .hardware-back{
 
 </div>
 
-
 <div class="item">
 
 <div class="label">
@@ -196,7 +248,6 @@ body.dark-mode .hardware-back{
 
 </div>
 
-
 <!-- 区块：测速结果卡；pingServer() 写 #ping/#pingText，downloadTest() 写 #download/#downloadText；初始占位为两个短横（空值）与“等待测试”，测试进行中先显示“测试中…”。 -->
 <div class="card">
 
@@ -210,12 +261,11 @@ body.dark-mode .hardware-back{
 --
 </div>
 
-<div id="pingText">
+<div id="pingText" role="status" aria-live="polite" aria-atomic="true">
 等待测试
 </div>
 
 </div>
-
 
 <div class="item">
 
@@ -227,14 +277,13 @@ body.dark-mode .hardware-back{
 --
 </div>
 
-<div id="downloadText">
+<div id="downloadText" role="status" aria-live="polite" aria-atomic="true">
 等待测试
 </div>
 
 </div>
 
 </div>
-
 
 <!-- 区块：开始测试按钮；内联 onclick 调用全局 runTest()，会发出真实网络请求并消耗流量；测试期间按钮 disabled，runTest() 内另有 isTesting 防重入。 -->
 <button id="runTestBtn" onclick="runTest()">
@@ -243,18 +292,21 @@ body.dark-mode .hardware-back{
 
 <br>
 
+<!-- 无障碍（P1-22）：总进度条（role=progressbar，aria-valuenow 0–100）与取消按钮（≥44px、可访问名） -->
+<div class="net-progress" id="testProgress" role="progressbar" aria-label="网络测试总进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="等待开始">
+  <div class="net-progress-bar" id="testProgressBar"></div>
+</div>
+<p class="cam-progress-text" id="testProgressText">进度：等待开始</p>
+
+<button id="cancelNetBtn" type="button" class="cam-cancel" onclick="cancelNetTest()" hidden aria-label="取消网络测试">取消测试</button>
+
+<br>
+
 <!-- 区块：硬件大厅返回按钮；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做指向 ../index.html 的相对路径跳转，不触发测速，也不主动中止已发出的请求。 -->
-<button onclick="location.href='../index.html'" class="hardware-back">
-← 返回硬件大厅
-</button>
-
-
 <!-- 区块：总进度提示；runTest() 开始时写“正在测试，请稍等……”，结束时无条件写“✅ 测试完成”；单项成功/失败看上方结果卡与各自文字。 -->
-<div id="message"></div>
-
+<div id="message" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <script>
-
 
 /*
  * 文件：camera-test/tests/network.html 的内联网络信息与简易测速脚本。
@@ -290,19 +342,16 @@ function updateNetworkInfo(){
         ? "🟢 在线"
         : "🔴 离线";
 
-
     // Network Information API 不是所有浏览器都实现；标准名不存在时按历史前缀 mozConnection/webkitConnection 回退。
     const connection =
         navigator.connection ||
         navigator.mozConnection ||
         navigator.webkitConnection;
 
-
     const element =
         document.getElementById(
             "connection"
         );
-
 
     // 没有接口对象时显示“浏览器不提供”，不读取 undefined 的属性，也不根据在线状态猜测连接方式。
     if(!connection){
@@ -313,7 +362,6 @@ function updateNetworkInfo(){
         return;
 
     }
-
 
     // type 是可选粗分类（wifi/cellular 等），优先显示 Wi-Fi/移动网络；否则退回 effectiveType（浏览器按观测估计的有效连接档，如 4g/3g），再没有才显示未知。
     if(connection.type === "wifi"){
@@ -345,7 +393,6 @@ function updateNetworkInfo(){
 
 }
 
-
 /*
  * 对固定站点连续做 5 次 HEAD 探测，按成功请求的浏览器耗时平均值显示延迟和主观评级。
  * @returns {Promise<void>} 无显式返回值；执行完写 #ping 和 #pingText 后结束。
@@ -358,7 +405,7 @@ function updateNetworkInfo(){
 // 延迟测试
 // ============================
 
-async function pingServer(){
+async function pingServer(signal){
 
     const ping =
         document.getElementById(
@@ -370,7 +417,6 @@ async function pingServer(){
             "pingText"
         );
 
-
     // 开始前把数值区设为测试中、清空上次评级，避免旧结果被误当作本次样本。
     ping.textContent =
         "测试中…";
@@ -378,10 +424,8 @@ async function pingServer(){
     text.textContent =
         "";
 
-
     // times 只收集成功完成的浏览器端毫秒耗时，失败样本不加入，所以平均值分母是成功次数，不一定等于 5。
     const times = [];
-
 
     // 固定采样 5 次且串行 await；单次失败不会中断后续尝试。
     for(
@@ -394,13 +438,13 @@ async function pingServer(){
         const start =
             performance.now();
 
-
         try{
 
             // HEAD 不带响应体；cache:"no-store" 绕过浏览器 HTTP 缓存，mode:"no-cors" 不要求服务器开放 CORS，
             // 但响应会是不透明对象，只能等完成计时，不能判断 HTTP 状态。查询串由 Date.now() 加 Math.random() 拼成，
             // 避免重复 URL 被复用缓存；这是普通 fetch 近似测延迟，不是发送 ICMP 包。
-            await fetch(
+            // 无障碍（P1-22）：带取消信号与 6 秒超时（AbortController），取消后不再等
+            await fetchWithTimeout(
                 "https://maomao1OvO1.github.io/?ping=" +
                 Date.now() +
                 Math.random(),
@@ -408,26 +452,25 @@ async function pingServer(){
                     method:"HEAD",
                     cache:"no-store",
                     mode:"no-cors"
-                }
+                },
+                6000,
+                signal
             );
-
 
             const end =
                 performance.now();
-
 
             times.push(
                 end - start
             );
 
-
         }catch(error){
 
-            // 单次请求失败（离线、DNS、网络断开等）时有意忽略这个样本；五次全失败才在下方统一提示。
+            // 无障碍（P1-22）：用户取消时立即中止；单次失败（离线、DNS、网络断开、超时）仍按原逻辑忽略该样本。
+            if (error && error.name === "AbortError" && signal && signal.aborted) throw error;
         }
 
     }
-
 
     // 一个成功样本都没有才报告失败并提前返回，避免对空数组求平均得到 NaN。
     if(!times.length){
@@ -442,7 +485,6 @@ async function pingServer(){
 
     }
 
-
     // 匿名箭头回调 (a,b) => a + b 是 reduce（把数组折叠成单值）的累加器：a 为累计和（第二个参数给出初值 0），
     // b 为当前样本耗时，返回新和；总和除以成功样本数得平均毫秒，Math.round 再四舍五入为整数显示。
     const average =
@@ -451,14 +493,11 @@ async function pingServer(){
             0
         ) / times.length;
 
-
     const ms =
         Math.round(average);
 
-
     ping.textContent =
         ms + " ms";
-
 
     // 分档阈值 50/100/200/500ms 是页面自定的显示口径，不是网络标准或性能承诺；按顺序取首个命中区间：
     // <50 非常快，50..99 很快，100..199 一般，200..499 延迟较高，其余（500 及以上）延迟很高。
@@ -491,7 +530,6 @@ async function pingServer(){
 
 }
 
-
 /*
  * 下载站内固定测速文件并换算平均吞吐率（测速口径与 hardware-lab/tests/network.html 一致）。
  * @returns {Promise<void>} 无显式返回值；完成或失败写 #download 与 #downloadText 后结束。
@@ -513,21 +551,58 @@ async function pingServer(){
 
 // 目标总字节数：与原 10 MiB 单次下载的文件大小一致（10 * 1024 * 1024 字节，不是 10,000,000）；
 // 循环以整文件为单位，当前 4 MiB 文件会下 3 轮（12 MiB）才超过目标，不会截断单轮响应。
+/* 无障碍（P1-22）补充：取消/超时/进度工具 */
+let netRunId = 0;
+let netAbort = null;
+let netCancelled = false;
+const NET_STEP_TIMEOUT = 12000;
+function netAbortError(){
+    const e = new Error("cancelled");
+    e.name = "AbortError";
+    return e;
+}
+/** fetch + 单次超时：timeoutMs 到点或 signal 取消都会 reject（name=AbortError/TimeoutError）。 */
+async function fetchWithTimeout(url, options, timeoutMs, outerSignal){
+    const ctl = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(function(){ timedOut = true; ctl.abort(); }, timeoutMs);
+    const onAbort = function(){ ctl.abort(); };
+    if (outerSignal) {
+        if (outerSignal.aborted) ctl.abort();
+        else outerSignal.addEventListener("abort", onAbort);
+    }
+    try {
+        return await fetch(url, Object.assign({}, options, { signal: ctl.signal }));
+    } catch (e) {
+        if (timedOut) { const t = new Error("timeout"); t.name = "TimeoutError"; throw t; }
+        throw e;
+    } finally {
+        clearTimeout(timer);
+        if (outerSignal) outerSignal.removeEventListener("abort", onAbort);
+    }
+}
+/** 更新总进度条（0–100）与文字；供 ping/下载/收尾调用。 */
+function setNetProgress(pct, label){
+    const v = Math.max(0, Math.min(100, Math.round(pct)));
+    const bar = document.getElementById("testProgress");
+    const fill = document.getElementById("testProgressBar");
+    const txt = document.getElementById("testProgressText");
+    if (bar) { bar.setAttribute("aria-valuenow", String(v)); bar.setAttribute("aria-valuetext", v + "% " + (label || "")); }
+    if (fill) fill.style.width = v + "%";
+    if (txt) txt.textContent = "进度：" + (label || "") + "（" + v + "%）";
+}
 const SPEEDTEST_TARGET_BYTES =
     10 * 1024 * 1024;
-
 
 // 轮次上限：防止文件异常变小或服务端持续返回极小内容时无限循环；正常 4 MiB 文件 3 轮达标。
 const SPEEDTEST_MAX_ROUNDS =
     10;
 
-
 // 固定测速文件路径（相对站点根目录）；文件大小不写死在脚本里，由响应实际 byteLength 决定。
 const SPEEDTEST_FILE =
     "/assets/speedtest.bin";
 
-
-async function downloadTest(){
+async function downloadTest(signal){
 
     const result =
         document.getElementById(
@@ -539,7 +614,6 @@ async function downloadTest(){
             "downloadText"
         );
 
-
     // 测试前清空上次数值和说明，先显示测试中；失败时下方 catch 会覆盖为失败提示。
     result.textContent =
         "测试中…";
@@ -547,23 +621,20 @@ async function downloadTest(){
     text.textContent =
         "";
 
-
     try{
 
         // 第一轮请求发出前开始计时；所有轮次串行 await，避免并发请求互相抢带宽。
         const start =
             performance.now();
 
-
         // 实际收到的总字节，用每轮 ArrayBuffer.byteLength 累加（不是 Content-Length 声明值）。
         let totalBytes =
             0;
 
-
         // 已完成的轮次计数；达到轮次上限或累计达到 10 MiB 目标就停止（当前 3 轮共 12 MiB）。
         let round =
             0;
-
+        const expectedTotal = 4 * 1024 * 1024 * 3; // 预期 4 MiB × 3 轮（只用于进度估算）
 
         while(
             totalBytes < SPEEDTEST_TARGET_BYTES &&
@@ -583,16 +654,17 @@ async function downloadTest(){
                     .toString(36)
                     .slice(2, 8);
 
-
             // 同源 fetch 默认跟随重定向；未传 method，按默认 GET 取文件；cache:"no-store" 要求不读取也不写入 HTTP 缓存。
+            if (signal && signal.aborted) throw netAbortError();
             const response =
-                await fetch(
+                await fetchWithTimeout(
                     url,
                     {
                         cache:"no-store"
-                    }
+                    },
+                    NET_STEP_TIMEOUT,
+                    signal
                 );
-
 
             // fetch 只有网络层失败才 reject；HTTP 404/500 等仍会 resolve，所以必须检查 response.ok；任一轮失败即整次失败。
             if(!response.ok){
@@ -603,15 +675,13 @@ async function downloadTest(){
 
             }
 
-
             // 必须读完响应体再停表/累加；fetch 在收到响应头就 resolve，只计到 response 会严重低估下载耗时。
             const data =
                 await response.arrayBuffer();
-
+            if (signal && signal.aborted) throw netAbortError();
 
             const received =
                 data.byteLength;
-
 
             // 0 字节响应（异常代理/空文件）直接判失败，避免空数据参与计算或继续无意义循环。
             if(received <= 0){
@@ -622,15 +692,19 @@ async function downloadTest(){
 
             }
 
-
             totalBytes +=
                 received;
 
             round +=
                 1;
 
-        }
+            // 下载阶段占总进度 30%–95%（ping 占 0–20%）
+            setNetProgress(
+                30 + 65 * Math.min(1, totalBytes / expectedTotal),
+                "下载测速第 " + round + " 轮（已下载 " + (totalBytes / 1048576).toFixed(1) + " MiB）"
+            );
 
+        }
 
         /* 达到轮次上限仍未凑够目标总量：说明服务端持续返回异常偏小的响应（如 200 错误页/被截断），
            属于失败而不是有效测速，不用不足量的数据计算 Mbps。正常 4 MiB 文件 3 轮即达标，不会走到这里。 */
@@ -644,16 +718,13 @@ async function downloadTest(){
 
         }
 
-
         // 最后一轮响应体读完后停表；计时包含所有轮次的请求往返与完整下载。
         const end =
             performance.now();
 
-
         // performance.now() 单位为毫秒，除以 1000 换成秒。
         const seconds =
             (end - start) / 1000;
-
 
         // 边界保护：极快完成时若耗时为 0/非正数/非有限值，或总字节为 0，直接判失败，不显示 Infinity/NaN。
         if(
@@ -672,22 +743,18 @@ async function downloadTest(){
 
         }
 
-
         // 总字节(B)乘 8 换成比特(bit)，再除以 1,000,000 得十进制兆比特(Mbit)；这里不是除以 1,048,576 的 MiB。
         const megabits =
             totalBytes * 8 / 1000000;
-
 
         // 总兆比特除以秒得到 Mbps（小写 b 表示 bit）；已在上方排除 0 字节与 0 秒。
         const mbps =
             megabits / seconds;
 
-
         // toFixed(1) 保留一位小数并四舍五入到小数第一位，例如 92.3 Mbps；不是取整到整数。
         result.textContent =
             mbps.toFixed(1) +
             " Mbps";
-
 
         // Mbps 除以 8 换成兆字节每秒（MB/s，大写 B 表示 byte；按十进制 1MB=1,000,000B 展示）；这是同一速率的单位换算，不是第二次下载。
         text.textContent =
@@ -695,20 +762,25 @@ async function downloadTest(){
             (mbps / 8).toFixed(1) +
             " MB/s";
 
-
     }catch(error){
-
-        // 任一轮请求 reject、HTTP 非 2xx、空响应、读取响应体异常或计时非法都落入这里；统一显示失败，不保留旧数值。
+        if (error && error.name === "AbortError") {
+            // 用户取消：不算失败，交给 runTest 写总提示并复位界面
+            result.textContent = "已取消";
+            text.textContent = "测速已取消";
+            throw error;
+        }
+        // 任一轮请求 reject、HTTP 非 2xx、空响应、读取响应体异常、超时或计时非法都落入这里；统一显示失败，不保留旧数值。
         result.textContent =
             "失败";
 
-        text.textContent =
+        if (error && error.name === "TimeoutError") text.textContent =
+            "❌ 下载超时（单轮超过 " + (NET_STEP_TIMEOUT / 1000) + " 秒），请检查网络后重试";
+        else text.textContent =
             "❌ 无法下载测速文件";
 
     }
 
 }
-
 
 /*
  * 用户点击开始按钮后的完整测试编排：刷新概览，再顺序执行延迟和下载测试。
@@ -725,87 +797,97 @@ async function downloadTest(){
 // 防重入标记：一次完整测速（延迟+下载）进行中时忽略后续 runTest() 调用；只是本页内存变量，不写存储。
 let isTesting =
     false;
-
-
+/** 无障碍（P1-22）：取消正在进行的网络测试（按钮 #cancelNetBtn 或 Esc 触发）。 */
+function cancelNetTest(){
+    if (!isTesting) return;
+    netCancelled = true;
+    if (netAbort) { try { netAbort.abort(); } catch (e) {} }
+    // abort 后 fetch 会以 AbortError 返回，runTest 的 catch 负责恢复界面；这里先更新提示，避免看似没反应
+    document.getElementById("message").textContent = "正在取消测试……";
+}
 async function runTest(){
-
-    // 已有测试在进行：直接忽略本次调用（此时按钮也已 disabled），不排队、不并发。
     if(
         isTesting
     ){
-
         return;
-
     }
-
-
     isTesting =
         true;
-
-
+    netCancelled = false;
+    netRunId++;
+    const myRun = netRunId;
+    netAbort = new AbortController();
+    const signal = netAbort.signal;
     const button =
         document.getElementById(
             "runTestBtn"
         );
-
-
+    const cancelBtn =
+        document.getElementById(
+            "cancelNetBtn"
+        );
     if(button){
-
         button.disabled =
             true;
-
     }
-
-
+    if (cancelBtn) cancelBtn.hidden = false;
+    // 结果区先复位，避免上一次结果与本次混在一起
+    document.getElementById("ping").textContent = "测试中…";
+    document.getElementById("pingText").textContent = "";
+    document.getElementById("download").textContent = "测试中…";
+    document.getElementById("downloadText").textContent = "";
     try{
-
         document.getElementById(
             "message"
         ).textContent =
-            "正在测试，请稍等……";
-
-
-        // 每次开始重新读取浏览器在线/连接类型；不订阅事件，所以测试过程中状态变化不会自动更新概览。
+            "正在测试，请稍等……（约 12 MiB，可点「取消测试」中止）";
+        setNetProgress(2, "正在刷新网络概览");
         updateNetworkInfo();
-
-
-        // 先等全部延迟探测结束再做下载，避免大文件占满带宽把延迟样本抬高；ping 子函数失败时不抛错，仍会继续下一步。
-        await pingServer();
-
-
-        // 下载测速内部已处理错误，不会 throw 到本层；等它完成后才写最终完成提示。
-        await downloadTest();
-
-
-        // 不管前两步成功还是失败，这里都写“测试完成”；具体失败原因保留在各结果区，不应只看总提示判断测速成功。
+        setNetProgress(10, "正在测延迟（5 次探测）");
+        await pingServer(signal);
+        if (signal.aborted) throw netAbortError();
+        setNetProgress(30, "正在测下载速度（4 MiB × 3 轮）");
+        await downloadTest(signal);
+        if (signal.aborted) throw netAbortError();
+        setNetProgress(100, "测试完成");
         document.getElementById(
             "message"
         ).textContent =
             "✅ 测试完成";
-
-
-    // 未预期异常也要恢复按钮与标记，避免页面卡在“测试中”无法再次点击。
-    }finally{
-
-        isTesting =
-            false;
-
-
-        if(button){
-
-            button.disabled =
-                false;
-
+        document.getElementById("message").focus && document.getElementById("message").focus({ preventScroll: true });
+    }catch(error){
+        if (error && error.name === "AbortError") {
+            // 用户取消：不算失败，交还控制权并给出下一步
+            setNetProgress(0, "已取消");
+            document.getElementById("message").textContent = "已取消测试。可以点「开始网络测试」重新测；已发出的请求已中止。";
+            document.getElementById("ping").textContent = "已取消";
+            document.getElementById("download").textContent = "已取消";
+        } else {
+            setNetProgress(0, "测试出错");
+            document.getElementById("message").textContent = "测试出错，请稍后重试。";
         }
-
+    }finally{
+        if (netRunId === myRun) {
+            isTesting =
+                false;
+            netAbort = null;
+            if (cancelBtn) cancelBtn.hidden = true;
+            if(button){
+                button.disabled =
+                    false;
+            }
+        }
     }
-
 }
+
+// 无障碍（P1-22）：Esc 键也可取消进行中的测试
+document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && isTesting) cancelNetTest();
+});
 
 
 // 首屏先填一次在线状态与连接类型（只读浏览器属性，不发测速请求）；真正测速要等用户点按钮。
 updateNetworkInfo();
-
 
 // ============================
 // 主站深色模式
@@ -827,7 +909,11 @@ if(
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

@@ -70,7 +70,7 @@ h1{
 .desc{
     max-width:680px;
     margin:0 auto 22px;
-    color:#777;
+    color:#595959;
     line-height:1.7;
 }
 
@@ -91,7 +91,7 @@ h1{
 }
 
 .explain{
-    color:#777;
+    color:#595959;
     font-size:13px;
     line-height:1.7;
     margin-bottom:18px;
@@ -117,7 +117,7 @@ h1{
 }
 
 .label{
-    color:#777;
+    color:#595959;
     font-size:13px;
     margin-bottom:6px;
 }
@@ -132,7 +132,7 @@ h1{
    （宽度由脚本直接改 style.width 从 0% 推到 100%），.info 用等宽换行（pre-wrap）原样展示环境/ GPU 多行明细。 */
 .status{
     margin-top:12px;
-    color:#777;
+    color:#595959;
     font-size:14px;
     line-height:1.7;
 }
@@ -295,7 +295,7 @@ body.dark-mode .hardware-back{
 <link rel="stylesheet" href="../hardware.css?v=2">  <!-- 与其它硬件测试页共用样式（含深色模式与柔光背景） -->
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -306,6 +306,9 @@ body.dark-mode .hardware-back{
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+
+<!-- 无障碍：主内容区（skip link「跳到正文」的落点，站壳按 main 的 id 生成 href） -->
+<main id="mmMain" class="hw-main">
 <!-- 区块：全站返回链接 —— mm-back-* 类由全站样式控制，长/短文案随屏幕宽度切换，指向站点根 "/"。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
@@ -924,6 +927,9 @@ id="report">
 
 </div>
 
+<!-- 无障碍：进度播报汇总区（唯一 live 区；14 个单项 .status 不逐个播报，避免读屏刷屏） -->
+<p id="testStatus" class="hw-status" role="status" aria-live="polite" aria-atomic="true">尚未开始。完整测试约 16 秒，中途可以点「取消测试」随时停止。</p>
+
 
 <!-- 区块：操作按钮 —— #startButton 点击触发全局函数 startTest()，测试期间被禁用并改文案防止重复进入；
      第二个按钮是内联 onclick 跳转回硬件大厅 ../index.html，样式复用 .hardware-back。 -->
@@ -934,6 +940,23 @@ onclick="startTest()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-rocket.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 开始完整压力测试
 
 </button>
+
+<!-- 无障碍：取消按钮（运行中才显示；点击后停止后续步骤、清理定时器/Worker/动画帧并恢复按钮） -->
+<button
+id="cancelButton"
+onclick="cancelTest()"
+type="button"
+style="display:none">
+
+<img class="mm-emoji-icon" src="/assets/icons/icon-status-stop.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 取消测试
+
+</button>
+
+<!-- 无障碍：提前说明时长与可取消（P1-22） -->
+<p id="testHint" class="hw-priv" style="text-align:left">
+完整测试约 16 秒：CPU 约 5 秒、Canvas 约 3 秒、FPS 约 5 秒，再加 Web Worker 与各项之间的冷却。
+不想等了可以随时点上面的「取消测试」，已测出的部分保留，不会影响设备。
+</p>
 
 <br>
 
@@ -1012,14 +1035,59 @@ function text(id,value){
 function sleep(ms){
 
     // Promise 执行器：把 resolve 回调交给 setTimeout，时间到后由定时器调用它来兑现 Promise。
+    // 无障碍（P1-22）：保留定时器句柄，取消测试时可以用 __perfCancelSleep 立刻结束等待，不会残留定时器。
     return new Promise(
-        resolve =>
-            setTimeout(
-                resolve,
+        resolve => {
+            const t = setTimeout(
+                function(){
+                    __perfSleepTimers.delete(t);
+                    resolve();
+                },
                 ms
-            )
+            );
+            __perfSleepTimers.add(t);
+            __perfCancelSleep = function(){
+                if(__perfSleepTimers.has(t)){ clearTimeout(t); __perfSleepTimers.delete(t); }
+                resolve();
+            };
+        }
     );
 
+}
+
+/* =========================
+   无障碍：取消测试（P1-22）
+   ========================= */
+// 取消标记：测试运行中用户点「取消测试」后置 true；各耗时段（CPU/Canvas/FPS/Worker）轮询它并提前结束。
+let testCancelled = false;
+// 当前待执行的 sleep 定时器集合（取消时全部清理）与取消钩子
+const __perfSleepTimers = new Set();
+let __perfCancelSleep = null;
+// 运行中的 Worker 与 rAF 句柄（取消时终止/取消）
+let __perfWorker = null;
+let __perfWorkerStop = null;      // workerTest 内部收尾函数（worker.terminate + revoke URL + resolve(null)）
+let __perfRafId = 0;
+let __perfFpsFinish = null;       // fpsTest 的收尾函数（resolve(null)）
+
+// 写页内汇总状态区（唯一 live 区），读屏会播报阶段进展，不逐个播报 14 个单项 .status
+function setTestStatus(msg){
+    const el = document.getElementById("testStatus");
+    if(el) el.textContent = msg;
+}
+
+// 用户点「取消测试」：置标记、清理等待中的定时器/Worker/rAF，并把汇总状态写成“已取消测试”
+function cancelTest(){
+    if(!testRunning) return;
+    testCancelled = true;
+    __perfCancelAll();
+    setTestStatus("已取消测试：后续步骤已停止，已经显示的结果保留。可以重新点「开始完整压力测试」。");
+}
+
+// 立刻结束所有等待（sleep 定时器、FPS rAF、Worker），供取消时调用
+function __perfCancelAll(){
+    if(__perfCancelSleep){ try{ __perfCancelSleep(); }catch(e){} }
+    if(__perfRafId){ try{ cancelAnimationFrame(__perfRafId); }catch(e){} __perfRafId = 0; __perfFpsFinish = null; }
+    if(__perfWorkerStop){ try{ __perfWorkerStop(); }catch(e){} __perfWorkerStop = null; }
 }
 
 
@@ -1154,7 +1222,8 @@ async function cpuStress(){
     while(
         performance.now()
         -startTime
-        <duration
+        <duration &&
+        !testCancelled
     ){
 
         /*
@@ -1279,6 +1348,9 @@ async function cpuStress(){
             // sleep(0) 把控制权交还事件循环，让浏览器能重绘进度条/更新文字；否则长时间同步循环会冻住界面。
             await sleep(0);
 
+            // 无障碍：用户已点取消 → 不再继续累计，跳出循环（保留已采样的结果）。
+            if(testCancelled) break;
+
         }
 
     }
@@ -1291,6 +1363,13 @@ async function cpuStress(){
     // 把累加器挂到 window 上成为外部可见结果：JS 引擎无法确定它是否还会被读取，就不会把整个循环当作死代码删掉。
     window.__cpuBenchmarkValue=
         accumulator;
+
+
+    // 无障碍：测试被取消时不再填结果，返回 null 让 startTest() 走“已取消”收尾。
+    if(testCancelled){
+        text("cpuStatus", "已取消");
+        return null;
+    }
 
 
     const totalTime=
@@ -2069,7 +2148,8 @@ async function canvasStress(){
     while(
         performance.now()
         -start
-        <3000
+        <3000 &&
+        !testCancelled
     ){
 
         for(
@@ -2114,6 +2194,16 @@ async function canvasStress(){
         // 每一万次绘制 await sleep(0) 让出主线程，否则三秒纯同步绘图会把页面输入/渲染完全卡住。
         await sleep(0);
 
+        // 无障碍：取消后跳
+        if(testCancelled) break;
+
+    }
+
+
+    // 无障碍：被取消时不写结果（已显示的部分保留），返回 null。
+    if(testCancelled){
+        text("canvasState", "已取消");
+        return null;
     }
 
 
@@ -2192,6 +2282,9 @@ function fpsTest(){
              * @param {number} now 浏览器传入的高精度时间戳（毫秒，DOMHighResTimeStamp，与 performance.now() 同一时钟）。
              * @returns {void} 无返回；副作用是更新闭包里的 last/samples，并可能调用 finish()。
              */
+            // 无障碍：保存收尾函数，取消时由 __perfCancelAll 调用（先 cancelAnimationFrame 再 resolve null）。
+            __perfFpsFinish = function(){ resolve(null); };
+
             function frame(now){
 
                 const delta=
@@ -2220,11 +2313,14 @@ function fpsTest(){
 
 
                 // 以第一帧前记录的 start 为起点，总时长超过 5000ms 就停止预约并收尾（实际多出一帧的回调时间）。
+                // 无障碍：用户点了取消 → 不再预约下一帧，以 null 结束
+                if(testCancelled){ __perfFpsFinish = null; resolve(null); return; }
+
                 if(
                     now-start<5000
                 ){
 
-                    requestAnimationFrame(
+                    __perfRafId = requestAnimationFrame(
                         frame
                     );
 
@@ -2313,7 +2409,7 @@ function fpsTest(){
 
 
             // 预约第一帧，之后由 frame() 自己续约直到满时长；即使页面在后台，也只是延迟回调，不会立刻完成。
-            requestAnimationFrame(
+            __perfRafId = requestAnimationFrame(
                 frame
             );
 
@@ -2444,6 +2540,15 @@ function workerTest(){
             const worker=
                 new Worker(url);
 
+            // 无障碍：把 Worker 与收尾函数存到全局，取消测试时立刻终止后台线程并释放 Blob URL。
+            __perfWorker = worker;
+            __perfWorkerStop = function(){
+                try{ worker.terminate(); }catch(e){}
+                try{ URL.revokeObjectURL(url); }catch(e){}
+                __perfWorker = null;
+                resolve(null);
+            };
+
 
             // 主线程计时起点放在创建 Worker 之后：total 是「Worker 启动 + 计算 + 消息往返」的墙钟总耗时；
             // 它和 Worker 内部回报的 e.data.time（仅纯计算）是两个不同口径，本页采用主线程 total 展示。
@@ -2492,6 +2597,7 @@ function workerTest(){
                         url
                     );
 
+                    __perfWorkerStop = null;
 
                     resolve(total);
 
@@ -3073,6 +3179,16 @@ async function startTest(){
     button.textContent=
         "⏳ 正在运行完整测试…";
 
+    // 无障碍：重置取消标记、显示取消按钮、汇总状态说明当前阶段（读屏只播报这一个 live 区）
+    testCancelled = false;
+    const cancelBtn = document.getElementById("cancelButton");
+    if(cancelBtn) cancelBtn.style.display = "inline-block";
+    setTestStatus("正在运行完整测试（约 16 秒），可以随时点「取消测试」。");
+
+    // 取消后立即结束当前 await 的快捷返回
+    const stopped = function(){ return testCancelled; };
+    const stopNow = function(){ __perfCancelAll(); };
+
 
     // 从环境检测到报告渲染全部包在 try 中：任一步抛异常也会走 finally 解锁按钮，不会永久卡在「测试中」。
     try{
@@ -3084,6 +3200,7 @@ async function startTest(){
 
     // 等 300ms 让浏览器先把「测试中」文案绘制出来，再开始会阻塞主线程的 CPU 循环。
     await sleep(300);
+    if(stopped()) throw new Error("cancelled");
 
 
     /*
@@ -3092,11 +3209,14 @@ async function startTest(){
 
     // 按上面的顺序逐个 await：必须等上一项完全结束（包括它内部让出主线程/回报结果）再进入下一项，
     // 避免 CPU、Canvas、rAF 采样互相抢主线程，导致吞吐或帧率数据被别的测试污染。
+    setTestStatus("正在测 CPU，约 5 秒……");
     const cpu=
         await cpuStress();
+    if(stopped()) throw new Error("cancelled");
 
 
     await sleep(300);
+    if(stopped()) throw new Error("cancelled");
 
 
     /*
@@ -3104,11 +3224,14 @@ async function startTest(){
      */
 
     // GPU（WebGL 能力检测）几乎瞬间完成，不阻塞等待 GPU 真正画完；返回 null 时后续仍继续。
+    setTestStatus("正在检测 GPU 能力……");
     const gpu=
         await gpuStress();
+    if(stopped()) throw new Error("cancelled");
 
 
     await sleep(300);
+    if(stopped()) throw new Error("cancelled");
 
 
     /*
@@ -3116,11 +3239,14 @@ async function startTest(){
      */
 
     // Canvas 2D 约 3 秒；返回 null（无 2D 上下文）时 canvas 为 null，评分跳过 Canvas。
+    setTestStatus("正在测 Canvas，约 3 秒……");
     const canvas=
         await canvasStress();
+    if(stopped()) throw new Error("cancelled");
 
 
     await sleep(300);
+    if(stopped()) throw new Error("cancelled");
 
 
     /*
@@ -3128,11 +3254,14 @@ async function startTest(){
      */
 
     // FPS 采样约 5 秒；如果期间用户切后台导致 rAF 暂停，这一步会一直等到页面回到前台继续收到帧。
+    setTestStatus("正在测浏览器实际帧率，约 5 秒……");
     const fps=
         await fpsTest();
+    if(stopped()) throw new Error("cancelled");
 
 
     await sleep(300);
+    if(stopped()) throw new Error("cancelled");
 
 
     /*
@@ -3140,11 +3269,14 @@ async function startTest(){
      */
 
     // Worker 后台计算 1200 万次迭代；耗时取决于设备，返回 null 表示不支持或执行出错。
+    setTestStatus("正在测 Web Worker……");
     const worker=
         await workerTest();
+    if(stopped()) throw new Error("cancelled");
 
 
     await sleep(200);
+    if(stopped()) throw new Error("cancelled");
 
 
     /*
@@ -3164,6 +3296,7 @@ async function startTest(){
 
 
     // 最后用五项结果渲染报告（含综合评分与等级）。注意传入顺序与 report() 形参一致：cpu, gpu, canvas, fps, worker。
+    setTestStatus("测试完成，结果已显示在下方。");
     report(
         cpu,
         gpu,
@@ -3174,11 +3307,25 @@ async function startTest(){
 
 
     // 全部完成：重新启用按钮，并把文案改成「重新测试」提示可再跑一轮（再次点击会覆盖上一轮 DOM 结果）。
+    }catch(error){
+
+        // 无障碍：取消测试会以 “cancelled” 结束到这里；其它异常仍照常解锁按钮，不把异常抛成未处理拒绝。
+        if(!(error && error.message === "cancelled")){
+            console.error(error);
+            setTestStatus("测试过程中出现异常，已停止；可以重新点「开始完整压力测试」。");
+        }
+
     }finally{
 
         // 全部完成或中途异常：恢复按钮可用与文案，并解除防重入锁，用户可再次跑完整测试。
+        __perfCancelSleep = null;
+        __perfRafId = 0;
+        __perfFpsFinish = null;
+        __perfWorkerStop = null;
+        __perfWorker = null;
         button.disabled=false;
         button.textContent="🔄 重新进行完整测试";
+        if(cancelBtn) cancelBtn.style.display = "none";
         testRunning=false;
 
     }
@@ -3188,7 +3335,12 @@ async function startTest(){
 </script>
 
 <!-- 区块：全站外壳脚本 —— defer 等 DOM 解析完再执行，负责站点级导航/外壳增强，与本页测试逻辑相互独立。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<p class="hw-priv" id="hwPriv">隐私说明：本页所有测试数据只在本机处理，不会上传、不会保存。浏览器只在你点击按钮后才会申请对应权限。</p>
+</main>
+
+<!-- 无障碍：页内状态提示 / 中文错误说明 / 触摸目标补丁（硬件测试子页共用） -->
+<script src="../hardware-a11y.js?v=1" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

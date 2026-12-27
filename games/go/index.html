@@ -15,7 +15,7 @@
      【入口与共享资源】从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
        共享脚本：/site-config.js?v=8、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=5（reportScore 上报）、
        katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
-       /site-shell.js?v=27（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=26、
+       /site-shell.js?v=28（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
        /site-icons.css?v=1 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
@@ -363,6 +363,45 @@ body.dark-mode{
 }
 
 
+/* 区块（2026-12-27 无障碍修复）：页面地标、棋盘键盘焦点、坐标落子面板。
+   页面原来的 .mm-back-home 固定胶囊在 site-shell.js 注入顶栏后会被移进顶栏；
+   这里把正文包进 header/main/footer，并补一个本页私有的「跳到棋盘 / 跳到状态」快捷链接（.go-skip，
+   只在键盘聚焦时露出，含 target=_blank 无关、不置顶）与坐标落子表单（#goCoord 等）。
+   高度用 44px 起步，满足触控目标；坐标表单的输入框/按钮/错误提示都带 ≥4.5:1 的文字对比。 */
+
+/* 跳到正文快捷链接：默认视觉隐藏（1px 剪裁），键盘 Tab 聚焦时出现在左上角、可见且有焦点环 */
+.go-skip{position:absolute;left:8px;top:-200px;z-index:2000;background:#FBF9FE;color:#1E1929;padding:10px 16px;border-radius:10px;font-size:16px;text-decoration:underline;}
+.go-skip:focus{top:8px;}
+body.dark-mode .go-skip{background:#FBF9FE;color:#1E1929;}
+
+/* 页面地标容器：不改变子元素的视觉样式，只给读屏/键盘提供 header/main/footer 结构。
+   header 里的 h1/说明/模式按钮/状态区保持原有居中排版；main 里放统计之外的棋盘与坐标落子表单。 */
+.go-header,.go-main,.go-footer{display:block;}
+/* 无障碍行包装：role=row 的 .grow 用 display:contents，子格直接参与 .board 的 19×19 网格，视觉零变化。 */
+.grow{display:contents;}
+
+/* 棋盘可聚焦格：roving tabindex 只让当前格 tabindex=0；:focus-visible 画 3px 高对比焦点环，
+   亮色主题用深紫 #1E1929（对木底与浅底 ≥3:1），暗色主题用亮蓝 #8ab4ff（对深底 ≥3:1）。
+   焦点环用 outline + 负 offset 尽量不压住相邻格，并加 z-index 提到 .stone 之上。 */
+.board .cell:focus-visible{outline:3px solid #1E1929;outline-offset:-3px;z-index:3;border-radius:3px;}
+body.dark-mode .board .cell:focus-visible{outline-color:#8ab4ff;}
+.board .cell:focus:not(:focus-visible){outline:none;}
+
+/* 坐标落子表单：可见 <label> + 输入框 + 44px 按钮；窄屏换行不横向溢出。 */
+#goCoordForm{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 10px;width:min(420px,100%);margin:8px auto 12px;padding:10px 8px;box-sizing:border-box;}
+#goCoordForm label{font-size:16px;}
+#goCoordInput{min-height:44px;min-width:0;width:min(210px,100%);padding:8px 12px;box-sizing:border-box;border-radius:10px;border:2px solid #6543a5;background:#FBF9FE;color:#1E1929;font-size:16px;}
+body.dark-mode #goCoordInput{background:#1E1929;color:#FBF9FE;border-color:#B9B0CC;}
+#goCoordInput:focus-visible{outline:3px solid #1E1929;outline-offset:2px;}
+body.dark-mode #goCoordInput:focus-visible{outline-color:#8ab4ff;}
+#goCoordForm button{margin-top:0;min-height:44px;min-width:44px;}
+.go-coord-msg{margin:0 0 8px;font-size:15px;min-height:1.3em;}
+.go-footer{text-align:center;}
+.go-footer-link{display:inline-block;min-height:44px;line-height:44px;padding:0 8px;color:#6543a5;text-decoration:underline;}
+body.dark-mode .go-footer-link{color:#D9CCF5;}
+/* 状态区在亮/暗下的文字颜色；role=status 的播报靠内容变化触发，不用 aria-live 嵌套。 */
+#status{margin:6px auto 4px;}
+
 </style>
 
 
@@ -372,7 +411,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -421,6 +460,10 @@ if(localStorage.getItem("theme") !== "light"){
 
 
 
+<!-- 区块（2026-12-27 无障碍修复）：页面结构地标。sklp 快捷链接默认视觉隐藏、聚焦时可见；
+     header 放标题/说明/模式控制/状态区，main 放统计重置/棋盘/坐标落子表单/棋局控制，footer 放返回入口。 -->
+<a class="go-skip" href="#go-main">跳到棋盘区域</a>
+<header class="go-header">
 <!-- 区块：页面标题与返回入口 —— a.back-home 指向 ../../games.html（小游戏列表）；h1 标题与说明段落是静态文案，不参与脚本逻辑。 -->
 <a href="../../games.html" class="back-home">
 <img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏
@@ -463,10 +506,13 @@ AI先手：关闭
 
 </div>
 
-<!-- 状态栏 #status —— 落子提示、AI 思考/超时、加载结果与终局比分都由脚本写入它的 innerHTML；初始文案“等待开始”。 -->
-<p id="status">等待开始</p>
+<!-- 状态栏 #status —— 落子提示、AI 思考/超时、加载结果与终局比分都由脚本写入它的 innerHTML；初始文案“等待开始”。
+     2026-12-27 无障碍修复：加 role=status + aria-live=polite（不 aria-atomic），回合切换/非法落子/将军/终局都走 setGoStatus()，
+     只改这一个 live 区，不嵌套其它 live；终局比分也在同一区域播报。 -->
+<p id="status" role="status" aria-live="polite">等待开始</p>
+</header>
 
-
+<main class="go-main" id="go-main">
 <!-- 区块：成绩统计 —— #stats 由 updateStatsDisplay() 写入当前模式的黑白胜场；数据来自 localStorage["go_stats_v2"]。 -->
 <!-- 统计显示区域 -->
 
@@ -484,8 +530,21 @@ AI先手：关闭
 
 <!-- 区块：棋盘 —— .board 是空的 CSS Grid 容器，主脚本紧接着生成 361 个 .cell 并 append 进来；.stone 由 drawBoard() 按 boardData 重绘。 -->
 <!-- 几何说明：.board 的背景 tile 把 19 条横线/19 条竖线画在每个 .cell 的正中心（交叉点）；
-     每个 .cell 同时是该交叉点的点击热区，星位用 .cell.star::before 画在同一个格心，.stone 也居中在格心，四者对齐。 -->
-<div class="board"></div>
+     每个 .cell 同时是该交叉点的点击热区，星位用 .cell.star::before 画在同一个格心，.stone 也居中在格心，四者对齐。
+     2026-12-27 无障碍修复：.board 作为 role=grid 可聚焦区域（aria-label + 说明），只有当前格 tabindex=0（roving tabindex），
+     方向键在 361 格间移动、Enter/Space 落子；每格是 role=gridcell，中文可访问名称由脚本按 boardData 更新。 -->
+<div class="board" id="go-board" role="grid" aria-label="19 路围棋棋盘" aria-describedby="go-board-help" aria-rowcount="19" aria-colcount="19"></div>
+<p id="go-board-help" class="go-board-help" style="font-size:14px;margin:0 auto 4px;max-width:360px;">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。</p>
+
+<!-- 区块（2026-12-27 新增）：坐标落子替代入口。19 路棋盘在 320/390 宽时单格约 14–17px，无法做到 44px 触控目标；
+     这里提供可见 <label> 的输入框（可输入 H8 这种字母+数字，或 17,8 这种「行,列」）+ 44px 高的「落子」按钮，
+     走与点击格子完全相同的落子入口（goCellClick），与当前回合/AI 交替一致；错误输入给出中文提示且不落子。 -->
+<form id="goCoordForm" novalidate onsubmit="return goCoordSubmit(event)">
+  <label for="goCoordInput">坐标落子（如 H8 或 17,8）</label>
+  <input id="goCoordInput" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="如 H8 / 17,8">
+  <button type="submit"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 落子</button>
+</form>
+<p id="goCoordMsg" class="go-coord-msg" role="status" aria-live="polite"></p>
 
 
 
@@ -497,6 +556,11 @@ AI先手：关闭
 <button onclick="endGame()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 结束棋局
 </button>
+</main>
+
+<footer class="go-footer">
+<p style="font-size:14px;"><a class="go-footer-link" href="../../games.html">← 返回小游戏列表</a> · <a class="go-footer-link" href="/">返回主站</a></p>
+</footer>
 
 <!-- 区块：围棋主脚本 —— 统计存档 / 对局状态与点击 / KataGo Worker 胶水 / 规则判定（气、提子、眼、地盘）/ 数子结算 / 简单AI；
      全为站长自研代码，没有内嵌第三方库；第三方 Worker 只通过 URL 异步加载。 -->
@@ -794,6 +858,19 @@ for(let i=0;i<19*19;i++){
 
     let y=i%19;
 
+    // 2026-12-27 无障碍修复：role=grid 的直接子元素必须是 role=row，因此每行先建一个 .grow（role=row，display:contents 不参与布局，
+    // 19×19 的 CSS Grid 仍由 .board 的 grid-template-columns/rows 排）；格子 append 到本行的 .grow 里。
+    let rowEl=null;
+    if(y===0){
+        rowEl=document.createElement("div");
+        rowEl.className="grow";
+        rowEl.setAttribute("role","row");
+        rowEl.setAttribute("aria-rowindex",String(x+1));
+        rowEl.style.display="contents";
+        board.appendChild(rowEl);
+    } else {
+        rowEl=board.lastElementChild;
+    }
 
     let cell=document.createElement("div");
 
@@ -814,69 +891,201 @@ for(let i=0;i<19*19;i++){
  *    不安排 AI，保持玩家回合。成功才调用 scheduleAIMove(500)：普通AI 由 simpleAI 应手；
  *    最强AI 由 askKataGo 发给 Worker（加载失败/超时/回包不可用时提示并改用普通AI兜底，不会把回合卡在 AI 手里）。
  * 副作用：落子（改 boardData/DOM/#status）与定时调度。 */
-    cell.onclick=function(){
+    // 2026-12-27 无障碍修复：点击/键盘/坐标输入统一到 goCellClick(x,y)（原闭包体已原样搬进该函数，行为不变）。
+    cell.onclick=function(){ goCellClick(x,y); };
 
+
+    // 2026-12-27 无障碍修复：给每个格子补 gridcell 语义与 roving tabindex。
+    // · role="gridcell" + aria-label：由 updateGoCellA11y() 按 boardData 写“第X行第Y列 空/黑子/白子”，读屏能读出点位与状态；
+    // · tabindex：只有当前焦点格为 0，其余为 -1（roving），所以 Tab 键只进棋盘一次；.board 是 role=grid 的可聚焦区域。
+    cell.setAttribute("role", "gridcell");
+    cell.setAttribute("aria-rowindex", String(x + 1));
+    cell.setAttribute("aria-colindex", String(y + 1));
+    cell.tabIndex = (i === 0) ? 0 : -1;
+    cells.push(cell);
+
+    rowEl.appendChild(cell);
+
+}
+
+// 2026-12-27 无障碍修复：棋盘键盘/读屏交互（只负责把键盘动作转成与点击相同的落子入口，不改任何规则）。
+// · goFocus = {x,y}：当前 roving 焦点格（0 起始的行列）；Tab 进棋盘时停在它上面，重开/换边后保持有效；
+// · goCellClick(x,y)：从 cell.onclick 闭包体抽出的同一段落子逻辑（格子点击与坐标输入都走它，行为完全一致）；
+// · goKeyDown(e)：方向键移动焦点（Home/End 到行首/行尾，Ctrl+Home/End 到四角）、Enter/空格落子（空格 preventDefault 防滚动）；
+// · goMoveFocus(x,y)：更新 roving tabindex 并把焦点移到目标格（棋盘重绘后也据此恢复焦点）；
+// · goCellName(i,j)：中文可访问名称“第X行第Y列 空/黑子/白子”；
+// · updateGoCellA11y()：drawBoard() 重绘后刷新每格的 aria-label / aria-rowindex / aria-colindex / tabindex。
+let goFocus = { x: 0, y: 0 };
+// 上一帧焦点是否在棋盘内（重开/切模式时棋盘淡出淡入，DOM 不变、焦点通常仍在；这里只在 board 内时额外恢复）。
+function goCellClick(x, y) {
     // 2026-12-26：非双人模式下，棋局结束 / AI 正在思考 / 没轮到玩家，都不接受落子点击。
     if (mode !== "双人模式" && (gameOver || aiThinking || turn !== playerColor)) {
         return;
     }
 
-    if(mode=="双人模式"){
+    if (mode == "双人模式") {
 
-        playMove(x,y);
+        playMove(x, y);
 
     }
 
-    else if(mode=="普通AI"){
+    else if (mode == "普通AI") {
 
-    let before=copyBoard();
+        let before = copyBoard();
 
-    playMove(x,y);
+        playMove(x, y);
 
 
-    // 没有真正落子（点已有子/打劫/自杀等）→ 不算一手，保持玩家回合，也不安排 AI。
-    if(sameBoard(before,boardData)){
+        // 没有真正落子（点已有子/打劫/自杀等）→ 不算一手，保持玩家回合，也不安排 AI。
+        if (sameBoard(before, boardData)) {
 
+            return;
+
+        }
+
+
+        // 2026-12-26：普通AI 与 最强AI 共用同一个调度入口 scheduleAIMove(500)：
+        // 普通AI 由 simpleAI() 应手；最强AI 由 askKataGo() 请求 Worker（失败/超时自动用普通AI兜底）。
+        scheduleAIMove(500);
+
+    }
+
+    else if (mode == "最强AI") {
+
+        // 2026-12-26 修复确认：最强AI分支同样必须先由玩家真实落子（与普通AI一致）。
+        // 统一调度时这里曾漏掉 playMove/sameBoard，结果玩家点击不落子，反而由兜底替当前行棋方下了一手；
+        // 现在：先存快照 → playMove；棋盘没变（占位/打劫/自杀）就不安排 AI，玩家可以重新点。
+        let before = copyBoard();
+
+        playMove(x, y);
+
+        if (sameBoard(before, boardData)) {
+
+            return;
+
+        }
+
+        // 闸门已经检查过 gameOver / aiThinking / turn === playerColor；到这里是本手落子成功、turn 已切到 AI 的颜色。
+        // 统一交给 scheduleAIMove：500ms 后 askKataGo()，请求超时/失败由 finishAIMoveByFallback 用普通AI应手。
+        scheduleAIMove(500);
+
+    }
+
+}
+// 格子的中文可访问名称：坐标 + 当前状态（0 空 / 1 黑子 / 2 白子）。
+function goCellName(i, j) {
+    let v = boardData[i] ? boardData[i][j] : 0;
+    let state = v == 1 ? "黑子" : (v == 2 ? "白子" : "空");
+    return "第" + (i + 1) + "行第" + (j + 1) + "列 " + state;
+}
+// 刷新全部 361 格的读屏属性：每次 drawBoard() 重绘后调用；tabindex 只给 goFocus 指向的格子 0，其余 -1。
+function updateGoCellA11y() {
+    for (let i = 0; i < 19 * 19; i++) {
+        let cell = cells[i];
+        if (!cell) continue;
+        let x = Math.floor(i / 19), y = i % 19;
+        cell.setAttribute("aria-label", goCellName(x, y));
+        cell.setAttribute("aria-rowindex", String(x + 1));
+        cell.setAttribute("aria-colindex", String(y + 1));
+        cell.tabIndex = (x === goFocus.x && y === goFocus.y) ? 0 : -1;
+    }
+}
+// 把 roving 焦点移到 (x,y)：夹在 0~18 内，更新 tabindex，若焦点当前在棋盘格上则调 .focus()（重绘/重开后焦点仍可见）。
+function goMoveFocus(x, y, doFocus) {
+    x = Math.max(0, Math.min(18, x));
+    y = Math.max(0, Math.min(18, y));
+    goFocus = { x: x, y: y };
+    let target = cells[x * 19 + y];
+    if (!target) return;
+    // 所有非目标格 tabindex=-1，只保留目标格 0（roving tabindex 不变量：全盘只有一个 0）。
+    for (let i = 0; i < cells.length; i++) {
+        cells[i].tabIndex = (cells[i] === target) ? 0 : -1;
+    }
+    if (doFocus) {
+        try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+    }
+}
+// 方向键/Enter/空格的监听：挂在 .board 上（委托），只处理从 gridcell 冒泡上来的按键。
+function goKeyDown(e) {
+    let cell = e.target && e.target.closest ? e.target.closest(".cell") : null;
+    if (!cell || !board.contains(cell)) return;
+    let x = parseInt(cell.dataset.x, 10), y = parseInt(cell.dataset.y, 10);
+    if (isNaN(x) || isNaN(y)) return;
+    let handled = true;
+    if (e.key === "ArrowRight") { y = y + 1; }
+    else if (e.key === "ArrowLeft") { y = y - 1; }
+    else if (e.key === "ArrowDown") { x = x + 1; }
+    else if (e.key === "ArrowUp") { x = x - 1; }
+    else if (e.key === "Home") { y = 0; if (e.ctrlKey) x = 0; }
+    else if (e.key === "End") { y = 18; if (e.ctrlKey) x = 18; }
+    else if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") {
+        // Enter/空格落子：与鼠标点击走同一个 goCellClick（内部按当前模式/AI 回合判断是否允许）。
+        e.preventDefault();
+        goCellClick(x, y);
         return;
-
+    } else { handled = false; }
+    if (!handled) return;
+    e.preventDefault();
+    goMoveFocus(x, y, true);
+}
+// 坐标输入解析：接受「H8」/「h8」（列字母 A–T 跳过 I，行数字 1–19，与常见围棋坐标一致；第 1 行在上、第 1 列在左）
+// 或「17,8」/「17 8」（行,列，1–19，行在前）；返回 {x,y}（0 起始）或 {error:"中文提示"}。
+function parseGoCoord(text) {
+    let s = String(text || "").trim().toUpperCase();
+    if (!s) return { error: "请输入坐标，例如 H8 或 17,8" };
+    let m = /^([A-T])\s*[-]?\s*(\d{1,2})$/.exec(s);
+    if (m) {
+        let letters = "ABCDEFGHJKLMNOPQRST"; // 围棋坐标跳过 I
+        let col = letters.indexOf(m[1]);
+        let row = parseInt(m[2], 10);
+        if (col < 0 || row < 1 || row > 19) return { error: "坐标超出范围：列 A–T（不含 I），行 1–19" };
+        return { x: row - 1, y: col };
     }
-
-
-    // 2026-12-26：普通AI 与 最强AI 共用同一个调度入口 scheduleAIMove(500)：
-    // 普通AI 由 simpleAI() 应手；最强AI 由 askKataGo() 请求 Worker（失败/超时自动用普通AI兜底）。
-    scheduleAIMove(500);
-
-}
-
-    else if(mode=="最强AI"){
-
-    // 2026-12-26 修复确认：最强AI分支同样必须先由玩家真实落子（与普通AI一致）。
-    // 统一调度时这里曾漏掉 playMove/sameBoard，结果玩家点击不落子，反而由兜底替当前行棋方下了一手；
-    // 现在：先存快照 → playMove；棋盘没变（占位/打劫/自杀）就不安排 AI，玩家可以重新点。
-    let before=copyBoard();
-
-    playMove(x,y);
-
-    if(sameBoard(before,boardData)){
-
-        return;
-
+    let n = /^(\d{1,2})\s*[,，\s]\s*(\d{1,2})$/.exec(s);
+    if (n) {
+        let row = parseInt(n[1], 10), col = parseInt(n[2], 10);
+        if (row < 1 || row > 19 || col < 1 || col > 19) return { error: "坐标超出范围：行、列都应为 1–19" };
+        return { x: row - 1, y: col - 1 };
     }
-
-    // 闸门已经检查过 gameOver / aiThinking / turn === playerColor；到这里是本手落子成功、turn 已切到 AI 的颜色。
-    // 统一交给 scheduleAIMove：500ms 后 askKataGo()，请求超时/失败由 finishAIMoveByFallback 用普通AI应手。
-    scheduleAIMove(500);
-
+    return { error: "无法识别坐标，请输入如 H8 或 17,8" };
 }
-
-};
-
-
-    cells.push(cell);
-
-    board.appendChild(cell);
-
+// 坐标落子提交：解析 → 更新 roving 焦点到该点 → 走 goCellClick（与点击/键盘落子相同入口）。
+function goCoordSubmit(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    let input = document.getElementById("goCoordInput");
+    let msg = document.getElementById("goCoordMsg");
+    let r = parseGoCoord(input ? input.value : "");
+    if (r.error) {
+        if (msg) msg.textContent = r.error;
+        if (input) input.setAttribute("aria-invalid", "true");
+        return false;
+    }
+    if (input) input.removeAttribute("aria-invalid");
+    // 先移动 roving 焦点到该点（若焦点在棋盘内则聚焦该格），再落子；落子失败（占位/打劫/没轮到）也会被 goCellClick 内部拦下。
+    let wasInBoard = document.activeElement && board.contains(document.activeElement);
+    goMoveFocus(r.x, r.y, wasInBoard);
+    let before = copyBoard();
+    goCellClick(r.x, r.y);
+    let moved = !sameBoard(before, boardData);
+    if (msg) {
+        msg.textContent = moved
+            ? "已在 " + "ABCDEFGHJKLMNOPQRST".charAt(r.y) + (r.x + 1) + " 落子"
+            : (gameOver ? "棋局已结束，请重新开始" : "该点不能落子（已有棋子、打劫禁着或无气）");
+    }
+    if (moved && input) input.value = "";
+    return false;
 }
+// 给 .board 注册委托键盘事件（只需一次；格子是脚本生成后 append 进来的）。
+board.addEventListener("keydown", goKeyDown);
+// focusin 同步：鼠标/触屏点格、Tab 进入棋盘时把 goFocus 同步成实际获得焦点的格（重绘后焦点保留在该格）。
+board.addEventListener("focusin", function (e) {
+    let cell = e.target && e.target.closest ? e.target.closest(".cell") : null;
+    if (!cell || !board.contains(cell)) return;
+    let x = parseInt(cell.dataset.x, 10), y = parseInt(cell.dataset.y, 10);
+    if (isNaN(x) || isNaN(y)) return;
+    goMoveFocus(x, y, false);
+});
+// 棋盘容器本身不可 Tab（焦点只在当前格上）：给容器一个兜底 tabindex=-1 也无必要，保持默认。
 
 /* 区块（2026-12-26 新增）：AI 调度与兜底 —— cancelPendingAI / scheduleAIMove / failKataGo / finishAIMoveByFallback
  * 目的：普通AI与最强AI共用同一套“轮到 AI 才应手”的流程；最强AI的引擎加载失败/超时/回包不可用时，
@@ -1446,6 +1655,12 @@ function resetGoBoard(){
     moveHistory=[];
 
     drawBoard();
+
+    // 2026-12-27 无障碍修复：重开/换边后棋盘重绘，若焦点原本在棋盘内则把焦点恢复到当前 roving 格，保证键盘可继续操作。
+    if (document.activeElement && board.contains(document.activeElement)) {
+        let t = cells[goFocus.x * 19 + goFocus.y];
+        if (t) { try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); } }
+    }
 
 
     // 2026-12-26 修复：playerColor 用与 turn 一致的 "black"/"white"（旧值是 CSS 颜色，导致 AI 模式点不动）。
@@ -2457,6 +2672,9 @@ function drawBoard(){
 
             cells[index].innerHTML="";
 
+            // 2026-12-27 无障碍修复：dataset 坐标供键盘委托/坐标输入定位；行/列索引与文字名称在末尾统一刷新。
+            cells[index].dataset.x = i;
+            cells[index].dataset.y = j;
 
             if(boardData[i][j]==1){
 
@@ -2482,6 +2700,8 @@ function drawBoard(){
         }
 
     }
+    // 2026-12-27 无障碍修复：重绘后刷新每格的 aria-label（第X行第Y列 空/黑子/白子）与 roving tabindex（保留当前焦点位置）。
+    updateGoCellA11y();
 
 }
 
@@ -2497,6 +2717,6 @@ startGame('双人模式');
 <script src="katago-ai.js?v=2"></script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>

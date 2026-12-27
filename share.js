@@ -1,6 +1,6 @@
 /* ============================================================================
 文件：share.js ｜ 全站统一「分享」面板（原生 JavaScript，无第三方库，与 share.css 配套）
-谁加载：各页面在 </body> 前引入 <script src="/share.js?v=2" defer></script>（根相对路径，子目录页面也能取到）。
+谁加载：各页面在 </body> 前引入 <script src="/share.js?v=3" defer></script>（根相对路径，子目录页面也能取到）。
         脚本会自动初始化：扫描页面里的 [data-mm-share] 触发按钮，并监听其点击/键盘触发；不需要手写 onclick。
 一、怎么用（给页面作者）
   1. 触发按钮（HTML）：<button type="button" class="mm-share-trigger" data-mm-share>分享</button>
@@ -510,6 +510,7 @@
             // 已经打开：不带参数再次 open 保持原样；带参数则更新内容（不重复锁滚动、不覆盖最初的触发按钮）
             if (opts === undefined) return;
             state.content = collect(opts);
+            if (opts && opts.trigger && opts.trigger.nodeType === 1 && opts.trigger.focus && document.contains(opts.trigger)) state.lastActive = opts.trigger;
             resetAux();
             renderContent(state.content);
             emit('mm-share:open', state.content);
@@ -517,6 +518,10 @@
         }
         if (state.closeTimer) { clearTimeout(state.closeTimer); state.closeTimer = 0; }
         var active = (trigger && trigger.nodeType === 1) ? trigger : document.activeElement;
+        // 无障碍（2026-12-27）：opts.trigger 是外部调用时显式指定的“触发按钮”（例如抽屉里点「分享本页」时抽屉先关闭，
+        // 此时 activeElement 已回到菜单按钮而不是分享按钮；site-shell.js 把真实触发按钮传进来）。优先于 activeElement，
+        // 只在元素仍连在文档里时采用，关闭后焦点能回到它而不是 body；collect() 只读 title/text/description/url/image，会忽略 trigger。
+        if (opts && opts.trigger && opts.trigger.nodeType === 1 && opts.trigger.focus && document.contains(opts.trigger)) active = opts.trigger;
         state.lastActive = (active && active !== document.body && typeof active.focus === 'function') ? active : null;
         state.content = collect(opts);
         state.isOpen = true;
@@ -524,6 +529,9 @@
         renderContent(state.content);
         state.overlay.hidden = false;
         lockScroll();
+        // 无障碍 P1-2（2026-12-27）：面板打开时背景 inert（window.__MMOverlay 由 site-shell.js 提供；不支持 inert 时退化为 aria-hidden）。
+        // 只隐藏背景，分享面板自身（state.overlay）留在无障碍树里；关闭时 unlockScroll 同处还原。
+        try { if (window.__MMOverlay) window.__MMOverlay.hide(state.overlay); } catch (e) {}
         // 强制一次样式计算，让 opacity/transform 从初始值过渡到 .is-open（减少动效时 CSS 已把时长压到 0.001ms）
         void state.overlay.offsetWidth;
         state.overlay.classList.add('is-open');
@@ -541,6 +549,9 @@
         state.pendingShare = false;
         state.overlay.classList.remove('is-open');
         resetAux();
+        // 无障碍 P1-2：关闭时立即出栈还原背景——不等 240ms 过渡结束，避免“面板淡出期间背景还没解禁”。
+        // 注意要等 finish 里再 unlockScroll，背景 inert 在这里先还原（焦点要还回背景里的触发按钮）。
+        try { if (window.__MMOverlay) window.__MMOverlay.show(state.overlay); } catch (e) {}
         var finish = function () {
             state.closeTimer = 0;
             if (state.isOpen) return;                          // 等待期间又被打开：不要隐藏
@@ -548,8 +559,21 @@
             unlockScroll();
             var back = state.lastActive;
             state.lastActive = null;
+            var restored = false;
             if (back && document.contains(back) && typeof back.focus === 'function') {
-                try { back.focus({ preventScroll: true }); } catch (e) { try { back.focus(); } catch (e2) {} }
+                try { back.focus({ preventScroll: true }); restored = document.activeElement === back; } catch (e) { try { back.focus(); restored = document.activeElement === back; } catch (e2) {} }
+            }
+            // 无障碍（2026-12-27）：触发按钮已不在文档（如抽屉里的「分享本页」随抽屉关闭被隐藏）时，焦点不能落 body；
+            // 退到相邻合理元素：顶栏分享按钮（桌面）→ 菜单按钮（手机，抽屉入口）→ 页头品牌链接。
+            if (!restored || !document.activeElement || document.activeElement === document.body) {
+                var fallbackSel = ['#mmShareBtn', '#mmMenuBtn', '.mm-header a[href]'];
+                for (var fi = 0; fi < fallbackSel.length; fi++) {
+                    var fb = document.querySelector(fallbackSel[fi]);
+                    if (fb && fb.getClientRects().length && typeof fb.focus === 'function') {
+                        try { fb.focus({ preventScroll: true }); } catch (e3) { try { fb.focus(); } catch (e4) {} }
+                        if (document.activeElement === fb) break;
+                    }
+                }
             }
             emit('mm-share:close', { reason: reason || 'api' });
         };

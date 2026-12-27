@@ -22,7 +22,7 @@
     if (document.querySelector("link[data-mm-share-css]")) return;
     var l = document.createElement("link");
     l.rel = "stylesheet";
-    l.href = "/share.css?v=2";
+    l.href = "/share.css?v=3";
     l.setAttribute("data-mm-share-css", "");
     (document.head || document.documentElement).appendChild(l);
   }
@@ -52,7 +52,7 @@
     var s = document.querySelector("script[data-mm-share-js]");
     if (s) { s.addEventListener("load", onReady); s.addEventListener("error", onFail); return; }
     s = document.createElement("script");
-    s.src = "/share.js?v=2";
+    s.src = "/share.js?v=3";
     s.async = true;
     s.setAttribute("data-mm-share-js", "");
     s.onload = onReady;

@@ -85,7 +85,7 @@ h1{
 }
 
 #device{
-    color:#666;
+    color:#595959;
     font-size:14px;
     word-break:break-all;
 }
@@ -172,7 +172,7 @@ h1{
 .value{
     font-size:13px;
     margin-top:8px;
-    color:#666;
+    color:#595959;
 }
 
 /* 区块：亮色主题·按钮与输入框 —— 震动按钮的内边距/圆角；数字输入框宽度固定 70px，
@@ -284,7 +284,7 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -294,6 +294,9 @@ body.dark-mode .hardware-back{
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+
+<!-- 无障碍：主内容区（skip link「跳到正文」的落点，站壳按 main 的 id 生成 href） -->
+<main id="mmMain" class="hw-main">
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：页面标题 —— 主站入口 .mm-back-home 只负责跳转 /，本区不参与手柄检测。 -->
@@ -301,7 +304,7 @@ body.dark-mode .hardware-back{
 
 <!-- 区块：连接状态与设备信息 —— #status 初始提示先连接手柄并按普通键；gamepadconnected/gamepaddisconnected
      事件回调和 getCurrentGamepad() 会改写它；#device 显示当前手柄 id。 -->
-<div id="status">
+<div id="status" role="status" aria-live="polite" aria-atomic="true">
 请连接手柄，然后按任意普通按键
 </div>
 
@@ -730,6 +733,15 @@ function getCurrentGamepad(){
  * 副作用：可能弹出阻塞式 alert；经 getCurrentGamepad() 取最新快照，必要时会顺带绑定首个可用手柄并更新状态文本。
  * 有 actuator 只代表对象存在，playEffect("dual-rumble") 是否支持、Promise 是否成功由具体设备/浏览器决定；
  * 震动统一走 playDualRumble()：校验时长、防重入并接住 playEffect()/reset() 返回的 Promise，失败只打印警告。 */
+// 无障碍：把提示写到页内状态区 #status（role="status"，读屏会播报），错误时改成 role="alert" 立即播报，不再弹 alert。
+function setPadStatus(message, isError){
+    var el = document.getElementById("status");
+    if(!el) return;
+    el.textContent = message;
+    el.setAttribute("role", isError ? "alert" : "status");
+    el.classList.toggle("is-error", !!isError);
+}
+
 function getVibrationActuator(){
 
     const pad =
@@ -737,7 +749,7 @@ function getVibrationActuator(){
 
     if(!pad){
 
-        alert("请先连接手柄");
+        setPadStatus("还没检测到手柄。请先连接手柄，按一下任意按钮，再试震动。", true);
 
         return null;
 
@@ -745,9 +757,7 @@ function getVibrationActuator(){
 
     if(!pad.vibrationActuator){
 
-        alert(
-            "这个手柄没有提供网页震动接口"
-        );
+        setPadStatus("这个手柄没有提供网页震动接口，换个支持震动的手柄或浏览器再试。", true);
 
         return null;
 
@@ -769,14 +779,14 @@ function playDualRumble(actuator, durationMs, strongMagnitude, weakMagnitude){
     // 输入框可被清空/手输非数字：NaN、Infinity 或 <=0 的时长不发给浏览器，直接提示。
     if(!Number.isFinite(durationMs) || durationMs <= 0){
 
-        alert("请输入大于 0 的震动时长");
+        setPadStatus("震动时长要填大于 0 的秒数，例如 1。", true);
         return;
 
     }
 
     if(typeof actuator.playEffect !== "function"){
 
-        alert("这个手柄不支持网页震动效果");
+        setPadStatus("这个手柄不支持网页震动效果，可以调整震动模式或换一台设备试试。", true);
         return;
 
     }
@@ -1136,7 +1146,12 @@ update();
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<p class="hw-priv" id="hwPriv">隐私说明：本页所有测试数据只在本机处理，不会上传、不会保存。浏览器只在你点击按钮后才会申请对应权限。</p>
+</main>
+
+<!-- 无障碍：页内状态提示 / 中文错误说明 / 触摸目标补丁（硬件测试子页共用） -->
+<script src="../hardware-a11y.js?v=1" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

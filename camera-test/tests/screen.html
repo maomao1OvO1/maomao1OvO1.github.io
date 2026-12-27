@@ -8,7 +8,7 @@
             2) 刷新率：用 requestAnimationFrame 统计约 3 秒内浏览器实际交付的帧数，折算成 FPS 并分档；
             3) 全屏：对整页根元素请求进入全屏，可主动退出，状态随 fullscreenchange 事件更新。
      【依赖】/site-config.js?v=8（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
-            /site-system.css?v=26（主站样式体系）、/site-shell.js?v=27（defer 的共享外壳）。
+            /site-system.css?v=27（主站样式体系）、/site-shell.js?v=28（defer 的共享外壳）。
             本页没有独立 JS 文件；三个内联 style 与一个内联 script 都在本文件内。
      【主要 DOM】#screenResolution、#windowSize、#dpr、#physicalResolution、#orientation（屏幕信息文案）；
             #fpsBox、#fpsText（刷新率结果与评级说明）、#refreshTest（重测按钮，onclick 调 startFPSTest）；
@@ -73,7 +73,7 @@ h1{
 }
 
 .label{
-    color:#777;
+    color:#595959;
     font-size:14px;
     margin-bottom:6px;
 }
@@ -121,7 +121,7 @@ body.dark-mode
 }
 
 #fpsText{
-    color:#777;
+    color:#595959;
     margin-top:8px;
 }
 
@@ -232,7 +232,7 @@ body > .hardware-back:active{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
-/* 区块：主站深色体系的最后一层 !important 覆盖。它在本页所有 style 与 /site-system.css?v=26 之前的位置
+/* 区块：主站深色体系的最后一层 !important 覆盖。它在本页所有 style 与 /site-system.css?v=27 之前的位置
    作用于 body.dark-mode，按主站紫色体系统一底色 #1e1e1e、文字 #eeeeee、标题紫 #bb9cff、次要文字 #aaaaaa。
    之所以几乎每条都带 !important：前面各 style 与共享样式有各自的特异性和 !important，需要最后胜出；
    本块还会把所有 .hardware-back 改成 #222 底、#bb9cff 字，覆盖上一块更具体的深色返回按钮规则。
@@ -258,26 +258,59 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="🖥️ 屏幕 / 全屏测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：导航入口。a.mm-back-home 返回主站（样式来自 /site-system.css?v=26）；button.hardware-back 通过
+<!-- 区块：导航入口。a.mm-back-home 返回主站（样式来自 /site-system.css?v=27）；button.hardware-back 通过
      内联 onclick 把 location.href 设为 ../index.html 回到硬件大厅，由 ../hardware.css 固定到右上角。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
@@ -289,8 +322,9 @@ body.dark-mode .hardware-back{
 
 </button>
 
+<main id="mmMain">
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-screen.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 屏幕 / 全屏测试</h1>
-
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <!-- ===== 屏幕信息 ===== -->
 
@@ -300,7 +334,6 @@ body.dark-mode .hardware-back{
 <div class="card">
 
 <h2><img class="mm-emoji-icon" src="/assets/icons/icon-hw-measure.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 屏幕信息</h2>
-
 
 <div class="item">
 
@@ -315,7 +348,6 @@ class="value">
 
 </div>
 
-
 <div class="item">
 
 <div class="label">
@@ -328,7 +360,6 @@ class="value">
 </div>
 
 </div>
-
 
 <div class="item">
 
@@ -356,7 +387,6 @@ class="value">
 
 </div>
 
-
 <div class="item">
 
 <div class="label">
@@ -371,7 +401,6 @@ class="value">
 </div>
 
 </div>
-
 
 <!-- ===== 刷新率 ===== -->
 
@@ -396,7 +425,6 @@ onclick="startFPSTest()">
 </button>
 
 </div>
-
 
 <!-- ===== 全屏 ===== -->
 
@@ -425,10 +453,6 @@ onclick="startFPSTest()">
 </div>
 
 </div>
-
-
-
-
 
 <!-- 区块：屏幕 / 刷新率 / 全屏逻辑（唯一的内联脚本）。函数都是全局声明，供上方按钮的 inline onclick 调用；
      调用时序：立即应用深色类 → 定义各函数 → 注册事件 → 末尾初始化（先刷新屏幕信息、再自动测一次 FPS）。 -->
@@ -463,7 +487,6 @@ if(
 
 }
 
-
 // ============================
 // 屏幕信息
 // ============================
@@ -484,7 +507,6 @@ function updateScreenInfo(){
         " × " +
         screen.height;
 
-
     // window.innerWidth / innerHeight：当前浏览器可视区域（视口）的 CSS 像素尺寸，受窗口大小、地址栏、
     // 页面缩放影响；与 screen 尺寸的差异可以让访客直观看出是否被缩放或窗口未铺满。
     document.getElementById(
@@ -493,7 +515,6 @@ function updateScreenInfo(){
         window.innerWidth +
         " × " +
         window.innerHeight;
-
 
     // devicePixelRatio（DPR，设备像素比）：一个 CSS 像素对应多少物理像素。普通屏约 1，高分屏常为 2、3，
     // 浏览器缩放时可能是 1.25 这样的非整数。它是下面“理论物理像素”的换算系数。
@@ -514,14 +535,12 @@ function updateScreenInfo(){
         " × " +
         Math.round(screen.height * dpr);
 
-
     // screen.orientation.type 形如 portrait-primary / landscape-secondary；
     // 旧浏览器没有 screen.orientation 时回退为空字符串，统一落到下面显示“未知”（没有使用已废弃的 window.orientation）。
     let orientation =
         screen.orientation
         ? screen.orientation.type
         : "";
-
 
     // 只按主方向（portrait 竖屏 / landscape 横屏）归并，用 includes 同时匹配主/副方向（如 -primary、-secondary）。
     if(
@@ -550,14 +569,12 @@ function updateScreenInfo(){
 
     }
 
-
     document.getElementById(
         "orientation"
     ).textContent =
         orientation;
 
 }
-
 
 // ============================
 // 刷新率测试
@@ -566,7 +583,6 @@ function updateScreenInfo(){
 // 采样重入锁：requestAnimationFrame 循环要跑约 3 秒，期间再点 #refreshTest 或再次触发 startFPSTest 时必须直接忽略，
 // 否则会有多个循环同时写 #fpsBox / #fpsText，结果互相覆盖且帧数统计失真。false 表示当前允许启动新一轮。
 let fpsRunning = false;
-
 
 /*
  * startFPSTest —— 启动一轮约 3 秒的动画帧采样，估算当前浏览器实际交付的 FPS 并分档显示。
@@ -583,7 +599,6 @@ function startFPSTest(){
     // 先上锁再安排帧；后面所有退出路径只能经由 frame() 的结束分支复位，因此没有提前 return 的分支。
     fpsRunning = true;
 
-
     // 一次性取好两个元素，之后的每帧回调通过闭包复用，避免在循环里反复查 DOM。
     const fpsBox =
         document.getElementById(
@@ -595,13 +610,11 @@ function startFPSTest(){
             "fpsText"
         );
 
-
     fpsBox.textContent =
         "测试中…";
 
     fpsText.textContent =
         "正在采样 3 秒";
-
 
     // frames 记录本轮窗口内浏览器交付了多少帧；start 用 performance.now() 的毫秒时间戳作为窗口起点。
     // performance.now() 是单调递增的高精度时钟，不受用户改系统时间影响，适合测间隔。
@@ -609,7 +622,6 @@ function startFPSTest(){
 
     const start =
         performance.now();
-
 
     /*
      * frame —— requestAnimationFrame 的逐帧回调，每轮采样内部定义一个新闭包。
@@ -622,11 +634,9 @@ function startFPSTest(){
         // 每被调用一次说明浏览器交付了一帧（通常每次屏幕重绘一次，浏览器会按自身刷新节奏调度）。
         frames++;
 
-
         // 当前单调时间戳（毫秒），与 start 同一时钟来源，相减得到本轮已消耗时间。
         const now =
             performance.now();
-
 
         // 固定 3000 毫秒（3 秒）采样窗口：窗口够长可以平均掉偶发卡顿，又不会让访客等太久。
         // 若页面在采样期间被切到后台，浏览器会暂停或大幅节流 rAF，但 performance.now 仍走时，
@@ -647,18 +657,15 @@ function startFPSTest(){
             const seconds =
                 (now - start) / 1000;
 
-
             // FPS（Frames Per Second，每秒帧数）= 窗口内帧数 ÷ 实际秒数。
             // 注意 frames++ 发生在本次判断之前，结束这一帧也计入分子，结果会略微偏高一帧，本页沿用该口径。
             const fps =
                 frames / seconds;
 
-
             // toFixed(1) 保留 1 位小数，避免一串浮点尾数把大字撑破；结果形如 “60.1 FPS”。
             fpsBox.textContent =
                 fps.toFixed(1) +
                 " FPS";
-
 
             // 经验分档阈值（按常见屏幕刷新率档位 120 / 90 / 60 / 30Hz 取略低的下限，留出调度抖动余量）：
             //   fps >= 110 → 高刷新率（约 120Hz 及以上）；>= 75 → 流畅（约 90Hz）；>= 50 → 普通（约 60Hz）；
@@ -685,7 +692,6 @@ function startFPSTest(){
 
             }
 
-
             // 结果已经写完才释放重入锁，此时再点按钮才会开始新一轮。若 rAF 一直不被回调
             // （例如采样中途标签页长期在后台被挂起），锁会一直保持到回调恢复，这是现状。
             fpsRunning = false;
@@ -694,14 +700,12 @@ function startFPSTest(){
 
     }
 
-
     // 预约第一帧，启动整个采样循环；frame 内部会自我预约直到 3 秒窗口结束。
     requestAnimationFrame(
         frame
     );
 
 }
-
 
 // ============================
 // 全屏
@@ -712,7 +716,7 @@ let fullscreenBusy = false;  // 进入/退出全屏请求进行中，防止连�
 /*
  * enterFullscreen —— 请求把整个页面（document.documentElement，即 html 根元素）切入全屏。
  * @returns {Promise<void>} async 函数；成功时 resolve 为 undefined，失败被内部 catch 吞掉并提示，不会向外 reject。
- * 副作用：成功后浏览器进入全屏显示；失败时 alert("浏览器不允许进入全屏")。
+ * 副作用：成功后浏览器进入全屏显示；失败时把中文提示写进页内状态区 #fullscreenStatus（不再弹 alert）。
  * 权限/兼容：requestFullscreen 通常要求短时间内有用户手势（本页由全屏按钮的点击触发），也可能被 iframe 的
  *             allowfullscreen 策略、浏览器设置或权限策略拒绝；没有做旧版 Safari 的 webkitRequestFullscreen 回退。
  */
@@ -731,9 +735,13 @@ async function enterFullscreen(){
 
     }catch(error){
 
-        // 这里不区分具体失败原因（用户拒绝、策略禁止、前缀不兼容等），统一给一句可读提示；error 仅被忽略。
-        alert(
-            "浏览器不允许进入全屏"
+        // 这里不区分具体失败原因（用户拒绝、策略禁止、前缀不兼容等），统一给一句可读提示写进页内状态区；error 仅被忽略。
+        camSay(
+            document.getElementById(
+                "fullscreenStatus"
+            ),
+            "浏览器不允许进入全屏。请直接点页面按钮触发（需用户点击），或退出后再试一次。",
+            {isError: true}
         );
 
     }
@@ -745,7 +753,6 @@ async function enterFullscreen(){
     }
 
 }
-
 
 /*
  * exitFullscreen —— 主动退出当前全屏模式（请求的是 document.exitFullscreen）。
@@ -775,8 +782,12 @@ async function exitFullscreen(){
     }catch(error){
 
         // 退出请求也可能被浏览器策略拒绝；提示后吞掉异常，避免出现未处理的 Promise 拒绝。
-        alert(
-            "浏览器不允许退出全屏"
+        camSay(
+            document.getElementById(
+                "fullscreenStatus"
+            ),
+            "浏览器不允许退出全屏。请按 Esc 键或系统返回键退出全屏后再试。",
+            {isError: true}
         );
 
     }finally{
@@ -786,7 +797,6 @@ async function exitFullscreen(){
     }
 
 }
-
 
 /*
  * updateFullscreen —— 根据当前全屏状态刷新状态文案 #fullscreenStatus。
@@ -801,7 +811,6 @@ function updateFullscreen(){
         document.getElementById(
             "fullscreenStatus"
         );
-
 
     if(
         document.fullscreenElement
@@ -819,12 +828,10 @@ function updateFullscreen(){
 
 }
 
-
 document.addEventListener(
     "fullscreenchange",
     updateFullscreen
 );
-
 
 // ============================
 // 屏幕旋转 / 窗口变化
@@ -837,7 +844,6 @@ window.addEventListener(
     updateScreenInfo
 );
 
-
 // 方向变化有时不会伴随 resize（或时机更早），所以额外监听 Screen Orientation API 的 change 事件。
 // 先判断 screen.orientation 存在，旧浏览器没有这个对象时跳过，避免 TypeError；resize 监听仍然有效。
 if(screen.orientation){
@@ -848,7 +854,6 @@ if(screen.orientation){
     );
 
 }
-
 
 // ============================
 // 初始化
@@ -864,7 +869,11 @@ startFPSTest();
 </script>
 
 <!-- 区块：主站共享外壳（导航/页脚等，由 defer 延迟到 HTML 解析后执行）。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

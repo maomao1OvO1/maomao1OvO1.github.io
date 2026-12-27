@@ -6,22 +6,25 @@
      页面本身只公开浏览器本地合成能力：没有向页面下发站长账号令牌、管理凭据、服务账号或任何私钥，也不调用站长后台 API。
      样式沿用 games/tts.html（旧声库实验室，现已重定向到本页）的黑紫风格 + 深色适配；样式全部写在本页内联 <style>，没有独立 CSS 文件。
 【加载顺序（按文档出现顺序，改动时不能乱）】
-  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=4、site-system.css?v=26
+  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=4、site-system.css?v=27
      三份样式与 /site-icons.css?v=1、/site-icons.js?v=1（全站原创图标显示层：把图片/按钮等 emoji 容器换成软陶徽章，并补提示框样式；
      资源都在本站、无外链字体）；再是 canonical/og/twitter 分享 meta（分享卡 assets/share/og-tts.png?v=2）。
-  2. body：主题首帧同步脚本（data-mm-theme-sync）→ 返回主站链接与内联主题脚本 → <main> 主内容（顶部简要提示、文本框、
-     常用语速/音色、更多设置折叠区、进度/试听与底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=31 → /share-lazy.js?v=1。
+  2. body：主题首帧同步脚本（data-mm-theme-sync）→ 内联主题脚本 → 跳过正文链接 a.tts-skip-link → <main id="main" tabindex="-1"> 主内容
+     （header.tts-topbar 返回主站、h1、顶部简要提示、文本框 label+textarea、常用语速/音色、更多设置折叠区、进度/试听与底部说明）→
+     footer.tts-footer 轻量页脚、页内确认对话框 #clearDialog → 内联 Module 配置 → php2lex.js?v=22 → app.js?v=32 → /share-lazy.js?v=1。
+     2026-12-27 无障碍修复（P1-3/P1-16/P1-27/P2-9）：状态区 role=status、进度 aria-valuetext、滑块 aria-valuetext（app.js 写值同步）、
+     #text/#lexText 可见 label、skip link、页眉/页脚地标、清理改用 <dialog id="clearDialog"> 页内确认；版本号仍由 Lead 统一 bump。
      php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；app.js 加载后末尾直接 startWorker() 启动本地 Worker。
 【主要脚本关系】
-  - app.js?v=31：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度/取消/重试、模型缓存清理与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
+  - app.js?v=32：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度/取消/重试、模型缓存清理与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
     模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
   - tts-worker.js?v=24：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；发给页面的阶段/错误文案改成普通人话；
-  - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（VERSION 当前 tts-web-v39、模型缓存 tts-web-models-v7，都在 sw.js 里维护）；
+  - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（VERSION 当前 tts-web-v40、模型缓存 tts-web-models-v7，都在 sw.js 里维护）；
   - php2lex.js?v=22：原创拼音→lexicon 转换 + 第三方 opencpop-strict 词表（MIT）；
   - /share-lazy.js?v=1：点「分享本页」时才注入 /share.css 与 /share.js 的懒加载器，不参与 TTS 模型/合成/缓存逻辑。
 【修改注意点】
   - 保留 app.js 需要的 DOM id 与控件顺序（见下），不要重新引入登录/Firebase/站长判断。
-  - 改任意脚本内容后，同步递增这里引用它的 ?v= 与 tts-web/sw.js 的 VERSION（当前 tts-web-v39）；改本页本身同样要递增 VERSION。
+  - 改任意脚本内容后，同步递增这里引用它的 ?v= 与 tts-web/sw.js 的 VERSION（当前 tts-web-v40）；改本页本身同样要递增 VERSION。
     模型文件名/大小/默认音效值改动还要对齐 app.js 与 tts-worker.js；CORE 里 app.js 条目保持带 ?v=31，若新增独立文件记得加进 CORE。
   - 本页内联脚本的注释里不能出现 script 结束标签的字面量（浏览器会把它误当标签结束）；需要提及时写“script 结束标签”。
 -->
@@ -51,12 +54,15 @@ h1 { color:#7C5CBF; }
 button { padding:11px 16px; border:none; border-radius:10px; font-size:16px; margin:6px 4px; background:#7C5CBF; color:#FBF9FE; cursor:pointer; }
 button:hover { background:#6543a5; }
 button:disabled { background:#b9a7e0; cursor:wait; }
+/* 无障碍 P2-9：禁用按钮反差 —— 全站 .mm-btn:disabled 的 opacity:.72 会把文字底色一起压暗（亮色「合成并试听」只有 2.08:1）。
+   这里对 TTS 页面内的 .mm-btn 禁用态统一取消 opacity，改用不透明灰紫底 + 深灰字，亮/暗两套都 ≥4.5:1（实测见 reports/tts.md）。 */
+button.mm-btn:disabled { opacity:1; }
 /* 区块：通用状态文字 .msg —— #hint、#eta、#status、#lexMsg、#progTxt 共用基础样式；
    app.js 的 setStatus 与读音纠正提示会在 .msg 上追加 .ok（成功绿）或 .err（失败红）；
    #hint 的淡紫提示底来自本页样式表后文的 .tts-info 类（不是元素行内 style）；新增同类提示可直接复用 .tts-info 与 .tts-hint。 */
 .msg { color:#666; margin:6px 0; font-size:14px; }
-.msg.ok { color:#2e8b57; }
-.msg.err { color:#c94f4f; }
+.msg.ok { color:#1f7a48; }
+.msg.err { color:#b93d3d; }
 /* 区块：输入框与参数行 —— #text 与 #lexText 共用 textarea 外观（宽度含内边距、可纵向拉伸）；
    .ctl 行由左侧 label、可拉伸的 range 滑块、右侧加粗的数值显示（b）组成，对应 app.js 的六个滑块与显示值，窄屏时允许换行（flex-wrap）。 */
 textarea { width:100%; box-sizing:border-box; min-height:110px; font-size:16px; border:1px solid #d9d0ee; border-radius:10px; padding:10px; background:#faf8ff; color:#333; resize:vertical; }
@@ -68,7 +74,8 @@ textarea { width:100%; box-sizing:border-box; min-height:110px; font-size:16px; 
    .back-home 是早期返回链接样式，现在页面 body 里用的是全站的 .mm-back-home（样式在 /site-system.css 与 /responsive.css），
    本页已没有元素使用这条 .back-home 规则，保留不动；.note 是灰色小字（滑块说明与底部版权/缓存提示）。 */
 audio { width:100%; margin-top:8px; }
-.fileinfo { font-size:13px; color:#777; word-break:break-all; }
+/* 无障碍 P2-9：亮色 #777 在卡片底 #f9f7fb 上只有 4.2:1（axe color-contrast），改用 #5E576D（6.45:1）。 */
+.fileinfo { font-size:13px; color:#5E576D; word-break:break-all; }
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
 .note { font-size:12px; color:#5E576D; margin-top:6px; }
 /* 区块：深色模式覆盖 —— body 开头两段主题脚本按“只要没有明确保存 light 就加 dark-mode”（默认深色）给 body 加 dark-mode 类，
@@ -94,10 +101,10 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
    深紫 #4e2f8e / 浅紫 #e4d8ff。宽度过渡只负责视觉顺滑（真实百分比由 app.js 按字节单调写入，不会回退）；
    系统开启「减少动态效果」时取消过渡。下载失败的说明文字用 .msg.err（红色），重试按钮沿用全站 .mm-btn 样式，至少 44px 高。 */
 .tts-prog-row { display:flex; align-items:center; gap:10px; }
-.tts-prog-track { flex:1 1 auto; min-width:0; height:22px; border-radius:999px; overflow:hidden; background:#e6dcf7; border:1px solid #cdbde9; box-shadow:inset 0 1px 2px rgba(46,27,84,.12); }
+.tts-prog-track { flex:1 1 auto; min-width:0; height:22px; border-radius:999px; overflow:hidden; background:#e6dcf7; border:1px solid #7a5cbf; box-shadow:inset 0 1px 2px rgba(46,27,84,.12); }
 .tts-prog-bar { height:100%; width:0%; background:linear-gradient(90deg, var(--mm-brand-strong, #6446aa) 0%, var(--mm-brand, #7c5cbf) 45%, #b79cf2 100%); transition:width var(--mm-t-slow, 300ms) var(--mm-t-ease-out, ease-out); }
 .tts-prog-pct { flex:0 0 auto; min-width:3.4em; text-align:right; font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; color:#4e2f8e; }
-body.dark-mode .tts-prog-track, html[data-theme="dark"] .tts-prog-track { background:#2a2340; border-color:#4a3f66; box-shadow:inset 0 1px 3px rgba(0,0,0,.45); }
+body.dark-mode .tts-prog-track, html[data-theme="dark"] .tts-prog-track { background:#2a2340; border-color:#7d70a6; box-shadow:inset 0 1px 3px rgba(0,0,0,.45); }
 body.dark-mode .tts-prog-bar, html[data-theme="dark"] .tts-prog-bar { background:linear-gradient(90deg, #7f5fd0 0%, #a98cf0 55%, #d7c4ff 100%); }
 body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d8ff; }
 .tts-prog-actions { margin-top:8px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
@@ -107,18 +114,57 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
    两个按钮允许换行，320px 窄屏也不会撑破卡片；高度至少 44px 方便触屏。 */
 #cancelBtn { background:transparent; color:#6543a5; border:1px solid #b9a7e0; padding:11px 16px; font-size:14px; }
 #cancelBtn:hover:not(:disabled) { background:#ede7fb; }
-#cancelBtn:disabled { background:transparent; color:#8f84a3; border-color:#ddd4ea; cursor:not-allowed; opacity:.82; }
+#cancelBtn:disabled { background:#f1eef6; color:#5f5a70; border-color:#cfc6e0; cursor:not-allowed; opacity:1; }
 .dark-mode #cancelBtn { background:transparent; color:#d4c6ff; border-color:#66568f; }
 .dark-mode #cancelBtn:hover:not(:disabled) { background:rgba(124,92,191,.22); }
 .dark-mode #cancelBtn:disabled { color:#8f86a3; border-color:#40394f; }
 .tts-cache-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
 .tts-cache-row button { min-height:44px; margin:0; padding:11px 16px; font-size:14px; background:transparent; color:#6543a5; border:1px solid #b9a7e0; }
 .tts-cache-row button:hover:not(:disabled) { background:#ede7fb; }
-.tts-cache-row button:disabled { background:transparent; color:#8f84a3; border-color:#ddd4ea; cursor:not-allowed; opacity:.82; }
+.tts-cache-row button:disabled { background:#f1eef6; color:#5f5a70; border-color:#cfc6e0; cursor:not-allowed; opacity:1; }
 .dark-mode .tts-cache-row button { background:transparent; color:#d4c6ff; border-color:#66568f; }
 .dark-mode .tts-cache-row button:hover:not(:disabled) { background:rgba(124,92,191,.22); }
 .dark-mode .tts-cache-row button:disabled { color:#8f86a3; border-color:#40394f; }
 @media (prefers-reduced-motion: reduce) { .tts-prog-bar { transition:none; } }
+
+/* ===== 无障碍补充样式（2026-12-27 a11y 修复；改前请先看注释里的对比度实测） ===== */
+/* 1) 跳到正文：本页没有 site-shell，不会自动注入 .mm-skip-link，这里自带同样式的入口；
+   平时用 translateY(-160%) 移出视口，键盘 Tab 聚焦时滑入左上角；亮色 #F4F1F9 on #7C5CBF = 4.54，暗色 #1E1929 on #C2B2F0 = 8.91。 */
+.tts-skip-link { position:fixed; left:12px; top:12px; z-index:3000; transform:translateY(-160%); padding:10px 16px; border-radius:10px; background:#7C5CBF; color:#F4F1F9; font-weight:700; text-decoration:none; }
+.tts-skip-link:focus { transform:translateY(0); outline:2px solid #1E1929; outline-offset:2px; }
+.dark-mode .tts-skip-link { background:#C2B2F0; color:#1E1929; }
+.dark-mode .tts-skip-link:focus { outline-color:#FBF9FE; }
+/* 2) 状态行里的视觉隐藏进度播报区（#srProg）：只放节流后的「已下载 42%」这类阶段文案，不参与布局。 */
+.tts-sr-only { position:absolute !important; width:1px; height:1px; margin:-1px; padding:0; border:0; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
+/* 3) 页脚/页眉地标（轻量，只补 landmark，不改版面）：返回入口与页脚链接用链接色，对比度亮 6.42 / 暗 9.74。 */
+.tts-topbar { max-width:700px; margin:6px auto 0; text-align:left; }
+.tts-topbar .mm-back-home { position:static; display:inline-flex; }
+.tts-footer { max-width:700px; margin:14px auto 6px; text-align:center; font-size:13px; color:#5E576D; }
+.tts-footer a { color:#6446aa; text-decoration:underline; }
+.tts-footer a:hover { color:#4E2F8E; }
+.dark-mode .tts-footer { color:#C9C2D8; }
+.dark-mode .tts-footer a { color:#C2B2F0; }
+.dark-mode .tts-footer a:hover { color:#e4d8ff; }
+/* 4) 表单 label（可见）：主输入框与读音纠正框各有一行小标签，说明用途；颜色亮 7.02 / 暗 8.94。 */
+.tts-label { display:block; margin:10px 0 4px; font-size:14px; font-weight:650; color:#555; text-align:left; }
+.dark-mode .tts-label { color:#bbb; }
+.tts-label .tts-label-hint { font-weight:400; font-size:12px; color:#6A637B; margin-left:6px; }
+.dark-mode .tts-label .tts-label-hint { color:#bfb4d8; }
+/* 5) 试听区说明（#playerWrap 显示时）：给播放器一个可见的标题行。 */
+.tts-player-title { margin:10px 0 2px; font-size:14px; font-weight:650; color:#4E2F8E; text-align:left; }
+.dark-mode .tts-player-title { color:#d4c6ff; }
+/* 6) 清理确认对话框（#clearDialog，原生 <dialog>）：position:fixed + margin:auto 居中；亮色白底，暗色深底；
+      标题/正文颜色沿用页面 .msg 的亮暗（正文 #333 on #faf8ff = 11.99；暗色 #eee on #2a2a2a = 12.37）。 */
+.tts-dialog { border:1px solid #d9d0ee; border-radius:14px; padding:18px 20px; max-width:min(92vw, 420px); background:#faf8ff; color:#333; box-shadow:0 12px 40px rgba(30,25,41,.25); text-align:left; }
+.tts-dialog::backdrop { background:rgba(18,13,34,.55); }
+.dark-mode .tts-dialog { background:#2a2a2a; color:#eee; border-color:#4a405d; }
+.tts-dialog h2 { margin:0 0 8px; font-size:18px; color:#4E2F8E; }
+.dark-mode .tts-dialog h2 { color:#d4c6ff; }
+.tts-dialog p { margin:0 0 14px; font-size:14px; line-height:1.6; }
+.tts-dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
+/* 7) 状态/错误文字暗色更亮一点：.msg.ok 亮色 #1f7a48（6.44 亮底）；暗色 .msg.ok 用 #7fd6a6（对 #1b1b23 约 10.6）。 */
+.dark-mode .msg.ok { color:#7fd6a6; }
+.dark-mode .msg.err { color:#ff9b9b; }
 
 /* ===== 首屏更像给普通访客用的「把文字念出来」，不是工程师调音台 ===== */
 /* 提示与底部说明：去掉原来分散在标签里的行内样式，统一成可随主题切换的 .tts-info；
@@ -142,13 +188,18 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 .tts-actions button { margin:0; min-height:46px; }
 #go { min-height:50px; padding:12px 28px; border:1px solid transparent; background:#7C5CBF; color:#FBF9FE; font-size:17px; font-weight:700; box-shadow:0 8px 20px rgba(124,92,191,.28); }
 #go:hover:not(:disabled) { background:#6543a5; }
-#go:disabled { background:#b9a7e0; color:#FBF9FE; border-color:transparent; box-shadow:none; cursor:wait; }
+/* #go:disabled：亮色用 #e6e1ee 底 + #5b5670 字（5.44:1）；暗色由后面的 .dark-mode 规则改成 #2c2638 底 + #c7bfd8 字（8.24:1）。 */
+#go:disabled { background:#e6e1ee; color:#5b5670; border-color:#cfc6e0; box-shadow:none; cursor:wait; }
 #dl { background:transparent; color:#6543a5; border:1px solid #b9a7e0; padding:11px 16px; }
 #dl:hover:not(:disabled) { background:#ede7fb; }
-#dl:disabled { background:transparent; color:#8f84a3; border-color:#ddd4ea; cursor:not-allowed; opacity:.82; }
+#dl:disabled { background:#f1eef6; color:#5f5a70; border-color:#cfc6e0; cursor:not-allowed; opacity:1; }
 .dark-mode #dl { background:transparent; color:#d4c6ff; border-color:#66568f; }
 .dark-mode #dl:hover:not(:disabled) { background:rgba(124,92,191,.22); }
-.dark-mode #dl:disabled { color:#8f86a3; border-color:#40394f; }
+.dark-mode #dl:disabled { background:#262131; color:#bdb4cf; border-color:#4a405d; }
+.dark-mode #go:disabled { background:#2c2638; color:#c7bfd8; border-color:#4a405d; }
+/* 其余 TTS 禁用按钮（取消下载、清理模型缓存、重新下载模型）亮/暗两套也按 ≥4.5:1 处理。 */
+#cancelBtn:disabled, .tts-cache-row button:disabled { opacity:1; }
+.dark-mode #cancelBtn:disabled, .dark-mode .tts-cache-row button:disabled { background:#262131; color:#bdb4cf; border-color:#4a405d; }
 .box #eta { margin:8px 0 0; font-size:13px; }
 /* 可展开的「更多设置」：默认收起，只暴露一行说明；体积、情绪、韵律、停顿、读音纠正都在里面。
    使用原生 details/summary，键盘/触屏/读屏都能开关；summary 至少 46px 高，窄屏标题文字过长时说明可省略但不挤出箭头。 */
@@ -159,7 +210,8 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 .tts-more[open] > summary::after { transform:rotate(180deg); }
 .tts-more > summary:hover, .tts-more[open] > summary { background:rgba(124,92,191,.08); }
 .tts-more > summary:focus-visible { outline:2px solid #7C5CBF; outline-offset:-2px; }
-.tts-more-note { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#6f6482; font-size:12px; font-weight:400; }
+/* 无障碍 P2-9：亮色 #6f6482 在 #eae4f4 上 4.42:1（展开时 axe 命中），改用 #5f5673（5.51:1）。 */
+.tts-more-note { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#5f5673; font-size:12px; font-weight:400; }
 .tts-more-body { display:grid; gap:2px; padding:8px 14px 14px; border-top:1px solid #e4dcf3; }
 .tts-more-body #lexBox { margin-top:8px; padding-top:10px; border-top:1px dashed #d9d0ee; }
 .tts-more-body #lexSave { min-height:44px; }
@@ -180,7 +232,7 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 </style>
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <!-- 全站系统样式：提供亮/暗主题变量、.mm-back-home 返回按钮外观、过渡助手 window.MMTransition，以及名为 mm-dur-1 的 CSS 动画时长自定义属性（本页 .tts-more 的箭头过渡在用），所以要在本页样式之后加载。 -->
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -206,8 +258,9 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的 data-theme 属性给旧页面样式加上 body.dark-mode；只有明确是 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：返回主站链接 —— 全站统一的 .mm-back-home（样式在 /site-system.css 与 /responsive.css），默认显示长文案“← 返回主站”，窄屏切到短文案；不是脚本绑定元素。 -->
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<!-- 无障碍 P1-27 / P2-9：跳到正文 —— 本页没有 site-shell，不会自动注入 .mm-skip-link，这里自带同样的入口（样式见上方 .tts-skip-link）；
+     Tab 第一站就是它，Enter 后跳到 <main id="main">；平时移出视口，不占版面。 -->
+<a class="tts-skip-link" href="#main">跳到正文</a>
 
 <script>
 /* 内联脚本：尽早恢复上次选择的主题（localStorage 是本站的本机键值存储，键 "theme"）：只要没有明确保存 "light" 就给 body 加 dark-mode 类
@@ -217,14 +270,19 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 if (localStorage.getItem("theme") !== "light") { document.body.classList.add("dark-mode"); }
 </script>
 
-<!-- 无障碍：主内容包进 <main> 地标（landmark）；样式与 JS 都按类与 id 选择，不依赖 body 直接子元素，所以加这层包装不影响布局与脚本。 -->
-<main>
+<!-- 无障碍：主内容包进 <main id="main"> 地标（landmark），skip-link 指向它；样式与 JS 都按类与 id 选择，不依赖 body 直接子元素，所以加这层包装不影响布局与脚本。 -->
+<main id="main" tabindex="-1">
+<!-- 区块：页眉地标（轻量）—— 本页原本只有 main，没有 header/footer；P1-27 要求补地标。这里只放「返回主站」链接（沿用全站 .mm-back-home，样式在 /site-system.css 与 /responsive.css），
+     默认显示长文案“← 返回主站”，窄屏切到短文案；不是脚本绑定元素，不放导航菜单，版面基本不变。 -->
+<header class="tts-topbar">
+  <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+</header>
 <h1>把文字念出来</h1>
 <!-- 区块：分享本页入口 —— 本页没有 site-shell，用 /share-lazy.js 懒加载分享面板：
      不点不加载 share.js/css；按钮沿用全站 .mm-btn 外观（亮暗主题自动跟随）。 -->
 <p style="margin:8px 0 14px;text-align:center"><button type="button" class="mm-btn mm-btn--soft mm-btn--sm mm-share-trigger" data-mm-share>分享本页</button></p>
 
-<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=31 操作；页面带 id 的元素在 app.js 开头被缓存
+<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=32 操作；页面带 id 的元素在 app.js 开头被缓存
      （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、
      progTrack、retryBtn、cancelBtn、clearCacheBtn、reloadModelsBtn、status、playerWrap/player/fileinfo）。
      progTrack 与 retryBtn 用于无障碍进度值与下载失败后的重试；cancelBtn 仅在下载中显示（取消下载），
@@ -234,24 +292,27 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
      数据来源：模型下载/合成结果都来自本机 Worker，不来自远端接口。 -->
 <div class="box">
     <!-- 区块：顶部说明 #hint —— 只讲人话：能做什么、文字不会外传、首次约 170MB。模型就绪后由 app.js 换成已准备好/可离线提示。 -->
-    <div class="msg tts-info tts-hint" id="hint">
+    <!-- 无障碍 P1-16：顶部说明也会被 app.js 在模型就绪/清理后改写，补 role=status aria-live=polite（低频，不会刷屏）。 -->
+    <div class="msg tts-info tts-hint" id="hint" role="status" aria-live="polite" aria-atomic="true">
         把文字念成语音，不用装软件，文字也不会传出去。第一次打开要下载约 170MB 的模型，之后会缓存在这台设备上。
     </div>
 
-    <!-- 区块：合成文本输入 #text —— app.js 监听 input 重算预计时间；点「合成并试听」时读取去空白后的文字，只经 postMessage 交给同源 Worker。 -->
-    <textarea id="text" placeholder="例如：欢迎来到毛毛的网站，今天想听点什么？"></textarea>
+    <!-- 区块：合成文本输入 #text —— app.js 监听 input 重算预计时间；点「合成并试听」时读取去空白后的文字，只经 postMessage 交给同源 Worker。
+         无障碍 P1-3：补可见 <label for="text">（原来只有 placeholder，读屏不知道输入什么）；aria-describedby 关联顶部 #hint（文字不外传/首次约 170MB 说明）。 -->
+    <label class="tts-label" for="text">要念的文字<span class="tts-label-hint">输入或粘贴一段文字，再点「合成并试听」</span></label>
+    <textarea id="text" placeholder="例如：欢迎来到毛毛的网站，今天想听点什么？" aria-describedby="hint"></textarea>
 
     <!-- 区块：常用控制（默认可见）—— ① 语速 #speed → #speedV；② 音色 #pitch → #pitchV，以及三个快捷音色按钮。
          按钮不加行内小样式，改由 .tts-presets 统一保证 44px 触控高度与亮暗配色。 -->
     <div class="tts-basic">
         <div class="ctl">
             <label for="speed">语速</label>
-            <input type="range" id="speed" min="0.6" max="1.6" step="0.05" value="1.0">
+            <input type="range" id="speed" min="0.6" max="1.6" step="0.05" value="1.0" aria-valuetext="语速 1 倍">
             <b id="speedV">1.00×</b>
         </div>
         <div class="ctl tts-pitch">
             <label for="pitch">音色</label>
-            <input type="range" id="pitch" min="0.75" max="1.35" step="0.05" value="1.0">
+            <input type="range" id="pitch" min="0.75" max="1.35" step="0.05" value="1.0" aria-valuetext="音色 原声">
             <b id="pitchV">原声</b>
             <div class="tts-presets" role="group" aria-label="音色快捷选项">
                 <button id="pLow" class="mm-btn" type="button">低沉</button>
@@ -274,43 +335,46 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
     <!-- 区块：更多设置（默认折叠）—— 把原来平铺在首屏的音量、情绪、韵律、句间停顿、读音纠正收进来。
          原生 details 不需新脚本；内部各控件 id 与事件绑定全部不变，收起时键盘 Tab 也不会跳过页面主要按钮直达次要滑块。 -->
     <details id="moreSettings" class="tts-more">
-        <summary>更多设置<span class="tts-more-note">音量、情绪、韵律、停顿、读音纠正</span></summary>
+        <summary aria-describedby="moreNote">更多设置<span class="tts-more-note" id="moreNote">音量、情绪、韵律、停顿、读音纠正</span></summary>
         <div class="tts-more-body">
             <!-- 音量 #volume（1~8）→ #volumeV；合成成功后 app.js 的 applyVolume 才按它调增益。 -->
             <div class="ctl">
                 <label for="volume">音量</label>
-                <input type="range" id="volume" min="1" max="8" step="0.5" value="4">
+                <input type="range" id="volume" min="1" max="8" step="0.5" value="4" aria-valuetext="音量 4 倍">
                 <b id="volumeV">4.0×</b>
             </div>
             <!-- 情绪 #noise（0.4~1.1）→ #noiseV；对应 Worker 的 noiseScale，属于构建引擎参数，下次合成生效。 -->
             <div class="ctl">
                 <label for="noise">情绪</label>
-                <input type="range" id="noise" min="0.4" max="1.1" step="0.05" value="0.8">
+                <input type="range" id="noise" min="0.4" max="1.1" step="0.05" value="0.8" aria-valuetext="情绪 80">
                 <b id="noiseV">80</b>
                 <span class="note" style="margin:0;">低一点听起来更稳，高一点情绪更外放；下次合成时生效。</span>
             </div>
             <!-- 韵律 #noiseW（0.4~1.2）→ #noiseWV；对应 Worker 的 noiseScaleW，同样下次合成时按需重建。 -->
             <div class="ctl">
                 <label for="noiseW">韵律</label>
-                <input type="range" id="noiseW" min="0.4" max="1.2" step="0.05" value="0.95">
+                <input type="range" id="noiseW" min="0.4" max="1.2" step="0.05" value="0.95" aria-valuetext="韵律 95">
                 <b id="noiseWV">95</b>
                 <span class="note" style="margin:0;">低一点更平，高一点起伏更明显。</span>
             </div>
             <!-- 句间停顿 #silence（0.08~0.6）→ #silenceV；对应 Worker 的 silenceScale，句号后的停顿缩放。 -->
             <div class="ctl">
                 <label for="silence">句间停顿</label>
-                <input type="range" id="silence" min="0.08" max="0.6" step="0.02" value="0.2">
+                <input type="range" id="silence" min="0.08" max="0.6" step="0.02" value="0.2" aria-valuetext="句间停顿 20">
                 <b id="silenceV">20</b>
                 <span class="note" style="margin:0;">句号后面停多久。</span>
             </div>
             <!-- 读音纠正 #lexBox —— 文本和按钮功能不变；只在展开「更多设置」后出现。 -->
             <div id="lexBox">
-                <div class="msg tts-info">
+                <div class="msg tts-info" id="lexHelp">
                     读音纠正（多音字）：每行一条 <b>词=带调拼音</b>，比如 <b>还书=huan2 shu1</b>、<b>重庆=chong2 qing4</b>，轻声写 0 或 5。保存后要重新载入模型，大约等 10~15 秒，之后的合成就按新读音来。
                 </div>
-                <textarea id="lexText" style="width:100%;box-sizing:border-box;min-height:90px;" placeholder="还书=huan2 shu1&#10;觉得=jue2 de0&#10;重庆=chong2 qing4"></textarea>
+                <!-- 无障碍 P1-3：<label for="lexText"> 可见标签；aria-describedby 关联上面的规则说明 #lexHelp，读屏聚焦输入框时会读出规则。 -->
+                <label class="tts-label" for="lexText">读音纠正规则<span class="tts-label-hint">每行一条，词=带调拼音</span></label>
+                <textarea id="lexText" style="width:100%;box-sizing:border-box;min-height:90px;" placeholder="还书=huan2 shu1&#10;觉得=jue2 de0&#10;重庆=chong2 qing4" aria-describedby="lexHelp"></textarea>
                 <button id="lexSave" class="mm-btn" type="button">保存读音纠正</button>
-                <span class="msg" id="lexMsg"></span>
+                <!-- #lexMsg：保存/失败提示，role=status 让结果能被读屏听到（原来无 live）。 -->
+                <span class="msg" id="lexMsg" role="status" aria-live="polite" aria-atomic="true"></span>
             </div>
         </div>
     </details>
@@ -321,11 +385,13 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
          点击后由 app.js 从失败的那一卷接着下，百分比不回到 0。 -->
     <div id="progWrap" style="display:none;margin-top:8px;">
         <div class="tts-prog-row">
-            <div id="progTrack" class="tts-prog-track" role="progressbar" aria-label="模型下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <!-- 无障碍 P1-16：进度条补 aria-valuetext（如「已下载 42%」），由 app.js 的 setProgW 随 aria-valuenow 同步；#progPct 只是视觉数字，aria-hidden 避免与进度条重复朗读。 -->
+            <div id="progTrack" class="tts-prog-track" role="progressbar" aria-label="模型下载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="已下载 0%">
                 <div id="progBar" class="tts-prog-bar"></div>
             </div>
-            <div id="progPct" class="tts-prog-pct">0%</div>
+            <div id="progPct" class="tts-prog-pct" aria-hidden="true">0%</div>
         </div>
+        <!-- #progTxt 是下载文案（每 400ms 节流更新），故意不做 live，避免高频刷屏；阶段变化由下方 #srProg 节流播报。 -->
         <div class="msg" id="progTxt"></div>
         <!-- 取消与重试：cancelBtn 只在下载中显示（app.js 在下载开始/结束/失败/取消时切换 hidden 与 disabled）；
              retryBtn 在失败时显示「重试下载」、用户取消后显示「继续下载」，两者共用从当前分卷继续的路径。 -->
@@ -334,8 +400,12 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
             <button id="retryBtn" class="mm-btn" type="button" hidden>重试下载</button>
         </div>
     </div>
-    <!-- 区块：状态栏 #status —— app.js 的 setStatus(txt, cls) 写文字并切换 'msg' / 'msg ok' / 'msg err' 类；新文案不含内部技术词。 -->
-    <div class="msg" id="status"></div>
+    <!-- 区块：状态栏 #status —— app.js 的 setStatus(txt, cls) 写文字并切换 'msg' / 'msg ok' / 'msg err' 类；新文案不含内部技术词。
+         无障碍 P1-16：role=status + aria-live=polite + aria-atomic，让失败/取消/合成完成/清理结果/拦截提示都能被读屏听到；
+         只有状态句写进来（不含高频百分比）。 -->
+    <div class="msg" id="status" role="status" aria-live="polite" aria-atomic="true"></div>
+    <!-- 视觉隐藏的阶段播报区：由 app.js 的 announceProgress() 节流写入（阶段开始/进度每 10% 或 5 秒一次/完成），不重复高频百分比。 -->
+    <div id="srProg" class="tts-sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
     <!-- 区块：模型缓存管理 —— #clearCacheBtn「清理模型缓存」经原生 confirm 确认后只清 TTS 模型缓存
          （Cache Storage 的 tts-web-models-*），不碰页面静态缓存与主站缓存；清理成功会终止 Worker、重置模型状态，
@@ -345,10 +415,12 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
         <button id="reloadModelsBtn" class="mm-btn" type="button" hidden>重新下载模型</button>
     </div>
 
-    <!-- 区块：试听区 #playerWrap —— 合成成功才显示，含 #player 与 #fileinfo；每次换新音频都会释放旧 blob URL。 -->
-    <div id="playerWrap" style="display:none;">
-        <audio id="player" controls></audio>
-        <div class="fileinfo" id="fileinfo"></div>
+    <!-- 区块：试听区 #playerWrap —— 合成成功才显示，含 #player 与 #fileinfo；每次换新音频都会释放旧 blob URL。
+         无障碍 P2-9：<audio> 补 aria-label；#fileinfo 加 role=status（合成完成/新结果文字更新能被听到）。 -->
+    <div id="playerWrap" style="display:none;" role="region" aria-labelledby="playerTitle">
+        <p class="tts-player-title" id="playerTitle">试听合成结果</p>
+        <audio id="player" controls aria-label="合成结果试听音频"></audio>
+        <div class="fileinfo" id="fileinfo" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>
 
     <!-- 区块：底部说明 .note —— 只保留游客需要知道的事实：本机合成、170MB、缓存、约略耗时、引擎与 MIT 许可。 -->
@@ -356,6 +428,23 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 </div>
 
 </main>
+
+<!-- 无障碍 P2-9：清理模型缓存改用页内确认对话框（替代原生 window.confirm；原生对话框按钮由系统绘制，页面不能命名）。
+     原生 <dialog> + showModal() 自带焦点陷阱与 Esc 取消；#clearDialogMsg 是确认说明，取消后焦点回到 #clearCacheBtn，确认后焦点回到 #clearCacheBtn 并等清理完成。
+     样式最简，只保证亮/暗对比度；关闭/清理的语义仍由 app.js 处理（只有点「确定清理」才调用原来 clearModelCache()）。 -->
+<dialog id="clearDialog" class="tts-dialog" aria-labelledby="clearDialogTitle" aria-describedby="clearDialogMsg">
+    <h2 id="clearDialogTitle">清理模型缓存</h2>
+    <p id="clearDialogMsg">确定清理模型缓存吗？清理后下次使用需要重新下载约 170MB 的模型。</p>
+    <form method="dialog" class="tts-dialog-actions">
+        <button id="clearCancelBtn" class="mm-btn mm-btn--ghost" type="submit" value="cancel">取消</button>
+        <button id="clearOkBtn" class="mm-btn" type="submit" value="ok">确定清理</button>
+    </form>
+</dialog>
+
+<!-- 区块：页脚地标（轻量，P1-27）—— 页面末尾给键盘用户一个合理的结尾/返回入口，不放导航菜单；链接颜色亮 6.42 / 暗 9.74。 -->
+<footer class="tts-footer">
+    <p>文字在本机合成，不会上传。<a href="/">返回毛毛的网站首页</a></p>
+</footer>
 
 <!-- 区块：Emscripten wasm 的主线程配置 —— 下面内联脚本定义全局 Module 供 Emscripten（把 C/C++ 编译成 wasm 的工具链）胶水读取：
      print/printErr 把引擎日志转到控制台，locateFile 把引擎请求的文件名映射到当前部署目录（页面同源的 ./tts-web/）。当前实际合成在 tts-worker.js 这个 Worker 里，
@@ -373,10 +462,10 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
   };
 </script>
 <!-- 区块：脚本加载顺序（不可调换）—— php2lex.js?v=22 先（暴露 PY_MAP 与 pyToLexiconLine，供 app.js 在保存读音纠正时调用），
-     app.js?v=31 后（主线程 UI，包在 IIFE 里，加载完直接 startWorker() 启动本地 Worker）。两者都是普通同步脚本；
+     app.js?v=32 后（主线程 UI，包在 IIFE 里，加载完直接 startWorker() 启动本地 Worker）。两者都是普通同步脚本；
      改文件内容要同步递增这里的 ?v= 与 sw.js 的 VERSION。 -->
 <script src="php2lex.js?v=22"></script>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 <!-- 分享入口懒加载器：只在点击「分享本页」时注入 /share.css 与 /share.js；不参与 TTS 模型/合成/缓存逻辑。 -->
 <script defer src="/share-lazy.js?v=1"></script>
 

@@ -390,7 +390,7 @@ body.mm-page #status {
 .mm-home .nickname-box h3 { margin: 0 0 2px; font-size: 14px; }
 .mm-home .nickname-box p { margin: 0; }
 .mm-nickname-form { display: flex; gap: 8px; }
-.mm-nickname-form .mm-input { width: 180px; min-height: 40px; padding: 8px 12px; font-size: 16px; }
+.mm-nickname-form .mm-input { width: 180px; min-height: 44px; padding: 8px 12px; font-size: 16px; } /* P2-1：触控高 40→44 */
 .mm-home #nicknameShow { grid-column: 1 / -1; min-height: 0; }
 .mm-home #nicknameShow:empty { display: none; }
 body.mm-page #nickname {
@@ -1426,3 +1426,84 @@ body.mm-rank-page .mm-section { padding-top: clamp(16px, 2vw, 22px); padding-bot
 @media (max-width: 700px) {
   .rank-overview-grid { grid-template-columns: 1fr; }
 }
+
+/* ============================================================================
+   无障碍修复补充（2026-12-27，SHARED 组；只针对首页登录弹窗/工具区/账号菜单）
+   - P1-4：登录弹窗亮/暗文字与输入框焦点环对比度；输入框边框 ≥3:1（P2-24）
+   - P1-5：公告条详情按钮颜色（写到 site-system.css，此处不再重复）
+   - P2-1：首页工具区按钮/输入 44px 触控目标（原来 38/40px）
+   - 新：登录弹窗可见错误提示 .lg-error（role=status，脚本写文本）
+   ========================================================================== */
+
+/* ---- P1-4：登录弹窗「或」分隔、提示文字、输入框 ---- */
+/* 亮色卡片底 = --mm-surface-solid #FBF9FE：旧 #aaa 分隔字 2.2:1、旧 .lg-pass-hint #999 2.7:1；改 --mm-muted #6A637B = 5.45:1 */
+#loginGate .lg-divider { color: var(--mm-muted) !important; font-size: 13px; }
+#loginGate .lg-divider::before, #loginGate .lg-divider::after { background: var(--mm-control-line) !important; }
+#loginGate .lg-pass-hint { color: var(--mm-muted) !important; font-size: 12.5px; line-height: 1.55; }
+#loginGate .gate-note, #loginGate .gate-card p { color: var(--mm-muted) !important; }
+#loginGate .lg-input {
+  border: 1px solid var(--mm-control-line) !important;
+  background: var(--mm-surface-solid) !important;
+  color: var(--mm-ink) !important;
+}
+#loginGate .lg-input::placeholder { color: var(--mm-muted); opacity: 1; }
+/* 焦点：3px 实色高对比环 + 边框换 --mm-focus（亮 #1f5fd6 / 暗 #8ab4ff），不再只是 0.133 透明度的 box-shadow。
+   input 用 :focus-visible 也行，但登录弹窗里键盘/鼠标聚焦输入都希望看到环：按要求用的是 :focus 显示实环。 */
+#loginGate .lg-input:focus {
+  border-color: var(--mm-focus) !important;
+  outline: 3px solid var(--mm-focus) !important;
+  outline-offset: 1px;
+  box-shadow: none !important;
+}
+/* 「或」分隔线与输入框之间留一点呼吸；登录按钮与其他控件间距沿用原布局 */
+#loginGate .lg-link { color: var(--mm-link) !important; }
+
+/* ---- 新：登录弹窗可见错误提示（login.js 写入；无错误时 hidden） ---- */
+.lg-error {
+  display: block;
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--mm-danger);
+  border-left: 4px solid var(--mm-danger);
+  border-radius: var(--mm-radius-sm);
+  background: var(--mm-danger-soft, rgba(210, 76, 98, .12));
+  color: var(--mm-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.lg-error[hidden] { display: none !important; }
+/* 暗色警示文字用 --mm-danger #ff8a9c 于 #1D1927 ≈ 6.6:1；亮色 #d24c62 于 #fdeaee ≈ 3.9 —— 正文 12px 需 4.5，
+   所以亮色正文用 --mm-ink（#1E1929），左边框/图标保留红色做识别。不靠颜色单独传达（有文字）。 */
+body.dark-mode .lg-error {
+  color: var(--mm-ink);
+  background: rgba(210, 76, 98, .16);
+}
+
+/* ---- P2-1 / P2-24：首页工具区（天气/余额卡片）触控目标与边框 ---- */
+body.mm-page #weather-box .mm-btn,
+body.mm-page #tokens-box .mm-btn,
+body.mm-page #change-city,
+body.mm-page #use-ip-weather,
+body.mm-page #tokens-box #tokens-refresh,
+body.mm-page #tokens-box #tokens-clear,
+body.mm-page #tokens-box #tokens-check { min-height: 44px !important; }
+body.mm-page #weather-box .mm-input,
+body.mm-page #weather-box .mm-select,
+body.mm-page #tokens-box .mm-input,
+body.mm-page #tokens-box .mm-select,
+body.mm-page #city-input { min-height: 44px !important; border-color: var(--mm-control-line) !important; }
+body.mm-page #use-ip-weather { border-color: var(--mm-control-line) !important; background: transparent; color: var(--mm-ink) !important; }
+body.mm-page #change-city { background: var(--mm-btn-bg) !important; color: var(--mm-brand-contrast) !important; border-radius: var(--mm-radius-sm); }
+body.mm-page #tokens-check { background: var(--mm-btn-bg) !important; color: var(--mm-brand-contrast) !important; }
+body.mm-page #tokens-refresh, body.mm-page #tokens-clear { border: 1px solid var(--mm-control-line) !important; border-radius: var(--mm-radius-sm); background: transparent !important; color: var(--mm-ink) !important; }
+
+/* ---- 账号菜单（首页 #accountMenu）：44px 触控 + 描边 ≥3:1；主页是 body.mm-page 加限定，旧页面保持原样 ---- */
+body.mm-page .acc-small, body.mm-page .acc-link { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+body.mm-page #bindEmailBox input { min-height: 44px; border: 1px solid var(--mm-control-line) !important; }
+body.mm-page #accountBtn { min-height: 44px; }
+body.mm-page #accountMenu input:focus { outline: 3px solid var(--mm-focus); outline-offset: 1px; }
+/* 登录弹窗的眼睛按钮（togglePassEye）：44px 已有；聚焦时给环（全局 :focus-visible 也管，这里是保险） */
+body.mm-page #loginGate .lg-eye:focus-visible { outline: 3px solid var(--mm-focus) !important; outline-offset: -2px; }

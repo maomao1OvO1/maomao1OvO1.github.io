@@ -16,8 +16,8 @@
         dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
   页面接入与维护补充：
       · 共享资源：head 加载 site-config.js?v=8、gate.js?v=6 与 site-icons.css?v=1 / 带 data-auto-icons 的
-        site-icons.js?v=1，页面尾部加载 site-shell.js?v=27；共享样式是 bg.css?v=8、responsive.css?v=4、
-        site-system.css?v=26，成绩依赖 report.js?v=5。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
+        site-icons.js?v=1，页面尾部加载 site-shell.js?v=28；共享样式是 bg.css?v=8、responsive.css?v=4、
+        site-system.css?v=27，成绩依赖 report.js?v=5。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
         site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，startTest()/showResult() 用到的
         MMTransition.swap 是可选增强（未注入或减弱动效时直接执行/写文本）。
       · 主要 DOM：目标文字 #text、输入框 textarea#input、结果行 #result；「开始测试」按钮在 onclick 中调用 startTest()。
@@ -138,7 +138,46 @@ button {
 
     cursor: pointer;
 
+    min-height: 44px;
+
 }
+
+/* 【无障碍 P1-3】输入框的可见标签：放在 textarea 上方左对齐，告诉读屏/用户这是「输入上面的文字」。
+   样式沿用卡片内的普通字；不与 placeholder 重复依赖（placeholder 仍在，仅作输入提示）。 */
+.typing-label {
+    display: block;
+    width: 90%;
+    margin: 0 auto 6px;
+    text-align: left;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+/* 【无障碍 P1-27】全站外壳页脚有 h3「页面 / 做的东西」，本页 h1 后直接到页脚 h3 属标题跳级；
+   补视觉隐藏的 h2 分组（打字测试怎么玩）。视觉隐藏与全站 .mm-sr-only 一致。 */
+.typing-sr-only {
+    position: absolute !important;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* 【无障碍 P1-27】键盘焦点可见：textarea / 按钮 / 返回小游戏统一 3px 描边（深底 #8ab4ff ≈7.7:1、亮底 #3b5bdb ≈5.2:1）。 */
+.typing-box textarea:focus-visible, .typing-box button:focus-visible,
+.back-home:focus-visible, .mm-back-home:focus-visible {
+    outline: 3px solid #3b5bdb;
+    outline-offset: 2px;
+}
+body.dark-mode .typing-box textarea:focus-visible, body.dark-mode .typing-box button:focus-visible,
+body.dark-mode .back-home:focus-visible, body.dark-mode .mm-back-home:focus-visible {
+    outline-color: #8ab4ff;
+}
+.back-home { min-height: 44px; display: inline-flex; align-items: center; }
 
 /* 区块：亮暗主题覆盖：body.dark-mode 由顶部脚本按 localStorage.theme 添加；覆盖页面底色、按钮、卡片（含毛玻璃）与 textarea，背景 #222/#1e1e2a 配浅字以避免亮底刺眼。 */
 /* ===== 深色模式 ===== */
@@ -187,7 +226,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -237,10 +276,14 @@ if(localStorage.getItem("theme") !== "light"){
 </a>
 
 <!-- 区块：打字测试卡片 .game-box：标题是静态文案；#text 由脚本用 words 填充；#input 接收输入；「开始测试」按钮在 onclick 中调用 startTest()；#result 显示完成速度，样式均由上方 .game-box 等规则控制。 -->
+<!-- 【无障碍 P1-27】页面结构：本页靠 site-shell.js?v=28（页面底部 defer）注入 header/nav/main/footer 与 skip link；
+     这里把卡片包进 <main id="gameMain">（site-shell 复用已有 main），并补视觉隐藏的 h2 修复标题跳级（h1→h2→页脚 h3）。 -->
+<main id="gameMain" class="typing-box">
 <!-- 游戏主体：标题、待打文字、输入框、开始按钮、结果显示 -->
 <div class="game-box">
 
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 打字测试</h1>
+<h2 class="typing-sr-only">打字测试怎么玩</h2>
 
 <!-- 过渡容器 #stage：包住题面、输入框、开始按钮与结果；开始/完成/再来一次时整块淡出→更新→淡入。
      输入框节点本身不重建，淡入回调里重新聚焦，键盘焦点和输入判定都保持不变。 -->
@@ -253,24 +296,36 @@ if(localStorage.getItem("theme") !== "light"){
 
 </p>
 
-<!-- 玩家打字输入的文本框，在输入时实时判断是否完成 -->
-<textarea id="input" placeholder="开始输入上面的文字"></textarea>
+<!-- 玩家打字输入的文本框，在输入时实时判断是否完成。
+     【无障碍 P1-3】补可见 <label for="input">「输入上面的文字」：读屏能说出输入框名称（原来只有 placeholder）。
+     【无障碍 P1-10】输入框加 aria-describedby 指向目标文字 #text 与状态区 #typingStatus，读屏聚焦输入框时知道要照着上面打、当前状态。 -->
+<label class="typing-label" for="input">输入上面的文字</label>
+<!-- 【无障碍 P1-3/P1-10】输入框 + 开始按钮包进 <form onsubmit="return false">：textarea 里 Enter 仍是换行（不会误提交），
+     「开始测试」按钮由 onclick 触发 startTest()，与原行为一致；表单阻止浏览器默认提交跳转。 -->
+<form class="typing-form" onsubmit="return false;">
+<textarea id="input" placeholder="开始输入上面的文字" aria-describedby="text typingStatus" autocomplete="off" spellcheck="false"></textarea>
+<!-- 【无障碍 P1-10】打字状态播报：role=status aria-live=polite；开始时播报「计时开始」、完成时播报「完成！速度 X 字/分钟」，
+     不会每个按键都刷屏（只有开始/完成/重来这几个阶段才写文字，见脚本 setTypingStatus）。 -->
+<p id="typingStatus" class="typing-sr-only" role="status" aria-live="polite" aria-atomic="true">等待开始</p>
 
 <br>
 
 <!-- 点击后开始计时并监听输入 -->
-<button onclick="startTest()">
+<button type="submit" onclick="startTest()">
 
 开始测试
 
 </button>
+</form>
 
-<!-- 显示最终速度结果的地方 -->
-<p id="result"></p>
+<!-- 显示最终速度结果的地方。
+     【无障碍 P1-10】#result 加 role="status" aria-live="polite"：完成后的「🎉 完成！速度：X 字/分钟」会被读屏播报。 -->
+<p id="result" role="status" aria-live="polite" aria-atomic="true"></p>
 
 </div>
 
 </div>
+</main>
 
 <!-- 区块：成绩依赖与打字主脚本：report.js?v=5 提供 reportScore(游戏id, 成绩)，把合法成绩先写入本地待传队列并尝试送到排行榜；紧随其后的内联脚本负责展示题目、计时、判定与一次上报。 -->
 <script src="report.js?v=5"></script>
@@ -294,6 +349,13 @@ let startTime = 0;
 document.getElementById("text").textContent = words;
 
 let finished = false;
+
+// 【无障碍 P1-10】状态播报写入函数：只写 #typingStatus（role=status aria-live=polite）的纯文本。
+// 仅在「开始 / 完成」两个阶段调用；输入过程中的每个字符不会调用，避免读屏逐键朗读。
+function setTypingStatus(text){
+    let el = document.getElementById("typingStatus");
+    if (el) el.textContent = text;
+}
 
 // 开始测试：清空输入框、聚焦、记录开始时刻，并挂上实时输入监听
 /**
@@ -319,6 +381,8 @@ function beginRound(){
     input.value = "";
     finished = false;
     document.getElementById("result").textContent = "";
+    // 【无障碍 P1-10】开始这一轮时更新状态播报（与「开始测试」按钮动作同步；不每键刷屏）。
+    setTypingStatus("开始计时，请照着上面的文字输入");
 
     input.focus();
 
@@ -335,6 +399,9 @@ function beginRound(){
         if(finished || !startTime) return;
         if(input.value !== words) return;      // 与目标完全一致才算完成
         finished = true;
+        // 【无障碍 P1-10】输入过程中不逐键播报（避免刷屏），只在首次完全一致时把“完成”写进状态区；
+        // 具体速度仍由下面 showResult() 写 #result（role=status），两处都会播报一次。
+        setTypingStatus("完成！");
 
         // 用时（秒）；用 Math.max 避免极快/时钟回拨导致 0 或负数
 // 先把毫秒差换算成秒；0.001 秒下限既是防除零保护，也限定了极快完成时的速度上限。最终用 Math.floor 转整数再交给上报接口。
@@ -393,7 +460,7 @@ if (window.MMTransition) {
 
 </script>
 
-<script src="/site-shell.js?v=27" defer></script>
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

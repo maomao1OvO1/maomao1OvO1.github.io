@@ -19,12 +19,12 @@
         方向队列最多缓冲 2 步，防止穿身自杀。
   【加载顺序】（主内联脚本之前）
       - 文件头：site-config.js?v=8（同步，定主题）、defer gate.js?v=6；
-      - 样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=26、site-icons.css?v=1；
+      - 样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1；
         site-icons.js?v=1（defer，data-auto-icons）；
       - 成绩与规则：defer report.js?v=5（提供 reportScore()）、同步 arcade-rules.js?v=1
         （暴露全局 ArcadeRules：stepSnake / enqueueDirection / spawnFood 等纯规则，不吃 DOM、
         可在 Node 测试）；随后主内联脚本同步执行。
-      - 末尾 defer site-shell.js?v=27（全站外壳：导航/昵称等，不参与游戏计时）。
+      - 末尾 defer site-shell.js?v=28（全站外壳：导航/昵称等，不参与游戏计时）。
   【依赖】
       - 共享：site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，脚本里
         window.MMTransition 的 fadeIn 属于可选增强（未注入或减弱动效时直接跳过）；
@@ -633,6 +633,37 @@ body.dark-mode #game {
 }
 
 .sn-head { background-image: url("/assets/games/snake/head_right.png?v=1"); z-index: 4; }
+/* 无障碍（2026-12-27）：不靠颜色区分蛇与食物——
+   蛇头中心叠一个白色圆环 + 深色瞳孔（随蛇头旋转，正对前进方向），食物中心叠一个深色小三角“种子”标记；
+   两者都只是 ::after 覆盖在精灵上（不改素材、不改位置/大小、不改玩法），色觉障碍/低视力也能靠形状分辨。 */
+.sn-head::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 30%;
+    height: 30%;
+    box-sizing: border-box;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #120d22;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.sn-food::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-bottom: 7px solid #120d22;
+    transform: translate(-50%, -30%);
+    opacity: .85;
+    pointer-events: none;
+}
 .sn-seg { background-image: url("/assets/games/snake/body_h.png?v=1"); z-index: 1; }
 .sn-joint { background-image: url("/assets/games/snake/joint.png?v=1"); z-index: 2; }
 .sn-tail { background-image: url("/assets/games/snake/tail_right.png?v=1"); z-index: 3; }
@@ -716,9 +747,9 @@ body.dark-mode #game {
    aria-pressed="true" 表示已静音；点击调用 toggleSound() 并写 localStorage 的 snake_sound_muted（"1" 静音 / "0" 开）。
    与 .reset-high 一样，必须用带类名的 !important 盖过 site-system.css 对裸 button 的强制边框/圆角/底色。 */
 .sound-toggle {
-    width: 34px;
-    height: 34px;
-    min-height: 34px;
+    width: 44px; /* 无障碍（2026-12-27）：34→44，触控目标 ≥44px */
+    height: 44px;
+    min-height: 44px;
     margin: 0;
     padding: 0;
     box-sizing: border-box;
@@ -1078,11 +1109,14 @@ button.sound-toggle[aria-pressed="true"] {
 
 }
 
-/* 键盘焦点环：用站点的 --mm-focus 蓝色，不让 focus 样式被按钮圆角/阴影吃掉；鼠标点击不会触发 :focus-visible */
+/* 键盘焦点环：用站点的 --mm-focus 蓝色，不让 focus 样式被按钮圆角/阴影吃掉；鼠标点击不会触发 :focus-visible。
+   无障碍（2026-12-27）：方向键 / 音效 / 重置最高分 / 重新开始 / 返回入口全部给显式 3px 实色 outline，
+   并带 outline-offset 3px；页面自己的 :focus-visible 规则不再只靠 box-shadow。 */
 .dir-btn:focus-visible,
 .reset-high:focus-visible,
 .restart:focus-visible,
-.back-home:focus-visible {
+.back-home:focus-visible,
+.sound-toggle:focus-visible {
 
     outline: 3px solid var(--sn-focus);
 
@@ -1288,7 +1322,7 @@ body.dark-mode {
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -1356,7 +1390,7 @@ if(localStorage.getItem("theme") !== "light"){
 <p class="score-chip">分数：<span id="score">0</span></p>
 
 <!-- 统计显示区域（最高分） -->
-<div id="stats"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 最高分：0</div>
+<div id="stats" role="status" aria-live="polite"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 最高分：0</div>
 <!-- 重置统计按钮 -->
 <button type="button" class="reset-high" onclick="resetStats()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分
@@ -1371,13 +1405,15 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 区块：状态提示条 #stateBar：本页第一行“现在该做什么”的提示。初始静态文案对应等待态；
      updateStatus() 会按 phase 写 state-ready / state-running / state-over 类并更新文字；aria-live="polite" 供读屏播报。 -->
 <p class="state-bar state-ready" id="stateBar" role="status" aria-live="polite">预备 · 按方向键或点方向按钮出发</p>
+<!-- 无障碍（2026-12-27）：视觉隐藏的“小蛇/食物”形状说明，供读屏用户理解棋盘里两种精灵不是只靠颜色区分。 -->
+<p class="game-sr-only" id="snakeShapeDesc">棋盘里小蛇是薄荷色圆润长条，蛇头带白色圆环和深色瞳孔；星屑果是粉色小圆点，中心带深色小三角标记。</p>
 
 <!-- 区块：棋盘容器：外层 .board-frame 是软陶画框；#game 由 buildBoard() 一次性创建 20×20=400 个 .cell，
      update() 只切换它们的 class（精灵素材由 CSS 类决定），不重建节点。结算面板 #resultPanel 是 #game 的兄弟节点、绝对定位盖在棋盘上，
      默认 hidden；只有 finishGame() 结算时才显示，等待态与进行中都不存在任何遮罩。 -->
 <div class="board-frame" id="boardFrame">
 
-<div id="game" role="img" aria-label="贪吃蛇棋盘：20 乘 20 格，薄荷色小蛇等待方向输入"></div>
+<div id="game" role="img" aria-label="贪吃蛇棋盘，20 乘 20 格，等待方向输入"></div>
 
 <!-- 结算面板：标题由 #resultTitle 显示（游戏结束 / 新纪录！/ 填满棋盘！），#resultScoreValue 是本局分数，
      #resultNote 说明历史最高，#resultBadge 是原创图标；「再来一局」onclick 调用 restart()，回到安全等待态。 -->
@@ -1387,7 +1423,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <img class="result-badge mm-emoji-icon" id="resultBadge" src="/assets/icons/icon-game-snake.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">
 
-<h2 class="result-title" id="resultTitle">游戏结束</h2>
+<h2 class="result-title" id="resultTitle" tabindex="-1">游戏结束</h2>
 
 <p class="result-score" id="resultScore">本局得分 <strong id="resultScoreValue">0</strong> 分</p>
 
@@ -1585,6 +1621,22 @@ function updateStatus() {
     if (panel) panel.hidden = (phase !== "over");      // 只有结束态才显示结算面板；等待/进行中任何遮罩都没有
     const game = document.getElementById("game");
     if (game) game.classList.toggle("is-over", phase === "over");
+    // 无障碍（2026-12-27）：棋盘 aria-label 随 阶段/分数/蛇长/食物位置 动态更新（只在变化时写，不每帧写、不挂 aria-live，避免刷屏）。
+    updateBoardLabel();
+}
+
+/**
+ * 把 #game 的 aria-label 更新为当前棋盘状态（阶段 + 分数 + 蛇长 + 食物位置），仅内容变化时写 DOM。
+ * 无参数、无返回值。调用点：updateStatus()（阶段切换）、updateScoreText()（分数变化）、startGame()/finishGame() 后统一刷新。
+ */
+function updateBoardLabel() {
+    const game = document.getElementById("game");
+    if (!game || !snake || !snake.length) return;
+    let dirText = { up: "向上", down: "向下", left: "向左", right: "向右" }[direction] || "向右";
+    let phaseText = phase === "ready" ? "等待方向输入" : (phase === "running" ? "进行中" : "本局结束");
+    let foodText = food ? "，食物在第 " + (food.y + 1) + " 行第 " + (food.x + 1) + " 列" : "，食物已吃完";
+    let label = "贪吃蛇棋盘，20 乘 20 格，" + phaseText + "，当前分数 " + score + "，小蛇长 " + snake.length + " 节，方向" + dirText + foodText;
+    if (game.getAttribute("aria-label") !== label) game.setAttribute("aria-label", label);
 }
 
 /**
@@ -2211,6 +2263,7 @@ function paintCells(){
 function updateScoreText(){
     const el = document.getElementById("score");
     if (el && el.textContent !== String(score)) el.textContent = score;
+    updateBoardLabel(); // 分数/蛇长变化时同步棋盘 aria-label（只在变化时写）
 }
 
 /**
@@ -2418,6 +2471,26 @@ function finishGame(reason){
     if(badge) badge.src = (reason === "win" || isRecord) ? "/assets/icons/icon-status-celebrate.png" : "/assets/icons/icon-game-snake.png";
     updateStatus();
     if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById("resultPanel"));
+    // 无障碍（2026-12-27）：结算面板出现后把焦点从 body 移到面板标题（tabindex=-1，可被脚本聚焦），
+    // 读屏会先念“游戏结束/新纪录/填满棋盘 + 本局得分 + 历史最高”，随后 Tab 即到「再来一局」；
+    // 面板是非模态（aria-modal="false"，棋盘/方向键/页面仍可操作），不设焦点陷阱、不拦 Esc；重开后焦点回到「重新开始」。
+    focusResultPanel();
+}
+
+/**
+ * 结算面板出现时的焦点管理（2026-12-27 新增）。
+ * 无参数、无返回值。副作用：把焦点移到 #resultTitle（没有则移到面板内「再来一局」按钮）；要求元素在页面上且可见。
+ * 只在 finishGame() 里调用一次；被测试/脚本强制隐藏面板时不抛错。
+ */
+function focusResultPanel() {
+    const panel = document.getElementById("resultPanel");
+    if (!panel || panel.hidden) return;
+    const title = document.getElementById("resultTitle");
+    const btn = panel.querySelector(".restart");
+    const target = (title && title.offsetParent !== null) ? title : btn;
+    if (target && typeof target.focus === "function") {
+        try { target.focus({ preventScroll: false }); } catch (e) { target.focus(); }
+    }
 }
 
 // ----- 重新开始 -----
@@ -2429,8 +2502,19 @@ function finishGame(reason){
  * 调用点：底部「重新开始」按钮与结算面板「再来一局」按钮的 onclick="restart()"。
  */
 function restart(){
+    const hadFocusInPanel = (() => {
+        const panel = document.getElementById("resultPanel");
+        return !!(panel && !panel.hidden && panel.contains(document.activeElement));
+    })();
     stopTicker();
     startGame();
+    // 无障碍（2026-12-27）：如果焦点刚才在结算面板（「再来一局」/标题）上，面板隐藏后焦点会落回 body；
+    // 此时把焦点交给页面底部的「重新开始」按钮（.restart:not(#resultPanel .restart)，可见，不改变等待态玩法），
+    // 避免键盘/读屏用户丢焦点。键盘按下（detail=0）时 focus() 会命中 :focus-visible 显示焦点环。
+    if (hadFocusInPanel) {
+        const btn = document.querySelector('main button.restart:not(#resultPanel .restart)') || document.querySelector('main > .restart');
+        if (btn && typeof btn.focus === "function") { try { btn.focus({ focusVisible: true }); } catch (e) { try { btn.focus(); } catch (e2) {} } }
+    }
 }
 
 // ----- 素材预热与启动 -----
@@ -2506,8 +2590,8 @@ window.addEventListener("resize", function(){ if (phase !== "running" || timer =
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=27（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=28（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 

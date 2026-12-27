@@ -9,7 +9,7 @@
      【入口 / 依赖】当前 games.html 游戏大厅与 index.html 首页都没有 orbit.html 的链接或卡片，它是可直接打开的独立
        小游戏：/games/orbit.html（可加 ?lv=0..14 选关），不属于大厅那 8 张卡；纯单文件，无需构建。
        · 共享资源：/site-config.js?v=8（站点配置，并在支持的浏览器上动态注入 /js/mm-transitions.js?v=4）、
-         /site-system.css?v=26（.mm-back-home 等全站外壳）、/site-icons.css?v=1 与 /site-icons.js?v=1
+         /site-system.css?v=27（.mm-back-home 等全站外壳）、/site-icons.css?v=1 与 /site-icons.js?v=1
          （script 标签没有 data-auto-icons）。
        · loadLevel()/showPanel()/hidePanel() 使用的 window.MMTransition 来自 mm-transitions.js；未注入、
          脚本加载失败或用户开启减弱动效时，这些函数跳过过渡直接改状态/显示。
@@ -30,11 +30,11 @@
      ============================================================ -->
 <html lang="zh-CN">
 <head>
-<!-- 区块：页头与共享资源 —— /site-config.js 站点配置；viewport 锁缩放以适配全屏 Canvas 操作；
+<!-- 区块：页头与共享资源 —— /site-config.js 站点配置；viewport 允许用户双指缩放（无障碍 P1-9：去掉 maximum-scale/user-scalable=no，低视力用户可放大查看）；
      theme-color 与内联样式构成暗色星空主题；/site-system.css 提供返回按钮等全站外壳样式。 -->
 <script src="/site-config.js?v=8"></script>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#15121C">
 <meta name="description" content="星轨 · 引力弹弓：拖拽发射飞船，让星球的引力替你转弯，用最少的发射次数命中目标。">
 <title>星轨 · 引力弹弓</title>
@@ -73,9 +73,14 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #hud .dot{width:9px;height:9px;border-radius:50%;background:#2b3357;box-shadow:inset 0 0 0 1px rgba(251, 249, 254,.06)}
 #hud .dot.used{background:#fb7185}
 #hud .spacer{flex:1}
+/* 【无障碍 P0-2】「慢动作」「重来」现在是原生 <button class="btn">：外观仍由 .btn 控制，
+   这里补上 button 默认样式重置（字体继承页面、文字颜色沿用 #hud 的 #e8eefc、去掉按钮默认边框方案统一为上面那行）。
+   焦点态：3px 亮蓝描边（对深色星空底约 7.7:1）+ 不依赖颜色以外的提示，键盘 Tab 一眼可见。 */
 #hud .btn{pointer-events:auto;cursor:pointer;background:rgba(20,26,48,.62);
-  border:1px solid rgba(120,150,255,.22);border-radius:10px;padding:6px 10px;backdrop-filter:blur(10px)}
-#hud .btn.on{color:#7dea e0;color:#7deae0;border-color:rgba(125,234,224,.45)}
+  border:1px solid rgba(120,150,255,.22);border-radius:10px;padding:6px 10px;backdrop-filter:blur(10px);
+  font-family:inherit;font-size:inherit;line-height:inherit;letter-spacing:inherit;color:#e8eefc;-webkit-appearance:none;appearance:none}
+#hud .btn:focus-visible{outline:3px solid #8ab4ff;outline-offset:2px;border-color:#8ab4ff}
+#hud .btn.on{color:#7deae0;border-color:rgba(125,234,224,.45)}
 
 /* ── 底部提示 ──────────────────────────────────────────────── */
 /* 区块：底部提示 —— #tip（固定在底部、加 env(safe-area-inset-bottom) 避开手势条）
@@ -108,6 +113,15 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   background:rgba(30,38,70,.6);color:#dfe8ff;font-size:14px;cursor:pointer;font-family:inherit}
 #panel button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8);border-color:transparent;font-weight:600}
 #panel button:active{transform:scale(.98)}
+/* 【无障碍 P1-13】结算面板按钮的键盘焦点环：与 HUD 按钮同一 3px 亮蓝色，深色卡片上约 7.7:1；
+   主按钮（紫蓝渐变底）改用近白描边 #fbf9fe，对渐变底 ≥ 5:1，确保「重玩本关 / 下一关」Tab 时清晰可见。 */
+#panel button:focus-visible{outline:3px solid #8ab4ff;outline-offset:2px}
+#panel button.primary:focus-visible{outline-color:#fbf9fe}
+/* 【无障碍 P1-13】页面标题 h1 视觉隐藏（全屏画布游戏不占视觉空间），但保留在无障碍树里供读屏与 axe 识别；
+   与全站 .mm-sr-only 同一做法。 */
+.orbit-sr-only{position:absolute !important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* footer 里有一段长说明：同样视觉隐藏，但允许换行（white-space:normal），避免 1px 盒子的 nowrap 造成页面宽度被撑开。 */
+footer.orbit-sr-only{white-space:normal}
 /* 【界面修复】本页不加载 site-shell.js，全站 .mm-back-home 会按默认 fixed 左上角(10px/12px)铺在 #hud 上，
    把关卡名 #lvName 整块盖住（实测两者 rect 完全重叠，玩家看不到当前是第几关）。这里只在本页把返回链接
    下移到 HUD 单行（约 54px 高）的下方，既不藏入口也不改共享 site-system.css。选择器 body .mm-back-home
@@ -118,7 +132,7 @@ body .mm-back-home{
 }
 </style>
 <!-- 区块：全站外壳样式 —— site-system.css（在 head 末尾加载，层叠在内联样式之后）负责 .mm-back-home 等共享组件。 -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -143,36 +157,61 @@ body .mm-back-home{
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：返回入口与游戏画布 —— 左上是全站共用返回链接 a.mm-back-home（长短文案由 site-system.css 控制）；
-     #cv 是唯一可见的游戏画布，脚本用 getContext("2d") 绘制背景、行星、飞船、轨迹与粒子，页面没有图片元素。 -->
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
-<!-- 区块：画布节点 —— #cv：脚本里 const cv / ctx 指向它；resize() 改它的像素宽高，pointer* 监听都挂在它身上。 -->
-<canvas id="cv"></canvas>
+<!-- 【无障碍 P1-13】页面结构：本页不加载 site-shell.js（全屏画布沉浸页），按审查建议自行补齐地标：
+     <header>（返回主站 + 隐藏的 h1 标题）、<main id="mmMain">（唯一的游戏主区域，含 canvas 与 HUD/结算浮层）、
+     <footer>（键盘控制说明，视觉隐藏但读屏可读）。skip-link 不需要额外加：全站 site-shell 不在此页。
+     h1 用 .orbit-sr-only 视觉隐藏，避免在满屏画布上突然多出一行字；标题文字取自 <title>。 -->
+<header>
+  <!-- 返回入口：全站共用 a.mm-back-home（长短文案由 site-system.css 控制），仍是真链接，可 Tab/Enter 回主站。 -->
+  <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+  <h1 class="orbit-sr-only">星轨 · 引力弹弓</h1>
+</header>
+<main id="mmMain">
+<!-- 区块：画布节点 —— #cv：脚本里 const cv / ctx 指向它；resize() 改它的像素宽高，pointer* 监听都挂在它身上。
+     【无障碍 P1-13 / P2-17】canvas 是信息性内容（游戏画面），不是装饰：给 role="img" + aria-label 描述画面与操作，
+     canvas 标签内再放 fallback 文字（旧浏览器/读屏不支持 ARIA 时读到）。玩法说明另见页脚 .orbit-sr-only 段落。 -->
+<canvas id="cv" role="img" aria-label="星轨引力弹弓游戏画面：底部白点是你的飞船，青色圆环是目标，紫色球体是行星。按住飞船往后拖再松手，飞船就会沿反方向发射，行星引力会把航线掰弯。">星轨引力弹弓游戏画面：底部白点是飞船，青色圆环是目标，紫色球体是行星；按住飞船往后拖再松手发射。</canvas>
 
 <!-- 区块：顶部 HUD —— #lvName（loadLevel 写「第 N 关 · 名称」）、#dots（drawDots 重绘发射次数圆点）、
-     #slowBtn（慢动作开关）、#retryBtn（重来）；事件监听见脚本「界面交互」区。 -->
-<div id="hud">
+     #slowBtn（慢动作开关）、#retryBtn（重来）；事件监听见脚本「界面交互」区。
+     【无障碍 P0-2】「慢动作」「重来」由 <div class="btn"> 改成原生 <button type="button" class="btn">：
+     先是按钮语义（读屏念“按钮”）、Tab 可达、Enter/Space 触发 click（click 监听保持原逻辑不变）。
+     #slowBtn 的开关状态用 aria-pressed 同步（读屏能听到“已按下/未按下”）；#dot 列表加 role="img" + 动态 aria-label（如“剩余发射次数：3/3”）。 -->
+<div id="hud" role="group" aria-label="关卡与按键">
   <div class="tag lv" id="lvName">第 1 关 · 点火</div>
-  <div class="tag dots" id="dots"></div>
+  <div class="tag dots" id="dots" role="img" aria-label="剩余发射次数：3 次，共 3 次"></div>
   <div class="spacer"></div>
-  <div class="btn" id="slowBtn">慢动作</div>
-  <div class="btn" id="retryBtn">重来</div>
+  <button type="button" class="btn" id="slowBtn" aria-pressed="false">慢动作</button>
+  <button type="button" class="btn" id="retryBtn">重来</button>
 </div>
 
-<!-- 区块：操作提示 —— #tip 初始文案与 loadLevel() 里的 setTip 文案一致；脚本用 textContent 整体替换。 -->
-<div id="tip">按住飞船往后拖，松手发射</div>
+<!-- 区块：操作提示 —— #tip 初始文案与 loadLevel() 里的 setTip 文案一致；脚本用 textContent 整体替换。
+     【无障碍 P1-13】role="status" + aria-live="polite"：setTip() 只在状态切换时写入（开局/发射/命中/撞星/慢动作开关），
+     不会每帧更新，读屏会播报这些阶段提示。 -->
+<div id="tip" role="status" aria-live="polite">按住飞船往后拖，松手发射</div>
 
 <!-- 区块：结算浮层 —— 初始隐藏；showPanel() 填入 #pTitle / #pStars / #pDesc / #pRight 并加 .show；
-     #pLeft 固定「重玩本关」；#pRight 文案随 hasNext 变成「下一关」或「回到第一关」。 -->
-<div id="panel"><div class="card">
+     #pLeft 固定「重玩本关」；#pRight 文案随 hasNext 变成「下一关」或「回到第一关」。
+     【无障碍 P1-13】#panel 改 role="dialog" aria-modal="true" aria-labelledby="pTitle" aria-describedby="pDesc"：
+     面板 .show 时全屏遮罩真的盖住画布并拦截指针（CSS #panel 固定 inset:0），aria-modal 与实际一致；
+     showPanel() 出现时把焦点移到「重玩本关」（键盘可直接重开/下一关），hidePanel() 关闭后焦点回到触发位置
+     （重来/慢动作按钮或结算前的焦点；若触发点不可用则回到「重来」按钮）。 -->
+<div id="panel" role="dialog" aria-modal="true" aria-labelledby="pTitle" aria-describedby="pDesc" tabindex="-1"><div class="card">
   <h2 id="pTitle">通关</h2>
-  <div class="stars" id="pStars"></div>
+  <div class="stars" id="pStars" aria-hidden="true"></div>
   <p id="pDesc"></p>
   <div class="row">
     <button id="pLeft">重玩本关</button>
     <button class="primary" id="pRight">下一关</button>
   </div>
 </div></div>
+</main>
+<!-- 【无障碍 P1-13 / 玩法限制说明】画布玩法以拖拽发射为主，键盘不能替代拖拽瞄准；本页用页脚文字（视觉隐藏）明确说明
+     键盘能做什么、做不到什么，并给出替代方式（鼠标/触摸/触控笔拖拽），诚实标注限制，便于读屏/键盘用户理解。 -->
+<footer class="orbit-sr-only">
+  <h2>操作说明</h2>
+  <p>用鼠标、手指或触控笔按住飞船往后拖，松手发射；拖得越远初速度越大。键盘可操作页头「返回主站」、顶部「慢动作」（切换时间流速，按下状态会播报）、「重来」（重置本关），以及结算面板里的「重玩本关」「下一关」。本游戏的核心拖拽瞄准依赖指针，键盘目前不能替代拖拽；需要键盘辅助的玩家可改用鼠标/触摸，或开启系统内建鼠标键（把方向键映射为指针移动）来拖拽发射。</p>
+</footer>
 
 <!-- 区块：游戏主脚本 —— 页面唯一的 JS 代码，负责关卡/物理/渲染/输入/音效/界面；依赖上方的 Canvas 与各 DOM id。 -->
 <script>
@@ -696,7 +735,9 @@ cv.addEventListener('pointerdown', function (e) {
   // 只能从飞船附近起拖（避免误触后满屏乱飞）
   if (dist(w.x, w.y, S.ship.x, S.ship.y) > 0.16) return;
   S.drag = { sx: S.ship.x, sy: S.ship.y, x: w.x, y: w.y };
-  cv.setPointerCapture(e.pointerId);
+  // 指针捕获失败时（例如合成事件没有有效 pointerId，或浏览器不支持 capture）原逻辑会抛错并中断 pointerdown，
+  // 但此时 S.drag 已写入，后续 pointermove/pointerup 仍能完成一次发射，所以用 try/catch 兜底即可。
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   setTip('拖得越远，初速度越大');
 });
 
@@ -768,6 +809,9 @@ function drawDots() {
   let h = '';
   for (let i = 0; i < S.lv.shots; i++) h += '<i class="dot' + (i < S.lv.shots - S.shotsLeft ? ' used' : '') + '"></i>';
   box.innerHTML = h;
+  // 【无障碍 P1-13】圆点只是发光的小圆，读屏读不懂；用 aria-label 把剩余/总数写成人话（每次扣次数才变，不会刷屏）。
+  // 这里只改属性、不改 innerHTML 之外的结构，原有 .dot/.used 绘制逻辑不变。
+  if (box.setAttribute) box.setAttribute('aria-label', '剩余发射次数：' + S.shotsLeft + ' 次，共 ' + S.lv.shots + ' 次');
 }
 /** 写底部操作提示。@param {string} t 提示文本；@returns 无；副作用：改 #tip 的 textContent（纯文本，不解析 HTML）。 */
 function setTip(t) { document.getElementById('tip').textContent = t; }
@@ -780,6 +824,56 @@ function setTip(t) { document.getElementById('tip').textContent = t; }
  */
 // 结算层的过渡序号：显示/隐藏都会递增；延迟的淡出回调只在序号没被后续操作覆盖时才生效，防止旧定时器把新弹出的面板误隐藏。
 let panelSeq = 0;
+// 【无障碍 P1-13 / 模态补强】结算面板的焦点管理（与 aria-modal="true" 的声明一致）：
+//   · 记录打开前的焦点（触发点），关闭后回到它（不可用则回「重来」按钮）；
+//   · 面板打开时焦点进入「重玩本关」；
+//   · 面板显示期间 Tab / Shift+Tab 在面板内循环（焦点陷阱），不会落到遮罩下层的 HUD/画布；
+//   · Esc 关闭面板（不改游戏状态，只按“取消”隐藏结算把它关掉），焦点回打开前触发点/「重来」。
+// 说明：结算通常是飞船命中/撞毁/飞出后自动弹出（此时焦点可能在「慢动作」或 body，或被遮在别的控件上），
+// 遮罩确实盖住画布并拦截指针（CSS #panel inset:0 固定层），所以按模态处理；下面用 keydown 拦截 Tab/Esc，
+// 不额外改层叠关系（未用 inert）。
+var panelReturnFocus = null;
+// 面板当前可聚焦的按钮列表（过滤 disabled 与不可见元素）；面板打开期间 hidePanel 会先禁用到两个按钮，此时返回空数组。
+function panelFocusables() {
+  const panel = document.getElementById('panel');
+  const list = Array.prototype.slice.call(panel.querySelectorAll('button, a[href], [tabindex]'));
+  return list.filter(function (el) {
+    return !el.disabled && el.tabIndex >= 0 && el.offsetParent !== null;
+  });
+}
+/**
+ * 结算面板的键盘拦截（Tab 焦点陷阱 + Esc 关闭）。
+ * @param {KeyboardEvent} e 键盘事件；无返回值。
+ * 仅在 #panel 有 .show 时生效：Tab/Shift+Tab 在面板内按钮间循环；Esc 调用 hidePanel()（气泡后仍会由后面
+ * 的全局 Esc 监听处理，这里 preventDefault 并标记，避免重复）。
+ */
+function onPanelKeydown(e) {
+  const panel = document.getElementById('panel');
+  if (!panel.classList.contains('show')) return;
+  if (e.key === 'Escape') {
+    // Esc：关闭结算（不触发任何关卡动作），hidePanel() 会恢复焦点到打开前触发点/「重来」按钮。
+    e.preventDefault();
+    e.stopPropagation();
+    hidePanel();
+    return;
+  }
+  if (e.key === 'Tab') {
+    const items = panelFocusables();
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0], last = items[items.length - 1];
+    const active = document.activeElement;
+    // 焦点不在面板内（例如刚打开、或用户点到遮罩外）：Tab 先拉回面板内第一个/最后一个。
+    if (!panel.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return;
+    }
+    if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    // 在面板内中间位置：交给浏览器默认 Tab，自然在面板内的下一个元素间移动（面板元素很少、不会越过面板）。
+  }
+}
+document.addEventListener('keydown', onPanelKeydown, true);
 function showPanel(title, stars, desc, hasNext) {
   document.getElementById('pTitle').textContent = title;
   const st = document.getElementById('pStars');
@@ -791,9 +885,26 @@ function showPanel(title, stars, desc, hasNext) {
   // 上次淡出可能把按钮设成了 disabled；重新结算时先恢复，玩家才能点「重玩本关 / 下一关」。
   document.getElementById('pLeft').disabled = false;
   document.getElementById('pRight').disabled = false;
+  // 记录触发点（若是面板内部的按钮——比如点「下一关」后新一关又立刻结算——就不再覆盖，避免把焦点还给自己）。
+  const active = document.activeElement;
+  if (!panel.contains(active)) panelReturnFocus = active && active !== document.body ? active : null;
   panel.classList.add('show');
   // 公共 fadeIn 只加 mm-fade-in（mmFadeIn 只改 opacity，不会解除拦截），没有过渡脚本时保持直接显示。
   if (window.MMTransition) window.MMTransition.fadeIn(panel);
+  // 焦点进入面板：优先「重玩本关」（面板里第一个可操作按钮，键盘按 Enter 就能重开）；displ​ay:none 变 flex 后立即可聚焦。
+  // 用 setTimeout(0) 等样式生效再聚焦，避免个别浏览器对 display 刚切换的节点 focus 失败。
+  setTimeout(function () {
+    const left = document.getElementById('pLeft');
+    if (panel.classList.contains('show') && left && !left.disabled) { try { left.focus(); } catch (e) {} }
+  }, 0);
+}
+// 【无障碍 P1-13】关闭结算面板后把焦点还给触发点：触发点还连着文档且可见就还给它，否则回到「重来」按钮。
+function restorePanelFocus() {
+  const t = panelReturnFocus;
+  panelReturnFocus = null;
+  if (t && t.isConnected && !t.disabled && t.offsetParent !== null) { try { t.focus(); return; } catch (e) {} }
+  const retry = document.getElementById('retryBtn');
+  if (retry) { try { retry.focus(); } catch (e) {} }
 }
 /**
  * 隐藏结算浮层。@param 无；@returns 无。
@@ -808,6 +919,10 @@ function hidePanel() {
   // 淡出一开始就禁用按钮，连点“下一关/重玩本关”不会在 150ms 里二次触发 loadLevel 而多跳一关。
   pLeft.disabled = true; pRight.disabled = true;
   const seq = ++panelSeq;
+  // 【无障碍 P1-13】隐藏面板时把焦点还给触发点（淡出开始就还，避免焦点停在即将禁用/消失的按钮上）。
+  // 注意：hidePanel() 也会在 loadLevel() 里调用（重来/下一关/切关），此时焦点会回到开面板前的触发点或「重来」按钮，
+  // 不改变任何游戏状态与显示逻辑。
+  restorePanelFocus();
   if (!window.MMTransition || window.MMTransition.reduced()) {
     panel.classList.remove('show', 'mm-fade-out', 'mm-fade-prep');
     pLeft.disabled = false; pRight.disabled = false;
@@ -827,9 +942,17 @@ document.getElementById('retryBtn').addEventListener('click', function () { load
 document.getElementById('slowBtn').addEventListener('click', function () {
   S.slow = !S.slow;
   this.classList.toggle('on', S.slow);
+  // 【无障碍 P1-13】同步开关状态给读屏：aria-pressed 反映慢动作是否开启（键盘 Enter/Space 触发的 click 一样走这里）。
+  this.setAttribute('aria-pressed', S.slow ? 'true' : 'false');
   setTip(S.slow ? '慢动作：开（方便看清楚引力怎么掰弯航线）' : '慢动作：关');
 });
-/* #pLeft 点击回调：loadLevel(S.idx) 重玩本关（浮层隐藏、次数恢复）。 */
+/* 【无障碍 P1-13 / 模态补强】Esc 关闭结算面板已由上面的 onPanelKeydown 实现：Esc → hidePanel()（只隐藏面板，
+   不改分数/关卡；hidePanel() 中 restorePanelFocus() 把焦点还给打开前触发点 / 兜底「重来」按钮）。
+   Tab 焦点陷阱（面板内循环）也由 onPanelKeydown 处理；面板打开时焦点进入「重玩本关」仍由 showPanel() 负责。 */
+/* #pLeft 点击回调：loadLevel(S.idx) 重玩本关（浮层隐藏、次数恢复）。
+   【无障碍 P1-13】焦点去向：hidePanel() 会 restorePanelFocus() —— 若触发点是面板外元素（慢动作/重来/body）就还给它，
+   若触发点就是面板内按钮（例如重玩本关被 Enter 触发），则兜底回到「重来」按钮。
+   键盘 Enter/Space 触发 click 是原生 button 的默认行为，这里不额外绑定 keydown，避免一次按键触发两次。 */
 document.getElementById('pLeft').addEventListener('click', function () { loadLevel(S.idx); });
 /* #pRight 点击回调：还有下一关就 loadLevel(S.idx + 1)，否则 loadLevel(0) 回到第一关（没有结尾画面）。 */
 document.getElementById('pRight').addEventListener('click', function () {

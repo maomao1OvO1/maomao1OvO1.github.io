@@ -22,7 +22,7 @@
      site-pages.css 负责首页等页面自己的 1080/1000/880/700/600/560 断点，两者不要混改。
    · 层叠（z-index）基准：顶栏 1200、抽屉 1400、离线条 2000、跳转正文链接 3000、登录门 1100（文件末尾把 style.css 的 100000 压下来）、
      公告弹窗 10050、“需要登录”提示 10060、图标提示框 10080（site-icons.css）、站长欢迎层 100000（owner-welcome.css）。
-   · 修改注意：改任何 token/选择器/动画时长后，按仓库惯例递增引用页的 ?v=（index.html 当前 site-system.css?v=26）并同步 sw.js 的
+   · 修改注意：改任何 token/选择器/动画时长后，按仓库惯例递增引用页的 ?v=（index.html 当前 site-system.css?v=27）并同步 sw.js 的
      CACHE_NAME；全局 prefers-reduced-motion 兜底用 .001ms 而非 0，是为了让 animationend/transitionend 仍能触发，别改成 0。
    ========================================================================== */
 
@@ -42,13 +42,17 @@
 :root {
   color-scheme: light;
 
-  /* 品牌色：以原站主色 #7C5CBF 为锚点 */
+  /* 品牌色：以原站主色 #7C5CBF 为锚点；2026-12-27 无障碍修复 P2-24：
+     原 #7C5CBF 上放 --mm-brand-contrast #F7F4FC 只有 4.66:1（贴线，字细一点就掉到 4.5 以下）。
+     实底按钮/公告胶囊（--mm-btn-bg）与品牌底稍加深到 #6d4db4：对 #F7F4FC = 5.86:1，对白字 6.33:1，
+     保留紫色观感；--mm-brand 本身仍是纯装饰标记/渐变锚点，不改。hover 色同步加深 |
+     亮色焦点环 --mm-focus 用 #1f5fd6（对 #FBF9FE 5.75:1 / 对 #F4F1F9 5.39:1），旧 #2b6fe0 只有 4.2–4.5。 */
   --mm-brand: #7c5cbf;
   --mm-brand-strong: #6446aa;
   --mm-brand-soft: #ece5fa;
   --mm-brand-contrast: #F7F4FC;
-  --mm-btn-bg: #7C5CBF;
-  --mm-btn-bg-hover: #6446AA;
+  --mm-btn-bg: #6d4db4;
+  --mm-btn-bg-hover: #56389c;
   --mm-link: #6446AA;
   --mm-accent: #e07fb8;
   --mm-accent-soft: #fbeaf4;
@@ -70,8 +74,12 @@
   --mm-ink-2: #443C57;
   --mm-muted: #6A637B;
   --mm-line: rgba(56, 35, 98, .12);
+  /* 控件描边（ghost 按钮 / 输入框 / 公告按钮）的非文字对比度需 ≥3:1（WCAG 1.4.11）。
+     旧 rgba(56,35,98,.22) 在白/浅底上约 1.5–1.8:1，实测 198 处不达标（P2-24）。这里只加一个语义 token，
+     不直接改 --mm-line-strong（那会动卡片/分隔线等大量装饰描边），控件按需引用 --mm-control-line。 */
   --mm-line-strong: rgba(56, 35, 98, .22);
-  --mm-focus: #2b6fe0;
+  --mm-control-line: #7d7792; /* 对 #FBF9FE ≈ 4.2:1、对 #F4F1F9 ≈ 3.9:1，≥3:1 */
+  --mm-focus: #1f5fd6;
 
   /* 头部 / 页脚 */
   --mm-header-bg: rgba(251, 249, 254, .88);
@@ -154,8 +162,9 @@ html[data-theme="dark"] {
 
   --mm-brand: #7C5CBF;
   --mm-brand-strong: #C2B2F0;
-  --mm-btn-bg: #7C5CBF;
-  --mm-btn-bg-hover: #6B4FAE;
+  /* 2026-12-27（P2-24）：暗色实底按钮改 #6d4db4（#F7F4FC 字 5.86:1），比旧 #7C5CBF 4.66:1 留足余量；hover 保持稍亮。 */
+  --mm-btn-bg: #6d4db4;
+  --mm-btn-bg-hover: #7a5cc0;
   --mm-link: #C2B2F0;
   --mm-brand-soft: rgba(124, 92, 191, .26);
   --mm-brand-contrast: #F7F4FC;
@@ -179,6 +188,7 @@ html[data-theme="dark"] {
   --mm-muted: #9C94AE;
   --mm-line: rgba(251, 249, 254, .10);
   --mm-line-strong: rgba(251, 249, 254, .22);
+  --mm-control-line: #8f88a6; /* 暗色控件描边：对 #1D1927 ≈ 5.1:1、对 #15121C ≈ 5.5:1（P2-24） */
   --mm-focus: #8ab4ff;
 
   --mm-header-bg: rgba(15, 12, 23, .78);
@@ -254,6 +264,16 @@ body {
   transition: transform var(--mm-dur-2) var(--mm-ease);
 }
 .mm-skip-link:focus { transform: translateY(0); }
+/* 无障碍 P2-25（2026-12-27）：旧页面聚焦 skip link 曾测到 rect.top=-58（不在视口内）。
+   这里是 :focus-visible 兜底：除 transform 外再显式钉在视口左上（不依赖过渡结束），并关掉过渡。
+   减弱动效下同样立即出现。 */
+.mm-skip-link:focus-visible {
+  transform: translateY(0) !important;
+  transition: none;
+  top: 12px;
+  left: max(12px, env(safe-area-inset-left, 0px));
+  z-index: 3000;
+}
 
 /* 仅供读屏器读取的隐藏文本：1px 盒 + overflow:hidden + clip，视觉不可见但仍进入
    无障碍树。absolute 是为了不占文档流位置；!important 防止组件 display 覆盖。 */
@@ -354,12 +374,14 @@ body {
   align-items: center;
   min-height: 44px;
   padding: 0 12px;
+  /* P2-24（1.4.11）：导航项是主要控件，透明底 + 1px ≥3:1 描边标出可点的边界（原来没有边框，只靠悬停）。 */
+  border: 1px solid var(--mm-control-line);
   border-radius: var(--mm-radius-pill);
   color: var(--mm-ink-2);
   text-decoration: none;
   font-size: 14px;
   font-weight: 600;
-  transition: background var(--mm-dur-1) var(--mm-ease), color var(--mm-dur-1) var(--mm-ease);
+  transition: background var(--mm-dur-1) var(--mm-ease), color var(--mm-dur-1) var(--mm-ease), border-color var(--mm-dur-1) var(--mm-ease);
 }
 .mm-nav a:hover { background: var(--mm-surface-2); color: var(--mm-ink); }
 .mm-nav a[aria-current="page"] {
@@ -507,6 +529,7 @@ body {
   justify-content: space-between;
   min-height: 48px;
   padding: 0 12px;
+  border: 1px solid var(--mm-control-line);
   border-radius: var(--mm-radius-sm);
   color: var(--mm-ink);
   text-decoration: none;
@@ -522,7 +545,7 @@ body {
   width: 100%;
   min-height: 48px;
   padding: 0 12px;
-  border: 0;
+  border: 1px solid var(--mm-control-line);
   border-radius: var(--mm-radius-sm);
   background: transparent;
   color: var(--mm-ink);
@@ -604,6 +627,7 @@ body {
 .mm-footer-brand {
   display: inline-flex;
   align-items: center;
+  min-height: 44px; /* P2-1：页脚品牌链接原来高 32px，补到 44px 触控目标 */
   gap: 10px;
   margin-bottom: 12px;
   color: #FBF9FE;
@@ -619,6 +643,9 @@ body {
   font-size: 13.5px;
   line-height: 1.75;
 }
+/* 2026-12-27（Lead 追加 / heading-order）：页脚栏目标题由 h3 改为 h2，避免只有 h1 的页面出现 h1→h3 跳级；
+   保留 h3 选择器让旧页面/缓存里的页脚继续吃同样样式。 */
+.mm-footer h2,
 .mm-footer h3 {
   margin: 0 0 12px;
   color: var(--mm-footer-ink);
@@ -742,10 +769,11 @@ body {
 .mm-btn--ghost {
   background: transparent;
   color: var(--mm-ink);
-  border-color: var(--mm-line-strong);
+  /* P2-24（1.4.11）：ghost 按钮描边是控件边界，必须与背景 ≥3:1；旧 --mm-line-strong 只有 1.5–1.8:1。 */
+  border-color: var(--mm-control-line);
   box-shadow: none;
 }
-@media (hover: hover) and (pointer: fine) { .mm-btn--ghost:hover { background: var(--mm-surface-2); } }
+@media (hover: hover) and (pointer: fine) { .mm-btn--ghost:hover { background: var(--mm-surface-2); border-color: var(--mm-brand-strong); } }
 .mm-btn--soft {
   background: var(--mm-brand-soft);
   color: var(--mm-brand-strong);
@@ -803,6 +831,14 @@ body {
 }
 .mm-lead { color: var(--mm-ink-2); font-size: var(--mm-text-lg); line-height: 1.8; }
 .mm-muted { color: var(--mm-muted); }
+/* 无障碍 P1-5：公告条详情按钮用 --mm-link（亮色 #6446aa = 6.7:1，暗色 #C2B2F0 = 8.7:1）；
+   旧覆盖 #856dbc 在白底只有 4.05:1，审查报错的就是这里。 */
+/* 2026-12-27 第二次修正（axe color-contrast 实测 4.05）：
+   按钮基类 .mm-announcement-btn 带 opacity:.78；.mm-announcement-detail 不是图标按钮，文字必须用「不透明」颜色才算得出真实对比度
+   （axe / 1.4.3 会把父级 opacity 乘进前景色：opacity .78 的 #6446AA 合成后变成 #856dbc，对 #faf8fd 只有 4.05）。
+   因此：详情按钮 opacity:1（不要半透明），亮色用 --mm-link #6446AA（对 #FBF9FE = 6.7:1），暗色由 token 自动换 #C2B2F0（对 #1D1927 = 8.7:1）。 */
+.mm-announcement-btn.mm-announcement-detail{opacity:1}
+.mm-announcement-btn.mm-announcement-detail,.mm-announcement-btn.mm-announcement-detail span{color:var(--mm-link,#6446AA)}
 .mm-small { font-size: 13px; line-height: 1.6; }
 
 /* 表单控件：统一 44px 高、1px 强描边、--mm-surface-solid 不透明底；
@@ -814,7 +850,8 @@ body {
   width: 100%;
   min-height: 44px;
   padding: 10px 14px;
-  border: 1px solid var(--mm-line-strong);
+  /* P2-24：输入框边框是控件边界，改用 ≥3:1 的 --mm-control-line（旧 --mm-line-strong 约 2.3:1）。 */
+  border: 1px solid var(--mm-control-line);
   border-radius: var(--mm-radius-sm);
   background: var(--mm-surface-solid);
   color: var(--mm-ink);
@@ -823,9 +860,10 @@ body {
   line-height: 1.4;
 }
 .mm-input::placeholder { color: var(--mm-muted); }
+/* 焦点：3px 实色高对比焦点环（旧 --mm-brand-soft 半透明外圈几乎看不见，P1-4）。 */
 .mm-input:focus, .mm-select:focus {
-  border-color: var(--mm-brand);
-  outline: 3px solid var(--mm-brand-soft);
+  border-color: var(--mm-focus);
+  outline: 3px solid var(--mm-focus);
   outline-offset: 1px;
 }
 
@@ -1156,7 +1194,7 @@ img.mm-img-ready { opacity: 1; transition: opacity var(--mm-dur-2) ease-out; ani
    权重把各组件应有的 token 颜色恢复回来（页脚 h3 还需 !important）。
    新增共享组件时若含 h1–h3/a 子元素，要检查是否也需要这类修正。 */
 /* ===== 修复 body.mm-page 通用规则对共享组件的误覆盖（2026-12-23） ===== */
-body.mm-page .mm-footer h3 { color: var(--mm-footer-ink) !important; }
+body.mm-page .mm-footer h2, body.mm-page .mm-footer h3 { color: var(--mm-footer-ink) !important; }
 body.mm-page .mm-footer-brand { color: #FBF9FE; }
 body.mm-page .mm-footer li a { color: var(--mm-footer-muted); }
 body.mm-page .mm-footer li a:hover { color: #FBF9FE; }
@@ -1245,7 +1283,7 @@ button.is-selected {
    普通公告只在这里出现，完整正文/多链接点右侧「查看详情」在弹窗里读，不在首屏铺开。 */
 .mm-announcement{display:flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:0 4px 0 16px;background:var(--mm-surface);color:var(--mm-ink);font-size:13px;line-height:1.5;position:relative;border-bottom:1px solid var(--mm-line)}
 .mm-announcement[hidden]{display:none!important}
-.mm-announcement-pill{flex:none;padding:2px 9px;border-radius:var(--mm-radius-pill);background:var(--mm-brand);color:var(--mm-brand-contrast);font-size:11px;font-weight:700;line-height:1.5}
+.mm-announcement-pill{flex:none;padding:2px 9px;border-radius:var(--mm-radius-pill);background:var(--mm-btn-bg,var(--mm-brand));color:var(--mm-brand-contrast);font-size:11px;font-weight:700;line-height:1.5}
 /* 紧急公告的徽标：深红底白字（亮暗主题对比度均 > 6:1），与普通公告的品牌紫区分；仅作视觉标识，不改变权限。 */
 .mm-announcement--urgent .mm-announcement-pill,.mm-announcement-pill--urgent{background:#b3263d;color:#fff}
 .mm-announcement-viewport{flex:1;min-width:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
@@ -1264,11 +1302,20 @@ button.is-selected {
 /* 公告条的「查看详情」按钮：与暂停/关闭同属条内轻按钮，但需要放文字；复用 .mm-announcement-btn 的透明底/焦点/44px 命中区，
    再单独取消固定 44px 宽度并收紧字号。≤360px 显示短文案「详情」，aria-label 仍完整说明。 */
 .mm-announcement-btn.mm-announcement-detail{width:auto;min-width:44px;padding:0 8px;font-size:12.5px;font-weight:650;color:var(--mm-link,#6446AA);white-space:nowrap}
-.mm-ann-detail-long{display:inline}.mm-ann-detail-short{display:none}
-@media(max-width:360px){.mm-ann-detail-long{display:none}.mm-ann-detail-short{display:inline}}
+/* 悬停/按压/焦点态保持不透明：基类的半透明 hover 背景仍可用，但 opacity 不能被抬成 .78/.78 之外的更低值（见 P1-5 注释）。 */
+/* 无障碍 P1-1（2026-12-27）：按钮的可访问名称必须包含可见文字，按钮已去掉写死的 aria-label。
+   宽/窄屏都只让「当前真正显示的那一个」span 进入无障碍树：另一个用 hidden 的等效方式隐藏（visibility:hidden 不进无障碍树），
+   不能让读屏把「查看详情 详情」一起念。≤360px 显示「详情」，否则显示「查看详情」。 */
+/* 2026-12-27 修正：原来「查看详情 / 详情」两个 span 都在 DOM 里，只靠 display 切换；读屏把两个都念出来（「查看详情详情」）。
+   现在 site-shell.js 给不显示的那个 span 打 hidden 属性，CSS 用 [hidden]{visibility:hidden}（display:none 会让宽度量错或与 .mm-ann-detail-long 的 display:inline 冲突）。 */
+.mm-ann-detail-long,.mm-ann-detail-short{display:inline}
+.mm-ann-detail-long[hidden],.mm-ann-detail-short[hidden]{display:none!important}
+@media(max-width:360px){.mm-ann-detail-long:not([hidden]){display:none}.mm-ann-detail-short:not([hidden]){display:inline}.mm-ann-detail-long[hidden]{display:none!important}}
 @media (hover:hover) and (pointer:fine){.mm-announcement-btn:hover{opacity:1;background:rgba(124,92,191,.14)!important}}
 .mm-announcement-btn:active{opacity:1;background:rgba(124,92,191,.22)!important}
-.mm-announcement-btn:focus-visible{outline:2px solid var(--mm-brand);outline-offset:-3px;opacity:1}
+/* 无障碍 P2-24 / 1.4.11：公告条按钮本身透明底，可见边界靠 3px 高对比焦点环（--mm-focus 对亮底 5.7:1、暗底 8.2:1）。
+   原来是 2px 品牌紫 inset，暗底上只有 4.66:1 且细；同时给暂停/关闭/详情统一 3px 实色环、offset -3 留在 44px 命中区内。 */
+.mm-announcement-btn:focus-visible{outline:3px solid var(--mm-focus);outline-offset:-3px;opacity:1}
 /* 减弱动效：不滚动、不换行铺高；公告条固定单行省略号，完整文字/链接照样能点「查看详情」阅读。 */
 @media(prefers-reduced-motion:reduce){.mm-announcement-track{display:block;white-space:nowrap;max-width:100%;overflow:hidden}.mm-announcement-text{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mm-announcement.is-scrolling .mm-announcement-text{white-space:nowrap;padding-right:0}.mm-announcement-track.is-scrolling{animation:none}.mm-announcement-btn{transition:none}}
 @media(max-width:520px){.mm-announcement{padding-left:12px;gap:6px}}
@@ -1291,7 +1338,7 @@ button.is-selected {
 .mm-ann-modal-sep{color:var(--mm-muted);flex:none}
 .mm-ann-modal-foot{display:flex;flex:none;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding:12px 20px max(16px,env(safe-area-inset-bottom));border-top:1px solid var(--mm-line);background:var(--mm-surface-solid)}
 .mm-ann-modal-ok,.mm-ann-modal-detail-btn{min-width:112px;min-height:44px}
-.mm-ann-modal-ok:focus-visible,.mm-ann-modal-detail-btn:focus-visible,.mm-ann-modal-close:focus-visible{outline:2px solid var(--mm-brand);outline-offset:2px}
+.mm-ann-modal-ok:focus-visible,.mm-ann-modal-detail-btn:focus-visible,.mm-ann-modal-close:focus-visible{outline:3px solid var(--mm-focus);outline-offset:2px}
 @media(max-width:520px){
   .mm-ann-modal{width:94vw;max-height:88vh;max-height:min(88dvh,820px)}
   .mm-ann-modal-head{padding:12px 8px 10px 16px}
@@ -1320,6 +1367,9 @@ html.mm-enter-done:not(.mm-leaving) body { animation: none !important; }
 #loginGate .gate-close:hover{color:var(--mm-ink)}
 #loginGate .gate-note{margin:-8px 0 14px;font-size:13px;line-height:1.65;color:var(--mm-muted) !important}
 #loginGate .gate-main{min-height:48px}
+/* 无障碍 P1-4：登录弹窗内所有可聚焦控件的键盘焦点统一 3px 实色高对比环（输入框在 style.css 里单独处理）。 */
+#loginGate :is(button, a[href], input, select, textarea, [tabindex]):focus-visible{outline:3px solid var(--mm-focus);outline-offset:2px}
+#loginGate .lg-input:focus-visible{outline-offset:0}
 #accountBtn.mm-login-entry{background:var(--mm-surface-2)}
 /* 窄屏原本会把账号胶囊里的文字藏起来只留头像（≤760px 的 #accLabelWrap{display:none!important}）。
    新访客的「登录」入口必须一眼能认出来，所以公开浏览状态下特例恢复文字；已登录/游客仍按原样式只在窄屏显示头像。 */
@@ -1512,7 +1562,7 @@ html.mm-vt-arrived:not(.mm-leaving) body { animation: none !important; }
 }
 .mm-update-toast-text { white-space: nowrap; }
 .mm-update-toast-btn {
-  min-height: 40px;
+  min-height: 44px; /* P2-1：触控目标 ≥44px（原 40px） */
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
@@ -1524,7 +1574,7 @@ html.mm-vt-arrived:not(.mm-leaving) body { animation: none !important; }
   cursor: pointer;
 }
 .mm-update-toast-later {
-  min-height: 40px;
+  min-height: 44px; /* P2-1：触控目标 ≥44px（原 40px） */
   padding: 0 8px;
   border: 0;
   background: transparent;

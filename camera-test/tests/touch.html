@@ -7,8 +7,8 @@
             · 多指（≥2）：只在 #pointCanvas 上画半透明外圈 + 实心彩色圆 + 白色编号，不记录轨迹；
             · 读数：当前触摸点数、本次观察到的最大同时触摸数、touchstart 事件次数、当前坐标；
             · 「清除轨迹」按钮清空两层画布并复位读数；第二次单指按下也会自动清掉上一条轨迹。
-     【依赖】/site-config.js?v=8（站点配置）、/site-system.css?v=26（主站样式体系）、
-            /site-shell.js?v=27（defer 的共享外壳）。注意本页没有引入 ../hardware.css：下方第一个 style 里
+     【依赖】/site-config.js?v=8（站点配置）、/site-system.css?v=27（主站样式体系）、
+            /site-shell.js?v=28（defer 的共享外壳）。注意本页没有引入 ../hardware.css：下方第一个 style 里
             自带 .hardware-back 的定位与配色；本页也没有独立 JS 文件，全部逻辑在唯一的内联脚本中。
      【主要 DOM】#touchArea（600px 高的触摸区，touchstart/touchmove/touchend/touchcancel 都只监听它）；
             #trailCanvas（z-index 1，单指轨迹层）、#pointCanvas（z-index 2，当前触点层，每次重画前先擦除）；
@@ -63,7 +63,7 @@ h1{
 }
 
 .desc{
-    color:#777;
+    color:#595959;
     margin-bottom:15px;
 }
 
@@ -129,7 +129,7 @@ canvas{
 }
 
 .label{
-    color:#777;
+    color:#595959;
     font-size:13px;
     margin-bottom:6px;
 }
@@ -141,7 +141,7 @@ canvas{
 
 .hint{
     margin-top:15px;
-    color:#777;
+    color:#595959;
     font-size:14px;
     line-height:1.6;
 }
@@ -234,7 +234,7 @@ body.dark-mode button:not(.hardware-back){
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
-/* 区块：主站深色体系的最后一层黑调覆盖（body.dark-mode，所有声明带 !important）。位于 /site-system.css?v=26
+/* 区块：主站深色体系的最后一层黑调覆盖（body.dark-mode，所有声明带 !important）。位于 /site-system.css?v=27
    之前加载，用来压过前面的本页深色规则与共享样式：统一深底 #121212、#1e1e1e 卡片、#eeeeee 字、#bb9cff 标题与
    .label、#aaaaaa 段落；返回按钮 .hardware-back 最终为 #222 底、#bb9cff 字。因为它在文档靠后的位置且带
    !important，部分页面内深色值（如 .item 的 #292929）会被本块覆盖，改色时需同时检查两处；不要删除 !important。
@@ -260,35 +260,77 @@ body.dark-mode h1,body.dark-mode h2,body.dark-mode h3{
     color:#bb9cff !important;
 }
 body.dark-mode p,body.dark-mode li,body.dark-mode .desc p{
-    color:#aaaaaa !important;
+    color:#b0b0b0 !important;
 }
 body.dark-mode .hardware-back{
     background:#222222 !important;
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 <meta name="description" content="📱 触摸屏测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<style id="cam-a11y-extra">
+/* 无障碍补充（camera-test 共用，2026-12-27）：隐私说明样式 + 返回按钮进内容流 */
+.cam-privacy{
+    max-width:640px;
+    margin:12px auto 0;
+    padding:0 6px;
+    font-size:13px;
+    line-height:1.6;
+    color:#595959;
+}
+body.dark-mode .cam-privacy{color:#b0b0b0;}
+body .hardware-back{position:static !important;top:auto !important;right:auto !important;left:auto !important;bottom:auto !important;z-index:auto !important;min-height:44px !important;}
+body > .hardware-back,body .hardware-back{display:inline-flex;align-items:center;justify-content:center;}
+
+/* 对比度无障碍补丁（2026-12-27）：暗色状态/说明小字 ≥4.5:1（#b0b0b0 on #1e1e1e ≈7.6；#f0f0f0 on #292929 ≈11.6）；亮色状态绿/橙/红加深（#fbf9fe 上 ≥5.4） */
+body.dark-mode .status, body.dark-mode .small, body.dark-mode #status, body.dark-mode #message, body.dark-mode #userAgent,
+body.dark-mode .note, body.dark-mode .explain, body.dark-mode .label, body.dark-mode .desc, body.dark-mode .desc p,
+body.dark-mode .event-title, body.dark-mode .log-time, body.dark-mode .location, body.dark-mode #pingText, body.dark-mode #downloadText{
+    color:#b0b0b0 !important;
+}
+body.dark-mode .status, body.dark-mode #status{color:#f0f0f0 !important;}
+body.dark-mode .no{color:#ff8a7a !important;}
+body.dark-mode .ok{color:#6ee7a8 !important;}
+body.dark-mode .warn{color:#ffc266 !important;}
+body.dark-mode .ok, body.dark-mode .no, body.dark-mode .warn{font-weight:600;}
+.ok{color:#1c7c46 !important;}
+.no{color:#b3261e !important;}
+.warn{color:#9a5200 !important;}
+/* 无障碍（P2-22/P2-1）：数字输入框高 ≥44px，取消/返回按钮 ≥44px；视觉隐藏文本工具类 */
+input[type="number"], input[type="text"], input[type="range"], select{min-height:44px !important;}
+button, .hardware-back{min-height:44px;}
+.cam-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
+</style>
 </head>
 
 
 <body>
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：主站返回链接（.mm-back-home，样式来自 /site-system.css?v=26；共享外壳会补全站点导航）。 -->
+<!-- 区块：主站返回链接（.mm-back-home，样式来自 /site-system.css?v=27；共享外壳会补全站点导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：标题与副标题。副标题是纯静态说明“滑动手指测试触摸屏与多点触控”，交互区域在下方卡片。 -->
+<main id="mmMain">
+<button
+    class="hardware-back"
+    onclick="location.href='../index.html'">
+
+    ← 返回硬件大厅
+
+</button>
+
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-vibration.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 触摸屏测试</h1>
+<p class="cam-privacy" id="camPriv">隐私说明：所有测试数据只在本机处理，不会上传。</p>
 
 <p class="desc">
 滑动手指测试触摸屏与多点触控
 </p>
-
 
 <!-- 区块：触摸测试卡片：上方是可交互的触摸区与两层画布，中间是四格统计读数，下方是操作规则提示。
      它是页面唯一的 .card，卡片内所有读数与绘制由下方内联脚本的触摸回调更新（不发起网络请求）。 -->
@@ -300,21 +342,19 @@ body.dark-mode .hardware-back{
 
 <!-- 轨迹层 canvas #trailCanvas（z-index:1，在底层）：只画单指移动留下的细紫线；每次单指开始触摸清空重画，
      多指期间不追加；全流程只由脚本的 trail 2D 上下文绘制（颜色 #6543a4、线宽 2px、圆头圆角）。 -->
-<canvas id="trailCanvas"></canvas>
+<canvas id="trailCanvas" role="img" aria-label="触摸轨迹画布：单指移动留下的轨迹线（文字读数见下方统计）"></canvas>
 
 <!-- 触点层 canvas #pointCanvas（z-index:2，在上层）：显示当前所有触点的位置。每次刷新先整张清空，
      单指画 7px 紫色实心圆点，多指画半透明外圈 + 实心彩色圆 + 序号数字；不承载历史轨迹。 -->
-<canvas id="pointCanvas"></canvas>
+<canvas id="pointCanvas" role="img" aria-label="当前触点画布：显示正在按住的手指位置与数量（文字读数见下方统计）"></canvas>
 
 </div>
-
 
 <!-- 区块：四格统计读数（.info 两列网格）。#points 当前触点数（每次触摸事件按 event.touches.length 刷新）、
      #maxPoints 历史最大同时触点数（只在 touchstart 发现更大值时更新）、#touchCount touchstart 事件次数
      （每发生一次按下事件 +1，多指一起按下算一次）、#position 当前/最后坐标（取整后的 “x , y”，
      全抬起或点清除后显示两个连字符的占位）。初始都显示 0 或占位。 -->
-<div class="info">
-
+<div class="info" role="status" aria-live="polite" aria-atomic="true" aria-label="触摸统计">
 
 <div class="item">
 
@@ -328,7 +368,6 @@ body.dark-mode .hardware-back{
 
 </div>
 
-
 <div class="item">
 
 <div class="label">
@@ -340,7 +379,6 @@ body.dark-mode .hardware-back{
 </div>
 
 </div>
-
 
 <div class="item">
 
@@ -354,7 +392,6 @@ body.dark-mode .hardware-back{
 
 </div>
 
-
 <div class="item">
 
 <div class="label">
@@ -367,9 +404,7 @@ body.dark-mode .hardware-back{
 
 </div>
 
-
 </div>
-
 
 <!-- 区块：操作规则提示（.hint，纯静态可见文本，不绑定任何脚本）。三行分别说明：单指显示紫色小点与细紫轨迹；
      多指用不同颜色的带编号触点且不记录轨迹；第二次单指触摸会自动清除上一条轨迹。它对应脚本 drawPoints()、
@@ -386,7 +421,6 @@ body.dark-mode .hardware-back{
 
 </div>
 
-
 <!-- 区块：清除按钮。内联 onclick 调用全局函数 clearCanvas()：清空两层画布并把四项统计恢复初始值
      （maxPoints、touchCount、singleActive 归零，读数写回 0 与占位）。 -->
 <button onclick="clearCanvas()">
@@ -394,7 +428,6 @@ body.dark-mode .hardware-back{
 </button>
 
 <br>
-
 
 <!-- 区块：触摸交互逻辑（本页唯一的内联脚本）。按“主题 → 取 DOM 与 2D 上下文 → 画布尺寸 → 状态变量与
      配色 → 工具函数 → 注册四个触摸回调 → 按钮调用的 clearCanvas”顺序组织；函数与回调的完整说明见内部注释。 -->
@@ -416,7 +449,6 @@ body.dark-mode .hardware-back{
  * 内联事件属性依赖全局函数名 clearCanvas；注释里绝不能出现 script 结束标签字面量。
  */
 
-
 // ============================
 // 深色模式
 // ============================
@@ -435,7 +467,6 @@ if(
     );
 
 }
-
 
 // ============================
 // Canvas
@@ -464,7 +495,6 @@ const trail =
 const point =
     pointCanvas.getContext("2d");
 
-
 /*
  * resizeCanvas —— 让两层画布的绘图缓冲区尺寸与 #touchArea 的内容区（clientWidth × clientHeight）保持一致。
  * @returns {undefined} 无返回值。
@@ -491,17 +521,14 @@ function resizeCanvas(){
 
 }
 
-
 // 脚本在 body 末尾解析，此时 #touchArea 已有布局尺寸：先同步一次画布缓冲区，避免初始默认 300×150 导致拉伸。
 resizeCanvas();
-
 
 // 窗口尺寸变化（旋屏、拖动浏览器窗口、页面缩放等）时重新同步缓冲区尺寸；回调直接引用 resizeCanvas。
 window.addEventListener(
     "resize",
     resizeCanvas
 );
-
 
 // ============================
 // 数据
@@ -524,7 +551,6 @@ let lastX = 0;
 
 let lastY = 0;
 
-
 // ============================
 // 多点颜色
 // ============================
@@ -544,7 +570,6 @@ const colors = [
     "#8e44ad"
 
 ];
-
 
 // ============================
 // 坐标
@@ -580,7 +605,6 @@ function getPosition(touch){
 
 }
 
-
 // ============================
 // 清除当前触摸点
 // ============================
@@ -603,7 +627,6 @@ function clearPoints(){
 
 }
 
-
 // ============================
 // 绘制当前触摸点
 // ============================
@@ -621,11 +644,9 @@ function drawPoints(touches){
     // 每帧先擦后画：Canvas 是“画上去就留着”的像素画布，不清掉的话上一时刻的点会和现在叠在一起。
     clearPoints();
 
-
     // count 是本时刻屏幕上的触点数；下面据此选择样式：0 不画、1 画小紫点、≥2 画彩色编号点。
     const count =
         touches.length;
-
 
     if(count === 0){
 
@@ -633,7 +654,6 @@ function drawPoints(touches){
         return;
 
     }
-
 
     /*
      * 单指：
@@ -648,7 +668,6 @@ function drawPoints(touches){
                 touches[0]
             );
 
-
         // beginPath() 清空当前路径后开始一条新路径；arc(x, y, 半径 7, 起始角 0, 结束角 2π) 画出完整圆周。
         // Math.PI * 2 即 360°；随后 fillStyle 选主站紫 #6543a4 并 fill() 填充成实心圆点。
         point.beginPath();
@@ -661,18 +680,15 @@ function drawPoints(touches){
             Math.PI * 2
         );
 
-
         point.fillStyle =
             "#6543a4";
 
         point.fill();
 
-
         // 单指分支结束，不再进入下面的多指循环。
         return;
 
     }
-
 
     /*
      * 多指：
@@ -692,13 +708,11 @@ function drawPoints(touches){
                 touches[i]
             );
 
-
         // 按顺序循环取色：i 超过 8 后从头复用 colors，取模保证下标永不越界。
         const color =
             colors[
                 i % colors.length
             ];
-
 
         // 外圈
 
@@ -720,7 +734,6 @@ function drawPoints(touches){
 
         point.fill();
 
-
         // 实心点
 
         // 实心点：半径 18px 的实心彩色圆，盖在外圈中心；直径 36px 足够容纳 16px 的白色编号。
@@ -738,7 +751,6 @@ function drawPoints(touches){
             color;
 
         point.fill();
-
 
         // 数字
 
@@ -766,7 +778,6 @@ function drawPoints(touches){
 
 }
 
-
 // ============================
 // 开始触摸
 // ============================
@@ -789,18 +800,15 @@ area.addEventListener(
         // 也在浏览器层面配合禁用这些默认手势。
         event.preventDefault();
 
-
         // 当前仍按在屏上的触点数（包含刚刚新按下的手指）。注意不是 event.changedTouches：一次可能同时按下多根。
         const count =
             event.touches.length;
-
 
         // 先把当前触点数写入读数 #points，让访客立刻看到有几根手指被浏览器识别到。
         document.getElementById(
             "points"
         ).textContent =
             count;
-
 
         // 破纪录判断：只有本次触点数超过历史最大值时才更新 maxPoints 与 #maxPoints，所以界面显示的是
         // 自上次清除以来同时识别到的最多手指数；只在 touchstart 统计（移动中不会新增手指），也不会回落。
@@ -811,7 +819,6 @@ area.addEventListener(
             maxPoints =
                 count;
 
-
             document.getElementById(
                 "maxPoints"
             ).textContent =
@@ -819,17 +826,14 @@ area.addEventListener(
 
         }
 
-
         // 计数一次触摸事件（不是触点数）：同时按下三根只算一次 touchstart，抬起不减少。
         // 每次 touchstart 都写回 #touchCount，界面显示的是累计次数，直到点「清除轨迹」归零。
         touchCount++;
-
 
         document.getElementById(
             "touchCount"
         ).textContent =
             touchCount;
-
 
         /*
          * 单指：
@@ -848,13 +852,11 @@ area.addEventListener(
                 trailCanvas.height
             );
 
-
             // 取唯一触点的相对坐标，写入 lastX/lastY 作为下一段折线的起点。
             const pos =
                 getPosition(
                     event.touches[0]
                 );
-
 
             lastX =
                 pos.x;
@@ -865,7 +867,6 @@ area.addEventListener(
             // 开启单指轨迹开关；一旦出现多指会被置回 false，之后必须重新单指按下才开始新轨迹。
             singleActive =
                 true;
-
 
             // 显示按下的坐标（Math.round 取整只影响文案，内部 lastX/lastY 保留原始精度，轨迹更平滑）。
             document.getElementById(
@@ -889,7 +890,6 @@ area.addEventListener(
 
         }
 
-
         // 无论单指还是多指，最后都按当前完整触点列表重画触点层：单指画小紫点，多指画彩色编号点。
         drawPoints(
             event.touches
@@ -902,7 +902,6 @@ area.addEventListener(
         passive:false
     }
 );
-
 
 // ============================
 // 移动
@@ -922,18 +921,15 @@ area.addEventListener(
         // 阻止页面跟随手指滚动、下拉刷新或缩放（需要 passive:false 才有效；touch-action:none 已在 CSS 配合）。
         event.preventDefault();
 
-
         // 当前手指数；虽然按下后再移动一般不再新增手指，但中途可能抬起一根，这里按最新值更新读数。
         const count =
             event.touches.length;
-
 
         // 始终保持 #points 与最新触点数一致。
         document.getElementById(
             "points"
         ).textContent =
             count;
-
 
         /*
          * ≥2 指：
@@ -947,17 +943,14 @@ area.addEventListener(
             singleActive =
                 false;
 
-
             drawPoints(
                 event.touches
             );
-
 
             // 多指分支到此结束，跳过下面的单指描线逻辑。
             return;
 
         }
-
 
         /*
          * 单指：
@@ -977,7 +970,6 @@ area.addEventListener(
                     event.touches[0]
                 );
 
-
             // 画一条从“上一位置”到“当前位置”的线段：moveTo 只移动画笔起点，lineTo 画出直线，stroke 才真正上色。
             // 每次触摸事件只处理这一小段，历史线段留在画布上，连续多段拼成手指的移动轨迹。
             trail.beginPath();
@@ -991,7 +983,6 @@ area.addEventListener(
                 pos.x,
                 pos.y
             );
-
 
             // 轨迹样式：主站紫 #6543a4、线宽 2px（细线不遮挡触点）；lineCap/lineJoin 设为 round，
             // 让每段的两个端点和折线的拐角都是圆头，避免尖角/断口。颜色为常量，不随明暗主题变化。
@@ -1009,14 +1000,12 @@ area.addEventListener(
 
             trail.stroke();
 
-
             // 把本段终点记为下一段的起点，保证相邻线段首尾相接、不出现跳空或重复。
             lastX =
                 pos.x;
 
             lastY =
                 pos.y;
-
 
             // 更新坐标读数：相对触摸区的位置四舍五入为整数；内部坐标仍保留小数精度。
             document.getElementById(
@@ -1027,7 +1016,6 @@ area.addEventListener(
                 Math.round(pos.y);
 
         }
-
 
         // 单指或多指移动后都重画触点层，让圆点/编号跟随最新位置（这一步与上面是否画轨迹无关）。
         drawPoints(
@@ -1040,7 +1028,6 @@ area.addEventListener(
         passive:false
     }
 );
-
 
 // ============================
 // 抬手
@@ -1062,18 +1049,15 @@ area.addEventListener(
         // 依赖下方 passive:false 选项才允许调用。
         event.preventDefault();
 
-
         // 抬起后仍在屏上的触点数：如果只是其中一根手指离开，这个数会比抬手前少，但不一定为 0。
         const count =
             event.touches.length;
-
 
         // 先把当前触点数写回 #points，让读数立即反映还有几根手指按着。
         document.getElementById(
             "points"
         ).textContent =
             count;
-
 
         // 分两种收尾：全部离开则结束轨迹活动、清空触点层并复位坐标；仍有手指在屏上则只重画剩余触点。
         if(count === 0){
@@ -1082,10 +1066,8 @@ area.addEventListener(
             singleActive =
                 false;
 
-
             // 清掉上层触点画布：最后一帧画的圆点/编号不会自己消失，必须显式擦除。
             clearPoints();
-
 
             // 坐标读数回到初始占位（两个连字符），表示当前没有触摸位置；注意轨迹画布仍然保留，可继续查看。
             document.getElementById(
@@ -1110,7 +1092,6 @@ area.addEventListener(
     }
 );
 
-
 // ============================
 // 取消
 // ============================
@@ -1130,15 +1111,12 @@ area.addEventListener(
         // 取消已是最终结果，这里调用 preventDefault 阻止可能的默认收尾行为；同样要求 passive:false。
         event.preventDefault();
 
-
         // 立即停止单指轨迹活动，避免取消之后残余的 touchmove 再把线段接在旧轨迹后面。
         singleActive =
             false;
 
-
         // 触摸点已失效，擦净上层触点画布，防止旧圆点/编号滞留；已经画在轨迹层上的线保留。
         clearPoints();
-
 
         // 按事件报告的剩余触点数更新 #points（通常为 0）；#position 等其他读数保持取消前的值（现状）。
         document.getElementById(
@@ -1152,7 +1130,6 @@ area.addEventListener(
         passive:false
     }
 );
-
 
 // ============================
 // 清除轨迹
@@ -1175,10 +1152,8 @@ function clearCanvas(){
         trailCanvas.height
     );
 
-
     // 清空上层触点画布，擦掉当前触点留下的圆点/半透明外圈/编号。
     clearPoints();
-
 
     // 统计与状态复位：最大触点数、触摸事件次数归零，关闭单指轨迹开关（下次单指按下才重新开始）。
     maxPoints =
@@ -1190,25 +1165,21 @@ function clearCanvas(){
     singleActive =
         false;
 
-
     // 三项计数器读数写回 "0"，坐标写回两个连字符的占位，与页面初始状态一致。
     document.getElementById(
         "points"
     ).textContent =
         "0";
 
-
     document.getElementById(
         "maxPoints"
     ).textContent =
         "0";
 
-
     document.getElementById(
         "touchCount"
     ).textContent =
         "0";
-
 
     document.getElementById(
         "position"
@@ -1219,19 +1190,14 @@ function clearCanvas(){
 
 </script>
 
-
 <!-- 区块：返回硬件测试大厅（button.hardware-back，本页在第一个 style 里自带样式；onclick 用 location.href
      跳到 ../index.html）。/site-shell.js 装上共享外壳后会隐藏它，由外壳导航替代。 -->
-<button
-    class="hardware-back"
-    onclick="location.href='../index.html'">
-
-    ← 返回硬件大厅
-
-</button>
-
 <!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞触摸测试逻辑）。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<script src="../cam-a11y.js"></script>
+</main>
+<script src="/site-shell.js?v=28" defer></script>
+
+
 
 </body>
 

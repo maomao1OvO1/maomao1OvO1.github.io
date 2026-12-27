@@ -24,8 +24,8 @@
     【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
     【页面接入与维护补充】
       · 共享资源：head 加载 site-config.js?v=8、defer gate.js?v=6 与 site-icons.css?v=1 / site-icons.js?v=1（script 标签带
-        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=27 提供全站外壳；
-        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=26；本页依赖 report.js?v=5 的 reportScore()，
+        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=28 提供全站外壳；
+        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=27；本页依赖 report.js?v=5 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
         site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，所以脚本里 window.MMTransition 的淡入/过渡
         属于可选增强（未注入或减弱动效时直接执行，不影响玩法）。主题首帧同步脚本在 body 开头（data-mm-theme-sync）：
@@ -230,6 +230,54 @@ body.dark-mode{
     background:rgba(251, 249, 254,0.05);
 }
 
+/* 区块：无障碍补充（2026-12-27）——视觉隐藏的读屏文字、键盘焦点环、棋盘 aria-label 挂载点。
+   .sr-only 只给辅助技术读（离屏 1px，不改变布局）；.game-focus-target 给 #game 当读屏摘要挂载点，
+   平时无内容不占高度，只在末尾显示一行“读屏可读的棋盘摘要”，不影响页面宽度/换行。 */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+.game-focus-target {
+    margin: 6px auto 0;
+    max-width: 340px;
+    min-height: 0;
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #3b2f27; /* 亮色底上对比度 10:1（原 #776e65 仅 4.47:1，axe 报 color-contrast） */
+}
+.dark-mode .game-focus-target {
+    color: #cbbdea;
+}
+/* 键盘焦点环：统一 3px 实色（亮色用 --mm-focus 深蓝，暗色用 --mm-focus 浅蓝），与全站控件一致。 */
+body a:focus-visible,
+body button:focus-visible,
+body .cell:focus-visible {
+    outline: 3px solid var(--mm-focus, #2b6fe0);
+    outline-offset: 2px;
+}
+#game .cell[tabindex] {
+    cursor: pointer;
+}
+/* 无障碍（2026-12-27）：role=grid 的棋盘行容器。
+   ARIA 规范要求 grid 的直接子元素是 row，row 的直接子元素是 gridcell；若 16 个格直接放在 grid 下，
+   axe 会报 aria-required-children / aria-required-parent（critical）。
+   这里把 16 个 .cell 分装进 4 个 role=row 的 .grid-row 容器（.grid-row 用 display:contents 让它不参与排版，
+   棋盘仍是原来的 4 列网格，格子的宽/高/间距/位置全部不变）；#game 的 16 个后代格总数与顺序不变。 */
+#game .grid-row {
+    display: contents;
+}
+#game .cell {
+    min-width: 0;
+}
+
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -238,7 +286,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-system.css?v=27">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -287,45 +335,64 @@ if(localStorage.getItem("theme") !== "light"){
 
 </a>
 
+<!-- 无障碍：把返回入口、标题、棋盘、控制区包进 <main id="gameMain"> landmark（site-shell 的 header/footer 与公告条在 main 之外）；
+     不改任何 id/class/脚本选择器，内部元素位置保持不变；skip 链接（由 site-shell 注入）会指向这个 main。 -->
+<main id="gameMain">
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-merge.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 2048</h1>
 
-<p>
+<!-- 无障碍：h1 之后补一个读屏可见的二级标题，避免 h1 直接跳到页脚 h3（heading-order 跳级）；视觉隐藏，不改版式。 -->
+<h2 class="sr-only">游戏棋盘与方向控制</h2>
+
+<!-- 分数：role=status / aria-live=polite 让分数变化被读屏播报；aria-atomic=false 只播报变化的数字节点，避免整行重复。
+     频控与节流、以及“棋盘摘要/结果”播报都在下方 update()/notifyGame() 里统一处理。 -->
+<p role="status" aria-live="polite" aria-atomic="false">
 
 分数：<span id="score">0</span>
 
 </p>
 
 <!-- 区块：本地统计与重置：#stats 由 updateStatsDisplay() 从 localStorage 的 game2048_stats 读取 highScore/winCount 后写入；下方按钮的内联 onclick 调用 resetStats()，经确认才把两项统计归零并刷新，不影响正在进行的棋盘与当前分数。 -->
-<!-- 统计显示区域 -->
-<div id="stats"></div>
+<!-- 统计显示区域（role=status：重置统计后读屏能听到新值，#stats 文本只在统计变化时更新） -->
+<div id="stats" role="status" aria-live="polite"></div>
 <!-- 重置统计按钮 -->
-<button onclick="resetStats()" style="background:#ffcccb;color:#a00;width:auto;height:auto;padding:8px 16px;font-size:14px;">
+<button type="button" onclick="resetStats()" style="background:#ffcccb;color:#a00;width:auto;height:auto;padding:8px 16px;font-size:14px;">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计
 </button>
 
 <!-- 区块：4×4 棋盘容器 #game：HTML 里是空容器，update() 每次重绘都会清空后按行优先追加 16 个 .cell；触摸监听也绑定在此元素上，棋盘玩法由 #score 上方的方向按钮、document 键盘或在此区域滑动触发。 -->
-<div id="game"></div>
+<!-- 无障碍：#game 是 role=grid + aria-label（放键盘操作说明与当前棋盘摘要的一行文字，由 applyAria() 更新，仅在内容变化时写，
+     不随每帧刷新，避免 aria-live 刷屏）；aria-describedby 指向下方 #a11yBoardDesc（视觉隐藏的完整 16 格摘要，供读屏用户按需读取）。
+     16 个 .cell 是 role=gridcell，其 aria-label 写“第X行第Y列 值 N 空/合并”，每格可聚焦（tabindex=0）以便键盘逐格查看；
+     节点只在第一次创建，之后 update() 只改文本/属性/类名，不重建 DOM，读屏与焦点不丢。触摸滑动仍绑定在 #game 上。 -->
+<div id="game" role="grid" aria-label="2048 棋盘，4 行 4 列，可用方向键或下方方向按钮移动方块" aria-describedby="a11yBoardDesc"></div>
+<!-- 视觉隐藏的棋盘完整摘要（不参与视觉排版；id 供 #game 的 aria-describedby 引用） -->
+<p id="a11yBoardDesc" class="sr-only"></p>
+<!-- 读屏可读的单行棋盘摘要挂载点：视觉上是一行小字（与 2048 主题同色），内容与 aria-label 一致；aria-live 仅播报棋盘摘要（行/列 + 最高块 + 空格数），节流 400ms，不随每帧刷新。 -->
+<p id="gameA11y" class="game-focus-target" aria-live="polite" aria-atomic="true"></p>
 
 <!-- 区块：方向操作区 .controls 与重开按钮：上/左/下/右按钮分别通过内联 onclick 调用 moveUp/moveLeft/moveDown/moveRight，下方 .restart 按钮调用 restart()；这些函数会先判 gameEnd，并由 afterMove() 决定是否生成新数字。 -->
-<div class="controls">
+<!-- 无障碍：四个方向按钮补明确 aria-label（向上/向下/向左/向右），图标与 emoji 保持 aria-hidden，读屏念中文而非 emoji；
+     下方“向下”按钮的图标保持 aria-hidden，不改原有 onclick 与样式。 -->
+<div class="controls" role="group" aria-label="方向按钮">
 
-<button onclick="moveUp()">⬆️</button>
+<button type="button" onclick="moveUp()" aria-label="向上"><span aria-hidden="true">⬆️</span></button>
 
 <br>
 
-<button onclick="moveLeft()">⬅️</button>
+<button type="button" onclick="moveLeft()" aria-label="向左"><span aria-hidden="true">⬅️</span></button>
 
-<button onclick="moveDown()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-download.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></button>
+<button type="button" onclick="moveDown()" aria-label="向下"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-download.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></button>
 
-<button onclick="moveRight()">➡️</button>
+<button type="button" onclick="moveRight()" aria-label="向右"><span aria-hidden="true">➡️</span></button>
 
 </div>
 
-<button class="restart" onclick="restart()">
+<button type="button" class="restart" onclick="restart()">
 
 重新开始
 
 </button>
+</main>
 
 <!-- 区块：成绩/规则依赖与主逻辑：report.js?v=5 提供 reportScore(游戏id, 成绩)，负责本地待传队列并尝试写入排行榜；arcade-rules.js?v=1 提供纯规则全局 ArcadeRules（不碰 DOM，可在 Node 测试）。紧随其后的内联脚本在加载时立即 startGame()。 -->
 <script src="report.js?v=5"></script>
@@ -438,6 +505,7 @@ function checkWin() {
                 stats.winCount++;
                 saveStats(stats);
                 updateStatsDisplay();
+                announceResult('你赢了！已达到 2048，当前分数 ' + score + '，可以继续挑战更大数字。'); // 读屏播报胜利（alert 弹层本身也有 role=alertdialog）
                 alert('🎉 你赢了！已达到2048！');
                 return true;
             }
@@ -469,6 +537,10 @@ function startGame(){
     score=0;
     gameEnd = false;
     winShown = false;
+    // 无障碍：新一局清掉上一局残留的“胜利/结束”结果文本（#gameA11y 仍保留 aria-live，但结果被新棋盘摘要覆盖前不重复播报）。
+    a11yLastSummary = '';
+    if (announceBoard._timer) { clearTimeout(announceBoard._timer); announceBoard._timer = 0; }
+    a11yPendingAnnounce = null;
 
     addNumber();
 
@@ -490,24 +562,96 @@ function startGame(){
  * @returns {{background:string,color:string}} 两个 CSS 颜色值（background、color），纯函数、无副作用。value>4 用浅字配中深底，2/4 用深棕字；2~2048 有专用底色映射，2048 以上未知值回退为深灰底 #3c3a32（仍配浅字）。
  */
 function getCellStyle(value) {
-    // 背景色
+    // 背景色（2026-12-27 无障碍对比度调整：底色沿用经典色阶，只把 128~2048 略压亮以保证浅字 4.5:1）
     const colors = {
         2: '#eee4da',
         4: '#ede0c8',
         8: '#f2b179',
         16: '#f59563',
         32: '#f67c5f',
-        64: '#f65e3b',
-        128: '#edcf72',
-        256: '#edcc61',
-        512: '#edc850',
-        1024: '#edc53f',
-        2048: '#edc22e',
+        64: '#bf3d10', // 无障碍（2026-12-27）：由 #f65e3b 压暗到 #bf3d10，近白字对比 5.05:1（无头实测旧值 #c84414 只有 4.36，留足余量）
+        128: '#e9c24f',
+        256: '#e6bd45',
+        512: '#e4b83e',
+        1024: '#e2b232',
+        2048: '#dfae2b',
     };
-    // 文字颜色（数值大于4用白色）
-    let textColor = (value > 4) ? '#FBF9FE' : '#776e65';
+    // 文字颜色：2~32、128~2048 为亮/中亮底，统一用深棕字 #3b2f27（实测 4.9~10.3:1）；
+    // 64 与 2048 以上的深色块用近白字 #fbf7f0（实测 4.58~10.7:1）。
+    // 说明：原 #776e65 在 2/4 底上只有 3.98/3.83:1，原 #FBF9FE 在 8~32 底上只有 1.77~2.5:1，均已改；
+    // 亮/暗主题共用同一套（棋盘自身底色不随主题变），空格底 #cdc1b4。
+    const darkInk = '#3b2f27';
+    const lightInk = '#fbf7f0';
+    const lightBg = (value === 2 || value === 4 || value === 8 || value === 16 || value === 32 || value === 128 || value === 256 || value === 512 || value === 1024 || value === 2048);
+    let textColor = lightBg ? darkInk : lightInk;
     let bg = colors[value] || '#3c3a32'; // 未知数值用深灰
     return { background: bg, color: textColor };
+}
+
+// ===== 无障碍：读屏摘要 / 播报（2026-12-27 新增） =====
+// 棋盘状态摘要：最高数字、空格数。只在内容变化时写 DOM；播报统一节流 400ms，避免连按方向键时刷屏。
+let a11yLastSummary = '';
+let updateGainedOverride = null; // afterMove() 在 update() 前写入本步合并得分，update() 播报后清空
+let a11yLastAnnounceAt = 0;
+let a11yPendingAnnounce = null;
+// 读取当前棋盘摘要（纯读取 board，不改状态）。
+function boardSummaryText() {
+    let max = 0, empty = 0;
+    for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+            const v = board[i][j];
+            if (v === 0) empty++;
+            else if (v > max) max = v;
+        }
+    }
+    return '最高块 ' + max + '，空格 ' + empty + ' 个，分数 ' + score;
+}
+// 把 16 格拼成读屏可读的完整文本（如“第1行：2、空、空、空；…”），写入 #a11yBoardDesc 供 aria-describedby 读取；
+// 同时刷新 #game 的 aria-label（保留键盘操作提示 + 当前分数/最高块）。两者仅在文本变化时写，避免读屏重复朗读。
+function paintBoardA11y() {
+    const desc = document.getElementById('a11yBoardDesc');
+    const game = document.getElementById('game');
+    const valueText = function (v) { return v === 0 ? '空' : String(v); };
+    let rows = [];
+    for (let i = 0; i < 4; i++) rows.push('第' + (i + 1) + '行：' + board[i].map(valueText).join('、'));
+    const descText = rows.join('；');
+    if (desc && desc.textContent !== descText) desc.textContent = descText;
+    const summary = boardSummaryText();
+    if (game) {
+        const label = '2048 棋盘，4 行 4 列，可用方向键或下方方向按钮移动方块。' + summary;
+        if (game.getAttribute('aria-label') !== label) game.setAttribute('aria-label', label);
+    }
+    return summary;
+}
+// 节流播报：把待播文本写入 #gameA11y（aria-live=polite，aria-atomic=true），最多每 400ms 播一次；连续操作时只播最新一条。
+function announceBoard(text) {
+    a11yPendingAnnounce = text;
+    const now = Date.now();
+    const wait = Math.max(0, 400 - (now - a11yLastAnnounceAt));
+    if (wait === 0) flushBoardAnnounce();
+    else if (!announceBoard._timer) announceBoard._timer = setTimeout(flushBoardAnnounce, wait);
+}
+function flushBoardAnnounce() {
+    announceBoard._timer = 0;
+    const box = document.getElementById('gameA11y');
+    if (!box || a11yPendingAnnounce === null) return;
+    const text = a11yPendingAnnounce;
+    a11yPendingAnnounce = null;
+    a11yLastAnnounceAt = Date.now();
+    if (box.textContent !== text) box.textContent = text;
+    // 节流：这 400ms 内不重复播报同一句（连续同方向操作时棋盘摘要相同，不重复写子节点）。
+}
+// 结算/结果播报：直接写 #gameA11y（清 pending 的节流计时器），保证“你赢了/新纪录/游戏结束”立即被读屏听到。
+function announceResult(text) {
+    a11yPendingAnnounce = null;
+    if (announceBoard._timer) { clearTimeout(announceBoard._timer); announceBoard._timer = 0; }
+    a11yLastAnnounceAt = Date.now();
+    const box = document.getElementById('gameA11y');
+    // 结果文本带句号，与普通棋盘摘要区分；即使与上次文本不同也照写，然后交给读屏播报（role 不重复设）。
+    if (box && box.textContent !== text) box.textContent = text;
+    // 也给 #game 挂上最新结果标签，读屏重新聚焦棋盘时能读到结果。
+    const game = document.getElementById('game');
+    if (game) game.setAttribute('aria-label', '2048 棋盘，4 行 4 列。' + text);
 }
 
 // ===== 刷新画面 =====
@@ -523,8 +667,27 @@ function update(){
     let scoreEl=document.getElementById("score");
     // 只在棋盘合并让分数增加时给 #score 一次淡入；初始化/重开清零和没有得分的移动都不播，避免频繁动画。
     let scoreRaised = score > Number(scoreEl.textContent);
+    let prevScore = Number(scoreEl.textContent);
 
-    game.innerHTML="";
+    // 无障碍（2026-12-27）：16 个 .cell 只在第一次调用时创建，之后只更新文本/属性/类名，不重建 DOM，
+    // 这样读屏虚拟光标/焦点不会因为每次移动重建节点而丢失或重读整盘。
+    // ARIA 要求 grid → row → gridcell：按行建 4 个 .grid-row（role=row，display:contents 不参与排版），每行 4 个 .cell。
+    if (game.children.length !== 4) {
+        game.innerHTML = "";
+        for (let r = 0; r < 4; r++) {
+            let row = document.createElement("div");
+            row.className = "grid-row";
+            row.setAttribute("role", "row");
+            for (let c = 0; c < 4; c++) {
+                let cell = document.createElement("div");
+                cell.className = "cell";
+                cell.setAttribute("role", "gridcell");
+                cell.setAttribute("tabindex", "0");
+                row.appendChild(cell);
+            }
+            game.appendChild(row);
+        }
+    }
 
     scoreEl.textContent=score;
 
@@ -532,28 +695,42 @@ function update(){
 
         for(let j=0;j<4;j++){
 
-            let cell=document.createElement("div");
-
-            cell.className="cell";
+            let cell=game.children[i].children[j];
 
             let val = board[i][j];
 
+            // 读屏名称：第X行第Y列 值 N 空/合并（空格写“空”，有值写“值 N”）。
+            if (cell.getAttribute("aria-label") !== "第" + (i + 1) + "行第" + (j + 1) + "列 " + (val != 0 ? "值 " + val : "空")) {
+                cell.setAttribute("aria-label", "第" + (i + 1) + "行第" + (j + 1) + "列 " + (val != 0 ? "值 " + val : "空"));
+            }
+
             if(val!=0){
-                cell.textContent=val;
+                if (cell.textContent !== String(val)) cell.textContent = val;
                 // 应用颜色
                 let style = getCellStyle(val);
                 cell.style.backgroundColor = style.background;
                 cell.style.color = style.color;
+                cell.classList.add('has-value');
             } else {
                 cell.style.backgroundColor = '#cdc1b4'; // 空格颜色
-                cell.innerHTML = '';
+                if (cell.textContent !== '') cell.textContent = '';
+                cell.classList.remove('has-value');
             }
-
-            game.appendChild(cell);
 
         }
 
     }
+
+    // 读屏摘要：仅内容变化时写 aria-label / #a11yBoardDesc；播报走节流（400ms），连续按方向键只播最新状态。
+    const summary = paintBoardA11y();
+    const gained = (typeof updateGainedOverride === 'number') ? updateGainedOverride : (scoreRaised ? score - prevScore : 0);
+    if (scoreRaised) {
+        // 得分时把“吃掉/合并得分”也带进播报文本；首次/重开（分数清零）不主动播报棋盘，避免噪音。
+        announceBoard('得分 ' + score + '（+' + gained + '）。' + summary);
+    } else if (summary !== a11yLastSummary) {
+        announceBoard(summary);
+    }
+    a11yLastSummary = summary;
 
     if (scoreRaised && window.MMTransition) window.MMTransition.fadeIn(scoreEl);
 
@@ -625,9 +802,13 @@ function boardChanged(oldBoard){
  * @returns {undefined} 无返回值。副作用：若 boardChanged(oldBoard) 为 false 就立即返回，不补块、不重绘、不判结束（按无效方向不能白得新块）；有变化才 addNumber() 放一个新的 2、update() 重绘，然后 checkWin()；若本次没有触发首次胜利则再 checkGameOver() 检查无路可走。若刚好获胜，本步跳过结束检查，提示后可继续玩。
  */
 function afterMove(oldBoard){
-    if(!boardChanged(oldBoard)) return;
+    // 无障碍（2026-12-27）：记录这一步合并得到的分数（score 在 move() 里已累加），供 update() 的读屏播报带“+N”。
+    const scoreBefore = Number(document.getElementById("score").textContent) || 0;
+    if(!boardChanged(oldBoard)) { updateGainedOverride = 0; return; }
     addNumber();
+    updateGainedOverride = score - scoreBefore;
     update();
+    updateGainedOverride = null;
     if (!checkWin()) {
         checkGameOver();
     }
@@ -764,8 +945,10 @@ function checkGameOver(){
             stats.highScore = score;
             saveStats(stats);
             updateStatsDisplay();
+            announceResult('新纪录！游戏结束，最高分 ' + score + '。已自动开始新的一局。'); // 读屏播报结算结果
             alert(`🎯 新纪录！最高分：${score}`);
         } else {
+            announceResult('游戏结束，当前分数 ' + score + '，最高分 ' + stats.highScore + '。已自动开始新的一局。'); // 读屏播报结算结果
             alert(`😢 游戏结束！当前分数：${score}`);
         }
         gameEnd = true;
@@ -895,8 +1078,8 @@ startGame();
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=27，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
-<script src="/site-shell.js?v=27" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=28，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
+<script src="/site-shell.js?v=28" defer></script>
 
 </body>
 
