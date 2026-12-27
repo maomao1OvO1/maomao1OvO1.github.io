@@ -143,7 +143,7 @@
 | **托管** | GitHub Pages；Cloudflare 前置（自定义域 `maomaowang.top`）；`github.io` 301 到主站 |
 | **Firebase Auth** | Google / GitHub / 邮箱密码 / 游客；邮箱需验证；首页登录方式弹窗使用 Cloudflare Turnstile 真人验证 |
 | **Firestore** | `scores`（排行榜）、`special`（呼吸灯名单）、`blog_posts`（在线文章）、`site_announcement`（公告）；`contact_messages`、用户/TTS 词表/偏好由站长后台 API 用 Admin SDK 访问；集合与安全规则见 [`firestore.rules`](./firestore.rules) 与 [`docs/firestore-rules.md`](./docs/firestore-rules.md) |
-| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v132"`、`CORE_ASSETS` 207 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v39`） |
+| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v133"`、`CORE_ASSETS` 207 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v39`） |
 | **站长后台 API** | `maomao-admin-api`（Render）：用户管理、留言列表/收发、部分站长操作；带限频与安全头（具体实现见其后端仓库，不在本仓库） |
 | **TTS 资源** | 声库模型在公开仓库 `maomao-site-assets` 的 `tts/`（raw + CORS）；本地预览可从仓库外 `_offsite-assets/tts/models` 回退 |
 | **本地预览** | `tokens-server.js`：只用 Node 内置模块的静态预览服务器，端口 `PORT`（默认 3000）；TTS 本地模型回退也在这里处理 |
@@ -297,8 +297,8 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 **版本与缓存约定（一句话版）**：
 
-- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=26`、`site-pages.css?v=21`、`site-shell.js?v=27`、`site-icons.css/js?v=1`、`main.js?v=37`、`report.js?v=5`、`share.js/css?v=2`、`share-lazy.js?v=1`）；多个页面共用的文件要各页同步。
-- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v132`）与 `main.js` 注册的 `/sw.js?v=132`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
+- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=26`、`site-pages.css?v=21`、`site-shell.js?v=27`、`site-icons.css/js?v=1`、`main.js?v=38`、`blog/dynamic.js?v=8`、`report.js?v=5`、`share.js/css?v=2`、`share-lazy.js?v=1`）；多个页面共用的文件要各页同步。
+- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v133`）与 `main.js` 注册的 `/sw.js?v=133`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
 - 只改源文件，不手改生成物：塔防 `game.html` 用 `build.js` 重建；博客页面用 `scripts/build-blog.mjs` 重建；`gate.js` 由两个源合并。
 - **纯注释 / 纯文档改动**（语义等价）按仓库约定不需要升版本号。
 
@@ -375,6 +375,7 @@ git diff --check
 
 ## 🔄 最近更新
 
+- **2026-12-27 晚（动态文章代码块修复）**　修复 `blog/dynamic.js` 的 Markdown 解析器：闭围栏前误调 `flush()` 会把代码行当成普通段落输出，`<pre>` 里只剩语言标签；现在只在开围栏时收尾段落。`blog/dynamic.js?v=8`、`main.js?v=38`、`sw.js` 的 `CACHE_NAME="maomao-v133"` 并注册 `/sw.js?v=133`（`CORE_ASSETS` 仍 207 项）。本地 Playwright Firefox 加真实 Firestore 验证动态文章 3 个代码块都渲染进 `pre > code`（111/94/55 字符），正文没有泄漏代码行，无 pageerror；线上 Pages 构建成功，`blog/dynamic.js?v=8` 已含修复。
 - **2026-12-27 晚（手机端收尾轮）**　① **排行榜本周目标**：8 个游戏各配固定目标 + 一句挑战提示 +「去玩」按钮，总览 / 单游戏 / 空榜都显示；是否达标只看真实第一名成绩，**不写假数据**。② **Service Worker 新版本提示**：`main.js` 在已有旧 SW 控制的页面检测到新 SW 接管时，底部弹一条不打扰的提示（点「刷新更新」才 reload，可点「稍后」关闭）。③ **分享**：**移除二维码**（手写编码器对照未通过）；新增 `share-lazy.js` 给 TTS / 太阳系 / 塔防单文件页懒加载分享入口；动态文章加载后同步 og/twitter 标题摘要与 canonical/og:url；20 张分享卡重新生成并量化压缩（约 4.9MB→1.4MB，`?v=2`）。④ **TTS**：下载显示速度 / 剩余时间、取消下载（保留已完成分卷、可重试）、清理模型缓存（只清 `tts-web-models-*`）；`app.js?v=31`、`tts-web-v39`（SW 取消传播）。⑤ **博客**：无静态文章时输出 3 张骨架占位卡；首页 Firebase SDK 与 5 个辅助脚本改 `defer`。⑥ **历史遗留**：管理页成绩全量分页；围棋停一手清劫点、落子清零 `passCount`；塔防新局清旧无尽档、重复 `id="endlessBtn"` 改 `endlessQuickBtn`、机枪塔音色；`solar-system` 火星纹理修复 + 14 张贴图转 WebP（9.7→4.74MiB，署名保留）；`sitemap` 去过渡页补塔防页。⑦ **验证**：单测 21/21、TTS 48/48+39/39、分享 30/30+41/41、静态文章 5/5、太阳系 73/73、博客/首页 7/7、SW 7/7、排行榜 17/17、管理页 7/7+11/11、塔防 `deep54` 通过；Lighthouse 新测见 `docs/lighthouse.md`。⑧ **清理**：旧 bundle 与测试临时按站长授权清理（见 `docs/repo-size.md`）；未重写 main 历史。
 - **2026-12-27（本轮文档/部署事实 · 版本以本文件与 `sw.js` 为准）**　① **塔防外置**：APK 与源码包已迁到 GitHub Releases 固定地址 —— `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk` 与 `.../maomao-td-source.zip`，`games/td/` 不再保存二进制（源码包仍是旧 v9.19 快照，当前仓库 `games/td/source/src/` 为准）；`games/td/version.json` 的 `url`、`UPDATE_JSON_URL` 与支持页地址都已迁到 `https://maomaowang.top/...`。② **测速文件**：`assets/speedtest.bin` 改为 4MiB，测速按 3 轮累计 ≥10MiB（实际 12 MiB）计算。③ **KataGo**：`games/go/katago-test/assets/tfjs/` 第三方 wasm 已补齐（simd / threaded-simd / 基础版）。④ **TTS**：`tts-web/sw.js` 在模型分卷经 SW 中转时把页面取消传播到上游（`tts-web-v39`）。⑤ **塔防测试**：`games/td/source/test/` 59 个脚本。⑥ **注释、死代码与无障碍**：全站旧注释就地改写（HTML/JS/CSS/MJS/PY 中「【日期 注】」计数 0；`firestore.rules` 按红线未动）；删除确认无引用的 `toggleDevSub`、`plainText`、`backupBoard/previousBoard/confirmScore`、`OWNER_EMAIL(S)`、`SLX/SLY`、`render.html` 的 `text()` 与塔防旧 `TUT_STEPS`；共享 CSS 删除确认无引用的规则（`style.css` 65 条整规则 + 3 处部分选择器，四文件合计约 16KB，运行时 26 页 0 命中、320/390/1440 亮暗回归通过）；snake/fish/TTS 补 `<main>`/`h2`/`aria-label`，7 页移动端 A11y 全 100（LH 单次：home 89 / blog 72 / games 92 / snake 82 / fish 89 / tts 94 / owner 56，详见 `docs/lighthouse.md` §7）；文档瘦身并新增 `docs/归档-文档长文.md`。⑦ **当前版本**：`sw.js` `CACHE_NAME="maomao-v132"`（以 `sw.js` 为准）、`main.js?v=37`、`site-system.css?v=26`、`site-shell.js?v=27`、`share.js/css?v=2`、`share-lazy.js?v=1`、`tts-web/app.js?v=31`、`tts-web/sw.js` 的 `VERSION` 为 `tts-web-v39`。
 - **2026-12-27 16:25~16:40（仓库瘦身，无功能改动）**　`.git` 约 1.1G → 备份 + 本地安全清理 + 经站长同意处理 10 个旧 tag/Release 后 → **66M**（GitHub 全新克隆实测 67M），整仓 139M；`main` 历史未重写。备份与回滚、限制与新 `.gitignore` 规则见 [docs/repo-size.md](./docs/repo-size.md)。
