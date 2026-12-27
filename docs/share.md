@@ -12,7 +12,7 @@
 | `share-lazy.js`（`?v=1`） | 没有 site-shell 的页面用的懒加载器：点击 `[data-mm-share]`（或对 `role=button` 触发元素按 Enter/空格）时才注入 `/share.css` 与 `/share.js`，然后打开面板；加载失败退化为复制当前链接。不点不加载 share 资源。 |
 | `scripts/generate_share_cards.py` | Pillow 生成 1200×630 原创分享卡；20 个预设 key + `--article` 文章卡模式；`--only`/`--preview`/`--list`。2026-12-27 起每张先试 RGB PNG，再试 128 色量化版（MEDIANCUT + Floyd–Steinberg）取更小者。 |
 | `assets/share/og-<key>.png`（20 张，`?v=2`） | 同一批文件名，已重新生成压缩；清单见 §3。 |
-| `site-shell.js`（`?v=27`） | 有全站外壳的页面：顶栏图标 `#mmShareBtn`（≤620px 由 CSS 隐藏）与抽屉里“分享本页”按钮 `.mm-drawer-share`；首次点击才注入 `/share.css?v=2` 与 `/share.js?v=2`，失败退化为复制链接。 |
+| `site-shell.js`（`?v=27`） | 有全站外壳的页面：顶栏图标 `#mmShareBtn`（≤620px 由 CSS 隐藏）与抽屉里“分享本页”按钮 `.mm-drawer-share`；首次点击才注入 `/share.css?v=3` 与 `/share.js?v=3`，失败退化为复制链接。 |
 | 各页 `<head>` meta | §2 列出的页面已补 canonical / og / twitter。 |
 | `scripts/build-blog.mjs` | 博客列表页/静态文章页模板生成 `og:site_name`、`og:image`（og-blog.png / og-blog-post.png）、`twitter:card=summary_large_image` 等；`V` 表统一管理 site-config、site-icons、分享卡 ?v= 等版本。 |
 
@@ -50,7 +50,7 @@
 | 静态博客文章 `blog/<slug>/index.html`（当前已发布 0 篇） | 模板默认 og-blog-post.png | site-shell；需要单独出卡时用 `--article` |
 | `/owner/`（及旧管理页） | — | 后台页面保持 `noindex`，不参与分享，未加 og |
 
-说明：`/games/td/source/game.html` 由 `games/td/source/src/build.js` 生成，改 meta 要改 `src/index.html` 再重建；`blog/index.html`、静态文章页由 `scripts/build-blog.mjs` 生成，不手改。`games/td/source/game.html` 内联站点的 `/site-system.css?v=26` 等版本由构建脚本原样带入。
+说明：`/games/td/source/game.html` 由 `games/td/source/src/build.js` 生成，改 meta 要改 `src/index.html` 再重建；`blog/index.html`、静态文章页由 `scripts/build-blog.mjs` 生成，不手改。`games/td/source/game.html` 内联站点的 `/site-system.css?v=27` 等版本由构建脚本原样带入。
 
 ## 3. 分享卡（20 张，1200×630）
 
@@ -82,4 +82,4 @@
 - `node --check share.js` / `site-shell.js` / `share-lazy.js`，`python3 -m py_compile scripts/generate_share_cards.py` 通过。
 - `share-verify.cjs`：**30/30 通过**——桌面/手机入口+懒加载、role=dialog、预览、复制链接/标题+链接、锁滚动、Tab 陷阱、Esc/×/遮罩、焦点归还、系统分享成功/取消/失败、390 亮/320 暗抽屉无溢出、打开时方向键不启动游戏、减弱动效；**二维码按钮/面板/画布/API 均不存在**。
 - `share-lazy-verify.cjs`：通过项包括 TTS（390 亮 + 320 暗）、太阳系（390 暗，含键盘 Enter）、塔防（390 暗）的入口可见、打开前未加载 share.js、点击后打开且标题/域名正确、无二维码按钮、Esc 关闭、无 pageerror；另有动态文章分享（mock Firestore：标题/摘要/og:url/canonical 更新、面板标题、复制链接带 `?slug=demo-post`）与 17 个关键页 meta 审计（canonical/og:title/og:description/og:image/twitter 齐全、og:image 返回 200）。脚本对 `/blog/hello-blog/` 迁移页也已补分享 meta。
-- 状态：`sw.js` `CACHE_NAME=maomao-v132` 包含 20 张分享卡（`?v=2`）、`share.js/css?v=2`、`share-lazy.js?v=1`；`site-system.css?v=26`、`site-shell.js?v=27`、`main.js?v=37` 已全站 bump。
+- 状态：`sw.js` `CACHE_NAME=maomao-v134` 包含 20 张分享卡（`?v=2`）、`share.js/css?v=3`、`share-lazy.js?v=1`；`site-system.css?v=27`、`site-shell.js?v=28`、`main.js?v=39` 已全站 bump。

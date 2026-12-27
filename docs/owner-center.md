@@ -1,7 +1,7 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-27 瘦身轮：`sw.js` `maomao-v132`、`main.js?v=37`、`site-shell.js?v=27`、`owner/owner.css?v=6`、`owner/owner.js?v=12`、`tts-web/sw.js` `tts-web-v39`）。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-27 无障碍修复轮：`sw.js` `maomao-v134`、`main.js?v=39`、`site-shell.js?v=28`、`owner/owner.css?v=7`、`owner/owner.js?v=13`、`tts-web/sw.js` `tts-web-v40`）。
 
 - 入口：电脑端顶部导航右侧「站长」；手机端点右上角菜单，抽屉里「站长入口」；也可直接打开 `/owner/`。
 - 身份：未登录 → 只显示登录卡（Google / GitHub / 邮箱），没有退出按钮；非站长登录 → 只读提示，没有编辑表单；站长（对应 UID 且邮箱已验证）→ 工作台。
@@ -24,7 +24,7 @@
 
 ### 统一导航（7 项）
 - 总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐，由 `owner/owner-nav.js?v=1` 渲染，**只在 MMOwner 确认真实站长（UID 匹配 + 邮箱已验证）时出现**，普通用户/游客/退出时不会渲染任何后台链接。
-- `/owner/` 内 5 个标签无刷新切换并同步地址栏 `?tab=`；排行榜（`/games/admin.html`）与蜜罐（`/owner/honeypot.html`）整页跳转；旧 5 个管理页保留原 URL，套用 `owner/owner-admin.css?v=1` 统一皮肤并高亮对应导航项。
+- `/owner/` 内 5 个标签无刷新切换并同步地址栏 `?tab=`；排行榜（`/games/admin.html`）与蜜罐（`/owner/honeypot.html`）整页跳转；旧 5 个管理页保留原 URL，套用 `owner/owner-admin.css?v=2` 统一皮肤并高亮对应导航项。
 - 旧页：`games/admin.html`（排行榜管理）、`games/users.html`（用户）、`games/allplayers.html`（玩家汇总）、`games/contact-manager.html`（留言箱）、`owner/honeypot.html`（蜜罐看板）。**这些页面的脚本、接口、权限判断没有改动**，只加了皮肤与导航引用及少量布局包装。
 
 ### 文章编辑器
@@ -43,7 +43,7 @@
 
 ### 权限、清理与验证
 - 权限判断仍走 `site-config.js` 的 `MMOwner.isOwner(user)`（uid === SITE_OWNER_UID 且 emailVerified === true），未改后台接口、Firestore 规则或角色逻辑；身份切换用 `state.epoch` 作废旧响应，退出/降权调用 `clearSensitiveData()` 清空文章/公告/留言/蜜罐/表单 DOM 并移除导航。
-- 版本：`owner/owner.css?v=6`、`owner/owner.js?v=12`、新增 `owner/owner-admin.css?v=1`、`owner/owner-nav.js?v=1`；主站 `sw.js` `CACHE_NAME=maomao-v130` 已同步预缓存。
+- 版本：`owner/owner.css?v=7`、`owner/owner.js?v=13`、新增 `owner/owner-admin.css?v=2`、`owner/owner-nav.js?v=1`；主站 `sw.js` `CACHE_NAME=maomao-v130` 已同步预缓存。
 
 ---
 
