@@ -2,7 +2,7 @@
 /* ============================================================================
  * 文件：scripts/build-blog.mjs —— 静态博客生成器（Node 端 ES Module，只用 Node 标准库）
  * 用途：读取 blog/posts/*.md，生成 blog/index.html、blog/<slug>/index.html、blog/feed.xml，并重写根 sitemap.xml 的
- *       /blog/ 条目；为 MIGRATED 集合里的旧 slug 生成 noindex 跳转页（当前只有 hello-blog）；清理已删除文章遗留的
+ *       /blog/ 条目；为 MIGRATED 集合里的旧 slug 生成 noindex 跳转页（当前有 hello-blog、site-review-2026-12-27）；清理已删除文章遗留的
  *       旧生成目录（只认含 class="blog-article" 的目录）。生成物里的 HTML/JS 注释来自本文件的模板字符串。
  * 谁加载/调用：站长本地运行 node scripts/build-blog.mjs（草稿预览加 --drafts，预览产物不要提交）；
  *       GitHub Pages 只托管生成出的静态文件，访问页面时不会执行本脚本。
@@ -37,8 +37,8 @@ const OUT = path.join(ROOT, "blog");
 const SHOW_DRAFTS = process.argv.includes("--drafts");
 // 已迁移到 Firestore 的旧静态文章：只生成兼容重定向页（migratedPage() 生成的 noindex 页），不再进静态列表/feed/sitemap。
 // 新增迁移时把 slug 加进来，并把原 Markdown 从 blog/posts/ 移除（旧 URL 跳到 /blog/post.html?slug=<slug> 动态文章页）；
-// 若 blog/posts/<slug>.md 没删，下方迁移检查会抛错。当前只有 hello-blog，其 Markdown 源已删除。
-const MIGRATED = new Set(["hello-blog"]);
+// 若 blog/posts/<slug>.md 没删，下方迁移检查会抛错。当前有 hello-blog、site-review-2026-12-27，二者的 Markdown 源已删除。
+const MIGRATED = new Set(["hello-blog", "site-review-2026-12-27"]);
 // 资源版本集中维护：V 的每个键对应一个被引用的资源（siteConfig→site-config.js，siteIcons→site-icons.css/js，
 // shareCard→assets/share/og-*.png，siteSystem→site-system.css，sitePages→site-pages.css，siteShell→site-shell.js，
 // blogCss→blog/blog.css，blogJs→blog/blog.js，dynamicJs→blog/dynamic.js，blogTimeJs→blog/blog-time.js，
