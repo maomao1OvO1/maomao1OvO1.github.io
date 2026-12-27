@@ -83,8 +83,12 @@
     function flush() { if (buf.length) { out.push("<p>" + buf.join(" ") + "</p>"); buf = []; } }
     // 逐行解析：每轮取一行 raw；代码围栏内的行原样收进 buf（不再解析 Markdown），所以代码里的 # 或 * 不会被误当成标题/强调。
     while (i < lines.length) { var raw = lines[i++];
-      // 围栏行（以三个反引号开头）：先收尾已有段落；遇到开围栏进入代码模式并记住语言名，遇到闭围栏输出 pre/code，语言标签也经 esc。
-      if (raw.trim().indexOf("```") === 0) { flush(); if (!code) { code = true; lang = raw.trim().slice(3).trim(); buf = []; } else { out.push('<pre class="code-block"><span class="code-lang">' + esc(lang || "text") + "</span><code>" + esc(buf.join("\n")) + "</code></pre>"); code = false; buf = []; } continue; }
+      // 围栏行（以三个反引号开头）：只在开围栏时收尾已有段落并进入代码模式；闭围栏时不能先 flush，否则会把已收集的代码行当成普通段落输出，pre 里只剩语言标签。
+      if (raw.trim().indexOf("```") === 0) {
+        if (!code) { flush(); code = true; lang = raw.trim().slice(3).trim(); buf = []; }
+        else { out.push('<pre class="code-block"><span class="code-lang">' + esc(lang || "text") + "</span><code>" + esc(buf.join("\n")) + "</code></pre>"); code = false; buf = []; }
+        continue;
+      }
       // 代码模式中：这一行属于代码内容，原样收集（最后整体转义输出）。
       if (code) { buf.push(raw); continue; }
       // 空行：结束当前段落；代码模式里的空行已被上面的 if (code) 接住，不会走到这里。
