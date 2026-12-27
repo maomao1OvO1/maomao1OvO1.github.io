@@ -200,6 +200,6 @@
 
 ### 权限、清理与验证
 - 权限判断仍走 `site-config.js` 的 `MMOwner.isOwner(user)`（uid === SITE_OWNER_UID 且 emailVerified === true），未改后台接口、Firestore 规则或角色逻辑；身份切换用 `state.epoch` 作废旧响应，退出/降权调用 `clearSensitiveData()` 清空文章/公告/留言/蜜罐/表单 DOM 并移除导航。
-- 版本：`owner/owner.css?v=6`、`owner/owner.js?v=11`、新增 `owner/owner-admin.css?v=1`、`owner/owner-nav.js?v=1`；主站 `sw.js` `CACHE_NAME=maomao-v130` 已同步预缓存。
+- 版本：`owner/owner.css?v=6`、`owner/owner.js?v=11`、新增 `owner/owner-admin.css?v=1`、`owner/owner-nav.js?v=1`；主站 `sw.js` `CACHE_NAME=maomao-v130` 已同步预缓存（2026-12-27 排行榜种子轮后当前为 `maomao-v131`）。
 - 手机端验收（2026-12-27，Playwright Firefox 162，本地预览 + mock Firebase/Firestore/后台 API，**不是真实线上写入**）`owner-verify.cjs` **65/65 通过**：游客/普通用户/未验证站长的只读拦截与零后台请求；站长总览四卡数据；7 项导航与高亮；文章搜索/编辑/工具栏插入/未保存确认/保存修改/取消发布/删除；公告读取/未保存确认/重置/保存（写入 mock Firestore，links/updatedAt 正确、未写 level）；留言列表/长留言展开/删除确认与 `{id}` 请求；用户与玩家入口；刷新总览；退出清空敏感数据；390 亮色与 320 暗色无横向溢出、导航与按钮 ≥44px；API 403/500 与 Firestore 读取失败的「没有权限/读取失败」中文状态；旧 5 页统一导航/高亮/皮肤与游客门禁（390 与 1440）。
 - **未验证**：真实站长登录后的线上写入（文章/公告/留言删除/旧页改分等）需要站长本人真机走一遍；本机无真实凭据，全部是前端 mock；390 验证中曾出现过一次测量瞬间的 32px 溢出（淡入过渡期间），复测稳定后无溢出，已如实记录。

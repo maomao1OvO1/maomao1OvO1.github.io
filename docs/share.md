@@ -81,4 +81,4 @@
 - 修复记录：验证发现 390 宽时“复制标题+链接”按钮文字被站点公共按钮的 `white-space:nowrap` 继承而截断，已在 `share.css` 给动作按钮与标签显式 `white-space: normal`（验证脚本因此补了布局检查）；`share.js` 面板动作按钮默认隐藏二维码，原因见 §5.1。
 - 卡片：20 张全部生成到 `assets/share/`，`--list` 正常；`--article` 模式未在本次手机端重新跑（脚本逻辑未改，需真实文章数据时可再测）。
 - 页面 meta：脚本校验 17 个页面 canonical/og/twitter 齐全（见 `_tmp/redo-20261227/logs`），博客模板重建后 `blog/index.html` 含 `og:image`；塔防产物由源码重建只新增 meta 两行。
-- 缓存：`sw.js` `CACHE_NAME=maomao-v130` 包含 20 张分享卡、`share.js/css?v=1`；`site-shell.js?v=25`、`site-system.css?v=24` 已全站 bump。
+- 缓存：`sw.js` `CACHE_NAME=maomao-v130` 包含 20 张分享卡、`share.js/css?v=1`；`site-shell.js?v=25`、`site-system.css?v=24` 已全站 bump。（注：之后排行榜种子轮已升到 `maomao-v131`、`main.js?v=36`；分享相关版本未变。）
