@@ -105,9 +105,9 @@
   var db = null;
   var booted = false;
 
-  // 工作台内置的五个标签（导航键与面板 id 一一对应：overview→tabOverview、posts→tabPosts…）。
-  // 排行榜（/games/admin.html）与蜜罐（/owner/honeypot.html）是独立页面，不在这个数组里。
-  var TABS = ["overview", "posts", "ann", "messages", "people"];
+  // 工作台内置的六个标签（导航键与面板 id 一一对应：overview→tabOverview、posts→tabPosts…）。
+  // 「访问记录」面板由共用组件 owner/visit-log.js 渲染；排行榜（/games/admin.html）与蜜罐（/owner/honeypot.html）是独立页面，不在这个数组里。
+  var TABS = ["overview", "posts", "ann", "messages", "people", "visits"];
 
   /**
    * 把 Firebase 的英文错误码翻译成新手/站长能看懂的中文，绝不直接显示原始异常。
@@ -527,7 +527,7 @@
   function panelIdFor(tab) { return "tab" + tab.charAt(0).toUpperCase() + tab.slice(1); }
   /**
    * 从地址栏推导站长登录后应打开的初始标签：带 ?post= 时打开文章（随后自动打开该文章编辑器）；
-   * 带 ?tab=posts|ann|messages|people 时打开对应标签；其它一律总览。
+   * 带 ?tab=posts|ann|messages|people|visits 时打开对应标签；其它一律总览。
    * @returns {string} 标签键（TABS 之一）。
    */
   function tabFromLocation() {
@@ -535,7 +535,7 @@
     try { q = new URLSearchParams(location.search); } catch (e) { return "overview"; }
     if (q.get("post")) return "posts";
     var t = q.get("tab");
-    if (t === "posts" || t === "ann" || t === "messages" || t === "people") return t;
+    if (t === "posts" || t === "ann" || t === "messages" || t === "people" || t === "visits") return t;
     return "overview";
   }
   /**
@@ -579,6 +579,10 @@
     if (tab === "posts" && state.docsStatus === "error") loadPosts();
     if (tab === "ann" && state.annStatus === "error") loadAnnouncement(false);
     if (tab === "messages" && (state.messagesStatus === "idle" || state.messagesStatus === "error")) loadMessages(false);
+    // 访问记录由共用组件按需加载：只有真站长本人切到这个标签时才发列表/统计请求。
+    if (tab === "visits") {
+      try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
+    }
   }
   /**
    * 切换标签的界面状态（不处理未保存确认，那由 switchTab 做）。
@@ -683,6 +687,10 @@
     var startTab = tabFromLocation();
     showPanelImmediate(startTab);
     syncNavActive(startTab);
+    // 直接带 ?tab=visits 打开时，访问记录组件按需加载；其它标签不触发它的请求。
+    if (startTab === "visits") {
+      try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
+    }
     // 四块数据并行读取，各自维护 loading/ok/error 状态并重绘总览与对应面板；全部是真实请求，不写假数据。
     loadPosts();
     loadAnnouncement(false);
@@ -1816,7 +1824,7 @@
       } else auth.signOut();
     });
 
-    // 统一后台导航：由 owner-nav.js 渲染 <a class="adm-nav-item" data-nav="…">；这里拦截 /owner/ 内的五个标签链接，
+    // 统一后台导航：由 owner-nav.js 渲染 <a class="adm-nav-item" data-nav="…">；这里拦截 /owner/ 内的六个标签链接，
     // 不刷新页面直接切换（有未保存修改会先走 switchTab 的二次确认）；「排行榜」「蜜罐」是独立页面，照常整页跳转。
     document.addEventListener("click", function (e) {
       var a = e.target && e.target.closest ? e.target.closest("a.adm-nav-item[data-nav]") : null;

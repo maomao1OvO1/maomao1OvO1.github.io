@@ -6,6 +6,7 @@
   数据来源：只调用站长专用统计接口，不直读 Firestore；页面不硬编码命中记录。
   隐私：看板只展示时间、类型（打开假后台/试登录）、来源概览、路径；后端从未保存账号或密码原文。
   样式：复用 site-system.css / site-pages.css 的设计 token 与背景，专属布局在 honeypot.css；亮/暗主题、390 手机与 1440 桌面均自适应。
+  2026-12-28：新增「访问记录」标签页，复用 /owner/ 同一份 owner/visit-log.js + visit-log.css 组件；蜜罐原有统计/表格/权限不变。
   安全边界：前端只在 MMOwner.isOwner 为真（真实 Firebase User + UID 匹配 + emailVerified === true）时显示看板并调用统计接口；
             非站长不发请求、不渲染数据。前端隐藏不是安全边界，统计接口每次都由后端 requireOwner 独立校验。注释不记录真实 UID、邮箱或 Token。
 -->
@@ -15,7 +16,7 @@
   <!-- 区块：文档头部资源 —— robots 用 noindex,nofollow 阻止被搜索收录；先同步加载 site-config.js（提供 window.MMOwner 等公共助手，必须先于 honeypot.js），
        再加载全站设计 token 样式 site-system.css / site-pages.css 与本页专属 honeypot.css（?v= 为缓存版本键，改资源时按仓库惯例递增）。 -->
   <meta charset="UTF-8">
-  <script src="/site-config.js?v=8"></script>
+  <script src="/site-config.js?v=9"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="description" content="站长中心 · 蜜罐看板（仅站长可看）">
@@ -27,6 +28,8 @@
   <link rel="stylesheet" href="/owner/honeypot.css?v=1">
   <!-- 统一后台皮肤与导航：owner-admin.css 在 honeypot.css 之后加载，只补充导航与少量对齐，不改看板逻辑。 -->
   <link rel="stylesheet" href="/owner/owner-admin.css?v=2">
+  <!-- 访问记录共用组件样式（只作用于 .vl-*，不覆盖蜜罐原有样式）。 -->
+  <link rel="stylesheet" href="/owner/visit-log.css?v=1">
 </head>
 <!-- data-admin-page="honeypot"：owner-nav.js 据此把「蜜罐」高亮为当前页；mm-admin-page 触发统一后台皮肤。 -->
 <body class="mm-page mm-honeypot-page mm-admin-page" data-admin-page="honeypot">
@@ -65,6 +68,14 @@
 
       <!-- 状态三：真实站长看板；数据全部来自站长专用统计接口（地址见 honeypot.js 顶部常量），DOM 默认空、无硬编码记录。 -->
       <section id="hpBoard" class="hp-board" hidden aria-label="蜜罐命中统计">
+        <!-- 标签切换：蜜罐捕获（原有功能） / 访问记录（2026-12-28 新增，共用组件加载）。按钮由 honeypot.js 末尾的 setupVisitTabs() 控制显隐，
+             切换只改两个面板的 hidden 与 aria-selected，不改动蜜罐原有统计接口、DOM id 与数据。 -->
+        <div class="vl-tabs" role="tablist" aria-label="蜜罐看板分区">
+          <button type="button" class="vl-tab is-active" id="hpTabHoney" role="tab" aria-selected="true" aria-controls="hpHoneyPanel">蜜罐捕获</button>
+          <button type="button" class="vl-tab" id="hpTabVisits" role="tab" aria-selected="false" aria-controls="hpVisitsPanel" tabindex="-1">访问记录</button>
+        </div>
+        <!-- 原有蜜罐看板内容整体包在 #hpHoneyPanel 中，内部节点 id 一个未改；honeypot.js 只认这些 id，不依赖外层结构。 -->
+        <div id="hpHoneyPanel" role="tabpanel" aria-labelledby="hpTabHoney">
         <!-- 区块：看板工具栏 —— 左侧标题与 #hpUpdated（“更新于 …（北京时间）”或“正在读取最新记录…”），右侧 #hpRefresh 手动刷新按钮（请求期间禁用并显示“刷新中…”）。 -->
         <div class="hp-toolbar">
           <div>
@@ -118,18 +129,26 @@
             </table>
           </div>
         </section>
+        </div><!-- /#hpHoneyPanel -->
+        <!-- 访问记录面板：与 /owner/ 的「访问记录」同一份组件、同一组接口、同一权限；组件在真正切到本标签时才加载，
+             游客/普通用户即使看到 DOM 也没有数据（后端 requireOwner 独立拒绝 401/403）。 -->
+        <div id="hpVisitsPanel" role="tabpanel" aria-labelledby="hpTabVisits" hidden>
+          <div data-visit-log></div>
+        </div>
       </section>
     </div>
   </main>
 
   <!-- 区块：尾部脚本 —— 只加载 Firebase compat 版 app/auth（仅用于确认当前登录身份并取短期 ID Token，不加载 Firestore SDK）、
-       firebase-config.js 提供的公开前端配置，以及本页唯一业务脚本 honeypot.js（defer，等 DOM 就绪后执行）。
+       firebase-config.js 提供的公开前端配置、蜜罐业务脚本 honeypot.js（defer，等 DOM 就绪后执行）与访问记录共用组件 visit-log.js。
        本页不包含文章/公告编辑逻辑，也不直读 Firestore；统计请求与权限校验都交给站长专用接口和后端 requireOwner。 -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="/firebase-config.js?v=2"></script>
-  <script src="/owner/honeypot.js?v=1" defer></script>
+  <script src="/owner/honeypot.js?v=2" defer></script>
+  <!-- 访问记录共用组件：与 /owner/ 使用同一份 owner/visit-log.js；只在真实站长切到「访问记录」标签时请求数据。 -->
+  <script src="/owner/visit-log.js?v=1" defer></script>
   <!-- 统一后台导航：owner-nav.js 只在 MMOwner.onChange 确认真实站长后才渲染；游客/普通用户的 DOM 里不会出现导航链接。 -->
-  <script src="/owner/owner-nav.js?v=1" defer></script>
+  <script src="/owner/owner-nav.js?v=2" defer></script>
 </body>
 </html>

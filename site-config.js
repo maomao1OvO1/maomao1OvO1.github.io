@@ -18,7 +18,7 @@
    ========================================================================== */
 /* ----------------------------------------------------------------------------
    【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=8"></script>），必须早于主题、外壳和页面脚本执行。
+   （例如 <script src="/site-config.js?v=9"></script>），必须早于主题、外壳和页面脚本执行。
    【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
    window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
    window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
@@ -366,4 +366,23 @@ window.SITE_ANNOUNCEMENT = {
     mmTransitionsScript.async = false;
     (document.head || document.documentElement).appendChild(mmTransitionsScript);
   } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }
+})();
+
+/* ===== 2026-12-28：全站公开页面访问日志加载器 =====
+ * 站点所有公开页面都同步加载本文件；这里只在非后台路径动态插入 /visit-log.js?v=1（async，不阻塞首屏）。
+ * /owner/ 与 /old-admin/ 是站长后台/诱饵后台，不加载采集脚本；采集脚本自身也会再次按路径兜底跳过。
+ * 使用动态插入而不是改 70 多个 HTML，是为了让以后新生成的博客/动态页也能自动带上访问日志。
+ */
+(function () {
+  "use strict";
+  try {
+    var p = location.pathname || "/";
+    if (/^\/(?:owner|old-admin)(?:\/|$)/.test(p)) return; // 后台页面不记录
+    if (document.querySelector("script[data-mm-visit-log]")) return; // 防止重复插入
+    var s = document.createElement("script");
+    s.src = "/visit-log.js?v=1";
+    s.async = true;
+    s.setAttribute("data-mm-visit-log", "");
+    (document.head || document.documentElement).appendChild(s);
+  } catch (e) {}
 })();

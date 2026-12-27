@@ -1,7 +1,7 @@
 /* ============================================================================
  * 文件：owner/owner-nav.js —— 站长后台统一主导航组件（2026-12-27 下午重做新增）
  * 用途：在 /owner/ 与五个旧管理页（排行榜管理、用户管理、玩家汇总、旧留言箱、蜜罐看板）里
- *       渲染同一组后台导航：总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐。
+ *       渲染同一组后台导航：总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐 / 访问记录。
  * 被谁加载：owner/index.html、owner/honeypot.html、games/admin.html、games/users.html、
  *       games/allplayers.html、games/contact-manager.html（均 defer，并在 site-config.js 之后）。
  * 依赖：window.MMOwner.onChange（site-config.js 提供的全站统一站长判定：真实 Firebase User + UID 匹配 + 邮箱已验证）。
@@ -29,7 +29,8 @@
     { key: "messages", label: "留言", href: "/owner/?tab=messages" },
     { key: "people", label: "用户与玩家", href: "/owner/?tab=people" },
     { key: "ranking", label: "排行榜", href: "/games/admin.html" },
-    { key: "honeypot", label: "蜜罐", href: "/owner/honeypot.html" }
+    { key: "honeypot", label: "蜜罐", href: "/owner/honeypot.html" },
+    { key: "visits", label: "访问记录", href: "/owner/?tab=visits" }
   ];
 
   // body[data-admin-page] 的值 → 导航键。旧页只需在 body 上写一个语义名，不需要知道导航内部键名。
@@ -52,16 +53,17 @@
    * 旧管理页看 body[data-admin-page]；/owner/ 看地址栏 ?tab= 参数（总览是默认值）。
    */
   function keyFromLocation() {
-    var body = document.body;
-    var page = body ? body.getAttribute("data-admin-page") : "";
-    if (page && PAGE_TO_KEY[page]) return PAGE_TO_KEY[page];
+    // /owner/ 优先看地址栏 ?tab=（body[data-admin-page="owner"] 只能代表“总览”，否则直达 ?tab=visits 时会把导航高亮成总览）。
     if (location.pathname === "/owner/" || location.pathname === "/owner/index.html") {
       var tab = "";
       try { tab = new URLSearchParams(location.search).get("tab") || ""; } catch (e) { tab = ""; }
-      // 只有这五个标签由 /owner/ 内部承载；其它值（或无参数）都按总览处理。
-      if (tab === "posts" || tab === "ann" || tab === "messages" || tab === "people") return tab;
+      // 这些标签由 /owner/ 内部承载；其它值（或无参数）都按总览处理。
+      if (tab === "posts" || tab === "ann" || tab === "messages" || tab === "people" || tab === "visits") return tab;
       return "overview";
     }
+    var body = document.body;
+    var page = body ? body.getAttribute("data-admin-page") : "";
+    if (page && PAGE_TO_KEY[page]) return PAGE_TO_KEY[page];
     return "";
   }
 
@@ -135,7 +137,7 @@
 
   /**
    * 供 /owner/ 的 owner.js 调用：切换当前高亮的导航键（不触发页面跳转、不改 URL）。
-   * @param {string} key 导航键（overview/posts/ann/messages/people/ranking/honeypot）。
+   * @param {string} key 导航键（overview/posts/ann/messages/people/ranking/honeypot/visits）。
    * @returns {void}；若导航尚未渲染（例如身份回调稍后才到），只记录键，等 render() 时应用。
    */
   function setActive(key) {

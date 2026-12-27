@@ -1,11 +1,60 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-27 无障碍修复轮：`sw.js` `maomao-v135`、`main.js?v=40`、`site-shell.js?v=28`、`owner/owner.css?v=7`、`owner/owner.js?v=13`、`tts-web/sw.js` `tts-web-v40`）。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 访问日志轮：`sw.js` `maomao-v136`、`main.js?v=41`、`site-config.js?v=9`、`site-shell.js?v=29`、`owner/owner.css?v=7`、`owner/owner.js?v=14`、`owner/owner-nav.js?v=2`、`owner/honeypot.js?v=2`、`owner/visit-log.js/css?v=1`、`tts-web/sw.js` `tts-web-v41`）。
+
+## 2026-12-28 · 访问记录（全站访问日志）
+
+> 站长要求：只要有人访问公开页面，就静默记录 IP 与浏览器能静默收集的常规字段；站长在 `/owner/` 与 `/owner/honeypot.html` 两处后台查看。数据只站长可见，不公开暴露。
+
+### 两处入口
+
+- **`/owner/` 站长中心**：统一导航新增第 8 项「访问记录」（`/owner/?tab=visits`），标签面板 `#tabVisits` 内挂载 `[data-visit-log]`；`owner.js` 在切到该标签时调用 `window.MMVisitLog.activate()`。默认打开总览**不会**发访问日志请求；直接用 `?tab=visits` 打开会自动加载。
+- **`/owner/honeypot.html` 蜜罐看板**：保留原「蜜罐捕获」统计、表格、刷新、空/错/无权限状态不变，新增「访问记录」标签页（`#hpTabVisits` / `#hpVisitsPanel`），复用同一份 `owner/visit-log.js` + `owner/visit-log.css`，切到该标签时才懒加载；两页共用同一 API、同一套 `MMOwner` 判断。
+- 两处组件的界面：概览（今日访问、今日独立 IP、保留记录总数、保留周期；热门页面/来源主机/设备/浏览器/系统/国家 Top 列表）、筛选（开始/结束时间、IP/访客标识、路径/标题、设备/浏览器/系统、每页 20/50/100/200 条）、分页（「加载更早记录」用 `beforeTs`）、每条展开完整 JSON、单条删除（二次确认）、清空（二次确认 + 后端 `confirm:true`）、本地 CSV 导出（BOM、转义、防公式注入）、刷新、加载/空/失败/无权限状态。
+- 安全与体验：所有不可信字段（IP、UA、URL、标题、来源、分类名等）只用 `createElement` + `textContent` 写入，JSON 详情也在 `<pre>` 文本里；从不 `innerHTML`。`/owner/`、`/old-admin/` 是后台页，不加载也不上报公开访问日志（访客在 `/old-admin/` 的尝试仍只进原 `honeypot_events`，不合并）。按钮 ≥44px；390 手机卡片化、1440 桌面多列；亮/暗沿用 `--mm-*` token，无横向溢出。
+
+### 前端采集（`visit-log.js`，`?v=1`）
+
+- 加载方式：`site-config.js` 在非后台页面动态插入 `/visit-log.js?v=1`（`async`，不阻塞首屏）；没有 `site-config.js` 的公开跳转页/源码页在页面里显式带 `defer`。每页每次加载只发 **1 次** `POST /api/visit-log`；`pageshow(persisted)` 不重发；未做页面停留/滚动二次 beacon。失败静默、不重试、不写 `console.error`。
+- 发送：优先 `fetch(..., { keepalive:true, credentials:"omit", mode:"cors" })` + `Content-Type: application/json`；fetch 不可用/异常时退回 `navigator.sendBeacon` 的 `Blob(text/plain)`（后端会安全 JSON.parse）。请求体上限 16KB。
+- **最终字段清单**（有则记，没有就省略；后端白名单同名）：
+  - `page`：`href / origin / pathname / search / hash / title / referrer / type`（type 取值：`home / games / game / game-go / ranking / blog / blog-post / tts / tts-redirect / td-redirect / td-game / hardware / camera-test / solar-system / media / blocked / other`）。
+  - `browser`：`userAgent`、`uaData{brands[{brand,version}], mobile, platform}`（仅 UA-CH 低熵字段，不调用 getHighEntropyValues）、`platform`、`language`、`languages[]`、`hardwareConcurrency`、`deviceMemory`、`maxTouchPoints`、`cookieEnabled`、`onLine`、`doNotTrack`、`pdfViewerEnabled`、`plugins{count,names[≤20]}`。
+  - `screen`：`width / height / availWidth / availHeight / colorDepth / pixelDepth / innerWidth / innerHeight / outerWidth / outerHeight / dpr / orientationType / orientationAngle`。
+  - `locale`：`timeZone`、`locale`、`timezoneOffset`。
+  - `env`：`colorScheme`、`reducedMotion`、`contrast`、`pointer`、`hover`、`anyPointer`、`connection{effectiveType, downlink, rtt, saveData}`（Network Information 支持才记）。
+  - `fingerprint`：`canvasHash`（canvas 小样本渲染后只取 `toDataURL` 的哈希，不记原图）、`webglVendor`、`webglRenderer`（`WEBGL_debug_renderer_info` 可用时才读）、`visitorHash`（上述稳定字段 + 本地随机标识的哈希）。
+  - `local`：`vid`（`localStorage.mm_vid`，首次随机生成）、`firstSeen`（`mm_first_seen`）、`visits`（`mm_visits`，每次公开页加载 +1）、`sid`（`sessionStorage.mm_sid`，本次会话随机）。
+  - `perf`：`redirect / dns / tcp / tls / ttfb / domContentLoaded / load`（毫秒）、`transferSize`、`visibilityState`、`historyLength`。load 后稍等 250ms 发送，让 `loadEventEnd` 落值；4 秒兜底。
+  - 不发送：输入框/密码/登录 token/Authorization/Cookie 值/剪贴板/摄像头/麦克风/精确位置/第三方追踪或广告标识；浏览器不弹任何权限。
+- 本地标识键：`mm_vid`、`mm_first_seen`、`mm_visits`、`mm_sid`，只用于匿名统计，不读任何业务/登录数据。
+
+### 后端接口与集合（`maomao-admin-api`，构建 `sec-20261228-1`）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/visit-log` | 公开 | 采集入口：请求体 ≤16KB；按 IP 40 次/分钟；JSON 或 `text/plain` JSON 文本；顶层字段白名单、嵌套字段类型/范围校验、字符串截断（href/referrer 2048、UA 1024、header 1024、title 512 等）。成功 204，不返回数据。 |
+| POST | `/api/visit-log/list` | 站长 | Body `{limit?, beforeTs?, fromTs?, toTs?, path?, ip?, device?}`；按 `tsMs` 倒序，默认 50、最大 200；返回 `{ok, items, nextCursor, limit, hasFilter}`。path/ip/device 为不区分大小写的包含匹配（服务端从最近最多 500 条扫描后过滤）；时间范围用 `tsMs`。 |
+| POST | `/api/visit-log/stats` | 站长 | 返回 `{today, todayUniqueIps, total, topPages, topReferrers, topDevices, topBrowsers, topOs, topCountries, retentionDays, sampled...}`；今日按北京时间零点切分。 |
+| POST | `/api/visit-log/delete` | 站长 | Body `{id}`（仅字母数字 `_` `-`，1–128）；不存在 404。 |
+| POST | `/api/visit-log/clear` | 站长 | Body `{confirm:true, beforeTs?}`；不传 `confirm:true` 返回 400；单次最多删 5000 条，返回 `{deleted, hasMore}`；只动 `visit_logs`。 |
+
+- **鉴权**：`list/stats/delete/clear` 全部复用 `requireOwner`（Firebase ID Token 验签 + 站长 UID + `email_verified === true`，若配 `OWNER_EMAIL` 还需邮箱匹配）；未登录 401、普通用户 403。公开采集接口不返回任何已存数据。
+- **服务端记录结构**（集合 `visit_logs`，字段白名单）：`ts`（`serverTimestamp()`）、`tsMs`（单调递增的毫秒数字，用于排序/分页）、`source:"server"`、`ip`（优先 `cf-connecting-ip` → `x-forwarded-for` 第一段 → `req.ip`，仅合法 IPv4/IPv6）、`ipChain`（原样 XFF，截断 1024）、`headers`（小写键、最多 80 个、每个 ≤1024；**丢弃** `authorization`、`cookie`、`proxy-authorization`、`set-cookie`）、`method`、`protocol`、`host`、`origin`、`userAgent`、`ua{browser,browserVersion,os,osVersion,deviceType}`、`cf{cf-ipcountry,cf-region,cf-region-code,cf-ipcity,cf-timezone,cf-ipcontinent,cf-asn,cf-ray,cf-visitor,cf-worker,cf-connecting-ip}`（存在才写）、`requestId`（`cf-ray` 或 `x-request-id`）、`client`（校验后的前端 payload）、`schemaVersion:1`。
+- **保留/清理**：默认保留 **90 天**；`VISIT_LOG_RETENTION_DAYS` 可在 Render 环境变量调整（夹紧 1–365）。每次成功写入后最多每 10 分钟清理一批（≤100 条）过期记录，失败不影响写入。站长可单条删除或二次确认清空；清空只删 `visit_logs`，不碰 `honeypot_events`、`visitors`、`contact_messages`、用户/TTS 等数据。**不会写入或覆盖**现有 `visitors`（`/api/hello` 游客编号）、`contact_messages`、`special`。
+- **Firestore 规则**：`firestore.rules` 末尾默认 `/{document=**}` 已全部拒绝；本轮另加显式 `match /visit_logs/{docId} { allow read, write: if false; }`。**本机没有 Firebase Rules 发布凭据，未发布线上**；线上现有默认拒绝已能阻止客户端直读/直写，后台通过 Admin SDK 访问。不要为了看板放开规则。
+- **隐私说明位置**：主站页脚（`site-shell.js` 注入）、`tts-web/index.html` 页脚、`solar-system/index.html` 页脚均写了「本站会记录访问日志（IP、浏览器/设备等常规信息）用于安全与统计，仅站长可见。」`README` 的「登录、安全与隐私」也有说明；不新增弹窗/同意条/打断层。
+
+### 验证与未验证
+
+- 后端本地（假 Firestore + 真 express/cors）**33/33 通过**：正常写入、IP 优先级/XFF 回退、text/plain 兜底、凭据头不入库、字段保留、未知字段/数组/类型错误拒绝、超长截断、16KB 413、CORS 白名单预检、40/分钟限流、list/stats/delete/clear 未登录 401 / 普通用户 403 / 站长 200、筛选与分页、清空只动 `visit_logs`。
+- 前端本地 Playwright Firefox 162（真实页面 + mock Firebase/API，**不写线上**）**51/51 通过**：公开页只发 1 次且字段/体积正确、后台页 0 次、pageshow 不重发、同上下文 `mm_vid` 稳定/`visits` 递增；`/owner/` 默认总览不请求访问日志、切标签后 8 项导航与 50 条列表/统计；分页/筛选/展开/删除取消与确认/清空取消与确认；401/403/500 中文状态；游客/普通用户零请求；蜜罐页原有统计不受影响且切回仍保留；`<script>/<img>` 注入均未执行；390 亮/暗与 1440 亮/暗无横向溢出、按钮 ≥44px、无 pageerror/日志 console.error。
+- **未验证**：真实站长登录后的线上查看/删除/清空（本机无真实凭据）；Render 真实写入与自动清理（推送后看 `/api/health` 与真实页面）；`firestore.rules` 发布与回读（无凭据）。站长最小验证：登录 `/owner/` → 访问记录 → 刷新/筛选/展开/删除一条测试记录/清空（二次确认）；线上访问一个公开页后回后台确认出现记录。
 
 - 入口：电脑端顶部导航右侧「站长」；手机端点右上角菜单，抽屉里「站长入口」；也可直接打开 `/owner/`。
 - 身份：未登录 → 只显示登录卡（Google / GitHub / 邮箱），没有退出按钮；非站长登录 → 只读提示，没有编辑表单；站长（对应 UID 且邮箱已验证）→ 工作台。
-- 工作台分三个标签：
+- 工作台标签（后续重做后为总览 / 文章 / 公告 / 留言 / 用户与玩家，2026-12-28 新增访问记录；下面是最初三个标签的说明，以新章节为准）：
   1. **文章**：列表可按状态/类型筛选和搜索；「新建文章」进入编辑视图（一次只做一件事），可填标题/slug/类型/发布时间/标签/摘要/封面/正文；**发布时间是日期+时间控件（`datetime-local`，北京时间、精确到分钟；旧只有日期的文章按当天 00:00 处理）**；支持工具栏和实时预览；草稿可「保存草稿」「发布」，**已发布文章用「保存修改」直接保存并保持发布**，另有「取消发布」「删除」（二次确认）；保存后 slug 锁定，离开未保存内容会提示。
   1.1 **自动打开/快捷操作**：`/owner/?post=<slug>` 会自动打开该文章；`&focus=date` 会把焦点定位到发布时间。博客列表和动态文章页（仅站长登录时）有「编辑 / 改时间 / 删除」快捷按钮；删除走 Firestore ID Token + 规则校验。静态 Markdown 文章不在站长中心管理（《博客开张》已迁移到 Firestore，旧地址保留重定向）。
   2. **公告**：文字（不限字数，仅受 Firestore 单文档大小限制）、任意多条链接（每行 URL + 可选链接文字，可增删）、显示范围、启用开关、**公告级别（普通 / 紧急，2026-12-26 新增）**；保存前实时预览（含级别徽标与说明）；普通只在导航下方出公告条，紧急才自动弹一次克制弹窗；「换新 ID（重新显示公告条）」生成新 ID 让关闭过公告条的访客重新看到公告条，紧急弹窗仍受同访客 7 天冷却与已读记忆限制，不会无脑重弹；「重置为已保存的内容」放弃未保存改动。
@@ -95,6 +144,7 @@
 
 ## 验证与边界
 
-- 手机端验收（2026-12-27，Playwright Firefox 162，本地预览 + mock Firebase / Firestore / 后台 API，**不是真实线上写入**）`owner-verify.cjs` **65/65 通过**：游客 / 普通用户 / 未验证站长的只读拦截与零后台请求；站长总览四卡；7 项导航与高亮；文章编辑保存、公告保存（不写 `level`）、留言删除确认；390 亮色与 320 暗色无横向溢出、导航与按钮 ≥44px；API 403/500 与 Firestore 读取失败的中文状态；旧 5 页统一导航 / 高亮 / 皮肤。
-- **未验证**：真实站长登录后的线上写入（文章 / 公告 / 留言删除 / 旧页改分）需要站长本人真机走一遍；本机无真实凭据，全部是前端 mock。
+- **2026-12-28 访问日志轮**：后端假 Firestore 33/33、前端 Playwright mock 后台 51/51 通过；覆盖采集/权限/分页/筛选/删除/清空/蜜罐面板/非站长/390 与 1440 亮暗/注入防护，详见上节。
+- 手机端验收（2026-12-27，Playwright Firefox 162，本地预览 + mock Firebase / Firestore / 后台 API，**不是真实线上写入**）`owner-verify.cjs` **65/65 通过**（当时统一导航 7 项；2026-12-28 新增「访问记录」后为 8 项）：游客 / 普通用户 / 未验证站长的只读拦截与零后台请求；站长总览四卡；7 项导航与高亮；文章编辑保存、公告保存（不写 `level`）、留言删除确认；390 亮色与 320 暗色无横向溢出、导航与按钮 ≥44px；API 403/500 与 Firestore 读取失败的中文状态；旧 5 页统一导航 / 高亮 / 皮肤。
+- **未验证**：真实站长登录后的线上写入（文章 / 公告 / 留言删除 / 旧页改分 / 访问记录查看、删除、清空）以及 Render 线上访问日志写入与自动清理需要站长本人真机走一遍；本机无真实凭据，全部是前端 mock 或本地假 Firestore。
 - 真正权限由 `firestore.rules` 与后台 API 强制校验；前端隐藏入口只是体验。规则发布/备份记录见 [`docs/firestore-rules.md`](./firestore-rules.md)。

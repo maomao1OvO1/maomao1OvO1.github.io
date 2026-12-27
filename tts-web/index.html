@@ -6,7 +6,7 @@
      页面本身只公开浏览器本地合成能力：没有向页面下发站长账号令牌、管理凭据、服务账号或任何私钥，也不调用站长后台 API。
      样式沿用 games/tts.html（旧声库实验室，现已重定向到本页）的黑紫风格 + 深色适配；样式全部写在本页内联 <style>，没有独立 CSS 文件。
 【加载顺序（按文档出现顺序，改动时不能乱）】
-  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=4、site-system.css?v=27
+  1. head 里先 /site-config.js?v=9（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=4、site-system.css?v=27
      三份样式与 /site-icons.css?v=1、/site-icons.js?v=1（全站原创图标显示层：把图片/按钮等 emoji 容器换成软陶徽章，并补提示框样式；
      资源都在本站、无外链字体）；再是 canonical/og/twitter 分享 meta（分享卡 assets/share/og-tts.png?v=2）。
   2. body：主题首帧同步脚本（data-mm-theme-sync）→ 内联主题脚本 → 跳过正文链接 a.tts-skip-link → <main id="main" tabindex="-1"> 主内容
@@ -19,20 +19,20 @@
   - app.js?v=32：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度/取消/重试、模型缓存清理与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
     模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
   - tts-worker.js?v=24：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；发给页面的阶段/错误文案改成普通人话；
-  - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（VERSION 当前 tts-web-v40、模型缓存 tts-web-models-v7，都在 sw.js 里维护）；
+  - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（VERSION 当前 tts-web-v41、模型缓存 tts-web-models-v7，都在 sw.js 里维护）；
   - php2lex.js?v=22：原创拼音→lexicon 转换 + 第三方 opencpop-strict 词表（MIT）；
   - /share-lazy.js?v=2：点「分享本页」时才注入 /share.css 与 /share.js 的懒加载器，不参与 TTS 模型/合成/缓存逻辑。
 【修改注意点】
   - 保留 app.js 需要的 DOM id 与控件顺序（见下），不要重新引入登录/Firebase/站长判断。
-  - 改任意脚本内容后，同步递增这里引用它的 ?v= 与 tts-web/sw.js 的 VERSION（当前 tts-web-v40）；改本页本身同样要递增 VERSION。
-    模型文件名/大小/默认音效值改动还要对齐 app.js 与 tts-worker.js；CORE 里 app.js 条目保持带 ?v=31，若新增独立文件记得加进 CORE。
+  - 改任意脚本内容后，同步递增这里引用它的 ?v= 与 tts-web/sw.js 的 VERSION（当前 tts-web-v41）；改本页本身同样要递增 VERSION。
+    模型文件名/大小/默认音效值改动还要对齐 app.js 与 tts-worker.js；CORE 里 app.js 条目保持带 ?v=32，若新增独立文件记得加进 CORE。
   - 本页内联脚本的注释里不能出现 script 结束标签的字面量（浏览器会把它误当标签结束）；需要提及时写“script 结束标签”。
 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=8"></script>
-<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=8，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
+<script src="/site-config.js?v=9"></script>
+<!-- 区块：全站配置脚本 —— 最先载入 /site-config.js?v=9，为后面可能用到的脚本提供全局站点配置；它本身不依赖 DOM。 -->
 <meta charset="UTF-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -444,6 +444,7 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 <!-- 区块：页脚地标（轻量，P1-27）—— 页面末尾给键盘用户一个合理的结尾/返回入口，不放导航菜单；链接颜色亮 6.42 / 暗 9.74。 -->
 <footer class="tts-footer">
     <p>文字在本机合成，不会上传。<a href="/">返回毛毛的网站首页</a></p>
+    <p>本站会记录访问日志（IP、浏览器/设备等常规信息）用于安全与统计，仅站长可见。</p>
 </footer>
 
 <!-- 区块：Emscripten wasm 的主线程配置 —— 下面内联脚本定义全局 Module 供 Emscripten（把 C/C++ 编译成 wasm 的工具链）胶水读取：

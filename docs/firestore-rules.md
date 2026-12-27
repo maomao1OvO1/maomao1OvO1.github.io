@@ -4,7 +4,7 @@
 
 - 规则文件：根目录 [`firestore.rules`](../firestore.rules)；测试用例：[`docs/firestore-rules-cases.md`](./firestore-rules-cases.md)。
 - **最新发布（2026-12-25 01:46，Asia/Shanghai）**：公告多链接 + 取消字数限制 ruleset `projects/maomao-3c9ef/rulesets/8577dca0-ebe4-4661-a9e7-3f831ce5cc6c`，release `cloud.firestore` 已回读指向它；修改前备份 `/storage/emulated/0/dsh/_diag/firestore_rules_backup_1798134298191.json`（旧 ruleset `77527926-d0e7-4026-bdbe-312dfbc58c7b`）。回滚：把 release 指回旧 ruleset，或在 Firebase 控制台 Rules 历史恢复。
-- **之后的轮次（2026-12-26 公告分级 / 第二轮安全加固 / 第三轮留言蜜罐 / 第四轮 honeypot 事件 / 2026-12-27 站长后台重做）都没有发布或修改任何 ruleset** —— 线上仍是上面那一份；本机没有可用的 Firebase Rules 发布凭据，现有规则已强制 UID + 邮箱验证与最小权限，不要为了隐藏按钮或公开 TTS 放宽规则。
+- **之后的轮次（2026-12-26 公告分级 / 第二轮安全加固 / 第三轮留言蜜罐 / 第四轮 honeypot 事件 / 2026-12-27 站长后台重做 / 2026-12-28 访问日志）都没有发布任何 ruleset** —— 线上仍是上面那一份；本机没有可用的 Firebase Rules 发布凭据，现有规则已强制 UID + 邮箱验证与最小权限，不要为了隐藏按钮、公开 TTS 或访问日志看板放宽规则。2026-12-28 在仓库 `firestore.rules` 中追加了 `match /visit_logs/{docId} { allow read, write: if false; }`（显式拒绝，尚未发布）；即使不发布，根规则末尾默认拒绝也已阻止客户端访问 `visit_logs`。
 
 ## 当前规则要点
 
@@ -13,6 +13,7 @@
 - **`scores`**：公开 create/update 受字段白名单、游戏白名单、分数范围、昵称长度、时间戳约束；delete 仅站长。**`special`**：公开读、仅站长写。**`blog_posts/{slug}`**：公开读仅 `published == true`（草稿仅站长可读），create/update/delete 仅站长并校验字段白名单 / 标题摘要正文长度 / type / tags / 日期 / slug / `createdAt`/`updatedAt`。
 - **`site_announcement/current`**：公开读、仅站长写。`annOk` 字段白名单 `enabled/id/text/link/linkText/links/pages/updatedAt`；`links` 可选、只要求 list（元素级校验由 `owner/` 前端负责，Firestore Rules 不能遍历数组）；`text` / `linkText` 只要求 string（2026-12-25 起取消长度上限）；`link` 可选，空串或整串 URL 正则 `^(https?://|/)[^ ]*$`；`id` 1–80、`pages in ["all","home"]`、`updatedAt is timestamp`、`isOwner()`。**公告级别不改字段**：紧急公告用 `id` 前缀 `urgent-` 表达（旧数据无前缀一律普通），保存时**绝不写 `level`**。
 - **`honeypot_events`**：只由 `maomao-admin-api` 用 Admin SDK 读写；根规则末尾兜底 `match /{document=**}/ { allow read, write: if false; }` 已拒绝它，**不要为了看板直读而放开**。
+- **`visit_logs`（2026-12-28 新增）**：全站访问日志，只由后台 Admin SDK 写/读；客户端默认拒绝，仓库规则另有显式 `allow read, write: if false`（未发布）。公开采集走 `POST /api/visit-log`，查询/统计/删除/清空走后端 `/api/visit-log/*` 并由 `requireOwner` 独立鉴权；不要给客户端开放任何读写。
 - **`blog_posts` 公开列表查询不要再加 `orderBy("date")`**（会要求复合索引，实测 400）；`blog/dynamic.js` 只带 `where published == true + limit`，客户端再按 date 排序；站长管理列表只有 `orderBy(updatedAt)` 无 where，无需复合索引。
 - **重要限制**：公开上报无法证明分数真实，规则只能降低污染；彻底防作弊需 App Check 或服务端权威计分。
 - **未安装 / 未运行 Firebase emulator**：线上规则通过 Firebase Rules API 发布并做真实读写回归；规则单测用例见 [`firestore-rules-cases.md`](./firestore-rules-cases.md)（尚未在 emulator 中运行）。

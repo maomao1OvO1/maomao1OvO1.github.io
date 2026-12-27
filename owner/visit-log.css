@@ -1,0 +1,118 @@
+/* ============================================================================
+ * 文件：owner/visit-log.css —— 站长后台共用「访问记录」组件样式（2026-12-28 新增）
+ * 被谁加载：/owner/ 与 /owner/honeypot.html（在各自原有样式之后加载，仅作用于 .vl-* 节点，不改旧组件）。
+ * 设计：沿用 site-system.css 的 --mm-* token 与亮/暗主题；所有 var() 带亮色回退，按钮最小高度 44px，
+ *       390 手机单列卡片、1440 桌面多列；不出现页面级横向溢出；prefers-reduced-motion 下关闭过渡。
+ * 修改注意：改本文件后同步 bump 两处引用页的 visit-log.css?v= 与 sw.js 预缓存（由统一收尾流程处理）。
+ * ========================================================================== */
+.vl-root { color: var(--mm-ink, #1E1929); font-family: var(--mm-font, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif); font-size: 14px; line-height: 1.6; }
+.vl-root [hidden] { display: none !important; }
+.vl-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.vl-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.vl-toolbar-main { min-width: 0; }
+.vl-title { margin: 0 0 2px; font-size: 20px; line-height: 1.3; color: var(--mm-ink, #1E1929); }
+.vl-updated { margin: 0; color: var(--mm-muted, #6A637B); font-size: 12px; overflow-wrap: anywhere; }
+.vl-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.vl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-height: 44px; padding: 0 14px; border: 1px solid var(--mm-line-strong, rgba(56,35,98,.24)); border-radius: var(--mm-radius-sm, 12px); background: var(--mm-surface-solid, #fff); color: var(--mm-ink, #1E1929); font: inherit; font-size: 13.5px; font-weight: 650; line-height: 1.2; cursor: pointer; text-decoration: none; text-align: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.vl-btn:hover { background: var(--mm-bg-2, #EAE4F4); }
+.vl-btn:focus-visible { outline: 2px solid var(--mm-brand, #7c5cbf); outline-offset: 2px; }
+.vl-btn:disabled, .vl-btn[disabled] { opacity: .55; cursor: not-allowed; }
+.vl-btn--primary { background: var(--mm-btn-bg, var(--mm-brand, #7c5cbf)); border-color: transparent; color: var(--mm-brand-contrast, #fff); }
+.vl-btn--primary:hover { background: var(--mm-btn-bg-hover, var(--mm-brand-strong, #5f45a0)); }
+.vl-btn--danger { border-color: var(--mm-danger, #c83c3c); color: var(--mm-danger, #c83c3c); }
+.vl-btn--danger:hover { background: var(--mm-danger-soft, rgba(200,60,60,.08)); }
+.vl-btn--small { min-height: 44px; padding: 0 12px; font-size: 13px; }
+.vl-notice { margin: 0; padding: 9px 12px; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); border-radius: var(--mm-radius-sm, 12px); background: var(--mm-surface-solid, #fff); color: var(--mm-ink-2, #443C57); font-size: 13px; overflow-wrap: anywhere; }
+.vl-notice.is-ok { border-color: color-mix(in srgb, var(--mm-ok, #27965f) 45%, transparent); }
+.vl-notice.is-error { border-color: color-mix(in srgb, var(--mm-danger, #c83c3c) 45%, transparent); color: var(--mm-danger, #c83c3c); }
+
+/* 筛选区：桌面 4 列（6 个字段自动排两行），平板 2 列，手机 1 列；输入框 16px 防止 iOS 聚焦放大。 */
+.vl-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: end; padding: 12px; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); border-radius: var(--mm-radius-md, 18px); background: var(--mm-surface, #FBF9FE); box-sizing: border-box; }
+.vl-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.vl-field-label { font-size: 12.5px; font-weight: 600; color: var(--mm-ink-2, #443C57); }
+.vl-field input, .vl-field select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; border: 1px solid var(--mm-line-strong, rgba(56,35,98,.24)); border-radius: var(--mm-radius-sm, 12px); background: var(--mm-surface-solid, #fff); color: var(--mm-ink, #1E1929); font: inherit; font-size: 16px; line-height: 1.4; }
+.vl-field input:focus-visible, .vl-field select:focus-visible { outline: 2px solid var(--mm-brand, #7c5cbf); outline-offset: 1px; }
+.vl-filter-actions { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
+.vl-filter-actions .vl-btn { flex: 0 1 auto; }
+
+/* 统计卡与分类条形：数字/标签全部是 textContent，条形宽度由服务端计数比例计算（只写 style.width）。 */
+.vl-stats-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vl-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.vl-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); border-radius: var(--mm-radius-md, 18px); background: var(--mm-surface, #FBF9FE); box-sizing: border-box; }
+.vl-stat-label { font-size: 12.5px; color: var(--mm-ink-2, #443C57); font-weight: 600; }
+.vl-stat-num { font-size: clamp(22px, 3vw, 28px); line-height: 1.2; color: var(--mm-ink, #1E1929); overflow-wrap: anywhere; }
+.vl-stat-hint { font-size: 11.5px; color: var(--mm-muted, #6A637B); line-height: 1.45; overflow-wrap: anywhere; }
+.vl-breakdowns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.vl-breakdown { min-width: 0; padding: 12px; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); border-radius: var(--mm-radius-md, 18px); background: var(--mm-surface, #FBF9FE); box-sizing: border-box; }
+.vl-breakdown-title { margin: 0 0 6px; font-size: 13.5px; color: var(--mm-ink, #1E1929); }
+.vl-breakdown-placeholder, .vl-breakdown-empty { margin: 0; color: var(--mm-muted, #6A637B); font-size: 12.5px; }
+.vl-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vl-bar-row { min-width: 0; }
+.vl-bar-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+.vl-bar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mm-ink-2, #443C57); }
+.vl-bar-num { flex: none; color: var(--mm-ink, #1E1929); font-variant-numeric: tabular-nums; }
+.vl-bar-track { height: 4px; margin-top: 3px; border-radius: 999px; background: var(--mm-bg-2, #EAE4F4); overflow: hidden; }
+.vl-bar-fill { height: 100%; border-radius: inherit; background: var(--mm-brand, #7c5cbf); }
+.vl-hint { margin: 0; color: var(--mm-muted, #6A637B); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* 列表：每条一张卡片，桌面摘要 2 列、手机 1 列；长 URL/UA 用 overflow-wrap:anywhere 防止撑破页面。 */
+.vl-list-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vl-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vl-item { min-width: 0; padding: 12px; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); border-radius: var(--mm-radius-md, 18px); background: var(--mm-surface, #FBF9FE); box-sizing: border-box; }
+.vl-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.vl-spacer { flex: 1 1 auto; }
+.vl-time { font-size: 13px; font-weight: 700; color: var(--mm-ink, #1E1929); font-variant-numeric: tabular-nums; }
+.vl-ip { font-family: var(--mm-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 12.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); background: var(--mm-bg-2, #EAE4F4); color: var(--mm-ink, #1E1929); max-width: 100%; overflow-wrap: anywhere; }
+.vl-type-tag { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); overflow-wrap: anywhere; }
+.vl-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin-top: 10px; }
+.vl-summary-field { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.vl-field-k { font-size: 11.5px; color: var(--mm-muted, #6A637B); }
+.vl-field-v { font-size: 13px; color: var(--mm-ink, #1E1929); overflow-wrap: anywhere; word-break: break-word; }
+.vl-ua { margin: 8px 0 0; color: var(--mm-muted, #6A637B); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vl-item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.vl-detail { margin-top: 10px; min-width: 0; }
+.vl-json { margin: 0; padding: 10px; max-height: 380px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); border-radius: var(--mm-radius-sm, 12px); background: var(--mm-surface-solid, #fff); color: var(--mm-ink-2, #443C57); font-family: var(--mm-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); font-size: 11.5px; line-height: 1.55; }
+.vl-empty { padding: 22px 14px; text-align: center; border: 1px dashed var(--mm-line-strong, rgba(56,35,98,.24)); border-radius: var(--mm-radius-md, 18px); background: var(--mm-surface, #FBF9FE); }
+.vl-empty-mark { font-size: 22px; color: var(--mm-brand, #7c5cbf); line-height: 1; }
+.vl-empty-title { margin: 8px 0 4px; font-weight: 700; color: var(--mm-ink, #1E1929); }
+.vl-empty-text { margin: 0; color: var(--mm-ink-2, #443C57); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.vl-list-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-height: 44px; }
+.vl-count { color: var(--mm-muted, #6A637B); font-size: 12px; overflow-wrap: anywhere; }
+
+@media (max-width: 900px) {
+  .vl-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vl-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vl-breakdowns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .vl-toolbar { align-items: flex-start; }
+  .vl-actions { width: 100%; }
+  .vl-actions .vl-btn { flex: 1 1 auto; }
+  .vl-filters { grid-template-columns: 1fr; padding: 10px; }
+  .vl-filter-actions .vl-btn { flex: 1 1 140px; }
+  .vl-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .vl-stat { padding: 10px; }
+  .vl-breakdowns { grid-template-columns: 1fr; }
+  .vl-summary { grid-template-columns: 1fr; }
+  .vl-item-head { align-items: flex-start; }
+  .vl-item-head .vl-btn { margin-left: auto; }
+  .vl-item-actions .vl-btn { flex: 1 1 140px; }
+  .vl-list-foot { flex-direction: column; align-items: stretch; }
+  .vl-list-foot .vl-btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vl-btn { transition: none !important; }
+}
+
+/* 蜜罐页的「蜜罐捕获 / 访问记录」标签切换：只用于 honeypot.html，外观沿用后台 token。 */
+.vl-tabs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 0 0 12px; padding: 4px; width: fit-content; max-width: 100%; border: 1px solid var(--mm-line, rgba(56,35,98,.12)); border-radius: var(--mm-radius-pill, 999px); background: var(--mm-surface, #FBF9FE); box-sizing: border-box; }
+.vl-tab { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--mm-radius-pill, 999px); background: transparent; color: var(--mm-ink-2, #443C57); font: inherit; font-size: 13.5px; font-weight: 650; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.vl-tab:hover { background: var(--mm-bg-2, #EAE4F4); }
+.vl-tab:focus-visible { outline: 2px solid var(--mm-brand, #7c5cbf); outline-offset: 2px; }
+.vl-tab.is-active { background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); border-color: var(--mm-line, rgba(56,35,98,.12)); }
+.dark-mode .vl-tab.is-active, html[data-theme="dark"] .vl-tab.is-active { color: var(--mm-brand-strong, #C2B2F0); }
+#hpVisitsPanel { margin-top: 4px; }
+@media (max-width: 560px) {
+  .vl-tabs { width: 100%; border-radius: var(--mm-radius-md, 18px); }
+  .vl-tab { flex: 1 1 0; padding: 0 10px; }
+}

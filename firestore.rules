@@ -136,6 +136,12 @@ service cloud.firestore {
     }
     // 留言 / 用户 / TTS 词表 / 偏好等均由 maomao-admin-api（Admin SDK）访问，客户端默认拒绝
     // 如未来前端需要直读，请单独按最小字段与 isOwner() 放开，而不是恢复 allow read/write: if true
+    // 【2026-12-28 访问日志 visit_logs】全站公开页面上报、站长后台查询的访问日志只允许后台 Admin SDK 读写。
+    // 这里显式拒绝客户端直接读/写（即使未来有人误改默认兜底，也不会放开 IP/UA/屏幕等敏感聚合数据）；
+    // 公开采集走 POST /api/visit-log，查询/删除/清空由后端 requireOwner 独立校验站长身份。
+    match /visit_logs/{docId} {
+      allow read, write: if false;
+    }
     // 【兜底默认拒绝】/{document=**} 递归匹配所有路径，凡上面没有明确放行的读写一律拒绝；
     // 这样新增集合默认不暴露，用户清单、留言、TTS 偏好等敏感数据只能经后台 API 用 Admin SDK 访问。
     // 不要为了省事把这里改成 if true：那会让全库变成公开可写，覆盖上面所有最小权限约束。

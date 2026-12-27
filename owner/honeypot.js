@@ -302,4 +302,43 @@
         elGateTitle.textContent = "这里只有站长能看";
         elGateMsg.textContent = "登录组件加载失败，请稍后刷新页面，或回站长中心重试。";
     }
+
+    /**
+     * 蜜罐看板 / 访问记录 两个标签页的显隐切换（2026-12-28 新增）。
+     * 只改 #hpHoneyPanel、#hpVisitsPanel 的 hidden 与两个按钮的 aria-selected / tabindex；
+     * 不触碰蜜罐原有统计、表格、权限与请求逻辑。切到访问记录时才调用共用组件 MMVisitLog.activate()（懒加载）。
+     * 蜜罐与访问记录都只对真实站长显示：外层 #hpBoard 仍由上面的 owner 判断控制。
+     */
+    function setupVisitTabs() {
+        var tabHoney = $("hpTabHoney"), tabVisits = $("hpTabVisits");
+        var panelHoney = $("hpHoneyPanel"), panelVisits = $("hpVisitsPanel");
+        if (!tabHoney || !tabVisits || !panelHoney || !panelVisits) return;
+        function select(which) {
+            var visits = which === "visits";
+            panelHoney.hidden = visits;
+            panelVisits.hidden = !visits;
+            tabHoney.classList.toggle("is-active", !visits);
+            tabVisits.classList.toggle("is-active", visits);
+            tabHoney.setAttribute("aria-selected", visits ? "false" : "true");
+            tabVisits.setAttribute("aria-selected", visits ? "true" : "false");
+            tabHoney.tabIndex = visits ? -1 : 0;
+            tabVisits.tabIndex = visits ? 0 : -1;
+            if (visits) {
+                try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
+            }
+        }
+        tabHoney.addEventListener("click", function () { select("honey"); });
+        tabVisits.addEventListener("click", function () { select("visits"); });
+        // 键盘左右方向键切换标签（WAI-ARIA tabs 常见行为；不改变其它按键）。
+        [tabHoney, tabVisits].forEach(function (btn) {
+            btn.addEventListener("keydown", function (e) {
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                e.preventDefault();
+                var other = btn === tabHoney ? tabVisits : tabHoney;
+                other.focus();
+                other.click();
+            });
+        });
+    }
+    setupVisitTabs();
 })();
