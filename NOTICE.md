@@ -35,7 +35,7 @@
 | 外置资源仓库 `maomao1OvO1/maomao-site-assets` 的 `tts/` | MeloTTS `vits-melo-tts-zh_en` 模型数据（`model.part1/2` 为拆分后的 `model.onnx`、`lexicon.txt`、`tokens.txt`、规则 FST） | MyShell.ai MeloTTS；由 k2-fsa sherpa-onnx `tts-models` release 转换/打包；仓库说明与校验见 <https://github.com/maomao1OvO1/maomao-site-assets> | MeloTTS **MIT**；sherpa-onnx 转换工具 **Apache-2.0**；完整来源/许可见该仓库的 `README.md`、`NOTICE.md`、`LICENSE` | 否（按上游许可） |
 | `tts-web/php2lex.js` 中的 opencpop-strict 词表 | 多音字注音规则数据 | 取自 MeloTTS 仓库的 `melo/text/opencpop-strict.txt` | 随 MeloTTS 仓库 **MIT** 许可；脚本代码本身为本站原创（MIT） | 词表部分否（MIT）；代码部分适用本站 MIT |
 | `games/go/katago-test/assets/` 内打包 JS 依赖 | TensorFlow.js、React、JSZip、pako、react-icons、zustand 等 | 各依赖作者（版本/版权/链接见 Web KaTrain [THIRD_PARTY_NOTICES.md](./games/go/katago-test/THIRD_PARTY_NOTICES.md)） | Apache-2.0 / MIT 等各自上游许可；完整许可文本在 `games/go/katago-test/LICENSES/` | 否 |
-| `solar-system/textures/*.jpg` | 太阳系页面 2K 行星/卫星贴图 | [Solar System Scope Textures](https://www.solarsystemscope.com/textures/)，署名 Solar System Scope；上游说明基于 NASA 影像/数据 | **CC BY 4.0**（[许可页](https://creativecommons.org/licenses/by/4.0/)）；页面顶部已提供可见署名和许可链接；未修改贴图文件，仅运行时缩放渲染 | 否 |
+| `solar-system/textures/*.webp` | 太阳系页面 2K 行星/卫星贴图（WebP） | [Solar System Scope Textures](https://www.solarsystemscope.com/textures/)，署名 Solar System Scope；上游说明基于 NASA 影像/数据 | **CC BY 4.0**（[许可页](https://creativecommons.org/licenses/by/4.0/)）；页面顶部已提供可见署名和许可链接；贴图由 Solar System Scope 上游 JPG 经 WebP 格式转换/压缩（quality 86，2048×1024 分辨率不变，原始 JPG 已备份到仓库外），来源与授权范围不变，仅做格式压缩，运行时再缩放渲染 | 否 |
 | `games/td/donate/reward_qrcode.png` | 《共鸣之塔》赞赏码 | 站长提供、用于本站赞赏页 | 站长自有素材；按约定不纳入本站 MIT，如平台/权利人要求会更换或移除 | 否 |
 | `main.js` 的 `QUOTES`、相关显示与 [`docs/quotes.md`](./docs/quotes.md) | 随机展示的名言引文与出处记录 | 各引文作者（逐条出处见 `docs/quotes.md`） | 各引文属原作者/来源方；本站只做署名引用，不纳入 MIT | 否 |
 

@@ -14,7 +14,7 @@
  * =================================================================
  */
 /* ----------------------------------------------------------------------------
-   【当前实际加载与分工】首页 index.html 在文末以 <script defer src="./main.js?v=35"></script> 加载（2026-12-27 游戏修复轮同步 SW 注册版本），
+   【当前实际加载与分工】首页 index.html 在文末以 <script defer src="./main.js?v=36"></script> 加载（2026-12-27 游戏修复轮同步 SW 注册版本），
    defer 让浏览器先解析完 HTML，再在执行前按文档顺序运行；其他页面是否引用要以各自页面为准。
 本文件不实现登录弹窗、AI 余额查询或公告回退：登录弹窗在 login.js，AI 余额的 checkBalance()/
    clearTokensState() 在 tokens.js（由 js/home/04-lazy-load-weather-tokens.js 在 window load 后异步引入），
@@ -26,8 +26,8 @@
    【主要流程】恢复主题并接管切换 → 头像连点彩蛋 → 生成装饰粒子 → 写最后访问时间 → 渲染随机语录 →
 恢复/保存玩家昵称 → hideLoader() 控制加载动画并显示公开浏览入口 → 注册 /sw.js 离线缓存。
    【修改注意点】改完要同步递增引用页的 ?v= 与 sw.js 的 CACHE_NAME，不要只改其中一处；
-   当前注册地址是 /sw.js?v=130，对应 sw.js 的 CACHE_NAME "maomao-v129"，且 sw.js 的 CORE_ASSETS
-   也写了 /main.js?v=35。涉及本文件时通常要同步
+   当前注册地址是 /sw.js?v=131，对应 sw.js 的 CACHE_NAME "maomao-v129"，且 sw.js 的 CORE_ASSETS
+   也写了 /main.js?v=36。涉及本文件时通常要同步
    index.html 的 main.js?v= 与 sw.js 里的清单条目/缓存代次；注意注释不要声称本文件负责了别的模块。
    QUOTES 里的英文原文与出处供维护核对，页面只显示中文与作者；新增语录要查证并同步维护文档。
    往页面写昵称等用户可控文本要继续用 textContent，不能为了省事改成 innerHTML。
@@ -519,12 +519,63 @@ if(document.readyState === "loading"){
 // 功能：若浏览器支持，注册 /sw.js 作为 Service Worker，实现离线缓存与二次访问加速
 // 注意：Cloudflare 对 /sw.js 有 4 小时边缘缓存；注册 URL 带版本号并设置 updateViaCache:none，
 //       保证发布新 SW 后能绕过旧 CDN 缓存。每次 bump SW 的 CACHE_NAME 时同步更新这里的 v=。
-// 补充：register 第一项是 SW 脚本 URL（当前 /sw.js?v=130，需与 sw.js 的 CACHE_NAME 代次配套）；
+// 补充：register 第一项是 SW 脚本 URL（当前 /sw.js?v=131，需与 sw.js 的 CACHE_NAME 代次配套）；
 // 第二项 updateViaCache:"none" 表示检查/导入 SW 脚本时不走浏览器 HTTP 缓存，配合带版本号的地址，减少旧 sw.js 被缓存卡住更新。
 // register 返回 Promise，这里不保存它；先探测 navigator 是否有 serviceWorker，旧浏览器或非安全上下文就跳过。
 // 注意它只负责注册与触发浏览器更新检查；预缓存、清旧缓存和接管请求都在 sw.js 的 install/activate/fetch 里。
 if("serviceWorker" in navigator){
-navigator.serviceWorker.register("/sw.js?v=130", {updateViaCache:"none"})
+// 2026-12-27：页面开着时如果发了新版，sw.js 里 skipWaiting + clients.claim 会让新 SW 立即接管；此时旧页面
+// 内容仍是旧的。main.js 只在「页面加载时已有旧 SW 控制」的情况下监听 controllerchange（或 updatefound 后
+// 新 SW 已 activated），在页面底部弹一条提示「网站有新版本啦」，用户点「刷新更新」才 location.reload()。
+// 不自动刷新、不抢焦点、不锁滚动、不盖住公告/登录提示（z-index 10030 < 公告 10050 / 登录 10060）。
+var mmSwHadController = !!navigator.serviceWorker.controller;
+var mmSwToastShown = false;
+function showSwUpdateToast() {
+    if (mmSwToastShown || !document.body || document.getElementById("mmUpdateToast")) return;
+    mmSwToastShown = true;
+    var toast = document.createElement("div");
+    toast.className = "mm-update-toast";
+    toast.id = "mmUpdateToast";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    var text = document.createElement("span");
+    text.className = "mm-update-toast-text";
+    text.textContent = "网站有新版本啦";
+    var reloadBtn = document.createElement("button");
+    reloadBtn.type = "button";
+    reloadBtn.className = "mm-update-toast-btn";
+    reloadBtn.textContent = "刷新更新";
+    reloadBtn.addEventListener("click", function () { location.reload(); });
+    var laterBtn = document.createElement("button");
+    laterBtn.type = "button";
+    laterBtn.className = "mm-update-toast-later";
+    laterBtn.textContent = "稍后";
+    laterBtn.setAttribute("aria-label", "稍后再说，关闭更新提示");
+    laterBtn.addEventListener("click", function () {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+    });
+    toast.appendChild(text);
+    toast.appendChild(reloadBtn);
+    toast.appendChild(laterBtn);
+    document.body.appendChild(toast);
+}
+navigator.serviceWorker.register("/sw.js?v=131", {updateViaCache:"none"})
+    .then(function(reg){
+        // 只有本来就受旧 SW 控制的页面才提示更新；首次访问注册新 SW 不提示。
+        if (mmSwHadController && typeof navigator.serviceWorker.addEventListener === "function") {
+            navigator.serviceWorker.addEventListener("controllerchange", showSwUpdateToast);
+        }
+        // 兜底：某些浏览器在 updatefound 后不一定触发 controllerchange，这里在新 SW activated 时也提示。
+        if (mmSwHadController && reg && typeof reg.addEventListener === "function") {
+            reg.addEventListener("updatefound", function(){
+                var nw = reg.installing;
+                if (!nw) return;
+                nw.addEventListener("statechange", function(){
+                    if (nw.state === "activated") showSwUpdateToast();
+                });
+            });
+        }
+    })
     // 失败回调：参数 error 是注册失败原因，无返回值；只打印到控制台，不弹窗、不阻塞页面其它功能。
     // 常见失败：HTTP 非 localhost 不是安全上下文、浏览器禁用 Service Worker 或脚本地址错误。
     .catch(function(error){

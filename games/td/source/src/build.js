@@ -163,6 +163,8 @@ let out = [
   jsText,
   '})();',
   '</script>',
+  /* 2026-12-27：首页「分享本页」按钮用 /share-lazy.js 懒加载全站分享面板；脚本区外链会被整体替换，所以产物里单独保留这一条。 */
+  '<script src="/share-lazy.js?v=1" defer></script>',
   ...tail,
 ].join('\n');
 

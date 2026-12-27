@@ -4,15 +4,19 @@
      不要求登录、不判断站长身份、不连后台 API、不拿任何账号令牌；文字不出本机，模型首次下载约 170MB，之后走浏览器/Service Worker 缓存。
 样式模板：games/tts.html（旧声库实验室，现已重定向到本页）黑紫风格 + 深色适配。
 【加载顺序（按文档出现顺序，改动时不能乱）】
-  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=24 三份样式。
+  1. head 里先 /site-config.js?v=8（全站配置/主题/过渡）；随后加载 bg.css?v=8、responsive.css?v=3、site-system.css?v=25 三份样式。
      【2026-12-27 注】head 末尾还加载了 /site-icons.css?v=1 与 /site-icons.js?v=1：全站原创图标显示层（把图片/按钮等 emoji 容器换成软陶徽章，并补提示框样式），资源都在本站、无外链字体。
-  2. body 末尾：内联主题脚本 → 主内容（顶部简要提示、文本框、常用语速/音色、更多设置折叠区、进度/试听与底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=30。
+  2. body 末尾：内联主题脚本 → 主内容（顶部简要提示、文本框、常用语速/音色、更多设置折叠区、进度/试听与底部说明）→ 内联 Module 配置 → php2lex.js?v=22 → app.js?v=31。
      php2lex.js 必须先于 app.js（app.js 保存读音纠正时调用它的 pyToLexiconLine）；app.js 加载后直接启动本地 Worker，不再等待登录门禁。
-     【2026-12-27 下午注】app.js 从 ?v=29 升到 ?v=30：下载进度改为按真实字节单调推进（去掉会被每块重置的平滑动画）、
+     【2026-12-27 下午注】app.js 当时升级过一版：下载进度改为按真实字节单调推进（去掉会被每块重置的平滑动画）、
      进度条改用设计系统主色渐变（亮/暗各一套，百分比数字移到条外右侧）、下载失败保留当前进度并出现「重试下载」按钮；
-     tts-web/sw.js 的 VERSION 同步升到 tts-web-v37。样式仍写在本页内联 <style>，没有新增独立 CSS 文件，CORE 清单无需增加条目。
+     tts-web/sw.js 的 VERSION 同步升级。样式仍写在本页内联 <style>，没有新增独立 CSS 文件，CORE 清单无需增加条目。
+     【2026-12-27 晚注】app.js 升到 ?v=31：下载文案新增最近窗口平滑速度与 mm:ss 剩余时间（文案节流 400ms）、
+     新增仅下载中可点的「取消下载」按钮（AbortController 中止 fetch，保留已完成分卷，可点「继续下载」重试）、
+     新增带原生 confirm 确认的「清理模型缓存」入口（只清 TTS 模型缓存，清理后给出「重新下载模型」）；
+     tts-web/sw.js 的 VERSION 同步升到 tts-web-v38，CORE 里 app.js 引用改为带 ?v=31。仍无新增独立 CSS/JS 文件。
 【主要脚本关系】
-  - app.js?v=30：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度/重试与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
+  - app.js?v=31：主线程 UI，绑定主卡片里的 #text、六个滑块（其中四个在 #moreSettings 折叠区）、读音纠正、#go/#dl、进度/取消/重试、模型缓存清理与试听等元素，创建 Worker('tts-worker.js?v=24')，注册 sw.js；
     模型由 Worker 按需索取，主线程下载后把数据交给 Worker；文字只在本机浏览器内合成，不上传；
   - tts-worker.js?v=24：后台线程加载 sherpa-onnx wasm 与 MeloTTS，内部再加载第三方胶水/绑定脚本；发给页面的阶段/错误文案改成普通人话；
   - sw.js：Service Worker 缓存页面壳/运行时与约 170MB 模型（缓存名/VERSION 都在 sw.js 里维护）；
@@ -107,8 +111,24 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 body.dark-mode .tts-prog-track, html[data-theme="dark"] .tts-prog-track { background:#2a2340; border-color:#4a3f66; box-shadow:inset 0 1px 3px rgba(0,0,0,.45); }
 body.dark-mode .tts-prog-bar, html[data-theme="dark"] .tts-prog-bar { background:linear-gradient(90deg, #7f5fd0 0%, #a98cf0 55%, #d7c4ff 100%); }
 body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d8ff; }
-.tts-prog-actions { margin-top:8px; }
+.tts-prog-actions { margin-top:8px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .tts-prog-actions button { min-height:44px; margin:0; }
+/* 区块：取消下载与模型缓存管理（2026-12-27 晚）—— 进度区里的「取消下载」只在下载中由 app.js 取消 hidden；
+   卡片底部的「清理模型缓存」入口与清理后出现的「重新下载模型」沿用次要按钮（浅紫描边）外观，亮/暗两套都保证对比度。
+   两个按钮允许换行，320px 窄屏也不会撑破卡片；高度至少 44px 方便触屏。 */
+#cancelBtn { background:transparent; color:#6543a5; border:1px solid #b9a7e0; padding:11px 16px; font-size:14px; }
+#cancelBtn:hover:not(:disabled) { background:#ede7fb; }
+#cancelBtn:disabled { background:transparent; color:#8f84a3; border-color:#ddd4ea; cursor:not-allowed; opacity:.82; }
+.dark-mode #cancelBtn { background:transparent; color:#d4c6ff; border-color:#66568f; }
+.dark-mode #cancelBtn:hover:not(:disabled) { background:rgba(124,92,191,.22); }
+.dark-mode #cancelBtn:disabled { color:#8f86a3; border-color:#40394f; }
+.tts-cache-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
+.tts-cache-row button { min-height:44px; margin:0; padding:11px 16px; font-size:14px; background:transparent; color:#6543a5; border:1px solid #b9a7e0; }
+.tts-cache-row button:hover:not(:disabled) { background:#ede7fb; }
+.tts-cache-row button:disabled { background:transparent; color:#8f84a3; border-color:#ddd4ea; cursor:not-allowed; opacity:.82; }
+.dark-mode .tts-cache-row button { background:transparent; color:#d4c6ff; border-color:#66568f; }
+.dark-mode .tts-cache-row button:hover:not(:disabled) { background:rgba(124,92,191,.22); }
+.dark-mode .tts-cache-row button:disabled { color:#8f86a3; border-color:#40394f; }
 @media (prefers-reduced-motion: reduce) { .tts-prog-bar { transition:none; } }
 
 /* ===== 2026-12-26 第六轮：首屏更像给普通访客用的「把文字念出来」，不是工程师调音台 ===== */
@@ -171,7 +191,7 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 </style>
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=24">
+<link rel="stylesheet" href="/site-system.css?v=25">
 <!-- 全站系统样式：提供亮/暗主题变量、.mm-back-home 返回按钮外观、过渡助手 window.MMTransition，以及名为 mm-dur-1 的 CSS 动画时长自定义属性（本页 .tts-more 的箭头过渡在用），所以要在本页样式之后加载。 -->
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -184,7 +204,7 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 <meta property="og:title" content="网页念文字 · 毛毛的网站">
 <meta property="og:description" content="在浏览器里把文字念成语音，能调语速、音色并下载 WAV。第一次打开需下载约 170MB 的模型，文字不会上传。">
 <meta property="og:url" content="https://maomaowang.top/tts-web/">
-<meta property="og:image" content="https://maomaowang.top/assets/share/og-tts.png?v=1">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-tts.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="网页念文字 · 毛毛的网站 分享图">
@@ -192,7 +212,7 @@ body.dark-mode .tts-prog-pct, html[data-theme="dark"] .tts-prog-pct { color:#e4d
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="网页念文字 · 毛毛的网站">
 <meta name="twitter:description" content="在浏览器里把文字念成语音，能调语速、音色并下载 WAV。第一次打开需下载约 170MB 的模型，文字不会上传。">
-<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-tts.png?v=1">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-tts.png?v=2">
 </head>
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -210,10 +230,14 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
 </script>
 
 <h1>把文字念出来</h1>
+<!-- 区块：分享本页入口（2026-12-27 新增）—— 本页没有 site-shell，用 /share-lazy.js 懒加载分享面板：
+     不点不加载 share.js/css；按钮沿用全站 .mm-btn 外观（亮暗主题自动跟随）。 -->
+<p style="margin:8px 0 14px;text-align:center"><button type="button" class="mm-btn mm-btn--soft mm-btn--sm mm-share-trigger" data-mm-share>分享本页</button></p>
 
-<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=30 操作；下面每个带 id 的元素在 app.js 开头被缓存
+<!-- 区块：主卡片 .box —— 声库实验室的全部交互界面都由 app.js?v=31 操作；下面每个带 id 的元素在 app.js 开头被缓存
      （hint、text、六个滑块及显示值、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、status、playerWrap/player/fileinfo）。
-     2026-12-27 下午起 app.js 还会读取进度区新增的 progTrack 与 retryBtn，用于无障碍进度值与下载失败后的重试。
+     2026-12-27 下午起 app.js 还会读取进度区新增的 progTrack 与 retryBtn，用于无障碍进度值与下载失败后的重试；
+     2026-12-27 晚新增 cancelBtn（取消下载）、clearCacheBtn（清理模型缓存）与 reloadModelsBtn（清理后重新下载模型）。
      改结构时保留这些 id；数据来源：模型下载/合成结果都来自本机 Worker，不来自远端接口。 -->
 <!-- 区块：主卡片 .box —— 2026-12-26 第六轮改为「常用在上、高级收起」：首屏只展示提示、文本框、语速/音色、合成并试听；
      音量、情绪、韵律、句间停顿与读音纠正放进原生 details#moreSettings，展开后仍是原来的控件。
@@ -314,10 +338,23 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
             <div id="progPct" class="tts-prog-pct">0%</div>
         </div>
         <div class="msg" id="progTxt"></div>
-        <div class="tts-prog-actions"><button id="retryBtn" class="mm-btn" type="button" hidden>重试下载</button></div>
+        <!-- 取消与重试：cancelBtn 只在下载中显示（app.js 在下载开始/结束/失败/取消时切换 hidden 与 disabled）；
+             retryBtn 在失败时显示「重试下载」、用户取消后显示「继续下载」，两者共用从当前分卷继续的路径。 -->
+        <div class="tts-prog-actions">
+            <button id="cancelBtn" class="mm-btn" type="button" hidden>取消下载</button>
+            <button id="retryBtn" class="mm-btn" type="button" hidden>重试下载</button>
+        </div>
     </div>
     <!-- 区块：状态栏 #status —— app.js 的 setStatus(txt, cls) 写文字并切换 'msg' / 'msg ok' / 'msg err' 类；新文案不含内部技术词。 -->
     <div class="msg" id="status"></div>
+
+    <!-- 区块：模型缓存管理（2026-12-27 晚）—— #clearCacheBtn「清理模型缓存」经原生 confirm 确认后只清 TTS 模型缓存
+         （Cache Storage 的 tts-web-models-*），不碰页面静态缓存与主站缓存；清理成功会终止 Worker、重置模型状态，
+         并显示 #reloadModelsBtn「重新下载模型」，点它新建 Worker 重新下载。下载中/准备中/合成中点击只提示不清理。 -->
+    <div class="tts-cache-row">
+        <button id="clearCacheBtn" class="mm-btn" type="button">清理模型缓存</button>
+        <button id="reloadModelsBtn" class="mm-btn" type="button" hidden>重新下载模型</button>
+    </div>
 
     <!-- 区块：试听区 #playerWrap —— 合成成功才显示，含 #player 与 #fileinfo；每次换新音频都会释放旧 blob URL。 -->
     <div id="playerWrap" style="display:none;">
@@ -345,10 +382,12 @@ if (localStorage.getItem("theme") !== "light") { document.body.classList.add("da
   };
 </script>
 <!-- 区块：脚本加载顺序（不可调换）—— php2lex.js?v=22 先（暴露 PY_MAP 与 pyToLexiconLine，供 app.js 在保存读音纠正时调用），
-     app.js?v=30 后（主线程 UI，包在 IIFE 里，直接启动本地 Worker；不再挂 __ttsGate* 或需要任何登录门禁）。两者都是普通同步脚本；
+     app.js?v=31 后（主线程 UI，包在 IIFE 里，直接启动本地 Worker；不再挂 __ttsGate* 或需要任何登录门禁）。两者都是普通同步脚本；
      改文件内容要同步递增这里的 ?v= 与 sw.js 的 VERSION。 -->
 <script src="php2lex.js?v=22"></script>
-<script src="app.js?v=30"></script>
+<script src="app.js?v=31"></script>
+<!-- 分享入口懒加载器：只在点击「分享本页」时注入 /share.css 与 /share.js；不参与 TTS 模型/合成/缓存逻辑。 -->
+<script defer src="/share-lazy.js?v=1"></script>
 
 <!-- 2026-12-26：TTS 对所有人公开。原先的登录门禁遮罩、Firebase 登录脚本、用户状态条与站长欢迎动画已整体移除；
      app.js 在加载后直接启动浏览器本地 Worker。文字只在访客自己的浏览器里合成，不上传服务器，也不需要任何站长令牌。 -->

@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=130",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=131",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -25,7 +25,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=130 与 CACHE_NAME "maomao-v129" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=131 与 CACHE_NAME "maomao-v131" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】本轮只增加注释，不修改 CACHE_NAME、?v=、清单条目、超时值或任何策略。
@@ -33,13 +33,13 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v130"。
-// 末尾 129 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=130 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v130";   /* 2026-12-27 收尾轮：新增 6 张鱼素材(?v=2)/蛇关节、分享面板与 20 张分享卡、统一成绩提示、owner 新文件；site-system v24 / site-shell v25 / main.js v35 同步 SW 注册版本；旧缓存作废 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v131"。
+// 末尾 131 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=131 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v131";   /* 2026-12-27 晚收尾轮：新增 SW 更新提示、排行榜本周目标/去玩、分享懒加载器(移除二维码)、博客骨架屏、solar WebP 贴图与分享卡压缩、TTS 下载体验；site-system v25 / site-shell v26 / main.js v36 同步 SW 注册版本；旧缓存作废 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=35 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=36 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
 // 【2026-12-27 注】清单规模核对（按本文件当前数组逐项数出）：共 172 项 = 107 枚原创图标（assets/icons/）
@@ -51,12 +51,12 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/index.html",
     "/style.css?v=43",                    // 旧弹窗/登录门/账号菜单样式（仍被首页使用）
     "/responsive.css?v=3",
-    "/site-system.css?v=24",              // 新版设计系统（框架 / 深色 token / 焦点态）
+    "/site-system.css?v=25",              // 新版设计系统（框架 / 深色 token / 焦点态）
     "/site-pages.css?v=20",               // 改版页面布局（第六轮新增开发者入口、排行榜总览、Key 提示等）
     "/site-config.js?v=8",
     "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；2026-12-26 含原生 VT 检测与回退）
-    "/site-shell.js?v=25",                // 共享导航 / 抽屉 / 面包屑 / 页脚
-    "/main.js?v=35",                    // 首页交互脚本（2026-12-27 游戏修复轮：仅同步 SW 注册版本到 129，功能未改）
+    "/site-shell.js?v=26",                // 共享导航 / 抽屉 / 面包屑 / 页脚
+    "/main.js?v=36",                    // 首页交互脚本（2026-12-27 收尾轮：新增 SW 新版本提示，注册版本同步到 131）
     "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
     "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
     "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
@@ -70,12 +70,13 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/js/score-feedback.css?v=1",        // 全站统一成绩提示面板样式（report.js 动态注入）
     "/js/score-feedback.js?v=1",         // 全站统一成绩提示面板脚本
     "/games/report.js?v=5",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试）
-    "/share.css?v=1",                    // 统一分享面板样式（site-shell 按需加载）
-    "/share.js?v=1",                     // 统一分享面板脚本（按需加载）
-    "/blog/blog.css?v=5",                // 博客样式（时间/排序/站长快捷按钮）
+    "/share.css?v=2",                    // 统一分享面板样式（site-shell 按需加载）
+    "/share.js?v=2",                     // 统一分享面板脚本（按需加载）
+    "/share-lazy.js?v=1",               // 分享面板懒加载器（TTS/太阳系/塔防等无 site-shell 页面用）
+    "/blog/blog.css?v=6",                // 博客样式（时间/排序/站长快捷按钮）
     "/blog/blog-time.js?v=2",            // 博客时间解析与阅读时长唯一实现
-    "/blog/blog.js?v=4",                 // 博客筛选 + 排序 + 刷新钩子
-    "/blog/dynamic.js?v=5",              // Firestore 动态文章读取
+    "/blog/blog.js?v=5",                 // 博客筛选 + 排序 + 刷新钩子
+    "/blog/dynamic.js?v=7",              // Firestore 动态文章读取
     "/blog/blog-admin.js?v=3",           // 站长博客快捷操作（按需加载 Auth）
     "/owner-welcome.css?v=1",            // 站长登录欢迎动画样式
     "/js/owner-welcome.js?v=2",          // 站长登录欢迎动画触发模块
@@ -241,26 +242,26 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     // 2026-12-27：贪吃蛇新增第 18 张素材（关节圆盖 joint.png，?v=1 与 snake.html 引用一致；旧 17 张 ?v=1 未变）
     "/assets/games/snake/joint.png?v=1",
     // 2026-12-27 分享卡：20 张 1200×630 原创 PNG（scripts/generate_share_cards.py 生成；og:<key> 与页面 meta 引用一致）
-    "/assets/share/og-home.png?v=1",
-    "/assets/share/og-blog.png?v=1",
-    "/assets/share/og-blog-post.png?v=1",
-    "/assets/share/og-games.png?v=1",
-    "/assets/share/og-ranking.png?v=1",
-    "/assets/share/og-hardware.png?v=1",
-    "/assets/share/og-tts.png?v=1",
-    "/assets/share/og-snake.png?v=1",
-    "/assets/share/og-fish.png?v=1",
-    "/assets/share/og-2048.png?v=1",
-    "/assets/share/og-gomoku.png?v=1",
-    "/assets/share/og-go.png?v=1",
-    "/assets/share/og-chess.png?v=1",
-    "/assets/share/og-guess.png?v=1",
-    "/assets/share/og-typing.png?v=1",
-    "/assets/share/og-td.png?v=1",
-    "/assets/share/og-orbit.png?v=1",
-    "/assets/share/og-solar.png?v=1",
-    "/assets/share/og-music.png?v=1",
-    "/assets/share/og-photo.png?v=1"
+    "/assets/share/og-home.png?v=2",
+    "/assets/share/og-blog.png?v=2",
+    "/assets/share/og-blog-post.png?v=2",
+    "/assets/share/og-games.png?v=2",
+    "/assets/share/og-ranking.png?v=2",
+    "/assets/share/og-hardware.png?v=2",
+    "/assets/share/og-tts.png?v=2",
+    "/assets/share/og-snake.png?v=2",
+    "/assets/share/og-fish.png?v=2",
+    "/assets/share/og-2048.png?v=2",
+    "/assets/share/og-gomoku.png?v=2",
+    "/assets/share/og-go.png?v=2",
+    "/assets/share/og-chess.png?v=2",
+    "/assets/share/og-guess.png?v=2",
+    "/assets/share/og-typing.png?v=2",
+    "/assets/share/og-td.png?v=2",
+    "/assets/share/og-orbit.png?v=2",
+    "/assets/share/og-solar.png?v=2",
+    "/assets/share/og-music.png?v=2",
+    "/assets/share/og-photo.png?v=2"
 ];
 
 // 安装事件：预缓存核心文件（首次安装或 SW 更新时执行）

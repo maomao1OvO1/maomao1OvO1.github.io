@@ -4,7 +4,7 @@
 
      【玩法】黑白双方轮流在 19×19 棋盘落子；被围到无气的棋串被提走；一方点“结束棋局”是一次停手，
        连续两次停手才终局结算：数棋子 + 单方独围的空点，白方贴 7.5 目，分高者胜，相等为和棋。
-       【2026-12-27 注】“连续两次停手”是设计意图，实际实现只是累计点击「结束棋局」按钮的次数：点一次 passCount 加 1，再点一次（中间是否落子、由哪一方点都不影响）就清死子并数子结算；详见 endGame() 的注释。
+       【2026-12-27 注】“连续两次停手”按累计点击「结束棋局」按钮的次数实现：点一次 passCount 加 1，再点一次才清死子并数子结算。中间一旦成功落子，passCount 会归零重新计数；每次停手都会清空打劫禁着点。实现仍不区分由哪一方点击、停手也不切换回合；详见 endGame() 的注释。
        三种模式：双人模式（本地轮流）、普通AI（simpleAI：在最近中心的前 10 个空点里随机）、
        最强AI（KataGo Worker 真正加载；加载失败/思考超时会提示并由普通AI应手兜底）。
        “AI先手：开启”后非双人模式下 AI 执黑先行、玩家执白。
@@ -12,8 +12,8 @@
      【入口与共享资源】
        · 从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
        · 共享脚本：/site-config.js?v=8（站点配置）、/gate.js?v=6（访问校验，生成物不手改）、../report.js?v=5（reportScore 上报）、
-         katago-ai.js（站长自研占位桩）、/site-shell.js?v=25（全站外壳，defer）。
-       · 共享样式：../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=24；本页 style 只写本页私有样式。
+         katago-ai.js（站长自研占位桩）、/site-shell.js?v=26（全站外壳，defer）。
+       · 共享样式：../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=25；本页 style 只写本页私有样式。
 
      【DOM 约定（脚本操作的 id / class）】
        · .board 棋盘 Grid（脚本生成 19×19=361 个 .cell，每个 .cell 的 onclick 闭包带上行列坐标）；
@@ -32,7 +32,7 @@
 
      【主要流程】startGame() 设置 mode → restartGame() 清盘并设定 playerColor → 玩家点击 .cell 的 onclick →
        playMove() 落子、drawBoard() 重绘 → 轮到 AI 时 500ms 后 simpleAI() 或请求 KataGo Worker → onmessage 调 aiPlayMove()。
-       点击“结束棋局”累计 passCount，两次后终局。
+       点击“结束棋局”累计 passCount（成功落子会把它归零），连续两次后终局。
 
      【第三方与修改注意】
        · 术语：KataGo 是开源的围棋 AI 引擎；Web KaTrain 是把 KataGo 移植到浏览器运行的开源围棋分析项目，本仓库
@@ -45,7 +45,7 @@
           现把内联真加载函数改名为 loadKataGoWorker()，内联调用全部改用它；katago-ai.js 的占位桩不再被页面调用，Worker 可以真正创建。
        · 2026-12-26 修复记录（玩家颜色语义）：.cell 的点击闸门曾把 turn（"black"/"white"）与 playerColor（CSS 色值 "#1E1929"/"#FBF9FE"）比较，
           二者恒不相等 → 非双人模式的点击一律被拦截。现 playerColor 与 turn 统一为 "black"/"white"，闸门同时检查 gameOver/aiThinking。
-          另外打劫点在合法落子后失效、终局后不再重复结算、recordWin 的联网请求失败不再抛未捕获异常。详见各函数注释。
+          另外打劫点在合法落子或停一手后失效、成功落子会清零连续停手计数、终局后不再重复结算、recordWin 的联网请求失败不再抛未捕获异常。详见各函数注释。
        · 2026-12-27 几何修正记录（本轮）：旧样式把棋盘线画在 .cell 的 1px 边框上（线在格子边界），而 .stone 绝对定位在
            格子中心 → 棋子落在方格中心、不在线的交叉点上；同时旧的 @media .stone{12px} 写在基础 18px 之前被覆盖，
            手机上棋子实际仍是固定 18px。现改为：.cell 不再带边框，.board 用背景 tile 在每格中心画线；
@@ -388,7 +388,7 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=24">
+<link rel="stylesheet" href="/site-system.css?v=25">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -400,7 +400,7 @@ body.dark-mode{
 <meta property="og:title" content="围棋">
 <meta property="og:description" content="围棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta property="og:url" content="https://maomaowang.top/games/go/">
-<meta property="og:image" content="https://maomaowang.top/assets/share/og-go.png?v=1">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-go.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="围棋 分享图">
@@ -408,7 +408,7 @@ body.dark-mode{
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="围棋">
 <meta name="twitter:description" content="围棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
-<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-go.png?v=1">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-go.png?v=2">
 </head>
 
 
@@ -505,7 +505,7 @@ AI先手：关闭
 
 
 
-<!-- 区块：棋局控制 —— restartGame() 清空棋盘与对局状态（保留本地累计战绩）；endGame() 是“停一手”，同一方连续两次才真正清死子、数子结算。【2026-12-27 注】实际实现只累计点击「结束棋局」按钮的次数（passCount），不区分点击方、中间落子也不清零，累计两次就清死子并数子结算；与“同一方连续两次”的直觉不同，详见 endGame() 注释。 -->
+<!-- 区块：棋局控制 —— restartGame() 清空棋盘与对局状态（保留本地累计战绩）；endGame() 是“停一手”，连续两次停手才真正清死子、数子结算。【2026-12-27 注】实际实现累计点击「结束棋局」按钮的次数（passCount），不区分点击方，停手也不切换回合；中间成功落子会把 passCount 归零，累计两次才结算，详见 endGame() 注释。 -->
 <button onclick="restartGame()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始
 </button>
@@ -757,7 +757,7 @@ fetch("https://maomao-server.onrender.com/win",{
  * cells：361 个 .cell DOM 元素，按行优先，index = 行*19 + 列；
  * turn：当前该谁下，字符串 "black"/"white"（与颜色数值 1/2 不同，注意转换）；
  * playerColor：非双人模式下玩家执子的颜色名（"black" 黑 / "white" 白，与 turn 同一套语义），双人模式为 null；
- * koPosition：简易打劫的禁着点 [行,列] 或 null；boardHistory：每手后的棋盘快照（只 push，目前没有读取/悔棋）；
+ * koPosition：简易打劫的禁着点 [行,列] 或 null（下一次合法落子或停一手都会清空它）；boardHistory：每手后的棋盘快照（只 push，目前没有读取/悔棋）；
  * moveHistory：落子记录数组 [{x,y,color}]（x=行、y=列、color=1|2），发给 KataGo 分析时原样带上；
  * backupBoard、previousBoard：只声明与清空、没有被读取（历史遗留变量）；confirmScore 同理。
  * 注意：落子坐标和 KataGo 回包坐标的行列换算见 askKataGo() 与 kataWorker.onmessage 的注释。
@@ -1086,7 +1086,7 @@ function askKataGo(){
 /* 流程开关：mode 是三种中文模式名之一（与统计桶英文名不同，映射见 modeMap()）；
  * aiFirst=是否 AI 先手（非双人模式下开启后 AI 执黑、玩家执白，见 restartGame 的 playerColor 设定）；
  * gameOver=终局后禁止落子；passCount=连续“结束棋局”次数，满 2 才结算；confirmScore=遗留未读变量（只赋值 false，从未读取）。
- * 【2026-12-27 注】passCount 实际只是累计点「结束棋局」按钮的次数（不区分哪一方、中间落子不清零），resetGoBoard() 时清零，满 2 即结算；详见 endGame() 注释。 */
+ * 【2026-12-27 注】passCount 累计点「结束棋局」按钮的次数（不区分哪一方），成功落子时归零，resetGoBoard() 也清零，满 2 即结算；详见 endGame() 注释。 */
 let mode="双人模式"; // 默认
 
 // AI先手
@@ -1286,14 +1286,18 @@ function startGame(selectMode){
  * 有胜者时 recordWin(winner) 记本地并 POST。
  * 2026-12-26 修复：函数开头 gameOver 为真直接 return —— 旧代码第三次点“结束棋局”会再次结算、再次 recordWin（本地胜场白加一，还重复上报）。
  *   终局时调用 cancelPendingAI() 取消未完成的 AI 定时器/让旧回包失效，并 drawBoard() 重绘被清掉的死子（旧代码没重绘）。
- * 注意：passCount 只在点本按钮时 ++、restartGame() 时清零；playMove() 不会清零，也不区分是哪一方点的、没有逐方确认，
- * 所以中途正常落子后累计点两次“结束棋局”同样会终局（既有行为，与“双方各确认一次”的直觉不同）。
+ * 注意：passCount 在点本按钮时 ++、成功落子与 restartGame() 时清零；不区分是哪一方点的、没有逐方确认，停手也不切换回合。
+ * 2026-12-27 修复：每次停手都清空 koPosition——打劫禁着只在紧接着的下一手有效，停一手后不能再禁止回提；
+ *   成功落子清零 passCount，避免“停一手 → 正常落子 → 再点一次结束”被误判为连续两次停手而提前终局。
  * 调用点：「结束棋局」按钮的 onclick="endGame()"。
  */
 function endGame(){
 
     // 2026-12-26 修复：一局只能结算一次。旧代码没有这道闸门，结算后每多点一次“结束棋局”就重复计分、重复记胜场和上报。
     if (gameOver) return;
+
+    // 停一手同样是一手：清掉上一手留下的打劫禁着点（否则停一手后仍不能回提，等于永久禁着）。
+    koPosition = null;
 
     passCount++;
 
@@ -2352,6 +2356,7 @@ function simpleAI(){
  * 合法时：turn 在 "black"/"white" 间切换并写 #status 回合提示；boardHistory.push(copyBoard())；moveHistory.push({x,y,color})。
  * 2026-12-26 修复：旧 koPosition 只在紧接着的下一手有效——本函数在落子前先清空旧劫点；本手提子时 removeGroup 会写入新劫点；
  *   若最终判为自杀回滚，则把 koPosition 恢复成 previousKo。旧代码从不清空，导致找劫材后仍被永久禁止回提。
+ * 2026-12-27 修复：合法落子成功后把 passCount 归零（终局只认连续两次停手）；停手时清空 koPosition 见 endGame()。
  * 局限：仍没有全局同形/多劫判断（既有简化）。
  * 调用点：cell.onclick（双人模式直接落子；AI 模式下也是玩家落子走这里）、simpleAI()（普通AI 与兜底应手）、aiPlayMove()（KataGo 回包落子）。
  */
@@ -2425,6 +2430,8 @@ function playMove(x, y) {
     }
 
     // 合法落子，更新棋盘（已经放置）
+    // 2026-12-27 修复：打断“连续停手”计数——停一手后只要正常落子，之前的停手次数就不再累计。
+    passCount = 0;
     drawBoard();
 
     // 切换回合
@@ -2516,6 +2523,6 @@ startGame('双人模式');
 <script src="katago-ai.js?v=2"></script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
-<script src="/site-shell.js?v=25" defer></script>
+<script src="/site-shell.js?v=26" defer></script>
 
 </body>

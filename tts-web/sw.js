@@ -14,28 +14,31 @@
  *   拿到就返回（失败再去缓存找）；stale-while-revalidate（后台刷新）＝先把旧缓存立刻交给页面，同时后台取新版本写入缓存、
  *   下次访问才拿到新版。三种策略的取舍都是“快 / 新 / 省流量”的平衡，下面各分支注释分别说明原因。
  * 【修改注意点】
- *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v37），
- *     并更新 index.html 里引用脚本的 ?v=（app.js?v=30、tts-worker.js?v=24、php2lex.js?v=22 等）以及 app.js 里 Worker 的 ?v=，
+ *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v38），
+ *     并更新 index.html 里引用脚本的 ?v=（app.js?v=31、tts-worker.js?v=24、php2lex.js?v=22 等）以及 app.js 里 Worker 的 ?v=，
  *     否则老访客的浏览器会继续用旧缓存，出现「改了没生效」。
- *     【2026-12-27 下午注】当前 app.js 引用已升到 ?v=30（下载进度按字节单调推进、失败保留进度并可重试、进度条亮暗配色），
- *     VERSION 升到 tts-web-v37；CORE 清单没有新增/改名文件（进度条样式写在内联 style，重试按钮在内联 HTML，没有独立 CSS/JS）。
- *     MODELS_CACHE 保持 tts-web-models-v7 不变，老访客已下载的 170MB 模型不会因为这次页面更新被清掉。
+ *     【2026-12-27 下午注】app.js 当时升级过一版（下载进度按字节单调推进、失败保留进度并可重试、进度条亮暗配色）。
+ *     【2026-12-27 晚注】app.js 升到 ?v=31（下载速率/mm:ss 剩余时间、AbortController 取消下载、清理模型缓存入口），
+ *     VERSION 升到 tts-web-v38；CORE 里的 app.js 条目改为一并带上 ?v=31，与页面脚本请求的完整 URL 对齐（静态缓存按含查询串的 URL 匹配）。
+ *     CORE 没有新增/改名文件（取消/清理按钮与样式写在内联 HTML/style，没有独立 CSS/JS）。
+ *     MODELS_CACHE 保持 tts-web-models-v7 不变，老访客已下载的 170MB 模型不会因为这次页面更新被清掉；页面「清理模型缓存」
+ *     也只按 tts-web-models-* 前缀删除模型缓存，不会动 VERSION（tts-web-v38）或主站 maomao-v*。
  *   - MODELS_CACHE 故意和 VERSION 分开管理：只有模型内容/存放布局变化时才递增它（当前 tts-web-models-v7），
  *     不要跟着每次发版一起改，否则会把用户已下载的 170MB 模型一起清掉，逼他们重新下载。
  *   - CORE 里的每一项都必须真实存在且可访问：addAll 是原子操作，只要有一项失败，本次安装就整体失败、新 SW 不生效。
  *   - 不要随手改动匹配规则或缓存键，否则旧缓存可能匹配不到、白占存储空间。
  */
-const VERSION = 'tts-web-v37';   // 2026-12-27 下午：TTS 下载进度/失败重试/进度条配色修复（index.html 内联样式+结构、app.js?v=30）；模型缓存 MODELS_CACHE 不变
+const VERSION = 'tts-web-v38';   // 2026-12-27 晚：TTS 下载速率/剩余时间、取消下载、清理模型缓存入口（index.html 内联样式+结构、app.js?v=31）；模型缓存 MODELS_CACHE 不变
 const MODELS_CACHE = 'tts-web-models-v7';
 /* 预缓存清单 CORE：SW 安装时一次性取回的页面运行骨架。
- * './'、'./index.html' 是页面壳；'./app.js' 是主线程 UI；'./tts-worker.js' 是合成 Worker；
+ * './'、'./index.html' 是页面壳；'./app.js?v=31' 是主线程 UI（与页面引用保持一致）；'./tts-worker.js' 是合成 Worker；
  * './sherpa-onnx-wasm-main-tts.js/.wasm/.data' 依次是 wasm 胶水脚本、wasm 字节、打包的数据文件；
  * './sherpa-onnx-tts.js' 是 JS 绑定。2026-12-26 起页面不再加载登录/Firebase/站长欢迎动画，因此清单也移除它们。
  * 这里没有列 php2lex.js（它以 ?v=22 直接加载）：它不进预缓存，首次请求时由下面的静态资源分支纳入缓存。 */
 const CORE = [
   './',
   './index.html',
-  './app.js',
+  './app.js?v=31',  // 与 index.html 的 script src="app.js?v=31" 完全一致，安装后首访也能直接命中；改 app.js 时同步改这里
   './tts-worker.js',
   './sherpa-onnx-wasm-main-tts.js',
   './sherpa-onnx-wasm-main-tts.wasm',

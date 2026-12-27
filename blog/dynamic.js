@@ -116,6 +116,15 @@
   // runQuery 是 Firestore REST 的结构化查询：只查 blog_posts，where published == true，limit 100（一次最多 100 条）。
   // 公开规则只允许读已发布文档；这里再加 where 条件可少传草稿。超过 100 篇时本页只显示前 100 篇（现状）。
   var list = document.getElementById("blogList");
+  /**
+   * 列表读取结束（成功或失败）后的收尾：移除 #blogSkeleton 骨架占位，再让 blog.js 统一刷新排序/筛选/空状态。
+   * @returns {void}；无骨架元素或 blog.js 未加载时静默跳过，不抛错。
+   */
+  function finishList() {
+    var sk = document.getElementById("blogSkeleton");
+    if (sk && sk.parentNode) sk.parentNode.removeChild(sk);
+    if (typeof window.MM_BlogRefresh === "function") window.MM_BlogRefresh();
+  }
   if (list) {
     // 1) POST 结构化查询；HTTP 非 2xx 转成异常，交给最后的 catch 保留静态列表。
     fetch(BASE + ":runQuery?key=" + KEY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "blog_posts" }], where: { fieldFilter: { field: { fieldPath: "published" }, op: "EQUAL", value: { booleanValue: true } } }, limit: 100 } }) })
@@ -128,11 +137,12 @@
         // 把动态文章里出现的新标签补进标签下拉，已存在的不重复添加；选项 value 是纯标签名，页面显示为 #标签。
         var sel = document.getElementById("blogTagFilter");
         if (sel) ps.forEach(function (p) { p.tags.forEach(function (t) { if (!Array.prototype.some.call(sel.options, function (o) { return o.value === t; })) { var o = document.createElement("option"); o.value = t; o.textContent = "#" + t; sel.appendChild(o); } }); });
-        // 合并完成后交给 blog.js 统一排序、套用当前筛选、维护空状态（避免静态/动态各自排序）。
-        if (typeof window.MM_BlogRefresh === "function") window.MM_BlogRefresh();
+        // 合并完成后移除骨架占位，并交给 blog.js 统一排序、套用当前筛选、维护空状态（避免静态/动态各自排序）。
+        finishList();
       })
-      // 4) 读取失败（断网、规则、配额等）不提示也不清空列表：静态文章继续可读，等下次刷新再试。
-      .catch(function () { /* 读取失败时保留静态列表，不白屏 */ });
+      // 4) 读取失败（断网、规则、配额等）不提示也不清空列表：静态文章继续可读，等下次刷新再试；
+      //    骨架占位仍要移除并刷新空状态（否则没有静态文章时会一直停在骨架上）。
+      .catch(function () { finishList(); });
   }
   // ================= 文章页分支：只有 #livePost 才读取单篇在线文章 =================
   // 地址形如 /blog/post.html?slug=<slug>；读取成功后填充壳里预留的标题、元信息、正文与目录。
@@ -152,8 +162,21 @@
       var BT = window.BlogTime;
       // 标记给站长快捷操作脚本用：只有 Firestore 动态文章支持在文章页编辑/改时间/删除
       live.setAttribute("data-post-slug", slug); live.setAttribute("data-source", "firestore");
-      // 填充页面元信息：浏览器标题，以及有摘要时的 meta description。
-      document.title = title + " · 博客 · 毛毛的网站"; var mdEl = document.querySelector('meta[name="description"]'); if (mdEl && summary) mdEl.setAttribute("content", summary);
+      // 填充页面元信息：浏览器标题、meta description，以及分享面板会读取的 og/twitter 标题与描述。
+      // 2026-12-27：同时把 canonical/og:url 更新为当前动态文章的真实地址（?slug=...），否则分享面板会按静态壳里的
+      // canonical 分享成 /blog/post.html，丢掉具体文章；爬虫仍拿不到动态正文（页面 noindex），这里只影响浏览器内分享。
+      var pageTitle = title + " · 博客 · 毛毛的网站";
+      document.title = pageTitle;
+      function setMeta(sel, attr, val) { var el = document.querySelector(sel); if (el && val) el.setAttribute(attr, val); }
+      setMeta('meta[name="description"]', "content", summary);
+      setMeta('meta[property="og:title"]', "content", pageTitle);
+      setMeta('meta[name="twitter:title"]', "content", pageTitle);
+      setMeta('meta[property="og:description"]', "content", summary);
+      setMeta('meta[name="twitter:description"]', "content", summary);
+      // 规范地址沿用全站约定：固定生产域名（https://maomaowang.top），本地预览也指向线上，和静态页面的 canonical 一致。
+      var articleUrl = "https://maomaowang.top" + location.pathname + "?slug=" + encodeURIComponent(slug);
+      var canonicalEl = document.querySelector('link[rel="canonical"]'); if (canonicalEl) canonicalEl.setAttribute("href", articleUrl);
+      setMeta('meta[property="og:url"]', "content", articleUrl);
       live.querySelector("h1").textContent = title; live.querySelector(".blog-lead").textContent = summary || "";
       // 时间与阅读时长都走 BlogTime：显示文本给人看，datetime 放 +08:00 的 ISO，data-date 保留原始值供排序/编辑回填。
       var timeEl = live.querySelector("time"); timeEl.textContent = BT ? BT.label(date) : date; timeEl.setAttribute("datetime", BT ? BT.iso(date) : date); timeEl.setAttribute("data-date", date);

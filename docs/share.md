@@ -1,18 +1,20 @@
 # 全站分享（meta / 分享卡 / 统一分享面板）
 
-> 2026-12-27 收尾轮整理。手机上（Firefox 162 无头 + mock）验证过交互与版式；真实手机/微信/QQ 等外部抓取与真机扫码没有验证，见文末「验证边界」。
+> 2026-12-27 晚收尾轮更新：二维码已整体移除；TTS / 太阳系 / 塔防补了懒加载分享入口；分享卡从约 5.0MB 压到约 1.4MB。
+> 验证均为电脑侧 Playwright Firefox 无头（Linux 环境）+ 本地预览 + mock；真实手机、微信/QQ/微博等外部抓取没有验证（见 §5）。
 
 ## 1. 文件清单
 
 | 文件 | 作用 |
 |---|---|
-| `share.js`（`?v=1`） | 统一分享面板：`window.MMShare = { open(opts), close(), init(root), isOpen(), qrMatrix(text) }`；自动代理 `[data-mm-share]` 点击；系统分享 / 复制链接 / 复制标题+链接三层兜底；role=dialog、焦点陷阱、Esc/×/遮罩关闭、锁滚动+滚动条补偿、捕获阶段拦游戏按键；二维码编码器（见 §4）。 |
-| `share.css`（`?v=1`） | 面板样式（`.mm-share-*`），只走 `--mm-*` token + 亮色回退；z-index 10040（低于公告弹窗 10050、登录提示 10060）；≤520px 底部抽屉；≤360px 紧凑；`prefers-reduced-motion` 过渡压到 0.001ms。 |
-| `scripts/generate_share_cards.py` | Pillow 生成 1200×630 原创分享卡；20 个预设 key + `--article` 文章卡模式；`--only`/`--preview`/`--list`；字体候选加了 Android 自带 `/system/fonts/NotoSansCJK-Regular.ttc`（序号 2 = 简体 SC）。 |
-| `assets/share/og-<key>.png`（20 张，`?v=1`） | 本次已写入仓库；清单见 §3。 |
-| `site-shell.js`（`?v=25`） | 分享入口：顶栏图标 `#mmShareBtn`（≤620px 由 CSS 隐藏）与抽屉里“分享本页”按钮 `.mm-drawer-share`；第一次点击才注入 `/share.css?v=1` 与 `/share.js?v=1`，不增加首屏负担；加载失败退化为复制当前链接。 |
+| `share.js`（`?v=2`） | 统一分享面板：`window.MMShare = { open(opts), close(), init(root), isOpen() }`；代理 `[data-mm-share]` 点击；系统分享 / 复制链接 / 复制标题+链接；role=dialog、焦点陷阱、Esc/×/遮罩关闭、锁滚动+滚动条补偿、打开时拦游戏按键。**二维码编码器、按钮、样式与 `qrMatrix()` 已全部删除**。 |
+| `share.css`（`?v=2`） | 面板样式（`.mm-share-*`），只走 `--mm-*` token + 亮色回退；z-index 10040（低于公告 10050、登录提示 10060）；≤520px 底部抽屉；`prefers-reduced-motion` 过渡压到 0.001ms。 |
+| `share-lazy.js`（`?v=1`） | 没有 site-shell 的页面用的懒加载器：点击 `[data-mm-share]`（或对 `role=button` 触发元素按 Enter/空格）时才注入 `/share.css` 与 `/share.js`，然后打开面板；加载失败退化为复制当前链接。不点不加载 share 资源。 |
+| `scripts/generate_share_cards.py` | Pillow 生成 1200×630 原创分享卡；20 个预设 key + `--article` 文章卡模式；`--only`/`--preview`/`--list`。2026-12-27 起每张先试 RGB PNG，再试 128 色量化版（MEDIANCUT + Floyd–Steinberg）取更小者。 |
+| `assets/share/og-<key>.png`（20 张，`?v=2`） | 同一批文件名，已重新生成压缩；清单见 §3。 |
+| `site-shell.js`（`?v=26`） | 有全站外壳的页面：顶栏图标 `#mmShareBtn`（≤620px 由 CSS 隐藏）与抽屉里“分享本页”按钮 `.mm-drawer-share`；首次点击才注入 `/share.css?v=2` 与 `/share.js?v=2`，失败退化为复制链接。 |
 | 各页 `<head>` meta | §2 列出的页面已补 canonical / og / twitter。 |
-| `scripts/build-blog.mjs` | 博客列表页/静态文章页模板补 `og:site_name`、`og:image`（og-blog.png / og-blog-post.png）、`twitter:card=summary_large_image` 等并已重建 `blog/index.html`、`blog/hello-blog/index.html`。 |
+| `scripts/build-blog.mjs` | 博客列表页/静态文章页模板生成 `og:site_name`、`og:image`（og-blog.png / og-blog-post.png）、`twitter:card=summary_large_image` 等；`V` 表统一管理 site-config、site-icons、分享卡 ?v= 等版本。 |
 
 ## 2. 页面 meta（绝对地址 `https://maomaowang.top/…`）
 
@@ -25,60 +27,59 @@
 <meta property="og:title" content="贪吃蛇小游戏">
 <meta property="og:description" content="…">
 <meta property="og:url" content="https://maomaowang.top/games/snake.html">
-<meta property="og:image" content="https://maomaowang.top/assets/share/og-snake.png?v=1">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-snake.png?v=2">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="贪吃蛇小游戏 分享图"><meta property="og:locale" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="…"><meta name="twitter:description" content="…">
-<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-snake.png?v=1">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-snake.png?v=2">
 ```
 
-| 页面 | key / 分享卡 | 说明 |
+| 页面 | key / 分享卡 | 分享入口 |
 |---|---|---|
-| `/` | home | 首页（头像 `fetchpriority="high"`） |
-| `/blog/`（生成物） | blog | 模板在 `scripts/build-blog.mjs` |
-| `/blog/post.html`（动态文章页） | blog-post | 保留 `noindex,follow`；固定 meta，见 §5 |
-| `/games.html` | games | |
-| `/games/ranking.html` | ranking | |
-| `/hardware-lab/` | hardware | |
-| `/tts-web/` | tts | 没有 site-shell，因此没有可见分享入口；meta 已补 |
-| `/games/snake.html`、`/games/fish.html` | snake / fish | |
-| `/games/2048.html`、`/games/gomoku.html`、`/games/go/`、`/games/chess.html`、`/games/guess.html`、`/games/typing.html`、`/games/orbit.html` | 同名 | |
-| `games/td/source/src/index.html` → `game.html`（构建产物） | td | meta 加在源码并 `node build.js` 重建（产物只多了 meta 两行）；塔防自带独立界面，未加分享按钮 |
-| `/solar-system/`、`/music.html`、`/photo.html` | solar / music / photo | 没有 site-shell 的页面没有可见分享入口（模块自带界面），meta 已补 |
+| `/` | home | site-shell 顶栏/抽屉 |
+| `/blog/`（生成物） | blog | site-shell |
+| `/blog/post.html`（动态文章页） | blog-post | site-shell；加载成功后 `dynamic.js` 把 title/description、og/twitter title/description、og:url、canonical 更新为当前文章（见 §4） |
+| `/games.html`、`/games/ranking.html` | games / ranking | site-shell |
+| `/hardware-lab/` | hardware | site-shell |
+| `/tts-web/` | tts | 页面内“分享本页”按钮 + `share-lazy.js` |
+| `/games/snake.html`、`/games/fish.html` 等各游戏页 | 同名 | site-shell |
+| `/games/td/source/game.html`（构建产物） | td | 首页“🔗 分享本页”按钮 + `share-lazy.js`（源码 `src/index.html` 与 `src/build.js` 均登记） |
+| `/solar-system/` | solar | 顶部“分享”按钮 + `share-lazy.js`（`div[role=button]`，支持 Enter/空格） |
+| `/music.html`、`/photo.html` | music / photo | site-shell |
+| 静态博客文章 `blog/<slug>/index.html`（当前已发布 0 篇） | 模板默认 og-blog-post.png | site-shell；需要单独出卡时用 `--article` |
 | `/owner/`（及旧管理页） | — | 后台页面保持 `noindex`，不参与分享，未加 og |
 
-说明：`/games/td/source/game.html` 由 `games/td/source/src/build.js` 生成，以后改 meta 要改 `src/index.html` 再重建；`blog/index.html`、静态文章页由 `scripts/build-blog.mjs` 生成，不手改。
+说明：`/games/td/source/game.html` 由 `games/td/source/src/build.js` 生成，改 meta 要改 `src/index.html` 再重建；`blog/index.html`、静态文章页由 `scripts/build-blog.mjs` 生成，不手改。`games/td/source/game.html` 内联站点的 `/site-system.css?v=25` 等版本由构建脚本原样带入。
 
 ## 3. 分享卡（20 张，1200×630）
 
 `assets/share/og-home.png`、`og-blog.png`、`og-blog-post.png`、`og-games.png`、`og-ranking.png`、`og-hardware.png`、`og-tts.png`、`og-snake.png`、`og-fish.png`、`og-2048.png`、`og-gomoku.png`、`og-go.png`、`og-chess.png`、`og-guess.png`、`og-typing.png`、`og-td.png`、`og-orbit.png`、`og-solar.png`、`og-music.png`、`og-photo.png`。
 
 - 生成命令：`python3 scripts/generate_share_cards.py`（全部，写 `assets/share/`）或 `--only home,snake --preview <仓库外目录>`（仓库外预览）。
-- 本次在手机 Termux（Python 3.14 + Pillow 13）上用 Android 系统字体 Noto Sans CJK SC 生成，20 张共约 5.0 MB；与电脑端用微软雅黑的预览版字体/字节不同，版式由脚本里的文字越界自检通过。
-- 文章卡：`python3 scripts/generate_share_cards.py --article <slug> --title "…" --summary "…" [--cover 路径]` → `assets/share/blog-<slug>.png`（本次未接进构建流程，需单独生成并在文章 meta 里引用；动态 Firestore 文章无法在构建时生成）。
-- 旧分享卡文件更新后，记得递增页面 meta 里 `og:image` 的 `?v=` 与 `sw.js` 预缓存条目。
+- 2026-12-27 晚重新生成：20 张从 4.9MB 压到 **1.4MB**（单张约 50–100KB，128 色 PNG + 抖动；分辨率/文字/版式不变，抽查目视清晰）。页面 meta 与 `sw.js` 的分享卡引用统一升到 `?v=2`；旧图备份在仓库外 `_backup/share-cards-20261227/`。
+- 文章卡：`python3 scripts/generate_share_cards.py --article <slug> --title "…" --summary "…" [--cover 路径] [--preview 目录]` → `blog-<slug>.png`（不自动接进构建，动态 Firestore 文章无法构建时生成）。2026-12-27 用 `--article demo-article` + `--preview` 在手机 Python 上重测通过（79px/2 行标题、2 行摘要、80.7KB，无越界）。
+- 旧分享卡更新后，记得递增页面 meta 里 `og:image` 的 `?v=`、`scripts/build-blog.mjs` 的 `V.shareCard` 与 `sw.js` 预缓存条目。
 
 ## 4. 分享入口与面板行为
 
-- 入口：桌面顶栏“分享本页”图标；手机（≤620px）收进汉堡菜单的“分享本页”。**没有 site-shell 的页面**（`tts-web/`、`solar-system/`、塔防、OFFLINE 提示页等）没有统一入口；如需入口可按 share.css 注释加 `<button data-mm-share class="mm-share-trigger">` 并加载 share.js/css。
-- 面板默认读取页面 `og:title / og:description / og:image / canonical`；~340ms 内出现，打开后焦点进面板、Tab 陷阱、Esc/×/点遮罩关闭并归还焦点；锁 `html/body` 滚动并补滚动条宽度；打开期间按键不传给游戏（贪吃蛇 ready 态按方向键不会启动）。
-- 分享地址优先用 canonical/og:url（本地预览时复制出来的也是 `https://maomaowang.top/...`，线上即当前页规范地址）。
+- 入口：桌面顶栏“分享本页”图标；手机（≤620px）收进汉堡菜单的“分享本页”。**没有 site-shell 的页面**（`tts-web/`、`solar-system/`、塔防单文件）用页面内按钮 + `/share-lazy.js`；`OFFLINE` 提示页等无入口。
+- 面板读取页面 `og:title / og:description / og:image / canonical`；打开后焦点进面板、Tab 陷阱、Esc/×/点遮罩关闭并归还焦点；锁 `html/body` 滚动并补滚动条宽度；打开期间按键不传给游戏（贪吃蛇 ready 态按方向键不会启动）。
+- 分享地址优先用 canonical/og:url（本地预览时复制出来的也是 `https://maomaowang.top/...`）。
+- **动态文章 meta 同步**：`blog/post.html` 初始 meta 是固定文章页信息（爬虫抓不到 Firestore 动态正文，页面 `noindex`）；`dynamic.js` 读取成功后把 `<title>`、description、`og:title/description`、`twitter:title/description`、`og:url` 与 canonical 设为当前文章标题/摘要/地址（`https://maomaowang.top/blog/post.html?slug=…`），分享面板与复制链接随之给出具体文章。
 - 复制：`navigator.clipboard.writeText` → `execCommand('copy')` → 面板内可全选 textarea 手工复制；系统分享：`navigator.share` 可用才显示，`AbortError` 静默，其它错误给中文提示。
 - 分享卡预览缩略图使用 `og:image`；图片不可用时显示星屑占位（不报错）。
 
-## 5. 已知限制
+## 5. 已知限制 / 未验证
 
-1. **二维码按钮暂未暴露**：`share.js` 手写二维码矩阵与参考实现 segno（1.6.6，字节模式、纠错 L、版本 1–10）逐位对照 **34 个用例只有 5 个一致**（对照脚本与结果在仓库外 `_tmp/redo-20261227/scripts/qr-verify.cjs`）。按“验证前不暴露”的口径，二维码按钮加了 `hidden`（`data-mm-share-qr`），功能代码与 `MMShare.qrMatrix()` 保留，修好编码器并重新对照通过后再去掉 `hidden`。**目前不要在发布说明里声称支持二维码。**
-2. **动态博客文章（Firestore）**：`blog/post.html` 是固定页面，题目/摘要由 `dynamic.js` 在浏览器里写入 `<title>`/description，但 og/twitter 等 meta 仍是静态的“博客文章 · 毛毛的网站 / og-blog-post.png”；社交平台抓取与搜索引擎只看到静态值（页面本身 `noindex,follow`）。静态文章页（`blog/<slug>/index.html`，当前仓库 0 篇已发布）由模板生成固定的 og:title/description 与 og-blog-post.png，不按文章单独出图（可用 `--article` 手动做）。
-3. 分享入口只在有 `site-shell.js` 的页面出现；`tts-web/`、`solar-system/`、塔防没有可见按钮（meta 已补）。
-4. 外部抓取（微信/QQ/微博/X 的卡片渲染）没有在真机验证；只验证了 meta 输出、卡片文件存在、面板交互。
+1. **二维码功能已移除**：手写编码器与 segno（1.6.6）对照 34 个用例只有 5 个一致；按站长“修好或移除、不留半成品”的要求，本次删除了按钮、面板画布、CSS、编码器与 `MMShare.qrMatrix()`，不再声称支持二维码。相关说明已从发布口径中删除。
+2. **外部抓取未验证**：微信/QQ/微博/X 的卡片渲染、真实手机分享面板、真实手机浏览器复制/系统分享都没有验证；只验证了本地 meta 输出、卡片文件、面板交互与复制逻辑（mock clipboard）。
+3. **静态文章页当前 0 篇已发布**：模板已用临时文章在仓库副本中构建验证（title/canonical/og:image/site-shell 正常）；真实文章需发布后再走一遍分享预览。
+4. 动态文章仍 `noindex,follow`；爬虫看到的 og/twitter 是静态壳信息（浏览器内已更新），不做服务端渲染。
 
-## 6. 验证记录（2026-12-27 手机端）
+## 6. 验证记录（2026-12-27 晚，Linux Playwright Firefox 162 无头 + 本地预览）
 
-- `node --check share.js` / `node --check site-shell.js` / `python3 -m py_compile scripts/generate_share_cards.py` 通过。
-- Playwright Firefox 162（Linux 环境，本地 3100 预览，mock 了 clipboard 与 navigator.share）`share-verify.cjs`：**28/28 通过**——桌面顶栏入口+懒加载、role=dialog/aria-modal、预览标题/host、复制链接（canonical）、复制标题+链接、二维码按钮已隐藏、锁滚动+滚动条补偿、Tab 焦点陷阱、Esc/×/遮罩关闭与焦点归还、系统分享成功/取消/失败、390 亮色与 320 暗色底部抽屉不溢出、面板打开时游戏方向键无效、减弱动效（过渡 0.001ms）。
-- 修复记录：验证发现 390 宽时“复制标题+链接”按钮文字被站点公共按钮的 `white-space:nowrap` 继承而截断，已在 `share.css` 给动作按钮与标签显式 `white-space: normal`（验证脚本因此补了布局检查）；`share.js` 面板动作按钮默认隐藏二维码，原因见 §5.1。
-- 卡片：20 张全部生成到 `assets/share/`，`--list` 正常；`--article` 模式未在本次手机端重新跑（脚本逻辑未改，需真实文章数据时可再测）。
-- 页面 meta：脚本校验 17 个页面 canonical/og/twitter 齐全（见 `_tmp/redo-20261227/logs`），博客模板重建后 `blog/index.html` 含 `og:image`；塔防产物由源码重建只新增 meta 两行。
-- 缓存：`sw.js` `CACHE_NAME=maomao-v130` 包含 20 张分享卡、`share.js/css?v=1`；`site-shell.js?v=25`、`site-system.css?v=24` 已全站 bump。
+- `node --check share.js` / `site-shell.js` / `share-lazy.js`，`python3 -m py_compile scripts/generate_share_cards.py` 通过。
+- `share-verify.cjs`：**30/30 通过**——桌面/手机入口+懒加载、role=dialog、预览、复制链接/标题+链接、锁滚动、Tab 陷阱、Esc/×/遮罩、焦点归还、系统分享成功/取消/失败、390 亮/320 暗抽屉无溢出、打开时方向键不启动游戏、减弱动效；**二维码按钮/面板/画布/API 均不存在**。
+- `share-lazy-verify.cjs`：通过项包括 TTS（390 亮 + 320 暗）、太阳系（390 暗，含键盘 Enter）、塔防（390 暗）的入口可见、打开前未加载 share.js、点击后打开且标题/域名正确、无二维码按钮、Esc 关闭、无 pageerror；另有动态文章分享（mock Firestore：标题/摘要/og:url/canonical 更新、面板标题、复制链接带 `?slug=demo-post`）与 17 个关键页 meta 审计（canonical/og:title/og:description/og:image/twitter 齐全、og:image 返回 200）。脚本对 `/blog/hello-blog/` 迁移页也已补分享 meta。
+- 状态：`sw.js` `CACHE_NAME=maomao-v131` 包含 20 张分享卡（`?v=2`）、`share.js/css?v=2`、`share-lazy.js?v=1`；`site-system.css?v=25`、`site-shell.js?v=26`、`main.js?v=36` 已全站 bump。

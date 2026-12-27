@@ -33,8 +33,9 @@
      Firebase Auth 登录状态。数据来自 Firestore REST 的 scores、special/vips；保存名单
      PATCH special/vips，新增/覆盖/修改分数写 scores，删除带 ID token 删 scores 文档；
      localStorage 只读 theme，不在这里持久化管理数据。所有写入都由云端规则检查，失败显示提示。
-     【修改注意】这是保留的旧管理页：loadAll 与 deletePlayerAll 的列表读取没做 nextPageToken
-     分页（只拿到 Firestore REST 默认一页），改动前先评估数据完整性；本文只补注释不修行为。
+     【修改注意】这是保留的旧管理页：loadAll 与 deletePlayerAll 已改为通过 fetchAllScoreDocs()
+     按 pageSize=300 + pageToken 逐页读取 scores（最多 60 页，达到上限会提示/拒绝删除，避免漏数据）；
+     写接口与权限不变，改动分页逻辑时要同时保留两处调用的完整性。
      保留 docId = hex(游戏) + "_" + hex(玩家名) 与 report.js 的约定；玩家名一律用 textContent、
      DOM API 或 dataset 传递，不能拼进 innerHTML/内联 onclick；删除与名单写入必须保持 Bearer
      ID token，增改分数仍是公开写接口。勿改共享脚本/样式 ?v= 数值或 SW 缓存版本，除非确实改了
@@ -132,7 +133,7 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=24">
+<link rel="stylesheet" href="/site-system.css?v=25">
 <!-- 2026-12-27：站长后台统一皮肤（owner-admin.css 在旧内联 style 之后加载，用 token 覆盖旧灰底/毛玻璃外观；不改变本页脚本与权限）。 -->
 <link rel="stylesheet" href="/owner/owner-admin.css?v=1">
 <meta name="description" content="排行榜管理 · 毛毛 —— 毛毛的网站">
@@ -257,8 +258,8 @@ if(localStorage.getItem("theme") !== "light"){
    （删除带站长 Bearer token）→ ④ 名单 add/remove 先读后整体保存 names，带 Bearer token PATCH。
    【权限】前端隐藏/显示只是 UX；scores 公开读、创建/更新时间公开（规则校验字段和范围，不能证明成绩真实），
    scores 删除与 special 写入依赖 isOwner()（站长 UID + 已验证邮箱）验 Bearer ID token；不修改规则，
-   不把 FS_KEY 或显示名判断当密钥/授权。旧页面 loadAll、deletePlayerAll 取数未分页、添加/修改只做
-   基本输入检查，详情见各函数说明；本轮只补注释。
+   不把 FS_KEY 或显示名判断当密钥/授权。loadAll、deletePlayerAll 共用 fetchAllScoreDocs() 分页取全量
+   scores（见函数说明），添加/修改仍只做基本输入检查。
    【修改注意】保持 hex 文档 ID 编码、Firestore REST 字段结构、公开写与带 token 操作的边界；
    玩家名不可拼 innerHTML/inline onclick；出错提示只是 UI，不要删掉 401/403 分支的说明；
    改完同步测试（只做本地测试），不要访问线上数据。外面引用的共享脚本/样式版本号别乱改。
@@ -583,12 +584,70 @@ function setMsg(m, ok, rawTail){
  */
 function getSelGame(){ return document.getElementById("gameSel").value; }
 
+// ===== scores 全量分页读取（loadAll 与 deletePlayerAll 共用）=====
+/**
+ * 读取 scores 集合的全部文档：公开 GET scores，带 pageSize=300，按 nextPageToken 逐页循环，最多 60 页。
+ * @returns {Promise<object[]>} 合并并去重后的 Firestore 文档资源数组；HTTP 失败或单页超时会拒绝。
+ * 达到 60 页仍有下一页时停止翻页，并在数组上附加 truncated=true（不进入数组元素），防止异常令牌死循环。
+ * 只读请求，不写 Firestore；两处调用都先取全量再在本地筛选/匹配，避免只看到第一页而漏成绩。
+ */
+function fetchAllScoreDocs(){
+    // PAGE_SIZE=300：Firestore REST 列表单页上限，用大页减少请求往返；
+    // MAX_PAGES=60：最多 60 页（约 18000 条），超过页数上限就停止并标记 truncated，防止重复令牌死循环；
+    // TIMEOUT_MS=12000：每页独立超时并中止该页 fetch，避免网络卡住时界面一直停在“加载中...”。
+    var PAGE_SIZE = 300, MAX_PAGES = 60, TIMEOUT_MS = 12000;
+
+    /**
+     * 递归读取一页并把文档累加进 acc；token 为空表示第一页，page 从 0 开始计数。
+     * @param {string} token 上一页返回的 nextPageToken。
+     * @param {number} page 当前页的零起始序号，用于判断是否达到 MAX_PAGES。
+     * @param {object[]} acc 跨页复用的累加数组；本页文档会被原地 push 进去。
+     * @param {object} seen 跨页共享的“已收录 docId”表（空原型对象，避免与 Object.prototype 上的键冲突）。
+     * @returns {Promise<object[]>} 没有下一页时成功返回 acc；HTTP/网络/超时失败时拒绝。
+     */
+    function onePage(token, page, acc, seen){
+        // 有翻页令牌时作为 pageToken 参数传回，并 encodeURIComponent 防止令牌里的保留字符破坏 URL。
+        var url = FS_BASE + "/scores?key=" + FS_KEY + "&pageSize=" + PAGE_SIZE
+            + (token ? "&pageToken=" + encodeURIComponent(token) : "");
+        // AbortController 是浏览器提供的请求取消器；定时到点调用 abort() 中止本页 fetch 的信号。
+        var ctrl = new AbortController();
+        var timer = setTimeout(function(){ ctrl.abort(); }, TIMEOUT_MS);
+        return fetch(url, { signal: ctrl.signal })
+        .then(function(r){
+            // fetch 只在网络层失败时拒绝；HTTP 4xx/5xx 仍会正常返回响应，必须检查 r.ok（200–299）。
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+        })
+        .then(function(data){
+            // 末页可能不带 documents 字段，按空数组处理；data.documents 缺失/重复都不会中断翻页。
+            (data.documents || []).forEach(function(d){
+                // 文档 ID 取资源路径最后一段；同一个 docId 只收一次，保留首次出现顺序，避免页边界重复。
+                var docId = String(d.name || "").split("/").pop();
+                if (!docId || seen[docId]) return;
+                seen[docId] = true;
+                acc.push(d);
+            });
+            if (data.nextPageToken){
+                // page 从 0 计；当前已是第 MAX_PAGES 页却仍有下一页：停止翻页并标记 truncated，
+                // 由调用方决定提示不完整（loadAll）或拒绝删除（deletePlayerAll），不再请求第 61 页。
+                if (page + 1 >= MAX_PAGES){ acc.truncated = true; return acc; }
+                return onePage(data.nextPageToken, page + 1, acc, seen);
+            }
+            return acc;
+        })
+        // 无论本页成功、失败还是超时都清掉本页定时器，防止残留回调在浏览器里累积。
+        .finally(function(){ clearTimeout(timer); });
+    }
+    // 从第一页（空令牌、页号 0）、空累加数组和空去重表（Object.create(null)）开始；返回值是整条 Promise 链的最终结果。
+    return onePage("", 0, [], Object.create(null));
+}
+
 // ===== 加载全部记录，按所选游戏渲染 =====
 /**
- * 读取 scores 并渲染当前所选游戏的全部可见成绩行（旧管理页未分页，见下）。
+ * 通过 fetchAllScoreDocs() 读取 scores 全部分页，并渲染当前所选游戏的全部可见成绩行。
  * @returns {void} 不返回数据；写 #msg（加载中/条数/错误）与 #list 的 DOM，不写 Firestore。
- * 请求公开 GET scores，不带 pageSize/nextPageToken：Firestore REST 一页默认最多返回有限条数，
- * 这里只处理返回的文档，集合更大时看不到后续页（排行榜页已分页，此旧页保留现状）。
+ * 先按 pageSize=300 + pageToken 取全量分数文档（最多 60 页），再按所选游戏与有效分数筛选；
+ * 超过 60 页上限时仍展示已取到的部分，并在提示中标明“可能不完整”。
  */
 function loadAll(){
     var msg = document.getElementById("msg");
@@ -597,11 +656,9 @@ function loadAll(){
     msg.textContent = "加载中..."; msg.className = "msg";
     var game = getSelGame();
 
-    // 只读请求 scores?key=...；当前没有分页参数，data.documents 可能不存在（空集合/末页）下面用 || []。
-    fetch(FS_BASE + "/scores?key=" + FS_KEY)
-    .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-    .then(function(data){
-        var docs = data.documents || [];
+    // 只读读取 scores 全部分页；data.documents 缺失由 fetchAllScoreDocs 内部按空页处理。
+    fetchAllScoreDocs()
+    .then(function(docs){
         var entries = [];
         // 匿名回调：逐个成绩文档解码 docId，只保留当前所选游戏的记录，跳过无法解码或分数非数值的脏数据；
         // docId/name/score/ts 放进 entries 供排序和渲染，ts 缺失按 0（界面不显示日期）。
@@ -618,11 +675,14 @@ function loadAll(){
             entries.push({ docId: d.name.split("/").pop(), name: name, score: score, ts: ts });
         });
 
-        // 没有记录时只提示并提前结束，不排序、不重设列表（列表此前状态由这里保留）。
-        if (!entries.length){ msg.textContent = "该游戏暂无记录"; return; }
+        // 没有记录时只提示并提前结束，不排序、不重设列表（列表此前状态由这里保留）；达到分页上限时补提示。
+        if (!entries.length){
+            msg.textContent = "该游戏暂无记录" + (docs.truncated ? "（已达 60 页上限，数据可能不完整）" : "");
+            return;
+        }
 
         // 与排行榜一致：max 类的游戏分数大的在前（dir=-1），猜数字 min 类次数少的在前（dir=1）。
-        // 这里不截取前 N 名，把当前页中匹配到的全部 entries 都渲染给站长管理。
+        // 这里不截取前 N 名，把全部分页中匹配到的 entries 都渲染给站长管理。
         var dir = GAMES[game].best === "min" ? 1 : -1;
         entries.sort(function(a,b){ return dir * (a.score - b.score); });
 
@@ -658,8 +718,8 @@ function loadAll(){
 
             list.appendChild(row);
         });
-        // 显示当前页筛选后的记录条数，让站长知道列表里有多少条可管理。
-        msg.textContent = "共 " + entries.length + " 条";
+        // 显示全部分页筛选后的记录条数，让站长知道列表里有多少条可管理；达到上限时提示可能不完整。
+        msg.textContent = "共 " + entries.length + " 条" + (docs.truncated ? "（已达 60 页上限，数据可能不完整）" : "");
     })
     // HTTP 失败/网络/解析异常都在此显示错误详情（e.message）并切换为红色错误样式。
     .catch(function(e){ msg.textContent = "加载失败:" + e.message; msg.className = "msg err"; });
@@ -795,9 +855,10 @@ function deleteOne(name, docId){
 // ===== 删除某玩家全部记录（跨所有游戏）=====
 /**
  * 按 #delName 的名字，删除该玩家在 scores 中所有游戏的成绩（不可撤销的批量操作）。
- * @returns {void} 无返回值；先校验输入/前端站长标记/二次确认/token，再读 scores 找到目标逐条删除。
- * 副作用：公开 GET scores（未翻页，只扫描默认第一页）、多个带 Bearer token 的 DELETE、DOM 提示与 loadAll。
+ * @returns {void} 无返回值；先校验输入/前端站长标记/二次确认/token，再分页读全 scores 找到目标逐条删除。
+ * 副作用：公开 GET scores（fetchAllScoreDocs 全量分页，最多 60 页）、多个带 Bearer token 的 DELETE、DOM 提示与 loadAll。
  * 名字匹配采用从 f.name 或 docId 解码出的原始名字严格相等；删除结果按成功/失败计数汇总，单条失败不中断。
+ * 达到 60 页上限仍有下一页时无法确认已扫描全部记录，本次不执行删除并提示读取失败，避免漏删后误报完成。
  */
 function deletePlayerAll(){
     var name = document.getElementById("delName").value.trim();
@@ -808,12 +869,13 @@ function deletePlayerAll(){
     if (!confirm("确定删除玩家「" + name + "」在所有游戏里的全部记录？此操作不可撤销！")) return;
     if (!__idToken){ setMsg("正在获取登录令牌，请稍后再试", false); return; }
 
-    // 与 loadAll 一样未传 pageSize/pageToken：只读取 REST 默认第一页，集合更大时可能漏掉目标记录。
+    // 与 loadAll 共用 fetchAllScoreDocs()：按 pageSize=300 + pageToken 取全部页，
     // 这里没有按名字过滤的服务端查询能力（字段名不在 URL 查询里），所以取回后在本地逐一匹配。
-    fetch(FS_BASE + "/scores?key=" + FS_KEY)
-    .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-    .then(function(data){
-        var docs = data.documents || [];
+    fetchAllScoreDocs()
+    .then(function(docs){
+        // 达到 60 页上限仍存在下一页：可能还有没扫描到的同名记录，直接删除会漏删且误报完成，
+        // 因此本次不发送任何 DELETE，按现有读取失败样式提示重试。
+        if (docs.truncated){ setMsg("读取失败:成绩记录超过 60 页，无法确认已扫描全部记录，请稍后再试", false); return; }
         var targets = [];
         // 匿名回调：逐个文档确定玩家名——字段 name.stringValue 优先，否则解码 docId 取 name；
         // 解码失败时 (… || {}).name 为 undefined，不会等于非空输入名。只有严格相等才把它加入 targets。
@@ -861,7 +923,7 @@ function deletePlayerAll(){
 
 <!-- 2026-12-27：统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与成绩读写）。 -->
 <script src="/owner/owner-nav.js?v=1" defer></script>
-<script src="/site-shell.js?v=25" defer></script>
+<script src="/site-shell.js?v=26" defer></script>
 
 </body>
 </html>

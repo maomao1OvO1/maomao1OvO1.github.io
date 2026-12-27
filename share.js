@@ -1,6 +1,6 @@
 /* ============================================================================
 文件：share.js ｜ 全站统一「分享」面板（原生 JavaScript，无第三方库，与 share.css 配套）
-谁加载：各页面在 </body> 前引入 <script src="/share.js?v=1" defer></script>（根相对路径，子目录页面也能取到）。
+谁加载：各页面在 </body> 前引入 <script src="/share.js?v=2" defer></script>（根相对路径，子目录页面也能取到）。
         脚本会自动初始化：扫描页面里的 [data-mm-share] 触发按钮，并监听其点击/键盘触发；不需要手写 onclick。
 一、怎么用（给页面作者）
   1. 触发按钮（HTML）：<button type="button" class="mm-share-trigger" data-mm-share>分享</button>
@@ -21,10 +21,8 @@
                              之后动态插入的按钮可调用一次；click 事件本身是 document 级委托，新按钮不调用 init 也能点。
        MMShare.isOpen()      当前是否打开（boolean）。
        MMShare.version       脚本版本号（字符串）。
-       MMShare.qrMatrix(text) 可选辅助：把文本编码成二维码矩阵 { size, modules }（超长返回 null），供调试/二次开发；
-                             面板里的二维码按钮直接用同一实现画到 canvas，不请求任何外部服务。
   3. 面板内容：预览（分享图缩略图 + 标题 + 摘要 + 域名）、操作按钮（系统分享——仅 navigator.share 可用时显示；
-     复制链接；复制标题+链接；二维码——纯前端自绘）、状态行（aria-live 播报结果）。
+     复制链接；复制标题+链接）、状态行（aria-live 播报结果）。
 二、交互与可访问性约定
   - role="dialog" aria-modal="true" aria-labelledby / aria-describedby；打开时焦点进面板容器，Tab 在面板内循环，
     关闭（Esc / × 按钮 / 点遮罩）后焦点回到打开前的触发按钮；关闭后不自动弹任何东西。
@@ -36,9 +34,6 @@
     仍失败 → 在面板里显示可选中的文本框并自动全选，提示手动复制（Ctrl+C / 手机长按）。任何一步失败都不会抛未捕获异常。
   - 系统分享：navigator.share 不存在或不是函数时隐藏按钮；用户取消（AbortError）静默，不报错也不提示；
     其它失败用中文提示改用复制链接；正在分享时忽略重复点击。
-  - 二维码：UTF-8 字节模式、纠错等级 L、版本 1–10 自动选择、8 种掩码按标准罚分自动挑选，Reed–Solomon 纠错后按规范交织；
-    白底黑码 + 4 模块静区画在 canvas，不依赖外部库、不联网、不带追踪参数；地址超过版本 10 容量（271 字节）时
-    给中文提示并建议复制链接（不显示半个坏码）。
 三、层叠与主题（见 share.css 文件头）
   - overlay 的 z-index 为 10040：低于站内公告弹窗 10050、需要登录提示 10060、图标提示框 10080、站长欢迎层 100000，
     所以不会挡住这些浮层；高于顶栏 1200、抽屉 1400 与普通页面内容。
@@ -53,17 +48,14 @@
 
     var VERSION = '1.0.0';
     var OVERLAY_ID = 'mm-share-overlay';
-    var QR_QUIET = 4;                 // 二维码静区（模块数）：标准要求至少 4 个模块的浅色留白
-    var QR_MAX_BYTES = 271;           // 版本 10 / 纠错 L / 字节模式的数据容量上限（含模式与计数字段后的常见表值）
 
     // 运行期状态：面板单例；overlay/panel 等引用在首次 open 时由 ensureDom() 创建。
     var state = {
         overlay: null, panel: null, backdrop: null, titleEl: null, descEl: null, hostEl: null,
         thumb: null, thumbImg: null, thumbFallback: null,
-        btnNative: null, btnCopyUrl: null, btnCopyText: null, btnQr: null, qrPanel: null, qrCanvas: null,
-        qrUrlEl: null, qrErrorEl: null, manual: null, status: null,
+        btnNative: null, btnCopyUrl: null, btnCopyText: null, manual: null, status: null,
         isOpen: false, lastActive: null, content: null, imgSeq: 0, statusTimer: 0, closeTimer: 0,
-        scrollLock: null, bound: false, qrFor: '', qrShown: false, pendingShare: false, downOnOverlay: false
+        scrollLock: null, bound: false, pendingShare: false, downOnOverlay: false
     };
 
     // ------------------------------------------------------------------------
@@ -184,356 +176,7 @@
     }
 
     // ------------------------------------------------------------------------
-    // 2. 纯前端二维码编码器（QR Code Model 2，字节模式，纠错等级 L，版本 1–10）
-    //    规范要点：数据位流 = 模式 0100 + 字符计数 + UTF-8 字节 + 终止符 + 补位；
-    //    分块做 Reed–Solomon 纠错（GF(256)，本原多项式 0x11D），按列交织数据码字与纠错码字；
-    //    在“功能图案之外”的模块里从右下角两列一组蛇形填入，再按 8 种掩码逐一套用并计算标准罚分，取最低分者；
-    //    最后写入格式信息（纠错等级 + 掩码，BCH(15,5) 并异或 0x5412）与版本信息（版本 ≥ 7，BCH(18,6)）。
-    //    版本 1–10 的 L 级分块表与对齐图案坐标见下方常量（来自 ISO/IEC 18004 标准表）。
-    // ------------------------------------------------------------------------
-    // 各版本 L 级：每个纠错块里的纠错码字数 / 纠错块数 / 数据码字总容量（字节模式，含模式与计数占位后的可用字节）。
-    var QR_ECC_L = {
-        1: { ecc: 7, blocks: 1 }, 2: { ecc: 10, blocks: 1 }, 3: { ecc: 15, blocks: 1 },
-        4: { ecc: 20, blocks: 1 }, 5: { ecc: 26, blocks: 1 }, 6: { ecc: 18, blocks: 2 },
-        7: { ecc: 20, blocks: 2 }, 8: { ecc: 24, blocks: 2 }, 9: { ecc: 30, blocks: 2 },
-        10: { ecc: 18, blocks: 4 }
-    };
-    var QR_CAPACITY_L = { 1: 17, 2: 32, 3: 53, 4: 78, 5: 106, 6: 134, 7: 154, 8: 192, 9: 230, 10: 271 };
-    // 对齐图案中心坐标（版本 1 没有）；坐标轴上的每个组合（除与三个定位图案重叠的三处）都放一个 5×5 对齐图案。
-    var QR_ALIGN = {
-        1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34],
-        7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50]
-    };
-    // 版本 1–10 的总码字数（数据 + 纠错，来自标准表）；数据码字数 = 总码字数 - 每块纠错数 × 块数。
-    var QR_TOTAL_CODEWORDS = [0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346];
-
-    /**
-     * 把字符串编码成 UTF-8 字节数组（不依赖 TextEncoder，老浏览器也有 unescape 回退）。
-     * @param {string} text
-     * @returns {number[]} 每个元素 0–255
-     */
-    function utf8Bytes(text) {
-        var out = [];
-        for (var i = 0; i < text.length; i++) {
-            var c = text.charCodeAt(i);
-            if (c >= 0xD800 && c <= 0xDBFF && i + 1 < text.length) {
-                var d = text.charCodeAt(i + 1);
-                if (d >= 0xDC00 && d <= 0xDFFF) { c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00); i++; }
-            }
-            if (c < 0x80) out.push(c);
-            else if (c < 0x800) out.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
-            else if (c < 0x10000) out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
-            else out.push(0xF0 | (c >> 18), 0x80 | ((c >> 12) & 0x3F), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
-        }
-        return out;
-    }
-
-    /**
-     * GF(256) 乘法（本原多项式 x^8+x^4+x^3+x^2+1 = 0x11D，按位循环移位实现）。
-     * @param {number} x 0–255
-     * @param {number} y 0–255
-     * @returns {number} 乘积（0–255）
-     */
-    function gfMul(x, y) {
-        var z = 0;
-        for (var i = 7; i >= 0; i--) {
-            z = (z << 1) ^ ((z >>> 7) * 0x11D);
-            z ^= ((y >>> i) & 1) * x;
-        }
-        return z & 0xFF;
-    }
-
-    /**
-     * 计算给定数据字节的 Reed–Solomon 纠错码字（余数）。
-     * @param {number[]} data 这一块的完整数据码字（0–255）
-     * @param {number} degree 纠错码字数（生成多项式次数）
-     * @returns {number[]} 长度为 degree 的纠错码字
-     */
-    function rsRemainder(data, degree) {
-        // 先构造生成多项式 (x-α^0)(x-α^1)…(x-α^(degree-1)) 的系数（不含最高次项 1），存于 divisor[0..degree-1]。
-        var divisor = [];
-        for (var k = 0; k < degree; k++) divisor.push(0);
-        divisor[degree - 1] = 1;
-        for (var i = 0, root = 1; i < degree; i++) {
-            for (var j = 0; j < degree; j++) {
-                divisor[j] = gfMul(divisor[j], root);
-                if (j + 1 < degree) divisor[j] ^= divisor[j + 1];
-            }
-            root = gfMul(root, 0x02);
-        }
-        // 多项式长除：逐字节把当前最高项消掉，最后剩下的就是余数（即纠错码字）。
-        var result = [];
-        for (var r = 0; r < degree; r++) result.push(0);
-        for (var d = 0; d < data.length; d++) {
-            var factor = data[d] ^ result[0];
-            result.shift();
-            result.push(0);
-            for (var m = 0; m < degree; m++) result[m] ^= gfMul(divisor[m], factor);
-        }
-        return result;
-    }
-
-    /**
-     * 15 位格式信息：纠错等级 L(01) + 3 位掩码号，经 BCH(15,5) 加 10 位校验，再异或掩码 0x5412。
-     * @param {number} mask 掩码号 0–7
-     * @returns {number} 15 位整数（bit0 是最低有效位）
-     */
-    function qrFormatBits(mask) {
-        var data = (1 << 3) | (mask & 7);           // 纠错等级 L 的格式位是 01
-        var rem = data;
-        for (var i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
-        return ((data << 10) | (rem & 0x3FF)) ^ 0x5412;
-    }
-
-    /**
-     * 18 位版本信息（版本 7–10 需要）：6 位版本号 + 12 位 BCH 校验。
-     * @param {number} ver 版本号 7–10
-     * @returns {number} 18 位整数
-     */
-    function qrVersionBits(ver) {
-        var rem = ver;
-        for (var i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1F25);
-        return (ver << 12) | (rem & 0xFFF);
-    }
-
-    /**
-     * 在二维布尔矩阵里取某位（i=0 是最高位，符合二维码数据位流的填充顺序）。
-     * @param {number[]} bytes 字节数组
-     * @param {number} i 位序号
-     * @returns {number} 0 或 1
-     */
-    function bitAt(bytes, i) {
-        return (bytes[i >>> 3] >>> (7 - (i & 7))) & 1;
-    }
-
-    /**
-     * 掩码函数：8 种固定图案，对非功能模块异或（返回 true 表示该位置取反）。
-     * @param {number} mask 掩码号 0–7
-     * @param {number} x 列
-     * @param {number} y 行
-     * @returns {boolean}
-     */
-    function qrMask(mask, x, y) {
-        switch (mask) {
-            case 0: return (x + y) % 2 === 0;
-            case 1: return y % 2 === 0;
-            case 2: return x % 3 === 0;
-            case 3: return (x + y) % 3 === 0;
-            case 4: return (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0;
-            case 5: return ((x * y) % 2) + ((x * y) % 3) === 0;
-            case 6: return (((x * y) % 2) + ((x * y) % 3)) % 2 === 0;
-            default: return (((x + y) % 2) + ((x * y) % 3)) % 2 === 0;
-        }
-    }
-
-    /**
-     * 二维码标准罚分（4 条规则）：连续同色、2×2 同色块、类定位图案、深浅比例失衡；分数越低越“好扫”。
-     * 规则 3 在行/列两端各补 4 个浅色模块再查找，等价于把符号外的静区算进去。
-     * @param {number[][]} m 已套用某个掩码的矩阵（m[y][x] 为 0/1）
-     * @returns {number} 罚分
-     */
-    function qrPenalty(m) {
-        var n = m.length, score = 0, x, y, i, j;
-        // 规则 1：行/列中连续同色 ≥5 个，每段先 +3，之后每多一个 +1。
-        for (y = 0; y < n; y++) {
-            var runColor = -1, runLen = 0;
-            for (x = 0; x < n; x++) {
-                if (m[y][x] === runColor) { runLen++; if (runLen === 5) score += 3; else if (runLen > 5) score += 1; }
-                else { runColor = m[y][x]; runLen = 1; }
-            }
-        }
-        for (x = 0; x < n; x++) {
-            var runColorC = -1, runLenC = 0;
-            for (y = 0; y < n; y++) {
-                if (m[y][x] === runColorC) { runLenC++; if (runLenC === 5) score += 3; else if (runLenC > 5) score += 1; }
-                else { runColorC = m[y][x]; runLenC = 1; }
-            }
-        }
-        // 规则 2：任意 2×2 同色块 +3。
-        for (y = 0; y < n - 1; y++) {
-            for (x = 0; x < n - 1; x++) {
-                var c = m[y][x];
-                if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) score += 3;
-            }
-        }
-        // 规则 3：行/列中出现 1011101 且一侧紧邻 4 个浅色模块的类定位图案，每次 +40（两端补 4 个 0 处理边界）。
-        var patA = '00001011101', patB = '10111010000';
-        for (y = 0; y < n; y++) {
-            var row = '0000';
-            for (x = 0; x < n; x++) row += m[y][x] ? '1' : '0';
-            row += '0000';
-            score += (row.split(patA).length - 1) * 40;
-            score += (row.split(patB).length - 1) * 40;
-        }
-        for (x = 0; x < n; x++) {
-            var col = '0000';
-            for (y = 0; y < n; y++) col += m[y][x] ? '1' : '0';
-            col += '0000';
-            score += (col.split(patA).length - 1) * 40;
-            score += (col.split(patB).length - 1) * 40;
-        }
-        // 规则 4：深色模块占比每偏离 50% 满 5% 就 +10。
-        var dark = 0;
-        for (y = 0; y < n; y++) for (x = 0; x < n; x++) dark += m[y][x] ? 1 : 0;
-        score += Math.floor(Math.abs(dark * 100 / (n * n) - 50) / 5) * 10;
-        return score;
-    }
-
-    /**
-     * 把文本编码成二维码矩阵（版本 1–10 自动，纠错 L）；超长或为空返回 null。
-     * @param {string} text 要编码的文本（这里传分享 URL；非 ASCII 按 UTF-8 字节）
-     * @returns {{size:number, version:number, mask:number, modules:number[][]}|null}
-     *          size 为边长（模块数，不含静区）；modules[y][x] 为 1（深）或 0（浅）。
-     */
-    function encodeQr(text) {
-        var bytes = utf8Bytes(String(text === undefined || text === null ? '' : text));
-        if (!bytes.length || bytes.length > QR_MAX_BYTES) return null;
-        var version = 0, v;
-        for (v = 1; v <= 10; v++) { if (bytes.length <= QR_CAPACITY_L[v]) { version = v; break; } }
-        if (!version) return null;
-        var eccInfo = QR_ECC_L[version];
-        var blocks = eccInfo.blocks, eccLen = eccInfo.ecc;
-        // 数据码字总数 = 总码字数 - 纠错码字数。
-        var totalData = QR_TOTAL_CODEWORDS[version] - eccLen * blocks;
-
-        // ---- 2.1 位流：模式 0100 + 字符计数（v1–9 为 8 位，v10 为 16 位）+ 数据字节 + 终止符 + 补齐 ----
-        var bits = [];
-        function pushBits(val, len) { for (var b = len - 1; b >= 0; b--) bits.push((val >>> b) & 1); }
-        pushBits(4, 4);
-        pushBits(bytes.length, version <= 9 ? 8 : 16);
-        for (var bi = 0; bi < bytes.length; bi++) pushBits(bytes[bi], 8);
-        var capBits = totalData * 8;
-        var term = Math.min(4, capBits - bits.length);
-        pushBits(0, term);
-        while (bits.length % 8 !== 0) bits.push(0);
-        var padBytes = [0xEC, 0x11], padIdx = 0;
-        while (bits.length < capBits) { pushBits(padBytes[padIdx++ % 2], 8); }
-        var dataCodewords = [];
-        for (var ci = 0; ci < bits.length; ci += 8) {
-            var val = 0;
-            for (var cb = 0; cb < 8; cb++) val = (val << 1) | bits[ci + cb];
-            dataCodewords.push(val);
-        }
-
-        // ---- 2.2 分块 + Reed–Solomon 纠错 + 按列交织 ----
-        var shortLen = Math.floor(totalData / blocks);
-        var numLong = totalData % blocks;                         // 有 numLong 个块多 1 个数据码字（长块排在最后）
-        var dataBlocks = [], eccBlocks = [], offset = 0, b;
-        for (b = 0; b < blocks; b++) {
-            var len = shortLen + (b >= blocks - numLong ? 1 : 0);
-            var block = dataCodewords.slice(offset, offset + len);
-            offset += len;
-            dataBlocks.push(block);
-            eccBlocks.push(rsRemainder(block, eccLen));
-        }
-        var interleaved = [];
-        var maxLen = shortLen + (numLong ? 1 : 0);
-        for (var pos = 0; pos < maxLen; pos++) {
-            for (b = 0; b < blocks; b++) if (pos < dataBlocks[b].length) interleaved.push(dataBlocks[b][pos]);
-        }
-        for (pos = 0; pos < eccLen; pos++) {
-            for (b = 0; b < blocks; b++) interleaved.push(eccBlocks[b][pos]);
-        }
-
-        // ---- 2.3 建立矩阵：功能图案（定位/分隔/时序/对齐/格式信息区/版本信息区/暗模块）----
-        var size = 17 + 4 * version;
-        var modules = [], isFunc = [];
-        for (var yy = 0; yy < size; yy++) {
-            modules.push([]); isFunc.push([]);
-            for (var xx = 0; xx < size; xx++) { modules[yy].push(0); isFunc[yy].push(false); }
-        }
-        function setFunc(x, y, dark) {
-            if (x < 0 || y < 0 || x >= size || y >= size) return;
-            modules[y][x] = dark ? 1 : 0;
-            isFunc[y][x] = true;
-        }
-        // 时序图案：第 6 行 / 第 6 列交替深色（先画，后面定位/对齐图案会覆盖重叠处）。
-        for (var t = 0; t < size; t++) { setFunc(6, t, t % 2 === 0); setFunc(t, 6, t % 2 === 0); }
-        // 三个 7×7 定位图案 + 1 模块宽分隔区（外圈深、内圈浅、中心 3×3 深；dist=4 是分隔区浅色）。
-        function drawFinder(cx, cy) {
-            for (var dy = -4; dy <= 4; dy++) {
-                for (var dx = -4; dx <= 4; dx++) {
-                    var dist = Math.max(Math.abs(dx), Math.abs(dy));
-                    setFunc(cx + dx, cy + dy, dist !== 2 && dist !== 4);
-                }
-            }
-        }
-        drawFinder(3, 3); drawFinder(size - 4, 3); drawFinder(3, size - 4);
-        // 对齐图案：5×5（dist=2 外圈深、dist=1 浅、dist=0 中心深）；跳过与定位图案重叠的三个角。
-        var align = QR_ALIGN[version], firstA = align[0], lastA = align[align.length - 1];
-        for (var ay = 0; ay < align.length; ay++) {
-            for (var ax = 0; ax < align.length; ax++) {
-                var acx = align[ax], acy = align[ay];
-                if ((acx === firstA && acy === firstA) || (acx === firstA && acy === lastA) || (acx === lastA && acy === firstA)) continue;
-                for (var ddy = -2; ddy <= 2; ddy++) {
-                    for (var ddx = -2; ddx <= 2; ddx++) {
-                        setFunc(acx + ddx, acy + ddy, Math.max(Math.abs(ddx), Math.abs(ddy)) !== 1);
-                    }
-                }
-            }
-        }
-        // 版本信息区（v7–10）：两个 6×3 区域先占位，稍后写真实位；占位先保证这些模块不参与数据填充。
-        if (version >= 7) {
-            for (var vi = 0; vi < 18; vi++) {
-                var vb = (qrVersionBits(version) >>> vi) & 1;
-                var va = size - 11 + (vi % 3), vc = Math.floor(vi / 3);
-                setFunc(va, vc, vb); setFunc(vc, va, vb);
-            }
-        }
-        // 格式信息区：先按 mask 0 占位（标记为功能模块），选定掩码后在 2.5 重写。
-        function writeFormat(mask) {
-            var fb = qrFormatBits(mask);
-            function bit(i) { return (fb >>> i) & 1; }
-            var i2;
-            for (i2 = 0; i2 <= 5; i2++) setFunc(8, i2, bit(i2));
-            setFunc(8, 7, bit(6)); setFunc(8, 8, bit(7)); setFunc(7, 8, bit(8));
-            for (i2 = 9; i2 < 15; i2++) setFunc(14 - i2, 8, bit(i2));
-            for (i2 = 0; i2 < 8; i2++) setFunc(size - 1 - i2, 8, bit(i2));
-            for (i2 = 8; i2 < 15; i2++) setFunc(8, size - 15 + i2, bit(i2));
-            setFunc(8, size - 8, true);                           // 固定的暗模块
-        }
-        writeFormat(0);
-
-        // ---- 2.4 蛇形填入数据位（从右下开始，两列一组，跳过第 6 列；只写非功能模块，剩余位保持 0）----
-        var bitIdx = 0, totalBits = interleaved.length * 8;
-        for (var right = size - 1; right >= 1; right -= 2) {
-            if (right === 6) right = 5;
-            for (var vert = 0; vert < size; vert++) {
-                for (var j = 0; j < 2; j++) {
-                    var xx2 = right - j;
-                    var upward = ((right + 1) & 2) === 0;
-                    var yy2 = upward ? size - 1 - vert : vert;
-                    if (!isFunc[yy2][xx2]) {
-                        modules[yy2][xx2] = (bitIdx < totalBits) ? bitAt(interleaved, bitIdx) : 0;
-                        bitIdx++;
-                    }
-                }
-            }
-        }
-
-        // ---- 2.5 试 8 种掩码，取罚分最低者；应用掩码后重写对应格式信息 ----
-        var bestMask = 0, bestScore = Infinity, bestMatrix = null;
-        for (var mk = 0; mk < 8; mk++) {
-            var cand = [];
-            for (var cy = 0; cy < size; cy++) {
-                cand.push([]);
-                for (var cx = 0; cx < size; cx++) {
-                    var valM = modules[cy][cx];
-                    if (!isFunc[cy][cx] && qrMask(mk, cx, cy)) valM ^= 1;
-                    cand[cy].push(valM);
-                }
-            }
-            var score = qrPenalty(cand);
-            if (score < bestScore) { bestScore = score; bestMask = mk; bestMatrix = cand; }
-        }
-        modules = bestMatrix;
-        // 注意：writeFormat 内部用 setFunc 操作当前变量 modules，所以这里直接写入的就是选中候选 bestMatrix 的格式位。
-        writeFormat(bestMask);
-        return { size: size, version: version, mask: bestMask, modules: modules };
-    }
-
-    // ------------------------------------------------------------------------
-    // 3. DOM：图标（内联静态 SVG，无外部请求）与面板结构
+    // 2. DOM：图标（内联静态 SVG，无外部请求）与面板结构
     // ------------------------------------------------------------------------
     var SVG_OPEN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">';
     var ICON = {
@@ -543,7 +186,6 @@
         copy: SVG_OPEN + '<rect x="8.5" y="8.5" width="11" height="11.5" rx="2.6"/><path d="M15.5 8.5V6.6A2.1 2.1 0 0 0 13.4 4.5H6.6A2.1 2.1 0 0 0 4.5 6.6v7a2.1 2.1 0 0 0 2.1 2.1h1.9"/></svg>',
         copyText: SVG_OPEN + '<path d="M7 3.6h6.6L18 8v12.4H7z"/><path d="M13.6 3.6V8H18"/><path d="M9.8 12.2h5.4M9.8 15.6h5.4"/></svg>',
         share: SVG_OPEN + '<path d="M12 15.2V3.8"/><path d="M8 7.6 12 3.6l4 4"/><path d="M5 12.2v6.2A1.6 1.6 0 0 0 6.6 20h10.8a1.6 1.6 0 0 0 1.6-1.6v-6.2"/></svg>',
-        qr: SVG_OPEN + '<rect x="4" y="4" width="6.2" height="6.2" rx="1.1"/><rect x="13.8" y="4" width="6.2" height="6.2" rx="1.1"/><rect x="4" y="13.8" width="6.2" height="6.2" rx="1.1"/><path d="M13.8 13.8h3v3h-3zM19.2 19h.6M17.2 19.8h1.2M19.6 16v1.2"/></svg>'
     };
 
     /**
@@ -577,17 +219,6 @@
                 '      <button type="button" class="mm-share-action mm-share-action--primary mm-share-action--wide" data-mm-share-native hidden>' + ICON.share + '<span class="mm-share-label">系统分享</span></button>',
                 '      <button type="button" class="mm-share-action mm-share-action--primary" data-mm-share-copy="url">' + ICON.link + '<span class="mm-share-label">复制链接</span></button>',
                 '      <button type="button" class="mm-share-action mm-share-action--soft" data-mm-share-copy="text">' + ICON.copyText + '<span class="mm-share-label">复制标题+链接</span></button>',
-                // 【2026-12-27 手机端验收】手写二维码矩阵与 segno 参考实现逐位对照未通过（34 个字节模式用例仅 5 个一致），
-                // 按“验证前不暴露”的口径先给按钮加 hidden（保留功能代码与 qrMatrix 调试接口，修好编码器并重新对照通过后再去掉 hidden）。
-                '      <button type="button" class="mm-share-action mm-share-action--wide" data-mm-share-qr aria-expanded="false" aria-controls="mm-share-qr" hidden>' + ICON.qr + '<span class="mm-share-label" data-mm-share-qr-label>二维码</span></button>',
-                '    </div>',
-                '    <div class="mm-share-qr" id="mm-share-qr" data-mm-share-qr-panel hidden>',
-                '      <canvas class="mm-share-qr-canvas" data-mm-share-qr-canvas role="img" aria-label="当前页面的二维码"></canvas>',
-                '      <div class="mm-share-qr-text">',
-                '        <p>扫一扫，在手机上打开这页</p>',
-                '        <p class="mm-share-qr-url" data-mm-share-qr-url></p>',
-                '      </div>',
-                '      <p class="mm-share-qr-error" data-mm-share-qr-error hidden>当前链接较长，暂时画不出二维码，请用「复制链接」分享。</p>',
                 '    </div>',
                 '    <textarea class="mm-share-manual" data-mm-share-manual readonly rows="2" aria-label="手动复制内容（已全选）" hidden></textarea>',
                 '    <p class="mm-share-status" role="status" aria-live="polite" aria-atomic="true" data-mm-share-status></p>',
@@ -611,11 +242,6 @@
         state.btnNative = root.querySelector('[data-mm-share-native]');
         state.btnCopyUrl = root.querySelector('[data-mm-share-copy="url"]');
         state.btnCopyText = root.querySelector('[data-mm-share-copy="text"]');
-        state.btnQr = root.querySelector('[data-mm-share-qr]');
-        state.qrPanel = root.querySelector('[data-mm-share-qr-panel]');
-        state.qrCanvas = root.querySelector('[data-mm-share-qr-canvas]');
-        state.qrUrlEl = root.querySelector('[data-mm-share-qr-url]');
-        state.qrErrorEl = root.querySelector('[data-mm-share-qr-error]');
         state.manual = root.querySelector('[data-mm-share-manual]');
         state.status = root.querySelector('[data-mm-share-status]');
         state.panel.addEventListener('click', onPanelClick);
@@ -652,7 +278,6 @@
         // 系统分享：只有 navigator.share 是函数时才显示按钮
         var canNative = typeof navigator.share === 'function';
         state.btnNative.hidden = !canNative;
-        state.qrUrlEl.textContent = c.url;
     }
 
     /**
@@ -673,22 +298,16 @@
     }
 
     /**
-     * 清除状态行、手动复制框并收起二维码（每次打开/关闭时调用，保持下一次打开干净）。
+     * 清除状态行与手动复制框（每次打开/关闭时调用，保持下一次打开干净）。
      */
     function resetAux() {
         if (state.statusTimer) { clearTimeout(state.statusTimer); state.statusTimer = 0; }
         if (state.status) { state.status.textContent = ''; state.status.className = 'mm-share-status'; }
         if (state.manual) { state.manual.hidden = true; state.manual.value = ''; }
-        state.qrShown = false; state.qrFor = '';
-        if (state.qrPanel) state.qrPanel.hidden = true;
-        if (state.qrErrorEl) state.qrErrorEl.hidden = true;
-        if (state.btnQr) state.btnQr.setAttribute('aria-expanded', 'false');
-        var label = state.overlay ? state.overlay.querySelector('[data-mm-share-qr-label]') : null;
-        if (label) label.textContent = '二维码';
     }
 
     // ------------------------------------------------------------------------
-    // 4. 背景滚动锁定：overflow hidden + 滚动条宽度补偿，关闭时恢复原行内样式
+    // 3. 背景滚动锁定：overflow hidden + 滚动条宽度补偿，关闭时恢复原行内样式
     // ------------------------------------------------------------------------
     /**
      * 打开面板时锁住背景滚动：保存 html/body 原来的 overflow 与 body 的 padding-right，再设 hidden；
@@ -725,7 +344,7 @@
     }
 
     // ------------------------------------------------------------------------
-    // 5. 复制（clipboard API → execCommand 兜底 → 显示可选文本框手动复制）
+    // 4. 复制（clipboard API → execCommand 兜底 → 显示可选文本框手动复制）
     // ------------------------------------------------------------------------
     /**
      * 老式复制兜底：临时创建一个只读、不可见、tabindex=-1 的 textarea 选中并 execCommand("copy")。
@@ -823,70 +442,7 @@
     }
 
     // ------------------------------------------------------------------------
-    // 6. 二维码：按需生成并画到 canvas；展开/收起；超长给出中文提示
-    // ------------------------------------------------------------------------
-    /**
-     * 把矩阵画到面板里的 canvas（白底 + 纯黑模块 + 4 模块静区；内部像素按整数模块尺寸放大，CSS 再缩到约 152px）。
-     * @param {{size:number, modules:number[][]}} qr encodeQr 的返回值
-     */
-    function paintQr(qr) {
-        var canvas = state.qrCanvas;
-        if (!canvas || !canvas.getContext) return;
-        var total = qr.size + QR_QUIET * 2;
-        var cell = Math.max(2, Math.floor(336 / total));
-        var dim = cell * total;
-        canvas.width = dim;
-        canvas.height = dim;
-        var ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, dim, dim);
-        ctx.fillStyle = '#0B0716';
-        for (var y = 0; y < qr.size; y++) {
-            for (var x = 0; x < qr.size; x++) {
-                if (qr.modules[y][x]) ctx.fillRect((QR_QUIET + x) * cell, (QR_QUIET + y) * cell, cell, cell);
-            }
-        }
-    }
-
-    /**
-     * 展开/收起二维码区：第一次展开或链接变了才重新编码绘制；超长时在区内显示中文提示并返回 false。
-     * 按钮的 aria-expanded 与文字（二维码 / 收起二维码）同步更新。
-     */
-    function toggleQr() {
-        if (!state.content) return;
-        if (state.qrShown) {
-            state.qrShown = false;
-            state.qrPanel.hidden = true;
-            state.btnQr.setAttribute('aria-expanded', 'false');
-            var labelHide = state.overlay.querySelector('[data-mm-share-qr-label]');
-            if (labelHide) labelHide.textContent = '二维码';
-            setStatus('已收起二维码', '');
-            return;
-        }
-        var url = state.content.url;
-        var qr = (state.qrFor === url && state.qrData) ? state.qrData : encodeQr(url);
-        state.qrFor = url;
-        state.qrData = qr;
-        state.qrShown = true;
-        state.qrPanel.hidden = false;
-        state.btnQr.setAttribute('aria-expanded', 'true');
-        var labelShow = state.overlay.querySelector('[data-mm-share-qr-label]');
-        if (labelShow) labelShow.textContent = '收起二维码';
-        if (qr) {
-            state.qrErrorEl.hidden = true;
-            state.qrCanvas.hidden = false;
-            paintQr(qr);
-            setStatus('已显示二维码，可用手机扫码打开', '');
-        } else {
-            state.qrCanvas.hidden = true;
-            state.qrErrorEl.hidden = false;
-            setStatus('当前链接较长，暂时画不出二维码，请用「复制链接」分享', 'err');
-        }
-    }
-
-    // ------------------------------------------------------------------------
-    // 7. 焦点管理：可聚焦列表、Tab 陷阱、Escape、焦点守卫
+    // 5. 焦点管理：可聚焦列表、Tab 陷阱、Escape、焦点守卫
     // ------------------------------------------------------------------------
     /**
      * 面板内当前可见、可聚焦的控件（按 DOM 顺序）；用于 Tab 循环的首尾判断。
@@ -917,7 +473,7 @@
     }
 
     /**
-     * 面板内按钮的点击委托：关闭 / 系统分享 / 复制链接 / 复制标题+链接 / 二维码。
+     * 面板内按钮的点击委托：关闭 / 系统分享 / 复制链接 / 复制标题+链接。
      * @param {MouseEvent} e
      */
     function onPanelClick(e) {
@@ -934,14 +490,13 @@
                     else copyText(state.content.title + '\n' + state.content.url, '已复制标题和链接');
                     return;
                 }
-                if (t.hasAttribute('data-mm-share-qr')) { e.preventDefault(); toggleQr(); return; }
             }
             t = t.parentNode;
         }
     }
 
     // ------------------------------------------------------------------------
-    // 8. 打开 / 关闭
+    // 6. 打开 / 关闭
     // ------------------------------------------------------------------------
     /**
      * 打开分享面板（或更新已打开面板的内容）。
@@ -1141,15 +696,14 @@
     }
 
     // ------------------------------------------------------------------------
-    // 9. 对外 API 与自动初始化
+    // 7. 对外 API 与自动初始化
     // ------------------------------------------------------------------------
     window.MMShare = {
         version: VERSION,
         open: function (opts) { openPanel(opts, null); },
         close: function () { closePanel('api'); },
         init: function (root) { init(root); },
-        isOpen: function () { return state.isOpen; },
-        qrMatrix: function (text) { return encodeQr(text); }
+        isOpen: function () { return state.isOpen; }
     };
 
     // 自动初始化：先绑定 document 级委托（document 此刻一定存在），body 就绪后扫描按钮并建好隐藏面板；

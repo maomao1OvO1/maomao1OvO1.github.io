@@ -21,7 +21,7 @@
  * 【2026-12-27 注】上面的依赖清单里 `spawnWave` 在现行源码中并不存在（是早期版本/草稿名）；
  * 出兵调度实际由 10-waves.js 的 waveComp()（生成怪物组配置）与 startWave()（开始一波）负责。
  * DOM 影响（按功能）：图鉴 #bookList/#bookSub/#bookBriefBtn/#bookOv/#startOv；选关 #lvList/
- * #lvMapWrap/#levelsOv、按钮 #endlessBtn/#dailyBtn；开局 #lvName、#tutBar、#tip、#startOv 等
+ * #lvMapWrap/#levelsOv、按钮 #endlessBtn（地图圆形节点）/#endlessQuickBtn（地图下方宽按钮）/#dailyBtn；开局 #lvName、#tutBar、#tip、#startOv 等
  * 经 showTip/showBanner/addFloat/hintBar/hideAll；结算 #clearStars/#clearNewRec/#clearInfo/
  * #clearOv、#ovWave/#ovKills/#ovTowers/#ovBest/#ovEndless/#talentBtn/#overOv；教学
  * #tutBar/#tutDoneOv/#tutDoneInfo/#hintLine/#startBtn/#wrap；版本 #updTitle/#updSub/#updBody/
@@ -962,14 +962,16 @@ function showLevels(){
     if (nodes[target]) w.scrollLeft = Math.max(0, nodes[target].offsetLeft - w.clientWidth / 2 + 40);
   }, 40);
   /* ♾ 无尽模式：至少通关过第 1 关才解锁（prog.unlocked >= 2 或 prog.best[0] 存在） */
-  /* 注意：上方地图末尾已创建一个圆形 #endlessBtn 节点，这里又追加一个全宽的 #endlessBtn；
-   * 两处是既有重复 id，各有独立文案和点击监听（同为继续/开始无尽）。本次仅注释不改行为；
-   * document.getElementById 遇到重复 id 只返回第一个，若以后要改版需一起检查 HTML/CSS/测试。 */
+  /* 2026-12-27 修：上方地图里已经有一个圆形节点使用 #endlessBtn，这里原先也给全宽按钮写同一个 id，
+   * 造成 DOM 里两个 #endlessBtn（getElementById 只会拿到第一个，CSS/无障碍关联也可能串）。
+   * 现在全宽按钮改用唯一 id #endlessQuickBtn；两处仍是各管各的文案和点击监听（同为继续/开始无尽），
+   * 只是 id 不再冲突。现有样式都按 .btn + 内联 style 写，没有 #endlessBtn 的 CSS 选择器；
+   * 测试与外部脚本若按 id 找入口，请认地图圆形节点 #endlessBtn，宽按钮是 #endlessQuickBtn。 */
   (function(){
     var u = endlessUnlocked(), eb = endlessBest();
     var eb2 = document.createElement('button');
     eb2.className = 'btn';
-    eb2.id = 'endlessBtn';
+    eb2.id = 'endlessQuickBtn';
     var svNow = loadEndlessSave();   // 有存档则显示「继续无尽」
     eb2.style.cssText = 'margin-top:8px;padding:13px 18px;font-size:15px;letter-spacing:2px;width:100%;'
       + (u ? 'border-color:rgba(255,200,90,.6);background:linear-gradient(180deg,rgba(150,90,20,.9),rgba(90,50,12,.9));color:#ffe6a8;'
@@ -1425,9 +1427,12 @@ function loadEndlessSave(){
  * @description 注意现有源码里没有调用点：重开/新局顶多在下一次存档时覆盖，失败 gameOver 也
  * 没有调它，所以无尽失败后旧的中途存档仍可能让首页/选关提供「继续」。上方旧注释写的
  * 「重开或结算后调用」与现状不符，本次只注明、不改变行为。
- * 【2026-12-27 注】上面「没有调用点 / gameOver 也没调它」已与现行代码不符：20-book.js 的 gameOver()
- * 在 `if (endless) clearEndlessSave();` 处调用本函数，无尽模式失败时会删除 td_endless_save；
- * 普通关卡失败不会动这个键。旧说明保留作历史记录，本次不改任何代码。 */
+ * 【2026-12-27 注】上面「没有调用点 / gameOver 也没调它」已过时：现行源码里有两处调用——
+ *   ① 20-book.js 的 gameOver() 在 `if (endless) clearEndlessSave();` 处调用本函数，无尽模式失败时
+ *      删除 td_endless_save；普通关卡失败不会动这个键；
+ *   ② startEndless(silent) 在非 silent（明确开新无尽局：首页/选关/失败重试/暂停重开）时先调用
+ *      本函数清旧档；silent=true 的续玩路径不会删档（resumeEndless 先读旧档再建局，原档保留到
+ *      下一波自动存档或失败清理为止）。旧说明保留作历史记录。 */
 function clearEndlessSave(){ try { localStorage.removeItem(ENDLESS_SAVE_KEY); } catch (e) {} }
 /* 从存档续玩：重建塔、金币、血量、强化 */
 /* 用 `td_endless_save` 继续无尽战局。无参数。
@@ -1493,12 +1498,20 @@ function enterEndless(){
 }
 /* 进入无尽模式：借第 1 关地形开局、把波次上限设为 999、倍速复位 */
 /* 开一局新的无尽模式。@param {boolean} [silent] 真值表示不弹开场（续玩时用），透传给
- *   startLevel 的 noIntro；假/省略则弹无尽自己的开场层。
+ *   startLevel 的 noIntro；假/省略则弹无尽自己的开场层，并视为「明确开新一局」，先清旧中途档。
  * @returns {void} 副作用：调用 startLevel(0,true,silent) 重置整局（借用第 1 关地形），
  *   再强制 speedMul=1 并刷倍速按钮、WAVES_TOTAL=999（只是高上限，游戏无尽不靠该数结算，
  *   主循环 endless 分支永不调用 levelClear）、把 #lvName 写成「♾ 无尽」、隐藏提示条、
- *   显示无尽横幅。星核/成就等只由后续结算处理；本函数不直接写 localStorage。 */
+ *   显示无尽横幅。非 silent 时会先 clearEndlessSave()：否则从暂停面板点「重新开始」等
+ *   明确的新局，若在下一波结束前退出，旧的 td_endless_save 仍会让首页/选关给出
+ *   「继续 N 波」并回到被放弃的旧局。silent 路径绝不能删档：resumeEndless() 会先读旧档、
+ *   再以 startEndless(true) 建空局并逐项覆盖；保留原档可避免恢复后、下一波自动存档前
+ *   若崩溃/退出就彻底失去旧进度。星核/成就等只由后续结算处理；除上述清旧档外，
+ *   本函数不主动写 localStorage。 */
 function startEndless(silent){
+  /* 非续玩（首页/选关/失败重试/暂停重开）是明确的新局：先清掉旧的中途档，避免旧进度残留。
+     续玩传 silent=true：resumeEndless 已先把旧档读进局部变量，这里绝不提前删除存储里的原档。 */
+  if (!silent) clearEndlessSave();
   startLevel(0, true, silent);         /* v8.19：以无尽模式开局 → 弹无尽自己的开场（原来弹「第 1 关」） */
   speedMul = 1; updateSpeedBtn();      // 无尽模式从 1x 起步，点按钮可切 2/5/10/100x
   WAVES_TOTAL = 999;

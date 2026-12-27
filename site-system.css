@@ -22,7 +22,7 @@
      site-pages.css 负责首页等页面自己的 1080/1000/880/700/600/560 断点，两者不要混改。
    · 层叠（z-index）基准：顶栏 1200、抽屉 1400、离线条 2000、跳转正文链接 3000、登录门 1100（文件末尾把 style.css 的 100000 压下来）、
      公告弹窗 10050、“需要登录”提示 10060、图标提示框 10080（site-icons.css）、站长欢迎层 100000（owner-welcome.css）。
-   · 修改注意：改任何 token/选择器/动画时长后，按仓库惯例递增引用页的 ?v=（index.html 当前 site-system.css?v=24）并同步 sw.js 的
+   · 修改注意：改任何 token/选择器/动画时长后，按仓库惯例递增引用页的 ?v=（index.html 当前 site-system.css?v=25）并同步 sw.js 的
      CACHE_NAME；全局 prefers-reduced-motion 兜底用 .001ms 而非 0，是为了让 animationend/transitionend 仍能触发，别改成 0。
    ========================================================================== */
 
@@ -1500,4 +1500,58 @@ html.mm-vt-arrived:not(.mm-leaving) body { animation: none !important; }
   ::view-transition-old(root), ::view-transition-new(root),
   ::view-transition-old(mm-header), ::view-transition-new(mm-header),
   ::view-transition-old(mm-footer), ::view-transition-new(mm-footer) { animation: none !important; }
+}
+
+/* ----------------------------------------------------------------------------
+   2026-12-27：Service Worker 更新提示（main.js 在已有旧 SW 控制的页面检测到新 SW 接管时插入；
+   只在用户点「刷新更新」时 reload，不自动刷新、不锁滚动、不抢焦点；z-index 10030 低于公告 10050 / 登录 10060）
+   ---------------------------------------------------------------------------- */
+.mm-update-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 10030;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--mm-line-strong, rgba(56, 35, 98, .22));
+  border-radius: 999px;
+  background: var(--mm-surface, #fff);
+  color: var(--mm-ink, #1E1929);
+  box-shadow: 0 10px 30px rgba(21, 18, 28, .22);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.mm-update-toast-text { white-space: nowrap; }
+.mm-update-toast-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--mm-btn-bg, #7C5CBF);
+  color: var(--mm-brand-contrast, #F7F4FC);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.mm-update-toast-later {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--mm-muted, #6d6580);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mm-update-toast-btn:focus-visible,
+.mm-update-toast-later:focus-visible { outline: 3px solid var(--mm-focus, #2b6fe0); outline-offset: 2px; }
+@media (max-width: 360px) {
+  .mm-update-toast { gap: 6px; padding: 8px 10px 8px 12px; font-size: 13px; }
+  .mm-update-toast-btn { padding: 0 10px; }
 }

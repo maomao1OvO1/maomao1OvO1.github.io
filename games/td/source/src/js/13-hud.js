@@ -590,13 +590,14 @@ function panOf(x){
   var p = (x / W) * 1.7 - 0.85;
   return p < -0.85 ? -0.85 : (p > 0.85 ? 0.85 : p);
 }
-/* 八种塔各自的「开火音」：音色/音高完全不同，闭眼也能听出哪座塔在打 */
+/* 八座会开火的塔各自的「开火音」：音色/音高完全不同，闭眼也能听出哪座塔在打（辅助塔不攻击、没有开火音） */
 /* TOWER_VOICE 数据表：key=塔元素键；value=发射音配方或 null。字段含义：n 是可选噪声三连
  * [时长秒, 音量, 低通截止 Hz]，null 表示只有振荡器主音；f1 起始频率 Hz、f2 终止频率 Hz（毫秒级指数扫频，
  * 下降多表现炮击/落点）；dur 主音秒数；vol 峰值增益；type 波形。火=sawtooth 300→90Hz 配噪声像喷火；
  * 冰=sine 2300→1500Hz 高而短；雷=square 1400→380Hz 带高频噪声；毒=sine 220→165Hz 低沉绵长；
  * 物理=square 520→180Hz；狙击=triangle 1800→260Hz 长下降带噪声；榴弹=sine 140→48Hz 最低最厚；
- * 辅助=null（不攻击，没有开火音）。表里未登记的元素键（如后续新增机枪 gatling）由 towerShot() 静默跳过。 */
+ * 机枪=square 1050→460Hz 极短促 + 高频噪声（0.16 秒一发，音色必须和雷电的长扫频区分开）；
+ * 辅助=null（不攻击，没有开火音）。9 座塔现在全部登记；以后新增攻击塔若漏登记，towerShot() 会静默跳过。 */
 var TOWER_VOICE = {
   fire:    { n:[0.14, 0.045, 900],  f1:300,  f2:90,   dur:0.16, vol:0.045, type:'sawtooth' },
   ice:     { n:[0.06, 0.02, 4200],  f1:2300, f2:1500, dur:0.12, vol:0.026, type:'sine' },
@@ -605,12 +606,15 @@ var TOWER_VOICE = {
   phys:    { n:null,                f1:520,  f2:180,  dur:0.08, vol:0.040, type:'square' },
   sniper:  { n:[0.20, 0.055, 2600], f1:1800, f2:260,  dur:0.20, vol:0.055, type:'triangle' },
   mortar:  { n:[0.10, 0.05, 500],   f1:140,  f2:48,   dur:0.26, vol:0.060, type:'sine' },
+  /* 机枪：高频速射，主音只留 55ms，否则 0.16 秒一发的节奏会糊成连续蜂鸣；噪声是枪口爆音。
+   * 和雷电的差异在主音长度/频率（square 1050→460Hz 0.055s 对比 square 1400→380Hz 0.09s）。 */
+  gatling: { n:[0.03, 0.022, 5200], f1:1050, f2:460,  dur:0.055, vol:0.022, type:'square' },
   support: null
 };
 /* 炮塔开火音效：按塔的元素音色播放，并按屏幕位置做左右声像；受每帧音效预算限流 */
 /* towerShot：按开火塔的元素播放对应炮击音，是实战开火声的分派入口（由 09-fire.updateTowers 按 35% 概率调用）。
  * @param {string} elem 塔元素键，对应 TOWER_VOICE；@param {number} x 塔中心逻辑像素 X，用于 panOf() 定位声像。
- * @returns {undefined}。副作用：先查 TOWER_VOICE，没有该键（support、gatling 或未知键）直接不发声也不耗预算；
+ * @returns {undefined}。副作用：先查 TOWER_VOICE，没有该键或该项为 null（support）或未登记的新塔直接不发声也不耗预算；
  * 若每帧预算 sfxBudget≤0 则静默（16-loop 根据倍速把它重置为 10/4/2，高倍速压低叠音），否则先减 1；
  * 然后按 pan 调可选的 noiseSfx 与 tone 排入开火音，实际是否出声还取决于 SFX_ON/AC（tone/noise 内部判断）。
  * 预算在调用 tone 前就扣除，即使静默关闭也会消耗；这是有意的限流。 */

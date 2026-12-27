@@ -55,19 +55,29 @@
 - 说明：删除后 GitHub API 的仓库 `size` 字段仍显示约 210.5 MiB（GitHub 服务端不会立刻 GC 不可达对象/缓存），但**新的克隆只有 67M**，以克隆实测为准。
 - **影响（如实记录）**：
   - 10 个旧 tag 与 Release 及下载链接已不存在（`https://github.com/…/releases/download/tts-models-v1/...`、`.../racer-v*/racer-*.apk` 均失效）；全部资产已备份在本机 `release-assets/`，TTS 模型另在公开仓 `maomao-site-assets`（代码现用地址，未受影响）。
-  - `app/version.json` 里仍写着旧的 `releases/download/racer-v2.0/racer-2.0.apk` 链接（该 Release 已删，链接现在失效）；本次按“不改无关功能”未改该文件，旧 racer 应用如需更新可恢复备份 APK 或重发 Release。
+  - `app/version.json` 里的旧 `releases/download/racer-v2.0/racer-2.0.apk` 链接已在 2026-12-27 晚收尾轮按“停更”处理：删掉失效 url、加 `"deprecated": true` 与停更说明，不再恢复旧 Release（旧 APK 只在备份里）；全仓已 grep 确认没有其它 `racer-v*` / `tts-models-v1` / 旧 TTS 模型下载链接。
   - 线上站点、GitHub Pages 构建、`main` 历史与所有 commit SHA 均未变。
 
 ## 3. 现在的大小与剩余大头
 
-| 项目 | 大小 |
-|---|---:|
-| `.git`（本地，与全新克隆一致） | **66M**（克隆 67M） |
-| 工作树（不含 `.git`） | 74M |
-| 整仓 | **139M**（清理前 1.2G，约 −88%） |
+| 项目 | 大小（2026-12-27 下午瘦身后） | 2026-12-27 晚收尾轮后 |
+|---|---:|---:|
+| `.git`（本地，与全新克隆一致） | **66M**（克隆 67M） | 约 66M（提交前；本轮新对象后约 70M 上下，最终以 `du`/克隆实测为准） |
+| 工作树（不含 `.git`） | 74M | **65M**（提交前实测；贴图/分享卡压缩约 −8.8M） |
+| 整仓 | **139M**（清理前 1.2G，约 −88%） | 约 131M（提交前）+ 本轮新对象 |
 
 - **main 历史旧对象（没有重写，约 79.0 MiB 原始未压缩）**：旧 `music/*.mp3` 18.5M、旧 hardware/camera 17.5M、旧塔防 `game.html`/APK 17.4M、其它旧资源 13.0M、旧游戏 10.2M、旧 solar-system 1.5M、旧 tts-web 1.0M。清理它们需要**重写公开历史 + force push**（所有 commit SHA 改变、其他克隆必须重新 clone、GitHub 可能暂时保留旧对象）；站长本次明确不授权，**未做**。若以后要做，需再次明确授权；预估 `.git` 可再降到约 30–40M。
-- **工作树 74M（站点必需/有用途，未动）**：`tts-web/sherpa-onnx-wasm-main-tts.wasm` 12M、`assets/speedtest.bin` 10M、`solar-system/textures/` 9.8M、`games/stockfish/stockfish.wasm` 7M、`assets/share/` 5M、`games/td/` 8.7M（含 APK 4.6M + source.zip）、`games/go/` 13M（KataGo/Web KaTrain）、`photoz/` 2M、`assets/icons/` 1.1M 等。这些都有功能/许可/署名用途；若要继续优化（如 speedtest 前端生成数据、贴图转 WebP、APK 外置到 Release）需单独评估与验证，本次不做。
+- **晚收尾轮已做的安全压缩**（2026-12-27）：① `solar-system/textures/` 14 张 JPG → WebP q86（2048×1024 不变，9.67MiB→4.74MiB，逐张 PSNR 36–48dB，原始 JPG 备份在 `_backup/solar-textures-20261227/`，NOTICE 与页面署名注明格式转换）；② 20 张分享卡重新生成并用 128 色 PNG + 抖动压缩（4.9MB→1.4MB，旧图备份 `_backup/share-cards-20261227/`，meta 与 SW 引用升 `?v=2`）。两者都在本地浏览器完成亮暗/320–1440 回归。
+- **晚收尾轮评估后不动的**：`assets/speedtest.bin` 10M（测速靠真实下载随机字节，压缩/前端生成会改变测速语义，保留）；`tts-web/sherpa-onnx-*.wasm` 12M、`games/stockfish/stockfish.wasm` 7M（第三方运行时，按约定不改）；`games/td/maomao-td-latest.apk` 4.6M + `maomao-td-source.zip` 0.35M（外置到 Release 会牵动游戏内检查更新/下载路径与离线使用，本轮未做，保留并记为后续可选项）。
+- **工作树剩余大项（原 74M 列表，部分已压缩）**：`tts-web/sherpa-onnx-wasm-main-tts.wasm` 12M、`assets/speedtest.bin` 10M、`solar-system/textures/` 4.8M、`games/stockfish/stockfish.wasm` 7M、`assets/share/` 1.4M、`games/td/` 8.8M（含 APK 4.6M + source.zip）、`games/go/` 13M（KataGo/Web KaTrain）、`photoz/` 2M、`assets/icons/` 1.1M 等。这些都有功能/许可/署名用途；若要继续优化（如 speedtest 前端生成数据、贴图转 WebP、APK 外置到 Release）需单独评估与验证，本次不做。
+
+## 3.1 2026-12-27 晚收尾轮清理（按站长当轮明确授权）
+
+- **保留（绝未动）**：`_backup/repo-size-20261227-1623/`（1.8G：git-dir-full.tar 1.1G、repo-all.bundle 219M、release-assets 209M 含 19 个文件与 manifest、tmp_pack 321M 等）；`handoff-20261227/`（8.2M）；本轮新建的 `_backup/share-cards-20261227/`（5M 旧卡）与 `_backup/solar-textures-20261227/`（9.8M 旧 JPG）；仓库外 `tmp/redo-20261227/` 的 scripts/logs/shots/VERIFY-SUMMARY（清理后 34M，用作测试证据与复跑脚本）。
+- **已删旧备份**：`/storage/emulated/0/dsh/repo-backup-20261223.bundle`（661M）、`/storage/emulated/0/dsh/repo-pre-launch-20261224.bundle`（55M）——新完整备份核对存在后按授权删除。
+- **已删测试临时**：`tmp/swtest-site`（131M，SW 发版测试副本）、`tmp/blogtest-site`（131M，静态文章测试副本）、`tmp/solar-conv-eval`（15M）、`tmp/td-fix-20261227`（2M）；`tmp/redo-20261227/` 下 `browsers`（595M Playwright 压缩包与浏览器）、`base-site`（68M）、`pre-perf-site`（69M）、`node_modules`（14M）。合计释放约 1.4G；清理后可用空间约 45G（91% 已用）。
+- **未动**：`maomao1OvO1-profile-backup-20261224-1554.bundle`（DSH profile 备份，不在授权清单）、`tmp/` 下其它小文件与旧截图、仓库历史、`git gc` 结果。
+- 这些删除只影响本机旧备份/测试副本，不影响线上、远端与当前仓库；需要旧 bundle 的完整内容仍可从新备份的 `git-dir-full.tar` / `repo-all.bundle` 恢复。
 
 ## 4. 以后怎么再安全瘦身 / 防复发
 

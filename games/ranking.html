@@ -14,6 +14,8 @@
      前端隐藏/显示管理按钮只是体验，不能被当作权限；不要放宽规则，也不要往页面塞真实密钥。
      修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限
      与只显示前 20 名的规则；共享脚本/样式的缓存版本改动时，要同步对应页面引用与 sw.js 的 CACHE_NAME。
+     本周目标/挑战提示：2026-12-27 新增 CHALLENGES 常量（每游戏一条固定目标 + 一句提示 + 去玩链接），
+     只在前端展示、不写数据库、不伪造玩家；总览卡片与单游戏视图都显示目标/提示/去玩按钮，空榜保留邀请语。
      本文件内联脚本的注释只写普通文字，不能放脚本结束标签，否则浏览器会提前结束脚本。 -->
 <!-- 【2026-12-27 注 · 站长成绩消失的根因与修复】
      旧 isPublicScore() 把 name === "毛毛"（OWNER 默认名）一律过滤，导致站长用自己昵称玩的真实成绩从公开榜消失，
@@ -38,11 +40,22 @@
 <meta name="description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
 <meta name="theme-color" content="#15121C">
 <title>大家的成绩 · 毛毛的网站</title>
-<link rel="stylesheet" href="/site-system.css?v=24">
+<link rel="stylesheet" href="/site-system.css?v=25">
 <link rel="stylesheet" href="/site-pages.css?v=20">
 <!-- 仅本页用的最小布局：给结果区过渡容器保留原来 #msg 与 #list 之间的 14px 间距，不改变 .mm-rank-panel 的宽度/对齐。 -->
 <style>
   .mm-rank-stage { display: grid; gap: 14px; min-width: 0; }
+  /* 2026-12-27：本周目标/挑战提示/去玩按钮（总览卡片与单游戏视图共用；只读常量，不写数据库） */
+  .rank-goal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 8px 0 2px; font-size: 13px; line-height: 1.5; color: var(--mm-muted, #6d6580); }
+  .rank-goal strong { color: var(--mm-brand-strong, #6446aa); font-weight: 700; }
+  .rank-goal-state { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); font-size: 12px; }
+  .rank-goal-state.is-done { background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); font-weight: 600; }
+  .rank-hint { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.55; color: var(--mm-muted, #6d6580); }
+  .rank-play-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); font-size: 13px; font-weight: 650; text-decoration: none; }
+  .rank-play-btn:hover { filter: brightness(0.97); }
+  .rank-play-btn:focus-visible { outline: 3px solid var(--mm-focus, #2b6fe0); outline-offset: 2px; }
+  .rank-single-challenge { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 16px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); }
+  .rank-single-challenge .rank-hint:last-of-type { margin-bottom: 8px; }
 </style>
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -55,7 +68,7 @@
 <meta property="og:title" content="大家的成绩 · 毛毛的网站">
 <meta property="og:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
 <meta property="og:url" content="https://maomaowang.top/games/ranking.html">
-<meta property="og:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=1">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="大家的成绩 · 毛毛的网站 分享图">
@@ -63,7 +76,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="大家的成绩 · 毛毛的网站">
 <meta name="twitter:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
-<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=1">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=2">
 </head>
 
 <body class="mm-page mm-rank-page">
@@ -219,6 +232,50 @@ function isValidRankScore(game, name, score) {
     if (!isPublicScore(name, score)) return false;
     const max = SCORE_LIMITS[game];
     return typeof max === "number" && score <= max;
+}
+
+// ===== 本周目标 / 挑战提示（2026-12-27 新增；纯前端常量，不写数据库、不是成绩、不影响排序）=====
+// 每个游戏一个固定挑战目标 + 一句玩法提示；达到规则沿用 GAMES.best（guess 次数 ≤ target，其余分数 ≥ target）。
+// 判定“已有玩家达标”只用云端真实成绩；没有成绩时显示“等你来挑战”。改目标/提示只改这里，不要接云端或写分。
+// href 相对 /games/ 目录，指向对应游戏页；改游戏 URL 时同步这里。
+const CHALLENGES = {
+    "2048":  { href: "2048.html",     target: 5000, hint: "先凑出一个 512，再慢慢滚雪球。" },
+    "snake": { href: "snake.html",    target: 25,   hint: "别急着加速，先把路线绕顺。" },
+    "typing":{ href: "typing.html",   target: 60,   hint: "准确比手快更重要，标点也算字。" },
+    "guess": { href: "guess.html",    target: 6,    hint: "每次先从中间的数猜起。" },
+    "gomoku":{ href: "gomoku.html",   target: 3,    hint: "先占中间，留意对手的活三。" },
+    "chess": { href: "chess.html",    target: 3,    hint: "先保护好自己的王，再想着吃子。" },
+    "fish":  { href: "fish.html",     target: 15,   hint: "挑比自己小的鱼，别贴大鱼太近。" },
+    "go":    { href: "go/index.html", target: 100,  hint: "先把角守住，再往边上发展。" }
+};
+
+/**
+ * 给数值加千分位分隔（纯展示用，不改变数值）。
+ * @param {number} n 要格式化的数字；@returns {string} 如 5000 → "5,000"。
+ */
+function formatGoalNum(n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/**
+ * 生成某游戏的“本周目标 / 挑战提示 / 去玩按钮”HTML 片段（总览卡片与单游戏视图共用）。
+ * @param {string} gid 游戏 id；@param {Array<object>} entries 已按展示规则排序的真实成绩数组（可为空）。
+ * @returns {string} 已转义的 HTML 片段；未配置游戏返回空串。
+ * 纯函数、只读常量：achieved 只根据真实第一名成绩判断，不伪造分数/玩家。
+ */
+function challengeHtml(gid, entries) {
+    const meta = GAMES[gid], c = CHALLENGES[gid];
+    if (!meta || !c) return "";
+    const best = entries && entries.length ? entries[0].score : null;
+    const achieved = best !== null && (meta.best === "min" ? best <= c.target : best >= c.target);
+    const goalText = (meta.best === "min" ? "≤ " : "") + formatGoalNum(c.target) + " " + (meta.unit || "");
+    const state = best === null ? "等你来挑战" : (achieved ? "已有玩家达标" : "还没人达标");
+    return '<div class="rank-goal-row">' +
+        '<span class="rank-goal">本周目标：<strong>' + escHtml(goalText) + '</strong></span>' +
+        '<span class="rank-goal-state' + (achieved ? " is-done" : "") + '">' + escHtml(state) + '</span>' +
+        '</div>' +
+        '<p class="rank-hint">挑战提示：' + escHtml(c.hint) + '</p>' +
+        '<a class="rank-play-btn" href="' + escHtml(c.href) + '">去玩 ' + escHtml(meta.label) + ' →</a>';
 }
 
 // 每次刷新先取一个递增编号：旧请求即使晚回来，也不能用旧游戏的成绩覆盖用户最新一次选择。
@@ -512,18 +569,9 @@ function loadRank(seq) {
         // 分页达到上限时显示的如实提示（附加在 #msg 末尾）；没有达到上限时为空串，不改变原有文案。
         const truncatedNote = " 成绩数据较多，本次只加载了前 18000 条，榜单可能不完整；已尽量补查你的成绩。";
 
-        // ===== 总览：全部游戏都露面，有真实有效成绩的排前面；没有成绩的游戏给出友好邀请，不拿假分数填充 =====
+        // ===== 总览：全部游戏都露面，有真实有效成绩的排前面；空榜游戏给目标/挑战提示/空榜邀请与去玩入口（不伪造分数） =====
         if (isOverview) {
             const activeGames = Object.keys(GAMES).filter(gid => entriesByGame[gid].length > 0);
-            if (activeGames.length === 0) {
-                // 全站暂无符合条件的成绩：整块只显示一句自然的空榜提示，不伪造榜单。
-                showRankResult(seq, function () {
-                    msg.innerText = "还没人上榜，来玩一局，把名字挂这儿" + (truncated ? truncatedNote : "");
-                    list.innerHTML = "";
-                    list.style.display = "none";
-                });
-                return;
-            }
             // 有成绩的游戏按 GAMES 固定顺序排前，空榜游戏排后并保持同样顺序，避免每次刷新乱跳。
             const orderedGames = activeGames.concat(Object.keys(GAMES).filter(gid => entriesByGame[gid].length === 0));
             let overviewHtml = "";
@@ -534,9 +582,9 @@ function loadRank(seq) {
                 if (rows.length) {
                     // 总览只展示每个游戏前 3 名；更多玩家请用上方下拉框选该游戏查看前 20。
                     inner = rows.slice(0, 3).map(function (p, i) {
-                        // 第二阶段：总览前三名/普通奖牌改为原创软陶徽章；只处理固定奖牌位，玩家昵称原样转义显示。
+                        // 总览前三名/普通奖牌用原创软陶徽章；只处理固定奖牌位，玩家昵称原样转义显示。
                         const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
-                        // VIP 仍沿用全站呼吸灯名单做体验高亮；2026-12-27 起站长默认名 OWNER 的成绩也正常参与公开榜并高亮。
+                        // VIP 沿用全站呼吸灯名单做体验高亮；站长默认名 OWNER 的真实成绩也正常参与公开榜并高亮。
                         const isVip = VIP.has(p.name);
                         return '<div class="rank-mini' + (isVip ? " is-vip" : "") + '">' +
                             '<span class="rank-mini-medal" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
@@ -547,27 +595,33 @@ function loadRank(seq) {
                 } else {
                     inner = '<p class="rank-mini-empty">还没人上榜，来玩一局，把名字挂这儿</p>';
                 }
+                // 每个游戏都显示本周目标/挑战提示/去玩入口（只读配置，不伪造成绩/玩家）
+                inner += challengeHtml(gid, rows);
                 overviewHtml += '<section class="rank-overview-card' + (rows.length ? "" : " is-empty") + '" aria-label="' + escHtml(meta.label) + ' 成绩">' +
                     '<div class="rank-overview-head"><h2>' + escHtml(meta.label) + '</h2>' +
                     (rows.length ? '<span class="rank-overview-unit">单位：' + escHtml(meta.unit || "") + '</span>' : '') +
                     '</div>' + inner + '</section>';
             });
             showRankResult(seq, function () {
-                msg.innerText = "目前有 " + activeGames.length + " 个游戏有人上榜，其他游戏还在等第一位玩家。" + (truncated ? truncatedNote : "");
+                msg.innerText = (activeGames.length === 0
+                    ? "还没人上榜，来玩一局，把名字挂这儿"
+                    : "目前有 " + activeGames.length + " 个游戏有人上榜，其他游戏还在等第一位玩家。") + (truncated ? truncatedNote : "");
                 list.innerHTML = '<div class="rank-overview-grid">' + overviewHtml + '</div>';
                 list.style.display = "block";
             });
             return;
         }
 
-        // ===== 单个游戏：沿用原有规则，最多展示前 20 名 =====
+        // ===== 单个游戏：沿用原有规则，最多展示前 20 名；始终显示本周目标/挑战提示/去玩入口 =====
         const entries = entriesByGame[game] || [];
-        // 当前游戏没有可公开展示的有效成绩：等淡出后换成自然的空榜邀请，旧榜隐藏。
+        // 挑战信息块（只读常量 + 真实第一名判定，不伪造）；空榜与有榜都用同一块。
+        const challengeBlock = '<div class="rank-single-challenge">' + challengeHtml(game, entries) + '</div>';
+        // 当前游戏没有可公开展示的有效成绩：提示空榜邀请，同时展示目标/提示/去玩入口。
         if (entries.length === 0) {
             showRankResult(seq, function () {
                 msg.innerText = "还没人上榜，来玩一局，把名字挂这儿" + (truncated ? truncatedNote : "");
-                list.innerHTML = "";
-                list.style.display = "none";
+                list.innerHTML = challengeBlock;
+                list.style.display = "block";
             });
             return;
         }
@@ -582,7 +636,7 @@ function loadRank(seq) {
         }
         const top = entries.slice(0, 20);
 
-        let html = "";
+        let html = challengeBlock;
         // 逐名拼榜单卡片：i 从 0 开始对应名次，前三名给金/银/铜牌，其余给普通奖牌；
         // VIP.has 按昵称精确匹配决定是否加皇冠和 owner 高亮。用户可控昵称必须经 escHtml 转义，
         // 防止恶意昵称里的标签被 innerHTML 当作 HTML/脚本执行（存储型 XSS）。
@@ -619,7 +673,7 @@ function loadRank(seq) {
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
-<script src="/site-shell.js?v=25" defer></script>
+<script src="/site-shell.js?v=26" defer></script>
 
 </body>
 </html>

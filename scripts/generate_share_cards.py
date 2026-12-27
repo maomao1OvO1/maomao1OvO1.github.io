@@ -34,8 +34,8 @@
   新增/删除卡片时同步更新 CARDS 表、页面 meta、sw.js 与 docs（见仓库 docs/ 与 README 的版本说明）。
 - 脚本每次生成都会做文字边界自检（标题/副标题/URL 不得越过文字区右界、副标题底部不得压到 URL 行），
   失败直接抛错，避免把溢出的坏图提交进仓库。
-- 输出编码：先尝试 RGB PNG（optimize=True）；超过 QUANTIZE_THRESHOLD 字节时再试 256 色量化版并取较小者，
-  兼顾渐变平滑与分享图的下载体积（目标单张 ≤ 约 400KB）。
+- 输出编码：先试 RGB PNG（optimize=True），再试 128 色量化版（MEDIANCUT + Floyd–Steinberg 抖动），取字节更小者；
+  量化后仍保持 1200×630 与文字清晰，单张目标 ≤ 约 130KB（2026-12-27 起实测 20 张从 4.9MB 压到约 1.6MB）。
 """
 from __future__ import annotations
 
@@ -83,7 +83,6 @@ SUB_LINE_H = 43       # 副标题行距
 SUB_MAX_LINES = 2
 SUB_MAX_BOTTOM = 538  # 副标题最后一行视觉底部的上限（URL 行顶部约 556）
 URL_BASELINE = 580    # 底部页面 URL 的基线
-QUANTIZE_THRESHOLD = 300 * 1024  # 超过 300KB 时尝试 256 色量化版，取更小者
 
 # 展示窗（右侧大软陶窗）几何：中心、边长、圆角、底沿厚度
 WIN_CX, WIN_CY = 930, 312
@@ -721,20 +720,19 @@ def render_card(spec: dict, cover_path: Path | None = None) -> tuple:
 
 
 def save_card(img: Image.Image, path: Path) -> int:
-    """把成品卡写到 path（PNG，自动建目录）。先试 RGB optimize；超过阈值再试 256 色量化版并取更小者。
+    """把成品卡写到 path（PNG，自动建目录）。先试 RGB optimize，再试 128 色量化版，取更小者。
 
-    返回：最终写入的字节数。副作用：写文件。量化只为压体积，不改变尺寸/版式；若量化后反而更大则保留 RGB 版。
+    返回：最终写入的字节数。副作用：写文件。量化只为压体积（1200×630 与版式不变）；若量化后反而更大则保留 RGB 版。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     raw = buf.getvalue()
-    if len(raw) > QUANTIZE_THRESHOLD:
-        q = img.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
-        buf_q = io.BytesIO()
-        q.save(buf_q, format="PNG", optimize=True)
-        if len(buf_q.getvalue()) < len(raw):
-            raw = buf_q.getvalue()
+    idx = img.convert("RGB").quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG)
+    buf_q = io.BytesIO()
+    idx.save(buf_q, format="PNG", optimize=True)
+    if len(buf_q.getvalue()) < len(raw):
+        raw = buf_q.getvalue()
     path.write_bytes(raw)
     return len(raw)
 

@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=25" defer></script>
+         <script src="/site-shell.js?v=26" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=25" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=26" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -218,7 +218,7 @@
     if (window.MMShare && typeof window.MMShare.open === "function") { window.MMShare.open(); return; }
     if (!document.querySelector("link[data-mm-share-css]")) {
       var l = document.createElement("link");
-      l.rel = "stylesheet"; l.href = "/share.css?v=1"; l.setAttribute("data-mm-share-css", "");
+      l.rel = "stylesheet"; l.href = "/share.css?v=2"; l.setAttribute("data-mm-share-css", "");
       (document.head || document.documentElement).appendChild(l);
     }
     if (shareLoading) return;
@@ -227,7 +227,7 @@
     function onReady() { shareLoading = false; if (window.MMShare && typeof window.MMShare.open === "function") window.MMShare.open(); else fallbackCopy(); }
     if (sc) { sc.addEventListener("load", onReady); sc.addEventListener("error", function () { shareLoading = false; fallbackCopy(); }); return; }
     sc = document.createElement("script");
-    sc.src = "/share.js?v=1"; sc.async = true; sc.setAttribute("data-mm-share-js", "");
+    sc.src = "/share.js?v=2"; sc.async = true; sc.setAttribute("data-mm-share-js", "");
     sc.onload = onReady;
     sc.onerror = function () { shareLoading = false; fallbackCopy(); };
     (document.head || document.documentElement).appendChild(sc);

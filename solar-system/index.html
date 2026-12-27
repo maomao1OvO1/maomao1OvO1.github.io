@@ -15,13 +15,14 @@
          Pointer Events：浏览器把鼠标、触摸屏、触控笔统一成 pointer 事件的接口，一套逻辑就能处理单指/双指手势；
          DPR 是设备像素比（1 个 CSS 像素对应几个物理像素），本页最高按 2 倍渲染以兼顾清晰度与手机性能。
  【加载/调用方】独立页面，由浏览器直接打开或全站链接进入；不依赖 tts-web，也没有别的页面调用本页脚本。
-         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=3 与 /site-system.css?v=24（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
+         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=3 与 /site-system.css?v=25（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
  【依赖的 DOM id】#cv（画布）、#hint、#top 里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset/#backHall、
          #card 里的 #cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree、#exitFollow。
  【2026-12-27 注】当前页面的 HTML 里没有 id 为 backHall 的元素：脚本里针对它的显隐逻辑会因找不到元素而直接返回、不报错；
          以后若要恢复“返回大厅”，需要先补上这个元素。
- 【数据来源与许可】BODIES / MOONS 的科普资料是站长整理的静态文本（直径、距离、周期等取自公开天文资料）；真实贴图 textures/*.jpg 来自 Solar System Scope，
-         页面顶部可见“贴图 © Solar System Scope · CC BY 4.0”署名与许可链接，不能删除或改动。
+ 【数据来源与许可】BODIES / MOONS 的科普资料是站长整理的静态文本（直径、距离、周期等取自公开天文资料）；真实贴图 textures/*.webp 来自 Solar System Scope，
+         （2026-12-27：贴图由 Solar System Scope 原始 JPG 转为 WebP 压缩，2048×1024 分辨率不变，来源与 CC BY 4.0 许可不变），
+         页面顶部可见“贴图 © Solar System Scope · CC BY 4.0（WebP 压缩）”署名与许可链接，不能删除或改动。
          真实贴图加载失败或不可读时回退到 makeTexture 生成的程序纹理（见 loadReal 与 drawSphere）。本页脚本不发起数据上报、不保存用户输入，渲染与交互都在本机内存里。
  【主要流程】① 定义天体/卫星数据表与全局状态 S → ② 为每个天体生成程序纹理 TEXCACHE，并异步加载真实贴图 IMGS（不阻塞主流程）→
          ③ 绑定 Pointer Events、滚轮与按钮 → ④ resize() 适配视口，requestAnimationFrame(loop) 每帧推进模拟时间、算位置、投影、按远近排序绘制星空/轨道/小行星带/天体/标签 →
@@ -123,7 +124,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #card .focus button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8);border-color:transparent;font-weight:600}
 </style>
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=24">
+<link rel="stylesheet" href="/site-system.css?v=25">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -135,7 +136,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <meta property="og:title" content="太阳系 · 3D 可探索模型">
 <meta property="og:description" content="3D 太阳系：行星公转自转、可缩放细看、时间加速、轨道显示，附带每颗行星的科普资料。">
 <meta property="og:url" content="https://maomaowang.top/solar-system/">
-<meta property="og:image" content="https://maomaowang.top/assets/share/og-solar.png?v=1">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-solar.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="太阳系 · 3D 可探索模型 分享图">
@@ -143,7 +144,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="太阳系 · 3D 可探索模型">
 <meta name="twitter:description" content="3D 太阳系：行星公转自转、可缩放细看、时间加速、轨道显示，附带每颗行星的科普资料。">
-<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-solar.png?v=1">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-solar.png?v=2">
 </head>
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -160,7 +161,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
      署名链接用 target=_blank 与 rel=noopener 新开窗口，不向新页面交出控制权。 -->
 <div id="top">
   <div class="pill title"><img class="mm-emoji-icon" src="/assets/icons/icon-theme-sun.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 太阳系</div>
-  <div class="pill credit">贴图 © <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+  <div class="pill credit" title="贴图经 WebP 格式转换/压缩（Solar System Scope, CC BY 4.0，来源不变）">贴图 © <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>（WebP 压缩）</div>
   <!-- 第二阶段：暂停键换成原创软陶徽章后，装饰 img 的 alt 为空；这个只有图标的控件用 aria-label/title 保留可读名称，并补键盘 Enter/空格操作。 -->
   <div class="btn" id="bPause" role="button" tabindex="0" aria-label="暂停模拟时间" title="暂停模拟时间"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-pause.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></div>
   <div class="btn" id="bSpeed">×1 天/秒</div>
@@ -169,6 +170,8 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   <div class="btn on" id="bLabel">名称</div>
   <div class="btn" id="bFollow" style="display:none">跟拍中 ✕</div>
   <div class="btn" id="bReset">复位</div>
+  <!-- 分享入口（2026-12-27）：本页没有 site-shell，由 /share-lazy.js 懒加载分享面板；键盘 Enter/空格 由懒加载器转成点击。 -->
+  <div class="btn" id="bShare" role="button" tabindex="0" data-mm-share title="分享这个页面" aria-label="分享这个页面">分享</div>
 </div>
 
 <!-- 区块：底部操作提示 #hint —— 初始写手势说明；脚本进入跟拍/退出跟拍/复位时会重写其文字，打开科普卡片时临时把 opacity 设为 0。 -->
@@ -205,7 +208,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
  * 【主要流程】数据表 → 程序纹理兜底与真实贴图异步加载 → 投影/位置/绘制函数 → 渲染主循环 loop（requestAnimationFrame）→ Pointer/滚轮事件 →
  *   科普卡片/控制条按钮 → resize 与启动。
  * 【修改注意点】改核心投影（project 里的 900 焦距）或相机基准 camZ（S.camZ 初始 900）时，平移换算的 k 公式与跟拍 camTarget 要一起核对；
- *   改 BODIES/MOONS 时按字段增删数据，但不要改科普文案、贴图署名/许可链接、textures/*.jpg 与数值；随机数让星点/小行星带/程序纹理斑点每次打开略有不同，属预期。
+ *   改 BODIES/MOONS 时按字段增删数据，但不要改科普文案、贴图署名/许可链接、textures/*.webp 与数值；随机数让星点/小行星带/程序纹理斑点每次打开略有不同，属预期。
  *   大量 6.283/6.2832 ≈ 2π 的弧度近似与 0.35 倾斜等视觉系数都是原设计值，注释只解释用途，不能改变它们。
  *   保持 'use strict' 在最前；本脚本全用字符串拼接，不要改成模板字符串或改语义。
  * ══════════════════════════════════════════════════════════════════════ */
@@ -379,17 +382,20 @@ function makeTexture(b) {
     spots(18, '#2f7d3a', 9, 0.95); spots(10, '#7d6a35', 6, 0.8); spots(5, '#3b8c46', 7, 0.7);
     band(0, 1.2, '#f2f6ff', 0.95); band(TEXH - 1.2, 1.2, '#f2f6ff', 0.95);
   } else if (b.tex === 'mars') {                // 火星：铁锈色 + 暗斑 + 极冠
-    /* 【2026-12-27 注】下面第二个 band 调用只传了 3 个实参，而 band(y, h, col, alpha) 需要 4 个：
-     * 实际收到 h = '#f6efe6'（字符串）、col = 0.8、alpha = undefined。fillRect 的高度是非法值不会绘制，globalAlpha 被设成 undefined（随后被函数复位为 1），
-     * 所以这里想画的南极冠实际画不出来（上一行的北极冠 4 个实参都正常）。真实贴图加载成功后显示真实火星，不受这段程序纹理影响；按约定本轮不改代码。 */
+    /* 【2026-12-27 修复】极冠用 band(y, h, col, alpha) 画：北极冠 band(0, 1, '#f6efe6', 0.9)、南极冠 band(TEXH - 1, 1, '#f6efe6', 0.8)。
+     * 旧代码南极冠漏了高度参数（写成 band(TEXH - 1, '#f6efe6', 0.8)），h 收到字符串 '#f6efe6'，fillRect 因高度非法画不出来；
+     * 现在补齐 4 个实参，南北极冠都能画；真实贴图加载成功后仍以真实火星贴图为准。 */
     spots(24, '#8f3410', 8, 0.55); spots(14, '#e07a4a', 6, 0.5);
-    band(0, 1, '#f6efe6', 0.9); band(TEXH - 1, '#f6efe6', 0.8);
+    band(0, 1, '#f6efe6', 0.9); band(TEXH - 1, 1, '#f6efe6', 0.8);
   } else if (b.tex === 'crater') {              // 水星：灰色 + 陨石坑
     spots(40, '#6f6761', 4, 0.6); spots(22, '#c4b9ae', 2.5, 0.6);
   } else if (b.tex === 'cloud') {               // 金星：厚云层
     spots(26, '#fff0cf', 11, 0.6); spots(16, '#d8b477', 8, 0.5);
-  } else {                                      // 天王星/海王星：细腻的淡斑
-    /* 【2026-12-27 注】这个 else 不只包含天王星、海王星：所有没有专门分支的 tex 值（太阳的 sun、天王星/海王星以及月球、木卫一/二、土卫六、海卫一等 plain 卫星）都会走这里，只是底色用各自的 b.color。 */
+  } else if (b.tex === 'sun' || b.tex === 'plain') {  // 太阳 / 普通纹理（天王星、海王星、月球等 plain 天体）：底色 + 少量淡斑
+    /* 【2026-12-27 修复】旧代码把太阳(sun)与普通纹理(plain)天体一起塞进“天王星/海王星”的 else 兜底，分支含义与实际范围不符；
+     * 现显式列出 sun/plain，绘制内容与旧版完全一致（只加同款淡斑），太阳和普通纹理天体的外观不受影响。 */
+    spots(10, '#FBF9FE', 7, 0.14);
+  } else {                                      // 未登记的 tex 值：同款淡斑兜底，保证任何天体都有纹理
     spots(10, '#FBF9FE', 7, 0.14);
   }
   // 把整张离屏纹理读成 RGBA 字节数组（这是自己生成的 canvas，不涉及 file:// 跨源图片，所以可以安全 getImageData）。
@@ -424,9 +430,10 @@ var IMGS = {};
  * 没有把图片转成 base64 内嵌。HTTP(S) 下按相对路径加载真实贴图；以 file:// 打开时相对路径通常仍能显示同目录图片（但不能用 getImageData 读像素，见上面的踩坑注释）；
  * 以 content:// 等方式打开而相对路径无法解析时，loadReal 的 onerror 会静默失败，drawSphere 自动回退到程序纹理。 */
 /* TEXB64：天体 id → 贴图相对路径（变量名沿用旧叫法，内容其实是 URL 而非 base64）。
- * 太阳与八大行星用真实 2K 贴图；卫星里只有月球在表中有对应文件（其它卫星用程序纹理兜底）；谷神星、冥王星没有真实照片，分别用 2k_ceres_fictional.jpg 与 2k_eris_fictional.jpg 的“虚构外观”贴图
- * （文件在 textures/，不许改）。路径相对本页：HTTP 下按需加载可缓存；file:// 与 content:// 打开的路径区别见上面原注释。 */
-var TEXB64 = {sun:'textures/2k_sun.jpg',mercury:'textures/2k_mercury.jpg',venus:'textures/2k_venus_surface.jpg',earth:'textures/2k_earth_daymap.jpg',mars:'textures/2k_mars.jpg',jupiter:'textures/2k_jupiter.jpg',saturn:'textures/2k_saturn.jpg',uranus:'textures/2k_uranus.jpg',neptune:'textures/2k_neptune.jpg',moon:'textures/2k_moon.jpg',ceres:'textures/2k_ceres_fictional.jpg',pluto:'textures/2k_eris_fictional.jpg'};
+ * 太阳与八大行星用真实 2K 贴图；卫星里只有月球在表中有对应文件（其它卫星用程序纹理兜底）；谷神星、冥王星没有真实照片，分别用 2k_ceres_fictional.webp 与 2k_eris_fictional.webp 的“虚构外观”贴图
+ * （文件在 textures/，已统一为 WebP 压缩版：2026-12-27 由 Solar System Scope 原始 JPG 按 quality 86 转换、2048×1024 分辨率不变，只做格式压缩，来源/许可不变；原始 JPG 备份在仓库外）。
+ * 路径相对本页：HTTP 下按需加载可缓存；file:// 与 content:// 打开的路径区别见上面原注释。 */
+var TEXB64 = {sun:'textures/2k_sun.webp',mercury:'textures/2k_mercury.webp',venus:'textures/2k_venus_surface.webp',earth:'textures/2k_earth_daymap.webp',mars:'textures/2k_mars.webp',jupiter:'textures/2k_jupiter.webp',saturn:'textures/2k_saturn.webp',uranus:'textures/2k_uranus.webp',neptune:'textures/2k_neptune.webp',moon:'textures/2k_moon.webp',ceres:'textures/2k_ceres_fictional.webp',pluto:'textures/2k_eris_fictional.webp'};
 /* 异步加载某个天体的真实贴图：建 Image，把 src 设为 TEXB64[id]；加载成功后（onload）才登记到 IMGS，
  * 在此之前及加载失败时 drawSphere 自动用 TEXCACHE 的程序纹理兜底。
  * @param {string} id 天体 id（必须在 TEXB64 里有路径）；无返回值、立即返回，加载在后台异步进行。
@@ -1257,5 +1264,7 @@ resize();
 requestAnimationFrame(loop);
 </script>
 
+<!-- 分享面板懒加载器（只在点 #bShare 时注入 share.css/share.js，不参与星体/贴图/动画逻辑）。 -->
+<script src="/share-lazy.js?v=1" defer></script>
 </body>
 </html>

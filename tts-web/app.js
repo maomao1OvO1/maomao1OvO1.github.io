@@ -3,12 +3,14 @@
  * 音色（pitch）与音量（applyVolume）：与云端 tts.js 相同的采样处理（照搬，保证听感一致）
  * 【用途】声库实验室网页版的主线程脚本：管理输入、滑块、进度、试听、下载、读音纠正等界面；
  *   真正加载模型与合成都在 tts-worker.js 里做，主线程只通过 postMessage 与它通信。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=30）。
+ * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=31）。
  *   整段代码包在一个立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
  *   2026-12-26 起本页对所有人公开，不再有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后直接启动本地 Worker。
  * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
  *   silence/silenceV、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、
- *   status、playerWrap/player/fileinfo；2026-12-27 下午起还会读取进度区的 progTrack、retryBtn（均可缺省，代码里判空）。
+ *   status、playerWrap/player/fileinfo；2026-12-27 下午起还会读取进度区的 progTrack、retryBtn，
+ *   2026-12-27 晚新增 cancelBtn（取消下载）、clearCacheBtn（清理模型缓存）、reloadModelsBtn（清理后重新下载模型），
+ *   以上新增元素均可缺省，代码里统一判空，避免旧缓存页面结构不匹配时报错。
  *   这些 id 都由 index.html 提供，脚本开头就取到并调用 addEventListener，
  *   所以改名要两边同步，缺元素会在初始化时直接报错。
  * 【依赖的浏览器接口】localStorage（本机键值存储，键 ttsPrefs、ttsLex）、Worker、Blob/URL.createObjectURL、
@@ -23,7 +25,7 @@
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
  *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好与读音纠正文本。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=30 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
+ *   - 改本文件后同步递增 index.html 的 app.js?v=31 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
  *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与 sw.js 的模型缓存配套。
  *   - 采样处理（pitchShift/applyVolume/toWav）与云端 tts.js 保持一致；其中的阈值、缩放系数和 WAV 头不要随手改，会改变听感或文件格式。
  *   - 滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致。
@@ -40,6 +42,18 @@
  *   ⑤ 顺手修了既有疑点：baseLex 只在多分卷分支赋值（lexicon.txt 是单卷 → 永远为 null）改为单/多卷统一赋值；
  *      lex-update 消息补上 count 字段，Worker 回显的已保存条数不再恒为 0。
  *   测试留意：进度以 MODEL_TOTAL（MODEL_FILES 名义字节之和）为分母，下载中上限 99%，全部文件下载/拼接/交给 Worker 后才写 100%。
+ * 【2026-12-27 晚 · 下载速率/取消/清理缓存（app.js v31、tts-web-v38）】
+ *   ① 下载文案新增速度与剩余时间：dl.recvTotal 记录本次页面生命周期内实际收到的模型字节（重试重复收到的也计入），
+ *      dlRender() 每 ≥200ms 记一个采样点、只用最近约 4 秒窗口（至少 0.8 秒跨度）估算速度，按 MB/s 或 KB/s 显示；
+ *      剩余时间用“界面进度剩余字节 ÷ 速度”换算成 mm:ss。文案更新节流到 400ms（进度条仍随每个数据块更新），
+ *      首次/重试开始会强制刷新一次，避免每收一小块就改 DOM 造成频繁重排。
+ *   ② 取消下载：每轮下载新建 AbortController 并把它传给 fetch；点「取消下载」会 abort 当前请求、把状态置为 'cancelled'、
+ *      停止后续分卷步骤，但保留 dl.fileIndex/partIndex/buffers/completedBytes/shownBytes/pct —— 已读完的分卷不重下，
+ *      点「继续下载」（复用 #retryBtn）从当前分卷接着下。失败/取消的旧下载链用 dl.gen 代次隔离，迟到的 catch 不会改写新状态。
+ *   ③ 清理模型缓存：「清理模型缓存」经原生 confirm 确认后只删除 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7），
+ *      不动页面静态缓存 tts-web-v*，更不动主站 maomao-v*；随后终止 Worker、重置页面模型状态并显示「重新下载模型」。
+ *      下载中/模型准备中会提示先取消或等待，合成中会提示等合成结束，避免清理与在途请求/内存合成互相打架。
+ *   模型缓存名与 sw.js 的 MODELS_CACHE 必须保持一致；模型 URL/缓存 key 仍沿用 ?v=3 与 tts-web-models-v7，不做改动。
  */
 (function () {
   'use strict';
@@ -58,6 +72,9 @@
   /* 2026-12-27 下午新增：progTrack 是带 role="progressbar" 的轨道（用来同步 aria-valuenow，读屏能读到进度）；
    * retryBtn 是下载失败时出现的「重试下载」按钮。两者在 index.html 里都有 id，这里仍判空，防止旧缓存页面结构不匹配时直接报错。 */
   var progTrack = $('progTrack'), retryBtn = $('retryBtn');
+  /* 2026-12-27 晚新增：cancelBtn 仅在下载中显示的「取消下载」；clearCacheBtn 是带确认的「清理模型缓存」入口；
+   * reloadModelsBtn 是清理后出现的「重新下载模型」按钮。同样都判空，旧页面结构缺元素时不影响其它流程。 */
+  var cancelBtn = $('cancelBtn'), clearCacheBtn = $('clearCacheBtn'), reloadModelsBtn = $('reloadModelsBtn');
   var etaEl = $('eta'), statusEl = $('status'), player = $('player'), fileInfo = $('fileinfo');
   /* playerWrap 是音频播放器所在区块（生成成功才显示）；lexTextEl/lexSaveBtn/lexMsgEl 是「读音纠正」的输入框、保存按钮、提示文字。 */
   var playerWrap = $('playerWrap');
@@ -202,6 +219,28 @@
     if (!isFinite(s) || s < 0) return '--';
     s = Math.round(s);
     return s >= 60 ? Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒' : s + ' 秒';
+  }
+  /* 把下载速度（字节/秒）格式化成界面文案：≥1 MiB/s 用「X.X MB/s」，否则用「X KB/s」（不足 1KB 保留为整数 KB/s，
+   * 再慢就显示「1 KB/s」避免出现 0.0 的怪文案）；非有限数或 ≤0 返回空串，调用方据此省略速度与剩余时间。
+   * 这里按 1024 进制（与 MODEL_TOTAL 的 MB 口径一致）；无副作用。 */
+  function fmtSpeed(bps) {
+    bps = Number(bps);
+    if (!isFinite(bps) || bps <= 0) return '';
+    var mb = bps / 1048576;
+    if (mb >= 1) return mb.toFixed(1) + ' MB/s';
+    var kb = bps / 1024;
+    if (kb >= 10) return Math.round(kb) + ' KB/s';
+    return Math.max(1, kb).toFixed(1) + ' KB/s';
+  }
+  /* 把剩余秒数格式化成 mm:ss（向上取整，未完成时不出现 00:00；分钟可超过 99 时原样显示，不截断）；非有限数或负数返回空串，
+   * 调用方据此省略。与 fmtSec 的「X 分 X 秒」不同，这里用补零分秒，方便在下载文案里快速一眼看出还要等多久。 */
+  function fmtEta(sec) {
+    sec = Number(sec);
+    if (!isFinite(sec) || sec < 0) return '';
+    // 向上取整：还没下载完时永远不显示 00:00（哪怕只剩半秒），避免让人误以为已经完成。
+    sec = Math.ceil(sec);
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return (m < 10 ? '0' + m : String(m)) + ':' + (s < 10 ? '0' + s : String(s));
   }
   /* 把「大约还有 sec 秒」换算成本地时钟的预计完成时刻 HH:MM（24 小时制、两位补零）。
    * 负数按 0 处理（Math.max）；调用方只在知道下载/合成速度时才调用，免得 NaN 变成 Invalid Date。
@@ -360,7 +399,11 @@
    * 这个数只影响百分比与剩余时间估算，不会用来截断下载数据。 */
   var MODEL_TOTAL = MODEL_FILES.reduce(function (a, f) { return a + f.size; }, 0);
 
-  /* ================= 模型下载：按真实字节汇总的单调进度（2026-12-27 下午重做） =================
+  /* 页面清理模型缓存时要删除的 Cache Storage 名称，必须与 tts-web/sw.js 的 MODELS_CACHE 保持一致
+   * （当前为 tts-web-models-v7）。清理只按这个 TTS 专属前缀删除，页面静态缓存 tts-web-v* 与主站 maomao-v* 都不能碰。 */
+  var TTS_MODELS_CACHE = 'tts-web-models-v7';
+
+  /* ================= 模型下载：按真实字节汇总的单调进度（2026-12-27 下午重做，当晚补充速度/取消） =================
    * 【旧实现的问题】旧下载循环每收到一小块就调用 showProg((done+received)/MODEL_TOTAL*100)，而旧的 showProg 每次都会
    *   重建 300ms 动画定时器并把动画显示值清零（见上方进度条注释）→ 百分比剧烈跳动；Worker 的 stage /「已处理 n/7 项」
    *   还会直接改写 #progTxt，与下载文案互相覆盖；失败时 showProg(0, …) 把进度归零且没有重试入口；res.body 回退分支
@@ -375,8 +418,14 @@
    *      分卷不重下，从失败的那一卷继续（按卷重新请求；不依赖服务器支持 Range）。界面文案会明确写“正在重试下载模型…”。
    *   5) 失败只把技术原因写 console.warn（文件名/HTTP 状态/字节数只用于排查），界面保留当前真实进度并标红说明，
    *      同时显示「重试下载」按钮；不暴露内部细节给访客。
-   *   6) Worker 的 stage / progress 在下载、准备、失败阶段不再覆盖进度文案（见 onmessage 对应分支）；准备阶段单独显示
+   *   6) Worker 的 stage / progress 在下载、准备、失败、取消阶段不再覆盖进度文案（见 onmessage 对应分支）；准备阶段单独显示
    *      “模型已下载，正在准备语音模型（约 10~30 秒）…”，与下载百分比区分开。
+   *   7) 速度/剩余时间（2026-12-27 晚）：dl.recvTotal 统计本次页面里真实收到的字节（重试/取消后重收的也累计），
+   *      dlRender() 每 ≥200ms 记一个采样点，只用最近约 4 秒的窗口（且跨度至少 0.8 秒）算速度；剩余时间用
+   *      “界面进度剩余字节 ÷ 速度”换算成 mm:ss。文案节流 400ms 更新一次，进度条仍每个数据块都更新。
+   *   8) 取消下载（2026-12-27 晚）：每轮下载新建 AbortController 并把 signal 传给 fetch；点「取消下载」后 abort 当前请求、
+   *      停止后续分卷，状态置为 'cancelled' 并保留 dl 的位置字段与 buffers。已读完的分卷不重下，点「继续下载」复用
+   *      #retryBtn 从当前分卷接着下。dl.gen 是下载链代次，失败/取消后的旧链迟到回调不会污染新的一轮。
    * 【下载状态对象字段】
    *   fileIndex      下一个要下载/发送的文件在 MODEL_FILES 中的下标（0..7）
    *   partIndex      当前文件下一个要下载的分卷下标（单文件文件为 0）
@@ -385,66 +434,121 @@
    *   inflight       当前正在读的那一卷已收到的字节
    *   shownBytes     界面曾显示过的最大字节数（只增不减）
    *   pct            界面当前百分比（0..99 下载中 / 100 完成）
-   *   running        是否有一轮下载链正在跑（防止连点「重试」造成两套下载并发）
-   *   phase          'idle' 未开始 / 'downloading' 下载中 / 'preparing' 模型已交给 Worker 等待准备 / 'ready' 可合成 / 'failed' 失败待重试
-   *   attempts       尝试次数（0=未开始，首次为 1，每次重试 +1）
+   *   running        是否有一轮下载链正在跑（防止连点「重试/继续」造成两套下载并发）
+   *   phase          'idle' 未开始 / 'downloading' 下载中 / 'preparing' 模型已交给 Worker 等待准备 / 'ready' 可合成 /
+   *                  'failed' 失败待重试 / 'cancelled' 用户取消待继续
+   *   cancelled      用户是否刚取消（downloadModels 开始新一轮时清回 false；旧链靠它和 gen 两个条件一起失效）
+   *   gen            下载链代次（每次 downloadModels +1；finish/fail 只处理自己那一代）
+   *   abortCtrl      当前这轮下载的 AbortController（结束/失败/取消后置 null）
+   *   attempts       尝试次数（0=未开始，首次为 1，每次重试/继续 +1）
    *   retrying       本次尝试是否为重试（attempts>0 时开始的）
-   *   spd/v0/tPrev   最近一次速度采样（字节/秒）及采样基准的字节数与时间
-   * 首次请求模型时创建 dl；之后的重试一直复用它，所以进度不会归零。 */
+   *   recvTotal      本次页面生命周期里实际收到的模型字节总数（速度采样用；重试重复收到也计入）
+   *   speedSamples   最近速度采样点数组，每项 {t:毫秒时间, b:当时的 recvTotal}
+   *   spd            最近一次估算速度（字节/秒；无法估算时为 0）
+   *   lastTextT      上次改写 #progTxt 的时间（文案节流用）
+   * 首次请求模型时创建 dl；之后的重试/继续一直复用它，所以进度不会归零。 */
   var dl = null;
 
-  /* 创建一份全新的下载状态（只在页面首次请求模型时调用；重试不调用它，避免进度归零）。
+  /* 创建一份全新的下载状态（只在首次请求模型或清理缓存后重新下载时调用；重试/继续不调用它，避免进度归零）。
    * @returns {Object} 字段含义见上方【下载状态对象字段】。 */
   function newDownloadState() {
     return {
       fileIndex: 0, partIndex: 0, buffers: [], completedBytes: 0, inflight: 0, shownBytes: 0, pct: 0,
-      running: false, phase: 'idle', attempts: 0, retrying: false, spd: 0, v0: 0, tPrev: 0
+      running: false, phase: 'idle', cancelled: false, gen: 0, abortCtrl: null,
+      attempts: 0, retrying: false, recvTotal: 0, speedSamples: [], spd: 0, lastTextT: 0
     };
   }
-  /* 重置速度采样基准（每次开始/重试下载时调用）：v0 取界面已显示字节、tPrev 取当前时间、spd 清 0。
-   * 这样重试刚开始不会拿旧的采样窗口算出夸张的速度；等真正又收到新字节并过 1.5 秒后再估算。
-   * 无返回值，只改 dl 的 v0/tPrev/spd 三个字段。 */
-  function dlResetSpeed() { dl.v0 = dl.shownBytes; dl.tPrev = Date.now(); dl.spd = 0; }
+  /* 重置速度采样（每次开始/重试/继续下载时调用）：清空采样窗口、速度与文案节流时间，下一帧 dlRender 会立即写一次文案。
+   * 不重置 recvTotal——它是页面生命周期内的累计接收量，只有新建 dl 才归零；这样窗口首尾相减就是这轮的真实流速。
+   * 无返回值，只改 dl 的 spd/speedSamples/lastTextT。 */
+  function dlResetSpeed() { dl.spd = 0; dl.speedSamples = []; dl.lastTextT = 0; }
+  /* 判断某条下载链是否已过期：dl 被替换、代次变了或用户已取消，只要任一成立，该链就不该再碰界面/状态。
+   * 返回布尔值；无副作用。 */
+  function dlStale(gen) { return !dl || dl.gen !== gen || dl.cancelled; }
+  /* 构造一个中止错误（给已过期/已取消的下载链 reject 用，名称沿用 AbortError 便于控制台排查）；
+   * 老浏览器可能不支持 DOMException 构造器，此时退回普通 Error。无副作用。 */
+  function dlAbortError() {
+    try { return new DOMException('模型下载已取消', 'AbortError'); }
+    catch (e) { var err = new Error('模型下载已取消'); err.name = 'AbortError'; return err; }
+  }
   /* 显示/隐藏下载失败后的「重试下载」按钮；按钮在 #progWrap 内，隐藏进度区时会一起看不到。
-   * 无返回值，只改 #retryBtn 的 hidden 属性（retryBtn 来自 index.html，缺失时静默跳过）。 */
+   * label 可选：失败显示「重试下载」、取消后显示「继续下载」。无返回值，只改 #retryBtn（缺失时静默跳过）。 */
   function hideRetryBtn() { if (retryBtn) retryBtn.hidden = true; }
-  function showRetryBtn() { if (retryBtn) retryBtn.hidden = false; }
+  function showRetryBtn(label) {
+    if (!retryBtn) return;
+    if (label) retryBtn.textContent = label;
+    retryBtn.hidden = false;
+  }
+  /* 显示/隐藏「取消下载」按钮：仅 phase === 'downloading' 且下载链在跑时显示且可点，其它阶段隐藏并禁用，避免误触。 */
+  function hideCancelBtn() { if (cancelBtn) { cancelBtn.hidden = true; cancelBtn.disabled = true; } }
+  function showCancelBtn() { if (cancelBtn) { cancelBtn.hidden = false; cancelBtn.disabled = false; } }
   /* 把当前下载状态渲染到进度区（不显示/隐藏面板，也不切换阶段）：写宽度、右侧百分比、aria-valuenow 与下载文案。
    * 百分比只增不减：取 min(99, floor(shownBytes / MODEL_TOTAL * 100)) 与 dl.pct 的较大值；99% 的上限保证
-   * “全部文件下载/拼接完成前不显示 100%”。速度每 ≥1.5 秒用 shownBytes 的增量估算一次（跨卷、跨重试都正确），
-   * 有速度才显示“预计还要 X 秒”；没有就省略。文案/百分比变化才写 DOM，避免无意义的布局。
-   * 无返回值；副作用是写进度区 DOM（setProgW、#progTxt）与 dl.pct/spd/v0/tPrev。 */
-  function dlRender() {
+   * “全部文件下载/拼接完成前不显示 100%”。速度按最近约 4 秒窗口（至少 0.8 秒跨度）估算，显示成
+   * “约 X MB/s（或 X KB/s）”，剩余时间显示成 mm:ss；无法估算时省略速度与剩余时间。
+   * 进度条/百分比每个数据块都更新；说明文字默认节流 400ms 更新一次（force=true 时立即更新，用于开始/重试提示）。
+   * 无返回值；副作用是写进度区 DOM（setProgW、#progTxt）与 dl.pct/spd/speedSamples/lastTextT。 */
+  function dlRender(force) {
     if (!dl) return;
     var pct = Math.min(99, Math.floor(dl.shownBytes / MODEL_TOTAL * 100));
     if (!isFinite(pct) || pct < 0) pct = 0;
     if (pct > dl.pct) dl.pct = pct;          // 单调不减：晚到的计算值更小也不会把界面数字拉回去
+    // 进度条与百分比始终按最新值写（CSS 过渡负责顺滑），不受下面文案节流影响。
+    setProgW(dl.pct);
     var now = Date.now();
-    if (dl.tPrev && now - dl.tPrev >= 1500) {
-      var gain = dl.shownBytes - dl.v0;
-      if (gain > 0) dl.spd = gain / ((now - dl.tPrev) / 1000);
-      dl.v0 = dl.shownBytes; dl.tPrev = now;
+    // 速度采样：至少间隔 200ms 记一个点；只保留最近约 4 秒，避免长下载时数组无限增长。
+    var samples = dl.speedSamples;
+    var last = samples.length ? samples[samples.length - 1] : null;
+    if (!last || now - last.t >= 200) {
+      samples.push({ t: now, b: dl.recvTotal });
+      while (samples.length > 1 && now - samples[0].t > 4000) samples.shift();
     }
+    var speed = 0;
+    if (samples.length) {
+      var span = (now - samples[0].t) / 1000;
+      // 至少观察 0.8 秒再算速度，避免刚开始/刚重试时一两个采样点把速度估得夸张。
+      if (span >= 0.8) {
+        var gain = dl.recvTotal - samples[0].b;
+        if (gain > 0) speed = gain / span;
+      }
+    }
+    dl.spd = speed;
+    // 文案节流：距上次写入不足 400ms 且不是强制刷新时，只更新了上面的进度条就返回。
+    if (!force && now - dl.lastTextT < 400) return;
+    dl.lastTextT = now;
     var mb = (Math.min(dl.shownBytes, MODEL_TOTAL) / 1048576).toFixed(1);
     var left = Math.max(0, MODEL_TOTAL - dl.shownBytes);
     // 1048576 是 1 MiB；Math.ceil(MODEL_TOTAL / 1048576) 得到 170，与页面“约 170MB”的口径一致。
-    var txt = (dl.retrying ? '正在重试下载模型…' : '正在准备语音模型…') + '已下载 ' + mb + ' / 约 ' + Math.ceil(MODEL_TOTAL / 1048576) + ' MB'
-      + (dl.spd > 0 ? '，预计还要 ' + fmtSec(left / dl.spd) : '');
-    setProgW(dl.pct);
+    var detail = mb + ' / 约 ' + Math.ceil(MODEL_TOTAL / 1048576) + ' MB';
+    var speedTxt = fmtSpeed(dl.spd);
+    if (speedTxt) {
+      detail += '，约 ' + speedTxt;
+      var etaTxt = fmtEta(left / dl.spd);
+      if (etaTxt) detail += '，剩余 ' + etaTxt;
+    }
+    var txt = (dl.retrying ? '正在重试下载模型…' : '正在准备语音模型…') + '已下载 ' + dl.pct + '%（' + detail + '）';
     if (progTxt.textContent !== txt) progTxt.textContent = txt;
   }
-  /* 开始（或重试）下载全部模型并逐个把字节所有权交给 Worker；没有返回值，进度和失败都直接写界面。
-   * 调用时机：① Worker 发来 need-models → 首次开始；② 用户点「重试下载」→ 从上次失败的位置继续。
-   *  - 首次：创建 dl；重试：复用 dl（fileIndex/partIndex/buffers/completedBytes/shownBytes/pct 全保留），attempts+1、retrying=true。
+  /* 开始（或重试/继续）下载全部模型并逐个把字节所有权交给 Worker；没有返回值，进度和失败都直接写界面。
+   * 调用时机：① Worker 发来 need-models → 首次开始；② 用户点「重试下载」→ 从上次失败的位置继续；
+   *            ③ 用户点「继续下载」→ 从取消的位置继续；④ 清理缓存后点「重新下载模型」→ 新建 Worker 再次 need-models。
+   *  - 首次/重新下载：创建新的 dl；重试/继续：复用 dl（fileIndex/partIndex/buffers/completedBytes/shownBytes/pct 全保留），
+   *    attempts+1、retrying=true。
    *  - running / preparing / ready 时直接返回，防止连点造成两条下载链并发，也防止重复发送同一批文件。
-   *  - 每轮都重新挂一条长度固定（MODEL_FILES.length）的 Promise 链；downloadOneFileStep() 每次读取 dl.fileIndex 的当前值，
-   *    所以重试时链从上次没做完的文件继续；成功 finishDownload()，任何失败 failDownload(e)（保留进度与位置）。
+   *  - 每轮都新建 AbortController 并递增 dl.gen，再把长度固定（MODEL_FILES.length）的 Promise 链重新挂一遍；
+   *    downloadOneFileStep(gen) 每次读取 dl.fileIndex 的当前值，所以重试/继续时链从上次没做完的文件继续；
+   *    成功 finishDownload(gen)，任何失败 failDownload(e, gen)（保留进度与位置）。
    *  - 进度文案由 dlRender() 写；模型准备阶段的 Worker 消息不再覆盖它（见 onmessage 的 stage/progress 分支）。
    * 副作用：发起网络请求（经 mock/浏览器/SW 缓存）、写进度/状态 DOM、把模型 buffer transfer 给 Worker、更新 baseLex。 */
   function downloadModels() {
     if (!dl) dl = newDownloadState();
     if (dl.running || dl.phase === 'ready' || dl.phase === 'preparing') return;
+    dl.cancelled = false;
     dl.phase = 'downloading';
+    dl.gen += 1;
+    var gen = dl.gen;
+    // 现代浏览器都有 AbortController；缺失时仍能靠 dlStale 在下一块数据时停下，只是无法立刻中断网络。
+    dl.abortCtrl = typeof AbortController === 'function' ? new AbortController() : null;
     dl.retrying = dl.attempts > 0;
     dl.attempts += 1;
     dl.inflight = 0;
@@ -452,16 +556,22 @@
     modelLoadFailed = false;
     dlResetSpeed();
     hideRetryBtn();
+    showCancelBtn();
     progTxt.className = 'msg';
     showProg(dl.pct, dl.retrying ? '正在重新连接，继续下载模型…' : '正在准备语音模型…');
-    dlRender();
+    dlRender(true);
     var chain = Promise.resolve();
-    MODEL_FILES.forEach(function () { chain = chain.then(downloadOneFileStep); });
-    chain.then(finishDownload).catch(failDownload);
+    MODEL_FILES.forEach(function () {
+      chain = chain.then(function () { return downloadOneFileStep(gen); });
+    });
+    // 用包装函数传入 gen；catch 里也不会把旧一代的 AbortError 当成新一次下载的失败。
+    chain.then(function () { finishDownload(gen); }).catch(function (e) { failDownload(e, gen); });
   }
   /* 下载清单里的“下一个文件”（下标取 dl.fileIndex 的当前值）到结束：先从 dl.partIndex 开始把剩余分卷串行读完，
    * 再把各分卷按顺序拼成完整文件、交给 Worker。
-   *  - 分卷读取用 downloadOnePart()；每读完一卷，finishPart() 把它放进 dl.buffers、累加 completedBytes、partIndex+1。
+   *  - gen 是本轮下载链的代次；开头、每卷结束后都检查 dlStale(gen)，取消/换轮后立即停手。
+   *  - 分卷读取用 downloadOnePart(f, fileNames[partIdx], gen)；每读完一卷，finishPart() 把它放进 dl.buffers、
+   *    累加 completedBytes、partIndex+1。
    *  - 全部卷读完：一块都没有 → 抛错（由 failDownload 转为界面失败）；单文件直接用唯一块；多分卷按顺序拼成新数组。
    *    无论单文件还是多分卷，只要是 lexicon.txt 就把 UTF-8 原文存进 baseLex（读音纠正的底稿）。
    *    【2026-12-27 下午注】旧代码把 baseLex 赋值写在“多分卷合并”分支里，而 lexicon.txt 只有一卷、会在单文件分支提前返回，
@@ -469,8 +579,9 @@
    *  - 发送前把 dl.fileIndex 推进到下一个文件、清空当前文件的分卷缓存（dl.buffers=[]、dl.partIndex=0），
    *    再把 buf.buffer 以 transfer 方式零拷贝交给 Worker（name 用目标文件名而不是分卷名）。
    *  - 任何一步 reject 都向上抛给 downloadModels 的 catch；此时 dl.fileIndex/partIndex/buffers/completedBytes 恰好停在
-   *    “最后一个读完的位置”，重试从这里继续。返回 Promise<void>。 */
-  function downloadOneFileStep() {
+   *    “最后一个读完的位置”，重试/继续从这里继续。返回 Promise<void>。 */
+  function downloadOneFileStep(gen) {
+    if (dlStale(gen)) return Promise.reject(dlAbortError());
     var fi = dl.fileIndex;
     if (fi >= MODEL_FILES.length) return Promise.resolve();
     var f = MODEL_FILES[fi];
@@ -479,10 +590,12 @@
     for (var pi = dl.partIndex; pi < fileNames.length; pi++) {
       (function (partIdx) {
         // 用 IIFE 捕获当前分卷下标，保证每个 .then 下载的是各自的那一卷（var 在循环里不捕获会拿到最后的值）。
-        partChain = partChain.then(function () { return downloadOnePart(f, fileNames[partIdx]); });
+        partChain = partChain.then(function () { return downloadOnePart(f, fileNames[partIdx], gen); });
       })(pi);
     }
     return partChain.then(function () {
+      // 分卷读完到发送给 Worker 之间没有异步间隙；仍再检查一次，避免取消后还把数据发出去。
+      if (dlStale(gen)) throw dlAbortError();
       if (dl.buffers.length === 0) throw new Error(f.name + ' 下载为空');
       var buf;
       if (fileNames.length === 1) {
@@ -515,31 +628,41 @@
     if (dl.completedBytes > dl.shownBytes) dl.shownBytes = dl.completedBytes;
     dlRender();
   }
-  /* 下载一个分卷/单文件（fn 是实际请求的文件名，f 是它所属的逻辑文件）并流式累计进度：
+  /* 下载一个分卷/单文件（fn 是实际请求的文件名，f 是它所属的逻辑文件，gen 是本轮下载链代次）并流式累计进度：
    *  - 地址 MODEL_BASE + fn + '?v=3'：?v=3 是模型资源版本标识，也参与 Service Worker 模型缓存（MODELS_CACHE）的匹配键；
    *    换模型内容时要递增它并同步考虑 sw.js 的 MODELS_CACHE 版本；{cache:'no-cache'} 让浏览器 HTTP 缓存先向服务器校验新鲜度
    *    （是否命中 SW 的 MODELS_CACHE 仍由 sw.js 判断）。非 2xx 直接抛错（不能把错误页当模型数据）。
+   *  - 2026-12-27 晚：fetch 额外带 signal（本轮 AbortController 的 signal），点「取消下载」时浏览器会真正中止请求；
+   *    每读一块前再检查 dlStale(gen)，即便浏览器/测试 mock 不理会 signal，也会停读并取消 stream，不会继续写进度。
    *  - Content-Length 只用于完整性校验（缺失/为 0 时不校验）；进度一律按真实收到的字节数，不依赖响应头。
    *  - 现代浏览器都有 res.body 可读流：getReader() 逐块读，chunks 暂存（最后按 received 预分配一块连续 Uint8Array），
-   *    每收一块：received += 块长 → dl.inflight = received → 更新 dl.shownBytes（只取更大值）→ dlRender()。
+   *    每收一块：received += 块长 → dl.inflight = received → dl.recvTotal += 块长（速度采样）→ 更新 dl.shownBytes（只取更大值）→ dlRender()。
    *  - res.body 不可用（旧环境/特殊响应）回退到 res.arrayBuffer()：同样把整卷字节交给 finishPart()（计入进度、缓冲区、
    *    完整性校验），修复旧代码只 return arrayBuffer()、没有放进 buffers 与累计字节、随后必报“下载为空”的问题。
    *  - 读完后校验：Content-Length 存在且与实收字节不符 → 抛“数据不完整”（例如连接被提前截断），交给 failDownload 显示失败；
    *    重试会从这一卷重新下载（已读完的前面分卷保留在 dl.buffers 里，不会重下）。
    * 副作用：发网络请求、写 dl 字段与进度 DOM（经 dlRender）。返回 Promise<void>，读完并记账后 resolve，异常时 reject。 */
-  function downloadOnePart(f, fn) {
-    return fetch(MODEL_BASE + fn + '?v=3', { cache: 'no-cache' }).then(function (res) {
+  function downloadOnePart(f, fn, gen) {
+    if (dlStale(gen)) return Promise.reject(dlAbortError());
+    var ctrl = dl.abortCtrl;
+    var fetchOpts = { cache: 'no-cache' };
+    if (ctrl && ctrl.signal) fetchOpts.signal = ctrl.signal;
+    return fetch(MODEL_BASE + fn + '?v=3', fetchOpts).then(function (res) {
+      if (dlStale(gen)) throw dlAbortError();
       if (!res.ok) throw new Error(fn + ' 下载失败 HTTP ' + res.status);
       var clen = Number(res.headers.get('Content-Length')) || 0;
       /* 本卷读完后的校验+记账（流式与回退共用）。Content-Length 大于 0 时实收字节必须完全相等，否则视为截断失败。 */
       function complete(buf) {
+        if (dlStale(gen)) throw dlAbortError();
         if (clen > 0 && buf.length !== clen) throw new Error(fn + ' 数据不完整（收到 ' + buf.length + ' 字节，响应声明 ' + clen + ' 字节）');
         finishPart(buf);
       }
       if (!res.body) {
         // 回退分支：一次读完整个响应；没有中间块进度，但整卷字节仍计入 shownBytes/completedBytes 并进入 buffers。
         return res.arrayBuffer().then(function (ab) {
+          if (dlStale(gen)) throw dlAbortError();
           var whole = new Uint8Array(ab);
+          dl.recvTotal += whole.length;
           dl.inflight = whole.length;
           dl.shownBytes = Math.max(dl.shownBytes, dl.completedBytes + dl.inflight);
           dlRender();
@@ -549,13 +672,19 @@
       var reader = res.body.getReader();
       var chunks = [], received = 0;
       /* 递归读取下一块：reader.read() 返回 {done, value}，value 是一小块 Uint8Array；done 为 true 表示本卷读完。
-       * 每块先收进 chunks、累加 received，再更新 dl 的 inflight/shownBytes 并刷新进度；返回的 Promise 在本卷读完后 resolve。 */
+       * 每块先检查代次是否过期（取消后立即 reader.cancel 并 reject），再收进 chunks、累加 received、更新 dl 的
+       * inflight/recvTotal/shownBytes 并刷新进度；返回的 Promise 在本卷读完后 resolve。 */
       function pump() {
         return reader.read().then(function (r) {
+          if (dlStale(gen)) {
+            try { reader.cancel(); } catch (e) {}
+            throw dlAbortError();
+          }
           if (r.done) return;
           var chunk = r.value;
           chunks.push(chunk);
           received += chunk.length;
+          dl.recvTotal += chunk.length;
           dl.inflight = received;
           // shownBytes 取历史最大值：重试重新读同一卷时，界面百分比与“已下载 X MB”都不会往回跳。
           dl.shownBytes = Math.max(dl.shownBytes, dl.completedBytes + received);
@@ -573,43 +702,175 @@
     });
   }
   /* 模型全部下载/校验/交给 Worker 后的收尾：这是唯一允许写 100% 的地方。
-   * 确保百分比 100、文字切到“模型已下载，正在准备语音模型（约 10~30 秒）…”，阶段置 preparing；
-   * 之后 Worker 发 ready 才解锁「合成并试听」并隐藏进度区。无返回值，副作用写 DOM 与 dl。 */
-  function finishDownload() {
-    if (!dl) return;
+   * 确保百分比 100、文字切到“模型已下载，正在准备语音模型（约 10~30 秒）…”，阶段置 preparing，隐藏取消/重试按钮；
+   * 之后 Worker 发 ready 才解锁「合成并试听」并隐藏进度区。gen 不是当前代次（已取消/被新一轮取代）时直接忽略。
+   * 无返回值，副作用写 DOM 与 dl。 */
+  function finishDownload(gen) {
+    if (dlStale(gen)) return;
     dl.running = false;
     dl.phase = 'preparing';
     dl.retrying = false;
     dl.inflight = 0;
+    dl.abortCtrl = null;
     dl.pct = 100;
     hideRetryBtn();
+    hideCancelBtn();
     progTxt.className = 'msg';
     setProgW(100);
     progTxt.textContent = '模型已下载，正在准备语音模型（约 10~30 秒）…';
   }
   /* 下载链任一环节失败：技术原因只记 console.warn（含文件名/HTTP 状态/字节数，供维护排查），界面给普通中文；
    * 保留当前真实百分比与 dl 位置（不归零、不清 buffers），状态栏标红，进度说明下方出现「重试下载」按钮。
-   * 无返回值；副作用写控制台与 DOM（#status、#progTxt 标红、#retryBtn 显示、#progBar 保持当前值）。 */
-  function failDownload(e) {
+   * gen 是失败这条链的代次：如果用户已经取消或开始了新一轮下载（dlStale(gen)），这条迟到失败直接忽略，
+   * 既不会把「已取消」改成「失败」，也不会覆盖新下载的进度。无返回值；副作用写控制台与 DOM。 */
+  function failDownload(e, gen) {
+    if (dlStale(gen)) return;
     var raw = (e && (e.message || e.toString())) || String(e);
     console.warn('语音模型下载失败（技术详情，仅用于排查）:', raw);
     modelLoadFailed = true;
-    if (dl) {
-      dl.running = false;
-      dl.phase = 'failed';
-      dl.retrying = false;
-    }
+    dl.running = false;
+    dl.phase = 'failed';
+    dl.retrying = false;
+    dl.abortCtrl = null;
+    hideCancelBtn();
     setStatus('模型没下载好，检查一下网络再试一次。', 'err');
     showPanel(progWrap);
     progTxt.className = 'msg err';
     progTxt.textContent = '模型没下载好，检查一下网络，点「重试下载」再试一次。';
-    setProgW(dl ? dl.pct : 0);
-    showRetryBtn();
+    setProgW(dl.pct);
+    showRetryBtn('重试下载');
   }
-  /* 「重试下载」点击：仅在下载失败且没有下载链在跑时生效；downloadModels() 会复用 dl 的位置与字节数，百分比不回退。 */
+  /* 取消下载（「取消下载」按钮的点击处理）：仅在 phase === 'downloading' 且下载链在跑时生效。
+   * 依次做：标记 cancelled + 关闭 running 防止重入 → 状态置 'cancelled' → abort 当前 fetch → 隐藏取消按钮、
+   * 显示「继续下载」与中文提示。故意保留 fileIndex/partIndex/buffers/completedBytes/shownBytes/pct：
+   * 已读完的分卷仍在 buffers 里，重试/继续时不会重新请求；当前分卷收到的半截数据只留在局部变量，随后被丢弃重下。
+   * 无返回值；副作用是 abort 网络请求、改 dl 字段与进度区/状态栏 DOM。 */
+  function cancelDownload() {
+    if (!dl || dl.phase !== 'downloading' || !dl.running) return;
+    dl.cancelled = true;
+    dl.running = false;
+    dl.phase = 'cancelled';
+    dl.retrying = false;
+    dl.inflight = 0;
+    var ctrl = dl.abortCtrl;
+    dl.abortCtrl = null;
+    if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+    hideCancelBtn();
+    progTxt.className = 'msg';
+    progTxt.textContent = '下载已取消，已下载的部分会保留；点「继续下载」接着下。';
+    setProgW(dl.pct);
+    setStatus('已取消下载。需要时点「继续下载」，不用从头开始。', '');
+    showRetryBtn('继续下载');
+  }
+  /* 「取消下载」点击：只调用 cancelDownload()，真正的状态判断都在里面（非下载中点击无效果）。 */
+  if (cancelBtn) cancelBtn.addEventListener('click', cancelDownload);
+  /* 「重试下载 / 继续下载」点击：失败（failed）或用户取消（cancelled）且没有下载链在跑时生效；
+   * downloadModels() 会复用 dl 的位置与字节数，百分比不回退；失败与取消共用这一条重试路径。 */
   if (retryBtn) retryBtn.addEventListener('click', function () {
-    if (!dl || dl.phase !== 'failed' || dl.running) return;
+    if (!dl || (dl.phase !== 'failed' && dl.phase !== 'cancelled') || dl.running) return;
     downloadModels();
+  });
+
+  /* ================= 清理模型缓存（2026-12-27 晚） =================
+   * 设计：只删除 Cache Storage 里 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7）；页面静态缓存
+   * tts-web-v38 和主站 maomao-v* 不动。模型请求带 cache:'no-cache'，就算没有 SW 缓存也会向服务器校验新鲜度，
+   * 因此清掉 Cache Storage 后下一次下载会重新取回模型。清理成功还要终止当前 Worker（内存里的旧模型作废）、
+   * 重置页面状态并把按钮换成「重新下载模型」；用户点它或刷新页面即可重新走完整下载流程。 */
+  /* 清理成功后的页面状态重置：停止计时器/旧 Worker/旧下载链，清空模型相关内存状态（dl、baseLex、lastWav、播放器），
+   * 恢复初始按钮状态，显示「重新下载模型」，并用中文提示“已清理，下次使用时需要重新下载模型”。
+   * 无返回值；副作用较多（终止 Worker、revoke blob URL、改 DOM/按钮）。只在下载/准备/合成都未进行时被调用。 */
+  function resetAfterCacheClear() {
+    stopWaitTxt();
+    // 1) 终止旧 Worker：先摘掉回调再 terminate，避免队列里尚未派发的事件在清理后改回 ready=true。
+    var oldWorker = worker;
+    worker = null;
+    if (oldWorker) {
+      oldWorker.onmessage = null;
+      oldWorker.onerror = null;
+      try { oldWorker.terminate(); } catch (e) {}
+    }
+    // 2) 防御性中止可能还在的下载链（入口已拦截下载/准备阶段；这里只处理 failed/cancelled 之外的极端情况）。
+    if (dl) {
+      var oldCtrl = dl.abortCtrl;
+      dl.abortCtrl = null;
+      if (oldCtrl) { try { oldCtrl.abort(); } catch (e) {} }
+    }
+    dl = null;
+    ready = false;
+    syncing = false;
+    modelLoadFailed = false;
+    workerGotModels = 0;
+    baseLex = null;
+    lastWav = null;
+    // 3) 释放试听音频（暂停、移除 src、撤销 blob URL、隐藏试听区），避免清缓存后还留着旧结果可下载/播放。
+    try { if (player) { player.pause(); player.removeAttribute('src'); player.load(); } } catch (e) {}
+    if (curObjUrl) { try { URL.revokeObjectURL(curObjUrl); } catch (e) {} curObjUrl = null; }
+    if (fileInfo) fileInfo.textContent = '';
+    hidePanel(playerWrap);
+    // 4) 重置进度区与按钮：进度归零并隐藏、重试/取消都收起、「合成」/「下载 WAV」回到禁用（新 Worker ready 后才启用）。
+    hideProg();
+    hideRetryBtn();
+    hideCancelBtn();
+    setProgW(0);
+    progTxt.className = 'msg';
+    progTxt.textContent = '';
+    goBtn.disabled = true;
+    dlBtn.disabled = true;
+    if (reloadModelsBtn) { reloadModelsBtn.hidden = false; reloadModelsBtn.disabled = false; }
+    if (clearCacheBtn) clearCacheBtn.disabled = false;
+    setStatus('已清理，下次使用时需要重新下载模型。', 'ok');
+    hintEl.textContent = '模型缓存已清理，下次使用需要重新下载约 170MB 的模型；点「重新下载模型」可以马上开始。';
+    fadeUpdate(hintEl);
+  }
+  /* 真正执行 Cache Storage 清理（已确认后调用）：只挑 TTS 模型缓存前缀，逐个 caches.delete，成功后重置页面状态。
+   * 浏览器不支持 Cache Storage 或删除失败时给中文提示并恢复按钮，不误报“已清理”。 */
+  function clearModelCache() {
+    if (!window.caches || typeof window.caches.keys !== 'function') {
+      if (clearCacheBtn) clearCacheBtn.disabled = false;
+      setStatus('这个浏览器不支持清理模型缓存，可以在浏览器设置里清除本站数据。', 'err');
+      return;
+    }
+    if (clearCacheBtn) clearCacheBtn.disabled = true;
+    window.caches.keys().then(function (keys) {
+      // 只删 TTS 模型缓存（当前 tts-web-models-v7，以及可能残留的旧 tts-web-models-*）；不碰页面壳 tts-web-v* 与 maomao-v*。
+      var targets = keys.filter(function (k) {
+        return k === TTS_MODELS_CACHE || k.indexOf('tts-web-models-') === 0;
+      });
+      return Promise.all(targets.map(function (k) { return window.caches.delete(k); }));
+    }).then(function () {
+      resetAfterCacheClear();
+    }).catch(function (e) {
+      console.warn('清理模型缓存失败（技术详情，仅用于排查）:', e && (e.message || e));
+      if (clearCacheBtn) clearCacheBtn.disabled = false;
+      setStatus('清理模型缓存没成功，刷新页面后再试一次。', 'err');
+    });
+  }
+  /* 「清理模型缓存」点击：先拦截合成中/下载中/准备中（不让清理和在途请求或内存合成互相打架），
+   * 再用原生 confirm 做二次确认；取消确认或失败都不改状态。 */
+  if (clearCacheBtn) clearCacheBtn.addEventListener('click', function () {
+    if (syncing) {
+      setStatus('正在合成，等合成结束后再清理模型缓存。', 'err');
+      return;
+    }
+    if (dl && (dl.phase === 'downloading' || dl.phase === 'preparing')) {
+      setStatus(dl.phase === 'downloading' ? '模型正在下载，先点「取消下载」再清理缓存。' : '模型正在准备，稍等一会儿再清理缓存。', 'err');
+      return;
+    }
+    var ok = false;
+    try {
+      ok = window.confirm('确定清理模型缓存吗？清理后下次使用需要重新下载约 170MB 的模型。');
+    } catch (e) { ok = false; }
+    if (!ok) return;
+    clearModelCache();
+  });
+  /* 「重新下载模型」点击（只在清理缓存后显示）：隐藏按钮并新建 Worker，Worker 随后会发 need-models，
+   * 主线程从 dl=null 开始一轮全新下载。按钮在下载期间保持隐藏，失败后由「重试下载」接手，不会并发创建 Worker。 */
+  if (reloadModelsBtn) reloadModelsBtn.addEventListener('click', function () {
+    if (reloadModelsBtn.disabled) return;
+    reloadModelsBtn.hidden = true;
+    reloadModelsBtn.disabled = true;
+    if (!worker) startWorker();
+    else downloadModels();
   });
 
   /* 创建后台合成 Worker 并注册消息处理：
@@ -617,10 +878,11 @@
    *   - worker.onmessage 接收 Worker 发来的阶段/进度/结果/错误消息，下面按 type 逐一处理并更新界面；
    *   - worker.onerror 捕获 Worker 加载失败或未捕获异常，恢复按钮并提示刷新。
    * 只应由 startAfterGate 的 go() 调用一次（started 守卫），重复调用会多开后台线程。
-   * 【2026-12-27 注】现在没有 startAfterGate、go() 或 started 守卫：唯一调用点是本文件末尾直接执行的 startWorker()。
-   * 维护时不要在其他地方再调用它，否则会多开 Worker 线程、出现两套消息回调。 */
+   * 【2026-12-27 注】现在没有 startAfterGate 或 go() 守卫；调用点有本文件末尾（首次启动）和「重新下载模型」
+   * （清理缓存后 Worker 已被终止）。函数开头用 if (worker) return 兜底，避免重复调用多开 Worker 线程、出现两套消息回调。 */
   function startWorker() {
-  worker = new Worker('tts-worker.js?v=24');
+    if (worker) return;
+    worker = new Worker('tts-worker.js?v=24');
     /* Worker 消息入口：ev.data 是 Worker postMessage 过来的对象，空值用 {} 兜底；按 m.type 分发（字段协议见 tts-worker.js 文件头）。 */
     worker.onmessage = function (ev) {
       var m = ev.data || {};
@@ -648,8 +910,9 @@
       /* 全部模型写入且引擎构建完成：解锁合成按钮、隐藏进度、把状态置为成功，并把顶部 hint 换成缓存/离线说明。 */
       if (m.type === 'ready') {
         ready = true;
-        if (dl) { dl.phase = 'ready'; dl.running = false; }
+        if (dl) { dl.phase = 'ready'; dl.running = false; dl.cancelled = false; dl.abortCtrl = null; }
         hideRetryBtn();
+        hideCancelBtn();
         goBtn.disabled = false;
         hideProg();
         setStatus('语音准备好了，输入文字点「合成并试听」吧。', 'ok');

@@ -117,7 +117,9 @@
     sortCards();
     applyFilters();
     var empty = document.getElementById("blogEmpty");
-    if (empty) empty.hidden = !!(list && list.querySelector(".blog-card"));
+    // 2026-12-27：骨架占位（#blogSkeleton）还在时先不要显示“还没有公开的文章”，否则加载中会闪出空状态再被文章顶掉；
+    // dynamic.js 拉取结束/失败会移除骨架并再次调用 refreshList，此时才按真实卡片数量决定空状态。
+    if (empty) empty.hidden = !!document.getElementById("blogSkeleton") || !!(list && list.querySelector(".blog-card"));
   }
   /**
    * 列表统一刷新入口：2026-12-26 起用公共 MMTransition.swap 先让 #blogList 淡出，再按“此刻最新”的类型/标签/排序更新卡片，最后淡入。

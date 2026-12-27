@@ -83,14 +83,14 @@
        build.js 会按同样的顺序把这四个文件内联进一个 style，并剔除这里的四条 link；不要把 link 的 href 写法改成别的路径/引号，
        也不要重排，否则构建过滤不到会重复引用或打乱层叠。四条 link 都没有 ?v= 缓存参数，发布时按站点流程处理，不要手加数字。 -->
   <!-- 区块：站点公共资源与性能提示（preconnect / dns-prefetch 是给 gstatic、Firestore、ipwho.is 的提前建连提示，属于全站设施，不归游戏逻辑管）。
-       下面两条全站样式表按 /responsive.css?v=3（全站响应式补丁）→ /site-system.css?v=24（全站系统组件与返回主站按钮）的顺序加载；
+       下面两条全站样式表按 /responsive.css?v=3（全站响应式补丁）→ /site-system.css?v=25（全站系统组件与返回主站按钮）的顺序加载；
        build.js 会把这两条 link 和 description 元信息一起搬到游戏内联 style 之后，以保持与线上旧产物一致的层叠顺序，所以这里的位置看似在样式前、产物里其实在后，勿随意挪动或改版本数字。 -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <!-- 区块：分享 meta（2026-12-27）—— canonical/og/twitter 指向 /games/td/source/game.html 与 og-td.png；由 build.js 原样带入单文件产物 -->
-<link rel="canonical" href="https://maomaowang.top/games/td/source/game.html"><meta property="og:type" content="website"><meta property="og:site_name" content="毛毛的网站"><meta property="og:title" content="共鸣之塔"><meta property="og:description" content="共鸣之塔 —— 毛毛的网站"><meta property="og:url" content="https://maomaowang.top/games/td/source/game.html"><meta property="og:image" content="https://maomaowang.top/assets/share/og-td.png?v=1"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="共鸣之塔"><meta name="twitter:description" content="共鸣之塔 —— 毛毛的网站"><meta name="twitter:image" content="https://maomaowang.top/assets/share/og-td.png?v=1">
+<link rel="canonical" href="https://maomaowang.top/games/td/source/game.html"><meta property="og:type" content="website"><meta property="og:site_name" content="毛毛的网站"><meta property="og:title" content="共鸣之塔"><meta property="og:description" content="共鸣之塔 —— 毛毛的网站"><meta property="og:url" content="https://maomaowang.top/games/td/source/game.html"><meta property="og:image" content="https://maomaowang.top/assets/share/og-td.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="共鸣之塔"><meta name="twitter:description" content="共鸣之塔 —— 毛毛的网站"><meta name="twitter:image" content="https://maomaowang.top/assets/share/og-td.png?v=2">
 <style>/* 区块：全局重置（作用于整页，包括 JS 动态创建的节点） */
 /* 清掉浏览器默认外边距/内边距；border-box 让 width/height 包含边框与内边距，面板宽 100% 时不易撑破。
    -webkit-tap-highlight-color:transparent 去掉移动端点击时的蓝色高亮闪块；
@@ -1515,7 +1515,7 @@ body.boot #canvasWrap, body.boot #tip, body.boot #rotHint{ visibility:hidden !im
 .support-line:active{ color:#ffd76a !important; }
 </style>
 <link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=24">
+<link rel="stylesheet" href="/site-system.css?v=25">
 <meta name="description" content="共鸣之塔 —— 毛毛的网站">
 </head>
 <!-- 区块：body 初始状态（class="boot"；04-pixel.css 的 body.boot 规则先把底层 #top/#waveInfo/#tutBar/#canvasWrap/#tip/#rotHint 设为 visibility:hidden，
@@ -1618,6 +1618,8 @@ body.boot #canvasWrap, body.boot #tip, body.boot #rotHint{ visibility:hidden !im
     <div class="home-menu2">
       <button class="btn" id="helpBtn" style="background:rgba(40,60,100,.85)">❓ 玩法</button>
       <button class="btn" id="updCheckBtn" style="background:rgba(40,60,100,.85);border-color:rgba(140,200,255,.45)">🔄 检查更新</button>
+      <!-- 分享本页入口（2026-12-27）：单文件版由 /share-lazy.js 懒加载全站分享面板，仅首页显示；离线/加载失败时退化为复制链接。 -->
+      <button class="btn" id="shareBtn" data-mm-share style="background:rgba(40,60,100,.85);border-color:rgba(140,200,255,.45)">🔗 分享本页</button>
     </div>
     <div class="home-foot">守住基地 · 元素相邻触发共鸣</div>
     <!-- v9.16 支持作者入口（主界面页脚 · 低调小字）——v9.0 像素风重构时丢过一次，已补回 -->
@@ -7214,13 +7216,14 @@ function panOf(x){
   var p = (x / W) * 1.7 - 0.85;
   return p < -0.85 ? -0.85 : (p > 0.85 ? 0.85 : p);
 }
-/* 八种塔各自的「开火音」：音色/音高完全不同，闭眼也能听出哪座塔在打 */
+/* 八座会开火的塔各自的「开火音」：音色/音高完全不同，闭眼也能听出哪座塔在打（辅助塔不攻击、没有开火音） */
 /* TOWER_VOICE 数据表：key=塔元素键；value=发射音配方或 null。字段含义：n 是可选噪声三连
  * [时长秒, 音量, 低通截止 Hz]，null 表示只有振荡器主音；f1 起始频率 Hz、f2 终止频率 Hz（毫秒级指数扫频，
  * 下降多表现炮击/落点）；dur 主音秒数；vol 峰值增益；type 波形。火=sawtooth 300→90Hz 配噪声像喷火；
  * 冰=sine 2300→1500Hz 高而短；雷=square 1400→380Hz 带高频噪声；毒=sine 220→165Hz 低沉绵长；
  * 物理=square 520→180Hz；狙击=triangle 1800→260Hz 长下降带噪声；榴弹=sine 140→48Hz 最低最厚；
- * 辅助=null（不攻击，没有开火音）。表里未登记的元素键（如后续新增机枪 gatling）由 towerShot() 静默跳过。 */
+ * 机枪=square 1050→460Hz 极短促 + 高频噪声（0.16 秒一发，音色必须和雷电的长扫频区分开）；
+ * 辅助=null（不攻击，没有开火音）。9 座塔现在全部登记；以后新增攻击塔若漏登记，towerShot() 会静默跳过。 */
 var TOWER_VOICE = {
   fire:    { n:[0.14, 0.045, 900],  f1:300,  f2:90,   dur:0.16, vol:0.045, type:'sawtooth' },
   ice:     { n:[0.06, 0.02, 4200],  f1:2300, f2:1500, dur:0.12, vol:0.026, type:'sine' },
@@ -7229,12 +7232,15 @@ var TOWER_VOICE = {
   phys:    { n:null,                f1:520,  f2:180,  dur:0.08, vol:0.040, type:'square' },
   sniper:  { n:[0.20, 0.055, 2600], f1:1800, f2:260,  dur:0.20, vol:0.055, type:'triangle' },
   mortar:  { n:[0.10, 0.05, 500],   f1:140,  f2:48,   dur:0.26, vol:0.060, type:'sine' },
+  /* 机枪：高频速射，主音只留 55ms，否则 0.16 秒一发的节奏会糊成连续蜂鸣；噪声是枪口爆音。
+   * 和雷电的差异在主音长度/频率（square 1050→460Hz 0.055s 对比 square 1400→380Hz 0.09s）。 */
+  gatling: { n:[0.03, 0.022, 5200], f1:1050, f2:460,  dur:0.055, vol:0.022, type:'square' },
   support: null
 };
 /* 炮塔开火音效：按塔的元素音色播放，并按屏幕位置做左右声像；受每帧音效预算限流 */
 /* towerShot：按开火塔的元素播放对应炮击音，是实战开火声的分派入口（由 09-fire.updateTowers 按 35% 概率调用）。
  * @param {string} elem 塔元素键，对应 TOWER_VOICE；@param {number} x 塔中心逻辑像素 X，用于 panOf() 定位声像。
- * @returns {undefined}。副作用：先查 TOWER_VOICE，没有该键（support、gatling 或未知键）直接不发声也不耗预算；
+ * @returns {undefined}。副作用：先查 TOWER_VOICE，没有该键或该项为 null（support）或未登记的新塔直接不发声也不耗预算；
  * 若每帧预算 sfxBudget≤0 则静默（16-loop 根据倍速把它重置为 10/4/2，高倍速压低叠音），否则先减 1；
  * 然后按 pan 调可选的 noiseSfx 与 tone 排入开火音，实际是否出声还取决于 SFX_ON/AC（tone/noise 内部判断）。
  * 预算在调用 tone 前就扣除，即使静默关闭也会消耗；这是有意的限流。 */
@@ -9055,7 +9061,7 @@ function hideAll(){
  * 【2026-12-27 注】上面的依赖清单里 `spawnWave` 在现行源码中并不存在（是早期版本/草稿名）；
  * 出兵调度实际由 10-waves.js 的 waveComp()（生成怪物组配置）与 startWave()（开始一波）负责。
  * DOM 影响（按功能）：图鉴 #bookList/#bookSub/#bookBriefBtn/#bookOv/#startOv；选关 #lvList/
- * #lvMapWrap/#levelsOv、按钮 #endlessBtn/#dailyBtn；开局 #lvName、#tutBar、#tip、#startOv 等
+ * #lvMapWrap/#levelsOv、按钮 #endlessBtn（地图圆形节点）/#endlessQuickBtn（地图下方宽按钮）/#dailyBtn；开局 #lvName、#tutBar、#tip、#startOv 等
  * 经 showTip/showBanner/addFloat/hintBar/hideAll；结算 #clearStars/#clearNewRec/#clearInfo/
  * #clearOv、#ovWave/#ovKills/#ovTowers/#ovBest/#ovEndless/#talentBtn/#overOv；教学
  * #tutBar/#tutDoneOv/#tutDoneInfo/#hintLine/#startBtn/#wrap；版本 #updTitle/#updSub/#updBody/
@@ -9996,14 +10002,16 @@ function showLevels(){
     if (nodes[target]) w.scrollLeft = Math.max(0, nodes[target].offsetLeft - w.clientWidth / 2 + 40);
   }, 40);
   /* ♾ 无尽模式：至少通关过第 1 关才解锁（prog.unlocked >= 2 或 prog.best[0] 存在） */
-  /* 注意：上方地图末尾已创建一个圆形 #endlessBtn 节点，这里又追加一个全宽的 #endlessBtn；
-   * 两处是既有重复 id，各有独立文案和点击监听（同为继续/开始无尽）。本次仅注释不改行为；
-   * document.getElementById 遇到重复 id 只返回第一个，若以后要改版需一起检查 HTML/CSS/测试。 */
+  /* 2026-12-27 修：上方地图里已经有一个圆形节点使用 #endlessBtn，这里原先也给全宽按钮写同一个 id，
+   * 造成 DOM 里两个 #endlessBtn（getElementById 只会拿到第一个，CSS/无障碍关联也可能串）。
+   * 现在全宽按钮改用唯一 id #endlessQuickBtn；两处仍是各管各的文案和点击监听（同为继续/开始无尽），
+   * 只是 id 不再冲突。现有样式都按 .btn + 内联 style 写，没有 #endlessBtn 的 CSS 选择器；
+   * 测试与外部脚本若按 id 找入口，请认地图圆形节点 #endlessBtn，宽按钮是 #endlessQuickBtn。 */
   (function(){
     var u = endlessUnlocked(), eb = endlessBest();
     var eb2 = document.createElement('button');
     eb2.className = 'btn';
-    eb2.id = 'endlessBtn';
+    eb2.id = 'endlessQuickBtn';
     var svNow = loadEndlessSave();   // 有存档则显示「继续无尽」
     eb2.style.cssText = 'margin-top:8px;padding:13px 18px;font-size:15px;letter-spacing:2px;width:100%;'
       + (u ? 'border-color:rgba(255,200,90,.6);background:linear-gradient(180deg,rgba(150,90,20,.9),rgba(90,50,12,.9));color:#ffe6a8;'
@@ -10459,9 +10467,12 @@ function loadEndlessSave(){
  * @description 注意现有源码里没有调用点：重开/新局顶多在下一次存档时覆盖，失败 gameOver 也
  * 没有调它，所以无尽失败后旧的中途存档仍可能让首页/选关提供「继续」。上方旧注释写的
  * 「重开或结算后调用」与现状不符，本次只注明、不改变行为。
- * 【2026-12-27 注】上面「没有调用点 / gameOver 也没调它」已与现行代码不符：20-book.js 的 gameOver()
- * 在 `if (endless) clearEndlessSave();` 处调用本函数，无尽模式失败时会删除 td_endless_save；
- * 普通关卡失败不会动这个键。旧说明保留作历史记录，本次不改任何代码。 */
+ * 【2026-12-27 注】上面「没有调用点 / gameOver 也没调它」已过时：现行源码里有两处调用——
+ *   ① 20-book.js 的 gameOver() 在 `if (endless) clearEndlessSave();` 处调用本函数，无尽模式失败时
+ *      删除 td_endless_save；普通关卡失败不会动这个键；
+ *   ② startEndless(silent) 在非 silent（明确开新无尽局：首页/选关/失败重试/暂停重开）时先调用
+ *      本函数清旧档；silent=true 的续玩路径不会删档（resumeEndless 先读旧档再建局，原档保留到
+ *      下一波自动存档或失败清理为止）。旧说明保留作历史记录。 */
 function clearEndlessSave(){ try { localStorage.removeItem(ENDLESS_SAVE_KEY); } catch (e) {} }
 /* 从存档续玩：重建塔、金币、血量、强化 */
 /* 用 `td_endless_save` 继续无尽战局。无参数。
@@ -10527,12 +10538,20 @@ function enterEndless(){
 }
 /* 进入无尽模式：借第 1 关地形开局、把波次上限设为 999、倍速复位 */
 /* 开一局新的无尽模式。@param {boolean} [silent] 真值表示不弹开场（续玩时用），透传给
- *   startLevel 的 noIntro；假/省略则弹无尽自己的开场层。
+ *   startLevel 的 noIntro；假/省略则弹无尽自己的开场层，并视为「明确开新一局」，先清旧中途档。
  * @returns {void} 副作用：调用 startLevel(0,true,silent) 重置整局（借用第 1 关地形），
  *   再强制 speedMul=1 并刷倍速按钮、WAVES_TOTAL=999（只是高上限，游戏无尽不靠该数结算，
  *   主循环 endless 分支永不调用 levelClear）、把 #lvName 写成「♾ 无尽」、隐藏提示条、
- *   显示无尽横幅。星核/成就等只由后续结算处理；本函数不直接写 localStorage。 */
+ *   显示无尽横幅。非 silent 时会先 clearEndlessSave()：否则从暂停面板点「重新开始」等
+ *   明确的新局，若在下一波结束前退出，旧的 td_endless_save 仍会让首页/选关给出
+ *   「继续 N 波」并回到被放弃的旧局。silent 路径绝不能删档：resumeEndless() 会先读旧档、
+ *   再以 startEndless(true) 建空局并逐项覆盖；保留原档可避免恢复后、下一波自动存档前
+ *   若崩溃/退出就彻底失去旧进度。星核/成就等只由后续结算处理；除上述清旧档外，
+ *   本函数不主动写 localStorage。 */
 function startEndless(silent){
+  /* 非续玩（首页/选关/失败重试/暂停重开）是明确的新局：先清掉旧的中途档，避免旧进度残留。
+     续玩传 silent=true：resumeEndless 已先把旧档读进局部变量，这里绝不提前删除存储里的原档。 */
+  if (!silent) clearEndlessSave();
   startLevel(0, true, silent);         /* v8.19：以无尽模式开局 → 弹无尽自己的开场（原来弹「第 1 关」） */
   speedMul = 1; updateSpeedBtn();      // 无尽模式从 1x 起步，点按钮可切 2/5/10/100x
   WAVES_TOTAL = 999;
@@ -11388,5 +11407,6 @@ window.PXI = { render: render, pxify: pxify, colorOf: colorOf, SHAPES: SHAPES, M
 requestAnimationFrame(frame);
 })();
 </script>
+<script src="/share-lazy.js?v=1" defer></script>
 </body>
 </html>
