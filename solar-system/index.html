@@ -15,13 +15,12 @@
          Pointer Events：浏览器把鼠标、触摸屏、触控笔统一成 pointer 事件的接口，一套逻辑就能处理单指/双指手势；
          DPR 是设备像素比（1 个 CSS 像素对应几个物理像素），本页最高按 2 倍渲染以兼顾清晰度与手机性能。
  【加载/调用方】独立页面，由浏览器直接打开或全站链接进入；不依赖 tts-web，也没有别的页面调用本页脚本。
-         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=3 与 /site-system.css?v=25（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
- 【依赖的 DOM id】#cv（画布）、#hint、#top 里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset/#backHall、
-         #card 里的 #cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree、#exitFollow。
- 【2026-12-27 注】当前页面的 HTML 里没有 id 为 backHall 的元素：脚本里针对它的显隐逻辑会因找不到元素而直接返回、不报错；
-         以后若要恢复“返回大厅”，需要先补上这个元素。
+         head 先加载 /site-config.js?v=8（全站配置），再加载 /responsive.css?v=4 与 /site-system.css?v=26（全站适配与返回按钮样式）；不加载 three.js 等外部 JS 库。
+ 【依赖的 DOM id】#cv（画布）、#hint、#top 里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset、
+         #card 里的 #cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree、#exitFollow；
+         脚本还查找 #backHall（返回大厅），但当前 HTML 没有这个元素，显隐逻辑找不到时直接返回、不报错。
  【数据来源与许可】BODIES / MOONS 的科普资料是站长整理的静态文本（直径、距离、周期等取自公开天文资料）；真实贴图 textures/*.webp 来自 Solar System Scope，
-         （2026-12-27：贴图由 Solar System Scope 原始 JPG 转为 WebP 压缩，2048×1024 分辨率不变，来源与 CC BY 4.0 许可不变），
+         （贴图由 Solar System Scope 原始 JPG 转为 WebP 压缩，2048×1024 分辨率不变，来源与 CC BY 4.0 许可不变），
          页面顶部可见“贴图 © Solar System Scope · CC BY 4.0（WebP 压缩）”署名与许可链接，不能删除或改动。
          真实贴图加载失败或不可读时回退到 makeTexture 生成的程序纹理（见 loadReal 与 drawSphere）。本页脚本不发起数据上报、不保存用户输入，渲染与交互都在本机内存里。
  【主要流程】① 定义天体/卫星数据表与全局状态 S → ② 为每个天体生成程序纹理 TEXCACHE，并异步加载真实贴图 IMGS（不阻塞主流程）→
@@ -51,10 +50,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#03040c;color:#dfe8f
 canvas{display:block;width:100%;height:100%;touch-action:none}
 
 /* 顶部控制条 */
-/* 区块：顶部控制条 #top —— 绑定脚本“九、控制条”里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset，以及“返回大厅”#backHall。
+/* 区块：顶部控制条 #top —— 绑定脚本“九、控制条”里的 #bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset；#backHall 的返回大厅样式保留，但当前 HTML 没有该元素。
    #top 本身 pointer-events:none，空白处的拖拽仍能落到画布；只有 .btn 与署名 .credit 恢复 auto 可点击。
-   顶部 padding 用 env(safe-area-inset-top) 避开手机刘海/状态栏；.pill 是毛玻璃胶囊（标题与贴图署名）；.btn.on 用青色表示开关处于开启态；
-   #backHall 默认 display:none 藏起来，只有 http/https 打开时脚本才加 .show（本地 file/content 打开没有“大厅”可回，避免露出死链）。 */
+   顶部 padding 用 env(safe-area-inset-top) 避开手机刘海/状态栏；.pill 是毛玻璃胶囊（标题与贴图署名）；.btn.on 用青色表示开关处于开启态。 */
 #top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;
   display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
 #top .pill{background:rgba(14,18,36,.66);border:1px solid rgba(120,150,255,.2);border-radius:11px;
@@ -123,13 +121,13 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   background:rgba(30,38,70,.6);color:#dfe8ff;font-size:13px;cursor:pointer;font-family:inherit}
 #card .focus button.primary{background:linear-gradient(135deg,#3b5bdb,#7048e8);border-color:transparent;font-weight:600}
 </style>
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
-<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-solar.png） -->
+<!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-solar.png） -->
 <link rel="canonical" href="https://maomaowang.top/solar-system/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
@@ -147,9 +145,9 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-solar.png?v=2">
 </head>
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：全站返回主站链接 —— 借用 /site-system.css 的 .mm-back-home 样式；本页顶部另有“返回大厅”#backHall（默认隐藏，http/https 才由脚本加 .show）。 -->
+<!-- 区块：全站返回主站链接 —— 借用 /site-system.css 的 .mm-back-home 样式；脚本仍查找顶部“返回大厅”#backHall 并只在 http/https 下加 .show，但当前 HTML 没有这个元素。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- 区块：全屏画布 #cv —— 整个 3D 场景都画在这张 Canvas 2D 上（脚本开头 var cv = document.getElementById('cv'), ctx = cv.getContext('2d')）；
      逻辑尺寸由 resize() 按视口与 DPR 设置；Pointer Events 直接绑在它上面，第二段 Pointer/move 逻辑也靠它做指针捕获。 -->
@@ -162,7 +160,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 <div id="top">
   <div class="pill title"><img class="mm-emoji-icon" src="/assets/icons/icon-theme-sun.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 太阳系</div>
   <div class="pill credit" title="贴图经 WebP 格式转换/压缩（Solar System Scope, CC BY 4.0，来源不变）">贴图 © <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>（WebP 压缩）</div>
-  <!-- 第二阶段：暂停键换成原创软陶徽章后，装饰 img 的 alt 为空；这个只有图标的控件用 aria-label/title 保留可读名称，并补键盘 Enter/空格操作。 -->
+  <!-- 暂停键的原创软陶徽章图标是装饰层，img 的 alt 为空；这个只有图标的控件用 aria-label/title 保留可读名称，并补键盘 Enter/空格操作。 -->
   <div class="btn" id="bPause" role="button" tabindex="0" aria-label="暂停模拟时间" title="暂停模拟时间"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-pause.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></div>
   <div class="btn" id="bSpeed">×1 天/秒</div>
   <div class="spacer"></div>
@@ -170,7 +168,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
   <div class="btn on" id="bLabel">名称</div>
   <div class="btn" id="bFollow" style="display:none">跟拍中 ✕</div>
   <div class="btn" id="bReset">复位</div>
-  <!-- 分享入口（2026-12-27）：本页没有 site-shell，由 /share-lazy.js 懒加载分享面板；键盘 Enter/空格 由懒加载器转成点击。 -->
+  <!-- 分享入口：本页没有 site-shell，由 /share-lazy.js 懒加载分享面板；键盘 Enter/空格 由懒加载器转成点击。 -->
   <div class="btn" id="bShare" role="button" tabindex="0" data-mm-share title="分享这个页面" aria-label="分享这个页面">分享</div>
 </div>
 
@@ -200,7 +198,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 /* ══════════════════════════════════════════════════════════════════════
  * 文件：solar-system/index.html 的内联主脚本（全部为本站原创；HTML 顶部已列出用途、加载方、数据来源与许可，这里是脚本级速查）
  * 【依赖 DOM】cv（getElementById('cv') 取到画布，再用 getContext('2d') 取 2D 绘制上下文 ctx）；#bPause/#bSpeed/#bOrbit/#bLabel/#bFollow/#bReset；
- *   #backHall；#hint；#card/#cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree；#exitFollow。
+ *   #hint；#card/#cName/#cEn/#cType/#cTable/#cDesc/#cardClose/#cFollow/#cFree；#exitFollow；#backHall 会被查找但当前 HTML 没有此元素。
  * 【不依赖】任何第三方 JS 库、网络接口或浏览器存储；只用 Image 对象异步加载同目录 textures/ 下的本地贴图。
  * 【全局数据】BODIES（主天体数组）、MOONS（按母星 id 分组的卫星表，挂在 b.moons）、TEXCACHE（id → 程序纹理每列代表色）、
  *   IMGS（id → 加载完成的真实贴图 Image）、TEXB64（id → 贴图相对路径；变量名沿用历史叫法，里面并不是 base64）、
@@ -312,11 +310,9 @@ var W = 0, H = 0, DPR = 1;
  *   t：真实累计秒数（驱动星空闪烁）；spin：独立自转计时（每秒 +0.55，暂停和跟拍时仍走，方便细看球面）；
  *   pinch/pinchMid：双指手势上一次的指距与中点（用来算缩放比例与平移增量）；panX/panY/panZ：自由视角的观察中心世界偏移。
  * 初始 rotX=0.42（约 24°，从稍高角度俯视）、camZ=900，与 project 的焦距 900 配套。 */
-/* 【2026-12-27 注】下面 speed 行内注释的“每天多少秒”是旧写法，容易和“1 天 = 1 秒”混淆：这里 speed 的单位是「地球日 / 真实秒」，
- * 即每过 1 真实秒，模拟时间前进多少个地球日；loop 里用 S.days += dt * S.speed，1 表示 1 倍速、每真实秒过 1 个地球日。 */
 var S = {
   days: 0,               // 模拟时间（地球日）
-  speed: 1,              // 每天多少秒（1 = 1 天/秒）
+  speed: 1,              // 地球日/真实秒（1 = 1 天/秒）
   paused: false,
   rotX: 0.42, rotY: 0.0, // 相机俯仰/水平角
   zoom: 1,               // 缩放
@@ -382,9 +378,8 @@ function makeTexture(b) {
     spots(18, '#2f7d3a', 9, 0.95); spots(10, '#7d6a35', 6, 0.8); spots(5, '#3b8c46', 7, 0.7);
     band(0, 1.2, '#f2f6ff', 0.95); band(TEXH - 1.2, 1.2, '#f2f6ff', 0.95);
   } else if (b.tex === 'mars') {                // 火星：铁锈色 + 暗斑 + 极冠
-    /* 【2026-12-27 修复】极冠用 band(y, h, col, alpha) 画：北极冠 band(0, 1, '#f6efe6', 0.9)、南极冠 band(TEXH - 1, 1, '#f6efe6', 0.8)。
-     * 旧代码南极冠漏了高度参数（写成 band(TEXH - 1, '#f6efe6', 0.8)），h 收到字符串 '#f6efe6'，fillRect 因高度非法画不出来；
-     * 现在补齐 4 个实参，南北极冠都能画；真实贴图加载成功后仍以真实火星贴图为准。 */
+    /* 极冠用 band(y, h, col, alpha) 画：北极冠 band(0, 1, '#f6efe6', 0.9)、南极冠 band(TEXH - 1, 1, '#f6efe6', 0.8)；
+     * 真实贴图加载成功后仍以真实火星贴图为准。 */
     spots(24, '#8f3410', 8, 0.55); spots(14, '#e07a4a', 6, 0.5);
     band(0, 1, '#f6efe6', 0.9); band(TEXH - 1, 1, '#f6efe6', 0.8);
   } else if (b.tex === 'crater') {              // 水星：灰色 + 陨石坑
@@ -392,8 +387,7 @@ function makeTexture(b) {
   } else if (b.tex === 'cloud') {               // 金星：厚云层
     spots(26, '#fff0cf', 11, 0.6); spots(16, '#d8b477', 8, 0.5);
   } else if (b.tex === 'sun' || b.tex === 'plain') {  // 太阳 / 普通纹理（天王星、海王星、月球等 plain 天体）：底色 + 少量淡斑
-    /* 【2026-12-27 修复】旧代码把太阳(sun)与普通纹理(plain)天体一起塞进“天王星/海王星”的 else 兜底，分支含义与实际范围不符；
-     * 现显式列出 sun/plain，绘制内容与旧版完全一致（只加同款淡斑），太阳和普通纹理天体的外观不受影响。 */
+    /* 太阳(sun)与普通纹理(plain)天体（天王星、海王星、月球等）共用这段底色加淡斑的绘制；未登记的 tex 值由下方 else 兜底。 */
     spots(10, '#FBF9FE', 7, 0.14);
   } else {                                      // 未登记的 tex 值：同款淡斑兜底，保证任何天体都有纹理
     spots(10, '#FBF9FE', 7, 0.14);
@@ -423,16 +417,13 @@ BODIES.forEach(function (b) { TEXCACHE[b.id] = makeTexture(b); });
  * 页面照常、贴图永远不生效，最难查。这里只保留 Image 对象，渲染时用 drawImage 按列贴上去。 */
 /* IMGS：id → 已加载完成的真实贴图 Image 对象。只保留 Image 并在 drawSphere 里用 drawImage 按列贴（不读它的像素，原因见上面的踩坑注释）。 */
 var IMGS = {};
-/* 网站版：贴图走相对路径 textures/（HTTP 下按需加载、可缓存）——
- * 从文件管理器打开时 URL 是 content://…，相对路径 textures/ 不解析，贴图会永远加载不上。
- * 内嵌之后无论怎么打开都能看到真实地表。 */
-/* 【2026-12-27 注】上面“内嵌之后无论怎么打开都能看到真实地表”是旧版本的描述，已不适用于当前源码：现在 TEXB64 里存的就是相对路径，
- * 没有把图片转成 base64 内嵌。HTTP(S) 下按相对路径加载真实贴图；以 file:// 打开时相对路径通常仍能显示同目录图片（但不能用 getImageData 读像素，见上面的踩坑注释）；
+/* 贴图走相对路径 textures/（TEXB64 里存的是 URL 而不是 base64），HTTP(S) 下按需加载、可缓存；
+ * 以 file:// 打开时相对路径通常仍能显示同目录图片（但不能用 getImageData 读像素，见上面的踩坑注释）；
  * 以 content:// 等方式打开而相对路径无法解析时，loadReal 的 onerror 会静默失败，drawSphere 自动回退到程序纹理。 */
 /* TEXB64：天体 id → 贴图相对路径（变量名沿用旧叫法，内容其实是 URL 而非 base64）。
  * 太阳与八大行星用真实 2K 贴图；卫星里只有月球在表中有对应文件（其它卫星用程序纹理兜底）；谷神星、冥王星没有真实照片，分别用 2k_ceres_fictional.webp 与 2k_eris_fictional.webp 的“虚构外观”贴图
- * （文件在 textures/，已统一为 WebP 压缩版：2026-12-27 由 Solar System Scope 原始 JPG 按 quality 86 转换、2048×1024 分辨率不变，只做格式压缩，来源/许可不变；原始 JPG 备份在仓库外）。
- * 路径相对本页：HTTP 下按需加载可缓存；file:// 与 content:// 打开的路径区别见上面原注释。 */
+ * （文件在 textures/，已统一为 WebP 压缩版：由 Solar System Scope 原始 JPG 按 quality 86 转换、2048×1024 分辨率不变，只做格式压缩，来源/许可不变；原始 JPG 备份在仓库外）。
+ * 路径相对本页：HTTP 下按需加载可缓存；file:// 与 content:// 打开的路径区别见上面注释。 */
 var TEXB64 = {sun:'textures/2k_sun.webp',mercury:'textures/2k_mercury.webp',venus:'textures/2k_venus_surface.webp',earth:'textures/2k_earth_daymap.webp',mars:'textures/2k_mars.webp',jupiter:'textures/2k_jupiter.webp',saturn:'textures/2k_saturn.webp',uranus:'textures/2k_uranus.webp',neptune:'textures/2k_neptune.webp',moon:'textures/2k_moon.webp',ceres:'textures/2k_ceres_fictional.webp',pluto:'textures/2k_eris_fictional.webp'};
 /* 异步加载某个天体的真实贴图：建 Image，把 src 设为 TEXB64[id]；加载成功后（onload）才登记到 IMGS，
  * 在此之前及加载失败时 drawSphere 自动用 TEXCACHE 的程序纹理兜底。
@@ -544,10 +535,8 @@ function project(x, y, z) {
  * 副作用：仅在“跟拍却没有 selected”的自愈分支里改 S.follow、S.camZ 并调 setFollowUI(false)；其它情况只读状态。
  */
 function viewCenter() {
-  // 跟拍 + 平移叠加：中心 = 星球实时位置 + 平移偏移。
-  // 这样跟拍时两指拖动 = 绕着星球挪视角（起「轨道环绕」的作用），而不是把跟拍顶掉。
-  // 【2026-12-27 注】上面“平移叠加”的说法已过时：当前代码跟拍时直接返回星球的世界坐标、不叠加 pan（下一行注释“不叠加 pan”才是现状）；
-  // 跟拍中双指拖动是在 pointermove 里改相机角度 rotY/rotX，效果仍是绕着星球转视角，且星球始终留在画面中心。
+  // 跟拍时中心就是星球实时位置，直接返回、不叠加 pan；跟拍中双指拖动是在 pointermove 里改相机角度 rotY/rotX，
+  // 效果是绕着星球转视角，星球始终留在画面中心。
   if (S.follow && S.selected) {
     var w = worldOf(S.selected);
     if (w) return w;   // 关键：不叠加 pan，否则一拖就把星球推出画面
@@ -559,14 +548,6 @@ function viewCenter() {
   return { x: S.panX, y: S.panY, z: S.panZ };
 }
 
-/**
- * 某天体在给定时刻的 3D 位置 —— 用真实轨道要素算，不是正圆：
- *   · 椭圆：r = a(1−e²)/(1+e·cosθ)，θ 由平近点角一阶近似（够看，也够科普）
- *   · 倾角：轨道平面相对黄道倾斜真实角度（水星 7°、金星 3.39°…），所以从侧面看不是一张纸
- *   · 近快远慢：一阶近似里带上了 2e·sinθ 项，近日点附近确实会走得快一点
- */
-/* 【2026-12-27 注】上面这段 JSDoc 描述的是主天体的椭圆轨道公式，对应函数是下方的 posOf()，不是紧接着的 moonWorld()；
- * moonWorld 的说明就在下一段。原注释位置属历史遗留，本轮按约定不重排已有注释。 */
 /**
  * 卫星的世界坐标：绕母星的小圆（半径与周期按真实关系压缩过）
  * 相位 a = S.days / m.period × 2π − 1.6（−1.6 是统一起始相位偏移，避免所有卫星在页面刚打开时排成一条线）；
@@ -695,8 +676,8 @@ function drawSphere(cx, cy, r, body, screenSun, spin) {
   /* 有真实贴图就优先（img 加载完 naturalWidth>0）；否则用程序纹理列色 cols（长度 256）。极端兜底：cols 缺失给一列中性灰，宁可画灰球也不让后面索引 undefined 崩掉渲染。 */
   if (!cols || !cols.length) cols = [[170, 176, 190]];   // 极端兜底：宁可画成灰球，也绝不让整体渲染崩掉
   var texW = cols.length;
-  // 每帧画多少列：随屏幕半径 r 自适应（约直径 2r 乘 2.4 再取整），下限 16 防小球锯齿，上限 384 平衡手机性能与放大后的边缘平滑。
-  // 【2026-12-27 注】实际公式是 round(r × 2.4)，按半径而不是直径来算（上面括号里“直径 2r 乘 2.4”是笔误）；列数越多球面越圆滑、绘制开销也越大。
+  // 每帧画多少列：随屏幕半径 r 自适应（N = round(r × 2.4)），下限 16 防小球锯齿，上限 384 平衡手机性能与放大后的边缘平滑。
+  // 列数越多球面越圆滑、绘制开销也越大。
   var N = Math.max(16, Math.min(384, Math.round(r * 2.4)));   // 列数按半径给，上限 384：贴脸放大时球面边缘才不显棱角
 
   // 光照方向单位向量：由行星中心指向太阳屏幕位置 (lx,ly)；ll 是长度，用 ||1 防止太阳自身（两坐标差为 0）处除以 0。
@@ -1183,10 +1164,9 @@ document.getElementById('cFollow').addEventListener('click', function () {
 });
 // “自由视角”按钮复用 exitFollow：退出跟拍、相机距离回到 900，观察中心回到 S.pan（刚进跟拍时已清零，所以回原点全景）。
 document.getElementById('cFree').addEventListener('click', exitFollow);
-// 「返回大厅」只在网站版显示：本地单文件（file:// / content://）回不到大厅，露出来只会是死链
+// 「返回大厅」显隐逻辑保留：当前 HTML 没有 #backHall 元素，函数找不到元素就直接返回
 /* 返回大厅链接显隐（IIFE：定义后立即执行的函数）：#backHall 默认 display:none；只有通过 http/https 打开（网站版）时加 .show 显示。
- * 无返回值；副作用是改 #backHall 的 class；元素不存在就直接返回。
- * 【2026-12-27 注】当前页面的 HTML 并没有 id="backHall" 的元素，所以这个函数每次都会在 if (!bh) return; 直接返回，不会显示任何按钮，也不会报错。 */
+ * 无返回值；副作用是改 #backHall 的 class；当前 HTML 没有该元素，因此实际会在 if (!bh) return 直接返回、不报错。 */
 (function () {
   var bh = document.getElementById('backHall');
   if (!bh) return;
@@ -1204,12 +1184,12 @@ document.getElementById('bFollow').addEventListener('click', exitFollow);   // �
 var SPEEDS = [1, 5, 20, 100, 500];
 /* 暂停/继续按钮（this 是被点的按钮）：翻转 S.paused，文字在 ⏸ 与 ▶ 间切换，.on 类表示“已暂停”。
  * 暂停只停 S.days（公转），自转 S.spin 与星空闪烁 S.t 独立推进，照常运行。
- * 【2026-12-27 注】HTML 里 #bPause 初始内容是原创软陶徽章图片（只有图标，可读名称写在 aria-label/title）；这里的 this.textContent = ... 会把 img 子节点
- * 整个替换成字符 ▶ 或 ⏸，所以第一次点击后按钮显示的是字符而不是图标。这是当前实现的现状，本轮只记录不改代码。 */
+ * HTML 里 #bPause 初始内容是原创软陶徽章图片（只有图标，可读名称写在 aria-label/title）；这里的 this.textContent = ...
+ * 会把 img 子节点整个替换成字符 ▶ 或 ⏸，所以第一次点击后按钮显示的是字符而不是图标。 */
 document.getElementById('bPause').addEventListener('click', function () {
   S.paused = !S.paused; this.textContent = S.paused ? '▶' : '⏸';
   this.classList.toggle('on', S.paused);
-  // 第二阶段：图标是装饰层，状态切换时同步更新可读名称（显示▶表示可继续，显示⏸表示可暂停）。
+  // 图标是装饰层，状态切换时同步更新可读名称（显示▶表示可继续，显示⏸表示可暂停）。
   var pauseName = S.paused ? '继续模拟时间' : '暂停模拟时间';
   this.setAttribute('aria-label', pauseName);
   this.title = pauseName;

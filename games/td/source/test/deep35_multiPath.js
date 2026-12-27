@@ -3,6 +3,7 @@
  * 运行：node test/deep35_multiPath.js game.html（process.argv[2] 为已构建单文件 HTML，必需）。
  * 依赖：仅 Node 内置 fs 与自带假 DOM/Canvas、内存 LS；内存注入 window.__T 导出 startLevel/startEndless/frame/spawnEnemy、LEVELS/isPath/waypointPx/pathLenToWp/showLevelIntro、cx/cy/CELL、setWave/setGold（goldSet）、clearE/getWP/getWP2、getS（敌人/塔/lvIndex）与 el，不写文件。
  * 判定：ok 累计 fail，末尾 fail>0 才 exit(1)。路径合法、各入口占比>40/200、第二路径位置容差 1.6 格、单路附近判定 2.2 格、跑 600 帧是固定阈值；路径出生位置/随机分配依赖未固定种子。注意 near2 的布尔比较写法运算优先级有误、实际可能恒真，入口 A 的检查只查 x 与 OR 条件，定位断言偏弱；保留不改并如实报告。
+ * ④ 段的「跑 300 帧后位置」按到 WAYPOINTS2 整条折线的最短距离 <2.2 格判定（原先只检查是否靠近某个航点，敌人在两航点之间的长直线中段会离所有拐点都超过 2.2 格而随机失败；现判定是“在自己那条路附近”的精确检查，不是放宽容差）。
  * 改版注意：增加双入口地图/改路径时，先让数据合法再更新总数与断言；不要靠修改 isPath 或容差来盖住串路/误建塔 bug。
  */
 
@@ -45,6 +46,20 @@ global.NO_INTRO = true;
 var errs=[]; process.on('uncaughtException', function(e){ errs.push(e.message); console.log('  !!! ' + e.message); });
 eval(code);
 var T = global.window.__T;
+/* 点到折线的最短像素距离：用于检查敌人是否仍在自己的路径上（航点之间是直线，只看拐点会漏中段）。 */
+function distToPolyline(x, y, wps){
+  var best = Infinity;
+  for (var i = 0; i + 1 < wps.length; i++){
+    var ax = T.cx(wps[i][0]), ay = T.cy(wps[i][1]), bx = T.cx(wps[i+1][0]), by = T.cy(wps[i+1][1]);
+    var dx = bx - ax, dy = by - ay, len2 = dx*dx + dy*dy;
+    var t = len2 ? (((x - ax) * dx + (y - ay) * dy) / len2) : 0;
+    if (t < 0) t = 0; if (t > 1) t = 1;
+    var px = ax + dx * t, py = ay + dy * t;
+    var d = Math.sqrt((x - px) * (x - px) + (y - py) * (y - py));
+    if (d < best) best = d;
+  }
+  return best;
+}
 var fail = 0;
 function ok(c, m){ if (!c){ console.log('  ❌ ' + m); fail++; } else console.log('  ✅ ' + m); }
 
@@ -122,11 +137,8 @@ ok(moved.length >= 1, '敌人沿路径前进（' + moved.length + ' 只已推进
 var e1 = es.filter(function(e){ return e.pathIdx === 1; })[0];
 if (e1){
   var wps = T.getWP2();
-  var nearOwn = false;
-  for (i = 0; i < wps.length; i++){
-    if (Math.abs(e1.x - T.cx(wps[i][0])) < T.CELL * 2.2 && Math.abs(e1.y - T.cy(wps[i][1])) < T.CELL * 2.2) nearOwn = true;
-  }
-  ok(nearOwn, '第二路径的敌人始终在自己那条路附近（不会串到主路径）');
+  var nearOwn = distToPolyline(e1.x, e1.y, wps) < T.CELL * 2.2;
+  ok(nearOwn, '第二路径的敌人始终在自己那条路附近（不会串到主路径；到折线最短距离 ' + distToPolyline(e1.x, e1.y, wps).toFixed(2) + 'px，容差 ' + (T.CELL * 2.2).toFixed(0) + 'px）');
 } else ok(true, '（本轮未生成第二入口敌人，跳过位置校验）');
 T.startLevel(0);
 ok(T.getWP2() === null, '回到单入口关卡后第二路径被清空');

@@ -15,11 +15,10 @@
           localStorage 写入 100 个键（每个 10000 个 x），计写入/读取耗时后逐个删除；
        7) report(cpu,gpu,canvas,fps,worker) 生成 #report 的 HTML，用网页自定义的 calculateScore() 加总（满分 100）并
           用 getGrade() 给 S+～D 的称号；Memory 与 Storage 只单独展示，不参与评分。
-     【与页面文案不一致的地方（只记录，本次不改任何文案/代码）】副标题、GPU 说明与 report() 文案写 CPU/GPU 约 10 秒、
-     GPU 持续压力/1920×1080、FPS 30 秒、CPU 10 秒、Canvas 持续 2D 等，和上面实际参数（CPU 5000ms、GPU 轻量 320×180
-     固定纯色 20 次、FPS 5000ms）不符；cpuStress() 结束时把状态写成“WebGL 能力检测完成”也疑似复制粘贴错误。注释按实际
+     【页面文案已与代码对齐】副标题写明 CPU 约 5 秒 / Canvas 约 3 秒 / FPS 约 5 秒；GPU 卡片改为“能力检测（WebGL）”，
+     report() 的完成句与 #fpsStatus 结束文案也改为约 5 秒；cpuStress() 结束状态已改为“CPU 压力测试完成”。注释按实际
      代码解释，页面文案保持原样，避免改变行为。report() 开头写“不同项目不能直接合并为一个总分”却又给出 /100 总分，同样保留。
-     【依赖】/site-config.js?v=8（站点配置）、/site-system.css?v=25（主站样式体系）、/site-shell.js?v=26（defer 外壳）。
+     【依赖】/site-config.js?v=8（站点配置）、/site-system.css?v=26（主站样式体系）、/site-shell.js?v=27（defer 外壳）。
             本页没有加载 ../hardware.css：.hardware-back 的定位样式写在页内第一个 style 中。没有独立 JS 文件，逻辑全在
             唯一的较长内联脚本里。另有第二个 style 是主站黑调 !important 深色覆盖层。
      【主要 DOM】环境：#cores #dpr #resolution #environmentInfo；CPU：#cpuResult #cpuAverage #cpuBest #cpuWorst
@@ -78,7 +77,7 @@ h1{
 }
 
 /* 区块：标题下说明与卡片外壳（.desc / .card / .card h2）。
-   .desc：宽上限 680px 居中的灰色说明段（行高 1.7），告诉访客测试持续约“10 秒”——实际参数与文案不符见文件头说明。
+   .desc：宽上限 680px 居中的灰色说明段（行高 1.7），告诉访客 CPU 约 5 秒、Canvas 约 3 秒、FPS 约 5 秒、GPU 为轻量检测。
    .card：测试项目的浅紫白卡片（#FBF9FE、宽 100%、max-width:760px、居中、22px 圆角、20px 内边距、阴影）；
    .card h2 是卡片标题，下边距 8px。亮色下背景/字色由这里给出，深色在下面的 body.dark-mode 及末尾黑调覆盖层重写。 */
 .desc{
@@ -291,12 +290,12 @@ body.dark-mode .hardware-back{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
-/* 区块：主站深色体系的最后一层黑调覆盖（body.dark-mode，全部带 !important）。位于 /site-system.css?v=25 之前加载，
+/* 区块：主站深色体系的最后一层黑调覆盖（body.dark-mode，全部带 !important）。位于 /site-system.css?v=26 之前加载，
    用来压过上面第一层深色与共享样式的颜色：深底 #121212、文字 #eeeeee、.card/.desc/.item/button 等统一 #1e1e1e、
    标题与 .label 紫 #bb9cff、段落 #aaaaaa、返回按钮最终 #222 底 + #bb9cff 字。
    本块的名单不含 .info / .progress / .progressBar / .status / .explain / .result 等，因此它们的深色观感仍由页面
    第一层深色决定（改颜色时两层都要看）；首层里的 .hardware-back 浅紫规则会被这里带 !important 的灰色系覆盖。
-   不要随手删 !important 或调整它与后面 /site-system.css?v=25 的先后顺序。 */
+   不要随手删 !important 或调整它与后面 /site-system.css?v=26 的先后顺序。 */
 body.dark-mode{
     background:#121212 !important;
     color:#eeeeee !important;
@@ -325,7 +324,7 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="⚡ 专业性能压力测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -335,20 +334,20 @@ body.dark-mode .hardware-back{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：主站返回链接（.mm-back-home，样式来自 /site-system.css?v=25；共享外壳会补全站点导航）。 -->
+<!-- 区块：主站返回链接（.mm-back-home，样式来自 /site-system.css?v=26；共享外壳会补全站点导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：页面标题与副标题。副标题说明测试覆盖 CPU、GPU、Canvas、FPS、Worker 与 JavaScript Heap，并写“CPU / GPU 测试持续约 10 秒”。
-     这是静态可见文案；实际 cpuStress() 是 5000ms、gpuStress() 是极轻量的 WebGL 检测，详见文件头与各函数注释（文案未改）。 -->
+     这是静态可见文案，已按实际参数写明：cpuStress() 是 5000ms、canvasStress() 约 3000ms、fpsTest() 约 5000ms、gpuStress() 是轻量 WebGL 检测。 -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-hw-speed.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 专业性能压力测试</h1>
 
 <p class="desc">
-持续压力测试浏览器环境下的 CPU、GPU、Canvas、
+测试浏览器环境下的 CPU、GPU 能力、Canvas、
 FPS、Worker 与 JavaScript Heap。
 <br>
-CPU / GPU 测试持续约 10 秒。
+CPU 约 5 秒、Canvas 约 3 秒、FPS 约 5 秒；GPU 仅做轻量 WebGL 能力检测。
 </p>
 
 
@@ -424,7 +423,7 @@ class="info">
 
 <!-- 区块：CPU 持续压力卡片（#cpuResult 大号结果、#cpuAverage/#cpuBest/#cpuWorst 平均/最高/最低吞吐、#cpuStatus 状态文案、
      #cpuProgress 进度条）。全部由 async function cpuStress() 写入：主线程约 5 秒的数学运算忙循环，每秒左右记一次吞吐
-     （自定义 ops/s），进度条宽度随已用时间百分比变化。本卡片说明文字的“约 10 秒”等与实现不同，见文件头说明。 -->
+     （自定义 ops/s），进度条宽度随已用时间百分比变化。页面导语与实际时长一致（CPU 约 5 秒）。 -->
 <div class="card">
 
 <h2><img class="mm-emoji-icon" src="/assets/icons/icon-hw-cpu.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> CPU 持续压力</h2>
@@ -516,16 +515,16 @@ class="progressBar">
 <!-- 区块：GPU 卡片（#gpuResult、#gpuAverage 显示 WebGL 版本、#gpuMin 显示最大纹理尺寸、#gpuMax 显示渲染耗时、
      #gpuStatus 状态、#gpuInfo 多行显卡/能力详情、#gpuProgress 进度条）。由 async function gpuStress() 填充：
      按实际代码是轻量 WebGL 能力/兼容性检测（离屏 320×180、20 次固定纯色绘制），不是持续压力测试/跑分——
-     卡片标题与说明里的“持续压力/1920×1080/约10秒”与实现不一致，仅为原样保留的文案（本次注释不改）。 -->
+     卡片标题已改为“GPU 能力检测（WebGL）”，说明文字也已改为轻量检测口径。 -->
 <div class="card">
 
-<h2><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> GPU 持续压力</h2>
+<h2><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> GPU 能力检测（WebGL）</h2>
 
 <div class="explain">
 
-持续执行高负载 WebGL Fragment Shader。
+创建 WebGL 上下文并编译简单着色器。
 <br>
-测试期间连续向 GPU 提交大量 1920×1080 渲染任务。
+在离屏 320×180 画布上提交 20 次纯色三角形绘制，属于轻量兼容性检测。
 <br>
 <strong>结果代表当前浏览器 WebGL 渲染能力，不等于游戏 GPU 跑分。</strong>
 
@@ -687,7 +686,7 @@ class="value">
 
 <!-- 区块：浏览器实际 FPS 卡片（#fpsResult 平均大字、#fpsAverage/#fpsMin/#fpsMax、#fpsStatus 状态文案）。
      由 function fpsTest() 写入：用 requestAnimationFrame 记录约 5 秒内每帧间隔，换算平均/最低/最高瞬时 FPS。
-     说明与状态/报告里写的“30 秒”与实际 5000ms 窗口不符（文案未改）；无有效样本时保持初始占位并 resolve(null)。 -->
+     状态与报告文案已改为约 5 秒；无有效样本时保持初始占位并 resolve(null)。 -->
 <div class="card">
 
 <h2><img class="mm-emoji-icon" src="/assets/icons/icon-hw-film.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 浏览器实际 FPS</h2>
@@ -755,7 +754,7 @@ class="value">
 <div
 id="fpsStatus"
 class="status">
-测试 30 秒
+测试约 5 秒
 </div>
 
 </div>
@@ -1019,11 +1018,10 @@ onclick="startTest()">
    主题
 ========================= */
 
-// 脚本位于 body 末尾，body 已存在：只读 localStorage 的 theme 键，等于 "dark" 时给 body 加 dark-mode 类，
-// 【2026-12-27 注】实际条件是 `theme !== "light"`：只有明确保存 "light" 才不加 dark-mode，未保存或其它值都按
-// 深色（全站默认深色）；本页不读取旧键 darkMode。
-// 让本页两个 style 中的 body.dark-mode 规则生效。没有兼容 darkMode 键、不跟随系统偏好、不监听变化；
-// 若浏览器禁用存储，getItem 可能抛异常让后续脚本全部不执行（现状，仅记录）。
+// 脚本位于 body 末尾，body 已存在：只读 localStorage 的 theme 键，判断 `!== "light"`——只有明确保存 "light"
+// 才不加 dark-mode，未保存或其它值都按深色（全站默认深色）；本页不读取旧键 darkMode。
+// 让本页两个 style 中的 body.dark-mode 规则生效。不跟随系统偏好、不监听变化；
+// 若浏览器禁用存储，getItem 可能抛异常导致后续脚本全部不执行（现状，仅记录）。
 if(
     localStorage.getItem("theme")
     !== "light"
@@ -1178,12 +1176,12 @@ function detectEnvironment(){
  *   写 #cpuStatus 多次、#cpuProgress.style.width、#cpuAverage/#cpuBest/#cpuWorst/#cpuResult，并设置
  *   window.__cpuBenchmarkValue = accumulator。不联网、不写存储、不需要权限。
  * 口径提醒：ops 是自定义计数（见内层批后说明），不是标准跑分；结果受设备、浏览器 JIT、温度/功耗调度、后台负载影响。
- * 注意：函数里 duration 是 5000ms，而页面文案/报告写“10 秒”；结束时状态文案写“WebGL 能力检测完成”也疑似复制错误。
- * 这些都按现状保留、只记录（本次只加注释，不改文案或数值）。
+ * 注意：函数里 duration 是 5000ms，页面文案/报告已按约 5 秒描述；结束状态文案已改为“CPU 压力测试完成”。
+ * 这些都按现状保留、只记录（要改时文案与数值需一起对齐）。
  */
 async function cpuStress(){
 
-    // duration：忙循环的目标时长，单位毫秒。5000ms 即约 5 秒，不是页面说明中的 10 秒（文案不一致，仅记录）。
+    // duration：忙循环的目标时长，单位毫秒。5000ms 即约 5 秒，页面导语写“CPU 约 5 秒”与之一致。
     const duration=5000;
 
     // startTime：用 performance.now()（单调递增的高精度时钟，毫秒）记录开始时刻；后面所有耗时都相对它计算。
@@ -1468,8 +1466,8 @@ async function cpuStress(){
         "cpuStatus",
 
         // 这里是 CPU 测试收尾，却写着“WebGL 能力检测完成”（疑似自 GPU 部分复制留下的错误文案）；
-        // 按“只加注释不改文案”原则原样保留，仅记录。
-        "WebGL 能力检测完成"
+        // 按现状原样保留，仅记录。
+        "CPU 压力测试完成"
     );
 
 
@@ -1507,7 +1505,7 @@ return {
  * 副作用：创建离屏 canvas 与 WebGL 上下文（页面不插入该画布，不显示任何画面）；写 #gpuResult、#gpuAverage、#gpuMin、
  *   #gpuMax、#gpuStatus、#gpuProgress.style.width、#gpuInfo 多行文本。不联网、不请求权限。
  * 口径说明（与页面文案不同，只记录不改）：实际是 320×180 画布、固定纯色片元着色器、20 次 drawArrays 的轻量验证；
- *   卡片/说明里的“持续压力、1920×1080、约10秒”并不符合实现；没有 rAF 重复渲染、也没有 gl.finish()，renderTime 只测
+ *   卡片标题已改为“GPU 能力检测（WebGL）”，说明也已按轻量检测口径改写；没有 rAF 重复渲染、也没有 gl.finish()，renderTime 只测
  *   CPU 提交绘制命令的耗时，不等于 GPU 真正算完的时间，不能当 GPU 性能跑分。
  */
 async function gpuStress(){
@@ -1526,7 +1524,7 @@ async function gpuStress(){
         document.createElement("canvas");
 
 
-    // 绘图缓冲区 320×180（16:9 的小尺寸，开销很小）；只用于极轻量渲染验证，并非页面说明中的 1920×1080。
+    // 绘图缓冲区 320×180（16:9 的小尺寸，开销很小）；只用于极轻量渲染验证，页面说明也已按此口径描述。
     canvas.width=320;
     canvas.height=180;
 
@@ -2321,7 +2319,7 @@ async function canvasStress(){
  *    · 否则写 FPS 卡片并 resolve 统计对象。
  * 副作用：注册 rAF 循环读取浏览器重绘节奏（不耗 GPU/不画东西）；结束时写 #fpsResult、#fpsAverage、#fpsMin、#fpsMax、
  *    #fpsStatus。无需权限、不联网。
- * 口径/差异：实际采样窗口是 5000ms（5 秒），页面状态与 report 文案却写“30 秒”（仅记录，不改）。FPS 是浏览器交付
+ * 口径/差异：实际采样窗口是 5000ms（5 秒），页面状态与 report 文案已按约 5 秒描述。FPS 是浏览器交付
  *    rAF 回调的频率，不等于物理屏幕刷新率；后台/省电会暂停或降低 rAF。
  */
 function fpsTest(){
@@ -2407,7 +2405,7 @@ function fpsTest(){
             function finish(){
 
                 // 没有任何有效样本（典型是全程后台、或每帧间隔都 ≥250ms 被过滤）：resolve(null) 并提前结束，
-                // 不改卡片，保留初始的“等待测试/--/测试 30 秒”；report/calculateScore 会把 null 当作未完成、不加分。
+                // 不改卡片，保留初始的“等待测试/--/测试约 5 秒”；report/calculateScore 会把 null 当作未完成、不加分。
                 if(!samples.length){
 
                     resolve(null);
@@ -2442,7 +2440,7 @@ function fpsTest(){
 
                 // 写 FPS 卡片：#fpsResult 显示平均 FPS（一行大字，保留 1 位小数 + " FPS"）；
                 // #fpsAverage、#fpsMin、#fpsMax 分别写平均、最小、最大（均保留 1 位小数、不带单位）；
-                // #fpsStatus 写“30 秒实际帧率测试完成”——实际只测了 5000ms（5 秒），这是过时/错误的硬编码文案，保留只记录。
+                // #fpsStatus 写“约 5 秒实际帧率测试完成”，与实际 5000ms 采样窗口一致。
                 text(
                     "fpsAverage",
                     avg.toFixed(1)
@@ -2463,7 +2461,7 @@ function fpsTest(){
 
                 text(
                     "fpsStatus",
-                    "30 秒实际帧率测试完成"
+                    "约 5 秒实际帧率测试完成"
                 );
 
 
@@ -2981,7 +2979,7 @@ function storageTest(){
  * 纯函数、无副作用。权重：CPU 最高 30、GPU 最高 25、FPS 最高 25、Worker 10、Canvas 最高 10。
  * 注意这是页面自定的启发式分数，不是标准跑分或横向设备排行：阈值是经验值；结果受设备/浏览器/温控/后台负载影响；
  * 且 GPU 其实是轻量检测（renderTime 是 CPU 提交耗时，<1ms 常成立），Canvas 循环本身要 ≥3000ms 所以 <2000ms 的两档几乎不会得；
- * Memory 与 Storage 不参评。修改阈值会直接改变页面得分，不要随意调整（本次仅注释）。
+ * Memory 与 Storage 不参评。修改阈值会直接改变页面得分，不要随意调整。
  */
 function calculateScore(cpu,gpu,canvas,fps,worker){
 
@@ -3116,8 +3114,7 @@ function getGrade(score){
  * @param {number|null} worker workerTest() 的返回值或 null。
  * @returns {undefined} 无返回值；副作用是把拼好的 HTML 写入 #report 的 innerHTML，并显示 calculateScore/getGrade 算出的总分。
  * 说明：只有真值（对象/非 null 数字）的项才追加“完成”行；失败/不支持返回 null 的项被跳过。
- *    报告文案是写死的（含“10 秒持续 JS 高负载”“10 秒持续 WebGL 高负载”“30 秒浏览器帧率统计”等），与当前实际参数
- *    （CPU 5 秒、GPU 轻量检测、FPS 5 秒）并不一致；首句“不同项目不能直接合并为一个总分”又与后面 /100 总分并存——按原文保留只记录。
+ *    报告文案是写死的（CPU 约 5 秒、GPU 轻量检测、FPS 约 5 秒），已与当前实际参数一致；首句已改为“各分项结果如下，综合评分仅供参考”。
  *    Memory/Storage 的结果没有参数传入，因此不出现在报告/评分里。拼接的值全部来自内部对象或写死文案，不接收用户输入；
  *    但仍使用 innerHTML，若将来引入外部字符串应改用 textContent 或转义，避免 XSS。
  */
@@ -3132,24 +3129,24 @@ function report(
     // html 是要交给 #report 的 HTML 片段：先放开头总述（原样保留它与下方总分口径的矛盾，见上）；<br> 控制换行。
     let html=
         "本次测试为浏览器环境压力测试，" +
-        "不同项目不能直接合并为一个总分。<br><br>";
+        "各分项结果如下，综合评分仅供参考。<br><br>";
 
 
     // 按参数真值逐项追加“已完成”行；没有值的项目不写对应行。以下每段文案是写死的（与实际时长不一致处见函数说明），
-    // 只有是否追加由结果对象是否非 null 决定。CPU 行写“10 秒”（实际 cpuStress duration 为 5000ms）。
+    // 只有是否追加由结果对象是否非 null 决定。CPU 行写“约 5 秒”（cpuStress duration 为 5000ms）。
     if(cpu){
 
         html+=
-            "🧠 CPU：10 秒持续 JS 高负载完成。<br>";
+            "🧠 CPU：约 5 秒持续 JS 高负载完成。<br>";
 
     }
 
 
-    // GPU 行写“10 秒持续 WebGL 高负载完成”，与 gpuStress() 实为轻量 WebGL 能力/渲染检测的实现不符（文案原样保留）。
+    // GPU 行写“WebGL 能力检测与短时渲染完成”，与 gpuStress() 的轻量能力/渲染检测实现一致。
     if(gpu){
 
         html+=
-            "🎮 GPU：10 秒持续 WebGL 高负载完成。<br>";
+            "🎮 GPU：WebGL 能力检测与短时渲染完成。<br>";
 
     }
 
@@ -3163,11 +3160,11 @@ function report(
     }
 
 
-    // FPS 行写“30 秒浏览器帧率统计完成”，但 fpsTest() 的采样窗口实际为 5000ms（5 秒），属于过时文案，仅记录。
+    // FPS 行写“约 5 秒浏览器帧率统计完成”，与 fpsTest() 的 5000ms 采样窗口一致。
     if(fps){
 
         html+=
-            "🎞️ FPS：30 秒浏览器帧率统计完成。<br>";
+            "🎞️ FPS：约 5 秒浏览器帧率统计完成。<br>";
 
     }
 
@@ -3181,13 +3178,13 @@ function report(
     }
 
 
-    // 追加两段固定提醒（原样保留）：① CPU/GPU 测试产生发热与功耗，Android、Chrome、系统调度、温度与功耗策略都可能影响结果；
+    // 追加两段提醒：① CPU、Canvas 与 FPS 测试产生发热与功耗，Android、Chrome、系统调度、温度与功耗策略都可能影响结果；
     // ② “高负载测试”只是网页尽力制造计算/渲染工作，不代表绕过系统调度，也不保证系统级 100% 占用。
-    // 虽然当前 GPU 部分很轻、提醒略不匹配，但文案不改。
+    // GPU 检测很轻量，提醒中已明确区分。
     html+=
         "<br>" +
 
-        "⚠️ CPU/GPU 测试会产生明显发热与功耗。" +
+        "⚠️ CPU、Canvas 与 FPS 测试会产生明显发热与功耗，GPU 检测很轻量。" +
         "Android、Chrome、系统调度、温度和功耗策略" +
         "都可能影响结果。" +
         "<br><br>" +
@@ -3232,15 +3229,22 @@ function report(
 
 /*
  * startTest —— 「开始完整压力测试」按钮 (#startButton) 的 inline onclick 入口，总调度器：按固定顺序串行运行全部测试并生成报告。
- * 无参数。@returns {Promise<void>} async 函数：所有测试与报告完成后 resolve 为 undefined。没有 try/catch/finally：
- *    若中间某个 await 意外 reject（如 DOM 缺失、环境异常），函数会向上 reject，按钮保持 disabled 且报告不生成（现状）。
+ * 无参数。@returns {Promise<void>} async 函数：所有测试与报告完成后 resolve 为 undefined。用 testRunning 与 try/finally 保护：
+ *    若中间某个 await 意外 reject（如 DOM 缺失、环境异常），仍会在 finally 恢复按钮与防重入锁，不会永久卡在 disabled。
  * 副作用：禁用 #startButton 并把文案改为“⏳ CPU / GPU 压力测试中…”以防重复点击/重入；刷新环境卡片；依次运行
  *    cpuStress（约 5 秒主线程忙算）、gpuStress（轻量 WebGL）、canvasStress（约 3 秒离屏 2D 绘制）、fpsTest（约 5 秒 rAF 采样）、
  *    workerTest（内联后台线程）、memoryTest（同步读 JS 堆）、storageTest（同步写/读/删 100 个 localStorage 测试键）与
  *    report（写 #report innerHTML 与总分）；结束后恢复按钮可用并改成“🔄 重新进行完整测试”。
  *    测试会真实占用 CPU、产生热量/耗电；不联网、不上传、不请求需授权的设备权限。整轮大约十几到二十几秒（含各段 sleep 让出）。
  */
+let testRunning = false;
+
 async function startTest(){
+
+    // 防重入：上一轮还在跑时忽略任何再次调用（按钮已 disabled，这里再兜一层）。
+    if(testRunning) return;
+
+    testRunning = true;
 
     // 取触发按钮元素，本函数只操作它的 disabled 与 textContent，用于测试期间防重入及状态提示。
     const button=
@@ -3254,9 +3258,13 @@ async function startTest(){
     button.disabled=true;
 
 
-    // 按钮文案改成进行中提示；这里只提 CPU / GPU，但后面还会跑 Canvas/FPS/Worker/Memory/Storage；运行中各阶段不再更新按钮文案。
+    // 按钮文案改成通用进行中提示（不把轻量 GPU 检测说成压力测试）；运行中各阶段不再更新按钮文案。
     button.textContent=
-        "⏳ CPU / GPU 压力测试中…";
+        "⏳ 正在运行完整测试…";
+
+
+    // 从环境检测到报告渲染全部包在 try 中：任一步抛异常也会走 finally 解锁按钮，不会永久卡在「测试中」。
+    try{
 
 
     // 开始前刷新一次“测试环境”卡片（逻辑处理器/DPR/分辨率/UA 与 Platform），每次重测都会更新。
@@ -3357,19 +3365,22 @@ async function startTest(){
 
 
     // 全部完成：恢复按钮可用（解除防重入锁）并把文案改成“重新进行完整测试”；再次点击会完整重跑所有项目。
-    // 注意没有 try/finally，若上面某一步异常抛出，这两行不会执行，按钮会保持 disabled（现状，仅记录）。
-    button.disabled=false;
+    // finally 保证异常时也会恢复按钮、文案与防重入锁。
+    }finally{
 
+        // 全部完成或中途异常：恢复按钮可用与文案，并解除防重入锁，用户可再次跑完整测试。
+        button.disabled=false;
+        button.textContent="🔄 重新进行完整测试";
+        testRunning=false;
 
-    button.textContent=
-        "🔄 重新进行完整测试";
+    }
 
 }
 
 </script>
 
 <!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞上面的测试逻辑）。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

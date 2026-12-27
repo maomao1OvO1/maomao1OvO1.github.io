@@ -8,7 +8,7 @@
 /* 【模块说明（补充）】
  * 用途：名字叫 book，实际是很大的「界面与流程合集」：① 八页图鉴（怪物、炮塔、共鸣、强化卡、
  * 体系、资料、天气、成就）及选关地图节点；② 版本检查、更新下载与支持作者入口；③ 教学关
- * 配置、开局、旧步骤代码与 v9.9 弱指引；④ resetRunState/startLevel/startTutorial 的通用
+ * 配置、开局与 v9.9 弱指引（旧任务步骤/任务推进代码已删除）；④ resetRunState/startLevel/startTutorial 的通用
  * 开局重置；⑤ 无尽战局的本地存档、续玩、最佳纪录及星核；⑥ 暂停/恢复与普通关卡通关、
  * 失败、每日挑战奖励结算。事件绑在 22-boot.js，主循环在 16-loop.js，帧绘制在 12-draw.js。
  * 加载顺序：按序号第 20 个（在 19-endless.js 后、21-pixel.js 前）；加载时定义数据/函数并
@@ -16,10 +16,9 @@
  * 负责。没有直接 fetch 之外的外部脚本依赖，联网只用于玩家主动检查更新/打开支持页。
  * 依赖的数据与函数：ENEMIES、ELEMS、BOOK_RESO/RESO_LIST、BUFF_POOL、RARITY、SYS_NAME/SYS_TIER、
  * ACHIEVEMENTS/achUnlocked/achCount/unlockAch、WEATHERS/WEATHER_KEYS/WX_ADVICE、LEVELS、
- * SKILLS、buildPath/towerAt、spawnWave/startWave、updateHud、resize/draw、hideSel、hintBar 等
- * 其它全局函数/对象；结局函数会改 prog、running、paused、tutorial、endless、hp、gold 等。
- * 【2026-12-27 注】上面的依赖清单里 `spawnWave` 在现行源码中并不存在（是早期版本/草稿名）；
- * 出兵调度实际由 10-waves.js 的 waveComp()（生成怪物组配置）与 startWave()（开始一波）负责。
+ * SKILLS、buildPath/towerAt、startWave、updateHud、resize/draw、hideSel、hintBar 等
+ * 其它全局函数/对象；出兵调度另有 10-waves.js 的 waveComp()（生成怪物组配置）与 startWave()（开始一波）。
+ * 结局函数会改 prog、running、paused、tutorial、endless、hp、gold 等。
  * DOM 影响（按功能）：图鉴 #bookList/#bookSub/#bookBriefBtn/#bookOv/#startOv；选关 #lvList/
  * #lvMapWrap/#levelsOv、按钮 #endlessBtn（地图圆形节点）/#endlessQuickBtn（地图下方宽按钮）/#dailyBtn；开局 #lvName、#tutBar、#tip、#startOv 等
  * 经 showTip/showBanner/addFloat/hintBar/hideAll；结算 #clearStars/#clearNewRec/#clearInfo/
@@ -64,13 +63,10 @@ var BOOK_RESO = [
   { pair:'phys+sniper',    name:'破甲弹', note:'无视护甲 · 对护甲目标再 +40%' },
   { pair:'support',      name:'增幅场', note:'相邻攻击塔 伤害+20% / 射程+10%' }
 ];
-/* 怪物展示顺序：常见怪在前，BOSS 收尾；表里以后新增的怪会自动追加到末尾 */
-/* 【2026-12-27 注】由于未列入 BOOK_MOB_ORDER 的怪物会被 bookMobKeys() 追加在末尾，BOSS 实际是第 5 条，
-   并不是整个图鉴的最后一条（其余 10 种怪排在它后面）；「BOSS 收尾」只在预设的 5 条内部成立。 */
+/* 怪物展示顺序：预设里常见怪在前、BOSS 收尾；未列入的怪由 bookMobKeys() 追加到末尾，
+   所以 BOSS 只是预设 5 条中的最后一条，并非整个图鉴的最后一条。 */
 var BOOK_MOB_ORDER = ['normal', 'fast', 'armor', 'shield', 'boss'];
-var bookTab = 'mob';          /* 当前分页：mob=怪物 / tower=炮塔 */
-/* 【2026-12-27 注】上面是旧版的两页注释；现行图鉴有 8 个分页：mob 怪物 / tower 炮塔 / reso 共鸣 / buff 强化卡 /
-   sys 体系 / info 资料 / wx 天气 / ach 成就（见 bookRender 与 bookRenderTabs 的 ids 表）。 */
+var bookTab = 'mob';          /* 当前分页：mob 怪物 / tower 炮塔 / reso 共鸣 / buff 强化卡 / sys 体系 / info 资料 / wx 天气 / ach 成就（见 bookRender 与 bookRenderTabs 的 ids 表） */
 var bookPausePrev = false;    /* 打开图鉴前的 menuPause（关闭时原样恢复，避免把状态搞乱） */
 
 /* 生成怪物图鉴的展示键顺序：先按 BOOK_MOB_ORDER 排常见怪到 BOSS，只收 ENEMIES 里实际存在
@@ -278,7 +274,8 @@ function gameVerStr(){
     return m ? m[0].slice(1) : String(BUILD_CODE);
   } catch (e) { return String(BUILD_CODE); }
 }                     /* 本包版本号：每次发版与 version.json 同步更新 */
-var UPDATE_JSON_URL = 'https://maomao1ovo1.github.io/games/td/version.json';
+/* 2026-12-27 站点域名统一为 maomaowang.top：更新清单地址同步迁移（旧 GitHub Pages 域名不再使用）。 */
+var UPDATE_JSON_URL = 'https://maomaowang.top/games/td/version.json';
 /* 检查更新拿到的新版本信息（下载按钮据此跳转），未检查到新版时为 null */
 var pendingUpdate = null;
 /* 联网检查更新：拉取远端版本 JSON（带时间戳打穿缓存），有新版就弹更新提示层 */
@@ -325,7 +322,8 @@ function checkUpdate(){
    "喜欢这个游戏的按钮去哪里？没法打赏了"）→ 现在补回，并且加了专项测试 deep44_support.js 看住它。
    APK 内：走原生桥 Android.openUrl（http/https 交系统浏览器，游戏本体留在后台）；
    网页版：window.open 新标签页；都没有时退化成提示手动打开。 */
-var SUPPORT_URL = 'https://maomao1ovo1.github.io/games/td/support.html';
+/* 2026-12-27 同上：支持页地址随站点域名迁到 maomaowang.top（路径仍为 /games/td/support.html）。 */
+var SUPPORT_URL = 'https://maomaowang.top/games/td/support.html';
 /* 打开支持作者页面，优先安卓 WebView 的原生桥 Android.openUrl，其次新标签 window.open。
  * @returns {void} 不返回是否成功；成功会 showTip，原生桥抛错则继续尝试网页方式，网页
  *   window.open 抛错才提示手动复制地址。注意弹窗被拦截不一定抛错。不修改游戏状态/存储。 */
@@ -402,7 +400,7 @@ function resoNameOf(list){
  *   具名的展示记录，其余枚举组合由 resoNameOf 走通用保底。图鉴文本与战斗实际倍率可能
  *   各自维护，改共鸣数值必须对照 09-fire.js 等战斗实现、BOOK_RESO、RESO_LIST 与
  *   games/td/docs/manual.md。末尾 RESO_NAMED['fire+ice'] 自赋值是占位无效操作，不改值。
- * 【2026-12-27 注】resoAllCombos() 的固定名单只有 fire/ice/thunder/poison/phys/sniper/mortar 这 7 个元素，
+ * resoAllCombos() 的固定名单只有 fire/ice/thunder/poison/phys/sniper/mortar 这 7 个元素，
  *   不含机枪 gatling，所以图鉴枚举的 21 种两两 / 35 种三元素 / 35 种四元素组合（共 91 种）里没有含 gatling 的组合；
  *   战斗里 gatling 的两两组合会落入 resonanceOf() 的兜底 +25%「共鸣」，三/四元素命中具名组合则照常生效、
  *   否则走保底。改塔表、图鉴口径与战斗实现时要同步核对这几处。 */
@@ -590,7 +588,7 @@ function bookSysCard(sys){
  *   解析失败当 0；累加 prog.stars，显示解锁进度）。只读存储/DOM 无关，不写存储。
  * @description 技能、机制与奖励文案有写死数值，改 SKILLS/关卡/经济时需同时核对；
  *   这里不保证存档数据完整，读取抛错都由 try/catch 兜底。
- * 【2026-12-27 注】正文「主动技能」目前只硬编码了「全屏冻结（26 秒）」这一条，现行 SKILLS 共 4 个
+ *   正文「主动技能」只硬编码了「全屏冻结（26 秒）」这一条，现行 SKILLS 共 4 个
  *   （冰冻/标记/过载/维修，解锁关卡见 SKILL_UNLOCK）；「动态造价每多建一座贵 4%」等也是静态文案。
  *   关卡列表读运行时 LEVELS 自动更新，但技能/机制描述不会自动跟随数据表，需人工同步。 */
 function bookInfoCard(){
@@ -794,8 +792,8 @@ function bookRender(){
 /* 打开图鉴：记住并冻结战场状态，隐藏首页，渲染当前分页 */
 /* @param {string} [tab] 要切换到的分页 key；不传/假值保留当前 bookTab。
  * @returns {void} 副作用：先确保委托监听存在，记录 menuPause 原值到 bookPausePrev；仅当
- *   战场 running 时把 menuPause 设 true 冻结（不修改 running/paused）；藏 #startOv、标记
- *   教学看过图鉴、显示 #bookOv、调用 bookRender 并播点击音。不写存储。 */
+ *   战场 running 时把 menuPause 设 true 冻结（不修改 running/paused）；藏 #startOv、
+ *   显示 #bookOv、调用 bookRender 并播点击音。不写存储。 */
 function bookShow(tab){
   bindResoTreeClicks();
   if (tab) bookTab = tab;
@@ -803,7 +801,6 @@ function bookShow(tab){
   if (running) menuPause = true;              /* 战场在跑 → 冻结（首页打开时 running=false，不动状态） */
   /* 2026-12-26：首页淡出、图鉴淡入；menuPause 已在本函数开头同步冻结战场。 */
   var so = document.getElementById('startOv'); if (so) tdOvHide(so);
-  tutMarkBook();                                   /* v9.9：教学第 9 步判定「打开过图鉴」*/
   var bv = document.getElementById('bookOv'); if (bv) tdOvShow(bv);
   bookRender();
   SFX.click();
@@ -989,32 +986,24 @@ function showLevels(){
   })();
   tdOvShow('levelsOv');   // 2026-12-26：关卡地图构建完毕后再淡入（首帧就是完整节点）
 }
-/* ==== TUTORIAL_PATCH_V1 : 新手教学关（独立配置 + 5 步分步引导）====
+/* ==== TUTORIAL_PATCH_V1 : 新手教学关（独立配置 + v9.9 弱指引；旧 5 步引导代码已删除）====
    设计约束：
-     · 教学配置独立于 LEVELS 数组（不新增关卡项 → 选关页仍是「5 关 + 无尽」= 6 项）；
-     · 【2026-12-27 注】「5 关」是旧口径：现行选关页是 15 关 + 无尽 + 每日挑战三个入口（教学不进选关地图）；
-       教学配置独立于 LEVELS 的约束保持不变。
+     · 教学配置独立于 LEVELS 数组（不新增关卡项 → 选关页仍是「15 关 + 无尽 + 每日挑战」三个入口）；
      · 教学模式全部走本段新增代码：startLevel 只在「有待发放的教学奖励」时多结算一次金币；
      · startTutorial() 复制 startLevel 的重置骨架（startLevel 既有行为保持不变）；
      · 教学通关不写 prog.unlocked / prog.best / prog.stars（不污染正式进度与选关）；
      · 纯 ES5：只用 var / function，无 let / const / 箭头函数 / 模板字符串。 */
 var TUTORIAL = {
   name: '🎓 新兵训练',
-  waves: 8,                                /* v9.9 教学关波数：够走完 10 步完整引导（含技能/天气/图鉴） */
+  waves: 8,                                /* 教学关波数：够玩家自由练建塔/共鸣/升级/抽卡（现行无强制步骤） */
   gold: 720,                               /* v9.9 教学关初始金币：够「建塔+共鸣+升 Lv3 精通+卖塔+补塔」，不卡进度 */
   diff: 0.90,                              /* 与 LEVELS 结构对齐（波次公式与关卡无关，当前不读取）*/
   /* 三段直廊（右行 → 下行 → 左行，共 22 格）：路径够长、转折简单，两侧留出大块空地便于演示共鸣 */
   path: [[0,3],[12,3],[12,7],[0,7]]
 };
 var tutorial = false;      /* true = 当前处于教学关（教学关之外恒为 false）*/
-var tutStep = 1;           /* 当前任务步骤 1..TUT_TOTAL */
-var tutBuffCount = 0;      /* 玩家累计点过强化卡 / 跳过按钮的次数 */
-var tutStep4Base = 0;      /* 进入「选卡」那一步时的计数快照：只认本步之后的点击 */
-var tutSellBase = -1;      /* 进入「出售」那一步时的塔数快照 */
-var tutWxOpen = false;     /* 天气面板是否打开过 */
-var tutBookOpen = false;   /* 图鉴是否打开过 */
-var TUT_TOTAL = 0;         /* v9.9：弱指引改造 —— 任务清单整个撤掉（毛毛：「要弱指引，不要强制，
-                              让玩家一种是他自己发现的感觉」），教学关不再派任务 */
+/* 旧 TUT_STEPS/TUT_TOTAL 任务清单与 tutStep/tutBuffCount/tutSellBase 等步骤计数在 v9.9 弱指引
+ * 改造后已无读写方；2026-12-27 清理轮确认安全，连同 tutAdvance/tutTick 等旧步骤代码一并删除。 */
 var TUT_HINT_TXT = '（建议先过教学）';   /* 仅用于清理可能残留的旧后缀，不再追加（毛毛要求：主按钮就叫「开始防御」）*/
 /* ══════════════════════════════════════════════════════════════════════════
  * v9.9 弱指引（毛毛要求：「要弱指引，不要强制，让玩家一种是他自己发现的感觉」）
@@ -1031,7 +1020,7 @@ var hintEl = null, hintTimer = 0;
  * @param {string} text 提示正文（调用方会自行加上 💡 等前缀）
  * @returns {void} 首次调用创建/追加 #hintLine 到 #wrap（缺省 body），后续复用同一元素；
  *   设 className='on' 触发淡入，清掉上一个定时器，再预约 4200ms 后把 className 清空淡出。
- *   CSS 负责 pointer-events:none 不挡点击；不写存档、不改教学步骤/战场状态。 */
+ *   CSS 负责 pointer-events:none 不挡点击；不写存档、不改教学状态/战场状态。 */
 function showHint(text){
   if (!hintEl){
     hintEl = document.createElement('div');
@@ -1054,110 +1043,22 @@ function hintOnce(key, text){
   HINT_SEEN[key] = 1;
   showHint('💡 ' + text);
 }
-var TUT_STEPS = [];                /* 保留空数组：老代码里的下标访问不会崩 */
-/* 说明：从 v9.9 起教学改为上方「弱指引」；TUT_TOTAL=0、TUT_STEPS=[]，旧的任务推进/任务条
- * 代码保留只为不破坏调用点。tutAdvance 因 tutStep>=TUT_TOTAL 会立即返回；tutMark/
- * tutTick 等仍维护旧计数或空转，不驱动任何可见任务。下方 showHint/hintOnce 才是现行提示。
- * HINT_SEEN 只是内存对象、不写入 localStorage，因此原注释说的「一辈子」实际是本次页面
+/* HINT_SEEN 只是内存对象、不写入 localStorage，因此上面注释说的「一辈子」实际是本次页面
  * 生命周期内（刷新/重开后清零），别把它当持久已读存储。 */
-/* 刷新教学任务条上的文字（任务 2/5：xxx）*/
-/* 旧任务条文字刷新，已被 v10.0 退役：无参数无返回值，取 #tutBar 存在就置空文本，避免旧文案
- * 残留（例如「任务 1/0：undefined」）。不显示任务条、不推进教学。 */
-function tutBarText(){
-  /* v10.0：任务条退役，这里不再产出任何「任务 N/M」文案（保留空函数以免旧调用点报错）*/
-  var el = document.getElementById('tutBar');
-  if (!el) return;
-  el.textContent = '';
-}
-/* 同步教学任务条的显示/隐藏与内容（非教学关隐藏）*/
+/* 同步教学任务条的显示/隐藏（非教学关隐藏）*/
 /* 旧任务条同步函数：无参数无返回值；#tutBar 存在时一律 display:'none'（任务条已退役）。
- * 被 hideAll、开局、教学退出/通关等大量调用，保留空语义避免旧调用点报错；不要误以为它
- * 还在根据 tutorial 展示任务。 */
+ * 被 hideAll、开局、教学退出/通关等大量调用；不要误以为它还在根据 tutorial 展示任务。 */
 function tutBarSync(){
   var el = document.getElementById('tutBar');
   if (!el) return;
   /* v10.0 修 bug（毛毛截图：教学关里还挂着「任务 1/0：undefined」）：
-     任务清单已撤（TUT_TOTAL=0、TUT_STEPS=[]），但这里还在按 tutorial 显示任务条，
-     于是拼出 1/0 与 undefined。现改为**永远隐藏**，任务条正式退役。 */
+     任务清单已撤、旧步骤代码已删，任务条正式退役，这里永远隐藏。 */
   el.style.display = 'none';
 }
-/* 记录一次教学旧步骤事件：@param {string} kind 事件类别；当前只认 'buff'，会把 tutBuffCount+1，
- * 其它值忽略。@returns {void}；不显示提示、不写存储。新弱指引不依赖它。 */
-function tutMark(kind){ if (kind === 'buff') tutBuffCount++; }      /* 第 4 步：点过强化卡 / 跳过 */
-/* 旧步骤判定：是否有任一塔升到 2 级。@returns {boolean}；只读 towers，无副作用。 */
-function tutAnyLv2(){                                              /* 第 3 步：任一塔升到 Lv2 */
-  for (var i = 0; i < towers.length; i++){ if (towers[i].lv >= 2) return true; }
-  return false;
-}
-/* 旧步骤判定：是否有任一塔已选择精通分支。@returns {boolean}；只读 towers，无副作用。 */
-function tutAnySpec(){                                             /* 第 4 步：任一塔选了精通分支 */
-  for (var i = 0; i < towers.length; i++){ if (towers[i].spec) return true; }
-  return false;
-}
-/* 旧步骤判定：是否任一主动技能进入计时（t>0）。@returns {boolean}；SKILLS 未定义时安全返回
- * false，元素为空也跳过。只读技能表，不释放技能。 */
-function tutSkillFired(){                                          /* 第 7 步：任一主动技能进入冷却 = 放过技能 */
-  if (typeof SKILLS === 'undefined') return false;
-  for (var i = 0; i < SKILLS.length; i++){ if (SKILLS[i] && SKILLS[i].t > 0) return true; }
-  return false;
-}
-/* 旧步骤判定：场上是否已有两座四邻相邻且元素不同的塔。@returns {boolean}；遍历每座塔的
- * 上下左右四个方向，用 towerAt 取格子，存在不同元素邻居即 true。只读塔/网格，无副作用。 */
-function tutHasAdjDiff(){                                          /* 第 2 步：存在相邻的不同元素塔（共鸣）*/
-  var nb = [[1,0],[-1,0],[0,1],[0,-1]];
-  for (var i = 0; i < towers.length; i++){
-    var t = towers[i];
-    for (var k = 0; k < 4; k++){
-      var o = towerAt(t.c + nb[k][0], t.r + nb[k][1]);
-      if (o && o.elem !== t.elem) return true;
-    }
-  }
-  return false;
-}
-/* 教学推进到下一步：更新任务条；进入第 4 步时记录基准计数，只认本步之后的点击 */
-/* 旧任务步骤的推进函数（现基本不生效）。无参数无返回值。
- * @description 当前 TUT_TOTAL=0，因此 tutorial 为真时 tutStep(1)>=0 会立即 return；即使
- * 强行改大 TUT_TOTAL，旧代码也仍按 TUT_STEPS 下标、addFloat 播报完成/下一任务，注意
- * TUT_STEPS 已空、步骤号与快照条件（5 步记塔数、6 步记强化点击基准）是历史版本残留。
- * 真正执行会更新 tutStep/tutSellBase/tutStep4Base、tutBarSync、飘字与 SFX.tutOk。 */
-function tutAdvance(){
-  if (!tutorial || tutStep >= TUT_TOTAL) return;
-  var done = TUT_STEPS[tutStep - 1];
-  tutStep++;
-  if (tutStep === 5) tutSellBase = towers.length;      /* 第 5 步（出售）：记塔数快照 */
-  if (tutStep === 6) tutStep4Base = tutBuffCount;      /* 第 6 步（选卡）：只认本步之后的点击 */
-  tutBarSync();
-  addFloat(W / 2, H * 0.42, '✅ 完成：' + done, '#7cf5c0');
-  addFloat(W / 2, H * 0.52, '下一任务：' + TUT_STEPS[tutStep - 1], '#ffd76a');
-  SFX.tutOk();
-}
-/* 教学任务检查（每帧调用）：按当前步骤判定是否达成（建塔→建不同系→升 2 级→抽强化卡…），达成则推进 */
-/* 旧步骤检查（由 16-loop.js 每帧在 tutorial=true 时调用）。无参数无返回值。
- * @description 按 tutStep 1～9 分别检查已建塔、异元素相邻、升 Lv2、精通分支、塔数减少
- * （出售）、强化点击计数超过基准、技能冷却、打开天气、打开图鉴；第 10 步原由通关收尾。
- * 现在 TUT_TOTAL=0，tutAdvance 立即返回，故这些条件只读检查但不会推进；保留兼容旧调用。
- * 帧内调用不写存储，若有推进则经 tutAdvance 写飘字/播合成音效并改 tutStep。 */
-function tutTick(){
-  if (!tutorial) return;
-  if (tutStep === 1){ if (towers.length >= 1) tutAdvance(); }                       /* 建塔 */
-  else if (tutStep === 2){ if (tutHasAdjDiff()) tutAdvance(); }                     /* 共鸣 */
-  else if (tutStep === 3){ if (tutAnyLv2()) tutAdvance(); }                         /* 升到 Lv2 */
-  else if (tutStep === 4){ if (tutAnySpec()) tutAdvance(); }                        /* 选精通分支 */
-  else if (tutStep === 5){ if (tutSellBase >= 0 && towers.length < tutSellBase) tutAdvance(); }  /* 出售 */
-  else if (tutStep === 6){ if (tutBuffCount > tutStep4Base) tutAdvance(); }         /* 选强化卡/跳过 */
-  else if (tutStep === 7){ if (tutSkillFired()) tutAdvance(); }                     /* 放主动技能 */
-  else if (tutStep === 8){ if (tutWxOpen) tutAdvance(); }                           /* 看天气说明 */
-  else if (tutStep === 9){ if (tutBookOpen) tutAdvance(); }                         /* 看图鉴 */
-  /* 第 10 步「守家」：由 tutorialClear() 收尾 */
-}
 /* 退出教学关（离开教学场景时调用，非教学中为空操作）*/
-/* 无参数无返回值；把 tutorial 置 false 并 tutBarSync（隐藏旧任务条）。不重置 tutStep、
- * HINT_SEEN 或战场；只负责退出模式语义，后续通常由 startLevel 重建开局。 */
+/* 无参数无返回值；把 tutorial 置 false 并 tutBarSync（隐藏旧任务条）。不重置 HINT_SEEN
+ * 或战场；只负责退出模式语义，后续通常由 startLevel 重建开局。 */
 function tutorialExit(){ tutorial = false; tutBarSync(); }
-/* 标记玩家打开过天气说明（旧第 8 步）。无参数无返回值；tutWxOpen=true，不显示提示/不写存储。 */
-function tutMarkWx(){ tutWxOpen = true; }        /* 天气面板打开过（第 8 步）*/
-/* 标记玩家打开过图鉴（旧第 9 步）。无参数无返回值；tutBookOpen=true，不显示提示/不写存储。 */
-function tutMarkBook(){ tutBookOpen = true; }    /* 图鉴打开过（第 9 步）*/
 /* 清理首页主按钮历史上可能残留的教学后缀，不再追加新后缀（按钮文案保持「▶ 开始防御」）。
  * 无参数无返回值；取 #startBtn，把 TUT_HINT_TXT 在字符串中的所有出现都 replace 成空，
  * 写回 textContent。不改按钮监听或其他属性。 */
@@ -1170,16 +1071,15 @@ function syncTutLabel(){                       /* 首页主按钮保持「▶ �
 }
 /* 教学通关结算：**不写 prog.unlocked / prog.best / prog.stars**，不弹「关卡完成」选关流程 */
 /* 教学关专属结算。无参数，无返回值；副作用：
- *   ① 停战场（running=false、paused=false），tutorial=false、tutStep=TUT_TOTAL(0)；
+ *   ① 停战场（running=false、paused=false），tutorial=false；
  *   ② 标记 prog.tutorialDone=true；首次（!tutReward）且当前没有待发额度（!pending）才把
  *      tutBonus 设为 50，之后 saveProg 持久化。重玩或已有待发额度不叠加；tutReward 要等
  *      startLevel(0) 真正发放后才置 true；
- *   ③ 同步任务条/首页文案、写 #tutDoneInfo 的成绩与奖励文案、显示 #tutDoneOv，飘字/播合成音。
+ *   ③ 隐藏旧任务条、同步首页文案、写 #tutDoneInfo 的成绩与奖励文案、显示 #tutDoneOv，飘字/播合成音。
  * 它不改正式解锁/最佳波次/星数，也不在此发金币（金币推迟到进第 1 关）；不写 td_best。 */
 function tutorialClear(){
   running = false; paused = false;
   tutorial = false;                                    /* 模式收尾：立刻回到普通流程语义 */
-  tutStep = TUT_TOTAL;                                 /* 剩余步骤一并判完成 */
   var first = !prog.tutReward;                         /* 奖励从未发放过 */
   var pending = (prog.tutBonus | 0) > 0;               /* 已有待发放额度（重玩不叠加）*/
   prog.tutorialDone = true;
@@ -1206,7 +1106,7 @@ function tutorialClear(){
  *   - BUFFS 重置为初始倍率对象（伤害/攻速/射程等），清契约、天气回稳、套装/裂隙/换批禁卡/
  *     换牌缓存与已见卡记录、连杀/震屏/金币飞行动画等；isDaily 与每日天气锁清零；
  *   - applyTalents 必须在 BUFFS 重建之后应用，否则永久天赋加成会被覆盖；最后置 running=true、
- *     paused=false、教学基准、1 倍速，hideAll/hideSel，更新关卡名，只对教学打开底部提示条，
+ *     paused=false、1 倍速，hideAll/hideSel，更新关卡名，只对教学打开底部提示条，
  *     initAudio/bgmPlay/startWave/updateHud/updateWaveInfo，首发延迟 6 秒，显示横幅/提示。
  * 它复制而不是调用 startLevel，未调用 resetRunState，也不写正式进度或存档（tutorialClear 才写）。 */
 function startTutorial(){
@@ -1238,7 +1138,6 @@ function startTutorial(){
   comboCount = 0; comboT = 0; skillResetAll(); coinFly = []; shakeT = 0;
   waveActive = false; waveBreak = 1.0; bannerT = 0; hurtT = 0;
   running = true; paused = false;
-  tutStep = 1; tutBuffCount = 0; tutStep4Base = 0;
   hideAll();
   hideSel();
   speedMul = 1; updateSpeedBtn();                      /* 教学关也回到 1x */
@@ -1249,9 +1148,8 @@ function startTutorial(){
   tutBarSync();
   showBanner('🎓 新兵训练');
   showTip('先点战场上的空地，建一座火焰塔');
-  /* v9.9 起任务清单已撤（TUT_TOTAL=0、TUT_STEPS=[]），旧的「任务 1/5」飘字却还在读 TUT_STEPS[0]，
-   * 每次进教学都会在屏幕中央闪出「任务 1/5：undefined」。根因是退役的任务条遗留调用；
-   * 改成一句不依赖旧任务数组的欢迎语，保留下方提示和全部教学机制，不再出现 undefined。 */
+  /* v9.9 起任务清单已撤；旧「任务 1/5」飘字因读已空数组曾显示 undefined。
+   * 现行欢迎语不依赖任何旧任务数组，只报一句固定文案；旧步骤代码已整段删除。 */
   addFloat(W / 2, H * 0.45, '🎓 新兵训练 · 先点亮你的第一座塔', '#ffd76a');
 }
 /* 开始指定关卡：重置战场与全部局内状态、套用关卡与每日修正、初始化天赋，然后弹开幕提示。无尽也走它开局 */
@@ -1300,8 +1198,6 @@ function resetRunState(){
   /* —— 节流计时 —— */
   if (typeof accentT !== 'undefined') accentT = 0;
   if (typeof tipT !== 'undefined') tipT = 0;
-  /* —— 教学弱指引：清掉「本局基准」（提示本身一辈子只说一次，不受影响）—— */
-  tutSellBase = -1;
   /* —— v9.13：两个「签名缓存」必须作废 ——
      ① sideSig：左侧信息栏的内容签名。它没变就不重绘 DOM，于是新一局会**留着上一局的侧栏内容**。
      ② bgKey / bgCv：战场静态层（网格+路径）缓存。key 含路径指纹，理论上换关会变，
@@ -1338,7 +1234,7 @@ function startLevel(i, asEndless, noIntro){
   towers = []; grid = {}; enemies = []; spawnQueue = [];
   beams = []; floats = []; parts = []; rings = [];
   MAXHP = 20; hp = MAXHP; goldSet(LEVELS[i].gold); wave = 1; kills = 0; built = 0;
-  /* ==== TUTORIAL_PATCH_V1：普通关卡开局 = 教学模式收尾（不在教学中时这两段都是空操作，行为与原先一致）==== */
+  /* ==== TUTORIAL_PATCH_V1：普通关卡开局 = 教学模式收尾（不在教学中时是空操作，行为与原先一致）==== */
   if (tutorial) tutorialExit();
   if (i === 0 && prog.tutBonus > 0 && !prog.tutReward){   /* 教学奖励：只发一次 */
     var tb = prog.tutBonus | 0;
@@ -1424,15 +1320,12 @@ function loadEndlessSave(){
 }
 /* 删除无尽存档（重开或结算后调用）*/
 /* 清除 `td_endless_save`（无尽中途存档）。无参数无返回值；异常吞掉，不影响其它键。
- * @description 注意现有源码里没有调用点：重开/新局顶多在下一次存档时覆盖，失败 gameOver 也
- * 没有调它，所以无尽失败后旧的中途存档仍可能让首页/选关提供「继续」。上方旧注释写的
- * 「重开或结算后调用」与现状不符，本次只注明、不改变行为。
- * 【2026-12-27 注】上面「没有调用点 / gameOver 也没调它」已过时：现行源码里有两处调用——
- *   ① 20-book.js 的 gameOver() 在 `if (endless) clearEndlessSave();` 处调用本函数，无尽模式失败时
+ * @description 有两处调用——
+ *   ① gameOver() 在 `if (endless) clearEndlessSave();` 处调用本函数，无尽模式失败时
  *      删除 td_endless_save；普通关卡失败不会动这个键；
  *   ② startEndless(silent) 在非 silent（明确开新无尽局：首页/选关/失败重试/暂停重开）时先调用
  *      本函数清旧档；silent=true 的续玩路径不会删档（resumeEndless 先读旧档再建局，原档保留到
- *      下一波自动存档或失败清理为止）。旧说明保留作历史记录。 */
+ *      下一波自动存档或失败清理为止）。 */
 function clearEndlessSave(){ try { localStorage.removeItem(ENDLESS_SAVE_KEY); } catch (e) {} }
 /* 从存档续玩：重建塔、金币、血量、强化 */
 /* 用 `td_endless_save` 继续无尽战局。无参数。
@@ -1628,14 +1521,10 @@ function startGame(){ hideAll(); startLevel(0); }
  *      addStarcore(gained)（<20 波不给；50 波给 5 颗，不是从 0 逐次累计的增量，设计见上方注释）；
  *   ⑤ #ovEndless 仅无尽显示，文本包含最高波次/本局评分/评分王/所得星核与累计星核；
  *      #talentBtn 仅无尽显示（inline-block）并写星核数；最后显示 #overOv、hideSel、播失败音。
- * @description 失败结算没有调用 clearEndlessSave，也不清 endless；因此最后一次每波自动存档
- *   仍留在 td_endless_save，首页/选关之后可能仍给「继续」入口（上方旧注释说清无尽存档与
- *   现状不符，本次只注明不改逻辑）。失败不涨 prog.dailyBonus、不写 prog.unlocked，普通
- *   关卡失败也不会得星核。
- * 【2026-12-27 注】上面「没有调用 clearEndlessSave」已过时：现行函数体开头有
- *   `if (endless) clearEndlessSave();`，无尽失败会删掉 td_endless_save（普通关卡失败不动该键）；
- *   全局变量 endless 本身在这里不清，仍为 true，直到下一次 startLevel/startEndless 重新赋值或界面流程处理。
- *   其余结论（不涨 dailyBonus、不写 unlocked、普通关卡失败不得星核）仍与现行代码一致。 */
+ * @description 函数体开头有 `if (endless) clearEndlessSave();`：无尽失败会删掉 td_endless_save，
+ *   普通关卡失败不动该键；全局变量 endless 本身在这里不清，仍为 true，直到下一次
+ *   startLevel/startEndless 重新赋值或界面流程处理。失败不涨 prog.dailyBonus、不写
+ *   prog.unlocked，普通关卡失败也不会得星核。 */
 function gameOver(){
   running = false;
   bgmSetVol(0.22);

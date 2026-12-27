@@ -1,38 +1,22 @@
 // ===== AI 余额（自助查询） =====
 /*
- * =========================== 文件级注释 ===========================
  * 本文件：tokens.js —— 「AI 余额自助查询」小部件
- * 用途：访客选择 AI 厂商（DeepSeek / Moonshot-Kimi / OpenAI），填入自己的 API Key，
- *       在浏览器端直接向各家官方余额接口发请求，显示剩余额度。
- *
- * 隐私说明：Key 只保存在访客自己的浏览器 localStorage，不上传任何服务器、
- *           不经任何中转，也没有人能看到（仅浏览器本地使用）。
- *           【2026-12-27 注】上面“不上传任何服务器”应按“不经过本站或任何第三方中转服务器”来理解：
- *           点击查询时，Key 会被放进 Authorization 请求头直接发往访客所选厂商的官方余额接口（见下方
- *           PROVIDERS 与 checkBalance），接收方是厂商的服务器；本站没有接收 Key 的接口，也不做代理。
- *           “仅浏览器本地使用”指本地保存、只与所选官方接口通信，不代表 Key 永远不离开浏览器或已被加密。
- *
- * 主要函数清单：
- *   - getByPath(obj, path)      按路径从对象里取值，支持 a.b[0].c
- *   - saveState()               把当前选的厂商 + Key 存到 localStorage
- *   - restoreState()            从 localStorage 恢复上次的厂商 + Key
- *   - clearTokensState()        清空本地保存的 Key/厂商，重置输入框
- *   - checkBalance()            构造请求头并调用对应厂商余额接口，展示结果
- *
- * 被哪些页面引用：index.html（AI 余额卡片）
- *
- * 【新手补充：运行方式与边界】
- *   - index.html 首屏后由 js/home/04-lazy-load-weather-tokens.js 在 load 事件里动态注入本文件，
- *     不是一开始就同步加载。查询/刷新/清除按钮的 onclick 分别调用全局 checkBalance / clearTokensState；
- *     本文件不自带按钮监听，也没有构建步骤。
- *   - 依赖的 DOM id：tokens-provider（厂商下拉框）、tokens-key（密码型输入框，粘贴 API Key）、
- *     tokens-result（结果区）。依赖浏览器 localStorage、fetch、document；不依赖本站后端。
- *   - 主要流程：saveState 保存选择 → restoreState 回填 → checkBalance 校验/读取本地状态/带 Authorization
- *     直连所选厂商 → getByPath 从返回 JSON 里取余额 → 用 textContent 显示；清除按钮删本地键并重置界面。
- *   - 隐私准确表述：Key 只发往所选厂商的官方地址；本站没有接收 Key 的接口，但浏览器 localStorage 是
- *     明文而非保险箱，同源脚本、能操作这台设备或浏览器配置的人可能读到。共用电脑别保存，用完点清除。
- *   - 修改注意：不要新增任何把 Key 发往非官方域名的逻辑；不要把厂商返回内容改回 innerHTML（有注入风险）。
- *     修改后需要同步引用页的 `?v=`（当前在 04 延迟加载器里）和 sw.js 的缓存版本；本任务只加注释不改版本号。
+ * 【用途】访客选择 AI 厂商（DeepSeek / Moonshot-Kimi / OpenAI），填入自己的 API Key，在浏览器端
+ *   直连所选厂商官方余额接口并显示剩余额度。
+ * 【谁加载/调用】index.html 首屏后由 js/home/04-lazy-load-weather-tokens.js（?v=8）在 window load 时
+ *   动态注入 tokens.js?v=4，不是首屏同步加载；页面按钮 onclick 调全局 checkBalance() / clearTokensState()；
+ *   本文件不自带按钮监听，也没有构建步骤。
+ * 【依赖】DOM：tokens-provider（厂商下拉框）、tokens-key（密码型输入框）、tokens-result（结果区）；
+ *   浏览器 localStorage、fetch、document；不依赖本站后端。
+ * 【主要流程】saveState 保存选择 → restoreState 回填 → checkBalance 校验/读取本地状态/带 Authorization
+ *   直连所选厂商 → getByPath 从返回 JSON 取余额 → 用 textContent 显示；清除按钮删本地键并重置界面。
+ * 【隐私】Key 保存在访客浏览器的 localStorage，查询时放进 Authorization 请求头直接发往所选厂商的官方
+ *   余额接口；本站没有接收 Key 的接口、也不做代理，但 localStorage 是明文而非保险箱，同源脚本、能操作
+ *   这台设备或浏览器配置的人可能读到；共用电脑别保存，用完点清除。
+ * 【函数清单】getByPath(obj, path) 按 a.b[0].c 取值；saveState/restoreState 存取所选厂商 + Key；
+ *   clearTokensState() 清空本地 Key/厂商并重置界面；checkBalance() 构造请求头、调用接口并展示结果。
+ * 【修改注意】不要新增任何把 Key 发往非官方域名的逻辑；不要把厂商返回内容改回 innerHTML（有注入风险）；
+ *   修改后同步引用页/加载器里的 ?v= 与 sw.js 缓存版本（当前 tokens.js?v=4）。
  * =================================================================
  */
 
@@ -88,7 +72,7 @@ function getByPath(obj, p) {
 }
 
 // 把当前选择的厂商 + Key 存到访客自己的浏览器本地
-// key 只在 localStorage，绝不上传服务器。清除按钮随时可删。
+// key 只存 localStorage；查询时只发往所选厂商官方接口，本站不接收也不代理。清除按钮随时可删。
 // 这两个是 localStorage 的键名（不是输入框的 id）：前者存所选厂商，后者存去掉首尾空白后的 Key。
 const SK_PROVIDER = "tokens_provider";
 const SK_KEY = "tokens_key";
@@ -196,7 +180,7 @@ function checkBalance() {
 
     .then(data => {
         const balance = getByPath(data, cfg.path);
-        // 2026-12-23：接口返回文本不再直接拼进 innerHTML；第二阶段改用 MMIcon.set 生成图标 + 已转义文字，防 XSS 的边界不变。
+        // 接口返回文本不直接拼进 innerHTML，改用 MMIcon.set 生成图标 + 已转义文字，防 XSS 的边界不变。
         // 原因：接口内容可能含 HTML/脚本字符，直接拼 innerHTML 会被浏览器当标记解析，形成 XSS（跨站脚本）风险。
         // 下面先建 span/b/small 节点再赋 textContent：只把余额当成纯文字，哪怕含 `<img ...>` 也只显示不执行。
         // 注意 class 先标为 tokens-ok，但取不到余额字段时也只是显示提示文字，不代表一定有余额（现状保留）。
@@ -227,11 +211,11 @@ function checkBalance() {
 }
 
 // 页面加载后：恢复上次的厂商 + Key；若已存有 Key，则自动再查一次（刷新后余额也在）
-// 2026-09-14 性能优化：本脚本改为「页面加载完成后才注入」（不抢首屏带宽），
+// 本脚本由 04-lazy-load-weather-tokens.js 在页面加载完成后才注入（不抢首屏带宽），
 // 那时 DOMContentLoaded 已经触发过，故这里必须兼容「事件已过」的情况，否则初始化不会执行。
 // 初始化：恢复上次选择的厂商/Key；如果恢复出了非空 Key，就立即调用 checkBalance 发一次查询（刷新后自动查余额）。
 // 副作用同 restoreState/checkBalance；不会主动保存，也不会把 Key 发给除所选官方厂商外的地址。
-// 自动查询是这里原有的用户预期；若以后要改成必须手动点查询，需要另行评审，不能在补注释时悄悄改。
+// 自动查询是这里原有的用户预期；若以后要改成必须手动点查询，需要另行评审。
 function tokensInit(){
     restoreState();
     const k = document.getElementById("tokens-key");

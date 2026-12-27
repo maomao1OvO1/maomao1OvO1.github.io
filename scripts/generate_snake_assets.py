@@ -55,7 +55,7 @@
   - 新增/删除素材时同步修改 OUT_DIR 下的文件清单、页面 CSS 与预览拼图的样例摆放。
 """
 # ============================================================================
-# 【2026-12-27 注】补充说明（上面的原 docstring 保持原样，这里只增补现状与用法细节）
+# 补充说明（上面的原 docstring 保持原样，这里只增补现状与用法细节）
 # ----------------------------------------------------------------------------
 # 一、输出与页面约定（2026-12-27 核对）
 #   · 共 17 张 PNG 写进仓库 assets/games/snake/：board_light / board_dark（640×640、不透明 RGBA），
@@ -104,7 +104,7 @@ TUBE_OUTLINE = 4.0                                     # 深青外轮廓厚度�
 RIM_RADIUS = TUBE_RADIUS + TUBE_OUTLINE                # 外轮廓半宽 = 34.5
 LIGHT_SIDE = 0.58                                      # 光源方向的水平分量大小（光从左上来，左侧更亮）
 LIGHT_VERTICAL = 0.81                                  # 光源方向的竖直分量大小（光从上来，上侧更亮）
-# 【2026-12-27 注】把光照公式一次说清：截面位置 u∈[-1,1]（-1 朝左上光源一侧，+1 朝右下背光侧），
+# 把光照公式一次说清：截面位置 u∈[-1,1]（-1 朝左上光源一侧，+1 朝右下背光侧），
 #   受光强度 lit = -方向分量 × u + 0.56 × sqrt(1-u²)。前一项是“左上方向平行光”的投影（u=-1 时水平管取 +0.81、竖直管取 +0.58），
 #   后一项 0.56 是“朝观察者（屏幕外）”的正面光分量，让管子中段也有体积感，而不是只在最上/最下一条线才亮。
 #   0.58 / 0.81 是经验分量（竖直略强于水平，合起来光大致来自左上约 54°）：调大 → 明暗反差更强，调小 → 更平；
@@ -116,7 +116,7 @@ LIGHT_VERTICAL = 0.81                                  # 光源方向的竖直�
 # ---------------------------------------------------------------------------
 def rgb(value: str) -> tuple[int, int, int]:
     """把 #RRGGBB 十六进制颜色转为 (r, g, b) 三元组。value 必须以 # 开头、共 7 个字符。"""
-    # 【2026-12-27 注】docstring 是调用约定；实现只做 lstrip("#") 再每两位取十六进制，没有校验长度——传错格式会抛 ValueError/IndexError。
+    # docstring 是调用约定；实现只做 lstrip("#") 再每两位取十六进制，没有校验长度——传错格式会抛 ValueError/IndexError。
     #   本文件里所有调用都传 7 个字符的 #RRGGBB，返回不含 alpha 的 (r, g, b)。
     value = value.lstrip("#")
     return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
@@ -176,7 +176,7 @@ GOLD_LIGHT = rgb("#FFF0B8")
 GOLD_DEEP = rgb("#E7A83D")
 
 # 棋盘色板：light 是近白的浅紫棋盘，dark 是深紫棋盘；两套都刻意压低了装饰对比，避免抢蛇与食物
-# 【2026-12-27 注】色板字典的键：bg_top / bg_bottom 是整块底色竖直渐变的两端；cell_a / cell_b 是 20×20 格子按 (x+y) 奇偶交替的两种底色；
+# 色板字典的键：bg_top / bg_bottom 是整块底色竖直渐变的两端；cell_a / cell_b 是 20×20 格子按 (x+y) 奇偶交替的两种底色；
 #   line 是网格线颜色；dot 是每格中心小圆点（“星屑落点”）；glow_a / glow_b 是左上与右下两团柔光的颜色；
 #   stars 是随机星屑依次可选的 4 种颜色；star_alpha=(lo, hi) 是星屑透明度的随机下/上限（深色棋盘上限更高，更明显一些）。
 BOARD_LIGHT = {
@@ -320,7 +320,7 @@ def profile_color(lit: float) -> tuple[int, int, int]:
     """把「受光强度」lit（约 -1 到 1，1 表示正对左上光源）换算成软陶管截面的 RGB。
     暗部由深青过渡到主色薄荷，再过渡到亮薄荷；最靠光源的一条截面叠奶油白柔和高光。
     颜色随 lit 连续变化，所以截面上是平滑渐变，不会出现一条条硬色带。"""
-    # 【2026-12-27 注】逐段：t=clamp(0.5+0.5×lit) 把 lit 映射到 0..1；t<0.5 在 MINT_SHADE→MINT_BASE 插值，t≥0.5 在 MINT_BASE→MINT_TOP 插值；
+    # 逐段：t=clamp(0.5+0.5×lit) 把 lit 映射到 0..1；t<0.5 在 MINT_SHADE→MINT_BASE 插值，t≥0.5 在 MINT_BASE→MINT_TOP 插值；
     #   spec=clamp((lit-0.35)/0.65) 只在受光超过 0.35 的截面开始叠奶油高光，最多混入 0.62×spec² 的 MINT_HILITE。
     #   改这里的色标/阈值会让所有蛇身、脖子与尾巴的明暗一起变；直身、转弯、尾巴共用这一个函数，拼接处颜色才一致。
     t = clamp(0.5 + 0.5 * lit)
@@ -361,7 +361,7 @@ def h_profile_image() -> Image.Image:
 def v_profile_image() -> Image.Image:
     """生成 400×400 的「竖直管截面颜色图」：每一整列同色（只随 x 变化），
     所以竖直相邻两格拼接时颜色连续。"""
-    # 【2026-12-27 注】当前脚本里没有调用点：竖直直身 body_v 是把水平直身 body_h 顺时针旋转 90° 得到的（旋转会带上自己的明暗方向），
+    # 当前脚本里没有调用点：竖直直身 body_v 是把水平直身 body_h 顺时针旋转 90° 得到的（旋转会带上自己的明暗方向），
     #   转弯用 bend_profile_image()，尾巴/脖子各自复用 h_profile_image()。本函数保留作与 h_profile_image 对称的参考实现（左侧亮）；
     #   若以后要直接画竖直管，可传 tube_layer(竖直中心线, color_map=v_profile_image())，但要先确认它与旋转版 body_v 的受光方向是否一致。
     img = Image.new("RGBA", (CANVAS, CANVAS), alpha(MINT_SHADE, 255))
@@ -383,7 +383,7 @@ def bend_profile_image() -> Image.Image:
     是连续自然的立体渐变，不会出现把两种渐变硬混出来的“X 形亮带”。粗管拐角内侧的中轴法线翻转处
     （圆弧半径 24 小于管半径 30.5）可能有一条很细的跳变，最后用 3px 高斯模糊把颜色图柔化（形状由蒙版决定，
     不受模糊影响）。只会给内芯半径 30.5 以内的像素填色，其余透明。"""
-    # 【2026-12-27 注】实现提示：这是脚本里最耗时的一步——对 400×400 共 16 万个像素逐个计算到三段中心线的最近点与光照（纯 Python 循环）；
+    # 实现提示：这是脚本里最耗时的一步——对 400×400 共 16 万个像素逐个计算到三段中心线的最近点与光照（纯 Python 循环）；
     #   整份脚本只调用一次（make_bend_ur），结果再被四张转弯图旋转复用。只为内芯半径 30.5 以内的像素着色；最后 3px 高斯模糊只柔化颜色，
     #   不改变管道形状（形状由 tube_layer 里的硬边蒙版决定）。改光照常量 LIGHT_SIDE/LIGHT_VERTICAL 或 0.56 时，这里与 lit_horizontal / lit_vertical 要一起改。
     cx, cy, rc = 74.0, 26.0, 24.0                        # 中心线圆弧的圆心与半径（设计坐标）
@@ -459,7 +459,7 @@ def tube_layer(points, color_map: Image.Image | None = None) -> Image.Image:
     ① 用 stroke_mask 画出半径 34.5（内芯 30.5 + 轮廓 4）的外轮廓蒙版并填深青色；
     ② 用半径 30.5 的内芯蒙版裁出颜色图（默认水平截面图；转弯传 bend_profile_image()，尾巴自行处理）；
     ③ 把内芯叠在外轮廓上。蒙版边缘的锯齿会在 400→160 的 LANCZOS 缩小里被平滑掉。"""
-    # 【2026-12-27 注】默认颜色图 h_profile_image() 只随 y 变化，适合中心线水平的管段；蛇颈（头部模板里那段水平脖子）也复用它，才能与 body_h 拼接处颜色连续。
+    # 默认颜色图 h_profile_image() 只随 y 变化，适合中心线水平的管段；蛇颈（头部模板里那段水平脖子）也复用它，才能与 body_h 拼接处颜色连续。
     #   转弯必须显式传 color_map=bend_profile_image()，否则水平截面图会在弯头画出横向色带；传别的颜色图时也要保证它的光照方向与相邻直身一致。
     outer_mask = stroke_mask(points, RIM_RADIUS)
     core_mask = stroke_mask(points, TUBE_RADIUS)
@@ -500,7 +500,7 @@ def make_body_h() -> Image.Image:
 
 def make_bend_ur() -> Image.Image:
     """「上+右」转弯基准：粗软陶圆管拐 90°，在圆弧中点 (57.6,42.4) 放一颗粉糖珠。返回 160×160 成品。"""
-    # 【2026-12-27 注】docstring 里的“圆弧中点 (57.6,42.4)”与几何/代码不符：圆心是 (74,26)、半径 24，
+    # docstring 里的“圆弧中点 (57.6,42.4)”与几何/代码不符：圆心是 (74,26)、半径 24，
     #   中点 = (74+24·cos135°, 26+24·sin135°) ≈ (57.03, 42.97)；代码实际把糖珠放在 (57.0, 43.0)（下方原注释也算出同一坐标）。以代码为准，旧 docstring 保留原文。
     layer = tube_layer(bend_ur_points(), color_map=bend_profile_image())
     # 圆弧中点 = 圆心 + 半径 × (cos135°, sin135°) = (74-16.97, 26+16.97) ≈ (57.0, 43.0)；略内收一点放在管道中心
@@ -706,7 +706,7 @@ def make_board(dark: bool) -> Image.Image:
     画法（在 1280×1280 画布上）：竖直底色渐变 → 逐格交替两种极接近的底色（方便数格子又不干扰蛇）
     → 细网格线 → 每格中心一个小圆点（星屑落点）→ 固定随机种子的低对比星屑（小圆点/四角星）
     → 左上与右下两团很淡的柔光。全部几何原创，固定种子保证每次重新生成结果一致。"""
-    # 【2026-12-27 注】参数 dark 只决定选 BOARD_DARK 还是 BOARD_LIGHT 色板；返回值最后由 BOARD_FINAL（640）做 LANCZOS 缩小，alpha 通道全为 255。
+    # 参数 dark 只决定选 BOARD_DARK 还是 BOARD_LIGHT 色板；返回值最后由 BOARD_FINAL（640）做 LANCZOS 缩小，alpha 通道全为 255。
     #   随机性只有一处：random.Random(20261227) 用于 74 次星屑撒点（i%3==0 画四角星、其余画小圆点）；种子是固定日期数字，保证每次生成逐像素一致。
     #   实现顺序：底色渐变/格子/网格/中心点直接画在主画布 img；星屑与两团柔光各画在透明 overlay 上再 alpha_composite（柔光是 26 层同心椭圆、每层 alpha 2.2，最后 GaussianBlur 10 化开）。
     pal = BOARD_DARK if dark else BOARD_LIGHT
@@ -784,7 +784,7 @@ def save_png(img: Image.Image, name: str, out_dir: Path) -> Path:
 
 def build_all(out_dir: Path = OUT_DIR) -> list[Path]:
     """按固定清单生成 17 张正式素材，返回写入的文件路径列表（顺序与清单一致，方便核对）。"""
-    # 【2026-12-27 注】清单顺序：2 张棋盘 → body_h / body_v → bend_ur / bend_rd / bend_dl / bend_lu → tail_right / tail_down / tail_left / tail_up
+    # 清单顺序：2 张棋盘 → body_h / body_v → bend_ur / bend_rd / bend_dl / bend_lu → tail_right / tail_down / tail_left / tail_up
     #   → head_right / head_down / head_left / head_up → food，共 17 张。旋转对应：body_v 是 body_h 顺时针 90°；
     #   bend_* 基准是“上+右（ur）”；tail_* / head_* 基准都是“朝右”，enumerate 的 turns=0/1/2/3 依次顺时针旋转 90° 得到 右→下→左→上。
     #   out_dir 会被每个 save_png 自动 mkdir -p；默认 OUT_DIR 就是仓库正式素材目录，覆盖前想清楚。
@@ -822,7 +822,7 @@ def build_all(out_dir: Path = OUT_DIR) -> list[Path]:
 
 def validate_outputs(out_dir: Path) -> None:
     """自检输出：文件齐全、RGBA 模式、尺寸正确、格子素材四角透明、棋盘不透明。不合格直接抛错，避免坏素材进仓库。"""
-    # 【2026-12-27 注】这里用的是 assert，触发即抛 AssertionError 中断（python -O 会跳过 assert，请不要用 -O 运行本脚本）。
+    # 这里用的是 assert，触发即抛 AssertionError 中断（python -O 会跳过 assert，请不要用 -O 运行本脚本）。
     #   检查对象分两组：
     #     · 两张棋盘（board_light / board_dark）：RGBA、640×640、alpha 极值必须恰好 (255, 255) 即整张不透明；
     #     · cell_names 里 15 张（4 头 + 2 直身 + 4 弯 + 4 尾 + 1 食物）：RGBA、160×160、四个角像素 alpha 为 0、整张 alpha 极值同时包含 0 与 255。
@@ -857,7 +857,7 @@ def build_preview(out_dir: Path, preview_path: Path) -> None:
     """把正式素材拼成一张检查图：上方左右两块棋盘（亮/暗）各摆一条示例蛇和食物；
     下方在亮/暗底带上各排一遍 16 张格子素材（每张 72px），用来肉眼检查高光、描边、接缝与透明度。
     预览图里的 “light / dark” 字样只出现在检查图，不会进入任何正式素材。"""
-    # 【2026-12-27 注】docstring 里“每张 72px”“16 张格子素材”与当前代码不符：底部素材条常量 tile=64（不是 72），
+    # docstring 里“每张 72px”“16 张格子素材”与当前代码不符：底部素材条常量 tile=64（不是 72），
     #   names 列表是 15 项（不是 16：17 张素材去掉两张棋盘），每张 64px、间隔 gap=6；亮/暗底带各排两行（第一行 8 张、第二行 7 张，每行 8 张是排版上限）。
     #   其余布局：画布 1320×990、底色 (244,241,249,255)；上方亮/暗棋盘各缩到 480px、裁成 radius=26 的圆角，x=160 与 x=680、y=44；
     #   棋盘里按 sample_a / sample_b 的 20×20 格坐标摆示例蛇与食物，每格 = 480/20 = 24px；预览里的英文标签用 Pillow 默认位图字体绘制，只存在于检查图。
@@ -927,7 +927,7 @@ def build_preview(out_dir: Path, preview_path: Path) -> None:
 
 def main() -> None:
     """命令行入口：解析 --preview（可选），生成全部素材、自检并打印清单与体积。"""
-    # 【2026-12-27 注】步骤：① argparse 解析 --preview（默认 None；仓库外检查图路径）与 --out（默认 OUT_DIR，会 resolve 成绝对路径）；
+    # 步骤：① argparse 解析 --preview（默认 None；仓库外检查图路径）与 --out（默认 OUT_DIR，会 resolve 成绝对路径）；
     #   ② build_all(out_dir) 写 17 张；③ validate_outputs(out_dir) 逐张断言；④ 统计总字节并逐张打印 名称/宽高/模式/体积；
     #   ⑤ 只有给了 --preview 才调用 build_preview（并打印“仅检查用，勿提交”）。
     #   注意：--preview 保护只针对预览图；--out 没有“必须在仓库外”的限制（它可以指向任意目录），不传 --out 时就是直接重写仓库正式素材。

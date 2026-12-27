@@ -1,61 +1,31 @@
 <!DOCTYPE html>
 
 <!-- ============================================================
-     五子棋（Gomoku / 连珠）网页小游戏
+     文件头｜五子棋（Gomoku / 连珠，games/gomoku.html）
 
-     【玩法说明】
-       · 黑棋先手，双方轮流在 15×15 棋盘上落子（棋盘用 CSS 渐变绘制网格）。
-       · 目标：在任意方向（横 / 竖 / 两条对角线）连成五枚同色棋子即获胜。
-         注：本游戏按"连成 5 枚及以上"判胜，不处理"长连/禁手"规则。
+     【玩法与胜负】15×15 棋盘，黑先，双方轮流落子；任意方向（横/竖/两条对角线）连成 5 枚及以上即胜
+       （含长连，不处理禁手）。每落一子后 checkWin(x, y, 玩家) 以落子点为中心，用 countLine 统计四个方向
+       正反两段同色连续子，合计 ≥ 5 判胜。判胜后置 gameEnd、recordWin 记该模式胜场、黑棋（玩家）获胜时
+       addScore() → reportScore("gomoku", 累计黑棋胜场)，最后 alert 提示获胜方。
+     【AI 模式】双人模式本地轮流；普通AI（ai）轮到白棋时用 Minimax + Alpha-Beta 剪枝 + 局面评估走子；
+       职业AI（pro）依赖 proAI.js，若 proAIMove 未定义则降级为普通AI。AI 模式玩家执黑(1)、AI 执白(2)；
+       AI 思考时点击不落子，重开会撤销未执行的 AI 定时器。
+     【数据约定】board[i][j]：0 空、1 黑、2 白（i 行、j 列，15×15）；统计按模式分桶保存在
+       localStorage["gomoku_stats_v2"]；成绩只通过 reportScore() 上报，没有其它远程 POST 链路。
 
-     【胜负判定】
-       · 每落一子后调用 checkWin(x, y, 玩家)：以落子点为中心，沿 4 个方向用
-         countLine 统计正、反两个方向同色连续子的数量，相加后 ≥ 5 即判胜。
-       · 判胜后 alert 提示获胜方、recordWin 记录该模式胜场，并置 gameEnd = true 停止本局。
+     【入口与依赖】从 index.html、games.html 的「五子棋」卡片进入；无构建步骤。
+       共享脚本：/site-config.js?v=8、/gate.js?v=6（访问校验生成物，源文件 device-check.js + anti-bot.js，不手改）、
+       report.js?v=5（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=27（defer）。
+       样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=26；内联样式只负责本页布局、棋盘与深色覆盖。
+       DOM：#mode 模式提示、#info 回合/思考提示、#stats 当前模式胜场；#board 由脚本生成 15×15 个 .cell，
+       格内插入 .piece.black-piece/.white-piece；#board-wrapper 只做毛玻璃底与间距；按钮内联 onclick 调用
+       setMode / toggleAIFirst / restart / resetStats。
+       几何：每个 .cell 的中心就是横竖线交叉点与星位（.cell.star）位置；#board 背景 tile 在每个 .cell 的 50%
+       处画线，棋子由 flex 居中在格心，点击某格即取最近的交叉点。
 
-     【是否上报成绩】
-       · 是。当执黑棋（代表玩家，color=1）获胜时调用 addScore() → reportScore("gomoku", wins)
-         上报玩家的累计黑棋胜场（先写本地待传队列，再尽力上传 Firestore，失败自动补传；
-         上报只有游戏 id 与累计胜场，不发棋盘或其它隐私信息）。详见下方对应函数注释。
-
-     【AI 模式】
-       · 双人模式：两名玩家本地轮流落子。
-       · 普通AI（ai）：轮到白棋时由程序自动走子，使用"Minimax + Alpha-Beta 剪枝 + 局面评估"。
-       · 职业AI（pro）：依赖外部 proAI.js，若加载失败则降级为普通AI。
-       · AI 回合归属：AI 模式里玩家只执黑(1)，AI 只执白(2)；AI 思考时点击棋盘不会替 AI 落子，重开会撤销尚未执行的 AI 定时器。
-
-     【数据约定】
-       · board[i][j]：0 = 空，1 = 黑棋，2 = 白棋。（i 为行、j 为列，棋盘 15×15）
-       · 统计按模式分开保存到 localStorage（键：gomoku_stats_v2）。
-     ============================================================ -->
-<!-- ============================================================
-     区块：文件头补充｜加载关系、DOM 约定、数据流与维护须知
-
-     【入口与外部依赖】
-       · 从 index.html、games.html 的「五子棋」卡片链接进入本页；无构建步骤，浏览器直接打开。
-       · 共享脚本：/site-config.js?v=8（站点配置）；/gate.js?v=6（访问校验，生成物，源文件为 device-check.js + anti-bot.js，不手改）；
-         report.js?v=5（提供全局 reportScore 成绩上报）；proAI.js（仅提供全局 proAIMove）；/site-shell.js?v=26（全站外壳，defer）。
-       · 样式：../bg.css?v=8（全站柔光背景）、/responsive.css?v=3（手机/平板/桌面适配补丁）、/site-system.css?v=25（全站外壳）；
-         下方内联样式只负责本页私有布局、棋盘与深色覆盖。
-
-     【DOM 约定（脚本操作的 id / class）】
-       · #mode 当前模式提示、#info 回合/思考提示、#stats 当前模式胜场；
-       · #board 棋盘容器（脚本生成 15×15=225 个 .cell，格子内插入 .piece.black-piece / .white-piece）；
-       · #board-wrapper 仅做毛玻璃底与间距；按钮用内联 onclick 调全局函数 setMode / toggleAIFirst / restart / resetStats。
-       · 2026-12-27 几何约定：每个 .cell 的中心就是横竖线的交叉点，星位（.cell.star）也画在中心；
-         棋盘线由 #board 的背景 tile 平铺在每格 50% 处，棋子由 flex 居中在格心，点击某格即取该格中心（最近的交叉点）。
-
-     【数据流】
-       · localStorage["gomoku_stats_v2"] ⇄ loadStats / saveStats → updateStatsDisplay() 写 #stats。
-       · board[i][j]（0空/1黑/2白）→ update() 按 .cell 出现顺序生成棋子；play() 落子 → checkWin() 判胜；
-         recordWin() 记本地胜场；仅黑棋(玩家)获胜时 addScore() 汇总黑胜场交给 reportScore("gomoku", wins)。
-       · 成绩上报只走 addScore() → reportScore() 这条链路；旧版无调用点的远程 POST 函数已移除。
-
-     【修改注意】
-        · 只补注释时不要重排/格式化；黑=1、白=2 是主程序约定（普通 AI 执白=2）；proAI.js 实际也把 1 当玩家(黑)、
-          2 当 AI(白) 使用，早期把颜色叫反的旧注释已在 proAI.js 校准。它第一版只是一步评分式 AI，本页在 proAIMove 未定义时降级为普通 aiMove()。
-       · AI 搜索很吃 CPU，aiTimeout=10000ms 是思考上限；局面评估/搜索未找到落点时 aiMove 有兜底评分，不要删。
-       · 改到被引用的资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME；本页不缓存棋局，刷新即重开。
+     【修改注意】只补注释时不要重排/格式化；黑=1、白=2 是约定，proAI.js 当前也把 1 当玩家（黑）、2 当 AI（白）。
+       AI 搜索很吃 CPU，aiTimeout=10000ms 是思考上限；局面评估/搜索未找到落点时 aiMove 有兜底评分，不要删。
+       改被引用资源版本时按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME；本页不缓存棋局，刷新即重开。
      ============================================================ -->
 <html lang="zh-CN">
 
@@ -131,22 +101,11 @@ body {
    backdrop-filter 同时写 -webkit- 前缀兼容 Safari；阴影让棋盘与整站柔光背景分层。 */
 /* ===== 棋盘容器 ===== */
 /* ------------------------------------------------------------------
-   【2026-10-14 手机端适配】溢出原因：棋盘写死 360px，外层 #board-wrapper 又是
-   inline-block + padding:15px（内边距额外加）→ 整组真实占位 360 + 30 = 390px，
-   正好等于 390px 手机的视口宽度，一点余量都没有；再叠上 body 默认的左右各 8px
-   边距，390px 的屏就已经在横向滚，360px 的屏更是溢出 30px 以上。
-   改法（只动 #board 自己的尺寸，外层 wrapper 一行不改）：
-     ① #board 宽度换成 min(360px, calc(100vw - 60px))：桌面上限仍是 360px，
-        外观与原来一模一样；窄屏取 calc(100vw - 60px)，这 60px 的来历是
-        wrapper 左右 padding 30 + body 左右边距 16 + 14px 安全余量；
-     ② 高度换成 auto + aspect-ratio:1/1：宽度缩了高度跟着缩，棋盘永远是正方形。
-   为什么棋盘缩小不用改网格线：线是 repeating-linear-gradient 画的，并且写了
-   background-size:100% 100% —— 背景图会被拉伸到棋盘实际大小，
-   24px（= 360 ÷ 15）的线距跟着等比缩放，棋子与线依旧对齐。
-   棋子本身是 grid 单元格的子元素，靠 1fr 轨道定位，也是自适应的。
-   【2026-12-27 注】上面“repeating-linear-gradient 的 24px 线距会跟着等比缩放”的说法与 CSS 规范不符
-   （repeating 渐变的色标是固定长度，不会随元素宽度缩放）。现已改用 calc(100% / 15) 的 tile 平铺画线，
-   详见下方“棋盘网格”区块的新说明；本段 2026-10-14 的尺寸适配结论（min() 宽度 + aspect-ratio）仍然有效。
+   棋盘尺寸：固定 360px 会在窄屏溢出视口，因此 #board 宽度取
+   min(360px, calc(100vw - 60px))（wrapper 左右 padding 30 + body 左右边距 16 + 14px 余量），
+   高度 auto + aspect-ratio:1/1 随宽度保持正方形；15×15 的格子由 grid 1fr 轨道自动等比缩小。
+   网格线用 calc(100% / 15) 的 tile 平铺绘制（每格一块、线在 tile 中心），随棋盘宽度等比缩放并与棋子对齐，
+   详见下方“棋盘网格”说明。
    ------------------------------------------------------------------ */
 
 #board-wrapper { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
@@ -167,10 +126,7 @@ body {
 
 /* 区块：棋盘网格 —— #board / background-image
    #board 是 15×15 的 CSS Grid（列/行各 15 条 1fr 轨道）；棋盘线不是 DOM 边框，而是背景渐变。
-   【2026-12-27 修正：棋子要落在线的交叉点上】旧画法用两层 repeating-linear-gradient 每隔固定 24px 画一条线：
-   桌面 360px 时线恰好压在格子边界上，而棋子由 flex 居中在格子中心 → 出现“棋子在格子中心、线在格子边”的错位；
-   窄屏格距不再是 24px 时，固定 24px 的线距还会和格子对不上。
-   现在的画法：把棋盘按 15×15 等分，每块背景小图（tile）恰好盖住一个 .cell，并在 tile 正中心画 1 条竖线 + 1 条横线：
+   画法：把棋盘按 15×15 等分，每块背景小图（tile）恰好盖住一个 .cell，并在 tile 正中心画 1 条竖线 + 1 条横线：
      · background-size: calc(100% / 15) calc(100% / 15)：tile 宽高等于格距，用百分比跟着 #board 实际宽度等比缩放
        （桌面 360/15=24px，390px 手机宽 330/15=22px），线距永远等于格距；
      · 线画在 tile 的 50% 处（calc(50% - 0.5px) 到 calc(50% + 0.5px)，即 1px 宽），所以 15 条竖线、15 条横线
@@ -197,7 +153,7 @@ body {
 
     background-color: #deb887; /* 棋盘底色 */
 
-    /* 2026-12-27：每格一块 tile，第一层竖线画在 tile 的 50% 处（to right），第二层横线画在 tile 的 50% 处（to bottom）；
+    /* 每格一块 tile，第一层竖线画在 tile 的 50% 处（to right），第二层横线画在 tile 的 50% 处（to bottom）；
        两个渐变的非线区域都是 transparent，互不遮挡；线宽 1px（0.5px 向两侧各留一半，线中心正好压在 50%）。 */
 
     background-image:
@@ -231,7 +187,7 @@ body {
 /* 区块：格子与点击热区 —— .cell
    每格占满一个 1fr 单元、position:relative 作为棋子定位父级；flex 居中让 80% 大小的棋子落在格心。
    cursor:pointer 提示可点；点击事件由 createBoard() 用 cell.onclick 绑定到 play(i,j)。box-sizing:border-box 保证边框不撑破等分网格。
-   【2026-12-27】格心就是棋盘交叉点（线由 #board 背景平铺画在每格 50% 处，见上方说明）；.cell 的整块方形区域
+   格心就是棋盘交叉点（线由 #board 背景平铺画在每格 50% 处，见上方说明）；.cell 的整块方形区域
    就是该交叉点的命中热区：区域内任一点到本格中心的距离都小于到其它格中心的距离，所以点在第 i 行第 j 列格内
    就落在 (i,j) 这个最近的交叉点上，无需另做坐标换算。 */
 .cell {
@@ -288,7 +244,7 @@ body {
 /* 区块：棋子外观 —— .piece / .black-piece / .white-piece
    .piece 是 update() 按 board 值动态插入的圆形子，宽高 80% 留出格子边线；pointer-events:none 让点击穿透到父格 .cell，
    否则点在棋子上时收不到格子 onclick。黑/白用径向渐变（高光在左上 35%）模拟立体感，box-shadow 做投影。
-   【2026-12-27】补 position:relative + z-index:1：星位 ::before 是绝对定位元素，默认绘制在普通流子元素之上；
+   position:relative + z-index:1：星位 ::before 是绝对定位元素，默认绘制在普通流子元素之上；
    把棋子显式抬高一层，保证有子时星位点被棋子盖住，不会画在棋子表面。宽高仍是 80%（桌面 19.2px，格距 24px），
    圆心仍由 .cell 的 flex 居中在格心，即交叉点。 */
 /* 棋子 */
@@ -344,9 +300,8 @@ button {
 }
 
 /* 区块：深色主题覆盖 —— body.dark-mode / .dark-mode button
-   由页首内联脚本按 localStorage["theme"] === "dark" 给 body 加 .dark-mode 后生效；
-   这是页面级手动深色覆盖（只改页面背景/文字与按钮），不等同于系统 prefers-color-scheme 自动暗色。
-   【2026-12-27 注】旧说明“=== "dark" 才加”不准确：脚本实际判断 theme !== "light"——只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本口径一致；prefers-color-scheme 是浏览器的系统配色媒体查询，本页没有使用它。 */
+   默认深色：只有明确保存 localStorage["theme"] === "light" 才不加 .dark-mode；
+   否则由页首 data-mm-theme-sync 首帧同步脚本与内联主题脚本加类（不使用 prefers-color-scheme）。 */
 /* ===== 深色模式 ===== */
 
 body.dark-mode{
@@ -401,13 +356,13 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
-<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-gomoku.png） -->
+<!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-gomoku.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/gomoku.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
@@ -426,7 +381,7 @@ body.dark-mode{
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站返回入口 —— a.mm-back-home：由 site-system.css 控制外观与长短文案；与下方旧 .back-home 返回小游戏按钮并存。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -435,12 +390,12 @@ body.dark-mode{
      本页的 addScore() 只在黑棋（玩家）获胜时调用它；分数要经过 report.js 的 GAME_LIMITS["gomoku"] 白名单与范围校验（0~1000000 的整数）。 -->
 <script src="report.js?v=5"></script>
 
-<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键，等于 "dark" 时给 body 加 .dark-mode；放在内容前以免先亮后暗闪烁。【2026-12-27 注】实际判断是 theme !== "light"：只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本一致。 -->
+<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键：默认深色，只有明确保存 "light" 才不加 .dark-mode（与上方 data-mm-theme-sync 首帧同步脚本一致）；放在内容前以免先亮后暗闪烁。 -->
 <script>
 
-// 初始化：读的是全站约定的 localStorage 键 "theme"，用严格等于比较值 "dark"；该键由全站主题切换器写入。
-// 【2026-12-27 注】上面“用严格等于比较值 'dark'”与实际不符：代码是 if(localStorage.getItem("theme") !== "light")，只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本口径一致。
-// 本段只给 body 加一次 .dark-mode 类，不写存储；localStorage 被禁用时访问可能抛错（与其它页面的主题读取写法相同，未改）。
+// 初始化：读全站约定的 localStorage 键 "theme"；默认深色，只有明确保存 "light" 才不加 .dark-mode，
+// 与上方 data-mm-theme-sync 首帧同步脚本口径一致；该键由全站主题切换器写入。
+// 本段只给 body 加一次 .dark-mode 类，不写存储；localStorage 被禁用时访问可能抛错（与其它页面的主题读取写法相同）。
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") !== "light"){
@@ -493,7 +448,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：棋盘 —— #board-wrapper 只负责毛玻璃衬底与留白；#board 是 15×15 的 CSS Grid，单元格与点击事件由 createBoard() 生成，
      每个 .cell 的点击调 play(i,j)，update() 按 board 数组往格子内插入 .piece 棋子；空棋盘是脚本生成，不是静态 HTML。 -->
-<!-- 2026-12-27 几何说明：#board 的背景 tile 把棋盘线画在每个 .cell 的正中心（即交叉点）；每个 .cell 同时是该交叉点的点击热区，
+<!-- 几何说明：#board 的背景 tile 把棋盘线画在每个 .cell 的正中心（即交叉点）；每个 .cell 同时是该交叉点的点击热区，
      棋子/星位都由格心居中定位，因此线、子、星位、命中区域天然对齐。 -->
 <div id="board-wrapper">
 
@@ -504,10 +459,8 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 区块：重新开始 —— onclick="restart()" 重建空棋盘、重置回合与结束标记，保留累计战绩并刷新 #stats；若开着 AI先手则重新安排 AI 先行。 -->
 <button onclick="restart()">重新开始</button>
 
-<!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()（按它自己的文件头说明，第一版是一步评分式 AI，搜索未完全接入）；
-     本页若发现 proAIMove 未定义会降级调用普通 aiMove()。注意：proAI.js 内部把 1 当玩家(白)、2 当 AI(黑)，
-     与本页主程序 1=黑、2=白 的约定相反，读两处代码时不要混淆（既有实现的不一致，只记录不改外部文件）。
-     【2026-12-27 注】上面“proAI.js 把 1 当玩家(白)、2 当 AI(黑)”的说法已过时：按 games/proAI.js 当前文件头与代码，它的数字角色与本页一致（1=玩家黑棋，2=AI 白棋），旧注释已在 proAI.js 里校准；职业 AI 落子同样调用本页全局 play(x,y,true)，由 play() 校验当前确为白方 AI 的回合。 -->
+<!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()，数字角色与本页一致（1=玩家黑棋、2=AI 白棋）；
+     职业 AI 落子同样调用本页全局 play(x,y,true)，由 play() 校验当前确为白方 AI 的回合。若 proAIMove 未定义，本页降级调用普通 aiMove()。 -->
 <script src="proAI.js?v=2"></script>
 
 <!-- 区块：五子棋主逻辑脚本 —— 统计存档 / 棋盘与落子 / AI 搜索与评估 / 胜负判定与成绩上报；全部函数为全局，供内联 onclick 与 AI 调用。 -->
@@ -748,7 +701,7 @@ function scheduleAIMove(delay){
 // - 二维数组 board 全部置 0（空）
 // - 用 dataset 记录行列坐标，并绑定点击事件 play(i,j)
 // - 棋盘一共 15×15 个格子
-// 2026-12-27：每个 .cell 的中心就是棋盘交叉点（棋盘线由 #board 背景 tile 画在每格 50% 处）；
+// 每个 .cell 的中心就是棋盘交叉点（棋盘线由 #board 背景 tile 画在每格 50% 处）；
 // 这里额外给标准 5 个星位（四角星 + 天元）的格子加 .star 类，CSS 用 ::before 在同一个格心画星位小圆点。
 /**
  * 初始化棋盘数据并生成 225 个可点击的 .cell 元素。
@@ -781,7 +734,7 @@ function createBoard(){
 
             cell.dataset.y = j;
 
-            // 2026-12-27：15 路五子棋的标准 5 个星位 = 天元 (7,7) + 四角星 (3,3)/(3,11)/(11,3)/(11,11)（下标从 0 起）。
+            // 15 路五子棋的标准 5 个星位 = 天元 (7,7) + 四角星 (3,3)/(3,11)/(11,3)/(11,11)（下标从 0 起）。
             // 注意不是 3×3 九点：只有角上的 4 个和正中 1 个，其余 4 个交点不算星位，所以不能简单把 3/7/11 两两组合。
             // 只加装饰类，不改变点击闭包与 board 数据。
             if ((i === 7 && j === 7) || ((i === 3 || i === 11) && (j === 3 || j === 11))) {
@@ -838,7 +791,7 @@ function play(x, y, byAI){
 
     if(checkWin(x, y, turn)){
 
-    // 【2026-12-27 注】先置 gameEnd 锁，再 recordWin/addScore/alert：alert 若被 site-icons.js 换成非阻塞页内提示层
+    // 先置 gameEnd 锁，再 recordWin/addScore/alert：alert 若被 site-icons.js 换成非阻塞页内提示层
     // （或将来改成异步提示），同步代码仍会继续执行；先上锁可确保本局后续任何重入（连点/过期回调）都在 play() 开头返回，
     // 不会重复 recordWin 或重复调用 reportScore（每局只上报一次）。提示与上报的参数/顺序保持原样。
     gameEnd = true;
@@ -1850,7 +1803,7 @@ document.getElementById("info").innerHTML = "黑棋先手";
 </script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 提供全站通用外壳行为；defer 表示解析完 HTML 后再执行、不阻塞前面的内容渲染。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

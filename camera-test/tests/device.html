@@ -19,8 +19,8 @@
     以内联基础样式为准；带 !important 的深色规则与后面第 2 段覆盖层仍生效。
   · 内联样式第 1 段：本页基础布局（卡片、条目、状态颜色 .ok/.no/.warn、深色基础配色）。
   · 内联样式第 2 段：「深色模式·黑调覆盖层」，位于共享样式与基础样式之后，统一主站深调色（!important）。
-  · /site-system.css?v=25：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=26（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
+  · /site-system.css?v=26：全站共享设计系统样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=27（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
   · 内联主脚本：一次同步采集 + 若干异步 / 事件更新（见脚本开头文件级说明）。
 【主要 DOM id】上列 25 个读数节点全部由内联脚本的 set(id, text, type) 写入；type 为 "" / "ok" / "no" / "warn"，
   对应 .value 叠加绿 / 红 / 橙状态色。按钮「刷新」用 location.reload()，返回按钮 .hardware-back 跳回 ../index.html。
@@ -46,8 +46,8 @@
   · detectBrowser() 依赖 UA 子串顺序：Edg/ 必须先于 Chrome/ 判断（Edge 的 UA 同时含 Chrome/ 与 Safari/）；
     Safari/ 还要排除 Chrome/。UA 可被修改，识别不到时返回「未知浏览器」，不要把它当安全判断依据。
   · 屏幕方向屏幕像素估算等依赖较新接口，代码已有 try/catch 或存在性判断；改这些分支时不要去掉兜底。
-  · 只改本页，不要与 hardware-lab/ 或其它测试页互相同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME 全站统一维护。
-    本轮只加注释，不改文案、数值、链接、脚本。原始文件约 1055 行、CRLF 行尾；脚本注释禁止出现 script 结束标签。
+  · 只改本页，不要和 hardware-lab/ 下的设备页或本目录其它测试页同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME
+    由全站统一维护（注释不代替版本递增）。原始文件约 1055 行、CRLF 行尾；脚本注释禁止出现 script 结束标签。
 ============================================================================
 -->
 <html lang="zh-CN">
@@ -183,10 +183,9 @@ button:active{
 }
 
 /* 区块：深色模式基础配色（body.dark-mode）
-   启用方式：脚本读 localStorage 的 "theme" 键为 "dark" 时给 body 加 dark-mode 类；本页没有主题切换按钮。
-   【2026-12-27 注】实际条件是 `theme !== "light"`：只有明确保存 "light" 才不加类，未保存或其它值都按深色
-   （全站默认深色）；本页不读旧键 darkMode。
-   这里覆盖 body 背景 / 字色、.desc、.card、.item 分隔线（#fff2 是低不透明度白线）、.label 与普通按钮；
+   启用方式：脚本读 localStorage 的 "theme" 键，判断 `theme !== "light"`：只有明确保存 "light" 才不加类，
+   未保存或其它值都按深色（全站默认深色）；本页没有主题切换按钮，也不读旧键 darkMode。
+   本段覆盖 body 背景 / 字色、.desc、.card、.item 分隔线（#fff2 是低不透明度白线）、.label 与普通按钮；
    button:not(.hardware-back) 排除返回按钮，避免改掉它的共享紫色外观。.ok/.no/.warn 状态色本身不加覆盖，
    深色下仍沿用绿红橙。后续 hardware.css 与第 2 段黑调覆盖层会再按各自特异性 / 顺序参与配色。 */
 body.dark-mode{
@@ -263,9 +262,9 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；?v=19 为全站统一版本，勿动。
-     【2026-12-27 注】注释里的 ?v=19 是旧值，下一行实际引用 /site-system.css?v=25，以实际链接为准。 -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；当前引用版本 ?v=25，由全站统一维护；
+     改样式表后要同步更新这里的 ?v= 与 sw.js 里同一资源的条目。 -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="ℹ️ 设备信息 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -275,7 +274,7 @@ body.dark-mode .hardware-back{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站链接（.mm-back-home）。若 /site-shell.js 启用会被移入统一顶栏；否则为普通链接。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -557,7 +556,7 @@ color:#777;
      HTML 中对应 id 的读数节点；部分能力是异步或事件驱动的：Permissions API 查询摄像头 / 麦克风权限状态、
      Battery Status API 读取电量并订阅变化、window online/offline、screen.orientation change。
    【加载与主流程】（脚本在 body 末尾，没有包在函数里，按书写顺序立即执行）
-     ① 同步主题：只读 localStorage 的 "theme" 键，为 "dark" 给 body 加 dark-mode 类；
+     ① 同步主题：只读 localStorage 的 "theme" 键，判断 `!== "light"` 为真就给 body 加 dark-mode 类；
      ② 定义 set(id,text,type)、yesNo(condition)、detectBrowser() 与常量；
      ③ 基本信息（platform / browser / language / timezone / online）；
      ④ 屏幕（screenSize / dpr / physicalEstimate / windowSize / colorDepth / orientation）；
@@ -586,10 +585,9 @@ color:#777;
 // 深色模式
 // ============================
 
-// 同步主站主题：localStorage 是浏览器按域名长期保存的键值对；这里只读取 "theme" 键、只认字符串 "dark"，
-// 【2026-12-27 注】“只认字符串 "dark"”已不准确：代码判断 `!== "light"`，只有明确保存 "light" 才不加
-// dark-mode，未保存或其它值都按深色（全站默认深色）。
-// 成立就给 body 加 dark-mode 类（只加不移除，不写存储；存储被浏览器禁用时 getItem 可能抛错，本页未 try/catch）。
+// 同步主站主题：localStorage 是浏览器按域名长期保存的键值对；这里只读取 "theme" 键、判断 `!== "light"`，
+// 只有明确保存 "light" 才不加 dark-mode，未保存或其它值都按深色（全站默认深色）。
+// 条件成立就给 body 加 dark-mode 类（只加不移除，不写存储；存储被浏览器禁用时 getItem 可能抛错，本页未 try/catch）。
 if(
     localStorage.getItem("theme")
     !== "light"
@@ -1422,7 +1420,7 @@ if(
 
 <!-- 全站共享外壳脚本（defer：文档解析完再执行）。负责顶栏、面包屑、页脚、公告等公共部分，并把本页的
      .hardware-back 返回按钮隐藏起来换成统一导航；与本页设备信息检测无关，不会额外采集硬件信息或申请权限。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

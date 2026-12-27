@@ -2,7 +2,7 @@
  * v8.25 静态按钮绑定自检（纯源码审计，不启动游戏）：找出 HTML 中所有带 id 的 <button>，在脚本里查 on('id' 或 getElementById('id').addEventListener 两种绑定形式，防止像 v8.18 天气页签、v8.21 成就页签那样“加了按钮忘绑点击”。另检查图鉴 8 个页签存在、已绑定，且渲染函数里的 id 表与 8 项一一对应。
  * 运行：node test/deep45b_uiwiring.js game.html（process.argv[2] 为单文件 HTML，必需）。
  * 依赖：仅 Node 内置 fs；没有假 DOM/Canvas、不 eval 游戏代码、不依赖 runner.js，也不写文件。
- * 判定：已知 3 个动态绑定按钮在 DYNAMIC_OK 白名单排除；其余静态按钮及 8 个页签、渲染 id 表每项都需命中绑定表，否则 fail 增加并最终退出 1。这里只能发现漏绑定/命名不对应，不能证明回调运行时行为正确。
+ * 判定：已知 4 个动态绑定/外部委托按钮在 DYNAMIC_OK 白名单排除；其余静态按钮及 8 个页签、渲染 id 表每项都需命中绑定表，否则 fail 增加并最终退出 1。这里只能发现漏绑定/命名不对应，不能证明回调运行时行为正确。
  * 改版注意：新增绑定封装写法时需扩展正则或白名单并说明理由；不要把未绑定的按钮乱加白名单来过关，也注意 DOM 用双引号而脚本匹配单引号这一假设。
  */
 
@@ -14,11 +14,12 @@ var html = fs.readFileSync(process.argv[2], 'utf8');
 var js = html.match(/<script>[\s\S]*?<\/script>/g).pop();
 
 /* 这几个按钮是「动态生成 + 走事件委托 / 在生成处绑定」，不适用静态检查 */
-// DYNAMIC_OK 白名单对象：键是按钮 id，值是为什么静态正则搜不到绑定的真实原因。refundBtn 在 #sel 点击委托里按 dataset.refund 判断；resoAllBtn 在 bindResoTreeClicks() 里按 b.id 绑定；swWxMore 在 updateSideBar() 生成后 addEventListener。只允许确实有动态路径的按钮在表里，不能把它当免检后门。
+// DYNAMIC_OK 白名单对象：键是按钮 id，值是为什么静态正则搜不到绑定的真实原因。refundBtn 在 #sel 点击委托里按 dataset.refund 判断；resoAllBtn 在 bindResoTreeClicks() 里按 b.id 绑定；swWxMore 在 updateSideBar() 生成后 addEventListener；shareBtn 带 data-mm-share，由全站 /share-lazy.js 的 document 点击委托接管（游戏内不放监听）。只允许确实有动态/外部委托路径的按钮在表里，不能把它当免检后门。
 var DYNAMIC_OK = {
   refundBtn:   '在 #sel 的点击委托里用 dataset.refund 判定',
   resoAllBtn:  '在 bindResoTreeClicks() 里按 b.id 绑定',
-  swWxMore:    '在 updateSideBar() 里生成后 addEventListener'
+  swWxMore:    '在 updateSideBar() 里生成后 addEventListener',
+  shareBtn:    '带 data-mm-share，由全站 /share-lazy.js 的 document 点击委托接管'
 };
 // 扫描 HTML 的静态 <button ... id="...">，把 id 收进 btns：正则要求 id 属性紧跟在 button 标签内，只支持字母/数字/下划线 id，并且要求 HTML 使用双引号，否则会漏检；/g 让 exec 循环全部命中。
 var btns = [];
@@ -49,6 +50,10 @@ console.log('=== ② 全量：静态按钮不能有「孤儿」（加了却点�
 var orphans = btns.filter(function(b){ return !onBound.has(b) && !DYNAMIC_OK[b]; });
 ok(orphans.length === 0, '全部 ' + btns.length + ' 个静态按钮都有绑定' + (orphans.length ? '（缺：' + orphans.join(', ') + '）' : ''));
 console.log('  （已知 ' + Object.keys(DYNAMIC_OK).length + ' 个走委托/动态绑定的按钮已排除：' + Object.keys(DYNAMIC_OK).join(' / ') + '）');
+/* 白名单里的 shareBtn 不是免检：必须仍带 data-mm-share，且页面确实引入了 /share-lazy.js，否则这条排除就是失效的借口 */
+var shareBtnTag = (html.match(/<button[^>]*\bid="shareBtn"[^>]*>/) || [''])[0];
+ok(shareBtnTag.indexOf('data-mm-share') >= 0 && html.indexOf('/share-lazy.js') >= 0,
+   'shareBtn 仍带 data-mm-share 且页面加载 /share-lazy.js（外部委托白名单有效）');
 
 // ③ 渲染表一致性：从游戏脚本匹配 var ids = {…} 取第一段花括号内文本（/var ids/ 可能匹配其它同名变量，需结合上下文复核），再用单引号字符串正则提取 id；要求提取数量与 TABS 相同(8)，且每个 id 都在 onBound 中，这样渲染出的页签才能点。
 console.log('=== ③ 图鉴页签的 id 表与绑定表要一一对应 ===');

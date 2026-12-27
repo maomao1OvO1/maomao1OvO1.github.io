@@ -33,7 +33,7 @@
     · screen.orientation：监听屏幕旋转变化
 
   【测试流程】
-    1. 页面加载后(深色模式判断之后)执行底部 <script> 中的检测逻辑；
+    1. 页面加载后(深色模式判断之后)执行底部内联脚本中的检测逻辑；
     2. 先调用 set() 工具函数，把读取到的值写入对应 id 的 DOM 元素；
     3. 基本信息类直接同步读取并写入；
     4. 权限类(摄像头/麦克风)与电池为异步读取，通过 await / Promise 处理；
@@ -46,10 +46,10 @@
 <!--
   补充：依赖、DOM、隐私与修改边界
   · 共享脚本：/site-config.js?v=8（尽早同步加载的站点配置）、/gate.js?v=6（defer 公共脚本）、
-    文末 /site-shell.js?v=26（defer 全站外壳）。本页所有检测都在下方自己的内联脚本中。
+    文末 /site-shell.js?v=27（defer 全站外壳）。本页所有检测都在下方自己的内联脚本中。
   · 样式依赖（按 head 中出现顺序）：../hardware.css?v=2 → 第一段内联 style（亮色基础与
     body.dark-mode 基础）→ 第二段内联 style（本页最终深色覆盖）→ ../../bg.css?v=8（全站背景）
-    → /responsive.css?v=3（响应式补丁）→ /site-system.css?v=25（全站基础样式）。后写层参与覆盖。
+    → /responsive.css?v=4（响应式补丁）→ /site-system.css?v=26（全站基础样式）。后写层参与覆盖。
   · DOM 绑定：除 #userAgent 直接写 textContent 外，脚本都通过 id 和 set(id,text,type) 写 .value 元素。
     #platform/#browser/#language/#timezone/#online；
     #screenSize/#dpr/#physicalEstimate/#windowSize/#colorDepth/#orientation；
@@ -256,7 +256,7 @@ body.dark-mode button:not(.hardware-back){
 /* 区块：本页最终深色覆盖层（body.dark-mode；在黑调上统一主色/紫标题，使用 !important 压过前层）
    注：HTML 给 #userAgent 写了内联 color:#777，本页没有专门覆写它的暗色规则；内联直接样式比
    从父级 .card/.item 继承的颜色更优先，暗色下它仍用 #777。若要改善主题可读性需单独处理该
-   内联样式或增加暗色规则；本轮只补注释，不修改。 */
+   内联样式或增加暗色规则。 */
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ====
    这段样式在 body 带有 .dark-mode 类时生效，用 !important 覆盖上方"基础主题"
    里的浅色规则，保证与主站深色体系一致。 */
@@ -301,8 +301,8 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -311,7 +311,7 @@ body.dark-mode .hardware-back{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站返回入口（.mm-back-home 指向主站根 /，只是链接，不参与检测） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -563,9 +563,8 @@ color:#777;
    orientation；window.devicePixelRatio/innerWidth/innerHeight；Intl.DateTimeFormat；localStorage/
    sessionStorage；"serviceWorker" in navigator。除最后直接写 textContent 的 #userAgent 外，DOM 写入
    都通过 set(id,text,type) 找已有 .value 节点；卡片 id 清单见文件头。
-   主要流程：① 只读 localStorage.theme，为 "dark" 时加 body.dark-mode；② 同步填基本信息、屏幕/像素估算、
-   【2026-12-27 注】第①步实际是 `theme !== "light"`：只有明确保存 "light" 才不加 dark-mode，未保存或其它值都
-   按深色（全站默认深色）；本页不读旧键 darkMode。
+   主要流程：① 只读 localStorage.theme，判断 `theme !== "light"`——只有明确保存 "light" 才不加 dark-mode，
+   未保存或其它值都按深色（全站默认深色）；本页不读旧键 darkMode；② 同步填基本信息、屏幕/像素估算、
    性能；③ 用 in/布尔探测手柄、振动、触摸、地理定位、电池，再经 yesNo/set 上色；④ 不 await 地发起
    两个权限查询和 getBattery 的 Promise 链，结果晚到会覆盖对应单元格；⑤ 用“写后删”试探两种 Web
    存储，读 cookieEnabled、探测 Service Worker、显示 UA；⑥ 给 online/offline 和屏幕方向 change
@@ -585,11 +584,9 @@ color:#777;
 // ============================
 // 深色模式
 // ============================
-// 读取 localStorage 中保存的主题值；若为 "dark" 则给 body 加上 dark-mode 类，
-// 使页面切换到深色外观（对应上方"深色模式·黑调覆盖层"样式）。
-// 区块：加载时主题恢复（只认 theme 键；不像 battery.html 那样兼容旧 darkMode==="1"）。
-// 【2026-12-27 注】实际判断是 `!== "light"`：明确保存 "light" 才不加 dark-mode，未保存或其它值都按深色
-// （全站默认深色）。
+// 读取 localStorage 中保存的主题值，判断 `!== "light"`——明确保存 "light" 才不加 dark-mode，
+// 未保存或其它值都按深色（全站默认深色）；只认 theme 键，不像 battery.html 那样兼容旧 darkMode==="1"。
+// 成立就给 body 加上 dark-mode 类，使页面切换到深色外观（对应上方"深色模式·黑调覆盖层"样式）。
 // 这里只读取，不写回也不监听变化；若存储访问被浏览器禁用而抛错，后面整段检测脚本都不会执行。
 
 if(
@@ -1387,7 +1384,7 @@ if(
 
 </script>
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

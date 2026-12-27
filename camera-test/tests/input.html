@@ -3,8 +3,8 @@
   文件：camera-test/tests/input.html（输入设备测试独立页面）
   用途：在当前页面监听并统计键盘按下/释放、鼠标指针位置与按键、滚轮、触摸点数和手柄按钮/摇杆变化，以及连接信息；
         用彩色事件日志辅助逐个检查输入设备是否响应。不测轮询率、延迟或按键无冲。
-  共享资源：/site-config.js?v=8（head 首部同步加载）；/site-system.css?v=25（全站设计系统基础层）；
-            /site-shell.js?v=26（页尾 defer 延后加载的共享外壳）。本页没有引用 ../hardware.css，
+  共享资源：/site-config.js?v=8（head 首部同步加载）；/site-system.css?v=26（全站设计系统基础层）；
+            /site-shell.js?v=27（页尾 defer 延后加载的共享外壳）。本页没有引用 ../hardware.css，
             亮色、深色覆盖和固定返回按钮等样式全部写在内联 style 中。
   DOM（Document Object Model，文档对象模型，即页面元素树）id：#keyboardStatus/#keyValue/#keyDownCount/#keyUpCount；
             #mouseStatus/#mouseValue；#touchStatus/#touchValue/#touchStartCount/#maxTouch；
@@ -14,11 +14,11 @@
             updateGamepadInfo() 每帧由 gamepadLoop() 轮询差异，仅变化时写日志 → resetAll() 清统计和日志。
   权限与隐私：本页只接收浏览器派发给当前页面的输入事件，只存在内存和当前 DOM，不上传、不写存储，刷新或清空即丢；
             加载时只读取 localStorage 的 theme 键。键盘/鼠标/触摸不需要额外授权，手柄通常先按一下按键才被浏览器发现。
-            监听器不调用 preventDefault，页面仍可正常滚动和按键操作。注意 addLog() 用 innerHTML 拼接事件字段，未做
-            HTML 转义；本页是本地诊断工具，不应把不可信输入引入其日志。
+            监听器不调用 preventDefault，页面仍可正常滚动和按键操作。addLog() 用安全 DOM 节点显示事件字段，
+            不解析 HTML；本页是本地诊断工具，仍不应把不可信输入写入日志。
   修改注意点：按钮/摇杆索引是浏览器标准映射；日志上限 50、摇杆变化阈值 0.15 是为控制日志量设的本页常量。改 DOM id、
             监听条件或 resetAll() 清理范围时同步核对注释；camera-test 与 hardware-lab 独立维护，不要跨目录同步。
-            共享资源版本 ?v= 与 sw.js 的 CACHE_NAME 由维护者统一递增，本轮不改数值。
+            共享资源版本 ?v= 与 sw.js 的 CACHE_NAME 由维护者统一递增（注释不代替版本递增）。
 -->
 <html lang="zh-CN">
 
@@ -293,7 +293,7 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="⌨️ 输入设备测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -303,7 +303,7 @@ body.dark-mode .hardware-back{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站返回入口与页面标题；.mm-back-home 指向主站根路径，供 site-shell.js 统一外框使用；下方 .hardware-back 由本页内联样式固定定位，只做相对路径跳转，不参与输入监听。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -584,7 +584,7 @@ class="value">
  * 流程：首屏恢复主题 → 注册各设备监听 → gamepadLoop() 通过 requestAnimationFrame（每帧调用的浏览器回调）轮询
  *   手柄并在变化时 addLog()；任意输入日志都置顶写入 #eventLog，最多 50 条 → resetAll() 清统计与日志。
  * 隐私与安全：按键名/指针/触摸/手柄 id 只在当前页面内存和 DOM 中，不写 localStorage、不发请求；开头只读取 theme。
- *   addLog() 使用 innerHTML 拼接事件文本和手柄 id 且未转义，是只读诊断页需要注意的风险。
+ *   addLog() 用 createElement + textContent/文本节点显示事件文本和手柄 id，不解析 HTML。
  * 修改注意点：事件名、pointerType 过滤、keydown 重复计数、轴变化阈值 0.15、日志上限 50，以及 resetAll() 不清理
  *   手柄连接信息等都是现状，不要顺手改逻辑。修改 HTML 时同步核对 id 和 onclick；注释里不得写 script 结束标签。
  */
@@ -592,9 +592,8 @@ class="value">
 // 深色模式
 // ============================
 
-// 仅在加载时读 localStorage.theme：严格等于 "dark" 才给 body 加 dark-mode，供本页两段内联样式使用；不写偏好、不监听运行中变化。
-// 【2026-12-27 注】实际条件是 `!== "light"`：只有明确保存 "light" 才不加 dark-mode，未保存或其它值都按深色
-// （全站默认深色）；本页不读取旧键 darkMode。
+// 仅在加载时读 localStorage.theme：判断 `!== "light"`——只有明确保存 "light" 才不加 dark-mode，未保存或其它值
+// 都按深色（全站默认深色）；供本页两段内联样式使用；不读旧键 darkMode、不写偏好、不监听运行中变化。
 if(
     localStorage.getItem("theme")
     !== "light"
@@ -633,7 +632,7 @@ let previousAxes=[];
  * @param {string} type 事件类别（如“键盘按下”）；@param {string} text 详情（event.key、按钮编号、手柄 id 等）。
  * @param {string} className 来源配色类，如 "log-keyboard"，会拼在基础类 .log 后。
  * @returns {void} 无返回值。
- * 副作用：创建 .log 子节点并用 innerHTML 拼入本地时间与 type/text（未转义）；用 prepend 放到 #eventLog 顶部；
+ * 副作用：创建 .log 子节点，用 textContent/文本节点写入本地时间与 type/text（不解析 HTML）；用 prepend 放到 #eventLog 顶部；
  *   子节点超过 50 个时循环移除 lastChild（最旧一条），防止持续输入让 DOM 无限增长；不写存储、不发请求。
  */
 // ============================
@@ -672,15 +671,43 @@ function addLog(
         now.toLocaleTimeString();
 
 
-    // 注意：type 与 text 来自事件字段或手柄 id，这里直接拼入 innerHTML，没有转义；这保留了原始显示，也是潜在的 HTML 注入点。
-    item.innerHTML =
-        '<div class="log-time">' +
-        time +
-        '</div>' +
-        '<b>' +
-        type +
-        '</b>　' +
-        text;
+    // 用安全的 DOM 节点组装日志：时间 / 类型 / 正文都走 textContent 或文本节点，
+    // 事件字段或手柄 id 等外部字符串不会被当成 HTML 解析（保持原来的显示结构）。
+    const timeEl =
+        document.createElement(
+            "div"
+        );
+
+    timeEl.className =
+        "log-time";
+
+    timeEl.textContent =
+        time;
+
+
+    const typeEl =
+        document.createElement(
+            "b"
+        );
+
+    typeEl.textContent =
+        type;
+
+
+    item.appendChild(
+        timeEl
+    );
+
+    item.appendChild(
+        typeEl
+    );
+
+    // 全角空格沿用原样式，作为纯文本节点追加在类型后面。
+    item.appendChild(
+        document.createTextNode(
+            "　" + text
+        )
+    );
 
 
     log.prepend(
@@ -1363,7 +1390,7 @@ gamepadLoop();
  * 清除本页累计的统计、显示和事件日志（“清除统计与记录”按钮的内联 onclick 调用）。
  * @returns {void} 无返回值。
  * 副作用：把 keyDownCount/keyUpCount/touchStartCount/maxTouch 归零并写回对应计数元素；重置 #keyValue/#keyboardStatus、
- *   #touchValue/#touchStatus、#mouseValue/#mouseStatus 的初始显示；用 innerHTML 清空 #eventLog 全部子节点；
+ *   #touchValue/#touchStatus、#mouseValue/#mouseStatus 的初始显示；用 textContent="" 清空 #eventLog 全部子节点；
  *   清空 previousButtons/previousAxes 差异快照，使下一帧以空基线重新比较。
  * 注意：不重置 activeGamepad，也不改 #gamepadStatus/#gamepadValue/#buttonCount/#axisCount；不会停止 gamepadLoop()。
  */
@@ -1440,13 +1467,13 @@ function resetAll(){
     // 清空日志容器会移除全部 .log 子节点，只影响本页显示，不涉及存储或网络。
     document.getElementById(
         "eventLog"
-    ).innerHTML="";
+    ).textContent="";
 
 }
 
 </script>
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

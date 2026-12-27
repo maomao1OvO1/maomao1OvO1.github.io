@@ -2,11 +2,10 @@
 
 - 本轮共收录 **20 条**，全部替换掉原来的 8 条自写语录；主题为开源、自由软件、开放网络、知识共享/开放获取与协作共创。
 - 展示格式统一为：`内容 ——作者`（页面只显示中文正文与作者；原文和来源不显示，保存在 `main.js` 的 `QUOTES` 数据里）。
-- 核对日期：**2026-12-24**（Asia/Shanghai）。
+- 核对日期：**2026-12-24**（Asia/Shanghai）。**下方 20 行核对表与证据全部保留，不删减。**
 - 核对方式：逐条用网络检索与页面读取比对原始出处；优先打开一手页面，部分一手站点在当前工具网络环境下无法直接抓取全文时，使用官方镜像/重复刊载页、RFC Editor、Internet Archive、学术论文等交叉核对，并保留一手页面 URL。每条的「对照来源」列在下方；Wikimedia、Mozilla、Creative Commons 等机构声明的对照有时是同机构另一页面/官方译文，已在备注中注明。无法找到可靠原文与出处的句子一律未收录。
 - 说明：没有收录共产主义/公有类政治口号。这类句子容易脱离语境或被当成标语，和“开源/共享”主题的联系也有争议；按提示选择更稳妥的开源、自由软件与知识共享来源。
-- 主题分布：开源/自由软件 9 条、开放网络/互联网 4 条、知识共享/开放获取 6 条、知识传承/牛顿 1 条。
-- 作者统计：8 位个人（Linus Torvalds、Eric S. Raymond、Richard Stallman、Vint Cerf、Aaron Swartz、Lawrence Lessig、Tim Berners-Lee、Isaac Newton）＋ 7 个机构/项目（Wikimedia Foundation、Mozilla、Open Source Initiative、Open Knowledge Foundation、Budapest Open Access Initiative、Creative Commons、Free Software Foundation），共 15 个不同来源。
+- 主题与作者统计（开源/自由软件 9、开放网络 4、知识共享 6、牛顿 1；8 位个人 + 7 个机构）见 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第六节。
 - 页面展示的中文为意译；准确原文见「原文」列。翻译追求自然、准确，不改变原意。
 
 | # | 展示文本（中文） | 作者 | 原文 | 一手来源 | 对照来源 | 核对日期 | 备注 |

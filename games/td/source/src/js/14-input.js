@@ -57,12 +57,11 @@ function hideSel(){ sel.style.display = 'none'; menuPause = false; pvClear(); SF
  * 上下各留 6px；px<W*0.5 点击左半边就把面板放右，否则放左。竖屏/正方形走底部抽屉：左右各 4px、
  * 距底 6px、限高 58vh，露出上半屏战场。只做显示选择，不改变任何战斗状态。 */
 function placeMenu(px, py){
-  /* v7.0 面板改为「侧边栏 + 自动躲开候选格」：
-     ①横屏：面板固定贴一侧、占满高度（8 座塔全部可见，不再被裁）；
+  /* v7.0 面板改为「侧边栏 + 自动躲开候选格」，现行 ELEMS 是 9 座塔（含机枪），面板遍历全部塔卡
+     并由 CSS 网格自动换行，卡片增多时靠 #sel 自身的 max-height + overflow-y 滚动查看：
+     ①横屏：面板固定贴一侧、占满高度，不再裁卡片；
      ②自动换边：候选格在左半屏 → 面板贴右；在右半屏 → 面板贴左 —— 射程圈永远不被挡住；
      ③竖屏：面板贴底、限高 58vh，上半屏战场照样看得见 */
-  /* 【2026-12-27 注】现行 ELEMS 已是 9 座塔（新增机枪），面板遍历全部塔卡并由 CSS 网格自动换行；
-     「8 座塔全部可见」是旧版口径，卡片增多时靠 #sel 自身的 max-height + overflow-y 滚动查看。 */
   sel.style.transform = 'none';
   var wide = W > H;
   if (wide){

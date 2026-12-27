@@ -1,63 +1,54 @@
 <!-- ============================================================
      🐟 大鱼吃小鱼 (Big Fish Eat Small Fish) — 文件头注释
      ------------------------------------------------------------
-     【玩法】玩家控制一条鱼，通过移动鼠标 / 手指拖动让它游动。
-             吃掉比自己「明显更大」(半径比>1.2) 的小鱼即变大并得分；
-             若碰到比自己大的鱼，则游戏结束。
+     【用途】Canvas 实时小游戏：鼠标/单指拖动控制玩家鱼游向目标点；碰到并吃掉比自身半径小
+             1.2 倍以上的鱼即 +1 分并变大（初始半径 20，上限 50）；撞上比自身大 1.2 倍以上、
+             且已过入场保护期的鱼则游戏结束。
      【核心机制】
-       1. 玩家鱼   ：初始半径 20，随吃鱼逐渐增大，上限 maxR=50。
-       2. 鱼群 AI  ：每条 AI 鱼感知视野内其他鱼，
-                    - 比自己大的鱼 → 视为威胁，朝远离方向逃；
-                    - 比自己小的鱼 → 视为猎物，朝其方向追；
-                    并带速度/转向速度/颜色/尾巴摆动相位等属性，
-                    速度与体型成反比（大鱼慢、小鱼快）。
-       3. 发射/命中判定：两鱼圆心距离 < 双方半径之和即触发碰撞；
-                     半径比 > 1.2 判定为「吃掉」或「被吃」，
-                     否则相互推开（可吃=绿光晕，危险=白光晕）。
-       4. 渲染      ：Canvas 2D 绘制简笔画（身体椭圆 + 大尾巴 + 眼睛），
-                     玩家鱼额外绘制发光中心圆点。
-                     （2026-12-27 重画：改为 drawImage 绘制 Python/Pillow 原创生成的软陶 PNG 素材——玩家紫身金冠鱼、
-                     薄荷/天蓝小鱼、杏橙/兰花粉中鱼、浆果红/葡萄紫大鱼，以及亮暗两套水下背景；只有图片尚未加载完成
-                     或加载失败时，才回退到上面说的椭圆简笔画。素材放在 assets/games/fish/，由 scripts/generate_fish_assets.py 生成。）
-       5. 控制      ：鼠标移动 / 单指拖动设定目标点，玩家鱼平滑移向目标点。
-     【是否上报成绩】⚠️ 会 —— 游戏结束时会调用外部 report.js 提供的
-                   reportScore("fish", score) 上报分数；同时用
-                   localStorage 记录最高分（键名 fish_high_score）。
-     【主题】跟随 <body>
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a> 的 dark-mode 类切换深/浅色背景（localStorage 记忆）。
+       1. 玩家鱼   ：初始半径 20、maxR=50；按面积吸收被吃鱼面积的 30% 成长。
+       2. 鱼群 AI  ：开局 15 条、每帧维持 15~22 条；视野 VIEW_DIST=180，体型差 1.1 倍决定追逃
+                    （大鱼慢、小鱼快）；只有 normal 性格会追猎，schooler / skittish / gentle /
+                    glider 不追猎物（详见 FISH_TEMPER 与 update()）。新鱼安全出生（距玩家额外
+                    200px、避开现有鱼），带 150 帧入场保护与 600 帧追猎玩家冷静期。
+       3. 碰撞判定 ：两鱼圆心距离 < 半径和才触发；半径比 > 1.2 判「吃掉」或「被吃」，否则按
+                    视觉间距 want = 半径和 + 8 + 0.12×半径和 做双向位置分离（可吃=绿环，危险=白环）。
+       4. 渲染      ：drawImage 绘制 Python/Pillow 原创软陶 PNG（玩家紫身金冠鱼 + 12 种 AI 鱼皮肤 +
+                    亮暗两套 800×800 背景 + 气泡），素材放在 assets/games/fish/，由
+                    scripts/generate_fish_assets.py 生成；图片未加载/失败时回退到 drawFishFallback()
+                    的椭圆简笔画。状态光环用实色描边，不用 shadowBlur。
+       5. 控制      ：mousemove / 单指 touchstart / touchmove 经 setTarget() 换算成 800×800 逻辑
+                    目标点；玩家按固定 60Hz 物理步长（1/60s）里的速度模型平滑移向目标点。
+     【是否上报成绩】会 —— 玩家被大鱼吃掉时调用 report.js 提供的 reportScore("fish", score)，
+                   由 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜；吃小鱼不上报。
+                   最高分存 localStorage 的 fish_high_score 键。
+     【主题】body.dark-mode 切换深/浅色（body 顶部主题脚本读 localStorage 的 theme 键：只有明确
+             保存 "light" 才不加 dark-mode，默认深色；其上还有 data-mm-theme-sync 首帧同步脚本）。
+             draw() 每帧读 body.dark-mode 选 bg_dark / bg_light 或兜底色，CSS 画布底色同步。
      【页面接入、区块索引与维护】
-       · 共享资源：head 加载 site-config.js?v=8、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=3、
-         site-system.css?v=25；成绩依赖 report.js?v=5；末尾 defer site-shell.js?v=26 提供全站外壳。
-       · 主要 DOM：canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score 当前分数、#stats 最高分、#info 顶部提示；
-         按钮通过内联 onclick 调用 resetStats() 与 restart()，返回入口 .back-home，全站入口 .mm-back-home。
-       · 数据：player、fishes、score、targetX/targetY、animId、frame 都在内存中；最高分写 localStorage 的 fish_high_score 键。
-         玩家被大鱼吃掉时调用 reportScore("fish", score)，由 report.js 先入本地待传队列、再尝试写入 Firestore 排行榜；
-         只有玩家吃小鱼不会上报，死亡时按最终 score 上报。主题读 localStorage 的 theme 键。
-       · 主要流程：脚本初始化画布与最高分 → restart() 重置玩家/鱼群并启动 requestAnimationFrame 循环 loop() →
-         update() 推进玩家、AI 追逃与碰撞（或结算死亡） → draw() 绘制背景/鱼群/提示 → 玩家被吃时上报并停止循环。
-        · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改 800×800 逻辑坐标、半径成长与可吃阈值 1.2、
-         每秒帧循环的速度上限 6 或 0.15 跟随系数、鱼群数量、存储键、游戏 id "fish" 以及 reportScore 的调用位置。
-         （【2026-12-27 下午注】上面“速度上限 6 / 0.15 跟随系数”是旧版逐帧写法，已在下午的手感修复中替换为“固定 60Hz 物理步长 +
-          真实时间累加器 + 玩家 360px/s 最大速度 / 3600px/s² 平滑加速 / 10/s 目标比例增益”；代价与数值口径详见 updatePlayerMotion()、
-          loop() 与 PLAYER_* 常量注释。公平规则、得分、半径成长、阈值 1.2、鱼群 15~22、存储键、reportScore 位置均未改。）
-        · 【2026-12-27 下午大改：碰撞分离 / 稳定拖动 / 6 种新鱼】用户实测“玩家与差不多大的鱼卡住、重叠、穿进鱼身体；按住拖动速度忽快忽慢；
-          鱼的种类太少”。改动：① 玩家移动改为固定步长（1/60s）里按真实时间积分的速度模型，输入仍只写目标点；② loop() 用真实 rAF 时间戳驱动
-          固定步累加器，60/120/30fps 在相同真实时间内的逻辑推进一致；③ 玩家与“不可吃鱼”（相近体型或入场保护期内的大鱼）改为六次迭代的
-          双向位置分离：分离目标距离 = 半径和 + 8 + 0.12×半径和（与鱼鱼分离同口径，抚平鱼头视觉穿模），按体型与“玩家是否主动推挤”分担位移，
-          玩家位移受边界约束、溢出量转给鱼，鱼的切向/玩家速度做滑动投影，被挤到画布外的鱼下一帧照旧安全重入场；吃/被吃判定仍按严格 1.2 倍
-          半径和接触，在分离之前结算；④ 新增 6 种原创鱼素材（small_lemon/small_coral/medium_jade/medium_cobalt/large_ember/large_tide），
-          配套温和性格（schooler/skittish/gentle/glider，只有 normal 会追猎；保护期与 600 帧冷静期规则逐条保留），素材版本 ?v=2（16 张）。
-          下列 2026-12-27 上午的旧注保留作历史，与当前实现不一致处以本段与各函数“下午注”为准。
-       · 2026-12-27 修复“鱼互相重叠/新鱼贴脸瞬死”时，只新增/调整了 AI 的出生、入场与分离约束，以及渲染方式：
-         玩家移动速度 6/系数 0.15、鱼群 15~22 条、吃/被吃 1.2 倍阈值、按面积吸收 30%、初始半径 20/上限 50、最高分键
-         fish_high_score 与 reportScore("fish", score) 的调用位置都保留。原 createFish 只用“距玩家圆心 ≥ 半径和 + 30px”
-         拒绝采样、不避开已有鱼，且大鱼会主动把玩家当猎物追——已验证会造成开局 3 秒内瞬死与鱼群叠成一坨；
-         因此出生改为同时保证远离玩家（额外 200px）与鱼鱼间距，并加有限帧数的入场保护（详见各函数注释）。
-         素材文件带 ?v=1 版本参数（【2026-12-27 下午注】现为 ?v=2，共 16 张：13 条鱼 + 2 背景 + 1 气泡）；改素材后提升页面里的素材版本，并由主维护者把素材加入 sw.js 预缓存、递增 CACHE_NAME。
-       · 主题：样式用 body.dark-mode 切换深/浅色背景，主题脚本位于 body 顶部并读取 localStorage；画布绘制函数 draw() 也会读取这个类决定填色。
-         （注：上一行原注释里混入的返回入口 HTML 是旧版图标替换留下的残留文本，实际规则就是跟随 body 的 dark-mode 类。）
-       · 素材维护：改视觉请改 scripts/generate_fish_assets.py 后重新生成 PNG，不要手改 PNG 或引入外部图片/emoji 鱼；
-         素材与游戏的约定是“图像正中心 = 碰撞圆心、图像半宽 = 2.2r”，改鱼素材尺寸/留白时两边必须同步。
+       · 加载顺序：<head> 依次加载 site-config.js?v=8、defer gate.js?v=6、site-icons.css?v=1、
+         defer site-icons.js?v=1（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=5
+         （位于 main 之后、主脚本之前，提供 reportScore()，主脚本执行时已就绪）、样式 bg.css?v=8、
+         responsive.css?v=4、site-system.css?v=26；末尾 defer site-shell.js?v=27 提供全站外壳；
+         主内联脚本在最后同步执行。
+       · 主要 DOM：<main id="gameMain"> 包住游戏主体（site-shell 的 header/footer 在 main 之外）；
+         canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score 当前分数、#stats 最高分、#info 顶部
+         提示、h1，以及视觉隐藏的 .game-sr-only h2（修复 h1→页脚 h3 的 heading-order）；按钮通过
+         内联 onclick 调用 resetStats() 与 restart()，返回入口 .back-home，全站入口 .mm-back-home。
+       · 数据与存储：player、fishes、score、targetX/targetY、animId、frame、lastFrameTime、
+         stepAccumulator 都在内存中；最高分写 localStorage 的 fish_high_score 键，主题读 theme 键。
+       · 主要流程：脚本启动时 initFishAssets() 登记 16 张素材 → restart() 复位玩家/鱼群/固定步累加器
+         → loop() 用 rAF 时间戳驱动的固定步累加器（1/60s 一步，单帧最多补 15 步）执行
+         updatePlayerMotion() → AI 追逃与安全重入场 → 鱼鱼分离 → 碰撞结算（吃/被吃/分离）→ 画布
+         draw() → 玩家被吃时上报并停止循环。
+       · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改 800×800 逻辑坐标、
+         半径成长与可吃阈值 1.2、玩家移动模型 PLAYER_MAX_SPEED=360px/s / PLAYER_ACCEL=3600px/s² /
+         PLAYER_SPEED_GAIN=10/s 与 FIXED_STEP=1/60、鱼群 15~22、存储键 fish_high_score、游戏 id
+         "fish" 以及 reportScore 的调用位置；入场保护 150 帧 / 追猎冷静 600 帧 / 避让 120px 等
+         规则常量见 update() 上方各常量注释。
+       · 素材维护：改视觉请改 scripts/generate_fish_assets.py 后重新生成 PNG，不要手改 PNG 或引入外部
+         图片/emoji 鱼；素材与游戏的约定是“图像正中心 = 碰撞圆心、图像半宽 = 2.2r（ART_SPAN）”，
+         改鱼素材尺寸/留白时两边必须同步；素材版本 ASSET_VERSION='?v=2'（16 张：13 条鱼 + 2 背景 +
+         1 气泡），改素材后提升页面里的素材版本，并由主维护者把素材加入 sw.js 预缓存、递增 CACHE_NAME。
      ------------------------------------------------------------
     ============================================================ -->
 <!DOCTYPE html>
@@ -110,11 +101,10 @@
             color: #6543a5;
         }
 
-        /* 区块：游戏画布 #gameCanvas：块级居中、圆角阴影、浅柔紫默认底；max-width:100% 与 height:auto 让窄屏等比缩放（配合 width/height 属性），触摸手势由 JS 处理所以禁止浏览器默认滚动。
-           2026-12-27：底色由浅蓝改为与 bg_light.png 顶部同色系的浅柔紫（#E5DEF9）；它只在背景 PNG 尚未加载完成/加载失败时露出，
-           让图片出来前后不会闪一块突兀的颜色。圆角 20px 会直接裁切画布内铺满 800×800 的背景素材。 */
+        /* 区块：游戏画布 #gameCanvas：块级居中、圆角阴影、浅柔紫默认底 #E5DEF9（与 bg_light.png 顶部同色系）；max-width:100% 与 height:auto 让窄屏等比缩放（配合 width/height 属性），触摸手势由 JS 处理所以禁止浏览器默认滚动。
+           底色只在背景 PNG 尚未加载完成/加载失败时露出；圆角 20px 会直接裁切画布内铺满 800×800 的背景素材。 */
         canvas {
-            /* 游戏画布：块级居中、浅蓝背景、圆角 + 阴影，禁用触摸滚动手势 */
+            /* 游戏画布：块级居中、浅柔紫兜底底色、圆角 + 阴影，禁用触摸滚动手势 */
             display: block;
             margin: 20px auto;
             background: #E5DEF9;
@@ -147,14 +137,14 @@
             margin: 5px;
         }
 
-        /* 区块：深色主题覆盖：页面加暗底白字、画布用深蓝底、按钮改深灰白字，返回按钮仍保持浅紫；要配合顶部脚本按 theme 添加的 body.dark-mode 类。 */
+        /* 区块：深色主题覆盖：页面加暗底白字、画布用深紫底 #221B40、按钮改深灰白字，返回按钮仍保持浅紫；要配合顶部脚本按 theme 添加的 body.dark-mode 类。 */
         body.dark-mode {
             /* 深色主题：暗背景 + 白字 */
             background: #121212;
             color: #FBF9FE;
         }
         body.dark-mode canvas {
-            /* 深色主题下的画布底色（深紫，与 bg_dark.png 顶部同色系；2026-12-27 由深蓝 #1a3a4a 改为 #221B40，作为背景图未就绪时的兜底） */
+            /* 深色主题下的画布底色（深紫 #221B40，与 bg_dark.png 顶部同色系，作为背景图未就绪时的兜底） */
             background: #221B40;
         }
         body.dark-mode button {
@@ -186,13 +176,13 @@
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
-<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-fish.png） -->
+<!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-fish.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/fish.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
@@ -208,16 +198,17 @@
 <meta name="twitter:title" content="大鱼吃小鱼">
 <meta name="twitter:description" content="大鱼吃小鱼 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-fish.png?v=2">
+<style>/* 视觉隐藏、保留在无障碍树的二级标题样式（修复 h1 后直接跳到页脚 h3 的 heading-order）。 */
+.game-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style>
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 
-<!-- 区块：页面顶部主题恢复脚本：在页面正文之前读取 localStorage["theme"]（浏览器按域名的本地键值存储），值为 dark 则给 body 加 dark-mode；只恢复配色、不开始游戏。【2026-12-27 注】上面“值为 dark 则加”不准确：脚本实际判断 theme !== "light"，只要不是明确保存的 "light" 就加 dark-mode（默认深色）；与上方 data-mm-theme-sync 首帧同步脚本口径一致。 -->
+<!-- 区块：页面顶部主题恢复脚本：在页面正文之前读取 localStorage["theme"]（浏览器按域名的本地键值存储），判断 theme !== "light"：只有明确保存 "light" 才不加 dark-mode（默认深色）；只恢复配色、不开始游戏，与上方 data-mm-theme-sync 首帧同步脚本口径一致。 -->
 <script>
-/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。只读 localStorage 的 theme 键，匹配 "dark" 就给 body.classList 添加 dark-mode；无返回值，不做游戏初始化。
- * 【2026-12-27 注】代码实际判断是 localStorage.getItem("theme") !== "light"：只有明确保存 "light" 才不加 dark-mode（默认深色），不是只在等于 "dark" 时才加；与上方 data-mm-theme-sync 首帧同步脚本一致。 */
+/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。只读 localStorage 的 theme 键，判断 localStorage.getItem("theme") !== "light"：只有明确保存 "light" 才不加 dark-mode（默认深色）；无返回值，不做游戏初始化；与上方 data-mm-theme-sync 首帧同步脚本一致。 */
     // 页面加载时读取 localStorage 中的主题设置：默认深色，只有明确保存 "light" 才不加 dark-mode
     if (localStorage.getItem("theme") !== "light") {
         document.body.classList.add("dark-mode");
@@ -226,6 +217,8 @@
 
 <!-- 区块：返回大厅与顶部 HUD：.back-home 链接到 ../games.html；#info 含操作提示与 #score，后者在吃鱼时由 update() 更新 textContent，也在 restart() 中清零。 -->
 <!-- 返回小游戏列表页的链接 -->
+<!-- 无障碍：游戏主体包进 <main id="gameMain"> landmark（不改 id/class/脚本选择器；site-shell 的 header/footer 在 main 之外），并配视觉隐藏的 .game-sr-only h2 修复标题层级。 -->
+<main id="gameMain">
 <a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏</a>
 
 <!-- 页面标题与顶部操作提示（移动鼠标/手指可控制鱼） -->
@@ -241,28 +234,30 @@
 <button onclick="restart()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
 
 <!-- 区块：游戏画布 #gameCanvas：width/height=800 是逻辑坐标，由 draw() 在上面的 2D 上下文绘制；实际显示由 CSS 等比缩放，setTarget() 负责把鼠标/触摸位置换算回逻辑坐标。 -->
+<h2 class="game-sr-only">大鱼吃小鱼游戏画布</h2>
 <!-- 游戏画布：逻辑尺寸 800x800 -->
 <canvas id="gameCanvas" width="800" height="800"></canvas>
 
-<!-- 区块：成绩依赖与主游戏脚本：report.js?v=5 在主脚本之前加载并提供 reportScore()，它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
+</main>
+
+<!-- 区块：成绩依赖与主游戏脚本：defer report.js?v=5 在主脚本之前加载并提供 reportScore()（脚本执行时已就绪），它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
 <!-- 引入成绩上报脚本 report.js（供 reportScore 使用） -->
-<script src="report.js?v=5"></script>
+<script defer src="report.js?v=5"></script>
 <script>
     // ============================================================
 /* 脚本：大鱼吃小鱼主逻辑（站长自研）。依赖 #gameCanvas 的 2D 绘图上下文、#score、#stats，以及外部 reportScore()。
- * 主要流程：updateStatsDisplay() 先读最高分 → restart() 初始化并请求动画帧 → loop() 每帧 update()（玩家追目标、AI 追逃、碰撞）再 draw() →
+ * 主要流程：updateStatsDisplay() 先读最高分 → restart() 初始化并请求动画帧 → loop() 每帧 update()（玩家移动、AI 追逃、鱼鱼分离、碰撞）再 draw() →
  * 玩家被大鱼吃掉时 gameOver=true、最高分结算上报并停止后续循环。
- * 修改注意：画布逻辑坐标 800×800 与 CSS 显示尺寸分离，输入必须经 setTarget() 缩放换算；半径单位是逻辑像素。
- * 别改半径 1.2 倍吃鱼阈值、玩家最大半径 50、初始半径 20、每帧速度上限 6、追逃范围 180、鱼群 15~22 条、存储键 fish_high_score、分数上报 id "fish"。
+ * 修改注意：画布逻辑坐标 800×800 与 CSS 显示尺寸分离，输入必须经 setTarget() 缩放换算；半径单位是逻辑像素；
+ * 玩家移动为固定 1/60s 物理步内按真实时间积分的速度模型（PLAYER_MAX_SPEED=360px/s、PLAYER_ACCEL=3600px/s²、PLAYER_SPEED_GAIN=10/s），
+ * loop() 由真实 rAF 时间戳驱动固定步累加器（单帧最多计入 0.25s、最多补 15 步）。
+ * 别改 1.2 倍吃鱼阈值、玩家最大半径 50、初始半径 20、追逃范围 180、鱼群 15~22 条、存储键 fish_high_score、分数上报 id "fish"。
  * 改完要同步引用页 ?v= 与 sw.js 的 CACHE_NAME；仅补注释不应改这些数值、随机逻辑或渲染效果。
- * 【2026-12-27 维护更新】新增素材预加载（/assets/games/fish/ 下 10 张 PNG，素材版本 ?v=1）、安全出生采样、
- * 有限帧入场保护和鱼鱼分离；update()/drawFish()/draw() 的具体改动见各函数上方“2026-12-27 变更注记”。
+ * 素材：/assets/games/fish/ 下 16 张 PNG（13 条鱼 + 2 背景 + 1 气泡），版本 ?v=2（ASSET_VERSION）；图片未就绪/失败时
+ * draw() 自动回退纯色/椭圆简笔，不影响逻辑与碰撞。AI 规则：安全出生采样、有限帧入场保护（150 帧）、追猎玩家冷静（600 帧）、
+ * 鱼鱼分离与玩家-鱼分离（want = 半径和 + 8 + 0.12×半径和，resolvePlayerFishContacts() 六次迭代、pushFishApart() 是单条求解步骤），
+ * 12 种皮肤与 FISH_TEMPER 性格（只有 normal 会追猎）。
  * 公开只读调试接口 window.MMFishDebug.snapshot() 仅用于自动化验收读取状态（返回深拷贝，没有任何改分/设状态方法）。
- * 【2026-12-27 下午维护更新（手感与鱼种）】素材 16 张（?v=2）；玩家移动改为真实时间速度模型（最大 360px/s、加速 3600px/s²、目标比例增益 10/s，
- * 全部在固定 1/60s 物理步内积分）；loop() 改为真实时间戳驱动的固定步累加器（每次 rAF 最多补 15 步，单帧最多计入 0.25s）；
- * 玩家与不可吃鱼（相近体型 / 入场保护期内大鱼）改为 resolvePlayerFishContacts() 六次迭代双向分离（want = 半径和 + 8 + 0.12×半径和，
- * pushFishApart() 是单条求解步骤）；新增 6 种皮肤与 FISH_TEMPER 性格。规则常量、得分、最高分键、reportScore 调用位置不变。
- * 旧注释里的“每帧速度上限 6 / 0.15 跟随系数”“10 张素材 / ?v=1”等表述以本段和各函数“下午注”为准。
  */
     // 大鱼吃小鱼 - 速度适中版（鱼慢，玩家跟手）
     // ============================================================
@@ -330,10 +325,10 @@
     updateStatsDisplay();  // 页面加载时即刷新一次最高分显示
 
     // ----- 游戏状态 -----
-    // 玩家鱼对象：位置(x,y)、半径 r、最大半径 maxR、朝向 angle
+    // 玩家鱼对象：位置(x,y)、半径 r、最大半径 maxR、朝向 angle、当前速度 vx/vy
 // 所有坐标与半径都以画布逻辑像素计：玩家出生在中心，初始半径 20，成长上限 maxR=50（在 update() 碰撞吃鱼时使用），angle 是朝向弧度。
-    // 【2026-12-27 下午注】player 新增 vx/vy：玩家当前速度（逻辑像素/秒），由 updatePlayerMotion() 按真实时间加速/减速/滑动投影维护；
-    // 初始为 0，restart() 时清零。旧代码没有速度状态（每帧固定步长直接位移）。
+    // vx/vy 是玩家当前速度（逻辑像素/秒），由 updatePlayerMotion() 按真实时间加速/减速维护，被鱼挡住时由 resolvePlayerFishContacts() 做滑动投影；
+    // 初始为 0，restart() 时清零。
     let player = { x: W / 2, y: H / 2, r: 20, maxR: 50, angle: 0, vx: 0, vy: 0 };
     let fishes = [];            // 鱼群（AI 鱼对象数组）
     let score = 0;              // 当前得分（吃到一条小鱼 +1）
@@ -342,20 +337,17 @@
         targetY = W / 2;        // 玩家目标点 Y
     let animId = null;          // requestAnimationFrame 的句柄（用于取消动画）
     // 术语：requestAnimationFrame（简称 rAF）是浏览器提供的动画帧接口，会在下一次重绘前调用回调（通常约 60 次/秒），比 setInterval 更贴合屏幕刷新节奏；本页用 loop() 递归预约它来驱动每帧的 update() 与 draw()。
-    let frame = 0;              // 帧计数器（用于尾巴摆动相位计算）
-    // 【2026-12-27 下午注】frame 现在只在固定物理步（update）前 +1，因此 60fps 下每秒 +60，与刷新率（rAF 次数）无关；
-    // 尾巴/气泡等装饰动画因此保持固定节奏，不随 120Hz/30Hz 变快或变慢。
-    // 【2026-12-27 注】frame 除用于尾巴摆动相位外，还驱动 drawFish() 里整图轻摆（sway）以及 drawBubbles() 的气泡上浮/左右摆动进度。
+    let frame = 0;              // 固定物理步计数器（每执行一个固定步 +1）：用于尾巴摆动相位，也驱动 drawFish() 的整图轻摆（sway）与 drawBubbles() 的气泡上浮/左右摆动进度
+    // frame 只在固定物理步（update）前 +1，因此 60fps 下每秒 +60，与刷新率（rAF 次数）无关；尾巴/气泡等装饰动画保持固定节奏，不随 120Hz/30Hz 变快或变慢。
     let fishSeq = 0;            // 每条鱼的唯一编号（只用于调试快照/测试区分新旧鱼，不影响玩法）
 
-    // ----- 原创素材预加载（2026-12-27）-----
-    // 图片只在脚本启动时创建一次（每个素材一个 Image 对象，共 7 张鱼 + 2 张背景 + 1 张气泡），之后每帧 draw() 只做 drawImage；
+    // ----- 原创素材预加载 -----
+    // 图片只在脚本启动时创建一次（每个素材一个 Image 对象，共 13 张鱼 + 2 张背景 + 1 张气泡 = 16 张），之后每帧 draw() 只做 drawImage；
     // 不在 draw() 里 new Image，也不每帧读 localStorage。素材路径用站点根绝对路径：页面在 /games/fish.html，
     // 素材在 /assets/games/fish/，在本地 http 服务器（仓库根做站点根）与线上 GitHub Pages 都指向同一个位置。
     // 每个 Image 都绑定 onload/onerror：ready=false 时 draw() 自动回退到纯色背景/椭圆简笔画，游戏逻辑与碰撞完全不受影响。
     const ASSET_BASE = '/assets/games/fish/';     // 素材目录（以站点根为 /）
-    // 【2026-12-27 下午注】素材从 10 张扩到 16 张（新增 6 条鱼，见 initFishAssets），统一把版本从 ?v=1 提升到 ?v=2：
-    // 旧 10 张 URL 的查询串变化后不会被旧 Service Worker 里的 ?v=1 缓存命中，新 6 张是新 URL；sw.js 的 CORE_ASSETS 需由主维护者同步为 ?v=2 并追加 6 条。
+    // 素材共 16 张、统一 ?v=2；改素材版本时 sw.js 的 CORE_ASSETS 需由主维护者同步更新（并递增 CACHE_NAME）。
     const ASSET_VERSION = '?v=2';                  // 素材版本参数：重画素材后递增（并同步 sw.js 预缓存，由主维护者统一处理）
     const ART_SPAN = 2.2;                          // 每张鱼素材“图像半宽 = 2.2 × 碰撞半径 r”（与 generate_fish_assets.py 的 ART_SPAN 一致）
     const FISH_ASSETS = {};                        // 素材登记表：键 → { img: Image 对象, ready: 是否可绘制, failed: 是否加载失败 }
@@ -363,14 +355,14 @@
         small_mint: '#57D8C2', small_sky: '#7CBBF4',
         medium_apricot: '#F5AC62', medium_orchid: '#EE86C1',
         large_berry: '#AD3B64', large_grape: '#6346C1',
-        // 【2026-12-27 下午新增 6 种鱼的兜底主色】与 scripts/generate_fish_assets.py 里各规格 colors.base 完全一致；
-        // 图片被阻断/加载失败时 drawFishFallback() 用它们画椭圆鱼，新鱼种在断图时仍能靠颜色区分。
+        // 新增 6 种鱼的兜底主色，与 scripts/generate_fish_assets.py 里各规格 colors.base 完全一致；
+        // 图片被阻断/加载失败时 drawFishFallback() 用它们画椭圆鱼，断图时仍能靠颜色区分。
         small_lemon: '#F6D34C', small_coral: '#FF8E84',
         medium_jade: '#2FAD93', medium_cobalt: '#4C6FE0',
         large_ember: '#F07A3E', large_tide: '#3A8FC0',
     };
-    // 【2026-12-27 下午新增】12 种 AI 鱼皮肤 → 性格（temper）。旧 6 种保持 'normal' 的原有追猎行为不变；
-    // 新增 6 种里只有 large_ember 是 normal（保留原始追猎，连同 600 帧冷静期与 150 帧入场保护），其余 5 种是“温和”性格：
+    // 12 种 AI 鱼皮肤 → 性格（temper）。前 6 种保持 'normal' 的原有追猎行为；
+    // 后 6 种里只有 large_ember 是 normal（保留原始追猎，连同 600 帧冷静期与 150 帧入场保护），其余 5 种是“温和”性格：
     //   schooler（small_lemon 合群）：不追任何猎物；非入场/无威胁时朝视野内最近的同种伙伴游，速度不因社交加速；
     //   skittish（small_coral 胆小）：不追猎物；遇到威胁时逃跑加速上限 2.5（normal 为 2.0），其余照旧；
     //   gentle（medium_jade 温和）：不追猎物（AI 小鱼与玩家都不追），只逃威胁、避让玩家、巡游；
@@ -409,7 +401,7 @@
 
     /**
      * 启动时一次性登记全部素材并开始加载（只调用一次，放在 restart() 之前）。
-     * 无参数、无返回值。7 张鱼素材与 Python 生成脚本输出的 fish_*.png 一一对应；背景与气泡也来自同一脚本。
+     * 无参数、无返回值。13 张鱼素材与 Python 生成脚本输出的 fish_*.png 一一对应；背景与气泡也来自同一脚本。
  * 加载失败时不会重试/阻塞：本函数只是发出请求，游戏先用纯色/简笔回退，加载成功后下一帧 draw() 自动换成素材。
  * 调用点：脚本末尾启动时调用一次（在 restart() 之前）。
      */
@@ -421,7 +413,7 @@
         loadFishAsset('medium_orchid', 'fish_medium_orchid.png');
         loadFishAsset('large_berry', 'fish_large_berry.png');
         loadFishAsset('large_grape', 'fish_large_grape.png');
-        // 【2026-12-27 下午新增 6 种原创鱼】文件名与 generate_fish_assets.py 的 NEW_SPECIES 一一对应（?v=2）；
+        // 新增 6 种原创鱼：文件名与 generate_fish_assets.py 的 NEW_SPECIES 一一对应（?v=2）；
         // 每个都是 320×320 透明 PNG、图像中心=碰撞圆心、半宽=2.2r，与旧 7 张同一画法（星屑软陶、圆润高光、深色同系描边）。
         // 加载失败只影响该皮肤的画面（走 FISH_SKIN_COLORS 兜底椭圆），游戏逻辑、碰撞与性格完全不受影响。
         loadFishAsset('small_lemon', 'fish_small_lemon.png');       // 柠檬黄 + 奶油人字纹小鱼（合群）
@@ -435,14 +427,14 @@
         loadFishAsset('bubble', 'bubble.png');
     }
 
-    // ----- 出生 / 入场 / 分离规则常量（2026-12-27 修复“鱼互相贴靠、新鱼贴脸瞬死”新增）-----
+    // ----- 出生 / 入场 / 分离规则常量（修复“鱼互相贴靠、新鱼贴脸瞬死”新增）-----
     // 这些常量都只影响“新鱼怎么进场、鱼与鱼怎么留缝”，不改变吃/被吃的 1.2 倍规则与得分；
     // 原代码的 30px 出生余量已验证不够（新鱼可能直接落在玩家碰撞半径边缘，也不避开其它鱼），所以替换为下面的采样规则。
     const SPAWN_PLAYER_GAP = 200;        // 新鱼圆心距玩家圆心至少 = player.r + 新鱼 r + 200px（原 30px 太小：大鱼 1~2 秒就能贴到玩家）
     const SPAWN_FISH_GAP = 32;           // 新鱼与每条现有鱼至少 = 两鱼半径和 + 32px（比移动中的最小间距目标更大，给下一帧留余量）
     const SPAWN_FISH_GAP_MIN = 4;        // 极端拥挤时退一步的底线：与任何现有鱼至少相差 4px，绝不生成重叠鱼（硬条件）
-    const ENTRY_GRACE_FRAMES = 150;      // 新鱼入场保护帧数：60fps 约 2.5 秒。期间不追玩家、不能被大鱼吃玩家分支判死（详见 update()）
-    const ENTRY_SPEED_EASE = 0.05;       // 入场阶段速度向基础速度回归的比例（每帧），让新鱼用它自己的巡游速度进场
+    const ENTRY_GRACE_FRAMES = 150;      // 新鱼入场保护帧数：60fps 约 2.5 秒。期间不追猎物、不会被大鱼吃玩家分支判死（详见 update()）
+    const ENTRY_SPEED_EASE = 0.05;       // 入场阶段速度向基础速度回归的比例（每个固定步），让新鱼用它自己的巡游速度进场
     const PLAYER_HUNT_DELAY_FRAMES = 600; // 新鱼出生/重新入场后，前 600 帧（60fps 约 10 秒）不主动把玩家当猎物；只影响“追不追玩家”，不影响吃/被吃判定
                                          // 为什么要这层延迟：只靠 150 帧入场保护时，快进 120 局仍有 20 局在 5.5~9.5 秒被巡游大鱼追死；
                                          // 即使加长“追玩家延迟”，追 AI 小鱼的鱼仍会横穿静止玩家导致开局暴毙（快进 300 局有 41 局死亡，最早 5.8 秒）。
@@ -458,8 +450,8 @@
     const SEP_ITERATIONS = 4;            // 每帧位置分离的迭代次数（4 次让贴边被夹住的鱼也能把剩余重叠推给另一条；实测 3 次时边缘会残留 2~5px 间距不足）
     const SEP_TURN_MAX = 0.09;           // 分离转向每帧最多偏转的弧度：让被推开的鱼顺势转向，下一帧不再往邻居身上挤
 
-    // 区块：固定物理步长 / 玩家稳定拖动常量（2026-12-27 下午修复“拖动速度忽快忽慢、跟帧率抖动”新增）
-    // 为什么用固定步长：旧 loop() 每次 rAF 固定 update() 一次，玩家每帧最多 6px、鱼每帧固定速度、保护期按“帧”计——60Hz 与 120Hz 屏幕的
+    // 区块：固定物理步长 / 玩家稳定拖动常量（修复“拖动速度忽快忽慢、跟帧率抖动”新增）
+    // 为什么用固定步长：若每次 rAF 固定 update() 一次，玩家每帧最多 6px、鱼每帧固定速度、保护期按“帧”计——60Hz 与 120Hz 屏幕的
     // 实际速度差一倍，CPU 降频/后台回来时也顿。现在 loop() 用真实时间戳往 stepAccumulator 里累加秒数，每攒满 FIXED_STEP(1/60s) 才调用一次
     // update()；于是“1 次 update = 固定 1/60 秒的游戏时间”，150 帧保护=2.5 秒、600 帧冷静=10 秒在 30/60/120Hz 下都是同一个真实时长。
     // update() 本身不带参数、仍可直接调用（自动化测试的一次 update() 就是推进一个固定步），保持旧调试/快进脚本兼容。
@@ -485,7 +477,7 @@
     const GLIDER_SPEED_FACTOR = 0.82;    // 悠闲性格（glider）的巡游基础速度系数，乘在原公式 max(0.5, 2.0 - r/15) 上
 
     /**
-     * 【2026-12-27 下午新增】按体型与性格返回 AI 鱼的基础巡游速度（逻辑像素 / 固定步，60Hz）。
+     * 按体型与性格返回 AI 鱼的基础巡游速度（逻辑像素 / 固定步，60Hz）。
      * @param {number} radius 鱼半径 r（逻辑像素）。
      * @param {string} [temper='normal'] 性格（见 FISH_TEMPER）；'glider' 乘 GLIDER_SPEED_FACTOR，其余与原公式一致。
      * @returns {number} 基础巡游速度：原公式 max(0.5, 2.0 - radius/15)（大鱼慢、小鱼快），glider 再乘 0.82。
@@ -615,7 +607,7 @@
         f.age = 0;
         f.introAngle = pickIntroAngle(f.x, f.y, f.r);
         f.angle = f.introAngle;
-        // 【2026-12-27 下午注】原为 Math.max(0.5, 2.0 - f.r/15)；改用 fishBaseSpeed() 以让 glider 性格的重入场速度与 createFish 一致。
+        // 用 fishBaseSpeed() 与 createFish 同口径（glider 悠闲性格乘 0.82，其余用 max(0.5, 2.0 - r/15)）。
         f.speed = fishBaseSpeed(f.r, f.temper);
     }
 
@@ -624,26 +616,19 @@
 /**
  * 按玩家当前体型随机生成一条 AI 鱼的位置、外观和运动参数（不写入 fishes、不接触 DOM）。
  * 无参数，隐式读取全局 player.r。
- * @returns {{x:number,y:number,r:number,angle:number,speed:number,color:string,turnSpeed:number,tailPhase:number}} 新鱼对象：中心坐标、半径、朝向弧度、基础每帧速度（像素）、HSL 颜色、每帧转向速率（弧度）、尾巴相位。
+ * @returns {{id:number,x:number,y:number,r:number,angle:number,speed:number,color:string,skin:string,turnSpeed:number,tailPhase:number,age:number,introAngle:number,preyBias:number,temper:string,_avX:number,_avY:number}} 新鱼对象：唯一编号、中心坐标、半径、朝向弧度、基础固定步速度、兜底主色、素材皮肤键、每帧转向速率（弧度）、尾巴相位、入场帧数、入场朝向、猎物偏好系数、性格与分离临时方向。
  * 随机与数值原因：
  *  · 半径先取 minR=8 到 max(25, player.r*1.5)，再封顶 60；max(25,…) 保证玩家很小时也有大小层次，1.5 让鱼群随玩家成长，60 防鱼过大失衡。
  *  · 30% 概率只在抽到 radius < player.r*0.8 时把它改为 player.r*(1+随机[0,0.8])，约四分之三的概率会超过玩家半径的 1.2 倍（此时它反而能吃玩家），迫使玩家躲避或成长；该特例在封顶之后执行，最终只保证不小于 8，不再受 60 限制。
- *  · 位置 x/y 在 800×800 内重复抽签，直到离玩家距离不小于 player.r+新鱼半径+30；30 是出生安全间距，避免一出现就相撞。
- *  · angle 在 [0,2π) 随机；speed 取 max(0.5, 2.0-radius/15)，大鱼慢、小鱼快；turnSpeed 在 0.015~0.04 弧度。
- *  · 色相：半径<15 偏青绿（160~240），<25 偏橙（30~80），其余偏紫（280~350），再加 ±15 抖动并对 360 取模防越界；固定 hsl 饱和度 80%、亮度 55%；tailPhase 在 [0,2π) 随机，避免鱼尾同步摆动。
+ *  · 出生位置由 pickSpawnPoint(radius, null) 从 60 个边缘/随机候选里挑：硬性满足 player.r+radius+SPAWN_PLAYER_GAP(200px)，
+ *    并优先与每条现有鱼至少留 SPAWN_FISH_GAP(32px) 的缝（绝不重叠）；多鱼初始化/吃鱼后补充时不会叠在一起，也不会刷在玩家碰撞半径边缘。
+ *  · 朝向由 pickIntroAngle() 选入场角（远离玩家、沿边/切向）并记为 introAngle；新鱼 age=0，ENTRY_GRACE_FRAMES 帧内不吃玩家、不把玩家当猎物（见 update()），
+ *    age 不是“永远无敌”的护盾。speed 取 fishBaseSpeed(radius, temper)（大鱼慢、小鱼快，glider 再乘 0.82）；turnSpeed 在 0.015~0.04 弧度。
+ *  · 外观：按体型分层的原创素材皮肤 skin，color 字段为该皮肤的兜底主色（素材加载失败时 drawFish() 用它画椭圆鱼）；体型仍由 r 决定，
+ *    1.2 倍吃/被吃阈值不变。tailPhase/preyBias 随机，避免尾巴同步摆动、也避免所有鱼都锁定同一条猎物；temper 来自 FISH_TEMPER（缺省 'normal'）。
+ *  · 其他字段：id（唯一编号，调试用）、age（入场帧数，出生为 0）、preyBias（0.85~1.15 的猎物偏好系数，只参与 AI 选择猎物的距离打分，不影响吃/被吃判定）、
+ *    _avX/_avY（鱼鱼分离时累计的避让方向临时字段）。
  * 副作用：只消耗 Math.random 随机数、读取 player；不修改玩家或现有鱼群。
- * 【2026-12-27 变更注记（原注释保留在上面，以本段为准）】
- *  · 出生位置：不再“随机重复抽签到离玩家半径和+30”，改由 pickSpawnPoint(radius, null) 从 60 个边缘/随机候选里挑：
- *    硬性满足 player.r+radius+SPAWN_PLAYER_GAP(200px)，并优先与每条现有鱼至少留 SPAWN_FISH_GAP(32px) 的缝（绝不重叠）。
- *    这样多鱼初始化/吃鱼后补充时不会叠在一起，也不会刷在玩家碰撞半径边缘。
- *  · 朝向：不再在 [0,2π) 全随机，而是 pickIntroAngle() 选的入场角（远离玩家、沿边/切向）；同时记录 introAngle，
- *    给新鱼 age=0 的入场保护（ENTRY_GRACE_FRAMES 帧内不吃玩家、不把玩家当猎物，见 update()）。age 不是“永远无敌”的护盾。
- *  · 外观：颜色色相随机（HSL）改为按体型分层的原创素材皮肤 skin（薄荷/天蓝小鱼、杏橙/兰花粉中鱼、浆果红/葡萄紫大鱼），
- *    color 字段保留，值为该皮肤的兜底主色（素材加载失败时 drawFish 用它画椭圆鱼）；体型仍由 r 决定，1.15 倍以上的体型差与
- *    1.2 倍吃/被吃阈值不变。tailPhase/preyBias 随机，避免尾巴同步摆动、也避免所有鱼都锁定同一条猎物。
- *  · 返回对象新增字段：id（唯一编号，调试用）、skin（素材皮肤键）、age（入场帧数，出生为 0）、introAngle（入场朝向）、
- *    preyBias（0.85~1.15 的猎物偏好系数，只参与 AI 选择猎物的距离打分，不影响吃/被吃判定）。
- *  · speed/turnSpeed 公式与原来完全一致（速度与体型成反比：最大 2.0、最小 0.5）。
  * 调用点：initFishes()、update()（玩家吃鱼后补一条，以及帧末不足 15 条时补充）。
  */
     function createFish() {
@@ -657,17 +642,17 @@
         }
         radius = Math.max(minR, radius);                     // 保证不小于最小半径
 
-        // 按体型分层选素材皮肤（每种体型 2 套颜色，同一体型内随机变体；体型大小本身由 r 决定）
-        // 【2026-12-27 下午注】每层从 2 套扩到 4 套（旧 2 套 + 新 2 套）。用一次 Math.random() 分段：旧皮肤仍保持较高概率、新皮肤合计约一半：
+        // 按体型分层选素材皮肤（每种体型 4 套颜色，同一体型内随机变体；体型大小本身由 r 决定）
+        // 用一次 Math.random() 分段：旧皮肤保持较高概率、新皮肤合计约一半：
         //   小鱼：薄荷 28%｜天蓝 24%｜柠檬黄 26%｜珊瑚粉 22%；中鱼：杏橙 28%｜兰花粉 24%｜翡翠绿 26%｜靛蓝 22%；
-        //   大鱼：浆果红 36%｜葡萄紫 26%｜琥珀橙 22%｜深海蓝 16%。体型分层阈值 <15 / <25 / ≥25 与旧代码完全一致。
+        //   大鱼：浆果红 36%｜葡萄紫 26%｜琥珀橙 22%｜深海蓝 16%。体型分层阈值 <15 / <25 / ≥25。
         let skinRoll = Math.random();
         let skin;
         if (radius < 15) skin = skinRoll < 0.28 ? 'small_mint' : skinRoll < 0.52 ? 'small_sky' : skinRoll < 0.78 ? 'small_lemon' : 'small_coral';
         else if (radius < 25) skin = skinRoll < 0.28 ? 'medium_apricot' : skinRoll < 0.52 ? 'medium_orchid' : skinRoll < 0.78 ? 'medium_jade' : 'medium_cobalt';
         else skin = skinRoll < 0.36 ? 'large_berry' : skinRoll < 0.62 ? 'large_grape' : skinRoll < 0.84 ? 'large_ember' : 'large_tide';
-        let color = FISH_SKIN_COLORS[skin];                   // 兜底主色（素材加载失败时几何回退用；不再用随机 HSL）
-        let temper = FISH_TEMPER[skin] || 'normal';           // 性格（2026-12-27 下午新增）：只影响 AI 追逃/巡游偏好，不影响吃/被吃公平规则
+        let color = FISH_SKIN_COLORS[skin];                   // 兜底主色（素材加载失败时几何回退用）
+        let temper = FISH_TEMPER[skin] || 'normal';           // 性格：只影响 AI 追逃/巡游偏好，不影响吃/被吃公平规则
 
         // 安全出生点：远离玩家（半径和之外再留 200px）且避开现有鱼（优先留 32px 缝、底线不重叠）；
         // 新鱼出生在四条边的内侧带，评分偏好离玩家最远的一侧。原来的“30px 余量 + 不检查其它鱼”已废弃。
@@ -675,16 +660,16 @@
         let x = spawn.x;
         let y = spawn.y;
         let angle = pickIntroAngle(x, y, radius);            // 入场朝向：远离玩家 + 沿边/切向（不再全向随机）
-        // 速度与体型成反比，但整体降低：最大2.0，最小0.5（【下午注】glider 再乘 0.82，见 fishBaseSpeed）
+        // 速度与体型成反比，但整体降低：最大 2.0，最小 0.5（glider 性格再乘 0.82，见 fishBaseSpeed）
         let speed = fishBaseSpeed(radius, temper);
         let turnSpeed = 0.015 + Math.random() * 0.025; // 转向更慢
 
-        // （原“根据体型随机色相”已改为上面的 skin 素材分层；保留下方变量名与字段，旧注释见函数上方原文）
+        // （颜色由上面的 skin 素材分层决定，色相随机已移除；保留下方变量名与字段）
         let tailPhase = Math.random() * Math.PI * 2;         // 尾巴摆动相位（错开摆动）
         let preyBias = 0.85 + Math.random() * 0.3;           // 猎物偏好：选猎物时距离乘上 0.85~1.15，打散“所有鱼都盯同一条”
         fishSeq++;                                            // 唯一编号递增（不参与任何玩法计算）
         // 新鱼带 age=0 和 introAngle：入场保护从第 1 帧开始计数；调用方（initFishes/吃鱼补充/帧末补足）负责把它 push 进 fishes
-        // 【2026-12-27 下午注】返回对象新增 temper 字段（性格，默认 'normal'）；其余字段与旧版一致。
+        // 返回对象含 temper 字段（性格，缺省 'normal'）；id/skin/age/introAngle/preyBias/_avX/_avY 为调试或分离用字段。
         return { id: fishSeq, x, y, r: radius, angle, speed, color, skin, turnSpeed, tailPhase, age: 0, introAngle: angle, preyBias, temper, _avX: 0, _avY: 0 };
     }
 
@@ -693,7 +678,7 @@
  * 重新生成一批野生 AI 鱼。
  * @param {number} count 要生成的条数（正常开局传 15，循环按整数递增）。
  * @returns {undefined} 无返回值。副作用：覆盖全局 fishes 为新数组，并调用 count 次 createFish()；每次都重新随机位置/体型，不保留旧鱼。
- * 【2026-12-27 注记】必须先 fishes = [] 再逐条 push(createFish())：createFish() 会读取“已经进数组的先前鱼”来避开它们，
+ * 必须先 fishes = [] 再逐条 push(createFish())：createFish() 会读取“已经进数组的先前鱼”来避开它们，
  * 所以第 k 条鱼校验的是前 k-1 条鱼与玩家，最终 15 条两两满足最小间距、没有重叠。若改成先全部生成再一次性赋值，就会失去这个保护。
  * 调用点：restart()（每局开局生成 15 条）。
  */
@@ -707,7 +692,7 @@
     // 重新开始 / 初始化整局游戏
 /**
  * 重新开始一局：取消旧动画、复位玩家与分数、重建鱼群并启动新循环。
- * 无参数。@returns {undefined} 无返回值。副作用：若 animId 有值先 cancelAnimationFrame；gameOver=false、score=0；玩家回中心、半径 20、朝向 0；目标点回中心；#score 文本清零；initFishes(15) 重建 15 条 AI 鱼；updateStatsDisplay() 刷新最高分；frame 归零并调用 loop() 启动 requestAnimationFrame。最高分存储不被清除。
+ * 无参数。@returns {undefined} 无返回值。副作用：若 animId 有值先 cancelAnimationFrame；gameOver=false、score=0；玩家回中心、半径 20、朝向 0、速度 vx/vy 清零；目标点回中心；#score 文本清零；initFishes(15) 重建 15 条 AI 鱼；updateStatsDisplay() 刷新最高分；frame 归零、lastFrameTime 置 null、stepAccumulator 归零，并调用 loop() 启动 requestAnimationFrame。最高分存储不被清除。
  * 调用点：「重新开始」按钮的 onclick="restart()"，以及脚本末尾的初始启动。
  */
     function restart() {
@@ -718,7 +703,7 @@
         player.y = H / 2;
         player.r = 20;                               // 半径恢复初始值
         player.angle = 0;                            // 朝向复位
-        player.vx = 0;                               // 【2026-12-27 下午注】玩家速度清零（新速度模型）
+        player.vx = 0;                               // 玩家速度清零（速度模型）
         player.vy = 0;
         targetX = W / 2;                             // 目标点也复位到中心
         targetY = W / 2;
@@ -726,7 +711,7 @@
         initFishes(15);                              // 重新生成 15 条 AI 鱼
         updateStatsDisplay();                        // 刷新最高分显示
         frame = 0;                                   // 帧计数复位
-        lastFrameTime = null;                        // 【2026-12-27 下午注】固定步累加器复位：新一局第一次 loop() 只推进一个固定步
+        lastFrameTime = null;                        // 固定步累加器复位：新一局第一次 loop() 只推进一个固定步
         stepAccumulator = 0;
         loop();                                      // 启动主循环
         // 重新开始只让 Canvas 容器淡入一次：公共 mmFadeIn 仅改 opacity，不加 filter/transform，也不进入每帧的 update/draw。
@@ -742,11 +727,11 @@
  * 若 update() 在本帧判定死亡，loop 仍会执行这一次 draw() 并预约一个回调；那个回调进入时因 gameOver 立即返回，循环随之停止。
  * 调用点：restart() 首次调用；之后由自身末尾的 requestAnimationFrame(loop) 在每次浏览器重绘前续订。
  */
-    // 【2026-12-27 下午重写 loop()：真实时间驱动的固定步累加器】
+    // loop() 是真实时间驱动的固定步累加器
     let lastFrameTime = null;    // 上一次 rAF 的真实时间戳（毫秒，与 performance.now 同基准）；null = 本局还没跑过，下个 loop() 只推进一个固定步
     let stepAccumulator = 0;     // 已经过去、但还没被固定步消费的真实时间（秒）；攒满 FIXED_STEP 就执行一次 update()
     /**
-     * 游戏主循环（时间驱动版，替代旧“每个 rAF 一次 update”）：把真实经过的秒数累加起来，每满 1/60 秒执行一个固定物理步。
+     * 游戏主循环：时间驱动的固定步累加器。把真实经过的秒数累加起来，每满 1/60 秒执行一个固定物理步。
      * @param {number} [ts] requestAnimationFrame 传入的高精度时间戳（毫秒）；restart() 首次同步调用时不传，用 performance.now()。
      * @returns {undefined} 无返回值。副作用：推进 frame/update()/draw()，并用 requestAnimationFrame(loop) 预约下一帧写入 animId；gameOver 后不再预约。
      * 帧率无关性：60Hz 时每帧 1 步；120Hz 时每两帧 1 步；30Hz 时每帧 2 步；30 秒真实时间在 30/60/120Hz 下推进的逻辑步数相同（误差 ≤ 1 步）。
@@ -784,42 +769,27 @@
     // ----- 更新（玩家更跟手，鱼更慢）-----
     // 每帧核心逻辑：更新玩家与所有 AI 鱼的位置，并处理碰撞
 /**
- * 推进一帧游戏逻辑：玩家追踪目标 → 每条 AI 鱼追逃/转向/位移 → 玩家碰撞结算 → 补足鱼群数量。
+ * 推进一个固定物理步（1/60 秒）的游戏逻辑：玩家移动 → 每条 AI 鱼追逃/转向/位移 → 鱼鱼分离 → 玩家碰撞结算 → 补足鱼群数量。
  * 无参数。@returns {undefined} 无返回值。副作用：读写 player、fishes、score、gameOver；吃鱼时写 #score；玩家被吃时可能写最高分、弹窗、调用 reportScore() 并取消当前帧句柄。它不绘制，随后由 draw() 画这一帧。
  * 关键数值与规则：
- *  · 玩家朝 (targetX,targetY) 移动：dist>1 才走（死区避免在目标附近来回抖），步长 min(6, dist*0.15)：0.15 是靠近比例、6 像素/帧是最大速度；角度用 atan2。最后把圆心限制在距画布边缘至少一个半径的范围内。
- *  · 鱼群视野 VIEW_DIST=180 像素；对方半径比自身大 10% 以上（乘 1.1）视为威胁、取最近威胁朝反方向逃；自身比对方大 10% 以上视为猎物、仅在尚无目标时朝向猎物。威胁优先于猎物；猎物距离更新为最近值但已经设定的猎物方向不会因此重选（原有逻辑）。这里的 10% 用于转向，碰撞吃/死使用 20% 的 1.2 倍阈值，中间带只推挤不增减。
- *  · 速度：有威胁每帧乘 1.2，有猎物每帧乘 1.1，两者都封顶 2.0；无威胁无猎物时每帧 2% 概率随机翻转 turnSpeed 的符号和大小，否则以 0.02 向基础速度 max(0.5, 2.0-r/15) 渐变；鱼转弯按当前 turnSpeed 累积。
- *  · 转向：有目标时把角度差归一化到 [-π,π]，每帧最多转 turnSpeed*1.5 弧度，差足够小就直接对准；无目标则每帧按当前 turnSpeed 持续转向。位移 = cos/sin(angle)*speed；越过画布边缘一个半径后从对侧进入。
- *  · 碰撞从鱼群末尾倒序遍历（删除后下标不跳）；玩家与鱼圆心距离 < 双方半径和才算撞上。玩家半径 > 鱼半径×1.2：score+1、#score 显示、按面积 πr² 吸收该鱼面积的 30%（0.3，不是全吸收）后开方回算新半径，并封顶 player.maxR=50；移除被吃鱼再补一条保持数量。
- *  · 鱼半径 > 玩家半径×1.2：玩家被吃，gameOver=true；若 score 比本地最高分高则保存并提示新纪录，否则提示普通结束；调用 reportScore("fish", score)，取消 animId 并 return。两者都不到 1.2 倍（体型接近）：沿玩家到鱼的方向把鱼推开 2 像素，并随机偏转 ±0.25 弧度，不吃不扣分。
+ *  · 玩家移动：updatePlayerMotion(FIXED_STEP) 用固定步长内的速度模型（目标比例增益 10/s、最大 360px/s、加速 3600px/s²，见 PLAYER_* 常量）；最后 clampPlayerToArena() 把圆心限制在 [r, W-r]×[r, H-r]。
+ *  · 鱼群视野 VIEW_DIST=180 像素；对方半径比自身大 10% 以上（乘 1.1）视为威胁、取最近威胁朝反方向逃；自身比对方大 10% 以上且自身是 normal 性格、不在入场保护期时才会把对方当猎物。威胁优先于猎物；猎物距离走 preyBias 评分。这里的 10% 用于转向，碰撞吃/死使用 20% 的 1.2 倍阈值，中间带只推挤不增减。
+ *  · 性格（FISH_TEMPER）：normal 追猎（含 600 帧追猎玩家冷静期、110px 感知）；schooler 只跟同种伙伴、skittish 逃跑上限 2.5、gentle 不追猎、glider 基础速度 ×0.82 且随机换向 1%。
+ *  · 速度：追逃每步乘 1.2（上限 skittish 2.5 / 其余 2.0），追猎乘 1.1（上限 2.0）；入场保护期不追猎、速度向基础速度回归（ENTRY_SPEED_EASE 0.05）；无威胁无猎物时每步 2% 概率随机换向（glider 1%），否则以 0.02 向 fishBaseSpeed() 渐变。
+ *  · 转向：有目标时把角度差归一化到 [-π,π]，每步最多转 turnSpeed*1.5 弧度（入场期至少 0.022；避让玩家时 0.24，间隙 <35px 直接掉头）；无目标则按 turnSpeed 持续转向。位移 = cos/sin(angle)*speed。
+ *  · 入场保护：age < ENTRY_GRACE_FRAMES(150 帧≈2.5 秒) 不追任何猎物、无威胁时朝 introAngle 游；玩家无论如何都无法吃保护期内的鱼，但保护期内的大鱼也不会吃玩家。
+ *  · 玩家避让：没有把玩家当猎物的鱼（体型不够或 600 帧冷静期内）在间隙 < PLAYER_AVOID_DIST(120px) 时朝远离玩家方向逃，优先级高于追 AI 猎物/入场引导，但不关闭碰撞。
+ *  · 出界：鱼心越过 OUT_FACTOR×r 时调用 repositionFish() 安全重入场（重置 age=0、入场角、基础速度）；不会从对侧瞬移贴脸。
+ *  · 鱼鱼分离（2.5 步）：两两检查，圆心距 < 半径和 + 8 + 0.12×半径和 就按体型反比推开并累计避让方向，迭代 SEP_ITERATIONS=4 次（圆心最多探出 1.9r < OUT_FACTOR 2.0），再朝避让方向最多转 SEP_TURN_MAX=0.09 弧度；鱼鱼之间不吃不扣分。
+ *  · 碰撞（3 步，倒序遍历）：圆心距离 < 半径和才算撞上；玩家 > 鱼×1.2 在任何时候都吃鱼（+1 分、按面积吸收 30%、上限 maxR=50、移除后补一条）；
+ *    鱼 > 玩家×1.2 时仅在 age ≥ 150 触发被吃（保存最高分、alert、reportScore("fish", score)、cancelAnimationFrame、return），保护期内只推挤；
+ *    其余体型相近或保护期内大鱼在 d < want = 半径和 + 8 + 0.12×半径和 时收集进 _playerBlockers，交由 resolvePlayerFishContacts() 六次迭代双向分离（玩家位移受边界约束、溢出转给鱼、速度做滑动投影）。
  *  · 帧末把鱼群维持在 15~22 条：少于 15 补 createFish()，多于 22 随机移除（正常开局为 15，吃一条补一条通常保持 15，这是兜底约束）。
  * 这是逐帧的轻量 AI，不是寻路；所有随机来自 Math.random，各鱼相位/转向相互独立。
- *
- * 【2026-12-27 变更注记（原注释保留在上面，以本段为准）】
- *  · 玩家移动（0.15 系数 / 最大 6 / 距目标 1px 死区 / 圆心夹在 [r, W-r]）完全未改。
- *  · 第 2 步 AI：每条鱼 age 每帧 +1（用于入场保护计时）。入场保护期 age < ENTRY_GRACE_FRAMES(150 帧≈60fps 2.5 秒) 内：
- *    ① 不追任何猎物（不选猎物目标）、速度向基础巡游速度回归；② 若视野内有更大威胁仍正常加速逃跑；③ 无威胁时朝出生时
- *    pickIntroAngle() 选的 introAngle（远离玩家、沿边/切向）游。保护期后恢复原来的威胁/猎物追逃。AI 互相仍用 VIEW_DIST=180
- *    与 1.1 体型阈值；大鱼把“玩家”当猎物时额外要求 入场后已过 PLAYER_HUNT_DELAY_FRAMES(600 帧≈10 秒) 且 玩家进入 PLAYER_PREY_SENSE(110px)，并把猎物距离乘自身
- *    preyBias(0.85~1.15) 来打散围追同一目标。玩家比鱼大时，鱼仍把玩家当威胁（180px 内）逃跑。
- *    新增 PLAYER_AVOID_DIST=120：当玩家不是本帧选中的猎物时，若鱼与玩家的间隙 < 120px，鱼把玩家当成要避开的危险源，朝远离方向逃
- *    （优先级高于当前猎物目标，速度按“有威胁”加速）。这解决“鱼追 AI 猎物时横穿静止玩家导致开局暴毙”的问题，同时不关闭碰撞。
- *  · 出界：不再“越出一个 r 就从对侧瞬移进入”，改为越过 OUT_FACTOR×r 时调用 repositionFish() 安全重入场（重置 age=0/入场角/
- *    基础速度）；避免大鱼从玩家身后瞬移贴脸。第 1 步玩家移动无变化。
- *  · 第 2.5 步 鱼鱼分离（新增）：对所有 AI 鱼两两检查，若圆心距 < (r1+r2) + 8 + 0.12×(r1+r2)，就按体型反比推开并累计避让方向，
- *    迭代 SEP_ITERATIONS=4 次（分离时圆心最多探出 1.9r，仍小于 OUT_FACTOR=2.0，不会误触发出界重入场），再让每条鱼朝避让方向最多转 SEP_TURN_MAX=0.09 弧度；鱼鱼之间没有任何吃/得分判定（原来也没有），
- *    只做位置与朝向的礼貌避让，避免叠成一坨。
- *  · 第 3 步碰撞：1.2 倍阈值、+1 分、按面积 πr² 吸收 30%、上限 50、倒序遍历/吃完换成 createFish()、帧末 15~22 条全部保留。
- *    区别只有两处：① 玩家>鱼×1.2 的“吃鱼”在任何时候（包括鱼入场保护期）都正常；鱼>玩家×1.2 的“被吃”仅在 鱼.age≥150 时触发，
- *    保护期内改为推挤（有限帧数的入场保护，不是关闭碰撞，也不是永久无敌）；② 相近体型的推挤由固定 2px 改为 pushFishApart()：
- *    按实际重叠量推到刚好相切再多 1.5px，并保留“随机偏转 ±0.25 弧度、不增减分、不死亡”。死亡时的最高分结算、alert、
- *    reportScore("fish", score)、cancelAnimationFrame(animId) 与 return 位置完全保留。
- *  · 每帧末尾维持 15~22 条：不足 15 时补的 createFish() 同样走安全出生采样（远离玩家、不叠现有鱼、带入场保护）。
- * 调用点：loop() 每帧先调用它，再由 draw() 绘制；玩家被吃的死亡分支在内部直接 return。
+ * 调用点：loop() 每个固定步调用；玩家被吃的死亡分支在内部直接 return。
  */
     /**
-     * 【2026-12-27 下午新增】把玩家圆心夹回画布内，保证整条鱼不越界：x ∈ [player.r, W - player.r]，y ∈ [player.r, H - player.r]。
+     * 把玩家圆心夹回画布内，保证整条鱼不越界：x ∈ [player.r, W - player.r]，y ∈ [player.r, H - player.r]。
      * 无参数、无返回值。副作用：只改 player.x / player.y（不碰速度）。玩家半径成长后、被鱼推挤后、积分位移后都调用它。
      */
     function clampPlayerToArena() {
@@ -828,11 +798,11 @@
     }
 
     /**
-     * 【2026-12-27 下午新增】稳定跟手的玩家移动：输入只决定目标点，物理用固定的 1/60 秒步长 + 以秒为单位的速度模型积分。
+     * 稳定跟手的玩家移动：输入只决定目标点，物理用固定的 1/60 秒步长 + 以秒为单位的速度模型积分。
      * @param {number} dt 时间步长（秒）；update() 固定传 FIXED_STEP = 1/60，与渲染帧率无关。
      * @returns {undefined} 无返回值。副作用：更新 player.vx/vy、player.x/y、player.angle（速度 > 4px/s 时朝速度方向）。
-     * 为什么不再用“每帧 0.15 比例追赶”：旧算法每帧速度 = min(6, 距目标×0.15)，速度既取决于离目标多远（按住拖动时距离忽大忽小 →
-     * 速度忽快忽慢），又取决于一秒有多少帧（30/60/120Hz 与 CPU 降频会成倍变化）。现在：
+     * 为什么用速度模型而不是“每帧 0.15 比例追赶”：每帧比例算法速度既取决于离目标多远（按住拖动时距离忽大忽小 → 速度忽快忽慢），
+     * 又取决于一秒有多少帧（30/60/120Hz 与 CPU 降频会成倍变化）。现在：
      *   ① 有效目标 = 目标点夹到 [r, W-r]×[r, H-r]（半径变大后目标可能暂时在界外，先夹到可达点，避免一直顶墙）；
      *   ② 期望速度 = 朝向有效目标的单位向量 × min(360, 距目标×10)：离目标 ≥36px 就是恒定满速 360px/s，靠近时按比例平滑减速，
      *      时间常数 0.1s 与帧率无关 → 指针慢拖玩家匀速跟随，指针快拖玩家稳定在 360px/s；
@@ -877,10 +847,10 @@
     }
 
     function update() {
-        // 1. 玩家移动（【2026-12-27 下午注】旧“每帧 0.15 比例 / 最大 6px”替换为固定步长内的速度模型，见 updatePlayerMotion）
+        // 1. 玩家移动（固定步长内的速度模型，见 updatePlayerMotion）
         updatePlayerMotion(FIXED_STEP);
 
-        // 2. 鱼群AI（追逃 + 安全入场 + 安全出界重入场；2026-12-27 改造，原逐行注释见函数上方说明）
+        // 2. 鱼群AI（追逃 + 安全入场 + 安全出界重入场 + 性格分支，细节见函数上方说明）
 // 180 像素是鱼群局部感知半径：太远看不见彼此，让追逐只发生在附近，同时每帧对所有鱼做 O(n²) 两两比较；n 受上方 15~22 条约束。
         // 现在 AI 互相追逃仍用 180；大鱼把“玩家”当猎物的感知半径缩短为 PLAYER_PREY_SENSE(110)，并且入场保护期内不追任何猎物，
         // 入场后前 PLAYER_HUNT_DELAY_FRAMES(600 帧) 不把玩家当猎物（不具资格的鱼会按 PLAYER_AVOID_DIST 避开玩家）。
@@ -888,7 +858,7 @@
         for (let f of fishes) {
             f.age = Math.min(f.age + 1, PLAYER_HUNT_DELAY_FRAMES + 1); // 入场计时：每帧 +1，封顶到“追玩家冷静期结束后一帧”（只用于判断，不参与数学运算）
             const inGrace = f.age < ENTRY_GRACE_FRAMES;          // 是否仍在入场保护期（出生/重新入场后的前 150 帧）
-            // 【2026-12-27 下午新增】性格分支：temper 来自 FISH_TEMPER（缺省按 normal 处理，兼容旧鱼对象/测试构造的鱼）。
+            // 性格分支：temper 来自 FISH_TEMPER（缺省按 normal 处理，兼容旧鱼对象/测试构造的鱼）。
             // hunts=true 只有 normal：只有它们会选 AI 猎物/把玩家当猎物；schooler/skittish/gentle/glider 不追猎，但威胁逃跑、
             // 玩家避让、入场保护、鱼鱼分离与碰撞结算的 1.2 倍规则照旧；玩家主动去撞它们仍按原规则被吃或被推开。
             const temper = f.temper || 'normal';
@@ -898,7 +868,7 @@
             let preyScore = Infinity;                  // 猎物评分（距离 × 自身 preyBias，越小越优先）
             let preyAngle = null;                      // 朝向猎物的方向角
             let playerIsPrey = false;                  // 本帧选中的猎物是不是玩家（true 才主动靠近/吃玩家；否则会对玩家保持 PLAYER_AVOID_DIST）
-            let socialAngle = null;                    // 【下午新增】合群性格（schooler）的社交目标方向：视野内最近的同种伙伴
+            let socialAngle = null;                    // 合群性格（schooler）的社交目标方向：视野内最近的同种伙伴
             let socialDist = Infinity;                 // 同种伙伴的最近距离（只用于挑最近的那个）
 
             // ① AI 之间：找最近威胁 + 评分最优的猎物（只读 fishes，不再每鱼创建 [...fishes, player] 临时数组）
@@ -921,7 +891,7 @@
                     const s = d * (f.preyBias || 1);   // 猎物偏好系数 0.85~1.15：每条鱼打分略有不同，减少所有鱼同时围追同一条鱼
                     if (s < preyScore) { preyScore = s; preyAngle = Math.atan2(other.y - f.y, other.x - f.x); }
                 } else if (temper === 'schooler' && other.skin === f.skin && d < socialDist) {
-                    // 【2026-12-27 下午新增】schooler（柠檬黄小鱼）：不把任何鱼当猎物，只记住视野内最近的同种伙伴方向；
+                    // schooler（柠檬黄小鱼）：不把任何鱼当猎物，只记住视野内最近的同种伙伴方向；
                     // 下面只在“无威胁、非入场保护、未被玩家避让覆盖”时朝它游，而且不会因此加速（速度仍向基础巡游速度回归）。
                     socialDist = d;
                     socialAngle = Math.atan2(other.y - f.y, other.x - f.x);
@@ -934,8 +904,8 @@
             }
             // canHuntPlayer：这条鱼是否已经具备“把玩家当猎物”的资格 —— 入场后已过 600 帧冷静期，且它比玩家大 10% 以上。
             // 未具备资格（体型不够或还在冷静期）的鱼不会把玩家当猎物，并在靠近时按下面的 PLAYER_AVOID_DIST 主动避开玩家。
-            // 【2026-12-27 下午注】新增 hunts 条件：非 normal 性格永不把玩家当猎物（但它们仍会按 PLAYER_AVOID_DIST 避开玩家；
-            // normal（含新大鱼 large_ember）的 600 帧冷静期 + 110px 感知 + 1.1 倍体型资格与旧版一致）。
+            // hunts 条件：非 normal 性格永不把玩家当猎物（但仍按 PLAYER_AVOID_DIST 避开玩家）；
+            // normal（含大鱼 large_ember）需要 600 帧冷静期 + 110px 感知 + 1.1 倍体型。
             const canHuntPlayer = hunts && (f.age >= PLAYER_HUNT_DELAY_FRAMES) && (f.r > player.r * 1.1);
             if (canHuntPlayer && pd <= PLAYER_PREY_SENSE) {
                 const s = pd * (f.preyBias || 1);
@@ -945,13 +915,12 @@
             const hasThreat = threatDist < VIEW_DIST;   // 有视野内的威胁（此时 threatAngle 一定已赋值）
             const hasPrey = preyScore < Infinity;       // 已选定猎物（只有非入场期才会选）
             let targetAngle = null;                    // 本帧的转向目标（角度），null 表示没有明确目标
-            // 原注释：威胁优先于猎物。现在仍然“威胁优先”，有威胁时不再同时追猎物；
-            // 没有目标时：入场期沿 introAngle 游，保护期结束后自由巡游。
+            // 威胁优先于猎物：有威胁时不再同时追猎物；没有目标时，入场期沿 introAngle 游，保护期结束后自由巡游。
             if (hasThreat) targetAngle = threatAngle;
             else if (hasPrey) targetAngle = preyAngle;
             else if (inGrace) targetAngle = f.introAngle;  // 入场引导角：出生时选的“远离玩家、沿边/切向”方向
-            else if (temper === 'schooler' && socialAngle !== null) targetAngle = socialAngle;  // 【下午新增】合群：朝最近的同种伙伴游（不加速）
-            // 玩家避让（2026-12-27 新增）：还不具备“捕食玩家资格”的鱼（体型不够，或出生/重新入场后未满 600 帧冷静期），
+            else if (temper === 'schooler' && socialAngle !== null) targetAngle = socialAngle;  // 合群：朝最近的同种伙伴游（不加速）
+            // 玩家避让：还不具备“捕食玩家资格”的鱼（体型不够，或出生/重新入场后未满 600 帧冷静期），
             // 两圆间隙 < PLAYER_AVOID_DIST(120px) 时把玩家当成危险源朝反方向逃，优先级高于追 AI 猎物/入场引导。
             // 这样“不打算吃玩家”的鱼不会顺路把静止玩家撞死；它只是 AI 的转向/加速，碰撞判定与 1.2 倍规则没有被关闭
             // （玩家硬追上去撞到过了 150 帧入场保护的大鱼，照常按被吃结算）。
@@ -965,7 +934,7 @@
             const evading = hasThreat || avoidingPlayer; // 有真威胁或在避开玩家：都按逃命速度处理（封顶 2.0）
 
             // 速度调节（追逃时加速，但上限2.0；入场期向基础速度回归且不追猎）
-            // 【2026-12-27 下午注】baseSpeed 改走 fishBaseSpeed(f.r, temper)：glider 悠闲性格 ×0.82，其余同旧公式；
+            // baseSpeed 走 fishBaseSpeed(f.r, temper)：glider 悠闲性格 ×0.82，其余同公式；
             // 逃跑加速上限 speedCap：skittish 胆小性格 2.5，其余 2.0；追捕猎物的上限仍固定 2.0。
             const baseSpeed = fishBaseSpeed(f.r, temper); // 基础速度与体型成反比：大鱼慢、小鱼快
             const speedCap = temper === 'skittish' ? 2.5 : 2.0;
@@ -982,7 +951,7 @@
             } else {
                 // 无威胁无猎物：小概率随机换向，缓慢向基础速度回归（巡游状态）
 // 闲逛时每帧 2% 的随机转向事件：用正负号配合 0.015~0.04 的幅度，让鱼群不会永远同方向绕圈；大部分帧不触发，所以转向变化较慢。
-                // 【2026-12-27 下午注】悠闲性格 glider 的随机换向概率减半（1%），游得更从容；其余性格仍为 2%。
+                // 悠闲性格 glider 的随机换向概率减半（1%），其余性格仍为 2%。
                 if (Math.random() < (temper === 'glider' ? 0.01 : 0.02)) {
                     f.turnSpeed = (Math.random() < 0.5 ? 1 : -1) * (0.015 + Math.random() * 0.025);
                 }
@@ -1019,14 +988,13 @@
             f.x += vx;
             f.y += vy;
 
-            // 出界处理（2026-12-27 改造）：原逻辑“越出一侧一个 r 就从对侧瞬移进入”可能直接把大鱼送到玩家身边；
-            // 现在中心越过画布边缘 OUT_FACTOR×r 视为游出画面，交给 repositionFish() 从远离玩家、不叠鱼的安全点重新入场并重置保护。
+            // 出界处理：中心越过画布边缘 OUT_FACTOR×r 视为游出画面，交给 repositionFish() 从远离玩家、不叠鱼的安全点重新入场并重置保护（不从对侧瞬移）。
             if (f.x < -f.r * OUT_FACTOR || f.x > W + f.r * OUT_FACTOR || f.y < -f.r * OUT_FACTOR || f.y > H + f.r * OUT_FACTOR) {
                 repositionFish(f);
             }
         }
 
-        // 2.5 鱼与鱼分离（2026-12-27 新增）：对所有 AI 鱼两两检查，按“半径和 + 体型相关缝隙”推开重叠并顺势转向。
+        // 2.5 鱼与鱼分离：对所有 AI 鱼两两检查，按“半径和 + 体型相关缝隙”推开重叠并顺势转向。
         // 15~22 条鱼 O(n²) 最多 231 对、每对最多算一次 hypot，迭代 SEP_ITERATIONS=4 次约 900 次距离计算，普通设备完全够用；
         // 全部用下标循环、复用对象上的临时字段，不在每帧新建数组/对象，减少垃圾回收压力。
         for (let i = 0; i < fishes.length; i++) { fishes[i]._avX = 0; fishes[i]._avY = 0; }  // 本帧累计的避让方向（临时字段，绘制/吃鱼逻辑不读）
@@ -1081,11 +1049,11 @@
         }
 
         // 3. 碰撞检测（玩家与每条 AI 鱼是否相撞）
-        // 【2026-12-27 下午重写；同日下午修订：不可吃鱼的分离触发阈值也改为 want】分两段：
-        // ① 先按严格 1.2 倍规则结算“吃 / 被吃”：只有圆心距 d < 半径和 reach（= player.r + f.r）才触发，公平规则与旧版完全一致；
+        // 碰撞分两段（不可吃鱼的分离触发阈值也是 want）：
+        // ① 先按严格 1.2 倍规则结算“吃 / 被吃”：只有圆心距 d < 半径和 reach（= player.r + f.r）才触发；
         // ② 不可吃鱼（体型相近，或刚入场还在 150 帧保护期内的大鱼）改用更宽的“视觉间距”want = reach + 8 + 0.12×reach（与鱼鱼分离同口径）：
         //    只要 d < want 就收集进复用数组 _playerBlockers，循环结束后统一做 resolvePlayerFishContacts() 六次迭代的双向位置分离。
-        // 为什么分离阈值必须也是 want 而不只是 reach：初版只在 d < reach 时分离，实测圆心距会在 reach~want 之间“滑落”
+        // 为什么分离阈值是 want 而不只是 reach：只在 d < reach 时分离，实测圆心距会在 reach~want 之间“滑落”
         // （冒烟数据：最小圆心间隙只剩 0.09~0.51px，鱼头视觉嵌入约 15px）；改为 d < want 即分离后，不可吃鱼会稳定保持整段视觉间距。
         // 可吃鱼（玩家吃它）与危险鱼（它吃玩家且已过保护期）在 d ∈ [reach, want) 区间不处理——玩家必须真正让两圆相交（d<reach）才触发吃/被吃。
         const blockers = _playerBlockers;
@@ -1093,10 +1061,10 @@
         for (let i = fishes.length - 1; i >= 0; i--) {   // 倒序遍历，便于安全 splice 删除
             let f = fishes[i];
             let d = Math.hypot(player.x - f.x, player.y - f.y);  // 玩家与该鱼的圆心距离
-            let threshold = player.r + f.r;                       // 碰撞判定阈值 = 两半径之和（2026-12-27 保留原碰撞口径，没有为“防死”关闭碰撞）
+            let threshold = player.r + f.r;                       // 碰撞判定阈值 = 两半径之和（没有为“防死”关闭碰撞）
             // 不可吃鱼的分离触发距离（视觉间距，与鱼鱼分离同口径）；可吃/可被吃仍只看上面的 threshold
             let want = threshold + SEP_GAP_BASE + SEP_GAP_SCALE * threshold;
-            // 发生碰撞。2026-12-27 注记：玩家“吃鱼”不受入场保护限制，任何时候都按 1.2 倍规则结算；
+            // 发生碰撞：玩家“吃鱼”不受入场保护限制，任何时候都按 1.2 倍规则结算；
             // “新入场的大鱼吃玩家”只在 f.age < ENTRY_GRACE_FRAMES 的有限帧数内改为推挤，保护结束立刻恢复正常死亡判定。
 // 玩家至少比鱼大 20%（严格大于 1.2 倍）才可吃；与上方 AI 的 1.1 倍追逃阈值刻意不同。
             if (player.r > f.r * 1.2) {
@@ -1111,7 +1079,7 @@
                 let area = Math.PI * player.r * player.r + Math.PI * f.r * f.r * 0.3;
                 let newR = Math.sqrt(area / Math.PI);
                 player.r = Math.min(newR, player.maxR);
-                clampPlayerToArena();                        // 【2026-12-27 下午注】半径变大后立刻把玩家夹回界内（新半径更大，原来的贴边位置可能越界）
+                clampPlayerToArena();                        // 半径变大后立刻把玩家夹回界内（新半径更大，原来的贴边位置可能越界）
                 fishes.splice(i, 1);                         // 移除被吃的鱼
                 fishes.push(createFish());                   // 补充一条新鱼（安全出生采样：远离玩家、不叠现有鱼、带入场保护）
                 continue;
@@ -1140,7 +1108,7 @@
                         return;                                      // 结束本帧 update
                     }
                 } else if (f.age < ENTRY_GRACE_FRAMES && d < want) {
-                    // 【下午修订】保护期内的大鱼即使还没贴到半径和（d ∈ [reach, want)），也提前按视觉间距 want 推开，避免视觉穿模；
+                    // 保护期内的大鱼即使还没贴到半径和（d ∈ [reach, want)），也提前按视觉间距 want 推开，避免视觉穿模；
                     // 过了保护期（age ≥ 150）的鱼不在此列：玩家必须把圆心挤进 reach 内才会被吃（公平判定不变）。
                     blockers.push(f);
                 }
@@ -1167,12 +1135,12 @@
  * 若圆心几乎重合（d≈0）则沿鱼头反方向加一点随机侧偏兜底，防止除零产生 NaN 坐标。
  * 调用点：update() 碰撞分支——新入场大鱼仍在保护期（f.age < ENTRY_GRACE_FRAMES）或体型相近（双方都不到 1.2 倍）时。
      */
-    // 【2026-12-27 下午重写 pushFishApart 并新增 resolvePlayerFishContacts】
-    // 旧实现的问题（基线实测）：只在 d < 半径和 时把鱼沿“远离玩家”方向一次推出到“相切 + 1.5px”，玩家位置完全不动、速度不变。
-    //   · 圆心间隙长期只有 1.5px：虽然碰撞圆不相交，但鱼素材身体长半轴是 1.38r，头对头时两鱼身视觉嵌入约 0.38×(r1+r2)-1.5px（r=20+21 时约 14px）；
-    //   · 玩家一直顶着走时每帧都是“玩家前进 6px、鱼被推 6px”，鱼像粘在玩家身上被顶到出界重入场，玩家全程不做任何位移分担；
-    //   · 推鱼方向不经过边界/其它鱼的可行性判断，鱼被推到 1.9r 钳制处时剩余重叠被直接截断；随机偏转 ±0.25 弧度/帧会让被顶的鱼乱抖。
-    // 新做法（位置约束迭代，不含时间积分，因此与帧率无关；在所有 rAF 刷新率下每个固定步最多迭代同样的次数）：
+    // 位置约束迭代（不含时间积分，因此与帧率无关；在所有 rAF 刷新率下每个固定步最多迭代同样的次数）：
+    // 为什么不用“只在 d < 半径和时把鱼一次推出到相切 + 1.5px、玩家不动”的做法：
+    //   · 圆心间隙长期只有 1.5px，鱼素材身体长半轴是 1.38r，头对头时两鱼身视觉嵌入约 0.38×(r1+r2)-1.5px（r=20+21 时约 14px）；
+    //   · 玩家一直顶着走时每步都是“玩家前进、鱼被推同样距离”，鱼像粘在玩家身上被顶到出界重入场，玩家不做任何位移分担；
+    //   · 推鱼方向不经过边界判断，鱼被推到 1.9r 钳制处时剩余重叠被直接截断；随机偏转 ±0.25 弧度/步会让被顶的鱼乱抖。
+    // 做法：
     //   1) 分离目标距离 want = reach + SEP_GAP_BASE + SEP_GAP_SCALE×reach（reach = player.r + f.r），与鱼鱼分离同口径：
     //      永远大于半径和，既保留“严格 1.2 倍才吃/被吃”的判定圆，又给鱼头/鱼尾留出视觉缓冲；
     //   2) 法线 n 从鱼指向玩家；按体型把重叠量分给双方：玩家份额 wP = 0.25 + 0.25×f.r/(player.r+f.r)（25%~50%，鱼越大玩家让得越多），
@@ -1181,7 +1149,7 @@
     //      被推出 OUT_FACTOR 外时下一帧 AI 循环的出界检测会调用 repositionFish() 从远离玩家的安全点重新入场）→ 玩家永远不会被鱼或边界挤出界；
     //   4) 返回是否发生了接触，由 resolvePlayerFishContacts() 反复调用直到无重叠或达到 PLAYER_SEP_ITERATIONS(6) 次。
     /**
-     * 【2026-12-27 下午重写】单条“不可吃鱼”与玩家的一次位置分离求解步骤（由 resolvePlayerFishContacts 每轮迭代调用）。
+     * 单条“不可吃鱼”与玩家的一次位置分离求解步骤（由 resolvePlayerFishContacts 每轮迭代调用）。
      * @param {object} f 与玩家接触且不可吃的 AI 鱼对象（体型相近，或仍在 150 帧入场保护期内的大鱼）。
      * @param {number} [d] 旧签名保留的圆心距参数；新实现不信赖旧值，每次都用当前坐标重新计算（迭代中位置已变化）。
      * @returns {boolean} true=本次确实移动了双方（或一方）来消除重叠；false=当前间距已 ≥ want，无需处理。
@@ -1222,9 +1190,9 @@
         return true;
     }
 
-    const _playerBlockers = [];   // 【2026-12-27 下午新增】复用数组：每个固定步收集“不可吃但接触”的鱼，避免每帧新建数组产生垃圾回收压力
+    const _playerBlockers = [];   // 复用数组：每个固定步收集“不可吃但接触”的鱼，避免每帧新建数组产生垃圾回收压力
     /**
-     * 【2026-12-27 下午新增】玩家与本次所有“不可吃但接触”的鱼（体型相近 / 入场保护期内的大鱼）的位置分离总入口。
+     * 玩家与本次所有“不可吃但接触”的鱼（体型相近 / 入场保护期内的大鱼）的位置分离总入口。
      * @param {object[]} blockers 本次碰撞循环收集到的鱼对象数组（复用 _playerBlockers）。
      * @returns {undefined} 无返回值。副作用：
      *   ① 最多 PLAYER_SEP_ITERATIONS(6) 轮迭代调用 pushFishApart()，每轮对每条仍重叠的鱼消除穿透（可能把玩家推到另一条鱼的范围内，
@@ -1273,28 +1241,24 @@
         }
     }
 
-    // ----- 绘制（简笔 + 大尾巴 + 圆点）-----
+    // ----- 绘制（软陶 PNG 素材 + 椭圆简笔兜底）-----
 /**
- * 在 Canvas 2D 上画一条鱼：身体椭圆、弯曲大尾巴、眼睛，以及状态光晕/玩家白点。
+ * 在 Canvas 2D 上画一条鱼：优先 drawImage 绘制原创软陶 PNG（按 skin 选素材，玩家固定 fish_player），
+ * 图像中心=碰撞圆心、图像半宽=ART_SPAN(2.2)×r；图片未就绪/加载失败时回退 drawFishFallback() 的椭圆简笔画。
  * @param {number} x 鱼中心的逻辑横坐标（像素）。
  * @param {number} y 鱼中心的逻辑纵坐标（像素）。
- * @param {number} r 碰撞用半径；也用来按比例算椭圆（长半轴 1.4r、短半轴 r）、尾巴和眼睛的尺寸。
- * @param {string} color 非玩家鱼的 CSS 颜色字符串（通常为 hsl(...)）。
+ * @param {number} r 碰撞用半径；也用来按比例算素材/光环尺寸与椭圆（长半轴 1.4r、短半轴 r）、尾巴和眼睛的尺寸。
+ * @param {string} color 非玩家鱼的兜底主色（按皮肤分层的十六进制，来自 FISH_SKIN_COLORS，例如 small_mint 为 '#57D8C2'）；只在图片未就绪/加载失败时交给 drawFishFallback()。
  * @param {number} angle 朝向弧度；先旋转坐标系再画，所以局部 +x 是鱼头方向。
- * @param {number} tailPhase 该鱼尾巴的相位弧度，由 createFish() 随机给。
- * @param {boolean} [isPlayer=false] 是否玩家鱼：固定青色 #00e5ff、额外画中心白点；玩家不画可吃/危险光晕。
- * @param {boolean} [edible=false] 仅非玩家使用：玩家能吃它时加绿色柔光提示。
- * @param {boolean} [dangerous=false] 仅非玩家使用：它能吃玩家时加白色柔光提示。
- * @param {string} [skin=''] 仅非玩家使用：AI 鱼的素材皮肤键（'small_mint'/'small_sky'/'medium_apricot'/'medium_orchid'/'large_berry'/'large_grape'，由 createFish() 按体型分层随机选出）；drawFish 用它从 FISH_ASSETS 取 PNG。玩家鱼忽略此参数，固定使用 FISH_ASSETS.player。
+ * @param {number} tailPhase 该鱼尾巴/图片轻摆的相位弧度，由 createFish() 随机给。
+ * @param {boolean} [isPlayer=false] 是否玩家鱼：固定用 PLAYER_SKIN_COLOR / fish_player.png，额外画中心白点；玩家不画可吃/危险光环。
+ * @param {boolean} [edible=false] 仅非玩家使用：玩家能吃它时加绿色实色光环提示。
+ * @param {boolean} [dangerous=false] 仅非玩家使用：它能吃玩家（且已过入场保护）时加奶白环 + 莓红托边提示。
+ * @param {string} [skin=''] 仅非玩家使用：AI 鱼的素材皮肤键，共 12 种（small_mint/small_sky/small_lemon/small_coral/medium_apricot/medium_orchid/medium_jade/medium_cobalt/large_berry/large_grape/large_ember/large_tide），由 createFish() 按体型分层随机选出；全部登记在 FISH_SKIN_COLORS 与 initFishAssets()。玩家鱼忽略此参数，固定使用 FISH_ASSETS.player。
  * @returns {undefined} 无返回值。副作用：使用并改变共享 ctx 的变换、路径与样式；用 ctx.save()/ctx.restore() 成对保护，不会永久旋转后续绘制。只绘制，不改 x/y/r 或游戏状态。
- * 尾巴偏转角 = sin(frame*0.06 + tailPhase)*0.3：0.06 控制摆动快慢、0.3 弧度控制幅度；眼睛/高光都是装饰，不影响碰撞圆。
- * 【2026-12-27 下午注】参数 skin 现在共 12 种（旧 6 种 + small_lemon/small_coral/medium_jade/medium_cobalt/large_ember/large_tide），
- * 全部登记在 FISH_SKIN_COLORS 与 initFishAssets()；任一素材未就绪时按该皮肤的兜底主色走 drawFishFallback() 椭圆简笔画。
- * 【2026-12-27 变更注记】主绘制路径已改为 drawImage 绘制原创软陶 PNG：skin 选素材（玩家固定 fish_player），
- * 图像中心=碰撞圆心、图像半宽=ART_SPAN×r；参数 color 只在素材未就绪/失败时供椭圆简笔兜底使用。
- * 原来的椭圆身体/尾巴/眼睛/玩家白点代码原样移到 drawFishFallback()；新鱼不带可吃/危险光环时仍不画面光晕。
- * 状态光环改为清晰的双层实色椭圆描边（绿=可吃；奶白+莓红托边=危险），仍不使用 shadowBlur（原性能修复注释仍有效）。
- * 【2026-12-27 注】参数 color 现在是按皮肤分层的十六进制兜底主色（来自 FISH_SKIN_COLORS，例如 small_mint 为 '#57D8C2'），不再是旧参数注释里说的随机 hsl(...)；它只在图片未就绪/加载失败时交给 drawFishFallback()。调用点：draw() 对每条 AI 鱼各调用一次，最后再对玩家鱼调用一次。
+ * 尾巴偏转角 = sin(frame*0.06 + tailPhase)*0.3：0.06 控制摆动快慢、0.3 弧度控制幅度；整图轻摆 sway = sin(frame*0.06 + tailPhase)*0.03；眼睛/高光都是装饰，不影响碰撞圆。
+ * 状态光环是三层实色椭圆描边（半透明宽光带 + 深色托边 + 主环；绿=可吃、奶白+莓红=危险），不使用 shadowBlur。
+ * 调用点：draw() 对每条 AI 鱼各调用一次，最后再对玩家鱼调用一次。
  */
     function drawFish(x, y, r, color, angle, tailPhase, isPlayer = false, edible = false, dangerous = false, skin = '') {
         ctx.save();
@@ -1302,8 +1266,8 @@
         ctx.rotate(angle);            // 局部 +x 朝鱼头，与素材朝 +x 的朝向一致
 
         // ① 状态光环（只给非玩家，放在鱼身后画）：可吃=薄荷亮绿环；危险=奶白环外加一层莓红细边（亮底也能看清）。
-        // 【性能修复】原注释：以前的光晕用 shadowBlur 高斯模糊，在没有硬件加速的 Canvas 上会把十几条鱼拖到约 0.3fps；
-        // 现在仍然只画几圈椭圆描边（先半透明宽光带，再深色托边，再主环），不做模糊，每帧 15~22 条鱼也轻量。
+        // 【性能】不用 shadowBlur 高斯模糊（在没有硬件加速的 Canvas 上会把十几条鱼拖到约 0.3fps）；
+        // 只画几圈椭圆描边（先半透明宽光带，再深色托边，再主环），每帧 15~22 条鱼也轻量。
         if (!isPlayer && (edible || dangerous)) {
             const rx = r * 1.62, ry = r * 1.24;             // 光环略大于鱼身短半轴 1.0r/长半轴 1.46r，留出呼吸缝
             const ringW = Math.max(2.5, r * 0.15);          // 主环线宽随体型变粗，小鱼（r=8）也至少有 2.5px 可见
@@ -1347,7 +1311,7 @@
      * 图片兜底：原版简笔画鱼（椭圆身体 + 大尾巴 + 眼睛 + 玩家白点），只在素材未加载完成或加载失败时使用。
      * @param {number} r 碰撞半径（逻辑像素）：身体椭圆长半轴 1.4r、短半轴 r，尾巴/眼睛按 r 缩放。
      * @param {string} color 身体主色（各皮肤的兜底色；玩家鱼用紫罗兰 PLAYER_SKIN_COLOR）。
-     * @param {boolean} isPlayer 是否玩家鱼（额外画中心白点；原性能注释：用半透明大圆当光晕，不用 shadowBlur）。
+     * @param {boolean} isPlayer 是否玩家鱼（额外画中心白点；用半透明大圆当光晕，不用 shadowBlur）。
      * @param {number} tailPhase 尾巴摆动相位（弧度），来自鱼对象的随机相位。
      * @param {number} sway 叠加在尾巴上的细小摆动（弧度），由 drawFish 传入。
      * @returns {undefined} 无返回值；调用方已把 ctx translate/rotate 到鱼的位置与朝向并保存/恢复上下文，本函数只绘制。
@@ -1402,7 +1366,7 @@
         ctx.fillStyle = '#FBF9FE';
         ctx.fill();
 
-        // 玩家圆点（原性能注释：白点柔光用半透明大圆代替 shadowBlur=12 的高斯模糊）
+        // 玩家圆点（白点柔光用半透明大圆代替 shadowBlur=12 的高斯模糊）
         if (isPlayer) {
             let dotR = r * 0.2;
             ctx.beginPath();
@@ -1546,15 +1510,14 @@
     }
 
 /**
- * 把当前一帧完整画到 #gameCanvas：背景、全部 AI 鱼、玩家、左上角状态文字。
+ * 把当前一帧完整画到 #gameCanvas：背景、动态气泡、全部 AI 鱼、玩家、左上角状态文字。
  * 无参数。@returns {undefined} 无返回值。副作用：清空并重填 ctx 的 800×800 画布，绘制每条鱼（只读 player/fishes/frame）。
- * 背景根据 body 是否含 dark-mode 类选 #1a3a4a 或 #7ec8e3，必须与样式/主题脚本保持同步；遍历 AI 鱼时按碰撞同一口径 player.r > f.r*1.2 标可吃、f.r > player.r*1.2 标危险并传给 drawFish()；玩家最后画，叠在鱼群上方；HUD 用 round 后的体型、实时鱼群条数和图例作提示，不是可点击控件。
- * 【2026-12-27 变更注记（原注释保留在上面）】背景改为 drawImage 绘制 bg_dark.png / bg_light.png（800×800）；
- * 图片未加载/失败才回退到纯色（暗 #221B40、亮 #E5DEF9，与 CSS canvas 底色一致，不再用原来的深蓝/浅蓝）。
- * 背景之后先画轻量动态气泡，再画鱼群；可吃/危险判定仍与碰撞同一口径（1.2 倍），但“危险白环”只在鱼.age≥ENTRY_GRACE_FRAMES
- * （过了入场保护、确实会吃玩家）时显示；入场保护中的新鱼不显示白环、可吃绿环照常显示。HUD 改成 Canvas 自绘的圆角底板 +
- * 彩色圆环图例（绿=可吃、白=危险），不再用 emoji 字符；每帧只读一次 body.dark-mode，不读 localStorage、不新建 Image。
- * 调用点：loop() 在 update() 之后调用。
+ * 背景根据 body 是否含 dark-mode 类 drawImage 绘制 bg_dark.png / bg_light.png（800×800）；图片未加载/失败才回退到纯色
+ * （暗 #221B40、亮 #E5DEF9，与 CSS canvas 底色一致），必须与样式/主题脚本保持同步。背景之后先画轻量动态气泡，再画鱼群；
+ * 遍历 AI 鱼时按碰撞同一口径 player.r > f.r*1.2 标可吃、f.r > player.r*1.2 且 age ≥ ENTRY_GRACE_FRAMES 才标危险并传给 drawFish()，
+ * 入场保护中的新鱼不显示白环、可吃绿环照常显示；玩家最后画，叠在鱼群上方；HUD 用 round 后的体型、实时鱼群条数和图例
+ * （Canvas 自绘圆角底板 + 彩色圆环图例）作提示，不是可点击控件；每帧只读一次 body.dark-mode，不读 localStorage、不新建 Image。
+ * 调用点：loop() 在固定步 update() 之后调用。
  */
     function draw() {
         ctx.clearRect(0, 0, W, H);
@@ -1660,7 +1623,7 @@
                     spawnPlayerGap: SPAWN_PLAYER_GAP, spawnFishGap: SPAWN_FISH_GAP, spawnFishGapMin: SPAWN_FISH_GAP_MIN,
                     sepGapBase: SEP_GAP_BASE, sepGapScale: SEP_GAP_SCALE, sepIterations: SEP_ITERATIONS, artSpan: ART_SPAN,
                     initialFishCount: 15, minFishCount: 15, maxFishCount: 22, initialPlayerR: 20, maxPlayerR: 50, absorbFactor: 0.3,
-                    // 【2026-12-27 下午新增】手感与鱼种的只读参数（便于验收断言；不含任何写入口）
+                    // 手感与鱼种的只读参数（便于验收断言；不含任何写入口）
                     fixedStep: FIXED_STEP, maxFrameDt: MAX_FRAME_DT, maxStepsPerFrame: MAX_STEPS_PER_FRAME,
                     playerMaxSpeed: PLAYER_MAX_SPEED, playerSpeedGain: PLAYER_SPEED_GAIN, playerAccel: PLAYER_ACCEL,
                     playerStopEps: PLAYER_STOP_EPS, playerSepIterations: PLAYER_SEP_ITERATIONS, gliderSpeedFactor: GLIDER_SPEED_FACTOR,
@@ -1677,8 +1640,8 @@
     restart();
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=26，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=27，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

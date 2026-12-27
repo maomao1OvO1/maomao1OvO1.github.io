@@ -3,7 +3,7 @@
  * 运行：node test/deep44b_verinfo.js game.html（process.argv[2] 为已构建的单文件 HTML，必需）。
  * 依赖：仅 Node 内置 fs 与文件内自带假 DOM/Canvas；用内存注入导出 showVerInfo/hideVerInfo/toggleVerInfo/verInfoText/gameVerStr/BUILD_CODE 等，不写文件。
  * 判定：ok 记录失败数，任何断言失败最终退出 1；测试用 Android 15/PJZ110/Chrome 128 的 UA 桩、1181×540 视口与 2 倍像素比模拟横屏小高度手机，并还原真实 DOM 初态（verOv 默认隐藏、homeVer 有注入版本文本）。
- * 改版注意：版本号展示、UA 解析正则、CSS 压缩档或复制文案模板变化需同步核对；不要靠删掉 Android 15 断言或放宽正则让测试通过。
+ * 改版注意：版本号展示、UA 解析正则、CSS 压缩档或复制文案模板变化需同步核对；不要靠删掉 Android 15 断言或放宽正则让测试通过。假 DOM 的 classList 只让类名 'hidden' 影响 _hidden，与真实 DOM 一致（remove('mm-fade-out') 不再误清 _hidden）。
  */
 
 // v8.23 专项：版本信息面板（点版本号开/关）+ 横屏小高度压缩规则
@@ -19,7 +19,7 @@ code = code.replace('requestAnimationFrame(frame);\n})();',
 // 假 DOM 工厂 mkEl(t)（t 为标签名，缺省 div，返回假节点）：classList.add/remove 会翻转 _hidden；事件存 _handlers 并通过 fire 派发；appendChild 加尾部、insertBefore 插头部；innerHTML setter 保存 _html 并清空 children。它只够模拟面板显隐与监听。
 function mkEl(t){ var e={tagName:t||'div',style:{},dataset:{},children:[],textContent:'',_html:'',value:'',width:800,height:600,
   offsetWidth:100,offsetHeight:100,clientWidth:800,clientHeight:600,_hidden:false,_handlers:{},
-  classList:{add:function(){e._hidden=true;},remove:function(){e._hidden=false;},contains:function(){return e._hidden;}},
+  classList:{add:function(c){ if(c==='hidden') e._hidden=true; },remove:function(c){ if(c==='hidden') e._hidden=false; },contains:function(c){ return c==='hidden'?e._hidden:false; }},
   appendChild:function(c){e.children.push(c);return c;},insertBefore:function(c){e.children.unshift(c);return c;},
   addEventListener:function(t2,f){e._handlers[t2]=f;},
   fire:function(t2){if(e._handlers[t2])e._handlers[t2]({stopPropagation:function(){},target:e});},

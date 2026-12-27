@@ -21,9 +21,8 @@
        触发强/弱/双马达震动，或 reset() 停止。
   【PASS/FAIL 判定】
     能检测到手柄并实时反馈按键/摇杆/扳机 → 状态显示「手柄已连接」；
-    手柄任何交互能在页面上高亮/移动 → 该项通过；否则显示「未检测到手柄」。
-    【2026-12-27 注】页面脚本里并没有“未检测到手柄”这句文案：没有手柄时 #status 保持初始的
-    “请连接手柄，然后按任意普通按键”（或断开事件写入的“手柄已断开”），面板停在默认静态外观。
+    手柄任何交互能在页面上高亮/移动 → 该项通过；
+    没有手柄时 #status 保持初始的“请连接手柄，然后按任意普通按键”（或断开事件写入的“手柄已断开”），面板停在默认静态外观。
   【补充：依赖、界面节点、权限与隐私、修改注意】
     依赖：共享 ../hardware.css?v=2 与 ../../bg.css、/responsive.css、/site-system.css，全站
     /site-config.js、/gate.js、/site-shell.js；全部业务逻辑与主题处理在本页唯一内联 script。
@@ -248,9 +247,8 @@ body.dark-mode input{
 
 
 <style>
-/* 区块：深色主题·黑调覆盖层 —— 本页唯一内联脚本开头检测 localStorage.theme === "dark" 后给 body 加 dark-mode，
-   【2026-12-27 注】实际检测条件是 `theme !== "light"`：只有明确保存 "light" 才不加类，未保存或其它值都按
-   深色（全站默认深色）。
+/* 区块：深色主题·黑调覆盖层 —— 本页唯一内联脚本开头判断 localStorage.theme !== "light" 后给 body 加 dark-mode：
+   只有明确保存 "light" 才不加类，未保存或其它值都按深色（全站默认深色）。
    本段才命中。它在 ../hardware.css 与第一段内联样式之后，但早于下方 bg.css、responsive.css、site-system.css；
    用 !important 把背景、button/input、通用 .card/.item、标题/段落和 .hardware-back 改成主站黑调。
    它不针对 .key/.stick 等专用组件，控制器暗色仍看第一段样式的深色规则；改配色时需核对两段优先级。 */
@@ -285,8 +283,8 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -294,7 +292,7 @@ body.dark-mode .hardware-back{
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
@@ -323,7 +321,7 @@ body.dark-mode .hardware-back{
 
 <p>
 
-左 / 强震动：
+强震动（通常为左马达）：
 
 <input
 id="strongTime"
@@ -338,7 +336,7 @@ value="1" aria-label="强力震动时长（秒）">
 
 <p>
 
-右 / 弱震动：
+弱震动（通常为右马达）：
 
 <input
 id="weakTime"
@@ -352,17 +350,17 @@ value="1" aria-label="轻微震动时长（秒）">
 </p>
 
 <button onclick="vibrateStrong()">
-左振动
+仅强震动
 </button>
 
 <button onclick="vibrateWeak()">
-右振动
+仅弱震动
 </button>
 
 <br>
 
 <button onclick="vibrateBoth()">
-左右同时振动
+强弱同时震动
 </button>
 
 <button onclick="stopGamepadVibration()">
@@ -588,10 +586,9 @@ onclick="location.href='../index.html'">
    主站深色模式
 ============================ */
 
-/* 区块：主站深色模式（脚本内最先执行）—— 本页只认 theme === "dark"，命中就给 body 加 dark-mode，供两段内联样式使用；
-   没有 darkMode === "1" 分支，不写回也不监听 storage；getItem 没有 try/catch，若抛错会阻断后面的事件绑定与轮询。
-   【2026-12-27 注】“只认 theme === "dark"”不准确：代码判断 `theme !== "light"`，只有明确保存 "light" 才不加
-   dark-mode，未保存或其它值都按深色；确实没有 darkMode 分支。 */
+/* 区块：主站深色模式（脚本内最先执行）—— 本页只认 theme 键并判断 `theme !== "light"`：只有明确保存 "light"
+   才不加 dark-mode，未保存或其它值都按深色；命中就给 body 加 dark-mode，供两段内联样式使用。
+   没有 darkMode === "1" 分支，不写回也不监听 storage；getItem 没有 try/catch，若抛错会阻断后面的事件绑定与轮询。 */
 if(localStorage.getItem("theme") !== "light"){
 
     /* 仅添加类名触发暗色规则，不保存任何主题选择；刷新后重新读取 localStorage 判断一次。 */
@@ -606,6 +603,8 @@ if(localStorage.getItem("theme") !== "light"){
 
 /* 全局手柄引用：连接成功后指向当前使用的 Gamepad 对象 */
 let gamepad = null;
+
+let vibrationBusy = false;  // 一次 playEffect 尚未结束时忽略新的震动请求，避免并发/状态重叠
 
 
 /* 区块：手柄连接/断开事件 —— connected 保存事件携带的快照；disconnected 按 index 判断是否当前手柄。 */
@@ -730,7 +729,7 @@ function getCurrentGamepad(){
 /* 补充：无参数；@returns {object|null} 当前手柄的震动执行器 actuator；未连接或 pad.vibrationActuator 不存在时 alert 并返回 null。
  * 副作用：可能弹出阻塞式 alert；经 getCurrentGamepad() 取最新快照，必要时会顺带绑定首个可用手柄并更新状态文本。
  * 有 actuator 只代表对象存在，playEffect("dual-rumble") 是否支持、Promise 是否成功由具体设备/浏览器决定；
- * 四个震动函数都没有处理 playEffect() 返回的 Promise。 */
+ * 震动统一走 playDualRumble()：校验时长、防重入并接住 playEffect()/reset() 返回的 Promise，失败只打印警告。 */
 function getVibrationActuator(){
 
     const pad =
@@ -761,9 +760,59 @@ function getVibrationActuator(){
 
 /* 左/强震动：读取 strongTime 秒数，只驱动强马达（strongMagnitude=1，weak=0） */
 /* 补充：无参数；@returns {undefined} 无返回值、不等待震动结束。@副作用 可能 alert（无手柄或无执行器），
- * 读取 #strongTime 的 value 并用 Number() 转为秒；调用 actuator.playEffect("dual-rumble", {...})：
- * duration = seconds × 1000 毫秒，startDelay = 0 立即开始，strongMagnitude = 1 只驱动左/强马达，weakMagnitude = 0 关闭弱马达。
- * HTML 的 min="0.1" step="0.1" 只约束控件，代码未校验 NaN/负数/超范围；未 await/catch playEffect 的 Promise，不改 DOM。 */
+ * 读取 #strongTime 的 value 并用 Number() 转为秒，经 playDualRumble() 校验有限且 >0 后调用 playEffect("dual-rumble", {...})：
+ * duration = seconds × 1000 毫秒，startDelay = 0 立即开始，strongMagnitude = 1 只驱动强马达，weakMagnitude = 0 关闭弱马达。
+ * 震动请求进行中再次点击会被忽略；playEffect 的 Promise 被接住（拒绝只 console.warn），不改 DOM。 */
+// 统一的 dual-rumble 震动入口：校验时长、防重入、接住 playEffect 返回的 Promise（拒绝时只警告，不产生未处理拒绝）。
+function playDualRumble(actuator, durationMs, strongMagnitude, weakMagnitude){
+
+    // 输入框可被清空/手输非数字：NaN、Infinity 或 <=0 的时长不发给浏览器，直接提示。
+    if(!Number.isFinite(durationMs) || durationMs <= 0){
+
+        alert("请输入大于 0 的震动时长");
+        return;
+
+    }
+
+    if(typeof actuator.playEffect !== "function"){
+
+        alert("这个手柄不支持网页震动效果");
+        return;
+
+    }
+
+    if(vibrationBusy) return;
+
+    vibrationBusy = true;
+
+    try{
+
+        Promise.resolve(
+            actuator.playEffect(
+                "dual-rumble",
+                {
+                    duration: durationMs,
+                    startDelay: 0,
+                    strongMagnitude: strongMagnitude,
+                    weakMagnitude: weakMagnitude
+                }
+            )
+        ).catch(function(error){
+            console.warn("手柄震动失败:", error);
+        }).finally(function(){
+            vibrationBusy = false;
+        });
+
+    }catch(error){
+
+        vibrationBusy = false;
+        console.warn("手柄震动失败:", error);
+
+    }
+
+}
+
+
 function vibrateStrong(){
 
     const actuator =
@@ -778,20 +827,7 @@ function vibrateStrong(){
             ).value
         );
 
-    actuator.playEffect(
-        "dual-rumble",
-        {
-            duration:
-                seconds * 1000,
-
-            startDelay:0,
-
-            strongMagnitude:1,
-
-            weakMagnitude:0
-
-        }
-    );
+    playDualRumble(actuator, seconds * 1000, 1, 0);
 
 }
 
@@ -799,7 +835,7 @@ function vibrateStrong(){
 /* 右/弱震动：读取 weakTime 秒数，只驱动弱马达（weakMagnitude=1，strong=0） */
 /* 补充：无参数；@returns {undefined}。@副作用 可能 alert（无手柄或无执行器）；读取 #weakTime 的秒数并用 Number() 转换，
  * 调用 playEffect("dual-rumble", {...})：duration = seconds × 1000 毫秒，startDelay = 0 立即开始，
- * strongMagnitude = 0 关闭强马达、weakMagnitude = 1 只驱动右/弱马达；同样未校验时长、未 await/catch Promise，不改 DOM。 */
+ * strongMagnitude = 0 关闭强马达、weakMagnitude = 1 只驱动弱马达；同样经 playDualRumble() 校验时长并接住 Promise，不改 DOM。 */
 function vibrateWeak(){
 
     const actuator =
@@ -814,20 +850,7 @@ function vibrateWeak(){
             ).value
         );
 
-    actuator.playEffect(
-        "dual-rumble",
-        {
-            duration:
-                seconds * 1000,
-
-            startDelay:0,
-
-            strongMagnitude:0,
-
-            weakMagnitude:1
-
-        }
-    );
+    playDualRumble(actuator, seconds * 1000, 0, 1);
 
 }
 
@@ -836,7 +859,7 @@ function vibrateWeak(){
 /* 补充：无参数；@returns {undefined}。@副作用 可能 alert（无手柄或无执行器）；同时读取 #strongTime 与 #weakTime 的秒数，
  * 调用 playEffect("dual-rumble", {...})：duration = Math.max(strong, weak) × 1000 毫秒，两马达共用这一时长
  * （较短输入指定的马达也会跟着持续到较长时长），startDelay = 0，strongMagnitude = 1、weakMagnitude = 1 同时满幅；
- * 同样未校验时长、未 await/catch Promise，不改 DOM。 */
+ * 同样经 playDualRumble() 校验时长并接住 Promise，不改 DOM。 */
 function vibrateBoth(){
 
     const actuator =
@@ -858,30 +881,14 @@ function vibrateBoth(){
             ).value
         );
 
-    actuator.playEffect(
-        "dual-rumble",
-        {
-            duration:
-                Math.max(
-                    strong,
-                    weak
-                ) * 1000,
-
-            startDelay:0,
-
-            strongMagnitude:1,
-
-            weakMagnitude:1
-
-        }
-    );
+    playDualRumble(actuator, Math.max(strong, weak) * 1000, 1, 1);
 
 }
 
 
 /* 停止震动：调用 actuator.reset() 立刻中止当前震动效果 */
 /* 补充：无参数；@returns {undefined}。@副作用 先经 getVibrationActuator()（可能 alert），若执行器有 reset 函数才调用
- * actuator.reset() 尝试立即停止当前震动；没有 reset 时静默返回，不发提示也不改界面。未 await/catch reset 的返回值，
+ * actuator.reset() 尝试立即停止当前震动；没有 reset 时静默返回，不发提示也不改界面。reset 的 Promise 已接住失败，
  * 若想确认设备是否真的停下，需以实际手柄反馈为准。 */
 function stopGamepadVibration(){
 
@@ -890,11 +897,19 @@ function stopGamepadVibration(){
 
     if(!actuator) return;
 
-    if(
-        actuator.reset
-    ){
+    if(typeof actuator.reset === "function"){
 
-        actuator.reset();
+        try{
+
+            Promise.resolve(actuator.reset()).catch(function(error){
+                console.warn("停止手柄震动失败:", error);
+            });
+
+        }catch(error){
+
+            console.warn("停止手柄震动失败:", error);
+
+        }
 
     }
 
@@ -1121,7 +1136,7 @@ update();
 
 </script>
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

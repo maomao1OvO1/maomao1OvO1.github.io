@@ -13,8 +13,8 @@
   · hardware.css：camera-test 目录共享样式（主题切换按钮、返回硬件大厅按钮、深色覆盖层）。
   · 内联样式 id="index-back-final"：单独给返回按钮配色的历史兜底块。
   · 内联样式第 3 段：「深色模式·黑调覆盖层」，在共享样式之后统一深色下的底色与字色。
-  · /site-system.css?v=25：全站共享设计系统基础样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=26（带 defer，页面解析完再执行）：共享外壳（顶栏、面包屑、页脚、公告等），
+  · /site-system.css?v=26：全站共享设计系统基础样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=27（带 defer，页面解析完再执行）：共享外壳（顶栏、面包屑、页脚、公告等），
     会把 body 里的 .mm-back-home 收进顶栏；本页同时保留自己的顶部固定按钮样式。
 【主要 DOM 与数据】
   · 唯一被样式块引用的 id 是 index-back-final（只是一个内联样式节点，内联脚本不查询任何 id）。
@@ -26,14 +26,15 @@
     也不收集、保存或上传任何测试数据；只有浏览器本地保存的主题偏好被读取。
   · 真正需要用户授权的测试都在 tests/ 目标页里进行，由那些页面自己申请与说明；跳转不代表授权。
 【修改注意点】
-  · 主题键名 "theme" 与取值 "dark" 必须和各测试页、共享样式里的 body.dark-mode 约定一致，
-    改键名会让用户进入测试页后主题跳变；dark-mode 类由 hardware.css 和页面内多段样式共同匹配。
+    · 主题键名 "theme"（只有明确保存 "light" 才是浅色，未保存或其它值按默认深色）必须和各测试页、
+     共享样式里的 body.dark-mode 约定一致，改键名会让用户进入测试页后主题跳变；dark-mode 类由
+     hardware.css 和页面内多段样式共同匹配。
   · 样式按文档顺序层叠：后出现的同优先级 !important 声明会覆盖前面的，不要随意调换内联样式块、
     hardware.css 与 site-system.css 的先后位置，也不要随手删掉任何一段覆盖层。
   · 按钮的相对链接 tests/… 依赖本页位于 camera-test/index.html；新增入口要保证目标文件存在。
   · 只改本页，不要把 camera-test/ 与 hardware-lab/（另一套独立维护的页面）互相同步。
   · 本页引用了带 ?v= 的公共资源；若修改的是公共脚本 / 样式，发布时需按全站约定递增引用处的 ?v=
-    并同步递增 sw.js 的 CACHE_NAME；本次注释任务不改任何数值或链接。
+     并同步递增 sw.js 的 CACHE_NAME（注释本身不代替版本递增）。
   · 原始文件为 CRLF 行尾、无构建步骤；本页没有单独 JS 文件，内联脚本注释里不能写 script 结束标签。
 ============================================================================
 -->
@@ -227,9 +228,8 @@ body.dark-mode .hardware-back{
 }
 </style>
 <!-- 全站共享设计系统样式：提供统一的配色 token、无障碍焦点态和减弱动效基础规则。
-     版本参数 ?v=19 由全站统一维护；本轮只加注释，不修改版本号。
-     【2026-12-27 注】上面提到的 ?v=19 是旧值，下面这行实际引用的是 /site-system.css?v=25，应以实际链接为准。 -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+     当前引用版本 ?v=25，由全站统一维护；修改这张样式表后要同步更新这里的 ?v=（以及 sw.js 里同一资源的条目），注释不代替版本递增。 -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="📱 硬件测试大厅 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -238,7 +238,7 @@ body.dark-mode .hardware-back{
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站链接。class="mm-back-home" 供 /site-system.css 与 /site-shell.js 识别；
      若共享外壳启用，它会被移入统一顶栏；若未启用，则按系统样式显示为普通链接。
@@ -341,9 +341,9 @@ body.dark-mode .hardware-back{
    调用：本脚本位于 body 末尾、所有按钮与标题之后，加载即调用 applyMainTheme() 一次；
         不给按钮绑定监听，按钮全部靠内联 onclick 跳转；不申请权限、不发请求、不上传数据。
    修改注意点：只读 localStorage 的 "theme" 键、只认 "dark"；靠给 body 切 dark-mode 类触发
-             本页内联样式、hardware.css 与黑调覆盖层的深色规则。若改键名须与全站主题脚本一致。
-             【2026-12-27 注】“只认 dark”已不准确：函数实际判断 `!== "light"`，只有明确保存 "light" 才是
-             浅色，未保存或其它值都按深色处理（与全站 2026-12-26 起默认深色的约定一致）。
+   修改注意点：只读 localStorage 的 "theme" 键、按 `!== "light"` 判断（只有明确保存 "light" 才不加类，
+             未保存或其它值都按默认深色）；靠给 body 切 dark-mode 类触发本页内联样式、hardware.css 与黑调覆盖层的深色规则。
+             若改键名须与全站主题脚本一致。
    ============================================================================ */
 
 /**
@@ -374,7 +374,7 @@ applyMainTheme();
 <!-- 全站共享外壳脚本（defer：等 HTML 解析完成后再执行，不阻塞页面显示）。
      负责导航、面包屑、页脚、公告等公共部分，并把 body 里的 .mm-back-home 收进顶栏；
      本页的 .test-list 按钮不依赖它；它只做外壳，不参与测试逻辑，也不会替本页申请任何权限。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

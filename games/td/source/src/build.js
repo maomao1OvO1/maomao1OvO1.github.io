@@ -49,16 +49,17 @@ const JS = ['01-core.js', '02-map-grid.js', '03-utils.js', '04-towers.js', '05-c
  *     它不检查那是否真在文件最开头，也不区分注释与字符串里偶然出现的结束符。
  *   · 所以每个被拼接的 CSS / JS 源文件都必须以块注释开头，正文要放在该头注释结束之后；
  *     若在头注释前面另加一段注释，第一个结束符会变成新注释的，原头注释就会残留进产物。
- *   · 若全文找不到结束符，则原样返回（不会截掉任何内容）；截取后再用 ^\n+ 正则去掉紧跟的 LF 空行，
- *     避免多个模块拼起来时在头部位置留下多余空行。注意该正则只认 LF 换行符：若源文件是 CRLF，
- *     开头的 \r 不匹配，空行不会被吃掉（这是原逻辑，不要在本任务顺手改）。本函数无副作用。 */
+ *   · 若全文找不到结束符，则原样返回（不会截掉任何内容）；截取后再用 ^(?:\r?\n)+ 正则去掉紧跟的
+ *     空行（LF 与 CRLF 都认），避免多个模块拼起来时在头部位置留下多余空行。2026-12-27 修：
+ *     旧版只认 LF，CRLF 工作树里每个文件会多留一个空行、重建产物多 51 行；当前仓库源码是 LF，
+ *     所以本次修改不改变现有 game.html 的字节。本函数无副作用。 */
 function strip(txt) {
   // 找第一个块注释结束符；找不到时 i 为 -1（用三目运算走“原样保留”分支）
   const i = txt.indexOf('*/');
   // 找到就只取结束符后面的正文；找不到就不动全文
   const b = i >= 0 ? txt.slice(i + 2) : txt;
-  // 以正文开头为锚点去掉紧随的 LF 换行；\r 不在匹配范围内，所以 CRLF 文本的这个回车会保留（未动其它空白）
-  return b.replace(/^\n+/, '');
+  // 以正文开头为锚点去掉紧随的空行：LF 或 CRLF（\r?\n）都剥掉，避免 CRLF 工作树在拼接头多出空行
+  return b.replace(/^(?:\r?\n)+/, '');
 }
 
 /* VERSION_INJECT：版本号单一来源 = ../version.json，注入到 index.html 的 v__VERSION__ 占位符 */
@@ -140,12 +141,12 @@ const tail = lines.slice(iBodyEnd);                     // </body></html>
  * 正文里的模块注释不会被删，仍会随样式一起进入产物。
  * 匿名回调：map 的 f 是 CSS 数组里的一个文件名，函数读出 src/css/ 下该文件的整段文本并交给 strip()。 */
 const cssText = CSS.map(f => strip(fs.readFileSync(path.join(SRC, 'css', f), 'utf8')))
-  .join('').replace(/\n$/, '');
+  .join('').replace(/\r?\n$/, '');
 /* 同样按 JS 数组顺序读入各模块、去头注释、直接连接；各模块末尾的换行负责分隔前后代码。
  * 整个 jsText 最后只去掉一个末尾换行，稍后放进同一个立即执行函数里。
  * 匿名回调：map 的 f 是 JS 数组里的一个文件名，函数读出 src/js/ 下该模块的整段文本并交给 strip()。 */
 const jsText = JS.map(f => strip(fs.readFileSync(path.join(SRC, 'js', f), 'utf8')))
-  .join('').replace(/\n$/, '');
+  .join('').replace(/\r?\n$/, '');
 
 /* 组装单文件输出。段的顺序就是浏览器看到的顺序，不能调换：
  *   headTop（骨架头部，已剔除内联样式外链）→ 一个内联 <style>（所有 CSS）

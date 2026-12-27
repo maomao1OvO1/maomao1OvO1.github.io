@@ -2,30 +2,21 @@
 <html lang="zh-CN">
 
 <!-- ════════════════════════════════════════════════════════════════════
-  文件：render.html —— 「JS 渲染」演示页（纯原生 · 零依赖 · 单文件）
-  目的：毛毛想看「JS 渲染的网页长什么样」。本页特意做成最直观的样子 ——
-        **HTML 里只有一个空的 <div id="app"></div>**，
-        页面上其余每一个元素（标题 / 卡片 / 标签 / 页脚）都是 JS 现场创建、
-        插进去的；内容来自一段数组（数据驱动），不是手写在 HTML 里的。
-  动效：① 卡片依次入场（错开时间）；② 鼠标/手指移到卡片上会 3D 倾斜并浮起；
-        ③ 点卡片展开详情；④ 顶部标题是 JS 写的打字机；⑤ 背景光斑缓慢流动。
-  注意：① 不引任何库、不发任何网络请求；② 手机上用触摸位置驱动倾斜；
-        ③ 倾斜用 CSS transform，不写 requestAnimationFrame 死循环 —— 省电。
-  创建：2026-10-06
-════════════════════════════════════════════════════════════════════ -->
-<!-- 新手导读：render.html 是一页能直接打开看源码的「数据驱动渲染」演示。HTML 主体只有返回主站链接和空的 div#app，
-  标题、说明、6 张作品卡片、页脚以及打字机文字全部由文件末尾的内联脚本根据 PROJECTS/LINES 两个数组现场创建。
-  加载情况：本页只同步引入同站的 /site-config.js?v=8（全站运行模式与主题）和 /site-system.css?v=25（共享基础样式），
-  不加载框架、CDN、gate.js、main.js 或 site-shell.js，因此顶栏和公告不会由外壳注入，返回链接保留原位。
-  旧头注释和生成的可见文案说「零依赖/零外部请求」，指的是不使用第三方库、不请求数据接口；实际仍加载上面两条同站
-  静态资源，6 张卡片的链接也只在点击时才跳转到 SITE 所指向的地址。原注释/文案照旧保留，本导读说明实际边界。
-  【2026-12-27 注】加载项补充：除 /site-config.js 与 /site-system.css 外，本页在 <head> 末尾还同步加载全站图标层
-  /site-icons.css?v=1 与 /site-icons.js?v=1（后者带 data-auto-icons）；这些都是同站静态资源，不是第三方库或数据接口。
-  site-system.css 排在 <style> 之后加载，所以本页局部样式定义在前、共享基础样式在后。
-  数据提醒：脚本里的 SITE 常量已改为当前站点 https://maomaowang.top（旧值 maomao1ovo1.github.io 已停用），
-  所有作品卡片与页脚“回主站”链接都使用该前缀；本页指令只改域名，不改页面结构/动效/卡片内容。
-  下面的行内 style 与脚本都只属于本页，结构/格式/节拍数字是现有实现，不要顺手改。
-  本页现有样式和脚本都没有处理 prefers-reduced-motion（用户减少动效偏好），改版前要单独评估；注释不写 script 结束标签字面量。 -->
+  文件：render.html —— 「JS 渲染」演示页（原生 · 无框架 · 单文件）
+  用途：演示「JS 渲染的网页」—— 静态 HTML 只有返回主站链接和空的 <div id="app"></div>；
+        标题、说明、6 张作品卡片、页脚和打字机文字全部由文件末尾的内联脚本根据 PROJECTS/LINES 数组现场创建。
+  加载：/site-config.js?v=8（同步，全站运行模式与主题），/site-system.css?v=26（在 <style> 之后加载），
+        /site-icons.css?v=1 与 /site-icons.js?v=1（defer，data-auto-icons），以及 body 开头的 data-mm-theme-sync
+        主题首帧同步脚本。不加载框架、CDN、字体、数据接口、gate.js、main.js 或 site-shell.js，因此没有外壳注入的顶栏
+        和公告；返回链接保留原位。6 张卡片的链接只在点击时跳转到 SITE 所指向的地址。
+  数据与交互：SITE 当前为 https://maomaowang.top，所有作品卡片与页脚“回主站”链接都用它作为前缀；
+        PROJECTS 的每个项目包含 ico/name/desc/tags/more/url 字段，LINES 是打字机文案。
+        动效：卡片依次入场、指针 3D 倾斜并浮起、点击或可聚焦后 Enter 展开详情、标题打字机、背景光斑缓慢流动；
+        倾斜用 CSS transform，不写 requestAnimationFrame 死循环。
+  修改注意：标题、简介、标签使用 textContent/文本节点，h 的 html 分支只用于本文件中写死的提示/页脚字符串；
+        改数组即可改内容。本页样式与脚本没有处理 prefers-reduced-motion，改版前需单独评估；
+        内联脚本注释不写 script 结束标签字面量，不要顺手改结构、节拍数字或样式。
+  ════════════════════════════════════════════════════════════════════ -->
 
 <head>
 <script src="/site-config.js?v=8"></script>
@@ -191,7 +182,7 @@ body::after {
 .ft a { color: var(--cyan); text-decoration: none; }
 .ft a:hover { text-decoration: underline; }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="JS 渲染演示 · 毛毛的小站 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -200,7 +191,7 @@ body::after {
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /，本页没有加载 site-shell.js，所以它保持原位，只由样式表控制外观。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -261,7 +252,7 @@ body::after {
      * @param {Object<string, string>} [attrs] 可选属性表：键 class 会写到 className；键 text 用 textContent 安全写纯文字；
      *   键 html 用 innerHTML 解析标记（只给本页可信常量，绝不能接用户输入）；其余键原样用 setAttribute 写入。
      * @param {Array<Node|null|undefined>} [children] 可选的子节点列表；只追加真值节点，普通字符串不是节点，需用
-     *   text 属性或 text(内容) 生成文本节点，不能直接传字符串。
+     *   text 属性写入纯文字（或先用 document.createTextNode 转成节点），不能直接传字符串。
      * @returns {HTMLElement} 新建但还未插入文档的元素；没有副作用、无网络请求。
      */
     function h(tag, attrs, children) {
@@ -272,17 +263,10 @@ body::after {
             else if (k === "html") el.innerHTML = attrs[k];
             else el.setAttribute(k, attrs[k]);
         }
-        // 匿名回调：逐个接收 children 中的节点 c，只追加真值节点（null/undefined 等假值跳过）；字符串不是可 appendChild 的节点，需要事先用 text() 包成文本节点。
+        // 匿名回调：逐个接收 children 中的节点 c，只追加真值节点（null/undefined 等假值跳过）；字符串不是可 appendChild 的节点，需要事先转成文本节点。
         (children || []).forEach(function (c) { if (c) el.appendChild(c); });
         return el;
     }
-    /**
-     * 创建纯文本节点。传入尖括号等 HTML 特殊字符只会作为文字显示，不会被当作标签执行。
-     * @param {string} t 要显示的文本。
-     * @returns {Text} 新的 Text 节点，不自动挂到页面。当前组装多数用 h 的 text 属性，本函数是保留的等价帮手。
-     * 【2026-12-27 注】本函数目前无调用点，是留给后续组装代码的纯文本节点帮手；保留原样，不属于要为“清理死代码”而删除的对象。
-     */
-    function text(t) { return document.createTextNode(t); }
 
     /* 区块：组装主容器（#app）与页头（header.hd）—— app 是页面中唯一的静态容器；先取节点再依次追加头部、说明、
        卡片网格、页脚，浏览器随解析即时重排。这里做 DOM 读写，没有返回值，也不需要保存到全局。 */

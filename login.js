@@ -28,7 +28,7 @@
  */
 /* ----------------------------------------------------------------------------
    【被谁加载 / 依赖什么】目前首页 index.html 在文末依次加载兼容版 Firebase SDK、firebase-config.js?v=2、
-   login.js?v=28（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
+   login.js?v=29（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
    window.FIREBASE_CONFIG、window.SITE_OWNER_UID；读写 localStorage 的 guestMode/authUser/__did；
    操作登录门（#loginGate/#gateStep1/#gateStep2）、账号按钮（#accountBtn/#accName/#accPhoto）、
    账号菜单（#accountMenu、#bindList、#bindEmailBox、#changePassBox 等）DOM。index.html 的内联 onclick
@@ -601,18 +601,6 @@ function updateContactEmail(user){
 
 // 「开发者 ▾」折叠子菜单：点一下展开/收起「用户管理 / 站长留言箱」（仅站长可见）
 // 参数 e：可选的点击事件对象；返回 undefined。副作用：切换 #devSubMenu 的 display、#accDevCaret 的文字（▾/▴）。
-// 先 e.stopPropagation()：阻止本次点击冒泡到 document 的“点菜单外关闭”监听，否则展开子菜单会顺手关掉整个账号菜单。
-// 当前仓库页面中没有找到 #devSubMenu / #accDevCaret 这两个元素，所以实际会安全地直接 return；
-// 它是保留给旧版账号菜单的兼容入口，不要把“仅站长可见”当成安全控制（可见性另由 DOM/权限样式决定）。
-function toggleDevSub(e) {
-    if (e && e.stopPropagation) e.stopPropagation();   // 别把账号菜单点关了
-    var sub = document.getElementById("devSubMenu");
-    if (!sub) return;
-    var open = sub.style.display === "block";
-    sub.style.display = open ? "none" : "block";
-    var c = document.getElementById("accDevCaret");
-    if (c) c.textContent = open ? "▾" : "▴";
-}
 
 // 头像选择：Google 优先 → GitHub 其次 → 邮箱(无头像) → 灰色默认
 // 参数 user：Firebase User（或带 providerData/photoURL 的对象），可空；返回 string（可用头像 URL，绝不返回空值）。

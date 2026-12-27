@@ -2,6 +2,7 @@
 
 > **许可证：MIT** —— 你可以自由使用、修改、分发、商用，甚至改成你自己的游戏，**不需要征求任何人同意**，只需保留版权声明。
 > 这个项目的目的就是**开源、互利、帮助、学习**。欢迎拿去改成你自己的东西。
+> 旧版本注（v9.16 / versionCode 106）等历史说明见 [`docs/归档-文档长文.md`](../../../docs/归档-文档长文.md) 第八节。
 
 ---
 
@@ -16,6 +17,8 @@
 - 附带构建脚本 `src/build.js`，能把 `src/` 拼回**单文件** `game.html`
 - 安卓壳只是 WebView 容器，真正的游戏就是这套源码
 - 无联网、无内购、无广告、无统计埋点
+- **当前版本 v9.19 / versionCode 109**（以 [`../version.json`](../version.json) 为准）；游戏内 `UPDATE_JSON_URL`、支持页地址已迁到 `https://maomaowang.top/...`（`/games/td/version.json`、`/games/td/support.html`）
+- **APK / 源码包不在本仓库**：2026-12-27 起外置到 GitHub Releases —— APK `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk` · 源码包 `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-source.zip`（源码包是旧 v9.19 快照；当前仓库 `src/` 为准）
 
 ## 拿到源码怎么玩
 
@@ -47,7 +50,7 @@ node src/build.js          # 把 src/ 拼回 ../game.html
 打包出来的包用**你自己的签名**即可，不需要和任何人一致。
 
 ### 方式四：直接改网上那个 APK
-把 APK 后缀改成 `.zip` 解开，`assets/` 里就是源码 —— **已按模块拆开**：`index.html` + `css/` + `js/`，结构与仓库里的 `src/` 一致（旧包是 3 个 CSS + 21 个 JS；仓库当前 `src/` 为 4 个 CSS + 22 个 JS，数量以实际解包内容与仓库为准。v8.20 起已移除全部加固，包内就是明文，可直接改）。
+**APK 现在在 GitHub Releases，不在仓库**（`https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk`）。把 APK 后缀改成 `.zip` 解开，`assets/` 里就是源码 —— **已按模块拆开**：`index.html` + `css/` + `js/`，结构与仓库里的 `src/` 一致（旧包是 3 个 CSS + 21 个 JS；仓库当前 `src/` 为 4 个 CSS + 22 个 JS，数量以实际解包内容与仓库为准。v8.20 起已移除全部加固，包内就是明文，可直接改）。
 
 ## 数据都在哪（改游戏从这里下手）
 
@@ -105,19 +108,21 @@ source/
 │       ├── 20-book.js          图鉴与选关地图
 │       ├── 21-pixel.js         像素主题开关与外观覆盖（必须排在启动脚本之前）
 │       └── 22-boot.js          启动绑定与进入主循环
-├── game.html               ★ 构建产物（单文件；测试 / APK / 一键下载用它，别直接改）
-├── test/                   58 个自动化测试脚本（Node 跑，含 fuzz 审计与历史/探索性脚本）
+├── game.html               ★ 构建产物（单文件；测试 / 一键下载用它，别直接改）
+├── test/                   59 个自动化测试脚本（Node 跑，含 fuzz 审计与历史/探索性脚本）
 ├── patches/                开发过程存档（p_v*.py 按序可重放）
 ├── _split_game.sh          当初把单文件拆成 src/ 的一次性脚本（留档，一般不用跑）
 └── README.md               本文件
 ```
+
+> APK（`maomao-td-latest.apk`）与源码包（`maomao-td-source.zip`）**不在本目录**：已外置到 GitHub Releases（release 标签 `td-v9.19`；源码包是旧 v9.19 快照，当前仓库 `src/` 为准）。
 
 > `patches/` 是**开发历史的活化石**：每一个版本改了什么、为什么改、踩了什么坑，都在里面。
 > 想学「一个游戏是怎么从零长到 9 座塔、15 关、91 种共鸣的」，这条路比直接读成品源码清楚得多。
 
 ## 跑测试（改完建议跑一遍）
 
-仓库自带 **58 个自动化测试脚本**，用 Node 跑，不需要浏览器 —— 它把游戏代码抽出来塞进一个假 DOM 里模拟运行：
+仓库自带 **59 个自动化测试脚本**，用 Node 跑，不需要浏览器 —— 它把游戏代码抽出来塞进一个假 DOM 里模拟运行：
 
 ```bash
 node test/deep4.js game.html          # 单跑一套（deep4 = 完整通关）

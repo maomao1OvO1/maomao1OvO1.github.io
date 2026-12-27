@@ -3,7 +3,7 @@
  * 运行：node test/deep10_combo.js game.html（process.argv[2] 为已构建单文件 HTML，必需）。原旧注释里的 node deep10_combo.js <html> 表示同参数位置。
  * 依赖：仅 Node 内置 fs、脚本内记录型 Proxy ctx 与假 DOM；内存注入 window.__T 导出 startLevel/frame/draw/addTower、setGold/setCombo/getCombo、setT 写 gameT、size 返回画布 W/H、tier(n) 查 comboTier 以及 el；不依赖其他测试、不写文件。
  * 判定：ok 累计 fail，末尾仅当 fail===0 且 errors.length===0 时 process.exit(0)，否则 exit(1)。位置容差/比例以画布 W/H 为基准（右侧 >0.9W、距右边界 0.005W–0.05W、上部 <0.35H、半透明 alpha<1）；动画采样步长 0.06 秒、14 帧/档（旋转/光环调用次数≥14）、弹入 0.04 秒×10 采样；颜色比较转小写。
- * 改版注意：连杀绘制顺序、textAlign 窗口标记、色板或每档动画公式变化可能要让记录方式和采样阈值随真实设计复盘；不要为了测试变绿就修改记录桩、统一颜色或放松动画断言。
+ * 改版注意：连杀绘制顺序、textAlign 窗口标记、色板或每档动画公式变化可能要让记录方式和采样阈值随真实设计复盘；不要为了测试变绿就修改记录桩、统一颜色或放松动画断言。第 ② 段的期望色与 fills 统一按小写比较（游戏色板确为 '#FBF9FE'）；旧版曾把期望色写成大写又对 fills[4] 做 toLowerCase()，永远比较失败。
  */
 
 /* deep10_combo.js —— A 路「连杀提示重做」专项验证
@@ -154,7 +154,7 @@ ok(tierXs.every(function(r, i){ return r && (i === 0 || r.x >= tierXs[i-1].x - 1
    '档位越高 x 越靠右（逐级向右堆叠：' + tierXs.map(function(r){ return r ? r.x.toFixed(0) : '-'; }).join(' → ') + '）');
 ok(tierXs.every(function(r){ return r && r.x <= W*0.995 + 1e-6; }), '各档 x 均未越出画布右边');
 
-// ② 五档色板：CASE 给出 [连杀数, 期望档位] 3→0、5→1、10→2、20→3、40→4；逐项验 T.tier(n) 映射，并 try/catch 调 drawAt(n,2.4)，一旦抛错计入 threw 和 errors。收集各档主徽章 fill 色、所有该文案 stroke 的描边色去重列表。要求五档无异常、有右对齐记录、主色去重恰 5 种，并分别严格等于小写色值：#8fe4ff(青蓝)、#ffb24a(橙金)、#ff6a4a(炽红)、#ff5ad0(紫粉)、#FBF9FE(白热芯，比较前转小写)；描边色至少 4 种，40+ 档描边列表匹配多色彩虹正则之一。
+// ② 五档色板：CASE 给出 [连杀数, 期望档位] 3→0、5→1、10→2、20→3、40→4；逐项验 T.tier(n) 映射，并 try/catch 调 drawAt(n,2.4)，一旦抛错计入 threw 和 errors。收集各档主徽章 fill 色、所有该文案 stroke 的描边色去重列表。要求五档无异常、有右对齐记录、主色去重恰 5 种，并分别严格等于小写色值：#8fe4ff(青蓝)、#ffb24a(橙金)、#ff6a4a(炽红)、#ff5ad0(紫粉)、#fbf9fe(白热芯，比较前转小写)；描边色至少 4 种，40+ 档描边列表匹配多色彩虹正则之一。
 console.log('=== ② 五档配色：3/5/10/20/40 绘制颜色互不相同 ===');
 var CASE = [[3,0],[5,1],[10,2],[20,3],[40,4]];
 var fills = [], strokes = [], tierNames = [], threw = 0;
@@ -177,7 +177,7 @@ ok(fills[0] && fills[0].toLowerCase() === '#8fe4ff', '3 连 = 青蓝 #8fe4ff');
 ok(fills[1] && fills[1].toLowerCase() === '#ffb24a', '5 连 = 橙金 #ffb24a');
 ok(fills[2] && fills[2].toLowerCase() === '#ff6a4a', '10 连 = 炽红 #ff6a4a');
 ok(fills[3] && fills[3].toLowerCase() === '#ff5ad0', '20 连 = 紫粉 #ff5ad0');
-ok(fills[4] && fills[4].toLowerCase() === '#FBF9FE', '40+ 连 = 白热芯 #FBF9FE');
+ok(fills[4] && fills[4].toLowerCase() === '#fbf9fe', '40+ 连 = 白热芯 #FBF9FE');
 ok(uniq(strokes).length >= 4, '各档描边/外圈色也不同（' + strokes.join(' | ') + '）');
 ok(/ff4d4d|ffb24a|ffe94a|5aff9a|4ad4ff|b06aff/i.test(strokes[4]), '40+ 档使用彩虹描边（多色外圈）');
 

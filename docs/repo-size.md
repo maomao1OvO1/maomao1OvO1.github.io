@@ -60,16 +60,16 @@
 
 ## 3. 现在的大小与剩余大头
 
-| 项目 | 大小（2026-12-27 下午瘦身后） | 2026-12-27 晚收尾轮后 |
-|---|---:|---:|
-| `.git`（本地，与全新克隆一致） | **66M**（克隆 67M） | **74M**（提交 `57e793d` 后实测：新增 WebP/分享卡/测试等对象约 +8M） |
-| 工作树（不含 `.git`） | 74M | **65M**（提交前实测；贴图/分享卡压缩约 −8.8M） |
-| 整仓 | **139M**（清理前 1.2G，约 −88%） | **139M**（74M `.git` + 65M 工作树，压缩素材省下的体积被新提交对象抵消） |
+| 项目 | 大小（2026-12-27 下午瘦身后） | 2026-12-27 晚收尾轮后 | 二轮收尾提交前实测 |
+|---|---:|---:|---:|
+| `.git`（本地，与全新克隆一致） | **66M**（克隆 67M） | **74M**（提交 `57e793d` 后实测：新增 WebP/分享卡/测试等对象约 +8M） | 约 75M（提交前；二轮新对象未计） |
+| 工作树（不含 `.git`） | 74M | **65M**（提交前实测；贴图/分享卡压缩约 −8.8M） | **56M**（删除 APK/zip、speedtest 减 6M、CSS 裁剪） |
+| 整仓 | **139M**（清理前 1.2G，约 −88%） | **139M**（74M `.git` + 65M 工作树，压缩素材省下的体积被新提交对象抵消） | 约 130M（提交前） |
 
 - **main 历史旧对象（没有重写，约 79.0 MiB 原始未压缩）**：旧 `music/*.mp3` 18.5M、旧 hardware/camera 17.5M、旧塔防 `game.html`/APK 17.4M、其它旧资源 13.0M、旧游戏 10.2M、旧 solar-system 1.5M、旧 tts-web 1.0M。清理它们需要**重写公开历史 + force push**（所有 commit SHA 改变、其他克隆必须重新 clone、GitHub 可能暂时保留旧对象）；站长本次明确不授权，**未做**。若以后要做，需再次明确授权；预估 `.git` 可再降到约 30–40M。
 - **晚收尾轮已做的安全压缩**（2026-12-27）：① `solar-system/textures/` 14 张 JPG → WebP q86（2048×1024 不变，9.67MiB→4.74MiB，逐张 PSNR 36–48dB，原始 JPG 备份在 `_backup/solar-textures-20261227/`，NOTICE 与页面署名注明格式转换）；② 20 张分享卡重新生成并用 128 色 PNG + 抖动压缩（4.9MB→1.4MB，旧图备份 `_backup/share-cards-20261227/`，meta 与 SW 引用升 `?v=2`）。两者都在本地浏览器完成亮暗/320–1440 回归。
-- **晚收尾轮评估后不动的**：`assets/speedtest.bin` 10M（测速靠真实下载随机字节，压缩/前端生成会改变测速语义，保留）；`tts-web/sherpa-onnx-*.wasm` 12M、`games/stockfish/stockfish.wasm` 7M（第三方运行时，按约定不改）；`games/td/maomao-td-latest.apk` 4.6M + `maomao-td-source.zip` 0.35M（外置到 Release 会牵动游戏内检查更新/下载路径与离线使用，本轮未做，保留并记为后续可选项）。
-- **工作树剩余大项（原 74M 列表，部分已压缩）**：`tts-web/sherpa-onnx-wasm-main-tts.wasm` 12M、`assets/speedtest.bin` 10M、`solar-system/textures/` 4.8M、`games/stockfish/stockfish.wasm` 7M、`assets/share/` 1.4M、`games/td/` 8.8M（含 APK 4.6M + source.zip）、`games/go/` 13M（KataGo/Web KaTrain）、`photoz/` 2M、`assets/icons/` 1.1M 等。这些都有功能/许可/署名用途；若要继续优化（如 speedtest 前端生成数据、贴图转 WebP、APK 外置到 Release）需单独评估与验证，本次不做。
+- **二轮收尾已做的两项（2026-12-27 晚，站长授权）**：① `assets/speedtest.bin` 10 MiB → **4 MiB**（`/dev/urandom` 真随机、不可压缩；测速改为 3 轮独立 GET 累计 ≥10 MiB，每次实际流量 12 MiB；旧文件备份在 `_backup/speedtest-20261227/speedtest.bin.orig-10MiB`）；本地限速对比：50 Mbps/50 ms 旧 46.8–47.2 vs 新 43.9–45.0 Mbps（约 −5%），50 Mbps/200 ms 约 −16%（多 2 次 RTT 的代价）；测速请求在 `sw.js` 中加了旁路，不进 Cache Storage。② `games/td/maomao-td-latest.apk`（4,627,936 B, sha256 `afcca4cb…`）与 `maomao-td-source.zip`（353,754 B, sha256 `b64bcda3…`）迁到 GitHub Releases **`td-v9.19`**（固定下载 URL、大小/哈希已核对，旧文件备份在 `_backup/round2-20261227/td-assets/`），仓库不再保存两个二进制；`index.html` / `games.html` / `404.html` / `version.json` / 更新按钮回退 / 文档均已指向 Release；游戏内 `UPDATE_JSON_URL` 与支持页地址迁到 `https://maomaowang.top/...`、离线游戏页（`game.html` 单文件）本身不受影响。
+- **工作树剩余大项（二轮后）**：`tts-web/sherpa-onnx-wasm-main-tts.wasm` 12M、`games/go/` 13M（KataGo/Web KaTrain + 补齐的 tfjs wasm）、`games/stockfish/stockfish.wasm` 7M（第三方运行时，按约定不改）、`solar-system/textures/` 4.8M、`assets/speedtest.bin` 4M、`assets/share/` 1.4M、`games/td/` 约 3.9M（不再含 APK/zip）、`photoz/` 2M、`assets/icons/` 1.1M 等；`tts-web`/`stockfish` 第三方 wasm 按约定不改，`speedtest` 前端生成会改变测速语义所以仍保留 4 MiB 真随机文件。
 
 ## 3.1 2026-12-27 晚收尾轮清理（按站长当轮明确授权）
 
@@ -79,6 +79,12 @@
 - **未动**：`maomao1OvO1-profile-backup-20261224-1554.bundle`（DSH profile 备份，不在授权清单）、`tmp/` 下其它小文件与旧截图、仓库历史、`git gc` 结果。
 - 这些删除只影响本机旧备份/测试副本，不影响线上、远端与当前仓库；需要旧 bundle 的完整内容仍可从新备份的 `git-dir-full.tar` / `repo-all.bundle` 恢复。
 - 推送后 GitHub API 的仓库 `size` 字段已更新为约 **57.2 MiB（58620 KB）**（此前显示约 210.5MiB，服务端 GC 已跟上）；Pages 构建 `57e793d` 成功，线上与本地关键文件 sha256 核对 32/33 一致（唯一差异是 Cloudflare 在 `robots.txt` 开头注入的 Managed 内容，站点自身内容一致）。
+
+## 3.2 二轮收尾其他体积相关
+
+- 共享 CSS 死规则清理（`style.css` 65 条整规则 + 3 处选择器部分元、`site-pages.css` 25 条 + 4 部分、`site-system.css` 3 条 + 3 部分、`responsive.css` 1 条；按“类/ID 在全部 HTML/JS/MJS/CJS/PY 文本中找不到且动态前缀不存在”判定，逐条记录在仓库外 `tmp/check-comments/css-removed.txt`，运行时在 26 个页面 DOM 中复核 0 命中、320/390/1440 亮暗无溢出）：`style.css` 约 97KB→85KB、`site-pages.css` 约 67.6KB→64.4KB、`site-system.css` 约 84.2KB→83.8KB（均为含注释的字节数，收益不大但风险已回归）。
+- 塔防旧测试/死代码清理（`TUT_STEPS` 等删除、`slowR` 修复、测试 59/59 通过）不影响工作树体积。
+- 关于 `.git` 与整仓最终体积、GitHub API `size` 字段：详见仓库根 README 最近更新与推送后追加记录（本文件在提交后如有新数字会在此补充）。
 
 ## 4. 以后怎么再安全瘦身 / 防复发
 

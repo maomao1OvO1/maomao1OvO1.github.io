@@ -2,7 +2,7 @@
  * v8.19 无尽模式开场提示修复专项：直接 startEndless 应弹同名开场（标题恰为“♾ 无尽模式”，不含“第 1 关”，副标题含“波次无上限”且不借用 LEVELS[0].waves）；正文讲清无尽契约每 5 波、波间商店、BOSS 单只每 10 波/双只每 20 波、盗金贼 12 波、维护费、转生 50 波、4 个主动技能全解锁，且不得混入“第 1 关”。阻塞期间 running=false/paused=true，点 introBtn 后才运行；仍是 endless、WAVES_TOTAL=999、顶栏“♾ 无尽”。普通第 1/3 关 v9.15 起不再弹层直接开跑。续玩 resumeEndless（用内存里造的第 7 波存档）不弹层并直接恢复运行。最后测每日挑战与 NO_INTRO 开关。
  * 运行：node test/deep42_endlessintro.js game.html（process.argv[2] 为已构建单文件 HTML，必需）。
  * 依赖：仅 Node 内置 fs 与自带假 DOM/Canvas、内存 LS；内存注入 window.__T 导出 frame/startLevel/startEndless/resumeEndless/startDaily/saveEndless/loadEndlessSave/clearEndlessSave、setNoIntro 写 NO_INTRO、LEVELS/TUTORIAL、getS 快照（endless/wave/running/paused/WAVES_TOTAL/lvIndex/isDaily/hp）与 el；global.NO_INTRO=false 让真实开场路径运行，不写文件。
- * 判定：ok 累计 fail，末尾 fail===0 才 exit(0) 否则 exit(1)。注意脚本第⑥段保留旧 v9.14 分支：若当日每日挑战种子落在第 1 关仍期望弹层 shown() 且标题以“第 1 关”开头，这与 v9.15「普通关都不弹」及本文件第④段相互矛盾，具体日子跑此分支可能失败；原样保留，汇报为可疑/过时预期。
+ * 判定：ok 累计 fail，末尾 fail===0 才 exit(0) 否则 exit(1)。第 ⑥ 段每日挑战按 v9.15 现行行为统一断言不弹层（原 dIdx===0 分支是过时预期，不是放宽检查）；假 DOM 的 classList 只让类名 'hidden' 影响 _hidden，与真实 DOM 一致（remove('mm-fade-out') 这类调用不再误清 _hidden）。
  * 改版注意：无尽开场文案/波次规则、每日挑战逻辑及 NO_INTRO 行为改动时按新设计同步；不要为了让某天通过而放宽“标题不含第 1 关”或直接屏蔽每日挑战分支。
  */
 
@@ -22,7 +22,7 @@ code = code.replace('requestAnimationFrame(frame);\n})();',
 // 假 DOM 工厂 mkEl(t)（t 为标签名、缺省 div，返回假节点）：本桩 classList.add('hidden') 把 _hidden 置 true、remove 置 false、contains 返回 _hidden；addEventListener 存 _handlers 供 fire，appendChild 维护 children，innerHTML setter 保存并清空 children，getContext 返回共用假 ctx，getBoundingClientRect 固定 200×200。用于开场显隐/标题/正文/开始按钮。
 function mkEl(t){ var e={tagName:t||'div',style:{},dataset:{},children:[],textContent:'',_html:'',value:'',width:800,height:600,
   offsetWidth:100,offsetHeight:100,clientWidth:800,clientHeight:600,_hidden:false,_handlers:{},
-  classList:{add:function(){e._hidden=true;},remove:function(){e._hidden=false;},contains:function(){return e._hidden;}},
+  classList:{add:function(c){ if(c==='hidden') e._hidden=true; },remove:function(c){ if(c==='hidden') e._hidden=false; },contains:function(c){ return c==='hidden'?e._hidden:false; }},
   appendChild:function(c){e.children.push(c);return c;},addEventListener:function(t2,f){e._handlers[t2]=f;},
   fire:function(t2){if(e._handlers[t2])e._handlers[t2]({stopPropagation:function(){},target:e});},
   removeEventListener:function(){},setPointerCapture:function(){},remove:function(){},closest:function(){return null;},
@@ -115,20 +115,13 @@ ok(shown() === false, '★ 续玩时不弹开场提示（原来会弹第 1 关�
 ok(T.getS().wave === 7, '波次恢复成存档里的第 7 波');
 ok(T.getS().running === true && T.getS().paused === false, '续玩后直接就是运行态，不用再点一次「开始战斗」');
 
-// ⑥ 每日挑战/NO_INTRO：startDaily(false) 后按种子 lvIndex 分支——若 dIdx===0，旧 v9.14 文本仍期望 shown() 为 true 且标题以“第 1 关”开头；否则期望 shown()===false 且 running===true、paused===false。注意 v9.15 已让普通第 1 关也不弹层，这两个分支的 day-0 期望与之冲突，保留原设计并作为潜在失败点报告。之后收起 introOv，setNoIntro(true) 再 startEndless，必须不弹且直接 running===true；恢复 false。最后要求 errs 为空，按 fail 输出并 exit(0/1)。
+// ⑥ 每日挑战/NO_INTRO：startDaily(false) 走 startLevel，v9.15 起普通关（含第 1 关）一律不弹层，因此无论种子落在哪一关都要求 shown()===false 且 running===true、paused===false；原按 dIdx 分支的 day-0 期望与 v9.15 冲突，现统一为现行行为。之后收起 introOv，setNoIntro(true) 再 startEndless，必须不弹且直接 running===true；恢复 false。最后要求 errs 为空，按 fail 输出并 exit(0/1)。
 console.log('=== ⑥ 每日挑战 / NO_INTRO 开关都没受影响 ===');
 T.startDaily(false);
 var dIdx = T.getS().lvIndex;
-if (dIdx === 0){
-  /* v9.14 起开局弹层只在第 1 关（新手关）出现；每日挑战恰好落在第 1 关时仍会弹 */
-  ok(shown(), '每日挑战落在第 1 关（新手关）→ 仍弹开场提示');
-  ok(title().indexOf('第 ' + (dIdx + 1) + ' 关') === 0,
-     '每日挑战弹的是它今天指定的那一关（' + title() + '）');
-} else {
-  /* v9.14（毛毛：每一关都弹提示太烦）：非第 1 关不再弹阻塞式弹层，直接开打 */
-  ok(shown() === false, '★ v9.14：每日挑战落在第 ' + (dIdx + 1) + ' 关 → 不再弹开场弹层');
-  ok(T.getS().running === true && T.getS().paused === false, '不弹层时直接进入运行态');
-}
+/* v9.15：普通关卡（含每日挑战借用的第 1 关地形）都不再弹阻塞式开场，直接开打 */
+ok(shown() === false, '★ v9.15：每日挑战落在第 ' + (dIdx + 1) + ' 关 → 不再弹开场弹层');
+ok(T.getS().running === true && T.getS().paused === false, '不弹层时直接进入运行态');
 T.el('introOv').classList.add('hidden');
 T.setNoIntro(true);
 T.startEndless();

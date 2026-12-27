@@ -279,7 +279,7 @@ function hideAll(){
   ['startOv','overOv','pauseOv','clearOv','levelsOv','setOv','bookOv','helpOv','introOv','updOv','verOv'].forEach(function(id){
     var el = document.getElementById(id); if (el) tdOvHide(el);
   });
-  tutBarSync();          /* TUTORIAL_PATCH_V1：教学任务条随模式一起收起 / 放出 */
+  tutBarSync();          /* TUTORIAL_PATCH_V1：旧教学任务条已退役，统一收起 */
   var _rhh = document.getElementById('rotHint'); if (_rhh) _rhh.style.display = 'none';   /* v8.23：收起弹层时也收掉竖屏提示 */
   resize();              /* 重新按当前尺寸判定横竖屏（弹层开合会改变可用高度）*/
   var tdo = document.getElementById('tutDoneOv'); if (tdo) tdOvHide(tdo);

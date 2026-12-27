@@ -1,10 +1,10 @@
 # 《共鸣之塔》完整游戏设计文档
 
-> 安卓单机塔防（APK）· 原生 HTML5 + Canvas 单文件实现 · 无联网、无内购、无广告 · 中文
-> 本文档对应 **v9.16**（versionCode 106）· 分辨率自适应（横屏 16:10 战场为主）
-> 当前游戏版本以 [games/td/version.json](../version.json) 为准（当前 **v9.19** / versionCode 109）；v9.17–v9.19 的改动说明见该文件，若本文档数值与线上有出入，以 `games/td/source/src/` 源码为准
+> 安卓单机塔防（APK）· 原生 HTML5 + Canvas 单文件实现 · 无联网、无内购、无广告 · 中文 · 分辨率自适应（横屏 16:10 战场为主）
+> 当前游戏版本以 [games/td/version.json](../version.json) 为准（当前 **v9.19 / versionCode 109**）；若本文档数值与线上有出入，以 `games/td/source/src/` 源码为准。旧版本注（v9.16 / versionCode 106）见 [`docs/归档-文档长文.md`](../../../docs/归档-文档长文.md) 第八节。
 > **本版本已移除全部加固**：包内就是明文 HTML，任何人解包都能直接修改（v8.20 起开放修改）
 > 核心原创机制：**元素共鸣** —— 相邻摆放不同元素的塔会触发特殊组合技
+> **下载 / 来源**：APK 与源码包已外置到 GitHub Releases，仓库不再保存二进制 —— APK `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk` · 源码包 `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-source.zip`（源码包是旧 v9.19 快照，当前仓库 `games/td/source/src/` 为准）；网页版直接玩：`https://maomaowang.top/games/td/source/game.html`
 
 ---
 
@@ -538,6 +538,6 @@ BOSS 不再全程一个强度，**血量每跌过一道阈值就换一个阶段*
 
 ---
 
-*本文档对应 **v9.16 / versionCode 106** 的源码导出；当前游戏版本以 [games/td/version.json](../version.json) 为准（当前 **v9.19** / versionCode 109），数值如有出入以 `games/td/source/src/` 为准。*
-> 线上最新包：`https://maomao1ovo1.github.io/games/td/maomao-td-latest.apk`（固定文件名，永远指向最新版）
+*当前游戏版本以 [games/td/version.json](../version.json) 为准（当前 **v9.19 / versionCode 109**），数值如有出入以 `games/td/source/src/` 为准。*
+> **APK / 源码包**（2026-12-27 起外置到 GitHub Releases，仓库不再保存二进制；每次发新版更新 Release 资产）：APK `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk` · 源码包 `https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-source.zip`（源码包是旧 v9.19 快照，当前仓库 `games/td/source/src/` 为准）；游戏内 `UPDATE_JSON_URL` 与支持页地址已迁到 `https://maomaowang.top/...`。
 > **v8.20 起已移除全部加固** —— 包内就是明文 HTML，解包即可修改，改完重新签名也能正常启动。欢迎拿来学习、做 MOD、二次创作。

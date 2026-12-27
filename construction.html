@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!-- 文件：construction.html —— 全站施工页（2026-12-23 重构版）
+<!-- 文件：construction.html —— 全站施工页
      线上由 site-config.js 统一跳到这里；本地预览默认 live 不会跳。
      不加载 site-config.js（避免自己跳自己）。 -->
 <!-- 新手导读：全站施工时的统一拦截页。是否开启施工由 /site-config.js 的 SITE_MODE 决定；开启时，其他加载了
@@ -8,14 +8,14 @@
   加载内容：内置两套站内样式 /site-system.css 与 /site-pages.css；不加载 gate.js、main.js、Firebase、site-shell.js，
   因此本页不跑反爬门禁、不注入导航壳，只靠三段内联脚本完成「尽早恢复深浅色」「计算已施工时长」和「同步遮盖层的
   无障碍状态」。所有页面文案、进度与时间信息都是静态内容，核心状态由下方 id 和 JS 绑定。
-  现状提醒（2026-12-24）：卡片最上层有 #mmDormant 「暂未施工」遮盖层，底下旧施工界面的 HTML 仍完整保留；
-  以后恢复施工界面只删这一个遮盖层元素，第三段脚本会用 MutationObserver 自动撤掉原内容的 aria-hidden / inert。
-  修改时请保留 id（days/hours/minutes/seconds/mmDormant）、原有注释、标签属性与空白；注释内不写 script 结束标签字面量。 -->
+  卡片最上层有 #mmDormant「暂未施工」遮盖层，底下旧施工界面的 HTML 仍完整保留；以后恢复施工界面只删这一个遮盖层
+  元素，第三段脚本会用 MutationObserver 自动撤掉原内容的 aria-hidden / inert。
+  修改时请保留 id（days/hours/minutes/seconds/mmDormant）、标签属性与空白；注释内不写 script 结束标签字面量。 -->
 <head>
 <meta charset="UTF-8">
 <script>
   /* 区块：早期主题恢复（内联脚本，操作 document.documentElement 的 data-theme / color-scheme / theme-color）——
-     不负责施工跳转。2026-12-26 起全站默认深色：只有明确保存过 "light" 才是浅色，未保存或读存储出错都按深色。
+     不负责施工跳转。全站默认深色：只有明确保存过 "light" 才是浅色，未保存或读存储出错都按深色。
      head 里尽早执行，让访客在首次绘制前拿到正确主题；本页不加载 site-config.js，所以这里用同一规则独立恢复。
      IIFE（立即调用函数表达式）会马上运行一次，只读 localStorage 并写根元素属性，没有返回值、不改存储偏好。 */
   // 尽早恢复深浅色（不负责施工跳转）
@@ -43,8 +43,8 @@
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
 <title>网站施工中 · 毛毛的网站</title>
-<link rel="stylesheet" href="/site-system.css?v=25">
-<link rel="stylesheet" href="/site-pages.css?v=20">
+<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-pages.css?v=21">
 <meta name="description" content="网站施工中 · 毛毛的网站 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -53,8 +53,7 @@
 </head>
 
 <body class="mm-page mm-construction-page">
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
-<!-- 【2026-12-27 注】上面说的是加载了 site-config.js 的页面的通用规则；本页不加载 site-config.js，主题实际由 <head> 里第一段内联脚本读取 localStorage.theme 后写到 <html data-theme>，紧接着才由下面这段内联脚本决定是否给 body 加 dark-mode。两段规则一致（只有明确保存过 light 才是浅色，其余都按默认深色）。 -->
+<!-- 主题首帧同步（默认深色）：本页不加载 site-config.js，主题由 <head> 里第一段内联脚本读取 localStorage.theme 后写到 <html data-theme>；这里按其结果决定是否给 body 加 dark-mode（只有明确保存过 light 才是浅色，其余都按默认深色）。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；本页未引入 site-shell.js，不会被搬进顶栏。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -96,7 +95,7 @@
       <p class="mm-construction-foot"><strong>感谢等待。</strong>施工结束后刷新本页即可恢复访问。</p>
     </div>
 
-    <!-- 2026-12-24「暂未施工」遮盖层：绝对定位盖住整张施工卡片，下面所有原内容（徽章/标题/说明/进度条/
+    <!-- 「暂未施工」遮盖层：绝对定位盖住整张施工卡片，下面所有原内容（徽章/标题/说明/进度条/
          开始时间/已施工计时/感谢等待）都仍在 DOM 里。以后恢复施工界面：只删掉下面这一个 <div id="mmDormant">
          元素即可；页面脚本会自动移除原内容的 aria-hidden / inert，无需改别的代码。 -->
     <!-- 区块：暂未施工遮盖层（#mmDormant，role=status）—— 绝对定位盖住整张卡片，视觉上遮住旧内容；它的存在同时被第三段内联脚本当作开关，决定是否给旧内容加无障碍隐藏。 -->

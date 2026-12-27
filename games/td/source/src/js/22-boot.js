@@ -122,15 +122,14 @@
     SFX.click();
   });
   /* 跳过强化卡换 150 金币：必须弹层可见且 buffChoiceOpen 为真（只认真正的波次三选一，
-   * 防止复用 buffOv 的商店/技能/天赋界面里骗金币）。成功后标记教学、加钱、刷 HUD、关面板，
-   * 恢复运行并重置计时；如果教学模式计数也会让旧步骤推进。 */
+   * 防止复用 buffOv 的商店/技能/天赋界面里骗金币）。成功后加钱、刷 HUD、关面板，
+   * 恢复运行并重置计时（旧教学步骤计数已随弱指引改造删除）。 */
   on('skipBuffBtn', function(){
     if (document.getElementById('buffOv').classList.contains('hidden')) return;
     /* v8.12 修「无限刷金币」：商店 / 技能说明 / 天赋面板都复用同一个弹层，
        原来只要弹层可见就能点跳过拿钱 → 现在必须真的处在「波次结束三选一」状态才算数 */
     if (!buffChoiceOpen){ showTip('只有每波结束选强化卡时才能跳过换金币'); return; }
     buffChoiceOpen = false;
-    if (tutorial) tutMark('buff');      /* TUTORIAL_PATCH_V1：教学第 4 步 —— 跳过也算完成 */
     goldAdd(150);
     updateHud();
     closeBuffPanel();
@@ -236,7 +235,7 @@
     var txt = '🎮 我在玩《共鸣之塔》—— 我做的原创塔防小游戏（元素共鸣机制，15 关 + 无尽 + 每日挑战）\n'
       + '这是存档码，在游戏里「设置 → 存档分享 → 粘贴导入」就能直接用：\n'
       + code + '\n\n'
-      + '🕹 更多自制小游戏 / 我的网站：https://maomao1ovo1.github.io/\n'
+      + '🕹 更多自制小游戏 / 我的网站：https://maomaowang.top/\n'
       + '感谢游玩！游戏完全开源（MIT），随便改、随便玩 😄';
     setMsg(saveShareText(txt) ? '已调起分享' : (saveToClipboard(txt) ? '已复制（可直接粘贴发送）' : '请长按输入框手动复制'), '#7cf5c0');
   });

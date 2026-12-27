@@ -2,56 +2,40 @@
 <!-- ============================================================
      文件头｜围棋（games/go/index.html）—— 站长自研 19×19 围棋小游戏（单页、原生 JS、无内嵌第三方库）
 
-     【玩法】黑白双方轮流在 19×19 棋盘落子；被围到无气的棋串被提走；一方点“结束棋局”是一次停手，
-       连续两次停手才终局结算：数棋子 + 单方独围的空点，白方贴 7.5 目，分高者胜，相等为和棋。
-       【2026-12-27 注】“连续两次停手”按累计点击「结束棋局」按钮的次数实现：点一次 passCount 加 1，再点一次才清死子并数子结算。中间一旦成功落子，passCount 会归零重新计数；每次停手都会清空打劫禁着点。实现仍不区分由哪一方点击、停手也不切换回合；详见 endGame() 的注释。
-       三种模式：双人模式（本地轮流）、普通AI（simpleAI：在最近中心的前 10 个空点里随机）、
-       最强AI（KataGo Worker 真正加载；加载失败/思考超时会提示并由普通AI应手兜底）。
+     【玩法与终局】黑白双方轮流在 19×19 棋盘落子；无气的棋串被提走。点「结束棋局」是一次停手：
+       按累计点击次数 passCount 计数，点一次只提示“等待另一方确认”，再点一次（passCount≥2）才清死子、
+       数子结算；成功落子会把 passCount 归零，重新从 0 计数。每次停手都会清空 koPosition（打劫禁着点），
+       停手不切换回合，也不区分是哪一方点的（没有逐方确认）。结算按棋子数 + 单方独围的空点计分，
+       白方贴 7.5 目，分高者胜，相等为和棋。终局后 gameOver 锁住，重复点击不再结算。
+       死子判定是保守简化：findDeadGroups() 会清掉完全无气的棋串；有气但不足两眼的棋串经 isSekiGroup()
+       只检查自身有气/眼，一律按“双活”保留，实际不会清掉（不代表真实死活规则）。不要顺手改这套规则。
+     【模式】双人模式（本地轮流）、普通AI（simpleAI：在最近中心的前 10 个空点里随机，并重试避开禁着点）、
+       最强AI（由内联 loadKataGoWorker() 真正加载 KataGo Worker；加载失败/思考超时由普通AI应手兜底并提示）。
        “AI先手：开启”后非双人模式下 AI 执黑先行、玩家执白。
-
-     【入口与共享资源】
-       · 从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
-       · 共享脚本：/site-config.js?v=8（站点配置）、/gate.js?v=6（访问校验，生成物不手改）、../report.js?v=5（reportScore 上报）、
-         katago-ai.js（站长自研占位桩）、/site-shell.js?v=26（全站外壳，defer）。
-       · 共享样式：../../bg.css?v=8、/responsive.css?v=3、/site-system.css?v=25；本页 style 只写本页私有样式。
-
-     【DOM 约定（脚本操作的 id / class）】
-       · .board 棋盘 Grid（脚本生成 19×19=361 个 .cell，每个 .cell 的 onclick 闭包带上行列坐标）；
-       · .stone.black / .stone.white 棋子；#status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；
-       · 按钮内联 onclick 调全局函数：startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()。
-       · 2026-12-27 几何约定：每个 .cell（去掉边框后的整块方形）的中心就是棋盘横竖线的交叉点；
-         棋盘线由 .board 的背景 tile 平铺在每格 50% 处，星位（.cell.star 上的 ::before 小圆点）也画在格心，
-         棋子 .stone 用 left/top:50% + translate(-50%,-50%) 居中在格心；点击哪一格就取该格中心（最近的交叉点）。
-
-     【数据流】
-       · boardData[行][列]：0 空、1 黑、2 白，是唯一棋盘数据源 → drawBoard() 渲染出 .stone。
-       · playMove() 落子/提子/换手并记 boardHistory、moveHistory；turn 是 "black"/"white" 字符串，颜色数值是 1/2。
-       · 本地战绩 localStorage["go_stats_v2"]：{player:{blackWins,whiteWins}, ai:{…}, pro:{…}}，由 loadStats/saveStats 读写。
-       · 终局：endGame() → findDeadGroups()/removeGroup() 清死子 → calculateScore() 数子 → reportScore("go", score.black)
-         通过 report.js 排队上报积分；有胜者再 recordWin(winner) 写本地战绩并向 maomao-server.onrender.com/win POST 获胜事件。
-
-     【主要流程】startGame() 设置 mode → restartGame() 清盘并设定 playerColor → 玩家点击 .cell 的 onclick →
-       playMove() 落子、drawBoard() 重绘 → 轮到 AI 时 500ms 后 simpleAI() 或请求 KataGo Worker → onmessage 调 aiPlayMove()。
-       点击“结束棋局”累计 passCount（成功落子会把它归零），连续两次后终局。
-
-     【第三方与修改注意】
-       · 术语：KataGo 是开源的围棋 AI 引擎；Web KaTrain 是把 KataGo 移植到浏览器运行的开源围棋分析项目，本仓库
-         games/go/katago-test/** 是它的静态打包产物（只读引用、不改）。Web Worker 是浏览器提供的后台线程，模型加载与
-         AI 搜索在那里运行，不阻塞页面按钮与绘制；WASM（WebAssembly）是可在浏览器里高效运行的二进制字节码格式，
-         第三方 Worker 用它运行引擎、再配合神经网络模型文件 katago-small.bin.gz 给出推荐落点。
-       · 第三方仅存在于 games/go/katago-test/**（Web KaTrain 打包的 Worker/模型等），本页只通过 URL 引用其 worker-DzsLrmAN.js
-         与 katago-small.bin.gz；本文件没有任何第三方打包/混淆代码，不改第三方目录、不手改 gate.js。
-        · 2026-12-26 修复记录（同名覆盖）：页面底部加载的 katago-ai.js 也声明全局 loadKataGo()，曾覆盖本页内联的同名函数，令“最强AI”只走占位桩。
-          现把内联真加载函数改名为 loadKataGoWorker()，内联调用全部改用它；katago-ai.js 的占位桩不再被页面调用，Worker 可以真正创建。
-       · 2026-12-26 修复记录（玩家颜色语义）：.cell 的点击闸门曾把 turn（"black"/"white"）与 playerColor（CSS 色值 "#1E1929"/"#FBF9FE"）比较，
-          二者恒不相等 → 非双人模式的点击一律被拦截。现 playerColor 与 turn 统一为 "black"/"white"，闸门同时检查 gameOver/aiThinking。
-          另外打劫点在合法落子或停一手后失效、成功落子会清零连续停手计数、终局后不再重复结算、recordWin 的联网请求失败不再抛未捕获异常。详见各函数注释。
-       · 2026-12-27 几何修正记录（本轮）：旧样式把棋盘线画在 .cell 的 1px 边框上（线在格子边界），而 .stone 绝对定位在
-           格子中心 → 棋子落在方格中心、不在线的交叉点上；同时旧的 @media .stone{12px} 写在基础 18px 之前被覆盖，
-           手机上棋子实际仍是固定 18px。现改为：.cell 不再带边框，.board 用背景 tile 在每格中心画线；
-           新增标准 9 个星位（小圆点）；.stone 宽高改为 92% 随格子等比缩放（桌面约 16.5px，手机约 16px），
-           box-sizing:border-box 让白棋的 1px 描边算进尺寸、黑白同径。点击闭包/落子/提子/计分/上报/AI 逻辑一律未改。
-        · 只补注释时不要重排；改到引用资源版本时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME。
+     【入口与共享资源】从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
+       共享脚本：/site-config.js?v=8、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=5（reportScore 上报）、
+       katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
+       /site-shell.js?v=27（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=26、
+       /site-icons.css?v=1 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
+     【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
+       #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
+       startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()。
+       几何：每个 .cell 中心就是横竖线交叉点；.board 背景 tile 在每格 50% 处画线，星位和 .stone 都居中在格心，
+       点击某格即取最近的交叉点。
+     【数据流】boardData[行][列]（0 空/1 黑/2 白）是唯一棋盘数据源 → drawBoard() 渲染 .stone；playMove() 负责
+       落子/提子/换手，并维护 boardHistory、moveHistory；turn 为 "black"/"white"，颜色数值为 1/2。
+       本地战绩 localStorage["go_stats_v2"]：{player:{blackWins,whiteWins}, ai:{…}, pro:{…}}，由 loadStats/saveStats 读写。
+       终局：endGame() → findDeadGroups()/removeGroup() 清死子 → calculateScore() 数子 → reportScore("go", score.black)
+       排队上报；有胜者再 recordWin(winner) 写本地战绩并向 maomao-server.onrender.com/win POST 获胜事件。
+     【主要流程】startGame() 设 mode → restartGame() 清盘并设定 playerColor → 玩家点击 .cell → playMove() 落子、
+       drawBoard() 重绘 → 轮到 AI 时 500ms 后 simpleAI() 或请求 KataGo Worker → 回包调 aiPlayMove()。
+       Worker 加载（loadKataGoWorker）初始化超时 12000ms；askKataGo 的分析请求超时兜底 9000ms
+       （Worker 的 maxTimeMs 预算 5000ms + 约 4 秒排队/慢设备余量）。失败后 kataGoFailed 保持为真、不重试创建，
+       本次页面后续最强AI 回合都用普通AI兜底，刷新页面才会重新尝试。
+     【第三方与修改注意】KataGo 是开源围棋 AI 引擎；Web KaTrain 是浏览器移植项目，games/go/katago-test/** 是其静态
+       打包产物（只读引用、不改）。第三方仅通过 URL 引用 worker-DzsLrmAN.js 与 katago-small.bin.gz；本文件没有第三方
+       打包/混淆代码，不改第三方目录、不手改 gate.js。内联真加载函数叫 loadKataGoWorker()，避免被 katago-ai.js 的
+       loadKataGo() 同名覆盖。只补注释时不要重排；改共享资源引用版本时按站点约定核对 ?v= 与 sw.js 的 CACHE_NAME。
      ============================================================ -->
 <html lang="zh-CN">
 
@@ -356,8 +340,8 @@ button {
 
 
 /* 区块：深色主题覆盖 —— body.dark-mode / .dark-mode button
-   由页首内联脚本读取 localStorage["theme"] === "dark" 后给 body 加类生效，只影响本页背景、文字与按钮配色。
-   【2026-12-27 注】旧说明“=== "dark" 才加”不准确：脚本实际判断 theme !== "light"——只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本口径一致。 */
+   默认深色：只有明确保存 localStorage["theme"] === "light" 才不加 .dark-mode；
+   否则由 body 开头的 data-mm-theme-sync 首帧同步脚本与内联主题脚本加类。只影响本页背景、文字与按钮配色。 */
 /* ===== 深色模式 ===== */
 
 body.dark-mode{
@@ -387,13 +371,13 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
-<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-go.png） -->
+<!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-go.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/go/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
@@ -413,18 +397,18 @@ body.dark-mode{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 
 <script src="../report.js?v=5"></script>
-<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键，等于 "dark" 时给 body 加 .dark-mode；放在内容前以免先亮后暗闪烁。【2026-12-27 注】实际判断是 theme !== "light"：只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本一致。 -->
+<!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键：默认深色，只有明确保存 "light" 才不加 .dark-mode（与上方 data-mm-theme-sync 首帧同步脚本一致）；放在内容前以免先亮后暗闪烁。 -->
 <script>
 
-// 初始化：读全站约定的 localStorage 键 "theme"，用严格等于比较值 "dark"；该键由全站主题切换器写入。
-// 【2026-12-27 注】上面“用严格等于比较值 'dark'”与实际不符：代码是 if(localStorage.getItem("theme") !== "light")，只有明确保存 "light" 才不加 .dark-mode（默认深色），与上方 data-mm-theme-sync 首帧同步脚本口径一致。
-// 本段只给 body 加一次 .dark-mode 类、不写存储；禁用存储时访问 localStorage 可能抛错（与其它页面写法一致，未改）。
+// 初始化：读全站约定的 localStorage 键 "theme"；默认深色，只有明确保存 "light" 才不加 .dark-mode，
+// 与上方 data-mm-theme-sync 首帧同步脚本口径一致；该键由全站主题切换器写入。
+// 本段只给 body 加一次 .dark-mode 类、不写存储；禁用存储时访问 localStorage 可能抛错（与其它页面写法一致）。
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") !== "light"){
@@ -499,13 +483,13 @@ AI先手：关闭
 
 
 <!-- 区块：棋盘 —— .board 是空的 CSS Grid 容器，主脚本紧接着生成 361 个 .cell 并 append 进来；.stone 由 drawBoard() 按 boardData 重绘。 -->
-<!-- 2026-12-27 几何说明：.board 的背景 tile 把 19 条横线/19 条竖线画在每个 .cell 的正中心（交叉点）；
+<!-- 几何说明：.board 的背景 tile 把 19 条横线/19 条竖线画在每个 .cell 的正中心（交叉点）；
      每个 .cell 同时是该交叉点的点击热区，星位用 .cell.star::before 画在同一个格心，.stone 也居中在格心，四者对齐。 -->
 <div class="board"></div>
 
 
 
-<!-- 区块：棋局控制 —— restartGame() 清空棋盘与对局状态（保留本地累计战绩）；endGame() 是“停一手”，连续两次停手才真正清死子、数子结算。【2026-12-27 注】实际实现累计点击「结束棋局」按钮的次数（passCount），不区分点击方，停手也不切换回合；中间成功落子会把 passCount 归零，累计两次才结算，详见 endGame() 注释。 -->
+<!-- 区块：棋局控制 —— restartGame() 清空棋盘与对局状态（保留本地累计战绩）；endGame() 按累计点击「结束棋局」按钮的次数（passCount）停手：不区分点击方、不切换回合，点一次只提示，累计两次才清死子、数子结算；中间成功落子会把 passCount 归零，详见 endGame() 注释。 -->
 <button onclick="restartGame()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始
 </button>
@@ -520,9 +504,10 @@ AI先手：关闭
 
 
 /* 区块：主脚本总览与全局状态 —— DOM 句柄 board、KataGo Worker 句柄、AI 思考标志。
-   状态：board 指向 .board；kataWorker 指向第三方 Worker（仅内联 loadKataGo 会赋值，受同名覆盖影响实际保持 null）；
-   aiThinking 防止最强AI重复请求，也是 8000ms 超时判定的标志。
-   【2026-12-27 注】上面两处旧描述已过时：① kataWorker 现在由内联的 loadKataGoWorker() 创建并赋值，页面底部 katago-ai.js 的占位 loadKataGo() 不再被调用，不会覆盖真加载函数；② 分析请求的超时兜底现为 9000ms（第三方 Worker 的 maxTimeMs 预算 5000ms 再留约 4 秒给排队/设备慢的情况），Worker 初始化超时为 12000ms，不再是 8000ms；详见 askKataGo() 与 loadKataGoWorker()。
+   状态：board 指向 .board；kataWorker 由内联 loadKataGoWorker() 创建并赋值（页面底部 katago-ai.js 的占位
+   loadKataGo() 不再被调用，不会覆盖真加载函数）；aiThinking 防止最强AI重复请求，也是分析超时判定的标志。
+   超时：askKataGo() 的分析请求兜底 9000ms（Worker 的 maxTimeMs 预算 5000ms + 约 4 秒排队/慢设备余量）；
+   loadKataGoWorker() 的初始化超时 12000ms，详见两处函数注释。
    核心数据见下方「围棋核心数据」区：boardData（19×19，0空/1黑/2白）、cells（DOM 数组）、turn（"black"/"white"）、
    playerColor（非双人模式下玩家的颜色名 "black"/"white"，与 turn 同语义；双人为 null）、mode（"双人模式"/"普通AI"/"最强AI"）、aiFirst、gameOver、passCount。
    数据流：点击 .cell → playMove() 改 boardData → drawBoard() 重绘；AI 由 simpleAI() 直接 playMove，或 KataGo 回包后调 aiPlayMove()。
@@ -695,8 +680,9 @@ function resetStats() {
  * @param {number} color 1=黑胜，2=白胜（其它值不计数）；@returns 无。
  * 副作用：给当前模式桶的 blackWins 或 whiteWins 加 1，写 localStorage["go_stats_v2"]，刷新 #stats；
  * 并向 https://maomao-server.onrender.com/win POST JSON {name, game:"围棋"}（name 取 localStorage["playerName"]，缺省 "游客"；
- * payload 不带胜负或分数；不检查响应、没有 catch）。它与 endGame() 里的 reportScore("go", score.black) 是两条独立上报。
- * 【2026-12-27 注】上面“没有 catch”已过时：2026-12-26 起 fetch(...).catch(...) 会把联网失败只记成一条 console.log，不弹错、不回滚已保存的本地胜场；仍不检查 HTTP 响应状态。调用点：endGame() 有胜者时调用（winner=1 黑胜、winner=2 白胜）。
+ * payload 不带胜负或分数；不检查 HTTP 响应状态，联网失败只记一条 console.log，不弹错、不回滚已保存的本地胜场）。
+ * 它与 endGame() 里的 reportScore("go", score.black) 是两条独立上报。
+ * 调用点：endGame() 有胜者时调用（winner=1 黑胜、winner=2 白胜）。
  */
 function recordWin(color) {
 
@@ -759,14 +745,9 @@ fetch("https://maomao-server.onrender.com/win",{
  * playerColor：非双人模式下玩家执子的颜色名（"black" 黑 / "white" 白，与 turn 同一套语义），双人模式为 null；
  * koPosition：简易打劫的禁着点 [行,列] 或 null（下一次合法落子或停一手都会清空它）；boardHistory：每手后的棋盘快照（只 push，目前没有读取/悔棋）；
  * moveHistory：落子记录数组 [{x,y,color}]（x=行、y=列、color=1|2），发给 KataGo 分析时原样带上；
- * backupBoard、previousBoard：只声明与清空、没有被读取（历史遗留变量）；confirmScore 同理。
- * 注意：落子坐标和 KataGo 回包坐标的行列换算见 askKataGo() 与 kataWorker.onmessage 的注释。
- * 【2026-12-27 注】上面的 kataWorker.onmessage 回调实际写在 loadKataGoWorker() 内部（分 init_result / analyze_result 两个分支）；第三方回包的 x 是列、y 是行，页面棋盘是 [行][列]，换算见该回调 analyze_result 分支与 aiPlayMove() 的注释。 */
+ * 注意：kataWorker.onmessage 回调写在 loadKataGoWorker() 内部（分 init_result / analyze_result 两个分支）；
+ * 第三方回包的 x 是列、y 是行，页面棋盘是 [行][列]，换算见该回调 analyze_result 分支与 aiPlayMove() 的注释。 */
 let boardData=[];
-
-let backupBoard=[];
-
-let previousBoard=[];
 
 let boardHistory=[];
 
@@ -1085,8 +1066,8 @@ function askKataGo(){
 
 /* 流程开关：mode 是三种中文模式名之一（与统计桶英文名不同，映射见 modeMap()）；
  * aiFirst=是否 AI 先手（非双人模式下开启后 AI 执黑、玩家执白，见 restartGame 的 playerColor 设定）；
- * gameOver=终局后禁止落子；passCount=连续“结束棋局”次数，满 2 才结算；confirmScore=遗留未读变量（只赋值 false，从未读取）。
- * 【2026-12-27 注】passCount 累计点「结束棋局」按钮的次数（不区分哪一方），成功落子时归零，resetGoBoard() 也清零，满 2 即结算；详见 endGame() 注释。 */
+ * gameOver=终局后禁止落子；passCount=累计点「结束棋局」按钮的次数（不区分哪一方），成功落子与 resetGoBoard() 时清零，满 2 即结算；
+ */
 let mode="双人模式"; // 默认
 
 // AI先手
@@ -1095,8 +1076,6 @@ let aiFirst=false;
 let gameOver=false;
 
 let passCount=0;
-
-let confirmScore=false;
 
 /**
  * 让 KataGo 选好的点真正落到棋盘（simpleAI 直接调 playMove，不经过本函数；只有 Worker 回包路径走这里）。
@@ -1135,13 +1114,14 @@ function aiPlayMove(x,y){
 }
 
 /**
- * 加载第三方 KataGo 引擎（2026-12-26 修复：函数改名为 loadKataGoWorker，不再与 katago-ai.js 占位桩的 loadKataGo 同名）。
- * 根因：页面底部最后加载的 katago-ai.js 也声明了全局 loadKataGo()，后加载的占位桩覆盖了这里真正创建 Worker 的函数，
- *   所以旧版点“最强AI”永远只会看到“接口加载完成/还未加载/超时”。改名后页面内调用都走本函数，引擎才真正加载。
+ * 加载第三方 KataGo 引擎（函数名 loadKataGoWorker 避开与 katago-ai.js 占位桩 loadKataGo 同名覆盖）。
+ * 页面底部的 katago-ai.js 也声明了全局 loadKataGo()；若内联函数同名，会被后加载的占位桩覆盖，导致“最强AI”
+ * 永远只看到占位提示。页面内所有加载/请求都走本函数，Worker 才能真正创建。
  * @param 无；@returns 无。
  * 副作用：创建模块 Worker、注册 onmessage/onerror、发送 katago:init、启动 12 秒初始化超时。
  *   失败（构造抛错 / onerror / init_result ok:false / 超时）都会走 failKataGo() → 提示并用普通AI兜底。
- *   【2026-12-27 注】失败后 kataGoFailed 保持为真，本函数开头直接 return，不再重试创建 Worker；本次页面后续最强AI 回合均由普通AI兜底，刷新页面才会重新尝试加载。
+ *   失败后 kataGoFailed 保持为真，本函数开头直接 return，不再重试创建 Worker；本次页面后续最强AI 回合均由普通AI兜底，
+ *   刷新页面才会重新尝试加载。
  * 第三方目录 games/go/katago-test/** 只读使用、不改动；Worker 与模型只通过 URL 引用。
  * 调用点：startGame('最强AI')（每次切到最强AI 时调用；已创建 Worker 或已失败时直接返回）。
  */
@@ -1428,7 +1408,7 @@ function restartGame(){
 /**
  * 重开一局：清空棋盘与对局状态、设定玩家颜色、按需安排 AI 先手。
  * @param 无；@returns 无。
- * 副作用：boardData 全置 0，turn="black"，清零 passCount/gameOver/confirmScore/koPosition 与备份/历史数组，drawBoard() 重绘；
+ * 副作用：boardData 全置 0，turn="black"，清零 passCount/gameOver/koPosition 与历史数组，drawBoard() 重绘；
  * 非双人模式下按 aiFirst 设 playerColor（AI先手→玩家执白 "white"；否则玩家执黑 "black"），双人模式 playerColor=null 不设限；
  * 按模式写 #status 清晰提示（双人回合 / 轮到玩家 / KataGo 加载中·就绪·不可用）、刷新 #stats；
  * 若 aiFirst 且非双人，调用 scheduleAIMove(500) 按模式安排 simpleAI() 或 askKataGo()。
@@ -1459,13 +1439,7 @@ function resetGoBoard(){
 
     gameOver=false;
 
-    confirmScore=false;
-
     koPosition=null;
-
-    previousBoard=[];
-
-    backupBoard=[];
 
     boardHistory=[];
 
@@ -1846,7 +1820,7 @@ function hasSharedLiberty(group){
  * 判断棋串是否按“双活”保留（让 findDeadGroups() 不把它当死子清掉）。
  * @param {number[][]} group 棋串坐标数组；@returns {boolean} 有 ≥1 口气且不足 2 个真眼→true；无气或已有 ≥2 眼→false。
  * 无副作用。注意它只检查自己有没有气/眼，没有验证对方是否也杀不了它，所以有气但不足两眼的棋都会被当作双活；
- * 结果使 findDeadGroups() 实际上只会清掉完全无气的棋串（既有规则的简化，本次只说明、不改行为）。
+ * 结果使 findDeadGroups() 实际上只会清掉完全无气的棋串（既有规则的保守简化，不要顺手改行为）。
  * 调用点：findDeadGroups()（有气但不足两眼的棋串经此判断后不会被清掉）。
  */
 function isSekiGroup(group){
@@ -2138,8 +2112,8 @@ function getTerritory(){
  * 终局数子：按“棋子数 + 单方独围的空点”计算双方得分（数子法思路）。
  * @param 无；@returns {{black:number, white:number}} 黑方与白方总分；白方从 7.5 起算（贴目 7.5 目）。无副作用。
  * 规则细节：遍历 boardData 数棋子（黑 1、白 2 各加 1）；getTerritory() 返回的空区中，边界只有黑→加给黑、只有白→加给白，
- * 两色都贴的公共空点不计分。7.5 是半目，保证不会出现平分。结果由 endGame() 显示并上报。
- * 【2026-12-27 注】上面“7.5 是半目”的说法不精确：贴目是 7.5 目（7 目半），其中 0.5 目（半目）让总分带 .5 小数，用来避免同分平局；endGame() 显示时保留小数，reportScore("go", score.black) 的取整/范围校验由 report.js 处理。
+ * 两色都贴的公共空点不计分。白方贴 7.5 目（7 目半）；其中 0.5 目让总分带 .5 小数，用来避免同分平局。
+ * endGame() 显示时保留小数；reportScore("go", score.black) 的取整/范围校验由 report.js 处理。
  * 调用点：endGame()（终局清死子之后）。
  */
 function calculateScore(){
@@ -2519,10 +2493,10 @@ startGame('双人模式');
 </script>
 
 <!-- 区块：KataGo 旧占位桥接脚本 —— games/go/katago-ai.js（站长自研桩）仍在页面末尾加载，但它声明的全局 loadKataGo() 已不再被页面调用：
-     2026-12-26 起内联真加载函数改名为 loadKataGoWorker()，避免被这份同名占位桩覆盖；页面内所有加载/请求都走 loadKataGoWorker/askKataGo。 -->
+     内联真加载函数叫 loadKataGoWorker()，避免被这份同名占位桩覆盖；页面内所有加载/请求都走 loadKataGoWorker/askKataGo。 -->
 <script src="katago-ai.js?v=2"></script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>

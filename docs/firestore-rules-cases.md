@@ -1,6 +1,8 @@
 # Firestore 规则测试用例（未运行 emulator；含 2026-12-24/25 线上公告回归）
 
-> 运行方式建议：`firebase emulators:exec --only firestore "npm test"`（需先安装 firebase-tools / Java）；本轮未安装、未运行，规则未应用线上。
+> 运行方式建议：`firebase emulators:exec --only firestore "npm test"`（需先安装 firebase-tools / Java）；至今**未安装、未运行 emulator**，规则线上版本由 Firebase Rules API 发布并做真实读写回归（发布状态见 [firestore-rules.md](./firestore-rules.md)）。
+>
+> 本文件保留完整测试用例（#1–#35）与真实线上回归记录；2026-12-26 之后未改规则，无需新增用例。
 
 | # | 操作 | 期望 |
 |---|------|------|
@@ -37,7 +39,7 @@
 | 23 | 写额外字段（如 admin:true） | 拒绝（hasOnly） |
 | 24 | 缺少/非 timestamp 的 updatedAt | 拒绝 |
 
-真实线上回归（2026-12-24 23:43–23:45）：13、14、15、21 保存成功；17 经 UI 被客户端拒绝，绕过 UI 直写被规则拒绝；22 临时非站长账号直写被拒绝；测试后公告精确恢复原字段。
+线上回归（2026-12-24 23:43–23:45）：13、14、15、21 保存成功；17 经 UI 被客户端拒绝、绕过 UI 直写被规则拒绝；22 临时非站长账号直写被拒绝；测试后公告精确恢复原字段。
 
 
 ## 2026-12-25 多链接/取消字数限制补充
@@ -56,4 +58,10 @@
 | 34 | `links` 写成 string 而非 list | 拒绝 |
 | 35 | 写 0 字 text / 空链接行 | 前端忽略空 URL；规则允许空 text 字符串 |
 
-真实线上回归（2026-12-25）：25–29、30 的 links 保存成功；32/31 被拒绝；links 元素格式不是规则校验范围（Firestore Rules 不能遍历 list），由 `/owner/` 前端负责。
+线上回归（2026-12-25）：25–29、30 的 links 保存成功；32/31 被拒绝；`links` 元素格式不是规则校验范围（Firestore Rules 不能遍历 list），由 `/owner/` 前端负责。各轮完整回归记录见 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第七节。
+
+
+## 2026-12-26 ~ 2026-12-27：规则未改
+
+- 2026-12-26 公告分级（`urgent-` 前缀）、第二轮安全加固、第三轮留言箱蜜罐（`company_url`）、第四轮 `honeypot_events`、2026-12-27 站长后台重做，**都没有修改 `firestore.rules`**，也没有写入生产 Firestore 测试数据；公告分级仍然编码在 `id` 前缀，不写 `level`。
+- 当前线上规则与发布状态见 [firestore-rules.md](./firestore-rules.md)；emulator 未运行，规则单测仍待补。

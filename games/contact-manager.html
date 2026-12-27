@@ -1,38 +1,26 @@
 <!--
 文件：games/contact-manager.html —— 站长留言箱（独立管理页）
-用途：仅站长可用。站长登录后，展示访客留言（昵称/内容/时间）。
-核心逻辑：
-  1) Firebase Auth 判断已登录并取得 ID Token（站长身份校验在后台服务端完成，本页不涉及任何邮箱信息）；
-  2) 带 Bearer 令牌请求 maomao-admin-api 的 /api/feedback/list（服务端校验站长邮箱后返回留言列表）；
-  3) 403 = 非站长 → 提示「仅站长可用」；网络失败 → 提示后台未就绪（不涉及 Google 直连，前端零邮箱）。
-引用资源：
-  - Firebase App / Auth（gstatic CDN v9.23.0 compat 版）；
-  - ../firebase-config.js（Firebase 初始化配置）；
-  - 后端接口 https://maomao-admin-api.onrender.com/api/feedback/list。
+【用途】仅站长可用：站长登录后展示访客留言（昵称、时间、IP、正文）并逐条删除；带 noindex,nofollow。
+  本页只负责“列表读取 + 删除”，访客发送/站长回复不在此文件。
+【谁加载/调用】由站长后台导航进入；页面加载后注册 Firebase Auth 登录监听，
+  window.MMOwner.isOwner(user)（真实 Firebase User、UID 等于 SITE_OWNER_UID 且 emailVerified === true）
+  为真时才显示管理标题与 #panel 并触发 loadMessages()；“🔄 刷新”按钮和删除按钮动态绑定 loadMessages/deleteMessage。
+【依赖】/site-config.js?v=8、/gate.js?v=6、/site-shell.js?v=27、bg.css?v=8、/responsive.css?v=4、
+  /site-system.css?v=26、/owner/owner-admin.css?v=1、/owner/owner-nav.js?v=1、/site-icons.css?v=1 与 /site-icons.js?v=1；
+  gstatic 固定 9.23.0 的 firebase-app-compat.js / firebase-auth-compat.js 与 ../firebase-config.js 注入的
+  window.FIREBASE_CONFIG；浏览器 fetch、localStorage、matchMedia（时间等字段由后台返回后直接显示）。
+【流程】初始化 Firebase（只一次）→ onAuthStateChanged 按 MMOwner.isOwner(user) 切换门禁/面板 →
+  loadMessages() 取当前用户 ID token，带 Authorization: Bearer POST
+  https://maomao-admin-api.onrender.com/api/feedback/list（body 为 {}）读取 d.messages，用 DOM API+textContent 渲染 →
+  deleteMessage() 经 confirm 后取 ID token POST /api/feedback/delete（body 只有 {id}），成功后 loadMessages() 重新拉取。
+  服务端返回 403 显示“仅站长可用”，其它非 2xx 显示通用读取/删除失败。
+【权限与安全】前端只做体验性显隐：未登录/普通用户只看到友好提示，不发留言列表请求；真实权限由后台对每个请求的
+  Bearer ID token 独立校验站长身份并执行删除。留言数据由后台用 Admin SDK 读取，contact_messages 等由
+  firestore.rules 默认拒绝客户端直读；本页不直连 Firestore、不写 localStorage（主题脚本只读）、不打印或保存 token。
+  限频与安全响应头由后台负责。访客昵称/正文/IP 等不可信内容一律 textContent，不能改 innerHTML；confirm 只防误点。
+【修改注意】保留 Authorization 头、JSON Content-Type、请求体结构与字段名（messages、m.id/name/ts/ip/text）、403 分支、
+  confirm 二次确认与 textContent 渲染；不要在本页放真实凭据或把 token 写进 URL/日志；改共享脚本/样式版本号按项目流程同步。
 -->
-<!-- 【补充说明 · 依赖、权限、数据与修改注意】
-     页面用途：站长留言箱（管理端）——站长登录后查看访客留言列表（昵称、时间、IP、正文），并可逐条删除；
-     带 noindex,nofollow。本页只负责“列表读取 + 删除”，访客如何发送/站长如何回复不在此文件；页面自身不设限频，
-     限频与安全响应头（具体策略见后台实现）由 maomao-admin-api 负责，前端不能替代服务端校验。
-     依赖共享资源：/site-config.js、/gate.js、/site-shell.js、bg.css、/responsive.css、/site-system.css、图标；
-     gstatic 固定 9.23.0 的 firebase-app-compat.js / firebase-auth-compat.js 与 ../firebase-config.js 注入的
-     window.FIREBASE_CONFIG；浏览器 fetch、localStorage、matchMedia（时间等字段由后台返回后直接显示）。
-     访问权限与数据来源：本页不含站长邮箱判断，初始 #gate 只提示仅站长可用、#panel 为 display:none；Firebase Auth
-     回调只要有已登录 user 就先显示面板并取 ID token（短时身份令牌），带 Authorization: Bearer POST 到
-     https://maomao-admin-api.onrender.com/api/feedback/list（body 为 {}）读取 d.messages；非站长由后台回 403，
-     页面显示“仅站长可用”。删除按钮经确认后取当前用户 ID token POST /api/feedback/delete，JSON body 只有 {id}，
-     后台再次校验站长权限并执行删除，成功后 loadMessages 重新拉取列表。数据来自后台用 Admin SDK 读取的留言集合，
-     contact_messages 等由 firestore.rules 默认拒绝客户端直读；本页不直连 Firestore、不写 localStorage（主题脚本只读）、
-     不打印或保存 token。前端显隐和 confirm 只是体验，真实权限由后台对每个请求的 Bearer token 校验和执行。
-     修改注意：保留 Authorization 头、JSON 请求体、403 分支、confirm 二次确认与 textContent 渲染（访客昵称/正文/IP
-     等不可信内容一律按纯文本写入，不能改 innerHTML）；不要在本页放真实凭据或把 token 写进 URL/日志；
-     改共享脚本/样式版本号按项目流程同步；脚本注释内不写 script 结束标签文字。
-     补充：主管理脚本之后的页面末尾还有一段独立的主题脚本；主题脚本只切 body 的 dark-mode 类。 -->
-<!-- 【2026-12-27 注】以上旧说明中“服务端校验站长邮箱”“只要有已登录 user 就先显示面板并取 ID token、非站长由后台回 403 再提示”属于历史实现：
-     2026-12-26 起前端统一用 MMOwner.isOwner(user)（真实 Firebase User + UID 匹配 + emailVerified === true）才显示面板并调用接口；
-     普通登录用户/游客在前端就只会看到友好提示卡，不会发出留言列表请求。
-     前端显隐仍不是安全边界：站长后台 API 对每个请求的 Bearer ID Token 独立校验站长身份，未授权或令牌失效时返回 401/403；
-     本页只把 403 当作“仅站长可用”、其它非 2xx 当作通用读取失败，不在注释或页面里复述真实凭据、令牌或后台实现细节。 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
 
@@ -93,14 +81,13 @@ button.sec { background:#e5dcff; color:#6543a5; }
 .item .del { margin-left:10px; margin-top:2px; padding:2px 9px; font-size:12px; background:#FBF9FE; color:#c94f4f; border:1px solid #c94f4f; border-radius:8px; cursor:pointer; }
 /* 区块：固定返回主站/管理入口 —— 右上角 fixed，z-index:9 浮在卡片上方；浅紫底深紫字的圆角胶囊链接。 */
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
-/* 区块：暗色模式覆写 —— 文件末尾主题脚本给 body 加 .dark-mode（优先 localStorage.theme，再跟随系统深色，
-   并监听切换）；这里用固定暗紫/深灰配色：底色 #121212、文字浅色、标题和 .hd 转亮紫，卡片背景压暗为
+/* 区块：暗色模式覆写 —— 文件末尾主题脚本初始按 localStorage.theme 给 body 切换 .dark-mode：
+   只有明确保存 "light" 才是浅色，未设置/其他值/读取失败都默认深色，不跟随系统 prefers-color-scheme；
+   body 开头的主题首帧同步脚本也会先按 html[data-theme] 设类，底部脚本监听 storage 事件做跨标签页同步。
+   这里用固定暗紫/深灰配色：底色 #121212、文字浅色、标题和 .hd 转亮紫，卡片背景压暗为
    rgba(30,30,42,.72)，提示信息提高对比（浅灰/亮红/亮绿），留言条目换深色边框、正文浅灰、删除按钮深紫底。
    所有选择器都依赖祖先的 .dark-mode（body 上的类），不要只加到单个卡片；改亮色时需同步检查暗色对比度。 */
-/* 【2026-12-27 注】上面“主题脚本给 body 加 .dark-mode（优先 localStorage.theme，再跟随系统深色，并监听切换）”已过时：
-   只有明确保存 "light" 才是浅色，未设置/其他值/读取失败都默认深色，不跟随系统 prefers-color-scheme；body 开头的主题首帧同步脚本也会先按 html[data-theme] 设类；
-   底部主题脚本初始调用一次 applyTheme()，之后只在同源其它标签页修改 localStorage 的 storage 事件里重新应用，实现跨标签页同步。 */
-/* ===== 深色模式（主题键=dark 或系统深色，与主站同款紫白风）===== */
+/* ===== 深色模式（主题键非 light 即深色，与主站同款紫白风）===== */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 body.dark-mode h1 { color:#bb9cff; }
 .dark-mode .hd { color:#bb9cff; }
@@ -123,9 +110,9 @@ body.dark-mode h1 { color:#bb9cff; }
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
-<!-- 2026-12-27：站长后台统一皮肤（owner-admin.css 在旧内联 style 之后加载，统一门禁卡、留言卡片与删除按钮；不改本页脚本与接口）。 -->
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
+<!-- 站长后台统一皮肤（owner-admin.css 在旧内联 style 之后加载，统一门禁卡、留言卡片与删除按钮；不改本页脚本与接口）。 -->
 <link rel="stylesheet" href="/owner/owner-admin.css?v=1">
 <meta name="description" content="站长留言箱 · 毛毛 —— 毛毛的网站">
 
@@ -134,9 +121,9 @@ body.dark-mode h1 { color:#bb9cff; }
 <script defer src="/site-icons.js?v=1"></script>
 </head>
 
-<!-- 2026-12-27：data-admin-page="messages" 让统一后台导航高亮「留言」；mm-admin-page 触发统一皮肤。 -->
+<!-- data-admin-page="messages" 让统一后台导航高亮「留言」；mm-admin-page 触发统一皮肤。 -->
 <body class="mm-admin-page" data-admin-page="messages">
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口 —— 右上角固定的全站公共返回链接，纯静态导航，不读写数据。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -173,24 +160,25 @@ body.dark-mode h1 { color:#bb9cff; }
 /* ============================================================================
    内联脚本（主管理脚本）：games/contact-manager.html 留言箱管理
    【用途】仅站长可用：登录后读访客留言列表（昵称/时间/IP/正文），并在确认后逐条删除。
-   【加载与调用】页面解析即初始化 Firebase 并注册登录状态监听；按钮内联 onclick 调 loadMessages（刷新）与
-   location.reload（读最新登录状态）；每条留言的「删除」按钮由渲染时绑定 onclick 调 deleteMessage；无其他页面调用。
-   【依赖 DOM】#gate、#panel、#msg、#list；全局 firebase 与 window.FIREBASE_CONFIG（前置脚本提供）；
-   浏览器 fetch、Firebase Auth 会话；后台 API_BASE（maomao-admin-api）。本脚本不读 localStorage，也没有站长邮箱。
-   【主要流程】① 初始化 Firebase（只一次）→ ② onAuthStateChanged：只要有登录 user 就显示面板并 loadMessages，
-   退出/无用户则隐藏 → ③ loadMessages：取当前用户 ID token，带 Bearer POST /api/feedback/list（body "{}"）
-   → ④ 解析 d.messages，用 DOM API + textContent 渲染条目 → ⑤ deleteMessage：confirm 确认、取 ID token、
-   POST /api/feedback/delete（body {id}），成功后 loadMessages 重新拉取，403 提示仅站长。
-   【权限与安全】前端只检查“已登录”，不判断邮箱或站长身份；真正权限由 maomao-admin-api 在服务端校验
-   Authorization: Bearer 的 Firebase ID token（403 非站长、401/其他错误提示失败），留言数据的读取与删除都在后台用
-   Admin SDK 完成，contact_messages 等对客户端默认拒绝，本页不直连 Firestore、不写 storage、不打印 token。
-   限频与安全响应头由后台负责，前端没有也不应假装有限频。访客留言文字/昵称/IP 均不可信，渲染一律 textContent，
-   不能改 innerHTML；删除的 confirm 只防误点，不能当授权。失败提示不暴露后台内部细节，保留 403 分支。
+   【加载与调用】页面解析即初始化 Firebase 并注册登录状态监听；按钮内联 onclick 调 loadMessages（刷新）；
+   每条留言的「删除」按钮由渲染时绑定 onclick 调 deleteMessage；无其他页面调用。
+   【依赖 DOM】#gate、#panel、#msg、#list（以及标题 #ownerGateTitle、#adminPageTitle）；全局 firebase 与
+   window.FIREBASE_CONFIG（前置脚本提供）；window.MMOwner（site-config.js）；浏览器 fetch、Firebase Auth 会话；
+   后台 API_BASE（maomao-admin-api）。本脚本不读 localStorage，也不处理站长邮箱地址。
+   【主要流程】① 初始化 Firebase（只一次）→ ② onAuthStateChanged：MMOwner.isOwner(user) 为真才显示面板并
+   loadMessages，否则显示友好提示并隐藏/清空面板 → ③ loadMessages：取当前用户 ID token，带 Bearer POST
+   /api/feedback/list（body "{}"）→ ④ 解析 d.messages，用 DOM API + textContent 渲染条目 →
+   ⑤ deleteMessage：confirm 确认、取 ID token、POST /api/feedback/delete（body {id}），成功后 loadMessages 重新拉取，
+   403 提示仅站长。
+   【权限与安全】前端用 MMOwner.isOwner(user)（真实 Firebase User、UID 等于 SITE_OWNER_UID、emailVerified === true）
+   决定是否显示面板；这只是体验性显隐，真正权限由 maomao-admin-api 在服务端校验 Authorization: Bearer 的
+   Firebase ID token（403 非站长、401/其他错误提示失败），留言数据的读取与删除都由后台用 Admin SDK 完成。
+   contact_messages 等对客户端默认拒绝，本页不直连 Firestore、不写 storage、不打印 token。限频与安全响应头由后台负责，
+   前端没有也不应假装有限频。访客留言文字/昵称/IP 均不可信，渲染一律 textContent，不能改 innerHTML；
+   删除的 confirm 只防误点，不能当授权。失败提示不暴露后台内部细节，保留 403 分支。
    【修改注意】保留 Authorization 头与 JSON Content-Type、body 结构与字段名（messages、m.id/name/ts/ip/text）；
    不要把令牌放进 URL/日志/本地存储；不要改共享脚本/样式版本号除非按流程同步缓存。注释不写 script 结束标签。
    ========================================================================== */
-// 【2026-12-27 注】上面脚本头里的“只要有已登录 user 就显示面板并 loadMessages”是旧行为；当前回调只在 MMOwner.isOwner(user) 为真时才显示面板并发请求。
-// 后台仍独立校验 Bearer ID Token，前端显隐不作为权限依据。
 const API_BASE = "https://maomao-admin-api.onrender.com";   // 站长后台 API（maomao-admin-api）
 // API_BASE 是后台服务的公开基地址；本页只用它的 /api/feedback/list（读）与 /api/feedback/delete（删）两个 POST 接口。
 // 后台持有管理凭据并用 Admin SDK 操作数据；前端只拿当前登录用户的 ID token 证明身份，绝不在这里存放管理密钥。
@@ -199,17 +187,14 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
 
 /**
  * Firebase Auth 登录状态监听回调（匿名函数）：页面加载即注册，在登录状态变化时由 SDK 调用。
- * @param {object|null} user 当前登录用户；非空就隐藏 #gate 显示 #panel 并 loadMessages()，为 null 则反向切换。
+ * @param {object|null} user 当前登录用户；MMOwner.isOwner(user) 为真时隐藏 #gate 与管理标题、显示 #panel 并 loadMessages()，否则显示友好提示并隐藏/清空面板。
  * @returns {void} 不返回数据；副作用是切换显示并触发读取留言（每次登录状态变化都会重新拉取，旧列表先清空）。
- * 注意这里只判断“确实有已登录用户”，不检查邮箱/角色，所以普通登录用户也会看到面板外壳并得到 403 提示；
- * 这是有意的界面分工：是否有权读/删留言由后台 API 验 Bearer ID token 决定，不能把此处当做权限边界。
+ * 权限判断用 MMOwner.isOwner(user)（真实 Firebase User、UID 匹配且 emailVerified === true）；普通用户/游客只看到拦截提示，
+ * 不会触发 loadMessages。后台对 Bearer token 的校验仍是最终权限边界，前端显隐不作为权限依据。
  */
-// 【2026-12-27 注】上面的“只判断确实有已登录用户、不检查邮箱/角色”已过时：当前回调先过 MMOwner.isOwner(user)（真实 User + UID 匹配 + emailVerified === true）；
-// 普通用户/游客只看到拦截提示，不会触发 loadMessages。后台对 Bearer token 的校验仍是最终权限边界。
 firebase.auth().onAuthStateChanged(function (user) {
-  // 2026-12-26：旧版只要“已登录”就显示面板并向后台请求，普通用户会看到管理面板外壳 + 403 提示（像半个后台）。
-  // 现在统一用 site-config.js 的 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）；普通用户/游客只看到友好提示与回首页，
-  // 根本不调用 /api/feedback/list；后台仍会独立验 ID token + 站长身份，前端判断不是安全边界。
+  // 统一用 site-config.js 的 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）；普通用户/游客只看到友好提示与回首页，
+  // 不调用 /api/feedback/list；后台仍会独立验 ID token + 站长身份，前端判断不是安全边界。
   if (window.MMOwner && window.MMOwner.isOwner(user)) {
     // 真实站长：显示管理页标题与留言面板，再向后台请求列表。
     document.getElementById("gate").style.display = "none";
@@ -342,7 +327,7 @@ function deleteMessage(id, name) {
 }
 </script>
 <script>
-// 深色模式（2026-12-26 改为默认深色）：读主站主题键 localStorage["theme"]，只有明确保存 "light" 才浅色；
+// 深色模式（默认深色）：读主站主题键 localStorage["theme"]，只有明确保存 "light" 才浅色；
 // 没保存/存储被禁用都默认深色。不再跟随系统 prefers-color-scheme（统一由全站默认值决定），仍响应跨标签页切换。
 /* ============================================================================
    内联脚本（主题脚本）：games/contact-manager.html 深色主题切换
@@ -374,9 +359,9 @@ try {
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载全站公共页脚/浮层等，不参与留言接口鉴权或数据渲染。 -->
-<!-- 2026-12-27：统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与留言接口调用）。 -->
+<!-- 统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与留言接口调用）。 -->
 <script src="/owner/owner-nav.js?v=1" defer></script>
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 </html>

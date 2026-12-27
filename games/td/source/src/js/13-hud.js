@@ -627,10 +627,9 @@ function towerShot(elem, x){
   if (v.n) noiseSfx(v.n[0], v.n[1], v.n[2], 0, pan);
   tone({ freq:v.f1, freq2:v.f2, dur:v.dur, vol:v.vol, type:v.type, pan:pan });
 }
-/* 十一种怪各自的「阵亡音」 */
-/* 【2026-12-27 注】「十一种」是旧口径：DIE_VOICE 实际只登记了 10 种基础敌人（normal/fast/armor/shield/healer/
+/* 各基础敌人的「阵亡音」：DIE_VOICE 只登记 10 种基础敌人（normal/fast/armor/shield/healer/
  * splitter/spawn2/bomber/elite/charger）；BOSS 不走本表（enemyDie 单独调 SFX.bossKill），未登记的
- * thief/phase/bulwark/airdrop 会回退 normal 的音色，详见下方 DIE_VOICE 表说明。 */
+ * thief/phase/bulwark/airdrop 会回退 normal 的音色。 */
 /* DIE_VOICE 数据表：key=基础敌人类型键；字段同 TOWER_VOICE：n 可选噪声 [时长,音量,截止Hz] 或 null，
  * f1/f2 起止频率 Hz，dur 秒，vol 峰值，type 波形。不同基础兵种用不同走势：normal/fast/shield/healer/splitter
  * 等向上扫频或轻高音，armor/bomber/charger 等向下扫频配低频噪声作厚重爆裂；数值是听感配方，不是战斗伤害。
@@ -1088,8 +1087,8 @@ var SFX = {
   /* silence：BOSS 沉默塔时的下坠“失声”音。正弦波 880→180Hz 0.35 秒/音量 0.05 做快速下坠，叠 0.2 秒/0.03/
    * 低通 1600Hz 噪声；无参数/返回值，只表现被沉默事件，不在这里改塔的 silencedT。 */
   silence: function(){ tone({ freq:880, freq2:180, dur:0.35, vol:0.05, type:'sine' }); noiseSfx(0.2, 0.03, 1600); },
-  /* TUTORIAL_PATCH_V1：教学步骤完成的轻快音（不覆盖任何既有音效方法）*/
-  /* tutOk：新手教学步骤完成的轻快确认。G5-C6-E6(784/1047/1319Hz) 三角波大三和弦 0.18 秒/音量 0.038，延后
+  /* TUTORIAL_PATCH_V1：教学完成/反馈的轻快音（不覆盖任何既有音效方法）*/
+  /* tutOk：新手教学完成/提示反馈的轻快确认。G5-C6-E6(784/1047/1319Hz) 三角波大三和弦 0.18 秒/音量 0.038，延后
    * 0.1 秒补一个 G6(1568Hz) 正弦波 0.08 秒/0.024。无参数/返回值；与其他方法并存，不覆盖既有音效。 */
   tutOk:   function(){ chord([784, 1047, 1319], 0.18, 0.038, 'triangle'); tone({ freq:1568, dur:0.08, vol:0.024, type:'sine', delay:0.1 }); }
 };

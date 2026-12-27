@@ -3,12 +3,12 @@
      文件：camera-test/tests/sensors.html —— 手机传感器测试页（毛毛的网站 · 硬件测试目录）
      ============================================================================
      【用途】实时读取并展示浏览器公开的传感器事件，共五块：加速度计（含重力的三轴加速度）、
-            标题为“陀螺仪”的方向角读数（实际是 deviceorientation 的 alpha/beta/gamma 欧拉角，单位为度，
+            标题为“方向角（非陀螺仪）”的方向角读数（实际是 deviceorientation 的 alpha/beta/gamma 欧拉角，单位为度，
             不是角速度）、指南针航向（优先 iOS 的 webkitCompassHeading，否则用 360 − alpha 推算）、
             屏幕方向（竖屏/横屏/倒置，来自 Screen Orientation API 的旋转角，与上面的方向角不是一回事）、
             以及传感器权限状态。全部只读显示，没有校准、采样图表或保存功能。
      【依赖】/site-config.js?v=8（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
-            /site-system.css?v=25（主站样式体系）、/site-shell.js?v=26（defer 的共享外壳）。
+            /site-system.css?v=26（主站样式体系）、/site-shell.js?v=27（defer 的共享外壳）。
             本页没有独立 JS 文件，数据来自浏览器原生的 devicemotion / deviceorientation 事件与
             DeviceMotionEvent.requestPermission / DeviceOrientationEvent.requestPermission。
      【主要 DOM】#accX #accY #accZ #accStatus（加速度计）；#alpha #beta #gamma #gyroStatus（方向角）；
@@ -22,9 +22,8 @@
             浏览器不支持、设备没有对应硬件、被拒绝或非安全上下文时：字段保持 0 或占位符，状态栏显示
             等待/失败文案；初始化时的“权限已开启”只表示已注册监听，不代表 iOS 已真正授权（现状，勿误读）。
      【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不要改任何 ?v=、文案与链接。
-            主题仅认 localStorage 的 theme==="dark"，未兼容 darkMode 键；只应用一次。
-            【2026-12-27 注】实际判断是 `theme !== "light"`：只有明确保存 "light" 才不加 dark-mode，未保存
-            或其它值都按深色（全站默认深色）；确实没有读取旧键 darkMode。
+            主题仅认 localStorage 的 theme 键、判断 `theme !== "light"`：只有明确保存 "light" 才不加 dark-mode，
+            未保存或其它值都按深色（全站默认深色）；确实没有读取旧键 darkMode，且只在加载时应用一次。
             内联脚本的注释里绝不能出现 script 结束标签字面量；文件保持 CRLF 行尾；脚本在 body 末尾、
             按钮之前解析，全部是全局函数供 onclick 使用，改成模块或 IIFE 会让按钮失效。
      ============================================================================ -->
@@ -147,7 +146,7 @@ button:active{
 
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
-/* 区块：主站深色体系的黑调覆盖层（body.dark-mode）。它在 ../hardware.css 之后、/site-system.css?v=25
+/* 区块：主站深色体系的黑调覆盖层（body.dark-mode）。它在 ../hardware.css 之后、/site-system.css?v=26
    之前加载，按主站紫色体系统一：底色 #121212、文字 #eeeeee、卡片/按钮等 #1e1e1e、标题紫 #bb9cff、
    次要文字 #aaaaaa。所有声明都带 !important，用来压过本页上方亮色基础规则与共享样式，不能随手删除；
    注意选择器只列了 .label / .note / .item / .test-list button / input / select 等通用类，本页实际用到的
@@ -181,7 +180,7 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="🧭 手机传感器测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -191,9 +190,9 @@ body.dark-mode .hardware-back{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：返回主站链接（.mm-back-home，样式来自 /site-system.css?v=25；共享外壳会补全导航）。 -->
+<!-- 区块：返回主站链接（.mm-back-home，样式来自 /site-system.css?v=26；共享外壳会补全导航）。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：页面标题与副标题。副标题沿用原文案“实时读取手机传感器数据”，实际数据刷新由脚本订阅的
@@ -242,12 +241,12 @@ class="small">
 
 <!-- ===== 陀螺仪 ===== -->
 
-<!-- 区块：标题“陀螺仪”的读数（#alpha、#beta、#gamma、#gyroStatus）。实际由 deviceorientation 事件回调
+<!-- 区块：标题“方向角（非陀螺仪）”的读数（#alpha、#beta、#gamma、#gyroStatus）。实际由 deviceorientation 事件回调
      handleOrientation(event) 写入：alpha 是绕竖直轴的角度（0～360 度），beta 是前后俯仰（-180～180 度），
      gamma 是左右翻滚（-90～90 度），都是设备方向角而非陀螺仪的角速度（rotationRate）。 -->
 <div class="sensor">
 
-<h2><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 陀螺仪</h2>
+<h2><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 方向角（非陀螺仪）</h2>
 
 <div class="value">
 Alpha：<span id="alpha">0</span>°
@@ -370,11 +369,9 @@ class="small">
 // 主站深色模式
 // ============================
 
-// 页面脚本位于 body 末尾，body 已存在：只读取 localStorage 的 theme 键，等于 "dark" 时给 body 加 dark-mode 类，
-// 使上面 style 里的 body.dark-mode 规则生效。本页没有兼容 darkMode 键、不监听系统主题与 storage 事件；
-// 【2026-12-27 注】“等于 "dark" 时”不准确：代码是 `theme !== "light"`，只有明确保存 "light" 才不加类，
-// 未保存或其它值都加（全站默认深色）。
-// 若浏览器禁用存储，这句读取可能抛异常导致后续脚本不执行（现状，仅记录，未改）。
+// 页面脚本位于 body 末尾，body 已存在：只读取 localStorage 的 theme 键，判断 `!== "light"`——只有明确
+// 保存 "light" 才不加类，未保存或其它值都加 dark-mode（全站默认深色），使上面 style 里的 body.dark-mode 规则生效。
+// 本页没有兼容 darkMode 键、不监听系统主题与 storage 事件；若浏览器禁用存储，这句读取可能抛异常导致后续脚本不执行（现状，仅记录）。
 if(localStorage.getItem("theme") !== "light"){
     document.body.classList.add("dark-mode");
 }
@@ -491,10 +488,12 @@ function handleOrientation(event){
 
 
     // 优先使用 iOS Safari 专有的 event.webkitCompassHeading（数值，相对磁北的航向，顺时针 0～360 度）；
-    // 它是 Safari 的私有扩展，安卓 Chrome 等通常没有。注意只认 typeof === "number"，null/undefined 不算。
+    // 它是 Safari 的私有扩展，安卓 Chrome 等通常没有。只认有限且非负的 number；iOS 无有效航向时会返回 -1，必须忽略并回退到 alpha，否则会被折成 359° 假装朝北。
     if(
         typeof event.webkitCompassHeading
-        === "number"
+        === "number" &&
+        Number.isFinite(event.webkitCompassHeading) &&
+        event.webkitCompassHeading >= 0
     ){
 
         heading =
@@ -519,9 +518,7 @@ function handleOrientation(event){
         heading !== null
     ){
 
-        // 归一化到 [0, 360)：公式对负值补一圈 360，对 360 取余让 360 归为 0；避免小数累积或私有属性越界。
-        // 【2026-12-27 注】这里只做数值归一化，没有过滤 iOS 可能给出的无效航向 -1：-1 会被折成 359°
-        // 并显示“北”附近，读数时请留意这是既有行为（未改代码）。
+        // 归一化到 [0, 360)：公式对负值补一圈 360，对 360 取余让 360 归为 0；-1 已在上面过滤并回退 alpha。
         heading =
             (heading + 360) % 360;
 
@@ -737,7 +734,14 @@ function updateOrientation(){
  *         失败时只改 #permission，不注册也不移除既有监听。
  * 为什么必须挂在点击事件上：iOS 13+ Safari 要求 requestPermission() 在用户手势（如点击）里调用。
  */
+let sensorPermissionBusy = false;
+
 async function requestSensorPermission(){
+
+    // 防重入：权限询问是异步的，连点按钮会同时弹多次请求/重复进入启动流程；运行中直接忽略，结束后恢复可点击。
+    if(sensorPermissionBusy) return;
+
+    sensorPermissionBusy = true;
 
     // 全程一个 try：任何一步抛错（权限拒绝时主动 throw 的 Error、浏览器拒绝返回的 Promise、API 内部异常）都汇入 catch。
     try{
@@ -812,6 +816,13 @@ async function requestSensorPermission(){
 
     }
 
+
+    finally{
+
+        // 无论成功、拒绝还是异常都解锁：用户可以再次点击重试。
+        sensorPermissionBusy = false;
+
+    }
 }
 
 
@@ -822,27 +833,34 @@ async function requestSensorPermission(){
 /*
  * startSensors —— 注册两个 window 级传感器事件监听，并把权限与两项数据的等待/开启状态写到页面。
  * @returns {undefined} 无返回值。
- * 副作用：window.addEventListener 注册 devicemotion → handleMotion、deviceorientation → handleOrientation；
+ * 副作用：首次调用时 window.addEventListener 注册 devicemotion → handleMotion、deviceorientation → handleOrientation；
  *         写 #permission “🟢 传感器权限已开启”、#accStatus “正在等待加速度数据……”、
  *         #gyroStatus “正在等待方向数据……”。
- * 可重复调用：同一 window、同一事件类型、同一个函数引用的重复注册会被浏览器忽略（不会叠加回调），
- *             但状态文案会被再次重置。函数没有移除监听的配套逻辑。
+ * 可重复调用：用 sensorsStarted 标志保证监听只注册一次，重复调用只刷新状态文案；函数没有移除监听的配套逻辑。
  */
+let sensorsStarted = false;
+
 function startSensors(){
 
-    // 事件挂在 window 上而不是某个元素：设备姿态/运动事件由窗口统一派发。
-    // 传的是具名函数 handleMotion，因此重复注册会被浏览器去重；若改成匿名函数，每次调用都会多注册一个监听。
-    window.addEventListener(
-        "devicemotion",
-        handleMotion
-    );
+    // 监听只注册一次：初始化自动调用与权限按钮成功后的调用都会走到这里。用标志避免重复 addEventListener
+    // （浏览器虽会对同一函数引用去重，但也不该反复走注册流程与重置状态文案）。
+    if(!sensorsStarted){
 
+        sensorsStarted = true;
 
-    // 方向事件交给 handleOrientation（它内部还会更新指南针）；同样用同一函数引用注册。
-    window.addEventListener(
-        "deviceorientation",
-        handleOrientation
-    );
+        // 事件挂在 window 上：设备姿态/运动事件由窗口统一派发；传具名函数引用。
+        window.addEventListener(
+            "devicemotion",
+            handleMotion
+        );
+
+        // 方向事件交给 handleOrientation（它内部还会更新指南针）。
+        window.addEventListener(
+            "deviceorientation",
+            handleOrientation
+        );
+
+    }
 
 
     // 先乐观地显示“权限已开启”。注意这只是“已经发起监听”的状态文案：iOS 上若还没通过按钮授权，
@@ -932,7 +950,7 @@ onclick="location.href='../index.html'">
 </button>
 
 <!-- 区块：主站共享外壳脚本（defer 延迟到 HTML 解析完成后执行，不阻塞上面的传感器逻辑）。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

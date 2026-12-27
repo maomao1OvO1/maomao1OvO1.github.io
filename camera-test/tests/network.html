@@ -2,23 +2,25 @@
 <!--
   文件：camera-test/tests/network.html（浏览器端网络概览与简易测速独立页面）
   用途：显示 navigator.onLine（浏览器报告的联网状态）与 Network Information 连接类型（若浏览器提供）；
-        点击“开始网络测试”后串行做 5 次 HEAD 探测和一次测速文件下载，给出延迟毫秒、十进制 Mbps 与 MB/s。
+        点击“开始网络测试”后串行做 5 次 HEAD 探测和按轮次循环的测速文件下载（当前 3 轮 × 4 MiB），给出延迟毫秒、十进制 Mbps 与 MB/s。
   共享资源：/site-config.js?v=8（head 首部同步加载）；../hardware.css（硬件测试通用按钮与深色样式）；
-            /site-system.css?v=25（全站设计系统基础层）；/site-shell.js?v=26（页尾 defer 延后加载的共享外壳）。
-            下载资源是站内 /assets/speedtest.bin（当前 10 MiB），路径相对站点根目录。
+            /site-system.css?v=26（全站设计系统基础层）；/site-shell.js?v=27（页尾 defer 延后加载的共享外壳）。
+            下载资源是站内 /assets/speedtest.bin（当前 4 MiB），路径相对站点根目录；每轮下载读完整响应体，
+            循环到至少 10 MiB 总量（当前 3 轮 × 4 MiB = 12 MiB；不少于原单次 10 MiB 下载的总字节）。
   DOM（Document Object Model，文档对象模型，即页面元素树）id：#online 网络状态；#connection 连接类型；
             #ping/#pingText 延迟数值与评级；#download/#downloadText 速率与字节换算读数；#message 总进度；
             开始按钮的内联 onclick 调用全局 runTest()。
   请求与隐私：本页内联脚本会发固定测试请求：5 个带随机参数的 HEAD（mode:"no-cors"、cache:"no-store"）指向
-            https://maomao1OvO1.github.io/ ，再 fetch 同源 /assets/speedtest.bin?nocache=... 并读完整个响应体。
+            https://maomao1OvO1.github.io/ ，再按轮次 fetch 同源 /assets/speedtest.bin?nocache=...（每轮唯一查询串、
+            cache:"no-store"）并读完每轮整个响应体，直到总字节至少 10 MiB（当前 3×4 MiB = 12 MiB）。
             不向任何地址上传用户文件或表单；结果只显示在当前 DOM，不写 localStorage、不保存。请求仍可能被服务端
-            常规访问日志记录 IP/UA 等网络元数据；每次完整测速会消耗约该文件的下载流量，移动网络下需留意。
+            常规访问日志记录 IP/UA 等网络元数据；每次完整测速会消耗约 12 MiB 的下载流量（当前 3 轮 × 4 MiB，原为 10 MiB），移动网络下需留意。
   脚本流程：updateNetworkInfo() 首屏和测试开始时刷新概览 → pingServer() 顺序测 5 次取成功样本平均 →
-            downloadTest() 下载并读完响应体后按耗时换算 → runTest() 串行调用并更新 #message。
+            downloadTest() 循环下载并读完每轮响应体，按总字节与总耗时换算 → runTest() 串行调用并更新 #message。
   兼容与限制：navigator.onLine 只表示浏览器有无网络接口，不等于真的能访问互联网；connection 是非标准可选接口且
             有前缀兼容；延迟是浏览器 fetch 端到端粗测而非 ICMP ping；测速受缓存、服务端、重定向和本机负载影响。
-  修改注意点：固定站点地址、5 次探测、阈值 50/100/200/500ms 与字节换算 8/1000000 等均是现状，改逻辑前先读
-            函数注释；本轮只加中文注释，不改请求、链接、数值或共享版本（?v= 与 sw.js 的 CACHE_NAME 由维护者统一递增）。
+  修改注意点：固定站点地址、5 次探测、阈值 50/100/200/500ms、至少 10 MiB 的测速总字节（当前实际 12 MiB）与字节换算 8/1000000 等均是现状，改逻辑前先读
+            函数注释；改动请求、链接或数值时要同步核对注释，共享版本（?v= 与 sw.js 的 CACHE_NAME）由维护者统一递增（注释不代替版本递增）。
 -->
 <html lang="zh-CN">
 
@@ -93,6 +95,12 @@ button:active{
     transform:scale(.97);
 }
 
+/* 测速进行中按钮 disabled 时降低透明度，提示不可重复点击；防重入本身由脚本的 isTesting 标志保证。 */
+button:disabled{
+    opacity:.55;
+    cursor:not-allowed;
+}
+
 #message{
     margin:15px;
     color:#666;
@@ -141,7 +149,7 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="🌐 网络测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -150,7 +158,7 @@ body.dark-mode .hardware-back{
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站返回入口与页面标题；.mm-back-home 指向主站根路径，供共享脚本 site-shell.js 识别并纳入统一外框，不参与网络测试。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -228,8 +236,8 @@ body.dark-mode .hardware-back{
 </div>
 
 
-<!-- 区块：开始测试按钮；内联 onclick 调用全局 runTest()，会发出真实网络请求并消耗流量；按钮不会自动禁用，连续点击可能并行多组测试。 -->
-<button onclick="runTest()">
+<!-- 区块：开始测试按钮；内联 onclick 调用全局 runTest()，会发出真实网络请求并消耗流量；测试期间按钮 disabled，runTest() 内另有 isTesting 防重入。 -->
+<button id="runTestBtn" onclick="runTest()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-rocket.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 开始网络测试
 </button>
 
@@ -255,11 +263,11 @@ body.dark-mode .hardware-back{
  *   Response.arrayBuffer()、DOM（页面元素树）id：#online/#connection/#ping/#pingText/#download/#downloadText/#message；
  *   按钮内联 onclick 调用全局 runTest()；测速下载目标为站内静态文件 /assets/speedtest.bin。
  * 流程：updateNetworkInfo() 填概览 → pingServer() 顺序 HEAD 5 次，丢弃失败，对成功耗时求平均并分档；
- *   downloadTest() fetch 完整文件并读完 ArrayBuffer，用实际字节数与耗时换算 Mbps 和 MB/s；runTest() 串行编排并报完成。
+ *   downloadTest() 每轮 fetch 完整文件并读完 ArrayBuffer，循环到至少 10 MiB（当前 4 MiB × 3 轮 = 12 MiB），用实际总字节数与总耗时换算 Mbps 和 MB/s；runTest() 串行编排并报完成。
  * 请求与隐私：只发这些 GET/HEAD 下载/探测请求，不上传用户文件或表单，不把测得结果写入存储；请求仍会留在服务端常规日志。
  * 兼容性：connection 是可选非标准接口；浏览器不支持 fetch/Promise async 或 performance.now 时本页测速不可用。
- *   页面没有超时中止、并发锁或结果持久化，结果只是当前会话的粗测，不代表最大带宽或 ICMP ping。
- * 修改注意点：固定 URL、探测次数、分档阈值与单位换算都是行为，不要顺手改；改 DOM id 同步选择器；
+ *   页面没有超时中止，有按钮禁用+isTesting 防重入锁，不持久化结果；结果只是当前会话的粗测，不代表最大带宽或 ICMP ping。
+ * 修改注意点：固定 URL、探测次数、分档阈值、至少 10 MiB 的测速总字节（当前 12 MiB）与单位换算都是行为，不要顺手改；改 DOM id 同步选择器；
  *   本脚本注释内不得写 script 结束标签字面量。与 hardware-lab 的同名页独立维护，禁止跨目录复制。
  */
 /*
@@ -485,16 +493,39 @@ async function pingServer(){
 
 
 /*
- * 下载站内固定测速文件并换算平均吞吐率。
+ * 下载站内固定测速文件并换算平均吞吐率（测速口径与 hardware-lab/tests/network.html 一致）。
  * @returns {Promise<void>} 无显式返回值；完成或失败写 #download 与 #downloadText 后结束。
- * 请求与副作用：fetch /assets/speedtest.bin?nocache=Date.now()（cache:"no-store"），非 2xx 抛错；等待 response.arrayBuffer()
- *   把整个响应体读完再停表。计时包含请求往返与完整下载，字节数取实际 data.byteLength。任何异常在 catch 统一显示失败。
- * 换算：毫秒耗时/1000 得秒；字节数*8/1000000 得十进制兆比特（不是 MiB）；再除以秒得 Mbps；Mbps/8 得十进制 MB/s。
- * 注意：资源当前为 10 MiB，每次会把约该大小流量下载到内存；若耗时极短为 0 没有除零保护。
+ * 请求与副作用：循环 fetch /assets/speedtest.bin?nocache=...（每轮唯一查询串：时间戳+轮次+随机数；cache:"no-store"），
+ *   非 2xx 抛错；每轮等待 response.arrayBuffer() 把整个响应体读完，累加实际 byteLength，直到总字节至少 10 MiB
+ *   （SPEEDTEST_TARGET_BYTES，等于原 10 MiB 单文件的总字节）或达到 10 轮上限；当前 4 MiB 文件为 3 轮（12 MiB）。
+ *   计时从第一轮 fetch 前开始，到最后一轮响应体读完结束；任一轮失败/空响应/耗时非法都会在 catch 统一显示失败，
+ *   不展示部分轮次的结果、不自动重试。
+ * 换算：总毫秒耗时/1000 得秒；总字节数*8/1000000 得十进制兆比特（不是 MiB）；再除以秒得 Mbps；Mbps/8 得十进制 MB/s。
+ * 语义说明：测的是真实网络下载多个轮次的总吞吐，不是前端生成数据或本地内存速度；与旧的单次 10 MiB 相比，
+ *   10 MiB 目标被拆成 3 个 4 MiB 请求（实际 12 MiB），会多计入 2 次请求往返，每次测速流量由 10 MiB 变为 12 MiB
+ *   （+20%）；高延迟/高带宽链路上读数可能略低，但总字节不少于原实现、计时起止、取数公式与单位不变。
+ *   若以后把文件改大，循环会按实际收到的字节自动减少轮次（例如 10 MiB 文件只需 1 轮），无需改这里。
+ * 边界：空响应（0 字节）直接判失败；seconds 非正数/非有限值也判失败，避免 Infinity/NaN；未加超时，极慢网络仍会等待。
  */
 // ============================
 // 下载测速
 // ============================
+
+// 目标总字节数：与原 10 MiB 单次下载的文件大小一致（10 * 1024 * 1024 字节，不是 10,000,000）；
+// 循环以整文件为单位，当前 4 MiB 文件会下 3 轮（12 MiB）才超过目标，不会截断单轮响应。
+const SPEEDTEST_TARGET_BYTES =
+    10 * 1024 * 1024;
+
+
+// 轮次上限：防止文件异常变小或服务端持续返回极小内容时无限循环；正常 4 MiB 文件 3 轮达标。
+const SPEEDTEST_MAX_ROUNDS =
+    10;
+
+
+// 固定测速文件路径（相对站点根目录）；文件大小不写死在脚本里，由响应实际 byteLength 决定。
+const SPEEDTEST_FILE =
+    "/assets/speedtest.bin";
+
 
 async function downloadTest(){
 
@@ -519,61 +550,135 @@ async function downloadTest(){
 
     try{
 
-        // 每次用 Date.now() 生成不同查询参数，配合 no-store 避免复用旧缓存；目标固定为站内静态资源，不在本次测量中计算文件大小。
-        const url =
-            "/assets/speedtest.bin?nocache=" +
-            Date.now();
-
-
-        // 在 fetch 之前开始计时，等整个响应体读完后才停；测的是取完整文件的端到端耗时，不只是首字节延迟。
+        // 第一轮请求发出前开始计时；所有轮次串行 await，避免并发请求互相抢带宽。
         const start =
             performance.now();
 
 
-        // 同源 fetch 默认跟随重定向；未传 method，按默认 GET 取文件；cache:"no-store" 要求不读取也不写入 HTTP 缓存。
-        const response =
-            await fetch(
-                url,
-                {
-                    cache:"no-store"
-                }
-            );
+        // 实际收到的总字节，用每轮 ArrayBuffer.byteLength 累加（不是 Content-Length 声明值）。
+        let totalBytes =
+            0;
 
 
-        // fetch 只有网络层失败才 reject；HTTP 404/500 等仍会 resolve，所以必须检查 response.ok，否则会把错误页面当测速内容。
-        if(!response.ok){
+        // 已完成的轮次计数；达到轮次上限或累计达到 10 MiB 目标就停止（当前 3 轮共 12 MiB）。
+        let round =
+            0;
+
+
+        while(
+            totalBytes < SPEEDTEST_TARGET_BYTES &&
+            round < SPEEDTEST_MAX_ROUNDS
+        ){
+
+            // 每轮查询串都不同：Date.now() + 轮次 + Math.random()，配合 no-store 避免复用 HTTP 缓存；
+            // 目标固定为站内静态资源，服务端实际返回多少字节由 byteLength 统计。
+            const url =
+                SPEEDTEST_FILE +
+                "?nocache=" +
+                Date.now() +
+                "-" +
+                round +
+                "-" +
+                Math.random()
+                    .toString(36)
+                    .slice(2, 8);
+
+
+            // 同源 fetch 默认跟随重定向；未传 method，按默认 GET 取文件；cache:"no-store" 要求不读取也不写入 HTTP 缓存。
+            const response =
+                await fetch(
+                    url,
+                    {
+                        cache:"no-store"
+                    }
+                );
+
+
+            // fetch 只有网络层失败才 reject；HTTP 404/500 等仍会 resolve，所以必须检查 response.ok；任一轮失败即整次失败。
+            if(!response.ok){
+
+                throw new Error(
+                    "下载失败"
+                );
+
+            }
+
+
+            // 必须读完响应体再停表/累加；fetch 在收到响应头就 resolve，只计到 response 会严重低估下载耗时。
+            const data =
+                await response.arrayBuffer();
+
+
+            const received =
+                data.byteLength;
+
+
+            // 0 字节响应（异常代理/空文件）直接判失败，避免空数据参与计算或继续无意义循环。
+            if(received <= 0){
+
+                throw new Error(
+                    "下载内容为空"
+                );
+
+            }
+
+
+            totalBytes +=
+                received;
+
+            round +=
+                1;
+
+        }
+
+
+        /* 达到轮次上限仍未凑够目标总量：说明服务端持续返回异常偏小的响应（如 200 错误页/被截断），
+           属于失败而不是有效测速，不用不足量的数据计算 Mbps。正常 4 MiB 文件 3 轮即达标，不会走到这里。 */
+        if(
+            totalBytes < SPEEDTEST_TARGET_BYTES
+        ){
 
             throw new Error(
-                "下载失败"
+                "下载总量不足"
             );
 
         }
 
 
-        // 必须读完响应体并计时到 arrayBuffer 完成后；fetch 在收到响应头就 resolve，只计到 response 会严重低估下载耗时。
-        const data =
-            await response.arrayBuffer();
-
-
+        // 最后一轮响应体读完后停表；计时包含所有轮次的请求往返与完整下载。
         const end =
             performance.now();
 
 
-        const bytes =
-            data.byteLength;
-
-
-        // performance.now() 单位为毫秒，除以 1000 换成秒；本页没有处理秒数为 0 时的除零（结果会变成 Infinity/NaN）。
+        // performance.now() 单位为毫秒，除以 1000 换成秒。
         const seconds =
             (end - start) / 1000;
 
 
-        // 字节(B)乘 8 换成比特(bit)，再除以 1,000,000 得十进制兆比特(Mbit)；这里不是除以 1,048,576 的 MiB。
+        // 边界保护：极快完成时若耗时为 0/非正数/非有限值，或总字节为 0，直接判失败，不显示 Infinity/NaN。
+        if(
+            totalBytes <= 0 ||
+            !(
+                seconds > 0
+            ) ||
+            !isFinite(
+                seconds
+            )
+        ){
+
+            throw new Error(
+                "测速数据无效"
+            );
+
+        }
+
+
+        // 总字节(B)乘 8 换成比特(bit)，再除以 1,000,000 得十进制兆比特(Mbit)；这里不是除以 1,048,576 的 MiB。
         const megabits =
-            bytes * 8 / 1000000;
+            totalBytes * 8 / 1000000;
 
 
-        // 兆比特除以秒得到 Mbps（小写 b 表示 bit）；除法没有范围保护：0 字节得 0，秒数为 0 会得到 Infinity/NaN。
+        // 总兆比特除以秒得到 Mbps（小写 b 表示 bit）；已在上方排除 0 字节与 0 秒。
         const mbps =
             megabits / seconds;
 
@@ -593,7 +698,7 @@ async function downloadTest(){
 
     }catch(error){
 
-        // 请求 reject、HTTP 非 2xx 或读取响应体异常都落入这里；统一显示失败，不保留旧数值。
+        // 任一轮请求 reject、HTTP 非 2xx、空响应、读取响应体异常或计时非法都落入这里；统一显示失败，不保留旧数值。
         result.textContent =
             "失败";
 
@@ -609,38 +714,91 @@ async function downloadTest(){
  * 用户点击开始按钮后的完整测试编排：刷新概览，再顺序执行延迟和下载测试。
  * @returns {Promise<void>} 无显式返回值；两段均执行完（无论它们内部是否失败）后更新 #message 为完成。
  * 副作用：发 pingServer() 与 downloadTest() 的请求并更新各自结果；开始时 #message 写“正在测试，请稍等……”，
- *   结束时无条件写“✅ 测试完成”。子测试内部捕获失败不抛错，所以失败时总提示仍会显示完成；没有按钮锁定或并发保护，
- *   连续点击可能让多组请求并行并互相覆盖结果。是否成功要看各结果区与 #pingText/#downloadText。
+ *   结束时无条件写“✅ 测试完成”。子测试内部捕获失败不抛错，所以失败时总提示仍会显示完成。
+ * 防重入：isTesting 为 true 时再次调用直接返回；同时把 #runTestBtn 置为 disabled，结束后在 finally 中恢复，
+ *   因此连续点击不会并行多组测试、也不会互相覆盖结果。
  */
 // ============================
 // 完整测试
 // ============================
 
+// 防重入标记：一次完整测速（延迟+下载）进行中时忽略后续 runTest() 调用；只是本页内存变量，不写存储。
+let isTesting =
+    false;
+
+
 async function runTest(){
 
-    document.getElementById(
-        "message"
-    ).textContent =
-        "正在测试，请稍等……";
+    // 已有测试在进行：直接忽略本次调用（此时按钮也已 disabled），不排队、不并发。
+    if(
+        isTesting
+    ){
+
+        return;
+
+    }
 
 
-    // 每次开始重新读取浏览器在线/连接类型；不订阅事件，所以测试过程中状态变化不会自动更新概览。
-    updateNetworkInfo();
+    isTesting =
+        true;
 
 
-    // 先等全部延迟探测结束再做下载，避免大文件占满带宽把延迟样本抬高；ping 子函数失败时不抛错，仍会继续下一步。
-    await pingServer();
+    const button =
+        document.getElementById(
+            "runTestBtn"
+        );
 
 
-    // 下载测速内部已处理错误，不会 throw 到本层；等它完成后才写最终完成提示。
-    await downloadTest();
+    if(button){
+
+        button.disabled =
+            true;
+
+    }
 
 
-    // 不管前两步成功还是失败，这里都写“测试完成”；具体失败原因保留在各结果区，不应只看总提示判断测速成功。
-    document.getElementById(
-        "message"
-    ).textContent =
-        "✅ 测试完成";
+    try{
+
+        document.getElementById(
+            "message"
+        ).textContent =
+            "正在测试，请稍等……";
+
+
+        // 每次开始重新读取浏览器在线/连接类型；不订阅事件，所以测试过程中状态变化不会自动更新概览。
+        updateNetworkInfo();
+
+
+        // 先等全部延迟探测结束再做下载，避免大文件占满带宽把延迟样本抬高；ping 子函数失败时不抛错，仍会继续下一步。
+        await pingServer();
+
+
+        // 下载测速内部已处理错误，不会 throw 到本层；等它完成后才写最终完成提示。
+        await downloadTest();
+
+
+        // 不管前两步成功还是失败，这里都写“测试完成”；具体失败原因保留在各结果区，不应只看总提示判断测速成功。
+        document.getElementById(
+            "message"
+        ).textContent =
+            "✅ 测试完成";
+
+
+    // 未预期异常也要恢复按钮与标记，避免页面卡在“测试中”无法再次点击。
+    }finally{
+
+        isTesting =
+            false;
+
+
+        if(button){
+
+            button.disabled =
+                false;
+
+        }
+
+    }
 
 }
 
@@ -653,9 +811,9 @@ updateNetworkInfo();
 // 主站深色模式
 // ============================
 
-// 仅加载时读取 localStorage.theme：值为 "dark" 才给 body 加 dark-mode，供内联深色覆盖层和共享样式使用；不写回偏好、不监听变化、不参与网络测试。
-// 【2026-12-27 注】代码实际判断 `theme !== "light"`：明确保存 "light" 才不加 dark-mode，未保存或其它值
-// 都按深色处理（全站默认深色）；该读取在首屏 updateNetworkInfo() 之后执行，失败也不影响状态显示。
+// 仅加载时读取 localStorage.theme：判断 `!== "light"`——明确保存 "light" 才不加 dark-mode，未保存或其它值
+// 都按深色（全站默认深色）；供内联深色覆盖层和共享样式使用，不读旧键 darkMode、不写回偏好、不监听变化、不参与网络测试。
+// 该读取在首屏 updateNetworkInfo() 之后执行，失败也不影响状态显示。
 if(
     localStorage.getItem("theme")
     !== "light"
@@ -669,7 +827,7 @@ if(
 
 </script>
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

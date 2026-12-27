@@ -22,7 +22,7 @@
 # 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v81.py（脚本读写相对路径 p='game.html'，不是脚本目录）；不接收命令行参数。当前仓库源码在 src/ 多文件，单文件 game.html 是构建产物；不要对当前 checkout 运行。
 # 依赖：Python 3 标准库 io；目标需已应用 p_v80a（PACT_POOL 锚点、盗金贼注释行、thief 的 spawnEnemy 字段行、waveComp 的 thief 行、showBuffChoices 旧结尾）、p_p_quality（BUFFS.shieldHP）、p_o_cards（BUFF_POOL）、p_a4/p_j_save（saveEndless(true) 行）等前序补丁。
 # 风险与副作用：assert 失败抛 AssertionError 并中止，此前只改内存未写盘；全部 9 处通过后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
-# 【2026-12-27 注】⑧ 的旧注释写维护费按「塔数 × 等级总和 × 3」，但按代码实际 upkeep = lvSum * 3，只乘等级总和；towers.length 只用于判断非空和显示「N 塔」，并不乘进费用。
+# ⑧ 的旧注释写维护费按「塔数 × 等级总和 × 3」，但按代码实际 upkeep = lvSum * 3，只乘等级总和；towers.length 只用于判断非空和显示「N 塔」，并不乘进费用。
 # 改版注意：商店复用 #buffOv / #buffList 弹层（与强化卡、契约、技能说明共用）——v8.12 因此要给这些面板补 setSkipBtnVisible(false) 防刷金币；商店价格是每波 +5% 线性涨（封顶 +300%），刷新固定按 60 金基准计价；空降兵的 done 必须同步设置，否则索敌会把它当刚出生。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()

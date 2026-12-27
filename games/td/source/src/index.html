@@ -87,14 +87,14 @@
   <link rel="stylesheet" href="css/03-home.css">
   <link rel="stylesheet" href="css/04-pixel.css">
   <!-- 区块：站点公共资源与性能提示（preconnect / dns-prefetch 是给 gstatic、Firestore、ipwho.is 的提前建连提示，属于全站设施，不归游戏逻辑管）。
-       下面两条全站样式表按 /responsive.css?v=3（全站响应式补丁）→ /site-system.css?v=25（全站系统组件与返回主站按钮）的顺序加载；
+       下面两条全站样式表按 /responsive.css?v=4（全站响应式补丁）→ /site-system.css?v=26（全站系统组件与返回主站按钮）的顺序加载；
        build.js 会把这两条 link 和 description 元信息一起搬到游戏内联 style 之后，以保持与线上旧产物一致的层叠顺序，所以这里的位置看似在样式前、产物里其实在后，勿随意挪动或改版本数字。 -->
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="共鸣之塔 —— 毛毛的网站">
 <!-- 区块：分享 meta（2026-12-27）—— canonical/og/twitter 指向 /games/td/source/game.html 与 og-td.png；由 build.js 原样带入单文件产物 -->
 <link rel="canonical" href="https://maomaowang.top/games/td/source/game.html"><meta property="og:type" content="website"><meta property="og:site_name" content="毛毛的网站"><meta property="og:title" content="共鸣之塔"><meta property="og:description" content="共鸣之塔 —— 毛毛的网站"><meta property="og:url" content="https://maomaowang.top/games/td/source/game.html"><meta property="og:image" content="https://maomaowang.top/assets/share/og-td.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="共鸣之塔"><meta name="twitter:description" content="共鸣之塔 —— 毛毛的网站"><meta name="twitter:image" content="https://maomaowang.top/assets/share/og-td.png?v=2">
@@ -134,8 +134,8 @@
   <!-- 区块：下一波情报条 #waveInfo（10-waves.js 的波次流程写入预告与天气；01-base.css 默认深蓝底，02-responsive.css 在矮屏压到 10.5px，04-pixel.css 改为青色语义信息带；
        行内样式的 nowrap + overflow:hidden + text-overflow:ellipsis 让它保持单行并在过长时省略） -->
   <div id="waveInfo" style="flex:0 0 auto;padding:4px 10px;font-size:11px;color:#8fb4dc;background:linear-gradient(180deg,rgba(12,18,34,.93),rgba(9,13,24,.8));border-bottom:1px solid rgba(90,140,220,.18);letter-spacing:.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">下一波：--</div>
-  <!-- TUTORIAL_PATCH_V1：新手教学任务条（在 #waveInfo 与 #canvasWrap 之间，属文档流 → 不遮挡战场；仅教学关显示）-->
-  <!-- 区块：教学任务条容器 #tutBar（旧 TUTORIAL_PATCH_V1 节点，位于文档流中不遮战场；当前 20-book.js 的 tutBarSync() 会把它收起（旧任务条已退役），
+  <!-- TUTORIAL_PATCH_V1：旧新手教学任务条（在 #waveInfo 与 #canvasWrap 之间，属文档流 → 不遮挡战场；v10.0 起已退役，tutBarSync() 恒隐藏）-->
+  <!-- 区块：教学任务条容器 #tutBar（旧 TUTORIAL_PATCH_V1 节点，位于文档流中不遮战场；当前 20-book.js 的 tutBarSync() 恒把它隐藏（旧任务条已退役、旧步骤代码已删除），
        节点保留供旧流程与测试引用；04-pixel.css 在 boot 期间也会隐藏它） -->
   <div id="tutBar" data-compact="1" style="flex:0 0 auto;display:none;padding:5px 10px;font-size:11.5px;line-height:1.35;color:#ffd76a;background:linear-gradient(180deg,rgba(38,30,12,.95),rgba(20,15,6,.9));border-bottom:1px solid rgba(255,200,110,.32);letter-spacing:.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 8px rgba(255,190,80,.35);">任务 1/5</div>
   <!-- 战场容器：canvas 就是整个战场；#sideWin 是左侧常驻信息栏、#sel 是建塔/升级面板、#tip 是底部提示条 -->
@@ -220,7 +220,7 @@
 <!-- ===== 弹层：玩法说明 helpOv ===== 静态长文（基本玩法、造价、索敌、八座塔、共鸣机制等）-->
 <!-- 区块：玩法说明弹层 #helpOv（内容是静态写在本文件的长文，不来自 JS 数据表；01-base.css 的 .el/.el b/.el i 负责排版，本容器里的 .el 用行内 max-width:520px 覆盖基础 330px；
      #helpBtn 与 #helpBackBtn 由 22-boot.js 绑定：打开本层、返回首页并收起本层）。
-     【2026-12-27 注】本层正文是历史静态文案，与现行数据表已有出入：④ 仍写「八座塔的分工」（ELEMS 现为 9 座，第 9 座机枪未写入正文）；⑩ 写「5 张地图…波数 10~18」（LEVELS 现为 15 关、10~38 波）；其余数值也请以 src/js 的数据表为准。正文不改，仅在此提示。 -->
+     本层正文是历史静态文案，与现行数据表已有出入：④ 仍写「八座塔的分工」（ELEMS 现为 9 座，第 9 座机枪未写入正文）；⑩ 写「5 张地图…波数 10~18」（LEVELS 现为 15 关、10~38 波）；其余数值请以 src/js 的数据表为准。正文不改，仅在此提示。 -->
 <div class="ov hidden" id="helpOv">
   <h1>玩法说明</h1>
   <div class="sub">在路径两侧布置元素塔，阻止敌人抵达终点 · 基地 20 血</div>
@@ -283,10 +283,9 @@
   </div>
   <button class="btn" id="helpBackBtn">返 回</button>
 </div>
-<!-- ===== 弹层：图鉴 bookOv ===== 分页浏览怪物/炮塔/共鸣/强化卡/体系/关卡/成就/天气，内容由 bookRender() 动态生成 -->
-<!-- 区块：图鉴弹层 #bookOv（绑定 20-book.js 的 bookShow()/bookHide()/bookRender()：八个页签 #bookTabMob 怪物、#bookTabTower 炮塔、#bookTabReso 共鸣、#bookTabBuff 强化卡、#bookTabSys 体系、#bookTabInfo 资料、#bookTabWx 天气、#bookTabAch 成就，页签切换与 #bookBackBtn 由 22-boot.js 绑定；#bookList 由 bookRender() 根据游戏数据表动态生成，#bookSub 显示当前页说明）。
-     04-pixel.css 的 .bookTab.on 给激活页签金色描边；各按钮初始的行内背景色会被 04-pixel.css 的紫色像素按钮规则覆盖。
-     【2026-12-27 注】上方旧标题「分页浏览怪物/炮塔/共鸣/强化卡/体系/关卡/成就/天气」里的「关卡」页签已不存在，现行对应的是「资料」页签 #bookTabInfo（列关卡、技能、核心机制与个人战绩）；页签总数仍为 8 个。 -->
+<!-- ===== 弹层：图鉴 bookOv ===== 分页浏览怪物/炮塔/共鸣/强化卡/体系/资料/天气/成就，内容由 bookRender() 动态生成 -->
+<!-- 区块：图鉴弹层 #bookOv（绑定 20-book.js 的 bookShow()/bookHide()/bookRender()：八个页签 #bookTabMob 怪物、#bookTabTower 炮塔、#bookTabReso 共鸣、#bookTabBuff 强化卡、#bookTabSys 体系、#bookTabInfo 资料（含关卡、技能、核心机制与个人战绩）、#bookTabWx 天气、#bookTabAch 成就，页签切换与 #bookBackBtn 由 22-boot.js 绑定；#bookList 由 bookRender() 根据游戏数据表动态生成，#bookSub 显示当前页说明）。
+     04-pixel.css 的 .bookTab.on 给激活页签金色描边；各按钮初始的行内背景色会被 04-pixel.css 的紫色像素按钮规则覆盖。 -->
 <div class="ov hidden" id="bookOv">
   <h1>图鉴</h1>
   <div class="sub" id="bookSub">数据直接读取实战配置 · 新增怪物/炮塔会自动出现</div>

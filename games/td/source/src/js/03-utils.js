@@ -42,7 +42,7 @@ var frameDt = 0.016;   // 真实帧间隔（秒）：frame() 每帧写入；draw
 // pvTower 升级已有塔时的塔对象（无则 null）；pvLastElem 记住上次选择，下一次建塔预览默认沿用；pvT 以秒计时的预览动画钟。
 var pvOn = false, pvC = -1, pvR = -1, pvElem = '', pvTower = null, pvLastElem = 'fire';
 var pvT = 0;    // 预览专用计时：面板打开时战场冻结（gameT 不动），但射程圈仍要呼吸/流动
-// 【2026-12-27 注】pvT 的递增方是 16-loop.js 的 frame()：每帧执行 pvT += dt；暂停或打开面板时 dt 退回真实帧间隔 raw，
+// pvT 的递增方是 16-loop.js 的 frame()：每帧执行 pvT += dt；暂停或打开面板时 dt 退回真实帧间隔 raw，
 // 所以面板打开时 gameT 停住而射程圈的脉冲/虚线仍会流动。本文件只声明并读取它，不在这里推进。
 // 设置射程预览目标：@param {number} c 列号；@param {number} r 行号；@param {string} elem 塔元素 key（可空）；
 // @param {object|null} tower 升级预览的塔对象（建塔传 null）。无返回值；直接改写上面的预览全局变量，不触发布局/绘制。

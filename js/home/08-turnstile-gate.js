@@ -1,68 +1,40 @@
 /* ============================================================================
  * 文件：08-turnstile-gate.js —— 登录门「我是真人」验证（Cloudflare Turnstile）
  *
- * 它干什么：
- *   在你登录门的第 2 步（选择登录方式）里，插一个小方框 —— 就是别人网站上那个
- *   「点一下，证明你是真人」的东西。**验证通过前，三个登录按钮点了没反应。**
+ * 【用途】在登录门第 2 步（选择登录方式，#gateStep2）插入 Turnstile 小方框；验证通过前用样式和点击拦截
+ *   锁住三个登录按钮。它只是浏览器界面的“软门闩”，不是服务端安全校验。
+ * 【谁加载/调用】index.html 底部以 `<script src="/js/home/08-turnstile-gate.js?v=7" defer>` 加载；其他登录页
+ *   目前未接。DOM 就绪后 boot，依赖 #gateStep2（默认 display:none；外层 #loginGate 可选）和其中三个 .lg-btn
+ *   （Google、GitHub、邮箱登录）；自身创建 #mm-turnstile-style、#mm-turnstile-box、#mm-turnstile-widget，
+ *   并读取全局 window.turnstile（Cloudflare 官方脚本加载后提供）。
+ * 【依赖与配置】SITE_KEY 是公开 site key（不是密码，当前已填真实组件 key）；TIMEOUT_MS=4000；官方脚本
+ *   https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit。业务 secret 只能放服务端/Worker，
+ *   绝不能写进本文件或 HTML。Turnstile 的 token 是短期一次性凭证，只证明该组件刚通过验证，不等于 Firebase 登录。
+ * 【主要流程】boot 等 #gateStep2 可见（MutationObserver 监听 style/class）→ begin 注入样式、放框、先锁三按钮 →
+ *   加载官方脚本（显式 render 模式）→ render 到 #mm-turnstile-widget → 真人完成后 callback 保存 token 并解锁。
+ * 【fail-open 与锁定】fail-open（失效开放）指组件缺席、超时或出错时按“放行”处理，优先保住真人能登录；
+ *   它不是验证通过，后端若要防机器人必须独立校验凭证。具体解锁条件：
+ *     ① SITE_KEY 为空/含 PLACEHOLDER，或找不到 #gateStep2 → 所有检测和锁定都不启动，登录按钮保持原样；
+ *     ② begin 后 4 秒内官方脚本 load 没回来 → 定时器解锁；之后即使脚本晚到，onload 仍会尝试 render；
+ *     ③ 官方脚本 onerror、render 缺宿主/缺 window.turnstile、render 同步抛错 → 解锁；
+ *     ④ 验证成功 callback(token) → 存 token 并解锁；
+ *     ⑤ error-callback → 清空 token 并解锁；
+ *     ⑥ render 后 3 秒若宿主不可见或渲染高度 <20px → 判定框没画出来并解锁。
+ *   仅 expired-callback 会清空 token 并重新锁上三个按钮，让用户重新验证。
+ * 【安全边界】没有设置按钮原生 disabled，而是用 data-mm-locked 样式 + document 捕获阶段拦截点击；
+ *   控制台直接调用全局 loginProvider/emailLogin、篡改 DOM/事件、阻止本脚本执行或伪造 token/回调都可能绕过。
+ *   按当前仓库，window.MM_TURNSTILE_TOKEN 只由本文件写入/清空，登录流程与后端尚未读取校验它；真正的机器人/
+ *   爆破防护必须由后端接收 token、拿 secret 调 Cloudflare siteverify 校验，并独立检查 Firebase 账号状态、限流与权限。
+ *   不要因为看到“已通过验证”就误以为服务端已经安全。
  *
- * 为什么要有它：
- *   · 挡住"脚本 / 机器人"照着页面乱点登录、批量试密码；
- *   · 页面看上去更正规（跟大站一致）。
- *
- * ⚠️ 用法（两步）：
- *   ① 去 Cloudflare 建一个 Turnstile 组件，拿到 site key（形如 0x4AAAAAAAxxxxxxxx），
- *      填到下面 SITE_KEY；
- *   ② 在 index.html 的脚本区加一行：
- *      <script src="/js/home/08-turnstile-gate.js?v=1" defer></script>
- *   **没填 site key 之前，本文件会自动"隐身"** —— 不显示框、不锁按钮，登录一切照旧。
- *
- * 🛡️ 保险（fail-open，绝不影响真人登录）：
- *   · site key 没填 / 还是占位符 → 整段跳过；
- *   · Turnstile 官方脚本 4 秒内没加载出来（网络、广告拦截器都可能）→ 立刻解锁；
- *   · 验证失败或 token 过期 → 重新锁上，点一下还能再验。
- *   ⇒ 宁可少拦一次，也绝不让真人登不进来。
- *
- * 🧩 将来想"真管用"（防住绕过页面的脚本）：把下面拿到的 token
- *   （window.MM_TURNSTILE_TOKEN）交给一个 Cloudflare Worker 调官方接口校验
- *   （https://challenges.cloudflare.com/turnstile/v0/siteverify）—— 那一步才叫"保安"，
- *   现在这一步叫"门面上的框"。
- *
- * 作者：毛毛· 2026-10-07 · v1
- *
- * 【新手补充：现行实现、锁/解锁全表与安全边界（只读注释，不改下面的流程）】
- *   - 被谁加载：index.html 底部 `<script src="/js/home/08-turnstile-gate.js?v=7" defer></script>`（上面用法里的 ?v=1 是旧示例，
- *     当前引用页为 v6）；其他登录页目前没有接这个文件。它在 DOM 就绪后 boot，依赖 index.html 的 #gateStep2
- *     （登录方式页，默认 display:none；外层 #loginGate 可选，用来观察整扇门的显隐）和其中三个 .lg-btn（Google、GitHub、邮箱登录）；自身创建
- *     #mm-turnstile-style、#mm-turnstile-box、#mm-turnstile-widget，并读取全局 window.turnstile（Cloudflare 官方脚本加载后提供）。
- *     【2026-12-27 注】以上段为准：index.html 当前引用的是 ?v=7（本段开头的写法正确），“当前引用页为 v6”是上一版注释时的缓存值，保留作历史。
- *   - 术语：Turnstile 是 Cloudflare 提供的人机验证组件；site key 是可公开写在前端的站点标识（不是密码），
- *     真正校验 token 需要配套的 secret key，只能在服务端/Worker 使用，绝不能把 secret key 写进本文件或 HTML。
- *     token 是 Turnstile 验证通过后发出的短期、一次性凭证，只证明“这个组件刚完成过人机验证”，不等于 Firebase 登录。
- *     fail-open（失效开放）指验证组件缺席、超时或出错时按“放行”处理，优先保住真人能登录；它不是验证通过，后端若要防机器人必须独立校验凭证。
- *   - 正常流程：boot 等 #gateStep2 可见（MutationObserver 监听 style/class）→ begin 注入样式、放框、先锁三按钮 →
- *     加载官方脚本（现用显式 render 模式）→ render 到 #mm-turnstile-widget → 真人完成后 callback 保存 token 并解锁。
- *   - 何时会解锁（fail-open 可用性优先，不是安全放行）：
- *       ① SITE_KEY 为空/含 PLACEHOLDER，或找不到 #gateStep2 → 所有检测和锁定都不启动，登录按钮保持原样；
- *       ② begin 后 4 秒内官方脚本的 load 没回来 → 定时器解锁；之后即使脚本晚到，onload 回调仍会尝试 render；
- *       ③ 官方脚本 onerror、render 缺宿主/缺 window.turnstile、render 同步抛错 → 解锁；
- *       ④ 验证成功 callback(token) → 存 token 并解锁；
- *       ⑤ error-callback → 清空 token 并解锁（出错时宁可放行，不挡真人）；
- *       ⑥ 脚本加载完并调用 render 后，再过 3 秒若宿主不可见或渲染高度 <20px → 判定框没画出来并解锁。
- *     何时重新锁上：只有 expired-callback 会清空 token 并重新锁上三个按钮，让用户重新验证。
- *   - 安全边界（必须知情的现状）：这只是浏览器界面的“软门闩”，不是完整的安全校验。它没有设置按钮原生 disabled，
- *     而是用 data-mm-locked 样式 + document 捕获阶段拦截点击；因此控制台直接调用全局 loginProvider/emailLogin、
- *     篡改 DOM/事件、阻止本脚本执行，或伪造 token/回调，都可能绕过这一层。
- *     按当前仓库，window.MM_TURNSTILE_TOKEN 只由本文件写入/清空，登录流程与后端尚未读取校验它——所以现在只能
- *     降低普通脚本乱点，真正的机器人/爆破防护必须由后端接收 token、拿 secret 调 Cloudflare siteverify 校验，
- *     并独立检查 Firebase 账号状态、限流与权限。不要因为看到“已通过验证”就误以为服务端已经安全。
- *   - 修改注意：不要改 SITE_KEY、回调时序、超时/高度阈值、锁定选择器来“顺手修”；改后同步 index.html 引用版本和
- *     sw.js 缓存版本。本文件的 fail-open 是有意为真人登录可用性保留，收紧前要评审网络受限用户。
+ * 【修改注意】不要改 SITE_KEY、回调时序、超时/高度阈值、锁定选择器来“顺手修”；改后同步 index.html 引用版本和
+ *   sw.js 缓存版本。fail-open 是有意为真人登录可用性保留，收紧前要评审网络受限用户。
  * ========================================================================= */
 (function () {
   // IIFE（立即执行函数）隔离配置与内部函数；只向全局写 MM_TURNSTILE_TOKEN（验证回调时），并挂一个 document 点击监听。
   'use strict';
 
-  /* ══════════ 配置：Cloudflare Turnstile site key（2026-10-07 毛毛在 CF 建的组件）══════════ */
+  /* ══════════ 配置：Cloudflare Turnstile site key（毛毛在 Cloudflare 建的组件）══════════ */
   var SITE_KEY = '0x4AAAAAAFQVuWKOu15YEyui'; // 组件：「毛毛的网站 · 登录门」· Managed（点一下我是真人）
   // 上面是 Cloudflare Turnstile 的公开 site key（当前已填真实组件的 key）；Managed 模式由 Cloudflare 决定交互难度。
   // 它是公开标识，不是服务端 secret；修改组件时同时核对 Cloudflare 后台域名白名单，别在源码写 secret。

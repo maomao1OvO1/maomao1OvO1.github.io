@@ -44,7 +44,7 @@
                 + (j.note ? '\n更新内容：' + j.note : '')
                 + '\n\n要现在下载吗？';
         if (confirm(msg)){
-          location.href = j.url || 'games/td/maomao-td-latest.apk';
+          location.href = j.url || 'https://github.com/maomao1OvO1/maomao1OvO1.github.io/releases/download/td-v9.19/maomao-td-latest.apk';
         }
       })
       // 失败回调参数 e：Error/其他异常。恢复原按钮文案并用 alert 给出 e.message（没有就用通用网络文案），无自动重试；不跳转。

@@ -17,7 +17,7 @@
  * tutorial 相关函数、UI_BRIEF、HINT_ON 等；调用 spawnEnemy、flushPendingSpawn、goldAdd/
  * goldSub、addFloat、spawnRift、saveEndless、tutorialClear、levelClear、addDraftTools、
  * showPactChoices、showBuffChoices、startWave、updateMobSkills、updateEnemies、
- * updateBossSkills、updateTowers、updateHud、draw、tutTick、skillTick、musicTick、checkAch。
+ * updateBossSkills、updateTowers、updateHud、draw、skillTick、musicTick、checkAch。
  * 依赖 DOM id：speedBtn（倍速文案）、refundBtn（退款倒计时）、tip（操作提示）；画布本身由
  * draw() 统一绘制，本文件不直接取 context。存储：本文件不直接调用 localStorage；
  * 无尽每波结束经 saveEndless(true) 间接写 `td_endless_save`，由 20-book.js 负责该格式。
@@ -104,9 +104,7 @@ function stepSim(d){
       }
       /* ===== v8.1 维护费（无尽专属，温和版）=====
          塔数 × 等级总和 × 3：逼玩家在「铺塔海」与「升级精品」之间取舍。
-         正式关卡不启用（避免影响已校准的 5 关平衡）。 */
-      /* 【2026-12-27 注】「5 关」是旧口径：现行 LEVELS 为 15 关。维护费仍只在 endless 为真时按 lvSum×3 扣，
-         正式关卡与教学关都不扣：普通关卡平衡结论不变。 */
+         只在 endless 为真时扣；正式关卡与教学关都不扣（避免影响已校准的 15 关平衡）。 */
       if (endless && towers.length){
         /* 这里只累计「每座塔当前等级之和」，不含初始造价；减费前先确保有塔。3 是每级维护费，
          * 与塔的等级/数量线性相关，是「铺大量低级塔」和「升级少数高级塔」之间的取舍。
@@ -247,7 +245,6 @@ function frame(now){
     rings[rg].life -= dt;
     if (rings[rg].life <= 0) rings.splice(rg, 1);
   }
-  if (tutorial) tutTick();       /* TUTORIAL_PATCH_V1：教学分步引导判定（每帧一次；暂停 / 面板冻结时也照常判定）*/
   /* 战斗提示类计时：bannerT 顶部横幅、hurtT 受伤闪烁、comboT 连杀显示（归零清连杀数）、
    * shakeT 震屏剩余时间；都用 dt，因此暂停时也会消耗真实时间、倍速时衰减更快。 */
   if (bannerT > 0) bannerT -= dt;

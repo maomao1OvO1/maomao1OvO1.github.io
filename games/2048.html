@@ -23,14 +23,13 @@
                 所有成功合并得到的新数字累加即为当前分数。
     【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
     【页面接入与维护补充】
-      · 共享资源：head 加载 site-config.js?v=8、defer gate.js?v=6；末尾 defer site-shell.js?v=26 提供全站外壳；
-        样式依赖 bg.css?v=8、responsive.css?v=3、site-system.css?v=25；本页依赖 report.js?v=5 的 reportScore()，
+      · 共享资源：head 加载 site-config.js?v=8、defer gate.js?v=6 与 site-icons.css?v=1 / site-icons.js?v=1（script 标签带
+        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=27 提供全站外壳；
+        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=26；本页依赖 report.js?v=5 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
-      · 【2026-12-27 注】共享资源现状补充：head 还加载 site-icons.css?v=1 与 site-icons.js?v=1（script 标签带 data-auto-icons），
-        负责全站原创图标显示与动态文本换图；site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，
-        所以脚本里 window.MMTransition 的淡入/过渡属于可选增强（未注入或减弱动效时直接执行，不影响玩法）。
-        主题首帧同步脚本在 body 开头（data-mm-theme-sync）：只有明确保存 light 才不加 dark-mode，默认是深色，
-        并非旧注释暗示的“只有 theme 为 dark 才加类”。
+        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，所以脚本里 window.MMTransition 的淡入/过渡
+        属于可选增强（未注入或减弱动效时直接执行，不影响玩法）。主题首帧同步脚本在 body 开头（data-mm-theme-sync）：
+        只有明确保存 light 才不加 dark-mode，其余都按默认深色。
       · 主要 DOM：棋盘容器 #game（update() 创建 16 个 div.cell）、当前分数 #score、本地统计条 #stats；
         按钮在内联 onclick 中调用 moveUp/moveLeft/moveDown/moveRight、restart() 与 resetStats()；
         页面还监听 document 的 keydown 与 #game 的 touchstart/touchmove/touchend。
@@ -238,13 +237,13 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
-<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-2048.png） -->
+<!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-2048.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/2048.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
@@ -263,14 +262,14 @@ body.dark-mode{
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（site-shell.js 会增强）；紧随其后的内联脚本在页面顶部读取 localStorage["theme"]，值为 dark 时给 body 加 dark-mode，使下方深色样式尽早生效。 -->
+<!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（site-shell.js 会增强）；紧随其后的内联脚本在页面顶部读取 localStorage["theme"]，只有值为 light 才不加 dark-mode，使下方深色样式尽早生效。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
-/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。localStorage 是浏览器按域名保存的本地键值存储；这里只读取 theme 键，值为 "dark" 时给 body 加 dark-mode，无参数、无返回值，不改游戏状态。 */
+/* 脚本：主题恢复片段（无业务逻辑、无自研函数）。localStorage 是浏览器按域名保存的本地键值存储；这里只读取 theme 键，只有值为 "light" 才不加 dark-mode（未设置或其他值都按默认深色），无参数、无返回值，不改游戏状态。 */
 // ===== 读取深色模式 =====
 
 if(localStorage.getItem("theme") !== "light"){
@@ -396,7 +395,7 @@ function saveStats(stats) {
 /**
  * 重新读取本地统计并刷新 #stats 文案。
  * 无参数。@returns {undefined} 无返回值；副作用：用模板字符串把最高分和达到 2048 次数写入 #stats.innerHTML（含奖杯/礼花符号和空格占位），依赖页面已有该 id。不修改当前棋局分数。
- * 【2026-12-27 注】写入的 🏆/🎉 仍是文本，但页面以 data-auto-icons 加载了 site-icons.js，MMIcon 的自动增强会按白名单把它们换成原创徽章 PNG（文字“最高分/达到2048次数”保持原样）；#stats 的 innerHTML 只拼本地统计数字，没有外部输入。
+ * 写入的 🏆/🎉 是文本；页面以 data-auto-icons 加载了 site-icons.js，MMIcon 的自动增强会按白名单把它们换成原创徽章 PNG（文字“最高分/达到2048次数”保持原样）；#stats 的 innerHTML 只拼本地统计数字，没有外部输入。
  */
 function updateStatsDisplay() {
     let stats = loadStats();
@@ -408,7 +407,7 @@ function updateStatsDisplay() {
 /**
  * 经玩家确认后重置本地统计。
  * 无参数。@returns {undefined} 无返回值。副作用：弹 confirm；确认后把默认对象 {highScore:0, winCount:0} 保存、刷新统计显示并 alert；取消时什么都不做。只清历史统计，不清当前 board/score，不取消或重开正在进行的局。
- * 【2026-12-27 注】site-icons.js 只包装 window.alert：含批准图标的提示改用页内 alertdialog，普通提示（如本函数这句“统计已重置！”）仍是原生 alert；confirm 未被替换。保存与刷新显示的顺序不变。
+ * site-icons.js 只包装 window.alert：含批准图标的提示改用页内 alertdialog，普通提示（如本函数这句“统计已重置！”）仍是原生 alert；confirm 未被替换。保存与刷新显示的顺序不变。
  */
 function resetStats() {
     if (confirm('确定要重置2048的统计吗？')) {
@@ -426,7 +425,7 @@ function resetStats() {
  * 检查本局是否首次出现数值 2048 的方块。
  * 无参数。@returns {boolean} 本局首次发现 2048 时记胜场并返回 true；winShown 已为真、或遍历完 4×4 没找到时返回 false。
  * 副作用：首次命中会置 winShown=true（之后继续合成更大数字也不再重复触发），读取统计把 winCount 加一后 saveStats 保存、updateStatsDisplay 刷新并 alert 胜利。只读全局 board。
- * 【2026-12-27 注】提示串里的 🎉 属站内批准图标，site-icons.js 可用时这条 alert 会由 MMIcon 以页内提示层（role=alertdialog）呈现，文案与触发时机不变；胜场统计、保存与返回值逻辑不受影响（旧注释说的 alert 仍是对 window.alert 的调用）。
+ * 提示串里的 🎉 属站内批准图标，site-icons.js 可用时这条 alert 会由 MMIcon 以页内提示层（role=alertdialog）呈现，文案与触发时机不变；胜场统计、保存与返回值逻辑不受影响。
  */
 function checkWin() {
 // 一局只计一次胜场/弹一次窗；winShown 由 startGame() 复位。达到 2048 后仍可继续玩，下一次移动后 checkWin 返回 false，流程会继续检查是否无路可走。
@@ -755,7 +754,7 @@ function moveDown(){
 /**
  * 检查是否已无任何合法移动；若是则完成本局结算并自动开局。
  * 无参数。@returns {undefined} 无返回值。仅当 gameOver()（无空格且无相邻同值）为真时：读取本地统计；若 score 严格大于 stats.highScore，则更新最高分、saveStats 保存、updateStatsDisplay 刷新并 alert 新纪录，否则 alert 普通结束和当前分数；然后 gameEnd=true、调用 reportScore("2048", score) 交给排行榜上报（先本地队列再尝试上传），最后 restart() 自动开新局（startGame 会把 gameEnd 等状态复位）。无路可走时本局只结算一次。
- * 【2026-12-27 注】两处带 🎯/😢 图标的 alert 在 site-icons.js 可用时同样由 MMIcon 换成页内提示层；最高分写入、reportScore 调用与 restart 的顺序保持原样。site-icons.js 的提示层不改变本函数“先结算再自动重开”的流程。
+ * 两处带 🎯/😢 图标的 alert 在 site-icons.js 可用时同样由 MMIcon 换成页内提示层；最高分写入、reportScore 调用与 restart 的顺序保持原样。
  */
 function checkGameOver(){
 
@@ -896,8 +895,8 @@ startGame();
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=26，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=27，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

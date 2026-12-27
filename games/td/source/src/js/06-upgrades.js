@@ -66,14 +66,17 @@ function elemAt(elem, lv){
   o.auraDmg = (d.auraDmg || 0) + n * (d.upAura || 0);
   o.auraRate = (d.auraRate || 0) + n * (d.upAura || 0);
   /* —— v7.8 炮塔专属强化叠加 ——
-     这里只叠加「下游真的从 def2 读」的字段（溅射/链弹/毒范围/光环）；
-     减速时长、毒伤数值、破甲这类下游读的是原始 def，统一在 hitEnemy 里显式加，避免重复计算 */
+     这里只叠加「下游真的从 def2 读」的字段（溅射/链弹/毒范围/光环/减速范围）；
+     减速时长、毒伤数值、破甲这类下游读的是原始 def，统一在 hitEnemy 里显式加，避免重复计算。
+     2026-12-27 修：slowR 原来漏叠（霜环扩散 t_ice_2 只写 BUFFS.tw.ice.slowR，而 hitEnemy 的
+     范围减速读 def2.slowR），导致卡牌面板记录生效但实战范围不变；补在这里使 def2 含专属加成。 */
   if (tw){
     o.splashR += tw.splashR || 0;
     o.splashK += tw.splashK || 0;
     if (tw.chain) o.chain = Math.round((o.chain || 0) + tw.chain);
     o.chainK = (o.chainK || 0) + (tw.chainK || 0);
     o.dotR = (o.dotR || 0) + (tw.dotR || 0);
+    o.slowR += tw.slowR || 0;
     o.auraDmg = (o.auraDmg || 0) + (tw.auraDmg || 0);
     o.auraRate = (o.auraRate || 0) + (tw.auraRate || 0);
   }

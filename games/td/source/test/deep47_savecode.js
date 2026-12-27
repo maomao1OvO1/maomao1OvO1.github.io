@@ -73,7 +73,7 @@ var variants = [
   ['前面有换行和空行', '\n\n' + CODE + '\n'],
   ['夹在句子中间', '这是我的存档码 ' + CODE + ' 谢谢你'],
   ['带引号', '「' + CODE + '」'],
-  ['分享原文（多行）', '🎮 我在玩《共鸣之塔》\n这是存档码：\n' + CODE + '\n\n更多游戏：https://maomao1ovo1.github.io/']
+  ['分享原文（多行）', '🎮 我在玩《共鸣之塔》\n这是存档码：\n' + CODE + '\n\n更多游戏：https://maomaowang.top/']
 ];
 variants.forEach(function(v){
   var d = T.saveDecode(v[1]);
@@ -95,10 +95,10 @@ ok(msg.indexOf('导入成功') === 0, '★ 整段导入成功：' + msg);
 ok(T.prog().unlocked === 5, '进度已写入（解锁 ' + T.prog().unlocked + ' 关）');
 ok(global.localStorage.getItem('td_endless_best') === '203', '无尽最高波次已写入（' + global.localStorage.getItem('td_endless_best') + '）');
 
-// ⑥ 分享文案（原始 HTML 字符串包含检查）：必须有“更多自制小游戏”、网站 https://maomao1ovo1.github.io/、/感谢游玩/、开源相关字样（正则允许“完全开源（MIT）/MIT 开源/完全开源”任一），以及开场标题“🎮 我在玩《共鸣之塔》”。这些是产品文案回归需求；改文案时先确认新文案真的满足再改断言。
+// ⑥ 分享文案（原始 HTML 字符串包含检查）：必须有“更多自制小游戏”、网站 https://maomaowang.top/、/感谢游玩/、开源相关字样（正则允许“完全开源（MIT）/MIT 开源/完全开源”任一），以及开场标题“🎮 我在玩《共鸣之塔》”。这些是产品文案回归需求；改文案时先确认新文案真的满足再改断言。2026-12-27 站点域名迁移，推广地址由旧 GitHub Pages 域名改为 maomaowang.top。
 console.log('=== ⑥ 分享文案：推广网站 + 感谢游玩 ===');
 ok(html.indexOf('更多自制小游戏') >= 0, '★ 分享文案里有「更多自制小游戏」引导');
-ok(html.indexOf('https://maomao1ovo1.github.io/') >= 0, '★ 分享文案里有网站地址');
+ok(html.indexOf('https://maomaowang.top/') >= 0, '★ 分享文案里有网站地址');
 ok(/感谢游玩/.test(html), '★ 分享文案里有「感谢游玩」');
 ok(/完全开源（MIT）|MIT 开源|完全开源/.test(html), '分享文案里提到了开源');
 ok(html.indexOf('🎮 我在玩《共鸣之塔》') >= 0, '分享文案有开场标题（分享出去像一句话而不是干巴巴的码）');

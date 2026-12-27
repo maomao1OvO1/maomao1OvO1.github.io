@@ -1,5 +1,5 @@
 /* ============================================================================
- * 文件：owner/owner.js —— 站长中心交互（2026-12-24 重做；2026-12-27 下午大改）
+ * 文件：owner/owner.js —— 站长中心交互
  * 用途：/owner/ 的登录门、只读提示、总览卡片、文章增删改/发布/草稿、Markdown 预览、公告编辑、
  *       留言查看/删除（站长后台接口）、用户与玩家入口；主导航由 owner/owner-nav.js 单独渲染。
  * 依赖：Firebase Auth/Firestore 兼容版 SDK、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、
@@ -16,7 +16,7 @@
  * 安全：前端只决定显示什么、请求什么；真正的权限由 firestore.rules 的 isOwner() 与后台接口 requireOwner 强制。
  *       留言与蜜罐接口只在 state.isOwner 为真且当前 Firebase 用户仍是真实站长时请求；退出/降权立即清空数据。
  *       后台 ID Token 只放 Authorization 请求头，不写入 URL、localStorage、页面或控制台。
- * 修改注意：改脚本后同步 owner/index.html 的 owner.js?v= 与 sw.js 缓存（由 Lead 统一收尾）；错误提示不要直接输出英文异常。
+ * 修改注意：改脚本后同步 owner/index.html 的 owner.js?v= 与 sw.js 的 CACHE_NAME；错误提示不要直接输出英文异常。
  * ========================================================================== */
 /* 补充说明（DOM、数据与维护）：
  *   · 被谁加载：仅 owner/index.html；脚本带 defer，执行时 DOM 已就绪，Firebase SDK 与 firebase-config.js 已先加载。
@@ -37,7 +37,7 @@
   var API_BASE = "https://maomao-admin-api.onrender.com";
 
   // 站长 UID 优先取 site-config.js 里的全局值；兜底值不会让普通账号通过，因为还要求 emailVerified === true。
-  // 【2026-12-27 注】前端判断只是体验层，最终权限仍由 Firestore 规则与后台接口校验；不要为了方便放宽条件。
+  // 前端判断只是体验层，最终权限仍由 Firestore 规则与后台接口校验；不要为了方便放宽条件。
   var OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
   /**
    * document.getElementById 的简写。
@@ -289,9 +289,6 @@
     return out.join("\n");
   }
 
-  // 估算字数用：粗略统计 Markdown 转成纯文本后的字符数（去掉围栏代码段、Markdown 符号与所有空白）。
-  // @param {string} md Markdown；@returns {number} 非空白字符数（仅作界面上的字数参考，不用于校验）。
-  function plainText(md) { return String(md || "").replace(/```[\s\S]*?```/g, " ").replace(/[#>*_`\[\]()!|-]/g, " ").replace(/\s+/g, "").length; }
   // 取设备本地日期 YYYY-MM-DD，仅在 BlogTime 没加载时作为新建文章默认日期的兜底。@returns {string}
   function localDate() {
     var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
@@ -330,10 +327,10 @@
    */
   function setView(name) {
     ["ownerLoading", "ownerLogin", "ownerReadonly", "ownerWork"].forEach(function (id) { $(id).hidden = id !== name; });
-    // 2026-12-26：页面大标题「站长中心」只在真实站长工作台显示；登录卡/普通用户提示/加载态都不显示后台标题，
+    // 页面大标题「站长中心」只在真实站长工作台显示；登录卡/普通用户提示/加载态都不显示后台标题，
     // 直接访问 /owner/ 的普通用户只会看到一张友好的提示卡与「回首页」按钮，不会看到半截后台。
     var head = $("ownerHead"); if (head) head.hidden = name !== "ownerWork";
-    // 2026-12-26：登录卡/只读提示/工作台这些身份视图切换后，让刚显示的内容轻淡入一次。
+    // 登录卡/只读提示/工作台这些身份视图切换后，让刚显示的内容轻淡入一次。
     // 初始的加载占位不另加动画（整页进入已有公共 mmPageIn）；过渡脚本尚未加载或用户减弱动效时直接保持可见，不阻塞登录判断。
     if (name !== "ownerLoading") {
       var next = $(name), T = window.MMTransition;
@@ -656,7 +653,7 @@
     state.isOwner = !!(window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(user) : (uidOk && user && user.emailVerified === true));
     // 同一站长可能会因为 token 刷新/重新校验触发多次 onAuthStateChanged；
     // 只有“上一次也是站长、这次仍是同一站长”时才保持当前页面不动，避免正在编辑的文章被收起或丢改动。
-    // （2026-12-27 修正：上一次不是站长时不能早退，否则同一账号邮箱刚验证通过后不会进入工作台。）
+    // 上一次不是站长时不能早退，否则同一账号邮箱刚验证通过后不会进入工作台。
     if (user && prevUser && prevUser.uid === user.uid && state.wasOwner && state.isOwner) return;
     state.wasOwner = state.isOwner;
     // 身份已变化：作废所有在途请求（旧响应回来时会因 epoch 不一致被丢弃）。
@@ -903,7 +900,7 @@
     $("summaryCount").textContent = $("pSummary").value.length + "/300";
     $("wordCount").textContent = window.BlogTime ? window.BlogTime.readingLabel($("pContent").value) : "阅读时长计算中";
   }
-  // 2026-12-27：输入时不再每个按键都同步重排整篇 Markdown，而是用 requestAnimationFrame 合并到下一帧（schedulePreview）。
+  // 输入时用 requestAnimationFrame 把 Markdown 预览合并到下一帧（schedulePreview），不每个按键都同步重排整篇。
   // 长文连续输入/粘贴时只渲染最后一帧的内容，避免卡顿；打开编辑器和切换「预览」仍用同步 renderPreview（立即看到结果）。
   var previewRaf = 0;
   /**
@@ -956,7 +953,7 @@
     $("editorMsg").textContent = ""; setEditorStatus("new", "新文章 · 未保存", "还没保存到草稿或发布");
     state.dirty = false; state.saving = false;
     setLockState(); setEditorMode(false); renderPreview();
-    // 2026-12-26：列表 ↔ 编辑器是同一标签内的两个视图。#tabPosts 淡出到最暗时再互换 hidden，然后淡入编辑器。
+    // 列表 ↔ 编辑器是同一标签内的两个视图。#tabPosts 淡出到最暗时再互换 hidden，然后淡入编辑器。
     // 焦点和滚动必须放在切换完成之后，否则 pTitle 还在隐藏的编辑器里无法聚焦；快速连点由同一个 #tabPosts 的 swap 只保留最后一次。
     swapOrRun($("tabPosts"), function () {
       $("postListView").hidden = true; $("postEditor").hidden = false;
@@ -1169,9 +1166,9 @@
     if (!link) return true;
     return /^(https?:\/\/\S+|\/\S*)$/.test(link);
   }
-  // ===== 2026-12-26 公告分级辅助（普通 / 紧急）=====
+  // ===== 公告分级辅助（普通 / 紧急）=====
   // 为什么用 ID 前缀而不是新增 level 字段：线上 firestore.rules 的 annOk 严格限制字段白名单（keys().hasOnly(...)），
-  // 本轮不改规则、不写线上测试数据；所以把级别编码到规则本来就允许的 id 里：紧急公告 id 以 "urgent-" 开头。
+  // 不改规则、不写线上测试数据；所以把级别编码到规则本来就允许的 id 里：紧急公告 id 以 "urgent-" 开头。
   // 旧数据没有前缀一律按普通公告；若数据里已经有 level:"urgent"（只读兼容）也视为紧急。保存时绝不写 level。
   var URGENT_ID_PREFIX = "urgent-";
   /**
@@ -1296,7 +1293,7 @@
     var box = $("annPreview"), hint = $("annPreviewHint");
     var text = $("aText").value.trim();
     var enabled = $("aEnabled").checked, pages = $("aPages").value;
-    // 2026-12-26：预览按所选级别显示不同徽标与说明；普通只出公告条，紧急才自动弹窗（且有 7 天冷却）。
+    // 预览按所选级别显示不同徽标与说明；普通只出公告条，紧急才自动弹窗（且有 7 天冷却）。
     var urgent = $("aLevel").value === "urgent";
     var levelHint = urgent
       ? "当前为「紧急公告」：首次访问自动弹出一次（标题 + 最多 3 行摘要 + 查看详情 / 知道了），点右上角 ×、按 Esc、点遮罩或「知道了」都能关闭，全文在弹窗内可滚动。同一访客同一条只自动弹一次，且 7 天内最多被打扰一次；换新 ID 主要让公告条重新出现，冷却期内不会重复弹。"
@@ -1337,7 +1334,7 @@
     else links.forEach(function (l) { createAnnLinkRow(l, false); });
     // 默认开启（只有显式 enabled === false 才关）；没有文字时复选框不勾选，与前台「无文字不显示」一致。
     $("aPages").value = a.pages === "home" ? "home" : "all"; $("aEnabled").checked = a.enabled !== false && !!a.text;
-    // 2026-12-26：由 id 的 urgent- 前缀（或只读兼容的 level:"urgent"）恢复级别选择；ID 显示时规范化成带/不带前缀的形式。
+    // 由 id 的 urgent- 前缀（或只读兼容的 level:"urgent"）恢复级别选择；ID 显示时规范化成带/不带前缀的形式。
     var savedId = a.id || ("ann-" + Date.now().toString(36));
     var urgent = annIsUrgentData(a);
     $("aLevel").value = urgent ? "urgent" : "normal";
@@ -1391,7 +1388,7 @@
     if (state.annSaving) return;
     if (!state.isOwner) { msg($("annMsg"), "当前账号没有站长权限，无法修改公告。", "owner-msg--error"); return; }
     var text = $("aText").value.trim();
-    // 2026-12-26：级别来自下拉框；最终 ID = 基础 ID +（紧急时）"urgent-" 前缀。先规范化只读输入，让站长看到真正保存的 ID。
+    // 级别来自下拉框；最终 ID = 基础 ID +（紧急时）"urgent-" 前缀。先规范化只读输入，让站长看到真正保存的 ID。
     var urgent = $("aLevel").value === "urgent";
     var id = annIdWithLevel(annBaseId($("aId").value), urgent);
     $("aId").value = id;
@@ -1927,7 +1924,7 @@
       state.annDirty = true; setAnnStatus("dirty", "有未保存的修改"); annPreview();
     });
     // 「换新 ID」：生成 ann-<时间36进制>-<4位随机>，按当前级别保留/添加 urgent- 前缀，只改只读输入 #aId 并置 annDirty（保存后才生效）。
-    // 2026-12-26：文案明确「主要让公告条重新出现」；紧急弹窗仍受同访客 7 天冷却与已读记忆约束，不会反复弹。
+    // 文案明确「主要让公告条重新出现」；紧急弹窗仍受同访客 7 天冷却与已读记忆约束，不会反复弹。
     $("newAnnIdBtn").addEventListener("click", function () {
       var urgent = $("aLevel").value === "urgent";
       $("aId").value = annIdWithLevel("ann-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6), urgent);

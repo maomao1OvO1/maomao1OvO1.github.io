@@ -1,29 +1,29 @@
 /*
  * 新手教学关专项（原补丁 patches/p_h_tutorial.py，既有历史注释中的“5 步任务条”已被 v9.9/v9.10 弱指引撤除）：检查首页 #tutBtn 入口与教学配置独立、不污染 15 关 LEVELS/选关页；普通关不显示 #tutBar；主按钮文案保持“▶ 开始防御”且幂等；教学关初始波/金币/路径/血量/塔态正确；实际走建塔、共鸣、升级、打完首波选卡、继续打到教学完成；只登记 tutBonus=50 不发奖励、不写正式 unlocked/best，点 tutGoBtn 进第 1 关才加 50 且只发一次；教学内暂停/重开/返回选关与最终无异常。
  * 运行：node test/deep16_tutorial.js game.html（process.argv[2] 为已构建单文件 HTML，必需）。
- * 依赖：仅 Node 内置 fs 与自带假 DOM/Canvas；内存注入 window.__T 导出 startLevel/startTutorial/frame/addTower/openTower/upgradeCost/syncTutLabel/hideAll/isPath、ELEMS/LEVELS/TUTORIAL/TUT_STEPS、getS（含金币/血量/波次/敌塔/运行暂停/击杀/built/总波数/WAYPOINTS/prog/tutorial/tutStep/tutBuffCount/floats/BUFFS）、setGold、el，不写文件。
+ * 依赖：仅 Node 内置 fs 与自带假 DOM/Canvas；内存注入 window.__T 导出 startLevel/startTutorial/frame/addTower/openTower/upgradeCost/syncTutLabel/hideAll/isPath、ELEMS/LEVELS/TUTORIAL、getS（含金币/血量/波次/敌塔/运行暂停/击杀/built/总波数/WAYPOINTS/prog/tutorial/floats/BUFFS）、setGold、el，不写文件。
  * 判定：ok 累计 fail，末尾 fail===0 才 exit(0) 否则 exit(1)。教学完成要求 tutDoneOv 显示、clearOv 隐藏、tutorial=false、tutorialDone=true、tutBonus=50、tutReward=false、unlocked 仍 1 且 best 空；点 tutGoBtn 后 gold=LEVELS[0].gold+50、tutReward=true/tutBonus=0，再进 regular level 金币回 LEVELS[0].gold。
  * 改版注意：教学波数/配置、选关地图节点布局或奖励逻辑/文案变化需按真实设计同步；不要放宽奖励只发一次或进度不污染的断言。循环按 62 帧≈1 秒换算打印时间，仅用于日志。
  */
 
 // deep16_tutorial.js —— 新手教学关专项验证（补丁 patches/p_h_tutorial.py）
-// 覆盖：入口 #tutBtn / 独立配置 TUTORIAL / 5 步分步引导 / 教学通关与奖励只发一次 /
+// 覆盖：入口 #tutBtn / 独立配置 TUTORIAL / 教学弱指引流程（只用真实建塔、共鸣、升级、打完首波选卡等动作走完）/ 教学通关与奖励只发一次 /
 //       非教学模式下 #tutBar 不显示 / 教学关内暂停·重开·返回选关 / 存档旧版本兜底 / 0 运行时报错
-// 【2026-12-27 注】上面「5 步分步引导」已过时：v9.9/v9.10 起撤除了 5 步任务条、TUT_TOTAL/TUT_STEPS 步骤推进与相关飘字断言，教学关改为弱指引（只用真实建塔、共鸣、升级、打完首波选卡等动作走完流程）；文件头与第 ④ 段后的多处 v9.9 注释已按现行行为说明。
+// v9.9/v9.10 起撤除了 5 步任务条与步骤推进，教学关改为弱指引；遗留的空 TUT_STEPS/TUT_TOTAL 与 tutAdvance/tutTick 等死代码已删除，相关导出与断言同步改为“旧机制不存在 + 教学流程照常”。
 var fs = require('fs');
 var html = fs.readFileSync(process.argv[2], 'utf8');
 var blocks = html.match(/<script>[\s\S]*?<\/script>/g);
 var code = blocks[blocks.length - 1].replace(/^<script>/, '').replace(/<\/script>$/, '');
-// 启动 IIFE 尾部 marker 前注入 window.__T：导出普通开局、教学入口、frame、建塔/openTower/upgradeCost、syncTutLabel（同步首页按钮文案）、hideAll（关闭所有浮层）、isPath（判断网格是否路径不可建塔）、数据 ELEMS/LEVELS/TUTORIAL/TUT_STEPS；getS 快照含运行/暂停/血量/塔/敌/built/路径/prog/tutorial/tutStep/tutBuffCount/floats/BUFFS，setGold 写金币，el 取假元素。
+// 启动 IIFE 尾部 marker 前注入 window.__T：导出普通开局、教学入口、frame、建塔/openTower/upgradeCost、syncTutLabel（同步首页按钮文案）、hideAll（关闭所有浮层）、isPath（判断网格是否路径不可建塔）、数据 ELEMS/LEVELS/TUTORIAL；getS 快照含运行/暂停/血量/塔/敌/built/路径/prog/tutorial/floats/BUFFS，setGold 写金币，el 取假元素。
 var marker = 'requestAnimationFrame(frame);\n})();';
 code = code.replace(marker,
   'window.__T = { startLevel: startLevel, startTutorial: startTutorial, frame: frame, addTower: addTower,\n' +
   '  openTower: openTower, upgradeCost: upgradeCost, syncTutLabel: syncTutLabel, hideAll: hideAll,\n' +
   '  isPath: isPath,\n' +
-  '  ELEMS: ELEMS, LEVELS: LEVELS, TUTORIAL: TUTORIAL, TUT_STEPS: TUT_STEPS,\n' +
+  '  ELEMS: ELEMS, LEVELS: LEVELS, TUTORIAL: TUTORIAL,\n' +
   '  getS: function(){ return { gold: gold, hp: hp, wave: wave, enemies: enemies, towers: towers,\n' +
   '    running: running, paused: paused, kills: kills, built: built, WAVES_TOTAL: WAVES_TOTAL,\n' +
-  '    WAYPOINTS: WAYPOINTS, prog: prog, tutorial: tutorial, tutStep: tutStep, tutBuffCount: tutBuffCount,\n' +
+  '    WAYPOINTS: WAYPOINTS, prog: prog, tutorial: tutorial,\n' +
   '    floats: floats, BUFFS: BUFFS }; },\n' +
   '  setGold: function(v){ gold = v; }, el: function(id){ return document.getElementById(id); } };\n' + marker);
 // errors 收集异步未捕获异常（消息+调用位置），最后要求为空。
@@ -86,7 +86,7 @@ selEl.firePointer = function(ds){
   h({ stopPropagation:function(){}, target:{ closest:function(){ return { dataset: ds }; } } });
 };
 
-// ① 结构与配置：html 含 #tutBtn；其位置在 #startBtn 之后、#bookBtn 之前；#levelsOv 到 #overOv 之间的选关页片段不含 tutBtn（v8.4 后为 15 关+无尽，教学入口只在首页）；LEVELS 数组字面量中不得混入 TUTORIAL；#tutBar 标签带 display:none；运行时 LEVELS.length===15；TUTORIAL 就绪（waves>0、path 至少 2 点）；源码有 var TUT_TOTAL = 0 与 var TUT_STEPS = []，确认 v9.9 弱指引已撤任务清单。
+// ① 结构与配置：html 含 #tutBtn；其位置在 #startBtn 之后、#bookBtn 之前；#levelsOv 到 #overOv 之间的选关页片段不含 tutBtn（v8.4 后为 15 关+无尽，教学入口只在首页）；LEVELS 数组字面量中不得混入 TUTORIAL；#tutBar 标签带 display:none；运行时 LEVELS.length===15；TUTORIAL 就绪（waves>0、path 至少 2 点）；产物中不再有旧 TUT_TOTAL/TUT_STEPS 与 tutAdvance/tutTick/tutMark 等任务步骤代码（v9.9 弱指引 + 2026-12-27 清理）。
 console.log('=== ① 入口与结构（不污染既有流程）===');
 ok(html.indexOf('id="tutBtn"') >= 0, '首页存在 #tutBtn「🎓 新手教学」');
 ok(html.indexOf('id="startBtn"') < html.indexOf('id="tutBtn"') && html.indexOf('id="tutBtn"') < html.indexOf('id="bookBtn"'),
@@ -96,10 +96,10 @@ ok(lvFrom > 0 && lvTo > lvFrom && html.slice(lvFrom, lvTo).indexOf('tutBtn') < 0
    '选关页 #levelsOv 内没有教学入口（v8.4 起选关页是 15 关 + 无尽的横滑地图）');
 var l1 = html.indexOf('var LEVELS = ['), l2 = html.indexOf('];', l1);
 ok(l1 > 0 && l2 > l1 && html.slice(l1, l2).indexOf('TUTORIAL') < 0, '教学配置未混入 LEVELS 数组（v8.4 起 15 关）');
-ok(html.indexOf('id="tutBar"') > 0 && /id="tutBar"[^>]*display:none/.test(html), '#tutBar 默认 display:none（仅教学关显示）');
+ok(html.indexOf('id="tutBar"') > 0 && /id="tutBar"[^>]*display:none/.test(html), '#tutBar 默认 display:none（旧任务条已退役，恒隐藏）');
 ok(T.LEVELS.length === 15, 'LEVELS 共 ' + T.LEVELS.length + ' 关（v8.4 从 5 关扩到 15 关）');
 ok(T.TUTORIAL && T.TUTORIAL.waves > 0 && T.TUTORIAL.path.length >= 2, '独立教学配置 TUTORIAL 就绪（' + T.TUTORIAL.name + ' / ' + T.TUTORIAL.waves + ' 波 / 金币 ' + T.TUTORIAL.gold + '）');
-ok(/var TUT_TOTAL = 0/.test(html) && /var TUT_STEPS = \[\]/.test(html), 'v9.9 弱指引：任务清单已撤（TUT_TOTAL=0 / TUT_STEPS=[]）');
+ok(!/var TUT_TOTAL\b/.test(html) && !/var TUT_STEPS\b/.test(html) && !/function tutAdvance\(/.test(html) && !/function tutTick\(/.test(html) && !/function tutMark\(/.test(html), 'v9.9 弱指引 + 清理轮：旧任务清单/步骤推进代码已从产物删除');
 
 // ② 普通关隔离：startLevel(0) 后 tutorial===false、#tutBar.style.display==='none'；prog 上必须存在 tutorialDone、tutReward、tutBonus 三个旧存档兜底字段，新存档 tutorialDone===false。
 console.log('=== ② 非教学模式：#tutBar 不显示 ===');
@@ -227,7 +227,7 @@ ok(T.getS().prog.tutReward === true && T.getS().prog.tutBonus === 0, '奖励标�
 T.startLevel(0);
 ok(T.getS().gold === T.LEVELS[0].gold, '再进第 1 关不再重复发放（金币 ' + T.getS().gold + '）');
 
-// ⑪ 教学中的暂停/重开/返回：再 fire tutBtn 确认 tutorial=true；fire pauseBtn 后 pauseOv 可见且 pauseInfo 文案含 tutorName() 返回的 TUTORIAL.name（函数声明提升，后面定义也可在此调用，返回值仅用于断言）。fire restartBtn 后 tutorial 仍 true、tutStep===1（步骤/计数重置，虽已不显示任务条）、金币/总波数回到 TUTORIAL 初始，tutBar 仍 none。再 fire pauseBtn、fire toLevelsBtn 返回选关后 tutorial=false、tutBar 隐藏；#levelsOv 显示且 #lvList.children.length 至少 LEVELS.length*2+1（N 关节点+N 连线+1 无尽节点，用下限容差）；fire lvBackBtn 回首页后 startOv 可见。
+// ⑪ 教学中的暂停/重开/返回：再 fire tutBtn 确认 tutorial=true；fire pauseBtn 后 pauseOv 可见且 pauseInfo 文案含 tutorName() 返回的 TUTORIAL.name（函数声明提升，后面定义也可在此调用，返回值仅用于断言）。fire restartBtn 后 tutorial 仍 true、金币/总波数回到 TUTORIAL 初始（旧步骤状态已删除，不再检查 tutStep），tutBar 仍 none。再 fire pauseBtn、fire toLevelsBtn 返回选关后 tutorial=false、tutBar 隐藏；#levelsOv 显示且 #lvList.children.length 至少 LEVELS.length*2+1（N 关节点+N 连线+1 无尽节点，用下限容差）；fire lvBackBtn 回首页后 startOv 可见。
 console.log('=== ⑪ 教学关内暂停 / 重开 / 返回选关 ===');
 T.el('tutBtn').fire('click');
 ok(T.getS().tutorial === true, '再次进入教学关');
@@ -237,8 +237,8 @@ ok(String(T.el('pauseInfo').textContent).indexOf(tutorName()) >= 0, '暂停信�
 function tutorName(){ return T.TUTORIAL.name; }
 T.el('restartBtn').fire('click');
 var s4 = T.getS();
-ok(s4.tutorial === true && s4.tutStep === 1 && s4.gold === T.TUTORIAL.gold && s4.WAVES_TOTAL === T.TUTORIAL.waves,
-   '「重开本关」重开教学（步骤回到 1/5，金币 ' + s4.gold + '）');
+ok(s4.tutorial === true && s4.gold === T.TUTORIAL.gold && s4.WAVES_TOTAL === T.TUTORIAL.waves,
+   '「重开本关」重开教学（金币回到 ' + s4.gold + '，旧步骤状态已删除）');
 ok(T.el('tutBar').style.display === 'none', 'v9.10 重开后任务条仍隐藏（退役状态一致）');
 T.el('pauseBtn').fire('click');
 T.el('toLevelsBtn').fire('click');

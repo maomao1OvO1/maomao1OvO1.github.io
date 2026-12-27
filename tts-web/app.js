@@ -1,20 +1,20 @@
 /* 🎙️ 声库实验室 · 网页版 —— 主线程 UI（模板：games/tts.html，云端部分剔除）
- * 引擎/合成在 tts-worker.js（Web Worker），主线程专注：进度条、预计等待、预计剩余、预计完成时间
- * 音色（pitch）与音量（applyVolume）：与云端 tts.js 相同的采样处理（照搬，保证听感一致）
- * 【用途】声库实验室网页版的主线程脚本：管理输入、滑块、进度、试听、下载、读音纠正等界面；
- *   真正加载模型与合成都在 tts-worker.js 里做，主线程只通过 postMessage 与它通信。
+ * 【用途】声库实验室网页版的主线程脚本（Web Worker 在 tts-worker.js，主线程只通过 postMessage 与它通信）：
+ *   管理输入、滑块、预计等待/剩余/完成时间、进度条（真实字节进度、速度与剩余时间、失败重试、取消下载）、
+ *   试听与下载 WAV、读音纠正、清理模型缓存。音色（pitchShift）与音量（applyVolume）的采样处理与云端 tts.js 相同（照搬，保证听感一致）。
  * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=31）。
- *   整段代码包在一个立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
- *   2026-12-26 起本页对所有人公开，不再有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后直接启动本地 Worker。
+ *   整段代码包在立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
+ *   本页对所有人公开，没有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后末尾直接 startWorker() 启动本地 Worker。
  * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
  *   silence/silenceV、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、
- *   status、playerWrap/player/fileinfo；2026-12-27 下午起还会读取进度区的 progTrack、retryBtn，
- *   2026-12-27 晚新增 cancelBtn（取消下载）、clearCacheBtn（清理模型缓存）、reloadModelsBtn（清理后重新下载模型），
- *   以上新增元素均可缺省，代码里统一判空，避免旧缓存页面结构不匹配时报错。
- *   这些 id 都由 index.html 提供，脚本开头就取到并调用 addEventListener，
- *   所以改名要两边同步，缺元素会在初始化时直接报错。
- * 【依赖的浏览器接口】localStorage（本机键值存储，键 ttsPrefs、ttsLex）、Worker、Blob/URL.createObjectURL、
- *   navigator.serviceWorker、audio 元素；可选全局 window.TTS_MODEL_BASE（自定义模型源）；依赖 php2lex.js 的 pyToLexiconLine。
+ *   status、playerWrap/player/fileinfo；进度区另有 progTrack（role="progressbar" 的轨道，同步 aria-valuenow）、
+ *   retryBtn（失败时显示「重试下载」、取消后显示「继续下载」）、cancelBtn（仅下载中可点的「取消下载」）；
+ *   模型缓存区有 clearCacheBtn（清理模型缓存）、reloadModelsBtn（清理后重新下载模型）。
+ *   这些元素都由 index.html 提供；新增的进度/缓存元素代码里统一判空，旧缓存页面结构缺元素时不报错。
+ *   基础元素在脚本开头就取到并调用 addEventListener，改名要两边同步，缺元素会在初始化时直接报错。
+ * 【依赖的浏览器接口】localStorage（本机键值存储，键 ttsPrefs、ttsLex）、Worker、AbortController、Blob/URL.createObjectURL、
+ *   navigator.serviceWorker、caches（Cache Storage）、audio 元素；可选全局 window.TTS_MODEL_BASE（自定义模型源）；
+ *   依赖 php2lex.js 的 pyToLexiconLine；界面过渡用全站 window.MMTransition（缺失时直接显隐）。
  * 【主要流程】
  *   ① 取 DOM、绑定滑块/按钮/文本输入，读取上次音效偏好，注册 Worker 消息回调与 Service Worker；
  *   ② 直接 startWorker() 创建 Worker；Worker 要模型时 downloadModels() 串行下载
@@ -23,37 +23,21 @@
  *      编码成 WAV Blob，生成试听 URL 并启用下载；失败在状态栏提示并恢复按钮；
  *   ④ 「读音纠正」把用户输入解析成 lexicon 行，替换/追加到原始 lexicon.txt 文本后发给 Worker 热重载引擎。
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
- *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好与读音纠正文本。
+ *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好（ttsPrefs）与读音纠正文本（ttsLex）。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=31 与 sw.js 的 VERSION；改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
- *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与 sw.js 的模型缓存配套。
+ *   - 改本文件后同步递增 index.html 的 app.js?v=31 与 sw.js 的 VERSION（当前 tts-web-v39）及 CORE 里的 app.js?v=31 条目；
+ *     改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
+ *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与
+ *     sw.js 的 MODELS_CACHE（tts-web-models-v7）配套；本文件的 TTS_MODELS_CACHE 也要与之一致，清缓存只按 tts-web-models-* 前缀删。
  *   - 采样处理（pitchShift/applyVolume/toWav）与云端 tts.js 保持一致；其中的阈值、缩放系数和 WAV 头不要随手改，会改变听感或文件格式。
  *   - 滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致。
  *   - 读音纠正依赖下载 lexicon.txt 时留下的 baseLex 原文；调整 downloadModels 的流程时注意保留这个赋值。
- * 【2026-12-27 下午 · 下载进度与失败重试重做】
- *   用户反馈下载百分比会从 89% 突然变成个位数、进度条没有颜色。根因与修法：
- *   ① 旧 showProg() 每次都用 setInterval 从 0 重新“平滑追赶”目标，而下载循环每收到一块就调用它 → 动画被反复清零；
- *      现在去掉 JS 动画，直接显示真实百分比（宽度过渡交给 CSS），单调性由 downloadModels 里的字节统计保证；
- *   ② 旧下载没有“唯一事实来源”：showProg 的百分比、Worker 的「已处理 n/7 项」、stage 文案各自写 #progTxt 互相覆盖；
- *      现在 dl 对象按字节记账，下载/准备阶段不让 Worker 的 stage/progress 覆盖下载文案；
- *   ③ 旧失败分支把进度归零且没有重试按钮；现在失败保留真实进度、显示中文说明与「重试下载」（#retryBtn），
- *      重试从失败的那一卷接着下（已读完的卷、已发给 Worker 的文件不重下），百分比不回到 0；
- *   ④ 旧 res.body 回退分支只返回 arrayBuffer()、没有放进 buffers/累计字节；现在回退与流式读取共用 finishPart 记账与完整性校验；
- *   ⑤ 顺手修了既有疑点：baseLex 只在多分卷分支赋值（lexicon.txt 是单卷 → 永远为 null）改为单/多卷统一赋值；
- *      lex-update 消息补上 count 字段，Worker 回显的已保存条数不再恒为 0。
- *   测试留意：进度以 MODEL_TOTAL（MODEL_FILES 名义字节之和）为分母，下载中上限 99%，全部文件下载/拼接/交给 Worker 后才写 100%。
- * 【2026-12-27 晚 · 下载速率/取消/清理缓存（app.js v31、tts-web-v38）】
- *   ① 下载文案新增速度与剩余时间：dl.recvTotal 记录本次页面生命周期内实际收到的模型字节（重试重复收到的也计入），
- *      dlRender() 每 ≥200ms 记一个采样点、只用最近约 4 秒窗口（至少 0.8 秒跨度）估算速度，按 MB/s 或 KB/s 显示；
- *      剩余时间用“界面进度剩余字节 ÷ 速度”换算成 mm:ss。文案更新节流到 400ms（进度条仍随每个数据块更新），
- *      首次/重试开始会强制刷新一次，避免每收一小块就改 DOM 造成频繁重排。
- *   ② 取消下载：每轮下载新建 AbortController 并把它传给 fetch；点「取消下载」会 abort 当前请求、把状态置为 'cancelled'、
- *      停止后续分卷步骤，但保留 dl.fileIndex/partIndex/buffers/completedBytes/shownBytes/pct —— 已读完的分卷不重下，
- *      点「继续下载」（复用 #retryBtn）从当前分卷接着下。失败/取消的旧下载链用 dl.gen 代次隔离，迟到的 catch 不会改写新状态。
- *   ③ 清理模型缓存：「清理模型缓存」经原生 confirm 确认后只删除 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7），
- *      不动页面静态缓存 tts-web-v*，更不动主站 maomao-v*；随后终止 Worker、重置页面模型状态并显示「重新下载模型」。
- *      下载中/模型准备中会提示先取消或等待，合成中会提示等合成结束，避免清理与在途请求/内存合成互相打架。
- *   模型缓存名与 sw.js 的 MODELS_CACHE 必须保持一致；模型 URL/缓存 key 仍沿用 ?v=3 与 tts-web-models-v7，不做改动。
+ *   - 下载进度只认 dl 里的真实字节：进度以 MODEL_TOTAL（MODEL_FILES 名义字节之和）为分母，下载中上限 99%，
+ *     全部文件下载/拼接/交给 Worker 后才写 100%；失败（failed）与用户取消（cancelled）都保留 dl 的位置与字节，
+ *     由「重试下载 / 继续下载」（同一个 #retryBtn 入口）接着下；旧下载链用 dl.gen 代次与 dl.cancelled 隔离。
+ *   - 「清理模型缓存」经原生 confirm 确认后只删 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7），
+ *     不动页面静态缓存 tts-web-v*，更不动主站 maomao-v*；随后终止 Worker、重置模型状态并显示「重新下载模型」。
+ *     下载中/模型准备中提示先取消或等待，合成中提示等合成结束，避免清理与在途请求/内存合成互相打架。
  */
 (function () {
   'use strict';
@@ -69,10 +53,10 @@
   var goBtn = $('go'), dlBtn = $('dl');
   /* 进度与状态：progWrap 进度区容器、progBar 填充条、progPct 百分比文字、progTxt 阶段说明、eta 预计生成时间、status 状态栏。 */
   var progWrap = $('progWrap'), progBar = $('progBar'), progPct = $('progPct'), progTxt = $('progTxt');
-  /* 2026-12-27 下午新增：progTrack 是带 role="progressbar" 的轨道（用来同步 aria-valuenow，读屏能读到进度）；
-   * retryBtn 是下载失败时出现的「重试下载」按钮。两者在 index.html 里都有 id，这里仍判空，防止旧缓存页面结构不匹配时直接报错。 */
+  /* 进度区进度相关：progTrack 是带 role="progressbar" 的轨道（用来同步 aria-valuenow，读屏能读到进度）；
+   * retryBtn 在下载失败时显示「重试下载」、用户取消后显示「继续下载」。两者在 index.html 里都有 id，这里仍判空，防止旧缓存页面结构不匹配时直接报错。 */
   var progTrack = $('progTrack'), retryBtn = $('retryBtn');
-  /* 2026-12-27 晚新增：cancelBtn 仅在下载中显示的「取消下载」；clearCacheBtn 是带确认的「清理模型缓存」入口；
+  /* 取消与缓存按钮：cancelBtn 是仅在下载中显示的「取消下载」；clearCacheBtn 是带确认的「清理模型缓存」入口；
    * reloadModelsBtn 是清理后出现的「重新下载模型」按钮。同样都判空，旧页面结构缺元素时不影响其它流程。 */
   var cancelBtn = $('cancelBtn'), clearCacheBtn = $('clearCacheBtn'), reloadModelsBtn = $('reloadModelsBtn');
   var etaEl = $('eta'), statusEl = $('status'), player = $('player'), fileInfo = $('fileinfo');
@@ -115,27 +99,24 @@
   /* worker：后台合成线程；ready：是否已收到 Worker 的 ready（模型与引擎就绪，才允许点合成）；
    * lastWav：最后一次合成成功的 WAV Blob（下载按钮直接用它）；curObjUrl：当前试听用的 blob URL，
    *   每次换新音频前要 revokeObjectURL 释放，否则旧音频的内存一直被占着；syncing：是否正在合成（防连点/重入）；
-   *   【2026-12-27 注】Blob 是浏览器里“一块只读的二进制数据”（这里是一段 WAV 文件内容）；blob URL 是 URL.createObjectURL
+   *   Blob 是浏览器里“一块只读的二进制数据”（这里是一段 WAV 文件内容）；blob URL 是 URL.createObjectURL
    *   为它在内存里生成的临时本地地址（形如 blob:…），只在当前页面有效，#player 的 src 就指向它，页面关闭或 revoke 后失效。
-   * baseLex：下载时想保留的原始 lexicon.txt 文本，作为读音纠正的替换底稿（赋值处的实际执行情况见 downloadModels 注释）。 */
+   * baseLex：下载 lexicon.txt 时保留的原始文本（单/多分卷都保存），作为读音纠正的替换底稿。 */
   var worker = null, ready = false;
-  /* 2026-12-27 下午新增：Worker 回传的「已收到几个模型文件」计数，只用于记录/排查，不再写到 #progTxt 覆盖下载文案。 */
+  /* Worker 回传的「已收到几个模型文件」计数：只用于记录/排查，不写到 #progTxt 覆盖下载文案。 */
   var workerGotModels = 0;
   var lastWav = null, curObjUrl = null;
   var syncing = false;
   var baseLex = null;   // 原始 lexicon.txt 文本（下载时保留）
-  // 2026-12-26：模型下载失败后后台可能还会迟来几条「准备中」阶段消息；用此标记忽略它们，
-  // 避免底部进度区把刚显示的自然失败提示又覆盖成「正在准备…」，状态栏仍保持失败原因。
-  // 【2026-12-27 下午注】现在下载失败后进度区由 dl.phase='failed' 保持失败文案与重试按钮，modelLoadFailed 仍负责拦下迟到的 stage 消息。
+  // 模型下载失败（或引擎准备阶段出错）后后台可能还会迟来几条「准备中」阶段消息；用此标记忽略它们，
+  // 避免进度区把失败文案与「重试下载」按钮覆盖成「正在准备…」，状态栏仍保持失败原因。
+  // 下载失败后进度区由 dl.phase='failed' 保持失败文案与重试按钮；stage 分支只看 modelLoadFailed，与 dl.phase 无关。
   var modelLoadFailed = false;
 
-  // ================= 进度条显示（2026-12-27 下午重做：直接显示真实值，不再用 JS 平滑动画） =================
-  /* 【旧实现的问题】旧代码用 dispW（当前画出的百分比）/progTarget（目标）/ANIM（setInterval 编号）做“每 300ms 追近目标”的动画；
-   * 但 showProg() 每次都调用 startAnim()，而 startAnim() 第一行就是 dispW = 0 并重建定时器。下载循环每收到一小块就调用
-   * showProg → 动画显示值被反复清零：数据连续到达时定时器总被重置（停在旧值/0%），两块之间一停顿定时器才从 0 追高目标，
-   * 复现时出现 45% → 停顿后 89% → 再来 64KiB 后 14% 的回落。现在直接写真实百分比（单调性由 downloadModels 的字节统计保证），
-   * 顺滑感交给 .tts-prog-bar 的 CSS width transition；没有 JS 动画定时器，也就没有“动画目标被小值覆盖”的问题。 */
-  var shownPct = 0;   // 当前已画到 DOM 的百分比（整数，0..100），只用于记录/调试，不再驱动任何动画
+  // ================= 进度条显示（直接显示真实值，不用 JS 平滑动画） =================
+  /* 这里只负责把百分比直接写到 DOM，没有 JS 动画定时器：顺滑感交给 .tts-prog-bar 的 CSS width transition；
+   * 下载阶段的单调性（只增不减、下载中上限 99%）由 dlRender / dl 的字节统计保证，这里不限制“只能增加”。 */
+  var shownPct = 0;   // 当前已画到 DOM 的百分比（整数，0..100），只用于记录/调试，不驱动任何动画
   /* 把百分比 v 真正画到 DOM：非法/越界先纠正（非有限数当 0，夹到 0..100 并向下取整），写 #progBar 的 style.width、
    * #progPct 的文字与 #progTrack 的 aria-valuenow（读屏能读到进度）。try/catch 静默兜底，避免元素缺失或样式受限时打断流程。
    * 注意这里不限制“只能增加”——下载阶段的单调由 dl.pct 的 Math.max 负责；合成/准备等阶段可以合法地切到别的占位值。 */
@@ -172,7 +153,7 @@
     if (statusEl.textContent && (oldTxt !== statusEl.textContent || oldCls !== statusEl.className)) fadeUpdate(statusEl);
   }
 
-  /* ===== 2026-12-26 第六轮：显示层文案翻译（不改 Worker 协议、进度百分比和业务逻辑） =====
+  /* ===== 显示层文案翻译（不改 Worker 协议、进度百分比和业务逻辑） =====
    * 目的：访客只看到「正在准备语音模型…」「模型没下载好，检查一下网络再试」这类人话，
    * 不把 wasm、glue、engine ready、HTTP 404、model.part1 等内部细节直接写进页面。
    * 技术细节只放 console.warn 供维护排查，不拼进 DOM。 */
@@ -243,10 +224,9 @@
     return (m < 10 ? '0' + m : String(m)) + ':' + (s < 10 ? '0' + s : String(s));
   }
   /* 把「大约还有 sec 秒」换算成本地时钟的预计完成时刻 HH:MM（24 小时制、两位补零）。
-   * 负数按 0 处理（Math.max）；调用方只在知道下载/合成速度时才调用，免得 NaN 变成 Invalid Date。
-   * 【2026-12-27 注】Math.max(0, sec) 只挡负数，挡不住 NaN：sec 若为 NaN 结果仍是 NaN，时钟会显示成「NaN:NaN」。
-   * 当前调用方传入的都是有限数（由字数/语速或已下载字节/速度算出的估算秒数，语速滑块下限 0.6）；以后新增调用时要先保证 sec 是有限数。
-   * 另外“只在知道速度时才调用”已不准确：点合成后一开始就按经验估算秒数显示预计完成时刻，那同样是估算而非实测。 */
+   * 负数按 0 处理（Math.max）。注意 Math.max(0, sec) 只挡负数、挡不住 NaN：sec 若为 NaN 结果仍是 NaN，时钟会显示成「NaN:NaN」。
+   * 当前唯一的调用方是「合成并试听」点击处理，传入的是按经验估算的秒数（由字数/语速算出，语速滑块下限 0.6，必为有限数），
+   * 那是估算而非实测等待时间；以后新增调用时要先保证 sec 是有限数。 */
   function fmtClock(sec) {
     var t = new Date(Date.now() + Math.max(0, sec) * 1000);
     return ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2);
@@ -355,9 +335,8 @@
 
   // ================= Worker 通信 =================
   /* 向 Worker 发消息的快捷封装：m 是消息对象，transfer 是可选的 ArrayBuffer 所有权转移列表（不传就空数组）。
-   * Worker 还没创建（门禁尚未放行/尚未启动）时静默不发，避免访问 null。副作用：异步投递给 Worker。
-   * 【2026-12-27 注】“门禁尚未放行”是旧流程的说法：2026-12-26 起页面已没有登录门禁，脚本加载完就直接 startWorker() 创建 Worker；
-   * 这里的 if (worker) 只是防御性判空（避免某些初始化顺序下访问 null）。 */
+   * 页面没有登录门禁，脚本加载完就直接 startWorker() 创建 Worker；这里的 if (worker) 只是防御性判空
+   * （Worker 已被终止/尚未创建时静默不发，避免访问 null）。副作用：异步投递给 Worker。 */
   function workerSend(m, transfer) { if (worker) worker.postMessage(m, transfer || []); }
 
   // ===== 模型托管地址（唯一配置点；改这里即可，改完同步 bump sw.js VERSION 和 index.html 的 app.js?v=） =====
@@ -391,11 +370,9 @@
     { name: 'phone.fst', size: 88630 },
     { name: 'new_heteronym.fst', size: 21974 }
   ];
-  /* 把清单里各文件的名义大小加起来（合计约 169.3 MiB，页面文案口语化写作“约 170MB”），只用于算已下载百分比与剩余量；
-   * reduce 的 a 是累计值，f 是当前文件项。
-   * 【2026-12-27 注】按当前清单逐项相加为 177,422,469 字节，约 169.2 MiB（原注释的 169.3 MiB 略有出入）；页面上的“约 170MB”是口语化取整。
-   * 【2026-12-27 下午更正】逐项重新相加（170,429,550 + 6,838,024 + 655 + 59,154 + 64,482 + 88,630 + 21,974）实际为 177,502,469 字节
-   * （约 169.28 MiB）；上一条的 177,422,469 少了 80,000。运行时以代码求和结果 MODEL_TOTAL 为准，这个数字只影响百分比与预估。
+  /* 把清单里各文件的名义大小加起来，只用于算已下载百分比与剩余量；reduce 的 a 是累计值，f 是当前文件项。
+   * 按当前清单逐项相加（170,429,550 + 6,838,024 + 655 + 59,154 + 64,482 + 88,630 + 21,974）为 177,502,469 字节，
+   * 约 169.28 MiB；页面上的“约 170MB”是 Math.ceil 后的口语化取整。运行时以代码求和结果 MODEL_TOTAL 为准，
    * 这个数只影响百分比与剩余时间估算，不会用来截断下载数据。 */
   var MODEL_TOTAL = MODEL_FILES.reduce(function (a, f) { return a + f.size; }, 0);
 
@@ -403,12 +380,8 @@
    * （当前为 tts-web-models-v7）。清理只按这个 TTS 专属前缀删除，页面静态缓存 tts-web-v* 与主站 maomao-v* 都不能碰。 */
   var TTS_MODELS_CACHE = 'tts-web-models-v7';
 
-  /* ================= 模型下载：按真实字节汇总的单调进度（2026-12-27 下午重做，当晚补充速度/取消） =================
-   * 【旧实现的问题】旧下载循环每收到一小块就调用 showProg((done+received)/MODEL_TOTAL*100)，而旧的 showProg 每次都会
-   *   重建 300ms 动画定时器并把动画显示值清零（见上方进度条注释）→ 百分比剧烈跳动；Worker 的 stage /「已处理 n/7 项」
-   *   还会直接改写 #progTxt，与下载文案互相覆盖；失败时 showProg(0, …) 把进度归零且没有重试入口；res.body 回退分支
-   *   只 return arrayBuffer()，没有把数据放进 buffers，随后必然抛「下载为空」。
-   * 【现在的规则】
+  /* ================= 模型下载：按真实字节汇总的单调进度（含速度/剩余时间、失败重试、取消下载） =================
+   * 【规则】
    *   1) 唯一事实来源是字节：dl.completedBytes 是已经整卷读完并收进 buffers 的字节数（含此前已发送给 Worker 的文件），
    *      dl.inflight 是当前这一卷已经收到的字节数；当前总字节 = completedBytes + inflight。
    *   2) 百分比 = floor(已显示字节 / MODEL_TOTAL * 100)，与 dl.pct 取较大值（只增不减）；下载过程中最多 99%，
@@ -418,12 +391,13 @@
    *      分卷不重下，从失败的那一卷继续（按卷重新请求；不依赖服务器支持 Range）。界面文案会明确写“正在重试下载模型…”。
    *   5) 失败只把技术原因写 console.warn（文件名/HTTP 状态/字节数只用于排查），界面保留当前真实进度并标红说明，
    *      同时显示「重试下载」按钮；不暴露内部细节给访客。
-   *   6) Worker 的 stage / progress 在下载、准备、失败、取消阶段不再覆盖进度文案（见 onmessage 对应分支）；准备阶段单独显示
-   *      “模型已下载，正在准备语音模型（约 10~30 秒）…”，与下载百分比区分开。
-   *   7) 速度/剩余时间（2026-12-27 晚）：dl.recvTotal 统计本次页面里真实收到的字节（重试/取消后重收的也累计），
-   *      dlRender() 每 ≥200ms 记一个采样点，只用最近约 4 秒的窗口（且跨度至少 0.8 秒）算速度；剩余时间用
-   *      “界面进度剩余字节 ÷ 速度”换算成 mm:ss。文案节流 400ms 更新一次，进度条仍每个数据块都更新。
-   *   8) 取消下载（2026-12-27 晚）：每轮下载新建 AbortController 并把 signal 传给 fetch；点「取消下载」后 abort 当前请求、
+   *   6) Worker 的 stage / progress 在下载、准备、失败、取消阶段不覆盖进度文案：进度文案由 dlRender() 在全过程维护；
+   *      stage 只在没有 dl、dl.phase 为 idle/ready 且 modelLoadFailed 为 false 时才会写 #progTxt（见 onmessage 分支），
+   *      progress 只记计数。模型下载完成后显示“模型已下载，正在准备语音模型（约 10~30 秒）…”，与下载百分比区分开。
+   *   7) 速度/剩余时间：dl.recvTotal 统计本次页面里真实收到的字节（重试/取消后重收的也累计），dlRender() 每 ≥200ms
+   *      记一个采样点，只用最近约 4 秒的窗口（且跨度至少 0.8 秒）算速度；剩余时间用“界面进度剩余字节 ÷ 速度”换算成
+   *      mm:ss。文案节流 400ms 更新一次，进度条仍每个数据块都更新。
+   *   8) 取消下载：每轮下载新建 AbortController 并把 signal 传给 fetch；点「取消下载」后 abort 当前请求、
    *      停止后续分卷，状态置为 'cancelled' 并保留 dl 的位置字段与 buffers。已读完的分卷不重下，点「继续下载」复用
    *      #retryBtn 从当前分卷接着下。dl.gen 是下载链代次，失败/取消后的旧链迟到回调不会污染新的一轮。
    * 【下载状态对象字段】
@@ -573,9 +547,8 @@
    *  - 分卷读取用 downloadOnePart(f, fileNames[partIdx], gen)；每读完一卷，finishPart() 把它放进 dl.buffers、
    *    累加 completedBytes、partIndex+1。
    *  - 全部卷读完：一块都没有 → 抛错（由 failDownload 转为界面失败）；单文件直接用唯一块；多分卷按顺序拼成新数组。
-   *    无论单文件还是多分卷，只要是 lexicon.txt 就把 UTF-8 原文存进 baseLex（读音纠正的底稿）。
-   *    【2026-12-27 下午注】旧代码把 baseLex 赋值写在“多分卷合并”分支里，而 lexicon.txt 只有一卷、会在单文件分支提前返回，
-   *    所以 baseLex 始终为 null、读音纠正一直提示“还在准备”。这里把判断移到分支外，单文件也能保存底稿。
+   *    无论单文件还是多分卷，只要是 lexicon.txt 就把 UTF-8 原文存进 baseLex（读音纠正的底稿）；
+   *    这一步在单/多分卷分支之外，lexicon.txt（单卷）同样会保存，读音纠正不会卡在“还在准备”。
    *  - 发送前把 dl.fileIndex 推进到下一个文件、清空当前文件的分卷缓存（dl.buffers=[]、dl.partIndex=0），
    *    再把 buf.buffer 以 transfer 方式零拷贝交给 Worker（name 用目标文件名而不是分卷名）。
    *  - 任何一步 reject 都向上抛给 downloadModels 的 catch；此时 dl.fileIndex/partIndex/buffers/completedBytes 恰好停在
@@ -632,13 +605,13 @@
    *  - 地址 MODEL_BASE + fn + '?v=3'：?v=3 是模型资源版本标识，也参与 Service Worker 模型缓存（MODELS_CACHE）的匹配键；
    *    换模型内容时要递增它并同步考虑 sw.js 的 MODELS_CACHE 版本；{cache:'no-cache'} 让浏览器 HTTP 缓存先向服务器校验新鲜度
    *    （是否命中 SW 的 MODELS_CACHE 仍由 sw.js 判断）。非 2xx 直接抛错（不能把错误页当模型数据）。
-   *  - 2026-12-27 晚：fetch 额外带 signal（本轮 AbortController 的 signal），点「取消下载」时浏览器会真正中止请求；
+   *  - fetch 额外带 signal（本轮 AbortController 的 signal），点「取消下载」时浏览器会真正中止请求；
    *    每读一块前再检查 dlStale(gen)，即便浏览器/测试 mock 不理会 signal，也会停读并取消 stream，不会继续写进度。
    *  - Content-Length 只用于完整性校验（缺失/为 0 时不校验）；进度一律按真实收到的字节数，不依赖响应头。
    *  - 现代浏览器都有 res.body 可读流：getReader() 逐块读，chunks 暂存（最后按 received 预分配一块连续 Uint8Array），
    *    每收一块：received += 块长 → dl.inflight = received → dl.recvTotal += 块长（速度采样）→ 更新 dl.shownBytes（只取更大值）→ dlRender()。
    *  - res.body 不可用（旧环境/特殊响应）回退到 res.arrayBuffer()：同样把整卷字节交给 finishPart()（计入进度、缓冲区、
-   *    完整性校验），修复旧代码只 return arrayBuffer()、没有放进 buffers 与累计字节、随后必报“下载为空”的问题。
+   *    完整性校验），与流式读取共用 finishPart 记账，不会出现“下载为空”。
    *  - 读完后校验：Content-Length 存在且与实收字节不符 → 抛“数据不完整”（例如连接被提前截断），交给 failDownload 显示失败；
    *    重试会从这一卷重新下载（已读完的前面分卷保留在 dl.buffers 里，不会重下）。
    * 副作用：发网络请求、写 dl 字段与进度 DOM（经 dlRender）。返回 Promise<void>，读完并记账后 resolve，异常时 reject。 */
@@ -771,9 +744,9 @@
     downloadModels();
   });
 
-  /* ================= 清理模型缓存（2026-12-27 晚） =================
+  /* ================= 清理模型缓存 =================
    * 设计：只删除 Cache Storage 里 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7）；页面静态缓存
-   * tts-web-v38 和主站 maomao-v* 不动。模型请求带 cache:'no-cache'，就算没有 SW 缓存也会向服务器校验新鲜度，
+   * tts-web-v39 和主站 maomao-v* 不动。模型请求带 cache:'no-cache'，就算没有 SW 缓存也会向服务器校验新鲜度，
    * 因此清掉 Cache Storage 后下一次下载会重新取回模型。清理成功还要终止当前 Worker（内存里的旧模型作废）、
    * 重置页面状态并把按钮换成「重新下载模型」；用户点它或刷新页面即可重新走完整下载流程。 */
   /* 清理成功后的页面状态重置：停止计时器/旧 Worker/旧下载链，清空模型相关内存状态（dl、baseLex、lastWav、播放器），
@@ -877,9 +850,8 @@
    *   - new Worker('tts-worker.js?v=24')：?v= 是防缓存的版本串，改 tts-worker.js 时同步递增它和 sw.js 的 VERSION；
    *   - worker.onmessage 接收 Worker 发来的阶段/进度/结果/错误消息，下面按 type 逐一处理并更新界面；
    *   - worker.onerror 捕获 Worker 加载失败或未捕获异常，恢复按钮并提示刷新。
-   * 只应由 startAfterGate 的 go() 调用一次（started 守卫），重复调用会多开后台线程。
-   * 【2026-12-27 注】现在没有 startAfterGate 或 go() 守卫；调用点有本文件末尾（首次启动）和「重新下载模型」
-   * （清理缓存后 Worker 已被终止）。函数开头用 if (worker) return 兜底，避免重复调用多开 Worker 线程、出现两套消息回调。 */
+   * 调用点只有两处：本文件末尾（页面加载后首次启动）和「重新下载模型」按钮（清理缓存后 Worker 已被终止）。
+   * 函数开头用 if (worker) return 兜底，重复调用不会再开一个 Worker 线程，也就不会出现两套消息回调。 */
   function startWorker() {
     if (worker) return;
     worker = new Worker('tts-worker.js?v=24');
@@ -889,9 +861,9 @@
       // 引擎已导入、缺模型：开始下载；之后 Worker 逐个收到 model-data 并回 progress，都齐了才回 ready。
       if (m.type === 'need-models') { downloadModels(); return; }
       // 阶段提示可能来自 Worker 或胶水（如 load wasm、engine ready）；显示前统一经过 plainStageMessage 翻成人话。
-      // 【2026-12-27 下午注】只有尚未开始下载（idle）或已就绪（ready）时才把阶段提示写进 #progTxt；
-      // 下载中（downloading）、模型已交给 Worker 等待准备（preparing）与失败（failed）时，进度文案由下载状态机统一维护，
-      // 否则 Worker 的“正在准备语音模型…”会像旧版那样把“已下载 160.0 / 约 170 MB”覆盖掉。
+      // 只有尚未开始下载（idle）或已就绪（ready）时才把阶段提示写进 #progTxt；
+      // 下载中（downloading）、模型已交给 Worker 等待准备（preparing）与失败/取消时，进度文案由 dlRender() 与各状态处理维护，
+      // 否则 Worker 的“正在准备语音模型…”会把“已下载 160.0 / 约 170 MB”覆盖掉。
       if (m.type === 'stage') {
         // 已经报过模型下载失败时，忽略后台迟到的准备中提示，保留进度区的自然失败说明。
         if (modelLoadFailed) return;
@@ -900,9 +872,8 @@
         if (progTxt.textContent !== stageTxt) { progTxt.textContent = stageTxt; fadeUpdate(progTxt); }
         return;
       }
-      // 模型文件逐个到达 Worker（got/total）：旧代码用「已处理 n/7 项」覆盖 #progTxt，会与下载字节文案互相覆盖；
-      // 【2026-12-27 下午注】现在只记录计数，不改进度百分比与文案。下载进度只由 dl 的真实字节驱动；
-      // 文件全部交给 Worker 后进度区显示固定的“模型已下载，正在准备语音模型…”文案，直到 Worker 回 ready 才隐藏。
+      // 模型文件逐个到达 Worker（got/total）：只记录计数，不改进度百分比与文案（不能让「已处理 n/7 项」覆盖下载字节文案）。
+      // 下载进度只由 dl 的真实字节驱动；文件全部交给 Worker 后进度区显示固定的“模型已下载，正在准备语音模型…”文案，直到 Worker 回 ready 才隐藏。
       if (m.type === 'progress' && m.file && m.total) {
         workerGotModels = m.got;
         return;
@@ -952,10 +923,9 @@
         player.load();
         var dur = samples.length / m.sampleRate;
         /* 文件信息：合成耗时用 Worker 实测的 m.ms，音频时长用采样数 ÷ 实际采样率算；
-         * “44100Hz WAV”是界面上固定写出的格式说明，真实输出采样率仍以 m.sampleRate 为准。
-         * 同时隐藏进度并恢复「合成」「下载」两个按钮。
-         * 【2026-12-27 注】“界面上固定写出的格式说明”已不再成立：现在 infoTxt 只写生成耗时、音频时长和下载提示，不显示采样率。
-         * 真实输出采样率仍以 Worker 传来的 m.sampleRate 为准：它写进 WAV 头，也参与上面的时长计算。 */
+         * infoTxt 只写生成耗时、音频时长和下载提示，不显示采样率或文件格式；真实输出采样率以 m.sampleRate 为准：
+         * 它写进 WAV 头，也参与上面的时长计算。
+         * 同时隐藏进度并恢复「合成」「下载」两个按钮。 */
         // 合成结果只说用了多久、音频多长、下一步能做什么；采样率/文件头等实现细节不放到访客界面上。
         var infoTxt = '这次生成用了 ' + fmtSec(m.ms / 1000) + ' · 音频 ' + dur.toFixed(1) + ' 秒。满意的话可以下载 WAV。';
         if (fileInfo.textContent !== infoTxt) {
@@ -1118,13 +1088,11 @@
 
   /* “下载 WAV”按钮点击处理：把最近一次合成好的 lastWav（Blob）另存为本地 .wav 文件，不需要服务器参与。
    * 没有结果直接返回。用临时 <a download> 元素触发浏览器下载：
-   * 文件名由 'maomao_tts_' + 当前 UTC 时间（toISOString）截前 17 个字符（到分钟为止，形如 YYYY-MM-DDTHH:MM），
-   * 再用正则 /[-:T]/g 去掉连字符、冒号和 T，得到纯数字时间戳；例：maomao_tts_202612251430.wav。
-   * 3 秒后由 setTimeout 移除临时链接并 revokeObjectURL 释放内存（延迟释放是兼容某些浏览器异步启动下载，提前释放会失败）。
-   * 副作用：创建/点击 DOM 元素、临时 blob URL 与定时器。
-   * 【2026-12-27 注】toISOString() 的前 17 个字符实际是 "YYYY-MM-DDTHH:MM:"（多带了分钟后的冒号），
-   * 这个冒号正好被 /[-:T]/g 一起去掉，最后得到 12 位 YYYYMMDDHHMM，与上面的示例一致；文件名用的是 UTC 时间，不是本地时区。
-   * 那个 <a download> 只是临时创建、不在页面上展示的链接触发器，点完 3 秒后移除。 */
+   * 文件名由 'maomao_tts_' + 当前 UTC 时间生成：toISOString() 前 17 个字符是 "YYYY-MM-DDTHH:MM:"（到分钟为止，多带了分钟后的冒号），
+   * 再用正则 /[-:T]/g 去掉连字符、冒号和 T，得到 12 位 YYYYMMDDHHMM 时间戳；例：maomao_tts_202612251430.wav（UTC，不是本地时区）。
+   * 临时创建的 <a download> 只是一个不在页面上展示的链接触发器：点击触发下载后，3 秒由 setTimeout 移除并 revokeObjectURL 释放内存
+   * （延迟释放是兼容某些浏览器异步启动下载，提前释放会失败）。
+   * 副作用：创建/点击 DOM 元素、临时 blob URL 与定时器。 */
   dlBtn.addEventListener('click', function () {
     if (!lastWav) return;
     var a = document.createElement('a');
@@ -1202,14 +1170,12 @@
   })();
   /* “保存读音纠正”按钮点击处理：解析文本 → 保存草稿 → 重建词典文本 → 通知 Worker 热重载引擎。
    * 1) 必须同时满足 ready（引擎已就绪）且 baseLex 存在（有原始词典可改写），否则只提示并 return；
-   *    注意 baseLex 依赖 downloadModels 里那个未执行的赋值，按当前控制流它可能始终为 null（详见该处注释与汇报疑点）。
-   *    【2026-12-27 下午注】已修复：下载流程现在对单文件/多分卷统一保存 lexicon.txt 的 baseLex 原文，读音纠正不再卡在“还在准备”。
+   *    baseLex 由 downloadModels() 在下载 lexicon.txt 时对单文件/多分卷统一保存（UTF-8 原文），读音纠正不会卡在“还在准备”。
    * 2) parsed = parseLexLines(文本框内容)；没有任何有效条目就报错返回（不保存空内容，避免误清空）。
    *    有无效行但至少 1 条有效时继续，稍后以警告形式提示第一条错误、其余无效行忽略。
    * 3) 把文本框原文写进 localStorage 'ttsLex'（try/catch 静默失败）；rebuildLex 把有效条目合并进原始词典得到 rebuilt.text。
-   * 4) 禁用按钮（防连点），进度置 100% 并提示正在重载；向 Worker 发 {type:'lex-update', text: rebuilt.text}。
-   *    这里只发 text、没带 count，因此 Worker 回的 lex-ok.count 会按缺省 0 处理（已记录为疑点，未改）。
-   *    【2026-12-27 下午注】已修复：消息补上 count: parsed.entries.length，Worker 回显的已保存条数不再恒为 0。
+   * 4) 禁用按钮（防连点），进度置 100% 并提示正在重载；向 Worker 发 {type:'lex-update', text: rebuilt.text, count: parsed.entries.length}，
+   *    count 让 Worker 的 lex-ok 原样回显已保存条数（不再恒为 0）。
    * 5) 立即更新 #lexMsg 的提示/样式，并设 30 秒后无条件恢复按钮（兜底，不管成功失败）；
    *    真正的重载成功提示由 Worker 的 lex-ok 消息更新。副作用：写 localStorage、发 Worker 消息、改 DOM、设定时器。 */
   lexSaveBtn.addEventListener('click', function () {
@@ -1252,9 +1218,9 @@
     });
   }
 
-  /* 启动时机（2026-12-26：对所有人公开后简化）：
-   * /tts-web/ 是纯浏览器本地合成，不要求登录，也不再加载 Firebase 或等待任何门禁回调。
+  /* 启动时机：
+   * /tts-web/ 是纯浏览器本地合成，对所有人公开，不要求登录，也不加载 Firebase 或等待任何门禁回调。
    * 脚本加载到这里就启动 Worker：Worker 先取同源 wasm 运行时，再向主线程要公开模型（约 170MB，首次较慢，之后走缓存）。
-   * 代码仍全部在本机执行，合成文字只经 postMessage 交给同源 Worker，不上传任何服务器；也不需要任何站长令牌。 */
+   * 代码全部在本机执行，合成文字只经 postMessage 交给同源 Worker，不上传任何服务器；也不需要任何站长令牌。 */
   startWorker();
 })();

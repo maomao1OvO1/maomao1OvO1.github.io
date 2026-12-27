@@ -1,45 +1,31 @@
 <!DOCTYPE html>
 <!--
     ═══════════════════════════════════════════════════════════════════════
-    文件：games/allplayers.html —— 玩家汇总（全部游戏）
+    文件：games/allplayers.html —— 玩家汇总（全部游戏，站长专属只读页）
     ───────────────────────────────────────────────────────────────────────
-    【用途】站长专属页面：把 Firestore 中所有玩家、所有游戏的历史成绩，
-             按「玩家」分组，整理成一张总览表（每行一个玩家、每列一个游戏）。
-    【核心逻辑】
-        1. 登录校验：仅「毛毛」站长账号可查看，其余用户被挡在门 (gate) 之外。
-        2. 数据获取：用 Firestore REST API 拉取 /scores 集合全部文档。
-        3. 文档解析：文档 id 形如 "<游戏Hex>_<玩家名Hex>"，需解码还原，字段里
-           用 score / name 兜底（若文档没名字就用 id 解出的名字）。
-        4. 表格组装：列 = 玩家玩过的游戏（有数据的才展示表头），
-           行 = 玩家，每个格子填该玩家在该游戏的成绩（没玩过显示“—”）。
-        5. 排序：按「已玩游戏数量」降序，数量相同再按名字拼音排序。
-    【游戏玩法】这页不是游戏，是一个成绩汇总仪表盘（只读展示）。
-    【是否上报成绩】本页只「读取」成绩，不上报任何成绩。
-    【安全注意】本文件含 Firestore 读取「密钥」，请勿传播/打印。
+    【用途】把 Firestore scores 里所有玩家、所有游戏的历史成绩按「玩家」分组，渲染成一张总览表
+             （每行一个玩家、每列一个游戏，末列已玩数量）；本页不是游戏，不上报成绩。
+    【访问与权限】页面带 noindex,nofollow；内联脚本等 Firebase 登录状态后统一调用 site-config.js 的
+             MMOwner.isOwner(user) 判定站长（真实 Firebase User + UID 与配置相等 + emailVerified === true）：
+             通过才隐藏 #gate、显示 #panel 并 loadAll()，否则只看到友好拦截卡与回首页。
+             前端显隐只是界面门，不是授权；scores 按 firestore.rules 对所有访客公开可读，本页只发公开只读 GET、
+             不带凭据、不写 Firestore、不调用后台管理 API；页面代码只读 localStorage.theme，登录会话由 Firebase SDK 维护。
+    【依赖】/site-config.js?v=8、/gate.js?v=6、Firebase compat SDK 9.23.0（gstatic）、../firebase-config.js
+             （window.FIREBASE_CONFIG）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=26、
+             /owner/owner-admin.css?v=1、图标层 /site-icons.css?v=1 与 /site-icons.js?v=1、
+             /owner/owner-nav.js?v=1、/site-shell.js?v=27；浏览器 fetch、TextDecoder、localStorage.theme。
+             FS_KEY 是公开的 Firebase Web API Key（项目 / 应用标识），不是管理员密钥，注释与文档不要复制它的值；
+             能否读写由 firestore.rules 裁决。
+    【主要流程】① 读 localStorage.theme（只有明确保存 "light" 才保持浅色，其余情况默认给 body 加 dark-mode）→
+             ② Firebase 只初始化一次 → ③ onAuthStateChanged 用 MMOwner.isOwner 控制显隐并 loadAll →
+             ④ GET scores?key=...（未传 pageSize/pageToken，只处理 REST 默认一页，通常最多 300 条）→
+             ⑤ hex 解码 docId（hex(游戏)_hex(玩家名)）、读 score/name、聚合到 players/usedGames →
+             ⑥ 按已玩游戏数量降序、数量相同按 localeCompare 名字排序，组装表头与各玩家行（玩家名经 esc 转义）。
+    【修改注意】保留 score/name 字段兼容（name 缺失回退解码名）、hex 文档 ID 规则、玩家名 esc 转义与 GAMES 契约
+             （未知游戏键会让组装表头抛错并显示加载失败）；集合更大时后续页不会出现在汇总里，改动前要评估分页。
+             改共享资源版本号时按项目流程同步 sw.js 的 CACHE_NAME；内联脚本注释里不要出现 script 结束标签文字。
     ═══════════════════════════════════════════════════════════════════════
 -->
-<!-- 【补充说明 · 依赖、权限与修改注意】
-     用途：站长汇总所有玩家在各游戏的成绩为一张只读表格（每行一玩家，每列一游戏，末列已玩数量）。
-     依赖共享资源：/site-config.js、/gate.js、/site-shell.js、bg.css、/responsive.css、
-     /site-system.css、图标；firebase-app-compat.js 与 firebase-auth-compat.js（固定 9.23.0，gstatic CDN）
-     以及 ../firebase-config.js 提供的 window.FIREBASE_CONFIG。浏览器用到 fetch、TextDecoder、
-     localStorage.theme，没有第三方业务库。
-     访问权限：页面带 noindex,nofollow，并设计为仅站长可见；内联脚本读取 Firebase Auth 当前登录用户邮箱，
-     与源码中混淆保存的站长邮箱比较，匹配才隐藏 #gate、显示 #panel 并加载。这个隐藏只是界面门，
-     Firestore 的 scores 规则是所有访问者可读，真正敏感数据的权限不靠本页；本页不发写请求、不带凭据。
-     数据来源与去向：公开只读 GET Firestore REST 的 scores 集合，在浏览器内按玩家名分组、按游戏列展示；
-     不上报成绩、不写 Firestore、不写 localStorage、不调用后台管理 API。
-     修改注意：本页 fetch 仅请求 /scores?key=...，未传 pageSize/pageToken，实际只处理 REST 默认返回的
-     一页（通常最多 300 条），原注释“全部文档”指返回的这一页；集合更大时后续页不会出现在汇总里，改动前
-     要评估分页（本轮只补注释不改行为）。保留 score/name 的字段兼容（name 缺失回退解码名）、
-     hex 文档 ID 规则、玩家名 HTML 转义 esc 与 GAMES 契约；改共享资源版本号时按项目流程同步缓存版本。
-     内联脚本注释里不要出现 script 结束标签文字，以免浏览器提前结束脚本。 -->
-<!-- 【2026-12-27 注】上面两份旧说明里有三处历史措辞已与现状不符，请以本条为准：
-     ① 不再是“读取邮箱与混淆保存的站长邮箱比较”：站长门统一由 site-config.js 的 MMOwner.isOwner(user) 判断（真实 Firebase User + UID 与配置相等 + emailVerified === true），
-        本页不保存、不比较、不显示任何真实邮箱；普通用户/未验证用户只看到友好拦截卡。
-     ② 原注释说的“Firestore 读取密钥”就是代码里的 FS_KEY，它实际是公开的 Firebase Web API Key（项目/应用标识），不是管理员密钥，注释不复制它的值；
-        能否读写由 firestore.rules 裁决，不能把它当作秘密或授权。
-     ③ 前端隐藏/显示只是界面门；scores 本身按规则公开可读，本页只发公开只读 GET、不带凭据、不写数据。 -->
 <html lang="zh-CN">
 
 <head>
@@ -90,10 +76,9 @@ th.pname, td.pname { text-align:left; font-weight:bold; }
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
 /* ===== 表格过宽时横向滚动，避免撑破布局 ===== */
 .scroll { overflow-x:auto; }
-/* 区块：暗色模式覆写 —— body 主题脚本读 localStorage.theme，为 "dark" 时给 body 加 .dark-mode；
+/* 区块：暗色模式覆写 —— 页面脚本读 localStorage.theme，只要不等于 "light"（含从未设置）就给 body 加 .dark-mode；
    页面底色转 #121212、文字浅色，卡片保留模糊但背景压暗，表头/表格线/返回链接换成暗色紫色系。
    修改亮色配色、新增组件或表格子元素时要同步这里的对比度，否则暗色下可能看不清。 */
-/* 【2026-12-27 注】上面“为 dark 时才加 .dark-mode”是旧说法：现在的页面脚本只在明确保存 "light" 时保持浅色，其余情况（含从未设置）默认加深色类。 */
 /* ===== 深色模式配色（跟随全局 theme 变量）===== */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box, .dark-mode .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
@@ -108,9 +93,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
-<!-- 2026-12-27：站长后台统一皮肤（owner-admin.css 在旧内联 style 之后加载，统一卡片/表格/按钮并保持亮暗一致；不改本页脚本与权限）。 -->
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
+<!-- 站长后台统一皮肤：owner-admin.css 在旧内联 style 之后加载，统一卡片/表格/按钮并保持亮暗一致；不改本页脚本与权限。 -->
 <link rel="stylesheet" href="/owner/owner-admin.css?v=1">
 <meta name="description" content="玩家汇总 · 毛毛 —— 毛毛的网站">
 
@@ -119,9 +104,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <script defer src="/site-icons.js?v=1"></script>
 </head>
 
-<!-- 2026-12-27：data-admin-page="allplayers" 让统一后台导航高亮「用户与玩家」；mm-admin-page 触发统一皮肤。 -->
+<!-- data-admin-page="allplayers" 让统一后台导航高亮「用户与玩家」；mm-admin-page 触发统一皮肤。 -->
 <body class="mm-admin-page" data-admin-page="allplayers">
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口 —— 右上角固定的公共返回链接（.mm-back-home），纯静态，不依赖脚本与接口。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -129,11 +114,10 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <!-- 区块：深色主题初始化脚本 —— 见下方内联脚本说明；只读 localStorage.theme，给 body 切类，不访问网络。 -->
 <script>
 // ===== 读取深色模式 =====
-// 从 localStorage 读取主题设置；若是 "dark" 就给 body 加 dark-mode 类，
+// 从 localStorage 读取主题设置；只要不是 "light"（含从未设置）就给 body 加 dark-mode 类，
 // 使整站（含本页表格/门禁卡片）切换到深色配色。
 // 这段位于 body 开头、表格渲染之前，先定主题避免深色用户看到亮色闪烁；localStorage 是浏览器本地键值存储，
 // 此处只读不写；没有自定义函数、不会发请求，也不会改变汇总数据。
-// 【2026-12-27 注】条件实际是“不等于 light 就加 dark-mode”，即默认深色；上方“若是 dark 就加”是旧版说明。
 if(localStorage.getItem("theme") !== "light"){
     document.body.classList.add("dark-mode");
 }
@@ -178,23 +162,20 @@ if(localStorage.getItem("theme") !== "light"){
 <script>
 /* ============================================================================
    内联脚本：games/allplayers.html 玩家汇总（只读）
-   【用途】站长登录且邮箱匹配后，从 Firestore REST 读取 scores，按玩家聚合各游戏的可见成绩（同人同游戏多条时后遍历者覆盖），
+   【用途】站长登录且 MMOwner.isOwner(user) 判定通过后，从 Firestore REST 读取 scores，按玩家聚合各游戏的可见成绩（同人同游戏多条时后遍历者覆盖），
    渲染“玩家 × 游戏”表格（列只显示有数据的游戏，末列显示玩过的游戏数）。
    【加载与调用】页面解析到本脚本即执行：初始化 Firebase Auth、监听登录状态；匹配站长时调用 loadAll()。
    无其他脚本调用这些函数，也没有任何上报入口。
    【依赖】DOM：#gate、#gateWhy、#panel、#msg、#tbl；全局 firebase 与 window.FIREBASE_CONFIG（前置脚本提供）；
-   浏览器 fetch、TextDecoder、atob；Firestore REST 配置、GAMES 与混淆的 OWNER_EMAIL。
+   浏览器 fetch、TextDecoder；Firestore REST 配置与 GAMES；站长判定用 site-config.js 的 MMOwner.isOwner。
    【主要流程】① 配置常量 → ② Firebase 只初始化一次 → ③ onAuthStateChanged 判定显隐并 loadAll →
    → ④ 读 scores → ⑤ 解码 docId、解析 score/name、聚合到 players/usedGames → ⑥ 排序玩家、组装表头和行。
-   【权限与数据流向】仅发公开只读 GET，不发写请求、不写本地存储；#panel 的显示由前端邮箱匹配控制，
+   【权限与数据流向】仅发公开只读 GET，不发写请求、不写本地存储；#panel 的显示由前端 MMOwner.isOwner 判定控制，
    仅是界面门，scores 按规则对所有人公开可读；不在这里校验或发放任何管理权限。
-   【现状与修改注意】loadAll 的 fetch 没带分页参数，只处理 REST 默认返回的一页（通常最多 300 条），
-   集合更大时后续页缺失；原注释的“全部文档”指这一页返回内容，本轮只补注释不修行为。玩家名写进 innerHTML
-   前必须经过 esc 转义；字段名、hex docId 约定与 GAMES 键要保持和 report.js/ranking.html 一致。
+   【修改注意】loadAll 的 fetch 没带分页参数，只处理 REST 默认返回的一页（通常最多 300 条），集合更大时后续页缺失。
+   玩家名写进 innerHTML 前必须经过 esc 转义；字段名、hex docId 约定与 GAMES 键要保持和 report.js/ranking.html 一致。
    改共享脚本/样式版本号时按项目流程同步缓存，不在注释里写 script 结束标签文字。
    ========================================================================== */
-// 【2026-12-27 注】脚本头里“混淆的 OWNER_EMAIL”已废弃：本页不再读取或比较邮箱，站长门统一由 MMOwner.isOwner(user) 判定
-// （真实 User + UID 匹配 + 邮箱已验证）；脚本实际也未使用其依赖清单里列出的 atob。
 // ============================================================
 // Firestore REST 读取逻辑（本页核心）
 // ============================================================
@@ -202,7 +183,8 @@ if(localStorage.getItem("theme") !== "light"){
 // Firestore REST API 的请求根地址：
 // 「projects/maomao-3c9ef/databases/(default)/documents」指向本项目默认数据库。
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents";
-// Firestore 访问「密钥」（用于 REST 鉴权）。⚠️ 关键值：代码/注释里一律以「密钥」代称，勿打印。
+// Firestore REST 的 key 参数：这是公开的 Firebase Web API key（项目/应用标识），不是管理员密钥；
+// 注释与文档不要复制它的值，能否读写由 firestore.rules 决定。
 const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
 // 上面的 FS_KEY 是 Firebase Web API key，随网页对所有人公开，只是项目标识而不是管理员密钥；
 // 真正能否读写由 firestore.rules 判断（scores 公开读、创建/更新需过 goodScore 校验，删除与 special 写入仅站长）。
@@ -223,8 +205,8 @@ const GAMES = {
 // GAMES 的键必须覆盖 scores 文档解码出的 game 值；表头取 label 和 unit，未知游戏键会在组装表头时出错。
 // 本页排序只用“已玩数量 + 名字”，best 虽保留在定义中但不参与本页排序；修改游戏清单需与 rules/report.js 对齐。
 
-// ===== 站长判定（2026-12-26 统一）=====
-// 不再使用可逆的混淆邮箱，也不读显示名/本地缓存；统一调用 site-config.js 的 MMOwner.isOwner(user)：
+// ===== 站长判定 =====
+// 不使用可逆的混淆邮箱，也不读显示名/本地缓存；统一调用 site-config.js 的 MMOwner.isOwner(user)：
 // 必须当前是真实 Firebase User、uid === SITE_OWNER_UID 且 emailVerified === true。前端只控制显隐，不发放任何授权。
 
 // ===== 初始化 Firebase（只初始化一次）=====
@@ -233,17 +215,16 @@ const GAMES = {
 if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); }
 
 // ===== 监听登录状态变化：决定放行还是拦截 =====
-// 回调在每次登录状态变更时触发：已登录且邮箱=站长邮箱 → 隐藏门禁、显示数据面板并开始加载；
-// 否则显示门禁，并提示“当前登录的账号”或“请先登录”。
+// 回调在每次登录状态变更时触发：MMOwner.isOwner(user) 为真 → 隐藏门禁、显示数据面板并开始加载；
+// 否则显示门禁，并在 #gateWhy 提示“已登录非站长”或“请先登录”。
 /**
  * 匿名登录状态回调：注册后由 Firebase Auth 在初始化和每次登录/退出/刷新令牌时调用。
- * @param {object|null} user 当前 Firebase 用户；未登录为 null。取其 email 转小写与 OWNER_EMAIL 全等比较。
- * @returns {void} 不返回数据；匹配时隐藏 #gate、显示 #panel 并调用 loadAll()（每次状态变化都会重新拉取），
- * 不匹配时反向切换，并以 #gateWhy 的 textContent 显示“已登录非站长”或“请先登录”。不携带 token、不发写请求。
- * 仅控制界面显隐；本页数据接口本来公开可读，不能把这里的邮箱比较当作服务端授权或敏感数据保护。
+ * @param {object|null} user 当前 Firebase 用户；未登录为 null。交由 MMOwner.isOwner(user) 判定站长
+ *   （真实 Firebase User、UID 与配置相等且邮箱已验证）。
+ * @returns {void} 不返回数据；判定通过时隐藏 #gate、显示 #panel 并调用 loadAll()（每次状态变化都会重新拉取），
+ * 否则反向切换，并以 #gateWhy 的 textContent 显示“已登录非站长”或“请先登录”。不携带 token、不发写请求。
+ * 仅控制界面显隐；本页数据接口本来公开可读，不能把这里的站长判定当作服务端授权或敏感数据保护。
  */
-// 【2026-12-27 注】上面 JSDoc 的“取 email 转小写与 OWNER_EMAIL 全等比较”是旧实现：回调实际调用 MMOwner.isOwner(user)，
-// 要求真实 Firebase User、UID 匹配且邮箱已验证；不读 OWNER_EMAIL 也不再比较邮箱。前端仍只控制显隐，不是授权。
 firebase.auth().onAuthStateChanged(function(user){
     if (window.MMOwner && window.MMOwner.isOwner(user)) {
         // 真实站长：隐藏友好提示、恢复管理页标题，显示面板并加载公开只读成绩。
@@ -295,7 +276,7 @@ function decodeDocId(docId){
 }
 
 // ============================================================
-// loadAll：拉取全部成绩并组装汇总表
+// loadAll：读取 Firestore scores（REST 默认一页）并组装汇总表
 // ============================================================
 /**
  * 读取 scores 并重建玩家汇总表格：按玩家分组、按游戏铺列、按玩过游戏数量与名字排序后渲染。
@@ -309,8 +290,8 @@ function loadAll(){
     var msg = document.getElementById("msg");
     msg.textContent = "加载中..."; msg.className = "msg";
 
-    // 用 fetch 调用 Firestore REST：GET /scores?key=<密钥> 读取整个集合
-    // 实际只请求一次、未分页：data.documents 只包含 REST 默认返回的第一页（通常最多 300 条），
+    // 用 fetch 调用 Firestore REST：GET /scores?key=<公开 API key>，实际只请求一次、未分页
+    // data.documents 只包含 REST 默认返回的第一页（通常最多 300 条），
     // 超过一页的成绩不会出现在此汇总里。这里为只读公开 GET，FS_KEY 是公开项目标识，不是管理密钥。
     fetch(FS_BASE + "/scores?key=" + FS_KEY)
     // 匿名回调：检查 HTTP 响应是否 2xx，非成功抛出带状态码的错误交给 catch；成功则解析 JSON 交给下一段。
@@ -353,12 +334,12 @@ var docs = data.documents || [];
         });
         // 有玩过的游戏数（降序）+ 名字
         // 匿名比较器：a、b 是两个玩家行；先比较各自 games 的键数（玩过多少种不同游戏），多者排前；
-        // 相同时用 localeCompare 按运行环境默认语言区域比较昵称（原注释称拼音排序；中文环境通常为拼音次序）。
+        // 相同时用 localeCompare 按运行环境默认语言区域比较昵称（中文环境通常为拼音次序）。
         // 注意是“不同游戏数量”而不是总局数，也不是某游戏分数高低。
         rows.sort(function(a,b){
             var ca = Object.keys(a.games).length, cb = Object.keys(b.games).length;
             if (ca !== cb) return cb - ca;         // 玩得多的排前面
-            return a.name.localeCompare(b.name);   // 数量相同则按拼音排序
+            return a.name.localeCompare(b.name);   // 数量相同按运行环境语言区域排序（中文通常为拼音）
         });
 
         // ---- 组装表头：玩家列 + 每个已玩游戏的列 + “已玩”统计列 ----
@@ -412,9 +393,9 @@ function esc(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与汇总数据读写。 -->
-<!-- 2026-12-27：统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与公开成绩读取）。 -->
+<!-- 统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与公开成绩读取）。 -->
 <script src="/owner/owner-nav.js?v=1" defer></script>
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 </html>

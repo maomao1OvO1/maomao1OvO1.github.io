@@ -5,7 +5,7 @@
      【用途】让访客输入一个秒数（默认 1 秒），点「开始震动」后通过网页振动 API 让设备振动，
             点「停止震动」立即停止。本页只做振动时长的手动测试，不测试振动强度或节奏。
      【依赖】/site-config.js?v=8（站点配置，普通脚本先加载）、../hardware.css（本目录共享部件与深色兜底）、
-            /site-system.css?v=25（主站样式体系，含返回主站按钮）、/site-shell.js?v=26（defer 的共享外壳，
+            /site-system.css?v=26（主站样式体系，含返回主站按钮）、/site-shell.js?v=27（defer 的共享外壳，
             会补全导航并隐藏 .hardware-back）。本页没有独立 JS 文件，逻辑都在两个内联脚本里。
      【主要 DOM】#time（秒数输入框，min=0.1、step=0.1，点击按钮时由 vibrate 读取）；
             button[onclick=vibrate()] / button[onclick=stopVibrate()]；button.hardware-back；
@@ -67,7 +67,7 @@ button {
 
 <!-- 区块：深色模式覆盖层（body.dark-mode）。选择器与颜色与全站深色体系对齐；
      每条都带 !important，用来压过本页上方基础样式及 hardware.css 里的浅色规则，因此不要删除。
-     注意此 style 位于 /site-system.css?v=25 之前，共享样式后加载可能再次覆盖同名视觉属性。 -->
+     注意此 style 位于 /site-system.css?v=26 之前，共享样式后加载可能再次覆盖同名视觉属性。 -->
 <style>
 /* ==== 深色模式·黑调覆盖层(主站深色体系) ==== */
 body.dark-mode{
@@ -98,7 +98,7 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="📳 硬件测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -109,7 +109,7 @@ body.dark-mode .hardware-back{
 <body>
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：主站返回链接（.mm-back-home）。样式来自 /site-system.css?v=25，/site-shell.js?v=26 会接管外壳导航。 -->
+<!-- 区块：主站返回链接（.mm-back-home）。样式来自 /site-system.css?v=26，/site-shell.js?v=27 会接管外壳导航。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：振动测试标题与时长输入。输入框 id="time"，初始 value="1" 秒；
@@ -147,16 +147,16 @@ body.dark-mode .hardware-back{
 /*
  * vibrate —— 读取输入框里的秒数并让手机振动指定时长。
  * @returns {undefined} 没有返回值；结果通过浏览器振动和 alert 弹窗体现。
- * 副作用：弹窗提示非法输入或不支持；调用 navigator.vibrate 触发硬件振动（需要浏览器允许且通常在用户手势中）。
+ * 副作用：弹窗提示有限正数校验失败或不支持；调用 navigator.vibrate 触发硬件振动（需要浏览器允许且通常在用户手势中）。
  */
 function vibrate() {
 
     // 输入框是 type=number，但 value 始终是字符串：Number("") 为 0（空值会被下面拦下），Number("abc") 为 NaN。
     const seconds = Number(document.getElementById("time").value);
 
-    // NaN <= 0 为 false，但 NaN 输入会被浏览器数字框自身挡住；这里同时拦截 0 和负数。
+    // 用 Number.isFinite 同时拦截 NaN/Infinity，再拦截 0 和负数。
     // 输入框 min 属性只是界面约束，手动输入或脚本仍然可以绕过，所以必须在 JS 里再判一次。
-    if (seconds <= 0) {
+    if (!Number.isFinite(seconds) || seconds <= 0) {
         alert("请输入大于 0 的数字");
         return;
     }
@@ -184,13 +184,17 @@ function vibrate() {
  * stopVibrate —— 立即取消正在进行的网页振动。
  * @returns {undefined} 无返回值。
  * 副作用：调用 navigator.vibrate(0)；0 毫秒是规范约定的“取消振动”写法（也能传入空数组）。
- * 注意：这里没有像 vibrate() 那样做特性检测，在不支持该 API 的浏览器上点击可能抛 TypeError（现状仅记录，未改）。
+ * 注意：这里也做了 "vibrate" in navigator 特性检测，不支持的浏览器静默跳过。
  */
 // 停止震动
 function stopVibrate() {
 
-    // 传 0 表示取消当前或排队的振动；如果根本没在振动则是无害的空操作。
-    navigator.vibrate(0);
+    // 传 0 表示取消当前或排队的振动；先做特性检测，不支持的浏览器直接跳过，避免抛 TypeError。
+    if ("vibrate" in navigator) {
+
+        navigator.vibrate(0);
+
+    }
 
 }
 
@@ -222,19 +226,11 @@ function stopVibrate() {
  */
 function applyMainTheme(){
 
-    /*
-     * 读取主站保存的主题
-     *
-     * 这里同时兼容常见的 darkMode
-     * 和 theme 两种保存方式
-     */
+    // 读取主站保存的主题键 "theme"；只有 "light" 才是浅色。
 
-    // 两套键名是兼容历史上不同页面/旧版主站的写法：新键 darkMode 用 "1" 表示深色，
-    // 另一套 theme 用 "dark" 表示深色；任一命中即为深色。不要随意只改其中一套，否则旧访客主题会丢失。
-    // 【2026-12-27 注】theme 的实际判断是 `!== "light"`：只有明确保存 "light" 且 darkMode 不为 "1" 才移除
-    // dark-mode，未保存 theme 时也会判为深色（全站默认深色）；上面“theme 用 dark 表示深色”的说法不准确。
+    // 跟随主站现行主题约定：只读 "theme" 键，不为 "light"（含未保存）一律默认深色，只有明确保存 "light" 才移除 dark-mode。
+    // 不再读取已弃用的旧键 darkMode，避免旧键残留把已切到浅色的用户又显示成深色。
     const dark =
-        localStorage.getItem("darkMode") === "1" ||
         localStorage.getItem("theme") !== "light";
 
     // 第二个参数为布尔值：true 添加 dark-mode、false 移除，重复调用是幂等的。
@@ -261,7 +257,7 @@ onclick="location.href='../index.html'">
 </button>
 
 <!-- 区块：主站共享外壳（导航/页脚等，defer 延迟到 HTML 解析后执行）；位于 body 末尾，不阻塞上面的测试逻辑。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 </html>

@@ -1,64 +1,33 @@
 // ============================================================================
-// report.js v3 —— 小游戏排行榜成绩上报脚本（Firestore 云数据库直连版）
-// 这是全站「比分上报」的核心：小游戏打完一局时会调用 reportScore(游戏id, 分数)，
-// 把成绩写进 Google Firestore 云数据库，供 games/ranking.html 排行榜页读取展示。
-// 玩家名取自网站本地保存的昵称 localStorage["playerName"]，没有则叫「匿名玩家」。
-//
-// 【站长专属逻辑】本脚本本身不做站长校验（上报是公开的，任何人都能写成绩）；
-//   站长/管理员校验只出现在 admin.html / users.html 等「管理页」，那里才会用
-//   Firebase Auth + isMaoMao 判定。因此在 report.js 里看不到登录判断。
-//
-// 【数据来源】游戏结束后玩家成绩直连 Firestore REST API 写入（不再经过自建服务器），
-//   排行榜页 ranking.html 也直读同一份 Firestore，两端数据天然一致。
-//
-// 【安全点】Firestore REST 走 Web API 密钥（记为「密钥」，实际值在 FS_KEY 常量里），
-//   该密钥仅能访问「成绩写入」这一层；真正的「删除/改名」这类敏感操作需要站长
-//   登录后的 ID token（见 admin.html）。展示时由 ranking.html 做 XSS 转义。
-//
-// 【v3 改动记录】保留 v2 的大核心——失败自动重试 + 待传队列(localStorage 补传)
-//   + 15s 超时，这是本文件最值得讲透的机制（详见下方 flushQueue 注释）。
-// ============================================================================
-// 【补充说明：用途、加载与权限】
-// 用途：提供全局 reportScore(game, score)，供各小游戏结束时上报一局成绩；同时把待传队列存到浏览器
-// localStorage 并在页面加载、网络恢复后的重试里补传。加载方（均为 game 脚本，引用带 ?v=4）：
-// 2048.html、snake.html、typing.html、guess.html、gomoku.html、chess.html、fish.html、go/index.html；
-// Node 回归由 games/test/report.test.cjs 通过 require 加载（只测纯函数与常量，不走上传流程）。
-// 依赖：浏览器 localStorage（键 playerName、reportPending）、fetch、TextEncoder、AbortController（可选）、
-// setTimeout/clearTimeout、document 与 showToast 自己创建的浮动提示；没有第三方库或管理员凭据。
-// 主要流程：① reportScore 校验分数、清洗昵称 → ② 读队列并与同游戏同名待传项合并（最多 50 条）→
-// ③ 先 saveQueue 落盘，再 flushQueue → ④ 取队首 POST 创建，409 用 PATCH 只改 score/ts；成功/被拒绝都出队，
-// 网络失败或超时递增 fail，最多 3 次、隔 3 秒重试，用尽后留给下一次页面加载 → ⑤ load 时清零 fail 再补传。
-// 权限与安全：scores 的公开 create/update 由 firestore.rules 的 goodScore 检查字段白名单和分数范围，
-// 本脚本不登录也不带 ID token；FS_KEY 是随前端公开的 Firebase Web API key，不是管理密钥。上面的前端校验
-// 只能挡住误填和随手污染，不能证明成绩真实（可直接调用 REST 伪造合法范围），不是防作弊；禁止用前端校验
-// 或隐藏入口当权限，不要放宽规则。删除与 special 写入的站长权限由规则/后台 API 校验，不在本脚本内。
-// 修改注意：字段名（game/name/score/ts）、分段十六进制 docId、与 firestore.rules goodScore 及
-// ranking.html/GAMES 对齐的分数界限、队列键与重试常量都不能随意改；纯函数是 Node 测试入口，保持无 DOM
-// 依赖和 module.exports。改本文件后要按项目流程更新引用页的 report.js?v=5 与 sw.js 的 CACHE_NAME；
-// 本地测试不得发真实 Firestore 请求，也不要把真实凭据写进代码或注释。以上是对旧注释的补充与现状说明。
-//
-// 【2026-12-27 更新：登录态门槛 + 统一提示 + 队列并发修复】
-//   1) 未登录/游客不再提交：Firestore 的 scores 规则仍然允许公开写入（本轮不改规则），但前端在
-//      reportScore 与 flushQueue 里判定身份：只有「已登录的非匿名账号」才会入队/发送；未登录与游客
-//      （含 login.js 的匿名游客 guestMode）只显示统一提示「游客成绩不会上榜，想上榜请登录」，不写队列、
-//      不发请求。判定优先用 site-config.js 的 MMOwner 广播出的真实 Firebase User（普通用户也能收到第二参
-//      user，isAnonymous===true 视为游客）；Firebase 还没回调/离线时回退读 login.js 写入的展示缓存
-//      localStorage.guestMode / authUser（只是行为层判断，可被篡改，不能当权限，规则才是权限边界）。
-//   2) 统一提示：不再自己弹 #rToast；每次 reportScore 通过动态加载的 js/score-feedback.js + .css
-//      显示同一套面板（role=status、可关闭、不挡操作）。状态：上传中/排队、网络重试中、已上榜/已上传、
-//      已保存在本机待重试、被服务器拒绝（4xx，附原因与“重试”按钮）、游客/未登录。每局调用只对应一个
-//      ticket，同一面板只更新文字，不会叠多个提示；状态文字由本文件集中定义，各游戏页不用各写一套。
-//   3) 队列健壮性：同游戏同名有一局正在发送时，新一局追加到队尾而不是原位覆盖（旧实现会让在途请求的
-//      完成回调把新成绩一起 shift 掉）；出队改为按条目 key 精确删除。HTTP 429/5xx 归为可重试（与原网络
-//      异常同样重试最多 3 次并留在本地）；HTTP 4xx（规则拒绝等）不自动重试、出队并显示原因；失败的
-//      最近一局保存在内存 lastFailed，提示里的“重试”按钮可把它重新排到队首再发。
-//   4) reportScore 现在返回 Promise（解析为最终状态对象 {status, game, score, ...}）；旧调用方忽略返回值
-//      完全不受影响。window.MMScoreReport.retry() 对应提示里的“重试”按钮，供测试/外部调用。
-//      Node 回归 games/test/report.test.cjs 仍只 require 纯函数，不触发任何网络或 DOM。
+// report.js（引用版本 ?v=5）—— 小游戏排行榜成绩上报脚本（Firestore REST 直连）
+// 用途：提供全局 reportScore(game, score)，各小游戏结束时上报一局成绩；排行榜页直读同一份 Firestore。
+// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=5 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index）；
+//   Node 回归由 games/test/report.test.cjs 通过 require 加载（只测纯函数与常量，不走上传流程）。
+// 依赖：浏览器 localStorage（playerName、reportPending、guestMode、authUser）、fetch、TextEncoder、AbortController（可选）、
+//   setTimeout/clearTimeout、document；提示资源为动态加载的 js/score-feedback.css/js；无第三方库或管理员凭据。
+// 主要流程：
+//   ① reportScore 校验分数、判断登录态（未登录/游客只提示、不入队、不发送）、清洗昵称；
+//   ② 同游戏同名已有待传项则原位更新（在途条目不覆盖，追加到队尾，避免旧请求回调误删新成绩），队列最多 50 条；
+//   ③ 先 saveQueue 落盘，再 flushQueue 取队首 POST 创建；遇到 409 用 PATCH 只改 score/ts；
+//   ④ 网络异常/超时与 HTTP 429、5xx 可重试：fail+1，最多 3 次、隔 3 秒重试，用尽后条目保留在本地；
+//      HTTP 4xx（规则拒绝等）不自动重试、出队并显示原因；成功或被拒后出队并继续下一条；
+//   ⑤ 页面 load 时（已登录且队列非空）清零 fail 并延迟补传；MMOwner 登录回调在身份变为已登录时也清零历史队列 fail 并补传。
+//   重试用尽的条目会留在队首阻塞后续条目；用户点提示里的“重试”可清零 fail 并把最近一局移回队首立即重发。
+// 登录态：优先 MMOwner.onChange 广播的真实 Firebase User（isAnonymous===true 视为游客）；Firebase 未回调时回退读
+//   login.js 的 localStorage.guestMode/authUser（仅行为层，可被篡改，不是权限边界）。
+// 提示：统一通过 js/score-feedback.js 面板（动态加载、状态由本文件定义）；提示脚本加载失败时退回 showToast 纯文本。
+// 权限与安全：scores 的公开 create/update 由 firestore.rules 的 goodScore 检查字段白名单与范围；本脚本不登录、不带
+//   ID token；FS_KEY 是随前端公开的 Firebase Web API key，不是管理密钥。前端校验只挡误填与随手污染，不能证明
+//   成绩真实（可直接调用 REST 伪造合法范围），不是防作弊；禁止用前端校验或隐藏入口当权限，不要放宽规则。
+//   删除与 special 写入的站长权限由规则/后台 API 校验，不在本脚本内。
+// 修改注意：字段名（game/name/score/ts）、分段十六进制 docId、与 firestore.rules goodScore 及排行榜对齐的分数界限、
+//   队列键与重试常量都不能随意改；纯函数是 Node 测试入口，保持无 DOM 依赖与 module.exports。改本文件后按项目
+//   流程更新引用页的 report.js?v=5 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
+//   写进代码或注释。
 // ============================================================================
 
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents"; // Firestore REST API 基础地址（项目+数据库路径）
-const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // Web API 密钥，拼接在 query 上做只读/写入放行（记为「密钥」，勿外泄）
+const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // 公开的 Firebase Web API Key（项目标识，不是管理员密钥）
 // 说明：FS_KEY 是公开 Web API key，前端源码里可见；它不是管理员密钥，分数写入仍要过 rules 校验。
 const PENDING_KEY = "reportPending";   // localStorage 里「待传队列」的键名：一个数组，每项 {game,score,name,ts,fail}
 const MAX_RETRY = 3;    // 单条成绩最多自动重试的次数（超过就不再自动发，保留在本地待下次页面打开再补传）
@@ -74,10 +43,10 @@ const SCORE_FEEDBACK_VERSION = "1"; // js/score-feedback.js/.css 的缓存版本
 // 再触发一次尝试发送。即使当前没网，成绩也已经安全落在本地，等网络恢复后会自动补传。
 //   参数：game  —— 游戏 id（如 "snake"、"2048"）
 //         score —— 本局分数（数字）
-//   返回：无返回值；传入非法分数（非数字 / NaN）时直接忽略。
+//   返回：Promise，解析为最终状态对象（invalid/guest/uploaded/rejected/saved/superseded）；
+//         旧调用方忽略返回值不受影响。未登录/游客只显示提示，不入队、不发送。
 // ============================================================================
-// 【2026-12-27 注】上面的“返回：无返回值”已更新为返回 Promise（忽略返回值仍兼容）；新增“未登录/游客不提交”。
-// 2026-12-23 安全加固：只接受白名单游戏 + 有限整数 + 合理范围，昵称清洗/限长
+// 安全加固：只接受白名单游戏 + 有限整数 + 合理范围，昵称清洗/限长
 // GAME_LIMITS：每款游戏的闭区间 [min, max]（包含两端），必须与 firestore.rules 的 goodScore 一致，
 // 并覆盖 gameOk/排行榜 GAMES 的全部八个 id；新增游戏要三处一起评估，不要只改前端。
 // 强调：这些上下限与 normalizeScore 的归一化只能减少明显异常数据，前端可被绕过、分数真实性无法由
@@ -147,7 +116,7 @@ function normalizeScore(game, score) {
  * 纯函数：不修改 raw。因为开发者工具或旧版本都能改 localStorage，必须逐字段验证重建，extra 字段不拷贝
  * （剥离 __proto__ 等注入，避免原型污染，也不会把恶意属性写回队列）；无效分数/对象直接丢弃。
  * ts 要求有限正数则向下取整为整数，否则补 Date.now()；fail 须为非负整数并夹到 MAX_RETRY，否则归零。
- * 【2026-12-27 注】只输出五个白名单字段是故意约束：队列条目不新增 id/身份字段，在途识别用 itemKey() 在内存里算。
+ * 只输出五个白名单字段是故意约束：队列条目不新增 id/身份字段，在途识别用 itemKey() 在内存里算。
  */
 function normalizeEntry(raw) {
     if (!raw || typeof raw !== "object") return null;
@@ -161,7 +130,7 @@ function normalizeEntry(raw) {
 }
 
 // ============================================================================
-// 登录态判定（2026-12-27 新增）
+// 登录态判定
 // 需要区分：游客（未登录或匿名账号）→ 成绩不入队、不上传、不上榜；
 //          已登录的非匿名账号 → 正常入队上传。
 // 真实来源：site-config.js 的 MMOwner.onChange(callback) 在 Firebase Auth 就绪后回调 (isOwner, authUser)；
@@ -247,7 +216,7 @@ if (typeof window !== "undefined" && window.MMOwner && typeof window.MMOwner.onC
 }
 
 // ============================================================================
-// 统一成绩提示（2026-12-27 新增）
+// 统一成绩提示
 // report.js 动态加载 /js/score-feedback.css 与 /js/score-feedback.js（按本脚本自身地址推导站点根，
 // 所以 fish/snake/棋类等页面不用改 <head> 也能生效）。面板只有一个：每次 reportScore 生成一个 ticket，
 // 状态变化只更新文字；ticket 不是最近一局时只更新内部状态、不覆盖当前提示。
@@ -462,7 +431,7 @@ function reportScore(game, score) {
 
     var signIn = getSignInState();
     if (!signIn.signedIn) {
-        // 2026-12-27：未登录与匿名游客不提交（前端行为层；Firestore 规则仍是公开写，由服务端规则兜底权限）。
+        // 未登录与匿名游客不提交（前端行为层；Firestore 规则仍是公开写，由服务端规则兜底权限）。
         presentGuestFeedback(game, cleanScore);
         return Promise.resolve({ status: "guest", source: signIn.source, game: game, score: cleanScore });
     }
@@ -618,18 +587,13 @@ function buildDoc(item) {
 // ============================================================================
 // ★★ 发送队列 flushQueue() —— 本文件最核心的「断网补传」机制 ★★
 // 设计思路：所有成绩先落地到 localStorage 队列，然后「一次只发队首一条」；
-// 发成功就出队；发失败就累加次数，能重试就隔 3 秒重试；重试 3 次仍不行就保留在本地，
-// 等用户下次打开页面自动补传。因此哪怕完全没网，成绩也不会丢失。
-// 流程：①全局锁防并发 → ②读队列、队空或失败次数用尽则停 → ③AbortController 15s 超时
-// → ④POST 创建，遇 409（同名已存在）改 PATCH 覆盖 score/ts → ⑤成功出队并继续下一条；
-// 失败则 fail+1，未到上限隔 3 秒重试，到上限弹 toast 并留给下次页面加载补传。
-// ============================================================================
-// 【2026-12-27 注】上面的旧流程已更新：
-//   · 入口先检查登录态：未登录/游客直接返回，不补传；成功后按条目 key 出队（不再盲 shift）。
-//   · 只有网络异常/超时与 HTTP 429、5xx 进入 fail 计数重试；HTTP 4xx（规则拒绝、格式错误等）不再当作
-//     “静默出队”，而是出队 + 给最近一局显示统一中文原因与“重试”按钮。
-//   · 重试用尽后条目仍保留在队列里阻塞后续条目；最近一局提示“已保存在本机，可点重试”，retryLastReport()
-//     会把 fail 清零并把该条移回队首立即重发。
+// 成功出队；失败累加次数，可重试的隔 3 秒重试；重试 3 次仍不行就保留在本地，等下次页面加载
+// 或用户点“重试”再补传。因此哪怕完全没网，成绩也不会丢失。
+// 流程：①入口检查登录态（未登录/游客直接返回）与发送锁 → ②读队列、队空或失败次数用尽则停（用尽时
+// 提示“已保存在本机”，条目留在队首阻塞后续）→ ③AbortController 15s 超时 → ④POST 创建，
+// 遇 409（同名已存在）改 PATCH 覆盖 score/ts → ⑤成功按条目 key 出队并继续下一条。
+// 失败分类：网络异常/超时与 HTTP 429、5xx 记 fail+1 并重试；HTTP 4xx（规则拒绝、格式错误等）不自动重试，
+// 出队并给最近一局显示统一中文原因与“重试”按钮。retryLastReport() 会清零 fail 并把该条移回队首立即重发。
 // flushing / inflightKey 已在文件顶部常量区提前声明（var，避免顶层 MMOwner 同步回调时的暂时性死区）。
 
 /**
@@ -639,7 +603,7 @@ function buildDoc(item) {
  */
 function flushQueue() {
     if (flushing) return;                      // 已在发送则直接返回，避免并发
-    if (!getSignInState().signedIn) return;    // 2026-12-27：未登录/游客不发送、不补传
+    if (!getSignInState().signedIn) return;    // 未登录/游客不发送、不补传
     const q = loadQueue();                     // 每次调用重新读存储里的最新队列，避免覆盖其他调用刚入队的成绩
     if (q.length === 0) return;                // 没有待传，结束
     const head = q[0];                         // 只看队首（一次只发一条）
@@ -901,7 +865,7 @@ if (typeof window !== "undefined" && window.addEventListener) {
     // 匿名 load 回调（在浏览器整页 load 后调用一次，并延迟 800ms 启动队列）：
     // ① 读本地队列；② 把所有条目的 fail 重置为 0，给上次重试用尽的历史成绩新一轮机会；
     // ③ 保存回本地；④ 等 800ms 让首屏资源先加载，再触发 flushQueue 逐条补传。
-    // 【2026-12-27 注】补传前先看登录态：未登录/游客不补传（也不清零 fail）；登录态确认后由 MMOwner 回调触发补传。
+    // 补传前先看登录态：未登录/游客不补传（也不清零 fail）；登录态确认后由 MMOwner 回调触发补传。
     // @returns {void} 不返回数据；副作用是写 localStorage 并安排发送。Node 下 window 未定义，不注册此监听。
     window.addEventListener("load", () => {
         setTimeout(function () {
@@ -929,7 +893,7 @@ if (typeof window !== "undefined" && window.addEventListener) {
  * @param {number} [ms=2600] 保持可见多少毫秒后开始淡出（0 或省略时用默认 2600）。
  * @returns {void} 无返回值；副作用是在首次调用时向 body 追加 #rToast 浮层，之后复用并改文字/透明度与定时器。
  * 浮层只是界面提示，不改变上传状态；是否真的保留/重试由 flushQueue 的队列逻辑决定。
- * 【2026-12-27 注】正常流程已改用统一的 js/score-feedback.js 面板；本函数仅在提示脚本加载失败时作纯文本兜底保留。
+ * 正常流程使用统一的 js/score-feedback.js 面板；本函数仅在提示脚本加载失败时作纯文本兜底保留。
  */
 function showToast(msg, ms) {
     ms = ms || 2600;                           // 默认显示 2.6 秒

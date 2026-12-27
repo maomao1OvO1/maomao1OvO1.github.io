@@ -12,7 +12,7 @@
 # 怎么使用（历史留档）：在旧单文件游戏所在目录运行 python3 p_v825.py（脚本读写相对路径 p='game.html'）；不接收参数。当前 src/ 多文件版本不适用，不要对当前 checkout 运行。
 # 依赖：Python 3 标准库 io；纯字符串替换，不执行 JS。
 # 风险与副作用：assert s.count(old)==1 要求锚点全篇只出现一次，否则在写回前抛错；成功后 io.open(p, 'w') 覆盖同目录 game.html（无备份、无幂等检查）。
-#   替换文本里还带了一段提醒注释：以后新增图鉴页签必须补 on() 绑定，test/deep45_uiwiring.js 会自动检查（【2026-12-27 注】该测试属于旧测试目录，是否仍与当前版本同步需另查）。
+#   替换文本里还带了一段提醒注释：以后新增图鉴页签必须补 on() 绑定，test/deep45_uiwiring.js 会自动检查（该测试属于旧测试目录，是否仍与当前版本同步需另查）。
 # 改版注意：以后新增图鉴页签请同时在 src/ 源文件的页签 ids 表、bookRender 分支与 on() 绑定处三处补全，并跑对应 UI 接线测试。
 import io
 p='game.html'; s=io.open(p,encoding='utf-8').read()

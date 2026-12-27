@@ -17,7 +17,7 @@
 只重画一枚后记得递增引用页的 site-icons.js?v=（及其它受影响缓存版本）并同步 sw.js 的 CACHE_NAME。
 """
 # ============================================================================
-# 【2026-12-27 注】给第一次读本脚本的人：文件结构、现状核对与改动范围
+# 给第一次读本脚本的人：文件结构、现状核对与改动范围
 # ----------------------------------------------------------------------------
 # 一、这个文件在网站里的位置
 #   站点页面里的原创图标全部来自本脚本输出的 assets/icons/<slug>.png。Python 只在本地生成 PNG 时运行，
@@ -33,7 +33,7 @@
 #   · 当前登记 107 枚图标，与 assets/icons/ 下 107 个 PNG、ICON_TITLES 的 107 个键一致。
 #   · 每个 @icon 函数的说明以函数首行 docstring 为主，函数体内再用 # 注释讲绘制细节。Python 的 docstring 是字符串 token，
 #     去注释等价校验不会忽略它，所以本轮只新增 # 注释、不改任何已有 docstring 文本；旧 docstring 与代码有出入时，
-#     保留原文并在函数体内追加【2026-12-27 注】澄清，一切以代码为准。
+#     注释以代码现状为准；docstring 与实现不一致时以函数体内的说明与代码为准。
 #   · --only 不是模糊搜索：先要求是完整 slug；不是的话按“子串包含”找候选，恰好一个才采用，0 个或多个都报错退出并列出候选/全部 slug。
 #   · --scale 2 的 192px 大图写到 ROOT.parent/_tmp/icons-preview/icons-192/（仓库的父目录下的 _tmp，不是系统临时目录，也不进仓库）；
 #     默认 scale=1 才写仓库 assets/icons/。脚本没有输出自检断言（只靠 render_icon 对未知 slug 抛 KeyError），改完要靠人眼/大图检查。
@@ -51,9 +51,9 @@ from PIL import Image, ImageDraw
 # ---------------------------------------------------------------------------
 # 基础常量与颜色工具
 # ---------------------------------------------------------------------------
-# 【2026-12-27 注】ROOT 是仓库根目录：本文件位于 scripts/ 下，所以取 parent.parent；下面的 assets/icons 与仓库外预览目录都由它推算。
+# ROOT 是仓库根目录：本文件位于 scripts/ 下，所以取 parent.parent；下面的 assets/icons 与仓库外预览目录都由它推算。
 ROOT = Path(__file__).resolve().parent.parent
-# 【2026-12-27 注】尺寸约定：FINAL=96 是网站实际使用的 PNG 边长（页面按 24/32/48px 显示，2x/3x 屏也清晰）；
+# 尺寸约定：FINAL=96 是网站实际使用的 PNG 边长（页面按 24/32/48px 显示，2x/3x 屏也清晰）；
 #   K=4 是“超采样”倍率：先在 4 倍大的 384×384 画布（DRAW）上按设计坐标画，再用 LANCZOS 缩到 96×96，边缘因此平滑无锯齿。
 #   改 FINAL 或 K 会同时改变所有图标的输出尺寸与坐标换算，必须同步 CSS、页面引用与 sw.js，不要只改这里。
 FINAL = 96          # 网站实际拿到的 PNG 边长（px）
@@ -74,7 +74,7 @@ def mix(a, b, t):
 
 # 色板：top 是陶牌上部亮面，base 是下部主色，rim 是最底下的深色陶土边，hi 是少量高光/点缀色。
 # 这些中间色均由站点的 --mm-brand / --mm-accent / --mm-mint / --mm-warn 等色系延展，适合亮暗两套表面。
-# 【2026-12-27 注】PALETTES 的 8 套色板：violet（紫罗兰）、grape（葡萄紫，整体最深）、orchid（兰花紫粉）、mint（薄荷）、
+# PALETTES 的 8 套色板：violet（紫罗兰）、grape（葡萄紫，整体最深）、orchid（兰花紫粉）、mint（薄荷）、
 #   apricot（杏橙）、amber（琥珀金）、berry（莓红）、sky（天蓝）。图标函数通过 @icon(slug, "色板名") 选用其中一套。
 #   每套虽然都带了 hi（亮色点缀），但当前代码只读取 top/base/rim（见 clay_tile）；hi 目前只是备查数据，没有绘制代码引用它。
 #   想让某枚图标用上 hi，可在该图标函数里写 rgb(PALETTES["色板名"]["hi"])（那属于改行为，需要重新生成并检查画面）。
@@ -109,7 +109,7 @@ BRONZE = rgb("#F4A66F")
 BRONZE_RIM = rgb("#B2603C")
 SKY_LIGHT = rgb("#C6E5FF")
 TONGUE = rgb("#F07699")
-# 【2026-12-27 注】上面这些是“图案层”的常用色（不是陶牌色板）：CREAM 奶油白（主笔触/眼白/高光/星屑），PAPER 暖纸色（分层/阴影），
+# 上面这些是“图案层”的常用色（不是陶牌色板）：CREAM 奶油白（主笔触/眼白/高光/星屑），PAPER 暖纸色（分层/阴影），
 #   GOLD / GOLD_DEEP / GOLD_LIGHT 金色三阶（深、中、浅），PINK / PINK_DEEP 莓粉两阶，MINT / MINT_DEEP / TEAL_DARK 薄荷与深青，
 #   LILAC 淡紫，PLUM / PLUM_DEEP 深梅（眼睛、线条、窗孔、孔洞等“深色信息”），SILVER / SILVER_RIM、BRONZE / BRONZE_RIM 预留未用，
 #   SKY_LIGHT 浅蓝（眼泪/冰），TONGUE 莓粉（蛇信子）。不同图标复用同一常量，全站配色才一致。
@@ -117,7 +117,7 @@ TONGUE = rgb("#F07699")
 
 def s(value: float) -> int:
     """96 设计坐标 → 超采样画布像素坐标。"""
-    # 【2026-12-27 注】所有绘图函数里的坐标都是 0–96 的“设计坐标”（与最终 96px 成品 1:1 对应，可带小数），进 Painter 后统一乘 K=4 画到 384 画布。
+    # 所有绘图函数里的坐标都是 0–96 的“设计坐标”（与最终 96px 成品 1:1 对应，可带小数），进 Painter 后统一乘 K=4 画到 384 画布。
     return int(round(value * K))
 
 
@@ -130,32 +130,32 @@ class Painter:
 
     def rounded(self, box, radius, fill, outline=None, width=0):
         """画圆角矩形；radius 是设计像素，width 是描边设计像素。"""
-        # 【2026-12-27 注】box=(左, 上, 右, 下) 用设计坐标；四角圆角半径统一为 radius；width=0 表示不描边，fill=None 表示只描边。
+        # box=(左, 上, 右, 下) 用设计坐标；四角圆角半径统一为 radius；width=0 表示不描边，fill=None 表示只描边。
         self.draw.rounded_rectangle(tuple(s(x) for x in box), radius=s(radius), fill=fill, outline=outline, width=s(width) if width else 0)
 
     def rect(self, box, fill):
         """画普通直角矩形（用于像素风塔身的阶梯块）。"""
-        # 【2026-12-27 注】直角实心矩形，不支持描边与圆角；像素阶梯、像素星点与色条都用它。
+        # 直角实心矩形，不支持描边与圆角；像素阶梯、像素星点与色条都用它。
         self.draw.rectangle(tuple(s(x) for x in box), fill=fill)
 
     def ellipse(self, box, fill=None, outline=None, width=0):
         """画椭圆/正圆；box=(左,上,右,下)。"""
-        # 【2026-12-27 注】box 是外接矩形（设计坐标）；fill 填实、outline 描边、width 描边宽度；不传 fill 就只画空心轮廓线。
+        # box 是外接矩形（设计坐标）；fill 填实、outline 描边、width 描边宽度；不传 fill 就只画空心轮廓线。
         self.draw.ellipse(tuple(s(x) for x in box), fill=fill, outline=outline, width=s(width) if width else 0)
 
     def dot(self, cx, cy, radius, fill):
         """以 (cx,cy) 为圆心画实心圆点。"""
-        # 【2026-12-27 注】内部转成外接方框 (cx-r, cy-r, cx+r, cy+r) 再调 ellipse；圆点直径 = 2×radius 设计像素。
+        # 内部转成外接方框 (cx-r, cy-r, cx+r, cy+r) 再调 ellipse；圆点直径 = 2×radius 设计像素。
         self.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=fill)
 
     def poly(self, points, fill):
         """画实心多边形；points 为 [(x,y), …]。"""
-        # 【2026-12-27 注】顶点按给出顺序连接并自动首尾闭合；fill 只能是纯色（渐变/半透明高光由 clay_tile 的图层或调用方叠层完成）。
+        # 顶点按给出顺序连接并自动首尾闭合；fill 只能是纯色（渐变/半透明高光由 clay_tile 的图层或调用方叠层完成）。
         self.draw.polygon([(s(x), s(y)) for x, y in points], fill=fill)
 
     def stroke(self, points, fill, width):
         """画粗圆头折线：Pillow 的 joint='curve' 让拐角圆润，两端再补圆帽。"""
-        # 【2026-12-27 注】width 是设计像素线宽；端点坐标是圆帽的圆心（半径 = 线宽的一半），所以实际着色会比顶点坐标多伸出半个线宽。
+        # width 是设计像素线宽；端点坐标是圆帽的圆心（半径 = 线宽的一半），所以实际着色会比顶点坐标多伸出半个线宽。
         pts = [(s(x), s(y)) for x, y in points]
         w = s(width)
         self.draw.line(pts, fill=fill, width=w, joint="curve")
@@ -165,13 +165,13 @@ class Painter:
 
     def arc(self, box, start, end, fill, width):
         """画不闭合圆弧，角度按 Pillow 规则：0° 向右、顺时针增大。"""
-        # 【2026-12-27 注】start/end 是角度（度），从 start 顺时针画到 end；arc 不会自动闭合、两端是平头，
+        # start/end 是角度（度），从 start 顺时针画到 end；arc 不会自动闭合、两端是平头，
         #   要圆头就由调用方在端点补 dot（本文件里很多声波、光芒、锁梁都是“arc + 端点圆帽”组合出来的）。
         self.draw.arc(tuple(s(x) for x in box), start=start, end=end, fill=fill, width=s(width))
 
     def star4(self, cx, cy, radius, fill, inner=0.30):
         """本站的四角星母题：四个长尖角 + 四个很短的凹角，和站标/像素塔防的闪光呼应。"""
-        # 【2026-12-27 注】8 个顶点从正上方（-90°）起顺时针交替排布：偶数顶点在 radius、奇数顶点在 radius×inner；
+        # 8 个顶点从正上方（-90°）起顺时针交替排布：偶数顶点在 radius、奇数顶点在 radius×inner；
         #   inner=0.30 是默认凹度（改大更胖、改小更尖），四个长尖角朝上/右/下/左。半径是外尖角到圆心的距离。
         pts = []
         for i in range(8):
@@ -182,7 +182,7 @@ class Painter:
 
     def plus(self, cx, cy, arm, thick, fill):
         """圆角加号/小闪点：两个圆角短条叠起来，用于提示火花的像素感。"""
-        # 【2026-12-27 注】横条与竖条都以 (cx,cy) 为中心：臂长 arm 决定半长，臂粗 thick 决定宽度，圆角半径取 thick/2 让四端成半圆。
+        # 横条与竖条都以 (cx,cy) 为中心：臂长 arm 决定半长，臂粗 thick 决定宽度，圆角半径取 thick/2 让四端成半圆。
         self.rounded((cx - arm, cy - thick / 2, cx + arm, cy + thick / 2), thick / 2, fill)
         self.rounded((cx - thick / 2, cy - arm, cx + thick / 2, cy + arm), thick / 2, fill)
 
@@ -190,14 +190,14 @@ class Painter:
 # ---------------------------------------------------------------------------
 # 陶牌底座：每枚图标共用同一个函数，保证圆角、底沿厚度、渐变方向一致
 # ---------------------------------------------------------------------------
-# 【2026-12-27 注】陶牌底按色板缓存：键是色板名，值是 4 元组 (rim_mask 底沿蒙版, rim 底沿颜色, face_layer 正面渐变图层, gloss 左上高光图层)。
+# 陶牌底按色板缓存：键是色板名，值是 4 元组 (rim_mask 底沿蒙版, rim 底沿颜色, face_layer 正面渐变图层, gloss 左上高光图层)。
 #   同一套色板被多枚图标使用时只算一次渐变与蒙版；缓存里的图层只读，clay_tile 每次都新建一张透明画布再把它们贴上去。
 _GRADIENT_CACHE = {}
 
 
 def clay_tile(palette_name: str) -> tuple[Image.Image, Painter]:
     """生成一块透明圆角陶牌，返回 RGBA 画布与画笔；图案在返回后由各图标函数画上去。"""
-    # 【2026-12-27 注】palette_name 必须是 PALETTES 的键（未知色板名会 KeyError）；返回的 Painter 绑定新画布，供图标函数直接绘制。
+    # palette_name 必须是 PALETTES 的键（未知色板名会 KeyError）；返回的 Painter 绑定新画布，供图标函数直接绘制。
     #   陶牌几何（设计坐标 0–96）：深色底沿是圆角矩形 (5,9)-(91,94)、r=26，比正面向下错开 5、下缘多露 4，形成软陶的厚度；
     #   正面是圆角矩形 (5,4)-(91,90)、r=26，填 y=4→90 的 top→base 竖直渐变；左上高光椭圆 (14,8)-(72,35) 为白色 alpha=22，用正面蒙版裁掉溢出部分。
     #   合成顺序：先 paste 底沿（rim_mask 为蒙版）→ alpha_composite 正面渐变 → alpha_composite 左上高光。下面的 image 每次新建，所以各图标互不污染。
@@ -237,18 +237,18 @@ def clay_tile(palette_name: str) -> tuple[Image.Image, Painter]:
 
 # ---------------------------------------------------------------------------
 # 下面每个 @icon 函数就是一枚原创图案（当前 107 枚）。每个函数只接收 Painter，全部用 0–96 设计坐标绘制。
-# 【2026-12-27 注】读图顺序建议：每枚图标“画什么、关键形状与配色”先看函数首行 docstring，逐层绘制细节看函数体内的 # 注释；
+# 读图顺序建议：每枚图标“画什么、关键形状与配色”先看函数首行 docstring，逐层绘制细节看函数体内的 # 注释；
 #   绘制顺序基本是“从后层到前层”（先大块底色/轮廓，再高光、五官、星星），后画的会盖住先画的。
-#   docstring 是字符串 token，本次纯注释升级不改写它；与代码有出入的旧措辞用函数体内的【2026-12-27 注】说明，一切以代码为准。
+#   docstring 是字符串 token，注释升级不改写它；与代码有出入的旧措辞以函数体内的说明与代码为准。
 # ---------------------------------------------------------------------------
-# 【2026-12-27 注】图标登记表：slug → {"tile": 陶牌色板名, "draw": 绘图函数}。Python 3.7+ 的 dict 保留插入顺序，
+# 图标登记表：slug → {"tile": 陶牌色板名, "draw": 绘图函数}。Python 3.7+ 的 dict 保留插入顺序，
 #   所以登记顺序 = 源码里 @icon 出现的顺序；generate_all() 的全量生成顺序与 ICON_TITLES 的排列都按它来。
 BUILDERS = {}
 
 
 def icon(name, tile):
     """装饰器：登记一个图标 slug 与陶牌颜色，稍后按 slug 单独重画/导出。"""
-    # 【2026-12-27 注】name 是图标 slug，同时决定输出文件名 assets/icons/<slug>.png 和 site-icons.js 里的引用名；
+    # name 是图标 slug，同时决定输出文件名 assets/icons/<slug>.png 和 site-icons.js 里的引用名；
     #   tile 是 PALETTES 的键（写错要到真正绘制时才会 KeyError）。内部 register() 登记后原样返回 fn、不做包装，
     #   所以每个绘图函数在 Python 里仍是普通函数。重复的 slug 会静默覆盖前一个，新增图标时注意别重名。
     def register(fn):
@@ -402,7 +402,7 @@ def guess(p):
 @icon("icon-game-typing", "violet")
 def typing(p):
     """打字测试 / 输入设备：奶油键盘、圆角键帽，少数键帽用粉/金/薄荷点缀。"""
-    # 【2026-12-27 注】两行共 11 个键帽（第一行 6 个、第二行 5 个）：每 3 个键帽里只有 1 个用点缀色（keys_colors：粉/金/薄荷/蓝紫/奶油/浅紫），
+    # 两行共 11 个键帽（第一行 6 个、第二行 5 个）：每 3 个键帽里只有 1 个用点缀色（keys_colors：粉/金/薄荷/蓝紫/奶油/浅紫），
     #   其余统一填深紫 rgb("#6F58B8")，避免 24px 下颜色太花；底部深紫圆角条是空格键，右侧 GOLD_LIGHT 小圆点是状态指示灯。
     p.rounded((15, 31, 81, 68), 9, CREAM)
     p.rounded((17, 59, 79, 66), 4, PAPER)
@@ -835,7 +835,7 @@ def visitors(p):
 @icon("icon-ui-refresh", "violet")
 def refresh(p):
     """检查更新 / 刷新：两段奶油圆弧组成循环，金色和粉色箭头头指向旋转方向。"""
-    # 【2026-12-27 注】docstring 说“金色和粉色箭头头”，实际两段弧是 CREAM（205°→325°）与 GOLD_LIGHT（25°→145°），两个箭头也分别是 CREAM 与 GOLD_LIGHT；
+    # docstring 说“金色和粉色箭头头”，实际两段弧是 CREAM（205°→325°）与 GOLD_LIGHT（25°→145°），两个箭头也分别是 CREAM 与 GOLD_LIGHT；
     #   粉色只出现在中心：PINK 圆点 r=4.5 + PINK 大四角星 r=10.5 + GOLD_LIGHT 小星 r=4.5。弧的缺口在箭尾处，三角箭头补在缺口另一端，形成循环方向。
     # 两段粗圆弧留出缺口，箭头头用小三角补上；不使用文字或外部箭头字体。
     p.arc((21, 21, 75, 75), 205, 325, CREAM, 7)
@@ -851,7 +851,7 @@ def refresh(p):
 @icon("icon-theme-sun", "grape")
 def theme_sun(p):
     """深色模式按钮里的太阳：葡萄紫陶牌上的暖金太阳与八道圆头光芒。"""
-    # 【2026-12-27 注】八道光芒每 45° 一道、从半径 25 伸到 33（线宽 5，GOLD_LIGHT 圆头短棒）；圆盘由 GOLD 外盘 + GOLD_LIGHT 内盘叠亮，
+    # 八道光芒每 45° 一道、从半径 25 伸到 33（线宽 5，GOLD_LIGHT 圆头短棒）；圆盘由 GOLD 外盘 + GOLD_LIGHT 内盘叠亮，
     #   左上 CREAM 高光点、中心深一档的 rgb("#FFC85C") 四角星延续星屑母题，右上 PINK 小星破形。
     #   实际用法见 main.js / site-shell.js 的 dark ? "icon-theme-sun" : "icon-theme-moon"：深色模式下按钮显示太阳（点击后切到浅色）。
     for angle in range(0, 360, 45):
@@ -921,7 +921,7 @@ def trophy(p):
 
 def _draw_medal(p, metal, rim, inner_highlight, ribbon, ribbon_light):
     """绘制奖牌的公共骨架：两条燕尾绶带在陶牌后方，下接圆形奖章；四角星为本站统一功勋符号。"""
-    # 【2026-12-27 注】参数含义：metal 金属主色、rim 外圈/描边色、inner_highlight 内盘高光色、ribbon / ribbon_light 左深右浅的绶带色。
+    # 参数含义：metal 金属主色、rim 外圈/描边色、inner_highlight 内盘高光色、ribbon / ribbon_light 左深右浅的绶带色。
     #   四枚奖牌图标（金/银/铜/普通）只换这五个颜色，图层顺序完全一样；改这个公共骨架要对四枚一起回归检查。
     # 两条斜向下汇合的燕尾带，左深右浅，像挂在胸前的奖牌。
     p.poly([(35, 14), (47, 14), (51, 43), (40, 38)], ribbon)
@@ -945,7 +945,7 @@ def _draw_medal(p, metal, rim, inner_highlight, ribbon, ribbon_light):
 @icon("icon-rank-medal-gold", "grape")
 def medal_gold(p):
     """金牌🥇：暖金盘、深金边与莓粉绶带。"""
-    # 【2026-12-27 注】与另外三枚奖牌共用 _draw_medal 骨架（两条燕尾绶带 → 深色外圈 → 金属盘 → 内盘 → 白色高光弧 → 三层四角星 → 6 颗边点），
+    # 与另外三枚奖牌共用 _draw_medal 骨架（两条燕尾绶带 → 深色外圈 → 金属盘 → 内盘 → 白色高光弧 → 三层四角星 → 6 颗边点），
     #   这一枚只传配色：盘 #FFD56E、边 #D29030、内盘高光 #FFE6A2、绶带 #E779B1 / #FFC0DC（莓粉）；改骨架要四枚一起复查。
     _draw_medal(p, rgb("#FFD56E"), rgb("#D29030"), rgb("#FFE6A2"), rgb("#E779B1"), rgb("#FFC0DC"))
 
@@ -953,7 +953,7 @@ def medal_gold(p):
 @icon("icon-rank-medal-silver", "grape")
 def medal_silver(p):
     """银牌🥈：月光银盘、蓝紫边与薄荷绶带。"""
-    # 【2026-12-27 注】沿用 _draw_medal 骨架，配色为月光银盘 #E9E8F8、蓝紫边 #8D8DB8、纯白内盘高光 #FFFFFF、薄荷绶带 #4FBFAE / #A6F0DE；
+    # 沿用 _draw_medal 骨架，配色为月光银盘 #E9E8F8、蓝紫边 #8D8DB8、纯白内盘高光 #FFFFFF、薄荷绶带 #4FBFAE / #A6F0DE；
     #   与金牌同在葡萄紫陶牌（grape）上，靠盘色与绶带色区分名次。
     _draw_medal(p, rgb("#E9E8F8"), rgb("#8D8DB8"), rgb("#FFFFFF"), rgb("#4FBFAE"), rgb("#A6F0DE"))
 
@@ -961,14 +961,14 @@ def medal_silver(p):
 @icon("icon-rank-medal-bronze", "grape")
 def medal_bronze(p):
     """铜牌🥉：杏橙铜盘、焦糖边与奶油金绶带。"""
-    # 【2026-12-27 注】沿用 _draw_medal 骨架，配色为杏橙铜盘 #F3A76F、焦糖边 #AB5D3A、浅铜内盘高光 #FFD0AD、奶油金绶带 #D99A4B / #FFE0A6。
+    # 沿用 _draw_medal 骨架，配色为杏橙铜盘 #F3A76F、焦糖边 #AB5D3A、浅铜内盘高光 #FFD0AD、奶油金绶带 #D99A4B / #FFE0A6。
     _draw_medal(p, rgb("#F3A76F"), rgb("#AB5D3A"), rgb("#FFD0AD"), rgb("#D99A4B"), rgb("#FFE0A6"))
 
 
 @icon("icon-rank-medal-generic", "grape")
 def medal_generic(p):
     """参与的普通奖牌🏅：淡紫水晶盘、浅蓝紫绶带，用来替代普通小奖牌。"""
-    # 【2026-12-27 注】沿用 _draw_medal 骨架，配色为淡紫水晶盘 #C9B4FF、紫边 #765BC4、浅紫内盘高光 #E8DCFF、浅蓝紫绶带 #5D86DE / #A5C8FF；
+    # 沿用 _draw_medal 骨架，配色为淡紫水晶盘 #C9B4FF、紫边 #765BC4、浅紫内盘高光 #E8DCFF、浅蓝紫绶带 #5D86DE / #A5C8FF；
     #   代表“参与奖 / 普通小奖牌”，是四枚里唯一不以金属命名的。
     _draw_medal(p, rgb("#C9B4FF"), rgb("#765BC4"), rgb("#E8DCFF"), rgb("#5D86DE"), rgb("#A5C8FF"))
 
@@ -1015,7 +1015,7 @@ def warning(p):
 @icon("icon-status-success", "mint")
 def success(p):
     """成功提示：奶油圆润对勾 + 两点金色闪光，像手盖的小印章。"""
-    # 【2026-12-27 注】对勾用三层叠出来：深青 TEAL_DARK 13px 底笔 → 奶油 CREAM 9px 面笔 → 左上白色 2.8px 一小段高光，
+    # 对勾用三层叠出来：深青 TEAL_DARK 13px 底笔 → 奶油 CREAM 9px 面笔 → 左上白色 2.8px 一小段高光，
     #   缩小后仍有软陶的厚度感；另外两颗四角星在右上 (72,23) 与左上 (26,29)，两枚圆点一粉一金收尾。
     p.stroke([(22, 51), (40, 68), (74, 29)], TEAL_DARK, 13)
     p.stroke([(22, 49), (40, 66), (74, 27)], CREAM, 9)
@@ -1029,7 +1029,7 @@ def success(p):
 @icon("icon-status-error", "berry")
 def error(p):
     """错误提示：奶油粗圆叉号，右下一点淡紫闪粉；红色陶牌来自 --mm-danger 色系。"""
-    # 【2026-12-27 注】叉号两条笔画都先画深莓红 rgb("#922B50") 13px 底笔，再叠奶油 9px 面笔并加左上白色高光；
+    # 叉号两条笔画都先画深莓红 rgb("#922B50") 13px 底笔，再叠奶油 9px 面笔并加左上白色高光；
     #   点缀是右上 GOLD_LIGHT 四角星、右下 PINK 圆点 (72,72) 与左下暖纸色圆点 (23,72)。docstring 里说的“淡紫闪粉”就是这些柔和点缀色的观感。
     p.stroke([(25, 25), (71, 71)], rgb("#922B50"), 13)
     p.stroke([(71, 25), (25, 71)], rgb("#922B50"), 13)
@@ -1082,7 +1082,7 @@ def loading(p):
 @icon("icon-account-user", "sky")
 def account_user(p):
     """账号 / 游客（👤）：奶油圆头与自然肩线，右下小星。"""
-    # 【2026-12-27 注】不画五官：奶油圆头（r=13.2）+ 头顶白色弧高光 + 圆角肩块 (23,50)-(73,82) + PAPER 领口，靠“头 + 肩”两大块轮廓读成“人”；
+    # 不画五官：奶油圆头（r=13.2）+ 头顶白色弧高光 + 圆角肩块 (23,50)-(73,82) + PAPER 领口，靠“头 + 肩”两大块轮廓读成“人”；
     #   肩部下方一条浅蓝弧线收边，右上 GOLD_LIGHT 小星与左侧 PINK 圆点打破对称（docstring 写“右下小星”是早期描述，代码在右上 (72,27)）。
     p.dot(48, 32.5, 13.2, CREAM)
     p.arc((37, 20, 59, 44), 200, 260, rgb("#FFFFFF"), 2.5)
@@ -1096,7 +1096,7 @@ def account_user(p):
 @icon("icon-mail-envelope", "violet")
 def mail_envelope(p):
     """验证邮件 / 邮箱提示（📩）：奶油信封、金色折线与四角星封口。"""
-    # 【2026-12-27 注】层次从后到前：左上露出的 PINK 三角信纸 → 奶油信封圆角主体 (16,30)-(80,72) → GOLD_LIGHT 倒三角封舌 → 两条 PAPER 折痕与一条 PINK_DEEP 封口折线
+    # 层次从后到前：左上露出的 PINK 三角信纸 → 奶油信封圆角主体 (16,30)-(80,72) → GOLD_LIGHT 倒三角封舌 → 两条 PAPER 折痕与一条 PINK_DEEP 封口折线
     #   → GOLD/GOLD_LIGHT 两层四角星当封口贴 → 右上角 GOLD_LIGHT 小星；全程不用文字或邮件客户端 emoji 图形。
     p.poly([(18, 26), (39, 27), (28, 45)], PINK)
     p.rounded((16, 30, 80, 72), 9, CREAM)
@@ -1112,7 +1112,7 @@ def mail_envelope(p):
 @icon("icon-ui-sliders", "grape")
 def ui_sliders(p):
     """绑定方式 / 频段能量（🎛️、🎚️）：三根粗滑轨与金、粉、薄荷旋钮。"""
-    # 【2026-12-27 注】三条奶油滑轨（y=31/48/65，线宽 5.2）上各放一颗旋钮：位置 x=37/60/45，颜色依次 GOLD_LIGHT / PINK / MINT（对应上/中/下三轨）；
+    # 三条奶油滑轨（y=31/48/65，线宽 5.2）上各放一颗旋钮：位置 x=37/60/45，颜色依次 GOLD_LIGHT / PINK / MINT（对应上/中/下三轨）；
     #   旋钮统一是 PLUM 深梅外圈 r=8.6 + 彩色主盘 r=6.5 + 左上 CREAM 高光点，三颗只是位置和颜色不同，右上角还有一颗 GOLD_LIGHT 小星。
     for i, (y, x, col) in enumerate(((31, 37, GOLD_LIGHT), (48, 60, PINK), (65, 45, MINT))):
         p.stroke([(21, y), (75, y)], CREAM, 5.2)
@@ -1143,7 +1143,7 @@ def ui_recycle(p):
 @icon("icon-ui-download", "sky")
 def ui_download(p):
     """下载（📥、⬇️、404 下载按钮）：金色下箭头落进奶油托盘。"""
-    # 【2026-12-27 注】上箭头由 7px 的 GOLD_LIGHT 竖线 (48,19)→(48,51) + 实心金三角 (32,44)(64,44)(48,63) 组成；
+    # 上箭头由 7px 的 GOLD_LIGHT 竖线 (48,19)→(48,51) + 实心金三角 (32,44)(64,44)(48,63) 组成；
     #   下方托盘是一条 CREAM 粗折线（左竖、底横、右竖，6px 圆帽）加一条短横线；右上是奶油小星、左侧是 PINK 圆点。
     p.stroke([(48, 19), (48, 51)], GOLD_LIGHT, 7)
     p.poly([(32, 44), (64, 44), (48, 63)], GOLD_LIGHT)
@@ -1156,7 +1156,7 @@ def ui_download(p):
 @icon("icon-ui-settings", "violet")
 def ui_settings(p):
     """设置 / 管理（⚙️）：八齿奶油齿轮，深梅轴心，只给站长看的入口也统一语言。"""
-    # 【2026-12-27 注】齿轮不画多边形：每 45° 一条从半径 18 伸到 28 的 9px 奶油短线当八颗齿，再叠 CREAM 大圆（r=23）、PLUM 轴心（r=14.5）、
+    # 齿轮不画多边形：每 45° 一条从半径 18 伸到 28 的 9px 奶油短线当八颗齿，再叠 CREAM 大圆（r=23）、PLUM 轴心（r=14.5）、
     #   GOLD_LIGHT 四角星（r=7.5）与左上白色高光弧；右上 PINK 圆点是点缀。齿画在圆盘后面，所以看起来是从盘边长出来的。
     for angle in range(0, 360, 45):
         a = math.radians(angle)
@@ -1171,7 +1171,7 @@ def ui_settings(p):
 @icon("icon-ui-wrench", "apricot")
 def ui_wrench(p):
     """维修 / 施工 / 串口工具（🔧、🛠️）：斜放的奶油开口扳手，握柄带粉色环，右上扳口朝外张开。"""
-    # 【2026-12-27 注】握柄上的“粉色环”实际是一段 PINK_DEEP 5.4px 的斜向短带 (36,60)→(43,67)，像缠在握柄上的防滑带，而不是闭合圆环；
+    # 握柄上的“粉色环”实际是一段 PINK_DEEP 5.4px 的斜向短带 (36,60)→(43,67)，像缠在握柄上的防滑带，而不是闭合圆环；
     #   扳手头是外半径 16、内半径 6.3 的 C 形环（圆心 (66,30)），开口朝右上（方向 -45°，半角 29°），内外两圈按 31 个采样点连成多边形，两端补圆帽防尖角。
     # 握柄从陶牌左下斜向扳手头；深梅底沿 + 奶油主体形成软陶厚度。
     p.stroke([(26, 72), (58, 38)], PLUM, 14)
@@ -1195,7 +1195,7 @@ def ui_wrench(p):
 @icon("icon-ui-search", "violet")
 def ui_search(p):
     """搜索 / 查看 UA（🔎）：金边放大镜，深梅镜片内有奶油小星。"""
-    # 【2026-12-27 注】放大镜手柄是两层圆头线（PLUM 12px 底 + GOLD_LIGHT 8px 金面），镜片是同心三层圆（深梅外圈 r=23.5、金环 r=20、深梅镜面 r=13.5）；
+    # 放大镜手柄是两层圆头线（PLUM 12px 底 + GOLD_LIGHT 8px 金面），镜片是同心三层圆（深梅外圈 r=23.5、金环 r=20、深梅镜面 r=13.5）；
     #   镜面中心放 CREAM 四角星、左上白色高光弧，右上 PINK 小星破形——金边让它在深色陶牌上更醒目。
     p.stroke([(57, 57), (77, 77)], PLUM, 12)
     p.stroke([(56, 55), (72, 72)], GOLD_LIGHT, 8)
@@ -1210,7 +1210,7 @@ def ui_search(p):
 @icon("icon-ui-clipboard", "apricot")
 def ui_clipboard(p):
     """事件记录 / 剪贴板（📋）：奶油记录板、金色夹子与两行色条。"""
-    # 【2026-12-27 注】奶油记录板 (26,24)-(70,81) 是主体；金色夹子 (37,17)-(59,32) 叠在板顶，内有 GOLD_LIGHT 高光条与 PLUM 铆点；
+    # 奶油记录板 (26,24)-(70,81) 是主体；金色夹子 (37,17)-(59,32) 叠在板顶，内有 GOLD_LIGHT 高光条与 PLUM 铆点；
     #   实际有三条短色条（PINK_DEEP、#8BB7EE、MINT_DEEP，长度不一）代替文字行，docstring 写的“两行色条”是早期描述；右下角一颗 PINK 四角星。
     p.rounded((26, 24, 70, 81), 8, CREAM)
     p.rounded((37, 17, 59, 32), 5, GOLD)
@@ -1225,7 +1225,7 @@ def ui_clipboard(p):
 @icon("icon-ui-broom", "berry")
 def ui_broom(p):
     """清除记录 / 清除轨迹（🧹）：金色长柄 + 奶油扇形扫帚，粉色束带。"""
-    # 【2026-12-27 注】docstring 说的“粉色束带”实际是扫帚头上三条 PINK_DEEP 2.3px 扫帚纹；金色 GOLD 5px 的一笔 (35,47)→(46,51) 才是把扫帚头缠在柄上的束带；
+    # docstring 说的“粉色束带”实际是扫帚头上三条 PINK_DEEP 2.3px 扫帚纹；金色 GOLD 5px 的一笔 (35,47)→(46,51) 才是把扫帚头缠在柄上的束带；
     #   长柄是 PLUM 8px 底 + GOLD_LIGHT 5px 面，扫帚头是 CREAM 多边形 + PAPER 圆角底块，右上 GOLD_LIGHT 小星、左上 CREAM 圆点。
     p.stroke([(69, 19), (45, 46)], PLUM, 8)
     p.stroke([(69, 19), (45, 46)], GOLD_LIGHT, 5)
@@ -1243,7 +1243,7 @@ def ui_broom(p):
 @icon("icon-ui-rocket", "grape")
 def ui_rocket(p):
     """开始测试（🚀）：向上冲的奶油小火箭，粉头锥、薄荷舷窗与暖金尾焰。"""
-    # 【2026-12-27 注】从后往前：GOLD 尾焰多边形 → 两片 PINK 尾翼 → 奶油箭体（尖顶 (48,15)）→ PINK 头锥 → PAPER 圆角底沿；
+    # 从后往前：GOLD 尾焰多边形 → 两片 PINK 尾翼 → 奶油箭体（尖顶 (48,15)）→ PINK 头锥 → PAPER 圆角底沿；
     #   舷窗是 PLUM 外圈 r=9 + GOLD_LIGHT 玻璃 r=6.2 + CREAM 小亮点（docstring 写的“薄荷舷窗”为早期描述，实际是金色玻璃）；右上 GOLD_LIGHT 小星、左侧 PINK 圆点。
     p.poly([(31, 67), (22, 80), (37, 74)], PINK)
     p.poly([(65, 67), (74, 80), (59, 74)], PINK)
@@ -1261,7 +1261,7 @@ def ui_rocket(p):
 @icon("icon-ui-bell", "grape")
 def ui_bell(p):
     """通知（🔔）：暖金圆顶小铃铛、奶油高光、莓粉铃舌。"""
-    # 【2026-12-27 注】铃身由三个 GOLD 形状叠成：顶部小圆球 (48,23, r=5.4) → 椭圆 (27,25)-(69,67) → 下方圆角块 (25,52)-(71,68)；
+    # 铃身由三个 GOLD 形状叠成：顶部小圆球 (48,23, r=5.4) → 椭圆 (27,25)-(69,67) → 下方圆角块 (25,52)-(71,68)；
     #   铃口横条用 GOLD_LIGHT，左上白色弧作高光，下面 PINK 圆球 r=5.2 是铃舌；右上 CREAM 小星、左侧 LILAC 圆点。
     p.dot(48, 23, 5.4, GOLD)
     p.ellipse((27, 25, 69, 67), fill=GOLD)
@@ -1300,7 +1300,7 @@ def ui_plug(p):
 @icon("icon-ui-folder", "violet")
 def ui_folder(p):
     """本地文件（📁）：奶油文件夹内夹金色纸页与小星，正面微微错开。"""
-    # 【2026-12-27 注】从后到前：后层是金色文件夹（含左上标签页凸起）→ 夹在中间的 PAPER 纸页 → 最前面的奶油封面，三层错开形成“文件夹鼓起来”的厚度；
+    # 从后到前：后层是金色文件夹（含左上标签页凸起）→ 夹在中间的 PAPER 纸页 → 最前面的奶油封面，三层错开形成“文件夹鼓起来”的厚度；
     #   封面上 PINK + GOLD 两层四角星是装饰徽记，不是文字；右上角 GOLD_LIGHT 小星与全站一致。
     p.rounded((17, 29, 49, 51), 7, GOLD)
     p.rounded((18, 37, 78, 75), 9, GOLD)
@@ -1326,7 +1326,7 @@ def ui_link(p):
 @icon("icon-ui-stopwatch", "orchid")
 def ui_stopwatch(p):
     """性能计时（⏱️）：奶油表圈、深梅表盘与金/粉指针，顶部按钮和侧边按钮。"""
-    # 【2026-12-27 注】顶部表冠 (42,15)-(54,28) 与侧边按钮（PLUM 底 + GOLD_LIGHT 面）都在表盘外；表盘是 CREAM r=26 / PLUM r=20.5 两层圆 + 左上淡紫高光弧；
+    # 顶部表冠 (42,15)-(54,28) 与侧边按钮（PLUM 底 + GOLD_LIGHT 面）都在表盘外；表盘是 CREAM r=26 / PLUM r=20.5 两层圆 + 左上淡紫高光弧；
     #   金针向上指 12 点、粉针向右下，8 颗 rgb("#A998CE") 小点当刻度，中心 CREAM 轴心 r=4.2，右下 GOLD_LIGHT 小星。
     p.rounded((42, 15, 54, 28), 3, CREAM)
     p.rounded((44, 25, 52, 33), 2, CREAM)
@@ -1347,7 +1347,7 @@ def ui_stopwatch(p):
 @icon("icon-ui-fullscreen", "sky")
 def ui_fullscreen(p):
     """全屏（⛶）：四个向外张开的奶油圆角取景框，中心一颗金粉小星。"""
-    # 【2026-12-27 注】四个角各由 6.5px 奶油折线组成：左上、左下、右下在循环里画，右上角在循环内画了一次、循环后又单独补画一次（效果相同）；
+    # 四个角各由 6.5px 奶油折线组成：左上、左下、右下在循环里画，右上角在循环内画了一次、循环后又单独补画一次（效果相同）；
     #   中心是 GOLD_LIGHT 大四角星 r=10.5 叠 PINK 小星 r=5，“取景框 + 中心星”一眼能认成全屏。
     for pts in ([(25, 40), (25, 25), (40, 25)], [(72, 25), (72, 40), (72, 25), (57, 25)], [(25, 57), (25, 72), (40, 72)], [(57, 72), (72, 72), (72, 57)]):
         p.stroke(pts, CREAM, 6.5)
@@ -1375,7 +1375,7 @@ def ui_play(p):
 @icon("icon-ui-pause", "violet")
 def ui_pause(p):
     """暂停（⏸️、⏸）：两枚并排的奶油圆角竖条，左莓粉小点 / 右上暖金小星呼应播放键的反转配色。"""
-    # 【2026-12-27 注】两条竖条：左 (27..43)、右 (53..69)，每条先画略大 1px 的 PLUM 深梅底（y 25..73），再叠奶油面（y 24..69，高 45），
+    # 两条竖条：左 (27..43)、右 (53..69)，每条先画略大 1px 的 PLUM 深梅底（y 25..73），再叠奶油面（y 24..69，高 45），
     #   顶部一条白色小竖条是釉面高光；右上 GOLD_LIGHT 小星、左下 PINK 圆点与 ui_play 的星/点位置大致呼应（两者陶牌分别是 grape / violet）。
     for x0, x1 in ((27, 43), (53, 69)):
         p.rounded((x0 - 1, 25, x1 + 1, 73), 7, PLUM)
@@ -1388,7 +1388,7 @@ def ui_pause(p):
 @icon("icon-privacy-unlock", "mint")
 def privacy_unlock(p):
     """请求传感器权限（🔓）：打开的金色锁梁 + 奶油锁体，深梅钥匙孔。"""
-    # 【2026-12-27 注】“开锁”靠锁梁开口表达：GOLD_LIGHT 粗弧只从 180° 画到 332°、左侧补一截短柱，右端用圆点 (67,30, r=3.7) 收尾，留下缺口；
+    # “开锁”靠锁梁开口表达：GOLD_LIGHT 粗弧只从 180° 画到 332°、左侧补一截短柱，右端用圆点 (67,30, r=3.7) 收尾，留下缺口；
     #   锁体是奶油圆角块 (24,45)-(72,80) + PAPER 底部阴影 + 深梅钥匙孔（圆 r=7 + 圆角条 r=3.2），右上 PINK 小星、左侧 CREAM 圆点。
     p.arc((31, 20, 69, 59), 180, 332, GOLD_LIGHT, 7.4)
     p.stroke([(31, 38), (31, 48)], GOLD_LIGHT, 7.4)
@@ -1404,7 +1404,7 @@ def privacy_unlock(p):
 @icon("icon-ui-flame", "berry")
 def ui_flame(p):
     """高刷新 / 强 AI / 热门（🔥）：奶油外焰 + 暖金内焰 + 小火星。"""
-    # 【2026-12-27 注】外焰是 14 个顶点的 CREAM 多边形（顶部 (48,17)、左侧有凹口、底部圆收），内焰是 8 点 GOLD 多边形，焰心是 GOLD_LIGHT 五边形；
+    # 外焰是 14 个顶点的 CREAM 多边形（顶部 (48,17)、左侧有凹口、底部圆收），内焰是 8 点 GOLD 多边形，焰心是 GOLD_LIGHT 五边形；
     #   没有用渐变，靠三层由浅到深的纯色嵌套出火焰感；右上 GOLD_LIGHT 四角星、左上 CREAM 圆点是火星。
     flame = [(48, 17), (56, 31), (64, 27), (68, 43), (66, 58), (58, 71), (48, 79), (37, 78), (27, 68), (23, 55), (29, 43), (36, 36), (38, 49), (43, 34)]
     p.poly(flame, CREAM)
@@ -1432,7 +1432,7 @@ def ui_target(p):
 @icon("icon-ui-flag", "sky")
 def ui_flag(p):
     """结束棋局 / 停手（🏳️）：奶油小旗迎风起伏，杆顶金色星饰。"""
-    # 【2026-12-27 注】旗杆是 PLUM 8px 底 + CREAM 4.6px 面（双线让杆在浅色陶牌上有边）；旗面是五点折线多边形（右缘有燕尾缺口），
+    # 旗杆是 PLUM 8px 底 + CREAM 4.6px 面（双线让杆在浅色陶牌上有边）；旗面是五点折线多边形（右缘有燕尾缺口），
     #   上面白色弧线作高光、PINK_DEEP 四角星作旗面徽记；杆顶是 GOLD_LIGHT 圆球 (30,19, r=5.2)，右下另有一颗 GOLD_LIGHT 四角星（docstring 所说“杆顶金色星饰”即这两处金饰）。
     p.stroke([(30, 19), (30, 80)], PLUM, 8)
     p.stroke([(30, 19), (30, 79)], CREAM, 4.6)
@@ -1446,7 +1446,7 @@ def ui_flag(p):
 @icon("icon-ui-heart", "grape")
 def ui_heart(p):
     """感谢 / 喜欢（❤️）：莓粉圆润爱心、奶油高光和一颗金色小星。"""
-    # 【2026-12-27 注】docstring 说的“奶油高光”实际是左上瓣一块浅粉椭圆 rgb("#FFC6DC") + 一颗 CREAM 小圆点（(33,37), r=2.4）；爱心本体是同一心形参数方程采 120 点的两层多边形，
+    # docstring 说的“奶油高光”实际是左上瓣一块浅粉椭圆 rgb("#FFC6DC") + 一颗 CREAM 小圆点（(33,37), r=2.4）；爱心本体是同一心形参数方程采 120 点的两层多边形，
     #   底层 PINK_DEEP 整体下移 1.2（做厚度），上层亮粉 rgb("#FF8FBC") 上移 0.2；右上 GOLD_LIGHT 四角星、右下 PINK 圆点。
     # 用经典心形参数方程密集取样成多边形（不是 emoji 轮廓）：两瓣圆顶、中央凹口和下方尖端一次成形。
     def heart_points(scale, offset_y, count=120):
@@ -1470,7 +1470,7 @@ def ui_heart(p):
 @icon("icon-status-stop", "berry")
 def status_stop(p):
     """停止分析 / 停止授权（⏹️、🛑）：莓红陶牌与奶油圆角停止方块，颜色取自 --mm-danger 色系。"""
-    # 【2026-12-27 注】停止方块是 CREAM 圆角块 (28,25)-(68,66)，后面垫一层向下错位的深莓红 rgb("#8B2D4F") 圆角块 (26,26)-(70,70) 做厚度；
+    # 停止方块是 CREAM 圆角块 (28,25)-(68,66)，后面垫一层向下错位的深莓红 rgb("#8B2D4F") 圆角块 (26,26)-(70,70) 做厚度；
     #   顶部 PAPER 圆角条是釉面高光，右上 GOLD_LIGHT 小星、左下 PINK 圆点；红/莓色系和 icon-status-error 呼应（--mm-danger 语义）。
     p.rounded((26, 26, 70, 70), 13, rgb("#8B2D4F"))
     p.rounded((28, 25, 68, 66), 11, CREAM)
@@ -1564,7 +1564,7 @@ def mood_sad(p):
 @icon("icon-mood-dizzy", "violet")
 def mood_dizzy(p):
     """游戏失败 / 晕乎乎反馈（😵）：奶油圆脸、深梅叉叉眼、小圆嘴与绕头小星。"""
-    # 【2026-12-27 注】圆脸：rgb("#7A5AD0") 深紫外圈 r=26.5 + CREAM 脸 r=24.5（微微上移）；两只叉叉眼各由两条 4.2px 的 PLUM 对角线组成，
+    # 圆脸：rgb("#7A5AD0") 深紫外圈 r=26.5 + CREAM 脸 r=24.5（微微上移）；两只叉叉眼各由两条 4.2px 的 PLUM 对角线组成，
     #   嘴是 PLUM 椭圆 (41,57)-(55,70) 内嵌 rgb("#B8A7E6") 小椭圆；左上是两段 GOLD_LIGHT 小弧（晕眩线），右下金四角星、左下粉四角星。
     p.dot(48, 49, 26.5, rgb("#7A5AD0"))
     p.dot(48, 48, 24.5, CREAM)
@@ -1584,7 +1584,7 @@ def mood_dizzy(p):
 @icon("icon-mood-yummy", "berry")
 def mood_yummy(p):
     """彩蛋 / 贪吃俏皮（😋）：奶油圆脸、弯弯笑眼、粉色腮红和舔嘴的小舌头。"""
-    # 【2026-12-27 注】结构与 mood_smile 相同（深色外圈 + 奶油圆脸 + 上弯笑眼 + 两团 PINK 腮红），外圈换成莓红 rgb("#D45A88")；
+    # 结构与 mood_smile 相同（深色外圈 + 奶油圆脸 + 上弯笑眼 + 两团 PINK 腮红），外圈换成莓红 rgb("#D45A88")；
     #   嘴弧用 PLUM 4.8px（15°→165° 下半弧），再在右下叠一颗亮粉舌头（椭圆 rgb("#F26B9A")、PLUM 2.2px 描边、中间一条 rgb("#FFC3D9") 高光竖线）；右上 GOLD_LIGHT 小星。
     p.dot(48, 49, 26.5, rgb("#D45A88"))
     p.dot(48, 48, 24.5, CREAM)
@@ -1620,7 +1620,7 @@ def drink_coffee(p):
 @icon("icon-drink-tea", "mint")
 def drink_tea(p):
     """赞赏页请喝茶（🍵）：薄荷底下无柄茶碗、暖绿茶汤、金色茶梗与奶油热汽。"""
-    # 【2026-12-27 注】docstring 里的“金色茶梗”实际是右上角一颗 GOLD_LIGHT 四角星（(67,27), r=5.2）作茶香/星屑点缀，不是用笔画出的茶梗；
+    # docstring 里的“金色茶梗”实际是右上角一颗 GOLD_LIGHT 四角星（(67,27), r=5.2）作茶香/星屑点缀，不是用笔画出的茶梗；
     #   茶碗从后到前：两缕热汽（CREAM、PINK 折线）→ 奶油碗身椭圆 (22,41)-(74,80) → 碗底 PAPER 圆角条 → GOLD_LIGHT 碗口椭圆 → TEAL_DARK 外圈 + rgb("#78C9A0") 茶汤 + 高光弧；左下 PAPER 圆点。
     p.stroke([(36, 21), (33, 29), (37, 35)], CREAM, 3.4)
     p.stroke([(52, 20), (49, 27), (53, 33)], PINK, 3.2)
@@ -1638,7 +1638,7 @@ def drink_tea(p):
 @icon("icon-ui-robot", "sky")
 def ui_robot(p):
     """电脑 AI 思考（🤖）：奶油小机器人、深梅屏幕眼、金色天线与侧耳。"""
-    # 【2026-12-27 注】头部是奶油圆角块 (21,29)-(75,72) r=13；深梅屏幕眼窗 (27,37)-(69,60) 里两只 GOLD_LIGHT 圆眼各含 PLUM 瞳孔 r=2.2；
+    # 头部是奶油圆角块 (21,29)-(75,72) r=13；深梅屏幕眼窗 (27,37)-(69,60) 里两只 GOLD_LIGHT 圆眼各含 PLUM 瞳孔 r=2.2；
     #   头顶是 GOLD_DEEP 天线杆 + GOLD_LIGHT 圆球 r=5.6，两侧 GOLD 耳块，嘴是 PLUM 圆角条 (36,65)-(60,69)，下巴一颗 PINK_DEEP 圆点，右上 GOLD_LIGHT 小星。
     p.stroke([(48, 20), (48, 29)], GOLD_DEEP, 5)
     p.dot(48, 18.5, 5.6, GOLD_LIGHT)
@@ -1671,7 +1671,7 @@ def ui_help(p):
 @icon("icon-ui-mouse", "violet")
 def ui_mouse(p):
     """鼠标输入（🖱️）：奶油双键鼠标、金色滚轮与薄荷小闪点。"""
-    # 【2026-12-27 注】外形靠三层圆角矩形叠成：CREAM 外壳 (32,17)-(64,80) r=17 → PAPER 内层 (35,20)-(61,77) → 上半颗 CREAM 按键壳 (32,17)-(64,39)；
+    # 外形靠三层圆角矩形叠成：CREAM 外壳 (32,17)-(64,80) r=17 → PAPER 内层 (35,20)-(61,77) → 上半颗 CREAM 按键壳 (32,17)-(64,39)；
     #   横线 (33,39)-(63,41.5) 与竖线 (48,22)-(48,39) 把左右键分开，GOLD 圆角条是滚轮，(42,49)-(54,71) PAPER 块是掌托；右上 GOLD_LIGHT 小星、左侧 MINT 圆点。
     p.rounded((32, 17, 64, 80), 17, CREAM)
     p.rounded((35, 20, 61, 77), 14, PAPER)
@@ -1688,7 +1688,7 @@ def ui_mouse(p):
 @icon("icon-hw-waveform", "mint")
 def hw_waveform(p):
     """实时波形（📈）：奶油坐标轴与一条向上跃动的暖金/莓粉折线，节点是四角星。"""
-    # 【2026-12-27 注】奶油坐标轴是一条 5px 圆头折线 (21,22)→(21,73)→(78,73)；主波形是 5.8px GOLD_LIGHT 折线，依次经过
+    # 奶油坐标轴是一条 5px 圆头折线 (21,22)→(21,73)→(78,73)；主波形是 5.8px GOLD_LIGHT 折线，依次经过
     #   (27,59)(38,48)(48,54)(59,36)(71,28)；终点是 CREAM 大四角星 r=7.2，中间的 PINK 小星 (38,48) 与 CREAM 圆点 (48,54) 当数据节点，
     #   左上两条 MINT/PAPER 短横线只是“读数/刻度”的色块，不是文字。
     p.stroke([(21, 22), (21, 73), (78, 73)], CREAM, 5)
@@ -1703,7 +1703,7 @@ def hw_waveform(p):
 @icon("icon-hw-stats", "violet")
 def hw_stats(p):
     """音量统计 / 测试报告（📊）：三根由矮到高的圆角奶油、暖金、莓粉柱子，底下一颗小星。"""
-    # 【2026-12-27 注】实际画了四根柱子而不是三根：PAPER 矮柱 (25,57)、GOLD_LIGHT 中柱 (39,40)、PINK 最高柱 (53,25)、MINT 第四根 (67,49)；
+    # 实际画了四根柱子而不是三根：PAPER 矮柱 (25,57)、GOLD_LIGHT 中柱 (39,40)、PINK 最高柱 (53,25)、MINT 第四根 (67,49)；
     #   前三根柱子内部各有一条深色竖线当“数据线”（第四根 MINT 柱没有），底部是 CREAM 横条 (22,76)-(74,80)，右上 CREAM 四角星、左上 GOLD_LIGHT 圆点。docstring 的“三根”为早期描述，保留原文。
     p.rounded((22, 76, 74, 80), 2, CREAM)
     p.rounded((25, 57, 37, 74), 4, PAPER)
@@ -1720,7 +1720,7 @@ def hw_stats(p):
 @icon("icon-hw-storage", "sky")
 def hw_storage(p):
     """浏览器存储能力（💾、💽）：奶油软盘、金色金属滑片、莓粉标签与白色星标。"""
-    # 【2026-12-27 注】软盘轮廓是 CREAM 圆角块 (19,18)-(77,80)，右上 PLUM 三角是折角；GOLD 金属滑片 (53,20)-(69,43) 内含 PLUM_DEEP 竖槽；
+    # 软盘轮廓是 CREAM 圆角块 (19,18)-(77,80)，右上 PLUM 三角是折角；GOLD 金属滑片 (53,20)-(69,43) 内含 PLUM_DEEP 竖槽；
     #   下半部标签是 PINK_DEEP 底 + rgb("#FFC4DA") 亮面，中间奶油四角星 r=7.8 叠 PINK_DEEP 小星 r=3.4；左上 PAPER 块是写保护片/贴纸，右下 GOLD_LIGHT 小星。
     p.rounded((19, 18, 77, 80), 8, CREAM)
     p.poly([(77, 18), (77, 25), (70, 18)], PLUM)
@@ -1737,7 +1737,7 @@ def hw_storage(p):
 @icon("icon-hw-cpu", "grape")
 def hw_cpu(p):
     """CPU 持续压力 / 处理器（🧠）：奶油芯片体、深梅内核与金色四角星，四周粗引脚。"""
-    # 【2026-12-27 注】四周各三根 MINT 4.2px 引脚（位置 34/48/62，内侧端点在 26 与 70）；芯片体是 CREAM 圆角块 (23,23)-(73,73) r=11，
+    # 四周各三根 MINT 4.2px 引脚（位置 34/48/62，内侧端点在 26 与 70）；芯片体是 CREAM 圆角块 (23,23)-(73,73) r=11，
     #   内核是 PLUM 圆角块 (29,29)-(67,67) r=8，上面叠 GOLD_LIGHT 大四角星 r=12.5 + PINK 小星 r=5.5，两颗 rgb("#7860B4") 圆点是釉面反光。
     for pos in (34, 48, 62):
         p.stroke([(pos, 16), (pos, 26)], MINT, 4.2)
@@ -1755,7 +1755,7 @@ def hw_cpu(p):
 @icon("icon-hw-thread", "apricot")
 def hw_thread(p):
     """Web Worker 后台线程（🧵）：奶油上下线轴、莓粉绕线与一缕伸出的薄荷线头。"""
-    # 【2026-12-27 注】线轴上下两个 CREAM 圆角块当轴盖，中间是 PINK_DEEP 底 + PINK 亮面圆角块，5 条 rgb("#FFD3E7") 横线表现绕线；
+    # 线轴上下两个 CREAM 圆角块当轴盖，中间是 PINK_DEEP 底 + PINK 亮面圆角块，5 条 rgb("#FFD3E7") 横线表现绕线；
     #   右侧一缕线头用双层折线（TEAL_DARK 描边 + MINT 线芯）从 (60,55) 弯到 (72,40)；右下 GOLD_LIGHT 小星，左侧 PAPER 圆点。
     p.rounded((31, 21, 65, 31), 4.5, CREAM)
     p.rounded((31, 69, 65, 80), 4.5, CREAM)
@@ -1772,7 +1772,7 @@ def hw_thread(p):
 @icon("icon-hw-palette", "violet")
 def hw_palette(p):
     """Canvas 绘制 / 系统偏好（🎨）：奶油调色盘、深梅拇指孔与粉/金/薄荷/蓝四色颜料。"""
-    # 【2026-12-27 注】奶油椭圆调色盘 (17,22)-(80,75) 上：左下 PAPER 圆角块 (23,50)-(42,71) 与中右 PLUM 圆孔 (59,59, r=7.2) 两处合起来读作“拇指孔”；
+    # 奶油椭圆调色盘 (17,22)-(80,75) 上：左下 PAPER 圆角块 (23,50)-(42,71) 与中右 PLUM 圆孔 (59,59, r=7.2) 两处合起来读作“拇指孔”；
     #   四色颜料 PINK(r=6.3)、GOLD(r=5.4)、MINT(r=5.4)、rgb("#8BB7EE")(r=4.5) 从左上排到右中，每颗都点一个 CREAM 高光；顶端 GOLD_LIGHT 小三角是挤出的颜料，右上小星。
     p.ellipse((17, 22, 80, 75), fill=CREAM)
     p.rounded((23, 50, 42, 71), 9, PAPER)
@@ -1787,7 +1787,7 @@ def hw_palette(p):
 @icon("icon-hw-film", "berry")
 def hw_film(p):
     """浏览器实际 FPS（🎞️）：奶油胶片条、深梅画格与上下金/薄荷齿孔。"""
-    # 【2026-12-27 注】奶油胶片条 (14,30)-(82,66)；四个画格（x0=22/36/50/64，宽 11）颜色依次 PLUM、rgb("#7656C8")、GOLD_DEEP、PLUM，
+    # 奶油胶片条 (14,30)-(82,66)；四个画格（x0=22/36/50/64，宽 11）颜色依次 PLUM、rgb("#7656C8")、GOLD_DEEP、PLUM，
     #   每格一个圆点（金格用 PLUM、其余用 CREAM）；上下各 5 个齿孔实际是 PINK_DEEP（docstring 写的“金/薄荷齿孔”为早期描述，薄荷色只出现在左下角圆点），右上 GOLD_LIGHT 小星。
     p.rounded((14, 30, 82, 66), 6, CREAM)
     for x0, col in ((22, PLUM), (36, rgb("#7656C8")), (50, GOLD_DEEP), (64, PLUM)):
@@ -1817,7 +1817,7 @@ def hw_measure(p):
 
 def _draw_status_lamp(p, color, glow):
     """状态灯公共图案：深紫陶牌上嵌奶油外环与彩色圆灯，高光一点在上方。"""
-    # 【2026-12-27 注】参数：color 是圆灯主色（半径 20.5），glow 是外圈亮芯（半径 15.5）；绘制顺序为
+    # 参数：color 是圆灯主色（半径 20.5），glow 是外圈亮芯（半径 15.5）；绘制顺序为
     #   PLUM_DEEP 底影（向下错位 1.5）→ CREAM 外环 → color 主灯 → glow 亮芯 → 顶部 CREAM 椭圆高光 → 右上 PAPER 小星与左下 glow 小圆点。
     p.dot(48, 51, 27, PLUM_DEEP)
     p.dot(48, 49.5, 26, CREAM)
@@ -1831,7 +1831,7 @@ def _draw_status_lamp(p, color, glow):
 @icon("icon-status-dot-green", "grape")
 def status_dot_green(p):
     """正常 / 已开启 / 在线（🟢）：葡萄紫陶牌里的薄荷绿圆灯。"""
-    # 【2026-12-27 注】与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
+    # 与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
     #   这盏只传两个颜色：主灯 rgb("#22A884")、亮芯 rgb("#76F0BA")（主灯半径 20.5、亮芯 15.5）。改骨架要四盏一起复查，并核对 hardware-lab 页面里的状态色语义。
     _draw_status_lamp(p, rgb("#22A884"), rgb("#76F0BA"))
 
@@ -1839,7 +1839,7 @@ def status_dot_green(p):
 @icon("icon-status-dot-red", "grape")
 def status_dot_red(p):
     """离线 / 错误 / 低刷新率（🔴）：葡萄紫陶牌里的莓红圆灯。"""
-    # 【2026-12-27 注】与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
+    # 与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
     #   这盏只传两个颜色：主灯 rgb("#D24C62")、亮芯 rgb("#FF8D9F")（主灯半径 20.5、亮芯 15.5）。改骨架要四盏一起复查，并核对 hardware-lab 页面里的状态色语义。
     _draw_status_lamp(p, rgb("#D24C62"), rgb("#FF8D9F"))
 
@@ -1847,7 +1847,7 @@ def status_dot_red(p):
 @icon("icon-status-dot-yellow", "grape")
 def status_dot_yellow(p):
     """一般 / 未询问 / 中等状态（🟡）：葡萄紫陶牌里的暖金圆灯。"""
-    # 【2026-12-27 注】与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
+    # 与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
     #   这盏只传两个颜色：主灯 rgb("#D89A2F")、亮芯 rgb("#FFE187")（主灯半径 20.5、亮芯 15.5）。改骨架要四盏一起复查，并核对 hardware-lab 页面里的状态色语义。
     _draw_status_lamp(p, rgb("#D89A2F"), rgb("#FFE187"))
 
@@ -1855,7 +1855,7 @@ def status_dot_yellow(p):
 @icon("icon-status-dot-orange", "grape")
 def status_dot_orange(p):
     """延迟较高 / 提醒（🟠）：葡萄紫陶牌里的杏橙圆灯。"""
-    # 【2026-12-27 注】与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
+    # 与另外三盏状态灯共用 _draw_status_lamp 骨架（PLUM_DEEP 底影、CREAM 外环、左上 CREAM 椭圆高光、右上 PAPER 四角星），
     #   这盏只传两个颜色：主灯 rgb("#E0793E")、亮芯 rgb("#FFC38B")（主灯半径 20.5、亮芯 15.5）。改骨架要四盏一起复查，并核对 hardware-lab 页面里的状态色语义。
     _draw_status_lamp(p, rgb("#E0793E"), rgb("#FFC38B"))
 
@@ -1863,7 +1863,7 @@ def status_dot_orange(p):
 @icon("icon-privacy-dna", "grape")
 def privacy_dna(p):
     """浏览器指纹 / Canvas 指纹（🧬）：两股奶油与暖金螺旋链，中间莓粉横档。"""
-    # 【2026-12-27 注】两条螺旋主链各 25 个采样点（y 从 18 到 75.6，x=±sin((i/24)·2.6π)·16）；先画 7 条横档（MINT/PINK/GOLD_LIGHT 轮换，
+    # 两条螺旋主链各 25 个采样点（y 从 18 到 75.6，x=±sin((i/24)·2.6π)·16）；先画 7 条横档（MINT/PINK/GOLD_LIGHT 轮换，
     #   只画两链距离 > 2 的位置），再画 CREAM 与 GOLD_LIGHT 两条 5px 主链盖在横档端点上；三颗 PINK 圆点、右上 CREAM 小星、左下 MINT 圆点。
     pts1, pts2 = [], []
     for i in range(25):
@@ -1887,7 +1887,7 @@ def privacy_dna(p):
 @icon("icon-hw-latency", "berry")
 def hw_latency(p):
     """网络延迟 / 信号（📡）：左下奶油发射点向右上扩散三道金、奶油、粉粗弧。"""
-    # 【2026-12-27 注】发射点在左下 (24,68) r=6.2 CREAM；三道弧以它为圆心、半径 14/24/34，角度 284°→362°（朝右上的扇形段），
+    # 发射点在左下 (24,68) r=6.2 CREAM；三道弧以它为圆心、半径 14/24/34，角度 284°→362°（朝右上的扇形段），
     #   颜色依次 GOLD_LIGHT(4.4px)、CREAM(4px)、rgb("#FFD0E1")(3.6px)；右上 GOLD_LIGHT 大星、右下 CREAM 圆点。
     ox, oy = 24, 68
     p.dot(ox, oy, 6.2, CREAM)
@@ -1900,7 +1900,7 @@ def hw_latency(p):
 @icon("icon-hw-wireless", "mint")
 def hw_wireless(p):
     """Wi-Fi / 蓝牙连接提示（📶）：奶油底点上方三道对称的暖金/奶油无线波纹。"""
-    # 【2026-12-27 注】底点 CREAM r=6.1 在 (48,69)；三道向上张开的弧（222°→318°）半径 15/25/35、颜色 GOLD_LIGHT / CREAM / rgb("#FFF0C6")、
+    # 底点 CREAM r=6.1 在 (48,69)；三道向上张开的弧（222°→318°）半径 15/25/35、颜色 GOLD_LIGHT / CREAM / rgb("#FFF0C6")、
     #   线宽 4.8/4.4/4；右上 CREAM 四角星、左上 PINK 圆点。这是 Wi-Fi 符号的软陶化版本。
     p.dot(48, 69, 6.1, CREAM)
     for r, col, w in ((15, GOLD_LIGHT, 4.8), (25, CREAM, 4.4), (35, rgb("#FFF0C6"), 4)):
@@ -1913,7 +1913,7 @@ def hw_wireless(p):
 @icon("icon-weather-cloud", "sky")
 def weather_cloud(p):
     """阴天（☁️）：奶油蓬松云团，淡紫底部阴影与两颗小星点。"""
-    # 【2026-12-27 注】云团由三个 CREAM 圆 (34,52 r17)、(53,42 r20)、(68,54 r14) 加圆角底条 (23,47)-(78,74) 拼成；底部 rgb("#DCE7FB") 圆角条是阴影，
+    # 云团由三个 CREAM 圆 (34,52 r17)、(53,42 r20)、(68,54 r14) 加圆角底条 (23,47)-(78,74) 拼成；底部 rgb("#DCE7FB") 圆角条是阴影，
     #   左上白色弧是云顶高光；左上 GOLD_LIGHT 星、右上 PINK 星、右下 PAPER 圆点作星屑氛围。
     p.dot(34, 52, 17, CREAM)
     p.dot(53, 42, 20, CREAM)
@@ -1929,7 +1929,7 @@ def weather_cloud(p):
 @icon("icon-weather-fog", "violet")
 def weather_fog(p):
     """雾 / 雾凇（🌫️）：奶油云团前横着三条淡紫与暖金的圆头雾带。"""
-    # 【2026-12-27 注】云团比 weather_cloud 更小更靠上（圆心 y=34–43），高光是 2.5px 白弧；三条圆头雾带 y=62/71/80：
+    # 云团比 weather_cloud 更小更靠上（圆心 y=34–43），高光是 2.5px 白弧；三条圆头雾带 y=62/71/80：
     #   上下两条 PAPER（4.8 / 4px），中间一条 GOLD_LIGHT（4.8px），长度依次 60 / 47 / 32 单位，越往下越短形成雾的层次；右上 GOLD_LIGHT 小星。
     p.dot(34, 41, 14, CREAM)
     p.dot(51, 34, 16, CREAM)
@@ -1944,7 +1944,7 @@ def weather_fog(p):
 @icon("icon-weather-rain", "grape")
 def weather_rain(p):
     """下雨（🌧️）：奶油雨云下三滴圆头暖金雨滴。"""
-    # 【2026-12-27 注】云团由三个圆 + 圆角条 (21,34)-(79,56) 组成，底部 rgb("#E5DEF5") 是云底阴影；三滴雨是略向左下倾斜的 GOLD_LIGHT 4.6px 圆头短线，
+    # 云团由三个圆 + 圆角条 (21,34)-(79,56) 组成，底部 rgb("#E5DEF5") 是云底阴影；三滴雨是略向左下倾斜的 GOLD_LIGHT 4.6px 圆头短线，
     #   长度 9 / 12 / 9，分别在 x=31/49/67；右上 PINK 四角星、右下 MINT 圆点。
     p.dot(33, 38, 15, CREAM)
     p.dot(52, 31, 17, CREAM)
@@ -1960,7 +1960,7 @@ def weather_rain(p):
 @icon("icon-weather-drizzle", "sky")
 def weather_drizzle(p):
     """毛毛雨 / 太阳雨（🌦️）：暖金小太阳探头，奶油云挡住右下半，下面几滴粉色细雨。"""
-    # 【2026-12-27 注】太阳圆心 (34,33) r=16 GOLD_LIGHT，只有左上四方（160°/200°/235°/300°）画光芒——右下会被云遮住所以不画；
+    # 太阳圆心 (34,33) r=16 GOLD_LIGHT，只有左上四方（160°/200°/235°/300°）画光芒——右下会被云遮住所以不画；
     #   奶油云（两圆 + 圆角条）叠在太阳右下方，云底 rgb("#E7E5FA")；三滴 PINK 3.8px 细雨线在云下 (39,69)(53,70)(66,69)，右上 GOLD_LIGHT 小星。
     p.dot(34, 33, 16, GOLD_LIGHT)
     for a in (160, 200, 235, 300):
@@ -1978,7 +1978,7 @@ def weather_drizzle(p):
 @icon("icon-weather-snow", "sky")
 def weather_snow(p):
     """下雪 / 雪粒（❄️、🌨️）：奶油云团下三朵四角形小冰晶，其中一朵暖金。"""
-    # 【2026-12-27 注】奶油云（三圆 + 圆角条 (21,33)-(79,55)）下沿 rgb("#E0ECFF") 是阴影；三朵冰晶都是四角星：左 (30,66) GOLD_LIGHT r=6、
+    # 奶油云（三圆 + 圆角条 (21,33)-(79,55)）下沿 rgb("#E0ECFF") 是阴影；三朵冰晶都是四角星：左 (30,66) GOLD_LIGHT r=6、
     #   中 (49,71) CREAM r=5.4、右 (67,65) PINK r=6，每朵中心补 1.6px 白点当冰晶反光；右上 GOLD_LIGHT 小星、左侧 PAPER 圆点。
     p.dot(34, 37, 15, CREAM)
     p.dot(52, 30, 17, CREAM)
@@ -1995,7 +1995,7 @@ def weather_snow(p):
 @icon("icon-weather-storm", "violet")
 def weather_storm(p):
     """雷雨 / 雷雨伴小冰雹（⛈️、⛈⚡）：深紫底上的奶油雷云与暖金主闪电，侧边粉/金小冰点。"""
-    # 【2026-12-27 注】奶油雷云（三圆 + 圆角条 (21,31)-(79,54)）底边 rgb("#E2DAF7")；GOLD_LIGHT 闪电是 7 点多边形，从云底 (50,53) 向左下折到 (39,84) 再回到 (56,53)；
+    # 奶油雷云（三圆 + 圆角条 (21,31)-(79,54)）底边 rgb("#E2DAF7")；GOLD_LIGHT 闪电是 7 点多边形，从云底 (50,53) 向左下折到 (39,84) 再回到 (56,53)；
     #   两侧三颗冰点（左 PINK r=3.0、左 GOLD_LIGHT r=2.4、右 PINK r=2.8），右上 GOLD_LIGHT 小星。
     p.dot(32, 35, 15, CREAM)
     p.dot(51, 28, 17, CREAM)
@@ -2031,7 +2031,7 @@ def weather_ice(p):
 @icon("icon-weather-temperature", "grape")
 def weather_temperature(p):
     """温度（🌡️）：奶油温度计外壳、莓粉液柱与圆泡、右侧三道暖金刻度。"""
-    # 【2026-12-27 注】温度计外管 CREAM 圆角块 (36,18)-(58,72) r=11；下面是圆泡（CREAM 外圈 r=12.5、亮粉 rgb("#FF93BC") 内圆 r=9.2、左上 CREAM 高光点），
+    # 温度计外管 CREAM 圆角块 (36,18)-(58,72) r=11；下面是圆泡（CREAM 外圈 r=12.5、亮粉 rgb("#FF93BC") 内圆 r=9.2、左上 CREAM 高光点），
     #   液柱为 rgb("#FF93BC") 5.2px 竖线 (47,66)→(47,29)；右侧实际是四道 GOLD_LIGHT 刻度（y=31/42/53/63，长 8/11/8/10）而不是 docstring 写的三道，保留原文并在此注明；右上 CREAM 小星、左侧 PINK 圆点。
     p.rounded((36, 18, 58, 72), 11, CREAM)
     p.rounded((40, 42, 54, 72), 7, rgb("#FF93BC"))
@@ -2048,7 +2048,7 @@ def weather_temperature(p):
 @icon("icon-weather-humidity", "mint")
 def weather_humidity(p):
     """湿度（💧）：奶油水滴形，右上金粉高光，底下薄荷涟漪。"""
-    # 【2026-12-27 注】水滴由顶部 CREAM 三角 (48,17)(66,47)(30,47) + 下方 CREAM 圆 (48,55, r=19.5) 合成，左上白色弧是釉面高光；
+    # 水滴由顶部 CREAM 三角 (48,17)(66,47)(30,47) + 下方 CREAM 圆 (48,55, r=19.5) 合成，左上白色弧是釉面高光；
     #   水滴内部下方 rgb("#D3F3FF") 椭圆是透亮的“水芯”，右上 GOLD_LIGHT 小星、底下一左一右两条 PAPER / MINT_DEEP 弧线是涟漪，左上 PINK 圆点。
     # 一滴圆润水滴：顶部尖、下半圆，外加独立高光。
     p.poly([(48, 17), (66, 47), (30, 47)], CREAM)
@@ -2064,7 +2064,7 @@ def weather_humidity(p):
 @icon("icon-ui-location", "orchid")
 def ui_location(p):
     """定位标记（📍）：奶油地图图钉，中心深梅圆孔与暖金小星，底下莓粉落点椭圆。"""
-    # 【2026-12-27 注】从后到前：底部莓粉落点椭圆 rgb("#A7487F") (25,70)-(71,82) → 奶油图钉（圆 r=21 在 (48,38) + 向下三角到 y=79 的尖）→ PLUM 圆孔 r=10.5 → GOLD_LIGHT 四角星 r=6.5；
+    # 从后到前：底部莓粉落点椭圆 rgb("#A7487F") (25,70)-(71,82) → 奶油图钉（圆 r=21 在 (48,38) + 向下三角到 y=79 的尖）→ PLUM 圆孔 r=10.5 → GOLD_LIGHT 四角星 r=6.5；
     #   左上白色弧线是釉面高光，右上 GOLD_LIGHT 小星、左侧 PAPER 圆点。
     p.ellipse((25, 70, 71, 82), fill=rgb("#A7487F"))
     p.dot(48, 38, 21, CREAM)
@@ -2080,7 +2080,7 @@ def ui_location(p):
 # 导出：按登记顺序生成 96×96 RGBA PNG，文件名即 slug；也可只重画一个
 # ---------------------------------------------------------------------------
 # 中文名称与设计说明供 README/预览页生成脚本读取；与原 emoji 的映射在 preview 脚本中维护。
-# 【2026-12-27 注】现状核对：在仓库内检索不到读取 ICON_TITLES 的脚本（README 生成/预览页脚本不在本仓库或已不再读取它），
+# 现状核对：在仓库内检索不到读取 ICON_TITLES 的脚本（README 生成/预览页脚本不在本仓库或已不再读取它），
 #   所以这张表目前是“slug → 中文展示名”的维护者元数据。新增/删除图标时仍应与 BUILDERS 同步更新（当前两边都是 107 项）。
 #   表名里的 emoji 只是给维护者对照旧图标用，不会出现在生成的 PNG 里；原 emoji → slug 的映射实际维护在 site-icons.js。
 #   主题两枚的读法：theme-sun 是“深色模式下按钮显示的太阳（点击后切到浅色）”，theme-moon 是“浅色模式下显示的月亮（点击后切到深色）”，
@@ -2120,7 +2120,7 @@ ICON_TITLES = {
 
 def render_icon(slug: str, scale: int = 1, out_dir: Path | None = None) -> Path:
     """画出一枚图标并保存 PNG；scale=1 输出 96px，scale=2 输出 192px 大图。"""
-    # 【2026-12-27 注】参数与副作用：
+    # 参数与副作用：
     #   slug：必须是 BUILDERS 里登记的完整 slug（如 "icon-feature-tower"），未知时抛 KeyError；
     #   scale：1 → 96px（网站正式用，写仓库 assets/icons/）；2 → 192px（只供检查，写仓库外目录）；
     #   out_dir：可选，指定输出目录，会覆盖下面按 scale 选的默认目录。
@@ -2131,14 +2131,14 @@ def render_icon(slug: str, scale: int = 1, out_dir: Path | None = None) -> Path:
     image, painter = clay_tile(BUILDERS[slug]["tile"])
     BUILDERS[slug]["draw"](painter)
     size = FINAL * scale
-    # 【2026-12-27 注】DRAW=384 是超采样画布边长；只有目标边长不等于 384 时才需要 LANCZOS 缩小：scale=1 → 96，scale=2 → 192。
+    # DRAW=384 是超采样画布边长；只有目标边长不等于 384 时才需要 LANCZOS 缩小：scale=1 → 96，scale=2 → 192。
     #   当前命令行只开放 scale 1/2；如果以后在代码里传 scale=4，size 正好等于 DRAW，就不会再缩放（直接保存 384px 原图）。
     if size != DRAW:
         # 96 的整数倍放大用 LANCZOS，保持原边缘干净；默认 FINAL=96 时直接缩到 96。
         image = image.resize((size, size), Image.Resampling.LANCZOS) if scale != 1 else image.resize((FINAL, FINAL), Image.Resampling.LANCZOS)
     # 默认 PNG 已压缩且轻量；optimize=True 让透明边缘调色板更小。
     # 正式图标统一写入 assets/icons/；192px 只作检查用，另存在仓库外预览目录，绝不会覆盖网站使用的 96px 文件。
-    # 【2026-12-27 注】默认输出目录：scale==1 写仓库 assets/icons/（正式素材）；其它倍率写 ROOT.parent/_tmp/icons-preview/icons-<边长>/，
+    # 默认输出目录：scale==1 写仓库 assets/icons/（正式素材）；其它倍率写 ROOT.parent/_tmp/icons-preview/icons-<边长>/，
     #   即仓库父目录下的 _tmp（不是系统临时目录，但同样在仓库之外），所以 192px 检查图绝不会覆盖网站使用的 96px 文件。
     target_dir = out_dir or ((ROOT / "assets" / "icons") if scale == 1 else (ROOT.parent / "_tmp" / "icons-preview" / f"icons-{FINAL * scale}"))
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -2149,7 +2149,7 @@ def render_icon(slug: str, scale: int = 1, out_dir: Path | None = None) -> Path:
 
 def generate_all(only: str | None = None, scale: int = 1) -> list[Path]:
     """生成所有图标，或按 slug 精确重画一枚。"""
-    # 【2026-12-27 注】only 为 None 时按 BUILDERS 的登记顺序生成全部；传字符串时它必须是完整 slug（短名解析只在命令行入口做，
+    # only 为 None 时按 BUILDERS 的登记顺序生成全部；传字符串时它必须是完整 slug（短名解析只在命令行入口做，
     #   直接调用本函数传短名会由 render_icon 抛 KeyError）。返回每个图标的写入路径列表，顺序与生成顺序一致。
     targets = [only] if only else list(BUILDERS)
     output = []
@@ -2158,7 +2158,7 @@ def generate_all(only: str | None = None, scale: int = 1) -> list[Path]:
     return output
 
 
-# 【2026-12-27 注】命令行入口：只有直接运行本文件才会执行（被 import 时不会生成任何文件）。参数只有下面两个：
+# 命令行入口：只有直接运行本文件才会执行（被 import 时不会生成任何文件）。参数只有下面两个：
 #   --only <slug 或唯一子串>：只重画一枚；--scale 1|2：96px 正式图 / 192px 检查大图；没有其它参数。
 #   短名解析：先把字符串当成完整 slug 试；不是的话用 `only_slug in name` 做子串匹配，恰好 1 个候选才采用，
 #   0 个或多个都 SystemExit 并打印候选（无候选时打印全部 slug）。argparse 帮助文字里的“icon-game-2048”只是说明
@@ -2170,7 +2170,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     # 常见短名纠错：如果只记得 slug 关键字，给出明确候选而不是误写文件。
     only_slug = args.only
-    # 【2026-12-27 注】这一分支就是“短名纠错”：matches 是包含该子串的全部 slug（例如 tower → icon-feature-tower）。
+    # 这一分支就是“短名纠错”：matches 是包含该子串的全部 slug（例如 tower → icon-feature-tower）。
     #   唯一命中才替换成完整 slug；没有或多于一个都直接退出，不会误写文件。
     if only_slug and only_slug not in BUILDERS:
         matches = [name for name in BUILDERS if only_slug in name]
@@ -2178,7 +2178,7 @@ if __name__ == "__main__":
             only_slug = matches[0]
         else:
             raise SystemExit(f"未知图标 {only_slug!r}；候选：" + ", ".join(matches or list(BUILDERS)))
-    # 【2026-12-27 注】到这里 only_slug 要么是 None（全部生成），要么已经是 BUILDERS 里的完整 slug。脚本只打印数量与输出目录，
+    # 到这里 only_slug 要么是 None（全部生成），要么已经是 BUILDERS 里的完整 slug。脚本只打印数量与输出目录，
     #   不写 HTML/CSS/JS、不递增任何版本号——素材更新后的 ?v=/CACHE_NAME 由维护流程另行处理。
     files = generate_all(only_slug, args.scale)
     print(f"已生成 {len(files)} 枚 → {files[0].parent}")

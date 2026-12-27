@@ -16,10 +16,10 @@
 <!--
   补充：依赖、DOM、权限与修改边界
   · 共享脚本：/site-config.js?v=8（站点配置，同步加载）、/gate.js?v=6（defer，全站公共脚本）、
-    文末 /site-shell.js?v=26（defer，全站外壳）；音频分析业务全部在下方自己的内联脚本里。
+    文末 /site-shell.js?v=27（defer，全站外壳）；音频分析业务全部在下方自己的内联脚本里。
   · 样式依赖：第一段内联 style（亮色基础）→ ../hardware.css?v=2（硬件测试共享样式）→ 第二段
-    内联 style（本页深色最终覆盖）→ ../../bg.css?v=8（全站背景与玻璃效果）→ /responsive.css?v=3
-    （全站响应式补丁）→ /site-system.css?v=25（主站基础样式）。后写的规则参与层叠，不要随意调换。
+    内联 style（本页深色最终覆盖）→ ../../bg.css?v=8（全站背景与玻璃效果）→ /responsive.css?v=4
+    （全站响应式补丁）→ /site-system.css?v=26（主站基础样式）。后写的规则参与层叠，不要随意调换。
   · DOM 绑定：#volume、#volumeBar、#status、#waveCanvas、#spectrumCanvas、#low、#mid、#high、
     #peak、#average。按钮 onclick 直接调用全局 startAudio() / stopAudio()，返回按钮用内联
     location.href。除这些节点，脚本不依赖其他页面数据、接口或存储；所有统计都从麦克风采样计算。
@@ -267,8 +267,8 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -277,7 +277,7 @@ body.dark-mode .hardware-back{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站返回入口（.mm-back-home 指向主站根 /，纯链接，不绑定音频脚本） -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -473,11 +473,10 @@ id="average">
 // 深色模式
 // ============================
 
-// 读取 main 站写入的 localStorage「theme」，若为 dark 就给 body 加 dark-mode 类，
-// 交由上方 CSS 覆盖层切到深色外观。
-// 【2026-12-27 注】实际判断是 `!== "light"`：只有明确保存 "light" 才不加类，未保存或其它值都按深色处理
-// （全站默认深色）；本页没有读取旧键 darkMode。
-// 只在加载时同步一次，不监听 storage 事件，也不写 localStorage；读取异常时会中断后面脚本。
+// 读取 main 站写入的 localStorage「theme」，判断 `!== "light"`——只有明确保存 "light" 才不加类，
+// 未保存或其它值都按深色处理（全站默认深色）；本页没有读取旧键 darkMode。
+// 交由上方 CSS 覆盖层切到深色外观；只在加载时同步一次，不监听 storage 事件，也不写 localStorage；
+// 读取异常时会中断后面脚本。
 if(
     localStorage.getItem("theme")
     !== "light"
@@ -499,8 +498,7 @@ if(
 // 点击 startAudio 后才创建；stopAudio 负责释放并把前四个和 audioContext 清空）。
 let audioContext = null;   // Web Audio 音频上下文(整条音频链的宿主)
 
-let analyser = null;       // 分析节点：负责把时域数据转换成频域数据
-// 【2026-12-27 注】AnalyserNode 不只在做转换：它同时提供时域波形（getByteTimeDomainData，本页算 RMS/画波形）
+let analyser = null;       // 分析节点：同时提供时域波形（getByteTimeDomainData，本页算 RMS/画波形）
 // 与频域强度（getByteFrequencyData，本页画频谱/算频段）两种快照，都不输出声音。
 
 let microphone = null;     // 麦克风音源节点(把 MediaStream 接入音频图)
@@ -508,6 +506,9 @@ let microphone = null;     // 麦克风音源节点(把 MediaStream 接入音频
 let stream = null;         // getUserMedia 返回的媒体流(用于释放占用)
 
 let animationId = null;    // requestAnimationFrame 的句柄(用于停止)
+
+let audioStarting = false; // startAudio 是否正在等待授权/搭建音频链，用于防重入
+let audioSession = 0;      // 会话代次：stopAudio 递增它，让仍在等待的旧取流结果作废并停止轨道
 
 // 区块：统计累积状态（仅 startAudio 成功建链时清零；updateVolume 每帧累加，stopAudio 不清除）
 // peakValue 用 -Infinity 作为哨兵，任何真实的 dB 数值都大于它，第一次采样必定更新峰值。
@@ -550,7 +551,8 @@ const spectrumCtx =
 // 申请麦克风权限并搭建「麦克风 → 分析节点」的音频链路。
 // 区块：开始音频分析（startAudio；申请流、创建 AudioContext/AnalyserNode、重置统计并启动 draw）
 /**
- * 申请麦克风并建立「MediaStreamSource → AnalyserNode」音频分析链；重复点击时尽量复用已有上下文。
+ * 申请麦克风并建立「MediaStreamSource → AnalyserNode」音频分析链；audioContext 存在时复用（suspended 则尝试恢复），
+ *   启动中（audioStarting）重复点击被忽略。
  * 无参数。
  * @returns {Promise<void>} 首次请求成功或失败被内部 catch 收口后完成；已存在上下文时若状态为
  *   "suspended" 会先 await audioContext.resume()，这一步在 try 外，若恢复失败返回的 Promise 会拒绝
@@ -565,104 +567,122 @@ const spectrumCtx =
  */
 async function startAudio(){
 
-    // 若上下文已存在：只处理「被系统挂起」的情况(如从后台切回)，
-    // 恢复后直接返回，避免重复申请麦克风。
-    if(
-        audioContext
-    ){
+    // 防重入：上一次启动还在等待授权/建链时直接忽略，避免并发 getUserMedia 与覆盖全局句柄。
+    if(audioStarting) return;
 
-        if(
-            audioContext.state ===
-            "suspended"
-        ){
-
-            await audioContext.resume();
-
-        }
-
-        return;
-
-    }
-
+    audioStarting = true;
 
     try{
 
-        // 1) 申请麦克风媒体流(仅音频)
-        stream =
-            await navigator.mediaDevices
-                .getUserMedia({
+        // 若上下文已存在：只处理「被系统挂起」的情况(如从后台切回)，恢复后直接返回，避免重复申请麦克风。
+        if(audioContext){
 
-                    audio:true
+            if(audioContext.state === "suspended"){
 
-                });
+                try{ await audioContext.resume(); }catch(e){ console.warn("恢复音频上下文失败:", e); }
 
+            }
 
-        // 2) 创建音频上下文(兼容 WebKit 前缀)
-        audioContext =
-            new (
-                window.AudioContext ||
-                window.webkitAudioContext
-            )();
+            return;
 
+        }
 
-        // 3) 创建分析节点：负责输出频域数据
-        analyser =
-            audioContext.createAnalyser();
+        // 记录本次启动的代次；等待期间用户点「停止分析」会递增 audioSession，本次取流结果随即作废。
+        const session =
+            audioSession;
 
+        let newStream = null;  // 局部保存新流，全部搭建成功后才赋给全局
+        let newContext = null; // 局部保存音频上下文，失败时负责关闭
 
-        // fftSize=2048 表示用 2048 个采样点做 FFT，
-        // 频率分辨率 = 采样率 / fftSize，点数越多频域越精细。
-        analyser.fftSize =
-            2048;
+        try{
 
+            // 1) 申请麦克风媒体流(仅音频)
+            newStream =
+                await navigator.mediaDevices
+                    .getUserMedia({
 
-        // 平滑系数：0~1，越大频谱时间上越"拖尾"，画面越稳、跟手越慢。
-        analyser.smoothingTimeConstant =
-            0.75;
+                        audio:true
 
+                    });
 
-        // 4) 把麦克风流接入分析节点
-        microphone =
-            audioContext.createMediaStreamSource(
-                stream
-            );
+            // 等待期间用户已点停止：新流直接停掉，不建立音频图、不点亮界面。
+            if(session !== audioSession){
 
+                newStream.getTracks().forEach(track => track.stop());
+                return;
 
-        microphone.connect(
-            analyser
-        );
+            }
 
+            // 2) 创建音频上下文(兼容 WebKit 前缀)
+            newContext =
+                new (
+                    window.AudioContext ||
+                    window.webkitAudioContext
+                )();
 
-        // 5) 重置统计计数
-        peakValue =
-            -Infinity;
+            // 3) 创建分析节点：负责输出频域数据
+            const newAnalyser =
+                newContext.createAnalyser();
 
-        totalVolume =
-            0;
+            // fftSize=2048 表示用 2048 个采样点做 FFT，
+            // 频率分辨率 = 采样率 / fftSize，点数越多频域越精细。
+            newAnalyser.fftSize = 2048;
 
-        volumeSamples =
-            0;
+            // 平滑系数：0~1，越大频谱时间上越"拖尾"，画面越稳、跟手越慢。
+            newAnalyser.smoothingTimeConstant = 0.75;
 
+            // 4) 把麦克风流接入分析节点
+            const newMicrophone =
+                newContext.createMediaStreamSource(newStream);
 
-        // 6) 更新状态提示并启动主循环
-        document.getElementById(
-            "status"
-        ).textContent =
-            "🟢 麦克风已开启，正在分析";
+            newMicrophone.connect(newAnalyser);
 
+            // 整条链搭建成功后再一次性提交到全局状态，避免中途失败留下半个音频图。
+            stream = newStream;
+            audioContext = newContext;
+            analyser = newAnalyser;
+            microphone = newMicrophone;
 
-        draw();
+            // 5) 重置统计计数
+            peakValue = -Infinity;
+            totalVolume = 0;
+            volumeSamples = 0;
 
+            // 6) 更新状态提示并启动主循环
+            document.getElementById("status").textContent = "🟢 麦克风已开启，正在分析";
 
-    }catch(error){
+            draw();
 
-        // 权限被拒或环境不支持时的兜底提示
-        document.getElementById(
-            "status"
-        ).textContent =
-            "❌ 无法获取麦克风权限";
+        }catch(error){
 
-        console.error(error);
+            // 权限被拒、环境不支持或建链中途失败：清理已经取得的流/上下文，避免麦克风一直占用。
+            if(newStream){
+
+                newStream.getTracks().forEach(track => track.stop());
+
+            }
+
+            if(newContext){
+
+                try{ newContext.close(); }catch(e){}
+
+            }
+
+            // 只有本次启动仍是最新会话时才写失败提示，避免覆盖用户停止后的状态。
+            if(session === audioSession){
+
+                document.getElementById("status").textContent = "❌ 无法获取麦克风权限";
+
+            }
+
+            console.error(error);
+
+        }
+
+    }finally{
+
+        // 成功、失败或用户中途停止都解锁，用户可以再次点击「开始音频分析」重试。
+        audioStarting = false;
 
     }
 
@@ -681,12 +701,15 @@ async function startAudio(){
  * 无参数，无返回值（undefined）。
  * 副作用：若 stream 存在，对其所有媒体轨道调用 stop() 释放麦克风；若 animationId 存在则
  *   cancelAnimationFrame 取消下一帧；把全局 stream/microphone/analyser/audioContext 依次置空，
- *   有 audioContext 时调用 close() 关闭（返回的 Promise 此处不 await）；最后写 #status。
+ *   有 audioContext 时调用 close() 关闭（返回的 Promise 不 await 但接住失败）；最后写 #status。
  * 不修改 peakValue/totalVolume/volumeSamples，也不擦除两张画布或把 #volume/#peak/#average/#low 等
  *   文本重置为占位；因此停下后还能看到最后一帧读数，只有下次 startAudio 成功才会清零统计。
  * 重复调用安全：引用已是 null 时只重写状态文本。停止后即使有旧回调再进入 draw，也会因 analyser 为空返回。
  */
 function stopAudio(){
+
+    // 会话代次 +1：若此刻 startAudio 仍在等待授权，它返回后会看到代次变化并停掉新流。
+    audioSession++;
 
     // 停掉所有媒体轨道，真正释放麦克风占用
     // forEach 的匿名回调接收当前轨道 track；箭头体内调用 track.stop() 终止它。只 close AudioContext
@@ -726,7 +749,8 @@ function stopAudio(){
 
     if(audioContext){
 
-        audioContext.close();
+        // close() 返回 Promise；失败时静默忽略，避免未处理拒绝。
+        audioContext.close().catch(function(){});
 
     }
 
@@ -1246,7 +1270,7 @@ function updateFrequencyBands(){
 </script>
 
 <!-- 区块：共享站点外壳脚本（defer 等 HTML 解析后补齐全站外壳；上面的内联脚本没有调用它） -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

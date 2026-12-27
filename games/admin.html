@@ -1,52 +1,35 @@
 <!DOCTYPE html>
 <!-- ============================================================================
-    admin.html —— 排行榜管理页（站长专用）
-    这页是「排行榜后台」：站长登录后可以查看 / 修改 / 删除 / 添加排行榜记录，
-    还能维护「呼吸灯名单」。普通玩家访问会被拦在登录门（gate）外，看不到管理面板。
+    admin.html —— 排行榜管理页（站长专用，noindex,nofollow）
+    用途：站长登录后按游戏查看/改/删成绩、为所选游戏添加或覆盖成绩、按玩家名批量删除成绩，
+    并维护 special/vips 呼吸灯名单。页面初始只显示 #gate 登录门、#panel 为 display:none。
 
-    【站长专属逻辑】用 Firebase Auth 登录校验：只有邮箱匹配 OWNER_EMAIL（站长邮箱
-    混淆存储，见下方）的账号才放行到管理面板；否则显示「请先登录毛毛账号」并禁用整个面板。
-    删除等敏感操作还额外要求携带站长登录后的 ID token（Bearer 头），由 Firestore 安全
-    规则判定「仅站长可删」。
+    【权限】面板显隐只看 site-config.js 的 MMOwner.isOwner(user)（真实 Firebase User、
+    UID 与配置相等、emailVerified === true）；显示名/邮箱不参与放行，本页也不保存真实
+    邮箱或 UID。显隐只是前端体验，真正边界由 firestore.rules 决定：scores 公开读、创建/
+    更新公开（受 goodScore 白名单、范围和 ID 长度约束；公开上报无法证明成绩真实，不能
+    防作弊），删除 scores 与写入 special 需要站长登录后的 Bearer ID token（isOwner()）。
+    用户、留言、TTS 词表/偏好由 maomao-admin-api（Admin SDK）处理，本页不直接访问。
+    不要因为页面能显示就放宽规则，也不要擅自改规则、写真实凭据或发布线上规则。
 
-    【数据来源】Firestore REST API（FS_BASE），集合 /scores（成绩）、/special/vips（呼吸灯名单）。
-    新增/修改成绩走公开写（与 report.js 一致）；删除走需要站长 token 的 DELETE。
+    【依赖与数据】/site-config.js?v=8、/gate.js?v=6、/site-shell.js?v=27、
+    /owner/owner-admin.css?v=1、/owner/owner-nav.js?v=1，全站样式 bg.css?v=8、
+    responsive.css?v=4、site-system.css?v=26 与图标层；gstatic 固定 9.23.0 的 Firebase
+    compat app/auth，../firebase-config.js 注入 window.FIREBASE_CONFIG。数据来自 Firestore
+    REST 的 scores、special/vips；保存名单 PATCH special/vips，新增/覆盖/修改分数写 scores，
+    删除带 ID token 删 scores 文档；localStorage 只读 theme。
 
-    【安全点】仅站长可见（gate 拦截 + Firestore 规则）；玩家名在浏览器用 textContent 写入
-    （不做 innerHTML）以规避 XSS；删除按钮用事件委托 + dataset，避免把玩家名拼进内联 onclick。
-    页面里的 FS_KEY 为 Web API 密钥（记为「密钥」，勿外泄）。
-============================================================================ -->
-<!-- 【文件说明 · 用途与权限】这是小游戏排行榜的旧管理页（站长专用，页面带 noindex,nofollow），
-     用于按游戏查看/改/删成绩、为所选游戏添加或覆盖成绩、按玩家名批量删除成绩，以及维护
-     special/vips 呼吸灯名单。页面初始只显示 #gate 登录门、#panel 为 display:none，由下方
-     Firebase Auth 登录回调按前端显示名/邮箱匹配决定是否切换显示；这仅是前端体验与入口，
-     不等于授权。真正权限边界由 firestore.rules 与后台 API 执行：scores 的读取公开，
-     创建/更新 public（仍受 goodScore 白名单、范围和 ID 长度约束；公开上报无法证明成绩真实，
-     不能防作弊），删除仅 isOwner()（站长 UID + email_verified）；special 公开读、写入仅
-     isOwner()，所以保存名单与删除成绩要携带站长登录后的 Firebase ID token（Bearer）。
-     用户、留言、TTS 词表/偏好由 maomao-admin-api（Admin SDK）处理，本页不直接访问。
-     不要因为页面能显示就放宽规则，也不要擅自改规则、写真实凭据或发布线上规则。
-     【依赖与数据流向】依赖共享脚本 /site-config.js、/gate.js、/site-shell.js，共享样式
-     bg.css、responsive.css、/site-system.css 及图标；使用 gstatic 固定版本 9.23.0 的
-     Firebase compat app/auth（浏览器第三方 SDK）、../firebase-config.js 注入的
-     window.FIREBASE_CONFIG；浏览器 API：fetch、TextEncoder/TextDecoder、localStorage.theme、
-     Firebase Auth 登录状态。数据来自 Firestore REST 的 scores、special/vips；保存名单
-     PATCH special/vips，新增/覆盖/修改分数写 scores，删除带 ID token 删 scores 文档；
-     localStorage 只读 theme，不在这里持久化管理数据。所有写入都由云端规则检查，失败显示提示。
-     【修改注意】这是保留的旧管理页：loadAll 与 deletePlayerAll 已改为通过 fetchAllScoreDocs()
-     按 pageSize=300 + pageToken 逐页读取 scores（最多 60 页，达到上限会提示/拒绝删除，避免漏数据）；
-     写接口与权限不变，改动分页逻辑时要同时保留两处调用的完整性。
-     保留 docId = hex(游戏) + "_" + hex(玩家名) 与 report.js 的约定；玩家名一律用 textContent、
-     DOM API 或 dataset 传递，不能拼进 innerHTML/内联 onclick；删除与名单写入必须保持 Bearer
-     ID token，增改分数仍是公开写接口。勿改共享脚本/样式 ?v= 数值或 SW 缓存版本，除非确实改了
-     对应共享资源并按项目流程同步；别把公开前端配置（FS_KEY 等）当作管理员密钥。
-     内联脚本注释内不写 script 结束标签文字，避免提前截断脚本。 -->
-<!-- 【2026-12-27 注】上面两份旧说明中的以下措辞已经过时，请以本条为准：
-     ① “邮箱匹配 OWNER_EMAIL / 显示名匹配”是旧实现；现在面板显隐只看 site-config.js 的 MMOwner.isOwner（真实 Firebase User + UID 与配置相等 + emailVerified === true）。
-        显示名和邮箱不再参与放行，本页也不保存真实邮箱或 UID 字面量。
-     ② FS_KEY 是公开的 Firebase Web API Key（项目/应用标识），不是管理员密钥，注释不复制其值；它不能替代规则。
-     ③ 前端是否显示面板只是体验层；scores 的删除、special/vips 的写入最终由 firestore.rules 校验请求里的 Bearer ID Token（isOwner()）决定，
-        新增/修改成绩走公开写且受 goodScore 约束，不能防止公开写接口被滥用。 -->
+    【主要流程】onAuthStateChanged → MMOwner.isOwner(user) 放行并取 ID token → 初始化游戏
+    下拉、loadAll() 读成绩、refreshVip() 读名单。loadAll 与 deletePlayerAll 共用
+    fetchAllScoreDocs()，按 pageSize=300 + pageToken 逐页读取 scores（最多 60 页）；达到
+    上限时 loadAll 提示数据可能不完整，deletePlayerAll 拒绝删除以免漏删。
+
+    【修改注意】保留 docId = hex(游戏) + "_" + hex(玩家名) 与 report.js 的约定；玩家名一律用
+    textContent、DOM API 或 dataset 传递，不能拼进 innerHTML 或内联 onclick；删除与名单写入
+    必须保持 Bearer ID token，增改分数仍是公开写接口。勿改共享资源 ?v= 或 SW 缓存版本，除非
+    确实改了对应资源并按项目流程同步；FS_KEY 是公开的 Firebase Web API Key（项目标识，不是
+    管理员密钥），注释不复制其值。内联脚本注释内不写 script 结束标签文字，避免提前截断脚本。
+   ============================================================================ -->
 <html lang="zh-CN">
 
 <head>
@@ -112,11 +95,10 @@ button.danger:hover { background:#a83838; }
 /* 区块：固定返回/跳转链接 —— 右上角固定定位、z-index 9 盖在内容上方；浅紫底深紫字。同屏下方还有一个
    「玩家汇总」链接用内联 style 改到左侧，在此不重复定义。 */
 .back-home { position:fixed; top:20px; right:20px; background:#e5dcff; color:#6543a5; padding:10px 15px; border-radius:20px; text-decoration:none; font-size:16px; z-index:9; }
-/* 区块：暗色模式覆写 —— 由 body 里的主题脚本读取 localStorage.theme === "dark" 后给 body 加
-   .dark-mode 触发（不依赖 prefers-color-scheme 媒体查询）。深灰底浅字，卡片保留透明毛玻璃并压暗，
-   输入框、次要按钮、返回链接、行分隔线分别换成暗色配色；改动亮色颜色或新增组件时记得同步此处。 */
-/* 【2026-12-27 注】触发条件以上面的脚本为准：只有明确保存 "light" 才不加 .dark-mode，未设置/其他值默认深色；
-   body 开头的主题首帧同步脚本还会先按 html[data-theme] 设类，避免先浅后深。 */
+/* 区块：暗色模式覆写 —— 默认深色：只有 localStorage.theme 明确为 "light" 时才不加 .dark-mode；
+   未设置/其他值由 body 开头的主题首帧同步脚本与下方主题脚本加类（不依赖 prefers-color-scheme 媒体查询）。
+   深灰底浅字，卡片保留透明毛玻璃并压暗，输入框、次要按钮、返回链接、行分隔线分别换成暗色配色；
+   改动亮色颜色或新增组件时记得同步此处。 */
 body.dark-mode { background:#121212; color:#FBF9FE; }
 .dark-mode .box, .dark-mode .gate { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%); background: rgba(30, 30, 42, .72); color:#eee; }
 .dark-mode select, .dark-mode input { background:#333; color:#eee; border-color:#555; }
@@ -132,9 +114,9 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
-<!-- 2026-12-27：站长后台统一皮肤（owner-admin.css 在旧内联 style 之后加载，用 token 覆盖旧灰底/毛玻璃外观；不改变本页脚本与权限）。 -->
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
+<!-- 站长后台统一皮肤：owner-admin.css 在旧内联 style 之后加载，用 token 覆盖旧灰底/毛玻璃外观；不改变本页脚本与权限。 -->
 <link rel="stylesheet" href="/owner/owner-admin.css?v=1">
 <meta name="description" content="排行榜管理 · 毛毛 —— 毛毛的网站">
 
@@ -143,26 +125,24 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <script defer src="/site-icons.js?v=1"></script>
 </head>
 
-<!-- 2026-12-27：data-admin-page="leaderboard" 让统一后台导航把「排行榜」高亮；mm-admin-page 触发 owner-admin.css 的旧页统一皮肤。 -->
+<!-- data-admin-page="leaderboard" 让统一后台导航把「排行榜」高亮；mm-admin-page 触发 owner-admin.css 的旧页统一皮肤。 -->
 <body class="mm-admin-page" data-admin-page="leaderboard">
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口 —— 固定右上角的静态链接（.mm-back-home），不依赖脚本与数据。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
-<!-- 深色模式：读取本地主题设置，若是 dark 就给 body 加 dark-mode class（见上方 CSS） -->
+<!-- 深色模式：默认深色；只有本地主题明确保存 "light" 才不加 dark-mode class（见上方 CSS） -->
 <script>
 // ===== 读取深色模式 =====
-// 页面级小脚本：localStorage 是浏览器本地存储；theme === "dark" 时给 body 加 dark-mode 类，
-// 让上方原生样式的暗色覆写生效。无自定义函数、无网络请求，也不把主题写回存储。
-// 【2026-12-27 注】当前规则是“只有明确保存 light 才不加”：theme 为 dark、缺失、其他值或 storage 被禁用时都默认加 dark-mode；
-// 上面“theme === dark 时”是旧说法。body 开头的主题首帧同步脚本还会先按 html[data-theme] 加一次，避免闪白。
+// 页面级小脚本：读取 localStorage.theme；只有明确保存 "light" 才不加，未设置、其他值或存储不可用时
+// 都默认给 body 加 dark-mode 类，让上方原生样式的暗色覆写生效。无自定义函数、无网络请求，也不写回存储。
 if(localStorage.getItem("theme") !== "light"){
     document.body.classList.add("dark-mode");
 }
 </script>
 
-<!-- 区块：页面标题 —— 2026-12-26 起普通访客只看到友好提示标题；真正的管理页标题 #adminPageTitle 默认 hidden，
+<!-- 区块：页面标题 —— 普通访客只看到友好提示标题；真正的管理页标题 #adminPageTitle 默认 hidden，
      仅 MMOwner.isOwner（UID 匹配且邮箱已验证）通过后显示，避免直接访问时露出半截后台。 -->
 <h1 id="ownerGateTitle">这里是站长自留地</h1>
 <h1 id="adminPageTitle" style="display:none"><img class="mm-emoji-icon" src="/assets/icons/icon-rank-trophy.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 排行榜管理</h1>
@@ -178,12 +158,13 @@ if(localStorage.getItem("theme") !== "light"){
      由下方主脚本的 Firebase Auth 状态回调切换。内部四块依次为成绩列表、添加/覆盖、按名删除、名单维护。 -->
 <div id="panel" style="display:none;">
     <!-- 第一块：选游戏 → 拉全部成绩 → 按所选游戏渲染列表，每行带「改/删」按钮 -->
-    <!-- 区块：成绩查看与改/删 —— 绑定 #gameSel、#msg、#list；「刷新」调用 loadAll() 只读 scores
-         （当前实现未翻页），按所选游戏筛出并排序渲染；每行「改」「删」由 #list 的点击事件委托处理，
-         分别调 modifyScore（公开 PATCH）与 deleteOne（带站长 ID token DELETE）。 -->
+    <!-- 区块：成绩查看与改/删 —— 绑定 #gameSel、#msg、#list；「刷新」调用 loadAll()，经
+         fetchAllScoreDocs() 分页读取全部 scores（pageSize=300，最多 60 页），按所选游戏筛出并排序渲染；
+         每行「改」「删」由 #list 的点击事件委托处理，分别调 modifyScore（公开 PATCH）与
+         deleteOne（带站长 ID token DELETE）。 -->
 	<div class="box">
 		<div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 选择游戏　查看/改/删</div>
-		<!-- 2026-12-27 布局微调：下拉与刷新放进弹性行 adm-toolbar（id、onclick、脚本全部不变）；窄屏自动换行。 -->
+		<!-- 下拉与刷新放在弹性行 adm-toolbar；窄屏自动换行。 -->
 		<div class="adm-toolbar">
 			<select id="gameSel" aria-label="选择游戏"></select>
 			<button onclick="loadAll()">刷新</button>
@@ -197,7 +178,7 @@ if(localStorage.getItem("theme") !== "light"){
          POST 创建 scores 文档，若 409 已存在则 PATCH 只更新 score/ts；写入字段受 goodScore 规则约束。 -->
 	<div class="box">
 		<div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 添加 / 覆盖一条记录（用当前所选游戏）</div>
-		<!-- 2026-12-27 布局微调：两个输入框与按钮放进 adm-form-row；去掉内联 width，由 owner-admin.css 统一宽度与 44px 高度。 -->
+		<!-- 两个输入框与按钮放在 adm-form-row；宽度与 44px 高度由 owner-admin.css 统一。 -->
 		<div class="adm-form-row">
 			<input id="addName" placeholder="玩家名" aria-label="玩家名">
 			<input id="addScore" type="number" placeholder="分数" aria-label="分数">
@@ -206,11 +187,12 @@ if(localStorage.getItem("theme") !== "light"){
 	</div>
 
     <!-- 第三块：按名字删除某玩家【全部】记录（跨所有游戏），需站长 token -->
-    <!-- 区块：按玩家名批量删除 —— 绑定 #delName 与 deletePlayerAll()；读取 scores 后按名字匹配
-         （当前也只读一页），逐条带 Bearer ID token 发 DELETE，最后由 #msg 汇总成功/失败数量。 -->
+    <!-- 区块：按玩家名批量删除 —— 绑定 #delName 与 deletePlayerAll()；经 fetchAllScoreDocs() 分页读取
+         全部 scores 后按名字匹配（超过 60 页上限时拒绝删除），逐条带 Bearer ID token 发 DELETE，
+         最后由 #msg 汇总成功/失败数量。 -->
 	<div class="box">
 		<div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 按名字删除某玩家【全部】记录（跨所有游戏）</div>
-		<!-- 2026-12-27 布局微调：输入框与危险按钮放进 adm-form-row（id、class、onclick 与批量删除逻辑不变）。 -->
+		<!-- 输入框与危险按钮放在 adm-form-row；批量删除逻辑由 deletePlayerAll() 处理。 -->
 		<div class="adm-form-row">
 			<input id="delName" placeholder="玩家名" aria-label="要删除全部记录的玩家名">
 			<button class="danger" onclick="deletePlayerAll()">删除该玩家全部记录</button>
@@ -225,7 +207,7 @@ if(localStorage.getItem("theme") !== "light"){
         <div class="sec-title"><img class="mm-emoji-icon" src="/assets/icons/icon-hw-palette.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 呼吸灯名单（排行榜彩色特效 · 你 + 授权的人）</div>
 		<div class="msg" id="vipMsg"></div>
 		<div id="vipList"></div>
-		<!-- 2026-12-27 布局微调：呼吸灯名单的输入与按钮放进 adm-form-row；提示文字改用 .adm-inline-note 跟随亮暗主题。 -->
+		<!-- 呼吸灯名单的输入与按钮放在 adm-form-row；提示文字用 .adm-inline-note 跟随亮暗主题。 -->
 		<div class="adm-form-row adm-form-row--vip" style="margin-top:8px;">
 			<input id="vipName" placeholder="玩家名" aria-label="加入呼吸灯名单的玩家名">
 			<button onclick="addVip()">加入名单</button>
@@ -253,42 +235,31 @@ if(localStorage.getItem("theme") !== "light"){
    【依赖 DOM】#gate、#gateWhy、#panel、#gameSel、#msg、#list、#addName、#addScore、#delName、
    #vipMsg、#vipList、#vipName。依赖全局 firebase（compat 版）与 window.FIREBASE_CONFIG；
    浏览器 fetch、TextEncoder/TextDecoder、Date、localStorage；后端 Firestore REST 的 scores 与 special。
-   【主要流程】① Firebase Auth 登录回调按前端显示名/邮箱匹配判断是否展开面板并获取 ID token →
+   【主要流程】① Firebase Auth 登录回调按 MMOwner.isOwner(user) 判断是否展开面板并获取 ID token →
    ② init 填游戏下拉并 loadAll（读成绩）与 refreshVip（读名单）→ ③ 增/改/删成绩按对应 REST 方法写库
    （删除带站长 Bearer token）→ ④ 名单 add/remove 先读后整体保存 names，带 Bearer token PATCH。
    【权限】前端隐藏/显示只是 UX；scores 公开读、创建/更新时间公开（规则校验字段和范围，不能证明成绩真实），
    scores 删除与 special 写入依赖 isOwner()（站长 UID + 已验证邮箱）验 Bearer ID token；不修改规则，
-   不把 FS_KEY 或显示名判断当密钥/授权。loadAll、deletePlayerAll 共用 fetchAllScoreDocs() 分页取全量
+   不把 FS_KEY 当管理员密钥，也不把显示名/邮箱当授权依据。loadAll、deletePlayerAll 共用 fetchAllScoreDocs() 分页取全量
    scores（见函数说明），添加/修改仍只做基本输入检查。
    【修改注意】保持 hex 文档 ID 编码、Firestore REST 字段结构、公开写与带 token 操作的边界；
    玩家名不可拼 innerHTML/inline onclick；出错提示只是 UI，不要删掉 401/403 分支的说明；
    改完同步测试（只做本地测试），不要访问线上数据。外面引用的共享脚本/样式版本号别乱改。
    ========================================================================== */
-// 【2026-12-27 注】脚本头里的“按前端显示名/邮箱匹配判断是否展开面板”是旧实现：当前回调只看 MMOwner.isOwner(user)
-// （真实 Firebase User + UID 匹配 + emailVerified === true），不再用显示名/邮箱放行。
 // ============================================================================
 // 配置区（与 report.js / ranking.html 保持一致）
 // FS_BASE：Firestore REST API 基础地址（项目 + 数据库路径）
-// FS_KEY ：Web API 密钥（记为「密钥」，拼接在 query 上放行读写，勿外泄）
-// 站长判定：显示名匹配（邮箱已全下线）；真实权限由 admin-api 服务端校验
-//             读到明文；与 login.js 写法一致。
+// FS_KEY ：公开的 Firebase Web API Key（项目标识，拼接在 query 上访问 REST，不是管理员密钥）
+// 站长判定：登录回调使用 site-config.js 的 MMOwner.isOwner(user)（真实 User + UID 匹配 + 邮箱已验证）；
+//             前端只控制显隐，敏感写入最终由 Firestore 规则按 Bearer ID token 校验。
 // GAMES：游戏 id → 展示名/最优方向/单位。best=min 表示分数越小越好（如猜数字），
 //        max 表示越大越好；排序时用到。
 // ============================================================================
-// 【2026-12-27 注】配置区头的“FS_KEY 勿外泄”与“显示名匹配”是旧说法：FS_KEY 是公开的 Firebase Web API Key（项目标识，不是管理密钥）；
-// 当前站长判定用 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）。注释不复述任何真实密钥/UID 值。
 // ===== 配置（与 report.js / ranking.html 一致）=====
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents"; // Firestore REST 基础地址
-const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // Web API 密钥（记为「密钥」，勿外泄）
+const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // 公开的 Firebase Web API Key（项目标识，不是管理员密钥）
 // 说明：FS_KEY 是 Firebase 的 Web API key，随前端源码公开下发，只是项目标识，不是管理员密钥；
 // 它不能替代 firestore.rules：分数公开增改受 goodScore 约束，删除与名单保存由站长身份规则/API 把关。
-// 站长邮箱（混淆存储，防爬虫；与 login.js 相同写法）
-var OWNER_EMAIL = ""; // 站长判定已移除邮箱（零痕迹）；真实鉴权由 admin-api 服务端完成
-var OWNER_EMAILS = [OWNER_EMAIL];   // 站长邮箱数组，方便扩展多个站长
-// 现状补充：本站长判定已不再用邮箱，OWNER_EMAIL 为空串、OWNER_EMAILS 仅作历史兼容且本页未用它们鉴权；
-// 本文件实际用 Firebase Auth 用户显示名/邮箱匹配控制面板显隐，并由 Firestore 规则裁决敏感写入。
-// 【2026-12-27 注】“用显示名/邮箱匹配控制面板显隐”已过时：2026-12-26 安全修复后统一用 MMOwner.isOwner（真实 User + UID 匹配 + 邮箱已验证）；
-// 显示名/邮箱不再参与放行，OWNER_EMAILS 也不再被读取。前端只控制显隐，删除/名单写入的最终权限仍由 Firestore 规则校验 Bearer ID Token。
 const GAMES = {   // 游戏定义表：label=展示名；best=max 越大越好 / min 越小越好；unit=分数单位
     "2048":  { label: "2048",    best: "max", unit: "分" },
     "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
@@ -320,18 +291,14 @@ if (!firebase.apps.length) { firebase.initializeApp(window.FIREBASE_CONFIG); } /
 // 登录状态变化回调：决定放行还是拦截
 /**
  * Firebase Auth 登录状态监听回调（匿名函数）：页面加载时注册，登录/退出或令牌刷新后由 SDK 自动调用。
- * @param {object|null} user Firebase 用户对象；未登录时为 null。user.displayName/email 用于前端匹配。
- * @returns {void} 不返回；副作用是切换 #gate/#panel 显隐、更新 #gateWhy，匹配时异步写全局 __idToken
- * 并调用 init() 初始化界面。取消匹配或退出会把 __owner 复位为 false，但不会清空已获得的 __idToken。
- * 显示名包含“毛毛”或“maomao1ovo1”（不区分大小写）就放行，仅为旧版 UX，不是安全边界：用户可改显示名，
- * 真实删除/写名单仍必须由 Firestore 规则验证带过来的 ID token 与站长 UID/邮箱验证状态。
+ * @param {object|null} user Firebase 用户对象；未登录时为 null。
+ * @returns {void} 不返回；副作用是切换 #gate/#panel/#ownerGateTitle/#adminPageTitle 显隐、更新 #gateWhy。
+ * 是否站长统一由 MMOwner.isOwner(user) 判定（真实 Firebase User、UID 匹配且邮箱已验证）；
+ * 通过时异步写入 __idToken 并调用 init()，否则清空 __owner、__idToken 与已渲染的成绩/名单。
  */
-// 【2026-12-27 注】上面的 JSDoc 是旧版实现说明：当前回调只看 MMOwner.isOwner(user)，不再用 displayName/email 匹配；
-// 非站长分支会同时把 __owner 与 __idToken 清空（不再保留旧令牌），并清空已渲染的成绩列表与呼吸灯名单。
 firebase.auth().onAuthStateChanged(function(user){
-    // 2026-12-26 安全修复：旧版用“显示名包含毛毛/maomao1ovo1”判断，任何用户改昵称即可误开管理面板。
-    // 现在统一使用 site-config.js 的 MMOwner.isOwner：真实 Firebase User、UID === SITE_OWNER_UID 且 emailVerified === true。
-    // 本轮只保留站长可见入口；真正的删除/名单写入仍由 Firestore 规则验证 ID token 与 isOwner()（后端不在这里放权）。
+    // 站长判定统一使用 site-config.js 的 MMOwner.isOwner：真实 Firebase User、UID === SITE_OWNER_UID 且 emailVerified === true。
+    // 这只控制站长可见入口；真正的删除/名单写入仍由 Firestore 规则验证 ID token 与 isOwner()（后端不在这里放权）。
     var isOwner = !!(window.MMOwner && window.MMOwner.isOwner(user));
     if (isOwner) {
         __owner = true;        // 是真实站长：解锁面板
@@ -364,9 +331,8 @@ firebase.auth().onAuthStateChanged(function(user){
 /**
  * 初始化管理面板：清空并重建游戏下拉框，随后读取当前游戏的成绩和呼吸灯名单。
  * @returns {void} 不返回数据；副作用是写 #gameSel 的 option 子节点并触发两个只读网络流程。
- * 仅在登录回调前端匹配通过后调用；被 Firebase 登录状态变化再次触发时会重建列表。
+ * 仅在登录回调确认 MMOwner.isOwner(user) 后调用；被 Firebase 登录状态变化再次触发时会重建列表。
  */
-// 【2026-12-27 注】“前端匹配通过”现在指 MMOwner.isOwner(user)（真实 User + UID 匹配 + 邮箱已验证），不是显示名/邮箱匹配。
 function init(){
     var sel = document.getElementById("gameSel");
     // 先清空旧 option，防止登录状态重新触发时重复追加；选项用 DOM API + textContent 从常量表生成，
@@ -484,8 +450,8 @@ function removeVip(n){
  */
 function saveVip(names){
     var msg = document.getElementById("vipMsg");
-    // 前端两道体验性拦截：未通过显示名匹配（__owner 为假）或 ID token 尚未取得时直接提示，不发请求。
-    // 【2026-12-27 注】__owner 由 MMOwner.isOwner 设置（真实用户 + UID 匹配 + 邮箱已验证），不是显示名匹配；这两道检查只是体验层，最终仍看规则是否接受 Bearer token。
+    // 前端两道体验性拦截：未通过 MMOwner.isOwner 判定（__owner 为假）或 ID token 尚未取得时直接提示，不发请求；
+    // 这两道检查只是体验层，最终仍看 Firestore 规则是否接受 Bearer token。
     if(!__owner){ msg.textContent = "仅站长可改"; return; }
     if(!__idToken){ msg.textContent = "获取登录令牌中，稍后再试"; return; }
     // Firestore REST 文档字段表示：names 是数组，元素为 { stringValue: 名字 }；整表替换 names。
@@ -921,9 +887,9 @@ function deletePlayerAll(){
 
 
 
-<!-- 2026-12-27：统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与成绩读写）。 -->
+<!-- 统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与成绩读写）。 -->
 <script src="/owner/owner-nav.js?v=1" defer></script>
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 </html>

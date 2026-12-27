@@ -1,17 +1,17 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!-- 文件：ab-blocked.html —— 反爬验证页（2026-12-23 重构版，逻辑未改）
-     放行标记：sessionStorage.mm_ab_bypass=1，回到出错前页面或首页。 -->
-<!-- 新手导读：这是反爬守卫命中后展示的独立「访问验证」提示页，按钮文案面向真人；它不做真实的人机识别，
-  只负责展示提示、在点击时写放行标记并回跳。真正触发拦截的是页面 <head> 里加载的 /gate.js（生成物，
-  由 device-check.js + anti-bot.js 合成，不能手改）里的 anti-bot 部分：它写下来源 mm_ab_from 后跳到这里。
-  本页只同步加载 /site-config.js（模式/主题）与两套站内样式；故意不加载 gate.js（避免自己再被检测拦截）、
-  不加载 main.js 或 site-shell.js，因此顶栏/页脚不会由脚本注入，返回主站链接保持静态位置。
-  两个存储键分工：sessionStorage.mm_ab_bypass="1" 是当前标签页的会话放行标记；localStorage.mm_ab_trust
-  是毫秒时间戳，gate.js 在 24 小时内视为「已确认真人」免检。键名两边必须一致，改掉会让放行失效。
-  修改提醒：保留 id="abContinue"、两个存储键、同源校验与失败回退；不改链接、文案、标签与属性。
-  改脚本或样式引用后递增 ?v= 并同步 sw.js 的 CACHE_NAME；脚本注释不写 script 结束标签的字面量。 -->
-<!-- 【2026-12-27 注】加载项补充：本页还在 <head> 末尾同步加载全站图标层 /site-icons.css?v=1 与 /site-icons.js?v=1（见下方图标区块注释）；body 开头有一段 data-mm-theme-sync 主题首帧同步内联脚本（只按主题给 body 加 dark-mode 类）。除本页自己的真人放行内联脚本外，没有新增业务、门禁或外壳脚本，原文“故意不加载 gate.js / main.js / site-shell.js”仍成立。 -->
+<!-- 文件：ab-blocked.html —— 访问验证提示页（反爬守卫命中后展示的独立「访问验证」页）
+     用途：按钮文案面向真人；本页不做真实的人机识别，只展示提示、在点击时写放行标记并回跳。
+     真正触发拦截的是页面 <head> 里加载的 /gate.js（生成物，由 device-check.js + anti-bot.js 合成，不能手改）里的
+     anti-bot 部分：它写下来源 mm_ab_from 后跳到这里。
+     加载：同步加载 /site-config.js?v=8（模式/主题）、/site-system.css?v=26、/site-pages.css?v=21、图标层
+     /site-icons.css?v=1 与 /site-icons.js?v=1、body 开头的 data-mm-theme-sync 内联脚本（只给 body 加 dark-mode 类），
+     以及末尾绑定 #abContinue 的真人放行内联脚本；故意不加载 gate.js（避免自己再被检测拦截）、不加载 main.js 或
+     site-shell.js，因此顶栏/页脚不会由脚本注入，返回主站链接保持静态位置。
+     放行标记：sessionStorage.mm_ab_bypass="1" 是当前标签页的会话放行标记；localStorage.mm_ab_trust 是毫秒时间戳，
+     gate.js 在 24 小时内视为「已确认真人」免检。键名两边必须一致，改掉会让放行失效。
+     修改注意：保留 id="abContinue"、两个存储键、同源校验与失败回退；不改链接、文案、标签与属性；
+     改脚本或样式引用后递增 ?v= 并同步 sw.js 的 CACHE_NAME；脚本注释不写 script 结束标签的字面量。 -->
 <head>
 <meta charset="UTF-8">
 <script src="/site-config.js?v=8"></script>
@@ -22,15 +22,15 @@
 <link rel="apple-touch-icon" href="icon.png">
 <title>访问验证 - 毛毛的个人主页</title>
 <meta name="description" content="访问验证 —— 毛毛的网站">
-<link rel="stylesheet" href="/site-system.css?v=25">
-<link rel="stylesheet" href="/site-pages.css?v=20">
+<link rel="stylesheet" href="/site-system.css?v=26">
+<link rel="stylesheet" href="/site-pages.css?v=21">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1"></script>
 </head>
 <body class="mm-page mm-notice-page">
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；本页不加载 site-shell.js，不移动这个节点。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -54,7 +54,7 @@
      两个写入都放在 try/catch 中，因为隐私模式或浏览器禁用存储时访问它会抛异常，此时仍允许回跳，不能卡死按钮。
      安全约定：回跳前必须校验同源（协议 + 主机 + 端口），失败一律回首页 "/"，防止被构造外站开放重定向。 */
   (function () {
-    // 2026-12-24：验证页按钮用 addEventListener，不再用内联 onclick；回跳地址只允许同源。
+    // 验证页按钮用 addEventListener（不用内联 onclick）；回跳地址只允许同源。
     /**
      * 计算允许回跳的地址，只接受当前站点同源页面。
      * @returns {string} 同源来源地址的 pathname + search + hash；来源缺失、解析失败或跨站时返回 "/"（站内首页）。

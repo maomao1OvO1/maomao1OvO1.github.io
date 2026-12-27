@@ -30,10 +30,10 @@
     音频流只接到本地 Web Audio 的 AnalyserNode 读取时域波形，在内存里换算电平：本页脚本不连接
     扬声器、不录制、不生成文件、不上传、不写 localStorage；刷新或关闭页面即丢弃。
     关闭按钮 stopMic() 会取消动画、停止全部轨道并调用 close() 释放音频图；页面没有在 pagehide/unload
-    时自动停麦的清理代码，准备离开时建议先点关闭。重复点打开没有防重入，可能覆盖旧句柄并继续占用麦克风。
+    时自动停麦的清理代码，准备离开时建议先点关闭。startMic() 用 micBusy 防重入，等待授权期间点关闭会让本次取流作废并停止轨道。
     兼容与降级：申请或初始化失败会 alert 弹出错误（含浏览器给出的 error）；旧 Safari 的
     AudioContext 名字用 webkitAudioContext 前缀回退；navigator.vibrate 只有部分移动浏览器支持，
-    当前调用前没有做存在性判断，不能假设桌面或所有浏览器都有震动方法。
+    调用前会先判断它是否为函数，不支持的浏览器跳过震动而不报错。
     修改注意：只补注释无需改 ?v=/SW 缓存值；若改共享脚本或样式本身，按全站发布流程同步版本。
     不要把音频内容送往网络或持久化；不要移除 stop()/close()/取消动画等资源释放步骤。
 ============================================================ -->
@@ -151,8 +151,8 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -205,8 +205,8 @@ body.dark-mode .hardware-back{
  *       AnalyserNode.getByteTimeDomainData()、requestAnimationFrame/cancelAnimationFrame、
  *       navigator.vibrate；不使用任何外部 JS 库。
  * 隐私：音频数据仅在本地内存的 Uint8Array 中读取，不连接扬声器、不录制、不上传、不写存储。
- * 注意：getUserMedia 通常需安全上下文和用户授权；startMic() 的局部 try/catch 会 alert 并吞掉异常；
- *       重复 startMic() 未先 stopMic()，navigator.vibrate 无特性判断，详见函数旁说明。
+ * 注意：getUserMedia 通常需安全上下文和用户授权；startMic() 的局部 try/catch 会 alert 并吞掉异常，
+ *       失败时释放已取得的流/上下文；并发点击由 micBusy 拦截，navigator.vibrate 只在函数存在时调用。
  */
 
 let stream = null;        // 麦克风音频媒体流
@@ -214,49 +214,77 @@ let audioContext = null;  // Web Audio 上下文（用于分析）
 let analyser = null;      // 音频分析器：读取实时采样数据
 let dataArray = null;     // 存放一帧采样数据的数组（Uint8Array）
 let animation = null;     // requestAnimationFrame 的句柄，用于停止刷新
+let micBusy = false;      // startMic 是否正在等待授权/搭建音频图，用于防重入
+let micSession = 0;       // 会话代次：stopMic 递增它，让仍在等待的旧取流结果作废并停止轨道
 
 
 // 打开麦克风：请求权限并启动声音分析
 // 结果判定：成功 → 状态显示“麦克风已开启”并开始分析；失败 → alert 弹出原因
 /* 补充：无参数；@returns {Promise<void>} 成功无返回值并启动动画，失败被 catch 吞掉（alert 后正常返回）。
  * 副作用：写全局 stream/audioContext/analyser/dataArray，启动每帧检测并改 #status；失败只弹 alert。
- * 注意：没有防重入，连续点击会再次 getUserMedia 并覆盖旧句柄、再启动一个循环，旧流可能继续占用麦克风。
+ * 注意：micBusy 防重入（取流中或已开启时再次点击直接忽略）；stopMic 会递增 micSession，让等待中的旧取流作废并停止新流。
  */
 async function startMic(){
+
+    // 防重入：上次取流还没返回或麦克风已开启时直接忽略，避免并发 getUserMedia、覆盖句柄与叠加多个动画循环。
+    if(micBusy || stream) return;
+
+    micBusy = true;
+
+    // 记录本次启动的代次；等待期间点「关闭麦克风」会递增 micSession，本次结果随即作废。
+    const session =
+        micSession;
+
+    let newStream = null;       // 局部保存新流，全部搭建成功后才赋给全局，失败/过期时便于干净释放
+    let newContext = null;      // 局部保存音频上下文，失败时负责关闭
 
     try{
 
         /* 只申请音频，不请求摄像头；若浏览器不支持/非安全上下文，mediaDevices 可能不存在，
            访问会在此抛 TypeError，由下方 catch 弹 alert，不继续创建音频图。 */
-        stream = await navigator.mediaDevices.getUserMedia({  // 核心API：只请求音频
+        newStream = await navigator.mediaDevices.getUserMedia({  // 核心API：只请求音频
             audio:true
         });
 
+        // 等待期间用户已点停止：新流直接停掉，不建立音频图、不点亮界面。
+        if(session !== micSession){
+
+            newStream.getTracks().forEach(track => track.stop());
+            return;
+
+        }
+
         /* AudioContext 是音频图上下文（构造可抛错，如达到浏览器数量上限）；前缀回退兼容旧 Safari；
            这里只做分析，不把任何节点接去 destination，因此不会把麦克风回放出来。 */
-        audioContext =
+        newContext =
             new (window.AudioContext ||                       // 兼容不同内核的 AudioContext 名字
             window.webkitAudioContext)();
 
         /* source 把实时麦克风流接入音频图；它是局部变量，既不存全局也不连接扬声器，只把节点连到全局保留的 analyser。 */
         const source =
-            audioContext.createMediaStreamSource(stream);     // 把麦克风流接入音频图
+            newContext.createMediaStreamSource(newStream);    // 把麦克风流接入音频图
 
-        analyser =
-            audioContext.createAnalyser();                    // 创建分析器
+        const newAnalyser =
+            newContext.createAnalyser();                      // 创建分析器
 
         /* fftSize 是快速傅里叶变换窗口的采样点数，决定时域数组长度与刷新粒度：
            1024 是 2 的幂（48kHz 下约 21ms），兼顾响应与计算量；下面 dataArray 的长度直接取这个值，必须与它一致。 */
-        analyser.fftSize = 1024;                              // 采样窗口大小（点数）
+        newAnalyser.fftSize = 1024;                           // 采样窗口大小（点数）
 
         /* getByteTimeDomainData 要求数组长度等于 fftSize，每个元素用 0~255 表示一个波形瞬时值，128 为静音中点。 */
-        dataArray =
+        const newDataArray =
             new Uint8Array(
-                analyser.fftSize
+                newAnalyser.fftSize
             );
 
         /* 只连到分析器，刻意不连扬声器输出：避免啸叫/回声，也保证本页只测输入不出声。 */
-        source.connect(analyser);                             // 麦克风 → 分析器 连线
+        source.connect(newAnalyser);                          // 麦克风 → 分析器 连线
+
+        // 整条链搭建成功后再一次性提交到全局状态，避免中途失败留下半个音频图。
+        stream = newStream;
+        audioContext = newContext;
+        analyser = newAnalyser;
+        dataArray = newDataArray;
 
         /* 到这一步才表示采集链已就绪：更新状态，并启动第一帧检测（之后每帧自行续约）。 */
         document.getElementById("status")
@@ -264,11 +292,26 @@ async function startMic(){
 
         detectSound();                                        // 开始每帧刷新
 
-    /* 权限拒绝、无麦克风、接口缺失、AudioContext 构造失败都落到这里：只弹 alert，不向调用方抛出。
-       若失败发生在拿到 stream/新建 audioContext 之后，本函数没有回滚清理，已申请的资源可能残留。 */
+    /* 权限拒绝、无麦克风、接口缺失、AudioContext 构造失败都落到这里：只弹 alert，并清理已经拿到的流/上下文。 */
     }catch(error){
 
+        if(newStream){
+
+            newStream.getTracks().forEach(track => track.stop());
+
+        }
+
+        if(newContext){
+
+            try{ newContext.close(); }catch(e){}
+
+        }
+
         alert("无法打开麦克风：" + error);
+
+    }finally{
+
+        micBusy = false;
 
     }
 
@@ -314,9 +357,9 @@ function detectSound(){
        navigator.vibrate 是可选 API，许多桌面浏览器没有该方法；这里没有判断存在性，可能抛异常中断本帧，
        导致下面不再安排下一帧。音量大时每帧都会再次调用 navigator.vibrate(50)，代码本身没有节流或冷却。 */
     // 真实声音达到一定强度才震动（避免静音也震）
-    if(volume > 15){
+    if(volume > 15 && typeof navigator.vibrate === "function"){
 
-        navigator.vibrate(50);                                // 有声音时震动 50ms
+        navigator.vibrate(50);                                // 有声音时震动 50ms（不支持的浏览器跳过）
 
     }
 
@@ -330,9 +373,12 @@ function detectSound(){
 
 // 关闭麦克风：停止采样、停止媒体流、关闭音频上下文、停止震动
 /* 补充：无参数；@returns {undefined} 无返回值。@副作用 取消动画、stop() 所有音轨、close() 音频上下文
- * （异步且未 await）、取消震动，并把 #bar 宽度清零、#status 改回未开启。可重复调用，空句柄会分支跳过。
+ * （异步、不 await 但接住失败）、取消震动，并把 #bar 宽度清零、#status 改回未开启。可重复调用，空句柄会分支跳过。
  */
 function stopMic(){
+
+    // 会话代次 +1：若此刻 startMic 仍在等待授权，它返回后会看到代次变化并停掉新流。
+    micSession++;
 
     /* 先停每帧刷新：requestAnimationFrame 返回正整数句柄，取消后置空；避免循环继续读将被释放的分析器。 */
     if(animation){
@@ -353,16 +399,24 @@ function stopMic(){
 
     }
 
-    /* close() 返回 Promise，这里未 await、未处理失败；close 后 analyser/dataArray 仍保留旧引用但不再被循环读取。 */
+    /* close() 返回 Promise，不 await 但已用 .catch 吞掉失败；随后清空 analyser/dataArray 引用，旧循环不再读取。 */
     if(audioContext){
 
-        audioContext.close();                                 // 关闭音频上下文
+        // close() 返回 Promise；失败时静默忽略，避免未处理拒绝；上下文置空后下次 startMic 会重建。
+        audioContext.close().catch(function(){});
         audioContext = null;
 
     }
 
-    /* 传 0 用来取消仍排队的震动（若浏览器支持）；这里也未先检查 navigator.vibrate 是否存在。 */
-    navigator.vibrate(0);                                     // 取消残留震动
+    analyser = null;
+    dataArray = null;
+
+    /* 传 0 用来取消仍排队的震动；先判断接口存在，桌面/iOS 不支持时不会抛错中断后面的界面复位。 */
+    if(typeof navigator.vibrate === "function"){
+
+        navigator.vibrate(0);                                 // 取消残留震动
+
+    }
 
     /* 界面回到初始读数：不显示旧音量、不显示“已开启”，和新一轮未开始采集的状态一致。 */
     document.getElementById("bar")
@@ -404,22 +458,15 @@ onclick="location.href='../index.html'">
 
 // 跟随主站深色模式：读取主站主题并应用到本页
 /* 补充：无参数；@returns {undefined}；@副作用 用 classList.toggle 给 body 增加或移除 dark-mode。
- * 同时兼容 darkMode === "1" 与 theme === "dark" 两种保存方式，任一命中即暗色，否则确保移除类。
- * 【2026-12-27 注】theme 分支实际是 `theme !== "light"`：未保存或其它值都算暗色，只有明确保存 "light"
- * 且旧键 darkMode 不为 "1" 时才会移除 dark-mode（全站默认深色，并非“theme 等于 dark 才算暗色”）。
+ * 跟随主站现行主题约定：只读 localStorage 的 "theme" 键，只有明确保存 "light" 才移除 dark-mode，
+ * 未保存或其它值都算深色（全站默认深色）。不再读取已弃用的旧键 darkMode。
  * localStorage 读取没有 try/catch；被浏览器禁用/拒绝时抛错会中断本段脚本（此前第一段音频脚本已正常执行）。
  */
 function applyMainTheme(){
 
-    /*
-     * 读取主站保存的主题
-     *
-     * 这里同时兼容常见的 darkMode
-     * 和 theme 两种保存方式
-     */
+    // 读取主站保存的主题键 "theme"；只有 "light" 才是浅色。
 
     const dark =
-        localStorage.getItem("darkMode") === "1" ||
         localStorage.getItem("theme") !== "light";
 
     document.body.classList.toggle(
@@ -434,7 +481,7 @@ applyMainTheme();
 
 </script>
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

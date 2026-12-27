@@ -3,7 +3,7 @@
  * 运行：node test/deep43_quietintro.js game.html（process.argv[2] 为已构建单文件 HTML，必需）。
  * 依赖：仅 Node 内置 fs 与自带假 DOM/Canvas、内存 LS；内存注入 window.__T 导出 frame/startLevel/startWave/waveIntroTips/startEndless/startTutorial、setNoIntro 写 NO_INTRO、LEVELS/SKILLS、seen(k) 查 HINT_SEEN、seenKeys、hintText 读当前提示元素文字、hintOn、getS（endless/wave/running/paused/lvIndex/tutorial）与 el。global.NO_INTRO 初始为 false 以测试真实开场分支。
  * 判定：ok 累计 fail，末尾 fail===0 才 exit(0) 否则 exit(1)。只检查 DOM 文本/隐藏标志与游戏状态，不解析样式像素；SOUND/画面是否真的可读需实际设备验证。
- * 改版注意：新手提示归属、提示文案/HINT_SEEN 键名、介绍罩层 id、无尽标题或 NO_INTRO 行为变化需同步；不要删除“无尽开场仍存在”或“普通关零弹窗”任一侧断言。
+ * 改版注意：新手提示归属、提示文案/HINT_SEEN 键名、介绍罩层 id、无尽标题或 NO_INTRO 行为变化需同步；不要删除“无尽开场仍存在”或“普通关零弹窗”任一侧断言。假 DOM 的 classList 只让类名 'hidden' 影响 _hidden，与真实 DOM 一致（remove('mm-fade-out') 不再误清 _hidden）。
  */
 
 // v9.14/v9.15 专项：新手提示收进「新手教学」（毛毛：「为啥这游戏每一关都有新手提示啊😡」→「只有新手教程有，第一关没有对吧」）
@@ -29,7 +29,7 @@ code = code.replace('requestAnimationFrame(frame);\n})();',
 // 假 DOM 节点工厂 mkEl(t)（t 为标签名、缺省 div，返回假节点）：本桩 classList.add 直接置 _hidden=true、remove 置 false、contains 返回 _hidden（与多数其它测试不同，是按这个文件的需要实现）；addEventListener 存 _handlers 供 fire，appendChild 追加 children，innerHTML setter 清空 children，getContext 返回共用 ctx，getBoundingClientRect 固定 200×200。用于显隐标志与标题/提示文本读取。
 function mkEl(t){ var e={tagName:t||'div',style:{},dataset:{},children:[],textContent:'',_html:'',value:'',width:800,height:600,
   offsetWidth:100,offsetHeight:100,clientWidth:800,clientHeight:600,_hidden:false,_handlers:{},
-  classList:{add:function(){e._hidden=true;},remove:function(){e._hidden=false;},contains:function(){return e._hidden;}},
+  classList:{add:function(c){ if(c==='hidden') e._hidden=true; },remove:function(c){ if(c==='hidden') e._hidden=false; },contains:function(c){ return c==='hidden'?e._hidden:false; }},
   appendChild:function(c){e.children.push(c);return c;},addEventListener:function(t2,f){e._handlers[t2]=f;},
   fire:function(t2){if(e._handlers[t2])e._handlers[t2]({stopPropagation:function(){},target:e});},
   removeEventListener:function(){},setPointerCapture:function(){},remove:function(){},closest:function(){return null;},

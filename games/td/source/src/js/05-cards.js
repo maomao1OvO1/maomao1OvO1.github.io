@@ -16,7 +16,7 @@
  * 【依赖】04 的 BUFFS、twAdd、SET_COUNT、setOn、BUFF_POOL 消费者、PACT_POOL、archetypeNow、goldText、
  *         closeBuffPanel、setSkipBtnVisible、grantCard、rerollLeft/banLeft/bannedIds/curPicks/banMode、
  *         setOn；01/02 的 ctx、W/H、CELL、cx/cy、COLS/ROWS；06 的 elemCache、refreshSysCache、
- *         sysLevel/…（运行时已加载）；SFX、showTip、addFloat、burst、openShop、tutMark、gameT、
+ *         sysLevel/…（运行时已加载）；SFX、showTip、addFloat、burst、openShop、gameT、
  *         ELEMS 等；DOM 主要操作 #buffList、#buffTitle、#buffSub、#banBtn、#buffOv（及 #rerollBtn 的 id）。
  * 【主要流程】稀有度定义 → BUFF_POOL → pickedIds/builtElemSet/pickBuffs → 面板渲染/点击回调 →
  *         rifts 生成与绘制 → recalcResonance() 逐塔设置裂隙孤立或 resonanceOf 结果 → 缓存体系。
@@ -386,7 +386,7 @@ function updateBuffHead(){
 // 无返回值。副作用：running=false、paused=true、setSkipBtnVisible(true)（只有这里开放跳过换金币）；
 // 必要时 curPicks=pickBuffs(3,excludeIds).slice()；清空并重写 #buffList：每张卡按钮按稀有度着色/光晕，
 // 点击回调：若处于 banMode 且还有 banLeft，则把该卡 id 写入 bannedIds、扣 banLeft、退出禁卡模式、提示并
-// 重抽界面；否则 grantCard(b) 应用到账本（可能激活套装/成就）、教学 tutMark('buff')、recalcResonance()、
+// 重抽界面；否则 grantCard(b) 应用到账本（可能激活套装/成就）、recalcResonance()、
 // updateHud()、closeBuffPanel()、恢复 running=true/paused=false/last=0、升级音效与飘字。底部工具行：
 // 换一批（耗一次 rerollLeft，排除当前 3 张后 showBuffChoices(ex)）、禁一张（仅切换 banMode 并 updateBuffHead，
 // 绝不重抽——曾修过无限刷新 bug）、商店（closeBuffPanel→openShop）；最后显示 #buffOv。
@@ -422,7 +422,6 @@ function showBuffChoices(excludeIds, reuse){
         SFX.upgrade(); showBuffChoices(); return;
       }
       grantCard(b);                            /* v8.6：走统一入口（含套装计数） */
-      if (tutorial) tutMark('buff');      /* TUTORIAL_PATCH_V1：教学第 4 步 —— 点过强化卡 */
       recalcResonance(); updateHud();
       closeBuffPanel();
       running = true; paused = false; last = 0;
@@ -548,15 +547,14 @@ function drawRifts(){
     ctx.restore();
   }
 }
-/* v8.21：裂隙格上的塔「孤立」—— 不参与任何共鸣（换来伤害 +50%，见 statAt） */
+/* v8.21：裂隙格上的塔「孤立」—— 自身不吃任何共鸣（换来伤害 +50%，见 statAt） */
 // 无参数、无返回值；副作用：遍历 towers 逐座重写 t.rift 与 t.res，然后 refreshSysCache() 更新四体系等级加成缓存。
 // 若塔位于裂隙格：t.rift=true，t.res 直接给中性结果 {dmgMul:1,rateMul:1,rangeMul:1,tags:['裂隙+50%'],combo:0}
-// （不调用 resonanceOf，故不吃任何两两/三/四元素共鸣，也不给邻塔提供共鸣/辅助光环）；否则 t.rift=false 并
+// （不调用 resonanceOf，故自身不吃任何两两/三/四元素共鸣）；否则 t.rift=false 并
 // 重新调用 resonanceOf(t) 缓存到 t.res。statAt 看到 t.rift 后在单塔乘区加 +50% 伤害。
-// 【2026-12-27 注】核对现行 resonanceOf() 可知它只按四邻的 elem 计算，并不检查对方是不是裂隙塔。
-// 所以括号里「也不给邻塔提供共鸣/辅助光环」的说法不成立：孤立只作用于裂隙塔自己（自身 t.res 被置为中性、
-// 改吃 +50% 伤害）；邻座普通塔结算共鸣时仍会把这座裂隙塔当作普通邻居，照常获得共振/共鸣/增幅场加成。
-// 本注只澄清现状、未改代码；若要让裂隙真正双向孤立，需要修改 resonanceOf 并回归测试。
+// 孤立只作用于裂隙塔自己：resonanceOf() 只按四邻的 elem 计算，不检查对方是不是裂隙塔，
+// 所以邻座普通塔结算共鸣时仍会把这座裂隙塔当作普通邻居，照常获得共振/共鸣/增幅场加成；
+// 若要裂隙真正双向孤立，需要修改 resonanceOf 并回归测试。
 // 建塔/拆塔/升级/词条或裂隙变化后要调它；不负责清 elemCache（那是 twAdd/天气流程的事）。
 function recalcResonance(){
   for (var i = 0; i < towers.length; i++){

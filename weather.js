@@ -22,9 +22,8 @@
 //     脚本一执行就会自己读缓存并发请求，没有 init 函数。因为注入时 DOM 已就绪，直接按 id 找元素是安全的。
 //   - 依赖 DOM id：weather-location（地点标题）、weather-info（温度湿度/失败提示）、city-input（城市输入框）、
 //     change-city（修改城市按钮）、use-ip-weather（回到 IP 定位按钮）。依赖浏览器 localStorage、fetch、
-//     可选 AbortController；不依赖本站后端或密钥。
-//     【2026-12-27 注】另外依赖 site-icons.js 暴露的全局 MMIcon.set（页面需先加载它）：本文件所有地点/天气文字
-//     都经它转义并换原创图标；若 MMIcon 缺失，这些赋值会抛错，属于必须的加载依赖（原清单漏列）。
+//     可选 AbortController，以及 site-icons.js 暴露的全局 MMIcon.set（页面需先加载它）：本文件所有
+//     地点/天气文字都经它转义并换原创图标，MMIcon 缺失时这些赋值会抛错；不依赖本站后端或密钥。
 //   - 主要流程：脚本顶层判断本地是否已有完整的城市/经纬度 → 有就直接 getWeather，没有就 ipLocate 后 getWeather；
 //     两个按钮分别处理“城市名→地理编码→保存→展示”和“清掉手动城市→IP 定位→展示”。
 //   - 主题/样式：本文件只把纯文本写进 textContent，不写颜色、主题类或 innerHTML；亮色/暗色都由引用页 CSS 负责。
@@ -46,7 +45,7 @@ let savedCity = localStorage.getItem("city");   // 读取上次保存的城市�
 let savedLat = localStorage.getItem("lat");     // 读取上次保存的纬度
 let savedLon = localStorage.getItem("lon");
 
-// ===== 2026-12-26 第六轮：IP 定位只认真实返回的城市名，并给人看的城市名做常见中文显示 =====
+// ===== IP 定位只认真实返回的城市名，并给常见英文城市名做中文显示 =====
 // 过去某个定位源缺 city 时会硬塞「北京」，容易把猜出来的城市当成事实；现在缺城市名就换下一个源，全部失败则引导访客自己填。
 // 常见英文城市名只在显示层本地化（不改经纬度、不写缓存、不把东京等任何城市当默认值）；未收录的城市原样展示接口返回的名称。
 const CITY_NAMES_ZH = {
@@ -83,10 +82,8 @@ function showCityPrompt(){
     MMIcon.set(document.getElementById("weather-location"), "📍 没认出你的城市");
     document.getElementById("weather-info").textContent = "直接输入城市名，就能查到那儿现在的天气。";
 }
-     // 读取上次保存的经度
-     // 【2026-12-27 注】上面这行“读取上次保存的经度”是位置错位的旧注释：它描述的是文件开头
-     // savedLon = localStorage.getItem("lon") 那一行，逻辑上应属于那里，并不是 showCityPrompt 的说明。
-     // 按要求保留原文与位置不动；读代码时请以上方 savedCity/savedLat/savedLon 三行为准。
+     // 读取上次保存的经度（文件开头 savedLon = localStorage.getItem("lon") 的说明；此处只是旧注释位置错位留下的副本，
+     // showCityPrompt 本身不使用 savedLon；实际读缓存以上方 savedCity/savedLat/savedLon 三行为准。）
 
 
 // ============================================================================
@@ -99,7 +96,8 @@ function showCityPrompt(){
 // 返回值：undefined（不返回 fetch 的 Promise），下方链式回调才负责渲染。
 // 副作用：先把地点标题改成 "📍 city"；向 Open-Meteo 发一次跨域 GET；把天气/错误文字写入 #weather-info，
 //         并用 console.log 打印返回数据/错误。函数内部用 .catch 收敛整条 Promise 链的失败，不向上抛出。
-// 注意：经纬度是定位接口/地理编码返回后直接拼进 URL 的，没有在这里再做范围校验；显示值使用 MMIcon.set（转义后输出图标+文字）。
+// 注意：经纬度来自定位接口/地理编码，拼进 URL 前统一用 encodeURIComponent 编码（正常是数字，编码后不变）；
+//       这里不再做范围校验；显示值使用 MMIcon.set（转义后输出图标+文字）。
 // ============================================================================
 function getWeather(city, lat, lon){
 
@@ -116,10 +114,10 @@ function getWeather(city, lat, lon){
      //       temperature_2m      地表 2 米高的温度（℃）；
      //       weather_code        WMO 天气现象代码（整数，下面 switch 会解释）；
      //       relative_humidity_2m 地表 2 米高的相对湿度（%）。
-     // 该接口默认返回 JSON。这里用模板字符串把变量嵌入 URL。
+     // 该接口默认返回 JSON。这里用模板字符串把变量嵌入 URL，并用 encodeURIComponent 对经纬度编码，避免异常缓存值破坏查询串。
      // 模板字符串（反引号）里的 ${lat}、${lon} 会替换成具体值；此处不是 HTML，也不会写进页面。
      // 不检查 HTTP 状态（例如 429 限流）就直接按 JSON 解析：若返回非 JSON，由下面的 catch 显示失败。
-     fetch( `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,relative_humidity_2m`
+     fetch( `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code,relative_humidity_2m`
 )
 
     // 第一步完成：把响应体解析成 JS 对象（Promise 链）
@@ -317,11 +315,9 @@ function ipLocate(){
     // 坐标统一转成数字；每个源都必须同时给出真实城市名与有效经纬度，缺一个就换下一源。
     // 不再用 region 或固定城市名充当定位结果：全部失败时由 showCityPrompt 请访客自己选城市。
     var sources = [
-        // 源 1：ip.sb 的 /geoip；实测优先。d.latitude / d.longitude 是真值条件的一部分，0 会被当作没取到。
-        // +d.latitude 是一元加号：把接口常见的字符串坐标转成 Number，后续直接拼进天气 URL。
-        // 【2026-12-27 注】上面两行是旧实现说明：现在 pick 统一调用 readIpLocation(d)，内部用 Number(d.latitude) 转数值，
-        // 再检查 isFinite 与范围（|lat|<=90、|lon|<=180）。纬度 0（赤道）或经度 0（本初子午线）是合法坐标，
-        // 不会被当成“没取到”；只有缺失/非数字（NaN）或超范围才抛错并换下一源。代码里并不存在一元加号 +d.latitude。
+        // 源 1：ip.sb 的 /geoip；实测优先。pick 调 readIpLocation(d)，用 Number(d.latitude) 转数值并检查
+        // isFinite 与范围（|lat|<=90、|lon|<=180）；纬度 0（赤道）或经度 0（本初子午线）是合法坐标，
+        // 只有缺失/非数字（NaN）或超范围才抛错并换下一源。
         { url: "https://api.ip.sb/geoip", pick: function(d){ return readIpLocation(d); } },
         // 源 2：ipwhois.app/json/，字段布局与源 1 相同，但历史上带 Origin 会 403、运行时可能限流。
         { url: "https://ipwhois.app/json/", pick: function(d){ return readIpLocation(d); } },
@@ -330,11 +326,9 @@ function ipLocate(){
             if(!d || d.success === false) throw new Error("ipwho.is 数据无效");
             return readIpLocation(d);
         }},
-        // 源 4：ipinfo.io/json 返回的是 loc: "纬度,经度" 字符串，没有独立经纬度字段，所以 split(",") 后 parseFloat。
-        // 只判逗号分段长度是否为 2、没有判 NaN / 范围；格式异常时 parseFloat 可能得到 NaN，这是原逻辑的边界。
-        // 【2026-12-27 注】上面两行是旧说明：现行代码把 loc[0]/loc[1] 交给 readIpLocation()，由它用 Number() 转数值并
-        // 校验 isFinite 与经纬度范围；NaN 或超范围会抛错，由 attempt 的 catch 换下一源（全部失败则 reject）。这里并不
-        // 调用 parseFloat，split 只检查分段数是否为 2，真正的格式/范围兜底在 readIpLocation()。
+        // 源 4：ipinfo.io/json 返回的是 loc: "纬度,经度" 字符串，没有独立经纬度字段，所以 split(",") 后取两段，
+        // 只判分段长度是否为 2；loc[0]/loc[1] 交给 readIpLocation()，由它用 Number() 转数值并校验 isFinite
+        // 与经纬度范围（NaN 或超范围会抛错，由 attempt 的 catch 换下一源，全部失败则 reject）。
         { url: "https://ipinfo.io/json", pick: function(d){
             var loc = String((d && d.loc) || "").split(",");
             if(loc.length !== 2) throw new Error("ipinfo.io 数据无效");
@@ -394,26 +388,23 @@ if(changeCityBtn){
 
 
         // 地理编码接口把访客输入的城市名转成经纬度；count=1 取最匹配的一条，language=zh 尽量返回中文地名。
-        // 2026-12-26：用 encodeURIComponent 正确处理带空格/特殊字符的城市名（例如 New York）。
+        // 用 encodeURIComponent 正确处理带空格/特殊字符的城市名（例如 New York）。
         fetch(
             `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=zh`
         )
 
 
         .then(response => response.json())
-        // 上一行回调参数 response：Response，只解析 JSON、未检查 response.ok；地理编码链也没有 .catch，网络/CORS/解析失败会成为未处理的 rejection。
-        // 【2026-12-27 注】“没有 .catch”是旧说明：本链末尾（本文件靠后的 .catch(function(error){...})）挂着统一失败回调，
-        // 会 console.warn("城市查询失败:", error) 并把 #weather-info 改成网络重试提示；它同时接住解析失败和回调内抛错。
-        // “只解析 JSON、未检查 response.ok”仍然成立：HTTP 报错若返回 JSON，会因没有 results 走“没找到这个城市”提示。
+        // 上一行回调参数 response：Response，只解析 JSON、未检查 response.ok；解析失败或回调内抛错都由本链末尾的
+        // .catch(function(error){...}) 统一接住（console.warn("城市查询失败:", error) 并把 #weather-info 改成网络重试提示）。
+        // HTTP 报错若返回 JSON，会因没有 results 走“没找到这个城市”提示。
 
 
         .then(data => {
             // 回调参数 data：地理编码的 JSON；成功时 results 是数组，每项含 name、latitude、longitude 等。
 
-            // 只判 !data.results 的真假：没有 found 时提示换名；若返回空数组 [] 仍为真，下面 results[0] 会 undefined 并抛错，
-            // 没有走到 catch。此边界按原文保留，补注释不改查城流程。
-            // 【2026-12-27 注】上面这段是旧说明：紧接着的 if 条件实际写的是 !data.results || !data.results.length，
-            // 空数组 [] 会被 !data.results.length 拦下并弹出“没找到这个城市，换个名字试试。”，不会执行 results[0] 而抛错。
+            // 条件写的是 !data.results || !data.results.length：没有 results 或返回空数组 [] 时都会弹出
+            // “没找到这个城市，换个名字试试。”并 return，不会执行 results[0] 而抛错。
             if(!data.results || !data.results.length){
 
                 alert("没找到这个城市，换个名字试试。");
@@ -446,15 +437,16 @@ localStorage.setItem(
     place.longitude
 );
 
-            // 下面这段 fetch 是原文件就有的嵌套请求：只带 current=temperature_2m，没有设置 .then/.catch，也没有把返回值赋给变量，
+            // 下面这段 fetch 是原文件就有的嵌套请求：只带 current=temperature_2m，没有把返回值赋给变量，
             // 所以响应被丢弃，不会用于渲染（渲染由稍后的 getWeather 再请求完整温度/天气码/湿度）。它会造成一次多余的天气请求，
-            // 但删掉或合并属于行为改动，不在注释任务里处理；先讲清楚避免新手误以为这段结果影响了页面。
+            // 保持原请求不删；这里补一个 .catch 吞掉解析/网络失败，避免出现未处理的 Promise 拒绝（页面不依赖它的结果）。
             fetch(
-                `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m`
+                `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(place.latitude)}&longitude=${encodeURIComponent(place.longitude)}&current=temperature_2m`
             )
 
 
             .then(response => response.json())
+            .catch(function(){ /* 该请求结果本就被丢弃，失败只静默忽略，不影响随后的 getWeather 与页面展示。 */ })
 
             // 接着又写了一遍相同的 city/lat/lon，覆盖为同样的值；这是原文件的重复持久化代码，不影响结果，本次只说明不删除。
 
@@ -477,7 +469,7 @@ localStorage.setItem(
 
 // 真正负责界面更新的是这次 getWeather 调用：它内部会再发带 weather_code、相对湿度的 Open-Meteo 请求，
 // 成功/失败结果由 getWeather 自己写入 DOM。这里不再等待它的网络完成，所以标题会先显示规范地名，天气稍后才更新。
-// 另外：整个地理编码 Promise 链到此处就结束，没有 catch；点击期间的重复点击/请求顺序也没有加锁，保留原逻辑。
+// 另外：地理编码链的失败由本回调之后的 .catch 接住；点击期间的重复点击/请求顺序没有加锁（保留原逻辑）。
 // 更新天气
 
 getWeather(

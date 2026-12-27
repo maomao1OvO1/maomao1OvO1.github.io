@@ -9,13 +9,14 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=131",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=132",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
      1. install：打开名为 CACHE_NAME 的缓存仓库，把 CORE_ASSETS 里的核心文件全部预缓存，
         成功后 skipWaiting()，新 SW 不等旧标签页关闭就能进入激活阶段。
-     2. activate：删除所有名字不是当前 CACHE_NAME 的缓存仓库，再 clients.claim() 接管已开页面。
+     2. activate：只删除本站主站前缀 "maomao-" 且不是当前 CACHE_NAME 的旧缓存仓库（保留当前仓库，
+       以及 TTS 的 tts-web-* 等其它无关 Cache Storage），再 clients.claim() 接管已开页面。
      3. fetch：同源 GET 分两类——页面导航“网络优先，1.2 秒等不到就先给缓存”；
         静态资源“缓存优先，后台静默拉新（stale-while-revalidate）”。
         POST 等非 GET、跨域请求、带 Range 的请求和 /music/ 路径直接放行给网络。
@@ -25,46 +26,46 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=131 与 CACHE_NAME "maomao-v131" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=132 与 CACHE_NAME "maomao-v132" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
-   【修改注意点】本轮只增加注释，不修改 CACHE_NAME、?v=、清单条目、超时值或任何策略。
+   【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
      以后修改核心资源/策略时：同步改引用页 ?v=、CORE_ASSETS 条目版本和 CACHE_NAME；发布后要实际
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v131"。
-// 末尾 131 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=131 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v131";   /* 2026-12-27 晚收尾轮：新增 SW 更新提示、排行榜本周目标/去玩、分享懒加载器(移除二维码)、博客骨架屏、solar WebP 贴图与分享卡压缩、TTS 下载体验；site-system v25 / site-shell v26 / main.js v36 同步 SW 注册版本；旧缓存作废 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v132"。
+// 末尾 132 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=132 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v132";   /* 本代缓存内容：二轮收尾（无障碍/语义 HTML、共享 CSS 死规则清理、塔防 APK/贴图外置与测试修复、speedtest 不缓存旁路、注释与文档瘦身）；site-system v26 / site-shell v27 / main.js v37 与注册版本同步；递增它即作废旧缓存 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=36 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=37 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
-// 【2026-12-27 注】清单规模核对（按本文件当前数组逐项数出）：共 172 项 = 107 枚原创图标（assets/icons/）
-// + 27 张游戏原创素材（贪吃蛇 17 张 + 大鱼吃小鱼 10 张）+ 38 个页面/样式/脚本/兜底图等其他资源。
+// 清单规模核对（按本文件当前数组逐项数出）：共 207 项 = 107 枚原创图标（assets/icons/）
+// + 34 张游戏原创素材（贪吃蛇 18 张 + 大鱼吃小鱼 16 张）+ 66 个页面/样式/脚本/分享卡等其他资源。
 // 这个总数只是帮助读者理解清单大小，不是代码常量；以后增删条目或图标后请重新核对这里的数字，
 // 并保持每一项在站点根目录真实存在（路径或 ?v= 写错就会让整次 install 失败）。
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
     "/",
     "/index.html",
-    "/style.css?v=43",                    // 旧弹窗/登录门/账号菜单样式（仍被首页使用）
-    "/responsive.css?v=3",
-    "/site-system.css?v=25",              // 新版设计系统（框架 / 深色 token / 焦点态）
-    "/site-pages.css?v=20",               // 改版页面布局（第六轮新增开发者入口、排行榜总览、Key 提示等）
+    "/style.css?v=44",                    // 旧弹窗/登录门/账号菜单样式（仍被首页使用）
+    "/responsive.css?v=4",
+    "/site-system.css?v=26",              // 新版设计系统（框架 / 深色 token / 焦点态）
+    "/site-pages.css?v=21",               // 改版页面布局（第六轮新增开发者入口、排行榜总览、Key 提示等）
     "/site-config.js?v=8",
-    "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；2026-12-26 含原生 VT 检测与回退）
-    "/site-shell.js?v=26",                // 共享导航 / 抽屉 / 面包屑 / 页脚
-    "/main.js?v=36",                    // 首页交互脚本（2026-12-27 收尾轮：新增 SW 新版本提示，注册版本同步到 131）
+    "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；含原生 VT 检测与回退）
+    "/site-shell.js?v=27",                // 共享导航 / 抽屉 / 面包屑 / 页脚
+    "/main.js?v=37",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 132）
     "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
     "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
     "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
     "/manifest.json",
     "/icon.png",
     "/gate.js?v=6",                      // 站点门禁合集（设备提示 + 反爬）
-    "/owner/owner.css?v=6",              // 站长中心样式（2026-12-27 总览/导航/编辑器/移动端重做）
-    "/owner/owner.js?v=11",               // 站长中心交互（2026-12-27 总览四卡/统一导航/编辑器徽章/留言内嵌）
+    "/owner/owner.css?v=6",              // 站长中心样式（总览/导航/编辑器/移动端重做）
+    "/owner/owner.js?v=12",               // 站长中心交互（总览四卡/统一导航/编辑器徽章/留言内嵌）
     "/owner/owner-admin.css?v=1",        // 站长中心与旧 5 个管理页的统一后台皮肤
     "/owner/owner-nav.js?v=1",           // 站长后台统一主导航（仅真实站长渲染）
     "/js/score-feedback.css?v=1",        // 全站统一成绩提示面板样式（report.js 动态注入）
@@ -201,7 +202,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/icons/icon-weather-snow.png",
     "/assets/icons/icon-weather-storm.png",
     "/assets/icons/icon-weather-temperature.png",
-    // 2026-12-27 游戏原创美术：贪吃蛇 17 张（棋盘亮/暗 + 四向蛇头 + 直身 + 四向转弯 + 四向尾巴 + 食物），
+    // 游戏原创美术：贪吃蛇 18 张（棋盘亮/暗 + 四向蛇头 + 直身 + 四向转弯 + 四向尾巴 + 食物 + 关节圆盖 joint.png），
     // 全部来自 scripts/generate_snake_assets.py 的 Pillow 原创几何绘制；?v=1 与 games/snake.html 里的引用一致，
     // 重画素材时要把这里和页面里的 ?v= 一起递增，否则缓存优先策略会继续发旧图。
     "/assets/games/snake/board_light.png?v=1",
@@ -221,7 +222,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/games/snake/tail_left.png?v=1",
     "/assets/games/snake/tail_right.png?v=1",
     "/assets/games/snake/food.png?v=1",
-    // 2026-12-27 游戏原创美术：大鱼吃小鱼 16 张（玩家鱼 + 13 条 AI 鱼 + 亮/暗背景 + 气泡），
+    // 游戏原创美术：大鱼吃小鱼 16 张（玩家鱼 + 13 条 AI 鱼 + 亮/暗背景 + 气泡），
     // 全部来自 scripts/generate_fish_assets.py；?v=2 与 games/fish.html 的 ASSET_VERSION 一致。
     "/assets/games/fish/fish_player.png?v=2",
     "/assets/games/fish/fish_small_mint.png?v=2",
@@ -239,9 +240,9 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/games/fish/bg_light.png?v=2",
     "/assets/games/fish/bg_dark.png?v=2",
     "/assets/games/fish/bubble.png?v=2",
-    // 2026-12-27：贪吃蛇新增第 18 张素材（关节圆盖 joint.png，?v=1 与 snake.html 引用一致；旧 17 张 ?v=1 未变）
+    // 贪吃蛇第 18 张素材（关节圆盖 joint.png，?v=1 与 snake.html 引用一致；旧 17 张 ?v=1 未变）
     "/assets/games/snake/joint.png?v=1",
-    // 2026-12-27 分享卡：20 张 1200×630 原创 PNG（scripts/generate_share_cards.py 生成；og:<key> 与页面 meta 引用一致）
+    // 分享卡：20 张 1200×630 原创 PNG（scripts/generate_share_cards.py 生成；og:<key> 与页面 meta 引用一致）
     "/assets/share/og-home.png?v=2",
     "/assets/share/og-blog.png?v=2",
     "/assets/share/og-blog-post.png?v=2",
@@ -279,7 +280,7 @@ self.addEventListener("install", event => {
     );
 });
 
-// 激活事件：清理旧版本缓存（只保留当前 CACHE_NAME 的包，其余全删）
+// 激活事件：只清理本站主站前缀 "maomao-" 的旧版本缓存（保留当前 CACHE_NAME；tts-web-* 等其它缓存不动）
 // event 同样是 ExtendableEvent；waitUntil 让浏览器等清理旧仓库和接管页面都完成后再结束激活。
 self.addEventListener("activate", event => {
     event.waitUntil(
@@ -287,12 +288,14 @@ self.addEventListener("activate", event => {
         // ↑ 返回 Promise<string[]>：当前 SW 可访问的全部 Cache Storage 仓库名。
         // 上面的 then 回调：参数 keys 是全部缓存仓库名的数组，返回 Promise.all(...) 的 Promise；整理列表本身无直接副作用。
         .then(keys => Promise.all(
-            keys.filter(key => key !== CACHE_NAME)  // 只留当前版本
-            // ↑ 上面的 filter 回调：key 是仓库名，名字等于当前 CACHE_NAME 的保留，其余通过筛选。
-            .map(key => caches.delete(key))        // 其余全部删除（释放空间）
+            keys.filter(key =>
+                key.startsWith("maomao-") &&  // 只清本站主站自己的缓存仓库
+                key !== CACHE_NAME            // 当前版本保留
+            )
+            // ↑ 上面的 filter 回调：key 是仓库名。TTS 独立缓存（tts-web-v38 / tts-web-models-v7 等）
+            // 和其他无关 Cache Storage 名字不以 "maomao-" 开头，全部保留，避免误删离线模型/读音数据。
+            .map(key => caches.delete(key))    // 删除其余旧的主站缓存（释放空间）
             // ↑ 上面的 map 回调：对每个旧仓库调用 caches.delete，得到一组 Promise，Promise.all 一起等待。
-            // 注意现状：筛选条件没有限定 "maomao-" 前缀，凡是同源同作用域下名字不等于 CACHE_NAME 的
-            // 缓存仓库都会被删；以后若在同一路径下放别的 Cache Storage 数据，要先改成只清自家旧版本。
         ))
         .then(() => self.clients.claim())  // 接管已打开页面（让页面立即受新 SW 控制）
         // ↑ clients.claim() 让当前已打开、原本仍归旧 SW 或无 SW 控制的页面也改用这个新 SW；
@@ -317,6 +320,9 @@ self.addEventListener("fetch", event => {
     // Range 请求只要文件的一部分（HTTP 206），缓存半截响应会导致后续播放/拖动错乱；
     // /music/ 路径下的媒体体积大、拖动频繁，整条路径直接绕过 SW，不读不写缓存。
     if (req.headers.has("Range") || /\/music\//.test(url.pathname)) return;
+    // 测速文件不进缓存：network.html 每次测速会发 3 轮独立 GET（约 12 MiB），缓存它既占 Cache Storage
+    // 又不能反映真实网络（后续轮次会命中缓存），所以像 /music/ 一样直接绕过 SW，交给浏览器走网络。
+    if (url.pathname === "/assets/speedtest.bin") return;
 
     // 页面（导航请求）：网络优先 + 1.2 秒超时兜底缓存（2026-09-14 改）
     // 为什么这么改：原来是纯 network-first，慢网下每次打开都要干等网络回来（白屏 2~6 秒）；

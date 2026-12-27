@@ -12,22 +12,20 @@
   引用资源：
       - report.js?v=5：猜中后调用 reportScore("guess", 次数) 把成绩上报到排行榜后台。
   视觉特性：
-      - 支持深色模式，读取 localStorage 的 theme 字段，为 dark 时给 body 加 dark-mode 类。
+      - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
+        dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
   页面接入与维护补充：
-      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=8、gate.js?v=6、site-shell.js?v=26；
-        共享样式为 bg.css?v=8、responsive.css?v=3、site-system.css?v=25，上报脚本为 report.js?v=5。
+      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=8、gate.js?v=6、site-shell.js?v=27；
+        共享样式为 bg.css?v=8、responsive.css?v=4、site-system.css?v=26，上报脚本为 report.js?v=5；
+        head 还加载 site-icons.css?v=1 与带 data-auto-icons 的 site-icons.js?v=1，反馈文案里白名单内的 emoji（如 🎉、⬇️）
+        会由 MMIcon 自动换成原创图标，不在白名单的符号（如 ⬆️）保持原文；显示文字不变。
+        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，showFeedback 的 MMTransition.swap 属于
+        可选增强，未注入或用户开启“减弱动效”时直接写 textContent。
       · 主要 DOM：输入框 id="guess"、结果行 id="result"，由底部主脚本读写；.game-box 由样式负责排版。
       · 数据：答案、次数和结束标记只存在内存里，刷新页面即重新出题，本页没有本地最高分；
         猜中时 reportScore("guess", count) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜，次数越少越好。
       · 主要流程：随机出题 → 点击「猜一下」调用 checkGuess() → 校验并比较 → 更新反馈 → 猜中后锁定本局并上报。
-      · 修改注意点：改完要同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改变 1~100 的范围、计次口径、游戏 id "guess" 或页面文案；
-        主题依赖 localStorage 的 theme 键，只有值为 dark 才给 body 加 dark-mode 类。
-      · 【2026-12-27 注】现状补充：主题实际由 body 开头的 data-mm-theme-sync 内联脚本同步——只有明确保存 light 才不加
-        dark-mode，默认深色（上面“只有 dark 才加类”的旧描述已过时，保留原文供对照）。
-        页面还加载 site-icons.css?v=1 与带 data-auto-icons 的 site-icons.js?v=1：反馈文案里白名单内的 emoji（如 🎉、⬇️）会由
-        MMIcon 自动换成原创图标，不在白名单的符号（如 ⬆️）保持原文；render/显示文字不变。
-        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，showFeedback 的 MMTransition.swap 属于可选增强，
-        未注入或用户开启“减弱动效”时直接写 textContent。
+      · 修改注意点：改完要同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改变 1~100 的范围、计次口径、游戏 id "guess" 或页面文案。
 -->
 
 <head>
@@ -191,13 +189,13 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
-<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-guess.png） -->
+<!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-guess.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/guess.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
@@ -216,17 +214,17 @@ body.dark-mode{
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：全站入口与主题恢复：mm-back-home 链接到主站，由 site-shell.js 增强；紧随其后的内联脚本读取 localStorage["theme"]，为 body 加 dark-mode 类，让下方 style 的深色规则在首屏生效。 -->
+<!-- 区块：全站入口与主题恢复：mm-back-home 链接到主站，由 site-shell.js 增强；紧随其后的内联脚本读取 localStorage["theme"]，只有值为 light 才不加 dark-mode，让下方 style 的深色规则在首屏生效。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
-/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存键值对的本地存储；这里只读取 theme 键，值为 "dark" 时给 body 加 dark-mode。无参数、无返回值，只影响页面配色类。 */
+/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存键值对的本地存储；这里只读取 theme 键，只有值为 "light" 才不加 dark-mode（未设置或其他值按默认深色）。无参数、无返回值，只影响页面配色类。 */
 // ===== 读取深色模式 =====
 
-// 页面一加载就先读取本地存储的 theme：若为 dark 就给 body 加上 dark-mode 类，
+// 页面一加载就先读取本地存储的 theme：只要不是 light 就给 body 加上 dark-mode 类，
 // 这样整页在显示前就已切换到深色，避免闪烁。
 
 if(localStorage.getItem("theme") !== "light"){
@@ -288,7 +286,7 @@ let finished = false;
  * 处理玩家点击「猜一下」时的一次猜测。
  * @returns {undefined} 无返回值。副作用：写 #result 的提示文本；每次有效猜测把 count 加一；猜中时置 finished=true、锁定本局并调用 reportScore("guess", count)，同一局不会重复上报。
  * 非法输入（空、非整数、越界）只显示提示，不计次数、不结束游戏；大于或小于答案只给方向提示。
- * 【2026-12-27 注】成绩语义：分数是有效猜测次数，越小越好（一次猜中为最优的 1 次）；排行榜 games/ranking.html 的 GAMES 表把
+ * 成绩语义：分数是有效猜测次数，越小越好（一次猜中为最优的 1 次）；排行榜 games/ranking.html 的 GAMES 表把
  *   guess 配成 best:"min"、单位“次”，按次数升序展示。report.js 的 GAME_LIMITS.guess 限定 0~100000 的整数（与 Firestore 规则一致），
  *   本页只会上报正整数次数；非法输入在 count++ 之前就 return，不计数也不上报。
  */
@@ -337,7 +335,7 @@ function checkGuess(){
 
 </script>
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

@@ -22,8 +22,8 @@
 <!--
   补充：依赖、DOM、权限与修改边界
   · 共享脚本：/site-config.js?v=8 尽早同步加载以决定站点模式；/gate.js?v=6 与文末的
-    /site-shell.js?v=26 都带 defer，等页面解析完再执行；它们不是本页的相机业务函数。
-  · 样式依赖：/site-system.css?v=25（主站基础组件）、/responsive.css?v=3（全站响应式补丁）、
+    /site-shell.js?v=27 都带 defer，等页面解析完再执行；它们不是本页的相机业务函数。
+  · 样式依赖：/site-system.css?v=26（主站基础组件）、/responsive.css?v=4（全站响应式补丁）、
     ../../bg.css?v=8（全站背景与玻璃质感）、../hardware.css?v=2（硬件测试子页共享样式），
     再加上本页两段内联 style；书写顺序靠后的覆盖层会参与最终配色。
   · DOM 绑定：video#camera 是脚本唯一查询的元素；三个按钮的 onclick 分别调用全局
@@ -155,8 +155,8 @@ body.dark-mode .hardware-back{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站视觉统一层：光场背景 + 卡片玻璃质感，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -219,6 +219,8 @@ body.dark-mode .hardware-back{
 // 区块：运行时状态（跨函数共享；页面加载时仅声明，不申请摄像头）
 let stream = null;      // 当前摄像头媒体流对象（保存后用于切换/关闭）
 let facingMode = "user"; // 期望的摄像头方向：user=前置(自拍)，environment=后置
+let cameraBusy = false;   // 取流/切换是否在进行中，防止连点造成并发 getUserMedia 与旧流泄漏
+let cameraRequestId = 0;  // 取流请求代次：closeCamera() 会递增它，使尚未返回的旧取流结果被丢弃并停止轨道
 
 
 // ============================
@@ -238,12 +240,20 @@ let facingMode = "user"; // 期望的摄像头方向：user=前置(自拍)，env
  */
 async function openCamera(){
 
-    closeCamera();  // 先关闭上一次的流，避免重复占用
+    // 防重入：取流还在等待授权/设备时再次点击直接忽略，否则会并发申请出多条流、只记住最后一条，旧轨道泄漏。
+    if(cameraBusy) return;
+
+    cameraBusy = true;
 
     // getUserMedia 需要安全上下文且通常只能由用户手势触发；权限被拒、无设备等异常都由 catch 接住。
     try{
 
-        stream =
+        closeCamera();  // 先关闭上一次的流，避免重复占用；同时递增 cameraRequestId 让更早等待中的取流作废
+
+        const requestId =
+            cameraRequestId;  // 记录本次取流的代次，返回后与最新代次比对
+
+        const newStream =
             await navigator.mediaDevices.getUserMedia({  // 核心API：按 facingMode 请求前置或后置摄像头
 
                 video:{
@@ -251,6 +261,18 @@ async function openCamera(){
                 }
 
             });
+
+
+        // 等待期间用户点了「关闭摄像头」或开始了更新的请求：本次流已经过期，立即停掉轨道，不覆盖界面。
+        if(requestId !== cameraRequestId){
+
+            newStream.getTracks().forEach(track => track.stop());
+
+            return;
+
+        }
+
+        stream = newStream;
 
 
         const video =
@@ -273,6 +295,11 @@ async function openCamera(){
             error
         );
 
+    }finally{
+
+        // 成功、失败或丢弃过期流都解锁，用户可再次点击「打开摄像头」。
+        cameraBusy = false;
+
     }
 
 }
@@ -294,6 +321,9 @@ async function openCamera(){
  * 注意：若设备只有一颗摄像头或不支持切换，浏览器可能仍给同一路画面或报错，不能靠它保证已切到某颗物理镜头。
  */
 async function switchCamera(){
+
+    // 取流进行中不允许切换：避免在旧流还没回来时反复翻转 facingMode、并发申请多路摄像头。
+    if(cameraBusy) return;
 
     if(!stream){
 
@@ -338,6 +368,9 @@ async function switchCamera(){
  */
 function closeCamera(){
 
+    // 使所有尚未返回的取流请求失效：即使稍后 getUserMedia 返回，也会在 openCamera 里被停掉而不会重新点亮摄像头。
+    cameraRequestId++;
+
     if(stream){
 
         // forEach 的匿名回调接收当前轨道 track；逐条 stop() 才会释放硬件，只隐藏 video 或清空 srcObject 不够。
@@ -379,21 +412,16 @@ function closeCamera(){
  * 读取主站保存的主题并切换本页深色外观。
  * 无参数。
  * @returns {void} 不返回数据。
- * 副作用：只读 localStorage 的 "theme"（"dark" 表示深色），按结果增删 body 的 "dark-mode" 类；
+ * 副作用：只读 localStorage 的 "theme"，按结果增删 body 的 "dark-mode" 类；
  *         不写存储、不主动触发亮暗切换。只在页面脚本执行时调用一次，没有监听后续主题变化。
- * 【2026-12-27 注】本页实际判断是 `localStorage.getItem("theme") === "dark"`：只有明确存成 "dark" 才加
- *   dark-mode；未保存主题（getItem 返回 null）或其它值时本脚本不加深色类（页面开头的 data-mm-theme-sync
- *   会根据站点主题另加一次，默认深色站点下仍会显示深色）。与 “不等于 light” 写法的页面不同，改主题逻辑前
- *   请以本页代码为准。
+ * 约定（与主站 site-config.js 一致）：只有明确保存 "light" 才是浅色，未保存或其它值一律默认深色；
+ *   不读取已弃用的旧键 darkMode，避免旧偏好残留把已切到浅色的用户又显示成深色。
  */
 function applyMainTheme(){
 
-    // 【2026-12-27 注】下一行行尾的旧注释“只有明确保存 "light" 才是浅色，其余（含未保存）默认深色”与本页
-    // 代码写反了：这里比较的是 `=== "dark"`，只有明确存成 "dark" 才为深色，未保存/其它值时不加类（是否最终
-    // 显示深色还取决于页面开头 data-mm-theme-sync 那一句）。
     const dark =
         localStorage.getItem("theme")   // 主站主题：只有明确保存 "light" 才是浅色，其余（含未保存）默认深色
-        === "dark";
+        !== "light";
 
 
     document.body.classList.toggle(     // 根据 dark 值增删 dark-mode 类
@@ -420,7 +448,7 @@ applyMainTheme();  // 页面加载即应用主题
 </button>
 
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

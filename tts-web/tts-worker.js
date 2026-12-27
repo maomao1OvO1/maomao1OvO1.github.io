@@ -40,12 +40,6 @@
  *     （内存里的模拟目录，不是用户硬盘），所以每次打开页面都要由主线程喂一次模型字节。
  *   - 不要破坏「wasm 先就绪、模型先暂存」的竞态保护，也不要改变 transfer 的归属：转移后的 buffer 原线程已不可再用。
  *   - Worker 是单线程：合成调用同步阻塞，一次只处理一条 synth，没有排队/取消机制；主线程用 syncing 标志与禁用按钮防连点。
- * 通信（postMessage）：
- *   主线程 → worker：{type:'model-data', name, buffer(transfer)}
- *   主线程 → worker：{type:'synth', text, speed, params:{noiseScale,noiseScaleW,silenceScale}}
- *   worker → 主线程：{type:'need-models', files:[...]} / {type:'preload-done'} / {type:'ready'}
- *   worker → 主线程：{type:'rebuilding'} / {type:'synth-ok', samples(transfer), sampleRate, ms}
- *   worker → 主线程：{type:'synth-err', message}
  */
 'use strict';
 
@@ -53,7 +47,7 @@
  * model.onnx 是 MeloTTS 声学模型本体（主线程下载时拆成两卷、在内存合并后再发来），
  * lexicon.txt 是词到音素的对照表（读音纠正会改写它），tokens.txt 是音素/符号词表，
  * 四个 .fst 是日期、数字、电话、多音字的文本规整规则。这里只需要文件名。
- * 【2026-12-27 注】FST（Finite-State Transducer，有限状态转换器）可以理解成“按规则改写文字的小型状态机”：
+ * FST（Finite-State Transducer，有限状态转换器）可以理解成“按规则改写文字的小型状态机”：
  * 例如把“2026年”改写成能读出来的“二零二六年”、把一串数字按电话号码的读法展开；四个 .fst 在 ttsParams() 里通过 ruleFsts 一起交给引擎。 */
 var MODEL_FILES = [
   { name: 'model.onnx' }, { name: 'lexicon.txt' }, { name: 'tokens.txt' },
@@ -67,7 +61,7 @@ var lastParams = null;
 /* 向主线程发消息的快捷封装。m 是消息对象；t 是可选的所有权转移列表，不传时用空数组表示不转移任何东西。 */
 var post = function (m, t) { self.postMessage(m, t || []); };
 // Worker 脚本一开始求值就报个平安，主线程收到后把这条 msg 显示到进度说明里。
-// 2026-12-26：发给页面的阶段提示改为日常中文；内部模块名、文件名、wasm/glue 细节不再直接显示给访客。
+// 发给页面的阶段提示一律是日常中文；内部模块名、文件名、wasm/glue 细节不直接显示给访客（详见 app.js 的 plainStageMessage）。
 post({ type: 'stage', msg: '正在准备语音模型…' });
 
 /* 检查是否还有模型没收到：遍历 MODEL_FILES，只要有一个名字在 got 里没被标记就到齐之前返回 true。
@@ -86,10 +80,9 @@ function tryFinishPreload() {
 }
 
 /* 引擎文件全部预取为字节（绕开 wasm fetch / data XHR 依赖挂起），就绪前不依赖任何网络 */
-/* ENGINE_URL 是引擎文件的所在目录：胶水、wasm 与 .data 都从这里取。
- * 2026-12-26：改为与 Worker 同源的 ./tts-web/（由 Worker 自身 URL 推导）。线上即 https://maomaowang.top/tts-web/，
- * 本地预览即 http://127.0.0.1:PORT/tts-web/：都直接用同仓库部署的引擎文件，不再请求旧 github.io 域再经 301 跳转，
- * 也避免跨域 CORS/重定向失败；公开 TTS 仍不需要任何账号或令牌。 */
+/* ENGINE_URL 是引擎文件的所在目录：胶水、wasm 与 .data 都从这里取，由 Worker 自身 URL 推导，与 Worker 同源的 ./tts-web/。
+ * 线上即 https://maomaowang.top/tts-web/，本地预览即 http://127.0.0.1:PORT/tts-web/：都直接用同仓库部署的引擎文件，
+ * 不写死域名、不经跨域/重定向跳转，也避免 CORS/重定向失败；公开 TTS 不需要任何账号或令牌。 */
 var ENGINE_URL = new URL('./', self.location.href).href;
 var engineReady2 = null;
 /* 把引擎运行时需要的两个大文件预取成 ArrayBuffer，避免交给第三方胶水自己去猜地址/发起 XHR。
@@ -291,7 +284,7 @@ self.onmessage = function (ev) {
       return;
     }
   }
-  /* 【2026-12-27 注】t0 放在参数重建之后：ms 只统计 tts.generate() 这次同步合成本身的耗时，
+  /* t0 放在参数重建之后：ms 只统计 tts.generate() 这次同步合成本身的耗时，
    * 不含前面的重建引擎，也不含主线程后续的变调、音量与 WAV 编码。 */
   var t0 = Date.now();
   try {

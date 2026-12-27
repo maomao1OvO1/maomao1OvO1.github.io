@@ -32,7 +32,7 @@ assets/games/fish/（由 games/fish.html 在运行时通过 /assets/games/fish/.
 只重画素材后，记得让 games/fish.html 的引用 ?v= 与站点的 sw.js 预缓存清单/缓存名同步（由主维护者统一处理）。
 """
 # ============================================================================
-# 【2026-12-27 注】补充说明（原 docstring 保持原样；这里只增补现状、参数与数据流）
+# 补充说明（原 docstring 保持原样；这里只增补现状、参数与数据流）
 # ----------------------------------------------------------------------------
 # 一、输出与页面约定（2026-12-27 核对）
 #   · 共 10 张 PNG 输出到 assets/games/fish/：7 张鱼（fish_player、fish_small_mint、fish_small_sky、fish_medium_apricot、
@@ -91,7 +91,7 @@ BUBBLE_SUPER = 4         # 气泡超采样倍率
 
 # 四个方向都保留的“透明安全角”：鱼用 +x 朝向，左右两端分别可能被尾鳍/嘴占用；
 # 素材生成后会检查四角完全透明（alpha=0），防止误把背景或矩形底烘焙进素材。
-# 【2026-12-27 注】这个常量当前没有被任何代码引用（透明角检查在 save_asset() 里直接列出了四个角的坐标），属于预留的说明性常量。
+# 这个常量当前没有被任何代码引用（透明角检查在 save_asset() 里直接列出了四个角的坐标），属于预留的说明性常量。
 TRANSPARENT_CORNERS = 4
 
 # ---------------------------------------------------------------------------
@@ -168,7 +168,7 @@ def radial_mask(w: int, h: int) -> Image.Image:
     """生成一张 w×h 的 L 模式径向蒙版：中心 255、边缘 0，边缘用 smoothstep 平滑过渡。
     用它给背景叠加很淡的柔光/光晕（不用高斯模糊，速度快且不会出现矩形边界）。
     先在 96×96 小图上逐像素计算再双三次放大，避免大图逐像素循环太慢。"""
-    # 【2026-12-27 注】_RADIAL_CACHE 的键是 (w, h)，值是 L 模式图；先在 96×96 网格上把坐标归一化到 [-1,1)，
+    # _RADIAL_CACHE 的键是 (w, h)，值是 L 模式图；先在 96×96 网格上把坐标归一化到 [-1,1)，
     #   d=sqrt(dx²+dy²)，v=max(0,1-d) 线性衰减到 0，再做 v²(3-2v) 的 smoothstep 平滑，最后 255×v 四舍五入成灰度；
     #   small.resize((w,h), BICUBIC) 放大后存入缓存。调用方要调强度时用 Image.point 生成新图（不改缓存里的原图）；w/h 至少为 2。
     w = max(2, int(w))
@@ -204,7 +204,7 @@ class ClayCanvas:
     - 需要限制在某个形状里的高光/花纹，用 clip 蒙版（L 图）裁剪临时图层的 alpha。"""
 
     def __init__(self, design_w: int, design_h: int, final_w: int, final_h: int, supersample: int):
-        # 【2026-12-27 注】五个参数：design_w/design_h 是设计坐标系尺寸（鱼与背景都等于成品边长，坐标直接用 0–320 / 0–800），
+        # 五个参数：design_w/design_h 是设计坐标系尺寸（鱼与背景都等于成品边长，坐标直接用 0–320 / 0–800），
         #   final_w/final_h 是成品像素尺寸，supersample 是超采样倍率（鱼 4、背景 2、气泡 4）。
         #   k = final_w×supersample/design_w：设计坐标 → 超采样像素的倍率；W、H 是超采样画布边长（鱼 1280×1280、背景 1600×1600、气泡 256×256）。
         #   主画布 self.img 是一张全透明 RGBA，所有方法都直接改它；finish() 再缩到 final_w×final_h。
@@ -231,7 +231,7 @@ class ClayCanvas:
         return tuple(self._v(value) for value in box)
 
     def _pts(self, points) -> list[tuple[int, int]]:
-        # 【2026-12-27 注】批量把设计坐标点列转成超采样像素点列（给 polygon / line 用）。
+        # 批量把设计坐标点列转成超采样像素点列（给 polygon / line 用）。
         return [self._p(point) for point in points]
 
     def _w(self, width: float) -> int:
@@ -281,7 +281,7 @@ class ClayCanvas:
 
     def _paste_mask_grad(self, mask: Image.Image, y0: float, y1: float, stops) -> None:
         """内部工具：把 y0~y1 范围的竖直渐变按蒙版贴到主画布（蒙版外保持原样）。"""
-        # 【2026-12-27 注】先把 y0→y1 换算成画布像素范围并夹在画布内，生成与这段范围等高的整幅渐变竖条；再取蒙版 bbox 与渐变范围的重叠子矩形，
+        # 先把 y0→y1 换算成画布像素范围并夹在画布内，生成与这段范围等高的整幅渐变竖条；再取蒙版 bbox 与渐变范围的重叠子矩形，
         #   对这块小区域做 img.paste(渐变, 位置, 蒙版)。用 paste（不是 alpha_composite）因为渐变色不透明：蒙版非空处直接覆盖主画布像素，蒙版外不动。
         #   边缘超采样像素由 finish() 的 LANCZOS 缩小抗锯齿；蒙版为空或与范围不相交时直接 return。
         py0 = max(0, self._v(y0))
@@ -349,7 +349,7 @@ class ClayCanvas:
 
     def soft_spot(self, cx: float, cy: float, rx: float, ry: float, color: tuple[int, int, int], alpha: int) -> None:
         """柔光斑：用径向蒙版做出中心较亮、边缘渐隐到透明的大椭圆光晕（背景光场用）。"""
-        # 【2026-12-27 注】坐标：中心 (cx,cy) 与半径 rx/ry 都是设计坐标（rx/ry 是横向/纵向半径）；蒙版像素尺寸 = 2×rx×k 等，再按 alpha/255 调强度。
+        # 坐标：中心 (cx,cy) 与半径 rx/ry 都是设计坐标（rx/ry 是横向/纵向半径）；蒙版像素尺寸 = 2×rx×k 等，再按 alpha/255 调强度。
         #   radial_mask 的返回值来自 _RADIAL_CACHE，.point(...) 会新建一张 L 图，不会改坏缓存；光斑可以伸出画布边缘，超出的部分由下面四个 max/min 手动裁掉。
         #   最后把蒙版作为 alpha 贴到纯色透明层（color + (0,)），alpha_composite 到主画布。
         w = max(2, int(round(rx * 2 * self.k)))
@@ -387,7 +387,7 @@ class ClayCanvas:
 #   fin_top/fin_bottom/fin_hi  背鳍/腹鳍/胸鳍的渐变与高光；tail_* 是尾鳍专用颜色
 #   eye_white/pupil/eye_glint/brow/mouth  眼睛与表情
 # 所有颜色都是 6 位十六进制，统一用 rgb() 转成整数三元组再参与渐变。
-# 【2026-12-27 注】结构字段逐项含义（数值单位都是“R”，即 1 倍碰撞半径；R = FISH_SIZE/(2×ART_SPAN) ≈ 72.7 个设计坐标单位）：
+# 结构字段逐项含义（数值单位都是“R”，即 1 倍碰撞半径；R = FISH_SIZE/(2×ART_SPAN) ≈ 72.7 个设计坐标单位）：
 #   kind        "player"（玩家鱼）/ "small" / "medium" / "large"（大鱼）：决定体型层级与若干分支（玩家专属金冠、星屑、金色虹膜；large 肚皮更透明；大鱼背鳍走 dorsal=="spiky" 分支）
 #   body_len    身体椭圆的横向半轴（X 方向，朝右为正）；body_h 纵向半轴
 #   tail_len    尾叶最远伸到 x=-tail_len（相对圆心）；tail_spread 上下尾叶尖端到中心的竖直距离
@@ -610,7 +610,7 @@ def draw_fish_art(name: str, spec: dict) -> Image.Image:
     步骤（从后到前）：尾鳍 → 背鳍/腹鳍 → 身体渐变 → 肚皮/花纹/星屑 → 釉面高光 → 身体描边
     → 胸鳍 → 腮红与鳃线 → 眼睛/眉毛/嘴 → 前景星屑。每个部件的形状都由坐标相对圆心与 R 计算，
     这样不同体型只改相对比例，视觉大小始终与碰撞半径 r 对齐。"""
-    # 【2026-12-27 注】坐标系：ClayCanvas 的设计画布 320×320、k=320×4/320=4（超采样 1280×1280，最后 LANCZOS 缩回 320）。
+    # 坐标系：ClayCanvas 的设计画布 320×320、k=320×4/320=4（超采样 1280×1280，最后 LANCZOS 缩回 320）。
     #   cx=cy=160 是碰撞圆心；R=size/(2×ART_SPAN)≈72.73 是“1 倍碰撞半径”的设计长度。下面 X(dx)=160+dx×R、Y(dy)=160+dy×R，
     #   所以所有坐标都是“相对碰撞圆的倍数”：改体型只改 FISH_SPECS 里的倍数，不必动这些坐标。
     #   各节画法：半透明高光/花纹走 ClayCanvas 的 overlay 方法并传 clip=body_mask（身体椭圆蒙版），所以不会涂到身体外面；
@@ -627,7 +627,7 @@ def draw_fish_art(name: str, spec: dict) -> Image.Image:
         return cx + dx * R
 
     def Y(dy: float) -> float:
-        # 【2026-12-27 注】相对圆心纵向偏移（单位 R）→ 设计坐标 y；正数向下（屏幕坐标），所以背鳍/头顶用负的 dy，肚皮/腹鳍用正的 dy。
+        # 相对圆心纵向偏移（单位 R）→ 设计坐标 y；正数向下（屏幕坐标），所以背鳍/头顶用负的 dy，肚皮/腹鳍用正的 dy。
         return cy + dy * R
 
     body_len, body_h = spec["body_len"], spec["body_h"]
@@ -907,7 +907,7 @@ def draw_fish_art(name: str, spec: dict) -> Image.Image:
 
 def draw_background(theme: str) -> Image.Image:
     """绘制 800×800 不透明背景（theme 只能是 'light' 或 'dark'），返回 RGB 成品图。"""
-    # 【2026-12-27 注】theme 参数：传 "dark" 走深色（随机种子 20261227），传其它任何字符串都按浅色处理（随机种子 20261226）——
+    # theme 参数：传 "dark" 走深色（随机种子 20261227），传其它任何字符串都按浅色处理（随机种子 20261226）——
     #   docstring 说“只能是 light/dark”是调用约定，代码没有校验；build_asset() 只会传 "light"/"dark"。
     #   背景中央留干净给玩家出生，装饰都在四周/底部，步骤：①基础水色渐变 ②四个 soft_spot 柔光斑 ③六条正弦水波（深/浅色透明度不同）
     #   ④两层沙丘 ⑤八丛水草（左侧三株 + 右侧三株高草 + 中间两丛矮草）⑥12 个静态小气泡 ⑦26 次尝试的随机星屑（跳过距中心 <200px 的点）
@@ -968,7 +968,7 @@ def draw_background(theme: str) -> Image.Image:
 
     def grass_cluster(x0: float, base_y: float, height: float, lean: float, width: float, col_i: int):
         """画一丛水草：主茎是一条 S 形圆头粗线，两侧点缀 3~5 片圆润叶片。"""
-        # 【2026-12-27 注】参数：x0/base_y 是根部起点（base_y≈790–798 在底边附近）；height 是主茎高度；
+        # 参数：x0/base_y 是根部起点（base_y≈790–798 在底边附近）；height 是主茎高度；
         #   lean 是顶端横向偏移 = lean×height（正右负左）；width 是主茎线宽（设计单位）；col_i 决定茎/叶从 stalk_colors / leaf_colors 里取哪一色。
         #   叶片实际固定 4 片（取主茎采样序列的 28%/46%/64%/80% 位置、左右交替、长度递减），docstring 写“3~5 片”是概数；
         #   叶子是旋转后的椭圆临时小图层，超出画布的部分手动裁剪后再 alpha_composite 进 grass_layer（整层最后一次性合成到背景）。
@@ -1061,7 +1061,7 @@ def draw_background(theme: str) -> Image.Image:
 
 def draw_bubble() -> Image.Image:
     """画一枚圆润的半透明气泡：淡蓝紫内芯 + 淡白圆环 + 左上高光弧与亮点，四角透明。"""
-    # 【2026-12-27 注】尺寸：BUBBLE_SIZE=64、BUBBLE_SUPER=4 → ClayCanvas 在 256×256 超采样画布上画、finish() 缩回 64；半径 r=25 设计单位、圆心 (32,32)。
+    # 尺寸：BUBBLE_SIZE=64、BUBBLE_SUPER=4 → ClayCanvas 在 256×256 超采样画布上画、finish() 缩回 64；半径 r=25 设计单位、圆心 (32,32)。
     #   次序：两枚叠圆的内芯（rgb("#BBD8FF") alpha 58 与白色 alpha 36）→ 外环（rgb("#F4F0FF") alpha 190、3.2px）→ 左上两段高光弧（196°–250° 225 与 160°–175° 150）
     #   → 右下淡反光弧（30°–65°，rgb("#E8DCFF") alpha 120）；四角保持透明（save_asset 只检查左上角 (0,0) 的 alpha 为 0）。
     size = BUBBLE_SIZE
@@ -1093,7 +1093,7 @@ def draw_bubble() -> Image.Image:
 # 所有需要生成的素材（名字 → 生成函数）。dict 保持插入顺序，main 按此顺序汇报。
 def build_asset(name: str) -> Image.Image:
     """按素材名生成对应的 PIL 图片对象（尚未保存）。名字不存在时抛出 ValueError，防止拼错名字静默跳过。"""
-    # 【2026-12-27 注】名字到绘制函数的映射：FISH_SPECS 的 7 个键 → draw_fish_art(name, FISH_SPECS[name])；
+    # 名字到绘制函数的映射：FISH_SPECS 的 7 个键 → draw_fish_art(name, FISH_SPECS[name])；
     #   "bg_light" / "bg_dark" → draw_background("light" / "dark")；"bubble" → draw_bubble()。返回的是内存里的 PIL Image（还没写盘）；
     #   未知名字抛 ValueError，错误信息里带上全部可选名。
     # 【2026-12-27 下午注】FISH_SPECS 已扩到 13 个键（原 7 + 新 6），这里不用改：所有鱼都走 draw_fish_art(name, spec) 同一入口。
@@ -1111,7 +1111,7 @@ def build_asset(name: str) -> Image.Image:
 def all_asset_names() -> list[str]:
     """全部素材名（不含 .png）：7 张鱼 + 2 张背景 + 1 张气泡。
     【2026-12-27 下午注】现在是 13 张鱼（原 7 + 新 6）+ 2 张背景 + 1 张气泡 = 16 张；顺序仍为 FISH_SPECS 的定义顺序在前、背景/气泡在后。"""
-    # 【2026-12-27 注】顺序 = FISH_SPECS 的 7 个键（按定义顺序）+ ["bg_light", "bg_dark", "bubble"]，共 10 项；
+    # 顺序 = FISH_SPECS 的 7 个键（按定义顺序）+ ["bg_light", "bg_dark", "bubble"]，共 10 项；
     #   main() 的全量生成、名字校验与未知名字的错误提示都用这个列表。
     return list(FISH_SPECS.keys()) + ["bg_light", "bg_dark", "bubble"]
 
@@ -1182,7 +1182,7 @@ def print_asset_list() -> None:
 
 def save_asset(name: str, img: Image.Image, out_dir: Path) -> Path:
     """保存素材并做自检（尺寸/模式/透明角），返回写入的文件路径；不合规直接抛错，避免坏素材入库。"""
-    # 【2026-12-27 注】先断言、后保存（断言失败不会留下坏文件）；断言用 assert，python -O 会跳过——不要用 -O 运行。
+    # 先断言、后保存（断言失败不会留下坏文件）；断言用 assert，python -O 会跳过——不要用 -O 运行。
     #   检查清单：鱼 → 320×320 RGBA、四角像素 alpha=0、图像正中心 (160,160) alpha>200（保证鱼身盖住碰撞圆心）；
     #   背景 → 800×800 RGB（不透明）；气泡 → 64×64 RGBA 且左上角 (0,0) alpha=0。其它名字不做检查（正常流程不会出现）。
     #   输出到 out_dir/<name>.png（name 不含扩展名），out_dir 不存在会自动 mkdir -p；返回写入路径。
@@ -1281,7 +1281,7 @@ def _new_species_sheet(out_path: Path, loader) -> Path:
 
 def compose_preview(out_dir: Path, preview_dir: Path, fallback_dir: Path | None = None) -> list[Path]:
     """用刚生成的素材拼出便于肉眼检查的预览图（亮/暗游戏画面 + 透明素材一览），返回写出的文件列表。"""
-    # 【2026-12-27 注】产出 4 张图到 preview_dir（不是 out_dir），返回它们的路径列表：
+    # 产出 4 张图到 preview_dir（不是 out_dir），返回它们的路径列表：
     #   · preview_light.png / preview_dark.png：800×800 模拟游戏画面——背景 + 3 枚动态气泡（三个三元组依次是 中心 x、中心 y、边长像素：(238,336,26)(520,250,18)(430,690,14)）+ layout 里的 8 条鱼 + 玩家鱼（r=26，圆心 (400,440)）；
     #   · preview_assets.png：1560×560、浅紫底 rgb("#EEE8FA")，7 张鱼按 4 列×2 行排在 360×250 的圆角卡片里（每张缩到 224×224）；
     #   · preview_backgrounds.png：840×420，亮/暗背景各缩到 400×400 并排（底色 rgb("#1E1929")）。
@@ -1401,7 +1401,7 @@ def check_assets(names: list[str], out_dir: Path) -> int:
 
 def main() -> None:
     """命令行入口：解析参数 → 逐个生成素材 → 自检并打印清单 → 可选输出预览拼图。"""
-    # 【2026-12-27 注】步骤：① argparse 解析 --only / --out / --preview-dir；② names = --only 按逗号拆分、去空格、丢掉空项，空则 all_asset_names()；
+    # 步骤：① argparse 解析 --only / --out / --preview-dir；② names = --only 按逗号拆分、去空格、丢掉空项，空则 all_asset_names()；
     #   ③ 逐个校验名字（未知 → SystemExit 列出全部可选名）；④ 逐个 build_asset() → save_asset() → 打印 “OK 名字 宽x高 模式 字节数 -> 路径”；
     #   ⑤ 如果给了 --preview-dir 就 compose_preview(out_dir, preview_dir) 并打印 “PREVIEW 路径”。
     #   注意：--out 没有“必须在仓库外”的保护，不传就是直接覆盖仓库 assets/games/fish/ 的正式素材；试验时请用 --out 指到 _tmp 或仓库外。

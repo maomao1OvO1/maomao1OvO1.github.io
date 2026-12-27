@@ -1,5 +1,5 @@
 /*
- * v8.1 商店与机制轮换专项：无尽第 10 波开波间商店应有 4 件商品加刷新/离开一行加详略按钮；买第一件扣钱等于 shopPrice（容差 <2）、标已售罄；金币不足买不了；物价随波上涨（40 波价 >5 波×1.5）；刷新扣钱且换货并可买，离开回强化三选一并恢复跳过按钮与商店入口。另验证新怪 bulwark/phase/airdrop 入图鉴并按 14/16/18 波加入；【2026-12-27 注】上面波次与怪名的对应顺序写反了：本文件第 ② 段断言的是 14 波加入 phase、16 波加入 bulwark、18 波加入 airdrop，以下方正文与源码为准；壁垒兵对爆发伤害有 absorb 减免且秒杀级伤害打不死（理论值含护甲×破甲×0.35，误差<20%）；相位兵按 phaseElem 0=免疫元素/1=免疫物理循环每 5 秒切换；空降兵出生进度>普通×3 且 wp 同步；维护费源码条件只在无尽扣，普通关跑两帧金币不变。
+ * v8.1 商店与机制轮换专项：无尽第 10 波开波间商店应有 4 件商品加刷新/离开一行加详略按钮；买第一件扣钱等于 shopPrice（容差 <2）、标已售罄；金币不足买不了；物价随波上涨（40 波价 >5 波×1.5）；刷新扣钱且换货并可买，离开回强化三选一并恢复跳过按钮与商店入口。另验证新怪 phase/bulwark/airdrop 入图鉴并按 14/16/18 波依次加入（第 ② 段断言 14 波 phase、16 波 bulwark、18 波 airdrop，以下方正文与源码为准）；壁垒兵对爆发伤害有 absorb 减免且秒杀级伤害打不死（理论值含护甲×破甲×0.35，误差<20%）；相位兵按 phaseElem 0=免疫元素/1=免疫物理循环每 5 秒切换；空降兵出生进度>普通×3 且 wp 同步；维护费源码条件只在无尽扣，普通关跑两帧金币不变。
  * 运行：node test/deep26_shop_mech.js game.html（process.argv[2] 为已构建单文件 HTML，必需）。
  * 依赖：仅 Node 内置 fs 与自带假 DOM/Canvas；内存注入 window.__T 导出 startLevel/startEndless/frame/spawnEnemy/hitEnemy/updateMobSkills/openShop/shopPrice、getStock() 读 shopStock、getPACT()、goldText、showBuffChoices、setWave/setGold（走 goldSet）、clearE、addTower、statAt、getS、el、ELEMS/ENEMIES，不写文件。
  * 判定：ok 累计 fail，末尾 fail>0 才 exit(1)；Math.random 被 noCrit 固定 0.999 关暴击随机以隔离减伤比较，末尾恢复 REAL_RANDOM。伤害比较为受控输入（固定 dmg=5000/200/2 倍血），容差 0.2 是给护甲/物理加成的近似；商店价格容差 2 允许取整。维护费只做了静态存在性与公式示例自反核对，没有实测无尽扣费金额。

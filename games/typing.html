@@ -12,22 +12,20 @@
   引用资源：
       - report.js?v=5：完成后调用 reportScore("typing", 速度) 把成绩上报排行榜。
   视觉特性：
-      - 支持深色模式：读取 localStorage 的 theme，为 dark 时给 body 加 dark-mode 类。
+      - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
+        dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
   页面接入与维护补充：
-      · 共享资源：head 加载 site-config.js?v=8、gate.js?v=6，页面尾部加载 site-shell.js?v=26；
-        共享样式是 bg.css?v=8、responsive.css?v=3、site-system.css?v=25，成绩依赖 report.js?v=5。
+      · 共享资源：head 加载 site-config.js?v=8、gate.js?v=6 与 site-icons.css?v=1 / 带 data-auto-icons 的
+        site-icons.js?v=1，页面尾部加载 site-shell.js?v=27；共享样式是 bg.css?v=8、responsive.css?v=4、
+        site-system.css?v=26，成绩依赖 report.js?v=5。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
+        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，startTest()/showResult() 用到的
+        MMTransition.swap 是可选增强（未注入或减弱动效时直接执行/写文本）。
       · 主要 DOM：目标文字 #text、输入框 textarea#input、结果行 #result；「开始测试」按钮在 onclick 中调用 startTest()。
       · 数据：目标 words 写死在脚本里，startTime/finished 只在内存中，本页没有最高分或本地成绩记录。
         完成时 reportScore("typing", speed) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜。
       · 主要流程：打开即展示 words → 点击「开始测试」清空并计时 → 每次输入检查是否与目标完全一致 → 首次一致时算速度、写 #result 并上报一次。
       · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改动目标文案、精确匹配规则、最小计时保护或游戏 id "typing"。
-      · 主题：顶部内联脚本读取 localStorage 的 theme 键，值为 dark 时给 body 加 dark-mode，下方样式据此切换深色配色。
-      · 【2026-12-27 注】现状补充：主题实际由 body 开头的 data-mm-theme-sync 内联脚本同步——只有明确保存 light 才不加
-        dark-mode，默认深色（上面两处“只有 dark 才加类”的旧描述已过时，保留原文供对照）。
-        页面还加载 site-icons.css?v=1 与带 data-auto-icons 的 site-icons.js?v=1，完成文案里的 🎉 会被 MMIcon 按白名单
-        自动换成原创图标，文字不变；site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，
-        startTest()/showResult() 用到的 MMTransition.swap 是可选增强（未注入或减弱动效时直接执行/写文本）。
-        成绩语义：速度越大越好，排行榜 games/ranking.html 的 GAMES 表把 typing 配成 best:"max"、单位“字/分”；
+      · 成绩语义：速度越大越好，排行榜 games/ranking.html 的 GAMES 表把 typing 配成 best:"max"、单位“字/分”；
         report.js 的 GAME_LIMITS.typing 限定 0~3000 的整数（与 firestore.rules 的 goodScore 一致），超出范围的上报会被
         reportScore 直接忽略。由于题目只有几十个字、按 0.001 秒下限保护，实际速度有上限；改题面长度或下限都会影响可达成绩。
 -->
@@ -188,13 +186,13 @@ body.dark-mode{
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
-<link rel="stylesheet" href="/responsive.css?v=3">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
-<!-- 区块：分享与规范地址 meta（2026-12-27）—— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-typing.png） -->
+<!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-typing.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/typing.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
@@ -213,17 +211,17 @@ body.dark-mode{
 </head>
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<!-- 区块：全站入口与主题恢复：mm-back-home 是主站返回链接（site-shell.js 会增强）；下面的内联脚本在页面顶部读取 localStorage["theme"]，为 body 加 dark-mode 类，使下方深色样式尽早生效、避免先亮后暗。 -->
+<!-- 区块：全站入口与主题恢复：mm-back-home 是主站返回链接（site-shell.js 会增强）；下面的内联脚本在页面顶部读取 localStorage["theme"]，只有值为 light 才不加 dark-mode，使下方深色样式尽早生效、避免先亮后暗。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <script>
 
-/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存的键值存储；本段只读 theme 键，值为 "dark" 时给 body 加 dark-mode，无参数和返回值，无副作用之外的业务状态。 */
+/* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存的键值存储；本段只读 theme 键，只有值为 "light" 才不加 dark-mode（未设置或其他值按默认深色），无参数和返回值，无副作用之外的业务状态。 */
 // ===== 读取深色模式 =====
 
-// 页面加载即检查本地存储的 theme，若为 dark 就给 body 加 dark-mode 类，实现无闪烁切换深色模式。
+// 页面加载即检查本地存储的 theme，只要不是 light 就给 body 加 dark-mode 类，实现无闪烁切换深色模式。
 
 if(localStorage.getItem("theme") !== "light"){
 
@@ -301,7 +299,7 @@ let finished = false;
 /**
  * 开始（或重新开始）一轮打字测试，并安装这一轮的输入判定。
  * @returns {undefined} 无返回值。副作用：清空 #input 与 #result、置 finished=false、聚焦输入框；记录 startTime=Date.now()（从点击按钮开始计时），并给 oninput 赋新回调、向 compositionend 再注册 check。目标 words 与 #text 不会在此重置。
- * 【2026-12-27 注】函数体内的 MMTransition 来自 site-config.js 动态注入的 /js/mm-transitions.js?v=4，可能尚未加载或用户开启减弱动效；
+ * 函数体内的 MMTransition 来自 site-config.js 动态注入的 /js/mm-transitions.js?v=4，可能尚未加载或用户开启减弱动效；
  *   两种情况都会走 beginRound() 直接开始的分支。beginRound() 里的 showResult() 用 swap(stage, …) 淡出旧测试区后再写 #result 并淡入，
  *   换题面时只改 #result 文本、不会清空或重建 #input；重开时旧 oninput 先被置 null，避免淡出期间旧闭包再次判完成。
  */
@@ -395,7 +393,7 @@ if (window.MMTransition) {
 
 </script>
 
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 

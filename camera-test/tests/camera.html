@@ -12,8 +12,8 @@
   · 内联样式第 1 段：本页基础布局（video、按钮、深色基础配色）。
   · ../hardware.css：camera-test 目录共享样式（返回按钮、深色通用兜底；独立于 hardware-lab/）。
   · 内联样式第 2 段：「深色模式·黑调覆盖层」，统一主站黑调深色。
-  · /site-system.css?v=25：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=26（defer）：末尾加载的全站共享外壳（顶栏、页脚、公告等）。
+  · /site-system.css?v=26：全站共享设计系统样式（token、焦点态、减弱动效等）。
+  · /site-shell.js?v=27（defer）：末尾加载的全站共享外壳（顶栏、页脚、公告等）。
   · 内联主脚本：openCamera / switchCamera / closeCamera / applyMainTheme，加载末尾立即调用 applyMainTheme()。
 【主要 DOM id】camera：video 元素（autoplay 自动播放、playsinline 在 iOS Safari 内联播放而不强制全屏）。
   脚本给它设 srcObject = MediaStream，并用内联 style.display 在 "block"（显示）与 "none"（隐藏）间切换。
@@ -33,9 +33,10 @@
   · openCamera() 开头先调用 closeCamera()，切换 / 重新打开前必须先停旧轨道，避免摄像头一直被占用或同时开两路流；
     如果失败，画面已经被关闭，alert 提示后 stream 保持 null，再点打开即可重试。
   · video 的 autoplay + playsinline 缺一不可（iOS 上不写 playsinline 会自动全屏）；display 初始 none 在 CSS 里。
-  · 主题键 "theme" 与 "dark" 必须和主站及其他测试页一致；dark-mode 类由 applyMainTheme() 切换。
-  · 只改本页，不要和 hardware-lab/ 或其它测试页互相同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME 全站统一维护。
-    本轮只加注释，不改任何代码、文案、链接与数值；原始文件为 CRLF 行尾，脚本注释里禁止出现 script 结束标签。
+  · 主题键 "theme"（只有明确保存 "light" 才是浅色，未保存或其它值都按默认深色）必须和主站及其他测试页一致；
+    dark-mode 类由 applyMainTheme() 切换。
+  · 只改本页，不要和 hardware-lab/ 或其它测试页互相同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME 全站统一维护
+    （注释不代替版本递增）。原始文件为 CRLF 行尾，脚本注释里禁止出现 script 结束标签。
 ============================================================================
 -->
 <html lang="zh-CN">
@@ -153,9 +154,9 @@ body.dark-mode .hardware-back{
     color:#bb9cff !important;
 }
 </style>
-<!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；?v=19 为全站统一版本，勿动。
-     【2026-12-27 注】注释里的 ?v=19 是旧值，下一行实际引用 /site-system.css?v=25，以实际链接为准。 -->
-<link rel="stylesheet" href="/site-system.css?v=25">
+<!-- 全站共享设计系统样式：统一 token、无障碍焦点态与减弱动效基础规则；当前引用版本 ?v=25，由全站统一维护；
+     改样式表后要同步更新这里的 ?v= 与 sw.js 里同一资源的条目。 -->
+<link rel="stylesheet" href="/site-system.css?v=26">
 <meta name="description" content="摄像头测试 —— 毛毛的网站">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -165,7 +166,7 @@ body.dark-mode .hardware-back{
 
 
 <body>
-<!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
+<!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站链接（.mm-back-home）。若 /site-shell.js 启用会被移入统一顶栏；否则为普通链接。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
@@ -233,6 +234,10 @@ let stream = null;
 // 摄像头朝向偏好："user" 前置（默认）或 "environment" 后置；切换按钮只在这两值间翻转。
 let facingMode = "user";
 
+// 取流/切换是否进行中与请求代次：防连点并发申请，并让等待期间被关闭的旧请求在返回后丢弃流、停止轨道。
+let cameraBusy = false;
+let cameraRequestId = 0;
+
 
 // ============================
 // 打开摄像头
@@ -248,15 +253,22 @@ let facingMode = "user";
  */
 async function openCamera(){
 
-    // 无论首次打开、重新打开还是从 switchCamera() 过来，都先关闭已有关闭的旧流：
-    // 防止同一个摄像头被两路流同时占用，也防止切换前任一异步取流占着设备。未打开时这个调用无副作用。
-    closeCamera();
+    // 防重入：上一次取流还在等待授权/设备时再点「打开摄像头」直接忽略，避免并发申请出多条流后只记住最后一条。
+    if(cameraBusy) return;
+
+    cameraBusy = true;
 
     // 申请取流是异步操作（等用户在权限提示里选择），任何失败都会抛错进 catch；
     // getUserMedia 约束只含 video.facingMode（偏好朝向，不是 exact 强制），没有 audio 字段，所以不会请求麦克风。
     try{
 
-        stream =
+        // 无论首次打开、重新打开还是从 switchCamera() 过来，都先关闭已有关闭的旧流；同时递增请求代次。
+        closeCamera();
+
+        const requestId =
+            cameraRequestId;  // 本次取流代次；返回后若已变化说明期间被关闭或有更新请求
+
+        const newStream =
             await navigator.mediaDevices.getUserMedia({
 
                 video:{
@@ -264,6 +276,18 @@ async function openCamera(){
                 }
 
             });
+
+
+        // 等待期间用户点了「关闭摄像头」或发起了更新的取流：本次流已过期，立即停掉轨道，不覆盖界面。
+        if(requestId !== cameraRequestId){
+
+            newStream.getTracks().forEach(track => track.stop());
+
+            return;
+
+        }
+
+        stream = newStream;
 
 
         // 取到流后找页面的 video#camera：把流接到元素的 srcObject 上交给浏览器解码并显示。
@@ -291,6 +315,11 @@ async function openCamera(){
             error
         );
 
+    }finally{
+
+        // 成功、失败或丢弃过期流都解锁，用户可以再次点「打开摄像头」重试。
+        cameraBusy = false;
+
     }
 
 }
@@ -308,6 +337,9 @@ async function openCamera(){
  *   若新的 openCamera() 失败（例如该设备没有后置摄像头），facingMode 保留新值而画面被关闭；再点「打开摄像头」会重试。
  */
 async function switchCamera(){
+
+    // 取流进行中不允许切换：避免旧流还没回来时反复翻转 facingMode、并发申请多路摄像头。
+    if(cameraBusy) return;
 
     // 前置条件：必须先有活动流（已打开摄像头）。未打开时弹 alert 提醒，不改变朝向偏好、不申请权限。
     // 这里只判断 stream，不重新查询 video 元素的状态；stream 存在就说明当前有页面持有的一路媒体流。
@@ -356,6 +388,9 @@ async function switchCamera(){
  */
 function closeCamera(){
 
+    // 使尚未返回的取流请求失效：稍后 getUserMedia 返回时会在 openCamera 里发现代次不符并停掉新流。
+    cameraRequestId++;
+
     // 只有存在流时才需要停止轨道。getTracks() 返回流中所有轨道（本页只请求视频，因此就是视频轨道）；
     // forEach 的箭头回调对每条 track 调用 track.stop()（无参数、无返回值）：停止后该轨道永久结束，
     // 摄像头被真正释放、浏览器标签页的摄像头指示消失。必须逐条 stop，单纯丢弃引用不一定立刻释放设备。
@@ -397,9 +432,8 @@ function closeCamera(){
 // ============================
 
 /**
- * 同步主站保存的主题偏好：读 localStorage 的 "theme" 键是否为 "dark"，据此设置 body 的 dark-mode 类。
- * 【2026-12-27 注】实际判断是 `localStorage.getItem("theme") !== "light"`：只有明确保存 "light" 才不加
- *   dark-mode，未保存（getItem 返回 null）或其它值都算深色（全站默认深色），没有读取旧键 darkMode。
+ * 同步主站保存的主题偏好：读 localStorage 的 "theme" 键，判断 `!== "light"`：只有明确保存 "light" 才不加
+ *   类，未保存（getItem 返回 null）或其它值都算深色（全站默认深色），没有读取旧键 darkMode。
  * @returns {void} 无返回值。
  * @sideeffect 只读 localStorage（键 "theme"）；用 classList.toggle(name, force) 强制按布尔值添加 / 移除
  *   body 的 dark-mode 类（第二参数 true 添加，false 移除，不传才取反）。本页深色样式都靠该类生效。
@@ -440,7 +474,7 @@ applyMainTheme();
 
 <!-- 全站共享外壳脚本（defer：文档解析完再执行）。负责顶栏、面包屑、页脚、公告等公共部分；与本页摄像头逻辑无关，
      不会申请摄像头权限或读取视频流。 -->
-<script src="/site-shell.js?v=26" defer></script>
+<script src="/site-shell.js?v=27" defer></script>
 
 </body>
 
