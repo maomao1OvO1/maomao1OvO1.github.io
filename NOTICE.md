@@ -1,6 +1,6 @@
 # 许可证范围 / License Scope
 
-最后更新：2026-12-28
+最后更新：2026-12-28（九款小游戏原创音效接入轮）
 
 本文件说明根目录 [LICENSE](./LICENSE) 里的 MIT 许可在本仓库中的适用范围。它不构成法律意见，也不是对第三方内容的授权。
 
@@ -14,11 +14,12 @@
 ## 二、按 MIT 覆盖的原创/自有内容
 
 - 站点原创代码：HTML、CSS、JavaScript、构建脚本、配置与工具脚本等。
-- 主站原创的游戏代码与自制美术（小游戏大厅、2048、贪吃蛇、大鱼吃小鱼、围棋、国际象棋、猜数字、打字、星轨等；当前不使用外部 BGM/音频文件）。**《共鸣之塔》已于 2026-12-28 迁到独立仓库 [`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)，其游戏代码/美术/文档的许可见新仓库 `LICENSE` 与 `NOTICE.md`，不在本仓库正文范围内。**
+- 主站原创的游戏代码与自制美术（小游戏大厅、2048、贪吃蛇、大鱼吃小鱼、围棋、国际象棋、猜数字、打字、井字棋、星轨等）。**《共鸣之塔》已于 2026-12-28 迁到独立仓库 [`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)，其游戏代码/美术/文档的许可见新仓库 `LICENSE` 与 `NOTICE.md`，不在本仓库正文范围内。**
 - 站长原创文档（README、`docs/` 中未标注第三方来源的说明、博客文章等）。
 - `photoz/` 中的个人摄影照片：站点页面声明为站长原创摄影集；如个别照片实际由他人拍摄或来自第三方，请权利人联系更正。
 - 站点图标 `icon.png`、头像 `maomao.jpg`、自绘界面图形与未标注第三方来源的其他自制素材。
 - **全站原创界面图标「星屑软陶徽章」**：`assets/icons/` 下 107 枚 96×96 PNG 与 `scripts/generate_icons.py` 均由站长项目用 Python/Pillow 的几何绘制原创生成（2026-12-27 第二阶段上线），未复制 Apple/Twemoji/Noto、图标库、字体或 AI 图片，按本站 MIT 许可覆盖；它们只替换站点自己生成的界面图标，不包含或改写 Dizzylab 官方外链徽章、站标、既有内联 SVG、棋类/游戏规则符号、第三方引擎资源及访客/公告内容。
+- **九款小游戏原创合成音效（2026-12-28 接入）**：`sfx/<game>/<event>.mp3` 共 55 个与 `js/game-sfx.js` 播放器；全部由本站项目用 Python 数学合成从零生成（固定种子 20261228，无采样/录音/现成音乐/系统音/AI 音乐/人声；来源试听包 `site-sfx-v2-20261228`）。许可为 CC0 / 站点自有自由使用，声明见 [`sfx/LICENSE.txt`](./sfx/LICENSE.txt)；不包含或复制任何第三方音频素材。
 - **游戏原创美术「星屑软陶」系列**：`assets/games/snake/` 下 18 张 PNG（棋盘背景亮/暗、四向蛇头、直身、四向转弯、四向尾巴、食物、关节圆盖 joint.png）与 `scripts/generate_snake_assets.py`，以及 `assets/games/fish/` 下 16 张 PNG（玩家鱼、12 种 AI 鱼、亮/暗水下背景、气泡）与 `scripts/generate_fish_assets.py`，另有 `assets/share/` 下 20 张 1200×630 分享卡与 `scripts/generate_share_cards.py`，均由本站项目用 Python/Pillow 的几何形状原创绘制生成（2026-12-27 上线）；未使用 AI 生图、外网素材、emoji、字体或现成图标库，不含或复制第三方图片，按本站 MIT 许可覆盖。维护与重画说明见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
 
 ## 三、不适用本站 MIT / 第三方内容

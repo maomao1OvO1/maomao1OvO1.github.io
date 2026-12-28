@@ -387,16 +387,18 @@ if(localStorage.getItem("theme") !== "light"){
 
 </div>
 
-<button type="button" class="restart" onclick="restart()">
+<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">
 
 重新开始
 
 </button>
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
 </main>
 
 <!-- 区块：成绩/规则依赖与主逻辑：report.js?v=6 提供 reportScore(游戏id, 成绩)，负责本地待传队列并尝试写入排行榜；arcade-rules.js?v=1 提供纯规则全局 ArcadeRules（不碰 DOM，可在 Node 测试）。紧随其后的内联脚本在加载时立即 startGame()。 -->
 <script src="report.js?v=6"></script>
 <script src="arcade-rules.js?v=1"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 
 <script>
 
@@ -408,10 +410,18 @@ if(localStorage.getItem("theme") !== "light"){
  * 改完同步引用页 ?v= 与 sw.js 的 CACHE_NAME。数组快照与 reverse 的顺序是方向正确性的关键，详见 moveRight/moveDown。
  */
 // ===== 游戏数据 =====
+// 音效：只预载本页会触发的 7 个音；首次用户手势后才解锁播放。
+if (window.GameSFX) window.GameSFX.preload([
+    "2048/slide", "2048/merge-sm", "2048/merge-lg", "2048/invalid", "2048/win", "2048/gameover", "common/new-record", "common/ui-click"
+]);
+function play2048Sfx(name, opts) {
+    if (window.GameSFX) window.GameSFX.play(name, opts);
+}
 let board;                 // 4×4 棋盘（二维数组），0 表示空格
 let score;                 // 当前分数（所有合并产生的新数字之和）
 let gameEnd = false; // 用于防止重复触发结束
 let winShown = false; // 2048 只在第一次达到时弹窗/计次，之后继续玩也不会重复触发
+let stepMaxMerge = 0; // 本次方向操作中合并出的最大块（来自 ArcadeRules.mergeRow().maxMerged），用于选 merge-sm/merge-lg 与 win 替代
 
 // ===== 统计功能 =====
 // 存储键：把最高分/达到2048次数保存在浏览器 localStorage
@@ -783,6 +793,7 @@ function move(row){
     // 2026-12-23：纯逻辑移到 arcade-rules.js（mergeRow），每次合并得分随结果返回
     const r = ArcadeRules.mergeRow(row);
     score += r.gained;
+    if (r.maxMerged > stepMaxMerge) stepMaxMerge = r.maxMerged;
     return r.row;
 }
 
@@ -804,14 +815,38 @@ function boardChanged(oldBoard){
 function afterMove(oldBoard){
     // 无障碍（2026-12-27）：记录这一步合并得到的分数（score 在 move() 里已累加），供 update() 的读屏播报带“+N”。
     const scoreBefore = Number(document.getElementById("score").textContent) || 0;
-    if(!boardChanged(oldBoard)) { updateGainedOverride = 0; return; }
+    if(!boardChanged(oldBoard)) {
+        updateGainedOverride = 0;
+        play2048Sfx("2048/invalid");
+        return;
+    }
+    const maxMerge = stepMaxMerge;
     addNumber();
     updateGainedOverride = score - scoreBefore;
     update();
     updateGainedOverride = null;
-    if (!checkWin()) {
-        checkGameOver();
+    if (checkWin()) {
+        // 首次出 2048：win 替换本步合并/滑动音，一局只响一次。
+        play2048Sfx("2048/win");
+        return;
     }
+    if (gameOver()) {
+        // 无路可走：gameover 替换本步合并/滑动音；同时刷新最高分时延迟 250ms 再播 new-record（checkGameOver 随后会 reportScore + 自动开局）。
+        play2048Sfx("2048/gameover");
+        if (score > loadStats().highScore) {
+            setTimeout(function(){ play2048Sfx("common/new-record"); }, 250);
+        }
+        checkGameOver();
+        return;
+    }
+    if (maxMerge >= 128) {
+        play2048Sfx("2048/merge-lg", { rate: 1 + Math.min(maxMerge, 2048) / 2048 * 0.12 });
+    } else if (maxMerge > 0) {
+        play2048Sfx("2048/merge-sm", { rate: 1 + Math.min(maxMerge, 64) / 64 * 0.12 });
+    } else {
+        play2048Sfx("2048/slide");
+    }
+    checkGameOver();
 }
 
 // ===== 左 =====
@@ -823,6 +858,7 @@ function afterMove(oldBoard){
 function moveLeft(){
 
     if (gameEnd) return;
+    stepMaxMerge = 0;
     let oldBoard = board.map(row => [...row]);
     for(let i=0;i<4;i++){
 
@@ -843,6 +879,7 @@ function moveLeft(){
 function moveRight(){
 
     if (gameEnd) return;
+    stepMaxMerge = 0;
     let oldBoard = board.map(row => [...row]);
     for(let i=0;i<4;i++){
 
@@ -867,6 +904,7 @@ function moveRight(){
 function moveUp(){
 
     if (gameEnd) return;
+    stepMaxMerge = 0;
     let oldBoard = board.map(row => [...row]);
     for(let j=0;j<4;j++){
 
@@ -901,6 +939,7 @@ function moveUp(){
 function moveDown(){
 
     if (gameEnd) return;
+    stepMaxMerge = 0;
     let oldBoard = board.map(row => [...row]);
     for(let j=0;j<4;j++){
 

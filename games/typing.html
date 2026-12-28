@@ -284,6 +284,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 打字测试</h1>
 <h2 class="typing-sr-only">打字测试怎么玩</h2>
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
 
 <!-- 过渡容器 #stage：包住题面、输入框、开始按钮与结果；开始/完成/再来一次时整块淡出→更新→淡入。
      输入框节点本身不重建，淡入回调里重新聚焦，键盘焦点和输入判定都保持不变。 -->
@@ -311,7 +312,7 @@ if(localStorage.getItem("theme") !== "light"){
 <br>
 
 <!-- 点击后开始计时并监听输入 -->
-<button type="submit" onclick="startTest()">
+<button type="submit" onclick="startTest()" data-game-sfx-click="common/ui-click">
 
 开始测试
 
@@ -329,6 +330,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：成绩依赖与打字主脚本：report.js?v=6 提供 reportScore(游戏id, 成绩)，把合法成绩先写入本地待传队列并尝试送到排行榜；紧随其后的内联脚本负责展示题目、计时、判定与一次上报。 -->
 <script src="report.js?v=6"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 
 <script>
 
@@ -337,6 +339,14 @@ if(localStorage.getItem("theme") !== "light"){
  * 注意：words.length 是 JS 字符串长度（按 UTF-16 码元计，汉字通常算 1，标点也算一个单位，部分生僻字/emoji 可能占 2）；界面单位称为字/分钟。
  * 修改时不要改题面、精确匹配与上报 id；改完按仓库注释规范同步引用版本和 sw.js 的 CACHE_NAME。
  */
+// 音效：预载本页用到的键帽/错误/完成与开始按钮的通用点击音；首次用户手势后才解锁。
+if (window.GameSFX) window.GameSFX.preload([
+    "typing/keypress", "typing/mistake", "typing/finish", "common/ui-click"
+]);
+function playTypingSfx(name, opts) {
+    if (window.GameSFX) window.GameSFX.play(name, opts);
+}
+
 // 待打的目标文字（游戏启动即显示给玩家看）
 // words 是整局唯一的目标文本；下面是 JS 字符串字面量，请保留原文案，不要为了格式化拆行或改字。
 // startTime 记录本轮点击开始时的毫秒时间戳（初始 0 表示还没开始）；finished 是完成锁，防止一次完成被多个输入事件重复计分上报，点击开始又会解锁。
@@ -399,6 +409,7 @@ function beginRound(){
         if(finished || !startTime) return;
         if(input.value !== words) return;      // 与目标完全一致才算完成
         finished = true;
+        playTypingSfx("typing/finish");
         // 【无障碍 P1-10】输入过程中不逐键播报（避免刷屏），只在首次完全一致时把“完成”写进状态区；
         // 具体速度仍由下面 showResult() 写 #result（role=status），两处都会播报一次。
         setTypingStatus("完成！");
@@ -438,8 +449,23 @@ function beginRound(){
  * @param {InputEvent} e 浏览器传入的输入事件；e.isComposing 为真表示输入法仍在组合拼音/候选字等中间状态。
  * @returns {undefined} 无返回值。组合期间直接跳过，避免把拼音中间态当作错字或完成；否则调用 check() 比较。
  */
+    let prefixBad = false;
     input.oninput = function(e){
         if(e && e.isComposing) return;
+        if(!finished && startTime){
+            let val = input.value;
+            let complete = val === words;
+            if(!complete){
+                // 非输入法组合的输入变化：键帽音（共享播放器内置 40ms 节流与 ±2% 微调）；完成时只播 finish，不叠键帽。
+                playTypingSfx("typing/keypress");
+                let bad = val.length > 0 && !words.startsWith(val);
+                // 仅从“前缀正确”变为“前缀错误”时播 mistake（共享播放器另有 150ms 冷却），不每键都报。
+                if(bad && !prefixBad) playTypingSfx("typing/mistake");
+                prefixBad = bad;
+            } else {
+                prefixBad = false;
+            }
+        }
         check();
     };
     // 用 addEventListener 绑定组合结束（部分浏览器 oncompositionend 属性不可靠）

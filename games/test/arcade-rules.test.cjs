@@ -18,12 +18,12 @@ test('2048 合并：每块一步只合并一次、正确计分', () => {
   // 基础用例：行首一组 [2,2] 合成 4，后面原本的 4 不顺带再合，计分仅加新块的 4。
   // 第二例覆盖 [2,2,2,2] → [4,4]：合并结果本轮不能再彼此合并，gained 为 4+4=8。
   // 第三、四例覆盖多组相邻对与空格夹开的配对；最后两例验证只剩单块与全空时不误合并、不误加分。
-  assert.deepEqual(R.mergeRow([2,2,4,0]), { row: [4,4,0,0], gained: 4 });
-  assert.deepEqual(R.mergeRow([2,2,2,2]), { row: [4,4,0,0], gained: 8 });
-  assert.deepEqual(R.mergeRow([4,4,8,8]), { row: [8,16,0,0], gained: 24 });
-  assert.deepEqual(R.mergeRow([4,2,2,4]), { row: [4,4,4,0], gained: 4 });
-  assert.deepEqual(R.mergeRow([0,0,0,2]), { row: [2,0,0,0], gained: 0 });
-  assert.deepEqual(R.mergeRow([0,0,0,0]), { row: [0,0,0,0], gained: 0 });
+  assert.deepEqual(R.mergeRow([2,2,4,0]), { row: [4,4,0,0], gained: 4, maxMerged: 4 });
+  assert.deepEqual(R.mergeRow([2,2,2,2]), { row: [4,4,0,0], gained: 8, maxMerged: 4 });
+  assert.deepEqual(R.mergeRow([4,4,8,8]), { row: [8,16,0,0], gained: 24, maxMerged: 16 });
+  assert.deepEqual(R.mergeRow([4,2,2,4]), { row: [4,4,4,0], gained: 4, maxMerged: 4 });
+  assert.deepEqual(R.mergeRow([0,0,0,2]), { row: [2,0,0,0], gained: 0, maxMerged: 0 });
+  assert.deepEqual(R.mergeRow([0,0,0,0]), { row: [0,0,0,0], gained: 0, maxMerged: 0 });
 });
 
 test('2048 胜负：满盘无相邻同值判负；有空格或相邻同值仍可走', () => {

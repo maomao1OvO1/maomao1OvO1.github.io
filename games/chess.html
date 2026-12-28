@@ -30,7 +30,7 @@
     · Web Worker：仅当选择“Stockfish AI”时创建，加载本地
       stockfish/stockfish-18-lite-single.js 并通过 UCI 协议通信。
     · report.js：可选的成绩上报脚本（reportScore 上报胜场）。
-  【谁加载/调用】入口 games.html 的游戏卡片；页面加载 report.js?v=5 提供 reportScore()，
+  【谁加载/调用】入口 games.html 的游戏卡片；页面加载 report.js?v=6 提供 reportScore()，
     内联主脚本末尾调用 restart() 自动开局。模式按钮 onclick 调 setMode("player"/"normal"/"stockfish")，
     AI 先手按钮调 toggleAIFirst(this)，重置按钮调 resetStats()，重开按钮调 restart()。
   【依赖】head 加载 site-config.js?v=9、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=4、
@@ -43,7 +43,7 @@
   【数据与 DOM】#board 由 draw() 清空并重建；#info 显示回合/状态；#stats 显示当前模式双方与总胜场；
     board/turn/mode/aiFirst/moved/lastMove/positionHistory/halfMoveClock 等在内存；正式战绩由 recordWin()
     存入 localStorage 的 chess_stats 键，player/normal/stockfish 三种模式各存 whiteWins/blackWins；
-    胜局时 reportScore("chess", wins) 先入本地待传队列再尝试写入排行榜，wins 累加所有模式的 whiteWins 与 blackWins。
+    胜局时 reportScore("chess", wins) 先入本地待传队列再尝试写入排行榜，wins 只累加所有模式的 humanWins（2026-12-28 真人口径）。
     主题读取 localStorage 的 theme 键。
   【修改注意】不要改棋子 Unicode 颜色、x=行/y=列、初始阵容、升变映射、统计键 chess_stats、模式字符串与游戏 id "chess"；
     棋子外观由 CSS 伪元素按格子 data-p 输出标准国际象棋字形（实心 ♚♛♜♝♞♟，白黑靠 .wp/.bp 颜色与描边区分），DOM 不写棋子文字、也不显示 .tag 角标；
@@ -261,11 +261,12 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
 <a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏</a>
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 国际象棋</h1>
 <!-- 对局模式选择按钮：双人同屏 / 普通随机 AI / Stockfish 强 AI -->
-<button onclick="setMode('player')">双人模式</button>
-<button onclick="setMode('normal')">普通AI</button>
-<button onclick="setMode('stockfish')">Stockfish AI</button>
+<button onclick="setMode('player')" data-game-sfx-click="common/toggle">双人模式</button>
+<button onclick="setMode('normal')" data-game-sfx-click="common/toggle">普通AI</button>
+<button onclick="setMode('stockfish')" data-game-sfx-click="common/toggle">Stockfish AI</button>
 <!-- 切换“是否让 AI 执白先手” -->
-<button onclick="toggleAIFirst(this)">AI先手：关闭</button>
+<button onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">AI先手：关闭</button>
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
 <!-- 区块：回合状态与本地战绩：#info 由 restart()/finishMove()/setMode()/aiMove()/stockfishMove() 等更新文案；#stats 由 updateStatsDisplay() 从 localStorage 的 chess_stats 读取当前模式白/黑胜场后写入；重置按钮通过 onclick 调 resetStats()，经确认才归零全部模式统计。 -->
 <!-- 当前回合/状态提示行：2026-12-27 无障碍修复加 role=status aria-live=polite；回合切换/将军/将死/和棋/终局都写在这里并由读屏播报。 -->
 <p id="info" role="status" aria-live="polite">白方回合</p>
@@ -295,14 +296,15 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
   <button type="submit"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 走子</button>
 </form>
 <p id="chessCoordMsg" class="chess-coord-msg" role="status" aria-live="polite"></p>
-<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=5 提供 reportScore()（成绩先入本地待传队列再尝试上传，胜局时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
-<button onclick="restart()">重新开始</button>
+<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=6 提供 reportScore()（成绩先入本地待传队列再尝试上传，仅真人胜时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
+<button onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
 </main>
 <footer class="ch-footer">
 <p style="font-size:14px;"><a class="ch-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="ch-footer-link" href="/">返回主站</a></p>
 </footer>
 <!-- 加载可选的成绩上报脚本（若无该文件也能正常游玩） -->
-<script src="report.js?v=5"></script>
+<script src="report.js?v=6"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 <script>
 /* 脚本：国际象棋页面主逻辑（站长自研的原生 HTML/CSS/JS 引擎，非第三方棋类库）。依赖 reportScore() 及 #board、#info、#stats；Stockfish 只按需作为本地第三方引擎在 Worker 中运行，本脚本只发 UCI 命令、收 bestmove。
 * 棋盘坐标：board[x][y]；x 为行（0=黑方底线，7=白方底线），y 为列（0=a，7=h，从左到右）；棋子用 Unicode 白色棋符（♔♕♖♗♘♙，空心）与黑色棋符（♚♛♜♝♞♟，实心），颜色由字符集合判断（见 color()），不是字母大小写。下文“行/列”均按这个顺序；UCI（Universal Chess Interface，引擎文本命令协议）的 file 是 a~h 列、rank 是 1~8 行，与本页顺序相反，换算见 stockfishMove()。
@@ -312,6 +314,8 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
  * 修改注意：棋子字符与颜色、行/列顺序、初始阵容、升变映射、统计结构、模式标识、Stockfish 路径与思考预算是约定；改 CSS --cell 必须同步 --k 以匹配动画原始 50px 坐标；
  * 改完同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME，并回归检验特殊规则与 AI 落子。这里只加注释，不改任何走子、判定或数值。
  */
+// 共享音效（/js/game-sfx.js）：只预载本页 9 个棋局音 + 2 个通用音；首次用户手势前只创建 Audio、不播放。
+if (window.GameSFX) window.GameSFX.preload(["chess/move", "chess/capture", "chess/check", "chess/checkmate", "chess/win", "chess/lose", "chess/invalid", "chess/castle", "chess/promote", "common/ui-click", "common/toggle"]);
 // ============================================================
 // 完整国际象棋引擎 - 修复AI先手持续走棋
 // ============================================================
@@ -362,15 +366,15 @@ const STATS_KEY='chess_stats';
  * 无参数。@returns {{player:{whiteWins:number,blackWins:number},normal:{whiteWins:number,blackWins:number},stockfish:{whiteWins:number,blackWins:number}}} 全新的全零嵌套对象；每次调用互相独立，无副作用。
  * 调用点：loadStats()、resetStats()。
  */
-function defaultStats(){return{player:{whiteWins:0,blackWins:0},normal:{whiteWins:0,blackWins:0},stockfish:{whiteWins:0,blackWins:0}};}
+function defaultStats(){return{player:{whiteWins:0,blackWins:0,humanWins:0},normal:{whiteWins:0,blackWins:0,humanWins:0},stockfish:{whiteWins:0,blackWins:0,humanWins:0}};}
 // 从 localStorage 读取统计；若数据结构缺失或损坏则回退到默认（容错处理）
 /**
- * 从 localStorage 读取 chess_stats 并为缺失/异常的模式或字段补 0。
- * 无参数。@returns {object} 各模式含 whiteWins/blackWins 的统计；无存档、JSON 解析失败或因解析结果结构异常而抛错时返回 defaultStats() 的新对象。只校验每个模式的字段是否为 number，不验证有限/非负，也不回写或刷新界面。
+ * 从 localStorage 读取 chess_stats 并为缺失/异常的模式或字段补 0；旧存档缺 humanWins 时 player 桶从旧 white+black 迁移（都是真人），normal/stockfish 从 0（AI 混合不可反推）。
+ * 无参数。@returns {object} 各模式含 whiteWins/blackWins/humanWins 的统计；无存档、JSON 解析失败或因解析结果结构异常而抛错时返回 defaultStats() 的新对象。只校验每个模式的字段是否为 number，不验证有限/非负，也不回写或刷新界面。
  * 副作用：只读 localStorage；解析后的对象直接返回，缺失字段会在内存中补上默认值。
  * 调用点：recordWin()、updateStatsDisplay()。
  */
-function loadStats(){let d=localStorage.getItem(STATS_KEY);if(d){try{let p=JSON.parse(d);let def=defaultStats();for(let m in def){if(!p[m])p[m]=def[m];if(typeof p[m].whiteWins!=='number')p[m].whiteWins=0;if(typeof p[m].blackWins!=='number')p[m].blackWins=0;}return p;}catch(e){return defaultStats();}}return defaultStats();}
+function loadStats(){let d=localStorage.getItem(STATS_KEY);if(d){try{let p=JSON.parse(d);let def=defaultStats();for(let m in def){if(!p[m])p[m]=def[m];if(typeof p[m].whiteWins!=='number')p[m].whiteWins=0;if(typeof p[m].blackWins!=='number')p[m].blackWins=0;if(typeof p[m].humanWins!=='number'){/* 只有双人(player)旧胜场全是真人，可安全迁移；AI 桶旧胜场混入 AI 无法反推，从 0 开始 */p[m].humanWins=(m==='player')?((p[m].whiteWins||0)+(p[m].blackWins||0)):0;}}return p;}catch(e){return defaultStats();}}return defaultStats();}
 // 把统计对象序列化写回 localStorage
 /**
  * 把统计对象序列化保存到 localStorage。
@@ -379,23 +383,25 @@ function loadStats(){let d=localStorage.getItem(STATS_KEY);if(d){try{let p=JSON.
  * 调用点：recordWin()、resetStats()。
  */
 function saveStats(s){localStorage.setItem(STATS_KEY,JSON.stringify(s));}
-// 记录一局胜场：在当前 mode 下给对应颜色加一胜，并调用 reportScore 向后台上报总胜场
+// 记录一局胜场：仅当胜者是真人时给当前 mode 的对应颜色加一胜、humanWins 加一，并调用 reportScore 上报所有模式 humanWins 累计
 /**
  * 记录一局胜者的胜场，并把一个累计值上报到排行榜。
  * @param {"white"|"black"} w 胜方颜色；若统计中存在当前 mode，对应 whiteWins 或 blackWins 加一后 saveStats 保存；其他字符串或未知 mode 只跳过本地计数，仍会走到上报。
  * @returns {undefined} 无返回值。副作用：写 localStorage、调用 reportScore("chess", wins)。
-   * 上报口径：wins 遍历统计的所有模式，累加 whiteWins 与 blackWins，与 #stats 的“总胜场”口径一致，白方与黑方胜局都计入。
+   * 上报口径（2026-12-28 真人口径）：仅真人胜（双人模式任一颜色，或人机模式玩家颜色 = aiFirst ? black : white）才本地加对应颜色 whiteWins/blackWins（历史+展示）和 humanWins（干净可上榜计数）；AI 胜不加本地任何胜场、不调用 reportScore；wins 只累加所有模式的 humanWins。
  * 调用点：finishMove() 与 tryMove() 易位分支的将死结算（传入胜方颜色）；两处都在进入本函数前先置 gameEnd=true，
  * 防止 alert 被 site-icons.js 换成非阻塞页内层后重入/连点，在同一局重复 recordWin 与 reportScore。
  */
-function recordWin(w){let s=loadStats();if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;saveStats(s);}let wins=0;for(let m in s){wins+=((s[m].whiteWins||0)+(s[m].blackWins||0));}reportScore("chess",wins);}
+function chessHumanColor(){return mode==='player'?null:(aiFirst?'black':'white');}
+function isChessHumanWin(w){if(w!=='white'&&w!=='black')return false;if(mode==='player')return true;return w===chessHumanColor();}
+function recordWin(w){let s=loadStats();if(isChessHumanWin(w)){/* AI 胜：不加本地任何胜场、不上报（旧白/黑胜字段保留作历史展示，其中混有旧版 AI 胜，绝不再作为上报输入） */if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;s[mode].humanWins=(s[mode].humanWins||0)+1;saveStats(s);}let wins=0;for(let m in s){wins+=(s[m].humanWins||0);}reportScore("chess",wins);}}
 // 刷新统计面板显示：展示当前模式的胜负情况与总胜场
 /**
  * 刷新 #stats，显示当前模式的双方胜场与合计。
  * 无参数。@returns {undefined} 无返回值。副作用：调用 loadStats() 只读存档；当前 mode 缺失则按双人零统计显示；总胜场 = 当前模式 whiteWins+blackWins；模式简称映射 player→双人模式、normal→普通AI、stockfish→高级AI（统计文案写高级AI，按钮写 Stockfish AI），未知回退原字符串；最后把拼接了 &nbsp; 占位的文案写入 #stats.innerHTML。
  * 调用点：recordWin()、setMode()、resetChessBoard()、resetStats()。
  */
-function updateStatsDisplay(){let s=loadStats();let ms=s[mode]||{whiteWins:0,blackWins:0};let total=ms.whiteWins+ms.blackWins;let mn={'player':'双人模式','normal':'普通AI','stockfish':'高级AI'}[mode]||mode;document.getElementById('stats').innerHTML=`${mn}：白方 ${ms.whiteWins} 胜 &nbsp;|&nbsp; 黑方 ${ms.blackWins} 胜 &nbsp;|&nbsp; 总胜场 ${total}`;}
+function updateStatsDisplay(){let s=loadStats();let ms=s[mode]||{whiteWins:0,blackWins:0,humanWins:0};let human=ms.humanWins||0;let mn={'player':'双人模式','normal':'普通AI','stockfish':'高级AI'}[mode]||mode;document.getElementById('stats').innerHTML=`${mn}：白方 ${ms.whiteWins} 胜 &nbsp;|&nbsp; 黑方 ${ms.blackWins} 胜 &nbsp;|&nbsp; 真人胜场 ${human}`;}
 // 重置统计：确认后恢复全零并刷新显示
 /**
  * 经确认后清除全部模式的历史胜场统计。
@@ -654,17 +660,17 @@ function chessCoordSubmit(e){
   if(e&&e.preventDefault)e.preventDefault();
   let input=document.getElementById("chessCoordInput"),msg=document.getElementById("chessCoordMsg");
   let r=parseChessCoord(input?input.value:"");
-  if(r.error){if(msg)msg.textContent=r.error;if(input)input.setAttribute("aria-invalid","true");return false;}
+  if(r.error){if(msg)msg.textContent=r.error;if(input)input.setAttribute("aria-invalid","true");if(window.GameSFX)window.GameSFX.play("chess/invalid");return false;}
   if(input)input.removeAttribute("aria-invalid");
   let box=document.getElementById("board");
   let wasInBoard=!!(document.activeElement&&box&&box.contains(document.activeElement));
-  if(gameEnd){if(msg)msg.textContent="棋局已结束，请重新开始或切换模式";return false;}
+  if(gameEnd){if(msg)msg.textContent="棋局已结束，请重新开始或切换模式";if(window.GameSFX)window.GameSFX.play("chess/invalid");return false;}
   if(animating||isAITurn()){if(msg)msg.textContent="现在轮到 AI 走子或棋子正在移动，请稍候";return false;}
   let p=board[r.x1][r.y1];
-  if(p===""||color(p)!==turn){if(msg)msg.textContent="起点 " + chessCellId(r.x1,r.y1) + " 没有轮到走的棋子";return false;}
+  if(p===""||color(p)!==turn){if(msg)msg.textContent="起点 " + chessCellId(r.x1,r.y1) + " 没有轮到走的棋子";if(window.GameSFX)window.GameSFX.play("chess/invalid");return false;}
   let from=chessCellId(r.x1,r.y1),to=chessCellId(r.x2,r.y2);
   let legal=isLegalMove(r.x1,r.y1,r.x2,r.y2)||((p==="♔"||p==="♚")&&isCastlingMove(r.x1,r.y1,r.x2,r.y2,p));
-  if(!legal){if(msg)msg.textContent="不合法：从 " + from + " 不能走到 " + to + "（游戏规则不允许这一步）";return false;}
+  if(!legal){if(msg)msg.textContent="不合法：从 " + from + " 不能走到 " + to + "（游戏规则不允许这一步）";if(window.GameSFX)window.GameSFX.play("chess/invalid");return false;}
   // 与两次点击完全一致：先选中起点（clickCell 会 draw 显示提示），再走终点；走完把 roving 焦点设在终点格。
   chessMoveFocus(r.x2,r.y2,wasInBoard||true);
   clickCell(r.x1,r.y1); // 选中
@@ -751,7 +757,9 @@ if(piece=="♖"){if(from[0]===7&&from[1]===0)moved.whiteLeftRook=true;if(from[0]
 if(piece=="♜"){if(from[0]===0&&from[1]===0)moved.blackLeftRook=true;if(from[0]===0&&from[1]===7)moved.blackRightRook=true;}
 if(captured=="♖"){if(to[0]===7&&to[1]===0)moved.whiteLeftRook=true;if(to[0]===7&&to[1]===7)moved.whiteRightRook=true;}
 if(captured=="♜"){if(to[0]===0&&to[1]===0)moved.blackLeftRook=true;if(to[0]===0&&to[1]===7)moved.blackRightRook=true;}
-if((piece=="♙"&&to[0]==0)||(piece=="♟"&&to[0]==7)){let c=prompt("兵升变 Q后 R车 B象 N马");let m={"♙":{R:"♖",B:"♗",N:"♘",Q:"♕"},"♟":{R:"♜",B:"♝",N:"♞",Q:"♛"}};board[to[0]][to[1]]=m[piece][c]||m[piece].Q;}
+let promoted=false;
+if((piece=="♙"&&to[0]==0)||(piece=="♟"&&to[0]==7)){let c=prompt("兵升变 Q后 R车 B象 N马");let m={"♙":{R:"♖",B:"♗",N:"♘",Q:"♕"},"♟":{R:"♜",B:"♝",N:"♞",Q:"♛"}};board[to[0]][to[1]]=m[piece][c]||m[piece].Q;promoted=true;}
+const sfxWasCapture = captured!=="" || ((piece=="♙"||piece=="♟")&&from[1]!==to[1]);
 lastMove={piece:piece,from:from,to:to,doublePawn:((piece=="♙"&&from[0]==6&&to[0]==4)||(piece=="♟"&&from[0]==1&&to[0]==3))};
 if(captured!==""||piece=="♙"||piece=="♟")halfMoveClock=0;else halfMoveClock++;
 let fen=boardToFEN().replace(/ \d+ \d+$/,'');positionHistory.push(fen);
@@ -762,12 +770,25 @@ if(rep>=3){alert("三次重复局面，和棋！");gameEnd=true;animating=false;
 if(halfMoveClock>=100){alert("五十步无吃子/兵移动，和棋！");gameEnd=true;animating=false;draw();return;}
 if(isInsufficientMaterial()){alert("子力不足，无法将死，和棋！");gameEnd=true;animating=false;draw();return;}
 // 将军
-if(check()){let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){gameEnd=true;if(turn=="white"){alert("黑棋胜利！白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("白棋胜利！黑方被将死！");recordWin("white");updateStatsDisplay();}}else{alert((turn=="white")?"黑棋将军！":"白棋将军！");}}else{
+let sfxGaveCheck=false,sfxMated=false,sfxWinner=null;
+if(check()){sfxGaveCheck=true;let kp=findKing(turn);if(kp)inCheckKingPos=kp;if(noLegalMove(turn)){gameEnd=true;sfxMated=true;sfxWinner=(turn=="white")?"black":"white";if(turn=="white"){alert("黑棋胜利！白方被将死！");recordWin("black");updateStatsDisplay();}else{alert("白棋胜利！黑方被将死！");recordWin("white");updateStatsDisplay();}}else{alert((turn=="white")?"黑棋将军！":"白棋将军！");}}else{
     inCheckKingPos=null;
     // 逼和（stalemate）：当前方未被将军但已没有任何合法着法，应和棋并停止；与上方将死分支并列判断。
     if(noLegalMove(turn)){
         alert("逼和！未被将军但无子可动，双方和棋。");
         gameEnd=true;
+    }
+}
+// 音效（测试 vm 沙箱里没有 window 时静默跳过）：终局二选一——双人用 checkmate，人机按玩家颜色用 win/lose；
+// 非终局用 move/capture/promote 之一；将军且非将死时再延迟 70ms 补 check。checkmate/win/lose 不叠 move/capture/check。
+if(typeof window!=="undefined" && window.GameSFX){
+    if(sfxMated){
+        if(mode==="player") window.GameSFX.play("chess/checkmate");
+        else if(sfxWinner === (aiFirst ? "black" : "white")) window.GameSFX.play("chess/win");
+        else window.GameSFX.play("chess/lose");
+    }else{
+        window.GameSFX.play(promoted ? "chess/promote" : (sfxWasCapture ? "chess/capture" : "chess/move"));
+        if(sfxGaveCheck && typeof window.setTimeout==="function") window.setTimeout(function(){ if(window.GameSFX) window.GameSFX.play("chess/check"); }, 70);
     }
 }
 animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;
@@ -788,7 +809,20 @@ draw();
  * @returns {undefined} 无返回值。副作用：若 gameEnd、animating 或当前是 AI 回合（isAITurn()，含等待定时器与 Stockfish 思考）直接返回，真人不能替 AI 选子/走子；selected==null 时仅当该格非空且 color(p)==turn 才把 selected=[x,y] 并 draw() 显示提示；selected 已有值时调用 tryMove(旧起点坐标,x,y)，无论成功与否随后都 selected=null 并 draw()（非法目标会取消选择，合法普通走法启动动画）。
  * 调用点：draw() 为每个 .cell 绑定的 onclick 闭包。
  */
-function clickCell(x,y){if(gameEnd||animating||isAITurn())return;if(selected==null){let p=board[x][y];if(p!=""&&color(p)==turn){selected=[x,y];draw();}}else{tryMove(selected[0],selected[1],x,y);selected=null;draw();}}
+function clickCell(x,y){
+    if(gameEnd||animating||isAITurn())return;
+    if(selected==null){
+        let p=board[x][y];
+        if(p!=""&&color(p)==turn){selected=[x,y];draw();}
+        else if(typeof window!=="undefined" && window.GameSFX){window.GameSFX.play("chess/invalid");}
+    }else{
+        let sx=selected[0],sy=selected[1],p=board[sx][sy];
+        let legal=(p!="" && (isLegalMove(sx,sy,x,y) || ((p==="♔"||p==="♚") && isCastlingMove(sx,sy,x,y,p))));
+        tryMove(sx,sy,x,y);
+        if(!legal && typeof window!=="undefined" && window.GameSFX){window.GameSFX.play("chess/invalid");}
+        selected=null;draw();
+    }
+}
 
 // ===== tryMove：优先处理王车易位 =====
 /**
@@ -835,11 +869,14 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
     // 判和检测（简化）
     let fen=boardToFEN().replace(/ \d+ \d+$/,''); positionHistory.push(fen);
     // 将军检测
+    let castleGaveCheck=false,castleMated=false,castleWinner=null;
     if(check()){
+        castleGaveCheck=true;
         let kp=findKing(turn);
         if(kp) inCheckKingPos=kp;
         if(noLegalMove(turn)){
             gameEnd=true; // 先上锁再记胜场/上报，防重入重复上报
+            castleMated=true;castleWinner=(turn=="white")?"black":"white";
             if(turn=="white"){alert("黑棋胜利！白方被将死！");recordWin("black");updateStatsDisplay();}
             else{alert("白棋胜利！黑方被将死！");recordWin("white");updateStatsDisplay();}
         }else{
@@ -849,6 +886,17 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
         inCheckKingPos=null;
         // 易位也可能把对方逼到“未受将却无合法着法”；与 finishMove() 同样按逼和结束，防止易位后仍可继续走。
         if(noLegalMove(turn)){alert("逼和！未被将军但无子可动，双方和棋。");gameEnd=true;}
+    }
+    // 音效：易位成功播 castle（若同时将死则用终局音替换）；非将死将军延迟 70ms 补 check。
+    if(typeof window!=="undefined" && window.GameSFX){
+        if(castleMated){
+            if(mode==="player") window.GameSFX.play("chess/checkmate");
+            else if(castleWinner === (aiFirst ? "black" : "white")) window.GameSFX.play("chess/win");
+            else window.GameSFX.play("chess/lose");
+        }else{
+            window.GameSFX.play("chess/castle");
+            if(castleGaveCheck && typeof window.setTimeout==="function") window.setTimeout(function(){ if(window.GameSFX) window.GameSFX.play("chess/check"); }, 70);
+        }
     }
     document.getElementById("info").innerHTML=(turn=="white")?"白方回合":"黑方回合";
     // ===== 检查是否轮到AI =====

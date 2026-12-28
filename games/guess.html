@@ -283,16 +283,17 @@ if(localStorage.getItem("theme") !== "light"){
 <p>我已经想好了一个 1~100 的数字</p>
 
 <!-- 【无障碍 P0/P1-27】用 <form> 包住输入框与「猜一下」：键盘在输入框里按 Enter 就能提交（原无 form 时 Enter 无反应，
-     键盘用户必须 Tab 到按钮再按）。onsubmit 阻止页面跳转并调用同一个 checkGuess()；按钮 type="submit" 保留原 onclick，
-     鼠标/触摸点击行为与原来完全一致（不额外触发一次）。 -->
+     键盘用户必须 Tab 到按钮再按）。onsubmit 阻止页面跳转并调用同一个 checkGuess()；按钮 type="submit" 由表单提交统一触发一次，
+     鼠标/触摸/Enter 都只调用一次 checkGuess()（2026-12-28 修复此前 onclick+onsubmit 双重触发导致计次与音效×2）。 -->
 <form class="guess-form" onsubmit="checkGuess();return false;">
 <!-- 玩家输入所猜数字的文本框 -->
 <input id="guess" type="number" inputmode="numeric" aria-label="输入你猜的数字（1~100）">
 
 <br>
 
-<!-- 点击后调用 checkGuess() 判断本次猜测 -->
-<button type="submit" onclick="checkGuess()">
+<!-- 点击后由外层 <form onsubmit="checkGuess();return false;"> 统一调用 checkGuess()；不要再在按钮上挂 onclick，
+     否则点击会先跑 onclick 再触发表单 submit（旧问题：一次猜测 count 被 +2、音效叠两次；2026-12-28 音效接入时修复为单入口）。 -->
+<button type="submit">
 
 猜一下
 
@@ -303,6 +304,8 @@ if(localStorage.getItem("theme") !== "light"){
      【无障碍 P1-10】#result 加 role="status" 与 aria-live="polite"：每次猜完的反馈（太大/太小/猜中了/请输入整数）
      都会被读屏播报；showFeedback() 经 MMTransition.swap 回调写 textContent，最终写入的是同一节点，live 区域照常播报。
      文案与计次规则不变，不会每次按键播报（只在点「猜一下」后写入）。 -->
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+
 <p id="result" role="status" aria-live="polite" aria-atomic="true"></p>
 
 </div>
@@ -310,6 +313,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：成绩上报依赖与主脚本：report.js?v=6 提供全局 reportScore(游戏id, 成绩)；它把合法成绩先放进本地待传队列，再尝试写排行榜。下方内联脚本负责出题、校验与计次。 -->
 <script src="report.js?v=6"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 
 <script>
 
@@ -317,6 +321,14 @@ if(localStorage.getItem("theme") !== "light"){
  * 修改注意：范围 1~100、计次规则、游戏 id "guess" 与页面反馈文案属于玩法/成绩协议，不要顺手改；改完本页后按规范同步提升引用版本与 sw.js 的 CACHE_NAME。
  */
 // ===== 游戏核心 =====
+// 音效：只预载本页会用到的 4 个音；播放前由共享播放器等待首次用户手势（不自动出声）。
+if (window.GameSFX) window.GameSFX.preload([
+    "guess/too-high", "guess/too-low", "guess/correct", "guess/invalid"
+]);
+
+function playGuessSfx(name, opts) {
+    if (window.GameSFX) window.GameSFX.play(name, opts);
+}
 
 // answer 是秘密目标：Math.random() 给出 [0, 1) 的小数，乘 100 取整得到 0~99，再加 1 等概率映射到 1~100。
 // count 是本局有效猜测次数；finished 是本局防重复上报的锁，猜中后置 true，点按钮或再次输入都只返回。
@@ -358,6 +370,7 @@ function checkGuess(){
 
 // 先单独挡 raw === ""，因为 Number("") 会得到整数 0；再用 Number.isInteger 排除小数与 NaN，最后限定闭区间 [1, 100]。
     if(raw === "" || !Number.isInteger(num) || num < 1 || num > 100){
+        playGuessSfx("guess/invalid");
         showFeedback("请在 1~100 之间输入一个整数");
         return;
     }
@@ -367,11 +380,15 @@ function checkGuess(){
 // 先置 finished 锁再上报，避免重复提示或重复提交；这里的 count 包含本次命中，1 次猜中即最优。
     if(num === answer){
         finished = true;
+        // 猜中与 reportScore 同帧只播 correct，不叠 guess-submit/too-X（结果音替换提交音）。
+        playGuessSfx("guess/correct");
         reportScore("guess", count);
         showFeedback("🎉 猜中了！用了 " + count + " 次");
     }else if(num > answer){
+        playGuessSfx("guess/too-high");
         showFeedback("⬇️ 太大了");
     }else{
+        playGuessSfx("guess/too-low");
         showFeedback("⬆️ 太小了");
     }
 }

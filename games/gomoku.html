@@ -459,13 +459,15 @@ if(localStorage.getItem("theme") !== "light"){
      #mode 显示当前模式，操作结果由脚本写入。 -->
 <!-- 模式选择按钮 -->
 
-<button onclick="setMode('player')">双人模式</button>
+<button onclick="setMode('player')" data-game-sfx-click="common/toggle">双人模式</button>
 
-<button onclick="setMode('ai')">普通AI</button>
+<button onclick="setMode('ai')" data-game-sfx-click="common/toggle">普通AI</button>
 
-<button onclick="setMode('pro')">职业AI</button>
+<button onclick="setMode('pro')" data-game-sfx-click="common/toggle">职业AI</button>
 
-<button onclick="toggleAIFirst(this)">AI先手：关闭</button>
+<button onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">AI先手：关闭</button>
+
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
 
 <!-- 回合提示区 #info —— play()/restart()/AI 调度处在这里写「轮到黑棋/白棋」「🤖 普通AI思考中...」等；初始文案为黑棋先手。
      2026-12-27 无障碍修复：加 role=status + aria-live=polite；回合切换、AI 思考、胜负终局都在同一 live 区播报，不嵌套其它 live。 -->
@@ -515,7 +517,7 @@ if(localStorage.getItem("theme") !== "light"){
 <p id="gomokuCoordMsg" class="gk-coord-msg" role="status" aria-live="polite"></p>
 
 <!-- 区块：重新开始 —— onclick="restart()" 重建空棋盘、重置回合与结束标记，保留累计战绩并刷新 #stats；若开着 AI先手则重新安排 AI 先行。 -->
-<button onclick="restart()">重新开始</button>
+<button onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
 </main>
 <footer class="gk-footer">
 <p style="font-size:14px;"><a class="gk-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="gk-footer-link" href="/">返回主站</a></p>
@@ -524,13 +526,14 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()，数字角色与本页一致（1=玩家黑棋、2=AI 白棋）；
      职业 AI 落子同样调用本页全局 play(x,y,true)，由 play() 校验当前确为白方 AI 的回合。若 proAIMove 未定义，本页降级调用普通 aiMove()。 -->
 <script src="proAI.js?v=2"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 
 <!-- 区块：五子棋主逻辑脚本 —— 统计存档 / 棋盘与落子 / AI 搜索与评估 / 胜负判定与成绩上报；全部函数为全局，供内联 onclick 与 AI 调用。 -->
 <script>
 
 /* 区块：五子棋主脚本总览
    全局状态：board（15×15，0空/1黑/2白）、turn（1黑/2白）、mode（player 双人 / ai 普通AI / pro 职业AI）、
-   aiFirst（AI 是否执黑先手）、gameEnd（本局是否已结束）、aiStartTime/aiTimeout（普通AI搜索计时）。
+   aiFirst（AI 是否执白先手；AI 固定白，玩家固定黑）、gameEnd（本局是否已结束）、aiStartTime/aiTimeout（普通AI搜索计时）。
    数据流：play() 落子 → update() 重绘 → checkWin() 判胜 → recordWin() 更新本地统计 → 黑胜时 addScore() → reportScore()。
    副作用：写 DOM（#board/.cell、#mode、#info、#stats）、localStorage["gomoku_stats_v2"]、alert/confirm 弹窗、必要时网络上报。
    脚本在 body 末尾执行，此时 #board 等节点已存在；AI 走子靠 setTimeout 延时 500ms 触发。 */
@@ -559,11 +562,11 @@ function defaultStats() {
 
     return {
 
-        player: { blackWins: 0, whiteWins: 0 },
+        player: { blackWins: 0, whiteWins: 0, humanWins: 0 },
 
-        ai:     { blackWins: 0, whiteWins: 0 },
+        ai:     { blackWins: 0, whiteWins: 0, humanWins: 0 },
 
-        pro:    { blackWins: 0, whiteWins: 0 }
+        pro:    { blackWins: 0, whiteWins: 0, humanWins: 0 }
 
     };
 
@@ -596,6 +599,10 @@ function loadStats() {
                 if (typeof parsed[m].blackWins !== 'number') parsed[m].blackWins = 0;
 
                 if (typeof parsed[m].whiteWins !== 'number') parsed[m].whiteWins = 0;
+
+                // humanWins = 可上榜真人胜场（沿用现有“仅黑胜”口径：AI 永远执白(2)，所以黑胜(1)必为真人；双人仅黑胜上榜）。
+                // 旧 blackWins 全是真人黑胜，可安全迁移；旧 whiteWins（AI 模式含 AI 胜）只作历史/本地展示，绝不进入 humanWins。
+                if (typeof parsed[m].humanWins !== 'number') parsed[m].humanWins = (parsed[m].blackWins || 0);
 
             }
 
@@ -672,26 +679,46 @@ function resetStats() {
 
 // 记录一次胜场：按"当前模式 + 获胜颜色(1黑/2白)"累加对应计数，保存并刷新。
 /**
- * 记一次胜场：按当前模式给获胜颜色对应的计数加 1。
- * @param {number} color 获胜方颜色（1=黑加 blackWins，2=白加 whiteWins；其它值不累加但仍会保存并刷新）。
+ * 记一次真人胜场：双人模式两色都是真人；人机/职业 AI 模式只有黑(1)是真人（AI 固定执白）。
+ * @param {number} color 获胜方颜色（1=黑；2=白）。AI 白胜直接 return，不记本地、不保存；双人白胜只加 whiteWins；只有黑胜加 blackWins+humanWins（可上榜真人胜场）。
  * @returns 无。副作用：读/写 localStorage["gomoku_stats_v2"] 并重绘 #stats；不弹窗、不直接发网络请求。
  * 调用点：play() 的 checkWin 判胜分支（传入获胜方颜色）。
  */
+function isGomokuHumanWin(color) {
+    // 双人同屏黑/白都是真人；AI/职业 AI 模式 AI 固定执白(2)、玩家固定执黑(1)（aiFirst 只让白棋先走，不换色）。
+    if (color !== 1 && color !== 2) return false;
+    return mode === 'player' ? true : color === 1;
+}
+
+function isGomokuReportableWin(color) {
+    // 排行榜沿用现有上报口径：只有黑胜上报（双人黑胜 + 人机玩家黑胜）。AI 永远执白，因此 AI 胜、白胜都不会被上报。
+    return color === 1;
+}
+
 function recordWin(color) {
 
     let stats = loadStats();
 
     let modeKey = mode;
 
-    if (!stats[modeKey]) stats[modeKey] = { blackWins: 0, whiteWins: 0 };
+    if (!stats[modeKey]) stats[modeKey] = { blackWins: 0, whiteWins: 0, humanWins: 0 };
 
-    if (color === 1) stats[modeKey].blackWins++;
-
-    else if (color === 2) stats[modeKey].whiteWins++;
-
-    saveStats(stats);
-
-    updateStatsDisplay();
+    // 源码事实：AI 永远执白(2)、玩家永远执黑(1)；aiFirst 只是让白棋先走，不换色。
+    // 所以：双人模式黑/白都是真人；AI/职业 AI 模式只有黑(1)是真人、白(2)是 AI。
+    // AI 白胜：不记本地任何胜场、不上报（旧 whiteWins 仅保留历史展示，不再被 AI 胜累加）。
+    // humanWins 只累计“可上榜真人胜场”（现有口径仅黑胜）：双人黑胜、人机真人黑胜。
+    if (!isGomokuHumanWin(color)) return; // AI 白胜：不记本地胜场、不上报
+    if (color === 1) {
+        stats[modeKey].blackWins++;
+        stats[modeKey].humanWins = (stats[modeKey].humanWins || 0) + 1;
+        saveStats(stats);
+        updateStatsDisplay();
+    } else if (color === 2) {
+        // 走到这里只可能是双人同屏白胜（真人胜）：本地照常记白胜；但现有上报口径只报黑胜，不扩大双人口径（不调用 addScore、不计 humanWins）。
+        stats[modeKey].whiteWins++;
+        saveStats(stats);
+        updateStatsDisplay();
+    }
 
 }
 
@@ -701,13 +728,17 @@ function recordWin(color) {
 // 15×15 的二维棋盘数组，board[行i][列j]：0=空、1=黑、2=白。
 let board = [];
 
+// 共享音效（/js/game-sfx.js）：只预载本页 4 个棋局音 + 2 个通用音；首次用户手势前只创建 Audio、不播放。
+if (window.GameSFX) window.GameSFX.preload(["gomoku/place", "gomoku/win", "gomoku/lose", "gomoku/invalid", "common/ui-click", "common/toggle"]);
+function playGomokuSfx(name, opts) { if (window.GameSFX) window.GameSFX.play(name, opts); }
+
 // 当前执子方：1=黑（玩家），2=白（AI 或另一方）。
 let turn = 1;
 
 // 当前游戏模式：player=双人、ai=普通AI、pro=职业AI。
 let mode = "player";
 
-// 是否 AI 先手（开启后棋盘为空时由 AI 执黑先行）。
+// 是否 AI 先手（开启后棋盘为空时由 AI 执白先行；AI 固定执白、玩家固定执黑，不换色）。
 let aiFirst = false;
 
 // 本局是否已结束（结束后禁止继续落子，防止重复操作）。
@@ -965,16 +996,24 @@ function gomokuCoordSubmit(e) {
  */
 function play(x, y, byAI){
 
-    if(gameEnd) return;
+    if(gameEnd){
+        // 局末后真人点击轻提醒；AI 内部过期回调不出声
+        if(byAI !== true) playGomokuSfx("gomoku/invalid");
+        return;
+    }
 
-    if(board[x][y] != 0) return;
+    if(board[x][y] != 0){
+        // 已有子：只对真人点击播 invalid，AI 不会走到这里（即便走到也不响）
+        if(byAI !== true) playGomokuSfx("gomoku/invalid");
+        return;
+    }
 
     // 真人点击没有 byAI；AI 模式里只准黑方玩家点。定时器触发的 AI 必须持有自己的白方回合，
     // 这样即使旧回调侥幸晚到、或玩家在“思考中”连续抢点，也不会有人借 AI 之手替另一方落子。
     if(byAI === true){
         if(mode=="player" || turn!==2) return;
     } else if(mode!="player" && turn!==1){
-        return;
+        return; // AI 回合/思考中：越权点击静默，不播 invalid
     }
 
     board[x][y] = turn;
@@ -990,12 +1029,16 @@ function play(x, y, byAI){
 
     recordWin(turn);
 
-    // 黑棋胜利（玩家）时提交积分
-    if(turn == 1){
+    // 黑棋胜利（玩家）且非 AI 回调时提交积分（AI 永远白，这里再显式排除 byAI，避免未来改色时 AI 黑胜漏网）
+    if(isGomokuReportableWin(turn) && byAI !== true){
 
         addScore();
 
     }
+
+    // 判胜音替换本次落子音：双人任一方胜/人机玩家(黑)胜 → win；人机/职业 AI 白(AI)胜 → lose。
+    // 按代码事实：AI 永远执白(2)，aiFirst 只是让白棋先走，不会换色。
+    playGomokuSfx((mode !== "player" && turn === 2) ? "gomoku/lose" : "gomoku/win");
 
     // 2026-12-27 无障碍修复：胜负结果同时写入 #info（role=status，读屏播报）；去掉 emoji，避免 site-icons.js 把带图标的胜利提示换成页内 alertdialog。
     setGomokuInfo(turn == 1 ? "黑棋胜利！" : "白棋胜利！");
@@ -1004,6 +1047,9 @@ function play(x, y, byAI){
     return;
 
 }
+
+    // 每次成功落子（含 AI 白棋）都播 place；判胜分支已提前 return 并改播 win/lose，不叠 place。
+    playGomokuSfx("gomoku/place");
 
     turn = turn==1 ? 2 : 1;
 
@@ -1927,7 +1973,7 @@ function findThreatMove(player){
 // 胜利后发送积分到服务器
 // 胜利后发送积分到服务器
 /**
- * 黑棋（玩家）获胜后上报累计黑棋胜场。
+ * 可上榜真人黑胜后上报累计 humanWins（双人黑胜沿用旧口径 + 人机真人人黑胜）。
  * @param 无；@returns 无。副作用：读本地统计，把 player/ai/pro 三种模式的 blackWins 求和，再调用外部 reportScore("gomoku", wins)。
  * reportScore 来自 games/report.js：先写本地待传队列，再尽力上传 Firestore（失败补传）；本函数不直接发 fetch。
  * play() 在 checkWin 判胜后先 recordWin(turn) 再调用本函数，所以此时黑胜场至少已加 1。
@@ -1935,10 +1981,11 @@ function findThreatMove(player){
  */
 function addScore(){
 
-    // 上报玩家(执黑)累计胜场
+    // 上报可上榜真人胜场：只累计各模式 humanWins（双人仅黑胜沿用旧口径 + 人机真人黑胜）。
+    // 不读旧 whiteWins / 旧混合字段，AI 白胜永远不进入；humanWins 缺失的旧存档由 loadStats 从旧 blackWins 安全迁移。
     let s = loadStats();
     let wins = 0;
-    for (let m in s) { wins += (s[m].blackWins || 0); }
+    for (let m in s) { wins += (s[m].humanWins || 0); }
     reportScore("gomoku", wins);
 
 }

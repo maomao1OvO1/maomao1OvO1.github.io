@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=143",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=144",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -26,7 +26,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=143 与 CACHE_NAME "maomao-v143" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=144 与 CACHE_NAME "maomao-v144" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
@@ -34,17 +34,17 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v143"。
-// 末尾 143 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=143 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v143";   /* 本代缓存内容：2026-12-28 后台三栏真实未读角标（owner-nav v4、owner.js v15、visit-log v3、owner/honeypot.js v4）与 API 余额卡片隐私提示条颜色修复（site-pages.css v23），main.js v48 / 注册版本 v143 同步；保留井字棋与塔防 v9.22 资源；递增它即作废旧缓存 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v144"。
+// 末尾 144 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=144 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v144";   /* 本代缓存内容：2026-12-28 九款小游戏接入原创音效（/js/game-sfx.js v1、/sfx 运行时不限 Range 缓存、9 个游戏页；CORE 新增共享播放器 1 项）并保留后台未读角标/API 提示条修复与井字棋/塔防 v9.22 资源；main.js v49 / 注册版本 v144 同步；递增它即作废旧缓存 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=48 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=49 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
-// 清单规模核对（按本文件当前数组逐项数出）：共 213 项 = 107 枚原创图标（assets/icons/）
-// + 34 张游戏原创素材（贪吃蛇 18 张 + 大鱼吃小鱼 16 张）+ 72 个页面/样式/脚本/分享卡等其他资源。
+// 清单规模核对（按本文件当前数组逐项数出）：共 214 项 = 107 枚原创图标（assets/icons/）
+// + 34 张游戏原创素材（贪吃蛇 18 张 + 大鱼吃小鱼 16 张）+ 73 个页面/样式/脚本/分享卡等其他资源。
 // 这个总数只是帮助读者理解清单大小，不是代码常量；以后增删条目或图标后请重新核对这里的数字，
 // 并保持每一项在站点根目录真实存在（路径或 ?v= 写错就会让整次 install 失败）。
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
@@ -58,7 +58,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；含原生 VT 检测与回退）
     "/site-shell.js?v=29",                // 共享导航 / 抽屉 / 面包屑 / 页脚
     "/visit-log.js?v=1",                  // 全站公开页面静默访问日志（site-config 动态加载；后台页面不加载）
-    "/main.js?v=48",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 143）
+    "/main.js?v=49",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 144）
     "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
     "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
     "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
@@ -74,6 +74,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/js/score-feedback.css?v=1",        // 全站统一成绩提示面板样式（report.js 动态注入）
     "/js/score-feedback.js?v=1",         // 全站统一成绩提示面板脚本
     "/games/report.js?v=6",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试；v6 增加 tictactoe）
+    "/js/game-sfx.js?v=1",               // 9 款小游戏共享音效播放器（首次手势解锁/共享静音/静音开关自动绑定；2026-12-28 接入）
     "/games/tictactoe.html",             // 井字棋（消失版）游戏页
     "/games/tictactoe-rules.js?v=1",     // 井字棋纯规则与 AI 模块（页面/Node 测试共用）
     "/share.css?v=3",                    // 统一分享面板样式（site-shell 按需加载）
@@ -322,6 +323,34 @@ self.addEventListener("fetch", event => {
     // 只处理本站资源，第三方 API（天气/计数器）直接走网络
     // 站点来源是 SW 自身运行环境的 location.origin；跨域请求不读也不写缓存，原样交给浏览器。
     if (url.origin !== location.origin) return;
+    // /sfx/ 小游戏音效（2026-12-28 接入）：<audio> 预载/播放可能带 Range；短音效不需要分段，
+    // 这里忽略 Range，用“完整 URL（无 Range）”缓存整文件，并用不带 Range 的网络请求取 200 全文件。
+    // 这样首次点播/预载后，9 款游戏的音效可离线播放；返回 200 全文件对浏览器播放短音效是允许的。
+    // 缓存目录仍是 CACHE_NAME（maomao-*）；不把 55 个 MP3 全塞进 CORE_ASSETS，避免每次安装都预取全部。
+    if (url.pathname.startsWith("/sfx/")) {
+        const sfxKey = new Request(url.origin + url.pathname, { method: "GET" });
+        event.respondWith(
+            caches.open(CACHE_NAME).then(cache => {
+                return cache.match(sfxKey).then(cached => {
+                    const fetched = fetch(sfxKey).then(res => {
+                        if (res && res.status === 200) {
+                            const copy = res.clone();
+                            return cache.put(sfxKey, copy).then(() => res);
+                        }
+                        return res;
+                    });
+                    if (cached) {
+                        // 有缓存先返回完整文件，后台静默拉新写回；离线时网络失败被吞掉。
+                        fetched.catch(() => {});
+                        return cached;
+                    }
+                    return fetched.catch(() => Response.error()); // 首次且离线：静默失败，不影响游戏逻辑
+                });
+            })
+        );
+        return;
+    }
+
     // 音频与分段请求(Range)不进缓存，避免播放/拖动进度出问题
     // Range 请求只要文件的一部分（HTTP 206），缓存半截响应会导致后续播放/拖动错乱；
     // /music/ 路径下的媒体体积大、拖动频繁，整条路径直接绕过 SW，不读不写缓存。

@@ -287,11 +287,12 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
           <h2 class="ttt-h2" id="ttt-board-title">对局</h2>
           <div class="ttt-controls">
             <div class="ttt-mode-group" role="group" aria-label="对局模式">
-              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="player" aria-pressed="true">双人同屏</button>
-              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="normal" aria-pressed="false">人机 · 普通</button>
-              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="hard" aria-pressed="false">人机 · 困难</button>
+              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="player" aria-pressed="true" data-game-sfx-click="common/toggle">双人同屏</button>
+              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="normal" aria-pressed="false" data-game-sfx-click="common/toggle">人机 · 普通</button>
+              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="hard" aria-pressed="false" data-game-sfx-click="common/toggle">人机 · 困难</button>
             </div>
-            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-toggle" id="aiFirstBtn" aria-pressed="false">AI 先手（仅人机）</button>
+            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-toggle" id="aiFirstBtn" aria-pressed="false" data-game-sfx-click="common/toggle">AI 先手（仅人机）</button>
+            <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
           </div>
           <p class="ttt-status" id="status" role="status" aria-live="polite" aria-atomic="true">轮到 X</p>
           <p class="ttt-hint" id="hint" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -312,7 +313,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
             </svg>
           </div>
           <div class="ttt-actions">
-            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="restartBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="restartBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
           </div>
         </section>
 
@@ -351,6 +352,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 <!-- 区块：规则/AI 纯模块与成绩上报脚本；报告函数只在人机玩家获胜时由下方内联逻辑调用 -->
 <script src="tictactoe-rules.js?v=1"></script>
 <script src="report.js?v=6"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 
 <script>
 /* ============================================================================
@@ -369,6 +371,10 @@ var R = window.TicTacToeRules;
 var X = R.X, O = R.O;
 var STATS_KEY = "tictactoe_stats_v1";
 var AI_DELAY_MS = 140;
+
+// 共享音效（/js/game-sfx.js）：只预载本页 6 个棋局音 + 2 个通用音；首次用户手势前只创建 Audio、不播放。
+if (window.GameSFX) window.GameSFX.preload(["tictactoe/place-x", "tictactoe/place-o", "tictactoe/vanish", "tictactoe/win", "tictactoe/draw", "tictactoe/invalid", "common/ui-click", "common/toggle"]);
+function playTttSfx(name, opts) { if (window.GameSFX) window.GameSFX.play(name, opts); }
 
 var boardEl = document.getElementById("board");
 var cellEls = Array.prototype.slice.call(boardEl.querySelectorAll(".ttt-cell"));
@@ -570,6 +576,16 @@ function commitMove(index){
     recorded = true;
     recordResult(state);
   }
+  // 音效：终局用 win/draw 替换落子/消失音（人机 AI 胜/和棋也共享这两个音，不另造 lose）；非终局按落子方 X/O 二选一，
+  // 若本次移除了自己最早一颗棋子，落子音后 40ms 再轻叠 vanish（不按终局再补 vanish）。
+  if (state.result === R.WIN) {
+    playTttSfx("tictactoe/win");
+  } else if (state.result === R.DRAW_RESULT) {
+    playTttSfx("tictactoe/draw");
+  } else {
+    playTttSfx(state.lastMove.player === X ? "tictactoe/place-x" : "tictactoe/place-o");
+    if (state.lastMove.removed >= 0) setTimeout(function(){ playTttSfx("tictactoe/vanish"); }, 40);
+  }
   refreshAndSchedule();
 }
 function performAIMove(){
@@ -620,8 +636,10 @@ function restart(){
 /* ------------------------- 事件绑定 ------------------------- */
 cellEls.forEach(function(cell){
   cell.addEventListener("click", function(){
-    if (isBoardLocked()) return;
-    commitMove(parseInt(cell.dataset.i, 10));
+    var i = parseInt(cell.dataset.i, 10);
+    if (isBoardLocked()) { playTttSfx("tictactoe/invalid"); return; }
+    if (state.board[i] !== R.EMPTY) { playTttSfx("tictactoe/invalid"); return; }
+    commitMove(i);
   });
 });
 /* 方向键在 3×3 格子间移动焦点（不落子）；Enter/Space 由原生 button 触发 click。 */

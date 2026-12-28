@@ -25,7 +25,7 @@
      【数据流】boardData[行][列]（0 空/1 黑/2 白）是唯一棋盘数据源 → drawBoard() 渲染 .stone；playMove() 负责
        落子/提子/换手，并维护 boardHistory、moveHistory；turn 为 "black"/"white"，颜色数值为 1/2。
        本地战绩 localStorage["go_stats_v2"]：{player:{blackWins,whiteWins}, ai:{…}, pro:{…}}，由 loadStats/saveStats 读写。
-       终局：endGame() → findDeadGroups()/removeGroup() 清死子 → calculateScore() 数子 → reportScore("go", score.black)
+       终局：endGame() → findDeadGroups()/removeGroup() 清死子 → calculateScore() 数子 → reportScore("go", 真人获胜方的目数；旧实现固定 score.black)
        排队上报；有胜者再 recordWin(winner) 写本地战绩并向 maomao-server.onrender.com/win POST 获胜事件。
      【主要流程】startGame() 设 mode → restartGame() 清盘并设定 playerColor → 玩家点击 .cell → playMove() 落子、
        drawBoard() 重绘 → 轮到 AI 时 500ms 后 simpleAI() 或请求 KataGo Worker → 回包调 aiPlayMove()。
@@ -454,6 +454,7 @@ body.dark-mode .go-footer-link{color:#D9CCF5;}
 
 
 <script src="../report.js?v=6"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 <!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键：默认深色，只有明确保存 "light" 才不加 .dark-mode（与上方 data-mm-theme-sync 首帧同步脚本一致）；放在内容前以免先亮后暗闪烁。 -->
 <script>
 
@@ -498,23 +499,24 @@ if(localStorage.getItem("theme") !== "light"){
 
 <div class="mode-buttons">
 
-<button onclick="startGame('双人模式')">
+<button onclick="startGame('双人模式')" data-game-sfx-click="common/toggle">
 <img class="mm-emoji-icon" src="/assets/icons/icon-stat-visitors.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 双人模式
 </button>
 
 
-<button onclick="startGame('普通AI')">
+<button onclick="startGame('普通AI')" data-game-sfx-click="common/toggle">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-robot.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 普通AI
 </button>
 
 
-<button onclick="startGame('最强AI')">
+<button onclick="startGame('最强AI')" data-game-sfx-click="common/toggle">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-flame.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 最强AI
 </button>
 
-<button onclick="toggleAIFirst(this)">
+<button onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">
 AI先手：关闭
 </button>
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
 
 </div>
 
@@ -566,7 +568,7 @@ AI先手：关闭
 
 
 <!-- 区块：棋局控制 —— restartGame() 清空棋盘与对局状态（保留本地累计战绩）；endGame() 按累计点击「结束棋局」按钮的次数（passCount）停手：不区分点击方、不切换回合，点一次只提示，累计两次才清死子、数子结算；中间成功落子会把 passCount 归零，详见 endGame() 注释。 -->
-<button onclick="restartGame()">
+<button onclick="restartGame()" data-game-sfx-click="common/ui-click">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始
 </button>
 
@@ -583,6 +585,8 @@ AI先手：关闭
      全为站长自研代码，没有内嵌第三方库；第三方 Worker 只通过 URL 异步加载。 -->
 <script>
 
+// 共享音效（/js/game-sfx.js）：只预载本页 6 个围棋音 + 2 个通用音；首次用户手势前只创建 Audio、不播放。
+if (window.GameSFX) window.GameSFX.preload(["go/place", "go/capture", "go/end", "go/win", "go/lose", "go/invalid", "common/ui-click", "common/toggle"]);
 
 /* 区块：主脚本总览与全局状态 —— DOM 句柄 board、KataGo Worker 句柄、AI 思考标志。
    状态：board 指向 .board；kataWorker 由内联 loadKataGoWorker() 创建并赋值（页面底部 katago-ai.js 的占位
@@ -644,11 +648,11 @@ function defaultStats() {
 
     return {
 
-        player: { blackWins: 0, whiteWins: 0 }, // 双人
+        player: { blackWins: 0, whiteWins: 0, humanWins: 0 }, // 双人
 
-        ai:     { blackWins: 0, whiteWins: 0 }, // 普通AI
+        ai:     { blackWins: 0, whiteWins: 0, humanWins: 0 }, // 普通AI
 
-        pro:    { blackWins: 0, whiteWins: 0 }  // 最强AI
+        pro:    { blackWins: 0, whiteWins: 0, humanWins: 0 }  // 最强AI
 
     };
 
@@ -679,6 +683,9 @@ function loadStats() {
                 if (typeof parsed[m].blackWins !== 'number') parsed[m].blackWins = 0;
 
                 if (typeof parsed[m].whiteWins !== 'number') parsed[m].whiteWins = 0;
+
+                // humanWins = 仅真人胜场（干净计数）。双人旧胜场全是真人，可迁移；AI 桶旧胜场混入 AI 无法反推，从 0 开始。
+                if (typeof parsed[m].humanWins !== 'number') parsed[m].humanWins = (m === 'player') ? ((parsed[m].blackWins || 0) + (parsed[m].whiteWins || 0)) : 0;
 
             }
 
@@ -759,13 +766,29 @@ function resetStats() {
 /**
  * 记一次胜场，并上报“有人获胜”事件。
  * @param {number} color 1=黑胜，2=白胜（其它值不计数）；@returns 无。
- * 副作用：给当前模式桶的 blackWins 或 whiteWins 加 1，写 localStorage["go_stats_v2"]，刷新 #stats；
- * 并向 https://maomao-server.onrender.com/win POST JSON {name, game:"围棋"}（name 取 localStorage["playerName"]，缺省 "游客"；
+ * 副作用：仅真人获胜时给当前模式桶的 blackWins/whiteWins 与 humanWins 加 1，写 localStorage["go_stats_v2"]，刷新 #stats；
+ * 仅真人获胜时向 https://maomao-server.onrender.com/win POST JSON {name, game:"围棋"}（name 取 localStorage["playerName"]，缺省 "游客"；
  * payload 不带胜负或分数；不检查 HTTP 响应状态，联网失败只记一条 console.log，不弹错、不回滚已保存的本地胜场）。
- * 它与 endGame() 里的 reportScore("go", score.black) 是两条独立上报。
- * 调用点：endGame() 有胜者时调用（winner=1 黑胜、winner=2 白胜）。
+ * 它与 endGame() 里的 reportScore("go", 真人获胜方目数) 是两条独立上报。
+ * 调用点：endGame() 在胜者是真人时调用（AI 胜/和棋不调用；双人双方都是真人）。
  */
+function goHumanColorNum() {
+    // 人机模式：aiFirst=false 玩家黑(1) / AI 白(2)；aiFirst=true AI 黑(1) / 玩家白(2)。双人模式没有单一玩家颜色。
+    if (mode === "双人模式") return null;
+    return playerColor === "white" ? 2 : 1;
+}
+
+function isGoHumanWin(winner) {
+    // 返回该胜者是否为“真人获胜”：双人模式黑/白双方都是真人；AI 模式仅玩家颜色为真人；和棋 winner=null 为 false。
+    if (winner !== 1 && winner !== 2) return false;
+    if (mode === "双人模式") return true;
+    return winner === goHumanColorNum();
+}
+
 function recordWin(color) {
+
+    // 仅真人获胜才记本地胜场并 POST /win；AI 获胜、和棋不记也不 POST（旧 ai/pro 胜场仅作历史展示，不再被 AI 累加）。
+    if (!isGoHumanWin(color)) return;
 
     // color: 1=黑胜, 2=白胜
 
@@ -773,11 +796,16 @@ function recordWin(color) {
 
     let modeKey = modeMap(mode);
 
-    if (!stats[modeKey]) stats[modeKey] = { blackWins: 0, whiteWins: 0 };
+    if (!stats[modeKey]) stats[modeKey] = { blackWins: 0, whiteWins: 0, humanWins: 0 };
 
-    if (color === 1) stats[modeKey].blackWins++;
-
-    else if (color === 2) stats[modeKey].whiteWins++;
+    if (color === 1) {
+        stats[modeKey].blackWins++;
+        stats[modeKey].humanWins = (stats[modeKey].humanWins || 0) + 1;
+    }
+    else if (color === 2) {
+        stats[modeKey].whiteWins++;
+        stats[modeKey].humanWins = (stats[modeKey].humanWins || 0) + 1;
+    }
 
     saveStats(stats);
 
@@ -937,6 +965,8 @@ let goFocus = { x: 0, y: 0 };
 function goCellClick(x, y) {
     // 2026-12-26：非双人模式下，棋局结束 / AI 正在思考 / 没轮到玩家，都不接受落子点击。
     if (mode !== "双人模式" && (gameOver || aiThinking || turn !== playerColor)) {
+        // AI 思考/加载中保持安静；只有已终局时的点击轻提醒 invalid（不打断/不误报 AI 回合）。
+        if (gameOver && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
         return;
     }
 
@@ -1365,7 +1395,7 @@ function aiPlayMove(x,y){
 
     let before = copyBoard();
 
-    playMove(x,y);
+    playMove(x,y,true);
 
 
     // 棋盘没有变化 = playMove 没有真正落子（打劫/无气等），返回 false 让调用方用普通AI兜底，别把回合卡住。
@@ -1523,7 +1553,7 @@ function startGame(selectMode){
  * 关键分支：passCount++ 后小于 2 → 只把 #status 写「🏳️ 一方停手，等待另一方确认」并 return；达到 2 → gameOver=true，
  * findDeadGroups() 找出死棋串并逐个 removeGroup() 清掉，再 calculateScore() 数子。
  * 结算：黑分 > 白分 → 写「⚫ 黑胜 N.N 目」且 winner=1；白分更高 → 「⚪ 白胜」winner=2；相等 → 「和棋」winner=null。
- * 副作用：清子改 boardData；写 #status 的 innerHTML（含 <br>）；reportScore("go", score.black) 上报黑棋得分（report.js 会取整/校验范围）；
+ * 副作用：清子改 boardData；写 #status 的 innerHTML（含 <br>）；reportScore("go", 真人获胜方的目数；旧实现固定 score.black) 上报胜者目数（report.js 会取整/校验范围）；
  * 有胜者时 recordWin(winner) 记本地并 POST。
  * 2026-12-26 修复：函数开头 gameOver 为真直接 return —— 旧代码第三次点“结束棋局”会再次结算、再次 recordWin（本地胜场白加一，还重复上报）。
  *   终局时调用 cancelPendingAI() 取消未完成的 AI 定时器/让旧回包失效，并 drawBoard() 重绘被清掉的死子（旧代码没重绘）。
@@ -1552,6 +1582,9 @@ function endGame(){
     }
 
     gameOver=true;
+
+    // 第二次“结束棋局”才进入数子；play end（vm 纯规则沙箱无 window 时静默跳过）。终局 win/lose 稍后延迟 250ms，避免与 end 同帧叠音。
+    if (typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/end");
 
     // 终局后不再允许任何挂起的 AI 定时器/Worker 回包落子或覆盖结算提示（旧定时器若还在，会继续替 AI 落子）。
     cancelPendingAI();
@@ -1608,7 +1641,11 @@ for(let group of deadGroups){
 
 
 
-    reportScore("go", score.black);
+    // 排行榜只统计真人获胜：AI 胜/和棋不上报；分数 = 真人获胜方自己的目数（不是固定黑方/败者目数）。
+    // 双人同屏双方都是真人：有人获胜时上报胜者自己的目数；和棋不上报（按“仅真人获胜才上报”的目标口径明确化）。
+    if (winner && isGoHumanWin(winner)) {
+        reportScore("go", winner === 1 ? score.black : score.white);
+    }
 
     setGoStatus(   // 2026-12-26：终局比分/胜负提示变化时淡入（文字内容不变）
     "🏳️ 棋局结束<br>" +
@@ -1618,10 +1655,21 @@ for(let group of deadGroups){
     result);
 
 
-    if (winner) {
+    if (winner && isGoHumanWin(winner)) {
 
-        recordWin(winner);
+        recordWin(winner);   // 仅真人获胜才记本地胜场/POST /win；AI 胜/和棋不调用
 
+    }
+
+    // 终局音：双人胜者存在即 win；人机模式玩家一方胜 win、玩家负/AI 胜 lose；和棋无音。
+    // 延迟 250ms 等 end 音尾音；用 typeof 守卫，兼容只抽规则函数的 Node vm 沙箱。
+    if (winner && typeof window !== "undefined" && window.GameSFX) {
+        var goSfxHumanWin = (typeof mode !== "undefined" && mode === "双人模式") ||
+            (typeof playerColor !== "undefined" && winner === (playerColor === "white" ? 2 : 1));
+        var goSfxName = goSfxHumanWin ? "go/win" : "go/lose";
+        if (typeof window.setTimeout === "function") {
+            window.setTimeout(function () { if (window.GameSFX) window.GameSFX.play(goSfxName); }, 250);
+        }
     }
 
 }
@@ -2380,7 +2428,7 @@ function getTerritory(){
  * @param 无；@returns {{black:number, white:number}} 黑方与白方总分；白方从 7.5 起算（贴目 7.5 目）。无副作用。
  * 规则细节：遍历 boardData 数棋子（黑 1、白 2 各加 1）；getTerritory() 返回的空区中，边界只有黑→加给黑、只有白→加给白，
  * 两色都贴的公共空点不计分。白方贴 7.5 目（7 目半）；其中 0.5 目让总分带 .5 小数，用来避免同分平局。
- * endGame() 显示时保留小数；reportScore("go", score.black) 的取整/范围校验由 report.js 处理。
+ * endGame() 显示时保留小数；reportScore("go", 真人获胜方的目数；旧实现固定 score.black) 的取整/范围校验由 report.js 处理。
  * 调用点：endGame()（终局清死子之后）。
  */
 function calculateScore(){
@@ -2576,7 +2624,7 @@ function simpleAI(){
     let candidates=[empty[first]].concat(empty.filter((p,i)=>i!==first));
     for(let move of candidates){
         let before=copyBoard();
-        playMove(move[0],move[1]);
+        playMove(move[0],move[1],true);
         if(!sameBoard(before,boardData)) return true;   // 落子成功（可能含提子/换手）
     }
     return false; // 全盘无处可下（几乎下满/全是禁着点）
@@ -2601,15 +2649,22 @@ function simpleAI(){
  * 局限：仍没有全局同形/多劫判断（既有简化）。
  * 调用点：cell.onclick（双人模式直接落子；AI 模式下也是玩家落子走这里）、simpleAI()（普通AI 与兜底应手）、aiPlayMove()（KataGo 回包落子）。
  */
-function playMove(x, y) {
+function playMove(x, y, byAI) {
 
     // 游戏已结束或落子位置已有棋子
-    if (gameOver) return;
-    if (boardData[x][y] !== 0) return;
+    if (gameOver) {
+        if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
+        return;
+    }
+    if (boardData[x][y] !== 0) {
+        if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
+        return;
+    }
 
     // 打劫检查
     if (koPosition && koPosition[0] === x && koPosition[1] === y) {
         setGoStatus("❌ 打劫，不能立即回吃");
+        if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
         return;
     }
 
@@ -2667,6 +2722,7 @@ function playMove(x, y) {
         koPosition = previousKo;   // 新增：自杀回滚时恢复原劫点，不能把上一手留下的禁着点也弄丢
         drawBoard();
         setGoStatus("❌ 无气，不能落子");
+        if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
         return;
     }
 
@@ -2674,6 +2730,13 @@ function playMove(x, y) {
     // 2026-12-27 修复：打断“连续停手”计数——停一手后只要正常落子，之前的停手次数就不再累计。
     passCount = 0;
     drawBoard();
+    // 合法落子（含 AI）：播 place；若提子，延迟 55ms 再轻叠 capture（不按提子数重复）。AI 试探失败时 byAI=true 已静默。
+    if (typeof window !== "undefined" && window.GameSFX) {
+        window.GameSFX.play("go/place");
+        if (captured && typeof window.setTimeout === "function") {
+            window.setTimeout(function () { if (window.GameSFX) window.GameSFX.play("go/capture"); }, 55);
+        }
+    }
 
     // 切换回合
     if (turn === "black") {

@@ -45,7 +45,7 @@
         「再来一局」按钮）；结算面板默认 hidden，只有结束态显示。
       - 信息条 .hud（role="group"）：当前分数 #score、最高分 #stats（徽章 PNG + 数字）、
         「重置最高分」按钮（onclick="resetStats()"）、音效开关 #soundToggle
-        （onclick="toggleSound()"，aria-pressed 表示静音）。按钮 onclick 还调用
+        （data-game-sfx-toggle，aria-pressed 表示静音）。按钮 onclick 还调用
         changeDir('up'|'left'|'down'|'right') 与 restart()。
       - 状态条 #stateBar（role="status" aria-live="polite"）：由 updateStatus() 按 phase 写文本并切
         .state-ready/.state-running/.state-over；方向按钮在 .pad 里（四个 .dir-btn + 两个 .pad-row）。
@@ -55,7 +55,7 @@
         平滑渲染用的 prevSnake、accumulator、currentInterval、hasMotion、pendingEat、
         tickCount、lastFrameTs、headPopAt、scorePopTimer。
       - snake_high_score：本地最高分（loadHighScore/saveHighScore，resetStats 先 confirm 再清零并
-        alert）；snake_sound_muted：'1' 静音 / '0' 开（SOUND_MUTED_KEY，只影响音效）；
+        alert）；mm_sfx_muted / snake_sound_muted：'1' 静音 / '0' 开（共享静音偏好；兼容旧键）；
         reportScore("snake", score) 每局恰好调用一次，由 report.js 先写本地待传队列、再尝试写入
         Firestore 排行榜；每吃一颗食物 +1 分。
   【主要流程】
@@ -1395,8 +1395,8 @@ if(localStorage.getItem("theme") !== "light"){
 <button type="button" class="reset-high" onclick="resetStats()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分
 </button>
-<!-- 音效开关：内联 SVG 扬声器，aria-pressed="true" 表示静音；onclick 调用 toggleSound()，状态存 localStorage["snake_sound_muted"]。 -->
-<button type="button" class="sound-toggle" id="soundToggle" onclick="toggleSound()" aria-pressed="false" aria-label="音效：开（点击静音）" title="音效：开">
+<!-- 音效开关：内联 SVG 扬声器，aria-pressed="true" 表示静音；接到共享播放器（/js/game-sfx.js），静音偏好与其它 8 款游戏共用 mm_sfx_muted（兼容迁移旧的 snake_sound_muted）。 -->
+<button type="button" class="sound-toggle" id="soundToggle" data-game-sfx-toggle aria-pressed="false" aria-label="音效：开启（点击静音）" title="音效：开启">
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor"/><path class="sn-wave-on" d="M15.4 9.2a4.1 4.1 0 0 1 0 5.6M18 6.7a7.6 7.6 0 0 1 0 10.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="sn-wave-off" d="M15.6 9.6l5 4.8m0-4.8l-5 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
 </button>
 
@@ -1429,7 +1429,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <p class="result-note" id="resultNote">历史最高：0 分</p>
 
-<button type="button" class="restart" onclick="restart()">再来一局</button>
+<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">再来一局</button>
 
 </div>
 
@@ -1461,7 +1461,7 @@ if(localStorage.getItem("theme") !== "light"){
 </div>
 
 <!-- 「重新开始」按钮：onclick 仍调用 restart()；现在无论当前在等待/进行/结束，点它都会清掉旧计时器并回到安全等待态，需要再按方向才出发。 -->
-<button type="button" class="restart" onclick="restart()">
+<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">
 
 重新开始
 
@@ -1472,6 +1472,7 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 区块：成绩与规则依赖：defer report.js?v=6 提供 reportScore()（成绩先入本地待传队列，再尝试写入排行榜；主脚本执行时已就绪）；同步 arcade-rules.js?v=1 以浏览器全局 ArcadeRules 暴露纯规则（不吃 DOM、可在 Node 测试）。紧随其后的主脚本加载时只进入等待态（不自动开始计时）。 -->
 <script defer src="report.js?v=6"></script>
 <script src="arcade-rules.js?v=1"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 
 <script>
 
@@ -1709,6 +1710,7 @@ function beginRunning() {
     pendingEat = null;
     startTicker();
     updateStatus();
+    playSnakeSfx("snake/start");
 }
 
 /**
@@ -1741,8 +1743,7 @@ const vis = {
 let lastVisual = null;      // 最近一帧的视觉快照（格单位坐标、t、角度；只读调试用，不影响逻辑）
 let lastRenderTs = 0;       // 上一渲染帧时间戳（角度阻尼用）
 let fxHideTimer = 0;        // 特效容器延时隐藏的定时器句柄
-let soundMuted = false;     // 音效是否静音（初值由 loadSoundPref() 从 localStorage 恢复）
-let audioCtx = null;        // WebAudio 上下文：首次用户手势后才创建/恢复，避免自动播放策略告警
+let soundMuted = false;     // 音效是否静音（与共享 GameSFX 同步；初值由 loadSoundPref() 恢复）
 
 /**
  * 当前系统是否开启“减弱动效”（prefers-reduced-motion: reduce）。
@@ -2002,7 +2003,13 @@ function playEatFeedback(cell){
         headPopAt = performance.now();
         spawnEatFx(cell);
     }
-    playEatSound();
+    // 新包：snake/eat 随当前分数 1.00–1.30 微升；每吃 3 颗（且确实在局中）再延迟 90ms 轻叠 grow，避免每口都叠满。
+    playSnakeSfx("snake/eat", { rate: 1 + Math.min(score, 24) / 24 * 0.30 });
+    if (score > 0 && score % 3 === 0) {
+        setTimeout(function () {
+            if (phase === "running") playSnakeSfx("snake/grow");
+        }, 90);
+    }
     if (!reduced) buzz(12);
 }
 
@@ -2041,82 +2048,42 @@ function spawnEatFx(cell){
     fxHideTimer = setTimeout(function(){ fx.style.display = "none"; fx.innerHTML = ""; }, 760);
 }
 
-// ----- 合成音效与静音开关（WebAudio，无任何音频文件）-----
-/** 读取静音偏好：localStorage["snake_sound_muted"] === "1" 为静音；存储不可用时按“开”处理。无返回值。 */
-function loadSoundPref(){
-    try { soundMuted = localStorage.getItem(SOUND_MUTED_KEY) === "1"; }
-    catch (e) { soundMuted = false; }
+// ----- 共享音效与静音开关（/js/game-sfx.js；旧 WebAudio 合成已整套移除）-----
+// 旧 playTone / playEatSound（880→1318.5Hz 叮铃）/ playDeathSound（300→95Hz 下滑）与 AudioContext 全部停用并删除；
+// 新音效来自已认可的 site-sfx-v2-20261228 试听包（/sfx/snake/*.mp3），不保留旧音作为保底、不与新音叠加。
+function playSnakeSfx(name, opts) {
+    if (typeof window !== "undefined" && window.GameSFX) window.GameSFX.play(name, opts);
 }
-/** 把静音状态同步到 #soundToggle 的 aria-pressed / aria-label / title（无障碍文案与 CSS 斜线图标共用）。 */
-function updateSoundButton(){
+/** 读取共享静音偏好（GameSFX 首次读取会自动迁移旧的 snake_sound_muted）。 */
+function loadSoundPref() {
+    soundMuted = !!(typeof window !== "undefined" && window.GameSFX && window.GameSFX.isMuted());
+}
+/** 把共享静音状态同步到现有 #soundToggle（aria-pressed=true 表示已静音；不新增第二个按钮）。 */
+function updateSoundButton() {
     const b = document.getElementById("soundToggle");
     if (!b) return;
+    if (typeof window !== "undefined" && window.GameSFX) {
+        window.GameSFX.attachToggle(b);
+        soundMuted = window.GameSFX.isMuted();
+        return;
+    }
     b.setAttribute("aria-pressed", soundMuted ? "true" : "false");
-    const label = soundMuted ? "音效：关（点击开启）" : "音效：开（点击静音）";
+    const label = soundMuted ? "音效：静音（点击开启）" : "音效：开启（点击静音）";
     b.setAttribute("aria-label", label);
     b.title = label;
 }
-/**
- * 在用户手势里解锁 WebAudio：静音时不创建；已存在则 resume()。
- * 浏览器自动播放策略要求 AudioContext 在用户手势后创建/恢复；由捕获阶段的 pointerdown/keydown 监听与 changeDir/restart/toggleSound 调用。
- * 不支持、被策略拒绝或隐私模式异常都静默吞掉，不影响游戏。无返回值。
- */
-function unlockAudio(){
-    if (soundMuted) return;
-    try {
-        if (!audioCtx) {
-            const AC = window.AudioContext || window.webkitAudioContext;
-            if (!AC) return;
-            audioCtx = new AC();
-        }
-        if (audioCtx.state === "suspended") { const pr = audioCtx.resume(); if (pr && pr.catch) pr.catch(function(){}); }
-    } catch (e) {}
-}
-/**
- * 合成一个短音（无外部音频文件）：freq→endFreq 指数滑音，type 波形，start 延迟秒，dur 时长秒，peak 峰值增益。
- * 静音、无音频上下文或上下文未运行时直接返回；任何 WebAudio 异常都静默。无返回值。
- */
-function playTone(freq, start, dur, type, peak, endFreq){
-    if (soundMuted || !audioCtx || audioCtx.state !== "running") return;
-    try {
-        const t0 = audioCtx.currentTime + start;
-        const osc = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, t0);
-        if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
-        g.gain.setValueAtTime(0.0001, t0);
-        g.gain.exponentialRampToValueAtTime(peak, t0 + 0.012);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-        osc.connect(g); g.connect(audioCtx.destination);
-        osc.start(t0); osc.stop(t0 + dur + 0.04);
-    } catch (e) {}
-}
-/** 吃到食物：两声短促上行的“叮—铃”（三角波 + 正弦），音高随当前分数最多升一个八度（2^(min(score,24)/24)），音量很低。 */
-function playEatSound(){
-    if (soundMuted) return;
-    unlockAudio();
-    const lift = Math.pow(2, Math.min(score, 24) / 24);
-    playTone(880 * lift, 0, 0.075, "triangle", 0.05);
-    playTone(1318.5 * lift, 0.06, 0.13, "sine", 0.055);
-}
-/** 结束（撞墙/撞身）：短促下滑音（三角波 300Hz→95Hz，0.3 秒），受静音开关控制。 */
-function playDeathSound(){
-    if (soundMuted) return;
-    unlockAudio();
-    playTone(300, 0, 0.3, "triangle", 0.05, 95);
+/** 兼容旧调用（结算/外部脚本若还调用 toggleSound）：转交共享播放器，状态写入 mm_sfx_muted 并同步旧键。 */
+function toggleSound() {
+    if (typeof window !== "undefined" && window.GameSFX) {
+        window.GameSFX.setMuted(!window.GameSFX.isMuted());
+        soundMuted = window.GameSFX.isMuted();
+    }
+    updateSoundButton();
 }
 /** 触觉震动（毫秒数或节奏数组）：不支持或被策略禁止时静默；减弱动效时不震动。 */
 function buzz(pattern){
     if (prefersReduced()) return;
     try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
-}
-/** 音效开关：翻转静音、写 localStorage、未静音时在当前手势里解锁音频并更新按钮；不改变任何游戏状态/计时。 */
-function toggleSound(){
-    soundMuted = !soundMuted;
-    try { localStorage.setItem(SOUND_MUTED_KEY, soundMuted ? "1" : "0"); } catch (e) {}
-    if (!soundMuted) unlockAudio();
-    updateSoundButton();
 }
 
 // ----- 开始游戏（初始化） -----
@@ -2353,7 +2320,6 @@ function createFood(){
  * 调用点：四个方向按钮的 onclick（changeDir('up'|'left'|'down'|'right')）与 document 的 keydown 监听回调。
  */
 function changeDir(dir){
-    unlockAudio();   // 方向键/方向按钮都是用户手势：顺手创建/恢复 WebAudio（静音时内部直接返回）
     if(phase === "ready"){
         // 等待态只接受四个自有键（of 会把 "constructor" 之类的原型属性当合法方向，这里必须用 hasOwnProperty）
         if(!Object.prototype.hasOwnProperty.call(DIRECTIONS, dir)) return;
@@ -2403,10 +2369,13 @@ document.addEventListener("visibilitychange", function(){
             stopTicker();                         // 只暂停进行中的局：取消 rAF、令牌 +1；等待态本来就没有计时
             // 切后台：把当前补间归位到逻辑状态（回前台从逻辑格心静帧开始），立即触发已判定吃到的延迟反馈；
             // 计时时间戳在 startTicker() 恢复时重置、accumulator 归零，所以后台经过多久都不累计、不补步、不连跳。
+            const hadPendingEat = !!pendingEat;
             hasMotion = false;
             prevSnake = null;
             flushArrival();
             update();
+            // 切后台暂停音：若同一刻刚触发吃音，延后 110ms 再播，避免 eat + pause 叠在一起；期间回到前台则不再补播。
+            setTimeout(function () { if (document.hidden) playSnakeSfx("snake/pause"); }, hadPendingEat ? 110 : 0);
         }
     }else if(phase === "running" && timer === null){
         startTicker();                            // 只恢复进行中的局：重新等一个完整步长；ready / over 绝不自动开始
@@ -2449,7 +2418,7 @@ function finishGame(reason){
     // 并播放低沉结束音/震动（受静音与减弱动效控制）。之后沿用下面的最高分、reportScore、棋盘定格与结算面板流程。
     hasMotion = false; prevSnake = null; accumulator = 0;
     flushArrival();
-    playDeathSound();
+    if (reason === "dead") playSnakeSfx("snake/die");
     if (reason === "dead") buzz([22, 28, 22]);
     let high = loadHighScore();
     let isRecord = score > high;        // 与原逻辑一致：严格大于旧纪录才算新纪录（旧值非法为 NaN 时按新纪录处理，原容错边界）
@@ -2457,6 +2426,12 @@ function finishGame(reason){
         saveHighScore(score);
         high = score;                   // 结算卡片显示刷新后的历史最高
         updateStatsDisplay();
+        // 新纪录音：死亡时等 die（0.85s）响完再延迟 220ms 播，避免同帧叠加；填满棋盘（无 die）立即播。
+        if (reason === "dead") {
+            setTimeout(function(){ playSnakeSfx("snake/new-record"); }, 220);
+        } else {
+            playSnakeSfx("snake/new-record");
+        }
     }
     reportScore("snake", score);        // 与原 gameOver() 相同的调用：游戏 id 固定 "snake"，分数为本局 score，每局一次
     update();
@@ -2540,11 +2515,11 @@ function preloadSprites(){
 // startGame() 只初始化并进入安全等待态（不创建推进循环），等玩家第一次有效方向输入才启动。
 // preloadSprites() 只预热素材，不改变任何游戏状态。
 preloadSprites();
-// 静音偏好恢复 + 音效按钮状态初始化；首次点击/触摸/按键（捕获阶段）解锁 WebAudio，不改动任何游戏状态。
+// 静音偏好恢复 + 共享音效按钮初始化；解锁由 /js/game-sfx.js 在首次 pointerdown/keydown/touchstart 统一处理，不改动任何游戏状态。
+// 本页只预载自己会用的 6 个蛇音（首次手势前只创建 Audio，不播放）。
+if (window.GameSFX) window.GameSFX.preload(["snake/eat", "snake/grow", "snake/die", "snake/new-record", "snake/start", "snake/pause", "common/ui-click"]);
 loadSoundPref();
 updateSoundButton();
-document.addEventListener("pointerdown", function(){ unlockAudio(); }, { capture: true, passive: true });
-document.addEventListener("keydown", function(){ unlockAudio(); }, { capture: true });
 startGame();
 
 // 只读调试快照 window.MMSnakeDebug.snapshot()：给自动化验收/排障读取渲染与逻辑状态。
@@ -2569,7 +2544,7 @@ window.MMSnakeDebug = {
             food: copy(food), displayFood: pendingEat ? copy(pendingEat.cell) : copy(food), pendingEat: pendingEat ? { cell: copy(pendingEat.cell) } : null,
             tickCount: tickCount, rafOn: timer !== null, intervalMs: currentInterval, speedPerSec: +(1000 / currentInterval).toFixed(3),
             accumulatorMs: +accumulator.toFixed(2), hasMotion: hasMotion,
-            soundMuted: soundMuted, hasAudioCtx: !!audioCtx, audioState: audioCtx ? audioCtx.state : "none", reducedMotion: prefersReduced(),
+            soundMuted: (typeof window !== "undefined" && window.GameSFX) ? window.GameSFX.isMuted() : soundMuted, hasAudioCtx: false, audioState: "none", reducedMotion: prefersReduced(),
             lastVisual: lastVisual,
             dom: {
                 cells: document.querySelectorAll("#game .cell").length,

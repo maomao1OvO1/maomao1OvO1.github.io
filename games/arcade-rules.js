@@ -29,7 +29,7 @@
   /**
    * 把 2048 的一行向左侧合并成新的一行（棋盘其他方向迁移由页面负责转向）。
    * @param {number[]} row 原始一行格子，0 表示空格，非 0 为方块数值。
-   * @returns {{row: number[], gained: number}} 新行（固定 4 格）与本次合并得分。
+   * @returns {{row: number[], gained: number, maxMerged: number}} 新行（固定 4 格）、本次合并得分与本次合并出的最大块（无合并为 0；供 2048 页面区分小/大合并音效，不改变合并规则）。
    * 纯函数：不改 row；一次合并产生的新块本次不能再与后面的同值块合并。
    * 例子（与 games/test/arcade-rules.test.cjs 的断言一一对应）：
    *   [2,2,4,0] → 去零得 [2,2,4] → 2+2 合成 4（gained=4）→ 靠左补零 [4,4,0,0]；新生成的 4 本轮不再与后面的 4 合并。
@@ -43,13 +43,14 @@
     // 第一步：仅保留非零块，保持原有相对顺序，相当于向左消除空格。
     var a = [];
     for (var i = 0; i < row.length; i++) if (row[i] !== 0) a.push(row[i]);
-    var out = [], gained = 0;
+    var out = [], gained = 0, maxMerged = 0;
     // 第二步：相邻且相同才合并为两倍值并计分，跳过后一块避免连锁合并。
     for (var j = 0; j < a.length; j++) {
       if (j + 1 < a.length && a[j] === a[j + 1]) {
         var v = a[j] * 2;
         out.push(v);
         gained += v;
+        if (v > maxMerged) maxMerged = v;
         j++;
       } else {
         out.push(a[j]);
@@ -57,7 +58,7 @@
     }
     // 第三步：靠左对齐后补 0 到固定 4 格，空位必须留在右侧。
     while (out.length < 4) out.push(0);
-    return { row: out, gained: gained };
+    return { row: out, gained: gained, maxMerged: maxMerged };
   }
 
   // ---- 2048：是否还有合法移动（空格或相邻同值） ----

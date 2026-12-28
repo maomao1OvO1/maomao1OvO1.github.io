@@ -162,13 +162,16 @@ test('围棋：打劫禁着只在紧接着的下一手有效，中间落子即�
   assert.equal(go.boardData[9][9], 1, '劫点失效后黑棋应能在原劫点落子');
 });
 
-const GO_END_CODE = extractFunction(GO_HTML, 'endGame');
+const GO_END_CODE = loadFunctions(GO_HTML, ['goHumanColorNum', 'isGoHumanWin', 'endGame']);
 
 function newGoEndContext(state = {}) {
   const sandbox = {
     gameOver: false,
     passCount: 0,
     koPosition: null,
+    // 真人胜者判定依赖：默认双人模式（双方都是真人）；测试用例可覆盖 mode/playerColor。
+    mode: '双人模式',
+    playerColor: null,
     deadGroups: [],
     score: { black: 10, white: 5 },
     calls: { report: [], record: [], cancel: 0, draws: 0, removed: [], statuses: [] },
@@ -370,4 +373,212 @@ test('象棋：将死仍正常判胜并只记一次胜场（逼和分支不吞�
   assert.deepEqual(chess.wins, ['white']);
   assert.equal(chess.statsRefresh, 1);
   assert.match(chess.alerts.join('\n'), /白棋胜利/);
+});
+
+/* ============================== 排行榜只统计真人获胜（真人口径） ============================== */
+
+/* ---- 围棋：endGame 上报矩阵 / recordWin 本地与 /win 门禁 ---- */
+test('围棋：人机普通AI后手（玩家黑）——AI白胜不上报不记胜，真人黑胜上报黑方目数并记胜/POST', () => {
+  // AI 白胜：黑 2 目、白 8 目 → 胜者 2 是 AI；不 reportScore、不 recordWin、不 POST。
+  const aiWin = newGoEndContext({ mode: '普通AI', playerColor: 'black', passCount: 1, score: { black: 2, white: 8 } });
+  aiWin.endGame();
+  assert.equal(aiWin.gameOver, true);
+  assert.deepEqual(aiWin.calls.report, []);
+  assert.deepEqual(aiWin.calls.record, []);
+
+  // 真人黑胜：黑 9 目、白 3 目 → 上报黑方(胜者) 9 目，recordWin(1)。
+  const humanWin = newGoEndContext({ mode: '普通AI', playerColor: 'black', passCount: 1, score: { black: 9, white: 3 } });
+  humanWin.endGame();
+  assert.deepEqual(humanWin.calls.report, [['go', 9]]);
+  assert.deepEqual(humanWin.calls.record, [1]);
+});
+
+test('围棋：人机普通AI先手（AI黑/玩家白）——AI黑胜不上报；真人白胜上报白方目数（不是黑方/AI目数）', () => {
+  const aiWin = newGoEndContext({ mode: '普通AI', playerColor: 'white', passCount: 1, score: { black: 12, white: 4 } });
+  aiWin.endGame();
+  assert.equal(aiWin.gameOver, true);
+  assert.deepEqual(aiWin.calls.report, []);
+  assert.deepEqual(aiWin.calls.record, []);
+
+  const humanWin = newGoEndContext({ mode: '普通AI', playerColor: 'white', passCount: 1, score: { black: 6, white: 10.5 } });
+  humanWin.endGame();
+  assert.deepEqual(humanWin.calls.report, [['go', 10.5]], '玩家白胜必须报白方自己的目数，不是固定 score.black');
+  assert.deepEqual(humanWin.calls.record, [2]);
+});
+
+test('围棋：最强AI 同样只真人胜上报；和棋任何模式都不上报/不记胜；双人按胜者目数且和棋不报', () => {
+  // 最强AI（玩家白，AI黑先手）AI黑胜 → 不上报
+  const proAI = newGoEndContext({ mode: '最强AI', playerColor: 'white', passCount: 1, score: { black: 20, white: 1 } });
+  proAI.endGame();
+  assert.deepEqual(proAI.calls.report, []);
+  // 最强AI（玩家白）白胜 → 报白方目数
+  const proHuman = newGoEndContext({ mode: '最强AI', playerColor: 'white', passCount: 1, score: { black: 4, white: 14 } });
+  proHuman.endGame();
+  assert.deepEqual(proHuman.calls.report, [['go', 14]]);
+  assert.deepEqual(proHuman.calls.record, [2]);
+
+  // 和棋（黑=白）三人机/双人都不得上报或记胜
+  for (const [mode, playerColor] of [['双人模式', null], ['普通AI', 'black'], ['普通AI', 'white'], ['最强AI', 'black']]) {
+    const draw = newGoEndContext({ mode, playerColor, passCount: 1, score: { black: 7.5, white: 7.5 } });
+    draw.endGame();
+    assert.equal(draw.gameOver, true);
+    assert.deepEqual(draw.calls.report, [], mode + ' 和棋不应上报');
+    assert.deepEqual(draw.calls.record, [], mode + ' 和棋不应记胜');
+  }
+
+  // 双人白胜 → 报白方(胜者)目数；双人黑胜 → 报黑方目数
+  const pvpWhite = newGoEndContext({ mode: '双人模式', playerColor: null, passCount: 1, score: { black: 3, white: 11 } });
+  pvpWhite.endGame();
+  assert.deepEqual(pvpWhite.calls.report, [['go', 11]]);
+  assert.deepEqual(pvpWhite.calls.record, [2]);
+  const pvpBlack = newGoEndContext({ mode: '双人模式', playerColor: null, passCount: 1, score: { black: 8, white: 2 } });
+  pvpBlack.endGame();
+  assert.deepEqual(pvpBlack.calls.report, [['go', 8]]);
+  assert.deepEqual(pvpBlack.calls.record, [1]);
+});
+
+test('围棋：recordWin 只在真人胜时加本地胜场并 POST /win；AI 胜/和棋不 POST；humanWins 干净迁移', () => {
+  const code = loadFunctions(GO_HTML, ['defaultStats', 'loadStats', 'saveStats', 'modeMap', 'goHumanColorNum', 'isGoHumanWin', 'recordWin']);
+  function ctx({ mode, playerColor, saved = null, fetchImpl } = {}) {
+    const store = new Map();
+    if (saved) store.set('go_stats_v2', JSON.stringify(saved));
+    const calls = { posts: [] };
+    const sandbox = {
+      mode, playerColor,
+      STATS_KEY: 'go_stats_v2',
+      localStorage: { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) },
+      updateStatsDisplay() {},
+      fetch(url, opts) { calls.posts.push([url, opts && opts.method]); return Promise.resolve({ ok: true }); },
+      console,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(code, sandbox);
+    return { sandbox, store, calls };
+  }
+  const WIN_URL = 'https://maomao-server.onrender.com/win';
+  // 人机普通AI先手：AI 黑胜(1) 不记/不 POST
+  let c = ctx({ mode: '普通AI', playerColor: 'white' });
+  c.sandbox.recordWin(1);
+  assert.equal(c.calls.posts.length, 0);
+  assert.deepEqual(plain(c.sandbox.loadStats().ai), { blackWins: 0, whiteWins: 0, humanWins: 0 });
+  // 真人白胜(2)：记本地 + humanWins + POST 一次
+  c.sandbox.recordWin(2);
+  assert.equal(c.calls.posts.length, 1);
+  assert.equal(c.calls.posts[0][0], WIN_URL);
+  assert.equal(c.calls.posts[0][1], 'POST');
+  assert.deepEqual(plain(c.sandbox.loadStats().ai), { blackWins: 0, whiteWins: 1, humanWins: 1 });
+  // AI 白胜(2)（玩家黑/AI后手）：不记/不 POST
+  c = ctx({ mode: '普通AI', playerColor: 'black' });
+  c.sandbox.recordWin(2);
+  assert.equal(c.calls.posts.length, 0);
+  assert.deepEqual(plain(c.sandbox.loadStats().ai), { blackWins: 0, whiteWins: 0, humanWins: 0 });
+  // 和棋：不记/不 POST
+  c.sandbox.recordWin(null);
+  assert.equal(c.calls.posts.length, 0);
+  // 双人白胜(2)：双方真人 → 记本地 + POST，但这是双人模式，不进入 AI 桶
+  c = ctx({ mode: '双人模式', playerColor: null });
+  c.sandbox.recordWin(2);
+  assert.equal(c.calls.posts.length, 1);
+  assert.deepEqual(plain(c.sandbox.loadStats().player), { blackWins: 0, whiteWins: 1, humanWins: 1 });
+  // 旧存档迁移：双人旧胜场全是真人可迁移；AI 桶旧混合胜场 humanWins 从 0 开始
+  const legacy = { player: { blackWins: 2, whiteWins: 1 }, ai: { blackWins: 5, whiteWins: 7 }, pro: { blackWins: 3, whiteWins: 4 } };
+  c = ctx({ mode: '普通AI', playerColor: 'black', saved: legacy });
+  const migrated = plain(c.sandbox.loadStats());
+  assert.equal(migrated.player.humanWins, 3);
+  assert.equal(migrated.ai.humanWins, 0, 'AI 桶旧数据无法区分 AI 胜，不可迁移');
+  assert.equal(migrated.pro.humanWins, 0);
+  assert.equal(migrated.ai.blackWins, 5, '旧字段只作历史展示，不篡改');
+});
+
+/* ---- 国际象棋：recordWin 只对真人胜计 clean humanWins 并上报；AI 胜不加本地/不上报 ---- */
+const CHESS_STATS_CODE = loadFunctions(CHESS_HTML, [
+  'defaultStats', 'loadStats', 'saveStats', 'chessHumanColor', 'isChessHumanWin', 'recordWin',
+]);
+function newChessStatsContext(opts = {}) {
+  const { mode = 'player', aiFirst = false, saved = null } = opts;
+  const store = new Map();
+  if (saved) store.set('chess_stats', JSON.stringify(saved));
+  const calls = { reports: [] };
+  const sandbox = {
+    mode, aiFirst,
+    STATS_KEY: 'chess_stats',
+    localStorage: { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) },
+    reportScore(game, score) { calls.reports.push([game, score]); },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(CHESS_STATS_CODE, sandbox);
+  return { sandbox, store, calls };
+}
+
+test('象棋：双人模式黑白胜都计并上报；人机AI胜不记本地胜场不上报；人机玩家胜只加真人胜场', () => {
+  // 双人：白胜、黑胜都算真人（保留原双人口径）
+  let c = newChessStatsContext({ mode: 'player' });
+  c.sandbox.recordWin('white');
+  c.sandbox.recordWin('black');
+  assert.deepEqual(c.calls.reports, [['chess', 1], ['chess', 2]]);
+  let st = JSON.parse(c.store.get('chess_stats'));
+  assert.equal(st.player.whiteWins, 1);
+  assert.equal(st.player.blackWins, 1);
+  assert.equal(st.player.humanWins, 2);
+
+  // 普通AI，aiFirst=false：AI 执黑；黑胜(AI) → 不记任何本地胜场、不上报
+  c = newChessStatsContext({ mode: 'normal', aiFirst: false });
+  c.sandbox.recordWin('black');
+  assert.deepEqual(c.calls.reports, []);
+  assert.equal(c.store.has('chess_stats'), false, 'AI 胜不应写本地统计（白/黑胜场与 humanWins 都不加）');
+  st = plain(c.sandbox.loadStats());
+  assert.equal(st.normal.blackWins, 0);
+  assert.equal(st.normal.humanWins, 0);
+  // 白胜(真人) → 记本地 + humanWins + 上报 1
+  c.sandbox.recordWin('white');
+  assert.deepEqual(c.calls.reports, [['chess', 1]]);
+  st = JSON.parse(c.store.get('chess_stats'));
+  assert.equal(st.normal.whiteWins, 1);
+  assert.equal(st.normal.humanWins, 1);
+
+  // 普通AI，aiFirst=true：AI 执白；白胜(AI) 不上报/不记；黑胜(真人) 上报
+  c = newChessStatsContext({ mode: 'normal', aiFirst: true });
+  c.sandbox.recordWin('white');
+  assert.deepEqual(c.calls.reports, []);
+  c.sandbox.recordWin('black');
+  assert.deepEqual(c.calls.reports, [['chess', 1]]);
+  st = JSON.parse(c.store.get('chess_stats'));
+  assert.equal(st.normal.whiteWins, 0);
+  assert.equal(st.normal.blackWins, 1);
+  assert.equal(st.normal.humanWins, 1);
+});
+
+test('象棋：Stockfish 先手开/关都必须按真人颜色判断；旧存档仅双人桶可迁移 humanWins', () => {
+  // Stockfish 默认 aiFirst=false（AI 黑/真人白）
+  let c = newChessStatsContext({ mode: 'stockfish', aiFirst: false });
+  c.sandbox.recordWin('black'); // AI 黑胜
+  assert.deepEqual(c.calls.reports, []);
+  c.sandbox.recordWin('white'); // 真人白胜
+  assert.deepEqual(c.calls.reports, [['chess', 1]]);
+  // 用户可在 stockfish 模式再点“AI先手”让 AI 执白（aiFirst=true）：此时黑胜是真人
+  c = newChessStatsContext({ mode: 'stockfish', aiFirst: true });
+  c.sandbox.recordWin('white'); // AI 白胜
+  assert.deepEqual(c.calls.reports, []);
+  c.sandbox.recordWin('black'); // 真人黑胜
+  assert.deepEqual(c.calls.reports, [['chess', 1]]);
+  assert.equal(JSON.parse(c.store.get('chess_stats')).stockfish.humanWins, 1);
+
+  // 旧存档：player 白+黑=5 全是真人可迁移；normal/stockfish 混入 AI 不可反推，必须从 0 开始（不能用 white+black 回填）
+  const legacy = {
+    player: { whiteWins: 2, blackWins: 3 },
+    normal: { whiteWins: 4, blackWins: 5 },
+    stockfish: { whiteWins: 6, blackWins: 7 },
+  };
+  c = newChessStatsContext({ mode: 'player', saved: legacy });
+  const loaded = plain(c.sandbox.loadStats());
+  assert.equal(loaded.player.humanWins, 5);
+  assert.equal(loaded.normal.humanWins, 0);
+  assert.equal(loaded.stockfish.humanWins, 0);
+  // 此后真人胜上报累计只含干净 humanWins（旧 AI 混合桶 4+5 / 6+7 不得进入）
+  c.sandbox.recordWin('white');
+  assert.deepEqual(c.calls.reports, [['chess', 6]]);
+  const existing = { player: { whiteWins: 2, blackWins: 3, humanWins: 1 }, normal: { whiteWins: 1, blackWins: 1, humanWins: 9 }, stockfish: { whiteWins: 0, blackWins: 0, humanWins: 0 } };
+  c = newChessStatsContext({ mode: 'normal', aiFirst: false, saved: existing });
+  c.sandbox.recordWin('white'); // 真人胜：humanWins 9+1，上报 player 1 + normal 10 = 11
+  assert.deepEqual(c.calls.reports, [['chess', 11]]);
 });

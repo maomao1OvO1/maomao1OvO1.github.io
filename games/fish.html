@@ -253,10 +253,11 @@
 <!-- 重置最高分按钮（调用 resetStats），重新开始按钮（调用 restart） -->
 <button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分</button>
 <br>
-<button onclick="restart()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+<button onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
 <!-- 【无障碍 P1-12】暂停 / 继续按钮：≥44px 原生 button，带明确名称与 aria-pressed 状态；等价于按空格键。
      暂停时 update() 不再推进（玩家、鱼群、碰撞全部冻结），恢复后从同一帧继续；不影响结束/重开逻辑。 -->
 <button type="button" id="pauseBtn" aria-pressed="false">暂停</button>
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
 
 <!-- 【无障碍 P1-12】状态播报区：role=status aria-live=polite，文字随状态变化（开始/暂停/继续/吃鱼/被吃/重来），
      脚本用 setStatusText() 节流写入，不会每帧刷屏。视觉上只显示一行状态，读屏通过 live 区播报。 -->
@@ -282,7 +283,7 @@
     <h2 id="fishOverlayTitle">游戏结束</h2>
     <p id="fishOverlayDesc"></p>
     <div class="fish-overlay-row">
-      <button type="button" class="primary" id="fishAgainBtn">再来一局</button>
+      <button type="button" class="primary" id="fishAgainBtn" data-game-sfx-click="common/ui-click">再来一局</button>
       <button type="button" id="fishCloseBtn">关闭</button>
     </div>
   </div>
@@ -291,6 +292,7 @@
 <!-- 区块：成绩依赖与主游戏脚本：defer report.js?v=6 在主脚本之前加载并提供 reportScore()（脚本执行时已就绪），它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
 <!-- 引入成绩上报脚本 report.js（供 reportScore 使用） -->
 <script defer src="report.js?v=6"></script>
+<script src="/js/game-sfx.js?v=1"></script>
 <script>
     // ============================================================
 /* 脚本：大鱼吃小鱼主逻辑（站长自研）。依赖 #gameCanvas 的 2D 绘图上下文、#score、#stats，以及外部 reportScore()。
@@ -311,6 +313,11 @@
  */
     // 大鱼吃小鱼 - 速度适中版（鱼慢，玩家跟手）
     // ============================================================
+
+    // ----- 共享音效（/js/game-sfx.js）：只预载本页 5 个音 + 开始/重开通用点击音，首次用户手势前不播放 -----
+    if (window.GameSFX) window.GameSFX.preload(["fish/eat", "fish/grow", "fish/hurt", "fish/die", "fish/new-record", "common/ui-click"]);
+    function playFishSfx(name, opts) { if (window.GameSFX) window.GameSFX.play(name, opts); }
+    let fishHurtSfxAt = 0;  // fish/hurt 冷却时间戳（ms），blockers 每帧可能非空，250ms 内只轻提醒一次
 
     // ----- 基础对象与画布常量 -----
     const canvas = document.getElementById('gameCanvas');   // 游戏画布元素
@@ -1278,8 +1285,10 @@
             if (player.r > f.r * 1.2) {
                 if (d >= threshold) continue;                // 玩家能吃它：只有两圆相交（d < 半径和）才吃，靠近但未接触时不做任何推挤
                 // 玩家明显更大（>1.2倍）→ 吃掉这条鱼：
+                const oldR = player.r;                        // 吃前半径：用于判断这一口是否真的长大
                 score++;                                     // 得分 +1
                 document.getElementById('score').textContent = score;  // 更新分数显示
+                playFishSfx("fish/eat");                      // 每条鱼只触发一次（本分支随后 splice 并 continue）
                 // 【无障碍 P1-12】吃鱼反馈节流播报：分数变化才播报，且每 1.2 秒最多一次（避免连吃时读屏刷屏）。
                 // 播报文案来自 #fishStatus（role=status），这里只写文字，不改分数/成长/碰撞逻辑。
                 if (score !== lastAnnouncedScore) {
@@ -1304,6 +1313,10 @@
                 let newR = Math.sqrt(area / Math.PI);
                 player.r = Math.min(newR, player.maxR);
                 clampPlayerToArena();                        // 半径变大后立刻把玩家夹回界内（新半径更大，原来的贴边位置可能越界）
+                // 长大音：每吃 3 条且半径确实增加时，延迟 90ms 轻叠 grow（不每口都叠，避免与 eat 同帧过密）
+                if (player.r > oldR + 0.01 && score % 3 === 0) {
+                    setTimeout(function(){ playFishSfx("fish/grow"); }, 90);
+                }
                 fishes.splice(i, 1);                         // 移除被吃的鱼
                 fishes.push(createFish());                   // 补充一条新鱼（安全出生采样：远离玩家、不叠现有鱼、带入场保护）
                 continue;
@@ -1323,13 +1336,19 @@
                         // 上报 reportScore("fish", score) 的位置与 id 完全不变，仍在同一分支、同一时刻调用。
                         let high = loadHighScore();                  // 读取历史最高分（键 fish_high_score 未变）
                         let overText;
-                        if (score > high) {
+                        const wasNewRecord = score > high;
+                        if (wasNewRecord) {
                             // 破了纪录：保存新纪录并提示
                             saveHighScore(score);
                             updateStatsDisplay();
                             overText = `🎉 新纪录！最高分：${score}`;
                         } else {
                             overText = `😵 游戏结束！得分：${score}`;     // 未破纪录，普通结束提示
+                        }
+                        playFishSfx("fish/die");                    // 死亡音与 reportScore 同帧；本分支只进入一次
+                        if (wasNewRecord) {
+                            // 新纪录延迟 220ms，等 die 的尾音落定再播；不叠在死亡同帧
+                            setTimeout(function(){ playFishSfx("fish/new-record"); }, 220);
                         }
                         reportScore("fish", score);                  // ⚠️ 上报成绩到 statistics 接口（位置与 id "fish" 未变）
                         setStatusText(overText);
@@ -1348,7 +1367,15 @@
             if (d < want) blockers.push(f);
         }
         // ② 对不可吃但接触的鱼做位置分离（多鱼/贴边/角落时迭代求解；位移按体型与推挤方向分给双方，玩家边界约束不可突破）
-        if (blockers.length > 0) resolvePlayerFishContacts(blockers);
+        if (blockers.length > 0) {
+            resolvePlayerFishContacts(blockers);
+            // 被挤/撞到不可吃鱼时的轻提醒：blockers 可能每帧非空，250ms 冷却内只播一次 fish/hurt（不替代 die）
+            const nowHurt = Date.now();
+            if (nowHurt - fishHurtSfxAt >= 250) {
+                fishHurtSfxAt = nowHurt;
+                playFishSfx("fish/hurt");
+            }
+        }
         // 维持鱼群数量：不足 15 条则补充，超过 22 条则随机移除
 // 15 是正常鱼群基准数、22 是上限；吃鱼时会当场替换，这里两行是每帧末尾兜底维持数量的约束，防止外部修改或其他路径让鱼群失衡。
         while (fishes.length < 15) fishes.push(createFish());
