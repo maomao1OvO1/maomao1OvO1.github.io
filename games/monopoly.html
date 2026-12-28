@@ -1,0 +1,2257 @@
+<!DOCTYPE html>
+<!-- ============================================================
+  monopoly.html —— 大富翁 · 星屑软陶（本地 2–8 人同屏，games/monopoly.html）
+  ------------------------------------------------------------
+  【文件用途】本站自研的本地同屏《大富翁》页面：沿用通行经典地产经营结构
+    （40 格、8 个通用色组、4 车站、2 公用事业、机会/命运、2 税格、看守所、
+    免费休息、起点薪水），但地名、卡面文案、棋子形状/配色、棋盘与全部界面
+    美术均为自创「星屑软陶」主题；不使用 Hasbro / Monopoly 官方素材、地名、
+    logo、角色、插画或版式。不接入排行榜/report.js，不写任何 scores 键。
+  【页面职责】只负责渲染、键盘/点击交互、音效与本地设置/战绩展示。规则状态机
+    全部在同目录 monopoly-rules.js（window.MonopolyRules，Node 端同一文件）；
+    买地、拍卖、租金、盖房/旅馆、抵押/赎回、交易、看守所、欠款、破产、胜负
+    均由规则模块计算和校验，本页不重复实现规则。所有失败动作由 tryApplyAction
+    返回可读错误并在页面提示/弹窗中显示。
+  【数据与存储】
+    · 页面状态 state 来自 MonopolyRules.createGame / applyAction，可 JSON 序列化；
+      本页通过 window.MonopolyApp = { getState, adoptState, ... } 暴露只读/调试
+      与测试注入入口（adoptState 仅用于本地调试与自动化测试，不是联机接口）。
+    · 本地设置键 monopoly_settings_v1（玩家人数、名字与顺序，下次打开沿用）；
+      本地战绩键 monopoly_records_v1（最近 5 局胜者，仅本机展示）；不写排行榜、
+      不写 reportScore/scores，也不上传任何对局数据。规则决定刷新页面即开新局。
+    · 共享静音键仍由 /js/game-sfx.js 使用 mm_sfx_muted；不新增音频。
+  【美术】第一版「星屑软陶徽章」：深紫/梅子底、星屑点、毛玻璃面板、圆角软陶
+    小牌（上浅下深 + 深色陶土底沿 + 高光/内阴影）、奶油白粗线条图标、青绿/
+    粉/金点缀。棋盘、40 格、8 个玩家棋子（形状 + 颜色双重区分）、骰子、机会/
+    命运卡、房产证、按钮、弹窗全部由 CSS / 内联 SVG 自绘，无 emoji 美术、
+    无外链图片/图标库/字体图标、无 AI 生成图。唯一图片是站点图标
+    /assets/icons/icon-game-monopoly.png（头像/分享图标由站长另行生成，本页
+    带内联 SVG 兜底）；不自行改 assets 目录。
+  【依赖】head：/site-config.js?v=9、defer /gate.js?v=6；样式 bg.css?v=8、
+    responsive.css?v=4、site-system.css?v=27、site-pages.css?v=23、
+    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=29。
+    脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=1（共享音效 /
+    .game-sfx-toggle 静音开关）；无 report.js、无外部字体/图片、无构建步骤。
+  【修改注意】改规则先改 monopoly-rules.js 与 games/test/monopoly-rules.test.cjs；
+    改本页时保持 390px 下页面不横向溢出、棋盘在容器内缩放；保留共享静音开关
+    class="game-sfx-toggle" 与 data-game-sfx-toggle；不要在本页写 reportScore /
+    scores / 排行榜；不要引入 Hasbro/Monopoly 官方素材。版式/规则数值如起点 200、
+    初始 1500、32 房 12 旅馆、拍卖加价 10、10% 利息等与规则模块保持一致。
+  ============================================================ -->
+<html lang="zh-CN">
+<head>
+<script src="/site-config.js?v=9"></script>
+<meta charset="UTF-8">
+<script defer src="/gate.js?v=6"></script>
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="大富翁 · 星屑软陶：本地 2–8 人同屏的经典地产经营桌游。星屑街自创 40 格棋盘、中文地名与卡面，买地、拍卖、收租、盖房、抵押、交易，最后留下的玩家获胜。">
+<meta name="theme-color" content="#1B0D25">
+<title>大富翁 · 星屑软陶 · 毛毛的网站</title>
+
+<!-- 区块：分享与规范地址 meta（OG 图由站长稍后生成，本页先固定规范地址与 ?v=1） -->
+<link rel="canonical" href="https://maomaowang.top/games/monopoly.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="大富翁 · 星屑软陶 · 毛毛的网站">
+<meta property="og:description" content="本地 2–8 人同屏的经典地产经营桌游：星屑街 40 格，自创地名、卡面与软陶棋子；买地、拍卖、收租、盖房、交易，最后留下的玩家获胜。">
+<meta property="og:url" content="https://maomaowang.top/games/monopoly.html">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-monopoly.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="大富翁 · 星屑软陶分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="大富翁 · 星屑软陶 · 毛毛的网站">
+<meta name="twitter:description" content="本地 2–8 人同屏的经典地产经营桌游：星屑街 40 格，自创地名、卡面与软陶棋子。">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-monopoly.png?v=1">
+
+<link rel="stylesheet" href="../bg.css?v=8">
+<link rel="stylesheet" href="/responsive.css?v=4">
+<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-pages.css?v=23">
+<link rel="stylesheet" href="/site-icons.css?v=1">
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+
+<style>
+/* ============================================================================
+   本页样式：星屑软陶视觉。只写本页专属 class（mp-*）；共享 body 主题/按钮基础
+   来自 site-system.css。自定义按钮都带 .mm-btn（避开全站裸按钮白底兜底），
+   棋盘格用 #mpBoard .mp-tile 提高特异性覆盖兜底样式；全页无外链图片/字体/图标库。
+   ========================================================================== */
+
+/* 区块：主题变量 —— 亮色为默认，站点脚本/外壳在 dark 时给 body 加 .dark-mode 并写 html[data-theme="dark"]。
+   软陶棋盘本身在两套主题里都保持深梅子色，页面/面板随主题切换为奶油梅子浅色或深紫夜色。 */
+body.mp-page{
+  --mp-bg-a:#F7EDF5;
+  --mp-bg-b:#EFE0F1;
+  --mp-bg-c:#F8F0E6;
+  --mp-glow-pink:rgba(244,127,165,.20);
+  --mp-glow-teal:rgba(72,205,189,.15);
+  --mp-glow-gold:rgba(243,200,75,.20);
+  --mp-star:rgba(104,63,116,.38);
+  --mp-star-2:rgba(255,255,255,.75);
+  --mp-ink:#35203C;
+  --mp-ink-2:#53385E;
+  --mp-muted:#6A5075;
+  --mp-line:rgba(84,48,74,.14);
+  --mp-line-strong:rgba(84,48,74,.28);
+  --mp-panel-bg:linear-gradient(158deg,rgba(255,251,245,.92),rgba(250,237,245,.84));
+  --mp-panel-edge:rgba(106,64,96,.20);
+  --mp-panel-shadow:0 18px 42px rgba(96,55,105,.16),inset 0 1px 0 rgba(255,255,255,.8),inset 0 -2px 0 rgba(96,58,88,.12);
+  --mp-inner-bg:rgba(255,250,244,.68);
+  --mp-row-bg:rgba(255,251,245,.58);
+  --mp-row-turn:rgba(255,240,205,.92);
+  --mp-chip-bg:rgba(92,54,82,.08);
+  --mp-chip-edge:rgba(92,54,82,.16);
+  --mp-chip-active-bg:rgba(243,200,75,.28);
+  --mp-rent-bg:rgba(92,54,82,.07);
+  --mp-input-bg:rgba(255,252,247,.92);
+  --mp-input-line:rgba(84,48,74,.32);
+  --mp-token-mat:rgba(255,247,237,.92);
+  --mp-pip:#3E2247;
+  --mp-focus:#7A3FC4;
+  --mp-title-shadow:0 1px 0 rgba(255,255,255,.55);
+  --mp-gold:#F3C84B;
+  --mp-gold-ink:#7A4B08;
+  --mp-gold-shadow:#B5831E;
+  --mp-teal:#3FCBB6;
+  --mp-teal-ink:#0E5F55;
+  --mp-pink:#F47FA5;
+  --mp-pink-ink:#8A2D54;
+  --mp-warn-ink:#7A4B08;
+  --mp-btn-primary-bg:#176D62;
+  --mp-btn-primary-bg-hover:#11584F;
+  --mp-btn-primary-ink:#FFF6E8;
+  --mp-btn-gold-bg:#F1C25C;
+  --mp-btn-gold-bg-hover:#E8B444;
+  --mp-btn-gold-ink:#2E1B09;
+  --mp-btn-gold-shadow:#AF7C1E;
+  --mp-btn-danger-bg:#9E3555;
+  --mp-btn-danger-bg-hover:#842845;
+  --mp-btn-danger-ink:#FFF3EE;
+  --mp-btn-plain-bg:rgba(255,251,245,.72);
+  --mp-btn-plain-ink:#3B2343;
+  --mp-btn-plain-edge:rgba(84,48,74,.26);
+  --mp-btn-edge:rgba(32,16,38,.28);
+  --mp-badge-turn-bg:#D6F4ED;
+  --mp-badge-turn-ink:#0D5B51;
+  --mp-badge-jail-bg:#FFE1EB;
+  --mp-badge-jail-ink:#85294F;
+  --mp-badge-card-bg:#FFF0CC;
+  --mp-badge-card-ink:#724406;
+  --mp-badge-bankrupt-bg:#EFE2F0;
+  --mp-badge-bankrupt-ink:#5C4266;
+  --mp-decision-bg:linear-gradient(140deg,rgba(255,248,235,.96),rgba(255,235,242,.92));
+  --mp-decision-edge:rgba(197,123,84,.36);
+  --mp-decision-shadow:0 12px 30px rgba(112,72,86,.14),inset 0 1px 0 rgba(255,255,255,.8);
+  --mp-dialog-bg:linear-gradient(160deg,#FFFBF6 0%,#FAF0F6 100%);
+  --mp-dialog-edge:rgba(104,60,96,.28);
+  --mp-dialog-shadow:0 26px 80px rgba(40,18,46,.35),inset 0 1px 0 rgba(255,255,255,.8);
+  --mp-check-bg:rgba(255,252,247,.7);
+  --mp-error-bg:#FBE1E7;
+  --mp-error-ink:#811E3C;
+  --mp-toast-bg:#2B163A;
+  --mp-toast-error-bg:#7D2141;
+  --mp-toast-ink:#FFF4E8;
+  --mp-winner-bg:linear-gradient(140deg,rgba(255,241,204,.96),rgba(255,223,235,.94));
+  --mp-winner-edge:#D2923D;
+
+  /* 棋盘/软陶瓦片在明暗主题中保持梅子深色 + 奶油陶土，保证「星屑软陶」识别一致 */
+  --mp-board-a:#2B153A;
+  --mp-board-b:#3D1E50;
+  --mp-board-edge:#150920;
+  --mp-board-ink:#FFF2E1;
+  --mp-board-muted:#D9C2DE;
+  --mp-tile-a:#FFF6E9;
+  --mp-tile-b:#EFDCCB;
+  --mp-tile-edge:#9B7A6C;
+  --mp-tile-border:#E3C9B4;
+  --mp-tile-ink:#37213D;
+  --mp-tile-ink-2:#6C4A62;
+  --mp-focus-tile:#FFE2A6;
+
+  color:var(--mp-ink);
+  background-color:var(--mp-bg-b);
+  background-image:
+    radial-gradient(1100px 620px at 88% 6%, var(--mp-glow-pink), transparent 62%),
+    radial-gradient(900px 560px at 2% 30%, var(--mp-glow-teal), transparent 58%),
+    radial-gradient(900px 700px at 50% 106%, var(--mp-glow-gold), transparent 66%),
+    linear-gradient(155deg, var(--mp-bg-a), var(--mp-bg-b) 48%, var(--mp-bg-c));
+  background-attachment:fixed;
+  font-family:var(--mm-font);
+}
+body.dark-mode.mp-page,
+html[data-theme="dark"] body.mp-page{
+  --mp-bg-a:#180B22;
+  --mp-bg-b:#24102F;
+  --mp-bg-c:#1B0D26;
+  --mp-glow-pink:rgba(244,127,165,.16);
+  --mp-glow-teal:rgba(72,205,189,.10);
+  --mp-glow-gold:rgba(243,200,75,.12);
+  --mp-star:rgba(255,226,185,.5);
+  --mp-star-2:rgba(94,224,197,.35);
+  --mp-ink:#FFF3E4;
+  --mp-ink-2:#E9D8EB;
+  --mp-muted:#C5ADCF;
+  --mp-line:rgba(255,236,214,.13);
+  --mp-line-strong:rgba(255,236,214,.28);
+  --mp-panel-bg:linear-gradient(158deg,rgba(74,41,92,.78),rgba(39,20,54,.84));
+  --mp-panel-edge:rgba(255,236,214,.16);
+  --mp-panel-shadow:0 18px 42px rgba(6,2,12,.42),inset 0 1px 0 rgba(255,238,217,.16),inset 0 -2px 0 rgba(6,2,12,.3);
+  --mp-inner-bg:rgba(24,12,35,.30);
+  --mp-row-bg:rgba(255,241,224,.055);
+  --mp-row-turn:rgba(255,210,119,.13);
+  --mp-chip-bg:rgba(255,238,217,.09);
+  --mp-chip-edge:rgba(6,2,12,.35);
+  --mp-chip-active-bg:rgba(255,210,119,.18);
+  --mp-rent-bg:rgba(255,238,217,.07);
+  --mp-input-bg:rgba(18,9,27,.62);
+  --mp-input-line:rgba(255,236,214,.30);
+  --mp-token-mat:rgba(255,244,230,.13);
+  --mp-pip:#3D2149;
+  --mp-focus:#FFE2A6;
+  --mp-title-shadow:0 2px 0 rgba(12,5,18,.42);
+  --mp-gold:#FFD277;
+  --mp-gold-ink:#FFE0A0;
+  --mp-gold-shadow:#8C5A13;
+  --mp-teal:#5EE0C5;
+  --mp-teal-ink:#9AF2E2;
+  --mp-pink:#FF98BE;
+  --mp-pink-ink:#FFC4D8;
+  --mp-warn-ink:#FFD88E;
+  --mp-btn-primary-bg:#4FD7BE;
+  --mp-btn-primary-bg-hover:#3CC4AB;
+  --mp-btn-primary-ink:#11241F;
+  --mp-btn-gold-bg:#F1C25C;
+  --mp-btn-gold-bg-hover:#FFD373;
+  --mp-btn-gold-ink:#281806;
+  --mp-btn-gold-shadow:#7E5010;
+  --mp-btn-danger-bg:#B34165;
+  --mp-btn-danger-bg-hover:#973454;
+  --mp-btn-danger-ink:#FFF4EE;
+  --mp-btn-plain-bg:rgba(255,238,217,.08);
+  --mp-btn-plain-ink:#FFF3E4;
+  --mp-btn-plain-edge:rgba(255,236,214,.22);
+  --mp-btn-edge:rgba(6,2,12,.5);
+  --mp-badge-turn-bg:rgba(94,224,197,.16);
+  --mp-badge-turn-ink:#9FF4E4;
+  --mp-badge-jail-bg:rgba(255,152,190,.16);
+  --mp-badge-jail-ink:#FFD0E1;
+  --mp-badge-card-bg:rgba(255,210,119,.15);
+  --mp-badge-card-ink:#FFE2A4;
+  --mp-badge-bankrupt-bg:rgba(255,255,255,.08);
+  --mp-badge-bankrupt-ink:#D9C5DD;
+  --mp-decision-bg:linear-gradient(140deg,rgba(86,52,100,.94),rgba(57,29,74,.94));
+  --mp-decision-edge:rgba(255,210,119,.38);
+  --mp-decision-shadow:0 14px 34px rgba(5,2,10,.38),inset 0 1px 0 rgba(255,238,214,.18);
+  --mp-dialog-bg:linear-gradient(160deg,#32203F 0%,#24142F 100%);
+  --mp-dialog-edge:rgba(255,236,214,.2);
+  --mp-dialog-shadow:0 28px 90px rgba(2,1,6,.65),inset 0 1px 0 rgba(255,238,214,.15);
+  --mp-check-bg:rgba(255,238,217,.055);
+  --mp-error-bg:rgba(255,138,156,.16);
+  --mp-error-ink:#FFC0CB;
+  --mp-toast-bg:#3A204C;
+  --mp-toast-error-bg:#8B2446;
+  --mp-toast-ink:#FFF4E8;
+  --mp-winner-bg:linear-gradient(140deg,rgba(85,51,98,.96),rgba(57,29,74,.96));
+  --mp-winner-edge:rgba(255,210,119,.5);
+}
+
+/* 用星屑点 + 柔和光晕替换共享 body 伪元素（共享 ::after 的紫色光斑在本页不需要） */
+body.mp-page::before{
+  content:"";
+  position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background-image:
+    radial-gradient(circle,var(--mp-star) 1.1px,transparent 1.7px),
+    radial-gradient(circle,var(--mp-star-2) 1px,transparent 1.5px),
+    radial-gradient(circle,var(--mp-star) .8px,transparent 1.2px),
+    radial-gradient(60% 44% at 14% 4%,var(--mp-glow-pink),transparent 66%),
+    radial-gradient(54% 44% at 92% 16%,var(--mp-glow-teal),transparent 68%);
+  background-size:190px 190px,290px 290px,350px 350px,100% 100%,100% 100%;
+  background-position:24px 38px,120px 140px,230px 80px,center,center;
+  background-repeat:repeat,repeat,repeat,no-repeat,no-repeat;
+}
+body.mp-page::after{display:none;}
+
+/* 区块：通用排版/容器 */
+.mp-wrap{width:100%;max-width:1110px;margin:0 auto;padding:0 clamp(12px,3vw,24px);position:relative;}
+.mp-sr{position:absolute !important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+.mp-page [hidden]{display:none !important;}
+
+/* 区块：Hero —— 标题「大富翁」、自创软陶徽章、当前共享图标（缺图时由内联 SVG 兜底） */
+.mp-hero{padding:14px 0 12px !important;}
+.mp-hero-in{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;}
+.mp-hero-copy{flex:1 1 420px;min-width:0;}
+.mp-kicker{display:inline-flex;align-items:center;gap:7px;margin:0 0 5px;padding:4px 10px;border:1px solid var(--mp-line-strong);border-radius:999px;background:var(--mp-chip-bg);color:var(--mp-ink-2);font-family:var(--mm-mono);font-size:10.5px;font-weight:700;letter-spacing:.06em;line-height:1.4;}
+.mp-kicker::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--mp-teal);box-shadow:0 0 0 3px rgba(94,224,197,.14),inset 0 1px 0 rgba(255,255,255,.5);}
+body.mp-page .mp-hero h1{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0 0 5px !important;font-size:clamp(30px,3.7vw,44px) !important;font-weight:850;line-height:1.08;letter-spacing:.02em;color:var(--mp-ink) !important;text-shadow:var(--mp-title-shadow);}
+.mp-seal{position:relative;width:56px;height:56px;flex:none;display:inline-grid;place-items:center;border-radius:17px;background:linear-gradient(162deg,#FFE7B8 0%,#F4B765 56%,#D58A3F 100%);box-shadow:0 5px 0 #7D4429,inset 0 2px 0 rgba(255,255,255,.62),inset 0 -3px 0 rgba(120,60,20,.26);transform:rotate(-3deg);}
+.mp-seal img{position:relative;z-index:1;width:46px;height:46px;display:block;object-fit:contain;filter:drop-shadow(0 2px 2px rgba(60,25,10,.3));}
+.mp-seal-fallback{position:absolute;inset:0;margin:auto;width:36px;height:36px;color:#4A2415;z-index:0;}
+.mp-badge-top{display:inline-flex;align-items:center;padding:4px 10px;border:1px solid var(--mp-line-strong);border-radius:999px;background:var(--mp-chip-bg);color:var(--mp-ink-2);font-size:12px;font-weight:750;line-height:1.4;letter-spacing:.02em;white-space:nowrap;}
+.mp-lead{margin:0;max-width:780px;font-size:13px;line-height:1.62;color:var(--mp-ink-2);}
+.mp-top-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;}
+.mp-top-actions .mp-btn{min-height:40px !important;}
+.mp-top-actions .game-sfx-toggle{min-height:40px !important;height:40px !important;}
+
+/* 区块：主布局（桌面 660 + 360 双栏，窄屏单栏；主内容宽 1062 与 wrap 1110 对齐） */
+.mp-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;max-width:1062px;margin:0 auto;padding-bottom:28px;}
+.mp-stage{display:flex;flex-direction:column;gap:10px;min-width:0;}
+.mp-side{display:flex;flex-direction:column;gap:12px;min-width:0;}
+@media (min-width:1080px){
+  .mp-layout{grid-template-columns:minmax(0,660px) minmax(320px,360px);gap:22px;justify-content:center;}
+}
+
+/* 区块：毛玻璃面板（软陶底沿 + 内高光） */
+.mp-panel,
+.mp-turnbar,
+.mp-decision{
+  position:relative;color:var(--mp-ink);border:1px solid var(--mp-panel-edge);background:var(--mp-panel-bg);
+  -webkit-backdrop-filter:blur(18px) saturate(135%);backdrop-filter:blur(18px) saturate(135%);
+  box-shadow:var(--mp-panel-shadow);
+}
+.mp-panel{border-radius:22px;padding:13px 14px;min-width:0;}
+.mp-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;}
+body.mp-page .mp-panel-head h2{margin:0 !important;display:flex;align-items:center;gap:7px;font-size:14px !important;font-weight:800;letter-spacing:.06em;color:var(--mp-ink) !important;line-height:1.3;}
+.mp-panel-head h2::before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:var(--mp-gold);box-shadow:0 1px 0 rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.6);}
+.mp-panel-note{font-family:var(--mm-mono);font-size:10.5px;color:var(--mp-muted);line-height:1.4;text-align:right;}
+
+/* 区块：自定义软陶按钮（带 .mm-btn 避开全站裸按钮兜底；再用 body.mp-page 提高特异性） */
+body.mp-page .mp-btn{
+  position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:44px;padding:0 14px;border:1px solid var(--mp-btn-plain-edge) !important;border-radius:14px !important;
+  background:var(--mp-btn-plain-bg) !important;color:var(--mp-btn-plain-ink) !important;
+  font-family:var(--mm-font) !important;font-size:13px !important;font-weight:750 !important;line-height:1.2 !important;
+  letter-spacing:.01em;white-space:nowrap;text-decoration:none;cursor:pointer;
+  box-shadow:0 3px 0 var(--mp-btn-edge),inset 0 1px 0 rgba(255,244,230,.26) !important;
+  transition:transform .12s ease,background-color .15s ease,box-shadow .15s ease,filter .15s ease !important;
+  -webkit-tap-highlight-color:transparent;
+}
+body.mp-page .mp-btn:hover{background:var(--mp-chip-bg) !important;}
+body.mp-page .mp-btn:active{transform:translateY(2px) !important;box-shadow:0 1px 0 var(--mp-btn-edge) !important;}
+body.mp-page .mp-btn:focus-visible{outline:3px solid var(--mp-focus) !important;outline-offset:2px;}
+body.mp-page .mp-btn--primary{background:var(--mp-btn-primary-bg) !important;color:var(--mp-btn-primary-ink) !important;border-color:transparent !important;box-shadow:0 4px 0 var(--mp-btn-edge),inset 0 1px 0 rgba(255,255,255,.42),inset 0 -2px 0 rgba(0,0,0,.14) !important;}
+body.mp-page .mp-btn--primary:hover{background:var(--mp-btn-primary-bg-hover) !important;}
+body.mp-page .mp-btn--gold{background:var(--mp-btn-gold-bg) !important;color:var(--mp-btn-gold-ink) !important;border-color:transparent !important;box-shadow:0 4px 0 var(--mp-btn-gold-shadow),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(102,62,8,.18) !important;}
+body.mp-page .mp-btn--gold:hover{background:var(--mp-btn-gold-bg-hover) !important;}
+body.mp-page .mp-btn--danger{background:var(--mp-btn-danger-bg) !important;color:var(--mp-btn-danger-ink) !important;border-color:transparent !important;box-shadow:0 4px 0 var(--mp-btn-edge),inset 0 1px 0 rgba(255,255,255,.25) !important;}
+body.mp-page .mp-btn--danger:hover{background:var(--mp-btn-danger-bg-hover) !important;}
+body.mp-page .mp-btn:disabled{opacity:.5 !important;cursor:not-allowed !important;box-shadow:none !important;transform:none !important;filter:saturate(.65);}
+body.mp-page .mp-btn--tiny{min-height:32px !important;padding:0 10px !important;font-size:11.5px !important;border-radius:999px !important;}
+
+/* 区块：回合状态栏（当前玩家 + 骰子 + 掷骰/结束回合 + 交易） */
+.mp-turnbar{border-radius:22px;padding:11px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;}
+.mp-turn-who{display:flex;align-items:center;gap:9px;min-width:0;}
+.mp-turn-token{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:13px;background:var(--mp-token-mat);box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 2px 0 rgba(0,0,0,.3);}
+.mp-turn-token .mp-token-svg{width:29px;height:29px;display:block;}
+.mp-turn-copy{display:flex;flex-direction:column;gap:1px;min-width:0;}
+#turnName{font-size:15px;font-weight:800;line-height:1.25;color:var(--mp-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.mp-turn-hint{font-size:11.5px;line-height:1.4;color:var(--mp-muted);}
+.mp-dice-zone{display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0;}
+.mp-dice{display:flex;align-items:center;gap:6px;flex:none;}
+.mp-die{width:34px;height:34px;flex:none;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:1px;padding:5px;border:1px solid #B08A73;border-radius:10px;background:linear-gradient(165deg,#FFF7EA 0%,#F4E2CD 64%,#E6CCB4 100%);box-shadow:0 3px 0 #8C6755,inset 0 1.5px 0 rgba(255,255,255,.85);transform:rotate(-2deg);}
+.mp-die:nth-child(2){transform:rotate(2.5deg);}
+.mp-die .mp-pip{width:100%;height:100%;border-radius:50%;min-width:3px;min-height:3px;align-self:center;justify-self:center;}
+.mp-die .mp-pip.is-on{background:var(--mp-pip);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 1px 0 rgba(255,255,255,.35);}
+.mp-die.is-idle{opacity:.76;}
+.mp-dice-sum{max-width:74px;font-family:var(--mm-mono);font-size:10.5px;line-height:1.35;color:var(--mp-muted);text-align:left;}
+.mp-dice.is-rolling .mp-die{animation:mpDieRoll .42s cubic-bezier(.2,.8,.3,1);}
+@keyframes mpDieRoll{0%{transform:rotate(0) translateY(0)}35%{transform:rotate(15deg) translateY(-5px) scale(1.06)}70%{transform:rotate(-10deg) translateY(1px) scale(.98)}100%{transform:rotate(0) translateY(0)}}
+.mp-turn-actions{grid-column:1 / -1;display:flex;gap:8px;min-width:0;}
+.mp-turn-actions .mp-btn{flex:1 1 auto;min-width:0;}
+#primaryBtn{flex:2 1 auto;}
+@media (min-width:700px){
+  .mp-turnbar{grid-template-columns:minmax(0,1fr) auto auto;}
+  .mp-turn-actions{grid-column:3;grid-row:1;flex:0 0 auto;}
+  .mp-turn-actions .mp-btn{flex:0 0 auto;min-width:96px;}
+  #primaryBtn{min-width:118px;}
+}
+
+/* 区块：待办条（买地/拍卖/欠款/看守所选项/交易提示），由 JS 按阶段生成 */
+.mp-decision{border-radius:20px;padding:11px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-color:var(--mp-decision-edge);background:var(--mp-decision-bg);box-shadow:var(--mp-decision-shadow);}
+.mp-decision-copy{flex:1 1 170px;min-width:0;display:flex;flex-direction:column;gap:1px;}
+.mp-decision-title{font-size:13px;font-weight:800;line-height:1.4;color:var(--mp-ink);}
+.mp-decision-note{font-size:11.5px;line-height:1.5;color:var(--mp-muted);overflow-wrap:anywhere;}
+.mp-decision-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+body.mp-page .mp-decision .mp-btn{min-height:40px !important;padding:0 12px !important;font-size:12.5px !important;}
+.mp-auction-tags{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:3px;}
+.mp-tag{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;background:var(--mp-chip-bg);color:var(--mp-ink-2);font-family:var(--mm-mono);font-size:10.5px;line-height:1.6;white-space:nowrap;}
+.mp-tag strong{color:var(--mp-ink);}
+.mp-fineprint{flex:1 1 100%;margin:0;font-size:11px;line-height:1.5;color:var(--mp-muted);}
+
+/* 区块：阶段提示/胜利横幅 */
+.mp-winner{border-radius:22px;border:1px solid var(--mp-winner-edge);background:var(--mp-winner-bg);box-shadow:var(--mp-panel-shadow);color:var(--mp-ink);padding:14px 15px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;position:relative;overflow:hidden;}
+body.dark-mode .mp-winner,html[data-theme="dark"] .mp-winner{color:#FFF3E4;}
+.mp-winner-star{width:48px;height:48px;flex:none;display:grid;place-items:center;border-radius:16px;background:linear-gradient(160deg,#FFE8B7,#F2B45F 60%,#D2873D);color:#4A2415;box-shadow:0 4px 0 #8A5226,inset 0 2px 0 rgba(255,255,255,.55);}
+.mp-winner-star svg{width:32px;height:32px;display:block;}
+.mp-winner-copy{flex:1 1 180px;min-width:0;}
+.mp-winner-kicker{margin:0 0 1px;font-family:var(--mm-mono);font-size:10.5px;font-weight:700;letter-spacing:.1em;color:var(--mp-gold-ink);}
+.mp-winner-title{margin:0 !important;font-size:clamp(19px,3vw,25px) !important;font-weight:850;line-height:1.25;color:inherit !important;overflow-wrap:anywhere;}
+.mp-winner-text{margin:2px 0 0;font-size:12px;line-height:1.5;color:var(--mp-ink-2);overflow-wrap:anywhere;}
+.mp-winner-actions{display:flex;flex-wrap:wrap;gap:7px;}
+
+/* 区块：棋盘外壳与 11×11 环形网格 —— 容器查询让字号随棋盘宽度缩放；≤390 仍不横向溢出。
+   用 #mpBoard 提高特异性 + !important 压过全站裸按钮（白底/44px 高/nowrap）兜底。 */
+.mp-board-shell{width:100%;max-width:660px;margin:0 auto;container-type:inline-size;}
+.mp-board{
+  position:relative;width:100%;aspect-ratio:1/1;display:grid;grid-template-columns:repeat(11,minmax(0,1fr));grid-template-rows:repeat(11,minmax(0,1fr));
+  gap:clamp(2px,.5cqw,4px);padding:clamp(6px,1.3cqw,11px);border:1px solid rgba(255,236,214,.16);border-radius:clamp(16px,3.2cqw,28px);
+  background-color:var(--mp-board-a);
+  background-image:
+    radial-gradient(circle at 16% 14%,rgba(255,228,176,.55) 0 1px,transparent 1.7px),
+    radial-gradient(circle at 76% 46%,rgba(94,224,197,.45) 0 1px,transparent 1.7px),
+    radial-gradient(circle at 42% 82%,rgba(255,152,190,.42) 0 1px,transparent 1.6px),
+    linear-gradient(145deg,var(--mp-board-a),var(--mp-board-b));
+  background-size:150px 160px,190px 210px,240px 250px,auto;
+  box-shadow:0 clamp(6px,1.4cqw,11px) 0 var(--mp-board-edge),0 22px 44px rgba(5,2,10,.42),inset 0 2px 0 rgba(255,236,214,.16),inset 0 -3px 0 rgba(0,0,0,.28);
+  isolation:isolate;
+}
+#mpBoard .mp-tile{
+  position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;z-index:1;
+  width:auto;height:auto;min-width:0 !important;min-height:0 !important;margin:0 !important;padding:0 !important;
+  border:1px solid var(--mp-tile-border) !important;border-radius:clamp(6px,1.25cqw,10px) !important;
+  background:linear-gradient(180deg,var(--mp-tile-a) 0%,var(--mp-tile-b) 100%) !important;
+  color:var(--mp-tile-ink) !important;font-family:var(--mm-font) !important;font-weight:650 !important;
+  font-size:clamp(6.2px,1.6cqw,11px) !important;line-height:1.08 !important;letter-spacing:0;white-space:normal !important;
+  text-align:center;overflow:hidden;cursor:pointer !important;appearance:none;-webkit-appearance:none;
+  box-shadow:0 clamp(2px,.55cqw,4px) 0 var(--mp-tile-edge),inset 0 1px 0 rgba(255,255,255,.8),inset 0 -2px 0 rgba(82,45,48,.14) !important;
+  transition:transform .14s ease,box-shadow .14s ease,filter .14s ease,outline-color .14s ease !important;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+@media (hover:hover) and (pointer:fine){
+  #mpBoard .mp-tile:hover{transform:translateY(-1px);filter:brightness(1.035);z-index:4;box-shadow:0 clamp(3px,.8cqw,5px) 0 var(--mp-tile-edge),0 7px 14px rgba(6,2,10,.3),inset 0 1px 0 rgba(255,255,255,.85) !important;}
+}
+#mpBoard .mp-tile:active{transform:translateY(1px) scale(.995);}
+#mpBoard .mp-tile:focus-visible{outline:3px solid var(--mp-focus-tile) !important;outline-offset:2px !important;z-index:6;}
+#mpBoard .mp-tile.is-selected{outline:2px solid var(--mp-gold);outline-offset:1px;z-index:5;box-shadow:0 0 0 3px rgba(255,210,119,.2),0 clamp(2px,.55cqw,4px) 0 var(--mp-tile-edge),inset 0 1px 0 rgba(255,255,255,.8) !important;}
+#mpBoard .mp-tile.has-turn{z-index:2;}
+.mp-band{display:block;flex:none;width:100%;height:clamp(5px,1.2cqw,9px);background:var(--band,#8A6A58);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.42),0 1px 0 rgba(52,28,36,.22);}
+.mp-tile-main{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:0;width:100%;padding:clamp(1px,.4cqw,3px) clamp(1px,.35cqw,2px);position:relative;z-index:2;}
+.mp-name{display:block;width:100%;font-weight:750;line-height:1.1;letter-spacing:-.01em;overflow-wrap:anywhere;word-break:normal;}
+.mp-price{display:block;font-family:var(--mm-mono);font-size:clamp(5.8px,1.2cqw,8.5px);font-weight:700;line-height:1.25;color:var(--mp-tile-ink-2);letter-spacing:-.02em;}
+.mp-ico-wrap{display:grid;place-items:center;width:clamp(11px,3cqw,21px);height:clamp(11px,3cqw,21px);flex:none;margin-top:clamp(1px,.35cqw,3px);color:var(--mp-tile-ico,var(--mp-tile-ink));}
+.mp-ico-wrap svg{width:100%;height:100%;display:block;}
+.mp-tile.is-owned{--mp-tile-border:var(--mp-own-border,var(--mp-tile-border));}
+.mp-own{position:absolute;top:clamp(1px,.35cqw,3px);left:clamp(1px,.35cqw,3px);width:clamp(5px,1.35cqw,9px);height:clamp(5px,1.35cqw,9px);border-radius:50%;background:var(--own,#888);border:1px solid rgba(30,14,28,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.55);z-index:4;}
+.mp-builds{position:absolute;top:clamp(1px,.3cqw,2px);right:clamp(1px,.35cqw,3px);display:inline-flex;align-items:center;gap:1px;padding:0 clamp(2px,.45cqw,3px);border-radius:5px;background:rgba(45,23,38,.84);color:#FFE7C4;box-shadow:inset 0 1px 0 rgba(255,255,255,.14);z-index:4;line-height:0;}
+.mp-builds .mp-build-ico{display:block;width:clamp(6px,1.55cqw,10px);height:clamp(6px,1.55cqw,10px);}
+.mp-builds.is-hotel{color:#FFD277;background:rgba(87,28,42,.9);}
+.mp-builds.is-hotel .mp-build-ico{width:clamp(8px,2.1cqw,13px);height:clamp(8px,2.1cqw,13px);}
+.mp-tokens{position:absolute;left:1px;right:1px;bottom:1px;display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-end;gap:0;pointer-events:none;z-index:3;}
+.mp-token{width:clamp(8px,2.2cqw,15px);height:clamp(8px,2.2cqw,15px);margin:-1px;display:grid;place-items:center;filter:drop-shadow(0 1px 1px rgba(30,12,20,.42));}
+#mpBoard .mp-token{width:clamp(7px,2.05cqw,14px);height:clamp(7px,2.05cqw,14px);}
+#mpBoard .mp-type-go .mp-token,#mpBoard .mp-type-jail .mp-token,#mpBoard .mp-type-free_parking .mp-token,#mpBoard .mp-type-go_to_jail .mp-token{width:clamp(6px,1.65cqw,10px);height:clamp(6px,1.65cqw,10px);margin:-1.5px;}
+.mp-token .mp-token-svg{width:100%;height:100%;display:block;}
+.mp-token.is-turn .mp-token-svg{filter:drop-shadow(0 0 2px #FFF0A8) drop-shadow(0 0 1px #FFF0A8);}
+.mp-tile.has-tokens .mp-tile-main{padding-bottom:clamp(8px,2.05cqw,14px);}
+#mpBoard .mp-type-go.has-tokens .mp-tile-main,#mpBoard .mp-type-jail.has-tokens .mp-tile-main,#mpBoard .mp-type-free_parking.has-tokens .mp-tile-main,#mpBoard .mp-type-go_to_jail.has-tokens .mp-tile-main{padding-top:clamp(8px,1.85cqw,12px);padding-bottom:1px;}
+#mpBoard .mp-type-go.has-tokens .mp-tokens,#mpBoard .mp-type-jail.has-tokens .mp-tokens,#mpBoard .mp-type-free_parking.has-tokens .mp-tokens,#mpBoard .mp-type-go_to_jail.has-tokens .mp-tokens{top:1px;bottom:auto;}
+.mp-tile.has-tokens .mp-price{display:none;}
+.mp-tile.is-mortgaged::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:repeating-linear-gradient(135deg,transparent 0 5px,rgba(58,28,42,.13) 5px 6px);}
+.mp-mort{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-12deg);z-index:5;padding:0 clamp(2px,.6cqw,4px);border:1px solid rgba(255,231,200,.45);border-radius:4px;background:rgba(56,22,38,.9);color:#FFE7C4;font-size:clamp(5.5px,1.15cqw,8px);font-weight:750;line-height:1.45;letter-spacing:.05em;pointer-events:none;}
+/* 非地产格：奶油陶土小牌 + 类型强调色图标 */
+#mpBoard .mp-type-chance{--mp-tile-ico:#7A4A08;}
+#mpBoard .mp-type-fate{--mp-tile-ico:#8A2D54;}
+#mpBoard .mp-type-tax{--mp-tile-ico:#7A4A08;}
+#mpBoard .mp-type-railroad{--mp-tile-ico:#0E5F54;}
+#mpBoard .mp-type-utility{--mp-tile-ico:#1E4F7A;}
+/* 四个角格：彩色软陶徽章块（不是官方棋盘排版素材；颜色/图形/文案自创） */
+#mpBoard .mp-type-go{background:linear-gradient(168deg,#FFE7B7 0%,#F4BD6B 58%,#D98F45 100%) !important;color:#3A1D10 !important;border-color:#FFEFD0 !important;box-shadow:0 clamp(2px,.55cqw,4px) 0 #8A5429,inset 0 2px 0 rgba(255,255,255,.58),inset 0 -2px 0 rgba(110,55,16,.22) !important;}
+#mpBoard .mp-type-go .mp-ico-wrap{color:#4A2415;}
+#mpBoard .mp-type-jail{background:linear-gradient(168deg,#8D6BC0 0%,#6B4B9C 55%,#4E3378 100%) !important;color:#FFF5E8 !important;border-color:#C7AFE8 !important;box-shadow:0 clamp(2px,.55cqw,4px) 0 #2F1D4A,inset 0 2px 0 rgba(255,255,255,.32),inset 0 -2px 0 rgba(20,8,36,.22) !important;}
+#mpBoard .mp-type-jail .mp-ico-wrap{color:#FFF0D8;}
+#mpBoard .mp-type-jail .mp-price{color:#EBD9FB;}
+#mpBoard .mp-type-free_parking{background:linear-gradient(168deg,#8AE8D5 0%,#4ACAB2 56%,#2B9D89 100%) !important;color:#11322D !important;border-color:#C9FFF3 !important;box-shadow:0 clamp(2px,.55cqw,4px) 0 #176353,inset 0 2px 0 rgba(255,255,255,.5),inset 0 -2px 0 rgba(8,64,54,.22) !important;}
+#mpBoard .mp-type-free_parking .mp-ico-wrap{color:#14443B;}
+#mpBoard .mp-type-free_parking .mp-price{color:#1B5047;}
+#mpBoard .mp-type-go_to_jail{background:linear-gradient(168deg,#FFB7D2 0%,#F58FB8 55%,#D36992 100%) !important;color:#361426 !important;border-color:#FFE2EE !important;box-shadow:0 clamp(2px,.55cqw,4px) 0 #87324F,inset 0 2px 0 rgba(255,255,255,.48),inset 0 -2px 0 rgba(86,20,48,.18) !important;}
+#mpBoard .mp-type-go_to_jail .mp-ico-wrap{color:#4A1A31;}
+#mpBoard .mp-type-go_to_jail .mp-price{color:#5C2038;}
+#mpBoard .mp-type-go .mp-own{border-color:rgba(58,29,16,.65);}
+/* 棋盘中心：星屑软陶招牌 + 最近抽牌卡 + 银行库存 */
+.mp-center{
+  grid-area:2 / 2 / 11 / 11;position:relative;z-index:0;min-width:0;min-height:0;overflow:hidden;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(3px,.95cqw,9px);
+  padding:clamp(7px,2.2cqw,24px);text-align:center;color:var(--mp-board-ink);
+  border:1px solid rgba(255,235,210,.14);border-radius:clamp(12px,2.4cqw,22px);
+  background:
+    radial-gradient(58% 46% at 50% 32%,rgba(255,210,119,.20),transparent 66%),
+    radial-gradient(46% 36% at 78% 82%,rgba(94,224,197,.12),transparent 70%),
+    linear-gradient(160deg,rgba(82,45,100,.82),rgba(40,19,54,.9));
+  box-shadow:inset 0 2px 0 rgba(255,235,210,.14),inset 0 -4px 0 rgba(8,2,14,.34),0 8px 22px rgba(8,3,14,.35);
+}
+.mp-center::before,.mp-center::after{content:"";position:absolute;width:clamp(34px,9cqw,78px);height:clamp(34px,9cqw,78px);pointer-events:none;opacity:.6;background:
+  radial-gradient(circle at 50% 50%,rgba(255,226,166,.75) 0 1.2px,transparent 1.8px),
+  radial-gradient(circle at 24% 68%,rgba(255,226,166,.5) 0 1px,transparent 1.5px),
+  radial-gradient(circle at 76% 26%,rgba(94,224,197,.7) 0 1.1px,transparent 1.6px);
+  background-size:100% 100%;}
+.mp-center::before{left:clamp(4px,1.5cqw,16px);top:clamp(4px,1.5cqw,16px);}
+.mp-center::after{right:clamp(4px,1.5cqw,16px);bottom:clamp(4px,1.5cqw,16px);transform:rotate(180deg);}
+.mp-center > *{position:relative;z-index:1;}
+.mp-center-emblem{width:clamp(36px,10.5cqw,92px);height:clamp(36px,10.5cqw,92px);flex:none;color:var(--mp-gold);filter:drop-shadow(0 4px 0 rgba(20,8,28,.55));}
+/* 四角格：隐藏次要数值、缩小图标，让自创长地名在窄格/手机上也能完整换行显示 */
+#mpBoard .mp-type-go .mp-price,#mpBoard .mp-type-jail .mp-price,#mpBoard .mp-type-free_parking .mp-price,#mpBoard .mp-type-go_to_jail .mp-price{display:none !important;}
+#mpBoard .mp-type-go .mp-ico-wrap,#mpBoard .mp-type-jail .mp-ico-wrap,#mpBoard .mp-type-free_parking .mp-ico-wrap,#mpBoard .mp-type-go_to_jail .mp-ico-wrap{width:clamp(10px,2.45cqw,17px);height:clamp(10px,2.45cqw,17px);margin-top:0;margin-bottom:clamp(1px,.3cqw,2px);}
+#mpBoard .mp-type-go .mp-name,#mpBoard .mp-type-jail .mp-name,#mpBoard .mp-type-free_parking .mp-name,#mpBoard .mp-type-go_to_jail .mp-name{font-size:clamp(6.4px,1.55cqw,10.6px);line-height:1.08;}
+.mp-center-emblem svg{width:100%;height:100%;display:block;overflow:visible;}
+.mp-center-title{margin:0;font-size:clamp(17px,4.2cqw,34px);font-weight:900;line-height:1.05;letter-spacing:.1em;color:#FFF3E2;text-shadow:0 2px 0 rgba(16,6,24,.55);}
+.mp-center-kicker{margin:0;font-family:var(--mm-mono);font-size:clamp(6.5px,1.25cqw,11px);font-weight:700;line-height:1.4;letter-spacing:.12em;color:var(--mp-gold);}
+.mp-center-sub{margin:0;font-size:clamp(6.5px,1.2cqw,10.5px);line-height:1.45;color:var(--mp-board-muted);}
+.mp-lastcard{width:min(94%,330px);min-width:0;padding:clamp(5px,1.25cqw,12px) clamp(6px,1.5cqw,15px);display:flex;flex-direction:column;gap:1px;text-align:left;border:1px solid rgba(255,240,215,.45);border-radius:clamp(8px,1.5cqw,14px);color:#3A2410;background:linear-gradient(165deg,#FFE8B5,#F2C66B);box-shadow:0 3px 0 rgba(18,8,24,.42),inset 0 1px 0 rgba(255,255,255,.38);}
+.mp-lastcard.is-fate{background:linear-gradient(165deg,#FFD7E5,#F4A3C2);color:#3B1626;}
+.mp-lastcard.is-empty{background:linear-gradient(165deg,rgba(255,238,214,.11),rgba(255,238,214,.045));color:#EAD7E8;border-style:dashed;border-color:rgba(255,238,214,.36);text-align:center;box-shadow:none;}
+.mp-lastcard-kind{font-family:var(--mm-mono);font-size:clamp(5.8px,1.05cqw,9.5px);font-weight:800;letter-spacing:.14em;opacity:.8;line-height:1.4;}
+.mp-lastcard-title{font-size:clamp(8px,1.65cqw,14px);font-weight:850;line-height:1.25;overflow-wrap:anywhere;}
+.mp-lastcard-text{font-size:clamp(6.2px,1.12cqw,10.5px);line-height:1.4;opacity:.92;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.mp-bank{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:clamp(4px,1.2cqw,10px);margin:0;font-size:clamp(6.5px,1.2cqw,10.5px);line-height:1.5;color:var(--mp-board-muted);}
+.mp-bank b{color:var(--mp-gold);font-family:var(--mm-mono);font-size:1.05em;margin-left:2px;}
+@container (max-width:430px){
+  .mp-lastcard-text{display:none;}
+  .mp-center-sub{display:none;}
+  .mp-center{gap:clamp(2px,.6cqw,5px);}
+  .mp-center-emblem{width:clamp(28px,8.5cqw,40px);height:clamp(28px,8.5cqw,40px);}
+  .mp-lastcard{padding:4px 6px;width:96%;}
+  /* 手机宽度：非地产格不再显示次要数值，把高度留给图标与自创地名；角格已全局隐藏 */
+  .mp-tile:not(.mp-type-property) .mp-price{display:none !important;}
+  .mp-tile .mp-name{font-size:clamp(6.5px,1.72cqw,8.2px);}
+  .mp-tile.has-tokens .mp-tile-main{padding-bottom:clamp(7px,2.2cqw,10px);}
+}
+
+/* 区块：棋子/地产图标 SVG 的统一填色（形状 + 颜色双重区分，奶油高光点在形状内） */
+.mp-token-svg .mp-tok-shape{fill:var(--tok);stroke:#2A1535;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke fill;}
+.mp-token-svg .mp-tok-glint{fill:rgba(255,246,232,.78);stroke:none;}
+.mp-ico-svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;overflow:visible;}
+.mp-ico-svg .ico-fill{fill:currentColor;stroke:none;}
+.mp-ico-svg .ico-soft{fill:rgba(255,246,232,.28);stroke:none;}
+
+/* 区块：玩家/地产/工具侧栏 */
+.mp-players-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;}
+.mp-player{display:flex;align-items:center;gap:8px;padding:6px 7px;border:1px solid transparent;border-radius:14px;background:var(--mp-row-bg);min-width:0;}
+.mp-player.is-turn{border-color:var(--mp-gold);background:var(--mp-row-turn);box-shadow:inset 0 0 0 1px rgba(255,210,120,.16);}
+.mp-player.is-bankrupt{opacity:.55;filter:grayscale(.45);}
+.mp-player-token{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:11px;background:var(--mp-token-mat);box-shadow:inset 0 1px 0 rgba(255,255,255,.32),0 2px 0 rgba(0,0,0,.26);}
+.mp-player-token .mp-token-svg{width:24px;height:24px;display:block;}
+.mp-player-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}
+.mp-player-name{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;font-size:13px;font-weight:750;line-height:1.35;color:var(--mp-ink);overflow-wrap:anywhere;}
+.mp-player-meta{font-size:10.5px;line-height:1.4;color:var(--mp-muted);overflow-wrap:anywhere;}
+.mp-player-props{flex:none;padding:2px 7px;border-radius:999px;background:var(--mp-chip-bg);color:var(--mp-ink-2);font-family:var(--mm-mono);font-size:10px;font-weight:700;white-space:nowrap;}
+.mp-badge{display:inline-flex;align-items:center;padding:1px 6px;border:1px solid transparent;border-radius:999px;font-size:10px;font-weight:750;line-height:1.5;white-space:nowrap;}
+.mp-badge--turn{background:var(--mp-badge-turn-bg);color:var(--mp-badge-turn-ink);}
+.mp-badge--jail{background:var(--mp-badge-jail-bg);color:var(--mp-badge-jail-ink);}
+.mp-badge--card{background:var(--mp-badge-card-bg);color:var(--mp-badge-card-ink);}
+.mp-badge--bankrupt{background:var(--mp-badge-bankrupt-bg);color:var(--mp-badge-bankrupt-ink);}
+
+/* 地产档案（选中格 / 我的地产 chips / 管理按钮 / 均匀建造原因） */
+.mp-holdings{margin-bottom:9px;}
+.mp-holdings-label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;font-size:11px;color:var(--mp-muted);line-height:1.4;}
+.mp-chips{display:flex;flex-wrap:wrap;gap:5px;}
+body.mp-page .mp-chip{display:inline-flex;align-items:center;gap:5px;min-height:32px !important;padding:0 9px !important;border:1px solid var(--mp-line-strong) !important;border-radius:999px !important;background:var(--mp-chip-bg) !important;color:var(--mp-ink) !important;font-size:11.5px !important;font-weight:650 !important;box-shadow:0 2px 0 var(--mp-chip-edge),inset 0 1px 0 rgba(255,255,255,.2) !important;white-space:nowrap;}
+body.mp-page .mp-chip.is-active{border-color:var(--mp-gold) !important;background:var(--mp-chip-active-bg) !important;color:var(--mp-gold-ink) !important;}
+.mp-chip .mp-chip-band{width:9px;height:9px;flex:none;border-radius:3px;background:var(--band,#8A6A58);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);}
+.mp-empty{padding:10px;border:1px dashed var(--mp-line-strong);border-radius:14px;font-size:11.5px;line-height:1.6;color:var(--mp-muted);text-align:center;}
+.mp-prop-card{padding:10px;border:1px solid var(--mp-line);border-radius:16px;background:var(--mp-inner-bg);}
+.mp-prop-head{display:flex;align-items:flex-start;gap:8px;margin-bottom:6px;min-width:0;}
+.mp-prop-swatch{width:15px;height:42px;flex:none;border-radius:6px;background:var(--band,#8A6A58);box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 2px 0 rgba(0,0,0,.22);}
+.mp-prop-heading{flex:1 1 auto;min-width:0;}
+body.mp-page .mp-prop-title{margin:0 !important;font-size:16px !important;font-weight:800;line-height:1.25;color:var(--mp-ink) !important;overflow-wrap:anywhere;}
+.mp-prop-sub{margin:2px 0 0;font-size:10.5px;line-height:1.45;color:var(--mp-muted);}
+.mp-prop-owner{flex:none;display:inline-flex;align-items:center;gap:4px;max-width:46%;padding:2px 7px;border-radius:999px;background:var(--mp-chip-bg);color:var(--mp-ink-2);font-size:10.5px;font-weight:700;line-height:1.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.mp-prop-owner .mp-owner-dot{width:8px;height:8px;flex:none;border-radius:50%;background:var(--own,#888);border:1px solid rgba(30,14,28,.65);}
+.mp-rent-table{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:7px 0;}
+.mp-rent-table.is-two{grid-template-columns:repeat(2,minmax(0,1fr));}
+.mp-rent-cell{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 6px;border-radius:8px;background:var(--mp-rent-bg);font-size:10.5px;line-height:1.35;color:var(--mp-ink-2);}
+.mp-rent-cell b{font-family:var(--mm-mono);font-size:10.5px;font-weight:700;color:var(--mp-ink);}
+.mp-rent-cell.is-current{outline:1px solid var(--mp-gold);color:var(--mp-ink);}
+.mp-prop-stats{display:flex;flex-wrap:wrap;gap:3px 9px;margin:4px 0 7px;font-size:10.5px;line-height:1.5;color:var(--mp-muted);}
+.mp-prop-stats b{color:var(--mp-ink-2);font-family:var(--mm-mono);font-size:10.5px;}
+.mp-prop-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+body.mp-page .mp-prop-actions .mp-btn,
+body.mp-page .mp-tool-row .mp-btn{flex:1 1 auto;min-height:38px !important;padding:0 9px !important;font-size:12px !important;}
+.mp-reason{margin:6px 0 0;font-size:11px;line-height:1.5;color:var(--mp-warn-ink);}
+.mp-prop-note{margin:6px 0 0;font-size:11px;line-height:1.5;color:var(--mp-muted);}
+.mp-holdings-owner{display:inline-flex;align-items:center;gap:4px;}
+
+/* 回合操作 + 本地战绩 + 对局记录 */
+.mp-tool-row{display:flex;flex-wrap:wrap;gap:7px;}
+.mp-tools-note{margin:8px 0 6px;font-size:11.5px;line-height:1.6;color:var(--mp-muted);}
+.mp-local-record{margin:0 0 9px;padding-top:7px;border-top:1px dashed var(--mp-line-strong);font-size:11px;line-height:1.5;color:var(--mp-muted);overflow-wrap:anywhere;}
+body.mp-page .mp-log-title{margin:0 0 6px !important;font-size:11.5px !important;font-weight:750;line-height:1.4;letter-spacing:.06em;color:var(--mp-ink-2) !important;}
+.mp-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;max-height:176px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+.mp-log-item{display:flex;gap:6px;padding-bottom:5px;border-bottom:1px dashed var(--mp-line);font-size:11.5px;line-height:1.55;color:var(--mp-ink-2);overflow-wrap:anywhere;}
+.mp-log-item:last-child{padding-bottom:0;border-bottom:0;}
+.mp-log-dot{width:6px;height:6px;flex:none;margin-top:5px;border-radius:50%;background:var(--mp-teal);box-shadow:inset 0 1px 0 rgba(255,255,255,.4);}
+.mp-log-pay .mp-log-dot,.mp-log-debt .mp-log-dot,.mp-log-bankrupt .mp-log-dot{background:var(--mp-pink);}
+.mp-log-buy .mp-log-dot,.mp-log-build .mp-log-dot,.mp-log-salary .mp-log-dot,.mp-log-win .mp-log-dot{background:var(--mp-gold);}
+.mp-log-jail .mp-log-dot,.mp-log-resign .mp-log-dot{background:#B69DFF;}
+.mp-log-auction .mp-log-dot,.mp-log-trade .mp-log-dot{background:var(--mp-teal);}
+
+/* 表单/错误/提示 */
+.mp-input{display:block;width:100%;min-height:42px;padding:9px 11px;border:1px solid var(--mp-input-line);border-radius:12px;background:var(--mp-input-bg);color:var(--mp-ink);font:600 14px/1.35 var(--mm-font);box-shadow:inset 0 2px 5px rgba(20,8,28,.16);}
+select.mp-input{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--mp-ink-2) 50%),linear-gradient(135deg,var(--mp-ink-2) 50%,transparent 50%);background-size:6px 6px,6px 6px;background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-repeat:no-repeat;}
+.mp-input::placeholder{color:var(--mp-muted);opacity:.85;}
+.mp-input:focus-visible{outline:3px solid var(--mp-focus);outline-offset:2px;border-color:var(--mp-focus);}
+.mp-field{margin-bottom:9px;min-width:0;}
+.mp-field > label{display:block;margin-bottom:4px;font-size:12px;font-weight:700;line-height:1.45;color:var(--mp-ink-2);}
+.mp-form-error{margin:9px 0 0;padding:8px 10px;border:1px solid rgba(255,138,156,.32);border-radius:12px;background:var(--mp-error-bg);color:var(--mp-error-ink);font-size:12px;line-height:1.55;overflow-wrap:anywhere;}
+.mp-form-hint{margin:6px 0 0;font-size:11.5px;line-height:1.6;color:var(--mp-muted);}
+
+/* 区块：弹出层（原生 <dialog>，键盘焦点陷阱由浏览器提供） */
+html:has(dialog[open]){overflow:hidden;}
+.mp-dialog{
+  width:min(900px,calc(100vw - 24px));max-width:none;max-height:min(88vh,880px);max-height:min(88dvh,880px);margin:auto;padding:0;
+  border:1px solid var(--mp-dialog-edge);border-radius:24px;background:var(--mp-dialog-bg);color:var(--mp-ink);
+  box-shadow:var(--mp-dialog-shadow);overflow:hidden;
+}
+.mp-dialog--narrow{width:min(580px,calc(100vw - 24px));}
+.mp-dialog::backdrop{background:rgba(10,4,16,.68);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);}
+.mp-dialog[open]{display:flex;flex-direction:column;}
+.mp-dialog-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 11px;border-bottom:1px solid var(--mp-line);}
+.mp-dialog-kicker{margin:0 0 2px;font-family:var(--mm-mono);font-size:10.5px;font-weight:700;line-height:1.4;letter-spacing:.12em;color:var(--mp-gold-ink);}
+body.mp-page .mp-dialog h2{margin:0 !important;font-size:clamp(20px,2.6vw,26px) !important;font-weight:850;line-height:1.2;color:var(--mp-ink) !important;}
+.mp-dialog-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 18px 18px;-webkit-overflow-scrolling:touch;}
+body.mp-page .mp-dialog-close{flex:none;width:40px;height:40px;min-height:40px !important;padding:0 !important;border-radius:50% !important;background:var(--mp-chip-bg) !important;color:var(--mp-ink) !important;border-color:var(--mp-line-strong) !important;box-shadow:0 2px 0 var(--mp-chip-edge) !important;}
+.mp-dialog-close svg{width:17px;height:17px;display:block;}
+.mp-dialog-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:13px;}
+.mp-dialog-note{margin:0 0 10px;font-size:12px;line-height:1.65;color:var(--mp-ink-2);}
+
+/* 规则书：自创文案 + 明确简化项与未实现项 */
+.mp-rules-intro{margin:0 0 11px;padding:10px 12px;border:1px solid var(--mp-decision-edge);border-radius:14px;background:var(--mp-decision-bg);font-size:12.5px;line-height:1.65;color:var(--mp-ink-2);}
+.mp-rules-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 11px;}
+.mp-rule-card{padding:11px 12px;border:1px solid var(--mp-line);border-radius:15px;background:var(--mp-inner-bg);min-width:0;}
+body.mp-page .mp-rule-card h3{display:flex;align-items:center;gap:6px;margin:0 0 5px !important;font-size:13px !important;font-weight:800;line-height:1.4;color:var(--mp-ink) !important;}
+.mp-rule-card h3::before{content:"";width:7px;height:7px;flex:none;border-radius:50%;background:var(--mp-gold);box-shadow:inset 0 1px 0 rgba(255,255,255,.55);}
+.mp-rule-card p,.mp-rule-card li{margin:0;font-size:12px;line-height:1.65;color:var(--mp-ink-2);overflow-wrap:anywhere;}
+.mp-rule-card p + p{margin-top:4px;}
+.mp-rule-card ul{margin:4px 0 0;padding-left:1.15em;}
+.mp-rule-card li + li{margin-top:3px;}
+.mp-rules-note{margin-top:10px;padding:11px 12px;border:1px solid rgba(255,152,190,.32);border-radius:15px;background:var(--mp-error-bg);}
+body.mp-page .mp-rules-note h3{margin:0 0 4px !important;font-size:13px !important;color:var(--mp-error-ink) !important;}
+.mp-rules-note p,.mp-rules-note li{font-size:12px;line-height:1.65;color:var(--mp-ink-2);}
+.mp-rules-note ul{margin:4px 0 0;padding-left:1.15em;}
+.mp-records-block{margin-top:11px;padding:10px 12px;border:1px solid var(--mp-line);border-radius:15px;background:var(--mp-inner-bg);}
+body.mp-page .mp-records-block h3{margin:0 0 5px !important;font-size:13px !important;color:var(--mp-ink) !important;}
+.mp-records-block p{margin:5px 0 0;font-size:11px;line-height:1.55;color:var(--mp-muted);}
+.mp-records-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:1.55;color:var(--mp-ink-2);}
+.mp-records-list li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:4px 0;border-bottom:1px dashed var(--mp-line);}
+.mp-records-list li:last-child{border-bottom:0;}
+.mp-records-list b{color:var(--mp-ink);}
+.mp-records-time{font-family:var(--mm-mono);font-size:10.5px;color:var(--mp-muted);white-space:nowrap;}
+
+/* 新局设置弹窗 */
+.mp-setup-note{margin:0 0 10px;font-size:12px;line-height:1.65;color:var(--mp-muted);}
+.mp-count-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 11px;}
+body.mp-page .mp-count-btn{min-width:46px;min-height:40px !important;padding:0 11px !important;border-radius:12px !important;font-family:var(--mm-mono) !important;font-size:13px !important;box-shadow:0 3px 0 var(--mp-chip-edge),inset 0 1px 0 rgba(255,255,255,.24) !important;}
+body.mp-page .mp-count-btn[aria-pressed="true"]{background:var(--mp-btn-gold-bg) !important;color:var(--mp-btn-gold-ink) !important;border-color:transparent !important;box-shadow:0 3px 0 var(--mp-btn-gold-shadow),inset 0 1px 0 rgba(255,255,255,.45) !important;}
+.mp-setup-rows{display:flex;flex-direction:column;gap:2px;}
+.mp-setup-row{display:flex;align-items:center;gap:9px;padding:4px 0;min-width:0;}
+.mp-setup-token{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:12px;background:var(--mp-token-mat);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 2px 0 rgba(0,0,0,.26);}
+.mp-setup-token .mp-token-svg{width:27px;height:27px;display:block;}
+.mp-setup-field{flex:1 1 auto;min-width:0;}
+.mp-setup-field label{display:block;margin:0 0 3px;font-size:11.5px;font-weight:700;line-height:1.4;color:var(--mp-ink-2);}
+.mp-setup-field label .mp-setup-order{font-family:var(--mm-mono);color:var(--mp-muted);font-weight:600;margin-left:4px;}
+.mp-setup-footer{margin-top:10px;padding-top:10px;border-top:1px dashed var(--mp-line-strong);font-size:11px;line-height:1.6;color:var(--mp-muted);}
+.mp-setup-footer strong{color:var(--mp-ink-2);}
+
+/* 交易弹窗 */
+.mp-trade-to{margin-bottom:10px;}
+.mp-trade-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.mp-trade-side{padding:10px;border:1px solid var(--mp-line);border-radius:16px;background:var(--mp-inner-bg);min-width:0;}
+body.mp-page .mp-trade-side h3{margin:0 0 6px !important;font-size:12.5px !important;font-weight:800;line-height:1.4;color:var(--mp-ink) !important;}
+.mp-trade-side .mp-field{margin-bottom:7px;}
+.mp-trade-cash{font-family:var(--mm-mono) !important;}
+.mp-trade-props{display:flex;flex-direction:column;gap:4px;max-height:142px;overflow:auto;overscroll-behavior:contain;margin-top:5px;padding-right:2px;}
+.mp-trade-props-label{margin:6px 0 2px;font-size:11px;font-weight:700;line-height:1.4;color:var(--mp-muted);}
+.mp-check{display:flex;align-items:flex-start;gap:6px;padding:4px 6px;border-radius:9px;background:var(--mp-check-bg);font-size:11.5px;line-height:1.5;color:var(--mp-ink-2);cursor:pointer;overflow-wrap:anywhere;}
+.mp-check input{flex:none;width:16px;height:16px;margin:2px 0 0;accent-color:var(--mp-teal);}
+.mp-check .mp-check-sub{display:block;font-size:10px;line-height:1.4;color:var(--mp-muted);}
+.mp-trade-empty{padding:7px 8px;border:1px dashed var(--mp-line);border-radius:10px;font-size:11px;line-height:1.5;color:var(--mp-muted);}
+.mp-trade-pending{display:flex;flex-direction:column;gap:9px;}
+.mp-trade-prompt{margin:0;padding:10px 12px;border:1px solid var(--mp-decision-edge);border-radius:14px;background:var(--mp-decision-bg);font-size:12.5px;line-height:1.6;color:var(--mp-ink-2);overflow-wrap:anywhere;}
+.mp-trade-prompt strong{color:var(--mp-ink);}
+.mp-trade-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}
+.mp-trade-sides .mp-trade-side ul{margin:4px 0 0;padding-left:1.1em;font-size:12px;line-height:1.65;color:var(--mp-ink-2);overflow-wrap:anywhere;}
+.mp-trade-sides .mp-trade-side li + li{margin-top:2px;}
+.mp-trade-note{margin:0;font-size:11.5px;line-height:1.6;color:var(--mp-muted);}
+.mp-trade-actions{display:flex;flex-wrap:wrap;gap:7px;align-items:center;}
+.mp-trade-actions .mp-btn{flex:1 1 auto;}
+.mp-trade-party{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;line-height:1.5;color:var(--mp-ink-2);}
+.mp-trade-party .mp-token{width:24px;height:24px;margin:0;flex:none;}
+.mp-trade-party .mp-token-svg{width:22px;height:22px;}
+.mp-trade-party svg.mp-swap-ico{width:20px;height:20px;flex:none;color:var(--mp-muted);}
+
+/* 提示条（错误/成功）与静音/动效偏好 */
+#mpToast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));z-index:1600;max-width:min(92vw,520px);padding:10px 15px;border:1px solid var(--mp-panel-edge);border-radius:16px;background:var(--mp-toast-bg);color:var(--mp-toast-ink);box-shadow:0 14px 40px rgba(4,1,9,.5),inset 0 1px 0 rgba(255,255,255,.15);font-size:12.5px;line-height:1.55;overflow-wrap:anywhere;transform:translateX(-50%);}
+#mpToast.is-error{background:var(--mp-toast-error-bg);}
+@media (prefers-reduced-motion:reduce){
+  .mp-die,.mp-dice .mp-die,.mp-token,.mp-tile,#mpBoard .mp-tile,.mp-btn{animation:none !important;transition:none !important;}
+  html{scroll-behavior:auto !important;}
+}
+
+/* 窄屏适配：标题/说明/面板/棋盘/按钮不横向溢出；侧栏单列；弹窗铺满可用宽度 */
+@media (max-width:720px){
+  .mp-hero{padding:10px 0 9px !important;}
+  .mp-seal{width:46px;height:46px;border-radius:14px;}
+  .mp-seal img{width:38px;height:38px;}
+  .mp-seal-fallback{width:30px;height:30px;}
+  body.mp-page .mp-hero h1{font-size:clamp(28px,8vw,36px) !important;gap:7px 8px;}
+  .mp-lead{font-size:12.5px;line-height:1.55;}
+  .mp-hero-in{gap:8px 12px;}
+  .mp-top-actions{justify-content:flex-start;}
+  .mp-rules-grid{grid-template-columns:1fr;}
+  .mp-trade-grid{grid-template-columns:1fr;}
+  .mp-trade-sides{grid-template-columns:1fr;}
+  .mp-dialog-head{padding:13px 14px 10px;}
+  .mp-dialog-body{padding:12px 14px 14px;}
+  .mp-rent-table{gap:3px;}
+  .mp-turnbar{padding:10px 11px;}
+  .mp-panel{padding:12px;}
+  .mp-decision{padding:10px 11px;}
+}
+@media (max-width:430px){
+  .mp-top-actions{gap:6px;}
+  .mp-top-actions .mp-btn{min-height:40px !important;padding:0 11px !important;font-size:12px !important;}
+  .mp-top-actions .game-sfx-toggle{padding:0 9px !important;font-size:12px !important;}
+  .mp-lead{display:none;}
+  .mp-kicker{font-size:10px;}
+  .mp-top-actions .game-sfx-toggle{height:40px !important;min-height:40px !important;}
+  .mp-players-list{gap:4px;}
+  .mp-player{padding:5px 6px;}
+  .mp-player-token{width:28px;height:28px;}
+  .mp-player-token .mp-token-svg{width:22px;height:22px;}
+  .mp-dice-sum{max-width:62px;font-size:10px;}
+  .mp-die{width:32px;height:32px;padding:4.5px;}
+  .mp-turn-token{width:34px;height:34px;}
+  .mp-turn-token .mp-token-svg{width:26px;height:26px;}
+  .mp-lastcard{width:97%;}
+  .mp-name{letter-spacing:-.02em;}
+  .mp-rent-cell{font-size:10px;padding:3px 5px;}
+  .mp-rent-cell b{font-size:10px;}
+}
+</style>
+</head>
+<body class="mm-page mp-page">
+<!-- 主题首帧同步（默认深色）：与全站页面一致，只有明确保存 light 才不加 dark-mode -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<script>
+/* 主题恢复兜底：localStorage.theme 只有明确为 light 才保持浅色，其余默认深色；只读存储，不写。 */
+if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-mode");}
+</script>
+
+<main id="gameMain" class="mm-main">
+  <section class="mm-page-hero mp-hero" aria-label="大富翁介绍">
+    <div class="mp-wrap mp-hero-in">
+      <div class="mp-hero-copy">
+        <p class="mp-kicker">本地同屏 · 经典地产经营 · 2–8 人</p>
+        <h1>
+          <span class="mp-seal" aria-hidden="true">
+            <svg class="mp-seal-fallback" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 2.6c.8 5 3.6 7.8 8.6 8.6-5 .8-7.8 3.6-8.6 8.6-.8-5-3.6-7.8-8.6-8.6 5-.8 7.8-3.6 8.6-8.6Z"/><circle cx="19.2" cy="4.8" r="1.3"/></svg>
+            <img src="/assets/icons/icon-game-monopoly.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" onerror="this.hidden=true">
+          </span>
+          大富翁
+          <span class="mp-badge-top">星屑软陶</span>
+        </h1>
+        <p class="mp-lead">沿着自创的星屑街走完 40 格：买地、拍卖、收租、盖房、抵押和面对面交易，最后没有破产的玩家留下。经典地产经营规则，中文地名、卡面与软陶美术均为本站自创。</p>
+      </div>
+      <div class="mp-top-actions" role="group" aria-label="页面操作">
+        <button type="button" class="mm-btn mp-btn" id="rulesBtn" data-game-sfx-click="common/ui-click">规则</button>
+        <button type="button" class="mm-btn mp-btn" id="newGameBtn" data-game-sfx-click="common/ui-click">重新开始</button>
+        <button type="button" class="game-sfx-toggle mm-btn mm-btn--ghost" id="sfxToggle" data-game-sfx-toggle aria-label="音效"></button>
+      </div>
+    </div>
+  </section>
+
+  <div class="mp-wrap">
+    <div class="mp-layout">
+      <!-- 区块：主棋盘区 -->
+      <section class="mp-stage" aria-label="棋盘与回合">
+        <div class="mp-turnbar" id="turnBar" aria-label="当前回合">
+          <div class="mp-turn-who">
+            <span class="mp-turn-token" id="turnToken" aria-hidden="true"></span>
+            <span class="mp-turn-copy">
+              <strong id="turnName">准备开始</strong>
+              <span class="mp-turn-hint" id="turnHint">正在铺开星屑街……</span>
+            </span>
+          </div>
+          <div class="mp-dice-zone">
+            <div class="mp-dice" id="diceWrap" role="group" aria-label="骰子">
+              <div class="mp-die is-idle" id="die1" role="img" aria-label="骰子：尚未掷出"><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span></div>
+              <div class="mp-die is-idle" id="die2" role="img" aria-label="骰子：尚未掷出"><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span><span class="mp-pip"></span></div>
+            </div>
+            <span class="mp-dice-sum" id="diceSum">等待掷骰</span>
+          </div>
+          <div class="mp-turn-actions">
+            <button type="button" class="mm-btn mp-btn mp-btn--primary" id="primaryBtn" data-focus-key="primary">掷骰子</button>
+            <button type="button" class="mm-btn mp-btn" id="tradeBtn" data-focus-key="trade" data-game-sfx-click="common/ui-click">交易</button>
+          </div>
+        </div>
+
+        <div class="mp-winner" id="winnerBanner" hidden>
+          <span class="mp-winner-star" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 2.4c.8 5.1 3.7 8 8.8 8.8-5.1.8-8 3.7-8.8 8.8-.8-5.1-3.7-8-8.8-8.8 5.1-.8 8-3.7 8.8-8.8Z"/><circle cx="19.4" cy="4.6" r="1.4"/><circle cx="4.5" cy="19.4" r="1"/></svg>
+          </span>
+          <div class="mp-winner-copy">
+            <p class="mp-winner-kicker">星屑街 · 本局结束</p>
+            <p class="mp-winner-title" id="winnerTitle"></p>
+            <p class="mp-winner-text" id="winnerText"></p>
+          </div>
+          <div class="mp-winner-actions">
+            <button type="button" class="mm-btn mp-btn mp-btn--gold" id="winnerAgainBtn" data-focus-key="winner-again" data-game-sfx-click="common/ui-click">再来一局</button>
+          </div>
+        </div>
+
+        <div class="mp-decision" id="decisionBar" role="region" aria-label="当前待办" hidden></div>
+
+        <div class="mp-board-shell" id="boardShell">
+          <div class="mp-board" id="mpBoard" role="group" aria-label="星屑街棋盘：40 格环形地产经营棋盘；点击任意格查看地产档案"></div>
+        </div>
+      </section>
+
+      <!-- 区块：侧栏（玩家资产 / 地产档案 / 回合工具与记录） -->
+      <aside class="mp-side" aria-label="玩家、资产与对局信息">
+        <section class="mp-panel mp-players" aria-labelledby="playersTitle">
+          <div class="mp-panel-head">
+            <h2 id="playersTitle">软陶玩家</h2>
+            <span class="mp-panel-note" id="playerCountNote">4 人</span>
+          </div>
+          <ul class="mp-players-list" id="playersList"></ul>
+        </section>
+
+        <section class="mp-panel mp-props" aria-labelledby="propertyTitle">
+          <div class="mp-panel-head">
+            <h2 id="propertyTitle">地产档案</h2>
+            <span class="mp-panel-note" id="propertyCountNote">点击棋盘格查看</span>
+          </div>
+          <div id="propertyBody"></div>
+        </section>
+
+        <section class="mp-panel mp-tools" aria-labelledby="toolsTitle">
+          <div class="mp-panel-head">
+            <h2 id="toolsTitle">回合操作</h2>
+          </div>
+          <div class="mp-tool-row">
+            <button type="button" class="mm-btn mp-btn" id="tradeBtnSide" data-game-sfx-click="common/ui-click">发起交易</button>
+            <button type="button" class="mm-btn mp-btn" id="resignBtn">认输退出</button>
+          </div>
+          <p class="mp-tools-note">交易只在当前玩家掷骰前或行动后发起，由对方在同一台设备上确认；认输会把资产直接交回银行（欠款时请用「宣布破产」）。</p>
+          <p class="mp-local-record" id="localRecordLine">本机战绩：暂无</p>
+          <h3 class="mp-log-title">对局记录</h3>
+          <ol class="mp-log" id="logList" aria-label="对局记录（最新在上）"></ol>
+        </section>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<div id="mpToast" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
+<div id="liveRegion" class="mp-sr" role="status" aria-live="polite" aria-atomic="true"></div>
+<noscript><p style="padding:16px;color:#fff;">《大富翁》需要启用 JavaScript 才能运行。</p></noscript>
+
+<!-- 区块：规则弹窗（静态文案；底部最近战绩由脚本填充） -->
+<dialog id="rulesDialog" class="mp-dialog" aria-labelledby="rulesTitle">
+  <div class="mp-dialog-head">
+    <div>
+      <p class="mp-dialog-kicker">星屑软陶 · 规则书</p>
+      <h2 id="rulesTitle">规则与说明</h2>
+    </div>
+    <button type="button" class="mm-btn mp-btn mp-dialog-close" data-close-dialog="rulesDialog" aria-label="关闭规则" data-game-sfx-click="common/ui-click">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="mp-dialog-body" tabindex="0" aria-label="规则正文（可滚动）">
+    <p class="mp-rules-intro"><strong>一句话：</strong>2–8 位玩家在同一台设备上轮流掷骰、买卖和经营星屑街的 40 格地产，最后一位没有破产的玩家获胜。规则沿用通行经典地产经营结构与数值，<strong>地名、卡面、棋子与所有美术都是本站自创</strong>，不使用任何官方素材；与 Hasbro / Monopoly 无关联。</p>
+    <div class="mp-rules-grid">
+      <section class="mp-rule-card">
+        <h3>目标、顺序与回合</h3>
+        <ul>
+          <li>2–8 人同屏，按「新开一局」里从上到下的顺序行动；每人初始 <strong>1,500 星屑币</strong>。</li>
+          <li>每回合掷两颗 6 面骰并移动；掷出<strong>双数</strong>可以再掷一次，必须再掷完才能结束回合。</li>
+          <li><strong>连续三次双数</strong>：直接进入「软陶看守所」，不移动、不领薪水、本次不能再掷。</li>
+          <li>玩家破产即淘汰；最后一位未破产的玩家获胜。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>移动、起点与看守所</h3>
+        <ul>
+          <li>经过或停在「起点」领取 <strong>200 星屑币</strong>；后退、卡牌送监、前往看守所都不领。</li>
+          <li>落在看守所只是探监；落在「星屑广场」免费休息，没有奖池。</li>
+          <li>在看守所：掷骰前可选择交 <strong>50</strong> 保释金、使用「软陶通行证」，或直接掷骰尝试双数。</li>
+          <li>掷出双数出狱并按点数移动，但该次<strong>不再额外掷骰</strong>；未出双数留在所内；第 3 次仍未出双数必须交 50 后按本次点数移动（不足则先欠款筹款/破产）。交保释金或用通行证后正常掷骰，双数可额外掷。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>买地、拍卖与税</h3>
+        <ul>
+          <li>落在无主地产可「买下」或「放弃并拍卖」；现金不足只能放弃并拍卖。</li>
+          <li>拍卖：所有未破产玩家按座位顺序轮流<strong>出价</strong>或<strong>放弃</strong>，每次至少加 10，出价不能超过现金；放弃者退出。只剩最高出价者时成交；无人出价则流拍留银行。按钮可按 +10 / +50 / +100 加价。</li>
+          <li>税格：星屑所得税 <strong>200</strong>、星尘奢侈税 <strong>100</strong>。付款即时结算。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>租金</h3>
+        <ul>
+          <li>地产：空地收基础租金；拥有<strong>整组</strong>且未盖房时空地租金<strong>双倍</strong>；1–4 栋房与旅馆按卡面租金表收取。</li>
+          <li>车站：按拥有数量 1/2/3/4 座分别收 25/50/100/200。</li>
+          <li>公用事业：拥有 1 座收骰点 ×4，拥有 2 座收 ×10。机会卡送往最近公用事业按 ×10，最近车站按双倍租金，均沿用本次骰点。</li>
+          <li>抵押中的地产本身不收租；但「拥有数量」仍计入色组双倍、车站座数与公用事业座数。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>盖房与旅馆（32 房 / 12 旅馆）</h3>
+        <ul>
+          <li>必须拥有该色组<strong>全部</strong>地产、组内无抵押；<strong>均匀建造</strong>：只能给本组房屋数最少的一处加盖（例如 1/0 时只能先盖 0 的那处）。</li>
+          <li>每加盖 1 级支付该地产的房价；4 栋房再付 1 次房价升级为旅馆（4 栋房回库、旅馆库存 -1）。银行共 <strong>32 栋房、12 家旅馆</strong>，先到先得；库存不足不能盖。</li>
+          <li>拆除按半价回收，且<strong>均匀拆除</strong>：只能从本组建筑最多的一处拆。旅馆降回 4 栋房需银行有 4 栋房；若不足，则整栋卖回银行（按 5 级半价回收，4 栋房与旅馆回库）。</li>
+          <li>现金不足不能盖房；每人只能在自己的回合且无待办/交易时盖房。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>抵押与赎回</h3>
+        <ul>
+          <li>抵押得该地产票面价的一半（车站 100、公用事业 75、地产为售价一半）。</li>
+          <li>只要本组还有建筑（包括其他地块上的建筑），本组任何地产都不能抵押；需先卖清。</li>
+          <li>赎回支付「抵押金 + 10% 利息」，利息<strong>向上取整</strong>（例如 30 → 33、75 → 83、100 → 110）。</li>
+          <li>抵押可在掷骰前/行动后，或欠款筹款时进行；抵押地产不收租。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>面对面交易</h3>
+        <ul>
+          <li>本版交易只在<strong>当前行动玩家</strong>的回合发起：掷骰前（await_roll）或行动后（await_end）；买地/拍卖/欠款结算期间不能发起。目标玩家在同一台设备上接受或拒绝；发起方可撤回。</li>
+          <li>可交换<strong>现金与地产</strong>；交易报价等待确认时，其他动作全部锁定，直至接受、拒绝或撤回。</li>
+          <li>含建筑的色组需先卖清整组建筑才能交易（避免拆散均匀建造状态）。</li>
+          <li>抵押地产可以交易：<strong>接收方</strong>在成交时立刻支付该地产抵押金 10% 的过户利息（向上取整），抵押状态保留；接受的瞬间现金不足则不能成交。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>欠款、破产与认输</h3>
+        <ul>
+          <li>应付租金/税/卡牌费用/保释金而现金不足时进入<strong>筹款状态</strong>，不自动扣款：可卖房、抵押（含赎回）筹钱后点「支付」，或宣布破产。此时不能掷骰、买地、盖房或发起交易。</li>
+          <li><strong>破产（欠银行）</strong>：现金归银行，地产直接由银行回收（<strong>不逐项拍卖</strong>），建筑回库、抵押解除。</li>
+          <li><strong>破产（欠玩家）</strong>：建筑先按半价强制卖回银行，卖房款连同玩家现金全部交给债主；无抵押地产与押品转给债主。抵押押品过户时债主立刻付 10% 利息，若付不起则该押品由银行收回并解除抵押。</li>
+          <li>破产玩家立即淘汰；其棋子不再移动。剩 1 人时立即结束并获胜。</li>
+          <li>「认输退出」仅当前玩家在掷骰前/行动后可点，效果等同主动破产给银行（资产不拍卖）；欠款时请用「宣布破产」。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>机会签与命运签</h3>
+        <ul>
+          <li>机会/命运各 16 张，文案与插画均为自创；效果使用经典通用类型：移动到指定格、领取/支付、入狱、后退 3 格、最近公用事业、最近车站、按房/旅馆修缮、获得软陶通行证等。</li>
+          <li>牌堆抽完时，把弃牌堆洗回牌堆再抽；「软陶通行证」抽到后保留在玩家手牌（不进入弃牌堆），使用后回到对应弃牌堆。</li>
+          <li>卡牌移动后照常结算落点（买地/租金/税等）；卡牌送公用事业沿用本次骰点 ×10（不重掷），送最近车站按双倍租金。</li>
+        </ul>
+      </section>
+      <section class="mp-rule-card">
+        <h3>页面、存储与素材</h3>
+        <ul>
+          <li>本页是<strong>本地同屏</strong>：无联机、无 AI、无排行榜，不写成绩/分数；刷新页面即重开新局。</li>
+          <li>本地设置存 <code>monopoly_settings_v1</code>（人数/名字/顺序），最近 5 局胜者存 <code>monopoly_records_v1</code>；都只留在当前浏览器，不上传。共享静音偏好使用全站 <code>mm_sfx_muted</code>。</li>
+          <li>全部美术（棋盘、40 格、8 个「形状+颜色」双区分软陶棋子、骰子、机会/命运卡、图标、按钮、弹窗）均为 CSS / 内联 SVG 自绘；没有 emoji 美术、外链图片、字体图标或 AI 生成图，也不含任何官方素材/地名/角色/插画。</li>
+          <li>标题、机会/命运卡面、地名（如星屑街、云朵巷、软糖街、银河广场）与「星屑币」等均为本站自创。</li>
+        </ul>
+      </section>
+    </div>
+    <section class="mp-rules-note" aria-label="本版简化与未实现项">
+      <h3>本版简化与未实现项（如实说明，不假装完整复刻）</h3>
+      <ul>
+        <li><strong>交易不能任意时刻插入</strong>：只允许当前行动玩家在其回合的掷骰前或行动后发起；不支持其他玩家在别人回合中途发起，也不支持欠款/拍卖/购买待办期间交易。</li>
+        <li><strong>没有「向每位其他玩家逐一收付」的卡牌</strong>（例如经典卡中的生日收钱/宴会付钱）：本版改用银行收付、移动、后退、入狱、最近车站/公用事业、修缮与通行证等经典通用效果，避免多人连锁债务；欠款只发生在当前行动玩家身上。</li>
+        <li><strong>破产给银行时资产直接回收，不逐项拍卖</strong>；破产给玩家时建筑强制半价卖回银行，押品按上文利息规则处理。</li>
+        <li><strong>没有玩家间竞价其他资产/拍卖出价自定义输入</strong>：拍卖用 +10/+50/+100 三个快捷加价按钮（每次加价仍可累计到任意 10 的倍数），以此实现轮流加价。</li>
+        <li><strong>没有联机/房间/观战/存档续玩/悔棋/计时</strong>；刷新或重新开始即重置对局（设置与本地战绩除外）。</li>
+      </ul>
+    </section>
+    <section class="mp-records-block" aria-labelledby="rulesRecordsTitle">
+      <h3 id="rulesRecordsTitle">本机最近战绩</h3>
+      <div id="rulesRecords"></div>
+      <p>仅保存在本浏览器（monopoly_records_v1），不上传、不进入排行榜。清空浏览器站点数据可删除。</p>
+    </section>
+  </div>
+</dialog>
+
+<!-- 区块：新开一局 / 重新开始弹窗（人数、名字、行动顺序） -->
+<dialog id="setupDialog" class="mp-dialog mp-dialog--narrow" aria-labelledby="setupTitle">
+  <div class="mp-dialog-head">
+    <div>
+      <p class="mp-dialog-kicker">新的一局</p>
+      <h2 id="setupTitle">选择玩家与顺序</h2>
+    </div>
+    <button type="button" class="mm-btn mp-btn mp-dialog-close" data-close-dialog="setupDialog" aria-label="关闭新局设置" data-game-sfx-click="common/ui-click">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="mp-dialog-body">
+    <p class="mp-setup-note">选择 2–8 位玩家。名字从上到下就是行动顺序，第 1 位为先手；每个人会得到一枚不同形状和颜色的软陶棋子。开始新局会立刻替换当前对局（未完成的对局不会保留）。</p>
+    <div class="mp-field">
+      <label id="setupCountLabel">玩家人数</label>
+      <div class="mp-count-row" id="setupCounts" role="group" aria-labelledby="setupCountLabel">
+        <button type="button" class="mm-btn mp-btn mp-count-btn" data-setup-count="2" aria-pressed="false" data-game-sfx-click="common/toggle">2 人</button>
+        <button type="button" class="mm-btn mp-btn mp-count-btn" data-setup-count="3" aria-pressed="false" data-game-sfx-click="common/toggle">3 人</button>
+        <button type="button" class="mm-btn mp-btn mp-count-btn" data-setup-count="4" aria-pressed="true" data-game-sfx-click="common/toggle">4 人</button>
+        <button type="button" class="mm-btn mp-btn mp-count-btn" data-setup-count="5" aria-pressed="false" data-game-sfx-click="common/toggle">5 人</button>
+        <button type="button" class="mm-btn mp-btn mp-count-btn" data-setup-count="6" aria-pressed="false" data-game-sfx-click="common/toggle">6 人</button>
+        <button type="button" class="mm-btn mp-btn mp-count-btn" data-setup-count="7" aria-pressed="false" data-game-sfx-click="common/toggle">7 人</button>
+        <button type="button" class="mm-btn mp-btn mp-count-btn" data-setup-count="8" aria-pressed="false" data-game-sfx-click="common/toggle">8 人</button>
+      </div>
+    </div>
+    <div class="mp-setup-rows" id="setupRows"></div>
+    <p class="mp-form-error" id="setupError" role="alert" hidden></p>
+    <div class="mp-setup-footer"><strong>初始资金 1,500 星屑币</strong> · 经过起点 +200 · 银行 32 栋房 / 12 家旅馆 · 顺序即行动顺序。名字留空会使用默认「玩家N」。</div>
+    <div class="mp-dialog-actions">
+      <button type="button" class="mm-btn mp-btn" data-close-dialog="setupDialog" data-game-sfx-click="common/ui-click">先不开始</button>
+      <button type="button" class="mm-btn mp-btn mp-btn--primary" id="startSetupBtn">开始新局</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 区块：面对面交易弹窗（发起表单 / 等待对方确认，由脚本渲染） -->
+<dialog id="tradeDialog" class="mp-dialog mp-dialog--narrow" aria-labelledby="tradeTitle">
+  <div class="mp-dialog-head">
+    <div>
+      <p class="mp-dialog-kicker">面对面交易 · 同屏确认</p>
+      <h2 id="tradeTitle">星屑街交易台</h2>
+    </div>
+    <button type="button" class="mm-btn mp-btn mp-dialog-close" id="tradeCloseBtn" aria-label="收起交易弹窗（待确认交易会保留并能重新打开）" data-game-sfx-click="common/ui-click">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="mp-dialog-body" id="tradeBody"></div>
+</dialog>
+
+<!-- 区块：纯规则 / 共享音效 / 页面主脚本；末尾是共享外壳（defer） -->
+<script src="monopoly-rules.js?v=1"></script>
+<script src="/js/game-sfx.js?v=1"></script>
+<script>
+/* ============================================================================
+   页面主脚本：只做渲染 / 交互 / 音效 / 本地设置与战绩展示；规则一律调用
+   window.MonopolyRules（monopoly-rules.js）。所有失败动作都把模块返回的中文错误
+   显示在提示条、待办条或交易弹窗中；不改规则状态机、不写排行榜。
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var R = window.MonopolyRules;
+  if (!R) {
+    var fatalEl = document.getElementById("turnName");
+    if (fatalEl) fatalEl.textContent = "规则模块加载失败，请刷新重试";
+    return;
+  }
+
+  var SETTINGS_KEY = "monopoly_settings_v1";
+  var RECORDS_KEY = "monopoly_records_v1";
+  var DEFAULT_NAMES = ["玩家1", "玩家2", "玩家3", "玩家4"];
+  var CURRENCY = R.CURRENCY;
+  var MAX_RECORDS = 5;
+  var SFX_PRELOAD = [
+    "common/ui-click", "common/toggle", "common/error", "common/new-record",
+    "2048/slide", "2048/merge-sm", "go/place", "go/win",
+    "chess/move", "chess/castle", "tictactoe/invalid"
+  ];
+  if (window.GameSFX) window.GameSFX.preload(SFX_PRELOAD);
+  function sfx(name, opts) { if (window.GameSFX) window.GameSFX.play(name, opts); }
+
+  // ---- 自绘 SVG 图形（全部内联；无 emoji、无外链图片/图标库） ------------------
+  var TOKEN_SHAPES = {
+    star: '<path d="M12 2.9l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1L3.2 9.3l6.1-.9z"/>',
+    moon: '<path d="M15.6 3.4a8.8 8.8 0 1 0 4.9 14.2A7.8 7.8 0 0 1 15.6 3.4z"/>',
+    heart: '<path d="M12 20.3S3.9 15.4 3.9 9.4a4.7 4.7 0 0 1 8.1-3.3 4.7 4.7 0 0 1 8.1 3.3c0 6-8.1 10.9-8.1 10.9z"/>',
+    sun: '<circle cx="12" cy="12" r="4.7"/><circle cx="12" cy="2.9" r="1.6"/><circle cx="12" cy="21.1" r="1.6"/><circle cx="2.9" cy="12" r="1.6"/><circle cx="21.1" cy="12" r="1.6"/><circle cx="5.6" cy="5.6" r="1.45"/><circle cx="18.4" cy="5.6" r="1.45"/><circle cx="5.6" cy="18.4" r="1.45"/><circle cx="18.4" cy="18.4" r="1.45"/>',
+    diamond: '<path d="M12 2.9l7.6 6.2L12 21.1 4.4 9.1z"/>',
+    leaf: '<path d="M19.7 4.3C11 4.3 4.6 8.4 4.6 15.2c0 2.3 1.7 4 4 4 6.7 0 11.1-6.3 11.1-14.9z"/>',
+    cloud: '<path d="M7.2 18.5h9.6a4 4 0 0 0 .7-8 6 6 0 0 0-11.5-1 4.5 4.5 0 0 0 1.2 9z"/>',
+    flame: '<path d="M12.4 2.7c.9 3.7 4.7 5.1 4.7 9.9a5.1 5.1 0 0 1-10.2 0c0-2 1-3.4 2.2-4.6.2 1.4.9 2.3 1.7 2.9.2-3 .3-5.4 1.6-8.2z"/>'
+  };
+  var SPACE_ICONS = {
+    go: '<path d="M12 2.8c.8 5 3.6 7.8 8.6 8.6-5 .8-7.8 3.6-8.6 8.6-.8-5-3.6-7.8-8.6-8.6 5-.8 7.8-3.6 8.6-8.6Z"/><circle class="ico-fill" cx="19.2" cy="4.8" r="1.2"/>',
+    jail: '<rect x="5" y="10.4" width="14" height="10.2" rx="3"/><path d="M8.6 10.4V7.9a3.4 3.4 0 0 1 6.8 0v2.5"/><circle class="ico-fill" cx="12" cy="15.4" r="1.3"/>',
+    free_parking: '<path d="M7 18.3h10a3.9 3.9 0 0 0 .7-7.7A5.9 5.9 0 0 0 6.1 9.5 4.4 4.4 0 0 0 7 18.3Z"/><path class="ico-soft" d="M12 10.2c.4 2 1.4 3 3.3 3.3-1.9.4-2.9 1.4-3.3 3.3-.4-1.9-1.4-2.9-3.3-3.3 1.9-.3 2.9-1.3 3.3-3.3Z"/>',
+    go_to_jail: '<path d="M3.6 12h8.1M8.2 7.9l4.1 4.1-4.1 4.1"/><rect x="13.6" y="10.2" width="7.2" height="9.2" rx="2.2"/><path d="M15.8 10.2V8.1a2.3 2.3 0 0 1 4.6 0v2.1"/>',
+    chance: '<path d="M12 2.8c.9 5 3.4 7.5 8.4 8.4-5 .9-7.5 3.4-8.4 8.4-.9-5-3.4-7.5-8.4-8.4 5-.9 7.5-3.4 8.4-8.4Z"/><circle class="ico-fill" cx="19.2" cy="4.8" r="1.15"/><circle class="ico-fill" cx="4.8" cy="19.2" r="1.15"/>',
+    fate: '<rect x="5.2" y="3.5" width="13.6" height="17" rx="3.2"/><path d="M8.6 8.1h6.8M8.6 11.6h6.8M8.6 15.1h4.2"/>',
+    tax: '<circle cx="12" cy="12" r="8.6"/><path d="M12 7.2v9.6M9 9.8h6M9 14.2h6"/>',
+    railroad: '<rect x="5" y="3.9" width="14" height="12.3" rx="3"/><path d="M5 11.8h14M7.8 20.1l1.8-3.9M16.2 20.1l-1.8-3.9"/><circle class="ico-fill" cx="8.8" cy="8.2" r="1.05"/><circle class="ico-fill" cx="15.2" cy="8.2" r="1.05"/>',
+    utility_bolt: '<path d="M13.2 2.7 5.7 13.1h5.1l-1 8.2 7.6-10.6h-5.2z"/>',
+    utility_water: '<path d="M12 3.1s6.1 6.3 6.1 10.1a6.1 6.1 0 0 1-12.2 0C5.9 9.4 12 3.1 12 3.1Z"/><path class="ico-soft" d="M9.2 13.3c.3 1.5 1.2 2.3 2.7 2.6"/>'
+  };
+  var HOUSE_ICON = '<svg class="mp-build-ico" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M1.6 10.6V5.5L6 1.8l4.4 3.7v5.1H1.6Z" fill="currentColor"/><path d="M4.7 10.6V7.4h2.6v3.2" fill="rgba(50,25,35,.55)"/></svg>';
+  var HOTEL_ICON = '<svg class="mp-build-ico" viewBox="0 0 14 12" aria-hidden="true" focusable="false"><path d="M1.2 10.8V4.2h6.2v2.2h5.4v4.4H1.2Z" fill="currentColor"/><path d="M4.1 2.1l1.3-1.3 1.3 1.3H4.1Z" fill="currentColor"/><circle cx="3.3" cy="6.2" r=".8" fill="rgba(55,25,38,.55)"/><circle cx="5.7" cy="6.2" r=".8" fill="rgba(55,25,38,.55)"/><circle cx="9.8" cy="7.1" r=".7" fill="rgba(55,25,38,.55)"/></svg>';
+  var CENTER_EMBLEM = '<svg viewBox="0 0 96 96" aria-hidden="true" focusable="false"><circle cx="48" cy="48" r="39" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 7" opacity=".55"/><path d="M48 12c1.8 18.8 12.2 29.2 31 31-18.8 1.8-29.2 12.2-31 31-1.8-18.8-12.2-29.2-31-31 18.8-1.8 29.2-12.2 31-31Z" fill="currentColor"/><path d="M72 61c.7 6.5 4.2 10 10.7 10.7-6.5.7-10 4.2-10.7 10.7-.7-6.5-4.2-10-10.7-10.7 6.5-.7 10-4.2 10.7-10.7Z" fill="#5EE0C5"/><circle cx="18" cy="65" r="2.4" fill="#FF98BE"/><circle cx="23" cy="28" r="1.6" fill="#FFD277"/></svg>';
+  var SWAP_ICON = '<svg class="mp-swap-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>';
+
+  function tokenSvg(shape, color, extraClass) {
+    var body = TOKEN_SHAPES[shape] || TOKEN_SHAPES.star;
+    return '<svg class="mp-token-svg' + (extraClass ? " " + extraClass : "") + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="--tok:' + color + '">' +
+      '<g class="mp-tok-shape">' + body + '</g>' +
+      '<circle class="mp-tok-glint" cx="9.1" cy="8.3" r="1.25"/></svg>';
+  }
+  function spaceIcon(space) {
+    var key = space.type;
+    if (key === "utility") key = space.name.indexOf("水") !== -1 ? "utility_water" : "utility_bolt";
+    var body = SPACE_ICONS[key];
+    if (!body) return "";
+    return '<svg class="mp-ico-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + body + "</svg>";
+  }
+
+  // ---- 文本/格式化/存储辅助 ---------------------------------------------------
+  function esc(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+  function fmt(n) { return Number(n || 0).toLocaleString("zh-CN"); }
+  function readJSON(key, fallback) {
+    try {
+      var raw = window.localStorage.getItem(key);
+      if (!raw) return fallback;
+      return JSON.parse(raw);
+    } catch (e) { return fallback; }
+  }
+  function writeJSON(key, value) {
+    try { window.localStorage.setItem(key, JSON.stringify(value)); return true; } catch (e) { return false; }
+  }
+  function readSettings() {
+    var raw = readJSON(SETTINGS_KEY, null);
+    if (!raw || !Array.isArray(raw.names)) return null;
+    var n = Number(raw.count);
+    if (!Number.isInteger(n)) n = raw.names.length;
+    n = Math.max(R.MIN_PLAYERS, Math.min(R.MAX_PLAYERS, n));
+    var names = [];
+    for (var i = 0; i < n; i++) {
+      var name = typeof raw.names[i] === "string" && raw.names[i].trim() ? raw.names[i].trim().slice(0, 24) : "玩家" + (i + 1);
+      names.push(name);
+    }
+    return names;
+  }
+  function readRecords() {
+    var raw = readJSON(RECORDS_KEY, []);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (item) {
+      return item && typeof item.winner === "string" && item.winner;
+    }).slice(0, MAX_RECORDS).map(function (item) {
+      return {
+        winner: String(item.winner).slice(0, 24),
+        players: Number.isInteger(item.players) ? item.players : 0,
+        when: typeof item.when === "string" ? item.when.slice(0, 32) : ""
+      };
+    });
+  }
+  function nowLabel() {
+    var d = new Date();
+    function p(v) { return (v < 10 ? "0" : "") + v; }
+    return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  // ---- DOM 引用与页面状态 -----------------------------------------------------
+  var els = {};
+  function $(id) { return document.getElementById(id); }
+  ["rulesBtn", "newGameBtn", "sfxToggle", "turnToken", "turnName", "turnHint", "diceWrap", "die1", "die2", "diceSum",
+    "primaryBtn", "tradeBtn", "winnerBanner", "winnerTitle", "winnerText", "winnerAgainBtn", "decisionBar", "mpBoard",
+    "playersList", "playerCountNote", "propertyBody", "propertyCountNote", "tradeBtnSide", "resignBtn", "localRecordLine",
+    "logList", "mpToast", "liveRegion", "rulesDialog", "setupDialog", "setupCounts", "setupRows", "setupError",
+    "startSetupBtn", "tradeDialog", "tradeBody", "tradeCloseBtn", "rulesRecords"].forEach(function (id) { els[id] = $(id); });
+
+  var state = null;
+  var selectedIndex = null;
+  var recordedForGame = false;
+  var lastLiveSeq = -1;
+  var setupDraft = null;
+  var tradeDraft = null;
+  var tradeErrorText = "";
+  var toastTimer = null;
+
+  // ---- 棋盘几何：0 号起点在右下角，沿底边顺时针排布（与经典 40 格四边布局同构） ----
+  function tileGrid(idx) {
+    if (idx === 0) return { row: 11, col: 11 };
+    if (idx >= 1 && idx <= 9) return { row: 11, col: 11 - idx };
+    if (idx === 10) return { row: 11, col: 1 };
+    if (idx >= 11 && idx <= 19) return { row: 11 - (idx - 10), col: 1 };
+    if (idx === 20) return { row: 1, col: 1 };
+    if (idx >= 21 && idx <= 29) return { row: 1, col: 1 + (idx - 20) };
+    if (idx === 30) return { row: 1, col: 11 };
+    return { row: 1 + (idx - 30), col: 11 };
+  }
+  function typeLabelFor(space) {
+    switch (space.type) {
+      case "go": return "起点";
+      case "property": return R.GROUPS[space.group].name + "地产";
+      case "railroad": return "车站";
+      case "utility": return "公用事业";
+      case "chance": return "机会签";
+      case "fate": return "命运签";
+      case "tax": return "税格";
+      case "jail": return "看守所（探监）";
+      case "free_parking": return "免费休息";
+      case "go_to_jail": return "前往看守所";
+      default: return "格子";
+    }
+  }
+  function noteFor(space) {
+    switch (space.type) {
+      case "go": return "经过或停在起点时领取 200 星屑币；后退与入狱不领取。";
+      case "jail": return "只是路过探监；被送进看守所时才按看守所规则处理。";
+      case "free_parking": return "星屑广场：免费休息，没有奖池。";
+      case "go_to_jail": return "直接进入软陶看守所，不经过起点，也不领取 200 星屑币。";
+      case "chance": return "抽一张机会签；移动/收付/入狱/后退等效果按卡面立刻结算，落到的新格继续照常处理。";
+      case "fate": return "抽一张命运签；移动/收付/入狱/后退等效果按卡面立刻结算，落到的新格继续照常处理。";
+      case "tax": return "停在税格时缴纳 " + space.amount + " 星屑币给银行；现金不足会进入筹款状态。";
+      default: return "";
+    }
+  }
+  function tileMeta(space) {
+    switch (space.type) {
+      case "go": return "+200";
+      case "jail": return "探监";
+      case "free_parking": return "休息";
+      case "go_to_jail": return "入监";
+      case "chance": case "fate": return "抽签";
+      case "tax": return "−" + fmt(space.amount);
+      case "property": case "railroad": case "utility": return fmt(space.price);
+      default: return "";
+    }
+  }
+  function bandFor(space) {
+    if (space.type === "property") return R.GROUPS[space.group].color;
+    if (space.type === "railroad") return "#3E9B8C";
+    if (space.type === "utility") return "#4C7FB0";
+    return "#8A6A58";
+  }
+  function ownerOf(idx) {
+    var t = state.titles[idx];
+    if (!t || t.owner == null) return null;
+    return state.players[t.owner] || null;
+  }
+  function spaceName(idx) { return state.board[idx] ? state.board[idx].name : "未知格"; }
+  function ownsFullGroup(playerId, group) {
+    var idxs = R.GROUPS[group] ? R.GROUPS[group].indices : [];
+    return idxs.length > 0 && idxs.every(function (i) {
+      var t = state.titles[i];
+      return t && t.owner === playerId;
+    });
+  }
+  function tradableProps(playerId) {
+    var out = [];
+    R.getPlayerProperties(state, playerId).forEach(function (idx) {
+      var space = state.board[idx];
+      if (space.group) {
+        var blocked = R.GROUPS[space.group].indices.some(function (i) {
+          var t = state.titles[i];
+          return t && t.houses > 0;
+        });
+        if (!blocked) out.push(idx);
+      } else {
+        var own = state.titles[idx];
+        if (!own || !own.houses) out.push(idx);
+      }
+    });
+    return out;
+  }
+  function tileDescription(idx, playersHere) {
+    var space = state.board[idx];
+    var title = state.titles[idx];
+    var parts = [typeLabelFor(space)];
+    if (space.type === "property" || space.type === "railroad" || space.type === "utility") {
+      parts.push("售价 " + space.price);
+    } else if (space.type === "tax") {
+      parts.push("缴税 " + space.amount);
+    } else if (space.type === "chance" || space.type === "fate") {
+      parts.push("抽签格");
+    } else if (space.type === "go") {
+      parts.push("经过或停留领取 200");
+    } else if (space.type === "jail") {
+      parts.push("探监路过");
+    } else if (space.type === "free_parking") {
+      parts.push("免费休息");
+    } else if (space.type === "go_to_jail") {
+      parts.push("直接入狱，不经过起点");
+    }
+    if (title && title.owner != null) {
+      var owner = state.players[title.owner];
+      if (owner) parts.push("业主 " + owner.name);
+    }
+    if (title && title.houses === 5) parts.push("有旅馆");
+    else if (title && title.houses > 0) parts.push("有 " + title.houses + " 栋房");
+    if (title && title.mortgaged) parts.push("已抵押");
+    if (playersHere.length) parts.push("棋子：" + playersHere.map(function (p) { return p.name; }).join("、"));
+    return parts.join("，") + "。点击查看地产档案。";
+  }
+
+  // ---- 渲染：棋盘 + 中心卡 + 玩家 + 地产档案 + 待办 + 日志 --------------------
+  function tileHtml(idx) {
+    var space = state.board[idx];
+    var title = state.titles[idx];
+    var owner = ownerOf(idx);
+    var playersHere = state.players.filter(function (p) { return !p.bankrupt && p.position === idx; });
+    var pos = tileGrid(idx);
+    var classes = ["mp-tile", "mp-type-" + space.type];
+    if (space.group) classes.push("mp-g-" + space.group);
+    if (owner) classes.push("is-owned");
+    if (title && title.mortgaged) classes.push("is-mortgaged");
+    if (idx === selectedIndex) classes.push("is-selected");
+    if (playersHere.length) classes.push("has-tokens");
+    if (playersHere.some(function (p) { return p.id === state.turn; })) classes.push("has-turn");
+    var style = "grid-row:" + pos.row + ";grid-column:" + pos.col + ";";
+    if (owner) style += "--own:" + owner.color + ";--mp-own-border:" + owner.color + ";";
+    var inner = "";
+    if (space.type === "property") {
+      inner += '<span class="mp-band" style="--band:' + R.GROUPS[space.group].color + '"></span>';
+    } else {
+      inner += '<span class="mp-ico-wrap">' + spaceIcon(space) + "</span>";
+    }
+    if (space.type === "property" && owner) {
+      inner += '<span class="mp-own" aria-hidden="true"></span>';
+      if (title.houses === 5) inner += '<span class="mp-builds is-hotel" aria-hidden="true">' + HOTEL_ICON + "</span>";
+      else if (title.houses > 0) inner += '<span class="mp-builds" aria-hidden="true">' + new Array(title.houses + 1).join(HOUSE_ICON) + "</span>";
+    }
+    inner += '<span class="mp-tile-main"><span class="mp-name">' + esc(space.name) + "</span>";
+    var meta = tileMeta(space);
+    if (meta) inner += '<span class="mp-price">' + esc(meta) + "</span>";
+    inner += "</span>";
+    if (title && title.mortgaged) inner += '<span class="mp-mort" aria-hidden="true">抵</span>';
+    if (playersHere.length) {
+      inner += '<span class="mp-tokens" aria-hidden="true">' + playersHere.map(function (p) {
+        return '<span class="mp-token' + (p.id === state.turn && state.phase !== "game_over" ? " is-turn" : "") + '">' + tokenSvg(p.shape, p.color) + "</span>";
+      }).join("") + "</span>";
+    }
+    var description = tileDescription(idx, playersHere);
+    return '<button type="button" class="' + classes.join(" ") + '" data-index="' + idx + '" data-focus-key="tile:' + idx + '" style="' + style + '" aria-pressed="' + (idx === selectedIndex ? "true" : "false") + '" title="' + esc(space.name) + '">' + inner + '<span class="mp-sr">，' + esc(description) + "</span></button>";
+  }
+
+  function centerHtml() {
+    var card;
+    if (state.lastCard) {
+      var isChance = state.lastCard.kind === "chance";
+      card = '<div class="mp-lastcard ' + (isChance ? "is-chance" : "is-fate") + '">' +
+        '<span class="mp-lastcard-kind">' + (isChance ? "机会签" : "命运签") + " · 已抽</span>" +
+        '<span class="mp-lastcard-title">' + esc(state.lastCard.title) + "</span>" +
+        '<span class="mp-lastcard-text">' + esc(state.lastCard.text) + "</span></div>";
+    } else {
+      card = '<div class="mp-lastcard is-empty"><span class="mp-lastcard-kind">星屑签 · 机会 / 命运</span><span class="mp-lastcard-title">抽到机会或命运签时，会显示在这里</span></div>';
+    }
+    return '<div class="mp-center">' +
+      '<div class="mp-center-emblem">' + CENTER_EMBLEM + "</div>" +
+      '<p class="mp-center-title">星屑街</p>' +
+      '<p class="mp-center-kicker">软陶地产 · 经典经营</p>' +
+      '<p class="mp-center-sub">40 格 · 2–8 人同屏 · 星屑币</p>' +
+      card +
+      '<p class="mp-bank"><span>银行房<b>' + fmt(state.bank.houses) + "</b></span><span>旅馆<b>" + fmt(state.bank.hotels) + "</b></span></p>" +
+      "</div>";
+  }
+  function renderBoard() {
+    var html = "";
+    for (var i = 0; i < R.BOARD_SIZE; i++) html += tileHtml(i);
+    html += centerHtml();
+    els.mpBoard.innerHTML = html;
+  }
+
+  function renderDice() {
+    var d1 = state.dice.d1 || 0, d2 = state.dice.d2 || 0;
+    var idle = !(d1 > 0 && d2 > 0);
+    setDie(els.die1, d1);
+    setDie(els.die2, d2);
+    els.die1.classList.toggle("is-idle", idle);
+    els.die2.classList.toggle("is-idle", idle);
+    els.die1.setAttribute("aria-label", idle ? "骰子：尚未掷出" : "骰子：" + d1 + " 点");
+    els.die2.setAttribute("aria-label", idle ? "骰子：尚未掷出" : "骰子：" + d2 + " 点");
+    els.diceSum.textContent = idle ? "等待掷骰" : (d1 + " + " + d2 + " = " + (d1 + d2) + (state.dice.isDouble ? " · 双数" : ""));
+  }
+  var PIP_POS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function setDie(el, value) {
+    var pips = el.querySelectorAll(".mp-pip");
+    var on = PIP_POS[value] || [];
+    for (var i = 0; i < pips.length; i++) pips[i].classList.toggle("is-on", on.indexOf(i) !== -1);
+  }
+  function animateDiceRoll() {
+    if (!els.diceWrap) return;
+    els.diceWrap.classList.remove("is-rolling");
+    void els.diceWrap.offsetWidth;
+    els.diceWrap.classList.add("is-rolling");
+    window.setTimeout(function () { els.diceWrap.classList.remove("is-rolling"); }, 480);
+  }
+
+  function phaseHint(actor) {
+    if (state.phase === "game_over") return "最后一位未破产的玩家获胜。";
+    if (state.phase === "await_roll" && actor.inJail) return "在看守所：可交 50 保释金、用通行证，或掷双数出狱。";
+    switch (state.phase) {
+      case "await_roll": return state.extraRoll ? "掷出双数，再掷一次；仍可买地、盖房或交易。" : "掷两颗骰子，前进并结算落点。";
+      case "await_purchase": return "落在无主地产：买下，或放弃并拍卖。";
+      case "auction": return "拍卖进行中：按座位顺序出价或放弃。";
+      case "await_debt": return "现金不足：卖房/抵押筹款，或宣布破产。";
+      case "await_end": return "本回合行动结束，结束回合交给下一位。";
+      default: return "";
+    }
+  }
+  function canProposeTrade() {
+    return !!state && !state.trade && (state.phase === "await_roll" || state.phase === "await_end") && !state.pending && !state.auction;
+  }
+  function canResign() {
+    return !!state && !state.trade && (state.phase === "await_roll" || state.phase === "await_end") && !state.pending && !state.auction;
+  }
+  function updateActionControls() {
+    var actor = state.players[state.turn];
+    if (state.phase === "await_roll") {
+      if (state.trade) { els.primaryBtn.textContent = "先处理交易"; els.primaryBtn.disabled = true; }
+      else {
+        els.primaryBtn.disabled = false;
+        els.primaryBtn.textContent = actor.inJail ? "尝试掷双数" : (state.extraRoll ? "再掷一次" : "掷骰子");
+      }
+    } else if (state.phase === "await_end") {
+      if (state.trade) { els.primaryBtn.textContent = "先处理交易"; els.primaryBtn.disabled = true; }
+      else { els.primaryBtn.textContent = "结束回合"; els.primaryBtn.disabled = !!(state.pending || state.auction); }
+    } else if (state.phase === "await_purchase") {
+      els.primaryBtn.textContent = "先决定买地或拍卖"; els.primaryBtn.disabled = true;
+    } else if (state.phase === "auction") {
+      els.primaryBtn.textContent = "拍卖进行中"; els.primaryBtn.disabled = true;
+    } else if (state.phase === "await_debt") {
+      els.primaryBtn.textContent = "先处理欠款"; els.primaryBtn.disabled = true;
+    } else {
+      els.primaryBtn.textContent = "本局结束"; els.primaryBtn.disabled = true;
+    }
+    var canOpen = !!state.trade || canProposeTrade();
+    var tradeLabel = state.trade ? "处理交易" : "交易";
+    els.tradeBtn.textContent = state.trade ? "处理交易" : "交易";
+    els.tradeBtn.disabled = !canOpen;
+    els.tradeBtn.title = canOpen ? (state.trade ? "打开待确认的交易" : "发起面对面交易") : "只能在当前玩家掷骰前或行动后、且没有待办时发起交易";
+    els.tradeBtnSide.textContent = state.trade ? "处理交易" : "发起交易";
+    els.tradeBtnSide.disabled = !canOpen;
+    els.tradeBtnSide.title = els.tradeBtn.title;
+    els.resignBtn.disabled = !canResign();
+    els.resignBtn.title = canResign() ? "当前玩家认输退出，资产直接交回银行" : "只能在掷骰前或行动后认输；欠款时请用「宣布破产」";
+  }
+  function renderTurnbar() {
+    var actor = state.players[state.turn];
+    els.turnToken.innerHTML = actor ? tokenSvg(actor.shape, actor.color) : "";
+    if (state.phase === "game_over") {
+      els.turnName.textContent = "本局结束";
+      els.turnHint.textContent = "最后一位未破产的玩家获胜。";
+    } else {
+      els.turnName.textContent = (actor ? actor.name : "玩家") + " 的回合";
+      els.turnHint.textContent = phaseHint(actor);
+    }
+    renderDice();
+    updateActionControls();
+  }
+
+  function renderWinner() {
+    if (state.phase !== "game_over") {
+      els.winnerBanner.hidden = true;
+      return;
+    }
+    var w = state.winnerId != null ? state.players[state.winnerId] : null;
+    els.winnerBanner.hidden = false;
+    els.winnerTitle.textContent = w ? w.name + " 赢得星屑街！" : "本局结束";
+    els.winnerText.textContent = w
+      ? "从 " + state.players.length + " 位玩家中最后留下 · 共进行 " + state.turnNumber + " 个行动回合 · 胜者只会记入本机记录。"
+      : "所有玩家都已破产。";
+  }
+
+  function decisionShell(title, note, actionsHtml, extraHtml) {
+    return '<div class="mp-decision-copy"><div class="mp-decision-title">' + title + '</div><div class="mp-decision-note">' + note + "</div>" + (extraHtml || "") + "</div>" +
+      '<div class="mp-decision-actions">' + actionsHtml + "</div>";
+  }
+  function renderDecision() {
+    if (!state || state.phase === "game_over") {
+      els.decisionBar.hidden = true;
+      els.decisionBar.innerHTML = "";
+      return;
+    }
+    var actor = state.players[state.turn];
+    var html = "";
+    if (state.trade) {
+      html = decisionShell(
+        "交易等待确认",
+        esc(R.describeTrade(state, state.trade)) + " 在确认前，其他动作全部锁定。",
+        '<button type="button" class="mm-btn mp-btn mp-btn--gold" data-mp-action="openTrade" data-focus-key="decision-trade">打开交易确认</button>'
+      );
+    } else if (state.phase === "await_roll" && actor.inJail) {
+      var canBail = actor.cash >= R.JAIL_FINE;
+      var cardCount = actor.jailCards.length;
+      html = decisionShell(
+        "被留在软陶看守所",
+        "掷骰前可以先交 50 保释金，或使用软陶通行证；也可以直接点「尝试掷双数」。第三次仍未掷出双数时必须交 50 后按本次点数移动。",
+        '<button type="button" class="mm-btn mp-btn" data-mp-action="payBail" data-focus-key="decision-bail"' + (canBail ? "" : " disabled") + ">交 50 保释金</button>" +
+        '<button type="button" class="mm-btn mp-btn" data-mp-action="useCard" data-focus-key="decision-card"' + (cardCount > 0 ? "" : " disabled") + ">使用通行证" + (cardCount > 0 ? "（" + cardCount + "）" : "") + "</button>",
+        (canBail || cardCount > 0) ? "" : '<p class="mp-fineprint">现金不足 50 且没有通行证：只能尝试掷双数；若第三次失败，会先进入欠款筹款。</p>'
+      );
+    } else if (state.phase === "await_purchase") {
+      var pIdx = state.pending.property;
+      var pSpace = state.board[pIdx];
+      var canBuy = actor.cash >= pSpace.price;
+      html = decisionShell(
+        "无主地产：「" + esc(pSpace.name) + "」",
+        "售价 " + fmt(pSpace.price) + " " + CURRENCY + " · " + esc(R.GROUPS[pSpace.group].name) + " · 买下立刻扣款；放弃则进入拍卖，任何人都能出价。",
+        '<button type="button" class="mm-btn mp-btn mp-btn--primary" data-mp-action="buy" data-focus-key="decision-buy"' + (canBuy ? "" : " disabled") + ">买下 · " + fmt(pSpace.price) + "</button>" +
+        '<button type="button" class="mm-btn mp-btn mp-btn--gold" data-mp-action="decline" data-focus-key="decision-decline">放弃并拍卖</button>',
+        canBuy ? "" : '<p class="mp-fineprint">现金 ' + fmt(actor.cash) + " 不足 " + fmt(pSpace.price) + "，买不下；只能放弃并拍卖。</p>"
+      );
+    } else if (state.phase === "auction") {
+      var a = state.auction;
+      var aSpace = state.board[a.property];
+      var bidder = state.players[a.currentBidder];
+      var minBid = a.bid + a.minIncrement;
+      var bidButtons = [10, 50, 100].map(function (inc) {
+        var amount = a.bid + inc;
+        var disabled = amount > bidder.cash;
+        return '<button type="button" class="mm-btn mp-btn' + (inc === 10 ? " mp-btn--primary" : "") + '" data-mp-action="bid" data-inc="' + inc + '" data-focus-key="decision-bid-' + inc + '"' + (disabled ? " disabled" : "") + ">加 " + inc + " → " + fmt(amount) + "</button>";
+      }).join("");
+      html = decisionShell(
+        "拍卖「" + esc(aSpace.name) + "」 · 当前价 " + fmt(a.bid),
+        "轮到 <strong>" + esc(bidder.name) + "</strong>（现金 " + fmt(bidder.cash) + "）出价至少 " + fmt(minBid) + "，或放弃。每次至少加 10；放弃者退出，只剩最高出价者时成交。",
+        bidButtons + '<button type="button" class="mm-btn mp-btn" data-mp-action="pass" data-focus-key="decision-pass">放弃竞拍</button>',
+        '<div class="mp-auction-tags"><span class="mp-tag">最高出价 <strong>' + (a.highBidder != null ? esc(state.players[a.highBidder].name) : "无人") + "</strong></span><span class=\"mp-tag\">在场 <strong>" + a.activeBidders.length + "</strong> 人</span><span class=\"mp-tag\">起拍 <strong>10</strong></span></div>"
+      );
+    } else if (state.phase === "await_debt") {
+      var debt = state.pending;
+      var creditor = debt.creditor != null && state.players[debt.creditor] ? state.players[debt.creditor].name : "银行";
+      var canPay = actor.cash >= debt.amount;
+      html = decisionShell(
+        "欠款 " + fmt(debt.amount) + " " + CURRENCY,
+        "原因：" + esc(debt.reason) + " · 债主：" + esc(creditor) + "。可在下方「地产档案」里卖房或抵押筹款，筹够后再支付；现金不足则只能宣布破产。当前现金 " + fmt(actor.cash) + "。",
+        '<button type="button" class="mm-btn mp-btn mp-btn--primary" data-mp-action="payDebt" data-focus-key="decision-pay"' + (canPay ? "" : " disabled") + ">支付 " + fmt(debt.amount) + "</button>" +
+        '<button type="button" class="mm-btn mp-btn mp-btn--danger" data-mp-action="bankrupt" data-focus-key="decision-bankrupt">宣布破产</button>',
+        canPay ? '<p class="mp-fineprint">也可以先继续卖房/抵押后再支付；支付后继续原结算。</p>' : '<p class="mp-fineprint">还差 ' + fmt(debt.amount - actor.cash) + "；卖房/抵押后回来点支付，或宣布破产。</p>"
+      );
+    }
+    if (html) {
+      els.decisionBar.innerHTML = html;
+      els.decisionBar.hidden = false;
+    } else {
+      els.decisionBar.hidden = true;
+      els.decisionBar.innerHTML = "";
+    }
+  }
+
+  function renderPlayers() {
+    var activeCount = 0;
+    var html = "";
+    state.players.forEach(function (p) {
+      if (!p.bankrupt) activeCount++;
+      var isCurrent = p.id === state.turn && state.phase !== "game_over" && !p.bankrupt;
+      var propsCount = R.getPlayerProperties(state, p.id).length;
+      var badges = "";
+      if (isCurrent) badges += '<span class="mp-badge mp-badge--turn">行动中</span>';
+      if (p.inJail && !p.bankrupt) badges += '<span class="mp-badge mp-badge--jail">看守所</span>';
+      if (p.jailCards.length && !p.bankrupt) badges += '<span class="mp-badge mp-badge--card">通行证 ' + p.jailCards.length + "</span>";
+      if (p.bankrupt) badges += '<span class="mp-badge mp-badge--bankrupt">已破产</span>';
+      html += '<li class="mp-player' + (isCurrent ? " is-turn" : "") + (p.bankrupt ? " is-bankrupt" : "") + '"' + (isCurrent ? ' aria-current="true"' : "") + ">" +
+        '<span class="mp-player-token" aria-hidden="true">' + tokenSvg(p.shape, p.color) + "</span>" +
+        '<span class="mp-player-main"><span class="mp-player-name">' + esc(p.name) + badges + "</span>" +
+        '<span class="mp-player-meta">现金 ' + fmt(p.cash) + " " + CURRENCY + " · 估值 " + fmt(R.getNetWorth(state, p.id)) + "</span></span>" +
+        '<span class="mp-player-props">' + propsCount + " 处</span></li>";
+    });
+    els.playersList.innerHTML = html;
+    els.playerCountNote.textContent = state.players.length + " 人" + (activeCount < state.players.length ? " · " + activeCount + " 人存活" : "");
+  }
+
+  function rentTableHtml(space, title) {
+    if (space.type === "property") {
+      var labels = ["空地", "1 房", "2 房", "3 房", "4 房", "旅馆"];
+      var html = '<div class="mp-rent-table" role="group" aria-label="租金表">';
+      for (var i = 0; i < 6; i++) {
+        html += '<span class="mp-rent-cell' + (title && title.owner != null && title.houses === i ? " is-current" : "") + '"><span>' + labels[i] + "</span><b>" + fmt(space.rent[i]) + "</b></span>";
+      }
+      return html + "</div>";
+    }
+    if (space.type === "railroad") {
+      var count = 0;
+      if (title && title.owner != null) {
+        for (var j = 0; j < R.BOARD_SIZE; j++) if (state.board[j].type === "railroad" && state.titles[j] && state.titles[j].owner === title.owner) count++;
+      }
+      var rail = '<div class="mp-rent-table is-two" role="group" aria-label="车站租金表">';
+      for (var k = 1; k <= 4; k++) {
+        rail += '<span class="mp-rent-cell' + (k === count ? " is-current" : "") + '"><span>' + k + " 站</span><b>" + fmt(space.rentByCount[k]) + "</b></span>";
+      }
+      return rail + "</div>";
+    }
+    if (space.type === "utility") {
+      var utilCount = 0;
+      if (title && title.owner != null) {
+        for (var m = 0; m < R.BOARD_SIZE; m++) if (state.board[m].type === "utility" && state.titles[m] && state.titles[m].owner === title.owner) utilCount++;
+      }
+      return '<div class="mp-rent-table is-two" role="group" aria-label="公用事业租金表">' +
+        '<span class="mp-rent-cell' + (utilCount === 1 ? " is-current" : "") + '"><span>1 座</span><b>骰点 ×4</b></span>' +
+        '<span class="mp-rent-cell' + (utilCount >= 2 ? " is-current" : "") + '"><span>2 座</span><b>骰点 ×10</b></span></div>';
+    }
+    return "";
+  }
+
+  function propertyDetailHtml(idx, current) {
+    var space = state.board[idx];
+    var title = state.titles[idx];
+    var isEstate = space.type === "property" || space.type === "railroad" || space.type === "utility";
+    var owner = ownerOf(idx);
+    var band = bandFor(space);
+    var html = '<div class="mp-prop-card">';
+    html += '<div class="mp-prop-head"><span class="mp-prop-swatch" style="--band:' + band + '" aria-hidden="true"></span>' +
+      '<div class="mp-prop-heading"><h3 class="mp-prop-title">' + esc(space.name) + "</h3>" +
+      '<p class="mp-prop-sub">' + esc(typeLabelFor(space)) + (space.price ? " · 售价 " + fmt(space.price) + " " + CURRENCY : "") + "</p></div>";
+    if (isEstate) {
+      html += '<span class="mp-prop-owner" title="业主：' + (owner ? esc(owner.name) : "银行") + '">' +
+        (owner ? '<span class="mp-owner-dot" style="--own:' + owner.color + '"></span>' + esc(owner.name) : "银行") + "</span>";
+    }
+    html += "</div>";
+    if (!isEstate) {
+      html += '<p class="mp-prop-note">' + esc(noteFor(space)) + "</p></div>";
+      return html;
+    }
+    var tags = [];
+    if (!owner) tags.push("无主");
+    if (title && title.mortgaged) tags.push("抵押中，不收租");
+    if (title && title.houses === 5) tags.push("旅馆");
+    else if (title && title.houses > 0) tags.push(title.houses + " 栋房");
+    if (space.type === "property" && owner && ownsFullGroup(owner.id, space.group)) tags.push("已成套：空地租金 ×2");
+    if (tags.length) html += '<div class="mp-prop-stats">' + tags.map(function (t) { return "<span>" + esc(t) + "</span>"; }).join("") + "</div>";
+    html += rentTableHtml(space, title);
+    html += '<div class="mp-prop-stats"><span>抵押价值 <b>' + fmt(R.getMortgageValue(space)) + "</b></span>" +
+      (space.houseCost ? "<span>房价 <b>" + fmt(space.houseCost) + "</b></span>" : "") +
+      (title && title.mortgaged ? "<span>赎回价 <b>" + fmt(R.getUnmortgageCost(state, idx)) + "</b>（含 10% 利息）</span>" : "") + "</div>";
+    if (owner && owner.id === current.id && state.phase !== "game_over") {
+      var canB = R.canBuildHouse(state, current.id, idx);
+      var canS = R.canSellBuilding(state, current.id, idx);
+      var canM = R.canMortgageProperty(state, current.id, idx);
+      var canU = R.canUnmortgageProperty(state, current.id, idx);
+      var reasons = [];
+      if (space.type === "property" && !canB.ok) reasons.push(canB.error);
+      if (space.type === "property" && title.houses > 0 && !canS.ok) reasons.push(canS.error);
+      if (!title.mortgaged && !canM.ok) reasons.push(canM.error);
+      if (title.mortgaged && !canU.ok) reasons.push(canU.error);
+      html += '<div class="mp-prop-actions">';
+      if (space.type === "property") {
+        html += '<button type="button" class="mm-btn mp-btn mp-btn--primary" data-prop-action="build" data-index="' + idx + '" data-focus-key="prop-build"' + (canB.ok ? "" : " disabled") + ">" + (title.houses === 4 ? "升级旅馆" : "盖房") + " · " + fmt(space.houseCost) + "</button>";
+        if (title.houses > 0) {
+          html += '<button type="button" class="mm-btn mp-btn" data-prop-action="sell" data-index="' + idx + '" data-focus-key="prop-sell"' + (canS.ok ? "" : " disabled") + ">" + (title.houses === 5 ? "卖旅馆" : "卖房") + (canS.ok ? " +" + fmt(canS.refund) : "") + "</button>";
+        }
+      }
+      if (!title.mortgaged) {
+        html += '<button type="button" class="mm-btn mp-btn" data-prop-action="mortgage" data-index="' + idx + '" data-focus-key="prop-mortgage"' + (canM.ok ? "" : " disabled") + ">抵押 +" + fmt(R.getMortgageValue(space)) + "</button>";
+      } else {
+        html += '<button type="button" class="mm-btn mp-btn mp-btn--gold" data-prop-action="unmortgage" data-index="' + idx + '" data-focus-key="prop-unmortgage"' + (canU.ok ? "" : " disabled") + ">赎回 −" + fmt(R.getUnmortgageCost(state, idx)) + "</button>";
+      }
+      html += "</div>";
+      if (reasons.length) html += '<p class="mp-reason">' + esc(reasons[0]) + "</p>";
+    } else if (!owner) {
+      html += '<p class="mp-prop-note">银行尚未售出；落在该格时可以买下，或放弃后由所有玩家竞拍。</p>';
+    } else {
+      html += '<p class="mp-prop-note">属于 ' + esc(owner.name) + "；当前玩家可通过「交易」协商。抵押地产过户时，接收方需付 10% 利息。</p>";
+    }
+    html += "</div>";
+    return html;
+  }
+
+  function renderPropertyPanel() {
+    var current = state.players[state.turn];
+    if (!current) { els.propertyBody.innerHTML = ""; return; }
+    var owned = R.getPlayerProperties(state, current.id);
+    var note = selectedIndex != null && state.board[selectedIndex] ? "已选 " + state.board[selectedIndex].name : "点击棋盘格查看";
+    els.propertyCountNote.textContent = note;
+    var html = '<div class="mp-holdings"><div class="mp-holdings-label"><span>' + esc(current.name) + " 的地产</span><span>" + owned.length + " 处</span></div>";
+    if (owned.length) {
+      html += '<div class="mp-chips">' + owned.map(function (idx) {
+        var sp = state.board[idx], t = state.titles[idx];
+        return '<button type="button" class="mm-btn mp-btn mp-chip' + (idx === selectedIndex ? " is-active" : "") + '" data-select-prop="' + idx + '" data-focus-key="chip:' + idx + '" aria-pressed="' + (idx === selectedIndex ? "true" : "false") + '">' +
+          '<span class="mp-chip-band" style="--band:' + bandFor(sp) + '" aria-hidden="true"></span>' + esc(sp.name) + (t && t.mortgaged ? " · 抵" : "") + "</button>";
+      }).join("") + "</div>";
+    } else {
+      html += '<div class="mp-empty">还没有地产。落在无主地产时买下，或把现金/地产用来交易。</div>';
+    }
+    html += "</div>";
+    if (selectedIndex == null || !state.board[selectedIndex]) {
+      html += '<div class="mp-empty">点选棋盘上的任意格，或点上方自己的地产，查看租金、业主、建筑与可执行操作。</div>';
+    } else {
+      html += propertyDetailHtml(selectedIndex, current);
+    }
+    els.propertyBody.innerHTML = html;
+  }
+
+  function renderLog() {
+    var items = state.log.slice(-7).reverse();
+    els.logList.innerHTML = items.map(function (entry) {
+      var kind = String(entry.kind || "info").replace(/[^a-z]/g, "");
+      return '<li class="mp-log-item mp-log-' + kind + '"><span class="mp-log-dot" aria-hidden="true"></span><span>' + esc(entry.text) + "</span></li>";
+    }).join("");
+    var last = state.log[state.log.length - 1];
+    if (last && last.seq !== lastLiveSeq) {
+      lastLiveSeq = last.seq;
+      els.liveRegion.textContent = last.text;
+    }
+  }
+  function recordsHtml(records) {
+    if (!records.length) return '<p class="mp-empty">还没有完成的对局记录。完成一局后，胜者会记在这里；只存在当前浏览器。</p>';
+    return '<ul class="mp-records-list">' + records.map(function (r) {
+      return "<li><span><b>" + esc(r.winner) + "</b> · " + esc(r.players ? r.players + " 人局" : "对局") + '</span><span class="mp-records-time">' + esc(r.when) + "</span></li>";
+    }).join("") + "</ul>";
+  }
+  function renderRecordsViews() {
+    var records = readRecords();
+    els.rulesRecords.innerHTML = recordsHtml(records);
+    if (records.length) els.localRecordLine.textContent = "本机战绩：最近胜者 " + records[0].winner + (records[0].players ? " · " + records[0].players + " 人局" : "") + (records[0].when ? "（" + records[0].when + "）" : "");
+    else els.localRecordLine.textContent = "本机战绩：暂无（只存在此浏览器）";
+  }
+  function recordGameIfNeeded() {
+    if (!state || state.phase !== "game_over" || recordedForGame) return;
+    recordedForGame = true;
+    var w = state.winnerId != null ? state.players[state.winnerId] : null;
+    if (!w) return;
+    var records = readRecords();
+    records.unshift({ winner: w.name, players: state.players.length, when: nowLabel() });
+    writeJSON(RECORDS_KEY, records.slice(0, MAX_RECORDS));
+    renderRecordsViews();
+  }
+  function focusByKey(key) {
+    if (!key) return false;
+    var el = document.querySelector('[data-focus-key="' + key + '"]');
+    if (el && !el.disabled && el.offsetParent !== null) {
+      try { el.focus({ preventScroll: true }); return true; } catch (e) { try { el.focus(); return true; } catch (e2) { return false; } }
+    }
+    return false;
+  }
+  function render() {
+    if (!state) return;
+    var active = document.activeElement;
+    var activeKey = active && active.getAttribute ? active.getAttribute("data-focus-key") : null;
+    recordGameIfNeeded();
+    renderBoard();
+    renderTurnbar();
+    renderWinner();
+    renderDecision();
+    renderPlayers();
+    renderPropertyPanel();
+    renderLog();
+    renderRecordsViews();
+    if (activeKey) focusByKey(activeKey);
+  }
+
+  // ---- Toast / 动作反馈 / 焦点调度 -------------------------------------------
+  function showToast(message, tone) {
+    els.mpToast.textContent = message;
+    els.mpToast.className = tone === "error" ? "is-error" : "";
+    els.mpToast.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { els.mpToast.hidden = true; }, tone === "error" ? 4300 : 2800);
+  }
+  function autoSelection(action, before, after) {
+    switch (action.type) {
+      case "rollDice": return after.players[before.turn] ? after.players[before.turn].position : selectedIndex;
+      case "buyProperty": case "declinePurchase": return before.pending ? before.pending.property : selectedIndex;
+      case "auctionBid": case "auctionPass": return before.auction ? before.auction.property : selectedIndex;
+      case "payDebt": return after.players[before.turn] ? after.players[before.turn].position : selectedIndex;
+      case "endTurn": case "resign": case "declareBankruptcy": return null;
+      default: return selectedIndex;
+    }
+  }
+  function playActionFeedback(action, before, after) {
+    if (!after) return;
+    if (after.phase === "game_over") { sfx("go/win"); return; }
+    if (action.type === "rollDice") {
+      sfx("2048/slide");
+      var pBefore = before.players[before.turn];
+      var pAfter = after.players[before.turn];
+      if (pBefore && pAfter && pAfter.inJail && !pBefore.inJail) { sfx("tictactoe/invalid"); return; }
+      if (after.lastCard !== before.lastCard) { sfx("2048/merge-sm"); return; }
+      sfx("chess/move");
+      return;
+    }
+    switch (action.type) {
+      case "buyProperty": sfx("go/place"); break;
+      case "declinePurchase": sfx("common/toggle"); break;
+      case "auctionBid": sfx("common/toggle"); break;
+      case "auctionPass": sfx("common/ui-click"); break;
+      case "buildHouse": sfx("2048/merge-sm"); break;
+      case "sellBuilding": sfx("2048/slide"); break;
+      case "mortgageProperty": sfx("common/toggle"); break;
+      case "unmortgageProperty": sfx("go/place"); break;
+      case "payJailBail": sfx("chess/castle"); break;
+      case "useJailCard": sfx("chess/castle"); break;
+      case "payDebt": sfx("common/ui-click"); break;
+      case "declareBankruptcy": sfx("common/error"); break;
+      case "resign": sfx("common/error"); break;
+      case "endTurn": sfx("common/ui-click"); break;
+      default: sfx("common/ui-click");
+    }
+  }
+  function focusPreferred() {
+    if (!state) return;
+    if (state.phase === "game_over") { focusByKey("winner-again"); return; }
+    if (!els.decisionBar.hidden) {
+      var first = els.decisionBar.querySelector(".mp-btn:not(:disabled)");
+      if (first) { try { first.focus({ preventScroll: true }); } catch (e) {} return; }
+    }
+    if (!els.primaryBtn.disabled) { focusByKey("primary"); return; }
+    if (!els.tradeBtn.disabled) { focusByKey("trade"); }
+  }
+  /**
+   * 统一动作入口：tryApplyAction 校验 → 失败提示 → 成功渲染/音效/焦点。
+   * @returns {{ok:boolean,state?:object,error?:object}}
+   */
+  function runAction(action, ctx) {
+    ctx = ctx || {};
+    if (!state) return { ok: false, error: { code: "NO_STATE", message: "还没有开始对局。" } };
+    var before = state;
+    var activeEl = document.activeElement;
+    var res = R.tryApplyAction(state, action);
+    if (!res.ok) {
+      sfx("common/error");
+      showToast(res.error.message || "这个操作现在不能做。", "error");
+      return res;
+    }
+    state = res.state;
+    selectedIndex = ctx.select !== undefined ? ctx.select : autoSelection(action, before, state);
+    var wasDecision = !!(activeEl && activeEl !== document.body && els.decisionBar.contains(activeEl));
+    var fromPrimary = activeEl === els.primaryBtn;
+    render();
+    playActionFeedback(action, before, state);
+    if (wasDecision || fromPrimary) focusPreferred();
+    return { ok: true, state: state };
+  }
+
+  // ---- 棋盘/待办/地产面板/主按钮事件 ----------------------------------------
+  function onBoardClick(e) {
+    var tile = e.target && e.target.closest ? e.target.closest(".mp-tile") : null;
+    if (!tile || !els.mpBoard.contains(tile)) return;
+    var idx = Number(tile.getAttribute("data-index"));
+    if (!Number.isInteger(idx)) return;
+    selectedIndex = idx;
+    sfx("common/toggle", { gain: 0.45 });
+    render();
+  }
+  function onPropertyClick(e) {
+    var chip = e.target.closest ? e.target.closest("[data-select-prop]") : null;
+    if (chip && els.propertyBody.contains(chip)) {
+      selectedIndex = Number(chip.getAttribute("data-select-prop"));
+      sfx("common/toggle", { gain: 0.45 });
+      render();
+      return;
+    }
+    var btn = e.target.closest ? e.target.closest("[data-prop-action]") : null;
+    if (!btn || btn.disabled || !els.propertyBody.contains(btn)) return;
+    var idx = Number(btn.getAttribute("data-index"));
+    var kind = btn.getAttribute("data-prop-action");
+    var type = kind === "build" ? "buildHouse" : kind === "sell" ? "sellBuilding" : kind === "mortgage" ? "mortgageProperty" : kind === "unmortgage" ? "unmortgageProperty" : null;
+    if (!type || !Number.isInteger(idx)) return;
+    var result = runAction({ type: type, player: state.turn, property: idx }, { select: idx });
+    if (!result.ok) return;
+    var active = document.activeElement;
+    if (!active || active === document.body) focusPreferred();
+  }
+  function handlePrimary() {
+    if (!state || state.phase === "game_over" || state.trade) return;
+    if (state.phase === "await_roll") {
+      var actor = state.players[state.turn];
+      if (actor && actor.inJail) sfx("chess/castle"); else animateDiceRoll();
+      runAction({ type: "rollDice", player: state.turn });
+    } else if (state.phase === "await_end") {
+      runAction({ type: "endTurn", player: state.turn });
+    }
+  }
+  function onDecisionClick(e) {
+    var btn = e.target.closest ? e.target.closest("[data-mp-action]") : null;
+    if (!btn || btn.disabled || !els.decisionBar.contains(btn)) return;
+    var action = btn.getAttribute("data-mp-action");
+    var actor = state.players[state.turn];
+    if (action === "openTrade") { sfx("common/ui-click"); openTradeDialog(); return; }
+    if (action === "buy") {
+      var buyIdx = state.pending ? state.pending.property : null;
+      runAction({ type: "buyProperty", player: state.turn }, { select: buyIdx });
+      return;
+    }
+    if (action === "decline") {
+      var dIdx = state.pending ? state.pending.property : null;
+      runAction({ type: "declinePurchase", player: state.turn }, { select: dIdx });
+      return;
+    }
+    if (action === "bid") {
+      var inc = Number(btn.getAttribute("data-inc"));
+      if (!Number.isInteger(inc) || !state.auction) return;
+      runAction({ type: "auctionBid", player: state.auction.currentBidder, amount: state.auction.bid + inc });
+      return;
+    }
+    if (action === "pass") {
+      if (!state.auction) return;
+      runAction({ type: "auctionPass", player: state.auction.currentBidder });
+      return;
+    }
+    if (action === "payDebt") { runAction({ type: "payDebt", player: state.turn }); return; }
+    if (action === "bankrupt") {
+      if (!state.pending || state.pending.type !== "debt") return;
+      var target = state.pending.creditor != null && state.players[state.pending.creditor] ? state.players[state.pending.creditor].name : "银行";
+      if (!window.confirm("确定让 " + actor.name + " 宣布破产吗？\n\n资产会交给 " + target + "，该玩家立即淘汰；如果这是最后一位对手，对局直接结束。")) return;
+      runAction({ type: "declareBankruptcy", player: state.turn });
+      return;
+    }
+    if (action === "payBail") { runAction({ type: "payJailBail", player: state.turn }); return; }
+    if (action === "useCard") { runAction({ type: "useJailCard", player: state.turn }); return; }
+  }
+  function handleResign() {
+    if (!state || !canResign()) return;
+    var actor = state.players[state.turn];
+    if (!window.confirm("确定让 " + actor.name + " 认输退出本局吗？\n\n其现金与地产会直接交回银行（不拍卖），该玩家立即淘汰。")) return;
+    runAction({ type: "resign", player: state.turn });
+  }
+
+  // ---- 规则 / 新局弹窗 --------------------------------------------------------
+  function openDialog(dialog) {
+    if (!dialog || dialog.open) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }
+  function closeDialog(dialog) {
+    if (!dialog) return;
+    if (dialog.open && typeof dialog.close === "function") dialog.close();
+    else dialog.removeAttribute("open");
+  }
+  function openRules() {
+    renderRecordsViews();
+    openDialog(els.rulesDialog);
+  }
+  function refreshSetupDraftFromInputs() {
+    if (!setupDraft || !els.setupRows) return;
+    var inputs = els.setupRows.querySelectorAll("[data-setup-name]");
+    for (var i = 0; i < inputs.length; i++) {
+      var idx = Number(inputs[i].getAttribute("data-setup-name"));
+      if (Number.isInteger(idx)) setupDraft.names[idx] = inputs[i].value;
+    }
+  }
+  function renderSetupDialog() {
+    if (!setupDraft) return;
+    var countBtns = els.setupCounts.querySelectorAll("[data-setup-count]");
+    for (var b = 0; b < countBtns.length; b++) {
+      countBtns[b].setAttribute("aria-pressed", Number(countBtns[b].getAttribute("data-setup-count")) === setupDraft.count ? "true" : "false");
+    }
+    var rows = "";
+    for (var i = 0; i < R.MAX_PLAYERS; i++) {
+      var isHidden = i >= setupDraft.count;
+      var tok = R.TOKENS[i];
+      rows += '<div class="mp-setup-row" data-row="' + i + '"' + (isHidden ? " hidden" : "") + '>' +
+        '<span class="mp-setup-token" aria-hidden="true">' + tokenSvg(tok.shape, tok.color) + "</span>" +
+        '<div class="mp-setup-field"><label for="setupName' + i + '">' + esc(tok.name) + '棋子<span class="mp-setup-order">' + (i + 1) + " 号位" + (i === 0 ? " · 先手" : "") + "</span></label>" +
+        '<input class="mp-input" id="setupName' + i + '" type="text" maxlength="10" autocomplete="off" data-setup-name="' + i + '" value="' + esc(setupDraft.names[i] || "") + '"' + (isHidden ? " disabled" : "") + ' placeholder="玩家' + (i + 1) + '"></div></div>';
+    }
+    els.setupRows.innerHTML = rows;
+    els.setupError.hidden = true;
+    els.setupError.textContent = "";
+  }
+  function openSetup() {
+    var names = [];
+    if (state && Array.isArray(state.players)) state.players.forEach(function (p) { names.push(p.name); });
+    var count = Math.max(R.MIN_PLAYERS, Math.min(R.MAX_PLAYERS, names.length || 4));
+    while (names.length < R.MAX_PLAYERS) names.push("玩家" + (names.length + 1));
+    setupDraft = { count: count, names: names.slice(0, R.MAX_PLAYERS) };
+    renderSetupDialog();
+    openDialog(els.setupDialog);
+    window.setTimeout(function () {
+      if (!els.setupDialog.open) return;
+      var first = els.setupRows.querySelector("input:not(:disabled)");
+      if (first) { try { first.focus(); first.select(); } catch (e) {} }
+    }, 50);
+  }
+  function startFromSetup() {
+    if (!setupDraft) return;
+    refreshSetupDraftFromInputs();
+    var names = setupDraft.names.slice(0, setupDraft.count);
+    var next;
+    try { next = R.createGame({ players: names }); }
+    catch (e) {
+      sfx("common/error");
+      els.setupError.textContent = e && e.message ? e.message : "无法创建新对局。";
+      els.setupError.hidden = false;
+      return;
+    }
+    state = next;
+    selectedIndex = null;
+    recordedForGame = false;
+    lastLiveSeq = -1;
+    setupDraft = null;
+    tradeDraft = null;
+    tradeErrorText = "";
+    closeDialog(els.setupDialog);
+    closeDialog(els.tradeDialog);
+    render();
+    writeJSON(SETTINGS_KEY, { count: state.players.length, names: state.players.map(function (p) { return p.name; }) });
+    sfx("go/place");
+    showToast("新对局开始，先手：" + state.players[0].name + "。", "success");
+    window.setTimeout(function () { if (!els.primaryBtn.disabled) focusByKey("primary"); }, 40);
+  }
+
+  // ---- 面对面交易（发起表单 → 等待对方确认） ----------------------------------
+  function initTradeDraft() {
+    var others = state.players.filter(function (p) { return !p.bankrupt && p.id !== state.turn; }).map(function (p) { return p.id; });
+    tradeDraft = { to: others.length ? others[0] : null, offerCash: "", requestCash: "", offerProps: [], requestProps: [] };
+  }
+  function ensureTradeDraft() {
+    if (!tradeDraft) { initTradeDraft(); return; }
+    var valid = state.players.some(function (p) { return p.id === tradeDraft.to && !p.bankrupt && p.id !== state.turn; });
+    if (!valid) initTradeDraft();
+  }
+  function readTradeDraftFromDom() {
+    if (!tradeDraft || !els.tradeBody) return;
+    var offer = els.tradeBody.querySelector('[data-trade-cash="offer"]');
+    var request = els.tradeBody.querySelector('[data-trade-cash="request"]');
+    if (offer) tradeDraft.offerCash = offer.value;
+    if (request) tradeDraft.requestCash = request.value;
+    var boxes = els.tradeBody.querySelectorAll("[data-trade-prop]");
+    var offerProps = [], requestProps = [];
+    for (var i = 0; i < boxes.length; i++) {
+      var side = boxes[i].getAttribute("data-trade-prop");
+      var val = Number(boxes[i].value);
+      if (boxes[i].checked) { if (side === "offer") offerProps.push(val); else requestProps.push(val); }
+    }
+    tradeDraft.offerProps = offerProps;
+    tradeDraft.requestProps = requestProps;
+  }
+  function tradeSideHtml(title, cashLabel, cashId, cashSide, cashValue, propsLabel, propSide, list, selected) {
+    var checks;
+    if (!list.length) checks = '<div class="mp-trade-empty">暂无可交易地产（含建筑的色组需先卖清整组建筑）。</div>';
+    else {
+      checks = list.map(function (idx) {
+        var sp = state.board[idx], t = state.titles[idx];
+        var checked = selected.indexOf(idx) !== -1;
+        return '<label class="mp-check"><input type="checkbox" data-trade-prop="' + propSide + '" value="' + idx + '"' + (checked ? " checked" : "") + ">" +
+          "<span><span>" + esc(sp.name) + "</span>" + (t && t.mortgaged ? '<span class="mp-check-sub">抵押中 — 接收方需付过户利息</span>' : "") + "</span></label>";
+      }).join("");
+    }
+    return '<section class="mp-trade-side" aria-label="' + esc(title) + '"><h3>' + esc(title) + "</h3>" +
+      '<div class="mp-field"><label for="' + cashId + '">' + esc(cashLabel) + "</label>" +
+      '<input class="mp-input mp-trade-cash" id="' + cashId + '" data-trade-cash="' + cashSide + '" type="number" inputmode="numeric" min="0" step="10" value="' + esc(cashValue) + '" placeholder="0"></div>' +
+      '<div class="mp-trade-props-label">' + esc(propsLabel) + '</div><div class="mp-trade-props">' + checks + "</div></section>";
+  }
+  function tradeComposeHtml() {
+    ensureTradeDraft();
+    var me = state.players[state.turn];
+    var to = state.players[tradeDraft.to];
+    if (!to) return '<p class="mp-empty">没有可以交易的对手。</p>';
+    var others = state.players.filter(function (p) { return !p.bankrupt && p.id !== state.turn; });
+    var options = others.map(function (p) {
+      return '<option value="' + p.id + '"' + (p.id === tradeDraft.to ? " selected" : "") + ">" + esc(p.name) + "（现金 " + fmt(p.cash) + "）</option>";
+    }).join("");
+    var mine = tradableProps(state.turn);
+    var theirs = tradableProps(tradeDraft.to);
+    return '<p class="mp-dialog-note">当前行动玩家 <strong>' + esc(me.name) + "</strong> 发起交易，由 <strong>" + esc(to.name) + "</strong> 在同一台设备上确认。可交换现金与地产；发送后会立刻锁定其他动作，直到接受、拒绝或撤回。</p>" +
+      '<div class="mp-field mp-trade-to"><label for="tradeTo">交易对象（由对方确认）</label><select class="mp-input" id="tradeTo" data-trade-to>' + options + "</select></div>" +
+      '<div class="mp-trade-grid">' +
+      tradeSideHtml("你付出（" + me.name + "）", "你会付出现金（" + CURRENCY + "）", "tradeCashOffer", "offer", tradeDraft.offerCash, "你可以交出的地产", "offer", mine, tradeDraft.offerProps) +
+      tradeSideHtml("你索取（" + to.name + "）", "你希望对方付出现金（" + CURRENCY + "）", "tradeCashRequest", "request", tradeDraft.requestCash, "你可以索取的地产（属于 " + to.name + "）", "request", theirs, tradeDraft.requestProps) +
+      "</div>" +
+      '<p class="mp-form-hint">含建筑的色组不会出现在列表里（需先卖清整组建筑才能交易）；抵押地产可以交易，成交时接收方立刻支付该地产抵押金 10% 的过户利息（向上取整）。现金留空或 0 表示不交换现金。</p>' +
+      '<p class="mp-form-error" id="tradeError" role="alert"' + (tradeErrorText ? "" : " hidden") + ">" + esc(tradeErrorText || "") + "</p>" +
+      '<div class="mp-dialog-actions"><button type="button" class="mm-btn mp-btn" data-close-dialog="tradeDialog" data-game-sfx-click="common/ui-click">先看看</button>' +
+      '<button type="button" class="mm-btn mp-btn mp-btn--primary" data-trade-action="propose" data-focus-key="trade-propose">发送报价</button></div>';
+  }
+  function tradeListHtml(items) {
+    if (!items.length) return "<ul><li>无</li></ul>";
+    return "<ul>" + items.map(function (item) { return "<li>" + esc(item) + "</li>"; }).join("") + "</ul>";
+  }
+  function tradePendingHtml(message) {
+    var t = state.trade;
+    var from = state.players[t.from], to = state.players[t.to];
+    var give = [], get = [];
+    if (t.offerCash > 0) give.push(fmt(t.offerCash) + " " + CURRENCY);
+    t.offerProperties.forEach(function (idx) { give.push(spaceName(idx) + (state.titles[idx] && state.titles[idx].mortgaged ? "（抵押中）" : "")); });
+    if (t.requestCash > 0) get.push(fmt(t.requestCash) + " " + CURRENCY);
+    t.requestProperties.forEach(function (idx) { get.push(spaceName(idx) + (state.titles[idx] && state.titles[idx].mortgaged ? "（抵押中）" : "")); });
+    return '<div class="mp-trade-pending">' +
+      '<div class="mp-trade-party"><span class="mp-token" aria-hidden="true">' + tokenSvg(from.shape, from.color) + "</span><strong>" + esc(from.name) + "</strong>" + SWAP_ICON +
+      '<span class="mp-token" aria-hidden="true">' + tokenSvg(to.shape, to.color) + "</span><strong>" + esc(to.name) + "</strong></div>" +
+      '<p class="mp-trade-prompt">请把设备交给 <strong>' + esc(to.name) + "</strong> 确认：接受、拒绝，或由 " + esc(from.name) + " 撤回。确认前其他动作全部锁定。" + (message ? " " + esc(message) : "") + "</p>" +
+      '<div class="mp-trade-sides">' +
+      '<section class="mp-trade-side" aria-label="发起方付出"><h3>' + esc(from.name) + " 付出</h3>" + tradeListHtml(give) + "</section>" +
+      '<section class="mp-trade-side" aria-label="发起方换取"><h3>' + esc(from.name) + " 换取</h3>" + tradeListHtml(get) + "</section>" +
+      "</div>" +
+      '<p class="mp-trade-note">含抵押地产时，接收方在成交时立刻支付该地产抵押金 10% 的过户利息（向上取整）；现金不足则无法成交。接受后资产立即转移。</p>' +
+      '<p class="mp-form-error" id="tradeError" role="alert"' + (tradeErrorText ? "" : " hidden") + ">" + esc(tradeErrorText || "") + "</p>" +
+      '<div class="mp-trade-actions">' +
+      '<button type="button" class="mm-btn mp-btn mp-btn--primary" data-trade-action="accept" data-focus-key="trade-accept">' + esc(to.name) + "：接受交易</button>" +
+      '<button type="button" class="mm-btn mp-btn" data-trade-action="reject" data-focus-key="trade-reject">' + esc(to.name) + "：拒绝</button>" +
+      '<button type="button" class="mm-btn mp-btn" data-trade-action="cancel" data-focus-key="trade-cancel">' + esc(from.name) + "：撤回报价</button>" +
+      "</div></div>";
+  }
+  function renderTradeDialog() {
+    if (!state || !els.tradeBody) return;
+    if (state.trade) els.tradeBody.innerHTML = tradePendingHtml("");
+    else els.tradeBody.innerHTML = tradeComposeHtml();
+  }
+  function setTradeError(message) {
+    tradeErrorText = message || "";
+    var el = document.getElementById("tradeError");
+    if (el) {
+      el.textContent = tradeErrorText;
+      el.hidden = !tradeErrorText;
+    }
+  }
+  function openTradeDialog() {
+    if (!state) return;
+    if (!state.trade && !canProposeTrade()) {
+      sfx("common/error");
+      showToast("现在不能发起交易：只能在当前玩家掷骰前或行动后、且没有待办或进行中交易时发起。", "error");
+      return;
+    }
+    tradeErrorText = "";
+    if (!state.trade) { tradeDraft = null; ensureTradeDraft(); }
+    renderTradeDialog();
+    openDialog(els.tradeDialog);
+    window.setTimeout(function () {
+      if (!els.tradeDialog.open) return;
+      var target = state.trade ? els.tradeBody.querySelector('[data-focus-key="trade-accept"]') : els.tradeBody.querySelector("#tradeTo");
+      if (target) { try { target.focus({ preventScroll: true }); } catch (e) {} }
+    }, 50);
+  }
+  function handleTradeAction(kind) {
+    if (!state) return;
+    if (kind === "propose") {
+      readTradeDraftFromDom();
+      if (!tradeDraft || tradeDraft.to == null) { sfx("common/error"); setTradeError("请选择交易对象。"); return; }
+      var offerCash = tradeDraft.offerCash === "" ? 0 : Number(tradeDraft.offerCash);
+      var requestCash = tradeDraft.requestCash === "" ? 0 : Number(tradeDraft.requestCash);
+      var action = {
+        type: "proposeTrade", from: state.turn, to: tradeDraft.to,
+        offerCash: offerCash, offerProperties: tradeDraft.offerProps.slice(),
+        requestCash: requestCash, requestProperties: tradeDraft.requestProps.slice()
+      };
+      var res = R.tryApplyAction(state, action);
+      if (!res.ok) { sfx("common/error"); setTradeError(res.error.message || "交易报价无效。"); return; }
+      state = res.state;
+      tradeErrorText = "";
+      render();
+      sfx("common/ui-click");
+      renderTradeDialog();
+      window.setTimeout(function () {
+        if (!els.tradeDialog.open) return;
+        var accept = els.tradeBody.querySelector('[data-focus-key="trade-accept"]');
+        if (accept) { try { accept.focus({ preventScroll: true }); } catch (e) {} }
+      }, 50);
+      return;
+    }
+    if (!state.trade) return;
+    var t = state.trade;
+    var actor = kind === "cancel" ? t.from : t.to;
+    var type = kind === "accept" ? "acceptTrade" : kind === "reject" ? "rejectTrade" : kind === "cancel" ? "cancelTrade" : null;
+    if (!type) return;
+    var out = R.tryApplyAction(state, { type: type, player: actor });
+    if (!out.ok) { sfx("common/error"); setTradeError(out.error.message || "这个交易操作不能完成。"); return; }
+    state = out.state;
+    tradeErrorText = "";
+    tradeDraft = null;
+    renderTradeDialog();
+    closeDialog(els.tradeDialog);
+    render();
+    if (kind === "accept") { sfx("common/new-record"); showToast("交易成交，资产已转移。", "success"); }
+    else if (kind === "reject") { sfx("common/toggle"); showToast("已拒绝交易。", "info"); }
+    else { sfx("common/toggle"); showToast("已撤回交易报价。", "info"); }
+    window.setTimeout(function () { if (!els.tradeBtn.disabled) focusByKey("trade"); else focusPreferred(); }, 30);
+  }
+  function onTradeDomChange(e) {
+    var t = e.target;
+    if (!t || !t.matches) return;
+    if (t.matches("#tradeTo")) {
+      readTradeDraftFromDom();
+      tradeDraft.to = Number(t.value);
+      tradeDraft.requestProps = [];
+      tradeErrorText = "";
+      renderTradeDialog();
+      window.setTimeout(function () { var sel = document.getElementById("tradeTo"); if (sel) { try { sel.focus({ preventScroll: true }); } catch (err) {} } }, 20);
+      return;
+    }
+    if (t.matches("[data-trade-cash]") || t.matches("[data-trade-prop]")) readTradeDraftFromDom();
+  }
+  function onTradeBodyClick(e) {
+    var btn = e.target.closest ? e.target.closest("[data-trade-action]") : null;
+    if (!btn || btn.disabled) return;
+    var kind = btn.getAttribute("data-trade-action");
+    if (kind) { e.preventDefault(); handleTradeAction(kind); }
+  }
+
+  // ---- 事件绑定与启动 ---------------------------------------------------------
+  function bindEvents() {
+    els.rulesBtn.addEventListener("click", openRules);
+    els.newGameBtn.addEventListener("click", openSetup);
+    els.winnerAgainBtn.addEventListener("click", openSetup);
+    els.primaryBtn.addEventListener("click", handlePrimary);
+    els.tradeBtn.addEventListener("click", function () { if (!els.tradeBtn.disabled) openTradeDialog(); });
+    els.tradeBtnSide.addEventListener("click", function () { if (!els.tradeBtnSide.disabled) openTradeDialog(); });
+    els.resignBtn.addEventListener("click", handleResign);
+    els.startSetupBtn.addEventListener("click", startFromSetup);
+    els.mpBoard.addEventListener("click", onBoardClick);
+    els.decisionBar.addEventListener("click", onDecisionClick);
+    els.propertyBody.addEventListener("click", onPropertyClick);
+    els.tradeCloseBtn.addEventListener("click", function () { closeDialog(els.tradeDialog); });
+    els.playersList.addEventListener("click", function (e) {
+      // 点击玩家行（非按钮）不改规则状态；当前只选中其第一处地产（若有），方便查看资产。
+      var row = e.target && e.target.closest ? e.target.closest(".mp-player") : null;
+      if (!row) return;
+      var name = row.querySelector(".mp-player-name");
+      if (!name) return;
+      var idx = Array.prototype.indexOf.call(els.playersList.children, row);
+      if (idx < 0 || !state.players[idx]) return;
+      var owned = R.getPlayerProperties(state, idx);
+      if (owned.length) { selectedIndex = owned[0]; sfx("common/toggle", { gain: 0.45 }); render(); }
+    });
+    document.addEventListener("click", function (e) {
+      var closer = e.target && e.target.closest ? e.target.closest("[data-close-dialog]") : null;
+      if (!closer) return;
+      var d = document.getElementById(closer.getAttribute("data-close-dialog"));
+      if (d) closeDialog(d);
+    });
+    els.setupCounts.addEventListener("click", function (e) {
+      var btn = e.target.closest ? e.target.closest("[data-setup-count]") : null;
+      if (!btn || !setupDraft) return;
+      refreshSetupDraftFromInputs();
+      var n = Number(btn.getAttribute("data-setup-count"));
+      if (!Number.isInteger(n)) return;
+      setupDraft.count = Math.max(R.MIN_PLAYERS, Math.min(R.MAX_PLAYERS, n));
+      renderSetupDialog();
+    });
+    els.setupRows.addEventListener("input", function (e) {
+      var t = e.target;
+      if (t && t.matches && t.matches("[data-setup-name]") && setupDraft) {
+        setupDraft.names[Number(t.getAttribute("data-setup-name"))] = t.value;
+      }
+    });
+    els.tradeBody.addEventListener("input", onTradeDomChange);
+    els.tradeBody.addEventListener("change", onTradeDomChange);
+    els.tradeBody.addEventListener("click", onTradeBodyClick);
+  }
+
+  function boot() {
+    var names = readSettings() || DEFAULT_NAMES.slice();
+    try {
+      state = R.createGame({ players: names });
+    } catch (e) {
+      state = R.createGame({ players: DEFAULT_NAMES.slice() });
+    }
+    bindEvents();
+    render();
+    window.MonopolyApp = {
+      version: "1.0.0",
+      getState: function () { return state; },
+      /**
+       * 测试/调试用：直接采用一个由 MonopolyRules 生成的状态并重绘。
+       * 只用于本地调试与自动化验收；不是联机入口，也不会持久化对局。
+       */
+      adoptState: function (next) {
+        if (!next || !Array.isArray(next.players) || !Array.isArray(next.board) || next.board.length !== R.BOARD_SIZE || !Array.isArray(next.titles)) {
+          throw new Error("adoptState 需要 MonopolyRules 生成的完整状态");
+        }
+        state = JSON.parse(JSON.stringify(next));
+        selectedIndex = null;
+        recordedForGame = false;
+        lastLiveSeq = -1;
+        setupDraft = null;
+        tradeDraft = null;
+        tradeErrorText = "";
+        closeDialog(els.tradeDialog);
+        if (els.setupDialog.open) closeDialog(els.setupDialog);
+        render();
+        return state;
+      },
+      openRules: openRules,
+      openSetup: openSetup,
+      openTrade: openTradeDialog
+    };
+  }
+
+  boot();
+})();
+</script>
+<script src="/site-shell.js?v=29" defer></script>
+</body>
+</html>

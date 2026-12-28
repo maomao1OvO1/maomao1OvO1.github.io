@@ -1,0 +1,2293 @@
+<!DOCTYPE html>
+<!-- ============================================================
+     文件：games/xiangqi.html —— 中国象棋（经典 9×10 双人同屏，本地版）
+     ------------------------------------------------------------
+     【玩法】通行经典中国象棋规则：9 列 × 10 行，红方在下、黑方在上，红方先行；
+     红方：帅/仕/相/马/车/炮/兵，黑方：将/士/象/马/车/炮/卒。完整走子、蹩马腿、
+     塞象眼、相象不过河、仕士九宫、将帅九宫一步与将帅照面（飞将）、炮隔一子吃、
+     兵卒过河后可横走不可后退、不能送将、被将军必须应将；将死或困毙（无合法着法）
+     判负。三次重复按“通行简化：同一局面（棋盘 + 轮到谁）第 3 次出现判和”处理，
+     不区分长将/长捉、不设自然限着；双方也可以点“求和”并确认后和棋；规则弹窗
+     里写清了口径。没有原创玩法、没有魔改。
+     【规则模块】全部规则在 xiangqi-rules.js（window.XiangqiRules + CommonJS），
+     页面只做 UI、输入、音效、本地记录与对话框；未来联机服务端可直接 require
+     同一份规则求权威状态。页面不接任何成绩上报/榜单，也没有 AI；纯本地双人。
+     【本地记录】localStorage["xiangqi_stats_v1"] 保存已结束局数、红胜/黑胜/和棋
+     和最近结果（winner/reason/at）；localStorage["xiangqi_hints_v1"] 保存提示开关。
+     没有成绩上报脚本、没有远程请求；静音只用共享键 mm_sfx_muted（由 game-sfx.js 管）。
+     【美术】第一版「星屑软陶徽章」：深紫/梅子底、毛玻璃面板、圆角软陶小牌、上浅
+     下深 + 深色陶土底沿、奶油白粗图形、高光/内阴影、四角星与星屑小点，青绿/粉/金
+     点缀；亮暗双主题。棋盘、线条、九宫、炮位/兵位小刻线、楚河汉界文字全部用
+     CSS/SVG 渐变与文字自绘；棋子是软陶圆牌 + 汉字（系统字体，无外部字体）。
+     没有 emoji 美术、外链图片、图标库、AI 生图或官方素材；标题旁引用站点新图标
+     /assets/icons/icon-game-xiangqi.png（由站点统一生成）。
+     【共享依赖（版本沿用站点当前值）】
+       head：/site-config.js?v=9、/gate.js?v=6（defer）、../bg.css?v=8、
+       /responsive.css?v=4、/site-system.css?v=27、/site-icons.css?v=1、
+       /site-icons.js?v=1（defer, data-auto-icons）；正文图标同目录。
+       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=1、/site-shell.js?v=29（defer）。
+       音效只用现有 /sfx/ 事件：chess/move、chess/capture、chess/check、
+       chess/checkmate、chess/lose、chess/invalid、common/ui-click、common/toggle；
+       共享静音开关是 .game-sfx-toggle，首次真实手势后才会响，不新增音频文件。
+     【操作】点击棋子 → 点击可走点；或用 Tab 进入棋盘、方向键移焦点、回车/空格
+     选择与落子、Esc 取消选择。重新开始直接开新局；悔棋每次撤销最近一手，可连续
+     点到开局，仅对局进行中可用（终局后不可悔棋）；认输弹窗必须明确选红方或黑方；
+     求和要求在弹窗里点“双方同意，和棋”；规则按钮与规则速览里的按钮打开同一弹窗。
+     状态栏始终显示当前行棋方/将军/胜负，提示开关关闭后仍保留“将军”文字提示。
+     【修改注意】改规则先改 games/xiangqi-rules.js 和
+     games/test/xiangqi-rules.test.cjs，再同步这里的规则弹窗文字；改共享资源版本要按
+     站点约定递增引用处 ?v= 并同步 sw.js（本页不缓存棋局）。页面内联脚本只操作
+     本页 DOM 与本地存储；不要在这里加入上报/榜单调用。棋盘点击节点用 div[role=button]
+     是为了避开全站裸 button 的 !important 兜底样式；键盘处理在 onGridKeydown 里，
+     改造成原生 button 时务必把 Enter/Space 行为和 44px 触控一起复核。
+     ============================================================ -->
+<html lang="zh-CN">
+<head>
+<script src="/site-config.js?v=9"></script>
+<meta charset="UTF-8">
+<script defer src="/gate.js?v=6"></script>
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="中国象棋——经典 9×10 棋盘，红方先行、本地双人同屏对弈；完整走子/将军/将死/困毙/三次重复和棋规则，支持悔棋、认输、求和、规则弹窗与本地战绩。">
+<meta name="theme-color" content="#171026">
+<title>中国象棋 · 毛毛的网站</title>
+
+<!-- 规范地址与分享信息；分享卡由站点统一生成，不在页面加载图片。 -->
+<link rel="canonical" href="https://maomaowang.top/games/xiangqi.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="中国象棋">
+<meta property="og:description" content="经典 9×10 中国象棋，红先黑后，本地双人同屏；楚河汉界、星屑软陶第一版。">
+<meta property="og:url" content="https://maomaowang.top/games/xiangqi.html">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-xiangqi.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="中国象棋 星屑软陶棋子与楚河汉界棋盘 分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="中国象棋">
+<meta name="twitter:description" content="经典 9×10 中国象棋，红先黑后，本地双人同屏；楚河汉界、星屑软陶第一版。">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-xiangqi.png?v=1">
+
+<link rel="stylesheet" href="../bg.css?v=8">
+<link rel="stylesheet" href="/responsive.css?v=4">
+<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-icons.css?v=1">
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+
+<style>
+/* ============================================================================
+   本页视觉：星屑软陶徽章 · 第一版
+   阅读顺序：1) 亮暗 token；2) 页面骨架与星屑底；3) 页首；4) 状态栏与软陶徽章；
+   5) 棋盘框架/棋盘面/棋子；6) 操作按钮；7) 侧栏卡片与页脚；8) 弹窗；9) 响应式与
+   减弱动效。颜色全部落在下方变量里，亮暗主题只换变量，不改结构。
+   ========================================================================== */
+
+/* ---------- 1) 亮暗 token：亮色是奶油紫星屑，暗色是深紫/梅子底 ---------- */
+body.xq-page {
+  --xq-bg-top: #F8F2FD;
+  --xq-bg: #F1E8FA;
+  --xq-bg-bottom: #E8DAF4;
+  --xq-ink: #271532;
+  --xq-ink-2: #594569;
+  --xq-ink-3: #6A577B;
+  --xq-cream: #FFF8EC;
+  --xq-serif: "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", "KaiTi", serif;
+  --xq-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* 星屑/光场：同步覆盖站点 body.mm-page::before 的光团 token */
+  --mm-glow-1: rgba(255, 168, 202, .50);
+  --mm-glow-2: rgba(92, 208, 198, .34);
+  --mm-glow-3: rgba(255, 206, 128, .44);
+  --xq-dot-1: rgba(222, 108, 147, .48);
+  --xq-dot-2: rgba(60, 160, 152, .38);
+
+  /* 毛玻璃与描边 */
+  --xq-glass: rgba(255, 252, 255, .62);
+  --xq-glass-strong: rgba(255, 254, 255, .86);
+  --xq-glass-line: rgba(84, 52, 112, .16);
+  --xq-glass-hi: rgba(255, 255, 255, .78);
+  --xq-shadow: rgba(69, 37, 99, .15);
+  --xq-shadow-deep: rgba(46, 20, 70, .24);
+  --xq-focus: #1D6571;
+
+  /* 强调色（页面用） */
+  --xq-pink: #B7355E;
+  --xq-pink-bright: #F18BA8;
+  --xq-teal: #15736D;
+  --xq-teal-bright: #38B9AE;
+  --xq-gold: #9A6520;
+  --xq-gold-bright: #F2C97B;
+  --xq-gold-strong: #B57B2A;
+  --xq-gold-soft: rgba(242, 201, 123, .38);
+
+  /* 状态文字（在毛玻璃/浅底上保证对比） */
+  --xq-status-red: #9C2045;
+  --xq-status-black: #38204F;
+  --xq-status-check: #A81B44;
+  --xq-status-draw: #755017;
+
+  /* 标题旁标签 */
+  --xq-tag-bg: rgba(247, 220, 172, .92);
+  --xq-tag-ink: #57340D;
+  --xq-tag-border: rgba(154, 101, 32, .32);
+
+  /* 玩家牌 */
+  --xq-pill-bg: rgba(255, 253, 255, .56);
+  --xq-pill-line: rgba(84, 52, 112, .16);
+  --xq-pill-red-a: #FFF0EB;
+  --xq-pill-red-b: #FFD3CE;
+  --xq-pill-red-line: #C34A63;
+  --xq-pill-black-a: #F4EBFF;
+  --xq-pill-black-b: #DDCBF2;
+  --xq-pill-black-line: #55327D;
+
+  /* 棋盘：烘烤软陶板，亮暗都保留暖陶底，让深紫页面像托着一块软陶 */
+  --xq-board-a: #F8EAD7;
+  --xq-board-b: #EDCDB7;
+  --xq-board-c: #DDB5A2;
+  --xq-board-line: #7A3B55;
+  --xq-river-ink: #8B3A59;
+  --xq-river-wave: rgba(153, 62, 89, .54);
+  --xq-board-grain-1: rgba(102, 51, 73, .06);
+  --xq-board-grain-2: rgba(255, 255, 255, .09);
+  --xq-frame-hi: #C982AA;
+  --xq-frame-1: #9B4F82;
+  --xq-frame-2: #63316A;
+  --xq-frame-edge: #391C44;
+  --xq-frame-border: rgba(255, 239, 246, .38);
+  --xq-frame-sheen: rgba(255, 255, 255, .30);
+
+  /* 棋子（软陶圆牌；红方莓粉陶、黑方墨紫陶，字都是奶油白） */
+  --xq-piece-red-hi: #FFD3C7;
+  --xq-piece-red-1: #F28A8C;
+  --xq-piece-red-2: #CC3B5D;
+  --xq-piece-red-3: #9F2045;
+  --xq-piece-red-4: #6E1435;
+  --xq-piece-red-base: #480C24;
+  --xq-piece-red-ink: #FFF8EB;
+  --xq-piece-red-ring: rgba(255, 230, 208, .58);
+  --xq-piece-black-hi: #9E8DBD;
+  --xq-piece-black-1: #64537F;
+  --xq-piece-black-2: #3E2E59;
+  --xq-piece-black-3: #291E3B;
+  --xq-piece-black-4: #160F23;
+  --xq-piece-black-base: #090511;
+  --xq-piece-black-ink: #FFF3D8;
+  --xq-piece-black-ring: rgba(245, 214, 149, .78);
+
+  /* 棋盘标记/可走点 */
+  --xq-focus-board: #0C6765;
+  --xq-target: #0D6F68;
+  --xq-target-halo: rgba(13, 111, 104, .25);
+  --xq-capture: #B6225A;
+  --xq-capture-halo: rgba(182, 34, 90, .22);
+  --xq-selected-ring: #8A5715;
+  --xq-selected-glow: rgba(242, 201, 123, .60);
+  --xq-last-ring: #9A6520;
+  --xq-last-glow: rgba(242, 201, 123, .34);
+  --xq-check-ring: #C11F4F;
+  --xq-check-glow: rgba(193, 31, 79, .32);
+
+  /* 侧栏卡片与统计块 */
+  --xq-card-a: rgba(255, 253, 255, .72);
+  --xq-card-b: rgba(251, 244, 255, .54);
+  --xq-tile-bg: rgba(255, 255, 255, .56);
+  --xq-tile-line: rgba(84, 52, 112, .12);
+  --xq-rule-red: #9C2045;
+  --xq-rule-black: #38204F;
+
+  /* 弹窗：需要不透明面，避免透出下层文字 */
+  --xq-dialog-a: #FBF7FF;
+  --xq-dialog-b: #F1E6FA;
+  --xq-dialog-border: rgba(255, 255, 255, .72);
+  --xq-dialog-edge: rgba(73, 37, 102, .30);
+  --xq-dialog-line: rgba(84, 52, 112, .16);
+  --xq-dialog-note: #594469;
+
+  /* 软陶按钮变量：上浅下深 + 深色陶土底沿（box-shadow 第三层） */
+  --xq-btn-primary-a: #8E5CB6;
+  --xq-btn-primary-b: #5A2C82;
+  --xq-btn-primary-edge: #311549;
+  --xq-btn-teal-a: #349E95;
+  --xq-btn-teal-b: #16716E;
+  --xq-btn-teal-edge: #0B4242;
+  --xq-btn-rose-a: #D26380;
+  --xq-btn-rose-b: #98314F;
+  --xq-btn-rose-edge: #531A32;
+  --xq-btn-gold-a: #F2C87E;
+  --xq-btn-gold-b: #C18B43;
+  --xq-btn-gold-edge: #6C461B;
+  --xq-btn-gold-ink: #29172F;
+  --xq-btn-soft-a: rgba(255, 253, 255, .94);
+  --xq-btn-soft-b: rgba(232, 219, 247, .94);
+  --xq-btn-soft-edge: rgba(84, 53, 112, .45);
+  --xq-btn-soft-ink: #3B2452;
+  --xq-btn-soft-border: rgba(84, 53, 112, .24);
+  --xq-btn-edge-soft: rgba(40, 18, 60, .20);
+  --xq-choice-bg: rgba(255, 255, 255, .58);
+}
+
+body.dark-mode.xq-page,
+html[data-theme="dark"] body.xq-page {
+  --xq-bg-top: #1B0F2C;
+  --xq-bg: #150C23;
+  --xq-bg-bottom: #211132;
+  --xq-ink: #F7EDFF;
+  --xq-ink-2: #CEBCE2;
+  --xq-ink-3: #B7A5CE;
+  --xq-cream: #FFF5E2;
+
+  --mm-glow-1: rgba(168, 105, 255, .34);
+  --mm-glow-2: rgba(53, 199, 187, .22);
+  --mm-glow-3: rgba(255, 161, 99, .22);
+  --xq-dot-1: rgba(255, 221, 166, .62);
+  --xq-dot-2: rgba(109, 228, 216, .48);
+
+  --xq-glass: rgba(40, 25, 61, .68);
+  --xq-glass-strong: rgba(50, 32, 75, .88);
+  --xq-glass-line: rgba(245, 225, 255, .13);
+  --xq-glass-hi: rgba(255, 255, 255, .13);
+  --xq-shadow: rgba(3, 1, 9, .48);
+  --xq-shadow-deep: rgba(0, 0, 0, .50);
+  --xq-focus: #8FF0E5;
+
+  --xq-pink: #F28BA8;
+  --xq-pink-bright: #FFA2BA;
+  --xq-teal: #62D3C6;
+  --xq-teal-bright: #7FE8DD;
+  --xq-gold: #F2C97B;
+  --xq-gold-bright: #FFD994;
+  --xq-gold-strong: #F2C97B;
+  --xq-gold-soft: rgba(255, 217, 148, .24);
+
+  --xq-status-red: #FFA6B8;
+  --xq-status-black: #F5D49B;
+  --xq-status-check: #FFB0BF;
+  --xq-status-draw: #EBC67F;
+
+  --xq-tag-bg: rgba(242, 201, 123, .16);
+  --xq-tag-ink: #F6D79D;
+  --xq-tag-border: rgba(242, 201, 123, .32);
+
+  --xq-pill-bg: rgba(37, 22, 58, .62);
+  --xq-pill-line: rgba(245, 225, 255, .13);
+  --xq-pill-red-a: rgba(114, 34, 65, .76);
+  --xq-pill-red-b: rgba(75, 23, 55, .80);
+  --xq-pill-red-line: #FFA0B5;
+  --xq-pill-black-a: rgba(69, 45, 99, .86);
+  --xq-pill-black-b: rgba(42, 25, 67, .86);
+  --xq-pill-black-line: #F2C97B;
+
+  --xq-board-a: #F1DCC6;
+  --xq-board-b: #DFBCA3;
+  --xq-board-c: #C99888;
+  --xq-board-line: #592941;
+  --xq-river-ink: #7D3352;
+  --xq-river-wave: rgba(146, 55, 84, .52);
+  --xq-board-grain-1: rgba(84, 39, 61, .07);
+  --xq-board-grain-2: rgba(255, 255, 255, .08);
+  --xq-frame-hi: #A272B8;
+  --xq-frame-1: #70458E;
+  --xq-frame-2: #3E245A;
+  --xq-frame-edge: #1B0D2C;
+  --xq-frame-border: rgba(255, 235, 255, .22);
+  --xq-frame-sheen: rgba(255, 255, 255, .20);
+
+  --xq-card-a: rgba(50, 31, 76, .78);
+  --xq-card-b: rgba(33, 19, 52, .70);
+  --xq-tile-bg: rgba(255, 255, 255, .065);
+  --xq-tile-line: rgba(245, 225, 255, .10);
+  --xq-rule-red: #FFA6B8;
+  --xq-rule-black: #F5D49B;
+
+  --xq-dialog-a: #2B1A40;
+  --xq-dialog-b: #1E112F;
+  --xq-dialog-border: rgba(245, 225, 255, .16);
+  --xq-dialog-edge: rgba(0, 0, 0, .55);
+  --xq-dialog-line: rgba(245, 225, 255, .13);
+  --xq-dialog-note: #CEBCE2;
+
+  --xq-btn-soft-a: rgba(86, 59, 117, .86);
+  --xq-btn-soft-b: rgba(52, 33, 78, .92);
+  --xq-btn-soft-edge: rgba(9, 4, 17, .82);
+  --xq-btn-soft-ink: #F6EBFF;
+  --xq-btn-soft-border: rgba(246, 225, 255, .22);
+  --xq-btn-edge-soft: rgba(0, 0, 0, .42);
+  --xq-choice-bg: rgba(255, 255, 255, .055);
+}
+
+/* ---------- 2) 页面骨架与星屑底 ---------- */
+body.xq-page {
+  position: relative;
+  color: var(--xq-ink);
+  background-color: var(--xq-bg);
+  background-image:
+    linear-gradient(180deg, var(--xq-bg-top) 0%, var(--xq-bg) 46%, var(--xq-bg-bottom) 100%),
+    radial-gradient(circle, var(--xq-dot-1) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle, var(--xq-dot-2) 0 1px, transparent 1.7px);
+  background-repeat: no-repeat, repeat, repeat;
+  background-size: auto, 220px 200px, 330px 290px;
+  background-position: center, 12px 18px, 118px 78px;
+}
+.xq-main { display: block; }
+.xq-wrap {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding-left: clamp(10px, 2vw, 24px);
+  padding-right: clamp(10px, 2vw, 24px);
+}
+.xq-page a { color: inherit; }
+.xq-page button { font-family: inherit; }
+.xq-page :where(a, button, [role="button"]):focus-visible {
+  outline: 3px solid var(--xq-focus);
+  outline-offset: 3px;
+}
+.xq-page .mm-back-home { z-index: 1250; }
+.xq-sr {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.xq-skip { display: none; }
+
+/* ---------- 3) 页首：紧凑的标题与星屑装饰 ---------- */
+.xq-hero {
+  position: relative;
+  padding: clamp(8px, 1.6vw, 18px) 0 clamp(6px, 1.2vw, 12px);
+}
+.xq-hero__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.xq-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: .06em;
+  color: var(--xq-ink-2);
+}
+.xq-kicker .xq-star {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--xq-gold-strong);
+}
+.xq-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--xq-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--xq-gold-strong);
+  text-underline-offset: 4px;
+  border-radius: 8px;
+  touch-action: manipulation;
+}
+.xq-back .xq-ico { width: 16px; height: 16px; }
+.xq-title {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 6px 0 6px;
+  font-family: var(--xq-serif);
+  font-size: clamp(30px, 3.5vw, 43px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: .03em;
+  color: var(--xq-ink);
+}
+.xq-title__icon {
+  width: 58px;
+  height: 58px;
+  flex: none;
+  object-fit: contain;
+  filter: drop-shadow(0 5px 7px var(--xq-shadow-deep));
+}
+.xq-title__tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--xq-tag-border);
+  border-radius: 12px;
+  background: var(--xq-tag-bg);
+  color: var(--xq-tag-ink);
+  font-family: var(--mm-font, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: .03em;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 var(--xq-tag-border), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.xq-lead {
+  position: relative;
+  z-index: 1;
+  max-width: 880px;
+  margin: 0;
+  font-size: clamp(13px, 1.2vw, 14.5px);
+  line-height: 1.68;
+  color: var(--xq-ink-2);
+}
+.xq-constellation {
+  position: absolute;
+  right: clamp(2px, 2.2vw, 26px);
+  top: 42px;
+  width: 240px;
+  height: 150px;
+  pointer-events: none;
+  color: var(--xq-gold-bright);
+}
+.xq-constellation svg { position: absolute; display: block; }
+.xq-constellation .xq-c-big { right: 30px; top: 8px; width: 96px; height: 96px; color: var(--xq-gold-bright); transform: rotate(8deg); filter: drop-shadow(0 8px 12px var(--xq-shadow)); }
+.xq-constellation .xq-c-mid { right: 132px; top: 38px; width: 44px; height: 44px; color: var(--xq-teal-bright); transform: rotate(-12deg); }
+.xq-constellation .xq-c-small { right: 12px; top: 108px; width: 30px; height: 30px; color: var(--xq-pink-bright); transform: rotate(14deg); }
+.xq-constellation .xq-c-dot { position: absolute; display: block; border-radius: 50%; }
+.xq-constellation .xq-c-dot--a { right: 150px; top: 18px; width: 8px; height: 8px; background: var(--xq-pink-bright); box-shadow: 0 0 12px var(--xq-pink-bright); }
+.xq-constellation .xq-c-dot--b { right: 86px; top: 122px; width: 6px; height: 6px; background: var(--xq-teal-bright); box-shadow: 0 0 10px var(--xq-teal-bright); }
+.xq-constellation .xq-c-dot--c { right: 198px; top: 96px; width: 5px; height: 5px; background: var(--xq-gold-bright); }
+.xq-constellation .xq-c-ring { position: absolute; right: 40px; top: 24px; width: 126px; height: 126px; border-radius: 50%; border: 1px dashed var(--xq-gold-soft); transform: rotate(-18deg); }
+
+/* ---------- 4) 对局布局、状态栏与软陶徽章 ---------- */
+.xq-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 590px) minmax(280px, 370px);
+  justify-content: center;
+  align-items: start;
+  gap: clamp(18px, 2.6vw, 34px);
+  margin-top: 4px;
+}
+.xq-play {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+.xq-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.xq-status-panel {
+  width: 100%;
+  max-width: 510px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--xq-glass-line);
+  border-radius: 20px;
+  background: linear-gradient(160deg, var(--xq-glass-strong), var(--xq-glass));
+  box-shadow: 0 10px 22px var(--xq-shadow), inset 0 1px 0 var(--xq-glass-hi), inset 0 -1px 0 rgba(30, 10, 44, .12);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(135%);
+}
+.xq-player-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 7px 5px 6px;
+  border: 1px solid var(--xq-pill-line);
+  border-radius: 14px;
+  background: var(--xq-pill-bg);
+  box-shadow: inset 0 1px 0 var(--xq-glass-hi);
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease;
+}
+.xq-player-pill--red.is-active {
+  border-color: var(--xq-pill-red-line);
+  background: linear-gradient(180deg, var(--xq-pill-red-a), var(--xq-pill-red-b));
+  box-shadow: 0 0 0 2px var(--xq-capture-halo), 0 5px 0 rgba(132, 36, 63, .18), inset 0 1px 0 rgba(255, 255, 255, .48);
+  transform: translateY(-1px);
+}
+.xq-player-pill--black.is-active {
+  border-color: var(--xq-pill-black-line);
+  background: linear-gradient(180deg, var(--xq-pill-black-a), var(--xq-pill-black-b));
+  box-shadow: 0 0 0 2px var(--xq-gold-soft), 0 5px 0 rgba(52, 27, 79, .22), inset 0 1px 0 rgba(255, 255, 255, .35);
+  transform: translateY(-1px);
+}
+.xq-player-pill.is-winner {
+  border-color: var(--xq-gold-strong);
+  box-shadow: 0 0 0 2px var(--xq-gold-soft), inset 0 1px 0 rgba(255, 255, 255, .40);
+}
+.xq-player-pill--red.is-winner { background: linear-gradient(180deg, var(--xq-pill-red-a), var(--xq-pill-red-b)); }
+.xq-player-pill--black.is-winner { background: linear-gradient(180deg, var(--xq-pill-black-a), var(--xq-pill-black-b)); }
+.xq-pill-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; line-height: 1.1; }
+.xq-pill-copy b { font-size: 13px; font-weight: 800; color: var(--xq-ink); white-space: nowrap; }
+.xq-pill-copy small { font-size: 10.5px; font-weight: 600; color: var(--xq-ink-2); white-space: nowrap; }
+.xq-mini-stone {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  font-family: var(--xq-serif);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--xq-piece-red-ink);
+  background: radial-gradient(circle at 34% 26%, var(--xq-piece-red-hi) 0%, var(--xq-piece-red-1) 24%, var(--xq-piece-red-2) 58%, var(--xq-piece-red-3) 86%, var(--xq-piece-red-4) 100%);
+  border: 1px solid var(--xq-piece-red-ring);
+  box-shadow: 0 2px 0 var(--xq-piece-red-base), 0 4px 6px rgba(46, 18, 40, .30), inset 0 1px 1px rgba(255, 255, 255, .58), inset 0 -2px 3px rgba(83, 15, 38, .30);
+  text-shadow: 0 1px 0 rgba(82, 13, 36, .50);
+}
+.xq-player-pill--black .xq-mini-stone {
+  color: var(--xq-piece-black-ink);
+  background: radial-gradient(circle at 34% 26%, var(--xq-piece-black-hi) 0%, var(--xq-piece-black-1) 25%, var(--xq-piece-black-2) 60%, var(--xq-piece-black-3) 88%, var(--xq-piece-black-4) 100%);
+  border-color: var(--xq-piece-black-ring);
+  box-shadow: 0 2px 0 var(--xq-piece-black-base), 0 4px 6px rgba(12, 6, 22, .32), inset 0 1px 1px rgba(255, 255, 255, .26), inset 0 -2px 3px rgba(0, 0, 0, .38);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .55);
+}
+.xq-status {
+  min-width: 0;
+  text-align: center;
+}
+.xq-status strong {
+  display: block;
+  font-size: clamp(17px, 2vw, 21px);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: .02em;
+  color: var(--xq-ink);
+}
+.xq-status span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--xq-ink-2);
+  overflow-wrap: anywhere;
+}
+.xq-status-panel[data-tone="red"] .xq-status strong { color: var(--xq-status-red); }
+.xq-status-panel[data-tone="black"] .xq-status strong { color: var(--xq-status-black); }
+.xq-status-panel[data-tone="check"] .xq-status strong { color: var(--xq-status-check); }
+.xq-status-panel[data-tone="draw"] .xq-status strong { color: var(--xq-status-draw); }
+
+/* ---------- 5) 棋盘：框架、棋面、自绘纹样与软陶棋子 ---------- */
+.xq-board-area {
+  position: relative;
+  width: 100%;
+  max-width: 510px;
+  margin: 0 auto;
+  container-type: inline-size;
+}
+.xq-board-frame {
+  position: relative;
+  padding: clamp(6px, 1.3vw, 12px);
+  border: 1px solid var(--xq-frame-border);
+  border-radius: clamp(20px, 3vw, 30px);
+  background:
+    linear-gradient(180deg, var(--xq-frame-hi) 0%, var(--xq-frame-1) 38%, var(--xq-frame-2) 100%);
+  box-shadow:
+    0 7px 0 var(--xq-frame-edge),
+    0 15px 26px var(--xq-shadow-deep),
+    inset 0 2px 0 var(--xq-frame-sheen),
+    inset 0 -4px 7px rgba(20, 8, 32, .35);
+}
+.xq-board {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 97 / 107;
+  overflow: hidden;
+  border-radius: clamp(15px, 2.1vw, 21px);
+  background:
+    radial-gradient(120% 90% at 22% 0%, rgba(255, 255, 255, .52), transparent 55%),
+    radial-gradient(92% 70% at 86% 96%, rgba(92, 43, 72, .22), transparent 62%),
+    repeating-linear-gradient(101deg, var(--xq-board-grain-1) 0 1.2px, transparent 1.2px 9px, var(--xq-board-grain-2) 9px 10.2px, transparent 10.2px 22px),
+    linear-gradient(155deg, var(--xq-board-a) 0%, var(--xq-board-b) 58%, var(--xq-board-c) 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, .55),
+    inset 0 -4px 8px rgba(83, 37, 56, .28),
+    inset 0 0 0 2px rgba(255, 248, 236, .34);
+}
+.xq-board.is-finished { filter: saturate(.94); }
+.xq-board-art {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--xq-board-line);
+  pointer-events: none;
+}
+.xq-board-lines { fill: none; stroke: currentColor; stroke-width: .55; stroke-linecap: round; }
+.xq-board-lines .xq-border-line { stroke-width: .85; }
+.xq-mark { fill: none; stroke: currentColor; stroke-width: .44; stroke-linecap: round; }
+.xq-river-wave { fill: none; stroke: var(--xq-river-wave); stroke-width: .36; stroke-linecap: round; }
+.xq-river-text {
+  fill: var(--xq-river-ink);
+  font-family: var(--xq-serif);
+  font-size: 7.1px;
+  font-weight: 700;
+  letter-spacing: .8px;
+}
+.xq-grid {
+  position: absolute;
+  left: 3.6082%;
+  top: 3.2710%;
+  width: 92.7835%;
+  height: 93.4579%;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-rows: repeat(10, minmax(0, 1fr));
+}
+.xq-point {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.xq-board.is-finished .xq-point { cursor: default; }
+.xq-point:focus { outline: none; }
+.xq-point:focus-visible {
+  outline: 3px solid var(--xq-focus-board);
+  outline-offset: -4px;
+  border-radius: 9px;
+  z-index: 6;
+}
+@media (hover: hover) and (pointer: fine) {
+  .xq-board:not(.is-finished) .xq-point:hover .xq-piece { transform: translateY(-8%) scale(1.03); filter: brightness(1.04); }
+}
+.xq-point.is-target::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  width: 22%;
+  height: 22%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--xq-target);
+  box-shadow: 0 0 0 2px rgba(255, 250, 235, .82), 0 0 0 6px var(--xq-target-halo);
+  pointer-events: none;
+}
+.xq-point.is-target.is-capture::after {
+  width: 88%;
+  height: 88%;
+  background: transparent;
+  border: 3px solid var(--xq-capture);
+  box-shadow: 0 0 0 2px rgba(255, 250, 235, .60), 0 0 0 6px var(--xq-capture-halo);
+}
+.xq-point.is-last-to::before,
+.xq-point.is-last-from::before {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.xq-point.is-last-to::before {
+  left: 4%;
+  top: 4%;
+  right: 4%;
+  bottom: 4%;
+  z-index: 1;
+  border: 2px solid var(--xq-last-ring);
+  box-shadow: 0 0 0 4px var(--xq-last-glow);
+}
+.xq-point.is-last-from::before {
+  left: 20%;
+  top: 20%;
+  right: 20%;
+  bottom: 20%;
+  z-index: 1;
+  border: 2px dashed var(--xq-last-ring);
+  opacity: .62;
+}
+.xq-piece {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 86%;
+  aspect-ratio: 1 / 1;
+  flex: none;
+  border-radius: 50%;
+  font-family: var(--xq-serif);
+  font-size: 18px;
+  font-size: 4.8cqw;
+  font-size: max(15px, 4.8cqw);
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-3%);
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.xq-piece::before {
+  content: "";
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 246, 226, .36);
+  pointer-events: none;
+}
+.xq-piece::after {
+  content: "";
+  position: absolute;
+  left: 17%;
+  top: 11%;
+  width: 40%;
+  height: 24%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, .46), transparent 70%);
+  transform: rotate(-18deg);
+  pointer-events: none;
+}
+.xq-piece__char { position: relative; z-index: 1; transform: translateY(-1%); }
+.xq-piece--red {
+  color: var(--xq-piece-red-ink);
+  background: radial-gradient(circle at 34% 26%, var(--xq-piece-red-hi) 0%, var(--xq-piece-red-1) 24%, var(--xq-piece-red-2) 58%, var(--xq-piece-red-3) 86%, var(--xq-piece-red-4) 100%);
+  border: 1.5px solid var(--xq-piece-red-ring);
+  box-shadow:
+    0 3px 0 var(--xq-piece-red-base),
+    0 5px 8px rgba(46, 18, 40, .38),
+    inset 0 2px 2px rgba(255, 255, 255, .58),
+    inset 0 -3px 4px rgba(83, 15, 38, .34);
+  text-shadow: 0 1px 0 rgba(82, 13, 36, .55);
+}
+.xq-piece--black {
+  color: var(--xq-piece-black-ink);
+  background: radial-gradient(circle at 34% 26%, var(--xq-piece-black-hi) 0%, var(--xq-piece-black-1) 25%, var(--xq-piece-black-2) 60%, var(--xq-piece-black-3) 88%, var(--xq-piece-black-4) 100%);
+  border: 1.5px solid var(--xq-piece-black-ring);
+  box-shadow:
+    0 3px 0 var(--xq-piece-black-base),
+    0 5px 8px rgba(12, 6, 22, .36),
+    inset 0 2px 2px rgba(255, 255, 255, .26),
+    inset 0 -3px 4px rgba(0, 0, 0, .40);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .55);
+}
+.xq-point.is-selected .xq-piece {
+  transform: translateY(-9%) scale(1.05);
+  box-shadow:
+    0 3px 0 var(--xq-piece-red-base),
+    0 6px 10px rgba(46, 18, 40, .42),
+    0 0 0 3px var(--xq-selected-ring),
+    0 0 0 7px var(--xq-selected-glow),
+    inset 0 2px 2px rgba(255, 255, 255, .58),
+    inset 0 -3px 4px rgba(83, 15, 38, .34);
+}
+.xq-point.is-selected .xq-piece--black {
+  box-shadow:
+    0 3px 0 var(--xq-piece-black-base),
+    0 6px 10px rgba(12, 6, 22, .40),
+    0 0 0 3px var(--xq-selected-ring),
+    0 0 0 7px var(--xq-selected-glow),
+    inset 0 2px 2px rgba(255, 255, 255, .26),
+    inset 0 -3px 4px rgba(0, 0, 0, .40);
+}
+.xq-point.is-check .xq-piece {
+  animation: xqCheckPulse 1.6s ease-in-out infinite;
+  box-shadow:
+    0 3px 0 var(--xq-piece-red-base),
+    0 5px 8px rgba(46, 18, 40, .38),
+    0 0 0 3px var(--xq-check-ring),
+    0 0 16px 4px var(--xq-check-glow),
+    inset 0 2px 2px rgba(255, 255, 255, .58),
+    inset 0 -3px 4px rgba(83, 15, 38, .34);
+}
+.xq-point.is-check .xq-piece--black {
+  box-shadow:
+    0 3px 0 var(--xq-piece-black-base),
+    0 5px 8px rgba(12, 6, 22, .36),
+    0 0 0 3px var(--xq-check-ring),
+    0 0 16px 4px var(--xq-check-glow),
+    inset 0 2px 2px rgba(255, 255, 255, .26),
+    inset 0 -3px 4px rgba(0, 0, 0, .40);
+}
+@keyframes xqCheckPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.10); }
+}
+.xq-spark {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  pointer-events: none;
+  color: var(--xq-gold-bright);
+  filter: drop-shadow(0 4px 6px var(--xq-shadow));
+}
+.xq-spark svg { display: block; width: 100%; height: 100%; }
+.xq-spark--a { width: clamp(24px, 3.4vw, 36px); height: clamp(24px, 3.4vw, 36px); right: -4px; top: -11px; transform: rotate(12deg); }
+.xq-spark--b { width: clamp(18px, 2.6vw, 28px); height: clamp(18px, 2.6vw, 28px); left: -3px; bottom: -9px; color: var(--xq-teal-bright); transform: rotate(-10deg); }
+.xq-stardust {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--xq-pink-bright);
+  box-shadow: 0 0 10px var(--xq-pink-bright);
+  pointer-events: none;
+}
+.xq-stardust--a { left: 12%; top: -5px; }
+.xq-stardust--b { right: 15%; bottom: -7px; width: 5px; height: 5px; background: var(--xq-gold-bright); box-shadow: 0 0 8px var(--xq-gold-bright); }
+.xq-board-note {
+  margin: 0;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--xq-ink-2);
+}
+.xq-message {
+  margin: 0;
+  min-height: 1.55em;
+  text-align: center;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--xq-ink-2);
+}
+
+/* ---------- 6) 操作按钮：软陶小牌 ---------- */
+.xq-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 540px;
+  margin: 0 auto;
+  padding: 2px 0 0;
+}
+/* 默认墨色放在 (0,1,0) 的 .xq-btn 上；--soft/--gold/hint/静音等变体在其后覆盖。
+   不要把它写回 .xq-btn.mm-btn（(0,2,0) 会压过变体，导致浅底按钮变成奶油白字）。 */
+.xq-btn { --xq-btn-ink: var(--xq-cream); }
+.xq-btn.mm-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 14px;
+  background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b)));
+  color: var(--xq-btn-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    0 4px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
+    0 7px 13px var(--xq-btn-edge-soft),
+    inset 0 2px 0 rgba(255, 255, 255, .30),
+    inset 0 -2px 4px rgba(0, 0, 0, .16);
+  transition: transform .12s ease, filter .12s ease, box-shadow .12s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .xq-btn.mm-btn:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+    background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b)));
+    color: var(--xq-btn-ink);
+    box-shadow:
+      0 5px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
+      0 9px 16px var(--xq-btn-edge-soft),
+      inset 0 2px 0 rgba(255, 255, 255, .34),
+      inset 0 -2px 4px rgba(0, 0, 0, .16);
+  }
+}
+.xq-btn.mm-btn:active,
+.xq-btn.mm-btn.is-pressed {
+  transform: translateY(2px) !important;
+  filter: brightness(.97);
+  background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b))) !important;
+  color: var(--xq-btn-ink) !important;
+  border-color: rgba(255, 255, 255, .22) !important;
+  box-shadow:
+    0 2px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
+    0 4px 8px var(--xq-btn-edge-soft),
+    inset 0 1px 0 rgba(255, 255, 255, .24),
+    inset 0 -1px 3px rgba(0, 0, 0, .18) !important;
+}
+.xq-btn.mm-btn:disabled {
+  opacity: .52;
+  filter: saturate(.55);
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: 0 2px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)), inset 0 1px 0 rgba(255, 255, 255, .20) !important;
+  transform: none !important;
+}
+.xq-btn.mm-btn .xq-ico { width: 17px; height: 17px; flex: none; }
+.xq-btn--primary { --xq-btn-bg-a: var(--xq-btn-primary-a); --xq-btn-bg-b: var(--xq-btn-primary-b); --xq-btn-bg-edge: var(--xq-btn-primary-edge); --xq-btn-ink: var(--xq-cream); }
+.xq-btn--teal { --xq-btn-bg-a: var(--xq-btn-teal-a); --xq-btn-bg-b: var(--xq-btn-teal-b); --xq-btn-bg-edge: var(--xq-btn-teal-edge); --xq-btn-ink: var(--xq-cream); }
+.xq-btn--rose { --xq-btn-bg-a: var(--xq-btn-rose-a); --xq-btn-bg-b: var(--xq-btn-rose-b); --xq-btn-bg-edge: var(--xq-btn-rose-edge); --xq-btn-ink: var(--xq-cream); }
+.xq-btn--gold {
+  --xq-btn-bg-a: var(--xq-btn-gold-a);
+  --xq-btn-bg-b: var(--xq-btn-gold-b);
+  --xq-btn-bg-edge: var(--xq-btn-gold-edge);
+  --xq-btn-ink: var(--xq-btn-gold-ink);
+  border-color: rgba(255, 255, 255, .30);
+}
+.xq-btn--soft {
+  --xq-btn-bg-a: var(--xq-btn-soft-a);
+  --xq-btn-bg-b: var(--xq-btn-soft-b);
+  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
+  --xq-btn-ink: var(--xq-btn-soft-ink);
+  --xq-btn-edge-soft: rgba(40, 18, 60, .18);
+  border-color: var(--xq-btn-soft-border);
+  box-shadow:
+    0 4px 0 var(--xq-btn-soft-edge),
+    0 7px 13px var(--xq-btn-edge-soft),
+    inset 0 2px 0 rgba(255, 255, 255, .55),
+    inset 0 -2px 4px rgba(60, 30, 86, .10);
+}
+.xq-btn--icon { width: 44px; min-width: 44px; padding: 0; }
+.xq-btn--tiny { min-height: 44px; font-size: 12.5px; padding: 0 12px; }
+/* 提示按钮：开=青绿软陶；关=柔和陶牌；用变量让覆盖逻辑集中在一处 */
+.xq-hint-btn {
+  --xq-btn-bg-a: var(--xq-btn-soft-a);
+  --xq-btn-bg-b: var(--xq-btn-soft-b);
+  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
+  --xq-btn-ink: var(--xq-btn-soft-ink);
+  --xq-btn-edge-soft: rgba(40, 18, 60, .18);
+  border-color: var(--xq-btn-soft-border);
+}
+.xq-hint-btn[aria-pressed="true"] {
+  --xq-btn-bg-a: var(--xq-btn-teal-a);
+  --xq-btn-bg-b: var(--xq-btn-teal-b);
+  --xq-btn-bg-edge: var(--xq-btn-teal-edge);
+  --xq-btn-ink: var(--xq-cream);
+  border-color: rgba(255, 255, 255, .24);
+}
+.xq-btn.mm-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b))) !important;
+  color: var(--xq-btn-ink) !important;
+  border-color: rgba(255, 255, 255, .24) !important;
+  box-shadow:
+    0 4px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
+    0 7px 13px var(--xq-btn-edge-soft),
+    inset 0 2px 0 rgba(255, 255, 255, .30),
+    inset 0 -2px 4px rgba(0, 0, 0, .16) !important;
+}
+.xq-btn.mm-btn[aria-pressed="true"]:active,
+.xq-btn.mm-btn[aria-pressed="true"].is-pressed {
+  transform: translateY(2px) !important;
+  box-shadow:
+    0 2px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
+    0 4px 8px var(--xq-btn-edge-soft),
+    inset 0 1px 0 rgba(255, 255, 255, .24) !important;
+}
+/* 共享静音开关：静音（aria-pressed=true）用柔和陶牌 + 降低亮度，区别于“提示开启” */
+.xq-btn.game-sfx-toggle {
+  --xq-btn-bg-a: var(--xq-btn-soft-a);
+  --xq-btn-bg-b: var(--xq-btn-soft-b);
+  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
+  --xq-btn-ink: var(--xq-btn-soft-ink);
+  --xq-btn-edge-soft: rgba(40, 18, 60, .18);
+  border-color: var(--xq-btn-soft-border);
+  padding-left: 11px;
+  padding-right: 12px;
+  font-size: 12.5px;
+}
+.xq-btn.game-sfx-toggle[aria-pressed="true"] {
+  --xq-btn-bg-a: var(--xq-btn-soft-a);
+  --xq-btn-bg-b: var(--xq-btn-soft-b);
+  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
+  --xq-btn-ink: var(--xq-btn-soft-ink);
+  opacity: .80;
+}
+.xq-btn.game-sfx-toggle .game-sfx-label { line-height: 1; }
+.xq-btn.game-sfx-toggle .game-sfx-ico { flex: none; }
+
+/* ---------- 7) 侧栏卡片、统计块、规则速览、页脚 ---------- */
+.xq-card {
+  position: relative;
+  padding: clamp(14px, 1.7vw, 18px);
+  border: 1px solid var(--xq-glass-line);
+  border-radius: 22px;
+  background: linear-gradient(158deg, var(--xq-card-a), var(--xq-card-b));
+  color: var(--xq-ink);
+  box-shadow:
+    0 12px 26px var(--xq-shadow),
+    inset 0 1px 0 var(--xq-glass-hi),
+    inset 0 -1px 0 rgba(28, 10, 40, .10);
+  -webkit-backdrop-filter: blur(16px) saturate(132%);
+  backdrop-filter: blur(16px) saturate(132%);
+}
+.xq-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-family: var(--mm-font, system-ui, sans-serif);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--xq-ink);
+}
+.xq-card h2 .xq-star { width: 16px; height: 16px; flex: none; color: var(--xq-gold-strong); }
+.xq-star { fill: currentColor; }
+.xq-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.xq-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 3px 7px;
+  border: 1px solid var(--xq-tile-line);
+  border-radius: 14px;
+  background: var(--xq-tile-bg);
+  box-shadow: inset 0 1px 0 var(--xq-glass-hi);
+  text-align: center;
+}
+.xq-stat__num {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--xq-ink);
+}
+.xq-stat__label {
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--xq-ink-2);
+  white-space: nowrap;
+}
+.xq-stat--red { border-top: 3px solid var(--xq-pink); }
+.xq-stat--black { border-top: 3px solid var(--xq-rule-black); }
+.xq-stat--draw { border-top: 3px solid var(--xq-teal); }
+.xq-stat--all { border-top: 3px solid var(--xq-gold-strong); }
+.xq-last {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--xq-tile-line);
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--xq-ink);
+  overflow-wrap: anywhere;
+}
+.xq-card__note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--xq-ink-2);
+}
+.xq-guide-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.xq-guide-list li {
+  position: relative;
+  padding-left: 17px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--xq-ink-2);
+}
+.xq-guide-list li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: .52em;
+  width: 8px;
+  height: 8px;
+  background: var(--xq-gold-strong);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+}
+.xq-guide-list strong { color: var(--xq-ink); font-weight: 750; }
+.xq-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.xq-quote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--xq-glass-line);
+  border-radius: 18px;
+  background: var(--xq-glass);
+  font-family: var(--xq-serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--xq-ink-2);
+  box-shadow: inset 0 1px 0 var(--xq-glass-hi);
+}
+.xq-quote .xq-star { width: 15px; height: 15px; flex: none; color: var(--xq-gold-strong); }
+.xq-quote .xq-quote-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--xq-teal-bright); flex: none; }
+.xq-foot {
+  padding: 22px 0 28px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--xq-ink-2);
+}
+.xq-foot p { margin: 0; }
+
+/* ---------- 8) 规则/认输/求和弹窗 ---------- */
+html.xq-modal-open,
+html.xq-modal-open body { overflow: hidden; }
+.xq-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: min(88svh, 820px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: var(--xq-ink);
+  overflow: visible;
+}
+.xq-dialog--narrow { width: min(470px, calc(100vw - 24px)); }
+.xq-dialog::backdrop {
+  background: rgba(15, 7, 25, .64);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.xq-dialog[open] { animation: xqDialogIn .16s ease-out; }
+@keyframes xqDialogIn {
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.xq-dialog__card {
+  max-height: min(88svh, 820px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(16px, 2.6vw, 26px);
+  border: 1px solid var(--xq-dialog-border);
+  border-radius: 24px;
+  background: linear-gradient(165deg, var(--xq-dialog-a), var(--xq-dialog-b));
+  box-shadow:
+    0 7px 0 var(--xq-dialog-edge),
+    0 26px 60px rgba(6, 2, 12, .48),
+    inset 0 1px 0 rgba(255, 255, 255, .30);
+}
+.xq-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.xq-dialog__kicker {
+  margin: 0 0 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .08em;
+  color: var(--xq-ink-2);
+}
+.xq-dialog h2 {
+  margin: 0;
+  font-family: var(--xq-serif);
+  font-size: clamp(21px, 2.4vw, 26px);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: .02em;
+  color: var(--xq-ink);
+}
+.xq-dialog__close { flex: none; }
+.xq-dialog__lead {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--xq-ink-2);
+}
+.xq-dialog__note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--xq-dialog-note);
+}
+.xq-dialog__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.xq-rules { margin-top: 6px; }
+.xq-rules section { padding-top: 12px; }
+.xq-rules section + section { margin-top: 12px; border-top: 1px dashed var(--xq-dialog-line); }
+.xq-rules h3 {
+  margin: 0 0 5px;
+  font-family: var(--mm-font, system-ui, sans-serif);
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--xq-ink);
+}
+.xq-rules p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--xq-ink-2);
+}
+.xq-rules p + p { margin-top: 5px; }
+.xq-rules strong { color: var(--xq-ink); font-weight: 750; }
+.xq-rule-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.xq-rule-list li {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--xq-ink-2);
+}
+.xq-rule-name { font-weight: 800; color: var(--xq-ink); white-space: nowrap; }
+.xq-rule-name--red { color: var(--xq-rule-red); }
+.xq-rule-name--black { color: var(--xq-rule-black); }
+.xq-rule-key {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--xq-tile-bg);
+  color: var(--xq-ink);
+  font-weight: 750;
+}
+.xq-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+.xq-choice {
+  min-height: 58px !important;
+  padding: 0 14px !important;
+  justify-content: flex-start !important;
+  gap: 9px !important;
+  white-space: normal !important;
+  text-align: left !important;
+  font-size: 14px !important;
+  line-height: 1.3 !important;
+}
+.xq-choice .xq-mini-stone { width: 32px; height: 32px; font-size: 17px; }
+.xq-choice small { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; opacity: .92; }
+.xq-choice--red { --xq-btn-bg-a: var(--xq-btn-rose-a); --xq-btn-bg-b: var(--xq-btn-rose-b); --xq-btn-bg-edge: var(--xq-btn-rose-edge); --xq-btn-ink: var(--xq-cream); }
+.xq-choice--black { --xq-btn-bg-a: var(--xq-btn-primary-a); --xq-btn-bg-b: var(--xq-btn-primary-b); --xq-btn-bg-edge: var(--xq-btn-primary-edge); --xq-btn-ink: var(--xq-cream); }
+.xq-choice--black .xq-mini-stone { width: 32px; height: 32px; font-size: 17px; }
+
+/* ---------- 9) 响应式与减弱动效 ---------- */
+@media (max-width: 980px) {
+  .xq-constellation { display: none; }
+  .xq-layout {
+    grid-template-columns: minmax(0, 560px);
+    gap: 16px;
+  }
+  .xq-side {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .xq-quote { grid-column: 1 / -1; }
+}
+@media (max-width: 680px) {
+  .xq-side { grid-template-columns: minmax(0, 1fr); }
+  .xq-play { gap: 9px; }
+  .xq-title__icon { width: 46px; height: 46px; }
+  .xq-title { gap: 6px 9px; font-size: clamp(28px, 7.6vw, 34px); }
+  .xq-title__tag { min-height: 26px; padding: 0 10px; font-size: 11px; }
+  .xq-board-note { font-size: 11px; }
+}
+@media (max-width: 430px) {
+  .xq-status-panel { gap: 6px; padding: 7px 8px; border-radius: 18px; }
+  .xq-player-pill { gap: 5px; padding: 4px 5px 4px 4px; border-radius: 12px; }
+  .xq-mini-stone { width: 27px; height: 27px; font-size: 15px; }
+  .xq-pill-copy b { font-size: 12px; }
+  .xq-pill-copy small { font-size: 10px; }
+  .xq-status strong { font-size: 17px; }
+  .xq-status span { font-size: 11px; line-height: 1.4; }
+  .xq-controls { gap: 7px; }
+  .xq-btn.mm-btn { padding: 0 11px; font-size: 12.5px; }
+  .xq-btn.mm-btn .xq-ico { width: 15px; height: 15px; }
+  .xq-btn.game-sfx-toggle { padding-left: 9px; padding-right: 10px; }
+  .xq-choice-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 360px) {
+  .xq-btn.mm-btn { padding: 0 9px; font-size: 12px; gap: 4px; }
+  .xq-btn.mm-btn .xq-ico { width: 14px; height: 14px; }
+  .xq-controls { gap: 6px; }
+  .xq-kicker { font-size: 11px; }
+  .xq-back { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xq-point.is-check .xq-piece { animation: none; }
+  .xq-dialog[open] { animation: none; }
+  .xq-player-pill, .xq-piece, .xq-btn.mm-btn { transition: none; }
+  .xq-point.is-selected .xq-piece { transform: none; }
+}
+</style>
+</head>
+
+<body class="mm-page xq-page">
+<!-- 主题首帧同步（沿用站点约定）：只有明确保存 light 才不加 dark-mode；默认深色。 -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+
+<main id="main" class="xq-main">
+  <div class="mm-container xq-wrap">
+    <header class="xq-hero">
+      <div class="xq-hero__top">
+        <p class="xq-kicker">
+          <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+          小游戏 · 星屑软陶
+        </p>
+        <a class="xq-back" href="../games.html">
+          <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 5 7.5 12l7 7M8 12h11"/></svg>
+          返回游戏大厅
+        </a>
+      </div>
+      <h1 class="xq-title">
+        <img class="xq-title__icon" src="/assets/icons/icon-game-xiangqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" onerror="this.hidden=true">
+        <span>中国象棋</span>
+        <span class="xq-title__tag">本地双人</span>
+      </h1>
+      <p class="xq-lead">经典 9×10，红先黑后、本地同屏。红方在下、黑方在上，河界分写「楚河」「汉界」；三次重复按简化口径判和。</p>
+      <div class="xq-constellation" aria-hidden="true">
+        <span class="xq-c-ring"></span>
+        <svg class="xq-c-big" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+        <svg class="xq-c-mid" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+        <svg class="xq-c-small" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+        <span class="xq-c-dot xq-c-dot--a"></span>
+        <span class="xq-c-dot xq-c-dot--b"></span>
+        <span class="xq-c-dot xq-c-dot--c"></span>
+      </div>
+    </header>
+
+    <div class="xq-layout">
+      <section class="xq-play" aria-label="中国象棋对局">
+        <div class="xq-status-panel" id="statusPanel" data-tone="red">
+          <div class="xq-player-pill xq-player-pill--red" id="redPill">
+            <span class="xq-mini-stone" aria-hidden="true">帅</span>
+            <span class="xq-pill-copy"><b>红方</b><small>下方</small></span>
+          </div>
+          <div class="xq-status" id="statusBox" role="status" aria-live="polite" aria-atomic="true">
+            <strong id="statusTitle">红方行棋</strong>
+            <span id="statusDetail">红方先行，请选择棋子。</span>
+          </div>
+          <div class="xq-player-pill xq-player-pill--black" id="blackPill">
+            <span class="xq-mini-stone" aria-hidden="true">将</span>
+            <span class="xq-pill-copy"><b>黑方</b><small>上方</small></span>
+          </div>
+        </div>
+
+        <div class="xq-board-area">
+          <span class="xq-spark xq-spark--a" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+          </span>
+          <span class="xq-spark xq-spark--b" aria-hidden="true">
+            <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+          </span>
+          <span class="xq-stardust xq-stardust--a" aria-hidden="true"></span>
+          <span class="xq-stardust xq-stardust--b" aria-hidden="true"></span>
+
+          <div class="xq-board-frame">
+            <div class="xq-board" id="board" role="group" aria-label="中国象棋棋盘：上方黑方，下方红方，9 列 10 行，河界为楚河汉界" aria-describedby="boardHelp" aria-busy="false">
+              <svg class="xq-board-art" viewBox="0 0 97 107" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+                <!-- 外框（在交叉点外留一圈软陶边）与 10 条横线、9 条竖线；河界处中间 7 条竖线断开。
+                     坐标：u=10，椭圆/交叉点 x=8.5+10*col，y=8.5+10*row；九宫斜线见下方两对 path。 -->
+                <g class="xq-board-lines">
+                  <rect class="xq-border-line" x="3.5" y="3.5" width="90" height="100" rx="2.6"/>
+                  <line x1="8.5" y1="8.5" x2="88.5" y2="8.5"/>
+                  <line x1="8.5" y1="18.5" x2="88.5" y2="18.5"/>
+                  <line x1="8.5" y1="28.5" x2="88.5" y2="28.5"/>
+                  <line x1="8.5" y1="38.5" x2="88.5" y2="38.5"/>
+                  <line x1="8.5" y1="48.5" x2="88.5" y2="48.5"/>
+                  <line x1="8.5" y1="58.5" x2="88.5" y2="58.5"/>
+                  <line x1="8.5" y1="68.5" x2="88.5" y2="68.5"/>
+                  <line x1="8.5" y1="78.5" x2="88.5" y2="78.5"/>
+                  <line x1="8.5" y1="88.5" x2="88.5" y2="88.5"/>
+                  <line x1="8.5" y1="98.5" x2="88.5" y2="98.5"/>
+                  <line x1="8.5" y1="8.5" x2="8.5" y2="98.5"/>
+                  <line x1="88.5" y1="8.5" x2="88.5" y2="98.5"/>
+                  <line x1="18.5" y1="8.5" x2="18.5" y2="48.5"/>
+                  <line x1="18.5" y1="58.5" x2="18.5" y2="98.5"/>
+                  <line x1="28.5" y1="8.5" x2="28.5" y2="48.5"/>
+                  <line x1="28.5" y1="58.5" x2="28.5" y2="98.5"/>
+                  <line x1="38.5" y1="8.5" x2="38.5" y2="48.5"/>
+                  <line x1="38.5" y1="58.5" x2="38.5" y2="98.5"/>
+                  <line x1="48.5" y1="8.5" x2="48.5" y2="48.5"/>
+                  <line x1="48.5" y1="58.5" x2="48.5" y2="98.5"/>
+                  <line x1="58.5" y1="8.5" x2="58.5" y2="48.5"/>
+                  <line x1="58.5" y1="58.5" x2="58.5" y2="98.5"/>
+                  <line x1="68.5" y1="8.5" x2="68.5" y2="48.5"/>
+                  <line x1="68.5" y1="58.5" x2="68.5" y2="98.5"/>
+                  <line x1="78.5" y1="8.5" x2="78.5" y2="48.5"/>
+                  <line x1="78.5" y1="58.5" x2="78.5" y2="98.5"/>
+                  <!-- 黑方九宫（上方 row 0..2, col 3..5）两条斜线 -->
+                  <line x1="38.5" y1="8.5" x2="58.5" y2="28.5"/>
+                  <line x1="58.5" y1="8.5" x2="38.5" y2="28.5"/>
+                  <!-- 红方九宫（下方 row 7..9, col 3..5）两条斜线 -->
+                  <line x1="38.5" y1="78.5" x2="58.5" y2="98.5"/>
+                  <line x1="58.5" y1="78.5" x2="38.5" y2="98.5"/>
+                </g>
+                <g class="xq-river-wave" aria-hidden="true">
+                  <path d="M11.5 52.4c1.5-1.4 3-1.4 4.5 0s3 1.4 4.5 0"/>
+                  <path d="M76.5 54.4c1.5-1.4 3-1.4 4.5 0s3 1.4 4.5 0"/>
+                </g>
+                <g class="xq-river-text" aria-hidden="true">
+                  <text x="25.5" y="56.5" text-anchor="middle">楚河</text>
+                  <text x="71.5" y="56.5" text-anchor="middle">汉界</text>
+                </g>
+                <g id="xqBoardMarks"></g>
+              </svg>
+              <div class="xq-grid" id="grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="xq-controls" role="group" aria-label="对局操作">
+          <button type="button" class="mm-btn xq-btn xq-btn--primary" id="restartBtn" data-game-sfx-click="common/ui-click">
+            <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12a8 8 0 1 1-2.35-5.65M20 4v5h-5"/></svg>
+            重新开始
+          </button>
+          <button type="button" class="mm-btn xq-btn xq-btn--soft" id="undoBtn" aria-label="悔棋：撤销最近一手" data-game-sfx-click="common/ui-click">
+            <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h9a5 5 0 0 1 5 5v1"/></svg>
+            悔棋
+          </button>
+          <button type="button" class="mm-btn xq-btn xq-btn--rose" id="resignBtn" aria-label="认输：选择红方或黑方认输" data-game-sfx-click="common/ui-click">
+            <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 21V4M6 5h11l-2.5 4L17 13H6"/></svg>
+            认输
+          </button>
+          <button type="button" class="mm-btn xq-btn xq-btn--gold" id="drawBtn" aria-label="求和：双方确认后和棋" data-game-sfx-click="common/ui-click">
+            <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.3"/><path d="M8 10h8M8 14h8"/></svg>
+            求和
+          </button>
+          <button type="button" class="mm-btn xq-btn xq-btn--soft" id="rulesBtn" data-open-rules data-game-sfx-click="common/ui-click">
+            <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .5 2.5-1.5 5-1.5 8-.5v13c-3-1-5.5-1-8 .5-2.5-1.5-5-1.5-8-.5zM12 6v13"/></svg>
+            规则
+          </button>
+          <button type="button" class="mm-btn xq-btn xq-hint-btn" id="hintBtn" aria-pressed="true" aria-describedby="hintHelp" data-game-sfx-click="common/toggle">
+            <svg class="xq-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2.4c.7 5.3 2.7 7.7 9.7 9.6-7 1.9-9 4.3-9.7 9.6-.7-5.3-2.7-7.7-9.7-9.6 7-1.9 9-4.3 9.7-9.6Z"/></svg>
+            提示：<span id="hintState">开</span>
+          </button>
+          <span class="xq-sr" id="hintHelp">提示开启时显示可走点、上一手高亮和被将军光圈；关闭后状态栏仍用文字提示将军。</span>
+          <button type="button" class="mm-btn xq-btn game-sfx-toggle" data-game-sfx-toggle></button>
+        </div>
+
+        <p class="xq-board-note" id="boardHelp">点棋子再点可走点；键盘：Tab 进入棋盘，方向键移动，回车/空格落子，Esc 取消。</p>
+        <p class="xq-message" id="moveMessage" role="status" aria-live="polite" aria-atomic="true"></p>
+      </section>
+
+      <aside class="xq-side" aria-label="对局信息与规则速览">
+        <section class="xq-card" aria-labelledby="statsTitle">
+          <h2 id="statsTitle">
+            <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+            本机战绩
+          </h2>
+          <div class="xq-stats-grid" aria-label="本机已结束对局统计">
+            <div class="xq-stat xq-stat--all"><span class="xq-stat__num" id="statFinished">0</span><span class="xq-stat__label">已结束</span></div>
+            <div class="xq-stat xq-stat--red"><span class="xq-stat__num" id="statRed">0</span><span class="xq-stat__label">红胜</span></div>
+            <div class="xq-stat xq-stat--black"><span class="xq-stat__num" id="statBlack">0</span><span class="xq-stat__label">黑胜</span></div>
+            <div class="xq-stat xq-stat--draw"><span class="xq-stat__num" id="statDraw">0</span><span class="xq-stat__label">和棋</span></div>
+          </div>
+          <p class="xq-last" id="lastResult" role="status" aria-live="polite" aria-atomic="true">上一局：暂无记录</p>
+          <p class="xq-card__note">只保存在当前浏览器：局数、红胜/黑胜/和棋与最近结果。对局已结束才计数；重新开始会清空棋盘，但保留本机战绩。</p>
+        </section>
+
+        <section class="xq-card" aria-labelledby="guideTitle">
+          <h2 id="guideTitle">
+            <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+            规则速览
+          </h2>
+          <ul class="xq-guide-list">
+            <li><strong>红先黑后：</strong>红方在下、黑方在上，红方先行一步，之后轮流走子。</li>
+            <li><strong>走法：</strong>车直、马日、相/象田、仕/士斜、帅/将九宫一步、炮隔一子吃、兵/卒过河后可横走；蹩马腿、塞象眼、相象不过河。</li>
+            <li><strong>将军与胜负：</strong>不能送将；被将军必须应将；被将死或困毙（无合法着法）判负。</li>
+            <li><strong>和棋：</strong>双方同意；同一局面（棋盘 + 轮到谁）第 3 次出现自动和棋，按通行简化口径，不区分长将/长捉。</li>
+            <li><strong>悔棋：</strong>每次撤销最近一手；对局进行中可用，可连续悔到开局；终局后不可悔棋。</li>
+          </ul>
+          <div class="xq-guide-actions">
+            <button type="button" class="mm-btn xq-btn xq-btn--soft xq-btn--tiny" data-open-rules data-game-sfx-click="common/ui-click">
+              <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .5 2.5-1.5 5-1.5 8-.5v13c-3-1-5.5-1-8 .5-2.5-1.5-5-1.5-8-.5zM12 6v13"/></svg>
+              查看完整规则
+            </button>
+          </div>
+        </section>
+
+        <p class="xq-quote">
+          <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+          楚河汉界，落子生辉。
+          <span class="xq-quote-dot" aria-hidden="true"></span>
+          <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
+        </p>
+      </aside>
+    </div>
+
+    <footer class="xq-foot">
+      <p>中国象棋 · 通行经典规则 · 本地双人同屏 · 星屑软陶第一版</p>
+      <p>棋盘、棋子、星屑与纹样均为本站自绘；对局记录只保存在此浏览器。</p>
+    </footer>
+  </div>
+</main>
+
+<!-- ============================ 弹窗：完整规则 ============================ -->
+<dialog class="xq-dialog" id="rulesDialog" aria-labelledby="rulesTitle">
+  <div class="xq-dialog__card">
+    <div class="xq-dialog__head">
+      <div>
+        <p class="xq-dialog__kicker">通行经典中国象棋 · 规则说明</p>
+        <h2 id="rulesTitle">中国象棋规则</h2>
+      </div>
+      <button type="button" class="mm-btn xq-btn xq-btn--soft xq-btn--icon xq-dialog__close" data-close-dialog="rulesDialog" data-game-sfx-click="common/ui-click" aria-label="关闭规则弹窗">
+        <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="xq-rules">
+      <section>
+        <h3>棋盘与先后手</h3>
+        <p>棋盘 9 列 × 10 行，共 90 个交叉点。红方在下、黑方在上，<strong>红方先行</strong>；河界两侧分写「楚河」「汉界」。棋子共 32 枚：红方帅、仕、相、马、车、炮、兵；黑方将、士、象、马、车、炮、卒。本页为本地双人同屏，没有电脑对手、没有联网对局。</p>
+      </section>
+      <section>
+        <h3>棋子走法</h3>
+        <ul class="xq-rule-list">
+          <li><span class="xq-rule-name xq-rule-name--red">帅 / 将</span><span>只在九宫内横或竖走一格（红九宫为下方 3×3，黑九宫为上方 3×3）。将帅不能同列且中间无子直接照面（称为“照面”或“飞将”），也不允许走成或留成照面。</span></li>
+          <li><span class="xq-rule-name">仕 / 士</span><span>只在己方九宫内斜走一格，不能出九宫。</span></li>
+          <li><span class="xq-rule-name">相 / 象</span><span>走“田”字斜两格，田字中心有子（塞象眼）时不能走；不能过河。</span></li>
+          <li><span class="xq-rule-name">马</span><span>走“日”字；紧邻马的那一格（马腿）有子时，对应方向不能走，俗称“蹩马腿”。</span></li>
+          <li><span class="xq-rule-name">车</span><span>横或竖走任意格，不能越过任何棋子；可吃沿途第一枚敌子。</span></li>
+          <li><span class="xq-rule-name">炮</span><span>不吃子时走法与车相同（不能越子、只能落空位）；吃子必须沿直线<strong>恰好隔一枚棋子</strong>（炮架，可为任一方棋子），再吃下一枚敌子；不能吃己子，也不能隔两个及以上的子吃子。</span></li>
+          <li><span class="xq-rule-name">兵 / 卒</span><span>过河前只向对方底线方向走一格；过河后可向前或向左/右横走一格；<strong>永远不能后退</strong>。红兵向前为向上，黑卒向前为向下。</span></li>
+        </ul>
+      </section>
+      <section>
+        <h3>将军、将死与困毙</h3>
+        <p>走完一步后，自己的帅/将不能被对方任何棋子攻击（包括将帅照面），即<strong>不能送将</strong>。轮到走棋的一方若正被将军，必须应将。<strong>将死</strong>：被将军且没有任何合法着法，判负。<strong>困毙</strong>：未被将军但没有任何合法着法，同样判负（中国象棋通行规则）。任何导致己方被将军的走法都不会出现在可走点里，也不允许落下。</p>
+      </section>
+      <section>
+        <h3>和棋：双方同意或三次重复</h3>
+        <p><strong>双方同意：</strong>对局进行中，任一玩家可点“求和”；在弹窗里点“双方同意，和棋”后立即和棋。求和弹窗本身就是双方确认环节，取消则继续对局。</p>
+        <p><strong>三次重复：</strong>同一局面（棋盘上所有棋子位置 + 轮到哪一方）第 3 次出现时自动和棋，包括初始局面在内计数。这里采用<strong>通行简化口径：三次重复判和</strong>；不区分“长将”“长捉”，也没有 60 回合/120 回合自然限着等赛事细则。若当前无合法着法，将死/困毙优先于三次重复。</p>
+      </section>
+      <section>
+        <h3>认输与悔棋</h3>
+        <p><strong>认输：</strong>点“认输”后，在弹窗里明确选择“红方认输”或“黑方认输”；确认后对方获胜、对局结束。认输方不要求是当前行棋方。</p>
+        <p><strong>悔棋：</strong>仅对局进行中可用；每点一次“悔棋”撤销最近一手并回到上一位行棋方，可连续点到开局。对局一旦结束——将死、困毙、三次重复和棋、认输、双方同意和棋——不可悔棋。重新开始会清空当前棋局与悔棋记录，不改变本机战绩。</p>
+      </section>
+      <section>
+        <h3>提示、键盘与本地记录</h3>
+        <p>“提示”开启时可走点、上一手高亮与被将军光圈会出现；关闭后不再显示这些标记，但状态栏仍会用文字提示“将军”、当前行棋方与胜负。默认开启，偏好保存在当前浏览器。</p>
+        <p>棋盘：点选己方棋子显示可走点，再点目标落子；点另一枚己方棋子可改选，点己方已选棋子或按 Esc 取消。键盘：Tab 进入棋盘，方向键移动焦点，Home/End 到本行首尾，回车或空格选择/落子，Esc 取消选择。音效使用站点本地音效，首次真实手势后才会发声，静音开关与站点其它小游戏共享。</p>
+        <p>本机战绩仅保存在当前浏览器（已结束局数、红胜、黑胜、和棋、最近一局胜负与原因），不联网、不上传；清空浏览器数据会一并清空。</p>
+      </section>
+      <section>
+        <h3>版本与判定顺序</h3>
+        <p>规则版本：第一版（2026-12-29）。采用通行经典中国象棋规则，非原创玩法；本页没有“长将判负”“自然限着”“亚洲规则”等赛事细则，仅使用上面写明的“三次重复判和”简化条款。每步落子后的判定顺序：合法性（含不能送将）→ 无合法着法时先判将死/困毙 → 三次重复和棋。</p>
+      </section>
+    </div>
+    <div class="xq-dialog__foot">
+      <button type="button" class="mm-btn xq-btn xq-btn--gold" data-close-dialog="rulesDialog" data-game-sfx-click="common/ui-click">知道了</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- ============================ 弹窗：认输 ============================ -->
+<dialog class="xq-dialog xq-dialog--narrow" id="resignDialog" aria-labelledby="resignTitle">
+  <div class="xq-dialog__card">
+    <div class="xq-dialog__head">
+      <div>
+        <p class="xq-dialog__kicker">本地双人 · 终局操作</p>
+        <h2 id="resignTitle">认输</h2>
+      </div>
+      <button type="button" class="mm-btn xq-btn xq-btn--soft xq-btn--icon xq-dialog__close" data-close-dialog="resignDialog" data-game-sfx-click="common/ui-click" aria-label="关闭认输弹窗">
+        <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <p class="xq-dialog__lead">请明确选择由哪一方认输。确认后对方获胜、本局结束，且不可悔棋。</p>
+    <div class="xq-choice-grid">
+      <button type="button" class="mm-btn xq-btn xq-choice xq-choice--red" id="resignRedBtn">
+        <span class="xq-mini-stone" aria-hidden="true">帅</span>
+        <span>红方认输<small>黑方获胜</small></span>
+      </button>
+      <button type="button" class="mm-btn xq-btn xq-choice xq-choice--black" id="resignBlackBtn">
+        <span class="xq-mini-stone" aria-hidden="true">将</span>
+        <span>黑方认输<small>红方获胜</small></span>
+      </button>
+    </div>
+    <p class="xq-dialog__note">只是走错了？点“继续对弈”返回棋盘；进行中的对局可以用“悔棋”撤销上一手。</p>
+    <div class="xq-dialog__foot">
+      <button type="button" class="mm-btn xq-btn xq-btn--soft" data-close-dialog="resignDialog" data-game-sfx-click="common/ui-click">继续对弈</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- ============================ 弹窗：求和 / 和棋 ============================ -->
+<dialog class="xq-dialog xq-dialog--narrow" id="drawDialog" aria-labelledby="drawTitle">
+  <div class="xq-dialog__card">
+    <div class="xq-dialog__head">
+      <div>
+        <p class="xq-dialog__kicker">本地双人 · 终局操作</p>
+        <h2 id="drawTitle">求和 / 和棋</h2>
+      </div>
+      <button type="button" class="mm-btn xq-btn xq-btn--soft xq-btn--icon xq-dialog__close" data-close-dialog="drawDialog" data-game-sfx-click="common/ui-click" aria-label="关闭求和弹窗">
+        <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <p class="xq-dialog__lead">和棋需要红黑双方都同意。请双方确认后，点下面的“双方同意，和棋”；任何一方不同意，点“继续对弈”即可。</p>
+    <p class="xq-dialog__note">和棋生效后本局结束，不可悔棋。本页的“三次重复自动和棋”不需要这个确认：同一局面第 3 次出现会自动结束。</p>
+    <div class="xq-dialog__foot">
+      <button type="button" class="mm-btn xq-btn xq-btn--gold" id="drawConfirmBtn">双方同意，和棋</button>
+      <button type="button" class="mm-btn xq-btn xq-btn--soft" data-close-dialog="drawDialog" data-game-sfx-click="common/ui-click">继续对弈</button>
+    </div>
+  </div>
+</dialog>
+
+<script src="xiangqi-rules.js?v=1"></script>
+<script src="/js/game-sfx.js?v=1"></script>
+<script>
+/* ============================================================================
+   xiangqi.html 页面脚本（IIFE，无全局变量外泄）
+   - 规则全部委托给 window.XiangqiRules（见 xiangqi-rules.js），页面只负责：
+     90 个棋盘点位、选子/落子/合法点提示、状态栏、音效、悔棋历史、终局记录、
+     规则/认输/求和三个原生 dialog、提示开关、键盘 roving tabindex。
+   - 状态机：state 是规则模块的不可变快照；history 保存走子前的整份 state 用于单步悔棋
+     （终局后禁用悔棋，重新开始清空）。本地记录独立键：xiangqi_stats_v1、xiangqi_hints_v1。
+   - 音效：只调用共享 window.GameSFX 的现有 /sfx/ 事件；页面自身不加载任何音频文件。
+   - 无 console 调试输出；所有可能失败的 localStorage/audio 访问都静默降级。
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var R = window.XiangqiRules;
+  if (!R) return;
+
+  var RED = R.SIDE_RED, BLACK = R.SIDE_BLACK;
+  var STATS_KEY = "xiangqi_stats_v1";
+  var HINTS_KEY = "xiangqi_hints_v1";
+  var PIECE_CHARS = {
+    r: { K: "帅", A: "仕", B: "相", N: "马", R: "车", C: "炮", P: "兵" },
+    b: { K: "将", A: "士", B: "象", N: "马", R: "车", C: "炮", P: "卒" }
+  };
+  var REASON_TEXT = {
+    checkmate: "将死",
+    stalemate: "困毙",
+    threefold: "三次重复",
+    resign: "认输",
+    agreement: "双方同意"
+  };
+  var sfx = window.GameSFX || null;
+  if (sfx) {
+    try {
+      sfx.preload([
+        "chess/move", "chess/capture", "chess/check", "chess/checkmate",
+        "chess/lose", "chess/invalid", "common/ui-click", "common/toggle"
+      ]);
+    } catch (e) {}
+  }
+
+  function playSfx(name) {
+    if (!sfx) return;
+    try { sfx.play(name); } catch (e) {}
+  }
+  function sideName(side) { return side === RED ? "红方" : "黑方"; }
+  function sideWord(side) { return side === RED ? "红" : "黑"; }
+  function pieceChar(piece) { return PIECE_CHARS[piece.charAt(0)][piece.charAt(1)]; }
+  function pieceName(piece) { return sideWord(piece.charAt(0)) + pieceChar(piece); }
+  function rcName(index) {
+    var rc = R.indexToRC(index);
+    return "第" + (rc.row + 1) + "行第" + (rc.col + 1) + "列";
+  }
+
+  /* ---------------------------- DOM 引用 ---------------------------- */
+  var boardEl = document.getElementById("board");
+  var gridEl = document.getElementById("grid");
+  var statusPanel = document.getElementById("statusPanel");
+  var statusTitle = document.getElementById("statusTitle");
+  var statusDetail = document.getElementById("statusDetail");
+  var redPill = document.getElementById("redPill");
+  var blackPill = document.getElementById("blackPill");
+  var moveMessage = document.getElementById("moveMessage");
+  var restartBtn = document.getElementById("restartBtn");
+  var undoBtn = document.getElementById("undoBtn");
+  var resignBtn = document.getElementById("resignBtn");
+  var drawBtn = document.getElementById("drawBtn");
+  var hintBtn = document.getElementById("hintBtn");
+  var hintState = document.getElementById("hintState");
+  var statFinished = document.getElementById("statFinished");
+  var statRed = document.getElementById("statRed");
+  var statBlack = document.getElementById("statBlack");
+  var statDraw = document.getElementById("statDraw");
+  var lastResult = document.getElementById("lastResult");
+  var rulesDialog = document.getElementById("rulesDialog");
+  var resignDialog = document.getElementById("resignDialog");
+  var drawDialog = document.getElementById("drawDialog");
+  var resignRedBtn = document.getElementById("resignRedBtn");
+  var resignBlackBtn = document.getElementById("resignBlackBtn");
+  var drawConfirmBtn = document.getElementById("drawConfirmBtn");
+  var dialogs = [rulesDialog, resignDialog, drawDialog];
+  var cellEls = [];
+
+  /* ---------------------------- 页面状态 ---------------------------- */
+  var state = R.createInitialState();
+  var history = [];
+  var selected = -1;
+  var rovingPos = 85; // 红帅 (9,4) = row9*9 + col4 = 85；用于 roving tabindex 的初始落点
+  var hintsOn = true;
+  var stats = defaultStats();
+
+  function defaultStats() {
+    return { finished: 0, redWins: 0, blackWins: 0, draws: 0, lastResult: null };
+  }
+  function countOf(value) {
+    var n = Number(value);
+    return isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  function normalizeStats(raw) {
+    var out = defaultStats();
+    if (!raw || typeof raw !== "object") return out;
+    out.finished = countOf(raw.finished);
+    out.redWins = countOf(raw.redWins);
+    out.blackWins = countOf(raw.blackWins);
+    out.draws = countOf(raw.draws);
+    if (raw.lastResult && typeof raw.lastResult === "object") {
+      var w = raw.lastResult.winner;
+      if (w !== RED && w !== BLACK && w !== null) w = null;
+      var reason = typeof raw.lastResult.reason === "string" ? raw.lastResult.reason : "";
+      if (Object.prototype.hasOwnProperty.call(REASON_TEXT, reason)) {
+        out.lastResult = {
+          winner: w,
+          reason: reason,
+          at: countOf(raw.lastResult.at)
+        };
+      }
+    }
+    return out;
+  }
+  function loadStats() {
+    try {
+      var raw = localStorage.getItem(STATS_KEY);
+      return normalizeStats(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      return defaultStats();
+    }
+  }
+  function saveStats() {
+    try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
+  }
+  function loadHints() {
+    try { return localStorage.getItem(HINTS_KEY) !== "0"; } catch (e) { return true; }
+  }
+  function saveHints() {
+    try { localStorage.setItem(HINTS_KEY, hintsOn ? "1" : "0"); } catch (e) {}
+  }
+
+  /* ---------------------------- 棋盘自绘刻线 ---------------------------- */
+  function buildBoardMarks() {
+    var group = document.getElementById("xqBoardMarks");
+    if (!group) return;
+    var points = [];
+    // 炮位（第 3/8 行、第 2/8 列）与兵卒位（第 4/7 行、偶数列）的小刻线。
+    [[2, 1], [2, 7], [7, 1], [7, 7]].forEach(function (p) { points.push(p); });
+    [3, 6].forEach(function (row) {
+      [0, 2, 4, 6, 8].forEach(function (col) { points.push([row, col]); });
+    });
+    function tick(x, y) {
+      var o = 1.35, len = 1.15;
+      return "M" + (x - o - len) + " " + (y - o) + "H" + (x - o) +
+        "M" + (x - o) + " " + (y - o - len) + "V" + (y - o) +
+        "M" + (x + o) + " " + (y - o) + "H" + (x + o + len) +
+        "M" + (x + o) + " " + (y - o - len) + "V" + (y - o) +
+        "M" + (x - o - len) + " " + (y + o) + "H" + (x - o) +
+        "M" + (x - o) + " " + (y + o) + "V" + (y + o + len) +
+        "M" + (x + o) + " " + (y + o) + "H" + (x + o + len) +
+        "M" + (x + o) + " " + (y + o) + "V" + (y + o + len);
+    }
+    var d = "";
+    points.forEach(function (p) {
+      d += tick(8.5 + p[1] * 10, 8.5 + p[0] * 10);
+    });
+    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("class", "xq-mark");
+    path.setAttribute("d", d);
+    group.appendChild(path);
+  }
+
+  /* ---------------------------- 棋盘 90 个点位 ---------------------------- */
+  function buildCells() {
+    for (var i = 0; i < 90; i++) {
+      var cell = document.createElement("div");
+      cell.className = "xq-point";
+      cell.setAttribute("role", "button");
+      cell.setAttribute("data-pos", String(i));
+      cell.tabIndex = -1;
+      (function (pos) {
+        cell.addEventListener("click", function () { handlePoint(pos); });
+        cell.addEventListener("focus", function () {
+          if (rovingPos !== pos) {
+            rovingPos = pos;
+            updateTabIndexes();
+          }
+        });
+      })(i);
+      gridEl.appendChild(cell);
+      cellEls.push(cell);
+    }
+    gridEl.addEventListener("keydown", onGridKeydown);
+    updateTabIndexes();
+  }
+  function updateTabIndexes() {
+    for (var i = 0; i < cellEls.length; i++) {
+      cellEls[i].tabIndex = i === rovingPos ? 0 : -1;
+    }
+  }
+  function setRoving(pos) {
+    rovingPos = pos;
+    updateTabIndexes();
+  }
+  function focusPoint(pos, preventScroll) {
+    var cell = cellEls[pos];
+    if (!cell) return;
+    setRoving(pos);
+    try { cell.focus({ preventScroll: !!preventScroll }); }
+    catch (e) { try { cell.focus(); } catch (e2) {} }
+  }
+  function onGridKeydown(event) {
+    var target = event.target && event.target.closest ? event.target.closest(".xq-point") : null;
+    if (!target) return;
+    var pos = Number(target.getAttribute("data-pos"));
+    var rc = R.indexToRC(pos);
+    var handled = true;
+    var next = -1;
+    if (event.key === "ArrowLeft") next = rc.col > 0 ? pos - 1 : pos;
+    else if (event.key === "ArrowRight") next = rc.col < 8 ? pos + 1 : pos;
+    else if (event.key === "ArrowUp") next = rc.row > 0 ? pos - 9 : pos;
+    else if (event.key === "ArrowDown") next = rc.row < 9 ? pos + 9 : pos;
+    else if (event.key === "Home") next = rc.row * 9;
+    else if (event.key === "End") next = rc.row * 9 + 8;
+    else if (event.key === "Enter" || event.key === " ") {
+      handlePoint(pos);
+    } else if (event.key === "Escape") {
+      if (selected !== -1) {
+        selected = -1;
+        setNote("已取消选择。");
+        playSfx("common/ui-click");
+        renderAll();
+      } else {
+        handled = false;
+      }
+    } else {
+      handled = false;
+    }
+    if (handled) event.preventDefault();
+    if (next !== -1 && next !== pos) focusPoint(next, false);
+  }
+
+  /* ---------------------------- 状态文本与渲染 ---------------------------- */
+  function setNote(text) {
+    moveMessage.textContent = text || "";
+  }
+  function isPlaying() { return state.status === "playing"; }
+  function inCheckKingIndex() {
+    if (!isPlaying() || !R.isInCheck(state, state.turn)) return -1;
+    var code = state.turn + "K";
+    for (var i = 0; i < 90; i++) if (state.board[i] === code) return i;
+    return -1;
+  }
+
+  function renderBoard() {
+    var checkKing = inCheckKingIndex();
+    var showCheck = hintsOn && checkKing !== -1;
+    var last = state.lastMove;
+    var targets = (hintsOn && isPlaying() && selected !== -1) ? R.legalMoves(state, selected) : [];
+    var targetMap = {};
+    for (var t = 0; t < targets.length; t++) targetMap[targets[t]] = true;
+    var finished = !isPlaying();
+    boardEl.classList.toggle("is-finished", finished);
+    boardEl.setAttribute("aria-busy", "false");
+    if (selected !== -1 && !isPlaying()) selected = -1;
+
+    for (var i = 0; i < 90; i++) {
+      var cell = cellEls[i];
+      var piece = state.board[i];
+      var isSelected = selected === i;
+      var isTarget = !!targetMap[i];
+      var isCapture = isTarget && !!piece;
+      var isLastFrom = hintsOn && !!last && last.from === i;
+      var isLastTo = hintsOn && !!last && last.to === i;
+      var isCheck = showCheck && checkKing === i;
+      var cls = "xq-point";
+      if (isSelected) cls += " is-selected";
+      if (isTarget) cls += " is-target" + (isCapture ? " is-capture" : "");
+      if (isLastFrom) cls += " is-last-from";
+      if (isLastTo) cls += " is-last-to";
+      if (isCheck) cls += " is-check";
+      cell.className = cls;
+
+      if (piece) {
+        var sideClass = piece.charAt(0) === RED ? "xq-piece--red" : "xq-piece--black";
+        cell.innerHTML = '<span class="xq-piece ' + sideClass + '" aria-hidden="true"><span class="xq-piece__char">' +
+          pieceChar(piece) + "</span></span>";
+        cell.setAttribute("data-piece", piece);
+      } else {
+        cell.innerHTML = "";
+        cell.removeAttribute("data-piece");
+      }
+      var label = rcName(i) + "，" + (piece ? pieceName(piece) : "空位");
+      if (isSelected) label += "，已选中";
+      if (isTarget) label += isCapture ? "，可吃子" : "，可走";
+      if (checkKing === i) label += "，被将军";
+      if (isLastTo) label += "，上一手落点";
+      if (finished) label += "，对局已结束";
+      cell.setAttribute("aria-label", label);
+      if (finished) cell.setAttribute("aria-disabled", "true");
+      else cell.removeAttribute("aria-disabled");
+      cell.tabIndex = i === rovingPos ? 0 : -1;
+    }
+  }
+
+  function renderStatus() {
+    var title = "", detail = "", tone = "red";
+    if (!isPlaying()) {
+      var result = state.result || { winner: null, reason: "" };
+      var winner = result.winner;
+      var reason = result.reason;
+      var loser = winner === RED ? BLACK : RED;
+      if (winner === RED) { title = "红方胜"; tone = "red"; }
+      else if (winner === BLACK) { title = "黑方胜"; tone = "black"; }
+      else { title = "和棋"; tone = "draw"; }
+      if (reason === "checkmate") detail = sideName(loser) + "被将死";
+      else if (reason === "stalemate") detail = sideName(loser) + "困毙，无合法着法";
+      else if (reason === "threefold") detail = "同一局面第 3 次出现，按三次重复判和";
+      else if (reason === "resign") detail = sideName(loser) + "认输";
+      else if (reason === "agreement") detail = "双方同意和棋";
+      else detail = "对局结束";
+    } else {
+      var check = R.isInCheck(state, state.turn);
+      if (check) {
+        title = "将军！";
+        detail = sideName(state.turn) + "被将军，请应将";
+        tone = "check";
+      } else {
+        title = sideName(state.turn) + "行棋";
+        detail = (state.moveCount === 0 && state.turn === RED) ? "红方先行，请选择棋子。" : "请选择棋子落子。";
+        tone = state.turn === RED ? "red" : "black";
+      }
+    }
+    statusPanel.setAttribute("data-tone", tone);
+    statusTitle.textContent = title;
+    statusDetail.textContent = detail;
+
+    var playing = isPlaying();
+    var winner = isPlaying() ? null : (state.result ? state.result.winner : null);
+    redPill.classList.toggle("is-active", playing && state.turn === RED);
+    blackPill.classList.toggle("is-active", playing && state.turn === BLACK);
+    redPill.classList.toggle("is-winner", winner === RED);
+    blackPill.classList.toggle("is-winner", winner === BLACK);
+  }
+
+  function renderControls() {
+    var playing = isPlaying();
+    undoBtn.disabled = !playing || history.length === 0;
+    resignBtn.disabled = !playing;
+    drawBtn.disabled = !playing;
+    hintBtn.setAttribute("aria-pressed", hintsOn ? "true" : "false");
+    hintState.textContent = hintsOn ? "开" : "关";
+    hintBtn.title = hintsOn ? "走法提示已开启（点击关闭）" : "走法提示已关闭（点击开启）";
+  }
+
+  function renderAll() {
+    renderBoard();
+    renderStatus();
+    renderControls();
+  }
+
+  function renderStats() {
+    statFinished.textContent = String(stats.finished);
+    statRed.textContent = String(stats.redWins);
+    statBlack.textContent = String(stats.blackWins);
+    statDraw.textContent = String(stats.draws);
+    if (!stats.lastResult) {
+      lastResult.textContent = "上一局：暂无记录";
+      return;
+    }
+    var res = stats.lastResult;
+    var resultText = res.winner === RED ? "红方胜" : res.winner === BLACK ? "黑方胜" : "和棋";
+    var reasonText = REASON_TEXT[res.reason] || "";
+    lastResult.textContent = "上一局：" + resultText + (reasonText ? " · " + reasonText : "");
+  }
+
+  function recordOutcome() {
+    if (!state || state.status !== "finished" || !state.result) return;
+    stats.finished += 1;
+    if (state.result.winner === RED) stats.redWins += 1;
+    else if (state.result.winner === BLACK) stats.blackWins += 1;
+    else stats.draws += 1;
+    stats.lastResult = {
+      winner: state.result.winner === undefined ? null : state.result.winner,
+      reason: state.result.reason,
+      at: Date.now()
+    };
+    saveStats();
+    renderStats();
+  }
+
+  /* ---------------------------- 选子、落子、悔棋、重开 ---------------------------- */
+  function handlePoint(pos) {
+    focusPoint(pos, true);
+    if (!isPlaying()) {
+      playSfx("chess/invalid");
+      setNote("对局已经结束，可以重新开始或查看规则。");
+      return;
+    }
+    var piece = state.board[pos];
+    if (selected === -1) {
+      if (piece && R.sideOf(piece) === state.turn) {
+        selected = pos;
+        playSfx("common/ui-click");
+        setNote("已选中" + pieceName(piece) + "。请点击带标记的可走点" + (hintsOn ? "" : "（提示已关闭，仍可落子）") + "；按 Esc 取消。");
+        renderAll();
+      } else {
+        playSfx("chess/invalid");
+        if (piece) setNote("现在轮到" + sideName(state.turn) + "，请先选择" + sideName(state.turn) + "的棋子。");
+        else setNote("请先选择" + sideName(state.turn) + "的棋子。");
+      }
+      return;
+    }
+    if (pos === selected) {
+      selected = -1;
+      playSfx("common/ui-click");
+      setNote("已取消选择。");
+      renderAll();
+      return;
+    }
+    if (R.isLegalMove(state, selected, pos)) {
+      commitMove(selected, pos);
+      return;
+    }
+    if (piece && R.sideOf(piece) === state.turn) {
+      selected = pos;
+      playSfx("common/ui-click");
+      setNote("已改选" + pieceName(piece) + "。");
+      renderAll();
+      return;
+    }
+    playSfx("chess/invalid");
+    setNote(piece ? "这枚棋子走不到那里，请选择带标记的可走点。" : "这一步不合法，请选择带标记的可走点。");
+  }
+
+  function commitMove(from, to) {
+    var captured = state.board[to] || null;
+    var next;
+    try {
+      next = R.applyMove(state, from, to);
+    } catch (e) {
+      playSfx("chess/invalid");
+      setNote("这一步不合法，请重新选择。");
+      return;
+    }
+    history.push(state);
+    state = next;
+    selected = -1;
+    setRoving(to);
+    if (!isPlaying()) recordOutcome();
+    if (!isPlaying()) {
+      playSfx(state.result && state.result.reason === "threefold" ? "common/toggle" : "chess/checkmate");
+    } else if (state.lastMove && state.lastMove.check) {
+      playSfx("chess/check");
+    } else if (captured) {
+      playSfx("chess/capture");
+    } else {
+      playSfx("chess/move");
+    }
+    setNote("");
+    renderAll();
+  }
+
+  function undoMove() {
+    if (!isPlaying() || history.length === 0) return;
+    state = history.pop();
+    selected = -1;
+    setNote("已撤销上一手，现在轮到" + sideName(state.turn) + "。");
+    renderAll();
+  }
+
+  function restartGame() {
+    state = R.createInitialState();
+    history = [];
+    selected = -1;
+    setRoving(85);
+    setNote("");
+    renderAll();
+  }
+
+  /* ---------------------------- 原生 dialog 开合 ---------------------------- */
+  function syncModalState() {
+    var any = false;
+    for (var i = 0; i < dialogs.length; i++) {
+      if (dialogs[i] && dialogs[i].open) any = true;
+    }
+    document.documentElement.classList.toggle("xq-modal-open", any);
+  }
+  function openDialog(dialog) {
+    if (!dialog) return;
+    for (var i = 0; i < dialogs.length; i++) {
+      if (dialogs[i] && dialogs[i] !== dialog && dialogs[i].open) {
+        try { dialogs[i].close(); } catch (e) { dialogs[i].removeAttribute("open"); }
+      }
+    }
+    if (!dialog.open) {
+      if (typeof dialog.showModal === "function") {
+        try { dialog.showModal(); } catch (e) { dialog.setAttribute("open", ""); }
+      } else {
+        dialog.setAttribute("open", "");
+      }
+    }
+    syncModalState();
+  }
+  function closeDialog(dialog) {
+    if (!dialog) return;
+    if (dialog.open) {
+      if (typeof dialog.close === "function") {
+        try { dialog.close(); } catch (e) { dialog.removeAttribute("open"); }
+      } else {
+        dialog.removeAttribute("open");
+      }
+    }
+    syncModalState();
+  }
+
+  function bindDialogs() {
+    dialogs.forEach(function (dialog) {
+      if (!dialog) return;
+      dialog.addEventListener("close", syncModalState);
+      dialog.addEventListener("click", function (event) {
+        if (event.target === dialog) closeDialog(dialog);
+      });
+    });
+    var openers = document.querySelectorAll("[data-open-rules]");
+    for (var i = 0; i < openers.length; i++) {
+      openers[i].addEventListener("click", function () { openDialog(rulesDialog); });
+    }
+    var closers = document.querySelectorAll("[data-close-dialog]");
+    for (var j = 0; j < closers.length; j++) {
+      closers[j].addEventListener("click", function (event) {
+        var id = event.currentTarget.getAttribute("data-close-dialog");
+        closeDialog(document.getElementById(id));
+      });
+    }
+    if (resignBtn) resignBtn.addEventListener("click", function () {
+      if (isPlaying()) openDialog(resignDialog);
+    });
+    if (drawBtn) drawBtn.addEventListener("click", function () {
+      if (isPlaying()) openDialog(drawDialog);
+    });
+    if (resignRedBtn) resignRedBtn.addEventListener("click", function () { applyResign(RED); });
+    if (resignBlackBtn) resignBlackBtn.addEventListener("click", function () { applyResign(BLACK); });
+    if (drawConfirmBtn) drawConfirmBtn.addEventListener("click", applyAgreeDraw);
+  }
+
+  function applyResign(side) {
+    if (!isPlaying()) { closeDialog(resignDialog); return; }
+    var next;
+    try { next = R.resign(state, side); }
+    catch (e) { closeDialog(resignDialog); return; }
+    state = next;
+    selected = -1;
+    recordOutcome();
+    playSfx("chess/lose");
+    closeDialog(resignDialog);
+    setNote("");
+    renderAll();
+  }
+
+  function applyAgreeDraw() {
+    if (!isPlaying()) { closeDialog(drawDialog); return; }
+    var next;
+    try { next = R.agreeDraw(state); }
+    catch (e) { closeDialog(drawDialog); return; }
+    state = next;
+    selected = -1;
+    recordOutcome();
+    playSfx("common/toggle");
+    closeDialog(drawDialog);
+    setNote("");
+    renderAll();
+  }
+
+  /* ---------------------------- 控件事件与初始化 ---------------------------- */
+  if (restartBtn) restartBtn.addEventListener("click", restartGame);
+  if (undoBtn) undoBtn.addEventListener("click", undoMove);
+  if (hintBtn) hintBtn.addEventListener("click", function () {
+    hintsOn = !hintsOn;
+    saveHints();
+    renderAll();
+    setNote(hintsOn ? "走法提示已开启。" : "走法提示已关闭；状态栏仍会提示将军。");
+  });
+
+  buildBoardMarks();
+  buildCells();
+  bindDialogs();
+  hintsOn = loadHints();
+  stats = loadStats();
+  selected = -1;
+  renderStats();
+  renderAll();
+  syncModalState();
+})();
+</script>
+<script src="/site-shell.js?v=29" defer></script>
+</body>
+</html>

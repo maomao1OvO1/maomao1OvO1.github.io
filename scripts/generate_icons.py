@@ -488,6 +488,34 @@ def gomoku(p):
     p.star4(74, 23, 4, CREAM)
 
 
+@icon("icon-game-tictactoe", "grape")
+def tictactoe(p):
+    """井字棋：深紫陶牌上的 3×3 奶油细网格，左上粗 X 与正中圆环 O，右上金色四角星、薄荷/粉/金小星屑。"""
+    # 棋盘：四条竖线与四条横线围出 3×3 格；网格线用淡紫 LILAC，比奶油白的 X/O 细一号，
+    #   24px 下仍能看出九宫格，又不跟棋子抢眼。
+    grid = LILAC
+    for xx in (19, 37.67, 56.33, 75):
+        p.stroke([(xx, 22), (xx, 78)], grid, 2.2)
+    for yy in (22, 40.67, 59.33, 78):
+        p.stroke([(19, yy), (75, yy)], grid, 2.2)
+    # X（左上格）：两条交叉粗线，先垫一层稍向右下错开的深梅色阴影（露出细边，像软陶压印），再叠奶油白。
+    shadow = rgb("#3A2B78")
+    x_lines = ([(21.9, 24.9), (34.7, 37.7)], [(34.7, 24.9), (21.9, 37.7)])
+    for line in x_lines:
+        p.stroke([(x + 0.9, y + 1.2) for x, y in line], shadow, 4.9)
+    for line in x_lines:
+        p.stroke(line, CREAM, 4.4)
+    # O（正中格）：粗圆环，同样先垫深色阴影再画奶油白环；左上补一小段白色月牙高光。
+    p.ellipse((40, 43.5, 56, 59.5), outline=shadow, width=5.0)
+    p.ellipse((39, 42.4, 55, 58.4), outline=CREAM, width=4.6)
+    p.arc((41.4, 44.8, 50.2, 53.6), 190, 258, rgb("#FFFFFF"), 1.7)
+    # 右上角金色四角星呼应站标；左上/右侧三枚星屑用薄荷、粉、暖金点缀。
+    p.star4(79.5, 19.5, 4.6, GOLD_LIGHT)
+    p.dot(14.8, 30, 2.1, MINT)
+    p.dot(14.8, 39.5, 1.6, PINK)
+    p.dot(82, 37, 1.9, GOLD_LIGHT)
+
+
 @icon("icon-game-chess", "violet")
 def chess(p):
     """国际象棋：奶油棋子剪影 + 金色项圈，保留棋类优雅但不使用 emoji 棋子。"""
@@ -517,6 +545,166 @@ def go(p):
     p.star4(32, 30, 5.5, GOLD_LIGHT)
     p.star4(70, 69, 3.5, GOLD)
     p.arc((24, 43, 66, 76), 20, 70, rgb("#F2C5D4"), 2.2)
+
+
+@icon("icon-game-airplane", "sky")
+def airplane(p):
+    """飞机棋：天空蓝陶牌上的奶油白软陶小飞机（机身/主翼/尾翼/圆窗），左上迷你骰子、左下跑道点线，右上金色四角星与星屑。"""
+    # 深蓝落影：机身/主翼/尾翼先按 (1.6, 2.0) 向右下错开画一层，让软陶小飞机“浮”在陶牌上。
+    shadow = rgb("#3A55A8")
+    p.stroke([(49.6, 71.6), (49.6, 33)], shadow, 15.0)
+    p.poly([(49.6, 48), (24.6, 62), (28.6, 69), (49.6, 57), (70.6, 69), (74.6, 62)], shadow)
+    p.poly([(49.6, 64.6), (37.6, 72.6), (40.6, 77.0), (49.6, 70.6), (58.6, 77.0), (61.6, 72.6)], shadow)
+    # 机身胶囊（机头朝上，奶油白）；主翼/尾翼先垫一层暖纸色下缘再叠奶油白，做出陶土厚度。
+    p.stroke([(48, 70), (48, 31)], CREAM, 14.4)
+    wing = [(48, 46), (23, 60), (27, 67), (48, 55), (69, 67), (73, 60)]
+    p.poly([(x, y + 1.8) for x, y in wing], rgb("#EFDDBE"))
+    p.poly(wing, CREAM)
+    tail = [(48, 63), (36, 71), (39, 75), (48, 69), (57, 75), (60, 71)]
+    p.poly([(x, y + 1.5) for x, y in tail], rgb("#EFDDBE"))
+    p.poly(tail, CREAM)
+    # 机头粉色软陶条带（不写文字/标志）+ 深梅圆窗 + 金色玻璃与奶油高光。
+    p.rounded((41.6, 28.6, 54.4, 33.2), 2.2, PINK)
+    p.dot(48, 40.2, 5.4, PLUM)
+    p.dot(48, 40.2, 3.5, GOLD_LIGHT)
+    p.dot(46.6, 38.8, 1.1, CREAM)
+    # 左上迷你骰子：奶油白方块 + 深梅斜排三点；深蓝落影与机身一致。
+    p.rounded((13.6, 18.6, 29.6, 34.6), 5, shadow)
+    p.rounded((12, 17, 28, 33), 5, CREAM)
+    for dx, dy in ((17.4, 22.4), (20, 25), (22.6, 27.6)):
+        p.dot(dx, dy, 1.85, PLUM)
+    p.rounded((15.4, 19.4, 24.0, 21.4), 1.0, PAPER)
+    # 左下跑道点线：两段金色短划 + 右下一点薄荷跑道灯；右侧两粒星屑。
+    p.stroke([(15.5, 81.5), (23, 79.5)], GOLD_LIGHT, 2.6)
+    p.stroke([(28, 77.5), (35, 75.6)], GOLD_LIGHT, 2.6)
+    p.dot(74.6, 82.2, 1.9, MINT)
+    p.star4(79.2, 21, 5.0, GOLD_LIGHT)
+    p.dot(83.6, 37, 2.1, PINK)
+    p.dot(86, 50.5, 1.5, CREAM)
+    p.dot(15.4, 47, 1.8, MINT)
+
+
+@icon("icon-game-monopoly", "berry")
+def monopoly(p):
+    """大富翁：莓红陶牌上的奶油白软陶小屋（金屋顶/粉门/深梅窗），左上迷你骰子、右侧地契小牌，右上金色四角星与星屑。"""
+    # 落影统一用深莓色，先垫出让骰子/小屋/地契浮起的陶土厚度。
+    shadow = rgb("#7E2D4E")
+    p.poly([(15, 52), (41.5, 27), (68.5, 52)], shadow)
+    p.rounded((22, 50, 62, 78), 6, shadow)
+    # 左上迷你骰子（奶油白 + 深梅斜排三点）
+    p.rounded((14, 19, 30, 35), 5, shadow)
+    p.rounded((12.4, 17.4, 28.4, 33.4), 5, CREAM)
+    for dx, dy in ((17.8, 22.8), (20.4, 25.4), (23.0, 28.0)):
+        p.dot(dx, dy, 1.85, PLUM)
+    p.rounded((15.8, 19.8, 24.4, 21.8), 1.0, PAPER)
+    # 小屋：奶油墙体 + 金屋顶（左坡浅金高光、右坡深金压边）+ 莓粉屋檐与门。
+    p.rounded((20, 48, 60, 76), 6, CREAM)
+    p.rounded((23, 69.5, 57, 75), 2.6, PAPER)
+    p.poly([(13, 50), (40, 25), (67, 50)], GOLD)
+    p.stroke([(40, 29), (25, 45.5)], GOLD_LIGHT, 3.2)
+    p.poly([(40, 25), (67, 50), (64.6, 50), (40, 28.2)], GOLD_DEEP)
+    p.rounded((15.4, 47.2, 64.6, 51.6), 2.2, PINK)
+    # 山墙小圆窗、两扇方窗（深梅窗芯 + 淡紫反光）、莓粉门与金色门把手。
+    p.dot(40, 40.5, 4.0, PLUM)
+    p.dot(40, 40.5, 2.1, GOLD_LIGHT)
+    for wx in (24.2, 46.2):
+        p.rounded((wx, 53.4, wx + 8.4, 61.6), 2.2, PLUM)
+        p.rounded((wx + 1.6, 54.9, wx + 3.6, 56.6), 0.9, rgb("#9D7AC4"))
+    p.rounded((34.6, 61, 45.4, 76), 4.2, PINK_DEEP)
+    p.rounded((36.4, 62.8, 43.6, 73.4), 2.8, PINK)
+    p.dot(43.2, 68.6, 1.35, GOLD_LIGHT)
+    # 地契小牌（奶油纸面 + 金色标题条 + 淡金字段横条 + 莓粉火漆四角星）
+    p.rounded((64.4, 54, 84.4, 82), 4.6, shadow)
+    p.rounded((62.4, 52, 82.4, 80), 4.6, CREAM)
+    p.rounded((66, 55.6, 79, 59.4), 1.6, GOLD_DEEP)
+    p.rounded((66, 62.6, 77.6, 64.4), 0.9, rgb("#D9B27A"))
+    p.rounded((66, 66.6, 74.6, 68.4), 0.9, rgb("#D9B27A"))
+    p.star4(73.4, 73.2, 4.4, PINK_DEEP)
+    # 右上金色四角星与三粒星屑
+    p.star4(79.2, 20.4, 5.0, GOLD_LIGHT)
+    p.dot(84.6, 38.4, 2.0, PINK)
+    p.dot(13.4, 43.4, 1.8, GOLD_LIGHT)
+    p.dot(86, 48, 1.4, CREAM)
+
+
+@icon("icon-game-junqi", "mint")
+def junqi(p):
+    """军旗：薄荷陶牌上的抽象原创小旗——奶油旗杆与金球、金色波浪燕尾旗面，旗上奶油四角星与两条军衔横条（不用真实军徽）。"""
+    # 旗面先垫深金错位落影（五点燕尾旗），再叠金色旗面；旗面高光由奶油四角星与两条军衔横条承担。
+    p.poly([(33.6, 24.6), (83.6, 27.6), (74.6, 38.2), (84.6, 50.2), (33.6, 46.2)], GOLD_DEEP)
+    p.poly([(32, 22), (82, 25), (73, 36), (83, 48), (32, 44)], GOLD)
+    p.star4(51.4, 32.4, 5.4, CREAM)
+    p.stroke([(44, 38.6), (71, 40.2)], CREAM, 2.3)
+    p.stroke([(44, 42.2), (62, 43.2)], CREAM, 2.3)
+    # 旗杆（深梅底 + 奶油面）、金色杆顶圆球、金色底座与高光；底座落影垫深青。
+    p.rounded((19.4, 80, 41.4, 87), 3.6, rgb("#0F5A52"))
+    p.stroke([(29, 19), (29, 80)], PLUM, 7.0)
+    p.stroke([(29, 19), (29, 79)], CREAM, 4.0)
+    p.dot(29, 18.4, 4.8, GOLD_LIGHT)
+    p.rounded((18, 78, 40, 85), 3.6, GOLD)
+    p.rounded((21, 79.6, 37, 81.8), 1.1, GOLD_LIGHT)
+    # 右上角站标星与三粒星屑
+    p.star4(80.4, 16.4, 4.2, GOLD_LIGHT)
+    p.dot(14.4, 31, 2.2, CREAM)
+    p.dot(14.4, 49.4, 1.6, PINK)
+    p.dot(84.4, 63.4, 2.0, GOLD_LIGHT)
+
+
+@icon("icon-game-xiangqi", "amber")
+def xiangqi(p):
+    """中国象棋：琥珀陶牌上的九宫棋盘线与两枚软陶圆子——红棕边“帅”与深梅边“将”，右上奶油四角星与星屑。"""
+    # 九宫棋盘：圆角边框 + 3×3 宫格 + 两条对角斜线，用浅金细线压在最底层，不抢圆子的奶油面。
+    board = rgb("#FFE2A2")
+    p.rounded((15, 15, 81, 81), 9, None, outline=board, width=2.0)
+    for pos in (31, 48, 65):
+        p.stroke([(pos, 21.5), (pos, 74.5)], board, 1.9)
+        p.stroke([(21.5, pos), (74.5, pos)], board, 1.9)
+    p.stroke([(31, 31), (65, 65)], board, 1.9)
+    p.stroke([(65, 31), (31, 65)], board, 1.9)
+
+    # 自绘“帅/将”简化笔画（不依赖任何系统字体）：左“帅”五笔、右“将”按 丬+夕+寸 简化。
+    def glyph_shuai(cx, cy):
+        ink = rgb("#9E3D29")
+        p.stroke([(cx - 6.9, cy - 4.3), (cx - 6.9, cy + 4.8)], ink, 2.3)   # 左竖
+        p.stroke([(cx - 2.8, cy - 4.9), (cx + 7.1, cy - 4.9)], ink, 2.3)   # 巾·上横
+        p.stroke([(cx - 2.8, cy - 4.9), (cx - 2.8, cy + 5.0)], ink, 2.3)   # 巾·左竖
+        p.stroke([(cx + 7.1, cy - 4.9), (cx + 7.1, cy + 4.4), (cx + 5.7, cy + 5.0)], ink, 2.3)  # 巾·右竖钩
+        p.stroke([(cx + 2.2, cy - 6.3), (cx + 2.2, cy + 6.3)], ink, 2.3)   # 巾·中竖
+
+    def glyph_jiang(cx, cy):
+        ink = PLUM_DEEP
+        # 左“丬”：竖 + 点、提
+        p.stroke([(cx - 6.6, cy - 5.6), (cx - 6.6, cy + 5.4)], ink, 2.3)
+        p.dot(cx - 9.2, cy - 3.9, 1.35, ink)
+        p.stroke([(cx - 9.2, cy + 4.6), (cx - 7.2, cy + 2.6)], ink, 2.1)
+        # 右上“夕”：撇、横撇、点
+        p.stroke([(cx + 1.9, cy - 6.0), (cx - 1.5, cy - 2.4)], ink, 2.1)
+        p.stroke([(cx - 0.2, cy - 4.8), (cx + 6.9, cy - 4.9), (cx + 2.3, cy - 1.4)], ink, 2.1)
+        p.dot(cx + 4.7, cy - 1.5, 1.3, ink)
+        # 右下“寸”：横、竖钩、点
+        p.stroke([(cx - 0.6, cy + 1.2), (cx + 7.9, cy + 1.2)], ink, 2.3)
+        p.stroke([(cx + 3.9, cy - 0.7), (cx + 3.9, cy + 5.8), (cx + 5.6, cy + 5.1)], ink, 2.3)
+        p.dot(cx + 7.0, cy + 3.4, 1.35, ink)
+
+    # 两枚圆子的公共画法：暖褐落影 → 深色陶土外沿 → 亮一层的陶土身 → 奶油面 → 细环 → 左上高光弧。
+    def piece(cx, cy, rim, body, ring, light):
+        p.dot(cx + 1.1, cy + 1.7, 20.4, rgb("#7E4B1F"))
+        p.dot(cx, cy, 19.3, rim)
+        p.dot(cx - 0.2, cy - 0.4, 17.9, body)
+        p.dot(cx, cy, 15.0, CREAM)
+        p.ellipse((cx - 12.6, cy - 12.6, cx + 12.6, cy + 12.6), outline=ring, width=1.7)
+        p.arc((cx - 16.4, cy - 16.4, cx + 16.4, cy + 16.4), 200, 248, light, 2.2)
+
+    # 深梅“黑将”在右下先画，红棕“帅”在左上压住它的边缘。
+    piece(60, 58.5, PLUM_DEEP, rgb("#3E2D56"), PLUM_DEEP, rgb("#7A639F"))
+    glyph_jiang(60, 58.5)
+    piece(35, 37, rgb("#8E3524"), rgb("#B55038"), rgb("#9E3D29"), rgb("#E08A6A"))
+    glyph_shuai(35, 37)
+    # 右上站标星与三粒星屑
+    p.star4(80.4, 19.8, 4.8, CREAM)
+    p.dot(84.6, 40.2, 1.9, PINK)
+    p.dot(12.8, 62.4, 1.8, CREAM)
+    p.dot(22, 83, 1.6, MINT)
 
 
 @icon("icon-game-gamepad", "sky")
@@ -2089,7 +2277,8 @@ ICON_TITLES = {
     "icon-feature-tower": "共鸣之塔", "icon-feature-toolbox": "Baigong 工具袋", "icon-feature-planet": "太阳系 3D",
     "icon-feature-voice": "网页念文字 / 麦克风", "icon-feature-lab": "顺手小实验", "icon-feature-home": "个人主页",
     "icon-game-guess": "猜数字", "icon-game-typing": "打字测试 / 输入设备", "icon-game-merge": "2048", "icon-game-snake": "贪吃蛇",
-    "icon-game-fish": "大鱼吃小鱼", "icon-game-gomoku": "五子棋", "icon-game-chess": "国际象棋", "icon-game-go": "围棋", "icon-game-gamepad": "游戏手柄",
+    "icon-game-fish": "大鱼吃小鱼", "icon-game-gomoku": "五子棋", "icon-game-tictactoe": "井字棋", "icon-game-chess": "国际象棋", "icon-game-go": "围棋",
+    "icon-game-airplane": "飞机棋", "icon-game-monopoly": "大富翁", "icon-game-junqi": "军旗", "icon-game-xiangqi": "中国象棋", "icon-game-gamepad": "游戏手柄",
     "icon-media-camera": "摄影 / 摄像头", "icon-media-clapper": "视频作品", "icon-media-music": "音乐收藏",
     "icon-hw-audio": "音频分析", "icon-hw-flashlight": "手电筒", "icon-hw-sensors": "手机传感器", "icon-hw-touch": "触摸屏",
     "icon-hw-vibration": "震动 / 手机硬件", "icon-hw-screen": "屏幕测试", "icon-hw-network": "网络测试", "icon-hw-speed": "性能测试",

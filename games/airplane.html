@@ -1,0 +1,1901 @@
+<!DOCTYPE html>
+<!-- ============================================================
+  airplane.html —— 飞机棋（经典四人飞行棋 · 本地 2–4 人同屏）
+  ------------------------------------------------------------
+  【文件用途】maomaowang.top 本地可玩的经典飞行棋：4 色 × 4 架飞机、52 格公共
+    跑道、同色跳格 + 虚线捷径、撞子/叠子、6 格终点通道与精确到达、掷 6 起飞与
+    再掷、连续 3 个 6 规则、2 人局认输。玩法是通行经典规则（非原创玩法），各地
+    差异与「本页采用版本」写在页面规则弹窗里。
+  【核心逻辑】全部规则 / 状态机 / 棋盘几何在 airplane-rules.js（浏览器全局
+    AirplaneRules，Node 测试 require 同一份）；本页只负责：DOM 渲染、自绘棋盘与
+    棋子、骰子动画、音效、本地战绩、弹窗与焦点管理。页面不复制规则、不写随机逻辑。
+    状态 = AirplaneRules.createInitialState → rollDice → applyAction / resign。
+  【数据与存储】
+    · 当前对局只在内存；刷新/关闭页面会重开（本地战绩保留）。
+    · 本地战绩键 airplane_local_stats_v1：{version, games, wins{red,yellow,blue,green},
+      lastWinner, lastReason, lastPlayers, lastAt}。只在本机，不上传、不接排行榜、
+      不写任何 scores 键。清空只删这一个键。
+    · 静音开关用共享 /js/game-sfx.js 的 .game-sfx-toggle（localStorage mm_sfx_muted），
+      首次真实手势前不会出声。
+  【美术】第一版「星屑软陶徽章」：深紫/梅子底 + 毛玻璃面板 + 圆角软陶小牌（上浅
+    下深、深色陶土底沿）+ 奶油白粗图形 + 高光/内阴影 + 四角星/星屑；青绿/粉/金点缀。
+    棋盘、四色机场、52 格跑道（同色跳格/虚线捷径标记）、终点通道、小飞机陶土棋子、
+    骰子与按钮全部 CSS / 内联 SVG 自绘；没有外链图片、图标库、字体图标、AI 生图、
+    官方桌游素材，也没有 emoji 充当美术。亮/暗双主题由页面变量与 body.dark-mode 切换。
+    · 彩色格子颜色即「谁的同色格」；同色格用双箭头（»）表示跳 4，虚线格用虚线框+
+      小飞机表示捷径。起点用奶油圆徽 + 四角星标出。跑道/机场是装饰层（aria-hidden），
+      真正的可操作元素是 tokens 层的每个 <button>。
+  【无障碍】全部操作为原生 button（.mm-btn 基类，避开全站裸按钮兜底样式）；棋盘上
+    每架飞机是带 aria-label 的按钮（位置/能否起飞或移动）；状态与叙述放在
+    role="status" aria-live="polite" 区域；规则弹窗 role="dialog" aria-modal="true"，
+    有焦点圈闭、Esc 关闭与关闭后焦点归还；支持系统「减少动态效果」。
+    · 颜色之外还用文字（红方/黄方…）、标记图形与图例区分，不只依赖颜色。
+  【入口与依赖】从游戏大厅 games.html 的「飞机棋」卡片进入（大厅卡片与 SW 缓存由
+    站点维护，不在本文件范围）。head 共享：site-config.js?v=9、defer gate.js?v=6；
+    bg.css?v=8、responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1 +
+    defer site-icons.js?v=1；页面末尾 game-sfx.js?v=1、airplane-rules.js?v=1、
+    defer site-shell.js?v=29。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
+    · 标题图标 /assets/icons/icon-game-airplane.png（站点统一生成）；分享图
+    /assets/share/og-airplane.png?v=1（由站点分享图流程生成，本页只写 meta）。
+    · 页面使用自己的 icon/OG；不引用其它游戏专属资源。
+  【自动化与注入】
+    · window.__AIRPLANE_TEST_ROLL__（仅本地自动化验收用）：若为函数，页面掷骰时会
+      调用它并取 1–6 的整数作为固定点数；返回其它值时回退到安全随机数。正常路径用
+      crypto.getRandomValues（不可用时 Math.random）。不改变规则模块。
+    · window.AirplanePage.getState() 返回当前状态公开克隆（供验收/调试，无隐藏信息）。
+  【修改注意】改规则先改 airplane-rules.js 及其测试 games/test/airplane-rules.test.cjs，
+    并同步本页规则弹窗；不要改本地战绩键名、不要接入上报、不要引入外链资源或 emoji 美术。
+    棋盘几何全部来自 AirplaneRules.getBoardLayout()，不要在页面硬编码格子坐标。
+  ============================================================ -->
+<html lang="zh-CN">
+<head>
+<script src="/site-config.js?v=9"></script>
+<meta charset="UTF-8">
+<script defer src="/gate.js?v=6"></script>
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="飞机棋（四人飞行棋）—— 经典规则：掷 6 起飞与再掷、同色格跳 4 格、虚线捷径飞 12 格、撞子与叠子、精确点数进终点；支持本地 2–4 人同屏，星屑软陶自绘棋盘。">
+<meta name="theme-color" content="#1a0d2d">
+<title>飞机棋 · 毛毛的网站</title>
+
+<!-- 分享/规范地址：分享图 og-airplane.png?v=1 由站点分享图流程生成 -->
+<link rel="canonical" href="https://maomaowang.top/games/airplane.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="飞机棋（四人飞行棋）· 毛毛的网站">
+<meta property="og:description" content="经典飞行棋规则，本地 2–4 人同屏：掷 6 起飞、同色格跳 4 格、虚线捷径飞 12 格、撞子与精确进终点。星屑软陶手绘风棋盘。">
+<meta property="og:url" content="https://maomaowang.top/games/airplane.html">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-airplane.png?v=1">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="飞机棋（四人飞行棋）分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="飞机棋（四人飞行棋）· 毛毛的网站">
+<meta name="twitter:description" content="经典飞行棋规则，本地 2–4 人同屏；星屑软陶手绘风棋盘，掷 6 起飞、同色跳格、虚线捷径与精确进终点。">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-airplane.png?v=1">
+
+<link rel="stylesheet" href="../bg.css?v=8">
+<link rel="stylesheet" href="/responsive.css?v=4">
+<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-icons.css?v=1">
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+
+<style>
+/* ============================================================================
+   区块 1：页面主题变量（亮色默认，body.dark-mode / html[data-theme="dark"] 覆盖）
+   页面自己的变量以 --ap- 开头；不覆盖全站 --mm-* token，只复用字体/焦点等。
+   ========================================================================== */
+.ap-page{
+  --ap-ink:#2a163f;
+  --ap-ink-2:#4c3567;
+  --ap-muted:#6f5988;
+  --ap-cream:#fff4e1;
+  --ap-plum:#2a123f;
+  --ap-plum-deep:#170b28;
+  --ap-glass-a:rgba(255,252,255,.80);
+  --ap-glass-b:rgba(246,237,253,.62);
+  --ap-border:rgba(73,38,110,.16);
+  --ap-border-strong:rgba(73,38,110,.28);
+  --ap-shine:rgba(255,255,255,.85);
+  --ap-chip-bg:rgba(255,255,255,.55);
+  --ap-msgs-top:rgba(255,255,255,.82);
+  --ap-msgs-bot:rgba(246,236,252,.62);
+  --ap-modal-top:#fffafd;
+  --ap-modal-bot:#f7ecfb;
+  --ap-backdrop:rgba(20,8,36,.62);
+  --ap-focus:#4a2492;
+  --ap-teal:#45d3ba;
+  --ap-teal-bright:#8ff0df;
+  --ap-teal-deep:#147466;
+  --ap-pink:#e46aa0;
+  --ap-pink-bright:#ff9cc6;
+  --ap-pink-deep:#9c2d60;
+  --ap-gold:#f3ba3d;
+  --ap-gold-bright:#ffd97a;
+  --ap-gold-deep:#8f5b0c;
+  --ap-danger:#d24c62;
+  --ap-danger-bright:#ff9db2;
+  --ap-danger-deep:#8a2338;
+  --ap-ghost-top:rgba(255,255,255,.90);
+  --ap-ghost-bot:rgba(243,228,250,.88);
+  --ap-btn-edge:rgba(80,40,110,.42);
+  --ap-btn-shadow:rgba(80,40,110,.20);
+  --ap-card-edge:rgba(80,40,110,.28);
+  --ap-card-shadow:0 22px 48px rgba(80,40,110,.16), 0 2px 0 rgba(255,255,255,.55) inset;
+  --ap-section-gap:clamp(18px, 4vw, 34px);
+  --ap-msgs-ink:#2a163f;
+  --ap-legend-ico-bg:rgba(42,18,63,.88);
+  box-sizing:border-box;
+}
+.ap-page *, .ap-page *::before, .ap-page *::after{box-sizing:border-box;}
+body.dark-mode.ap-page,
+html[data-theme="dark"] .ap-page{
+  --ap-ink:#fff3e6;
+  --ap-ink-2:#e8d8f4;
+  --ap-muted:#c6b3dd;
+  --ap-glass-a:rgba(49,25,78,.72);
+  --ap-glass-b:rgba(32,15,56,.58);
+  --ap-border:rgba(255,240,220,.16);
+  --ap-border-strong:rgba(255,240,220,.32);
+  --ap-shine:rgba(255,244,225,.15);
+  --ap-chip-bg:rgba(255,244,225,.06);
+  --ap-msgs-top:rgba(18,8,34,.62);
+  --ap-msgs-bot:rgba(18,8,34,.38);
+  --ap-modal-top:#2c1648;
+  --ap-modal-bot:#1b0d31;
+  --ap-backdrop:rgba(9,3,18,.72);
+  --ap-focus:#ffe28a;
+  --ap-teal:#61e4cb;
+  --ap-teal-bright:#b6fff2;
+  --ap-teal-deep:#1b7f70;
+  --ap-pink:#ff9dc6;
+  --ap-pink-bright:#ffc0dc;
+  --ap-pink-deep:#a53b6d;
+  --ap-gold:#ffd36e;
+  --ap-gold-bright:#ffe6a8;
+  --ap-gold-deep:#a36c12;
+  --ap-danger:#ff8fa6;
+  --ap-danger-bright:#ffc0cc;
+  --ap-danger-deep:#8f2c47;
+  --ap-ghost-top:rgba(255,244,225,.15);
+  --ap-ghost-bot:rgba(255,244,225,.06);
+  --ap-btn-edge:rgba(6,1,16,.60);
+  --ap-btn-shadow:rgba(6,1,16,.32);
+  --ap-card-edge:rgba(6,2,16,.55);
+  --ap-card-shadow:0 26px 60px rgba(6,2,16,.55), 0 1px 0 rgba(255,244,225,.14) inset;
+  --ap-msgs-ink:#fff3e6;
+  --ap-legend-ico-bg:rgba(255,244,225,.14);
+}
+
+/* 页面底：深紫/梅子星屑光场（亮色是「梅子奶霜」浅紫版）；不遮住 bg.css 的光团 */
+body.ap-page{
+  margin:0;
+  color:var(--ap-ink);
+  background-color:#f2e6f8;
+  background-image:
+    radial-gradient(1100px 700px at 8% -10%, rgba(228,106,160,.20), transparent 62%),
+    radial-gradient(900px 620px at 96% 0%, rgba(69,211,186,.16), transparent 60%),
+    radial-gradient(920px 700px at 48% 112%, rgba(243,186,61,.14), transparent 62%),
+    linear-gradient(165deg, #fbf4fd 0%, #f1e4f8 46%, #f9e9f3 100%);
+  min-height:100vh;
+}
+body.dark-mode.ap-page,
+html[data-theme="dark"] body.ap-page{
+  background-color:#1a0d2d;
+  background-image:
+    radial-gradient(1100px 700px at 8% -10%, rgba(255,157,198,.22), transparent 62%),
+    radial-gradient(900px 640px at 96% 0%, rgba(97,228,203,.15), transparent 60%),
+    radial-gradient(950px 720px at 48% 114%, rgba(255,211,110,.13), transparent 62%),
+    linear-gradient(165deg, #190c2c 0%, #28123f 46%, #1c0e33 100%);
+}
+.ap-page a{color:var(--ap-ink-2);}
+.ap-page [hidden]{display:none !important;}
+body.ap-page.ap-modal-open{overflow:hidden;}
+
+/* ============================================================================
+   区块 2：柔陶按钮（与 .mm-btn 同用，避开全站裸 button 的 !important 兜底）
+   ========================================================================== */
+.ap-btn.mm-btn{
+  position:relative;
+  gap:7px;
+  min-height:44px;
+  padding:0 16px;
+  border:1px solid var(--ap-border);
+  border-radius:16px;
+  color:var(--ap-ink);
+  background:linear-gradient(180deg, var(--ap-ghost-top) 0%, var(--ap-ghost-bot) 100%);
+  box-shadow:0 3px 0 var(--ap-btn-edge), 0 8px 16px var(--ap-btn-shadow), inset 0 1px 0 var(--ap-shine);
+  font-family:inherit;
+  font-size:13.5px;
+  font-weight:750;
+  line-height:1.25;
+  letter-spacing:.01em;
+  text-shadow:none;
+  transition:transform .12s ease, box-shadow .12s ease, filter .12s ease;
+}
+body.ap-page a.ap-btn.mm-btn{color:var(--ap-ink);text-decoration:none;}
+body.ap-page a.ap-btn--primary.mm-btn{color:#1d0d2c;}
+body.ap-page a.ap-btn--gold.mm-btn{color:#2a163f;}
+body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
+.ap-btn.mm-btn:hover{filter:brightness(1.045);transform:translateY(-1px);}
+.ap-btn.mm-btn:active{transform:translateY(2px);filter:brightness(.98);}
+.ap-btn.mm-btn:focus-visible,
+.ap-btn.mm-btn:focus{outline:3px solid var(--ap-focus);outline-offset:2px;}
+.ap-btn.mm-btn:disabled,
+.ap-btn.mm-btn[aria-disabled="true"]{
+  opacity:.56;filter:saturate(.55) brightness(.95);cursor:not-allowed;
+  transform:none !important;
+  box-shadow:0 2px 0 var(--ap-btn-edge), inset 0 1px 0 rgba(255,255,255,.10);
+  pointer-events:none;
+}
+.ap-btn--sm.mm-btn{min-height:44px;padding:0 13px;border-radius:14px;font-size:12.5px;}
+.ap-btn--primary.mm-btn{
+  color:#1b0c2b;
+  border-color:rgba(255,255,255,.42);
+  background:linear-gradient(180deg, var(--ap-teal-bright) 0%, var(--ap-teal) 46%, #2cb9a1 100%);
+  box-shadow:0 5px 0 var(--ap-teal-deep), 0 14px 24px rgba(8,2,20,.26), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -5px 8px rgba(0,70,60,.16);
+  text-shadow:0 1px 0 rgba(255,255,255,.28);
+}
+.ap-btn--gold.mm-btn{
+  color:#2a163f;
+  border-color:rgba(255,255,255,.50);
+  background:linear-gradient(180deg, #fff3c6 0%, var(--ap-gold-bright) 44%, var(--ap-gold) 100%);
+  box-shadow:0 4px 0 var(--ap-gold-deep), 0 11px 20px rgba(8,2,20,.22), inset 0 2px 0 rgba(255,255,255,.72), inset 0 -4px 7px rgba(150,95,10,.16);
+}
+.ap-btn--cream.mm-btn{
+  color:#32163f;
+  border-color:rgba(255,255,255,.55);
+  background:linear-gradient(180deg, #fffaef 0%, #ffe9cf 55%, #e8c7a4 100%);
+  box-shadow:0 4px 0 #a97f60, 0 9px 15px rgba(8,2,20,.22), inset 0 2px 0 rgba(255,255,255,.85), inset 0 -3px 6px rgba(150,95,55,.16);
+}
+.ap-btn--danger.mm-btn{
+  color:#330d1c;
+  border-color:rgba(255,255,255,.40);
+  background:linear-gradient(180deg, var(--ap-danger-bright) 0%, var(--ap-danger) 56%, var(--ap-pink-deep) 100%);
+  box-shadow:0 4px 0 var(--ap-danger-deep), 0 10px 18px rgba(8,2,20,.22), inset 0 2px 0 rgba(255,255,255,.50);
+}
+.ap-btn.mm-btn .ap-ico{width:16px;height:16px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.ap-btn.mm-btn .ap-ico--fill{fill:currentColor;stroke:none;}
+.ap-btn--block.mm-btn{width:100%;}
+.ap-label{font-size:11.5px;font-weight:700;letter-spacing:.08em;color:var(--ap-muted);}
+
+/* 人数 chips：沿用按钮的柔陶底，选中时变成金色陶牌 */
+.ap-chip.mm-btn{border-radius:999px;padding:0 14px;min-height:44px;}
+.ap-chip.mm-btn[aria-pressed="true"]{
+  color:#2a163f;
+  border-color:rgba(255,255,255,.5);
+  background:linear-gradient(180deg, #fff2c2 0%, var(--ap-gold-bright) 44%, var(--ap-gold) 100%);
+  box-shadow:0 4px 0 var(--ap-gold-deep), 0 9px 16px rgba(8,2,20,.2), inset 0 2px 0 rgba(255,255,255,.7);
+}
+.ap-chip.mm-btn[aria-pressed="true"]:hover{filter:brightness(1.03);}
+.ap-chip.mm-btn[aria-pressed="false"]:hover{filter:brightness(1.06);}
+
+/* 共享音效开关（.game-sfx-toggle 由 game-sfx.js 注入图标与文字）：改成柔陶胶囊 */
+.ap-top-actions .game-sfx-toggle{
+  min-height:44px !important;
+  border-radius:999px !important;
+  border:1px solid var(--ap-border) !important;
+  background:linear-gradient(180deg, var(--ap-ghost-top), var(--ap-ghost-bot)) !important;
+  color:var(--ap-ink) !important;
+  box-shadow:0 3px 0 var(--ap-btn-edge), inset 0 1px 0 var(--ap-shine) !important;
+  font-weight:700 !important;
+}
+.ap-top-actions .game-sfx-toggle:hover{filter:brightness(1.05);}
+.ap-top-actions .game-sfx-toggle:active{transform:translateY(1px);}
+
+/* ============================================================================
+   区块 3：页首（标题区 + 星屑徽章装饰）
+   ========================================================================== */
+.ap-hero{position:relative;padding-top:clamp(16px,2.6vw,34px);padding-bottom:clamp(8px,1.4vw,14px);}
+.ap-hero .mm-container{position:relative;}
+.ap-hero-inner{position:relative;z-index:1;max-width:min(720px,100%);}
+.ap-kicker{
+  display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 12px;
+  border:1px solid var(--ap-border);border-radius:999px;background:var(--ap-chip-bg);
+  color:var(--ap-ink-2);font-family:var(--mm-mono);font-size:11.5px;font-weight:650;letter-spacing:.05em;
+  box-shadow:inset 0 1px 0 var(--ap-shine);
+}
+.ap-kicker svg{width:13px;height:13px;flex:none;color:var(--ap-gold);}
+.ap-hero h1{
+  display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 10px;
+  font-size:clamp(34px,5vw,54px);font-weight:800;line-height:1.12;letter-spacing:-.01em;color:var(--ap-ink);
+}
+.ap-hero h1 .mm-emoji-icon{
+  width:clamp(46px,5.6vw,60px);height:auto;flex:none;border-radius:16px;
+  filter:drop-shadow(0 9px 14px rgba(30,10,50,.30));
+}
+.ap-badge{
+  display:inline-flex;align-items:center;padding:5px 12px;border-radius:999px;
+  background:linear-gradient(180deg, #fff2c2 0%, var(--ap-gold-bright) 48%, var(--ap-gold) 100%);
+  color:#2a163f;font-size:clamp(11px,1.2vw,13px);font-weight:800;line-height:1.35;letter-spacing:.02em;
+  box-shadow:0 3px 0 var(--ap-gold-deep), inset 0 1px 0 rgba(255,255,255,.6);
+  transform:rotate(-2deg);
+}
+.ap-hero .mm-lead{max-width:64ch;margin:0 0 14px;color:var(--ap-ink-2);font-size:clamp(14px,1.5vw,16.5px);line-height:1.75;}
+.ap-hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+.ap-hero-art{
+  display:none;position:absolute;right:clamp(0px,2vw,18px);top:50%;width:clamp(160px,16vw,204px);height:auto;
+  transform:translateY(-50%);pointer-events:none;z-index:0;
+  filter:drop-shadow(0 18px 28px rgba(12,4,28,.38));
+}
+@media (min-width:1040px){ .ap-hero-art{display:block;} }
+
+/* ============================================================================
+   区块 4：主体布局 / 卡片 / 侧栏 / 页脚链接
+   ========================================================================== */
+.ap-section{padding-top:clamp(6px,1.2vw,12px);padding-bottom:clamp(28px,4vw,56px);}
+.ap-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,332px);gap:20px;align-items:start;}
+.ap-layout > *{min-width:0;}
+.ap-card{
+  position:relative;min-width:0;padding:clamp(14px,1.9vw,22px);
+  border:1px solid var(--ap-border);border-radius:clamp(20px,2.4vw,28px);
+  background:linear-gradient(158deg, var(--ap-glass-a) 0%, var(--ap-glass-b) 100%);
+  color:var(--ap-ink);text-align:left;
+  box-shadow:var(--ap-card-shadow);
+  -webkit-backdrop-filter:blur(16px) saturate(135%);backdrop-filter:blur(16px) saturate(135%);
+}
+.ap-card h2{margin:0 0 10px;font-size:16px;line-height:1.35;color:var(--ap-ink);}
+.ap-side{display:grid;gap:16px;min-width:0;align-content:start;}
+.ap-side .ap-card{padding:clamp(14px,1.6vw,20px);}
+.ap-brief-list, .ap-tips{margin:0 0 12px;padding:0;list-style:none;display:grid;gap:6px;}
+.ap-brief-list li, .ap-tips li{
+  position:relative;padding-left:16px;font-size:13px;line-height:1.68;color:var(--ap-ink-2);
+}
+.ap-brief-list li::before, .ap-tips li::before{
+  content:"";position:absolute;left:2px;top:.62em;width:6px;height:6px;border-radius:1.5px;
+  background:linear-gradient(180deg,var(--ap-gold-bright),var(--ap-gold));
+  transform:rotate(45deg);box-shadow:0 1px 0 var(--ap-gold-deep);
+}
+.ap-brief-list li:last-child, .ap-tips li:last-child{margin-bottom:0;}
+.ap-brief-list strong, .ap-tips strong{color:var(--ap-ink);font-weight:750;}
+.ap-tips li::before{background:linear-gradient(180deg,var(--ap-teal-bright),var(--ap-teal));box-shadow:0 1px 0 var(--ap-teal-deep);}
+.ap-stats{
+  margin:0 0 10px;padding:10px 12px;border:1px solid var(--ap-border);border-radius:14px;
+  background:var(--ap-chip-bg);font-size:13px;line-height:1.75;color:var(--ap-ink-2);white-space:pre-line;
+}
+.ap-note{margin:10px 0 0;font-size:11.5px;line-height:1.65;color:var(--ap-muted);}
+.ap-side .ap-btn.mm-btn{margin-top:2px;}
+.ap-back-links{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;margin-top:20px;}
+.ap-back-links a{
+  display:inline-flex;align-items:center;min-height:44px;padding:0 4px;
+  color:var(--ap-ink-2);font-size:14px;text-decoration:underline;text-underline-offset:2px;
+}
+.ap-back-links a:hover{color:var(--ap-ink);}
+
+/* ============================================================================
+   区块 5：对局卡片
+   ========================================================================== */
+.ap-play{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.ap-topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;}
+.ap-topbar h2{margin:0;font-size:17px;line-height:1.3;}
+.ap-top-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+.ap-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
+.ap-count-group{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;}
+.ap-tool-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+
+.ap-players{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;}
+.ap-player{
+  position:relative;display:flex;align-items:center;gap:8px;min-width:0;padding:9px 10px;
+  border:1px solid var(--ap-border);border-radius:16px;
+  background:linear-gradient(160deg, var(--ap-chip-bg) 0%, transparent 100%);
+  box-shadow:inset 0 1px 0 var(--ap-shine);
+  transition:border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+.ap-player--red{--pl-hi:#ffa3ae;--pl-mid:#ef546c;--pl-lo:#a92a45;--pl-edge:#5e1325;--pl-ink:#fff4e1;}
+.ap-player--yellow{--pl-hi:#ffe894;--pl-mid:#f7c744;--pl-lo:#d99a24;--pl-edge:#7d4f0e;--pl-ink:#3a1c08;}
+.ap-player--blue{--pl-hi:#a6ddff;--pl-mid:#58b6f5;--pl-lo:#2a7bcc;--pl-edge:#10396a;--pl-ink:#fff4e1;}
+.ap-player--green{--pl-hi:#b0f0c8;--pl-mid:#59cf90;--pl-lo:#299c62;--pl-edge:#0c4931;--pl-ink:#fff4e1;}
+.ap-player.is-active{
+  border-color:var(--ap-gold);
+  background:linear-gradient(160deg, rgba(255,211,110,.20) 0%, var(--ap-chip-bg) 70%);
+  box-shadow:0 0 0 1px var(--ap-gold) inset, 0 8px 20px rgba(255,211,110,.10), inset 0 1px 0 var(--ap-shine);
+}
+.ap-player.is-winner{border-color:var(--ap-pink);}
+.ap-player-dot{
+  width:28px;height:28px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  color:var(--pl-ink, var(--ap-cream));
+  background:linear-gradient(180deg, var(--pl-hi) 0%, var(--pl-mid) 55%, var(--pl-lo) 100%);
+  box-shadow:0 3px 0 var(--pl-edge), inset 0 1.5px 0 rgba(255,255,255,.55), inset 0 -3px 4px rgba(0,0,0,.18);
+}
+.ap-player-dot svg{width:72%;height:72%;display:block;fill:currentColor;}
+.ap-player-text{display:flex;flex-direction:column;min-width:0;gap:1px;}
+.ap-player-text strong{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:13px;line-height:1.3;color:var(--ap-ink);white-space:nowrap;}
+.ap-player-text small{font-size:10.5px;line-height:1.45;color:var(--ap-muted);white-space:normal;overflow-wrap:anywhere;}
+.ap-player-tag{
+  display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;
+  background:linear-gradient(180deg, #fff2c2, var(--ap-gold-bright));color:#2a163f;
+  font-size:9.5px;font-style:normal;font-weight:800;line-height:1.5;letter-spacing:.03em;white-space:nowrap;
+  box-shadow:0 1px 0 var(--ap-gold-deep);
+}
+
+.ap-msgs{
+  display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid var(--ap-border);border-radius:18px;
+  background:linear-gradient(160deg, var(--ap-msgs-top) 0%, var(--ap-msgs-bot) 100%);
+  box-shadow:inset 0 1px 0 var(--ap-shine);
+}
+.ap-status{margin:0;font-size:clamp(17px,2.2vw,22px);font-weight:800;line-height:1.35;color:var(--ap-ink);text-wrap:balance;}
+.ap-hint{margin:0;font-size:13px;line-height:1.65;color:var(--ap-ink-2);min-height:1.65em;overflow-wrap:anywhere;}
+.ap-hint.is-error{color:var(--ap-danger);}
+
+.ap-result{
+  display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 14px;
+  border:1px solid var(--ap-border-strong);border-radius:20px;
+  background:linear-gradient(140deg, rgba(255,211,110,.26) 0%, rgba(255,157,198,.16) 55%, rgba(97,228,203,.14) 100%);
+  box-shadow:inset 0 1px 0 var(--ap-shine), 0 8px 22px rgba(8,2,20,.16);
+}
+.ap-result-badge{
+  width:44px;height:44px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#2a163f;
+  background:linear-gradient(180deg, #fff2c2, var(--ap-gold-bright) 44%, var(--ap-gold) 100%);
+  box-shadow:0 4px 0 var(--ap-gold-deep), inset 0 2px 0 rgba(255,255,255,.7);
+}
+.ap-result-badge svg{width:62%;height:62%;display:block;fill:currentColor;}
+.ap-result-text{flex:1 1 190px;min-width:0;}
+.ap-result-text h3{margin:0 0 2px;font-size:16px;line-height:1.35;color:var(--ap-ink);}
+.ap-result-text p{margin:0;font-size:12.5px;line-height:1.6;color:var(--ap-ink-2);}
+.ap-result-actions{display:flex;flex-wrap:wrap;gap:8px;}
+
+/* 舞台：桌面 = 棋盘 + 右侧骰子/动作栏；手机 = 骰子在棋盘上、动作在棋盘下 */
+.ap-stage{
+  display:grid;gap:14px;align-items:start;min-width:0;
+  grid-template-columns:minmax(0,1fr) 196px;
+  grid-template-areas:"board dice" "board actions";
+}
+.ap-board-wrap{grid-area:board;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;width:100%;}
+.ap-dice-panel{
+  grid-area:dice;display:flex;flex-direction:column;align-items:center;gap:12px;min-width:0;padding:14px 12px;
+  border:1px solid var(--ap-border);border-radius:22px;
+  background:linear-gradient(160deg, var(--ap-msgs-top) 0%, var(--ap-msgs-bot) 100%);
+  box-shadow:inset 0 1px 0 var(--ap-shine), 0 8px 18px rgba(8,2,20,.14);
+}
+.ap-die{
+  position:relative;flex:none;width:86px;height:86px;padding:13px;display:grid;
+  grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;
+  border-radius:24px;border:1px solid rgba(255,255,255,.78);
+  background:linear-gradient(180deg, #fffaf0 0%, #ffe9cf 58%, #e6c39f 100%);
+  box-shadow:0 5px 0 #a87c5f, 0 13px 20px rgba(8,2,20,.35), inset 0 2px 1px rgba(255,255,255,.92), inset 0 -5px 8px rgba(160,100,70,.24);
+}
+.ap-pip{
+  width:78%;height:78%;border-radius:50%;align-self:center;justify-self:center;
+  background:radial-gradient(circle at 35% 30%, #6b3f82 0%, #35194e 55%, #1e0d31 100%);
+  box-shadow:inset 0 -1px 2px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.65);
+}
+.ap-die-star{grid-column:2;grid-row:2;align-self:center;justify-self:center;width:88%;height:88%;color:#5a356f;filter:drop-shadow(0 1px 0 rgba(255,255,255,.6));}
+.ap-die-star svg{display:block;width:100%;height:100%;fill:currentColor;}
+.ap-die.is-rolling{animation:apDieRoll .46s cubic-bezier(.2,.8,.2,1);}
+@keyframes apDieRoll{
+  0%{transform:rotate(0deg) scale(1);}
+  25%{transform:rotate(-13deg) scale(1.07) translateY(-3px);}
+  52%{transform:rotate(10deg) scale(.95) translateY(2px);}
+  76%{transform:rotate(-5deg) scale(1.03);}
+  100%{transform:rotate(0deg) scale(1);}
+}
+.ap-roll.mm-btn{width:100%;min-height:54px;padding:0 12px;border-radius:18px;font-size:16.5px;font-weight:800;letter-spacing:.02em;}
+.ap-roll.mm-btn .ap-roll-sub{display:block;font-size:10.5px;font-weight:700;letter-spacing:.04em;opacity:.78;line-height:1.2;}
+
+/* ---- 棋盘 ---- */
+.ap-board{
+  --ap-b1:#2c1345;--ap-b2:#1d0d31;--ap-b3:#140823;
+  position:relative;width:100%;max-width:640px;aspect-ratio:1/1;isolation:isolate;overflow:hidden;
+  container-type:inline-size;
+  border-radius:clamp(18px,3vw,30px);border:1px solid rgba(255,240,220,.20);
+  background-color:var(--ap-b3);
+  background-image:
+    radial-gradient(78% 58% at 12% 8%, rgba(255,157,198,.18), transparent 62%),
+    radial-gradient(66% 56% at 90% 12%, rgba(97,228,203,.14), transparent 62%),
+    radial-gradient(82% 66% at 50% 104%, rgba(255,211,110,.13), transparent 62%),
+    radial-gradient(circle at 20% 26%, rgba(255,244,225,.26) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 74% 58%, rgba(255,244,225,.20) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 38% 82%, rgba(255,244,225,.18) 0 1px, transparent 1.6px),
+    linear-gradient(160deg, var(--ap-b1) 0%, var(--ap-b2) 56%, var(--ap-b3) 100%);
+  background-size:auto, auto, auto, 46px 46px, 58px 58px, 38px 38px, auto;
+  box-shadow:0 0 0 6px rgba(26,10,46,.34), 0 24px 48px rgba(8,2,20,.55), inset 0 1px 0 rgba(255,244,225,.22), inset 0 -12px 26px rgba(0,0,0,.36);
+  touch-action:manipulation;
+  -webkit-user-select:none;user-select:none;
+}
+.ap-board-layer{position:absolute;inset:0;}
+.ap-decos{z-index:1;pointer-events:none;}
+.ap-ring{z-index:2;}
+.ap-tokens{z-index:5;pointer-events:none;}
+
+.ap-corner{position:absolute;width:4.4%;aspect-ratio:1/1;transform:translate(-50%,-50%);pointer-events:none;}
+.ap-corner svg{display:block;width:100%;height:100%;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));}
+.ap-corner--gold{color:var(--ap-gold-bright);}
+.ap-corner--pink{color:var(--ap-pink-bright);}
+.ap-corner--teal{color:var(--ap-teal-bright);}
+.ap-spark{position:absolute;width:1.6%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(255,244,225,.55);box-shadow:0 0 6px rgba(255,244,225,.55);pointer-events:none;}
+
+.ap-cell{position:absolute;width:6.6667%;height:6.6667%;}
+.ap-tile{
+  position:absolute;inset:5%;display:flex;align-items:center;justify-content:center;border-radius:26%;
+  background:linear-gradient(180deg, var(--tile-hi) 0%, var(--tile-mid) 54%, var(--tile-lo) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5), inset 0 -2px 3px rgba(0,0,0,.2), 0 2px 0 var(--tile-edge), 0 3px 5px rgba(0,0,0,.28);
+}
+.ap-tile.ap-c--red{--tile-hi:#ffa3ae;--tile-mid:#ef546c;--tile-lo:#c0324d;--tile-edge:#761a2e;}
+.ap-tile.ap-c--yellow{--tile-hi:#ffe894;--tile-mid:#ffcf55;--tile-lo:#e2a42d;--tile-edge:#855711;}
+.ap-tile.ap-c--blue{--tile-hi:#a6ddff;--tile-mid:#58b6f5;--tile-lo:#2e85da;--tile-edge:#123e75;}
+.ap-tile.ap-c--green{--tile-hi:#b0f0c8;--tile-mid:#59cf90;--tile-lo:#2ea86c;--tile-edge:#0f5237;}
+.ap-tile.is-shortcut::after{
+  content:"";position:absolute;inset:8%;border-radius:20%;border:1.5px dashed rgba(255,244,225,.92);pointer-events:none;
+}
+.ap-tile.ap-c--yellow.is-shortcut::after{border-color:rgba(60,24,8,.72);}
+.ap-tile--lane{
+  inset:8%;border-radius:22%;
+  background:linear-gradient(180deg, var(--tile-lo) 0%, var(--tile-mid) 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.30), inset 0 -2px 4px rgba(0,0,0,.24), inset 0 0 0 1px rgba(255,255,255,.08);
+  filter:saturate(.86) brightness(.92);
+}
+.ap-mark{position:relative;display:flex;align-items:center;justify-content:center;line-height:0;pointer-events:none;}
+.ap-mark svg{display:block;width:100%;height:100%;}
+.ap-mark--jump{
+  width:56%;height:56%;border-radius:50%;padding:13%;color:var(--ap-cream);
+  background:rgba(31,13,48,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.16);
+}
+.ap-mark--shortcut{width:62%;height:62%;color:var(--ap-cream);filter:drop-shadow(0 1px 1px rgba(0,0,0,.5));}
+.ap-mark--start{
+  width:72%;height:72%;border-radius:50%;color:#3a163f;
+  background:linear-gradient(180deg, #fffaf0 0%, #ffe5c4 100%);
+  box-shadow:0 2px 0 #a67b5d, inset 0 1px 0 rgba(255,255,255,.92), 0 2px 4px rgba(0,0,0,.3);
+}
+.ap-mark--start svg{width:64%;height:64%;}
+/* 黄色底上的奶油色图形对比不足：捷径飞机/通道箭头改成深褐，跳格徽章换成深褐底奶油箭头 */
+.ap-tile.ap-c--yellow .ap-mark--shortcut,
+.ap-tile.ap-c--yellow .ap-mark--lane{color:#3a1c08;filter:none;}
+.ap-tile.ap-c--yellow .ap-mark--jump{background:rgba(58,24,8,.62);color:#fff4e1;}
+.ap-mark--start::after{content:"";position:absolute;inset:-16%;border-radius:50%;border:1px solid rgba(255,244,225,.6);}
+.ap-mark--lane{width:54%;height:54%;color:rgba(255,246,232,.88);filter:drop-shadow(0 1px 1px rgba(0,0,0,.4));}
+.rot-90{transform:rotate(90deg);}
+.rot-180{transform:rotate(180deg);}
+.rot-270{transform:rotate(270deg);}
+
+/* 四色机场 */
+.ap-airport{
+  position:absolute;overflow:hidden;isolation:isolate;border-radius:13%;border:1px solid rgba(255,255,255,.28);
+  background:linear-gradient(158deg, var(--a-hi) 0%, var(--a-mid) 52%, var(--a-lo) 100%);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.40), inset 0 -14px 22px rgba(0,0,0,.22), 0 5px 0 var(--a-edge), 0 10px 16px rgba(0,0,0,.32);
+}
+.ap-airport::after{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:0;opacity:.5;
+  background-image:radial-gradient(circle, rgba(255,244,225,.55) 0 1.2%, transparent 1.8%);
+  background-size:17% 17%;
+}
+.ap-airport--red{--a-hi:#ff8f9c;--a-mid:#e94862;--a-lo:#ad2b46;--a-edge:#5b1122;--a-ink:#fff4e1;}
+.ap-airport--yellow{--a-hi:#ffe88f;--a-mid:#f7c744;--a-lo:#d99a24;--a-edge:#7d4f0e;--a-ink:#3c1c08;}
+.ap-airport--blue{--a-hi:#93d6ff;--a-mid:#4da9f0;--a-lo:#2a7bcc;--a-edge:#103968;--a-ink:#fff4e1;}
+.ap-airport--green{--a-hi:#a8eec2;--a-mid:#4ec588;--a-lo:#299c62;--a-edge:#0c4931;--a-ink:#fff4e1;}
+/* 机场名做成深紫小铭牌（奶油字），四色底上对比都足够，不靠颜色辨识文字 */
+.ap-airport-label{
+  position:absolute;left:7%;top:5%;z-index:2;display:inline-flex;align-items:center;gap:.4em;
+  padding:.22em .55em .22em .45em;border-radius:999px;border:1px solid rgba(255,244,225,.22);
+  background:rgba(23,9,38,.66);box-shadow:inset 0 1px 0 rgba(255,244,225,.16), 0 1px 2px rgba(0,0,0,.25);
+  font-size:8px;font-size:max(7px, 1.95cqw);font-weight:800;line-height:1.25;letter-spacing:.03em;
+  color:#fff4e1;white-space:nowrap;pointer-events:none;
+}
+.ap-airport-label svg{width:1.35em;height:1.35em;flex:none;display:block;color:#ffd36e;}
+.ap-well{
+  position:absolute;z-index:1;width:23%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(circle at 50% 35%, rgba(20,8,35,.16) 0%, rgba(20,8,35,.40) 72%);
+  box-shadow:inset 0 3px 5px rgba(0,0,0,.34), 0 1px 0 rgba(255,255,255,.30);pointer-events:none;
+}
+
+/* 中央终点徽章（装饰；完成飞机的小棋子画在 tokens 层） */
+.ap-hub{position:absolute;left:50%;top:50%;width:15.5%;aspect-ratio:1/1;transform:translate(-50%,-50%);z-index:3;pointer-events:none;filter:drop-shadow(0 5px 7px rgba(0,0,0,.4));}
+.ap-hub svg{display:block;width:100%;height:100%;}
+
+/* 飞机棋子：陶土圆牌 + 奶油飞机；只有当前可动的棋子是启用按钮 */
+.ap-token.mm-btn{
+  position:absolute;width:5.6%;height:auto;aspect-ratio:1/1;min-width:0;min-height:0;
+  padding:0;margin:0;border-radius:50%;border:1px solid rgba(255,255,255,.38);
+  transform:translate(-50%,-50%);
+  color:var(--tk-ink, var(--ap-cream));
+  background:linear-gradient(180deg, var(--tk-hi) 0%, var(--tk-mid) 55%, var(--tk-lo) 100%);
+  box-shadow:0 2px 0 var(--tk-edge), 0 4px 7px rgba(0,0,0,.42), inset 0 1.5px 0 rgba(255,255,255,.55), inset 0 -3px 4px rgba(0,0,0,.22);
+  display:flex;align-items:center;justify-content:center;
+  opacity:1;z-index:2;overflow:visible;pointer-events:none;cursor:default;
+  transition:filter .14s ease, box-shadow .14s ease;
+  -webkit-tap-highlight-color:transparent;
+}
+.ap-token--red,.ap-done.ap-token--red{--tk-hi:#ffa3ae;--tk-mid:#ef546c;--tk-lo:#c0324d;--tk-edge:#761a2e;--tk-ink:#fff4e1;}
+.ap-token--yellow,.ap-done.ap-token--yellow{--tk-hi:#ffe894;--tk-mid:#ffcf55;--tk-lo:#e2a42d;--tk-edge:#855711;--tk-ink:#3a1c08;}
+.ap-token--blue,.ap-done.ap-token--blue{--tk-hi:#a6ddff;--tk-mid:#58b6f5;--tk-lo:#2e85da;--tk-edge:#123e75;--tk-ink:#fff4e1;}
+.ap-token--green,.ap-done.ap-token--green{--tk-hi:#b0f0c8;--tk-mid:#59cf90;--tk-lo:#2ea86c;--tk-edge:#0f5237;--tk-ink:#fff4e1;}
+.ap-token .ap-plane-ico{width:68%;height:68%;display:block;fill:currentColor;filter:drop-shadow(0 1px 1px rgba(0,0,0,.32));pointer-events:none;}
+.ap-token.is-stacked.mm-btn{width:4.2%;}
+.ap-token.is-stacked .ap-plane-ico{width:72%;height:72%;}
+.ap-token-num{
+  position:absolute;right:-8%;bottom:-8%;min-width:1.55em;height:1.55em;padding:0 .18em;
+  display:inline-flex;align-items:center;justify-content:center;border-radius:999px;
+  background:rgba(23,9,38,.88);color:#fff4e1;font-size:9px;font-weight:800;line-height:1.5;
+  box-shadow:0 1px 0 rgba(255,255,255,.25) inset, 0 1px 2px rgba(0,0,0,.35);pointer-events:none;
+}
+.ap-token.is-legal.mm-btn{
+  pointer-events:auto;cursor:pointer;z-index:6;
+  box-shadow:0 0 0 2px var(--ap-gold-bright), 0 3px 0 var(--tk-edge), 0 7px 12px rgba(0,0,0,.45), inset 0 1.5px 0 rgba(255,255,255,.6);
+}
+.ap-token.is-legal.mm-btn::after{
+  content:"";position:absolute;inset:-16%;border-radius:50%;border:2px solid var(--ap-gold-bright);
+  opacity:.9;pointer-events:none;animation:apHalo 1.9s ease-out infinite;
+}
+@keyframes apHalo{
+  0%{transform:scale(.86);opacity:.95;}
+  70%{transform:scale(1.28);opacity:0;}
+  100%{transform:scale(1.28);opacity:0;}
+}
+.ap-token.mm-btn:hover,.ap-token.mm-btn:active,.ap-token.mm-btn:focus{transform:translate(-50%,-50%);filter:brightness(1.06);}
+.ap-token.is-legal.mm-btn:hover{filter:brightness(1.12);}
+.ap-token.mm-btn:disabled{opacity:1 !important;filter:none;pointer-events:none;cursor:default;}
+.ap-token.mm-btn:focus-visible{outline:3px solid var(--ap-focus);outline-offset:2px;z-index:7;}
+.ap-token.is-new.mm-btn{animation:apTokenPop .22s ease-out;}
+@keyframes apTokenPop{from{transform:translate(-50%,-50%) scale(.6);}to{transform:translate(-50%,-50%) scale(1);}}
+.ap-done{
+  position:absolute;width:2.5%;aspect-ratio:1/1;transform:translate(-50%,-50%);z-index:6;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;color:var(--tk-ink, var(--ap-cream));pointer-events:none;
+  background:linear-gradient(180deg, var(--tk-hi) 0%, var(--tk-mid) 55%, var(--tk-lo) 100%);
+  box-shadow:0 1px 0 var(--tk-edge), 0 2px 4px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.5);
+}
+.ap-done .ap-plane-ico{width:74%;height:74%;display:block;fill:currentColor;}
+
+/* 图例 */
+.ap-legend{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:5px 12px;max-width:640px;
+  font-size:11.5px;line-height:1.5;color:var(--ap-muted);text-align:center;
+}
+.ap-legend-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+.ap-legend-ico{
+  display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;flex:none;border-radius:50%;
+  background:var(--ap-legend-ico-bg);
+}
+.ap-legend-ico svg{width:72%;height:72%;display:block;}
+.ap-legend-ico--jump{background:rgba(31,13,48,.86);color:#fff4e1;}
+.ap-legend-ico--shortcut{background:rgba(69,211,186,.22);color:var(--ap-teal);border:1px dashed var(--ap-teal);}
+.ap-legend-ico--start{background:linear-gradient(180deg,#fffaf0,#ffe5c4);color:#3a163f;box-shadow:0 1px 0 #a67b5d;}
+.ap-legend-ico--finish{background:transparent;color:var(--ap-gold);}
+.ap-legend-ico--finish svg{width:100%;height:100%;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));}
+
+/* 本步操作栏 */
+.ap-actions-panel{
+  grid-area:actions;display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;
+  border:1px solid var(--ap-border);border-radius:22px;
+  background:linear-gradient(160deg, var(--ap-msgs-top) 0%, var(--ap-msgs-bot) 100%);
+  box-shadow:inset 0 1px 0 var(--ap-shine), 0 8px 18px rgba(8,2,20,.14);
+}
+.ap-h3{margin:0;font-size:12px;font-weight:800;line-height:1.4;letter-spacing:.08em;color:var(--ap-muted);}
+.ap-action-list{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.ap-action.mm-btn{
+  width:100%;height:auto;min-height:46px;padding:8px 10px;gap:8px;
+  justify-content:flex-start;align-items:flex-start;text-align:left;white-space:normal;
+  border-radius:15px;border-color:rgba(255,255,255,.55);color:#32163f;font-size:12.5px;font-weight:700;line-height:1.45;
+  background:linear-gradient(180deg, #fffaef 0%, #ffe9cf 55%, #e8c7a4 100%);
+  box-shadow:0 4px 0 #a97f60, 0 8px 14px rgba(8,2,20,.2), inset 0 1px 0 rgba(255,255,255,.86);
+  text-shadow:none;
+}
+.ap-action.mm-btn:hover{filter:brightness(1.035);transform:translateY(-1px);}
+.ap-action.mm-btn:active{transform:translateY(2px);}
+.ap-act-tag{
+  flex:none;display:inline-flex;align-items:center;margin-top:1px;padding:2px 7px;border-radius:999px;
+  background:rgba(42,18,63,.90);color:#fff4e1;font-size:10.5px;font-weight:800;line-height:1.5;letter-spacing:.03em;
+}
+.ap-act-label{min-width:0;overflow-wrap:anywhere;}
+.ap-actions-empty{margin:0;font-size:12.5px;line-height:1.65;color:var(--ap-ink-2);}
+
+/* ============================================================================
+   区块 6：规则弹窗
+   ========================================================================== */
+.ap-modal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;}
+.ap-modal-backdrop{position:absolute;inset:0;background:var(--ap-backdrop);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
+.ap-modal-card{
+  position:relative;display:flex;flex-direction:column;width:min(760px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);
+  border:1px solid var(--ap-border-strong);border-radius:26px;overflow:hidden;
+  background:linear-gradient(160deg, var(--ap-modal-top) 0%, var(--ap-modal-bot) 100%);
+  color:var(--ap-ink);
+  box-shadow:0 30px 80px rgba(4,1,12,.66), inset 0 1px 0 rgba(255,255,255,.18);
+  outline:none;
+}
+.ap-modal-head{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;flex:none;
+  padding:16px 18px 10px;border-bottom:1px solid var(--ap-border);
+}
+.ap-modal-head h2{margin:0;font-size:clamp(17px,2.2vw,21px);line-height:1.35;color:var(--ap-ink);}
+.ap-modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 18px 16px;-webkit-overflow-scrolling:touch;}
+.ap-rules-lead{margin:0 0 12px;font-size:13.5px;line-height:1.72;color:var(--ap-ink-2);}
+.ap-modal-body h3{
+  display:flex;align-items:center;gap:8px;margin:16px 0 6px;font-size:14.5px;font-weight:800;line-height:1.45;color:var(--ap-ink);
+}
+.ap-modal-body h3:first-of-type{margin-top:8px;}
+.ap-modal-body h3::before{
+  content:"";flex:none;width:8px;height:8px;border-radius:2px;transform:rotate(45deg);
+  background:linear-gradient(180deg,var(--ap-gold-bright),var(--ap-gold));box-shadow:0 1px 0 var(--ap-gold-deep);
+}
+.ap-modal-body ul{margin:0;padding:0 0 0 1.15em;display:grid;gap:5px;}
+.ap-modal-body li{font-size:13.5px;line-height:1.72;color:var(--ap-ink-2);}
+.ap-modal-body strong{color:var(--ap-ink);font-weight:750;}
+.ap-diff{display:grid;gap:7px;margin:0;}
+.ap-diff-row{
+  display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px;padding:8px 10px;border-radius:12px;
+  border:1px solid var(--ap-border);background:var(--ap-chip-bg);font-size:12.5px;line-height:1.65;color:var(--ap-ink-2);
+}
+.ap-diff-row dt{margin:0;font-weight:750;color:var(--ap-ink);}
+.ap-diff-row dd{margin:0;min-width:0;}
+.ap-modal-foot{flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:12px 18px;border-top:1px solid var(--ap-border);}
+.ap-modal-note{margin:12px 0 0;font-size:11.5px;line-height:1.65;color:var(--ap-muted);}
+
+/* ============================================================================
+   区块 7：响应式（390 单栏可玩、不横向溢出；1440 双栏）
+   ========================================================================== */
+@media (max-width:1040px){
+  .ap-layout{grid-template-columns:minmax(0,1fr);}
+  .ap-side{grid-template-columns:minmax(0,1fr);}
+}
+@media (min-width:640px) and (max-width:1040px){
+  .ap-side{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .ap-side .ap-brief{grid-column:1/-1;}
+}
+@media (max-width:760px){
+  .ap-hero{padding-top:14px;}
+  .ap-hero .mm-lead{font-size:14px;line-height:1.7;margin-bottom:12px;}
+  .ap-kicker{margin-bottom:9px;font-size:11px;}
+  .ap-stage{grid-template-columns:minmax(0,1fr);grid-template-areas:"dice" "board" "actions";}
+  .ap-dice-panel{flex-direction:row;justify-content:center;align-items:center;padding:10px 12px;gap:12px;}
+  .ap-die{width:66px;height:66px;padding:9px;border-radius:19px;}
+  .ap-roll.mm-btn{width:auto;flex:1 1 auto;max-width:230px;min-height:52px;}
+  .ap-topbar h2{font-size:16px;}
+  .ap-players{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .ap-actions-panel{padding:10px 12px;}
+  .ap-action-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));}
+  .ap-card{border-radius:22px;}
+  .ap-modal{padding:10px;}
+  .ap-modal-card{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);border-radius:22px;}
+  .ap-modal-head{padding:14px 14px 9px;}
+  .ap-modal-body{padding:12px 14px 14px;}
+  .ap-modal-foot{padding:10px 14px;}
+}
+@media (max-width:480px){
+  .ap-hero h1{gap:9px;font-size:clamp(32px,10vw,42px);}
+  .ap-hero h1 .mm-emoji-icon{width:46px;border-radius:13px;}
+  .ap-badge{font-size:11px;padding:4px 9px;}
+  .ap-hero-actions .ap-btn.mm-btn{flex:1 1 auto;justify-content:center;}
+  .ap-toolbar{align-items:stretch;}
+  .ap-tool-actions{flex:1 1 100%;justify-content:flex-start;}
+  .ap-play{gap:10px;padding:12px;}
+  .ap-count-group{gap:5px;}
+  .ap-label{display:none;}
+  .ap-player{padding:8px 9px;gap:7px;}
+  .ap-player-dot{width:25px;height:25px;}
+  .ap-player-text strong{font-size:12.5px;}
+  .ap-player-text small{font-size:10px;}
+  .ap-token-num{font-size:7px;right:-10%;bottom:-10%;}
+  .ap-legend{gap:4px 9px;font-size:10.5px;}
+  .ap-legend-ico{width:17px;height:17px;}
+  .ap-diff-row{grid-template-columns:76px minmax(0,1fr);gap:8px;font-size:12px;padding:7px 8px;}
+  .ap-modal-body li{font-size:13px;}
+  .ap-result{padding:10px 12px;}
+  .ap-result-actions{width:100%;}
+  .ap-result-actions .ap-btn.mm-btn{flex:1 1 auto;justify-content:center;}
+  .ap-top-actions .game-sfx-toggle{padding:0 9px !important;}
+}
+@media (hover:none){
+  .ap-token.is-legal.mm-btn::after{animation:none;opacity:.55;transform:scale(1.08);}
+}
+@media (prefers-reduced-motion:reduce){
+  .ap-die.is-rolling{animation:none !important;}
+  .ap-token.is-legal.mm-btn::after{animation:none !important;}
+  .ap-token.is-new.mm-btn{animation:none !important;}
+  .ap-btn.mm-btn,.ap-token.mm-btn,.ap-player{transition:none !important;}
+  .ap-chip,.ap-badge{transform:none !important;}
+}
+</style>
+</head>
+
+<body class="mm-page ap-page">
+<!-- 主题首帧同步（默认深色）：与全站页面一致，只有明确保存 light 才不加 dark-mode -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<script>
+/* 主题恢复兜底：只有明确保存 light 才保持浅色，其余默认深色；只读存储，不写。 */
+try { if (localStorage.getItem("theme") !== "light") { document.body.classList.add("dark-mode"); } } catch (e) {}
+</script>
+
+<main id="gameMain" class="mm-main">
+  <!-- 页首：标题、徽章、说明与操作 -->
+  <section class="ap-hero">
+    <div class="mm-container">
+      <div class="ap-hero-inner">
+        <p class="ap-kicker">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1.2c1.15 6.2 4.6 9.65 10.8 10.8-6.2 1.15-9.65 4.6-10.8 10.8C10.85 16.6 7.4 13.15 1.2 12 7.4 10.85 10.85 7.4 12 1.2z"/></svg>
+          小游戏 · 经典四人飞行棋 · 本地同屏
+        </p>
+        <h1>
+          <img class="mm-emoji-icon" src="/assets/icons/icon-game-airplane.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" fetchpriority="high">
+          飞机棋 <span class="ap-badge">2–4 人同屏</span>
+        </h1>
+        <p class="mm-lead">通行经典玩法：掷出 6 起飞并再掷，绕 52 格公共跑道，同色格跳 4 格、虚线捷径飞 12 格，撞子回机场，点数恰好进终点。先让 4 架飞机全部到达中心者获胜。</p>
+        <div class="ap-hero-actions">
+          <a class="mm-btn ap-btn" href="../games.html">← 返回游戏大厅</a>
+          <button type="button" class="mm-btn ap-btn ap-btn--gold" id="heroRulesBtn" data-game-sfx-click="common/ui-click">查看规则</button>
+        </div>
+      </div>
+      <!-- 纯内联 SVG 自绘的星屑软陶徽章（装饰） -->
+      <svg class="ap-hero-art" viewBox="0 0 220 220" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="apHeroMedal" cx="36%" cy="28%" r="82%">
+            <stop offset="0" stop-color="#ffe9b0"/>
+            <stop offset=".48" stop-color="#ffc95a"/>
+            <stop offset="1" stop-color="#b26a14"/>
+          </radialGradient>
+          <linearGradient id="apHeroPlane" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fffdf6"/>
+            <stop offset="1" stop-color="#ffd9b8"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="112" cy="198" rx="74" ry="12" fill="rgba(8,2,20,.35)"/>
+        <circle cx="110" cy="108" r="90" fill="rgba(28,12,48,.55)"/>
+        <circle cx="110" cy="102" r="86" fill="none" stroke="rgba(255,234,190,.35)" stroke-width="2" stroke-dasharray="3 9" stroke-linecap="round"/>
+        <circle cx="110" cy="104" r="74" fill="url(#apHeroMedal)"/>
+        <circle cx="110" cy="106" r="66" fill="rgba(39,16,64,.86)"/>
+        <circle cx="110" cy="104" r="57" fill="none" stroke="rgba(255,227,170,.35)" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"/>
+        <path d="M110 56c2.2 12.6 9.4 19.8 22 22-12.6 2.2-19.8 9.4-22 22-2.2-12.6-9.4-19.8-22-22 12.6-2.2 19.8-9.4 22-22z" fill="#ffd36e"/>
+        <g transform="translate(110 112) rotate(18)">
+          <path d="M0-44c5.2 0 8.4 6.4 8.4 14.6v19.2l30.6 17.4c2.4 1.4 3.8 3.8 3.8 6.4v6.8c0 2.1-2.2 3.4-4.2 2.6L8.4 11.6v18.6l8.8 6.4c1.1.8 1.8 2 1.8 3.4v4.2c0 1.8-1.7 3.2-3.4 2.7L0 43.2l-15.6 3.7c-1.7.5-3.4-.9-3.4-2.7V40c0-1.4.7-2.6 1.8-3.4l8.8-6.4V11.6l-30.2 14.4c-2 .8-4.2-.5-4.2-2.6v-6.8c0-2.6 1.4-5 3.8-6.4l30.6-17.4V-29.4C-8.4-37.6-5.2-44 0-44z" fill="url(#apHeroPlane)"/>
+          <circle cx="0" cy="-27" r="6.2" fill="#2a123f" opacity=".82"/>
+          <circle cx="0" cy="-27" r="2.6" fill="#ffd36e"/>
+        </g>
+        <path d="M44 50c1.2 6.8 4.6 10.2 11.4 11.4C48.6 62.6 45.2 66 44 72.8 42.8 66 39.4 62.6 32.6 61.4 39.4 60.2 42.8 56.8 44 50z" fill="#7ff0dd"/>
+        <path d="M178 120c1 5.6 3.8 8.4 9.4 9.4-5.6 1-8.4 3.8-9.4 9.4-1-5.6-3.8-8.4-9.4-9.4 5.6-1 8.4-3.8 9.4-9.4z" fill="#ffb0d3"/>
+        <circle cx="172" cy="54" r="3.4" fill="#ffd36e"/>
+        <circle cx="48" cy="154" r="2.8" fill="#ffb0d3"/>
+        <circle cx="184" cy="166" r="2.2" fill="#ffd36e"/>
+        <circle cx="160" cy="34" r="1.8" fill="#7ff0dd"/>
+        <circle cx="36" cy="106" r="1.8" fill="#ffd36e"/>
+      </svg>
+    </div>
+  </section>
+
+  <section class="ap-section" aria-label="飞机棋对局与信息">
+    <div class="mm-container">
+      <div class="ap-layout">
+        <!-- 对局主卡片 -->
+        <section class="ap-card ap-play" aria-labelledby="ap-play-title">
+          <div class="ap-topbar">
+            <h2 id="ap-play-title">对局</h2>
+            <div class="ap-top-actions">
+              <button type="button" class="mm-btn ap-btn ap-btn--sm" id="rulesBtn" data-game-sfx-click="common/ui-click">规则</button>
+              <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+            </div>
+          </div>
+
+          <div class="ap-toolbar">
+            <div class="ap-count-group" role="group" aria-label="对局人数">
+              <span class="ap-label" aria-hidden="true">人数</span>
+              <button type="button" class="mm-btn ap-btn ap-btn--sm ap-chip" data-count="2" aria-pressed="true" data-game-sfx-click="common/toggle">2 人</button>
+              <button type="button" class="mm-btn ap-btn ap-btn--sm ap-chip" data-count="3" aria-pressed="false" data-game-sfx-click="common/toggle">3 人</button>
+              <button type="button" class="mm-btn ap-btn ap-btn--sm ap-chip" data-count="4" aria-pressed="false" data-game-sfx-click="common/toggle">4 人</button>
+            </div>
+            <div class="ap-tool-actions">
+              <button type="button" class="mm-btn ap-btn ap-btn--sm" id="restartBtn" data-game-sfx-click="common/ui-click">
+                <svg class="ap-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></svg>
+                重新开始
+              </button>
+              <button type="button" class="mm-btn ap-btn ap-btn--sm" id="resignBtn" data-game-sfx-click="common/ui-click">认输</button>
+            </div>
+          </div>
+
+          <div class="ap-players" id="players" role="list" aria-label="玩家与进度"></div>
+
+          <div class="ap-msgs" id="liveRegion" role="status" aria-live="polite" aria-atomic="true">
+            <p class="ap-status" id="status">红方回合 · 请掷骰</p>
+            <p class="ap-hint" id="hint">掷出 6 才能起飞；掷出 6 后可以再掷一次。</p>
+          </div>
+
+          <div class="ap-result" id="resultPanel" hidden>
+            <span class="ap-result-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.2c1.15 6.2 4.6 9.65 10.8 10.8-6.2 1.15-9.65 4.6-10.8 10.8C10.85 16.6 7.4 13.15 1.2 12 7.4 10.85 10.85 7.4 12 1.2z"/></svg>
+            </span>
+            <div class="ap-result-text">
+              <h3 id="resultTitle">红方获胜！</h3>
+              <p id="resultDesc"></p>
+            </div>
+            <div class="ap-result-actions">
+              <button type="button" class="mm-btn ap-btn ap-btn--gold" id="playAgainBtn" data-game-sfx-click="common/ui-click">再来一局</button>
+              <button type="button" class="mm-btn ap-btn" id="resultRulesBtn" data-game-sfx-click="common/ui-click">查看规则</button>
+            </div>
+          </div>
+
+          <div class="ap-stage">
+            <div class="ap-dice-panel">
+              <div class="ap-die" id="dice" data-value="0" role="img" aria-label="骰子尚未掷出"></div>
+              <button type="button" class="mm-btn ap-btn ap-btn--primary ap-roll" id="rollBtn"><span id="rollLabel">掷骰</span></button>
+            </div>
+
+            <div class="ap-board-wrap">
+              <div class="ap-board" id="board" role="group" aria-label="飞行棋棋盘：外圈 52 格公共跑道、四角四色机场、中央终点通道与终点" aria-describedby="boardLegend">
+                <div class="ap-board-layer ap-decos" id="decos" aria-hidden="true"></div>
+                <div class="ap-board-layer" id="airports" aria-hidden="true"></div>
+                <div class="ap-board-layer" id="lanes" aria-hidden="true"></div>
+                <div class="ap-hub" id="hub" aria-hidden="true"></div>
+                <div class="ap-board-layer ap-ring" id="ring" aria-hidden="true"></div>
+                <div class="ap-board-layer ap-tokens" id="tokens"></div>
+              </div>
+              <div class="ap-legend" id="boardLegend">
+                <span class="ap-legend-item"><span class="ap-legend-ico ap-legend-ico--start" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.2c1.15 6.2 4.6 9.65 10.8 10.8-6.2 1.15-9.65 4.6-10.8 10.8C10.85 16.6 7.4 13.15 1.2 12 7.4 10.85 10.85 7.4 12 1.2z"/></svg></span>浅色圆徽 = 起飞点</span>
+                <span class="ap-legend-item"><span class="ap-legend-ico ap-legend-ico--jump" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M5.5 5.5 12 12l-6.5 6.5M12.5 5.5 19 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>双箭头 = 同色格跳 4 格</span>
+                <span class="ap-legend-item"><span class="ap-legend-ico ap-legend-ico--shortcut" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 2.1c.95 0 1.55 1.2 1.55 2.65v4.45l7.05 4.15c.5.3.8.84.8 1.42v1.75c0 .5-.5.8-1 .62l-6.8-3.2v4.02l2 1.5c.22.16.35.42.35.7v1.06c0 .42-.38.73-.8.63L12 21.2l-3.15.83c-.42.1-.8-.2-.8-.63v-1.06c0-.28.13-.54.35-.7l2-1.5v-4.02l-6.8 3.2c-.5.18-1-.12-1-.62v-1.75c0-.58.3-1.12.8-1.42l7.05-4.15V4.75C10.45 3.3 11.05 2.1 12 2.1z"/></svg></span>虚线 + 小飞机 = 捷径飞 12 格</span>
+                <span class="ap-legend-item"><span class="ap-legend-ico ap-legend-ico--finish" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.2c1.15 6.2 4.6 9.65 10.8 10.8-6.2 1.15-9.65 4.6-10.8 10.8C10.85 16.6 7.4 13.15 1.2 12 7.4 10.85 10.85 7.4 12 1.2z"/></svg></span>中央金徽 = 终点</span>
+              </div>
+            </div>
+
+            <div class="ap-actions-panel">
+              <h3 class="ap-h3" id="actionsTitle">本步操作</h3>
+              <div class="ap-action-list" id="actions" role="group" aria-labelledby="actionsTitle"></div>
+              <p class="ap-actions-empty" id="actionsEmpty">掷骰后在这里选择飞机，或直接点棋盘上会发光的飞机。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 侧栏：速览 / 本地战绩 / 小提示 -->
+        <aside class="ap-side" aria-label="规则与本地战绩">
+          <section class="ap-card ap-brief" aria-labelledby="ap-brief-title">
+            <h2 id="ap-brief-title">规则速览</h2>
+            <ul class="ap-brief-list">
+              <li><strong>目标：</strong>先让 4 架飞机全部到达中心终点者获胜。</li>
+              <li><strong>掷 6：</strong>可起飞一架飞机到起点，或让场上一架飞机走 6 格；掷出 6 后再掷一次。</li>
+              <li><strong>同色格：</strong>停在自己颜色的格子再前进 4 格（只跳一次）。</li>
+              <li><strong>虚线捷径：</strong>直接走到虚线格 → 飞 12 再跳 4；跳进虚线格 → 飞 12 后停。</li>
+              <li><strong>撞子：</strong>最终落点上的对手飞机（含叠子）全部回机场；起飞落点同样撞子。</li>
+              <li><strong>终点：</strong>走完 6 格终点通道，必须点数恰好到达；超出不能走。</li>
+              <li><strong>连续 6：</strong>第 3 个 6 行动后立即换人；只有 6 奖励再掷。</li>
+            </ul>
+            <button type="button" class="mm-btn ap-btn ap-btn--sm ap-btn--block" id="briefRulesBtn" data-game-sfx-click="common/ui-click">完整规则与版本差异</button>
+          </section>
+
+          <section class="ap-card" aria-labelledby="ap-stats-title">
+            <h2 id="ap-stats-title">本地战绩</h2>
+            <p class="ap-stats" id="statsText">还没有完赛记录。</p>
+            <button type="button" class="mm-btn ap-btn ap-btn--sm" id="resetStatsBtn" data-game-sfx-click="common/ui-click">清空本地战绩</button>
+            <p class="ap-note">只保存在这台设备（键名 airplane_local_stats_v1）；不上传、不参与任何排行榜。刷新页面会重开当前对局，本地战绩保留。</p>
+          </section>
+
+          <section class="ap-card" aria-labelledby="ap-tips-title">
+            <h2 id="ap-tips-title">小提示</h2>
+            <ul class="ap-tips">
+              <li>2 人局当前行动者可以<strong>认输</strong>；3–4 人局不设认输/淘汰，用「重新开始」另开新局。</li>
+              <li>棋盘上只有当前可动的飞机会<strong>发光</strong>并可点；也可以直接用右侧/下方的动作按钮，或键盘 Tab + 回车操作。</li>
+              <li>切换「人数」会立即开新局；3 人用红黄蓝，4 人四色，行动顺序红→黄→蓝→绿。</li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+
+      <div class="ap-back-links">
+        <a href="../games.html">← 返回小游戏列表</a>
+        <a href="/">返回主站</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 规则弹窗（role=dialog；由页面脚本管理焦点圈闭与 Esc 关闭） -->
+<div class="ap-modal" id="rulesModal" hidden>
+  <div class="ap-modal-backdrop" id="rulesBackdrop"></div>
+  <div class="ap-modal-card" id="rulesCard" role="dialog" aria-modal="true" aria-labelledby="rulesTitle" tabindex="-1">
+    <div class="ap-modal-head">
+      <h2 id="rulesTitle">飞机棋规则 · 本页版本</h2>
+      <button type="button" class="mm-btn ap-btn ap-btn--sm" id="rulesCloseBtn" data-game-sfx-click="common/ui-click">关闭</button>
+    </div>
+    <div class="ap-modal-body" id="rulesBody">
+      <p class="ap-rules-lead">本页采用公开资料中常见的<strong>经典飞行棋规则</strong>（不是原创玩法，也不改动经典核心机制）。各地细则略有差异，下面写明本页固定的版本；最后一节逐条列出与其它常见版本的差异。</p>
+
+      <h3>目标与座位</h3>
+      <ul>
+        <li>本地 <strong>2–4 人同屏</strong>，每人 4 架飞机：2 人用红、黄；3 人用红、黄、蓝；4 人用红、黄、蓝、绿。按 红 → 黄 → 蓝 → 绿 轮流行动，当前行动者操作。</li>
+        <li><strong>先让 4 架飞机全部到达中心终点者获胜</strong>，对局立即结束。</li>
+      </ul>
+
+      <h3>掷骰与起飞</h3>
+      <ul>
+        <li>轮到谁，谁点「掷骰」。一次只做一个动作：<strong>掷出 6</strong> 时，可以把一架机场里的飞机<strong>起飞</strong>到自己的起点格，或者改为让场上一架飞机前进 6 格，二者只能选一个。</li>
+        <li><strong>掷出 6 后可以再掷一次</strong>（无论刚才起飞、移动还是让过）；掷出 1–5 则行动后轮到下家。</li>
+        <li>有飞机可动时必须选一个动作，不能放弃；只有没有任何合法动作时才会出现「让过本步」按钮。起飞只放到起点，不触发同色跳/虚线飞。</li>
+      </ul>
+
+      <h3>公共跑道、同色跳格与虚线捷径</h3>
+      <ul>
+        <li>公共跑道 52 格，按 红 → 黄 → 蓝 → 绿 每 4 格循环着色（每色 13 格）。每架飞机从自己的起点格出发，沿跑道走 51 格，再走 1 格进入自己的 6 格终点通道。</li>
+        <li><strong>同色跳格：</strong>按骰点停下时落在自己颜色的普通格子 → 立即再前进 4 格（到下一个同色格）。只跳一次、不连跳。</li>
+        <li><strong>虚线捷径：</strong>每色在「起点往前第 16 格」有一个带虚线的同色格。<strong>骰子直接走到</strong>它 → 沿虚线飞 12 格，再跳 4 格后停下；如果是由同色跳格<strong>跳进</strong>它 → 沿虚线飞 12 格后停下，不再跳。一次行动最多一跳一飞。</li>
+        <li>起点格不触发跳格；本圈最后一个同色格（相对 48，再进 4 格会离开跑道）不跳；终点通道内不跳也不飞；跳跃/飞行途中经过的格子不结算撞子。</li>
+      </ul>
+
+      <h3>撞子与叠子</h3>
+      <ul>
+        <li><strong>只有最终落点才撞子：</strong>落到公共跑道上对手飞机所在的格子 → 该格上所有对手飞机全部送回机场。路过、跳过、飞过都不影响。</li>
+        <li>同色飞机可以叠在同一格（不设叠子保护/路障，也不限制飞越）。被撞时该格上的同色飞机<strong>全部</strong>回机场。终点通道里的飞机不会被撞。</li>
+        <li><strong>起飞落点同样撞子：</strong>起飞到起点时，若起点格有对手飞机，它们回机场；同色则叠在一起。</li>
+      </ul>
+
+      <h3>终点</h3>
+      <ul>
+        <li>进入自己的 6 格终点通道后，必须<strong>点数恰好</strong>走到中心终点；点数超出时这架飞机本步不能移动（本页不采用“反弹”）。</li>
+        <li>到达终点的飞机不再移动；同色飞机可叠在终点；4 架全部到达即获胜。</li>
+      </ul>
+
+      <h3>连续 3 个 6 与奖励再掷</h3>
+      <ul>
+        <li>同一回合连续掷出 6 会累计；连续 3 个 6 中的<strong>第 3 个 6</strong> 仍可照常执行一个动作（或让过），行动后本回合立即结束，不再奖励掷骰，也不罚回飞机、不停整轮。之后轮到下家并清零计数。</li>
+        <li><strong>只有掷出 6 才奖励再掷。</strong>起飞、撞子、到达终点本身都不额外奖励掷骰；无子可动也不会额外奖励（除非当前掷出的是 6，此时仍可再掷一次）。</li>
+      </ul>
+
+      <h3>认输与重新开始</h3>
+      <ul>
+        <li><strong>2 人局：</strong>当前行动者可点「认输」（会再确认一次），对方获胜并记入本地战绩。</li>
+        <li><strong>3–4 人局：</strong>不设认输和淘汰，请用「重新开始」结束本局另开新局；未完成的对局不计入本地战绩。</li>
+        <li>「重新开始」或切换人数会清空当前局面另开新局；已结束的对局点「再来一局」沿用当前人数。</li>
+      </ul>
+
+      <h3>本页与其它常见版本的差异</h3>
+      <dl class="ap-diff">
+        <div class="ap-diff-row"><dt>起飞点数</dt><dd>本页<strong>仅 6</strong>；部分版本可用 2/4/6 或 5/6。</dd></div>
+        <div class="ap-diff-row"><dt>起飞落点</dt><dd>本页起飞落点<strong>也撞子</strong>；部分版本起飞不撞子。</dd></div>
+        <div class="ap-diff-row"><dt>虚线捷径</dt><dd>本页每色一条，在起点前第 16 格（直接到达 = 飞 12 再跳 4；跳入 = 飞 12 后停）；不同棋具的捷径位置/数量可能不同。</dd></div>
+        <div class="ap-diff-row"><dt>终点</dt><dd>本页<strong>必须点数恰好</strong>，超出不能走；部分版本采用“反弹”（超出后往回走）。</dd></div>
+        <div class="ap-diff-row"><dt>撞子与叠子</dt><dd>本页落点撞回该格<strong>全部</strong>敌机，同色可叠且无保护；不采用“仅撞单架”“叠子路障 / 同归于尽”“按架数比大小”。</dd></div>
+        <div class="ap-diff-row"><dt>途中撞子</dt><dd>本页只有最终落点撞子；部分版本在虚线途中经过、或跳格时也会撞。</dd></div>
+        <div class="ap-diff-row"><dt>连续三个 6</dt><dd>本页第 3 个 6 行动后<strong>换人</strong>；部分版本罚回全部/最后一架飞机，或停一轮。</dd></div>
+        <div class="ap-diff-row"><dt>奖励再掷</dt><dd>本页<strong>只有 6</strong> 奖励再掷；部分版本撞子、到终点也会额外奖励。</dd></div>
+        <div class="ap-diff-row"><dt>多人结束</dt><dd>本页首个完成 4 架者获胜即结束；部分版本继续排完名次或设有淘汰。</dd></div>
+        <div class="ap-diff-row"><dt>认输</dt><dd>本页仅 2 人局可认输；3–4 人局只能重新开始。</dd></div>
+      </dl>
+      <p class="ap-modal-note">本地战绩只保存在本机（airplane_local_stats_v1），不上传网络、不参与任何排行榜。当前对局只存内存，刷新页面会重开；骰子由浏览器安全随机数（加密随机源）生成，自动化验收时可由页面注入固定点数。</p>
+    </div>
+    <div class="ap-modal-foot">
+      <button type="button" class="mm-btn ap-btn ap-btn--primary" id="rulesDoneBtn" data-game-sfx-click="common/ui-click">知道了，开始玩</button>
+    </div>
+  </div>
+</div>
+
+<script src="/js/game-sfx.js?v=1"></script>
+<script src="airplane-rules.js?v=1"></script>
+<script>
+/* ============================================================================
+   飞机棋页面脚本
+   【职责】DOM 渲染（棋盘/跑道/机场/终点通道/飞机按钮/骰子/玩家条/动作按钮/结果条）、
+   自绘美术与动画、音效调用、本地战绩（airplane_local_stats_v1）、规则弹窗与焦点管理。
+   【边界】规则全部委托 window.AirplaneRules（同目录 airplane-rules.js）；本页不实现
+   任何走子/跳飞/撞子规则，不预测结果（动作按钮的说明来自 R.getActionPreview）。
+   【修改注意】改规则先改 rules 模块与测试；改 UI 注意保留：按钮可键盘操作、棋盘/骰子
+   的 aria 标签、role=status 的 live 区、规则弹窗 role=dialog + 焦点圈闭、以及
+   「只有当前可动的飞机才可点」的约定（其余 token 是 disabled 的原生按钮）。
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var R = window.AirplaneRules;
+  if (!R) {
+    var fallback = document.getElementById("status");
+    if (fallback) fallback.textContent = "规则模块没有加载成功，请刷新页面重试。";
+    return;
+  }
+
+  var NAME = R.COLOR_NAMES;
+  var COLORS = R.COLORS;
+  var LAYOUT = R.getBoardLayout();
+  var STATS_KEY = "airplane_local_stats_v1";
+  var BOARD_UNITS = LAYOUT.size;
+  var RING_BY_INDEX = {};
+  LAYOUT.ring.forEach(function (cell) { RING_BY_INDEX[cell.index] = cell; });
+  var SIDE_ROT = { top: 0, right: 90, bottom: 180, left: 270 }; // 双箭头默认指向右，按行进方向旋转
+  var LANE_ROT = { blue: 0, green: 90, red: 180, yellow: 270 }; // 通道箭头指向中心
+  var DONE_QUAD = { blue: [-1, -1], green: [1, -1], yellow: [-1, 1], red: [1, 1] };
+  var DIE_PIPS = {
+    1: [[2, 2]],
+    2: [[1, 1], [3, 3]],
+    3: [[1, 1], [2, 2], [3, 3]],
+    4: [[1, 1], [1, 3], [3, 1], [3, 3]],
+    5: [[1, 1], [1, 3], [2, 2], [3, 1], [3, 3]],
+    6: [[1, 1], [1, 3], [2, 1], [2, 3], [3, 1], [3, 3]]
+  };
+
+  var PLANE_PATH = "M12 2.1c.95 0 1.55 1.2 1.55 2.65v4.45l7.05 4.15c.5.3.8.84.8 1.42v1.75c0 .5-.5.8-1 .62l-6.8-3.2v4.02l2 1.5c.22.16.35.42.35.7v1.06c0 .42-.38.73-.8.63L12 21.2l-3.15.83c-.42.1-.8-.2-.8-.63v-1.06c0-.28.13-.54.35-.7l2-1.5v-4.02l-6.8 3.2c-.5.18-1-.12-1-.62v-1.75c0-.58.3-1.12.8-1.42l7.05-4.15V4.75C10.45 3.3 11.05 2.1 12 2.1z";
+  var STAR_PATH = "M12 1.2c1.15 6.2 4.6 9.65 10.8 10.8-6.2 1.15-9.65 4.6-10.8 10.8C10.85 16.6 7.4 13.15 1.2 12 7.4 10.85 10.85 7.4 12 1.2z";
+  var ICON = {
+    planeMark: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="' + PLANE_PATH + '"/></svg>',
+    planeToken: '<svg class="ap-plane-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="' + PLANE_PATH + '"/></svg>',
+    chevron2: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5.5 5.5 12 12l-6.5 6.5M12.5 5.5 19 12l-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    star4: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="' + STAR_PATH + '"/></svg>'
+  };
+  var HUB_SVG =
+    '<svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">' +
+      '<defs><radialGradient id="apHubCore" cx="38%" cy="28%" r="82%">' +
+        '<stop offset="0" stop-color="#ffe6a8"/><stop offset=".52" stop-color="#f6b541"/><stop offset="1" stop-color="#b26a14"/>' +
+      '</radialGradient></defs>' +
+      '<circle cx="60" cy="64" r="54" fill="rgba(10,3,22,.5)"/>' +
+      '<circle cx="60" cy="59" r="53" fill="url(#apHubCore)"/>' +
+      '<circle cx="60" cy="59" r="46" fill="none" stroke="rgba(255,244,225,.55)" stroke-width="1.5" stroke-dasharray="2 6" stroke-linecap="round"/>' +
+      '<circle cx="60" cy="60" r="39" fill="rgba(34,14,58,.92)"/>' +
+      '<circle cx="60" cy="60" r="31" fill="none" stroke="rgba(255,211,110,.55)" stroke-width="1.6" stroke-dasharray="1.5 5" stroke-linecap="round"/>' +
+      '<path d="M60 31c1.9 10.4 7.7 16.2 18.1 18.1C67.7 50.1 61.9 55.9 60 66.3 58.1 55.9 52.3 50.1 41.9 48.1 52.3 46.2 58.1 40.4 60 31z" fill="#ffd36e"/>' +
+      '<path d="M88 78c.8 4.4 3 6.6 7.4 7.4-4.4.8-6.6 3-7.4 7.4-.8-4.4-3-6.6-7.4-7.4 4.4-.8 6.6-3 7.4-7.4z" fill="#7fe8d6" opacity=".95"/>' +
+      '<path d="M30 22c.7 3.8 2.6 5.7 6.4 6.4-3.8.7-5.7 2.6-6.4 6.4-.7-3.8-2.6-5.7-6.4-6.4 3.8-.7 5.7-2.6 6.4-6.4z" fill="#ff9dc6" opacity=".95"/>' +
+    '</svg>';
+
+  function $(id) { return document.getElementById(id); }
+  var el = {
+    main: $("gameMain"), board: $("board"), decos: $("decos"), airports: $("airports"), lanes: $("lanes"),
+    hub: $("hub"), ring: $("ring"), tokens: $("tokens"),
+    players: $("players"), status: $("status"), hint: $("hint"),
+    result: $("resultPanel"), resultTitle: $("resultTitle"), resultDesc: $("resultDesc"),
+    dice: $("dice"), rollBtn: $("rollBtn"), rollLabel: $("rollLabel"),
+    actions: $("actions"), actionsEmpty: $("actionsEmpty"),
+    statsText: $("statsText"), resignBtn: $("resignBtn"), restartBtn: $("restartBtn"),
+    rulesModal: $("rulesModal"), rulesCard: $("rulesCard"), rulesBackdrop: $("rulesBackdrop"),
+    rulesCloseBtn: $("rulesCloseBtn"), rulesDoneBtn: $("rulesDoneBtn"), rulesBody: $("rulesBody"),
+    playAgainBtn: $("playAgainBtn"), resetStatsBtn: $("resetStatsBtn"), briefRulesBtn: $("briefRulesBtn"),
+    heroRulesBtn: $("heroRulesBtn"), rulesBtn: $("rulesBtn"), resultRulesBtn: $("resultRulesBtn")
+  };
+
+  var state = null;
+  var playerCount = 2;
+  var stats = null;
+  var recorded = false;
+  var notice = "";
+  var lastRulesOpener = null;
+  var dieTimer = 0;
+
+  /* ------------------------------ 音效 ------------------------------ */
+  // 只复用 /sfx/ 已认可的现有事件；首次真实手势前 GameSFX 会静默丢弃，本页不自动播放。
+  if (window.GameSFX) {
+    window.GameSFX.preload([
+      "go/place", "tictactoe/place-x", "2048/slide", "go/capture",
+      "common/new-record", "common/ui-click", "common/toggle", "common/error"
+    ]);
+  }
+  function sfx(name, opts) {
+    if (window.GameSFX) { try { window.GameSFX.play(name, opts); } catch (e) {} }
+  }
+
+  /* ------------------------------ 本地战绩 ------------------------------ */
+  function blankStats() {
+    return {
+      version: 1, games: 0,
+      wins: { red: 0, yellow: 0, blue: 0, green: 0 },
+      lastWinner: null, lastReason: null, lastPlayers: null, lastAt: null
+    };
+  }
+  function readStats() {
+    var out = blankStats();
+    try {
+      var raw = window.localStorage.getItem(STATS_KEY);
+      if (!raw) return out;
+      var obj = JSON.parse(raw);
+      if (!obj || typeof obj !== "object") return out;
+      if (typeof obj.games === "number" && isFinite(obj.games) && obj.games >= 0) out.games = Math.floor(obj.games);
+      if (obj.wins && typeof obj.wins === "object") {
+        COLORS.forEach(function (c) {
+          var v = obj.wins[c];
+          if (typeof v === "number" && isFinite(v) && v >= 0) out.wins[c] = Math.floor(v);
+        });
+      }
+      if (typeof obj.lastWinner === "string" && COLORS.indexOf(obj.lastWinner) >= 0) out.lastWinner = obj.lastWinner;
+      if (obj.lastReason === "resign" || obj.lastReason === "all-finished") out.lastReason = obj.lastReason;
+      if (obj.lastPlayers === 2 || obj.lastPlayers === 3 || obj.lastPlayers === 4) out.lastPlayers = obj.lastPlayers;
+      if (typeof obj.lastAt === "string") out.lastAt = obj.lastAt;
+    } catch (e) {}
+    return out;
+  }
+  function saveStats() {
+    try { window.localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
+  }
+  function renderStats() {
+    if (!stats.games) { el.statsText.textContent = "还没有完赛记录。"; return; }
+    var lines = ["已完赛 " + stats.games + " 局"];
+    var wins = COLORS.filter(function (c) { return stats.wins[c] > 0; }).map(function (c) { return NAME[c] + " " + stats.wins[c] + " 胜"; });
+    lines.push(wins.length ? wins.join(" · ") : "暂无胜场");
+    if (stats.lastWinner) {
+      lines.push("最近胜者：" + NAME[stats.lastWinner] + (stats.lastPlayers ? "（" + stats.lastPlayers + " 人局" + (stats.lastReason === "resign" ? " · 认输" : "") + "）" : ""));
+    }
+    el.statsText.textContent = lines.join("\n");
+  }
+  // 一局只记一次：2 人局认输也计对方胜；重开/刷新前的未完局不记。
+  function recordResult() {
+    if (recorded || !state || state.phase !== "over" || !state.winner) return;
+    recorded = true;
+    stats.games += 1;
+    stats.wins[state.winner] = (stats.wins[state.winner] || 0) + 1;
+    stats.lastWinner = state.winner;
+    stats.lastReason = state.endReason;
+    stats.lastPlayers = state.players.length;
+    stats.lastAt = new Date().toISOString();
+    saveStats();
+  }
+
+  /* ------------------------------ 棋盘自绘（一次性） ------------------------------ */
+  function pctUnits(units) { return (units / BOARD_UNITS * 100) + "%"; }
+  function rotClass(deg) { return deg ? "rot-" + deg : ""; }
+
+  function buildBoard() {
+    // 1) 四角星屑（四个角不是跑道格，留给装饰）
+    var corners = [
+      { row: 0.5, col: 0.5, tone: "ap-corner--gold" },
+      { row: 0.5, col: 14.5, tone: "ap-corner--pink" },
+      { row: 14.5, col: 0.5, tone: "ap-corner--teal" },
+      { row: 14.5, col: 14.5, tone: "ap-corner--gold" }
+    ];
+    corners.forEach(function (c) {
+      var star = document.createElement("span");
+      star.className = "ap-corner " + c.tone;
+      star.style.left = pctUnits(c.col); star.style.top = pctUnits(c.row);
+      star.innerHTML = ICON.star4;
+      el.decos.appendChild(star);
+    });
+
+    // 2) 四色机场：柔陶大块 + 4 个停机窝 + 深紫铭牌
+    COLORS.forEach(function (color) {
+      var a = LAYOUT.airports[color];
+      var ap = document.createElement("div");
+      ap.className = "ap-airport ap-airport--" + color;
+      ap.style.left = pctUnits(a.col); ap.style.top = pctUnits(a.row);
+      ap.style.width = pctUnits(6); ap.style.height = pctUnits(6);
+      var html = '<span class="ap-airport-label">' + ICON.star4 + NAME[color] + "机场</span>";
+      LAYOUT.baseSlots[color].forEach(function (slot) {
+        var x = (slot.col + 0.5 - a.col) / 6 * 100;
+        var y = (slot.row + 0.5 - a.row) / 6 * 100;
+        html += '<span class="ap-well" style="left:' + x + "%;top:" + y + '%"></span>';
+      });
+      ap.innerHTML = html;
+      el.airports.appendChild(ap);
+    });
+
+    // 3) 四条终点通道：每色 6 格，箭头指向中心
+    COLORS.forEach(function (color) {
+      LAYOUT.homeLanes[color].forEach(function (cell) {
+        var wrap = document.createElement("div");
+        wrap.className = "ap-cell";
+        wrap.style.left = pctUnits(cell.col); wrap.style.top = pctUnits(cell.row);
+        var tile = document.createElement("span");
+        tile.className = "ap-tile ap-tile--lane ap-c--" + color;
+        tile.innerHTML = '<span class="ap-mark ap-mark--lane"><span class="' + rotClass(LANE_ROT[color]) + '" style="display:block;width:100%;height:100%">' + ICON.chevron2 + "</span></span>";
+        wrap.appendChild(tile);
+        el.lanes.appendChild(wrap);
+      });
+    });
+
+    // 4) 中央终点徽章（金陶 + 四角星）
+    el.hub.innerHTML = HUB_SVG;
+
+    // 5) 52 格公共跑道：圆角软陶小牌；双箭头=同色格跳，虚线+飞机=捷径
+    LAYOUT.ring.forEach(function (cell) {
+      var wrap = document.createElement("div");
+      wrap.className = "ap-cell";
+      wrap.style.left = pctUnits(cell.col); wrap.style.top = pctUnits(cell.row);
+      var tile = document.createElement("span");
+      tile.className = "ap-tile ap-c--" + cell.color;
+      var inner = "";
+      if (cell.marker === "jump") {
+        tile.classList.add("is-jump");
+        inner = '<span class="ap-mark ap-mark--jump"><span class="' + rotClass(SIDE_ROT[cell.side]) + '" style="display:block;width:100%;height:100%">' + ICON.chevron2 + "</span></span>";
+      } else if (cell.marker === "shortcut") {
+        tile.classList.add("is-shortcut");
+        inner = '<span class="ap-mark ap-mark--shortcut"><span class="' + rotClass(SIDE_ROT[cell.side]) + '" style="display:block;width:100%;height:100%">' + ICON.planeMark + "</span></span>";
+      } else if (cell.marker === "start") {
+        tile.classList.add("is-start");
+        inner = '<span class="ap-mark ap-mark--start">' + ICON.planeMark + "</span>";
+      }
+      tile.innerHTML = inner;
+      wrap.appendChild(tile);
+      el.ring.appendChild(wrap);
+    });
+  }
+
+  /* ------------------------------ 坐标与描述 ------------------------------ */
+  function placementFor(color, pieceId, pos) {
+    if (pos === R.BASE_POS) {
+      var slot = LAYOUT.baseSlots[color][pieceId];
+      return {
+        x: (slot.col + 0.5) / BOARD_UNITS * 100, y: (slot.row + 0.5) / BOARD_UNITS * 100,
+        key: "base:" + color + ":" + pieceId, zone: "base"
+      };
+    }
+    if (pos >= 0 && pos <= R.RING_SIZE - 1) {
+      var cell = RING_BY_INDEX[R.ringIndexAt(color, pos)];
+      return {
+        x: (cell.col + 0.5) / BOARD_UNITS * 100, y: (cell.row + 0.5) / BOARD_UNITS * 100,
+        key: "ring:" + cell.index, zone: "track"
+      };
+    }
+    if (pos >= R.RING_SIZE && pos < R.FINISH_POS) {
+      var h = pos - R.RING_SIZE;
+      var lane = LAYOUT.homeLanes[color][h];
+      return {
+        x: (lane.col + 0.5) / BOARD_UNITS * 100, y: (lane.row + 0.5) / BOARD_UNITS * 100,
+        key: "home:" + color + ":" + h, zone: "home", lane: h
+      };
+    }
+    return null;
+  }
+
+  function donePosition(color, pieceId) {
+    var q = DONE_QUAD[color] || [1, 1];
+    var ix = (pieceId % 2 === 0) ? -1 : 1;
+    var iy = (pieceId < 2) ? -1 : 1;
+    return {
+      x: (7.5 + q[0] * 0.5 + ix * 0.17) / BOARD_UNITS * 100,
+      y: (7.5 + q[1] * 0.5 + iy * 0.17) / BOARD_UNITS * 100
+    };
+  }
+
+  function victimText(pre) {
+    if (!pre || !pre.captures || !pre.captures.length) return "";
+    var by = {};
+    pre.captures.forEach(function (c) { by[c.color] = (by[c.color] || 0) + 1; });
+    return Object.keys(by).map(function (c) { return NAME[c] + " " + by[c] + " 架飞机"; }).join("、");
+  }
+  function extrasOf(pre) {
+    if (!pre) return [];
+    var out = [];
+    (pre.steps || []).forEach(function (s) {
+      if (s.kind === "jump") out.push("同色格跳 4 格");
+      else if (s.kind === "fly") out.push("虚线捷径飞 12 格");
+    });
+    var victims = victimText(pre);
+    if (victims) out.push("撞回 " + victims);
+    if (pre.finished) out.push("恰好到达终点");
+    if (pre.win) out.push("4 架全部到终点，获胜");
+    return out;
+  }
+  function describeAction(action, pre) {
+    if (!action || action.type === "pass") return "无飞机可动，让过本步";
+    var head = NAME[action.color] + " " + (action.pieceId + 1) + " 号机";
+    var extra = extrasOf(pre);
+    if (action.type === "takeoff") return head + " 起飞到起点" + (extra.length ? "（" + extra.join("，") + "）" : "");
+    return head + " 前进 " + (pre ? pre.dice : "?") + " 格" + (extra.length ? "（" + extra.join("，") + "）" : "");
+  }
+
+  // 把状态机的 lastEvents 翻成中文叙述；不推断、不重算规则。
+  function narrate(events) {
+    if (!events || !events.length) return "";
+    var parts = [];
+    events.forEach(function (e) {
+      switch (e.type) {
+        case "roll": parts.push(NAME[e.color] + "掷出 " + e.value + " 点"); break;
+        case "third-six": parts.push("连续第 3 个 6：本次行动后本回合结束"); break;
+        case "move": parts.push(NAME[e.color] + " " + (e.pieceId + 1) + " 号机前进 " + e.dice + " 格"); break;
+        case "takeoff": parts.push(NAME[e.color] + " " + (e.pieceId + 1) + " 号机起飞到起点"); break;
+        case "jump": parts.push("落在同色格，再跳 4 格"); break;
+        case "fly": parts.push("沿虚线捷径飞 12 格"); break;
+        case "capture": parts.push(NAME[e.victimColor] + " " + (e.victimPieceId + 1) + " 号机被撞回机场"); break;
+        case "finish": parts.push(NAME[e.color] + " " + (e.pieceId + 1) + " 号机到达终点"); break;
+        case "win": parts.push(NAME[e.color] + "获胜"); break;
+        case "pass": parts.push("无飞机可动，让过本步"); break;
+        case "extra-roll": parts.push("掷出 6，可以再掷一次"); break;
+        case "third-six-end": parts.push("连续三个 6，本回合结束"); break;
+        case "turn": parts.push("轮到" + NAME[e.color]); break;
+        case "resign": parts.push(NAME[e.color] + "认输"); break;
+        default: break;
+      }
+    });
+    return parts.length ? parts.join("；") + "。" : "";
+  }
+
+  function resignColor() {
+    for (var i = state.lastEvents.length - 1; i >= 0; i--) {
+      if (state.lastEvents[i].type === "resign") return state.lastEvents[i].color;
+    }
+    return null;
+  }
+
+  /* ------------------------------ 渲染 ------------------------------ */
+  function buildContext() {
+    var current = state.players[state.turn].color;
+    var legal = R.getLegalActions(state);
+    var actionByPiece = {};
+    var previewByPiece = {};
+    legal.forEach(function (a) {
+      var key = a.color + ":" + a.pieceId;
+      actionByPiece[key] = a;
+      try { previewByPiece[key] = R.getActionPreview(state, a); } catch (e) { previewByPiece[key] = null; }
+    });
+    return { currentColor: current, legal: legal, actionByPiece: actionByPiece, previewByPiece: previewByPiece };
+  }
+
+  function renderPlayers(ctx) {
+    el.players.textContent = "";
+    state.players.forEach(function (pl, idx) {
+      var prog = R.getPlayerProgress(state, pl.color);
+      var active = state.phase !== "over" && idx === state.turn;
+      var winner = state.phase === "over" && state.winner === pl.color;
+      var chip = document.createElement("div");
+      chip.className = "ap-player ap-player--" + pl.color + (active ? " is-active" : "") + (winner ? " is-winner" : "");
+      chip.setAttribute("role", "listitem");
+      if (active) chip.setAttribute("aria-current", "true");
+      var tag = active ? '<em class="ap-player-tag">行动中</em>' : (winner ? '<em class="ap-player-tag">获胜</em>' : "");
+      chip.innerHTML =
+        '<span class="ap-player-dot" aria-hidden="true">' + ICON.planeMark + "</span>" +
+        '<span class="ap-player-text"><strong>' + NAME[pl.color] + tag + "</strong>" +
+        "<small>机场 " + prog.base + " · 途中 " + (prog.track + prog.home) + " · 到达 " + prog.done + "</small></span>";
+      el.players.appendChild(chip);
+    });
+  }
+
+  function renderTokens(ctx) {
+    el.tokens.textContent = "";
+    var list = [];
+    state.players.forEach(function (pl) {
+      for (var id = 0; id < R.PIECES_PER_PLAYER; id++) {
+        var pos = state.planes[pl.color][id].pos;
+        if (pos === R.FINISH_POS) {
+          var dp = donePosition(pl.color, id);
+          var done = document.createElement("span");
+          done.className = "ap-done ap-token--" + pl.color;
+          done.setAttribute("aria-hidden", "true");
+          done.style.left = dp.x + "%";
+          done.style.top = dp.y + "%";
+          done.innerHTML = ICON.planeToken;
+          el.tokens.appendChild(done);
+          continue;
+        }
+        var p = placementFor(pl.color, id, pos);
+        if (!p) continue;
+        p.color = pl.color; p.pieceId = id; p.pos = pos;
+        list.push(p);
+      }
+    });
+
+    // 同一格上的同色飞机叠放（2/3/4 架的偏移；没有敌方同格——撞子会把敌方送走）
+    var groups = {};
+    list.forEach(function (p) { (groups[p.key] = groups[p.key] || []).push(p); });
+    Object.keys(groups).forEach(function (key) {
+      var arr = groups[key];
+      for (var i = 0; i < arr.length; i++) {
+        if (arr.length === 1) { arr[i].dx = 0; arr[i].dy = 0; arr[i].stacked = false; continue; }
+        var offs = arr.length === 2
+          ? [[-0.17, -0.17], [0.17, 0.17]]
+          : arr.length === 3
+            ? [[-0.19, -0.19], [0.19, -0.19], [0, 0.19]]
+            : [[-0.19, -0.19], [0.19, -0.19], [-0.19, 0.19], [0.19, 0.19]];
+        arr[i].dx = offs[i % 4][0]; arr[i].dy = offs[i % 4][1]; arr[i].stacked = true;
+      }
+    });
+
+    list.forEach(function (p) {
+      var key = p.color + ":" + p.pieceId;
+      var action = ctx.actionByPiece[key] || null;
+      var legal = state.phase === "move" && !!action;
+      var pre = legal ? ctx.previewByPiece[key] : null;
+      var zone = p.zone === "base" ? "机场" : (p.zone === "track" ? "公共跑道" : "终点通道第 " + (p.lane + 1) + " 格");
+      var label = NAME[p.color] + " " + (p.pieceId + 1) + " 号机，" + zone;
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mm-btn ap-token ap-token--" + p.color + (p.stacked ? " is-stacked" : "");
+      btn.setAttribute("data-color", p.color);
+      btn.setAttribute("data-piece", String(p.pieceId));
+      btn.setAttribute("data-zone", p.zone);
+      btn.setAttribute("data-pos", String(p.pos));
+      btn.style.left = (p.x + p.dx / BOARD_UNITS * 100) + "%";
+      btn.style.top = (p.y + p.dy / BOARD_UNITS * 100) + "%";
+      btn.innerHTML = ICON.planeToken + '<span class="ap-token-num" aria-hidden="true">' + (p.pieceId + 1) + "</span>";
+
+      if (legal) {
+        btn.classList.add("is-legal");
+        if (pre) {
+          if (action.type === "takeoff") label += "，可起飞到起点";
+          else label += "，可移动 " + pre.dice + " 格";
+          var extra = extrasOf(pre);
+          if (extra.length) label += "（" + extra.join("，") + "）";
+          btn.title = describeAction(action, pre);
+        } else {
+          label += action.type === "takeoff" ? "，可起飞" : "，可移动";
+        }
+        btn.setAttribute("aria-label", label);
+        btn.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          performAction(action);
+        });
+      } else {
+        btn.disabled = true;
+        btn.setAttribute("aria-label", label);
+      }
+      el.tokens.appendChild(btn);
+    });
+  }
+
+  function renderActions(ctx) {
+    el.actions.textContent = "";
+    var items = [];
+    if (state.phase === "move") {
+      if (ctx.legal.length) {
+        ctx.legal.forEach(function (a) {
+          items.push({ action: a, pre: ctx.previewByPiece[a.color + ":" + a.pieceId] || null });
+        });
+      } else {
+        items.push({ action: { type: "pass", color: ctx.currentColor }, pre: null });
+      }
+    }
+    items.forEach(function (item) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "mm-btn ap-btn ap-action ap-action--" + item.action.type;
+      var tag = document.createElement("span");
+      tag.className = "ap-act-tag";
+      tag.textContent = item.action.type === "pass" ? "让过" : (item.action.type === "takeoff" ? "起飞" : "移动");
+      var lbl = document.createElement("span");
+      lbl.className = "ap-act-label";
+      lbl.textContent = item.action.type === "pass" ? "无飞机可动，让过本步" : describeAction(item.action, item.pre);
+      btn.appendChild(tag);
+      btn.appendChild(lbl);
+      btn.setAttribute("aria-label", (item.action.type === "pass" ? "让过本步：" : "选择动作：") + lbl.textContent);
+      btn.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        performAction(item.action.type === "pass" ? { type: "pass" } : item.action);
+      });
+      el.actions.appendChild(btn);
+    });
+    el.actionsEmpty.hidden = items.length > 0;
+    if (state.phase === "roll") {
+      el.actionsEmpty.textContent = "轮到" + NAME[ctx.currentColor] + "。先掷骰，掷骰后可在这里选择飞机动作。";
+    } else if (state.phase === "move") {
+      el.actionsEmpty.textContent = items.length ? "" : "无飞机可动，点「让过本步」继续。";
+    } else {
+      el.actionsEmpty.textContent = "本局已结束。点「再来一局」或「重新开始」。";
+    }
+  }
+
+  function displayDieValue() {
+    if (state.phase === "move" && state.dice) return state.dice;
+    var evs = state.lastEvents || [];
+    for (var i = evs.length - 1; i >= 0; i--) {
+      var e = evs[i];
+      if (e.type === "roll") return e.value;
+      if (e.type === "move" || e.type === "takeoff" || e.type === "pass") return e.dice;
+    }
+    return 0;
+  }
+  function renderDice(value) {
+    el.dice.setAttribute("data-value", String(value));
+    el.dice.setAttribute("aria-label", value ? "骰子点数 " + value : "骰子尚未掷出");
+    if (!value) {
+      el.dice.innerHTML = '<span class="ap-die-star">' + ICON.star4 + "</span>";
+      return;
+    }
+    var html = "";
+    (DIE_PIPS[value] || []).forEach(function (p) {
+      html += '<span class="ap-pip" style="grid-row:' + p[0] + ";grid-column:" + p[1] + '"></span>';
+    });
+    el.dice.innerHTML = html;
+  }
+  function animateDie() {
+    if (!el.dice) return;
+    el.dice.classList.remove("is-rolling");
+    // 强制重排以便连续掷骰时动画可以重新触发
+    void el.dice.offsetWidth;
+    el.dice.classList.add("is-rolling");
+    if (dieTimer) { window.clearTimeout(dieTimer); dieTimer = 0; }
+    dieTimer = window.setTimeout(function () {
+      dieTimer = 0;
+      if (el.dice) el.dice.classList.remove("is-rolling");
+    }, 560);
+  }
+
+  function renderStatus(ctx) {
+    var color = ctx.currentColor;
+    el.hint.classList.toggle("is-error", !!notice);
+    if (state.phase === "roll") {
+      var again = state.consecutiveSixes > 0;
+      el.rollBtn.disabled = false;
+      el.rollBtn.removeAttribute("aria-disabled");
+      el.rollLabel.textContent = again ? "再掷一次" : "掷骰";
+      el.rollBtn.setAttribute("aria-label", NAME[color] + (again ? " 再掷一次骰子" : " 掷骰子"));
+      el.status.textContent = NAME[color] + "回合 · " + (again ? "再掷一次" : "请掷骰");
+      el.hint.textContent = notice || (state.lastEvents.length ? narrate(state.lastEvents) : "掷出 6 才能起飞；掷出 6 后可以再掷一次。");
+      return;
+    }
+    if (state.phase === "move") {
+      el.rollBtn.disabled = true;
+      el.rollLabel.textContent = "请选择飞机";
+      el.rollBtn.setAttribute("aria-label", "请先选择一架飞机移动");
+      var hasMove = ctx.legal.length > 0;
+      el.status.textContent = NAME[color] + "掷出 " + state.dice + " 点 · " + (hasMove ? "请选择飞机" : "无飞机可动");
+      if (notice) { el.hint.textContent = notice; return; }
+      var txt = narrate(state.lastEvents);
+      if (hasMove) {
+        if (state.dice === 6) {
+          txt += state.consecutiveSixes >= R.MAX_CONSECUTIVE_SIXES
+            ? "可以起飞或移动 6 格；本次行动后本回合结束。"
+            : "可以起飞一架，或让场上一架飞机前进 6 格；行动后再掷一次。";
+        } else {
+          txt += "请选择一架可动的飞机。";
+        }
+      } else {
+        txt += "没有飞机可以移动，点「让过本步」继续。";
+      }
+      el.hint.textContent = txt;
+      return;
+    }
+    // over
+    el.rollBtn.disabled = true;
+    el.rollLabel.textContent = "本局结束";
+    el.rollBtn.setAttribute("aria-label", "本局已结束");
+    el.status.textContent = NAME[state.winner] + "获胜！";
+    var who = resignColor();
+    el.hint.textContent = state.endReason === "resign"
+      ? (who ? NAME[who] + "认输，" : "") + NAME[state.winner] + "获胜。本局已记入本机战绩。"
+      : NAME[state.winner] + "的 4 架飞机全部到达终点，本局结束。";
+  }
+
+  function renderResult() {
+    if (state.phase !== "over") { el.result.hidden = true; return; }
+    el.result.hidden = false;
+    el.resultTitle.textContent = NAME[state.winner] + "获胜！";
+    var who = resignColor();
+    el.resultDesc.textContent = state.endReason === "resign"
+      ? (who ? NAME[who] + "认输，" : "") + NAME[state.winner] + "获胜。本局已记入本机战绩（" + state.players.length + " 人局）。"
+      : NAME[state.winner] + "的 4 架飞机全部到达终点。本局已记入本机战绩（" + state.players.length + " 人局）。";
+  }
+
+  function focusNode(node) {
+    if (!node) return;
+    try { node.focus(); } catch (e) {}
+  }
+  function applyFocus(kind) {
+    if (!kind) return;
+    if (kind === "roll") { focusNode(el.rollBtn); return; }
+    if (kind === "result") { focusNode(el.playAgainBtn); return; }
+    if (kind === "auto-roll") {
+      if (state.phase === "move") focusNode(el.actions.querySelector("button") || el.rollBtn);
+      else if (state.phase === "over") focusNode(el.playAgainBtn);
+      else focusNode(el.rollBtn);
+    }
+  }
+
+  function renderAll(opts) {
+    opts = opts || {};
+    var ctx = buildContext();
+    // 认输按钮：仅 2 人局且未结束时可用；3–4 人局禁用并说明
+    var canResign = state.players.length === 2 && state.phase !== "over";
+    el.resignBtn.disabled = !canResign;
+    el.resignBtn.title = state.players.length !== 2
+      ? "认输只在 2 人局可用；3–4 人局请用「重新开始」"
+      : (state.phase === "over" ? "本局已结束" : "当前行动者认输，对方获胜");
+    // 人数 chips
+    var chips = document.querySelectorAll(".ap-chip[data-count]");
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].setAttribute("aria-pressed", String(parseInt(chips[i].getAttribute("data-count"), 10) === state.players.length));
+    }
+    renderPlayers(ctx);
+    renderTokens(ctx);
+    renderActions(ctx);
+    renderDice(displayDieValue());
+    renderStatus(ctx);
+    renderResult();
+    renderStats();
+    if (opts.focus) applyFocus(opts.focus);
+  }
+
+  /* ------------------------------ 随机源 ------------------------------ */
+  // 页面默认用 crypto 安全随机数；自动化验收可通过 window.__AIRPLANE_TEST_ROLL__ 注入 1–6 的固定点数。
+  function secureRandomFloat() {
+    try {
+      if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+        var buf = new Uint32Array(1);
+        window.crypto.getRandomValues(buf);
+        return buf[0] / 4294967296;
+      }
+    } catch (e) {}
+    return Math.random();
+  }
+  function forcedRoll() {
+    var hook = window.__AIRPLANE_TEST_ROLL__;
+    if (typeof hook !== "function") return 0;
+    var v = Number(hook());
+    if (isFinite(v) && v >= 1 && v <= 6 && Math.floor(v) === v) return v;
+    return 0;
+  }
+  // 传给 AirplaneRules.rollDice 的随机函数：固定点数 → 取该点数区间的中点，其余用安全随机。
+  function nextRandom() {
+    var forced = forcedRoll();
+    if (forced) return (forced - 0.5) / 6;
+    return secureRandomFloat();
+  }
+
+  /* ------------------------------ 动作与音效 ------------------------------ */
+  function playActionSfx(events) {
+    function has(type) { return events.some(function (e) { return e.type === type; }); }
+    if (has("capture")) sfx("go/capture", { gain: 0.85 });
+    if (has("win")) sfx("common/new-record", { gain: 0.9 });
+    else if (has("finish")) sfx("common/new-record", { gain: 0.78 });
+    else if (has("jump") || has("fly")) sfx("2048/slide", { gain: 0.8 });
+    else if (has("move") || has("takeoff")) sfx("tictactoe/place-x", { gain: 0.8 });
+    if (has("pass")) sfx("common/ui-click", { gain: 0.55 });
+  }
+
+  function onRoll() {
+    if (state.phase !== "roll") {
+      sfx("common/error", { gain: 0.8 });
+      notice = "现在还不能掷骰：请先完成当前这一步。";
+      renderAll();
+      return;
+    }
+    notice = "";
+    var next;
+    try {
+      next = R.rollDice(state, nextRandom);
+    } catch (e) {
+      sfx("common/error", { gain: 0.8 });
+      notice = "掷骰失败：" + (e && e.message ? e.message : "未知错误");
+      renderAll();
+      return;
+    }
+    state = next;
+    animateDie();
+    sfx("go/place", { gain: 0.8 });
+    renderAll({ focus: "auto-roll" });
+  }
+
+  function performAction(action) {
+    if (state.phase !== "move") return;
+    notice = "";
+    var next;
+    try {
+      next = R.applyAction(state, action);
+    } catch (e) {
+      sfx("common/error", { gain: 0.8 });
+      notice = "这一步不可用：" + (e && e.message ? e.message : "未知错误");
+      renderAll();
+      return;
+    }
+    state = next;
+    playActionSfx(state.lastEvents);
+    if (state.phase === "over") recordResult();
+    renderAll({ focus: state.phase === "over" ? "result" : "roll" });
+  }
+
+  function startNewGame(count, shouldFocus) {
+    playerCount = count || 2;
+    state = R.createInitialState({ players: playerCount });
+    recorded = false;
+    notice = "";
+    renderAll({ focus: shouldFocus === false ? "" : "roll" });
+  }
+
+  function onCountClick(btn) {
+    var count = parseInt(btn.getAttribute("data-count"), 10);
+    if (count !== 2 && count !== 3 && count !== 4) return;
+    if (count === state.players.length) return;
+    var inProgress = state.phase !== "over" && state.actionCount > 0;
+    if (inProgress) {
+      var ok = window.confirm("切换为 " + count + " 人会开始新的一局，当前这局会作废（不计入本地战绩）。确定吗？");
+      if (!ok) return;
+    }
+    startNewGame(count);
+  }
+
+  function onRestart() {
+    var inProgress = state.phase !== "over" && state.actionCount > 0;
+    if (inProgress) {
+      var ok = window.confirm("确定重新开始吗？当前这局会作废，不计入本地战绩。");
+      if (!ok) return;
+    }
+    startNewGame(playerCount);
+  }
+
+  function onResign() {
+    if (state.players.length !== 2 || state.phase === "over") return;
+    var cur = state.players[state.turn].color;
+    var opp = state.players[(state.turn + 1) % 2].color;
+    var ok = window.confirm("确定" + NAME[cur] + "认输吗？" + NAME[opp] + "将获胜，并记入本地战绩。");
+    if (!ok) return;
+    notice = "";
+    var next;
+    try {
+      next = R.resign(state);
+    } catch (e) {
+      sfx("common/error", { gain: 0.8 });
+      notice = "认输失败：" + (e && e.message ? e.message : "未知错误");
+      renderAll();
+      return;
+    }
+    state = next;
+    sfx("common/new-record", { gain: 0.85 });
+    recordResult();
+    renderAll({ focus: "result" });
+  }
+
+  function onPlayAgain() {
+    if (state.phase !== "over") return;
+    startNewGame(state.players.length);
+  }
+
+  function onResetStats() {
+    var ok = window.confirm("清空本机保存的飞机棋战绩吗？只删除 airplane_local_stats_v1，不影响其它游戏，也不涉及排行榜。");
+    if (!ok) return;
+    try { window.localStorage.removeItem(STATS_KEY); } catch (e) {}
+    stats = blankStats();
+    renderStats();
+  }
+
+  /* ------------------------------ 规则弹窗 ------------------------------ */
+  function isShown(node) { return !!(node && node.getClientRects().length); }
+  function modalFocusables() {
+    var nodes = el.rulesCard.querySelectorAll("button, [href], input, select, textarea, [tabindex]");
+    var out = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.disabled) continue;
+      if (n.getAttribute("tabindex") === "-1") continue;
+      if (isShown(n)) out.push(n);
+    }
+    return out;
+  }
+  function onModalKeydown(ev) {
+    if (el.rulesModal.hidden) return;
+    if (ev.key === "Escape") { ev.preventDefault(); closeRules(); return; }
+    if (ev.key !== "Tab") return;
+    var list = modalFocusables();
+    var active = document.activeElement;
+    if (!list.length) { ev.preventDefault(); focusNode(el.rulesCard); return; }
+    if (!el.rulesCard.contains(active) || active === el.rulesCard) {
+      if (ev.shiftKey && active === el.rulesCard) { ev.preventDefault(); focusNode(list[list.length - 1]); }
+      else if (!ev.shiftKey && active === el.rulesCard) { /* 浏览器默认会把焦点给第一个按钮 */ }
+      else if (!el.rulesCard.contains(active)) { ev.preventDefault(); focusNode(ev.shiftKey ? list[list.length - 1] : list[0]); }
+      return;
+    }
+    var first = list[0], last = list[list.length - 1];
+    if (ev.shiftKey && active === first) { ev.preventDefault(); focusNode(last); }
+    else if (!ev.shiftKey && active === last) { ev.preventDefault(); focusNode(first); }
+  }
+  function openRules(opener) {
+    if (!el.rulesModal.hidden) return;
+    lastRulesOpener = (opener && typeof opener.focus === "function") ? opener : document.activeElement;
+    el.rulesModal.hidden = false;
+    document.body.classList.add("ap-modal-open");
+    if ("inert" in el.main) el.main.inert = true;
+    else el.main.setAttribute("aria-hidden", "true");
+    el.rulesBody.scrollTop = 0;
+    focusNode(el.rulesCard);
+    document.addEventListener("keydown", onModalKeydown, true);
+  }
+  function closeRules() {
+    if (el.rulesModal.hidden) return;
+    el.rulesModal.hidden = true;
+    document.body.classList.remove("ap-modal-open");
+    if ("inert" in el.main) el.main.inert = false;
+    else el.main.removeAttribute("aria-hidden");
+    document.removeEventListener("keydown", onModalKeydown, true);
+    var back = lastRulesOpener;
+    lastRulesOpener = null;
+    if (back && typeof back.focus === "function" && isShown(back)) focusNode(back);
+    else focusNode(el.rulesBtn);
+  }
+
+  /* ------------------------------ 事件绑定与启动 ------------------------------ */
+  el.rollBtn.addEventListener("click", onRoll);
+  el.restartBtn.addEventListener("click", onRestart);
+  el.resignBtn.addEventListener("click", onResign);
+  el.playAgainBtn.addEventListener("click", onPlayAgain);
+  el.resetStatsBtn.addEventListener("click", onResetStats);
+  Array.prototype.forEach.call(document.querySelectorAll(".ap-chip[data-count]"), function (btn) {
+    btn.addEventListener("click", function () { onCountClick(btn); });
+  });
+  [el.heroRulesBtn, el.rulesBtn, el.briefRulesBtn, el.resultRulesBtn].forEach(function (btn) {
+    if (btn) btn.addEventListener("click", function () { openRules(btn); });
+  });
+  el.rulesCloseBtn.addEventListener("click", closeRules);
+  el.rulesDoneBtn.addEventListener("click", closeRules);
+  el.rulesBackdrop.addEventListener("click", closeRules);
+
+  // 只读调试/验收接口（公开状态克隆；不提供改状态/改骰子的方法）
+  window.AirplanePage = Object.freeze({
+    version: 1,
+    getState: function () { return R.getPublicState(state); },
+    getStats: function () { return JSON.parse(JSON.stringify(stats)); }
+  });
+
+  stats = readStats();
+  buildBoard();
+  startNewGame(2, false);
+})();
+</script>
+
+<script src="/site-shell.js?v=29" defer></script>
+</body>
+</html>
