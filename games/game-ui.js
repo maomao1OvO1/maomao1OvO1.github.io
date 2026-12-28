@@ -1,0 +1,91 @@
+/* ============================================================================
+   games/game-ui.js —— 2026-12-29 第二阶段：小游戏共享外壳增强
+   1) 给 body 加 mmg-page（game-layout.css 的统一样式/弹窗样式作用域）
+   2) 给已知顶部操作容器加 mmg-actions（统一按钮高度/排列）
+   3) 给缺少可见关闭 X 的旧结算面板（鱼/蛇）和飞机棋规则弹窗注入/转换
+      44×44 内联 SVG ×；保留原有按钮事件/DOM id/无障碍，不改任何规则逻辑。
+   脚本加载时不发请求、不改游戏状态；DOM 就绪后只做样式/关闭控件增强。
+   ========================================================================== */
+(function () {
+  "use strict";
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  if (window.__MMG_UI_LOADED__) return;
+  window.__MMG_UI_LOADED__ = true;
+  var SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  function mkClose(label, onClick) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "mmg-close";
+    b.setAttribute("aria-label", label || "关闭弹窗");
+    b.innerHTML = SVG;
+    b.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      try { onClick(); } catch (e) {}
+    });
+    return b;
+  }
+  function enhance() {
+    try { document.body.classList.add("mmg-page"); } catch (e) {}
+    // 顶部操作容器：新 4 款 + 已有页面已知类；只加类，不移动 DOM，避免破坏页面脚本的容器查询/禁用逻辑
+    var containers = [
+      ".mm-hero-actions", ".mp-top-actions", ".ap-top-actions", ".ap-hero-actions",
+      ".jq-hero-actions", ".jq-online-slot", ".xq-hero-actions", ".ttt-controls",
+      ".gk-mode-row", ".chess-controls", ".top-actions", ".game-actions", ".toolbar"
+    ];
+    containers.forEach(function (sel) {
+      try {
+        Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) { el.classList.add("mmg-actions"); });
+      } catch (e) {}
+    });
+    // 飞机棋规则：原“关闭”文字按钮改成右上角 44px SVG ×（保留 id/事件/焦点；底部“知道了”仍是主按钮）
+    try {
+      var apClose = document.getElementById("rulesCloseBtn");
+      if (apClose) {
+        apClose.classList.add("mmg-close");
+        apClose.innerHTML = SVG;
+        apClose.setAttribute("aria-label", "关闭规则弹窗");
+        apClose.setAttribute("title", "关闭");
+      }
+    } catch (e) {}
+    // 大鱼吃小鱼结算面板：固定遮罩 + 共享卡片 + 顶部 X（点击原有 #fishCloseBtn，保留原逻辑）
+    try {
+      var fish = document.getElementById("fishOverlay");
+      if (fish) {
+        fish.classList.add("mmg-modal");
+        var fCard = fish.querySelector(".fish-dialog-card");
+        if (fCard && !fCard.querySelector(".mmg-close")) {
+          fCard.appendChild(mkClose("关闭结算面板", function () {
+            var b = document.getElementById("fishCloseBtn");
+            if (b) b.click();
+            else fish.classList.remove("show");
+          }));
+        }
+      }
+    } catch (e) {}
+    // 贪吃蛇结算面板：共享固定遮罩 + 顶部 X（关闭等价于再来一局，避免停在已结束画面）
+    try {
+      var panel = document.getElementById("resultPanel");
+      if (panel) {
+        panel.classList.add("mmg-modal");
+        var rCard = panel.querySelector(".result-card");
+        if (rCard && !rCard.querySelector(".mmg-close")) {
+          rCard.appendChild(mkClose("关闭结算并再来一局", function () {
+            var b = rCard.querySelector(".restart");
+            if (b) b.click();
+          }));
+        }
+      }
+    } catch (e) {}
+    // 原生 dialog：统一加 mmg-dialog 标记，并确保已有 close 按钮可见/带 mmg-close 语义样式（不注入第二个）
+    try {
+      Array.prototype.forEach.call(document.querySelectorAll("dialog"), function (d) {
+        d.classList.add("mmg-dialog");
+        var closeBtn = d.querySelector("[data-close-dialog], [data-close-rules], .mp-dialog-close, .jq-dialog-close, .xq-dialog__close");
+        if (closeBtn) closeBtn.classList.add("mmg-close-inline");
+      });
+    } catch (e) {}
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", enhance, { once: true });
+  else enhance();
+})();

@@ -57,27 +57,43 @@
 # ============================================================================
 # 补充说明（上面的原 docstring 保持原样，这里只增补现状与用法细节）
 # ----------------------------------------------------------------------------
-# 一、输出与页面约定（2026-12-29 更新到 18 张 / ?v=2）
+# 一、输出与页面约定（2026-12-29 更新到 18 张；第二阶段：5 张重画素材 ?v=3、其余 13 张沿用 ?v=2）
 #   · 共 18 张 PNG 写进仓库 assets/games/snake/：board_light / board_dark（640×640、不透明 RGBA），
 #     15 张 160×160 的透明格子素材（4 蛇头 + 2 直身 + 4 转弯 + 4 尾巴 + 1 食物），再加第 18 张 joint.png。
 #     2026-12-29 起：4 张蛇头 PNG 只含脸部、不再预画脖子（make_head_right 去掉了那段 tube_layer）；
 #     平滑渲染层改用 Canvas 连续蛇身 + 尾巴（不再上屏 body_*/bend_*/tail_*/joint_*，它们只作为 .cell 映射/兼容素材保留）。
-#     所以本脚本重新生成时，只有 head_*.png 的预期画面相对 2026-12-27 版发生变化，其余 14 张像素应保持不变。
-#   · games/snake.html 里每个格子的 CSS 变量 --sn-sprite、JS preloadSprites() 与平滑层的素材地址都带 ?v=2；
-#     sw.js 的 CORE_ASSETS 预缓存清单里也是这 18 个素材地址（board_light/board_dark + 16 张格子素材，带 ?v=2）。
-#     重画并替换素材内容后，这些 ?v= 要一起递增，再按维护流程递增 sw.js 的 CACHE_NAME 与 main.js 注册的 /sw.js?v=；
+#     2026-12-29 第二阶段：按站长反馈重画 4 张 head_*.png 与 food.png（蛇头去掉圆环/圆球脸/头顶星屑，果实去掉尖三角叶），
+#     其余 13 张像素保持不变。第二阶段只重画这 5 张时请用 `--only heads,food`，不要整批重写其它 13 张。
+#   · games/snake.html 里每个格子的 CSS 变量 --sn-sprite、JS preloadSprites() 与平滑层的素材地址都带 ?v=；
+#     2026-12-29 第二阶段起版本按文件区分：4 张蛇头 + food 为 ?v=3，未重画的棋盘/直身/转弯/尾巴/joint 仍为 ?v=2
+#     （SPRITE_VERSION="3" 只用于重画的 5 个文件，preloadSprites() 里其余文件显式用旧版 "2"）。
+#     sw.js 的 CORE_ASSETS 预缓存清单里也是这 18 个素材地址，必须与页面逐条同版本；重画并替换素材内容后，
+#     这些 ?v= 要一起递增，再按维护流程递增 sw.js 的 CACHE_NAME 与 main.js 注册的 /sw.js?v=；
 #     只补注释、代码/素材内容不变时不需要 bump。
 #   · 页面把素材等比铺进每格（约 15–18 CSS px）；“相邻格在公共边上宽度与截面颜色一致”是本脚本的核心约束，
 #     改 TUBE_RADIUS / TUBE_OUTLINE / LIGHT_SIDE / LIGHT_VERTICAL / 色板之前，先读文件头“格子的坐标与无缝约定”。
 # 二、命令行参数（在 main() 里定义；文件头的“怎么重新生成”只提了 --preview）
 #   --preview <路径>：可选，额外输出一张检查拼图；路径若落在仓库内（等于仓库根或是其子目录）会 SystemExit 拒绝，保护正式素材。
 #   --out <目录>：可选，改变正式素材输出目录（默认仓库 assets/games/snake/）；做试验时请指向仓库外或 _tmp，避免覆盖正式素材。
-#   不带参数直接运行会重写仓库里的 18 张正式 PNG——只是改注释/看代码时不要运行它；“注释升级”轮次里禁止执行本脚本。
+#   --only <分组/文件>：可选，逗号分隔；分组 boards/body/bends/tails/heads/food/joint 或文件名（head_right[.png]、food 等）。
+#     例：`--only heads,food` 只写 4 张蛇头 + 食物，其余 13 张不读不写；不带 --only 时仍整批生成 18 张。
+#   不带 --only 直接运行会重写仓库里的 18 张正式 PNG——只是改注释/看代码时不要运行它；“注释升级”轮次里禁止执行本脚本。
 # 三、入口与自检口径
-#   main()：解析参数 → build_all(out_dir) 生成 18 张 → validate_outputs(out_dir) 逐张断言 → 打印清单与体积 → 可选 build_preview()。
+#   main()：解析参数 → build_all(out_dir, only) 只写选中素材 → validate_outputs(out_dir, only) 只断言选中素材 → 打印清单与体积 → 可选 build_preview()。
 #   validate_outputs 只检查：文件能打开、RGBA 模式、棋盘 640×640 且整张不透明、格子 160×160 且四角透明、格子 alpha 极值同时含 0 与 255；
 #     它不比较新旧图片是否一样，也不判断画面好坏——改配色/形状后请用 --preview 的拼图人工确认（预览图不要写进仓库）。
 #   import 本模块不会生成任何文件（入口在 if __name__ == "__main__" 保护下）；所有随机数都用固定种子，重跑结果可复现。
+# 四、2026-12-29 第二阶段重画说明（站长反馈：多余圆环/大圆球脸、食物三角叶子）
+#   · 页面根因：games/snake.html 的 .sn-head::after（30% 白圆环+深色圆心）与 .sn-food::after（深色小三角“种子”）
+#     原本是 2026-12-27 的无障碍形状标记，但在 17px 格子里盖住了眼睛/果体，看起来就是“大圆球脸/三角叶”。
+#     第二阶段在页面里删掉这两条 ::after（蛇靠眼睛+信子、食物靠圆果+圆叶区分形状），并升 5 张素材的 ?v=。
+#   · 蛇头（make_head_right + HEAD_* 常量 + head_outer_half/head_mask/head_core_layer/add_head_eye）：
+#     后脑 HEAD_BACK=30 处与身体圆管等宽同色（外轮廓 34.5、内芯 30.5，受光用同一 profile_color），
+#     往前加宽到 36.5（HEAD_SKULL=50）再按椭圆弧收成圆润吻部（HEAD_TIP=93）；左侧不描陶边，直接盖住
+#     Canvas 蛇身的圆头端帽，所以没有“圆环脸框”、也没有预画脖子。只画两只大眼、粉腮红、微笑嘴、分叉信子。
+#   · 食物（make_food + rotated_leaf_layer）：圆莓果 + 两片短胖圆叶（半轴 11.5×7.4，圆头、无尖端）+ 小金色四角星（r=7.8），
+#     去掉旧版细长斜椭圆叶和 r=13.5 大星；除小四角星外没有任何尖角/三角形；尺寸仍 160×160 RGBA 透明底。
+#   · 重画命令：python3 scripts/generate_snake_assets.py --only heads,food（仓库根运行；只会覆盖这 5 张）。
 # ============================================================================
 from __future__ import annotations
 
@@ -561,54 +577,126 @@ def make_tail_right() -> Image.Image:
 
 
 # ---------------------------------------------------------------------------
-# 蛇头：朝右基准（脸部 + 靠前的大眼 + 腮红 + 小粉信子），旋转得到另外三个朝向
+# 蛇头：朝右基准（圆润楔形软陶蛇头 + 大眼睛 + 腮红 + 小粉信子），旋转得到另外三个朝向
+# 2026-12-29 第二阶段重画：按站长反馈去掉“圆环/大圆球脸/头顶星屑/预画脖子”的观感。
+#   · 轮廓不再是“一颗圆球 + 深青圆环”：后脑与身体圆管等宽同色（外轮廓 34.5、内芯 30.5），往前平滑收成
+#     圆润的楔形吻部（最宽处 36.5，吻端收尖），所以头身像同一根软陶条自然变宽再收尖，没有圆形脸框。
+#   · 左侧起点 HEAD_BACK=30 处故意不留陶边、直接用与身体相同的截面渐变：这一截正好盖在 Canvas 蛇身的
+#     圆头端帽上，公共边同色同宽，因此透明底与连续蛇身之间看不到接缝，也没有单独的“脖子”段。
+#   · 只保留五官：两只大眼（奶油白眼白 + 深梅瞳孔 + 白高光）、粉腮红、深青微笑嘴、粉色分叉信子；
+#     不画圆环、圆球腮、头顶小星、四角星高光等任何装饰（星屑母题留给蛇身糖珠与食物）。
 # ---------------------------------------------------------------------------
-def make_head_right() -> Image.Image:
-    """蛇头朝右基准：一颗偏右的薄荷软陶圆头（深青轮廓、三段竖直渐变、柔和高光与底部暗影、两只靠前的大眼、
-    粉腮红、头顶奶油小星），最后从右前方伸出两条分叉小信子。返回 160×160 成品。
+HEAD_BACK = 30.0                                        # 后脑起点 x；此处外轮廓半高 = RIM_RADIUS，与身体外轮廓等宽
+HEAD_SKULL = 50.0                                       # 头骨最宽处 x
+HEAD_TIP = 93.0                                         # 吻端 x（信子继续伸到 x≈99）
+HEAD_MAX_HALF = 36.5                                    # 头骨最宽处外轮廓半高：比身体外轮廓 34.5 宽 2 单位，头略宽于颈
+HEAD_SKULL_LEN = HEAD_SKULL - HEAD_BACK
 
-    2026-12-29 起不再在头部素材里预画“脖子”圆管：平滑渲染层改为用 Canvas 画一条从蛇头中心延伸到尾尖的连续蛇身，
-    头部 PNG 只保留脸部（画布左侧透明），身体圆管由渲染层一直画到头部椭圆下方。这样头身之间没有“素材左边缘”的
-    硬切截面，转弯时也不会出现脖子图片与连续蛇身朝向/明暗不一致的接缝。"""
+
+def head_outer_half(x: float) -> float:
+    """右向蛇头外轮廓在 x 处的半高（设计单位）；不在 [HEAD_BACK, HEAD_TIP] 内返回 0。
+    后脑段用 smoothstep 从 34.5（= RIM_RADIUS，与身体等宽）加宽到 36.5；吻部是一段椭圆弧，平滑收尖到 0。
+    两段在 HEAD_SKULL 处导数都为 0，所以头上缘/下缘是一条圆润连续的曲线，没有折角。"""
+    if x < HEAD_BACK or x > HEAD_TIP:
+        return 0.0
+    if x <= HEAD_SKULL:
+        return RIM_RADIUS + (HEAD_MAX_HALF - RIM_RADIUS) * smoothstep((x - HEAD_BACK) / HEAD_SKULL_LEN)
+    t = (x - HEAD_SKULL) / (HEAD_TIP - HEAD_SKULL)
+    return HEAD_MAX_HALF * math.sqrt(max(0.0, 1.0 - t * t))
+
+
+def head_mask(inset: float = 0.0) -> Image.Image:
+    """蛇头轮廓的 400 画布 L 蒙版。inset=0 是外轮廓（深青陶边），inset=TUBE_OUTLINE 是内芯。
+    沿 x 每 1/SS 设计单位采样 head_outer_half，拼成上下对称的闭合多边形；左边缘在 HEAD_BACK 处竖直切开
+    且不另加陶边——那条边要与身后身体圆管的截面重合（见文件头本段说明）。"""
+    mask = Image.new("L", (CANVAS, CANVAS), 0)
+    top, bottom = [], []
+    steps = int(round((HEAD_TIP - HEAD_BACK) * SS))
+    for i in range(steps + 1):
+        x = HEAD_BACK + i / SS
+        half = max(0.0, head_outer_half(x) - inset)
+        top.append((s(x), s(50.0 - half)))
+        bottom.append((s(x), s(50.0 + half)))
+    ImageDraw.Draw(mask).polygon(top + bottom[::-1], fill=255)
+    return mask
+
+
+def head_core_layer(core_mask: Image.Image) -> Image.Image:
+    """生成蛇头内芯（薄荷软陶）的受光 RGBA 图层，只保留 core_mask 内像素。
+    与身体同款光照：u = (y-50)/h_local 是像素在“局部截面”里的相对位置，lit = -LIGHT_VERTICAL×u + 0.56×√(1-u²)，
+    颜色用 profile_color()（与 h_profile_image() 完全同一函数）。后脑处 h_local = 30.5，所以 x=HEAD_BACK 的
+    截面颜色和 Canvas 连续蛇身逐像素一致；吻部变细时明暗跟着局部粗细走，不会整段发白或出现硬色带。"""
+    img = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
+    out = img.load()
+    for py in range(CANVAS):
+        y = (py + 0.5) / SS
+        for px in range(CANVAS):
+            x = (px + 0.5) / SS
+            half = head_outer_half(x) - TUBE_OUTLINE
+            if half <= 0.0:
+                continue
+            u = clamp((y - 50.0) / half, -1.0, 1.0)
+            lit = -LIGHT_VERTICAL * u + 0.56 * math.sqrt(max(0.0, 1.0 - u * u))
+            col = profile_color(lit)
+            out[px, py] = (col[0], col[1], col[2], 255)
+    img.putalpha(ImageChops.multiply(img.getchannel("A"), core_mask))
+    return img
+
+
+def add_head_eye(layer: Image.Image, ex: float, ey: float, rx: float, ry: float, gaze_x: float, gaze_y: float):
+    """在蛇头画一只大眼睛（设计坐标圆心 ex,ey，内眼白 rx×ry）：深青细陶边、奶油白眼白、下缘淡紫釉面反光、
+    深梅瞳孔（朝 gaze_x/gaze_y 偏，朝前看）+ 左上大高光 + 右下粉色小反光。全部是实心椭圆，不用模糊。"""
+    d = ImageDraw.Draw(layer)
+    d.ellipse(box_px((ex - rx - 1.5, ey - ry - 1.5, ex + rx + 1.5, ey + ry + 1.5)), fill=alpha(MINT_RIM, 255))
+    d.ellipse(box_px((ex - rx, ey - ry, ex + rx, ey + ry)), fill=alpha(CREAM, 255))
+    # 眼白下缘的淡紫阴影（软陶釉面反光），只落在眼白内部
+    d.ellipse(box_px((ex - rx * 0.72, ey + ry * 0.16, ex + rx * 0.74, ey + ry * 0.90)), fill=alpha(rgb("#F3E3FA"), 185))
+    px, py = ex + gaze_x, ey + gaze_y
+    prx, pry = rx * 0.60, ry * 0.62
+    d.ellipse(box_px((px - prx, py - pry, px + prx, py + pry)), fill=alpha(PLUM_DEEP, 255))
+    d.ellipse(box_px((px - prx * 0.66, py - pry * 0.72, px - prx * 0.08, py - pry * 0.14)), fill=(255, 255, 255, 255))
+    d.ellipse(box_px((px + prx * 0.30, py + pry * 0.32, px + prx * 0.64, py + pry * 0.68)), fill=alpha(rgb("#FFD6E8"), 215))
+
+
+def make_head_right() -> Image.Image:
+    """蛇头朝右基准（160×160 RGBA 透明底）：圆润楔形软陶头 + 两只大眼睛 + 两团粉腮红 + 深青微笑嘴 + 粉色分叉信子。
+
+    结构：① 外轮廓深青陶边（head_outer_half 形状）；② 内芯用 head_core_layer（与身体同款截面受光）；
+    ③ 柔和高光/下颌暗部（都裁剪在内芯里）；④ 腮红；⑤ 两只大眼睛；⑥ 小微笑嘴；⑦ 分叉信子。
+    不画星屑/圆环/圆球腮/预画脖子；左侧 HEAD_BACK 处与身体同宽同色，供 Canvas 蛇身无缝接上。"""
     layer = new_layer()
 
-    # ① 头部轮廓与内芯：内芯椭圆略偏右（前端更突出），外轮廓比内芯大 3.5–3.8 单位（约 4 单位的深青陶边）
-    draw = ImageDraw.Draw(layer)
-    draw.ellipse(box_px((22.0, 12.0, 86.0, 88.0)), fill=alpha(MINT_RIM, 255))          # 深青外轮廓
-    inner_box = (25.5, 16.0, 82.5, 84.5)                                                # 内芯椭圆：中心 (54,50.25)，rx 28.5、ry 34.25
-    inner_mask = ellipse_mask(inner_box)
-    layer.alpha_composite(gradient_through_mask(MINT_HEAD_TOP, MINT_HEAD_MID, MINT_HEAD_BOTTOM, inner_mask, y_top=16.0, y_bottom=84.5, mid_pos=0.42))
+    # ① 外轮廓：深青陶边整块填充；② 内芯：受光渐变叠在上面（左侧起点与身体截面一致）
+    outer_mask = head_mask()
+    core_mask = head_mask(inset=TUBE_OUTLINE)
+    rim = Image.new("RGBA", (CANVAS, CANVAS), alpha(MINT_RIM, 255))
+    rim.putalpha(outer_mask)
+    layer.alpha_composite(rim)
+    layer.alpha_composite(head_core_layer(core_mask))
 
-    # ③ 软陶高光与暗部（都裁剪在内芯里，模糊后不会溢到深青轮廓外）
-    soft_ellipse(layer, (29.0, 16.5, 68.0, 36.0), (255, 255, 255), 92, 3.2, inner_mask)       # 头顶左侧柔光
-    soft_ellipse(layer, (30.0, 17.5, 47.0, 24.0), (255, 255, 255), 135, 1.6, inner_mask)      # 头顶一条更亮的小高光弧
-    soft_ellipse(layer, (31.0, 61.0, 83.0, 88.0), MINT_RIM, 100, 4.5, inner_mask)             # 下颌与右下的陶土暗影
-    soft_ellipse(layer, (71.0, 30.0, 86.0, 82.0), MINT_RIM, 60, 5.0, inner_mask)              # 右侧轮廓内部的微弱环境暗部
+    # ③ 软陶高光与暗部（裁剪在内芯里，模糊后不会溢出深青陶边；椭圆都从 x≥38 开始，不碰后脑接缝区）
+    soft_ellipse(layer, (38.0, 21.0, 72.0, 39.0), (255, 255, 255), 80, 3.4, core_mask)        # 头顶左侧柔光
+    soft_ellipse(layer, (46.0, 23.5, 62.0, 29.5), (255, 255, 255), 125, 1.6, core_mask)       # 头顶一条更亮的高光
+    soft_ellipse(layer, (38.0, 64.0, 93.0, 88.0), MINT_RIM, 95, 4.6, core_mask)               # 下颌与吻部下缘的陶土暗影
+    soft_ellipse(layer, (76.0, 30.0, 95.0, 80.0), MINT_RIM, 45, 5.0, core_mask)               # 吻部右侧内部的环境暗部
 
-    # ④ 粉腮红：两团柔边粉色椭圆（裁剪在内芯；位于眼睛下方、嘴两侧）
-    soft_ellipse(layer, (32.5, 51.0, 46.0, 60.5), (255, 140, 190), 105, 1.6, inner_mask)
-    soft_ellipse(layer, (64.0, 52.5, 76.0, 61.0), (255, 140, 190), 105, 1.6, inner_mask)
+    # ④ 粉腮红：两团柔边粉色椭圆（位于眼睛下方；裁剪在内芯里；粉要够亮才不会被薄荷底色压成灰斑）
+    soft_ellipse(layer, (47.0, 50.5, 59.0, 57.5), (255, 112, 168), 190, 1.6, core_mask)
+    soft_ellipse(layer, (69.5, 53.0, 79.5, 59.5), (255, 112, 168), 175, 1.6, core_mask)
 
-    # ⑤ 两只大眼睛：眼白奶油色 + 深青细描边；瞳孔深梅色并向右偏（朝前看）；左上白色高光点
+    # ⑤ 两只大眼睛（右眼略靠前、略小一点；瞳孔都偏向右前方）
+    add_head_eye(layer, 60.0, 36.5, 7.2, 8.4, 1.8, 0.6)
+    add_head_eye(layer, 79.0, 38.5, 6.7, 7.8, 1.6, 0.5)
+
+    # ⑥ 小微笑嘴：一条深青圆头曲线（在右眼下方、吻部前段）；信子从嘴的中间伸出
     d = ImageDraw.Draw(layer)
-    for ex, ey in ((45.5, 37.0), (64.5, 37.2)):
-        d.ellipse(box_px((ex - 9.6, ey - 11.6, ex + 9.6, ey + 11.6)), fill=alpha(MINT_RIM, 255))   # 眼睛外圈（深青）
-        d.ellipse(box_px((ex - 8.1, ey - 10.0, ex + 8.1, ey + 10.0)), fill=alpha(CREAM, 255))      # 奶油白眼白
-        # 眼白底部一小块淡紫阴影，像软陶釉面在下缘的反光
-        d.ellipse(box_px((ex - 5.6, ey + 2.8, ex + 5.8, ey + 8.7)), fill=alpha(rgb("#F3E3FA"), 190))
-        px, py = ex + 2.1, ey + 0.7                                                                 # 瞳孔中心向右前偏移
-        d.ellipse(box_px((px - 4.9, py - 5.9, px + 4.9, py + 6.1)), fill=alpha(PLUM_DEEP, 255))    # 瞳孔
-        d.ellipse(box_px((px - 2.6, py - 3.9, px - 0.5, py - 1.6)), fill=(255, 255, 255, 255))       # 瞳孔大片白高光
-        d.ellipse(box_px((px + 1.2, py + 2.2, px + 2.7, py + 3.8)), fill=alpha(rgb("#FFD6E8"), 215)) # 瞳孔右下小反光
+    stroke_round(d, [(81.8, 56.6), (86.0, 59.8), (90.2, 57.0)], 2.4, alpha(MINT_RIM, 255))
 
-    # ⑥ 头顶的奶油小星屑（避开眼睛，落在左上高光带上）
-    add_cream_sparkle(layer, 33.0, 26.5, 4.2, 225)
-    add_cream_sparkle(layer, 40.0, 21.5, 1.7, 190)
-
-    # ⑦ 向前伸出的小信子：先画深莓描边再画亮粉丝带，主干在头前下方向右伸出，末端分叉（Y 形）；舌尖留 2 单位透明边
-    for color, width in ((TONGUE_RIM, 5.6), (TONGUE, 3.2)):
-        stroke_round(d, [(78.0, 63.5), (88.0, 63.5), (95.0, 58.0)], width, alpha(color, 255))
-        stroke_round(d, [(88.0, 63.5), (95.0, 69.2)], width, alpha(color, 255))
+    # ⑦ 分叉信子：深莓描边 + 亮粉丝带，从嘴中间向前伸出，先直后分两叉（Y 形）；最右 x=96.2 + 2.9 仍留在画布内
+    for color, width in ((TONGUE_RIM, 5.8), (TONGUE, 3.4)):
+        stroke_round(d, [(86.4, 59.9), (94.0, 61.4)], width, alpha(color, 255))
+        stroke_round(d, [(94.0, 61.4), (96.2, 56.8)], width, alpha(color, 255))
+        stroke_round(d, [(94.0, 61.4), (96.2, 65.8)], width, alpha(color, 255))
     return finish_cell(layer)
 
 
@@ -636,69 +724,81 @@ def make_joint() -> Image.Image:
 
 
 # ---------------------------------------------------------------------------
-# 食物：星屑莓果（透明背景上带柔光、薄荷小叶与金色四角星高光）
+# 食物：星屑莓果（2026-12-29 第二阶段重画：圆润莓果 + 两片圆叶，无尖角/三角叶）
 # ---------------------------------------------------------------------------
-def rotated_ellipse_layer(box, fill, turns_ccw: float) -> Image.Image:
-    """在 400 画布上画一个椭圆，再绕画布中心旋转（角度为逆时针度数），返回独立 RGBA 图层。
-    用于莓果顶上的两片斜向薄荷叶：椭圆形状好看且边缘圆润，不需要手写复杂曲线。"""
+def rotated_leaf_layer(cx: float, cy: float, rx: float, ry: float, angle: float, layers) -> Image.Image:
+    """在 400 画布上画一片“圆叶”：先用 layers 里的 (dx, dy, rx, ry, fill) 列表在未旋转的局部坐标里
+    叠出陶边/叶肉/高光/叶脉，再整张绕叶心 (cx, cy) 逆时针旋转 angle 度。返回独立 RGBA 图层。
+    layers 里每项的 (dx, dy) 是相对叶心的偏移、fill 是 RGBA；叶子长短轴都画得短胖（约 23×15 设计单位），
+    旋转后两端仍是圆头，不会像三角叶/尖叶。"""
     tmp = new_layer()
-    ImageDraw.Draw(tmp).ellipse(box_px(box), fill=fill)
-    tmp = tmp.rotate(turns_ccw, resample=Image.Resampling.BICUBIC, center=(CANVAS / 2, CANVAS / 2))
+    d = ImageDraw.Draw(tmp)
+    for dx, dy, lrx, lry, fill in layers:
+        d.ellipse(box_px((cx + dx - lrx, cy + dy - lry, cx + dx + lrx, cy + dy + lry)), fill=fill)
+    if angle:
+        tmp = tmp.rotate(angle, resample=Image.Resampling.BICUBIC, center=(cx * SS, cy * SS))
     return tmp
 
 
 def make_food() -> Image.Image:
-    """星屑莓果：底层一圈很淡的粉色径向光晕（由多层透明度递增的圆 + 模糊叠成），
-    上面是深莓轮廓的圆润莓果（竖直渐变 + 左上高光 + 右下暗部）、顶部两片薄荷小叶、
-    右上金色四角星和左侧小金点与奶油小星。返回 160×160 成品（四角透明）。"""
+    """星屑莓果（160×160 RGBA 透明底）：圆润莓果 + 顶部两片圆叶 + 小金色四角星与几粒星屑。
+    2026-12-29 第二阶段按站长反馈重画：
+      · 去掉旧版两片细长斜椭圆叶（在小尺寸下像“三角叶子”）：改成两片短胖圆叶（圆头、无尖端），
+        叶脉也只用圆头短线；整张图除小四角星外没有任何尖角/三角形。
+      · 莓果更圆：外轮廓 (22,28)-(78,86)、内芯 (26.5,32.5)-(73.5,81.5)，深莓陶边 + 上亮下暗软陶渐变。
+      · 金色四角星从 r=13.5 缩到 r=7.8（只作星屑亮点，不再抢主体），外围小星/圆点同步收敛。
+    光晕/高光/暗部沿用旧版思路；绘制顺序：光晕 → 圆叶 → 莓果 → 高光/暗部 → 四角星与星屑。"""
     layer = new_layer()
-    # ① 光晕：先在一张独立图层画 22 层由大到小的粉色圆，重叠后中心最亮；再高斯模糊让边缘完全化开
+    # ① 光晕：22 层由大到小的浅粉圆叠出径向柔光，再高斯模糊让边缘化开（与旧版同法，中心略上移到叶/果之间）
     glow = new_layer()
     gd = ImageDraw.Draw(glow)
     for i in range(22):
-        rr = 46.0 - i * 1.45
-        gd.ellipse(box_px((50 - rr, 52 - rr, 50 + rr, 52 + rr)), fill=alpha(rgb("#FF9FC9"), 4.0))
+        rr = 42.0 - i * 1.35
+        gd.ellipse(box_px((50 - rr, 54 - rr, 50 + rr, 54 + rr)), fill=alpha(rgb("#FF9FC9"), 4.0))
     glow = glow.filter(ImageFilter.GaussianBlur(2.2 * SS))
     layer.alpha_composite(glow)
 
-    # ② 薄荷小叶：两片斜放的椭圆叶，先画深青描边的“大叶”再画亮色“小叶”，最后各加一条叶脉
-    layer.alpha_composite(rotated_ellipse_layer((30.0, 22.0, 62.0, 40.0), alpha(LEAF_RIM, 255), 28.0))
-    layer.alpha_composite(rotated_ellipse_layer((32.0, 24.0, 60.0, 38.0), alpha(LEAF_BASE, 255), 28.0))
-    layer.alpha_composite(rotated_ellipse_layer((34.0, 25.0, 56.0, 33.5), alpha(LEAF_TOP, 235), 28.0))
-    layer.alpha_composite(rotated_ellipse_layer((38.0, 16.5, 68.0, 30.0), alpha(LEAF_RIM, 255), -40.0))
-    layer.alpha_composite(rotated_ellipse_layer((40.0, 18.3, 66.0, 28.4), alpha(LEAF_BASE, 255), -40.0))
-    layer.alpha_composite(rotated_ellipse_layer((42.0, 19.4, 61.0, 25.0), alpha(LEAF_TOP, 230), -40.0))
-    leaf_draw = ImageDraw.Draw(layer)
-    stroke_round(leaf_draw, [(36.5, 34.0), (54.0, 25.0)], 1.3, alpha(LEAF_RIM, 150))       # 左叶的叶脉（深青细线）
-    stroke_round(leaf_draw, [(49.5, 30.5), (65.0, 21.5)], 1.3, alpha(LEAF_RIM, 150))       # 右叶的叶脉
+    # ② 两片圆叶：短胖椭圆（半轴 11.5×7.4）绕自身中心旋转；深青陶边 + 薄荷叶肉 + 叶尖高光 + 圆头短叶脉。
+    #    左叶逆时针 28°、右叶顺时针 32°（Pillow rotate 正角为逆时针），两片叶尖朝上向中间靠拢成“圆叶冠”。
+    leaf_specs = (
+        (40.0, 26.0, 11.5, 7.4, 28.0),
+        (60.0, 23.5, 11.5, 7.4, -32.0),
+    )
+    for lcx, lcy, lrx, lry, lang in leaf_specs:
+        leaf = rotated_leaf_layer(lcx, lcy, lrx, lry, lang, [
+            (0.0, 0.0, lrx + 2.0, lry + 2.0, alpha(LEAF_RIM, 255)),          # 深青陶边
+            (0.0, 0.0, lrx, lry, alpha(LEAF_BASE, 255)),                     # 薄荷叶肉
+            (-lrx * 0.22, -lry * 0.30, lrx * 0.56, lry * 0.42, alpha(LEAF_TOP, 230)),  # 左上高光
+            (0.0, -0.3, lrx * 0.58, 0.9, alpha(LEAF_RIM, 120)),              # 圆头短叶脉（不是尖三角）
+        ])
+        layer.alpha_composite(leaf)
 
     # ③ 莓果主体：深莓外轮廓椭圆 + 竖直渐变内芯（上亮下暗）
     draw = ImageDraw.Draw(layer)
-    draw.ellipse(box_px((22.0, 26.0, 80.0, 86.0)), fill=alpha(FOOD_RIM, 255))
-    body_mask = ellipse_mask((25.5, 29.5, 76.5, 82.5))
-    layer.alpha_composite(gradient_through_mask(FOOD_TOP, FOOD_MID, FOOD_BASE, body_mask, y_top=29.5, y_bottom=82.5, mid_pos=0.42))
+    draw.ellipse(box_px((22.0, 28.0, 78.0, 86.0)), fill=alpha(FOOD_RIM, 255))
+    body_mask = ellipse_mask((26.5, 32.5, 73.5, 81.5))
+    layer.alpha_composite(gradient_through_mask(FOOD_TOP, FOOD_MID, FOOD_BASE, body_mask, y_top=32.5, y_bottom=81.5, mid_pos=0.42))
 
     # ④ 果体的软陶高光与暗部（裁剪在果体内）
-    soft_ellipse(layer, (28.0, 30.0, 68.0, 55.0), (255, 255, 255), 72, 3.2, body_mask)       # 左上半透明柔光
-    soft_ellipse(layer, (31.5, 33.0, 48.0, 41.0), (255, 255, 255), 170, 1.3, body_mask)      # 左上一条椭圆高光
-    soft_ellipse(layer, (40.0, 33.0, 43.2, 37.2), (255, 255, 255), 235, 0.25, body_mask)     # 高光里的亮点
-    soft_ellipse(layer, (36.0, 66.0, 82.0, 88.0), FOOD_RIM, 95, 4.0, body_mask)              # 右下的深莓暗部
-    soft_ellipse(layer, (58.0, 61.0, 74.0, 76.0), FOOD_HILITE, 55, 3.0, body_mask)           # 右下一小片反光（软糖透光感）
+    soft_ellipse(layer, (29.5, 35.5, 66.0, 56.0), (255, 255, 255), 72, 3.2, body_mask)       # 左上半透明柔光
+    soft_ellipse(layer, (32.5, 38.5, 48.0, 46.0), (255, 255, 255), 170, 1.3, body_mask)      # 左上一条椭圆高光
+    soft_ellipse(layer, (40.5, 38.7, 43.6, 42.5), (255, 255, 255), 235, 0.25, body_mask)     # 高光里的亮点
+    soft_ellipse(layer, (36.0, 66.5, 80.0, 89.0), FOOD_RIM, 95, 4.0, body_mask)              # 右下的深莓暗部
+    soft_ellipse(layer, (57.0, 61.0, 72.0, 75.0), FOOD_HILITE, 50, 3.0, body_mask)           # 右下一小片反光（软糖透光感）
 
-    # ⑤ 金色四角星（莓果的“星屑”亮点）：深金底星 + 亮金内星 + 奶油小亮点
+    # ⑤ 小金色四角星（星屑亮点，r=7.8）：深金底星 + 亮金内星 + 奶油小亮点
     star_draw = ImageDraw.Draw(layer)
-    star4(star_draw, 67.5, 61.0, 13.5, GOLD_DEEP, 255)
-    star4(star_draw, 67.5, 60.5, 11.6, GOLD, 255)
-    star4(star_draw, 66.6, 59.4, 7.0, GOLD_LIGHT, 255)
+    star4(star_draw, 64.5, 49.5, 9.0, GOLD_DEEP, 255)
+    star4(star_draw, 64.5, 49.0, 7.8, GOLD, 255)
+    star4(star_draw, 64.0, 48.3, 4.6, GOLD_LIGHT, 255)
     draw = ImageDraw.Draw(layer)
-    draw.ellipse(box_px((64.2, 56.6, 67.4, 59.8)), fill=(255, 255, 255, 235))
-    # 果体外围的小星点：左上奶油小星、右上小金点、左下薄荷/金小圆点，增加“星屑”氛围但不抢主体
-    add_cream_sparkle(layer, 20.5, 31.0, 3.6, 225, GOLD_LIGHT)
-    add_cream_sparkle(layer, 82.0, 37.5, 2.6, 220, CREAM)
-    star4(draw, 79.0, 22.0, 3.1, GOLD_LIGHT, 235)
+    draw.ellipse(box_px((62.6, 46.0, 64.2, 47.6)), fill=(255, 255, 255, 235))
+    # 果体外围的小星屑：左上奶油四角星、右上金小星、左侧金点与右下奶油点（都很小，只作氛围）
+    add_cream_sparkle(layer, 19.0, 39.5, 3.2, 220, GOLD_LIGHT)
+    star4(draw, 81.5, 35.0, 2.6, GOLD_LIGHT, 230)
     draw = ImageDraw.Draw(layer)
-    draw.ellipse(box_px((15.0, 43.0, 18.6, 46.6)), fill=alpha(GOLD_LIGHT, 210))
-    draw.ellipse(box_px((79.5, 77.0, 83.3, 80.8)), fill=alpha(CREAM, 205))
+    draw.ellipse(box_px((14.5, 52.0, 18.0, 55.5)), fill=alpha(GOLD_LIGHT, 205))
+    draw.ellipse(box_px((80.0, 66.0, 83.5, 69.5)), fill=alpha(CREAM, 200))
     return finish_cell(layer)
 
 
@@ -786,62 +886,130 @@ def save_png(img: Image.Image, name: str, out_dir: Path) -> Path:
     return target
 
 
-def build_all(out_dir: Path = OUT_DIR) -> list[Path]:
-    """按固定清单生成 17 张正式素材，返回写入的文件路径列表（顺序与清单一致，方便核对）。"""
-    # 清单顺序：2 张棋盘 → body_h / body_v → bend_ur / bend_rd / bend_dl / bend_lu → tail_right / tail_down / tail_left / tail_up
-    #   → head_right / head_down / head_left / head_up → food，共 17 张。旋转对应：body_v 是 body_h 顺时针 90°；
-    #   bend_* 基准是“上+右（ur）”；tail_* / head_* 基准都是“朝右”，enumerate 的 turns=0/1/2/3 依次顺时针旋转 90° 得到 右→下→左→上。
-    #   out_dir 会被每个 save_png 自动 mkdir -p；默认 OUT_DIR 就是仓库正式素材目录，覆盖前想清楚。
+# 分组与文件清单：--only 用分组名（boards/body/bends/tails/heads/food/joint）或文件名（可带/不带 .png）选择；
+# 顺序与完整生成的写出顺序一致，便于核对。2026-12-29 第二阶段起支持只重画部分素材（如 heads,food），
+# 避免为了重画 5 张而重写其它 13 张（即使像素没变也不动文件，git 里干净）。
+SNAKE_GROUPS = {
+    "boards": ("board_light.png", "board_dark.png"),
+    "body": ("body_h.png", "body_v.png"),
+    "bends": ("bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png"),
+    "tails": ("tail_right.png", "tail_down.png", "tail_left.png", "tail_up.png"),
+    "heads": ("head_right.png", "head_down.png", "head_left.png", "head_up.png"),
+    "food": ("food.png",),
+    "joint": ("joint.png",),
+}
+SNAKE_ALL_NAMES = tuple(name for group in SNAKE_GROUPS.values() for name in group)
+
+
+def resolve_only(only_spec: str) -> list[str]:
+    """把 --only 的逗号分隔参数解析成按清单顺序排列的文件名列表。
+    每项可以是分组名（heads/food/...）或文件名（head_right 或 head_right.png）；不认识的项直接 SystemExit，
+    避免“参数打错却悄悄生成全部/什么都没生成”。返回的清单已去重、顺序固定。"""
+    chosen = set()
+    for raw in only_spec.split(","):
+        token = raw.strip()
+        if not token:
+            continue
+        if token in SNAKE_GROUPS:
+            chosen.update(SNAKE_GROUPS[token])
+            continue
+        name = token if token.endswith(".png") else token + ".png"
+        if name not in SNAKE_ALL_NAMES:
+            raise SystemExit(f"--only 不认识 {token!r}；可用分组: {', '.join(SNAKE_GROUPS)}；或文件名如 head_right.png / food.png")
+        chosen.add(name)
+    if not chosen:
+        raise SystemExit("--only 没有选中任何素材")
+    return [name for name in SNAKE_ALL_NAMES if name in chosen]
+
+
+def build_all(out_dir: Path = OUT_DIR, only: list[str] | None = None) -> list[Path]:
+    """按固定清单生成正式素材，返回写入的文件路径列表（顺序与清单一致，方便核对）。
+    only=None 生成全部 18 张（旧行为）；only 传文件名列表（通常来自 resolve_only）时只生成选中的文件，
+    未选中的文件不读不写（2026-12-29 第二阶段只重画 4 蛇头 + 食物时用它，保证其它 13 张素材及其哈希不变）。
+    清单顺序：2 张棋盘 → body_h / body_v → bend_ur / bend_rd / bend_dl / bend_lu → tail_right / tail_down / tail_left / tail_up
+    → head_right / head_down / head_left / head_up → food → joint，共 18 张。旋转对应：body_v 是 body_h 顺时针 90°；
+    bend_* 基准是“上+右（ur）”；tail_* / head_* 基准都是“朝右”，enumerate 的 turns=0/1/2/3 依次顺时针旋转 90° 得到 右→下→左→上。
+    out_dir 会被每个 save_png 自动 mkdir -p；默认 OUT_DIR 就是仓库正式素材目录，覆盖前想清楚。"""
+    selected = set(SNAKE_ALL_NAMES) if only is None else set(only)
+    unknown = selected.difference(SNAKE_ALL_NAMES)
+    if unknown:
+        raise ValueError(f"未知素材名: {sorted(unknown)}")
+
+    def want(*names: str) -> bool:
+        """这组文件里只要有一个被选中就返回 True（让昂贵的绘制只做一次，再按名写出）。"""
+        return any(name in selected for name in names)
+
     files: list[Path] = []
-    # ① 棋盘两套（不透明 RGBA）
+    # ① 棋盘两套（不透明 RGBA）：按需只画被选中的那张
     for dark, name in ((False, "board_light.png"), (True, "board_dark.png")):
-        files.append(save_png(make_board(dark), name, out_dir))
+        if name in selected:
+            files.append(save_png(make_board(dark), name, out_dir))
 
     # ② 蛇身：水平直身画一份；顺时针 90° 得到竖直直身
-    body_h = make_body_h()
-    files.append(save_png(body_h, "body_h.png", out_dir))
-    files.append(save_png(rotated(body_h, 1), "body_v.png", out_dir))
+    if want("body_h.png", "body_v.png"):
+        body_h = make_body_h()
+        if "body_h.png" in selected:
+            files.append(save_png(body_h, "body_h.png", out_dir))
+        if "body_v.png" in selected:
+            files.append(save_png(rotated(body_h, 1), "body_v.png", out_dir))
 
     # ③ 转弯：基准「上+右」；顺时针 90° 依次是「右+下」「下+左」「左+上」
-    bend_ur = make_bend_ur()
-    for turns, name in enumerate(("bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png")):
-        files.append(save_png(rotated(bend_ur, turns), name, out_dir))
+    bend_names = ("bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png")
+    if want(*bend_names):
+        bend_ur = make_bend_ur()
+        for turns, name in enumerate(bend_names):
+            if name in selected:
+                files.append(save_png(rotated(bend_ur, turns), name, out_dir))
 
     # ④ 尾巴：基准尾尖朝右；顺时针 90° 依次朝下、朝左、朝上
-    tail_right = make_tail_right()
-    for turns, name in enumerate(("tail_right.png", "tail_down.png", "tail_left.png", "tail_up.png")):
-        files.append(save_png(rotated(tail_right, turns), name, out_dir))
+    tail_names = ("tail_right.png", "tail_down.png", "tail_left.png", "tail_up.png")
+    if want(*tail_names):
+        tail_right = make_tail_right()
+        for turns, name in enumerate(tail_names):
+            if name in selected:
+                files.append(save_png(rotated(tail_right, turns), name, out_dir))
 
-    # ⑤ 蛇头：基准朝右；顺时针 90° 依次朝下、朝左、朝上
-    head_right = make_head_right()
-    for turns, name in enumerate(("head_right.png", "head_down.png", "head_left.png", "head_up.png")):
-        files.append(save_png(rotated(head_right, turns), name, out_dir))
+    # ⑤ 蛇头：基准朝右；顺时针 90° 依次朝下、朝左、朝上（四张都从同一张基准旋转，朝向严格一致）
+    head_names = ("head_right.png", "head_down.png", "head_left.png", "head_up.png")
+    if want(*head_names):
+        head_right = make_head_right()
+        for turns, name in enumerate(head_names):
+            if name in selected:
+                files.append(save_png(rotated(head_right, turns), name, out_dir))
 
     # ⑥ 食物只有一张，不随方向变化
-    files.append(save_png(make_food(), "food.png", out_dir))
-    # ⑦ 关节圆盖（2026-12-27 下午新增，第 18 张）：平滑渲染层盖在旋转直管的节点接缝处；不改前面 17 张的生成方式
-    files.append(save_png(make_joint(), "joint.png", out_dir))
+    if "food.png" in selected:
+        files.append(save_png(make_food(), "food.png", out_dir))
+    # ⑦ 关节圆盖（2026-12-27 下午新增，第 18 张）：仅兼容占位；不改其他素材的生成方式
+    if "joint.png" in selected:
+        files.append(save_png(make_joint(), "joint.png", out_dir))
     return files
 
 
-def validate_outputs(out_dir: Path) -> None:
-    """自检输出：文件齐全、RGBA 模式、尺寸正确、格子素材四角透明、棋盘不透明。不合格直接抛错，避免坏素材进仓库。"""
+def validate_outputs(out_dir: Path, names: list[str] | None = None) -> None:
+    """自检输出：文件齐全、RGBA 模式、尺寸正确、格子素材四角透明、棋盘不透明。不合格直接抛错，避免坏素材进仓库。
+    names=None 检查全部 18 张；传文件名列表（--only 生成时传实际写出的清单）时只检查这些文件，方便写到仓库外的临时目录。"""
     # 这里用的是 assert，触发即抛 AssertionError 中断（python -O 会跳过 assert，请不要用 -O 运行本脚本）。
     #   检查对象分两组：
     #     · 两张棋盘（board_light / board_dark）：RGBA、640×640、alpha 极值必须恰好 (255, 255) 即整张不透明；
-    #     · cell_names 里 15 张（4 头 + 2 直身 + 4 弯 + 4 尾 + 1 食物）：RGBA、160×160、四个角像素 alpha 为 0、整张 alpha 极值同时包含 0 与 255。
+    #     · cell_names 里 16 张（4 头 + 2 直身 + 4 弯 + 4 尾 + 1 食物 + joint）：RGBA、160×160、四个角像素 alpha 为 0、整张 alpha 极值同时包含 0 与 255。
     #   为什么格子只查“四角透明 + alpha 同时含 0/255”：每张格子的外轮廓/尾珠/食物本来就有透明留白，不能用“中心必须不透明”来判断；
     #   四角全透明能挡住“把整块矩形底色或棋盘背景误烘焙进素材”的回归；alpha 同时含 0 与 255 能挡住空图与全透明图。
     #   局限：只抽样四角而不是全部留白区，也不做像素级对比；画面细节仍需 --preview 拼图肉眼确认。
     cell_names = ["head_up.png", "head_down.png", "head_left.png", "head_right.png", "body_h.png", "body_v.png",
                   "bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png",
                   "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png", "joint.png"]
+    target = set(SNAKE_ALL_NAMES) if names is None else set(names)
     for name in ("board_light.png", "board_dark.png"):
+        if name not in target:
+            continue
         with Image.open(out_dir / name) as im:
             assert im.mode == "RGBA", f"{name} 必须是 RGBA，实际 {im.mode}"
             assert im.size == (BOARD_FINAL, BOARD_FINAL), f"{name} 尺寸应为 {BOARD_FINAL}，实际 {im.size}"
             assert im.getchannel("A").getextrema() == (255, 255), f"{name} 棋盘应整张不透明"
     for name in cell_names:
+        if name not in target:
+            continue
         with Image.open(out_dir / name) as im:
             assert im.mode == "RGBA", f"{name} 必须是 RGBA，实际 {im.mode}"
             assert im.size == (CELL_FINAL, CELL_FINAL), f"{name} 尺寸应为 {CELL_FINAL}，实际 {im.size}"
@@ -930,19 +1098,23 @@ def build_preview(out_dir: Path, preview_path: Path) -> None:
 
 
 def main() -> None:
-    """命令行入口：解析 --preview（可选），生成全部素材、自检并打印清单与体积。"""
-    # 步骤：① argparse 解析 --preview（默认 None；仓库外检查图路径）与 --out（默认 OUT_DIR，会 resolve 成绝对路径）；
-    #   ② build_all(out_dir) 写 17 张；③ validate_outputs(out_dir) 逐张断言；④ 统计总字节并逐张打印 名称/宽高/模式/体积；
-    #   ⑤ 只有给了 --preview 才调用 build_preview（并打印“仅检查用，勿提交”）。
+    """命令行入口：解析 --preview/--out/--only（均可选），生成素材、自检并打印清单与体积。"""
+    # 步骤：① argparse 解析 --preview（默认 None；仓库外检查图路径）、--out（默认 OUT_DIR，会 resolve 成绝对路径）
+    #   与 --only（默认 None = 全部 18 张；可用分组 heads/food/... 或文件名，逗号分隔）；
+    #   ② build_all(out_dir, only) 只写选中的文件；③ validate_outputs(out_dir, only) 只断言选中的文件；
+    #   ④ 统计总字节并逐张打印 名称/宽高/模式/体积；⑤ 只有给了 --preview 才调用 build_preview（需 out_dir 已齐 18 张）。
     #   注意：--preview 保护只针对预览图；--out 没有“必须在仓库外”的限制（它可以指向任意目录），不传 --out 时就是直接重写仓库正式素材。
-    #   只重画部分素材没有 --only 之类的参数，本脚本永远整批生成 17 张（旋转得到的其它方向是一起写出的）。
+    #   2026-12-29 第二阶段新增 --only：例如只重画 4 蛇头 + 食物用 `--only heads,food`，其余 13 张不读不写、哈希保持不变；
+    #   不带 --only 时仍整批生成 18 张（旧行为，旋转得到的其它方向一起写出）。
     parser = argparse.ArgumentParser(description="生成 maomaowang.top 贪吃蛇「星屑软陶」原创素材（Pillow）")
     parser.add_argument("--preview", type=Path, default=None, help="可选：在仓库外另存一张预览拼图，例如 C:\\Users\\maomao\\dsh\\_tmp\\snake-preview.png")
     parser.add_argument("--out", type=Path, default=OUT_DIR, help="正式素材输出目录（默认仓库 assets/games/snake/，一般不需要改）")
+    parser.add_argument("--only", type=str, default=None, help="可选：只生成指定分组/文件（逗号分隔），如 heads,food；可用分组 boards/body/bends/tails/heads/food/joint，默认全部 18 张")
     args = parser.parse_args()
     out_dir = args.out.resolve()
-    files = build_all(out_dir)
-    validate_outputs(out_dir)
+    only = resolve_only(args.only) if args.only else None
+    files = build_all(out_dir, only=only)
+    validate_outputs(out_dir, names=only)
     total = sum(p.stat().st_size for p in files)
     print(f"已生成 {len(files)} 张贪吃蛇素材 → {out_dir}（合计 {total / 1024:.1f} KB）")
     for p in files:

@@ -1335,10 +1335,17 @@ ${THEME_DARK_SCOPE}{
 
 /* 弹窗 */
 .mm-online-overlay{position:fixed;inset:0;z-index:10070;display:flex;align-items:center;justify-content:center;padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));background:var(--mmo-overlay);-webkit-backdrop-filter:blur(8px) saturate(120%);backdrop-filter:blur(8px) saturate(120%)}
-.mm-online-card{position:relative;width:100%;max-width:470px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:18px 18px 16px;border-radius:26px;border:1px solid var(--mmo-card-border);background:radial-gradient(circle at 10% -5%,var(--mmo-glow-1),transparent 38%),radial-gradient(circle at 95% 0%,var(--mmo-glow-2),transparent 42%),radial-gradient(circle at 80% 100%,var(--mmo-glow-3),transparent 46%),var(--mmo-glass);-webkit-backdrop-filter:blur(24px) saturate(150%);backdrop-filter:blur(24px) saturate(150%);box-shadow:var(--mmo-shadow);color:var(--mmo-ink);outline:none;animation:mm-online-pop .22s ease-out}
+.mm-online-card{position:relative;width:100%;max-width:470px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);display:flex;flex-direction:column;overflow:hidden;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0;border-radius:26px;border:1px solid var(--mmo-card-border);background:radial-gradient(circle at 10% -5%,var(--mmo-glow-1),transparent 38%),radial-gradient(circle at 95% 0%,var(--mmo-glow-2),transparent 42%),radial-gradient(circle at 80% 100%,var(--mmo-glow-3),transparent 46%),var(--mmo-glass);-webkit-backdrop-filter:blur(24px) saturate(150%);backdrop-filter:blur(24px) saturate(150%);box-shadow:var(--mmo-shadow);color:var(--mmo-ink);outline:none;animation:mm-online-pop .22s ease-out}
 .mm-online-card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:.85;background-image:radial-gradient(circle,var(--mmo-star) 0 1px,transparent 1.5px),radial-gradient(circle,var(--mmo-star-2) 0 1px,transparent 1.6px),radial-gradient(circle,var(--mmo-star-2) 0 .8px,transparent 1.3px);background-size:64px 64px,97px 97px,131px 131px;background-position:12px 10px,44px 52px,80px 24px;-webkit-mask-image:linear-gradient(180deg,#000 0%,transparent 68%);mask-image:linear-gradient(180deg,#000 0%,transparent 68%)}
 .mm-online-card>*{position:relative;z-index:1}
-.mm-online-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px}
+.mm-online-head{flex:0 0 auto;padding:16px 18px 10px;margin:0}
+.mm-online-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 18px 16px}
+.mm-online-alert{flex:0 0 auto;margin:0 18px 8px}
+.mm-online-iconbtn{width:44px!important;height:44px!important;min-width:44px;min-height:44px;color:var(--mmo-ink)!important;background:var(--mmo-glass-2)!important;border:1px solid var(--mmo-line)!important;position:relative;z-index:2}
+.mm-online-iconbtn .mm-online-svg,.mm-online-iconbtn svg{width:24px!important;height:24px!important;min-width:24px;min-height:24px;display:block!important;color:var(--mmo-ink)!important;opacity:1!important;visibility:visible!important}
+.mm-online-iconbtn svg path{stroke:var(--mmo-ink)!important;stroke-width:2.6;fill:none!important}
+.mm-online-iconbtn:hover{filter:brightness(1.08)}
+.mm-online-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mm-online-brand{display:flex;align-items:center;gap:10px;min-width:0}
 .mm-online-star{flex:0 0 40px;width:40px;height:40px;display:grid;place-items:center;border-radius:15px;background:radial-gradient(circle at 28% 18%,rgba(255,255,255,.4),transparent 46%),linear-gradient(160deg,var(--mmo-brand-1),var(--mmo-brand-2));color:#fff;box-shadow:inset 0 2px 0 var(--mmo-clay-hi),inset 0 -3px 0 var(--mmo-clay-lo),0 8px 16px rgba(60,30,110,.25)}
 .mm-online-titles{min-width:0}
@@ -1438,8 +1445,10 @@ ${THEME_DARK_SCOPE}{
 .mm-online-starthint{min-height:18px}
 
 /* 共享对局条 */
-.mm-online-bar{position:fixed;z-index:9000;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(760px,calc(100vw - 16px));max-width:calc(100vw - 16px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:9px 10px;border-radius:20px;border:1px solid var(--mmo-card-border);background:radial-gradient(circle at 12% 0%,var(--mmo-glow-2),transparent 42%),var(--mmo-glass);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);box-shadow:var(--mmo-shadow);color:var(--mmo-ink)}
-.mm-online-bar--inline{position:static;left:auto;bottom:auto;transform:none;width:100%;max-width:100%;margin:8px 0}
+.mm-online-bar{position:fixed;z-index:9000;left:50%;top:calc(var(--mm-header-h,64px) + env(safe-area-inset-top) + 8px);bottom:auto;transform:translateX(-50%);width:min(760px,calc(100vw - 16px));max-width:calc(100vw - 16px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:9px 10px;border-radius:20px;border:1px solid var(--mmo-card-border);background:radial-gradient(circle at 12% 0%,var(--mmo-glow-2),transparent 42%),var(--mmo-glass);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);box-shadow:var(--mmo-shadow);color:var(--mmo-ink)}
+.mm-online-bar-spacer{display:block;width:100%;height:0;flex:0 0 auto;pointer-events:none}
+body.mm-online-bar-on .mm-announcement{display:none!important}
+.mm-online-bar--inline{position:static;left:auto;top:auto;bottom:auto;transform:none;width:100%;max-width:100%;margin:8px 0}
 .mm-online-bar-info{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;padding:0 2px}
 .mm-online-bar-dot{flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:var(--mmo-ok);box-shadow:0 0 0 3px var(--mmo-ok-soft)}
 .mm-online-bar-name{font-size:13.5px;font-weight:800;max-width:42vw;overflow-wrap:anywhere}
@@ -2005,7 +2014,29 @@ ${THEME_DARK_SCOPE}{
       refs.room.setAttribute("data-mm-room-code", code);
     }
 
-    /* ---------- 共享对局条 ---------- */
+    /* ---------- 共享对局条（固定在站点导航下方；不再底部悬浮） ---------- */
+    function ensureBarSpacer() {
+      if (st.barSpacer) return st.barSpacer;
+      var sp = document.createElement("div");
+      sp.className = "mm-online-bar-spacer";
+      sp.setAttribute("data-mm-online-bar-spacer", "1");
+      st.barSpacer = sp;
+      return sp;
+    }
+    function syncBarSpacer() {
+      if (!st.bar) return;
+      var show = !st.bar.hidden;
+      try { document.body.classList.toggle("mm-online-bar-on", show); } catch (e) {}
+      var sp = ensureBarSpacer();
+      if (!show) { sp.style.height = "0px"; return; }
+      var header = document.querySelector(".mm-header");
+      if (header && header.parentNode === document.body) {
+        if (sp.parentNode !== document.body || sp.previousElementSibling !== header) header.parentNode.insertBefore(sp, header.nextSibling);
+      } else if (sp.parentNode !== document.body) {
+        document.body.insertBefore(sp, document.body.firstChild);
+      }
+      sp.style.height = (st.bar.getBoundingClientRect().height + 14) + "px";
+    }
     function ensureBar() {
       if (st.bar) return st.bar;
       var bar = document.createElement("div");
@@ -2022,9 +2053,9 @@ ${THEME_DARK_SCOPE}{
         '</div>' +
         '<div class="mm-online-bar-net" data-mm-bar-net role="status" aria-live="polite" hidden></div>' +
         '<div class="mm-online-bar-actions" data-mm-bar-actions></div>';
-      var container = resolveTarget(st.opts.barContainer, document.body);
-      if (container !== document.body) bar.classList.add("mm-online-bar--inline");
-      container.appendChild(bar);
+      // 2026-12-29：所有 8 款联机页统一使用固定在站点导航下方的顶部对局条，
+      // 不再采用页面内联/底部悬浮条；barContainer 仅保留兼容参数。
+      document.body.appendChild(bar);
       bar.addEventListener("click", onBarClick);
       bar.addEventListener("keydown", function (e) {
         if (e.key === "Escape" && st.barConfirm) {
@@ -2033,6 +2064,10 @@ ${THEME_DARK_SCOPE}{
         }
       });
       st.bar = bar;
+      if (typeof window !== "undefined" && window.addEventListener && !st.barResizeBound) {
+        st.barResizeBound = true;
+        window.addEventListener("resize", function () { try { syncBarSpacer(); } catch (e) {} });
+      }
       st.barEls = {
         type: bar.querySelector("[data-mm-bar-idtype]"),
         name: bar.querySelector("[data-mm-bar-name]"),
@@ -2155,16 +2190,19 @@ ${THEME_DARK_SCOPE}{
       st.barConfirm = null;
       st.barBusy = false;
       updateBar(room);
+      syncBarSpacer();
       updateEntryVisibility();
     }
     function hideBar() {
       if (!st.bar) return;
       if (!st.bar.hidden) {
         setHidden(st.bar, true);
+        syncBarSpacer();
         st.barKey = "";
         st.barConfirm = null;
         st.barBusy = false;
       }
+      syncBarSpacer();
       updateEntryVisibility();
     }
     function netDisplay(status) {

@@ -90,10 +90,14 @@
       - 音效（2026-12-28 起）：/sfx/snake/*.mp3 经共享 js/game-sfx.js 播放（eat / grow / die /
         new-record / start / pause；旧 WebAudio 合成已整套删除），受唯一的 #soundToggle 静音开关控制。
       - 素材：全部 assets/games/snake/*.png（160×160 透明 PNG，脚本 scripts/generate_snake_assets.py
-        生成），URL 统一带 ?v=2（SPRITE_VERSION="2"）；2026-12-29 蛇头 4 张去掉预画的脖子（身体改由
-        Canvas 连续绘制），18 张素材 URL 一起从 ?v=1 升到 ?v=2。内联 CSS 里精灵类的 ?v=2 是硬编码，
-        不会自动跟随 SPRITE_VERSION，更新素材时要同时改 SPRITE_VERSION、CSS 里全部精灵类（含棋盘底图
-        board_light/board_dark 的 ?v=2）以及 sw.js 的预缓存与 CACHE_NAME。
+        生成）。2026-12-29 第二阶段按站长反馈重画 4 张蛇头（圆润楔形头，去掉圆环/圆球脸/头顶星屑，仍不预画脖子）
+        与食物（圆莓果 + 两片圆叶，去掉尖三角叶）；这两组共 5 张素材升 ?v=3（SPRITE_VERSION="3"），
+        未重画的棋盘/直身/转弯/尾巴/joint 仍为 ?v=2（见 SPRITE_VERSION_LEGACY 与 preloadSprites 的逐文件版本）。
+        内联 CSS 里精灵类的 ?v= 是硬编码，不会自动跟随 SPRITE_VERSION，更新素材时要同时改 SPRITE_VERSION /
+        SPRITE_VERSION_LEGACY、CSS 里对应精灵类（含 .sn-head/.sn-food 与棋盘底图 board_light/board_dark）以及
+        sw.js 的预缓存（逐条同版本）与 CACHE_NAME。第二阶段同时删除了 .sn-head::after（白圆环+深色圆心）与
+        .sn-food::after（深色三角“种子”）两条无障碍覆盖标记：它们在 17px 格子里盖住眼睛/果体，正是站长指出的
+        “多余圆环/大圆球脸/三角叶子”；现在靠素材本身的形状区分蛇（眼睛+信子）与果实（圆果+圆叶）。
       - 只读调试：window.MMSnakeDebug.snapshot() 返回逻辑状态 + 最近一帧视觉节点 + DOM 中心，
         无 setter、不参与玩法；供自动化验收/排障使用。
   ============================================================
@@ -536,7 +540,7 @@ body.dark-mode #game {
    全部用 background-image 铺满整格（160×160 等比到正方形格子），四角透明所以棋盘底图/光晕能透出来。
    旧的 .snake/.snake-head/.snake-tail/.food 类名仍由 update() 添加，保留作语义标记（测试与样式钩子也读它们）。
    注意：不能每 tick 重建这 400 个节点（每格一张背景图，重建会闪且浪费），满盘/重开都复用同一批格子。
-   术语：精灵（sprite）指把每种状态要显示的样子预先画成一张小图，运行时按 class 整张切换而不是临时绘制；.cell 用 background-image: var(--sn-sprite, none) 读取下面各精灵类设置的 --sn-sprite 地址，?v=2 是图片缓存版本查询。 */
+   术语：精灵（sprite）指把每种状态要显示的样子预先画成一张小图，运行时按 class 整张切换而不是临时绘制；.cell 用 background-image: var(--sn-sprite, none) 读取下面各精灵类设置的 --sn-sprite 地址，?v= 是图片缓存版本查询（4 蛇头 + food 为 ?v=3，其余仍 ?v=2）。 */
 .cell {
 
     width: 100%;
@@ -552,7 +556,8 @@ body.dark-mode #game {
     background-size: 100% 100%;
 
     /* 平滑渲染后 .cell 只作逻辑格 DOM：不再显示静态精灵，否则会和 .snake-layer 里的连续蛇身重影。
-       精灵类 .cell.head-* / .body-* / .bend-* / .tail-* / .food 的规则与 15 处 ?v=2 仍然保留（素材映射参考 / 预加载清单），
+       精灵类 .cell.head-* / .body-* / .bend-* / .tail-* / .food 的规则与 15 处 ?v= 仍然保留（素材映射参考 / 预加载清单），
+       （2026-12-29 第二阶段：4 蛇头 + food 共 5 处 ?v=3，body/bend/tail 共 10 处仍 ?v=2，与 preloadSprites 逐文件版本一致）
        但 .cell 自己不显示；真正上屏的是下方 .snake-layer 里的 canvas.sn-body（连续蛇身+尾巴）与 .sn-head/.sn-food
        （同一批 PNG 只用于蛇头脸部与食物；.sn-seg/.sn-joint/.sn-tail 现在只是不可见探针）。 */
     background-image: none;
@@ -561,14 +566,15 @@ body.dark-mode #game {
 
 }
 
-/* 精灵类只负责给每格指定素材地址，统一带 ?v=2 版本查询（与 JS 里 preloadSprites() 的地址一致；素材更新时一起递增） */
-.cell.head-up { --sn-sprite: url("/assets/games/snake/head_up.png?v=2"); }
+/* 精灵类只负责给每格指定素材地址；2026-12-29 第二阶段起版本按文件区分（与 JS 里 preloadSprites() 的逐文件地址一致）：
+   4 张蛇头 + food 是本次重画的 ?v=3，body/bend/tail 未重画仍 ?v=2；素材更新时对应文件一起递增。 */
+.cell.head-up { --sn-sprite: url("/assets/games/snake/head_up.png?v=3"); }
 
-.cell.head-down { --sn-sprite: url("/assets/games/snake/head_down.png?v=2"); }
+.cell.head-down { --sn-sprite: url("/assets/games/snake/head_down.png?v=3"); }
 
-.cell.head-left { --sn-sprite: url("/assets/games/snake/head_left.png?v=2"); }
+.cell.head-left { --sn-sprite: url("/assets/games/snake/head_left.png?v=3"); }
 
-.cell.head-right { --sn-sprite: url("/assets/games/snake/head_right.png?v=2"); }
+.cell.head-right { --sn-sprite: url("/assets/games/snake/head_right.png?v=3"); }
 
 .cell.body-h { --sn-sprite: url("/assets/games/snake/body_h.png?v=2"); }
 
@@ -590,7 +596,7 @@ body.dark-mode #game {
 
 .cell.tail-right { --sn-sprite: url("/assets/games/snake/tail_right.png?v=2"); }
 
-.cell.food { --sn-sprite: url("/assets/games/snake/food.png?v=2"); }
+.cell.food { --sn-sprite: url("/assets/games/snake/food.png?v=3"); }
 
 /* 区块：平滑渲染层 .snake-layer：
    由脚本 ensureVisual() 在 #game 内创建（absolute inset:0，不参与 20×20 Grid，挡不住任何按钮/手势）。
@@ -605,7 +611,8 @@ body.dark-mode #game {
        素材目录、.cell 精灵映射与预加载清单里（旧映射/文档兼容），只是平滑层不再使用。
    尺寸：精灵宽高都是层的 5%（层与棋盘同宽，20 格 → 每格正好 5%），精灵中心对准格子中心，样式统一由 JS 写 transform；
    蛇身 Canvas 铺满整层，以「1 格 = 棋盘宽/20」的坐标系绘制。不改格子布局、不新增 Grid 轨道。
-   素材全部 160×160 透明 PNG（亮/暗棋盘上通用），?v=2 与 preloadSprites()/CSS 一致。 */
+   素材全部 160×160 透明 PNG（亮/暗棋盘上通用）：4 蛇头 + food 为 ?v=3（2026-12-29 第二阶段重画），
+   body/bend/tail/joint 与棋盘仍为 ?v=2；逐文件版本与 preloadSprites()/CSS/sw.js 一致。 */
 .snake-layer {
     position: absolute;
     inset: 0;
@@ -646,45 +653,20 @@ body.dark-mode #game {
     pointer-events: none;
 }
 
-.sn-head { background-image: url("/assets/games/snake/head_right.png?v=2"); z-index: 4; }
-/* 无障碍（2026-12-27）：不靠颜色区分蛇与食物——
-   蛇头中心叠一个白色圆环 + 深色瞳孔（随蛇头旋转，正对前进方向），食物中心叠一个深色小三角“种子”标记；
-   两者都只是 ::after 覆盖在精灵上（不改素材、不改位置/大小、不改玩法），色觉障碍/低视力也能靠形状分辨。 */
-.sn-head::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 30%;
-    height: 30%;
-    box-sizing: border-box;
-    border: 2px solid #fff;
-    border-radius: 50%;
-    background: #120d22;
-    transform: translate(-50%, -50%);
-    pointer-events: none;
-}
-.sn-food::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-bottom: 7px solid #120d22;
-    transform: translate(-50%, -30%);
-    opacity: .85;
-    pointer-events: none;
-}
+.sn-head { background-image: url("/assets/games/snake/head_right.png?v=3"); z-index: 4; }
+/* 无障碍（2026-12-27 加入，2026-12-29 第二阶段按站长反馈移除）：
+   原来 .sn-head::after 在蛇头中心叠“白色圆环 + 深色圆心”、.sn-food::after 在食物中心叠“深色小三角种子”，
+   用来让色觉障碍/低视力用户不靠颜色区分蛇与食物。但在这块只有约 17 CSS px 的格子里，30% 的白圆环 + 圆心
+   盖住了脸部，看起来就是“多余圆环 / 大圆球脸”，三角标记则被看成“三角叶子/三角装饰”；站长要求去掉。
+   现在不再在素材上叠任何 ::after 标记：靠重画后的素材形状本身区分——蛇头有大眼睛 + 微笑嘴 + 粉色分叉信子，
+   食物是圆莓果 + 两片圆叶（无尖三角），不依赖颜色也能分辨（仍保留 alt/aria 文案与音效提示）。 */
 /* 旧的旋转直管 / 关节圆盖 / 尾巴精灵已退出上屏（身体与尾巴由 canvas.sn-body 连续绘制）。
    这三个类只作为不可见的几何探针保留：opacity:0 不显示；display 保持非 none，
    因此 MMSnakeDebug.snapshot() 的 dom.segsVisible / jointsVisible 计数与中心点测量仍可用。 */
 .sn-seg, .sn-joint, .sn-tail { opacity: 0; background-image: none; will-change: auto; }
 .sn-seg, .sn-joint { z-index: 0; }
 .sn-tail { z-index: 3; }
-.sn-food { background-image: url("/assets/games/snake/food.png?v=2"); z-index: 0; transform-origin: 50% 50%; will-change: transform; }
+.sn-food { background-image: url("/assets/games/snake/food.png?v=3"); z-index: 0; transform-origin: 50% 50%; will-change: transform; }
 .sn-fx { transform-origin: 50% 50%; z-index: 6; }
 
 /* 区块：吃食物反馈：粒子、+1 浮动字、分数弹跳。
@@ -1364,6 +1346,8 @@ body.dark-mode {
 <link rel="preload" as="image" href="/assets/games/snake/board_dark.png?v=2">
 <style>/* 仅供读屏/无障碍树使用的标题；视觉隐藏但保留在无障碍树，修复标题层级 h1→h3 跳级（结果面板的 h2 默认 hidden）。 */
 .game-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style>
+<!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
+<link rel="stylesheet" href="game-layout.css?v=1">
 </head>
 
 <body>
@@ -1423,7 +1407,7 @@ if(localStorage.getItem("theme") !== "light"){
      updateStatus() 会按 phase 写 state-ready / state-running / state-over 类并更新文字；aria-live="polite" 供读屏播报。 -->
 <p class="state-bar state-ready" id="stateBar" role="status" aria-live="polite">预备 · 按方向键或点方向按钮出发</p>
 <!-- 无障碍（2026-12-27）：视觉隐藏的“小蛇/食物”形状说明，供读屏用户理解棋盘里两种精灵不是只靠颜色区分。 -->
-<p class="game-sr-only" id="snakeShapeDesc">棋盘里小蛇是薄荷色圆润长条，蛇头带白色圆环和深色瞳孔；星屑果是粉色小圆点，中心带深色小三角标记。</p>
+<p class="game-sr-only" id="snakeShapeDesc">棋盘里小蛇是薄荷色圆润长条，蛇头带大眼睛、粉色腮红和粉色分叉信子；星屑果是粉色圆莓果，顶部有两片圆叶并带金色小星点。</p>
 
 <!-- 区块：棋盘容器：外层 .board-frame 是软陶画框；#game 由 buildBoard() 一次性创建 20×20=400 个 .cell，
      update() 只切换它们的 class（精灵素材由 CSS 类决定），不重建节点。结算面板 #resultPanel 是 #game 的兄弟节点、绝对定位盖在棋盘上，
@@ -1566,8 +1550,12 @@ let tickerToken = 0;        // 循环代数令牌：stopTicker() 每次都自增
 const DIRECTIONS = { up: true, down: true, left: true, right: true };          // 四个合法方向（用自有键表判断，避免原型属性混入）
 const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };     // 与 arcade-rules.js 内部一致的反向对照表；
 // 仅用于等待态判断“首个输入是不是反向”（反向不算有效方向输入）；进行中的方向去重/防反向/上限 2 仍然全部交给 ArcadeRules.enqueueDirection。
-// 内联 CSS 里 15 个精灵类的 ?v=2 是硬编码，不会自动跟随 SPRITE_VERSION；更新素材时要同时改本常量、CSS 这 15 处 ?v=2 以及两张棋盘底图（board_light/board_dark）的 ?v=2，并按维护约定同步 sw.js 预缓存与 CACHE_NAME。
-const SPRITE_VERSION = "2"; // 素材 URL 的版本查询（与 CSS 中 ?v=2 对应；2026-12-29 蛇头素材去掉预画脖子、平滑层改用连续 Canvas 蛇身，18 张素材 URL 统一从 ?v=1 升到 ?v=2）
+// 内联 CSS 里精灵类的 ?v= 是硬编码，不会自动跟随 SPRITE_VERSION；2026-12-29 第二阶段起版本按文件区分：
+//   SPRITE_VERSION 只给本次重画的 4 蛇头 + food（?v=3），其余未重画素材用 SPRITE_VERSION_LEGACY（?v=2）。
+//   更新素材时要同时改这两个常量、CSS 里对应精灵类（含 .sn-head/.sn-food 与两张棋盘底图 board_light/board_dark）、
+//   preloadSprites() 的逐文件版本以及 sw.js 预缓存（逐条同版本）与 CACHE_NAME。
+const SPRITE_VERSION = "3";        // 本次重画素材（4 蛇头 + food）的 URL 版本；与 CSS 中这些文件的 ?v=3 对应
+const SPRITE_VERSION_LEGACY = "2"; // 未重画素材（棋盘/直身/转弯/尾巴/joint）沿用 ?v=2；与 CSS 其余引用、sw.js 预缓存逐条一致
 
 // ----- 最高分统计（localStorage）-----
 // localStorage 的键名属于用户已有存档的读取约定，改名会让旧最高分读不到；只改展示文案，不改键名。
@@ -1749,8 +1737,8 @@ function nudgeStartHint() {
 // ============================================================
 // 平滑渲染层、吃食物反馈、合成音效与静音开关
 // ============================================================
-// 素材 URL 统一用 SPRITE_VERSION（"2"）；2026-12-29 起蛇头 4 张只含脸（不再预画脖子），身体与尾巴改由 Canvas 连续绘制；
-// 其余素材（body_*/bend_*/tail_*/joint_*/food/board）文件名与像素不变，仅随 18 张素材统一把 ?v= 升到 2。
+// 素材 URL 按文件分版本：4 蛇头 + food 用 SPRITE_VERSION（"3"），其余未重画素材（body_*/bend_*/tail_*/joint_*/board）
+// 用 SPRITE_VERSION_LEGACY（"2"）；2026-12-29 第二阶段重画了这 5 张，蛇头 4 张仍只含脸（不再预画脖子）。
 // 这一整块只负责“画得顺、有反馈、有声音”，不读写 ArcadeRules、不改 food/score/snake 的判定规则。
 const SOUND_MUTED_KEY = "snake_sound_muted"; // localStorage：'1' 静音、'0' 开；只是本页偏好，不影响最高分键 snake_high_score
 const vis = {
@@ -2869,18 +2857,28 @@ function restart(){
  * 预加载格子素材 16 张（4 蛇头 + 2 直身 + 4 转弯 + 4 尾巴 + 食物 + joint；两张棋盘底图由 CSS 背景图按主题加载，
  * 不在这里重复请求）。2026-12-29 起平滑层实际只上屏 head_right（蛇头脸部）与 food（食物）；蛇身/尾巴由 Canvas 连续绘制，
  * body_*、bend_*、tail_*、joint_* 仍保留预加载与 .cell 精灵映射（旧 DOM 钩子/文档兼容），也保证 URL 与 SW 预缓存清单一致。
- * 无参数、@returns {undefined} 无返回值。副作用：新建 Image 对象并设置与 CSS 完全相同的 src（含 ?v=2），让浏览器提前缓存，
+ * 无参数、@returns {undefined} 无返回值。副作用：新建 Image 对象并设置与 CSS 完全相同的 src（逐文件版本：
+ * 本次重画的 4 蛇头 + food 用 ?v=3，未重画的 body/bend/tail/joint 用 ?v=2），让浏览器提前缓存，
  * 第一次按上/下/左时蛇头/食物素材已经就绪、不闪空。预加载失败不影响逻辑，CSS 真正用到时浏览器仍会请求。
  * 调用点：脚本末尾启动时调用一次（在 startGame() 之前）。
  */
 function preloadSprites(){
-    const files = ["head_up.png", "head_down.png", "head_left.png", "head_right.png", "body_h.png", "body_v.png",
-        "bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png",
-        "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png", "joint.png"];
-    // 共 16 张（不含棋盘）：?v 统一走 SPRITE_VERSION="2"；文件名与清单顺序保持不变，便于和 sw.js 预缓存逐条对照。
-    files.forEach(function(name){
+    // 2026-12-29 第二阶段：按文件区分版本——[文件名, 版本]；地址必须与 .cell 精灵类、.sn-head/.sn-food、
+    // sw.js 的 CORE_ASSETS 逐条同版本（4 蛇头 + food 为 3，其余为 2）。
+    const versioned = [
+        ["head_up.png", SPRITE_VERSION], ["head_down.png", SPRITE_VERSION],
+        ["head_left.png", SPRITE_VERSION], ["head_right.png", SPRITE_VERSION],
+        ["body_h.png", SPRITE_VERSION_LEGACY], ["body_v.png", SPRITE_VERSION_LEGACY],
+        ["bend_ur.png", SPRITE_VERSION_LEGACY], ["bend_rd.png", SPRITE_VERSION_LEGACY],
+        ["bend_dl.png", SPRITE_VERSION_LEGACY], ["bend_lu.png", SPRITE_VERSION_LEGACY],
+        ["tail_up.png", SPRITE_VERSION_LEGACY], ["tail_down.png", SPRITE_VERSION_LEGACY],
+        ["tail_left.png", SPRITE_VERSION_LEGACY], ["tail_right.png", SPRITE_VERSION_LEGACY],
+        ["food.png", SPRITE_VERSION], ["joint.png", SPRITE_VERSION_LEGACY]
+    ];
+    // 共 16 张（不含棋盘）；文件名与清单顺序保持不变，便于和 sw.js 预缓存逐条对照。
+    versioned.forEach(function(item){
         const img = new Image();
-        img.src = "/assets/games/snake/" + name + "?v=" + SPRITE_VERSION;
+        img.src = "/assets/games/snake/" + item[0] + "?v=" + item[1];
     });
 }
 
@@ -2948,6 +2946,8 @@ window.addEventListener("resize", function(){ if (phase !== "running" || timer =
 <!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=30（全站导航/昵称等外壳功能）；它不替换上方主脚本定义的 changeDir、move、restart，也不参与游戏定时器。 -->
 <script src="/site-shell.js?v=30" defer></script>
 
+<!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
+<script src="game-ui.js?v=1" defer></script>
 </body>
 
 </html>
