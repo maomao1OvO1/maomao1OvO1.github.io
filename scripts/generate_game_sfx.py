@@ -13,7 +13,7 @@ maomaowang.top · 第二阶段：新 4 款游戏专属原创合成音效（飞�
     python3 scripts/generate_game_sfx.py verify     # 只重跑质检（不重新合成，不重写 MP3/manifest）
     python3 scripts/generate_game_sfx.py --evidence-root /path/to/pack   # 自定义证据包目录
 输出：
-    仓库 sfx/{airplane,monopoly,junqi,xiangqi}/<event>.mp3       36 个生产音（mono 44.1kHz 128kbps）
+    仓库 sfx/{airplane,monopoly,junqi,xiangqi}/<event>.mp3       38 个生产音（mono 44.1kHz 128kbps）
     证据 pack（默认 ../site-phase2-20261229/sfx/）:
         sfx/... masters/... audition-all.mp3 manifest.json preview.html LICENSE.txt README.md
         qa/audio_report.json qa/waveforms-<game>.png qa/old55-before.sha256 qa/old55-after.sha256
@@ -50,7 +50,7 @@ PEAK_CEILING_DB = -2.2      # 母版峰值上限（dBFS）；低于 -1 dBFS，�
 AUDITION_GAP = 0.42         # 串烧每音间隔（秒）
 GENERATED = "2026-12-29"
 NEW_GAMES = ["airplane", "monopoly", "junqi", "xiangqi"]
-TRACK_COUNT = 36
+TRACK_COUNT = 38
 PACK_NAME = "site-phase2-sfx-new4-20261229"
 PACK_TITLE = "毛毛的网站 · 新 4 款游戏专属原创音效试听包（第二阶段 2026-12-29）"
 
@@ -206,11 +206,19 @@ T("xiangqi", "invalid", "非法 · 低木双响", "非法",
   "低木双响，闷而短，不用蜂鸣。",
   "非法选子/落子，或服务器拒绝动作。", 0.20, "xiangqi_invalid", 0.56)
 
+# ---- 大富翁补充（追加在目录末尾，保证前 36 个音的随机种子/字节不变）----
+T("monopoly", "lose", "失败 · 收摊退场", "失败",
+  "金币铃下行两枚、短号角 D4→B3 下行与闷陶暖底。",
+  "联机自己落败，或本地点认输（非终局破产用 bankrupt）。", 0.85, "monopoly_lose", 0.72, air=(0.12, 0.16))
+T("monopoly", "draw", "和棋 · 平分秋色", "和棋",
+  "D4-E4 木琴与 D5-E5 玻璃两音，加纸卡气声与暖底。",
+  "联机和棋（无胜者 / 双方同意和棋）。", 0.72, "monopoly_draw", 0.70, air=(0.10, 0.15))
+
 
 # =====================================================================================
 # 二、基本合成工具（全部数学波形；无采样；固定种子）
 # 说明：以下基础工具沿用本项目第一阶段试听包 v2 的 scripts/generate_sfx.py（同项目 CC0），
-#       第三、四节的 36 个配方是本阶段新写；旧 55 个音不被重新生成或覆盖。
+#       第三、四节的 38 个配方是本阶段新写；旧 55 个音不被重新生成或覆盖。
 # =====================================================================================
 def ns(d):
     return max(1, int(round(float(d) * SR)))
@@ -556,7 +564,7 @@ def sha256_file(path):
 
 
 # =====================================================================================
-# 三、36 个专属音的合成配方（每个函数写清怎么合成/为什么这样设计）
+# 三、38 个专属音的合成配方（每个函数写清怎么合成/为什么这样设计）
 # =====================================================================================
 # ---- 飞机棋 ----
 def r_airplane_roll(dur, seed):
@@ -778,6 +786,31 @@ def r_monopoly_trade(dur, seed):
     ])
 
 
+def r_monopoly_lose(dur, seed):
+    # 失败：金币铃下行（G6-D6-G5）+ 短号角 D4→B3 下行 + 闷陶 + 暖底；与破产的“低鼓爆点”区分。
+    return layer(dur, [
+        (0.00, glass(1567.98, 0.25, ring=0.10, bright=0.35), 0.30),
+        (0.09, glass(1174.66, 0.28, ring=0.12, bright=0.32), 0.32),
+        (0.18, glass(783.99, 0.34, ring=0.16, bright=0.28), 0.34),
+        (0.02, brass(293.66, 0.35, amp=0.55), 0.40),
+        (0.20, brass(246.94, 0.42, amp=0.55), 0.42),
+        (0.30, clay(123.47, 0.40, ring=0.13, bright=0.20, thump=0.35, seed=seed + 2), 0.42),
+        (0.05, pad([130.81, 164.81], 0.72, amp=0.06, attack=0.09, release=0.30), 1.00),
+    ])
+
+
+def r_monopoly_draw(dur, seed):
+    # 和棋：D4-E4 木琴 + D5-E5 玻璃两音，加纸卡气声与暖底，平和对称。
+    return layer(dur, [
+        (0.00, band_noise(0.16, 700, 2600, 0.045, seed + 1, attack=0.01), 0.22),
+        (0.00, glass(587.33, 0.34, ring=0.18, bright=0.30), 0.34),
+        (0.14, glass(659.25, 0.36, ring=0.20, bright=0.30), 0.36),
+        (0.00, marimba(293.66, 0.34, ring=0.12, bright=0.35, seed=seed + 2), 0.42),
+        (0.14, marimba(329.63, 0.36, ring=0.13, bright=0.35, seed=seed + 3), 0.44),
+        (0.05, pad([146.83, 196.00], 0.60, amp=0.05, attack=0.08, release=0.25), 1.00),
+    ])
+
+
 # ---- 军旗 ----
 def r_junqi_flip(dur, seed):
     # 翻牌/亮牌：短木牌翻面 + 纸气 + 一点玻璃亮光。
@@ -968,7 +1001,7 @@ RECIPES = {
     "monopoly_roll": r_monopoly_roll, "monopoly_buy": r_monopoly_buy, "monopoly_build": r_monopoly_build,
     "monopoly_rent": r_monopoly_rent, "monopoly_card": r_monopoly_card, "monopoly_auction": r_monopoly_auction,
     "monopoly_bankrupt": r_monopoly_bankrupt, "monopoly_win": r_monopoly_win, "monopoly_jail": r_monopoly_jail,
-    "monopoly_trade": r_monopoly_trade,
+    "monopoly_trade": r_monopoly_trade, "monopoly_lose": r_monopoly_lose, "monopoly_draw": r_monopoly_draw,
     "junqi_flip": r_junqi_flip, "junqi_move": r_junqi_move, "junqi_capture": r_junqi_capture,
     "junqi_engineer": r_junqi_engineer, "junqi_bomb": r_junqi_bomb, "junqi_flag": r_junqi_flag,
     "junqi_win": r_junqi_win, "junqi_lose": r_junqi_lose, "junqi_draw": r_junqi_draw,
@@ -1085,8 +1118,9 @@ def make_waveform_sheet(rows, accent_hex, title, out_path, game_id):
         cx = margin + (i % cols) * (cell_w + gap)
         cy = header + (i // cols) * cell_h
         d.rounded_rectangle([cx, cy, cx + cell_w, cy + cell_h - 10], radius=12, fill=(27, 20, 41), outline=(64, 52, 86))
+        dec = r["decoded"]
         d.text((cx + 12, cy + 8), r["id"], font=f_id, fill=(255, 226, 160))
-        d.text((cx + 12, cy + 28), f"{r['duration_s']:.2f}s · peak {r['peak_db']:.1f} dBFS · rms {r['rms_db']:.1f} dBFS · gain {r['gain']}",
+        d.text((cx + 12, cy + 28), f"{dec['duration_s']:.2f}s · peak {dec['peak_db']:.1f} dBFS · rms {dec['rms_db']:.1f} dBFS · gain {r['gain']}",
                font=f_small, fill=(184, 174, 203))
         x0, x1 = cx + 14, cx + cell_w - 14
         y_mid = cy + 82
@@ -1341,7 +1375,7 @@ def build_preview(manifest):
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
         '<meta name="color-scheme" content="dark light">\n<link rel="icon" href="data:,">\n'
         '<title>新 4 款专属原创音效 · 试听包（第二阶段） · 毛毛的网站</title>\n'
-        '<meta name="description" content="飞机棋 / 大富翁 / 军旗 / 中国象棋 专属原创合成音效试听包：36 个数学合成新音，旧 55 个音效包保持不动。">\n'
+        '<meta name="description" content="飞机棋 / 大富翁 / 军旗 / 中国象棋 专属原创合成音效试听包：' + str(total) + ' 个数学合成新音，旧 55 个音效包保持不动。">\n'
         '<style>' + PREVIEW_CSS + '</style>\n</head>\n<body>\n<div class="wrap">\n'
         '<header class="hero">\n'
         '<div class="eyebrow"><span class="sp"></span>Mini Games · Original Synth SFX · Phase 2</div>\n'
@@ -1469,7 +1503,7 @@ def build_license():
 
 一、原创合成声明
 ----------------
-本包内全部声音（sfx/airplane、sfx/monopoly、sfx/junqi、sfx/xiangqi 下 36 个 MP3，
+本包内全部声音（sfx/airplane、sfx/monopoly、sfx/junqi、sfx/xiangqi 下 __N__ 个 MP3，
 对应 masters/**/*.wav 与 audition-all.mp3 / masters/audition-all.wav）均为原创合成，
 无第三方采样/录音/素材/版权音；全部由仓库脚本 scripts/generate_game_sfx.py 从零数学合成：
   · 模态合成（软陶、木、玻璃、马林巴、拨弦、短号角、深磬）、带通噪声、滑音/回弹、包络与短卷积混响；
@@ -1498,7 +1532,7 @@ def build_license():
 生成与质检使用 Python（numpy / scipy / Pillow）、ffmpeg / ffprobe（libmp3lame 编码）
 与 Playwright / Firefox（页面验证）；这些仅是工具/编码器，其许可证不改变本包音频的原创合成性质；
 本包不包含这些工具的代码或任何音频素材。本包不含任何密钥、账号、令牌或个人信息。
-"""
+""".replace("__N__", str(TRACK_COUNT))
 
 
 # =====================================================================================

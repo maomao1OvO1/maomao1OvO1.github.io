@@ -26,11 +26,11 @@
        head：/site-config.js?v=9、/gate.js?v=6（defer）、../bg.css?v=8、
        /responsive.css?v=4、/site-system.css?v=27、/site-icons.css?v=1、
        /site-icons.js?v=1（defer, data-auto-icons）；正文图标同目录。
-       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=1、/js/online-client.js?v=1、
+       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=2、/js/online-client.js?v=1、
        /site-shell.js?v=30（defer）。
-       音效只用现有 /sfx/ 事件：chess/move、chess/capture、chess/check、
-       chess/checkmate、chess/lose、chess/invalid、common/ui-click、common/toggle；
-       共享静音开关是 .game-sfx-toggle，首次真实手势后才会响，不新增音频文件。
+       音效：本页专属 xiangqi/move、capture、check、checkmate、win、lose、draw、invalid
+       （第二阶段原创合成，文件在 /sfx/xiangqi/），选择/取消与通用按钮保留 common/ui-click、
+       common/toggle；共享静音开关是 .game-sfx-toggle，首次真实手势后才会响。
      【操作】点击棋子 → 点击可走点；或用 Tab 进入棋盘、方向键移焦点、回车/空格
      选择与落子、Esc 取消选择。重新开始直接开新局；悔棋每次撤销最近一手，可连续
      点到开局，仅对局进行中可用（终局后不可悔棋）；认输弹窗必须明确选红方或黑方；
@@ -1721,7 +1721,7 @@ html.xq-modal-open body { overflow: hidden; }
 </dialog>
 
 <script src="xiangqi-rules.js?v=1"></script>
-<script src="/js/game-sfx.js?v=1"></script>
+<script src="/js/game-sfx.js?v=2"></script>
 <script src="/js/online-client.js?v=1"></script>
 <script>
 /* ============================================================================
@@ -1731,7 +1731,7 @@ html.xq-modal-open body { overflow: hidden; }
      规则/认输/求和三个原生 dialog、提示开关、键盘 roving tabindex。
    - 状态机：state 是规则模块的不可变快照；history 保存走子前的整份 state 用于单步悔棋
      （终局后禁用悔棋，重新开始清空）。本地记录独立键：xiangqi_stats_v1、xiangqi_hints_v1。
-   - 音效：只调用共享 window.GameSFX 的现有 /sfx/ 事件；页面自身不加载任何音频文件。
+   - 音效：只调用共享 window.GameSFX 的本页专属 xiangqi/* 与通用事件；页面自身不加载任何音频文件。
    - 无 console 调试输出；所有可能失败的 localStorage/audio 访问都静默降级。
    ========================================================================== */
 (function () {
@@ -1758,8 +1758,9 @@ html.xq-modal-open body { overflow: hidden; }
   if (sfx) {
     try {
       sfx.preload([
-        "chess/move", "chess/capture", "chess/check", "chess/checkmate",
-        "chess/lose", "chess/invalid", "common/ui-click", "common/toggle"
+        "xiangqi/move", "xiangqi/capture", "xiangqi/check", "xiangqi/checkmate",
+        "xiangqi/win", "xiangqi/lose", "xiangqi/draw", "xiangqi/invalid",
+        "common/ui-click", "common/toggle"
       ]);
     } catch (e) {}
   }
@@ -2144,7 +2145,7 @@ html.xq-modal-open body { overflow: hidden; }
     focusPoint(pos, true);
     if (online.active) { onlineHandlePoint(pos); return; }
     if (!isPlaying()) {
-      playSfx("chess/invalid");
+      playSfx("xiangqi/invalid");
       setNote("对局已经结束，可以重新开始或查看规则。");
       return;
     }
@@ -2156,7 +2157,7 @@ html.xq-modal-open body { overflow: hidden; }
         setNote("已选中" + pieceName(piece) + "。请点击带标记的可走点" + (hintsOn ? "" : "（提示已关闭，仍可落子）") + "；按 Esc 取消。");
         renderAll();
       } else {
-        playSfx("chess/invalid");
+        playSfx("xiangqi/invalid");
         if (piece) setNote("现在轮到" + sideName(state.turn) + "，请先选择" + sideName(state.turn) + "的棋子。");
         else setNote("请先选择" + sideName(state.turn) + "的棋子。");
       }
@@ -2180,7 +2181,7 @@ html.xq-modal-open body { overflow: hidden; }
       renderAll();
       return;
     }
-    playSfx("chess/invalid");
+    playSfx("xiangqi/invalid");
     setNote(piece ? "这枚棋子走不到那里，请选择带标记的可走点。" : "这一步不合法，请选择带标记的可走点。");
   }
 
@@ -2191,7 +2192,7 @@ html.xq-modal-open body { overflow: hidden; }
     try {
       next = R.applyMove(state, from, to);
     } catch (e) {
-      playSfx("chess/invalid");
+      playSfx("xiangqi/invalid");
       setNote("这一步不合法，请重新选择。");
       return;
     }
@@ -2201,13 +2202,13 @@ html.xq-modal-open body { overflow: hidden; }
     setRoving(to);
     if (!isPlaying()) recordOutcome();
     if (!isPlaying()) {
-      playSfx(state.result && state.result.reason === "threefold" ? "common/toggle" : "chess/checkmate");
+      playSfx(state.result && state.result.reason === "threefold" ? "xiangqi/draw" : "xiangqi/checkmate");
     } else if (state.lastMove && state.lastMove.check) {
-      playSfx("chess/check");
+      playSfx("xiangqi/check");
     } else if (captured) {
-      playSfx("chess/capture");
+      playSfx("xiangqi/capture");
     } else {
-      playSfx("chess/move");
+      playSfx("xiangqi/move");
     }
     setNote("");
     renderAll();
@@ -2309,7 +2310,7 @@ html.xq-modal-open body { overflow: hidden; }
     state = next;
     selected = -1;
     recordOutcome();
-    playSfx("chess/lose");
+    playSfx("xiangqi/lose");
     closeDialog(resignDialog);
     setNote("");
     renderAll();
@@ -2324,7 +2325,7 @@ html.xq-modal-open body { overflow: hidden; }
     state = next;
     selected = -1;
     recordOutcome();
-    playSfx("common/toggle");
+    playSfx("xiangqi/draw");
     closeDialog(drawDialog);
     setNote("");
     renderAll();
@@ -2383,12 +2384,12 @@ html.xq-modal-open body { overflow: hidden; }
 
   function onlineHandlePoint(pos) {
     if (!online.room || online.waiting) {
-      playSfx("chess/invalid");
+      playSfx("xiangqi/invalid");
       setNote(online.waiting ? "联机房间已准备好，等待房主开始对局。" : "正在等待服务器下发公开棋盘…");
       return;
     }
     if (!isPlaying() || online.room.status !== "playing") {
-      playSfx("chess/invalid");
+      playSfx("xiangqi/invalid");
       setNote("对局已经结束，请用共享对局条返回大厅或离开。");
       return;
     }
@@ -2397,7 +2398,7 @@ html.xq-modal-open body { overflow: hidden; }
       return;
     }
     if (!onlineYourTurn()) {
-      playSfx("chess/invalid");
+      playSfx("xiangqi/invalid");
       setNote("等待对方行棋（你执" + sideName(online.mySide) + "）。");
       return;
     }
@@ -2409,7 +2410,7 @@ html.xq-modal-open body { overflow: hidden; }
         setNote("已选中" + pieceName(piece) + "。请点击带标记的可走点" + (hintsOn ? "" : "（提示已关闭，仍可落子）") + "；按 Esc 取消。");
         renderAll();
       } else {
-        playSfx("chess/invalid");
+        playSfx("xiangqi/invalid");
         if (piece) setNote("现在只能选择你执的" + sideName(online.mySide) + "棋子；请等待对方行棋或重新选择。");
         else setNote("请选择你执的" + sideName(online.mySide) + "棋子。");
       }
@@ -2431,7 +2432,7 @@ html.xq-modal-open body { overflow: hidden; }
       renderAll();
       return;
     }
-    playSfx("chess/invalid");
+    playSfx("xiangqi/invalid");
     setNote("按服务器给出的可走点，这一步不合法；已保留选中，可重新选择落点。");
   }
 
@@ -2448,7 +2449,7 @@ html.xq-modal-open body { overflow: hidden; }
       online.busy = false;
       if (!online.active) return;
       var msg = (err && err.message) ? String(err.message) : "服务器没有接受这一步。";
-      playSfx("chess/invalid");
+      playSfx("xiangqi/invalid");
       setNote("服务器未接受：" + msg + " 已恢复选中，可重新选择落点。");
       if (!(err && err.retryable) && online.ctl && typeof online.ctl.refresh === "function") {
         try { online.ctl.refresh().catch(function () {}); } catch (e) { /* 刷新失败不覆盖提示 */ }
@@ -2459,8 +2460,8 @@ html.xq-modal-open body { overflow: hidden; }
 
   function onlineResultSfx(room) {
     var winners = room && room.result && Array.isArray(room.result.winnerSeats) ? room.result.winnerSeats : [];
-    if (!winners.length) { playSfx("common/toggle"); return; }
-    if (winners.indexOf(online.seat) >= 0) playSfx("chess/checkmate"); else playSfx("chess/lose");
+    if (!winners.length) { playSfx("xiangqi/draw"); return; }
+    if (winners.indexOf(online.seat) >= 0) playSfx("xiangqi/win"); else playSfx("xiangqi/lose");
   }
 
   function onlineApplyRoom(room) {
@@ -2488,9 +2489,9 @@ html.xq-modal-open body { overflow: hidden; }
     if (!baseline) {
       if (lastMove && room.status !== "finished") {
         var lm = state.lastMove;
-        if (state.inCheck || (lm && lm.check)) playSfx("chess/check");
-        else if (lm && lm.captured) playSfx("chess/capture");
-        else playSfx("chess/move");
+        if (state.inCheck || (lm && lm.check)) playSfx("xiangqi/check");
+        else if (lm && lm.captured) playSfx("xiangqi/capture");
+        else playSfx("xiangqi/move");
       } else if (room.status === "finished" &&
           (lastMove || lastType === "resign" || lastType === "acceptDraw" || prevStatus !== "finished")) {
         onlineResultSfx(room);

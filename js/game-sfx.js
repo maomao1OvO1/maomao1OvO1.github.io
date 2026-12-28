@@ -26,7 +26,7 @@
   var POOL_SIZE = 3;                // 同一音效最多同时 3 个声部，避免连点叠成一团
   var THROTTLE = { "typing/keypress": 40, "typing/mistake": 150 }; // 毫秒；README 接入建议
 
-  // manifest.json 的接入增益（55 个音；不要在这里随意改数值，调音请改试听包/重新生成后同步）
+  // manifest.json 的接入增益（旧 55 个音 + 第二阶段新 4 款 36 个专属音；不要在这里随意改数值，调音请改试听包/重新生成后同步）
   var GAINS = {
     "common": {
       "ui-click": 0.70,
@@ -102,6 +102,53 @@
       "win": 0.86,
       "lose": 0.75,
       "invalid": 0.55,
+    },
+    // ---- 第二阶段（2026-12-29）：新 4 款游戏专属原创音效（试听包 site-phase2-20261229/sfx）----
+    "airplane": {
+      "roll": 0.68,
+      "move": 0.58,
+      "takeoff": 0.72,
+      "jump": 0.70,
+      "crash": 0.78,
+      "arrive": 0.76,
+      "win": 0.86,
+      "lose": 0.72,
+      "draw": 0.70,
+    },
+    "monopoly": {
+      "roll": 0.66,
+      "buy": 0.72,
+      "build": 0.70,
+      "rent": 0.74,
+      "card": 0.70,
+      "auction": 0.72,
+      "bankrupt": 0.78,
+      "win": 0.86,
+      "jail": 0.66,
+      "trade": 0.68,
+      "lose": 0.72,
+      "draw": 0.70,
+    },
+    "junqi": {
+      "flip": 0.58,
+      "move": 0.64,
+      "capture": 0.74,
+      "engineer": 0.74,
+      "bomb": 0.80,
+      "flag": 0.80,
+      "win": 0.86,
+      "lose": 0.72,
+      "draw": 0.70,
+    },
+    "xiangqi": {
+      "move": 0.66,
+      "capture": 0.76,
+      "check": 0.78,
+      "checkmate": 0.86,
+      "win": 0.86,
+      "lose": 0.72,
+      "draw": 0.70,
+      "invalid": 0.56,
     }
   };
 

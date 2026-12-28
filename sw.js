@@ -74,7 +74,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/js/score-feedback.css?v=1",        // 全站统一成绩提示面板样式（report.js 动态注入）
     "/js/score-feedback.js?v=1",         // 全站统一成绩提示面板脚本
     "/games/report.js?v=7",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试；v7 懒订阅 MMOwner，页面加载不自动加载 Firebase）
-    "/js/game-sfx.js?v=1",               // 9 款小游戏共享音效播放器（首次手势解锁/共享静音/静音开关自动绑定；2026-12-28 接入）
+    "/js/game-sfx.js?v=2",               // 9 款小游戏共享音效播放器（首次手势解锁/共享静音/静音开关自动绑定；2026-12-28 接入）
     "/js/online-client.js?v=1",          // 8 款联机共享客户端（双入口/游客零Firebase/大厅/对局条/轮询；2026-12-29）
     "/js/online-login.js?v=1",           // 首页账号登录回跳（onlineLogin=1 → onlineAccount=1；2026-12-29）
     "/games/game-layout.css?v=1",        // 13 款小游戏统一外壳/弹窗/关闭 X 样式（2026-12-29 第二阶段）

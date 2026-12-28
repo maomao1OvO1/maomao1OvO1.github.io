@@ -34,8 +34,10 @@
   【依赖】head：/site-config.js?v=9、defer /gate.js?v=6；样式 bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-pages.css?v=23、
     site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=30。
-    脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=1（共享音效 /
+    脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=2（共享音效 /
     .game-sfx-toggle 静音开关）、/js/online-client.js?v=1（联机入口；免登录路径
+    音效（第二阶段 2026-12-29）：本页专属 monopoly/roll|buy|build|rent|card|auction|
+    bankrupt|win|jail|trade|lose|draw；通用按钮/错误保留 common/ui-click|toggle|error。
     不加载 Firebase）；无 report.js、无外部字体/图片、无构建步骤。
   【修改注意】改规则先改 monopoly-rules.js 与 games/test/monopoly-rules.test.cjs；
     改本页时保持 390px 下页面不横向溢出、棋盘在容器内缩放；保留共享静音开关
@@ -1059,7 +1061,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 
 <!-- 区块：纯规则 / 共享音效 / 页面主脚本；末尾是共享外壳（defer） -->
 <script src="monopoly-rules.js?v=1"></script>
-<script src="/js/game-sfx.js?v=1"></script>
+<script src="/js/game-sfx.js?v=2"></script>
 <script src="/js/online-client.js?v=1"></script>
 <script>
 /* ============================================================================
@@ -1083,9 +1085,10 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   var CURRENCY = R.CURRENCY;
   var MAX_RECORDS = 5;
   var SFX_PRELOAD = [
-    "common/ui-click", "common/toggle", "common/error", "common/new-record",
-    "2048/slide", "2048/merge-sm", "go/place", "go/win",
-    "chess/move", "chess/castle", "tictactoe/invalid"
+    "monopoly/roll", "monopoly/buy", "monopoly/build", "monopoly/rent", "monopoly/card",
+    "monopoly/auction", "monopoly/bankrupt", "monopoly/win", "monopoly/jail", "monopoly/trade",
+    "monopoly/lose", "monopoly/draw",
+    "common/ui-click", "common/toggle", "common/error"
   ];
   if (window.GameSFX) window.GameSFX.preload(SFX_PRELOAD);
   function sfx(name, opts) { if (window.GameSFX) window.GameSFX.play(name, opts); }
@@ -1288,9 +1291,11 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       }
     }
     if (!firstSync && room.status === "finished" && !online.finishedSfx && prev) {
-      var lastAction = actions.length ? (actions[actions.length - 1].action || {}) : {};
-      if (lastAction.type === "resign") sfx("common/error");
-      else sfx("go/win");
+      // 终局音效：有胜者时按自己是否获胜播 win/lose；无胜者（和棋）播 draw。
+      var winners = onlineWinners();
+      if (!winners.length) sfx("monopoly/draw");
+      else if (online.mySeat >= 0 && winners.indexOf(online.mySeat) < 0) sfx("monopoly/lose");
+      else sfx("monopoly/win");
     }
     if (room.status === "finished") online.finishedSfx = true;
     online.hasBaseline = true;
@@ -2290,32 +2295,64 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       default: return selectedIndex;
     }
   }
+  // 动作前后新增的战报（用于从 rollDice 结算里识别“付租/收租”，规则模块会在落地时自动扣租）。
+  function freshLogs(before, after) {
+    var out = [];
+    if (!after || !Array.isArray(after.log)) return out;
+    var seq = before && typeof before.logSeq === "number" ? before.logSeq : 0;
+    for (var i = 0; i < after.log.length; i++) {
+      var e = after.log[i];
+      if (e && typeof e.seq === "number" && e.seq > seq) out.push(e);
+    }
+    return out;
+  }
+  function hasLogKindText(logs, kind, needle) {
+    for (var i = 0; i < logs.length; i++) {
+      if (logs[i].kind === kind && typeof logs[i].text === "string" && logs[i].text.indexOf(needle) >= 0) return true;
+    }
+    return false;
+  }
   function playActionFeedback(action, before, after) {
     if (!after) return;
-    if (after.phase === "game_over") { sfx("go/win"); return; }
-    if (action.type === "rollDice") {
-      sfx("2048/slide");
-      var pBefore = before.players[before.turn];
-      var pAfter = after.players[before.turn];
-      if (pBefore && pAfter && pAfter.inJail && !pBefore.inJail) { sfx("tictactoe/invalid"); return; }
-      if (after.lastCard !== before.lastCard) { sfx("2048/merge-sm"); return; }
-      sfx("chess/move");
+    var type = action && action.type;
+    if (after.phase === "game_over") {
+      // 终局：破产/认输先播失败音，稍后叠胜利音；其他终局直接胜利音（全部为本页专属新音）。
+      if (type === "declareBankruptcy") {
+        sfx("monopoly/bankrupt");
+        window.setTimeout(function () { sfx("monopoly/win"); }, 320);
+      } else if (type === "resign") {
+        sfx("monopoly/lose");
+        window.setTimeout(function () { sfx("monopoly/win"); }, 320);
+      } else {
+        sfx("monopoly/win");
+      }
       return;
     }
-    switch (action.type) {
-      case "buyProperty": sfx("go/place"); break;
-      case "declinePurchase": sfx("common/toggle"); break;
-      case "auctionBid": sfx("common/toggle"); break;
+    if (type === "rollDice" || type === "roll") {
+      sfx("monopoly/roll");
+      var pAfter = after.players[before.turn];
+      if (pAfter && pAfter.inJail) { sfx("monopoly/jail"); return; }
+      if (after.lastCard !== before.lastCard) { sfx("monopoly/card"); return; }
+      var logs = freshLogs(before, after);
+      if (hasLogKindText(logs, "land", "需支付租金") || hasLogKindText(logs, "pay", "租金")) { sfx("monopoly/rent"); return; }
+      return;
+    }
+    switch (type) {
+      case "buyProperty": sfx("monopoly/buy"); break;
+      case "declinePurchase": sfx(after.auction ? "monopoly/auction" : "common/ui-click"); break;
+      case "auctionBid": sfx("monopoly/auction"); break;
       case "auctionPass": sfx("common/ui-click"); break;
-      case "buildHouse": sfx("2048/merge-sm"); break;
-      case "sellBuilding": sfx("2048/slide"); break;
-      case "mortgageProperty": sfx("common/toggle"); break;
-      case "unmortgageProperty": sfx("go/place"); break;
-      case "payJailBail": sfx("chess/castle"); break;
-      case "useJailCard": sfx("chess/castle"); break;
-      case "payDebt": sfx("common/ui-click"); break;
-      case "declareBankruptcy": sfx("common/error"); break;
-      case "resign": sfx("common/error"); break;
+      case "buildHouse": sfx("monopoly/build"); break;
+      case "sellBuilding": sfx("common/ui-click"); break;
+      case "mortgageProperty": sfx("common/ui-click"); break;
+      case "unmortgageProperty": sfx("common/ui-click"); break;
+      case "payJailBail": sfx("monopoly/jail"); break;
+      case "useJailCard": sfx("monopoly/jail"); break;
+      case "payDebt": sfx("monopoly/rent"); break;
+      case "declareBankruptcy": sfx("monopoly/bankrupt"); break;
+      case "resign": sfx("monopoly/lose"); break;
+      case "proposeTrade": case "acceptTrade": sfx("monopoly/trade"); break;
+      case "rejectTrade": case "cancelTrade": sfx("common/toggle"); break;
       case "endTurn": sfx("common/ui-click"); break;
       default: sfx("common/ui-click");
     }
@@ -2419,7 +2456,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     }
     if (state.phase === "await_roll") {
       var actor = state.players[state.turn];
-      if (actor && actor.inJail) sfx("chess/castle"); else animateDiceRoll();
+      if (!(actor && actor.inJail)) animateDiceRoll();
       runAction({ type: "rollDice", player: state.turn });
     } else if (state.phase === "await_end") {
       runAction({ type: "endTurn", player: state.turn });
@@ -2552,7 +2589,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     closeDialog(els.tradeDialog);
     render();
     writeJSON(SETTINGS_KEY, { count: state.players.length, names: state.players.map(function (p) { return p.name; }) });
-    sfx("go/place");
+    sfx("monopoly/roll");
     showToast("新对局开始，先手：" + state.players[0].name + "。", "success");
     window.setTimeout(function () { if (!els.primaryBtn.disabled) focusByKey("primary"); }, 40);
   }
@@ -2777,7 +2814,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       state = res.state;
       tradeErrorText = "";
       render();
-      sfx("common/ui-click");
+      sfx("monopoly/trade");
       renderTradeDialog();
       window.setTimeout(function () {
         if (!els.tradeDialog.open) return;
@@ -2799,7 +2836,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     renderTradeDialog();
     closeDialog(els.tradeDialog);
     render();
-    if (kind === "accept") { sfx("common/new-record"); showToast("交易成交，资产已转移。", "success"); }
+    if (kind === "accept") { sfx("monopoly/trade"); showToast("交易成交，资产已转移。", "success"); }
     else if (kind === "reject") { sfx("common/toggle"); showToast("已拒绝交易。", "info"); }
     else { sfx("common/toggle"); showToast("已撤回交易报价。", "info"); }
     window.setTimeout(function () { if (!els.tradeBtn.disabled) focusByKey("trade"); else focusPreferred(); }, 30);

@@ -37,7 +37,7 @@
   【入口与依赖】从游戏大厅 games.html 的「飞机棋」卡片进入（大厅卡片与 SW 缓存由
     站点维护，不在本文件范围）。head 共享：site-config.js?v=9、defer gate.js?v=6；
     bg.css?v=8、responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1 +
-    defer site-icons.js?v=1；页面末尾 game-sfx.js?v=1、airplane-rules.js?v=1、
+    defer site-icons.js?v=1；页面末尾 game-sfx.js?v=2、airplane-rules.js?v=1、
     /js/online-client.js?v=1（仅联机入口，免登录路径不加载 Firebase）、
     defer site-shell.js?v=30。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
     · 标题图标 /assets/icons/icon-game-airplane.png（站点统一生成）；分享图
@@ -1072,7 +1072,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   </div>
 </div>
 
-<script src="/js/game-sfx.js?v=1"></script>
+<script src="/js/game-sfx.js?v=2"></script>
 <script src="airplane-rules.js?v=1"></script>
 <script src="/js/online-client.js?v=1"></script>
 <script>
@@ -1228,7 +1228,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
       if (!firstSync && prev && count !== online.lastActionCount) {
         var events = Array.isArray(next.lastEvents) ? next.lastEvents : [];
         var hasRoll = events.some(function (e) { return e.type === "roll"; });
-        if (hasRoll) { animateDie(); sfx("go/place", { gain: 0.8 }); }
+        if (hasRoll) { animateDie(); sfx("airplane/roll"); }
         playActionSfx(events);
       }
       online.hasPlayingBaseline = true;
@@ -1236,9 +1236,9 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     } else if (room.status === "finished") {
       if (!firstSync && prev && !online.finishedSfx) {
         var reason = room.result && room.result.reason;
-        if (reason === "draw") sfx("common/ui-click", { gain: 0.6 });
-        else if (onlineWinners().indexOf(online.mySeat) >= 0) sfx("common/new-record", { gain: 0.9 });
-        else sfx("common/error", { gain: 0.8 });
+        if (reason === "draw") sfx("airplane/draw");
+        else if (onlineWinners().indexOf(online.mySeat) >= 0) sfx("airplane/win");
+        else sfx("airplane/lose");
       }
       online.finishedSfx = true;
       online.hasPlayingBaseline = true;
@@ -1330,11 +1330,13 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   /* ------------------------------ 音效 ------------------------------ */
-  // 只复用 /sfx/ 已认可的现有事件；首次真实手势前 GameSFX 会静默丢弃，本页不自动播放。
+  // 第二阶段：本页专属原创音效（airplane/*）；通用按钮仍用 common/ui-click|toggle|error。
+  // 首次真实手势前 GameSFX 会静默丢弃，本页不自动播放。
   if (window.GameSFX) {
     window.GameSFX.preload([
-      "go/place", "tictactoe/place-x", "2048/slide", "go/capture",
-      "common/new-record", "common/ui-click", "common/toggle", "common/error"
+      "airplane/roll", "airplane/move", "airplane/takeoff", "airplane/jump", "airplane/crash",
+      "airplane/arrive", "airplane/win", "airplane/lose", "airplane/draw",
+      "common/ui-click", "common/toggle", "common/error"
     ]);
   }
   function sfx(name, opts) {
@@ -1973,11 +1975,13 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   /* ------------------------------ 动作与音效 ------------------------------ */
   function playActionSfx(events) {
     function has(type) { return events.some(function (e) { return e.type === type; }); }
-    if (has("capture")) sfx("go/capture", { gain: 0.85 });
-    if (has("win")) sfx("common/new-record", { gain: 0.9 });
-    else if (has("finish")) sfx("common/new-record", { gain: 0.78 });
-    else if (has("jump") || has("fly")) sfx("2048/slide", { gain: 0.8 });
-    else if (has("move") || has("takeoff")) sfx("tictactoe/place-x", { gain: 0.8 });
+    // 本页专属音效：撞子/到达/跳跃/起飞/滑行/胜利；一个事件序列里同一类只播一次。
+    if (has("capture")) sfx("airplane/crash");
+    if (has("win")) sfx("airplane/win");
+    else if (has("finish")) sfx("airplane/arrive");
+    else if (has("jump") || has("fly")) sfx("airplane/jump");
+    else if (has("takeoff")) sfx("airplane/takeoff");
+    else if (has("move")) sfx("airplane/move");
     if (has("pass")) sfx("common/ui-click", { gain: 0.55 });
   }
 
@@ -2019,7 +2023,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     }
     state = next;
     animateDie();
-    sfx("go/place", { gain: 0.8 });
+    sfx("airplane/roll");
     renderAll({ focus: "auto-roll" });
   }
 
@@ -2110,7 +2114,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
       return;
     }
     state = next;
-    sfx("common/new-record", { gain: 0.85 });
+    sfx("airplane/win");
     recordResult();
     renderAll({ focus: "result" });
   }

@@ -22,8 +22,8 @@
     · 暗棋遮屏两段式：走完一步 → 留当前方视角看结果（handoffPending，只读）→
       点「交给对方 · 遮屏」→ 全屏陶土遮罩（棋盘 DOM 清空且 inert）→ 对方点
       「我是 X，查看棋盘」才按他的视角重绘。开局先罩住等先手确认。
-    · 音效：/js/game-sfx.js?v=1，固定用 sfx 目录已有事件（common/ui-click、toggle、
-      error、chess/move、chess/capture、go/win、go/lose）与共享 .game-sfx-toggle。
+    · 音效：/js/game-sfx.js?v=2，本页专属 junqi/flip、move、capture、engineer、bomb、
+      flag、win、lose、draw（common/ui-click/toggle/error 仅用于通用按钮与错误）与共享 .game-sfx-toggle。
     · 本地存储：只写 junqi_stats_v1（{version:1, games}）记本机完成局数，不上榜。
     · 联机模式（2026-12-29）：共享 /js/online-client.js?v=1 负责联机入口/双入口弹窗、
       游客与账号身份、大厅、邀请、开始/踢人/离开、共享对局条（求和/认输）；本页只做
@@ -41,7 +41,7 @@
       /assets/icons/icon-game-junqi.png 与 OG 分享图 /assets/share/og-junqi.png?v=1。
   【入口与依赖】head：site-config.js?v=9、gate.js?v=6（defer）、bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1（+ defer
-    site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=1、
+    site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=2、
     /js/online-client.js?v=1、本页脚本、/site-shell.js?v=30（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
@@ -569,7 +569,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
             <p class="jq-shield-kicker">暗棋 · 回合遮屏</p>
             <p class="jq-shield-title" id="jq-shield-title">请把设备交给 莓红方</p>
             <p class="jq-shield-text">棋盘已经罩住，未公开的棋子不会显示。准备好后查看自己的棋子。</p>
-            <button type="button" class="mm-btn jq-btn jq-btn--gold jq-btn--lg" id="jq-reveal-btn" data-game-sfx-click="common/ui-click">我是莓红方，查看棋盘</button>
+            <button type="button" class="mm-btn jq-btn jq-btn--gold jq-btn--lg" id="jq-reveal-btn">我是莓红方，查看棋盘</button>
           </div>
         </div>
       </div>
@@ -738,7 +738,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 </dialog>
 
 <script src="junqi-rules.js?v=1"></script>
-<script src="/js/game-sfx.js?v=1"></script>
+<script src="/js/game-sfx.js?v=2"></script>
 <script src="/js/online-client.js?v=1"></script>
 <script>
 /* ============================================================================
@@ -765,7 +765,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   var STAR = "M12 1.6c.7 5.6 4.2 9.1 9.8 9.8-5.6.7-9.1 4.2-9.8 9.8-.7-5.6-4.2-9.1-9.8-9.8 5.6-.7 9.1-4.2 9.8-9.8Z";
   var STATS_KEY = "junqi_stats_v1";
   var DEBUG = /(?:^|[?&])debug=1(?:&|$)/.test(window.location.search);
-  var PRELOAD = ["common/ui-click", "common/toggle", "common/error", "chess/move", "chess/capture", "go/win", "go/lose"];
+  var PRELOAD = ["common/ui-click", "common/toggle", "common/error", "junqi/flip", "junqi/move", "junqi/capture", "junqi/engineer", "junqi/bomb", "junqi/flag", "junqi/win", "junqi/lose", "junqi/draw"];
 
   /* 特殊棋子（军旗/地雷/炸弹）的原创抽象图形；全部 currentColor + 内联 SVG，不用图片。 */
   var GLYPHS = {
@@ -865,6 +865,15 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     try {
       if (window.GameSFX && typeof window.GameSFX.play === "function") window.GameSFX.play(name, opts || {});
     } catch (e) { /* 音效失败绝不影响下棋 */ }
+  }
+  // 碰子结果 → 本页专属音效（工兵挖雷 / 炸弹 / 夺旗 / 普通吃子）；无战斗走子用 junqi/move。
+  function junqiBattleSfx(battle) {
+    if (!battle) return "junqi/move";
+    if (battle.flagCaptured) return "junqi/flag";
+    var a = battle.attackerType, d = battle.defenderType;
+    if (a === "bomb" || d === "bomb") return "junqi/bomb";
+    if ((a === "engineer" && d === "mine") || (a === "mine" && d === "engineer")) return "junqi/engineer";
+    return "junqi/capture";
   }
   function announce(message) {
     if (!els.live) return;
@@ -1363,7 +1372,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     state = next;
     selected = null;
     legalDests = [];
-    if (next.lastBattle) sfx("chess/capture"); else sfx("chess/move");
+    sfx(next.lastBattle ? junqiBattleSfx(next.lastBattle) : "junqi/move");
     var over = state.status === "won";
 
     if (mode === "dark" && !over) {
@@ -1384,7 +1393,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     rovingPos = to;
     if (over) {
       recordGameEnd();
-      sfx("go/win");
+      sfx("junqi/win");
     }
     render();
     if (over) {
@@ -1480,6 +1489,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   function confirmReveal() {
     if (online.active) return;
     if (shieldSeat === null) return;
+    sfx("junqi/flip");
     var seat = shieldSeat;
     shieldSeat = null;
     viewerSeat = seat;
@@ -1559,7 +1569,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     viewerSeat = state.turn;
     pendingResignSeat = 0;
     recordGameEnd();
-    sfx("go/lose");
+    sfx("junqi/lose");
     render();
     announce(seatName(seat) + "认输，" + seatName(R.otherSeat(seat)) + "获胜。全盘棋子已揭晓。");
     closeDialog(els.resignDialog);
@@ -1879,17 +1889,19 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     var act = entry && entry.action ? entry.action : {};
     var view = online.view;
     var lm = view && view.lastMove ? view.lastMove : null;
-    var captured = false;
-    if (lm && lm.from === act.from && lm.to === act.to && lm.seat === onlineSeatSide(entry.seat)) {
-      captured = !!(lm.outcome && lm.outcome !== "move");
+    var battle = null;
+    if (lm && lm.from === act.from && lm.to === act.to && lm.seat === onlineSeatSide(entry.seat) &&
+        lm.outcome && lm.outcome !== "move") {
+      var b = view && view.lastBattle;
+      battle = (b && b.attackerId === lm.pieceId && b.defenderId === lm.targetId) ? b : {};
     }
-    if (captured) sfx("chess/capture"); else sfx("chess/move");
+    sfx(battle ? junqiBattleSfx(battle) : "junqi/move");
   }
 
   function playOnlineResultSfx(room) {
     var winners = room && room.result && Array.isArray(room.result.winnerSeats) ? room.result.winnerSeats : [];
-    if (!winners.length) { sfx("common/toggle"); return; }
-    if (winners.indexOf(online.seat) >= 0) sfx("go/win"); else sfx("go/lose");
+    if (!winners.length) { sfx("junqi/draw"); return; }
+    if (winners.indexOf(online.seat) >= 0) sfx("junqi/win"); else sfx("junqi/lose");
   }
 
   function onlineLogSeat(seat) { return onlineSeatSide(seat) || 1; }
