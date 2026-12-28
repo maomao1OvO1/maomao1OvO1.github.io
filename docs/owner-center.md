@@ -1,7 +1,7 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 塔防 v9.20 同步轮：`sw.js` `maomao-v138`、`main.js?v=43`、`site-config.js?v=9`、`site-shell.js?v=29`、`owner/owner.css?v=7`、`owner/owner.js?v=14`、`owner/owner-nav.js?v=3`、`owner/owner-admin.css?v=3`、`owner/honeypot.js?v=3`、`owner/visit-log.js/css?v=2`、`tts-web/sw.js` `tts-web-v41`）。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 塔防 v9.21 安装修复轮：`sw.js` `maomao-v139`、`main.js?v=44`、`site-config.js?v=9`、`site-shell.js?v=29`、`owner/owner.css?v=7`、`owner/owner.js?v=14`、`owner/owner-nav.js?v=3`、`owner/owner-admin.css?v=3`、`owner/honeypot.js?v=3`、`owner/visit-log.js/css?v=2`、`tts-web/sw.js` `tts-web-v41`）。
 
 ## 2026-12-28 · 访问日志 v2：风险标记、按 IP 关联与安全告警
 
