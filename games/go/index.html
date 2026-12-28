@@ -20,7 +20,7 @@
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
        startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()。
-       几何：每个 .cell 中心就是横竖线交叉点；.board 背景 tile 在每格 50% 处画线，星位和 .stone 都居中在格心，
+       几何：每个 .cell 中心就是横竖线交叉点；.go-lines SVG 线层在每格 50% 处画线，星位和 .stone 都居中在格心，
        点击某格即取最近的交叉点。
      【数据流】boardData[行][列]（0 空/1 黑/2 白）是唯一棋盘数据源 → drawBoard() 渲染 .stone；playMove() 负责
        落子/提子/换手，并维护 boardHistory、moveHistory；turn 为 "black"/"white"，颜色数值为 1/2。
@@ -108,24 +108,23 @@ body {
    桌面仍是最多 360px（上方 2026-10-15 的注释记录了以前写死 360px 导致 320px 屏横向溢出的教训）；
    height:auto + aspect-ratio:1/1 让高度跟着宽度等比，格子自动缩成正方形；box-sizing:border-box 把 padding 算进宽度。
    【2026-12-27 修正：棋子落在交叉点上】旧样式的棋盘线来自每个 .cell 的 1px 边框，线在格子边界；
-   而 .stone 绝对定位在格子中心 → 棋子圆心落在方格中心而不是交叉点。现在 .cell 去掉边框，棋盘线改由 .board 的
-   两层背景渐变按“每格一块 tile、线画在 tile 的 50% 处”平铺得到：
-     · background-size: calc(100% / 19) calc(100% / 19)：tile 恰好是一格；百分比以 content-box 为基准（见下方 background-origin），
-       所以 tile 宽 = (棋盘宽 - 左右 padding 20px) / 19；桌面 360px 时 = 340/19 ≈ 17.895px，390px 手机宽 350px 时 = 330/19 ≈ 17.368px；
-     · background-origin: content-box 让背景的定位原点与百分比尺寸都从“去掉 10px padding 后的内容区”算起，
-       正好与 19×19 个 .cell 占据的内容区重合（默认的 padding-box 原点会多算 padding，导致整体错位 10px）；
-     · 每块 tile 在 50% 处画 1px 宽的竖线/横线（#333，与原边框同色）：第 k 条线的中心 = 内容区起点 + (k + 0.5) × 格距，
-       而第 k 个 .cell 的中心 = 内容区起点 + (k + 0.5) × 格距，两者是同一个公式，所以 19 条横线、19 条竖线全部穿过格子中心；
-     · 最外圈线只连到最外一圈交叉点，线到棋盘边缘的距离 = 10px padding + 半格 ≈ 18.95px（桌面），上下左右对称；
-       tile 只铺在 content-box 内，不会画进 padding 区，也不会被裁切；
+   而 .stone 绝对定位在格子中心 → 棋子圆心落在方格中心而不是交叉点。现在 .cell 去掉边框，棋盘线改由内容区内的
+   内联 SVG .go-lines 线层绘制（2026-12-28 修复：线层不再直接挂在 .board 背景上）：
+     · .go-lines 绝对定位在内容区（left/top:10px，宽高 100% - 20px），恰好覆盖 19×19 个 .cell，不进入 padding，pointer-events:none 不抢点击；
+     · viewBox="0 0 19 19" + preserveAspectRatio="none"：第 k 条竖线在 x=k+0.5，第 k 条横线在 y=k+0.5，
+       而第 k 个 .cell 的中心 = (k+0.5) × 格距，所以横竖各 19 条线都穿过格子中心；
+     · 线层没有 padding，38 条线只画在自己的内容区内，不会在右/下 padding 里多出第 20 条线；
+       外框线到木板边缘的距离 = 10px padding + 半格，上下左右对称；
      · 星位 .cell.star::before 用 left/top:50% 画在格心，棋子 .stone 用 top/left:50% + translate(-50%,-50%) 居中在格心。
-   结论：线、棋子圆心、星位、点击热区（.cell 的整个方形区域，即最近的交叉点）四者共用一个坐标——格子中心。
+   结论：线、棋子圆心、星位、点击热区（.cell 的整个方形区域，即最近的交叉点，另有 .board padding 的最近点回退）四者共用一个坐标——格子中心。
    亮/暗主题共用同一块木色棋盘（#dca85d 底 + #333 线）；黑子 #1E1929、白子 #FBF9FE 带 1px #555 描边，两种主题都可辨。 */
 /* ===== 棋盘 ===== */
 
 .board {
 
     margin:40px auto;
+
+    position:relative;
 
     /* 2026-10-15 修（手机端适配）：原来是死值 width:360px; height:360px，
        320px 宽的窄屏上会把整页顶宽 48px（实测：文档宽 368 / 视口 320）。
@@ -140,30 +139,8 @@ body {
 
     aspect-ratio:1 / 1;
 
-    /* 棋盘底色先单独声明；线由下方 background-image 的 tile 平铺绘制（不再用 .cell 边框） */
+    /* 棋盘底色只铺木色；线由下方内联 SVG .go-lines 画在内容区，不进入 padding */
     background-color:#dca85d;
-
-    /* 2026-12-27：两层渐变 —— 第一层在 tile 的 50% 处画竖线（to right），第二层在 50% 处画横线（to bottom），线宽 1px（#333） */
-    background-image:
-        linear-gradient(
-            to right,
-            transparent calc(50% - 0.5px),
-            #333 calc(50% - 0.5px),
-            #333 calc(50% + 0.5px),
-            transparent calc(50% + 0.5px)
-        ),
-        linear-gradient(
-            to bottom,
-            transparent calc(50% - 0.5px),
-            #333 calc(50% - 0.5px),
-            #333 calc(50% + 0.5px),
-            transparent calc(50% + 0.5px)
-        );
-
-    /* 每块 tile 恰好一格大小（100% 的 1/19）；content-box 原点让 tile 与 19×19 个 .cell 的内容区完全重合 */
-    background-origin: content-box;
-    background-size: calc(100% / 19) calc(100% / 19);
-    background-repeat: repeat;
 
     display:grid;
 
@@ -177,6 +154,40 @@ body {
 
 }
 
+/* 棋盘线层：内联 SVG 只覆盖 10px padding 以内的 19×19 内容区（与 .cell 内容区完全重合），
+   viewBox 0 0 19 19 的坐标 0.5..18.5 正好落在 19 个格子的中心；pointer-events:none 不抢点击，
+   vector-effect:non-scaling-stroke 让线宽固定 1px。相比把渐变 tile 直接铺在 .board 背景上，
+   线层不会进入 padding，不会在右/下多出第 20 条线，也不会因整数像素取整少画一条。 */
+.go-lines {
+
+    position:absolute;
+
+    left:10px;
+
+    top:10px;
+
+    width:calc(100% - 20px);
+
+    height:calc(100% - 20px);
+
+    pointer-events:none;
+
+    z-index:0;
+
+    overflow:visible;
+
+}
+
+.go-lines line {
+
+    stroke:#333;
+
+    stroke-width:1;
+
+    vector-effect:non-scaling-stroke;
+
+}
+
 /* 区块（历史媒体查询，2026-12-27 已移除）：这里原本有一段 @media (max-width:400px){ .stone{ width:12px; height:12px } }，
    想在窄屏把固定 18px 的棋子缩到 12px。但它写在后面 .stone 基础规则（18px）之前，两者选择器权重相同，
    同权重后写者生效 → 12px 实际从来没有生效（既有样式顺序问题）。
@@ -186,10 +197,11 @@ body {
 
 
 /* 区块：棋盘格子 —— .cell
-   【2026-12-27】去掉了原来的 1px #333 边框：线已改由 .board 背景 tile 画在每格中心（见上方“棋盘容器”说明），
+   【2026-12-27】去掉了原来的 1px #333 边框：线已改由 .go-lines SVG 线层画在每格中心（见上方“棋盘容器”说明），
    若保留边框线会跑到格子边界上、与交叉点错开。现在 .cell 只是不可见的命中热区 + 定位父级：
    position:relative 让内部的 .stone（absolute + top/left 50% + translate）相对格子中心定位；
-   361 个格子由主脚本用 for 循环按行优先创建并绑定 onclick，点击任何一格都映射到该格中心这个最近的交叉点。
+   361 个格子由主脚本用 for 循环按行优先创建并绑定 onclick，点击任何一格都映射到该格中心这个最近的交叉点；
+   .board 的 10px padding 空白区也会按最近交叉点夹取到 0..18 落子（见 goBoardClick），不会有“表层的线点不动”。
    格子自身没有边框后，每个 .cell 的实际宽高就是格距，百分比定位/尺寸都以它为基准。 */
 .cell {
 
@@ -529,11 +541,16 @@ AI先手：关闭
 
 
 <!-- 区块：棋盘 —— .board 是空的 CSS Grid 容器，主脚本紧接着生成 361 个 .cell 并 append 进来；.stone 由 drawBoard() 按 boardData 重绘。 -->
-<!-- 几何说明：.board 的背景 tile 把 19 条横线/19 条竖线画在每个 .cell 的正中心（交叉点）；
-     每个 .cell 同时是该交叉点的点击热区，星位用 .cell.star::before 画在同一个格心，.stone 也居中在格心，四者对齐。
+<!-- 几何说明：.board 内的 .go-lines SVG 线层只覆盖 padding 以内的内容区，把 19 条横线/19 条竖线画在每个 .cell 的正中心（交叉点）；
+     每个 .cell 同时是该交叉点的点击热区，.board 的 padding 空白区也会按最近交叉点落子；星位用 .cell.star::before 画在同一个格心，.stone 也居中在格心，四者对齐。
      2026-12-27 无障碍修复：.board 作为 role=grid 可聚焦区域（aria-label + 说明），只有当前格 tabindex=0（roving tabindex），
      方向键在 361 格间移动、Enter/Space 落子；每格是 role=gridcell，中文可访问名称由脚本按 boardData 更新。 -->
-<div class="board" id="go-board" role="grid" aria-label="19 路围棋棋盘" aria-describedby="go-board-help" aria-rowcount="19" aria-colcount="19"></div>
+<div class="board" id="go-board" role="grid" aria-label="19 路围棋棋盘" aria-describedby="go-board-help" aria-rowcount="19" aria-colcount="19">
+  <svg class="go-lines" viewBox="0 0 19 19" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <line x1="0.5" y1="0" x2="0.5" y2="19"></line><line x1="1.5" y1="0" x2="1.5" y2="19"></line><line x1="2.5" y1="0" x2="2.5" y2="19"></line><line x1="3.5" y1="0" x2="3.5" y2="19"></line><line x1="4.5" y1="0" x2="4.5" y2="19"></line><line x1="5.5" y1="0" x2="5.5" y2="19"></line><line x1="6.5" y1="0" x2="6.5" y2="19"></line><line x1="7.5" y1="0" x2="7.5" y2="19"></line><line x1="8.5" y1="0" x2="8.5" y2="19"></line><line x1="9.5" y1="0" x2="9.5" y2="19"></line><line x1="10.5" y1="0" x2="10.5" y2="19"></line><line x1="11.5" y1="0" x2="11.5" y2="19"></line><line x1="12.5" y1="0" x2="12.5" y2="19"></line><line x1="13.5" y1="0" x2="13.5" y2="19"></line><line x1="14.5" y1="0" x2="14.5" y2="19"></line><line x1="15.5" y1="0" x2="15.5" y2="19"></line><line x1="16.5" y1="0" x2="16.5" y2="19"></line><line x1="17.5" y1="0" x2="17.5" y2="19"></line><line x1="18.5" y1="0" x2="18.5" y2="19"></line>
+    <line x1="0" y1="0.5" x2="19" y2="0.5"></line><line x1="0" y1="1.5" x2="19" y2="1.5"></line><line x1="0" y1="2.5" x2="19" y2="2.5"></line><line x1="0" y1="3.5" x2="19" y2="3.5"></line><line x1="0" y1="4.5" x2="19" y2="4.5"></line><line x1="0" y1="5.5" x2="19" y2="5.5"></line><line x1="0" y1="6.5" x2="19" y2="6.5"></line><line x1="0" y1="7.5" x2="19" y2="7.5"></line><line x1="0" y1="8.5" x2="19" y2="8.5"></line><line x1="0" y1="9.5" x2="19" y2="9.5"></line><line x1="0" y1="10.5" x2="19" y2="10.5"></line><line x1="0" y1="11.5" x2="19" y2="11.5"></line><line x1="0" y1="12.5" x2="19" y2="12.5"></line><line x1="0" y1="13.5" x2="19" y2="13.5"></line><line x1="0" y1="14.5" x2="19" y2="14.5"></line><line x1="0" y1="15.5" x2="19" y2="15.5"></line><line x1="0" y1="16.5" x2="19" y2="16.5"></line><line x1="0" y1="17.5" x2="19" y2="17.5"></line><line x1="0" y1="18.5" x2="19" y2="18.5"></line>
+  </svg>
+</div>
 <p id="go-board-help" class="go-board-help" style="font-size:14px;margin:0 auto 4px;max-width:360px;">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。</p>
 
 <!-- 区块（2026-12-27 新增）：坐标落子替代入口。19 路棋盘在 320/390 宽时单格约 14–17px，无法做到 44px 触控目标；
@@ -850,7 +867,7 @@ let index=0;
 
 // 创建 361 个 .cell，按行优先顺序 append 到 .board；DOM 下标 i 与 drawBoard() 的 i*19+j 一一对应。
 // x=Math.floor(i/19) 是行、y=i%19 是列；let 每轮迭代独立作用域，onclick 闭包捕获的是本轮 x/y（不会全指向最后一格）。
-// 2026-12-27：每个 .cell 的中心就是棋盘交叉点（线由 .board 背景 tile 画在每格 50% 处，见 CSS“棋盘容器”说明）；
+// 2026-12-27：每个 .cell 的中心就是棋盘交叉点（线由 .go-lines SVG 线层画在每格 50% 处，见 CSS“棋盘容器”说明）；
 // 这里给 9 个标准星位的格子加 .star 类（第 4/10/16 路，即下标 3/9/15 的行列两两组合），CSS 用 ::before 在格心画星位点。
 for(let i=0;i<19*19;i++){
 
@@ -972,6 +989,39 @@ function goCellClick(x, y) {
     }
 
 }
+// 2026-12-28：.board 的 padding 空白区也映射到最近交叉点。
+// 旧实现只监听 .cell，而 background-repeat 曾把线画进右/下 padding，出现“看得到最外线却点不动”的死区；
+// 现在线层已收回 .go-lines 内容区，同时把 padding 点击按最近交叉点夹取到 0..18，仍走 goCellClick 的统一闸门，
+// 与 .cell 的 onclick、键盘、坐标输入完全同一条落子路径（不会一次点击落两子）。
+function goBoardPointToCell(clientX, clientY) {
+    let rect = board.getBoundingClientRect();
+    let cs = getComputedStyle(board);
+    let padL = parseFloat(cs.paddingLeft) || 0;
+    let padT = parseFloat(cs.paddingTop) || 0;
+    let padR = parseFloat(cs.paddingRight) || 0;
+    let padB = parseFloat(cs.paddingBottom) || 0;
+    let contentW = rect.width - padL - padR;
+    let contentH = rect.height - padT - padB;
+    if (contentW <= 0 || contentH <= 0) return null;
+    let stepX = contentW / 19, stepY = contentH / 19;
+    // 交叉点中心 = padding 起点 + (k+0.5)×格距；反推最近的 k 再夹到 0..18。
+    let x = Math.round((clientY - rect.top - padT) / stepY - 0.5);
+    let y = Math.round((clientX - rect.left - padL) / stepX - 0.5);
+    x = Math.max(0, Math.min(18, x));
+    y = Math.max(0, Math.min(18, y));
+    return { x: x, y: y };
+}
+// .board 点击委托：只处理“落在棋盘本身、不在 .cell 内”的点击（即 10px padding 空白区）；
+// 点在 .cell/棋子/星位上时事件目标是 .cell 或其后代，直接放行给原来的 cell.onclick，避免双落子。
+function goBoardClick(e) {
+    if (e.target && e.target.closest && e.target.closest(".cell")) return;
+    if (e.target !== board) return;
+    let pt = goBoardPointToCell(e.clientX, e.clientY);
+    if (!pt) return;
+    // 若焦点原本就在棋盘内，把 roving 焦点同步到 padding 映射点，之后方向键从新位置继续；不主动抢焦点。
+    if (document.activeElement && board.contains(document.activeElement)) goMoveFocus(pt.x, pt.y, false);
+    goCellClick(pt.x, pt.y);
+}
 // 格子的中文可访问名称：坐标 + 当前状态（0 空 / 1 黑子 / 2 白子）。
 function goCellName(i, j) {
     let v = boardData[i] ? boardData[i][j] : 0;
@@ -1077,6 +1127,8 @@ function goCoordSubmit(e) {
 }
 // 给 .board 注册委托键盘事件（只需一次；格子是脚本生成后 append 进来的）。
 board.addEventListener("keydown", goKeyDown);
+// 2026-12-28：棋盘 padding 空白区点击也映射到最近交叉点（.cell 内点击不经过这里，避免双落子）。
+board.addEventListener("click", goBoardClick);
 // focusin 同步：鼠标/触屏点格、Tab 进入棋盘时把 goFocus 同步成实际获得焦点的格（重绘后焦点保留在该格）。
 board.addEventListener("focusin", function (e) {
     let cell = e.target && e.target.closest ? e.target.closest(".cell") : null;
