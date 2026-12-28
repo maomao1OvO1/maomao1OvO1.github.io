@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ============================================================
-  airplane.html —— 飞机棋（经典四人飞行棋 · 本地 2–4 人同屏）
+  airplane.html —— 飞机棋（经典四人飞行棋 · 本地 2–4 人同屏 + 联机 2–4 人）
   ------------------------------------------------------------
   【文件用途】maomaowang.top 本地可玩的经典飞行棋：4 色 × 4 架飞机、52 格公共
     跑道、同色跳格 + 虚线捷径、撞子/叠子、6 格终点通道与精确到达、掷 6 起飞与
@@ -12,6 +12,10 @@
     状态 = AirplaneRules.createInitialState → rollDice → applyAction / resign。
   【数据与存储】
     · 当前对局只在内存；刷新/关闭页面会重开（本地战绩保留）。
+    · 联机（本地 + 联机 游客/账号 双入口）：由共享 /js/online-client.js 提供入口、
+      大厅、邀请、共享对局条和轮询；服务端权威生成骰子/合法移动/终局，本页在线分支
+      只渲染 room.state、发送 {roll}/{move,plane}/{pass} 意图、显示 room.result；
+      联机不写本地战绩、不接排行榜/reportScore。
     · 本地战绩键 airplane_local_stats_v1：{version, games, wins{red,yellow,blue,green},
       lastWinner, lastReason, lastPlayers, lastAt}。只在本机，不上传、不接排行榜、
       不写任何 scores 键。清空只删这一个键。
@@ -34,15 +38,19 @@
     站点维护，不在本文件范围）。head 共享：site-config.js?v=9、defer gate.js?v=6；
     bg.css?v=8、responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1 +
     defer site-icons.js?v=1；页面末尾 game-sfx.js?v=1、airplane-rules.js?v=1、
-    defer site-shell.js?v=29。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
+    /js/online-client.js?v=1（仅联机入口，免登录路径不加载 Firebase）、
+    defer site-shell.js?v=30。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
     · 标题图标 /assets/icons/icon-game-airplane.png（站点统一生成）；分享图
     /assets/share/og-airplane.png?v=1（由站点分享图流程生成，本页只写 meta）。
     · 页面使用自己的 icon/OG；不引用其它游戏专属资源。
   【自动化与注入】
-    · window.__AIRPLANE_TEST_ROLL__（仅本地自动化验收用）：若为函数，页面掷骰时会
+    · window.__AIRPLANE_TEST_ROLL__（仅本地同屏/自动化验收用；联机模式忽略）：若为函数，页面掷骰时会
       调用它并取 1–6 的整数作为固定点数；返回其它值时回退到安全随机数。正常路径用
       crypto.getRandomValues（不可用时 Math.random）。不改变规则模块。
-    · window.AirplanePage.getState() 返回当前状态公开克隆（供验收/调试，无隐藏信息）。
+    · window.AirplanePage.getState() 返回当前状态公开克隆（供验收/调试，无隐藏信息）；
+      isOnline()/getOnlineRoom() 供联机验收读取服务端房间视图（只读）。
+    · 在线模式由 MMOnline.mount 回调开启：服务端骰子/可行动作来自 room.state；
+      页面不调用本地 rollDice/applyAction，不在线模式下写本地战绩或调用 reportScore。
   【修改注意】改规则先改 airplane-rules.js 及其测试 games/test/airplane-rules.test.cjs，
     并同步本页规则弹窗；不要改本地战绩键名、不要接入上报、不要引入外链资源或 emoji 美术。
     棋盘几何全部来自 AirplaneRules.getBoardLayout()，不要在页面硬编码格子坐标。
@@ -55,7 +63,7 @@
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="飞机棋（四人飞行棋）—— 经典规则：掷 6 起飞与再掷、同色格跳 4 格、虚线捷径飞 12 格、撞子与叠子、精确点数进终点；支持本地 2–4 人同屏，星屑软陶自绘棋盘。">
+<meta name="description" content="飞机棋（四人飞行棋）—— 经典规则：掷 6 起飞与再掷、同色格跳 4 格、虚线捷径飞 12 格、撞子与叠子、精确点数进终点；支持本地 2–4 人同屏与联机 2–4 人（免登录游客/账号双入口，服务端权威），星屑软陶自绘棋盘。">
 <meta name="theme-color" content="#1a0d2d">
 <title>飞机棋 · 毛毛的网站</title>
 
@@ -784,6 +792,13 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   .ap-btn.mm-btn,.ap-token.mm-btn,.ap-player{transition:none !important;}
   .ap-chip,.ap-badge{transform:none !important;}
 }
+/* 联机入口/对局条：内联进本地版式，避免浮动遮挡按钮与棋盘 */
+.ap-hero-actions .mm-online-entry{margin:0;min-height:42px;padding:0 15px 0 12px;font-size:14px}
+.ap-online-bar{width:100%}
+.ap-online-bar .mm-online-bar--inline{margin:8px 0 2px}
+@media (max-width:520px){
+  .ap-hero-actions .mm-online-entry{flex:1 1 100%;justify-content:center}
+}
 </style>
 </head>
 
@@ -803,11 +818,11 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
       <div class="ap-hero-inner">
         <p class="ap-kicker">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1.2c1.15 6.2 4.6 9.65 10.8 10.8-6.2 1.15-9.65 4.6-10.8 10.8C10.85 16.6 7.4 13.15 1.2 12 7.4 10.85 10.85 7.4 12 1.2z"/></svg>
-          小游戏 · 经典四人飞行棋 · 本地同屏
+          小游戏 · 经典四人飞行棋 · 本地同屏 / 联机
         </p>
         <h1>
           <img class="mm-emoji-icon" src="/assets/icons/icon-game-airplane.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" fetchpriority="high">
-          飞机棋 <span class="ap-badge">2–4 人同屏</span>
+          飞机棋 <span class="ap-badge">2–4 人 · 本地/联机</span>
         </h1>
         <p class="mm-lead">通行经典玩法：掷出 6 起飞并再掷，绕 52 格公共跑道，同色格跳 4 格、虚线捷径飞 12 格，撞子回机场，点数恰好进终点。先让 4 架飞机全部到达中心者获胜。</p>
         <div class="ap-hero-actions">
@@ -879,6 +894,8 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
               <button type="button" class="mm-btn ap-btn ap-btn--sm" id="resignBtn" data-game-sfx-click="common/ui-click">认输</button>
             </div>
           </div>
+
+          <div id="onlineBar" class="ap-online-bar" aria-label="联机对局控制"></div>
 
           <div class="ap-players" id="players" role="list" aria-label="玩家与进度"></div>
 
@@ -982,12 +999,12 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
       <h2 id="rulesTitle">飞机棋规则 · 本页版本</h2>
       <button type="button" class="mm-btn ap-btn ap-btn--sm" id="rulesCloseBtn" data-game-sfx-click="common/ui-click">关闭</button>
     </div>
-    <div class="ap-modal-body" id="rulesBody">
+    <div class="ap-modal-body" id="rulesBody" tabindex="0" role="region" aria-label="规则正文（可滚动）">
       <p class="ap-rules-lead">本页采用公开资料中常见的<strong>经典飞行棋规则</strong>（不是原创玩法，也不改动经典核心机制）。各地细则略有差异，下面写明本页固定的版本；最后一节逐条列出与其它常见版本的差异。</p>
 
       <h3>目标与座位</h3>
       <ul>
-        <li>本地 <strong>2–4 人同屏</strong>，每人 4 架飞机：2 人用红、黄；3 人用红、黄、蓝；4 人用红、黄、蓝、绿。按 红 → 黄 → 蓝 → 绿 轮流行动，当前行动者操作。</li>
+        <li><strong>本地同屏 2–4 人</strong>（同一台设备轮流操作）；也可<strong>联机 2–4 人</strong>（免登录游客或站内账号登录，同一批房间、权限相同）。每人 4 架飞机：2 人用红、黄；3 人用红、黄、蓝；4 人用红、黄、蓝、绿。按 红 → 黄 → 蓝 → 绿 轮流行动，当前行动者操作。</li>
         <li><strong>先让 4 架飞机全部到达中心终点者获胜</strong>，对局立即结束。</li>
       </ul>
 
@@ -1045,7 +1062,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
         <div class="ap-diff-row"><dt>多人结束</dt><dd>本页首个完成 4 架者获胜即结束；部分版本继续排完名次或设有淘汰。</dd></div>
         <div class="ap-diff-row"><dt>认输</dt><dd>本页仅 2 人局可认输；3–4 人局只能重新开始。</dd></div>
       </dl>
-      <p class="ap-modal-note">本地战绩只保存在本机（airplane_local_stats_v1），不上传网络、不参与任何排行榜。当前对局只存内存，刷新页面会重开；骰子由浏览器安全随机数（加密随机源）生成，自动化验收时可由页面注入固定点数。</p>
+      <p class="ap-modal-note">本地战绩只保存在本机（airplane_local_stats_v1），不上传网络、不参与任何排行榜；<strong>联机对局不写本地战绩、不调用 score 上报/排行榜</strong>。本地同屏的当前对局只存内存，刷新页面会重开；本地骰子由浏览器安全随机数（加密随机源）生成，自动化验收时可由页面注入固定点数。<strong>联机模式</strong>下骰子、合法可动飞机与终局由服务端权威生成/判定，本页只发送掷骰/移动/让过意图并渲染服务端房间视图；认输与求和由共享联机对局条发起。</p>
     </div>
     <div class="ap-modal-foot">
       <button type="button" class="mm-btn ap-btn ap-btn--primary" id="rulesDoneBtn" data-game-sfx-click="common/ui-click">知道了，开始玩</button>
@@ -1055,6 +1072,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
 
 <script src="/js/game-sfx.js?v=1"></script>
 <script src="airplane-rules.js?v=1"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script>
 /* ============================================================================
    飞机棋页面脚本
@@ -1141,6 +1159,174 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   var lastRulesOpener = null;
   var dieTimer = 0;
 
+  /* ------------------------------ 联机独立状态（不改本地规则） ------------------------------ */
+  // 本地同屏的 state 仍由 AirplaneRules 驱动；进入联机后 state 只是服务端 room.state 的
+  // 只读渲染副本，页面不调用 rollDice/applyAction 决定任何结果。离开联机恢复进入前的本地快照。
+  var online = {
+    mode: false, room: null, session: null, mySeat: -1, busy: false,
+    hasPlayingBaseline: false, lastActionCount: -1, finishedSfx: false,
+    localSnapshot: null
+  };
+  function onlineEsc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function onlineWaiting() { return !!(online.mode && online.room && online.room.status === "waiting"); }
+  function onlineIsFinished() { return !!(online.mode && online.room && online.room.status === "finished"); }
+  function onlineMyTurnRaw() {
+    return !!(online.mode && online.room && online.room.status === "playing" && state &&
+      typeof online.room.turnSeat === "number" && online.room.turnSeat === online.mySeat);
+  }
+  function onlineCanAct() { return onlineMyTurnRaw() && !online.busy; }
+  function onlineSeatLabel(seat) {
+    var room = online.room;
+    if (room && Array.isArray(room.seats) && room.seats[seat] && room.seats[seat].nickname) {
+      return String(room.seats[seat].nickname);
+    }
+    if (state && state.players && state.players[seat]) return NAME[state.players[seat].color] || ("座位 " + (seat + 1));
+    return "座位 " + (seat + 1);
+  }
+  function onlineWinners() {
+    var r = online.room && online.room.result;
+    return r && Array.isArray(r.winnerSeats) ? r.winnerSeats.slice() : [];
+  }
+  function onlineResultHeadline() {
+    var winners = onlineWinners();
+    if (!winners.length) return "平局";
+    if (winners.length === 1) {
+      return winners[0] === online.mySeat ? "你赢了！" : onlineSeatLabel(winners[0]) + " 获胜！";
+    }
+    var meIn = winners.indexOf(online.mySeat) >= 0;
+    var others = winners.filter(function (s) { return s !== online.mySeat; }).map(onlineSeatLabel);
+    return (meIn ? "你与 " : "") + others.join("、") + " 获胜！";
+  }
+  function onlineResultSummary() {
+    var r = online.room && online.room.result;
+    var s = r && r.summary ? String(r.summary) : "";
+    return s || (onlineWinners().length ? "对局结束" : "所有玩家结束对局");
+  }
+  function onlineMyColor() {
+    if (state && state.players && state.players[online.mySeat]) return state.players[online.mySeat].color;
+    return null;
+  }
+  // 以服务端 room.state 为唯一渲染来源；终局严格按顶层 room.status/result 展示。
+  function syncOnlineView(room) {
+    if (!room || room.status === "waiting" || !room.state || typeof room.state !== "object") return;
+    var firstSync = !online.hasPlayingBaseline;
+    var prev = state ? state : null;
+    // 不伪造 state：和棋/多人认输时规则模块的 state 可能仍是进行中，
+    // 终局一律由顶层 room.status/result 判定（避免公开状态校验因无胜者而报错）。
+    var next = JSON.parse(JSON.stringify(room.state));
+    state = next;
+    online.room = room;
+    if (room.you && typeof room.you.seat === "number") online.mySeat = room.you.seat;
+    if (room.status === "playing") {
+      var count = typeof next.actionCount === "number" ? next.actionCount : -1;
+      if (!firstSync && prev && count !== online.lastActionCount) {
+        var events = Array.isArray(next.lastEvents) ? next.lastEvents : [];
+        var hasRoll = events.some(function (e) { return e.type === "roll"; });
+        if (hasRoll) { animateDie(); sfx("go/place", { gain: 0.8 }); }
+        playActionSfx(events);
+      }
+      online.hasPlayingBaseline = true;
+      online.lastActionCount = count;
+    } else if (room.status === "finished") {
+      if (!firstSync && prev && !online.finishedSfx) {
+        var reason = room.result && room.result.reason;
+        if (reason === "draw") sfx("common/ui-click", { gain: 0.6 });
+        else if (onlineWinners().indexOf(online.mySeat) >= 0) sfx("common/new-record", { gain: 0.9 });
+        else sfx("common/error", { gain: 0.8 });
+      }
+      online.finishedSfx = true;
+      online.hasPlayingBaseline = true;
+    }
+  }
+  function applyOnlineUi() {
+    var chips = document.querySelectorAll(".ap-chip[data-count]");
+    for (var i = 0; i < chips.length; i++) chips[i].disabled = online.mode;
+    el.restartBtn.disabled = online.mode;
+    el.restartBtn.title = online.mode ? "联机对局不能用本地「重新开始」；请用共享对局条的「离开」，或结束后返回大厅" : "";
+    el.playAgainBtn.hidden = online.mode;
+  }
+  function sendOnlineAction(action) {
+    var sess = online.session || (window.MMOnline && window.MMOnline.getSession && window.MMOnline.getSession());
+    if (!sess) {
+      notice = "联机会话尚未就绪，请稍候再试。";
+      renderAll();
+      return Promise.resolve(false);
+    }
+    if (online.busy) return Promise.resolve(false);
+    online.busy = true;
+    notice = "";
+    renderAll();
+    return sess.sendAction(action).then(function () {
+      online.busy = false;
+      renderAll({ focus: state && state.phase === "roll" ? "roll" : (state && state.phase === "move" ? "auto-roll" : "") });
+      return true;
+    }, function (err) {
+      online.busy = false;
+      var retryable = !!(err && err.retryable);
+      notice = "联机：" + ((err && err.message) || "操作失败，请稍后重试") +
+        (retryable ? "（可再点一次，不会重复执行）" : "");
+      sfx("common/error", { gain: 0.8 });
+      if (!retryable && online.session && online.session.refresh) {
+        try { online.session.refresh().catch(function () {}); } catch (e) {}
+      }
+      renderAll();
+      return false;
+    });
+  }
+  function enterOnline(room) {
+    if (!online.mode) {
+      online.localSnapshot = {
+        state: state, playerCount: playerCount, recorded: recorded, notice: notice
+      };
+      online.mode = true;
+      online.busy = false;
+      online.hasPlayingBaseline = false;
+      online.lastActionCount = -1;
+      online.finishedSfx = false;
+      online.room = room;
+      online.mySeat = room && room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+      online.session = (mm && mm.getSession && mm.getSession()) || window.MMOnline.getSession();
+      notice = "";
+      if (!el.rulesModal.hidden) closeRules();
+    }
+  }
+  function handleOnlineRoom(room) {
+    if (!room) return;
+    if (!online.mode) enterOnline(room);
+    online.session = (mm && mm.getSession && mm.getSession()) || online.session;
+    online.room = room;
+    if (room.you && typeof room.you.seat === "number") online.mySeat = room.you.seat;
+    if (room.status === "waiting") {
+      notice = "";
+      renderAll();
+      return;
+    }
+    syncOnlineView(room);
+    var focus = "";
+    if (room.status === "playing" && onlineMyTurnRaw()) focus = state.phase === "move" ? "auto-roll" : "roll";
+    renderAll({ focus: focus });
+  }
+  function leaveOnline() {
+    if (!online.mode) return;
+    var snap = online.localSnapshot;
+    online.mode = false; online.room = null; online.session = null; online.busy = false;
+    online.mySeat = -1; online.hasPlayingBaseline = false; online.lastActionCount = -1;
+    online.finishedSfx = false; online.localSnapshot = null;
+    if (snap && snap.state) {
+      state = snap.state;
+      playerCount = snap.playerCount || 2;
+      recorded = !!snap.recorded;
+      notice = "";
+      renderAll();
+    } else {
+      startNewGame(playerCount || 2, false);
+    }
+  }
+
   /* ------------------------------ 音效 ------------------------------ */
   // 只复用 /sfx/ 已认可的现有事件；首次真实手势前 GameSFX 会静默丢弃，本页不自动播放。
   if (window.GameSFX) {
@@ -1197,6 +1383,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
   // 一局只记一次：2 人局认输也计对方胜；重开/刷新前的未完局不记。
   function recordResult() {
+    if (online.mode) return; // 联机对局由服务端 result 判定，不写本地战绩
     if (recorded || !state || state.phase !== "over" || !state.winner) return;
     recorded = true;
     stats.games += 1;
@@ -1386,7 +1573,23 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   /* ------------------------------ 渲染 ------------------------------ */
   function buildContext() {
     var current = state.players[state.turn].color;
-    var legal = R.getLegalActions(state);
+    var legal;
+    if (online.mode) {
+      // 联机只采用服务端给的当前玩家可行动作（state.legalActions）；缺省时才用本地规则
+      // 做只读提示。非自己回合时不生成本地合法动作，避免把对手动作当成本地可点。
+      legal = [];
+      var myColor = onlineMyColor();
+      if (onlineMyTurnRaw() && state.phase === "move" && myColor) {
+        var rawLegal = Array.isArray(state.legalActions) ? state.legalActions : R.getLegalActions(state);
+        (rawLegal || []).forEach(function (a) {
+          if (a && Number.isInteger(a.pieceId) && (a.type === "takeoff" || a.type === "move")) {
+            legal.push({ type: a.type, color: myColor, pieceId: a.pieceId });
+          }
+        });
+      }
+    } else {
+      legal = R.getLegalActions(state);
+    }
     var actionByPiece = {};
     var previewByPiece = {};
     legal.forEach(function (a) {
@@ -1401,16 +1604,22 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     el.players.textContent = "";
     state.players.forEach(function (pl, idx) {
       var prog = R.getPlayerProgress(state, pl.color);
-      var active = state.phase !== "over" && idx === state.turn;
-      var winner = state.phase === "over" && state.winner === pl.color;
+      var active = state.phase !== "over" && idx === state.turn && !onlineIsFinished();
+      var winner = online.mode
+        ? onlineWinners().indexOf(idx) >= 0
+        : (state.phase === "over" && state.winner === pl.color);
       var chip = document.createElement("div");
       chip.className = "ap-player ap-player--" + pl.color + (active ? " is-active" : "") + (winner ? " is-winner" : "");
       chip.setAttribute("role", "listitem");
       if (active) chip.setAttribute("aria-current", "true");
       var tag = active ? '<em class="ap-player-tag">行动中</em>' : (winner ? '<em class="ap-player-tag">获胜</em>' : "");
+      if (online.mode && idx === online.mySeat) tag = '<em class="ap-player-tag">你 · 座位 ' + (idx + 1) + "</em>" + tag;
+      var displayName = online.mode
+        ? onlineEsc(onlineSeatLabel(idx)) + "（" + NAME[pl.color] + "）"
+        : NAME[pl.color];
       chip.innerHTML =
         '<span class="ap-player-dot" aria-hidden="true">' + ICON.planeMark + "</span>" +
-        '<span class="ap-player-text"><strong>' + NAME[pl.color] + tag + "</strong>" +
+        '<span class="ap-player-text"><strong>' + displayName + tag + "</strong>" +
         "<small>机场 " + prog.base + " · 途中 " + (prog.track + prog.home) + " · 到达 " + prog.done + "</small></span>";
       el.players.appendChild(chip);
     });
@@ -1487,10 +1696,15 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
           label += action.type === "takeoff" ? "，可起飞" : "，可移动";
         }
         btn.setAttribute("aria-label", label);
-        btn.addEventListener("click", function (ev) {
-          ev.preventDefault();
-          performAction(action);
-        });
+        if (online.mode && online.busy) {
+          btn.disabled = true;
+          btn.setAttribute("aria-busy", "true");
+        } else {
+          btn.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            performAction(action);
+          });
+        }
       } else {
         btn.disabled = true;
         btn.setAttribute("aria-label", label);
@@ -1502,7 +1716,8 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   function renderActions(ctx) {
     el.actions.textContent = "";
     var items = [];
-    if (state.phase === "move") {
+    var myTurn = !online.mode || onlineMyTurnRaw();
+    if (state.phase === "move" && myTurn) {
       if (ctx.legal.length) {
         ctx.legal.forEach(function (a) {
           items.push({ action: a, pre: ctx.previewByPiece[a.color + ":" + a.pieceId] || null });
@@ -1524,15 +1739,28 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
       btn.appendChild(tag);
       btn.appendChild(lbl);
       btn.setAttribute("aria-label", (item.action.type === "pass" ? "让过本步：" : "选择动作：") + lbl.textContent);
-      btn.addEventListener("click", function (ev) {
-        ev.preventDefault();
-        performAction(item.action.type === "pass" ? { type: "pass" } : item.action);
-      });
+      if (online.mode && online.busy) {
+        btn.disabled = true;
+        btn.setAttribute("aria-busy", "true");
+      } else {
+        btn.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          performAction(item.action.type === "pass" ? { type: "pass" } : item.action);
+        });
+      }
       el.actions.appendChild(btn);
     });
     el.actionsEmpty.hidden = items.length > 0;
-    if (state.phase === "roll") {
-      el.actionsEmpty.textContent = "轮到" + NAME[ctx.currentColor] + "。先掷骰，掷骰后可在这里选择飞机动作。";
+    if (online.mode && onlineWaiting()) {
+      el.actionsEmpty.textContent = "联机房间等待开始；开始后这里显示服务端允许的飞机动作。";
+    } else if (online.mode && onlineIsFinished()) {
+      el.actionsEmpty.textContent = "联机对局已结束。";
+    } else if (online.mode && !onlineMyTurnRaw()) {
+      el.actionsEmpty.textContent = online.busy ? "正在等待服务器确认…" : "等待" + NAME[ctx.currentColor] + "行动…";
+    } else if (state.phase === "roll") {
+      el.actionsEmpty.textContent = online.mode && online.busy
+        ? "正在等待服务器确认…"
+        : "轮到" + NAME[ctx.currentColor] + "。先掷骰，掷骰后可在这里选择飞机动作。";
     } else if (state.phase === "move") {
       el.actionsEmpty.textContent = items.length ? "" : "无飞机可动，点「让过本步」继续。";
     } else {
@@ -1579,23 +1807,57 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   function renderStatus(ctx) {
     var color = ctx.currentColor;
     el.hint.classList.toggle("is-error", !!notice);
+    if (online.mode && onlineWaiting()) {
+      el.rollBtn.disabled = true;
+      el.rollBtn.setAttribute("aria-disabled", "true");
+      el.rollLabel.textContent = "等待开始";
+      el.status.textContent = "联机房间等待开始";
+      el.hint.textContent = notice || "在联机弹窗里等待房主开始对局；开始后棋盘按服务端状态同步。";
+      return;
+    }
+    if (online.mode && onlineIsFinished()) {
+      el.rollBtn.disabled = true;
+      el.rollBtn.setAttribute("aria-disabled", "true");
+      el.rollLabel.textContent = "本局结束";
+      el.status.textContent = onlineResultHeadline();
+      el.hint.textContent = notice || (onlineResultSummary() + " · 联机对局，不计入本机战绩。");
+      return;
+    }
+    if (online.mode && !onlineMyTurnRaw()) {
+      var waitingText = online.busy ? "正在等待服务器确认…" : "等待" + NAME[color] + "行动…";
+      el.rollBtn.disabled = true;
+      el.rollBtn.setAttribute("aria-disabled", "true");
+      if (state.phase === "roll") {
+        el.rollLabel.textContent = "等待对方";
+        el.status.textContent = NAME[color] + "回合 · 等待对方掷骰";
+      } else if (state.phase === "move") {
+        el.rollLabel.textContent = "等待对方";
+        el.status.textContent = NAME[color] + "掷出 " + state.dice + " 点 · 等待对方选择飞机";
+      } else {
+        el.rollLabel.textContent = "本局结束";
+        el.status.textContent = onlineResultHeadline();
+      }
+      el.hint.textContent = notice || (waitingText + " 棋盘与服务端同步。");
+      return;
+    }
     if (state.phase === "roll") {
       var again = state.consecutiveSixes > 0;
-      el.rollBtn.disabled = false;
-      el.rollBtn.removeAttribute("aria-disabled");
-      el.rollLabel.textContent = again ? "再掷一次" : "掷骰";
-      el.rollBtn.setAttribute("aria-label", NAME[color] + (again ? " 再掷一次骰子" : " 掷骰子"));
+      var canRoll = !online.mode || onlineCanAct();
+      el.rollBtn.disabled = !canRoll;
+      if (canRoll) el.rollBtn.removeAttribute("aria-disabled");
+      else el.rollBtn.setAttribute("aria-disabled", "true");
+      el.rollLabel.textContent = online.mode && online.busy ? "发送中…" : (again ? "再掷一次" : "掷骰");
       el.status.textContent = NAME[color] + "回合 · " + (again ? "再掷一次" : "请掷骰");
-      el.hint.textContent = notice || (state.lastEvents.length ? narrate(state.lastEvents) : "掷出 6 才能起飞；掷出 6 后可以再掷一次。");
+      el.hint.textContent = notice || (online.mode && online.busy ? "正在等待服务器确认掷骰结果…" : (state.lastEvents.length ? narrate(state.lastEvents) : "掷出 6 才能起飞；掷出 6 后可以再掷一次。"));
       return;
     }
     if (state.phase === "move") {
       el.rollBtn.disabled = true;
       el.rollLabel.textContent = "请选择飞机";
-      el.rollBtn.setAttribute("aria-label", "请先选择一架飞机移动");
       var hasMove = ctx.legal.length > 0;
       el.status.textContent = NAME[color] + "掷出 " + state.dice + " 点 · " + (hasMove ? "请选择飞机" : "无飞机可动");
       if (notice) { el.hint.textContent = notice; return; }
+      if (online.mode && online.busy) { el.hint.textContent = "正在等待服务器确认动作…"; return; }
       var txt = narrate(state.lastEvents);
       if (hasMove) {
         if (state.dice === 6) {
@@ -1614,7 +1876,6 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     // over
     el.rollBtn.disabled = true;
     el.rollLabel.textContent = "本局结束";
-    el.rollBtn.setAttribute("aria-label", "本局已结束");
     el.status.textContent = NAME[state.winner] + "获胜！";
     var who = resignColor();
     el.hint.textContent = state.endReason === "resign"
@@ -1623,6 +1884,13 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function renderResult() {
+    if (online.mode) {
+      if (!onlineIsFinished()) { el.result.hidden = true; return; }
+      el.result.hidden = false;
+      el.resultTitle.textContent = onlineResultHeadline();
+      el.resultDesc.textContent = onlineResultSummary() + "。联机对局，不计入本机战绩（由服务端 result 判定）。";
+      return;
+    }
     if (state.phase !== "over") { el.result.hidden = true; return; }
     el.result.hidden = false;
     el.resultTitle.textContent = NAME[state.winner] + "获胜！";
@@ -1652,10 +1920,12 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     var ctx = buildContext();
     // 认输按钮：仅 2 人局且未结束时可用；3–4 人局禁用并说明
     var canResign = state.players.length === 2 && state.phase !== "over";
-    el.resignBtn.disabled = !canResign;
-    el.resignBtn.title = state.players.length !== 2
-      ? "认输只在 2 人局可用；3–4 人局请用「重新开始」"
-      : (state.phase === "over" ? "本局已结束" : "当前行动者认输，对方获胜");
+    el.resignBtn.disabled = online.mode ? true : !canResign;
+    el.resignBtn.title = online.mode
+      ? "联机认输由共享对局条发起；3–4 人局按服务端规则由其余在场玩家获胜"
+      : (state.players.length !== 2
+        ? "认输只在 2 人局可用；3–4 人局请用「重新开始」"
+        : (state.phase === "over" ? "本局已结束" : "当前行动者认输，对方获胜"));
     // 人数 chips
     var chips = document.querySelectorAll(".ap-chip[data-count]");
     for (var i = 0; i < chips.length; i++) {
@@ -1668,6 +1938,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     renderStatus(ctx);
     renderResult();
     renderStats();
+    applyOnlineUi();
     if (opts.focus) applyFocus(opts.focus);
   }
 
@@ -1709,6 +1980,25 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function onRoll() {
+    if (online.mode) {
+      if (!onlineCanAct()) {
+        if (!online.busy) {
+          sfx("common/error", { gain: 0.8 });
+          notice = onlineWaiting() ? "联机房间尚未开始，请稍候。"
+            : (onlineIsFinished() ? "本局已经结束。" : "还没轮到你行动，请等待对方。");
+          renderAll();
+        }
+        return;
+      }
+      if (state.phase !== "roll") {
+        sfx("common/error", { gain: 0.8 });
+        notice = "现在还不能掷骰：请先完成当前这一步。";
+        renderAll();
+        return;
+      }
+      sendOnlineAction({ type: "roll" });
+      return;
+    }
     if (state.phase !== "roll") {
       sfx("common/error", { gain: 0.8 });
       notice = "现在还不能掷骰：请先完成当前这一步。";
@@ -1732,6 +2022,21 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function performAction(action) {
+    if (online.mode) {
+      if (!onlineCanAct()) {
+        if (!online.busy) {
+          sfx("common/error", { gain: 0.8 });
+          notice = onlineIsFinished() ? "本局已经结束。" : "还没轮到你行动，请等待对方。";
+          renderAll();
+        }
+        return;
+      }
+      if (state.phase !== "move") return;
+      var payload = action && action.type === "pass" ? { type: "pass" }
+        : { type: "move", plane: action.pieceId };
+      sendOnlineAction(payload);
+      return;
+    }
     if (state.phase !== "move") return;
     notice = "";
     var next;
@@ -1750,6 +2055,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function startNewGame(count, shouldFocus) {
+    if (online.mode) return; // 联机状态只来自服务端
     playerCount = count || 2;
     state = R.createInitialState({ players: playerCount });
     recorded = false;
@@ -1758,6 +2064,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function onCountClick(btn) {
+    if (online.mode) return;
     var count = parseInt(btn.getAttribute("data-count"), 10);
     if (count !== 2 && count !== 3 && count !== 4) return;
     if (count === state.players.length) return;
@@ -1770,6 +2077,11 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function onRestart() {
+    if (online.mode) {
+      notice = "联机对局不能用本地「重新开始」；请用共享对局条的「离开」，或结束后返回大厅。";
+      renderAll();
+      return;
+    }
     var inProgress = state.phase !== "over" && state.actionCount > 0;
     if (inProgress) {
       var ok = window.confirm("确定重新开始吗？当前这局会作废，不计入本地战绩。");
@@ -1779,6 +2091,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function onResign() {
+    if (online.mode) return;
     if (state.players.length !== 2 || state.phase === "over") return;
     var cur = state.players[state.turn].color;
     var opp = state.players[(state.turn + 1) % 2].color;
@@ -1801,6 +2114,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function onPlayAgain() {
+    if (online.mode) return;
     if (state.phase !== "over") return;
     startNewGame(state.players.length);
   }
@@ -1885,17 +2199,34 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
 
   // 只读调试/验收接口（公开状态克隆；不提供改状态/改骰子的方法）
   window.AirplanePage = Object.freeze({
-    version: 1,
+    version: 2,
     getState: function () { return R.getPublicState(state); },
-    getStats: function () { return JSON.parse(JSON.stringify(stats)); }
+    getStats: function () { return JSON.parse(JSON.stringify(stats)); },
+    isOnline: function () { return online.mode; },
+    getOnlineRoom: function () { return online.room ? JSON.parse(JSON.stringify(online.room)) : null; }
   });
 
   stats = readStats();
   buildBoard();
   startNewGame(2, false);
+
+  /* ------------------------------ 联机入口（共享客户端提供双入口/大厅/对局条） ------------------------------ */
+  var mm = null;
+  if (window.MMOnline && typeof window.MMOnline.mount === "function") {
+    try {
+      mm = window.MMOnline.mount({
+        game: "airplane",
+        buttonContainer: document.querySelector(".ap-hero-actions"),
+        barContainer: document.getElementById("onlineBar"),
+        onEnterRoom: function (room) { enterOnline(room); },
+        onRoom: function (room) { handleOnlineRoom(room); },
+        onLeaveRoom: function () { leaveOnline(); }
+      });
+    } catch (e) { mm = null; }
+  }
 })();
 </script>
 
-<script src="/site-shell.js?v=29" defer></script>
+<script src="/site-shell.js?v=30" defer></script>
 </body>
 </html>

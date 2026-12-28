@@ -30,11 +30,11 @@
     · Web Worker：仅当选择“Stockfish AI”时创建，加载本地
       stockfish/stockfish-18-lite-single.js 并通过 UCI 协议通信。
     · report.js：可选的成绩上报脚本（reportScore 上报胜场）。
-  【谁加载/调用】入口 games.html 的游戏卡片；页面加载 report.js?v=6 提供 reportScore()，
+  【谁加载/调用】入口 games.html 的游戏卡片；页面加载 report.js?v=7 提供 reportScore()，
     内联主脚本末尾调用 restart() 自动开局。模式按钮 onclick 调 setMode("player"/"normal"/"stockfish")，
     AI 先手按钮调 toggleAIFirst(this)，重置按钮调 resetStats()，重开按钮调 restart()。
   【依赖】head 加载 site-config.js?v=9、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=4、
-    site-system.css?v=27、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=29 提供全站外壳。
+    site-system.css?v=27、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=30 提供全站外壳。
     Stockfish 是第三方开源引擎，仅在选用 Stockfish AI 时由 initStockfish() 用 Web Worker（后台线程运行脚本的浏览器接口）
     加载本地 stockfish/stockfish-18-lite-single.js#stockfish.wasm，并用 UCI（Universal Chess Interface，引擎文本命令协议）通信。
   【主要流程】restart() 重开 → draw() 重建 64 个 .cell（data-x 行、data-y 列）与动画层 → clickCell() 选子
@@ -220,9 +220,6 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
-<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-<link rel="dns-prefetch" href="https://firestore.googleapis.com">
-<link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
 <link rel="stylesheet" href="/site-system.css?v=27">
@@ -289,6 +286,7 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
 </div>
 </div>
 <p class="chess-help" id="chess-help">键盘：在棋盘上用方向键移动焦点，按回车或空格选中/走子。每个格子读作「坐标 棋子」，例如 e4 白兵、a8 黑车。</p>
+<p class="chess-help" id="chess-online-help">联机：点页面右下角「联机」，可选「免登录联机」或「账号登录联机（Firebase）」。国际象棋联机的走法由服务端登记并转发，服务端只校验座位、回合、格式与 seq；走法合法性（含易位、吃过路兵、升变、将死/逼和/和棋）由本页引擎校验。将死时被将死一方会自动提交认输；逼和/重复/五十步/子力不足会自动求和，双方引擎判定一致时以服务端结果结束。在线对局不计入本地战绩，也不上报排行榜。</p>
 <!-- 2026-12-27 新增：坐标走子替代入口（替代 39px 小格子的精确点按）：输入起点 终点（如 e2 e4），或 行,列 形式（如 7,5 6,5，行 1–8 从上到下、列 1–8 从左到右）；走法合法性与点击完全相同的 clickCell → tryMove。 -->
 <form id="chessCoordForm" novalidate onsubmit="return chessCoordSubmit(event)">
   <label for="chessCoordInput">坐标走子（起点 终点，如 e2 e4）</label>
@@ -296,14 +294,15 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
   <button type="submit"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 走子</button>
 </form>
 <p id="chessCoordMsg" class="chess-coord-msg" role="status" aria-live="polite"></p>
-<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=6 提供 reportScore()（成绩先入本地待传队列再尝试上传，仅真人胜时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
+<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=7 提供 reportScore()（成绩先入本地待传队列再尝试上传，仅真人胜时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
 <button onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
 </main>
 <footer class="ch-footer">
 <p style="font-size:14px;"><a class="ch-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="ch-footer-link" href="/">返回主站</a></p>
 </footer>
 <!-- 加载可选的成绩上报脚本（若无该文件也能正常游玩） -->
-<script src="report.js?v=6"></script>
+<script src="report.js?v=7"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script src="/js/game-sfx.js?v=1"></script>
 <script>
 /* 脚本：国际象棋页面主逻辑（站长自研的原生 HTML/CSS/JS 引擎，非第三方棋类库）。依赖 reportScore() 及 #board、#info、#stats；Stockfish 只按需作为本地第三方引擎在 Worker 中运行，本脚本只发 UCI 命令、收 bestmove。
@@ -325,6 +324,22 @@ if (window.GameSFX) window.GameSFX.preload(["chess/move", "chess/capture", "ches
 // turn：当前轮到谁走("white"/"black")；mode：对局模式("player"/"normal"/"stockfish")
 // aiFirst：是否 AI 执白先手；stockfish：Stockfish Web Worker 实例（未加载时为 null）
 let board=[], turn="white", mode="player", aiFirst=false, stockfish=null;
+/* 联机状态（2026-12-29）：必须在页面末尾初始 restart() 之前初始化；进入在线时暂存本地面板，离开时恢复。 */
+let online = {
+  active: false,
+  ctl: null,
+  room: null,
+  seat: -1,
+  seenActions: null,   // null=尚未建基线，重连不重播历史音效
+  busy: false,
+  autoPending: false,
+  autoLastKey: "",
+  snapshot: null,
+  syncError: "",
+  lastDispatch: "",
+  lastStatus: null,
+  lastTerminal: null
+};
 // positionHistory：已出现过的局面 FEN 列表（用于三次重复判和）
 // halfMoveClock：五十步规则计数器（吃子或兵移动时清零，其余普通着法与易位自增）；moveCount：总步数（当前只被声明并在 restart() 清零，未见递增或用于规则判定）
 let positionHistory=[], halfMoveClock=0, moveCount=0;
@@ -394,7 +409,7 @@ function saveStats(s){localStorage.setItem(STATS_KEY,JSON.stringify(s));}
  */
 function chessHumanColor(){return mode==='player'?null:(aiFirst?'black':'white');}
 function isChessHumanWin(w){if(w!=='white'&&w!=='black')return false;if(mode==='player')return true;return w===chessHumanColor();}
-function recordWin(w){let s=loadStats();if(isChessHumanWin(w)){/* AI 胜：不加本地任何胜场、不上报（旧白/黑胜字段保留作历史展示，其中混有旧版 AI 胜，绝不再作为上报输入） */if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;s[mode].humanWins=(s[mode].humanWins||0)+1;saveStats(s);}let wins=0;for(let m in s){wins+=(s[m].humanWins||0);}reportScore("chess",wins);}}
+function recordWin(w){if(online.active)return;/* 联机对局不计入本地战绩、不上报 */let s=loadStats();if(isChessHumanWin(w)){/* AI 胜：不加本地任何胜场、不上报（旧白/黑胜字段保留作历史展示，其中混有旧版 AI 胜，绝不再作为上报输入） */if(s[mode]){if(w==='white')s[mode].whiteWins++;else if(w==='black')s[mode].blackWins++;s[mode].humanWins=(s[mode].humanWins||0)+1;saveStats(s);}let wins=0;for(let m in s){wins+=(s[m].humanWins||0);}reportScore("chess",wins);}}
 // 刷新统计面板显示：展示当前模式的胜负情况与总胜场
 /**
  * 刷新 #stats，显示当前模式的双方胜场与合计。
@@ -434,6 +449,7 @@ function copyBoard(){return board.map(r=>[...r]);}
  * 调用点：三个模式按钮的 onclick（setMode('player'|'normal'|'stockfish')）。
  */
 function setMode(m){
+    if(online.active)return; // 联机中禁用本地模式切换
     // 切模式先撤销旧 AI 的待执行定时器/异步引擎应答；否则普通 AI 的旧回调会落到刚选的职业/Stockfish 新局里。
     cancelAITimer();
     mode=m;
@@ -479,7 +495,7 @@ function initStockfish(){stockfish=new Worker("stockfish/stockfish-18-lite-singl
  * @returns {undefined} 无返回值。副作用：改全局 aiFirst 与按钮内容、重开棋局；若 AI 先手已开启且不是双人模式，restart() 会安排 AI 执白首步。
  * 调用点：“AI先手”按钮的 onclick="toggleAIFirst(this)"。
  */
-function toggleAIFirst(btn){aiFirst=!aiFirst;btn.innerHTML=aiFirst?"AI先手：开启":"AI先手：关闭";restart();}
+function toggleAIFirst(btn){if(online.active)return;aiFirst=!aiFirst;btn.innerHTML=aiFirst?"AI先手：开启":"AI先手：关闭";restart();}
 
 /**
  * 判断当前是否确实轮到电脑：只看模式、先手设置和当前回合；双人模式或已结束永远不是 AI 回合。
@@ -507,6 +523,7 @@ function cancelAITimer(){
  */
 function scheduleAIMove(delay){
     if(aiTimer!==null){clearTimeout(aiTimer);aiTimer=null;}
+    if(online.active) return; // 在线禁用 AI
     if(!isAITurn()) return;
     let scheduledMode=mode, scheduledTurn=turn, scheduledId=aiTurnId;
     if(scheduledMode==="stockfish" && !stockfish) initStockfish();
@@ -540,6 +557,7 @@ function scheduleAIMove(delay){
 let pendingChessReset = false;
 /* 显示当前模式文案；若此刻正轮到 AI，按原有 500ms 延时安排它走子（模式切换专用，重开由 resetChessBoard 负责）。调用点：setMode() 的降级分支，以及 flushChessBoardChange()（模式切换淡出结束时的棋盘回调）。 */
 function showChessModeView(){
+    if(online.active)return; // 在线模式不接受本地模式切换的延迟回调
     let info=document.getElementById("info");
     if(mode=="normal") info.innerHTML="普通AI模式";
     else if(mode=="stockfish") info.innerHTML="Stockfish AI模式";
@@ -553,6 +571,7 @@ function showChessModeView(){
  * 否则只是模式切换，调用 showChessModeView()。
  * 调用点：restart() 与 setMode() 经 MMTransition.swap 登记的棋盘回调（#board 淡出到最暗时执行）。 */
 function flushChessBoardChange(){
+    if(online.active)return; // 在线模式不接受本地重开/切模式的延迟回调
     if(pendingChessReset){
         pendingChessReset = false;
         resetChessBoard();
@@ -564,6 +583,7 @@ function flushChessBoardChange(){
  * 再让棋盘与状态区淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步清盘。
  * 调用点：「重新开始」按钮的 onclick、toggleAIFirst()、脚本末尾的初始 restart()。 */
 function restart(){
+    if(online.active)return; // 联机中不允许本地重开冲掉在线棋局
     cancelAITimer();
     pendingChessReset = true;
     let T=window.MMTransition;
@@ -585,6 +605,7 @@ function restart(){
  * 调用点：restart() 的降级分支直接调用，或经 MMTransition.swap → flushChessBoardChange() 调用。
  */
 function resetChessBoard(){
+if(online.active)return; // 联机中禁止本地清盘（也防淡出回调晚到冲掉在线棋局）
 pendingChessReset = false;
 cancelAITimer(); // 重开时旧 AI 的 500ms 定时任务、旧 Stockfish 计算都必须作废，后续只按本局新状态安排
 board=JSON.parse(JSON.stringify(startBoard));turn="white";selected=null;gameEnd=false;
@@ -673,8 +694,16 @@ function chessCoordSubmit(e){
   if(!legal){if(msg)msg.textContent="不合法：从 " + from + " 不能走到 " + to + "（游戏规则不允许这一步）";if(window.GameSFX)window.GameSFX.play("chess/invalid");return false;}
   // 与两次点击完全一致：先选中起点（clickCell 会 draw 显示提示），再走终点；走完把 roving 焦点设在终点格。
   chessMoveFocus(r.x2,r.y2,wasInBoard||true);
+  online.lastDispatch="";
   clickCell(r.x1,r.y1); // 选中
   clickCell(r.x2,r.y2); // 走子/易位/提升动画
+  if(online.active){
+    if(msg) msg.textContent = online.lastDispatch === "sent"
+      ? "已发送走法：" + from + " → " + to + "，等待服务器确认"
+      : (online.lastDispatch === "wait" ? "还没轮到你或正在处理上一手，请稍候" : "这一步未能发送，请重试");
+    if(online.lastDispatch === "sent" && input) input.value="";
+    return false;
+  }
   if(msg)msg.textContent="已走：" + from + " → " + to;
   if(input)input.value="";
   return false;
@@ -742,6 +771,7 @@ if(progress<1){requestAnimationFrame(draw);}else{finishMove();}
  * 调用点：draw() 在动画 progress 到 1 时调用；易位不走本函数（见 tryMove() 注记）。
  */
 function finishMove(){
+if(online.active)return; // 在线由自定义同步重放应用服务器 moves，不走本地动画提交/弹窗/上报
 let from=animFrom,to=animTo,piece=animPiece,captured=animCaptured;
 board[to[0]][to[1]]=piece;board[from[0]][from[1]]="";
 // 吃过路兵实际提交：被吃的不是终点上的子，而是起点同行、终点同列的侧翼兵。[to] 此时仍是空格，清掉那枚真兵。
@@ -810,6 +840,7 @@ draw();
  * 调用点：draw() 为每个 .cell 绑定的 onclick 闭包。
  */
 function clickCell(x,y){
+    if(online.active){ onlineClickCell(x,y); return; }
     if(gameEnd||animating||isAITurn())return;
     if(selected==null){
         let p=board[x][y];
@@ -834,6 +865,7 @@ function clickCell(x,y){
  * 普通走子：先 !isLegalMove(...) 校验（不提前改 moved 易位权）；合法则把 animating=true、animFrom=[x1,y1]、animTo=[x2,y2]、animPiece=piece、animCaptured=board[x2][y2]、animStartTime=Date.now()，设 lastFrom/lastTo，再 draw()；board 真正变化延迟到动画末 finishMove()，由它统一提交 moved.*（走王/原位车、原位车被吃）、过路兵清除与胜负/逼和。
  */
 function tryMove(x1,y1,x2,y2){
+if(online.active)return; // 在线走子只发送 action，由服务器确认后重放
 if(gameEnd||animating)return;
 let piece=board[x1][y1];
 if(piece=="")return;
@@ -1134,6 +1166,7 @@ function boardToFEN(){let fen="";for(let x=0;x<8;x++){let empty=0;for(let y=0;y<
  */
 function aiMove(){
     // 普通 AI 只在确属自己的回合工作；旧定时器晚到、已切模式/重开时直接退出，避免用错 turn 为真人走子。
+    if(online.active) return;
     if(gameEnd || !isAITurn()) return;
     document.getElementById("info").innerHTML="普通AI思考中...";
     let moves=[];
@@ -1160,6 +1193,7 @@ function aiMove(){
  * 然后 stockfish.postMessage("position fen "+boardToFEN()) 把当前局面发给引擎；再 postMessage("go movetime 8000") 请求在最多约 8000 毫秒（8 秒）思考预算内返回最佳走法。onmessage 每次调用都会被替换，思考期间不能并行请求另一手；引擎是异步的，此处不返回 Promise，也不直接改 board。
  */
 function stockfishMove(){
+    if(online.active) return;
     if(!isAITurn()) return;
     if(!stockfish){alert("Stockfish未启动");return;}
     document.getElementById("info").innerHTML="Stockfish AI思考中...";
@@ -1205,9 +1239,507 @@ function stockfishMove(){
 }
 // 页面主脚本加载完成即开始第一局：restart() 重置棋盘/状态、执行 draw() 并刷新统计；若默认双人模式且未开启 AI 先手则等待玩家点击。
 restart();
+
+/* ============================================================================
+   联机接入（2026-12-29）：只做「本地棋规/棋盘/音效 <-> MMOnline 房间状态」适配。
+   MMOnline（/js/online-client.js）负责双入口、游客凭证、大厅/共享对局条、轮询、actionId/seq 重试；
+   本段负责：进入在线时暂存并禁用本地面板、把 room.state.moves/actions 用本地棋规完整重放
+   （含易位/吃过路兵/升变/将军/将死/逼和/重复/五十步/子力不足）、发送 {type:"move",from,to,promotion?}、
+   按新动作播放本地音效、离开时恢复本地棋局。
+   · 服务端 chess 为 relay：只校验座位/回合/格式/seq，不校验走法合法性、也不判定将死/和棋。
+     因此走法合法性由本页 isLegalMove/isCastlingMove 校验；将死时被将死一方自动发 resign，
+     逼和/重复/五十步/子力不足时自动发 offerDraw，对方客户端（同样检测到和棋）自动 acceptDraw。
+     这依赖双方客户端都运行本页逻辑；对手不配合或掉线时只能由玩家用共享对局条的求和/认输结束。
+   · 在线不调用 recordWin/reportScore，也不改 chess_stats；本地点击在线分支不落子、不记分。
+   · 音效只在 onRoom 收到新动作时播一次；本地点击不播，避免同一动作本地/远程重复出声。
+   ============================================================================ */
+function onlineMyColor(){ return online.seat === 0 ? "white" : "black"; }
+function onlineYourTurn(){
+    return !!(online.room && online.room.status === "playing" &&
+        typeof online.room.turnSeat === "number" && online.room.turnSeat === online.seat);
+}
+function onlineSetInfo(text){
+    let el = document.getElementById("info");
+    if (el) el.textContent = String(text == null ? "" : text); // 服务器 result.summary 含昵称，不用 innerHTML 注入
+}
+function onlineLocalButtons(){
+    return Array.prototype.slice.call(document.querySelectorAll(
+        'button[onclick^="setMode"], button[onclick^="toggleAIFirst"], button[onclick="restart()"], ' +
+        'button[onclick^="resetStats"], #chessCoordForm input, #chessCoordForm button'));
+}
+function onlineSetLocalDisabled(disabled){
+    onlineLocalButtons().forEach(function(el){ el.disabled = !!disabled; });
+}
+function onlineHasPending(){
+    try {
+        let s = online.ctl && online.ctl.getSession ? online.ctl.getSession() : null;
+        return !!(s && typeof s.getPendingAction === "function" && s.getPendingAction());
+    } catch (e) { return false; }
+}
+function onlineSendAction(action){
+    if (!online.ctl) return Promise.reject(new Error("联机入口未就绪"));
+    online.busy = true;
+    return online.ctl.sendAction(action).then(function(res){
+        online.busy = false;
+        return res;
+    }, function(err){
+        online.busy = false;
+        if (!(err && err.retryable) && online.ctl && online.ctl.refresh) {
+            try { online.ctl.refresh().catch(function(){}); } catch (e) {}
+        }
+        throw err;
+    });
+}
+/* 在线点击：第一次选己方棋子（高亮用本地 draw），第二次本地校验合法性并仅发送 action，不直接改棋盘。 */
+function onlineClickCell(x, y){
+    online.lastDispatch = "";
+    if (!online.room || online.room.status !== "playing" || online.syncError) {
+        if (online.syncError || gameEnd || (online.room && online.room.status === "finished")) {
+            if (window.GameSFX) window.GameSFX.play("chess/invalid");
+        }
+        online.lastDispatch = "invalid";
+        return online.lastDispatch;
+    }
+    if (!onlineYourTurn() || turn !== onlineMyColor()) {
+        online.lastDispatch = "wait"; // 对方回合静默（与本地 AI 回合一致）
+        return online.lastDispatch;
+    }
+    if (gameEnd) {
+        if (window.GameSFX) window.GameSFX.play("chess/invalid");
+        online.lastDispatch = "invalid";
+        return online.lastDispatch;
+    }
+    if (selected == null) {
+        let p = board[x][y];
+        if (p !== "" && color(p) === turn) {
+            selected = [x, y];
+            draw();
+            online.lastDispatch = "selected";
+        } else {
+            if (window.GameSFX) window.GameSFX.play("chess/invalid");
+            online.lastDispatch = "invalid";
+        }
+        return online.lastDispatch;
+    }
+    let sx = selected[0], sy = selected[1], sp = board[sx][sy];
+    let legal = (sp !== "" && (isLegalMove(sx, sy, x, y) || ((sp === "♔" || sp === "♚") && isCastlingMove(sx, sy, x, y, sp))));
+    if (!legal) {
+        selected = null;
+        draw();
+        if (window.GameSFX) window.GameSFX.play("chess/invalid");
+        online.lastDispatch = "invalid";
+        return online.lastDispatch;
+    }
+    if (online.busy || onlineHasPending()) {
+        selected = null;
+        draw();
+        online.lastDispatch = "wait";
+        return online.lastDispatch;
+    }
+    let promotion = null;
+    if ((sp === "♙" && x === 0) || (sp === "♟" && x === 7)) {
+        let c = "";
+        try { c = String(window.prompt("兵升变 Q后 R车 B象 N马") || "Q").toUpperCase().charAt(0); } catch (e) { c = "Q"; }
+        promotion = (c === "R" || c === "B" || c === "N") ? c.toLowerCase() : "q";
+    }
+    let action = { type: "move", from: [sx, sy], to: [x, y] };
+    if (promotion) action.promotion = promotion;
+    selected = null;
+    draw();
+    online.lastDispatch = "sent";
+    onlineSendAction(action).catch(function(){});
+    return online.lastDispatch;
+}
+/* ---------- 本地棋规重放（与页面 finishMove/易位分支同规则，但不弹窗/不记分/不播 AI 音效） ---------- */
+function onlineResetBoardForReplay(){
+    board = JSON.parse(JSON.stringify(startBoard));
+    turn = "white";
+    moved = { whiteKing:false, blackKing:false, whiteLeftRook:false, whiteRightRook:false, blackLeftRook:false, blackRightRook:false };
+    positionHistory = [];
+    halfMoveClock = 0;
+    moveCount = 0;
+    lastMove = null;
+    lastFrom = null; lastTo = null; inCheckKingPos = null;
+    selected = null; gameEnd = false; animating = false;
+    animFrom = null; animTo = null; animPiece = null; animCaptured = null;
+}
+function onlineSaveBoardState(){
+    return {
+        board: JSON.parse(JSON.stringify(board)),
+        turn: turn,
+        moved: JSON.parse(JSON.stringify(moved)),
+        positionHistory: positionHistory.slice(),
+        halfMoveClock: halfMoveClock,
+        moveCount: moveCount,
+        lastMove: lastMove ? JSON.parse(JSON.stringify(lastMove)) : null,
+        lastFrom: lastFrom ? lastFrom.slice() : null,
+        lastTo: lastTo ? lastTo.slice() : null,
+        inCheckKingPos: inCheckKingPos ? inCheckKingPos.slice() : null,
+        selected: selected ? selected.slice() : null,
+        gameEnd: gameEnd,
+        animating: animating
+    };
+}
+function onlineRestoreBoardState(s){
+    board = JSON.parse(JSON.stringify(s.board));
+    turn = s.turn;
+    moved = JSON.parse(JSON.stringify(s.moved));
+    positionHistory = s.positionHistory.slice();
+    halfMoveClock = s.halfMoveClock;
+    moveCount = s.moveCount;
+    lastMove = s.lastMove ? JSON.parse(JSON.stringify(s.lastMove)) : null;
+    lastFrom = s.lastFrom ? s.lastFrom.slice() : null;
+    lastTo = s.lastTo ? s.lastTo.slice() : null;
+    inCheckKingPos = s.inCheckKingPos ? s.inCheckKingPos.slice() : null;
+    selected = s.selected ? s.selected.slice() : null;
+    gameEnd = s.gameEnd;
+    animating = s.animating;
+}
+/* 应用一手服务器 move（from/to/promotion/seat）。成功返回 {ok:true,info}；不合法返回 {ok:false,error}。 */
+function onlineApplyServerMove(mv){
+    if (!mv || typeof mv !== "object" || Array.isArray(mv)) return { ok:false, error:"服务器走法格式异常" };
+    let from = mv.from, to = mv.to;
+    if (!Array.isArray(from) || !Array.isArray(to) || from.length !== 2 || to.length !== 2) return { ok:false, error:"服务器走法坐标异常" };
+    let fx = from[0], fy = from[1], tx = to[0], ty = to[1];
+    if (![fx, fy, tx, ty].every(Number.isInteger) || fx < 0 || fx > 7 || fy < 0 || fy > 7 || tx < 0 || tx > 7 || ty < 0 || ty > 7) return { ok:false, error:"服务器走法越界" };
+    if (mv.seat !== 0 && mv.seat !== 1) return { ok:false, error:"服务器走法座位异常" };
+    let mvColor = mv.seat === 0 ? "white" : "black";
+    if (turn !== mvColor) return { ok:false, error:"服务器走法与当前回合不一致" };
+    let piece = board[fx][fy];
+    if (piece === "") return { ok:false, error:"服务器走法起点没有棋子" };
+    if (color(piece) !== turn) return { ok:false, error:"服务器走法棋子颜色与回合不符" };
+    let info = { captured:false, promoted:false, castle:false, gaveCheck:false, mated:false, winnerColor:null, matedColor:null, draw:null };
+    let isCastle = (piece === "♔" || piece === "♚") && isCastlingMove(fx, fy, tx, ty, piece);
+    if (isCastle) {
+        let row = fx, rookStart, rookTarget;
+        if (ty === 6) { rookStart = [row, 7]; rookTarget = [row, 5]; }
+        else if (ty === 2) { rookStart = [row, 0]; rookTarget = [row, 3]; }
+        else return { ok:false, error:"服务器易位目标异常" };
+        board[tx][ty] = piece;
+        board[fx][4] = "";
+        board[rookTarget[0]][rookTarget[1]] = board[rookStart[0]][rookStart[1]];
+        board[rookStart[0]][rookStart[1]] = "";
+        if (piece === "♔") { moved.whiteKing = true; moved.whiteRightRook = true; moved.whiteLeftRook = true; }
+        else { moved.blackKing = true; moved.blackRightRook = true; moved.blackLeftRook = true; }
+        lastFrom = [fx, 4];
+        lastTo = [row, ty];
+        lastMove = { piece:piece, from:[fx, 4], to:[row, ty], doublePawn:false };
+        halfMoveClock++;
+        turn = (turn === "white") ? "black" : "white";
+        // 与本地 tryMove 易位分支一致：换手后才记 FEN，且不做三次重复/五十步/子力不足自动和棋
+        positionHistory.push(boardToFEN().replace(/ \d+ \d+$/, ""));
+        info.castle = true;
+        if (check()) {
+            info.gaveCheck = true;
+            let kp = findKing(turn);
+            if (kp) inCheckKingPos = kp;
+            if (noLegalMove(turn)) { info.mated = true; info.matedColor = turn; info.winnerColor = (turn === "white") ? "black" : "white"; }
+        } else {
+            inCheckKingPos = null;
+            if (noLegalMove(turn)) info.draw = { type:"stalemate", summary:"逼和！未被将军但无子可动，双方和棋。" };
+        }
+        return { ok:true, info:info };
+    }
+    if (!isLegalMove(fx, fy, tx, ty)) return { ok:false, error:"服务器走法与本地规则不符" };
+    let capturedPiece = board[tx][ty];
+    let enPassant = false;
+    if (capturedPiece === "" && fy !== ty) {
+        if (piece === "♙" && fx === 3 && tx === 2 && board[fx][ty] === "♟" && board[tx][ty] === "") enPassant = true;
+        if (piece === "♟" && fx === 4 && tx === 5 && board[fx][ty] === "♙" && board[tx][ty] === "") enPassant = true;
+    }
+    board[tx][ty] = piece;
+    board[fx][fy] = "";
+    if (enPassant) board[fx][ty] = "";
+    // 易位权：与本地 finishMove 合法提交时一致
+    if (piece === "♔") moved.whiteKing = true;
+    if (piece === "♚") moved.blackKing = true;
+    if (piece === "♖") { if (fx === 7 && fy === 0) moved.whiteLeftRook = true; if (fx === 7 && fy === 7) moved.whiteRightRook = true; }
+    if (piece === "♜") { if (fx === 0 && fy === 0) moved.blackLeftRook = true; if (fx === 0 && fy === 7) moved.blackRightRook = true; }
+    if (capturedPiece === "♖") { if (tx === 7 && ty === 0) moved.whiteLeftRook = true; if (tx === 7 && ty === 7) moved.whiteRightRook = true; }
+    if (capturedPiece === "♜") { if (tx === 0 && ty === 0) moved.blackLeftRook = true; if (tx === 0 && ty === 7) moved.blackRightRook = true; }
+    let promoted = false;
+    if ((piece === "♙" && tx === 0) || (piece === "♟" && tx === 7)) {
+        let code = String(mv.promotion || "q").toLowerCase();
+        if (["q", "r", "b", "n"].indexOf(code) === -1) code = "q";
+        let pmap = { "♙": { r:"♖", b:"♗", n:"♘", q:"♕" }, "♟": { r:"♜", b:"♝", n:"♞", q:"♛" } };
+        board[tx][ty] = pmap[piece][code] || pmap[piece].q;
+        promoted = true;
+    }
+    info.captured = capturedPiece !== "" || enPassant;
+    info.promoted = promoted;
+    lastMove = { piece:piece, from:[fx, fy], to:[tx, ty], doublePawn:((piece === "♙" && fx === 6 && tx === 4) || (piece === "♟" && fx === 1 && tx === 3)) };
+    lastFrom = [fx, fy];
+    lastTo = [tx, ty];
+    if (capturedPiece !== "" || enPassant || piece === "♙" || piece === "♟") halfMoveClock = 0; else halfMoveClock++;
+    // 与本地 finishMove 一致：先记 FEN（换手前，turn 仍是刚走方），再换手并判三次重复
+    positionHistory.push(boardToFEN().replace(/ \d+ \d+$/, ""));
+    turn = (turn === "white") ? "black" : "white";
+    let rep = 0, cur = boardToFEN().replace(/ \d+ \d+$/, "");
+    for (let i = 0; i < positionHistory.length; i++) if (positionHistory[i] === cur) rep++;
+    if (rep >= 3) { info.draw = { type:"repetition", summary:"三次重复局面，和棋！" }; return { ok:true, info:info }; }
+    if (halfMoveClock >= 100) { info.draw = { type:"fifty", summary:"五十步无吃子/兵移动，和棋！" }; return { ok:true, info:info }; }
+    if (isInsufficientMaterial()) { info.draw = { type:"insufficient", summary:"子力不足，无法将死，和棋！" }; return { ok:true, info:info }; }
+    if (check()) {
+        info.gaveCheck = true;
+        let kp = findKing(turn);
+        if (kp) inCheckKingPos = kp;
+        if (noLegalMove(turn)) { info.mated = true; info.matedColor = turn; info.winnerColor = (turn === "white") ? "black" : "white"; }
+    } else {
+        inCheckKingPos = null;
+        if (noLegalMove(turn)) info.draw = { type:"stalemate", summary:"逼和！未被将军但无子可动，双方和棋。" };
+    }
+    return { ok:true, info:info };
+}
+function onlineReplayServerMoves(moves){
+    onlineResetBoardForReplay();
+    let infos = [], terminal = null;
+    for (let i = 0; i < moves.length; i++) {
+        let res = onlineApplyServerMove(moves[i]);
+        if (!res.ok) return { ok:false, error:"第 " + (i + 1) + " 手" + res.error };
+        infos.push(res.info);
+        if (res.info.mated) { terminal = { type:"mate", winner:res.info.winnerColor, mated:res.info.matedColor }; break; }
+        if (res.info.draw) { terminal = { type:"draw", reason:res.info.draw.type, summary:res.info.draw.summary }; break; }
+    }
+    return { ok:true, infos:infos, terminal:terminal, applied:infos.length };
+}
+function onlineTerminalText(terminal, myColor, roomStatus){
+    if (terminal && terminal.type === "mate") {
+        let wName = terminal.winner === "white" ? "白棋" : "黑棋";
+        let mName = terminal.mated === "white" ? "白方" : "黑方";
+        let text = wName + "胜利！" + mName + "被将死！";
+        if (myColor === terminal.mated && roomStatus !== "finished") text += " 已自动提交认输，等待服务器确认…";
+        return text;
+    }
+    if (terminal && terminal.type === "draw") return terminal.summary || "和棋";
+    return "对局结束";
+}
+function onlineAutoArbitrate(room, terminal){
+    if (!terminal || !room || room.status !== "playing" || !online.ctl || online.busy || online.autoPending) return;
+    let mySeat = online.seat, myColor = onlineMyColor();
+    let desired = null;
+    if (terminal.type === "mate") {
+        // 只有被将死的一方认输；获胜方等待服务器结束（服务端 relay 不判将死）
+        if (myColor === terminal.mated) desired = { type:"resign" };
+    } else if (terminal.type === "draw") {
+        if (typeof room.drawOfferSeat === "number") {
+            if (room.drawOfferSeat !== mySeat) desired = { type:"acceptDraw" };
+        } else {
+            desired = { type:"offerDraw" };
+        }
+    }
+    if (!desired) return;
+    let key = room.code + "|" + room.seq + "|" + desired.type;
+    if (online.autoLastKey === key) return;
+    online.autoLastKey = key;
+    online.autoPending = true;
+    online.ctl.sendAction(desired).then(function(){
+        online.autoPending = false;
+    }, function(err){
+        online.autoPending = false;
+        if (err && err.retryable) online.autoLastKey = ""; // 网络失败：下一次可重发（actionId 幂等）
+        // 双方同时求和会有一方 409（对方已占住 drawOfferSeat）。此时 onRoom 可能已经因
+        // 同内容去重不再回调，所以短延时后用当前 room 重新评估一次（自动转成 acceptDraw）。
+        setTimeout(function(){
+            if (online.active && online.room && online.lastTerminal) onlineAutoArbitrate(online.room, online.lastTerminal);
+        }, 700);
+    });
+}
+function onlineEnterRoom(room){
+    if (!online.active) {
+        online.snapshot = {
+            board: JSON.parse(JSON.stringify(board)),
+            turn: turn,
+            mode: mode,
+            aiFirst: aiFirst,
+            gameEnd: gameEnd,
+            moved: JSON.parse(JSON.stringify(moved)),
+            positionHistory: positionHistory.slice(),
+            halfMoveClock: halfMoveClock,
+            moveCount: moveCount,
+            lastMove: lastMove ? JSON.parse(JSON.stringify(lastMove)) : null,
+            lastFrom: lastFrom ? lastFrom.slice() : null,
+            lastTo: lastTo ? lastTo.slice() : null,
+            inCheckKingPos: inCheckKingPos ? inCheckKingPos.slice() : null,
+            selected: selected ? selected.slice() : null,
+            infoHtml: document.getElementById("info").innerHTML
+        };
+        online.active = true;
+        online.syncError = "";
+        online.lastStatus = null;
+        online.autoLastKey = "";
+        cancelAITimer();          // 终止普通 AI 定时器并终止 Stockfish Worker
+        mode = "player";          // 在线禁用 AI（快照保留原模式，离开恢复）
+        aiFirst = false;
+        pendingChessReset = false;
+        onlineResetBoardForReplay();
+        draw();
+        onlineSetInfo("等待联机对局开始…");
+        onlineSetLocalDisabled(true);
+        document.body.classList.add("mm-online-active");
+    }
+    online.room = room;
+    online.seat = room && room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    online.seenActions = null;
+    online.busy = false;
+    online.autoPending = false;
+    online.syncError = "";
+    online.lastDispatch = "";
+}
+function onlineSyncRoom(room){
+    if (!online.active || !room) return;
+    let prevStatus = online.lastStatus;
+    online.room = room;
+    online.seat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    let actions = Array.isArray(room.actions) ? room.actions : [];
+    let st = (room.state && typeof room.state === "object") ? room.state : {};
+    let moves = Array.isArray(st.moves) ? st.moves : (Array.isArray(st.actions) ? st.actions : []);
+    let baseline = online.seenActions === null;
+    let newActions = baseline ? [] : actions.slice(online.seenActions);
+
+    if (room.status === "waiting") {
+        onlineResetBoardForReplay();
+        draw();
+        onlineSetInfo("等待联机对局开始…");
+        online.seenActions = actions.length;
+        online.busy = false;
+        online.syncError = "";
+        online.lastStatus = "waiting";
+        online.lastTerminal = null;
+        return;
+    }
+
+    let saved = onlineSaveBoardState();
+    let replay = onlineReplayServerMoves(moves);
+    if (!replay.ok) {
+        onlineRestoreBoardState(saved);
+        online.syncError = replay.error || "服务器状态无法重放";
+        online.busy = false;
+        draw();
+        onlineSetInfo("联机同步异常：" + online.syncError + "（走法合法性由客户端校验，请用对局条认输/求和或离开）");
+        return; // 不更新 seenActions，后续轮询继续尝试；同步异常时禁止本地点击
+    }
+    online.syncError = "";
+    let terminal = replay.terminal;
+    online.lastTerminal = terminal || null;
+    gameEnd = !!terminal || room.status !== "playing";
+    online.busy = false;
+
+    /* 音效：把新动作映射到 replay 的 infos；每个新动作恰好一声。 */
+    if (!baseline && newActions.length) {
+        let moveIndexByAction = [], mi = 0;
+        for (let ai = 0; ai < actions.length; ai++) {
+            let a0 = actions[ai] && actions[ai].action;
+            if (a0 && a0.type === "move") { moveIndexByAction[ai] = mi; mi++; } else moveIndexByAction[ai] = -1;
+        }
+        for (let k = online.seenActions; k < actions.length; k++) {
+            let item = actions[k] || {}, act = item.action || {};
+            let isLast = k === actions.length - 1;
+            if (act.type === "move") {
+                let inf = replay.infos[moveIndexByAction[k]];
+                if (!inf) continue; // 终局后服务器仍可能记录额外走法；本地引擎已终局，不再播
+                if (inf.mated) {
+                    if (window.GameSFX) window.GameSFX.play("chess/checkmate"); // 与本地双人模式一致
+                } else if (inf.draw) {
+                    // 本地 finishMove 对三次重复/五十步/子力不足/逼和判定为和棋时不播音
+                } else if (inf.castle) {
+                    if (window.GameSFX) {
+                        window.GameSFX.play("chess/castle");
+                        if (inf.gaveCheck) window.setTimeout(function(){ if (window.GameSFX) window.GameSFX.play("chess/check"); }, 70);
+                    }
+                } else {
+                    if (window.GameSFX) {
+                        window.GameSFX.play(inf.promoted ? "chess/promote" : (inf.captured ? "chess/capture" : "chess/move"));
+                        if (inf.gaveCheck) window.setTimeout(function(){ if (window.GameSFX) window.GameSFX.play("chess/check"); }, 70);
+                    }
+                }
+            } else if (isLast && room.status === "finished" && !terminal) {
+                if (act.type === "resign") {
+                    let winners = (room.result && Array.isArray(room.result.winnerSeats)) ? room.result.winnerSeats : [];
+                    let iWon = winners.indexOf(online.seat) >= 0;
+                    if (window.GameSFX) window.GameSFX.play(iWon ? "chess/win" : "chess/lose");
+                }
+            }
+        }
+    }
+    /* 对手中途离开导致房间结束（没有 resign action）：按结果补一次终局音。 */
+    if (!baseline && room.status === "finished" && prevStatus === "playing" && !terminal) {
+        let hadResign = newActions.some(function(x){ return x && x.action && x.action.type === "resign"; });
+        if (!hadResign) {
+            let winners = (room.result && Array.isArray(room.result.winnerSeats)) ? room.result.winnerSeats : [];
+            if (winners.length && window.GameSFX) window.GameSFX.play(winners.indexOf(online.seat) >= 0 ? "chess/win" : "chess/lose");
+        }
+    }
+    online.seenActions = actions.length;
+    online.lastStatus = room.status;
+    draw();
+
+    let myColor = onlineMyColor();
+    if (room.status === "finished") {
+        if (terminal) onlineSetInfo(onlineTerminalText(terminal, myColor, room.status));
+        else if (room.result) onlineSetInfo("对局结束：" + (room.result.summary || room.result.reason || "结束"));
+        else onlineSetInfo("对局结束");
+    } else if (terminal) {
+        onlineSetInfo(onlineTerminalText(terminal, myColor, room.status));
+    } else {
+        let turnName = turn === "white" ? "白方" : "黑方";
+        let inCheck = false;
+        try { inCheck = check(); } catch (e) {}
+        if (turn === myColor) onlineSetInfo("轮到你（" + turnName + "）" + (inCheck ? " · 将军！" : ""));
+        else onlineSetInfo("等待对方（" + turnName + "）" + (inCheck ? " · 将军！" : ""));
+    }
+    onlineAutoArbitrate(room, terminal);
+}
+function onlineLeaveRoom(){
+    if (!online.active) return;
+    online.active = false;
+    online.room = null;
+    online.seat = -1;
+    online.seenActions = null;
+    online.busy = false;
+    online.autoPending = false;
+    online.autoLastKey = "";
+    online.syncError = "";
+    online.lastDispatch = "";
+    online.lastStatus = null;
+    online.lastTerminal = null;
+    cancelAITimer();
+    if (online.snapshot) {
+        let s = online.snapshot;
+        board = JSON.parse(JSON.stringify(s.board));
+        turn = s.turn;
+        mode = s.mode;
+        aiFirst = s.aiFirst;
+        gameEnd = s.gameEnd;
+        moved = JSON.parse(JSON.stringify(s.moved));
+        positionHistory = s.positionHistory.slice();
+        halfMoveClock = s.halfMoveClock;
+        moveCount = s.moveCount;
+        lastMove = s.lastMove ? JSON.parse(JSON.stringify(s.lastMove)) : null;
+        lastFrom = s.lastFrom ? s.lastFrom.slice() : null;
+        lastTo = s.lastTo ? s.lastTo.slice() : null;
+        inCheckKingPos = s.inCheckKingPos ? s.inCheckKingPos.slice() : null;
+        selected = s.selected ? s.selected.slice() : null;
+        animating = false;
+        document.getElementById("info").innerHTML = s.infoHtml;
+        online.snapshot = null;
+    }
+    document.body.classList.remove("mm-online-active");
+    onlineSetLocalDisabled(false);
+    updateStatsDisplay();
+    draw();
+    if (!gameEnd && mode !== "player" && isAITurn()) scheduleAIMove(500);
+}
+if (window.MMOnline) {
+    online.ctl = window.MMOnline.mount({
+        game: "chess",
+        onEnterRoom: function (room) { onlineEnterRoom(room); },
+        onRoom: function (room) { onlineSyncRoom(room); },
+        onLeaveRoom: function () { onlineLeaveRoom(); }
+    });
+}
 </script>
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=29，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
-<script src="/site-shell.js?v=29" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=30，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
+<script src="/site-shell.js?v=30" defer></script>
 
 </body>
 </html>

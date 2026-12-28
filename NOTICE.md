@@ -1,6 +1,6 @@
 # 许可证范围 / License Scope
 
-最后更新：2026-12-28（九款小游戏原创音效接入轮；本轮补充头像/站点图标署名与许可范围更正）
+最后更新：2026-12-29（13 款小游戏 + 8 款联机 + 5 枚新图标/4 张新分享卡轮；补充新四款游戏美术、联机代码归属与计数）
 
 本文件说明根目录 [LICENSE](./LICENSE) 里的 MIT 许可在本仓库中的适用范围。它不构成法律意见，也不是对第三方内容的授权。
 
@@ -14,13 +14,15 @@
 ## 二、按 MIT 覆盖的原创/自有内容
 
 - 站点原创代码：HTML、CSS、JavaScript、构建脚本、配置与工具脚本等。
-- 主站原创的游戏代码与自制美术（小游戏大厅、2048、贪吃蛇、大鱼吃小鱼、围棋、国际象棋、猜数字、打字、井字棋、星轨等）。**《共鸣之塔》已于 2026-12-28 迁到独立仓库 [`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)，其游戏代码/美术/文档的许可见新仓库 `LICENSE` 与 `NOTICE.md`，不在本仓库正文范围内。**
+- 主站原创的游戏代码与自制美术（小游戏大厅、2048、贪吃蛇、大鱼吃小鱼、五子棋、围棋、国际象棋、猜数字、打字、井字棋、飞机棋、大富翁、军旗、中国象棋、星轨等）。**《共鸣之塔》已于 2026-12-28 迁到独立仓库 [`maomao1OvO1/maomao-td`](https://github.com/maomao1OvO1/maomao-td)，其游戏代码/美术/文档的许可见新仓库 `LICENSE` 与 `NOTICE.md`，不在本仓库正文范围内。**
+- **联机小游戏代码（2026-12-29）**：本仓库的共享客户端 `js/online-client.js`、`js/online-login.js` 及各游戏页的联机适配/房间 UI 为站长原创代码，按本站 MIT 许可覆盖；联机后端在独立仓库 `maomao-admin-api`（站长自写、自有代码），本仓库不包含其后端源码；本轮未新增任何第三方图片/音频/字体/模型素材。账号登录仍走 Firebase，其 SDK/服务按第三节与「第三方服务与外部资源」声明。
 - 站长原创文档（README、`docs/` 中未标注第三方来源的说明、博客文章等）。
 - `photoz/` 中的个人摄影照片：站点页面声明为站长原创摄影集；如个别照片实际由他人拍摄或来自第三方，请权利人联系更正。
 - 未标注第三方来源的自绘界面图形与其他自制素材。**（注意：站点头像 `maomao.jpg` 与 favicon `icon.png` 不是本站原创，属于第三方同人作品，不纳入 MIT；见第三节与「站点头像与 favicon」。）**
-- **全站原创界面图标「星屑软陶徽章」**：`assets/icons/` 下 107 枚 96×96 PNG 与 `scripts/generate_icons.py` 均由站长项目用 Python/Pillow 的几何绘制原创生成（2026-12-27 第二阶段上线），未复制 Apple/Twemoji/Noto、图标库、字体或 AI 图片，按本站 MIT 许可覆盖；它们只替换站点自己生成的界面图标，不包含或改写 Dizzylab 官方外链徽章、站标、既有内联 SVG、棋类/游戏规则符号、第三方引擎资源及访客/公告内容。
-- **九款小游戏原创合成音效（2026-12-28 接入）**：`sfx/<game>/<event>.mp3` 共 55 个与 `js/game-sfx.js` 播放器；全部由本站项目用 Python 数学合成从零生成（固定种子 20261228，无采样/录音/现成音乐/系统音/AI 音乐/人声；来源试听包 `site-sfx-v2-20261228`）。许可为 CC0 / 站点自有自由使用，声明见 [`sfx/LICENSE.txt`](./sfx/LICENSE.txt)；不包含或复制任何第三方音频素材。
-- **游戏原创美术「星屑软陶」系列**：`assets/games/snake/` 下 18 张 PNG（棋盘背景亮/暗、四向蛇头、直身、四向转弯、四向尾巴、食物、关节圆盖 joint.png）与 `scripts/generate_snake_assets.py`，以及 `assets/games/fish/` 下 16 张 PNG（玩家鱼、12 种 AI 鱼、亮/暗水下背景、气泡）与 `scripts/generate_fish_assets.py`，另有 `assets/share/` 下 20 张 1200×630 分享卡与 `scripts/generate_share_cards.py`，均由本站项目用 Python/Pillow 的几何形状原创绘制生成（2026-12-27 上线）；未使用 AI 生图、外网素材、emoji、字体或现成图标库，不含或复制第三方图片，按本站 MIT 许可覆盖。维护与重画说明见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
+- **全站原创界面图标「星屑软陶徽章」**：`assets/icons/` 下 **112 枚** 96×96 PNG（原版 107 枚于 2026-12-27 第二阶段上线；2026-12-29 增补井字棋专属 1 枚与飞机棋/大富翁/军旗/中国象棋 4 枚）与 `scripts/generate_icons.py` 均由站长项目用 Python/Pillow 的几何绘制原创生成，未复制 Apple/Twemoji/Noto、图标库、字体或 AI 图片，按本站 MIT 许可覆盖；它们只替换站点自己生成的界面图标，不包含或改写 Dizzylab 官方外链徽章、站标、既有内联 SVG、棋类/游戏规则符号、第三方引擎资源及访客/公告内容。
+- **九款原小游戏原创合成音效（2026-12-28 接入）**：`sfx/<game>/<event>.mp3` 共 55 个与 `js/game-sfx.js` 播放器；全部由本站项目用 Python 数学合成从零生成（固定种子 20261228，无采样/录音/现成音乐/系统音/AI 音乐/人声；来源试听包 `site-sfx-v2-20261228`）。许可为 CC0 / 站点自有自由使用，声明见 [`sfx/LICENSE.txt`](./sfx/LICENSE.txt)；不包含或复制任何第三方音频素材。2026-12-29 新 4 款只复用既有音效事件，**未新增音频文件**。
+- **游戏原创美术「星屑软陶」系列**：`assets/games/snake/` 下 18 张 PNG（棋盘背景亮/暗、四向蛇头、直身、四向转弯、四向尾巴、食物、关节圆盖 joint.png）与 `scripts/generate_snake_assets.py`，以及 `assets/games/fish/` 下 16 张 PNG（玩家鱼、12 种 AI 鱼、亮/暗水下背景、气泡）与 `scripts/generate_fish_assets.py`，另有 `assets/share/` 下 **25 张** 1200×630 分享卡（原 20 + 井字棋 1 + 新 4）与 `scripts/generate_share_cards.py`，均由本站项目用 Python/Pillow 的几何形状原创绘制生成（2026-12-27 上线）；未使用 AI 生图、外网素材、emoji、字体或现成图标库，不含或复制第三方图片，按本站 MIT 许可覆盖。维护与重画说明见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
+- **新四款游戏页面内美术（2026-12-29）**：飞机棋、大富翁、军旗、中国象棋的棋盘、棋子、卡面与按钮由本站在各自 `games/*.html` 内用 CSS / 内联 SVG / Canvas 第一版「星屑软陶」自绘，未使用 AI 生图、外链图片、emoji 或官方素材，也未新增图片/字体文件；中国象棋的棋盘文字与棋子汉字使用系统 CJK 字体（仓库不打包字体）。规则为通行经典玩法、**不声称为本站原创玩法**；大富翁地名/卡面/角色与军旗旗面均为自创，**不含 Hasbro / Monopoly 官方素材、真实军队徽记或官方桌游素材**。美术由站长原创，按本站 MIT 许可覆盖。
 
 ## 三、不适用本站 MIT / 第三方内容
 
@@ -47,7 +49,7 @@
 - **角色**：**久岐忍（Kuki Shinobu）**，《原神》角色；角色及官方设定的版权归米哈游（miHoYo / HoYoverse）所有。本图是同人创作，非米哈游官方素材。
 - **一手来源**：快看社区帖子「原神同人|久岐忍头像」，<https://www.kuaikanmanhua.com/webs/world/123380524906905665813>（描述“Q版久岐忍 堇瓜配色”）。
 - **授权与署名状态**：该帖未写明授权或商用许可；本站未声称为原创，也未取得独占或商业授权。当前仅作站长个人头像、站点 favicon / 站点标识的**非商业展示**，并在本文件与 README 许可声明中署名。若画师本人或版权方要求更正、补充署名、替换或下架，会立即处理；联系渠道见第五节。
-- **不包含**：`assets/icons/` 的 107 枚「星屑软陶徽章」与游戏原创美术仍是本站脚本绘制的自有素材（见第二节、[docs/原创图标说明.md](./docs/原创图标说明.md)）；本条只更正头像与 favicon 的归属。
+- **不包含**：`assets/icons/` 的 112 枚「星屑软陶徽章」（原版 107 + 2026-12-29 增补 5）与游戏原创美术仍是本站脚本/页面自绘的自有素材（见第二节、[docs/原创图标说明.md](./docs/原创图标说明.md)）；本条只更正头像与 favicon 的归属。
 
 ### Stockfish GPLv3 源码说明
 
@@ -80,7 +82,7 @@
 
 ### 当前许可状态
 
-截至 2026-12-28，本仓库当前树不含任何音频文件（`music/` 仅说明文档）；音乐收藏为 dizzylab 官方链接，TTS 模型、Web KaTrain 打包资源/依赖、Stockfish 源码提供、Solar System Scope 署名均已逐项处理或记录；站点头像 `maomao.jpg` 与 favicon `icon.png` 为画师 JhooHana哈啾 的《原神》久岐忍同人头像，原帖未写明授权，已按第三方同人作品署名、不纳入 MIT（见第三节）；未确认授权的内容不再公开分发。若上游许可发生变化，以对应上游为准。
+截至 2026-12-29，本仓库当前树的文件仍不含音乐音频（`music/` 仅说明文档；`sfx/` 为原创合成音效）；音乐收藏为 dizzylab 官方链接，TTS 模型、Web KaTrain 打包资源/依赖、Stockfish 源码提供、Solar System Scope 署名均已逐项处理或记录；站点头像 `maomao.jpg` 与 favicon `icon.png` 为画师 JhooHana哈啾 的《原神》久岐忍同人头像，原帖未写明授权，已按第三方同人作品署名、不纳入 MIT（见第三节）；2026-12-29 新增 4 款小游戏、5 枚图标、4 张分享卡与联机客户端均未新增第三方素材；联机后端在独立仓库 `maomao-admin-api`（站长自有代码）。未确认授权的内容不再公开分发。若上游许可发生变化，以对应上游为准。
 
 ## 四、已迁移到独立仓库的内容
 
@@ -99,4 +101,4 @@
 
 ## English summary
 
-The MIT license in [LICENSE](./LICENSE) applies **only** to original source code, documentation and owned assets by `maomao1OvO1`, unless a file states otherwise. It does **not** cover third-party components, the Dizzylab links/embed badges, the site avatar/favicon (`maomao.jpg`, `icon.png`), or any music/audio (the site currently hosts no audio files; the music page only links to Dizzylab official pages). The avatar/favicon are a fan-art chibi of Kuki Shinobu (*Genshin Impact*, character rights miHoYo/HoYoverse) by **JhooHana哈啾** (Weibo/Kuaikan handle: JhooHana哈啾; signature “Misa.”), sourced from <https://www.kuaikanmanhua.com/webs/world/123380524906905665813>. They are not original to this site, no explicit license was found in the source post, and they are used only as the owner's personal avatar/favicon with credit; they will be removed or replaced upon request from the artist or rights holder. Third-party components remain under their respective licenses: Stockfish.js is GPLv3 (with source information in `games/stockfish/SOURCE.md`); Web KaTrain, KataGo and its test network are MIT under their upstream licenses, with bundled dependency notices in `games/go/katago-test/THIRD_PARTY_NOTICES.md`; TTS model data is MeloTTS MIT / sherpa-onnx Apache-2.0 with notices in the `maomao-site-assets` repository; Solar System Scope textures are CC BY 4.0 and credited visibly on the page. Four unlicensed music tracks, four cover images, and the previously retained original game BGM were removed from the current public tree and site; originals are retained in a private backup. The music page now shows Dizzylab official links and official external badges for all five albums without hosting audio, SVG copies, covers or a player. The current tree has no unresolved “to be confirmed” license item. This notice is a scope clarification, not legal advice.
+The MIT license in [LICENSE](./LICENSE) applies **only** to original source code, documentation and owned assets by `maomao1OvO1`, unless a file states otherwise. It does **not** cover third-party components, the Dizzylab links/embed badges, the site avatar/favicon (`maomao.jpg`, `icon.png`), or any third-party music/audio (the music page only links to Dizzylab official pages and hosts no audio; the original synthesized sound effects are site-owned/CC0 as described in section 2). The avatar/favicon are a fan-art chibi of Kuki Shinobu (*Genshin Impact*, character rights miHoYo/HoYoverse) by **JhooHana哈啾** (Weibo/Kuaikan handle: JhooHana哈啾; signature “Misa.”), sourced from <https://www.kuaikanmanhua.com/webs/world/123380524906905665813>. They are not original to this site, no explicit license was found in the source post, and they are used only as the owner's personal avatar/favicon with credit; they will be removed or replaced upon request from the artist or rights holder. Third-party components remain under their respective licenses: Stockfish.js is GPLv3 (with source information in `games/stockfish/SOURCE.md`); Web KaTrain, KataGo and its test network are MIT under their upstream licenses, with bundled dependency notices in `games/go/katago-test/THIRD_PARTY_NOTICES.md`; TTS model data is MeloTTS MIT / sherpa-onnx Apache-2.0 with notices in the `maomao-site-assets` repository; Solar System Scope textures are CC BY 4.0 and credited visibly on the page. Four unlicensed music tracks, four cover images, and the previously retained original game BGM were removed from the current public tree and site; originals are retained in a private backup. The music page now shows Dizzylab official links and official external badges for all five albums without hosting audio, SVG copies, covers or a player. The current tree has no unresolved “to be confirmed” license item. The 2026-12-29 update adds four mini-games (airplane, monopoly, junqi, xiangqi) whose rules are common classic rules (not claimed as original) and whose in-page art is self-drawn, five new original icons (112 total), four new share cards (25 total), and the online client code in this repository; the online backend lives in the separate `maomao-admin-api` repository (owner-written). No new third-party assets were added. This notice is a scope clarification, not legal advice.

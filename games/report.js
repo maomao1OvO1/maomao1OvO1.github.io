@@ -1,7 +1,7 @@
 // ============================================================================
 // report.js（引用版本 ?v=6）—— 小游戏排行榜成绩上报脚本（Firestore REST 直连）
 // 用途：提供全局 reportScore(game, score)，各小游戏结束时上报一局成绩；排行榜页直读同一份 Firestore。
-// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=6 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index、tictactoe）；
+// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=7 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index、tictactoe）；
 //   Node 回归由 games/test/report.test.cjs 通过 require 加载（只测纯函数与常量，不走上传流程）。
 // 依赖：浏览器 localStorage（playerName、reportPending、guestMode、authUser）、fetch、TextEncoder、AbortController（可选）、
 //   setTimeout/clearTimeout、document；提示资源为动态加载的 js/score-feedback.css/js；无第三方库或管理员凭据。
@@ -22,7 +22,7 @@
 //   删除与 special 写入的站长权限由规则/后台 API 校验，不在本脚本内。
 // 修改注意：字段名（game/name/score/ts）、分段十六进制 docId、与 firestore.rules goodScore 及排行榜对齐的分数界限、
 //   队列键与重试常量都不能随意改；纯函数是 Node 测试入口，保持无 DOM 依赖与 module.exports。改本文件后按项目
-//   流程更新引用页的 report.js?v=6 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
+//   流程更新引用页的 report.js?v=7 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
 //   写进代码或注释。
 // ============================================================================
 
@@ -190,10 +190,14 @@ function isRetryableStatus(status) {
     return status === 429 || (typeof status === "number" && status >= 500 && status <= 599);
 }
 
-// 订阅 MMOwner 的登录状态广播（site-shell.js 每个页面都会调用 MMOwner.onChange，所以这里不会额外多加载一套 SDK）。
-// 只有在“刚变成已登录（或首次确认已登录）”时才把本地历史队列的 fail 清零并补传：这是上次已登录但没网留下的成绩。
-// 未登录/匿名游客回调时什么都不发；reportScore 也不会为他们入队。
-if (typeof window !== "undefined" && window.MMOwner && typeof window.MMOwner.onChange === "function") {
+// 2026-12-29：不再在脚本加载时订阅 MMOwner —— 游戏页/免登录联机路径要求页面加载到点「免登录联机」期间
+// 不加载 Firebase SDK（site-shell 在 /games/ 也不再订阅）。只有真正调用 reportScore 时才懒订阅一次来刷新登录态/补传队列；
+// reportScore 同时仍会用本地 authUser 缓存立即判断，不会因 SDK 晚到而丢成绩。
+var authSubscriptionStarted = false;
+function ensureAuthSubscription() {
+    if (authSubscriptionStarted) return;
+    authSubscriptionStarted = true;
+    if (typeof window === "undefined" || !window.MMOwner || typeof window.MMOwner.onChange !== "function") return;
     try {
         window.MMOwner.onChange(function (owner, user) {
             authSnapshot.ready = true;
@@ -430,6 +434,7 @@ function reportScore(game, score) {
     var cleanScore = normalizeScore(game, score);
     if (cleanScore === null) return Promise.resolve({ status: "invalid" }); // 非法游戏 / 非有限数字 / 越界分数直接丢弃
 
+    ensureAuthSubscription(); // 只在此处懒订阅 MMOwner，避免页面加载/免登录联机前加载 Firebase
     var signIn = getSignInState();
     if (!signIn.signedIn) {
         // 未登录与匿名游客不提交（前端行为层；Firestore 规则仍是公开写，由服务端规则兜底权限）。

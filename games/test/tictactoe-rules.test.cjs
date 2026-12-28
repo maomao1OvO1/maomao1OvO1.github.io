@@ -273,10 +273,10 @@ test("接入清单一致：report.js / ranking.html / admin.html / allplayers.ht
   assert.match(rules, /function goodScore/, "firestore goodScore");
   assert.ok(rules.includes("gomoku、chess、go、tictactoe"), "firestore range comment includes tictactoe");
   // 页面与脚本引用的 report.js 版本必须与共享文件版本同步
-  assert.match(readRepo("games/tictactoe.html"), /report\.js\?v=6/);
-  assert.match(readRepo("sw.js"), /\/games\/report\.js\?v=6/);
+  assert.match(readRepo("games/tictactoe.html"), /report\.js\?v=7/);
+  assert.match(readRepo("sw.js"), /\/games\/report\.js\?v=7/);
   // 通用榜单/管理页历史缓存版本改动不影响数据契约；确认没有遗留旧版 ?v=5 引用（塔防/归档/旧注释除外）
   for (const rel of ["games/2048.html", "games/snake.html", "games/fish.html", "games/gomoku.html", "games/guess.html", "games/typing.html", "games/go/index.html"]) {
-    assert.match(readRepo(rel), /report\.js\?v=6/, rel + " report.js version");
+    assert.match(readRepo(rel), /report\.js\?v=7/, rel + " report.js version");
   }
 });

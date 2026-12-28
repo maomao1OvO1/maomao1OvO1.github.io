@@ -50,7 +50,7 @@
       并不替其它脚本直接写 innerHTML 的内容兜底；外部文字也不要经由本文件之外的手工字符串拼接进入 HTML。
    ── 术语 ──
    slug：图标的花名/短名，例如 icon-theme-sun 对应 /assets/icons/icon-theme-sun.png
-         （107 枚原创图标全部列在 sw.js 的 CORE_ASSETS 里，离线也可显示）。
+         （112 枚原创图标全部列在 sw.js 的 CORE_ASSETS 里，离线也可显示）。
    RegExp 的 g 标志：全局查找，exec/test 会推进 lastIndex，需要重置才能从头再查；
    u 标志：Unicode 码点模式，代理对与组合 emoji 不会被拆成半个字符。
    MutationObserver：监听 DOM 变化的浏览器接口；本文件监听 childList（子节点增删）、

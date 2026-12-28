@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ============================================================
-  monopoly.html —— 大富翁 · 星屑软陶（本地 2–8 人同屏，games/monopoly.html）
+  monopoly.html —— 大富翁 · 星屑软陶（本地 2–8 人同屏 + 联机 2–8 人，games/monopoly.html）
   ------------------------------------------------------------
   【文件用途】本站自研的本地同屏《大富翁》页面：沿用通行经典地产经营结构
     （40 格、8 个通用色组、4 车站、2 公用事业、机会/命运、2 税格、看守所、
@@ -19,6 +19,10 @@
     · 本地设置键 monopoly_settings_v1（玩家人数、名字与顺序，下次打开沿用）；
       本地战绩键 monopoly_records_v1（最近 5 局胜者，仅本机展示）；不写排行榜、
       不写 reportScore/scores，也不上传任何对局数据。规则决定刷新页面即开新局。
+    · 联机（本地 + 联机 游客/账号 双入口）：共享 /js/online-client.js 提供入口、大厅、
+      邀请、共享对局条与轮询；服务端权威生成骰子/牌堆/租金/拍卖/交易/破产/终局，
+      本页在线分支只渲染 room.state（getPlayerView 脱敏视图）、把本地意图映射成
+      后端白名单动作、显示 room.result；联机不写本地战绩/设置、不调用 reportScore。
     · 共享静音键仍由 /js/game-sfx.js 使用 mm_sfx_muted；不新增音频。
   【美术】第一版「星屑软陶徽章」：深紫/梅子底、星屑点、毛玻璃面板、圆角软陶
     小牌（上浅下深 + 深色陶土底沿 + 高光/内阴影）、奶油白粗线条图标、青绿/
@@ -29,13 +33,15 @@
     带内联 SVG 兜底）；不自行改 assets 目录。
   【依赖】head：/site-config.js?v=9、defer /gate.js?v=6；样式 bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-pages.css?v=23、
-    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=29。
+    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=30。
     脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=1（共享音效 /
-    .game-sfx-toggle 静音开关）；无 report.js、无外部字体/图片、无构建步骤。
+    .game-sfx-toggle 静音开关）、/js/online-client.js?v=1（联机入口；免登录路径
+    不加载 Firebase）；无 report.js、无外部字体/图片、无构建步骤。
   【修改注意】改规则先改 monopoly-rules.js 与 games/test/monopoly-rules.test.cjs；
     改本页时保持 390px 下页面不横向溢出、棋盘在容器内缩放；保留共享静音开关
     class="game-sfx-toggle" 与 data-game-sfx-toggle；不要在本页写 reportScore /
-    scores / 排行榜；不要引入 Hasbro/Monopoly 官方素材。版式/规则数值如起点 200、
+    scores / 排行榜；不要引入 Hasbro/Monopoly 官方素材。联机时规则动作一律发服务端
+    （页面的在线分支不发本地随机/不自己裁定），不要用本地规则改写服务端 room.state。版式/规则数值如起点 200、
     初始 1500、32 房 12 旅馆、拍卖加价 10、10% 利息等与规则模块保持一致。
   ============================================================ -->
 <html lang="zh-CN">
@@ -46,7 +52,7 @@
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="大富翁 · 星屑软陶：本地 2–8 人同屏的经典地产经营桌游。星屑街自创 40 格棋盘、中文地名与卡面，买地、拍卖、收租、盖房、抵押、交易，最后留下的玩家获胜。">
+<meta name="description" content="大富翁（星屑软陶）—— 2–8 人本地同屏或联机（免登录游客/账号双入口，服务端权威）：40 格、买地拍卖、盖房、抵押、交易、欠款破产。">
 <meta name="theme-color" content="#1B0D25">
 <title>大富翁 · 星屑软陶 · 毛毛的网站</title>
 
@@ -729,6 +735,14 @@ body.mp-page .mp-trade-side h3{margin:0 0 6px !important;font-size:12.5px !impor
   .mp-rent-cell{font-size:10px;padding:3px 5px;}
   .mp-rent-cell b{font-size:10px;}
 }
+/* 联机入口/对局条：内联进本地版式，避免浮动遮挡按钮与棋盘 */
+.mp-top-actions .mm-online-entry{margin:0;min-height:40px;padding:0 15px 0 12px;font-size:13px}
+.mp-online-bar{width:100%}
+.mp-online-bar .mm-online-bar--inline{margin:8px 0 2px}
+.mp-badge--you{background:rgba(127,232,214,.18);color:#7fe8d6}
+@media (max-width:520px){
+  .mp-top-actions .mm-online-entry{flex:1 1 auto;justify-content:center}
+}
 </style>
 </head>
 <body class="mm-page mp-page">
@@ -744,7 +758,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   <section class="mm-page-hero mp-hero" aria-label="大富翁介绍">
     <div class="mp-wrap mp-hero-in">
       <div class="mp-hero-copy">
-        <p class="mp-kicker">本地同屏 · 经典地产经营 · 2–8 人</p>
+        <p class="mp-kicker">本地同屏 / 联机 · 经典地产经营 · 2–8 人</p>
         <h1>
           <span class="mp-seal" aria-hidden="true">
             <svg class="mp-seal-fallback" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 2.6c.8 5 3.6 7.8 8.6 8.6-5 .8-7.8 3.6-8.6 8.6-.8-5-3.6-7.8-8.6-8.6 5-.8 7.8-3.6 8.6-8.6Z"/><circle cx="19.2" cy="4.8" r="1.3"/></svg>
@@ -753,7 +767,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
           大富翁
           <span class="mp-badge-top">星屑软陶</span>
         </h1>
-        <p class="mp-lead">沿着自创的星屑街走完 40 格：买地、拍卖、收租、盖房、抵押和面对面交易，最后没有破产的玩家留下。经典地产经营规则，中文地名、卡面与软陶美术均为本站自创。</p>
+        <p class="mp-lead">沿着自创的星屑街走完 40 格：买地、拍卖、租、盖房、抵押和交易，最后没有破产的玩家留下。经典地产经营规则，中文地名、卡面与软陶美术均为本站自创；支持 2–8 人本地同屏，也支持 2–8 人联机（免登录游客或站内账号登录，同一批房间、服务端权威）。</p>
       </div>
       <div class="mp-top-actions" role="group" aria-label="页面操作">
         <button type="button" class="mm-btn mp-btn" id="rulesBtn" data-game-sfx-click="common/ui-click">规则</button>
@@ -787,6 +801,8 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
             <button type="button" class="mm-btn mp-btn" id="tradeBtn" data-focus-key="trade" data-game-sfx-click="common/ui-click">交易</button>
           </div>
         </div>
+
+        <div id="onlineBar" class="mp-online-bar" aria-label="联机对局控制"></div>
 
         <div class="mp-winner" id="winnerBanner" hidden>
           <span class="mp-winner-star" aria-hidden="true">
@@ -835,7 +851,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
             <button type="button" class="mm-btn mp-btn" id="tradeBtnSide" data-game-sfx-click="common/ui-click">发起交易</button>
             <button type="button" class="mm-btn mp-btn" id="resignBtn">认输退出</button>
           </div>
-          <p class="mp-tools-note">交易只在当前玩家掷骰前或行动后发起，由对方在同一台设备上确认；认输会把资产直接交回银行（欠款时请用「宣布破产」）。</p>
+          <p class="mp-tools-note">交易只在当前玩家掷骰前或行动后发起：本地同屏由对方在同一台设备上确认，联机由对方在自己的设备上确认。本地认输会把资产直接交回银行（欠款时请用「宣布破产」）；联机认输/求和由共享联机对局条发起。</p>
           <p class="mp-local-record" id="localRecordLine">本机战绩：暂无</p>
           <h3 class="mp-log-title">对局记录</h3>
           <ol class="mp-log" id="logList" aria-label="对局记录（最新在上）"></ol>
@@ -861,7 +877,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     </button>
   </div>
   <div class="mp-dialog-body" tabindex="0" aria-label="规则正文（可滚动）">
-    <p class="mp-rules-intro"><strong>一句话：</strong>2–8 位玩家在同一台设备上轮流掷骰、买卖和经营星屑街的 40 格地产，最后一位没有破产的玩家获胜。规则沿用通行经典地产经营结构与数值，<strong>地名、卡面、棋子与所有美术都是本站自创</strong>，不使用任何官方素材；与 Hasbro / Monopoly 无关联。</p>
+    <p class="mp-rules-intro"><strong>一句话：</strong>2–8 位玩家轮流掷骰、买卖和经营星屑街的 40 格地产，最后一位没有破产的玩家获胜。可在<strong>同一台设备本地同屏</strong>，也可<strong>联机 2–8 人</strong>（免登录游客或站内账号登录，同一批房间、权限相同）。规则沿用通行经典地产经营结构与数值，<strong>地名、卡面、棋子与所有美术都是本站自创</strong>，不使用任何官方素材；与 Hasbro / Monopoly 无关联。</p>
     <div class="mp-rules-grid">
       <section class="mp-rule-card">
         <h3>目标、顺序与回合</h3>
@@ -921,7 +937,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
         <ul>
           <li>本版交易只在<strong>当前行动玩家</strong>的回合发起：掷骰前（await_roll）或行动后（await_end）；买地/拍卖/欠款结算期间不能发起。目标玩家在同一台设备上接受或拒绝；发起方可撤回。</li>
           <li>可交换<strong>现金与地产</strong>；交易报价等待确认时，其他动作全部锁定，直至接受、拒绝或撤回。</li>
-          <li>含建筑的色组需先卖清整组建筑才能交易（避免拆散均匀建造状态）。</li>
+          <li>含建筑的色组需先卖清整组建筑才能交易（避免拆散均匀建造状态）。联机时只有当前行动玩家能发起交易，受让方在自己的设备上接受或拒绝，发起方可撤回；服务端校验并裁定成交/过户利息。</li>
           <li>抵押地产可以交易：<strong>接收方</strong>在成交时立刻支付该地产抵押金 10% 的过户利息（向上取整），抵押状态保留；接受的瞬间现金不足则不能成交。</li>
         </ul>
       </section>
@@ -932,7 +948,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
           <li><strong>破产（欠银行）</strong>：现金归银行，地产直接由银行回收（<strong>不逐项拍卖</strong>），建筑回库、抵押解除。</li>
           <li><strong>破产（欠玩家）</strong>：建筑先按半价强制卖回银行，卖房款连同玩家现金全部交给债主；无抵押地产与押品转给债主。抵押押品过户时债主立刻付 10% 利息，若付不起则该押品由银行收回并解除抵押。</li>
           <li>破产玩家立即淘汰；其棋子不再移动。剩 1 人时立即结束并获胜。</li>
-          <li>「认输退出」仅当前玩家在掷骰前/行动后可点，效果等同主动破产给银行（资产不拍卖）；欠款时请用「宣布破产」。</li>
+          <li>「认输退出」在本地同屏仅当前玩家在掷骰前/行动后可点，效果等同主动破产给银行（资产不拍卖）；欠款时请用「宣布破产」。联机时认输由共享联机对局条发起，服务端按其余在场玩家获胜裁定。</li>
         </ul>
       </section>
       <section class="mp-rule-card">
@@ -946,7 +962,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       <section class="mp-rule-card">
         <h3>页面、存储与素材</h3>
         <ul>
-          <li>本页是<strong>本地同屏</strong>：无联机、无 AI、无排行榜，不写成绩/分数；刷新页面即重开新局。</li>
+          <li>本页支持<strong>本地同屏</strong>（无 AI、无排行榜，不写成绩/分数；刷新页面即重开新局）与<strong>联机 2–8 人</strong>（免登录游客/账号双入口，统一房间；骰子、牌堆、租金、拍卖、交易裁定、破产与终局由服务端权威生成/判定，联机对局不写本地战绩/设置、不调用 reportScore/排行榜）。</li>
           <li>本地设置存 <code>monopoly_settings_v1</code>（人数/名字/顺序），最近 5 局胜者存 <code>monopoly_records_v1</code>；都只留在当前浏览器，不上传。共享静音偏好使用全站 <code>mm_sfx_muted</code>。</li>
           <li>全部美术（棋盘、40 格、8 个「形状+颜色」双区分软陶棋子、骰子、机会/命运卡、图标、按钮、弹窗）均为 CSS / 内联 SVG 自绘；没有 emoji 美术、外链图片、字体图标或 AI 生成图，也不含任何官方素材/地名/角色/插画。</li>
           <li>标题、机会/命运卡面、地名（如星屑街、云朵巷、软糖街、银河广场）与「星屑币」等均为本站自创。</li>
@@ -960,7 +976,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
         <li><strong>没有「向每位其他玩家逐一收付」的卡牌</strong>（例如经典卡中的生日收钱/宴会付钱）：本版改用银行收付、移动、后退、入狱、最近车站/公用事业、修缮与通行证等经典通用效果，避免多人连锁债务；欠款只发生在当前行动玩家身上。</li>
         <li><strong>破产给银行时资产直接回收，不逐项拍卖</strong>；破产给玩家时建筑强制半价卖回银行，押品按上文利息规则处理。</li>
         <li><strong>没有玩家间竞价其他资产/拍卖出价自定义输入</strong>：拍卖用 +10/+50/+100 三个快捷加价按钮（每次加价仍可累计到任意 10 的倍数），以此实现轮流加价。</li>
-        <li><strong>没有联机/房间/观战/存档续玩/悔棋/计时</strong>；刷新或重新开始即重置对局（设置与本地战绩除外）。</li>
+        <li><strong>联机只做 2–8 人对局本身</strong>：有房间/邀请/共享对局条/求和与认输，没有观战、存档续玩、悔棋、计时或联机聊天；本地同屏模式下没有房间。</li>
       </ul>
     </section>
     <section class="mp-records-block" aria-labelledby="rulesRecordsTitle">
@@ -1010,7 +1026,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 <dialog id="tradeDialog" class="mp-dialog mp-dialog--narrow" aria-labelledby="tradeTitle">
   <div class="mp-dialog-head">
     <div>
-      <p class="mp-dialog-kicker">面对面交易 · 同屏确认</p>
+      <p class="mp-dialog-kicker">交易台 · 本地同屏 / 联机确认</p>
       <h2 id="tradeTitle">星屑街交易台</h2>
     </div>
     <button type="button" class="mm-btn mp-btn mp-dialog-close" id="tradeCloseBtn" aria-label="收起交易弹窗（待确认交易会保留并能重新打开）" data-game-sfx-click="common/ui-click">
@@ -1023,6 +1039,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 <!-- 区块：纯规则 / 共享音效 / 页面主脚本；末尾是共享外壳（defer） -->
 <script src="monopoly-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=1"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script>
 /* ============================================================================
    页面主脚本：只做渲染 / 交互 / 音效 / 本地设置与战绩展示；规则一律调用
@@ -1160,6 +1177,225 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   var tradeDraft = null;
   var tradeErrorText = "";
   var toastTimer = null;
+
+  /* ------------------------------ 联机独立状态（不改本地规则） ------------------------------ */
+  // 本地同屏的 state 来自 MonopolyRules.createGame/applyAction；进入联机后 state 只是服务端
+  // room.state（getPlayerView 脱敏视图）的只读渲染副本，页面不在本地掷骰/抽牌/裁定任何结果。
+  var online = {
+    mode: false, room: null, session: null, mySeat: -1, busy: false,
+    hasBaseline: false, lastSeq: -1, finishedSfx: false, localSnapshot: null
+  };
+  var ONLINE_ACTION_MAP = {
+    rollDice: "roll", buyProperty: "buy", declinePurchase: "declineBuy",
+    auctionBid: "bid", auctionPass: "passAuction", buildHouse: "build",
+    sellBuilding: "sellHouse", mortgageProperty: "mortgage", unmortgageProperty: "unmortgage",
+    payJailBail: "payJailBail", useJailCard: "useJailCard", payDebt: "payDebt",
+    declareBankruptcy: "declareBankrupt", endTurn: "endTurn"
+  };
+  function onlineEsc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function onlineWaiting() { return !!(online.mode && online.room && online.room.status === "waiting"); }
+  function onlineIsFinished() { return !!(online.mode && online.room && online.room.status === "finished"); }
+  function onlineMyTurnRaw() {
+    return !!(online.mode && online.room && online.room.status === "playing" && state &&
+      typeof online.room.turnSeat === "number" && online.room.turnSeat === online.mySeat);
+  }
+  function onlineCanAct() { return onlineMyTurnRaw() && !online.busy; }
+  function onlineMyPlayer() {
+    return state && state.players && state.players[online.mySeat] ? state.players[online.mySeat] : null;
+  }
+  function onlineSeatLabel(seat) {
+    if (state && state.players && state.players[seat] && state.players[seat].name) return String(state.players[seat].name);
+    var room = online.room;
+    if (room && Array.isArray(room.seats) && room.seats[seat] && room.seats[seat].nickname) return String(room.seats[seat].nickname);
+    return "座位 " + (seat + 1);
+  }
+  function onlineWinners() {
+    var r = online.room && online.room.result;
+    return r && Array.isArray(r.winnerSeats) ? r.winnerSeats.slice() : [];
+  }
+  function onlineResultHeadline() {
+    var winners = onlineWinners();
+    if (!winners.length) return "平局";
+    if (winners.length === 1) {
+      return winners[0] === online.mySeat ? "你赢了！" : onlineSeatLabel(winners[0]) + " 赢得星屑街！";
+    }
+    var meIn = winners.indexOf(online.mySeat) >= 0;
+    var others = winners.filter(function (s) { return s !== online.mySeat; }).map(onlineSeatLabel);
+    return (meIn ? "你与 " : "") + others.join("、") + " 获胜！";
+  }
+  function onlineResultSummary() {
+    var r = online.room && online.room.result;
+    var text = r && r.summary ? String(r.summary) : "";
+    return text || (onlineWinners().length ? "对局结束" : "所有玩家结束对局");
+  }
+  // 以服务端 room.state 为唯一渲染来源；终局严格按顶层 room.status/result 展示。
+  function syncOnlineView(room) {
+    if (!room || room.status === "waiting" || !room.state || typeof room.state !== "object") return;
+    var firstSync = !online.hasBaseline;
+    var prev = state;
+    // 不伪造 state：和棋/多人认输时内部 state 可能仍在进行；终局以顶层 room.status/result 为准。
+    var next = JSON.parse(JSON.stringify(room.state));
+    state = next;
+    online.room = room;
+    if (room.you && typeof room.you.seat === "number") online.mySeat = room.you.seat;
+    var actions = Array.isArray(room.actions) ? room.actions : [];
+    if (!firstSync && room.status === "playing" && prev && next) {
+      var fresh = actions.filter(function (a) { return a && typeof a.seq === "number" && a.seq > online.lastSeq; });
+      if (fresh.length) {
+        var act = fresh[fresh.length - 1].action || {};
+        playActionFeedback(act, prev, next);
+        if (act.type === "rollDice" || act.type === "roll") animateDiceRoll();
+      }
+    }
+    if (!firstSync && room.status === "finished" && !online.finishedSfx && prev) {
+      var lastAction = actions.length ? (actions[actions.length - 1].action || {}) : {};
+      if (lastAction.type === "resign") sfx("common/error");
+      else sfx("go/win");
+    }
+    if (room.status === "finished") online.finishedSfx = true;
+    online.hasBaseline = true;
+    if (typeof room.seq === "number") online.lastSeq = room.seq;
+  }
+  function applyOnlineUi() {
+    els.newGameBtn.disabled = online.mode;
+    els.newGameBtn.title = online.mode
+      ? "联机对局不能本地重开；请用共享对局条「离开」，或结束后返回联机大厅" : "";
+    els.winnerAgainBtn.disabled = online.mode;
+    els.startSetupBtn.disabled = online.mode;
+    if (online.mode && els.setupDialog.open) closeDialog(els.setupDialog);
+  }
+  function handleOnlineActionError(err, opts) {
+    opts = opts || {};
+    var retryable = !!(err && err.retryable);
+    var msg = (err && err.message) || "联机操作失败，请稍后重试";
+    if (retryable) msg += "（可再点一次，不会重复执行；或点共享对局条上的重试发送）";
+    sfx("common/error");
+    if (opts.tradeError) setTradeError(msg);
+    showToast("联机：" + msg, "error");
+    if (!retryable && online.session && online.session.refresh) {
+      try { online.session.refresh().catch(function () {}); } catch (e) {}
+    }
+    render();
+  }
+  function sendOnlineAction(action, opts) {
+    opts = opts || {};
+    var sess = online.session || (window.MMOnline && window.MMOnline.getSession && window.MMOnline.getSession());
+    if (!sess) {
+      showToast("联机会话尚未就绪，请稍候再试。", "error");
+      return Promise.resolve({ ok: false });
+    }
+    if (online.busy) return Promise.resolve({ ok: false, busy: true });
+    online.busy = true;
+    render();
+    return sess.sendAction(action).then(function () {
+      online.busy = false;
+      render();
+      if (opts.tradeError) setTradeError("");
+      window.setTimeout(function () {
+        if (online.mode && onlineMyTurnRaw() && !els.tradeDialog.open && !els.setupDialog.open && !els.rulesDialog.open) focusPreferred();
+      }, 30);
+      return { ok: true };
+    }, function (err) {
+      online.busy = false;
+      handleOnlineActionError(err, opts);
+      return { ok: false, error: err };
+    });
+  }
+  function mapOnlineAction(action) {
+    if (!action || typeof action.type !== "string") return null;
+    var mapped = ONLINE_ACTION_MAP[action.type];
+    if (!mapped) return null;
+    var out = { type: mapped };
+    if (mapped === "bid") {
+      if (!Number.isInteger(action.amount)) return null;
+      out.amount = action.amount;
+    } else if (mapped === "build" || mapped === "sellHouse" || mapped === "mortgage" || mapped === "unmortgage") {
+      if (!Number.isInteger(action.property)) return null;
+      out.tile = action.property;
+    }
+    return out;
+  }
+  function onlineActionAllowed(action) {
+    if (!online.mode) return true;
+    if (!online.room || online.room.status !== "playing" || online.busy || !state) return false;
+    if (!action) return false;
+    if (action.type === "auctionBid" || action.type === "auctionPass") {
+      return state.phase === "auction" && state.auction && state.auction.currentBidder === online.mySeat;
+    }
+    return onlineMyTurnRaw();
+  }
+  function enterOnline(room) {
+    if (!online.mode) {
+      online.localSnapshot = {
+        state: state, selectedIndex: selectedIndex, recordedForGame: recordedForGame,
+        lastLiveSeq: lastLiveSeq, setupDraft: setupDraft, tradeDraft: tradeDraft, tradeErrorText: tradeErrorText
+      };
+      online.mode = true;
+      online.busy = false;
+      online.hasBaseline = false;
+      online.lastSeq = -1;
+      online.finishedSfx = false;
+      online.room = room;
+      online.mySeat = room && room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+      online.session = (mm && mm.getSession && mm.getSession()) || window.MMOnline.getSession();
+      if (els.setupDialog.open) closeDialog(els.setupDialog);
+      if (els.tradeDialog.open) closeDialog(els.tradeDialog);
+      tradeDraft = null;
+      tradeErrorText = "";
+    }
+  }
+  function handleOnlineRoom(room) {
+    if (!room) return;
+    if (!online.mode) enterOnline(room);
+    online.session = (mm && mm.getSession && mm.getSession()) || online.session;
+    online.room = room;
+    if (room.you && typeof room.you.seat === "number") online.mySeat = room.you.seat;
+    if (room.status === "waiting") {
+      if (els.setupDialog.open) closeDialog(els.setupDialog);
+      if (els.tradeDialog.open) closeDialog(els.tradeDialog);
+      render();
+      return;
+    }
+    syncOnlineView(room);
+    if (els.tradeDialog.open) {
+      if (!state.trade) {
+        tradeDraft = null;
+        tradeErrorText = "";
+        closeDialog(els.tradeDialog);
+      } else {
+        renderTradeDialog();
+      }
+    }
+    render();
+  }
+  function leaveOnline() {
+    if (!online.mode) return;
+    var snap = online.localSnapshot;
+    online.mode = false; online.room = null; online.session = null; online.busy = false;
+    online.mySeat = -1; online.hasBaseline = false; online.lastSeq = -1; online.finishedSfx = false;
+    online.localSnapshot = null;
+    if (els.setupDialog.open) closeDialog(els.setupDialog);
+    if (els.tradeDialog.open) closeDialog(els.tradeDialog);
+    if (snap && snap.state) {
+      state = snap.state;
+      selectedIndex = snap.selectedIndex != null ? snap.selectedIndex : null;
+      recordedForGame = !!snap.recordedForGame;
+      lastLiveSeq = typeof snap.lastLiveSeq === "number" ? snap.lastLiveSeq : -1;
+      setupDraft = snap.setupDraft || null;
+      tradeDraft = snap.tradeDraft || null;
+      tradeErrorText = snap.tradeErrorText || "";
+      render();
+    } else {
+      try { state = R.createGame({ players: readSettings() || DEFAULT_NAMES.slice() }); }
+      catch (e) { state = R.createGame({ players: DEFAULT_NAMES.slice() }); }
+      selectedIndex = null; recordedForGame = false; lastLiveSeq = -1;
+      render();
+    }
+  }
 
   // ---- 棋盘几何：0 号起点在右下角，沿底边顺时针排布（与经典 40 格四边布局同构） ----
   function tileGrid(idx) {
@@ -1383,22 +1619,39 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     }
   }
   function canProposeTrade() {
+    if (online.mode && !onlineCanAct()) return false;
     return !!state && !state.trade && (state.phase === "await_roll" || state.phase === "await_end") && !state.pending && !state.auction;
   }
   function canResign() {
+    if (online.mode) return false; // 联机认输/求和由共享对局条发服务端动作
     return !!state && !state.trade && (state.phase === "await_roll" || state.phase === "await_end") && !state.pending && !state.auction;
   }
   function updateActionControls() {
     var actor = state.players[state.turn];
+    var onlineTurnOk = !online.mode || onlineCanAct();
+    if (online.mode && (onlineIsFinished() || onlineWaiting())) {
+      els.primaryBtn.textContent = onlineWaiting() ? "等待开始" : "本局结束";
+      els.primaryBtn.disabled = true;
+      els.primaryBtn.title = onlineWaiting() ? "等待房主开始对局" : "联机对局已结束";
+      els.tradeBtn.disabled = true;
+      els.tradeBtnSide.disabled = true;
+      els.resignBtn.disabled = true;
+      els.tradeBtn.title = els.primaryBtn.title;
+      els.tradeBtnSide.title = els.primaryBtn.title;
+      els.resignBtn.title = "联机认输由共享对局条发起";
+      return;
+    }
     if (state.phase === "await_roll") {
       if (state.trade) { els.primaryBtn.textContent = "先处理交易"; els.primaryBtn.disabled = true; }
       else {
-        els.primaryBtn.disabled = false;
+        els.primaryBtn.disabled = !onlineTurnOk;
         els.primaryBtn.textContent = actor.inJail ? "尝试掷双数" : (state.extraRoll ? "再掷一次" : "掷骰子");
+        if (online.mode && !onlineCanAct() && !online.busy) els.primaryBtn.title = "等待对方回合";
+        else els.primaryBtn.title = "";
       }
     } else if (state.phase === "await_end") {
       if (state.trade) { els.primaryBtn.textContent = "先处理交易"; els.primaryBtn.disabled = true; }
-      else { els.primaryBtn.textContent = "结束回合"; els.primaryBtn.disabled = !!(state.pending || state.auction); }
+      else { els.primaryBtn.textContent = "结束回合"; els.primaryBtn.disabled = !onlineTurnOk || !!(state.pending || state.auction); }
     } else if (state.phase === "await_purchase") {
       els.primaryBtn.textContent = "先决定买地或拍卖"; els.primaryBtn.disabled = true;
     } else if (state.phase === "auction") {
@@ -1409,31 +1662,57 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       els.primaryBtn.textContent = "本局结束"; els.primaryBtn.disabled = true;
     }
     var canOpen = !!state.trade || canProposeTrade();
+    if (online.mode) {
+      var tradeMine = !!(state.trade && (state.trade.from === online.mySeat || state.trade.to === online.mySeat));
+      canOpen = !online.busy && (tradeMine || canProposeTrade());
+    }
     var tradeLabel = state.trade ? "处理交易" : "交易";
     els.tradeBtn.textContent = state.trade ? "处理交易" : "交易";
     els.tradeBtn.disabled = !canOpen;
-    els.tradeBtn.title = canOpen ? (state.trade ? "打开待确认的交易" : "发起面对面交易") : "只能在当前玩家掷骰前或行动后、且没有待办时发起交易";
+    els.tradeBtn.title = online.mode
+      ? (canOpen ? (state.trade ? "打开交易台并确认/撤回" : "发起交易（由对方在自己的设备上确认）") : "只能在你的回合掷骰前或行动后、且没有待办时发起交易")
+      : (canOpen ? (state.trade ? "打开待确认的交易" : "发起面对面交易") : "只能在当前玩家掷骰前或行动后、且没有待办时发起交易");
     els.tradeBtnSide.textContent = state.trade ? "处理交易" : "发起交易";
     els.tradeBtnSide.disabled = !canOpen;
     els.tradeBtnSide.title = els.tradeBtn.title;
     els.resignBtn.disabled = !canResign();
-    els.resignBtn.title = canResign() ? "当前玩家认输退出，资产直接交回银行" : "只能在掷骰前或行动后认输；欠款时请用「宣布破产」";
+    els.resignBtn.title = online.mode
+      ? "联机认输由共享对局条发起；服务端按其余在场玩家获胜裁定"
+      : (canResign() ? "当前玩家认输退出，资产直接交回银行" : "只能在掷骰前或行动后认输；欠款时请用「宣布破产」");
   }
   function renderTurnbar() {
     var actor = state.players[state.turn];
     els.turnToken.innerHTML = actor ? tokenSvg(actor.shape, actor.color) : "";
-    if (state.phase === "game_over") {
+    if (online.mode && onlineWaiting()) {
+      els.turnName.textContent = "联机房间等待开始";
+      els.turnHint.textContent = "在联机弹窗里等待房主开始对局；开始后棋盘按服务端状态同步。";
+    } else if (online.mode && onlineIsFinished()) {
+      els.turnName.textContent = "本局结束";
+      els.turnHint.textContent = onlineResultSummary() + " · 联机对局不计入本机记录。";
+    } else if (state.phase === "game_over") {
       els.turnName.textContent = "本局结束";
       els.turnHint.textContent = "最后一位未破产的玩家获胜。";
     } else {
-      els.turnName.textContent = (actor ? actor.name : "玩家") + " 的回合";
-      els.turnHint.textContent = phaseHint(actor);
+      var whoLabel = (actor ? actor.name : "玩家") + " 的回合";
+      if (online.mode) whoLabel += onlineMyTurnRaw() ? "（你的回合）" : "（等待对方）";
+      els.turnName.textContent = whoLabel;
+      els.turnHint.textContent = (online.mode && online.busy) ? "正在等待服务器确认…" : phaseHint(actor);
     }
     renderDice();
     updateActionControls();
   }
 
   function renderWinner() {
+    if (online.mode) {
+      if (!onlineIsFinished()) {
+        els.winnerBanner.hidden = true;
+        return;
+      }
+      els.winnerBanner.hidden = false;
+      els.winnerTitle.textContent = onlineResultHeadline();
+      els.winnerText.textContent = onlineResultSummary() + " · 联机对局，不计入本机记录（由服务端 result 判定）。";
+      return;
+    }
     if (state.phase !== "game_over") {
       els.winnerBanner.hidden = true;
       return;
@@ -1451,12 +1730,13 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       '<div class="mp-decision-actions">' + actionsHtml + "</div>";
   }
   function renderDecision() {
-    if (!state || state.phase === "game_over") {
+    if (!state || state.phase === "game_over" || onlineIsFinished() || onlineWaiting()) {
       els.decisionBar.hidden = true;
       els.decisionBar.innerHTML = "";
       return;
     }
     var actor = state.players[state.turn];
+    var onlineTurnOk = !online.mode || onlineMyTurnRaw();
     var html = "";
     if (state.trade) {
       html = decisionShell(
@@ -1464,7 +1744,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
         esc(R.describeTrade(state, state.trade)) + " 在确认前，其他动作全部锁定。",
         '<button type="button" class="mm-btn mp-btn mp-btn--gold" data-mp-action="openTrade" data-focus-key="decision-trade">打开交易确认</button>'
       );
-    } else if (state.phase === "await_roll" && actor.inJail) {
+    } else if (state.phase === "await_roll" && actor.inJail && onlineTurnOk) {
       var canBail = actor.cash >= R.JAIL_FINE;
       var cardCount = actor.jailCards.length;
       html = decisionShell(
@@ -1474,7 +1754,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
         '<button type="button" class="mm-btn mp-btn" data-mp-action="useCard" data-focus-key="decision-card"' + (cardCount > 0 ? "" : " disabled") + ">使用通行证" + (cardCount > 0 ? "（" + cardCount + "）" : "") + "</button>",
         (canBail || cardCount > 0) ? "" : '<p class="mp-fineprint">现金不足 50 且没有通行证：只能尝试掷双数；若第三次失败，会先进入欠款筹款。</p>'
       );
-    } else if (state.phase === "await_purchase") {
+    } else if (state.phase === "await_purchase" && onlineTurnOk) {
       var pIdx = state.pending.property;
       var pSpace = state.board[pIdx];
       var canBuy = actor.cash >= pSpace.price;
@@ -1490,18 +1770,21 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       var aSpace = state.board[a.property];
       var bidder = state.players[a.currentBidder];
       var minBid = a.bid + a.minIncrement;
-      var bidButtons = [10, 50, 100].map(function (inc) {
+      var canBidHere = !online.mode || (a.currentBidder === online.mySeat && online.room && online.room.status === "playing");
+      var bidButtons = canBidHere ? [10, 50, 100].map(function (inc) {
         var amount = a.bid + inc;
         var disabled = amount > bidder.cash;
         return '<button type="button" class="mm-btn mp-btn' + (inc === 10 ? " mp-btn--primary" : "") + '" data-mp-action="bid" data-inc="' + inc + '" data-focus-key="decision-bid-' + inc + '"' + (disabled ? " disabled" : "") + ">加 " + inc + " → " + fmt(amount) + "</button>";
-      }).join("");
+      }).join("") + '<button type="button" class="mm-btn mp-btn" data-mp-action="pass" data-focus-key="decision-pass">放弃竞拍</button>' : "";
       html = decisionShell(
         "拍卖「" + esc(aSpace.name) + "」 · 当前价 " + fmt(a.bid),
-        "轮到 <strong>" + esc(bidder.name) + "</strong>（现金 " + fmt(bidder.cash) + "）出价至少 " + fmt(minBid) + "，或放弃。每次至少加 10；放弃者退出，只剩最高出价者时成交。",
-        bidButtons + '<button type="button" class="mm-btn mp-btn" data-mp-action="pass" data-focus-key="decision-pass">放弃竞拍</button>',
+        canBidHere
+          ? "轮到 <strong>" + esc(bidder.name) + "</strong>（现金 " + fmt(bidder.cash) + "）出价至少 " + fmt(minBid) + "，或放弃。每次至少加 10；放弃者退出，只剩最高出价者时成交。"
+          : "等待 <strong>" + esc(bidder.name) + "</strong> 出价（现金 " + fmt(bidder.cash) + "，当前价 " + fmt(a.bid) + "）。",
+        bidButtons,
         '<div class="mp-auction-tags"><span class="mp-tag">最高出价 <strong>' + (a.highBidder != null ? esc(state.players[a.highBidder].name) : "无人") + "</strong></span><span class=\"mp-tag\">在场 <strong>" + a.activeBidders.length + "</strong> 人</span><span class=\"mp-tag\">起拍 <strong>10</strong></span></div>"
       );
-    } else if (state.phase === "await_debt") {
+    } else if (state.phase === "await_debt" && onlineTurnOk) {
       var debt = state.pending;
       var creditor = debt.creditor != null && state.players[debt.creditor] ? state.players[debt.creditor].name : "银行";
       var canPay = actor.cash >= debt.amount;
@@ -1516,6 +1799,9 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     if (html) {
       els.decisionBar.innerHTML = html;
       els.decisionBar.hidden = false;
+      if (online.mode && online.busy) {
+        Array.prototype.forEach.call(els.decisionBar.querySelectorAll("button"), function (b) { b.disabled = true; });
+      }
     } else {
       els.decisionBar.hidden = true;
       els.decisionBar.innerHTML = "";
@@ -1527,10 +1813,12 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     var html = "";
     state.players.forEach(function (p) {
       if (!p.bankrupt) activeCount++;
-      var isCurrent = p.id === state.turn && state.phase !== "game_over" && !p.bankrupt;
+      var isCurrent = p.id === state.turn && state.phase !== "game_over" && !p.bankrupt && !onlineIsFinished();
       var propsCount = R.getPlayerProperties(state, p.id).length;
       var badges = "";
       if (isCurrent) badges += '<span class="mp-badge mp-badge--turn">行动中</span>';
+      if (online.mode && p.id === online.mySeat) badges += '<span class="mp-badge mp-badge--you">你</span>';
+      if (online.mode && onlineIsFinished() && onlineWinners().indexOf(p.id) >= 0) badges += '<span class="mp-badge mp-badge--turn">获胜</span>';
       if (p.inJail && !p.bankrupt) badges += '<span class="mp-badge mp-badge--jail">看守所</span>';
       if (p.jailCards.length && !p.bankrupt) badges += '<span class="mp-badge mp-badge--card">通行证 ' + p.jailCards.length + "</span>";
       if (p.bankrupt) badges += '<span class="mp-badge mp-badge--bankrupt">已破产</span>';
@@ -1606,7 +1894,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     html += '<div class="mp-prop-stats"><span>抵押价值 <b>' + fmt(R.getMortgageValue(space)) + "</b></span>" +
       (space.houseCost ? "<span>房价 <b>" + fmt(space.houseCost) + "</b></span>" : "") +
       (title && title.mortgaged ? "<span>赎回价 <b>" + fmt(R.getUnmortgageCost(state, idx)) + "</b>（含 10% 利息）</span>" : "") + "</div>";
-    if (owner && owner.id === current.id && state.phase !== "game_over") {
+    if (owner && owner.id === current.id && state.phase !== "game_over" && (!online.mode || onlineMyTurnRaw())) {
       var canB = R.canBuildHouse(state, current.id, idx);
       var canS = R.canSellBuilding(state, current.id, idx);
       var canM = R.canMortgageProperty(state, current.id, idx);
@@ -1640,7 +1928,12 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   }
 
   function renderPropertyPanel() {
-    var current = state.players[state.turn];
+    if (online.mode && (!online.room || online.room.status !== "playing")) {
+      els.propertyCountNote.textContent = "联机对局";
+      els.propertyBody.innerHTML = '<div class="mp-empty">' + (onlineWaiting() ? "等待房主开始对局；开始后这里显示你的地产与可执行操作。" : "联机对局已结束。") + "</div>";
+      return;
+    }
+    var current = online.mode ? state.players[online.mySeat] : state.players[state.turn];
     if (!current) { els.propertyBody.innerHTML = ""; return; }
     var owned = R.getPlayerProperties(state, current.id);
     var note = selectedIndex != null && state.board[selectedIndex] ? "已选 " + state.board[selectedIndex].name : "点击棋盘格查看";
@@ -1662,6 +1955,9 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       html += propertyDetailHtml(selectedIndex, current);
     }
     els.propertyBody.innerHTML = html;
+    if (online.mode && online.busy) {
+      Array.prototype.forEach.call(els.propertyBody.querySelectorAll("[data-prop-action]"), function (b) { b.disabled = true; });
+    }
   }
 
   function renderLog() {
@@ -1689,6 +1985,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     else els.localRecordLine.textContent = "本机战绩：暂无（只存在此浏览器）";
   }
   function recordGameIfNeeded() {
+    if (online.mode) return; // 联机对局不写本地记录
     if (!state || state.phase !== "game_over" || recordedForGame) return;
     recordedForGame = true;
     var w = state.winnerId != null ? state.players[state.winnerId] : null;
@@ -1710,7 +2007,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     if (!state) return;
     var active = document.activeElement;
     var activeKey = active && active.getAttribute ? active.getAttribute("data-focus-key") : null;
-    recordGameIfNeeded();
+    if (!online.mode) recordGameIfNeeded();
     renderBoard();
     renderTurnbar();
     renderWinner();
@@ -1719,6 +2016,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     renderPropertyPanel();
     renderLog();
     renderRecordsViews();
+    applyOnlineUi();
     if (activeKey) focusByKey(activeKey);
   }
 
@@ -1787,6 +2085,25 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   function runAction(action, ctx) {
     ctx = ctx || {};
     if (!state) return { ok: false, error: { code: "NO_STATE", message: "还没有开始对局。" } };
+    if (online.mode) {
+      // 联机：只把本地意图映射成后端白名单动作，由服务端校验/执行/返回新 room；
+      // 不在本地调用 tryApplyAction，不自己掷骰、抽牌、收租或判定破产。
+      var mapped = mapOnlineAction(action);
+      if (!mapped) {
+        sfx("common/error");
+        showToast("联机模式不支持这个本地操作。", "error");
+        return { ok: false, error: { code: "ONLINE_UNSUPPORTED", message: "联机模式不支持这个本地操作。" } };
+      }
+      if (!onlineActionAllowed(action)) {
+        if (!online.busy) {
+          sfx("common/error");
+          showToast(onlineIsFinished() ? "对局已经结束。" : "还没轮到你行动，或当前阶段不能执行这个操作。", "error");
+        }
+        return { ok: false, error: { code: "NOT_ALLOWED", message: "还没轮到你行动，或当前阶段不能执行这个操作。" } };
+      }
+      sendOnlineAction(mapped, { select: ctx.select });
+      return { ok: true, pending: true };
+    }
     var before = state;
     var activeEl = document.activeElement;
     var res = R.tryApplyAction(state, action);
@@ -1836,6 +2153,18 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   }
   function handlePrimary() {
     if (!state || state.phase === "game_over" || state.trade) return;
+    if (online.mode) {
+      if (!onlineCanAct()) {
+        if (!online.busy) {
+          sfx("common/error");
+          showToast(onlineWaiting() ? "联机房间尚未开始，请稍候。" : (onlineIsFinished() ? "对局已经结束。" : "还没轮到你行动，请等待对方。"), "error");
+        }
+        return;
+      }
+      if (state.phase === "await_roll") { sendOnlineAction({ type: "roll" }); return; }
+      if (state.phase === "await_end") { sendOnlineAction({ type: "endTurn" }); return; }
+      return;
+    }
     if (state.phase === "await_roll") {
       var actor = state.players[state.turn];
       if (actor && actor.inJail) sfx("chess/castle"); else animateDiceRoll();
@@ -1883,6 +2212,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     if (action === "useCard") { runAction({ type: "useJailCard", player: state.turn }); return; }
   }
   function handleResign() {
+    if (online.mode) return;
     if (!state || !canResign()) return;
     var actor = state.players[state.turn];
     if (!window.confirm("确定让 " + actor.name + " 认输退出本局吗？\n\n其现金与地产会直接交回银行（不拍卖），该玩家立即淘汰。")) return;
@@ -1932,6 +2262,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     els.setupError.textContent = "";
   }
   function openSetup() {
+    if (online.mode) { showToast("联机对局不能本地重开；请用共享对局条离开，或在联机大厅重新开局。", "error"); return; }
     var names = [];
     if (state && Array.isArray(state.players)) state.players.forEach(function (p) { names.push(p.name); });
     var count = Math.max(R.MIN_PLAYERS, Math.min(R.MAX_PLAYERS, names.length || 4));
@@ -1946,6 +2277,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     }, 50);
   }
   function startFromSetup() {
+    if (online.mode) { showToast("联机对局不能本地重开；请用共享对局条离开，或在联机大厅重新开局。", "error"); return; }
     if (!setupDraft) return;
     refreshSetupDraftFromInputs();
     var names = setupDraft.names.slice(0, setupDraft.count);
@@ -2026,7 +2358,10 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     }).join("");
     var mine = tradableProps(state.turn);
     var theirs = tradableProps(tradeDraft.to);
-    return '<p class="mp-dialog-note">当前行动玩家 <strong>' + esc(me.name) + "</strong> 发起交易，由 <strong>" + esc(to.name) + "</strong> 在同一台设备上确认。可交换现金与地产；发送后会立刻锁定其他动作，直到接受、拒绝或撤回。</p>" +
+    var composeNote = online.mode
+      ? "当前行动玩家 <strong>" + esc(me.name) + "</strong> 发起交易，由 <strong>" + esc(to.name) + "</strong> 在自己的设备上确认；服务端校验并裁定成交与过户利息。可交换现金与地产；报价等待期间其他动作锁定，直到接受、拒绝或撤回。"
+      : "当前行动玩家 <strong>" + esc(me.name) + "</strong> 发起交易，由 <strong>" + esc(to.name) + "</strong> 在同一台设备上确认。可交换现金与地产；发送后会立刻锁定其他动作，直到接受、拒绝或撤回。";
+    return '<p class="mp-dialog-note">' + composeNote + "</p>" +
       '<div class="mp-field mp-trade-to"><label for="tradeTo">交易对象（由对方确认）</label><select class="mp-input" id="tradeTo" data-trade-to>' + options + "</select></div>" +
       '<div class="mp-trade-grid">' +
       tradeSideHtml("你付出（" + me.name + "）", "你会付出现金（" + CURRENCY + "）", "tradeCashOffer", "offer", tradeDraft.offerCash, "你可以交出的地产", "offer", mine, tradeDraft.offerProps) +
@@ -2065,9 +2400,40 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       '<button type="button" class="mm-btn mp-btn" data-trade-action="cancel" data-focus-key="trade-cancel">' + esc(from.name) + "：撤回报价</button>" +
       "</div></div>";
   }
+  function onlineTradePendingHtml() {
+    var t = state.trade;
+    var from = state.players[t.from], to = state.players[t.to];
+    var give = [], get = [];
+    if (t.offerCash > 0) give.push(fmt(t.offerCash) + " " + CURRENCY);
+    t.offerProperties.forEach(function (idx) { give.push(spaceName(idx) + (state.titles[idx] && state.titles[idx].mortgaged ? "（抵押中）" : "")); });
+    if (t.requestCash > 0) get.push(fmt(t.requestCash) + " " + CURRENCY);
+    t.requestProperties.forEach(function (idx) { get.push(spaceName(idx) + (state.titles[idx] && state.titles[idx].mortgaged ? "（抵押中）" : "")); });
+    var isTo = t.to === online.mySeat, isFrom = t.from === online.mySeat;
+    var actions = "";
+    if (isTo) {
+      actions += '<button type="button" class="mm-btn mp-btn mp-btn--primary" data-trade-action="accept" data-focus-key="trade-accept"' + (online.busy ? " disabled" : "") + ">接受交易</button>";
+      actions += '<button type="button" class="mm-btn mp-btn" data-trade-action="reject" data-focus-key="trade-reject"' + (online.busy ? " disabled" : "") + ">拒绝</button>";
+    } else if (isFrom) {
+      actions += '<button type="button" class="mm-btn mp-btn" data-trade-action="cancel" data-focus-key="trade-cancel"' + (online.busy ? " disabled" : "") + ">撤回报价</button>";
+    }
+    var prompt = isTo
+      ? "这笔交易发给你：请在下方接受或拒绝（服务端裁定，接受后资产立即转移）。"
+      : (isFrom ? "等待 " + esc(to.name) + " 在自己的设备上确认；你可以撤回报价。" : "这不是发给你的交易，请等待双方在自己的设备上处理。");
+    return '<div class="mp-trade-pending">' +
+      '<div class="mp-trade-party"><span class="mp-token" aria-hidden="true">' + tokenSvg(from.shape, from.color) + "</span><strong>" + esc(from.name) + "</strong>" + SWAP_ICON +
+      '<span class="mp-token" aria-hidden="true">' + tokenSvg(to.shape, to.color) + "</span><strong>" + esc(to.name) + "</strong></div>" +
+      '<p class="mp-trade-prompt">' + prompt + "</p>" +
+      '<div class="mp-trade-sides">' +
+      '<section class="mp-trade-side" aria-label="发起方付出"><h3>' + esc(from.name) + " 付出</h3>" + tradeListHtml(give) + "</section>" +
+      '<section class="mp-trade-side" aria-label="发起方换取"><h3>' + esc(from.name) + " 换取</h3>" + tradeListHtml(get) + "</section>" +
+      "</div>" +
+      '<p class="mp-trade-note">含抵押地产时，接收方在成交时立刻支付该地产抵押金 10% 的过户利息（向上取整）；现金不足则无法成交。成交由服务端校验。</p>' +
+      '<p class="mp-form-error" id="tradeError" role="alert"' + (tradeErrorText ? "" : " hidden") + ">" + esc(tradeErrorText || "") + "</p>" +
+      '<div class="mp-trade-actions">' + actions + "</div></div>";
+  }
   function renderTradeDialog() {
     if (!state || !els.tradeBody) return;
-    if (state.trade) els.tradeBody.innerHTML = tradePendingHtml("");
+    if (state.trade) els.tradeBody.innerHTML = online.mode ? onlineTradePendingHtml() : tradePendingHtml("");
     else els.tradeBody.innerHTML = tradeComposeHtml();
   }
   function setTradeError(message) {
@@ -2080,6 +2446,11 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   }
   function openTradeDialog() {
     if (!state) return;
+    if (online.mode && state.trade && state.trade.from !== online.mySeat && state.trade.to !== online.mySeat) {
+      sfx("common/error");
+      showToast("这笔交易不是发给你的，请等待双方在自己的设备上处理。", "error");
+      return;
+    }
     if (!state.trade && !canProposeTrade()) {
       sfx("common/error");
       showToast("现在不能发起交易：只能在当前玩家掷骰前或行动后、且没有待办或进行中交易时发起。", "error");
@@ -2095,8 +2466,50 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       if (target) { try { target.focus({ preventScroll: true }); } catch (e) {} }
     }, 50);
   }
+  function handleOnlineTradeAction(kind) {
+    if (!state || online.busy) return;
+    if (kind === "propose") {
+      readTradeDraftFromDom();
+      if (!tradeDraft || tradeDraft.to == null) { sfx("common/error"); setTradeError("请选择交易对象。"); return; }
+      if (!onlineCanAct()) { sfx("common/error"); setTradeError("还没轮到你行动，或当前阶段不能发起交易。"); return; }
+      var offerCash = tradeDraft.offerCash === "" ? 0 : Number(tradeDraft.offerCash);
+      var requestCash = tradeDraft.requestCash === "" ? 0 : Number(tradeDraft.requestCash);
+      if (!Number.isInteger(offerCash) || offerCash < 0 || !Number.isInteger(requestCash) || requestCash < 0) {
+        sfx("common/error");
+        setTradeError("现金数额必须是不小于 0 的整数。");
+        return;
+      }
+      if (offerCash === 0 && requestCash === 0 && !tradeDraft.offerProps.length && !tradeDraft.requestProps.length) {
+        sfx("common/error");
+        setTradeError("交易至少需要一项现金或地产。");
+        return;
+      }
+      setTradeError("");
+      sendOnlineAction({
+        type: "tradeOffer", toSeat: tradeDraft.to,
+        offer: { cash: offerCash, tiles: tradeDraft.offerProps.slice() },
+        request: { cash: requestCash, tiles: tradeDraft.requestProps.slice() }
+      }, { tradeError: true });
+      return;
+    }
+    if (!state.trade) return;
+    var t = state.trade;
+    var type = kind === "accept" ? "tradeAccept" : kind === "reject" ? "tradeReject" : kind === "cancel" ? "cancelTrade" : null;
+    if (!type) return;
+    var allowed = kind === "cancel" ? t.from === online.mySeat : t.to === online.mySeat;
+    if (!allowed) {
+      sfx("common/error");
+      setTradeError("只有交易发起方可以撤回，只有受让方可以接受或拒绝。");
+      return;
+    }
+    var payload = { type: type };
+    if (kind === "accept" || kind === "reject") payload.tradeId = t.id;
+    setTradeError("");
+    sendOnlineAction(payload, { tradeError: true });
+  }
   function handleTradeAction(kind) {
     if (!state) return;
+    if (online.mode) { handleOnlineTradeAction(kind); return; }
     if (kind === "propose") {
       readTradeDraftFromDom();
       if (!tradeDraft || tradeDraft.to == null) { sfx("common/error"); setTradeError("请选择交易对象。"); return; }
@@ -2228,6 +2641,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
        * 只用于本地调试与自动化验收；不是联机入口，也不会持久化对局。
        */
       adoptState: function (next) {
+        if (online.mode) throw new Error("联机模式下不能注入本地状态；联机状态只来自服务端 room.state");
         if (!next || !Array.isArray(next.players) || !Array.isArray(next.board) || next.board.length !== R.BOARD_SIZE || !Array.isArray(next.titles)) {
           throw new Error("adoptState 需要 MonopolyRules 生成的完整状态");
         }
@@ -2245,13 +2659,30 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       },
       openRules: openRules,
       openSetup: openSetup,
-      openTrade: openTradeDialog
+      openTrade: openTradeDialog,
+      isOnline: function () { return online.mode; },
+      getOnlineRoom: function () { return online.room ? JSON.parse(JSON.stringify(online.room)) : null; }
     };
   }
 
   boot();
+
+  /* ------------------------------ 联机入口（共享客户端提供双入口/大厅/对局条） ------------------------------ */
+  var mm = null;
+  if (window.MMOnline && typeof window.MMOnline.mount === "function") {
+    try {
+      mm = window.MMOnline.mount({
+        game: "monopoly",
+        buttonContainer: document.querySelector(".mp-top-actions"),
+        barContainer: document.getElementById("onlineBar"),
+        onEnterRoom: function (room) { enterOnline(room); },
+        onRoom: function (room) { handleOnlineRoom(room); },
+        onLeaveRoom: function () { leaveOnline(); }
+      });
+    } catch (e) { mm = null; }
+  }
 })();
 </script>
-<script src="/site-shell.js?v=29" defer></script>
+<script src="/site-shell.js?v=30" defer></script>
 </body>
 </html>

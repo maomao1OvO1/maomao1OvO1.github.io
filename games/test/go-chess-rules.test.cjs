@@ -235,6 +235,7 @@ function emptyChessBoard() {
 
 function newChessContext(state = {}) {
   const sandbox = {
+    online: { active: false }, // 2026-12-29 联机接入：本地测试桩（recordWin/finishMove 等会读 online.active）
     board: emptyChessBoard(),
     turn: 'white',
     moved: {
@@ -500,6 +501,7 @@ function newChessStatsContext(opts = {}) {
   if (saved) store.set('chess_stats', JSON.stringify(saved));
   const calls = { reports: [] };
   const sandbox = {
+    online: { active: false }, // 2026-12-29 联机接入测试桩（recordWin 会读 online.active）
     mode, aiFirst,
     STATS_KEY: 'chess_stats',
     localStorage: { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) },

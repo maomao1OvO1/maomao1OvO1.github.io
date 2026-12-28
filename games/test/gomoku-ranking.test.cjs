@@ -88,6 +88,7 @@ function newCtx({mode='player', saved=null}={}) {
   if (saved) store.set('gomoku_stats_v2', JSON.stringify(saved));
   const calls = { reports: [] };
   const sandbox = {
+    online: { active: false }, // 2026-12-29 联机接入测试桩（本地统计/上报函数会读 online.active）
     mode,
     STATS_KEY: 'gomoku_stats_v2',
     localStorage: { getItem:(k)=>store.has(k)?store.get(k):null, setItem:(k,v)=>store.set(k,String(v)) },

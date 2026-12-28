@@ -21,8 +21,8 @@
   【入口与依赖】从 index.html、games.html 的「井字棋」卡片进入；无构建步骤。
     head：site-config.js?v=9、defer gate.js?v=6；样式 bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-pages.css?v=23、
-    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=29。
-    脚本：tictactoe-rules.js?v=1（纯规则/AI）、report.js?v=6（reportScore，
+    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=30。
+    脚本：tictactoe-rules.js?v=1（纯规则/AI）、report.js?v=7（reportScore，
     引用版本随共享文件递增；reports 函数只在人机玩家获胜时调用）。
   【修改注意】不要改游戏 id "tictactoe"、统计键 tictactoe_stats_v1、分数语义
     （人机玩家累计胜场，上限 1000000）与 report.js / ranking.html /
@@ -323,6 +323,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
               <li><strong>判定顺序：</strong>落子 → 如已有 3 颗先移除自己最早一颗 → 用<strong>最终盘面</strong>判三连。依赖被移除旧棋才成立的三连不算赢；棋盘下满也不算结束。</li>
               <li><strong>和棋：</strong>同一个局面（当前棋盘 + 轮到谁 + 双方各自 3 颗的落子先后顺序）第 3 次出现时，立即和棋（局面重复）。重新开始或切换模式会清空历史。</li>
               <li>轮到某人且他已有 3 颗时，棋盘上会用虚线圈和「将消失」标出下一手会消失的那颗。</li>
+              <li><strong>联机：</strong>点页面右下角「联机」，可选「免登录联机」或「账号登录联机（Firebase）」，两种方式进入同一批房间。在线对局禁用 AI 与本地统计，落子由服务端规则确认；结束或离开后恢复本地模式。联机对局不写入本地人机战绩，也不上报排行榜。</li>
             </ul>
           </section>
           <section class="mm-card" aria-labelledby="ttt-stats-title">
@@ -348,7 +349,8 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 
 <!-- 区块：规则/AI 纯模块与成绩上报脚本；报告函数只在人机玩家获胜时由下方内联逻辑调用 -->
 <script src="tictactoe-rules.js?v=1"></script>
-<script src="report.js?v=6"></script>
+<script src="report.js?v=7"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script src="/js/game-sfx.js?v=1"></script>
 
 <script>
@@ -396,6 +398,19 @@ var ghost = null;             // {index, player} 刚被移除棋子的残影
 var ghostTimer = null;
 var animateIndex = -1;        // 仅让刚落下的这一颗播放入场动画（重绘不重复闪动旧棋子）
 
+/* 联机状态（2026-12-29）：初始页面 restart() 会读到本对象，所以必须在使用前就初始化；
+   具体入口/同步/离开函数放在脚本末尾，进入在线时只暂存并切换本地面板。 */
+var online = {
+  active: false,
+  ctl: null,
+  room: null,
+  seat: -1,
+  seenActions: null,   // null=尚未做过基线；避免重连时把历史落子全部重播音效
+  busy: false,
+  autoPending: false,
+  snapshot: null
+};
+
 /* ------------------------- 本地统计（仅人机） ------------------------- */
 function emptyStats(){
   return {
@@ -440,7 +455,10 @@ function updateStatsDisplay(){
 function aiSide(){ return aiFirst ? X : O; }
 function humanSideAI(){ return aiFirst ? O : X; }
 function isAITurn(){ return mode !== "player" && state.result === R.PLAYING && state.turn === aiSide(); }
-function isBoardLocked(){ return state.result !== R.PLAYING || aiThinking || isAITurn(); }
+function isBoardLocked(){
+  if (online.active) return state.result !== R.PLAYING || !onlineYourTurn() || online.busy || onlineHasPending();
+  return state.result !== R.PLAYING || aiThinking || isAITurn();
+}
 function sideName(p){ return p === X ? "X" : "O"; }
 function cellLabel(i){
   var v = state.board[i];
@@ -463,6 +481,20 @@ function markSvg(player, animate){
     '<circle cx="50" cy="50" r="23"></circle></svg>';
 }
 function statusText(){
+  if (online.active) {
+    var r = online.room;
+    if (!r) return "联机准备中…";
+    if (r.status === "waiting") return "等待对手加入…";
+    if (r.status === "finished") {
+      var winners = (r.result && Array.isArray(r.result.winnerSeats)) ? r.result.winnerSeats : [];
+      var verdict = !winners.length ? "平局" : (winners.indexOf(online.seat) >= 0 ? "你赢了" : "对手获胜");
+      return "对局结束：" + verdict;
+    }
+    if (state.result === R.WIN) return "你赢了（" + sideName(state.winner) + " 三连）！";
+    if (state.result === R.DRAW_RESULT) return "和棋（局面重复）";
+    if (onlineYourTurn()) return "轮到你（" + sideName(onlineMyColor()) + "）";
+    return "等待对方（" + sideName(onlineMyColor() === X ? O : X) + "）";
+  }
   if (state.result === R.WIN) {
     if (mode === "player") return sideName(state.winner) + " 获胜！";
     return state.winner === humanSideAI() ? "你赢了（" + sideName(state.winner) + " 三连）！" : "AI 获胜（" + sideName(state.winner) + " 三连）";
@@ -473,6 +505,16 @@ function statusText(){
   return "轮到 " + sideName(state.turn) + "（你）";
 }
 function hintText(){
+  if (online.active) {
+    var r = online.room;
+    if (!r) return "联机房间准备中…";
+    if (r.status === "waiting") return "等待房主开始对局；联机会进入共享大厅与对局条。";
+    if (r.status === "finished") {
+      var base = (r.result && r.result.summary) ? "（" + r.result.summary + "）" : "";
+      return "本局结果" + base + "。联机对局不计入本地统计，也不上报排行榜；结束或离开后恢复本地模式。";
+    }
+    return "在线对局：你执 " + sideName(onlineMyColor()) + "，每人最多 3 颗；落子由服务器确认后再生效，求和/认输请用共享对局条。";
+  }
   if (state.result === R.DRAW_RESULT) return "同一局面第 3 次出现，按「重新开始」再来一局。";
   if (state.result === R.WIN) return sideName(state.winner) + " 连成三颗，按「重新开始」再来一局。";
   var p = R.getPendingRemoval(state), who = sideName(state.turn);
@@ -544,6 +586,7 @@ function cancelAITimer(){
 
 /* ------------------------- 结算、统计、上报 ------------------------- */
 function recordResult(finalState){
+  if (online.active) return; // 联机对局不计入本地人机统计、不上报
   if (mode === "player") return; // 双人同屏不计入本地统计、不上报
   var stats = loadStats();
   var bucket = stats[mode];
@@ -562,6 +605,7 @@ function recordResult(finalState){
 
 /* ------------------------- 走子与 AI 调度 ------------------------- */
 function commitMove(index){
+  if (online.active) return; // 联机落子只发送 action，由服务器确认后走 onRoom 同步
   if (state.result !== R.PLAYING) return;
   if (index < 0 || index > 8 || state.board[index] !== R.EMPTY) return;
   var next = R.applyMove(state, index);
@@ -605,6 +649,7 @@ function performAIMove(){
 }
 /* 每次状态变化后调用：轮到 AI 就显示思考中并延时落子；否则直接渲染。 */
 function refreshAndSchedule(){
+  if (online.active) { aiThinking = false; render(); return; }
   if (mode !== "player" && state.result === R.PLAYING && isAITurn()) {
     aiThinking = true;
     render();
@@ -621,6 +666,7 @@ function refreshAndSchedule(){
   }
 }
 function restart(){
+  if (online.active) return; // 联机中不允许本地重开冲掉在线棋局
   cancelAITimer();
   clearGhost();
   gameSerial++;
@@ -634,6 +680,14 @@ function restart(){
 cellEls.forEach(function(cell){
   cell.addEventListener("click", function(){
     var i = parseInt(cell.dataset.i, 10);
+    if (online.active) {
+      if (state.result !== R.PLAYING || !online.room || online.room.status !== "playing") { playTttSfx("tictactoe/invalid"); return; }
+      if (!onlineYourTurn()) return; // 对方回合静默（与本地 AI 回合一致）
+      if (state.board[i] !== R.EMPTY) { playTttSfx("tictactoe/invalid"); return; }
+      if (online.busy || onlineHasPending()) return;
+      onlineSendMove({ type: "place", index: i });
+      return;
+    }
     if (isBoardLocked()) { playTttSfx("tictactoe/invalid"); return; }
     if (state.board[i] !== R.EMPTY) { playTttSfx("tictactoe/invalid"); return; }
     commitMove(i);
@@ -658,6 +712,7 @@ boardEl.addEventListener("keydown", function(e){
 });
 modeBtns.forEach(function(btn){
   btn.addEventListener("click", function(){
+    if (online.active) return;
     var m = btn.dataset.mode;
     if (m !== "player" && m !== "normal" && m !== "hard") return;
     if (mode === m) return;
@@ -666,12 +721,14 @@ modeBtns.forEach(function(btn){
   });
 });
 aiFirstBtn.addEventListener("click", function(){
+  if (online.active) return;
   if (mode === "player") return;
   aiFirst = !aiFirst;
   restart();
 });
-restartBtn.addEventListener("click", function(){ restart(); });
+restartBtn.addEventListener("click", function(){ if (online.active) return; restart(); });
 resetStatsBtn.addEventListener("click", function(){
+  if (online.active) return;
   if (!window.confirm("确定清空井字棋的本机统计吗？（不会影响排行榜）")) return;
   try { localStorage.removeItem(STATS_KEY); } catch (e) {}
   updateStatsDisplay();
@@ -680,9 +737,176 @@ resetStatsBtn.addEventListener("click", function(){
 /* 页面初始化：默认双人同屏、玩家先手；统计只读本地。 */
 updateStatsDisplay();
 restart();
+
+/* ============================================================================
+   联机接入（2026-12-29）：只做「本地规则/棋盘 <-> MMOnline 房间状态」适配。
+   MMOnline（/js/online-client.js）负责双入口、游客凭证、房间/大厅/共享对局条、轮询、actionId/seq 重试；
+   本段仅负责：进入在线时保存并禁用本地面板、把服务器 state 映射成 TicTacToeRules 状态、
+   把落子发送为 {type:"place",index}、按 room.actions 播放音效、离开时恢复本地模式。
+   · 在线时不调用 recordResult/reportScore，也不改 tictactoe_stats_v1（点击离线路径不经过 commitMove）。
+   · 音效只在 onRoom 收到新动作时播一次；本地点击不播，避免本地/远程同一动作重复出声。
+   ============================================================================ */
+function onlineMyColor(){ return online.seat === 0 ? X : O; }
+function onlineYourTurn(){
+  return !!(online.room && online.room.status === "playing" &&
+    typeof online.room.turnSeat === "number" && online.room.turnSeat === online.seat);
+}
+function onlineHasPending(){
+  try {
+    var s = online.ctl && online.ctl.getSession ? online.ctl.getSession() : null;
+    return !!(s && typeof s.getPendingAction === "function" && s.getPendingAction());
+  } catch (e) { return false; }
+}
+function onlineLocalButtons(){
+  return Array.prototype.slice.call(document.querySelectorAll(".ttt-mode-btn, #aiFirstBtn, #restartBtn, #resetStatsBtn"));
+}
+function onlineSetLocalDisabled(disabled){
+  onlineLocalButtons().forEach(function(el){ el.disabled = !!disabled; });
+}
+function onlineSendAction(action){
+  if (!online.ctl) return Promise.reject(new Error("联机入口未就绪"));
+  online.busy = true;
+  return online.ctl.sendAction(action).then(function(res){
+    online.busy = false;
+    return res;
+  }, function(err){
+    online.busy = false;
+    if (!(err && err.retryable) && online.ctl && online.ctl.refresh) {
+      try { online.ctl.refresh().catch(function(){}); } catch (e) {}
+    }
+    throw err;
+  });
+}
+function onlineSendMove(action){
+  onlineSendAction(action).catch(function(){}); // 错误由共享对局条/onError 呈现，页面不伪造成功
+}
+function onlineEnterRoom(room){
+  if (!online.active) {
+    online.snapshot = { mode: mode, aiFirst: aiFirst, state: state, recorded: recorded };
+    online.active = true;
+    cancelAITimer();
+    clearGhost();
+    gameSerial++;
+    mode = "player";       // 在线禁用 AI：既不安排 AI 定时器，也阻止本地落子逻辑
+    state = R.createGame();
+    recorded = true;       // 双保险：在线期间任何意外路径都不会写本地统计
+    animateIndex = -1;
+    onlineSetLocalDisabled(true);
+    document.body.classList.add("mm-online-active");
+  }
+  online.room = room;
+  online.seat = room && room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+  online.seenActions = null;
+  online.busy = false;
+  online.autoPending = false;
+  render();
+}
+function onlineSyncRoom(room){
+  if (!online.active || !room) return;
+  online.room = room;
+  online.seat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+  var actions = Array.isArray(room.actions) ? room.actions : [];
+  var st = (room.state && typeof room.state === "object") ? room.state : {};
+  var prevState = state;
+  var baseline = online.seenActions === null;
+  var newActions = baseline ? [] : actions.slice(online.seenActions);
+
+  if (room.status === "waiting") {
+    state = R.createGame();
+    online.seenActions = actions.length;
+    online.busy = false;
+    render();
+    return;
+  }
+
+  var validBoard = Array.isArray(st.board) && st.board.length === 9;
+  if (validBoard) {
+    state = R.createState({
+      board: st.board,
+      turn: st.turn === O ? O : X,
+      queues: st.queues || { 1: [], 2: [] },
+      history: st.history || {},
+      winner: st.winner || 0,
+      result: st.result || R.PLAYING,
+      reason: st.reason || "",
+      moveCount: st.moveCount || 0,
+      lastMove: st.lastMove || null,
+      winLine: st.winLine || null
+    });
+  }
+
+  /* 音效：用本地规则模块按 room.actions 顺序模拟「新出现的动作」，每个动作恰好一声。
+     模拟只改局部 sim 变量，不写 state/本地统计；终局控制动作按 room.result 补 win/draw。 */
+  if (!baseline && newActions.length) {
+    var sim = prevState && prevState.result === R.PLAYING ? prevState : null;
+    for (var k = 0; k < newActions.length; k++) {
+      var item = newActions[k] || {};
+      var act = item.action || {};
+      if (act.type === "place" && sim) {
+        var nextSim = R.applyMove(sim, act.index);
+        if (nextSim !== sim) {
+          sim = nextSim;
+          if (nextSim.result === R.WIN) {
+            playTttSfx("tictactoe/win");
+          } else if (nextSim.result === R.DRAW_RESULT) {
+            playTttSfx("tictactoe/draw");
+          } else {
+            playTttSfx((item.seat === 0 ? X : O) === X ? "tictactoe/place-x" : "tictactoe/place-o");
+            if (nextSim.lastMove && nextSim.lastMove.removed >= 0) {
+              setTimeout(function(){ playTttSfx("tictactoe/vanish"); }, 40);
+            }
+          }
+        }
+      } else if ((act.type === "resign" || act.type === "acceptDraw") && room.status === "finished") {
+        var winners = (room.result && Array.isArray(room.result.winnerSeats)) ? room.result.winnerSeats : [];
+        playTttSfx(winners.length ? "tictactoe/win" : "tictactoe/draw");
+      }
+    }
+    /* 远程最后一手：让落点播放入场动画；自己被吃掉的旧子补残影。 */
+    var lastAct = newActions[newActions.length - 1] && newActions[newActions.length - 1].action;
+    if (lastAct && lastAct.type === "place" && state.lastMove) {
+      animateIndex = state.lastMove.index;
+      if (state.lastMove.removed >= 0) setGhost(state.lastMove);
+    }
+  }
+  online.seenActions = actions.length;
+  online.busy = false;
+  render();
+}
+function onlineLeaveRoom(){
+  if (!online.active) return;
+  online.active = false;
+  online.room = null;
+  online.seat = -1;
+  online.seenActions = null;
+  online.busy = false;
+  online.autoPending = false;
+  cancelAITimer();
+  clearGhost();
+  gameSerial++;
+  if (online.snapshot) {
+    mode = online.snapshot.mode;
+    aiFirst = online.snapshot.aiFirst;
+    state = online.snapshot.state;
+    recorded = online.snapshot.recorded;
+    online.snapshot = null;
+  }
+  document.body.classList.remove("mm-online-active");
+  onlineSetLocalDisabled(false);
+  render();              // 还原模式按钮/AI 先手按钮状态
+  refreshAndSchedule();  // 恢复本地 AI 调度（若快照恰在本地 AI 回合）
+}
+if (window.MMOnline) {
+  online.ctl = window.MMOnline.mount({
+    game: "tictactoe",
+    onEnterRoom: function (room) { onlineEnterRoom(room); },
+    onRoom: function (room) { onlineSyncRoom(room); },
+    onLeaveRoom: function () { onlineLeaveRoom(); }
+  });
+}
 })();
 </script>
 
-<script src="/site-shell.js?v=29" defer></script>
+<script src="/site-shell.js?v=30" defer></script>
 </body>
 </html>

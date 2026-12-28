@@ -42,7 +42,7 @@
   【入口与依赖】head：site-config.js?v=9、gate.js?v=6（defer）、bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1（+ defer
     site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=1、
-    /js/online-client.js?v=1、本页脚本、/site-shell.js?v=29（defer）。无 report.js。
+    /js/online-client.js?v=1、本页脚本、/site-shell.js?v=30（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
     清空/inert；不要引入外部图片、emoji 美术或成绩上报。
@@ -737,14 +737,18 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
 <script src="junqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=1"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script>
 /* ============================================================================
    junqi.html 页面脚本（内联在页面末尾；这里是同内容留档，便于审阅/测试）
    ----------------------------------------------------------------------------
-   职责：只做 UI、音效、遮屏、对话弹窗与本地局数统计；规则全部交给
-   window.JunqiRules。权威 state 永远不直接画到棋盘上：画面来自
-   publicView(state, viewerSeat)。暗棋的遮屏阶段（shieldSeat !== null）棋盘
-   DOM 会被清空、禁用并设为 inert。
+   职责：只做 UI、音效、遮屏、对话弹窗、本地局数统计与联机房间状态适配；
+   规则全部交给 window.JunqiRules。本地模式权威 state 永远不直接画到棋盘上：
+   画面来自 publicView(state, viewerSeat)。暗棋的遮屏阶段（shieldSeat !== null）
+   棋盘 DOM 会被清空、禁用并设为 inert。
+   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=1
+   负责；本页只渲染服务器下发的 room.state（后端按 room.you.seat 脱敏的 publicView），
+   绝不把本地权威 state 或完整布阵当成联机视图；动作发送后以服务器确认的 room 为准。
    仅当 URL 带 ?debug=1 时暴露 window.JunqiDebug（测试/联调用）。
    ========================================================================== */
 (function () {
@@ -829,6 +833,22 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   var gameResultRecorded = false;
   var pendingResignSeat = 0;
 
+  /* 联机模式状态（2026-12-29）：room/view 都来自服务器公开视图；snapshot 只在进入
+     联机时保存本地状态，离开时恢复。联机渲染绝不读取本地权威 state 作为棋盘来源。 */
+  var online = {
+    active: false,
+    ctl: null,
+    room: null,
+    view: null,        // room.state：后端按 room.you.seat 脱敏后的 publicView
+    seat: -1,          // 房间座位 0|1
+    side: 0,           // 规则模块座位：room 0→1（莓红方），room 1→2（青绿方）
+    waiting: false,
+    busy: false,       // 本页发出的 move 正在等待服务器确认
+    seenActions: null, // null=尚未建立基线；避免重连时补播历史音效
+    lastStatus: null,
+    snapshot: null
+  };
+
   /* ------------------------------------------------------------------ */
   /* 小工具                                                               */
   /* ------------------------------------------------------------------ */
@@ -870,6 +890,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     if (els.stats) els.stats.textContent = "本机已完成 " + readStats().games + " 局 · 仅存本机，不上榜";
   }
   function recordGameEnd() {
+    if (online.active) return; // 联机对局不写本地统计
     if (gameResultRecorded) return;
     gameResultRecorded = true;
     try {
@@ -1214,6 +1235,12 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function render() {
+    if (online.active) {
+      renderOnlineBoard();
+      renderOnlineStatus();
+      renderLog();
+      return;
+    }
     renderBoard();
     renderStatus();
     renderLog();
@@ -1242,6 +1269,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function newGame(options) {
+    if (online.active) return; // 联机中不能本地重新布阵
     options = options || {};
     state = R.createGame({ open: mode === "open" });
     selected = null;
@@ -1312,6 +1340,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function commitMove(from, to) {
+    if (online.active) return;
     if (!canInteract()) return;
     var prev = state;
     var moverSeat = state.turn;
@@ -1389,6 +1418,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function cellActivated(pos) {
+    if (online.active) { onlineCellActivated(pos); return; }
     if (shieldSeat !== null) return;
     if (state.status !== "playing") return;
     if (handoffPending) {
@@ -1433,6 +1463,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function doPass() {
+    if (online.active) return;
     if (!handoffPending || state.status !== "playing" || mode !== "dark") return;
     handoffPending = false;
     shieldSeat = state.turn;
@@ -1445,6 +1476,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function confirmReveal() {
+    if (online.active) return;
     if (shieldSeat === null) return;
     var seat = shieldSeat;
     shieldSeat = null;
@@ -1459,6 +1491,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function undo() {
+    if (online.active) return; // 联机不提供本地悔棋
     if (mode !== "open" || !undoStack.length) return;
     var snap = undoStack.pop();
     state = snap.state;
@@ -1496,6 +1529,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
   function closeRules() { closeDialog(els.rulesDialog); }
   function openResignDialog() {
+    if (online.active) return; // 联机认输由共享对局条发服务端 action
     if (!state || state.status !== "playing" || shieldSeat !== null || handoffPending) return;
     pendingResignSeat = state.turn;
     if (els.resignText) {
@@ -1506,6 +1540,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     focusEl(els.resignCancel);
   }
   function confirmResign() {
+    if (online.active) { closeDialog(els.resignDialog); return; }
     var seat = pendingResignSeat;
     if (!state || state.status !== "playing" || (seat !== 1 && seat !== 2)) {
       closeDialog(els.resignDialog);
@@ -1567,6 +1602,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
     els.modeBtns.forEach(function (btn) {
       btn.addEventListener("click", function () {
+        if (online.active) return; // 联机始终是服务器暗棋视角，不能切本地明棋/暗棋
         var next = btn.getAttribute("data-mode");
         if ((next !== "dark" && next !== "open") || next === mode) return;
         mode = next;
@@ -1611,8 +1647,15 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     window.JunqiDebug = {
       version: 1,
       rules: R,
-      getState: function () { return JSON.parse(JSON.stringify(state)); },
+      getState: function () {
+        // 联机时客户端只有服务器公开视图，绝不经调试钩子暴露其它座位/完整布阵
+        if (online.active) return null;
+        return JSON.parse(JSON.stringify(state));
+      },
       getView: function (seat) {
+        if (online.active) {
+          return online.view ? JSON.parse(JSON.stringify(online.view)) : null;
+        }
         var s = (seat === 1 || seat === 2) ? seat : viewerSeat;
         return s === null ? null : R.publicView(state, s);
       },
@@ -1626,11 +1669,25 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
           legalDests: legalDests.slice(),
           undoDepth: undoStack.length,
           rovingPos: rovingPos,
-          logCount: logs.length
+          logCount: logs.length,
+          online: online.active ? {
+            seat: online.seat,
+            side: online.side,
+            waiting: online.waiting,
+            busy: online.busy,
+            roomStatus: online.room ? online.room.status : null,
+            turnSeat: online.room ? online.room.turnSeat : null,
+            seq: online.room ? online.room.seq : null,
+            actions: online.room && Array.isArray(online.room.actions) ? online.room.actions.length : 0
+          } : null
         };
       },
-      legalMoves: function () { return R.legalMoves(state, state.turn); },
+      legalMoves: function () {
+        if (online.active) return online.view ? R.legalMoves(online.view, online.side) : [];
+        return R.legalMoves(state, state.turn);
+      },
       loadState: function (next, options) {
+        if (online.active) return false;
         options = options || {};
         var copy = JSON.parse(JSON.stringify(next));
         R.publicView(copy, 1); // 结构校验：不合法会抛错
@@ -1658,10 +1715,467 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         return true;
       },
       newGame: function (nextMode) {
+        if (online.active) return;
         if (nextMode === "open" || nextMode === "dark") mode = nextMode;
         newGame();
       }
     };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 联机模式适配（MMOnline 共享客户端；本页只同步服务器公开房间状态）     */
+  /* ------------------------------------------------------------------ */
+  function onlineSeatSide(seat) { return seat === 0 ? 1 : (seat === 1 ? 2 : 0); }
+  function onlineSeatName(seat) {
+    var side = onlineSeatSide(seat);
+    return side ? seatName(side) : "玩家";
+  }
+  function onlineYourTurn() {
+    return !!(online.active && online.room && online.view &&
+      online.room.status === "playing" && online.view.status === "playing" &&
+      online.side && online.room.turnSeat === online.seat && online.view.turn === online.side);
+  }
+  function onlineCanInteract() { return onlineYourTurn() && !online.busy; }
+
+  function onlineHintText() {
+    if (online.waiting) return "联机房间已准备好，等待房主开始对局。";
+    if (!online.view) return "正在等待服务器下发公开棋盘…";
+    if (online.room && online.room.status === "finished") return "对局结束。可返回大厅再来一局，或离开房间。";
+    if (!onlineYourTurn()) return "等待对手走棋（你执 " + seatName(online.side) + "）。";
+    if (selected !== null) return "已选中" + coordText(selected) + "的棋子，点亮起的星形落点走棋；再点一次可取消。";
+    if (!R.legalMoves(online.view, online.side).length) return "当前行动方没有合法着法。";
+    return "联机对局：你执 " + seatName(online.side) + "。点自己的棋子，再点星形落点；是否合法与吃子结果以服务器判定为准。";
+  }
+
+  function onlineImmovableMessage(pos) {
+    var piece = online.view && online.view.board ? online.view.board[pos] : null;
+    if (!piece) return "这里没有棋子。";
+    if (piece.hidden) return "这是对手未公开的棋子，不能移动。";
+    if (piece.type === "flag" || piece.type === "mine") return "军旗和地雷不能移动。";
+    if (R.isHQ(pos)) return "大本营里的棋子不能再移动。";
+    return "这枚棋子暂时没有合法着法。";
+  }
+
+  /* 只基于服务器公开视图推算着法落点（隐藏子只参与占位/座位判断，不使用其身份）；
+     是否接受仍由服务端决定，吃子/终局结果只从 room.state 读取。 */
+  function refreshOnlineLegalDests() {
+    if (selected === null) { legalDests = []; return; }
+    var view = online.view;
+    var piece = view && view.board ? view.board[selected] : null;
+    if (!view || !onlineYourTurn() || !piece || piece.hidden || piece.seat !== online.side) {
+      selected = null;
+      legalDests = [];
+      return;
+    }
+    var moves = R.legalMoves(view, online.side);
+    var list = [];
+    for (var i = 0; i < moves.length; i++) if (moves[i].from === selected) list.push(moves[i].to);
+    list.sort(function (a, b) { return a - b; });
+    legalDests = list;
+    if (!list.length) { selected = null; legalDests = []; }
+  }
+
+  function onlineSelect(pos) {
+    if (!onlineCanInteract() || !online.view) return;
+    var piece = online.view.board[pos];
+    if (!piece || piece.hidden || piece.seat !== online.side) return;
+    var moves = R.legalMoves(online.view, online.side).filter(function (m) { return m.from === pos; });
+    if (!moves.length) {
+      var msg = onlineImmovableMessage(pos);
+      sfx("common/error");
+      showHint(msg);
+      announce(msg);
+      return;
+    }
+    selected = pos;
+    legalDests = moves.map(function (m) { return m.to; }).sort(function (a, b) { return a - b; });
+    sfx("common/ui-click", { gain: 0.5 });
+    render();
+    announce("已选中" + coordText(pos) + "的棋子，共 " + legalDests.length + " 个落点。");
+  }
+
+  function onlineCellActivated(pos) {
+    if (!online.active || !online.room) return;
+    if (online.waiting) { showHint("等待房主开始对局。"); return; }
+    if (!online.view) {
+      sfx("common/error");
+      showHint("正在等待服务器下发公开棋盘…");
+      return;
+    }
+    if (online.room.status !== "playing" || online.view.status !== "playing") {
+      sfx("common/error");
+      showHint("对局已经结束，可返回大厅或离开房间。");
+      announce("对局已经结束。");
+      return;
+    }
+    if (online.busy) {
+      showHint("正在等待服务器确认上一步，请稍候…");
+      return;
+    }
+    if (!onlineYourTurn()) {
+      sfx("common/error");
+      showHint("还没轮到你，等待对手走棋。");
+      return;
+    }
+    var piece = online.view.board[pos];
+    if (selected !== null) {
+      if (pos === selected) {
+        selected = null;
+        legalDests = [];
+        sfx("common/ui-click");
+        showHint("已取消选择。");
+        render();
+        return;
+      }
+      if (legalDests.indexOf(pos) >= 0) { onlineSendMove(selected, pos); return; }
+      if (piece && piece.seat === online.side) { onlineSelect(pos); return; }
+      sfx("common/error");
+      showHint("这一步不在亮起的可走落点内；已保留选中，可重新选择落点。");
+      announce("这一步不在可走落点内。已保留选中。");
+      return;
+    }
+    if (piece && piece.seat === online.side) { onlineSelect(pos); return; }
+    if (piece) showHint("先点自己的一枚棋子，再点对方的棋子发起碰子。");
+    else showHint("先点一枚自己的棋子，再点星形落点。");
+  }
+
+  function onlineSendMove(from, to) {
+    if (!online.ctl || online.busy || !onlineYourTurn()) return;
+    online.busy = true;
+    render();
+    online.ctl.sendAction({ type: "move", from: from, to: to }).then(function () {
+      online.busy = false;
+      if (!online.active) return;
+      selected = null;
+      legalDests = [];
+      render();
+    }, function (err) {
+      online.busy = false;
+      if (!online.active) return;
+      var msg = (err && err.message) ? String(err.message) : "服务器没有接受这一步。";
+      sfx("common/error");
+      showHint("服务器未接受：" + msg + " 已保留选中，可重新选择落点。");
+      announce("服务器未接受：" + msg + "。已保留选中。");
+      if (!(err && err.retryable) && online.ctl && typeof online.ctl.refresh === "function") {
+        try { online.ctl.refresh().catch(function () {}); } catch (e) { /* 刷新失败不覆盖提示 */ }
+      }
+      render();
+    });
+  }
+
+  function onlineResultReason(res) {
+    if (!res || typeof res !== "object") return "";
+    var reason = String(res.reason || "");
+    if (reason === "flag") return "夺得军旗";
+    if (reason === "no-moves") return "对手无子可动";
+    if (reason === "resign") return "认输";
+    if (reason === "draw" || reason === "agreement") return "双方同意和棋";
+    return res.summary ? String(res.summary) : "";
+  }
+
+  function playOnlineMoveSfx(room, entry) {
+    var act = entry && entry.action ? entry.action : {};
+    var view = online.view;
+    var lm = view && view.lastMove ? view.lastMove : null;
+    var captured = false;
+    if (lm && lm.from === act.from && lm.to === act.to && lm.seat === onlineSeatSide(entry.seat)) {
+      captured = !!(lm.outcome && lm.outcome !== "move");
+    }
+    if (captured) sfx("chess/capture"); else sfx("chess/move");
+  }
+
+  function playOnlineResultSfx(room) {
+    var winners = room && room.result && Array.isArray(room.result.winnerSeats) ? room.result.winnerSeats : [];
+    if (!winners.length) { sfx("common/toggle"); return; }
+    if (winners.indexOf(online.seat) >= 0) sfx("go/win"); else sfx("go/lose");
+  }
+
+  function onlineLogSeat(seat) { return onlineSeatSide(seat) || 1; }
+
+  function onlineActionText(entry, room, isLast) {
+    var act = entry && entry.action ? entry.action : {};
+    var who = onlineSeatName(entry && entry.seat);
+    if (act.type === "move") {
+      var text = who + "走了一步：" + coordText(act.from) + " → " + coordText(act.to) + "。";
+      var lm = isLast && online.view ? online.view.lastMove : null;
+      if (lm && lm.from === act.from && lm.to === act.to && lm.seat === onlineSeatSide(entry.seat) &&
+          lm.outcome && lm.outcome !== "move") {
+        var battle = online.view.lastBattle;
+        if (battle && battle.attackerId === lm.pieceId && battle.defenderId === lm.targetId) {
+          var a = typeName(battle.attackerType);
+          var d = typeName(battle.defenderType);
+          var opp = onlineSeatName(entry.seat === 0 ? 1 : 0);
+          var tail;
+          if (battle.flagCaptured) tail = "夺走" + opp + "的军旗，获胜！";
+          else if (battle.outcome === "attacker") tail = d + "被淘汰。";
+          else if (battle.outcome === "defender") tail = a + "被淘汰，" + d + "留在原地。";
+          else tail = "双方同归于尽。";
+          text = who + "：" + a + "碰" + d + "，" + tail;
+        } else {
+          text = who + "发起碰子。";
+        }
+      }
+      return text;
+    }
+    if (act.type === "resign") {
+      return who + " 认输，" + onlineSeatName(entry && entry.seat === 0 ? 1 : 0) + " 获胜。";
+    }
+    if (act.type === "offerDraw") return who + " 请求和棋。";
+    if (act.type === "acceptDraw") return "双方同意和棋。";
+    if (act.type === "declineDraw") return who + " 拒绝和棋请求。";
+    return who + " 完成了一个操作。";
+  }
+
+  function buildOnlineLogs(actions, room) {
+    var out = [];
+    for (var i = 0; i < actions.length; i++) {
+      var item = actions[i] || {};
+      out.push({ seat: onlineLogSeat(item.seat), text: onlineActionText(item, room, i === actions.length - 1) });
+    }
+    if (out.length > 60) out = out.slice(out.length - 60);
+    return out;
+  }
+
+  function onlineApplyRoom(room) {
+    if (!room) return;
+    online.room = room;
+    online.seat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    online.side = onlineSeatSide(online.seat);
+    online.waiting = room.status === "waiting";
+    var st = room.state;
+    online.view = (st && Array.isArray(st.board) && st.board.length === R.SIZE) ? st : null;
+    var actions = Array.isArray(room.actions) ? room.actions : [];
+    var baseline = online.seenActions === null;
+    var prevStatus = online.lastStatus;
+    var newActions = baseline ? [] : actions.slice(online.seenActions);
+    var lastMove = null;
+    var lastType = "";
+    for (var i = 0; i < newActions.length; i++) {
+      var entry = newActions[i] || {};
+      var act = entry.action || {};
+      lastType = act.type || "";
+      if (act.type === "move") lastMove = entry;
+    }
+    if (baseline) {
+      logs = buildOnlineLogs(actions, room);
+      selected = null;
+      legalDests = [];
+    } else if (newActions.length) {
+      for (var j = 0; j < newActions.length; j++) {
+        var item = newActions[j] || {};
+        logs.push({ seat: onlineLogSeat(item.seat), text: onlineActionText(item, room, j === newActions.length - 1) });
+      }
+      if (logs.length > 60) logs = logs.slice(logs.length - 60);
+      if (lastMove) { selected = null; legalDests = []; }
+    }
+    /* 音效：只在服务器确认的新动作/终局时播；首帧（含刷新重连）不补播历史。 */
+    if (!baseline) {
+      if (lastMove) playOnlineMoveSfx(room, lastMove);
+      if (room.status === "finished" &&
+          (lastMove || lastType === "resign" || lastType === "acceptDraw")) {
+        playOnlineResultSfx(room);
+      } else if (room.status === "finished" && prevStatus !== "finished") {
+        playOnlineResultSfx(room);
+      }
+    }
+    online.seenActions = actions.length;
+    online.lastStatus = room.status;
+    if (selected !== null) {
+      var own = online.view && online.view.board[selected];
+      if (!onlineYourTurn() || !own || own.seat !== online.side || own.hidden) {
+        selected = null;
+        legalDests = [];
+      }
+    }
+    render();
+  }
+
+  function onlineEnterRoom(room) {
+    if (!online.active) {
+      online.snapshot = {
+        mode: mode, state: state, viewerSeat: viewerSeat, shieldSeat: shieldSeat,
+        handoffPending: handoffPending, selected: selected, legalDests: legalDests.slice(),
+        rovingPos: rovingPos, undoStack: undoStack, logs: logs,
+        gameResultRecorded: gameResultRecorded, pendingResignSeat: pendingResignSeat
+      };
+      online.active = true;
+      online.busy = false;
+      online.seenActions = null;
+      online.lastStatus = null;
+      online.room = null;
+      online.view = null;
+      selected = null;
+      legalDests = [];
+      rovingPos = 0;
+      viewerSeat = null;
+      shieldSeat = null;
+      handoffPending = false;
+      pendingResignSeat = 0;
+      closeDialog(els.resignDialog);
+      closeDialog(els.rulesDialog);
+      document.body.classList.add("jq-online-active");
+    }
+    onlineApplyRoom(room);
+  }
+
+  function onlineLeaveRoom() {
+    if (!online.active) return;
+    online.active = false;
+    online.room = null;
+    online.view = null;
+    online.seat = -1;
+    online.side = 0;
+    online.waiting = false;
+    online.busy = false;
+    online.seenActions = null;
+    online.lastStatus = null;
+    var snap = online.snapshot;
+    online.snapshot = null;
+    if (snap) {
+      mode = snap.mode;
+      state = snap.state;
+      viewerSeat = snap.viewerSeat;
+      shieldSeat = snap.shieldSeat;
+      handoffPending = snap.handoffPending;
+      selected = snap.selected;
+      legalDests = snap.legalDests;
+      rovingPos = snap.rovingPos;
+      undoStack = snap.undoStack;
+      logs = snap.logs;
+      gameResultRecorded = snap.gameResultRecorded;
+      pendingResignSeat = snap.pendingResignSeat;
+    }
+    document.body.classList.remove("jq-online-active");
+    els.newBtn.title = "";
+    els.resignBtn.title = "";
+    els.modeBtns.forEach(function (btn) { btn.disabled = false; });
+    render();
+  }
+
+  function renderOnlineBoard() {
+    refreshOnlineLegalDests();
+    var view = online.view;
+    var hasView = !!view;
+    var side = online.side;
+    var interactive = onlineCanInteract();
+    var board = hasView ? view.board : null;
+    var last = hasView ? (view.lastMove || null) : null;
+    var destMap = {};
+    if (interactive) {
+      for (var d = 0; d < legalDests.length; d++) destMap[legalDests[d]] = true;
+    }
+    els.board.removeAttribute("aria-hidden");
+    try { els.board.inert = false; } catch (e) { els.board.removeAttribute("inert"); }
+    for (var i = 0; i < cells.length; i++) {
+      var pos = i;
+      var piece = board ? board[pos] : null;
+      var cls = "jq-cell";
+      if (interactive && selected === pos) cls += " is-selected";
+      if (interactive && destMap[pos]) cls += piece ? " is-target is-capture" : " is-target";
+      if (last && last.from === pos) cls += " is-last-from";
+      if (last && last.to === pos) cls += " is-last-to";
+      cells[i].className = cls;
+      var html = tileHTML(piece, side);
+      if (interactive && destMap[pos] && !piece) html += '<span class="jq-target" aria-hidden="true"></span>';
+      if (interactive && destMap[pos] && piece) {
+        html += '<span class="jq-target-star" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="' + STAR + '"/></svg></span>';
+      }
+      cells[i].innerHTML = html;
+      cells[i].setAttribute("aria-label", !hasView
+        ? (coordText(pos) + "，" + pointKind(pos) + "，等待开局")
+        : cellAria(pos, piece, { viewer: side, selected: interactive && selected === pos, target: interactive && !!destMap[pos] }));
+      cells[i].disabled = !hasView;
+    }
+    els.board.setAttribute("aria-busy", online.busy ? "true" : "false");
+    syncRoving();
+  }
+
+  function renderOnlineStatus() {
+    var view = online.view;
+    var room = online.room;
+    var over = !!(room && room.status === "finished");
+    var waiting = !!(room && room.status === "waiting");
+    var side = online.side;
+    els.shield.hidden = true;
+    els.passRow.hidden = true;
+    function star(cls) {
+      return '<span class="jq-turn-star ' + cls + '" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="' + STAR + '"/></svg></span>';
+    }
+    var turnHTML;
+    if (over) turnHTML = star("is-gold") + "<span>对局结束</span>";
+    else if (waiting || !view) turnHTML = "<span>等待房主开始对局</span>";
+    else if (onlineYourTurn()) turnHTML = star("jq-seat-" + side) + "<span>轮到你走棋</span>";
+    else turnHTML = star("jq-seat-" + (view.turn === 1 ? 2 : 1)) + "<span>等待对手走棋</span>";
+    els.turn.innerHTML = turnHTML;
+    els.progress.textContent = (waiting || !view) ? "联机房间 · 等待开始"
+      : "第 " + (view.moveCount || 0) + " 手 · 联机对局 · 你执 " + seatName(side);
+
+    if (over) {
+      var res = (room && room.result) || {};
+      var winners = Array.isArray(res.winnerSeats) ? res.winnerSeats : [];
+      var winSeat = winners.length === 1 ? winners[0] : -1;
+      var winSide = onlineSeatSide(winSeat);
+      var hiddenLeft = !!(view && Array.isArray(view.board) && view.board.some(function (p) { return p && p.hidden; }));
+      var reason = onlineResultReason(res);
+      var revealText = view ? (hiddenLeft ? "未公开棋子保持隐藏" : "全盘棋子已揭晓") : "";
+      var title, sub;
+      if (!winners.length) {
+        title = "和棋";
+        sub = [reason, revealText].filter(Boolean).join(" · ");
+      } else {
+        title = winSeat === online.seat ? "你获胜" : "对手获胜";
+        sub = [winSide ? seatName(winSide) + "获胜" : "对局结束", reason, revealText].filter(Boolean).join(" · ");
+      }
+      els.resultTitle.textContent = title;
+      els.resultSub.textContent = sub;
+      els.result.hidden = false;
+    } else {
+      els.result.hidden = true;
+    }
+
+    var c1 = 0, c2 = 0, hasCounts = false;
+    if (view && Array.isArray(view.board)) {
+      hasCounts = true;
+      for (var i = 0; i < view.board.length; i++) {
+        var p = view.board[i];
+        if (!p) continue;
+        if (p.seat === 1) c1++; else if (p.seat === 2) c2++;
+      }
+    }
+    els.seat1Sub.textContent = hasCounts ? "剩余 " + c1 + " / 25 子" : "等待开局";
+    els.seat2Sub.textContent = hasCounts ? "剩余 " + c2 + " / 25 子" : "等待开局";
+    function markNow(el, seat) {
+      if (over || waiting || !view || view.status !== "playing" || view.turn !== seat) { el.hidden = true; return; }
+      el.hidden = false;
+      el.textContent = online.side === seat ? "你的回合" : "行动中";
+    }
+    markNow(els.seat1Now, 1);
+    markNow(els.seat2Now, 2);
+
+    els.stats.textContent = "本机已完成 " + readStats().games + " 局 · 联机对局不计入本机统计，不上榜";
+    els.hint.textContent = onlineHintText();
+
+    els.undoBtn.disabled = true;
+    els.undoBtn.title = "联机模式不能悔棋";
+    els.resignBtn.disabled = true;
+    els.resignBtn.title = "联机模式请用共享对局条的「认输」";
+    els.newBtn.disabled = true;
+    els.newBtn.title = "联机模式不能在本地重新布阵";
+    els.modeBtns.forEach(function (btn) {
+      btn.disabled = true;
+      btn.setAttribute("aria-pressed", "false");
+    });
+  }
+
+  function initOnline() {
+    if (!window.MMOnline || typeof window.MMOnline.mount !== "function") return;
+    online.ctl = window.MMOnline.mount({
+      game: "junqi",
+      buttonContainer: document.querySelector("#jq-online-slot"),
+      onEnterRoom: function (room) { onlineEnterRoom(room); },
+      onLeaveRoom: function () { onlineLeaveRoom(); },
+      onRoom: function (room) { if (online.active) onlineApplyRoom(room); }
+    });
   }
 
   function init() {
@@ -1676,8 +2190,9 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   init();
+  initOnline();
 })();
 </script>
-<script src="/site-shell.js?v=29" defer></script>
+<script src="/site-shell.js?v=30" defer></script>
 </body>
 </html>

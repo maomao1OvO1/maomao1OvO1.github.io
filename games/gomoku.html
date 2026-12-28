@@ -15,7 +15,7 @@
 
      【入口与依赖】从 index.html、games.html 的「五子棋」卡片进入；无构建步骤。
        共享脚本：/site-config.js?v=9、/gate.js?v=6（访问校验生成物，源文件 device-check.js + anti-bot.js，不手改）、
-       report.js?v=6（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=29（defer）。
+       report.js?v=7（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=30（defer）。
        样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=27；内联样式只负责本页布局、棋盘与深色覆盖。
        DOM：#mode 模式提示、#info 回合/思考提示、#stats 当前模式胜场；#board 由脚本生成 15×15 个 .cell，
        格内插入 .piece.black-piece/.white-piece；#board-wrapper 只做毛玻璃底与间距；按钮内联 onclick 调用
@@ -432,7 +432,7 @@ body.dark-mode .gk-footer-link{color:#D9CCF5;}
 
 <!-- 区块：成绩上报依赖 —— games/report.js 提供全局 reportScore(game, score)：先写入 localStorage 待传队列，再尽力上传 Firestore，失败自动补传。
      本页的 addScore() 只在黑棋（玩家）获胜时调用它；分数要经过 report.js 的 GAME_LIMITS["gomoku"] 白名单与范围校验（0~1000000 的整数）。 -->
-<script src="report.js?v=6"></script>
+<script src="report.js?v=7"></script>
 
 <!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键：默认深色，只有明确保存 "light" 才不加 .dark-mode（与上方 data-mm-theme-sync 首帧同步脚本一致）；放在内容前以免先亮后暗闪烁。 -->
 <script>
@@ -515,6 +515,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 </div>
 <p class="gk-help" id="gomoku-help">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。黑子较小、白子带深色描边和高光，不只看颜色。</p>
+<p class="gk-help" id="gomoku-online-help">联机：点页面右下角「联机」，可选「免登录联机」或「账号登录联机（Firebase）」，两种方式进入同一批房间。在线对局禁用 AI 与本地统计，落子由服务端校验空位并判定五连/满盘和棋；求和/认输请用共享对局条。联机对局不计入本地战绩，也不上报排行榜。</p>
 
 <!-- 2026-12-27 新增：坐标落子替代入口（棋盘单格 320/390 宽时约 17–22px）：输入「如 H8」（列 A–O 字母 + 行 1–15，第 1 行在上）
      或「8,8」（行,列 1–15），点 44px 高的「落子」按钮；走与点击相同的 play(x,y)，与 AI 交替/输赢规则一致；错误输入提示且不落子。 -->
@@ -535,6 +536,7 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()，数字角色与本页一致（1=玩家黑棋、2=AI 白棋）；
      职业 AI 落子同样调用本页全局 play(x,y,true)，由 play() 校验当前确为白方 AI 的回合。若 proAIMove 未定义，本页降级调用普通 aiMove()。 -->
 <script src="proAI.js?v=2"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script src="/js/game-sfx.js?v=1"></script>
 
 <!-- 区块：五子棋主逻辑脚本 —— 统计存档 / 棋盘与落子 / AI 搜索与评估 / 胜负判定与成绩上报；全部函数为全局，供内联 onclick 与 AI 调用。 -->
@@ -706,6 +708,8 @@ function isGomokuReportableWin(color) {
 
 function recordWin(color) {
 
+    if (online.active) return; // 联机对局不计入本地战绩、不上报
+
     let stats = loadStats();
 
     let modeKey = mode;
@@ -763,6 +767,19 @@ let aiTimeout = 10000;
 // 现在所有 AI 调度统一经过 scheduleAIMove()，同一时刻最多只留一个待执行定时器。
 let aiTimer = null;
 
+/* 联机状态（2026-12-29）：必须在页面初始 createBoard/update 之前定义（play/update 等函数会读 online.active）。
+   进入在线时暂存本地棋局与模式，切换为只读共享大厅/对局条驱动的在线模式；离开时恢复。 */
+let online = {
+    active: false,
+    ctl: null,
+    room: null,
+    seat: -1,
+    seenActions: null,
+    busy: false,
+    autoPending: false,
+    snapshot: null
+};
+
 // 撤掉上一局还排着队的 AI 思考任务；已经结束的回调即使晚到，也会在 scheduleAIMove() 内核对回合归属后自行退出。
 // 调用点：scheduleAIMove()（排新任务前先清旧的）、restart()、resetGomokuBoard()。
 function cancelAITimer(){
@@ -778,6 +795,7 @@ function cancelAITimer(){
 // 调用点：play()（轮到白方时）、resetGomokuBoard()（AI 先手时）。
 function scheduleAIMove(delay){
     cancelAITimer();
+    if (online.active) return; // 在线禁用 AI
     if(gameEnd || turn!==2 || (mode!="ai" && mode!="pro")) return;
     let plannedMode = mode; // 用闭包锁定批准的模式，防止旧普通 AI 回调在已切到职业 AI 的新局里执行
     aiTimer = setTimeout(function(){
@@ -970,6 +988,17 @@ function gomokuCoordSubmit(e) {
         return false;
     }
     if (input) input.removeAttribute("aria-invalid");
+    if (online.active) {
+        // 联机：与点击同一入口；页面只发送 {type:"place",x,y}，不本地落子/不本地记分。
+        let res = onlineDispatchPlace(r.x, r.y);
+        if (msg) {
+            if (res === "sent") msg.textContent = "已发送落子，等待服务器确认";
+            else if (res === "wait") msg.textContent = gameEnd ? "棋局已结束" : "还没轮到你落子，请稍候";
+            else msg.textContent = "该点不能落子（已有棋子或对局已结束）";
+        }
+        if (res === "sent" && input) input.value = "";
+        return false;
+    }
     if (gameEnd) { if (msg) msg.textContent = "棋局已结束，请重新开始或切换模式"; return false; }
     if (board[r.x][r.y] != 0) { if (msg) msg.textContent = "该点已有棋子，请换一个坐标"; return false; }
     if (mode != "player" && turn !== 1) { if (msg) msg.textContent = "现在轮到 AI 落子，请稍候"; return false; }
@@ -1004,6 +1033,12 @@ function gomokuCoordSubmit(e) {
  * 调用点：createBoard() 为每格绑定的 onclick 闭包（真人点击）、本页 aiMove()，以及 games/proAI.js 的 proAIMove()；后两者都显式传 byAI=true。
  */
 function play(x, y, byAI){
+
+    if (online.active) {
+        if (byAI === true) return; // 在线禁用 AI；任何 AI 过期回调都不得替在线棋局落子
+        onlineDispatchPlace(x, y);
+        return;
+    }
 
     if(gameEnd){
         // 局末后真人点击轻提醒；AI 内部过期回调不出声
@@ -1153,6 +1188,8 @@ function update(){
  */
 function toggleAIFirst(btn){
 
+    if (online.active) return;
+
     aiFirst = !aiFirst;
 
     btn.innerHTML = aiFirst ? "AI先手：开启" : "AI先手：关闭";
@@ -1172,6 +1209,8 @@ function toggleAIFirst(btn){
  * 调用点：三个模式按钮的 onclick（setMode('player'|'ai'|'pro')）。
  */
 function setMode(m){
+
+    if (online.active) return;
 
     mode = m;
 
@@ -1220,6 +1259,7 @@ function setGomokuInfo(html, pulse){
  * 让棋盘与状态区淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步重开 resetGomokuBoard()。
  * 调用点：setMode()、toggleAIFirst() 与「重新开始」按钮的 onclick。 */
 function restart(){
+    if (online.active) return; // 联机中不允许本地重开冲掉在线棋局
     cancelAITimer();
     let T = window.MMTransition;
     let boardBox = document.getElementById("board-wrapper");
@@ -1240,6 +1280,8 @@ function restart(){
  * 调用点：restart()（有 MMTransition 时作为 T.swap(boardBox, resetGomokuBoard) 的回调，在棋盘淡出到最暗时执行；没有则直接同步调用）。
  */
 function resetGomokuBoard(){
+
+    if (online.active) return; // 联机中禁止本地清盘（也防淡出回调晚到冲掉在线棋局）
 
     // 上一局可能还在等 500ms 的 AI 思考定时器：先撤掉，再由本次开新局按需重新安排。
     // setMode()/toggleAIFirst() 都经由 restart()，所以切模式/切换先手也会经过取消这一步。
@@ -1990,6 +2032,8 @@ function findThreatMove(player){
  */
 function addScore(){
 
+    if (online.active) return; // 联机对局不上报排行榜
+
     // 上报可上榜真人胜场：只累计各模式 humanWins（双人仅黑胜沿用旧口径 + 人机真人黑胜）。
     // 不读旧 whiteWins / 旧混合字段，AI 白胜永远不进入；humanWins 缺失的旧存档由 loadStats 从旧 blackWins 安全迁移。
     let s = loadStats();
@@ -2090,10 +2134,207 @@ updateStatsDisplay();
 
 document.getElementById("info").innerHTML = "黑棋先手";
 
+/* ============================================================================
+   联机接入（2026-12-29）：只做「本地棋盘/音效 <-> MMOnline 房间状态」适配。
+   MMOnline（/js/online-client.js）负责双入口、游客凭证、大厅/共享对局条、轮询、actionId/seq 重试；
+   本段负责：在线时禁用本地面板、把服务端 state.board（扁平 225，index=y*15+x）转成页面 board[x][y]、
+   发送 {type:"place",x,y}、按 room.actions 播放音效、离开时恢复本地棋局。
+   · 服务端校验空位/回合/五连/满盘；前端不本地落子（只做空位与回合预检），以服务器确认的 room.state 为准。
+   · 在线不调用 recordWin/addScore/reportScore，也不改 gomoku_stats_v2（play 在线分支在本地写入前返回）。
+   · 音效只在 onRoom 收到新动作时播一次；本地点击不播，避免同一动作本地/远程重复出声。
+   ============================================================================ */
+function onlineMyColor(){ return online.seat === 0 ? 1 : 2; }
+function onlineColorName(c){ return c === 1 ? "黑棋" : "白棋"; }
+function onlineEmptyBoard(){
+    let b = [];
+    for (let i = 0; i < 15; i++) { b[i] = []; for (let j = 0; j < 15; j++) b[i][j] = 0; }
+    return b;
+}
+function onlineLocalButtons(){
+    return Array.prototype.slice.call(document.querySelectorAll(
+        'button[onclick^="setMode"], button[onclick^="toggleAIFirst"], button[onclick="restart()"], ' +
+        'button[onclick^="resetStats"], #coordForm input, #coordForm button'));
+}
+function onlineSetLocalDisabled(disabled){
+    onlineLocalButtons().forEach(function(el){ el.disabled = !!disabled; });
+}
+function onlineHasPending(){
+    try {
+        let s = online.ctl && online.ctl.getSession ? online.ctl.getSession() : null;
+        return !!(s && typeof s.getPendingAction === "function" && s.getPendingAction());
+    } catch (e) { return false; }
+}
+function onlineSendAction(action){
+    if (!online.ctl) return Promise.reject(new Error("联机入口未就绪"));
+    online.busy = true;
+    return online.ctl.sendAction(action).then(function(res){
+        online.busy = false;
+        return res;
+    }, function(err){
+        online.busy = false;
+        if (!(err && err.retryable) && online.ctl && online.ctl.refresh) {
+            try { online.ctl.refresh().catch(function(){}); } catch (e) {}
+        }
+        throw err;
+    });
+}
+function onlineDispatchPlace(x, y){
+    if (!online.room || online.room.status !== "playing" || gameEnd) { playGomokuSfx("gomoku/invalid"); return "invalid"; }
+    if (turn !== onlineMyColor()) return "wait"; // 对方回合静默（与本地 AI 回合一致）
+    if (!(x >= 0 && x < 15 && y >= 0 && y < 15)) { playGomokuSfx("gomoku/invalid"); return "invalid"; }
+    if (!board[x] || board[x][y] !== 0) { playGomokuSfx("gomoku/invalid"); return "invalid"; }
+    if (online.busy || onlineHasPending()) return "wait";
+    onlineSendAction({ type: "place", x: x, y: y }).catch(function(){});
+    return "sent";
+}
+function onlineEnterRoom(room){
+    if (!online.active) {
+        online.snapshot = {
+            board: board.map(function(row){ return row.slice(); }),
+            turn: turn,
+            mode: mode,
+            aiFirst: aiFirst,
+            gameEnd: gameEnd,
+            modeHtml: document.getElementById("mode").innerHTML,
+            infoHtml: document.getElementById("info").innerHTML
+        };
+        online.active = true;
+        cancelAITimer();
+        mode = "player";          // 在线禁用 AI：不安排本地 AI 定时器
+        aiFirst = false;
+        board = onlineEmptyBoard();
+        turn = 1;
+        gameEnd = false;
+        onlineSetLocalDisabled(true);
+        document.body.classList.add("mm-online-active");
+        update();
+        document.getElementById("mode").innerHTML = "当前模式：联机对局";
+        setGomokuInfo("等待联机对局开始…", false);
+    }
+    online.room = room;
+    online.seat = room && room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    online.seenActions = null;
+    online.busy = false;
+    online.autoPending = false;
+}
+function onlineSyncRoom(room){
+    if (!online.active || !room) return;
+    online.room = room;
+    online.seat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    let actions = Array.isArray(room.actions) ? room.actions : [];
+    let st = (room.state && typeof room.state === "object") ? room.state : {};
+    let baseline = online.seenActions === null;
+    let newActions = baseline ? [] : actions.slice(online.seenActions);
+    let myColor = onlineMyColor();
+
+    if (room.status === "waiting") {
+        board = onlineEmptyBoard();
+        turn = 1;
+        gameEnd = false;
+        online.seenActions = actions.length;
+        online.busy = false;
+        update();
+        document.getElementById("mode").innerHTML = "当前模式：联机对局";
+        setGomokuInfo("等待联机对局开始…", false);
+        return;
+    }
+
+    /* 服务端 state.board 是扁平 225、index = y*15 + x（x=action.x 列语义），页面 board 是 board[行][列]；
+       按 transpose 映射：页面 board[i][j] = 服务端 board[j*15+i]。依次从 moves 兜底可避免形状异常时棋盘为空。 */
+    let nb = onlineEmptyBoard();
+    let flat = Array.isArray(st.board) && st.board.length === 225 ? st.board : null;
+    let moves = Array.isArray(st.moves) ? st.moves : [];
+    if (flat) {
+        for (let i = 0; i < 15; i++) for (let j = 0; j < 15; j++) nb[i][j] = flat[j * 15 + i] | 0;
+    } else {
+        for (let mi = 0; mi < moves.length; mi++) {
+            let mv = moves[mi];
+            if (mv && mv.x >= 0 && mv.x < 15 && mv.y >= 0 && mv.y < 15) nb[mv.x][mv.y] = (mv.seat | 0) + 1;
+        }
+    }
+    board = nb;
+    gameEnd = room.status !== "playing";
+    turn = (typeof room.turnSeat === "number") ? room.turnSeat + 1 : ((moves.length % 2 === 0) ? 1 : 2);
+
+    /* 音效：新动作逐条处理；最后一条若导致终局用 win/lose（和棋/认输覆盖）。每次只播一次。 */
+    if (!baseline && newActions.length) {
+        let winners = (room.result && Array.isArray(room.result.winnerSeats)) ? room.result.winnerSeats : [];
+        let iWon = winners.indexOf(online.seat) >= 0;
+        for (let k = 0; k < newActions.length; k++) {
+            let item = newActions[k] || {};
+            let act = item.action || {};
+            let isLast = k === newActions.length - 1;
+            if (act.type === "place") {
+                if (isLast && room.status === "finished") {
+                    if (!winners.length) playGomokuSfx("gomoku/place"); // 满盘和棋：仍播落子音
+                    else playGomokuSfx(iWon ? "gomoku/win" : "gomoku/lose");
+                } else {
+                    playGomokuSfx("gomoku/place");
+                }
+            } else if (isLast && room.status === "finished") {
+                if (act.type === "resign") playGomokuSfx(iWon ? "gomoku/win" : "gomoku/lose");
+                // acceptDraw 等和棋控制：原页面没有和棋音，保持安静（不改动本地音效库）
+            }
+        }
+    }
+    online.seenActions = actions.length;
+    online.busy = false;
+    update();
+
+    document.getElementById("mode").innerHTML = "当前模式：联机对局";
+    if (room.status === "finished") {
+        let winners = (room.result && Array.isArray(room.result.winnerSeats)) ? room.result.winnerSeats : [];
+        let txt;
+        if (!winners.length) txt = "和棋";
+        else txt = winners.indexOf(online.seat) >= 0 ? "你赢了！" : "对手获胜";
+        setGomokuInfo(txt, false);
+    } else if (turn === myColor) {
+        setGomokuInfo("轮到你（" + onlineColorName(myColor) + "）", false);
+    } else {
+        setGomokuInfo("等待对手（" + onlineColorName(myColor === 1 ? 2 : 1) + "）", false);
+    }
+}
+function onlineLeaveRoom(){
+    if (!online.active) return;
+    online.active = false;
+    online.room = null;
+    online.seat = -1;
+    online.seenActions = null;
+    online.busy = false;
+    online.autoPending = false;
+    cancelAITimer();
+    if (online.snapshot) {
+        board = online.snapshot.board;
+        turn = online.snapshot.turn;
+        mode = online.snapshot.mode;
+        aiFirst = online.snapshot.aiFirst;
+        gameEnd = online.snapshot.gameEnd;
+        document.getElementById("mode").innerHTML = online.snapshot.modeHtml;
+        setGomokuInfo(online.snapshot.infoHtml, false);
+        online.snapshot = null;
+    }
+    document.body.classList.remove("mm-online-active");
+    onlineSetLocalDisabled(false);
+    update();
+    updateStatsDisplay();
+    if (!gameEnd && (mode === "ai" || mode === "pro") && turn === 2) {
+        setGomokuInfo(mode === "ai" ? "🤖 普通AI思考中..." : "🔥 职业AI思考中...", false);
+        scheduleAIMove(500);
+    }
+}
+if (window.MMOnline) {
+    online.ctl = window.MMOnline.mount({
+        game: "gomoku",
+        onEnterRoom: function (room) { onlineEnterRoom(room); },
+        onRoom: function (room) { onlineSyncRoom(room); },
+        onLeaveRoom: function () { onlineLeaveRoom(); }
+    });
+}
+
 </script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 提供全站通用外壳行为；defer 表示解析完 HTML 后再执行、不阻塞前面的内容渲染。 -->
-<script src="/site-shell.js?v=29" defer></script>
+<script src="/site-shell.js?v=30" defer></script>
 
 </body>
 

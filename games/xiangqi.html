@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ============================================================
-     文件：games/xiangqi.html —— 中国象棋（经典 9×10 双人同屏，本地版）
+     文件：games/xiangqi.html —— 中国象棋（经典 9×10，本地双人同屏 + 联机游客/账号）
      ------------------------------------------------------------
      【玩法】通行经典中国象棋规则：9 列 × 10 行，红方在下、黑方在上，红方先行；
      红方：帅/仕/相/马/车/炮/兵，黑方：将/士/象/马/车/炮/卒。完整走子、蹩马腿、
@@ -10,8 +10,9 @@
      不区分长将/长捉、不设自然限着；双方也可以点“求和”并确认后和棋；规则弹窗
      里写清了口径。没有原创玩法、没有魔改。
      【规则模块】全部规则在 xiangqi-rules.js（window.XiangqiRules + CommonJS），
-     页面只做 UI、输入、音效、本地记录与对话框；未来联机服务端可直接 require
-     同一份规则求权威状态。页面不接任何成绩上报/榜单，也没有 AI；纯本地双人。
+     页面只做 UI、输入、音效、本地记录与对话框；联机由服务端复用同一份规则求权威
+     状态。页面不接任何成绩上报/榜单，也没有 AI；提供本地双人同屏与联机模式
+     （免登录游客 / 站内账号）。联机对局不写本地统计，本地模式照旧。
      【本地记录】localStorage["xiangqi_stats_v1"] 保存已结束局数、红胜/黑胜/和棋
      和最近结果（winner/reason/at）；localStorage["xiangqi_hints_v1"] 保存提示开关。
      没有成绩上报脚本、没有远程请求；静音只用共享键 mm_sfx_muted（由 game-sfx.js 管）。
@@ -25,7 +26,8 @@
        head：/site-config.js?v=9、/gate.js?v=6（defer）、../bg.css?v=8、
        /responsive.css?v=4、/site-system.css?v=27、/site-icons.css?v=1、
        /site-icons.js?v=1（defer, data-auto-icons）；正文图标同目录。
-       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=1、/site-shell.js?v=29（defer）。
+       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=1、/js/online-client.js?v=1、
+       /site-shell.js?v=30（defer）。
        音效只用现有 /sfx/ 事件：chess/move、chess/capture、chess/check、
        chess/checkmate、chess/lose、chess/invalid、common/ui-click、common/toggle；
        共享静音开关是 .game-sfx-toggle，首次真实手势后才会响，不新增音频文件。
@@ -34,6 +36,13 @@
      点到开局，仅对局进行中可用（终局后不可悔棋）；认输弹窗必须明确选红方或黑方；
      求和要求在弹窗里点“双方同意，和棋”；规则按钮与规则速览里的按钮打开同一弹窗。
      状态栏始终显示当前行棋方/将军/胜负，提示开关关闭后仍保留“将军”文字提示。
+     【联机（2026-12-29）】/js/online-client.js?v=1 负责联机入口、双入口弹窗、游客与账号
+     身份、大厅、邀请、共享对局条（求和/认输）与房间轮询；本页只把服务器 room.state
+     （publicView）渲染到棋盘，点击己方棋子→服务器给出的可走点后发送 {type:"move",from,to}，
+     是否合法、将军、将死/困毙/三次重复、认输与和棋终局一律以服务器 room/state 为准。
+     进入联机时保存本地快照并禁用本地重开/悔棋/认输/求和按钮，退出后恢复本地模式与状态；
+     联机不写 xiangqi_stats_v1，也不接任何成绩上报/榜单。账号入口由共享客户端跳转站内登录，
+     本页不直接加载任何登录组件。
      【修改注意】改规则先改 games/xiangqi-rules.js 和
      games/test/xiangqi-rules.test.cjs，再同步这里的规则弹窗文字；改共享资源版本要按
      站点约定递增引用处 ?v= 并同步 sw.js（本页不缓存棋局）。页面内联脚本只操作
@@ -49,7 +58,7 @@
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="中国象棋——经典 9×10 棋盘，红方先行、本地双人同屏对弈；完整走子/将军/将死/困毙/三次重复和棋规则，支持悔棋、认输、求和、规则弹窗与本地战绩。">
+<meta name="description" content="中国象棋——经典 9×10 棋盘，红方先行，支持本地双人同屏与联机（免登录游客/站内账号）；完整走子/将军/将死/困毙/三次重复和棋规则，支持悔棋、认输、求和、规则弹窗与本地战绩。">
 <meta name="theme-color" content="#171026">
 <title>中国象棋 · 毛毛的网站</title>
 
@@ -58,7 +67,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
 <meta property="og:title" content="中国象棋">
-<meta property="og:description" content="经典 9×10 中国象棋，红先黑后，本地双人同屏；楚河汉界、星屑软陶第一版。">
+<meta property="og:description" content="经典 9×10 中国象棋，红先黑后，本地双人同屏或联机（免登录游客/站内账号）；楚河汉界、星屑软陶第一版。">
 <meta property="og:url" content="https://maomaowang.top/games/xiangqi.html">
 <meta property="og:image" content="https://maomaowang.top/assets/share/og-xiangqi.png?v=1">
 <meta property="og:image:width" content="1200">
@@ -67,7 +76,7 @@
 <meta property="og:locale" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="中国象棋">
-<meta name="twitter:description" content="经典 9×10 中国象棋，红先黑后，本地双人同屏；楚河汉界、星屑软陶第一版。">
+<meta name="twitter:description" content="经典 9×10 中国象棋，红先黑后，本地双人同屏或联机（免登录游客/站内账号）；楚河汉界、星屑软陶第一版。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-xiangqi.png?v=1">
 
 <link rel="stylesheet" href="../bg.css?v=8">
@@ -340,6 +349,18 @@ body.xq-page {
   padding-right: clamp(10px, 2vw, 24px);
 }
 .xq-page a { color: inherit; }
+/* 联机入口槽位与底部留白：共享对局条固定在视口底部，避免遮住本地按钮 */
+.xq-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+body.xq-page.xq-online-active .xq-wrap { padding-bottom: 240px; }
+@media (min-width: 981px) {
+  body.xq-page.xq-online-active .xq-wrap { padding-bottom: 170px; }
+}
 .xq-page button { font-family: inherit; }
 .xq-page :where(a, button, [role="button"]):focus-visible {
   outline: 3px solid var(--xq-focus);
@@ -1403,9 +1424,10 @@ html.xq-modal-open body { overflow: hidden; }
       <h1 class="xq-title">
         <img class="xq-title__icon" src="/assets/icons/icon-game-xiangqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" onerror="this.hidden=true">
         <span>中国象棋</span>
-        <span class="xq-title__tag">本地双人</span>
+        <span class="xq-title__tag">本地双人 · 联机</span>
       </h1>
-      <p class="xq-lead">经典 9×10，红先黑后、本地同屏。红方在下、黑方在上，河界分写「楚河」「汉界」；三次重复按简化口径判和。</p>
+      <p class="xq-lead">经典 9×10，红先黑后；支持本地双人同屏与联机对战（免登录游客 / 站内账号）。红方在下、黑方在上，河界分写「楚河」「汉界」；三次重复按简化口径判和。</p>
+      <div class="xq-hero-actions" id="xq-online-slot"></div>
       <div class="xq-constellation" aria-hidden="true">
         <span class="xq-c-ring"></span>
         <svg class="xq-c-big" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
@@ -1527,6 +1549,7 @@ html.xq-modal-open body { overflow: hidden; }
           <span class="xq-sr" id="hintHelp">提示开启时显示可走点、上一手高亮和被将军光圈；关闭后状态栏仍用文字提示将军。</span>
           <button type="button" class="mm-btn xq-btn game-sfx-toggle" data-game-sfx-toggle></button>
         </div>
+        <!-- 联机入口由共享 /js/online-client.js 渲染；本地模式仍保持原有按钮布局 -->
 
         <p class="xq-board-note" id="boardHelp">点棋子再点可走点；键盘：Tab 进入棋盘，方向键移动，回车/空格落子，Esc 取消。</p>
         <p class="xq-message" id="moveMessage" role="status" aria-live="polite" aria-atomic="true"></p>
@@ -1578,8 +1601,8 @@ html.xq-modal-open body { overflow: hidden; }
     </div>
 
     <footer class="xq-foot">
-      <p>中国象棋 · 通行经典规则 · 本地双人同屏 · 星屑软陶第一版</p>
-      <p>棋盘、棋子、星屑与纹样均为本站自绘；对局记录只保存在此浏览器。</p>
+      <p>中国象棋 · 通行经典规则 · 本地双人同屏 + 联机（游客/账号） · 星屑软陶第一版</p>
+      <p>棋盘、棋子、星屑与纹样均为本站自绘；本地对局记录只保存在此浏览器，联机对局不写本地记录。</p>
     </footer>
   </div>
 </main>
@@ -1599,7 +1622,7 @@ html.xq-modal-open body { overflow: hidden; }
     <div class="xq-rules">
       <section>
         <h3>棋盘与先后手</h3>
-        <p>棋盘 9 列 × 10 行，共 90 个交叉点。红方在下、黑方在上，<strong>红方先行</strong>；河界两侧分写「楚河」「汉界」。棋子共 32 枚：红方帅、仕、相、马、车、炮、兵；黑方将、士、象、马、车、炮、卒。本页为本地双人同屏，没有电脑对手、没有联网对局。</p>
+        <p>棋盘 9 列 × 10 行，共 90 个交叉点。红方在下、黑方在上，<strong>红方先行</strong>；河界两侧分写「楚河」「汉界」。棋子共 32 枚：红方帅、仕、相、马、车、炮、兵；黑方将、士、象、马、车、炮、卒。本页提供本地双人同屏与联机模式（免登录游客 / 站内账号），没有电脑对手；联机时走法、将军与终局由服务端按同一份规则模块校验。</p>
       </section>
       <section>
         <h3>棋子走法</h3>
@@ -1619,19 +1642,19 @@ html.xq-modal-open body { overflow: hidden; }
       </section>
       <section>
         <h3>和棋：双方同意或三次重复</h3>
-        <p><strong>双方同意：</strong>对局进行中，任一玩家可点“求和”；在弹窗里点“双方同意，和棋”后立即和棋。求和弹窗本身就是双方确认环节，取消则继续对局。</p>
+        <p><strong>双方同意：</strong>对局进行中，任一玩家可点“求和”；本地模式在弹窗里点“双方同意，和棋”后立即和棋（弹窗本身就是双方确认环节，取消则继续对局）；联机模式使用共享对局条的「求和」，由对方接受或拒绝，接受后由服务端结束为和棋。</p>
         <p><strong>三次重复：</strong>同一局面（棋盘上所有棋子位置 + 轮到哪一方）第 3 次出现时自动和棋，包括初始局面在内计数。这里采用<strong>通行简化口径：三次重复判和</strong>；不区分“长将”“长捉”，也没有 60 回合/120 回合自然限着等赛事细则。若当前无合法着法，将死/困毙优先于三次重复。</p>
       </section>
       <section>
         <h3>认输与悔棋</h3>
-        <p><strong>认输：</strong>点“认输”后，在弹窗里明确选择“红方认输”或“黑方认输”；确认后对方获胜、对局结束。认输方不要求是当前行棋方。</p>
-        <p><strong>悔棋：</strong>仅对局进行中可用；每点一次“悔棋”撤销最近一手并回到上一位行棋方，可连续点到开局。对局一旦结束——将死、困毙、三次重复和棋、认输、双方同意和棋——不可悔棋。重新开始会清空当前棋局与悔棋记录，不改变本机战绩。</p>
+        <p><strong>认输：</strong>本地模式点“认输”后，在弹窗里明确选择“红方认输”或“黑方认输”；确认后对方获胜、对局结束。认输方不要求是当前行棋方。联机模式使用共享对局条的「认输」，由服务端结束并广播结果。</p>
+        <p><strong>悔棋：</strong>仅本地对局进行中可用；每点一次“悔棋”撤销最近一手并回到上一位行棋方，可连续点到开局。对局一旦结束——将死、困毙、三次重复和棋、认输、双方同意和棋——不可悔棋。联机模式不提供本地悔棋与本地重新开始，所有落子以服务器状态为准。重新开始会清空当前棋局与悔棋记录，不改变本机战绩。</p>
       </section>
       <section>
         <h3>提示、键盘与本地记录</h3>
         <p>“提示”开启时可走点、上一手高亮与被将军光圈会出现；关闭后不再显示这些标记，但状态栏仍会用文字提示“将军”、当前行棋方与胜负。默认开启，偏好保存在当前浏览器。</p>
         <p>棋盘：点选己方棋子显示可走点，再点目标落子；点另一枚己方棋子可改选，点己方已选棋子或按 Esc 取消。键盘：Tab 进入棋盘，方向键移动焦点，Home/End 到本行首尾，回车或空格选择/落子，Esc 取消选择。音效使用站点本地音效，首次真实手势后才会发声，静音开关与站点其它小游戏共享。</p>
-        <p>本机战绩仅保存在当前浏览器（已结束局数、红胜、黑胜、和棋、最近一局胜负与原因），不联网、不上传；清空浏览器数据会一并清空。</p>
+        <p>本机战绩仅保存在当前浏览器（已结束局数、红胜、黑胜、和棋、最近一局胜负与原因），不上传；清空浏览器数据会一并清空。联机对局不写入本机战绩。联机中“提示”开关仍可用，可走点来自服务器公开视图；本地重开/悔棋/认输/求和按钮会停用，求和与认输请用共享对局条。</p>
       </section>
       <section>
         <h3>版本与判定顺序</h3>
@@ -1697,6 +1720,7 @@ html.xq-modal-open body { overflow: hidden; }
 
 <script src="xiangqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=1"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script>
 /* ============================================================================
    xiangqi.html 页面脚本（IIFE，无全局变量外泄）
@@ -1787,6 +1811,21 @@ html.xq-modal-open body { overflow: hidden; }
   var rovingPos = 85; // 红帅 (9,4) = row9*9 + col4 = 85；用于 roving tabindex 的初始落点
   var hintsOn = true;
   var stats = defaultStats();
+
+  /* 联机模式状态（2026-12-29）：state 在联机期间就是服务器下发的公开视图（publicView）；
+     本地状态暂存在 snapshot，离开联机时原样恢复。联机不写本地统计、不写悔棋历史。 */
+  var online = {
+    active: false,
+    ctl: null,
+    room: null,
+    seat: -1,
+    mySide: RED,
+    waiting: false,
+    busy: false,
+    seenActions: null,
+    lastStatus: null,
+    snapshot: null
+  };
 
   function defaultStats() {
     return { finished: 0, redWins: 0, blackWins: 0, draws: 0, lastResult: null };
@@ -1941,7 +1980,8 @@ html.xq-modal-open body { overflow: hidden; }
   }
   function isPlaying() { return state.status === "playing"; }
   function inCheckKingIndex() {
-    if (!isPlaying() || !R.isInCheck(state, state.turn)) return -1;
+    var inCheck = online.active ? !!state.inCheck : R.isInCheck(state, state.turn);
+    if (!isPlaying() || !inCheck) return -1;
     var code = state.turn + "K";
     for (var i = 0; i < 90; i++) if (state.board[i] === code) return i;
     return -1;
@@ -1951,7 +1991,9 @@ html.xq-modal-open body { overflow: hidden; }
     var checkKing = inCheckKingIndex();
     var showCheck = hintsOn && checkKing !== -1;
     var last = state.lastMove;
-    var targets = (hintsOn && isPlaying() && selected !== -1) ? R.legalMoves(state, selected) : [];
+    var targets = (hintsOn && isPlaying() && selected !== -1)
+      ? (online.active ? onlineLegalTargets(selected) : R.legalMoves(state, selected))
+      : [];
     var targetMap = {};
     for (var t = 0; t < targets.length; t++) targetMap[targets[t]] = true;
     var finished = !isPlaying();
@@ -1999,6 +2041,7 @@ html.xq-modal-open body { overflow: hidden; }
   }
 
   function renderStatus() {
+    if (online.active) { renderOnlineStatus(); return; }
     var title = "", detail = "", tone = "red";
     if (!isPlaying()) {
       var result = state.result || { winner: null, reason: "" };
@@ -2040,17 +2083,26 @@ html.xq-modal-open body { overflow: hidden; }
 
   function renderControls() {
     var playing = isPlaying();
-    undoBtn.disabled = !playing || history.length === 0;
-    resignBtn.disabled = !playing;
-    drawBtn.disabled = !playing;
     hintBtn.setAttribute("aria-pressed", hintsOn ? "true" : "false");
     hintState.textContent = hintsOn ? "开" : "关";
     hintBtn.title = hintsOn ? "走法提示已开启（点击关闭）" : "走法提示已关闭（点击开启）";
+    if (online.active) {
+      // 联机：本地重开/悔棋/认输/求和全部停用；求和与认输由共享对局条发服务端 action
+      if (restartBtn) { restartBtn.disabled = true; restartBtn.title = "联机对局不能在本地重新开始"; }
+      if (undoBtn) { undoBtn.disabled = true; undoBtn.title = "联机对局不提供本地悔棋"; }
+      if (resignBtn) { resignBtn.disabled = true; resignBtn.title = "请用共享对局条的「认输」"; }
+      if (drawBtn) { drawBtn.disabled = true; drawBtn.title = "请用共享对局条的「求和」"; }
+      return;
+    }
+    if (restartBtn) { restartBtn.disabled = false; restartBtn.title = ""; }
+    if (undoBtn) { undoBtn.disabled = !playing || history.length === 0; undoBtn.title = ""; }
+    if (resignBtn) { resignBtn.disabled = !playing; resignBtn.title = ""; }
+    if (drawBtn) { drawBtn.disabled = !playing; drawBtn.title = ""; }
   }
 
   function renderAll() {
     renderBoard();
-    renderStatus();
+    renderStatus(); // 联机时内部转 renderOnlineStatus（状态/终局以服务器 room 为准）
     renderControls();
   }
 
@@ -2070,6 +2122,7 @@ html.xq-modal-open body { overflow: hidden; }
   }
 
   function recordOutcome() {
+    if (online.active) return; // 联机对局不写本地统计/不上报
     if (!state || state.status !== "finished" || !state.result) return;
     stats.finished += 1;
     if (state.result.winner === RED) stats.redWins += 1;
@@ -2087,6 +2140,7 @@ html.xq-modal-open body { overflow: hidden; }
   /* ---------------------------- 选子、落子、悔棋、重开 ---------------------------- */
   function handlePoint(pos) {
     focusPoint(pos, true);
+    if (online.active) { onlineHandlePoint(pos); return; }
     if (!isPlaying()) {
       playSfx("chess/invalid");
       setNote("对局已经结束，可以重新开始或查看规则。");
@@ -2129,6 +2183,7 @@ html.xq-modal-open body { overflow: hidden; }
   }
 
   function commitMove(from, to) {
+    if (online.active) return; // 联机落子只发 action，由服务器确认后走 onRoom 同步
     var captured = state.board[to] || null;
     var next;
     try {
@@ -2157,6 +2212,7 @@ html.xq-modal-open body { overflow: hidden; }
   }
 
   function undoMove() {
+    if (online.active) return;
     if (!isPlaying() || history.length === 0) return;
     state = history.pop();
     selected = -1;
@@ -2165,6 +2221,7 @@ html.xq-modal-open body { overflow: hidden; }
   }
 
   function restartGame() {
+    if (online.active) return; // 联机中不允许本地重开冲掉在线棋局
     state = R.createInitialState();
     history = [];
     selected = -1;
@@ -2229,9 +2286,11 @@ html.xq-modal-open body { overflow: hidden; }
       });
     }
     if (resignBtn) resignBtn.addEventListener("click", function () {
+      if (online.active) return; // 联机认输请用共享对局条
       if (isPlaying()) openDialog(resignDialog);
     });
     if (drawBtn) drawBtn.addEventListener("click", function () {
+      if (online.active) return; // 联机求和请用共享对局条
       if (isPlaying()) openDialog(drawDialog);
     });
     if (resignRedBtn) resignRedBtn.addEventListener("click", function () { applyResign(RED); });
@@ -2240,6 +2299,7 @@ html.xq-modal-open body { overflow: hidden; }
   }
 
   function applyResign(side) {
+    if (online.active) { closeDialog(resignDialog); return; }
     if (!isPlaying()) { closeDialog(resignDialog); return; }
     var next;
     try { next = R.resign(state, side); }
@@ -2254,6 +2314,7 @@ html.xq-modal-open body { overflow: hidden; }
   }
 
   function applyAgreeDraw() {
+    if (online.active) { closeDialog(drawDialog); return; }
     if (!isPlaying()) { closeDialog(drawDialog); return; }
     var next;
     try { next = R.agreeDraw(state); }
@@ -2265,6 +2326,279 @@ html.xq-modal-open body { overflow: hidden; }
     closeDialog(drawDialog);
     setNote("");
     renderAll();
+  }
+
+  /* ==========================================================================
+     联机模式适配（2026-12-29，MMOnline 共享客户端）
+     - 入口/双入口弹窗/游客与账号身份/大厅/邀请/共享对局条/轮询由 /js/online-client.js 负责。
+     - 联机时本页 state 直接使用服务器 room.state（publicView）；本页只发
+       {type:"move",from,to}，走法是否合法、吃子、将军、将死/困毙/三次重复、认输/和棋
+       终局全部等服务器确认后以 room 重绘，不在本地用 applyMove 改写结果。
+     - 进入联机保存本地 state/history/selected/rovingPos，禁用本地重开/悔棋/认输/求和；
+       离开联机恢复本地模式与原状态。联机不调用 recordOutcome/saveStats，不写本地统计。
+     ========================================================================== */
+  function onlineYourTurn() {
+    return !!(online.active && online.room && online.room.status === "playing" &&
+      state && state.status === "playing" &&
+      online.room.turnSeat === online.seat && state.turn === online.mySide);
+  }
+  function onlineCanInteract() { return onlineYourTurn() && !online.busy; }
+
+  function onlineLegalTargets(from) {
+    var list = state && Array.isArray(state.legalMoves) ? state.legalMoves : [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].from === from) out.push(list[i].to);
+    }
+    return out;
+  }
+
+  function onlineMakeView(room) {
+    var st = room && room.state && typeof room.state === "object" ? room.state : null;
+    var board = st && Array.isArray(st.board) && st.board.length === 90 ? st.board.slice() : new Array(90).fill("");
+    var turn = st && (st.turn === RED || st.turn === BLACK) ? st.turn : (room && room.turnSeat === 1 ? BLACK : RED);
+    var status = (st && st.status === "finished") ? "finished" : "playing";
+    if (room && room.status === "finished") status = "finished";
+    var result = st && st.result && typeof st.result === "object" ? st.result : null;
+    if (status === "finished" && !result && room && room.result) {
+      var ws = Array.isArray(room.result.winnerSeats) ? room.result.winnerSeats : [];
+      result = {
+        winner: ws.indexOf(0) >= 0 ? RED : (ws.indexOf(1) >= 0 ? BLACK : null),
+        reason: room.result.reason || ""
+      };
+    }
+    return {
+      board: board,
+      turn: turn,
+      status: status,
+      result: result,
+      lastMove: st && st.lastMove ? st.lastMove : null,
+      moveCount: st && Number.isFinite(st.moveCount) ? st.moveCount : 0,
+      inCheck: !!(st && st.inCheck),
+      legalMoves: st && Array.isArray(st.legalMoves) ? st.legalMoves : []
+    };
+  }
+
+  function onlineHandlePoint(pos) {
+    if (!online.room || online.waiting) {
+      playSfx("chess/invalid");
+      setNote(online.waiting ? "联机房间已准备好，等待房主开始对局。" : "正在等待服务器下发公开棋盘…");
+      return;
+    }
+    if (!isPlaying() || online.room.status !== "playing") {
+      playSfx("chess/invalid");
+      setNote("对局已经结束，请用共享对局条返回大厅或离开。");
+      return;
+    }
+    if (online.busy) {
+      setNote("正在等待服务器确认上一步，请稍候…");
+      return;
+    }
+    if (!onlineYourTurn()) {
+      playSfx("chess/invalid");
+      setNote("等待对方行棋（你执" + sideName(online.mySide) + "）。");
+      return;
+    }
+    var piece = state.board[pos];
+    if (selected === -1) {
+      if (piece && R.sideOf(piece) === online.mySide) {
+        selected = pos;
+        playSfx("common/ui-click");
+        setNote("已选中" + pieceName(piece) + "。请点击带标记的可走点" + (hintsOn ? "" : "（提示已关闭，仍可落子）") + "；按 Esc 取消。");
+        renderAll();
+      } else {
+        playSfx("chess/invalid");
+        if (piece) setNote("现在只能选择你执的" + sideName(online.mySide) + "棋子；请等待对方行棋或重新选择。");
+        else setNote("请选择你执的" + sideName(online.mySide) + "棋子。");
+      }
+      return;
+    }
+    if (pos === selected) {
+      selected = -1;
+      playSfx("common/ui-click");
+      setNote("已取消选择。");
+      renderAll();
+      return;
+    }
+    var targets = onlineLegalTargets(selected);
+    if (targets.indexOf(pos) >= 0) { onlineSendMove(selected, pos); return; }
+    if (piece && R.sideOf(piece) === online.mySide) {
+      selected = pos;
+      playSfx("common/ui-click");
+      setNote("已改选" + pieceName(piece) + "。");
+      renderAll();
+      return;
+    }
+    playSfx("chess/invalid");
+    setNote("按服务器给出的可走点，这一步不合法；已保留选中，可重新选择落点。");
+  }
+
+  function onlineSendMove(from, to) {
+    if (!online.ctl || online.busy || !onlineYourTurn()) return;
+    online.busy = true;
+    renderAll();
+    online.ctl.sendAction({ type: "move", from: from, to: to }).then(function () {
+      online.busy = false;
+      if (!online.active) return;
+      selected = -1;
+      renderAll();
+    }, function (err) {
+      online.busy = false;
+      if (!online.active) return;
+      var msg = (err && err.message) ? String(err.message) : "服务器没有接受这一步。";
+      playSfx("chess/invalid");
+      setNote("服务器未接受：" + msg + " 已恢复选中，可重新选择落点。");
+      if (!(err && err.retryable) && online.ctl && typeof online.ctl.refresh === "function") {
+        try { online.ctl.refresh().catch(function () {}); } catch (e) { /* 刷新失败不覆盖提示 */ }
+      }
+      renderAll();
+    });
+  }
+
+  function onlineResultSfx(room) {
+    var winners = room && room.result && Array.isArray(room.result.winnerSeats) ? room.result.winnerSeats : [];
+    if (!winners.length) { playSfx("common/toggle"); return; }
+    if (winners.indexOf(online.seat) >= 0) playSfx("chess/checkmate"); else playSfx("chess/lose");
+  }
+
+  function onlineApplyRoom(room) {
+    if (!room) return;
+    online.room = room;
+    online.seat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    online.mySide = online.seat === 0 ? RED : (online.seat === 1 ? BLACK : RED);
+    online.waiting = room.status === "waiting";
+    var actions = Array.isArray(room.actions) ? room.actions : [];
+    var baseline = online.seenActions === null;
+    var prevStatus = online.lastStatus;
+    var newActions = baseline ? [] : actions.slice(online.seenActions);
+    var lastMove = null;
+    var lastType = "";
+    for (var i = 0; i < newActions.length; i++) {
+      var entry = newActions[i] || {};
+      var act = entry.action || {};
+      lastType = act.type || "";
+      if (act.type === "move") lastMove = entry;
+    }
+    state = onlineMakeView(room); // 服务器公开视图，替换掉本地棋局作为唯一渲染来源
+    if (baseline || lastMove || room.status === "finished") selected = -1;
+
+    /* 音效：只在服务器确认的新动作/终局时播；首帧（含刷新重连）不补播历史。 */
+    if (!baseline) {
+      if (lastMove && room.status !== "finished") {
+        var lm = state.lastMove;
+        if (state.inCheck || (lm && lm.check)) playSfx("chess/check");
+        else if (lm && lm.captured) playSfx("chess/capture");
+        else playSfx("chess/move");
+      } else if (room.status === "finished" &&
+          (lastMove || lastType === "resign" || lastType === "acceptDraw" || prevStatus !== "finished")) {
+        onlineResultSfx(room);
+      }
+    }
+    online.seenActions = actions.length;
+    online.lastStatus = room.status;
+    if (selected !== -1) {
+      var piece = state.board[selected];
+      if (!onlineYourTurn() || !piece || R.sideOf(piece) !== online.mySide) selected = -1;
+    }
+    renderAll();
+  }
+
+  function onlineEnterRoom(room) {
+    if (!online.active) {
+      online.snapshot = {
+        state: state, history: history, selected: selected, rovingPos: rovingPos
+      };
+      online.active = true;
+      online.busy = false;
+      online.seenActions = null;
+      online.lastStatus = null;
+      online.room = null;
+      selected = -1;
+      closeDialog(resignDialog);
+      closeDialog(drawDialog);
+      document.body.classList.add("xq-online-active");
+    }
+    onlineApplyRoom(room);
+  }
+
+  function onlineLeaveRoom() {
+    if (!online.active) return;
+    online.active = false;
+    online.room = null;
+    online.seat = -1;
+    online.mySide = RED;
+    online.waiting = false;
+    online.busy = false;
+    online.seenActions = null;
+    online.lastStatus = null;
+    var snap = online.snapshot;
+    online.snapshot = null;
+    if (snap) {
+      state = snap.state;
+      history = snap.history;
+      selected = snap.selected;
+      rovingPos = snap.rovingPos;
+    }
+    document.body.classList.remove("xq-online-active");
+    renderAll();
+  }
+
+  function renderOnlineStatus() {
+    var room = online.room;
+    var waiting = !room || room.status === "waiting";
+    var finished = !!(room && room.status === "finished");
+    var winners = room && room.result && Array.isArray(room.result.winnerSeats) ? room.result.winnerSeats : [];
+    var winSeat = winners.length === 1 ? winners[0] : -1;
+    var winSide = winSeat === 0 ? RED : (winSeat === 1 ? BLACK : null);
+    var title = "", detail = "", tone = "red";
+    if (finished) {
+      if (!winners.length) { title = "和棋"; tone = "draw"; }
+      else if (winSeat === online.seat) {
+        title = "你赢了 · " + sideName(winSide);
+        tone = winSide === RED ? "red" : "black";
+      } else {
+        title = "对手获胜 · " + sideName(winSide);
+        tone = winSide === RED ? "red" : "black";
+      }
+      var summary = room.result && room.result.summary ? String(room.result.summary) : "";
+      detail = summary || (winSide ? sideName(winSide) + "获胜" : "对局结束");
+    } else if (waiting) {
+      title = "等待开始";
+      detail = "联机房间已创建，等待房主开始对局。";
+    } else {
+      var inCheck = !!state.inCheck;
+      if (inCheck) {
+        title = "将军！";
+        detail = sideName(state.turn) + "被将军，请应将。";
+        tone = "check";
+      } else {
+        title = sideName(state.turn) + "行棋";
+        detail = onlineYourTurn()
+          ? "轮到你（你执" + sideName(online.mySide) + "），请选择棋子。"
+          : "等待对方行棋（你执" + sideName(online.mySide) + "）。";
+        tone = state.turn === RED ? "red" : "black";
+      }
+    }
+    statusPanel.setAttribute("data-tone", tone);
+    statusTitle.textContent = title;
+    statusDetail.textContent = detail;
+    var playingForPills = !finished && !waiting;
+    redPill.classList.toggle("is-active", playingForPills && state.turn === RED);
+    blackPill.classList.toggle("is-active", playingForPills && state.turn === BLACK);
+    redPill.classList.toggle("is-winner", finished && winSide === RED);
+    blackPill.classList.toggle("is-winner", finished && winSide === BLACK);
+    boardEl.setAttribute("aria-busy", online.busy ? "true" : "false");
+  }
+
+  function initOnline() {
+    if (!window.MMOnline || typeof window.MMOnline.mount !== "function") return;
+    online.ctl = window.MMOnline.mount({
+      game: "xiangqi",
+      buttonContainer: document.querySelector("#xq-online-slot"),
+      onEnterRoom: function (room) { onlineEnterRoom(room); },
+      onLeaveRoom: function () { onlineLeaveRoom(); },
+      onRoom: function (room) { if (online.active) onlineApplyRoom(room); }
+    });
   }
 
   /* ---------------------------- 控件事件与初始化 ---------------------------- */
@@ -2286,8 +2620,9 @@ html.xq-modal-open body { overflow: hidden; }
   renderStats();
   renderAll();
   syncModalState();
+  initOnline();
 })();
 </script>
-<script src="/site-shell.js?v=29" defer></script>
+<script src="/site-shell.js?v=30" defer></script>
 </body>
 </html>

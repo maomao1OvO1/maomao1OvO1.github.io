@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=144",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=145",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -26,7 +26,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=144 与 CACHE_NAME "maomao-v144" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=145 与 CACHE_NAME "maomao-v145" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
@@ -34,17 +34,17 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v144"。
-// 末尾 144 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=144 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v144";   /* 本代缓存内容：2026-12-28 九款小游戏接入原创音效（/js/game-sfx.js v1、/sfx 运行时不限 Range 缓存、9 个游戏页；CORE 新增共享播放器 1 项）并保留后台未读角标/API 提示条修复与井字棋/塔防 v9.22 资源；main.js v49 / 注册版本 v144 同步；递增它即作废旧缓存 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v145"。
+// 末尾 145 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=145 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v145";   /* 本代缓存内容：2026-12-29 13 款小游戏（新增飞机棋/大富翁/军旗/中国象棋及 4 套规则、4 个新图标/4 张新分享卡、井字棋专属图标、贪吃蛇素材 ?v=2、共享在线客户端/登录回跳、site-shell v30/report v7/main v50）；保留九款音效/真人口径与后台修复；注册版本 v145 同步；递增它即作废旧缓存 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=49 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=50 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
-// 清单规模核对（按本文件当前数组逐项数出）：共 214 项 = 107 枚原创图标（assets/icons/）
-// + 34 张游戏原创素材（贪吃蛇 18 张 + 大鱼吃小鱼 16 张）+ 73 个页面/样式/脚本/分享卡等其他资源。
+// 清单规模核对（按本文件当前数组逐项数出）：共 233 项 = 112 枚原创图标（assets/icons/）
+// + 34 张游戏原创素材（贪吃蛇 18 张 + 大鱼吃小鱼 16 张）+ 87 个页面/样式/脚本/分享卡等其他资源。
 // 这个总数只是帮助读者理解清单大小，不是代码常量；以后增删条目或图标后请重新核对这里的数字，
 // 并保持每一项在站点根目录真实存在（路径或 ?v= 写错就会让整次 install 失败）。
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
@@ -56,9 +56,9 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/site-pages.css?v=23",               // 改版页面布局（第六轮新增开发者入口、排行榜总览、Key 提示等）
     "/site-config.js?v=9",
     "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；含原生 VT 检测与回退）
-    "/site-shell.js?v=29",                // 共享导航 / 抽屉 / 面包屑 / 页脚
+    "/site-shell.js?v=30",                // 共享导航 / 抽屉 / 面包屑 / 页脚
     "/visit-log.js?v=1",                  // 全站公开页面静默访问日志（site-config 动态加载；后台页面不加载）
-    "/main.js?v=49",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 144）
+    "/main.js?v=50",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 145）
     "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
     "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
     "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
@@ -73,10 +73,20 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/owner/visit-log.css?v=2",          // 访问记录共用样式（v2 风险/安全概览/IP 弹层）
     "/js/score-feedback.css?v=1",        // 全站统一成绩提示面板样式（report.js 动态注入）
     "/js/score-feedback.js?v=1",         // 全站统一成绩提示面板脚本
-    "/games/report.js?v=6",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试；v6 增加 tictactoe）
+    "/games/report.js?v=7",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试；v7 懒订阅 MMOwner，页面加载不自动加载 Firebase）
     "/js/game-sfx.js?v=1",               // 9 款小游戏共享音效播放器（首次手势解锁/共享静音/静音开关自动绑定；2026-12-28 接入）
+    "/js/online-client.js?v=1",          // 8 款联机共享客户端（双入口/游客零Firebase/大厅/对局条/轮询；2026-12-29）
+    "/js/online-login.js?v=1",           // 首页账号登录回跳（onlineLogin=1 → onlineAccount=1；2026-12-29）
     "/games/tictactoe.html",             // 井字棋（消失版）游戏页
     "/games/tictactoe-rules.js?v=1",     // 井字棋纯规则与 AI 模块（页面/Node 测试共用）
+    "/games/airplane.html",              // 飞机棋（2–4 人经典飞行棋；本地+联机；2026-12-29）
+    "/games/airplane-rules.js?v=1",          // 飞机棋纯规则模块（页面/Node/联机后端共用）
+    "/games/monopoly.html",              // 大富翁（2–8 人经典地产经营；本地+联机；2026-12-29）
+    "/games/monopoly-rules.js?v=1",          // 大富翁纯规则模块
+    "/games/junqi.html",                 // 军旗（2 人陆战棋；本地明棋/暗棋+联机；2026-12-29）
+    "/games/junqi-rules.js?v=1",             // 军旗纯规则模块
+    "/games/xiangqi.html",               // 中国象棋（2 人；本地+联机；2026-12-29）
+    "/games/xiangqi-rules.js?v=1",           // 中国象棋纯规则模块
     "/share.css?v=3",                    // 统一分享面板样式（site-shell 按需加载）
     "/share.js?v=3",                     // 统一分享面板脚本（按需加载）
     "/share-lazy.js?v=2",               // 分享面板懒加载器（TTS/太阳系/塔防等无 site-shell 页面用）
@@ -100,7 +110,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/photo.html",
     "/video.html",
     "/hardware-lab/index.html",
-    // 第二阶段：批准的全部 107 枚原创「星屑软陶徽章」；首页/硬件/游戏离线也能显示同一套 PNG，不回落系统 emoji。
+    // 当前全部 112 枚原创「星屑软陶徽章」（原版 107 + 2026-12-29 新增 5：井字棋/飞机棋/大富翁/军旗/中国象棋）；首页/硬件/游戏离线也能显示同一套 PNG，不回落系统 emoji。
     "/assets/icons/icon-account-user.png",
     "/assets/icons/icon-drink-coffee.png",
     "/assets/icons/icon-drink-tea.png",
@@ -114,6 +124,11 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/icons/icon-game-fish.png",
     "/assets/icons/icon-game-gamepad.png",
     "/assets/icons/icon-game-go.png",
+    "/assets/icons/icon-game-tictactoe.png",  // 井字棋专属图标（2026-12-29 从五子棋图标拆出）
+    "/assets/icons/icon-game-airplane.png",   // 飞机棋（2026-12-29）
+    "/assets/icons/icon-game-monopoly.png",   // 大富翁（2026-12-29）
+    "/assets/icons/icon-game-junqi.png",      // 军旗（2026-12-29）
+    "/assets/icons/icon-game-xiangqi.png",    // 中国象棋（2026-12-29）
     "/assets/icons/icon-game-gomoku.png",
     "/assets/icons/icon-game-guess.png",
     "/assets/icons/icon-game-merge.png",
@@ -209,25 +224,25 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/icons/icon-weather-storm.png",
     "/assets/icons/icon-weather-temperature.png",
     // 游戏原创美术：贪吃蛇 18 张（棋盘亮/暗 + 四向蛇头 + 直身 + 四向转弯 + 四向尾巴 + 食物 + 关节圆盖 joint.png），
-    // 全部来自 scripts/generate_snake_assets.py 的 Pillow 原创几何绘制；?v=1 与 games/snake.html 里的引用一致，
-    // 重画素材时要把这里和页面里的 ?v= 一起递增，否则缓存优先策略会继续发旧图。
-    "/assets/games/snake/board_light.png?v=1",
-    "/assets/games/snake/board_dark.png?v=1",
-    "/assets/games/snake/head_up.png?v=1",
-    "/assets/games/snake/head_down.png?v=1",
-    "/assets/games/snake/head_left.png?v=1",
-    "/assets/games/snake/head_right.png?v=1",
-    "/assets/games/snake/body_h.png?v=1",
-    "/assets/games/snake/body_v.png?v=1",
-    "/assets/games/snake/bend_ur.png?v=1",
-    "/assets/games/snake/bend_rd.png?v=1",
-    "/assets/games/snake/bend_dl.png?v=1",
-    "/assets/games/snake/bend_lu.png?v=1",
-    "/assets/games/snake/tail_up.png?v=1",
-    "/assets/games/snake/tail_down.png?v=1",
-    "/assets/games/snake/tail_left.png?v=1",
-    "/assets/games/snake/tail_right.png?v=1",
-    "/assets/games/snake/food.png?v=1",
+    // 全部来自 scripts/generate_snake_assets.py 的 Pillow 原创几何绘制；2026-12-29 起蛇身改为 Canvas 连续软陶管、头素材去脖子，
+    // 18 张统一升 ?v=2（与 games/snake.html 的 SPRITE_VERSION 一致）；joint/body/bend/tail 仍在清单与预加载中作兼容占位。
+    "/assets/games/snake/board_light.png?v=2",
+    "/assets/games/snake/board_dark.png?v=2",
+    "/assets/games/snake/head_up.png?v=2",
+    "/assets/games/snake/head_down.png?v=2",
+    "/assets/games/snake/head_left.png?v=2",
+    "/assets/games/snake/head_right.png?v=2",
+    "/assets/games/snake/body_h.png?v=2",
+    "/assets/games/snake/body_v.png?v=2",
+    "/assets/games/snake/bend_ur.png?v=2",
+    "/assets/games/snake/bend_rd.png?v=2",
+    "/assets/games/snake/bend_dl.png?v=2",
+    "/assets/games/snake/bend_lu.png?v=2",
+    "/assets/games/snake/tail_up.png?v=2",
+    "/assets/games/snake/tail_down.png?v=2",
+    "/assets/games/snake/tail_left.png?v=2",
+    "/assets/games/snake/tail_right.png?v=2",
+    "/assets/games/snake/food.png?v=2",
     // 游戏原创美术：大鱼吃小鱼 16 张（玩家鱼 + 13 条 AI 鱼 + 亮/暗背景 + 气泡），
     // 全部来自 scripts/generate_fish_assets.py；?v=2 与 games/fish.html 的 ASSET_VERSION 一致。
     "/assets/games/fish/fish_player.png?v=2",
@@ -246,9 +261,9 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/games/fish/bg_light.png?v=2",
     "/assets/games/fish/bg_dark.png?v=2",
     "/assets/games/fish/bubble.png?v=2",
-    // 贪吃蛇第 18 张素材（关节圆盖 joint.png，?v=1 与 snake.html 引用一致；旧 17 张 ?v=1 未变）
-    "/assets/games/snake/joint.png?v=1",
-    // 分享卡：20 张 1200×630 原创 PNG（scripts/generate_share_cards.py 生成；og:<key> 与页面 meta 引用一致）
+    // 贪吃蛇第 18 张素材（关节圆盖 joint.png，?v=2；2026-12-29 起仅兼容占位，不再上屏）
+    "/assets/games/snake/joint.png?v=2",
+    // 分享卡：25 张 1200×630 原创 PNG（scripts/generate_share_cards.py 生成；og:<key> 与页面 meta 引用一致）
     "/assets/share/og-home.png?v=2",
     "/assets/share/og-blog.png?v=2",
     "/assets/share/og-blog-post.png?v=2",
@@ -260,7 +275,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/share/og-fish.png?v=2",
     "/assets/share/og-2048.png?v=2",
     "/assets/share/og-gomoku.png?v=2",
-    "/assets/share/og-tictactoe.png?v=2",
+    "/assets/share/og-tictactoe.png?v=3",
     "/assets/share/og-go.png?v=2",
     "/assets/share/og-chess.png?v=2",
     "/assets/share/og-guess.png?v=2",
@@ -269,7 +284,11 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/share/og-orbit.png?v=2",
     "/assets/share/og-solar.png?v=2",
     "/assets/share/og-music.png?v=2",
-    "/assets/share/og-photo.png?v=2"
+    "/assets/share/og-photo.png?v=2",
+    "/assets/share/og-airplane.png?v=1",
+    "/assets/share/og-monopoly.png?v=1",
+    "/assets/share/og-junqi.png?v=1",
+    "/assets/share/og-xiangqi.png?v=1"
 ];
 
 // 安装事件：预缓存核心文件（首次安装或 SW 更新时执行）

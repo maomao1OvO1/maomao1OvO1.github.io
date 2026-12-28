@@ -13,9 +13,9 @@
        最强AI（由内联 loadKataGoWorker() 真正加载 KataGo Worker；加载失败/思考超时由普通AI应手兜底并提示）。
        “AI先手：开启”后非双人模式下 AI 执黑先行、玩家执白。
      【入口与共享资源】从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
-       共享脚本：/site-config.js?v=9、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=6（reportScore 上报）、
+       共享脚本：/site-config.js?v=9、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=7（reportScore 上报）、
        katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
-       /site-shell.js?v=29（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
+       /site-shell.js?v=30（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
        /site-icons.css?v=1 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
@@ -42,7 +42,7 @@
 <head>
 <!-- 区块：页头与共享资源 —— /site-config.js 站点配置；/gate.js?v=6 访问校验（生成物，源文件为 device-check.js + anti-bot.js，不手改）；
      viewport 适配移动端；description/theme-color；下方 bg.css（全站柔光背景）、responsive.css（响应式补丁）、site-system.css（全站外壳）叠加在内联样式上。
-     gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch 为成绩上报/网络探测域名预热 DNS 与 TLS。 -->
+     2026-12-29 起移除 gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch：免除登录联机路径从加载到进房不得预连接/加载 Firebase。 -->
 <script src="/site-config.js?v=9"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
@@ -418,9 +418,6 @@ body.dark-mode .go-footer-link{color:#D9CCF5;}
 
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
-<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-<link rel="dns-prefetch" href="https://firestore.googleapis.com">
-<link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
 <link rel="stylesheet" href="/site-system.css?v=27">
@@ -453,7 +450,8 @@ body.dark-mode .go-footer-link{color:#D9CCF5;}
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 
-<script src="../report.js?v=6"></script>
+<script src="../report.js?v=7"></script>
+<script src="/js/online-client.js?v=1"></script>
 <script src="/js/game-sfx.js?v=1"></script>
 <!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键：默认深色，只有明确保存 "light" 才不加 .dark-mode（与上方 data-mm-theme-sync 首帧同步脚本一致）；放在内容前以免先亮后暗闪烁。 -->
 <script>
@@ -554,6 +552,7 @@ AI先手：关闭
   </svg>
 </div>
 <p id="go-board-help" class="go-board-help" style="font-size:14px;margin:0 auto 4px;max-width:360px;">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。</p>
+<p class="go-board-help" id="go-online-help" style="font-size:14px;margin:0 auto 4px;max-width:360px;">联机：点页面右下角「联机」，可选「免登录联机」或「账号登录联机（Firebase）」，两种方式进入同一批房间。在线对局禁用 AI 与本地统计；服务端只校验坐标、回合与连续两次停手（停手两次按和棋结束、不数子），提子/劫争/无气等规则仍由本页引擎执行，双方依公开落子重放；求和/认输请用共享对局条。在线对局不计入本地战绩，也不上报排行榜。</p>
 
 <!-- 区块（2026-12-27 新增）：坐标落子替代入口。19 路棋盘在 320/390 宽时单格约 14–17px，无法做到 44px 触控目标；
      这里提供可见 <label> 的输入框（可输入 H8 这种字母+数字，或 17,8 这种「行,列」）+ 44px 高的「落子」按钮，
@@ -587,6 +586,25 @@ AI先手：关闭
 
 // 共享音效（/js/game-sfx.js）：只预载本页 6 个围棋音 + 2 个通用音；首次用户手势前只创建 Audio、不播放。
 if (window.GameSFX) window.GameSFX.preload(["go/place", "go/capture", "go/end", "go/win", "go/lose", "go/invalid", "common/ui-click", "common/toggle"]);
+
+/* 联机状态（2026-12-29）：必须在页面末尾 startGame('双人模式') 之前初始化；
+   进入在线时暂存本地棋局/模式/状态栏，切到由共享客户端驱动的在线模式；离开恢复。
+   onlineReplaying=true 时 playMove 只更新 boardData（重放/校验），跳过 drawBoard、#status 与音效，
+   避免重连时逐手重绘/逐手出声，也避免本地校验把棋盘闪一下。 */
+let online = {
+  active: false,
+  ctl: null,
+  room: null,
+  seat: -1,
+  seenActions: null,
+  busy: false,
+  autoPending: false,
+  syncError: "",
+  lastStatus: null,
+  lastMoveCount: 0,
+  snapshot: null
+};
+let onlineReplaying = false;
 
 /* 区块：主脚本总览与全局状态 —— DOM 句柄 board、KataGo Worker 句柄、AI 思考标志。
    状态：board 指向 .board；kataWorker 由内联 loadKataGoWorker() 创建并赋值（页面底部 katago-ai.js 的占位
@@ -787,6 +805,8 @@ function isGoHumanWin(winner) {
 
 function recordWin(color) {
 
+    if (typeof online !== "undefined" && online.active) return; // 联机对局不计入本地战绩、不上报
+
     // 仅真人获胜才记本地胜场并 POST /win；AI 获胜、和棋不记也不 POST（旧 ai/pro 胜场仅作历史展示，不再被 AI 累加）。
     if (!isGoHumanWin(color)) return;
 
@@ -963,6 +983,7 @@ for(let i=0;i<19*19;i++){
 let goFocus = { x: 0, y: 0 };
 // 上一帧焦点是否在棋盘内（重开/切模式时棋盘淡出淡入，DOM 不变、焦点通常仍在；这里只在 board 内时额外恢复）。
 function goCellClick(x, y) {
+    if (online.active) { onlineGoClick(x, y); return; } // 联机：只发 {type:"place",x,y}，由服务器确认后重放
     // 2026-12-26：非双人模式下，棋局结束 / AI 正在思考 / 没轮到玩家，都不接受落子点击。
     if (mode !== "双人模式" && (gameOver || aiThinking || turn !== playerColor)) {
         // AI 思考/加载中保持安静；只有已终局时的点击轻提醒 invalid（不打断/不误报 AI 回合）。
@@ -1141,6 +1162,17 @@ function goCoordSubmit(e) {
         return false;
     }
     if (input) input.removeAttribute("aria-invalid");
+    if (online.active) {
+        // 联机：与点击同一入口；只发送坐标，不本地落子/不本地记分。
+        let res = onlineGoAction(r.x, r.y);
+        if (msg) {
+            if (res === "sent") msg.textContent = "已发送落子，等待服务器确认";
+            else if (res === "wait") msg.textContent = gameOver ? "棋局已结束" : "还没轮到你落子，请稍候";
+            else msg.textContent = "该点不能落子（已有棋子、打劫禁着或无气）";
+        }
+        if (res === "sent" && input) input.value = "";
+        return false;
+    }
     // 先移动 roving 焦点到该点（若焦点在棋盘内则聚焦该格），再落子；落子失败（占位/打劫/没轮到）也会被 goCellClick 内部拦下。
     let wasInBoard = document.activeElement && board.contains(document.activeElement);
     goMoveFocus(r.x, r.y, wasInBoard);
@@ -1199,6 +1231,7 @@ function cancelPendingAI(){
  */
 function scheduleAIMove(delay){
 
+    if (online.active) return; // 在线禁用 AI
     if (mode === "双人模式" || gameOver) return;
     aiThinking = true;
     const requestId = ++aiRequestSeq;
@@ -1379,6 +1412,8 @@ let passCount=0;
  */
 function aiPlayMove(x,y){
 
+    if (online.active) return false; // 在线禁用 AI
+
     console.log("AI准备落子",x,y);
     // 坐标必须是 0~18 的整数（不包括 -1,-1 的 pass）；越界直接当作没落子，交给调用方兜底。
     if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= 19 || y < 0 || y >= 19) {
@@ -1510,6 +1545,8 @@ function loadKataGoWorker(){
  * 调用点：“AI先手”按钮的 onclick="toggleAIFirst(this)"。 */
 function toggleAIFirst(btn){
 
+    if (online.active) return;
+
     aiFirst = !aiFirst;
 
     btn.innerHTML = aiFirst ? "AI先手：开启" : "AI先手：关闭";
@@ -1526,6 +1563,8 @@ function toggleAIFirst(btn){
  * 调用点：三个模式按钮的 onclick（startGame('双人模式'|'普通AI'|'最强AI')）与脚本末尾的启动调用（默认 '双人模式'）。
  */
 function startGame(selectMode){
+
+    if (online.active) return; // 联机中禁用本地模式切换
 
     mode=selectMode;
 
@@ -1563,6 +1602,8 @@ function startGame(selectMode){
  * 调用点：「结束棋局」按钮的 onclick="endGame()"。
  */
 function endGame(){
+
+    if (typeof online !== "undefined" && online.active) { onlineGoPass(); return; } // 联机中该按钮=停一手（发 {type:"pass"}）；不本地数子/记分
 
     // 2026-12-26 修复：一局只能结算一次。旧代码没有这道闸门，结算后每多点一次“结束棋局”就重复计分、重复记胜场和上报。
     if (gameOver) return;
@@ -1702,6 +1743,7 @@ function setGoStatus(html, pulse){
  * 让棋盘与状态栏淡出→清盘→淡入；没有公共过渡脚本时直接走原来的同步重开 resetGoBoard()。
  * 调用点：startGame()、toggleAIFirst() 与「重新开始」按钮的 onclick="restartGame()"。 */
 function restartGame(){
+    if (online.active) return; // 联机中不允许本地重开冲掉在线棋局
     cancelPendingAI();   // 先同步取消：淡出期间旧 AI 定时器/回包不能落到旧盘或新局
     var T = window.MMTransition;
     var boardEl = document.querySelector(".board");
@@ -1726,6 +1768,8 @@ function restartGame(){
  * 调用点：restartGame()（有 MMTransition 时作为 T.swap(boardEl, resetGoBoard) 的回调，在棋盘淡出到最暗时执行；没有则直接同步调用）。
  */
 function resetGoBoard(){
+
+    if (online.active) return; // 联机中禁止本地清盘（也防淡出回调晚到冲掉在线棋局）
 
     // 2026-12-26 新增：先取消上一局还在排队的 AI 动作（例如“思考中”时点重开/换模式），防止旧回调落进新棋局。
     // （restartGame() 已在淡出开始前同步取消过一次；这里再兜底，直接调用 resetGoBoard() 的路径也安全。）
@@ -2582,6 +2626,8 @@ if(eyes<2){
  */
 function simpleAI(){
 
+    if (online.active) return false; // 在线禁用 AI
+
     let empty=[];
 
 
@@ -2651,6 +2697,9 @@ function simpleAI(){
  */
 function playMove(x, y, byAI) {
 
+    // 联机重放/本地校验时只更新棋局数据，不重绘、不改状态栏、不出声（Node 纯规则沙箱里 onlineReplaying 未定义→false）
+    let replaying = (typeof onlineReplaying !== "undefined" && onlineReplaying);
+
     // 游戏已结束或落子位置已有棋子
     if (gameOver) {
         if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
@@ -2663,8 +2712,8 @@ function playMove(x, y, byAI) {
 
     // 打劫检查
     if (koPosition && koPosition[0] === x && koPosition[1] === y) {
-        setGoStatus("❌ 打劫，不能立即回吃");
-        if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
+        if (!replaying) setGoStatus("❌ 打劫，不能立即回吃");
+        if (!replaying && !byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
         return;
     }
 
@@ -2720,31 +2769,35 @@ function playMove(x, y, byAI) {
     if (!selfHasLiberty) {
         boardData = backup;
         koPosition = previousKo;   // 新增：自杀回滚时恢复原劫点，不能把上一手留下的禁着点也弄丢
-        drawBoard();
-        setGoStatus("❌ 无气，不能落子");
-        if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
+        if (!replaying) {
+            drawBoard();
+            setGoStatus("❌ 无气，不能落子");
+            if (!byAI && typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/invalid");
+        }
         return;
     }
 
     // 合法落子，更新棋盘（已经放置）
     // 2026-12-27 修复：打断“连续停手”计数——停一手后只要正常落子，之前的停手次数就不再累计。
     passCount = 0;
-    drawBoard();
-    // 合法落子（含 AI）：播 place；若提子，延迟 55ms 再轻叠 capture（不按提子数重复）。AI 试探失败时 byAI=true 已静默。
-    if (typeof window !== "undefined" && window.GameSFX) {
-        window.GameSFX.play("go/place");
-        if (captured && typeof window.setTimeout === "function") {
-            window.setTimeout(function () { if (window.GameSFX) window.GameSFX.play("go/capture"); }, 55);
+    if (!replaying) {
+        drawBoard();
+        // 合法落子（含 AI）：播 place；若提子，延迟 55ms 再轻叠 capture（不按提子数重复）。AI 试探失败时 byAI=true 已静默。
+        if (typeof window !== "undefined" && window.GameSFX) {
+            window.GameSFX.play("go/place");
+            if (captured && typeof window.setTimeout === "function") {
+                window.setTimeout(function () { if (window.GameSFX) window.GameSFX.play("go/capture"); }, 55);
+            }
         }
     }
 
     // 切换回合
     if (turn === "black") {
         turn = "white";
-        setGoStatus("白棋回合");
+        if (!replaying) setGoStatus("白棋回合");
     } else {
         turn = "black";
-        setGoStatus("黑棋回合");
+        if (!replaying) setGoStatus("黑棋回合");
     }
 
     // 记录历史（用于劫和全局同形，这里省略完整劫检查）
@@ -2825,6 +2878,377 @@ function drawBoard(){
 
 startGame('双人模式');
 
+/* ============================================================================
+   联机接入（2026-12-29）：只做「本地围棋引擎/棋盘/音效 <-> MMOnline 房间状态」适配。
+   MMOnline（/js/online-client.js）负责双入口、游客凭证、大厅/共享对局条、轮询、actionId/seq 重试；
+   本段负责：进入在线时暂存并禁用本地面板、把 room.state.moves 从空盘开始用本地 playMove 重放
+   （提子、打劫、无气、停一手、连续两停），发送 {type:"place",x,y} / {type:"pass"}，
+   按新动作播放本地音效，离开时恢复本地棋局。
+   · 服务端 go 引擎只校验坐标/回合/连续两停（两停→和棋，不数子）；提子/劫争/禁入点由本页引擎执行。
+     前端本地预检通过后才发送；重放时若服务器记录了本地引擎判非法的走法，会停止应用并提示同步异常。
+   · 在线不调用 endGame 的本地数子/recordWin/reportScore，也不改 go_stats_v2；“结束棋局”按钮在线=停一手。
+   · 音效只在 onRoom 收到新动作时播一次；本地点击不播，避免同一动作本地/远程重复出声。
+   ============================================================================ */
+function onlineMyColor(){ return online.seat === 0 ? "black" : "white"; }
+function onlineMyColorName(c){ return c === "black" ? "黑棋" : "白棋"; }
+function onlineOtherColor(c){ return c === "black" ? "white" : "black"; }
+function onlineSetGoStatusText(text){
+    let el = document.getElementById("status");
+    if (!el) return;
+    let s = String(text == null ? "" : text);
+    let changed = el.textContent !== s;
+    el.textContent = s; // 用 textContent：服务器 summary 含昵称，不能当 HTML 注入
+    if (changed && window.MMTransition && typeof window.MMTransition.fadeIn === "function") window.MMTransition.fadeIn(el);
+}
+function onlineLocalButtons(){
+    return Array.prototype.slice.call(document.querySelectorAll(
+        'button[onclick^="startGame"], button[onclick^="toggleAIFirst"], button[onclick="restartGame()"], ' +
+        'button[onclick^="resetStats"], #goCoordForm input, #goCoordForm button'));
+}
+function onlineSetLocalDisabled(disabled){
+    onlineLocalButtons().forEach(function(el){ el.disabled = !!disabled; });
+}
+function onlineHasPending(){
+    try {
+        let s = online.ctl && online.ctl.getSession ? online.ctl.getSession() : null;
+        return !!(s && typeof s.getPendingAction === "function" && s.getPendingAction());
+    } catch (e) { return false; }
+}
+function onlineSendAction(action){
+    if (!online.ctl) return Promise.reject(new Error("联机入口未就绪"));
+    online.busy = true;
+    return online.ctl.sendAction(action).then(function(res){
+        online.busy = false;
+        return res;
+    }, function(err){
+        online.busy = false;
+        if (!(err && err.retryable) && online.ctl && online.ctl.refresh) {
+            try { online.ctl.refresh().catch(function(){}); } catch (e) {}
+        }
+        throw err;
+    });
+}
+function onlineStoneCount(){
+    let n = 0;
+    for (let i = 0; i < 19; i++) for (let j = 0; j < 19; j++) if (boardData[i][j] !== 0) n++;
+    return n;
+}
+function onlineSaveBoardState(){
+    return {
+        boardData: boardData.map(function(row){ return row.slice(); }),
+        turn: turn,
+        koPosition: koPosition ? [koPosition[0], koPosition[1]] : null,
+        passCount: passCount,
+        gameOver: gameOver,
+        boardHistory: boardHistory.map(function(b){ return b.map(function(row){ return row.slice(); }); }),
+        moveHistory: moveHistory.map(function(m){ return { x:m.x, y:m.y, color:m.color }; })
+    };
+}
+function onlineRestoreBoardState(s){
+    boardData = s.boardData.map(function(row){ return row.slice(); });
+    turn = s.turn;
+    koPosition = s.koPosition ? [s.koPosition[0], s.koPosition[1]] : null;
+    passCount = s.passCount;
+    gameOver = s.gameOver;
+    boardHistory = s.boardHistory.map(function(b){ return b.map(function(row){ return row.slice(); }); });
+    moveHistory = s.moveHistory.map(function(m){ return { x:m.x, y:m.y, color:m.color }; });
+}
+function onlineResetBoardForReplay(){
+    boardData = [];
+    for (let i = 0; i < 19; i++) { boardData[i] = []; for (let j = 0; j < 19; j++) boardData[i][j] = 0; }
+    turn = "black";
+    koPosition = null;
+    passCount = 0;
+    gameOver = false;
+    boardHistory = [];
+    moveHistory = [];
+}
+/* 把 room.state.moves 从空盘重放。每手返回 {pass,captures,x,y,seat}；本地引擎判非法则该手 ok=false。 */
+function onlineReplayMoves(moves){
+    onlineResetBoardForReplay();
+    let infos = [];
+    for (let i = 0; i < moves.length; i++) {
+        let mv = moves[i];
+        if (!mv || typeof mv !== "object" || Array.isArray(mv)) return { ok:false, error:"第 " + (i + 1) + " 手格式异常" };
+        if (mv.seat !== 0 && mv.seat !== 1) return { ok:false, error:"第 " + (i + 1) + " 手座位异常" };
+        let expected = mv.seat === 0 ? "black" : "white";
+        if (turn !== expected) return { ok:false, error:"第 " + (i + 1) + " 手回合不一致" };
+        if (mv.pass) {
+            koPosition = null;
+            passCount++;
+            if (passCount >= 2) gameOver = true;
+            infos.push({ pass:true, captures:0, seat:mv.seat });
+            turn = turn === "black" ? "white" : "black";
+            continue;
+        }
+        let x = mv.x, y = mv.y;
+        if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x > 18 || y < 0 || y > 18) {
+            return { ok:false, error:"第 " + (i + 1) + " 手坐标异常" };
+        }
+        if (boardData[x][y] !== 0) return { ok:false, error:"第 " + (i + 1) + " 手落在已有棋子的位置" };
+        let before = copyBoard();
+        let beforeCount = onlineStoneCount();
+        onlineReplaying = true;
+        try {
+            playMove(x, y, true);
+        } catch (e) {
+            onlineReplaying = false;
+            return { ok:false, error:"第 " + (i + 1) + " 手本地引擎异常" };
+        }
+        onlineReplaying = false;
+        if (sameBoard(before, boardData)) return { ok:false, error:"第 " + (i + 1) + " 手本地引擎判定非法（占位/打劫/无气）" };
+        let afterCount = onlineStoneCount();
+        infos.push({ pass:false, captures:beforeCount + 1 - afterCount, x:x, y:y, seat:mv.seat });
+    }
+    return { ok:true, infos:infos };
+}
+function onlineGoAction(x, y){
+    if (!online.room || online.room.status !== "playing" || online.syncError || gameOver) {
+        if (online.room && online.room.status === "finished") onlineSetGoStatusText("棋局已结束");
+        return "invalid";
+    }
+    if (typeof online.room.turnSeat !== "number" || online.room.turnSeat !== online.seat) return "wait";
+    if (online.busy || onlineHasPending()) return "wait";
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x > 18 || y < 0 || y > 18) return "invalid";
+    if (boardData[x][y] !== 0) {
+        if (window.GameSFX) window.GameSFX.play("go/invalid");
+        onlineSetGoStatusText("❌ 该点已有棋子，请换一个位置");
+        return "invalid";
+    }
+    /* 用本地规则试下一手（不重绘、不出声、不记历史）；非法则回滚并提示，合法才发服务器。 */
+    let saved = onlineSaveBoardState();
+    let before = copyBoard();
+    onlineReplaying = true;
+    try {
+        playMove(x, y, true);
+    } catch (e) {
+        onlineReplaying = false;
+        onlineRestoreBoardState(saved);
+        if (window.GameSFX) window.GameSFX.play("go/invalid");
+        return "invalid";
+    }
+    onlineReplaying = false;
+    let moved = !sameBoard(before, boardData);
+    onlineRestoreBoardState(saved);
+    if (!moved) {
+        if (window.GameSFX) window.GameSFX.play("go/invalid");
+        onlineSetGoStatusText("❌ 该点不能落子（打劫禁着或无气）");
+        return "invalid";
+    }
+    onlineSendAction({ type:"place", x:x, y:y }).catch(function(){});
+    return "sent";
+}
+function onlineGoClick(x, y){
+    onlineGoAction(x, y);
+}
+function onlineGoPass(){
+    if (!online.room || online.room.status !== "playing" || online.syncError || gameOver) {
+        if (window.GameSFX) window.GameSFX.play("go/invalid");
+        return "invalid";
+    }
+    if (typeof online.room.turnSeat !== "number" || online.room.turnSeat !== online.seat) return "wait";
+    if (online.busy || onlineHasPending()) return "wait";
+    onlineSendAction({ type:"pass" }).catch(function(){});
+    return "sent";
+}
+function onlineEnterRoom(room){
+    if (!online.active) {
+        online.snapshot = {
+            boardData: boardData.map(function(row){ return row.slice(); }),
+            turn: turn,
+            koPosition: koPosition ? [koPosition[0], koPosition[1]] : null,
+            passCount: passCount,
+            gameOver: gameOver,
+            boardHistory: boardHistory.map(function(b){ return b.map(function(row){ return row.slice(); }); }),
+            moveHistory: moveHistory.map(function(m){ return { x:m.x, y:m.y, color:m.color }; }),
+            mode: mode,
+            aiFirst: aiFirst,
+            playerColor: playerColor,
+            statusHtml: document.getElementById("status").innerHTML
+        };
+        online.active = true;
+        online.syncError = "";
+        online.lastStatus = null;
+        online.lastMoveCount = 0;
+        cancelPendingAI();          // 取消普通/最强AI 定时器、Worker 回包与超时
+        mode = "双人模式";          // 在线禁用 AI；快照保留原模式
+        aiFirst = false;
+        playerColor = null;
+        onlineResetBoardForReplay();
+        drawBoard();
+        onlineSetGoStatusText("等待联机对局开始…");
+        onlineSetLocalDisabled(true);
+        document.body.classList.add("mm-online-active");
+    }
+    online.room = room;
+    online.seat = room && room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    online.seenActions = null;
+    online.lastMoveCount = 0;
+    online.busy = false;
+    online.autoPending = false;
+    online.syncError = "";
+}
+function onlineSyncRoom(room){
+    if (!online.active || !room) return;
+    let prevStatus = online.lastStatus;
+    online.room = room;
+    online.seat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+    let actions = Array.isArray(room.actions) ? room.actions : [];
+    let st = (room.state && typeof room.state === "object") ? room.state : {};
+    let moves = Array.isArray(st.moves) ? st.moves : [];
+    let baseline = online.seenActions === null;
+    let newActions = baseline ? [] : actions.slice(online.seenActions);
+    let myColor = onlineMyColor();
+
+    if (room.status === "waiting") {
+        onlineResetBoardForReplay();
+        drawBoard();
+        onlineSetGoStatusText("等待联机对局开始…");
+        online.seenActions = actions.length;
+        online.lastMoveCount = 0;
+        online.busy = false;
+        online.syncError = "";
+        online.lastStatus = "waiting";
+        return;
+    }
+
+    let saved = onlineSaveBoardState();
+    let replay = onlineReplayMoves(moves);
+    if (!replay.ok) {
+        onlineRestoreBoardState(saved);
+        online.syncError = replay.error || "服务器状态无法重放";
+        online.busy = false;
+        drawBoard();
+        onlineSetGoStatusText("联机同步异常：" + online.syncError + "（提子/劫争由本地引擎判定，请用对局条认输/求和或离开）");
+        return; // 不更新 seenActions，下一次轮询继续尝试；异常期间禁止落子/停手
+    }
+    online.syncError = "";
+    if (room.status === "playing" && typeof room.turnSeat === "number") {
+        let serverColor = room.turnSeat === 0 ? "black" : "white";
+        if (serverColor !== turn) {
+            onlineRestoreBoardState(saved);
+            online.syncError = "服务器回合与本地重放不一致";
+            online.busy = false;
+            drawBoard();
+            onlineSetGoStatusText("联机同步异常：" + online.syncError);
+            return;
+        }
+    }
+    gameOver = room.status !== "playing";
+    online.busy = false;
+
+    /* 音效：按新动作顺序，落子/提子/停一手/认输或和棋各恰好一声。 */
+    let playedFinal = false;
+    if (!baseline && newActions.length) {
+        let moveIdxByAction = [], moveCountSoFar = 0;
+        for (let ai = 0; ai < actions.length; ai++) {
+            let a0 = actions[ai] && actions[ai].action;
+            if (a0 && (a0.type === "place" || a0.type === "pass")) { moveIdxByAction[ai] = moveCountSoFar; moveCountSoFar++; }
+            else moveIdxByAction[ai] = -1;
+        }
+        for (let k = online.seenActions; k < actions.length; k++) {
+            let item = actions[k] || {}, act = item.action || {};
+            let isLast = k === actions.length - 1;
+            if (act.type === "place" || act.type === "pass") {
+                let midx = moveIdxByAction[k];
+                let inf = midx >= 0 ? replay.infos[midx] : null;
+                if (!inf) continue;
+                if (inf.pass) {
+                    if (isLast && room.status === "finished") {
+                        if (window.GameSFX) window.GameSFX.play("go/end");
+                        playedFinal = true;
+                    }
+                } else {
+                    if (window.GameSFX) {
+                        window.GameSFX.play("go/place");
+                        if (inf.captures > 0) window.setTimeout(function(){ if (window.GameSFX) window.GameSFX.play("go/capture"); }, 55);
+                    }
+                }
+            } else if (isLast && room.status === "finished") {
+                if (act.type === "resign") {
+                    let winners = (room.result && Array.isArray(room.result.winnerSeats)) ? room.result.winnerSeats : [];
+                    let iWon = winners.indexOf(online.seat) >= 0;
+                    if (window.GameSFX && window.setTimeout) {
+                        window.GameSFX.play("go/end");
+                        window.setTimeout(function(){ if (window.GameSFX) window.GameSFX.play(iWon ? "go/win" : "go/lose"); }, 250);
+                    }
+                    playedFinal = true;
+                } else if (act.type === "acceptDraw") {
+                    if (window.GameSFX) window.GameSFX.play("go/end");
+                    playedFinal = true;
+                }
+            }
+        }
+    }
+    /* 对手中途离开等导致房间结束（无新动作/无停手/无控制 action）：仍补终局音。 */
+    if (!baseline && room.status === "finished" && prevStatus === "playing" && !playedFinal) {
+        let winners = (room.result && Array.isArray(room.result.winnerSeats)) ? room.result.winnerSeats : [];
+        let iWon = winners.length && winners.indexOf(online.seat) >= 0;
+        if (window.GameSFX && window.setTimeout) {
+            window.GameSFX.play("go/end");
+            if (winners.length) window.setTimeout(function(){ if (window.GameSFX) window.GameSFX.play(iWon ? "go/win" : "go/lose"); }, 250);
+        }
+    }
+
+    online.seenActions = actions.length;
+    online.lastMoveCount = replay.infos.length;
+    online.lastStatus = room.status;
+    drawBoard();
+
+    if (room.status === "finished") {
+        let summary = room.result && room.result.summary ? String(room.result.summary) : "";
+        onlineSetGoStatusText("🏳️ 棋局结束" + (summary ? "：" + summary : ""));
+    } else if (turn === myColor) {
+        onlineSetGoStatusText("轮到你落子（" + onlineMyColorName(myColor) + "）");
+    } else {
+        onlineSetGoStatusText("等待对手落子（" + onlineMyColorName(onlineOtherColor(myColor)) + "）");
+    }
+}
+function onlineLeaveRoom(){
+    if (!online.active) return;
+    online.active = false;
+    online.room = null;
+    online.seat = -1;
+    online.seenActions = null;
+    online.lastMoveCount = 0;
+    online.busy = false;
+    online.autoPending = false;
+    online.syncError = "";
+    online.lastStatus = null;
+    cancelPendingAI();
+    if (online.snapshot) {
+        let s = online.snapshot;
+        boardData = s.boardData.map(function(row){ return row.slice(); });
+        turn = s.turn;
+        koPosition = s.koPosition ? [s.koPosition[0], s.koPosition[1]] : null;
+        passCount = s.passCount;
+        gameOver = s.gameOver;
+        boardHistory = s.boardHistory.map(function(b){ return b.map(function(row){ return row.slice(); }); });
+        moveHistory = s.moveHistory.map(function(m){ return { x:m.x, y:m.y, color:m.color }; });
+        mode = s.mode;
+        aiFirst = s.aiFirst;
+        playerColor = s.playerColor;
+        document.getElementById("status").innerHTML = s.statusHtml;
+        online.snapshot = null;
+    }
+    document.body.classList.remove("mm-online-active");
+    onlineSetLocalDisabled(false);
+    drawBoard();
+    updateStatsDisplay();
+    if (mode !== "双人模式" && !gameOver) {
+        let aiColor = aiFirst ? "black" : "white";
+        if (turn === aiColor) scheduleAIMove(500);
+    }
+}
+if (window.MMOnline) {
+    online.ctl = window.MMOnline.mount({
+        game: "go",
+        onEnterRoom: function (room) { onlineEnterRoom(room); },
+        onRoom: function (room) { onlineSyncRoom(room); },
+        onLeaveRoom: function () { onlineLeaveRoom(); }
+    });
+}
+
 </script>
 
 <!-- 区块：KataGo 旧占位桥接脚本 —— games/go/katago-ai.js（站长自研桩）仍在页面末尾加载，但它声明的全局 loadKataGo() 已不再被页面调用：
@@ -2832,6 +3256,6 @@ startGame('双人模式');
 <script src="katago-ai.js?v=2"></script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
-<script src="/site-shell.js?v=29" defer></script>
+<script src="/site-shell.js?v=30" defer></script>
 
 </body>
