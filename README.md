@@ -127,11 +127,11 @@
 |---|---|
 | 🎯 **玩法** | **元素共鸣**（相邻不同元素的塔互相增幅，91 种组合：两两 21 + 三元素 35 + 四元素 35）· **9 座塔** · 76 张强化卡 · 15 关 · 无尽模式 · 每日挑战 · 图鉴 · 教学 |
 | 🎨 **美术** | **v9.20 新美术**（38 图标 / 9 塔 / 敌人 / FX，内嵌 `TD_ART`）；纯 Canvas 像素风 + Web Audio 合成音效/BGM，零外部图片/音频素材 |
-| 📦 **两种玩法** | 网页直接开玩（**保留「← 返回主站」**）｜ 安卓 APK（**v9.21 APK 已去掉返回主站**；targetSdk 36 修复 Android 15/16 安装拦截；v9.20 起新签名：旧 v9.19 需先卸载，v9.20 可覆盖） |
-| 🔓 **源码完全开放** | **MIT**：新仓库含 `source/src/`（4 CSS + 22 JS）、60 个 Node 测试、完整说明与改造指南；v9.20 含新美术、首局教学、390 竖屏面板、开局 154 金与共鸣软上限；想改数值、加塔、加关卡照着改就行 |
+| 📦 **两种玩法** | 网页直接开玩（手机横屏；竖屏全屏引导旋转，进度不丢；**保留「← 返回主站」**）｜ 安卓 APK（**v9.22 强制横屏**；**APK 已去掉返回主站**；targetSdk 36；v9.22 与 v9.20/v9.21 同签名可覆盖；旧 v9.19 需先卸载） |
+| 🔓 **源码完全开放** | **MIT**：新仓库含 `source/src/`（4 CSS + 22 JS）、61 个 Node 测试、完整说明与改造指南；v9.22 横屏规则 + v9.20 新美术、首局教学、390 竖屏面板兜底、开局 154 金与共鸣软上限；想改数值、加塔、加关卡照着改就行 |
 
 - 🎮 **马上玩（新仓库 Pages）**：<https://maomaowang.top/maomao-td/source/game.html>
-- 📦 **APK / 源码包**：新仓库 Release **<https://github.com/maomao1OvO1/maomao-td/releases/tag/td-v9.21>** —— [APK 直链](https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.21/maomao-td-latest.apk)（1,536,896 字节 ≈1.5 MB，SHA-256 `d486626f…`；**v9.21 修复 Android 15/16 无法安装：targetSdk 33→36**）/ [源码包](https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.21/maomao-td-source.zip)；旧主站 Release `td-v9.19` 与 v9.20 保留
+- 📦 **APK / 源码包**：新仓库 Release **<https://github.com/maomao1OvO1/maomao-td/releases/tag/td-v9.22>** —— [APK 直链](https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.22/maomao-td-latest.apk)（1,540,992 字节 ≈1.54 MB，SHA-256 `2c332403…`；**v9.22 APK 强制横屏 + 网页手机竖屏引导；保留 targetSdk 36 安装修复**）/ [源码包](https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.22/maomao-td-source.zip)；旧主站 Release `td-v9.19` 与 v9.20/v9.21 保留
 - 📖 **源码与文档**：[新仓库 README](https://github.com/maomao1OvO1/maomao-td) · [源码说明](https://github.com/maomao1OvO1/maomao-td/blob/main/source/README.md) · [完整说明](https://github.com/maomao1OvO1/maomao-td/blob/main/docs/manual.md) · [改造指南](https://github.com/maomao1OvO1/maomao-td/blob/main/docs/modding.md)
 - 🔁 **旧地址**：`https://maomaowang.top/games/td/source/game.html` 与 `.../support.html` 现在都是跳转页，会自动前往新仓库 Pages；旧 `version.json` 也保留兼容
 - 🧩 **与主站的关系**：塔防页的公共外壳（`site-config.js`、`responsive.css`、`site-system.css`、原创图标层、分享面板及图标资源）仍从主站 `maomaowang.top` 加载；游戏本体、素材、测试、文档与 Release 都在新仓库。新仓库的构建/测试：`node source/src/build.js`、`cd source && for t in test/*.js; do node "$t" game.html | tail -1; done`
@@ -147,7 +147,7 @@
 | **托管** | GitHub Pages；Cloudflare 前置（自定义域 `maomaowang.top`）；`github.io` 301 到主站 |
 | **Firebase Auth** | Google / GitHub / 邮箱密码 / 游客；邮箱需验证；首页登录方式弹窗使用 Cloudflare Turnstile 真人验证 |
 | **Firestore** | `scores`（排行榜）、`special`（呼吸灯名单）、`blog_posts`（在线文章）、`site_announcement`（公告）；`contact_messages`、用户/TTS 词表/偏好由站长后台 API 用 Admin SDK 访问；集合与安全规则见 [`firestore.rules`](./firestore.rules) 与 [`docs/firestore-rules.md`](./docs/firestore-rules.md) |
-| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v139"`、`CORE_ASSETS` 210 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v41`） |
+| **Service Worker** | `sw.js` 管理主站预缓存（当前 `CACHE_NAME="maomao-v141"`、`CORE_ASSETS` 210 项）；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v41`） |
 | **站长后台 API** | `maomao-admin-api`（Render）：用户管理、留言列表/收发、部分站长操作；带限频与安全头（具体实现见其后端仓库，不在本仓库） |
 | **TTS 资源** | 声库模型在公开仓库 `maomao-site-assets` 的 `tts/`（raw + CORS）；本地预览可从仓库外 `_offsite-assets/tts/models` 回退 |
 | **本地预览** | `tokens-server.js`：只用 Node 内置模块的静态预览服务器，端口 `PORT`（默认 3000）；TTS 本地模型回退也在这里处理 |
@@ -302,8 +302,8 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 **版本与缓存约定（一句话版）**：
 
-- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=27`、`site-pages.css?v=22`、`site-shell.js?v=29`、`site-icons.css/js?v=1`、`main.js?v=44`、`blog/dynamic.js?v=9`、`report.js?v=5`、`share.js/css?v=3`、`share-lazy.js?v=2`、`visit-log.js?v=1`、`owner/visit-log.js/css?v=2`、`owner/owner-nav.js?v=3`）；多个页面共用的文件要各页同步。
-- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v139`）与 `main.js` 注册的 `/sw.js?v=139`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
+- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=27`、`site-pages.css?v=22`、`site-shell.js?v=29`、`site-icons.css/js?v=1`、`main.js?v=46`、`blog/dynamic.js?v=9`、`report.js?v=5`、`share.js/css?v=3`、`share-lazy.js?v=2`、`visit-log.js?v=1`、`owner/visit-log.js/css?v=2`、`owner/owner-nav.js?v=3`）；多个页面共用的文件要各页同步。
+- 同时更新 `sw.js` 的 `CACHE_NAME`（当前 `maomao-v141`）与 `main.js` 注册的 `/sw.js?v=141`，并把新增 / 改名的预缓存资源写进 `CORE_ASSETS`（带一致的 `?v=`）。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。
 - 只改源文件，不手改生成物：塔防 `game.html` 在新仓库用 `node source/src/build.js` 重建；博客页面用 `scripts/build-blog.mjs` 重建；`gate.js` 由两个源合并。
 - **纯注释 / 纯文档改动**（语义等价）按仓库约定不需要升版本号。
 
@@ -381,6 +381,7 @@ git diff --check
 
 ## 🔄 最近更新
 
+- **2026-12-28（《共鸣之塔》v9.22 / versionCode 112：APK 强制横屏 + 网页手机竖屏引导 + 入口同步）**　① 游戏仓库：Manifest 加 `screenOrientation=sensorLandscape`（aapt2 值 6），Activity `onCreate` 再调 `setRequestedOrientation(SENSOR_LANDSCAPE)` 双保险，保留 `configChanges` 不重建；网页版触摸/手机竖屏显示 `#rotateOv` 全屏引导（内联 SVG 图标 + 请横屏文案 + 自动旋转提示，盖住全部界面/底层 inert；转横屏自动恢复；旋转期间 `frame()` 冻结对局/AI/教学/选卡/特效/悔棋/技能/BGM 计时，不丢状态/存档）；桌面 1440×900/900×900/无触摸窄窗口不触发；旧 `#rotHint` 与旧提示文案彻底移除；保留 v9.21 targetSdk 36、APK 无返回主站/网页版保留。② 测试：新增 `deep44c_rotate_guard.js`，61/61 通过；APK 离线 Firefox 844×390 可玩、390×844 显示引导；网页 Playwright 通过；axe 引导层 serious/critical 0，横屏/桌面 serious 与 v9.21 基线相同（无新增）。③ Release **`td-v9.22`**：APK 1,540,992 B（sha256 `2c332403…`，versionCode 112/9.22，minSdk 21/targetSdk 36，签名证书与 v9.21 相同）、源码包 5,050,539 B（sha256 `8fd04aae…`）；旧 `td-v9.19`/`v9.20`/`v9.21` 保留。④ 主站 `index.html`/`games.html`/`404.html` 下载链接、`07-td-update-button.js` 回退与 `?v=7`、`games/td/version.json` 兼容清单、README/文档同步到 td-v9.22；版本 `sw.js` `CACHE_NAME="maomao-v141"`、`main.js?v=46`（注册 `/sw.js?v=141`）、`07-td-update-button.js?v=7`。⑤ 主站仓库当时有其它会话未提交的井字棋改动；本轮在独立 worktree 基于 origin/main 只提交塔防相关文件，未带入或覆盖那些未提交改动。⑥ 真机：ADB 在 Android 16 手机从 v9.21 覆盖安装 v9.22 成功；锁屏状态下未能把应用切前台，真机横屏画面/旋转待解锁确认；未改主站图标/头像/访问日志/后端/DNS。
 - **2026-12-28（国际象棋棋子改回标准造型，保留无障碍）**　站长反馈 2026-12-27 无障碍修复把棋子换成 ♥♠◆●▲■ 且每格带 K白/r黑 角标，不像国际象棋。本次只改 [`games/chess.html`](./games/chess.html)：棋子图形从形状符号改回标准 Unicode 棋子字形（实心 ♚♛♜♝♞♟，由 `.piece::before` 按 `data-p` 输出），白子近白 `#FBF9FE` + 深色描边、黑子深色 `#1E1929` + 浅色描边；删除可见 `.tag` 角标；走子动画 `.anim-piece` 改为同一套字形/描边（不再把 ♙/♟ 写成 DOM 文本）；`aria-label` 清理为「坐标 + 白/黑 + 中文棋子名」（如 `e2 白兵`），保留 `role=grid/row/gridcell`、roving tabindex、焦点恢复、方向键/Enter 走子、点击、选中/合法落点/上一步/将军高亮；棋盘与规则、`CHESS_TAG/CHESS_NAME`、模式、统计键未改。验证（仓库外 `/storage/emulated/0/dsh/chess-fix-20261228/`）：Playwright Firefox 1440/390 × 亮/暗 + 选中 + 走子后 axe 的 `label-content-name-mismatch` 0、`color-contrast` 0，WCAG 2.1 A/AA 0 违规，best-practice 4 项与改前基线一致（站点外壳重复 landmark）；鼠标 e2→e4、键盘 Tab/方向键/Enter、普通 AI 与 Stockfish AI 实际应手、320/390/1440 无横向溢出、控制台 0 报错；改前/改后截图与日志见该目录。`games/chess.html` 不在 `sw.js` 的 CORE_ASSETS，导航走网络优先，本次未 bump `CACHE_NAME`/`main.js`（当时为 `maomao-v138` / `main.js?v=43`；随后塔防 v9.21 轮升至 `maomao-v139` / `main.js?v=44`）。未改其他页面、网站图标/头像、访问日志、塔防；真机 Android WebView 未测。
 - **2026-12-28（《共鸣之塔》v9.21 / versionCode 111 安装修复 + 入口同步）**　① 站长反馈 Android 16 手机装不了 v9.20；排查：下载文件完整（sha256 一致）、本机无 `com.maomao.td` 旧包、无签名冲突，原因是 v9.20 APK 的 `targetSdk=33` 在 Android 15/16 被 Play Protect 按“为旧版 Android 构建”拦截。② v9.21 仅把 APK 重建为 **targetSdk 36 / compileSdk 36**（minSdk 21，`enableOnBackInvokedCallback=false`），游戏内容与网页版零改动；60/60 测试通过，APK 离线 Firefox 流程通过，返回主站校验 APK=0/网页版保留；新 APK 1,536,896 B、sha256 `d486626f…`，签名沿用 v9.20 新 keystore。③ Release **`td-v9.21`** 上传 APK 与源码包；`td-v9.20` Release 备注指向 v9.21；旧 `td-v9.19` 保留。④ 主站 `index.html`/`games.html`/`404.html`、`07-td-update-button.js` 回退、`games/td/version.json`、README/文档同步；版本：`sw.js` `maomao-v139`、`main.js?v=44`（注册 `/sw.js?v=139`）、`07-td-update-button.js?v=6`。⑤ 未改主站图标/访问日志/后端/DNS；真机安装仍待站长实测。
 - **2026-12-28（《共鸣之塔》v9.20 / versionCode 110 发版 + 下载入口同步）**　① 塔防新仓库发布 **v9.20**：新美术（38 图标/9 塔/敌人/FX）、首局引导/教学与失败归因、390 竖屏面板、传承天赋入口、卡牌对比度/触控、卡池减法/流派/禁卡、开局 154 金 + 首波/金币回收/共鸣软上限；60/60 Node 测试通过。② Release **`td-v9.20`** 上传 `maomao-td-latest.apk`（1,536,896 B，sha256 `8bdd5ff1…`）与 `maomao-td-source.zip`（4,579,389 B，sha256 `dfb387ee…`）；旧 `td-v9.19` 保留。**APK 专用 `assets/index.html` 已去掉返回主站按钮（`mm-back-home`=0），网页版保留**；APK 签名换新（旧 v9.19 需卸载再装），keystore 在仓库外。③ 主站 `index.html`、`games.html`、`404.html` 的 APK/源码包链接、`js/home/07-td-update-button.js` 回退地址、`games/td/version.json` 兼容清单、README/文档全部同步 `td-v9.20`；版本：`sw.js` `CACHE_NAME="maomao-v138"`、`main.js?v=43`（注册 `/sw.js?v=138`）、`07-td-update-button.js?v=5`。④ 未改主站图标/访问日志/后端/DNS；真机安装与音频验证见塔防仓库 Release 说明。

@@ -4,7 +4,7 @@
    用途：塔防更新日志按钮交互
    注意：页面里用 <script src> 同步引入（无 defer），保证与拆分前完全相同的执行时机
    【新手补充】
-   - 被谁加载：index.html 底部同步引入（当前 ?v=6）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
+   - 被谁加载：index.html 底部同步引入（当前 ?v=7）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
    - 依赖：DOM 元素、浏览器 fetch/confirm/alert、新仓库 https://maomaowang.top/maomao-td/version.json 发布的版本清单（含 version、versionCode、
      可选的 date、size、note、url）。无外网 API、无 storage、无账号权限；数据是静态 JSON，不是用户可编辑输入。
    - 额外依赖 MMIcon：按钮文案不是直接写 textContent，而是调用 MMIcon.set(按钮, 文案)——site-icons.js 提供的全局工具，
@@ -44,7 +44,7 @@
                 + (j.note ? '\n更新内容：' + j.note : '')
                 + '\n\n要现在下载吗？';
         if (confirm(msg)){
-          location.href = j.url || 'https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.21/maomao-td-latest.apk';
+          location.href = j.url || 'https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.22/maomao-td-latest.apk';
         }
       })
       // 失败回调参数 e：Error/其他异常。恢复原按钮文案并用 alert 给出 e.message（没有就用通用网络文案），无自动重试；不跳转。
