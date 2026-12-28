@@ -32,7 +32,7 @@
 <head>
 <!-- 区块：页头与共享资源 —— /site-config.js（站点配置）；/gate.js?v=6（访问校验，生成物不手改）；icon.png 站点图标；
      viewport 支持移动端；description/theme-color 供搜索与浏览器地址栏；下方 bg.css（全站柔光背景）、responsive.css（响应式补丁）、
-     site-system.css（全站外壳）都与内联样式叠加。gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch 是成绩上报域名的连接预热。 -->
+     site-system.css（全站外壳）都与内联样式叠加。2026-12-29 起移除 gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch：免除登录联机路径从加载到进房不得预连接/加载 Firebase。 -->
 <script src="/site-config.js?v=9"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
@@ -242,11 +242,14 @@ body {
 }
 
 /* 区块：棋子外观 —— .piece / .black-piece / .white-piece
-   .piece 是 update() 按 board 值动态插入的圆形子，宽高 80% 留出格子边线；pointer-events:none 让点击穿透到父格 .cell，
-   否则点在棋子上时收不到格子 onclick。黑/白用径向渐变（高光在左上 35%）模拟立体感，box-shadow 做投影。
+   .piece 是 update() 按 board 值动态插入的圆形子，白子宽高 80%、黑子 76%，留出格子边线并让大小可辨；
+   pointer-events:none 让点击穿透到父格 .cell，否则点在棋子上时收不到格子 onclick。
+   白子用暖白/奶白径向渐变（高光在左上 34%/30%）+ 深棕外描边 + 内阴影做轻微立体高光，中心不画圆点；
+   黑子保持深色径向渐变圆子，略小于白子。大小（黑 76% / 白 80%）+ 白子深描边 + 高光共同做非颜色区分，
+   不依赖颜色也能分辨黑白；box-shadow 同时负责投影与内高光。
    position:relative + z-index:1：星位 ::before 是绝对定位元素，默认绘制在普通流子元素之上；
-   把棋子显式抬高一层，保证有子时星位点被棋子盖住，不会画在棋子表面。宽高仍是 80%（桌面 19.2px，格距 24px），
-   圆心仍由 .cell 的 flex 居中在格心，即交叉点。 */
+   把棋子显式抬高一层，保证有子时星位点被棋子盖住，不会画在棋子表面。白子宽高 80%（桌面 19.2px，格距 24px）、
+   黑子 76%，圆心仍由 .cell 的 flex 居中在格心，即交叉点。 */
 /* 棋子 */
 
 .piece {
@@ -261,7 +264,7 @@ body {
 
     border-radius: 50%;
 
-    box-shadow: 0 2px 6px rgba(30, 25, 41,0.5);
+    box-shadow: 0 2px 5px rgba(30, 25, 41, 0.45);
 
     pointer-events: none;
 
@@ -269,13 +272,25 @@ body {
 
 .black-piece {
 
-    background: radial-gradient(circle at 35% 35%, #666, #111);
+    width: 76%;
+
+    height: 76%;
+
+    background: radial-gradient(circle at 35% 32%, #5e5e66, #131316);
+
+    box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.18), inset 0 -2px 3px rgba(0, 0, 0, 0.55), 0 2px 5px rgba(30, 25, 41, 0.45);
 
 }
 
 .white-piece {
 
-    background: radial-gradient(circle at 35% 35%, #f0f0f0, #ccc);
+    background: radial-gradient(circle at 34% 30%, #fffefb 0%, #fdf9f0 30%, #f6eedf 60%, #e8dbc4 84%, #d3c0a3 100%);
+
+    border: 1.5px solid #4b3524;
+
+    box-sizing: border-box;
+
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.95), inset 0 -2px 3px rgba(118, 86, 52, 0.32), 0 2px 5px rgba(30, 25, 41, 0.42);
 
 }
 
@@ -352,10 +367,11 @@ body.dark-mode{
 /* 区块（2026-12-27 无障碍修复）：页面结构、棋盘键盘焦点、白子/黑子形状区分与坐标落子表单。
    · .gk-skip：默认视觉隐藏，键盘 Tab 聚焦时露在左上角；
    · #board .cell:focus-visible：3px 高对比焦点环（亮色深紫 #1E1929、暗色亮蓝 #8ab4ff，对木底/深底 ≥3:1）；
-   · 黑子/白子不只靠颜色：黑子 .black-piece 半径更小、白子 .white-piece 边缘有深色描边（border:1px solid #5a3d2b）且
-     中心加一个小圆点（::after），黑子没有（.piece 的父格 role=gridcell aria-label 也写“黑子/白子”）。
-     两者在木底 #deb887 上的轮廓都通过明暗 + 尺寸 + 圆点形状区分；白子描边 #5a3d2b 对白子底 #f0f0f0 ≥8:1，
-     对木底 ≥4.5:1；
+   · 黑子/白子不只靠颜色：黑子 .black-piece 半径更小（76%）、白子 .white-piece 略大（80%）且边缘有深棕描边
+     （border:1.5px solid #4b3524），配暖白/奶白渐变与左上高光；白子中心不再画深色小圆点（旧 ::after 圆点会像
+     白色甜甜圈/靶心，已删除）；.piece 的父格 role=gridcell aria-label 也写“黑子/白子”。
+     两者在木底 #deb887 上通过明暗 + 尺寸 + 描边/高光区分；白子描边 #4b3524 对白子底 #fdf9f0 约 10.9:1，
+     对木底 #deb887 约 6.2:1，均 ≥4.5:1；
    · #coordForm：可见 <label> 输入框 + 44px 按钮；#gomokuCoordMsg 为错误/成功提示，role=status；
    · 统计与页脚文字补深色模式下的对比颜色。 */
 .gk-skip{position:absolute;left:8px;top:-200px;z-index:2000;background:#FBF9FE;color:#1E1929;padding:10px 16px;border-radius:10px;font-size:16px;text-decoration:underline;}
@@ -365,10 +381,6 @@ body.dark-mode{
 #board .cell:focus-visible{outline:3px solid #1E1929;outline-offset:-3px;z-index:3;border-radius:3px;}
 body.dark-mode #board .cell:focus-visible{outline-color:#8ab4ff;}
 #board .cell:focus:not(:focus-visible){outline:none;}
-/* 白子形状/明暗区别：白子偏大、带深棕描边 + 中心深色小圆点；黑子保持原径向渐变但不加圆点 */
-.piece.white-piece{border:1px solid #5a3d2b;box-sizing:border-box;}
-.piece.white-piece::after{content:"";position:absolute;left:50%;top:50%;width:26%;height:26%;transform:translate(-50%,-50%);border-radius:50%;background:#5a3d2b;opacity:.85;}
-.piece.black-piece{width:76%;height:76%;}
 #board-header{font-size:16px;margin:10px auto 0;}
 #coordForm{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 10px;width:min(440px,100%);margin:8px auto 6px;padding:8px 6px;box-sizing:border-box;}
 #coordForm label{font-size:15px;}
@@ -387,9 +399,6 @@ body.dark-mode .gk-footer-link{color:#D9CCF5;}
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
-<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-<link rel="dns-prefetch" href="https://firestore.googleapis.com">
-<link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
 <link rel="stylesheet" href="/site-system.css?v=27">
@@ -505,7 +514,7 @@ if(localStorage.getItem("theme") !== "light"){
     <div id="board" role="grid" aria-label="15 路五子棋棋盘" aria-describedby="gomoku-help" aria-rowcount="15" aria-colcount="15"><div id="board-rows" style="display:contents;"></div></div>
 
 </div>
-<p class="gk-help" id="gomoku-help">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。黑子较小、白子带描边和中心圆点，不只看颜色。</p>
+<p class="gk-help" id="gomoku-help">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。黑子较小、白子带深色描边和高光，不只看颜色。</p>
 
 <!-- 2026-12-27 新增：坐标落子替代入口（棋盘单格 320/390 宽时约 17–22px）：输入「如 H8」（列 A–O 字母 + 行 1–15，第 1 行在上）
      或「8,8」（行,列 1–15），点 44px 高的「落子」按钮；走与点击相同的 play(x,y)，与 AI 交替/输赢规则一致；错误输入提示且不落子。 -->

@@ -37,9 +37,9 @@
       - 规则来源：撞墙/撞身/吃食物/尾巴让位全部由 arcade-rules.js 决定，页面不另写一份。
   【主要 DOM】
       - #game：buildBoard() 一次性建 20×20=400 个 .cell（只切 class，不重建节点），作为 20×20
-        CSS Grid 逻辑格镜像；真正上屏的平滑精灵在 .snake-layer（脚本 ensureVisual() 创建，
-        aria-hidden，不含按钮/手势）里：#game 的 .sn-head/.sn-seg/.sn-joint/.sn-tail/.sn-food
-        每帧写 transform。
+        CSS Grid 逻辑格镜像；真正上屏的平滑层在 .snake-layer（脚本 ensureVisual() 创建，aria-hidden，
+        不含按钮/手势）里：canvas.sn-body 每帧重画连续蛇身，#game 的 .sn-head/.sn-food 每帧写 transform；
+        .sn-seg/.sn-joint/.sn-tail 只是 opacity:0 的几何探针（保留旧 DOM 钩子/调试计数，不参与上屏）。
       - #boardFrame 是软陶画框，内有 #game 与结算面板 #resultPanel（.result-card：标题
         #resultTitle、徽章 #resultBadge、得分 #resultScoreValue、历史最高 #resultNote、
         「再来一局」按钮）；结算面板默认 hidden，只有结束态显示。
@@ -79,21 +79,21 @@
       - 速度曲线：SPEED_START=160ms/格（6.25 格/秒），每 +1 分缩短 SPEED_STEP=4ms，下限
         SPEED_MIN=90ms/格（约 11.11 格/秒，18 分起封顶；手算 0 分 160 / 5 分 140 / 10 分 120 /
         15 分 100 / 18 分起 90 ms）。
-      - 渲染：逻辑仍走固定网格 tick，渲染在 prevSnake 与 snake 之间按 t 线性插值并写 .snake-layer 的
-        transform；头/尾/身体段在拐角处做指数阻尼转向（CORNER_ANIM_TAU=46ms），关节圆盖 joint.png
-        遮缝；不使用 bend_* 静态弯管（素材仍保留在 CSS/预加载里）。.cell 仍作逻辑格镜像、不显示
-        静态精灵，避免与平滑层重影。
+      - 渲染（2026-12-29 重写）：逻辑仍走固定网格 tick，渲染在 prevSnake 与 snake 之间按 t 线性插值。
+        蛇身+尾巴由 canvas.sn-body 画成一条连续软陶圆管：中心线穿过全部插值节点、拐角圆角过渡、末段
+        余弦收尖 + 尾珠/糖珠/星屑；不再用「旋转直管 scaleX 拉伸 + 关节圆盖 joint.png」。蛇头 PNG 只含
+        脸部（不预画脖子），绕中心旋转并做角度阻尼；.sn-seg/.sn-joint/.sn-tail 仅剩 opacity:0 的几何
+        探针；.cell 仍作逻辑格镜像、不显示静态精灵。
       - 反馈（全部是装饰，prefers-reduced-motion: reduce 时 JS 不创建、CSS 也停用）：分数弹跳、
-        9 颗粒子（含 2 颗四角星）+ “+1” 浮动字、蛇头缩放弹跳、新尾节原地弹性长出、WebAudio 合成
-        音效（首次用户手势后创建/恢复 AudioContext，无任何音频文件）、navigator.vibrate 短震动；
+        9 颗粒子（含 2 颗四角星）+ “+1” 浮动字、蛇头缩放弹跳、navigator.vibrate 短震动；
         减弱动效时只保留位置移动、分数按钮与蛇身长度等必要状态变化。
-      - 音效：吃到 = 880Hz→1318.5Hz 的“叮—铃”；死亡 = 300Hz→95Hz 下滑音；音高随 score 最多升
-        一个八度（2^(min(score,24)/24)），受静音开关控制。
+      - 音效（2026-12-28 起）：/sfx/snake/*.mp3 经共享 js/game-sfx.js 播放（eat / grow / die /
+        new-record / start / pause；旧 WebAudio 合成已整套删除），受唯一的 #soundToggle 静音开关控制。
       - 素材：全部 assets/games/snake/*.png（160×160 透明 PNG，脚本 scripts/generate_snake_assets.py
-        生成），URL 统一带 ?v=1（SPRITE_VERSION="1"）；新增的 joint.png 也用 ?v=1，原有 17 张素材
-        ?v 不变。内联 CSS 里精灵类的 ?v=1 是硬编码，不会自动跟随 SPRITE_VERSION，更新素材时要同时改
-        SPRITE_VERSION、CSS 里全部精灵类（含棋盘底图 board_light/board_dark 的 ?v=1）以及 sw.js 的
-        预缓存与 CACHE_NAME。
+        生成），URL 统一带 ?v=2（SPRITE_VERSION="2"）；2026-12-29 蛇头 4 张去掉预画的脖子（身体改由
+        Canvas 连续绘制），18 张素材 URL 一起从 ?v=1 升到 ?v=2。内联 CSS 里精灵类的 ?v=2 是硬编码，
+        不会自动跟随 SPRITE_VERSION，更新素材时要同时改 SPRITE_VERSION、CSS 里全部精灵类（含棋盘底图
+        board_light/board_dark 的 ?v=2）以及 sw.js 的预缓存与 CACHE_NAME。
       - 只读调试：window.MMSnakeDebug.snapshot() 返回逻辑状态 + 最近一帧视觉节点 + DOM 中心，
         无 setter、不参与玩法；供自动化验收/排障使用。
   ============================================================
@@ -439,7 +439,7 @@ h1 {
    为什么不再写死 width/height：固定 320px + padding 在 320px 小屏上会超出可用宽度而出现横向滚动条；
    现在宽度用 min() 自适应、高度用 auto + aspect-ratio:1/1 让高度跟着宽度走，20×20 的行用
    grid-template-rows:repeat(20,1fr) 显式平分（格子 .cell 用 width/height:100% 填满单元格）。
-   棋盘底图按主题切换：亮色用 board_light.png?v=1，body.dark-mode 下换 board_dark.png?v=1（两张都是 640×640，20×20 格）。 */
+   棋盘底图按主题切换：亮色用 board_light.png?v=2，body.dark-mode 下换 board_dark.png?v=2（两张都是 640×640，20×20 格）。 */
 .board-frame {
 
     position: relative;
@@ -487,7 +487,7 @@ h1 {
 
     background-color: #f4effb;
 
-    background-image: url("/assets/games/snake/board_light.png?v=1");
+    background-image: url("/assets/games/snake/board_light.png?v=2");
 
     background-size: 100% 100%;
 
@@ -512,7 +512,7 @@ body.dark-mode #game {
 
     background-color: #1d1631;
 
-    background-image: url("/assets/games/snake/board_dark.png?v=1");
+    background-image: url("/assets/games/snake/board_dark.png?v=2");
 
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
 
@@ -536,7 +536,7 @@ body.dark-mode #game {
    全部用 background-image 铺满整格（160×160 等比到正方形格子），四角透明所以棋盘底图/光晕能透出来。
    旧的 .snake/.snake-head/.snake-tail/.food 类名仍由 update() 添加，保留作语义标记（测试与样式钩子也读它们）。
    注意：不能每 tick 重建这 400 个节点（每格一张背景图，重建会闪且浪费），满盘/重开都复用同一批格子。
-   术语：精灵（sprite）指把每种状态要显示的样子预先画成一张小图，运行时按 class 整张切换而不是临时绘制；.cell 用 background-image: var(--sn-sprite, none) 读取下面各精灵类设置的 --sn-sprite 地址，?v=1 是图片缓存版本查询。 */
+   术语：精灵（sprite）指把每种状态要显示的样子预先画成一张小图，运行时按 class 整张切换而不是临时绘制；.cell 用 background-image: var(--sn-sprite, none) 读取下面各精灵类设置的 --sn-sprite 地址，?v=2 是图片缓存版本查询。 */
 .cell {
 
     width: 100%;
@@ -551,58 +551,61 @@ body.dark-mode #game {
 
     background-size: 100% 100%;
 
-    /* 平滑渲染后 .cell 只作逻辑格 DOM：不再显示静态精灵，否则会和 .snake-layer 里连续移动的精灵重影。
-       精灵类 .cell.head-* / .body-* / .bend-* / .tail-* / .food 的规则与 15 处 ?v=1 仍然保留（素材映射参考 / 预加载清单），
-       但 .cell 自己不显示；真正上屏的是下方 .snake-layer 里的 .sn-head/.sn-seg/.sn-joint/.sn-tail/.sn-food，用的是同一批 PNG。 */
+    /* 平滑渲染后 .cell 只作逻辑格 DOM：不再显示静态精灵，否则会和 .snake-layer 里的连续蛇身重影。
+       精灵类 .cell.head-* / .body-* / .bend-* / .tail-* / .food 的规则与 15 处 ?v=2 仍然保留（素材映射参考 / 预加载清单），
+       但 .cell 自己不显示；真正上屏的是下方 .snake-layer 里的 canvas.sn-body（连续蛇身+尾巴）与 .sn-head/.sn-food
+       （同一批 PNG 只用于蛇头脸部与食物；.sn-seg/.sn-joint/.sn-tail 现在只是不可见探针）。 */
     background-image: none;
 
     pointer-events: none;   /* 格子只是画面，不挡点击/触摸；交互都交给下方真正的按钮 */
 
 }
 
-/* 精灵类只负责给每格指定素材地址，统一带 ?v=1 版本查询（与 JS 里 preloadSprites() 的地址一致；素材更新时一起递增） */
-.cell.head-up { --sn-sprite: url("/assets/games/snake/head_up.png?v=1"); }
+/* 精灵类只负责给每格指定素材地址，统一带 ?v=2 版本查询（与 JS 里 preloadSprites() 的地址一致；素材更新时一起递增） */
+.cell.head-up { --sn-sprite: url("/assets/games/snake/head_up.png?v=2"); }
 
-.cell.head-down { --sn-sprite: url("/assets/games/snake/head_down.png?v=1"); }
+.cell.head-down { --sn-sprite: url("/assets/games/snake/head_down.png?v=2"); }
 
-.cell.head-left { --sn-sprite: url("/assets/games/snake/head_left.png?v=1"); }
+.cell.head-left { --sn-sprite: url("/assets/games/snake/head_left.png?v=2"); }
 
-.cell.head-right { --sn-sprite: url("/assets/games/snake/head_right.png?v=1"); }
+.cell.head-right { --sn-sprite: url("/assets/games/snake/head_right.png?v=2"); }
 
-.cell.body-h { --sn-sprite: url("/assets/games/snake/body_h.png?v=1"); }
+.cell.body-h { --sn-sprite: url("/assets/games/snake/body_h.png?v=2"); }
 
-.cell.body-v { --sn-sprite: url("/assets/games/snake/body_v.png?v=1"); }
+.cell.body-v { --sn-sprite: url("/assets/games/snake/body_v.png?v=2"); }
 
-.cell.bend-ur { --sn-sprite: url("/assets/games/snake/bend_ur.png?v=1"); }
+.cell.bend-ur { --sn-sprite: url("/assets/games/snake/bend_ur.png?v=2"); }
 
-.cell.bend-rd { --sn-sprite: url("/assets/games/snake/bend_rd.png?v=1"); }
+.cell.bend-rd { --sn-sprite: url("/assets/games/snake/bend_rd.png?v=2"); }
 
-.cell.bend-dl { --sn-sprite: url("/assets/games/snake/bend_dl.png?v=1"); }
+.cell.bend-dl { --sn-sprite: url("/assets/games/snake/bend_dl.png?v=2"); }
 
-.cell.bend-lu { --sn-sprite: url("/assets/games/snake/bend_lu.png?v=1"); }
+.cell.bend-lu { --sn-sprite: url("/assets/games/snake/bend_lu.png?v=2"); }
 
-.cell.tail-up { --sn-sprite: url("/assets/games/snake/tail_up.png?v=1"); }
+.cell.tail-up { --sn-sprite: url("/assets/games/snake/tail_up.png?v=2"); }
 
-.cell.tail-down { --sn-sprite: url("/assets/games/snake/tail_down.png?v=1"); }
+.cell.tail-down { --sn-sprite: url("/assets/games/snake/tail_down.png?v=2"); }
 
-.cell.tail-left { --sn-sprite: url("/assets/games/snake/tail_left.png?v=1"); }
+.cell.tail-left { --sn-sprite: url("/assets/games/snake/tail_left.png?v=2"); }
 
-.cell.tail-right { --sn-sprite: url("/assets/games/snake/tail_right.png?v=1"); }
+.cell.tail-right { --sn-sprite: url("/assets/games/snake/tail_right.png?v=2"); }
 
-.cell.food { --sn-sprite: url("/assets/games/snake/food.png?v=1"); }
+.cell.food { --sn-sprite: url("/assets/games/snake/food.png?v=2"); }
 
 /* 区块：平滑渲染层 .snake-layer：
-   由脚本 ensureVisualLayer() 在 #game 内创建（absolute inset:0，不参与 20×20 Grid，挡不住任何按钮/手势）。
-   每帧由 requestAnimationFrame 的 renderFrame() 用 transform 更新各精灵的位置/旋转/缩放：
-     · .sn-head  蛇头（素材 head_right 朝 +x，按视觉方向连续旋转；眼/信子跟着方向转）
-     · .sn-seg   连接相邻两个蛇节的软陶圆管（素材 body_h 横向朝 +x，按段方向旋转，scaleX=段长，四角透明无拉伸糊边）
-     · .sn-joint 关节圆盖（新增素材 joint.png，只在身体内部节点 = 节点 1..n-2 上放）：遮住转弯时两段管子之间的缝，
-                 让 90° 拐角看起来像圆润的软陶弯头——直线/转弯都用「旋转的直管 + 关节圆盖」，不再按格切换 bend_* 静态弯管；
-                 bend_ur/rd/dl/lu 四张素材仍保留在素材目录与 SW 预缓存清单里（旧 .cell 映射/文档仍引用），只是平滑层不再使用。
-     · .sn-tail  尾巴（素材 tail_right 朝 +x，按尾尖朝向旋转）
+   由脚本 ensureVisual() 在 #game 内创建（absolute inset:0，不参与 20×20 Grid，挡不住任何按钮/手势）。
+   每帧由 requestAnimationFrame 的 renderFrame() 更新：
+     · canvas.sn-body 连续蛇身（2026-12-29 重写）：一条从蛇头中心到尾巴的连续软陶圆管——中心线穿过所有插值后的蛇节，
+       拐角用圆角弧线过渡，末段按余弦自然收尖并在尾尖落一颗粉珠；高光/暗部按全局左上光在 Canvas 上分层绘制，
+       不拉伸任何图片、不使用关节圆盖。因此不再有「长条 + 大圆球」、竖直接缝或 scaleX 拉伸的色带/糊边。
+     · .sn-head  蛇头脸部（素材 head_right 只含脸、不再预画脖子，朝 +x，按视觉方向连续旋转；眼/信子跟着方向转）
      · .sn-food  食物（food.png，格心；轻量呼吸缩放由 JS 在非减弱动效时施加）
-   尺寸：每个精灵宽高都是层的 5%（层与棋盘同宽，20 格 → 每格正好 5%），精灵中心对准格子中心，样式统一由 JS 写 transform，
-   不改格子布局、不新增 Grid 轨道。素材全部 160×160 透明 PNG（亮/暗棋盘上通用），?v=1 与 preloadSprites()/CSS 一致。 */
+     · .sn-seg / .sn-joint / .sn-tail：只保留为 opacity:0 的几何探针（旧 DOM 钩子/调试选择器），不参与上屏；
+       中心仍按插值节点/中点定位，供 MMSnakeDebug.snapshot() 与外部测试读取。body_*、bend_*、tail_*、joint_* PNG 仍保留在
+       素材目录、.cell 精灵映射与预加载清单里（旧映射/文档兼容），只是平滑层不再使用。
+   尺寸：精灵宽高都是层的 5%（层与棋盘同宽，20 格 → 每格正好 5%），精灵中心对准格子中心，样式统一由 JS 写 transform；
+   蛇身 Canvas 铺满整层，以「1 格 = 棋盘宽/20」的坐标系绘制。不改格子布局、不新增 Grid 轨道。
+   素材全部 160×160 透明 PNG（亮/暗棋盘上通用），?v=2 与 preloadSprites()/CSS 一致。 */
 .snake-layer {
     position: absolute;
     inset: 0;
@@ -632,7 +635,18 @@ body.dark-mode #game {
     will-change: transform;
 }
 
-.sn-head { background-image: url("/assets/games/snake/head_right.png?v=1"); z-index: 4; }
+/* 连续蛇身 Canvas：绝对铺满 .snake-layer，位于食物之上、头/特效之下；像素尺寸由 JS 按设备像素比设置 */
+.sn-body {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.sn-head { background-image: url("/assets/games/snake/head_right.png?v=2"); z-index: 4; }
 /* 无障碍（2026-12-27）：不靠颜色区分蛇与食物——
    蛇头中心叠一个白色圆环 + 深色瞳孔（随蛇头旋转，正对前进方向），食物中心叠一个深色小三角“种子”标记；
    两者都只是 ::after 覆盖在精灵上（不改素材、不改位置/大小、不改玩法），色觉障碍/低视力也能靠形状分辨。 */
@@ -664,10 +678,13 @@ body.dark-mode #game {
     opacity: .85;
     pointer-events: none;
 }
-.sn-seg { background-image: url("/assets/games/snake/body_h.png?v=1"); z-index: 1; }
-.sn-joint { background-image: url("/assets/games/snake/joint.png?v=1"); z-index: 2; }
-.sn-tail { background-image: url("/assets/games/snake/tail_right.png?v=1"); z-index: 3; }
-.sn-food { background-image: url("/assets/games/snake/food.png?v=1"); z-index: 0; transform-origin: 50% 50%; will-change: transform; }
+/* 旧的旋转直管 / 关节圆盖 / 尾巴精灵已退出上屏（身体与尾巴由 canvas.sn-body 连续绘制）。
+   这三个类只作为不可见的几何探针保留：opacity:0 不显示；display 保持非 none，
+   因此 MMSnakeDebug.snapshot() 的 dom.segsVisible / jointsVisible 计数与中心点测量仍可用。 */
+.sn-seg, .sn-joint, .sn-tail { opacity: 0; background-image: none; will-change: auto; }
+.sn-seg, .sn-joint { z-index: 0; }
+.sn-tail { z-index: 3; }
+.sn-food { background-image: url("/assets/games/snake/food.png?v=2"); z-index: 0; transform-origin: 50% 50%; will-change: transform; }
 .sn-fx { transform-origin: 50% 50%; z-index: 6; }
 
 /* 区块：吃食物反馈：粒子、+1 浮动字、分数弹跳。
@@ -1344,7 +1361,7 @@ body.dark-mode {
 <meta name="twitter:description" content="贪吃蛇小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-snake.png?v=2">
 <!-- 性能：预加载默认深色棋盘底图（LCP 元素 #game 的背景），缩短 LCP 资源加载延迟；亮色主题仍按需加载 board_light。 -->
-<link rel="preload" as="image" href="/assets/games/snake/board_dark.png?v=1">
+<link rel="preload" as="image" href="/assets/games/snake/board_dark.png?v=2">
 <style>/* 仅供读屏/无障碍树使用的标题；视觉隐藏但保留在无障碍树，修复标题层级 h1→h3 跳级（结果面板的 h2 默认 hidden）。 */
 .game-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style>
 </head>
@@ -1549,8 +1566,8 @@ let tickerToken = 0;        // 循环代数令牌：stopTicker() 每次都自增
 const DIRECTIONS = { up: true, down: true, left: true, right: true };          // 四个合法方向（用自有键表判断，避免原型属性混入）
 const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };     // 与 arcade-rules.js 内部一致的反向对照表；
 // 仅用于等待态判断“首个输入是不是反向”（反向不算有效方向输入）；进行中的方向去重/防反向/上限 2 仍然全部交给 ArcadeRules.enqueueDirection。
-// 内联 CSS 里 15 个精灵类的 ?v=1 是硬编码，不会自动跟随 SPRITE_VERSION；更新素材时要同时改本常量、CSS 这 15 处 ?v=1 以及两张棋盘底图（board_light/board_dark）的 ?v=1，并按维护约定同步 sw.js 预缓存与 CACHE_NAME。
-const SPRITE_VERSION = "1"; // 素材 URL 的版本查询（与 CSS 中 ?v=1 对应；新增 joint.png 也用 ?v=1，旧 17 张素材未改像素、?v 保持不变）
+// 内联 CSS 里 15 个精灵类的 ?v=2 是硬编码，不会自动跟随 SPRITE_VERSION；更新素材时要同时改本常量、CSS 这 15 处 ?v=2 以及两张棋盘底图（board_light/board_dark）的 ?v=2，并按维护约定同步 sw.js 预缓存与 CACHE_NAME。
+const SPRITE_VERSION = "2"; // 素材 URL 的版本查询（与 CSS 中 ?v=2 对应；2026-12-29 蛇头素材去掉预画脖子、平滑层改用连续 Canvas 蛇身，18 张素材 URL 统一从 ?v=1 升到 ?v=2）
 
 // ----- 最高分统计（localStorage）-----
 // localStorage 的键名属于用户已有存档的读取约定，改名会让旧最高分读不到；只改展示文案，不改键名。
@@ -1732,13 +1749,15 @@ function nudgeStartHint() {
 // ============================================================
 // 平滑渲染层、吃食物反馈、合成音效与静音开关
 // ============================================================
-// 素材 URL 统一用 SPRITE_VERSION（"1"）；新增 1 张 joint.png（关节圆盖），其余 17 张沿用既有星屑软陶素材。
+// 素材 URL 统一用 SPRITE_VERSION（"2"）；2026-12-29 起蛇头 4 张只含脸（不再预画脖子），身体与尾巴改由 Canvas 连续绘制；
+// 其余素材（body_*/bend_*/tail_*/joint_*/food/board）文件名与像素不变，仅随 18 张素材统一把 ?v= 升到 2。
 // 这一整块只负责“画得顺、有反馈、有声音”，不读写 ArcadeRules、不改 food/score/snake 的判定规则。
 const SOUND_MUTED_KEY = "snake_sound_muted"; // localStorage：'1' 静音、'0' 开；只是本页偏好，不影响最高分键 snake_high_score
 const vis = {
-    layer: null, fx: null, food: null, head: null, tail: null,   // 平滑层与固定精灵元素
-    segs: [], joints: [],                                         // 身体段与关节圆盖的 DOM 池（按蛇长复用）
-    ang: { head: 0, tail: 0, segs: [] },                          // 各可旋转精灵当前渲染角度（弧度，拐角阻尼平滑用）
+    layer: null, fx: null, food: null, head: null, tail: null,   // 平滑层与固定精灵元素（tail 只是不可见探针）
+    body: null, bodyCtx: null, bodyPx: 0,                        // 连续蛇身 Canvas 与其 2D 上下文；bodyPx = 当前像素边长
+    segs: [], joints: [],                                        // 旧的 .sn-seg/.sn-joint 几何探针池（opacity:0，不上屏）
+    ang: { head: 0, tail: 0 },                                   // 蛇头/尾探针当前渲染角度（弧度，拐角阻尼平滑用）
 };
 let lastVisual = null;      // 最近一帧的视觉快照（格单位坐标、t、角度；只读调试用，不影响逻辑）
 let lastRenderTs = 0;       // 上一渲染帧时间戳（角度阻尼用）
@@ -1775,7 +1794,7 @@ function dampAngle(cur, target, dt){
 
 /**
  * 确保平滑渲染层 .snake-layer 存在并挂在 #game 内（只建一次，重开复用；若 #game 被 buildBoard 清空会自动重建）。
- * 无参数、无返回值；副作用：创建层与固定元素并写入 vis。不创建/删除 .cell。
+ * 无参数、无返回值；副作用：创建层、连续蛇身 Canvas、不可见探针与固定元素并写入 vis。不创建/删除 .cell。
  */
 function ensureVisual(){
     const game = document.getElementById("game");
@@ -1787,20 +1806,24 @@ function ensureVisual(){
     layer.id = "snakeLayer";
     layer.setAttribute("aria-hidden", "true");
     const foodEl = document.createElement("div"); foodEl.className = "sn-food"; foodEl.id = "snFood";
-    const tailEl = document.createElement("div"); tailEl.className = "sn-p sn-tail";
+    // 连续蛇身 Canvas：居中铺满整层（CSS absolute inset:0），每帧由 drawSnakeBody() 重画；像素尺寸按棋盘实际宽度 × devicePixelRatio 设置。
+    const bodyCanvas = document.createElement("canvas"); bodyCanvas.className = "sn-body"; bodyCanvas.id = "snBody";
+    const tailEl = document.createElement("div"); tailEl.className = "sn-p sn-tail";   // 不可见尾探针（仅调试/测试中心点）
     const headEl = document.createElement("div"); headEl.className = "sn-p sn-head";
     const fxEl = document.createElement("div"); fxEl.className = "sn-fx"; fxEl.id = "snFx"; fxEl.style.display = "none";
-    layer.appendChild(foodEl); layer.appendChild(tailEl); layer.appendChild(headEl); layer.appendChild(fxEl);
+    layer.appendChild(foodEl); layer.appendChild(bodyCanvas); layer.appendChild(tailEl); layer.appendChild(headEl); layer.appendChild(fxEl);
     game.appendChild(layer);
     vis.layer = layer; vis.food = foodEl; vis.fx = fxEl; vis.head = headEl; vis.tail = tailEl;
+    vis.body = bodyCanvas; vis.bodyCtx = bodyCanvas.getContext("2d"); vis.bodyPx = 0;
     vis.segs = []; vis.joints = [];
-    vis.ang = { head: 0, tail: 0, segs: [] };
+    vis.ang = { head: 0, tail: 0 };
 }
 
 /**
- * 按当前蛇长同步精灵池：需要 n-1 段身体管、max(0,n-2) 个关节盖；多余元素仅隐藏（display:none）不删除，重开时直接复用。
+ * 按当前蛇长同步“旧探针池”：n-1 个 .sn-seg 中点探针 + max(0,n-2) 个 .sn-joint 节点探针（CSS opacity:0，不上屏）；
+ * 多余元素仅隐藏（display:none）不删除，重开时直接复用。它们只用于保留旧 DOM 钩子与 MMSnakeDebug.snapshot() 的计数/中心点，
+ * 真正的蛇身由 Canvas 连续中心线绘制。副作用：增删 .sn-seg/.sn-joint 探针元素（只增不删）。必须在 renderFrame() 写 transform 前调用。
  * @param {number} n 逻辑蛇长 snake.length。
- * 副作用：增删 .sn-seg/.sn-joint 元素（只增不删）、同步 vis.ang.segs 长度。必须在 renderFrame() 写 transform 前调用。
  */
 function syncSpritePool(n){
     ensureVisual();
@@ -1816,8 +1839,6 @@ function syncSpritePool(n){
     }
     ensure(vis.segs, "sn-seg", Math.max(0, n - 1));
     ensure(vis.joints, "sn-joint", Math.max(0, n - 2));
-    while (vis.ang.segs.length < vis.segs.length) vis.ang.segs.push(0);
-    if (vis.ang.segs.length > vis.segs.length) vis.ang.segs.length = vis.segs.length;
     vis.head.style.display = n > 0 ? "" : "none";
     vis.tail.style.display = n > 1 ? "" : "none";
 }
@@ -1873,10 +1894,364 @@ function visualNodes(t){
     return out;
 }
 
+// ============================================================
+// 连续蛇身 Canvas（2026-12-29 重写，替代「直管 + 关节圆盖」方案）
+// ============================================================
+// 思路：把插值后的所有蛇节中心连成一条中心线，拐角用圆角弧线过渡；沿中心线的法线两侧偏移出外轮廓与内芯两条带，
+// 尾巴最后 BODY_TAPER 格按余弦自然收尖。内芯沿中心线逐段铺横向受光渐变（颜色复刻原生成脚本的软陶圆柱受光公式，
+// 光源来自左上），模拟原素材的体积感；最后放粉色糖珠、少量奶油星屑与尾珠。整条蛇只用一条连续路径，不用 scaleX 拉伸任何图片，
+// 也不在任何节点盖圆球，所以不会出现「管子卡了个球」、竖直接缝、糊边或拉伸色带。
+// 坐标系：Canvas 内部 1 单位 = 1 格（宽高都 = 棋盘宽 / 20）；与 renderFrame 的节点坐标一致。
+const BODY_RADIUS = 0.305;      // 内芯半宽（格）：设计单位 30.5 / 100，与旧 body_h 管宽一致
+const BODY_RIM = 0.04;          // 深青外轮廓厚度（格）：设计单位 4 / 100
+const BODY_CORNER = 0.42;       // 转弯圆角半径（格）：必须 > 外轮廓半宽 0.345，圆角内侧才不会自交
+const BODY_TAPER = 0.72;        // 尾巴在最后 0.72 格里从全宽收尖
+const BODY_TIP = 0.012;         // 收尖末端保留的内芯半宽（格），再由尾珠盖住
+const BODY_STEP = 0.06;         // 中心线重采样间距（格）：约 1 CSS px，足够圆滑且每帧横截面渐变条数适中
+const BODY_DPR_MAX = 3;         // Canvas 最大像素比（防超高 DPR 手机上过度放大）
+const BODY_BASE_COLOR = "#4FC9B2";   // MINT_BASE：内芯主色（渐变条之间的兜底填充）
+const BODY_RIM_COLOR = "#10514B";    // MINT_RIM：深青外轮廓
+// 蛇身色板（与 scripts/generate_snake_assets.py 完全一致）：MINT_TOP / MINT_BASE / MINT_SHADE / MINT_HILITE
+const BODY_MINT_TOP = [169, 243, 227];     // #A9F3E3
+const BODY_MINT_BASE = [79, 201, 178];     // #4FC9B2
+const BODY_MINT_SHADE = [33, 135, 125];    // #21877D
+const BODY_MINT_HILITE = [255, 246, 231];  // #FFF6E7
+// 光源方向（与生成脚本 LIGHT_SIDE=0.58 / LIGHT_VERTICAL=0.81 一致：光从左上来）
+const BODY_LIGHT_X = -0.58, BODY_LIGHT_Y = -0.81;
+const BODY_BEAD_R = 0.072;      // 身体糖珠半径（格）
+const BODY_TAIL_BEAD_R = 0.072; // 尾珠粉色内芯半径（格）；深青外圈约 1.42 倍
+
 /**
- * 每帧渲染：把蛇头/身体段/关节圆盖/尾巴/食物画到插值位置（只读逻辑状态，绝不动 snake/food/score/phase）。
+ * 把一帧的蛇节中心（已插值）变成平滑中心线：去重 → 对每个内部节点做圆角（直线 + 二次贝塞尔）→ 按 BODY_STEP 重采样。
+ * @param {{x:number,y:number,grow:number}[]} nodes 视觉节点，索引 0 是蛇头、最后一个是尾。
+ * @returns {{samples:{x:number,y:number}[], meta:{s:number,tx:number,ty:number,nx:number,ny:number}[], length:number, corners:{x:number,y:number,r:number}[], nodeSamples:number[]}|null}
+ *   samples 是中心线采样点；meta 是各采样的累计弧长 s、单位切线 (tx,ty) 与左法线 (nx,ny)；corners 是圆角节点（调试用）；
+ *   nodeSamples[i] 是第 i 个逻辑节点最近的中心线采样下标（放糖珠/星屑用，转弯时珠随圆角走）。
+ */
+function buildBodyGeometry(nodes){
+    const pts = [];
+    for (let i = 0; i < nodes.length; i++) {
+        const p = nodes[i], last = pts[pts.length - 1];
+        if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.002) pts.push({ x: p.x, y: p.y });
+    }
+    if (pts.length < 2) return null;
+    const samples = [{ x: pts[0].x, y: pts[0].y }];
+    function pushSample(x, y){
+        const last = samples[samples.length - 1];
+        if (Math.hypot(x - last.x, y - last.y) > 1e-4) samples.push({ x: x, y: y });
+    }
+    function pushLine(a, b){
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const steps = Math.max(1, Math.ceil(len / BODY_STEP));
+        for (let k = 1; k <= steps; k++) {
+            const t = k / steps;
+            pushSample(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        }
+    }
+    const corners = [];
+    for (let i = 1; i < pts.length - 1; i++) {
+        const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+        const l1 = Math.hypot(b.x - a.x, b.y - a.y);
+        const l2 = Math.hypot(c.x - b.x, c.y - b.y);
+        if (!(l1 > 1e-4) || !(l2 > 1e-4)) continue;
+        const u1x = (b.x - a.x) / l1, u1y = (b.y - a.y) / l1;
+        const u2x = (c.x - b.x) / l2, u2y = (c.y - b.y) / l2;
+        const r = Math.min(BODY_CORNER, l1 * 0.48, l2 * 0.48);
+        const ax = b.x - u1x * r, ay = b.y - u1y * r;
+        const bx = b.x + u2x * r, by = b.y + u2y * r;
+        pushLine(samples[samples.length - 1], { x: ax, y: ay });
+        const qlen = (Math.hypot(ax - b.x, ay - b.y) + Math.hypot(b.x - bx, b.y - by)) * 0.72;
+        const steps = Math.max(5, Math.ceil(qlen / BODY_STEP));
+        for (let k = 1; k <= steps; k++) {
+            const t = k / steps, mt = 1 - t;
+            pushSample(mt * mt * ax + 2 * mt * t * b.x + t * t * bx, mt * mt * ay + 2 * mt * t * b.y + t * t * by);
+        }
+        corners.push({ x: +b.x.toFixed(3), y: +b.y.toFixed(3), r: +r.toFixed(3) });
+    }
+    pushLine(samples[samples.length - 1], pts[pts.length - 1]);
+    const s = [0];
+    for (let i = 1; i < samples.length; i++) {
+        s.push(s[i - 1] + Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y));
+    }
+    const length = s[s.length - 1];
+    if (!(length > 0.02)) return null;
+    const meta = samples.map(function(p, i){
+        const a = samples[Math.max(0, i - 1)], b = samples[Math.min(samples.length - 1, i + 1)];
+        let tx = b.x - a.x, ty = b.y - a.y;
+        const tl = Math.hypot(tx, ty) || 1;
+        tx /= tl; ty /= tl;
+        return { s: s[i], tx: tx, ty: ty, nx: -ty, ny: tx };
+    });
+    const nodeSamples = [];
+    for (let i = 0; i < nodes.length; i++) {
+        let best = 0, bestD = Infinity;
+        for (let j = 0; j < samples.length; j++) {
+            const dx = samples[j].x - nodes[i].x, dy = samples[j].y - nodes[i].y;
+            const d = dx * dx + dy * dy;
+            if (d < bestD) { bestD = d; best = j; }
+        }
+        nodeSamples.push(best);
+    }
+    return { samples: samples, meta: meta, length: length, corners: corners, nodeSamples: nodeSamples };
+}
+
+/**
+ * 尾部收尖后的内芯半宽（格）：前段保持 BODY_RADIUS，最后 BODY_TAPER 格沿余弦平滑收细到 BODY_TIP。
+ * @param {number} arc 当前采样点的累计弧长（格）。
+ * @param {number} total 整条中心线长度（格）。
+ * @returns {number} 当前处的内芯半宽（格），始终 > 0。
+ */
+function bodyHalfWidth(arc, total){
+    const toTail = total - arc;
+    if (toTail >= BODY_TAPER) return BODY_RADIUS;
+    const u = 1 - Math.max(0, Math.min(BODY_TAPER, toTail)) / BODY_TAPER;   // 0 = 收尖开始，1 = 尾尖
+    return BODY_TIP + (BODY_RADIUS - BODY_TIP) * Math.pow(Math.max(0, Math.cos(u * Math.PI / 2)), 0.82);
+}
+
+/**
+ * 沿中心线法线两侧偏移出整条蛇（头 → 尾）的闭合带形路径：尾巴自然收尖，头端平口（藏在蛇头椭圆下）。
+ * @param {object} geo buildBodyGeometry() 的返回值。
+ * @param {number} extra 在收尖后的内芯半宽基础上额外加的半宽（格）：外轮廓传 BODY_RIM，内芯传 0。
+ * @returns {Path2D} 闭合带形路径。
+ */
+function buildBodyRibbon(geo, extra){
+    const left = [], right = [];
+    for (let i = 0; i < geo.samples.length; i++) {
+        const p = geo.samples[i], m = geo.meta[i];
+        const h = bodyHalfWidth(m.s, geo.length) + extra;
+        left.push({ x: p.x + m.nx * h, y: p.y + m.ny * h });
+        right.push({ x: p.x - m.nx * h, y: p.y - m.ny * h });
+    }
+    const path = new Path2D();
+    path.moveTo(left[0].x, left[0].y);
+    for (let i = 1; i < left.length; i++) path.lineTo(left[i].x, left[i].y);
+    for (let i = right.length - 1; i >= 0; i--) path.lineTo(right[i].x, right[i].y);
+    path.closePath();
+    return path;
+}
+
+/** 数值夹紧到 [lo,hi]（Canvas 色板插值用）。 */
+function bodyClamp(v, lo, hi){ return v < lo ? lo : (v > hi ? hi : v); }
+/** 两 RGB 数组线性插值（t=0 返回 a，t=1 返回 b）。 */
+function bodyMix(a, b, t){
+    return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
+}
+/** 平滑插值 3t²-2t³（与生成脚本 smoothstep 一致）。 */
+function bodySmooth(t){ t = bodyClamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+/**
+ * 软陶圆管截面受光色：复刻 scripts/generate_snake_assets.py 的 profile_color(lit)。
+ * @param {number} u 截面横向位置 -1..1（+1 为法线正侧）。
+ * @param {number} dot 光源方向与当前截面法线方向的点积（约 -1..1）。
+ * @returns {string} "rgb(r,g,b)"：t<0.5 由 MINT_SHADE→MINT_BASE，t≥0.5 由 MINT_BASE→MINT_TOP；受光 >0.35 再叠奶油高光。
+ */
+function bodyProfileColor(u, dot){
+    const lit = dot * u + 0.56 * Math.sqrt(Math.max(0, 1 - u * u));
+    const t = bodyClamp(0.5 + 0.5 * lit, 0, 1);
+    let col;
+    if (t < 0.5) col = bodyMix(BODY_MINT_SHADE, BODY_MINT_BASE, bodySmooth(t / 0.5));
+    else col = bodyMix(BODY_MINT_BASE, BODY_MINT_TOP, bodySmooth((t - 0.5) / 0.5));
+    const spec = bodyClamp((lit - 0.35) / 0.65, 0, 1);
+    if (spec > 0) col = bodyMix(col, BODY_MINT_HILITE, spec * spec * 0.62);
+    return "rgb(" + col[0] + "," + col[1] + "," + col[2] + ")";
+}
+
+/**
+ * 把蛇身内芯铺成连续的圆柱受光渐变：沿中心线打横截面线性渐变块（颜色由 bodyProfileColor() 按该块法线与左上光源的
+ * 点积算出），相邻块沿切线各留 0.014 格重叠量，避免抗锯齿细缝。
+ * 优化：法线夹角 < 约 5.7° 的连续条带（直身、缓弯）合并成一块长渐变一次 fill；转弯圆角按每 ~5.7° 分块；只有最后
+ * BODY_TAPER 格的收尖区因为粗细在变，才逐小段画。这样 90 节长蛇每帧也只有几十次 fill，而不是上千次。
+ * 调用前上下文必须已 clip 到内芯带形路径（buildBodyRibbon(geo, 0)）；本函数只填内芯，不画外轮廓。
+ * @param {CanvasRenderingContext2D} ctx Canvas 2D 上下文（当前坐标系 1 单位 = 1 格）。
+ * @param {object} geo buildBodyGeometry() 的中心线几何。
+ * 无返回值；副作用：在当前裁剪区内 fill 若干渐变块。
+ */
+function fillBodyCore(ctx, geo){
+    const n = geo.samples.length;
+    const STOPS = 10;             // 每块横向渐变的色标数（越多越接近生成脚本的平滑截面）
+    const EPS = 0.014;            // 相邻块沿切线的重叠量（格），藏住抗锯齿细缝
+    const TAN_COS = 0.995;        // 约 5.7°：法线夹角小于它的连续条带合并为一块（转弯圆角更细，直身仍整段一块）
+    const taperStart = geo.length - BODY_TAPER;
+
+    // 画一块覆盖 samples[a]..samples[b+1] 的带形（内部边界按各自法线/半宽，头尾各外扩 EPS）。
+    function fillChunk(a, b, nx, ny){
+        const p0 = geo.samples[a], m0 = geo.meta[a];
+        const p1 = geo.samples[b + 1], m1 = geo.meta[b + 1];
+        const h0 = bodyHalfWidth(m0.s, geo.length);
+        const h1 = bodyHalfWidth(m1.s, geo.length);
+        // 渐变取 a 点的中心与 a 点的半宽（非收尖区半宽恒定；收尖区 b==a 逐小段画，误差可忽略）。
+        const grad = ctx.createLinearGradient(p0.x - nx * h0, p0.y - ny * h0, p0.x + nx * h0, p0.y + ny * h0);
+        const dot = BODY_LIGHT_X * nx + BODY_LIGHT_Y * ny;
+        for (let k = 0; k <= STOPS; k++) {
+            const u = -1 + 2 * k / STOPS;
+            grad.addColorStop(k / STOPS, bodyProfileColor(u, dot));
+        }
+        // 法线 n = (ty, -tx)；left 是 +n 侧，right 是 -n 侧。
+        const left = [], right = [];
+        const sx = p0.x - m0.tx * EPS, sy = p0.y - m0.ty * EPS;
+        left.push({ x: sx + m0.ty * h0, y: sy - m0.tx * h0 });
+        right.push({ x: sx - m0.ty * h0, y: sy + m0.tx * h0 });
+        for (let k = a + 1; k <= b; k++) {
+            const p = geo.samples[k], m = geo.meta[k], h = bodyHalfWidth(m.s, geo.length);
+            left.push({ x: p.x + m.ty * h, y: p.y - m.tx * h });
+            right.push({ x: p.x - m.ty * h, y: p.y + m.tx * h });
+        }
+        const ex = p1.x + m1.tx * EPS, ey = p1.y + m1.ty * EPS;
+        left.push({ x: ex + m1.ty * h1, y: ey - m1.tx * h1 });
+        right.push({ x: ex - m1.ty * h1, y: ey + m1.tx * h1 });
+        ctx.beginPath();
+        ctx.moveTo(left[0].x, left[0].y);
+        for (let k = 1; k < left.length; k++) ctx.lineTo(left[k].x, left[k].y);
+        for (let k = right.length - 1; k >= 0; k--) ctx.lineTo(right[k].x, right[k].y);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+    }
+
+    let a = 0;
+    while (a < n - 1) {
+        const ma = geo.meta[a];
+        const n0x = ma.ty, n0y = -ma.tx;
+        let b = a;
+        if (ma.s < taperStart) {                 // 非收尖区：合并法线接近的连续条带
+            while (b + 1 < n - 1) {
+                const mb = geo.meta[b + 1];
+                if (mb.s >= taperStart) break;
+                if (n0x * mb.ty + n0y * (-mb.tx) < TAN_COS) break;
+                b++;
+            }
+        }
+        let sx = 0, sy = 0;
+        for (let k = a; k <= b; k++) { sx += geo.meta[k].ty; sy -= geo.meta[k].tx; }
+        const sl = Math.hypot(sx, sy) || 1;
+        fillChunk(a, b, sx / sl, sy / sl);
+        a = b + 1;
+    }
+}
+
+/**
+ * 画一颗星屑软陶小糖珠（深粉边 + 亮粉芯 + 左上高光 + 奶油亮点）；中心在 (x,y)，半径 r（格）。
+ * 元函数只负责画，不改任何状态。
+ */
+function drawBodyBead(ctx, x, y, r){
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = "#B84C86"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r * 0.80, 0, Math.PI * 2); ctx.fillStyle = "#FF9FC9"; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x - r * 0.30, y - r * 0.34, r * 0.40, r * 0.30, -0.7, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,211,232,0.95)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(x - r * 0.38, y - r * 0.42, r * 0.16, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,246,231,0.95)"; ctx.fill();
+    ctx.restore();
+}
+
+/**
+ * 画一颗四角星屑（奶油白）：radius 是四角尖端半径（格）。用于身体星屑与尾珠亮点。
+ */
+function drawBodyStar(ctx, cx, cy, radius, fill){
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+        const ang = -Math.PI / 2 + i * Math.PI / 4;
+        const rr = (i % 2 === 0) ? radius : radius * 0.32;
+        const x = cx + Math.cos(ang) * rr, y = cy + Math.sin(ang) * rr;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+}
+
+/**
+ * 画尾珠：深青外圈 + 粉渐变芯 + 左上高光 + 奶油小星（与旧 tail_*.png 的尾珠同一套视觉记号）。
+ * @param {number} x,y 尾尖坐标（格）。
+ * @param {number} tx,ty 尾尖处单位切线（从身体指向尾尖，格）。
+ * @param {number} grow 新尾节生长系数（0..约1.1），让尾珠随尾尖长出而由小变大。
+ */
+function drawTailBead(ctx, x, y, tx, ty, grow){
+    const g = Math.max(0.15, Math.min(1.1, grow == null ? 1 : grow));
+    const r = BODY_TAIL_BEAD_R * (0.45 + 0.55 * g);
+    const cx = x + tx * r * 0.18, cy = y + ty * r * 0.18;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, r * 1.42, 0, Math.PI * 2); ctx.fillStyle = BODY_RIM_COLOR; ctx.fill();
+    const grad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    grad.addColorStop(0, "#FFD3E8"); grad.addColorStop(0.55, "#FF9FC9"); grad.addColorStop(1, "#B84C86");
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx - r * 0.28, cy - r * 0.32, r * 0.36, r * 0.26, -0.7, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,246,231,0.72)"; ctx.fill();
+    drawBodyStar(ctx, cx - r * 0.30, cy - r * 0.34, r * 0.32, "rgba(255,246,231,0.95)");
+    ctx.restore();
+    return { x: +cx.toFixed(3), y: +cy.toFixed(3), r: +(r * 1.42).toFixed(3) };
+}
+
+/**
+ * 每帧重画连续蛇身（身体圆管 + 尾部收尖 + 糖珠/星屑/尾珠）到 canvas.sn-body。
+ * @param {{x:number,y:number,grow:number}[]} nodes visualNodes() 的结果（索引 0 蛇头，最后是尾）。
+ * @param {number} cell 一格多少 CSS 像素（仅用于尺寸校验；Canvas 用 1 单位 = 1 格坐标系）。
+ * @returns {{mode:string, visible:boolean, length?:number, samples?:number, corners?:object[], beads?:object[], stars?:object[], tailTip?:object, tailBead?:object}} 只读视觉摘要（写入 lastVisual.body 供调试）。
+ * 副作用：改 canvas 的像素尺寸并重画；不改任何逻辑状态。蛇长 1 或中心线退化时不画身体（蛇头仍由 .sn-head 显示）。
+ */
+function drawSnakeBody(nodes, cell){
+    const canvas = vis.body, ctx = vis.bodyCtx;
+    if (!canvas || !ctx) return { mode: "canvas", visible: false };
+    const game = document.getElementById("game");
+    const rect = game ? game.getBoundingClientRect() : { width: 0 };
+    const cssPx = Math.round(rect.width || 0);
+    if (!(cssPx > 0)) return { mode: "canvas", visible: false };
+    const dpr = Math.min(BODY_DPR_MAX, Math.max(1, window.devicePixelRatio || 1));
+    const px = Math.max(1, Math.round(cssPx * dpr));
+    if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
+    vis.bodyPx = px;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, px, px);
+    if (!nodes || nodes.length < 2) return { mode: "canvas", visible: false };
+    const geo = buildBodyGeometry(nodes);
+    if (!geo) return { mode: "canvas", visible: false };
+    // 1 单位 = 1 格：棋盘是正方形，Canvas 像素边长 px 对应 20 格。
+    ctx.setTransform(px / 20, 0, 0, px / 20, 0, 0);
+    // ① 深青外轮廓（整条蛇 + 收尖尾巴），再画内芯。
+    ctx.fillStyle = BODY_RIM_COLOR;
+    ctx.fill(buildBodyRibbon(geo, BODY_RIM));
+    const corePath = buildBodyRibbon(geo, 0);
+    // ② 内芯：裁剪到内芯带形后，铺一层主色兜底，再用 fillBodyCore() 逐段铺横向受光渐变。
+    //    渐变按原生成脚本的软陶圆柱受光公式（左上光源 + 正面光），所以直身/圆角/收尖尾巴都平滑，不会出现硬色带。
+    ctx.save();
+    ctx.clip(corePath);
+    ctx.fillStyle = BODY_BASE_COLOR;
+    ctx.fill(corePath);
+    fillBodyCore(ctx, geo);
+    ctx.restore();
+    // ③ 身体糖珠：每个内部逻辑节点一颗（放在中心线最近点，转弯时自然落在圆角上）；尾段收尖区不重复放。
+    const beads = [], stars = [];
+    const beadStart = 0.30;
+    for (let k = 1; k <= nodes.length - 2; k++) {
+        const idx = geo.nodeSamples[k];
+        const m = geo.meta[idx], p = geo.samples[idx];
+        if (m.s < beadStart || m.s > geo.length - BODY_TAPER * 0.95) continue;
+        drawBodyBead(ctx, p.x, p.y, BODY_BEAD_R);
+        beads.push({ x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
+        // 每 4 个节点再点一颗奶油小星屑（偏离中心线、落向左上受光面），保持“星屑软陶”记号但不过密。
+        if (k % 4 === 2 && m.s < geo.length - BODY_TAPER * 1.15) {
+            const sx = p.x - 0.11, sy = p.y - 0.13;
+            drawBodyStar(ctx, sx, sy, 0.034, "rgba(255,246,231,0.88)");
+            stars.push({ x: +sx.toFixed(3), y: +sy.toFixed(3) });
+        }
+    }
+    // ④ 尾珠：盖在收尖末端（按新尾节生长系数由小变大）。
+    const tip = geo.samples[geo.samples.length - 1];
+    const tipMeta = geo.meta[geo.meta.length - 1];
+    const tailGrow = nodes[nodes.length - 1].grow == null ? 1 : nodes[nodes.length - 1].grow;
+    const tailBead = drawTailBead(ctx, tip.x, tip.y, tipMeta.tx, tipMeta.ty, tailGrow);
+    return {
+        mode: "canvas", visible: true,
+        length: +geo.length.toFixed(3), samples: geo.samples.length,
+        corners: geo.corners, beads: beads, stars: stars,
+        tailTip: { x: +tip.x.toFixed(3), y: +tip.y.toFixed(3) }, tailBead: tailBead,
+    };
+}
+
+/**
+ * 每帧渲染：把蛇头/连续蛇身/尾巴/食物画到插值位置（只读逻辑状态，绝不动 snake/food/score/phase）。
  * @param {number} [ts] rAF 时间戳（毫秒）；省略时用 performance.now()。
- * 无返回值。副作用：写 .snake-layer 内元素的 transform/display；更新 lastVisual；更新蛇头弹跳计时与 lastRenderTs。
+ * 无返回值。副作用：重画 canvas.sn-body、写 .snake-layer 内探针/蛇头/食物的 transform/display；更新 lastVisual；
+ * 更新蛇头弹跳计时与 lastRenderTs。
  * 插值 t = accumulator / currentInterval：逻辑 tick 后 acc 归零 → t=0 画面在上一状态；到下一次 tick 前 acc 逼近步长 → t→1 到达逻辑格心。
  * 没有 hasMotion（首次 tick 前/暂停归位/结束/等待）时不插值，直接按逻辑格心静止显示。减弱动效时仍保持位置插值（这是移动本身），
  * 但取消蛇头缩放弹跳、食物呼吸与朝向缓动（朝向直接对齐），并把新尾节直接显示为完整大小。
@@ -1917,29 +2292,25 @@ function renderFrame(ts){
         }
         placeSprite(vis.head, h0.x, h0.y, headAngle, 1 + pop, 1 + pop, cell);
     }
-    // ② 身体段：第 j 段连接节点 j 与 j+1，放在两点中点，朝向两点连线（body_h 朝 +x），scaleX=弦长（×1.06 让相邻管端略搭接）。
-    //    朝向用阻尼缓动：节点到达拐点格心时目标角瞬间转 90°，画面在约 100ms 内柔和转过去（位置始终在直线上，不切角、不错位）。
+    // ② 连续蛇身（Canvas）：一条从蛇头中心到尾巴的平滑软陶圆管（含收尖尾巴、尾珠、糖珠与星屑）。
+    //    画在所有蛇节插值后的中心线上，拐角自动圆滑；不拉伸素材、不盖关节圆球。头/尾的脖子与尾部收尖都在这一条路径里，
+    //    所以头身/身尾之间没有图片边缘的硬切接缝。
+    const bodyInfo = drawSnakeBody(nodes, cell);
+    // ③ 旧 .sn-seg 中点探针与 .sn-joint 节点探针（CSS opacity:0，不上屏）：保留旧 DOM 钩子与 MMSnakeDebug 的计数/中心点。
+    //    这里不再做角度阻尼（探针不可见）；稳态时中心与旧实现完全一致（段中点 / 节点中心）。
     const segN = Math.max(0, n - 1);
     for (let j = 0; j < segN; j++) {
         const a = nodes[j], b = nodes[j + 1];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy);
-        const target = dist > 0.08 ? Math.atan2(dy, dx) : vis.ang.segs[j];
-        const ang = settle ? target : dampAngle(vis.ang.segs[j], target, dt);
-        vis.ang.segs[j] = ang;
-        // 生长起点时“新尾前一节”与“新尾”会短暂重合（dist→0）：这时管子缩到几乎不可见，随尾巴长出再拉到正常长度，避免尾端突然多出一截。
-        placeSprite(vis.segs[j], (a.x + b.x) / 2, (a.y + b.y) / 2, ang, dist > 0.02 ? dist * 1.06 : 0.001, 1, cell);
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        const ang = dist > 0.08 ? Math.atan2(b.y - a.y, b.x - a.x) : 0;
+        // 生长起点时新尾与前一节会短暂重合（dist→0）：探针缩到最小，避免 getBoundingClientRect 尺寸异常。
+        placeSprite(vis.segs[j], (a.x + b.x) / 2, (a.y + b.y) / 2, ang, dist > 0.02 ? dist : 0.001, 1, cell);
     }
-    // ③ 关节圆盖：节点 1..n-2（身体内部节点）各一个，盖在相邻两段管的接缝上；转弯时它始终在节点位置，遮缝并柔化拐角。
     for (let k = 1; k <= n - 2; k++) {
         const v = nodes[k];
-        // 生长瞬间：新尾与前一节重合，节点 k 两侧间距从 0 拉到 1 格；圆盖按相邻间距缩放淡入（稳态间距≈1 → 完整大小），避免尾端闪出一个圆盖。
-        const gapA = Math.hypot(v.x - nodes[k - 1].x, v.y - nodes[k - 1].y);
-        const gapB = Math.hypot(v.x - nodes[k + 1].x, v.y - nodes[k + 1].y);
-        const gs = Math.max(0, Math.min(1, gapA / 0.5)) * Math.max(0, Math.min(1, gapB / 0.5));
-        placeSprite(vis.joints[k - 1], v.x, v.y, 0, gs, gs, cell);
+        placeSprite(vis.joints[k - 1], v.x, v.y, 0, 1, 1, cell);
     }
-    // ④ 尾巴：放在最后节点，朝向“倒数第二节 → 尾”（tail_right 的粉珠在 +x 尾尖一侧）；新长出的尾节同时按 grow 弹出（缩放）。
+    // ④ 尾巴探针：放到最后节点，朝向“倒数第二节 → 尾”（仅供 dom.tail 中心点/旧调试读取；尾巴本身由 Canvas 画）。
     if (n > 1) {
         const p0 = nodes[n - 1], p1 = nodes[n - 2];
         const dx = p0.x - p1.x, dy = p0.y - p1.y;
@@ -1962,7 +2333,8 @@ function renderFrame(ts){
         t: live ? t : 1, live: !!live, reduced: reduced,
         nodes: nodes.map(function(v){ return { x: +v.x.toFixed(4), y: +v.y.toFixed(4), grow: +v.grow.toFixed(3) }; }),
         headAngle: +(headAngle * 180 / Math.PI).toFixed(2),
-        cellPx: +cell.toFixed(3), displayFood: showFood ? { x: showFood.x, y: showFood.y } : null
+        cellPx: +cell.toFixed(3), displayFood: showFood ? { x: showFood.x, y: showFood.y } : null,
+        body: bodyInfo
     };
 }
 
@@ -2110,7 +2482,7 @@ function startGame(){
     // 重置平滑/反馈状态：清空上一局的补间、延迟反馈、粒子与弹跳，朝向回到初始朝右（0 弧度）。
     prevSnake = null; hasMotion = false; pendingEat = null; accumulator = 0; tickCount = 0;
     currentInterval = stepMsFor(0); lastFrameTs = null; headPopAt = -1; lastRenderTs = 0;
-    vis.ang = { head: 0, tail: 0, segs: [] };
+    vis.ang = { head: 0, tail: 0 };
     if (vis.fx) { vis.fx.style.display = "none"; vis.fx.innerHTML = ""; }
     clearTimeout(fxHideTimer);
     const scoreEl = document.getElementById("score");
@@ -2494,17 +2866,18 @@ function restart(){
 
 // ----- 素材预热与启动 -----
 /**
- * 预加载格子素材 16 张（含 joint.png 关节圆盖；两张棋盘底图由 CSS 背景图按主题加载，不在这里重复请求）。
- * 无参数、@returns {undefined} 无返回值。副作用：新建 Image 对象并设置与 CSS 完全相同的 src（含 ?v=1），让浏览器提前缓存，
- * 第一次按上/下/左时蛇头/转弯/尾巴素材已经就绪、不闪空。预加载失败不影响逻辑，CSS 真正用到时浏览器仍会请求。
+ * 预加载格子素材 16 张（4 蛇头 + 2 直身 + 4 转弯 + 4 尾巴 + 食物 + joint；两张棋盘底图由 CSS 背景图按主题加载，
+ * 不在这里重复请求）。2026-12-29 起平滑层实际只上屏 head_right（蛇头脸部）与 food（食物）；蛇身/尾巴由 Canvas 连续绘制，
+ * body_*、bend_*、tail_*、joint_* 仍保留预加载与 .cell 精灵映射（旧 DOM 钩子/文档兼容），也保证 URL 与 SW 预缓存清单一致。
+ * 无参数、@returns {undefined} 无返回值。副作用：新建 Image 对象并设置与 CSS 完全相同的 src（含 ?v=2），让浏览器提前缓存，
+ * 第一次按上/下/左时蛇头/食物素材已经就绪、不闪空。预加载失败不影响逻辑，CSS 真正用到时浏览器仍会请求。
  * 调用点：脚本末尾启动时调用一次（在 startGame() 之前）。
  */
 function preloadSprites(){
     const files = ["head_up.png", "head_down.png", "head_left.png", "head_right.png", "body_h.png", "body_v.png",
         "bend_ur.png", "bend_rd.png", "bend_dl.png", "bend_lu.png",
         "tail_up.png", "tail_down.png", "tail_left.png", "tail_right.png", "food.png", "joint.png"];
-    // joint.png（关节圆盖，160×160 透明 PNG，脚本 generate_snake_assets.py 第 18 张素材）；
-    //   其余 15 张仍保留预加载与样式映射（.cell 静态映射 + 兼容），平滑层实际用 head_right/body_h/joint/tail_right/food 五张。
+    // 共 16 张（不含棋盘）：?v 统一走 SPRITE_VERSION="2"；文件名与清单顺序保持不变，便于和 sw.js 预缓存逐条对照。
     files.forEach(function(name){
         const img = new Image();
         img.src = "/assets/games/snake/" + name + "?v=" + SPRITE_VERSION;
@@ -2525,6 +2898,10 @@ startGame();
 // 只读调试快照 window.MMSnakeDebug.snapshot()：给自动化验收/排障读取渲染与逻辑状态。
 // 没有任何 setter，不能改分/改蛇/改速度；正常玩法不会调用。dom.* 是实测 getBoundingClientRect 中心（格单位，相对棋盘左上角），
 // 用来核对“屏幕上的蛇头/尾/食物”与逻辑格/插值是否一致。
+// 2026-12-29 连续蛇身改造后的字段口径：lastVisual.nodes / nodes 仍是全部插值节点；lastVisual.body 是 Canvas 连续蛇身摘要
+//   （mode/visible/length/samples/corners/beads/stars/tailTip/tailBead）；dom.segsVisible / dom.jointsVisible 仍统计
+//   .sn-seg / .sn-joint 探针数量（n-1 / n-2，中心点不变，但 CSS opacity:0 不参与上屏）；新增 dom.bodyMode / dom.bodyCanvas /
+//   dom.bodyVisible / dom.jointBalls（恒为 0，表示不再画任何关节圆球）。
 window.MMSnakeDebug = {
     snapshot: function(){
         const game = document.getElementById("game");
@@ -2553,7 +2930,10 @@ window.MMSnakeDebug = {
                 jointsVisible: Array.prototype.filter.call(document.querySelectorAll("#game .sn-joint"), function(el){ return el.style.display !== "none"; }).length,
                 particles: document.querySelectorAll("#game .sn-particle").length, floaters: document.querySelectorAll("#game .sn-float").length,
                 scorePop: !!(document.getElementById("score") && document.getElementById("score").classList.contains("is-pop")),
-                layer: !!document.querySelector("#game .snake-layer"), boardW: +board.width.toFixed(2)
+                layer: !!document.querySelector("#game .snake-layer"), boardW: +board.width.toFixed(2),
+                bodyMode: "canvas", bodyCanvas: !!document.querySelector("#game canvas.sn-body"),
+                bodyVisible: !!(lastVisual && lastVisual.body && lastVisual.body.visible),
+                bodyCanvasPx: vis.body ? vis.body.width : 0, jointBalls: 0
             },
             panelHidden: document.getElementById("resultPanel") ? document.getElementById("resultPanel").hidden : null,
             highScore: loadHighScore(), scoreText: (document.getElementById("score") || {}).textContent,
