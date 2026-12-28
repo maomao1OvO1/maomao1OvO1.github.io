@@ -43,6 +43,7 @@
     var statsSeq = 0;       // 只接受最后一次请求的响应，防止退出/连续刷新时旧响应回写页面
     var loading = false;    // 防手动刷新连点
     var ownerReady = false; // 当前是否已确认真实站长
+    var statsLoaded = false; // 是否已至少成功加载过一次蜜罐统计（仅成功后才允许记蜜罐已读）
 
     // 严格的站长判断：优先用全站统一 MMOwner；若助手缺失则用同款 UID + emailVerified 兜底，绝不只看“已登录”。
     /**
@@ -100,6 +101,7 @@
      */
     function showGate(user) {
         ownerReady = false;
+        statsLoaded = false;
         statsSeq++; // 让在途的旧统计响应失效
         loading = false;
         elRefresh.disabled = false;
@@ -298,7 +300,9 @@
             return res.json().then(function (data) {
                 if (seq !== statsSeq) return;
                 renderStats(data || {});
+                statsLoaded = true;
                 if (manual) showNotice("已刷新。", "ok");
+                markHoneypotRead(); // 仅真实成功响应且蜜罐面板可见时记已读；占位渲染/失败不标记
             });
         }).catch(function () {
             if (seq !== statsSeq) return;
@@ -343,6 +347,17 @@
     }
 
     /**
+     * 蜜罐看板成功显示后记「蜜罐」已读（owner-nav.js v4）：仅在真实站长且蜜罐面板可见时调用；
+     * 访问记录标签页（#hpVisitsPanel）显示时不标记蜜罐，只由 visit-log.js 标记访问记录。
+     */
+    function markHoneypotRead() {
+        if (!ownerReady || !statsLoaded) return;
+        var panelHoney = $("hpHoneyPanel");
+        if (panelHoney && panelHoney.hidden) return;
+        try { if (window.OwnerAdminNav && typeof window.OwnerAdminNav.markRead === "function") window.OwnerAdminNav.markRead("honeypot"); } catch (e) {}
+    }
+
+    /**
      * 蜜罐看板 / 访问记录 两个标签页的显隐切换（2026-12-28 新增）。
      * 只改 #hpHoneyPanel、#hpVisitsPanel 的 hidden 与两个按钮的 aria-selected / tabindex；
      * 不触碰蜜罐原有统计、表格、权限与请求逻辑。切到访问记录时才调用共用组件 MMVisitLog.activate()（懒加载）。
@@ -364,6 +379,9 @@
             tabVisits.tabIndex = visits ? 0 : -1;
             if (visits) {
                 try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
+            } else if (ownerReady && statsLoaded) {
+                // 切回蜜罐标签：若看板已成功加载过，现在才记蜜罐已读（进访问记录标签不会误清蜜罐角标）。
+                markHoneypotRead();
             }
         }
         tabHoney.addEventListener("click", function () { select("honey"); });

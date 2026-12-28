@@ -27,6 +27,7 @@
     root: null,
     ownerReady: false,
     loadedOnce: false,
+    listOk: false,
     listLoading: false,
     statsLoading: false,
     seq: 0,
@@ -609,6 +610,20 @@
     return body;
   }
 
+  /** 当前共用组件是否真正可见（隐藏标签页里拉取/失败不标记已读）。 */
+  function rootVisible() {
+    try {
+      var r = state.root;
+      return !!(state.ownerReady && r && r.getClientRects().length > 0);
+    } catch (e) { return false; }
+  }
+
+  /** 访问记录列表成功显示后记已读（owner-nav.js v4；只清「访问记录」角标，不影响留言/蜜罐）。 */
+  function markVisitsRead() {
+    if (!rootVisible()) return;
+    try { if (window.OwnerAdminNav && typeof window.OwnerAdminNav.markRead === "function") window.OwnerAdminNav.markRead("visits"); } catch (e) {}
+  }
+
   function loadList(append, epoch) {
     if (!state.ownerReady || state.listLoading) return;
     var user = currentUser();
@@ -621,6 +636,7 @@
     if (!append) {
       state.items = [];
       state.nextCursor = null;
+      state.listOk = false;
       renderList();
       showEmpty("正在读取访问记录…", "稍等一下，正在从站长后台取最新数据。");
       if (ui.updated) ui.updated.textContent = "正在读取最新记录…";
@@ -636,6 +652,7 @@
         state.items = append ? state.items.concat(list) : list;
         state.nextCursor = (data && data.nextCursor) ? data.nextCursor : null;
         state.loadedOnce = true;
+        state.listOk = true;
         ui.updated.textContent = "更新于 " + formatTime(Date.now()) + "（北京时间）";
         if (ui.export) ui.export.disabled = !state.items.length;
         if (ui.clear) ui.clear.disabled = false;
@@ -647,10 +664,12 @@
         if (ui.more) ui.more.hidden = !state.nextCursor;
         if (ui.count) ui.count.textContent = state.items.length ? ("已加载 " + state.items.length + " 条" + (state.nextCursor ? "，可继续加载更早记录" : "（没有更多了）")) : "";
         if (append) setNotice("已加载更早的 " + list.length + " 条记录。", "ok");
+        markVisitsRead(); // 列表已成功显示（空列表也算成功）；失败/401/403 不会走到这里
       });
     }).catch(function (e) {
       if (epoch !== state.seq || !state.ownerReady) return;
       if (e && e.code === "no-owner") { state.ownerReady = false; showForbidden("登录状态已过期，请重新登录站长账号。"); return; }
+      if (!append) state.listOk = false;
       var msg = e && /^http-/.test(e.code || "") ? statusMessage(Number(String(e.code).slice(5))) : "读取失败：暂时连不上后台服务，请检查网络后重试。";
       setNotice(msg, "error");
       if (!append && !state.items.length) showEmpty("访问记录加载失败", msg + " 可以点右上角「刷新数据」重试。");
@@ -702,7 +721,13 @@
 
   /** 懒加载入口：只有确认站长且组件真正显示时才触发，打开站长中心总览不会多发请求。 */
   function activate() {
-    if (!state.ownerReady || state.loadedOnce || state.listLoading) return;
+    if (!state.ownerReady) return;
+    if (state.loadedOnce) {
+      // 已经成功加载过（例如从留言标签切回访问记录 / 蜜罐页重复切回本标签）：直接记已读；加载失败过则不记。
+      if (state.listOk) markVisitsRead();
+      return;
+    }
+    if (state.listLoading) return;
     refresh();
   }
 
@@ -1159,6 +1184,7 @@
           gateShown = true;
           state.seq++;
           state.loadedOnce = false;
+          state.listOk = false;
           state.listLoading = false;
           state.statsLoading = false;
           state.items = [];
@@ -1186,6 +1212,7 @@
         // 从非站长切回站长：清掉旧身份可能残留的内容，之后按可见性懒加载。
         state.seq++;
         state.loadedOnce = false;
+        state.listOk = false;
         state.items = [];
         state.nextCursor = null;
         state.stats = null;

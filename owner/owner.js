@@ -554,6 +554,15 @@
     try { if (window.OwnerAdminNav && typeof window.OwnerAdminNav.setActive === "function") window.OwnerAdminNav.setActive(tab); } catch (e) {}
   }
   /**
+   * 把某栏记已读（owner-nav.js v4）：只在对应列表/看板成功加载且该栏正在显示时调用；
+   * 乐观清零该栏角标并让服务端记录已读时间；失败静默恢复，不打扰页面。
+   * @param {"messages"|"visits"} section 栏目键；@returns {Promise<boolean>|null}；组件缺失时返回 null。
+   */
+  function markNavRead(section) {
+    try { if (window.OwnerAdminNav && typeof window.OwnerAdminNav.markRead === "function") return window.OwnerAdminNav.markRead(section); } catch (e) {}
+    return null;
+  }
+  /**
    * 用户切换标签后把地址栏同步为 ?tab=…（去掉一次性的 ?post= 与 ?focus=，保留其它参数与 hash）；
    * 用 history.replaceState 不新增历史记录，刷新页面时仍停在同一个标签。
    * @param {string} tab 标签键；@returns {void}；副作用：改地址栏查询串（不重新加载页面）。
@@ -578,7 +587,10 @@
     if (tab === "overview") renderOverview();
     if (tab === "posts" && state.docsStatus === "error") loadPosts();
     if (tab === "ann" && state.annStatus === "error") loadAnnouncement(false);
-    if (tab === "messages" && (state.messagesStatus === "idle" || state.messagesStatus === "error")) loadMessages(false);
+    if (tab === "messages") {
+      if (state.messagesStatus === "idle" || state.messagesStatus === "error") loadMessages(false);
+      else if (state.messagesStatus === "ok") markNavRead("messages"); // 已加载过留言：切回/重复点当前栏也记已读
+    }
     // 访问记录由共用组件按需加载：只有真站长本人切到这个标签时才发列表/统计请求。
     if (tab === "visits") {
       try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
@@ -1469,6 +1481,8 @@
         state.messagesStatus = "ok"; state.messagesError = ""; state.messagesAt = Date.now();
         renderMessages(); renderOverview();
         if (manual) setNotice($("msgNotice"), state.messages.length ? "留言已刷新。" : "留言已刷新，目前没有留言。", "ok");
+        // 只有「留言」标签正在显示时才算已读；总览页后台预加载留言不标记（避免只进总览就把留言角标清掉）。
+        if (state.activeTab === "messages") markNavRead("messages");
       });
     }).catch(function (e) {
       if (epoch !== state.epoch || seq !== state.messagesSeq) return;

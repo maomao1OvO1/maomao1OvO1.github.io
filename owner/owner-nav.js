@@ -5,8 +5,9 @@
  * 被谁加载：owner/index.html、owner/honeypot.html、games/admin.html、games/users.html、
  *       games/allplayers.html、games/contact-manager.html（均 defer，并在 site-config.js 之后）。
  * 依赖：window.MMOwner.onChange（site-config.js 提供的全站统一站长判定：真实 Firebase User + UID 匹配 + 邮箱已验证）。
- *       不直接读写 Firestore，不保存任何令牌；2026-12-28 v2 起会为真站长调用只读的 /api/visit-log/alerts
- *       在「访问记录」「蜜罐」旁显示今日告警角标（短期 ID Token 只放 Authorization 头，拿到结果即丢弃）。
+ *       不直接读写 Firestore，不保存任何令牌；2026-12-28 v4 起为真站长调用只读的 POST /api/owner/nav 获取
+ *       「留言/蜜罐/访问记录」三栏各自真实未读数，并在对应列表/看板成功加载后调用 POST /api/owner/nav/read
+ *       把该栏记已读（服务端时间戳保存，刷新不回）；短期 ID Token 只放 Authorization 头，拿到结果即丢弃。
  * 权限与显隐：
  *   · 未确认真实站长时，容器保持 hidden 且内容为空 —— 游客和普通登录用户的 DOM 里不会出现后台导航链接。
  *   · MMOwner.onChange 报告是真实站长时才渲染并显示；退出/降权立即清空并隐藏（与旧页面板显隐逻辑一致）。
@@ -47,13 +48,19 @@
   var activeKey = "";      // 当前高亮键；setActive() 与每次 render() 都会更新
   var navEl = null;        // 当前渲染出来的 <nav> 节点（非站长/退出时会被移除并置空）
   var allowed = false;     // MMOwner.onChange 最近一次报告的真实站长状态
-  // 2026-12-28 v2：告警角标。只对真站长拉一次今日告警数（蜜罐命中 + 高风险访问），不轮询、不落盘、不存令牌。
+  // 2026-12-28 v4：三栏真实未读角标（留言/蜜罐/访问记录各自独立）。不轮询、不落盘、不存令牌；
+  // 旧 v2 的“今日安全告警数”（alertsToday）不再用于导航，避免同一数字画在两栏且刷新又变 99+。
   var API_BASE = "https://maomao-admin-api.onrender.com";
-  var ALERTS_URL = API_BASE + "/api/visit-log/alerts";
-  var BADGE_KEYS = ["visits", "honeypot"];
-  var badgeCount = 0;      // 0 = 不显示角标
+  var NAV_URL = API_BASE + "/api/owner/nav";
+  var READ_URL = API_BASE + "/api/owner/nav/read";
+  var BADGE_KEYS = ["messages", "honeypot", "visits"];
+  var badgeCounts = { messages: 0, honeypot: 0, visits: 0 }; // 0 = 不显示角标
   var badgeFetched = false;
   var badgeEpoch = 0;
+  var badgeUser = null;
+  var navReady = false;   // 首次未读数拉取完成前，markRead 先排队，避免旧未读数与失败回滚互相覆盖
+  var readSeq = { messages: 0, honeypot: 0, visits: 0 };
+  var pendingReads = {};   // 页面数据先加载完、导航尚未拿到站长身份时的待记已读栏目
 
   /**
    * 从当前页面推导默认高亮键。
@@ -93,7 +100,20 @@
     return "";
   }
 
-  /** 给「访问记录」「蜜罐」链接同步今日告警角标；只改这两项，其他导航项保持原样。 */
+  /** 把接口返回的单栏对象规整为安全非负整数（API 返回 {count,capped}；缺失/异常按 0）。 */
+  function countFromSection(sec) {
+    var n = (sec && typeof sec === "object") ? Number(sec.count) : 0;
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+
+  /** 解析 /api/owner/nav(/read) 的三栏未读数；只认固定白名单栏目，不信任其它字段。 */
+  function parseNavPayload(data) {
+    var out = {};
+    BADGE_KEYS.forEach(function (key) { out[key] = countFromSection(data && data[key]); });
+    return out;
+  }
+
+  /** 给「留言」「蜜罐」「访问记录」三栏各自同步真实未读角标；0 不显示；只有 >99 才显示 99+。 */
   function updateBadges() {
     if (!navEl) return;
     Array.prototype.forEach.call(navEl.querySelectorAll("a.adm-nav-item"), function (a) {
@@ -102,25 +122,29 @@
       var old = a.querySelector(".adm-nav-badge");
       if (old && old.parentNode) old.parentNode.removeChild(old);
       var label = navLabel(key) || a.textContent || "";
-      if (badgeCount > 0) {
+      var n = badgeCounts[key] || 0;
+      if (n > 0) {
+        var visibleText = n > 99 ? "99+" : String(n);
         var b = document.createElement("span");
         b.className = "adm-nav-badge";
         b.setAttribute("aria-hidden", "true");
-        b.textContent = badgeCount > 99 ? "99+" : String(badgeCount);
+        b.textContent = visibleText;
         a.appendChild(b);
-        a.setAttribute("aria-label", label + "（今日 " + badgeCount + " 条安全告警）");
+        // 数字本身对读屏隐藏，由链接的 aria-label 一次播报；aria-label 必须包含可见文本（链接文字 + 角标数字），
+        // 以满足 WCAG 2.5.3 Label in Name（否则 axe label-content-name-mismatch）；99+ 时不虚报精确数字。
+        a.setAttribute("aria-label", label + visibleText + (n > 99 ? "（超过 99 条未读）" : "（" + n + " 条未读）"));
       } else {
         a.removeAttribute("aria-label");
       }
     });
   }
 
-  /** 拉取今日告警摘要：只对真站长；404/403/网络失败静默清空角标，不打印错误、不影响导航。 */
-  function refreshAlerts(user) {
-    if (!user || typeof user.getIdToken !== "function") return;
+  /** 拉取三栏真实未读数：只对真站长；失败静默清空角标并允许下次重试，不打印错误、不影响导航。 */
+  function fetchNav(user) {
+    if (!user || typeof user.getIdToken !== "function") return Promise.resolve();
     var epoch = ++badgeEpoch;
-    user.getIdToken().then(function (token) {
-      return fetch(ALERTS_URL, {
+    return user.getIdToken().then(function (token) {
+      return fetch(NAV_URL, {
         method: "POST",
         headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
         body: "{}",
@@ -133,14 +157,71 @@
       if (!res.ok) throw { code: "http-" + res.status };
       return res.json();
     }).then(function (data) {
-      if (epoch !== badgeEpoch) return;
-      var n = Number(data && data.alertsToday);
-      badgeCount = Number.isFinite(n) && n > 0 ? Math.min(999, Math.floor(n)) : 0;
+      if (epoch !== badgeEpoch || data === null) return;
+      var counts = parseNavPayload(data);
+      BADGE_KEYS.forEach(function (key) { badgeCounts[key] = counts[key]; });
       updateBadges();
     }).catch(function () {
       if (epoch !== badgeEpoch) return;
-      badgeCount = 0;
+      BADGE_KEYS.forEach(function (key) { badgeCounts[key] = 0; });
+      badgeFetched = false; // 下次身份回调/刷新重试；不在当前页反复轮询
       updateBadges();
+    });
+  }
+
+  /** 立即执行导航就绪前排队的 markRead（在首次未读拉取完成后调用，避免旧未读数覆盖刚清 0 的角标）。 */
+  function flushPendingReads() {
+    if (!navReady) return;
+    Object.keys(pendingReads).forEach(function (key) {
+      if (BADGE_KEYS.indexOf(key) < 0) return;
+      delete pendingReads[key];
+      markRead(key);
+    });
+  }
+
+  /**
+   * 把某栏记为已读：乐观先把该栏角标清 0（失败恢复原数），POST /api/owner/nav/read 让服务端记录已读时间。
+   * 只能由真正展示该栏数据并成功加载的页面调用（owner.js 留言/访问、visit-log.js 访问、honeypot.js 蜜罐、旧留言页留言）。
+   * @param {"messages"|"honeypot"|"visits"} section 栏目白名单；@returns {Promise<boolean>} 是否成功记已读。
+   */
+  function markRead(section) {
+    if (BADGE_KEYS.indexOf(section) < 0) return Promise.resolve(false);
+    if (!allowed || !badgeUser || !navReady || typeof badgeUser.getIdToken !== "function") {
+      pendingReads[section] = true; // 页面数据先到、导航身份/首次未读数稍后到：等就绪后补记，避免与首次拉取竞态
+      return Promise.resolve(false);
+    }
+    var user = badgeUser;
+    var prev = badgeCounts[section] || 0;
+    var seq = ++readSeq[section];
+    badgeCounts[section] = 0;
+    updateBadges();
+    return user.getIdToken().then(function (token) {
+      return fetch(READ_URL, {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ section: section }),
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store"
+      });
+    }).then(function (res) {
+      if (seq !== readSeq[section]) return null;
+      if (!res.ok) throw { code: "http-" + res.status };
+      return res.json();
+    }).then(function (data) {
+      if (data === null) return false;
+      if (!allowed || user !== badgeUser || seq !== readSeq[section]) return false;
+      // 只采用本栏返回的新未读数（正常为 0）；不覆盖其它栏，避免并发 markRead 互相回写。
+      var counts = parseNavPayload(data);
+      badgeCounts[section] = counts[section] || 0;
+      updateBadges();
+      return true;
+    }).catch(function () {
+      if (allowed && user === badgeUser && seq === readSeq[section]) {
+        badgeCounts[section] = prev; // 失败保持旧数，下次加载/刷新再试
+        updateBadges();
+      }
+      return false;
     });
   }
 
@@ -215,7 +296,8 @@
   window.OwnerAdminNav = {
     items: NAV_ITEMS.map(function (x) { return { key: x.key, label: x.label, href: x.href }; }),
     setActive: setActive,
-    render: render
+    render: render,
+    markRead: markRead
   };
 
   /**
@@ -227,16 +309,25 @@
     window.MMOwner.onChange(function (isOwner, user) {
       allowed = isOwner === true;
       if (!allowed) {
-        // 非站长/退出：清空角标、作废在途告警请求，再移除导航（DOM 里不会残留告警数字）。
-        badgeCount = 0; badgeFetched = false; badgeEpoch++;
+        // 非站长/退出：清空三栏角标、作废在途请求、丢弃待记已读，再移除导航（DOM 里不会残留数字）。
+        BADGE_KEYS.forEach(function (key) { badgeCounts[key] = 0; readSeq[key]++; });
+        pendingReads = {};
+        badgeUser = null; badgeFetched = false; navReady = false; badgeEpoch++;
         render();
         return;
       }
       // 任何身份变化都重新渲染：true → 在当前页面位置构建并高亮；false → 清空并移除，不残留链接。
+      badgeUser = user || null;
       render();
       if (!badgeFetched && user) {
         badgeFetched = true;
-        refreshAlerts(user);
+        navReady = false;
+        fetchNav(user).then(function () {
+          navReady = true;
+          flushPendingReads();
+        });
+      } else {
+        flushPendingReads();
       }
     });
   }
