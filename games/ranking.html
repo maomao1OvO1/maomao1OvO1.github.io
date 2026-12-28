@@ -4,18 +4,25 @@
      用途：默认展示 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋、井字棋的全站成绩总览（每个游戏前 3 条），
      也可在下拉框选单个游戏查看前 20 名；总览卡片与单游戏视图都显示本周目标/挑战提示/去玩入口，空榜显示邀请语。
      CHALLENGES 是纯前端常量，不写数据库、不伪造玩家或成绩。
+     另有一个独立的「联机胜场」分区（页面下方）：只展示账号登录联机（真实非匿名 Firebase 账号）的 4 款棋类
+     （国际象棋/五子棋/围棋/井字棋）服务端确认胜场，免登录游客不上榜；不并入、不改变上方 9 款本地榜的
+     数据/样式/排序/含义。联机围棋只记胜场，不按目。
      加载：/site-config.js?v=9、/gate.js?v=6、/site-system.css?v=27、/site-pages.css?v=23、图标层
-     /site-icons.css?v=1 与 /site-icons.js?v=1、body 开头的 data-mm-theme-sync 内联脚本、本文件的内联数据脚本、
+     /site-icons.css?v=1 与 /site-icons.js?v=1、body 开头的 data-mm-theme-sync 内联脚本、本文件的两段内联数据脚本、
      末尾 /site-shell.js?v=30；页面不加载游戏本体，也不加载成绩上报脚本 report.js。
-     数据：内联脚本通过 Firestore REST 公开只读接口取 special/vips（呼吸灯名单）和 scores（逐页读取，最多 60 页，
+     数据：本地榜内联脚本通过 Firestore REST 公开只读接口取 special/vips（呼吸灯名单）和 scores（逐页读取，最多 60 页，
      约 18000 条）；只在浏览器内排序、去重、渲染，不向 Firestore 写入、不发送管理凭据。
+     联机胜场分区独立 fetch 后端 `GET /api/online/leaderboard?game=chess|gomoku|go|tictactoe`（只读公开接口，
+     默认 base 与 online-client.js 一致，可用 window.MM_ONLINE_API_BASE 覆盖本地地址；失败/冷启动只影响该分区）；
+     不读 Firestore online_scores_*、不写任何成绩。
      权限与边界：读接口对所有访客公开；管理按钮是否显示由 MMOwner.onChange 按真实站长身份控制，只是体验，
      不当作授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。本页不读取 localStorage.authUser，
      只读 localStorage.playerName，仅用于站长本人呼吸灯高亮、单游戏视图“你的成绩：第 N 名”与分页到上限时
      补拉自己的成绩文档，不参与登录/权限判断。公开榜不按昵称排除任何人（含站长默认名“毛毛”），只丢弃空名、
      非有限数、非正数或超过 SCORE_LIMITS 的成绩；分页到上限时不再整页报错，返回已取部分并提示“可能不完整”。
      修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限与只显示前 20 名的规则；
-     不要移除昵称拼接处的 escHtml 转义；改共享脚本/样式版本号时同步各引用页与 sw.js 的 CACHE_NAME；
+     不要移除昵称拼接处的 escHtml 转义；联机分区只用公开字段 name/wins/updatedAt（不展示/记录邮箱、uid、IP、房间码）；
+     改共享脚本/样式版本号时同步各引用页与 sw.js 的 CACHE_NAME；
      不要在注释中写 script 结束标签字面量，否则浏览器会提前结束内联脚本。 -->
 <head>
 <!-- 区块：文档头部资源 —— 字符集、站点配置、访问门禁、图标与公共样式。
@@ -55,6 +62,30 @@
     outline-offset: 2px;
     border-color: var(--mm-focus, #2b6fe0);
   }
+  /* 区块：联机胜场独立分区（.online-rank-* 只作用于下方联机卡片；不改上方本地榜的 .rank-* / .mm-rank-* 样式）。
+     颜色全部走 --mm-* token，亮暗一致；窄屏不横向溢出：名字/时间可换行，胜场不换行。 */
+  .online-rank-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
+  .online-rank-head h2 { margin: 0; color: var(--mm-ink, #2c2540); font-size: 17px; font-weight: 750; line-height: 1.4; }
+  .online-rank-note { margin: 4px 0 0; color: var(--mm-muted, #6d6580); font-size: 12.5px; line-height: 1.65; }
+  .online-rank-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .online-rank-tab { min-height: 44px; padding: 0 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 999px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); color: var(--mm-ink, #2c2540); font: inherit; font-size: 13px; font-weight: 650; line-height: 1.2; cursor: pointer; }
+  .online-rank-tab:hover { border-color: var(--mm-line-strong, rgba(56, 35, 98, .22)); }
+  .online-rank-tab:focus-visible { outline: 3px solid var(--mm-focus, #2b6fe0); outline-offset: 2px; }
+  .online-rank-tab[aria-pressed="true"] { border-color: var(--mm-brand, #7c5cbf); background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); }
+  .online-rank-go-note { margin: 0; color: var(--mm-muted, #6d6580); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+  .online-rank-go-note[hidden] { display: none; }
+  .online-rank-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; min-height: 1.5em; }
+  .online-rank-msg { margin: 0; color: var(--mm-muted, #6d6580); font-size: 13.5px; text-align: center; line-height: 1.7; overflow-wrap: anywhere; }
+  .online-rank-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .online-rank-list:empty { display: none; }
+  .online-rank-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: var(--mm-radius-sm, 14px); background: var(--mm-surface-2, rgba(251, 249, 254, .62)); text-align: left; }
+  .online-rank-place { color: var(--mm-muted, #6d6580); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+  .online-rank-who { min-width: 0; display: grid; gap: 2px; }
+  .online-rank-name { min-width: 0; color: var(--mm-ink, #2c2540); font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+  .online-rank-time { color: var(--mm-muted, #6d6580); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  .online-rank-wins { color: var(--mm-brand-strong, #6446aa); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 14px; font-weight: 750; white-space: nowrap; }
+  .online-rank-foot { margin: 0; color: var(--mm-muted, #6d6580); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+  .online-rank-status [hidden] { display: none; }
 </style>
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -119,9 +150,39 @@
       <!-- 说明：榜单数据来自 Firestore；站长登录后可能显示「管理」入口 -->
     </div>
   </section>
+
+  <!-- 区块：联机胜场独立分区 —— 账号登录联机（真实账号）的 4 款棋类服务端确认胜场；数据来自后端
+       GET /api/online/leaderboard（只读），不并入上方本地榜、不读写 Firestore scores；免登录游客永不上榜。
+       加载/失败/空榜只更新 #onlineRankMsg / #onlineRankList / #onlineRankRetry，不影响本地榜。 -->
+  <section class="mm-section mm-section--tight" aria-labelledby="onlineRankTitle">
+    <div class="mm-container">
+      <div class="mm-card mm-rank-panel online-rank-panel">
+        <div class="online-rank-head">
+          <div>
+            <h2 id="onlineRankTitle">联机胜场</h2>
+            <p class="online-rank-note">账号登录联机（真实账号）成绩，免登录游客不上榜；休闲榜，仅供娱乐，不防作弊。</p>
+          </div>
+          <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="onlineRankRefresh">刷新</button>
+        </div>
+        <div class="online-rank-tabs" role="group" aria-label="选择联机游戏">
+          <button type="button" class="online-rank-tab" data-online-game="chess" aria-pressed="true">国际象棋</button>
+          <button type="button" class="online-rank-tab" data-online-game="gomoku" aria-pressed="false">五子棋</button>
+          <button type="button" class="online-rank-tab" data-online-game="go" aria-pressed="false">围棋</button>
+          <button type="button" class="online-rank-tab" data-online-game="tictactoe" aria-pressed="false">井字棋</button>
+        </div>
+        <p class="online-rank-go-note" id="onlineRankGoNote" hidden>联机榜只记录服务端确认的胜场，不按目数计分（本地围棋榜仍按目）。</p>
+        <div class="online-rank-status">
+          <p class="online-rank-msg" id="onlineRankMsg" role="status" aria-live="polite">正在加载联机胜场…</p>
+          <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="onlineRankRetry" hidden>重试</button>
+        </div>
+        <ol class="online-rank-list" id="onlineRankList" aria-label="联机胜场榜（按胜场从高到低，最多 50 名）" aria-busy="false"></ol>
+        <p class="online-rank-foot">成绩来自服务端结算的账号联机对局，按胜场从高到低最多显示 50 名；联机围棋只计服务端确认的胜场。本分区独立于上方本地成绩榜，不影响 9 款本地成绩的含义与展示。</p>
+      </div>
+    </div>
+  </section>
 </main>
 
-<!-- 区块：排行榜内联脚本 —— 本文件唯一的数据逻辑；页面另有上方仅本页用的最小 <style> 布局，按钮显隐样式在属性里。
+<!-- 区块：本地榜内联脚本 —— 上方本地榜（9 款，Firestore scores）的数据逻辑；下方「联机胜场」分区由页面末尾独立的第二段内联脚本负责，两者互不读写对方数据。页面另有上方仅本页用的最小 <style> 布局，按钮显隐样式在属性里。
      依赖 DOM：#gameSel、#msg、#list、#adminBtn；依赖浏览器 localStorage、TextDecoder、fetch、
      AbortController 与 Firestore REST（FS_BASE 只是项目地址，FS_KEY 是公开 Web API key，不是管理密钥）。
      所有远程调用均为只读 GET；失败时只更新页面提示，不改云端或本地持久化数据。 -->
@@ -666,6 +727,184 @@ function loadRank(seq) {
     });
 }
 
+</script>
+
+<script>
+/* ============================================================================
+   内联脚本：games/ranking.html 联机胜场分区（独立于上方本地榜）
+   【用途】四个标签页（国际象棋/五子棋/围棋/井字棋）读取后端只读联机胜场榜并渲染；
+    只展示 name/wins/updatedAt；免登录游客永不上榜；围棋单位为「胜」并显示“不按目”小字。
+   【数据来源】GET {API_BASE}/api/online/leaderboard?game=...；API_BASE 默认
+    https://maomao-admin-api.onrender.com，可用 window.MM_ONLINE_API_BASE 覆盖（与 online-client.js 一致）。
+   仅只读 GET，不请求 Firestore、不写任何存储、不发管理凭据。
+   【失败处理】15 秒超时/网络/HTTP/坏数据 → 只在该分区显示可读错误与「重试」按钮，不阻塞本地榜。
+   【安全】名字/时间/胜场一律用 textContent 写入，不拼 innerHTML；只读取公开字段。
+   【修改注意】不要改动上方本地榜脚本/样式/数据；标签保持原生 button（键盘可操作）；不引入第三方库。
+   ========================================================================== */
+(function () {
+  "use strict";
+  var DEFAULT_API_BASE = "https://maomao-admin-api.onrender.com";
+  var TIMEOUT_MS = 15000;
+  var MAX_ROWS = 50;
+  var GAMES = [
+    { id: "chess", label: "国际象棋", note: "" },
+    { id: "gomoku", label: "五子棋", note: "" },
+    { id: "go", label: "围棋", note: "联机榜只记录服务端确认的胜场，不按目数计分（本地围棋榜仍按目）。" },
+    { id: "tictactoe", label: "井字棋", note: "" }
+  ];
+  var apiBase = (typeof window.MM_ONLINE_API_BASE === "string" && window.MM_ONLINE_API_BASE)
+    ? window.MM_ONLINE_API_BASE : DEFAULT_API_BASE;
+  apiBase = String(apiBase).replace(/\/+$/, "");
+
+  var listEl = document.getElementById("onlineRankList");
+  var msgEl = document.getElementById("onlineRankMsg");
+  var retryEl = document.getElementById("onlineRankRetry");
+  var noteEl = document.getElementById("onlineRankGoNote");
+  var refreshEl = document.getElementById("onlineRankRefresh");
+  var tabEls = Array.prototype.slice.call(document.querySelectorAll("[data-online-game]"));
+  if (!listEl || !msgEl || !tabEls.length) return;
+
+  var seq = 0;
+  var current = "chess";
+
+  function metaOf(id) {
+    for (var i = 0; i < GAMES.length; i++) if (GAMES[i].id === id) return GAMES[i];
+    return GAMES[0];
+  }
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+  function formatTime(ms) {
+    if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "";
+    var d = new Date(ms);
+    if (isNaN(d.getTime())) return "";
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+  function setTabs() {
+    tabEls.forEach(function (tab) {
+      tab.setAttribute("aria-pressed", tab.getAttribute("data-online-game") === current ? "true" : "false");
+    });
+  }
+  function setBusy(busy) {
+    try { listEl.setAttribute("aria-busy", busy ? "true" : "false"); } catch (e) {}
+  }
+  function clearList() {
+    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+  }
+  function normalizeEntries(data) {
+    if (!data || data.ok !== true || !Array.isArray(data.entries)) return null;
+    var out = [];
+    for (var i = 0; i < data.entries.length; i++) {
+      var e = data.entries[i];
+      if (!e || typeof e.name !== "string" || !e.name.trim()) continue;
+      var wins = Number(e.wins);
+      if (!isFinite(wins) || wins <= 0) continue;
+      var updatedAt = Number(e.updatedAt);
+      out.push({
+        name: e.name.trim().slice(0, 32),
+        wins: Math.floor(wins),
+        updatedAt: isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0
+      });
+    }
+    out.sort(function (a, b) { return (b.wins - a.wins) || (b.updatedAt - a.updatedAt); });
+    return out.slice(0, MAX_ROWS);
+  }
+  function renderRows(entries) {
+    clearList();
+    var frag = document.createDocumentFragment();
+    entries.forEach(function (e, i) {
+      var li = document.createElement("li");
+      li.className = "online-rank-row";
+      var place = document.createElement("span");
+      place.className = "online-rank-place";
+      place.textContent = String(i + 1);
+      var who = document.createElement("span");
+      who.className = "online-rank-who";
+      var name = document.createElement("span");
+      name.className = "online-rank-name";
+      name.textContent = e.name;
+      var time = document.createElement("span");
+      time.className = "online-rank-time";
+      var when = formatTime(e.updatedAt);
+      time.textContent = when ? "更新 " + when : "更新时间未记录";
+      who.appendChild(name);
+      who.appendChild(time);
+      var wins = document.createElement("span");
+      wins.className = "online-rank-wins";
+      wins.textContent = e.wins + " 胜";
+      li.appendChild(place);
+      li.appendChild(who);
+      li.appendChild(wins);
+      frag.appendChild(li);
+    });
+    listEl.appendChild(frag);
+  }
+  function load(gameId) {
+    var meta = metaOf(gameId);
+    var mySeq = ++seq;
+    current = meta.id;
+    setTabs();
+    noteEl.textContent = meta.note || "";
+    noteEl.hidden = !meta.note;
+    retryEl.hidden = true;
+    clearList();
+    setBusy(true);
+    msgEl.textContent = "正在加载" + meta.label + "联机胜场…";
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () {
+      if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+    }, TIMEOUT_MS);
+    var url = apiBase + "/api/online/leaderboard?game=" + encodeURIComponent(meta.id) + "&t=" + Date.now();
+    fetch(url, { method: "GET", headers: { "Accept": "application/json" }, signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) {
+        if (!r.ok) {
+          var he = new Error("HTTP " + r.status);
+          he.code = "HTTP_" + r.status;
+          throw he;
+        }
+        return r.json();
+      })
+      .then(function (data) {
+        if (mySeq !== seq) return;
+        var entries = normalizeEntries(data);
+        if (!entries) {
+          var pe = new Error("bad payload");
+          pe.code = "BAD_PAYLOAD";
+          throw pe;
+        }
+        setBusy(false);
+        if (!entries.length) {
+          msgEl.textContent = meta.label + "还没有账号联机胜场上榜，赢下一场就会出现在这里。";
+          return;
+        }
+        renderRows(entries);
+        msgEl.textContent = "共 " + entries.length + " 位账号上榜（" + meta.label + "，按胜场从高到低，最多 50 名）。";
+      })
+      .catch(function (err) {
+        if (mySeq !== seq) return;
+        setBusy(false);
+        clearList();
+        var timedOut = !!(err && err.name === "AbortError");
+        msgEl.textContent = timedOut
+          ? "联机榜加载超时，服务器可能正在唤醒（首次访问约需 7–50 秒），请稍后点“重试”。"
+          : "联机榜暂时没加载出来，服务器可能正在唤醒或网络不稳，请稍后点“重试”。";
+        retryEl.hidden = false;
+      })
+      .then(function () { clearTimeout(timer); }, function () { clearTimeout(timer); });
+  }
+
+  tabEls.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      load(tab.getAttribute("data-online-game"));
+    });
+  });
+  if (retryEl) retryEl.addEventListener("click", function () { load(current); });
+  if (refreshEl) refreshEl.addEventListener("click", function () { load(current); });
+  window.MMOnlineRank = {
+    refresh: function () { load(current); },
+    load: function (gameId) { load(gameId); },
+    games: GAMES
+  };
+  load(current);
+})();
 </script>
 
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
