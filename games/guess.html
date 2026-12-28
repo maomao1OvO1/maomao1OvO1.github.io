@@ -43,174 +43,344 @@
 
 <style>
 
-/* 区块：全局基础版式：body 负责全部可见内容的居中与无衬线字体；亮色为默认配色，深色样式集中在下方覆盖。 */
-/* 全局：让页面内容居中，并统一使用无衬线字体 */
-body {
+/* ============================================================================
+   games/guess.html —— 2026-12-29 第二阶段 B 组
+   视觉：第一版「星屑软陶」——深紫/梅子星屑光场、毛玻璃软陶面板（上浅下深 +
+   深色陶土底沿）、奶油白粗图形、四角星与星屑、青绿/粉/金点缀。
+   只写本页专属 class（guess-* / .game-box），共享外壳/按钮/弹窗由 game-layout.css
+   与 game-ui.js 负责；不改任何玩法、计次、上报与无障碍标记。
+   ========================================================================== */
 
-    text-align: center;
-
-    font-family: Arial;
-
+/* ---------- 1) 亮暗 token ---------- */
+body.guess-page{
+  --gg-ink:#271532;
+  --gg-ink-2:#57436b;
+  --gg-muted:#6b5a82;
+  --gg-cream:#FFF8EC;
+  --gg-panel-a:rgba(255,252,255,.92);
+  --gg-panel-b:rgba(243,233,253,.84);
+  --gg-panel-line:rgba(84,52,112,.18);
+  --gg-panel-hi:rgba(255,255,255,.88);
+  --gg-panel-edge:rgba(78,45,108,.34);
+  --gg-panel-glow:rgba(255,168,202,.34);
+  --gg-shadow:rgba(64,34,94,.18);
+  --gg-star-a:rgba(155,79,130,.42);
+  --gg-star-b:rgba(21,115,109,.34);
+  --gg-star-c:rgba(154,101,32,.36);
+  --gg-halo-1:rgba(255,168,202,.46);
+  --gg-halo-2:rgba(92,208,198,.32);
+  --gg-gold:#9A6520;
+  --gg-gold-bright:#F2C97B;
+  --gg-pink:#B7355E;
+  --gg-pink-bright:#F18BA8;
+  --gg-teal:#15736D;
+  --gg-teal-bright:#38B9AE;
+  --gg-field-a:#FFFDF8;
+  --gg-field-b:#EFE0D0;
+  --gg-field-ink:#2b1b42;
+  --gg-field-line:#C7A78A;
+  --gg-readout-a:rgba(255,253,255,.94);
+  --gg-readout-b:rgba(238,225,251,.88);
+  --gg-readout-line:rgba(84,52,112,.16);
+  --gg-soft-a:#FFFAFF;
+  --gg-soft-b:#E8DAF7;
+  --gg-soft-ink:#3B2452;
+  --gg-soft-edge:rgba(84,53,112,.42);
+  --gg-soft-line:rgba(84,53,112,.24);
+  --gg-focus:#1D6571;
+  --gg-focus-ring:rgba(29,101,113,.32);
+  --gg-chip-a:#FFF0C8;
+  --gg-chip-b:#DCA64C;
+  --gg-chip-ink:#2A163F;
+  --gg-chip-edge:#8A5A24;
+  --gg-glyph:#7A3F5E;
+}
+body.dark-mode.guess-page,
+html[data-theme="dark"] body.guess-page{
+  --gg-ink:#F8F2FF;
+  --gg-ink-2:#D9CDEB;
+  --gg-muted:#B6A7CD;
+  --gg-panel-a:rgba(56,38,84,.93);
+  --gg-panel-b:rgba(28,17,45,.94);
+  --gg-panel-line:rgba(232,216,255,.20);
+  --gg-panel-hi:rgba(255,255,255,.14);
+  --gg-panel-edge:#120a20;
+  --gg-panel-glow:rgba(192,107,216,.30);
+  --gg-shadow:rgba(4,2,10,.52);
+  --gg-star-a:rgba(255,238,200,.82);
+  --gg-star-b:rgba(143,235,213,.55);
+  --gg-star-c:rgba(255,168,207,.60);
+  --gg-halo-1:rgba(192,107,216,.34);
+  --gg-halo-2:rgba(70,196,175,.22);
+  --gg-gold:#F2C97B;
+  --gg-gold-bright:#FFE1A3;
+  --gg-pink:#F18BA8;
+  --gg-pink-bright:#FFB7CE;
+  --gg-teal:#7FE0CF;
+  --gg-teal-bright:#A8F3E8;
+  --gg-field-a:#3D2B56;
+  --gg-field-b:#261A3A;
+  --gg-field-ink:#FFF8EC;
+  --gg-field-line:rgba(232,216,255,.26);
+  --gg-readout-a:rgba(58,40,86,.92);
+  --gg-readout-b:rgba(27,17,44,.94);
+  --gg-readout-line:rgba(232,216,255,.18);
+  --gg-soft-a:#5B3F83;
+  --gg-soft-b:#3A2758;
+  --gg-soft-ink:#FFF8EC;
+  --gg-soft-edge:#1A0F2C;
+  --gg-soft-line:rgba(232,216,255,.22);
+  --gg-focus:#FFD56E;
+  --gg-focus-ring:rgba(255,213,110,.28);
+  --gg-chip-a:#FFE9B7;
+  --gg-chip-b:#D9A249;
+  --gg-chip-ink:#2A163F;
+  --gg-chip-edge:#6C461B;
+  --gg-glyph:#FFD9E6;
 }
 
-/* 区块：游戏主体卡片 .game-box（#guess 与 #result 的外层容器）：半透明背景、毛玻璃模糊和圆角；使用 min()、border-box 实现手机端不横向溢出。 */
-/* 游戏主体卡片：居中、宽度有上限但能随屏幕收缩、圆角 + 浅灰背景，把整个游戏装在卡片里
-   ------------------------------------------------------------------
-   【2026-10-14 手机端适配】原来写死 width:300px，而 padding:30px 用的是默认的
-   content-box（内边距额外再加）—— 卡片真实占位 = 300 + 30 × 2 = 360px，
-   再叠上 body 默认的左右各 8px 边距，屏幕可用宽不足 360px 时整页就会横向滚动。
-   改法（两条必须一起上，少一条都还会溢出）：
-     ① box-sizing:border-box：让 width 把内边距算进去。原来「写 300、实占 360」，
-        量出来的和写着的对不上，是这类溢出最容易被忽略的根源；
-     ② width:min(360px, calc(100vw - 48px))：360px 恰好等于桌面端原来的真实占位
-        宽度（300 内容 + 左右各 30 内边距），所以桌面端视觉完全不变；
-        窄屏时取 calc(100vw - 48px)，左右各留 24px 呼吸位，宽到哪都塞得下。
-   ------------------------------------------------------------------ */
-.game-box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
+/* ---------- 2) 页面底：星屑/光团装饰层（固定，不拦点击） ---------- */
+body.guess-page{
+  min-height:100vh;
+  margin:0;
+  text-align:center;
+  font-family:var(--mmg-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  color:var(--gg-ink);
+  overflow-x:hidden;
+}
+.guess-stars{
+  position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden;
+  background-image:
+    radial-gradient(circle, var(--gg-star-a) 0 1.5px, transparent 2.2px),
+    radial-gradient(circle, var(--gg-star-b) 0 1px, transparent 1.7px),
+    radial-gradient(circle, var(--gg-star-c) 0 1.2px, transparent 1.9px);
+  background-size:161px 149px, 113px 127px, 83px 97px;
+  background-position:18px 24px, 72px 61px, 37px 11px;
+  opacity:.55;
+  -webkit-mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,.7) 55%, transparent 100%);
+  mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,.7) 55%, transparent 100%);
+}
+.guess-stars::before,
+.guess-stars::after{content:""; position:absolute; border-radius:50%;}
+.guess-stars::before{width:440px; height:440px; left:-150px; top:-170px; background:radial-gradient(circle, var(--gg-halo-1), transparent 66%);}
+.guess-stars::after{width:400px; height:400px; right:-170px; top:14%; background:radial-gradient(circle, var(--gg-halo-2), transparent 66%);}
 
-    box-sizing: border-box;
+/* ---------- 3) 返回入口 / 页首 ---------- */
+.back-home{
+  position:fixed; top:16px; right:16px; z-index:30;
+  display:inline-flex; align-items:center; gap:6px; min-height:44px;
+  padding:0 14px; border-radius:14px; text-decoration:none;
+  font-size:14px; font-weight:800; color:var(--gg-soft-ink);
+  background:linear-gradient(180deg, var(--gg-soft-a), var(--gg-soft-b));
+  border:1px solid var(--gg-soft-line);
+  box-shadow:0 3px 0 var(--gg-soft-edge), 0 8px 16px rgba(40,20,70,.22), inset 0 1px 0 rgba(255,255,255,.55);
+}
+.back-home img{width:22px; height:22px; flex:none;}
+.guess-box{position:relative; z-index:1;}
+.guess-hero{
+  position:relative; z-index:1;
+  width:min(720px, calc(100vw - 32px));
+  margin:0 auto; padding:26px 0 8px;
+}
+.guess-kicker{
+  display:inline-flex; align-items:center; gap:7px; margin:0 0 12px;
+  padding:6px 12px; border-radius:999px;
+  border:1px solid var(--gg-panel-line);
+  background:var(--gg-panel-a);
+  color:var(--gg-ink-2);
+  font-size:12px; font-weight:800; letter-spacing:.07em;
+  box-shadow:inset 0 1px 0 var(--gg-panel-hi), 0 6px 14px rgba(40,20,70,.10);
+}
+.clay-star{width:14px; height:14px; flex:none; color:var(--gg-gold-bright);}
+.guess-lead{
+  max-width:34em; margin:0 auto;
+  font-size:clamp(14px, 2.6vw, 16px); line-height:1.75;
+  color:var(--gg-ink-2);
+}
+.guess-actions{display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin:14px 0 2px;}
 
-    margin: 80px auto;
-
-    width: min(360px, calc(100vw - 48px));
-
-    padding: 30px;
-
-    border-radius: 20px;
-
-    background: rgba(251, 249, 254, .62);
-
+/* ---------- 4) 软陶按钮：上浅下深 + 深色陶土底沿 + 高光/内阴影 ---------- */
+body.guess-page .guess-btn.mm-btn{
+  min-height:48px; padding:0 20px; border-radius:16px; border:1px solid transparent;
+  font-family:inherit; font-size:15px; font-weight:800; letter-spacing:.01em;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  transition:transform .13s ease, filter .13s ease, box-shadow .13s ease;
+}
+body.guess-page .guess-btn--gold.mm-btn{
+  color:#2A163F !important;
+  background:linear-gradient(180deg, #FFF0C8 0%, #F3C873 48%, #DCA64C 100%) !important;
+  border-color:rgba(255,255,255,.45) !important;
+  box-shadow:0 4px 0 #7A4A2F, 0 8px 14px rgba(60,30,10,.25), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -3px 5px rgba(120,70,30,.20) !important;
+}
+body.guess-page .guess-btn--gold.mm-btn:hover{filter:brightness(1.05);}
+body.guess-page .guess-btn--gold.mm-btn:active{
+  transform:translateY(2px) !important;
+  box-shadow:0 2px 0 #7A4A2F, 0 4px 8px rgba(60,30,10,.22), inset 0 1px 0 rgba(255,255,255,.55) !important;
+}
+body.guess-page .guess-btn--soft.mm-btn{
+  color:var(--gg-soft-ink) !important;
+  background:linear-gradient(180deg, var(--gg-soft-a), var(--gg-soft-b)) !important;
+  border-color:var(--gg-soft-line) !important;
+  box-shadow:0 4px 0 var(--gg-soft-edge), 0 8px 14px rgba(40,20,70,.16), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -3px 5px rgba(30,14,54,.14) !important;
+}
+body.guess-page .guess-btn--soft.mm-btn:active{
+  transform:translateY(2px) !important;
+  box-shadow:0 2px 0 var(--gg-soft-edge), 0 4px 8px rgba(40,20,70,.14), inset 0 1px 0 rgba(255,255,255,.5) !important;
+}
+body.guess-page .guess-btn--plum.mm-btn{
+  color:#FFF8EC !important;
+  background:linear-gradient(180deg, #8A63C4 0%, #603D98 48%, #452B73 100%) !important;
+  border-color:rgba(255,255,255,.20) !important;
+  box-shadow:0 4px 0 #28183F, 0 8px 14px rgba(20,10,36,.30), inset 0 2px 0 rgba(255,255,255,.32), inset 0 -3px 5px rgba(18,8,36,.28) !important;
+}
+body.guess-page .guess-btn--plum.mm-btn:active{
+  transform:translateY(2px) !important;
+  box-shadow:0 2px 0 #28183F, 0 4px 8px rgba(20,10,36,.26), inset 0 1px 0 rgba(255,255,255,.26) !important;
 }
 
-/* 区块：输入控件 input：固定宽、圆角边框；这是 #guess 的亮色默认外观，深色背景和文字在下方主题规则里覆盖。 */
-/* 数字输入框：限定宽度、内边距与圆角边框 */
-input {
+/* ---------- 5) 游戏面板（毛玻璃 + 软陶底沿 + 星屑角纹） ---------- */
+.game-box.guess-panel{
+  position:relative; z-index:1; box-sizing:border-box;
+  width:min(460px, calc(100vw - 32px));
+  margin:14px auto 48px;
+  padding:16px 20px 22px;
+  border-radius:28px;
+  border:1px solid var(--gg-panel-line);
+  background:
+    radial-gradient(90% 60% at 12% 0%, var(--gg-panel-hi), transparent 46%),
+    radial-gradient(circle at 86% 6%, var(--gg-panel-glow), transparent 44%),
+    linear-gradient(170deg, var(--gg-panel-a), var(--gg-panel-b));
+  -webkit-backdrop-filter:blur(20px) saturate(150%);
+  backdrop-filter:blur(20px) saturate(150%);
+  box-shadow:
+    0 6px 0 var(--gg-panel-edge),
+    0 20px 38px var(--gg-shadow),
+    inset 0 2px 0 var(--gg-panel-hi),
+    inset 0 -4px 8px rgba(20,8,36,.10);
+  color:var(--gg-ink);
+  text-align:center;
+  overflow:hidden;
+}
+.game-box.guess-panel::before{
+  content:""; position:absolute; inset:0; pointer-events:none; opacity:.5;
+  background-image:
+    radial-gradient(circle, var(--gg-star-a) 0 1.1px, transparent 1.7px),
+    radial-gradient(circle, var(--gg-star-b) 0 .9px, transparent 1.5px);
+  background-size:58px 52px, 86px 74px;
+  background-position:10px 14px, 40px 36px;
+  -webkit-mask-image:radial-gradient(120% 80% at 80% 8%, #000, transparent 62%);
+  mask-image:radial-gradient(120% 80% at 80% 8%, #000, transparent 62%);
+}
+.game-box.guess-panel > *{position:relative; z-index:1;}
+.guess-panel-head{display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:44px;}
+.guess-panel-title{
+  display:inline-flex; align-items:center; gap:7px;
+  font-size:12.5px; font-weight:800; letter-spacing:.08em; color:var(--gg-ink-2);
+}
+.guess-panel-title .clay-star{width:13px; height:13px;}
+body.guess-page .game-sfx-toggle{
+  border-radius:14px; border:1px solid var(--gg-soft-line);
+  background:linear-gradient(180deg, var(--gg-soft-a), var(--gg-soft-b));
+  color:var(--gg-soft-ink) !important;
+  box-shadow:0 3px 0 var(--gg-soft-edge), 0 6px 10px rgba(40,20,70,.16), inset 0 1px 0 rgba(255,255,255,.5);
+  font-weight:800;
+}
+body.guess-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 
-    width: 100px;
+/* ---------- 6) 软陶靶心徽章（内联 SVG，非 emoji） ---------- */
+.guess-target{
+  position:relative; width:112px; height:112px; margin:6px auto 2px;
+  display:grid; place-items:center;
+}
+.guess-target svg{width:100%; height:100%; display:block; filter:drop-shadow(0 10px 14px rgba(30,12,50,.28));}
+.guess-target-chip{
+  position:absolute; left:50%; bottom:-2px; transform:translateX(-50%);
+  padding:2px 9px; border-radius:999px; white-space:nowrap;
+  font-size:11px; font-weight:800; letter-spacing:.02em; line-height:1.5;
+  color:var(--gg-chip-ink);
+  background:linear-gradient(180deg, var(--gg-chip-a), var(--gg-chip-b));
+  border:1px solid rgba(255,255,255,.5);
+  box-shadow:0 2px 0 var(--gg-chip-edge), inset 0 1px 0 rgba(255,255,255,.7);
+}
+.guess-prompt{margin:10px 0 2px; font-size:15px; font-weight:750; line-height:1.6; color:var(--gg-ink);}
 
-    padding: 8px;
+/* ---------- 7) 输入与「猜一下」：暖陶输入槽 + 金陶按钮 ---------- */
+.guess-form{display:flex; flex-direction:column; align-items:center; gap:10px; margin:10px auto 2px; width:100%;}
+.guess-label{font-size:12px; font-weight:800; letter-spacing:.08em; color:var(--gg-ink-2);}
+#guess{
+  width:min(210px, 100%); height:54px; padding:0 14px; box-sizing:border-box;
+  border-radius:18px; border:1.5px solid var(--gg-field-line);
+  background:linear-gradient(180deg, var(--gg-field-a), var(--gg-field-b));
+  color:var(--gg-field-ink);
+  font-family:inherit; font-size:24px; font-weight:800; text-align:center;
+  box-shadow:inset 0 3px 5px rgba(40,18,60,.18), inset 0 -1px 0 rgba(255,255,255,.35), 0 2px 0 rgba(255,255,255,.30);
+  outline:none; -webkit-appearance:textfield; appearance:textfield;
+}
+#guess::placeholder{color:var(--gg-muted); opacity:.8;}
+#guess::-webkit-outer-spin-button,
+#guess::-webkit-inner-spin-button{-webkit-appearance:none; margin:0;}
+#guess:focus-visible{
+  border-color:var(--gg-focus);
+  box-shadow:0 0 0 3px var(--gg-focus-ring), inset 0 3px 5px rgba(40,18,60,.18);
+}
+.guess-form button[type="submit"]{width:min(210px, 100%);}
 
-    border-radius: 10px;
+/* ---------- 8) 提示文案 / 结果反馈区 ---------- */
+.guess-readout{
+  display:flex; align-items:center; gap:10px; text-align:left;
+  margin:14px 0 0; padding:11px 13px; min-height:60px;
+  border-radius:18px; border:1px solid var(--gg-readout-line);
+  background:linear-gradient(180deg, var(--gg-readout-a), var(--gg-readout-b));
+  box-shadow:inset 0 2px 0 var(--gg-panel-hi), inset 0 -2px 0 rgba(20,8,36,.08);
+}
+.guess-readout-label{
+  flex:none; align-self:flex-start; margin-top:2px;
+  padding:3px 9px; border-radius:999px;
+  font-size:11px; font-weight:800; color:var(--gg-chip-ink);
+  background:linear-gradient(180deg, var(--gg-chip-a), var(--gg-chip-b));
+  border:1px solid rgba(255,255,255,.45);
+  box-shadow:0 2px 0 var(--gg-chip-edge);
+}
+#result{
+  flex:1 1 auto; min-height:1.5em; margin:0;
+  font-size:16px; font-weight:800; line-height:1.5; color:var(--gg-ink);
+  overflow-wrap:anywhere;
+}
+#result:empty::before{content:"把数字输进去，看看太大还是太小"; color:var(--gg-muted); font-weight:600; font-size:13.5px;}
+.guess-foot{margin:12px 0 0; font-size:12.5px; line-height:1.7; color:var(--gg-muted);}
 
-    border: 1px solid #ccc;
-
+/* ---------- 9) 无障碍：视觉隐藏 h2 + 旧页保留的焦点环 ---------- */
+.guess-sr-only{
+  position:absolute !important; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;
+}
+.guess-box input:focus-visible, .guess-box button:focus-visible,
+.back-home:focus-visible, .mm-back-home:focus-visible{
+  outline:3px solid var(--gg-focus); outline-offset:2px;
 }
 
-/* 区块：提交按钮 button：与输入框留间距的圆角样式，只负责触发内联 onclick 的 checkGuess()，不承载游戏状态。 */
-/* 「猜一下」按钮：与输入框留出间距，圆角胶囊样式 */
-button {
-
-    margin-top: 15px;
-
-    padding: 10px 20px;
-
-    border-radius: 20px;
-
-    border: none;
-
-    cursor: pointer;
-
+/* ---------- 10) 小屏与减弱动效 ---------- */
+@media (max-width: 420px){
+  .guess-hero{padding-top:20px;}
+  .game-box.guess-panel{padding:14px 14px 18px; border-radius:24px; margin-bottom:40px;}
+  .guess-actions .mm-btn{flex:1 1 auto;}
+  .back-home{top:12px; right:12px; padding:0 11px; font-size:13px;}
+  .back-home img{width:20px; height:20px;}
+}
+@media (prefers-reduced-motion: reduce){
+  .guess-target svg, .guess-stars{animation:none !important;}
 }
 
-/* 过渡预留：空 #result 也保留一行高度，让每次猜完都能先淡出旧反馈、再换文案淡入，第一次出提示时卡片也不跳高。 */
-#result {
-    min-height: 1.5em;
+/* ---------- 11) 标题旁的软陶徽章 ---------- */
+.guess-badge{
+  display:inline-flex; align-items:center; padding:5px 11px; border-radius:999px;
+  font-size:12.5px; font-weight:800; letter-spacing:.02em; line-height:1.4;
+  color:var(--gg-chip-ink);
+  background:linear-gradient(180deg, var(--gg-chip-a), var(--gg-chip-b));
+  border:1px solid rgba(255,255,255,.5);
+  box-shadow:0 3px 0 var(--gg-chip-edge), inset 0 1px 0 rgba(255,255,255,.7), 0 6px 10px rgba(60,30,10,.16);
+  vertical-align:middle;
 }
-
-/* 【无障碍 P1-27】全站外壳 site-shell 的页脚有 h3「页面 / 做的东西」，而本页 h1 之后没有 h2 → 标题跳级（axe heading-order）。
-   在 h1 后的正文里放一个视觉隐藏的 h2 分组（猜数字怎么玩），层级变成 h1→h2→h3。
-   视觉隐藏样式与全站 .mm-sr-only 一致：读屏可读、屏幕上不占位。 */
-.guess-sr-only {
-    position: absolute !important;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-}
-
-/* 【无障碍 P0/P1-27】键盘焦点可见：输入框、按钮、返回入口统一 3px 亮蓝描边（深底约 7.7:1，亮底用深蓝 #3b5bdb）。
-   原来只靠浏览器默认 outline，这里显式给 :focus-visible，保证 320/390/1440 都看得清。 */
-.guess-box input:focus-visible, .guess-box button:focus-visible, .back-home:focus-visible, .mm-back-home:focus-visible {
-    outline: 3px solid #3b5bdb;
-    outline-offset: 2px;
-}
-body.dark-mode .guess-box input:focus-visible, body.dark-mode .guess-box button:focus-visible,
-body.dark-mode .back-home:focus-visible, body.dark-mode .mm-back-home:focus-visible {
-    outline-color: #8ab4ff;
-}
-/* 触控目标：返回小游戏链接与「猜一下」按钮最小 44px（2.5.8）。 */
-.back-home { min-height: 44px; display: inline-flex; align-items: center; }
-button { min-height: 44px; }
-
-/* 区块：悬浮返回入口 .back-home：固定在右上角，链接到小游戏大厅；共享外壳仍可能接管全站导航，这里保留原样式。 */
-/* ===== 返回小游戏按钮 ===== */
-
-/* 固定在右上角，链接回小游戏大厅 games.html */
-.back-home {
-
-    position: fixed;
-
-    top: 20px;
-
-    right: 20px;
-
-    background: #e5dcff;
-
-    color: #6543a5;
-
-    padding: 10px 15px;
-
-    border-radius: 20px;
-
-    text-decoration: none;
-
-    font-size: 16px;
-
-}
-
-/* 区块：亮暗主题覆盖：body.dark-mode 来自页面顶部主题脚本（localStorage 的 theme 键）；依次覆盖页面底色、卡片背景、输入框与按钮，保证深底浅字对比度。 */
-/* ===== 深色模式 ===== */
-
-/* 深色模式：整页背景变深色、文字变白 */
-body.dark-mode{
-
-    background:#121212;
-
-    color:#FBF9FE;
-
-}
-
-/* 深色模式下：卡片背景加深，避免刺眼 */
-.dark-mode .game-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
-
-    background: rgba(30, 30, 42, .72);
-
-}
-
-/* 深色模式下：输入框加深背景并描边，输入文字为白色 */
-.dark-mode input{
-
-    background:#222;
-
-    color:#FBF9FE;
-
-    border:1px solid #555;
-
-}
-
-/* 深色模式下：按钮用深灰底白字 */
-.dark-mode button{
-
-    background:#333;
-
-    color:#FBF9FE;
-
-}
-
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -244,7 +414,7 @@ body.dark-mode{
 <link rel="stylesheet" href="game-layout.css?v=1">
 </head>
 
-<body>
+<body class="guess-page">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站入口与主题恢复：mm-back-home 链接到主站，由 site-shell.js 增强；紧随其后的内联脚本读取 localStorage["theme"]，只有值为 light 才不加 dark-mode，让下方 style 的深色规则在首屏生效。 -->
@@ -276,41 +446,84 @@ if(localStorage.getItem("theme") !== "light"){
      header/nav/main/footer 与 skip link；这里把正文包进 <main id="gameMain">（site-shell 会复用已有的 main），
      并补一个视觉隐藏的 h2，修复 h1 直接跳到页脚 h3 的 heading-order。 -->
 <main id="gameMain" class="guess-box">
-<!-- 游戏主体：标题、提示文案、输入框、按钮、结果显示 -->
-<div class="game-box">
+<!-- 星屑装饰层：纯 CSS 光团/圆点，不拦点击、不参与语义（aria-hidden） -->
+<div class="guess-stars" aria-hidden="true"></div>
 
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-ui-target.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 猜数字</h1>
+<header class="guess-hero">
+<p class="guess-kicker"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 小游戏 · 星屑软陶</p>
+<!-- 标题保留原 h1 与站点原创靶心图标（不改图标）；右侧为软陶标签 -->
+<h1><img class="mm-emoji-icon" src="/assets/icons/icon-ui-target.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 猜数字 <span class="guess-badge">1–100 · 本地单机</span></h1>
+<p class="guess-lead">我已经想好了一个 1~100 的数字。每次输入一个整数，根据「太大 / 太小」的提示逼近答案，用的次数越少越好。</p>
 <h2 class="guess-sr-only">游戏说明与输入</h2>
+<div class="guess-actions">
+<a class="mm-btn guess-btn guess-btn--soft" href="../games.html">← 返回游戏大厅</a>
+<a class="mm-btn guess-btn guess-btn--plum" href="ranking.html">看看排行榜</a>
+</div>
+</header>
 
-<p>我已经想好了一个 1~100 的数字</p>
+<!-- 游戏主体：星屑软陶面板（上浅下深 + 深色陶土底沿 + 奶油高光）。标题、提示、输入、按钮与结果显示都装在面板里；
+     玩法、计次、单次 checkGuess 入口与 #result live 区保持原样。 -->
+<section class="game-box guess-panel" aria-label="猜数字游戏">
+<div class="guess-panel-head">
+<span class="guess-panel-title"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 星屑猜数台</span>
+<!-- 音效开关由 game-sfx.js 绑定；保留 data-game-sfx-toggle 与默认静音/记忆逻辑 -->
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+</div>
 
-<!-- 【无障碍 P0/P1-27】用 <form> 包住输入框与「猜一下」：键盘在输入框里按 Enter 就能提交（原无 form 时 Enter 无反应，
-     键盘用户必须 Tab 到按钮再按）。onsubmit 阻止页面跳转并调用同一个 checkGuess()；按钮 type="submit" 由表单提交统一触发一次，
-     鼠标/触摸/Enter 都只调用一次 checkGuess()（2026-12-28 修复此前 onclick+onsubmit 双重触发导致计次与音效×2）。 -->
+<!-- 纯内联 SVG 自绘的星屑软陶靶心徽章（非 emoji、非外链图片）：外圈金陶环 → 奶油陶芯 → 莓粉环 → 青绿靶心与四角星 -->
+<div class="guess-target" aria-hidden="true">
+<svg viewBox="0 0 120 120" focusable="false">
+<defs>
+<radialGradient id="ggTargetRim" cx="32%" cy="26%" r="82%">
+<stop offset="0" stop-color="#FFF3D6"/><stop offset=".45" stop-color="#F2C97B"/><stop offset="1" stop-color="#B9783F"/>
+</radialGradient>
+<radialGradient id="ggTargetCore" cx="35%" cy="28%" r="80%">
+<stop offset="0" stop-color="#FFFAF0"/><stop offset=".55" stop-color="#F6E9D6"/><stop offset="1" stop-color="#E3CDB2"/>
+</radialGradient>
+<linearGradient id="ggTargetPink" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#FFD0DC"/><stop offset="1" stop-color="#D2577E"/>
+</linearGradient>
+<linearGradient id="ggTargetTeal" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#B3F2E6"/><stop offset="1" stop-color="#2A9A90"/>
+</linearGradient>
+</defs>
+<circle cx="61" cy="64" r="53" fill="#2E163F" opacity=".22"/>
+<circle cx="60" cy="60" r="52" fill="url(#ggTargetRim)"/>
+<circle cx="60" cy="60" r="44" fill="url(#ggTargetCore)"/>
+<circle cx="60" cy="60" r="44" fill="none" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="2"/>
+<circle cx="60" cy="60" r="35" fill="url(#ggTargetPink)"/>
+<circle cx="60" cy="60" r="28" fill="url(#ggTargetCore)"/>
+<circle cx="60" cy="60" r="19" fill="url(#ggTargetTeal)"/>
+<path d="M60 47c1.3 7 4 9.8 10.6 11-6.6 1.2-9.3 4-10.6 11-1.3-7-4-9.8-10.6-11 6.6-1.2 9.3-4 10.6-11z" fill="#FFF6E2"/>
+<path d="M27 24c.7 3.7 2.1 5.2 5.6 5.8-3.5.6-4.9 2.1-5.6 5.8-.7-3.7-2.1-5.2-5.6-5.8 3.5-.6 4.9-2.1 5.6-5.8z" fill="#FFF1C6"/>
+<path d="M95 84c.6 3.2 1.8 4.5 4.8 5-3 .5-4.2 1.8-4.8 5-.6-3.2-1.8-4.5-4.8-5 3-.5 4.2-1.8 4.8-5z" fill="#C7F3EA"/>
+<circle cx="95" cy="27" r="2.2" fill="#FFB7CE"/>
+<circle cx="24" cy="92" r="2" fill="#FFE1A3"/>
+</svg>
+<span class="guess-target-chip">1–100</span>
+</div>
+
+<p class="guess-prompt">输入你的猜测</p>
+
+<!-- 【无障碍 P0/P1-27】用 <form> 包住输入框与「猜一下」：键盘在输入框里按 Enter 就能提交；
+     onsubmit 阻止页面跳转并调用同一个 checkGuess()，按钮 type="submit" 由表单提交统一触发一次。
+     不要再在按钮上挂 onclick，否则会恢复已修好的双触发 bug（计次 +2、音效 ×2）。 -->
 <form class="guess-form" onsubmit="checkGuess();return false;">
-<!-- 玩家输入所猜数字的文本框 -->
+<!-- 玩家输入所猜数字的文本框；外面可见 label 与 aria-label 同时存在，读屏名称不变 -->
+<label class="guess-label" for="guess">输入你猜的数字（1~100）</label>
 <input id="guess" type="number" inputmode="numeric" aria-label="输入你猜的数字（1~100）">
-
-<br>
-
-<!-- 点击后由外层 <form onsubmit="checkGuess();return false;"> 统一调用 checkGuess()；不要再在按钮上挂 onclick，
-     否则点击会先跑 onclick 再触发表单 submit（旧问题：一次猜测 count 被 +2、音效叠两次；2026-12-28 音效接入时修复为单入口）。 -->
-<button type="submit">
-
-猜一下
-
-</button>
+<!-- 点击后由外层 <form onsubmit="checkGuess();return false;"> 统一调用 checkGuess() -->
+<button type="submit" class="mm-btn guess-btn guess-btn--gold">猜一下</button>
 </form>
 
-<!-- 用于显示「太大 / 太小 / 猜中了」的反馈文字。
-     【无障碍 P1-10】#result 加 role="status" 与 aria-live="polite"：每次猜完的反馈（太大/太小/猜中了/请输入整数）
-     都会被读屏播报；showFeedback() 经 MMTransition.swap 回调写 textContent，最终写入的是同一节点，live 区域照常播报。
-     文案与计次规则不变，不会每次按键播报（只在点「猜一下」后写入）。 -->
-<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-
+<!-- 提示文案 / 结果反馈区：保留 #result 的 role="status" aria-live="polite" aria-atomic="true"；
+     文案仍由 checkGuess()/showFeedback() 原样写入（太大 / 太小 / 猜中了 / 非法输入）。 -->
+<div class="guess-readout">
+<span class="guess-readout-label">提示</span>
 <p id="result" role="status" aria-live="polite" aria-atomic="true"></p>
-
 </div>
+<p class="guess-foot">范围 1~100 的整数 · 猜中后自动记录成绩并上报排行榜</p>
+</section>
 </main>
 
 <!-- 区块：成绩上报依赖与主脚本：report.js?v=7 提供全局 reportScore(游戏id, 成绩)；它把合法成绩先放进本地待传队列，再尝试写排行榜。下方内联脚本负责出题、校验与计次。 -->

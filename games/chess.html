@@ -90,11 +90,13 @@ body{text-align:center;font-family:Arial;}
 /* 合法走法提示：在目标格中央画一个半透明圆点，pointer-events:none 防止挡住点击 */
 .cell.move-hint::after{content:'';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:18px;height:18px;border-radius:50%;background:rgba(30, 25, 41,0.35);pointer-events:none;z-index:1;}
 /* 上一步的起点/终点高亮（绿色系） */
-.cell.last-from{background-color:#aaffaa !important;}
-.cell.last-to{background-color:#66dd66 !important;}
-/* 正在被将军的王的格子：红色闪烁警示 */
-.cell.in-check{background-color:#ff6666 !important;animation:blink 0.8s infinite alternate;}
-@keyframes blink{from{background-color:#ff6666;}to{background-color:#ff0000;}}
+/* 2026-12-29 星屑软陶：上一步用软陶金描边+柔光、将军用莓粉脉冲（不再整格红/绿底，仍可读）；
+   详细配色在文件末尾 C 组美术段，这里保留旧类名与选中/合法着法逻辑不变。 */
+.cell.last-from{box-shadow:inset 0 0 0 3px #F2C97B, inset 0 0 16px rgba(242,201,123,.45);}
+.cell.last-to{box-shadow:inset 0 0 0 3px #F2C97B, inset 0 0 0 6px rgba(255,244,214,.55), inset 0 0 18px rgba(242,201,123,.5);}
+/* 正在被将军的王的格子：莓粉脉冲警示（软陶光晕，不再整格红闪） */
+.cell.in-check{animation:ch-check-pulse .85s ease-in-out infinite alternate;}
+@keyframes ch-check-pulse{from{box-shadow:inset 0 0 0 3px #FFB3C0, inset 0 0 16px rgba(255,120,150,.55);}to{box-shadow:inset 0 0 0 5px #FF4F76, inset 0 0 26px rgba(255,80,120,.82);}}
 /* 区块：按钮与暗色主题：button 的圆角外观；body.dark-mode 由顶部脚本按 theme 添加，暗底浅字，统计面板半透明底；这里对 .cell 的颜色会被文件末尾 !important 的最终规则统一覆盖，下面按现有层叠保留。 */
 /* ===== 按钮与暗色主题 ===== */
 button{padding:10px 20px;border:none;border-radius:20px;margin:5px;cursor:pointer;font-size:16px;}
@@ -217,6 +219,412 @@ body.dark-mode #chessCoordInput:focus-visible{outline-color:#8ab4ff;}
 .ch-footer{text-align:center;}
 .ch-footer-link{display:inline-block;min-height:44px;line-height:44px;padding:0 8px;color:#6543a5;text-decoration:underline;}
 body.dark-mode .ch-footer-link{color:#D9CCF5;}
+
+/* ============================================================================
+   2026-12-29 第二阶段 C 组：国际象棋游戏内美术 · 星屑软陶（第一版）
+   范围：只作用于本页（body.chess-page）。不改共享 game-layout/game-ui/
+   online-client/game-sfx；不改棋盘坐标、走子/高亮 class 与任何 JS 规则。
+   标准棋子仍然由 ::before 输出 Unicode 字形（♚♛♜♝♞♟，DOM 里不写棋子文字），
+   这里只加软陶圆牌底座、描边、高光与统一配色；白/黑仍靠底盘明暗+描边+字形色区分。
+   ========================================================================== */
+body.chess-page{
+  --ch-ink:#2A1635; --ch-ink-2:#5B456D; --ch-muted:#6B587E; --ch-cream:#FFF7E8;
+  --ch-gold:#B16F1F; --ch-gold-bright:#F2C97B; --ch-gold-soft:rgba(242,201,123,.40);
+  --ch-teal:#0F6A66; --ch-teal-bright:#38B9AE; --ch-pink:#A92C56; --ch-pink-bright:#F18BA8;
+  --ch-panel-a:rgba(255,253,255,.76); --ch-panel-b:rgba(247,239,255,.56);
+  --ch-panel-line:rgba(84,52,112,.16); --ch-panel-hi:rgba(255,255,255,.82);
+  --ch-sq-light-a:#FBF1DD; --ch-sq-light-b:#F0DBBC;
+  --ch-sq-dark-a:#B67E9F; --ch-sq-dark-b:#8C537E;
+  --ch-coord:#5E456F; --ch-frame-1:#8C4B84; --ch-frame-2:#5A2A62; --ch-frame-edge:#33163D;
+  --ch-field:#FFFCF6; --ch-field-border:#6A3C93; --ch-focus:#1D5F6B;
+}
+/* 亮色：奶油紫星屑底（覆盖共享 body 背景，需高于共享选择器 + !important） */
+html[data-theme="light"] body.mmg-page.chess-page:not(.dark-mode){
+  background-color:#F1E7FA !important;
+  background-image:
+    radial-gradient(circle at 12% 4%, rgba(255,168,202,.50), transparent 34%),
+    radial-gradient(circle at 90% 10%, rgba(92,208,198,.34), transparent 32%),
+    radial-gradient(circle at 50% 106%, rgba(255,206,128,.44), transparent 40%),
+    radial-gradient(circle, rgba(222,108,147,.46) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle, rgba(60,160,152,.36) 0 1px, transparent 1.7px),
+    linear-gradient(180deg, #F8F2FD 0%, #F1E8FA 46%, #E8DAF4 100%) !important;
+  background-repeat:no-repeat,no-repeat,no-repeat,repeat,repeat,no-repeat !important;
+  background-size:auto,auto,auto,220px 200px,330px 290px,auto !important;
+  background-position:center,center,center,12px 18px,118px 78px,center !important;
+  background-attachment:fixed !important;
+}
+/* 暗色：深紫/梅子底 + 星屑（金/青绿小点） */
+html[data-theme="dark"] body.mmg-page.chess-page{
+  --ch-ink:#F7EDFF; --ch-ink-2:#CEBCE2; --ch-muted:#B7A5CE; --ch-cream:#FFF5E2;
+  --ch-gold:#F2C97B; --ch-gold-bright:#FFD994; --ch-gold-soft:rgba(255,217,148,.24);
+  --ch-teal:#62D3C6; --ch-teal-bright:#7FE8DD; --ch-pink:#F28BA8; --ch-pink-bright:#FFA2BA;
+  --ch-panel-a:rgba(40,25,61,.74); --ch-panel-b:rgba(30,18,47,.62);
+  --ch-panel-line:rgba(245,225,255,.13); --ch-panel-hi:rgba(255,255,255,.12);
+  --ch-sq-light-a:#F3E1C7; --ch-sq-light-b:#E4C9A4;
+  --ch-sq-dark-a:#A8709B; --ch-sq-dark-b:#79487B;
+  --ch-coord:#F0DFC8; --ch-field:#1F1230; --ch-field-border:#B79BD6; --ch-focus:#8FF0E5;
+  background-color:#150C23 !important;
+  background-image:
+    radial-gradient(circle at 12% 4%, rgba(168,105,255,.34), transparent 36%),
+    radial-gradient(circle at 90% 10%, rgba(53,199,187,.22), transparent 34%),
+    radial-gradient(circle at 50% 106%, rgba(255,161,99,.22), transparent 40%),
+    radial-gradient(circle, rgba(255,221,166,.62) 0 1.2px, transparent 1.9px),
+    radial-gradient(circle, rgba(109,228,216,.48) 0 1px, transparent 1.7px),
+    linear-gradient(180deg, #1B0F2C 0%, #150C23 46%, #211132 100%) !important;
+  background-repeat:no-repeat,no-repeat,no-repeat,repeat,repeat,no-repeat !important;
+  background-size:auto,auto,auto,220px 200px,330px 290px,auto !important;
+  background-position:center,center,center,12px 18px,118px 78px,center !important;
+  background-attachment:fixed !important;
+}
+html[data-theme="dark"] body.mmg-page.chess-page,
+html[data-theme="dark"] body.mmg-page.chess-page.dark-mode{ color:var(--ch-ink); }
+/* ---------- 页首毛玻璃面板 ---------- */
+body.chess-page header{
+  position:relative;
+  width:min(820px, calc(100% - 20px));
+  margin:10px auto 12px;
+  padding:10px 16px 13px;
+  box-sizing:border-box;
+  border:1px solid var(--ch-panel-line);
+  border-radius:26px;
+  color:var(--ch-ink);
+  background:
+    radial-gradient(circle at 14% 0%, var(--ch-panel-hi), transparent 44%),
+    linear-gradient(168deg, var(--ch-panel-a), var(--ch-panel-b));
+  box-shadow:0 16px 40px rgba(40,18,64,.18), inset 0 1px 0 var(--ch-panel-hi);
+  -webkit-backdrop-filter:blur(18px) saturate(130%);
+  backdrop-filter:blur(18px) saturate(130%);
+}
+body.chess-page header::after{
+  content:""; position:absolute; right:24px; top:16px; width:18px; height:18px; pointer-events:none;
+  background:linear-gradient(160deg, var(--ch-gold-bright), var(--ch-gold));
+  clip-path:polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  filter:drop-shadow(0 0 6px var(--ch-gold-soft));
+}
+body.chess-page header::before{
+  content:""; position:absolute; left:20px; top:18px; width:7px; height:7px; border-radius:50%; pointer-events:none;
+  background:var(--ch-teal-bright);
+  box-shadow:18px 30px 0 -2px var(--ch-pink-bright), 44px -4px 0 -3px var(--ch-gold-bright), 0 0 10px var(--ch-teal-bright);
+  opacity:.8;
+}
+html body.chess-page header h1{ margin:2px auto 8px !important; font-size:clamp(25px, 3vw, 34px) !important; }
+html body.chess-page header h1 img{ width:54px !important; height:54px !important; }
+/* ---------- 顶部操作组：软陶按钮（上浅下深+深色陶土底沿） ---------- */
+body.chess-page .chess-controls{
+  display:flex !important; flex-wrap:wrap !important; align-items:center !important;
+  justify-content:center !important; gap:8px !important;
+  max-width:660px; margin:2px auto 10px; padding:0;
+}
+body.chess-page .chess-controls > button{
+  margin:0 !important; min-height:44px; padding:0 15px;
+  border:1px solid rgba(255,255,255,.34); border-radius:14px;
+  font-family:inherit; font-size:14px; font-weight:800; line-height:1.2; letter-spacing:.01em;
+  color:#FFF7E8; cursor:pointer; text-shadow:0 1px 0 rgba(20,8,30,.35);
+  background:
+    radial-gradient(circle at 22% 6%, rgba(255,255,255,.34), transparent 46%),
+    linear-gradient(172deg, #8E5CB6, #5A2C82);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.30), inset 0 -4px 0 rgba(0,0,0,.18),
+    0 4px 0 #311549, 0 8px 14px rgba(24,8,44,.24);
+  transition:transform .12s ease, filter .12s ease;
+  touch-action:manipulation;
+}
+body.chess-page .chess-controls > button:hover{ filter:brightness(1.06); }
+body.chess-page .chess-controls > button:active{
+  transform:translateY(2px);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.24), inset 0 -2px 0 rgba(0,0,0,.18), 0 1px 0 #311549;
+}
+body.chess-page .chess-controls > button[onclick^="toggleAIFirst"],
+body.chess-page .chess-controls > .game-sfx-toggle{
+  color:#33204A; border-color:rgba(255,255,255,.82); text-shadow:none;
+}
+body.chess-page .chess-controls > button[onclick^="toggleAIFirst"]{
+  background:radial-gradient(circle at 22% 6%, rgba(255,255,255,.7), transparent 46%),
+    linear-gradient(172deg, #FFFEFB, #E4D4F3);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.85), inset 0 -4px 0 rgba(90,60,120,.16),
+    0 4px 0 rgba(66,38,94,.5), 0 8px 14px rgba(24,8,44,.16);
+}
+body.chess-page .chess-controls > .game-sfx-toggle{
+  padding:0 13px !important;
+  background:radial-gradient(circle at 22% 6%, rgba(255,255,255,.7), transparent 46%),
+    linear-gradient(172deg, #FFFEFB, #E4D4F3) !important;
+  border:1px solid rgba(255,255,255,.82) !important;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.85), inset 0 -3px 0 rgba(90,60,120,.16),
+    0 4px 0 rgba(66,38,94,.42), 0 8px 14px rgba(24,8,44,.14);
+}
+/* 回合/状态：软陶徽章，替代裸文字 */
+body.chess-page #info{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  width:auto; max-width:100%; min-height:0;
+  margin:0 auto; padding:6px 16px;
+  border:1px solid rgba(255,255,255,.30); border-radius:999px;
+  font-family:inherit; font-size:15px; font-weight:800; line-height:1.4; letter-spacing:.02em;
+  color:#FFF7E8;
+  background:radial-gradient(circle at 20% 0%, rgba(255,255,255,.28), transparent 52%),
+    linear-gradient(170deg, #8454AE, #54297A);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.28), inset 0 -3px 0 rgba(0,0,0,.18),
+    0 4px 0 #311549, 0 10px 18px rgba(20,8,40,.22);
+  text-shadow:0 1px 0 rgba(20,8,30,.3);
+}
+body.chess-page #info::before{
+  content:""; flex:none; width:8px; height:8px; border-radius:50%;
+  background:var(--ch-gold-bright);
+  box-shadow:0 0 9px var(--ch-gold-bright);
+}
+/* ---------- 面板：毛玻璃 + 细描边 + 内高光 ---------- */
+body.chess-page .ch-panel{
+  box-sizing:border-box; color:var(--ch-ink);
+  border:1px solid var(--ch-panel-line); border-radius:22px;
+  background:
+    radial-gradient(circle at 12% 0%, var(--ch-panel-hi), transparent 46%),
+    linear-gradient(168deg, var(--ch-panel-a), var(--ch-panel-b));
+  box-shadow:0 14px 34px rgba(40,18,64,.16), inset 0 1px 0 var(--ch-panel-hi);
+  -webkit-backdrop-filter:blur(18px) saturate(130%);
+  backdrop-filter:blur(18px) saturate(130%);
+}
+body.chess-page .ch-score-panel{
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px 12px;
+  width:fit-content; max-width:calc(100% - 16px); margin:0 auto 10px; padding:9px 12px;
+}
+body.chess-page #stats{
+  display:inline-block; margin:0 !important; padding:0 !important;
+  font-family:inherit; font-size:14.5px; font-weight:700; line-height:1.45;
+  color:var(--ch-ink); background:transparent !important; border-radius:0;
+}
+body.chess-page button[onclick="resetStats()"]{
+  margin:0 !important; min-height:44px; padding:0 13px;
+  border:1px solid rgba(255,255,255,.42); border-radius:13px;
+  font-family:inherit; font-size:13px; font-weight:800; line-height:1.2; color:#FFF7EC !important;
+  background:
+    radial-gradient(circle at 22% 6%, rgba(255,255,255,.32), transparent 46%),
+    linear-gradient(172deg, #D26380, #98314F) !important;
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
+    0 4px 0 #531A32, 0 8px 14px rgba(40,10,30,.2) !important;
+  text-shadow:none;
+}
+/* 小标题：星屑金点 + 字距 */
+body.chess-page .chess-board-h2{
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  margin:2px auto 8px; font-family:inherit; font-size:13px; font-weight:800;
+  letter-spacing:.09em; color:var(--ch-ink-2);
+}
+body.chess-page .chess-board-h2::before,
+body.chess-page .chess-board-h2::after{
+  content:""; flex:none; width:12px; height:12px;
+  background:linear-gradient(160deg, var(--ch-gold-bright), var(--ch-gold));
+  clip-path:polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  opacity:.9;
+}
+/* ---------- 棋盘：深紫/梅子软陶外框 + 奶油/梅子格 ---------- */
+body.chess-page .chess-wrapper{ position:relative; margin:10px auto 10px; }
+body.chess-page .chess-wrapper::before{
+  content:""; position:absolute; right:6px; top:2px; width:13px; height:13px; pointer-events:none; z-index:2;
+  background:linear-gradient(160deg, var(--ch-gold-bright), var(--ch-gold));
+  clip-path:polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  filter:drop-shadow(0 0 5px var(--ch-gold-soft));
+}
+body.chess-page .chess-wrapper::after{
+  content:""; position:absolute; left:10px; bottom:10px; width:7px; height:7px; border-radius:50%;
+  pointer-events:none; z-index:2; background:var(--ch-pink-bright);
+  box-shadow:0 0 8px var(--ch-pink-bright), 14px -20px 0 -2px var(--ch-teal-bright);
+  opacity:.8;
+}
+body.chess-page .letters{ height:28px; }
+body.chess-page .letters span, body.chess-page .numbers span{
+  font-family:inherit; font-weight:800; font-size:13px; letter-spacing:.04em;
+  color:var(--ch-coord);
+}
+body.chess-page #board{
+  border-radius:10px;
+  background:#EAD7B8;
+  box-shadow:
+    0 0 0 2px rgba(255,236,200,.55),
+    0 0 0 7px var(--ch-frame-1),
+    0 0 0 9px var(--ch-frame-2),
+    0 0 0 10px var(--ch-frame-edge),
+    0 16px 30px rgba(20,8,36,.42),
+    inset 0 0 0 1px rgba(255,255,255,.25);
+}
+body.chess-page #board .cell.light{
+  background-color:var(--ch-sq-light-a);
+  background-image:linear-gradient(155deg, var(--ch-sq-light-a), var(--ch-sq-light-b));
+}
+body.chess-page #board .cell.dark{
+  background-color:var(--ch-sq-dark-b);
+  background-image:linear-gradient(155deg, var(--ch-sq-dark-a), var(--ch-sq-dark-b));
+}
+/* 高亮：上一步=软陶金，选中=金+奶油内圈，将军=莓粉脉冲，可走=青釉圆点 */
+body.chess-page #board .cell.last-from{
+  background-image:linear-gradient(rgba(242,201,123,.34), rgba(242,201,123,.34));
+  box-shadow:inset 0 0 0 3px #F2C97B, inset 0 0 14px rgba(242,201,123,.42);
+}
+body.chess-page #board .cell.last-to{
+  background-image:linear-gradient(rgba(232,169,60,.42), rgba(232,169,60,.46));
+  box-shadow:inset 0 0 0 3px #FFD994, inset 0 0 0 6px rgba(255,244,214,.5), inset 0 0 18px rgba(242,201,123,.55);
+}
+body.chess-page #board .cell.in-check{
+  background-image:linear-gradient(rgba(193,31,79,.34), rgba(193,31,79,.44));
+  animation:ch-check-pulse .85s ease-in-out infinite alternate;
+}
+body.chess-page #board .cell.sel{
+  outline:3px solid var(--ch-gold-bright); outline-offset:-3px; z-index:2;
+  box-shadow:inset 0 0 0 5px rgba(255,247,232,.85), inset 0 0 16px rgba(242,201,123,.55);
+}
+body.chess-page #board .cell.move-hint::after{
+  top:50%; left:50%; width:20%; height:20%; min-width:11px; min-height:11px;
+  transform:translate(-50%,-50%);
+  background:radial-gradient(circle at 35% 30%, #FFFFFF, #8CF2E4 40%, #147A73 78%);
+  border:2px solid #FFF7E8; border-radius:50%; box-sizing:border-box; z-index:3;
+  box-shadow:0 0 0 2px rgba(15,106,102,.35), 0 2px 4px rgba(10,40,40,.3);
+}
+html[data-theme="dark"] body.chess-page #board .cell.move-hint::after{
+  border-color:#FFF3DA;
+  background:radial-gradient(circle at 35% 30%, #FFFFFF, #9AF4E8 42%, #1F8F87 80%);
+  box-shadow:0 0 0 2px rgba(127,232,221,.28), 0 2px 5px rgba(0,0,0,.4);
+}
+/* ---------- 标准棋子 + 软陶圆牌底座 ---------- */
+body.chess-page #board .cell .piece{ position:relative; width:100%; height:100%; z-index:1; }
+body.chess-page #board .cell .piece::after,
+body.chess-page #animation-layer .anim-piece::after{
+  content:""; position:absolute; left:8%; right:8%; top:8%; bottom:8%;
+  border-radius:50%; z-index:0; pointer-events:none;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255,255,255,.85), transparent 34%),
+    linear-gradient(160deg, #FFF9EC 0%, #F6E7CA 46%, #E3C9A0 100%);
+  box-shadow:
+    0 0 0 2px rgba(52,26,66,.92),
+    0 3px 5px rgba(28,12,42,.42),
+    inset 0 2px 2px rgba(255,255,255,.85),
+    inset 0 -4px 5px rgba(122,83,46,.32);
+}
+body.chess-page #board .cell.bp .piece::after,
+body.chess-page #animation-layer .anim-piece.black-piece::after{
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255,255,255,.42), transparent 34%),
+    linear-gradient(160deg, #6A4E86 0%, #3D2A57 48%, #1B1029 100%);
+  box-shadow:
+    0 0 0 2px rgba(255,231,188,.9),
+    0 3px 5px rgba(10,5,18,.55),
+    inset 0 2px 2px rgba(255,255,255,.30),
+    inset 0 -4px 6px rgba(0,0,0,.5);
+}
+body.chess-page #board .cell .piece::before,
+body.chess-page #animation-layer .anim-piece::before{
+  position:relative; z-index:1; display:block; line-height:1; font-weight:400;
+}
+body.chess-page #board .cell .piece::before{ font-size:calc(var(--cell) * 0.54); }
+body.chess-page #animation-layer .anim-piece::before{ font-size:27px; }
+body.chess-page #board .cell.wp .piece::before,
+body.chess-page #animation-layer .anim-piece.white-piece::before{
+  color:#2B1638; text-shadow:0 1px 0 rgba(255,255,255,.65), 0 0 1px rgba(43,22,56,.35);
+}
+body.chess-page #board .cell.bp .piece::before,
+body.chess-page #animation-layer .anim-piece.black-piece::before{
+  color:#FFF4DE; text-shadow:0 1px 1px rgba(0,0,0,.6), 0 0 2px rgba(0,0,0,.45);
+}
+/* 走子动画层：--k 仍按原 50px 基准缩放，这里只换圆牌与字形大小 */
+body.chess-page #animation-layer .anim-piece{ position:relative; }
+/* ---------- 坐标走子与重开：毛玻璃面板 + 青釉/金软陶按钮 ---------- */
+body.chess-page .ch-play-panel{
+  width:min(560px, calc(100% - 16px)); margin:10px auto 8px; padding:10px 12px 12px;
+  text-align:center;
+}
+body.chess-page #chessCoordForm{
+  width:100%; max-width:500px; margin:0 auto 4px; padding:0;
+  justify-content:center; align-items:center; gap:8px 10px;
+}
+body.chess-page #chessCoordForm label{ font-size:14px; font-weight:700; color:var(--ch-ink); }
+body.chess-page #chessCoordInput{
+  min-height:44px; width:min(190px, 100%); padding:8px 12px; box-sizing:border-box;
+  border:2px solid var(--ch-field-border); border-radius:13px;
+  background:var(--ch-field); color:var(--ch-ink); font-family:inherit; font-size:16px;
+  box-shadow:inset 0 2px 4px rgba(60,30,90,.12);
+}
+html[data-theme="dark"] body.chess-page #chessCoordInput{ color:#FBF4E8; }
+body.chess-page #chessCoordForm button[type="submit"]{
+  margin:0 !important; min-height:44px; padding:0 16px;
+  border:1px solid rgba(255,255,255,.32); border-radius:13px;
+  font-family:inherit; font-size:14px; font-weight:800; color:#FFF7E8;
+  background:
+    radial-gradient(circle at 22% 6%, rgba(255,255,255,.32), transparent 46%),
+    linear-gradient(172deg, #349E95, #16716E);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
+    0 4px 0 #0B4242, 0 8px 14px rgba(8,40,38,.2);
+  text-shadow:0 1px 0 rgba(0,20,18,.3);
+}
+body.chess-page .ch-play-panel > button[onclick="restart()"]{
+  margin:6px 0 0 !important; min-height:46px; padding:0 24px;
+  border:1px solid rgba(255,255,255,.5); border-radius:14px;
+  font-family:inherit; font-size:15px; font-weight:900; letter-spacing:.02em; color:#29172F;
+  background:
+    radial-gradient(circle at 22% 6%, rgba(255,255,255,.5), transparent 46%),
+    linear-gradient(172deg, #F2C87E, #C18B43);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(108,70,27,.28),
+    0 4px 0 #6C461B, 0 9px 16px rgba(40,22,6,.24);
+}
+body.chess-page .chess-coord-msg{ margin:2px 0 2px; min-height:1.3em; font-size:13px; line-height:1.5; color:var(--ch-ink-2); }
+/* ---------- 说明面板与页脚 ---------- */
+body.chess-page .ch-help-panel{
+  width:min(640px, calc(100% - 16px)); margin:8px auto 14px; padding:10px 14px; text-align:left;
+}
+body.chess-page .chess-help{
+  max-width:none; margin:3px 0; padding:0; font-family:inherit;
+  font-size:12.5px; line-height:1.68; color:var(--ch-ink-2);
+}
+body.chess-page .chess-help strong{ color:var(--ch-ink); }
+body.chess-page .ch-footer-link{ color:var(--ch-gold); font-weight:700; }
+html[data-theme="dark"] body.chess-page .ch-footer-link{ color:#EBCB93; }
+body.chess-page .ch-skip{ background:#FFF7E8; color:#2A1635; }
+/* ---------- 响应式 ---------- */
+@media (max-width: 470px){
+  body.chess-page header{ width:calc(100% - 16px); padding:8px 10px 11px; border-radius:22px; }
+  body.chess-page header::after{ right:14px; top:12px; width:13px; height:13px; }
+  body.chess-page header::before{ left:12px; top:12px; width:6px; height:6px; }
+  html body.chess-page header h1{ margin:0 auto 6px !important; font-size:24px !important; }
+  html body.chess-page header h1 img{ width:44px !important; height:44px !important; }
+  body.chess-page .chess-controls > button{ padding:0 12px; font-size:13px; }
+  body.chess-page #info{ font-size:14px; padding:5px 13px; }
+  body.chess-page .ch-score-panel{ padding:8px 10px; gap:6px 10px; }
+  body.chess-page #stats{ font-size:13px; }
+  body.chess-page .ch-play-panel{ padding:8px 10px 10px; }
+  body.chess-page .chess-wrapper{ margin:8px auto 8px; }
+  body.chess-page .ch-help-panel{ padding:9px 11px; }
+  body.chess-page .chess-help{ font-size:12px; line-height:1.62; }
+}
+@media (min-width: 980px){
+  body.chess-page #chess-main{
+    display:grid; grid-template-columns:minmax(0, 440px) minmax(260px, 320px);
+    justify-content:center; align-items:start; column-gap:24px; row-gap:6px;
+    max-width:880px; margin:0 auto;
+  }
+  body.chess-page .chess-board-h2{ grid-column:1 / -1; grid-row:1; margin:2px auto 6px; }
+  body.chess-page .chess-wrapper{ grid-column:1; grid-row:2 / span 3; margin:6px auto 0; }
+  body.chess-page .ch-score-panel{ grid-column:2; grid-row:2; width:100%; max-width:none; margin:8px 0 0; }
+  body.chess-page .ch-play-panel{ grid-column:2; grid-row:3; width:100%; max-width:none; margin:10px 0 0; }
+  body.chess-page .ch-help-panel{ grid-column:2; grid-row:4; width:100%; max-width:none; margin:10px 0 0; align-self:start; }
+}
+@media (prefers-reduced-motion: reduce){
+  body.chess-page #board .cell.in-check{ animation:none; box-shadow:inset 0 0 0 4px #FF8FA5, inset 0 0 22px rgba(255,80,120,.7); }
+  body.chess-page .chess-controls > button, body.chess-page #info{ transition:none; }
+}
+
+
+/* 2026-12-29 C 组收尾：site-system.css 用 :where(button) + !important 统一了
+   按钮的 color/border/font-weight；这里用更高特异性 + !important 把本页软陶按钮
+   的奶油字/深墨字与描边夺回来（否则暗色下浅陶按钮字被强制成浅色、亮色下紫按钮字变深）。
+   只改视觉，不改任何按钮事件/禁用逻辑。 */
+html body.chess-page .chess-controls > button,
+html body.chess-page button[onclick="resetStats()"],
+html body.chess-page #chessCoordForm button[type="submit"]{
+  color:#FFF7EC !important; border-color:rgba(255,255,255,.34) !important; font-weight:800 !important;
+}
+html body.chess-page .ch-play-panel > button[onclick="restart()"]{
+  color:#29172F !important; border-color:rgba(255,255,255,.5) !important; font-weight:900 !important;
+}
+html body.chess-page .chess-controls > button[onclick^="toggleAIFirst"],
+html body.chess-page .chess-controls > .game-sfx-toggle{
+  color:#33204A !important; border-color:rgba(255,255,255,.82) !important; font-weight:800 !important;
+}
+
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -246,7 +654,7 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
 <link rel="stylesheet" href="game-layout.css?v=1">
 </head>
-<body>
+<body class="chess-page">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（由 site-shell.js 增强）。紧随其后的单行内联脚本读取 localStorage["theme"]（浏览器按域名的本地键值存储），只有明确保存 "light" 才不加 dark-mode，否则加上（默认深色）；与上方 data-mm-theme-sync 首帧同步脚本口径一致，避免先亮后暗。 -->
@@ -260,20 +668,24 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
 <a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏</a>
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 国际象棋</h1>
 <!-- 对局模式选择按钮：双人同屏 / 普通随机 AI / Stockfish 强 AI -->
+<div class="chess-controls">
 <button onclick="setMode('player')" data-game-sfx-click="common/toggle">双人模式</button>
 <button onclick="setMode('normal')" data-game-sfx-click="common/toggle">普通AI</button>
 <button onclick="setMode('stockfish')" data-game-sfx-click="common/toggle">Stockfish AI</button>
 <!-- 切换“是否让 AI 执白先手” -->
 <button onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">AI先手：关闭</button>
 <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+</div>
 <!-- 区块：回合状态与本地战绩：#info 由 restart()/finishMove()/setMode()/aiMove()/stockfishMove() 等更新文案；#stats 由 updateStatsDisplay() 从 localStorage 的 chess_stats 读取当前模式白/黑胜场后写入；重置按钮通过 onclick 调 resetStats()，经确认才归零全部模式统计。 -->
 <!-- 当前回合/状态提示行：2026-12-27 无障碍修复加 role=status aria-live=polite；回合切换/将军/将死/和棋/终局都写在这里并由读屏播报。 -->
 <p id="info" role="status" aria-live="polite">白方回合</p>
 </header>
 <main id="chess-main">
 <!-- 胜场统计面板 -->
+<div class="ch-panel ch-score-panel">
 <div id="stats"></div>
 <button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计</button>
+</div>
 <h2 class="chess-board-h2" id="chess-board-title">8×8 国际象棋棋盘与走子</h2>
 <!-- 区块：棋盘与坐标标签 .chess-wrapper：.letters 静态 a~h，.numbers 静态 8~1；#board 本身为空，由 draw() 按 8×8 重建 64 个带 dataset.x/dataset.y 的 .cell 并绑定点击，走子时还要在其中创建 #animation-layer；格子样式和响应式中格宽见上方 CSS 同名区块。 -->
 <!-- 棋盘容器：上方是列号 a~h，下方是棋盘主体，左侧是行号 1~8 -->
@@ -287,9 +699,12 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
 <div id="board" role="grid" aria-label="国际象棋棋盘，8×8" aria-describedby="chess-help" aria-rowcount="8" aria-colcount="8"></div>
 </div>
 </div>
+<aside class="ch-panel ch-help-panel">
 <p class="chess-help" id="chess-help">键盘：在棋盘上用方向键移动焦点，按回车或空格选中/走子。每个格子读作「坐标 棋子」，例如 e4 白兵、a8 黑车。</p>
 <p class="chess-help" id="chess-online-help">联机：点页面右下角「联机」，可选「免登录联机」或「账号登录联机（Firebase）」。国际象棋联机的走法由服务端登记并转发，服务端只校验座位、回合、格式与 seq；走法合法性（含易位、吃过路兵、升变、将死/逼和/和棋）由本页引擎校验。将死时被将死一方会自动提交认输；逼和/重复/五十步/子力不足会自动求和，双方引擎判定一致时以服务端结果结束。在线对局不计入本地战绩，也不上报排行榜。</p>
+</aside>
 <!-- 2026-12-27 新增：坐标走子替代入口（替代 39px 小格子的精确点按）：输入起点 终点（如 e2 e4），或 行,列 形式（如 7,5 6,5，行 1–8 从上到下、列 1–8 从左到右）；走法合法性与点击完全相同的 clickCell → tryMove。 -->
+<div class="ch-panel ch-play-panel">
 <form id="chessCoordForm" novalidate onsubmit="return chessCoordSubmit(event)">
   <label for="chessCoordInput">坐标走子（起点 终点，如 e2 e4）</label>
   <input id="chessCoordInput" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="如 e2 e4">
@@ -298,6 +713,7 @@ body.dark-mode .ch-footer-link{color:#D9CCF5;}
 <p id="chessCoordMsg" class="chess-coord-msg" role="status" aria-live="polite"></p>
 <!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=7 提供 reportScore()（成绩先入本地待传队列再尝试上传，仅真人胜时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
 <button onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
+</div>
 </main>
 <footer class="ch-footer">
 <p style="font-size:14px;"><a class="ch-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="ch-footer-link" href="/">返回主站</a></p>

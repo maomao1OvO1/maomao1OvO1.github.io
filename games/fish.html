@@ -221,7 +221,310 @@
 <meta name="twitter:description" content="大鱼吃小鱼 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-fish.png?v=2">
 <style>/* 视觉隐藏、保留在无障碍树的二级标题样式（修复 h1 后直接跳到页脚 h3 的 heading-order）。 */
-.game-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}</style>
+.game-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+        /* ============================================================================
+           第二阶段 A 组 · 星屑软陶统一重做（2026-12-29）：只改本页游戏外壳/画布美术。
+           深紫梅子底 + 毛玻璃陶牌 + 软陶键帽 + 奶油/金/莓/薄荷点缀；规则、阈值、
+           鱼逻辑、素材、静音、统计、上报、键盘/触控/暂停全部不变。
+           ========================================================================== */
+        body {
+            --fi-ink: #2b1b42;
+            --fi-ink-2: #4b3964;
+            --fi-muted: #6c5a85;
+            --fi-panel: rgba(255, 251, 255, .9);
+            --fi-panel-2: rgba(91, 60, 130, .07);
+            --fi-line: rgba(83, 51, 121, .16);
+            --fi-line-strong: rgba(83, 51, 121, .3);
+            --fi-score: #7a3a00;
+            --fi-gold: #d99a22;
+            --fi-shadow: 0 12px 28px rgba(68, 40, 105, .18), inset 0 1px 0 rgba(255, 255, 255, .8);
+            color: var(--fi-ink);
+            padding: 12px 14px 26px;
+        }
+        body.dark-mode {
+            --fi-ink: #f8f2ff;
+            --fi-ink-2: #d9cdea;
+            --fi-muted: #b3a5cc;
+            --fi-panel: rgba(40, 29, 64, .84);
+            --fi-panel-2: rgba(255, 255, 255, .06);
+            --fi-line: rgba(232, 216, 255, .17);
+            --fi-line-strong: rgba(232, 216, 255, .3);
+            --fi-score: #ffd56e;
+            --fi-gold: #ffd56e;
+            --fi-shadow: 0 14px 32px rgba(5, 3, 12, .42), inset 0 1px 0 rgba(255, 255, 255, .08);
+            color: var(--fi-ink);
+        }
+        main#gameMain { padding-bottom: 10px; }
+        .back-home {
+            z-index: 10;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            min-height: 44px;
+            box-sizing: border-box;
+            padding: 8px 14px;
+            border-radius: 999px;
+            text-decoration: none;
+            font-size: 14px;
+            font-weight: 800;
+            color: #2c1745;
+            background: linear-gradient(180deg, #efe6ff 0%, #cdb8ff 58%, #b79bf5 100%);
+            box-shadow: 0 4px 0 #7458b5, 0 9px 16px rgba(20, 10, 42, .28), inset 0 1px 0 rgba(255, 255, 255, .75);
+        }
+        body.dark-mode .back-home {
+            color: #231436;
+            background: linear-gradient(180deg, #cfc0ff 0%, #a58cf0 58%, #8f74e0 100%);
+        }
+        /* 操作提示：毛玻璃小牌，图标 + 一行短提示 */
+        #info.fish-hint {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 4px 6px;
+            width: fit-content;
+            max-width: min(100%, 700px);
+            margin: 2px auto 4px;
+            padding: 6px 14px;
+            box-sizing: border-box;
+            border-radius: 999px;
+            background: var(--fi-panel);
+            border: 1px solid var(--fi-line);
+            box-shadow: var(--fi-shadow);
+            color: var(--fi-ink-2);
+            font-size: 12.5px;
+            font-weight: 700;
+            line-height: 1.5;
+        }
+        #info.fish-hint .mm-emoji-icon { width: 18px !important; height: 18px !important; }
+        .fish-hud {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 7px;
+            margin: 2px auto 8px;
+        }
+        .fish-hud-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+        }
+        .fish-score-chip,
+        #stats {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            min-height: 42px;
+            box-sizing: border-box;
+            margin: 0;
+            padding: 6px 14px;
+            border-radius: 15px;
+            border: 1px solid var(--fi-line);
+            background-color: var(--fi-panel);
+            background-image: linear-gradient(180deg, rgba(255, 255, 255, .45), rgba(255, 255, 255, 0));
+            box-shadow: 0 3px 0 var(--fi-line-strong), 0 8px 14px rgba(8, 4, 18, .16), var(--fi-shadow);
+            color: var(--fi-ink-2);
+            font-size: 13px;
+            font-weight: 800;
+            line-height: 1.4;
+        }
+        body.dark-mode .fish-score-chip,
+        body.dark-mode #stats {
+            background-image: linear-gradient(180deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, 0));
+            box-shadow: 0 3px 0 rgba(8, 4, 18, .7), 0 8px 16px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .1);
+        }
+        .fish-score-chip #score {
+            font-size: 23px;
+            font-weight: 900;
+            color: var(--fi-score);
+            line-height: 1;
+            font-variant-numeric: tabular-nums;
+            text-shadow: 0 1px 0 rgba(255, 255, 255, .4);
+        }
+        body.dark-mode .fish-score-chip #score { text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
+        .fish-actions {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+        }
+        button.fish-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            min-height: 44px;
+            margin: 0;
+            padding: 8px 15px;
+            box-sizing: border-box;
+            border-radius: 15px;
+            font-size: 13.5px;
+            font-weight: 800;
+            line-height: 1.3;
+            cursor: pointer;
+            transition: transform .1s ease, box-shadow .1s ease, filter .12s ease;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        button.fish-btn:active { transform: translateY(2px); }
+        button.fish-btn--pink {
+            color: #651a39 !important;
+            border: 1px solid rgba(210, 76, 98, .28) !important;
+            background: linear-gradient(180deg, #ffe3ec 0%, #ffb9d0 62%, #f39ab8 100%) !important;
+            box-shadow: 0 3px 0 #c27492, 0 7px 13px rgba(40, 12, 26, .18), inset 0 1px 0 rgba(255, 255, 255, .7);
+        }
+        body.dark-mode button.fish-btn--pink {
+            color: #ffe3ef !important;
+            border-color: rgba(255, 170, 200, .3) !important;
+            background: linear-gradient(180deg, #8a4468 0%, #5f2846 62%, #4c1d38 100%) !important;
+            box-shadow: 0 3px 0 #2c1022, 0 7px 13px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .16);
+        }
+        button.fish-btn--gold {
+            color: #3c2140 !important;
+            border: 1px solid rgba(255, 255, 255, .42) !important;
+            background: linear-gradient(180deg, #fff0bd 0%, #f4c65e 55%, #e5a733 100%) !important;
+            box-shadow: 0 4px 0 #9b6416, 0 9px 16px rgba(20, 8, 30, .28), inset 0 1px 0 rgba(255, 255, 255, .8);
+        }
+        button.fish-btn--violet {
+            color: #fff8ff !important;
+            border: 1px solid rgba(255, 255, 255, .3) !important;
+            background: linear-gradient(180deg, #bda9ff 0%, #8c6de4 55%, #6f4ec6 100%) !important;
+            box-shadow: 0 4px 0 #3d287a, 0 9px 16px rgba(20, 8, 30, .3), inset 0 1px 0 rgba(255, 255, 255, .55);
+        }
+        button.fish-btn--gold:active { box-shadow: 0 1px 0 #9b6416, 0 4px 9px rgba(20, 8, 30, .28) !important; }
+        button.fish-btn--violet:active { box-shadow: 0 1px 0 #3d287a, 0 4px 9px rgba(20, 8, 30, .28) !important; }
+        button.fish-btn--pink:active { box-shadow: 0 1px 0 #c27492, 0 4px 9px rgba(40, 12, 26, .16) !important; }
+        #fishStatus {
+            width: fit-content;
+            max-width: min(100%, 700px);
+            margin: 0 auto 2px;
+            padding: 5px 14px;
+            box-sizing: border-box;
+            border-radius: 999px;
+            background: var(--fi-panel);
+            border: 1px solid var(--fi-line);
+            box-shadow: var(--fi-shadow);
+            color: var(--fi-ink-2);
+            font-size: 12px;
+            font-weight: 700;
+            line-height: 1.45;
+        }
+        /* 画布外框：深紫梅子软陶画板 + 陶土底沿 + 四角星屑；Canvas 内里再绘深紫水下星屑背景 */
+        .fish-stage {
+            position: relative;
+            width: min(100%, 680px);
+            margin: 10px auto 0;
+            padding: 10px;
+            box-sizing: border-box;
+            border-radius: 32px;
+            border: 1px solid rgba(255, 232, 198, .28);
+            background: linear-gradient(160deg, #5c3f86 0%, #352354 46%, #1f1534 100%);
+            box-shadow:
+                0 10px 0 #140b24,
+                0 22px 38px rgba(6, 3, 15, .48),
+                inset 0 1px 0 rgba(255, 255, 255, .24),
+                inset 0 -3px 0 rgba(0, 0, 0, .28);
+        }
+        .fish-stage::before,
+        .fish-stage::after {
+            content: "";
+            position: absolute;
+            z-index: 3;
+            pointer-events: none;
+            background: linear-gradient(180deg, #fff6cd, #ffc85a);
+            clip-path: polygon(50% 0%, 60% 38%, 100% 50%, 62% 61%, 50% 100%, 38% 62%, 0% 50%, 39% 39%);
+            filter: drop-shadow(0 2px 3px rgba(16, 7, 34, .5));
+        }
+        .fish-stage::before {
+            width: 26px;
+            height: 26px;
+            top: -11px;
+            right: -7px;
+            transform: rotate(12deg);
+        }
+        .fish-stage::after {
+            width: 16px;
+            height: 16px;
+            bottom: -7px;
+            left: -8px;
+            transform: rotate(-14deg);
+            background: linear-gradient(180deg, #e9fffb, #7ee6d4);
+        }
+        .fish-stage canvas,
+        body.dark-mode .fish-stage canvas {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            height: auto;
+            margin: 0 auto;
+            border-radius: 22px;
+            background: #241735;
+            box-shadow: inset 0 0 0 1px rgba(238, 222, 255, .12), inset 0 10px 30px rgba(6, 3, 15, .45);
+            touch-action: none;
+        }
+        /* 结算面板：奶油软陶卡（亮）/ 深紫玻璃卡（暗）+ 金色主按钮 */
+        #fishOverlay {
+            background: radial-gradient(circle at 50% 42%, rgba(60, 36, 100, .62), rgba(6, 4, 12, .9));
+        }
+        #fishOverlay .fish-dialog-card {
+            border-radius: 24px;
+            padding: 24px 20px;
+            background: linear-gradient(180deg, #fffdf8 0%, #f7edff 100%);
+            color: #2c1b44;
+            border: 1px solid rgba(255, 223, 150, .62);
+            box-shadow: 0 6px 0 #b89bd9, 0 24px 60px rgba(10, 8, 20, .55), inset 0 1px 0 rgba(255, 255, 255, .9);
+        }
+        body.dark-mode #fishOverlay .fish-dialog-card {
+            background: linear-gradient(180deg, #3b2c60 0%, #261b40 100%);
+            color: #f8f2ff;
+            border-color: rgba(255, 213, 110, .35);
+            box-shadow: 0 6px 0 #120b22, 0 24px 60px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .14);
+        }
+        #fishOverlay h2 { margin: 0 0 8px; font-size: 22px; color: inherit; }
+        #fishOverlay button {
+            margin: 0;
+            min-height: 44px;
+            border-radius: 15px !important;
+            font-weight: 800 !important;
+            box-sizing: border-box;
+        }
+        #fishOverlay button.primary {
+            background: linear-gradient(180deg, #fff0bd 0%, #f4c65e 55%, #e5a733 100%) !important;
+            color: #3c2140 !important;
+            border: 1px solid rgba(255, 255, 255, .42) !important;
+            box-shadow: 0 4px 0 #9b6416, 0 9px 16px rgba(20, 8, 30, .3), inset 0 1px 0 rgba(255, 255, 255, .8);
+        }
+        #fishOverlay button:not(.primary) {
+            background: linear-gradient(180deg, #fff7ff 0%, #e9dcf7 100%) !important;
+            color: #3b2558 !important;
+            border: 1px solid rgba(83, 51, 121, .18) !important;
+            box-shadow: 0 4px 0 #b89bd9, 0 8px 14px rgba(68, 40, 105, .18), inset 0 1px 0 rgba(255, 255, 255, .8);
+        }
+        body.dark-mode #fishOverlay button:not(.primary) {
+            background: linear-gradient(180deg, #bda9ff 0%, #8c6de4 55%, #6f4ec6 100%) !important;
+            color: #fff8ff !important;
+            border-color: rgba(255, 255, 255, .3) !important;
+            box-shadow: 0 4px 0 #3d287a, 0 9px 16px rgba(20, 8, 30, .3), inset 0 1px 0 rgba(255, 255, 255, .55);
+        }
+        button:focus-visible, a:focus-visible, #gameCanvas:focus-visible { outline: 3px solid var(--fi-gold); outline-offset: 2px; }
+        @media (max-width: 420px) {
+            body { padding: 8px 10px 22px; }
+            .fish-hud { gap: 6px; }
+            .fish-actions { gap: 5px; }
+            button.fish-btn { padding: 8px 9px; font-size: 12px; }
+            #info.fish-hint { font-size: 11.5px; padding: 5px 12px; }
+            #fishStatus { font-size: 11px; padding: 4px 11px; }
+            .fish-stage { padding: 8px; border-radius: 28px; }
+            .fish-stage canvas { border-radius: 20px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            button.fish-btn { transition: none; }
+        }
+</style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
 <link rel="stylesheet" href="game-layout.css?v=1">
 </head>
@@ -247,30 +550,35 @@
 
 <!-- 页面标题与顶部操作提示（移动鼠标/手指可控制鱼；【无障碍 P1-12】补一句键盘操作说明） -->
 <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-fish.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 大鱼吃小鱼</h1>
-<p id="info"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-mouse.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 移动鼠标 / 手指拖动控制鱼，或用方向键 / WASD 移动（空格暂停） &nbsp;|&nbsp; 分数：<span id="score">0</span></p>
-
-<!-- 区块：本地最高分与操作按钮：#stats 由 updateStatsDisplay() 写最高分（localStorage 键 fish_high_score）；重置按钮 onclick 调用 resetStats()，重新开始按钮 onclick 调用 restart()，两者都位于 #gameCanvas 上方。 -->
-<!-- 最高分统计容器 -->
-<div id="stats"></div>
-<!-- 重置最高分按钮（调用 resetStats），重新开始按钮（调用 restart） -->
-<button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分</button>
-<br>
-<button onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
-<!-- 【无障碍 P1-12】暂停 / 继续按钮：≥44px 原生 button，带明确名称与 aria-pressed 状态；等价于按空格键。
-     暂停时 update() 不再推进（玩家、鱼群、碰撞全部冻结），恢复后从同一帧继续；不影响结束/重开逻辑。 -->
-<button type="button" id="pauseBtn" aria-pressed="false">暂停</button>
-<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-
-<!-- 【无障碍 P1-12】状态播报区：role=status aria-live=polite，文字随状态变化（开始/暂停/继续/吃鱼/被吃/重来），
-     脚本用 setStatusText() 节流写入，不会每帧刷屏。视觉上只显示一行状态，读屏通过 live 区播报。 -->
-<p id="fishStatus" role="status" aria-live="polite" aria-atomic="true">游戏开始：用鼠标或手指拖动，或方向键 / WASD 移动</p>
+<div class="fish-hud">
+  <div class="fish-hud-row">
+    <p class="fish-score-chip">分数：<span id="score">0</span></p>
+    <!-- 最高分统计容器（updateStatsDisplay 写入） -->
+    <div id="stats"></div>
+  </div>
+  <!-- 操作提示：鼠标/手指拖动、方向键/WASD、空格暂停（原文案压缩为一行，含义不变） -->
+  <p id="info" class="fish-hint"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-mouse.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 移动鼠标 / 手指拖动，或用方向键 / WASD 移动 · 空格暂停</p>
+  <div class="fish-actions">
+    <!-- 重置最高分按钮（onclick 仍调用 resetStats） -->
+    <button type="button" class="fish-btn fish-btn--pink" onclick="resetStats()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分</button>
+    <!-- 重新开始按钮（onclick 仍调用 restart） -->
+    <button type="button" class="fish-btn fish-btn--gold" onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+    <!-- 暂停 / 继续按钮：≥44px，aria-pressed 状态；等价于按空格键 -->
+    <button type="button" class="fish-btn fish-btn--violet" id="pauseBtn" aria-pressed="false">暂停</button>
+    <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+  </div>
+  <!-- 状态播报区：role=status aria-live=polite，文字由 setStatusText() 节流写入 -->
+  <p id="fishStatus" role="status" aria-live="polite" aria-atomic="true">游戏开始：用鼠标或手指拖动，或方向键 / WASD 移动</p>
+</div>
 
 <!-- 区块：游戏画布 #gameCanvas：width/height=800 是逻辑坐标，由 draw() 在上面的 2D 上下文绘制；实际显示由 CSS 等比缩放，setTarget() 负责把鼠标/触摸位置换算回逻辑坐标。
      【无障碍 P1-12 / P2-17】canvas 不是装饰：role="img" + aria-label 描述画面内容与操作方式；
      标签内 fallback 文字在无 ARIA 支持的旧浏览器/读屏里也能读到。canvas 可聚焦（tabindex=0）以便键盘玩家直接用方向键操作。 -->
 <h2 class="game-sr-only">大鱼吃小鱼游戏画布</h2>
 <!-- 游戏画布：逻辑尺寸 800x800 -->
+<div class="fish-stage">
 <canvas id="gameCanvas" width="800" height="800" tabindex="0" role="img" aria-label="大鱼吃小鱼游戏画面：你的紫色小鱼在画面中间，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键或 WASD 移动，空格暂停或继续；也可以用鼠标或手指拖动。">大鱼吃小鱼游戏画面：紫色小鱼是玩家，比它小的鱼可以吃掉，比它大的鱼会吃掉你。用方向键 / WASD 移动，空格暂停，也可以用鼠标或手指拖动。</canvas>
+</div>
 <!-- 【无障碍 P1-12】键盘操作说明（视觉隐藏、读屏可读）：方向键/WASD 移动、空格暂停的替代操作说明；
      画布游戏的视觉识别仍依赖指针/屏幕，已在报告「遗留」中说明。 -->
 <p class="fish-sr-only" id="fishKeysHelp">键盘操作：方向键或 WASD 让玩家鱼持续朝该方向游，松开后减速停下；空格键暂停或继续；暂停时所有鱼不动、计时也停住。Tab 可聚焦画布、暂停按钮、重新开始与重置最高分按钮。被大鱼吃掉后会弹出结算面板，可用 Tab 切换按钮、Enter 确认，Esc 关闭。</p>
@@ -1681,6 +1989,94 @@
         ctx.globalAlpha = 1;   // 双重保险：即使某浏览器 restore 行为异常，也不让后续绘制变半透明
     }
 
+    // ----- 第二阶段 A 组：星屑软陶水下背景板（Canvas 自绘、离屏缓存；不改碰撞/鱼逻辑）-----
+    // 背景在 800×800 逻辑坐标预渲染一次并缓存，每帧只 drawImage 一次；主题只影响轻微色调。
+    // 深紫/梅子渐变 + 金/粉/薄荷柔光 + 点状星屑 + 四角星，旧 bg_light/bg_dark 仍以低透明度叠加作纹理，
+    // 素材未就绪/失败时纯自绘背景也能完整显示。所有图形都由本页代码绘制，无外链/无 emoji。
+    const FISH_BACKDROPS = {};
+    /**
+     * 生成（并缓存）当前主题的 800×800 星屑软陶水下背景板。
+     * @param {boolean} isDark 是否暗色主题（只影响底色深浅，亮暗都是深紫梅子水下）。
+     * @returns {HTMLCanvasElement} 已绘好的离屏画布，供 draw() 每帧 drawImage 使用。
+     */
+    function getFishBackdrop(isDark) {
+        const key = isDark ? 'dark' : 'light';
+        if (FISH_BACKDROPS[key]) return FISH_BACKDROPS[key];
+        const off = document.createElement('canvas');
+        off.width = W;
+        off.height = H;
+        const g = off.getContext('2d');
+        // 深紫梅子水下底色（上浅下深）
+        const base = g.createLinearGradient(0, 0, W * 0.35, H);
+        base.addColorStop(0, isDark ? '#3f2767' : '#3a2358');
+        base.addColorStop(0.48, isDark ? '#241640' : '#261739');
+        base.addColorStop(1, isDark ? '#110a20' : '#170e2a');
+        g.fillStyle = base;
+        g.fillRect(0, 0, W, H);
+        // 三团柔光：梅粉 / 薄荷 / 紫
+        const glow = function (x, y, rad, color) {
+            const rg = g.createRadialGradient(x, y, 0, x, y, rad);
+            rg.addColorStop(0, color);
+            rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            g.fillStyle = rg;
+            g.fillRect(0, 0, W, H);
+        };
+        glow(650, 110, 400, 'rgba(255, 168, 207, .20)');
+        glow(110, 700, 430, 'rgba(124, 235, 213, .16)');
+        glow(420, 430, 540, 'rgba(148, 108, 255, .16)');
+        // 水波光带（柔和正弦曲线）
+        g.save();
+        g.lineWidth = 3;
+        for (let i = 0; i < 5; i++) {
+            g.beginPath();
+            const y = 190 + i * 120;
+            for (let x = -20; x <= W + 20; x += 40) {
+                const yy = y + Math.sin((x + i * 90) * 0.013) * 18;
+                if (x === -20) g.moveTo(x, yy); else g.lineTo(x, yy);
+            }
+            g.strokeStyle = i % 2 ? 'rgba(140, 235, 213, .06)' : 'rgba(255, 213, 110, .05)';
+            g.stroke();
+        }
+        g.restore();
+        // 固定种子的星屑/星点（每次生成位置一致，不闪）
+        let seed = isDark ? 20261229 : 20261230;
+        const rnd = function () { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+        const colors = ['rgba(255, 244, 207, .9)', 'rgba(255, 213, 110, .85)', 'rgba(140, 235, 213, .8)', 'rgba(255, 168, 207, .8)', 'rgba(255, 255, 255, .7)'];
+        for (let i = 0; i < 64; i++) {
+            const x = 14 + rnd() * (W - 28), y = 14 + rnd() * (H - 28), rr = 1.2 + rnd() * 2.6;
+            g.beginPath();
+            g.arc(x, y, rr, 0, Math.PI * 2);
+            g.fillStyle = colors[i % colors.length];
+            g.globalAlpha = 0.35 + rnd() * 0.5;
+            g.fill();
+        }
+        g.globalAlpha = 1;
+        // 四角星（金/薄荷/粉交替）
+        for (let i = 0; i < 9; i++) {
+            const x = 44 + rnd() * (W - 88), y = 44 + rnd() * (H - 88), r = 8 + rnd() * 14;
+            g.save();
+            g.translate(x, y);
+            g.rotate((rnd() - 0.5) * 0.6);
+            g.fillStyle = i % 3 === 0 ? 'rgba(140, 235, 213, .85)' : (i % 3 === 1 ? 'rgba(255, 213, 110, .9)' : 'rgba(255, 168, 207, .8)');
+            g.beginPath();
+            g.moveTo(0, -r);
+            g.quadraticCurveTo(r * 0.18, -r * 0.18, r, 0);
+            g.quadraticCurveTo(r * 0.18, r * 0.18, 0, r);
+            g.quadraticCurveTo(-r * 0.18, r * 0.18, -r, 0);
+            g.quadraticCurveTo(-r * 0.18, -r * 0.18, 0, -r);
+            g.fill();
+            g.restore();
+        }
+        // 边缘暗角，让中央鱼群更醒目
+        const vg = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.78);
+        vg.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vg.addColorStop(1, 'rgba(6, 3, 14, .45)');
+        g.fillStyle = vg;
+        g.fillRect(0, 0, W, H);
+        FISH_BACKDROPS[key] = off;
+        return off;
+    }
+
     // ----- 画布内 HUD（状态文字 + 彩色圆点图例，全部 Canvas 自绘，不用 emoji 字符）-----
     /**
      * 画一个圆角矩形路径（不填充/描边，由调用方决定样式）。
@@ -1743,28 +2139,49 @@
  * 调用点：draw() 每帧在画完所有鱼之后调用。
      */
     function drawHud(isDark) {
-        const textColor = isDark ? '#F5F0FF' : '#2E2248';
+        // 画布底色已统一为深紫水下，HUD 固定用奶油字 + 毛玻璃深紫陶牌（isDark 参数保留以兼容旧调用）。
         ctx.save();
         ctx.font = '600 22px "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        // 半透明圆角底板：亮色=奶白紫、暗色=深紫黑；宽 304×高 92 足够放两行内容（手机 350px 宽时面板约 133px，不挡中心玩家）
-        roundRectPath(ctx, 14, 14, 304, 92, 22);
-        ctx.fillStyle = isDark ? 'rgba(21, 17, 34, 0.58)' : 'rgba(251, 249, 254, 0.76)';
+        // 主底板：深紫毛玻璃圆角陶牌 + 奶油描边 + 顶部高光
+        roundRectPath(ctx, 16, 16, 364, 112, 30);
+        const panelGrad = ctx.createLinearGradient(0, 16, 0, 128);
+        panelGrad.addColorStop(0, 'rgba(64, 44, 106, .9)');
+        panelGrad.addColorStop(1, 'rgba(24, 15, 44, .88)');
+        ctx.fillStyle = panelGrad;
         ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = isDark ? 'rgba(251, 249, 254, 0.16)' : 'rgba(56, 35, 98, 0.12)';
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(255, 232, 198, .34)';
         ctx.stroke();
-        // 第一行：体型与鱼群数量（保留原版文案）
-        ctx.fillStyle = textColor;
-        ctx.fillText(`体型: ${Math.round(player.r)}  鱼群: ${fishes.length}`, 32, 44);
+        roundRectPath(ctx, 26, 24, 344, 20, 10);
+        ctx.fillStyle = 'rgba(255, 255, 255, .08)';
+        ctx.fill();
+        // 右上角金色四角星（软陶 HUD 的点缀）
+        ctx.save();
+        ctx.translate(344, 50);
+        ctx.fillStyle = 'rgba(255, 213, 110, .95)';
+        ctx.beginPath();
+        ctx.moveTo(0, -15);
+        ctx.quadraticCurveTo(3, -3, 15, 0);
+        ctx.quadraticCurveTo(3, 3, 0, 15);
+        ctx.quadraticCurveTo(-3, 3, -15, 0);
+        ctx.quadraticCurveTo(-3, -3, 0, -15);
+        ctx.fill();
+        ctx.restore();
+        // 第一行：体型与鱼群数量（保留原版文案格式）
+        ctx.fillStyle = '#fff7ea';
+        ctx.font = '800 28px "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+        ctx.fillText(`体型: ${Math.round(player.r)}  鱼群: ${fishes.length}`, 38, 60);
         // 第二行图例：绿环 + “可吃”，白环 + “危险”
-        const ly = 77;
-        drawLegendRing(46, ly, 9, 'edible');
-        ctx.fillStyle = textColor;
-        ctx.fillText('可吃', 66, ly + 1);
-        drawLegendRing(164, ly, 9, 'danger');
-        ctx.fillText('危险', 184, ly + 1);
+        const ly = 100;
+        ctx.font = '700 24px "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+        drawLegendRing(52, ly, 10, 'edible');
+        ctx.fillStyle = '#dffcf2';
+        ctx.fillText('可吃', 74, ly + 1);
+        drawLegendRing(196, ly, 10, 'danger');
+        ctx.fillStyle = '#fff3e4';
+        ctx.fillText('危险', 218, ly + 1);
         ctx.restore();
     }
 
@@ -1780,13 +2197,16 @@
  */
     function draw() {
         ctx.clearRect(0, 0, W, H);
-        const isDark = document.body.classList.contains('dark-mode');   // 每帧只读一次主题类，亮/暗用不同背景素材
+        const isDark = document.body.classList.contains('dark-mode');   // 每帧只读一次主题类
+        // 第二阶段 A 组：先用离屏缓存的星屑软陶水下背景板铺满（亮暗都是深紫梅子），
+        // 旧 bg_light/bg_dark 仍以低透明度叠加作水纹纹理；素材未就绪/失败也不影响背景显示。
+        ctx.drawImage(getFishBackdrop(isDark), 0, 0);
         const bg = isDark ? FISH_ASSETS.bg_dark : FISH_ASSETS.bg_light;
         if (bg && bg.ready) {
-            ctx.drawImage(bg.img, 0, 0, W, H);                          // 背景 800×800 铺满画布（圆角由 CSS border-radius 裁切）
-        } else {
-            ctx.fillStyle = isDark ? '#221B40' : '#E5DEF9';             // 背景图就绪前的纯色兜底
-            ctx.fillRect(0, 0, W, H);
+            ctx.save();
+            ctx.globalAlpha = 0.2;
+            ctx.drawImage(bg.img, 0, 0, W, H);
+            ctx.restore();
         }
 
         drawBubbles();                                                  // 动态气泡在背景之上、鱼群之下

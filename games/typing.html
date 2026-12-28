@@ -45,179 +45,390 @@
 
 <style>
 
-/* 区块：全局基础版式：body 负责居中、无衬线字体与亮色默认外观；卡片、输入框、按钮的响应式与深色覆盖见后续分区。 */
-/* 全局：页面内容居中，使用无衬线字体 */
-body {
+/* ============================================================================
+   games/typing.html —— 2026-12-29 第二阶段 B 组
+   视觉：第一版「星屑软陶」——深紫/梅子星屑光场、毛玻璃软陶面板、暖陶题面卡、
+   奶油软陶输入槽、金陶开始按钮、星屑进度条与速度结果卡。
+   只写本页专属 class（typing-* / .game-box）；不改题面文字、精确匹配、计次/速度、
+   开始/重开、IME、音效与无障碍 live 区。进度条只读取输入长度做视觉反馈。
+   ========================================================================== */
 
-    text-align: center;
-
-    font-family: Arial;
-
+/* ---------- 1) 亮暗 token ---------- */
+body.typing-page{
+  --tp-ink:#271532;
+  --tp-ink-2:#57436b;
+  --tp-muted:#6b5a82;
+  --tp-cream:#FFF8EC;
+  --tp-panel-a:rgba(255,252,255,.92);
+  --tp-panel-b:rgba(243,233,253,.84);
+  --tp-panel-line:rgba(84,52,112,.18);
+  --tp-panel-hi:rgba(255,255,255,.88);
+  --tp-panel-edge:rgba(78,45,108,.34);
+  --tp-panel-glow:rgba(255,168,202,.34);
+  --tp-shadow:rgba(64,34,94,.18);
+  --tp-star-a:rgba(155,79,130,.42);
+  --tp-star-b:rgba(21,115,109,.34);
+  --tp-star-c:rgba(154,101,32,.36);
+  --tp-halo-1:rgba(255,168,202,.46);
+  --tp-halo-2:rgba(92,208,198,.32);
+  --tp-gold:#9A6520;
+  --tp-gold-bright:#F2C97B;
+  --tp-pink:#B7355E;
+  --tp-teal:#15736D;
+  --tp-teal-bright:#38B9AE;
+  --tp-paper-a:#FFF9EE;
+  --tp-paper-b:#F2E2CB;
+  --tp-paper-ink:#3A2547;
+  --tp-paper-line:#D9BF9F;
+  --tp-field-a:#FFFDF8;
+  --tp-field-b:#EFE0D0;
+  --tp-field-ink:#2b1b42;
+  --tp-field-line:#C7A78A;
+  --tp-result-a:rgba(255,253,255,.94);
+  --tp-result-b:rgba(238,225,251,.88);
+  --tp-result-line:rgba(84,52,112,.16);
+  --tp-result-ink:#7A2A45;
+  --tp-soft-a:#FFFAFF;
+  --tp-soft-b:#E8DAF7;
+  --tp-soft-ink:#3B2452;
+  --tp-soft-edge:rgba(84,53,112,.42);
+  --tp-soft-line:rgba(84,53,112,.24);
+  --tp-focus:#1D6571;
+  --tp-focus-ring:rgba(29,101,113,.32);
+  --tp-chip-a:#FFF0C8;
+  --tp-chip-b:#DCA64C;
+  --tp-chip-ink:#2A163F;
+  --tp-chip-edge:#8A5A24;
+  --tp-track:rgba(84,52,112,.16);
+  --tp-track-edge:rgba(255,255,255,.55);
+  --tp-bar-a:#FFE9B7;
+  --tp-bar-b:#F2C97B;
+  --tp-bar-c:#D9A249;
+  --tp-glyph:#7A3F5E;
+}
+body.dark-mode.typing-page,
+html[data-theme="dark"] body.typing-page{
+  --tp-ink:#F8F2FF;
+  --tp-ink-2:#D9CDEB;
+  --tp-muted:#B6A7CD;
+  --tp-panel-a:rgba(56,38,84,.93);
+  --tp-panel-b:rgba(28,17,45,.94);
+  --tp-panel-line:rgba(232,216,255,.20);
+  --tp-panel-hi:rgba(255,255,255,.14);
+  --tp-panel-edge:#120a20;
+  --tp-panel-glow:rgba(192,107,216,.30);
+  --tp-shadow:rgba(4,2,10,.52);
+  --tp-star-a:rgba(255,238,200,.82);
+  --tp-star-b:rgba(143,235,213,.55);
+  --tp-star-c:rgba(255,168,207,.60);
+  --tp-halo-1:rgba(192,107,216,.34);
+  --tp-halo-2:rgba(70,196,175,.22);
+  --tp-gold:#F2C97B;
+  --tp-gold-bright:#FFE1A3;
+  --tp-pink:#F18BA8;
+  --tp-teal:#7FE0CF;
+  --tp-teal-bright:#A8F3E8;
+  --tp-paper-a:#FBF0DD;
+  --tp-paper-b:#E8D2B6;
+  --tp-paper-ink:#3A2547;
+  --tp-paper-line:rgba(255,255,255,.35);
+  --tp-field-a:#3D2B56;
+  --tp-field-b:#261A3A;
+  --tp-field-ink:#FFF8EC;
+  --tp-field-line:rgba(232,216,255,.26);
+  --tp-result-a:rgba(58,40,86,.92);
+  --tp-result-b:rgba(27,17,44,.94);
+  --tp-result-line:rgba(232,216,255,.18);
+  --tp-result-ink:#FFE1A3;
+  --tp-soft-a:#5B3F83;
+  --tp-soft-b:#3A2758;
+  --tp-soft-ink:#FFF8EC;
+  --tp-soft-edge:#1A0F2C;
+  --tp-soft-line:rgba(232,216,255,.22);
+  --tp-focus:#FFD56E;
+  --tp-focus-ring:rgba(255,213,110,.28);
+  --tp-chip-a:#FFE9B7;
+  --tp-chip-b:#D9A249;
+  --tp-chip-ink:#2A163F;
+  --tp-chip-edge:#6C461B;
+  --tp-track:rgba(232,216,255,.16);
+  --tp-track-edge:rgba(255,255,255,.16);
+  --tp-bar-a:#FFE9B7;
+  --tp-bar-b:#F2C97B;
+  --tp-bar-c:#D9A249;
+  --tp-glyph:#FFD9E6;
 }
 
-/* 区块：悬浮返回入口 .back-home：固定在右上角，链接到小游戏大厅；宽度窄于卡片时仍浮在内容之外，不随卡片缩放。 */
-/* ===== 返回小游戏按钮 ===== */
+/* ---------- 2) 页面底：星屑/光团装饰层（固定，不拦点击） ---------- */
+body.typing-page{
+  min-height:100vh;
+  margin:0;
+  text-align:center;
+  font-family:var(--mmg-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  color:var(--tp-ink);
+  overflow-x:hidden;
+}
+.typing-stars{
+  position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden;
+  background-image:
+    radial-gradient(circle, var(--tp-star-a) 0 1.5px, transparent 2.2px),
+    radial-gradient(circle, var(--tp-star-b) 0 1px, transparent 1.7px),
+    radial-gradient(circle, var(--tp-star-c) 0 1.2px, transparent 1.9px);
+  background-size:161px 149px, 113px 127px, 83px 97px;
+  background-position:18px 24px, 72px 61px, 37px 11px;
+  opacity:.55;
+  -webkit-mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,.7) 55%, transparent 100%);
+  mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,.7) 55%, transparent 100%);
+}
+.typing-stars::before,
+.typing-stars::after{content:""; position:absolute; border-radius:50%;}
+.typing-stars::before{width:440px; height:440px; left:-150px; top:-170px; background:radial-gradient(circle, var(--tp-halo-1), transparent 66%);}
+.typing-stars::after{width:400px; height:400px; right:-170px; top:14%; background:radial-gradient(circle, var(--tp-halo-2), transparent 66%);}
 
-/* 固定在右上角，链接回小游戏大厅 */
-.back-home {
-
-    position: fixed;
-
-    top: 20px;
-
-    right: 20px;
-
-    background: #e5dcff;
-
-    color: #6543a5;
-
-    padding: 10px 15px;
-
-    border-radius: 20px;
-
-    text-decoration: none;
-
-    font-size: 16px;
-
+/* ---------- 3) 返回入口 / 页首 ---------- */
+.back-home{
+  position:fixed; top:16px; right:16px; z-index:30;
+  display:inline-flex; align-items:center; gap:6px; min-height:44px;
+  padding:0 14px; border-radius:14px; text-decoration:none;
+  font-size:14px; font-weight:800; color:var(--tp-soft-ink);
+  background:linear-gradient(180deg, var(--tp-soft-a), var(--tp-soft-b));
+  border:1px solid var(--tp-soft-line);
+  box-shadow:0 3px 0 var(--tp-soft-edge), 0 8px 16px rgba(40,20,70,.22), inset 0 1px 0 rgba(255,255,255,.55);
+}
+.back-home img{width:22px; height:22px; flex:none;}
+.typing-box{position:relative; z-index:1;}
+.typing-hero{
+  position:relative; z-index:1;
+  width:min(720px, calc(100vw - 32px));
+  margin:0 auto; padding:26px 0 8px;
+}
+.typing-kicker{
+  display:inline-flex; align-items:center; gap:7px; margin:0 0 12px;
+  padding:6px 12px; border-radius:999px;
+  border:1px solid var(--tp-panel-line);
+  background:var(--tp-panel-a);
+  color:var(--tp-ink-2);
+  font-size:12px; font-weight:800; letter-spacing:.07em;
+  box-shadow:inset 0 1px 0 var(--tp-panel-hi), 0 6px 14px rgba(40,20,70,.10);
+}
+.clay-star{width:14px; height:14px; flex:none; color:var(--tp-gold-bright);}
+.typing-lead{
+  max-width:34em; margin:0 auto;
+  font-size:clamp(14px, 2.6vw, 16px); line-height:1.75;
+  color:var(--tp-ink-2);
+}
+.typing-actions{display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin:14px 0 2px;}
+.typing-badge{
+  display:inline-flex; align-items:center; padding:5px 11px; border-radius:999px;
+  font-size:12.5px; font-weight:800; letter-spacing:.02em; line-height:1.4;
+  color:var(--tp-chip-ink);
+  background:linear-gradient(180deg, var(--tp-chip-a), var(--tp-chip-b));
+  border:1px solid rgba(255,255,255,.5);
+  box-shadow:0 3px 0 var(--tp-chip-edge), inset 0 1px 0 rgba(255,255,255,.7), 0 6px 10px rgba(60,30,10,.16);
+  vertical-align:middle;
 }
 
-/* 区块：打字测试卡片 .game-box：承载 #text、#input、开始按钮与 #result；半透明底加 backdrop-filter（背景模糊滤镜）并保留 -webkit- 前缀兼容。min() 与 border-box 的配套原因见下方原注释。 */
-/* 游戏主体卡片：居中、宽度有上限但能随屏幕收缩、圆角 + 浅灰背景
-   ------------------------------------------------------------------
-   【2026-10-14 手机端适配】原来写死 width:300px，padding:30px 在默认的
-   content-box 下是额外加的 —— 卡片真实占位 = 300 + 30 × 2 = 360px，
-   叠上 body 默认左右各 8px 边距后，可用宽不足 360px 的屏幕就会出现横向滚动条。
-   改法：
-     ① box-sizing:border-box：宽度把内边距一并算进去，占位变得可预测
-        （原来「写 300、实占 360」，是这类溢出最容易被忽略的根源）；
-     ② width:min(360px, calc(100vw - 48px))：360px 正是桌面端原来的真实占位宽度，
-        桌面端视觉不变；窄屏取 calc(100vw - 48px)，左右各留 24px 呼吸位。
-   注：卡片里的 textarea 用的是 width:90%，本来就跟着卡片走，无需改动。
-   ------------------------------------------------------------------ */
-.game-box { backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
-
-    box-sizing: border-box;
-
-    margin: 80px auto;
-
-    width: min(360px, calc(100vw - 48px));
-
-    padding: 30px;
-
-    border-radius: 20px;
-
-    background: rgba(251, 249, 254, .62);
-
+/* ---------- 4) 软陶按钮：上浅下深 + 深色陶土底沿 + 高光/内阴影 ---------- */
+body.typing-page .typing-btn.mm-btn{
+  min-height:48px; padding:0 20px; border-radius:16px; border:1px solid transparent;
+  font-family:inherit; font-size:15px; font-weight:800; letter-spacing:.01em;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  transition:transform .13s ease, filter .13s ease, box-shadow .13s ease;
+}
+body.typing-page .typing-btn--gold.mm-btn{
+  color:#2A163F !important;
+  background:linear-gradient(180deg, #FFF0C8 0%, #F3C873 48%, #DCA64C 100%) !important;
+  border-color:rgba(255,255,255,.45) !important;
+  box-shadow:0 4px 0 #7A4A2F, 0 8px 14px rgba(60,30,10,.25), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -3px 5px rgba(120,70,30,.20) !important;
+}
+body.typing-page .typing-btn--gold.mm-btn:hover{filter:brightness(1.05);}
+body.typing-page .typing-btn--gold.mm-btn:active{
+  transform:translateY(2px) !important;
+  box-shadow:0 2px 0 #7A4A2F, 0 4px 8px rgba(60,30,10,.22), inset 0 1px 0 rgba(255,255,255,.55) !important;
+}
+body.typing-page .typing-btn--soft.mm-btn{
+  color:var(--tp-soft-ink) !important;
+  background:linear-gradient(180deg, var(--tp-soft-a), var(--tp-soft-b)) !important;
+  border-color:var(--tp-soft-line) !important;
+  box-shadow:0 4px 0 var(--tp-soft-edge), 0 8px 14px rgba(40,20,70,.16), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -3px 5px rgba(30,14,54,.14) !important;
+}
+body.typing-page .typing-btn--soft.mm-btn:active{
+  transform:translateY(2px) !important;
+  box-shadow:0 2px 0 var(--tp-soft-edge), 0 4px 8px rgba(40,20,70,.14), inset 0 1px 0 rgba(255,255,255,.5) !important;
+}
+body.typing-page .typing-btn--plum.mm-btn{
+  color:#FFF8EC !important;
+  background:linear-gradient(180deg, #8A63C4 0%, #603D98 48%, #452B73 100%) !important;
+  border-color:rgba(255,255,255,.20) !important;
+  box-shadow:0 4px 0 #28183F, 0 8px 14px rgba(20,10,36,.30), inset 0 2px 0 rgba(255,255,255,.32), inset 0 -3px 5px rgba(18,8,36,.28) !important;
+}
+body.typing-page .typing-btn--plum.mm-btn:active{
+  transform:translateY(2px) !important;
+  box-shadow:0 2px 0 #28183F, 0 4px 8px rgba(20,10,36,.26), inset 0 1px 0 rgba(255,255,255,.26) !important;
 }
 
-/* 区块：多行输入控件 textarea：宽 90% 随卡片收缩，height 与 padding 给多行输入留出可视区；亮色默认样式，深色由下方覆盖。 */
-/* 输入框：占卡片宽度九成，固定高度并圆角描边，方便多行对照输入 */
-textarea {
+/* ---------- 5) 游戏面板（毛玻璃 + 软陶底沿 + 星屑角纹） ---------- */
+.game-box.typing-panel{
+  position:relative; z-index:1; box-sizing:border-box;
+  width:min(520px, calc(100vw - 32px));
+  margin:14px auto 48px;
+  padding:16px 20px 22px;
+  border-radius:28px;
+  border:1px solid var(--tp-panel-line);
+  background:
+    radial-gradient(90% 60% at 12% 0%, var(--tp-panel-hi), transparent 46%),
+    radial-gradient(circle at 86% 6%, var(--tp-panel-glow), transparent 44%),
+    linear-gradient(170deg, var(--tp-panel-a), var(--tp-panel-b));
+  -webkit-backdrop-filter:blur(20px) saturate(150%);
+  backdrop-filter:blur(20px) saturate(150%);
+  box-shadow:
+    0 6px 0 var(--tp-panel-edge),
+    0 20px 38px var(--tp-shadow),
+    inset 0 2px 0 var(--tp-panel-hi),
+    inset 0 -4px 8px rgba(20,8,36,.10);
+  color:var(--tp-ink);
+  text-align:center;
+  overflow:hidden;
+}
+.game-box.typing-panel::before{
+  content:""; position:absolute; inset:0; pointer-events:none; opacity:.5;
+  background-image:
+    radial-gradient(circle, var(--tp-star-a) 0 1.1px, transparent 1.7px),
+    radial-gradient(circle, var(--tp-star-b) 0 .9px, transparent 1.5px);
+  background-size:58px 52px, 86px 74px;
+  background-position:10px 14px, 40px 36px;
+  -webkit-mask-image:radial-gradient(120% 80% at 80% 8%, #000, transparent 62%);
+  mask-image:radial-gradient(120% 80% at 80% 8%, #000, transparent 62%);
+}
+.game-box.typing-panel > *{position:relative; z-index:1;}
+.typing-panel-head{display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:44px;}
+.typing-panel-title{
+  display:inline-flex; align-items:center; gap:7px;
+  font-size:12.5px; font-weight:800; letter-spacing:.08em; color:var(--tp-ink-2);
+}
+.typing-panel-title .clay-star{width:13px; height:13px;}
+body.typing-page .game-sfx-toggle{
+  border-radius:14px; border:1px solid var(--tp-soft-line);
+  background:linear-gradient(180deg, var(--tp-soft-a), var(--tp-soft-b));
+  color:var(--tp-soft-ink) !important;
+  box-shadow:0 3px 0 var(--tp-soft-edge), 0 6px 10px rgba(40,20,70,.16), inset 0 1px 0 rgba(255,255,255,.5);
+  font-weight:800;
+}
+body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 
-    width: 90%;
-
-    height: 80px;
-
-    border-radius: 10px;
-
-    padding: 10px;
-
+/* ---------- 6) 暖陶题面卡（奶油高光 + 深色陶土底沿，亮暗都保持暖陶） ---------- */
+.typing-paper{
+  position:relative; margin:10px 0 8px; padding:13px 15px 14px;
+  border-radius:20px; border:1px solid var(--tp-paper-line);
+  background:
+    radial-gradient(90% 70% at 12% 0%, rgba(255,255,255,.72), transparent 48%),
+    linear-gradient(170deg, var(--tp-paper-a), var(--tp-paper-b));
+  box-shadow:0 4px 0 #8C5F3B, 0 10px 18px rgba(50,25,40,.22), inset 0 2px 0 rgba(255,255,255,.75), inset 0 -3px 6px rgba(110,64,30,.14);
+  text-align:left;
+}
+.typing-paper-label{
+  display:inline-flex; align-items:center; gap:6px; margin-bottom:6px;
+  padding:2px 9px; border-radius:999px;
+  font-size:11px; font-weight:800; letter-spacing:.06em;
+  color:#2A163F; background:linear-gradient(180deg, #FFE9B7, #E0AE5C);
+  box-shadow:0 2px 0 #8A5A24, inset 0 1px 0 rgba(255,255,255,.65);
+}
+.typing-paper-label .clay-star{width:11px; height:11px; color:#7A3F11;}
+#text{
+  margin:0; font-size:17px; line-height:1.85; font-weight:750; letter-spacing:.02em;
+  color:var(--tp-paper-ink); text-align:left; overflow-wrap:anywhere;
 }
 
-/* 区块：开始按钮 button：只触发 startTest()；圆角、可点击手形和与输入框的间距，无额外页面切换逻辑。 */
-/* 「开始测试」按钮：与输入框留出间距，圆角胶囊样式 */
-button {
-
-    margin-top: 15px;
-
-    padding: 10px 20px;
-
-    border-radius: 20px;
-
-    border: none;
-
-    cursor: pointer;
-
-    min-height: 44px;
-
+/* ---------- 7) 星屑进度条（只展示视觉进度；aria-hidden，不抢 live 播报） ---------- */
+.typing-progress{display:flex; align-items:center; gap:9px; margin:10px 0 12px; text-align:left;}
+.typing-progress-label{flex:none; font-size:11.5px; font-weight:800; letter-spacing:.08em; color:var(--tp-ink-2);}
+.typing-progress-track{
+  flex:1 1 auto; height:12px; border-radius:999px; overflow:hidden;
+  background:var(--tp-track);
+  box-shadow:inset 0 2px 3px rgba(30,14,54,.22), inset 0 -1px 0 var(--tp-track-edge);
+}
+.typing-progress-bar{
+  display:block; height:100%; width:0%; border-radius:999px;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(255,255,255,.85) 0 1.2px, transparent 1.8px),
+    linear-gradient(90deg, var(--tp-bar-a), var(--tp-bar-b) 55%, var(--tp-bar-c));
+  background-size:22px 22px, 100% 100%;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65), 0 0 0 1px rgba(122,74,47,.25);
+  transition:width .18s ease;
+}
+.typing-progress-count{
+  flex:none; min-width:4.4em; text-align:right;
+  font-size:12px; font-weight:800; color:var(--tp-ink-2);
+  font-variant-numeric:tabular-nums;
 }
 
-/* 【无障碍 P1-3】输入框的可见标签：放在 textarea 上方左对齐，告诉读屏/用户这是「输入上面的文字」。
-   样式沿用卡片内的普通字；不与 placeholder 重复依赖（placeholder 仍在，仅作输入提示）。 */
-.typing-label {
-    display: block;
-    width: 90%;
-    margin: 0 auto 6px;
-    text-align: left;
-    font-size: 15px;
-    font-weight: 600;
+/* ---------- 8) 输入区与「开始测试」 ---------- */
+.typing-label{
+  display:block; width:100%; margin:0 0 7px;
+  text-align:left; font-size:13px; font-weight:800; letter-spacing:.04em; color:var(--tp-ink-2);
 }
-
-/* 【无障碍 P1-27】全站外壳页脚有 h3「页面 / 做的东西」，本页 h1 后直接到页脚 h3 属标题跳级；
-   补视觉隐藏的 h2 分组（打字测试怎么玩）。视觉隐藏与全站 .mm-sr-only 一致。 */
-.typing-sr-only {
-    position: absolute !important;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+.typing-form{display:flex; flex-direction:column; align-items:center; gap:10px; margin:0; width:100%;}
+#input{
+  width:100%; min-height:112px; padding:12px 14px; box-sizing:border-box;
+  border-radius:18px; border:1.5px solid var(--tp-field-line);
+  background:linear-gradient(180deg, var(--tp-field-a), var(--tp-field-b));
+  color:var(--tp-field-ink);
+  font-family:inherit; font-size:16px; line-height:1.7;
+  box-shadow:inset 0 3px 5px rgba(40,18,60,.18), inset 0 -1px 0 rgba(255,255,255,.35), 0 2px 0 rgba(255,255,255,.30);
+  outline:none; resize:vertical;
 }
+#input::placeholder{color:var(--tp-muted); opacity:.85;}
+#input:focus-visible{
+  border-color:var(--tp-focus);
+  box-shadow:0 0 0 3px var(--tp-focus-ring), inset 0 3px 5px rgba(40,18,60,.18);
+}
+.typing-form button[type="submit"]{width:min(220px, 100%);}
 
-/* 【无障碍 P1-27】键盘焦点可见：textarea / 按钮 / 返回小游戏统一 3px 描边（深底 #8ab4ff ≈7.7:1、亮底 #3b5bdb ≈5.2:1）。 */
+/* ---------- 9) 速度结果卡 ---------- */
+.typing-result-box{
+  display:flex; align-items:center; gap:10px; text-align:left;
+  margin:14px 0 0; padding:11px 13px; min-height:60px;
+  border-radius:18px; border:1px solid var(--tp-result-line);
+  background:linear-gradient(180deg, var(--tp-result-a), var(--tp-result-b));
+  box-shadow:inset 0 2px 0 var(--tp-panel-hi), inset 0 -2px 0 rgba(20,8,36,.08);
+}
+.typing-result-label{
+  flex:none; align-self:flex-start; margin-top:2px;
+  padding:3px 9px; border-radius:999px;
+  font-size:11px; font-weight:800; color:var(--tp-chip-ink);
+  background:linear-gradient(180deg, var(--tp-chip-a), var(--tp-chip-b));
+  border:1px solid rgba(255,255,255,.45);
+  box-shadow:0 2px 0 var(--tp-chip-edge);
+}
+#result{
+  flex:1 1 auto; min-height:1.5em; margin:0;
+  font-size:17px; font-weight:850; line-height:1.5; color:var(--tp-result-ink);
+  overflow-wrap:anywhere;
+}
+#result:empty::before{content:"打完整段后在这里显示速度（字/分钟）"; color:var(--tp-muted); font-weight:600; font-size:13.5px;}
+
+/* ---------- 10) 无障碍：视觉隐藏 h2 + 焦点环 ---------- */
+.typing-sr-only{
+  position:absolute !important; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;
+}
 .typing-box textarea:focus-visible, .typing-box button:focus-visible,
-.back-home:focus-visible, .mm-back-home:focus-visible {
-    outline: 3px solid #3b5bdb;
-    outline-offset: 2px;
-}
-body.dark-mode .typing-box textarea:focus-visible, body.dark-mode .typing-box button:focus-visible,
-body.dark-mode .back-home:focus-visible, body.dark-mode .mm-back-home:focus-visible {
-    outline-color: #8ab4ff;
-}
-.back-home { min-height: 44px; display: inline-flex; align-items: center; }
-
-/* 区块：亮暗主题覆盖：body.dark-mode 由顶部脚本按 localStorage.theme 添加；覆盖页面底色、按钮、卡片（含毛玻璃）与 textarea，背景 #222/#1e1e2a 配浅字以避免亮底刺眼。 */
-/* ===== 深色模式 ===== */
-
-/* 深色模式：整页背景变深、文字变白 */
-body.dark-mode{
-
-    background:#121212;
-
-    color:#FBF9FE;
-
+.back-home:focus-visible, .mm-back-home:focus-visible{
+  outline:3px solid var(--tp-focus); outline-offset:2px;
 }
 
-/* 深色模式下：按钮深灰底白字 */
-.dark-mode button{
-
-    background:#333;
-
-    color:#FBF9FE;
-
+/* ---------- 11) 小屏与减弱动效 ---------- */
+@media (max-width: 420px){
+  .typing-hero{padding-top:20px;}
+  .game-box.typing-panel{padding:14px 14px 18px; border-radius:24px; margin-bottom:40px;}
+  .typing-actions .mm-btn{flex:1 1 auto;}
+  .back-home{top:12px; right:12px; padding:0 11px; font-size:13px;}
+  .back-home img{width:20px; height:20px;}
+  #text{font-size:16px; line-height:1.8;}
 }
-
-/* 深色模式下：卡片背景加深 */
-.dark-mode .game-box{ backdrop-filter: blur(22px) saturate(180%); -webkit-backdrop-filter: blur(22px) saturate(180%);
-
-    background: rgba(30, 30, 42, .72);
-
+@media (prefers-reduced-motion: reduce){
+  .typing-progress-bar, .typing-stars{transition:none !important; animation:none !important;}
 }
-
-/* 深色模式下：输入框加深背景、白字并描边 */
-.dark-mode textarea{
-
-    background:#222;
-
-    color:#FBF9FE;
-
-    border:1px solid #555;
-
-}
-
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -251,7 +462,7 @@ body.dark-mode{
 <link rel="stylesheet" href="game-layout.css?v=1">
 </head>
 
-<body>
+<body class="typing-page">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站入口与主题恢复：mm-back-home 是主站返回链接（site-shell.js 会增强）；下面的内联脚本在页面顶部读取 localStorage["theme"]，只有值为 light 才不加 dark-mode，使下方深色样式尽早生效、避免先亮后暗。 -->
@@ -281,23 +492,50 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 【无障碍 P1-27】页面结构：本页靠 site-shell.js?v=30（页面底部 defer）注入 header/nav/main/footer 与 skip link；
      这里把卡片包进 <main id="gameMain">（site-shell 复用已有 main），并补视觉隐藏的 h2 修复标题跳级（h1→h2→页脚 h3）。 -->
 <main id="gameMain" class="typing-box">
-<!-- 游戏主体：标题、待打文字、输入框、开始按钮、结果显示 -->
-<div class="game-box">
+<!-- 星屑装饰层：纯 CSS 光团/圆点，不拦点击、不参与语义（aria-hidden） -->
+<div class="typing-stars" aria-hidden="true"></div>
 
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 打字测试</h1>
+<header class="typing-hero">
+<p class="typing-kicker"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 小游戏 · 星屑软陶</p>
+<!-- 标题保留原 h1 与站点原创键盘图标（不改图标）；右侧为软陶标签 -->
+<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 打字测试 <span class="typing-badge">字/分钟 · 本地单机</span></h1>
+<p class="typing-lead">照着下面这段话输入，测一测你的打字速度（字/分钟）。打完整段自动出结果。</p>
 <h2 class="typing-sr-only">打字测试怎么玩</h2>
+<div class="typing-actions">
+<a class="mm-btn typing-btn typing-btn--soft" href="../games.html">← 返回游戏大厅</a>
+<a class="mm-btn typing-btn typing-btn--plum" href="ranking.html">看看排行榜</a>
+</div>
+</header>
+
+<!-- 游戏主体：星屑软陶面板。标题、题面、输入、按钮与结果显示都在面板里；
+     题面 words、精确匹配、计时/速度、开始/重开、IME 与音效逻辑保持原样。 -->
+<section class="game-box typing-panel" aria-label="打字测试">
+<div class="typing-panel-head">
+<span class="typing-panel-title"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 星屑打字台</span>
+<!-- 音效开关由 game-sfx.js 绑定；保留 data-game-sfx-toggle 与默认静音/记忆逻辑 -->
 <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+</div>
 
 <!-- 过渡容器 #stage：包住题面、输入框、开始按钮与结果；开始/完成/再来一次时整块淡出→更新→淡入。
      输入框节点本身不重建，淡入回调里重新聚焦，键盘焦点和输入判定都保持不变。 -->
 <div id="stage">
 
-<!-- 显示玩家需要照着输入的目标文字 -->
+<!-- 暖陶题面卡：显示玩家需要照着输入的目标文字（内容仍由脚本把 words 写进 #text） -->
+<div class="typing-paper">
+<span class="typing-paper-label"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 题面</span>
 <p id="text">
 
 正在加载...
 
 </p>
+</div>
+
+<!-- 星屑进度条：只按输入长度做视觉反馈（纯装饰，aria-hidden）；完成判定/速度仍走原脚本 -->
+<div class="typing-progress" aria-hidden="true">
+<span class="typing-progress-label">进度</span>
+<span class="typing-progress-track"><span class="typing-progress-bar" id="typingProgressBar"></span></span>
+<span class="typing-progress-count" id="typingProgressCount">0 / 0</span>
+</div>
 
 <!-- 玩家打字输入的文本框，在输入时实时判断是否完成。
      【无障碍 P1-3】补可见 <label for="input">「输入上面的文字」：读屏能说出输入框名称（原来只有 placeholder）。
@@ -311,23 +549,24 @@ if(localStorage.getItem("theme") !== "light"){
      不会每个按键都刷屏（只有开始/完成/重来这几个阶段才写文字，见脚本 setTypingStatus）。 -->
 <p id="typingStatus" class="typing-sr-only" role="status" aria-live="polite" aria-atomic="true">等待开始</p>
 
-<br>
-
-<!-- 点击后开始计时并监听输入 -->
-<button type="submit" onclick="startTest()" data-game-sfx-click="common/ui-click">
+<!-- 点击后开始计时并监听输入；外观是金陶按钮，逻辑仍是原 startTest() -->
+<button type="submit" class="mm-btn typing-btn typing-btn--gold" onclick="startTest()" data-game-sfx-click="common/ui-click">
 
 开始测试
 
 </button>
 </form>
 
-<!-- 显示最终速度结果的地方。
-     【无障碍 P1-10】#result 加 role="status" aria-live="polite"：完成后的「🎉 完成！速度：X 字/分钟」会被读屏播报。 -->
+<!-- 速度结果卡：保留 #result 的 role="status" aria-live="polite" aria-atomic="true"；
+     完成后的「🎉 完成！速度：X 字/分钟」由原脚本写入。 -->
+<div class="typing-result-box">
+<span class="typing-result-label">速度</span>
 <p id="result" role="status" aria-live="polite" aria-atomic="true"></p>
-
 </div>
 
 </div>
+
+</section>
 </main>
 
 <!-- 区块：成绩依赖与打字主脚本：report.js?v=7 提供 reportScore(游戏id, 成绩)，把合法成绩先写入本地待传队列并尝试送到排行榜；紧随其后的内联脚本负责展示题目、计时、判定与一次上报。 -->
@@ -359,6 +598,8 @@ let startTime = 0;
 
 // 页面加载后立刻把目标文字写入屏幕上的 <p id="text">
 document.getElementById("text").textContent = words;
+// 2026-12-29 星屑软陶：初始化进度条（0 / 题面字数）；只做视觉反馈，不改任何判定/计分。
+syncTypingProgress(0);
 
 let finished = false;
 
@@ -367,6 +608,18 @@ let finished = false;
 function setTypingStatus(text){
     let el = document.getElementById("typingStatus");
     if (el) el.textContent = text;
+}
+
+// 2026-12-29 星屑软陶进度条：只按输入长度推进视觉进度（#typingProgressBar 宽度 + #typingProgressCount 文案）。
+// 纯装饰（进度条容器 aria-hidden），不写 live 区、不参与完成判定、计时、速度或上报。
+function syncTypingProgress(n){
+    let bar = document.getElementById("typingProgressBar");
+    let count = document.getElementById("typingProgressCount");
+    if(!bar || !count) return;
+    let total = words.length;
+    let done = Math.max(0, Math.min(total, Number(n) || 0));
+    bar.style.width = (total ? (done / total * 100) : 0) + "%";
+    count.textContent = done + " / " + total;
 }
 
 // 开始测试：清空输入框、聚焦、记录开始时刻，并挂上实时输入监听
@@ -391,6 +644,7 @@ function startTest(){
 function beginRound(){
 
     input.value = "";
+    syncTypingProgress(0); // 星屑软陶：重开/开始时把进度条归零
     finished = false;
     document.getElementById("result").textContent = "";
     // 【无障碍 P1-10】开始这一轮时更新状态播报（与「开始测试」按钮动作同步；不每键刷屏）。
@@ -454,6 +708,7 @@ function beginRound(){
     let prefixBad = false;
     input.oninput = function(e){
         if(e && e.isComposing) return;
+        syncTypingProgress(input.value.length); // 星屑软陶：视觉进度只读输入长度，不改判定
         if(!finished && startTime){
             let val = input.value;
             let complete = val === words;

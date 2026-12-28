@@ -44,190 +44,469 @@
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返）；成绩上报只走 Firestore REST -->
 
 <style>
+
 /* ============================================================================
-   本页样式：复用 site-system.css 的 --mm-* token、mm-page/mm-container/mm-card/
-   mm-btn 等设计系统与亮暗主题；只在页面内定义棋盘、X/O、消失/获胜提示与
-   响应式补充，不引入图片/外链字体/图标库。X 用两条圆头交叉线、O 用圆环，
-   形状本身就能区分，不只依赖颜色。
-   ============================================================================ */
+   games/tictactoe.html —— 2026-12-29 第二阶段 B 组
+   视觉：第一版「星屑软陶」——深紫/梅子星屑光场、毛玻璃软陶卡片、深紫软陶棋盘外框、
+   暖陶格子（上浅下深 + 深色陶土底沿）、X/O 保留形状与颜色区分、虚线将消失/幽灵残影/
+   获胜线/角标逻辑均未改；专属图标与分享卡未改。
+   只写本页专属 class（ttt-*）；共享 token/外壳/弹窗仍由 site-system.css、site-pages.css、
+   game-layout.css 与 game-ui.js 提供。
+   ========================================================================== */
+
+/* ---------- 1) 亮暗 token ---------- */
 .ttt-page{
-  --ttt-cell-a:#FBF9FE;
-  --ttt-cell-b:#F1EBFA;
-  --ttt-cell-border:#A99BC4;
-  --ttt-cell-hover:#ECE3FA;
+  --ttt-ink:#271532;
+  --ttt-ink-2:#57436b;
+  --ttt-muted:#6b5a82;
+  --ttt-panel-a:rgba(255,252,255,.92);
+  --ttt-panel-b:rgba(243,233,253,.84);
+  --ttt-panel-line:rgba(84,52,112,.18);
+  --ttt-panel-hi:rgba(255,255,255,.88);
+  --ttt-panel-edge:rgba(78,45,108,.34);
+  --ttt-panel-shadow:rgba(64,34,94,.18);
+  --ttt-star-a:rgba(155,79,130,.42);
+  --ttt-star-b:rgba(21,115,109,.34);
+  --ttt-star-c:rgba(154,101,32,.36);
+  --ttt-halo-1:rgba(255,168,202,.50);
+  --ttt-halo-2:rgba(92,208,198,.34);
+  --ttt-halo-3:rgba(255,206,128,.44);
+  --ttt-soft-a:#FFFAFF;
+  --ttt-soft-b:#E8DAF7;
+  --ttt-soft-ink:#3B2452;
+  --ttt-soft-edge:rgba(84,53,112,.42);
+  --ttt-soft-line:rgba(84,53,112,.24);
+  --ttt-plum-a:#8A63C4;
+  --ttt-plum-b:#603D98;
+  --ttt-plum-c:#452B73;
+  --ttt-plum-edge:#28183F;
+  --ttt-gold-a:#FFF0C8;
+  --ttt-gold-b:#F3C873;
+  --ttt-gold-c:#DCA64C;
+  --ttt-gold-edge:#7A4A2F;
+  --ttt-gold-ink:#2A163F;
+  --ttt-teal-a:#5AC9BC;
+  --ttt-teal-b:#24958D;
+  --ttt-teal-c:#0F6663;
+  --ttt-teal-edge:#0A3D3D;
+  --ttt-teal-ink:#FFF9EF;
+  --ttt-chip-a:#FFF0C8;
+  --ttt-chip-b:#DCA64C;
+  --ttt-chip-ink:#2A163F;
+  --ttt-chip-edge:#8A5A24;
+  --ttt-focus:#1D6571;
+
+  /* 棋盘格：暖陶小牌（亮色），X 紫陶 / O 青绿陶，形状 + 颜色双重区分 */
+  --ttt-cell-a:#FFF9EF;
+  --ttt-cell-b:#F5E7D4;
+  --ttt-cell-border:#C9A98C;
+  --ttt-cell-edge:#B58F6C;
+  --ttt-cell-hover:#FFEFD8;
   --ttt-x:#5B3FA3;
   --ttt-o:#12685D;
-  --ttt-last:#8A5A00;
+  --ttt-last:#B07A17;
   --ttt-vanish:#B33A5B;
-  --ttt-win-bg:#FFF1C9;
+  --ttt-win-bg:#FFEFC2;
   --ttt-win-border:#8A5A00;
-  --ttt-board-bg:rgba(124,92,191,.10);
+  --ttt-board-bg:transparent;
   --ttt-flag-bg:#7A2A45;
   --ttt-flag-ink:#FFF7FA;
   --ttt-ghost-ink:#8A5A00;
+
+  /* 同步覆盖站点 body.mm-page::before 的光团 token 为星屑软陶色 */
+  --mm-glow-1:rgba(255, 168, 202, .50);
+  --mm-glow-2:rgba(92, 208, 198, .34);
+  --mm-glow-3:rgba(255, 206, 128, .44);
 }
 body.dark-mode.ttt-page,
 html[data-theme="dark"] .ttt-page{
-  --ttt-cell-a:#231C31;
-  --ttt-cell-b:#2C2340;
-  --ttt-cell-border:#716887;
-  --ttt-cell-hover:#352A4C;
+  --ttt-ink:#F8F2FF;
+  --ttt-ink-2:#D9CDEB;
+  --ttt-muted:#B6A7CD;
+  --ttt-panel-a:rgba(56,38,84,.93);
+  --ttt-panel-b:rgba(28,17,45,.94);
+  --ttt-panel-line:rgba(232,216,255,.20);
+  --ttt-panel-hi:rgba(255,255,255,.14);
+  --ttt-panel-edge:#120a20;
+  --ttt-panel-shadow:rgba(4,2,10,.52);
+  --ttt-star-a:rgba(255,238,200,.82);
+  --ttt-star-b:rgba(143,235,213,.55);
+  --ttt-star-c:rgba(255,168,207,.60);
+  --ttt-halo-1:rgba(192,107,216,.34);
+  --ttt-halo-2:rgba(70,196,175,.22);
+  --ttt-halo-3:rgba(255,206,128,.18);
+  --ttt-soft-a:#5B3F83;
+  --ttt-soft-b:#3A2758;
+  --ttt-soft-ink:#FFF8EC;
+  --ttt-soft-edge:#1A0F2C;
+  --ttt-soft-line:rgba(232,216,255,.22);
+  --ttt-chip-a:#FFE9B7;
+  --ttt-chip-b:#D9A249;
+  --ttt-chip-ink:#2A163F;
+  --ttt-chip-edge:#6C461B;
+  --ttt-focus:#FFD56E;
+  --ttt-cell-a:#3D2B56;
+  --ttt-cell-b:#2C1E44;
+  --ttt-cell-border:rgba(232,216,255,.24);
+  --ttt-cell-edge:#150C24;
+  --ttt-cell-hover:#4A3568;
   --ttt-x:#FFD66E;
   --ttt-o:#7FE0CF;
   --ttt-last:#FFB86B;
   --ttt-vanish:#FF9AB0;
   --ttt-win-bg:#3B2F12;
   --ttt-win-border:#FFD66E;
-  --ttt-board-bg:rgba(124,92,191,.18);
   --ttt-flag-bg:#FFD66E;
   --ttt-flag-ink:#1E1929;
   --ttt-ghost-ink:#FFD66E;
+  --mm-glow-1:rgba(192, 107, 216, .28);
+  --mm-glow-2:rgba(70, 196, 175, .18);
+  --mm-glow-3:rgba(255, 206, 128, .16);
 }
 
-/* 区块：页首标题区与布局。mm-page-hero 来自 site-pages.css；正文在 mm-container
-   内两栏（棋盘 + 规则/统计），≤900px 时单栏，棋盘/按钮是手机主体。 */
-.ttt-hero{padding-top:clamp(18px,3vw,40px);padding-bottom:clamp(12px,2vw,20px);}
+/* ---------- 2) 页面星屑层 ---------- */
+.ttt-stars{
+  position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden;
+  background-image:
+    radial-gradient(circle, var(--ttt-star-a) 0 1.5px, transparent 2.2px),
+    radial-gradient(circle, var(--ttt-star-b) 0 1px, transparent 1.7px),
+    radial-gradient(circle, var(--ttt-star-c) 0 1.2px, transparent 1.9px);
+  background-size:161px 149px, 113px 127px, 83px 97px;
+  background-position:18px 24px, 72px 61px, 37px 11px;
+  opacity:.52;
+  -webkit-mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,.7) 60%, transparent 100%);
+  mask-image:linear-gradient(180deg, #000 0%, rgba(0,0,0,.7) 60%, transparent 100%);
+}
+.ttt-page #gameMain{position:relative; z-index:1;}
+.clay-star{width:14px; height:14px; flex:none; color:var(--ttt-gold-b);}
+
+/* ---------- 3) 页首：居中紧凑的标题与星屑徽章 ---------- */
+.ttt-hero{padding-top:clamp(18px,3vw,36px);padding-bottom:8px;text-align:center;}
+.ttt-page .ttt-hero .mm-container{display:flex; flex-direction:column; align-items:center;}
 .ttt-hero .ttt-kicker{
-  display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 11px;
-  border:1px solid var(--mm-line);border-radius:var(--mm-radius-pill);
-  background:var(--mm-surface);color:var(--mm-ink-2);
-  font-family:var(--mm-mono);font-size:11px;font-weight:650;letter-spacing:.06em;
+  display:inline-flex; align-items:center; gap:8px; margin:0 0 12px; padding:6px 12px;
+  border:1px solid var(--ttt-panel-line); border-radius:999px;
+  background:var(--ttt-panel-a); color:var(--ttt-ink-2);
+  font-family:inherit; font-size:12px; font-weight:800; letter-spacing:.07em;
+  box-shadow:inset 0 1px 0 var(--ttt-panel-hi), 0 6px 14px rgba(40,20,70,.10);
 }
-.ttt-hero h1{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 12px;}
-.ttt-hero h1 .mm-emoji-icon{width:52px;height:52px;flex:none;}
+.ttt-hero h1{display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:12px; margin:0 0 12px;}
+.ttt-hero h1 .mm-emoji-icon{width:60px;height:60px;flex:none;}
 .ttt-badge{
-  display:inline-flex;align-items:center;padding:4px 10px;border-radius:var(--mm-radius-pill);
-  background:var(--mm-brand-soft);color:var(--mm-brand-strong);font-size:13px;font-weight:750;
-  line-height:1.4;vertical-align:middle;
+  display:inline-flex; align-items:center; padding:5px 11px; border-radius:999px;
+  background:linear-gradient(180deg, var(--ttt-chip-a), var(--ttt-chip-b));
+  color:var(--ttt-chip-ink); font-size:12.5px; font-weight:800;
+  line-height:1.4; vertical-align:middle;
+  border:1px solid rgba(255,255,255,.5);
+  box-shadow:0 3px 0 var(--ttt-chip-edge), inset 0 1px 0 rgba(255,255,255,.7), 0 6px 10px rgba(60,30,10,.16);
 }
-.ttt-hero .mm-lead{max-width:68ch;margin:0;}
-.ttt-section{padding-top:clamp(8px,1.6vw,16px);}
-.ttt-layout{
-  display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.72fr);
-  gap:22px;align-items:start;
-}
-.ttt-play{display:flex;flex-direction:column;gap:12px;min-width:0;}
-.ttt-h2{margin:0;font-size:17px;line-height:1.3;color:var(--mm-ink);}
-.ttt-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
-.ttt-mode-group{display:flex;flex-wrap:wrap;gap:8px;}
-.ttt-mode-btn[aria-pressed="true"],.ttt-toggle[aria-pressed="true"]{
-  background:var(--mm-btn-bg);color:var(--mm-brand-contrast);border-color:transparent;
-}
-.ttt-status{
-  margin:4px 0 0;font-size:clamp(20px,3vw,26px);font-weight:750;line-height:1.3;
-  color:var(--mm-ink);min-height:1.35em;
-}
-.ttt-hint{margin:0;font-size:14px;line-height:1.6;color:var(--mm-ink-2);min-height:2.8em;}
+.ttt-hero .mm-lead{max-width:44em; margin:0 auto; color:var(--ttt-ink-2); font-size:clamp(13.5px,2.2vw,15px); line-height:1.75;}
+.ttt-hero .mm-hero-actions{justify-content:center; margin-top:14px;}
 
-/* 区块：棋盘 3×3。.ttt-board-area 只负责圆角底板与给获胜线 SVG 定位；
-   #board 用 3×3 等分 Grid + aspect-ratio:1/1，永远随卡片宽度收缩，不会横向溢出。 */
-.ttt-board-area{
-  position:relative;width:100%;max-width:460px;margin:0 auto;padding:10px;
-  border:1px solid var(--mm-line);border-radius:22px;background:var(--ttt-board-bg);
+/* ---------- 4) 软陶按钮：上浅下深 + 深色陶土底沿 + 高光/内阴影 ---------- */
+.ttt-page .ttt-btn.mm-btn,
+.ttt-page .ttt-play .mm-btn,
+.ttt-page .ttt-side .mm-btn{
+  min-height:48px; padding:0 18px; border-radius:16px; border:1px solid transparent;
+  font-family:inherit; font-size:14px; font-weight:800; letter-spacing:.01em;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  transition:transform .13s ease, filter .13s ease, box-shadow .13s ease;
 }
+.ttt-page .ttt-btn--soft.mm-btn,
+.ttt-page .ttt-hero .mm-btn--ghost,
+.ttt-page .ttt-hero .mm-btn--soft{
+  color:var(--ttt-soft-ink) !important;
+  background:linear-gradient(180deg, var(--ttt-soft-a), var(--ttt-soft-b)) !important;
+  border-color:var(--ttt-soft-line) !important;
+  box-shadow:0 4px 0 var(--ttt-soft-edge), 0 8px 14px rgba(40,20,70,.16), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -3px 5px rgba(30,14,54,.14) !important;
+}
+.ttt-page .ttt-btn--plum.mm-btn{
+  color:#FFF8EC !important;
+  background:linear-gradient(180deg, var(--ttt-plum-a), var(--ttt-plum-b) 48%, var(--ttt-plum-c)) !important;
+  border-color:rgba(255,255,255,.20) !important;
+  box-shadow:0 4px 0 var(--ttt-plum-edge), 0 8px 14px rgba(20,10,36,.30), inset 0 2px 0 rgba(255,255,255,.32), inset 0 -3px 5px rgba(18,8,36,.28) !important;
+}
+.ttt-page .ttt-btn--gold.mm-btn{
+  color:var(--ttt-gold-ink) !important;
+  background:linear-gradient(180deg, var(--ttt-gold-a), var(--ttt-gold-b) 48%, var(--ttt-gold-c)) !important;
+  border-color:rgba(255,255,255,.45) !important;
+  box-shadow:0 4px 0 var(--ttt-gold-edge), 0 8px 14px rgba(60,30,10,.25), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -3px 5px rgba(120,70,30,.20) !important;
+}
+.ttt-page .ttt-btn--teal.mm-btn{
+  color:var(--ttt-teal-ink) !important;
+  background:linear-gradient(180deg, var(--ttt-teal-a), var(--ttt-teal-b) 50%, var(--ttt-teal-c)) !important;
+  border-color:rgba(255,255,255,.30) !important;
+  box-shadow:0 4px 0 var(--ttt-teal-edge), 0 8px 14px rgba(8,60,58,.28), inset 0 2px 0 rgba(255,255,255,.38), inset 0 -3px 5px rgba(6,40,40,.26) !important;
+}
+.ttt-page .ttt-btn.mm-btn:hover,
+.ttt-page .ttt-hero .mm-btn:hover,
+.ttt-page .ttt-play .mm-btn:hover,
+.ttt-page .ttt-side .mm-btn:hover{filter:brightness(1.05);}
+.ttt-page .ttt-btn.mm-btn:active,
+.ttt-page .ttt-hero .mm-btn:active,
+.ttt-page .ttt-play .mm-btn:active,
+.ttt-page .ttt-side .mm-btn:active{transform:translateY(2px) !important;}
+.ttt-page .ttt-btn img,
+.ttt-page .ttt-play .mm-btn img,
+.ttt-page .ttt-side .mm-btn img{width:20px; height:20px; flex:none;}
+body.ttt-page .game-sfx-toggle{
+  border-radius:14px; border:1px solid var(--ttt-soft-line);
+  background:linear-gradient(180deg, var(--ttt-soft-a), var(--ttt-soft-b));
+  color:var(--ttt-soft-ink) !important;
+  box-shadow:0 3px 0 var(--ttt-soft-edge), 0 6px 10px rgba(40,20,70,.16), inset 0 1px 0 rgba(255,255,255,.5);
+  font-weight:800;
+}
+
+/* ---------- 5) 游戏卡片：毛玻璃 + 软陶底沿 + 星屑角纹 ---------- */
+.ttt-section{padding-top:8px; padding-bottom:36px;}
+.ttt-page .mm-card{
+  position:relative;
+  border:1px solid var(--ttt-panel-line);
+  border-radius:24px;
+  background:
+    radial-gradient(90% 60% at 12% 0%, var(--ttt-panel-hi), transparent 46%),
+    radial-gradient(circle at 86% 6%, rgba(255,168,202,.20), transparent 44%),
+    linear-gradient(170deg, var(--ttt-panel-a), var(--ttt-panel-b));
+  -webkit-backdrop-filter:blur(18px) saturate(145%);
+  backdrop-filter:blur(18px) saturate(145%);
+  box-shadow:
+    0 5px 0 var(--ttt-panel-edge),
+    0 18px 34px var(--ttt-panel-shadow),
+    inset 0 2px 0 var(--ttt-panel-hi),
+    inset 0 -4px 8px rgba(20,8,36,.08);
+  color:var(--ttt-ink);
+}
+.ttt-page .mm-card::before{
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; opacity:.42;
+  background-image:
+    radial-gradient(circle, var(--ttt-star-a) 0 1.1px, transparent 1.7px),
+    radial-gradient(circle, var(--ttt-star-b) 0 .9px, transparent 1.5px);
+  background-size:58px 52px, 86px 74px;
+  background-position:10px 14px, 40px 36px;
+  -webkit-mask-image:radial-gradient(120% 80% at 86% 6%, #000, transparent 58%);
+  mask-image:radial-gradient(120% 80% at 86% 6%, #000, transparent 58%);
+}
+.ttt-page .mm-card > *{position:relative; z-index:1;}
+.ttt-layout{
+  display:grid; grid-template-columns:minmax(0,1.2fr) minmax(280px,.72fr);
+  gap:22px; align-items:start;
+}
+.ttt-play{display:flex; flex-direction:column; gap:12px; min-width:0; padding:18px 20px 20px;}
+.ttt-h2{
+  display:flex; align-items:center; gap:8px; margin:0; font-size:17px; line-height:1.3; color:var(--ttt-ink);
+}
+.ttt-h2::before,
+.ttt-side h2::before{
+  content:""; flex:none; width:14px; height:14px;
+  background:linear-gradient(160deg, #FFF1C9, #F2C97B 55%, #C18B43);
+  clip-path:polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
+  filter:drop-shadow(0 2px 2px rgba(60,30,10,.22));
+}
+.ttt-controls{display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
+.ttt-mode-group{display:flex; flex-wrap:wrap; gap:8px;}
+
+/* 模式按钮：未选中=奶油/深紫软陶；选中=金陶（aria-pressed 由脚本维护，不改逻辑） */
+.ttt-page .ttt-mode-btn.mm-btn,
+.ttt-page .ttt-toggle.mm-btn{
+  min-height:44px; padding:0 14px; border-radius:14px; font-size:13px; font-weight:800;
+}
+.ttt-page .ttt-mode-btn[aria-pressed="false"],
+.ttt-page .ttt-toggle[aria-pressed="false"]{
+  color:var(--ttt-soft-ink) !important;
+  background:linear-gradient(180deg, var(--ttt-soft-a), var(--ttt-soft-b)) !important;
+  border-color:var(--ttt-soft-line) !important;
+  box-shadow:0 3px 0 var(--ttt-soft-edge), 0 6px 12px rgba(40,20,70,.16), inset 0 2px 0 rgba(255,255,255,.60), inset 0 -2px 4px rgba(30,14,54,.12) !important;
+}
+.ttt-page .ttt-mode-btn[aria-pressed="true"],
+.ttt-page .ttt-toggle[aria-pressed="true"]{
+  color:var(--ttt-gold-ink) !important;
+  background:linear-gradient(180deg, var(--ttt-gold-a), var(--ttt-gold-b) 48%, var(--ttt-gold-c)) !important;
+  border-color:rgba(255,255,255,.45) !important;
+  box-shadow:0 3px 0 var(--ttt-gold-edge), 0 6px 12px rgba(60,30,10,.22), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -2px 4px rgba(120,70,30,.18) !important;
+}
+.ttt-page .ttt-mode-btn:disabled,
+.ttt-page .ttt-toggle:disabled{filter:grayscale(.2);}
+.ttt-page .ttt-mode-btn.mm-btn:active,
+.ttt-page .ttt-toggle.mm-btn:active{transform:translateY(2px) !important;}
+
+/* 状态条：深紫软陶（亮暗都保持），奶油大字；#status 的 role=status / aria-live 原样保留 */
+/* 站点 site-pages.css 有 body.mm-page #status（一个 ID 权重）；用更高特异性接管状态条外观，
+   文字内容、role=status / aria-live 与脚本写入方式不变。 */
+body.ttt-page .ttt-play #status{
+  display:block; width:100%; box-sizing:border-box;
+  margin:4px 0 0; padding:10px 14px; min-height:52px;
+  font-size:clamp(18px,2.8vw,23px); font-weight:900; line-height:1.35; text-align:center;
+  color:#FFF6E6; text-shadow:0 2px 0 rgba(0,0,0,.26);
+  background:
+    radial-gradient(90% 80% at 12% 0%, rgba(255,255,255,.26), transparent 46%),
+    linear-gradient(170deg, #4A2D6B 0%, #321C4E 58%, #241332 100%);
+  border:1px solid rgba(255,239,246,.26);
+  border-radius:18px;
+  box-shadow:0 4px 0 #150B24, 0 12px 22px rgba(16,8,30,.36), inset 0 2px 0 rgba(255,255,255,.22), inset 0 -3px 6px rgba(10,4,20,.30);
+}
+.ttt-hint{margin:0; font-size:13.5px; line-height:1.65; color:var(--ttt-ink-2); min-height:2.7em; text-align:center;}
+
+/* ---------- 6) 棋盘：深紫软陶外框 + 暖陶格子；几何/命中/线/角标保持 ---------- */
+.ttt-board-area{
+  position:relative; width:100%; max-width:460px; margin:0 auto; padding:10px;
+  border:1px solid rgba(255,239,246,.34); border-radius:26px;
+  background:
+    radial-gradient(95% 70% at 14% 0%, rgba(255,255,255,.36), transparent 46%),
+    linear-gradient(165deg, #A45E8E 0%, #6A3672 42%, #3C2148 100%);
+  box-shadow:
+    0 6px 0 #24112F,
+    0 18px 30px rgba(20,8,36,.42),
+    inset 0 2px 0 rgba(255,255,255,.34),
+    inset 0 -4px 8px rgba(20,8,32,.35);
+}
+.ttt-board-area::before,
+.ttt-board-area::after{
+  content:""; position:absolute; width:18px; height:18px; z-index:2; pointer-events:none;
+  clip-path:polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
+  filter:drop-shadow(0 2px 2px rgba(20,8,30,.4));
+}
+.ttt-board-area::before{left:1px; top:1px; background:linear-gradient(160deg, #FFF1C9, #F2C97B 55%, #C18B43);}
+.ttt-board-area::after{right:1px; bottom:1px; background:linear-gradient(160deg, #FFD0DC, #F18BA8 55%, #B7355E);}
 .ttt-board{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
-  grid-template-rows:repeat(3,minmax(0,1fr));gap:10px;
-  width:100%;aspect-ratio:1/1;
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-rows:repeat(3,minmax(0,1fr)); gap:10px;
+  width:100%; aspect-ratio:1/1;
 }
 #board .ttt-cell{
-  position:relative;display:flex;align-items:center;justify-content:center;
-  min-width:0;min-height:0;padding:0;margin:0;border:2px solid var(--ttt-cell-border) !important;
-  border-radius:14px !important;background:var(--ttt-cell-a) !important;color:var(--mm-ink) !important;font:inherit;
-  cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  position:relative; display:flex; align-items:center; justify-content:center;
+  min-width:0; min-height:0; padding:0; margin:0;
+  border:2px solid var(--ttt-cell-border) !important;
+  border-radius:16px !important;
+  background:linear-gradient(180deg, var(--ttt-cell-a), var(--ttt-cell-b)) !important;
+  color:var(--ttt-ink) !important; font:inherit;
+  box-shadow:0 3px 0 var(--ttt-cell-edge), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -3px 5px rgba(120,70,30,.14) !important;
+  cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
   transition:background-color .15s ease,border-color .15s ease,transform .15s ease,box-shadow .15s ease !important;
 }
 /* 全站 site-system.css 给裸 button 加了 !important 的白底/深字兜底；棋盘格必须用更高特异性 + !important
    盖回自己的格子底色、X/O 颜色与描边，否则 X/O 会全部变 --mm-ink 单色。 */
-#board .ttt-cell:nth-child(2n){background:var(--ttt-cell-b) !important;}
-@media (hover:hover) and (pointer:fine){
-  #board .ttt-cell:not(.is-locked):hover{background:var(--ttt-cell-hover) !important;border-color:var(--mm-brand) !important;}
+#board .ttt-cell:nth-child(2n){
+  background:linear-gradient(180deg, var(--ttt-cell-a), var(--ttt-cell-b)) !important;
+  filter:brightness(.985);
 }
-#board .ttt-cell:active{transform:none !important;background:var(--ttt-cell-a) !important;}
-#board .ttt-cell:nth-child(2n):active{background:var(--ttt-cell-b) !important;}
-#board .ttt-cell:focus-visible{outline:3px solid var(--mm-focus);outline-offset:2px;z-index:4;}
+@media (hover:hover) and (pointer:fine){
+  #board .ttt-cell:not(.is-locked):hover{
+    background:linear-gradient(180deg, var(--ttt-cell-hover), var(--ttt-cell-b)) !important;
+    border-color:var(--ttt-last) !important;
+  }
+}
+#board .ttt-cell:active{transform:none !important;}
+#board .ttt-cell:focus-visible{outline:3px solid var(--ttt-focus); outline-offset:2px; z-index:4;}
 #board .ttt-cell.is-x{color:var(--ttt-x) !important;}
 #board .ttt-cell.is-o{color:var(--ttt-o) !important;}
 #board .ttt-cell.is-locked{cursor:default !important;}
-#board .ttt-cell.is-win{background:var(--ttt-win-bg) !important;border-color:var(--ttt-win-border) !important;box-shadow:0 0 0 3px var(--ttt-win-border) !important;}
-#board .ttt-cell.will-vanish{border-style:dashed !important;border-width:3px !important;border-color:var(--ttt-vanish) !important;}
+#board .ttt-cell.is-win{
+  background:linear-gradient(180deg, var(--ttt-win-bg), var(--ttt-cell-b)) !important;
+  border-color:var(--ttt-win-border) !important;
+  box-shadow:0 0 0 3px var(--ttt-win-border), 0 4px 0 var(--ttt-cell-edge), inset 0 2px 0 rgba(255,255,255,.55) !important;
+}
+#board .ttt-cell.will-vanish{
+  border-style:dashed !important; border-width:3px !important; border-color:var(--ttt-vanish) !important;
+}
 
-/* X 用两条线、O 用圆环（stroke=currentColor 随 .is-x/.is-o 换色）；未加 emoji 或外部图片。 */
+/* X 用两条圆头交叉线、O 用圆环（stroke=currentColor 随 .is-x/.is-o 换色）；形状本身能区分，不只依赖颜色。 */
 .ttt-mark{
-  display:block;width:62%;height:62%;overflow:visible;fill:none;stroke:currentColor;
-  stroke-width:11;stroke-linecap:round;stroke-linejoin:round;
-  filter:drop-shadow(0 3px 5px rgba(30,25,41,.16));
+  display:block; width:62%; height:62%; overflow:visible; fill:none; stroke:currentColor;
+  stroke-width:11; stroke-linecap:round; stroke-linejoin:round;
+  filter:drop-shadow(0 2px 0 rgba(255,255,255,.35)) drop-shadow(0 4px 6px rgba(30,25,41,.18));
+  transition:filter .15s ease;
 }
 .ttt-mark.is-new{animation:ttt-pop .18s ease-out;}
 @keyframes ttt-pop{from{transform:scale(.72);opacity:.25}to{transform:scale(1);opacity:1}}
 /* 刚消失的棋子残影：由脚本保留 520ms，CSS 淡出缩小；减少动效时直接显示静态残影后移除。 */
 .ttt-ghost{
-  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  pointer-events:none;animation:ttt-ghost-out .52s ease forwards;
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  pointer-events:none; animation:ttt-ghost-out .52s ease forwards;
 }
 .ttt-ghost.is-x{color:var(--ttt-x);}
 .ttt-ghost.is-o{color:var(--ttt-o);}
-.ttt-ghost .ttt-mark{animation:none;}
+.ttt-ghost .ttt-mark{animation:none; opacity:.75;}
 @keyframes ttt-ghost-out{0%{opacity:1;transform:scale(1)}60%{opacity:.55;transform:scale(.9)}100%{opacity:0;transform:scale(.5)}}
 
-/* “将消失”角标：形状是虚线环 + 文字，不只靠颜色；aria-hidden 的装饰，读屏由 aria-label/hint 说明。 */
+/* “将消失”角标：软陶玫瑰小牌（形状是虚线环 + 文字，不只靠颜色；aria-hidden 的装饰）。 */
 .ttt-flag{
-  position:absolute;left:50%;bottom:6px;transform:translateX(-50%);z-index:2;
-  padding:2px 7px;border-radius:999px;background:var(--ttt-flag-bg);color:var(--ttt-flag-ink);
-  font-size:11px;line-height:1.35;font-weight:700;white-space:nowrap;pointer-events:none;
+  position:absolute; left:50%; bottom:6px; transform:translateX(-50%); z-index:2;
+  padding:2px 8px; border-radius:999px; background:var(--ttt-flag-bg); color:var(--ttt-flag-ink);
+  border:1px solid rgba(255,255,255,.35);
+  box-shadow:0 2px 0 rgba(40,12,26,.45), inset 0 1px 0 rgba(255,255,255,.35);
+  font-size:11px; line-height:1.35; font-weight:800; white-space:nowrap; pointer-events:none;
 }
 /* 上一手的小圆点（顶右角）；与“将消失”虚线圈可同时出现 */
 .ttt-last-dot{
-  position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;
-  background:var(--ttt-last);box-shadow:0 0 0 2px var(--mm-surface-solid);pointer-events:none;
+  position:absolute; top:8px; right:8px; width:9px; height:9px; border-radius:50%;
+  background:var(--ttt-cell-a);
+  box-shadow:0 0 0 2px var(--ttt-last), 0 1px 0 3px rgba(255,255,255,.25);
+  pointer-events:none;
 }
 /* 获胜线：SVG 覆盖在棋盘上方（不拦点击），由脚本按获胜三格中心设置端点；三格同时加 .is-win 底/环。 */
 .ttt-win-line{
-  position:absolute;left:10px;top:10px;width:calc(100% - 20px);height:calc(100% - 20px);
-  z-index:3;display:none;overflow:visible;pointer-events:none;
+  position:absolute; left:10px; top:10px; width:calc(100% - 20px); height:calc(100% - 20px);
+  z-index:3; display:none; overflow:visible; pointer-events:none;
 }
 .ttt-win-line.is-on{display:block;}
 .ttt-win-line line{
-  stroke:var(--ttt-win-border);stroke-width:3.6;stroke-linecap:round;opacity:.82;
-  filter:drop-shadow(0 1px 3px rgba(0,0,0,.22));animation:ttt-line .2s ease-out;
+  stroke:var(--ttt-win-border); stroke-width:3.6; stroke-linecap:round; opacity:.82;
+  filter:drop-shadow(0 1px 3px rgba(0,0,0,.22)); animation:ttt-line .2s ease-out;
 }
 @keyframes ttt-line{from{opacity:0;transform:scaleX(.5);transform-origin:center}to{opacity:1;transform:scaleX(1);transform-origin:center}}
 
-/* 区块：侧栏规则/统计/返回链接。mm-card 提供毛玻璃底；文字用 token 保证亮暗对比。 */
-.ttt-side{display:grid;gap:16px;min-width:0;}
+/* ---------- 7) 侧栏：规则 / 本地统计 / 小提示 ---------- */
+.ttt-side{display:grid; gap:16px; min-width:0;}
 .ttt-side .mm-card{padding:18px 20px;}
-.ttt-side h2{margin:0 0 10px;font-size:17px;line-height:1.35;color:var(--mm-ink);}
-.ttt-rules ul{margin:0;padding-left:1.2em;color:var(--mm-ink-2);font-size:14px;line-height:1.75;}
+.ttt-side h2{display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:17px; line-height:1.35; color:var(--ttt-ink);}
+.ttt-rules ul{margin:0; padding-left:1.2em; color:var(--ttt-ink-2); font-size:14px; line-height:1.75;}
 .ttt-rules li + li{margin-top:6px;}
-.ttt-rules strong{color:var(--mm-ink);}
-.ttt-stats{margin:0 0 10px;font-size:14px;line-height:1.8;color:var(--mm-ink-2);white-space:pre-line;}
+.ttt-rules strong{color:var(--ttt-ink);}
+.ttt-stats{
+  margin:0 0 10px; padding:10px 12px; border-radius:16px;
+  background:linear-gradient(180deg, var(--ttt-panel-a), var(--ttt-panel-b));
+  border:1px solid var(--ttt-panel-line);
+  box-shadow:inset 0 2px 0 var(--ttt-panel-hi), inset 0 -2px 0 rgba(20,8,36,.06);
+  font-size:14px; line-height:1.85; color:var(--ttt-ink); white-space:pre-line;
+  font-variant-numeric:tabular-nums;
+}
+.ttt-side .mm-small{color:var(--ttt-muted);}
 .ttt-side .mm-btn{margin-top:4px;}
+.ttt-side .mm-muted{color:var(--ttt-muted);}
 .ttt-back-links{
-  display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;margin-top:20px;
+  display:flex; flex-wrap:wrap; justify-content:center; gap:6px 18px; margin-top:20px;
 }
 .ttt-back-links a{
-  display:inline-flex;align-items:center;min-height:44px;padding:0 4px;
-  color:var(--mm-link);font-size:14px;text-decoration:underline;text-underline-offset:2px;
+  display:inline-flex; align-items:center; min-height:44px; padding:0 4px;
+  color:var(--ttt-ink-2); font-size:14px; text-decoration:underline; text-underline-offset:2px;
 }
-.ttt-back-links a:hover{color:var(--mm-brand-strong);}
+.ttt-back-links a:hover{color:var(--ttt-x);}
+
+/* ---------- 8) 无障碍辅助 ---------- */
+.ttt-page a:focus-visible,
+.ttt-page button:focus-visible{outline:3px solid var(--ttt-focus); outline-offset:2px;}
 
 @media (max-width:900px){
   .ttt-layout{grid-template-columns:minmax(0,1fr);}
   .ttt-side{grid-template-columns:minmax(0,1fr);}
 }
 @media (max-width:480px){
-  .ttt-hero h1{font-size:clamp(30px,9vw,40px);}
-  .ttt-hero h1 .mm-emoji-icon{width:44px;height:44px;}
-  .ttt-board-area{padding:8px;border-radius:18px;}
+  .ttt-hero h1{font-size:clamp(28px,8.4vw,38px);}
+  .ttt-hero h1 .mm-emoji-icon{width:48px;height:48px;}
+  .ttt-play{padding:16px 14px 18px;}
+  .ttt-board-area{padding:8px;border-radius:22px;}
+  .ttt-board-area::before,.ttt-board-area::after{width:15px; height:15px;}
   .ttt-board{gap:8px;}
-  .ttt-cell{border-radius:12px;}
+  .ttt-cell{border-radius:13px !important;}
   .ttt-flag{font-size:10px;bottom:4px;padding:1px 6px;}
   .ttt-win-line{left:8px;top:8px;width:calc(100% - 16px);height:calc(100% - 16px);}
   .ttt-mode-group{width:100%;}
   .ttt-mode-group .mm-btn{flex:1 1 auto;}
+  .ttt-side .mm-card{padding:16px 15px;}
 }
 @media (prefers-reduced-motion: reduce){
   .ttt-cell,.ttt-mark,.ttt-ghost,.ttt-win-line line{animation:none !important;transition:none !important;}
+  .ttt-page .ttt-btn.mm-btn{transition:none !important;}
 }
 </style>
 
@@ -266,15 +545,16 @@ html[data-theme="dark"] .ttt-page{
 if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-mode");}
 </script>
 
+<div class="ttt-stars" aria-hidden="true"></div>
 <main id="gameMain" class="mm-main">
   <section class="mm-page-hero ttt-hero">
     <div class="mm-container">
-      <p class="ttt-kicker">小游戏 · 消失版</p>
+      <p class="ttt-kicker"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 小游戏 · 星屑软陶</p>
       <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-tictactoe.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 井字棋 <span class="ttt-badge">消失版</span></h1>
       <p class="mm-lead">三连获胜，但每人最多同时留 3 颗；下第 4 颗时，自己最早下的那颗会立即消失。支持双人同屏，以及普通/困难人机。</p>
       <div class="mm-hero-actions">
-        <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../games.html">← 返回游戏大厅</a>
-        <a class="mm-btn mm-btn--soft mm-btn--sm" href="ranking.html">看看排行榜</a>
+        <a class="mm-btn mm-btn--ghost mm-btn--sm ttt-btn ttt-btn--soft" href="../games.html">← 返回游戏大厅</a>
+        <a class="mm-btn mm-btn--soft mm-btn--sm ttt-btn ttt-btn--plum" href="ranking.html">看看排行榜</a>
       </div>
     </div>
   </section>
@@ -312,7 +592,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
             </svg>
           </div>
           <div class="ttt-actions">
-            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="restartBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm ttt-btn ttt-btn--gold" id="restartBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
           </div>
         </section>
 
@@ -333,7 +613,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
             <p class="ttt-stats" id="stats">人机 · 普通：胜 0 · 负 0 · 和 0
 人机 · 困难：胜 0 · 负 0 · 和 0</p>
             <p class="mm-small mm-muted" style="margin:0 0 8px;">只记录人机模式的本机战绩；只有人机模式里玩家获胜会累计上报到排行榜，双人同屏、AI 获胜、和棋都不上报。</p>
-            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm" id="resetStatsBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置本地统计</button>
+            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-btn ttt-btn--soft" id="resetStatsBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置本地统计</button>
           </section>
           <section class="mm-card" aria-labelledby="ttt-tips-title">
             <h2 id="ttt-tips-title">小提示</h2>
