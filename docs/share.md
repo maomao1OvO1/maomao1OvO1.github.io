@@ -1,6 +1,7 @@
 # 全站分享（meta / 分享卡 / 统一分享面板）
 
 > 2026-12-27 晚收尾轮更新：二维码已整体移除；TTS / 太阳系 / 塔防补了懒加载分享入口；分享卡从约 5.0MB 压到约 1.4MB。
+> 2026-12-28 井字棋轮补充：新增游戏页 `games/tictactoe.html`，其分享卡 `assets/share/og-tictactoe.png?v=2` 由现有脚本的 tictactoe 预设生成（复用 `icon-game-gomoku` 图标，不重画图标）；分享卡总数 20→21。
 > 2026-12-28 塔防迁移轮补充：塔防页面/分享卡已迁到独立仓库 `maomao-td`，其 `og-td.png` 按新地址重新生成并复制到新仓库；主站旧 TD 路径为跳转页。下文 2026-12-27 的验证记录为当时结果，其中塔防部分现由新仓库承接。
 > 验证均为电脑侧 Playwright Firefox 无头（Linux 环境）+ 本地预览 + mock；真实手机、微信/QQ/微博等外部抓取没有验证（见 §5）。
 
@@ -11,8 +12,8 @@
 | `share.js`（`?v=2`） | 统一分享面板：`window.MMShare = { open(opts), close(), init(root), isOpen() }`；代理 `[data-mm-share]` 点击；系统分享 / 复制链接 / 复制标题+链接；role=dialog、焦点陷阱、Esc/×/遮罩关闭、锁滚动+滚动条补偿、打开时拦游戏按键。**二维码编码器、按钮、样式与 `qrMatrix()` 已全部删除**。 |
 | `share.css`（`?v=2`） | 面板样式（`.mm-share-*`），只走 `--mm-*` token + 亮色回退；z-index 10040（低于公告 10050、登录提示 10060）；≤520px 底部抽屉；`prefers-reduced-motion` 过渡压到 0.001ms。 |
 | `share-lazy.js`（`?v=1`） | 没有 site-shell 的页面用的懒加载器：点击 `[data-mm-share]`（或对 `role=button` 触发元素按 Enter/空格）时才注入 `/share.css` 与 `/share.js`，然后打开面板；加载失败退化为复制当前链接。不点不加载 share 资源。 |
-| `scripts/generate_share_cards.py` | Pillow 生成 1200×630 原创分享卡；20 个预设 key + `--article` 文章卡模式；`--only`/`--preview`/`--list`。2026-12-27 起每张先试 RGB PNG，再试 128 色量化版（MEDIANCUT + Floyd–Steinberg）取更小者。 |
-| `assets/share/og-<key>.png`（20 张，`?v=2`） | 同一批文件名，已重新生成压缩；清单见 §3。 |
+| `scripts/generate_share_cards.py` | Pillow 生成 1200×630 原创分享卡；21 个预设 key + `--article` 文章卡模式；`--only`/`--preview`/`--list`。2026-12-27 起每张先试 RGB PNG，再试 128 色量化版（MEDIANCUT + Floyd–Steinberg）取更小者。 |
+| `assets/share/og-<key>.png`（21 张，`?v=2`） | 同一批文件名，已重新生成压缩；清单见 §3。 |
 | `site-shell.js`（`?v=27`） | 有全站外壳的页面：顶栏图标 `#mmShareBtn`（≤620px 由 CSS 隐藏）与抽屉里“分享本页”按钮 `.mm-drawer-share`；首次点击才注入 `/share.css?v=3` 与 `/share.js?v=3`，失败退化为复制链接。 |
 | 各页 `<head>` meta | §2 列出的页面已补 canonical / og / twitter。 |
 | `scripts/build-blog.mjs` | 博客列表页/静态文章页模板生成 `og:site_name`、`og:image`（og-blog.png / og-blog-post.png）、`twitter:card=summary_large_image` 等；`V` 表统一管理 site-config、site-icons、分享卡 ?v= 等版本。 |
@@ -53,9 +54,9 @@
 
 说明：塔防 `source/game.html` 已随 2026-12-28 迁移改由独立仓库 `maomao-td` 的 `source/src/build.js` 生成；其 canonical/og:url 指向 `https://maomaowang.top/maomao-td/source/game.html`，og:image 使用新仓库自己的 `assets/share/og-td.png?v=3`；改 meta 要改新仓库 `source/src/index.html` 再重建。主站旧 `/games/td/source/game.html` 只是跳转页，不再有完整 meta。`blog/index.html`、静态文章页由 `scripts/build-blog.mjs` 生成，不手改。新仓库页面引用的主站共享样式（`https://maomaowang.top/site-system.css?v=27` 等）由构建脚本原样带入。
 
-## 3. 分享卡（20 张，1200×630）
+## 3. 分享卡（21 张，1200×630）
 
-`assets/share/og-home.png`、`og-blog.png`、`og-blog-post.png`、`og-games.png`、`og-ranking.png`、`og-hardware.png`、`og-tts.png`、`og-snake.png`、`og-fish.png`、`og-2048.png`、`og-gomoku.png`、`og-go.png`、`og-chess.png`、`og-guess.png`、`og-typing.png`、`og-td.png`、`og-orbit.png`、`og-solar.png`、`og-music.png`、`og-photo.png`。
+`assets/share/og-home.png`、`og-blog.png`、`og-blog-post.png`、`og-games.png`、`og-ranking.png`、`og-hardware.png`、`og-tts.png`、`og-snake.png`、`og-fish.png`、`og-2048.png`、`og-gomoku.png`、`og-tictactoe.png`、`og-go.png`、`og-chess.png`、`og-guess.png`、`og-typing.png`、`og-td.png`、`og-orbit.png`、`og-solar.png`、`og-music.png`、`og-photo.png`。
 
 - 生成命令：`python3 scripts/generate_share_cards.py`（全部，写 `assets/share/`）或 `--only home,snake --preview <仓库外目录>`（仓库外预览）。
 - 2026-12-27 晚重新生成：20 张从 4.9MB 压到 **1.4MB**（单张约 50–100KB，128 色 PNG + 抖动；分辨率/文字/版式不变，抽查目视清晰）。页面 meta 与 `sw.js` 的分享卡引用统一升到 `?v=2`；旧图备份在仓库外 `_backup/share-cards-20261227/`。

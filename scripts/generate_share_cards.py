@@ -242,6 +242,8 @@ CARDS = [
          eyebrow="小游戏 · 浏览器直接玩", url=SITE + "/games/2048.html", icon="icon-game-merge", palette="berry", satellites=[]),
     dict(key="gomoku", title="五子棋", subtitle="横竖斜连成五子——和电脑或朋友下一盘。",
          eyebrow="小游戏 · 浏览器直接玩", url=SITE + "/games/gomoku.html", icon="icon-game-gomoku", palette="amber", satellites=[]),
+    dict(key="tictactoe", title="井字棋", subtitle="三连获胜，但每人最多 3 颗——下第 4 颗时，最早的那颗会消失。",
+         eyebrow="小游戏 · 消失版", url=SITE + "/games/tictactoe.html", icon="icon-game-gomoku", palette="mint", satellites=[]),
     dict(key="go", title="围棋", subtitle="落子、提子、数地，在浏览器里下一局围棋。",
          eyebrow="小游戏 · 浏览器直接玩", url=SITE + "/games/go/", icon="icon-game-go", palette="orchid", satellites=[]),
     dict(key="chess", title="国际象棋", subtitle="和引擎对弈，或与朋友同屏下一盘国际象棋。",

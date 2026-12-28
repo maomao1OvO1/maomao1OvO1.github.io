@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<!-- ============================================================
+  tictactoe.html —— 井字棋（消失版，games/tictactoe.html）
+  ------------------------------------------------------------
+  【文件用途】3×3 井字棋小游戏页，三连获胜；每人最多同时留 3 颗棋子，
+    自己下第 4 颗时，自己最早下的那颗立即消失；同一局面（棋盘 + 轮到谁 +
+    双方各自 3 颗的落子先后顺序）第 3 次出现判和棋。模式：双人同屏、
+    人机·普通、人机·困难；人机默认玩家先手执 X，可切 AI 先手（玩家执 O）。
+  【核心逻辑】全部规则与 AI 放在同目录 tictactoe-rules.js（浏览器全局
+    TicTacToeRules，Node 测试 require 同一份文件）；本页只负责界面、动画、
+    本地统计与成绩上报。落子顺序由规则模块 applyMove() 保证：
+      落子 → 如自己已有 3 颗先移除自己最早一颗 → 用最终盘面判三连 → 判重复和棋。
+    依赖被移除旧棋才成立的三连不算赢；棋盘下满不算结束。
+  【AI】普通：能赢就赢、能堵就堵，否则中心 > 角 > 边（同档随机）；
+    困难：立即赢/必堵预判 + 带记忆化的 alpha-beta 迭代加深 minimax，
+    搜索直接基于 applyMove()，理解消失规则与重复和棋，默认 280ms 预算。
+  【数据与 DOM】state 在内存（R.createGame()/R.applyMove()）；本地统计键
+    tictactoe_stats_v1（normal/hard 各自的 wins/losses/draws）；只有人机模式
+    且玩家获胜时调用 reportScore("tictactoe", 人机累计胜场)，双人同屏、AI 获胜、
+    和棋都不上报。成绩/分享等全站能力由 report.js 与 site-shell.js 提供。
+  【入口与依赖】从 index.html、games.html 的「井字棋」卡片进入；无构建步骤。
+    head：site-config.js?v=9、defer gate.js?v=6；样式 bg.css?v=8、
+    responsive.css?v=4、site-system.css?v=27、site-pages.css?v=22、
+    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=29。
+    脚本：tictactoe-rules.js?v=1（纯规则/AI）、report.js?v=6（reportScore，
+    引用版本随共享文件递增；reports 函数只在人机玩家获胜时调用）。
+  【修改注意】不要改游戏 id "tictactoe"、统计键 tictactoe_stats_v1、分数语义
+    （人机玩家累计胜场，上限 1000000）与 report.js / ranking.html /
+    firestore.rules 三处清单的一致性；本页与 games/tictactoe-rules.js 共用规则，
+    改规则先改测试；X=1、O=2、队列“最早→最晚”是模块约定。
+  ============================================================ -->
+<html lang="zh-CN">
+<head>
+<script src="/site-config.js?v=9"></script>
+<meta charset="UTF-8">
+<script defer src="/gate.js?v=6"></script>
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="井字棋（消失版）—— 每人最多 3 颗，下第 4 颗时最早的一颗消失；支持双人同屏和普通/困难人机。">
+<meta name="theme-color" content="#15121C">
+<title>井字棋（消失版）· 毛毛的网站</title>
+
+<!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返）；成绩上报只走 Firestore REST -->
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="dns-prefetch" href="https://firestore.googleapis.com">
+<link rel="dns-prefetch" href="https://ipwho.is">
+
+<style>
+/* ============================================================================
+   本页样式：复用 site-system.css 的 --mm-* token、mm-page/mm-container/mm-card/
+   mm-btn 等设计系统与亮暗主题；只在页面内定义棋盘、X/O、消失/获胜提示与
+   响应式补充，不引入图片/外链字体/图标库。X 用两条圆头交叉线、O 用圆环，
+   形状本身就能区分，不只依赖颜色。
+   ============================================================================ */
+.ttt-page{
+  --ttt-cell-a:#FBF9FE;
+  --ttt-cell-b:#F1EBFA;
+  --ttt-cell-border:#A99BC4;
+  --ttt-cell-hover:#ECE3FA;
+  --ttt-x:#5B3FA3;
+  --ttt-o:#12685D;
+  --ttt-last:#8A5A00;
+  --ttt-vanish:#B33A5B;
+  --ttt-win-bg:#FFF1C9;
+  --ttt-win-border:#8A5A00;
+  --ttt-board-bg:rgba(124,92,191,.10);
+  --ttt-flag-bg:#7A2A45;
+  --ttt-flag-ink:#FFF7FA;
+  --ttt-ghost-ink:#8A5A00;
+}
+body.dark-mode.ttt-page,
+html[data-theme="dark"] .ttt-page{
+  --ttt-cell-a:#231C31;
+  --ttt-cell-b:#2C2340;
+  --ttt-cell-border:#716887;
+  --ttt-cell-hover:#352A4C;
+  --ttt-x:#FFD66E;
+  --ttt-o:#7FE0CF;
+  --ttt-last:#FFB86B;
+  --ttt-vanish:#FF9AB0;
+  --ttt-win-bg:#3B2F12;
+  --ttt-win-border:#FFD66E;
+  --ttt-board-bg:rgba(124,92,191,.18);
+  --ttt-flag-bg:#FFD66E;
+  --ttt-flag-ink:#1E1929;
+  --ttt-ghost-ink:#FFD66E;
+}
+
+/* 区块：页首标题区与布局。mm-page-hero 来自 site-pages.css；正文在 mm-container
+   内两栏（棋盘 + 规则/统计），≤900px 时单栏，棋盘/按钮是手机主体。 */
+.ttt-hero{padding-top:clamp(18px,3vw,40px);padding-bottom:clamp(12px,2vw,20px);}
+.ttt-hero .ttt-kicker{
+  display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;padding:6px 11px;
+  border:1px solid var(--mm-line);border-radius:var(--mm-radius-pill);
+  background:var(--mm-surface);color:var(--mm-ink-2);
+  font-family:var(--mm-mono);font-size:11px;font-weight:650;letter-spacing:.06em;
+}
+.ttt-hero h1{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 12px;}
+.ttt-hero h1 .mm-emoji-icon{width:52px;height:52px;flex:none;}
+.ttt-badge{
+  display:inline-flex;align-items:center;padding:4px 10px;border-radius:var(--mm-radius-pill);
+  background:var(--mm-brand-soft);color:var(--mm-brand-strong);font-size:13px;font-weight:750;
+  line-height:1.4;vertical-align:middle;
+}
+.ttt-hero .mm-lead{max-width:68ch;margin:0;}
+.ttt-section{padding-top:clamp(8px,1.6vw,16px);}
+.ttt-layout{
+  display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.72fr);
+  gap:22px;align-items:start;
+}
+.ttt-play{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.ttt-h2{margin:0;font-size:17px;line-height:1.3;color:var(--mm-ink);}
+.ttt-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.ttt-mode-group{display:flex;flex-wrap:wrap;gap:8px;}
+.ttt-mode-btn[aria-pressed="true"],.ttt-toggle[aria-pressed="true"]{
+  background:var(--mm-btn-bg);color:var(--mm-brand-contrast);border-color:transparent;
+}
+.ttt-status{
+  margin:4px 0 0;font-size:clamp(20px,3vw,26px);font-weight:750;line-height:1.3;
+  color:var(--mm-ink);min-height:1.35em;
+}
+.ttt-hint{margin:0;font-size:14px;line-height:1.6;color:var(--mm-ink-2);min-height:2.8em;}
+
+/* 区块：棋盘 3×3。.ttt-board-area 只负责圆角底板与给获胜线 SVG 定位；
+   #board 用 3×3 等分 Grid + aspect-ratio:1/1，永远随卡片宽度收缩，不会横向溢出。 */
+.ttt-board-area{
+  position:relative;width:100%;max-width:460px;margin:0 auto;padding:10px;
+  border:1px solid var(--mm-line);border-radius:22px;background:var(--ttt-board-bg);
+}
+.ttt-board{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-rows:repeat(3,minmax(0,1fr));gap:10px;
+  width:100%;aspect-ratio:1/1;
+}
+#board .ttt-cell{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  min-width:0;min-height:0;padding:0;margin:0;border:2px solid var(--ttt-cell-border) !important;
+  border-radius:14px !important;background:var(--ttt-cell-a) !important;color:var(--mm-ink) !important;font:inherit;
+  cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  transition:background-color .15s ease,border-color .15s ease,transform .15s ease,box-shadow .15s ease !important;
+}
+/* 全站 site-system.css 给裸 button 加了 !important 的白底/深字兜底；棋盘格必须用更高特异性 + !important
+   盖回自己的格子底色、X/O 颜色与描边，否则 X/O 会全部变 --mm-ink 单色。 */
+#board .ttt-cell:nth-child(2n){background:var(--ttt-cell-b) !important;}
+@media (hover:hover) and (pointer:fine){
+  #board .ttt-cell:not(.is-locked):hover{background:var(--ttt-cell-hover) !important;border-color:var(--mm-brand) !important;}
+}
+#board .ttt-cell:active{transform:none !important;background:var(--ttt-cell-a) !important;}
+#board .ttt-cell:nth-child(2n):active{background:var(--ttt-cell-b) !important;}
+#board .ttt-cell:focus-visible{outline:3px solid var(--mm-focus);outline-offset:2px;z-index:4;}
+#board .ttt-cell.is-x{color:var(--ttt-x) !important;}
+#board .ttt-cell.is-o{color:var(--ttt-o) !important;}
+#board .ttt-cell.is-locked{cursor:default !important;}
+#board .ttt-cell.is-win{background:var(--ttt-win-bg) !important;border-color:var(--ttt-win-border) !important;box-shadow:0 0 0 3px var(--ttt-win-border) !important;}
+#board .ttt-cell.will-vanish{border-style:dashed !important;border-width:3px !important;border-color:var(--ttt-vanish) !important;}
+
+/* X 用两条线、O 用圆环（stroke=currentColor 随 .is-x/.is-o 换色）；未加 emoji 或外部图片。 */
+.ttt-mark{
+  display:block;width:62%;height:62%;overflow:visible;fill:none;stroke:currentColor;
+  stroke-width:11;stroke-linecap:round;stroke-linejoin:round;
+  filter:drop-shadow(0 3px 5px rgba(30,25,41,.16));
+}
+.ttt-mark.is-new{animation:ttt-pop .18s ease-out;}
+@keyframes ttt-pop{from{transform:scale(.72);opacity:.25}to{transform:scale(1);opacity:1}}
+/* 刚消失的棋子残影：由脚本保留 520ms，CSS 淡出缩小；减少动效时直接显示静态残影后移除。 */
+.ttt-ghost{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  pointer-events:none;animation:ttt-ghost-out .52s ease forwards;
+}
+.ttt-ghost.is-x{color:var(--ttt-x);}
+.ttt-ghost.is-o{color:var(--ttt-o);}
+.ttt-ghost .ttt-mark{animation:none;}
+@keyframes ttt-ghost-out{0%{opacity:1;transform:scale(1)}60%{opacity:.55;transform:scale(.9)}100%{opacity:0;transform:scale(.5)}}
+
+/* “将消失”角标：形状是虚线环 + 文字，不只靠颜色；aria-hidden 的装饰，读屏由 aria-label/hint 说明。 */
+.ttt-flag{
+  position:absolute;left:50%;bottom:6px;transform:translateX(-50%);z-index:2;
+  padding:2px 7px;border-radius:999px;background:var(--ttt-flag-bg);color:var(--ttt-flag-ink);
+  font-size:11px;line-height:1.35;font-weight:700;white-space:nowrap;pointer-events:none;
+}
+/* 上一手的小圆点（顶右角）；与“将消失”虚线圈可同时出现 */
+.ttt-last-dot{
+  position:absolute;top:8px;right:8px;width:8px;height:8px;border-radius:50%;
+  background:var(--ttt-last);box-shadow:0 0 0 2px var(--mm-surface-solid);pointer-events:none;
+}
+/* 获胜线：SVG 覆盖在棋盘上方（不拦点击），由脚本按获胜三格中心设置端点；三格同时加 .is-win 底/环。 */
+.ttt-win-line{
+  position:absolute;left:10px;top:10px;width:calc(100% - 20px);height:calc(100% - 20px);
+  z-index:3;display:none;overflow:visible;pointer-events:none;
+}
+.ttt-win-line.is-on{display:block;}
+.ttt-win-line line{
+  stroke:var(--ttt-win-border);stroke-width:3.6;stroke-linecap:round;opacity:.82;
+  filter:drop-shadow(0 1px 3px rgba(0,0,0,.22));animation:ttt-line .2s ease-out;
+}
+@keyframes ttt-line{from{opacity:0;transform:scaleX(.5);transform-origin:center}to{opacity:1;transform:scaleX(1);transform-origin:center}}
+
+/* 区块：侧栏规则/统计/返回链接。mm-card 提供毛玻璃底；文字用 token 保证亮暗对比。 */
+.ttt-side{display:grid;gap:16px;min-width:0;}
+.ttt-side .mm-card{padding:18px 20px;}
+.ttt-side h2{margin:0 0 10px;font-size:17px;line-height:1.35;color:var(--mm-ink);}
+.ttt-rules ul{margin:0;padding-left:1.2em;color:var(--mm-ink-2);font-size:14px;line-height:1.75;}
+.ttt-rules li + li{margin-top:6px;}
+.ttt-rules strong{color:var(--mm-ink);}
+.ttt-stats{margin:0 0 10px;font-size:14px;line-height:1.8;color:var(--mm-ink-2);white-space:pre-line;}
+.ttt-side .mm-btn{margin-top:4px;}
+.ttt-back-links{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;margin-top:20px;
+}
+.ttt-back-links a{
+  display:inline-flex;align-items:center;min-height:44px;padding:0 4px;
+  color:var(--mm-link);font-size:14px;text-decoration:underline;text-underline-offset:2px;
+}
+.ttt-back-links a:hover{color:var(--mm-brand-strong);}
+
+@media (max-width:900px){
+  .ttt-layout{grid-template-columns:minmax(0,1fr);}
+  .ttt-side{grid-template-columns:minmax(0,1fr);}
+}
+@media (max-width:480px){
+  .ttt-hero h1{font-size:clamp(30px,9vw,40px);}
+  .ttt-hero h1 .mm-emoji-icon{width:44px;height:44px;}
+  .ttt-board-area{padding:8px;border-radius:18px;}
+  .ttt-board{gap:8px;}
+  .ttt-cell{border-radius:12px;}
+  .ttt-flag{font-size:10px;bottom:4px;padding:1px 6px;}
+  .ttt-win-line{left:8px;top:8px;width:calc(100% - 16px);height:calc(100% - 16px);}
+  .ttt-mode-group{width:100%;}
+  .ttt-mode-group .mm-btn{flex:1 1 auto;}
+}
+@media (prefers-reduced-motion: reduce){
+  .ttt-cell,.ttt-mark,.ttt-ghost,.ttt-win-line line{animation:none !important;transition:none !important;}
+}
+</style>
+
+<!-- 区块：分享与规范地址 meta；og 图由 scripts/generate_share_cards.py 的 tictactoe 预设生成（复用 icon-game-gomoku，不重画图标） -->
+<link rel="canonical" href="https://maomaowang.top/games/tictactoe.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="毛毛的网站">
+<meta property="og:title" content="井字棋（消失版）· 毛毛的网站">
+<meta property="og:description" content="三连获胜，但每人最多 3 颗——下第 4 颗时，自己最早的那颗会消失。">
+<meta property="og:url" content="https://maomaowang.top/games/tictactoe.html">
+<meta property="og:image" content="https://maomaowang.top/assets/share/og-tictactoe.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="井字棋（消失版）分享图">
+<meta property="og:locale" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="井字棋（消失版）· 毛毛的网站">
+<meta name="twitter:description" content="三连获胜，但每人最多 3 颗——下第 4 颗时，自己最早的那颗会消失。">
+<meta name="twitter:image" content="https://maomaowang.top/assets/share/og-tictactoe.png?v=2">
+
+<link rel="stylesheet" href="../bg.css?v=8">
+<link rel="stylesheet" href="/responsive.css?v=4">
+<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-pages.css?v=22">
+<link rel="stylesheet" href="/site-icons.css?v=1">
+<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+</head>
+<body class="mm-page ttt-page">
+<!-- 主题首帧同步（默认深色）：与全站所有页面一致，只有明确保存 light 才不加 dark-mode -->
+<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
+<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
+<script>
+/* 主题恢复兜底：localStorage.theme 只有明确为 light 才保持浅色，其余默认深色；只读存储，不写。 */
+if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-mode");}
+</script>
+
+<main id="gameMain" class="mm-main">
+  <section class="mm-page-hero ttt-hero">
+    <div class="mm-container">
+      <p class="ttt-kicker">小游戏 · 消失版</p>
+      <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-gomoku.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 井字棋 <span class="ttt-badge">消失版</span></h1>
+      <p class="mm-lead">三连获胜，但每人最多同时留 3 颗；下第 4 颗时，自己最早下的那颗会立即消失。支持双人同屏，以及普通/困难人机。</p>
+      <div class="mm-hero-actions">
+        <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../games.html">← 返回游戏大厅</a>
+        <a class="mm-btn mm-btn--soft mm-btn--sm" href="ranking.html">看看排行榜</a>
+      </div>
+    </div>
+  </section>
+
+  <div class="mm-section ttt-section">
+    <div class="mm-container">
+      <div class="ttt-layout">
+        <section class="mm-card ttt-play" aria-labelledby="ttt-board-title">
+          <h2 class="ttt-h2" id="ttt-board-title">对局</h2>
+          <div class="ttt-controls">
+            <div class="ttt-mode-group" role="group" aria-label="对局模式">
+              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="player" aria-pressed="true">双人同屏</button>
+              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="normal" aria-pressed="false">人机 · 普通</button>
+              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="hard" aria-pressed="false">人机 · 困难</button>
+            </div>
+            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-toggle" id="aiFirstBtn" aria-pressed="false">AI 先手（仅人机）</button>
+          </div>
+          <p class="ttt-status" id="status" role="status" aria-live="polite" aria-atomic="true">轮到 X</p>
+          <p class="ttt-hint" id="hint" role="status" aria-live="polite" aria-atomic="true"></p>
+          <div class="ttt-board-area">
+            <div class="ttt-board" id="board" role="group" aria-label="井字棋棋盘，3 行 3 列" aria-busy="false">
+              <button type="button" class="ttt-cell" data-i="0" aria-label="第1行第1列 空"></button>
+              <button type="button" class="ttt-cell" data-i="1" aria-label="第1行第2列 空"></button>
+              <button type="button" class="ttt-cell" data-i="2" aria-label="第1行第3列 空"></button>
+              <button type="button" class="ttt-cell" data-i="3" aria-label="第2行第1列 空"></button>
+              <button type="button" class="ttt-cell" data-i="4" aria-label="第2行第2列 空"></button>
+              <button type="button" class="ttt-cell" data-i="5" aria-label="第2行第3列 空"></button>
+              <button type="button" class="ttt-cell" data-i="6" aria-label="第3行第1列 空"></button>
+              <button type="button" class="ttt-cell" data-i="7" aria-label="第3行第2列 空"></button>
+              <button type="button" class="ttt-cell" data-i="8" aria-label="第3行第3列 空"></button>
+            </div>
+            <svg class="ttt-win-line" id="winLine" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+              <line id="winLineStroke" x1="16.7" y1="16.7" x2="83.3" y2="16.7"></line>
+            </svg>
+          </div>
+          <div class="ttt-actions">
+            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="restartBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+          </div>
+        </section>
+
+        <aside class="ttt-side" aria-label="规则与本地统计">
+          <section class="mm-card ttt-rules" aria-labelledby="ttt-rules-title">
+            <h2 id="ttt-rules-title">规则</h2>
+            <ul>
+              <li><strong>三连获胜：</strong>横、竖、两条对角线任意一条连成三颗。</li>
+              <li><strong>每人最多 3 颗：</strong>自己已有 3 颗时再下第 4 颗，<strong>自己最早下的那颗立即消失</strong>，留下最近 3 颗。</li>
+              <li><strong>判定顺序：</strong>落子 → 如已有 3 颗先移除自己最早一颗 → 用<strong>最终盘面</strong>判三连。依赖被移除旧棋才成立的三连不算赢；棋盘下满也不算结束。</li>
+              <li><strong>和棋：</strong>同一个局面（当前棋盘 + 轮到谁 + 双方各自 3 颗的落子先后顺序）第 3 次出现时，立即和棋（局面重复）。重新开始或切换模式会清空历史。</li>
+              <li>轮到某人且他已有 3 颗时，棋盘上会用虚线圈和「将消失」标出下一手会消失的那颗。</li>
+            </ul>
+          </section>
+          <section class="mm-card" aria-labelledby="ttt-stats-title">
+            <h2 id="ttt-stats-title">本地统计</h2>
+            <p class="ttt-stats" id="stats">人机 · 普通：胜 0 · 负 0 · 和 0
+人机 · 困难：胜 0 · 负 0 · 和 0</p>
+            <p class="mm-small mm-muted" style="margin:0 0 8px;">只记录人机模式的本机战绩；只有人机模式里玩家获胜会累计上报到排行榜，双人同屏、AI 获胜、和棋都不上报。</p>
+            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm" id="resetStatsBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置本地统计</button>
+          </section>
+          <section class="mm-card" aria-labelledby="ttt-tips-title">
+            <h2 id="ttt-tips-title">小提示</h2>
+            <p class="mm-small mm-muted" style="margin:0;">先手执 X、后手执 O；X 与 O 除了颜色，形状也不同（X 是交叉线，O 是圆环）。人机模式里开启「AI 先手」后，AI 执 X 先下，你执 O 后手。</p>
+          </section>
+        </aside>
+      </div>
+      <div class="ttt-back-links">
+        <a href="../games.html">← 返回小游戏列表</a>
+        <a href="/">返回主站</a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- 区块：规则/AI 纯模块与成绩上报脚本；报告函数只在人机玩家获胜时由下方内联逻辑调用 -->
+<script src="tictactoe-rules.js?v=1"></script>
+<script src="report.js?v=6"></script>
+
+<script>
+/* ============================================================================
+   井字棋（消失版）页面主脚本
+   【职责】DOM 渲染（棋盘格/标记/上一步/获胜线/将消失标记/消失残影）、模式与先手、
+   本地统计 tictactoe_stats_v1、人机调度、成绩上报（只报人机玩家累计胜场）。
+   规则/胜负/消失/重复和棋/AI 全部委托 tictactoe-rules.js（TicTacToeRules），本文件不重复实现规则。
+   【无障碍】每格是原生 <button>，aria-label 读作「第X行第Y列 空/X/O」；#status/#hint 用
+   role=status aria-live=polite；全部按钮可 Tab 聚焦，方向键在格子间移动焦点，Enter/Space 落子。
+   【修改注意】不要改统计键、游戏 id "tictactoe" 与上报口径；如改规则请改 tictactoe-rules.js
+   并同步 games/test/tictactoe-rules.test.cjs；本页不创建任何网络请求，只通过 reportScore()。
+   ========================================================================== */
+(function(){
+"use strict";
+var R = window.TicTacToeRules;
+var X = R.X, O = R.O;
+var STATS_KEY = "tictactoe_stats_v1";
+var AI_DELAY_MS = 140;
+
+var boardEl = document.getElementById("board");
+var cellEls = Array.prototype.slice.call(boardEl.querySelectorAll(".ttt-cell"));
+var statusEl = document.getElementById("status");
+var hintEl = document.getElementById("hint");
+var statsEl = document.getElementById("stats");
+var winSvg = document.getElementById("winLine");
+var winStroke = document.getElementById("winLineStroke");
+var modeBtns = Array.prototype.slice.call(document.querySelectorAll(".ttt-mode-btn"));
+var aiFirstBtn = document.getElementById("aiFirstBtn");
+var restartBtn = document.getElementById("restartBtn");
+var resetStatsBtn = document.getElementById("resetStatsBtn");
+
+var mode = "player";          // player | normal | hard
+var aiFirst = false;          // 仅人机模式：true 表示 AI 执 X 先手，玩家执 O
+var state = R.createGame();   // 规则模块的不可变状态
+var aiThinking = false;
+var aiTimer = null;
+var gameSerial = 0;           // 每次重开/切模式 +1，旧 AI 定时器回调看到不匹配就丢弃
+var recorded = false;         // 本局是否已经结算统计/上报，防重复
+var ghost = null;             // {index, player} 刚被移除棋子的残影
+var ghostTimer = null;
+var animateIndex = -1;        // 仅让刚落下的这一颗播放入场动画（重绘不重复闪动旧棋子）
+
+/* ------------------------- 本地统计（仅人机） ------------------------- */
+function emptyStats(){
+  return {
+    normal:{ wins:0, losses:0, draws:0 },
+    hard:{ wins:0, losses:0, draws:0 }
+  };
+}
+function cleanBucket(raw){
+  var b = { wins:0, losses:0, draws:0 };
+  if (raw && typeof raw === "object") {
+    ["wins","losses","draws"].forEach(function(k){
+      if (Number.isFinite(raw[k]) && raw[k] >= 0) b[k] = Math.floor(raw[k]);
+    });
+  }
+  return b;
+}
+/* 读取本地统计；坏 JSON/缺字段回退 0，坏存档不阻塞游戏。 */
+function loadStats(){
+  try {
+    var raw = localStorage.getItem(STATS_KEY);
+    if (!raw) return emptyStats();
+    var p = JSON.parse(raw);
+    return { normal: cleanBucket(p && p.normal), hard: cleanBucket(p && p.hard) };
+  } catch (e) {
+    return emptyStats();
+  }
+}
+function saveStats(stats){
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
+}
+function totalWins(stats){
+  return (stats.normal ? stats.normal.wins : 0) + (stats.hard ? stats.hard.wins : 0);
+}
+function updateStatsDisplay(){
+  var s = loadStats();
+  statsEl.textContent =
+    "人机 · 普通：胜 " + s.normal.wins + " · 负 " + s.normal.losses + " · 和 " + s.normal.draws + "\n" +
+    "人机 · 困难：胜 " + s.hard.wins + " · 负 " + s.hard.losses + " · 和 " + s.hard.draws;
+}
+
+/* ------------------------- 规则/回合辅助 ------------------------- */
+function aiSide(){ return aiFirst ? X : O; }
+function humanSideAI(){ return aiFirst ? O : X; }
+function isAITurn(){ return mode !== "player" && state.result === R.PLAYING && state.turn === aiSide(); }
+function isBoardLocked(){ return state.result !== R.PLAYING || aiThinking || isAITurn(); }
+function sideName(p){ return p === X ? "X" : "O"; }
+function cellLabel(i){
+  var v = state.board[i];
+  var text = "第" + (Math.floor(i / 3) + 1) + "行第" + (i % 3 + 1) + "列 " + (v === X ? "X" : (v === O ? "O" : "空"));
+  // 可见角标文字是「将消失」，要放在括号外原样出现在可访问名称里：
+  // axe 的 label-content-name-mismatch 会先去掉括号内容再比对，放进括号会被判不一致。
+  if (v && R.getPendingRemoval(state) === i) text += " 将消失";
+  var extras = [];
+  if (state.winLine && state.winLine.indexOf(i) !== -1) extras.push("获胜线");
+  if (state.lastMove && state.lastMove.index === i) extras.push("上一手");
+  return extras.length ? text + "（" + extras.join("，") + "）" : text;
+}
+function markSvg(player, animate){
+  var cls = "ttt-mark" + (animate ? " is-new" : "");
+  if (player === X) {
+    return '<svg class="' + cls + '" viewBox="0 0 100 100" aria-hidden="true" focusable="false">' +
+      '<line x1="28" y1="28" x2="72" y2="72"></line><line x1="72" y1="28" x2="28" y2="72"></line></svg>';
+  }
+  return '<svg class="' + cls + '" viewBox="0 0 100 100" aria-hidden="true" focusable="false">' +
+    '<circle cx="50" cy="50" r="23"></circle></svg>';
+}
+function statusText(){
+  if (state.result === R.WIN) {
+    if (mode === "player") return sideName(state.winner) + " 获胜！";
+    return state.winner === humanSideAI() ? "你赢了（" + sideName(state.winner) + " 三连）！" : "AI 获胜（" + sideName(state.winner) + " 三连）";
+  }
+  if (state.result === R.DRAW_RESULT) return "和棋（局面重复）";
+  if (mode === "player") return "轮到 " + sideName(state.turn);
+  if (aiThinking || isAITurn()) return "AI 思考中…（" + sideName(aiSide()) + "）";
+  return "轮到 " + sideName(state.turn) + "（你）";
+}
+function hintText(){
+  if (state.result === R.DRAW_RESULT) return "同一局面第 3 次出现，按「重新开始」再来一局。";
+  if (state.result === R.WIN) return sideName(state.winner) + " 连成三颗，按「重新开始」再来一局。";
+  var p = R.getPendingRemoval(state), who = sideName(state.turn);
+  if (p >= 0) {
+    return who + " 已下满 3 颗：第" + (Math.floor(p / 3) + 1) + "行第" + (p % 3 + 1) + "列的棋子，会在下一次落第 4 颗时消失。";
+  }
+  return who + " 已下 " + (state.queues[state.turn] || []).length + " 颗；每人最多 3 颗，下第 4 颗时自己最早的一颗会消失。";
+}
+function renderWinLine(){
+  var line = state.winLine;
+  if (!line) { winSvg.classList.remove("is-on"); return; }
+  function center(i){ return 16.7 + (i % 3) * 33.3; }
+  function centerY(i){ return 16.7 + Math.floor(i / 3) * 33.3; }
+  winStroke.setAttribute("x1", center(line[0]).toFixed(1));
+  winStroke.setAttribute("y1", centerY(line[0]).toFixed(1));
+  winStroke.setAttribute("x2", center(line[2]).toFixed(1));
+  winStroke.setAttribute("y2", centerY(line[2]).toFixed(1));
+  winSvg.classList.add("is-on");
+}
+/* 渲染整页：格子内容、aria-label/aria-disabled、模式按钮、状态/提示、获胜线。不重建按钮，焦点不丢。 */
+function render(){
+  var pending = R.getPendingRemoval(state);
+  var locked = isBoardLocked();
+  for (var i = 0; i < cellEls.length; i++) {
+    var cell = cellEls[i], v = state.board[i], cls = "ttt-cell";
+    if (v === X) cls += " is-x"; else if (v === O) cls += " is-o";
+    if (state.winLine && state.winLine.indexOf(i) !== -1) cls += " is-win";
+    if (v && i === pending) cls += " will-vanish";
+    if (locked) cls += " is-locked";
+    cell.className = cls;
+    var html = v ? markSvg(v, i === animateIndex) : "";
+    if (v && i === pending) html += '<span class="ttt-flag" aria-hidden="true">将消失</span>';
+    if (state.lastMove && state.lastMove.index === i) html += '<span class="ttt-last-dot" aria-hidden="true"></span>';
+    if (ghost && ghost.index === i) html += '<span class="ttt-ghost ' + (ghost.player === X ? "is-x" : "is-o") + '" aria-hidden="true">' + markSvg(ghost.player, false) + '</span>';
+    cell.innerHTML = html;
+    cell.setAttribute("aria-label", cellLabel(i));
+    cell.setAttribute("aria-disabled", locked ? "true" : "false");
+  }
+  animateIndex = -1;
+  boardEl.setAttribute("aria-busy", aiThinking ? "true" : "false");
+  modeBtns.forEach(function(btn){
+    btn.setAttribute("aria-pressed", btn.dataset.mode === mode ? "true" : "false");
+  });
+  aiFirstBtn.setAttribute("aria-pressed", mode !== "player" && aiFirst ? "true" : "false");
+  aiFirstBtn.disabled = mode === "player";
+  aiFirstBtn.textContent = mode === "player" ? "AI 先手（仅人机）" : ("AI 先手：" + (aiFirst ? "开启" : "关闭"));
+  statusEl.textContent = statusText();
+  hintEl.textContent = hintText();
+  renderWinLine();
+}
+
+/* ------------------------- 消失残影与定时器 ------------------------- */
+function clearGhost(){
+  if (ghostTimer !== null) { clearTimeout(ghostTimer); ghostTimer = null; }
+  ghost = null;
+}
+function setGhost(lastMove){
+  clearGhost();
+  if (!lastMove || lastMove.removed < 0) return;
+  ghost = { index: lastMove.removed, player: lastMove.player };
+  ghostTimer = setTimeout(function(){
+    ghostTimer = null; ghost = null; render();
+  }, 540);
+}
+function cancelAITimer(){
+  if (aiTimer !== null) { clearTimeout(aiTimer); aiTimer = null; }
+  aiThinking = false;
+}
+
+/* ------------------------- 结算、统计、上报 ------------------------- */
+function recordResult(finalState){
+  if (mode === "player") return; // 双人同屏不计入本地统计、不上报
+  var stats = loadStats();
+  var bucket = stats[mode];
+  var outcome = R.getHumanOutcome(finalState, mode, aiFirst);
+  if (outcome === "human-win") bucket.wins++;
+  else if (outcome === "ai-win") bucket.losses++;
+  else if (outcome === "draw") bucket.draws++;
+  else return;
+  saveStats(stats);
+  updateStatsDisplay();
+  if (outcome === "human-win" && typeof window.reportScore === "function") {
+    // 只有“人机模式里玩家获胜”才上报；分数 = 两种人机模式的玩家累计胜场。
+    try { window.reportScore("tictactoe", totalWins(stats)); } catch (e) {}
+  }
+}
+
+/* ------------------------- 走子与 AI 调度 ------------------------- */
+function commitMove(index){
+  if (state.result !== R.PLAYING) return;
+  if (index < 0 || index > 8 || state.board[index] !== R.EMPTY) return;
+  var next = R.applyMove(state, index);
+  if (next === state) return;
+  state = next;
+  animateIndex = index;
+  setGhost(state.lastMove);
+  if (state.result !== R.PLAYING && !recorded) {
+    recorded = true;
+    recordResult(state);
+  }
+  refreshAndSchedule();
+}
+function performAIMove(){
+  if (state.result !== R.PLAYING || mode === "player" || !isAITurn()) {
+    aiThinking = false; render(); return;
+  }
+  var move = -1;
+  try {
+    move = mode === "hard" ? R.chooseHardMove(state) : R.chooseNormalMove(state);
+  } catch (e) {
+    move = -1; // 搜索异常也不能卡死：退回第一个合法空格
+  }
+  if (move < 0 || state.board[move] !== R.EMPTY) {
+    var legal = R.getLegalMoves(state);
+    move = legal.length ? legal[0] : -1;
+  }
+  aiThinking = false;
+  if (move < 0) { render(); return; }
+  commitMove(move);
+}
+/* 每次状态变化后调用：轮到 AI 就显示思考中并延时落子；否则直接渲染。 */
+function refreshAndSchedule(){
+  if (mode !== "player" && state.result === R.PLAYING && isAITurn()) {
+    aiThinking = true;
+    render();
+    var serial = gameSerial;
+    if (aiTimer !== null) clearTimeout(aiTimer);
+    aiTimer = setTimeout(function(){
+      aiTimer = null;
+      if (serial !== gameSerial) return; // 期间已重开/切模式
+      performAIMove();
+    }, AI_DELAY_MS);
+  } else {
+    aiThinking = false;
+    render();
+  }
+}
+function restart(){
+  cancelAITimer();
+  clearGhost();
+  gameSerial++;
+  recorded = false;
+  animateIndex = -1;
+  state = R.createGame();
+  refreshAndSchedule();
+}
+
+/* ------------------------- 事件绑定 ------------------------- */
+cellEls.forEach(function(cell){
+  cell.addEventListener("click", function(){
+    if (isBoardLocked()) return;
+    commitMove(parseInt(cell.dataset.i, 10));
+  });
+});
+/* 方向键在 3×3 格子间移动焦点（不落子）；Enter/Space 由原生 button 触发 click。 */
+boardEl.addEventListener("keydown", function(e){
+  var keys = ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"];
+  if (keys.indexOf(e.key) === -1) return;
+  var cell = e.target && e.target.closest ? e.target.closest(".ttt-cell") : null;
+  if (!cell) return;
+  var i = parseInt(cell.dataset.i, 10), x = i % 3, y = Math.floor(i / 3);
+  if (e.key === "ArrowLeft") x = Math.max(0, x - 1);
+  else if (e.key === "ArrowRight") x = Math.min(2, x + 1);
+  else if (e.key === "ArrowUp") y = Math.max(0, y - 1);
+  else if (e.key === "ArrowDown") y = Math.min(2, y + 1);
+  else if (e.key === "Home") { x = 0; y = 0; }
+  else if (e.key === "End") { x = 2; y = 2; }
+  e.preventDefault();
+  var next = cellEls[y * 3 + x];
+  if (next) next.focus();
+});
+modeBtns.forEach(function(btn){
+  btn.addEventListener("click", function(){
+    var m = btn.dataset.mode;
+    if (m !== "player" && m !== "normal" && m !== "hard") return;
+    if (mode === m) return;
+    mode = m;
+    restart();
+  });
+});
+aiFirstBtn.addEventListener("click", function(){
+  if (mode === "player") return;
+  aiFirst = !aiFirst;
+  restart();
+});
+restartBtn.addEventListener("click", function(){ restart(); });
+resetStatsBtn.addEventListener("click", function(){
+  if (!window.confirm("确定清空井字棋的本机统计吗？（不会影响排行榜）")) return;
+  try { localStorage.removeItem(STATS_KEY); } catch (e) {}
+  updateStatsDisplay();
+});
+
+/* 页面初始化：默认双人同屏、玩家先手；统计只读本地。 */
+updateStatsDisplay();
+restart();
+})();
+</script>
+
+<script src="/site-shell.js?v=29" defer></script>
+</body>
+</html>

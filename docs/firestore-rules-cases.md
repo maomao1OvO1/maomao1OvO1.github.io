@@ -2,7 +2,7 @@
 
 > 运行方式建议：`firebase emulators:exec --only firestore "npm test"`（需先安装 firebase-tools / Java）；至今**未安装、未运行 emulator**，规则线上版本由 Firebase Rules API 发布并做真实读写回归（发布状态见 [firestore-rules.md](./firestore-rules.md)）。
 >
-> 本文件保留完整测试用例（#1–#35）与真实线上回归记录；2026-12-26 之后未改规则，无需新增用例。
+> 本文件保留完整测试用例（#1–#39）与真实线上回归记录；2026-12-26 ~ 2026-12-27 未改规则；2026-12-28 访问日志新增 `visit_logs` 显式拒绝（未发布）与井字棋 `tictactoe` 白名单（未发布，见文末 #36–#39）。
 
 | # | 操作 | 期望 |
 |---|------|------|
@@ -65,3 +65,14 @@
 
 - 2026-12-26 公告分级（`urgent-` 前缀）、第二轮安全加固、第三轮留言箱蜜罐（`company_url`）、第四轮 `honeypot_events`、2026-12-27 站长后台重做，**都没有修改 `firestore.rules`**，也没有写入生产 Firestore 测试数据；公告分级仍然编码在 `id` 前缀，不写 `level`。
 - 当前线上规则与发布状态见 [firestore-rules.md](./firestore-rules.md)；emulator 未运行，规则单测仍待补。
+
+## 2026-12-28：井字棋 `tictactoe` 白名单（仓库已改，未发布、未运行 emulator）
+
+| # | 操作 | 期望 |
+|---|------|------|
+| 36 | 任意（未登录）create `scores/x`，`game="tictactoe", score=0, name="测试名", ts=Date.now()` | 允许（白名单 + 0..1000000 范围） |
+| 37 | create `scores/x`，`game="tictactoe", score=1000000` / `score=1000001` | 后者拒绝（上限 1000000） |
+| 38 | create `scores/x`，`game="tictactoe"` 且 `score=-1` / `1.5` / `"3"` / 额外字段 | 全部拒绝（非负整数、类型、字段 hasOnly） |
+| 39 | create `scores/x`，额外字段 `admin=true` 或 `game="evil"` | 拒绝（hasOnly / gameOk） |
+
+说明：以上是规则文件改后的预期；**尚未发布到线上**，也未创建测试账号或写入测试分数。发布后按 [firestore-rules.md](./firestore-rules.md) 的待发布步骤回读并验证。前端只上报人机模式玩家累计胜场（`reportScore("tictactoe", wins)`），但规则层仍只验证字段形状与范围，不能证明分数真实。

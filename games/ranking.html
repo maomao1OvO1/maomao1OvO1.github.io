@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <!-- 文件：games/ranking.html —— 小游戏排行榜（公开页面，无需登录即可查看）
-     用途：默认展示 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋的全站成绩总览（每个游戏前 3 条），
+     用途：默认展示 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋、井字棋的全站成绩总览（每个游戏前 3 条），
      也可在下拉框选单个游戏查看前 20 名；总览卡片与单游戏视图都显示本周目标/挑战提示/去玩入口，空榜显示邀请语。
      CHALLENGES 是纯前端常量，不写数据库、不伪造玩家或成绩。
      加载：/site-config.js?v=9、/gate.js?v=6、/site-system.css?v=27、/site-pages.css?v=22、图标层
@@ -26,7 +26,7 @@
 <link rel="icon" type="image/png" href="../icon.png">
 <link rel="apple-touch-icon" href="../icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
+<meta name="description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋、井字棋等游戏的全站成绩。">
 <meta name="theme-color" content="#15121C">
 <title>大家的成绩 · 毛毛的网站</title>
 <link rel="stylesheet" href="/site-system.css?v=27">
@@ -65,7 +65,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="毛毛的网站">
 <meta property="og:title" content="大家的成绩 · 毛毛的网站">
-<meta property="og:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
+<meta property="og:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋、井字棋等游戏的全站成绩。">
 <meta property="og:url" content="https://maomaowang.top/games/ranking.html">
 <meta property="og:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=2">
 <meta property="og:image:width" content="1200">
@@ -74,7 +74,7 @@
 <meta property="og:locale" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="大家的成绩 · 毛毛的网站">
-<meta name="twitter:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋等游戏的全站成绩。">
+<meta name="twitter:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋、井字棋等游戏的全站成绩。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=2">
 </head>
 
@@ -193,7 +193,8 @@ const GAMES = {
     "gomoku":{ label: "五子棋",  best: "max", unit: "连胜" },
     "chess": { label: "象棋",    best: "max", unit: "连胜" },
     "fish":  { label: "捕鱼",    best: "max", unit: "分" },
-    "go":    { label: "围棋",    best: "max", unit: "目" }
+    "go":    { label: "围棋",    best: "max", unit: "目" },
+    "tictactoe": { label: "井字棋", best: "max", unit: "胜" }
 };
 
 // 各游戏公开成绩的合理上限（与 report.js GAME_LIMITS、firestore.rules goodScore 对齐；公开榜只收 >0 的分数）。
@@ -206,7 +207,8 @@ const SCORE_LIMITS = {
     "gomoku": 1000000,
     "chess": 1000000,
     "fish": 10000000,
-    "go": 1000000
+    "go": 1000000,
+    "tictactoe": 1000000
 };
 
 // 公开上榜资格：昵称非空、分数是有限数且 >0，且不超过对应游戏的 SCORE_LIMITS（见 isValidRankScore）。
@@ -240,7 +242,8 @@ const CHALLENGES = {
     "gomoku":{ href: "gomoku.html",   target: 3,    hint: "先占中间，留意对手的活三。" },
     "chess": { href: "chess.html",    target: 3,    hint: "先保护好自己的王，再想着吃子。" },
     "fish":  { href: "fish.html",     target: 15,   hint: "挑比自己小的鱼，别贴大鱼太近。" },
-    "go":    { href: "go/index.html", target: 100,  hint: "先把角守住，再往边上发展。" }
+    "go":    { href: "go/index.html", target: 100,  hint: "先把角守住，再往边上发展。" },
+    "tictactoe": { href: "tictactoe.html", target: 3, hint: "每人最多 3 颗，下第 4 颗时最早的那颗会消失，先看清再落子。" }
 };
 
 /**
@@ -519,7 +522,7 @@ function loadRank(seq) {
 
     fetchAllScores()
     .then(function (docs) {
-        // 分页达到上限（truncated）：额外只读补拉当前昵称的 8 个游戏文档，避免自己的最新成绩落在未翻到的页里看不到。
+        // 分页达到上限（truncated）：额外只读补拉当前昵称的 9 个游戏文档，避免自己的最新成绩落在未翻到的页里看不到。
         if (docs.truncated !== true || !myName) return { docs: docs, truncated: docs.truncated === true };
         return fetchPlayerDocs(myName).then(function (extra) {
             return { docs: docs.concat(extra), truncated: true };

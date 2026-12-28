@@ -26,10 +26,10 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.uid == "33IOWRVpxVVJ7G8j5YI3DWdUjUE2"; // 上线前替换为站长邮箱占位，不入库真实邮箱
     }
-    // 【游戏白名单】g 必须是字符串且在八款游戏的固定名单内，避免任意 game 值写进排行榜。
+    // 【游戏白名单】g 必须是字符串且在九款游戏的固定名单内，避免任意 game 值写进排行榜。
     // 这里的名单与 games/ranking.html 的 GAMES、games/report.js 的上报白名单保持同一契约。
     function gameOk(g) {
-      return g is string && g in ["2048","snake","typing","guess","gomoku","chess","fish","go"];
+      return g is string && g in ["2048","snake","typing","guess","gomoku","chess","fish","go","tictactoe"];
     }
     // 【成绩文档校验】goodScore(d) 检查写入 scores 的新数据 d，只约束“形状与合理范围”，
     // 不能证明分数真的由玩家打出：任何人都能直接调用公开 REST API 伪造合法范围内的分数。
@@ -38,7 +38,7 @@ service cloud.firestore {
     // score 必须是整数（排除小数、NaN、字符串）并按游戏限制上限，原因如下：
     //   snake（贪吃蛇）≤ 400（上限护栏）；
     //   typing（打字）≤ 3000 字/分，防明显异常速度；guess（猜数字）≤ 100000 次（越小越好，这是上限护栏）；
-    //   2048/fish（2048、捕鱼）≤ 10000000；其余游戏（gomoku、chess、go）统一 ≤ 1000000。
+    //   2048/fish（2048、捕鱼）≤ 10000000；其余游戏（gomoku、chess、go、tictactoe）统一 ≤ 1000000。
     // 所有分数都不能为负；这些上限只能降污染，不等同于可靠反作弊。
     // ts 必须是正的整数且小于 9999999999999：拒绝零/负时间，并把单位限制在毫秒级合理区间，
     // 规则无法确认它就是服务器时间；客户端以 Date.now() 毫秒时间戳上报。

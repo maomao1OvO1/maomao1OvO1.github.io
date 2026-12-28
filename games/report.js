@@ -1,7 +1,7 @@
 // ============================================================================
-// report.js（引用版本 ?v=5）—— 小游戏排行榜成绩上报脚本（Firestore REST 直连）
+// report.js（引用版本 ?v=6）—— 小游戏排行榜成绩上报脚本（Firestore REST 直连）
 // 用途：提供全局 reportScore(game, score)，各小游戏结束时上报一局成绩；排行榜页直读同一份 Firestore。
-// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=5 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index）；
+// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=6 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index、tictactoe）；
 //   Node 回归由 games/test/report.test.cjs 通过 require 加载（只测纯函数与常量，不走上传流程）。
 // 依赖：浏览器 localStorage（playerName、reportPending、guestMode、authUser）、fetch、TextEncoder、AbortController（可选）、
 //   setTimeout/clearTimeout、document；提示资源为动态加载的 js/score-feedback.css/js；无第三方库或管理员凭据。
@@ -22,7 +22,7 @@
 //   删除与 special 写入的站长权限由规则/后台 API 校验，不在本脚本内。
 // 修改注意：字段名（game/name/score/ts）、分段十六进制 docId、与 firestore.rules goodScore 及排行榜对齐的分数界限、
 //   队列键与重试常量都不能随意改；纯函数是 Node 测试入口，保持无 DOM 依赖与 module.exports。改本文件后按项目
-//   流程更新引用页的 report.js?v=5 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
+//   流程更新引用页的 report.js?v=6 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
 //   写进代码或注释。
 // ============================================================================
 
@@ -48,7 +48,7 @@ const SCORE_FEEDBACK_VERSION = "1"; // js/score-feedback.js/.css 的缓存版本
 // ============================================================================
 // 安全加固：只接受白名单游戏 + 有限整数 + 合理范围，昵称清洗/限长
 // GAME_LIMITS：每款游戏的闭区间 [min, max]（包含两端），必须与 firestore.rules 的 goodScore 一致，
-// 并覆盖 gameOk/排行榜 GAMES 的全部八个 id；新增游戏要三处一起评估，不要只改前端。
+// 并覆盖 gameOk/排行榜 GAMES 的全部九个 id；新增游戏要三处一起评估，不要只改前端。
 // 强调：这些上下限与 normalizeScore 的归一化只能减少明显异常数据，前端可被绕过、分数真实性无法由
 // 公开上报证明；彻底反作弊需要服务端权威计分或 App Check（应用来源验证），不要把这里当安全防线。
 const GAME_LIMITS = {
@@ -59,11 +59,12 @@ const GAME_LIMITS = {
     "gomoku": { min: 0, max: 1000000 },
     "chess":  { min: 0, max: 1000000 },
     "fish":   { min: 0, max: 10000000 },
-    "go":     { min: 0, max: 1000000 }
+    "go":     { min: 0, max: 1000000 },
+    "tictactoe": { min: 0, max: 1000000 }
 };
 // 统一提示里展示用的游戏名与单位（与 ranking.html 的 GAMES 保持一致；只影响提示文案）。
-const GAME_LABELS = { "2048": "2048", snake: "贪吃蛇", typing: "打字测试", guess: "猜数字", gomoku: "五子棋", chess: "象棋", fish: "大鱼吃小鱼", go: "围棋" };
-const GAME_UNITS = { "2048": "分", snake: "分", typing: "字/分", guess: "次", gomoku: "连胜", chess: "连胜", fish: "分", go: "目" };
+const GAME_LABELS = { "2048": "2048", snake: "贪吃蛇", typing: "打字测试", guess: "猜数字", gomoku: "五子棋", chess: "象棋", fish: "大鱼吃小鱼", go: "围棋", tictactoe: "井字棋" };
+const GAME_UNITS = { "2048": "分", snake: "分", typing: "字/分", guess: "次", gomoku: "连胜", chess: "连胜", fish: "分", go: "目", tictactoe: "胜" };
 const MAX_NAME_CHARS = 24;   // 玩家名最多 24 个字符（按码点，emoji 不会被截半）
 const MAX_QUEUE_LEN = 50;    // 本地待传队列上限，防止被塞爆 localStorage
 const DUP_WINDOW_MS = 1000;  // 同一局被重复调用的防抖窗口：相同 game/name/score 在 1 秒内只上报一次（见 reportScore）
