@@ -1,23 +1,27 @@
 /* ============================================================================
- * 文件：owner-welcome.css —— 站长登录欢迎动画
- * 用途：站长刚登录成功时，在屏幕中央弹出金色「站长，欢迎回来」约 3 秒，带扫光后消失。
- * 谁加载/调用：index.html 与 owner/index.html（均为 ?v=1）；js/owner-welcome.js 只在这两页加载（?v=2）。
- * 实现：纯 CSS 动画（缩放入场 + 金色渐变扫光 + 淡出）；JS 只负责显示/定时移除。
- * 无障碍：role=status 由 JS 添加；pointer-events:none 不挡操作；prefers-reduced-motion 时取消缩放/扫光。
- * 修改注意：改样式后同步改页面引用的 owner-welcome.css?v= 与 sw.js 预缓存。
+ * 文件：owner-welcome.css —— 站长登录欢迎动画（星屑软陶 + 毛玻璃小卡片）
+ * 用途：站长主动登录成功时，在屏幕中央弹出「站长，欢迎回来」深紫毛玻璃卡片约 2 秒，
+ *       奶油白字 + 金/青四角星屑 + 柔光扫过卡片后自动淡出。
+ * 谁加载/调用：index.html 与 owner/index.html；js/owner-welcome.js 在站长主动登录成功后
+ *             动态创建 #ownerWelcome 节点，本文件只负责视觉与动画。
+ * 实现：纯 CSS 动画（卡片弹性入场 + 软陶星章 + 星屑闪烁 + 卡片扫光 + 离场淡出）；
+ *       JS 只负责拼结构、定时加 .ow-leave 并移除节点。亮/暗主题共用同一套深紫玻璃配色。
+ * 无障碍：role=status 由 JS 添加；pointer-events:none 不挡操作；装饰元素 aria-hidden；
+ *         prefers-reduced-motion 时取消位移/缩放/闪烁/扫光，保留静态卡片与透明度淡出。
+ * 修改注意：改样式后同步改页面引用的 owner-welcome.css?v= 与 sw.js 预缓存（由版本维护方统一处理）。
  * ========================================================================== */
 
 /* 区块：欢迎层（.ow-layer，由 js/owner-welcome.js 在站长主动登录成功后动态创建、定时移除）
    整层 fixed + inset:0 + z-index:100000：高于顶栏(1200)、抽屉(1400)、账号菜单(9999)、
    公告弹窗(10050) 与 site-system.css 压到 1100 的登录门，是临时最顶层装饰。
-   亮/暗主题不切配色：始终“深紫微光 + 深紫胶囊 + 金色字”，保证金色对比度；
+   背景只是很淡的深紫径向氛围（不是整屏黑幕），亮/暗主题通用；
    pointer-events:none + user-select:none 使观看期间不拦截点击、不选中文字。
    padding 用 max(18px, env(safe-area-inset-*)) 给刘海/圆角屏留安全区；overflow:hidden 防止
-   缩放/发光溢出产生滚动条；背景只是很淡的径向深紫氛围，不是整屏黑幕。 */
+   星屑/缩放/发光溢出产生滚动条。 */
 .ow-layer {
   position: fixed;
   inset: 0;
-  z-index: 100000;                 /* 高于顶栏(1200)、抽屉(1400)、登录门(1100)、账号菜单(9999)与公告弹窗(10050)；不拦截点击 */
+  z-index: 100000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -25,135 +29,288 @@
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  /* 很淡的深紫径向氛围，让金色文字在亮/暗主题下都清楚；不是整屏黑幕 */
-  background: radial-gradient(circle at 50% 50%, rgba(26, 20, 42, .34) 0%, rgba(26, 20, 42, .16) 34%, rgba(26, 20, 42, 0) 68%);
-}
-
-/* 区块：徽章（.ow-badge）
-   金色欢迎语的胶囊底：深紫黑 rgba(25,19,39,.9) 在亮/暗下都用同一深底，
-   配 1px 金色描边、外阴影和一段内描边高光，确保淡金/渐变文字对比足够。
-   padding 用 clamp() 随视口平滑缩放；radius:999px 成全胶囊。
-   animation: ow-pop ... both：0% 前保持透明、100% 后保持终态，首帧不闪出。 */
-.ow-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  max-width: 100%;
-  padding: clamp(14px, 2.4vw, 24px) clamp(24px, 4.6vw, 52px);
-  border: 1px solid rgba(246, 211, 112, .42);
-  border-radius: 999px;
-  background: rgba(25, 19, 39, .9);   /* 深紫黑，不用纯黑；保证金色对比度 */
-  box-shadow:
-    0 18px 60px rgba(12, 8, 24, .45),
-    0 0 0 1px rgba(255, 244, 200, .08) inset,
-    0 0 42px rgba(246, 207, 103, .16);
-  animation: ow-pop .65s cubic-bezier(.2, 1.25, .3, 1) both;
-}
-
-/* 区块：欢迎文字（.ow-text）
-   默认用纯金色 #f6d26f 作不支持 background-clip 时的兜底字色；
-   clamp(24px,7vw,58px) 随屏宽缩放，white-space:nowrap 保持单行，≤360px 再单独降字号/字距。
-   font-family 先用共享 token --mm-font，旧页面没有该 token 时回退到系统字体栈。 */
-.ow-text {
-  display: inline-block;
-  white-space: nowrap;
+  -webkit-user-select: none;
+  background: radial-gradient(60% 46% at 50% 50%, rgba(88, 60, 146, .32) 0%, rgba(42, 28, 74, .18) 42%, rgba(20, 14, 36, 0) 74%);
   font-family: var(--mm-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
-  font-size: clamp(24px, 7vw, 58px);
-  font-weight: 800;
-  line-height: 1.25;
-  letter-spacing: .06em;
-  color: #f6d26f;                    /* 不支持渐变裁剪时的兜底金色 */
-  text-align: center;
 }
 
-/* 支持 background-clip:text 的浏览器：金色渐变 + 一段亮光扫过文字 */
-/* 区块：金色渐变扫光（特性查询内）
-   只要浏览器支持带前缀或不带前缀的 background-clip:text 任一写法就启用（Safari 靠 -webkit-）；
-   否则保留上面的纯金色回退。渐变 8 个金色停点铺成 260% 宽，background-position 从 100%
-   扫到 -100%；-webkit-text-fill-color:transparent 是旧 Safari 的透明字兼容，须与 color 成对写。
-   filter:drop-shadow 只作用在字形轮廓，不给整块背景加滤镜。
-   animation 1.65s ease-in-out、延迟 .45s、共 2 次、both：扫两遍后停在末尾；
-   改这里时别丢掉 @supports 和纯金色回退。 */
+/* 区块：卡片舞台（.ow-stage）—— 作为卡片与星屑的共同定位参照。
+   宽度由 flex 居中自动收缩（内容多宽就多宽），最大 92vw / 460px；
+   星屑用百分比坐标挂在舞台上，所以 ±6% 之类会自然飘到卡片边缘之外。
+   z-index 仅用于建立层叠上下文，不参与页面布局。 */
+.ow-stage {
+  position: relative;
+  max-width: min(92vw, 460px);
+}
+
+/* 区块：毛玻璃小卡片（.ow-card）—— 深紫玻璃 + 奶油白字 + 细金边。
+   背景三段深紫渐变（不透出底下的彩色内容），backdrop-filter 做毛玻璃；
+   内阴影高光模拟玻璃厚度，外阴影拉开与页面的层次。
+   border-radius 用 clamp 随视口平滑缩放；overflow:hidden 让卡片内的扫光层被圆角裁切。
+   入场：ow-card-in 560ms 弹性到位（js 里按 560ms 计入场时间）；
+   离场：JS 给层加 .ow-leave 后，这里改成 opacity/transform 过渡淡出上浮。
+   颜色不随亮/暗主题切换，保证深紫底上的奶油白字对比度稳定。 */
+.ow-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2vw, 18px);
+  margin: 0;
+  padding: clamp(16px, 2.4vw, 22px) clamp(18px, 2.8vw, 28px) clamp(16px, 2.4vw, 22px) clamp(16px, 2.4vw, 22px);
+  border: 1px solid rgba(255, 240, 214, .18);
+  border-radius: clamp(22px, 3vw, 30px);
+  background: linear-gradient(150deg, rgba(56, 40, 96, .86) 0%, rgba(35, 25, 62, .90) 46%, rgba(22, 15, 40, .92) 100%);
+  box-shadow:
+    0 26px 70px rgba(8, 5, 18, .55),
+    0 0 0 1px rgba(124, 92, 190, .14) inset,
+    0 1px 0 rgba(255, 246, 220, .20) inset,
+    0 0 46px rgba(124, 92, 190, .18);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  color: #fff3dc;
+  overflow: hidden;
+  opacity: 1;
+  transform: none;
+  transition: opacity .4s ease, transform .4s ease;
+  animation: ow-card-in .56s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+/* 区块：卡片扫光（.ow-sheen）—— 独立一层留在圆角内，避免裁掉卡片外的星屑。
+   inset:0 + border-radius:inherit + overflow:hidden；::after 是一条斜向暖白/柔金高光带，
+   在 .ow-layer 未离开时从左向右扫过一次（约 0.95s），结束停在屏外。
+   pointer-events:none 纯装饰；z-index:1 在卡片背景之上、文字/徽章(z-index:2)之下。 */
+.ow-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ow-sheen::after {
+  content: "";
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 42%;
+  background: linear-gradient(90deg, rgba(255, 246, 214, 0) 0%, rgba(255, 246, 214, .24) 42%, rgba(255, 214, 142, .30) 52%, rgba(255, 246, 214, 0) 100%);
+  transform: translateX(-160%) skewX(-18deg);
+  opacity: 0;
+  animation: ow-sheen 1.05s cubic-bezier(.3, .6, .3, 1) .28s both;
+}
+
+/* 区块：软陶星章（.ow-seal）—— 卡片左侧的深紫软陶质感方章，内嵌金/奶油四角星。
+   背景径向渐变从左上高光到右下深紫，内阴影做软陶的凹凸厚度，border-radius 四个角略不等，
+   像手捏出来的圆角方章；右下角 .ow-seal::after 是一颗青绿小圆点，作为少量青绿点缀。
+   入场：ow-seal-in 轻微回弹并转正；星形 SVG 用金色渐变 + drop-shadow 发光。
+   aria-hidden 由 JS 设置，纯装饰。 */
+.ow-seal {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: clamp(54px, 8vw, 66px);
+  height: clamp(54px, 8vw, 66px);
+  border-radius: 34% 36% 34% 36% / 36% 34% 36% 34%;
+  background: radial-gradient(120% 120% at 32% 24%, #9178cf 0%, #644b9c 30%, #3d2d66 64%, #241a3e 100%);
+  box-shadow:
+    0 2px 3px rgba(255, 255, 255, .30) inset,
+    0 -7px 10px rgba(10, 5, 25, .55) inset,
+    0 0 0 1px rgba(246, 214, 128, .28) inset,
+    0 8px 18px rgba(8, 4, 20, .45);
+  animation: ow-seal-in .62s cubic-bezier(.2, 1.5, .36, 1) .06s both;
+}
+.ow-seal svg {
+  display: block;
+  width: 62%;
+  height: 62%;
+  filter: drop-shadow(0 0 6px rgba(246, 205, 96, .55));
+}
+.ow-seal::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8ee8d4;
+  border: 2px solid #2a1f48;
+  box-shadow: 0 0 8px rgba(127, 227, 207, .7);
+}
+
+/* 区块：文案（.ow-copy / .ow-eyebrow / .ow-text）
+   copy 为竖向两行：上方是等宽小标「OWNER ACCESS · 星屑已就位」，下方是主标题「站长，欢迎回来」。
+   eyebrow 用小号、宽字距的浅奶油色，aria-hidden 避免屏幕阅读器重复播报；
+   主标题 clamp(23px, 4.6vw, 34px)，white-space:nowrap 保持单行；
+   默认纯奶油白 #fff3dc 作为不支持背景裁剪时的兜底；支持 background-clip:text 时
+   叠加一条暖白→柔金→暖白的渐变并扫光一次；入场 ow-text-in 轻微上浮淡入。 */
+.ow-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ow-eyebrow {
+  font-size: clamp(9px, 1.1vw, 10.5px);
+  font-weight: 700;
+  letter-spacing: .22em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: rgba(255, 238, 206, .66);
+  white-space: nowrap;
+  animation: ow-fade-up .5s ease .16s both;
+}
+.ow-text {
+  display: block;
+  font-family: inherit;
+  font-size: clamp(23px, 4.6vw, 34px);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: .04em;
+  text-align: left;
+  white-space: nowrap;
+  color: #fff3dc;
+  text-shadow: 0 2px 12px rgba(10, 5, 24, .4);
+  animation: ow-text-in .5s cubic-bezier(.2, .9, .3, 1) .12s both;
+}
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
   .ow-text {
-    background-image: linear-gradient(100deg, #b8860b 0%, #e3b54a 18%, #f6d774 34%, #fff8d6 46%, #f7dd8b 55%, #d8a531 72%, #b8860b 90%, #b8860b 100%);
-    background-size: 260% 100%;
+    background-image: linear-gradient(100deg, #fff6e4 0%, #fff6e4 32%, #ffe4b0 45%, #fffdf7 53%, #ffe9bf 61%, #fff6e4 74%, #fff6e4 100%);
+    background-size: 240% 100%;
     background-position: 100% 0;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
     -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 0 10px rgba(246, 205, 96, .38));
-    animation: ow-shine 1.65s ease-in-out .45s 2 both;
+    animation: ow-text-in .5s cubic-bezier(.2, .9, .3, 1) .12s both, ow-text-shine 1.35s ease-in-out .34s both;
   }
 }
 
-/* 这一处 .ow-badge 只补 position:relative，让下面的 ::before 以胶囊为包含块；
-   与第一处的动画/背景不冲突，只是让柔光能相对徽章定位。 */
-.ow-badge {
-  /* 轻微的金色内光晕（用伪元素做柔光，不额外加元素） */
-  position: relative;
-}
-
-/* 柔光光晕：inset:-20px -34px 让光晕向四周溢出胶囊；z-index:-1 把它压到徽章背后，
-   但仍处在 .ow-layer 的层叠上下文内部（不会掉到网页内容后面）。
-   pointer-events:none 与父层一致，是纯装饰不拦点击。 */
-.ow-badge::before {
-  content: "";
+/* 区块：星屑（.ow-spark，由 js/owner-welcome.js 按预设坐标创建 10 颗）
+   四角星用 clip-path 八点多边形自绘，不用图片/emoji/外链；
+   位置/大小/延迟/颜色由 JS 写 inline 自定义属性（--x/--y 百分比、--s px、--d s），
+   --gold（柔金）/--cream（奶油白）/--teal（青绿）三色由类名决定并各自带 glow。
+   默认 opacity:0，动画 ow-spark-in 先从 0 放大闪出，最后停在半透明（0.55）不继续抢视线；
+   层级 z-index:3 浮在卡片与文字之上，但 pointer-events:none 不拦操作。 */
+.ow-spark {
   position: absolute;
-  inset: -20px -34px;
-  border-radius: inherit;
-  background: radial-gradient(ellipse at 50% 50%, rgba(246, 207, 103, .28) 0%, rgba(246, 207, 103, 0) 68%);
-  z-index: -1;
+  left: var(--x, 50%);
+  top: var(--y, 50%);
+  width: var(--s, 10px);
+  height: var(--s, 10px);
+  z-index: 3;
+  background: var(--c, #f7d88f);
+  clip-path: polygon(50% 0%, 59% 41%, 100% 50%, 59% 59%, 50% 100%, 41% 59%, 0% 50%, 41% 41%);
+  opacity: 0;
   pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition: opacity .3s ease;
+  animation: ow-spark-in .95s cubic-bezier(.2, .9, .3, 1) var(--d, .1s) both;
+}
+.ow-spark--gold {
+  --c: #f7d88f;
+  filter: drop-shadow(0 0 6px rgba(246, 212, 127, .55));
+}
+.ow-spark--cream {
+  --c: #fff2d4;
+  filter: drop-shadow(0 0 5px rgba(255, 242, 212, .5));
+}
+.ow-spark--teal {
+  --c: #8ee8d4;
+  filter: drop-shadow(0 0 6px rgba(127, 227, 207, .55));
 }
 
-/* 区块：关键帧 — 入场（ow-pop）与扫光（ow-shine）
-   ow-pop：0% 透明且缩到 .35、略下移，68% 放大到 1.045 形成轻微回弹，100% 收至 1。
-   ow-shine 由 .ow-text 引用：0→100% 把背景从右（100%）拉到左（-100%），
-   38% 就到达终点后停到 100%，配合 animation 的 2 次迭代 / both 保持末帧。 */
-/* 从小到大的入场：略微过冲后回到 1 */
-@keyframes ow-pop {
-  0% { opacity: 0; transform: scale(.35) translateY(7px); }
-  68% { opacity: 1; transform: scale(1.045) translateY(0); }
-  100% { opacity: 1; transform: scale(1) translateY(0); }
+/* 区块：关键帧
+   ow-card-in：透明 + 下移 + 缩到 0.9 入场，62% 轻微过冲，100% 收正；
+   ow-seal-in：从缩小 0.4 + 左转 28° 弹入并回正（弹性 cubic-bezier）；
+   ow-fade-up / ow-text-in：小标与标题由下往上淡入；
+   ow-text-shine：渐变背景从右向左扫过一次；
+   ow-sheen：卡片高光带从左扫到右后消失；
+   ow-spark-in：星屑旋转放大闪出后停在 0.55 透明度。 */
+@keyframes ow-card-in {
+  0% { opacity: 0; transform: translateY(12px) scale(.9); }
+  62% { opacity: 1; transform: translateY(-2px) scale(1.015); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
-
-/* 扫光：渐变背景从右往左扫过字形；每 1.65 秒一次，共两次 */
-@keyframes ow-shine {
+@keyframes ow-seal-in {
+  0% { opacity: 0; transform: scale(.4) rotate(-28deg); }
+  62% { opacity: 1; transform: scale(1.06) rotate(4deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes ow-fade-up {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes ow-text-in {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes ow-text-shine {
   0% { background-position: 100% 0; }
-  38% { background-position: -100% 0; }
-  100% { background-position: -100% 0; }
+  100% { background-position: 0% 0; }
+}
+@keyframes ow-sheen {
+  0% { transform: translateX(-160%) skewX(-18deg); opacity: 0; }
+  18% { opacity: 1; }
+  62% { opacity: 1; }
+  100% { transform: translateX(320%) skewX(-18deg); opacity: 0; }
+}
+@keyframes ow-spark-in {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.15) rotate(0deg); }
+  42% { opacity: 1; transform: translate(-50%, -50%) scale(1.12) rotate(18deg); }
+  72% { opacity: .8; transform: translate(-50%, -50%) scale(.92) rotate(28deg); }
+  100% { opacity: .55; transform: translate(-50%, -50%) scale(.86) rotate(36deg); }
 }
 
-/* 区块：离场态（JS 给 .ow-layer 加 .ow-leave 后由定时器移除节点）
-   先关掉徽章入场动画和文字扫光动画，再只过渡 opacity/transform：淡出并微放大上浮。
-   transition 决定离场 .38s 的节奏；reduced-motion 下见下面，只保留透明度过渡、不位移。 */
-/* 离开：淡出 + 微微上浮放大，然后由 JS 移除 DOM */
-.ow-layer.ow-leave .ow-badge {
+/* 区块：离场态（JS 在入场+停留结束后给 .ow-layer 加 .ow-leave，再过 450ms 移除节点）
+   先关掉卡片/星章/文字/星屑的入场动画（避免 fill 的终态压住过渡），
+   再让卡片按基础 transition 淡出并轻微上浮放大；星屑淡出。
+   reduced-motion 下见下方：只保留透明度，不位移。 */
+.ow-layer.ow-leave .ow-card {
   animation: none;
   opacity: 0;
-  transform: scale(1.04) translateY(-6px);
-  transition: opacity .38s ease, transform .38s ease;
+  transform: translateY(-8px) scale(1.02);
 }
-.ow-layer.ow-leave .ow-text { animation: none; }
+.ow-layer.ow-leave .ow-seal,
+.ow-layer.ow-leave .ow-text,
+.ow-layer.ow-leave .ow-eyebrow {
+  animation: none;
+}
+.ow-layer.ow-leave .ow-spark {
+  animation: none;
+  opacity: 0;
+}
 
-/* 减弱动效：不缩放、不扫光。徽章直接终态；渐变文字停在 46% 的中间金色帧；
-   离场只保留透明度过渡（transform:none），避免前庭敏感用户看到位移/放大。
-   这里逐层关掉 animation 比只依赖全局的 .001ms 兜底更明确、也可保住静态金字的观感。 */
-/* 减弱动效：不缩放、不扫光，只淡出；仍显示金色文字约 3 秒 */
+/* 区块：减弱动效（prefers-reduced-motion: reduce）
+   不缩放、不位移、不旋转、不闪烁、不扫光：卡片直接终态显示，星屑停在静态半透明，
+   只保留透明度淡出（.28s），文字渐变停在奶油白端不扫光。 */
 @media (prefers-reduced-motion: reduce) {
-  .ow-badge { animation: none; opacity: 1; transform: none; }
-  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
-    .ow-text { animation: none; background-position: 46% 0; }
+  .ow-card, .ow-seal, .ow-text, .ow-eyebrow, .ow-spark, .ow-sheen::after {
+    animation: none !important;
   }
-  .ow-layer.ow-leave .ow-badge { transition: opacity .35s ease; transform: none; }
+  .ow-card { opacity: 1; transform: none; transition: opacity .28s ease; }
+  .ow-seal { opacity: 1; transform: none; }
+  .ow-eyebrow, .ow-text { opacity: 1; transform: none; }
+  .ow-sheen::after { opacity: 0; }
+  .ow-spark { opacity: .55; transform: translate(-50%, -50%) scale(.9); transition: opacity .2s ease; }
+  .ow-layer.ow-leave .ow-card { transition: opacity .28s ease; transform: none; }
+  .ow-layer.ow-leave .ow-spark { opacity: 0; }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    .ow-text { background-position: 0 0; }
+  }
 }
 
-/* 手机安全区 / 极窄屏：字号已 clamp；这里只保证不溢出且文字保持单行 */
-/* ≤360px 极窄屏：收紧胶囊 padding、标题字号和字距，保证「站长，欢迎回来」单行不溢出；
-   外层的 env(safe-area-inset-*) padding 仍负责刘海/圆角安全区。字号下限仍由 clamp 保证。 */
+/* 区块：极窄屏（≤360px）
+   收紧卡片内边距与星章尺寸、主标题字号/字距，保证「站长，欢迎回来」单行不溢出；
+   外层 .ow-layer 的 env(safe-area-inset-*) padding 仍负责刘海/圆角安全区。 */
 @media (max-width: 360px) {
-  .ow-badge { padding: 13px 20px; }
-  .ow-text { font-size: clamp(23px, 6.4vw, 28px); letter-spacing: .04em; }
+  .ow-card { gap: 11px; padding: 14px 16px 14px 14px; border-radius: 22px; }
+  .ow-seal { width: 50px; height: 50px; }
+  .ow-text { font-size: clamp(21px, 6.4vw, 26px); letter-spacing: .02em; }
+  .ow-eyebrow { letter-spacing: .16em; }
 }
