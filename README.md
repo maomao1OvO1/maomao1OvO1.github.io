@@ -149,7 +149,7 @@
 | **托管** | GitHub Pages；Cloudflare 前置（自定义域 `maomaowang.top`）；`github.io` 301 到主站 |
 | **Firebase Auth** | Google / GitHub / 邮箱密码 / 游客；邮箱需验证；首页登录方式弹窗使用 Cloudflare Turnstile 真人验证 |
 | **Firestore** | `scores`（本地排行榜）、`special`（呼吸灯名单）、`blog_posts`（在线文章）、`site_announcement`（公告）；`contact_messages`、用户/TTS 词表/偏好由站长后台 API 用 Admin SDK 访问；联机房间 `online_rooms`/`online_guests`、账号联机胜场 `online_scores_<game>`（`chess`/`gomoku`/`go`/`tictactoe`）仅联机后端用 Admin SDK 读写（不放宽客户端规则；公开联机榜只走 `GET /api/online/leaderboard`）；集合与安全规则见 [`firestore.rules`](./firestore.rules) 与 [`docs/firestore-rules.md`](./docs/firestore-rules.md) |
-| **Service Worker** | `sw.js` 管理主站预缓存（`CACHE_NAME`、`CORE_ASSETS` 与页面 `?v=` **以 `sw.js` 及各页引用为准**）。当前收口值（2026-12-29 第六轮）：`CACHE_NAME="maomao-v151"`、`main.js?v=56`（注册 `/sw.js?v=151`）、`CORE_ASSETS` 244 项（新增 10 个紫色星芒站点图标/头像与 maskable/favicon/apple-touch 资源，移除旧 `maomao.jpg`；**不含 `/sfx/`**，93 个音效走运行时完整文件缓存、忽略 Range）；13 页加载 `games/game-layout.css?v=2`、`games/game-ui.js?v=2`、`js/game-sfx.js?v=3`；`style.css?v=46`、`owner-welcome.css?v=2`、`js/owner-welcome.js?v=3`、`owner-admin.css?v=5`、`site-shell.js?v=32`、`js/online-client.js?v=3`。若 root 最后调整，以 `sw.js`/`main.js` 当前值为准；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v41`） |
+| **Service Worker** | `sw.js` 管理主站预缓存（`CACHE_NAME`、`CORE_ASSETS` 与页面 `?v=` **以 `sw.js` 及各页引用为准**）。当前收口值（2026-12-29 第七轮）：`CACHE_NAME="maomao-v152"`、`main.js?v=57`（注册 `/sw.js?v=152`）、`owner/owner.js?v=16`、`CORE_ASSETS` 244 项（**不含 `/sfx/`**，93 个音效走运行时完整文件缓存、忽略 Range）；13 页加载 `games/game-layout.css?v=2`、`games/game-ui.js?v=2`、`js/game-sfx.js?v=3`；`style.css?v=46`、`owner-welcome.css?v=2`、`js/owner-welcome.js?v=3`、`owner-admin.css?v=5`、`site-shell.js?v=32`、`js/online-client.js?v=3`。若 root 最后调整，以 `sw.js`/`main.js` 当前值为准；改 CSS/JS 时统一 bump `?v=` 与 `CACHE_NAME`；TTS 另有独立的 `tts-web/sw.js`（`tts-web-v41`） |
 | **站长后台 API** | `maomao-admin-api`（Render）：用户管理、留言列表/收发、部分站长操作；带限频与安全头（具体实现见其后端仓库，不在本仓库） |
 | **联机小游戏后端** | `maomao-admin-api` 的 `/api/online/*`（Express + Firebase Admin，独立仓库）：游客凭证、8 款游戏房间、服务端权威规则、seq/actionId 幂等、TTL 与限频；**游客 token 不依赖 Firebase**（服务端不调用 Firebase，游戏/骰子/牌堆/暗棋身份不交给浏览器）；账号用 Firebase ID Token（匿名拒绝）；房间存 `online_rooms`/`online_guests`（仅 Admin SDK）。**账号联机胜场榜**（第二阶段）：服务端在 4 款棋类真实账号终局时把胜场写入独立集合 `online_scores_<game>`（`awards` 双层幂等、房间标记 `leaderboardSettled`），公开只读 `GET /api/online/leaderboard?game=...`（限频 120/分，只返回昵称/胜场/更新时间，最多 50）；游客不上榜、新 4 款不接、和棋不写、围棋只记胜场不数子；不写本地 `scores`、不放宽 `firestore.rules`。当前已部署 `/api/health` build `sec-20261229-2`，公开榜只读 API 已冒烟；真实账号胜局写榜、真实账号登录与真实多设备联机尚未验证。详见 [`docs/联机游戏说明.md`](./docs/联机游戏说明.md) |
 | **TTS 资源** | 声库模型在公开仓库 `maomao-site-assets` 的 `tts/`（raw + CORS）；本地预览可从仓库外 `_offsite-assets/tts/models` 回退 |
@@ -312,8 +312,8 @@ python3 -m http.server 3000 --bind 127.0.0.1
 
 **版本与缓存约定（一句话版）**：
 
-- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=27`、`site-pages.css?v=23`、`site-shell.js?v=32`、`site-icons.css/js?v=1`、`main.js?v=56`、`js/game-sfx.js?v=3`、`blog/dynamic.js?v=9`、`report.js?v=6`、`share.js/css?v=3`、`share-lazy.js?v=2`、`visit-log.js?v=1`、`owner/visit-log.js?v=3`、`owner/visit-log.css?v=2`、`owner/owner-nav.js?v=4`、`games/game-layout.css?v=2`、`games/game-ui.js?v=2`）；多个页面共用的文件要各页同步。
-- 同时更新 `sw.js` 的 `CACHE_NAME` 与 `main.js` 注册的 `/sw.js?v=`，并把新增 / 改名的预缓存资源（含图标/分享卡的新 `?v=`）写进 `CORE_ASSETS`。**当前收口值（2026-12-29 第六轮）：`sw.js` `CACHE_NAME="maomao-v151"`、`main.js?v=56`（注册 `/sw.js?v=151`）、`CORE_ASSETS` 244 项；最终仍以 `sw.js` 与 `main.js` 当前值为准**。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。93 个 `/sfx/` 音效不进 CORE，走运行时完整文件缓存（忽略 Range，首次加载后离线可用）。
+- 改了什么文件的实质内容（代码 / 样式 / 文案 / 资源），就把**引用它的页面**上的 `?v=` 加一（例如 `site-system.css?v=27`、`site-pages.css?v=23`、`site-shell.js?v=32`、`site-icons.css/js?v=1`、`main.js?v=57`、`js/game-sfx.js?v=3`、`blog/dynamic.js?v=9`、`report.js?v=6`、`share.js/css?v=3`、`share-lazy.js?v=2`、`visit-log.js?v=1`、`owner/visit-log.js?v=3`、`owner/visit-log.css?v=2`、`owner/owner-nav.js?v=4`、`games/game-layout.css?v=2`、`games/game-ui.js?v=2`）；多个页面共用的文件要各页同步。
+- 同时更新 `sw.js` 的 `CACHE_NAME` 与 `main.js` 注册的 `/sw.js?v=`，并把新增 / 改名的预缓存资源（含图标/分享卡的新 `?v=`）写进 `CORE_ASSETS`。**当前收口值（2026-12-29 第七轮）：`sw.js` `CACHE_NAME="maomao-v152"`、`main.js?v=57`（注册 `/sw.js?v=152`）、`owner/owner.js?v=16`、`CORE_ASSETS` 244 项；最终仍以 `sw.js` 与 `main.js` 当前值为准**。TTS 独立维护 `tts-web/sw.js` 的 `VERSION`。93 个 `/sfx/` 音效不进 CORE，走运行时完整文件缓存（忽略 Range，首次加载后离线可用）。
 - 只改源文件，不手改生成物：塔防 `game.html` 在新仓库用 `node source/src/build.js` 重建；博客页面用 `scripts/build-blog.mjs` 重建；`gate.js` 由两个源合并。
 - **纯注释 / 纯文档改动**（语义等价）按仓库约定不需要升版本号。
 
@@ -344,12 +344,12 @@ git diff --check
 
 ## ✍️ 写文章与发布内容
 
-> **默认规则（2026-12-29 起）**：站长博客默认发布为 **Firestore 在线文章**（`/owner/` 可编辑、保存修改、改时间、取消发布/删除），**不要默认发静态 Markdown**。先写草稿给站长审核，审核通过后在 `/owner/` 发布，或由有站长合法权限的操作写入 `blog_posts/{slug}`；拿不到站长登录态/Firestore 写权限时不要伪造站长身份、不要改用静态发布、不要先删现有静态稿，保留草稿并把可直接粘贴的正文和 `/owner/` 发布步骤交给站长。只有站长明确要求做 SEO 静态文章时，才走下面的方式二；给写作/上传 AI 的同一份规则见 [`blog/README.md`](./blog/README.md)。
+> **默认规则（2026-12-29 起）**：站长博客默认发布为 **Firestore 在线文章**（`/owner/` 可编辑、保存修改、改时间、取消发布/删除），**不要默认发静态 Markdown**。先写草稿给站长审核，审核通过后在 `/owner/` 发布，或由有站长合法权限的操作写入 `blog_posts/{slug}`；拿不到站长登录态/Firestore 写权限时不要伪造站长身份、不要改用静态发布、不要先删现有静态稿，保留草稿并把可直接粘贴的正文和 `/owner/` 发布步骤交给站长。只有站长明确要求做 SEO 静态文章时，才走下面的方式二；给写作/上传 AI 的同一份规则见 [`blog/README.md`](./blog/README.md)。**发布时间必须精确到分钟 `YYYY-MM-DDTHH:mm`（北京时间）：新建文章默认当前北京时间，不要存/显示无依据的 `00:00`；写完先看公开列表和文章页不是 `00:00`，并核对 `<time datetime>` 带 `+08:00`。**
 
 ### 方式一：站长中心在线编辑（默认）
 
 1. 登录站长账号，进入 `/owner/`（电脑端点顶部「站长」，手机点抽屉里的「站长入口」）。
-2. 「文章」→ 新建：填标题、slug、类型、发布时间（日期+时间）、标签、摘要、封面、正文；支持工具栏与实时预览。
+2. 「文章」→ 新建：填标题、slug、类型、发布时间（日期+时间，默认当前北京时间，精确到分钟；不要停在 00:00）、标签、摘要、封面、正文；支持工具栏与实时预览。
 3. 保存草稿 / 发布 / 取消发布 / 删除（有二次确认）。保存后 slug 锁定，离开未保存内容会提示。
 4. 「公告」标签修改 `site_announcement/current`；支持预览、启用开关、换新 ID。
 5. 公开博客列表会即时合并 Firestore 已发布文章；动态文章地址是 `/blog/post.html?slug=...`。

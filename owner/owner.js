@@ -1053,7 +1053,13 @@
     if (!content.trim()) return "正文不能为空";
     if (summary.length > 300) return "摘要最多 300 个字";
     if (tags.length > 10) return "标签最多 10 个";
-    if (!dateFromInput(date) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateFromInput(date))) return "请选择正确的发布日期和时间";
+    var normalizedDate = dateFromInput(date);
+    if (!normalizedDate || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(normalizedDate)) return "请选择正确的发布日期和时间";
+    // 以后不再把无依据的 00:00 当发布时间：新建文章/改过日期的文章不允许停在 T00:00；只有恰好当前北京时间就是 00:00 的新建默认值，或旧 date-only 未改日期时例外。
+    // 旧 date-only 数据只做兼容：只有原文档本来就只有日期、且这次没改日期输入框时，才允许按旧格式保留（savePost 同样处理）。
+    var originalDateOnly = !state.isNew && state.current && typeof state.current.date === "string" && !/[T ]\d{2}:\d{2}/.test(state.current.date);
+    var legacyDateOnlyUnchanged = !!(originalDateOnly && date === dateToInput(state.current.date));
+    if (/T00:00$/.test(normalizedDate) && !legacyDateOnlyUnchanged && normalizedDate !== nowInputValue()) return "发布时间请精确到分钟，不要停在 00:00";
     if (cover && !/^(https?:\/\/|\/)/.test(cover)) return "封面 URL 只能是 http(s):// 或 / 开头的站内路径";
     // 非新建文章禁止改 slug：文档 id 是文章的永久身份，改地址会造成重复文章与旧链接失效。
     if (!state.isNew && slug !== state.editingSlug) return "已保存的文章不能修改 slug";
@@ -1084,9 +1090,13 @@
     if (err) { msg($("editorMsg"), err, "owner-msg--error"); return; }
     var title = $("pTitle").value.trim(), slug = $("pSlug").value.trim();
     var tags = parseTags($("pTags").value), cover = $("pCover").value.trim();
-    var summary = $("pSummary").value.trim(), content = $("pContent").value, date = dateFromInput($("pDate").value);
+    var summary = $("pSummary").value.trim(), content = $("pContent").value;
+    var dateInput = $("pDate").value, date = dateFromInput(dateInput);
+    // 旧 date-only 文章未改日期时保持原 date-only 字符串，避免把 00:00 写回线上；新建/改过日期一律写带分钟的 YYYY-MM-DDTHH:mm。
+    var originalDate = state.current && typeof state.current.date === "string" ? state.current.date.trim() : "";
+    if (!state.isNew && originalDate && !/[T ]\d{2}:\d{2}/.test(originalDate) && dateInput === dateToInput(originalDate)) date = originalDate;
     var type = $("pType").value === "essay" ? "essay" : "article";
-    // 组装要写入的文档字段：date 已归一化为 YYYY-MM-DDTHH:mm（北京时间）；published 为布尔；cover 只在有值时写入（空则不写）。
+    // 组装要写入的文档字段：date 已归一化为 YYYY-MM-DDTHH:mm（北京时间；旧 date-only 未改日期时例外保留）；published 为布尔；cover 只在有值时写入（空则不写）。
     var data = { title: title, slug: slug, type: type, date: date, tags: tags, summary: summary, content: content, published: !!published };
     if (cover) data.cover = cover;
     // createdAt（首次创建时间）只在新建时写服务器时间戳，更新时保留原值；updatedAt 每次都写服务器时间戳，供列表排序与「更新于」显示。
