@@ -84,7 +84,7 @@
 
 ### 前端采集（`visit-log.js`，`?v=1`）
 
-- 加载方式：`site-config.js` 在非后台页面动态插入 `/visit-log.js?v=1`（`async`，不阻塞首屏）；没有 `site-config.js` 的公开跳转页/源码页在页面里显式带 `defer`。每页每次加载只发 **1 次** `POST /api/visit-log`；`pageshow(persisted)` 不重发；未做页面停留/滚动二次 beacon。失败静默、不重试、不写 `console.error`。
+- 加载方式：`site-config.js` 在非后台页面动态插入 `/visit-log.js?v=2`（`async`，不阻塞首屏）；没有 `site-config.js` 的公开跳转页/源码页在页面里显式带 `defer`。每页每次加载只发 **1 次** `POST /api/visit-log`；`pageshow(persisted)` 不重发；未做页面停留/滚动二次 beacon。失败静默、不重试、不写 `console.error`。
 - 发送：优先 `fetch(..., { keepalive:true, credentials:"omit", mode:"cors" })` + `Content-Type: application/json`；fetch 不可用/异常时退回 `navigator.sendBeacon` 的 `Blob(text/plain)`（后端会安全 JSON.parse）。请求体上限 16KB。
 - **最终字段清单**（有则记，没有就省略；后端白名单同名）：
   - `page`：`href / origin / pathname / search / hash / title / referrer / type`（type 取值：`home / games / game / game-go / ranking / blog / blog-post / tts / tts-redirect / td-redirect / td-game / hardware / camera-test / solar-system / media / blocked / other`）。

@@ -52,7 +52,7 @@
 | 静态博客文章 `blog/<slug>/index.html`（当前已发布 0 篇） | 模板默认 og-blog-post.png | site-shell；需要单独出卡时用 `--article` |
 | `/owner/`（及旧管理页） | — | 后台页面保持 `noindex`，不参与分享，未加 og |
 
-说明：塔防 `source/game.html` 已随 2026-12-28 迁移改由独立仓库 `maomao-td` 的 `source/src/build.js` 生成；其 canonical/og:url 指向 `https://maomaowang.top/maomao-td/source/game.html`，og:image 使用新仓库自己的 `assets/share/og-td.png?v=3`；改 meta 要改新仓库 `source/src/index.html` 再重建。主站旧 `/games/td/source/game.html` 只是跳转页，不再有完整 meta。`blog/index.html`、静态文章页由 `scripts/build-blog.mjs` 生成，不手改。新仓库页面引用的主站共享样式（`https://maomaowang.top/site-system.css?v=27` 等）由构建脚本原样带入。
+说明：塔防 `source/game.html` 已随 2026-12-28 迁移改由独立仓库 `maomao-td` 的 `source/src/build.js` 生成；其 canonical/og:url 指向 `https://maomaowang.top/maomao-td/source/game.html`，og:image 使用新仓库自己的 `assets/share/og-td.png?v=3`；改 meta 要改新仓库 `source/src/index.html` 再重建。主站旧 `/games/td/source/game.html` 只是跳转页，不再有完整 meta。`blog/index.html`、静态文章页由 `scripts/build-blog.mjs` 生成，不手改。新仓库页面引用的主站共享样式（`https://maomaowang.top/site-system.css?v=28` 等）由构建脚本原样带入。
 
 ## 3. 分享卡（21 张，1200×630）
 
@@ -84,4 +84,4 @@
 - `node --check share.js` / `site-shell.js` / `share-lazy.js`，`python3 -m py_compile scripts/generate_share_cards.py` 通过。
 - `share-verify.cjs`：**30/30 通过**——桌面/手机入口+懒加载、role=dialog、预览、复制链接/标题+链接、锁滚动、Tab 陷阱、Esc/×/遮罩、焦点归还、系统分享成功/取消/失败、390 亮/320 暗抽屉无溢出、打开时方向键不启动游戏、减弱动效；**二维码按钮/面板/画布/API 均不存在**。
 - `share-lazy-verify.cjs`：通过项包括 TTS（390 亮 + 320 暗）、太阳系（390 暗，含键盘 Enter）、塔防（390 暗）的入口可见、打开前未加载 share.js、点击后打开且标题/域名正确、无二维码按钮、Esc 关闭、无 pageerror；另有动态文章分享（mock Firestore：标题/摘要/og:url/canonical 更新、面板标题、复制链接带 `?slug=demo-post`）与 17 个关键页 meta 审计（canonical/og:title/og:description/og:image/twitter 齐全、og:image 返回 200）。脚本对 `/blog/hello-blog/` 迁移页也已补分享 meta。
-- 状态：`sw.js` `CACHE_NAME=maomao-v135` 包含 20 张分享卡（`?v=2`）、`share.js/css?v=3`、`share-lazy.js?v=2`；`site-system.css?v=27`、`site-shell.js?v=28`、`main.js?v=40` 已全站 bump。
+- 状态：`sw.js` `CACHE_NAME=maomao-v135` 包含 20 张分享卡（`?v=2`）、`share.js/css?v=3`、`share-lazy.js?v=2`；`site-system.css?v=28`、`site-shell.js?v=28`、`main.js?v=40` 已全站 bump。
