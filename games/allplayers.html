@@ -11,7 +11,8 @@
              前端显隐只是界面门，不是授权；scores 按 firestore.rules 对所有访客公开可读，本页只发公开只读 GET、
              不带凭据、不写 Firestore、不调用后台管理 API；页面代码只读 localStorage.theme，登录会话由 Firebase SDK 维护。
     【依赖】/site-config.js?v=10、/gate.js?v=6、Firebase compat SDK 9.23.0（gstatic）、../firebase-config.js
-             （window.FIREBASE_CONFIG）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
+             （window.FIREBASE_CONFIG）、games/game-registry.js?v=1（可选，window.MMGameRegistry：游戏清单/显示名/
+             单位优先由它生成，缺失时用内置 fallback）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
              /owner/owner-admin.css?v=5、图标层 /site-icons.css?v=1 与 /site-icons.js?v=1、
              /owner/owner-nav.js?v=4、/site-shell.js?v=34；浏览器 fetch、TextDecoder、localStorage.theme。
              FS_KEY 是公开的 Firebase Web API Key（项目 / 应用标识），不是管理员密钥，注释与文档不要复制它的值；
@@ -166,6 +167,8 @@ if(localStorage.getItem("theme") !== "light"){
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="../firebase-config.js"></script>
+<!-- 区块：小游戏注册表（可选）—— 游戏清单/显示名/单位优先由 window.MMGameRegistry 生成；缺失时用 GAME_FALLBACK。 -->
+<script src="game-registry.js?v=1"></script>
 <script>
 /* ============================================================================
    内联脚本：games/allplayers.html 玩家汇总（只读）
@@ -199,17 +202,55 @@ const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
 // ===== 游戏清单：id -> 展示信息 =====
 // best 字段标记该游戏「成绩越大越好(max)」还是「越小越好(min)」；unit 是成绩单位。
 // 注意：这里只是汇总展示用的元数据，实际存/取逻辑仍在各游戏内。
-const GAMES = {
+// 清单唯一来源是 games/game-registry.js 的本地成绩榜（localLeaderboardGames()，9 款）：
+// label 取注册表 name、best/unit 取 leaderboard.local.best/unit；脚本缺失/损坏时退回下面与注册表完全一致的
+// 内置 fallback。键、数据键、显示逻辑都不变（否则 scores 文档解码出的旧 game 值会查不到表头）。
+const GAME_FALLBACK = {
     "2048":  { label: "2048",    best: "max", unit: "分" },
     "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
-    "typing":{ label: "打字",    best: "max", unit: "字/分" },
+    "typing":{ label: "打字测试", best: "max", unit: "字/分" },
     "guess": { label: "猜数字",  best: "min", unit: "次" },
     "gomoku":{ label: "五子棋",  best: "max", unit: "连胜" },
-    "chess": { label: "象棋",    best: "max", unit: "连胜" },
-    "fish":  { label: "捕鱼",    best: "max", unit: "分" },
+    "chess": { label: "国际象棋", best: "max", unit: "连胜" },
+    "fish":  { label: "大鱼吃小鱼", best: "max", unit: "分" },
     "go":    { label: "围棋",    best: "max", unit: "目" },
-    "tictactoe": { label: "井字棋", best: "max", unit: "胜" }
+    "tictactoe": { label: "井字棋（消失版）", best: "max", unit: "胜" }
 };
+/**
+ * 纯函数：由注册表生成 GAMES 表；registry 缺失/损坏时整体退回 GAME_FALLBACK 的拷贝。
+ * @returns {Object<string,{label:string,best:string,unit:string}>} 新对象；结构与旧 GAMES 完全一致。
+ * 只读取 window.MMGameRegistry（games/game-registry.js 提供），不发请求、不写存储。
+ */
+function buildGames() {
+    var out = {};
+    var reg = (typeof window !== "undefined" && window.MMGameRegistry) ? window.MMGameRegistry : null;
+    try {
+        if (reg && typeof reg.localLeaderboardGames === "function") {
+            var list = reg.localLeaderboardGames() || [];
+            if (list.length > 0) {
+                for (var i = 0; i < list.length; i++) {
+                    var g = list[i] || {}, lb = g.leaderboard && g.leaderboard.local;
+                    if (typeof g.id !== "string" || !g.id || !lb || (lb.best !== "max" && lb.best !== "min")) { out = null; break; }
+                    out[g.id] = {
+                        label: (typeof g.name === "string" && g.name) ? g.name : g.id,
+                        best: lb.best,
+                        unit: (typeof lb.unit === "string" ? lb.unit : "")
+                    };
+                }
+            }
+        }
+    } catch (e) { out = null; }
+    if (!out || !Object.keys(out).length) {
+        out = {};
+        for (var key in GAME_FALLBACK) {
+            if (Object.prototype.hasOwnProperty.call(GAME_FALLBACK, key)) {
+                out[key] = { label: GAME_FALLBACK[key].label, best: GAME_FALLBACK[key].best, unit: GAME_FALLBACK[key].unit };
+            }
+        }
+    }
+    return out;
+}
+const GAMES = buildGames();
 // GAMES 的键必须覆盖 scores 文档解码出的 game 值；表头取 label 和 unit，未知游戏键会在组装表头时出错。
 // 本页排序只用“已玩数量 + 名字”，best 虽保留在定义中但不参与本页排序；修改游戏清单需与 rules/report.js 对齐。
 

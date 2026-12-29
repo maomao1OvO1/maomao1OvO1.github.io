@@ -15,7 +15,9 @@
     【依赖与数据】/site-config.js?v=10、/gate.js?v=6、/site-shell.js?v=34、
     /owner/owner-admin.css?v=5、/owner/owner-nav.js?v=4，全站样式 bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27 与图标层；gstatic 固定 9.23.0 的 Firebase
-    compat app/auth，../firebase-config.js 注入 window.FIREBASE_CONFIG。数据来自 Firestore
+    compat app/auth，../firebase-config.js 注入 window.FIREBASE_CONFIG；games/game-registry.js?v=1
+    （可选，提供 window.MMGameRegistry：游戏清单/显示名/最优方向/单位优先由它生成，缺失时用内置 fallback）。
+    数据来自 Firestore
     REST 的 scores、special/vips；保存名单 PATCH special/vips，新增/覆盖/修改分数写 scores，
     删除带 ID token 删 scores 文档；localStorage 只读 theme。
 
@@ -231,6 +233,8 @@ if(localStorage.getItem("theme") !== "light"){
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="../firebase-config.js"></script>
+<!-- 区块：小游戏注册表（可选）—— 游戏清单/显示名/单位优先由 window.MMGameRegistry 生成；缺失时用 GAME_FALLBACK。 -->
+<script src="game-registry.js?v=1"></script>
 <script>
 /* ============================================================================
    内联脚本：games/admin.html 排行榜旧管理面板
@@ -258,25 +262,64 @@ if(localStorage.getItem("theme") !== "light"){
 // FS_KEY ：公开的 Firebase Web API Key（项目标识，拼接在 query 上访问 REST，不是管理员密钥）
 // 站长判定：登录回调使用 site-config.js 的 MMOwner.isOwner(user)（真实 User + UID 匹配 + 邮箱已验证）；
 //             前端只控制显隐，敏感写入最终由 Firestore 规则按 Bearer ID token 校验。
-// GAMES：游戏 id → 展示名/最优方向/单位。best=min 表示分数越小越好（如猜数字），
-//        max 表示越大越好；排序时用到。
+// GAMES（见下）：游戏 id → 展示名/最优方向/单位。清单优先由 games/game-registry.js 的本地成绩榜生成
+//        （leaderboard.local 非 null 的 9 款），缺失时用与注册表完全一致的内置 fallback；best=min 越小越好
+//        （如猜数字），max 越大越好；排序时用到。
 // ============================================================================
 // ===== 配置（与 report.js / ranking.html 一致）=====
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents"; // Firestore REST 基础地址
 const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // 公开的 Firebase Web API Key（项目标识，不是管理员密钥）
 // 说明：FS_KEY 是 Firebase 的 Web API key，随前端源码公开下发，只是项目标识，不是管理员密钥；
 // 它不能替代 firestore.rules：分数公开增改受 goodScore 约束，删除与名单保存由站长身份规则/API 把关。
-const GAMES = {   // 游戏定义表：label=展示名；best=max 越大越好 / min 越小越好；unit=分数单位
+// 无 registry 时的内置兜底：与 games/game-registry.js 的 localLeaderboardGames() 完全一致
+// （label=注册表 name、best=local.best、unit=local.unit）。键覆盖 scores 里全部 9 款本地榜游戏，
+// 数据键/字段/上报口径都不变；新增本地榜游戏要先改注册表与 firestore.rules，再同步这里。
+const GAME_FALLBACK = {   // 游戏定义表：label=展示名；best=max 越大越好 / min 越小越好；unit=分数单位
     "2048":  { label: "2048",    best: "max", unit: "分" },
     "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
-    "typing":{ label: "打字",    best: "max", unit: "字/分" },
+    "typing":{ label: "打字测试", best: "max", unit: "字/分" },
     "guess": { label: "猜数字",  best: "min", unit: "次" },
     "gomoku":{ label: "五子棋",  best: "max", unit: "连胜" },
-    "chess": { label: "象棋",    best: "max", unit: "连胜" },
-    "fish":  { label: "捕鱼",    best: "max", unit: "分" },
+    "chess": { label: "国际象棋", best: "max", unit: "连胜" },
+    "fish":  { label: "大鱼吃小鱼", best: "max", unit: "分" },
     "go":    { label: "围棋",    best: "max", unit: "目" },
-    "tictactoe": { label: "井字棋", best: "max", unit: "胜" }
+    "tictactoe": { label: "井字棋（消失版）", best: "max", unit: "胜" }
 };
+/**
+ * 纯函数：由注册表生成 GAMES 表；registry 缺失/损坏时整体退回 GAME_FALLBACK 的拷贝。
+ * @returns {Object<string,{label:string,best:string,unit:string}>} 新对象；结构与旧 GAMES 完全一致。
+ * 只读取 window.MMGameRegistry（games/game-registry.js 提供），不发请求、不写存储。
+ */
+function buildGames() {
+    var out = {};
+    var reg = (typeof window !== "undefined" && window.MMGameRegistry) ? window.MMGameRegistry : null;
+    try {
+        if (reg && typeof reg.localLeaderboardGames === "function") {
+            var list = reg.localLeaderboardGames() || [];
+            if (list.length > 0) {
+                for (var i = 0; i < list.length; i++) {
+                    var g = list[i] || {}, lb = g.leaderboard && g.leaderboard.local;
+                    if (typeof g.id !== "string" || !g.id || !lb || (lb.best !== "max" && lb.best !== "min")) { out = null; break; }
+                    out[g.id] = {
+                        label: (typeof g.name === "string" && g.name) ? g.name : g.id,
+                        best: lb.best,
+                        unit: (typeof lb.unit === "string" ? lb.unit : "")
+                    };
+                }
+            }
+        }
+    } catch (e) { out = null; }
+    if (!out || !Object.keys(out).length) {
+        out = {};
+        for (var key in GAME_FALLBACK) {
+            if (Object.prototype.hasOwnProperty.call(GAME_FALLBACK, key)) {
+                out[key] = { label: GAME_FALLBACK[key].label, best: GAME_FALLBACK[key].best, unit: GAME_FALLBACK[key].unit };
+            }
+        }
+    }
+    return out;
+}
+const GAMES = buildGames();
 
 // ============================================================================
 // 站长校验（Firebase Auth）

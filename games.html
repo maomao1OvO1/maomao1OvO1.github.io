@@ -2,21 +2,23 @@
 <html lang="zh-CN">
 <!-- ════════════════════════════════════════════════════════════════════
   文件：games.html —— 小游戏大厅
-  【用途】主页「进游戏大厅」进入的二级页：静态导航，集中展示 13 款小游戏、排行榜与塔防入口；
-    所有入口地址直接写在本页 HTML 中，不用 JS 动态生成。点击卡片进入各游戏子页，排行榜数据由
-    games/ranking.html 与其脚本处理。
-  【谁加载/调用】入口为首页小游戏区底部的「看全部 13 款游戏」；页面本身没有内联业务脚本，也不加载 main.js，
-    不负责游戏计分/登录上报（由子页自行处理）。
+  【用途】主页「进游戏大厅」进入的二级页：按「棋类对弈 / 桌面聚会 / 休闲单机」三个主分类展示
+    13 款小游戏（名称/图标/简介/链接/模式徽章唯一来源于 games/game-registry.js），顶部可按分类
+    或「只看可联机」筛选，集中展示排行榜与塔防入口。所有入口地址也静态写在本页 HTML 中（无 JS 兜底）。
+  【谁加载/调用】入口为首页小游戏区底部的「看全部 13 款游戏」；页面不加载 main.js，不负责游戏计分/登录上报。
   【依赖】head 先同步加载 /site-config.js?v=10（全站运行模式；当前 SITE_MODE = "live" 强制正常显示，
     改为 auto 才按本地 live / 线上 construction 推断，construction 会统一跳到 construction.html），
     再 defer 加载 /gate.js?v=6（由 device-check.js + anti-bot.js 合成的门禁，不能手改）；
     /site-system.css?v=27、/site-pages.css?v=23 提供全局设计变量和大厅布局；
     /site-icons.css?v=1 与 /site-icons.js?v=1 把文字/emoji 图标显示为本地原创 PNG 徽章。
-    末尾 /site-shell.js?v=34 延迟执行，注入共享顶栏、移动抽屉、主题按钮、页脚和全站公告栏，
-    并给当前导航项写 aria-current="page"。
-  【修改注意】本页是纯静态导航，不要改成动态拉取；改动脚本/样式引用要递增对应 ?v= 并更新 sw.js 的
-    CACHE_NAME；保留原有标签属性、href 与可见文案。塔防 APK 与源码包已外置到 GitHub Releases，
-    网页试玩与源码仍在仓库。
+    末尾加载 games/game-registry.js?v=1（UMD，无请求，暴露 window.MMGameRegistry；缺失时保留静态分组卡片，
+    仅筛选按钮不出现）和一段内联大厅脚本（按注册表重建分类/卡片/徽章、启用筛选；不发请求、不写数据），
+    最后 /site-shell.js?v=34 延迟注入共享顶栏、移动抽屉、主题按钮、页脚和全站公告栏，并写 aria-current。
+  【修改注意】静态 HTML 里 13 张卡片是注册表的分组兜底，必须与 games/game-registry.js 保持一致（测试
+    games/test/registry-consumers.test.cjs 断言）——改注册表后同步这里；不要改成动态拉取数据；内联脚本
+    先清空容器再重建，每款只渲染一次，别在静态块外再复制一份卡片；改脚本/样式引用要递增对应 ?v= 并在
+    发布时同步 sw.js 的 CACHE_NAME；保留原有标签属性、href 与可见文案。塔防 APK 与源码包已外置到
+    GitHub Releases，网页试玩与源码仍在仓库。
   ════════════════════════════════════════════════════════════════════ -->
 <head>
 <meta charset="UTF-8">
@@ -29,11 +31,54 @@
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64x64.png?v=2">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">
-<meta name="description" content="毛毛的自制小游戏 —— 塔防《共鸣之塔》、2048、贪吃蛇、围棋、国际象棋、井字棋等，浏览器直接打开就能玩">
+<meta name="description" content="毛毛的自制小游戏 —— 塔防《共鸣之塔》、2048、贪吃蛇、围棋、国际象棋、井字棋（消失版）等，浏览器直接打开就能玩">
 <meta name="theme-color" content="#15121C">
 <title>小游戏大厅 · 星屑小站</title>
 <link rel="stylesheet" href="/site-system.css?v=27">
 <link rel="stylesheet" href="/site-pages.css?v=23">
+
+<!-- 区块：大厅专用样式（仅本页生效）—— 分类区块、筛选按钮、模式徽章全部使用 site-system.css 的语义 token
+     （--mm-brand-soft/--mm-mint-soft/--mm-warn-soft、--mm-ink/--mm-muted、--mm-line 等），亮暗自动适配；
+     [hidden] 显式 display:none，避免 .mm-game 的 flex 覆盖浏览器默认的 hidden 规则导致筛不掉。 -->
+<style>
+.mm-lobby-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 22px; }
+.mm-lobby-filter {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px;
+  border: 1px solid var(--mm-line); border-radius: var(--mm-radius-pill, 999px);
+  background: var(--mm-surface-2); color: var(--mm-ink-2);
+  font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.3; cursor: pointer;
+  transition: background var(--mm-dur-1, .18s) var(--mm-ease, ease), border-color var(--mm-dur-1, .18s) var(--mm-ease, ease);
+}
+.mm-lobby-filter:hover { border-color: var(--mm-line-strong); background: var(--mm-surface-solid); }
+.mm-lobby-filter[aria-pressed="true"] { background: var(--mm-brand-soft); border-color: transparent; color: var(--mm-brand-strong); }
+.mm-lobby-filter:focus-visible { outline: 2px solid var(--mm-brand-strong); outline-offset: 2px; }
+.mm-lobby-count { font-family: var(--mm-mono, ui-monospace, monospace); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .85; }
+.mm-games-cat { margin-top: 24px; }
+.mm-games-cat:first-child { margin-top: 0; }
+.mm-games-cat-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+.mm-games-cat-head h3 { margin: 0; font-size: 16px; line-height: 1.35; }
+.mm-games-cat-count { margin-left: 6px; color: var(--mm-muted); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 11px; font-weight: 600; }
+.mm-games-cat-head p { margin: 0; color: var(--mm-muted); font-size: 12px; line-height: 1.6; }
+.mm-lobby-card .mm-game-body { min-width: 0; flex: 1 1 auto; }
+.mm-lobby-card .mm-game-modes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mm-mode {
+  display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border: 1px solid transparent;
+  border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap;
+}
+.mm-mode--online { background: var(--mm-mint-soft); color: var(--mm-mint); }
+.mm-mode--local { background: var(--mm-brand-soft); color: var(--mm-brand-strong); }
+.mm-mode--ai { background: var(--mm-warn-soft); color: var(--mm-warn); }
+.mm-mode--single { background: var(--mm-surface-2); color: var(--mm-muted); border-color: var(--mm-line); }
+.mm-lobby-empty { margin: 18px 0 0; color: var(--mm-muted); font-size: 13px; }
+.mm-lobby-filters[hidden], .mm-games-cat[hidden], .mm-lobby-card[hidden], .mm-lobby-empty[hidden] { display: none !important; }
+@media (max-width: 560px) {
+  .mm-lobby-filter { padding: 8px 12px; font-size: 12.5px; }
+  .mm-games-cat { margin-top: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mm-lobby-filter { transition: none; }
+}
+</style>
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -43,7 +88,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="星屑小站">
 <meta property="og:title" content="小游戏大厅 · 星屑小站">
-<meta property="og:description" content="毛毛的自制小游戏 —— 塔防《共鸣之塔》、2048、贪吃蛇、围棋、国际象棋、井字棋等，浏览器直接打开就能玩">
+<meta property="og:description" content="毛毛的自制小游戏 —— 塔防《共鸣之塔》、2048、贪吃蛇、围棋、国际象棋、井字棋（消失版）等，浏览器直接打开就能玩">
 <meta property="og:url" content="https://maomaowang.top/games.html">
 <meta property="og:image" content="https://maomaowang.top/assets/share/og-games.png?v=2">
 <meta property="og:image:width" content="1200">
@@ -52,7 +97,7 @@
 <meta property="og:locale" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="小游戏大厅 · 星屑小站">
-<meta name="twitter:description" content="毛毛的自制小游戏 —— 塔防《共鸣之塔》、2048、贪吃蛇、围棋、国际象棋、井字棋等，浏览器直接打开就能玩">
+<meta name="twitter:description" content="毛毛的自制小游戏 —— 塔防《共鸣之塔》、2048、贪吃蛇、围棋、国际象棋、井字棋（消失版）等，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-games.png?v=2">
 </head>
 
@@ -61,13 +106,13 @@
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；site-shell.js 加载后将它收进顶栏，无 JS 时仍停在左上角可用。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
-<!-- 区块：页面主内容（main#main.mm-main）—— 依次是大厅页首、13 款游戏网格、塔防精选卡和底部排行榜横幅。 -->
+<!-- 区块：页面主内容（main#main.mm-main）—— 依次是大厅页首、分类筛选 + 13 款游戏分组、塔防精选卡和底部排行榜横幅。 -->
 <main id="main" class="mm-main">
-  <!-- 区块：大厅首屏（.mm-page-hero）—— 标题介绍，加两个主要按钮：页内锚点「先挑个小游戏」（href="#mini-games"，滚到下方十三款小游戏网格）和「看看排行榜」（games/ranking.html）；塔防在线试玩入口在下方《共鸣之塔》卡片里。 -->
+  <!-- 区块：大厅首屏（.mm-page-hero）—— 标题介绍，加两个主要按钮：页内锚点「先挑个小游戏」（href="#mini-games"，滚到下方小游戏网格）和「看看排行榜」（games/ranking.html）；塔防在线试玩入口在下方《共鸣之塔》卡片里。 -->
   <section class="mm-page-hero">
     <div class="mm-container">
       <h1>小游戏大厅</h1>
-      <p class="mm-lead">13 款网页小游戏，点开就能玩；想上报成绩再登录。下面还有一座我自己写的塔防。</p>
+      <p class="mm-lead"><span data-mm-lobby-total>13</span> 款网页小游戏，点开就能玩；想上报成绩再登录。下面还有一座我自己写的塔防。</p>
       <div class="mm-hero-actions">
         <a class="mm-btn mm-btn--sm" href="#mini-games">先挑个小游戏</a>
 <a class="mm-btn mm-btn--ghost mm-btn--sm" href="games/ranking.html">看看排行榜</a>
@@ -75,7 +120,10 @@
     </div>
   </section>
 
-  <!-- 区块：十三款小游戏导航（.mm-games-grid，附加 large 修饰类）—— 13 个 a.mm-game 全部直接写死 href，按从左到右、从上到下顺序展示；不绑定 JS，游戏内的登录上报由子页自行处理。 -->
+  <!-- 区块：小游戏导航（#mini-games）—— 顶部筛选条 + 三个主分类区块（棋类对弈 6 / 桌面聚会 2 / 休闲单机 5）。
+       静态 HTML 已按注册表写好 13 张卡片（无 JS / registry 缺失时的兜底）；末尾内联脚本会读取
+       window.MMGameRegistry，清空 #lobby-cats 与 #lobby-filters 后按注册表重建，所以每款只出现一次、
+       分类数量与模式徽章都以注册表为准。卡片不绑定游戏逻辑，游戏内登录上报由子页自行处理。 -->
   <section class="mm-section mm-section--tight" id="mini-games">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -85,60 +133,152 @@
         <p>不用登录也能玩；想上报成绩时再登录。</p>
       </div>
 
-      <div class="mm-games-grid mm-games-grid--large">
-        <a class="mm-card mm-game mm-game--large" href="games/guess.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-guess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">猜数字</span><span class="mm-game-meta">猜一个 1~100 之间的数字</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/typing.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">打字测试</span><span class="mm-game-meta">一段话，看看一分钟能打多少</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/2048.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-merge.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">2048</span><span class="mm-game-meta">相同数字撞在一起，凑到 2048</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/snake.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-snake.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">贪吃蛇</span><span class="mm-game-meta">吃果子变长，别撞墙，也别咬到自己</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/fish.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-fish.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">大鱼吃小鱼</span><span class="mm-game-meta">吃掉小鱼长大，躲避大鱼</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/gomoku.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gomoku.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">五子棋</span><span class="mm-game-meta">轮流落子，先连成五颗的赢</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/tictactoe.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-tictactoe.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">井字棋</span><span class="mm-game-meta">每人最多 3 颗，下第 4 颗时最早的消失</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/chess.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">国际象棋</span><span class="mm-game-meta">走子、将军，把对方的王将死</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/go/index.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-go.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">围棋</span><span class="mm-game-meta">19×19 棋盘，和 AI 下一盘</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/airplane.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-airplane.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">飞机棋</span><span class="mm-game-meta">经典飞行棋 · 2–4 人</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/monopoly.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-monopoly.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">大富翁</span><span class="mm-game-meta">经典地产经营 · 2–8 人</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/junqi.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-junqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">军旗</span><span class="mm-game-meta">经典二人陆战棋 · 暗棋</span></span>
-        </a>
-        <a class="mm-card mm-game mm-game--large" href="games/xiangqi.html">
-          <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-xiangqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
-          <span><span class="mm-game-name">中国象棋</span><span class="mm-game-meta">经典中国象棋 · 红黑对弈</span></span>
-        </a>
+      <!-- 区块：分类筛选条 —— 无 JS 时保持 hidden（不出现点了没反应的按钮）；内联脚本启用后按注册表重建并显示。 -->
+      <div class="mm-lobby-filters" id="lobby-filters" role="group" aria-label="按分类筛选小游戏" hidden>
+        <button type="button" class="mm-lobby-filter" data-filter="all" aria-pressed="true">全部 <span class="mm-lobby-count" data-count-for="all">13</span></button>
+        <button type="button" class="mm-lobby-filter" data-filter="board" aria-pressed="false">棋类对弈 <span class="mm-lobby-count" data-count-for="board">6</span></button>
+        <button type="button" class="mm-lobby-filter" data-filter="party" aria-pressed="false">桌面聚会 <span class="mm-lobby-count" data-count-for="party">2</span></button>
+        <button type="button" class="mm-lobby-filter" data-filter="casual" aria-pressed="false">休闲单机 <span class="mm-lobby-count" data-count-for="casual">5</span></button>
+        <button type="button" class="mm-lobby-filter" data-filter="online" aria-pressed="false">只看可联机 <span class="mm-lobby-count" data-count-for="online">8</span></button>
       </div>
+
+      <div id="lobby-cats">
+        <!-- 分类：棋类对弈（6 款） -->
+        <section class="mm-games-cat" data-category="board" aria-labelledby="mm-cat-board">
+          <div class="mm-games-cat-head">
+            <h3 id="mm-cat-board">棋类对弈 <span class="mm-games-cat-count" data-cat-count="board">6 款</span></h3>
+            <p>轮流对弈的经典棋类，六款</p>
+          </div>
+          <div class="mm-games-grid mm-games-grid--large">
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/chess.html" data-game-id="chess" data-modes="local,ai,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">国际象棋</span>
+                <span class="mm-game-meta">走子、将军，把对方的王将死</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--ai">AI</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/gomoku.html" data-game-id="gomoku" data-modes="local,ai,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gomoku.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">五子棋</span>
+                <span class="mm-game-meta">轮流落子，先连成五颗的赢</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--ai">AI</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/go/index.html" data-game-id="go" data-modes="local,ai,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-go.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">围棋</span>
+                <span class="mm-game-meta">19×19 棋盘，和 AI 下一盘</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--ai">AI</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/tictactoe.html" data-game-id="tictactoe" data-modes="local,ai,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-tictactoe.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">井字棋（消失版）</span>
+                <span class="mm-game-meta">每人最多 3 颗，下第 4 颗时最早的消失</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--ai">AI</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/xiangqi.html" data-game-id="xiangqi" data-modes="local,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-xiangqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">中国象棋</span>
+                <span class="mm-game-meta">马腿象眼、炮翻山，将死对方帅/将</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/junqi.html" data-game-id="junqi" data-modes="local,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-junqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">军旗</span>
+                <span class="mm-game-meta">经典二人陆战棋 · 暗棋</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+          </div>
+        </section>
+
+        <!-- 分类：桌面聚会（2 款） -->
+        <section class="mm-games-cat" data-category="party" aria-labelledby="mm-cat-party">
+          <div class="mm-games-cat-head">
+            <h3 id="mm-cat-party">桌面聚会 <span class="mm-games-cat-count" data-cat-count="party">2 款</span></h3>
+            <p>多人轮流、掷骰与经营的桌面玩法，两款</p>
+          </div>
+          <div class="mm-games-grid mm-games-grid--large">
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/airplane.html" data-game-id="airplane" data-modes="local,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-airplane.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">飞行棋</span>
+                <span class="mm-game-meta">经典飞行棋 · 2–4 人</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/monopoly.html" data-game-id="monopoly" data-modes="local,online">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-monopoly.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">大富翁</span>
+                <span class="mm-game-meta">经典地产经营 · 2–8 人</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--local">本地多人</span><span class="mm-mode mm-mode--online">联机</span></span>
+              </span>
+            </a>
+          </div>
+        </section>
+
+        <!-- 分类：休闲单机（5 款） -->
+        <section class="mm-games-cat" data-category="casual" aria-labelledby="mm-cat-casual">
+          <div class="mm-games-cat-head">
+            <h3 id="mm-cat-casual">休闲单机 <span class="mm-games-cat-count" data-cat-count="casual">5 款</span></h3>
+            <p>随开随玩的单机小游戏，五款</p>
+          </div>
+          <div class="mm-games-grid mm-games-grid--large">
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/2048.html" data-game-id="2048" data-modes="single">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-merge.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">2048</span>
+                <span class="mm-game-meta">相同数字撞在一起，凑到 2048</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--single">单机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/snake.html" data-game-id="snake" data-modes="single">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-snake.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">贪吃蛇</span>
+                <span class="mm-game-meta">吃果子变长，别撞墙，也别咬到自己</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--single">单机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/fish.html" data-game-id="fish" data-modes="single">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-fish.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">大鱼吃小鱼</span>
+                <span class="mm-game-meta">吃掉小鱼长大，躲避大鱼</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--single">单机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/typing.html" data-game-id="typing" data-modes="single">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">打字测试</span>
+                <span class="mm-game-meta">一段话，看看一分钟能打多少</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--single">单机</span></span>
+              </span>
+            </a>
+            <a class="mm-card mm-game mm-game--large mm-lobby-card" href="games/guess.html" data-game-id="guess" data-modes="single">
+              <span class="mm-game-icon" aria-hidden="true"><img class="mm-emoji-icon" src="/assets/icons/icon-game-guess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"></span>
+              <span class="mm-game-body">
+                <span class="mm-game-name">猜数字</span>
+                <span class="mm-game-meta">猜一个 1~100 之间的数字</span>
+                <span class="mm-game-modes" aria-label="玩法模式"><span class="mm-mode mm-mode--single">单机</span></span>
+              </span>
+            </a>
+          </div>
+        </section>
+      </div>
+
+      <p class="mm-lobby-empty" id="lobby-empty" hidden>这个筛选下暂时没有小游戏。</p>
     </div>
   </section>
 
@@ -189,6 +329,170 @@
     </div>
   </section>
 </main>
+
+<!-- 区块：注册表与大厅增强脚本（同步，位于 body 末尾）—— game-registry.js 是 UMD 元数据模块（无 DOM、无请求）；
+     内联脚本读取 window.MMGameRegistry，按注册表重建筛选条与三个分类区块的卡片/数量/模式徽章并启用筛选。
+     registry 未加载时不执行，保留上方静态 13 卡兜底；所有 DOM 用 createElement/textContent 构建。 -->
+<script src="games/game-registry.js?v=1"></script>
+<script>
+/* ============================================================================
+   内联脚本：games.html 小游戏大厅（注册表驱动增强）
+   【用途】静态 HTML 已按三个主分类写好全部 13 张卡片（无 JS 兜底）；本脚本读取 games/game-registry.js
+   暴露的 window.MMGameRegistry，重新渲染分类区块/筛选按钮/卡片/模式徽章，并启用分类与「只看可联机」筛选。
+   【行为】① 清空 #lobby-filters 与 #lobby-cats 后按 registry.categories()/gamesByCategory() 重建，每款只出现
+   一次；② 筛选按钮为 全部 / 各主分类 / 只看可联机，并显示注册表计数（aria-pressed 表示当前状态）；
+   ③ 卡片模式徽章严格按 registry.modes 顺序与 MODE_NAMES 显示（联机/本地多人/AI/单机）；
+   ④ registry 缺失或异常时直接 return，保留静态兜底且不显示筛选条；⑤ 不发请求、不读写存储、不碰 Firestore。
+   【修改注意】静态兜底卡片要与注册表保持一致（games/test/registry-consumers.test.cjs 断言）；新增分类/游戏
+   时改注册表后同步静态兜底块；不要在这里发网络请求或把玩家输入写进页面。
+   ========================================================================== */
+(function () {
+  "use strict";
+  var reg = (typeof window !== "undefined" && window.MMGameRegistry) || null;
+  if (!reg || typeof reg.categories !== "function" || typeof reg.gamesByCategory !== "function" ||
+      typeof reg.list !== "function" || typeof reg.modeNames !== "function") return;
+  var catsBox = document.getElementById("lobby-cats");
+  var filtersBox = document.getElementById("lobby-filters");
+  var emptyEl = document.getElementById("lobby-empty");
+  if (!catsBox || !filtersBox || !emptyEl) return;
+
+  var MODE_CLASSES = { single: "mm-mode--single", local: "mm-mode--local", ai: "mm-mode--ai", online: "mm-mode--online" };
+
+  function make(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function buildCard(g) {
+    var a = make("a", "mm-card mm-game mm-game--large mm-lobby-card");
+    a.href = g.href;
+    a.setAttribute("data-game-id", g.id);
+    a.setAttribute("data-modes", (g.modes || []).join(","));
+
+    var iconWrap = make("span", "mm-game-icon");
+    iconWrap.setAttribute("aria-hidden", "true");
+    var img = document.createElement("img");
+    img.className = "mm-emoji-icon";
+    img.src = g.icon;
+    img.alt = "";
+    img.setAttribute("aria-hidden", "true");
+    img.setAttribute("draggable", "false");
+    img.setAttribute("decoding", "async");
+    img.width = 96;
+    img.height = 96;
+    img.loading = "lazy";
+    iconWrap.appendChild(img);
+    a.appendChild(iconWrap);
+
+    var body = make("span", "mm-game-body");
+    body.appendChild(make("span", "mm-game-name", g.name));
+    body.appendChild(make("span", "mm-game-meta", g.summary || ""));
+    var modes = make("span", "mm-game-modes");
+    modes.setAttribute("aria-label", "玩法模式");
+    var modesList = g.modes || [];
+    for (var i = 0; i < modesList.length; i++) {
+      var mode = modesList[i];
+      var label = reg.modeNames([mode])[0] || mode;
+      modes.appendChild(make("span", "mm-mode " + (MODE_CLASSES[mode] || "mm-mode--single"), label));
+    }
+    body.appendChild(modes);
+    a.appendChild(body);
+    return a;
+  }
+
+  function buildSection(cat, games) {
+    var sec = make("section", "mm-games-cat");
+    sec.setAttribute("data-category", cat.id);
+    sec.setAttribute("aria-labelledby", "mm-cat-" + cat.id);
+    var head = make("div", "mm-games-cat-head");
+    var h3 = make("h3");
+    h3.id = "mm-cat-" + cat.id;
+    h3.appendChild(document.createTextNode((cat.name || cat.id) + " "));
+    var count = make("span", "mm-games-cat-count", games.length + " 款");
+    count.setAttribute("data-cat-count", cat.id);
+    h3.appendChild(count);
+    head.appendChild(h3);
+    head.appendChild(make("p", null, cat.summary || ""));
+    sec.appendChild(head);
+    var grid = make("div", "mm-games-grid mm-games-grid--large");
+    for (var i = 0; i < games.length; i++) grid.appendChild(buildCard(games[i]));
+    sec.appendChild(grid);
+    return sec;
+  }
+
+  var catList = reg.categories();
+  var counts = {};
+  var allGames = reg.list();
+  counts.all = allGames.length;
+  counts.online = typeof reg.onlineGames === "function"
+    ? reg.onlineGames().length
+    : allGames.filter(function (g) { return !!g.online; }).length;
+
+  // 1) 筛选条：全部 + 每个主分类 + 只看可联机，数字全部来自注册表
+  filtersBox.textContent = "";
+  var filterButtons = [];
+  function addFilter(id, label, count) {
+    var btn = make("button", "mm-lobby-filter");
+    btn.type = "button";
+    btn.setAttribute("data-filter", id);
+    btn.setAttribute("aria-pressed", id === "all" ? "true" : "false");
+    btn.appendChild(document.createTextNode(label + " "));
+    var num = make("span", "mm-lobby-count", String(count));
+    num.setAttribute("data-count-for", id);
+    btn.appendChild(num);
+    btn.addEventListener("click", function () { applyFilter(id); });
+    filtersBox.appendChild(btn);
+    filterButtons.push(btn);
+  }
+  addFilter("all", "全部", counts.all);
+  for (var c = 0; c < catList.length; c++) {
+    var catGames = reg.gamesByCategory(catList[c].id);
+    counts[catList[c].id] = catGames.length;
+    addFilter(catList[c].id, catList[c].name || catList[c].id, catGames.length);
+  }
+  addFilter("online", "只看可联机", counts.online);
+
+  // 2) 分类区块：清空静态兜底后按注册表重建（每款恰好一张卡）
+  catsBox.textContent = "";
+  for (var k = 0; k < catList.length; k++) {
+    catsBox.appendChild(buildSection(catList[k], reg.gamesByCategory(catList[k].id)));
+  }
+  var sections = Array.prototype.slice.call(catsBox.querySelectorAll(".mm-games-cat"));
+  // 顶部「13 款」总数同步为注册表数量
+  var totals = document.querySelectorAll("[data-mm-lobby-total]");
+  for (var t = 0; t < totals.length; t++) totals[t].textContent = String(counts.all);
+
+  // 3) 筛选：分类只看该区块；「只看可联机」在全部区块里只保留 modes 含 online 的卡片；空区块整块隐藏
+  function applyFilter(filter) {
+    var onlineOnly = filter === "online";
+    var catId = (filter === "all" || onlineOnly) ? null : filter;
+    var visible = 0;
+    for (var s = 0; s < sections.length; s++) {
+      var sec = sections[s];
+      var secCat = sec.getAttribute("data-category");
+      var cards = sec.querySelectorAll(".mm-lobby-card");
+      var shown = 0;
+      for (var i = 0; i < cards.length; i++) {
+        var modes = (cards[i].getAttribute("data-modes") || "").split(",");
+        var show = (!catId || secCat === catId) && (!onlineOnly || modes.indexOf("online") !== -1);
+        cards[i].hidden = !show;
+        if (show) shown++;
+      }
+      sec.hidden = shown === 0;
+      visible += shown;
+    }
+    emptyEl.hidden = visible > 0;
+    for (var b = 0; b < filterButtons.length; b++) {
+      filterButtons[b].setAttribute("aria-pressed", filterButtons[b].getAttribute("data-filter") === filter ? "true" : "false");
+    }
+  }
+
+  filtersBox.hidden = false;
+  applyFilter("all");
+})();
+</script>
 
 <!-- 区块：共享外壳脚本（/site-shell.js?v=34，defer）—— 读取 site-config.js 提供的站点模式与主题，构建顶栏、抽屉、页脚、公告栏。 -->
 <script src="/site-shell.js?v=34" defer></script>

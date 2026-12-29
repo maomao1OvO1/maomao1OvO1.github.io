@@ -1,7 +1,7 @@
 // ============================================================================
 // report.js（引用版本 ?v=6）—— 小游戏排行榜成绩上报脚本（Firestore REST 直连）
 // 用途：提供全局 reportScore(game, score)，各小游戏结束时上报一局成绩；排行榜页直读同一份 Firestore。
-// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=7 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index、tictactoe）；
+// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=8 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index、tictactoe）；
 //   Node 回归由 games/test/report.test.cjs 通过 require 加载（只测纯函数与常量，不走上传流程）。
 // 依赖：浏览器 localStorage（playerName、reportPending、guestMode、authUser）、fetch、TextEncoder、AbortController（可选）、
 //   setTimeout/clearTimeout、document；提示资源为动态加载的 js/score-feedback.css/js；无第三方库或管理员凭据。
@@ -22,7 +22,7 @@
 //   删除与 special 写入的站长权限由规则/后台 API 校验，不在本脚本内。
 // 修改注意：字段名（game/name/score/ts）、分段十六进制 docId、与 firestore.rules goodScore 及排行榜对齐的分数界限、
 //   队列键与重试常量都不能随意改；纯函数是 Node 测试入口，保持无 DOM 依赖与 module.exports。改本文件后按项目
-//   流程更新引用页的 report.js?v=7 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
+//   流程更新引用页的 report.js?v=8 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
 //   写进代码或注释。
 // ============================================================================
 
@@ -47,11 +47,14 @@ const SCORE_FEEDBACK_VERSION = "1"; // js/score-feedback.js/.css 的缓存版本
 //         旧调用方忽略返回值不受影响。未登录/游客只显示提示，不入队、不发送。
 // ============================================================================
 // 安全加固：只接受白名单游戏 + 有限整数 + 合理范围，昵称清洗/限长
-// GAME_LIMITS：每款游戏的闭区间 [min, max]（包含两端），必须与 firestore.rules 的 goodScore 一致，
-// 并覆盖 gameOk/排行榜 GAMES 的全部九个 id；新增游戏要三处一起评估，不要只改前端。
+// GAME_LIMITS / GAME_LABELS / GAME_UNITS：优先由 games/game-registry.js（浏览器 window.MMGameRegistry，
+// Node 下 require 同目录文件）的本地成绩榜能力生成——只收 leaderboard.local 非 null 的 9 款，limits 取
+// local.min/max、单位取 local.unit、名称取游戏显示名；注册表缺失/损坏时退回下面与注册表完全一致的内置 fallback。
 // 强调：这些上下限与 normalizeScore 的归一化只能减少明显异常数据，前端可被绕过、分数真实性无法由
 // 公开上报证明；彻底反作弊需要服务端权威计分或 App Check（应用来源验证），不要把这里当安全防线。
-const GAME_LIMITS = {
+// fallback 必须与注册表的本地榜 9 款完全一致（games/test/registry-consumers.test.cjs 断言），且仍须与
+// firestore.rules 的 goodScore 对齐；新增游戏要 rules/registry/本文件一起评估，不要只改前端。
+const FALLBACK_GAME_LIMITS = {
     "2048":   { min: 0, max: 10000000 },
     "snake":  { min: 0, max: 400 },
     "typing": { min: 0, max: 3000 },
@@ -62,9 +65,75 @@ const GAME_LIMITS = {
     "go":     { min: 0, max: 1000000 },
     "tictactoe": { min: 0, max: 1000000 }
 };
-// 统一提示里展示用的游戏名与单位（与 ranking.html 的 GAMES 保持一致；只影响提示文案）。
-const GAME_LABELS = { "2048": "2048", snake: "贪吃蛇", typing: "打字测试", guess: "猜数字", gomoku: "五子棋", chess: "象棋", fish: "大鱼吃小鱼", go: "围棋", tictactoe: "井字棋" };
-const GAME_UNITS = { "2048": "分", snake: "分", typing: "字/分", guess: "次", gomoku: "连胜", chess: "连胜", fish: "分", go: "目", tictactoe: "胜" };
+// 统一提示里展示用的游戏名与单位（与 registry / ranking.html 保持一致；只影响提示文案）。
+const FALLBACK_GAME_LABELS = { "2048": "2048", snake: "贪吃蛇", typing: "打字测试", guess: "猜数字", gomoku: "五子棋", chess: "国际象棋", fish: "大鱼吃小鱼", go: "围棋", tictactoe: "井字棋（消失版）" };
+const FALLBACK_GAME_UNITS = { "2048": "分", snake: "分", typing: "字/分", guess: "次", gomoku: "连胜", chess: "连胜", fish: "分", go: "目", tictactoe: "胜" };
+
+/**
+ * 取注册表：浏览器看 window.MMGameRegistry；Node 测试/脚本 require 同目录 game-registry.js（UMD 模块）。
+ * @returns {object|null} 可用的注册表对象；都没有返回 null（调用方退回 fallback）。
+ * 纯读取，不写 DOM/存储、不发请求。
+ */
+function getGameRegistry() {
+    var reg = null;
+    if (typeof globalThis !== "undefined" && globalThis.MMGameRegistry) reg = globalThis.MMGameRegistry;
+    if (!reg && typeof window !== "undefined" && window.MMGameRegistry) reg = window.MMGameRegistry;
+    if (!reg && typeof require === "function") {
+        try { reg = require("./game-registry.js"); } catch (e) { reg = null; }
+    }
+    return reg || null;
+}
+/** 深拷贝 limits 表，避免调用方改到 fallback 常量。 */
+function cloneGameTable(table) {
+    var out = {};
+    for (var key in table) {
+        if (Object.prototype.hasOwnProperty.call(table, key)) out[key] = { min: table[key].min, max: table[key].max };
+    }
+    return out;
+}
+/**
+ * 纯函数：从注册表的本地成绩榜能力生成 GAME_LIMITS/GAME_LABELS/GAME_UNITS；注册表不可用/条目非法时整体退回 fallback。
+ * @param {object|null} registry 形如 MMGameRegistry 的只读元数据（需有 localLeaderboardGames()）。
+ * @returns {{limits:object, labels:object, units:object, source:"registry"|"fallback"}} 新建对象，不改入参/常量。
+ * 只接受本地榜（leaderboard.local 非 null）的游戏；id、min/max 类型不合法或任一条目损坏时视为整表不可用，
+ * 避免半张表导致某个游戏被悄悄放行/拒绝。分数上下限语义不变（闭区间，与 firestore.rules goodScore 对齐）。
+ */
+function buildGameTables(registry) {
+    var limits = {}, labels = {}, units = {}, usable = false;
+    try {
+        if (registry && typeof registry.localLeaderboardGames === "function") {
+            var games = registry.localLeaderboardGames() || [];
+            if (games.length > 0) {
+                usable = true;
+                for (var i = 0; i < games.length; i++) {
+                    var g = games[i] || {};
+                    var lb = g.leaderboard && g.leaderboard.local;
+                    if (typeof g.id !== "string" || !g.id || !lb || typeof lb.min !== "number" || typeof lb.max !== "number" ||
+                        !isFinite(lb.min) || !isFinite(lb.max)) { usable = false; break; }
+                    limits[g.id] = { min: lb.min, max: lb.max };
+                    labels[g.id] = (typeof g.name === "string" && g.name) ? g.name : g.id;
+                    units[g.id] = typeof lb.unit === "string" ? lb.unit : "";
+                }
+            }
+        }
+    } catch (e) { usable = false; }
+    if (!usable) {
+        return {
+            limits: cloneGameTable(FALLBACK_GAME_LIMITS),
+            labels: Object.assign({}, FALLBACK_GAME_LABELS),
+            units: Object.assign({}, FALLBACK_GAME_UNITS),
+            source: "fallback"
+        };
+    }
+    return { limits: limits, labels: labels, units: units, source: "registry" };
+}
+// 模块加载时取一次（上报流程不会热切换注册表）；GAME_LIMITS/GAME_LABELS/GAME_UNITS 保持原有常量名与形状。
+var __gameTables = buildGameTables(getGameRegistry());
+const GAME_LIMITS = __gameTables.limits;
+const GAME_LABELS = __gameTables.labels;
+const GAME_UNITS = __gameTables.units;
+// 本次表来源（"registry" / "fallback"），只供测试/排查，不参与上报逻辑。
+var GAME_TABLE_SOURCE = __gameTables.source;
 const MAX_NAME_CHARS = 24;   // 玩家名最多 24 个字符（按码点，emoji 不会被截半）
 const MAX_QUEUE_LEN = 50;    // 本地待传队列上限，防止被塞爆 localStorage
 const DUP_WINDOW_MS = 1000;  // 同一局被重复调用的防抖窗口：相同 game/name/score 在 1 秒内只上报一次（见 reportScore）
@@ -947,6 +1016,11 @@ if (typeof module !== "undefined" && module.exports) {
         isRetryableStatus: isRetryableStatus,
         GAME_LABELS: GAME_LABELS,
         GAME_UNITS: GAME_UNITS,
+        GAME_TABLE_SOURCE: GAME_TABLE_SOURCE,
+        FALLBACK_GAME_LIMITS: FALLBACK_GAME_LIMITS,
+        FALLBACK_GAME_LABELS: FALLBACK_GAME_LABELS,
+        FALLBACK_GAME_UNITS: FALLBACK_GAME_UNITS,
+        buildGameTables: buildGameTables,
         SCORE_FEEDBACK_VERSION: SCORE_FEEDBACK_VERSION
     };
 }

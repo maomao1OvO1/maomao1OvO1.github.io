@@ -120,7 +120,7 @@ test('统一提示文案表覆盖全部九个游戏，且 GAME_LIMITS 键与之�
   assert.equal(R.GAME_LABELS.snake, '贪吃蛇');
   assert.equal(R.GAME_UNITS.typing, '字/分');
   assert.equal(R.GAME_UNITS.guess, '次');
-  assert.equal(R.GAME_LABELS.tictactoe, '井字棋');
+  assert.equal(R.GAME_LABELS.tictactoe, '井字棋（消失版）');
   assert.equal(R.GAME_UNITS.tictactoe, '胜');
   // 井字棋累计胜场上限 1000000：0 与上限合法，超上限、负数、小数归一化后有界、非数字拒绝。
   assert.equal(R.normalizeScore('tictactoe', 0), 0);

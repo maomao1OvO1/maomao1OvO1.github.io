@@ -258,25 +258,35 @@ test("上报口径：只有人机模式玩家获胜才算 human-win；双人/和
 
 test("接入清单一致：report.js / ranking.html / admin.html / allplayers.html / firestore.rules 都含 tictactoe", () => {
   const report = require("../report.js");
+  const registry = require("../game-registry.js");
   assert.deepEqual(report.GAME_LIMITS.tictactoe, { min: 0, max: 1000000 });
-  assert.equal(report.GAME_LABELS.tictactoe, "井字棋");
+  assert.equal(report.GAME_LABELS.tictactoe, "井字棋（消失版）");
   assert.equal(report.GAME_UNITS.tictactoe, "胜");
+  // 第十轮起三处消费方统一消费 games/game-registry.js（显示名/最优方向/单位/榜单能力以注册表为准），
+  // 不再各自维护一份写死的 GAMES 字面量；这里只断言 registry 消费证据、新显示名与旧名清除，不依赖各页内部结构。
+  const tictactoe = registry.get("tictactoe");
+  assert.equal(tictactoe.name, "井字棋（消失版）");
+  assert.deepEqual(tictactoe.leaderboard.local, { best: "max", unit: "胜", min: 0, max: 1000000 });
+  assert.equal(tictactoe.leaderboard.online.supported, true);
+  const oldLabelLiteral = /"tictactoe":\s*\{\s*label:\s*"井字棋"/;
   for (const rel of ["games/ranking.html", "games/admin.html", "games/allplayers.html"]) {
     const text = readRepo(rel);
-    assert.match(text, /"tictactoe":\s*\{\s*label:\s*"井字棋",\s*best:\s*"max",\s*unit:\s*"胜"\s*\}/, rel + " GAMES");
+    assert.ok(/game-registry\.js/.test(text), rel + " 应引用注册表");
+    assert.ok(!oldLabelLiteral.test(text), rel + " 不应再写旧的井字棋 GAMES 字面量");
   }
-  const ranking = readRepo("games/ranking.html");
-  assert.match(ranking, /"tictactoe":\s*1000000/, "ranking SCORE_LIMITS");
-  assert.match(ranking, /"tictactoe":\s*\{\s*href:\s*"tictactoe\.html",\s*target:\s*3/, "ranking CHALLENGES");
+  for (const rel of ["games/admin.html", "games/allplayers.html"]) {
+    assert.ok(readRepo(rel).includes("井字棋（消失版）"), rel + " 应含新显示名（fallback）");
+  }
+  assert.ok(readRepo("games/ranking.html").includes("tictactoe"), "ranking 仍包含 tictactoe 入口");
   const rules = readRepo("firestore.rules");
   assert.match(rules, /g in \[[^\]]*"tictactoe"[^\]]*\]/, "firestore gameOk whitelist");
   assert.match(rules, /function goodScore/, "firestore goodScore");
   assert.ok(rules.includes("gomoku、chess、go、tictactoe"), "firestore range comment includes tictactoe");
   // 页面与脚本引用的 report.js 版本必须与共享文件版本同步
-  assert.match(readRepo("games/tictactoe.html"), /report\.js\?v=7/);
-  assert.match(readRepo("sw.js"), /\/games\/report\.js\?v=7/);
+  assert.match(readRepo("games/tictactoe.html"), /report\.js\?v=8/);
+  assert.match(readRepo("sw.js"), /\/games\/report\.js\?v=8/);
   // 通用榜单/管理页历史缓存版本改动不影响数据契约；确认没有遗留旧版 ?v=5 引用（塔防/归档/旧注释除外）
   for (const rel of ["games/2048.html", "games/snake.html", "games/fish.html", "games/gomoku.html", "games/guess.html", "games/typing.html", "games/go/index.html"]) {
-    assert.match(readRepo(rel), /report\.js\?v=7/, rel + " report.js version");
+    assert.match(readRepo(rel), /report\.js\?v=8/, rel + " report.js version");
   }
 });
