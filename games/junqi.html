@@ -25,7 +25,7 @@
     · 音效：/js/game-sfx.js?v=3，本页专属 junqi/flip、move、capture、engineer、bomb、
       flag、win、lose、draw（common/ui-click/toggle/error 仅用于通用按钮与错误）与共享 .game-sfx-toggle。
     · 本地存储：只写 junqi_stats_v1（{version:1, games}）记本机完成局数，不上榜。
-    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=3 负责联机入口/双入口弹窗、
+    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=4 负责联机入口/双入口弹窗、
       游客与账号身份、大厅、邀请、开始/踢人/离开、共享对局条（求和/认输）；本页只做
       房间状态适配。渲染只消费 room.state（后端按 room.you.seat 脱敏的 publicView），
       绝不把本地权威 state 或完整布阵当成联机视图；点击己方棋子→合法落点后向服务器发
@@ -42,7 +42,7 @@
   【入口与依赖】head：site-config.js?v=10、gate.js?v=6（defer）、bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1（+ defer
     site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=3、
-    /js/online-client.js?v=3、本页脚本、/site-shell.js?v=34（defer）。无 report.js。
+    /js/online-client.js?v=4、本页脚本、/site-shell.js?v=34（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
     清空/inert；不要引入外部图片、emoji 美术或成绩上报。
@@ -435,6 +435,16 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-dialog-foot--row{justify-content:flex-end;}
 .jq-dialog--small{width:min(460px,calc(100vw - 24px));}
 .jq-dialog--small .jq-dialog-body{font-size:14px;line-height:1.75;color:var(--mm-ink);}
+/* 本地认输：明确选择“由哪一方认输”（双方同屏也看得懂；不依赖棋盘是否遮屏/待交接） */
+.jq-resign-sides{margin:10px 0 8px;padding:0;border:0;display:flex;flex-direction:column;gap:8px;}
+.jq-resign-sides legend{padding:0;margin:0 0 2px;font-size:12.5px;font-weight:800;color:var(--mm-ink);}
+.jq-resign-option{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 12px;border:1px solid var(--jq-panel-brd);border-radius:14px;background:var(--jq-glass-btn-bg);cursor:pointer;}
+.jq-resign-option.is-checked{border-color:var(--jq-gold);box-shadow:0 0 0 1px var(--jq-gold) inset;background:var(--jq-glass-btn-hover);}
+.jq-resign-option input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--jq-gold-strong);}
+.jq-resign-option span{display:flex;flex-direction:column;gap:1px;min-width:0;}
+.jq-resign-option strong{font-size:14px;line-height:1.4;color:var(--mm-ink);}
+.jq-resign-option small{font-size:12px;line-height:1.4;color:var(--mm-ink-2);}
+.jq-resign-note{margin:8px 0 0;font-size:12px;line-height:1.65;color:var(--mm-ink-2);}
 
 /* 响应式 */
 /* 遮屏内容贴上方排：390×844 与 1440×900 首屏都能看到标题与主按钮「查看棋盘」，不用先滚动 */
@@ -449,7 +459,8 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
   .jq-hero{padding-top:0;padding-bottom:8px;}
   .jq-hero h1{gap:6px 10px;margin-bottom:6px;}
   .jq-kicker{margin-bottom:7px;}
-  .jq-lead{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:1.7;}
+  /* 2026-12-29 第十轮：取消 2 行截断（原先 390 下把“本地默认暗棋遮屏、25 子布阵、可切明棋”整段裁掉并显示省略号），完整显示简介，与其它 12 页一致。 */
+  .jq-lead{font-size:13px;line-height:1.7;}
   .jq-hero-actions{margin-top:10px;}
 }
 @media (max-width: 620px){
@@ -483,7 +494,7 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=2">
+<link rel="stylesheet" href="game-layout.css?v=3">
 </head>
 
 <body class="mm-page jq-page">
@@ -627,7 +638,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <ol class="jq-tips">
           <li><span class="jq-tip-num" aria-hidden="true">1</span><span>本地「暗棋 · 遮屏」开局先点「查看棋盘」，只有当前行动方能看到自己的棋子；联机时服务器只下发你的视角。</span></li>
           <li><span class="jq-tip-num" aria-hidden="true">2</span><span>点自己的棋子，再点星形落点；碰子后双方身份公开，幸存者持续亮明。</span></li>
-          <li><span class="jq-tip-num" aria-hidden="true">3</span><span>夺军旗、对方无子可动或认输即胜。联机模式请用共享对局条求和/认输；本地走完一步再点「交给对方」遮屏。</span></li>
+          <li><span class="jq-tip-num" aria-hidden="true">3</span><span>夺军旗、对方无子可动或认输即胜。本地「认输」任何一方、任何时刻可用：点击后选择由哪一方认输并确认；终局后认输与悔棋均禁用。联机模式请用共享对局条求和/认输；本地走完一步再点「交给对方」遮屏。</span></li>
         </ol>
       </section>
     </aside>
@@ -689,6 +700,8 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
       <h3>五、胜负</h3>
       <ul>
         <li>夺得对方军旗；或对方轮到行动时没有任何合法着法（无子可动负）；或对方认输。</li>
+        <li><strong>本地认输（仅本地模式）：</strong>对局进行中<strong>任何一方、任何时刻</strong>都可以认输，不要求轮到己方；点「认输」后在弹窗里明确选择“由哪一方认输”并确认，对方立即获胜、全盘棋子揭晓。棋盘遮屏（等待查看棋盘）或“本步完成 · 待交接”时同样可以认输；<strong>终局后认输按钮禁用</strong>，不可再认输。</li>
+        <li><strong>联机认输：</strong>不走本页弹窗和本地按钮，由顶部共享联机对局条的「认输」发起（会二次确认，服务端判定并记录结果）；联机求和/认输口径见联机说明。</li>
         <li>本地模式不设和棋；联机时共享对局条的「求和」由对方确认后按和棋结束（房间层约定，规则模块的碰子/胜负判定不变）。</li>
       </ul>
 
@@ -698,8 +711,9 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <li>碰子后，参与碰子的双方身份公开；幸存者之后持续亮明（有金色小星标记）。普通走一步不会公开被移动棋子的身份。</li>
         <li>走完一步，先让你在当前视角看完战报，再点「交给对方 · 遮屏」；屏幕罩上后棋盘内容会清空并锁定，对方点「我是 X，查看棋盘」后才按他的视角显示。请自觉不要偷看对方确认前的屏幕。</li>
         <li>对局结束（夺旗、无子可动、认输）时全盘棋子立即揭晓；联机时若双方同意和棋，未公开的棋子保持隐藏。</li>
-        <li>“明棋 · 练习”：双方棋子全部可见、不遮屏、可悔棋；规则与暗棋完全相同，只是信息全公开，方便学规则。此模式只用于本地，联机始终是暗棋视角。</li>
-        <li>联机模式：服务器按你的座位下发脱敏后的公开视图；不经过本地遮屏/交接，换人与身份由服务器和共享对局条处理，本地统计、悔棋与重新布阵在联机中停用。</li>
+        <li>“明棋 · 练习”：双方棋子全部可见、不遮屏、可悔棋；规则与暗棋完全相同，只是信息全公开，方便学规则。悔棋<strong>仅在对局进行中</strong>可用，<strong>终局后不可悔棋</strong>（本局已结束，悔棋与认输按钮均禁用，绕过按钮也不会回退终局）。此模式只用于本地，联机始终是暗棋视角。</li>
+        <li>本地认输不依赖棋盘是否可见：遮屏、待交接、明棋或暗棋都能点「认输」，弹窗里会写清“由哪一方认输、哪一方获胜”。终局后不可再认输，也不可悔棋。</li>
+        <li>联机模式：服务器按你的座位下发脱敏后的公开视图；不经过本地遮屏/交接，换人与身份由服务器和共享对局条处理，本地统计、悔棋、重新布阵与本地「认输」在联机中停用（认输用共享对局条）。</li>
       </ul>
 
       <h3>七、版本差异（本页没有采用的规则）</h3>
@@ -732,7 +746,19 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
       </button>
     </header>
     <div class="jq-dialog-body">
-      <p id="jq-resign-text">认输后对方获胜，全盘棋子会立即揭晓。</p>
+      <p id="jq-resign-text">选择由哪一方认输；认输后对方获胜，全盘棋子会立即揭晓。</p>
+      <fieldset class="jq-resign-sides" id="jq-resign-sides">
+        <legend>由哪一方认输？（本地双方同屏，任一方、任何时刻都可认输）</legend>
+        <label class="jq-resign-option" id="jq-resign-option-1">
+          <input type="radio" name="jq-resign-side" id="jq-resign-side-1" value="1" checked>
+          <span><strong>莓红方认输</strong><small>青绿方获胜，全盘棋子揭晓</small></span>
+        </label>
+        <label class="jq-resign-option" id="jq-resign-option-2">
+          <input type="radio" name="jq-resign-side" id="jq-resign-side-2" value="2">
+          <span><strong>青绿方认输</strong><small>莓红方获胜，全盘棋子揭晓</small></span>
+        </label>
+      </fieldset>
+      <p class="jq-resign-note" id="jq-resign-note">默认选中当前行动方；可在上方改选另一方。终局后不能认输，也不能悔棋。联机认输请用顶部共享对局条。</p>
     </div>
     <footer class="jq-dialog-foot jq-dialog-foot--row">
       <button type="button" class="mm-btn jq-btn jq-btn--glass" id="jq-resign-cancel" data-game-sfx-click="common/ui-click">再想想</button>
@@ -743,7 +769,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
 <script src="junqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=3"></script>
-<script src="/js/online-client.js?v=3"></script>
+<script src="/js/online-client.js?v=4"></script>
 <script>
 /* ============================================================================
    junqi.html 页面脚本（内联在页面末尾；这里是同内容留档，便于审阅/测试）
@@ -752,7 +778,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
    规则全部交给 window.JunqiRules。本地模式权威 state 永远不直接画到棋盘上：
    画面来自 publicView(state, viewerSeat)。暗棋的遮屏阶段（shieldSeat !== null）
    棋盘 DOM 会被清空、禁用并设为 inert。
-   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=3
+   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=4
    负责；本页只渲染服务器下发的 room.state（后端按 room.you.seat 脱敏的 publicView），
    绝不把本地权威 state 或完整布阵当成联机视图；动作发送后以服务器确认的 room 为准。
    仅当 URL 带 ?debug=1 时暴露 window.JunqiDebug（测试/联调用）。
@@ -821,6 +847,8 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     rulesDialog: $("#jq-rules-dialog"),
     resignDialog: $("#jq-resign-dialog"),
     resignText: $("#jq-resign-text"),
+    resignSideInputs: $$('input[name="jq-resign-side"]'),
+    resignSideOptions: $$(".jq-resign-option"),
     resignConfirm: $("#jq-resign-confirm"),
     resignCancel: $("#jq-resign-cancel"),
     resignClose: $("#jq-resign-close"),
@@ -1147,26 +1175,26 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
       return "对局结束。点「重新布阵」再来一局。";
     }
     if (shieldSeat !== null) {
-      return "棋盘已遮屏。请把设备交给 " + seatName(shieldSeat) + "，由 TA 点「查看棋盘」后再继续。";
+      return "棋盘已遮屏。请把设备交给 " + seatName(shieldSeat) + "，由 TA 点「查看棋盘」后再继续。本地「认输」现在也可用：点开后选择由哪一方认输并确认。";
     }
     if (handoffPending) {
-      return "走好了。看完这步结果后，点「交给 " + seatName(state.turn) + "」把屏幕遮住。";
+      return "走好了。看完这步结果后，点「交给 " + seatName(state.turn) + "」把屏幕遮住。本地「认输」现在也可用：点开后选择由哪一方认输并确认。";
     }
     if (selected !== null) {
       return "已选中 " + coordText(selected) + " 的棋子，点亮起的星形落点走棋；再点一次可取消。";
     }
     if (!R.legalMoves(state, state.turn).length) return "当前行动方没有合法着法。";
-    if (mode === "dark") return "点自己的棋子，再点星形落点走棋。走完一步先给你看结果，再遮屏交给对方。";
-    return "双方棋子全部可见。点自己的棋子，再点落点走棋；明棋练习可以悔棋。";
+    if (mode === "dark") return "点自己的棋子，再点星形落点走棋。走完一步先给你看结果，再遮屏交给对方。本地认输任何一方、任何时刻可用：点「认输」后选择由哪一方认输并确认。";
+    return "双方棋子全部可见。点自己的棋子，再点落点走棋；明棋练习可以悔棋（终局后不可悔棋）。本地认输任何一方、任何时刻可用。";
   }
 
   // 禁用 / 等待原因用可见文案说明，不只放在 title/aria（暗棋不能悔棋、明棋尚无棋可悔、联机停用本地按钮等）
   function controlsNoteText() {
     if (online.active) return "联机对局中：本地悔棋、重新布阵、模式切换与认输已停用；认输、求和、离开请用顶部联机对局条。";
-    if (state && state.status === "won") return "本局已结束：可点「重新布阵」再来一局。";
-    if (mode === "dark") return "暗棋不提供悔棋；需要悔棋请先切到「明棋 · 练习」。";
-    if (!undoStack.length) return "明棋练习：走过一手后才能悔棋。";
-    return "";
+    if (state && state.status === "won") return "本局已结束：可点「重新布阵」再来一局；终局后不可悔棋、不可认输。";
+    if (mode === "dark") return "暗棋不提供悔棋；需要悔棋请先切到「明棋 · 练习」。本地「认输」任何一方、任何时刻可用：点击后选择由哪一方认输并确认；联机认输请用共享对局条。";
+    if (!undoStack.length) return "明棋练习：走过一手后才能悔棋（终局后不可悔棋）。本地「认输」任何一方、任何时刻可用。";
+    return "明棋练习：可悔棋（终局后不可悔棋）。本地「认输」任何一方、任何时刻可用；联机认输请用共享对局条。";
   }
   function updateControlsNote() {
     if (!els.controlsNote) return;
@@ -1220,7 +1248,11 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     // 控制按钮状态
     els.undoBtn.disabled = !(mode === "open" && !over && undoStack.length > 0);
     els.undoBtn.title = mode === "open" ? "退回上一手（仅明棋练习）" : "暗棋不能悔棋：会暴露信息";
-    els.resignBtn.disabled = over || shield || handoffPending;
+    // 本地认输：对局进行中始终可用（不依赖当前查看方/遮罩/handoff）；弹窗里明确选择由哪一方认输。终局后禁用。
+    els.resignBtn.disabled = over;
+    els.resignBtn.title = over
+      ? "本局已结束，不能认输"
+      : "本地：任何一方、任何时刻都可认输；点击后选择由哪一方认输并确认";
     els.newBtn.disabled = false;
     els.modeBtns.forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.getAttribute("data-mode") === mode ? "true" : "false");
@@ -1563,20 +1595,42 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     focusEl(closeBtn);
   }
   function closeRules() { closeDialog(els.rulesDialog); }
+  // 认输弹窗的“由哪一方认输”选择：默认当前行动方，可改选另一方（规则允许任一方、任意时刻认输）。
+  function resignSideValue() {
+    for (var i = 0; i < els.resignSideInputs.length; i++) {
+      if (els.resignSideInputs[i].checked) return parseInt(els.resignSideInputs[i].value, 10);
+    }
+    return 0;
+  }
+  function updateResignChoice() {
+    var seat = resignSideValue();
+    if (seat !== 1 && seat !== 2) return;
+    pendingResignSeat = seat;
+    if (els.resignText) {
+      els.resignText.textContent = "确认由 " + seatName(seat) + " 认输：" +
+        seatName(R.otherSeat(seat)) + " 获胜，全盘棋子立即揭晓，本局结束。";
+    }
+    if (els.resignConfirm) els.resignConfirm.textContent = "确认由" + seatName(seat) + "认输";
+    els.resignSideOptions.forEach(function (label) {
+      var input = label.querySelector('input[name="jq-resign-side"]');
+      label.classList.toggle("is-checked", !!(input && input.checked));
+    });
+  }
   function openResignDialog() {
     if (online.active) return; // 联机认输由共享对局条发服务端 action
-    if (!state || state.status !== "playing" || shieldSeat !== null || handoffPending) return;
-    pendingResignSeat = state.turn;
-    if (els.resignText) {
-      els.resignText.textContent = seatName(pendingResignSeat) + " 确定要认输吗？认输后 " +
-        seatName(R.otherSeat(pendingResignSeat)) + " 获胜，全盘棋子会立即揭晓。";
-    }
+    if (!state || state.status !== "playing") return;
+    // 不依赖 shieldSeat / handoffPending：遮屏、待交接、明棋、暗棋都能发起；默认选中当前行动方。
+    var seat = state.turn === 2 ? 2 : 1;
+    els.resignSideInputs.forEach(function (input) {
+      input.checked = String(input.value) === String(seat);
+    });
+    updateResignChoice();
     openModal(els.resignDialog);
     focusEl(els.resignCancel);
   }
   function confirmResign() {
     if (online.active) { closeDialog(els.resignDialog); return; }
-    var seat = pendingResignSeat;
+    var seat = resignSideValue() || pendingResignSeat;
     if (!state || state.status !== "playing" || (seat !== 1 && seat !== 2)) {
       closeDialog(els.resignDialog);
       return;
@@ -1633,6 +1687,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     els.resignCancel.addEventListener("click", function () { closeDialog(els.resignDialog); });
     if (els.resignClose) els.resignClose.addEventListener("click", function () { closeDialog(els.resignDialog); });
     els.resignConfirm.addEventListener("click", confirmResign);
+    els.resignSideInputs.forEach(function (input) { input.addEventListener("change", updateResignChoice); });
     $$("[data-open-rules]").forEach(function (btn) { btn.addEventListener("click", openRules); });
     $$("[data-close-rules]").forEach(function (btn) { btn.addEventListener("click", closeRules); });
 
@@ -2234,6 +2289,6 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 </script>
 <script src="/site-shell.js?v=34" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=2" defer></script>
+<script src="game-ui.js?v=3" defer></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 /* ============================================================================
- * games/airplane-rules.js —— 飞机棋（经典四人飞行棋）纯规则状态机（v1）
+ * games/airplane-rules.js —— 飞行棋（经典四人飞行棋）纯规则状态机（v1）
  * ----------------------------------------------------------------------------
- * 【文件用途】飞机棋的**全部**规则与状态转换。浏览器里挂 window.AirplaneRules，
+ * 【文件用途】飞行棋的**全部**规则与状态转换。浏览器里挂 window.AirplaneRules，
  *   Node 里 module.exports 同一对象（UMD）；页面只负责 DOM/动画/音效，不复制规则。
  *   本文件不碰 DOM、不设计时器、不写 localStorage；随机只通过参数注入。
  *   设计目标是将来由服务端权威联机复用：状态纯 JSON、函数纯状态转换、可校验。
@@ -16,6 +16,8 @@
  *     consecutiveSixes: 0..3,        // 当前回合连续掷出 6 的个数
  *     planes: { red: [{ pos }, { pos }, { pos }, { pos }], ... }, // 仅启用颜色
  *     winner: null | 'red' | ...,    // phase==='over' 时非空
+ *     ranking: null | ['red', ...],  // 完整名次（按第 1..N 名排列的颜色）；终局非空，未终局通常 null
+ *                                    // （联机 3–4 人认输/离开的房间视图会附带展示用名次，规则模块不自行生成）
  *     endReason: null | 'all-finished' | 'resign',
  *     actionCount: 0,                // 状态转换计数（每次掷骰/行动 +1）
  *     lastEvents: [...]              // 最近一次转换产生的事件（供 UI 叙述/回放，纯数据）
@@ -44,6 +46,10 @@
  *   9) 奖励再掷：只有掷出 6 才追加掷骰；起飞、撞子、到达终点都不额外奖励。
  *  10) 认输：仅 2 人局可用，当前行动者认输 → 对方获胜（endReason='resign'）。
  *      3–4 人局不设认输/淘汰，只能重开。
+ *  11) 名次：终局立即结算完整名次并写入 state.ranking（颜色数组，按名次排列）：
+ *      第 1 名 = 胜者；其余玩家按「已到终点飞机数 desc → 总进度 desc → 座位顺序 asc」排定。
+ *      总进度 = 每架飞机在机场记 0，其余按 pos+1 记（起点 1 步、终点 58 记 59 步），4 架相加。
+ *      2 人局同样产生 2 个名次（第 1 名胜者、第 2 名另一家）；不改变胜负、计分或战绩口径。
  *   说明：以上是公开资料中常见的经典飞行棋规则版本（具体细则各地不同），本模块
  *   不声称原创玩法；与其它版本的差异在 airplane.html 的规则弹窗逐条列出。
  *
@@ -57,6 +63,7 @@
  *   getPublicState(state) / restoreState(jsonOrObject)  → 白名单脱敏克隆 / 校验并恢复
  *   validateState(state)                                → 非法抛 RuleError
  *   getCurrentPlayer/getCurrentColor/getPlayerProgress/getPieceStatus
+ *   getRanking(state)                                  → 完整名次明细（兼容旧状态：无 ranking 时按上述规则现算）
  *   getBoardLayout()                                    → 棋盘几何（15×15 格：ring/airports/homeLanes/...）
  *   ringIndexAt(color, rel) / relativeRingPosition(color, ringIndex) / colorAtRingIndex(ringIndex)
  *   所有非法输入抛 RuleError（name='RuleError'，带 .code）；所有函数都不修改传入的 state。
@@ -185,8 +192,32 @@
     if (state.phase === "over") {
       if (!active[state.winner]) fail("E_INVALID_STATE", "结束状态必须有合法胜者");
       if (state.endReason !== "all-finished" && state.endReason !== "resign") fail("E_INVALID_STATE", "endReason 非法");
+      /* 名次：旧状态没有 ranking 字段时允许（由 getPublicState/getRanking 兼容现算）；
+         一旦提供就必须与结算规则完全一致（玩家全排列、胜者第 1、其余按进度/座位排序）。 */
+      if (state.ranking != null) {
+        if (!Array.isArray(state.ranking)) fail("E_INVALID_STATE", "ranking 必须是颜色数组");
+        var expectedRanking = computeRankingOrder(state);
+        if (state.ranking.length !== expectedRanking.length) fail("E_INVALID_STATE", "ranking 长度必须等于玩家数");
+        for (var ri = 0; ri < expectedRanking.length; ri++) {
+          if (state.ranking[ri] !== expectedRanking[ri]) fail("E_INVALID_STATE", "ranking 与名次结算规则不一致");
+        }
+      }
     } else {
       if (state.winner !== null || state.endReason !== null) fail("E_INVALID_STATE", "未结束的对局不能有胜者");
+      /* 未终局通常 ranking=null；联机 3–4 人认输/离开时房间层仍让规则 state 保持进行中，
+         服务端视图会附带一份“展示用完整名次”（颜色全排列），因此允许非终局 ranking 为
+         玩家颜色的合法全排列，但它不参与胜负判定，也不会由规则模块自行生成。 */
+      if (state.ranking != null) {
+        if (!Array.isArray(state.ranking)) fail("E_INVALID_STATE", "ranking 必须是颜色数组");
+        if (state.ranking.length !== state.players.length) fail("E_INVALID_STATE", "ranking 长度必须等于玩家数");
+        var seenRanking = {};
+        for (var nri = 0; nri < state.ranking.length; nri++) {
+          var rc = state.ranking[nri];
+          if (!active[rc]) fail("E_INVALID_STATE", "ranking 含非本局玩家");
+          if (seenRanking[rc]) fail("E_INVALID_STATE", "ranking 颜色重复");
+          seenRanking[rc] = true;
+        }
+      }
     }
     return true;
   }
@@ -340,6 +371,78 @@
     return out;
   }
 
+  /* --------------------------------------------------------------------------
+   * 名次辅助（内部不调用 validateState，避免校验时递归）：
+   *   progressUnits(pos)：单架飞机进度 = 机场 0；其余 pos+1（起点 1 … 终点 58→59）。
+   *   totalProgress(state,color)：4 架之和（用于第 2..N 名比较）。
+   *   doneCount(state,color)：已到终点（pos===58）的架数。
+   *   rankOrder(state, colors)：按「已到终点架数 desc → 总进度 desc → 座位顺序 asc」排序。
+   *   computeRankingOrder(state)：终局时第 1 名=胜者，其余按 rankOrder；未终局时只按 rankOrder。
+   * ------------------------------------------------------------------------ */
+  function progressUnits(pos) { return pos < 0 ? 0 : pos + 1; }
+  function totalProgress(state, color) {
+    var arr = state.planes[color] || [];
+    var sum = 0;
+    for (var i = 0; i < arr.length; i++) sum += progressUnits(arr[i].pos);
+    return sum;
+  }
+  function doneCount(state, color) {
+    var arr = state.planes[color] || [];
+    var n = 0;
+    for (var i = 0; i < arr.length; i++) if (arr[i].pos === FINISH_POS) n++;
+    return n;
+  }
+  function rankOrder(state, colors) {
+    var list = [];
+    for (var i = 0; i < colors.length; i++) {
+      var color = colors[i];
+      list.push({
+        color: color, seat: playerIndex(state, color),
+        done: doneCount(state, color), progress: totalProgress(state, color)
+      });
+    }
+    list.sort(function (a, b) {
+      if (b.done !== a.done) return b.done - a.done;
+      if (b.progress !== a.progress) return b.progress - a.progress;
+      return a.seat - b.seat;
+    });
+    return list.map(function (x) { return x.color; });
+  }
+  function computeRankingOrder(state) {
+    var all = state.players.map(function (p) { return p.color; });
+    if (state.phase === "over" && state.winner) {
+      var rest = all.filter(function (c) { return c !== state.winner; });
+      return [state.winner].concat(rankOrder(state, rest));
+    }
+    return rankOrder(state, all);
+  }
+
+  /**
+   * 完整名次明细（页面/服务端展示用）：
+   *   [{ rank:1, seat:0, color:'red', name:'红方', done:4, progress:236, winner:true }, ...]
+   * 终局按 state.ranking（旧状态缺 ranking 时按结算规则现算）；未终局时返回按当前进度/座位顺序
+   * 的临时排序（仅联机“认输/离开”等由房间层结束、规则模块 state 未终局时的展示用）。
+   */
+  function getRanking(state) {
+    validateState(state);
+    var order = (state.phase === "over" && Array.isArray(state.ranking))
+      ? state.ranking.slice()
+      : computeRankingOrder(state);
+    var out = [];
+    for (var i = 0; i < order.length; i++) {
+      var color = order[i];
+      var seat = playerIndex(state, color);
+      var p = seat >= 0 ? state.players[seat] : null;
+      out.push({
+        rank: i + 1, seat: seat, color: color,
+        name: p && p.name != null ? p.name : COLOR_NAMES[color],
+        done: doneCount(state, color), progress: totalProgress(state, color),
+        winner: state.phase === "over" && state.winner === color
+      });
+    }
+    return out;
+  }
+
   /* ==========================================================================
    * 五、初始状态 / 公共视图
    * ======================================================================== */
@@ -359,6 +462,7 @@
       consecutiveSixes: 0,
       planes: {},
       winner: null,
+      ranking: null,
       endReason: null,
       actionCount: 0,
       lastEvents: []
@@ -388,6 +492,11 @@
       consecutiveSixes: state.consecutiveSixes,
       planes: {},
       winner: state.winner,
+      ranking: state.phase === "over"
+        ? ((Array.isArray(state.ranking) && state.ranking.length)
+          ? state.ranking.slice()
+          : computeRankingOrder(state))
+        : null,
       endReason: state.endReason,
       actionCount: state.actionCount,
       lastEvents: deepClone(state.lastEvents)
@@ -669,6 +778,7 @@
         next.endReason = "all-finished";
         next.dice = null;
         next.consecutiveSixes = 0;
+        next.ranking = computeRankingOrder(next);
         events.push({ type: "win", color: color, reason: "all-finished" });
         next.lastEvents = events;
         return next;
@@ -717,6 +827,7 @@
     next.dice = null;
     next.consecutiveSixes = 0;
     next.actionCount += 1;
+    next.ranking = computeRankingOrder(next);
     next.lastEvents = [
       { type: "resign", color: who, winner: opp.color },
       { type: "win", color: opp.color, reason: "resign" }
@@ -756,6 +867,7 @@
     getCurrentPlayer: getCurrentPlayer,
     getCurrentColor: getCurrentColor,
     getPlayerProgress: getPlayerProgress,
+    getRanking: getRanking,
     getPieceStatus: getPieceStatus,
     getPublicState: getPublicState,
     restoreState: restoreState,

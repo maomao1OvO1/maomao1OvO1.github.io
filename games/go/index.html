@@ -9,17 +9,21 @@
        白方贴 7.5 目，分高者胜，相等为和棋。终局后 gameOver 锁住，重复点击不再结算。
        死子判定是保守简化：findDeadGroups() 会清掉完全无气的棋串；有气但不足两眼的棋串经 isSekiGroup()
        只检查自身有气/眼，一律按“双活”保留，实际不会清掉（不代表真实死活规则）。不要顺手改这套规则。
+       2026-12-29 第十轮：本地新增「认输」按钮（resignGame，联机禁用）：双人模式由当前行棋方认输、
+       人机模式判玩家认输、AI 获胜；confirm 确认后立即判对方胜，不数子/不清死子，只结算一次，
+       终局后按钮禁用。原理/文案见页面 #go-rules 规则说明（含简易劫/禁自杀、两次停手、死子清理）。
      【模式】双人模式（本地轮流）、普通AI（simpleAI：在最近中心的前 10 个空点里随机，并重试避开禁着点）、
        最强AI（由内联 loadKataGoWorker() 真正加载 KataGo Worker；加载失败/思考超时由普通AI应手兜底并提示）。
        “AI先手：开启”后非双人模式下 AI 执黑先行、玩家执白。
      【入口与共享资源】从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
-       共享脚本：/site-config.js?v=10、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=7（reportScore 上报）、
+       共享脚本：/site-config.js?v=10、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=8（reportScore 上报）、
        katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
        /site-shell.js?v=34（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
        /site-icons.css?v=1 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
-       startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()。
+       startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()、
+       resignGame()（本地「认输」，#goResignBtn；联机时禁用，认输请用共享对局条）。
        几何：每个 .cell 中心就是横竖线交叉点；.go-lines SVG 线层在每格 50% 处画线，星位和 .stone 都居中在格心，
        点击某格即取最近的交叉点。
      【数据流】boardData[行][列]（0 空/1 黑/2 白）是唯一棋盘数据源 → drawBoard() 渲染 .stone；playMove() 负责
@@ -679,6 +683,19 @@ body.go-page .go-play-panel > button[onclick="endGame()"]{
   box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
     0 4px 0 #531A32, 0 9px 16px rgba(40,10,30,.24);
 }
+/* 2026-12-29：本地认输按钮（蓝紫软陶，与重开金色/结束莓粉区分；终局/联机禁用时降低不透明度）。 */
+body.go-page .go-play-panel > button[onclick="resignGame()"]{
+  margin:6px 5px 0 !important; min-height:46px; padding:0 20px;
+  border:1px solid rgba(255,255,255,.42); border-radius:14px;
+  font-family:inherit; font-size:15px; font-weight:900; letter-spacing:.02em; color:#FFF7EC;
+  background:
+    radial-gradient(circle at 22% 6%, rgba(255,255,255,.34), transparent 46%),
+    linear-gradient(172deg, #8FA7E8, #5669B0);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
+    0 4px 0 #2E3A70, 0 9px 16px rgba(20,26,60,.24);
+}
+html body.go-page .go-play-panel > button[onclick="resignGame()"]{ color:#FFF7EC !important; border-color:rgba(255,255,255,.42) !important; font-weight:900 !important; }
+body.go-page .go-play-panel > button[onclick="resignGame()"]:disabled{ opacity:.5; cursor:not-allowed; filter:grayscale(.25); }
 body.go-page .go-coord-msg{ margin:2px 0 2px; min-height:1.3em; font-size:13px; line-height:1.5; color:var(--go-ink-2); }
 /* ---------- 说明面板与页脚 ---------- */
 body.go-page .go-help-panel{
@@ -689,6 +706,10 @@ body.go-page .go-board-help{
   font-family:inherit; font-size:12.5px !important; line-height:1.68;
   color:var(--go-ink-2); text-align:left;
 }
+/* 2026-12-29：规则说明（details）与认输按钮说明 */
+body.go-page .go-rules{ border-top:1px dashed rgba(255,255,255,.22); padding-top:5px; margin-top:6px !important; }
+body.go-page .go-rules summary{ cursor:pointer; font-weight:700; color:var(--go-ink); }
+body.go-page .go-rules p{ margin:4px 0 !important; }
 body.go-page .go-footer-link{ color:var(--go-gold); font-weight:700; }
 html[data-theme="dark"] body.go-page .go-footer-link{ color:#EBCB93; }
 body.go-page .go-skip{ background:#FFF7E8; color:#2A1635; }
@@ -768,7 +789,7 @@ html body.go-page .mode-buttons .game-sfx-toggle{
 <meta name="twitter:description" content="围棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-go.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="../game-layout.css?v=2">
+<link rel="stylesheet" href="../game-layout.css?v=3">
 </head>
 
 
@@ -778,8 +799,9 @@ html body.go-page .mode-buttons .game-sfx-toggle{
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 
-<script src="../report.js?v=7"></script>
-<script src="/js/online-client.js?v=3"></script>
+<script src="/games/game-registry.js?v=1"></script>
+<script src="../report.js?v=8"></script>
+<script src="/js/online-client.js?v=4"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 <!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键：默认深色，只有明确保存 "light" 才不加 .dark-mode（与上方 data-mm-theme-sync 首帧同步脚本一致）；放在内容前以免先亮后暗闪烁。 -->
 <script>
@@ -810,7 +832,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 
 
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-gomoku.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><img class="mm-emoji-icon" src="/assets/icons/icon-game-go.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 围棋</h1>
+<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-go.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 围棋</h1>
 
 
 <p>
@@ -884,6 +906,14 @@ AI先手：关闭
 <aside class="go-panel go-help-panel">
 <p id="go-board-help" class="go-board-help" style="font-size:14px;margin:0 auto 4px;max-width:360px;">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。</p>
 <p class="go-board-help" id="go-online-help" style="font-size:14px;margin:0 auto 4px;max-width:360px;">联机：点顶部操作组里的「联机」，可选「免登录联机」或「账号登录联机（Firebase）」，两种方式进入同一批房间。在线对局禁用 AI 与本地统计；服务端只校验坐标、回合与连续两次停手（停手两次按和棋结束、不数子），提子/劫争/无气等规则仍由本页引擎执行，双方依公开落子重放；求和/认输请用共享对局条。在线对局不计入本地战绩，也不上报排行榜。</p>
+<!-- 2026-12-29 第十轮补齐的规则说明（默认展开、可收起）：页面原先没有规则区，本轮把死子清理、结束棋局两次停手、本地劫/无气简化与新增的本地认输写清；不改数子口径与玩法。 -->
+<details class="go-board-help go-rules" id="go-rules" open>
+<summary>规则说明（点开/收起）</summary>
+<p><strong>落子、提子与劫：</strong>黑白轮流在 19×19 交叉点落子，无气的对方棋串被提走；落子后己方整串无气会被拒绝（禁自杀）。本地只做简易打劫：仅当“提掉一子且提子方为单子”时禁止立即回提，中间任意落子或停手后即解除；不记全局同形、多劫等复杂规则，也没有让子/读秒。</p>
+<p><strong>结束棋局（停手）：</strong>「结束棋局」是一次停手，不区分是哪一方点击（没有逐方确认），停手不切换回合；连续累计两次才清死子并数子结算，期间任意一次成功落子都会把累计次数清零。每次停手会清空打劫禁着点。</p>
+<p><strong>死子与数子：</strong>结算时只清“完全无气”的棋串；有气但不足两眼的死子不会自动清除（按双活保留、继续留在盘上参与数子），这是既有简化，不代表真实死活规则。数子 = 棋盘上活子数 + 只被单方围住的空点，白方贴 7.5 目，分高者胜、相等为和棋。</p>
+<p><strong>认输：</strong>本地对局可用「认输」按钮（联机时禁用，请用共享对局条）。点击后先弹出确认框：双人模式由当前行棋方认输（确认框会写明是哪一方），人机模式判玩家认输、AI 获胜；确认后立即结束并判对方胜，不数子、不清死子，本局只结算/上报一次，终局后按钮禁用。</p>
+</details>
 </aside>
 
 <!-- 区块（2026-12-27 新增）：坐标落子替代入口。19 路棋盘在 320/390 宽时单格约 14–17px，无法做到 44px 触控目标；
@@ -906,6 +936,11 @@ AI先手：关闭
 
 <button onclick="endGame()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 结束棋局
+</button>
+
+<!-- 2026-12-29 第十轮新增：本地认输按钮（仅本地；联机时由 onlineSetLocalDisabled 禁用，认输请用共享对局条）。点击弹出确认框，确认后直接判对方胜并结束一次，不数子/不清死子。 -->
+<button onclick="resignGame()" id="goResignBtn" data-game-sfx-click="common/ui-click">
+<img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 认输
 </button>
 </div>
 </main>
@@ -1935,8 +1970,15 @@ function startGame(selectMode){
  *   成功落子清零 passCount，避免“停一手 → 正常落子 → 再点一次结束”被误判为连续两次停手而提前终局。
  * 调用点：「结束棋局」按钮的 onclick="endGame()"。
  */
+/* 2026-12-29 第十轮新增：本地认输按钮的可用状态 —— 终局后禁用；联机时禁用（认输请用共享对局条）。
+ * 调用点：endGame()/resignGame() 终局后、resetGoBoard() 清盘后、联机进入/离开恢复后。 */
+function updateGoResignButton(){
+    let btn = document.getElementById("goResignBtn");
+    if (!btn) return;
+    if (typeof online !== "undefined" && online.active) { btn.disabled = true; return; }
+    btn.disabled = !!gameOver;
+}
 function endGame(){
-
     if (typeof online !== "undefined" && online.active) { onlineGoPass(); return; } // 联机中该按钮=停一手（发 {type:"pass"}）；不本地数子/记分
 
     // 2026-12-26 修复：一局只能结算一次。旧代码没有这道闸门，结算后每多点一次“结束棋局”就重复计分、重复记胜场和上报。
@@ -1957,6 +1999,8 @@ function endGame(){
     }
 
     gameOver=true;
+    // 终局后禁用本地认输按钮（2026-12-29 第十轮）；Node 规则测试只抽 endGame 时以 typeof 守卫兼容。
+    if (typeof updateGoResignButton === "function") updateGoResignButton();
 
     // 第二次“结束棋局”才进入数子；play end（vm 纯规则沙箱无 window 时静默跳过）。终局 win/lose 稍后延迟 250ms，避免与 end 同帧叠音。
     if (typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/end");
@@ -2049,6 +2093,52 @@ for(let group of deadGroups){
 
 }
 
+/**
+ * 2026-12-29 第十轮新增：本地「认输」按钮。仅本地生效；联机时按钮由 onlineSetLocalDisabled() 禁用，
+ * 本函数也在 online.active 时直接返回（联机认输/求和请用共享对局条，不破坏联机状态机）。
+ * 规则：双人模式由当前行棋方认输（confirm 文案写明哪一方）；人机模式固定判玩家认输、AI 获胜。
+ * 确认后：gameOver=true、passCount=0、取消挂起的 AI，直接判对方胜；不数子、不清死子、不改棋盘；
+ * 本局只调用一次 recordWin/reportScore（gameOver 闸门防双击重复），终局后按钮禁用。
+ * 上报：仅真人获胜（双人模式任一方 / 人机模式玩家不会获胜）才记本地战绩与上报；上报分数取当前
+ * calculateScore() 中胜者一方的分数（不做死子清理，仅用于排行榜分数，不代表正式数子结果）。
+ * 调用点：「认输」按钮的 onclick="resignGame()"。
+ */
+function resignGame(){
+    if (typeof online !== "undefined" && online.active) return; // 联机请用共享对局条
+    if (gameOver) return; // 一局只能结束一次，防重复结算/重复上报
+    let resigner, winner;
+    if (mode === "双人模式") {
+        resigner = turn === "black" ? 1 : 2; // 当前行棋方认输；确认框会写明哪一方
+        let name = resigner === 1 ? "黑方" : "白方";
+        if (!confirm("确定由当前行棋方（" + name + "）认输吗？\n确认后对方获胜，本局立即结束，不数子。")) return;
+    } else {
+        resigner = goHumanColorNum(); // 人机模式：玩家认输（1=黑 2=白），AI 获胜
+        if (!confirm("确定认输吗？\n确认后本局判 AI 获胜并立即结束，不数子。")) return;
+    }
+    winner = resigner === 1 ? 2 : 1;
+    gameOver = true;
+    passCount = 0;
+    koPosition = null;
+    cancelPendingAI(); // 取消未完成的 AI 定时器/回包，避免认输后还被 AI 落子
+    updateGoResignButton(); // 终局后禁用认输按钮
+    if (typeof window !== "undefined" && window.GameSFX) window.GameSFX.play("go/end");
+    let score = calculateScore();
+    let humanWin = isGoHumanWin(winner);
+    if (humanWin) reportScore("go", winner === 1 ? score.black : score.white); // 仅真人获胜上报一次
+    setGoStatus(
+        "🏳️ 棋局结束<br>" +
+        (resigner === 1 ? "黑方" : "白方") + "认输，" +
+        (winner === 1 ? "黑方" : "白方") + "获胜<br>（不数子、不清死子）");
+    if (humanWin) recordWin(winner); // 仅真人获胜记本地胜场/POST /win 一次
+    // 终局音：双人模式有人获胜即 win；人机模式玩家认输判 lose。延迟 250ms 与 end 音错开。
+    if (typeof window !== "undefined" && window.GameSFX) {
+        var resignSfxName = humanWin ? "go/win" : "go/lose";
+        if (typeof window.setTimeout === "function") {
+            window.setTimeout(function () { if (window.GameSFX) window.GameSFX.play(resignSfxName); }, 250);
+        }
+    }
+}
+
 /* ============================================================================
  * 2026-12-26 新增：页面内过渡（模式切换 / AI 先手 / 重新开始 / 状态与结算提示）
  * 全站公共 window.MMTransition.swap 负责“淡出 → 执行回调 → 淡入”：
@@ -2125,6 +2215,8 @@ function resetGoBoard(){
     passCount=0;
 
     gameOver=false;
+
+    updateGoResignButton(); // 新局恢复本地认输按钮可用（2026-12-29 第十轮）
 
     koPosition=null;
 
@@ -3244,6 +3336,7 @@ function onlineSetGoStatusText(text){
 function onlineLocalButtons(){
     return Array.prototype.slice.call(document.querySelectorAll(
         'button[onclick^="startGame"], button[onclick^="toggleAIFirst"], button[onclick="restartGame()"], ' +
+        'button[onclick="resignGame()"], ' +
         'button[onclick^="resetStats"], #goCoordForm input, #goCoordForm button'));
 }
 function onlineSetLocalDisabled(disabled){
@@ -3574,6 +3667,7 @@ function onlineLeaveRoom(){
     }
     document.body.classList.remove("mm-online-active");
     onlineSetLocalDisabled(false);
+    updateGoResignButton(); // 恢复本地按钮后，按恢复出来的 gameOver 重新决定认输按钮是否禁用
     drawBoard();
     updateStatsDisplay();
     if (mode !== "双人模式" && !gameOver) {
@@ -3601,5 +3695,5 @@ if (window.MMOnline) {
 <script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="../game-ui.js?v=2" defer></script>
+<script src="../game-ui.js?v=3" defer></script>
 </body>

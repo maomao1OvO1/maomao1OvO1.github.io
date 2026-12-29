@@ -26,7 +26,7 @@
              draw() 每帧读 body.dark-mode 选 bg_dark / bg_light 或兜底色，CSS 画布底色同步。
      【页面接入、区块索引与维护】
        · 加载顺序：<head> 依次加载 site-config.js?v=10、defer gate.js?v=6、site-icons.css?v=1、
-         defer site-icons.js?v=1（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=7
+         defer site-icons.js?v=1（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=8
          （位于 main 之后、主脚本之前，提供 reportScore()，主脚本执行时已就绪）、样式 bg.css?v=8、
          responsive.css?v=4、site-system.css?v=27；末尾 defer site-shell.js?v=34 提供全站外壳；
          主内联脚本在最后同步执行。
@@ -541,7 +541,7 @@
         }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=2">
+<link rel="stylesheet" href="game-layout.css?v=3">
 </head>
 
 <body>
@@ -592,11 +592,11 @@
 <h2 class="game-sr-only">大鱼吃小鱼游戏画布</h2>
 <!-- 游戏画布：逻辑尺寸 800x800 -->
 <div class="fish-stage">
-<canvas id="gameCanvas" width="800" height="800" tabindex="0" role="img" aria-label="大鱼吃小鱼游戏画面：你的紫色小鱼在画面中间，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键或 WASD 移动，空格暂停或继续；也可以用鼠标或手指拖动。">大鱼吃小鱼游戏画面：紫色小鱼是玩家，比它小的鱼可以吃掉，比它大的鱼会吃掉你。用方向键 / WASD 移动，空格暂停，也可以用鼠标或手指拖动。</canvas>
+<canvas id="gameCanvas" width="800" height="800" tabindex="0" role="img" aria-label="大鱼吃小鱼游戏画面：你的紫色小鱼在画面中间，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键或 WASD 移动，空格暂停或继续；也可以用鼠标或手指拖动。">大鱼吃小鱼游戏画面：紫色小鱼是玩家，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键 / WASD 移动，空格暂停或继续，也可以用鼠标或手指拖动。</canvas>
 </div>
 <!-- 【无障碍 P1-12】键盘操作说明（视觉隐藏、读屏可读）：方向键/WASD 移动、空格暂停的替代操作说明；
      画布游戏的视觉识别仍依赖指针/屏幕，已在报告「遗留」中说明。 -->
-<p class="fish-sr-only" id="fishKeysHelp">键盘操作：方向键或 WASD 让玩家鱼持续朝该方向游，松开后减速停下；空格键暂停或继续；暂停时所有鱼不动、计时也停住。Tab 可聚焦画布、暂停按钮、重新开始与重置最高分按钮。被大鱼吃掉后会弹出结算面板，可用 Tab 切换按钮、Enter 确认，Esc 关闭。</p>
+<p class="fish-sr-only" id="fishKeysHelp">键盘操作：方向键或 WASD 让玩家鱼持续朝该方向游，松开后减速停下；空格键暂停或继续；暂停时所有鱼和玩家都静止不动。Tab 可聚焦画布、暂停按钮、重新开始与重置最高分按钮。被大鱼吃掉后会弹出结算面板，可用 Tab 切换按钮、Enter 确认，Esc 关闭。</p>
 
 </main>
 
@@ -614,9 +614,10 @@
   </div>
 </div>
 
-<!-- 区块：成绩依赖与主游戏脚本：defer report.js?v=7 在主脚本之前加载并提供 reportScore()（脚本执行时已就绪），它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
+<!-- 区块：成绩依赖与主游戏脚本：defer report.js?v=8 在主脚本之前加载并提供 reportScore()（脚本执行时已就绪），它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
 <!-- 引入成绩上报脚本 report.js（供 reportScore 使用） -->
-<script defer src="report.js?v=7"></script>
+<script src="/games/game-registry.js?v=1"></script>
+<script defer src="report.js?v=8"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 <script>
     // ============================================================
@@ -653,16 +654,22 @@
     // ----- 统计（最高分）-----
 // localStorage 是浏览器本地持久化键值存储：本页只把最高分存为字符串；键名不能随意改，否则旧记录读不到。
     const STATS_KEY = 'fish_high_score';  // 最高分在 localStorage 中的存储键名
+    const HIGH_SCORE_MAX = 10000000;      // 与 report.js GAME_LIMITS.fish 的上限一致；越大视为坏存档
 
-    // 读取最高分：从 localStorage 读出并转成整数，空值返回 0
+    // 读取最高分：从 localStorage 读出纯十进制整数，坏值回退 0
 /**
  * 从本地存储读取历史最高分。
- * @returns {number} 有值时返回 parseInt 解析出的数字，没有记录返回 0。只读存储、不改界面；不校验人为写坏的内容（可能得到 NaN）。
+ * @returns {number} 只接受纯十进制数字串（可含首尾空格）解析出的 0~HIGH_SCORE_MAX 整数；空串、非数字、负数、小数、NaN/Infinity、超出上限或超长串一律返回 0。只读存储、不改界面、不回写存储；正常存档原样返回。
  * 调用点：updateStatsDisplay()、update() 的死亡结算分支。
  */
     function loadHighScore() {
         let val = localStorage.getItem(STATS_KEY);
-        return val ? parseInt(val) : 0;
+        if (typeof val !== 'string') return 0;
+        let raw = val.trim();
+        if (!/^\d{1,8}$/.test(raw)) return 0; // 只认纯十进制整数字符串；挡掉小数、科学计数法、0x、正负号与超长串
+        let num = Number(raw);
+        if (!Number.isSafeInteger(num) || num < 0 || num > HIGH_SCORE_MAX) return 0;
+        return num;
     }
 
     // 保存最高分：转为字符串存入 localStorage
@@ -2361,7 +2368,7 @@
 <script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=2" defer></script>
+<script src="game-ui.js?v=3" defer></script>
 </body>
 
 </html>

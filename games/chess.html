@@ -30,7 +30,7 @@
     · Web Worker：仅当选择“Stockfish AI”时创建，加载本地
       stockfish/stockfish-18-lite-single.js 并通过 UCI 协议通信。
     · report.js：可选的成绩上报脚本（reportScore 上报胜场）。
-  【谁加载/调用】入口 games.html 的游戏卡片；页面加载 report.js?v=7 提供 reportScore()，
+  【谁加载/调用】入口 games.html 的游戏卡片；页面加载 report.js?v=8 提供 reportScore()，
     内联主脚本末尾调用 restart() 自动开局。模式按钮 onclick 调 setMode("player"/"normal"/"stockfish")，
     AI 先手按钮调 toggleAIFirst(this)，重置按钮调 resetStats()，重开按钮调 restart()。
   【依赖】head 加载 site-config.js?v=10、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=4、
@@ -40,6 +40,9 @@
   【主要流程】restart() 重开 → draw() 重建 64 个 .cell（data-x 行、data-y 列）与动画层 → clickCell() 选子
     → tryMove() 判易位或启动 200ms 动画 → finishMove() 提交普通走子、升变、计步、换手、判和/将军/将死并安排 AI；
     易位在 tryMove() 内直接完成，不走动画。普通 AI 随机优先吃子；Stockfish 通过 Worker 要 bestmove。
+    2026-12-29 第十轮：Stockfish 发出 go movetime 8000 后由 15000ms 看门狗兜底（超时/失败/无效走法→终止旧 Worker、
+    标记失败、状态栏提示并由普通 AI 补一手）；子力不足按标准简化清单（K vs K、K+B vs K、K+N vs K、同色格双象 K+B vs K+B）
+    自动和棋；切模式不自动重开，规则见页面 #chess-rules 说明。
   【数据与 DOM】#board 由 draw() 清空并重建；#info 显示回合/状态；#stats 显示当前模式双方与总胜场；
     board/turn/mode/aiFirst/moved/lastMove/positionHistory/halfMoveClock 等在内存；正式战绩由 recordWin()
     存入 localStorage 的 chess_stats 键，player/normal/stockfish 三种模式各存 whiteWins/blackWins；
@@ -578,6 +581,9 @@ body.chess-page .chess-help{
   font-size:12.5px; line-height:1.68; color:var(--ch-ink-2);
 }
 body.chess-page .chess-help strong{ color:var(--ch-ink); }
+body.chess-page .ch-rules{ border-top:1px dashed rgba(255,255,255,.22); padding-top:5px; margin-top:6px; }
+body.chess-page .ch-rules summary{ cursor:pointer; font-weight:700; color:var(--ch-ink); }
+body.chess-page .ch-rules p{ margin:4px 0; }
 body.chess-page .ch-footer-link{ color:var(--ch-gold); font-weight:700; }
 html[data-theme="dark"] body.chess-page .ch-footer-link{ color:#EBCB93; }
 body.chess-page .ch-skip{ background:#FFF7E8; color:#2A1635; }
@@ -659,7 +665,7 @@ html body.chess-page .chess-controls > .game-sfx-toggle{
 <meta name="twitter:description" content="♟️ 国际象棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-chess.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=2">
+<link rel="stylesheet" href="game-layout.css?v=3">
 </head>
 <body class="chess-page">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
@@ -709,6 +715,13 @@ html body.chess-page .chess-controls > .game-sfx-toggle{
 <aside class="ch-panel ch-help-panel">
 <p class="chess-help" id="chess-help">键盘：在棋盘上用方向键移动焦点，按回车或空格选中/走子。每个格子读作「坐标 棋子」，例如 e4 白兵、a8 黑车。</p>
 <p class="chess-help" id="chess-online-help">联机：点顶部操作组里的「联机」，可选「免登录联机」或「账号登录联机（Firebase）」。国际象棋联机的走法由服务端登记并转发，服务端只校验座位、回合、格式与 seq；走法合法性（含易位、吃过路兵、升变、将死/逼和/和棋）由本页引擎校验。将死时被将死一方会自动提交认输；逼和/重复/五十步/子力不足会自动求和，双方引擎判定一致时以服务端结果结束。在线对局不计入本地战绩，也不上报排行榜。</p>
+<!-- 规则与模式说明（2026-12-29 第十轮补齐）：页面原先没有可见规则区，本轮把子力不足新口径、切模式不自动重开、Stockfish 看门狗写清；默认展开，可手动收起。 -->
+<details class="chess-help ch-rules" id="chess-rules" open>
+<summary>规则与模式说明（点开/收起）</summary>
+<p><strong>和棋：</strong>同一局面（棋盘 + 易位权/过路兵 + 轮到谁）第 3 次出现自动和棋；连续 50 回合（100 个半回合）没有吃子或兵移动自动和棋；子力不足自动和棋：K vs K、K+B vs K、K+N vs K、K+B vs K+B 且双方各一只象、双象位于同色格。K+N vs K+N、K+B vs K+B 双象异色、K+2N vs K、K+B+B vs K 等不自动判和，可继续走子（实际能否强制将死按通行简化口径不细分）。</p>
+<p><strong>模式：</strong>切换模式不会自动重开，当前棋盘与行棋方保留；若切换后正好轮到 AI，会由新模式的 AI 接走一手。切到 Stockfish 会把「AI先手」重置为关闭。需要新开一局请点「重新开始」或「AI先手」。</p>
+<p><strong>Stockfish：</strong>思考预算 8 秒；若 15 秒内没有返回 bestmove，或引擎加载失败、没有走法、给出无效走法，会终止旧引擎、在状态栏提示“已改用普通AI”，并由普通 AI 补一手，不会停在“思考中”。重开、切模式或重新安排 AI 时会取消旧计算和旧看门狗，旧 bestmove 不会落到新棋局。</p>
+</details>
 </aside>
 <!-- 2026-12-27 新增：坐标走子替代入口（替代 39px 小格子的精确点按）：输入起点 终点（如 e2 e4），或 行,列 形式（如 7,5 6,5，行 1–8 从上到下、列 1–8 从左到右）；走法合法性与点击完全相同的 clickCell → tryMove。 -->
 <div class="ch-panel ch-play-panel">
@@ -718,7 +731,7 @@ html body.chess-page .chess-controls > .game-sfx-toggle{
   <button type="submit"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 走子</button>
 </form>
 <p id="chessCoordMsg" class="chess-coord-msg" role="status" aria-live="polite"></p>
-<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=7 提供 reportScore()（成绩先入本地待传队列再尝试上传，仅真人胜时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
+<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=8 提供 reportScore()（成绩先入本地待传队列再尝试上传，仅真人胜时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
 <button onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
 </div>
 </main>
@@ -726,8 +739,9 @@ html body.chess-page .chess-controls > .game-sfx-toggle{
 <p style="font-size:14px;"><a class="ch-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="ch-footer-link" href="/">返回主站</a></p>
 </footer>
 <!-- 加载可选的成绩上报脚本（若无该文件也能正常游玩） -->
-<script src="report.js?v=7"></script>
-<script src="/js/online-client.js?v=3"></script>
+<script src="/games/game-registry.js?v=1"></script>
+<script src="report.js?v=8"></script>
+<script src="/js/online-client.js?v=4"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 <script>
 /* 脚本：国际象棋页面主逻辑（站长自研的原生 HTML/CSS/JS 引擎，非第三方棋类库）。依赖 reportScore() 及 #board、#info、#stats；Stockfish 只按需作为本地第三方引擎在 Worker 中运行，本脚本只发 UCI 命令、收 bestmove。
@@ -794,6 +808,10 @@ let animating=false, animFrom=null, animTo=null, animPiece=null, animStartTime=0
 let animByAI=false, animPromotion=null;
 // Stockfish 资源加载/应答失败后置真：后续 AI 回合直接改用普通 AI，不再反复重建坏 Worker，避免停在“思考中”。
 let stockfishFailed=false;
+// Stockfish 应答看门狗：go movetime 8000 发出后 15000ms 仍未收到 bestmove，就按超时降级普通 AI 并显示提示。
+// 看门狗在收到 bestmove / 降级 / 重开 / 切模式 / 重新安排 AI 时清除；回调还会核对发起时的代次与回合，旧定时器不会影响新局。
+const STOCKFISH_WATCHDOG_MS=15000;
+let stockfishWatchdog=null;
 // 2026-12-29 增量动画：animFrame 是当前 rAF 句柄；animEl 是唯一一枚 .anim-piece。动画帧只更新它，绝不重建 #board。
 let animFrame=null, animEl=null;
 // AI 回合调度句柄/代次：所有延时与 Stockfish 异步应答都要核对代次，重开或切模式时旧任务立即作废。
@@ -932,6 +950,7 @@ function initStockfish(){
  * @param {string} reason 给玩家看的中文原因。无返回值；不改变 mode，普通 AI 由 aiMove() 走同一套合法性/动画/结算流程。
  */
 function stockfishFallback(reason){
+    if(typeof stockfishWatchdog!=="undefined" && stockfishWatchdog!==null){clearTimeout(stockfishWatchdog);stockfishWatchdog=null;}
     if(stockfish){
         let worker=stockfish;
         stockfish=null;
@@ -973,8 +992,9 @@ function isAITurn(){return !gameEnd && mode!=="player" && ((aiFirst&&turn==="whi
  */
 function cancelAITimer(){
     if(aiTimer!==null){clearTimeout(aiTimer);aiTimer=null;}
+    if(typeof stockfishWatchdog!=="undefined" && stockfishWatchdog!==null){clearTimeout(stockfishWatchdog);stockfishWatchdog=null;} // 旧引擎的看门狗也一并撤销
     aiTurnId++; // 代次+1：已经排进事件队列的旧回调或旧 Worker 消息看到代次不同就不再改棋盘
-    if(stockfish){stockfish.onmessage=null;stockfish.terminate();stockfish=null;}
+    if(stockfish){stockfish.onmessage=null;stockfish.onerror=null;stockfish.terminate();stockfish=null;}
 }
 
 /**
@@ -1683,12 +1703,31 @@ return true;
  */
 function noLegalMove(side){for(let x=0;x<8;x++)for(let y=0;y<8;y++){let p=board[x][y];if(p!=""&&color(p)==side){let mvs=getMoves(x,y);for(let m of mvs)if(isLegalMove(x,y,m[0],m[1]))return false;}}return true;}
 /**
- * 粗判双方剩余子力是否不足以将死，以自动判和。
- * 无参数。@returns {boolean} 先统计除王外双方的象、马、车、后、兵数量；只要任一方仍有车、后、兵就返回 false；否则双方象/马总数 <=2 时返回 true，超过 2 返回 false。只读 board，无副作用。
- * 这是简化规则：不区分象是否同格色、双马能否强制将死等细节，按总数门槛判定；只用于 finishMove 交换回合后的自动和棋检查。
- * 调用点：finishMove()。
+ * 按标准简化规则判断双方剩余子力是否不足以将死，以自动判和。
+ * 无参数。@returns {boolean} 先扫描棋盘：任一方仍有兵/车/后 → false（仍可能将死）；否则统计双方象、马：
+ *   · K vs K、K+B vs K、K+N vs K（双方象马合计 ≤1）→ true；
+ *   · 仅 K+B vs K+B 且双方各只有一只象、两只象位于同色格 → true；
+ *   · 其它（K+N vs K+N、K+B vs K+B 异色、K+2N vs K、K+B+B vs K 等）→ false，不自动判和。
+ * 只读 board，无副作用。不检查“能否强制将死”的完整博弈论细节，只按上述通行简化清单；正常走子/易位提交后由 finishMove()/tryMove() 自动和棋检查调用。
+ * 调用点：finishMove()、tryMove() 易位分支、联机重放（onlineReplayServerMoves 的 localApplyMove）。
  */
-function isInsufficientMaterial(){let pc={white:{count:0,bishops:0,knights:0,rooks:0,queens:0,pawns:0},black:{count:0,bishops:0,knights:0,rooks:0,queens:0,pawns:0}};for(let x=0;x<8;x++)for(let y=0;y<8;y++){let p=board[x][y];if(p=="")continue;let c=color(p);if("♔♚".includes(p))continue;pc[c].count++;if("♗♝".includes(p))pc[c].bishops++;else if("♘♞".includes(p))pc[c].knights++;else if("♖♜".includes(p))pc[c].rooks++;else if("♕♛".includes(p))pc[c].queens++;else if("♙♟".includes(p))pc[c].pawns++;}if(pc.white.rooks>0||pc.white.queens>0||pc.white.pawns>0||pc.black.rooks>0||pc.black.queens>0||pc.black.pawns>0)return false;let total=pc.white.bishops+pc.white.knights+pc.black.bishops+pc.black.knights;return total<=2;}
+function isInsufficientMaterial(){
+    let bishops={white:[],black:[]}, knights={white:0,black:0};
+    for(let x=0;x<8;x++)for(let y=0;y<8;y++){
+        let p=board[x][y];
+        if(p=="")continue;
+        if("♔♚".includes(p))continue;
+        let c=color(p);
+        if("♙♟♖♜♕♛".includes(p)) return false; // 兵/车/后都仍可能将死
+        if("♗♝".includes(p)) bishops[c].push((x+y)%2); // 象所在格颜色：行列同奇偶为一种色
+        else if("♘♞".includes(p)) knights[c]++;
+        else return false; // 未知棋子按“子力足够”保守处理
+    }
+    let wb=bishops.white.length, bb=bishops.black.length, wn=knights.white, bn=knights.black;
+    if(wb+bb+wn+bn<=1) return true; // K vs K、K+B vs K、K+N vs K
+    if(wb===1 && bb===1 && wn===0 && bn===0 && bishops.white[0]===bishops.black[0]) return true; // K+B vs K+B 且双象同色格
+    return false; // K+N vs K+N、双象异色、K+2N vs K、K+B+B vs K 等不自动判和
+}
 /**
  * 把当前棋盘局面编码为 FEN（Forsyth–Edwards Notation，国际象棋标准局面字符串），用于重复局面比较与 Stockfish 输入。
  * 无参数。@returns {string} 由“棋子布局 轮到谁 易位权 过路兵目标 0 1”拼成的局面串。
@@ -1730,9 +1769,10 @@ function aiMove(){
 /**
  * 让本地 Stockfish 引擎为当前局面计算一步，并用返回的 bestmove 走棋。
  * 无参数。@returns {undefined} 无返回值；只有当前确为 AI 的回合且引擎存在时才计算。回调锁定本次代次/回合，重开或切模式后旧 bestmove 不再生效。
- * 副作用：把 #info 写成“🤖 Stockfish AI思考中...”；用匿名函数重赋 stockfish.onmessage=function(e)：收到引擎文本消息 e.data，只处理 startsWith("bestmove") 的消息，取空白分隔的第二段作 UCI 坐标走法（如 e2e4）；fromFile=move[0]、fromRank=move[1]、toFile=move[2]、toRank=move[3]；用 charCodeAt(0)-97 把 a~h 字母转成列 y1/y2（0~7），用 8-Number(rank) 把第 1~8 横排转成行 x1/x2（8 在第 0 行）。若走法为空、“(none)”或“0000”，把 #info 写成“🤖 Stockfish 无可用走法”并 return，不会尝试落子；不解析升变第五字符（如 e7e8q 的 q），是原有简化。
+ * 副作用：把 #info 写成“🤖 Stockfish AI思考中...”；用匿名函数重赋 stockfish.onmessage=function(e)：收到引擎文本消息 e.data，只处理 startsWith("bestmove") 的消息，取空白分隔的第二段作 UCI 坐标走法（如 e2e4）；fromFile=move[0]、fromRank=move[1]、toFile=move[2]、toRank=move[3]；用 charCodeAt(0)-97 把 a~h 字母转成列 y1/y2（0~7），用 8-Number(rank) 把第 1~8 横排转成行 x1/x2（8 在第 0 行）；第 5 字符 q/r/b/n 作为升变棋子传给 tryMove。若走法为空、“(none)”或“0000”，或 tryMove 后仍未换手/未结束（无效走法），走 stockfishFallback() 显示原因并让普通 AI 补一手；收到合法 bestmove 时清除看门狗。
  * 调用点：scheduleAIMove() 的定时器回调（stockfish 模式）。
  * 然后 stockfish.postMessage("position fen "+boardToFEN()) 把当前局面发给引擎；再 postMessage("go movetime 8000") 请求在最多约 8000 毫秒（8 秒）思考预算内返回最佳走法。onmessage 每次调用都会被替换，思考期间不能并行请求另一手；引擎是异步的，此处不返回 Promise，也不直接改 board。
+ * 2026-12-29 看门狗：发出 go 后启动 15000ms（STOCKFISH_WATCHDOG_MS）定时器；期间收到有效 bestmove 会清除它；超时仍未返回则由 stockfishFallback("Stockfish思考超时…") 终止旧 Worker、标记失败、在 #info 显示提示并让普通 AI 补一手。看门狗回调核对发起时的 requestId/回合，且 cancelAITimer()/stockfishFallback() 都会清除它，重开、切模式或新请求后旧定时器不会落到新局。
  */
 function stockfishMove(){
     if(online.active) return;
@@ -1741,10 +1781,19 @@ function stockfishMove(){
     document.getElementById("info").innerHTML="Stockfish AI思考中...";
     // 异步引擎的应答可能晚于用户重开/切模式；锁定发起时的代次与回合，过期 bestmove 直接忽略，不能落到新棋局。
     let requestId=aiTurnId, expectedTurn=turn;
+    // 看门狗：8000ms 思考预算之外再留 7000ms 余量；15 秒仍无 bestmove 就终止旧 Worker、标记失败并让普通 AI 补一手。
+    if(typeof stockfishWatchdog!=="undefined" && stockfishWatchdog!==null){clearTimeout(stockfishWatchdog);stockfishWatchdog=null;}
+    stockfishWatchdog=setTimeout(function(){
+        stockfishWatchdog=null;
+        if(requestId!==aiTurnId || !isAITurn() || turn!==expectedTurn) return; // 旧定时器：已重开/切模式/换回合
+        if(stockfishFailed || !stockfish) return; // 已经降级/Worker 已终止（迟到回调）不再重复降级
+        stockfishFallback("Stockfish思考超时（15秒未返回走法）");
+    }, STOCKFISH_WATCHDOG_MS);
     stockfish.onmessage=function(e){
         let msg=e.data;
         if(msg.startsWith("bestmove")){
             if(requestId!==aiTurnId || !isAITurn() || turn!==expectedTurn) return;
+            if(typeof stockfishWatchdog!=="undefined" && stockfishWatchdog!==null){clearTimeout(stockfishWatchdog);stockfishWatchdog=null;}
             let move=msg.split(" ")[1];
             if(!move || move==="(none)" || move==="0000"){stockfishFallback("Stockfish没有给出走法");return;}
             let fromFile=move[0], fromRank=move[1];
@@ -2288,6 +2337,6 @@ if (window.MMOnline) {
 <script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=2" defer></script>
+<script src="game-ui.js?v=3" defer></script>
 </body>
 </html>

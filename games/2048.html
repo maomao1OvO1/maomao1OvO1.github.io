@@ -25,7 +25,7 @@
     【页面接入与维护补充】
       · 共享资源：head 加载 site-config.js?v=10、defer gate.js?v=6 与 site-icons.css?v=1 / site-icons.js?v=1（script 标签带
         data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=34 提供全站外壳；
-        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=27；本页依赖 report.js?v=7 的 reportScore()，
+        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=27；本页依赖 report.js?v=8 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
         site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，所以脚本里 window.MMTransition 的淡入/过渡
         属于可选增强（未注入或减弱动效时直接执行，不影响玩法）。主题首帧同步脚本在 body 开头（data-mm-theme-sync）：
@@ -574,7 +574,7 @@ body .cell:focus-visible {
 <meta name="twitter:description" content="2048小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-2048.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=2">
+<link rel="stylesheet" href="game-layout.css?v=3">
 </head>
 
 <body>
@@ -666,8 +666,9 @@ if(localStorage.getItem("theme") !== "light"){
 
 </main>
 
-<!-- 区块：成绩/规则依赖与主逻辑：report.js?v=7 提供 reportScore(游戏id, 成绩)，负责本地待传队列并尝试写入排行榜；arcade-rules.js?v=1 提供纯规则全局 ArcadeRules（不碰 DOM，可在 Node 测试）。紧随其后的内联脚本在加载时立即 startGame()。 -->
-<script src="report.js?v=7"></script>
+<!-- 区块：成绩/规则依赖与主逻辑：report.js?v=8 提供 reportScore(游戏id, 成绩)，负责本地待传队列并尝试写入排行榜；arcade-rules.js?v=1 提供纯规则全局 ArcadeRules（不碰 DOM，可在 Node 测试）。紧随其后的内联脚本在加载时立即 startGame()。 -->
+<script src="/games/game-registry.js?v=1"></script>
+<script src="report.js?v=8"></script>
 <script src="arcade-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 
@@ -708,25 +709,32 @@ function defaultStats() {
     return { highScore: 0, winCount: 0 };
 }
 
-// 读取统计：从 localStorage 读并 JSON 解析；字段异常/解析失败就回退默认值
+// 读取统计：从 localStorage 读并 JSON 解析；任何字段不合法/解析失败都整份回退默认值
 /**
- * 从 localStorage 读取统计并修正缺失/类型不对的字段。
- * 无参数。@returns {{highScore:number,winCount:number}} 解析得到的统计；没有存档、JSON 解析失败或结构导致读取异常时回退到 defaultStats() 的新对象。只修正 highScore/winCount 不是 number 的情况，不回写存储，也不验证有限/非负。
+ * 判断统计字段是否是合法值：0 或正的安全整数（有限、非负、整数）。
+ * @param {*} value 待校验字段。
+ * @returns {boolean} 是 0 或正的安全整数时为 true。
+ */
+function isValidStatNumber(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * 从 localStorage 读取统计并严格校验。
+ * 无参数。@returns {{highScore:number,winCount:number}} 仅当存档是非数组的 JSON 对象，且 highScore/winCount 都是 0 或正的安全整数时，返回只含这两个字段的新对象；没有存档、JSON 解析失败、非对象/数组（如 "5"、null、[]）、缺字段、类型不对（含字符串数字）、负数、小数、NaN/Infinity、超出安全整数范围时，整份回退 defaultStats() 的新对象。不回写存储。
  * 副作用：只读 localStorage 的 game2048_stats 键，不改 DOM。
  */
 function loadStats() {
     let data = localStorage.getItem(STATS_KEY);
-    if (data) {
-        try {
-            let parsed = JSON.parse(data);
-            if (typeof parsed.highScore !== 'number') parsed.highScore = 0;
-            if (typeof parsed.winCount !== 'number') parsed.winCount = 0;
-            return parsed;
-        } catch(e) {
-            return defaultStats();
-        }
+    if (!data) return defaultStats();
+    try {
+        let parsed = JSON.parse(data);
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return defaultStats();
+        if (!isValidStatNumber(parsed.highScore) || !isValidStatNumber(parsed.winCount)) return defaultStats();
+        return { highScore: parsed.highScore, winCount: parsed.winCount };
+    } catch(e) {
+        return defaultStats();
     }
-    return defaultStats();
 }
 
 // 保存统计：把统计对象序列化写回 localStorage
@@ -1403,7 +1411,7 @@ startGame();
 <script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=2" defer></script>
+<script src="game-ui.js?v=3" defer></script>
 </body>
 
 </html>

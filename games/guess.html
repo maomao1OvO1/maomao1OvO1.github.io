@@ -10,13 +10,13 @@
       2. 玩家点击「猜一下」触发 checkGuess()，读取输入框数值并做一次比较。
       3. 相等 → 提示猜中 + 记录成绩；偏大 → 提示「太大了」；偏小 → 提示「太小了」。
   引用资源：
-      - report.js?v=7：猜中后调用 reportScore("guess", 次数) 把成绩上报到排行榜后台。
+      - report.js?v=8：猜中后调用 reportScore("guess", 次数) 把成绩上报到排行榜后台。
   视觉特性：
       - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
         dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
   页面接入与维护补充：
       · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=10、gate.js?v=6、site-shell.js?v=34；
-        共享样式为 bg.css?v=8、responsive.css?v=4、site-system.css?v=27，上报脚本为 report.js?v=7；
+        共享样式为 bg.css?v=8、responsive.css?v=4、site-system.css?v=27，上报脚本为 report.js?v=8；
         head 还加载 site-icons.css?v=1 与带 data-auto-icons 的 site-icons.js?v=1，反馈文案里白名单内的 emoji（如 🎉、⬇️）
         会由 MMIcon 自动换成原创图标，不在白名单的符号（如 ⬆️）保持原文；显示文字不变。
         site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，showFeedback 的 MMTransition.swap 属于
@@ -424,7 +424,7 @@ body.guess-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 <meta name="twitter:description" content="猜数字小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-guess.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=2">
+<link rel="stylesheet" href="game-layout.css?v=3">
 </head>
 
 <body class="guess-page">
@@ -546,8 +546,9 @@ if(localStorage.getItem("theme") !== "light"){
 </section>
 </main>
 
-<!-- 区块：成绩上报依赖与主脚本：report.js?v=7 提供全局 reportScore(游戏id, 成绩)；它把合法成绩先放进本地待传队列，再尝试写排行榜。下方内联脚本负责出题、校验与计次。 -->
-<script src="report.js?v=7"></script>
+<!-- 区块：成绩上报依赖与主脚本：report.js?v=8 提供全局 reportScore(游戏id, 成绩)；它把合法成绩先放进本地待传队列，再尝试写排行榜。下方内联脚本负责出题、校验与计次。 -->
+<script src="/games/game-registry.js?v=1"></script>
+<script src="report.js?v=8"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 
 <script>
@@ -587,6 +588,9 @@ function checkGuess(){
     let raw = document.getElementById("guess").value.trim();
     let num = Number(raw);
 
+    // 输入收紧：只接受纯十进制整数字符串（1~3 位数字，可带首尾空格但会被 trim），
+    // 拒绝 5.0 / 100.0 / 1e2 / +5 / 1.5 / -5 / 0x10 / 空 / 超长与超范围；计次、锁定与上报口径完全不变。
+    // 注：type=number 的 value 对 1e2 保留原串、对 +5/0x10 等可能直接清洗为空串，两种路径最终都在这里被拒绝。
     /**
      * 把本次反馈写进 #result：先让旧文案淡出，在回调里换成新文案再淡入。
      * 空值提示/太大/太小/猜中四种情况都走这里；减弱动效时 swap 直接写，没有 MMTransition 时直接写。
@@ -603,8 +607,8 @@ function checkGuess(){
         }
     }
 
-// 先单独挡 raw === ""，因为 Number("") 会得到整数 0；再用 Number.isInteger 排除小数与 NaN，最后限定闭区间 [1, 100]。
-    if(raw === "" || !Number.isInteger(num) || num < 1 || num > 100){
+// 先用纯十进制整数字符串正则挡掉空串/小数/科学计数法/正负号/0x/超长；再排除非整数并限定闭区间 [1, 100]。
+    if(!/^\d{1,3}$/.test(raw) || !Number.isInteger(num) || num < 1 || num > 100){
         playGuessSfx("guess/invalid");
         showFeedback("请在 1~100 之间输入一个整数");
         return;
@@ -681,7 +685,7 @@ function resetGuess(){
 <script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=2" defer></script>
+<script src="game-ui.js?v=3" defer></script>
 </body>
 
 </html>

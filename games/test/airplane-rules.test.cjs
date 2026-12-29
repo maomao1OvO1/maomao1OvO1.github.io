@@ -81,7 +81,7 @@ function mulberry32(seed) {
 test("模块导出：UMD 双形态（CommonJS + 浏览器 window.AirplaneRules）", () => {
   const api = [
     "createInitialState", "rollDice", "getLegalActions", "getActionPreview", "applyAction", "resign",
-    "getCurrentPlayer", "getCurrentColor", "getPlayerProgress", "getPieceStatus", "getPublicState",
+    "getCurrentPlayer", "getCurrentColor", "getPlayerProgress", "getRanking", "getPieceStatus", "getPublicState",
     "restoreState", "validateState", "getBoardLayout", "ringIndexAt", "relativeRingPosition", "colorAtRingIndex"
   ];
   for (const name of api) assert.equal(typeof R[name], "function", "应导出函数 " + name);
@@ -1197,4 +1197,193 @@ test("动作/预演返回结构稳定（供页面与联机适配器依赖）", (
   p.finalPos = 99;
   p.steps[0].to = 99;
   assert.equal(R.applyAction(s, legal[0]).planes.red[0].pos, 0);
+});
+
+
+/* ============================================================================
+ * 十七、终局完整名次（第十轮）：第 1 名=胜者；其余按 到达终点架数 → 总进度 → 座位顺序
+ * ========================================================================== */
+test("名次：4 人局自然终局写入 state.ranking，胜者第 1，其余按到达架数→总进度→座位排序", () => {
+  // 红方 3 架已到终点、1 架在 57，掷 1 恰好到 58 获胜；黄/蓝同为 2 架到终点，黄总进度更高；绿 1 架。
+  const s = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [58, 58, 51, 20],
+    blue: [58, 58, 40, 10],
+    green: [58, 30, 20, 10]
+  }, 4);
+  s.phase = "move"; s.dice = 1;
+  const won = R.applyAction(s, { type: "move", pieceId: 3 });
+  assert.equal(won.phase, "over");
+  assert.equal(won.winner, "red");
+  assert.deepEqual(won.ranking, ["red", "yellow", "blue", "green"]);
+  R.validateState(won);
+  const rank = R.getRanking(won);
+  assert.deepEqual(rank.map((r) => r.color), ["red", "yellow", "blue", "green"]);
+  assert.deepEqual(rank.map((r) => r.rank), [1, 2, 3, 4]);
+  assert.equal(rank[0].winner, true);
+  assert.equal(rank[0].done, 4);
+  assert.equal(rank[0].progress, 59 * 4);
+  assert.equal(rank[1].done, 2);
+  assert.equal(rank[1].progress, 59 + 59 + 52 + 21);
+  assert.equal(rank[1].winner, false);
+  // 公开视图与 JSON 往返都带 ranking；restoreState 后一致
+  const pub = R.getPublicState(won);
+  assert.deepEqual(pub.ranking, ["red", "yellow", "blue", "green"]);
+  assert.deepEqual(R.restoreState(JSON.stringify(pub)).ranking, ["red", "yellow", "blue", "green"]);
+  // 公开视图返回副本，改它不影响 state
+  pub.ranking[1] = "green";
+  assert.equal(won.ranking[1], "yellow");
+
+  // 到达终点架数优先于总进度：黄 1 架到终点但进度高，蓝 2 架到终点但进度低 → 蓝在前
+  const s2 = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [58, 50, 40, 30],
+    blue: [58, 58, 0, -1],
+    green: [0, -1, -1, -1]
+  }, 4);
+  s2.phase = "move"; s2.dice = 1;
+  const won2 = R.applyAction(s2, { type: "move", pieceId: 3 });
+  assert.deepEqual(won2.ranking, ["red", "blue", "yellow", "green"]);
+  assert.equal(R.getRanking(won2)[1].done, 2);
+  assert.equal(R.getRanking(won2)[2].done, 1);
+
+  // 到达架数与总进度都相同 → 按座位顺序（红=0 < 黄=1 < 蓝=2 < 绿=3）
+  const s3 = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [58, 10, 10, 10],
+    blue: [58, 10, 10, 10],
+    green: [58, 10, 10, 10]
+  }, 4);
+  s3.phase = "move"; s3.dice = 1;
+  const won3 = R.applyAction(s3, { type: "move", pieceId: 3 });
+  assert.deepEqual(won3.ranking, ["red", "yellow", "blue", "green"]);
+});
+
+test("名次：3 人局同样产生 3 个名次；2 人局保留‘胜者即结束’并产生 2 个名次", () => {
+  // 3 人：蓝 2 架到终点，黄 0 架但总进度高；蓝第 2，黄第 3，绿第 4？—— 3 人只有红黄蓝。
+  const s = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [40, 40, 40, 40],
+    blue: [58, 58, 0, -1]
+  }, 3);
+  s.phase = "move"; s.dice = 1;
+  const won = R.applyAction(s, { type: "move", pieceId: 3 });
+  assert.deepEqual(won.ranking, ["red", "blue", "yellow"]);
+  assert.equal(R.getRanking(won).length, 3);
+
+  // 2 人：行为不变——先到 4 架者立即胜，ranking 两席（胜者第 1、另一家第 2）
+  const s2 = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [58, 58, 58, 50]
+  }, 2);
+  s2.phase = "move"; s2.dice = 1;
+  const won2 = R.applyAction(s2, { type: "move", pieceId: 3 });
+  assert.equal(won2.phase, "over");
+  assert.equal(won2.winner, "red");
+  assert.equal(won2.endReason, "all-finished");
+  assert.deepEqual(won2.ranking, ["red", "yellow"]);
+  assert.equal(won2.lastEvents[won2.lastEvents.length - 1].type, "win");
+
+  // 2 人认输：对方胜，ranking = [对方, 认输方]，不改变认输规则
+  const resigned = R.resign(initial(2));
+  assert.equal(resigned.winner, "yellow");
+  assert.deepEqual(resigned.ranking, ["yellow", "red"]);
+  assert.deepEqual(R.getRanking(resigned).map((r) => r.color), ["yellow", "red"]);
+  R.validateState(resigned);
+  // 3–4 人局仍不设认输
+  expectRule(() => R.resign(initial(3)), "E_RESIGN_ONLY_TWO");
+  expectRule(() => R.resign(initial(4)), "E_RESIGN_ONLY_TWO");
+});
+
+test("名次兼容旧状态：缺 ranking 的终局状态可通过校验，公开视图/恢复/查询按规则现算", () => {
+  const s = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [58, 58, 51, 20],
+    blue: [58, 58, 40, 10],
+    green: [58, 30, 20, 10]
+  }, 4);
+  s.phase = "move"; s.dice = 1;
+  const won = R.applyAction(s, { type: "move", pieceId: 3 });
+  const legacy = JSON.parse(JSON.stringify(won));
+  delete legacy.ranking;
+  R.validateState(legacy);
+  assert.equal(Object.prototype.hasOwnProperty.call(legacy, "ranking"), false);
+  assert.deepEqual(R.getRanking(legacy).map((r) => r.color), ["red", "yellow", "blue", "green"]);
+  assert.deepEqual(R.getPublicState(legacy).ranking, ["red", "yellow", "blue", "green"]);
+  assert.deepEqual(R.restoreState(legacy).ranking, ["red", "yellow", "blue", "green"]);
+  // 旧 2 人认输状态（只有 winner/endReason）也能现算
+  const legacy2 = JSON.parse(JSON.stringify(R.resign(initial(2))));
+  delete legacy2.ranking;
+  R.validateState(legacy2);
+  assert.deepEqual(R.getPublicState(legacy2).ranking, ["yellow", "red"]);
+  // 未终局状态名次字段为 null；公开视图为 null
+  assert.equal(initial(3).ranking, null);
+  assert.equal(R.getPublicState(initial(3)).ranking, null);
+});
+
+test("名次校验：ranking 必须是完整合法顺序；未终局不得带名次", () => {
+  const s = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [58, 58, 51, 20],
+    blue: [58, 58, 40, 10],
+    green: [58, 30, 20, 10]
+  }, 4);
+  s.phase = "move"; s.dice = 1;
+  const won = R.applyAction(s, { type: "move", pieceId: 3 });
+  const cases = [
+    ["非数组", (() => { const x = JSON.parse(JSON.stringify(won)); x.ranking = "red"; return x; })()],
+    ["长度不足", (() => { const x = JSON.parse(JSON.stringify(won)); x.ranking = ["red", "yellow"]; return x; })()],
+    ["胜者不在第 1", (() => { const x = JSON.parse(JSON.stringify(won)); x.ranking = ["yellow", "red", "blue", "green"]; return x; })()],
+    ["顺序不符合进度规则", (() => { const x = JSON.parse(JSON.stringify(won)); x.ranking = ["red", "blue", "yellow", "green"]; return x; })()],
+    ["含非本局玩家", (() => { const x = JSON.parse(JSON.stringify(won)); x.ranking = ["red", "yellow", "blue", "purple"]; return x; })()],
+    ["重复颜色", (() => { const x = JSON.parse(JSON.stringify(won)); x.ranking = ["red", "yellow", "yellow", "green"]; return x; })()]
+  ];
+  for (const [label, bad] of cases) {
+    expectRule(() => R.validateState(bad), "E_INVALID_STATE", label);
+  }
+  // 未终局：联机 3–4 人认输/离开的房间视图可附带展示用名次（玩家颜色合法全排列），规则接受但不参与胜负；
+  // 非法（非数组/长度不符/非本局玩家/重复）仍拒绝。
+  const notOver = initial(3);
+  notOver.ranking = ["red", "yellow", "blue"];
+  R.validateState(notOver, "未终局的展示用名次为合法全排列时应通过");
+  const badNotOver = [
+    ["展示名次非数组", (() => { const x = initial(3); x.ranking = "red"; return x; })()],
+    ["展示名次长度", (() => { const x = initial(3); x.ranking = ["red", "yellow"]; return x; })()],
+    ["展示名次含非本局玩家", (() => { const x = initial(3); x.ranking = ["red", "yellow", "purple"]; return x; })()],
+    ["展示名次重复", (() => { const x = initial(3); x.ranking = ["red", "red", "blue"]; return x; })()]
+  ];
+  for (const [label, bad] of badNotOver) {
+    expectRule(() => R.validateState(bad), "E_INVALID_STATE", label);
+  }
+  // 未终局时 getRanking 返回按当前进度/座位顺序的临时排序（联机 3–4 人认输时展示用）
+  const mid = withPlanes({
+    red: [10, -1, -1, -1],
+    yellow: [20, -1, -1, -1],
+    blue: [-1, -1, -1, -1]
+  }, 3);
+  assert.deepEqual(R.getRanking(mid).map((r) => r.color), ["yellow", "red", "blue"]);
+  assert.ok(R.getRanking(mid).every((r) => r.winner === false));
+  R.validateState(mid);
+});
+
+test("名次不可变：applyAction/认输/getRanking/getPublicState 不修改输入与内部名次", () => {
+  const s = withPlanes({
+    red: [58, 58, 58, 57],
+    yellow: [58, 58, 51, 20],
+    blue: [58, 58, 40, 10],
+    green: [58, 30, 20, 10]
+  }, 4);
+  s.phase = "move"; s.dice = 1;
+  deepFreeze(s);
+  const before = snapshot(s);
+  const won = R.applyAction(s, { type: "move", pieceId: 3 });
+  assert.equal(snapshot(s), before, "冻结输入未被修改");
+  assert.deepEqual(won.ranking, ["red", "yellow", "blue", "green"]);
+  deepFreeze(won);
+  const rank = R.getRanking(won);
+  rank[0].rank = 99; rank[0].color = "green";
+  const pub = R.getPublicState(won);
+  pub.ranking.length = 0;
+  assert.deepEqual(won.ranking, ["red", "yellow", "blue", "green"]);
+  assert.deepEqual(R.getRanking(won).map((r) => r.rank), [1, 2, 3, 4]);
 });

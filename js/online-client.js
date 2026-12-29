@@ -42,14 +42,14 @@
   var DEFAULT_ACCOUNT_TIMEOUT_MS = 15000;
 
   var GAMES = {
-    airplane: { name: "飞机棋", capacity: 4 },
+    airplane: { name: "飞行棋", capacity: 4 },
     monopoly: { name: "大富翁", capacity: 8 },
     junqi: { name: "军旗", capacity: 2 },
     xiangqi: { name: "中国象棋", capacity: 2 },
     chess: { name: "国际象棋", capacity: 2 },
     gomoku: { name: "五子棋", capacity: 2 },
     go: { name: "围棋", capacity: 2 },
-    tictactoe: { name: "井字棋", capacity: 2 }
+    tictactoe: { name: "井字棋（消失版）", capacity: 2 }
   };
 
   var K_NICK = "mm_online_guest_nick";
@@ -870,7 +870,8 @@
         emitStatus("paused", "页面在后台，已暂停刷新");
       } else if (s._paused) {
         s._paused = false;
-        if (s._netFails > 0) emitStatus("reconnecting", "正在恢复连接…");
+        if (s._netFails >= 2) emitStatus("reconnecting", "网络不稳定，正在自动重试…");
+        else if (s._netFails > 0) emitStatus("reconnecting", "正在恢复连接…");
         else if (s.net.state === "paused") emitStatus("online", "");
         poll();
       }
@@ -883,7 +884,8 @@
       if (s._stopped || s._finished || s._leaving || document.hidden) return;
       if (s.net.state === "offline" || s.net.state === "waking" || s.net.state === "reconnecting" || s._netFails > 0) {
         clearTimer();
-        emitStatus("reconnecting", "正在重新连接…");
+        if (s._netFails >= 2) emitStatus("reconnecting", "网络不稳定，正在自动重试…");
+        else emitStatus("reconnecting", "正在重新连接…");
         poll();
       }
     }
@@ -962,7 +964,8 @@
       } else if (s._netFails === 1) {
         state = "waking"; message = "服务器唤醒中，请稍等…";
       } else {
-        state = "reconnecting"; message = "重连中…";
+        // 连续失败 >= 2：对局条/大厅网络行给出明确可见提示（恢复后由 poll 成功分支清除）。
+        state = "reconnecting"; message = "网络不稳定，正在自动重试…";
       }
       emitStatus(state, message);
       if (s._netFails === 1) emitError(err);
@@ -2075,6 +2078,7 @@ ${THEME_DARK_SCOPE}{
           '<span class="mm-online-bar-name" data-mm-bar-name></span>' +
           '<span class="mm-online-bar-room">房间 <code data-mm-bar-code></code></span>' +
           '<span class="mm-online-bar-status" data-mm-bar-status role="status" aria-live="polite"></span>' +
+          '<span class="mm-online-bar-hint" data-mm-bar-rematch hidden>联机终局不支持同房再来一局；请返回大厅再开新房（游客/账号均可）</span>' +
         '</div>' +
         '<div class="mm-online-bar-net" data-mm-bar-net role="status" aria-live="polite" hidden></div>' +
         '<div class="mm-online-bar-actions" data-mm-bar-actions></div>';
@@ -2099,6 +2103,7 @@ ${THEME_DARK_SCOPE}{
         name: bar.querySelector("[data-mm-bar-name]"),
         code: bar.querySelector("[data-mm-bar-code]"),
         status: bar.querySelector("[data-mm-bar-status]"),
+        rematch: bar.querySelector("[data-mm-bar-rematch]"),
         net: bar.querySelector("[data-mm-bar-net]"),
         actions: bar.querySelector("[data-mm-bar-actions]")
       };
@@ -2189,6 +2194,8 @@ ${THEME_DARK_SCOPE}{
       var info = turnInfo(room);
       st.barEls.status.textContent = info.text;
       st.barEls.status.className = "mm-online-bar-status mm-online-bar-status--" + info.kind;
+      // 联机终局不支持同房重开：仅在 finished 时显示提示，返回大厅/离开按钮保持不变。
+      setHidden(st.barEls.rematch, room.status !== "finished");
       st.bar.setAttribute("data-mm-room-code", cleanCode(room.code) || "");
       st.bar.setAttribute("data-mm-status", room.status || "");
       st.bar.setAttribute("data-mm-turn", info.key);
@@ -2583,8 +2590,24 @@ ${THEME_DARK_SCOPE}{
       renderLobby();
       setAlert("对局已结束", "info");
     }
+    function leaveFinishedBestEffort(session) {
+      // 终局离开：先取房号再清理本地会话；best-effort 释放自己的已结束座位，不阻塞 UI、失败静默（TTL 兜底）。
+      if (!session || session._leaveBestEffortSent) return;
+      session._leaveBestEffortSent = true;
+      var code = "";
+      try { code = (typeof session.getCode === "function" && session.getCode()) || session.code || ""; } catch (e) { code = ""; }
+      if (!code) {
+        try { var room = typeof session.getRoom === "function" && session.getRoom(); code = (room && room.code) || ""; } catch (e2) {}
+      }
+      code = cleanCode(code);
+      if (!isValidCode(code)) return;
+      try {
+        Promise.resolve(apiLeaveRoom(code)).catch(function () {});
+      } catch (e3) {}
+    }
     function exitFinished() {
       var s = st.session;
+      if (s) leaveFinishedBestEffort(s);
       if (s) { try { s.stop("finished"); } catch (e) {} }
       cleanupAfterLeave();
       notifyLeave("finished");
