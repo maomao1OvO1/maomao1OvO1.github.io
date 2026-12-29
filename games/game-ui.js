@@ -2,7 +2,7 @@
    games/game-ui.js —— 2026-12-29 第二阶段：小游戏共享外壳增强
    1) 给 body 加 mmg-page（game-layout.css 的统一样式/弹窗样式作用域）
    2) 给已知顶部操作容器加 mmg-actions（统一按钮高度/排列）
-   3) 给缺少可见关闭 X 的旧结算面板（鱼/蛇）和飞机棋规则弹窗注入/转换
+   3) 给缺少可见关闭 X 的旧结算面板（鱼/蛇）和飞行棋规则弹窗注入/转换
       44×44 内联 SVG ×；保留原有按钮事件/DOM id/无障碍，不改任何规则逻辑。
    4) 2026-12-29 第五轮：原生 dialog 点遮罩关闭；鱼/蛇结算面板点遮罩关闭；
       Esc 关闭蛇结算（复用 X），鱼保留已有 Esc 处理；不改页面状态逻辑。
@@ -41,7 +41,7 @@
         Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) { el.classList.add("mmg-actions"); });
       } catch (e) {}
     });
-    // 飞机棋规则：原“关闭”文字按钮改成右上角 44px SVG ×（保留 id/事件/焦点；底部“知道了”仍是主按钮）
+    // 飞行棋规则：原“关闭”文字按钮改成右上角 44px SVG ×（保留 id/事件/焦点；底部“知道了”仍是主按钮）
     try {
       var apClose = document.getElementById("rulesCloseBtn");
       if (apClose) {
@@ -71,6 +71,9 @@
       var panel = document.getElementById("resultPanel");
       if (panel) {
         panel.classList.add("mmg-modal");
+        // 2026-12-29 第十轮：共享样式已把它变成全屏固定遮罩（mmg-modal），语义与视觉对齐；
+        // 原页面把它当非模态（aria-modal="false"），遮罩后必须标为模态。
+        panel.setAttribute("aria-modal", "true");
         var rCard = panel.querySelector(".result-card");
         if (rCard && !rCard.querySelector(".mmg-close")) {
           rCard.appendChild(mkClose("关闭结算并再来一局", function () {
@@ -122,6 +125,28 @@
           if (b && !b.disabled) { try { b.click(); } catch (e) {} }
         });
       }
+    } catch (e) {}
+    // 2026-12-29 第十轮：鱼/蛇结算面板已统一为固定遮罩模态（mmg-modal），补上 Tab 焦点圈定；
+    // 打开时页面脚本会把焦点移入面板，这里只在面板可见时把 Tab 循环限制在面板内，不改变任何按钮逻辑。
+    try {
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key !== "Tab") return;
+        var modal = null;
+        var rpEl = document.getElementById("resultPanel");
+        if (rpEl && !rpEl.hidden && rpEl.classList.contains("mmg-modal")) modal = rpEl;
+        var foEl = document.getElementById("fishOverlay");
+        if (foEl && !foEl.hidden && foEl.classList.contains("show")) modal = foEl;
+        if (!modal) return;
+        var list = Array.prototype.filter.call(
+          modal.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'),
+          function (n) { return n.offsetParent !== null && getComputedStyle(n).visibility !== "hidden"; }
+        );
+        if (!list.length) return;
+        var first = list[0], last = list[list.length - 1], active = document.activeElement;
+        if (!modal.contains(active)) { ev.preventDefault(); (ev.shiftKey ? last : first).focus(); return; }
+        if (ev.shiftKey && active === first) { ev.preventDefault(); last.focus(); }
+        else if (!ev.shiftKey && active === last) { ev.preventDefault(); first.focus(); }
+      });
     } catch (e) {}
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", enhance, { once: true });
