@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=31" defer></script>
+         <script src="/site-shell.js?v=32" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=31" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=32" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -168,12 +168,13 @@
   // 注：若页面已有 #theme-toggle，下面会把它收进新顶栏（保持 main.js 绑定不变）
   var inner = el("div", { class: "mm-header-inner" });
 
-  // 品牌区：整个 a 指向首页，aria-label 给读屏器说明，可见文本拆成普通域名与 .top 后缀两部分（后缀用淡色类）。
+  // 品牌区：整个 a 指向首页，aria-label 给读屏器说明。2026-12-29 起站点显示名统一为「星屑小站」
+  // （域名仍保留在 URL、canonical 与页脚必要链接中，不再占顶栏品牌位）。
   // 星芒用的是上面硬编码的 logoSvg，innerHTML 里只有内置 SVG 与静态文字，不含外部输入。
-  var brand = el("a", { class: "mm-brand", href: "/", "aria-label": "毛毛的网站 maomaowang.top · 首页" });
+  var brand = el("a", { class: "mm-brand", href: "/", "aria-label": "星屑小站 · 首页" });
   brand.innerHTML =
     '<span class="mm-brand-mark">' + logoSvg + "</span>" +
-    '<span>maomaowang<span class="mm-brand-dim">.top</span></span>';
+    '<span>星屑小站</span>';
 
   var nav = el("nav", { class: "mm-nav", "aria-label": "主导航" });
   NAV.forEach(function (it) {
@@ -563,7 +564,7 @@
   panel.appendChild(extraLinks);
   panel.appendChild(el("p", {
     class: "mm-drawer-foot",
-    text: "毛毛的网站 · 一个学生自己写、自己托管的小站。本地写，出门用手机接着写。"
+    text: "星屑小站 · 一个学生自己写、自己托管的小站。本地写，出门用手机接着写。"
   }));
   drawer.appendChild(panel);
 
@@ -692,10 +693,10 @@
       }
     }
     add("首页", "/", false);
-    // 从文档标题生成详情页面包屑：document.title 为空时兜底“页面”；正则 /\s*[·|—]\s*毛毛.*$/ 去掉末尾的“分隔符 + 毛毛…站点后缀”
-    // （如“游戏 · 毛毛的网站”只留“游戏”，支持 ·、|、— 三种分隔符与两侧空白），再用 trim() 去首尾空白。
+    // 从文档标题生成详情页面包屑：document.title 为空时兜底“页面”；正则 /\s*[·|—]\s*(?:星屑小站|毛毛).*$/ 去掉末尾的
+    // “分隔符 + 站点后缀”（如“游戏 · 星屑小站”只留“游戏”，支持 ·、|、— 三种分隔符与两侧空白；旧的“毛毛的网站”标题后缀也兼容），再用 trim() 去首尾空白。
     // 正则对不上就原样保留整个标题；它只处理站点署名后缀，不对标题文字进行转义，输出到 DOM 时由 el() 用 textContent 写入。
-    var pageTitle = (document.title || "页面").replace(/\s*[·|—]\s*毛毛.*$/, "").trim();
+    var pageTitle = (document.title || "页面").replace(/\s*[·|—]\s*(?:星屑小站|毛毛).*$/, "").trim();
     // 各栏目分支（add 的参数是：文字、上级链接、是否当前项）：
     // 博客：/blog 或 /blog/ 只到“博客”；更深文章路径 → 可点“博客” + 截取标题前 40 个字符作当前项。
     // 游戏：/games.html 本页；/games/ranking.html 用固定的“排行榜”；其它 /games/ 子页 → “游戏” + 标题前 30 字符。
@@ -739,7 +740,7 @@
   footer.innerHTML =
     '<div class="mm-footer-inner">' +
       '<div>' +
-        '<a class="mm-footer-brand" href="/"><span class="mm-brand-mark">' + logoSvg + "</span><span>毛毛的网站</span></a>" +
+        '<a class="mm-footer-brand" href="/"><span class="mm-brand-mark">' + logoSvg + "</span><span>星屑小站</span></a>" +
         '<p class="mm-footer-tagline">一个学生自己写、自己托管的小站。写代码、做游戏，也拍点照、听点歌。</p>' +
         '<p class="mm-footer-tagline">本站会记录访问日志（IP、浏览器/设备等常规信息）用于安全与统计，仅站长可见。</p>' +
       "</div>" +

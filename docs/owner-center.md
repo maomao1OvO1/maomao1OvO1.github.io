@@ -1,7 +1,7 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 后台未读角标 + API 卡片提示条修复轮：`sw.js` `maomao-v143`、`main.js?v=48`、`site-pages.css?v=23`、`owner/owner-nav.js?v=4`、`owner/owner.js?v=15`、`owner/visit-log.js?v=3`、`owner/visit-log.css?v=2`、`owner/honeypot.js?v=4`、`owner/owner-admin.css?v=4`、`owner/owner.css?v=7`、`site-config.js?v=9`、`site-shell.js?v=29`、`tts-web/sw.js` `tts-web-v41`）。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 后台未读角标 + API 卡片提示条修复轮：`sw.js` `maomao-v143`、`main.js?v=48`、`site-pages.css?v=23`、`owner/owner-nav.js?v=4`、`owner/owner.js?v=15`、`owner/visit-log.js?v=3`、`owner/visit-log.css?v=2`、`owner/honeypot.js?v=4`、`owner/owner-admin.css?v=5`、`owner/owner.css?v=7`、`site-config.js?v=9`、`site-shell.js?v=29`、`tts-web/sw.js` `tts-web-v41`）。
 
 ## 2026-12-28 · 后台三栏真实未读角标 + API 余额卡片隐私提示条颜色修复
 
@@ -11,7 +11,7 @@
 - **无障碍**：数字 span 仍 `aria-hidden`；链接 `aria-label` 以可见文本开头（1–99：`留言2（2 条未读）`；>99：`访问记录99+（超过 99 条未读）`），满足 WCAG 2.5.3 Label in Name；`owner-admin.css` v4 让亮色深红底白字（5.04:1）、暗色浅红底深字（7.64:1），两套都过 4.5:1。
 - **风险规则修正**：`classifyVisitRisk()` 中“24 小时内同 IP 蜜罐关联”只作辅助信号：该访问此前已有 medium/high 可疑信号（可疑路径、扫描 UA、高频、多路径/试探等）才升 high，否则普通/低风险访问仅 low；真实敏感路径/高频等仍 high；`alertsToday` 回归真实值。旧 `/api/visit-log/alerts` 兼容保留，但导航不再使用。
 - **API 余额卡片颜色**：`site-pages.css` 的 `.mm-key-note` 由整块 `--mm-brand-soft` 紫底改为透明底（直接落在卡片同一表面，去掉独立背景/圆角层），保留左侧 3px 品牌线、锁图标与 `--mm-ink-2` 正文；不改 `#tokens-box` 的 `backdrop-filter` 与天气等其它卡片。亮/暗 390/768/1080/1440 截图、改前/改后对比与像素采样见仓库外 `/storage/emulated/0/dsh/owner-badge-token-fix-20261228/`（提示条底部与下方卡片色差：改前暗 39 / 亮 19，改后 0）。
-- **版本**：`site-pages.css?v=23`（全部引用页同步）、`owner/owner-nav.js?v=4`、`owner/owner.js?v=15`、`owner/visit-log.js?v=3`、`owner/honeypot.js?v=4`、`owner/owner-admin.css?v=4`、`sw.js` `CACHE_NAME=maomao-v143`、`main.js?v=48`（注册 `/sw.js?v=143`）、`CORE_ASSETS` 仍 213 项；`owner/visit-log.css?v=2` 未改。
+- **版本**：`site-pages.css?v=23`（全部引用页同步）、`owner/owner-nav.js?v=4`、`owner/owner.js?v=15`、`owner/visit-log.js?v=3`、`owner/honeypot.js?v=4`、`owner/owner-admin.css?v=5`、`sw.js` `CACHE_NAME=maomao-v143`、`main.js?v=48`（注册 `/sw.js?v=143`）、`CORE_ASSETS` 仍 213 项；`owner/visit-log.css?v=2` 未改。
 - **验证与未验证**：后端假 Firestore 6/6；前端 Playwright Firefox mock 站长 9/9；导航 axe（暗/亮 390、亮 1440）0 违规；API 卡片隐私提示 `color-contrast` 与整卡 WCAG 0 违规；Render `/api/health` 已返回 `build:"sec-20261228-4"`。**未验证**：真实站长账号登录后的角标加载/点击清 0/刷新保持与线上 `/api/owner/nav*` 200 响应（无真实凭据，仅 mock + 线上 401/health 核对）；真机 Android WebView 的提示条颜色需站长刷新页面后确认。
 
 ## 2026-12-28 · 访问日志 v2：风险标记、按 IP 关联与安全告警

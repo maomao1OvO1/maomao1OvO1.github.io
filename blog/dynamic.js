@@ -176,7 +176,7 @@
       // 填充页面元信息：浏览器标题、meta description，以及分享面板会读取的 og/twitter 标题与描述。
       // 2026-12-27：同时把 canonical/og:url 更新为当前动态文章的真实地址（?slug=...），否则分享面板会按静态壳里的
       // canonical 分享成 /blog/post.html，丢掉具体文章；爬虫仍拿不到动态正文（页面 noindex），这里只影响浏览器内分享。
-      var pageTitle = title + " · 博客 · 毛毛的网站";
+      var pageTitle = title + " · 博客 · 星屑小站";
       document.title = pageTitle;
       function setMeta(sel, attr, val) { var el = document.querySelector(sel); if (el && val) el.setAttribute(attr, val); }
       setMeta('meta[name="description"]', "content", summary);

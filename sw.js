@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=150",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=151",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -26,7 +26,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=150 与 CACHE_NAME "maomao-v150" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=151 与 CACHE_NAME "maomao-v151" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
@@ -34,40 +34,50 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v150"。
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v151"。
 // 末尾 145 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=145 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v150";   /* 本代缓存内容（2026-12-29 第五轮）：13 款小游戏体检——共享 game-layout.css v2/game-ui.js v2（统一操作组、弹窗遮罩/Esc、亮色弹窗头尾）、game-sfx.js v3（蛇音效可见文字）、大富翁本地 2–8 人设置入口/固定底部操作/人数按钮、2048 顶部重新开始/音效、井字棋宽屏首屏棋盘、飞机棋宽屏主按钮、军旗/象棋禁用原因与弹窗 X、鱼页外壳留白与输入/猜数反馈修复；注册版本 v150 同步 */
+const CACHE_NAME = "maomao-v151";   /* 本代缓存内容（2026-12-29 第六轮）：后台公告条按钮修复（owner-admin.css v5 main 范围）、联机房间 isOwner 与「站长」徽章（online-client v3）、欢迎回来/首页头像彩蛋新特效（owner-welcome css v2/js v3、style v46、main v56）、紫色星芒站点图标/头像（icon.png v2、icon-1024/192/512、maskable、favicon 32/48/64/ico、apple-touch-icon）、manifest 改名「星屑小站」/新图标、site-shell v32 品牌名、全站 favicon 引用统一；注册版本 v151 同步 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=55 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=56 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
-// 清单规模核对（按本文件当前数组逐项数出）：共 235 项 = 112 枚原创图标（assets/icons/）
-// + 34 张游戏原创素材（贪吃蛇 18 张 + 大鱼吃小鱼 16 张）+ 89 个页面/样式/脚本/分享卡等其他资源。
+// 清单规模核对（按本文件当前数组逐项数出）：共 244 项 = 112 枚原创界面图标（assets/icons/）
+// + 34 张游戏原创素材（贪吃蛇 18 张 + 大鱼吃小鱼 16 张）+ 98 个页面/样式/脚本/分享卡/站点图标等其他资源。
 // 这个总数只是帮助读者理解清单大小，不是代码常量；以后增删条目或图标后请重新核对这里的数字，
 // 并保持每一项在站点根目录真实存在（路径或 ?v= 写错就会让整次 install 失败）。
 const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版共享外壳资源 + 关键兜底页
     "/",
     "/index.html",
-    "/style.css?v=45",                    // 旧弹窗/登录门/账号菜单样式（仍被首页使用）
+    "/style.css?v=46",                    // 旧弹窗/登录门/账号菜单样式（仍被首页使用）
     "/responsive.css?v=4",
     "/site-system.css?v=27",              // 新版设计系统（框架 / 深色 token / 焦点态）
     "/site-pages.css?v=23",               // 改版页面布局（第六轮新增开发者入口、排行榜总览、Key 提示等）
     "/site-config.js?v=10",
     "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；含原生 VT 检测与回退）
-    "/site-shell.js?v=31",                // 共享导航 / 抽屉 / 面包屑 / 页脚
+    "/site-shell.js?v=32",                // 共享导航 / 抽屉 / 面包屑 / 页脚（第六轮：品牌名「星屑小站」）
     "/visit-log.js?v=1",                  // 全站公开页面静默访问日志（site-config 动态加载；后台页面不加载）
-    "/main.js?v=55",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 150）
+    "/main.js?v=56",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 150）
     "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
     "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
     "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
-    "/manifest.json",
-    "/icon.png",
+    "/manifest.json?v=2",                 // PWA manifest（第六轮：星屑小站 + 新紫色星芒图标）
+    "/icon.png?v=2",                      // 192 站点图标（同时作首页头像）
+    "/icon-1024.png",                     // 1024 自绘源图（紫色星芒）
+    "/icon-192.png",
+    "/icon-512.png",
+    "/icon-maskable-192.png",
+    "/icon-maskable-512.png",
+    "/favicon.ico",
+    "/favicon-32x32.png",
+    "/favicon-48x48.png",
+    "/favicon-64x64.png",
+    "/apple-touch-icon.png",
     "/gate.js?v=6",                      // 站点门禁合集（设备提示 + 反爬）
     "/owner/owner.css?v=7",              // 站长中心样式（总览/导航/编辑器/移动端重做）
     "/owner/owner.js?v=15",               // 站长中心交互（总览四卡/统一导航/编辑器徽章/留言内嵌/访问记录标签）
-    "/owner/owner-admin.css?v=4",        // 站长中心与旧 5 个管理页的统一后台皮肤
+    "/owner/owner-admin.css?v=5",        // 站长中心与旧 5 个管理页的统一后台皮肤（第六轮：按钮规则限定 main，不污染公告条/顶栏）
     "/owner/owner-nav.js?v=4",           // 站长后台统一主导航（仅真实站长渲染；留言/蜜罐/访问记录三栏真实未读角标）
     "/owner/visit-log.js?v=3",           // 访问记录共用组件（v3 成功加载记访问已读；v2 风险/安全概览/IP 详情；仅真站长请求）
     "/owner/visit-log.css?v=2",          // 访问记录共用样式（v2 风险/安全概览/IP 弹层）
@@ -75,7 +85,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/js/score-feedback.js?v=1",         // 全站统一成绩提示面板脚本
     "/games/report.js?v=7",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试；v7 懒订阅 MMOwner，页面加载不自动加载 Firebase）
     "/js/game-sfx.js?v=3",               // 9 款小游戏共享音效播放器（首次手势解锁/共享静音/静音开关自动绑定；2026-12-28 接入）
-    "/js/online-client.js?v=2",          // 8 款联机共享客户端（双入口/游客零Firebase/大厅/对局条/轮询；2026-12-29）
+    "/js/online-client.js?v=3",          // 8 款联机共享客户端（第五轮双入口/游客零Firebase/大厅/对局条/轮询；第六轮站长徽章）
     "/js/online-login.js?v=1",           // 首页账号登录回跳（onlineLogin=1 → onlineAccount=1；2026-12-29）
     "/games/game-layout.css?v=2",        // 13 款小游戏统一外壳/弹窗/关闭 X 样式（2026-12-29 第二阶段）
     "/games/game-ui.js?v=2",             // 13 款小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑）
@@ -97,15 +107,14 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/blog/blog.js?v=6",                 // 博客筛选 + 排序 + 刷新钩子
     "/blog/dynamic.js?v=9",              // Firestore 动态文章读取
     "/blog/blog-admin.js?v=3",           // 站长博客快捷操作（按需加载 Auth）
-    "/owner-welcome.css?v=1",            // 站长登录欢迎动画样式
-    "/js/owner-welcome.js?v=2",          // 站长登录欢迎动画触发模块
+    "/owner-welcome.css?v=2",            // 站长登录欢迎动画样式（第六轮：星屑软陶+毛玻璃小卡片）
+    "/js/owner-welcome.js?v=3",          // 站长登录欢迎动画触发模块（第六轮样式重做）
     "/ab-blocked.html",
     "/device-blocked.html",
     "/why-blocked.html",
     "/why-blocked-apple.html",
     "/construction.html",                // 线上构造模式兜底页
     "/404.html",
-    "/maomao.jpg",
     "/games.html",
     "/games/ranking.html",
     "/music.html",

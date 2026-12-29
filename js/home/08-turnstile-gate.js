@@ -35,7 +35,7 @@
   'use strict';
 
   /* ══════════ 配置：Cloudflare Turnstile site key（毛毛在 Cloudflare 建的组件）══════════ */
-  var SITE_KEY = '0x4AAAAAAFQVuWKOu15YEyui'; // 组件：「毛毛的网站 · 登录门」· Managed（点一下我是真人）
+  var SITE_KEY = '0x4AAAAAAFQVuWKOu15YEyui'; // 组件：「星屑小站 · 登录门」· Managed（点一下我是真人）
   // 上面是 Cloudflare Turnstile 的公开 site key（当前已填真实组件的 key）；Managed 模式由 Cloudflare 决定交互难度。
   // 它是公开标识，不是服务端 secret；修改组件时同时核对 Cloudflare 后台域名白名单，别在源码写 secret。
   var TIMEOUT_MS = 4000; // 官方脚本加载超时 → 自动解锁（fail-open）
