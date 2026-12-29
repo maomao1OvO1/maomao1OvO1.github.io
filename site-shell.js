@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=33" defer></script>
+         <script src="/site-shell.js?v=34" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=33" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=34" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -737,6 +737,10 @@
   // 解析后的 live/construction（没加载到就写 unknown）；window.SITE_IS_LOCAL 为真时追加“本地预览”标记，方便分辨环境。
   // 外链一律 target="_blank" rel="noopener"；以后若要往这段 innerHTML 加动态内容，必须先转义或改用 textContent，不可直接拼不可信值。
   var footer = el("footer", { class: "mm-footer" });
+  // 2026-12-29 第九轮：朋友站链接只在首页页脚；按 pathname 去尾斜杠归一化判断（忽略 query/hash），
+  // 不靠 CSS 隐藏，其他页面 DOM 里根本没有这条 <li>。file:// 预览也按同名规则处理。
+  var footerPath = (window.location && window.location.pathname ? window.location.pathname : "/").replace(/\/+$/, "") || "/";
+  var footerFriend = footerPath === "/" || footerPath === "/index.html" || footerPath === "/index.htm";
   footer.innerHTML =
     '<div class="mm-footer-inner">' +
       '<div>' +
@@ -761,8 +765,12 @@
         '<li><a href="/tts-web/">网页 TTS</a></li>' +
         '<li><a href="/render.html">JS 渲染演示</a></li>' +
         '<li><a href="https://github.com/maomao1OvO1" target="_blank" rel="noopener">GitHub ↗</a></li>' +
-        /* 2026-12-29 站长：只加一条低调朋友站文字链接（与旁边页脚链接同字号/同配色/同 hover，仅页脚），不放进首屏/公告/导航。 */
-        '<li><a href="https://naixudawang.top/" target="_blank" rel="noopener">朋友站：naixudawang.top</a></li>' +
+        /* 2026-12-29 第九轮站长更正：朋友站链接只在首页页脚出现。路径按去尾斜杠归一化后仅 /、/index.html、/index.htm 算首页
+           （query/hash 不进 pathname，自动兼容）；/blog/、/games.html、/games/*、/owner/、/404.html 等页脚 DOM 不插入该 <li>，
+           不用 CSS 隐藏。仍为与相邻页脚链接同款的普通文字链接：不放大/加粗/换主色/加图标动画/进首屏公告推荐位。 */
+        (footerFriend
+          ? '<li><a href="https://naixudawang.top/" target="_blank" rel="noopener">朋友站：naixudawang.top</a></li>'
+          : "") +
       "</ul></div>" +
     "</div>" +
     '<div class="mm-footer-bottom">' +
