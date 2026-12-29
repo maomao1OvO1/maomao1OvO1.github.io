@@ -1,34 +1,36 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!-- 文件：games/ranking.html —— 小游戏排行榜（公开页面，无需登录即可查看）
-     用途：默认展示 2048、贪吃蛇、打字、猜数字、五子棋、象棋、捕鱼、围棋、井字棋的全站成绩总览（每个游戏前 3 条），
-     也可在下拉框选单个游戏查看前 20 名；总览卡片与单游戏视图都显示本周目标/挑战提示/去玩入口，空榜显示邀请语。
-     CHALLENGES 是纯前端常量，不写数据库、不伪造玩家或成绩。
-     另有一个独立的「联机胜场」分区（页面下方）：只展示账号登录联机（真实非匿名 Firebase 账号）的 4 款棋类
-     （国际象棋/五子棋/围棋/井字棋）服务端确认胜场，免登录游客不上榜；不并入、不改变上方 9 款本地榜的
-     数据/样式/排序/含义。联机围棋只记胜场，不按目。
+<!-- 文件：games/ranking.html —— 小游戏成绩榜（公开页面，无需登录即可查看）
+     用途：顶部两个一级 tab，默认「本地成绩」：按注册表 games/game-registry.js 的能力展示本地成绩榜游戏
+     （registry.localLeaderboardGames()，Firestore scores），支持分类筛选、游戏下拉/游戏列表切换；总览只给有成绩的
+     游戏显示卡片（每款前 3 条），没成绩的收进紧凑的“暂无成绩，去玩一局”区域；选中单游戏看前 20 名，空榜给邀请语+去玩链接。
+     「联机胜场」tab 只展示 registry.onlineLeaderboardGames() 的联机胜场榜（真实账号联机、游客不上榜、胜场降序最多
+     limit 名、不按目计分），数据来自后端只读接口 GET /api/online/leaderboard?game=，不读取/合并本地成绩数据。
+     游戏名单、显示名、分类、单位、href、上下限与能力全部来自 MMGameRegistry，本页不写死游戏名单；新增游戏只需登记注册表
+     （有榜则填能力并同步上报/管理/规则）。CHALLENGES 只是纯前端的“本周目标/挑战提示”展示配置，不写数据库、不伪造玩家或成绩。
      加载：/site-config.js?v=10、/gate.js?v=6、/site-system.css?v=27、/site-pages.css?v=23、图标层
-     /site-icons.css?v=1 与 /site-icons.js?v=1、body 开头的 data-mm-theme-sync 内联脚本、本文件的两段内联数据脚本、
-     末尾 /site-shell.js?v=34；页面不加载游戏本体，也不加载成绩上报脚本 report.js。
-     数据：本地榜内联脚本通过 Firestore REST 公开只读接口取 special/vips（呼吸灯名单）和 scores（逐页读取，最多 60 页，
-     约 18000 条）；只在浏览器内排序、去重、渲染，不向 Firestore 写入、不发送管理凭据。
-     联机胜场分区独立 fetch 后端 `GET /api/online/leaderboard?game=chess|gomoku|go|tictactoe`（只读公开接口，
-     默认 base 与 online-client.js 一致，可用 window.MM_ONLINE_API_BASE 覆盖本地地址；失败/冷启动只影响该分区）；
-     不读 Firestore online_scores_*、不写任何成绩。
-     权限与边界：读接口对所有访客公开；管理按钮是否显示由 MMOwner.onChange 按真实站长身份控制，只是体验，
-     不当作授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。本页不读取 localStorage.authUser，
-     只读 localStorage.playerName，仅用于站长本人呼吸灯高亮、单游戏视图“你的成绩：第 N 名”与分页到上限时
-     补拉自己的成绩文档，不参与登录/权限判断。公开榜不按昵称排除任何人（含站长默认名“毛毛”），只丢弃空名、
-     非有限数、非正数或超过 SCORE_LIMITS 的成绩；分页到上限时不再整页报错，返回已取部分并提示“可能不完整”。
+     /site-icons.css?v=1 与 /site-icons.js?v=1、同级 game-registry.js、body 开头的 data-mm-theme-sync 内联脚本、
+     本文件末尾的内联数据脚本、/site-shell.js?v=34；页面不加载游戏本体，也不加载成绩上报脚本 report.js。
+     数据与 provider：LocalScoresProvider 负责 Firestore REST 公开只读接口（special/vips 呼吸灯名单 + scores 逐页读取，
+     最多 60 页约 18000 条，只在浏览器内过滤/排序/去重/渲染，不写 Firestore）；OnlineWinsProvider 负责联机只读接口
+     （默认 base 与 online-client.js 一致，可用 window.MM_ONLINE_API_BASE 覆盖本地地址；15 秒超时，失败/冷启动只影响联机 tab）。
+     两个 provider 的数据互不读写；页面按统一的 loading/ready/empty/error 状态渲染，出错可重试，联机 tab 首次打开才请求。
+     权限与边界：管理按钮是否显示由 MMOwner.onChange 按真实站长身份控制，只是体验，不当作授权；真正的写/删/改名单权限在
+     firestore.rules 与站长后台 API。本页不读取 localStorage.authUser，只读 localStorage.playerName，仅用于站长本人呼吸灯高亮、
+     单游戏视图“你的成绩：第 N 名”与分页到上限时补拉自己的成绩文档，不参与登录/权限判断。公开榜只丢弃空名、非有限数、
+     非正数或超过注册表上限的成绩；旧异常只在公开展示层隐藏并记入 window.MMRankDiagnostics，不改云端记录。
      修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限与只显示前 20 名的规则；
-     不要移除昵称拼接处的 escHtml 转义；联机分区只用公开字段 name/wins/updatedAt（不展示/记录邮箱、uid、IP、房间码）；
+     不要移除昵称拼接处的 escHtml 转义（总览/单游戏/空榜提示等所有 innerHTML 位置）；联机分区只用公开字段
+     name/wins/updatedAt（不展示/记录邮箱、uid、IP、房间码），并用 textContent 写入；
      改共享脚本/样式版本号时同步各引用页与 sw.js 的 CACHE_NAME；
      不要在注释中写 script 结束标签字面量，否则浏览器会提前结束内联脚本。 -->
 <head>
-<!-- 区块：文档头部资源 —— 字符集、站点配置、访问门禁、图标与公共样式。
+<!-- 区块：文档头部资源 —— 字符集、站点配置、注册表、访问门禁、图标与公共样式。
      数据来自静态资源；?v= 为浏览器缓存破旧版本号，改动共享资源时按项目流程统一递增。 -->
 <meta charset="UTF-8">
 <script src="/site-config.js?v=10"></script>
+<!-- 游戏唯一注册表（root 维护，不依赖 DOM；本页只读它提供的游戏名单/分类/单位/上下限/榜单能力）。 -->
+<script src="game-registry.js?v=1"></script>
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <link rel="icon" href="/favicon.ico?v=2" sizes="any">
@@ -37,59 +39,90 @@
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64x64.png?v=2">
 <link rel="icon" type="image/png" sizes="192x192" href="/icon.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">
-<meta name="description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋、井字棋等游戏的全站成绩。">
+<meta name="description" content="毛毛的小游戏成绩榜：本地成绩榜，以及国际象棋、五子棋、围棋、井字棋（消失版）联机胜场榜；2048、贪吃蛇、大鱼吃小鱼、打字测试、猜数字、飞行棋、大富翁、中国象棋、军旗也能在游戏大厅玩到。">
 <meta name="theme-color" content="#15121C">
-<title>大家的成绩 · 星屑小站</title>
+<title>小游戏成绩榜 · 本地成绩与联机胜场 · 星屑小站</title>
 <link rel="stylesheet" href="/site-system.css?v=27">
 <link rel="stylesheet" href="/site-pages.css?v=23">
-<!-- 仅本页用的最小布局：给结果区过渡容器保留原来 #msg 与 #list 之间的 14px 间距，不改变 .mm-rank-panel 的宽度/对齐。 -->
+<!-- 仅本页用的最小布局与组件：一级 tab、分类/游戏筛选、统一状态行、紧凑空榜区、单游戏返回条、联机胜场列表；
+     颜色全部走 --mm-* token，亮暗跟随全站；窄屏 flex-wrap + overflow-wrap:anywhere，不横向溢出。 -->
 <style>
-  .mm-rank-stage { display: grid; gap: 14px; min-width: 0; }
-  /* 区块：本周目标/挑战提示/去玩按钮（总览卡片与单游戏视图共用；只读常量，不写数据库） */
-  .rank-goal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 8px 0 2px; font-size: 13px; line-height: 1.5; color: var(--mm-muted, #6d6580); }
+  body.mm-rank-page [hidden] { display: none !important; }
+  .rank-tabs { display: flex; gap: 8px; min-width: 0; }
+  .rank-tab { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 999px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); color: var(--mm-ink, #2c2540); font: inherit; font-size: 14px; font-weight: 650; line-height: 1.2; cursor: pointer; }
+  .rank-tab:hover { border-color: var(--mm-line-strong, rgba(56, 35, 98, .22)); }
+  .rank-tab[aria-selected="true"] { border-color: var(--mm-brand, #7c5cbf); background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); font-weight: 750; }
+  .rank-tab:focus-visible,
+  .rank-filter-chip:focus-visible,
+  .rank-game-chip:focus-visible,
+  .rank-empty-play:focus-visible,
+  .online-rank-tab:focus-visible,
+  .rank-play-btn:focus-visible { outline: 3px solid var(--mm-focus, #1f5fd6); outline-offset: 2px; }
+  .rank-panel { display: grid; gap: 14px; min-width: 0; }
+  .rank-filter-row, .rank-game-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .rank-filter-label { color: var(--mm-muted, #6a637b); font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+  .rank-filter, .rank-game-list { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .rank-filter-chip, .rank-game-chip { min-height: 44px; max-width: 100%; padding: 0 12px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 999px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); color: var(--mm-ink, #2c2540); font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2; cursor: pointer; overflow-wrap: anywhere; }
+  .rank-filter-chip:hover, .rank-game-chip:hover { border-color: var(--mm-line-strong, rgba(56, 35, 98, .22)); }
+  .rank-filter-chip[aria-pressed="true"], .rank-game-chip[aria-pressed="true"] { border-color: var(--mm-brand, #7c5cbf); background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); }
+  .rank-count { margin-left: 5px; color: var(--mm-muted, #6a637b); font-size: 11.5px; font-weight: 600; }
+  .rank-filter-chip[aria-pressed="true"] .rank-count { color: var(--mm-brand-strong, #6446aa); }
+  .rank-game-none { color: var(--mm-muted, #6a637b); font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
+  .rank-goal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 8px 0 2px; font-size: 13px; line-height: 1.5; color: var(--mm-muted, #6a637b); }
   .rank-goal strong { color: var(--mm-brand-strong, #6446aa); font-weight: 700; }
   .rank-goal-state { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); font-size: 12px; }
   .rank-goal-state.is-done { background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); font-weight: 600; }
-  .rank-hint { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.55; color: var(--mm-muted, #6d6580); }
+  .rank-hint { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.55; color: var(--mm-muted, #6a637b); overflow-wrap: anywhere; }
   .rank-play-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); font-size: 13px; font-weight: 650; text-decoration: none; }
   .rank-play-btn:hover { filter: brightness(0.97); }
-  .rank-play-btn:focus-visible { outline: 3px solid var(--mm-focus, #2b6fe0); outline-offset: 2px; }
-  .rank-single-challenge { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 16px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); }
+  .rank-single-challenge { margin: 0; padding: 12px 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 16px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); }
   .rank-single-challenge .rank-hint:last-of-type { margin-bottom: 8px; }
-  /* 无障碍（2026-12-27，P2-15）：排行榜 select#gameSel 的键盘焦点环。
-     原共享表单样式 .mm-input:focus, .mm-select:focus 用 3px brand-soft（rgba(124,92,191,.26)）在暗底约 1.2:1、亮底也偏淡；
-     这里给本页的 #gameSel 覆盖成与全站其它控件一致的 3px 不透明焦点色：亮色用 --mm-focus 深蓝 #2b6fe0（对白底约 4.6:1），
-     暗色用 --mm-focus 浅蓝 #8ab4ff（对深底约 5.3:1），均 ≥3:1。只改焦点环颜色，不改尺寸/布局。 */
+  /* 统一状态行（本地/联机两个 tab 共用）：提示文字 + 错误时的“重试”按钮 */
+  .rank-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; min-height: 1.5em; }
+  .rank-status [hidden] { display: none; }
+  /* 紧凑空榜区：没成绩的游戏只占一行，不再铺空的大卡片 */
+  .rank-empty-compact { min-width: 0; padding: 12px 14px; border: 1px dashed var(--mm-line, rgba(56, 35, 98, .14)); border-radius: var(--mm-radius-sm, 12px); background: transparent; }
+  .rank-empty-compact-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+  .rank-empty-compact-head h2 { margin: 0; color: var(--mm-ink, #2c2540); font-size: 14px; font-weight: 750; line-height: 1.45; overflow-wrap: anywhere; }
+  .rank-empty-count { color: var(--mm-muted, #6a637b); font-size: 11.5px; white-space: nowrap; }
+  .rank-empty-desc { margin: 6px 0 0; color: var(--mm-muted, #6a637b); font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
+  .rank-empty-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 0; }
+  .rank-empty-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 6px 0; border-top: 1px solid var(--mm-line, rgba(56, 35, 98, .12)); }
+  .rank-empty-item:first-child { border-top: 0; }
+  .rank-empty-name { color: var(--mm-ink, #2c2540); font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
+  .rank-empty-note { flex: 1 1 150px; min-width: 0; color: var(--mm-muted, #6a637b); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+  .rank-empty-play { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-left: auto; padding: 0 12px; border-radius: 999px; background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); font-size: 12.5px; font-weight: 650; text-decoration: none; white-space: nowrap; }
+  .rank-empty-cat-games { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .rank-empty-cat-games .rank-empty-play { margin-left: 0; }
+  /* 单游戏视图：返回总览 + 分类/游戏名 */
+  .rank-single-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; justify-content: space-between; min-width: 0; }
+  .rank-single-title { min-width: 0; color: var(--mm-ink-2, #443c57); font-size: 13.5px; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+  /* 无障碍：排行榜 select#gameSel 的键盘焦点环（沿用原规则，亮暗均 ≥3:1） */
   #gameSel:focus,
   #gameSel:focus-visible {
-    outline: 3px solid var(--mm-focus, #2b6fe0);
+    outline: 3px solid var(--mm-focus, #1f5fd6);
     outline-offset: 2px;
-    border-color: var(--mm-focus, #2b6fe0);
+    border-color: var(--mm-focus, #1f5fd6);
   }
-  /* 区块：联机胜场独立分区（.online-rank-* 只作用于下方联机卡片；不改上方本地榜的 .rank-* / .mm-rank-* 样式）。
-     颜色全部走 --mm-* token，亮暗一致；窄屏不横向溢出：名字/时间可换行，胜场不换行。 */
+  /* 区块：联机胜场（只作用于联机 tab 内的元素；不改本地榜样式） */
   .online-rank-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; }
   .online-rank-head h2 { margin: 0; color: var(--mm-ink, #2c2540); font-size: 17px; font-weight: 750; line-height: 1.4; }
-  .online-rank-note { margin: 4px 0 0; color: var(--mm-muted, #6d6580); font-size: 12.5px; line-height: 1.65; }
+  .online-rank-note { margin: 4px 0 0; color: var(--mm-muted, #6a637b); font-size: 12.5px; line-height: 1.65; overflow-wrap: anywhere; }
   .online-rank-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-  .online-rank-tab { min-height: 44px; padding: 0 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 999px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); color: var(--mm-ink, #2c2540); font: inherit; font-size: 13px; font-weight: 650; line-height: 1.2; cursor: pointer; }
+  .online-rank-tab { min-height: 44px; max-width: 100%; padding: 0 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: 999px; background: var(--mm-surface-2, rgba(251, 249, 254, .62)); color: var(--mm-ink, #2c2540); font: inherit; font-size: 13px; font-weight: 650; line-height: 1.2; cursor: pointer; overflow-wrap: anywhere; }
   .online-rank-tab:hover { border-color: var(--mm-line-strong, rgba(56, 35, 98, .22)); }
-  .online-rank-tab:focus-visible { outline: 3px solid var(--mm-focus, #2b6fe0); outline-offset: 2px; }
   .online-rank-tab[aria-pressed="true"] { border-color: var(--mm-brand, #7c5cbf); background: var(--mm-brand-soft, #ece5fa); color: var(--mm-brand-strong, #6446aa); }
-  .online-rank-go-note { margin: 0; color: var(--mm-muted, #6d6580); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
-  .online-rank-go-note[hidden] { display: none; }
-  .online-rank-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; min-height: 1.5em; }
-  .online-rank-msg { margin: 0; color: var(--mm-muted, #6d6580); font-size: 13.5px; text-align: center; line-height: 1.7; overflow-wrap: anywhere; }
+  .online-rank-msg { margin: 0; color: var(--mm-muted, #6a637b); font-size: 13.5px; text-align: center; line-height: 1.7; overflow-wrap: anywhere; }
+  .online-rank-play { justify-self: center; }
   .online-rank-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   .online-rank-list:empty { display: none; }
   .online-rank-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border: 1px solid var(--mm-line, rgba(56, 35, 98, .14)); border-radius: var(--mm-radius-sm, 14px); background: var(--mm-surface-2, rgba(251, 249, 254, .62)); text-align: left; }
-  .online-rank-place { color: var(--mm-muted, #6d6580); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+  .online-rank-place { color: var(--mm-muted, #6a637b); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
   .online-rank-who { min-width: 0; display: grid; gap: 2px; }
   .online-rank-name { min-width: 0; color: var(--mm-ink, #2c2540); font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
-  .online-rank-time { color: var(--mm-muted, #6d6580); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  .online-rank-time { color: var(--mm-muted, #6a637b); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
   .online-rank-wins { color: var(--mm-brand-strong, #6446aa); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 14px; font-weight: 750; white-space: nowrap; }
-  .online-rank-foot { margin: 0; color: var(--mm-muted, #6d6580); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
-  .online-rank-status [hidden] { display: none; }
+  .online-rank-foot { margin: 0; color: var(--mm-muted, #6a637b); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 </style>
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
@@ -99,17 +132,17 @@
 <link rel="canonical" href="https://maomaowang.top/games/ranking.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="星屑小站">
-<meta property="og:title" content="大家的成绩 · 星屑小站">
-<meta property="og:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋、井字棋等游戏的全站成绩。">
+<meta property="og:title" content="小游戏成绩榜 · 本地成绩与联机胜场 · 星屑小站">
+<meta property="og:description" content="毛毛的小游戏成绩榜：本地成绩榜，以及国际象棋、五子棋、围棋、井字棋（消失版）联机胜场榜；2048、贪吃蛇、大鱼吃小鱼、打字测试、猜数字、飞行棋、大富翁、中国象棋、军旗也能在游戏大厅玩到。">
 <meta property="og:url" content="https://maomaowang.top/games/ranking.html">
 <meta property="og:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="大家的成绩 · 星屑小站 分享图">
+<meta property="og:image:alt" content="小游戏成绩榜 · 星屑小站 分享图">
 <meta property="og:locale" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="大家的成绩 · 星屑小站">
-<meta name="twitter:description" content="毛毛的小游戏成绩榜：2048、贪吃蛇、打字、猜数字、五子棋、象棋、井字棋等游戏的全站成绩。">
+<meta name="twitter:title" content="小游戏成绩榜 · 本地成绩与联机胜场 · 星屑小站">
+<meta name="twitter:description" content="毛毛的小游戏成绩榜：本地成绩榜，以及国际象棋、五子棋、围棋、井字棋（消失版）联机胜场榜；2048、贪吃蛇、大鱼吃小鱼、打字测试、猜数字、飞行棋、大富翁、中国象棋、军旗也能在游戏大厅玩到。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-ranking.png?v=2">
 </head>
 
@@ -122,697 +155,860 @@
   <!-- 区块：页面标题区（静态文案）—— 返回游戏大厅链接 /games.html，不读写数据。 -->
   <section class="mm-page-hero">
     <div class="mm-container">
-      <!-- 标题区使用普通访客视角的「大家的成绩」，不用夸张的全球榜单说法和英文装饰小标。 -->
       <h1>大家的成绩</h1>
-      <p class="mm-lead">全站小游戏的上榜记录都在这儿。看看大家玩到了多少，也可以自己来一局。</p>
+      <p class="mm-lead">同一个页面看两类榜单：本地成绩榜看全站成绩，联机胜场榜看真实账号的联机胜场。选分类或游戏看看大家玩到了多少，也可以自己来一局。</p>
       <div class="mm-hero-actions">
         <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../games.html">← 返回游戏大厅</a>
       </div>
     </div>
   </section>
 
-  <!-- 区块：排行榜面板 —— 绑定 gameSel（游戏下拉）、msg（状态提示）、list（榜单列表）；
-       「查看榜单」按钮 onclick 调用内联脚本的 refresh()；adminBtn 由脚本按 MMOwner 的真实站长身份决定是否显示，
-       点击跳转同目录 admin.html。榜单由脚本读 Firestore scores 后写入 #list。 -->
+  <!-- 区块：排行榜面板 —— 顶部两个一级 tab（本地成绩 / 联机胜场），面板内所有游戏名单由注册表动态生成。
+       本地 tab：分类筛选、游戏下拉、游戏列表、状态行、榜单；管理入口由 MMOwner 真实站长身份控制显隐（仅体验，不授权）。
+       联机 tab：联机游戏 chips（注册表联机胜场榜能力）、状态行、去玩链接、胜场列表；首次打开该 tab 才请求，互不合并数据。 -->
   <section class="mm-section mm-section--tight">
     <div class="mm-container">
       <div class="mm-card mm-rank-panel">
-        <div class="mm-rank-controls">
-          <label class="mm-sr-only" for="gameSel">选择游戏</label>
-          <select id="gameSel" class="mm-select"></select>
-          <button type="button" class="mm-btn mm-btn--sm" onclick="refresh()">看看成绩</button>
+        <div class="rank-tabs" role="tablist" aria-label="榜单类型">
+          <button type="button" class="rank-tab" id="tab-local" role="tab" aria-selected="true" aria-controls="panel-local" tabindex="0" data-rank-tab="local">本地成绩</button>
+          <button type="button" class="rank-tab" id="tab-online" role="tab" aria-selected="false" aria-controls="panel-online" tabindex="-1" data-rank-tab="online">联机胜场</button>
         </div>
-        <!-- #rankStage 同时包住加载/错误/空榜提示和榜单，只对这个结果区做淡出→换文案/换榜→淡入；上方选游戏和“查看榜单”按钮不在淡出范围内，仍可快速操作。 -->
-        <div id="rankStage" class="mm-rank-stage">
-          <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">正在看大家的成绩…</p>
-          <div id="list" class="mm-rank-list"></div>
+
+        <!-- 本地成绩面板：默认显示 -->
+        <div class="rank-panel" id="panel-local" role="tabpanel" aria-labelledby="tab-local" data-rank-panel="local" data-state="loading">
+          <div class="rank-filter-row">
+            <span class="rank-filter-label" id="localCatLabel">分类</span>
+            <div class="rank-filter" id="localCatFilters" role="group" aria-labelledby="localCatLabel"></div>
+          </div>
+          <div class="mm-rank-controls">
+            <label class="mm-sr-only" for="gameSel">选择游戏</label>
+            <select id="gameSel" class="mm-select"></select>
+            <button type="button" class="mm-btn mm-btn--sm" id="localRefresh">刷新</button>
+          </div>
+          <div class="rank-game-row">
+            <span class="rank-filter-label" id="localGameListLabel">按游戏看</span>
+            <div class="rank-game-list" id="localGameList" role="group" aria-labelledby="localGameListLabel"></div>
+          </div>
+          <!-- #rankStage 同时包住加载/错误/空榜提示和榜单；#list 为空时由 .mm-rank-list:empty 隐藏。 -->
+          <div id="rankStage" class="mm-rank-stage">
+            <div class="rank-status">
+              <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">正在看大家的成绩…</p>
+              <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="localRetry" hidden>重试</button>
+            </div>
+            <div id="list" class="mm-rank-list"></div>
+          </div>
+        </div>
+
+        <!-- 联机胜场面板：默认隐藏；首次打开才加载当前选中的联机游戏 -->
+        <div class="rank-panel" id="panel-online" role="tabpanel" aria-labelledby="tab-online" data-rank-panel="online" data-state="idle" hidden>
+          <div class="online-rank-head">
+            <div>
+              <h2 id="onlineRankTitle">联机胜场</h2>
+              <p class="online-rank-note" id="onlineRankNote">只统计真实账号联机对局的服务端确认胜场，游客不上榜；按胜场从高到低，最多显示 50 名；围棋只记胜场，不按目数计分（本地围棋榜仍按目）。休闲榜，仅供娱乐，不防作弊。</p>
+            </div>
+            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="onlineRankRefresh">刷新</button>
+          </div>
+          <div class="online-rank-tabs" id="onlineGameTabs" role="group" aria-label="选择联机游戏"></div>
+          <div class="rank-status">
+            <p class="online-rank-msg" id="onlineRankMsg" role="status" aria-live="polite">正在加载联机胜场…</p>
+            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="onlineRankRetry" hidden>重试</button>
+          </div>
+          <a class="rank-play-btn online-rank-play" id="onlinePlayLink" href="#" hidden>去玩 →</a>
+          <ol class="online-rank-list" id="onlineRankList" aria-label="联机胜场榜（按胜场从高到低，最多 50 名）" aria-busy="false"></ol>
+          <p class="online-rank-foot" id="onlineRankFoot">成绩来自服务端结算的账号联机对局，按胜场从高到低最多显示 50 名；联机胜场榜与本地成绩榜相互独立，不读取也不合并本地成绩数据。</p>
         </div>
       </div>
       <!-- 这里初始用内联 style display:none 藏起管理按钮，避免普通访客先看到再闪烁消失；
            仅改按钮显示，不代表授权，真正的后台访问由站长身份与规则/API 校验。属性内不便插注释。 -->
       <button id="adminBtn" class="mm-btn mm-btn--soft mm-btn--sm mm-admin-fab" style="display:none" onclick="location.href='admin.html'"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-settings.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 管理</button>
-      <!-- 说明：榜单数据来自 Firestore；站长登录后可能显示「管理」入口 -->
-    </div>
-  </section>
-
-  <!-- 区块：联机胜场独立分区 —— 账号登录联机（真实账号）的 4 款棋类服务端确认胜场；数据来自后端
-       GET /api/online/leaderboard（只读），不并入上方本地榜、不读写 Firestore scores；免登录游客永不上榜。
-       加载/失败/空榜只更新 #onlineRankMsg / #onlineRankList / #onlineRankRetry，不影响本地榜。 -->
-  <section class="mm-section mm-section--tight" aria-labelledby="onlineRankTitle">
-    <div class="mm-container">
-      <div class="mm-card mm-rank-panel online-rank-panel">
-        <div class="online-rank-head">
-          <div>
-            <h2 id="onlineRankTitle">联机胜场</h2>
-            <p class="online-rank-note">账号登录联机（真实账号）成绩，免登录游客不上榜；休闲榜，仅供娱乐，不防作弊。</p>
-          </div>
-          <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="onlineRankRefresh">刷新</button>
-        </div>
-        <div class="online-rank-tabs" role="group" aria-label="选择联机游戏">
-          <button type="button" class="online-rank-tab" data-online-game="chess" aria-pressed="true">国际象棋</button>
-          <button type="button" class="online-rank-tab" data-online-game="gomoku" aria-pressed="false">五子棋</button>
-          <button type="button" class="online-rank-tab" data-online-game="go" aria-pressed="false">围棋</button>
-          <button type="button" class="online-rank-tab" data-online-game="tictactoe" aria-pressed="false">井字棋</button>
-        </div>
-        <p class="online-rank-go-note" id="onlineRankGoNote" hidden>联机榜只记录服务端确认的胜场，不按目数计分（本地围棋榜仍按目）。</p>
-        <div class="online-rank-status">
-          <p class="online-rank-msg" id="onlineRankMsg" role="status" aria-live="polite">正在加载联机胜场…</p>
-          <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="onlineRankRetry" hidden>重试</button>
-        </div>
-        <ol class="online-rank-list" id="onlineRankList" aria-label="联机胜场榜（按胜场从高到低，最多 50 名）" aria-busy="false"></ol>
-        <p class="online-rank-foot">成绩来自服务端结算的账号联机对局，按胜场从高到低最多显示 50 名；联机围棋只计服务端确认的胜场。本分区独立于上方本地成绩榜，不影响 9 款本地成绩的含义与展示。</p>
-      </div>
     </div>
   </section>
 </main>
 
-<!-- 区块：本地榜内联脚本 —— 上方本地榜（9 款，Firestore scores）的数据逻辑；下方「联机胜场」分区由页面末尾独立的第二段内联脚本负责，两者互不读写对方数据。页面另有上方仅本页用的最小 <style> 布局，按钮显隐样式在属性里。
-     依赖 DOM：#gameSel、#msg、#list、#adminBtn；依赖浏览器 localStorage、TextDecoder、fetch、
-     AbortController 与 Firestore REST（FS_BASE 只是项目地址，FS_KEY 是公开 Web API key，不是管理密钥）。
-     所有远程调用均为只读 GET；失败时只更新页面提示，不改云端或本地持久化数据。 -->
+<!-- 区块：排行榜统一内联脚本 —— 数据 provider 与页面状态控制器分离：
+     LocalScoresProvider：Firestore REST 只读（vips + scores 分页），解析时按注册表上限过滤并记录旧异常；
+     OnlineWinsProvider：GET /api/online/leaderboard?game=（超时/HTTP/坏数据可重试），不读写 Firestore；
+     控制器：两个一级 tab、分类/游戏筛选、统一 loading/ready/empty/error 状态、键盘可操作的 tab 与 chips。
+     依赖 DOM：#tab-local/#tab-online、#panel-local/#panel-online、#localCatFilters、#gameSel、#localGameList、
+     #msg/#list/#localRetry/#localRefresh、#onlineGameTabs/#onlineRankMsg/#onlineRankList/#onlineRankRetry/
+     #onlineRankRefresh/#onlinePlayLink、#adminBtn；依赖浏览器 localStorage、TextDecoder、fetch、AbortController；
+     站点全局：MMGameRegistry、MMOwner、MMTransition、MMIcon、FS_BASE/FS_KEY（公开配置）；不写任何云端或本地存储数据。 -->
 <script>
 /* ============================================================================
-   内联脚本：games/ranking.html 排行榜渲染
-   【用途】建游戏下拉框（默认「全部游戏 · 总览」），先取呼吸灯名单，再分页取 scores、按游戏归类并排序；总览每个游戏展示前 3 条，选中单个游戏时展示前 20 名。
-   【加载与调用】页面解析到这里立即执行；「查看榜单」按钮的 onclick 调用 refresh()。
-   【依赖】DOM：#gameSel（选择游戏）、#msg（加载/错误/空榜提示）、#list（榜单容器）、
-   #adminBtn（站长管理入口）；浏览器全局：fetch、AbortController、TextDecoder、localStorage；
-   站点全局：MMOwner、MMTransition、MMIcon；Firestore REST 公开配置 FS_BASE/FS_KEY；
-   本地存储键 playerName（玩家昵称，仅用于体验补充，不作权限判断）。
-   【主要流程】① 定义游戏与单位 → ② 插入总览选项并填充游戏下拉框 → ③ refresh 先 loadVip 再 loadRank →
-   → ④ fetchAllScores 逐页拉成绩（达到 60 页上限时标记 truncated 并补拉自己的文档）→ ⑤ 按文档名去重、解码 docId，只保留适合公开上榜的正数有效成绩 →
-   → ⑥ 按各游戏 best 规则排序：总览渲染全部游戏卡片（有成绩的排前、空榜给邀请语），单游戏渲染前 20，昵称一律转义。
-   【权限与边界】读接口对所有访客公开；这里不做写操作，也不删除云端疑似试玩记录，只在公开展示层过滤。管理按钮是否显示由 MMOwner 判断，
-   是交互体验而非授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。
-   【修改注意】保留字段名、hex 文档 ID 编码、分页上限、每页超时和展示前 20 名的约定；
-   不要往昵称 innerHTML 拼接处移除 escHtml 转义，不要把公开 Web API key 误当秘密。
-   这里位于 HTML 内，改共享脚本缓存时按项目流程处理；不要改 ?v= 数值除非确实改了对应资源。
+   内联脚本：games/ranking.html 排行榜
+   【用途】按注册表渲染两个一级 tab：本地成绩（Firestore scores）与联机胜场（/api/online/leaderboard）。
+   【加载与调用】页面解析到这里立即执行；先构建筛选控件与联机 chips，再加载本地榜；联机 tab 首次打开才请求。
+   【权限与边界】读接口对所有访客公开；这里不做写操作，也不删除云端疑似试玩记录，只在公开展示层过滤并记录；
+   管理按钮是否显示由 MMOwner 判断，是交互体验而非授权；真正的写/删/改名单权限在 firestore.rules 与站长后台 API。
+   【修改注意】保留字段名、hex 文档 ID 编码、分页上限、每页超时和展示前 20 名的约定；不要往 innerHTML 拼接处移除
+   escHtml 转义；联机列表只用 textContent 写入 name/wins/updatedAt；不要在注释里写 script 结束标签字面量。
    ========================================================================== */
-// Firestore 直连配置(与 report.js 相同)
-// FS_BASE：Firestore REST 的项目文档集合根地址；FS_KEY：Firebase Web 端公开 API key，
-// 用于标识项目（不是站长或管理密钥，规则仍按访问者身份与校验决定能否写入）。
-const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents";
-const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
-const OWNER = "毛毛";   // 默认呼吸灯名字（兜底）
+(function () {
+  "use strict";
 
-// 呼吸灯名单（默认先含毛毛；从 Firestore special/vips 读取，站长登录时自动加自己当前名字）
-// VIP 用 Set 保存不重复的名字（区分大小写），命中者在榜单上加皇冠与 owner 高亮样式。
-let VIP = new Set([OWNER]);
-// 是否真实站长由 site-config.js 的 MMOwner 统一判断（真实 Firebase User + UID 相等 + emailVerified === true）。
-// 不读取可被篡改的 localStorage.authUser/昵称/邮箱；管理按钮默认隐藏，只有确认后才显示；普通用户/游客看不到入口。
-let mmIsOwner = false;
-if (window.MMOwner && typeof window.MMOwner.onChange === "function") {
+  // ===== 常量与注册表（游戏名单/分类/单位/上限/榜单能力全部来自注册表，本页不写死游戏名单）=====
+  // Firestore 直连配置(与 report.js 相同)
+  // FS_BASE：Firestore REST 的项目文档集合根地址；FS_KEY：Firebase Web 端公开 API key（不是管理密钥）。
+  var FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents";
+  var FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
+  var OWNER = "毛毛";   // 默认呼吸灯名字（兜底）
+  var DEFAULT_API_BASE = "https://maomao-admin-api.onrender.com";
+  var ONLINE_TIMEOUT_MS = 15000;
+  var PAGE_SIZE = 300, MAX_PAGES = 60, PAGE_TIMEOUT_MS = 12000, PLAYER_TIMEOUT_MS = 8000;
+
+  var Registry = window.MMGameRegistry || null;
+  var localGames = Registry && typeof Registry.localLeaderboardGames === "function" ? Registry.localLeaderboardGames() : [];
+  var onlineGames = Registry && typeof Registry.onlineLeaderboardGames === "function" ? Registry.onlineLeaderboardGames() : [];
+  var localById = {}, onlineById = {};
+  localGames.forEach(function (g) { localById[g.id] = g; });
+  onlineGames.forEach(function (g) { onlineById[g.id] = g; });
+
+  // 呼吸灯名单（默认先含毛毛；从 Firestore special/vips 读取，站长登录时自动加自己当前名字）
+  // VIP 用 Set 保存不重复的名字（区分大小写），命中者在榜单上加皇冠与 owner 高亮样式。
+  var VIP = new Set([OWNER]);
+  // 是否真实站长由 site-config.js 的 MMOwner 统一判断（真实 Firebase User + UID 相等 + emailVerified === true）。
+  // 不读取可被篡改的 localStorage.authUser/昵称/邮箱；管理按钮默认隐藏，只有确认后才显示；普通用户/游客看不到入口。
+  var mmIsOwner = false;
+  if (window.MMOwner && typeof window.MMOwner.onChange === "function") {
     window.MMOwner.onChange(function (ok) {
-        mmIsOwner = ok === true;
-        var adminBtn = document.getElementById("adminBtn");
-        if (adminBtn) adminBtn.style.display = mmIsOwner ? "" : "none";
-        if (mmIsOwner) {
-            // 站长当前昵称也加入本机呼吸灯高亮（沿用原体验；不需要写任何数据）。
-            try { var ownerPlayer = localStorage.getItem("playerName"); if (ownerPlayer) VIP.add(ownerPlayer); } catch (e) {}
-        }
+      mmIsOwner = ok === true;
+      var adminBtn = document.getElementById("adminBtn");
+      if (adminBtn) adminBtn.style.display = mmIsOwner ? "" : "none";
+      if (mmIsOwner) {
+        // 站长当前昵称也加入本机呼吸灯高亮（沿用原体验；不需要写任何数据）。
+        try { var ownerPlayer = localStorage.getItem("playerName"); if (ownerPlayer) VIP.add(ownerPlayer); } catch (e) {}
+      }
     });
-}
+  }
 
-// 玩家名公开可写，展示时必须转义（防 XSS）
-/**
- * 把玩家昵称等文本转义成可以安全拼进 innerHTML 的 HTML 文本。
- * @param {*} s 任意待展示值；null/undefined/空串都按空文本处理。
- * @returns {string} &、小于号、大于号、双引号、单引号被替换为 HTML 实体后的字符串。
- * 纯函数，不写 DOM；先转 & 再转其他字符，避免已生成的实体被二次转义破坏。
- * 防的是存储型 XSS（跨站脚本）：昵称里的标签会被当文字显示，而不是作为页面代码执行。
- */
-function escHtml(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+  var diagnostics = { local: null, online: null };
+  window.MMRankDiagnostics = diagnostics;
 
-// 管理员入口显隐统一由上面的 MMOwner.onChange 控制（代码在 VIP 定义之后），不使用 localStorage 邮箱/昵称判断。
+  // ===== 纯函数/小工具 =====
+  /**
+   * 把玩家昵称等文本转义成可以安全拼进 innerHTML 的 HTML 文本。
+   * @param {*} s 任意待展示值；null/undefined/空串都按空文本处理。
+   * @returns {string} &、小于号、大于号、双引号、单引号被替换为 HTML 实体后的字符串。
+   * 纯函数，不写 DOM；先转 & 再转其他字符，避免已生成的实体被二次转义破坏。
+   * 防的是存储型 XSS：昵称里的标签会被当文字显示，而不是作为页面代码执行。
+   */
+  function escHtml(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 
-// 游戏定义(与服务器 GAMES 一致; best=min 越小越好如猜数字, max 越大越好)
-// GAMES 的键就是 scores 文档里的 game 字段与下拉框 value；改键名或增删游戏需与
-// games/report.js、firestore.rules 的 gameOk 白名单、游戏上报端同时对齐。
-// best："max" 表示分数越大越好，降序排；"min" 只用于猜数字（用次数计成绩，越少越好），升序排。
-// label 是下拉可见文字，unit 是成绩后面的单位，只影响展示，不参与排序。
-const GAMES = {
-    "2048":  { label: "2048",    best: "max", unit: "分" },
-    "snake": { label: "贪吃蛇",  best: "max", unit: "分" },
-    "typing":{ label: "打字",    best: "max", unit: "字/分" },
-    "guess": { label: "猜数字",  best: "min", unit: "次" },
-    "gomoku":{ label: "五子棋",  best: "max", unit: "连胜" },
-    "chess": { label: "象棋",    best: "max", unit: "连胜" },
-    "fish":  { label: "捕鱼",    best: "max", unit: "分" },
-    "go":    { label: "围棋",    best: "max", unit: "目" },
-    "tictactoe": { label: "井字棋", best: "max", unit: "胜" }
-};
+  /** 受信任的站点图标助手可能还没加载完（defer）：拿不到就返回空串，不影响文字与榜单。 */
+  function iconImg(slug, cls) {
+    try {
+      if (window.MMIcon && typeof window.MMIcon.img === "function") return window.MMIcon.img(slug, cls);
+    } catch (e) {}
+    return "";
+  }
 
-// 各游戏公开成绩的合理上限（与 report.js GAME_LIMITS、firestore.rules goodScore 对齐；公开榜只收 >0 的分数）。
-// 下限固定为 1：0 分记录（云端旧空记录/未得分局）不作为公开榜成绩，但游戏内“已上传 0 分”仍由提示如实说明。
-const SCORE_LIMITS = {
-    "2048": 10000000,
-    "snake": 400,
-    "typing": 3000,
-    "guess": 100000,
-    "gomoku": 1000000,
-    "chess": 1000000,
-    "fish": 10000000,
-    "go": 1000000,
-    "tictactoe": 1000000
-};
+  /** 把注册表里的游戏 href（形如 games/xxx.html）转成 /games/ 目录下的相对地址。 */
+  function gameHref(g) {
+    var href = String((g && g.href) || "").replace(/^\/+/, "").replace(/^games\//, "");
+    return href || ((g && g.id ? g.id : "games") + ".html");
+  }
+  function categoryName(catId) {
+    var c = Registry && typeof Registry.categoryById === "function" ? Registry.categoryById(catId) : null;
+    return c ? c.name : "";
+  }
 
-// 公开上榜资格：昵称非空、分数是有限数且 >0，且不超过对应游戏的 SCORE_LIMITS（见 isValidRankScore）。
-// 不按昵称排除任何人（站长默认名“毛毛”的真实成绩也会正常显示）；只影响公开页面的展示过滤，
-// 不改云端记录、站长后台、游戏上报与 Firestore 规则，也不删除任何成绩。
-function isPublicScore(name, score) {
+  // 本地榜元数据：显示名/排序方向/单位/上限/href/分类全部取自注册表；缺游戏返回 null。
+  function localMeta(gameId) {
+    var g = localById[gameId];
+    if (!g) return null;
+    var lb = g.leaderboard.local;
+    return {
+      id: g.id,
+      label: g.name,
+      best: lb.best === "min" ? "min" : "max",
+      unit: lb.unit || "",
+      max: lb.max,
+      href: gameHref(g),
+      category: g.category
+    };
+  }
+  // 联机榜元数据：显示名/href/返回条数上限取自注册表；缺游戏返回 null。
+  function onlineMeta(gameId) {
+    var g = onlineById[gameId];
+    if (!g) return null;
+    var lb = g.leaderboard.online;
+    return { id: g.id, label: g.name, href: gameHref(g), limit: typeof lb.limit === "number" && lb.limit > 0 ? lb.limit : 50 };
+  }
+
+  // 各游戏公开成绩的合理上限（与 report.js GAME_LIMITS、firestore.rules goodScore 对齐；公开榜只收 >0 的分数）。
+  // 下限固定为 1：0 分记录（云端旧空记录/未得分局）不作为公开榜成绩；上限从注册表读取，避免两处写死。
+  var SCORE_LIMITS = {};
+  localGames.forEach(function (g) { SCORE_LIMITS[g.id] = g.leaderboard.local.max; });
+
+  /**
+   * 公开上榜资格：昵称非空、分数是有限数且 >0（见 isValidRankScore 再加各游戏上限）。
+   * 不按昵称排除任何人（站长默认名“毛毛”的真实成绩也会正常显示）；只影响公开展示过滤，
+   * 不改云端记录、站长后台、游戏上报与 Firestore 规则，也不删除任何成绩。
+   */
+  function isPublicScore(name, score) {
     return typeof name === "string" && name.trim() !== "" && Number.isFinite(score) && score > 0;
-}
+  }
 
-/**
- * 校验一条成绩是否能进入对应游戏的公开榜（在 isPublicScore 基础上加该游戏的合理上限）。
- * @param {string} game GAMES 里的游戏 id；@param {*} name 展示昵称；@param {*} score 数值分数。
- * @returns {boolean} 游戏已知、昵称非空、分数是 >0 的有限数且不超过 SCORE_LIMITS[game] 时为 true。
- * 纯函数；越界/NaN/负分/空名直接丢弃，不抛错；上限与上报端、Firestore 规则一致，避免异常旧数据污染排序。
- */
-function isValidRankScore(game, name, score) {
+  /**
+   * 校验一条成绩是否能进入对应游戏的公开榜（在 isPublicScore 基础上加注册表里的合理上限）。
+   * @param {string} game 本地榜游戏 id；@param {*} name 展示昵称；@param {*} score 数值分数。
+   * @returns {boolean} 游戏有本地成绩榜能力、昵称非空、分数是 >0 的有限数且不超过 SCORE_LIMITS[game] 时为 true。
+   * 纯函数；越界/NaN/负分/空名直接丢弃，不抛错；上限与上报端、Firestore 规则一致，避免异常旧数据污染排序。
+   */
+  function isValidRankScore(game, name, score) {
     if (!isPublicScore(name, score)) return false;
-    const max = SCORE_LIMITS[game];
+    var max = SCORE_LIMITS[game];
     return typeof max === "number" && score <= max;
-}
+  }
 
-// ===== 本周目标 / 挑战提示（纯前端常量，不写数据库、不是成绩、不影响排序）=====
-// 每个游戏一个固定挑战目标 + 一句玩法提示；达到规则沿用 GAMES.best（guess 次数 ≤ target，其余分数 ≥ target）。
-// 判定“已有玩家达标”只用云端真实成绩；没有成绩时显示“等你来挑战”。改目标/提示只改这里，不要接云端或写分。
-// href 相对 /games/ 目录，指向对应游戏页；改游戏 URL 时同步这里。
-const CHALLENGES = {
-    "2048":  { href: "2048.html",     target: 5000, hint: "先凑出一个 512，再慢慢滚雪球。" },
-    "snake": { href: "snake.html",    target: 25,   hint: "别急着加速，先把路线绕顺。" },
-    "typing":{ href: "typing.html",   target: 60,   hint: "准确比手快更重要，标点也算字。" },
-    "guess": { href: "guess.html",    target: 6,    hint: "每次先从中间的数猜起。" },
-    "gomoku":{ href: "gomoku.html",   target: 3,    hint: "先占中间，留意对手的活三。" },
-    "chess": { href: "chess.html",    target: 3,    hint: "先保护好自己的王，再想着吃子。" },
-    "fish":  { href: "fish.html",     target: 15,   hint: "挑比自己小的鱼，别贴大鱼太近。" },
-    "go":    { href: "go/index.html", target: 100,  hint: "先把角守住，再往边上发展。" },
-    "tictactoe": { href: "tictactoe.html", target: 3, hint: "每人最多 3 颗，下第 4 颗时最早的那颗会消失，先看清再落子。" }
-};
+  // ===== 本周目标 / 挑战提示（纯前端常量，不写数据库、不是成绩、不影响排序）=====
+  // 每个本地榜游戏一个固定挑战目标 + 一句玩法提示；达到规则沿用注册表的 local.best
+  // （guess 次数 ≤ target，其余分数 ≥ target）。href 一律用注册表里的游戏入口，不在这里重复写。
+  var CHALLENGES = {
+    "2048":  { target: 5000, hint: "先凑出一个 512，再慢慢滚雪球。" },
+    "snake": { target: 25,   hint: "别急着加速，先把路线绕顺。" },
+    "typing":{ target: 60,   hint: "准确比手快更重要，标点也算字。" },
+    "guess": { target: 6,    hint: "每次先从中间的数猜起。" },
+    "gomoku":{ target: 3,    hint: "先占中间，留意对手的活三。" },
+    "chess": { target: 3,    hint: "先保护好自己的王，再想着吃子。" },
+    "fish":  { target: 15,   hint: "挑比自己小的鱼，别贴大鱼太近。" },
+    "go":    { target: 100,  hint: "先把角守住，再往边上发展。" },
+    "tictactoe": { target: 3, hint: "每人最多 3 颗，下第 4 颗时最早的那颗会消失，先看清再落子。" }
+  };
 
-/**
- * 给数值加千分位分隔（纯展示用，不改变数值）。
- * @param {number} n 要格式化的数字；@returns {string} 如 5000 → "5,000"。
- */
-function formatGoalNum(n) {
+  /** 数值加千分位分隔（纯展示用，不改变数值）。 */
+  function formatGoalNum(n) {
     return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
+  }
+  /** 目标文案：min 玩法用 ≤，其余沿用原样式（如“5,000 分”）。 */
+  function goalTargetText(meta, c) {
+    return (meta.best === "min" ? "≤ " : "") + formatGoalNum(c.target) + " " + (meta.unit || "");
+  }
 
-/**
- * 生成某游戏的“本周目标 / 挑战提示 / 去玩按钮”HTML 片段（总览卡片与单游戏视图共用）。
- * @param {string} gid 游戏 id；@param {Array<object>} entries 已按展示规则排序的真实成绩数组（可为空）。
- * @returns {string} 已转义的 HTML 片段；未配置游戏返回空串。
- * 纯函数、只读常量：achieved 只根据真实第一名成绩判断，不伪造分数/玩家。
- */
-function challengeHtml(gid, entries) {
-    const meta = GAMES[gid], c = CHALLENGES[gid];
+  /**
+   * 生成某游戏的“本周目标 / 挑战提示 / 去玩按钮”HTML 片段（总览卡片与单游戏视图共用）。
+   * @param {string} gid 本地榜游戏 id；@param {Array<object>} entries 已按展示规则排序的真实成绩数组（可为空）。
+   * @returns {string} 已转义的 HTML 片段；未配置游戏返回空串。
+   * 纯函数、只读常量：achieved 只根据真实第一名成绩判断，不伪造分数/玩家。
+   */
+  function challengeHtml(gid, entries) {
+    var meta = localMeta(gid), c = CHALLENGES[gid];
     if (!meta || !c) return "";
-    const best = entries && entries.length ? entries[0].score : null;
-    const achieved = best !== null && (meta.best === "min" ? best <= c.target : best >= c.target);
-    const goalText = (meta.best === "min" ? "≤ " : "") + formatGoalNum(c.target) + " " + (meta.unit || "");
-    const state = best === null ? "等你来挑战" : (achieved ? "已有玩家达标" : "还没人达标");
+    var best = entries && entries.length ? entries[0].score : null;
+    var achieved = best !== null && (meta.best === "min" ? best <= c.target : best >= c.target);
+    var goalText = goalTargetText(meta, c);
+    var state = best === null ? "等你来挑战" : (achieved ? "已有玩家达标" : "还没人达标");
     return '<div class="rank-goal-row">' +
         '<span class="rank-goal">本周目标：<strong>' + escHtml(goalText) + '</strong></span>' +
         '<span class="rank-goal-state' + (achieved ? " is-done" : "") + '">' + escHtml(state) + '</span>' +
         '</div>' +
         '<p class="rank-hint">挑战提示：' + escHtml(c.hint) + '</p>' +
-        '<a class="rank-play-btn" href="' + escHtml(c.href) + '">去玩 ' + escHtml(meta.label) + ' →</a>';
-}
+        '<a class="rank-play-btn" href="' + escHtml(meta.href) + '">去玩 ' + escHtml(meta.label) + ' →</a>';
+  }
 
-// 每次刷新先取一个递增编号：旧请求即使晚回来，也不能用旧游戏的成绩覆盖用户最新一次选择。
-let rankSeq = 0;
-// 最近一次真正发起榜单读取的时间（毫秒时间戳）；切回标签页/窗口聚焦时用于节流，避免抖动式重复请求。
-let lastRankLoadAt = 0;
+  // 每次刷新先取一个递增编号：旧请求即使晚回来，也不能用旧游戏的成绩覆盖用户最新一次选择。
+  var localSeq = 0;
+  var onlineSeq = 0;
+  // 最近一次真正发起本地榜单读取的时间（毫秒时间戳）；切回标签页/窗口聚焦时用于节流，避免抖动式重复请求。
+  var lastRankLoadAt = 0;
 
-/**
- * 对榜单结果区（#msg 与 #list 的父容器 #rankStage）做一次“淡出 → mutate → 淡入”。
- * 复用全站 MMTransition.swap 与公共透明类/token；同一 #rankStage 上新的调用会让旧的淡出回调作废，减少快速连点造成的闪烁叠层。
- * 没有过渡脚本/旧缓存页面时直接执行 mutate；用户开启 prefers-reduced-motion 时公共 swap 内部也会同步执行，功能不依赖动画。
- * @param {Function} mutate 在淡出到最暗时同步更新提示与榜单；@returns {void}
- */
-function withRankTransition(mutate) {
-    const stage = document.getElementById("rankStage");
-    const T = window.MMTransition;
+  /**
+   * 对榜单结果区做一次“淡出 → mutate → 淡入”，复用全站 MMTransition.swap；
+   * 同一容器上新的调用会让旧的淡出回调作废，减少快速连点造成的闪烁叠层。
+   * 没有过渡脚本/旧缓存页面时直接执行 mutate；用户开启 prefers-reduced-motion 时公共 swap 内部会同步执行。
+   */
+  function withRankTransition(mutate) {
+    var stage = document.getElementById("rankStage");
+    var T = window.MMTransition;
     if (!stage || !T || typeof T.swap !== "function") { mutate(); return; }
     T.swap(stage, mutate);
-}
+  }
+  /** 结果出来后再淡出/写入；若期间用户又刷新（localSeq 已变），过期结果直接丢弃。 */
+  function showRankResult(seq, mutate) {
+    if (seq !== localSeq) return;
+    withRankTransition(function () { if (seq === localSeq) mutate(); });
+  }
 
-/**
- * 等某轮只读请求真正返回后，再淡出当前加载/旧结果、写入这一轮的新榜单或空榜/错误提示并淡入。
- * @param {number} seq 该请求所属的刷新编号；@param {Function} mutate 写 #msg/#list 的函数。
- * @returns {void}；若期间用户又点过“查看榜单”（rankSeq 已变），过期结果直接丢弃，不排过渡也不改界面。
- */
-function showRankResult(seq, mutate) {
-    if (seq !== rankSeq) return;
-    withRankTransition(function () { if (seq === rankSeq) mutate(); });
-}
+  // ===== 通用状态视图（本地 / 联机两个 tab 共用同一套 loading/ready/empty/error 状态与样式）=====
+  /**
+   * @param {HTMLElement} msgEl 状态文字元素；@param {HTMLElement} retryEl 重试按钮；
+   * @param {HTMLElement} panelEl 面板（写 data-state 便于样式/测试区分状态）。
+   * @returns {{show:function(string,string):void}} show(kind,text) 会同步提示文字、重试按钮显隐与面板状态。
+   */
+  function makeStatus(msgEl, retryEl, panelEl) {
+    return {
+      show: function (kind, text) {
+        if (msgEl) msgEl.textContent = text;
+        if (retryEl) retryEl.hidden = kind !== "error";
+        if (panelEl) panelEl.setAttribute("data-state", kind);
+      }
+    };
+  }
 
-// 游戏下拉框（默认先看全部游戏总览）
-// 第一个选项是总览 value="all"；之后遍历 GAMES 的自身可枚举键，按定义顺序为每个游戏创建 option。
-// 用 createElement/textContent 而非拼 HTML：值来自常量表，这里只是更稳妥的 DOM 写法。
-// opt.value 是提交用的游戏 id，opt.textContent 是给用户看的名称。填完立即首次刷新。
-let gameSel = document.getElementById("gameSel");
-let overviewOpt = document.createElement("option");
-overviewOpt.value = "all"; overviewOpt.textContent = "全部游戏 · 总览";
-gameSel.appendChild(overviewOpt);
-for (let id in GAMES) {
-    let opt = document.createElement("option");
-    opt.value = id; opt.textContent = GAMES[id].label;
-    gameSel.appendChild(opt);
-}
-gameSel.value = "all";
-refresh();
-
-// 先加载呼吸灯名单，再渲染榜单
-/**
- * 刷新入口：先让当前结果区淡出，在最暗时切到“加载中...”并开始只读请求；拿到名单与成绩后再分阶段淡入加载文案/新榜单。
- * @returns {void} 不返回数据；异步结果写入 #msg/#list，由内部函数各自捕获错误。
- * 由页面初次加载与「查看榜单」按钮（内联 onclick）调用；名字必须保持全局可见。
- */
-function refresh(){
-    // 取号要在点击当下完成：淡出还会持续约 150ms，期间上一轮请求若返回，已经因为编号过期而不能抢先画旧榜。
-    const seq = ++rankSeq;
-    withRankTransition(function () {
-        // 只有最后一次点击对应的回调会执行（公共 swap 丢弃较早回调）；这里再验一次编号，防止旧淡入回调恢复已过期界面。
-        if (seq !== rankSeq) return;
-        const msg = document.getElementById("msg");
-        const list = document.getElementById("list");
-        // 先把提示改为加载中并隐藏旧列表（原逻辑）；此回调返回后公共 swap 会把这段加载提示淡入。
-        msg.innerText = "正在看大家的成绩…";
-        list.style.display = "none";
-        // 后续的名单与成绩读取保持原样；等名单结束后，且仍是这一轮最新刷新才加载榜单。
-        loadVip().then(function () { if (seq === rankSeq) loadRank(seq); });
-    });
-}
-
-// 自动刷新机制：用户从别的标签页/窗口回到排行榜时，若距离上次读取已超过 4 秒就自动刷新一次，
-// 这样刚上传的成绩切回来就能看到，不必手动点“看看成绩”。4 秒节流防止 focus 与 visibilitychange 连续触发重复请求；
-// 页面隐藏时不刷新；refresh() 内部有 rankSeq 保护，过期结果不会覆盖新结果。不轮询，不增加后台流量。
-/**
- * 页面重新可见/窗口重新聚焦时的节流刷新；无参数、无返回值。
- * 副作用：满足条件时调用 refresh()（会发只读 Firestore 请求并更新 #msg/#list）。
- */
-function autoRefreshIfStale(){
-    if (document.visibilityState === "hidden") return;
-    if (Date.now() - lastRankLoadAt < 4000) return;
-    refresh();
-}
-document.addEventListener("visibilitychange", function(){ if (!document.hidden) autoRefreshIfStale(); });
-window.addEventListener("focus", autoRefreshIfStale);
-
-/**
- * 读取 special/vips 文档的 names 列表，更新全局 VIP，并尝试把站长当前使用的昵称也加入本机高亮。
- * @returns {Promise<void>} 永远以已处理的结果结束：请求/解析失败在内部被捕获并保留兜底名单。
- * 副作用：更新模块级 VIP（Set）并触发用于展示；不写 Firestore、不写 localStorage。
- */
-function loadVip(){
-    // 公开读 REST：带 key 与路径;读取成功需 HTTP 2xx，否则抛错进入下面的兜底分支。
+  // ===== 本地数据 provider（Firestore REST 公开只读）=====
+  /**
+   * 读取 special/vips 文档的 names 列表，更新全局 VIP，并尝试把站长当前使用的昵称也加入本机高亮。
+   * @returns {Promise<void>} 永远以已处理的结果结束：请求/解析失败在内部被捕获并保留兜底名单。
+   * 副作用：更新模块级 VIP 并触发用于展示；不写 Firestore、不写 localStorage。
+   */
+  function loadVip(){
     return fetch(FS_BASE + "/special/vips?key=" + FS_KEY)
     .then(function(r){ if(!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .then(function(d){
-        // Firestore REST 的 JSON 结构为 fields.names.arrayValue.values[]，逐项取 stringValue；
-        // 字段或数组缺失时用空数组，随后 filter(Boolean) 去掉空字符串等假值，避免空名亮灯。
-        // names.length 为 0 时回退到只含 OWNER 的集合，原因：名单未创建/被清空时仍保留默认呼吸灯。
-        var arr = (d.fields && d.fields.names && d.fields.names.arrayValue && d.fields.names.arrayValue.values) || [];
-        var names = arr.map(function(v){ return v.stringValue; }).filter(Boolean);
-        VIP = new Set(names.length ? names : [OWNER]);
-        // 站长登录时：把他正用着的名字也加进名单（不管改叫什么都亮）。
-        // mmIsOwner 只由 MMOwner.onChange 根据真实 Firebase 用户设置；这是额外高亮体验，不代表管理员权限，失败/缺失 playerName 就不添加。
-        try {
-            if (mmIsOwner) {
-                var pn = localStorage.getItem("playerName");
-                if (pn) VIP.add(pn);
-            }
-        } catch(e){}
+      // Firestore REST 的 JSON 结构为 fields.names.arrayValue.values[]，逐项取 stringValue；
+      // 字段或数组缺失时用空数组，随后 filter(Boolean) 去掉空字符串等假值，避免空名亮灯。
+      // names.length 为 0 时回退到只含 OWNER 的集合，原因：名单未创建/被清空时仍保留默认呼吸灯。
+      var arr = (d.fields && d.fields.names && d.fields.names.arrayValue && d.fields.names.arrayValue.values) || [];
+      var names = arr.map(function(v){ return v.stringValue; }).filter(Boolean);
+      VIP = new Set(names.length ? names : [OWNER]);
+      // 站长登录时：把他正用着的名字也加进名单（不管改叫什么都亮）。
+      // mmIsOwner 只由 MMOwner.onChange 根据真实 Firebase 用户设置；这是额外高亮体验，不代表管理员权限。
+      try {
+        if (mmIsOwner) {
+          var pn = localStorage.getItem("playerName");
+          if (pn) VIP.add(pn);
+        }
+      } catch(e){}
     })
     // 失败时保留默认/当前 VIP（规则未生效或暂无名单就只亮毛毛），不阻断后面的排行榜加载。
     .catch(function(){ /* 规则未生效/暂无名单 → 兜底只亮毛毛 */ });
-}
+  }
 
-// 文档 ID 格式: hex(游戏) + "_" + hex(名字) → 解码回 {game, name}
-/**
- * 把成绩文档 ID（游戏名与玩家名的 UTF-8 字节十六进制再按下划线拼接）解码回来。
- * @param {string} docId scores 文档资源路径的最后一段，例如 32303438_...。
- * @returns {{game:string, name:string}|null} 解码成功返回游戏标识与玩家名，格式不合法返回 null。
- * 纯函数无副作用；非法时返回 null 让调用方跳过该成绩，不抛异常中断整页加载。
- */
-function decodeDocId(docId) {
+  // 文档 ID 格式: hex(游戏) + "_" + hex(名字) → 解码回 {game, name}
+  /**
+   * 把成绩文档 ID（游戏名与玩家名的 UTF-8 字节十六进制再按下划线拼接）解码回来。
+   * @param {string} docId scores 文档资源路径的最后一段。
+   * @returns {{game:string, name:string}|null} 解码成功返回游戏标识与玩家名，格式不合法返回 null。
+   * 纯函数无副作用；非法时返回 null 让调用方跳过该成绩，不抛异常中断整页加载。
+   */
+  function decodeDocId(docId) {
     // 十六进制字符不含 "_"，所以第一个 "_" 就是分隔位；查不到说明不符合写入约定，判为无法识别。
-    const i = docId.indexOf("_");
+    var i = docId.indexOf("_");
     if (i < 0) return null;
-    /**
-     * 把一段十六进制字符串还原为 UTF-8 文本，供上面的 docId 解码复用。
-     * @param {string} h 每两个字符代表一个字节的十六进制串。
-     * @returns {string} 解码后的文本；奇数长度或解码出错时返回空串。
-     * 纯函数；不修改输入。之所以用 TextDecoder 而不是简单逐字节转字符，是为了让中文昵称等多字节文字能正确还原。
-     */
-    const hexToStr = (h) => {
-        // 一个字节必须恰有两位十六进制；奇数长度说明文档 ID 被截断或拼错，直接判无效。
-        if (h.length % 2) return "";
-        const bytes = [];
-        for (let j = 0; j < h.length; j += 2) bytes.push(parseInt(h.slice(j, j + 2), 16));
-        // Uint8Array 把普通数字数组变成字节数组交给浏览器内置 TextDecoder；异常时按空串处理。
-        try { return new TextDecoder().decode(new Uint8Array(bytes)); } catch (e) { return ""; }
+    var hexToStr = function (h) {
+      // 一个字节必须恰有两位十六进制；奇数长度说明文档 ID 被截断或拼错，直接判无效。
+      if (h.length % 2) return "";
+      var bytes = [];
+      for (var j = 0; j < h.length; j += 2) bytes.push(parseInt(h.slice(j, j + 2), 16));
+      // Uint8Array 把普通数字数组变成字节数组交给浏览器内置 TextDecoder；异常时按空串处理。
+      try { return new TextDecoder().decode(new Uint8Array(bytes)); } catch (e) { return ""; }
     };
-    const game = hexToStr(docId.slice(0, i));
-    const name = hexToStr(docId.slice(i + 1));
-    // 游戏或昵称为空都无法与 GAMES 对应/无法展示，按无效文档处理。
+    var game = hexToStr(docId.slice(0, i));
+    var name = hexToStr(docId.slice(i + 1));
+    // 游戏或昵称为空都无法与注册表对应/无法展示，按无效文档处理。
     if (!game || !name) return null;
     return { game: game, name: name };
-}
+  }
 
-// Firestore REST 单页最多 300 条；这里逐页拉取全部 scores（pageSize + nextPageToken），每页 12 秒超时。
-// 最多 60 页（约 18000 条）：到上限仍有下一页时返回已取部分并标记 truncated=true（不整页抛错）；
-// loadRank 会显示“可能不完整”的提示，并在用户有本地昵称时补拉自己的成绩文档（fetchPlayerDocs），
-// 保证自己的最新成绩不会因分页顺序看不到。
-/**
- * 从 Firestore REST 顺序翻页取得 scores 集合的全部文档（不按游戏过滤，先全量取回再本地筛）。
- * @returns {Promise<object[]>} 所有页合并后的文档资源数组；HTTP 出错或单页超时仍会拒绝；
- *   达到页数上限时返回已取部分并在数组上附加 truncated=true（非文档属性，不会混入遍历）。
- * 无本地副作用（中间只写内部的累加数组）；网络 GET 请求是主要副作用，不写入任何云端数据。
- */
-function fetchAllScores() {
-    // PAGE_SIZE=300：REST list 每页上限，既兼容服务端限制又减少往返次数；
-    // MAX_PAGES=60：最多 60 页（约 18000 条），超过则停止翻页并标记 truncated，防异常 nextPageToken 死循环；
-    // TIMEOUT_MS=12000：每一页独立 12 秒超时，超时主动中止那一页的 fetch，避免界面一直卡在“加载中”。
-    const PAGE_SIZE = 300, MAX_PAGES = 60, TIMEOUT_MS = 12000;
-    /**
-     * 递归读取一页并把文档累加进 acc。
-     * @param {string} token 上一页返回的 nextPageToken；空串表示第一页。
-     * @param {number} page 当前页的零起始序号，用于判断是否达到 MAX_PAGES。
-     * @param {object[]} acc 跨页复用的累加数组，本函数会把本页 documents 原地 push 进去。
-     * @returns {Promise<object[]>} 没有下一页时成功返回 acc；失败时拒绝并带错误说明。
-     */
+  // Firestore REST 单页最多 300 条；这里逐页拉取全部 scores（pageSize + nextPageToken），每页 12 秒超时。
+  // 最多 60 页（约 18000 条）：到上限仍有下一页时返回已取部分并标记 truncated=true（不整页抛错）；
+  // 加载成功后会显示“可能不完整”的提示，并在用户有本地昵称时补拉自己的成绩文档（fetchPlayerDocs），
+  // 保证自己的最新成绩不会因分页顺序看不到。
+  function fetchAllScores() {
     function onePage(token, page, acc) {
-        // 有翻页令牌时作为 pageToken 查询参数传回，并 encodeURIComponent 防止令牌里的保留字符破坏 URL。
-        const url = FS_BASE + "/scores?key=" + FS_KEY + "&pageSize=" + PAGE_SIZE
-            + (token ? "&pageToken=" + encodeURIComponent(token) : "");
-        // AbortController 是浏览器提供的请求取消器；定时到点调用 abort() 中止 fetch 的信号。
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-        return fetch(url, { signal: ctrl.signal })
-            .then(r => {
-                // fetch 只在网络层失败时拒绝；HTTP 4xx/5xx 仍会正常返回响应（只是 r.ok 为 false），必须自己看 r.ok（200–299）。
-                if (!r.ok) throw new Error("HTTP " + r.status);
-                return r.json();
-            })
-            .then(data => {
-                // 末页可能不带 documents 字段；data.documents || [] 把它当空页，随后统一用 acc 返回。
-                (data.documents || []).forEach(d => acc.push(d));
-                if (data.nextPageToken) {
-                    // page 从 0 计；当前已是第 MAX_PAGES 页却仍有下一页：停止翻页并标记 truncated，
-                    // 不整页失败；loadRank 会显示“可能不完整”并补拉当前玩家自己的文档。
-                    if (page + 1 >= MAX_PAGES) { acc.truncated = true; return acc; }
-                    return onePage(data.nextPageToken, page + 1, acc);
-                }
-                return acc;
-            })
-            // 无论本页成功、失败还是超时都清掉本页定时器，防止残留回调在浏览器里累积。
-            .finally(() => clearTimeout(timer));
+      var url = FS_BASE + "/scores?key=" + FS_KEY + "&pageSize=" + PAGE_SIZE
+          + (token ? "&pageToken=" + encodeURIComponent(token) : "");
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, PAGE_TIMEOUT_MS);
+      return fetch(url, { signal: ctrl.signal })
+        .then(function (r) {
+          // fetch 只在网络层失败时拒绝；HTTP 4xx/5xx 仍会正常返回响应，必须自己看 r.ok。
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (data) {
+          (data.documents || []).forEach(function (d) { acc.push(d); });
+          if (data.nextPageToken) {
+            if (page + 1 >= MAX_PAGES) { acc.truncated = true; return acc; }
+            return onePage(data.nextPageToken, page + 1, acc);
+          }
+          return acc;
+        })
+        .finally(function () { clearTimeout(timer); });
     }
-    // 从第一页（空令牌、页号 0）和一个空累加数组开始；返回值是整条 Promise 链的最终结果。
     return onePage("", 0, []);
-}
+  }
 
-/**
- * 把字符串按 UTF-8 编码成小写十六进制 ASCII 串，用于拼 scores 文档 ID（与 report.js 的 docId 约定一致）。
- * @param {string} s 待编码文本（游戏 id 或玩家名）；@returns {string} 每字节两位的十六进制串；空串返回空串。
- * 纯函数，仅补拉自己的文档时使用；编码规则与 decodeDocId 对称。
- */
-function encodeHex(s) {
-    const bytes = new TextEncoder().encode(s);
-    let h = "";
-    bytes.forEach(function(b){ h += b.toString(16).padStart(2, "0"); });
+  /**
+   * 把字符串按 UTF-8 编码成小写十六进制 ASCII 串，用于拼 scores 文档 ID（与 report.js 的 docId 约定一致）。
+   * 纯函数；编码规则与 decodeDocId 对称。
+   */
+  function encodeHex(s) {
+    var bytes = new TextEncoder().encode(s);
+    var h = "";
+    bytes.forEach(function (b) { h += b.toString(16).padStart(2, "0"); });
     return h;
-}
+  }
 
-/**
- * 达到分页上限时，按“游戏 id + 当前本地昵称”逐个只读 GET 自己的成绩文档（Firestore 单文档 REST 接口）。
- * @param {string} name 清洗后的玩家昵称（来自 localStorage.playerName）；@returns {Promise<object[]>} 找到的文档
- *   资源数组（{name, fields} 结构，与 list 返回的元素同形）；404/超时/网络错误都忽略为 null 并过滤掉，永不 reject。
- * 副作用：最多 8 个公开只读 GET 请求（每游戏一个），不写云端、不写本地存储。拿到后按完整文档路径与已取数据去重。
- * 注意：本地昵称可能为任何文本，必须经 encodeHex 编成纯 ASCII 再拼 URL，不能直接塞进路径。
- */
-function fetchPlayerDocs(name) {
+  /**
+   * 达到分页上限时，按“游戏 id + 当前本地昵称”逐个只读 GET 自己的成绩文档（Firestore 单文档 REST 接口）。
+   * @param {string} name 清洗后的玩家昵称（来自 localStorage.playerName）；@returns {Promise<object[]>} 找到的文档
+   *   资源数组（{name, fields} 结构，与 list 返回的元素同形）；404/超时/网络错误都忽略为 null 并过滤掉，永不 reject。
+   * 副作用：最多按本地榜游戏数发公开只读 GET 请求，不写云端、不写本地存储。
+   * 注意：本地昵称可能为任何文本，必须经 encodeHex 编成纯 ASCII 再拼 URL，不能直接塞进路径。
+   */
+  function fetchPlayerDocs(name) {
     if (!name) return Promise.resolve([]);
-    return Promise.all(Object.keys(GAMES).map(function(gid){
-        const ctrl = new AbortController();
-        const timer = setTimeout(function(){ ctrl.abort(); }, 8000);
-        const url = FS_BASE + "/scores/" + encodeHex(gid) + "_" + encodeHex(name) + "?key=" + FS_KEY;
-        return fetch(url, { signal: ctrl.signal })
-            .then(function(r){ return r.ok ? r.json() : null; })
-            .catch(function(){ return null; })
-            .finally(function(){ clearTimeout(timer); });
-    })).then(function(list){ return list.filter(function(d){ return d && d.fields; }); });
-}
+    return Promise.all(localGames.map(function (g) {
+      var ctrl = new AbortController();
+      var timer = setTimeout(function () { ctrl.abort(); }, PLAYER_TIMEOUT_MS);
+      var url = FS_BASE + "/scores/" + encodeHex(g.id) + "_" + encodeHex(name) + "?key=" + FS_KEY;
+      return fetch(url, { signal: ctrl.signal })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; })
+        .finally(function () { clearTimeout(timer); });
+    })).then(function (list) { return list.filter(function (d) { return d && d.fields; }); });
+  }
 
-/**
- * 加载并渲染当前所选游戏的排行榜前 20 名，或全部游戏总览（每个游戏前 3 名）；结果写入结果区时带淡出淡入。
- * @param {number} seq 本轮刷新编号，由 refresh() 的开始回调传入；过期请求的结果直接丢弃。
- * @returns {void} 不返回数据；加载状态写入 #msg，榜单写入 #list，网络/分页错误在末尾转为提示文案。
- * 副作用：发只读 GET 请求；修改 #msg 文本、#list 的 innerHTML 与显隐；不写 Firestore 或 localStorage。
- */
-function loadRank(seq) {
-    if (seq !== rankSeq) return;
-    // 读当前选择：all 是全部游戏总览；其余值为 GAMES 里的游戏 id。
-    const game = gameSel.value;
-    const isOverview = game === "all";
-    const msg = document.getElementById("msg");
-    const list = document.getElementById("list");
-    // 本地昵称只用于单游戏视图“你的成绩”提示与分页不完整时补拉自己的文档；不是登录/权限判断。
-    let myName = "";
-    try { myName = (localStorage.getItem("playerName") || "").trim(); } catch (e) {}
-    lastRankLoadAt = Date.now();
-
-    fetchAllScores()
-    .then(function (docs) {
-        // 分页达到上限（truncated）：额外只读补拉当前昵称的 9 个游戏文档，避免自己的最新成绩落在未翻到的页里看不到。
-        if (docs.truncated !== true || !myName) return { docs: docs, truncated: docs.truncated === true };
-        return fetchPlayerDocs(myName).then(function (extra) {
-            return { docs: docs.concat(extra), truncated: true };
-        });
-    })
-    .then(function (result) {
-        if (seq !== rankSeq) return; // 期间用户又点了刷新：旧结果不再处理（后面的 showRankResult 也会再校验）
-        const docs = result.docs;
-        const truncated = result.truncated === true;
-        // 先按游戏归类，再由各游戏自己按 best 方向排序（max 降序 / min 升序）。
-        // entriesByGame 的每个键都来自常量 GAMES，不接收昵称作为键；seenDocs 仍按完整文档路径去重。
-        const entriesByGame = {};
-        Object.keys(GAMES).forEach(function (gid) { entriesByGame[gid] = []; });
-        const seenDocs = new Set();
-        docs.forEach(d => {
-            if (seenDocs.has(d.name)) return; // 分页接缝可能重复返回同一条，按文档名去重（补拉结果与已取数据也按此去重）
-            seenDocs.add(d.name);
-            // d.name 是完整资源路径 projects/.../documents/scores/<docId>，取最后一段再解码。
-            const id = decodeDocId(d.name.split("/").pop());
-            // 无法解码或不是当前支持的游戏就跳过；新增游戏仍需同步 GAMES、report.js 与规则白名单。
-            if (!id || !GAMES[id.game]) return;
-            const f = d.fields || {};
-            // Firestore REST 的整数可能是 integerValue 或 doubleValue（字符串），统一转成 JS 数字；
-            // 字段缺失或转出 NaN 的记录直接忽略，避免污染排序。
-            const score = f.score ? Number(f.score.integerValue || f.score.doubleValue) : NaN;
-            // 优先展示文档里的 name 字段；旧数据/缺字段时回退到 docId 中解码出的名字。
-            const name = f.name ? f.name.stringValue : id.name;
-            // 不按站长昵称过滤；只丢弃空名/非有限数/非正数/超出该游戏上限的数据。
-            if (!isValidRankScore(id.game, name, score)) return;
-            // ts 只用于同分时的次级排序（新成绩排前面）；缺失/非法按 0 处理，不影响主排序。
-            const tsRaw = f.ts ? Number(f.ts.integerValue || f.ts.doubleValue) : 0;
-            const ts = Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : 0;
-            entriesByGame[id.game].push({ name: name, score: score, ts: ts });
-        });
-        // 每个游戏独立排序，互不混榜；min 游戏（猜数字次数越少越好）用升序，其余用降序；同分时新成绩在前（ts 降序）。
-        Object.keys(GAMES).forEach(function (gid) {
-            const dir = GAMES[gid].best === "min" ? 1 : -1;
-            entriesByGame[gid].sort((a, b) => (dir * (a.score - b.score)) || (b.ts - a.ts));
-        });
-        // 分页达到上限时显示的如实提示（附加在 #msg 末尾）；没有达到上限时为空串，不改变原有文案。
-        const truncatedNote = " 成绩数据较多，本次只加载了前 18000 条，榜单可能不完整；已尽量补查你的成绩。";
-
-        // ===== 总览：全部游戏都露面，有真实有效成绩的排前面；空榜游戏给目标/挑战提示/空榜邀请与去玩入口（不伪造分数） =====
-        if (isOverview) {
-            const activeGames = Object.keys(GAMES).filter(gid => entriesByGame[gid].length > 0);
-            // 有成绩的游戏按 GAMES 固定顺序排前，空榜游戏排后并保持同样顺序，避免每次刷新乱跳。
-            const orderedGames = activeGames.concat(Object.keys(GAMES).filter(gid => entriesByGame[gid].length === 0));
-            let overviewHtml = "";
-            orderedGames.forEach(gid => {
-                const meta = GAMES[gid];
-                const rows = entriesByGame[gid];
-                let inner = "";
-                if (rows.length) {
-                    // 总览只展示每个游戏前 3 名；更多玩家请用上方下拉框选该游戏查看前 20。
-                    inner = rows.slice(0, 3).map(function (p, i) {
-                        // 总览前三名/普通奖牌用原创软陶徽章；只处理固定奖牌位，玩家昵称原样转义显示。
-                        const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
-                        // VIP 沿用全站呼吸灯名单做体验高亮；站长默认名 OWNER 的真实成绩也正常参与公开榜并高亮。
-                        const isVip = VIP.has(p.name);
-                        return '<div class="rank-mini' + (isVip ? " is-vip" : "") + '">' +
-                            '<span class="rank-mini-medal" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
-                            '<span class="name">' + (isVip ? MMIcon.img("icon-rank-crown", "mm-rank-crown") : "") + escHtml(p.name) + '</span>' +
-                            '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(meta.unit || "") + '</span>' +
-                            '</div>';
-                    }).join("");
-                } else {
-                    inner = '<p class="rank-mini-empty">还没人上榜，来玩一局，把名字挂这儿</p>';
-                }
-                // 每个游戏都显示本周目标/挑战提示/去玩入口（只读配置，不伪造成绩/玩家）
-                inner += challengeHtml(gid, rows);
-                overviewHtml += '<section class="rank-overview-card' + (rows.length ? "" : " is-empty") + '" aria-label="' + escHtml(meta.label) + ' 成绩">' +
-                    '<div class="rank-overview-head"><h2>' + escHtml(meta.label) + '</h2>' +
-                    (rows.length ? '<span class="rank-overview-unit">单位：' + escHtml(meta.unit || "") + '</span>' : '') +
-                    '</div>' + inner + '</section>';
-            });
-            showRankResult(seq, function () {
-                msg.innerText = (activeGames.length === 0
-                    ? "还没人上榜，来玩一局，把名字挂这儿"
-                    : "目前有 " + activeGames.length + " 个游戏有人上榜，其他游戏还在等第一位玩家。") + (truncated ? truncatedNote : "");
-                list.innerHTML = '<div class="rank-overview-grid">' + overviewHtml + '</div>';
-                list.style.display = "block";
-            });
-            return;
-        }
-
-        // ===== 单个游戏：沿用原有规则，最多展示前 20 名；始终显示本周目标/挑战提示/去玩入口 =====
-        const entries = entriesByGame[game] || [];
-        // 挑战信息块（只读常量 + 真实第一名判定，不伪造）；空榜与有榜都用同一块。
-        const challengeBlock = '<div class="rank-single-challenge">' + challengeHtml(game, entries) + '</div>';
-        // 当前游戏没有可公开展示的有效成绩：提示空榜邀请，同时展示目标/提示/去玩入口。
-        if (entries.length === 0) {
-            showRankResult(seq, function () {
-                msg.innerText = "还没人上榜，来玩一局，把名字挂这儿" + (truncated ? truncatedNote : "");
-                list.innerHTML = challengeBlock;
-                list.style.display = "block";
-            });
-            return;
-        }
-        // 单游戏视图计算“你的成绩”（与本地昵称同名的第一条，即按排序规则最好的那条）。
-        // 即使名次在 20 名之外也显示名次与分数，并注明前 20 名才展示在榜单上。只读展示，不当作登录证明。
-        let myLine = "";
-        if (myName) {
-            const myIndex = entries.findIndex(p => p.name === myName);
-            if (myIndex >= 0) {
-                myLine = "你的成绩：" + entries[myIndex].name + " · 第 " + (myIndex + 1) + " 名 · " + entries[myIndex].score + " " + (GAMES[game].unit || "") + (myIndex >= 20 ? "（前 20 名才展示在榜单上）" : "");
-            }
-        }
-        const top = entries.slice(0, 20);
-
-        let html = challengeBlock;
-        // 逐名拼榜单卡片：i 从 0 开始对应名次，前三名给金/银/铜牌，其余给普通奖牌；
-        // VIP.has 按昵称精确匹配决定是否加皇冠和 owner 高亮。用户可控昵称必须经 escHtml 转义，
-        // 防止恶意昵称里的标签被 innerHTML 当作 HTML/脚本执行（存储型 XSS）。
-        // score 已由 Number() 转成数值，只插数值与常量单位，不会把任意 HTML 拼进去。
-        top.forEach((p, i) => {
-            // 单游戏前 20 名同样用原创奖牌/皇冠；昵称/分数仍走 escHtml、不交给图标助手处理。
-            const medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
-            const isOwner = VIP.has(p.name);
-            html +=
-                '<div class="rank-card' + (isOwner ? " owner" : "") + '">' +
-                '<span class="rank" aria-hidden="true">' + MMIcon.img(medal, "mm-rank-medal") + '</span>' +
-                '<span class="name">' + (isOwner ? MMIcon.img("icon-rank-crown", "mm-rank-crown") : "") + escHtml(p.name) + '</span>' +
-                '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(GAMES[game].unit || "") + '</span>' +
-                '</div>';
-        });
-        // 等加载/旧内容淡出到最暗，再一次性换入新榜单并恢复显示，公共 swap 接着让新榜单淡入。
-        showRankResult(seq, function () {
-            msg.innerText = myLine + (truncated ? (myLine ? " " : "") + truncatedNote : "");
-            list.innerHTML = html;
-            list.style.display = "block";
-        });
-    })
-    // 网络失败、单页超时等都会被统一转成自然提示，避免页面停在加载中，也不显示技术错误。
-    // 过期请求的错误不覆盖最新一轮；失败时隐藏旧榜防误读。
-    .catch(() => {
-        showRankResult(seq, function () {
-            msg.innerText = "成绩暂时没加载出来，稍后再试一次。";
-            list.innerHTML = "";
-            list.style.display = "none";
-        });
+  /**
+   * 解析 scores 文档数组：按文档名去重、解码 docId，只保留适合公开上榜的正数有效成绩（上限来自注册表）。
+   * 旧异常（空名、非有限数、0/负分、超上限、无效 docId、非本地榜游戏）只隐藏不删除，并记入
+   * window.MMRankDiagnostics.local（同时用 console.info 记一条摘要，便于排查旧数据；不写 console.error）。
+   * @param {object[]} docs Firestore REST 文档资源数组；@param {boolean} truncated 是否达到分页上限。
+   * @returns {{entriesByGame:Object, truncated:boolean, diagnostics:Object}}
+   */
+  function parseLocalDocs(docs, truncated) {
+    var entriesByGame = {};
+    localGames.forEach(function (g) { entriesByGame[g.id] = []; });
+    var seenDocs = new Set();
+    var diag = {
+      docs: docs.length, duplicates: 0, invalidDocId: 0, unknownGame: 0, emptyName: 0,
+      nonFiniteScore: 0, zeroOrNegative: 0, outOfRange: 0, rejected: 0, accepted: 0
+    };
+    docs.forEach(function (d) {
+      if (seenDocs.has(d.name)) { diag.duplicates++; return; } // 分页接缝/补拉可能重复，按完整文档路径去重
+      seenDocs.add(d.name);
+      // d.name 是完整资源路径 projects/.../documents/scores/<docId>，取最后一段再解码。
+      var id = decodeDocId(String(d.name || "").split("/").pop());
+      if (!id) { diag.invalidDocId++; return; }
+      // 无法解码或不是当前有本地成绩榜能力的游戏就跳过（不写死名单，按注册表能力判断）。
+      if (!localById[id.game]) { diag.unknownGame++; return; }
+      var f = d.fields || {};
+      // Firestore REST 的整数可能是 integerValue 或 doubleValue（字符串），统一转成 JS 数字；
+      // 字段缺失或转出 NaN 的记录直接忽略，避免污染排序。
+      var score = f.score ? Number(f.score.integerValue || f.score.doubleValue) : NaN;
+      // 优先展示文档里的 name 字段；旧数据/缺字段时回退到 docId 中解码出的名字。
+      var nameRaw = f.name ? f.name.stringValue : id.name;
+      var name = typeof nameRaw === "string" ? nameRaw : "";
+      // 不按站长昵称过滤；只丢弃空名/非有限数/非正数/超出该游戏上限的数据，并分类记录数量。
+      if (name.trim() === "") { diag.emptyName++; return; }
+      if (!Number.isFinite(score)) { diag.nonFiniteScore++; return; }
+      if (score <= 0) { diag.zeroOrNegative++; return; }
+      var max = SCORE_LIMITS[id.game];
+      if (typeof max === "number" && score > max) { diag.outOfRange++; return; }
+      if (!isValidRankScore(id.game, name, score)) { diag.rejected++; return; }
+      // ts 只用于同分时的次级排序（新成绩排前面）；缺失/非法按 0 处理，不影响主排序。
+      var tsRaw = f.ts ? Number(f.ts.integerValue || f.ts.doubleValue) : 0;
+      var ts = Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : 0;
+      entriesByGame[id.game].push({ name: name, score: score, ts: ts });
+      diag.accepted++;
     });
-}
+    // 每个游戏独立排序，互不混榜；min 游戏（猜数字次数越少越好）用升序，其余用降序；同分时新成绩在前（ts 降序）。
+    localGames.forEach(function (g) {
+      var dir = g.leaderboard.local.best === "min" ? 1 : -1;
+      entriesByGame[g.id].sort(function (a, b) { return (dir * (a.score - b.score)) || (b.ts - a.ts); });
+    });
+    var hiddenCount = diag.invalidDocId + diag.unknownGame + diag.emptyName + diag.nonFiniteScore + diag.zeroOrNegative + diag.outOfRange + diag.rejected;
+    if (hiddenCount > 0) {
+      try {
+        console.info("[排行榜] 已按原过滤规则隐藏 " + hiddenCount + " 条旧异常/无效成绩（空名 " + diag.emptyName +
+          "、非正分 " + diag.zeroOrNegative + "、超上限 " + diag.outOfRange + "、非有限数 " + diag.nonFiniteScore +
+          "、无效文档 " + diag.invalidDocId + "、非本地榜游戏 " + diag.unknownGame + "），未修改云端数据。");
+      } catch (e) {}
+    }
+    diagnostics.local = diag;
+    return { entriesByGame: entriesByGame, truncated: truncated === true, diagnostics: diag };
+  }
 
-</script>
+  /**
+   * 本地成绩 provider：只读 Firestore（vips 名单 + scores 全量分页），按注册表能力解析成每个游戏的有序榜单。
+   * @returns {Promise<{entriesByGame:Object, truncated:boolean, diagnostics:Object}>}
+   */
+  var LocalScoresProvider = {
+    load: function () {
+      var myName = "";
+      try { myName = (localStorage.getItem("playerName") || "").trim(); } catch (e) {}
+      lastRankLoadAt = Date.now();
+      return loadVip().then(function () {
+        return fetchAllScores();
+      }).then(function (docs) {
+        var truncated = docs.truncated === true;
+        // 分页达到上限（truncated）：额外只读补拉当前昵称的本地榜游戏文档，避免自己的最新成绩落在未翻到的页里看不到。
+        if (!truncated || !myName) return { docs: docs, truncated: truncated };
+        return fetchPlayerDocs(myName).then(function (extra) {
+          return { docs: docs.concat(extra), truncated: true };
+        });
+      }).then(function (result) {
+        return parseLocalDocs(result.docs, result.truncated);
+      });
+    },
+    fetchAllScores: fetchAllScores,
+    fetchPlayerDocs: fetchPlayerDocs,
+    loadVip: loadVip,
+    parse: parseLocalDocs
+  };
 
-<script>
-/* ============================================================================
-   内联脚本：games/ranking.html 联机胜场分区（独立于上方本地榜）
-   【用途】四个标签页（国际象棋/五子棋/围棋/井字棋）读取后端只读联机胜场榜并渲染；
-    只展示 name/wins/updatedAt；免登录游客永不上榜；围棋单位为「胜」并显示“不按目”小字。
-   【数据来源】GET {API_BASE}/api/online/leaderboard?game=...；API_BASE 默认
-    https://maomao-admin-api.onrender.com，可用 window.MM_ONLINE_API_BASE 覆盖（与 online-client.js 一致）。
-   仅只读 GET，不请求 Firestore、不写任何存储、不发管理凭据。
-   【失败处理】15 秒超时/网络/HTTP/坏数据 → 只在该分区显示可读错误与「重试」按钮，不阻塞本地榜。
-   【安全】名字/时间/胜场一律用 textContent 写入，不拼 innerHTML；只读取公开字段。
-   【修改注意】不要改动上方本地榜脚本/样式/数据；标签保持原生 button（键盘可操作）；不引入第三方库。
-   ========================================================================== */
-(function () {
-  "use strict";
-  var DEFAULT_API_BASE = "https://maomao-admin-api.onrender.com";
-  var TIMEOUT_MS = 15000;
-  var MAX_ROWS = 50;
-  var GAMES = [
-    { id: "chess", label: "国际象棋", note: "" },
-    { id: "gomoku", label: "五子棋", note: "" },
-    { id: "go", label: "围棋", note: "联机榜只记录服务端确认的胜场，不按目数计分（本地围棋榜仍按目）。" },
-    { id: "tictactoe", label: "井字棋", note: "" }
-  ];
-  var apiBase = (typeof window.MM_ONLINE_API_BASE === "string" && window.MM_ONLINE_API_BASE)
-    ? window.MM_ONLINE_API_BASE : DEFAULT_API_BASE;
-  apiBase = String(apiBase).replace(/\/+$/, "");
+  // ===== 联机胜场 provider（后端只读接口；不读写 Firestore，不加载/合并本地成绩）=====
+  /**
+   * 当前联机接口 base：默认与 online-client.js 一致，可用 window.MM_ONLINE_API_BASE 覆盖本地地址。
+   * 只读 GET；不新增/不修改后端接口，保持 /api/online/leaderboard?game= 兼容。
+   */
+  function onlineApiBase() {
+    var base = (typeof window.MM_ONLINE_API_BASE === "string" && window.MM_ONLINE_API_BASE)
+      ? window.MM_ONLINE_API_BASE : DEFAULT_API_BASE;
+    return String(base).replace(/\/+$/, "");
+  }
 
-  var listEl = document.getElementById("onlineRankList");
-  var msgEl = document.getElementById("onlineRankMsg");
-  var retryEl = document.getElementById("onlineRankRetry");
-  var noteEl = document.getElementById("onlineRankGoNote");
-  var refreshEl = document.getElementById("onlineRankRefresh");
-  var tabEls = Array.prototype.slice.call(document.querySelectorAll("[data-online-game]"));
-  if (!listEl || !msgEl || !tabEls.length) return;
+  /**
+   * 校验并规范化联机胜场响应：只认 {ok:true, entries:[{name,wins,updatedAt}]}；丢弃空名/非法/非正胜场并记录数量，
+   * 按胜场降序（同胜场按更新时间降序）排序，最多保留注册表 limit 条。只读取公开字段 name/wins/updatedAt。
+   * @param {*} data 接口 JSON；@param {object} meta onlineMeta() 结果。
+   * @returns {Array<{name:string,wins:number,updatedAt:number}>|null} 载荷结构不合法返回 null。
+   */
+  function normalizeOnlineEntries(data, meta) {
+    if (!data || data.ok !== true || !Array.isArray(data.entries)) return null;
+    var diag = { game: meta.id, rawEntries: data.entries.length, validEntries: 0, rendered: 0, droppedEmptyName: 0, droppedInvalidWins: 0, droppedNonPositiveWins: 0 };
+    var out = [];
+    for (var i = 0; i < data.entries.length; i++) {
+      var e = data.entries[i];
+      if (!e || typeof e.name !== "string" || !e.name.trim()) { diag.droppedEmptyName++; continue; }
+      var winsRaw = Number(e.wins);
+      if (!isFinite(winsRaw)) { diag.droppedInvalidWins++; continue; }
+      var wins = Math.floor(winsRaw);
+      if (wins <= 0) { diag.droppedNonPositiveWins++; continue; }
+      var updatedAt = Number(e.updatedAt);
+      out.push({
+        name: e.name.trim().slice(0, 32),
+        wins: wins,
+        updatedAt: isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0
+      });
+      diag.validEntries++;
+    }
+    out.sort(function (a, b) { return (b.wins - a.wins) || (b.updatedAt - a.updatedAt); });
+    out = out.slice(0, meta.limit);
+    diag.rendered = out.length;
+    diagnostics.online = diag;
+    if (diag.droppedEmptyName + diag.droppedInvalidWins + diag.droppedNonPositiveWins > 0) {
+      try {
+        console.info("[排行榜] 联机胜场响应中已忽略无效条目（空名 " + diag.droppedEmptyName + "、非数字胜场 " + diag.droppedInvalidWins +
+          "、非正胜场 " + diag.droppedNonPositiveWins + "），只展示服务端返回的有效账号。");
+      } catch (e) {}
+    }
+    return out;
+  }
 
-  var seq = 0;
-  var current = "chess";
+  /**
+   * 联机胜场 provider：GET {apiBase}/api/online/leaderboard?game=<id>&t=<ts>，15 秒超时；
+   * HTTP 非 2xx / 坏载荷 / 超时都会 reject，由控制器显示可重试的错误态。只读、不写任何存储。
+   */
+  var OnlineWinsProvider = {
+    normalize: normalizeOnlineEntries,
+    buildUrl: function (gameId) {
+      return onlineApiBase() + "/api/online/leaderboard?game=" + encodeURIComponent(gameId) + "&t=" + Date.now();
+    },
+    load: function (meta) {
+      var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      var timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, ONLINE_TIMEOUT_MS);
+      return fetch(OnlineWinsProvider.buildUrl(meta.id), {
+        method: "GET",
+        headers: { "Accept": "application/json" },
+        signal: ctrl ? ctrl.signal : undefined
+      }).then(function (r) {
+        if (!r.ok) { var he = new Error("HTTP " + r.status); he.code = "HTTP_" + r.status; throw he; }
+        return r.json();
+      }).then(function (data) {
+        var entries = normalizeOnlineEntries(data, meta);
+        if (!entries) { var pe = new Error("bad payload"); pe.code = "BAD_PAYLOAD"; throw pe; }
+        return entries;
+      }).then(
+        function (v) { clearTimeout(timer); return v; },
+        function (e) { clearTimeout(timer); throw e; }
+      );
+    }
+  };
 
-  function metaOf(id) {
-    for (var i = 0; i < GAMES.length; i++) if (GAMES[i].id === id) return GAMES[i];
-    return GAMES[0];
+  // ===== 页面控制器 =====
+  var tabLocal = document.getElementById("tab-local");
+  var tabOnline = document.getElementById("tab-online");
+  var localPanel = document.getElementById("panel-local");
+  var onlinePanel = document.getElementById("panel-online");
+  var gameSel = document.getElementById("gameSel");
+  var catFilters = document.getElementById("localCatFilters");
+  var localGameList = document.getElementById("localGameList");
+  var localList = document.getElementById("list");
+  var localStatusMsg = document.getElementById("msg");
+  var localRetryBtn = document.getElementById("localRetry");
+  var localRefreshBtn = document.getElementById("localRefresh");
+  var onlineGameTabs = document.getElementById("onlineGameTabs");
+  var onlineList = document.getElementById("onlineRankList");
+  var onlineStatusMsg = document.getElementById("onlineRankMsg");
+  var onlineRetryBtn = document.getElementById("onlineRankRetry");
+  var onlineRefreshBtn = document.getElementById("onlineRankRefresh");
+  var onlinePlayLink = document.getElementById("onlinePlayLink");
+
+  var localStatus = makeStatus(localStatusMsg, localRetryBtn, localPanel);
+  var onlineStatus = makeStatus(onlineStatusMsg, onlineRetryBtn, onlinePanel);
+
+  // 页面展示状态：默认本地成绩 tab；筛选/选中游戏只改状态，数据到达后按当前状态渲染。
+  var state = {
+    tab: "local",
+    category: "all",
+    game: "all",
+    onlineGame: onlineGames.length ? onlineGames[0].id : "",
+    local: null,
+    onlineLoaded: false
+  };
+
+  var TRUNCATED_NOTE = " 成绩数据较多，本次只加载了前 " + (PAGE_SIZE * MAX_PAGES) + " 条，榜单可能不完整；已尽量补查你的成绩。";
+
+  /** 从事件目标向上找带指定 data-* 属性的元素（chips/返回按钮事件委托共用）。 */
+  function closestData(node, attr) {
+    while (node && node !== document) {
+      if (node.getAttribute && node.hasAttribute && node.hasAttribute(attr)) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  // ----- 本地成绩控件 -----
+  /** 按注册表构建分类 chips（全部 + 注册表分类）与游戏下拉（总览 + 本地榜游戏）。 */
+  function buildLocalControls() {
+    var cats = [{ id: "all", name: "全部", count: localGames.length }];
+    var registryCats = Registry && typeof Registry.categories === "function" ? Registry.categories() : [];
+    registryCats.forEach(function (c) {
+      var count = localGames.filter(function (g) { return g.category === c.id; }).length;
+      cats.push({ id: c.id, name: c.name, count: count });
+    });
+    catFilters.innerHTML = cats.map(function (c) {
+      return '<button type="button" class="rank-filter-chip" data-cat-filter="' + escHtml(c.id) + '" aria-pressed="' + (state.category === c.id ? "true" : "false") + '">' +
+        escHtml(c.name) + '<span class="rank-count">' + c.count + '</span></button>';
+    }).join("");
+    gameSel.innerHTML = "";
+    var allOpt = document.createElement("option");
+    allOpt.value = "all"; allOpt.textContent = "全部游戏 · 总览";
+    gameSel.appendChild(allOpt);
+    localGames.forEach(function (g) {
+      var opt = document.createElement("option");
+      opt.value = g.id; opt.textContent = g.name;
+      gameSel.appendChild(opt);
+    });
+    syncLocalControls();
+  }
+
+  /** 同步分类 pressed、当前分类下的游戏列表 chips、下拉选中值。 */
+  function syncLocalControls() {
+    Array.prototype.forEach.call(catFilters.querySelectorAll("[data-cat-filter]"), function (btn) {
+      btn.setAttribute("aria-pressed", btn.getAttribute("data-cat-filter") === state.category ? "true" : "false");
+    });
+    renderGameChips();
+    gameSel.value = state.game;
+  }
+
+  /** 当前分类下的游戏列表（最多就是注册表的本地榜游戏，不写死名单）；分类没有本地榜游戏时给一行说明。 */
+  function renderGameChips() {
+    var list = localGames.filter(function (g) { return state.category === "all" || g.category === state.category; });
+    if (!list.length) {
+      localGameList.innerHTML = '<span class="rank-game-none">这个分类暂无本地成绩榜游戏</span>';
+      return;
+    }
+    localGameList.innerHTML = list.map(function (g) {
+      return '<button type="button" class="rank-game-chip" data-local-game="' + escHtml(g.id) + '" aria-pressed="' + (state.game === g.id ? "true" : "false") + '">' +
+        escHtml(g.name) + '</button>';
+    }).join("");
+  }
+
+  /** 总览里“有成绩”的游戏卡片：只给这些游戏渲染卡片，每款前 3 条 + 挑战目标/提示/去玩入口。 */
+  function overviewCardHtml(g) {
+    var meta = localMeta(g.id);
+    var rows = (state.local && state.local.entriesByGame[g.id]) || [];
+    var inner = rows.slice(0, 3).map(function (p, i) {
+      // 总览前三名/普通奖牌用原创软陶徽章；只处理固定奖牌位，玩家昵称原样转义显示。
+      var medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
+      // VIP 沿用全站呼吸灯名单做体验高亮；站长默认名的真实成绩也正常参与公开榜并高亮。
+      var isVip = VIP.has(p.name);
+      return '<div class="rank-mini' + (isVip ? " is-vip" : "") + '">' +
+        '<span class="rank-mini-medal" aria-hidden="true">' + iconImg(medal, "mm-rank-medal") + '</span>' +
+        '<span class="name">' + (isVip ? iconImg("icon-rank-crown", "mm-rank-crown") : "") + escHtml(p.name) + '</span>' +
+        '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(meta.unit) + '</span>' +
+        '</div>';
+    }).join("");
+    // 有成绩的游戏保留原总览规则：本周目标/挑战提示/去玩入口（只读配置，不伪造成绩/玩家）。
+    inner += challengeHtml(g.id, rows);
+    return '<section class="rank-overview-card" data-local-overview-game="' + escHtml(g.id) + '" aria-label="' + escHtml(meta.label + " 成绩") + '">' +
+      '<div class="rank-overview-head"><h2>' + escHtml(meta.label) + '</h2>' +
+      '<span class="rank-overview-unit">单位：' + escHtml(meta.unit) + '</span></div>' + inner + '</section>';
+  }
+
+  /** 没成绩的游戏收进一块紧凑区域（一行一个游戏 + 目标 + 去玩），不再铺空的大卡片。 */
+  function emptyCompactHtml(games) {
+    var items = games.map(function (g) {
+      var meta = localMeta(g.id);
+      var c = CHALLENGES[g.id];
+      var note = "还没人上榜";
+      if (c) note += " · 本周目标 " + goalTargetText(meta, c);
+      return '<li class="rank-empty-item" data-empty-game="' + escHtml(g.id) + '">' +
+        '<span class="rank-empty-name">' + escHtml(meta.label) + '</span>' +
+        '<span class="rank-empty-note">' + escHtml(note) + '</span>' +
+        '<a class="rank-empty-play" href="' + escHtml(meta.href) + '">去玩 →</a></li>';
+    }).join("");
+    return '<section class="rank-empty-compact" aria-labelledby="rankEmptyTitle">' +
+      '<div class="rank-empty-compact-head"><h2 id="rankEmptyTitle">暂无成绩，去玩一局</h2>' +
+      '<span class="rank-empty-count">' + games.length + ' 个游戏</span></div>' +
+      '<ul class="rank-empty-list">' + items + '</ul></section>';
+  }
+
+  /** 当前分类没有任何本地榜游戏（例如只有联机/无榜游戏的分类）时：说明 + 该分类可玩游戏入口（来自注册表）。 */
+  function categoryEmptyHtml(catId) {
+    var cat = Registry && typeof Registry.categoryById === "function" ? Registry.categoryById(catId) : null;
+    var games = Registry && typeof Registry.gamesByCategory === "function" ? Registry.gamesByCategory(catId) : [];
+    var links = games.map(function (g) {
+      return '<a class="rank-empty-play" href="' + escHtml(gameHref(g)) + '">去玩 ' + escHtml(g.name) + ' →</a>';
+    }).join("");
+    return '<section class="rank-empty-compact" data-category-empty="' + escHtml(catId) + '" aria-label="分类暂无本地成绩榜">' +
+      '<h2>这个分类暂无本地成绩榜</h2>' +
+      '<p class="rank-empty-desc">' + escHtml(cat ? cat.name : "") + '暂时没有本地成绩榜游戏。去玩一局，成绩榜空了自然会出现在这里。</p>' +
+      (links ? '<div class="rank-empty-cat-games">' + links + '</div>' : '') + '</section>';
+  }
+
+  /** 本地总览：按当前分类筛选，有成绩的游戏渲染卡片，无成绩的进紧凑区；无本地榜游戏时给分类说明。 */
+  function renderOverview() {
+    var entriesByGame = state.local.entriesByGame;
+    var filtered = localGames.filter(function (g) { return state.category === "all" || g.category === state.category; });
+    var active = filtered.filter(function (g) { return entriesByGame[g.id].length > 0; });
+    var empty = filtered.filter(function (g) { return entriesByGame[g.id].length === 0; });
+    var html = "";
+    if (active.length) html += '<div class="rank-overview-grid">' + active.map(overviewCardHtml).join("") + '</div>';
+    if (empty.length) html += emptyCompactHtml(empty);
+    if (!filtered.length) html = categoryEmptyHtml(state.category);
+    var catName = categoryName(state.category);
+    var msg;
+    if (!filtered.length) msg = "这个分类暂无本地成绩榜游戏。";
+    else if (active.length) {
+      msg = state.category === "all"
+        ? "目前有 " + active.length + " 个游戏有人上榜，其他游戏还在等第一位玩家。"
+        : (catName ? catName + "：" : "") + "有 " + active.length + " 个游戏有人上榜。";
+    } else msg = "还没人上榜，来玩一局，把名字挂这儿。";
+    if (state.local.truncated === true) msg += TRUNCATED_NOTE;
+    localStatus.show(active.length ? "ready" : "empty", msg);
+    localList.innerHTML = html;
+  }
+
+  /** 单游戏：沿用原规则最多展示前 20 名 + 挑战信息 + “你的成绩”；空榜给邀请语 + 去玩链接。 */
+  function renderSingleLocal() {
+    var gid = state.game;
+    var meta = localMeta(gid);
+    if (!meta) return;
+    var entries = state.local.entriesByGame[gid] || [];
+    var catName = categoryName(meta.category);
+    var back = '<div class="rank-single-head"><button type="button" class="mm-btn mm-btn--ghost mm-btn--sm" data-rank-back>← 返回总览</button>' +
+      '<span class="rank-single-title">' + escHtml((catName ? catName + " · " : "") + meta.label) + '</span></div>';
+    var challengeBlock = CHALLENGES[gid]
+      ? '<div class="rank-single-challenge">' + challengeHtml(gid, entries) + '</div>'
+      : '<div class="rank-single-challenge"><a class="rank-play-btn" href="' + escHtml(meta.href) + '">去玩 ' + escHtml(meta.label) + ' →</a></div>';
+    var truncated = state.local.truncated === true;
+    if (!entries.length) {
+      localStatus.show("empty", "还没人上榜，来玩一局，把名字挂这儿" + (truncated ? TRUNCATED_NOTE : ""));
+      localList.innerHTML = back + challengeBlock;
+      return;
+    }
+    // 单游戏视图计算“你的成绩”（与本地昵称同名的第一条，即按排序规则最好的那条）。
+    // 即使名次在 20 名之外也显示名次与分数，并注明前 20 名才展示在榜单上。只读展示，不当作登录证明。
+    var myName = "";
+    try { myName = (localStorage.getItem("playerName") || "").trim(); } catch (e) {}
+    var myLine = "";
+    if (myName) {
+      var myIndex = entries.findIndex(function (p) { return p.name === myName; });
+      if (myIndex >= 0) {
+        myLine = "你的成绩：" + entries[myIndex].name + " · 第 " + (myIndex + 1) + " 名 · " + entries[myIndex].score + " " + (meta.unit || "") +
+          (myIndex >= 20 ? "（前 20 名才展示在榜单上）" : "");
+      }
+    }
+    var top = entries.slice(0, 20);
+    var html = back + challengeBlock;
+    // 逐名拼榜单卡片：i 从 0 开始对应名次，前三名给金/银/铜牌，其余给普通奖牌；
+    // VIP.has 按昵称精确匹配决定是否加皇冠和 owner 高亮样式。用户可控昵称必须经 escHtml 转义，
+    // 防止恶意昵称里的标签被 innerHTML 当作 HTML/脚本执行（存储型 XSS）。
+    // score 已由 Number() 转成数值，只插数值与常量单位，不会把任意 HTML 拼进去。
+    top.forEach(function (p, i) {
+      var medal = ["icon-rank-medal-gold", "icon-rank-medal-silver", "icon-rank-medal-bronze"][i] || "icon-rank-medal-generic";
+      var isOwner = VIP.has(p.name);
+      html +=
+        '<div class="rank-card' + (isOwner ? " owner" : "") + '">' +
+        '<span class="rank" aria-hidden="true">' + iconImg(medal, "mm-rank-medal") + '</span>' +
+        '<span class="name">' + (isOwner ? iconImg("icon-rank-crown", "mm-rank-crown") : "") + escHtml(p.name) + '</span>' +
+        '<span class="score">' + escHtml(String(p.score)) + ' ' + escHtml(meta.unit) + '</span>' +
+        '</div>';
+    });
+    var msg = meta.label + " · 共 " + entries.length + " 条有效成绩，展示前 " + Math.min(20, entries.length) + " 名";
+    if (myLine) msg += " " + myLine;
+    if (truncated) msg += TRUNCATED_NOTE;
+    localStatus.show("ready", msg);
+    localList.innerHTML = html;
+  }
+
+  /** 按当前状态渲染本地榜单（总览或单游戏）。数据未加载时什么都不做（控件仍可预先切换）。 */
+  function renderLocal() {
+    if (!state.local) return;
+    if (state.game !== "all" && localById[state.game]) renderSingleLocal();
+    else renderOverview();
+  }
+
+  /** 刷新本地成绩：取号 → 切加载态（淡出旧结果）→ 只读拉取 → 淡入写入；失败显示可重试错误态。 */
+  function refreshLocal() {
+    var seq = ++localSeq;
+    state.local = null;
+    localList.innerHTML = "";
+    withRankTransition(function () {
+      if (seq !== localSeq) return;
+      localStatus.show("loading", "正在看大家的成绩…");
+    });
+    LocalScoresProvider.load().then(function (result) {
+      if (seq !== localSeq) return;
+      state.local = result;
+      showRankResult(seq, function () { renderLocal(); });
+    }).catch(function () {
+      if (seq !== localSeq) return;
+      state.local = null;
+      localList.innerHTML = "";
+      localStatus.show("error", "成绩暂时没加载出来，稍后再试一次。");
+    });
+  }
+
+  // 自动刷新：从别的标签页/窗口回到排行榜时，若距离上次读取已超过 4 秒就刷新一次本地榜；
+  // 页面隐藏时不刷新；不轮询、不增加后台流量；联机 tab 不自动请求（避免冷启动服务器）。
+  function autoRefreshIfStale() {
+    if (document.visibilityState === "hidden") return;
+    if (state.tab !== "local") return;
+    if (Date.now() - lastRankLoadAt < 4000) return;
+    refreshLocal();
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) autoRefreshIfStale(); });
+  window.addEventListener("focus", autoRefreshIfStale);
+
+  // ----- 联机胜场控件 -----
+  /** 按注册表的联机胜场榜能力生成游戏 chips（不写死游戏名单）。 */
+  function buildOnlineTabs() {
+    onlineGameTabs.innerHTML = onlineGames.map(function (g) {
+      return '<button type="button" class="online-rank-tab" data-online-game="' + escHtml(g.id) + '" aria-pressed="' +
+        (state.onlineGame === g.id ? "true" : "false") + '">' + escHtml(g.name) + '</button>';
+    }).join("");
+  }
+  /** 同步联机游戏 chips 的 pressed 状态。 */
+  function syncOnlineTabs() {
+    Array.prototype.forEach.call(onlineGameTabs.querySelectorAll("[data-online-game]"), function (tab) {
+      tab.setAttribute("aria-pressed", tab.getAttribute("data-online-game") === state.onlineGame ? "true" : "false");
+    });
   }
   function pad2(n) { return n < 10 ? "0" + n : String(n); }
+  /** 把 updatedAt 毫秒时间戳格式化为本地 “YYYY-MM-DD HH:mm”；非法/缺失返回空串。 */
   function formatTime(ms) {
     if (typeof ms !== "number" || !isFinite(ms) || ms <= 0) return "";
     var d = new Date(ms);
     if (isNaN(d.getTime())) return "";
     return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
   }
-  function setTabs() {
-    tabEls.forEach(function (tab) {
-      tab.setAttribute("aria-pressed", tab.getAttribute("data-online-game") === current ? "true" : "false");
-    });
-  }
-  function setBusy(busy) {
-    try { listEl.setAttribute("aria-busy", busy ? "true" : "false"); } catch (e) {}
-  }
-  function clearList() {
-    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
-  }
-  function normalizeEntries(data) {
-    if (!data || data.ok !== true || !Array.isArray(data.entries)) return null;
-    var out = [];
-    for (var i = 0; i < data.entries.length; i++) {
-      var e = data.entries[i];
-      if (!e || typeof e.name !== "string" || !e.name.trim()) continue;
-      var wins = Number(e.wins);
-      if (!isFinite(wins) || wins <= 0) continue;
-      var updatedAt = Number(e.updatedAt);
-      out.push({
-        name: e.name.trim().slice(0, 32),
-        wins: Math.floor(wins),
-        updatedAt: isFinite(updatedAt) && updatedAt > 0 ? updatedAt : 0
-      });
-    }
-    out.sort(function (a, b) { return (b.wins - a.wins) || (b.updatedAt - a.updatedAt); });
-    return out.slice(0, MAX_ROWS);
-  }
-  function renderRows(entries) {
-    clearList();
+  /** 用 DOM API + textContent 渲染联机胜场行（名字/时间/胜场一律当纯文本，不拼 innerHTML）。 */
+  function renderOnlineRows(entries) {
     var frag = document.createDocumentFragment();
     entries.forEach(function (e, i) {
       var li = document.createElement("li");
@@ -839,75 +1035,204 @@ function loadRank(seq) {
       li.appendChild(wins);
       frag.appendChild(li);
     });
-    listEl.appendChild(frag);
-  }
-  function load(gameId) {
-    var meta = metaOf(gameId);
-    var mySeq = ++seq;
-    current = meta.id;
-    setTabs();
-    noteEl.textContent = meta.note || "";
-    noteEl.hidden = !meta.note;
-    retryEl.hidden = true;
-    clearList();
-    setBusy(true);
-    msgEl.textContent = "正在加载" + meta.label + "联机胜场…";
-    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = setTimeout(function () {
-      if (ctrl) { try { ctrl.abort(); } catch (e) {} }
-    }, TIMEOUT_MS);
-    var url = apiBase + "/api/online/leaderboard?game=" + encodeURIComponent(meta.id) + "&t=" + Date.now();
-    fetch(url, { method: "GET", headers: { "Accept": "application/json" }, signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) {
-        if (!r.ok) {
-          var he = new Error("HTTP " + r.status);
-          he.code = "HTTP_" + r.status;
-          throw he;
-        }
-        return r.json();
-      })
-      .then(function (data) {
-        if (mySeq !== seq) return;
-        var entries = normalizeEntries(data);
-        if (!entries) {
-          var pe = new Error("bad payload");
-          pe.code = "BAD_PAYLOAD";
-          throw pe;
-        }
-        setBusy(false);
-        if (!entries.length) {
-          msgEl.textContent = meta.label + "还没有账号联机胜场上榜，赢下一场就会出现在这里。";
-          return;
-        }
-        renderRows(entries);
-        msgEl.textContent = "共 " + entries.length + " 位账号上榜（" + meta.label + "，按胜场从高到低，最多 50 名）。";
-      })
-      .catch(function (err) {
-        if (mySeq !== seq) return;
-        setBusy(false);
-        clearList();
-        var timedOut = !!(err && err.name === "AbortError");
-        msgEl.textContent = timedOut
-          ? "联机榜加载超时，服务器可能正在唤醒（首次访问约需 7–50 秒），请稍后点“重试”。"
-          : "联机榜暂时没加载出来，服务器可能正在唤醒或网络不稳，请稍后点“重试”。";
-        retryEl.hidden = false;
-      })
-      .then(function () { clearTimeout(timer); }, function () { clearTimeout(timer); });
+    onlineList.innerHTML = "";
+    onlineList.appendChild(frag);
   }
 
-  tabEls.forEach(function (tab) {
-    tab.addEventListener("click", function () {
-      load(tab.getAttribute("data-online-game"));
+  /**
+   * 加载某个联机游戏的胜场榜：切加载态 → GET 只读接口 → 规范化 → 渲染 ready/empty；失败显示可重试错误。
+   * 只读公开字段；不读取本地榜数据、不写任何存储。过期响应按 onlineSeq 丢弃。
+   */
+  function loadOnline(gameId) {
+    var meta = onlineMeta(gameId);
+    if (!meta) {
+      onlineStatus.show("error", "联机榜暂未配置可用的游戏。");
+      return;
+    }
+    state.onlineGame = meta.id;
+    syncOnlineTabs();
+    var mySeq = ++onlineSeq;
+    onlineList.innerHTML = "";
+    onlineList.setAttribute("aria-busy", "true");
+    if (onlinePlayLink) onlinePlayLink.hidden = true;
+    onlineStatus.show("loading", "正在加载" + meta.label + "联机胜场…");
+    OnlineWinsProvider.load(meta).then(function (entries) {
+      if (mySeq !== onlineSeq) return;
+      onlineList.setAttribute("aria-busy", "false");
+      if (!entries.length) {
+        onlineStatus.show("empty", meta.label + "还没有账号联机胜场上榜，赢下一场就会出现在这里。");
+        if (onlinePlayLink) {
+          onlinePlayLink.href = meta.href;
+          onlinePlayLink.textContent = "去玩 " + meta.label + " →";
+          onlinePlayLink.hidden = false;
+        }
+        return;
+      }
+      onlineStatus.show("ready", "共 " + entries.length + " 位账号上榜（" + meta.label + "，按胜场从高到低，最多 " + meta.limit + " 名）。");
+      renderOnlineRows(entries);
+    }).catch(function (err) {
+      if (mySeq !== onlineSeq) return;
+      onlineList.setAttribute("aria-busy", "false");
+      onlineList.innerHTML = "";
+      if (onlinePlayLink) onlinePlayLink.hidden = true;
+      var timedOut = !!(err && err.name === "AbortError");
+      onlineStatus.show("error", timedOut
+        ? "联机榜加载超时，服务器可能正在唤醒（首次访问约需 7–50 秒），请稍后点“重试”。"
+        : "联机榜暂时没加载出来，服务器可能正在唤醒或网络不稳，请稍后点“重试”。");
     });
+  }
+
+  /** 切换一级 tab：同步 aria-selected/tabindex/面板 hidden；首次进入联机 tab 才加载默认联机游戏。 */
+  function selectTab(tab, moveFocus) {
+    var next = tab === "online" ? "online" : "local";
+    state.tab = next;
+    var localSelected = next === "local";
+    tabLocal.setAttribute("aria-selected", localSelected ? "true" : "false");
+    tabLocal.tabIndex = localSelected ? 0 : -1;
+    tabOnline.setAttribute("aria-selected", localSelected ? "false" : "true");
+    tabOnline.tabIndex = localSelected ? -1 : 0;
+    localPanel.hidden = !localSelected;
+    onlinePanel.hidden = localSelected;
+    if (!localSelected && !state.onlineLoaded) {
+      state.onlineLoaded = true;
+      loadOnline(onlineGames.length ? onlineGames[0].id : "");
+    }
+    if (moveFocus) {
+      if (localSelected) { try { tabLocal.focus(); } catch (e) {} }
+      else { try { tabOnline.focus(); } catch (e) {} }
+    }
+  }
+
+  function onTabKeydown(e) {
+    var key = e.key;
+    if (key !== "ArrowRight" && key !== "ArrowLeft" && key !== "Home" && key !== "End") return;
+    e.preventDefault();
+    var next = state.tab === "local" ? "online" : "local";
+    if (key === "Home") next = "local";
+    if (key === "End") next = "online";
+    selectTab(next, true);
+  }
+
+  // ----- 事件绑定 -----
+  tabLocal.addEventListener("click", function () { selectTab("local", false); });
+  tabOnline.addEventListener("click", function () { selectTab("online", false); });
+  tabLocal.addEventListener("keydown", onTabKeydown);
+  tabOnline.addEventListener("keydown", onTabKeydown);
+
+  catFilters.addEventListener("click", function (e) {
+    var btn = closestData(e.target, "data-cat-filter");
+    if (!btn) return;
+    state.category = btn.getAttribute("data-cat-filter");
+    state.game = "all";
+    syncLocalControls();
+    renderLocal();
   });
-  if (retryEl) retryEl.addEventListener("click", function () { load(current); });
-  if (refreshEl) refreshEl.addEventListener("click", function () { load(current); });
-  window.MMOnlineRank = {
-    refresh: function () { load(current); },
-    load: function (gameId) { load(gameId); },
-    games: GAMES
+  localGameList.addEventListener("click", function (e) {
+    var btn = closestData(e.target, "data-local-game");
+    if (!btn) return;
+    var gid = btn.getAttribute("data-local-game");
+    var meta = localMeta(gid);
+    if (!meta) return;
+    state.game = gid;
+    state.category = meta.category;
+    syncLocalControls();
+    renderLocal();
+  });
+  gameSel.addEventListener("change", function () {
+    var v = gameSel.value;
+    if (v === "all") {
+      state.game = "all";
+    } else {
+      var meta = localMeta(v);
+      if (meta) { state.game = v; state.category = meta.category; }
+      else state.game = "all";
+    }
+    syncLocalControls();
+    renderLocal();
+  });
+  localList.addEventListener("click", function (e) {
+    var btn = closestData(e.target, "data-rank-back");
+    if (!btn) return;
+    state.game = "all";
+    syncLocalControls();
+    renderLocal();
+  });
+  localRefreshBtn.addEventListener("click", refreshLocal);
+  localRetryBtn.addEventListener("click", refreshLocal);
+
+  onlineGameTabs.addEventListener("click", function (e) {
+    var btn = closestData(e.target, "data-online-game");
+    if (!btn) return;
+    var id = btn.getAttribute("data-online-game");
+    if (onlineMeta(id)) loadOnline(id);
+  });
+  onlineRankRefresh.addEventListener("click", function () {
+    if (state.onlineGame) loadOnline(state.onlineGame);
+    else if (onlineGames.length) loadOnline(onlineGames[0].id);
+  });
+  onlineRankRetry.addEventListener("click", function () {
+    if (state.onlineGame) loadOnline(state.onlineGame);
+    else if (onlineGames.length) loadOnline(onlineGames[0].id);
+  });
+
+  // 兼容旧调用：refresh() 刷新本地榜（原页面“看看成绩”按钮的入口）。
+  window.refresh = refreshLocal;
+  window.MMRank = {
+    local: LocalScoresProvider,
+    online: OnlineWinsProvider,
+    refreshLocal: refreshLocal,
+    refreshOnline: function () {
+      if (state.onlineGame) loadOnline(state.onlineGame);
+      else if (onlineGames.length) loadOnline(onlineGames[0].id);
+    },
+    getState: function () {
+      return { tab: state.tab, category: state.category, game: state.game, onlineGame: state.onlineGame, localLoaded: !!state.local, onlineLoaded: state.onlineLoaded };
+    }
   };
-  load(current);
+  window.MMOnlineRank = {
+    refresh: function () {
+      if (state.onlineGame) loadOnline(state.onlineGame);
+      else if (onlineGames.length) loadOnline(onlineGames[0].id);
+    },
+    load: function (gameId) { if (onlineMeta(gameId)) loadOnline(gameId); },
+    games: onlineGames.map(function (g) {
+      var lb = g.leaderboard.online;
+      return {
+        id: g.id, label: g.name, href: gameHref(g),
+        limit: typeof lb.limit === "number" && lb.limit > 0 ? lb.limit : 50,
+        note: g.id === "go" ? "联机榜只记录服务端确认的胜场，不按目数计分（本地围棋榜仍按目）。" : ""
+      };
+    })
+  };
+
+  // ===== 初始化 =====
+  function init() {
+    if (!Registry) {
+      localStatus.show("error", "游戏注册表没加载出来，请刷新页面重试。");
+      onlineStatus.show("error", "游戏注册表没加载出来，请刷新页面重试。");
+      return;
+    }
+    // 联机榜最多显示条数从注册表能力推导，不写死；两处说明文字同步为同一上限。
+    var onlineLimits = onlineGames.map(function (g) { return g.leaderboard.online.limit; })
+      .filter(function (n) { return typeof n === "number" && n > 0; });
+    var onlineLimit = onlineLimits.length ? Math.max.apply(null, onlineLimits) : 50;
+    var noteEl = document.getElementById("onlineRankNote");
+    if (noteEl) {
+      noteEl.textContent = "只统计真实账号联机对局的服务端确认胜场，游客不上榜；按胜场从高到低，最多显示 " + onlineLimit +
+        " 名；围棋只记胜场，不按目数计分（本地围棋榜仍按目）。休闲榜，仅供娱乐，不防作弊。";
+    }
+    var footEl = document.getElementById("onlineRankFoot");
+    if (footEl) {
+      footEl.textContent = "成绩来自服务端结算的账号联机对局，按胜场从高到低最多显示 " + onlineLimit +
+        " 名；联机胜场榜与本地成绩榜相互独立，不读取也不合并本地成绩数据。";
+    }
+    onlineList.setAttribute("aria-label", "联机胜场榜（按胜场从高到低，最多 " + onlineLimit + " 名）");
+    buildLocalControls();
+    buildOnlineTabs();
+    syncOnlineTabs();
+    refreshLocal();
+  }
+  init();
 })();
 </script>
 
