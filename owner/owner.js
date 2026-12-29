@@ -1059,7 +1059,7 @@
     // 旧 date-only 数据只做兼容：只有原文档本来就只有日期、且这次没改日期输入框时，才允许按旧格式保留（savePost 同样处理）。
     var originalDateOnly = !state.isNew && state.current && typeof state.current.date === "string" && !/[T ]\d{2}:\d{2}/.test(state.current.date);
     var legacyDateOnlyUnchanged = !!(originalDateOnly && date === dateToInput(state.current.date));
-    if (/T00:00$/.test(normalizedDate) && !legacyDateOnlyUnchanged && normalizedDate !== nowInputValue()) return "发布时间请精确到分钟，不要停在 00:00";
+    if (/T00:00$/.test(normalizedDate) && !legacyDateOnlyUnchanged && normalizedDate !== nowInput()) return "发布时间请精确到分钟，不要停在 00:00";
     if (cover && !/^(https?:\/\/|\/)/.test(cover)) return "封面 URL 只能是 http(s):// 或 / 开头的站内路径";
     // 非新建文章禁止改 slug：文档 id 是文章的永久身份，改地址会造成重复文章与旧链接失效。
     if (!state.isNew && slug !== state.editingSlug) return "已保存的文章不能修改 slug";
