@@ -131,7 +131,7 @@ body.dark-mode .cell{color:#1E1929;}
    这里去掉了原来的 max-width:100%：它对「内部还有定宽子元素」的容器本来就
    盖不住（这套棋盘就是典型），现在宽度由 --cell 从里到外统一控制，不再需要它。 */
 .chess-wrapper{--cell:50px;--k:calc(50 / 50);width:calc(var(--cell) * 8 + 40px);margin:30px auto;}
-/* 区块：走子动画层 #animation-layer 与 .anim-piece：层绝对定位覆盖棋盘、pointer-events:none 不拦点击，z-index:10；transform:scale(--k)、origin 左上角把按 50px 基准坐标画的棋子缩到当前格宽。.anim-piece 的 50px/36px/0.2s 是有意写原始尺寸与过渡时长，位于缩放层内，别改为 --cell；白/黑中间态颜色由 .white-piece/.black-piece 单独区分。 */
+/* 区块：走子动画层 #animation-layer 与 .anim-piece：层绝对定位覆盖棋盘、pointer-events:none 不拦点击，z-index:10；transform:scale(--k)、origin 左上角把按 50px 基准坐标画的棋子缩到当前格宽。.anim-piece 的 50px/36px 是有意写原始尺寸，位于缩放层内，别改为 --cell；2026-12-29 起动画用 rAF 更新同一枚 .anim-piece 的 left/top 并内联 transition:none（不再每帧重建），白/黑中间态颜色由 .white-piece/.black-piece 单独区分。 */
 /* ===== 走子动画层 ===== */
 /* 动画层覆盖整个棋盘，pointer-events:none 与 z-index:10 使其不拦截点击 */
 /* 走子动画层：JS 里的坐标按 50px 格宽写死，所以这里用 --k 把整层等比缩到当前格宽
@@ -143,6 +143,9 @@ body.dark-mode .cell{color:#1E1929;}
    实际格宽（50 × k）与实际字号（36 × k），与静态格子的观感完全一致。 */
 .anim-piece{position:absolute;width:50px;height:50px;display:flex;justify-content:center;align-items:center;font-size:36px;transition:left 0.2s ease, top 0.2s ease;pointer-events:none;}
 /* 移动中棋子的颜色区分：与静态格子同一套白/黑填充 + 描边，字形由 ::before 按 data-p 输出，避免动画时闪出别的图形 */
+/* 2026-12-29 走子动画：动画期间仅用 class 隐藏起点/被吃格里的静态棋子，避免移动棋子在起点/终点出现重影；
+   动画结束时 finishMove() 的完整 draw() 会重建格子，这些临时 class 随旧 DOM 一起消失。 */
+#board .cell.anim-from .piece,#board .cell.anim-captured .piece{visibility:hidden;}
 .anim-piece.white-piece{color:#FBF9FE;text-shadow:0 0 1px #1E1929,0 0 2px #1E1929,0 1px 1px #1E1929,0 -1px 1px #1E1929,-1px 0 1px #1E1929,1px 0 1px #1E1929;}
 .anim-piece.black-piece{color:#1E1929;text-shadow:0 0 1px #FBF9FE,0 0 2px #FBF9FE,0 1px 1px #FBF9FE,0 -1px 1px #FBF9FE,-1px 0 1px #FBF9FE,1px 0 1px #FBF9FE;}
 
@@ -725,7 +728,7 @@ html body.chess-page .chess-controls > .game-sfx-toggle{
 <script>
 /* 脚本：国际象棋页面主逻辑（站长自研的原生 HTML/CSS/JS 引擎，非第三方棋类库）。依赖 reportScore() 及 #board、#info、#stats；Stockfish 只按需作为本地第三方引擎在 Worker 中运行，本脚本只发 UCI 命令、收 bestmove。
 * 棋盘坐标：board[x][y]；x 为行（0=黑方底线，7=白方底线），y 为列（0=a，7=h，从左到右）；棋子用 Unicode 白色棋符（♔♕♖♗♘♙，空心）与黑色棋符（♚♛♜♝♞♟，实心），颜色由字符集合判断（见 color()），不是字母大小写。下文“行/列”均按这个顺序；UCI（Universal Chess Interface，引擎文本命令协议）的 file 是 a~h 列、rank 是 1~8 行，与本页顺序相反，换算见 stockfishMove()。
- * 主要流程：restart() 深拷贝 startBoard 并清空 selected/gameEnd/moved/历史 → draw() 创建格子和提示 → clickCell() 选子 → tryMove()（易位直接提交；普通走子启动 200ms 动画）→ draw() 用 requestAnimationFrame 逐帧移动并最终调 finishMove() 提交棋盘、升变、计步、和棋/将军/将死、换手、安排 AI、重绘。
+ * 主要流程：restart() 深拷贝 startBoard 并清空 selected/gameEnd/moved/历史 → draw() 创建格子和提示 → clickCell() 选子 → tryMove()（易位直接提交；普通走子先 draw() 构建一次静态盘面，再由 startMoveAnimation() 用 requestAnimationFrame 原地更新唯一 .anim-piece，动画结束由 finishMove() 提交棋盘、升变、计步、和棋/将军/将死、换手、安排 AI 并再 draw() 一次）。
  * AI：normal 为随机优先吃子；stockfish 通过 Worker 问 UCI 引擎，8000ms 思考预算；aiFirst 决定 AI 执白还是执黑，调度延时 500ms。
  * 数据：实时状态在全局变量；本地胜场在 localStorage 的 chess_stats；上报 id "chess"；主题键 theme。
  * 修改注意：棋子字符与颜色、行/列顺序、初始阵容、升变映射、统计结构、模式标识、Stockfish 路径与思考预算是约定；改 CSS --cell 必须同步 --k 以匹配动画原始 50px 坐标；
@@ -783,11 +786,13 @@ const startBoard=[
 // animating：是否处于动画播放中；animFrom/animTo：动画起止格
 // animPiece：移动中的棋子；animStartTime：动画开始时刻；animCaptured：被吃的棋子
 let animating=false, animFrom=null, animTo=null, animPiece=null, animStartTime=0, animCaptured=null;
+// 2026-12-29 增量动画：animFrame 是当前 rAF 句柄；animEl 是唯一一枚 .anim-piece。动画帧只更新它，绝不重建 #board。
+let animFrame=null, animEl=null;
 // AI 回合调度句柄/代次：所有延时与 Stockfish 异步应答都要核对代次，重开或切模式时旧任务立即作废。
 // aiTimer 保存当前定时器；isAITurn() 与 clickCell() 阻止真人在 AI 回合代走，过期回调也会被代次校验拦下。
 let aiTimer=null, aiTurnId=0;
 // 动画时长（毫秒）：棋子从起点平滑滑到终点的时间
-// 200ms 与 CSS .anim-piece 的 left/top transition 0.2s 配对；它同时是 draw() 计算线性插值 progress 的总时长，改动画时长需两边一起核对。
+// 200ms 是 startMoveAnimation() 线性插值 progress 的总时长；.anim-piece 由内联 transition:none 关闭 CSS 过渡，改时长只需改这里。
 const ANIM_DURATION=200;
 
 // ===== 统计 =====
@@ -1030,6 +1035,7 @@ board=JSON.parse(JSON.stringify(startBoard));turn="white";selected=null;gameEnd=
 moved={whiteKing:false,blackKing:false,whiteLeftRook:false,whiteRightRook:false,blackLeftRook:false,blackRightRook:false};
 positionHistory=[];halfMoveClock=0;moveCount=0;lastFrom=null;lastTo=null;inCheckKingPos=null;
 animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;
+if(typeof stopMoveAnimation==="function")stopMoveAnimation(); // 重开/清盘时终止旧动画帧与临时隐藏 class（draw() 内也会兜底调用）
 document.getElementById("info").innerHTML="白方回合";
 draw();
 if(aiFirst && mode!="player"){
@@ -1127,13 +1133,17 @@ function chessCoordSubmit(e){
   return false;
 }
 /**
- * 渲染整张棋盘、合法落点提示以及当前走子动画帧；重绘时重新绑定每格点击。
- * 无参数。@returns {undefined} 无返回值。副作用：清空 #board 再创建 #animation-layer 和 64 个 div.cell；按 (x+y)%2==0 赋 light/dark，dataset.x/y 记录行列；非空格只放一个空的 span.piece（aria-hidden），棋子外观由 CSS 按格子 data-p 用 ::before 画标准字形，不把棋子文字写进 DOM；根据 lastFrom/lastTo/inCheckKingPos 加高亮类，依据 selected 所指己方棋子的 getMoves()+isLegalMove() 合法集合给目标格加 .move-hint；给每格绑定匿名点击回调 cell.onclick=function(){clickCell(x,y);}（闭包捕获本轮块级 let x、y）。
- * 若 animating、animFrom、animTo、animPiece 均有效：从 animFrom 的行/列换算 50px 基准像素坐标（fromX=animFrom[1]、fromY=animFrom[0]），用 (Date.now()-animStartTime)/ANIM_DURATION 求 [0,1] 的 progress，在当前起止 left/top 间线性插值，创建空 .anim-piece（aria-hidden + data-p），由 CSS ::before 显示与静态棋子相同的标准字形；progress<1 时 requestAnimationFrame(draw) 续帧，否则调用 finishMove() 提交。50px 是原始设计格宽，外层 #animation-layer 靠 CSS --k 缩放对齐实际格宽，不要随手改成 --cell。
- * 调用点：resetChessBoard()、clickCell()、tryMove()、finishMove()，以及动画续帧时的 requestAnimationFrame(draw)。（requestAnimationFrame 是浏览器“下次重绘前调用”的动画帧接口，通常约每秒 60 次。）
+ * 渲染整张静态棋盘、合法落点提示；每次调用会重新绑定每格点击与 roving tabindex/aria。
+ * 无参数。@returns {undefined} 无返回值。副作用：停止旧动画、清空 #board 再创建 #animation-layer 和 64 个 div.cell；按 (x+y)%2==0 赋 light/dark，dataset.x/y 记录行列；非空格只放一个空的 span.piece（aria-hidden），棋子外观由 CSS 按格子 data-p 用 ::before 画标准字形，不把棋子文字写进 DOM；根据 lastFrom/lastTo/inCheckKingPos 加高亮类，依据 selected 所指己方棋子的 getMoves()+isLegalMove() 合法集合给目标格加 .move-hint；给每格绑定匿名点击回调 cell.onclick=function(){clickCell(x,y);}（闭包捕获本轮块级 let x、y）。
+ * 2026-12-29 起 draw() 只做“静态重建”，不再承担逐帧动画：普通走子开始时调用一次 draw()，随后由 startMoveAnimation() 每帧只更新唯一 .anim-piece 的 left/top（不重建任何 .cell），动画结束后 finishMove() 再调用一次完整 draw()。
+ * 调用点：resetChessBoard()、clickCell() 选子/非法落点、tryMove() 普通走子开始、finishMove() 提交后、易位、AI/联机重放等静态更新。
  */
 function draw(){
 let box=document.getElementById("board");
+// 2026-12-29：draw() 只负责“构建静态棋盘”（一整盘一次）。若此时旧动画还在，先取消旧帧/移除旧动画棋子；
+// 走子动画的逐帧更新由 startMoveAnimation() 负责，绝不再每帧调用 draw()。
+// Node 规则测试会抽取 finishMove/等函数到 vm 沙箱（无 DOM/动画函数），所以调用前加 typeof 守卫。
+if(typeof stopMoveAnimation==="function")stopMoveAnimation();
 // 记录这次重绘前焦点是否在棋盘内（重绘后据此恢复焦点，roving 焦点不丢）。
 focusInBoardBeforeDraw=!!(document.activeElement && box.contains(document.activeElement));
 box.innerHTML="";
@@ -1168,17 +1178,64 @@ cell.onclick=function(){clickCell(x,y);};rowEl.appendChild(cell);
 }
 // 2026-12-27 无障碍修复：重绘时若焦点原本在棋盘格内（键盘选子/走子触发了 draw()），把焦点恢复到当前 roving 格，焦点不丢。
 if(focusInBoardBeforeDraw){focusInBoardBeforeDraw=false;let t=box.querySelector('.cell[data-x="'+chessFocus.x+'"][data-y="'+chessFocus.y+'"]');if(t){try{t.focus({preventScroll:true});}catch(e){t.focus();}}}
-if(animating && animFrom && animTo && animPiece){
-let layer=document.getElementById('animation-layer');if(layer){
-let fromX=animFrom[1],fromY=animFrom[0],toX=animTo[1],toY=animTo[0];
-let startLeft=fromX*50,startTop=fromY*50,endLeft=toX*50,endTop=toY*50;
-let elapsed=Date.now()-animStartTime,progress=Math.min(1,elapsed/ANIM_DURATION);
-let curLeft=startLeft+(endLeft-startLeft)*progress,curTop=startTop+(endTop-startTop)*progress;
-let div=document.createElement('div');div.className='anim-piece'+(color(animPiece)==='white'?' white-piece':' black-piece');
-div.dataset.p=CHESS_TAG[animPiece].charAt(0).toUpperCase();div.setAttribute('aria-hidden','true');
-div.style.left=curLeft+'px';div.style.top=curTop+'px';layer.appendChild(div);
-if(progress<1){requestAnimationFrame(draw);}else{finishMove();}
-}}}
+}
+// ===== 走子动画：增量更新（不再每帧 draw） =====
+/**
+ * 停止当前走子动画：取消 rAF、移除唯一 .anim-piece、清掉格子上临时隐藏 class。
+ * 不重建棋盘；由 draw()（重建前）、startMoveAnimation()（开始新动画前）、reset 等调用。
+ */
+function stopMoveAnimation(){
+  if(animFrame!==null){
+    try{cancelAnimationFrame(animFrame);}catch(e){}
+    animFrame=null;
+  }
+  if(animEl && animEl.parentNode){try{animEl.parentNode.removeChild(animEl);}catch(e){}}
+  animEl=null;
+  let b=document.getElementById("board");
+  if(b){let old=b.querySelectorAll('.anim-from,.anim-captured');for(let i=0;i<old.length;i++)old[i].classList.remove('anim-from','anim-captured');}
+}
+/**
+ * 启动 200ms 走子动画：在 draw() 已构建好的静态棋盘上，只创建一枚 .anim-piece，
+ * 每帧用 left/top 更新这同一枚元素（transition:none，由 rAF 线性插值），不重建任何 .cell；
+ * 到达终点后移除动画棋子并调用 finishMove()，由它做一次完整静态盘面更新。
+ * 动画层沿用 draw() 创建的唯一 #animation-layer；#animation-layer 为 role=presentation，动画棋子 aria-hidden。
+ * 前置条件：animating/animFrom/animTo/animPiece 已由 tryMove() 设置，且当前 DOM 是本次最新 draw() 的结果。
+ */
+function startMoveAnimation(){
+  if(!animating || !animFrom || !animTo || !animPiece)return;
+  stopMoveAnimation();
+  let layer=document.getElementById("animation-layer");
+  if(!layer)return;
+  let boardEl=document.getElementById("board");
+  let fromCell=boardEl?boardEl.querySelector('.cell[data-x="'+animFrom[0]+'"][data-y="'+animFrom[1]+'"]'):null;
+  let toCell=boardEl?boardEl.querySelector('.cell[data-x="'+animTo[0]+'"][data-y="'+animTo[1]+'"]'):null;
+  if(fromCell)fromCell.classList.add('anim-from');
+  if(toCell)toCell.classList.add('anim-captured');
+  let startLeft=animFrom[1]*50,startTop=animFrom[0]*50;
+  let endLeft=animTo[1]*50,endTop=animTo[0]*50;
+  let div=document.createElement('div');
+  div.className='anim-piece'+(color(animPiece)==='white'?' white-piece':' black-piece');
+  div.dataset.p=CHESS_TAG[animPiece].charAt(0).toUpperCase();
+  div.setAttribute('aria-hidden','true');
+  div.style.transition='none';
+  div.style.left=startLeft+'px';div.style.top=startTop+'px';
+  layer.appendChild(div);
+  animEl=div;
+  function animationFrame(){
+    if(!animating || animEl!==div)return;
+    let progress=Math.min(1,(Date.now()-animStartTime)/ANIM_DURATION);
+    div.style.left=(startLeft+(endLeft-startLeft)*progress)+'px';
+    div.style.top=(startTop+(endTop-startTop)*progress)+'px';
+    if(progress<1){animFrame=requestAnimationFrame(animationFrame);}
+    else{
+      animFrame=null;
+      if(div.parentNode)div.parentNode.removeChild(div);
+      if(animEl===div)animEl=null;
+      finishMove();
+    }
+  }
+  animFrame=requestAnimationFrame(animationFrame);
+}
 /**
  * 普通走子动画结束后真正落子、升变、记录并做和棋/将军/将死判断，然后更新回合与 AI 调度。
  * 无参数。@returns {undefined} 无返回值；判和分支会提前 return。
@@ -1186,10 +1243,13 @@ if(progress<1){requestAnimationFrame(draw);}else{finishMove();}
  * 换手后按顺序判和：当前签名在 positionHistory 中出现至少 3 次（三次重复局面）→ alert 和棋；halfMoveClock>=100（50 回合双方各走一步而无吃子/兵动）→ alert 和棋；isInsufficientMaterial() → alert 和棋。三种情况都置 gameEnd=true、animating=false、draw() 并 return。
  * 然后恢复 animating=false 并清空 animFrom/animTo/animPiece/animCaptured，写 #info 当前回合；若轮到 AI，普通模式写“🤖 普通AI思考中...”，并由 scheduleAIMove(500) 统一延时调度（保存句柄、锁定模式/回合/代次）；最后 draw()。
  * 过路兵在合法提交时清除侧翼被吃兵，moved.* 在合法提交后更新；未受将的 noLegalMove 判逼和并置 gameEnd。胜负/和棋由上方分支处理。
- * 调用点：draw() 在动画 progress 到 1 时调用；易位不走本函数（见 tryMove() 注记）。
+ * 调用点：startMoveAnimation() 在动画 progress 到 1 时调用；易位不走本函数（见 tryMove() 注记）。
  */
 function finishMove(){
 if(online.active)return; // 在线由自定义同步重放应用服务器 moves，不走本地动画提交/弹窗/上报
+// 2026-12-29：动画结束先确保增量动画帧/动画棋子/临时隐藏 class 已清理；随后本函数只做一次完整 draw()。
+// Node 规则测试的 vm 沙箱只抽取纯规则/提交函数，没有动画辅助函数，这里加 typeof 守卫。
+if(typeof stopMoveAnimation==="function")stopMoveAnimation();
 let from=animFrom,to=animTo,piece=animPiece,captured=animCaptured;
 board[to[0]][to[1]]=piece;board[from[0]][from[1]]="";
 // 吃过路兵实际提交：被吃的不是终点上的子，而是起点同行、终点同列的侧翼兵。[to] 此时仍是空格，清掉那枚真兵。
@@ -1267,9 +1327,11 @@ function clickCell(x,y){
     }else{
         let sx=selected[0],sy=selected[1],p=board[sx][sy];
         let legal=(p!="" && (isLegalMove(sx,sy,x,y) || ((p==="♔"||p==="♚") && isCastlingMove(sx,sy,x,y,p))));
+        // 2026-12-29：先清 selected 再走子。合法普通走法由 tryMove 自己 draw() 一次（静态高亮）并启动增量动画，
+        // 不再在 tryMove 返回后额外 draw() 一次；只有非法目标/未起步需要在这里 draw() 清掉选中态。
+        selected=null;
         tryMove(sx,sy,x,y);
-        if(!legal && typeof window!=="undefined" && window.GameSFX){window.GameSFX.play("chess/invalid");}
-        selected=null;draw();
+        if(!legal){if(typeof window!=="undefined" && window.GameSFX){window.GameSFX.play("chess/invalid");}draw();}
     }
 }
 
@@ -1280,7 +1342,7 @@ function clickCell(x,y){
  * @returns {undefined} 无返回值（成功与失败都不靠返回值表达）；副作用直接落在全局状态和界面上。
  * 开头：gameEnd 或 animating 直接返回；起点棋子为空直接返回。若为白王 ♔/黑王 ♚ 且 isCastlingMove(x1,y1,x2,y2,piece) 为真：y2=6 是王翼，车从列 7→5；y2=2 是后翼，车从列 0→3，其它目标直接 return。立即在 board 同一行把王从列 4 移到 y2、把车移到 5/3 并清空原格；设置本方 moved 的王与左右两车标志；lastFrom=[x1,4]、lastTo=[x2,y2]、lastMove={piece,from,to,doublePawn:false}；halfMoveClock 自增；换手；算 FEN push 进 positionHistory；随后与 finishMove 类似做 check/noLegalMove 的将军或将死结算（将死时 recordWin/updateStatsDisplay/gameEnd=true），写 #info；再按模式与 aiFirst/turn 安排对应 AI 500ms 后走；draw() 后 return。易位在本函数直接落子，不走 200ms 动画也不进 finishMove。
  * 易位分支不做三次重复局面、五十步、子力不足的自动判和（只把当前 FEN 记入 positionHistory 后直接做将军/将死/逼和检查），这是既有简化。调用点：clickCell()（真人第二次点击）、aiMove()、stockfishMove() 的 onmessage 回调。
- * 普通走子：先 !isLegalMove(...) 校验（不提前改 moved 易位权）；合法则把 animating=true、animFrom=[x1,y1]、animTo=[x2,y2]、animPiece=piece、animCaptured=board[x2][y2]、animStartTime=Date.now()，设 lastFrom/lastTo，再 draw()；board 真正变化延迟到动画末 finishMove()，由它统一提交 moved.*（走王/原位车、原位车被吃）、过路兵清除与胜负/逼和。
+ * 普通走子：先 !isLegalMove(...) 校验（不提前改 moved 易位权）；合法则把 animating=true、animFrom=[x1,y1]、animTo=[x2,y2]、animPiece=piece、animCaptured=board[x2][y2]、animStartTime=Date.now()，设 lastFrom/lastTo，再 draw() 一次并调用 startMoveAnimation()；board 真正变化延迟到动画末 finishMove()，由它统一提交 moved.*（走王/原位车、原位车被吃）、过路兵清除与胜负/逼和。
  */
 function tryMove(x1,y1,x2,y2){
 if(online.active)return; // 在线走子只发送 action，由服务器确认后重放
@@ -1367,7 +1429,10 @@ if(!isLegalMove(x1,y1,x2,y2)) return;
 let captured=board[x2][y2];
 animating=true; animFrom=[x1,y1]; animTo=[x2,y2]; animPiece=piece; animCaptured=captured; animStartTime=Date.now();
 lastFrom=[x1,y1]; lastTo=[x2,y2];
+// 2026-12-29：先构建一次静态棋盘（起点仍显示棋子、应用 last-from/last-to/清选中/清合法点提示），再由 startMoveAnimation()
+// 只维护唯一 .anim-piece 的 left/top；动画帧不再调用 draw()，动画结束后 finishMove() 只再完整 draw() 一次。
 draw();
+if(typeof startMoveAnimation==="function")startMoveAnimation();
 }
 
 // ===== 易位条件检查 =====
