@@ -240,12 +240,13 @@
     }
     btn.setAttribute("aria-pressed", muted ? "true" : "false");
     var label = btn.querySelector(".game-sfx-label");
-    if (label && !btn.classList.contains("sound-toggle")) {
+    if (label) {
+      // 2026-12-29 第五轮：蛇的 #soundToggle 也补了可见 .game-sfx-label，统一显示「音效 / 已静音」；
+      // 图标仍保留蛇页内联 SVG（不覆盖），aria-pressed=true 仍表示静音。
       label.textContent = muted ? "已静音" : "音效";
       btn.setAttribute("aria-label", muted ? "已静音（点击开启音效）" : "音效：开启（点击静音）");
       btn.title = muted ? "已静音（点击开启音效）" : "音效：开启（点击静音）";
     } else {
-      // Snake 现有 #soundToggle 的无障碍语义：aria-pressed=true 表示静音
       btn.setAttribute("aria-label", muted ? "音效：静音（点击开启）" : "音效：开启（点击静音）");
       btn.title = muted ? "音效：静音" : "音效：开启";
     }

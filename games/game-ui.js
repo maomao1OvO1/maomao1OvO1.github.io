@@ -4,6 +4,8 @@
    2) 给已知顶部操作容器加 mmg-actions（统一按钮高度/排列）
    3) 给缺少可见关闭 X 的旧结算面板（鱼/蛇）和飞机棋规则弹窗注入/转换
       44×44 内联 SVG ×；保留原有按钮事件/DOM id/无障碍，不改任何规则逻辑。
+   4) 2026-12-29 第五轮：原生 dialog 点遮罩关闭；鱼/蛇结算面板点遮罩关闭；
+      Esc 关闭蛇结算（复用 X），鱼保留已有 Esc 处理；不改页面状态逻辑。
    脚本加载时不发请求、不改游戏状态；DOM 就绪后只做样式/关闭控件增强。
    ========================================================================== */
 (function () {
@@ -30,8 +32,9 @@
     // 顶部操作容器：新 4 款 + 已有页面已知类；只加类，不移动 DOM，避免破坏页面脚本的容器查询/禁用逻辑
     var containers = [
       ".mm-hero-actions", ".mp-top-actions", ".ap-top-actions", ".ap-hero-actions",
-      ".jq-hero-actions", ".jq-online-slot", ".xq-hero-actions", ".ttt-controls",
-      ".gk-mode-row", ".chess-controls", ".top-actions", ".game-actions", ".toolbar"
+      ".jq-hero-actions", ".jq-online-slot", ".xq-hero-actions", ".xq-controls", ".ttt-controls",
+      ".gk-mode-row", ".gk-controls", ".mode-buttons", ".chess-controls", ".top-actions",
+      ".game-actions", ".toolbar", ".fish-actions", ".typing-actions", ".guess-actions"
     ];
     containers.forEach(function (sel) {
       try {
@@ -84,6 +87,41 @@
         var closeBtn = d.querySelector("[data-close-dialog], [data-close-rules], .mp-dialog-close, .jq-dialog-close, .xq-dialog__close");
         if (closeBtn) closeBtn.classList.add("mmg-close-inline");
       });
+    } catch (e) {}
+    // 2026-12-29 第五轮：所有原生 dialog 支持点遮罩关闭（优先走页面自己的关闭按钮，保留其清理/焦点逻辑；Esc 由浏览器默认触发）。
+    try {
+      document.addEventListener("click", function (ev) {
+        var d = ev.target;
+        if (!d || d.tagName !== "DIALOG" || !d.open) return;
+        var closer = d.querySelector("[data-close-dialog], [data-close-rules], .mp-dialog-close, .jq-dialog-close, .xq-dialog__close, .mmg-close");
+        if (closer && !closer.disabled) { try { closer.click(); return; } catch (e) {} }
+        if (typeof d.close === "function") { try { d.close(); } catch (e) {} }
+      });
+    } catch (e) {}
+    // 2026-12-29 第五轮：自定义结算遮罩也支持点遮罩/Esc 关闭（复用已注入的 X，保留原有“关闭=再来一局/关闭结算”逻辑）。
+    try {
+      var rp = document.getElementById("resultPanel");
+      if (rp && !rp.__mmgBackdropBound) {
+        rp.__mmgBackdropBound = true;
+        var closeRp = function () { var x = rp.querySelector(".mmg-close"); if (x && !x.disabled) { try { x.click(); } catch (e) {} } };
+        rp.addEventListener("click", function (ev) { if (ev.target === rp) closeRp(); });
+        document.addEventListener("keydown", function (ev) {
+          if (ev.key !== "Escape" || rp.hidden) return;
+          var x = rp.querySelector(".mmg-close");
+          if (x && document.activeElement && rp.contains(document.activeElement)) { ev.preventDefault(); closeRp(); }
+        });
+      }
+    } catch (e) {}
+    try {
+      var fo = document.getElementById("fishOverlay");
+      if (fo && !fo.__mmgBackdropBound) {
+        fo.__mmgBackdropBound = true;
+        fo.addEventListener("click", function (ev) {
+          if (ev.target !== fo) return;
+          var b = document.getElementById("fishCloseBtn");
+          if (b && !b.disabled) { try { b.click(); } catch (e) {} }
+        });
+      }
     } catch (e) {}
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", enhance, { once: true });

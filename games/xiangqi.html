@@ -26,7 +26,7 @@
        head：/site-config.js?v=10、/gate.js?v=6（defer）、../bg.css?v=8、
        /responsive.css?v=4、/site-system.css?v=27、/site-icons.css?v=1、
        /site-icons.js?v=1（defer, data-auto-icons）；正文图标同目录。
-       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=2、/js/online-client.js?v=2、
+       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=3、/js/online-client.js?v=2、
        /site-shell.js?v=31（defer）。
        音效：本页专属 xiangqi/move、capture、check、checkmate、win、lose、draw、invalid
        （第二阶段原创合成，文件在 /sfx/xiangqi/），选择/取消与通用按钮保留 common/ui-click、
@@ -349,7 +349,8 @@ body.xq-page {
   padding-right: clamp(10px, 2vw, 24px);
 }
 .xq-page a { color: inherit; }
-/* 联机入口槽位（2026-12-29：8 款统一内联顶部操作组最右侧；旧注释里“固定在视口底部”已过时，共享对局条现固定在顶部） */
+/* 联机入口（8 款统一内联顶部操作组最右侧；共享联机客户端把「联机」按钮直接挂在这里）。
+   共享对局条固定在站点导航下方并由客户端插入 spacer，页面不再保留旧的底部留白。 */
 .xq-hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -357,10 +358,6 @@ body.xq-page {
   justify-content: flex-end !important;
   gap: 8px;
   margin-top: 10px;
-}
-body.xq-page.xq-online-active .xq-wrap { padding-bottom: 240px; }
-@media (min-width: 981px) {
-  body.xq-page.xq-online-active .xq-wrap { padding-bottom: 170px; }
 }
 .xq-page button { font-family: inherit; }
 .xq-page :where(a, button, [role="button"]):focus-visible {
@@ -905,6 +902,17 @@ body.xq-page.xq-online-active .xq-wrap { padding-bottom: 240px; }
   line-height: 1.55;
   color: var(--xq-ink-2);
 }
+/* 禁用原因可见文案（开局尚无棋可悔、终局停用悔棋/认输/求和、联机停用本地按钮），不只放 title */
+.xq-controls-note {
+  width: 100%;
+  max-width: 540px;
+  margin: 8px auto 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--xq-ink-2);
+}
+.xq-controls-note[hidden] { display: none !important; }
 
 /* ---------- 6) 操作按钮：软陶小牌 ---------- */
 .xq-controls {
@@ -1403,7 +1411,7 @@ html.xq-modal-open body { overflow: hidden; }
 }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=1">
+<link rel="stylesheet" href="game-layout.css?v=2">
 </head>
 
 <body class="mm-page xq-page">
@@ -1430,7 +1438,7 @@ html.xq-modal-open body { overflow: hidden; }
         <span class="xq-title__tag">本地双人 · 联机</span>
       </h1>
       <p class="xq-lead">经典 9×10，红先黑后；支持本地双人同屏与联机对战（免登录游客 / 站内账号）。红方在下、黑方在上，河界分写「楚河」「汉界」；三次重复按简化口径判和。</p>
-      <div class="xq-hero-actions" id="xq-online-slot"></div>
+      <div class="xq-hero-actions"></div>
       <div class="xq-constellation" aria-hidden="true">
         <span class="xq-c-ring"></span>
         <svg class="xq-c-big" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
@@ -1552,6 +1560,8 @@ html.xq-modal-open body { overflow: hidden; }
           <span class="xq-sr" id="hintHelp">提示开启时显示可走点、上一手高亮和被将军光圈；关闭后状态栏仍用文字提示将军。</span>
           <button type="button" class="mm-btn xq-btn game-sfx-toggle" data-game-sfx-toggle></button>
         </div>
+        <!-- 禁用 / 等待原因可见文案（不只依赖 title）：由 renderControls() 更新 -->
+        <p class="xq-controls-note" id="xq-controls-note" hidden></p>
         <!-- 联机入口由共享 /js/online-client.js 渲染；本地模式仍保持原有按钮布局 -->
 
         <p class="xq-board-note" id="boardHelp">点棋子再点可走点；键盘：Tab 进入棋盘，方向键移动，回车/空格落子，Esc 取消。</p>
@@ -1722,7 +1732,7 @@ html.xq-modal-open body { overflow: hidden; }
 </dialog>
 
 <script src="xiangqi-rules.js?v=1"></script>
-<script src="/js/game-sfx.js?v=2"></script>
+<script src="/js/game-sfx.js?v=3"></script>
 <script src="/js/online-client.js?v=2"></script>
 <script>
 /* ============================================================================
@@ -1788,6 +1798,7 @@ html.xq-modal-open body { overflow: hidden; }
   var redPill = document.getElementById("redPill");
   var blackPill = document.getElementById("blackPill");
   var moveMessage = document.getElementById("moveMessage");
+  var controlsNote = document.getElementById("xq-controls-note");
   var restartBtn = document.getElementById("restartBtn");
   var undoBtn = document.getElementById("undoBtn");
   var resignBtn = document.getElementById("resignBtn");
@@ -2085,8 +2096,20 @@ html.xq-modal-open body { overflow: hidden; }
     blackPill.classList.toggle("is-winner", winner === BLACK);
   }
 
+  // 禁用 / 等待原因用可见文案说明，不只放在 title/aria（开局尚无棋可悔、终局停用、联机停用本地按钮）
+  function updateControlsNote() {
+    if (!controlsNote) return;
+    var text = "";
+    if (online.active) text = "联机对局中：本地「重新开始 / 悔棋 / 认输 / 求和」已停用；认输、求和与离开请用顶部联机对局条。";
+    else if (!isPlaying()) text = "本局已结束：可点「重新开始」再来一局；悔棋、认输、求和已停用。";
+    else if (!history.length) text = "悔棋：走过一手后才能用；认输、求和在对局进行中可用。";
+    controlsNote.textContent = text;
+    controlsNote.hidden = !text;
+  }
+
   function renderControls() {
     var playing = isPlaying();
+    updateControlsNote();
     hintBtn.setAttribute("aria-pressed", hintsOn ? "true" : "false");
     hintState.textContent = hintsOn ? "开" : "关";
     hintBtn.title = hintsOn ? "走法提示已开启（点击关闭）" : "走法提示已关闭（点击开启）";
@@ -2445,6 +2468,7 @@ html.xq-modal-open body { overflow: hidden; }
       online.busy = false;
       if (!online.active) return;
       selected = -1;
+      setNote(""); // 清掉“已选中…请点击可走点”的旧提示，避免落子后仍显示过期的选子指引
       renderAll();
     }, function (err) {
       online.busy = false;
@@ -2598,7 +2622,7 @@ html.xq-modal-open body { overflow: hidden; }
     if (!window.MMOnline || typeof window.MMOnline.mount !== "function") return;
     online.ctl = window.MMOnline.mount({
       game: "xiangqi",
-      buttonContainer: document.querySelector("#xq-online-slot"),
+      buttonContainer: document.querySelector(".xq-hero-actions"),
       onEnterRoom: function (room) { onlineEnterRoom(room); },
       onLeaveRoom: function () { onlineLeaveRoom(); },
       onRoom: function (room) { if (online.active) onlineApplyRoom(room); }
@@ -2629,6 +2653,6 @@ html.xq-modal-open body { overflow: hidden; }
 </script>
 <script src="/site-shell.js?v=31" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=1" defer></script>
+<script src="game-ui.js?v=2" defer></script>
 </body>
 </html>

@@ -22,7 +22,7 @@
     · 暗棋遮屏两段式：走完一步 → 留当前方视角看结果（handoffPending，只读）→
       点「交给对方 · 遮屏」→ 全屏陶土遮罩（棋盘 DOM 清空且 inert）→ 对方点
       「我是 X，查看棋盘」才按他的视角重绘。开局先罩住等先手确认。
-    · 音效：/js/game-sfx.js?v=2，本页专属 junqi/flip、move、capture、engineer、bomb、
+    · 音效：/js/game-sfx.js?v=3，本页专属 junqi/flip、move、capture、engineer、bomb、
       flag、win、lose、draw（common/ui-click/toggle/error 仅用于通用按钮与错误）与共享 .game-sfx-toggle。
     · 本地存储：只写 junqi_stats_v1（{version:1, games}）记本机完成局数，不上榜。
     · 联机模式（2026-12-29）：共享 /js/online-client.js?v=2 负责联机入口/双入口弹窗、
@@ -41,7 +41,7 @@
       /assets/icons/icon-game-junqi.png 与 OG 分享图 /assets/share/og-junqi.png?v=1。
   【入口与依赖】head：site-config.js?v=10、gate.js?v=6（defer）、bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1（+ defer
-    site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=2、
+    site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=3、
     /js/online-client.js?v=2、本页脚本、/site-shell.js?v=31（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
@@ -361,6 +361,8 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-btn--lg.mm-btn{min-height:50px;padding:0 22px;font-size:15px;border-radius:16px;}
 .jq-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;}
 .jq-controls .jq-btn{flex:1 1 auto;min-width:88px;}
+.jq-controls-note{margin:8px 2px 0;font-size:12.5px;line-height:1.65;color:var(--mm-ink-2);}
+.jq-controls-note[hidden]{display:none !important;}
 
 /* 侧栏面板 */
 .jq-side{display:flex;flex-direction:column;gap:12px;min-width:0;position:sticky;top:calc(var(--mm-header-h, 64px) + 12px);}
@@ -431,10 +433,8 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-dialog--small .jq-dialog-body{font-size:14px;line-height:1.75;color:var(--mm-ink);}
 
 /* 响应式 */
-/* 宽屏棋盘较长：遮屏内容贴上方排，保证 1440×900 首屏就能看到标题与「查看棋盘」按钮 */
-@media (min-width: 981px){
-  .jq-shield{align-items:flex-start;padding-top:clamp(26px,4.5vh,44px);}
-}
+/* 遮屏内容贴上方排：390×844 与 1440×900 首屏都能看到标题与主按钮「查看棋盘」，不用先滚动 */
+.jq-shield{align-items:flex-start;padding-top:clamp(18px,3.2vh,36px);}
 @media (max-width: 980px){
   .jq-layout{grid-template-columns:minmax(0,1fr);max-width:600px;}
   .jq-side{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
@@ -471,11 +471,7 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
   .jq-panel{padding:12px 13px 13px;border-radius:18px;}
   .jq-footnote{text-align:left;}
 }
-/* 联机模式：共享对局条固定在视口底部，页面只腾出滚动空间，避免遮住本地按钮 */
-body.jq-online-active .jq-main{padding-bottom:240px;}
-@media (min-width: 981px){
-  body.jq-online-active .jq-main{padding-bottom:170px;}
-}
+/* 联机模式：共享对局条固定在站点导航下方（由共享客户端插入顶部 spacer），页面不再保留旧的底部留白 */
 .jq-online-slot{display:flex;flex-wrap:wrap;align-items:center;margin-top:4px;}
 @media (prefers-reduced-motion: reduce){
   .jq-target{animation:none;}
@@ -483,7 +479,7 @@ body.jq-online-active .jq-main{padding-bottom:240px;}
 }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=1">
+<link rel="stylesheet" href="game-layout.css?v=2">
 </head>
 
 <body class="mm-page jq-page">
@@ -579,6 +575,8 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <button type="button" class="mm-btn jq-btn jq-btn--glass" id="jq-resign" data-game-sfx-click="common/ui-click">认输</button>
         <button type="button" class="mm-btn jq-btn jq-btn--glass" id="jq-rules-btn" data-open-rules data-game-sfx-click="common/ui-click">规则</button>
       </div>
+      <!-- 禁用原因可见文案（暗棋不能悔棋 / 明棋尚无棋可悔 / 联机停用本地按钮等），不只放 title -->
+      <p class="jq-controls-note" id="jq-controls-note" hidden></p>
     </section>
 
     <aside class="jq-side" aria-label="对局信息与图例">
@@ -725,6 +723,9 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <p class="jq-dialog-kicker">认输确认</p>
         <h2 id="jq-resign-title">确认认输？</h2>
       </div>
+      <button type="button" class="mm-btn jq-dialog-close" id="jq-resign-close" aria-label="关闭认输弹窗" data-game-sfx-click="common/ui-click">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
     </header>
     <div class="jq-dialog-body">
       <p id="jq-resign-text">认输后对方获胜，全盘棋子会立即揭晓。</p>
@@ -737,7 +738,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 </dialog>
 
 <script src="junqi-rules.js?v=1"></script>
-<script src="/js/game-sfx.js?v=2"></script>
+<script src="/js/game-sfx.js?v=3"></script>
 <script src="/js/online-client.js?v=2"></script>
 <script>
 /* ============================================================================
@@ -793,6 +794,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     turn: $("#jq-turn"),
     progress: $("#jq-progress"),
     hint: $("#jq-hint"),
+    controlsNote: $("#jq-controls-note"),
     result: $("#jq-result"),
     resultTitle: $("#jq-result-title"),
     resultSub: $("#jq-result-sub"),
@@ -817,6 +819,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     resignText: $("#jq-resign-text"),
     resignConfirm: $("#jq-resign-confirm"),
     resignCancel: $("#jq-resign-cancel"),
+    resignClose: $("#jq-resign-close"),
     modeBtns: $$(".jq-mode-btn")
   };
 
@@ -1153,6 +1156,21 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     return "双方棋子全部可见。点自己的棋子，再点落点走棋；明棋练习可以悔棋。";
   }
 
+  // 禁用 / 等待原因用可见文案说明，不只放在 title/aria（暗棋不能悔棋、明棋尚无棋可悔、联机停用本地按钮等）
+  function controlsNoteText() {
+    if (online.active) return "联机对局中：本地悔棋、重新布阵、模式切换与认输已停用；认输、求和、离开请用顶部联机对局条。";
+    if (state && state.status === "won") return "本局已结束：可点「重新布阵」再来一局。";
+    if (mode === "dark") return "暗棋不提供悔棋；需要悔棋请先切到「明棋 · 练习」。";
+    if (!undoStack.length) return "明棋练习：走过一手后才能悔棋。";
+    return "";
+  }
+  function updateControlsNote() {
+    if (!els.controlsNote) return;
+    var text = controlsNoteText();
+    els.controlsNote.textContent = text;
+    els.controlsNote.hidden = !text;
+  }
+
   function renderStatus() {
     var over = state.status === "won";
     var shield = shieldSeat !== null;
@@ -1206,6 +1224,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
     // 提示文字
     els.hint.textContent = hintText();
+    updateControlsNote();
 
     // 侧栏：剩余子数、行动方标记、统计
     function countPieces(seat) {
@@ -1607,6 +1626,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     els.revealBtn.addEventListener("click", confirmReveal);
     els.passBtn.addEventListener("click", doPass);
     els.resignCancel.addEventListener("click", function () { closeDialog(els.resignDialog); });
+    if (els.resignClose) els.resignClose.addEventListener("click", function () { closeDialog(els.resignDialog); });
     els.resignConfirm.addEventListener("click", confirmResign);
     $$("[data-open-rules]").forEach(function (btn) { btn.addEventListener("click", openRules); });
     $$("[data-close-rules]").forEach(function (btn) { btn.addEventListener("click", closeRules); });
@@ -2178,6 +2198,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
       btn.disabled = true;
       btn.setAttribute("aria-pressed", "false");
     });
+    updateControlsNote();
   }
 
   function initOnline() {
@@ -2208,6 +2229,6 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 </script>
 <script src="/site-shell.js?v=31" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=1" defer></script>
+<script src="game-ui.js?v=2" defer></script>
 </body>
 </html>

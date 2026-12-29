@@ -439,6 +439,11 @@ button.restart:active {
     transform: translateY(3px);
     box-shadow: 0 2px 0 #9b6416, 0 5px 10px rgba(28, 14, 40, .28), inset 0 1px 0 rgba(255, 255, 255, .6);
 }
+/* 2026-12-29 第五轮：顶部操作组（重新开始 + 音效）居中并排，首屏可见；重置统计降为信息区次要按钮 */
+.game-actions{max-width:360px;margin:6px auto 8px;justify-content:center !important;gap:8px !important;}
+.game-actions button.restart{flex:1 1 auto;min-width:0;width:auto;margin:0;padding:11px 18px;font-size:15px;}
+.game-actions .game-sfx-toggle{flex:0 0 auto;margin:0;}
+button.btn-reset{opacity:.86;font-size:12.5px !important;min-height:40px !important;padding:6px 12px !important;box-shadow:0 2px 0 rgba(110,65,45,.35) !important;}
 
 /* 区块：亮暗主题下的返回入口与旧深色覆盖（页面背景已交给统一外壳 game-layout.css）。 */
 body.dark-mode {
@@ -470,6 +475,16 @@ body.dark-mode .back-home {
     font-size: 12px;
     line-height: 1.5;
     color: #3b2f27; /* 亮色底上对比度 10:1 */
+}
+/* 2026-12-29 体检修复：棋盘上方可见玩法提示（方向键 / 滑动 / 方向按钮；旧版只有读屏 aria-label 里写了操作方式）。 */
+.game-tip {
+    margin: 8px auto 2px;
+    max-width: 340px;
+    padding: 0 12px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    font-weight: 700;
+    color: var(--c-ink-2);
 }
 .dark-mode .game-focus-target {
     color: #cbbdea;
@@ -555,7 +570,7 @@ body .cell:focus-visible {
 <meta name="twitter:description" content="2048小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-2048.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=1">
+<link rel="stylesheet" href="game-layout.css?v=2">
 </head>
 
 <body>
@@ -608,6 +623,15 @@ if(localStorage.getItem("theme") !== "light"){
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计
 </button>
 
+<!-- 玩法提示：2026-12-29 体检修复。旧版操作方式只写在 #game 的 aria-label 与触摸监听里，手机/新玩家看不到“往哪点”。 -->
+<p class="game-tip" id="gameTip">用方向键、在棋盘上滑动，或点下方方向按钮，让相同数字合并；出现 2048 即获胜。</p>
+<!-- 2026-12-29 第五轮可点击性：把「重新开始 / 音效」从棋盘下方移到玩法提示下方的顶部操作组（同共享 .mmg-actions 规则），
+     首屏即可看到；重置统计留在分数下方。按钮 id/class/onclick 不变。 -->
+<div class="game-actions mmg-actions" role="group" aria-label="新局与音效">
+<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
+<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+</div>
+
 <!-- 区块：4×4 棋盘容器 #game：HTML 里是空容器，update() 每次重绘都会清空后按行优先追加 16 个 .cell；触摸监听也绑定在此元素上，棋盘玩法由 #score 上方的方向按钮、document 键盘或在此区域滑动触发。 -->
 <!-- 无障碍：#game 是 role=grid + aria-label（放键盘操作说明与当前棋盘摘要的一行文字，由 applyAria() 更新，仅在内容变化时写，
      不随每帧刷新，避免 aria-live 刷屏）；aria-describedby 指向下方 #a11yBoardDesc（视觉隐藏的完整 16 格摘要，供读屏用户按需读取）。
@@ -636,18 +660,12 @@ if(localStorage.getItem("theme") !== "light"){
 
 </div>
 
-<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">
-
-重新开始
-
-</button>
-<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
 </main>
 
 <!-- 区块：成绩/规则依赖与主逻辑：report.js?v=7 提供 reportScore(游戏id, 成绩)，负责本地待传队列并尝试写入排行榜；arcade-rules.js?v=1 提供纯规则全局 ArcadeRules（不碰 DOM，可在 Node 测试）。紧随其后的内联脚本在加载时立即 startGame()。 -->
 <script src="report.js?v=7"></script>
 <script src="arcade-rules.js?v=1"></script>
-<script src="/js/game-sfx.js?v=2"></script>
+<script src="/js/game-sfx.js?v=3"></script>
 
 <script>
 
@@ -1071,6 +1089,10 @@ function afterMove(oldBoard){
     if(!boardChanged(oldBoard)) {
         updateGainedOverride = 0;
         play2048Sfx("2048/invalid");
+        // 2026-12-29 体检修复：无效方向原先只有音效（静音/首次手势前解锁时等于没反馈），
+        // 现在把原因写到棋盘下方可见的 #gameA11y，并在下一次有效移动时恢复棋盘摘要。
+        a11yLastSummary = '';
+        announceResult('这个方向没有可移动的方块，换个方向试试');
         return;
     }
     const maxMerge = stepMaxMerge;
@@ -1374,7 +1396,7 @@ startGame();
 <script src="/site-shell.js?v=31" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=1" defer></script>
+<script src="game-ui.js?v=2" defer></script>
 </body>
 
 </html>
