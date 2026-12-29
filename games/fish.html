@@ -71,12 +71,15 @@
     <style>
         /* 区块：全局页面布局：body 居中、无衬线字体、禁止选中文本、四周留白与颜色过渡；亮色默认，暗色覆盖在后面。 */
         body {
-            /* 页面主体：居中对齐、禁用文本选中，背景/文字色带渐变过渡 */
+            /* 页面主体：居中对齐、禁用文本选中，背景/文字色带渐变过渡。
+               2026-12-29 体检修复：body 不再留内边距（留白改由 main#gameMain 承担）。
+               site-shell 会把站点导航、公告条、页脚直接插进 body；若 body 带 padding，
+               全站 sticky 顶栏与公告条也会被整体缩进，和其它 12 页不一致。 */
             text-align: center;
             font-family: Arial;
             user-select: none;
             margin: 0;
-            padding: 20px;
+            padding: 0;
             transition: background 0.3s, color 0.3s;
         }
 
@@ -126,8 +129,11 @@
             font-weight: bold;
         }
 
-        /* 区块：操作按钮通用外观 button：圆角胶囊、可点击手形与间距；包括 #stats 下方的重置最高分和重新开始按钮。 */
-        button {
+        /* 区块：操作按钮通用外观 button：圆角胶囊、可点击手形与间距；包括 #stats 下方的重置最高分和重新开始按钮。
+           2026-12-29 体检修复：只作用于本页游戏区与结算面板，避免通用 button 的 margin/padding
+           泄漏到 site-shell 注入的站点顶栏/抽屉按钮（其它 12 页不受影响）。 */
+        #gameMain button,
+        #fishOverlay button {
             /* 通用按钮：圆角胶囊外观 */
             padding: 10px 20px;
             border-radius: 20px;
@@ -147,8 +153,9 @@
             /* 深色主题下的画布底色（深紫 #221B40，与 bg_dark.png 顶部同色系，作为背景图未就绪时的兜底） */
             background: #221B40;
         }
-        body.dark-mode button {
-            /* 深色主题下按钮配色 */
+        body.dark-mode #gameMain button,
+        body.dark-mode #fishOverlay button {
+            /* 深色主题下按钮配色（作用域同上面的通用 button：不碰站点外壳按钮） */
             background: #333;
             color: #FBF9FE;
         }
@@ -239,7 +246,8 @@
             --fi-gold: #d99a22;
             --fi-shadow: 0 12px 28px rgba(68, 40, 105, .18), inset 0 1px 0 rgba(255, 255, 255, .8);
             color: var(--fi-ink);
-            padding: 12px 14px 26px;
+            /* 2026-12-29 体检修复：body 不再留内边距，留白移到 main#gameMain，站点顶栏/公告条恢复全宽 */
+            padding: 0;
         }
         body.dark-mode {
             --fi-ink: #f8f2ff;
@@ -254,7 +262,9 @@
             --fi-shadow: 0 14px 32px rgba(5, 3, 12, .42), inset 0 1px 0 rgba(255, 255, 255, .08);
             color: var(--fi-ink);
         }
-        main#gameMain { padding-bottom: 10px; }
+        /* 2026-12-29 体检修复：原来 body 的四周留白移到 main（12/14 左右、底部 36 = 旧 body 26 + 旧 main 10），
+           内容宽度与改前一致，同时让站点外壳不再被 body padding 缩进。 */
+        main#gameMain { padding: 12px 14px 36px; }
         .back-home {
             z-index: 10;
             display: inline-flex;
@@ -512,7 +522,8 @@
         }
         button:focus-visible, a:focus-visible, #gameCanvas:focus-visible { outline: 3px solid var(--fi-gold); outline-offset: 2px; }
         @media (max-width: 420px) {
-            body { padding: 8px 10px 22px; }
+            /* 2026-12-29 体检修复：留白改到 main（8/10 左右、底部 32 = 旧 body 22 + 旧 main 10） */
+            main#gameMain { padding: 8px 10px 32px; }
             .fish-hud { gap: 6px; }
             .fish-actions { gap: 5px; }
             button.fish-btn { padding: 8px 9px; font-size: 12px; }
@@ -526,7 +537,7 @@
         }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=1">
+<link rel="stylesheet" href="game-layout.css?v=2">
 </head>
 
 <body>
@@ -602,7 +613,7 @@
 <!-- 区块：成绩依赖与主游戏脚本：defer report.js?v=7 在主脚本之前加载并提供 reportScore()（脚本执行时已就绪），它把合法成绩先放进本地待传队列、再尝试写入排行榜；紧接着的内联脚本负责画布、游戏循环、AI、计分与上报。 -->
 <!-- 引入成绩上报脚本 report.js（供 reportScore 使用） -->
 <script defer src="report.js?v=7"></script>
-<script src="/js/game-sfx.js?v=2"></script>
+<script src="/js/game-sfx.js?v=3"></script>
 <script>
     // ============================================================
 /* 脚本：大鱼吃小鱼主逻辑（站长自研）。依赖 #gameCanvas 的 2D 绘图上下文、#score、#stats，以及外部 reportScore()。
@@ -2346,7 +2357,7 @@
 <script src="/site-shell.js?v=31" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=1" defer></script>
+<script src="game-ui.js?v=2" defer></script>
 </body>
 
 </html>

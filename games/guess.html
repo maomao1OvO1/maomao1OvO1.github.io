@@ -323,7 +323,16 @@ body.guess-page .game-sfx-toggle:hover{filter:brightness(1.05);}
   border-color:var(--gg-focus);
   box-shadow:0 0 0 3px var(--gg-focus-ring), inset 0 3px 5px rgba(40,18,60,.18);
 }
-.guess-form button[type="submit"]{width:min(210px, 100%);}
+/* 2026-12-29 体检修复：原来只有「猜一下」、猜中后输入与按钮仍可点却静默无反应；改为
+   主/次两键并排（各自 ≥44 高、可换行），锁定态配可见原因，猜中后按钮切成「再来一局」。 */
+.guess-submit-row{display:flex; flex-wrap:wrap; justify-content:center; gap:10px; width:100%;}
+.guess-submit-row .mm-btn{flex:1 1 136px; max-width:210px;}
+.guess-lock{
+  margin:0; max-width:30em;
+  font-size:12.5px; line-height:1.65; font-weight:700;
+  color:var(--gg-muted); text-align:center;
+}
+#guess:disabled{opacity:.72; cursor:not-allowed;}
 
 /* ---------- 8) 提示文案 / 结果反馈区 ---------- */
 .guess-readout{
@@ -411,7 +420,7 @@ body.guess-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 <meta name="twitter:description" content="猜数字小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-guess.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=1">
+<link rel="stylesheet" href="game-layout.css?v=2">
 </head>
 
 <body class="guess-page">
@@ -508,12 +517,19 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 【无障碍 P0/P1-27】用 <form> 包住输入框与「猜一下」：键盘在输入框里按 Enter 就能提交；
      onsubmit 阻止页面跳转并调用同一个 checkGuess()，按钮 type="submit" 由表单提交统一触发一次。
      不要再在按钮上挂 onclick，否则会恢复已修好的双触发 bug（计次 +2、音效 ×2）。 -->
-<form class="guess-form" onsubmit="checkGuess();return false;">
+<!-- 2026-12-29 体检修复：加 novalidate，避免 type=number 的浏览器原生 step 校验（如输入 1.5）静默拦截提交、
+     让用户看不到「请在 1~100 之间输入一个整数」的页内提示；范围/整数校验仍由 checkGuess() 原逻辑负责。 -->
+<form class="guess-form" onsubmit="checkGuess();return false;" novalidate>
 <!-- 玩家输入所猜数字的文本框；外面可见 label 与 aria-label 同时存在，读屏名称不变 -->
 <label class="guess-label" for="guess">输入你猜的数字（1~100）</label>
 <input id="guess" type="number" inputmode="numeric" aria-label="输入你猜的数字（1~100）">
-<!-- 点击后由外层 <form onsubmit="checkGuess();return false;"> 统一调用 checkGuess() -->
-<button type="submit" class="mm-btn guess-btn guess-btn--gold">猜一下</button>
+<!-- 点击后由外层 <form onsubmit="checkGuess();return false;"> 统一调用 checkGuess()；重置键用于随时/猜中后开新局（type=button，不触发表单提交） -->
+<div class="guess-submit-row">
+<button type="submit" id="guessSubmit" class="mm-btn guess-btn guess-btn--gold">猜一下</button>
+<button type="button" id="guessReset" class="mm-btn guess-btn guess-btn--soft" onclick="resetGuess()">重新开始</button>
+</div>
+<!-- 2026-12-29 体检修复：猜中后锁定输入框与提交键，旁边给出可见原因与下一步（不靠静默忽略） -->
+<p class="guess-lock" id="guessLockHint" hidden>本局已结束：输入已锁定，点「再来一局」开新的一局。</p>
 </form>
 
 <!-- 提示文案 / 结果反馈区：保留 #result 的 role="status" aria-live="polite" aria-atomic="true"；
@@ -528,7 +544,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：成绩上报依赖与主脚本：report.js?v=7 提供全局 reportScore(游戏id, 成绩)；它把合法成绩先放进本地待传队列，再尝试写排行榜。下方内联脚本负责出题、校验与计次。 -->
 <script src="report.js?v=7"></script>
-<script src="/js/game-sfx.js?v=2"></script>
+<script src="/js/game-sfx.js?v=3"></script>
 
 <script>
 
@@ -599,6 +615,11 @@ function checkGuess(){
         playGuessSfx("guess/correct");
         reportScore("guess", count);
         showFeedback("🎉 猜中了！用了 " + count + " 次");
+        // 2026-12-29 体检修复：猜中后禁用输入框/提交键并显示可见原因，焦点移到「再来一局」，
+        // 不再出现“继续点却什么都不发生”的静默锁定。
+        setGuessLock(true);
+        let againBtn = document.getElementById("guessReset");
+        if (againBtn) { try { againBtn.focus(); } catch (e) {} }
     }else if(num > answer){
         playGuessSfx("guess/too-high");
         showFeedback("⬇️ 太大了");
@@ -608,12 +629,55 @@ function checkGuess(){
     }
 }
 
+/**
+ * 2026-12-29 体检修复：锁定/解锁本局输入（纯界面状态，不碰计次与上报）。
+ * @param {boolean} locked true=本局已猜中：禁用输入框与「猜一下」、显示可见原因、重置键文案改「再来一局」；false=新局/进行中。
+ * @returns {undefined} 无返回值；只改 disabled/hidden/textContent。
+ */
+function setGuessLock(locked){
+    let input = document.getElementById("guess");
+    let submit = document.getElementById("guessSubmit");
+    let hint = document.getElementById("guessLockHint");
+    let reset = document.getElementById("guessReset");
+    if (input) input.disabled = !!locked;
+    if (submit) submit.disabled = !!locked;
+    if (hint) hint.hidden = !locked;
+    if (reset) reset.textContent = locked ? "再来一局" : "重新开始";
+}
+
+/**
+ * 2026-12-29 体检修复：开始新的一局（猜中前后都可点；猜中后按钮叫「再来一局」）。
+ * 无参数。@returns {undefined} 无返回值。副作用：重新随机 1~100 的答案、count=0、finished=false、
+ * 清空输入框与提示文字、解锁输入并聚焦；不改变范围、每次有效猜测计 1 次、上报 id "guess" 的口径。
+ */
+function resetGuess(){
+    answer = Math.floor(Math.random() * 100) + 1;
+    count = 0;
+    finished = false;
+    setGuessLock(false);
+    let input = document.getElementById("guess");
+    if (input) {
+        input.value = "";
+        try { input.focus(); } catch (e) {}
+    }
+    let result = document.getElementById("result");
+    // 若猜中那次的 MMTransition.swap 还在 140ms 淡出等待中，这里也走 swap：递增 token 让旧的“猜中了”回调作废，
+    // 避免新一局刚开始，旧结果又淡入回来（与 checkGuess/showFeedback 用同一个过渡通道）。
+    if (result) {
+        if (window.MMTransition) {
+            window.MMTransition.swap(result, function(){ result.textContent = ""; });
+        } else {
+            result.textContent = "";
+        }
+    }
+}
+
 </script>
 
 <script src="/site-shell.js?v=31" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=1" defer></script>
+<script src="game-ui.js?v=2" defer></script>
 </body>
 
 </html>

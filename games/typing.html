@@ -382,6 +382,14 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
   border-color:var(--tp-focus);
   box-shadow:0 0 0 3px var(--tp-focus-ring), inset 0 3px 5px rgba(40,18,60,.18);
 }
+/* 2026-12-29 体检修复：未开始前输入框禁用、完成后只读，配可见原因；避免“先打了一整段却没计时/没反应”。 */
+#input:disabled{opacity:.72; cursor:not-allowed;}
+#input[readonly]{opacity:.86;}
+.typing-hint{
+  margin:0; max-width:32em;
+  font-size:12.5px; line-height:1.65; font-weight:700;
+  color:var(--tp-muted); text-align:center;
+}
 .typing-form button[type="submit"]{width:min(220px, 100%);}
 
 /* ---------- 9) 速度结果卡 ---------- */
@@ -419,7 +427,8 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 
 /* ---------- 11) 小屏与减弱动效 ---------- */
 @media (max-width: 420px){
-  .typing-hero{padding-top:20px;}
+  /* 2026-12-29 第五轮：压缩移动端 hero 顶部留白，390×844 首屏完整看到「开始测试」（原先 bottom≈852 被裁 8px）。 */
+  .typing-hero{padding-top:8px;padding-bottom:2px;}
   .game-box.typing-panel{padding:14px 14px 18px; border-radius:24px; margin-bottom:40px;}
   .typing-actions .mm-btn{flex:1 1 auto;}
   .back-home{top:12px; right:12px; padding:0 11px; font-size:13px;}
@@ -459,7 +468,7 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 <meta name="twitter:description" content="打字测试 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-typing.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=1">
+<link rel="stylesheet" href="game-layout.css?v=2">
 </head>
 
 <body class="typing-page">
@@ -544,17 +553,20 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 【无障碍 P1-3/P1-10】输入框 + 开始按钮包进 <form onsubmit="return false">：textarea 里 Enter 仍是换行（不会误提交），
      「开始测试」按钮由 onclick 触发 startTest()，与原行为一致；表单阻止浏览器默认提交跳转。 -->
 <form class="typing-form" onsubmit="return false;">
-<textarea id="input" placeholder="开始输入上面的文字" aria-describedby="text typingStatus" autocomplete="off" spellcheck="false"></textarea>
+<!-- 2026-12-29 体检修复：未点「开始测试」前输入框禁用（旧版可先键入但既不计时也不判定），开始后由 beginRound() 启用。 -->
+<textarea id="input" placeholder="先点「开始测试」，再输入上面的文字" aria-describedby="text typingStatus typingHint" autocomplete="off" spellcheck="false" disabled></textarea>
 <!-- 【无障碍 P1-10】打字状态播报：role=status aria-live=polite；开始时播报「计时开始」、完成时播报「完成！速度 X 字/分钟」，
      不会每个按键都刷屏（只有开始/完成/重来这几个阶段才写文字，见脚本 setTypingStatus）。 -->
 <p id="typingStatus" class="typing-sr-only" role="status" aria-live="polite" aria-atomic="true">等待开始</p>
 
-<!-- 点击后开始计时并监听输入；外观是金陶按钮，逻辑仍是原 startTest() -->
-<button type="submit" class="mm-btn typing-btn typing-btn--gold" onclick="startTest()" data-game-sfx-click="common/ui-click">
+<!-- 点击后开始计时并监听输入；外观是金陶按钮，逻辑仍是原 startTest()；文案按阶段由脚本切到「重新开始 / 再来一次」 -->
+<button type="submit" id="typingStartBtn" class="mm-btn typing-btn typing-btn--gold" onclick="startTest()" data-game-sfx-click="common/ui-click">
 
 开始测试
 
 </button>
+<!-- 2026-12-29 体检修复：可见操作提示，说明为何输入框暂时禁用 / 如何重新开始；不参与计时或判定 -->
+<p class="typing-hint" id="typingHint">先点「开始测试」；计时开始后，照着上面的文字输入，完全一致会自动出结果。</p>
 </form>
 
 <!-- 速度结果卡：保留 #result 的 role="status" aria-live="polite" aria-atomic="true"；
@@ -571,7 +583,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <!-- 区块：成绩依赖与打字主脚本：report.js?v=7 提供 reportScore(游戏id, 成绩)，把合法成绩先写入本地待传队列并尝试送到排行榜；紧随其后的内联脚本负责展示题目、计时、判定与一次上报。 -->
 <script src="report.js?v=7"></script>
-<script src="/js/game-sfx.js?v=2"></script>
+<script src="/js/game-sfx.js?v=3"></script>
 
 <script>
 
@@ -610,6 +622,17 @@ function setTypingStatus(text){
     if (el) el.textContent = text;
 }
 
+// 2026-12-29 体检修复：把主按钮文案/可见提示跟着「未开始 / 计时中 / 已完成」三态切换（只改文案与输入框可用性，
+// 不改题面、精确匹配、计时起点或上报口径）。按钮初始文案仍是「开始测试」。
+function setTypingStartLabel(text){
+    let btn = document.getElementById("typingStartBtn");
+    if (btn) btn.textContent = text;
+}
+function setTypingHint(text){
+    let hint = document.getElementById("typingHint");
+    if (hint) hint.textContent = text;
+}
+
 // 2026-12-29 星屑软陶进度条：只按输入长度推进视觉进度（#typingProgressBar 宽度 + #typingProgressCount 文案）。
 // 纯装饰（进度条容器 aria-hidden），不写 live 区、不参与完成判定、计时、速度或上报。
 function syncTypingProgress(n){
@@ -644,6 +667,12 @@ function startTest(){
 function beginRound(){
 
     input.value = "";
+    // 2026-12-29 体检修复：开始/重开一轮时启用输入框（初始 disabled），清掉上一轮的只读锁与阶段文案。
+    input.disabled = false;
+    input.readOnly = false;
+    input.setAttribute("placeholder", "开始输入上面的文字");
+    setTypingStartLabel("重新开始");
+    setTypingHint("计时中：照着上面的文字输入，完全一致时自动出结果；点「重新开始」会清空并重新计时。");
     syncTypingProgress(0); // 星屑软陶：重开/开始时把进度条归零
     finished = false;
     document.getElementById("result").textContent = "";
@@ -665,6 +694,11 @@ function beginRound(){
         if(finished || !startTime) return;
         if(input.value !== words) return;      // 与目标完全一致才算完成
         finished = true;
+        // 2026-12-29 体检修复：完成后锁定输入框（只读、保留焦点）并把按钮/提示切成「再来一次」，
+        // 不再出现“已经出结果了、继续打字却什么都不发生”的静默状态。
+        input.readOnly = true;
+        setTypingStartLabel("再来一次");
+        setTypingHint("本轮已完成：速度已记录，点「再来一次」重新开始计时。");
         playTypingSfx("typing/finish");
         // 【无障碍 P1-10】输入过程中不逐键播报（避免刷屏），只在首次完全一致时把“完成”写进状态区；
         // 具体速度仍由下面 showResult() 写 #result（role=status），两处都会播报一次。
@@ -746,7 +780,7 @@ if (window.MMTransition) {
 <script src="/site-shell.js?v=31" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
-<script src="game-ui.js?v=1" defer></script>
+<script src="game-ui.js?v=2" defer></script>
 </body>
 
 </html>
