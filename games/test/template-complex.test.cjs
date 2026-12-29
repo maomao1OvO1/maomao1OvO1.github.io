@@ -46,7 +46,7 @@ for (const id of Object.keys(PAGES)) {
   const meta = PAGES[id];
 
   test(`${meta.name}：加载统一模板 CSS/JS + body.gt-page + data-game-id`, () => {
-    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=1">/);
+    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=2">/);
     assert.match(html, /<script src="\/games\/game-template\.js\?v=1"><\/script>/);
     assert.match(html, new RegExp(`<body class="[^"]*\\bgt-page\\b[^"]*" data-game-id="${id}">`));
     assert.match(html, /<link rel="stylesheet" href="game-layout\.css\?v=4">/);

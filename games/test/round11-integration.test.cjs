@@ -15,7 +15,7 @@ const ONLINE = ["gomoku", "tictactoe", "chess", "go/index", "airplane", "monopol
 test("13 页统一模板：结构/唯一标题/唯一返回/两张信息卡/4 统计块/旧 hero 清理/内联 critical", () => {
   for (const g of GAMES) {
     const h = read(`games/${g}.html`);
-    assert.match(h, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=1">/, `${g} 缺模板 CSS`);
+    assert.match(h, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=2">/, `${g} 缺模板 CSS`);
     assert.match(h, /<script[^>]+src="\/games\/game-template\.js\?v=1"[^>]*>/, `${g} 缺模板 JS`);
     assert.match(h, /<body[^>]*class="[^"]*\bgt-page\b[^"]*"[^>]*data-game-id="[^"]+"/, `${g} body 缺 gt-page/data-game-id`);
     assert.equal((h.match(/class="gt-title"/g) || []).length, 1, `${g} 唯一 .gt-title`);
@@ -90,7 +90,7 @@ test("SW：CORE 25 项最小外壳 + 缓存优先/后台更新 + main 注册 v15
   assert.ok(items.length >= 20 && items.length <= 40, "CORE 项数 20–40，实际 " + items.length);
   assert.ok(!items.some((u) => u.startsWith("/assets/")), "CORE 不预缓存 /assets/");
   assert.ok(!items.some((u) => u.startsWith("/games/") && !u.startsWith("/games/game-registry.js") && !u.startsWith("/games/game-template.")), "CORE 只保留模板/注册表共享文件，不预缓存游戏页");
-  for (const must of ["/games/game-template.css?v=1", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=28", "/site-config.js?v=11", "/site-shell.js?v=35", "/main.js?v=62"]) {
+  for (const must of ["/games/game-template.css?v=2", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=28", "/site-config.js?v=11", "/site-shell.js?v=35", "/main.js?v=62"]) {
     assert.ok(items.includes(must), "CORE 缺 " + must);
   }
   assert.ok(!/setTimeout\([^)]*1200/.test(sw), "导航不再固定 1.2s 竞速");
@@ -119,7 +119,7 @@ test("共享资源版本与引用一致（页面引用 = 当前版本；旧 v �
   const versions = {
     "site-system.css": 28, "site-config.js": 11, "site-shell.js": 35, "game-layout.css": 4,
     "online-client.js": 5, "mm-transitions.js": 5, "visit-log.js": 2, "main.js": 62,
-    "game-registry.js": 1, "game-template.css": 1, "game-template.js": 1,
+    "game-registry.js": 1, "game-template.css": 2, "game-template.js": 1,
     "site-skeleton.css": 1, "js/site-skeleton.js": 1, "report.js": 8, "site-pages.css": 23,
   };
   for (const [file, v] of Object.entries(versions)) {

@@ -97,10 +97,10 @@ const CONTRACT = {
 // ---------- 静态用例 ----------
 test('模板接入：head 加载统一模板，body 带 gt-page 与 data-game-id，唯一 h1/.gt-title 与唯一 .gt-back', () => {
   for (const [key, html] of Object.entries(HTML)) {
-    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=1">/, key + ' 应加载 game-template.css?v=1');
+    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=2">/, key + ' 应加载 game-template.css?v=1');
     assert.match(html, /<script src="\/games\/game-template\.js\?v=1" defer><\/script>/, key + ' 应在 head 以 defer 加载 game-template.js?v=1');
     const head = html.slice(0, html.indexOf('</head>'));
-    assert.match(head, /game-template\.css\?v=1/, key + ' 模板 CSS 应在 head');
+    assert.match(head, /game-template\.css\?v=2/, key + ' 模板 CSS 应在 head');
     assert.match(head, /game-template\.js\?v=1/, key + ' 模板 JS 应在 head');
     assert.ok(head.indexOf('game-template.css') > head.indexOf('game-layout.css'), key + ' 模板 CSS 应在 game-layout.css 之后以便覆盖');
     assert.match(html, new RegExp('<body class="[^"]*\\bgt-page\\b[^"]*" data-game-id="' + key + '">'), key + ' body 应有 gt-page 与 data-game-id="' + key + '"');
