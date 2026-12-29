@@ -36,7 +36,7 @@
 - **13 款小游戏**：原 9 款 2048、贪吃蛇、大鱼吃小鱼、打字、猜数字、五子棋、国际象棋、围棋、井字棋（消失版）仍全部接入在线排行榜（Firestore）；井字棋每人最多同时留 3 颗，下第 4 颗时自己最早的一颗立即消失，移除后再用最终盘面判三连，同一局面（棋盘 + 轮次 + 双方落子顺序）第 3 次出现判和棋。2026-12-28 起原 9 款全部接入「星屑软陶」原创合成音效（55 个原创 MP3，共享播放器/静音开关，默认开声但首次用户手势后才解锁；贪吃蛇旧 WebAudio 合成音已整套移除），并修正排行榜只统计真人获胜：国际象棋/五子棋/围棋只上报人机玩家胜与各自保留的双人口径，AI 胜/和棋不上报，详见 [`docs/游戏音效与真人口径.md`](./docs/游戏音效与真人口径.md)。2026-12-29 新增 4 款：**飞机棋**（2–4 人）、**大富翁**（2–8 人）、**军旗**（2 人暗棋）、**中国象棋**（2 人），均支持本地同屏 + 联机；规则是通行经典玩法（不是本站原创玩法）、美术自创，**不接排行榜、不加载 `games/report.js`、不调 `reportScore`/不写 `scores`**，本地键独立（`airplane_local_stats_v1`、`monopoly_settings_v1`/`monopoly_records_v1`（对局不持久，刷新重开）、`junqi_stats_v1`、`xiangqi_stats_v1`/`xiangqi_hints_v1`）；新 4 款也使用共享音效播放器；2026-12-29 第二阶段起拥有各自专属原创合成音效（`sfx/{airplane,monopoly,junqi,xiangqi}/` 共 **38 个**，旧 55 个未变，合计 **93 个** MP3，旧事件不再被新 4 款复用）。原 9 款游戏内美术在第二阶段统一按第一版「星屑软陶」重做（旧 107 徽章、Logo、头像与 25 张分享卡不改）；13 页共用 `games/game-layout.css` + `games/game-ui.js` 统一外壳、44px 按钮、弹窗关闭 X 与静音开关；大富翁购买待办/8 玩家棋子与贪吃蛇蛇头/果实修复见最近更新。**8 款联机**（新 4 款 + 国际象棋/五子棋/围棋/井字棋）：免登录游客 + Firebase 账号双入口（游客全程不加载 Firebase），房间、骰子/牌堆/暗棋身份等由 `maomao-admin-api` 服务端权威；联机对局不接本地排行榜、不写 `scores`、不写本地战绩；账号登录联机另有独立「联机胜场」榜（仅 4 款棋类的真实账号、游客永不上榜、新 4 款不接、围棋只记服务端确认胜场），详见 [`docs/联机游戏说明.md`](./docs/联机游戏说明.md)。另有不在大厅卡片里的独立小游戏《星轨 · 引力弹弓》（`games/orbit.html`，可直达）。
 - **硬件 / 摄像头测试**：在浏览器里检测摄像头、麦克风、屏幕、电池、网络、传感器、手柄、触摸、手电筒等设备能力，数据只在本机计算，不上传、不保存。
 - **网页 TTS**：`/tts-web/` 用 sherpa-onnx WASM + MeloTTS 在浏览器本地合成，文字不上传；模型外置，首次下载约 170MB。
-- **博客与站长中心**：博客支持静态 Markdown 与 Firestore 在线文章统一展示；`/owner/` 是站长专属工作台。
+- **博客与站长中心**：博客默认发布为 Firestore 在线文章（`/owner/` 可编辑、改时间、取消发布/删除）；静态 Markdown 仅在站长明确要求做 SEO 时使用。`/owner/` 是站长专属工作台。
 - **自写自托管的小部件与内容**：AI 余额查询盒（Key 只在浏览器里）、天气、随机语录、留言箱、音乐收藏（dizzylab 外链）、相册、太阳系 3D、站长登录欢迎动画。
 - **访问日志与安全看板（2026-12-28，v2）**：所有公开页面（含游戏、博客、硬件/摄像头、TTS、太阳系、音乐/相册/视频、状态页；不含 `/owner/` 与 `/old-admin/`）加载 `visit-log.js` 时静默上报一次访问记录：IP 由服务端取，客户端只采集浏览器静默可读的常规字段（UA/UA-CH、屏幕/视口、语言/时区、媒体查询能力、canvas/WebGL 指纹摘要、本地随机访客标识、导航性能等）。浏览器不弹权限、不读输入/密码/剪贴板/摄像头/麦克风/定位，不接第三方追踪；数据只写后端 `visit_logs` 集合，仅站长在 `/owner/` 的「访问记录」标签与 `/owner/honeypot.html` 的「访问记录」面板查看/删除/清空，接口全部由 `requireOwner` 独立验权。**v2 安全分析**：后端在读取时按同一规则给每条记录标 `riskLevel`（normal/low/medium/high）与中文原因（敏感路径、高频、多路径、24 小时蜜罐关联、脚本/扫描器 UA、字段缺失、反复试探未知路径）；**只提醒、不自动封禁/不自动删除**。站长后台新增安全概览卡、热门可疑 IP Top 5、最新安全事件（蜜罐命中高亮），按 IP 打开详情弹层，把该 IP 的访问日志 + 蜜罐命中 + 留言按时间线合并（支持筛选、删除访问/留言；蜜罐数据只读不删）。导航「访问记录」「蜜罐」旁显示今日告警角标（仅真站长，读取 `/api/visit-log/alerts`，不轮询、失败静默）。可选 `ALERT_WEBHOOK_URL` 仅在高风险访问/蜜罐命中时发送最小 JSON，默认不配置=不发送。
 - **原创美术**：全站功能图标是站点自己用 Python 画出的 **112 枚「星屑软陶徽章」**（原版 107 枚 + 2026-12-29 增补的井字棋专属 1 枚与飞机棋/大富翁/军旗/中国象棋 4 枚）；贪吃蛇 18 张（含关节圆盖）、大鱼吃小鱼 16 张（含 6 种新鱼）同风格游戏素材也都是自绘 PNG；另有 **25 张** 1200×630 分享卡（`assets/share/`；原 20 + 井字棋 1 + 新 4 张）。新 4 款游戏页面内棋盘、棋子、卡面与界面图形全部用第一版「星屑软陶」CSS / 内联 SVG / Canvas 自绘（无 Hasbro/Monopoly 官方素材、无真实军队徽记、无外链图片/emoji/AI 生图）。**2026-12-29 第二阶段**把原 9 款游戏内美术（2048、贪吃蛇、大鱼吃小鱼、猜数字、打字、五子棋、井字棋、国际象棋、围棋）也统一按第一版「星屑软陶」重做（以各页内联 CSS/少量装饰 SVG/装饰性 JS 与证据为准），**原 107 徽章、Logo、头像与 25 张分享卡不重画**（当前仍 112 枚图标/25 张分享卡）；贪吃蛇蛇头与果实另重画并删除 CSS 叠加层，详见 [`docs/游戏原创美术说明.md`](./docs/游戏原创美术说明.md)。
@@ -67,7 +67,7 @@
 
 ## ✨ 功能亮点
 
-**📝 个人博客**　静态 Markdown 文章 + Firestore 在线文章/感言统一展示，支持发布时间精确到分钟（旧 date-only 兼容）、独立的「阅读约 X 分钟」、标签筛选、按时间新↔旧排序、TOC 当前章节高亮、表格、代码复制、feed.xml 与 sitemap；文章/感言可在站长中心直接写、预览、发布。
+**📝 个人博客**　默认发 Firestore 在线文章（站长中心可直接写、预览、发布、保存修改、改时间、取消发布/删除）；静态 Markdown 作为明确要求 SEO 时的例外。在线/静态文章统一展示，支持发布时间精确到分钟（旧 date-only 兼容）、独立的「阅读约 X 分钟」、标签筛选、按时间新↔旧排序、TOC 当前章节高亮、表格、代码复制、feed.xml 与 sitemap。
 
 **🛠 站长中心**　`/owner/` 是站长专属工作台：文章草稿/发布/取消发布/删除、公告实时编辑与预览、留言箱、用户管理、玩家汇总、访问记录、声库实验室等工具入口。前端按站长 UID + 邮箱已验证判断，真实权限由 `firestore.rules` 的 `isOwner()` 与后台接口 `requireOwner` 强制。**访问记录**标签与蜜罐页的「访问记录」面板共用同一份组件，支持今日/独立 IP/分类概览、时间/IP/路径/设备筛选、分页、展开完整 JSON、单条删除、清空和本地 CSV 导出。
 
@@ -109,10 +109,10 @@
 
 ## 📝 博客与站长中心
 
-- **博客入口**：[`/blog/`](https://maomaowang.top/blog/)。静态文章由 `blog/posts/*.md` + `scripts/build-blog.mjs` 生成；在线文章存 Firestore `blog_posts/{slug}`，公开列表会把两类文章按发布时间统一排序合并。
+- **博客入口**：[`/blog/`](https://maomaowang.top/blog/)。默认发布为 Firestore 在线文章 `blog_posts/{slug}`；静态 Markdown（`blog/posts/*.md` + `scripts/build-blog.mjs`）只在站长明确要求做 SEO 时使用；公开列表会把两类文章按发布时间统一排序合并。
 - **文章 / 感言**：`type` 为 `article` 或 `essay`；支持标题、slug、发布时间（`datetime-local`，存 `YYYY-MM-DDTHH:mm`，北京时间）、标签、摘要、封面、Markdown 正文、草稿/发布状态。列表卡片和文章页都单独显示「阅读约 X 分钟」（中文 400 字/分钟、英文 200 词/分钟；最小 1 分钟）；列表页有类型 + 标签筛选与时间排序切换（新→旧 / 旧→新，`?sort=old`），文章页支持 TOC 高亮、表格、复制代码、阅读进度。
-- **在线文章**：站长在 `/owner/` 保存并发布后，公开访问地址是 `/blog/post.html?slug=...`；动态文章客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed。需要 SEO 的旧文章继续走静态 Markdown 构建。原静态文章《博客开张》（hello-blog）已迁移到 Firestore，旧 URL `/blog/hello-blog/` 保留 `noindex` 重定向；站长可在列表/文章页的快捷按钮「编辑 / 改时间 / 删除」（仅站长可见），`/owner/?post=<slug>&focus=date` 会自动打开并聚焦时间字段。
-- **静态文章**：每次正常构建会更新 `/blog/index.html`、文章页、`/blog/feed.xml` 与根 `sitemap.xml` 的博客条目；`draft: true` 与不带 `--drafts` 的草稿产物不会提交/上线。详见 [`blog/README.md`](./blog/README.md)。
+- **在线文章（默认）**：站长在 `/owner/` 保存并发布后，公开访问地址是 `/blog/post.html?slug=...`；动态文章客户端渲染，页面 `noindex,follow`，不会进 sitemap/feed。只有站长明确要求做 SEO 时才使用静态 Markdown。原静态文章《博客开张》（hello-blog）、《技术复盘》（site-review-2026-12-27）与《星屑软陶》（2026-12-29-site-art）已迁移到 Firestore，旧 URL 保留 `noindex` 重定向；站长可在列表/文章页的快捷按钮「编辑 / 改时间 / 删除」（仅站长可见），`/owner/?post=<slug>&focus=date` 会自动打开并聚焦时间字段。**2026-12-29 起新博客默认走在线文章，不再默认发静态稿；先写草稿审核，通过后在 `/owner/` 发布；拿不到站长登录态时不要伪造身份或改用静态，保留草稿并把粘贴步骤交给站长。**
+- **静态文章（仅明确要求 SEO 时）**：每次正常构建会更新 `/blog/index.html`、文章页、`/blog/feed.xml` 与根 `sitemap.xml` 的博客条目；`draft: true` 与不带 `--drafts` 的草稿产物不会提交/上线。静态转在线时先建在线文章并确认可编辑，再删除静态源稿、把 slug 加进 `MIGRATED` 并重建重定向页；旧 URL 不再展示静态正文，列表只出现在线版一次。详见 [`blog/README.md`](./blog/README.md)。
 - **发布/修改**：已发布文章也能直接点「保存修改」保持发布状态；取消发布、删除（二次确认）流程保持。静态文章与 Firestore 文章统一由 `blog/blog-time.js` 解析时间与阅读时长；构建模板/迁移规则见 [`blog/README.md`](./blog/README.md)。
 - **公告**：站长中心「公告」标签可编辑不限字数的文字、任意多条链接（URL + 可选链接文字，可增删行）、显示范围、启用开关与**公告级别（普通 / 紧急）**，支持保存前分级预览、重置和「换新 ID（重新显示公告条）」。级别不改 Firestore 字段：紧急公告的 `id` 以 `urgent-` 开头（旧数据无前缀一律普通）；换新 ID 主要让公告条重新出现，紧急弹窗仍受同访客「同 ID 只自动弹一次 + 7 天冷却」限制，不会无脑反复弹。落库 `links: [{url,text}]`，同时镜像首条到旧 `link/linkText`，读取兼容旧数据；Firestore 文档：`site_announcement/current`。
 - **权限**：公开只能读已发布文章与公告；读草稿、写/删文章、写公告都需要站长身份（Firestore 规则 `isOwner()`）。规则发布/备份记录见 [`docs/firestore-rules.md`](./docs/firestore-rules.md)，站长中心说明见 [`docs/owner-center.md`](./docs/owner-center.md)。
@@ -290,7 +290,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 | 全站配色、亮暗主题、响应式 | `site-system.css`（`--mm-*` token、`body.dark-mode` 等）、`site-pages.css`、`responsive.css` | 默认深色；只有显式保存 `light` 才不加 `dark-mode`；改 token 通常全站生效 |
 | 导航 / 页脚 / 公告栏 / 账号入口 | `site-shell.js`、`site-pages.css`、`login.js` | 公告优先读 Firestore、失败回退 `site-config.js`；普通公告不弹窗，紧急公告才弹一次（详见上文的克制规则） |
 | 登录 / 账号 / 权限 | `login.js`、`site-config.js`、`firebase-config.js`、`js/home/08-turnstile-gate.js`、`firestore.rules` | 前端隐藏不是安全边界；规则改动先在测试环境验证再发布（见 `docs/firestore-rules.md`） |
-| 写文章 | 在线：站长中心 `/owner/`；静态：`blog/posts/*.md` → `node scripts/build-blog.mjs` | 草稿与 `--drafts` 产物不要提交；静态文章不进站长中心 |
+| 写文章 | **默认在线**：站长中心 `/owner/`（可编辑/改时间/删除）；仅站长明确要求 SEO 时才用静态：`blog/posts/*.md` → `node scripts/build-blog.mjs` | 先写草稿审核，通过后发在线；拿不到站长登录态不要伪造身份/不要改用静态；草稿与 `--drafts` 产物不要提交；静态文章不进站长中心 |
 | 公告内容 | 站长中心「公告」标签，或 Firestore `site_announcement/current` | 链接字段 `links: [{url,text}]`，旧 `link/linkText` 兼容；紧急公告 `id` 以 `urgent-` 开头 |
 | 小游戏 | `games/*.html`；共享外壳 `games/game-layout.css` + `games/game-ui.js`（13 页共用）；公共纯规则 `games/arcade-rules.js`；新 4 款规则 `games/{airplane,monopoly,junqi,xiangqi}-rules.js`；上报队列 `games/report.js`；五子棋 AI `games/proAI.js` | 改规则同步跑 `node --test-isolation=none --test games/test/*.test.cjs`（第二阶段 **145/145**，10 个文件）；**新 4 款不加载 `report.js`、不接本地排行榜**；本地存档键（如 `snake_high_score`、`fish_high_score`、`game2048_stats`、`orbit.best`、`airplane_local_stats_v1`、`junqi_stats_v1`、`xiangqi_stats_v1`）不要改名；成绩上报不能靠前端校验防作弊；共享外壳改动需 13 页同步 `?v=` 与 SW |
 | 小游戏联机（8 款） | `js/online-client.js`、`js/online-login.js`、8 个游戏页的 `MMOnline.mount` 接入；后端在独立仓库 `maomao-admin-api` 的 `/api/online/*`（含联机胜场榜） | 双入口（游客/账号）、服务端权威、seq/actionId 幂等、TTL/限频与错误边界见 [`docs/联机游戏说明.md`](./docs/联机游戏说明.md)；游客路径不得加载 Firebase、`/games/` 页不自动订阅 MMOwner/不请求 Firestore 公告；联机不写本地 `scores`/本地战绩；账号联机胜场只写独立集合 `online_scores_<game>`（只真实账号、游客不写、新 4 不接）；改规则模块需同步后端 `online-rules/` |
@@ -342,7 +342,9 @@ git diff --check
 
 ## ✍️ 写文章与发布内容
 
-### 方式一：站长中心在线编辑（推荐）
+> **默认规则（2026-12-29 起）**：站长博客默认发布为 **Firestore 在线文章**（`/owner/` 可编辑、保存修改、改时间、取消发布/删除），**不要默认发静态 Markdown**。先写草稿给站长审核，审核通过后在 `/owner/` 发布，或由有站长合法权限的操作写入 `blog_posts/{slug}`；拿不到站长登录态/Firestore 写权限时不要伪造站长身份、不要改用静态发布、不要先删现有静态稿，保留草稿并把可直接粘贴的正文和 `/owner/` 发布步骤交给站长。只有站长明确要求做 SEO 静态文章时，才走下面的方式二；给写作/上传 AI 的同一份规则见 [`blog/README.md`](./blog/README.md)。
+
+### 方式一：站长中心在线编辑（默认）
 
 1. 登录站长账号，进入 `/owner/`（电脑端点顶部「站长」，手机点抽屉里的「站长入口」）。
 2. 「文章」→ 新建：填标题、slug、类型、发布时间（日期+时间）、标签、摘要、封面、正文；支持工具栏与实时预览。
@@ -350,11 +352,12 @@ git diff --check
 4. 「公告」标签修改 `site_announcement/current`；支持预览、启用开关、换新 ID。
 5. 公开博客列表会即时合并 Firestore 已发布文章；动态文章地址是 `/blog/post.html?slug=...`。
 
-### 方式二：本地 Markdown 源稿
+### 方式二：本地 Markdown 源稿（仅站长明确要求 SEO 时）
 
 1. 在 `blog/posts/` 新建或修改 `.md`，按 `blog/README.md` 写 front matter 与 Markdown。
 2. 运行 `node scripts/build-blog.mjs`（草稿预览加 `--drafts`，预览产物不要提交）。
 3. 构建会更新 `/blog/index.html`、文章页、`/blog/feed.xml` 与 `sitemap.xml` 的博客条目；提交并推送到 `main`。
+4. 静态稿之后如果要改回站长中心可编辑：先把同一篇发布为 Firestore `blog_posts/<slug>`，确认公开页与 `/owner/` 都能打开/编辑后，再删静态源稿、将 slug 加入 `scripts/build-blog.mjs` 的 `MIGRATED` 并重建 `noindex` 重定向，避免静态+在线双份。
 
 > 站长中心需要站长 Firebase UID + 邮箱已验证；真正写入权限由 Firestore 规则决定。Firestore 规则修改后请先在控制台/CLI 发布并备份，参见 `docs/firestore-rules.md`。
 
@@ -381,7 +384,7 @@ git diff --check
 - 推送 `main` → GitHub Pages 自动构建；自定义域是 `maomaowang.top`（Cloudflare 前置）。改 CNAME / Pages / 域名设置会影响线上，本仓库默认不动它们。
 - 改 CSS / JS 后按仓库惯例同步 bump 页面引用 `?v=`（例如 `site-system.css?v=N`、`site-pages.css?v=N`、`site-shell.js?v=N`、`main.js?v=N`、`login.js?v=N`、`site-icons.css/js?v=N`），并 bump `sw.js` 的 `CACHE_NAME` 与 `main.js` 里注册的 `/sw.js?v=N`；否则 Service Worker / Cloudflare 可能继续发旧文件。改 `assets/icons/` 或 `assets/games/` 内已发布图片也需 bump 引用它的页面 / 助手 / CSS 版本并让 SW 换缓存。
 - **纯注释、纯文档改动（语义等价）不 bump 版本号**；提交前用对应校验确认“去注释等价”。
-- 博客相关：静态文章更新后运行 `scripts/build-blog.mjs`；不要把 `--drafts` 产物提交；动态博客文章不走静态构建。
+- 博客相关：默认在线文章不走静态构建；只有站长明确要求 SEO 的静态文章更新后才运行 `scripts/build-blog.mjs`，不要把 `--drafts` 产物提交；静态转在线先建在线并确认可编辑，再删静态源稿并保留旧 URL 的 `noindex` 重定向。
 - 站点结构/门禁：改 `site-config.js` 的 `SITE_MODE` 会全局生效；`gate.js` 是 `device-check.js + anti-bot.js` 的生成物，改源文件后按头部说明合并，不直接手改生成物。
 - 规则与后台：改 `firestore.rules` 或 `maomao-admin-api` 前先在测试环境/控制台确认，发布后回读并做未登录/普通用户/站长三类验证；规则发布记录和备份说明写在 `docs/firestore-rules.md`。
 - 上线后等 GitHub Pages 构建完成，再用真实浏览器打开线上页面核对（Cloudflare 前置对无头浏览器 UA 有挑战，验证时用普通浏览器 UA）；需要回滚时用 `git revert <commit>`，不改写远端历史。

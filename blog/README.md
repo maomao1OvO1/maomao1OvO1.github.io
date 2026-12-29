@@ -1,13 +1,22 @@
-# 博客写作与管理说明（2026-12-24 更新）
+# 博客写作与管理说明（2026-12-29 更新）
+
+## 默认发布规则（2026-12-29 起，也是给写作/上传 AI 的固定说明）
+
+- 站长的博客默认发布为 **Firestore 在线文章**：`/owner/` →「文章」新建/编辑，站长之后可以保存修改、改时间、取消发布、删除。
+- **不要默认发静态 Markdown**。只有站长明确要求做 SEO 静态文章时，才走 `blog/posts/*.md` + `node scripts/build-blog.mjs`；静态文章不会出现在站长中心，也不能在博客页快捷删除。
+- 流程：先写草稿交站长审核（草稿可放在仓库外，front matter 写 `draft: true`）→ 审核通过后发成在线文章（站长在 `/owner/` 发布，或由有站长合法权限的操作写入 Firestore `blog_posts/{slug}`）→ 确认能打开、可编辑。
+- **拿不到站长登录态 / Firestore 写权限时**：不要伪造站长身份，不要改用静态发布，不要先删现有静态稿；保留当前线上内容，把可直接粘贴的正文和 `/owner/` 发布步骤交给站长。
+- 已审核的标题、摘要、正文、标签、日期、观点不重写；只有错别字或标点可修，并逐条在汇报里列出。
 
 ## 两种内容来源
 
 | 来源 | 存在哪里 | 谁生成/管理 | 备注 |
 |---|---|---|---|
-| **动态文章**（推荐） | Firestore `blog_posts/{slug}` | 站长在 `/owner/` 编辑；公开列表由 `blog/dynamic.js` 读取 | 支持精确到分钟的发布时间、草稿/发布、在线删除；动态文章 `noindex,follow`，不进 sitemap/feed |
-| **静态文章** | `blog/posts/*.md` → `scripts/build-blog.mjs` 生成 `/blog/<slug>/` | 本地 Markdown 构建 | 适合历史 SEO 文章；**静态文章不会出现在站长中心里**，也不能在博客页快捷删除；需要管理请迁移到 Firestore |
+| **动态文章**（默认） | Firestore `blog_posts/{slug}` | 站长在 `/owner/` 编辑；公开列表由 `blog/dynamic.js` 读取 | 支持精确到分钟的发布时间、草稿/发布、在线删除；动态文章 `noindex,follow`，不进 sitemap/feed |
+| **静态文章**（仅站长明确要求 SEO 时为例外） | `blog/posts/*.md` → `scripts/build-blog.mjs` 生成 `/blog/<slug>/` | 本地 Markdown 构建 | 适合历史 SEO 文章；**静态文章不会出现在站长中心里**，也不能在博客页快捷删除；需要管理请迁移到 Firestore |
 
 - 旧的静态文章 **《博客开张》（`hello-blog`）已在 2026-12-24 迁移到 Firestore**，保留同 slug/内容；原静态源 `blog/posts/hello-blog.md` 已移除，旧地址 `/blog/hello-blog/` 现在是一个 `noindex` 重定向页，跳到 `/blog/post.html?slug=hello-blog`。
+- **《星屑软陶：三版图标，最后留下的还是第一版》（`2026-12-29-site-art`）已在 2026-12-29 从静态 Markdown 迁移为 Firestore 在线文章**：正文/标题/摘要/标签/日期保持不变，旧地址 `/blog/2026-12-29-site-art/` 只保留 `noindex` 重定向，静态 feed/sitemap 里不再有它；博客列表只显示在线版一次。
 - 迁移后的文章在公开列表只出现一次（不再有 `dynamic.js` 写死排除 `hello-blog` 的逻辑）；它不在静态 `feed.xml`/`sitemap.xml` 里。站长删除它后，旧地址会跳到动态文章页并显示「文章不存在、已删除…」，不是旧静态内容“诈尸”。
 - 公开列表 = 静态文章 + Firestore 已发布文章，统一按发布时间排序；草稿（`draft: true` 或 Firestore `published=false`）不会出现在公开列表。
 
@@ -32,13 +41,15 @@
 - `/blog/` 列表上方「时间：新 → 旧 ↓」按钮点击切为「时间：旧 → 新 ↑」再点切回；文案 / 箭头 / 高亮（`.is-old`）/ `aria-pressed` / `aria-label` 同步变化，卡片按真实发布时间重排。排序覆盖静态 + 动态合并后的整个列表；同一时间固定按 slug 升序；与类型 / 标签筛选兼容且筛选状态不丢；`?sort=old` 可分享 / 刷新保持旧→新，默认新→旧；无 JS 时静态顺序仍是新→旧。
 - 排序由 `blog/blog.js` 统一处理（`window.MM_BlogRefresh`）；动态文章加载 / 删除后会调用它重新排序 + 套用筛选。
 
-## 写静态 Markdown 文章（兼容模式）
+## 写静态 Markdown 文章（仅在站长明确要求做 SEO 时）
+
+默认不要使用本节；站长只要求普通发布时，走上面的在线文章。以下步骤只在站长明确要 SEO 静态文章时使用：
 
 1. 在 `blog/posts/` 新建 `.md`；可复制 `draft-essay-example.md` 或 `draft-long-example.md` 改文件名（去掉 `draft: true` 才会正式生成）。
 2. front matter：`title`、`date`（必填；`YYYY-MM-DD` 或 `YYYY-MM-DD HH:mm`，或 `date` + `time`）、`summary`（必填）、`type`（`article` / `essay`）、`tags`、可选 `updated`、`cover`、`draft`。`draft: true` 不进列表 / feed / sitemap。
 3. 正文写 Markdown（标题、链接、图片、列表、引用、代码块、表格等）；原始 HTML 被转义、不执行脚本；文章页自动 TOC、阅读进度、复制代码 / 链接，列表页有类型 + 标签筛选和排序。
 4. 构建：`node scripts/build-blog.mjs`；草稿预览 `--drafts`（产物不要提交）。构建会更新 `/blog/index.html`、静态文章页、`/blog/feed.xml` 与 `sitemap.xml` 博客条目。
-5. 迁移到 Firestore：把 slug 加进 `scripts/build-blog.mjs` 的 `MIGRATED` 集合、删除 `blog/posts/` 对应 `.md` 后重新构建（脚本会为旧 URL 生成兼容重定向页；`MIGRATED` 里仍有 md 时直接报错提醒）。
+5. 迁移到 Firestore（静态→在线）：**先**写入 `blog_posts/<slug>` 并确认公开页能打开、站长中心能编辑；**确认之后**再把 slug 加进 `scripts/build-blog.mjs` 的 `MIGRATED` 集合、删除 `blog/posts/` 对应 `.md` 并重新构建（脚本会为旧 URL 生成 `noindex` 重定向页；`MIGRATED` 里仍有 md 时直接报错提醒）。不要先删静态稿，避免线上文章消失；最终博客列表只出现一次，不要静态+在线两份。
 6. 配图放 `blog/assets/`，正文写 `![说明](/blog/assets/文件名.jpg)`。构建幂等；删除旧静态文章后脚本会清理带文章标记的旧生成目录（`assets/posts/tests` 不受影响）。
 7. 上线：确认草稿不提交、构建完成，`git add/commit/push main`；常规改动记得 bump 资源版本号与 SW `CACHE_NAME`。
 
