@@ -35,11 +35,11 @@
     有焦点圈闭、Esc 关闭与关闭后焦点归还；支持系统「减少动态效果」。
     · 颜色之外还用文字（红方/黄方…）、标记图形与图例区分，不只依赖颜色。
   【入口与依赖】从游戏大厅 games.html 的「飞行棋」卡片进入（大厅卡片与 SW 缓存由
-    站点维护，不在本文件范围）。head 共享：site-config.js?v=10、defer gate.js?v=6；
-    bg.css?v=8、responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1 +
+    站点维护，不在本文件范围）。head 共享：site-config.js?v=11、defer gate.js?v=6；
+    bg.css?v=8、responsive.css?v=4、site-system.css?v=28、site-icons.css?v=1 +
     defer site-icons.js?v=1；页面末尾 game-sfx.js?v=3、airplane-rules.js?v=1、
-    /js/online-client.js?v=4（仅联机入口，免登录路径不加载 Firebase）、
-    defer site-shell.js?v=34。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
+    /js/online-client.js?v=5（仅联机入口，免登录路径不加载 Firebase）、
+    defer site-shell.js?v=35。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
     · 标题图标 /assets/icons/icon-game-airplane.png（站点统一生成）；分享图
     /assets/share/og-airplane.png?v=1（由站点分享图流程生成，本页只写 meta）。
     · 页面使用自己的 icon/OG；不引用其它游戏专属资源。
@@ -57,7 +57,7 @@
   ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -88,9 +88,45 @@
 <meta name="twitter:description" content="经典飞行棋规则，本地 2–4 人同屏；星屑软陶手绘风棋盘，掷 6 起飞、同色跳格、虚线捷径与精确进终点。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-airplane.png?v=1">
 
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 
@@ -823,36 +859,39 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；棋盘/骰子/飞机/玩家条美术仍由上方 style 保留） -->
+<link rel="stylesheet" href="/games/game-template.css?v=1">
 </head>
 
-<body class="mm-page ap-page">
+<body class="mm-page gt-page ap-page" data-game-id="airplane">
 <!-- 主题首帧同步（默认深色）：与全站页面一致，只有明确保存 light 才不加 dark-mode -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <script>
 /* 主题恢复兜底：只有明确保存 light 才保持浅色，其余默认深色；只读存储，不写。 */
 try { if (localStorage.getItem("theme") !== "light") { document.body.classList.add("dark-mode"); } } catch (e) {}
 </script>
 
-<main id="gameMain" class="mm-main">
-  <!-- 页首：标题、徽章、说明与操作 -->
-  <section class="ap-hero">
-    <div class="mm-container">
-      <div class="ap-hero-inner">
-        <p class="ap-kicker">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1.2c1.15 6.2 4.6 9.65 10.8 10.8-6.2 1.15-9.65 4.6-10.8 10.8C10.85 16.6 7.4 13.15 1.2 12 7.4 10.85 10.85 7.4 12 1.2z"/></svg>
-          小游戏 · 经典四人飞行棋 · 本地同屏 / 联机
-        </p>
-        <h1>
-          <img class="mm-emoji-icon" src="/assets/icons/icon-game-airplane.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" fetchpriority="high">
-          飞行棋 <span class="ap-badge">2–4 人 · 本地/联机</span>
-        </h1>
-        <p class="mm-lead">通行经典玩法：掷出 6 起飞并再掷，绕 52 格公共跑道，同色格跳 4 格、虚线捷径飞 12 格，撞子回机场，点数恰好进终点。先让 4 架飞机全部到达中心者获胜。</p>
-        <div class="ap-hero-actions">
-          <a class="mm-btn ap-btn" href="../games.html">← 返回游戏大厅</a>
-          <button type="button" class="mm-btn ap-btn ap-btn--gold" id="heroRulesBtn" data-game-sfx-click="common/ui-click">查看规则</button>
-        </div>
+<main id="gameMain" class="mm-main gt-main">
+  <div class="gt-shell">
+    <div class="gt-topline">
+      <div>
+        <p class="gt-crumb"><a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">游戏大厅</a><span aria-hidden="true">/</span><b data-gt-current>飞行棋</b></p>
+        <p class="gt-kicker">小游戏 · 星屑软陶</p>
+      </div>
+      <a class="gt-back" href="../games.html">← 返回游戏大厅</a>
+    </div>
+
+    <header class="gt-hero">
+      <h1 class="gt-title">
+        <img class="gt-icon" src="/assets/icons/icon-game-airplane.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" fetchpriority="high">
+        <span>飞行棋</span>
+        <span class="gt-mode">本地多人 · 联机</span>
+      </h1>
+      <p class="gt-lead">通行经典玩法：掷出 6 起飞并再掷，绕 52 格公共跑道，同色格跳 4 格、虚线捷径飞 12 格，撞子回机场，点数恰好进终点。先让 4 架飞机全部到达中心者获胜。</p>
+      <div class="gt-actions">
+        <button type="button" class="gt-btn gt-btn--soft" id="rulesBtn" data-game-sfx-click="common/ui-click">规则</button>
+        <!-- 联机入口由共享 /js/online-client.js 渲染（buttonContainer = .gt-actions）；本地模式仍保持原按钮布局 -->
       </div>
       <!-- 纯内联 SVG 自绘的星屑软陶徽章（装饰） -->
       <svg class="ap-hero-art" viewBox="0 0 220 220" aria-hidden="true" focusable="false">
@@ -887,21 +926,11 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
         <circle cx="160" cy="34" r="1.8" fill="#7ff0dd"/>
         <circle cx="36" cy="106" r="1.8" fill="#ffd36e"/>
       </svg>
-    </div>
-  </section>
+    </header>
 
-  <section class="ap-section" aria-label="飞行棋对局与信息">
-    <div class="mm-container">
-      <div class="ap-layout">
-        <!-- 对局主卡片 -->
-        <section class="ap-card ap-play" aria-labelledby="ap-play-title">
-          <div class="ap-topbar">
-            <h2 id="ap-play-title">对局</h2>
-            <div class="ap-top-actions">
-              <button type="button" class="mm-btn ap-btn ap-btn--sm" id="rulesBtn" data-game-sfx-click="common/ui-click">规则</button>
-              <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-            </div>
-          </div>
+    <div class="gt-play">
+      <section class="ap-card ap-play gt-card" aria-labelledby="ap-play-title">
+        <h2 id="ap-play-title">对局</h2>
 
           <div class="ap-toolbar">
             <div class="ap-count-group" role="group" aria-label="对局人数">
@@ -909,13 +938,6 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
               <button type="button" class="mm-btn ap-btn ap-btn--sm ap-chip" data-count="2" aria-pressed="true" data-game-sfx-click="common/toggle">2 人</button>
               <button type="button" class="mm-btn ap-btn ap-btn--sm ap-chip" data-count="3" aria-pressed="false" data-game-sfx-click="common/toggle">3 人</button>
               <button type="button" class="mm-btn ap-btn ap-btn--sm ap-chip" data-count="4" aria-pressed="false" data-game-sfx-click="common/toggle">4 人</button>
-            </div>
-            <div class="ap-tool-actions">
-              <button type="button" class="mm-btn ap-btn ap-btn--sm" id="restartBtn" data-game-sfx-click="common/ui-click">
-                <svg class="ap-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></svg>
-                重新开始
-              </button>
-              <button type="button" class="mm-btn ap-btn ap-btn--sm" id="resignBtn" data-game-sfx-click="common/ui-click">认输</button>
             </div>
           </div>
 
@@ -974,49 +996,49 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
               <p class="ap-actions-empty" id="actionsEmpty">掷骰后在这里选择飞机，或直接点棋盘上会发光的飞机。</p>
             </div>
           </div>
-        </section>
+      </section>
 
-        <!-- 侧栏：速览 / 本地战绩 / 小提示 -->
-        <aside class="ap-side" aria-label="规则与本地战绩">
-          <section class="ap-card ap-brief" aria-labelledby="ap-brief-title">
-            <h2 id="ap-brief-title">规则速览</h2>
-            <ul class="ap-brief-list">
-              <li><strong>目标：</strong>先让 4 架飞机全部到达中心终点者获胜。</li>
-              <li><strong>掷 6：</strong>可起飞一架飞机到起点，或让场上一架飞机走 6 格；掷出 6 后再掷一次。</li>
-              <li><strong>同色格：</strong>停在自己颜色的格子再前进 4 格（只跳一次）。</li>
-              <li><strong>虚线捷径：</strong>直接走到虚线格 → 飞 12 再跳 4；跳进虚线格 → 飞 12 后停。</li>
-              <li><strong>撞子：</strong>最终落点上的对手飞机（含叠子）全部回机场；起飞落点同样撞子。</li>
-              <li><strong>终点：</strong>走完 6 格终点通道，必须点数恰好到达；超出不能走。</li>
-              <li><strong>连续 6：</strong>第 3 个 6 行动后立即换人；只有 6 奖励再掷。</li>
-              <li><strong>终局名次：</strong>先完成 4 架者第 1 名并立即结束；其余按 已到终点架数 → 总进度 → 座位顺序 排定第 2–4 名。</li>
-            </ul>
-            <button type="button" class="mm-btn ap-btn ap-btn--sm ap-btn--block" id="briefRulesBtn" data-game-sfx-click="common/ui-click">完整规则与版本差异</button>
-          </section>
-
-          <section class="ap-card" aria-labelledby="ap-stats-title">
-            <h2 id="ap-stats-title">本地战绩</h2>
-            <p class="ap-stats" id="statsText">还没有完赛记录。</p>
-            <button type="button" class="mm-btn ap-btn ap-btn--sm" id="resetStatsBtn" data-game-sfx-click="common/ui-click">清空本地战绩</button>
-            <p class="ap-note">只保存在这台设备（键名 airplane_local_stats_v1）；不上传、不参与任何排行榜。刷新页面会重开当前对局，本地战绩保留。</p>
-          </section>
-
-          <section class="ap-card" aria-labelledby="ap-tips-title">
-            <h2 id="ap-tips-title">小提示</h2>
-            <ul class="ap-tips">
-              <li>2 人局当前行动者可以<strong>认输</strong>；3–4 人局不设认输/淘汰，用「重新开始」另开新局。终局名次：先完成 4 架者第 1，其余按 已到终点架数 → 总进度 → 座位顺序 排定。</li>
-              <li>棋盘上只有当前可动的飞机会<strong>发光</strong>并可点；也可以直接用右侧/下方的动作按钮，或键盘 Tab + 回车操作。</li>
-              <li>切换「人数」会立即开新局；3 人用红黄蓝，4 人四色，行动顺序红→黄→蓝→绿。</li>
-            </ul>
-          </section>
-        </aside>
-      </div>
-
-      <div class="ap-back-links">
-        <a href="../games.html">← 返回小游戏列表</a>
-        <a href="/">返回主站</a>
+      <div class="gt-controls" role="group" aria-label="对局操作">
+        <button type="button" class="gt-btn gt-btn--primary" id="restartBtn" data-game-sfx-click="common/ui-click">
+          <svg class="ap-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></svg>
+          重新开始
+        </button>
+        <button type="button" class="gt-btn gt-btn--danger" id="resignBtn" data-game-sfx-click="common/ui-click">认输</button>
+        <button type="button" class="gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
       </div>
     </div>
-  </section>
+
+    <div class="gt-info">
+      <section class="gt-info-card" aria-labelledby="ap-stats-title">
+        <h2 id="ap-stats-title">本机战绩</h2>
+        <div class="gt-stat-grid" aria-label="本机战绩统计">
+          <div class="gt-stat"><span class="gt-stat__num" id="apStatGames">0</span><span class="gt-stat__label">已完赛</span></div>
+          <div class="gt-stat"><span class="gt-stat__num" id="apStatLast">—</span><span class="gt-stat__label">最近胜者</span></div>
+          <div class="gt-stat"><span class="gt-stat__num" id="apStatPlayers">—</span><span class="gt-stat__label">最近人数</span></div>
+          <div class="gt-stat"><span class="gt-stat__num" id="apStatReason">—</span><span class="gt-stat__label">最近结局</span></div>
+        </div>
+        <p class="ap-stats gt-note" id="statsText">还没有完赛记录。</p>
+        <button type="button" class="gt-btn gt-btn--soft" id="resetStatsBtn" data-game-sfx-click="common/ui-click">清空本地战绩</button>
+        <p class="gt-note">只保存在这台设备（键名 airplane_local_stats_v1）；不上传、不参与任何排行榜。刷新页面会重开当前对局，本地战绩保留；联机对局不写本地战绩。</p>
+      </section>
+
+      <section class="gt-info-card" aria-labelledby="ap-brief-title">
+        <h2 id="ap-brief-title">规则速览</h2>
+        <ul class="gt-rules-list">
+          <li><strong>目标：</strong>先让 4 架飞机全部到达中心终点者获胜。</li>
+          <li><strong>掷 6：</strong>可起飞一架飞机到起点，或让场上一架飞机走 6 格；掷出 6 后再掷一次（连续 3 个 6 的第 3 个行动后立即换人）。</li>
+          <li><strong>同色格：</strong>停在自己颜色的格子再前进 4 格（只跳一次）。</li>
+          <li><strong>虚线捷径：</strong>直接走到虚线格 → 飞 12 再跳 4；跳进虚线格 → 飞 12 后停。</li>
+          <li><strong>撞子：</strong>最终落点上的对手飞机（含叠子）全部回机场；起飞落点同样撞子；途中经过、跳过、飞过不结算。</li>
+          <li><strong>终点与名次：</strong>走完 6 格终点通道，必须点数恰好到达；先完成 4 架者第 1 名并立即结束，其余按 已到终点架数 → 总进度 → 座位顺序 排定第 2–4 名。</li>
+        </ul>
+        <p class="gt-note"><strong>小提示：</strong>2 人局当前行动者可认输；3–4 人局不设认输/淘汰，用「重新开始」另开新局。棋盘上只有当前可动的飞机会发光可点；切换「人数」会立即开新局（3 人用红黄蓝，4 人四色，行动顺序红→黄→蓝→绿）。</p>
+        <button type="button" class="gt-btn gt-btn--soft" id="briefRulesBtn" data-game-sfx-click="common/ui-click">查看完整规则与版本差异</button>
+      </section>
+    </div>
+
+    <p class="gt-tagline">掷出 6 起飞，四机先到终点者胜。</p>
+  </div>
 </main>
 
 <!-- 规则弹窗（role=dialog；由页面脚本管理焦点圈闭与 Esc 关闭） -->
@@ -1105,7 +1127,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
 
 <script src="/js/game-sfx.js?v=3"></script>
 <script src="airplane-rules.js?v=1"></script>
-<script src="/js/online-client.js?v=4"></script>
+<script src="/js/online-client.js?v=5"></script>
 <script>
 /* ============================================================================
    飞行棋页面脚本
@@ -1181,7 +1203,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     rulesModal: $("rulesModal"), rulesCard: $("rulesCard"), rulesBackdrop: $("rulesBackdrop"),
     rulesCloseBtn: $("rulesCloseBtn"), rulesDoneBtn: $("rulesDoneBtn"), rulesBody: $("rulesBody"),
     playAgainBtn: $("playAgainBtn"), resetStatsBtn: $("resetStatsBtn"), briefRulesBtn: $("briefRulesBtn"),
-    heroRulesBtn: $("heroRulesBtn"), rulesBtn: $("rulesBtn"), resultRulesBtn: $("resultRulesBtn")
+    rulesBtn: $("rulesBtn"), resultRulesBtn: $("resultRulesBtn")
   };
 
   var state = null;
@@ -1410,6 +1432,12 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     try { window.localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
   }
   function renderStats() {
+    // 第十一轮模板：本机战绩卡 4 个真实统计块（与下方文字同源：airplane_local_stats_v1，不额外存数据）
+    var setStat = function (id, text) { var node = document.getElementById(id); if (node) node.textContent = text; };
+    setStat("apStatGames", String(stats.games || 0));
+    setStat("apStatLast", stats.lastWinner ? NAME[stats.lastWinner] : "—");
+    setStat("apStatPlayers", stats.lastPlayers ? stats.lastPlayers + " 人" : "—");
+    setStat("apStatReason", stats.lastReason === "resign" ? "认输" : (stats.lastReason === "all-finished" ? "完赛" : "—"));
     if (!stats.games) { el.statsText.textContent = "还没有完赛记录。"; return; }
     var lines = ["已完赛 " + stats.games + " 局"];
     var wins = COLORS.filter(function (c) { return stats.wins[c] > 0; }).map(function (c) { return NAME[c] + " " + stats.wins[c] + " 胜"; });
@@ -2360,7 +2388,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   Array.prototype.forEach.call(document.querySelectorAll(".ap-chip[data-count]"), function (btn) {
     btn.addEventListener("click", function () { onCountClick(btn); });
   });
-  [el.heroRulesBtn, el.rulesBtn, el.briefRulesBtn, el.resultRulesBtn].forEach(function (btn) {
+  [el.rulesBtn, el.briefRulesBtn, el.resultRulesBtn].forEach(function (btn) {
     if (btn) btn.addEventListener("click", function () { openRules(btn); });
   });
   el.rulesCloseBtn.addEventListener("click", closeRules);
@@ -2386,7 +2414,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     try {
       mm = window.MMOnline.mount({
         game: "airplane",
-        buttonContainer: document.querySelector(".ap-top-actions"),
+        buttonContainer: document.querySelector(".gt-actions"),
         barContainer: document.getElementById("onlineBar"),
         onEnterRoom: function (room) { enterOnline(room); },
         onRoom: function (room) { handleOnlineRoom(room); },
@@ -2397,7 +2425,8 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
 })();
 </script>
 
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/games/game-template.js?v=1"></script>
+<script src="/site-shell.js?v=35" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>
 </body>

@@ -257,7 +257,7 @@ test('飞行棋真实浏览器回归：2 人局认输行为不变、结果面板
   await withPage(t, '/games/airplane.html', async (page) => {
     await page.waitForFunction(() => !!(window.AirplanePage && window.AirplaneRules), null, { timeout: 30000 });
     // 规则弹窗写明名次规则与总进度定义
-    await page.locator('#heroRulesBtn').click();
+    await page.locator('#rulesBtn').click();
     await page.waitForFunction(() => !document.getElementById('rulesModal').hidden);
     const rulesText = await page.evaluate(() => document.getElementById('rulesBody').innerText);
     assert.match(rulesText, /终局完整名次/);

@@ -23,11 +23,11 @@
      没有 emoji 美术、外链图片、图标库、AI 生图或官方素材；标题旁引用站点新图标
      /assets/icons/icon-game-xiangqi.png（由站点统一生成）。
      【共享依赖（版本沿用站点当前值）】
-       head：/site-config.js?v=10、/gate.js?v=6（defer）、../bg.css?v=8、
-       /responsive.css?v=4、/site-system.css?v=27、/site-icons.css?v=1、
+       head：/site-config.js?v=11、/gate.js?v=6（defer）、../bg.css?v=8、
+       /responsive.css?v=4、/site-system.css?v=28、/site-icons.css?v=1、
        /site-icons.js?v=1（defer, data-auto-icons）；正文图标同目录。
-       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=3、/js/online-client.js?v=4、
-       /site-shell.js?v=34（defer）。
+       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=3、/js/online-client.js?v=5、
+       /site-shell.js?v=35（defer）。
        音效：本页专属 xiangqi/move、capture、check、checkmate、win、lose、draw、invalid
        （第二阶段原创合成，文件在 /sfx/xiangqi/），选择/取消与通用按钮保留 common/ui-click、
        common/toggle；共享静音开关是 .game-sfx-toggle，首次真实手势后才会响。
@@ -36,7 +36,7 @@
      点到开局，仅对局进行中可用（终局后不可悔棋）；认输弹窗必须明确选红方或黑方；
      求和要求在弹窗里点“双方同意，和棋”；规则按钮与规则速览里的按钮打开同一弹窗。
      状态栏始终显示当前行棋方/将军/胜负，提示开关关闭后仍保留“将军”文字提示。
-     【联机（2026-12-29）】/js/online-client.js?v=4 负责联机入口、双入口弹窗、游客与账号
+     【联机（2026-12-29）】/js/online-client.js?v=5 负责联机入口、双入口弹窗、游客与账号
      身份、大厅、邀请、共享对局条（求和/认输）与房间轮询；本页只把服务器 room.state
      （publicView）渲染到棋盘，点击己方棋子→服务器给出的可走点后发送 {type:"move",from,to}，
      是否合法、将军、将死/困毙/三次重复、认输与和棋终局一律以服务器 room/state 为准。
@@ -52,7 +52,7 @@
      ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -83,9 +83,45 @@
 <meta name="twitter:description" content="经典 9×10 中国象棋，红先黑后，本地双人同屏或联机（免登录游客/站内账号）；楚河汉界、星屑软陶第一版。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-xiangqi.png?v=1">
 
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 
@@ -1415,39 +1451,46 @@ html.xq-modal-open body { overflow: hidden; }
 }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；本页棋盘/棋子/状态样式仍由上方 style 保留） -->
+<link rel="stylesheet" href="/games/game-template.css?v=1">
+<style>
+/* 第十一轮模板适配：只补“提示”开关的按下态（gt-btn 不读 xq 的按钮变量），棋盘/棋子/状态面板内部样式全部沿用上方 xq-* 规则。 */
+body.gt-page .xq-hint-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, var(--xq-btn-teal-a), var(--xq-btn-teal-b));
+  color: var(--xq-cream);
+}
+</style>
 </head>
 
-<body class="mm-page xq-page">
+<body class="mm-page gt-page xq-page" data-game-id="xiangqi">
 <!-- 主题首帧同步（沿用站点约定）：只有明确保存 light 才不加 dark-mode；默认深色。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
-<main id="main" class="xq-main">
-  <div class="mm-container xq-wrap">
-    <header class="xq-hero">
-      <div class="xq-hero__top">
-        <p class="xq-kicker">
-          <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
-          小游戏 · 星屑软陶
-        </p>
-        <a class="xq-back" href="../games.html">
-          <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14.5 5 7.5 12l7 7M8 12h11"/></svg>
-          返回游戏大厅
-        </a>
+<main id="main" class="gt-main xq-main">
+  <div class="gt-shell">
+    <div class="gt-topline">
+      <div>
+        <p class="gt-crumb"><a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">游戏大厅</a><span aria-hidden="true">/</span><b data-gt-current>中国象棋</b></p>
+        <p class="gt-kicker">小游戏 · 星屑软陶</p>
       </div>
-      <h1 class="xq-title">
-        <img class="xq-title__icon" src="/assets/icons/icon-game-xiangqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" onerror="this.hidden=true">
+      <a class="gt-back" href="../games.html">← 返回游戏大厅</a>
+    </div>
+
+    <header class="gt-hero">
+      <h1 class="gt-title">
+        <img class="gt-icon" src="/assets/icons/icon-game-xiangqi.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" onerror="this.hidden=true">
         <span>中国象棋</span>
-        <span class="xq-title__tag">本地双人 · 联机</span>
+        <span class="gt-mode">本地多人 · 联机</span>
       </h1>
-      <p class="xq-lead">经典 9×10，红先黑后；支持本地双人同屏与联机对战（免登录游客 / 站内账号）。红方在下、黑方在上，河界分写「楚河」「汉界」；三次重复按简化口径判和。</p>
-      <div class="xq-hero-actions">
-        <!-- 2026-12-29 第十轮：规则入口移到页首操作区（与其它页“规则 … 联机”同序），首屏即可打开；原下方按钮移除，避免重复。 -->
-        <button type="button" class="mm-btn xq-btn xq-btn--soft" id="rulesBtn" data-open-rules data-game-sfx-click="common/ui-click">
+      <p class="gt-lead">经典 9×10，红先黑后；支持本地双人同屏与联机对战（免登录游客 / 站内账号）。红方在下、黑方在上，河界分写「楚河」「汉界」；三次重复按简化口径判和。</p>
+      <!-- 2026-12-29 第十一轮：页首操作区（规则 + 联机入口）；规则入口保持在首屏，联机入口由共享客户端挂载到这里。 -->
+      <div class="gt-actions">
+        <button type="button" class="gt-btn gt-btn--soft" id="rulesBtn" data-open-rules data-game-sfx-click="common/ui-click">
           <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .5 2.5-1.5 5-1.5 8-.5v13c-3-1-5.5-1-8 .5-2.5-1.5-5-1.5-8-.5zM12 6v13"/></svg>
           规则
         </button>
+        <!-- 联机入口由共享 /js/online-client.js 渲染（buttonContainer = .gt-actions）；本地模式仍保持原按钮布局 -->
       </div>
       <div class="xq-constellation" aria-hidden="true">
         <span class="xq-c-ring"></span>
@@ -1460,7 +1503,7 @@ html.xq-modal-open body { overflow: hidden; }
       </div>
     </header>
 
-    <div class="xq-layout">
+    <div class="gt-play">
       <section class="xq-play" aria-label="中国象棋对局">
         <div class="xq-status-panel" id="statusPanel" data-tone="red">
           <div class="xq-player-pill xq-player-pill--red" id="redPill">
@@ -1542,24 +1585,24 @@ html.xq-modal-open body { overflow: hidden; }
           </div>
         </div>
 
-        <div class="xq-controls" role="group" aria-label="对局操作">
-          <button type="button" class="mm-btn xq-btn xq-btn--primary" id="restartBtn" data-game-sfx-click="common/ui-click">
+        <div class="xq-controls gt-controls" role="group" aria-label="对局操作">
+          <button type="button" class="gt-btn gt-btn--primary" id="restartBtn" data-game-sfx-click="common/ui-click">
             <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12a8 8 0 1 1-2.35-5.65M20 4v5h-5"/></svg>
             重新开始
           </button>
-          <button type="button" class="mm-btn xq-btn xq-btn--soft" id="undoBtn" aria-label="悔棋：撤销最近一手" data-game-sfx-click="common/ui-click">
+          <button type="button" class="gt-btn gt-btn--soft" id="undoBtn" aria-label="悔棋：撤销最近一手" data-game-sfx-click="common/ui-click">
             <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 7 4 12l5 5M4 12h9a5 5 0 0 1 5 5v1"/></svg>
             悔棋
           </button>
-          <button type="button" class="mm-btn xq-btn xq-btn--rose" id="resignBtn" aria-label="认输：选择红方或黑方认输" data-game-sfx-click="common/ui-click">
+          <button type="button" class="gt-btn gt-btn--danger" id="resignBtn" aria-label="认输：选择红方或黑方认输" data-game-sfx-click="common/ui-click">
             <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 21V4M6 5h11l-2.5 4L17 13H6"/></svg>
             认输
           </button>
-          <button type="button" class="mm-btn xq-btn xq-btn--gold" id="drawBtn" aria-label="求和：双方确认后和棋" data-game-sfx-click="common/ui-click">
+          <button type="button" class="gt-btn gt-btn--gold" id="drawBtn" aria-label="求和：双方确认后和棋" data-game-sfx-click="common/ui-click">
             <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.3"/><path d="M8 10h8M8 14h8"/></svg>
             求和
           </button>
-          <button type="button" class="mm-btn xq-btn xq-hint-btn" id="hintBtn" aria-pressed="true" aria-describedby="hintHelp" data-game-sfx-click="common/toggle">
+          <button type="button" class="gt-btn gt-btn--soft xq-hint-btn" id="hintBtn" aria-pressed="true" aria-describedby="hintHelp" data-game-sfx-click="common/toggle">
             <svg class="xq-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2.4c.7 5.3 2.7 7.7 9.7 9.6-7 1.9-9 4.3-9.7 9.6-.7-5.3-2.7-7.7-9.7-9.6 7-1.9 9-4.3 9.7-9.6Z"/></svg>
             提示：<span id="hintState">开</span>
           </button>
@@ -1573,56 +1616,38 @@ html.xq-modal-open body { overflow: hidden; }
         <p class="xq-board-note" id="boardHelp">点棋子再点可走点；键盘：Tab 进入棋盘，方向键移动，回车/空格落子，Esc 取消。</p>
         <p class="xq-message" id="moveMessage" role="status" aria-live="polite" aria-atomic="true"></p>
       </section>
-
-      <aside class="xq-side" aria-label="对局信息与规则速览">
-        <section class="xq-card" aria-labelledby="statsTitle">
-          <h2 id="statsTitle">
-            <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
-            本机战绩
-          </h2>
-          <div class="xq-stats-grid" aria-label="本机已结束对局统计">
-            <div class="xq-stat xq-stat--all"><span class="xq-stat__num" id="statFinished">0</span><span class="xq-stat__label">已结束</span></div>
-            <div class="xq-stat xq-stat--red"><span class="xq-stat__num" id="statRed">0</span><span class="xq-stat__label">红胜</span></div>
-            <div class="xq-stat xq-stat--black"><span class="xq-stat__num" id="statBlack">0</span><span class="xq-stat__label">黑胜</span></div>
-            <div class="xq-stat xq-stat--draw"><span class="xq-stat__num" id="statDraw">0</span><span class="xq-stat__label">和棋</span></div>
-          </div>
-          <p class="xq-last" id="lastResult" role="status" aria-live="polite" aria-atomic="true">上一局：暂无记录</p>
-          <p class="xq-card__note">只保存在当前浏览器：局数、红胜/黑胜/和棋与最近结果。对局已结束才计数；重新开始会清空棋盘，但保留本机战绩。</p>
-        </section>
-
-        <section class="xq-card" aria-labelledby="guideTitle">
-          <h2 id="guideTitle">
-            <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
-            规则速览
-          </h2>
-          <ul class="xq-guide-list">
-            <li><strong>红先黑后：</strong>红方在下、黑方在上，红方先行一步，之后轮流走子。</li>
-            <li><strong>走法：</strong>车直、马日、相/象田、仕/士斜、帅/将九宫一步、炮隔一子吃、兵/卒过河后可横走；蹩马腿、塞象眼、相象不过河。</li>
-            <li><strong>将军与胜负：</strong>不能送将；被将军必须应将；被将死或困毙（无合法着法）判负。</li>
-            <li><strong>和棋：</strong>双方同意；同一局面（棋盘 + 轮到谁）第 3 次出现自动和棋，按通行简化口径，不区分长将/长捉。</li>
-            <li><strong>悔棋：</strong>每次撤销最近一手；对局进行中可用，可连续悔到开局；终局后不可悔棋。</li>
-          </ul>
-          <div class="xq-guide-actions">
-            <button type="button" class="mm-btn xq-btn xq-btn--soft xq-btn--tiny" data-open-rules data-game-sfx-click="common/ui-click">
-              <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .5 2.5-1.5 5-1.5 8-.5v13c-3-1-5.5-1-8 .5-2.5-1.5-5-1.5-8-.5zM12 6v13"/></svg>
-              查看完整规则
-            </button>
-          </div>
-        </section>
-
-        <p class="xq-quote">
-          <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
-          楚河汉界，落子生辉。
-          <span class="xq-quote-dot" aria-hidden="true"></span>
-          <svg class="xq-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.7c.75 5.3 2.8 7.75 10.3 10.3-7.5 2.55-9.55 5-10.3 10.3-.75-5.3-2.8-7.75-10.3-10.3C9.2 9.45 11.25 7 12 1.7Z"/></svg>
-        </p>
-      </aside>
     </div>
 
-    <footer class="xq-foot">
-      <p>中国象棋 · 通行经典规则 · 本地双人同屏 + 联机（游客/账号） · 星屑软陶第一版</p>
-      <p>棋盘、棋子、星屑与纹样均为本站自绘；本地对局记录只保存在此浏览器，联机对局不写本地记录。</p>
-    </footer>
+    <div class="gt-info">
+      <section class="gt-info-card" aria-labelledby="statsTitle">
+        <h2 id="statsTitle">本机战绩</h2>
+        <div class="xq-stats-grid gt-stat-grid" aria-label="本机已结束对局统计">
+          <div class="xq-stat xq-stat--all gt-stat"><span class="xq-stat__num gt-stat__num" id="statFinished">0</span><span class="xq-stat__label gt-stat__label">已结束</span></div>
+          <div class="xq-stat xq-stat--red gt-stat"><span class="xq-stat__num gt-stat__num" id="statRed">0</span><span class="xq-stat__label gt-stat__label">红胜</span></div>
+          <div class="xq-stat xq-stat--black gt-stat"><span class="xq-stat__num gt-stat__num" id="statBlack">0</span><span class="xq-stat__label gt-stat__label">黑胜</span></div>
+          <div class="xq-stat xq-stat--draw gt-stat"><span class="xq-stat__num gt-stat__num" id="statDraw">0</span><span class="xq-stat__label gt-stat__label">和棋</span></div>
+        </div>
+        <p class="xq-last gt-note" id="lastResult" role="status" aria-live="polite" aria-atomic="true">上一局：暂无记录</p>
+        <p class="xq-card__note gt-note">只保存在当前浏览器：局数、红胜/黑胜/和棋与最近结果。对局已结束才计数；重新开始会清空棋盘，但保留本机战绩；联机对局不写本机战绩。</p>
+      </section>
+
+      <section class="gt-info-card" aria-labelledby="guideTitle">
+        <h2 id="guideTitle">规则速览</h2>
+        <ul class="xq-guide-list gt-rules-list">
+          <li><strong>红先黑后：</strong>红方在下、黑方在上，红方先行一步，之后轮流走子。</li>
+          <li><strong>走法：</strong>车直、马日、相/象田、仕/士斜、帅/将九宫一步、炮隔一子吃、兵/卒过河后可横走；蹩马腿、塞象眼、相象不过河。</li>
+          <li><strong>将军与胜负：</strong>不能送将；被将军必须应将；被将死或困毙（无合法着法）判负。</li>
+          <li><strong>和棋：</strong>双方同意；同一局面（棋盘 + 轮到谁）第 3 次出现自动和棋，按通行简化口径，不区分长将/长捉。</li>
+          <li><strong>悔棋：</strong>每次撤销最近一手；对局进行中可用，可连续悔到开局；终局后不可悔棋。</li>
+        </ul>
+        <button type="button" class="gt-btn gt-btn--soft" data-open-rules data-game-sfx-click="common/ui-click">
+          <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .5 2.5-1.5 5-1.5 8-.5v13c-3-1-5.5-1-8 .5-2.5-1.5-5-1.5-8-.5zM12 6v13"/></svg>
+          查看完整规则
+        </button>
+      </section>
+    </div>
+
+    <p class="gt-tagline">楚河汉界，落子生辉。</p>
   </div>
 </main>
 
@@ -1739,7 +1764,7 @@ html.xq-modal-open body { overflow: hidden; }
 
 <script src="xiangqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=3"></script>
-<script src="/js/online-client.js?v=4"></script>
+<script src="/js/online-client.js?v=5"></script>
 <script>
 /* ============================================================================
    xiangqi.html 页面脚本（IIFE，无全局变量外泄）
@@ -2628,7 +2653,7 @@ html.xq-modal-open body { overflow: hidden; }
     if (!window.MMOnline || typeof window.MMOnline.mount !== "function") return;
     online.ctl = window.MMOnline.mount({
       game: "xiangqi",
-      buttonContainer: document.querySelector(".xq-hero-actions"),
+      buttonContainer: document.querySelector(".gt-actions"),
       onEnterRoom: function (room) { onlineEnterRoom(room); },
       onLeaveRoom: function () { onlineLeaveRoom(); },
       onRoom: function (room) { if (online.active) onlineApplyRoom(room); }
@@ -2657,7 +2682,8 @@ html.xq-modal-open body { overflow: hidden; }
   initOnline();
 })();
 </script>
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/games/game-template.js?v=1"></script>
+<script src="/site-shell.js?v=35" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>
 </body>

@@ -31,11 +31,11 @@
     无外链图片/图标库/字体图标、无 AI 生成图。唯一图片是站点图标
     /assets/icons/icon-game-monopoly.png（头像/分享图标由站长另行生成，本页
     带内联 SVG 兜底）；不自行改 assets 目录。
-  【依赖】head：/site-config.js?v=10、defer /gate.js?v=6；样式 bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=27、site-pages.css?v=23、
-    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=34。
+  【依赖】head：/site-config.js?v=11、defer /gate.js?v=6；样式 bg.css?v=8、
+    responsive.css?v=4、site-system.css?v=28、site-pages.css?v=23、
+    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=35。
     脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=3（共享音效 /
-    .game-sfx-toggle 静音开关）、/js/online-client.js?v=4（联机入口；免登录路径
+    .game-sfx-toggle 静音开关）、/js/online-client.js?v=5（联机入口；免登录路径
     音效（第二阶段 2026-12-29）：本页专属 monopoly/roll|buy|build|rent|card|auction|
     bankrupt|win|jail|trade|lose|draw；通用按钮/错误保留 common/ui-click|toggle|error。
     不加载 Firebase）；无 report.js、无外部字体/图片、无构建步骤。
@@ -48,7 +48,7 @@
   ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -79,9 +79,45 @@
 <meta name="twitter:description" content="本地 2–8 人同屏的经典地产经营桌游：星屑街 40 格，自创地名、卡面与软陶棋子。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-monopoly.png?v=1">
 
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-pages.css?v=23">
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
@@ -784,45 +820,54 @@ body.mp-page .mp-trade-side h3{margin:0 0 6px !important;font-size:12.5px !impor
 }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；棋盘、卡面、棋子、玩家与地产面板美术仍由上方 style 保留） -->
+<link rel="stylesheet" href="/games/game-template.css?v=1">
+<style>
+/* 第十一轮模板适配：大富翁的对局区是“棋盘 + 玩家/地产/记录”双栏（保留原内部结构），
+   所以只把外层主容器放宽到模板信息卡的全宽；4 个统计块里可能显示长昵称的数值改为较小字号并允许换行。 */
+body.gt-page .gt-play.gt-play--wide { max-width: 1080px; }
+body.gt-page .gt-stat__num--text { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; word-break: break-word; }
+</style>
 </head>
-<body class="mm-page mp-page">
+<body class="mm-page gt-page mp-page" data-game-id="monopoly">
 <!-- 主题首帧同步（默认深色）：与全站页面一致，只有明确保存 light 才不加 dark-mode -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <script>
 /* 主题恢复兜底：localStorage.theme 只有明确为 light 才保持浅色，其余默认深色；只读存储，不写。 */
 if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-mode");}
 </script>
 
-<main id="gameMain" class="mm-main">
-  <section class="mm-page-hero mp-hero" aria-label="大富翁介绍">
-    <div class="mp-wrap mp-hero-in">
-      <div class="mp-hero-copy">
-        <p class="mp-kicker">本地同屏 / 联机 · 经典地产经营 · 2–8 人</p>
-        <h1>
-          <span class="mp-seal" aria-hidden="true">
-            <svg class="mp-seal-fallback" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M12 2.6c.8 5 3.6 7.8 8.6 8.6-5 .8-7.8 3.6-8.6 8.6-.8-5-3.6-7.8-8.6-8.6 5-.8 7.8-3.6 8.6-8.6Z"/><circle cx="19.2" cy="4.8" r="1.3"/></svg>
-            <img src="/assets/icons/icon-game-monopoly.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" onerror="this.hidden=true">
-          </span>
-          大富翁
-          <span class="mp-badge-top">星屑软陶</span>
-        </h1>
-        <p class="mp-lead">沿着自创的星屑街走完 40 格：买地、拍卖、租、盖房、抵押和交易，最后没有破产的玩家留下。经典地产经营规则，中文地名、卡面与软陶美术均为本站自创；支持 2–8 人本地同屏，也支持 2–8 人联机（免登录游客或站内账号登录，同一批房间、服务端权威）。</p>
+<main id="gameMain" class="mm-main gt-main">
+  <div class="gt-shell">
+    <div class="gt-topline">
+      <div>
+        <p class="gt-crumb"><a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">游戏大厅</a><span aria-hidden="true">/</span><b data-gt-current>大富翁</b></p>
+        <p class="gt-kicker">小游戏 · 星屑软陶</p>
       </div>
-      <div class="mp-top-actions" role="group" aria-label="页面操作">
-        <button type="button" class="mm-btn mp-btn" id="rulesBtn" data-game-sfx-click="common/ui-click">规则</button>
-        <button type="button" class="mm-btn mp-btn" id="newGameBtn" data-game-sfx-click="common/ui-click" aria-label="本地新局设置（选择 2–8 人）">新局设置</button>
-        <button type="button" class="game-sfx-toggle mm-btn mm-btn--ghost" id="sfxToggle" data-game-sfx-toggle aria-label="音效"></button>
-      </div>
-      <p class="mp-local-tip" id="localSetupTip">本地同屏 <strong>2–8 人</strong>：点「新局设置」选人数、改名字，同一部手机轮流玩，无需联机、账号或 AI。</p>
+      <a class="gt-back" href="../games.html">← 返回游戏大厅</a>
     </div>
-  </section>
 
-  <div class="mp-wrap">
-    <div class="mp-layout">
-      <!-- 区块：主棋盘区 -->
-      <section class="mp-stage" aria-label="棋盘与回合">
+    <header class="gt-hero">
+      <h1 class="gt-title">
+        <img class="gt-icon" src="/assets/icons/icon-game-monopoly.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" onerror="this.hidden=true">
+        <span>大富翁</span>
+        <span class="gt-mode">本地多人 · 联机</span>
+      </h1>
+      <p class="gt-lead">沿着自创的星屑街走完 40 格：买地、拍卖、租、盖房、抵押和交易，最后没有破产的玩家留下。经典地产经营规则，中文地名、卡面与软陶美术均为本站自创；支持 2–8 人本地同屏，也支持 2–8 人联机（免登录游客或站内账号登录，同一批房间、服务端权威）。</p>
+      <!-- 2026-12-29 第十一轮：规则、新局设置（原固定位置）+ 联机入口。新局设置仍只开本地设置弹窗。 -->
+      <div class="gt-actions">
+        <button type="button" class="gt-btn gt-btn--soft" id="rulesBtn" data-game-sfx-click="common/ui-click">规则</button>
+        <button type="button" class="gt-btn gt-btn--gold" id="newGameBtn" data-game-sfx-click="common/ui-click" aria-label="本地新局设置（选择 2–8 人）">新局设置</button>
+        <!-- 联机入口由共享 /js/online-client.js 渲染（buttonContainer = .gt-actions）；本地模式仍保持原按钮布局 -->
+      </div>
+      <p class="mp-local-tip gt-note" id="localSetupTip">本地同屏 <strong>2–8 人</strong>：点「新局设置」选人数、改名字，同一部手机轮流玩，无需联机、账号或 AI。</p>
+    </header>
+
+    <div class="gt-play gt-play--wide">
+      <div class="mp-layout">
+        <!-- 区块：主棋盘区（保留原回合条/骰子/待办栏/棋盘内部结构与美术） -->
+        <section class="mp-stage" aria-label="棋盘与回合">
         <div class="mp-turnbar" id="turnBar" aria-label="当前回合">
           <div class="mp-turn-who">
             <span class="mp-turn-token" id="turnToken" aria-hidden="true"></span>
@@ -863,7 +908,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 
         <div class="mp-decision" id="decisionBar" role="region" aria-label="当前待办" hidden></div>
 
-        <div class="mp-board-shell" id="boardShell">
+        <div class="mp-board-shell gt-card" id="boardShell">
           <div class="mp-board" id="mpBoard" role="group" aria-label="星屑街棋盘：40 格环形地产经营棋盘；点击任意格查看地产档案"></div>
         </div>
       </section>
@@ -892,15 +937,48 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
           </div>
           <div class="mp-tool-row">
             <button type="button" class="mm-btn mp-btn" id="tradeBtnSide" data-game-sfx-click="common/ui-click">发起交易</button>
-            <button type="button" class="mm-btn mp-btn" id="resignBtn">认输退出</button>
           </div>
           <p class="mp-tools-note">交易只在当前玩家掷骰前或行动后发起：本地同屏由对方在同一台设备上确认，联机由对方在自己的设备上确认。本地认输会把资产直接交回银行（欠款时请用「宣布破产」）；联机认输/求和由共享联机对局条发起。</p>
-          <p class="mp-local-record" id="localRecordLine">本机战绩：暂无</p>
           <h3 class="mp-log-title">对局记录</h3>
           <ol class="mp-log" id="logList" aria-label="对局记录（最新在上）" tabindex="0"></ol>
         </section>
       </aside>
+      </div>
     </div>
+
+    <div class="gt-controls" role="group" aria-label="对局操作">
+      <button type="button" class="gt-btn gt-btn--danger" id="resignBtn">认输退出</button>
+      <button type="button" class="gt-btn gt-btn--soft game-sfx-toggle" id="sfxToggle" data-game-sfx-toggle aria-label="音效"></button>
+    </div>
+
+    <div class="gt-info">
+      <section class="gt-info-card" aria-labelledby="mp-stats-title">
+        <h2 id="mp-stats-title">本机战绩</h2>
+        <div class="gt-stat-grid" aria-label="本机最近对局统计">
+          <div class="gt-stat"><span class="gt-stat__num" id="mpStatGames">0</span><span class="gt-stat__label">记录局数</span></div>
+          <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text" id="mpStatLast">—</span><span class="gt-stat__label">最近胜者</span></div>
+          <div class="gt-stat"><span class="gt-stat__num" id="mpStatPlayers">—</span><span class="gt-stat__label">最近人数</span></div>
+          <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text" id="mpStatTop">—</span><span class="gt-stat__label">最多胜者</span></div>
+        </div>
+        <p class="mp-local-record gt-note" id="localRecordLine">本机战绩：暂无</p>
+        <p class="gt-note">只保存在此浏览器（monopoly_records_v1，保留最近 5 局胜者）；不上传、不进入排行榜。联机对局不写本地记录；对局结束（剩 1 位未破产玩家）才记录。</p>
+      </section>
+
+      <section class="gt-info-card" aria-labelledby="mp-guide-title">
+        <h2 id="mp-guide-title">规则速览</h2>
+        <ul class="gt-rules-list">
+          <li><strong>目标与顺序：</strong>2–8 人按「新局设置」里从上到下的顺序行动，每人初始 1,500 星屑币；最后一位未破产的玩家获胜。</li>
+          <li><strong>回合：</strong>掷两颗 6 面骰并移动；掷出双数可再掷一次；连续三次双数直接进入看守所（不移动、不领薪水）。</li>
+          <li><strong>买地与拍卖：</strong>落在无主地产可买下或放弃并拍卖；拍卖按座位轮流加价（每次至少 +10）或放弃，只剩最高出价者时成交；无人出价则流拍留银行。</li>
+          <li><strong>租金与盖房：</strong>拥有整组且未盖房时空地租金双倍；盖房须拥有整组且均匀建造，4 栋房后可升级旅馆；银行共 32 栋房 / 12 家旅馆。</li>
+          <li><strong>抵押与交易：</strong>抵押得票面价一半，赎回付抵押金 + 10% 利息（向上取整）；交易只在当前行动玩家掷骰前或行动后发起。</li>
+          <li><strong>欠款与破产：</strong>现金不足进入筹款状态（卖房、抵押、支付或宣布破产）；破产玩家立即淘汰，剩 1 人时立即结束并获胜。</li>
+        </ul>
+        <button type="button" class="gt-btn gt-btn--soft" id="infoRulesBtn" data-game-sfx-click="common/ui-click">查看完整规则</button>
+      </section>
+    </div>
+
+    <p class="gt-tagline">掷骰、买地、盖房——星屑街的下一站在你手里。</p>
   </div>
 </main>
 
@@ -1084,7 +1162,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 <!-- 区块：纯规则 / 共享音效 / 页面主脚本；末尾是共享外壳（defer） -->
 <script src="monopoly-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=3"></script>
-<script src="/js/online-client.js?v=4"></script>
+<script src="/js/online-client.js?v=5"></script>
 <script>
 /* ============================================================================
    页面主脚本：只做渲染 / 交互 / 音效 / 本地设置与战绩展示；规则一律调用
@@ -2285,6 +2363,15 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   }
   function renderRecordsViews() {
     var records = readRecords();
+    // 第十一轮模板：本机战绩卡 4 个真实统计块（同一份 monopoly_records_v1，不额外存数据）
+    var setStat = function (id, text) { var node = document.getElementById(id); if (node) node.textContent = text; };
+    setStat("mpStatGames", String(records.length));
+    setStat("mpStatLast", records.length ? records[0].winner : "—");
+    setStat("mpStatPlayers", records.length && records[0].players ? records[0].players + " 人" : "—");
+    var winnerCounts = {}, topName = "—", topN = 0;
+    records.forEach(function (r) { winnerCounts[r.winner] = (winnerCounts[r.winner] || 0) + 1; });
+    Object.keys(winnerCounts).forEach(function (k) { if (winnerCounts[k] > topN) { topN = winnerCounts[k]; topName = k; } });
+    setStat("mpStatTop", topName);
     els.rulesRecords.innerHTML = recordsHtml(records);
     if (records.length) els.localRecordLine.textContent = "本机战绩：最近胜者 " + records[0].winner + (records[0].players ? " · " + records[0].players + " 人局" : "") + (records[0].when ? "（" + records[0].when + "）" : "");
     else els.localRecordLine.textContent = "本机战绩：暂无（只存在此浏览器）";
@@ -2918,6 +3005,9 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   // ---- 事件绑定与启动 ---------------------------------------------------------
   function bindEvents() {
     els.rulesBtn.addEventListener("click", openRules);
+  // 第十一轮模板：规则速览卡里的「查看完整规则」按钮与页首规则按钮打开同一个弹窗
+  var infoRulesBtn = document.getElementById("infoRulesBtn");
+  if (infoRulesBtn) infoRulesBtn.addEventListener("click", openRules);
     els.newGameBtn.addEventListener("click", openSetup);
     els.winnerAgainBtn.addEventListener("click", openSetup);
     els.primaryBtn.addEventListener("click", handlePrimary);
@@ -3020,7 +3110,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     try {
       mm = window.MMOnline.mount({
         game: "monopoly",
-        buttonContainer: document.querySelector(".mp-top-actions"),
+        buttonContainer: document.querySelector(".gt-actions"),
         barContainer: document.getElementById("onlineBar"),
         onEnterRoom: function (room) { enterOnline(room); },
         onRoom: function (room) { handleOnlineRoom(room); },
@@ -3030,7 +3120,8 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   }
 })();
 </script>
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/games/game-template.js?v=1"></script>
+<script src="/site-shell.js?v=35" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>
 </body>

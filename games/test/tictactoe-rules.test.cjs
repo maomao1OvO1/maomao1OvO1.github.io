@@ -282,9 +282,9 @@ test("接入清单一致：report.js / ranking.html / admin.html / allplayers.ht
   assert.match(rules, /g in \[[^\]]*"tictactoe"[^\]]*\]/, "firestore gameOk whitelist");
   assert.match(rules, /function goodScore/, "firestore goodScore");
   assert.ok(rules.includes("gomoku、chess、go、tictactoe"), "firestore range comment includes tictactoe");
-  // 页面与脚本引用的 report.js 版本必须与共享文件版本同步
+  // 页面引用的 report.js 版本必须与共享文件版本同步（第十一轮起 SW CORE 只预缓存首屏外壳，report.js 走运行时按需缓存）
   assert.match(readRepo("games/tictactoe.html"), /report\.js\?v=8/);
-  assert.match(readRepo("sw.js"), /\/games\/report\.js\?v=8/);
+  assert.ok(!/\/games\/report\.js\?v=/.test(readRepo("sw.js")), "SW CORE 不再全量预缓存 report.js");
   // 通用榜单/管理页历史缓存版本改动不影响数据契约；确认没有遗留旧版 ?v=5 引用（塔防/归档/旧注释除外）
   for (const rel of ["games/2048.html", "games/snake.html", "games/fish.html", "games/gomoku.html", "games/guess.html", "games/typing.html", "games/go/index.html"]) {
     assert.match(readRepo(rel), /report\.js\?v=8/, rel + " report.js version");

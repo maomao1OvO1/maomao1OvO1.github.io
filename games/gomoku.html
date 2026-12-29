@@ -14,9 +14,9 @@
        localStorage["gomoku_stats_v2"]；成绩只通过 reportScore() 上报，没有其它远程 POST 链路。
 
      【入口与依赖】从 index.html、games.html 的「五子棋」卡片进入；无构建步骤。
-       共享脚本：/site-config.js?v=10、/gate.js?v=6（访问校验生成物，源文件 device-check.js + anti-bot.js，不手改）、
-       report.js?v=8（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=34（defer）。
-       样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=27；内联样式只负责本页布局、棋盘与深色覆盖。
+       共享脚本：/site-config.js?v=11、/gate.js?v=6（访问校验生成物，源文件 device-check.js + anti-bot.js，不手改）、
+       report.js?v=8（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=35（defer）。
+       样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=28；内联样式只负责本页布局、棋盘与深色覆盖。
        DOM：#mode 模式提示、#info 回合/思考提示、#stats 当前模式胜场；#board 由脚本生成 15×15 个 .cell，
        格内插入 .piece.black-piece/.white-piece；#board-wrapper 只做毛玻璃底与间距；按钮内联 onclick 调用
        setMode / toggleAIFirst / restart / resetStats。
@@ -33,7 +33,7 @@
 <!-- 区块：页头与共享资源 —— /site-config.js（站点配置）；/gate.js?v=6（访问校验，生成物不手改）；icon.png 站点图标；
      viewport 支持移动端；description/theme-color 供搜索与浏览器地址栏；下方 bg.css（全站柔光背景）、responsive.css（响应式补丁）、
      site-system.css（全站外壳）都与内联样式叠加。2026-12-29 起移除 gstatic/firestore/ipwho 的 preconnect 与 dns-prefetch：免除登录联机路径从加载到进房不得预连接/加载 Firebase。 -->
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -171,133 +171,6 @@ body.gomoku-page{
 .gk-header{padding:26px 16px 0;}
 .gk-main{padding:0 16px;}
 .gk-footer{text-align:center; padding:4px 12px 28px;}
-
-/* ---------- 3) 返回入口 / 页首 ---------- */
-.back-home{
-  position:fixed; top:16px; right:16px; z-index:30;
-  display:inline-flex; align-items:center; gap:6px; min-height:44px;
-  padding:0 14px; border-radius:14px; text-decoration:none;
-  font-size:14px; font-weight:800; color:var(--gk-soft-ink);
-  background:linear-gradient(180deg, var(--gk-soft-a), var(--gk-soft-b));
-  border:1px solid var(--gk-soft-line);
-  box-shadow:0 3px 0 var(--gk-soft-edge), 0 8px 16px rgba(40,20,70,.22), inset 0 1px 0 rgba(255,255,255,.55);
-}
-.back-home img{width:22px; height:22px; flex:none;}
-.gk-hero{width:min(720px, 100%); margin:0 auto;}
-.gk-kicker{
-  display:inline-flex; align-items:center; gap:7px; margin:0 0 10px;
-  padding:6px 12px; border-radius:999px;
-  border:1px solid var(--gk-panel-line);
-  background:var(--gk-panel-a);
-  color:var(--gk-ink-2);
-  font-size:12px; font-weight:800; letter-spacing:.07em;
-  box-shadow:inset 0 1px 0 var(--gk-panel-hi), 0 6px 14px rgba(40,20,70,.10);
-}
-.clay-star{width:14px; height:14px; flex:none; color:var(--gk-gold-bright);}
-.gk-badge{
-  display:inline-flex; align-items:center; padding:5px 11px; border-radius:999px;
-  font-size:12.5px; font-weight:800; letter-spacing:.02em; line-height:1.4;
-  color:var(--gk-chip-ink);
-  background:linear-gradient(180deg, var(--gk-chip-a), var(--gk-chip-b));
-  border:1px solid rgba(255,255,255,.5);
-  box-shadow:0 3px 0 var(--gk-chip-edge), inset 0 1px 0 rgba(255,255,255,.7), 0 6px 10px rgba(60,30,10,.16);
-  vertical-align:middle;
-}
-.gk-lead{
-  max-width:40em; margin:0 auto;
-  font-size:clamp(13.5px, 2.4vw, 15px); line-height:1.7;
-  color:var(--gk-ink-2);
-}
-.gk-controls{
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:center;
-  gap:8px; margin:14px auto 0; width:min(640px, 100%);
-}
-.gk-mode-group{display:flex; flex-wrap:wrap; justify-content:center; gap:8px;}
-
-/* ---------- 4) 软陶按钮（mode / AI先手 / 重置 / 重开 / 落子） ---------- */
-body.gomoku-page .gk-btn.mm-btn{
-  min-height:46px; padding:0 16px; border-radius:15px; border:1px solid transparent;
-  font-family:inherit; font-size:14px; font-weight:800; letter-spacing:.01em;
-  display:inline-flex; align-items:center; justify-content:center; gap:6px;
-  transition:transform .13s ease, filter .13s ease, box-shadow .13s ease;
-}
-body.gomoku-page .gk-btn--soft.mm-btn{
-  color:var(--gk-soft-ink) !important;
-  background:linear-gradient(180deg, var(--gk-soft-a), var(--gk-soft-b)) !important;
-  border-color:var(--gk-soft-line) !important;
-  box-shadow:0 4px 0 var(--gk-soft-edge), 0 8px 14px rgba(40,20,70,.18), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -3px 5px rgba(30,14,54,.14) !important;
-}
-body.gomoku-page .gk-btn--soft.mm-btn:active{
-  transform:translateY(2px) !important;
-  box-shadow:0 2px 0 var(--gk-soft-edge), 0 4px 8px rgba(40,20,70,.14), inset 0 1px 0 rgba(255,255,255,.5) !important;
-}
-body.gomoku-page .gk-btn--gold.mm-btn{
-  color:#2A163F !important;
-  background:linear-gradient(180deg, #FFF0C8 0%, #F3C873 48%, #DCA64C 100%) !important;
-  border-color:rgba(255,255,255,.45) !important;
-  box-shadow:0 4px 0 #7A4A2F, 0 8px 14px rgba(60,30,10,.25), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -3px 5px rgba(120,70,30,.20) !important;
-}
-body.gomoku-page .gk-btn--teal.mm-btn{
-  color:#FFF9EF !important;
-  background:linear-gradient(180deg, #5AC9BC 0%, #24958D 50%, #0F6663 100%) !important;
-  border-color:rgba(255,255,255,.32) !important;
-  box-shadow:0 4px 0 #0A3D3D, 0 8px 14px rgba(8,60,58,.28), inset 0 2px 0 rgba(255,255,255,.38), inset 0 -3px 5px rgba(6,40,40,.26) !important;
-}
-body.gomoku-page .gk-btn--rose.mm-btn{
-  color:#FFF8F2 !important;
-  background:linear-gradient(180deg, #F194AB 0%, #C04A68 50%, #92294A 100%) !important;
-  border-color:rgba(255,255,255,.30) !important;
-  box-shadow:0 4px 0 #541329, 0 8px 14px rgba(80,20,40,.26), inset 0 2px 0 rgba(255,255,255,.36), inset 0 -3px 5px rgba(70,14,34,.26) !important;
-}
-body.gomoku-page .gk-btn.mm-btn:hover{filter:brightness(1.05);}
-body.gomoku-page .gk-btn.mm-btn:active{transform:translateY(2px) !important;}
-body.gomoku-page .gk-btn img{width:20px; height:20px; flex:none;}
-
-/* ---------- 5) 状态卡：当前模式 + 回合/胜负提示（深紫软陶，亮暗都保持） ---------- */
-.gk-status-card{
-  display:flex; align-items:center; justify-content:center; gap:10px 14px; flex-wrap:wrap;
-  width:min(600px, 100%); margin:14px auto 0; padding:10px 16px;
-  border-radius:20px; border:1px solid rgba(255,239,246,.26);
-  background:
-    radial-gradient(90% 80% at 12% 0%, rgba(255,255,255,.28), transparent 46%),
-    linear-gradient(170deg, #4A2D6B 0%, #321C4E 58%, #241332 100%);
-  box-shadow:0 5px 0 #150B24, 0 14px 24px rgba(16,8,30,.40), inset 0 2px 0 rgba(255,255,255,.22), inset 0 -3px 6px rgba(10,4,20,.32);
-}
-.gk-mode-pill{
-  margin:0; padding:4px 11px; border-radius:999px; white-space:nowrap;
-  font-size:12px; font-weight:800; letter-spacing:.02em; line-height:1.5;
-  color:var(--gk-chip-ink);
-  background:linear-gradient(180deg, var(--gk-chip-a), var(--gk-chip-b));
-  border:1px solid rgba(255,255,255,.5);
-  box-shadow:0 2px 0 var(--gk-chip-edge), inset 0 1px 0 rgba(255,255,255,.7);
-}
-#info{
-  margin:0; min-height:1.4em;
-  font-size:clamp(18px, 3.4vw, 22px); font-weight:900; line-height:1.35;
-  color:#FFF6E6; text-shadow:0 2px 0 rgba(0,0,0,.28);
-  overflow-wrap:anywhere;
-}
-
-/* ---------- 6) 本地战绩卡（#stats 由脚本 innerHTML 写入；文案与数据未改） ---------- */
-.gk-scoreboard{
-  display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 12px;
-  width:min(560px, 100%); margin:14px auto 0; padding:10px 14px;
-  border-radius:20px; border:1px solid var(--gk-score-line);
-  background:
-    radial-gradient(90% 70% at 12% 0%, var(--gk-panel-hi), transparent 46%),
-    linear-gradient(170deg, var(--gk-score-a), var(--gk-score-b));
-  box-shadow:0 4px 0 var(--gk-panel-edge), 0 12px 22px var(--gk-shadow), inset 0 2px 0 var(--gk-panel-hi), inset 0 -3px 6px rgba(20,8,36,.08);
-}
-.gk-score-label{
-  display:inline-flex; align-items:center; gap:6px;
-  font-size:11.5px; font-weight:800; letter-spacing:.08em; color:var(--gk-ink-2);
-}
-#stats{
-  display:block; margin:0; padding:0; width:auto; clear:none;
-  font-size:15px; font-weight:800; line-height:1.5; color:var(--gk-ink);
-  background:transparent; text-align:center; box-sizing:border-box;
-}
-.gk-scoreboard .gk-reset-btn{min-height:44px; padding:0 13px; font-size:13px; border-radius:13px;}
 
 /* ---------- 7) 棋盘标题与帮助文字 ---------- */
 #board-header{
@@ -490,12 +363,67 @@ img.mm-emoji-icon{max-width:100%; height:auto;}
 @media (prefers-reduced-motion: reduce){
   body.gomoku-page .gk-btn.mm-btn{transition:none !important;}
 }
+
+/* ============================================================================
+   2026-12-29 第十一轮：13 款游戏统一模板（gt-*，见 game-template.css）接管外壳。
+   本页只保留棋盘 / 棋子 / 坐标表单等专属美术；下列仅把仍保留原 id 的 #mode/#info/#stats
+   在模板容器内复位为模板观感（ID 权重高于模板类，故需本页覆盖），不改脚本与 ARIA。
+   ========================================================================== */
+body.gt-page .gt-status-bar #info{
+  flex:1 1 100%; margin:0; min-height:0; padding:0;
+  font-size:clamp(16px,2.2vw,18px); font-weight:800; line-height:1.4;
+  color:var(--gt-ink); text-shadow:none; text-align:center;
+}
+body.gt-page .gt-status-bar .gk-mode-pill{ box-shadow:none; }
+body.gt-page .gt-info-card #stats{
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px;
+  width:auto; margin:0; padding:0; clear:none;
+  background:none; border:0; box-shadow:none;
+  font-size:inherit; font-weight:400; line-height:1.3; color:inherit; text-align:center;
+}
+body.gt-page .gt-info-card #stats .gt-stat{ box-sizing:border-box; }
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -517,14 +445,14 @@ img.mm-emoji-icon{max-width:100%; height:auto;}
 <meta name="twitter:description" content="五子棋小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-gomoku.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="/games/game-template.css?v=1">
 </head>
 
-<body class="gomoku-page">
+<body class="mm-page gt-page gomoku-page" data-game-id="gomoku">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站返回入口 —— a.mm-back-home：由 site-system.css 控制外观与长短文案；与下方旧 .back-home 返回小游戏按钮并存。 -->
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
 <!-- 区块：成绩上报依赖 —— games/report.js 提供全局 reportScore(game, score)：先写入 localStorage 待传队列，再尽力上传 Firestore，失败自动补传。
      本页的 addScore() 只在黑棋（玩家）获胜时调用它；分数要经过 report.js 的 GAME_LIMITS["gomoku"] 白名单与范围校验（0~1000000 的整数）。 -->
@@ -550,99 +478,101 @@ if(localStorage.getItem("theme") !== "light"){
 <!-- 2026-12-27 无障碍修复：结构地标 + 跳到棋盘快捷链接。header 放标题/模式控制/状态区，main 放统计、棋盘、坐标落子、重开，footer 放返回入口。 -->
 <div class="gk-stars" aria-hidden="true"></div>
 <a class="gk-skip" href="#gomoku-main">跳到棋盘区域</a>
-<header class="gk-header">
-<!-- 返回小游戏（保留原固定链接与站点图标；外观由本页 CSS 统一成软陶小牌） -->
-<a href="../games.html" class="back-home">
-
-<img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏
-
-</a>
-
-<div class="gk-hero">
-<p class="gk-kicker"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 小游戏 · 星屑软陶</p>
-<!-- 标题保留原 h1 与站点原创五子棋图标（不改图标）；右侧为软陶标签 -->
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-gomoku.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 五子棋 <span class="gk-badge">15×15 · 本地 / 联机</span></h1>
-<p class="gk-lead">经典 15×15 五子棋，黑先白后，任意方向连成五枚即胜。支持本地双人、普通 / 职业 AI，以及免登录游客 / 账号双入口联机（服务端权威）。</p>
-
-<!-- 模式选择控件 —— 四个按钮用内联 onclick 调全局函数：setMode("player"|"ai"|"pro") 与 toggleAIFirst(this)；
-     #mode 显示当前模式，操作结果由脚本写入。文案、顺序、事件与无障碍角色均未改。 -->
-<div class="gk-controls">
-<div class="gk-mode-group" role="group" aria-label="对局模式">
-<button type="button" class="mm-btn gk-btn gk-btn--soft gk-mode-btn" onclick="setMode('player')" data-game-sfx-click="common/toggle">双人模式</button>
-<button type="button" class="mm-btn gk-btn gk-btn--soft gk-mode-btn" onclick="setMode('ai')" data-game-sfx-click="common/toggle">普通AI</button>
-<button type="button" class="mm-btn gk-btn gk-btn--soft gk-mode-btn" onclick="setMode('pro')" data-game-sfx-click="common/toggle">职业AI</button>
-<button type="button" class="mm-btn gk-btn gk-btn--soft gk-mode-btn" onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">AI先手：关闭</button>
-</div>
-<!-- 音效开关由 game-sfx.js 绑定；保留 data-game-sfx-toggle 与默认静音/记忆逻辑 -->
-<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-</div>
-</div>
-
-<!-- 状态卡：当前模式 + 回合/胜负提示。回合提示区 #info —— play()/restart()/AI 调度处写「轮到黑棋」「AI思考中」等；
-     2026-12-27 无障碍修复：保留 role=status + aria-live=polite；回合切换、AI 思考、胜负终局都在同一 live 区播报。 -->
-<div class="gk-status-card">
-<p id="mode" class="gk-mode-pill">当前模式：双人</p>
-<p id="info" role="status" aria-live="polite">黑棋先手</p>
-</div>
-</header>
-
-<main class="gk-main" id="gomoku-main">
-
-<!-- 区块：本地战绩卡 —— #stats 显示当前模式的黑/白胜场（updateStatsDisplay 写 innerHTML），数据来自 localStorage["gomoku_stats_v2"]。
-     外层软陶/毛玻璃卡只做视觉承载；#stats 的写入方式与文案（含黑/白圆点）未改。 -->
-<div class="gk-scoreboard">
-<span class="gk-score-label"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 本地战绩</span>
-<div id="stats"></div>
-<!-- 重置统计 —— onclick="resetStats()" 先 confirm 确认，再把三种模式的胜场全部清零并刷新 #stats（逻辑未改）；
-     旧内联红底样式移除，改用玫瑰软陶按钮。 -->
-<button type="button" class="mm-btn gk-btn gk-btn--rose gk-reset-btn" onclick="resetStats()">
-
-<img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计
-
-</button>
-</div>
-
-<!-- 区块：棋盘 —— #board-wrapper 只负责毛玻璃衬底与留白；#board 是 15×15 的 CSS Grid，单元格与点击事件由 createBoard() 生成，
-     每个 .cell 的点击调 play(i,j)，update() 按 board 数组往格子内插入 .piece 棋子；空棋盘是脚本生成，不是静态 HTML。 -->
-<!-- 几何说明：#board 的背景 tile 把棋盘线画在每个 .cell 的正中心（即交叉点）；每个 .cell 同时是该交叉点的点击热区，
-     棋子/星位都由格心居中定位，因此线、子、星位、命中区域天然对齐。 -->
-<h2 id="board-header">15×15 五子棋棋盘与落子</h2>
-<!-- 2026-12-27 无障碍修复：#board 是 role=grid 可聚焦区域（aria-label + 说明），只有当前格 tabindex=0（roving tabindex），
-     方向键在 225 格间移动（Home/End 到行首/行尾，Ctrl+Home/End 到四角），Enter/空格落子（与点击同一个 play(i,j)）；每格 role=gridcell，
-     读屏名称「第X行第Y列 空/黑子/白子」；focus-visible 焦点环 3px 高对比。 -->
+<main id="gomoku-main" class="gt-main gomoku-main">
+  <div class="gt-shell">
+        <div class="gt-topline">
+          <div class="gt-topline__left">
+            <p class="gt-kicker">小游戏 · 星屑软陶</p>
+            <nav class="gt-crumb" aria-label="面包屑">
+              <a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">小游戏</a><span aria-hidden="true">/</span><b data-gt-current>五子棋</b>
+            </nav>
+          </div>
+          <a class="gt-back" href="../games.html" aria-label="返回游戏大厅">← 返回游戏大厅</a>
+        </div>
+      <header class="gt-hero">
+        <h1 class="gt-title">
+          <img class="gt-icon" src="/assets/icons/icon-game-gomoku.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy" onerror="this.hidden=true">
+          <span>五子棋</span>
+          <span class="gt-mode">本地多人 · AI · 联机</span>
+        </h1>
+        <p class="gt-lead">经典 15×15 五子棋，黑先白后，任意方向连成五枚即胜。支持本地双人、普通 / 职业 AI，以及免登录游客 / 账号双入口联机（服务端权威）。</p>
+        <div class="gt-actions gk-controls">
+          <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="gomoku-rules" aria-controls="gomoku-rules" aria-expanded="false">规则</button>
+        </div>
+      </header>
+    <div class="gt-play">
+      <div class="gt-status-bar">
+        <p id="mode" class="gk-mode-pill">当前模式：双人</p>
+        <p id="info" role="status" aria-live="polite">黑棋先手</p>
+      </div>
+      <h2 id="board-header" class="gt-sr">15×15 五子棋棋盘与落子</h2>
+      <div class="gt-card">
 <div id="board-wrapper">
 
     <!-- 2026-12-27 无障碍修复：role=grid 的直接子元素必须是 role=row（aria-required-children），所以 #board 内再包一层 #board-rows 放 15 个 .grow；
          #board 自己仍是 CSS Grid（15×15），#board-rows 设为 display:contents，.grow 也 display:contents，视觉网格不变。 -->
     <div id="board" role="grid" aria-label="15 路五子棋棋盘" aria-describedby="gomoku-help" aria-rowcount="15" aria-colcount="15"><div id="board-rows" style="display:contents;"></div></div>
-
-</div>
+      </div>
+      </div>
+      <div class="gt-controls" role="group" aria-label="对局操作">
+        <div class="gk-mode-group" role="group" aria-label="对局模式">
+          <button type="button" class="mm-btn gt-btn gt-btn--soft gk-mode-btn" onclick="setMode('player')" data-game-sfx-click="common/toggle">双人模式</button>
+          <button type="button" class="mm-btn gt-btn gt-btn--soft gk-mode-btn" onclick="setMode('ai')" data-game-sfx-click="common/toggle">普通AI</button>
+          <button type="button" class="mm-btn gt-btn gt-btn--soft gk-mode-btn" onclick="setMode('pro')" data-game-sfx-click="common/toggle">职业AI</button>
+          <button type="button" class="mm-btn gt-btn gt-btn--soft gk-mode-btn" onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">AI先手：关闭</button>
+        </div>
+        <button type="button" class="mm-btn gt-btn gt-btn--gold" onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
+      </div>
 <p class="gk-help" id="gomoku-help">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。黑子较小、白子带深色描边和高光，不只看颜色。</p>
 <p class="gk-help" id="gomoku-online-help">联机：点顶部操作组里的「联机」，可选「免登录联机」或「账号登录联机（Firebase）」，两种方式进入同一批房间。在线对局禁用 AI 与本地统计，落子由服务端校验空位并判定五连/满盘和棋；求和/认输请用共享对局条。联机对局不计入本地战绩，也不上报排行榜。</p>
-
-<!-- 2026-12-27 新增：坐标落子替代入口（棋盘单格 320/390 宽时约 17–22px）：输入「如 H8」（列 A–O 字母 + 行 1–15，第 1 行在上）
-     或「8,8」（行,列 1–15），点 44px 高的「落子」按钮；走与点击相同的 play(x,y)，与 AI 交替/输赢规则一致；错误输入提示且不落子。 -->
 <form id="coordForm" novalidate onsubmit="return gomokuCoordSubmit(event)">
   <label for="coordInput">坐标落子（如 H8 或 8,8）</label>
   <input id="coordInput" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="如 H8 / 8,8">
   <button type="submit" class="mm-btn gk-btn gk-btn--teal"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 落子</button>
 </form>
 <p id="gomokuCoordMsg" class="gk-coord-msg" role="status" aria-live="polite"></p>
-
-<!-- 区块：重新开始 —— onclick="restart()" 重建空棋盘、重置回合与结束标记，保留累计战绩并刷新 #stats；若开着 AI先手则重新安排 AI 先行。 -->
-<div class="gk-actions">
-<!-- 重新开始 —— onclick="restart()" 重建空棋盘、重置回合与结束标记，保留累计战绩并刷新 #stats（逻辑未改） -->
-<button type="button" class="mm-btn gk-btn gk-btn--gold" onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
-</div>
+    </div>
+    <div class="gt-info">
+      <section class="gt-info-card" aria-labelledby="gomoku-stats-title">
+        <h2 id="gomoku-stats-title">本机战绩</h2>
+        <div class="gt-stat-grid" id="stats">
+          <div class="gt-stat"><span class="gt-stat__num">双人</span><span class="gt-stat__label">当前模式</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">黑胜</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">白胜</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">已结束</span></div>
+        </div>
+        <button type="button" class="mm-btn gt-btn gt-btn--danger" onclick="resetStats()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计</button>
+        <p class="gt-note">只保存在当前浏览器：按当前模式分别累计黑胜 / 白胜，对局结束才计数；重新开始保留累计，重置需确认。排行榜只累计真人黑胜场（AI 固定执白，白胜与 AI 胜不上榜）。</p>
+      </section>
+      <section class="gt-info-card" aria-labelledby="gomoku-rules-title">
+        <h2 id="gomoku-rules-title">规则速览</h2>
+        <ul class="gt-rules-list">
+          <li><strong>黑先白后：</strong>15×15 交叉点，黑棋先行，双方轮流在空位落子。</li>
+          <li><strong>胜负：</strong>横、竖、斜任意方向先连成五枚及以上即胜；棋盘下满且无五连为和棋。</li>
+          <li><strong>模式：</strong>双人同屏、普通 AI、职业 AI；AI 固定执白，开启「AI先手」只让白棋先走、不换色。</li>
+          <li><strong>联机：</strong>落子由服务端校验空位并判定五连 / 满盘和棋；在线禁用 AI 与本地统计，不写本地战绩、不上报排行榜，求和 / 认输用共享对局条。</li>
+        </ul>
+          <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="gomoku-rules" aria-controls="gomoku-rules" aria-expanded="false">查看完整规则</button>
+        <details class="gt-rules-full" id="gomoku-rules">
+          <summary>完整规则与操作</summary>
+          <p><strong>棋盘与先后手：</strong>15×15 共 225 个交叉点；黑棋先行、白棋后手，轮流在空位落子，已有棋子的点位不能再下。</p>
+          <p><strong>胜负与和棋：</strong>落子后检查该子所在横、竖、两条斜线四个方向，连续同色棋子达到 5 枚及以上即获胜（长连同样算胜）；棋盘下满仍未成五为和棋。重新开始立即清盘，不影响累计战绩。</p>
+          <p><strong>模式与 AI：</strong>双人模式黑白都由真人操作；普通 AI / 职业 AI 模式下 AI 固定执白、玩家固定执黑，「AI先手」只让白棋先走，不交换颜色。AI 思考期间棋盘锁定，切模式或重开会作废旧计算。</p>
+          <p><strong>操作：</strong>点击棋盘交叉点落子；键盘 Tab 进入棋盘后用方向键移动焦点、回车 / 空格落子；也可在「坐标落子」输入 H8 或 8,8 后点「落子」。</p>
+          <p><strong>本地战绩与上报：</strong>本地战绩分模式记录黑胜 / 白胜；只有真人黑胜（双人黑胜、人机玩家黑胜）累计上报排行榜，白胜、AI 胜不上榜。</p>
+          <p><strong>联机：</strong>由服务端校验空位并判定五连 / 满盘和棋；在线对局禁用 AI 与本地统计，不写本地战绩、不上报排行榜；求和 / 认输请用共享对局条。</p>
+        </details>
+      </section>
+    </div>
+    <p class="gt-tagline">十五路纵横，落子无悔；五连成线，一局见高下。</p>
+  </div>
 </main>
-<footer class="gk-footer">
-<p style="font-size:14px;"><a class="gk-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="gk-footer-link" href="/">返回主站</a></p>
-</footer>
 
 <!-- 区块：职业AI 依赖 —— games/proAI.js 提供全局 proAIMove()，数字角色与本页一致（1=玩家黑棋、2=AI 白棋）；
      职业 AI 落子同样调用本页全局 play(x,y,true)，由 play() 校验当前确为白方 AI 的回合。若 proAIMove 未定义，本页降级调用普通 aiMove()。 -->
 <script src="proAI.js?v=2"></script>
-<script src="/js/online-client.js?v=4"></script>
+<script src="/js/online-client.js?v=5"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 
 <!-- 区块：五子棋主逻辑脚本 —— 统计存档 / 棋盘与落子 / AI 搜索与评估 / 胜负判定与成绩上报；全部函数为全局，供内联 onclick 与 AI 调用。 -->
@@ -770,7 +700,10 @@ function updateStatsDisplay() {
 
     document.getElementById('stats').innerHTML =
 
-        `${modeName}模式：⚫黑胜 ${m.blackWins} &nbsp;|&nbsp; ⚪白胜 ${m.whiteWins}`;
+        `<div class="gt-stat"><span class="gt-stat__num">${modeName}</span><span class="gt-stat__label">当前模式</span></div>` +
+        `<div class="gt-stat"><span class="gt-stat__num">${m.blackWins}</span><span class="gt-stat__label">黑胜</span></div>` +
+        `<div class="gt-stat"><span class="gt-stat__num">${m.whiteWins}</span><span class="gt-stat__label">白胜</span></div>` +
+        `<div class="gt-stat"><span class="gt-stat__num">${m.blackWins + m.whiteWins}</span><span class="gt-stat__label">已结束</span></div>`;
 
 }
 
@@ -2458,10 +2391,44 @@ if (window.MMOnline) {
 </script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 提供全站通用外壳行为；defer 表示解析完 HTML 后再执行、不阻塞前面的内容渲染。 -->
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/site-shell.js?v=35" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>
+<script src="/games/game-template.js?v=1" defer></script>
+<script>
+/* 2026-12-29 第十一轮：统一模板的「规则 / 查看完整规则」按钮 —— 打开/收起页面内完整规则 details，并同步 aria-expanded；不改玩法/规则文本。 */
+(function () {
+  "use strict";
+  var targets = ['gomoku-rules'];
+  function sync(id, open) {
+    var list = document.querySelectorAll('[data-open-rules][data-rules-target="' + id + '"]');
+    for (var i = 0; i < list.length; i++) list[i].setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  var btns = document.querySelectorAll("[data-open-rules]");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].addEventListener("click", function () {
+      var id = this.getAttribute("data-rules-target");
+      var d = id && document.getElementById(id);
+      if (!d) return;
+      d.open = !d.open;
+      sync(id, d.open);
+      if (d.open) {
+        try { d.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) { d.scrollIntoView(); }
+        var s = d.querySelector("summary");
+        if (s) { try { s.focus({ preventScroll: true }); } catch (e2) {} }
+      }
+    });
+  }
+  for (var k = 0; k < targets.length; k++) {
+    (function (id) {
+      var d = document.getElementById(id);
+      if (d) d.addEventListener("toggle", function () { sync(id, d.open); });
+    })(targets[k]);
+  }
+})();
+</script>
+
 </body>
 
 </html>

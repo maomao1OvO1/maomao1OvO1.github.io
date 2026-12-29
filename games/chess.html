@@ -33,8 +33,8 @@
   【谁加载/调用】入口 games.html 的游戏卡片；页面加载 report.js?v=8 提供 reportScore()，
     内联主脚本末尾调用 restart() 自动开局。模式按钮 onclick 调 setMode("player"/"normal"/"stockfish")，
     AI 先手按钮调 toggleAIFirst(this)，重置按钮调 resetStats()，重开按钮调 restart()。
-  【依赖】head 加载 site-config.js?v=10、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=4、
-    site-system.css?v=27、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=34 提供全站外壳。
+  【依赖】head 加载 site-config.js?v=11、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=4、
+    site-system.css?v=28、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=35 提供全站外壳。
     Stockfish 是第三方开源引擎，仅在选用 Stockfish AI 时由 initStockfish() 用 Web Worker（后台线程运行脚本的浏览器接口）
     加载本地 stockfish/stockfish-18-lite-single.js#stockfish.wasm，并用 UCI（Universal Chess Interface，引擎文本命令协议）通信。
   【主要流程】restart() 重开 → draw() 重建 64 个 .cell（data-x 行、data-y 列）与动画层 → clickCell() 选子
@@ -57,7 +57,7 @@
 ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -71,14 +71,6 @@
 <meta name="theme-color" content="#15121C">
 <title>♟️ 国际象棋</title>
 <style>
-/* 区块：全局版式（body 与 .back-home）：页面居中、Arial；右上角悬浮返回按钮的颜色和圆角。下方 body/.back-home 各有一组重复声明，浏览器以靠后者为准。 */
-/* ===== 全局版式 ===== */
-/* 页面居中 + 基础字体，保证桌面/手机都能正常显示棋盘 */
-body{text-align:center;font-family:Arial;}
-/* 右上角固定的“返回小游戏”悬浮按钮 */
-.back-home{position:fixed;top:20px;right:20px;background:#e5dcff;color:#6543a5;padding:10px 15px;border-radius:20px;text-decoration:none;font-size:16px;}
-body{text-align:center;font-family:Arial;}
-.back-home{position:fixed;top:20px;right:20px;background:#e5dcff;color:#6543a5;padding:10px 15px;border-radius:20px;text-decoration:none;font-size:16px;}
 /* 区块：棋盘网格与状态提示：#board 用 CSS Grid 排 8×8，格宽由 --cell 决定；#board 的 position:relative 给绝对定位动画层提供坐标基准。.light/.dark 按行列奇偶交替；.select 是声明过的选中描边类（当前 draw() 未实际给它加 class）；.cell.move-hint::after 是半透明合法落点圆点；.last-from/.last-to 标上一步起止格；.in-check 让被将军的王闪红，@keyframes blink 在 #ff6666 与 #ff0000 间 0.8s 往复；!important 让状态色压过格子底色。 */
 /* ===== 棋盘网格 ===== */
 /* 外层棋盘：尺寸由棋格变量 --cell 推导（桌面 8 × 50 = 400×400，与原设计一致），
@@ -288,129 +280,6 @@ html[data-theme="dark"] body.mmg-page.chess-page{
 }
 html[data-theme="dark"] body.mmg-page.chess-page,
 html[data-theme="dark"] body.mmg-page.chess-page.dark-mode{ color:var(--ch-ink); }
-/* ---------- 页首毛玻璃面板 ---------- */
-body.chess-page header.chess-hero-head{
-  position:relative;
-  width:min(820px, calc(100% - 20px));
-  margin:10px auto 12px;
-  padding:10px 16px 13px;
-  box-sizing:border-box;
-  border:1px solid var(--ch-panel-line);
-  border-radius:26px;
-  color:var(--ch-ink);
-  background:
-    radial-gradient(circle at 14% 0%, var(--ch-panel-hi), transparent 44%),
-    linear-gradient(168deg, var(--ch-panel-a), var(--ch-panel-b));
-  box-shadow:0 16px 40px rgba(40,18,64,.18), inset 0 1px 0 var(--ch-panel-hi);
-  -webkit-backdrop-filter:blur(18px) saturate(130%);
-  backdrop-filter:blur(18px) saturate(130%);
-}
-body.chess-page header.chess-hero-head::after{
-  content:""; position:absolute; right:24px; top:16px; width:18px; height:18px; pointer-events:none;
-  background:linear-gradient(160deg, var(--ch-gold-bright), var(--ch-gold));
-  clip-path:polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
-  filter:drop-shadow(0 0 6px var(--ch-gold-soft));
-}
-body.chess-page header.chess-hero-head::before{
-  content:""; position:absolute; left:20px; top:18px; width:7px; height:7px; border-radius:50%; pointer-events:none;
-  background:var(--ch-teal-bright);
-  box-shadow:18px 30px 0 -2px var(--ch-pink-bright), 44px -4px 0 -3px var(--ch-gold-bright), 0 0 10px var(--ch-teal-bright);
-  opacity:.8;
-}
-html body.chess-page header.chess-hero-head h1{ margin:2px auto 8px !important; font-size:clamp(25px, 3vw, 34px) !important; }
-html body.chess-page header.chess-hero-head h1 img{ width:54px !important; height:54px !important; }
-/* ---------- 顶部操作组：软陶按钮（上浅下深+深色陶土底沿） ---------- */
-body.chess-page .chess-controls{
-  display:flex !important; flex-wrap:wrap !important; align-items:center !important;
-  justify-content:center !important; gap:8px !important;
-  max-width:660px; margin:2px auto 10px; padding:0;
-}
-body.chess-page .chess-controls > button{
-  margin:0 !important; min-height:44px; padding:0 15px;
-  border:1px solid rgba(255,255,255,.34); border-radius:14px;
-  font-family:inherit; font-size:14px; font-weight:800; line-height:1.2; letter-spacing:.01em;
-  color:#FFF7E8; cursor:pointer; text-shadow:0 1px 0 rgba(20,8,30,.35);
-  background:
-    radial-gradient(circle at 22% 6%, rgba(255,255,255,.34), transparent 46%),
-    linear-gradient(172deg, #8E5CB6, #5A2C82);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.30), inset 0 -4px 0 rgba(0,0,0,.18),
-    0 4px 0 #311549, 0 8px 14px rgba(24,8,44,.24);
-  transition:transform .12s ease, filter .12s ease;
-  touch-action:manipulation;
-}
-body.chess-page .chess-controls > button:hover{ filter:brightness(1.06); }
-body.chess-page .chess-controls > button:active{
-  transform:translateY(2px);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.24), inset 0 -2px 0 rgba(0,0,0,.18), 0 1px 0 #311549;
-}
-body.chess-page .chess-controls > button[onclick^="toggleAIFirst"],
-body.chess-page .chess-controls > .game-sfx-toggle{
-  color:#33204A; border-color:rgba(255,255,255,.82); text-shadow:none;
-}
-body.chess-page .chess-controls > button[onclick^="toggleAIFirst"]{
-  background:radial-gradient(circle at 22% 6%, rgba(255,255,255,.7), transparent 46%),
-    linear-gradient(172deg, #FFFEFB, #E4D4F3);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.85), inset 0 -4px 0 rgba(90,60,120,.16),
-    0 4px 0 rgba(66,38,94,.5), 0 8px 14px rgba(24,8,44,.16);
-}
-body.chess-page .chess-controls > .game-sfx-toggle{
-  padding:0 13px !important;
-  background:radial-gradient(circle at 22% 6%, rgba(255,255,255,.7), transparent 46%),
-    linear-gradient(172deg, #FFFEFB, #E4D4F3) !important;
-  border:1px solid rgba(255,255,255,.82) !important;
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.85), inset 0 -3px 0 rgba(90,60,120,.16),
-    0 4px 0 rgba(66,38,94,.42), 0 8px 14px rgba(24,8,44,.14);
-}
-/* 回合/状态：软陶徽章，替代裸文字 */
-body.chess-page #info{
-  display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  width:auto; max-width:100%; min-height:0;
-  margin:0 auto; padding:6px 16px;
-  border:1px solid rgba(255,255,255,.30); border-radius:999px;
-  font-family:inherit; font-size:15px; font-weight:800; line-height:1.4; letter-spacing:.02em;
-  color:#FFF7E8;
-  background:radial-gradient(circle at 20% 0%, rgba(255,255,255,.28), transparent 52%),
-    linear-gradient(170deg, #8454AE, #54297A);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.28), inset 0 -3px 0 rgba(0,0,0,.18),
-    0 4px 0 #311549, 0 10px 18px rgba(20,8,40,.22);
-  text-shadow:0 1px 0 rgba(20,8,30,.3);
-}
-body.chess-page #info::before{
-  content:""; flex:none; width:8px; height:8px; border-radius:50%;
-  background:var(--ch-gold-bright);
-  box-shadow:0 0 9px var(--ch-gold-bright);
-}
-/* ---------- 面板：毛玻璃 + 细描边 + 内高光 ---------- */
-body.chess-page .ch-panel{
-  box-sizing:border-box; color:var(--ch-ink);
-  border:1px solid var(--ch-panel-line); border-radius:22px;
-  background:
-    radial-gradient(circle at 12% 0%, var(--ch-panel-hi), transparent 46%),
-    linear-gradient(168deg, var(--ch-panel-a), var(--ch-panel-b));
-  box-shadow:0 14px 34px rgba(40,18,64,.16), inset 0 1px 0 var(--ch-panel-hi);
-  -webkit-backdrop-filter:blur(18px) saturate(130%);
-  backdrop-filter:blur(18px) saturate(130%);
-}
-body.chess-page .ch-score-panel{
-  display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px 12px;
-  width:fit-content; max-width:calc(100% - 16px); margin:0 auto 10px; padding:9px 12px;
-}
-body.chess-page #stats{
-  display:inline-block; margin:0 !important; padding:0 !important;
-  font-family:inherit; font-size:14.5px; font-weight:700; line-height:1.45;
-  color:var(--ch-ink); background:transparent !important; border-radius:0;
-}
-body.chess-page button[onclick="resetStats()"]{
-  margin:0 !important; min-height:44px; padding:0 13px;
-  border:1px solid rgba(255,255,255,.42); border-radius:13px;
-  font-family:inherit; font-size:13px; font-weight:800; line-height:1.2; color:#FFF7EC !important;
-  background:
-    radial-gradient(circle at 22% 6%, rgba(255,255,255,.32), transparent 46%),
-    linear-gradient(172deg, #D26380, #98314F) !important;
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
-    0 4px 0 #531A32, 0 8px 14px rgba(40,10,30,.2) !important;
-  text-shadow:none;
-}
 /* 小标题：星屑金点 + 字距 */
 body.chess-page .chess-board-h2{
   display:flex; align-items:center; justify-content:center; gap:8px;
@@ -621,29 +490,69 @@ body.chess-page .ch-skip{ background:#FFF7E8; color:#2A1635; }
 }
 
 
-/* 2026-12-29 C 组收尾：site-system.css 用 :where(button) + !important 统一了
-   按钮的 color/border/font-weight；这里用更高特异性 + !important 把本页软陶按钮
-   的奶油字/深墨字与描边夺回来（否则暗色下浅陶按钮字被强制成浅色、亮色下紫按钮字变深）。
-   只改视觉，不改任何按钮事件/禁用逻辑。 */
-html body.chess-page .chess-controls > button,
-html body.chess-page button[onclick="resetStats()"],
-html body.chess-page #chessCoordForm button[type="submit"]{
-  color:#FFF7EC !important; border-color:rgba(255,255,255,.34) !important; font-weight:800 !important;
-}
-html body.chess-page .ch-play-panel > button[onclick="restart()"]{
-  color:#29172F !important; border-color:rgba(255,255,255,.5) !important; font-weight:900 !important;
-}
-html body.chess-page .chess-controls > button[onclick^="toggleAIFirst"],
-html body.chess-page .chess-controls > .game-sfx-toggle{
-  color:#33204A !important; border-color:rgba(255,255,255,.82) !important; font-weight:800 !important;
-}
 
+/* ============================================================================
+   2026-12-29 第十一轮：统一模板（gt-*）覆盖层。原 #info/#stats 的页面样式改为模板外观，
+   保留 id、role=status/aria-live 与脚本写入方式；棋盘 / 棋子 / 增量动画样式一律不动。
+   ========================================================================== */
+body.gt-page .gt-status-bar #info{
+  display:block; width:100%; margin:0; min-height:0; padding:0;
+  font-size:clamp(16px,2.2vw,18px); font-weight:800; line-height:1.4;
+  color:var(--gt-ink); text-align:center;
+}
+body.gt-page .gt-info-card #stats{
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px;
+  width:auto; margin:0; padding:0; border:0; border-radius:0;
+  background:none; box-shadow:none;
+  font-size:inherit; font-weight:400; line-height:1.3; color:inherit; text-align:center;
+}
+body.gt-page .gt-info-card #stats .gt-stat{ box-sizing:border-box; }
+body.gt-page .gt-rules-full > summary{ cursor:pointer; font-weight:750; color:var(--gt-ink2); }
+body.gt-page .gt-rules-full[open] > summary{ color:var(--gt-ink); }
+body.gt-page .gt-info-card .ch-rules{ border-top:1px dashed var(--gt-line); padding-top:8px; margin-top:2px; }
+body.gt-page .gt-info-card .ch-rules p{ margin:5px 0; }
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -665,43 +574,43 @@ html body.chess-page .chess-controls > .game-sfx-toggle{
 <meta name="twitter:description" content="♟️ 国际象棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-chess.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="/games/game-template.css?v=1">
 </head>
-<body class="chess-page">
+<body class="mm-page gt-page chess-page" data-game-id="chess">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（由 site-shell.js 增强）。紧随其后的单行内联脚本读取 localStorage["theme"]（浏览器按域名的本地键值存储），只有明确保存 "light" 才不加 dark-mode，否则加上（默认深色）；与上方 data-mm-theme-sync 首帧同步脚本口径一致，避免先亮后暗。 -->
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- 2026-12-27 无障碍修复：结构地标 + 跳到棋盘快捷链接。header 放标题/模式控制/状态区，main 放统计、棋盘、坐标走子与重开，footer 放返回入口。 -->
 <a class="ch-skip" href="#chess-main">跳到棋盘区域</a>
-<header class="chess-hero-head">
-<script>if(localStorage.getItem("theme")!== "light"){document.body.classList.add("dark-mode");}</script>
-<!-- 区块：顶部导航与对局控制：.back-home 返回 ../games.html；三枚模式按钮通过 onclick 调用 setMode("player"/"normal"/"stockfish")，AI 先手按钮调用 toggleAIFirst(this) 更新自己的文案并重开；按钮只是入口，真正的状态在下方脚本全局变量中。 -->
-<!-- 顶部导航：返回小游戏入口 -->
-<a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏</a>
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 国际象棋</h1>
-<!-- 对局模式选择按钮：双人同屏 / 普通随机 AI / Stockfish 强 AI -->
-<div class="chess-controls">
-<button onclick="setMode('player')" data-game-sfx-click="common/toggle">双人模式</button>
-<button onclick="setMode('normal')" data-game-sfx-click="common/toggle">普通AI</button>
-<button onclick="setMode('stockfish')" data-game-sfx-click="common/toggle">Stockfish AI</button>
-<!-- 切换“是否让 AI 执白先手” -->
-<button onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">AI先手：关闭</button>
-<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-</div>
-<!-- 区块：回合状态与本地战绩：#info 由 restart()/finishMove()/setMode()/aiMove()/stockfishMove() 等更新文案；#stats 由 updateStatsDisplay() 从 localStorage 的 chess_stats 读取当前模式白/黑胜场后写入；重置按钮通过 onclick 调 resetStats()，经确认才归零全部模式统计。 -->
-<!-- 当前回合/状态提示行：2026-12-27 无障碍修复加 role=status aria-live=polite；回合切换/将军/将死/和棋/终局都写在这里并由读屏播报。 -->
-<p id="info" role="status" aria-live="polite">白方回合</p>
-</header>
-<main id="chess-main">
-<!-- 胜场统计面板 -->
-<div class="ch-panel ch-score-panel">
-<div id="stats"></div>
-<button onclick="resetStats()" style="background:#ffcccb;color:#a00;"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计</button>
-</div>
-<h2 class="chess-board-h2" id="chess-board-title">8×8 国际象棋棋盘与走子</h2>
-<!-- 区块：棋盘与坐标标签 .chess-wrapper：.letters 静态 a~h，.numbers 静态 8~1；#board 本身为空，由 draw() 按 8×8 重建 64 个带 dataset.x/dataset.y 的 .cell 并绑定点击，走子时还要在其中创建 #animation-layer；格子样式和响应式中格宽见上方 CSS 同名区块。 -->
-<!-- 棋盘容器：上方是列号 a~h，下方是棋盘主体，左侧是行号 1~8 -->
+<main id="chess-main" class="gt-main">
+  <div class="gt-shell">
+        <div class="gt-topline">
+          <div class="gt-topline__left">
+            <p class="gt-kicker">小游戏 · 星屑软陶</p>
+            <nav class="gt-crumb" aria-label="面包屑">
+              <a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">小游戏</a><span aria-hidden="true">/</span><b data-gt-current>国际象棋</b>
+            </nav>
+          </div>
+          <a class="gt-back" href="../games.html" aria-label="返回游戏大厅">← 返回游戏大厅</a>
+        </div>
+      <header class="gt-hero">
+        <h1 class="gt-title">
+          <img class="gt-icon" src="/assets/icons/icon-game-chess.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy" onerror="this.hidden=true">
+          <span>国际象棋</span>
+          <span class="gt-mode">本地多人 · AI · 联机</span>
+        </h1>
+        <p class="gt-lead">标准 8×8 国际象棋：白先黑后，支持本地双人、普通 AI 与 Stockfish AI，以及免登录游客 / 账号双入口联机（本页引擎校验合法走法、服务端登记转发）。</p>
+        <div class="gt-actions chess-controls">
+          <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="chess-rules" aria-controls="chess-rules" aria-expanded="false">规则</button>
+        </div>
+      </header>
+    <div class="gt-play">
+      <div class="gt-status-bar">
+        <p id="info" role="status" aria-live="polite">白方回合</p>
+      </div>
+      <h2 class="chess-board-h2 gt-sr" id="chess-board-title">8×8 国际象棋棋盘与走子</h2>
+      <div class="gt-card">
 <div class="chess-wrapper">
 <div class="letters"><span>a</span><span>b</span><span>c</span><span>d</span><span>e</span><span>f</span><span>g</span><span>h</span></div>
 <div class="board-row">
@@ -712,36 +621,64 @@ html body.chess-page .chess-controls > .game-sfx-toggle{
 <div id="board" role="grid" aria-label="国际象棋棋盘，8×8" aria-describedby="chess-help" aria-rowcount="8" aria-colcount="8"></div>
 </div>
 </div>
-<aside class="ch-panel ch-help-panel">
-<p class="chess-help" id="chess-help">键盘：在棋盘上用方向键移动焦点，按回车或空格选中/走子。每个格子读作「坐标 棋子」，例如 e4 白兵、a8 黑车。</p>
-<p class="chess-help" id="chess-online-help">联机：点顶部操作组里的「联机」，可选「免登录联机」或「账号登录联机（Firebase）」。国际象棋联机的走法由服务端登记并转发，服务端只校验座位、回合、格式与 seq；走法合法性（含易位、吃过路兵、升变、将死/逼和/和棋）由本页引擎校验。将死时被将死一方会自动提交认输；逼和/重复/五十步/子力不足会自动求和，双方引擎判定一致时以服务端结果结束。在线对局不计入本地战绩，也不上报排行榜。</p>
-<!-- 规则与模式说明（2026-12-29 第十轮补齐）：页面原先没有可见规则区，本轮把子力不足新口径、切模式不自动重开、Stockfish 看门狗写清；默认展开，可手动收起。 -->
-<details class="chess-help ch-rules" id="chess-rules" open>
-<summary>规则与模式说明（点开/收起）</summary>
-<p><strong>和棋：</strong>同一局面（棋盘 + 易位权/过路兵 + 轮到谁）第 3 次出现自动和棋；连续 50 回合（100 个半回合）没有吃子或兵移动自动和棋；子力不足自动和棋：K vs K、K+B vs K、K+N vs K、K+B vs K+B 且双方各一只象、双象位于同色格。K+N vs K+N、K+B vs K+B 双象异色、K+2N vs K、K+B+B vs K 等不自动判和，可继续走子（实际能否强制将死按通行简化口径不细分）。</p>
-<p><strong>模式：</strong>切换模式不会自动重开，当前棋盘与行棋方保留；若切换后正好轮到 AI，会由新模式的 AI 接走一手。切到 Stockfish 会把「AI先手」重置为关闭。需要新开一局请点「重新开始」或「AI先手」。</p>
-<p><strong>Stockfish：</strong>思考预算 8 秒；若 15 秒内没有返回 bestmove，或引擎加载失败、没有走法、给出无效走法，会终止旧引擎、在状态栏提示“已改用普通AI”，并由普通 AI 补一手，不会停在“思考中”。重开、切模式或重新安排 AI 时会取消旧计算和旧看门狗，旧 bestmove 不会落到新棋局。</p>
-</details>
-</aside>
-<!-- 2026-12-27 新增：坐标走子替代入口（替代 39px 小格子的精确点按）：输入起点 终点（如 e2 e4），或 行,列 形式（如 7,5 6,5，行 1–8 从上到下、列 1–8 从左到右）；走法合法性与点击完全相同的 clickCell → tryMove。 -->
-<div class="ch-panel ch-play-panel">
+      </div>
+      <div class="gt-controls" role="group" aria-label="对局操作">
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" onclick="setMode('player')" data-game-sfx-click="common/toggle">双人模式</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" onclick="setMode('normal')" data-game-sfx-click="common/toggle">普通AI</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" onclick="setMode('stockfish')" data-game-sfx-click="common/toggle">Stockfish AI</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle">AI先手：关闭</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--gold" onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
+      </div>
+      <div class="gt-coord">
 <form id="chessCoordForm" novalidate onsubmit="return chessCoordSubmit(event)">
   <label for="chessCoordInput">坐标走子（起点 终点，如 e2 e4）</label>
   <input id="chessCoordInput" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="如 e2 e4">
   <button type="submit"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 走子</button>
 </form>
 <p id="chessCoordMsg" class="chess-coord-msg" role="status" aria-live="polite"></p>
-<!-- 区块：重开按钮与依赖脚本：此按钮 onclick 调用 restart() 立即重置棋盘与对局状态；report.js?v=8 提供 reportScore()（成绩先入本地待传队列再尝试上传，仅真人胜时由 recordWin() 调用）；主脚本加载后末行还会再次 restart() 自动开局。Stockfish 引擎由 initStockfish() 按需启动，不在页面 HTML 中同步加载。 -->
-<button onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
-</div>
+      </div>
+<p class="chess-help" id="chess-help">键盘：在棋盘上用方向键移动焦点，按回车或空格选中/走子。每个格子读作「坐标 棋子」，例如 e4 白兵、a8 黑车。</p>
+<p class="chess-help" id="chess-online-help">联机：点顶部操作组里的「联机」，可选「免登录联机」或「账号登录联机（Firebase）」。国际象棋联机的走法由服务端登记并转发，服务端只校验座位、回合、格式与 seq；走法合法性（含易位、吃过路兵、升变、将死/逼和/和棋）由本页引擎校验。将死时被将死一方会自动提交认输；逼和/重复/五十步/子力不足会自动求和，双方引擎判定一致时以服务端结果结束。在线对局不计入本地战绩，也不上报排行榜。</p>
+    </div>
+    <div class="gt-info">
+      <section class="gt-info-card" aria-labelledby="chess-stats-title">
+        <h2 id="chess-stats-title">本机战绩</h2>
+        <div class="gt-stat-grid" id="stats">
+          <div class="gt-stat"><span class="gt-stat__num">双人模式</span><span class="gt-stat__label">当前模式</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">白方胜</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">黑方胜</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">真人胜场</span></div>
+        </div>
+        <button type="button" class="mm-btn gt-btn gt-btn--danger" onclick="resetStats()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计</button>
+        <p class="gt-note">只保存在当前浏览器：按当前模式记录白方 / 黑方胜场与真人胜场；只有真人获胜会累计并上报排行榜，AI 获胜不记、不上报；重置需确认。</p>
+      </section>
+      <section class="gt-info-card" aria-labelledby="chess-rules-title">
+        <h2 id="chess-rules-title">规则速览</h2>
+        <ul class="gt-rules-list">
+          <li><strong>白先黑后：</strong>标准 8×8 棋盘，白方先行；王、后、车、象、马、兵按标准规则走子与吃子。</li>
+          <li><strong>特殊走法：</strong>支持王车易位、吃过路兵与兵升变。</li>
+          <li><strong>胜负：</strong>被将军必须应将；将死判负；无合法着法且未被将军为逼和。</li>
+          <li><strong>和棋：</strong>同一局面第 3 次出现、连续 50 回合无吃子或兵移动、子力不足（按完整规则口径）自动和棋。</li>
+          <li><strong>模式：</strong>双人同屏、普通 AI、Stockfish AI；切换模式不自动重开、保留当前棋盘，切到 Stockfish 会把「AI先手」重置为关闭。</li>
+          <li><strong>联机：</strong>走法合法性由本页引擎校验，服务端只登记转发并校验座位 / 回合 / 格式；在线对局不计本地战绩、不上报排行榜。</li>
+        </ul>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="chess-rules" aria-controls="chess-rules" aria-expanded="false">查看完整规则</button>
+<details class="chess-help ch-rules gt-rules-full" id="chess-rules">
+<summary>规则与模式说明（点开/收起）</summary>
+<p><strong>和棋：</strong>同一局面（棋盘 + 易位权/过路兵 + 轮到谁）第 3 次出现自动和棋；连续 50 回合（100 个半回合）没有吃子或兵移动自动和棋；子力不足自动和棋：K vs K、K+B vs K、K+N vs K、K+B vs K+B 且双方各一只象、双象位于同色格。K+N vs K+N、K+B vs K+B 双象异色、K+2N vs K、K+B+B vs K 等不自动判和，可继续走子（实际能否强制将死按通行简化口径不细分）。</p>
+<p><strong>模式：</strong>切换模式不会自动重开，当前棋盘与行棋方保留；若切换后正好轮到 AI，会由新模式的 AI 接走一手。切到 Stockfish 会把「AI先手」重置为关闭。需要新开一局请点「重新开始」或「AI先手」。</p>
+<p><strong>Stockfish：</strong>思考预算 8 秒；若 15 秒内没有返回 bestmove，或引擎加载失败、没有走法、给出无效走法，会终止旧引擎、在状态栏提示“已改用普通AI”，并由普通 AI 补一手，不会停在“思考中”。重开、切模式或重新安排 AI 时会取消旧计算和旧看门狗，旧 bestmove 不会落到新棋局。</p>
+</details>
+      </section>
+    </div>
+    <p class="gt-tagline">棋盘之上，步步皆算；落子无悔，将死方休。</p>
+  </div>
 </main>
-<footer class="ch-footer">
-<p style="font-size:14px;"><a class="ch-footer-link" href="../games.html">← 返回小游戏列表</a> · <a class="ch-footer-link" href="/">返回主站</a></p>
-</footer>
 <!-- 加载可选的成绩上报脚本（若无该文件也能正常游玩） -->
 <script src="/games/game-registry.js?v=1"></script>
 <script src="report.js?v=8"></script>
-<script src="/js/online-client.js?v=4"></script>
+<script src="/js/online-client.js?v=5"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 <script>
 /* 脚本：国际象棋页面主逻辑（站长自研的原生 HTML/CSS/JS 引擎，非第三方棋类库）。依赖 reportScore() 及 #board、#info、#stats；Stockfish 只按需作为本地第三方引擎在 Worker 中运行，本脚本只发 UCI 命令、收 bestmove。
@@ -865,7 +802,11 @@ function recordWin(w){if(online.active)return;/* 联机对局不计入本地战�
  * 无参数。@returns {undefined} 无返回值。副作用：调用 loadStats() 只读存档；当前 mode 缺失则按双人零统计显示；总胜场 = 当前模式 whiteWins+blackWins；模式简称映射 player→双人模式、normal→普通AI、stockfish→高级AI（统计文案写高级AI，按钮写 Stockfish AI），未知回退原字符串；最后把拼接了 &nbsp; 占位的文案写入 #stats.innerHTML。
  * 调用点：recordWin()、setMode()、resetChessBoard()、resetStats()。
  */
-function updateStatsDisplay(){let s=loadStats();let ms=s[mode]||{whiteWins:0,blackWins:0,humanWins:0};let human=ms.humanWins||0;let mn={'player':'双人模式','normal':'普通AI','stockfish':'高级AI'}[mode]||mode;document.getElementById('stats').innerHTML=`${mn}：白方 ${ms.whiteWins} 胜 &nbsp;|&nbsp; 黑方 ${ms.blackWins} 胜 &nbsp;|&nbsp; 真人胜场 ${human}`;}
+function updateStatsDisplay(){let s=loadStats();let ms=s[mode]||{whiteWins:0,blackWins:0,humanWins:0};let human=ms.humanWins||0;let mn={'player':'双人模式','normal':'普通AI','stockfish':'高级AI'}[mode]||mode;document.getElementById('stats').innerHTML=
+  `<div class="gt-stat"><span class="gt-stat__num">${mn}</span><span class="gt-stat__label">当前模式</span></div>`+
+  `<div class="gt-stat"><span class="gt-stat__num">${ms.whiteWins}</span><span class="gt-stat__label">白方胜</span></div>`+
+  `<div class="gt-stat"><span class="gt-stat__num">${ms.blackWins}</span><span class="gt-stat__label">黑方胜</span></div>`+
+  `<div class="gt-stat"><span class="gt-stat__num">${human}</span><span class="gt-stat__label">真人胜场</span></div>`;}
 // 重置统计：确认后恢复全零并刷新显示
 /**
  * 经确认后清除全部模式的历史胜场统计。
@@ -2333,10 +2274,44 @@ if (window.MMOnline) {
     });
 }
 </script>
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=34，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
-<script src="/site-shell.js?v=34" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=35，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
+<script src="/site-shell.js?v=35" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>
+<script src="/games/game-template.js?v=1" defer></script>
+<script>
+/* 2026-12-29 第十一轮：统一模板的「规则 / 查看完整规则」按钮 —— 打开/收起页面内完整规则 details，并同步 aria-expanded；不改玩法/规则文本。 */
+(function () {
+  "use strict";
+  var targets = ['chess-rules'];
+  function sync(id, open) {
+    var list = document.querySelectorAll('[data-open-rules][data-rules-target="' + id + '"]');
+    for (var i = 0; i < list.length; i++) list[i].setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  var btns = document.querySelectorAll("[data-open-rules]");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].addEventListener("click", function () {
+      var id = this.getAttribute("data-rules-target");
+      var d = id && document.getElementById(id);
+      if (!d) return;
+      d.open = !d.open;
+      sync(id, d.open);
+      if (d.open) {
+        try { d.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) { d.scrollIntoView(); }
+        var s = d.querySelector("summary");
+        if (s) { try { s.focus({ preventScroll: true }); } catch (e2) {} }
+      }
+    });
+  }
+  for (var k = 0; k < targets.length; k++) {
+    (function (id) {
+      var d = document.getElementById(id);
+      if (d) d.addEventListener("toggle", function () { sync(id, d.open); });
+    })(targets[k]);
+  }
+})();
+</script>
+
 </body>
 </html>

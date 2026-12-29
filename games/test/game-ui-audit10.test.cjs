@@ -59,14 +59,14 @@ test('军旗简介在窄屏不再 line-clamp 截断', () => {
   assert.match(JUNQI, /也可以切到明棋练习/, '简介完整文案保留');
 });
 
-test('中国象棋规则按钮位于页首操作区且唯一', () => {
+test('中国象棋规则按钮位于页首操作区且唯一（第十一轮统一模板 .gt-actions）', () => {
   assert.equal((XIANGQI.match(/id="rulesBtn"/g) || []).length, 1, '#rulesBtn 必须唯一');
-  const hero = /<div class="xq-hero-actions">([\s\S]*?)<\/div>/.exec(XIANGQI);
-  assert.ok(hero, '应存在 .xq-hero-actions');
+  const hero = /<div class="gt-actions">([\s\S]*?)<\/div>/.exec(XIANGQI);
+  assert.ok(hero, '应存在 .gt-actions 页首操作区');
   assert.match(hero[1], /id="rulesBtn"/, '规则按钮应在页首操作区');
   assert.match(hero[1], /data-open-rules/, '保留原 data-open-rules 绑定');
-  const controls = /<div class="xq-controls"[\s\S]*?<\/div>/.exec(XIANGQI);
-  assert.ok(controls, '应存在 .xq-controls');
+  const controls = /<div class="xq-controls gt-controls"[\s\S]*?<\/div>/.exec(XIANGQI);
+  assert.ok(controls, '应存在底部操作行');
   assert.doesNotMatch(controls[0], /id="rulesBtn"/, '下方操作行不再重复规则按钮');
 });
 
@@ -78,29 +78,26 @@ test('贪吃蛇结算面板转模态后 aria-modal=true，并补 Tab 焦点圈�
   assert.match(SHARED_JS, /fishOverlay/);
 });
 
-test('game-ui.js 的顶部操作容器清单覆盖 13 页实际容器', () => {
-  const needed = [
-    'mm-hero-actions', 'mp-top-actions', 'ap-top-actions', 'ap-hero-actions',
-    'jq-hero-actions', 'jq-online-slot', 'xq-hero-actions', 'xq-controls',
-    'ttt-controls', 'gk-controls', 'mode-buttons', 'chess-controls', 'top-actions',
-    'game-actions', 'toolbar', 'fish-actions', 'typing-actions', 'guess-actions',
+test('统一模板覆盖：13 页都有 .gt-actions/.gt-controls 模板容器，game-ui 不再给模板内层加强制对齐', () => {
+  const PAGES = [
+    '2048', 'snake', 'fish', 'typing', 'guess', 'gomoku', 'tictactoe', 'chess', 'go/index',
+    'airplane', 'monopoly', 'junqi', 'xiangqi',
   ];
-  for (const cls of needed) {
-    assert.ok(SHARED_JS.includes(`.${cls}`), `game-ui.js 应包含 .${cls}`);
-  }
-  // 每页至少有一个实际容器会拿到 .mmg-actions（避免“清单对但 DOM 脱节”）
-  const expect = {
-    '2048': ['game-actions'], snake: [], fish: ['fish-actions'], typing: ['typing-actions'],
-    guess: ['guess-actions'], gomoku: ['gk-controls'], tictactoe: ['ttt-controls', 'mm-hero-actions'],
-    chess: ['chess-controls'], 'go/index': ['mode-buttons'], airplane: ['ap-top-actions', 'ap-hero-actions'],
-    monopoly: ['mp-top-actions'], junqi: ['jq-hero-actions'], xiangqi: ['xq-hero-actions', 'xq-controls'],
-  };
   for (const p of PAGES) {
     const html = read(`games/${p}.html`);
-    for (const cls of expect[p]) {
-      assert.match(html, new RegExp(`class="[^"]*\\b${cls}\\b`), `${p} 应有 .${cls}`);
+    assert.match(html, /class="[^"]*\bgt-actions\b[^"]*"/, `${p} 应有 .gt-actions`);
+    assert.match(html, /class="gt-topline"/, `${p} 应有 .gt-topline`);
+    assert.match(html, /class="gt-back"/, `${p} 应有唯一返回大厅入口 .gt-back`);
+    assert.ok(!/class="back-home"/.test(html), `${p} 不应保留旧返回大厅 .back-home`);
+    // 联机挂载容器仍在 .gt-actions（8 款）：4 款棋类保留原容器类放在 .gt-actions 上；新 4 款直接用 .gt-actions
+    if (['gomoku', 'tictactoe', 'chess', 'go/index', 'airplane', 'monopoly', 'junqi', 'xiangqi'].includes(p)) {
+      const mounted = /buttonContainer:\s*document\.querySelector\(\"\.(gk-controls|ttt-controls|chess-controls|mode-buttons|gt-actions)\"\)/.exec(html);
+      assert.ok(mounted, `${p} 联机挂载容器应在 .gt-actions 体系内`);
+      if (p === 'airplane' || p === 'monopoly' || p === 'junqi' || p === 'xiangqi') assert.equal(mounted[1], 'gt-actions', `${p} 应直接挂 .gt-actions`);
     }
   }
+  // game-ui.js 仍给旧页面的已知容器加 .mmg-actions（保持兼容），但模板内的容器要跳过，避免覆盖模板居中
+  assert.match(SHARED_JS, /el\.closest\("\.gt-actions, \.gt-controls"\)\) return;/);
 });
 
 test('共享外壳：弹窗关闭 X / 遮罩 / focus-visible / 44px 规则仍然存在', () => {

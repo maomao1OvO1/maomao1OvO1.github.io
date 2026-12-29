@@ -15,10 +15,10 @@
       - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
         dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
   页面接入与维护补充：
-      · 共享资源：head 加载 site-config.js?v=10、gate.js?v=6 与 site-icons.css?v=1 / 带 data-auto-icons 的
-        site-icons.js?v=1，页面尾部加载 site-shell.js?v=34；共享样式是 bg.css?v=8、responsive.css?v=4、
-        site-system.css?v=27，成绩依赖 report.js?v=8。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
-        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，startTest()/showResult() 用到的
+      · 共享资源：head 加载 site-config.js?v=11、gate.js?v=6 与 site-icons.css?v=1 / 带 data-auto-icons 的
+        site-icons.js?v=1，页面尾部加载 site-shell.js?v=35；共享样式是 bg.css?v=8、responsive.css?v=4、
+        site-system.css?v=28，成绩依赖 report.js?v=8。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
+        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=5，startTest()/showResult() 用到的
         MMTransition.swap 是可选增强（未注入或减弱动效时直接执行/写文本）。
       · 主要 DOM：目标文字 #text、输入框 textarea#input、结果行 #result；「开始测试」按钮在 onclick 中调用 startTest()。
       · 数据：目标 words 写死在脚本里，startTime/finished 只在内存中，本页没有最高分或本地成绩记录。
@@ -31,7 +31,7 @@
 -->
 
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -448,9 +448,45 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -472,15 +508,22 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 <meta name="twitter:description" content="打字测试 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-typing.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；本页题面/输入/结果美术仍由上方 style 保留） -->
+<link rel="stylesheet" href="/games/game-template.css?v=1">
+<script src="/games/game-template.js?v=1" defer></script>
+<style>
+/* 第十一轮模板适配：只清掉旧内联提示牌/旧操作容器叠加样式，题面、进度与结果美术沿用上方 typing-* 规则。 */
+body.gt-page .gt-actions.typing-actions.mmg-actions { justify-content: center; }
+body.gt-page .gt-status-bar .typing-hint { margin: 0; max-width: none; font-size: 13px; line-height: 1.6; font-weight: 700; color: var(--gt-ink); text-align: center; }
+body.gt-page .gt-card.typing-panel { width: min(520px, 100%); margin: 0 auto; }
+</style>
 </head>
 
-<body class="typing-page">
+<body class="gt-page typing-page" data-game-id="typing">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站入口与主题恢复：mm-back-home 是主站返回链接（site-shell.js 会增强）；下面的内联脚本在页面顶部读取 localStorage["theme"]，只有值为 light 才不加 dark-mode，使下方深色样式尽早生效、避免先亮后暗。 -->
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
-
 <script>
 
 /* 脚本：主题恢复片段（无业务逻辑）。localStorage 是浏览器按域名保存的键值存储；本段只读 theme 键，只有值为 "light" 才不加 dark-mode（未设置或其他值按默认深色），无参数和返回值，无副作用之外的业务状态。 */
@@ -496,40 +539,50 @@ if(localStorage.getItem("theme") !== "light"){
 
 </script>
 
-<!-- 固定在右上角的返回按钮，链接到小游戏大厅 -->
-<a href="../games.html" class="back-home">
-<img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏
-</a>
-
-<!-- 区块：打字测试卡片 .game-box：标题是静态文案；#text 由脚本用 words 填充；#input 接收输入；「开始测试」按钮在 onclick 中调用 startTest()；#result 显示完成速度，样式均由上方 .game-box 等规则控制。 -->
-<!-- 【无障碍 P1-27】页面结构：本页靠 site-shell.js?v=34（页面底部 defer）注入 header/nav/main/footer 与 skip link；
+<!-- 返回游戏大厅入口已统一为页首 .gt-back（唯一），旧固定返回按钮已移除；#text 由脚本用 words 填充；#input 接收输入；#result 显示完成速度。 -->
+<!-- 【无障碍 P1-27】页面结构：本页靠 site-shell.js?v=35（页面底部 defer）注入 header/nav/main/footer 与 skip link；
      这里把卡片包进 <main id="gameMain">（site-shell 复用已有 main），并补视觉隐藏的 h2 修复标题跳级（h1→h2→页脚 h3）。 -->
-<main id="gameMain" class="typing-box">
+<main id="gameMain" class="gt-main">
 <!-- 星屑装饰层：纯 CSS 光团/圆点，不拦点击、不参与语义（aria-hidden） -->
 <div class="typing-stars" aria-hidden="true"></div>
+<div class="gt-shell">
+  <div class="gt-topline">
+    <div>
+      <p class="gt-crumb"><a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">游戏大厅</a><span aria-hidden="true">/</span><b data-gt-current>打字测试</b></p>
+      <p class="gt-kicker">小游戏 · 星屑软陶</p>
+    </div>
+    <a class="gt-back" href="../games.html">← 返回游戏大厅</a>
+  </div>
 
-<header class="typing-hero">
-<p class="typing-kicker"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 小游戏 · 星屑软陶</p>
-<!-- 标题保留原 h1 与站点原创键盘图标（不改图标）；右侧为软陶标签 -->
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 打字测试 <span class="typing-badge">字/分钟 · 本地单机</span></h1>
-<p class="typing-lead">照着下面这段话输入，测一测你的打字速度（字/分钟）。打完整段自动出结果。</p>
-<h2 class="typing-sr-only">打字测试怎么玩</h2>
-<div class="typing-actions">
-<a class="mm-btn typing-btn typing-btn--soft" href="../games.html">← 返回游戏大厅</a>
-<a class="mm-btn typing-btn typing-btn--plum" href="ranking.html">看看排行榜</a>
-</div>
-</header>
+  <header class="gt-hero">
+    <!-- 标题保留原 h1 与站点原创键盘图标（不改图标）；模式标签改由统一模板 .gt-mode 呈现 -->
+    <h1 class="gt-title">
+      <img class="gt-icon mm-emoji-icon" src="/assets/icons/icon-game-typing.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">
+      <span>打字测试</span>
+      <span class="gt-mode">单机 · 字/分钟</span>
+    </h1>
+    <p class="gt-lead">照着下面这段话输入，测一测你的打字速度（字/分钟）。打完整段自动出结果。</p>
+    <h2 class="typing-sr-only">打字测试怎么玩</h2>
+    <div class="gt-actions typing-actions">
+      <button type="button" class="gt-btn gt-btn--soft" id="rulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">规则</button>
+      <a class="mm-btn typing-btn typing-btn--plum" href="ranking.html">看看排行榜</a>
+    </div>
+  </header>
 
-<!-- 游戏主体：星屑软陶面板。标题、题面、输入、按钮与结果显示都在面板里；
-     题面 words、精确匹配、计时/速度、开始/重开、IME 与音效逻辑保持原样。 -->
-<section class="game-box typing-panel" aria-label="打字测试">
-<div class="typing-panel-head">
-<span class="typing-panel-title"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 星屑打字台</span>
-<!-- 音效开关由 game-sfx.js 绑定；保留 data-game-sfx-toggle 与默认静音/记忆逻辑 -->
-<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-</div>
+  <div class="gt-play">
+    <!-- 状态条：原 #typingHint（随阶段切换的操作提示）与读屏播报 #typingStatus 都收进统一状态条 -->
+    <div class="gt-status-bar">
+      <p class="typing-hint" id="typingHint">先点「开始测试」；计时开始后，照着上面的文字输入，完全一致会自动出结果。</p>
+      <!-- 【无障碍 P1-10】打字状态播报：role=status aria-live=polite；开始时播报「计时开始」、完成时播报「完成！速度 X 字/分钟」，
+           不会每个按键都刷屏（只有开始/完成/重来这几个阶段才写文字，见脚本 setTypingStatus）。 -->
+      <p id="typingStatus" class="typing-sr-only" role="status" aria-live="polite" aria-atomic="true">等待开始</p>
+    </div>
 
-<!-- 过渡容器 #stage：包住题面、输入框、开始按钮与结果；开始/完成/再来一次时整块淡出→更新→淡入。
+    <!-- 游戏主体：星屑软陶面板。题面、输入与结果显示都在卡片里；
+         题面 words、精确匹配、计时/速度、开始/重开、IME 与音效逻辑保持原样。 -->
+    <section class="typing-panel gt-card" aria-label="打字测试">
+
+<!-- 过渡容器 #stage：包住题面、输入框与结果；开始/完成/再来一次时整块淡出→更新→淡入。
      输入框节点本身不重建，淡入回调里重新聚焦，键盘焦点和输入判定都保持不变。 -->
 <div id="stage">
 
@@ -554,23 +607,11 @@ if(localStorage.getItem("theme") !== "light"){
      【无障碍 P1-3】补可见 <label for="input">「输入上面的文字」：读屏能说出输入框名称（原来只有 placeholder）。
      【无障碍 P1-10】输入框加 aria-describedby 指向目标文字 #text 与状态区 #typingStatus，读屏聚焦输入框时知道要照着上面打、当前状态。 -->
 <label class="typing-label" for="input">输入上面的文字</label>
-<!-- 【无障碍 P1-3/P1-10】输入框 + 开始按钮包进 <form onsubmit="return false">：textarea 里 Enter 仍是换行（不会误提交），
-     「开始测试」按钮由 onclick 触发 startTest()，与原行为一致；表单阻止浏览器默认提交跳转。 -->
+<!-- 【无障碍 P1-3/P1-10】输入框包进 <form onsubmit="return false">：textarea 里 Enter 仍是换行（不会误提交），
+     「开始测试」按钮已移到下方统一操作栏，仍由 onclick 触发 startTest()；表单阻止浏览器默认提交跳转。 -->
 <form class="typing-form" onsubmit="return false;">
 <!-- 2026-12-29 体检修复：未点「开始测试」前输入框禁用（旧版可先键入但既不计时也不判定），开始后由 beginRound() 启用。 -->
 <textarea id="input" placeholder="先点「开始测试」，再输入上面的文字" aria-describedby="text typingStatus typingHint" autocomplete="off" spellcheck="false" disabled></textarea>
-<!-- 【无障碍 P1-10】打字状态播报：role=status aria-live=polite；开始时播报「计时开始」、完成时播报「完成！速度 X 字/分钟」，
-     不会每个按键都刷屏（只有开始/完成/重来这几个阶段才写文字，见脚本 setTypingStatus）。 -->
-<p id="typingStatus" class="typing-sr-only" role="status" aria-live="polite" aria-atomic="true">等待开始</p>
-
-<!-- 点击后开始计时并监听输入；外观是金陶按钮，逻辑仍是原 startTest()；文案按阶段由脚本切到「重新开始 / 再来一次」 -->
-<button type="submit" id="typingStartBtn" class="mm-btn typing-btn typing-btn--gold" onclick="startTest()" data-game-sfx-click="common/ui-click">
-
-开始测试
-
-</button>
-<!-- 2026-12-29 体检修复：可见操作提示，说明为何输入框暂时禁用 / 如何重新开始；不参与计时或判定 -->
-<p class="typing-hint" id="typingHint">先点「开始测试」；计时开始后，照着上面的文字输入，完全一致会自动出结果。</p>
 </form>
 
 <!-- 速度结果卡：保留 #result 的 role="status" aria-live="polite" aria-atomic="true"；
@@ -583,6 +624,53 @@ if(localStorage.getItem("theme") !== "light"){
 </div>
 
 </section>
+
+    <!-- 底部动作按钮组：重新开始（开始测试/重新开始/再来一次）→ 音效；原 id/onclick/文案切换逻辑不变 -->
+    <div class="gt-controls" role="group" aria-label="测试操作">
+      <!-- 点击后开始计时并监听输入；外观是金陶按钮，逻辑仍是原 startTest()；文案按阶段由脚本切到「重新开始 / 再来一次」 -->
+      <button type="submit" id="typingStartBtn" class="mm-btn typing-btn typing-btn--gold gt-btn" onclick="startTest()" data-game-sfx-click="common/ui-click">开始测试</button>
+      <!-- 音效开关由 game-sfx.js 绑定；保留 data-game-sfx-toggle 与默认静音/记忆逻辑 -->
+      <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+    </div>
+  </div>
+
+  <div class="gt-info">
+    <section class="gt-info-card" aria-labelledby="typingStatsTitle">
+      <h2 id="typingStatsTitle">本机战绩</h2>
+      <div class="gt-stat-grid">
+        <div class="gt-stat"><span class="gt-stat__num" id="statSpeed">—</span><span class="gt-stat__label">本局速度</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statProgress">0 / 0</span><span class="gt-stat__label">完成进度</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statTotal">0</span><span class="gt-stat__label">目标字数</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statTyped">0</span><span class="gt-stat__label">输入字数</span></div>
+      </div>
+      <p class="gt-note">只显示本局数据：速度在完成时写入结果区（单位字/分钟），本页不保存本地历史；目标字数按题面实时统计，输入字数随输入更新。</p>
+    </section>
+
+    <section class="gt-info-card" aria-labelledby="typingRulesTitle">
+      <h2 id="typingRulesTitle">规则速览</h2>
+      <ul class="gt-rules-list">
+        <li><strong>照着题面输入：</strong>输入内容与题面完全一致才算完成，打完整段自动出结果。</li>
+        <li><strong>开始与计时：</strong>点「开始测试」清空输入并开始计时；完成时按「字数 ÷ 用时（秒）× 60」计算。</li>
+        <li><strong>单位：</strong>速度以字/分钟显示并向下取整；按题面字符串长度计字，汉字、标点各计 1 个单位。</li>
+        <li><strong>每轮一次：</strong>同一轮只在首次完全一致时出成绩并上报一次；点「重新开始 / 再来一次」重新计时。</li>
+        <li><strong>成绩：</strong>完成后由 reportScore("typing", 速度) 写入排行榜，速度越快越好；本页不保存本地历史。</li>
+      </ul>
+      <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">查看完整规则</button>
+      <div id="fullRules" hidden>
+        <ol class="gt-rules-list">
+          <li>点「开始测试」前输入框禁用；开始后输入框启用并自动聚焦，清空上一轮输入、结果与进度。</li>
+          <li>计时从开始测试时起算，完成时以「字数 ÷ 用时（秒）× 60」计算并向下取整；用时至少按 0.001 秒计，避免除零。</li>
+          <li>输入法组合期间（拼音尚未上屏）不判定完成，也不会误报错；上屏后继续逐字比较。</li>
+          <li>输入内容只有与题面逐字完全一致才算完成；输入错误可继续修改，改对即结算。</li>
+          <li>完成时输入框只读、按钮切成「再来一次」，同一轮只上报一次；重新开始会清空并重新计时。</li>
+          <li>目标题面不换题；进度条只按输入长度做视觉反馈，不参与完成判定、计时或速度计算。</li>
+        </ol>
+      </div>
+    </section>
+  </div>
+
+  <p class="gt-tagline">指尖落下，速度自成。</p>
+</div>
 </main>
 
 <!-- 区块：成绩依赖与打字主脚本：report.js?v=8 提供 reportScore(游戏id, 成绩)，把合法成绩先写入本地待传队列并尝试送到排行榜；紧随其后的内联脚本负责展示题目、计时、判定与一次上报。 -->
@@ -654,7 +742,7 @@ function syncTypingProgress(n){
 /**
  * 开始（或重新开始）一轮打字测试，并安装这一轮的输入判定。
  * @returns {undefined} 无返回值。副作用：清空 #input 与 #result、置 finished=false、聚焦输入框；记录 startTime=Date.now()（从点击按钮开始计时），并给 oninput 赋新回调、向 compositionend 再注册 check。目标 words 与 #text 不会在此重置。
- * 函数体内的 MMTransition 来自 site-config.js 动态注入的 /js/mm-transitions.js?v=4，可能尚未加载或用户开启减弱动效；
+ * 函数体内的 MMTransition 来自 site-config.js 动态注入的 /js/mm-transitions.js?v=5，可能尚未加载或用户开启减弱动效；
  *   两种情况都会走 beginRound() 直接开始的分支。beginRound() 里的 showResult() 用 swap(stage, …) 淡出旧测试区后再写 #result 并淡入，
  *   换题面时只改 #result 文本、不会清空或重建 #input；重开时旧 oninput 先被置 null，避免淡出期间旧闭包再次判完成。
  */
@@ -782,7 +870,71 @@ if (window.MMTransition) {
 
 </script>
 
-<script src="/site-shell.js?v=34" defer></script>
+<script>
+/* 2026-12-29 第十一轮模板战绩桥（只读展示）：把本页已有的真实数据同步到「本机战绩」4 个统计块，
+ * 并让页首「规则」与信息卡「查看完整规则」控制同一块内联完整规则；不改题面、计时、判定、存储或上报。 */
+(function () {
+  "use strict";
+  function setText(id, val) {
+    var el = document.getElementById(id);
+    if (el && el.textContent !== String(val)) el.textContent = String(val);
+  }
+  function syncStats() {
+    var input = document.getElementById("input");
+    var textEl = document.getElementById("text");
+    var total = (typeof words === "string") ? words.length : (textEl ? (textEl.textContent || "").length : 0);
+    var typed = input ? input.value.length : 0;
+    var progress = document.getElementById("typingProgressCount");
+    var res = document.getElementById("result");
+    var m = res ? /速度[：:]\s*(\d+)/.exec(res.textContent || "") : null;
+    setText("statSpeed", m ? m[1] : "—");
+    setText("statProgress", progress ? progress.textContent.replace(/\s*\/\s*/, " / ").trim() : "0 / 0");
+    setText("statTotal", total);
+    setText("statTyped", typed);
+  }
+  function setupRules() {
+    var panel = document.getElementById("fullRules");
+    if (!panel) return;
+    var toggles = Array.prototype.slice.call(document.querySelectorAll("[data-gt-rules-toggle]"));
+    function apply(open) {
+      if (open) panel.removeAttribute("hidden"); else panel.setAttribute("hidden", "");
+      toggles.forEach(function (b) {
+        b.setAttribute("aria-expanded", open ? "true" : "false");
+        if (b.id === "fullRulesBtn") b.textContent = open ? "收起完整规则" : "查看完整规则";
+      });
+      if (open) {
+        try {
+          var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          panel.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+        } catch (e) {
+          try { panel.scrollIntoView(); } catch (e2) {}
+        }
+      }
+    }
+    toggles.forEach(function (b) {
+      b.addEventListener("click", function () { apply(panel.hasAttribute("hidden")); });
+    });
+  }
+  function watch(el) {
+    if (!el || !window.MutationObserver) return;
+    new MutationObserver(syncStats).observe(el, { childList: true, characterData: true, subtree: true });
+  }
+  function init() {
+    setupRules();
+    syncStats();
+    watch(document.getElementById("result"));
+    watch(document.getElementById("typingProgressCount"));
+    watch(document.getElementById("text"));
+    var input = document.getElementById("input");
+    if (input) input.addEventListener("input", syncStats);
+    setInterval(syncStats, 700);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
+  else init();
+})();
+</script>
+
+<script src="/site-shell.js?v=35" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>

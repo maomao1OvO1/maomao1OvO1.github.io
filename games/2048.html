@@ -23,11 +23,11 @@
                 所有成功合并得到的新数字累加即为当前分数。
     【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
     【页面接入与维护补充】
-      · 共享资源：head 加载 site-config.js?v=10、defer gate.js?v=6 与 site-icons.css?v=1 / site-icons.js?v=1（script 标签带
-        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=34 提供全站外壳；
-        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=27；本页依赖 report.js?v=8 的 reportScore()，
+      · 共享资源：head 加载 site-config.js?v=11、defer gate.js?v=6 与 site-icons.css?v=1 / site-icons.js?v=1（script 标签带
+        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=35 提供全站外壳；
+        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=28；本页依赖 report.js?v=8 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
-        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，所以脚本里 window.MMTransition 的淡入/过渡
+        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=5，所以脚本里 window.MMTransition 的淡入/过渡
         属于可选增强（未注入或减弱动效时直接执行，不影响玩法）。主题首帧同步脚本在 body 开头（data-mm-theme-sync）：
         只有明确保存 light 才不加 dark-mode，其余都按默认深色。
       · 主要 DOM：棋盘容器 #game（update() 创建 16 个 div.cell）、当前分数 #score、本地统计条 #stats；
@@ -47,7 +47,7 @@
 <html lang="zh-CN">
 
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 
@@ -550,9 +550,45 @@ body .cell:focus-visible {
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -574,15 +610,23 @@ body .cell:focus-visible {
 <meta name="twitter:description" content="2048小游戏 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-2048.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；本页棋盘/方块/方向键美术仍由上方 style 保留） -->
+<link rel="stylesheet" href="/games/game-template.css?v=1">
+<script src="/games/game-template.js?v=1" defer></script>
+<style>
+/* 第十一轮模板适配：只清掉旧操作容器叠加与统一状态条/操作栏的外部间距，棋盘、方块、方向键与按钮美术沿用上方规则。 */
+body.gt-page .gt-actions.game-actions.mmg-actions { justify-content: center; }
+body.gt-page .gt-status-bar.hud-score { min-height: 58px; }
+body.gt-page .gt-card .controls { margin: 8px auto 2px; }
+body.gt-page .gt-card .game-focus-target { margin: 4px auto 0; }
+</style>
 </head>
 
-<body>
+<body class="gt-page" data-game-id="2048">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全站入口与主题恢复：mm-back-home 是返回主站的链接（site-shell.js 会增强）；紧随其后的内联脚本在页面顶部读取 localStorage["theme"]，只有值为 light 才不加 dark-mode，使下方深色样式尽早生效。 -->
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
-
 <script>
 
 /* 脚本：主题恢复片段（无业务逻辑、无自研函数）。localStorage 是浏览器按域名保存的本地键值存储；这里只读取 theme 键，只有值为 "light" 才不加 dark-mode（未设置或其他值都按默认深色），无参数、无返回值，不改游戏状态。 */
@@ -596,61 +640,55 @@ if(localStorage.getItem("theme") !== "light"){
 
 </script>
 
-<!-- 区块：返回小游戏入口、标题与当前分：.back-home 链接到 ../games.html；#score 的初始 0 是静态占位，真正数值由 update() 用内存中的 score 覆盖 textContent，startGame() 会先把 score 归零。 -->
-<a href="../games.html" class="back-home">
+<!-- 无障碍：把标题、棋盘、控制区包进 <main id="gameMain"> landmark（site-shell 的 header/footer 与公告条在 main 之外）；
+     不改任何 id/class/脚本选择器；skip 链接（由 site-shell 注入）会指向这个 main。 -->
+<main id="gameMain" class="gt-main">
+<div class="gt-shell">
+  <div class="gt-topline">
+    <div>
+      <p class="gt-crumb"><a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">游戏大厅</a><span aria-hidden="true">/</span><b data-gt-current>2048</b></p>
+      <p class="gt-kicker">小游戏 · 星屑软陶</p>
+    </div>
+    <a class="gt-back" href="../games.html">← 返回游戏大厅</a>
+  </div>
 
-<img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏
+  <header class="gt-hero">
+    <!-- 标题保留原 h1 与站点原创合并图标（不改图标）；模式标签改由统一模板 .gt-mode 呈现 -->
+    <h1 class="gt-title">
+      <img class="gt-icon mm-emoji-icon" src="/assets/icons/icon-game-merge.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">
+      <span>2048</span>
+      <span class="gt-mode">单机 · 4×4</span>
+    </h1>
+    <p class="gt-lead">用方向键、在棋盘上滑动，或点方向按钮，让相同数字合并；出现 2048 即获胜。</p>
+    <!-- 无障碍：h1 之后补一个读屏可见的二级标题，避免 h1 直接跳到页脚 h3（heading-order 跳级）；视觉隐藏，不改版式。 -->
+    <h2 class="sr-only">游戏棋盘与方向控制</h2>
+    <div class="gt-actions game-actions">
+      <button type="button" class="gt-btn gt-btn--soft" id="rulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">规则</button>
+    </div>
+  </header>
 
-</a>
+  <div class="gt-play">
+    <!-- 分数：role=status / aria-live=polite 让分数变化被读屏播报；aria-atomic=false 只播报变化的数字节点，避免整行重复。
+         频控与节流、以及“棋盘摘要/结果”播报都在下方 update()/notifyGame() 里统一处理。 -->
+    <div class="gt-status-bar hud-score" role="status" aria-live="polite" aria-atomic="false">
+      分数：<span id="score">0</span>
+    </div>
 
-<!-- 无障碍：把返回入口、标题、棋盘、控制区包进 <main id="gameMain"> landmark（site-shell 的 header/footer 与公告条在 main 之外）；
-     不改任何 id/class/脚本选择器，内部元素位置保持不变；skip 链接（由 site-shell 注入）会指向这个 main。 -->
-<main id="gameMain">
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-merge.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 2048</h1>
+    <div class="gt-card">
+      <!-- 区块：4×4 棋盘容器 #game：HTML 里是空容器，update() 每次重绘都会清空后按行优先追加 16 个 .cell；触摸监听也绑定在此元素上，棋盘玩法由方向按钮、document 键盘或在此区域滑动触发。 -->
+      <!-- 无障碍：#game 是 role=grid + aria-label（放键盘操作说明与当前棋盘摘要的一行文字，由 applyAria() 更新，仅在内容变化时写，
+           不随每帧刷新，避免 aria-live 刷屏）；aria-describedby 指向下方 #a11yBoardDesc（视觉隐藏的完整 16 格摘要，供读屏用户按需读取）。
+           16 个 .cell 是 role=gridcell，其 aria-label 写“第X行第Y列 值 N 空/合并”，每格可聚焦（tabindex=0）以便键盘逐格查看；
+           节点只在第一次创建，之后 update() 只改文本/属性/类名，不重建 DOM，读屏与焦点不丢。触摸滑动仍绑定在 #game 上。 -->
+      <div id="game" role="grid" aria-label="2048 棋盘，4 行 4 列，可用方向键或下方方向按钮移动方块" aria-describedby="a11yBoardDesc"></div>
+      <!-- 视觉隐藏的棋盘完整摘要（不参与视觉排版；id 供 #game 的 aria-describedby 引用） -->
+      <p id="a11yBoardDesc" class="sr-only"></p>
+      <!-- 读屏可读的单行棋盘摘要挂载点：视觉上是一行小字（与 2048 主题同色），内容与 aria-label 一致；aria-live 仅播报棋盘摘要（行/列 + 最高块 + 空格数），节流 400ms，不随每帧刷新。 -->
+      <p id="gameA11y" class="game-focus-target" aria-live="polite" aria-atomic="true"></p>
 
-<!-- 无障碍：h1 之后补一个读屏可见的二级标题，避免 h1 直接跳到页脚 h3（heading-order 跳级）；视觉隐藏，不改版式。 -->
-<h2 class="sr-only">游戏棋盘与方向控制</h2>
-
-<!-- 分数：role=status / aria-live=polite 让分数变化被读屏播报；aria-atomic=false 只播报变化的数字节点，避免整行重复。
-     频控与节流、以及“棋盘摘要/结果”播报都在下方 update()/notifyGame() 里统一处理。 -->
-<p class="hud-score" role="status" aria-live="polite" aria-atomic="false">
-
-分数：<span id="score">0</span>
-
-</p>
-
-<!-- 区块：本地统计与重置：#stats 由 updateStatsDisplay() 从 localStorage 的 game2048_stats 读取 highScore/winCount 后写入；下方按钮的内联 onclick 调用 resetStats()，经确认才把两项统计归零并刷新，不影响正在进行的棋盘与当前分数。 -->
-<!-- 统计显示区域（role=status：重置统计后读屏能听到新值，#stats 文本只在统计变化时更新） -->
-<div id="stats" role="status" aria-live="polite"></div>
-<!-- 重置统计按钮 -->
-<button type="button" class="btn-reset" onclick="resetStats()">
-<img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计
-</button>
-
-<!-- 玩法提示：2026-12-29 体检修复。旧版操作方式只写在 #game 的 aria-label 与触摸监听里，手机/新玩家看不到“往哪点”。 -->
-<p class="game-tip" id="gameTip">用方向键、在棋盘上滑动，或点下方方向按钮，让相同数字合并；出现 2048 即获胜。</p>
-<!-- 2026-12-29 第五轮可点击性：把「重新开始 / 音效」从棋盘下方移到玩法提示下方的顶部操作组（同共享 .mmg-actions 规则），
-     首屏即可看到；重置统计留在分数下方。按钮 id/class/onclick 不变。 -->
-<div class="game-actions mmg-actions" role="group" aria-label="新局与音效">
-<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
-<button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-</div>
-
-<!-- 区块：4×4 棋盘容器 #game：HTML 里是空容器，update() 每次重绘都会清空后按行优先追加 16 个 .cell；触摸监听也绑定在此元素上，棋盘玩法由 #score 上方的方向按钮、document 键盘或在此区域滑动触发。 -->
-<!-- 无障碍：#game 是 role=grid + aria-label（放键盘操作说明与当前棋盘摘要的一行文字，由 applyAria() 更新，仅在内容变化时写，
-     不随每帧刷新，避免 aria-live 刷屏）；aria-describedby 指向下方 #a11yBoardDesc（视觉隐藏的完整 16 格摘要，供读屏用户按需读取）。
-     16 个 .cell 是 role=gridcell，其 aria-label 写“第X行第Y列 值 N 空/合并”，每格可聚焦（tabindex=0）以便键盘逐格查看；
-     节点只在第一次创建，之后 update() 只改文本/属性/类名，不重建 DOM，读屏与焦点不丢。触摸滑动仍绑定在 #game 上。 -->
-<div id="game" role="grid" aria-label="2048 棋盘，4 行 4 列，可用方向键或下方方向按钮移动方块" aria-describedby="a11yBoardDesc"></div>
-<!-- 视觉隐藏的棋盘完整摘要（不参与视觉排版；id 供 #game 的 aria-describedby 引用） -->
-<p id="a11yBoardDesc" class="sr-only"></p>
-<!-- 读屏可读的单行棋盘摘要挂载点：视觉上是一行小字（与 2048 主题同色），内容与 aria-label 一致；aria-live 仅播报棋盘摘要（行/列 + 最高块 + 空格数），节流 400ms，不随每帧刷新。 -->
-<p id="gameA11y" class="game-focus-target" aria-live="polite" aria-atomic="true"></p>
-
-<!-- 区块：方向操作区 .controls 与重开按钮：上/左/下/右按钮分别通过内联 onclick 调用 moveUp/moveLeft/moveDown/moveRight，下方 .restart 按钮调用 restart()；这些函数会先判 gameEnd，并由 afterMove() 决定是否生成新数字。 -->
-<!-- 无障碍：四个方向按钮补明确 aria-label（向上/向下/向左/向右），图标与 emoji 保持 aria-hidden，读屏念中文而非 emoji；
-     下方“向下”按钮的图标保持 aria-hidden，不改原有 onclick 与样式。 -->
-<div class="controls" role="group" aria-label="方向按钮">
+      <!-- 区块：方向操作区 .controls：上/左/下/右按钮分别通过内联 onclick 调用 moveUp/moveLeft/moveDown/moveRight；这些函数会先判 gameEnd，并由 afterMove() 决定是否生成新数字。 -->
+      <!-- 无障碍：四个方向按钮补明确 aria-label（向上/向下/向左/向右），图标与 emoji 保持 aria-hidden，读屏念中文而非 emoji。 -->
+      <div class="controls" role="group" aria-label="方向按钮">
 
 <button type="button" onclick="moveUp()" aria-label="向上"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 
@@ -663,7 +701,62 @@ if(localStorage.getItem("theme") !== "light"){
 <button type="button" onclick="moveRight()" aria-label="向右"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 
 </div>
+    </div>
 
+    <!-- 玩法提示：2026-12-29 体检修复。旧版操作方式只写在 #game 的 aria-label 与触摸监听里，手机/新玩家看不到“往哪点”。 -->
+    <p class="game-tip gt-note" id="gameTip">用方向键、在棋盘上滑动，或点下方方向按钮，让相同数字合并；出现 2048 即获胜。</p>
+
+    <!-- 底部动作按钮组：重新开始 → 重置统计（专属）→ 音效；按钮 id/class/onclick 不变，重置统计的内联 onclick 仍调用 resetStats()。 -->
+    <div class="gt-controls" role="group" aria-label="新局与音效">
+      <button type="button" class="restart gt-btn" onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
+      <!-- 重置统计按钮：经确认才把本地两项统计归零并刷新，不影响正在进行的棋盘与当前分数 -->
+      <button type="button" class="btn-reset gt-btn" onclick="resetStats()">
+        <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计
+      </button>
+      <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+    </div>
+  </div>
+
+  <div class="gt-info">
+    <section class="gt-info-card" aria-labelledby="mergeStatsTitle">
+      <h2 id="mergeStatsTitle">本机战绩</h2>
+      <div class="gt-stat-grid">
+        <div class="gt-stat"><span class="gt-stat__num" id="statCurrent">0</span><span class="gt-stat__label">本局分数</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statHigh">0</span><span class="gt-stat__label">历史最高</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statWin">0</span><span class="gt-stat__label">达成 2048</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statBestTile">0</span><span class="gt-stat__label">本局最高块</span></div>
+      </div>
+      <!-- 区块：本地统计：现有 #stats 仍由 updateStatsDisplay() 写入（含奖杯/礼花图标与「最高分 / 达到2048次数」原文案），
+           视觉隐藏后由上方 4 个真实统计块同步展示，读屏仍能听到原 live 区更新。 -->
+      <div id="stats" role="status" aria-live="polite" class="gt-sr"></div>
+      <p class="gt-note">只保存在当前浏览器（game2048_stats）：最高分在无路可走结算时按本局最终分数刷新；达到 2048 次数按局累计；本局最高块按当前棋盘实时统计。</p>
+    </section>
+
+    <section class="gt-info-card" aria-labelledby="mergeRulesTitle">
+      <h2 id="mergeRulesTitle">规则速览</h2>
+      <ul class="gt-rules-list">
+        <li><strong>移动与合并：</strong>方向键、棋盘滑动（≥30px）或方向按钮让所有方块同时向同一方向靠拢；相同数字相撞合并成一个，每块每步只合并一次。</li>
+        <li><strong>新方块：</strong>只有棋盘真的发生变化才算有效一步，并随机补一个新的 2；无效方向不补块。</li>
+        <li><strong>计分：</strong>每次合并把新数字累加进本局分数；开局随机放两个 2。</li>
+        <li><strong>胜利：</strong>棋盘出现 2048 即获胜，一局只计一次，之后可以继续挑战更大数字。</li>
+        <li><strong>结束：</strong>棋盘满且没有相邻同值时可走时本局结束，保存最高分、上报成绩并自动开新局。</li>
+      </ul>
+      <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">查看完整规则</button>
+      <div id="fullRules" hidden>
+        <ol class="gt-rules-list">
+          <li>棋盘固定 4×4；开局随机放两个 2，之后每个有效步骤只生成数字 2（不会生成 4）。</li>
+          <li>一次移动中多行/多列同时结算；同一行里的 2、2、2、2 向左合并为 4、4，而不是 8。</li>
+          <li>方向键也可操作：键盘方向键、触摸滑动（阈值 30px）与方向按钮共用同一套移动逻辑。</li>
+          <li>有效移动后若出现 2048 且棋盘仍有路，可继续玩；若这一步同时无路可走，也会正常结算本局。</li>
+          <li>达到 2048 次数按局累计；最高分只在本局结束时按最终分数刷新；无路可走时执行一次成绩上报。</li>
+          <li>本机统计键为 game2048_stats，只存在当前浏览器；点「重置统计」只清历史统计，不清当前棋局与当前分数。</li>
+        </ol>
+      </div>
+    </section>
+  </div>
+
+  <p class="gt-tagline">合二为一，向 2048 进发。</p>
+</div>
 </main>
 
 <!-- 区块：成绩/规则依赖与主逻辑：report.js?v=8 提供 reportScore(游戏id, 成绩)，负责本地待传队列并尝试写入排行榜；arcade-rules.js?v=1 提供纯规则全局 ArcadeRules（不碰 DOM，可在 Node 测试）。紧随其后的内联脚本在加载时立即 startGame()。 -->
@@ -1407,8 +1500,79 @@ startGame();
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=34，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
-<script src="/site-shell.js?v=34" defer></script>
+<script>
+/* 2026-12-29 第十一轮模板战绩桥（只读展示）：把本页已有的真实数据同步到「本机战绩」4 个统计块，
+ * 并让页首「规则」与信息卡「查看完整规则」控制同一块内联完整规则；不改棋盘、计分、存储或上报逻辑。 */
+(function () {
+  "use strict";
+  function setText(id, val) {
+    var el = document.getElementById(id);
+    if (el && el.textContent !== String(val)) el.textContent = String(val);
+  }
+  function syncStats() {
+    var scoreEl = document.getElementById("score");
+    var st = document.getElementById("stats");
+    var txt = st ? (st.textContent || "") : "";
+    var hi = /最高分[：:]\s*(\d+)/.exec(txt);
+    var win = /达到\s*2048\s*次数[：:]\s*(\d+)/.exec(txt);
+    var best = 0;
+    try {
+      if (typeof board !== "undefined" && board && board.length) {
+        for (var i = 0; i < board.length; i++) {
+          for (var j = 0; j < board[i].length; j++) {
+            var v = Number(board[i][j]) || 0;
+            if (v > best) best = v;
+          }
+        }
+      }
+    } catch (e) {}
+    setText("statCurrent", scoreEl ? (scoreEl.textContent || "0").trim() : "0");
+    setText("statHigh", hi ? hi[1] : 0);
+    setText("statWin", win ? win[1] : 0);
+    setText("statBestTile", best);
+  }
+  function setupRules() {
+    var panel = document.getElementById("fullRules");
+    if (!panel) return;
+    var toggles = Array.prototype.slice.call(document.querySelectorAll("[data-gt-rules-toggle]"));
+    function apply(open) {
+      if (open) panel.removeAttribute("hidden"); else panel.setAttribute("hidden", "");
+      toggles.forEach(function (b) {
+        b.setAttribute("aria-expanded", open ? "true" : "false");
+        if (b.id === "fullRulesBtn") b.textContent = open ? "收起完整规则" : "查看完整规则";
+      });
+      if (open) {
+        try {
+          var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          panel.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+        } catch (e) {
+          try { panel.scrollIntoView(); } catch (e2) {}
+        }
+      }
+    }
+    toggles.forEach(function (b) {
+      b.addEventListener("click", function () { apply(panel.hasAttribute("hidden")); });
+    });
+  }
+  function watch(el, opts) {
+    if (!el || !window.MutationObserver) return;
+    new MutationObserver(syncStats).observe(el, opts);
+  }
+  function init() {
+    setupRules();
+    syncStats();
+    watch(document.getElementById("score"), { childList: true, characterData: true, subtree: true });
+    watch(document.getElementById("stats"), { childList: true, characterData: true, subtree: true });
+    watch(document.getElementById("game"), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
+    setInterval(syncStats, 700);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
+  else init();
+})();
+</script>
+
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=35，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
+<script src="/site-shell.js?v=35" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>

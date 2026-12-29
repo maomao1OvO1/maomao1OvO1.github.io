@@ -38,7 +38,11 @@
     ];
     containers.forEach(function (sel) {
       try {
-        Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) { el.classList.add("mmg-actions"); });
+        Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) {
+          // 第十一轮：统一模板（gt-actions/gt-controls）自带居中/间距，不再叠加强制 flex-end 的旧 .mmg-actions。
+          if (el.closest && el.closest(".gt-actions, .gt-controls")) return;
+          el.classList.add("mmg-actions");
+        });
       } catch (e) {}
     });
     // 飞行棋规则：原“关闭”文字按钮改成右上角 44px SVG ×（保留 id/事件/焦点；底部“知道了”仍是主按钮）

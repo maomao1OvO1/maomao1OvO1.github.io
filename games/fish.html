@@ -25,10 +25,10 @@
              保存 "light" 才不加 dark-mode，默认深色；其上还有 data-mm-theme-sync 首帧同步脚本）。
              draw() 每帧读 body.dark-mode 选 bg_dark / bg_light 或兜底色，CSS 画布底色同步。
      【页面接入、区块索引与维护】
-       · 加载顺序：<head> 依次加载 site-config.js?v=10、defer gate.js?v=6、site-icons.css?v=1、
+       · 加载顺序：<head> 依次加载 site-config.js?v=11、defer gate.js?v=6、site-icons.css?v=1、
          defer site-icons.js?v=1（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=8
          （位于 main 之后、主脚本之前，提供 reportScore()，主脚本执行时已就绪）、样式 bg.css?v=8、
-         responsive.css?v=4、site-system.css?v=27；末尾 defer site-shell.js?v=34 提供全站外壳；
+         responsive.css?v=4、site-system.css?v=28；末尾 defer site-shell.js?v=35 提供全站外壳；
          主内联脚本在最后同步执行。
        · 主要 DOM：<main id="gameMain"> 包住游戏主体（site-shell 的 header/footer 在 main 之外）；
          canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score 当前分数、#stats 最高分、#info 顶部
@@ -55,7 +55,7 @@
 <html lang="zh-CN">
 
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -208,9 +208,45 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
 <link rel="stylesheet" href="/site-icons.css?v=1">
@@ -541,10 +577,21 @@
         }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；本页画布/鱼群/软陶画板美术仍由上方 style 保留） -->
+<link rel="stylesheet" href="/games/game-template.css?v=1">
+<script src="/games/game-template.js?v=1" defer></script>
+<style>
+/* 第十一轮模板适配：只清掉旧 main 留白与旧 HUD 小牌嵌套样式，画布、鱼群与按钮美术沿用上方 fish-* 规则。 */
+body.gt-page main#gameMain.gt-main { padding: 0; }
+body.gt-page .gt-actions.fish-actions.mmg-actions { justify-content: center; }
+body.gt-page .gt-status-bar #fishStatus,
+body.gt-page .gt-status-bar #info.fish-hint { width: auto; max-width: 100%; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--gt-ink2); font-size: 12.5px; line-height: 1.55; }
+body.gt-page .gt-card .fish-stage { margin: 0 auto; }
+</style>
 </head>
 
-<body>
+<body class="gt-page" data-game-id="fish">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 
@@ -560,36 +607,48 @@
 <!-- 区块：返回大厅与顶部 HUD：.back-home 链接到 ../games.html；#info 含操作提示与 #score，后者在吃鱼时由 update() 更新 textContent，也在 restart() 中清零。 -->
 <!-- 返回小游戏列表页的链接 -->
 <!-- 无障碍：游戏主体包进 <main id="gameMain"> landmark（不改 id/class/脚本选择器；site-shell 的 header/footer 在 main 之外），并配视觉隐藏的 .game-sr-only h2 修复标题层级。 -->
-<main id="gameMain">
-<a href="../games.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-game-gamepad.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 返回小游戏</a>
+<main id="gameMain" class="gt-main">
+<div class="gt-shell">
+  <div class="gt-topline">
+    <div>
+      <p class="gt-crumb"><a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">游戏大厅</a><span aria-hidden="true">/</span><b data-gt-current>大鱼吃小鱼</b></p>
+      <p class="gt-kicker">小游戏 · 星屑软陶</p>
+    </div>
+    <a class="gt-back" href="../games.html">← 返回游戏大厅</a>
+  </div>
 
-<!-- 页面标题与顶部操作提示（移动鼠标/手指可控制鱼；【无障碍 P1-12】补一句键盘操作说明） -->
-<h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-fish.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 大鱼吃小鱼</h1>
-<div class="fish-hud">
-  <div class="fish-hud-row">
-    <p class="fish-score-chip">分数：<span id="score">0</span></p>
-    <!-- 最高分统计容器（updateStatsDisplay 写入） -->
-    <div id="stats"></div>
-  </div>
-  <!-- 操作提示：鼠标/手指拖动、方向键/WASD、空格暂停（原文案压缩为一行，含义不变） -->
-  <p id="info" class="fish-hint"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-mouse.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 移动鼠标 / 手指拖动，或用方向键 / WASD 移动 · 空格暂停</p>
-  <div class="fish-actions">
-    <!-- 重置最高分按钮（onclick 仍调用 resetStats） -->
-    <button type="button" class="fish-btn fish-btn--pink" onclick="resetStats()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分</button>
-    <!-- 重新开始按钮（onclick 仍调用 restart） -->
-    <button type="button" class="fish-btn fish-btn--gold" onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
-    <!-- 暂停 / 继续按钮：≥44px，aria-pressed 状态；等价于按空格键 -->
-    <button type="button" class="fish-btn fish-btn--violet" id="pauseBtn" aria-pressed="false">暂停</button>
-    <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
-  </div>
-  <!-- 状态播报区：role=status aria-live=polite，文字由 setStatusText() 节流写入 -->
-  <p id="fishStatus" role="status" aria-live="polite" aria-atomic="true">游戏开始：用鼠标或手指拖动，或方向键 / WASD 移动</p>
-</div>
+  <header class="gt-hero">
+    <!-- 标题保留原 h1 与站点原创小鱼图标（不改图标）；模式标签改由统一模板 .gt-mode 呈现 -->
+    <h1 class="gt-title">
+      <img class="gt-icon mm-emoji-icon" src="/assets/icons/icon-game-fish.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">
+      <span>大鱼吃小鱼</span>
+      <span class="gt-mode">单机</span>
+    </h1>
+    <p class="gt-lead">鼠标或手指拖动、方向键 / WASD 控制紫色小鱼：吃掉更小的鱼会变大，撞上比自身大 1.2 倍以上的鱼会结束本局。</p>
+    <!-- 【无障碍 P1-12】画布标题保留为视觉隐藏的二级标题 -->
+    <h2 class="game-sr-only">大鱼吃小鱼游戏画布</h2>
+    <div class="gt-actions fish-actions">
+      <button type="button" class="gt-btn gt-btn--soft" id="rulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">规则</button>
+    </div>
+  </header>
+
+  <div class="gt-play">
+    <!-- 状态条：操作提示 #info 与状态播报 #fishStatus（role=status aria-live=polite，文字由 setStatusText() 节流写入） -->
+    <div class="gt-status-bar">
+      <!-- 当前分数：吃鱼时由 update() 更新 #score，restart() 清零 -->
+      <p class="fish-score-chip">分数：<span id="score">0</span></p>
+      <!-- 操作提示：鼠标/手指拖动、方向键/WASD、空格暂停（原文案压缩为一行，含义不变） -->
+      <p id="info" class="fish-hint"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-mouse.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 移动鼠标 / 手指拖动，或用方向键 / WASD 移动 · 空格暂停</p>
+      <!-- 状态播报区：role=status aria-live=polite，文字由 setStatusText() 节流写入 -->
+      <p id="fishStatus" role="status" aria-live="polite" aria-atomic="true">游戏开始：用鼠标或手指拖动，或方向键 / WASD 移动</p>
+    </div>
+
+    <!-- 主面板卡片：包住原画布外框；分数与可视化统计在下方「本机战绩」 -->
+    <div class="gt-card">
 
 <!-- 区块：游戏画布 #gameCanvas：width/height=800 是逻辑坐标，由 draw() 在上面的 2D 上下文绘制；实际显示由 CSS 等比缩放，setTarget() 负责把鼠标/触摸位置换算回逻辑坐标。
      【无障碍 P1-12 / P2-17】canvas 不是装饰：role="img" + aria-label 描述画面内容与操作方式；
      标签内 fallback 文字在无 ARIA 支持的旧浏览器/读屏里也能读到。canvas 可聚焦（tabindex=0）以便键盘玩家直接用方向键操作。 -->
-<h2 class="game-sr-only">大鱼吃小鱼游戏画布</h2>
 <!-- 游戏画布：逻辑尺寸 800x800 -->
 <div class="fish-stage">
 <canvas id="gameCanvas" width="800" height="800" tabindex="0" role="img" aria-label="大鱼吃小鱼游戏画面：你的紫色小鱼在画面中间，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键或 WASD 移动，空格暂停或继续；也可以用鼠标或手指拖动。">大鱼吃小鱼游戏画面：紫色小鱼是玩家，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键 / WASD 移动，空格暂停或继续，也可以用鼠标或手指拖动。</canvas>
@@ -598,6 +657,59 @@
      画布游戏的视觉识别仍依赖指针/屏幕，已在报告「遗留」中说明。 -->
 <p class="fish-sr-only" id="fishKeysHelp">键盘操作：方向键或 WASD 让玩家鱼持续朝该方向游，松开后减速停下；空格键暂停或继续；暂停时所有鱼和玩家都静止不动。Tab 可聚焦画布、暂停按钮、重新开始与重置最高分按钮。被大鱼吃掉后会弹出结算面板，可用 Tab 切换按钮、Enter 确认，Esc 关闭。</p>
 
+    </div>
+
+    <!-- 底部动作按钮组：重新开始 → 暂停（专属）→ 重置最高分（专属）→ 音效；原 id/onclick 不变 -->
+    <div class="gt-controls" role="group" aria-label="游戏操作">
+      <!-- 重新开始按钮（onclick 仍调用 restart） -->
+      <button type="button" class="fish-btn fish-btn--gold gt-btn" onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+      <!-- 暂停 / 继续按钮：≥44px，aria-pressed 状态；等价于按空格键 -->
+      <button type="button" class="fish-btn fish-btn--violet gt-btn" id="pauseBtn" aria-pressed="false">暂停</button>
+      <!-- 重置最高分按钮（onclick 仍调用 resetStats） -->
+      <button type="button" class="fish-btn fish-btn--pink gt-btn" onclick="resetStats()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分</button>
+      <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+    </div>
+  </div>
+
+  <div class="gt-info">
+    <section class="gt-info-card" aria-labelledby="fishStatsTitle">
+      <h2 id="fishStatsTitle">本机战绩</h2>
+      <div class="gt-stat-grid">
+        <div class="gt-stat"><span class="gt-stat__num" id="statCurrent">0</span><span class="gt-stat__label">本局分数</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statHigh">0</span><span class="gt-stat__label">历史最高</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statFish">15</span><span class="gt-stat__label">鱼群数量</span></div>
+        <div class="gt-stat"><span class="gt-stat__num" id="statSize">20</span><span class="gt-stat__label">玩家半径</span></div>
+      </div>
+      <!-- 最高分统计容器：现有 #stats 仍由 updateStatsDisplay() 写入「🏆 最高分：N」，视觉隐藏后由上方统计块同步展示，读屏仍可读到原内容 -->
+      <div id="stats" class="gt-sr"></div>
+      <p class="gt-note">只保存在当前浏览器（fish_high_score）：吃鱼时本局分数 +1，最高分在结算时按本局最终分数刷新；鱼群数量与玩家半径取自页面只读状态，初始半径 20、上限 50。</p>
+    </section>
+
+    <section class="gt-info-card" aria-labelledby="fishRulesTitle">
+      <h2 id="fishRulesTitle">规则速览</h2>
+      <ul class="gt-rules-list">
+        <li><strong>操作：</strong>移动鼠标 / 手指拖动，或用方向键 / WASD 移动；空格或「暂停」按钮暂停 / 继续。</li>
+        <li><strong>吃小鱼：</strong>玩家初始半径 20、上限 50；吃掉半径小于自身 1/1.2 的鱼 +1 分，并按被吃鱼面积的 30% 成长。</li>
+        <li><strong>躲大鱼：</strong>撞上比自身大 1.2 倍以上、且已过入场保护期的鱼，本局结束。</li>
+        <li><strong>鱼群：</strong>开局 15 条，游戏中维持 15~22 条；画面绿色环为可吃、白色环为危险。</li>
+        <li><strong>成绩：</strong>被吃时调用 reportScore("fish", 分数) 上报一次；最高分只保存在当前浏览器。</li>
+      </ul>
+      <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">查看完整规则</button>
+      <div id="fullRules" hidden>
+        <ol class="gt-rules-list">
+          <li>玩家鱼由鼠标 / 单指拖动设置目标点，按固定 60Hz 物理步长平滑移向目标；方向键 / WASD 可持续给出方向，松开后减速停下。</li>
+          <li>碰撞按两鱼圆心距离小于半径和结算：半径比超过 1.2 判「吃掉」或「被吃」，否则做双向位置分离。</li>
+          <li>吃掉更小的鱼 +1 分，按被吃鱼面积的 30% 成长，半径上限 50；可吃环与危险环只是视觉提示。</li>
+          <li>新鱼出生会避开玩家与现有鱼，并带 150 帧入场保护；只有 normal 性格的鱼会追猎，追猎玩家前另有 600 帧冷静期。</li>
+          <li>被大鱼吃掉后本局结束，弹出结算面板并上报成绩一次；「再来一局」重开，「关闭」或 Esc 关闭面板。</li>
+          <li>「重置最高分」只清历史最高分，不影响正在进行的一局；「重新开始」重置本局分数、鱼群与玩家半径。</li>
+        </ol>
+      </div>
+    </section>
+  </div>
+
+  <p class="gt-tagline">吃小鱼，变大鱼，别被更大的鱼吃掉。</p>
+</div>
 </main>
 
 <!-- 【无障碍 P1-12】被吃后的结算面板：role=dialog，标题/说明用 aria-labelledby / aria-describedby 关联，焦点进入「再来一局」，关闭后回到触发点。
@@ -2364,8 +2476,73 @@
     restart();
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=34，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
-<script src="/site-shell.js?v=34" defer></script>
+<script>
+/* 2026-12-29 第十一轮模板战绩桥（只读展示）：把本页已有的真实数据同步到「本机战绩」4 个统计块，
+ * 并让页首「规则」与信息卡「查看完整规则」控制同一块内联完整规则；不改画布、鱼群 AI、碰撞、存储或上报。 */
+(function () {
+  "use strict";
+  function setText(id, val) {
+    var el = document.getElementById(id);
+    if (el && el.textContent !== String(val)) el.textContent = String(val);
+  }
+  function syncStats() {
+    var scoreEl = document.getElementById("score");
+    var st = document.getElementById("stats");
+    var hi = /最高分[：:]\s*(\d+)/.exec(st ? (st.textContent || "") : "");
+    var fishCount = null, radius = null;
+    try {
+      if (window.MMFishDebug && typeof window.MMFishDebug.snapshot === "function") {
+        var snap = window.MMFishDebug.snapshot();
+        fishCount = snap.fishes ? snap.fishes.length : null;
+        radius = snap.player ? Math.round(snap.player.r * 10) / 10 : null;
+      }
+    } catch (e) {}
+    setText("statCurrent", scoreEl ? (scoreEl.textContent || "0").trim() : "0");
+    setText("statHigh", hi ? hi[1] : 0);
+    setText("statFish", fishCount === null ? "—" : fishCount);
+    setText("statSize", radius === null ? "—" : radius);
+  }
+  function setupRules() {
+    var panel = document.getElementById("fullRules");
+    if (!panel) return;
+    var toggles = Array.prototype.slice.call(document.querySelectorAll("[data-gt-rules-toggle]"));
+    function apply(open) {
+      if (open) panel.removeAttribute("hidden"); else panel.setAttribute("hidden", "");
+      toggles.forEach(function (b) {
+        b.setAttribute("aria-expanded", open ? "true" : "false");
+        if (b.id === "fullRulesBtn") b.textContent = open ? "收起完整规则" : "查看完整规则";
+      });
+      if (open) {
+        try {
+          var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          panel.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+        } catch (e) {
+          try { panel.scrollIntoView(); } catch (e2) {}
+        }
+      }
+    }
+    toggles.forEach(function (b) {
+      b.addEventListener("click", function () { apply(panel.hasAttribute("hidden")); });
+    });
+  }
+  function watch(el) {
+    if (!el || !window.MutationObserver) return;
+    new MutationObserver(syncStats).observe(el, { childList: true, characterData: true, subtree: true });
+  }
+  function init() {
+    setupRules();
+    syncStats();
+    watch(document.getElementById("score"));
+    watch(document.getElementById("stats"));
+    setInterval(syncStats, 900);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
+  else init();
+})();
+</script>
+
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=35，提供全站导航等外壳；不参与本页 gameOver 结算或画布绘制。 -->
+<script src="/site-shell.js?v=35" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>

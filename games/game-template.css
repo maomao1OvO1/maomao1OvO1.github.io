@@ -1,0 +1,460 @@
+/* ============================================================================
+   games/game-template.css —— 13 款小游戏统一页面模板（2026-12-29 第十一轮）
+   参考稿：games/xiangqi.html（中国象棋）整页骨架，所有游戏页共用同一套外壳/组件：
+   页首（kicker/面包屑/返回、居中图标+标题+模式标签+简介、页首操作组：规则/联机）→
+   状态条 + 圆角玻璃棋盘/主面板卡片 → 底部动作按钮组 → 两栏信息卡（本机战绩 / 规则速览）→
+   短标语 + 全站页脚（site-shell 注入）。游戏自己的棋盘/棋子/卡牌/插画/图标原样保留，
+   只把外层结构与组件收敛到本文件；各页仍可保留自己的棋盘/棋子样式。
+   命名：gt-*（game template）。修饰用 --primary/--soft/--gold/--danger/--teal。
+   ========================================================================== */
+body.gt-page {
+  --gt-ink: #f3eeff;
+  --gt-ink2: #c9bfe0;
+  --gt-muted: #a79fba;
+  --gt-gold: #ffd36e;
+  --gt-gold-strong: #ffbf4d;
+  --gt-teal: #7fe6d4;
+  --gt-pink: #ff9bb8;
+  --gt-panel-a: rgba(42, 28, 70, .82);
+  --gt-panel-b: rgba(22, 15, 40, .90);
+  --gt-card-line: rgba(214, 196, 255, .18);
+  --gt-line: rgba(214, 196, 255, .14);
+  --gt-tile-bg: rgba(255, 255, 255, .055);
+  --gt-glass-hi: rgba(255, 255, 255, .10);
+  --gt-soft-a: #5a3f92;
+  --gt-soft-b: #3a2766;
+  --gt-focus: #ffd36e;
+  --gt-shadow: rgba(4, 2, 12, .45);
+  position: relative;
+  margin: 0;
+  padding: 0;
+  color: var(--gt-ink);
+  background-color: #120d20;
+  background-image:
+    radial-gradient(900px 520px at 12% -6%, rgba(124, 82, 214, .32), transparent 62%),
+    radial-gradient(760px 520px at 96% 12%, rgba(72, 178, 190, .16), transparent 60%),
+    linear-gradient(165deg, #1a1030 0%, #120d20 55%, #0d0a17 100%);
+  background-repeat: no-repeat;
+  font-family: var(--mm-font, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+}
+html[data-theme="light"] body.gt-page:not(.dark-mode),
+body.gt-page:not(.dark-mode) {
+  --gt-ink: #2a2140;
+  --gt-ink2: #5a4d78;
+  --gt-muted: #756a8f;
+  --gt-gold: #a9701a;
+  --gt-gold-strong: #8a5a12;
+  --gt-teal: #1f7f74;
+  --gt-pink: #b23a5e;
+  --gt-panel-a: rgba(255, 255, 255, .86);
+  --gt-panel-b: rgba(246, 240, 255, .88);
+  --gt-card-line: rgba(88, 62, 140, .18);
+  --gt-line: rgba(88, 62, 140, .14);
+  --gt-tile-bg: rgba(255, 255, 255, .62);
+  --gt-glass-hi: rgba(255, 255, 255, .6);
+  --gt-soft-a: #efe6ff;
+  --gt-soft-b: #d9c8fb;
+  --gt-focus: #6b45c9;
+  --gt-shadow: rgba(80, 56, 130, .18);
+  background-color: #f4efff;
+  background-image:
+    radial-gradient(900px 520px at 10% -8%, rgba(154, 118, 232, .22), transparent 62%),
+    radial-gradient(760px 520px at 96% 10%, rgba(88, 190, 190, .14), transparent 60%),
+    linear-gradient(165deg, #fbf8ff 0%, #f1ebff 55%, #ece4fb 100%);
+}
+body.gt-page a { color: inherit; }
+body.gt-page button { font-family: inherit; }
+body.gt-page :where(a, button, [role="button"], input, select, textarea):focus-visible {
+  outline: 3px solid var(--gt-focus);
+  outline-offset: 3px;
+}
+body.gt-page .mm-back-home { z-index: 1250; }
+.gt-sr {
+  position: absolute !important;
+  width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---------- 外壳 / 页首 ---------- */
+.gt-main {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+.gt-shell {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) clamp(14px, 2vw, 24px);
+  box-sizing: border-box;
+}
+
+/* 页面自带模板面包屑；隐藏 site-shell 的全站面包屑，避免两套面包屑（标准模板：面包屑在 kicker 上方）。 */
+body.gt-page .mm-crumbs { display: none !important; }
+.gt-topline .gt-crumb { margin: 0 0 2px; }
+.gt-topline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.gt-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: .06em;
+  color: var(--gt-ink2);
+}
+.gt-kicker::before {
+  content: "";
+  width: 9px; height: 9px; flex: none;
+  background: var(--gt-gold-strong);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+}
+.gt-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--gt-muted);
+}
+.gt-crumb a { color: var(--gt-ink2); text-decoration: none; }
+.gt-crumb a:hover { color: var(--gt-ink); text-decoration: underline; }
+.gt-crumb b { color: var(--gt-ink); font-weight: 700; }
+.gt-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--gt-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--gt-gold-strong);
+  text-underline-offset: 4px;
+  border-radius: 8px;
+  touch-action: manipulation;
+}
+.gt-hero {
+  position: relative;
+  padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px);
+  text-align: center;
+}
+.gt-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  margin: 8px 0 8px;
+  font-size: clamp(26px, 3.4vw, 40px);
+  font-weight: 900;
+  line-height: 1.25;
+  color: var(--gt-ink);
+  letter-spacing: .01em;
+}
+.gt-title .gt-icon {
+  width: clamp(44px, 5.2vw, 68px);
+  height: clamp(44px, 5.2vw, 68px);
+  flex: none;
+  border-radius: 22%;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .35));
+}
+.gt-mode {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border: 1px solid var(--gt-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .06);
+  color: var(--gt-ink2);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  letter-spacing: .02em;
+}
+body.gt-page:not(.dark-mode) .gt-mode { background: rgba(255, 255, 255, .55); }
+.gt-lead {
+  max-width: 800px;
+  margin: 0 auto;
+  font-size: clamp(12.5px, 1.2vw, 14px);
+  line-height: 1.75;
+  color: var(--gt-ink2);
+}
+.gt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.gt-actions .mm-online-entry { margin: 0; }
+
+/* ---------- 主面板 / 状态条 / 控件 / 玻璃卡片 ---------- */
+.gt-play {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  text-align: center;
+}
+.gt-card {
+  position: relative;
+  padding: clamp(12px, 1.6vw, 18px);
+  border: 1px solid var(--gt-card-line);
+  border-radius: 24px;
+  background: linear-gradient(158deg, var(--gt-panel-a), var(--gt-panel-b));
+  color: var(--gt-ink);
+  box-shadow:
+    0 12px 26px var(--gt-shadow),
+    inset 0 1px 0 var(--gt-glass-hi),
+    inset 0 -1px 0 rgba(28, 10, 40, .10);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  backdrop-filter: blur(14px) saturate(130%);
+}
+.gt-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  width: 100%;
+  max-width: 620px;
+  min-height: 46px;
+  margin: 0 auto 10px;
+  padding: 8px 14px;
+  border: 1px solid var(--gt-card-line);
+  border-radius: 18px;
+  background: linear-gradient(158deg, var(--gt-panel-a), var(--gt-panel-b));
+  color: var(--gt-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+}
+.gt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px auto 0;
+  padding: 0;
+}
+.gt-note {
+  margin: 10px auto 0;
+  max-width: 660px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--gt-muted);
+  text-align: center;
+}
+
+/* ---------- 统一按钮（与既有 .mm-btn 叠加时本类优先；新页面直接使用） ---------- */
+.gt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--gt-soft-a), var(--gt-soft-b));
+  color: var(--gt-ink);
+  font-size: 13.5px;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: .01em;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 3px 0 rgba(20, 10, 36, .38), inset 0 1px 0 var(--gt-glass-hi);
+  transition: transform .12s ease, filter .15s ease, box-shadow .15s ease;
+}
+.gt-btn:hover { filter: brightness(1.07); }
+.gt-btn:active { transform: translateY(1px); box-shadow: 0 1px 0 rgba(20, 10, 36, .38), inset 0 1px 0 var(--gt-glass-hi); }
+.gt-btn[disabled], .gt-btn[aria-disabled="true"] {
+  opacity: .55;
+  cursor: not-allowed;
+  filter: grayscale(.25);
+  box-shadow: none;
+}
+.gt-btn svg, .gt-btn .mm-emoji-icon { width: 18px; height: 18px; flex: none; }
+.gt-btn--primary {
+  border-color: rgba(255, 255, 255, .16);
+  background: linear-gradient(180deg, #7f62c9, #53358f);
+  color: #fff;
+}
+.gt-btn--gold {
+  border-color: rgba(120, 78, 16, .35);
+  background: linear-gradient(180deg, #ffe7a8, #f2b74c 55%, #d9932b);
+  color: #3a2408;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .35);
+}
+.gt-btn--danger {
+  border-color: rgba(120, 24, 48, .35);
+  background: linear-gradient(180deg, #ffa8bd, #e15a78 55%, #c53f5f);
+  color: #37101b;
+}
+.gt-btn--teal {
+  border-color: rgba(18, 80, 72, .32);
+  background: linear-gradient(180deg, #9ff0e3, #38b3a3 55%, #22897d);
+  color: #0c322e;
+}
+.gt-btn--soft {
+  border-color: var(--gt-line);
+  background: linear-gradient(180deg, var(--gt-soft-a), var(--gt-soft-b));
+  color: var(--gt-ink);
+}
+body.gt-page:not(.dark-mode) .gt-btn { color: var(--gt-ink); }
+body.gt-page:not(.dark-mode) .gt-btn--gold { color: #3a2408; }
+body.gt-page:not(.dark-mode) .gt-btn--danger { color: #37101b; }
+body.gt-page:not(.dark-mode) .gt-btn--teal { color: #0c322e; }
+body.gt-page:not(.dark-mode) .gt-btn--primary { color: #fff; }
+
+/* ---------- 两栏信息卡：本机战绩 / 规则速览 ---------- */
+.gt-info {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(10px, 1.4vw, 16px);
+  width: 100%;
+  max-width: 940px;
+  margin: clamp(14px, 2vw, 22px) auto 0;
+  text-align: left;
+}
+.gt-info-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: clamp(14px, 1.7vw, 18px);
+  border: 1px solid var(--gt-card-line);
+  border-radius: 22px;
+  background: linear-gradient(158deg, var(--gt-panel-a), var(--gt-panel-b));
+  color: var(--gt-ink);
+  box-shadow: 0 12px 26px var(--gt-shadow), inset 0 1px 0 var(--gt-glass-hi);
+  -webkit-backdrop-filter: blur(14px) saturate(132%);
+  backdrop-filter: blur(14px) saturate(132%);
+}
+.gt-info-card > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--gt-ink);
+}
+.gt-info-card > h2::before {
+  content: "";
+  width: 11px; height: 11px; flex: none;
+  background: var(--gt-gold-strong);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+}
+.gt-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.gt-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 3px 7px;
+  border: 1px solid var(--gt-line);
+  border-radius: 14px;
+  background: var(--gt-tile-bg);
+  box-shadow: inset 0 1px 0 var(--gt-glass-hi);
+  text-align: center;
+}
+.gt-stat__num {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--gt-ink);
+  font-variant-numeric: tabular-nums;
+}
+.gt-stat__label { font-size: 11px; line-height: 1.4; color: var(--gt-muted); }
+.gt-info-card .gt-note { margin: 0; max-width: none; font-size: 12px; line-height: 1.7; color: var(--gt-muted); text-align: left; }
+.gt-info-card .gt-note strong { color: var(--gt-ink2); }
+.gt-rules-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--gt-ink2);
+}
+.gt-rules-list li { position: relative; padding-left: 14px; }
+.gt-rules-list li::before {
+  content: "";
+  position: absolute; left: 2px; top: .62em;
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--gt-gold-strong);
+}
+.gt-rules-list strong { color: var(--gt-ink); }
+.gt-info-card .gt-btn { align-self: flex-start; margin-top: auto; }
+.gt-tagline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 940px;
+  margin: clamp(10px, 1.4vw, 16px) auto 0;
+  padding: 10px 16px;
+  border: 1px solid var(--gt-line);
+  border-radius: 18px;
+  background: linear-gradient(158deg, var(--gt-panel-a), var(--gt-panel-b));
+  color: var(--gt-ink2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: center;
+}
+.gt-tagline::before, .gt-tagline::after {
+  content: "";
+  width: 8px; height: 8px; flex: none;
+  background: var(--gt-gold-strong);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+}
+
+/* 页面专属旧外层若仍留在 DOM 中，统一隐藏（只隐藏明确的旧 hero/旧返回；不动棋盘/脚本容器） */
+.gt-page .gt-old-hide,
+.gt-page [data-gt-old] { display: none !important; }
+
+@media (max-width: 760px) {
+  .gt-info { grid-template-columns: 1fr; }
+  .gt-controls { gap: 8px; }
+  .gt-btn { padding: 10px 14px; font-size: 13px; }
+  .gt-shell { padding-left: 12px; padding-right: 12px; }
+}
+@media (max-width: 420px) {
+  .gt-actions { gap: 6px; }
+  .gt-stat__num { font-size: 19px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gt-btn { transition: none; }
+  body.gt-page { background-image: none; }
+}

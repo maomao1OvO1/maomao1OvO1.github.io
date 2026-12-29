@@ -38,7 +38,7 @@ test('三页联机动作协议与现有共享规则模块保持一致（静态�
   assert.match(JUNQI, /sendAction\(\{ type: "move", from: from, to: to \}\)/, '军旗移动动作');
   assert.match(xiangqi, /sendAction\(\{ type: "move", from: from, to: to \}\)/, '象棋移动动作');
   for (const [name, html] of [['airplane', airplane], ['junqi', JUNQI], ['xiangqi', xiangqi]]) {
-    assert.match(html, /online-client\.js\?v=4/, name + ' 仍使用共享联机客户端');
+    assert.match(html, /online-client\.js\?v=5/, name + ' 仍使用共享联机客户端');
   }
 });
 

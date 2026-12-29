@@ -25,7 +25,7 @@
     · 音效：/js/game-sfx.js?v=3，本页专属 junqi/flip、move、capture、engineer、bomb、
       flag、win、lose、draw（common/ui-click/toggle/error 仅用于通用按钮与错误）与共享 .game-sfx-toggle。
     · 本地存储：只写 junqi_stats_v1（{version:1, games}）记本机完成局数，不上榜。
-    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=4 负责联机入口/双入口弹窗、
+    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=5 负责联机入口/双入口弹窗、
       游客与账号身份、大厅、邀请、开始/踢人/离开、共享对局条（求和/认输）；本页只做
       房间状态适配。渲染只消费 room.state（后端按 room.you.seat 脱敏的 publicView），
       绝不把本地权威 state 或完整布阵当成联机视图；点击己方棋子→合法落点后向服务器发
@@ -39,17 +39,17 @@
       高光/内阴影、陶土底沿、四角星/星屑、青绿/粉/金）；无 emoji 美术、无外链
       图片/字体/图标库、无真实军队徽记。仅引用 root 生成的
       /assets/icons/icon-game-junqi.png 与 OG 分享图 /assets/share/og-junqi.png?v=1。
-  【入口与依赖】head：site-config.js?v=10、gate.js?v=6（defer）、bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1（+ defer
+  【入口与依赖】head：site-config.js?v=11、gate.js?v=6（defer）、bg.css?v=8、
+    responsive.css?v=4、site-system.css?v=28、site-icons.css?v=1（+ defer
     site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=3、
-    /js/online-client.js?v=4、本页脚本、/site-shell.js?v=34（defer）。无 report.js。
+    /js/online-client.js?v=5、本页脚本、/site-shell.js?v=35（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
     清空/inert；不要引入外部图片、emoji 美术或成绩上报。
   ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -79,9 +79,45 @@
 <meta name="twitter:description" content="经典二人 25 子军旗/陆战棋：星屑软陶棋盘，暗棋遮屏、明棋练习；支持本地双人同屏与联机（免登录游客/站内账号）。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-junqi.png?v=1">
 
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 
@@ -494,37 +530,58 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 }
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；棋盘、软陶棋子、遮屏、玩家/战报面板美术仍由上方 style 保留） -->
+<link rel="stylesheet" href="/games/game-template.css?v=1">
+<style>
+/* 第十一轮模板适配：军旗的对局区是“棋盘 + 对局速览/战报/图例/上手”双栏（保留原内部结构），
+   外层主容器放宽到 1040；页首的软陶装饰牌保留原 jq-hero-art，宽屏贴在标题右侧、窄屏隐藏。 */
+body.gt-page .gt-play.gt-play--wide { max-width: 1040px; }
+body.gt-page .jq-layout { text-align: left; }
+body.gt-page .gt-stat__num--text { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; word-break: break-word; }
+@media (min-width: 1200px) {
+  /* 宽屏才放页首装饰牌：同时把简介收窄到 520，避免装饰牌压住居中的简介文字 */
+  body.gt-page .gt-hero > .gt-lead { max-width: 520px; }
+  body.gt-page .gt-hero > .jq-hero-art { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+}
+@media (max-width: 1199px) {
+  body.gt-page .gt-hero > .jq-hero-art { display: none; }
+}
+</style>
 </head>
 
-<body class="mm-page jq-page">
+<body class="mm-page gt-page jq-page" data-game-id="junqi">
 <!-- 主题首帧同步（默认深色）：与全站其它页面一致，只有明确保存 light 才不加 dark-mode。 -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <script>
 /* 主题恢复兜底：localStorage.theme 只有明确为 light 才保持浅色，其余默认深色；只读存储，不写。 */
 try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add("dark-mode"); } }catch(e){ document.body.classList.add("dark-mode"); }
 </script>
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 
-<main id="jq-main" class="jq-main">
+<main id="jq-main" class="jq-main gt-main">
   <a class="jq-skip" href="#jq-board">跳到棋盘</a>
-
-  <!-- 区块：页首标题 / 入口 / 装饰软陶组 -->
-  <section class="jq-hero" aria-labelledby="jq-title">
-    <div class="jq-hero-copy">
-      <p class="jq-kicker">星屑软陶 · 陆战棋</p>
-      <h1 id="jq-title">
-        <img class="jq-hero-icon" src="/assets/icons/icon-game-junqi.png" alt="" width="68" height="68" decoding="async">
-        <span class="jq-hero-name">军旗</span>
-        <span class="jq-hero-tag">经典二人 · 25 子暗棋</span>
-      </h1>
-      <p class="jq-lead">陆战棋：行营、大本营、铁路与公路都按通行经典规则。支持本地双人同屏与联机模式（免登录游客 / 站内账号）；本地默认暗棋遮屏，双方各 25 子随机布阵，也可以切到明棋练习，慢慢学规则。</p>
-      <div class="jq-hero-actions">
-        <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../games.html">← 返回游戏大厅</a>
-        <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" data-open-rules data-game-sfx-click="common/ui-click">规则与版本差异</button>
+  <div class="gt-shell">
+    <div class="gt-topline">
+      <div>
+        <p class="gt-crumb"><a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">游戏大厅</a><span aria-hidden="true">/</span><b data-gt-current>军旗</b></p>
+        <p class="gt-kicker">小游戏 · 星屑软陶</p>
       </div>
+      <a class="gt-back" href="../games.html">← 返回游戏大厅</a>
     </div>
-    <div class="jq-hero-art" aria-hidden="true">
+
+    <header class="gt-hero">
+      <h1 class="gt-title" id="jq-title">
+        <img class="gt-icon" src="/assets/icons/icon-game-junqi.png" alt="" width="96" height="96" decoding="async">
+        <span>军旗</span>
+        <span class="gt-mode">本地多人 · 联机</span>
+      </h1>
+      <p class="gt-lead">陆战棋：行营、大本营、铁路与公路都按通行经典规则。支持本地双人同屏与联机模式（免登录游客 / 站内账号）；本地默认暗棋遮屏，双方各 25 子随机布阵，也可以切到明棋练习，慢慢学规则。</p>
+      <!-- 2026-12-29 第十一轮：规则入口（保留 id jq-rules-btn）+ 联机入口；原棋盘卡内的“规则”按钮与“重新布阵”等底部按钮合并到统一操作组。 -->
+      <div class="gt-actions">
+        <button type="button" class="gt-btn gt-btn--soft" id="jq-rules-btn" data-open-rules data-game-sfx-click="common/ui-click">规则与版本差异</button>
+        <!-- 联机入口由共享 /js/online-client.js 渲染（buttonContainer = .gt-actions）；本地模式仍保持原按钮布局 -->
+      </div>
+      <div class="jq-hero-art" aria-hidden="true">
       <span class="jq-halo jq-halo--pink"></span>
       <span class="jq-halo jq-halo--teal"></span>
       <div class="jq-art-tile jq-art-tile--pink"><span>司令</span></div>
@@ -536,12 +593,12 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
       <svg class="jq-art-star jq-art-star--b" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1.6c.7 5.6 4.2 9.1 9.8 9.8-5.6.7-9.1 4.2-9.8 9.8-.7-5.6-4.2-9.1-9.8-9.8 5.6-.7 9.1-4.2 9.8-9.8Z"/></svg>
       <svg class="jq-art-star jq-art-star--c" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1.6c.7 5.6 4.2 9.1 9.8 9.8-5.6.7-9.1 4.2-9.8 9.8-.7-5.6-4.2-9.1-9.8-9.8 5.6-.7 9.1-4.2 9.8-9.8Z"/></svg>
       <svg class="jq-art-star jq-art-star--d" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1.6c.7 5.6 4.2 9.1 9.8 9.8-5.6.7-9.1 4.2-9.8 9.8-.7-5.6-4.2-9.1-9.8-9.8 5.6-.7 9.1-4.2 9.8-9.8Z"/></svg>
-    </div>
-  </section>
+      </div>
+    </header>
 
-  <!-- 区块：棋盘与侧栏 -->
-  <div class="jq-layout">
-    <section class="jq-board-card" aria-labelledby="jq-play-title">
+    <div class="gt-play gt-play--wide">
+      <div class="jq-layout">
+        <section class="jq-board-card gt-card" aria-labelledby="jq-play-title">
       <h2 class="jq-sr" id="jq-play-title">对局棋盘</h2>
 
       <!-- 模式切换 + 共享静音开关（/js/game-sfx.js 自动绑定 [data-game-sfx-toggle]） -->
@@ -550,7 +607,6 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
           <button type="button" class="mm-btn jq-mode-btn" data-mode="dark" aria-pressed="true" data-game-sfx-click="common/toggle" title="默认：对手棋子背面朝上，换人时遮屏">暗棋 · 遮屏</button>
           <button type="button" class="mm-btn jq-mode-btn" data-mode="open" aria-pressed="false" data-game-sfx-click="common/toggle" title="双方棋子全部可见，可悔棋">明棋 · 练习</button>
         </div>
-        <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
       </div>
 
       <div class="jq-statusbar">
@@ -584,13 +640,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         </div>
       </div>
 
-      <div class="jq-controls">
-        <button type="button" class="mm-btn jq-btn jq-btn--gold" id="jq-new" data-game-sfx-click="common/ui-click">重新布阵</button>
-        <button type="button" class="mm-btn jq-btn jq-btn--glass" id="jq-undo" data-game-sfx-click="common/ui-click" disabled title="仅明棋练习可悔棋">悔棋</button>
-        <button type="button" class="mm-btn jq-btn jq-btn--glass" id="jq-resign" data-game-sfx-click="common/ui-click">认输</button>
-        <button type="button" class="mm-btn jq-btn jq-btn--glass" id="jq-rules-btn" data-open-rules data-game-sfx-click="common/ui-click">规则</button>
-      </div>
-      <!-- 禁用原因可见文案（暗棋不能悔棋 / 明棋尚无棋可悔 / 联机停用本地按钮等），不只放 title -->
+      <!-- 禁用原因可见文案（暗棋不能悔棋 / 明棋尚无棋可悔 / 联机停用本地按钮等），不只放 title；操作按钮统一放在对局区下方的 .gt-controls -->
       <p class="jq-controls-note" id="jq-controls-note" hidden></p>
     </section>
 
@@ -615,7 +665,6 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
             <span class="jq-seat-now" id="jq-seat-2-now" hidden>行动中</span>
           </li>
         </ul>
-        <p class="jq-panel-note" id="jq-stats">本机已完成 0 局 · 仅存本机，不上榜</p>
       </section>
 
       <section class="jq-panel" aria-labelledby="jq-log-title">
@@ -641,10 +690,47 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
           <li><span class="jq-tip-num" aria-hidden="true">3</span><span>夺军旗、对方无子可动或认输即胜。本地「认输」任何一方、任何时刻可用：点击后选择由哪一方认输并确认；终局后认输与悔棋均禁用。联机模式请用共享对局条求和/认输；本地走完一步再点「交给对方」遮屏。</span></li>
         </ol>
       </section>
-    </aside>
-  </div>
+      </aside>
+      </div>
+    </div>
 
-  <p class="jq-footnote">本地双人同屏 + 联机模式（免登录游客 / 站内账号）· 原创星屑软陶美术（不含真实军队徽记）。本地成绩只记在本机，不上排行榜；联机对局不写本地统计。两种模式共用同一规则模块 <code>junqi-rules.js</code>，联机视图由服务端按 <code>publicView(state, seat)</code> 隐藏对手未公开棋子。</p>
+    <div class="gt-controls" role="group" aria-label="对局操作">
+      <button type="button" class="gt-btn gt-btn--gold" id="jq-new" data-game-sfx-click="common/ui-click">重新布阵</button>
+      <button type="button" class="gt-btn gt-btn--soft" id="jq-undo" data-game-sfx-click="common/ui-click" disabled title="仅明棋练习可悔棋">悔棋</button>
+      <button type="button" class="gt-btn gt-btn--danger" id="jq-resign" data-game-sfx-click="common/ui-click">认输</button>
+      <button type="button" class="gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
+    </div>
+
+    <div class="gt-info">
+      <section class="gt-info-card" aria-labelledby="jq-stats-title">
+        <h2 id="jq-stats-title">本机战绩</h2>
+        <div class="gt-stat-grid" aria-label="本机战绩统计">
+          <div class="gt-stat"><span class="gt-stat__num" id="jqStatGames">0</span><span class="gt-stat__label">已完赛</span></div>
+          <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text">本机</span><span class="gt-stat__label">统计范围</span></div>
+          <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text">不计入</span><span class="gt-stat__label">联机对局</span></div>
+          <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text">不上传</span><span class="gt-stat__label">榜单/网络</span></div>
+        </div>
+        <p class="jq-panel-note gt-note" id="jq-stats">本机已完成 0 局 · 仅存本机，不上榜</p>
+        <p class="gt-note">本地统计只记已结束的本地对局（键名 junqi_stats_v1）；联机对局不计入本机统计，不写任何榜单。</p>
+      </section>
+
+      <section class="gt-info-card" aria-labelledby="jq-guide-title">
+        <h2 id="jq-guide-title">规则速览</h2>
+        <ul class="gt-rules-list">
+          <li><strong>暗棋 · 遮屏：</strong>本地开局先点「查看棋盘」，只有当前行动方能看到自己的棋子；联机时服务器只下发你的视角。</li>
+          <li><strong>行营：</strong>圈内棋子不可被吃，只能沿公路走一步。</li>
+          <li><strong>大本营：</strong>军旗必须在其中；进去的棋子不能再动。</li>
+          <li><strong>铁路与公路：</strong>工兵可拐弯，其他棋子只能直行、不能越子；公路每次走一格，两军之间只有第 1/3/5 列可过。</li>
+          <li><strong>吃子与夺旗：</strong>点自己的棋子，再点星形落点；碰子后双方身份公开，幸存者持续亮明。夺军旗、对方无子可动或认输即胜。</li>
+          <li><strong>认输与悔棋：</strong>本地「认输」任何一方、任何时刻可用，点击后选择由哪一方认输并确认；悔棋仅明棋练习可用；终局后认输与悔棋均禁用。联机请用共享对局条求和/认输。</li>
+        </ul>
+        <button type="button" class="gt-btn gt-btn--soft" data-open-rules data-game-sfx-click="common/ui-click">查看完整规则与版本差异</button>
+        <p class="gt-note"><strong>操作提示：</strong>本地暗棋走完一步后点「交给对方 · 遮屏」再把设备交给对方；联机模式本地重开/悔棋/认输按钮会停用，由共享对局条接管。</p>
+      </section>
+    </div>
+
+    <p class="gt-tagline">陆战棋，25 子暗棋——布阵与推理的较量。</p>
+  </div>
 </main>
 
 <!-- 屏幕阅读器播报（视觉上隐藏） -->
@@ -769,7 +855,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
 <script src="junqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=3"></script>
-<script src="/js/online-client.js?v=4"></script>
+<script src="/js/online-client.js?v=5"></script>
 <script>
 /* ============================================================================
    junqi.html 页面脚本（内联在页面末尾；这里是同内容留档，便于审阅/测试）
@@ -778,7 +864,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
    规则全部交给 window.JunqiRules。本地模式权威 state 永远不直接画到棋盘上：
    画面来自 publicView(state, viewerSeat)。暗棋的遮屏阶段（shieldSeat !== null）
    棋盘 DOM 会被清空、禁用并设为 inert。
-   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=4
+   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=5
    负责；本页只渲染服务器下发的 room.state（后端按 room.you.seat 脱敏的 publicView），
    绝不把本地权威 state 或完整布阵当成联机视图；动作发送后以服务器确认的 room 为准。
    仅当 URL 带 ?debug=1 时暴露 window.JunqiDebug（测试/联调用）。
@@ -932,7 +1018,11 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     } catch (e) { return { games: 0 }; }
   }
   function renderStats() {
-    if (els.stats) els.stats.textContent = "本机已完成 " + readStats().games + " 局 · 仅存本机，不上榜";
+    var n = readStats().games;
+    if (els.stats) els.stats.textContent = "本机已完成 " + n + " 局 · 仅存本机，不上榜";
+    // 第十一轮模板：本机战绩卡的数字块与 #jq-stats 同源（junqi_stats_v1，只记已结束的本地对局，不额外存数据）
+    var statGames = document.getElementById("jqStatGames");
+    if (statGames) statGames.textContent = String(n);
   }
   function recordGameEnd() {
     if (online.active) return; // 联机对局不写本地统计
@@ -2265,7 +2355,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     if (!window.MMOnline || typeof window.MMOnline.mount !== "function") return;
     online.ctl = window.MMOnline.mount({
       game: "junqi",
-      buttonContainer: document.querySelector(".jq-hero-actions"),
+      buttonContainer: document.querySelector(".gt-actions"),
       onEnterRoom: function (room) { onlineEnterRoom(room); },
       onLeaveRoom: function () { onlineLeaveRoom(); },
       onRoom: function (room) { if (online.active) onlineApplyRoom(room); }
@@ -2287,7 +2377,8 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   initOnline();
 })();
 </script>
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/games/game-template.js?v=1"></script>
+<script src="/site-shell.js?v=35" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>
 </body>

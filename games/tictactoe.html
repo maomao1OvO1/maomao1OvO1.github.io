@@ -19,9 +19,9 @@
     且玩家获胜时调用 reportScore("tictactoe", 人机累计胜场)，双人同屏、AI 获胜、
     和棋都不上报。成绩/分享等全站能力由 report.js 与 site-shell.js 提供。
   【入口与依赖】从 index.html、games.html 的「井字棋」卡片进入；无构建步骤。
-    head：site-config.js?v=10、defer gate.js?v=6；样式 bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=27、site-pages.css?v=23、
-    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=34。
+    head：site-config.js?v=11、defer gate.js?v=6；样式 bg.css?v=8、
+    responsive.css?v=4、site-system.css?v=28、site-pages.css?v=23、
+    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=35。
     脚本：tictactoe-rules.js?v=1（纯规则/AI）、report.js?v=8（reportScore，
     引用版本随共享文件递增；reports 函数只在人机玩家获胜时调用）。
   【修改注意】不要改游戏 id "tictactoe"、统计键 tictactoe_stats_v1、分数语义
@@ -31,7 +31,7 @@
   ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -527,6 +527,34 @@ body.ttt-page .ttt-play #status{
   .ttt-cell,.ttt-mark,.ttt-ghost,.ttt-win-line line{animation:none !important;transition:none !important;}
   .ttt-page .ttt-btn.mm-btn{transition:none !important;}
 }
+
+/* ============================================================================
+   2026-12-29 第十一轮：统一模板（gt-*）覆盖层。原 #status/#stats 的页面样式在模板容器内复位，
+   保留 id、role=status/aria-live 与脚本写入方式；模式按钮 aria-pressed 选中态仍用本页规则。
+   ========================================================================== */
+body.gt-page .gt-status-bar{
+  flex-direction:column; align-items:stretch; gap:4px;
+}
+body.gt-page .gt-status-bar #status{
+  display:block; width:100%; min-height:0; margin:0; padding:0;
+  font-size:clamp(17px,2.4vw,20px); font-weight:900; line-height:1.35; text-align:center;
+  color:var(--gt-ink); text-shadow:none; background:none; border:0; border-radius:0; box-shadow:none;
+}
+body.gt-page .gt-status-bar .ttt-hint{
+  margin:0; min-height:1.4em; font-size:12.5px; line-height:1.6; text-align:center; color:var(--gt-ink2);
+}
+body.gt-page .gt-info-card #stats{
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px;
+  width:auto; margin:0; padding:0;
+  background:none; border:0; box-shadow:none;
+  font-size:inherit; line-height:1.3; color:inherit; text-align:center; white-space:normal;
+}
+body.gt-page .gt-info-card .ttt-rules ul{
+  margin:0; padding:0 0 0 1.2em; color:var(--gt-ink2); font-size:12.5px; line-height:1.7;
+}
+body.gt-page .gt-info-card .ttt-rules strong{ color:var(--gt-ink); }
+body.gt-page .gt-rules-full > summary{ cursor:pointer; font-weight:750; color:var(--gt-ink2); }
+body.gt-page .gt-rules-full[open] > summary{ color:var(--gt-ink); }
 </style>
 
 <!-- 区块：分享与规范地址 meta；og 图由 scripts/generate_share_cards.py 的 tictactoe 预设生成（使用专属 icon-game-tictactoe） -->
@@ -546,55 +574,92 @@ body.ttt-page .ttt-play #status{
 <meta name="twitter:description" content="三连获胜，但每人最多 3 颗——下第 4 颗时，自己最早的那颗会消失。">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-tictactoe.png?v=3">
 
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+
+  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
+  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
+  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-pages.css?v=23">
 <link rel="stylesheet" href="/site-icons.css?v=1">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=3">
+<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="/games/game-template.css?v=1">
 </head>
-<body class="mm-page ttt-page">
+<body class="mm-page gt-page ttt-page" data-game-id="tictactoe">
 <!-- 主题首帧同步（默认深色）：与全站所有页面一致，只有明确保存 light 才不加 dark-mode -->
 <script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
-<a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <script>
 /* 主题恢复兜底：localStorage.theme 只有明确为 light 才保持浅色，其余默认深色；只读存储，不写。 */
 if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-mode");}
 </script>
 
 <div class="ttt-stars" aria-hidden="true"></div>
-<main id="gameMain" class="mm-main">
-  <section class="mm-page-hero ttt-hero">
-    <div class="mm-container">
-      <p class="ttt-kicker"><svg class="clay-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 1.8c.5 5.2 2.4 8.1 8.2 9.2-5.8 1.1-7.7 4-8.2 9.2-.5-5.2-2.4-8.1-8.2-9.2 5.8-1.1 7.7-4 8.2-9.2z" fill="currentColor"/></svg> 小游戏 · 星屑软陶</p>
-      <h1><img class="mm-emoji-icon" src="/assets/icons/icon-game-tictactoe.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 井字棋 <span class="ttt-badge">消失版</span></h1>
-      <p class="mm-lead">三连获胜，但每人最多同时留 3 颗；下第 4 颗时，自己最早下的那颗会立即消失。支持双人同屏，以及普通/困难人机。</p>
-      <div class="mm-hero-actions">
-        <a class="mm-btn mm-btn--ghost mm-btn--sm ttt-btn ttt-btn--soft" href="../games.html">← 返回游戏大厅</a>
-        <a class="mm-btn mm-btn--soft mm-btn--sm ttt-btn ttt-btn--plum" href="ranking.html">看看排行榜</a>
-      </div>
-    </div>
-  </section>
-
-  <div class="mm-section ttt-section">
-    <div class="mm-container">
-      <div class="ttt-layout">
-        <section class="mm-card ttt-play" aria-labelledby="ttt-board-title">
-          <h2 class="ttt-h2" id="ttt-board-title">对局</h2>
-          <div class="ttt-controls">
-            <div class="ttt-mode-group" role="group" aria-label="对局模式">
-              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="player" aria-pressed="true" data-game-sfx-click="common/toggle">双人同屏</button>
-              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="normal" aria-pressed="false" data-game-sfx-click="common/toggle">人机 · 普通</button>
-              <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-mode-btn" data-mode="hard" aria-pressed="false" data-game-sfx-click="common/toggle">人机 · 困难</button>
-            </div>
-            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-toggle" id="aiFirstBtn" aria-pressed="false" data-game-sfx-click="common/toggle">AI 先手（仅人机）</button>
-            <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
+<main id="gameMain" class="mm-main gt-main">
+  <div class="gt-shell">
+        <div class="gt-topline">
+          <div class="gt-topline__left">
+            <p class="gt-kicker">小游戏 · 星屑软陶</p>
+            <nav class="gt-crumb" aria-label="面包屑">
+              <a href="/">首页</a><span aria-hidden="true">/</span><a href="../games.html">小游戏</a><span aria-hidden="true">/</span><b data-gt-current>井字棋（消失版）</b>
+            </nav>
           </div>
-          <p class="ttt-status" id="status" role="status" aria-live="polite" aria-atomic="true">轮到 X</p>
-          <p class="ttt-hint" id="hint" role="status" aria-live="polite" aria-atomic="true"></p>
-          <div class="ttt-board-area">
+          <a class="gt-back" href="../games.html" aria-label="返回游戏大厅">← 返回游戏大厅</a>
+        </div>
+      <header class="gt-hero">
+        <h1 class="gt-title">
+          <img class="gt-icon" src="/assets/icons/icon-game-tictactoe.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy" onerror="this.hidden=true">
+          <span>井字棋（消失版）</span>
+          <span class="gt-mode">本地多人 · AI · 联机</span>
+        </h1>
+        <p class="gt-lead">三连获胜，但每人最多同时留 3 颗；下第 4 颗时，自己最早下的那颗会立即消失。支持双人同屏，以及普通 / 困难人机。</p>
+        <div class="gt-actions mm-hero-actions ttt-controls">
+          <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="ttt-rules" aria-controls="ttt-rules" aria-expanded="false">规则</button>
+          <a class="gt-btn gt-btn--soft" href="ranking.html">看看排行榜</a>
+        </div>
+      </header>
+    <div class="gt-play">
+      <h2 class="gt-sr" id="ttt-board-title">对局</h2>
+      <div class="gt-status-bar">
+        <p class="ttt-status" id="status" role="status" aria-live="polite" aria-atomic="true">轮到 X</p>
+        <p class="ttt-hint" id="hint" role="status" aria-live="polite" aria-atomic="true"></p>
+      </div>
+      <div class="gt-card">
+<div class="ttt-board-area">
             <div class="ttt-board" id="board" role="group" aria-label="井字棋棋盘，3 行 3 列" aria-busy="false">
               <button type="button" class="ttt-cell" data-i="0" aria-label="第1行第1列 空"></button>
               <button type="button" class="ttt-cell" data-i="1" aria-label="第1行第2列 空"></button>
@@ -610,15 +675,47 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
               <line id="winLineStroke" x1="16.7" y1="16.7" x2="83.3" y2="16.7"></line>
             </svg>
           </div>
-          <div class="ttt-actions">
-            <button type="button" class="mm-btn mm-btn--soft mm-btn--sm ttt-btn ttt-btn--gold" id="restartBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
-          </div>
-        </section>
-
-        <aside class="ttt-side" aria-label="规则与本地统计">
-          <section class="mm-card ttt-rules" aria-labelledby="ttt-rules-title">
-            <h2 id="ttt-rules-title">规则</h2>
-            <ul>
+      </div>
+      <div class="gt-controls" role="group" aria-label="对局操作">
+        <div class="ttt-mode-group" role="group" aria-label="对局模式">
+          <button type="button" class="mm-btn gt-btn ttt-mode-btn" data-mode="player" aria-pressed="true" data-game-sfx-click="common/toggle">双人同屏</button>
+          <button type="button" class="mm-btn gt-btn ttt-mode-btn" data-mode="normal" aria-pressed="false" data-game-sfx-click="common/toggle">人机 · 普通</button>
+          <button type="button" class="mm-btn gt-btn ttt-mode-btn" data-mode="hard" aria-pressed="false" data-game-sfx-click="common/toggle">人机 · 困难</button>
+        </div>
+        <button type="button" class="mm-btn gt-btn ttt-toggle" id="aiFirstBtn" aria-pressed="false" data-game-sfx-click="common/toggle">AI 先手（仅人机）</button>
+        <button type="button" class="mm-btn gt-btn ttt-btn ttt-btn--gold" id="restartBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重新开始</button>
+        <button type="button" class="mm-btn gt-btn game-sfx-toggle" data-game-sfx-toggle></button>
+      </div>
+      <p class="gt-note">点击格子落子；键盘 Tab 聚焦后按回车 / 空格落子，方向键在九格间移动。轮到某人且他已有 3 颗时，棋盘会用虚线圈和「将消失」标出下一手会消失的那颗。</p>
+    </div>
+    <div class="gt-info">
+      <section class="gt-info-card" aria-labelledby="ttt-stats-title">
+        <h2 id="ttt-stats-title">本机战绩</h2>
+        <div class="gt-stat-grid" id="stats">
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">普通 · 胜</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">普通 · 负</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">困难 · 胜</span></div>
+          <div class="gt-stat"><span class="gt-stat__num">0</span><span class="gt-stat__label">困难 · 负</span></div>
+        </div>
+        <p class="gt-note" id="tttStatsDraws">和棋：普通 0 · 困难 0。</p>
+        <p class="gt-note">只记录人机模式的本机战绩；只有人机模式里玩家获胜会累计上报到排行榜，双人同屏、AI 获胜、和棋都不上报。</p>
+        <button type="button" class="mm-btn gt-btn ttt-btn ttt-btn--soft" id="resetStatsBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置本地统计</button>
+      </section>
+      <section class="gt-info-card" aria-labelledby="ttt-rules-title">
+        <h2 id="ttt-rules-title">规则速览</h2>
+        <ul class="gt-rules-list">
+          <li><strong>三连获胜：</strong>横、竖、两条对角线任意一条连成三颗。</li>
+          <li><strong>每人最多 3 颗：</strong>自己已有 3 颗时再下第 4 颗，自己最早下的那颗立即消失，留下最近 3 颗。</li>
+          <li><strong>判定顺序：</strong>落子 → 如已有 3 颗先移除自己最早一颗 → 用最终盘面判三连；依赖被移除旧棋才成立的三连不算赢，棋盘下满也不算结束。</li>
+          <li><strong>和棋：</strong>同一个局面（当前棋盘 + 轮到谁 + 双方各自 3 颗的落子先后顺序）第 3 次出现时立即和棋；重新开始或切换模式会清空历史。</li>
+          <li><strong>联机：</strong>点顶部操作组的「联机」选「免登录联机」或「账号登录联机（Firebase）」；在线对局禁用 AI 与本地统计，落子由服务端规则确认，结束后恢复本地模式，不写入本地人机战绩、也不上报排行榜。</li>
+        </ul>
+          <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="ttt-rules" aria-controls="ttt-rules" aria-expanded="false">查看完整规则</button>
+        <h2 class="gt-sr" id="ttt-tips-title">小提示</h2>
+        <p class="gt-note">先手执 X、后手执 O；X 与 O 除了颜色，形状也不同（X 是交叉线，O 是圆环）。人机模式里开启「AI 先手」后，AI 执 X 先下，你执 O 后手。</p>
+        <details class="gt-rules-full ttt-rules" id="ttt-rules">
+          <summary>完整规则说明</summary>
+<ul>
               <li><strong>三连获胜：</strong>横、竖、两条对角线任意一条连成三颗。</li>
               <li><strong>每人最多 3 颗：</strong>自己已有 3 颗时再下第 4 颗，<strong>自己最早下的那颗立即消失</strong>，留下最近 3 颗。</li>
               <li><strong>判定顺序：</strong>落子 → 如已有 3 颗先移除自己最早一颗 → 用<strong>最终盘面</strong>判三连。依赖被移除旧棋才成立的三连不算赢；棋盘下满也不算结束。</li>
@@ -626,25 +723,10 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
               <li>轮到某人且他已有 3 颗时，棋盘上会用虚线圈和「将消失」标出下一手会消失的那颗。</li>
               <li><strong>联机：</strong>点顶部操作组里的「联机」，可选「免登录联机」或「账号登录联机（Firebase）」，两种方式进入同一批房间。在线对局禁用 AI 与本地统计，落子由服务端规则确认；结束或离开后恢复本地模式。联机对局不写入本地人机战绩，也不上报排行榜。</li>
             </ul>
-          </section>
-          <section class="mm-card" aria-labelledby="ttt-stats-title">
-            <h2 id="ttt-stats-title">本地统计</h2>
-            <p class="ttt-stats" id="stats">人机 · 普通：胜 0 · 负 0 · 和 0
-人机 · 困难：胜 0 · 负 0 · 和 0</p>
-            <p class="mm-small mm-muted" style="margin:0 0 8px;">只记录人机模式的本机战绩；只有人机模式里玩家获胜会累计上报到排行榜，双人同屏、AI 获胜、和棋都不上报。</p>
-            <button type="button" class="mm-btn mm-btn--ghost mm-btn--sm ttt-btn ttt-btn--soft" id="resetStatsBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置本地统计</button>
-          </section>
-          <section class="mm-card" aria-labelledby="ttt-tips-title">
-            <h2 id="ttt-tips-title">小提示</h2>
-            <p class="mm-small mm-muted" style="margin:0;">先手执 X、后手执 O；X 与 O 除了颜色，形状也不同（X 是交叉线，O 是圆环）。人机模式里开启「AI 先手」后，AI 执 X 先下，你执 O 后手。</p>
-          </section>
-        </aside>
-      </div>
-      <div class="ttt-back-links">
-        <a href="../games.html">← 返回小游戏列表</a>
-        <a href="/">返回主站</a>
-      </div>
+        </details>
+      </section>
     </div>
+    <p class="gt-tagline">三连即胜，但旧子会消失；留下的三颗，才是你的答案。</p>
   </div>
 </main>
 
@@ -652,7 +734,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 <script src="tictactoe-rules.js?v=1"></script>
 <script src="/games/game-registry.js?v=1"></script>
 <script src="report.js?v=8"></script>
-<script src="/js/online-client.js?v=4"></script>
+<script src="/js/online-client.js?v=5"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 
 <script>
@@ -748,9 +830,13 @@ function totalWins(stats){
 }
 function updateStatsDisplay(){
   var s = loadStats();
-  statsEl.textContent =
-    "人机 · 普通：胜 " + s.normal.wins + " · 负 " + s.normal.losses + " · 和 " + s.normal.draws + "\n" +
-    "人机 · 困难：胜 " + s.hard.wins + " · 负 " + s.hard.losses + " · 和 " + s.hard.draws;
+  statsEl.innerHTML =
+    '<div class="gt-stat"><span class="gt-stat__num">' + s.normal.wins + '</span><span class="gt-stat__label">普通 · 胜</span></div>' +
+    '<div class="gt-stat"><span class="gt-stat__num">' + s.normal.losses + '</span><span class="gt-stat__label">普通 · 负</span></div>' +
+    '<div class="gt-stat"><span class="gt-stat__num">' + s.hard.wins + '</span><span class="gt-stat__label">困难 · 胜</span></div>' +
+    '<div class="gt-stat"><span class="gt-stat__num">' + s.hard.losses + '</span><span class="gt-stat__label">困难 · 负</span></div>';
+  var drawsEl = document.getElementById("tttStatsDraws");
+  if (drawsEl) drawsEl.textContent = "和棋：普通 " + s.normal.draws + " · 困难 " + s.hard.draws + "。";
 }
 
 /* ------------------------- 规则/回合辅助 ------------------------- */
@@ -1210,8 +1296,42 @@ if (window.MMOnline) {
 })();
 </script>
 
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/site-shell.js?v=35" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=3" defer></script>
+<script src="/games/game-template.js?v=1" defer></script>
+<script>
+/* 2026-12-29 第十一轮：统一模板的「规则 / 查看完整规则」按钮 —— 打开/收起页面内完整规则 details，并同步 aria-expanded；不改玩法/规则文本。 */
+(function () {
+  "use strict";
+  var targets = ['ttt-rules'];
+  function sync(id, open) {
+    var list = document.querySelectorAll('[data-open-rules][data-rules-target="' + id + '"]');
+    for (var i = 0; i < list.length; i++) list[i].setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  var btns = document.querySelectorAll("[data-open-rules]");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].addEventListener("click", function () {
+      var id = this.getAttribute("data-rules-target");
+      var d = id && document.getElementById(id);
+      if (!d) return;
+      d.open = !d.open;
+      sync(id, d.open);
+      if (d.open) {
+        try { d.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) { d.scrollIntoView(); }
+        var s = d.querySelector("summary");
+        if (s) { try { s.focus({ preventScroll: true }); } catch (e2) {} }
+      }
+    });
+  }
+  for (var k = 0; k < targets.length; k++) {
+    (function (id) {
+      var d = document.getElementById(id);
+      if (d) d.addEventListener("toggle", function () { sync(id, d.open); });
+    })(targets[k]);
+  }
+})();
+</script>
+
 </body>
 </html>
