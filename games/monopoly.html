@@ -33,7 +33,7 @@
     带内联 SVG 兜底）；不自行改 assets 目录。
   【依赖】head：/site-config.js?v=10、defer /gate.js?v=6；样式 bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-pages.css?v=23、
-    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=33。
+    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=34。
     脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=3（共享音效 /
     .game-sfx-toggle 静音开关）、/js/online-client.js?v=3（联机入口；免登录路径
     音效（第二阶段 2026-12-29）：本页专属 monopoly/roll|buy|build|rent|card|auction|
@@ -1311,6 +1311,12 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
         playActionFeedback(act, prev, next);
         if (act.type === "rollDice" || act.type === "roll") animateDiceRoll();
       }
+      // 联机拍卖结束（任一方出价/放弃导致成交或流拍）：不论本端是动作响应还是轮询先拿到新状态，
+      // 只要观察到 auction → 非 auction 的相位变化就弹一次可见提示（与本地一致）。
+      if (prev.phase === "auction" && next.phase !== "auction") {
+        var remoteAuctionLog = next.log && next.log.length ? next.log[next.log.length - 1] : null;
+        if (remoteAuctionLog && remoteAuctionLog.text) showToast(remoteAuctionLog.text, "info");
+      }
     }
     if (!firstSync && room.status === "finished" && !online.finishedSfx && prev) {
       // 终局音效：有胜者时按自己是否获胜播 win/lose；无胜者（和棋）播 draw。
@@ -2037,11 +2043,14 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       } else {
         var minBid = a.bid + a.minIncrement;
         var canBidHere = !online.mode || (a.currentBidder === online.mySeat && online.room && online.room.status === "playing");
+        // 规则 handleAuctionPass 拒绝当前最高出价者放弃（HIGH_BIDDER_WAIT）；UI 必须同样禁用并写明原因，
+        // 不能给一个点了只会报错的按钮（正常轮转不可达，但调试/异常状态下要一致）。
+        var currentIsHigh = a.highBidder === a.currentBidder;
         var bidButtons = canBidHere ? [10, 50, 100].map(function (inc) {
           var amount = a.bid + inc;
           var disabled = amount > bidder.cash;
           return '<button type="button" class="mm-btn mp-btn' + (inc === 10 ? " mp-btn--primary" : "") + '" data-mp-action="bid" data-inc="' + inc + '" data-focus-key="decision-bid-' + inc + '"' + (disabled ? ' disabled title="现金不足，无法出价到 ' + fmt(amount) + '"' : "") + ">加 " + inc + " → " + fmt(amount) + "</button>";
-        }).join("") + '<button type="button" class="mm-btn mp-btn" data-mp-action="pass" data-focus-key="decision-pass">放弃竞拍</button>' : "";
+        }).join("") + '<button type="button" class="mm-btn mp-btn" data-mp-action="pass" data-focus-key="decision-pass"' + (currentIsHigh ? ' disabled title="你是当前最高出价者，不能放弃；请等待其他玩家出价或放弃"' : "") + ">放弃竞拍</button>" : "";
         var auctionTitle = canBidHere
           ? "拍卖「" + esc(aSpace.name) + "」 · " + (online.mode ? "轮到你出价" : "轮到 " + esc(bidder.name) + " 出价") + " · 当前价 " + fmt(a.bid)
           : "拍卖「" + esc(aSpace.name) + "」 · 等待 " + esc(bidder.name) + " 出价 · 当前价 " + fmt(a.bid);
@@ -2442,6 +2451,11 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     var fromPrimary = activeEl === els.primaryBtn;
     render();
     playActionFeedback(action, before, state);
+    // 拍卖结束时给一条可见提示（成交/流拍）：待办栏会立即消失，只靠战报日志容易被误以为“没反应/谁都买不了”。
+    if ((action.type === "auctionBid" || action.type === "auctionPass") && before.phase === "auction" && state.phase !== "auction") {
+      var auctionEndLog = state.log && state.log.length ? state.log[state.log.length - 1] : null;
+      if (auctionEndLog && auctionEndLog.text) showToast(auctionEndLog.text, "info");
+    }
     if (wasDecision || fromPrimary) focusPreferred();
     return { ok: true, state: state };
   }
@@ -3012,7 +3026,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
   }
 })();
 </script>
-<script src="/site-shell.js?v=33" defer></script>
+<script src="/site-shell.js?v=34" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=2" defer></script>
 </body>

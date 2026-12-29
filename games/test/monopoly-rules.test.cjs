@@ -509,6 +509,173 @@ test("拍卖：逐个出价/放弃、至少加 10、轮流行动、流拍、仅�
   expectError(function () { R.auctionBid(d, { player: 0, amount: 10 }); }, "NOT_CURRENT_BIDDER");
 });
 
+test("拍卖矩阵回归：2–8 人轮转/成交扣款/现金上限/仅剩一人/全员放弃流拍/最高出价者拒绝放弃/跳过破产", () => {
+  // 2–8 人：每人按座位顺序各出价一次（+10/+50/+100 轮转），其余依次放弃 → 最后出价者成交。
+  // 逐状态断言：当前竞拍者始终在场、最高出价者不会轮到自己（否则会出现“最高者既不能放弃又没钱加价”的死锁）。
+  for (let n = 2; n <= 8; n++) {
+    let s = fresh(n);
+    s = roll(s, 1, 2);
+    s = R.declinePurchase(s, { player: 0 });
+    assert.equal(s.phase, "auction", n + " 人进入拍卖");
+    assert.deepEqual(s.auction.activeBidders, Array.from({ length: n }, function (_, i) { return i; }));
+    assert.equal(s.auction.currentBidder, 0);
+    const incs = [10, 50, 100];
+    let lastBidder = null, lastBid = 0;
+    for (let i = 0; i < n; i++) {
+      const cur = s.auction.currentBidder;
+      assert.equal(cur, i, n + " 人座位顺序轮转");
+      assert.ok(s.auction.activeBidders.indexOf(cur) !== -1, "当前竞拍者在场");
+      assert.notEqual(s.auction.highBidder, cur, "最高出价者不会成为当前竞拍者");
+      const amount = s.auction.bid + incs[i % 3];
+      assert.ok(amount <= s.players[cur].cash, "出价不超过现金");
+      s = R.auctionBid(s, { player: cur, amount: amount });
+      lastBidder = cur; lastBid = amount;
+      assert.equal(s.players[cur].cash, 1500, "成交前不扣款");
+    }
+    assert.equal(s.phase, "auction");
+    assert.deepEqual(s.auction.activeBidders, Array.from({ length: n }, function (_, i) { return i; }), "出价不淘汰别人");
+    let passes = 0;
+    while (s.phase === "auction") {
+      const cur = s.auction.currentBidder;
+      assert.ok(s.auction.activeBidders.indexOf(cur) !== -1, "当前竞拍者在场");
+      assert.notEqual(s.auction.highBidder, cur, "最高出价者不会成为当前竞拍者（" + n + " 人）");
+      s = R.auctionPass(s, { player: cur });
+      passes++;
+    }
+    assert.equal(passes, n - 1, n + " 人：其余 n-1 人放弃后只剩最高出价者立即成交");
+    assert.equal(s.phase, "await_end");
+    assert.equal(s.auction, null);
+    assert.deepEqual(s.titles[3], { owner: lastBidder, mortgaged: false, houses: 0 }, "成交过户、建筑/抵押为初始状态");
+    assert.equal(s.players[lastBidder].cash, 1500 - lastBid, "仅赢家扣一次款，等于成交价");
+    for (let i = 0; i < n; i++) if (i !== lastBidder) assert.equal(s.players[i].cash, 1500, "其余玩家不扣款");
+    assert.equal(s.log.filter(function (e) { return /拍卖成交/.test(e.text); }).length, 1, "只成交一次");
+    assert.equal(s.log.filter(function (e) { return /放弃竞拍/.test(e.text); }).length, n - 1, "放弃日志条数正确");
+    assert.equal(s.pending, null);
+    expectError(function () { R.auctionBid(s, { player: lastBidder, amount: lastBid + 10 }); }, "BAD_PHASE", /没有进行中的拍卖/);
+    expectError(function () { R.auctionPass(s, { player: lastBidder }); }, "BAD_PHASE");
+  }
+
+  // 2–8 人：全员放弃 → 流拍（地产留银行、无人扣款、明确流拍日志）。
+  for (let n = 2; n <= 8; n++) {
+    let s = fresh(n);
+    s = roll(s, 1, 2);
+    s = R.declinePurchase(s, { player: 0 });
+    const cashBefore = s.players.map(function (p) { return p.cash; });
+    let passes = 0;
+    while (s.phase === "auction") {
+      s = R.auctionPass(s, { player: s.auction.currentBidder });
+      passes++;
+    }
+    assert.equal(passes, n, n + " 人全员放弃");
+    assert.equal(s.phase, "await_end");
+    assert.equal(s.auction, null);
+    assert.equal(s.titles[3], null, "流拍后地产仍归银行");
+    assert.deepEqual(s.players.map(function (p) { return p.cash; }), cashBefore, "流拍不扣款");
+    assert.match(s.log[s.log.length - 1].text, /流拍/, "流拍有明确日志");
+    assert.equal(s.log.filter(function (e) { return /流拍/.test(e.text); }).length, 1);
+  }
+
+  // 仅剩一人且无人出价：可以出价（至少 10）成交，也可以放弃流拍。
+  for (const n of [2, 4, 8]) {
+    let s = fresh(n);
+    s = roll(s, 1, 2);
+    s = R.declinePurchase(s, { player: 0 });
+    for (let i = 0; i < n - 1; i++) s = R.auctionPass(s, { player: s.auction.currentBidder });
+    assert.equal(s.phase, "auction");
+    assert.equal(s.auction.highBidder, null, "无人出价");
+    assert.deepEqual(s.auction.activeBidders, [n - 1]);
+    assert.equal(s.auction.currentBidder, n - 1);
+    const sold = R.auctionBid(s, { player: n - 1, amount: 10 });
+    assert.equal(sold.phase, "await_end");
+    assert.equal(sold.titles[3].owner, n - 1);
+    assert.equal(sold.players[n - 1].cash, 1490);
+    const unsold = R.auctionPass(s, { player: n - 1 });
+    assert.equal(unsold.phase, "await_end");
+    assert.equal(unsold.titles[3], null);
+    assert.match(unsold.log[unsold.log.length - 1].text, /流拍/);
+  }
+
+  // 现金恰好 = 最高价：双方 1500，交替加到 1490 后当前者只能 +10 到 1500；对方加价被拒只能放弃，赢家现金 0。
+  let c = fresh(2);
+  c = roll(c, 1, 2);
+  c = R.declinePurchase(c, { player: 0 });
+  c = R.auctionBid(c, { player: 0, amount: 10 });
+  while (c.phase === "auction" && c.auction.bid < 1490) c = R.auctionBid(c, { player: c.auction.currentBidder, amount: c.auction.bid + 20 });
+  assert.equal(c.auction.bid, 1490);
+  assert.equal(c.auction.highBidder, 0);
+  assert.equal(c.auction.currentBidder, 1);
+  expectError(function () { R.auctionBid(c, { player: 0, amount: 1500 }); }, "NOT_CURRENT_BIDDER");
+  expectError(function () { R.auctionBid(c, { player: 1, amount: 1510 }); }, "INSUFFICIENT_CASH");
+  let c2 = R.auctionBid(c, { player: 1, amount: 1500 });
+  assert.equal(c2.auction.highBidder, 1);
+  assert.equal(c2.auction.bid, 1500);
+  assert.equal(c2.phase, "auction", "1500 成交需等对方放弃");
+  expectError(function () { R.auctionBid(c2, { player: 0, amount: 1510 }); }, "INSUFFICIENT_CASH");
+  expectError(function () { R.auctionBid(c2, { player: 0, amount: 1500 }); }, "BID_TOO_LOW", /至少为 1510/);
+  const c3 = R.auctionPass(c2, { player: 0 });
+  assert.equal(c3.phase, "await_end");
+  assert.equal(c3.titles[3].owner, 1);
+  assert.equal(c3.players[1].cash, 0, "满价成交后赢家现金为 0");
+  assert.equal(c3.players[0].cash, 1500);
+
+  // 最高出价者不能放弃（正常轮转不可达；构造该状态验证规则硬拒绝且不改状态）。
+  let h = fresh(2);
+  h = roll(h, 1, 2);
+  h = R.declinePurchase(h, { player: 0 });
+  h = R.auctionBid(h, { player: 0, amount: 10 });
+  h.auction.currentBidder = 0;
+  h.auction.bid = 1500;
+  h.players[0].cash = 1500;
+  const hSnap = copy(h);
+  expectError(function () { R.auctionPass(h, { player: 0 }); }, "HIGH_BIDDER_WAIT", /最高出价者/);
+  expectError(function () { R.auctionBid(h, { player: 0, amount: 1510 }); }, "INSUFFICIENT_CASH");
+  assert.deepEqual(h, hSnap, "非法放弃不修改状态");
+
+  // 非当前竞拍者 / 已放弃者不能出价或放弃。
+  let x = fresh(3);
+  x = roll(x, 1, 2);
+  x = R.declinePurchase(x, { player: 0 });
+  expectError(function () { R.auctionBid(x, { player: 1, amount: 10 }); }, "NOT_CURRENT_BIDDER");
+  expectError(function () { R.auctionPass(x, { player: 1 }); }, "NOT_CURRENT_BIDDER");
+  x = R.auctionPass(x, { player: 0 });
+  expectError(function () { R.auctionBid(x, { player: 0, amount: 10 }); }, "NOT_CURRENT_BIDDER");
+  expectError(function () { R.auctionPass(x, { player: 0 }); }, "NOT_CURRENT_BIDDER");
+
+  // 跳过破产者。
+  let bk = fresh(4);
+  bk.players[1].bankrupt = true;
+  bk = roll(bk, 1, 2);
+  bk = R.declinePurchase(bk, { player: 0 });
+  assert.deepEqual(bk.auction.activeBidders, [0, 2, 3], "破产座位 1 不在拍卖中");
+  bk = R.auctionBid(bk, { player: 0, amount: 10 });
+  assert.equal(bk.auction.currentBidder, 2, "跳过破产座位 1");
+  bk = R.auctionPass(bk, { player: 2 });
+  assert.equal(bk.auction.currentBidder, 3);
+  bk = R.auctionPass(bk, { player: 3 });
+  assert.equal(bk.phase, "await_end");
+  assert.equal(bk.titles[3].owner, 0);
+  assert.equal(bk.players[0].cash, 1490);
+  expectError(function () { R.auctionBid(bk, { player: 1, amount: 10 }); }, "BAD_PHASE");
+
+  // 非 0 号位先手：activeBidders 从当前回合玩家开始按座位顺序轮转。
+  let t = fresh(4);
+  t.turn = 2;
+  t = roll(t, 1, 2);
+  t = R.declinePurchase(t, { player: 2 });
+  assert.deepEqual(t.auction.activeBidders, [2, 3, 0, 1]);
+  assert.equal(t.auction.currentBidder, 2);
+  t = R.auctionBid(t, { player: 2, amount: 10 });
+  assert.equal(t.auction.currentBidder, 3);
+  t = R.auctionPass(t, { player: 3 });
+  assert.equal(t.auction.currentBidder, 0);
+  t = R.auctionPass(t, { player: 0 });
+  assert.equal(t.auction.currentBidder, 1);
+  t = R.auctionPass(t, { player: 1 });
+  assert.equal(t.phase, "await_end");
+  assert.equal(t.titles[3].owner, 2);
+  assert.equal(t.players[2].cash, 1490);
+});
+
 // ---------------------------------------------------------------------------
 test("租金：空地/成套双倍/房子/旅馆/车站数量/公用事业/抵押与拥有数量", () => {
   // 色组：单块、成套空地双倍、房子 1–4、旅馆
