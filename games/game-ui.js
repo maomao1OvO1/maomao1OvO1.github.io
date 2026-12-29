@@ -72,8 +72,12 @@
       if (panel) {
         panel.classList.add("mmg-modal");
         // 2026-12-29 第十轮：共享样式已把它变成全屏固定遮罩（mmg-modal），语义与视觉对齐；
-        // 原页面把它当非模态（aria-modal="false"），遮罩后必须标为模态。
-        panel.setAttribute("aria-modal", "true");
+        // 仅对原本声明了模态语义的面板（aria-modal 属性或 role=dialog/alertdialog）改单为 true。
+        // 其它页面（如飞行棋 #resultPanel 是普通区域，没有 role=dialog）不能加 aria-modal，
+        // 否则 aria-allowed-attr 违规（axe critical）。
+        if (panel.hasAttribute("aria-modal") || /^(dialog|alertdialog)$/.test(panel.getAttribute("role") || "")) {
+          panel.setAttribute("aria-modal", "true");
+        }
         var rCard = panel.querySelector(".result-card");
         if (rCard && !rCard.querySelector(".mmg-close")) {
           rCard.appendChild(mkClose("关闭结算并再来一局", function () {

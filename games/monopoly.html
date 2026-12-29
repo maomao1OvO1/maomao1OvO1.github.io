@@ -897,7 +897,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
           <p class="mp-tools-note">交易只在当前玩家掷骰前或行动后发起：本地同屏由对方在同一台设备上确认，联机由对方在自己的设备上确认。本地认输会把资产直接交回银行（欠款时请用「宣布破产」）；联机认输/求和由共享联机对局条发起。</p>
           <p class="mp-local-record" id="localRecordLine">本机战绩：暂无</p>
           <h3 class="mp-log-title">对局记录</h3>
-          <ol class="mp-log" id="logList" aria-label="对局记录（最新在上）"></ol>
+          <ol class="mp-log" id="logList" aria-label="对局记录（最新在上）" tabindex="0"></ol>
         </section>
       </aside>
     </div>
@@ -1310,6 +1310,10 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
         var act = fresh[fresh.length - 1].action || {};
         playActionFeedback(act, prev, next);
         if (act.type === "rollDice" || act.type === "roll") animateDiceRoll();
+        // 联机交易结果也弹可见提示（本地模式已有）；此前只有状态/现金变化，没有 feedback。
+        if (act.type === "tradeAccept") { sfx("monopoly/trade"); showToast("交易成交，资产已转移。", "success"); }
+        else if (act.type === "tradeReject") { sfx("common/toggle"); showToast("对方拒绝了交易。", "info"); }
+        else if (act.type === "cancelTrade") { sfx("common/toggle"); showToast("对方撤回了交易报价。", "info"); }
       }
       // 联机拍卖结束（任一方出价/放弃导致成交或流拍）：不论本端是动作响应还是轮询先拿到新状态，
       // 只要观察到 auction → 非 auction 的相位变化就弹一次可见提示（与本地一致）。
