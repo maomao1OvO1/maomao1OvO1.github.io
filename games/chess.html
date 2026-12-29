@@ -34,7 +34,7 @@
     内联主脚本末尾调用 restart() 自动开局。模式按钮 onclick 调 setMode("player"/"normal"/"stockfish")，
     AI 先手按钮调 toggleAIFirst(this)，重置按钮调 resetStats()，重开按钮调 restart()。
   【依赖】head 加载 site-config.js?v=10、defer gate.js?v=6；样式依赖 bg.css?v=8、responsive.css?v=4、
-    site-system.css?v=27、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=33 提供全站外壳。
+    site-system.css?v=27、site-icons.css?v=1 与 site-icons.js?v=1；末尾 defer site-shell.js?v=34 提供全站外壳。
     Stockfish 是第三方开源引擎，仅在选用 Stockfish AI 时由 initStockfish() 用 Web Worker（后台线程运行脚本的浏览器接口）
     加载本地 stockfish/stockfish-18-lite-single.js#stockfish.wasm，并用 UCI（Universal Chess Interface，引擎文本命令协议）通信。
   【主要流程】restart() 重开 → draw() 重建 64 个 .cell（data-x 行、data-y 列）与动画层 → clickCell() 选子
@@ -790,6 +790,10 @@ const startBoard=[
 // animating：是否处于动画播放中；animFrom/animTo：动画起止格
 // animPiece：移动中的棋子；animStartTime：动画开始时刻；animCaptured：被吃的棋子
 let animating=false, animFrom=null, animTo=null, animPiece=null, animStartTime=0, animCaptured=null;
+// AI 走子升变：普通 AI 自动选后；Stockfish 用 UCI bestmove 第 5 个字符（q/r/b/n）。真人走子仍走 prompt。
+let animByAI=false, animPromotion=null;
+// Stockfish 资源加载/应答失败后置真：后续 AI 回合直接改用普通 AI，不再反复重建坏 Worker，避免停在“思考中”。
+let stockfishFailed=false;
 // 2026-12-29 增量动画：animFrame 是当前 rAF 句柄；animEl 是唯一一枚 .anim-piece。动画帧只更新它，绝不重建 #board。
 let animFrame=null, animEl=null;
 // AI 回合调度句柄/代次：所有延时与 Stockfish 异步应答都要核对代次，重开或切模式时旧任务立即作废。
@@ -914,7 +918,38 @@ function setMode(m){
  * 调用点：setMode("stockfish") 与 scheduleAIMove()（轮到 Stockfish 且实例为空时）。
  * UCI 引擎输出不是棋局状态，本函数不改变 board、turn 或 UI。
  */
-function initStockfish(){stockfish=new Worker("stockfish/stockfish-18-lite-single.js#stockfish.wasm");stockfish.onerror=function(e){console.log("Stockfish错误:",e.message);};stockfish.postMessage("uci");stockfish.onmessage=function(e){console.log("Stockfish:",e.data);};}
+function initStockfish(){
+    stockfishFailed=false;
+    let worker=new Worker("stockfish/stockfish-18-lite-single.js#stockfish.wasm");
+    stockfish=worker;
+    // 仅处理当前 Worker 的错误：旧 Worker 在重开/切模式时已被 cancelAITimer() 终止，其迟到错误不能再把新 Worker 判死。
+    worker.onerror=function(e){console.log("Stockfish错误:",e.message);if(stockfish===worker)stockfishFallback("Stockfish加载失败");};
+    worker.postMessage("uci");
+    worker.onmessage=function(e){console.log("Stockfish:",e.data);};
+}
+/**
+ * Stockfish 失败降级：终止坏 Worker、标记本局后续 AI 回合改用普通 AI，并在轮到 AI 且不在动画中时补一手。
+ * @param {string} reason 给玩家看的中文原因。无返回值；不改变 mode，普通 AI 由 aiMove() 走同一套合法性/动画/结算流程。
+ */
+function stockfishFallback(reason){
+    if(stockfish){
+        let worker=stockfish;
+        stockfish=null;
+        worker.onmessage=null;
+        worker.onerror=null;
+        try{worker.terminate();}catch(e){}
+    }
+    stockfishFailed=true;
+    if(online.active||mode!=="stockfish"||gameEnd||!isAITurn())return;
+    let id=aiTurnId;
+    document.getElementById("info").innerHTML="⚠️ "+reason+"，已改用普通AI";
+    if(aiTimer!==null){clearTimeout(aiTimer);aiTimer=null;}
+    aiTimer=setTimeout(function(){
+        aiTimer=null;
+        if(id!==aiTurnId||mode!=="stockfish"||gameEnd||!isAITurn()||animating)return;
+        aiMove();
+    },200);
+}
 // toggleAIFirst(btn)：切换“AI 是否执白先手”并重开一局
 /**
  * 切换 AI 是否执白先手，并立即重开。
@@ -953,12 +988,15 @@ function scheduleAIMove(delay){
     if(online.active) return; // 在线禁用 AI
     if(!isAITurn()) return;
     let scheduledMode=mode, scheduledTurn=turn, scheduledId=aiTurnId;
-    if(scheduledMode==="stockfish" && !stockfish) initStockfish();
+    if(scheduledMode==="stockfish" && !stockfish && !stockfishFailed) initStockfish();
     aiTimer=setTimeout(function(){
         aiTimer=null;
         if(scheduledId!==aiTurnId || gameEnd || mode!==scheduledMode || turn!==scheduledTurn || !isAITurn()) return;
         if(scheduledMode==="normal") aiMove();
-        else if(scheduledMode==="stockfish") stockfishMove();
+        else if(scheduledMode==="stockfish"){
+            if(stockfishFailed||!stockfish){document.getElementById("info").innerHTML="⚠️ Stockfish不可用，已改用普通AI";aiMove();}
+            else stockfishMove();
+        }
     },delay);
 }
 
@@ -1039,6 +1077,7 @@ board=JSON.parse(JSON.stringify(startBoard));turn="white";selected=null;gameEnd=
 moved={whiteKing:false,blackKing:false,whiteLeftRook:false,whiteRightRook:false,blackLeftRook:false,blackRightRook:false};
 positionHistory=[];halfMoveClock=0;moveCount=0;lastFrom=null;lastTo=null;inCheckKingPos=null;
 animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;
+animByAI=false;animPromotion=null;stockfishFailed=false; // 新局允许重新尝试加载 Stockfish；AI 升变状态清零
 if(typeof stopMoveAnimation==="function")stopMoveAnimation(); // 重开/清盘时终止旧动画帧与临时隐藏 class（draw() 内也会兜底调用）
 document.getElementById("info").innerHTML="白方回合";
 draw();
@@ -1270,12 +1309,22 @@ if(piece=="♜"){if(from[0]===0&&from[1]===0)moved.blackLeftRook=true;if(from[0]
 if(captured=="♖"){if(to[0]===7&&to[1]===0)moved.whiteLeftRook=true;if(to[0]===7&&to[1]===7)moved.whiteRightRook=true;}
 if(captured=="♜"){if(to[0]===0&&to[1]===0)moved.blackLeftRook=true;if(to[0]===0&&to[1]===7)moved.blackRightRook=true;}
 let promoted=false;
-if((piece=="♙"&&to[0]==0)||(piece=="♟"&&to[0]==7)){let c=prompt("兵升变 Q后 R车 B象 N马");let m={"♙":{R:"♖",B:"♗",N:"♘",Q:"♕"},"♟":{R:"♜",B:"♝",N:"♞",Q:"♛"}};board[to[0]][to[1]]=m[piece][c]||m[piece].Q;promoted=true;}
+if((piece=="♙"&&to[0]==0)||(piece=="♟"&&to[0]==7)){
+    // AI 升变不让人类弹窗代选：普通 AI 固定升后；Stockfish 按 UCI bestmove 第 5 字符（q/r/b/n）升变。
+    // typeof 守卫让只抽取 finishMove 的 Node vm 测试沙箱不因缺少页面全局而报错。
+    let byAI = (typeof animByAI !== "undefined" && animByAI);
+    let aiAsk = (typeof animPromotion !== "undefined" && animPromotion) ? String(animPromotion).toUpperCase() : "Q";
+    let c = byAI ? aiAsk : prompt("兵升变 Q后 R车 B象 N马");
+    let m={"♙":{R:"♖",B:"♗",N:"♘",Q:"♕"},"♟":{R:"♜",B:"♝",N:"♞",Q:"♛"}};
+    board[to[0]][to[1]]=m[piece][c]||m[piece].Q;
+    promoted=true;
+}
 const sfxWasCapture = captured!=="" || ((piece=="♙"||piece=="♟")&&from[1]!==to[1]);
 lastMove={piece:piece,from:from,to:to,doublePawn:((piece=="♙"&&from[0]==6&&to[0]==4)||(piece=="♟"&&from[0]==1&&to[0]==3))};
 if(captured!==""||piece=="♙"||piece=="♟")halfMoveClock=0;else halfMoveClock++;
-let fen=boardToFEN().replace(/ \d+ \d+$/,'');positionHistory.push(fen);
+// 先换手再记 FEN：位置签名必须带“下一手轮到谁”，否则和真实对局回访的局面永远对不上（三次重复不会触发）。
 let oldTurn=turn;turn=(turn=="white")?"black":"white";
+let fen=boardToFEN().replace(/ \d+ \d+$/,'');positionHistory.push(fen);
 // 判和
 let rep=0,cur=boardToFEN().replace(/ \d+ \d+$/,'');for(let h of positionHistory)if(h===cur)rep++;
 if(rep>=3){alert("三次重复局面，和棋！");gameEnd=true;animating=false;draw();return;}
@@ -1304,6 +1353,7 @@ if(typeof window!=="undefined" && window.GameSFX){
     }
 }
 animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;
+animByAI=false;animPromotion=null;
 document.getElementById("info").innerHTML=(turn=="white")?"白方回合":"黑方回合";
 // ===== 检查是否轮到AI =====
 if(!gameEnd && mode!="player"){
@@ -1345,10 +1395,10 @@ function clickCell(x,y){
  * @param {number} x1 起点行 0~7；@param {number} y1 起点列 0~7；@param {number} x2 目标行 0~7；@param {number} y2 目标列 0~7。
  * @returns {undefined} 无返回值（成功与失败都不靠返回值表达）；副作用直接落在全局状态和界面上。
  * 开头：gameEnd 或 animating 直接返回；起点棋子为空直接返回。若为白王 ♔/黑王 ♚ 且 isCastlingMove(x1,y1,x2,y2,piece) 为真：y2=6 是王翼，车从列 7→5；y2=2 是后翼，车从列 0→3，其它目标直接 return。立即在 board 同一行把王从列 4 移到 y2、把车移到 5/3 并清空原格；设置本方 moved 的王与左右两车标志；lastFrom=[x1,4]、lastTo=[x2,y2]、lastMove={piece,from,to,doublePawn:false}；halfMoveClock 自增；换手；算 FEN push 进 positionHistory；随后与 finishMove 类似做 check/noLegalMove 的将军或将死结算（将死时 recordWin/updateStatsDisplay/gameEnd=true），写 #info；再按模式与 aiFirst/turn 安排对应 AI 500ms 后走；draw() 后 return。易位在本函数直接落子，不走 200ms 动画也不进 finishMove。
- * 易位分支不做三次重复局面、五十步、子力不足的自动判和（只把当前 FEN 记入 positionHistory 后直接做将军/将死/逼和检查），这是既有简化。调用点：clickCell()（真人第二次点击）、aiMove()、stockfishMove() 的 onmessage 回调。
+ * 易位分支同样按“三次重复 → 五十步 → 子力不足”顺序判和，再进入将军/将死/逼和检查；判和时置 gameEnd 并 draw() 返回。调用点：clickCell()（真人第二次点击）、aiMove()、stockfishMove() 的 onmessage 回调。
  * 普通走子：先 !isLegalMove(...) 校验（不提前改 moved 易位权）；合法则把 animating=true、animFrom=[x1,y1]、animTo=[x2,y2]、animPiece=piece、animCaptured=board[x2][y2]、animStartTime=Date.now()，设 lastFrom/lastTo，再 draw() 一次并调用 startMoveAnimation()；board 真正变化延迟到动画末 finishMove()，由它统一提交 moved.*（走王/原位车、原位车被吃）、过路兵清除与胜负/逼和。
  */
-function tryMove(x1,y1,x2,y2){
+function tryMove(x1,y1,x2,y2,byAI,promotion){
 if(online.active)return; // 在线走子只发送 action，由服务器确认后重放
 if(gameEnd||animating)return;
 let piece=board[x1][y1];
@@ -1382,8 +1432,12 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
     halfMoveClock++;
     // 换回合
     turn=(turn=="white")?"black":"white";
-    // 判和检测（简化）
+    // 判和检测：与 finishMove() 同序（三次重复 → 五十步 → 子力不足），易位后也必须生效，不能被“简化”跳过。
     let fen=boardToFEN().replace(/ \d+ \d+$/,''); positionHistory.push(fen);
+    let rep=0,cur=boardToFEN().replace(/ \d+ \d+$/,'');for(let h of positionHistory)if(h===cur)rep++;
+    if(rep>=3){alert("三次重复局面，和棋！");gameEnd=true;draw();return;}
+    if(halfMoveClock>=100){alert("五十步无吃子/兵移动，和棋！");gameEnd=true;draw();return;}
+    if(isInsufficientMaterial()){alert("子力不足，无法将死，和棋！");gameEnd=true;draw();return;}
     // 将军检测
     let castleGaveCheck=false,castleMated=false,castleWinner=null;
     if(check()){
@@ -1432,6 +1486,7 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
 if(!isLegalMove(x1,y1,x2,y2)) return;
 let captured=board[x2][y2];
 animating=true; animFrom=[x1,y1]; animTo=[x2,y2]; animPiece=piece; animCaptured=captured; animStartTime=Date.now();
+animByAI=!!byAI; animPromotion=promotion||null; // 记录是否 AI 走子/Stockfish 升变字符，finishMove 据此决定不弹窗与升变棋子
 lastFrom=[x1,y1]; lastTo=[x2,y2];
 // 2026-12-29：先构建一次静态棋盘（起点仍显示棋子、应用 last-from/last-to/清选中/清合法点提示），再由 startMoveAnimation()
 // 只维护唯一 .anim-piece 的 left/top；动画帧不再调用 draw()，动画结束后 finishMove() 只再完整 draw() 一次。
@@ -1669,7 +1724,7 @@ function aiMove(){
     let eat=moves.filter(m=>board[m.to[0]][m.to[1]]!="");
     if(eat.length>0) moves=eat;
     let move=moves[Math.floor(Math.random()*moves.length)];
-    tryMove(move.from[0],move.from[1],move.to[0],move.to[1]);
+    tryMove(move.from[0],move.from[1],move.to[0],move.to[1],true); // AI 走子：升变自动选后，不弹 prompt
 }
 
 /**
@@ -1682,7 +1737,7 @@ function aiMove(){
 function stockfishMove(){
     if(online.active) return;
     if(!isAITurn()) return;
-    if(!stockfish){alert("Stockfish未启动");return;}
+    if(stockfishFailed||!stockfish){stockfishFallback("Stockfish不可用");return;}
     document.getElementById("info").innerHTML="Stockfish AI思考中...";
     // 异步引擎的应答可能晚于用户重开/切模式；锁定发起时的代次与回合，过期 bestmove 直接忽略，不能落到新棋局。
     let requestId=aiTurnId, expectedTurn=turn;
@@ -1691,12 +1746,15 @@ function stockfishMove(){
         if(msg.startsWith("bestmove")){
             if(requestId!==aiTurnId || !isAITurn() || turn!==expectedTurn) return;
             let move=msg.split(" ")[1];
-            if(!move || move==="(none)" || move==="0000"){document.getElementById("info").innerHTML="Stockfish 无可用走法";return;}
+            if(!move || move==="(none)" || move==="0000"){stockfishFallback("Stockfish没有给出走法");return;}
             let fromFile=move[0], fromRank=move[1];
             let toFile=move[2], toRank=move[3];
             let y1=fromFile.charCodeAt(0)-97, y2=toFile.charCodeAt(0)-97;
             let x1=8-Number(fromRank), x2=8-Number(toRank);
-            tryMove(x1,y1,x2,y2);
+            let promo=move.length>4?move[4]:""; // 升变用第 5 字符 q/r/b/n；普通走法为空
+            tryMove(x1,y1,x2,y2,true,promo);
+            // 引擎给出非法/过期走法：tryMove 不会启动动画也不会换手，此时补普通 AI，避免停在 AI 回合。
+            if(turn===expectedTurn && isAITurn() && !animating && !gameEnd) stockfishFallback("Stockfish给出的走法无效");
         }
     };
     stockfish.postMessage("position fen "+boardToFEN());
@@ -2226,8 +2284,8 @@ if (window.MMOnline) {
     });
 }
 </script>
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=33，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
-<script src="/site-shell.js?v=33" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=34，用于全站导航等外壳；不参与棋盘渲染、规则判定、动画或 Stockfish Worker。 -->
+<script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=2" defer></script>

@@ -15,7 +15,7 @@
      【入口与共享资源】从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
        共享脚本：/site-config.js?v=10、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=7（reportScore 上报）、
        katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
-       /site-shell.js?v=33（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
+       /site-shell.js?v=34（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
        /site-icons.css?v=1 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
@@ -3067,6 +3067,7 @@ function playMove(x, y, byAI) {
     let enemy = color === 1 ? 2 : 1;
     let dirs = [[1,0],[-1,0],[0,1],[0,-1]];
     let captured = false;
+    let capturedCount = 0;   // 本手提掉的总子数：简易劫只认“提一子且提子棋为单子”
 
     for (let d of dirs) {
         let nx = x + d[0];
@@ -3082,6 +3083,7 @@ function playMove(x, y, byAI) {
                     }
                 }
                 if (!alive) {
+                    capturedCount += group.length;
                     removeGroup(group);
                     captured = true;
                 }
@@ -3112,6 +3114,11 @@ function playMove(x, y, byAI) {
     }
 
     // 合法落子，更新棋盘（已经放置）
+    // 简易劫点只在“提掉恰好一子、且落下的提子棋是单子”时成立：
+    // 提子方若连成多子，对方回提会带走多颗黑/白子（倒扑等），并非恢复原局面，不能被简易劫点误禁。
+    if (!(capturedCount === 1 && selfGroup.length === 1)) {
+        koPosition = null;
+    }
     // 2026-12-27 修复：打断“连续停手”计数——停一手后只要正常落子，之前的停手次数就不再累计。
     passCount = 0;
     if (!replaying) {
@@ -3591,7 +3598,7 @@ if (window.MMOnline) {
 <script src="katago-ai.js?v=2"></script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 负责站点通用外壳行为；defer 等 HTML 解析完再执行，不阻塞前面的脚本。 -->
-<script src="/site-shell.js?v=33" defer></script>
+<script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="../game-ui.js?v=2" defer></script>

@@ -15,7 +15,7 @@
 
      【入口与依赖】从 index.html、games.html 的「五子棋」卡片进入；无构建步骤。
        共享脚本：/site-config.js?v=10、/gate.js?v=6（访问校验生成物，源文件 device-check.js + anti-bot.js，不手改）、
-       report.js?v=7（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=33（defer）。
+       report.js?v=7（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=34（defer）。
        样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=27；内联样式只负责本页布局、棋盘与深色覆盖。
        DOM：#mode 模式提示、#info 回合/思考提示、#stats 当前模式胜场；#board 由脚本生成 15×15 个 .cell，
        格内插入 .piece.black-piece/.white-piece；#board-wrapper 只做毛玻璃底与间距；按钮内联 onclick 调用
@@ -1137,6 +1137,15 @@ function gomokuCoordSubmit(e) {
  * 修复前 AI 思考期间仍能点白子，随后过期的 AI 回调又会用已换回的 turn 落子，导致替对手下棋。
  * 调用点：createBoard() 为每格绑定的 onclick 闭包（真人点击）、本页 aiMove()，以及 games/proAI.js 的 proAIMove()；后两者都显式传 byAI=true。
  */
+function isGomokuBoardFull(){
+    for (let i = 0; i < 15; i++) {
+        for (let j = 0; j < 15; j++) {
+            if (board[i][j] === 0) return false;
+        }
+    }
+    return true;
+}
+
 function play(x, y, byAI){
 
     if (online.active) {
@@ -1196,6 +1205,14 @@ function play(x, y, byAI){
     return;
 
 }
+
+    // 棋盘下满且最后一手没有成五：和棋。必须先于切回合/AI 调度，否则满盘后仍会显示“轮到白棋”并接受无效点击。
+    if (isGomokuBoardFull()) {
+        gameEnd = true;
+        setGomokuInfo("和棋！");
+        alert("棋盘已满，和棋！");
+        return;
+    }
 
     // 每次成功落子（含 AI 白棋）都播 place；判胜分支已提前 return 并改播 win/lose，不叠 place。
     playGomokuSfx("gomoku/place");
@@ -2440,7 +2457,7 @@ if (window.MMOnline) {
 </script>
 
 <!-- 区块：全站外壳脚本 —— /site-shell.js 提供全站通用外壳行为；defer 表示解析完 HTML 后再执行、不阻塞前面的内容渲染。 -->
-<script src="/site-shell.js?v=33" defer></script>
+<script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=2" defer></script>
