@@ -1416,6 +1416,7 @@ ${THEME_DARK_SCOPE}{
 .mm-online-badge--account{background:var(--mmo-brand-soft);color:var(--mmo-brand-ink2);border-color:var(--mmo-brand-line)}
 .mm-online-badge--host{background:rgba(224,170,60,.16);color:var(--mmo-gold);border-color:rgba(224,170,60,.32)}
 .mm-online-badge--you{background:var(--mmo-ink);color:var(--mmo-solid);border-color:transparent}
+.mm-online-badge--owner{background:linear-gradient(180deg,var(--mmo-ok-soft),rgba(224,170,60,.15));color:var(--mmo-ink);border-color:var(--mmo-ok-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
 .mm-online-idname{font-size:15px;font-weight:800;min-width:0;overflow-wrap:anywhere}
 .mm-online-idnote{font-size:11.5px;color:var(--mmo-muted)}
 .mm-online-lobby-net{margin:0 0 10px;padding:8px 10px;border-radius:12px;background:var(--mmo-warn-soft);color:var(--mmo-warn);font-size:12.5px;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
@@ -1977,11 +1978,13 @@ ${THEME_DARK_SCOPE}{
         var seatIndex = typeof seat.seat === "number" ? seat.seat : i;
         var isYou = seatIsYou(seat, i, youSeat);
         var isHost = seat.isHost === true || seatIndex === hostSeat;
+        var isOwner = seat.isOwner === true;
         var authType = seat.authType === "account" ? "account" : (seat.authType === "guest" ? "guest" : "");
         var nick = cleanNickname(seat.nickname) || "玩家";
         var avatar = Array.from(nick)[0] || "玩";
         var badges = "";
         if (authType) badges += '<span class="mm-online-badge mm-online-badge--' + authType + '">' + (authType === "guest" ? "游客" : "账号") + '</span>';
+        if (isOwner) badges += '<span class="mm-online-badge mm-online-badge--owner">站长</span>';
         if (isHost) badges += '<span class="mm-online-badge mm-online-badge--host">房主</span>';
         if (isYou) badges += '<span class="mm-online-badge mm-online-badge--you">你</span>';
         var sub = "";
@@ -2068,6 +2071,7 @@ ${THEME_DARK_SCOPE}{
         '<div class="mm-online-bar-info">' +
           '<span class="mm-online-bar-dot" aria-hidden="true"></span>' +
           '<span class="mm-online-badge" data-mm-bar-idtype></span>' +
+          '<span class="mm-online-badge mm-online-badge--owner" data-mm-bar-owner hidden>站长</span>' +
           '<span class="mm-online-bar-name" data-mm-bar-name></span>' +
           '<span class="mm-online-bar-room">房间 <code data-mm-bar-code></code></span>' +
           '<span class="mm-online-bar-status" data-mm-bar-status role="status" aria-live="polite"></span>' +
@@ -2091,6 +2095,7 @@ ${THEME_DARK_SCOPE}{
       }
       st.barEls = {
         type: bar.querySelector("[data-mm-bar-idtype]"),
+        owner: bar.querySelector("[data-mm-bar-owner]"),
         name: bar.querySelector("[data-mm-bar-name]"),
         code: bar.querySelector("[data-mm-bar-code]"),
         status: bar.querySelector("[data-mm-bar-status]"),
@@ -2175,12 +2180,15 @@ ${THEME_DARK_SCOPE}{
       var type = authState && authState.type === "account" ? "account" : "guest";
       st.barEls.type.textContent = type === "account" ? "账号" : "游客";
       st.barEls.type.className = "mm-online-badge mm-online-badge--" + type;
+      var youSeat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
+      var barOwner = !!(room.you && room.you.isOwner === true);
+      if (!barOwner && room.seats && youSeat >= 0 && room.seats[youSeat]) barOwner = room.seats[youSeat].isOwner === true;
+      if (st.barEls.owner) setHidden(st.barEls.owner, !barOwner);
       st.barEls.name.textContent = (authState && authState.nickname) || "";
       st.barEls.code.textContent = cleanCode(room.code) || "";
       var info = turnInfo(room);
       st.barEls.status.textContent = info.text;
       st.barEls.status.className = "mm-online-bar-status mm-online-bar-status--" + info.kind;
-      var youSeat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
       st.bar.setAttribute("data-mm-room-code", cleanCode(room.code) || "");
       st.bar.setAttribute("data-mm-status", room.status || "");
       st.bar.setAttribute("data-mm-turn", info.key);
