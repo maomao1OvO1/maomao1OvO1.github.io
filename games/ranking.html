@@ -8,9 +8,9 @@
      limit 名、不按目计分），数据来自后端只读接口 GET /api/online/leaderboard?game=，不读取/合并本地成绩数据。
      游戏名单、显示名、分类、单位、href、上下限与能力全部来自 MMGameRegistry，本页不写死游戏名单；新增游戏只需登记注册表
      （有榜则填能力并同步上报/管理/规则）。CHALLENGES 只是纯前端的“本周目标/挑战提示”展示配置，不写数据库、不伪造玩家或成绩。
-     加载：/site-config.js?v=10、/gate.js?v=6、/site-system.css?v=27、/site-pages.css?v=23、图标层
-     /site-icons.css?v=1 与 /site-icons.js?v=1、同级 game-registry.js、body 开头的 data-mm-theme-sync 内联脚本、
-     本文件末尾的内联数据脚本、/site-shell.js?v=34；页面不加载游戏本体，也不加载成绩上报脚本 report.js。
+     加载：/site-config.js?v=11、/gate.js?v=6、/site-system.css?v=28、/site-pages.css?v=23、图标层
+     /site-icons.css?v=1 与 /site-icons.js?v=1、同级 game-registry.js、head 的 data-mm-theme-sync 内联脚本（不阻塞解析）、
+     本文件末尾的内联数据脚本、/site-shell.js?v=35；页面不加载游戏本体，也不加载成绩上报脚本 report.js。
      数据与 provider：LocalScoresProvider 负责 Firestore REST 公开只读接口（special/vips 呼吸灯名单 + scores 逐页读取，
      最多 60 页约 18000 条，只在浏览器内过滤/排序/去重/渲染，不写 Firestore）；OnlineWinsProvider 负责联机只读接口
      （默认 base 与 online-client.js 一致，可用 window.MM_ONLINE_API_BASE 覆盖本地地址；15 秒超时，失败/冷启动只影响联机 tab）。
@@ -28,7 +28,11 @@
 <!-- 区块：文档头部资源 —— 字符集、站点配置、注册表、访问门禁、图标与公共样式。
      数据来自静态资源；?v= 为浏览器缓存破旧版本号，改动共享资源时按项目流程统一递增。 -->
 <meta charset="UTF-8">
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
+<!-- 主题首帧同步（默认深色）：原在 body 开头的内联脚本会被尚未加载完的外链 CSS 阻塞，导致外链慢时正文迟迟不解析；
+     现移到 head（site-config.js 之后）并用 MutationObserver 等 body 出现后立刻加 body.dark-mode，不阻塞解析；
+     site-config.js 的 html[data-theme] 与首帧底色守卫仍保证主题不闪。 -->
+<script data-mm-theme-sync>(function(){var root=document.documentElement;function sync(){if(document.body&&root.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");}if(document.body){sync();return;}try{var mo=new MutationObserver(function(){if(document.body){sync();mo.disconnect();}});mo.observe(root,{childList:true,subtree:true});}catch(e){}document.addEventListener("DOMContentLoaded",sync,{once:true});})();</script>
 <!-- 游戏唯一注册表（root 维护，不依赖 DOM；本页只读它提供的游戏名单/分类/单位/上下限/榜单能力）。 -->
 <script src="game-registry.js?v=1"></script>
 <script defer src="/gate.js?v=6"></script>
@@ -42,7 +46,30 @@
 <meta name="description" content="毛毛的小游戏成绩榜：本地成绩榜，以及国际象棋、五子棋、围棋、井字棋（消失版）联机胜场榜；2048、贪吃蛇、大鱼吃小鱼、打字测试、猜数字、飞行棋、大富翁、中国象棋、军旗也能在游戏大厅玩到。">
 <meta name="theme-color" content="#15121C">
 <title>小游戏成绩榜 · 本地成绩与联机胜场 · 星屑小站</title>
-<link rel="stylesheet" href="/site-system.css?v=27">
+<!-- 区块：内联 critical CSS —— 外链样式慢/失败时先给出背景、排版与骨架形状（不依赖任何外链；静态正文不藏）。
+     内容与 /site-skeleton.css 的骨架块保持同形；外链样式加载后按常规覆盖，不影响正常渲染。 -->
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body { color: #2c2540; }
+  .mm-main { min-height: 70vh; }
+  .mm-container { width: min(1120px, 100% - 32px); margin-inline: auto; }
+  .mm-page-hero { padding: 26px 0 6px; }
+  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+  body.dark-mode .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .mm-skel--rank, .mm-skel--cards { display: grid; gap: 12px; }
+  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); box-sizing: border-box; }
+  .mm-skel-line, .mm-skel-chip, .mm-skel-dot, .mm-skel-value { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; }
+  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value, .mm-skel-line--score { width: 56px; height: 12px; }
+  .mm-skel-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; } .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; } .mm-skel--pulse { display: none; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-chip, .mm-skel-dot, .mm-skel-value { animation: none; background-image: none; } }
+  @media (max-width: 560px) { .mm-skel-card { padding: 12px 13px; } .mm-skel-card-row { grid-template-columns: 1.4em minmax(0, 1fr) auto; gap: 8px; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-pages.css?v=23">
 <!-- 仅本页用的最小布局与组件：一级 tab、分类/游戏筛选、统一状态行、紧凑空榜区、单游戏返回条、联机胜场列表；
      颜色全部走 --mm-* token，亮暗跟随全站；窄屏 flex-wrap + overflow-wrap:anywhere，不横向溢出。 -->
@@ -148,7 +175,6 @@
 
 <body class="mm-page mm-rank-page">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
-<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：全局返回入口与主框架 —— 返回主站链接不依赖脚本；mm-main 是页面主内容容器。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <main id="main" class="mm-main">
@@ -195,7 +221,14 @@
               <p class="mm-rank-msg" id="msg" role="status" aria-live="polite">正在看大家的成绩…</p>
               <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" id="localRetry" hidden>重试</button>
             </div>
-            <div id="list" class="mm-rank-list"></div>
+            <!-- 首屏静态骨架（不依赖 JS；JS 初始化时清掉并换成同形状的真实榜单或状态）。3 张卡 ≈ 总览里 3 款有成绩游戏；每张 3 行 ≈ 前 3 名。 -->
+            <div id="list" class="mm-rank-list">
+              <div class="mm-skel mm-skel--rank mm-skel--static" data-mm-skel-static aria-hidden="true">
+                <div class="mm-skel-card"><div class="mm-skel-card-head"><span class="mm-skel-line mm-skel-line--title"></span><span class="mm-skel-chip"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div></div>
+                <div class="mm-skel-card"><div class="mm-skel-card-head"><span class="mm-skel-line mm-skel-line--title"></span><span class="mm-skel-chip"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div></div>
+                <div class="mm-skel-card"><div class="mm-skel-card-head"><span class="mm-skel-line mm-skel-line--title"></span><span class="mm-skel-chip"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div><div class="mm-skel-card-row"><span class="mm-skel-dot"></span><span class="mm-skel-line mm-skel-line--name"></span><span class="mm-skel-line mm-skel-line--score"></span></div></div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -233,6 +266,8 @@
      #msg/#list/#localRetry/#localRefresh、#onlineGameTabs/#onlineRankMsg/#onlineRankList/#onlineRankRetry/
      #onlineRankRefresh/#onlinePlayLink、#adminBtn；依赖浏览器 localStorage、TextDecoder、fetch、AbortController；
      站点全局：MMGameRegistry、MMOwner、MMTransition、MMIcon、FS_BASE/FS_KEY（公开配置）；不写任何云端或本地存储数据。 -->
+<!-- 骨架控制器：必须在内联排行榜脚本之前同步加载（刷新本地榜时立即用到 MMSkeleton）。 -->
+<script src="/js/site-skeleton.js?v=1"></script>
 <script>
 /* ============================================================================
    内联脚本：games/ranking.html 排行榜
@@ -872,6 +907,7 @@
 
   /** 本地总览：按当前分类筛选，有成绩的游戏渲染卡片，无成绩的进紧凑区；无本地榜游戏时给分类说明。 */
   function renderOverview() {
+    if (window.MMSkeleton) MMSkeleton.hide(localList);
     var entriesByGame = state.local.entriesByGame;
     var filtered = localGames.filter(function (g) { return state.category === "all" || g.category === state.category; });
     var active = filtered.filter(function (g) { return entriesByGame[g.id].length > 0; });
@@ -898,6 +934,7 @@
     var gid = state.game;
     var meta = localMeta(gid);
     if (!meta) return;
+    if (window.MMSkeleton) MMSkeleton.hide(localList);
     var entries = state.local.entriesByGame[gid] || [];
     var catName = categoryName(meta.category);
     var back = '<div class="rank-single-head"><button type="button" class="mm-btn mm-btn--ghost mm-btn--sm" data-rank-back>← 返回总览</button>' +
@@ -958,6 +995,8 @@
     var seq = ++localSeq;
     state.local = null;
     localList.innerHTML = "";
+    // 骨架与最终榜单同形（总览=游戏卡，单游戏=前 20 行）；延迟 120ms 防闪，超时交给 provider 的 12s。
+    if (window.MMSkeleton) MMSkeleton.show(localList, { kind: state.game !== "all" && localById[state.game] ? "rows" : "rank", rows: state.game !== "all" && localById[state.game] ? 10 : 3, inner: 3, delay: 120, timeout: false });
     withRankTransition(function () {
       if (seq !== localSeq) return;
       localStatus.show("loading", "正在看大家的成绩…");
@@ -970,6 +1009,7 @@
       if (seq !== localSeq) return;
       state.local = null;
       localList.innerHTML = "";
+      if (window.MMSkeleton) MMSkeleton.hide(localList);
       localStatus.show("error", "成绩暂时没加载出来，稍后再试一次。");
     });
   }
@@ -1053,11 +1093,13 @@
     syncOnlineTabs();
     var mySeq = ++onlineSeq;
     onlineList.innerHTML = "";
+    if (window.MMSkeleton) MMSkeleton.show(onlineList, { kind: "online", rows: 8, delay: 120, timeout: false });
     onlineList.setAttribute("aria-busy", "true");
     if (onlinePlayLink) onlinePlayLink.hidden = true;
     onlineStatus.show("loading", "正在加载" + meta.label + "联机胜场…");
     OnlineWinsProvider.load(meta).then(function (entries) {
       if (mySeq !== onlineSeq) return;
+      if (window.MMSkeleton) MMSkeleton.hide(onlineList);
       onlineList.setAttribute("aria-busy", "false");
       if (!entries.length) {
         onlineStatus.show("empty", meta.label + "还没有账号联机胜场上榜，赢下一场就会出现在这里。");
@@ -1074,6 +1116,7 @@
       if (mySeq !== onlineSeq) return;
       onlineList.setAttribute("aria-busy", "false");
       onlineList.innerHTML = "";
+      if (window.MMSkeleton) MMSkeleton.hide(onlineList);
       if (onlinePlayLink) onlinePlayLink.hidden = true;
       var timedOut = !!(err && err.name === "AbortError");
       onlineStatus.show("error", timedOut
@@ -1236,8 +1279,27 @@
 })();
 </script>
 
+<!-- 区块：排行榜首屏骨架兜底（内联）—— 若 9s 后首屏静态骨架仍在（脚本没执行/初始化抛错），转成可重试错误态并清掉骨架，
+     绝不停留在永久骨架；正常/慢网络路径在 refreshLocal 启动时已把静态骨架换成 MMSkeleton 骨架（provider 12s/15s 超时）。 -->
+<script>
+(function () {
+  "use strict";
+  setTimeout(function () {
+    var sk = document.querySelector("[data-mm-skel-static]");
+    if (!sk || !sk.parentNode) return;
+    var host = sk.parentNode;
+    host.innerHTML = "";
+    var panel = document.getElementById("panel-local");
+    if (panel) panel.setAttribute("data-state", "error");
+    var msg = document.getElementById("msg");
+    if (msg) msg.textContent = "成绩暂时没加载出来，稍后再试一次。";
+    var retry = document.getElementById("localRetry");
+    if (retry) retry.hidden = false;
+  }, 9000);
+})();
+</script>
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与榜单数据。 -->
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/site-shell.js?v=35" defer></script>
 
 </body>
 </html>

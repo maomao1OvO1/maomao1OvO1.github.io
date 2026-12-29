@@ -6,14 +6,14 @@
     13 款小游戏（名称/图标/简介/链接/模式徽章唯一来源于 games/game-registry.js），顶部可按分类
     或「只看可联机」筛选，集中展示排行榜与塔防入口。所有入口地址也静态写在本页 HTML 中（无 JS 兜底）。
   【谁加载/调用】入口为首页小游戏区底部的「看全部 13 款游戏」；页面不加载 main.js，不负责游戏计分/登录上报。
-  【依赖】head 先同步加载 /site-config.js?v=10（全站运行模式；当前 SITE_MODE = "live" 强制正常显示，
+  【依赖】head 先同步加载 /site-config.js?v=11（全站运行模式；当前 SITE_MODE = "live" 强制正常显示，
     改为 auto 才按本地 live / 线上 construction 推断，construction 会统一跳到 construction.html），
     再 defer 加载 /gate.js?v=6（由 device-check.js + anti-bot.js 合成的门禁，不能手改）；
-    /site-system.css?v=27、/site-pages.css?v=23 提供全局设计变量和大厅布局；
+    /site-system.css?v=28、/site-pages.css?v=23 提供全局设计变量和大厅布局；
     /site-icons.css?v=1 与 /site-icons.js?v=1 把文字/emoji 图标显示为本地原创 PNG 徽章。
     末尾加载 games/game-registry.js?v=1（UMD，无请求，暴露 window.MMGameRegistry；缺失时保留静态分组卡片，
     仅筛选按钮不出现）和一段内联大厅脚本（按注册表重建分类/卡片/徽章、启用筛选；不发请求、不写数据），
-    最后 /site-shell.js?v=34 延迟注入共享顶栏、移动抽屉、主题按钮、页脚和全站公告栏，并写 aria-current。
+    最后 /site-shell.js?v=35 延迟注入共享顶栏、移动抽屉、主题按钮、页脚和全站公告栏，并写 aria-current。
   【修改注意】静态 HTML 里 13 张卡片是注册表的分组兜底，必须与 games/game-registry.js 保持一致（测试
     games/test/registry-consumers.test.cjs 断言）——改注册表后同步这里；不要改成动态拉取数据；内联脚本
     先清空容器再重建，每款只渲染一次，别在静态块外再复制一份卡片；改脚本/样式引用要递增对应 ?v= 并在
@@ -22,7 +22,11 @@
   ════════════════════════════════════════════════════════════════════ -->
 <head>
 <meta charset="UTF-8">
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
+<!-- 主题首帧同步（默认深色）：原在 body 开头的内联脚本会被尚未加载完的外链 CSS 阻塞，导致外链慢时正文迟迟不解析；
+     现移到 head（site-config.js 之后）并用 MutationObserver 等 body 出现后立刻加 body.dark-mode，不阻塞解析；
+     site-config.js 的 html[data-theme] 与首帧底色守卫仍保证主题不闪。 -->
+<script data-mm-theme-sync>(function(){var root=document.documentElement;function sync(){if(document.body&&root.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");}if(document.body){sync();return;}try{var mo=new MutationObserver(function(){if(document.body){sync();mo.disconnect();}});mo.observe(root,{childList:true,subtree:true});}catch(e){}document.addEventListener("DOMContentLoaded",sync,{once:true});})();</script>
 <script defer src="/gate.js?v=6"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <link rel="icon" href="/favicon.ico?v=2" sizes="any">
@@ -34,7 +38,31 @@
 <meta name="description" content="毛毛的自制小游戏 —— 塔防《共鸣之塔》、2048、贪吃蛇、围棋、国际象棋、井字棋（消失版）等，浏览器直接打开就能玩">
 <meta name="theme-color" content="#15121C">
 <title>小游戏大厅 · 星屑小站</title>
-<link rel="stylesheet" href="/site-system.css?v=27">
+<!-- 区块：内联 critical CSS —— 外链样式慢/失败时先给出深/浅底色、基础排版、容器与筛选条骨架；静态 13 张游戏卡照常直接显示、不藏。
+     大厅数据全静态，动态的只有 JS 按注册表重建的筛选按钮（#lobby-filters）；筛选项的骨架在 120ms 后才显形，快速加载不闪，
+     9s 仍未启用时由页尾 watchdog 移除（不显示永久骨架），13 张静态卡片仍是可用的无 JS 兜底。 -->
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body { color: #2c2540; }
+  .mm-main { min-height: 70vh; }
+  .mm-container { width: min(1120px, 100% - 32px); margin-inline: auto; }
+  .mm-page-hero { padding: 26px 0 6px; }
+  .mm-section { padding: 16px 0; }
+  .mm-games-grid, .mm-lobby-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+  .mm-skel-chip { display: inline-block; width: 84px; height: 36px; border-radius: 999px; background: #e7e0f2; background-image: linear-gradient(90deg, #e7e0f2, #f6f2fc 50%, #e7e0f2); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  body.dark-mode .mm-skel-chip { background-color: rgba(255, 255, 255, .085); background-image: linear-gradient(90deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .17) 50%, rgba(255, 255, 255, .085)); }
+  .mm-skel--static { animation: mmSkelReveal 0s linear 120ms both; }
+  .mm-skel[hidden] { display: none !important; }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes mmSkelReveal { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-chip { animation: none; background-image: none; } }
+  @media (max-width: 560px) { .mm-games-grid, .mm-lobby-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-pages.css?v=23">
 
 <!-- 区块：大厅专用样式（仅本页生效）—— 分类区块、筛选按钮、模式徽章全部使用 site-system.css 的语义 token
@@ -103,7 +131,6 @@
 
 <body class="mm-page mm-games-page">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
-<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 区块：返回主站入口（.mm-back-home）—— 静态链接到 /；site-shell.js 加载后将它收进顶栏，无 JS 时仍停在左上角可用。 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <!-- 区块：页面主内容（main#main.mm-main）—— 依次是大厅页首、分类筛选 + 13 款游戏分组、塔防精选卡和底部排行榜横幅。 -->
@@ -134,6 +161,8 @@
       </div>
 
       <!-- 区块：分类筛选条 —— 无 JS 时保持 hidden（不出现点了没反应的按钮）；内联脚本启用后按注册表重建并显示。 -->
+      <!-- 筛选项骨架：JS 按注册表重建筛选按钮前先占位（与最终 5 个胶囊按钮同形，120ms 后才显形）；JS 启用筛选后隐藏，9s watchdog 兜底移除。 -->
+      <div class="mm-skel mm-skel--chips mm-skel--static" id="lobbyFiltersSkeleton" data-mm-skel-static aria-hidden="true"><span class="mm-skel-chip"></span><span class="mm-skel-chip"></span><span class="mm-skel-chip"></span><span class="mm-skel-chip"></span><span class="mm-skel-chip"></span></div>
       <div class="mm-lobby-filters" id="lobby-filters" role="group" aria-label="按分类筛选小游戏" hidden>
         <button type="button" class="mm-lobby-filter" data-filter="all" aria-pressed="true">全部 <span class="mm-lobby-count" data-count-for="all">13</span></button>
         <button type="button" class="mm-lobby-filter" data-filter="board" aria-pressed="false">棋类对弈 <span class="mm-lobby-count" data-count-for="board">6</span></button>
@@ -490,12 +519,25 @@
   }
 
   filtersBox.hidden = false;
+  // 筛选按钮已由注册表建成：隐藏首屏占位骨架（保留节点，不复制任何筛选按钮/ID）。
+  var lobbyFiltersSkeleton = document.getElementById("lobbyFiltersSkeleton");
+  if (lobbyFiltersSkeleton) lobbyFiltersSkeleton.hidden = true;
   applyFilter("all");
 })();
 </script>
 
-<!-- 区块：共享外壳脚本（/site-shell.js?v=34，defer）—— 读取 site-config.js 提供的站点模式与主题，构建顶栏、抽屉、页脚、公告栏。 -->
-<script src="/site-shell.js?v=34" defer></script>
+<!-- 区块：大厅骨架 watchdog（内联）—— 9s 后筛选骨架仍可见（注册表/内联脚本慢或失败），直接隐藏；静态 13 张卡片仍是完整可用的大厅，不留永久骨架。 -->
+<script>
+(function () {
+  "use strict";
+  setTimeout(function () {
+    var sk = document.getElementById("lobbyFiltersSkeleton");
+    if (sk && !sk.hidden) sk.hidden = true;
+  }, 9000);
+})();
+</script>
+<!-- 区块：共享外壳脚本（/site-shell.js?v=35，defer）—— 读取 site-config.js 提供的站点模式与主题，构建顶栏、抽屉、页脚、公告栏。 -->
+<script src="/site-shell.js?v=35" defer></script>
 
 </body>
 </html>

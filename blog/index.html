@@ -1,5 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=10"></script><!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
+<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=11"></script><!-- 主题首帧同步（默认深色）：移到 head（site-config.js 之后）并用 MutationObserver 等 body 出现后立刻加 body.dark-mode，
+     不阻塞解析；外链 CSS 慢时正文/骨架不再被 body 开头的内联脚本卡住。site-config.js 的 html[data-theme] 仍保证主题不闪。 -->
+<script data-mm-theme-sync>(function(){var root=document.documentElement;function sync(){if(document.body&&root.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");}if(document.body){sync();return;}try{var mo=new MutationObserver(function(){if(document.body){sync();mo.disconnect();}});mo.observe(root,{childList:true,subtree:true});}catch(e){}document.addEventListener("DOMContentLoaded",sync,{once:true});})();</script>
+<!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <link rel="icon" href="/favicon.ico?v=2" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2">
@@ -17,18 +20,89 @@
 <meta name="theme-color" content="#15121C"><!-- RSS 订阅自动发现；下面按版本表 V 引入 gate.js 与三个公共样式表 -->
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=6"></script>
-<link rel="stylesheet" href="/site-system.css?v=27"><link rel="stylesheet" href="/site-pages.css?v=23"><link rel="stylesheet" href="/blog/blog.css?v=6">
+<!-- 区块：内联 critical CSS —— 外链样式慢/失败时先给出背景、排版与文章卡片骨架（不依赖外链；页头/工具条/正文不藏）。
+     静态骨架 #blogSkeleton 由本页内联 watchdog 与 blog/dynamic.js 共同收尾（成功/失败/9s 超时都会移除，不留永久骨架）。 -->
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body { color: #2c2540; }
+  .mm-main { min-height: 70vh; }
+  .mm-container { width: min(1120px, 100% - 32px); margin-inline: auto; }
+  .blog-wrap { padding: 24px 0 40px; }
+  .blog-skeleton { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: grid; gap: 16px; animation: mmSkelReveal 0s linear 120ms both; }
+  body.dark-mode .blog-skeleton { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .blog-skeleton-card { border: 1px solid var(--skel-border); border-radius: 18px; background: var(--skel-card); padding: clamp(18px, 3vw, 28px); min-height: 176px; box-sizing: border-box; }
+  .blog-skeleton-line { height: 12px; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; margin: 10px 0; overflow: hidden; animation: blogSkeleton 1.4s linear infinite; }
+  .blog-skeleton-line.is-meta { width: 38%; height: 10px; margin-top: 0; }
+  .blog-skeleton-line.is-title { width: 72%; height: 22px; }
+  .blog-skeleton-line.is-short { width: 55%; }
+  .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; margin-left: 8px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; vertical-align: middle; }
+  body.dark-mode .mm-skel-retry { background: rgba(160, 130, 240, .18); color: #d9c9ff; border-color: rgba(180, 155, 255, .55); }
+  @keyframes blogSkeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes mmSkelReveal { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .blog-skeleton-line { animation: none; background-image: none; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=28"><link rel="stylesheet" href="/site-pages.css?v=23"><link rel="stylesheet" href="/blog/blog.css?v=6">
 <!-- 区块：全站原创图标显示层与助手（星屑软陶徽章）——主题按钮等站点自有图标用本地 PNG；博客正文/评论里的用户表情不扫描 -->
 <link rel="stylesheet" href="/site-icons.css?v=1"><script defer src="/site-icons.js?v=1"></script>
 <!-- extraHead：文章页可追加 author meta 等；body 上的 mm-page 是通用页面钩子，第二个类由 bodyClass 参数决定（默认 mm-blog-page） --></head><body class="mm-page mm-blog-page">
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
-<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 公共返回主站链接（.mm-back-home，窄屏显示短文案）；之后由各页面模板拼接正文 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 <main class="mm-main"><div class="mm-container blog-wrap"><header class="blog-head"><!-- 区块：博客列表页主内容（/blog/index.html 的 body 模板）：页头 + 筛选排序工具条 + 文章列表容器 --><h1>博客</h1><p class="blog-sub" id="blogSub">写代码、记想法，也写一点不想忘的感言。</p>
   <!-- 区块：筛选与排序工具条。类型按钮 data-filter=all/article/essay、标签下拉 #blogTagFilter、排序按钮 #blogSort 都由 blog/blog.js 绑定并更新文案与 aria 状态；RSS 链接指向静态 feed.xml。列表数据：静态卡片由构建脚本写入 #blogList，动态文章由 blog/dynamic.js 追加到同一容器并调用 MM_BlogRefresh 统一排序/筛选；#blogEmpty 是完全无文章时的提示（默认 hidden，由 blog.js 在确认无卡片后显示；避免加载瞬间闪出空状态造成布局抖动）；#blogFilterMsg 是有文章但筛选无结果时的提示；没有静态文章时模板输出 #blogSkeleton 骨架占位，dynamic.js 拉取结束/失败后移除 -->
   <div class="blog-top"><div class="blog-toolbar-main"><div class="blog-filters" role="group" aria-label="筛选"><button type="button" class="is-active" data-filter="all" aria-pressed="true">全部</button><button type="button" data-filter="article" aria-pressed="false">文章</button><button type="button" data-filter="essay" aria-pressed="false">感言</button><label class="blog-tag-label">标签 <select id="blogTagFilter" class="blog-tag-select"><option value="all">全部标签</option></select></label></div><button type="button" id="blogSort" class="blog-sort" aria-pressed="false" title="切换时间排序">时间：新 → 旧 ↓</button></div><a class="blog-rss" href="/blog/feed.xml">RSS 订阅</a></div></header>
-  <div id="blogList"></div><div id="blogSkeleton" class="blog-skeleton" aria-hidden="true"><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div></div><div id="blogDynamic"></div><!-- 空态 / 失败态（2026-12-27）：两段分别由 blog.js / dynamic.js 切换显示，都带 role="status" 让读屏播报。
+  <div id="blogList" aria-busy="true"></div><div id="blogSkeleton" class="blog-skeleton" aria-hidden="true"><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div></div><div id="blogDynamic"></div><!-- 空态 / 失败态（2026-12-27）：两段分别由 blog.js / dynamic.js 切换显示，都带 role="status" 让读屏播报。
        空态 = 加载成功但确实没有公开文章；失败态 = 文章列表没加载出来（动态数据请求失败），文案与空态不同。 -->
-<p id="blogEmpty" class="blog-empty" role="status" hidden>这里还没有公开的文章。先去首页或游戏大厅逛逛吧。</p><p id="blogLoadError" class="blog-empty" role="status" hidden>文章列表没加载出来，可能是网络开小差了。稍后刷新页面再试试。</p><p id="blogFilterMsg" class="blog-empty" role="status" hidden>这几个筛选条件下暂时没有内容，换个筛选试试。</p></div></main><script src="/blog/blog-time.js?v=2" defer></script><!-- blog-time.js：时间解析与阅读时长的唯一实现（window.BlogTime），必须最先加载 --><script src="/blog/blog.js?v=6" defer></script><!-- blog.js：筛选、时间排序、目录、阅读进度与复制，暴露 window.MM_BlogRefresh --><script src="/firebase-config.js?v=2" defer></script><!-- firebase-config.js：window.FIREBASE_CONFIG（公开的前端配置） --><script src="/blog/dynamic.js?v=9" defer></script><!-- dynamic.js：读取 Firestore 已发布文章并合并进公开列表 / 填充动态文章页 --><script src="/blog/blog-admin.js?v=2" defer></script><!-- blog-admin.js：只有站长 UID 且邮箱已验证才显示快捷按钮；删除请求仍由 Firestore 规则校验 --><!-- 全站外壳脚本 site-shell.js：顶部导航、公告条与弹窗、登录状态；defer 表示解析完页面后按顺序执行 -->
-<script src="/site-shell.js?v=34" defer></script></body></html>
+<p id="blogEmpty" class="blog-empty" role="status" hidden>这里还没有公开的文章。先去首页或游戏大厅逛逛吧。</p><p id="blogLoadError" class="blog-empty" role="status" hidden>文章列表没加载出来，可能是网络开小差了。稍后刷新页面再试试。</p><p id="blogFilterMsg" class="blog-empty" role="status" hidden>这几个筛选条件下暂时没有内容，换个筛选试试。</p></div></main><script src="/blog/blog-time.js?v=2" defer></script><!-- blog-time.js：时间解析与阅读时长的唯一实现（window.BlogTime），必须最先加载 --><script src="/blog/blog.js?v=6" defer></script><!-- blog.js：筛选、时间排序、目录、阅读进度与复制，暴露 window.MM_BlogRefresh --><script src="/firebase-config.js?v=2" defer></script><!-- firebase-config.js：window.FIREBASE_CONFIG（公开的前端配置） --><script src="/blog/dynamic.js?v=9" defer></script><!-- dynamic.js：读取 Firestore 已发布文章并合并进公开列表 / 填充动态文章页 --><script src="/blog/blog-admin.js?v=2" defer></script><!-- blog-admin.js：只有站长 UID 且邮箱已验证才显示快捷按钮；删除请求仍由 Firestore 规则校验 --><!-- 区块：博客列表骨架收尾/错误重试（内联，不依赖外链脚本）—— 成功/失败由 dynamic.js 移除 #blogSkeleton；
+     若 9s 后骨架仍在（脚本慢/请求挂起），按失败处理：移除骨架、标 data-load-error、显示错误与“重试”；快速加载不会闪。 -->
+<script>
+(function () {
+  "use strict";
+  var list = document.getElementById("blogList");
+  var sk = document.getElementById("blogSkeleton");
+  var errBox = document.getElementById("blogLoadError");
+  var done = false;
+  function stopBusy() { if (list) { list.setAttribute("aria-busy", "false"); } }
+  function addRetry() {
+    if (done) return;
+    if (!errBox || errBox.hidden) return;
+    if (errBox.querySelector(".mm-skel-retry")) return;
+    done = true;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mm-skel-retry";
+    btn.textContent = "重试";
+    btn.addEventListener("click", function () { try { location.reload(); } catch (e) {} });
+    errBox.appendChild(btn);
+  }
+  // 成功（骨架被 dynamic.js 移除且有卡片/空态）或失败（data-load-error + 错误可见）时清掉忙标记、补“重试”。
+  function settle() {
+    var stillLoading = !!(sk && sk.parentNode);
+    if (!stillLoading) stopBusy();
+    if (errBox && !errBox.hidden) addRetry();
+  }
+  try {
+    var mo = new MutationObserver(function () { settle(); });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-load-error"] });
+  } catch (e) {}
+  window.addEventListener("load", settle);
+  // 9s 超时：骨架仍在 = 请求挂起或脚本未执行；转失败态（不永久骨架），并给错误态补重试按钮。
+  setTimeout(function () {
+    if (!sk || !sk.parentNode) { settle(); return; }
+    if (sk.parentNode) sk.parentNode.removeChild(sk);
+    if (list) list.setAttribute("data-load-error", "1");
+    if (typeof window.MM_BlogRefresh === "function") window.MM_BlogRefresh();
+    else {
+      if (errBox) errBox.hidden = false;
+      var empty = document.getElementById("blogEmpty"); if (empty) empty.hidden = true;
+    }
+    stopBusy();
+    settle();
+  }, 9000);
+})();
+</script>
+<!-- 全站外壳脚本 site-shell.js：顶部导航、公告条与弹窗、登录状态；defer 表示解析完页面后按顺序执行 -->
+<script src="/site-shell.js?v=35" defer></script></body></html>

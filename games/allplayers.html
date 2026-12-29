@@ -10,11 +10,11 @@
              通过才隐藏 #gate、显示 #panel 并 loadAll()，否则只看到友好拦截卡与回首页。
              前端显隐只是界面门，不是授权；scores 按 firestore.rules 对所有访客公开可读，本页只发公开只读 GET、
              不带凭据、不写 Firestore、不调用后台管理 API；页面代码只读 localStorage.theme，登录会话由 Firebase SDK 维护。
-    【依赖】/site-config.js?v=10、/gate.js?v=6、Firebase compat SDK 9.23.0（gstatic）、../firebase-config.js
+    【依赖】/site-config.js?v=11、/gate.js?v=6、Firebase compat SDK 9.23.0（gstatic）、../firebase-config.js
              （window.FIREBASE_CONFIG）、games/game-registry.js?v=1（可选，window.MMGameRegistry：游戏清单/显示名/
-             单位优先由它生成，缺失时用内置 fallback）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=27、
+             单位优先由它生成，缺失时用内置 fallback）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=28、
              /owner/owner-admin.css?v=5、图标层 /site-icons.css?v=1 与 /site-icons.js?v=1、
-             /owner/owner-nav.js?v=4、/site-shell.js?v=34；浏览器 fetch、TextDecoder、localStorage.theme。
+             /owner/owner-nav.js?v=4、/site-shell.js?v=35；浏览器 fetch、TextDecoder、localStorage.theme。
              FS_KEY 是公开的 Firebase Web API Key（项目 / 应用标识），不是管理员密钥，注释与文档不要复制它的值；
              能否读写由 firestore.rules 裁决。
     【主要流程】① 读 localStorage.theme（只有明确保存 "light" 才保持浅色，其余情况默认给 body 加 dark-mode）→
@@ -32,7 +32,7 @@
 <head>
 <!-- 区块：文档头部资源 —— 站点配置、公共访问门禁、图标、页面标题与内联样式；
      ?v= 后缀是共享脚本/样式的浏览器缓存版本，不属于本页数据。 -->
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <meta name="robots" content="noindex, nofollow">
@@ -100,7 +100,8 @@ body.dark-mode { background:#121212; color:#FBF9FE; }
 <link rel="dns-prefetch" href="https://ipwho.is">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <!-- 站长后台统一皮肤：owner-admin.css 在旧内联 style 之后加载，统一卡片/表格/按钮并保持亮暗一致；不改本页脚本与权限。 -->
 <link rel="stylesheet" href="/owner/owner-admin.css?v=5">
 <meta name="description" content="玩家汇总 · 毛毛 —— 星屑小站">
@@ -156,6 +157,8 @@ if(localStorage.getItem("theme") !== "light"){
     <div class="box">
         <div class="msg" id="msg" role="status" aria-live="polite">加载中...</div>
         <div class="scroll" tabindex="0" role="region" aria-label="玩家汇总表格"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+        <!-- 表格加载骨架：与最终「玩家 + 各游戏列 + 已玩」行同形的占位行（loading/超时错误+重试）；成功渲染后隐藏。 -->
+        <div id="tblSkeleton" aria-hidden="true"></div>
     </div>
     <a href="admin.html" class="back-home"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-settings.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 回管理页</a>
 </div>
@@ -169,6 +172,8 @@ if(localStorage.getItem("theme") !== "light"){
 <script src="../firebase-config.js"></script>
 <!-- 区块：小游戏注册表（可选）—— 游戏清单/显示名/单位优先由 window.MMGameRegistry 生成；缺失时用 GAME_FALLBACK。 -->
 <script src="game-registry.js?v=1"></script>
+<!-- 骨架控制器（玩家汇总表格加载时先出列表骨架行；超时 9s 给错误+重试）。 -->
+<script src="/js/site-skeleton.js?v=1"></script>
 <script>
 /* ============================================================================
    内联脚本：games/allplayers.html 玩家汇总（只读）
@@ -292,6 +297,7 @@ firebase.auth().onAuthStateChanged(function(user){
         var msgEl = document.getElementById("msg"); if (msgEl) msgEl.textContent = "加载中...";
         var headEl = document.querySelector("#tbl thead"); if (headEl) headEl.innerHTML = "";
         var bodyEl = document.querySelector("#tbl tbody"); if (bodyEl) bodyEl.innerHTML = "";
+        var skelEl = document.getElementById("tblSkeleton"); if (skelEl) { if (window.MMSkeleton) MMSkeleton.hide(skelEl); skelEl.hidden = true; }
         document.getElementById("gateWhy").textContent = user
             ? "这里是站长自留地，你不是站长哦。"
             : "这里是站长自留地，只有站长本人可以进入。请先回首页登录站长账号。";
@@ -337,7 +343,12 @@ function decodeDocId(docId){
 function loadAll(){
     var tbl = document.getElementById("tbl");
     var msg = document.getElementById("msg");
+    var skel = document.getElementById("tblSkeleton");
     msg.textContent = "加载中..."; msg.className = "msg";
+    if (window.MMSkeleton && skel) {
+        skel.hidden = false;
+        MMSkeleton.show(skel, { kind: "rows", rows: 6, delay: 120, timeout: 9000, message: "玩家汇总加载超时，请检查网络后重试。", onRetry: loadAll });
+    }
 
     // 用 fetch 调用 Firestore REST：GET /scores?key=<公开 API key>，实际只请求一次、未分页
     // data.documents 只包含 REST 默认返回的第一页（通常最多 300 条），
@@ -424,10 +435,11 @@ var docs = data.documents || [];
         tbl.tBodies[0].innerHTML = tbody;
 
         // ---- 底部消息：显示玩家总数 ----
+        if (window.MMSkeleton && skel) { MMSkeleton.hide(skel); skel.hidden = true; }
         msg.textContent = "共 " + rows.length + " 位玩家";
     })
     // 匿名错误回调：HTTP 非 2xx、网络故障、JSON 解析错误或渲染异常（如未知游戏 id）都在此显示具体原因并切红样式。
-    .catch(function(e){ msg.textContent = "加载失败:" + e.message; msg.className = "msg err"; });
+    .catch(function(e){ if (window.MMSkeleton && skel) { MMSkeleton.hide(skel); skel.hidden = true; } msg.textContent = "加载失败:" + e.message; msg.className = "msg err"; });
 }
 
 // ===== HTML 转义：防止玩家名等文本注入 HTML =====
@@ -444,7 +456,7 @@ function esc(s){ return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;
 <!-- 区块：全站共享底部外壳 —— site-shell.js 延迟加载，提供全站公共页脚/浮层等；不参与汇总数据读写。 -->
 <!-- 统一后台导航（仅真实站长身份下渲染；不参与本页鉴权与公开成绩读取）。 -->
 <script src="/owner/owner-nav.js?v=4" defer></script>
-<script src="/site-shell.js?v=34" defer></script>
+<script src="/site-shell.js?v=35" defer></script>
 
 </body>
 </html>

@@ -1,7 +1,7 @@
 /* ============================================================================
  * 文件：visit-log.js —— 全站公开页面访问日志（2026-12-28 新增）
  *
- * 【谁加载】site-config.js 在非后台页面动态插入 /visit-log.js?v=1（async，不阻塞首屏）；
+ * 【谁加载】site-config.js 在非后台页面动态插入 /visit-log.js?v=2（async，不阻塞首屏）；
  *   少数没有 site-config.js 的公开跳转页/源码页在页面里用 defer 显式引用。
  *   /owner/、/old-admin/ 是后台页面，不加载、不发送。
  *
@@ -335,7 +335,7 @@
     try {
       if (typeof fetch === "function") {
         viaFetch = true;
-        fetch(ENDPOINT, {
+        var opts = {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: body,
@@ -343,7 +343,17 @@
           credentials: "omit",
           mode: "cors",
           cache: "no-store"
-        }).catch(function () {});
+        };
+        // 2026-12-29 第十一轮：给日志请求加 8 秒超时（AbortController）；超时/失败都静默，不重试、不提示。
+        var timer = null;
+        try {
+          if (typeof AbortController === "function") {
+            var ctrl = new AbortController();
+            opts.signal = ctrl.signal;
+            timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 8000);
+          }
+        } catch (e) { /* 旧浏览器没有 AbortController：照常发，失败静默 */ }
+        fetch(ENDPOINT, opts).then(function () { if (timer) clearTimeout(timer); }, function () { if (timer) clearTimeout(timer); });
       }
     } catch (e) { viaFetch = false; }
     if (!viaFetch) {
@@ -358,11 +368,24 @@
   // pageshow(persisted) 表示从往返缓存恢复：脚本不会重新执行，标记已发送，绝不重复。
   window.addEventListener("pageshow", function (e) { if (e && e.persisted) sent = true; });
 
-  /** 等 DOM/load 就绪后发一次；有 4 秒兜底，避免慢资源拖住日志。load 后稍等 250ms 让 loadEventEnd 落值。 */
+  /** 等 DOM/load 就绪后发一次；有 4 秒兜底，避免慢资源拖住日志。load 后稍等 250ms 让 loadEventEnd 落值。
+      2026-12-29 第十一轮：后台标签/隐藏页不发送；等页面真正可见后再发（仍只一次）。始终不可见则不记录。 */
   function schedule() {
-    if (document.readyState === "complete") { setTimeout(send, 60); return; }
-    window.addEventListener("load", function () { setTimeout(send, 250); }, { once: true });
-    setTimeout(send, 4000);
+    function dispatch() {
+      if (document.visibilityState === "hidden") {
+        function onVis() {
+          if (document.visibilityState === "hidden") return;
+          document.removeEventListener("visibilitychange", onVis);
+          setTimeout(send, 60);
+        }
+        document.addEventListener("visibilitychange", onVis);
+        return;
+      }
+      setTimeout(send, 60);
+    }
+    if (document.readyState === "complete") { dispatch(); return; }
+    window.addEventListener("load", function () { setTimeout(dispatch, 250); }, { once: true });
+    setTimeout(dispatch, 4000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", schedule, { once: true });
   else schedule();

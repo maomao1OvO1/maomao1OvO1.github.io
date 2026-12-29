@@ -19,12 +19,12 @@
         改资源后递增本页 ?v= 并同步更新 sw.js 的 CACHE_NAME；脚本注释和本页内联说明不写 script 结束标签的字面量。
   ════════════════════════════════════════════════════════════════════ -->
 <!-- 新手导读：index.html 是主站首页，页面没有内联样式表块或内联业务脚本，交互来自下方外部脚本和标签上的 onclick 钩子；
-  body 开头有一段 data-mm-theme-sync 主题首帧同步内联脚本（只按主题给 body 加 dark-mode 类），页面里还有多处元素级
+  head 的 site-config.js 之后有一段 data-mm-theme-sync 主题首帧同步内联脚本（等 body 出现后立刻给它加 dark-mode 类，不阻塞解析），页面里还有多处元素级
   style 属性（例如弹层初始 display:none、隐藏的 #contactEmail）。页面结构从 hero、状态卡一路往下是精选作品、小游戏、
   常用工具、随便逛逛（摄影/视频/dizzylab 收藏合并于此）、关于与联系，底部还有默认隐藏的留言弹窗、登录门与账号菜单；
   这些组件的 id 都是 JS 依赖，不能随意改名或移动。
   一、加载顺序（不要重排）：
-    · <head> 最先同步加载 /site-config.js?v=10 —— 全站唯一运行模式来源（SITE_MODE 控制是否跳 construction.html），
+    · <head> 最先同步加载 /site-config.js?v=11 —— 全站唯一运行模式来源（SITE_MODE 控制是否跳 construction.html），
       同时尽早恢复 data-theme、设置 window.SITE_MODE / window.SITE_IS_LOCAL，并定义 window.SITE_OWNER_UID 与
       公告的回退配置 window.SITE_ANNOUNCEMENT。
     · 接着同步执行 js/home/01-early-loading-fallback.js（慢网 1.8 秒先撤掉 body.loading，防白屏）与
@@ -51,7 +51,11 @@
 
 <head>
 <meta charset="UTF-8">
-<script src="/site-config.js?v=10"></script>
+<script src="/site-config.js?v=11"></script>
+<!-- 主题首帧同步（默认深色）：原在 body 开头的内联脚本会被尚未加载完的外链 CSS 阻塞，导致外链慢时正文迟迟不解析；
+     现移到 head（site-config.js 之后）并用 MutationObserver 等 body 出现后立刻加 body.dark-mode，不阻塞解析；
+     site-config.js 的 html[data-theme] 与首帧底色守卫仍保证主题不闪。 -->
+<script data-mm-theme-sync>(function(){var root=document.documentElement;function sync(){if(document.body&&root.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");}if(document.body){sync();return;}try{var mo=new MutationObserver(function(){if(document.body){sync();mo.disconnect();}});mo.observe(root,{childList:true,subtree:true});}catch(e){}document.addEventListener("DOMContentLoaded",sync,{once:true});})();</script>
 
 <script src="/js/home/01-early-loading-fallback.js?v=1"></script>
 <script src="/js/home/02-lowercase-host-redirect.js?v=1"></script>
@@ -76,9 +80,34 @@
 <title>星屑小站 · 毛毛</title>
 
 <!-- 旧样式继续负责登录门 / 账号菜单 / 留言等弹窗；新布局在 site-pages.css 覆盖 -->
+<!-- 区块：内联 critical CSS —— 外链样式（style.css / responsive.css / site-system.css / site-pages.css）慢或失败时，
+     先给出深/浅底色、基础排版、容器与首屏动态值的行内骨架；不依赖任何外链，HTML 静态正文照常直接显示、不藏。
+     首屏动态值（#runtime/#visitor/#last-time/#quote）用行内骨架；9s 仍未填充时由页尾内联 watchdog 转成失败提示+刷新重试。 -->
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body { color: #2c2540; }
+  .mm-main { min-height: 70vh; }
+  .mm-container { width: min(1120px, 100% - 32px); margin-inline: auto; }
+  .mm-hero { padding: 18px 0 8px; }
+  .mm-hero-title { margin: 0 0 12px; font-size: clamp(30px, 6vw, 56px); line-height: 1.15; }
+  .mm-hero-grid, .mm-hero-inner { display: grid; gap: 18px; align-items: start; }
+  .mm-skel-line { display: block; border-radius: 999px; background: #e7e0f2; }
+  body.dark-mode .mm-skel-line { background: rgba(255, 255, 255, .085); }
+  .mm-skel-inline { display: inline-block; width: 4.5em; height: .82em; margin: 0 .15em; vertical-align: baseline; background-image: linear-gradient(90deg, #e7e0f2, #f6f2fc 50%, #e7e0f2); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+  body.dark-mode .mm-skel-inline { background-image: linear-gradient(90deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .17) 50%, rgba(255, 255, 255, .085)); }
+  .mm-home-skel-fallback { margin: 8px 0 0; font-size: 12.5px; line-height: 1.6; color: #b7afc9; }
+  html[data-theme="light"] .mm-home-skel-fallback { color: #6a637b; }
+  .mm-home-skel-fallback button { min-height: 34px; margin-left: 6px; padding: 0 12px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 12.5px; font-weight: 650; cursor: pointer; }
+  body.dark-mode .mm-home-skel-fallback button { background: rgba(160, 130, 240, .18); color: #d9c9ff; border-color: rgba(180, 155, 255, .55); }
+  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @media (prefers-reduced-motion: reduce) { .mm-skel-inline { animation: none; background-image: none; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="style.css?v=46">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=27">
+<link rel="stylesheet" href="/site-system.css?v=28">
 <link rel="stylesheet" href="/site-pages.css?v=23">
 
 <!-- 区块：第三方连接预热（preconnect / dns-prefetch）—— preconnect 提前与 www.gstatic.com 建立连接（crossorigin 表示使用跨域连接池，供后面的 Firebase SDK 脚本等资源复用）；dns-prefetch 只预先解析 Firestore、IP 定位与天气接口的域名。它们只是浏览器性能提示，不发数据请求、不加载脚本，也不代表这些接口一定会被调用；真正请求由后续脚本按功能触发。 -->
@@ -113,7 +142,6 @@
 
 <body class="mm-page mm-home">
 <!-- 主题首帧同步（默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
-<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 
 <!-- 区块：主题切换按钮（button#theme-toggle，初始 hidden）—— main.js 负责点击时切换根元素 data-theme 与 localStorage.theme；site-shell.js 会把这个已有按钮收进顶栏并移除 hidden，因此脚本未就绪时按钮不显示。 -->
 <!-- 主题按钮：由 site-shell.js 收进顶栏，main.js 继续负责点击与图标切换 -->
@@ -172,17 +200,17 @@
           <span class="ee-spark ee-spark--5" aria-hidden="true"></span>
         </div>
         <dl class="mm-stats">
-          <div><dt>网站运行</dt><dd id="runtime">加载中...</dd></div>
+          <div><dt>网站运行</dt><dd id="runtime" aria-busy="true"><span class="mm-skel-line mm-skel-inline" data-mm-skel-inline aria-hidden="true"></span></dd></div>
           <div><dt>本地时间</dt><dd id="time"></dd></div>
         </dl>
         <div class="mm-status-row">
           <p id="status" class="mm-status"><span class="mm-dot" aria-hidden="true"></span> 网站运行正常</p>
-          <p class="mm-visitors"><img class="mm-emoji-icon" src="/assets/icons/icon-stat-visitors.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 访问 <span id="visitor">加载中...</span></p>
+          <p class="mm-visitors"><img class="mm-emoji-icon" src="/assets/icons/icon-stat-visitors.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 访问 <span id="visitor" aria-busy="true"><span class="mm-skel-line mm-skel-inline" data-mm-skel-inline aria-hidden="true"></span></span></p>
         </div>
-        <p id="last-time" class="mm-lasttime">正在记录...</p>
+        <p id="last-time" class="mm-lasttime" aria-busy="true"><span class="mm-skel-line mm-skel-inline" data-mm-skel-inline aria-hidden="true"></span></p>
         <blockquote class="mm-quote">
           <span class="mm-quote-mark" aria-hidden="true">“</span>
-          <span id="quote">正在加载...</span>
+          <span id="quote" aria-busy="true"><span class="mm-skel-line mm-skel-inline" data-mm-skel-inline aria-hidden="true"></span></span>
         </blockquote>
       </aside>
     </div>
@@ -665,8 +693,8 @@
 </div>
 
 <!-- 主页交互主逻辑（昵称、主题、彩蛋、加载兜底、登录门触发） -->
-<!-- 区块：首页交互主脚本（./main.js?v=61，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
-<script defer src="./main.js?v=61"></script>
+<!-- 区块：首页交互主脚本（./main.js?v=62，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
+<script defer src="./main.js?v=62"></script>
 
 <!-- ===== Firebase Auth SDK ===== -->
 <!-- 防火墙后端认证依赖：firebase-app-compat(核心) + firebase-auth-compat(认证)；
@@ -688,9 +716,46 @@
      自带 fail-open —— site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
 <script src="/js/home/08-turnstile-gate.js?v=7" defer></script>
 
-<!-- 区块：共享外壳脚本（/site-shell.js?v=34，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、#accountBtn（未登录时是「登录」入口，登录后显示头像/昵称）收进顶栏，生成导航、移动抽屉、页脚；本页 HTML 里没有静态 footer 或导航容器。它还动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->
-<script src="/site-shell.js?v=34" defer></script>
+<!-- 区块：共享外壳脚本（/site-shell.js?v=35，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、#accountBtn（未登录时是「登录」入口，登录后显示头像/昵称）收进顶栏，生成导航、移动抽屉、页脚；本页 HTML 里没有静态 footer 或导航容器。它还动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->
+<script src="/site-shell.js?v=35" defer></script>
 
+<!-- 区块：首屏行内骨架 watchdog（内联，不依赖外链脚本）—— 动态值由 03/05/06 与 main.js 写入后自动替换骨架（它们会覆盖/清空对应元素）；
+     9s 后仍有未填充的行内骨架，说明脚本/接口失败，转成“刷新重试”提示，绝不停留在永久骨架。 -->
+<script>
+(function () {
+  "use strict";
+  function replaceSkeletons() {
+    var nodes = document.querySelectorAll("[data-mm-skel-inline]");
+    if (!nodes.length) return;
+    var i, host, fallback = "—";
+    for (i = 0; i < nodes.length; i++) {
+      host = nodes[i].parentNode;
+      if (!host) continue;
+      var isQuote = host.id === "quote" || (host.closest && host.closest("#quote"));
+      var isLast = host.id === "last-time" || (host.closest && host.closest("#last-time"));
+      if (isQuote) fallback = "暂时没有加载出来";
+      else if (isLast) fallback = "访问时间暂时没有记录";
+      var text = document.createTextNode(fallback);
+      host.replaceChild(text, nodes[i]);
+      if (host.removeAttribute) host.removeAttribute("aria-busy");
+    }
+    var card = document.querySelector(".mm-hero-card") || document.querySelector(".mm-hero");
+    if (card && !card.querySelector(".mm-home-skel-fallback")) {
+      var tip = document.createElement("p");
+      tip.className = "mm-home-skel-fallback";
+      tip.setAttribute("role", "status");
+      tip.textContent = "部分动态内容没加载出来。";
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "刷新重试";
+      btn.addEventListener("click", function () { try { location.reload(); } catch (e) {} });
+      tip.appendChild(btn);
+      card.appendChild(tip);
+    }
+  }
+  setTimeout(replaceSkeletons, 9000);
+})();
+</script>
 </body>
 
 </html>

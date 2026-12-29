@@ -18,7 +18,7 @@
    ========================================================================== */
 /* ----------------------------------------------------------------------------
    【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=10"></script>），必须早于主题、外壳和页面脚本执行。
+   （例如 <script src="/site-config.js?v=11"></script>），必须早于主题、外壳和页面脚本执行。
    【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
    window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
    window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
@@ -58,7 +58,14 @@ window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
   var fb = null;
   var authUser = null;
   var ready = false;
-  var started = false;
+  var scheduled = false;   // 自动排期只做一次
+  var initTried = false;   // initSdk 单次尝试守卫，避免并发/重复 onAuthStateChanged
+  var scriptLoads = {};    // src -> Promise<boolean>：同一 URL 只插入/等待一次（单例去重）
+  var sdkPromise = null;   // 整条 SDK 引导链只跑一次
+
+  var APP_SRC = "https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js";
+  var AUTH_SRC = "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js";
+  var CONFIG_SRC = "/firebase-config.js?v=2";
 
   /** 全站唯一的站长用户判定：真实 Firebase User、UID 严格相等、邮箱已验证（true 布尔值），三者缺一不可。 */
   function isOwner(user) {
@@ -73,25 +80,66 @@ window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
     });
   }
 
-  /** 动态插入一个同源/官方脚本；失败静默调用 fail（不打印、不阻塞页面），成功后调用 ok。 */
-  function loadScript(src, ok, fail) {
-    try {
-      var s = document.createElement("script");
-      s.src = src;
-      s.async = true;
-      s.onload = ok;
-      s.onerror = fail;
-      (document.head || document.documentElement).appendChild(s);
-    } catch (e) { if (fail) fail(); }
+  /** 某类脚本是否已加载：配置看 FIREBASE_CONFIG、app 看 firebase.apps 命名空间、auth 看 firebase.auth。 */
+  function sdkReady(kind) {
+    if (kind === "config") return !!window.FIREBASE_CONFIG;
+    if (kind === "app") return !!(window.firebase && window.firebase.apps);
+    if (kind === "auth") return !!(window.firebase && window.firebase.auth);
+    return false;
+  }
+
+  /** 找页面里已有的静态 <script>（如首页/后台页面直接引入的 compat SDK 或 ../firebase-config.js），
+      复用它的加载结果，避免 site-config 再插一遍造成重复请求。 */
+  function findExistingScript(kind) {
+    var scripts = document.querySelectorAll("script[src]");
+    for (var i = 0; i < scripts.length; i++) {
+      var src = scripts[i].getAttribute("src") || "";
+      if (kind === "app" && /firebase-app-compat\.js(?:\?|$)/.test(src)) return scripts[i];
+      if (kind === "auth" && /firebase-auth-compat\.js(?:\?|$)/.test(src)) return scripts[i];
+      if (kind === "config" && /(?:^|\/)firebase-config\.js(?:\?|$)/.test(src)) return scripts[i];
+    }
+    return null;
+  }
+
+  /** 单例加载脚本：已有就绪直接 resolve(true)；已有未加载完的标签复用其 load/error；否则只插入一次。
+      失败/超时 resolve(false)，绝不 reject，调用方保持隐藏状态，不影响页面公开内容。 */
+  function loadScriptOnce(kind, src) {
+    if (sdkReady(kind)) return Promise.resolve(true);
+    var key = kind + "|" + src;
+    if (scriptLoads[key]) return scriptLoads[key];
+    scriptLoads[key] = new Promise(function (resolve) {
+      var done = false;
+      function finish(ok) { if (done) return; done = true; resolve(!!ok); }
+      // 已有静态标签：只等它，不重复插；若它已加载完但全局还没出现，稍等一轮再由超时兜底。
+      var existing = findExistingScript(kind);
+      if (existing) {
+        existing.addEventListener("load", function () { finish(sdkReady(kind) || true); }, { once: true });
+        existing.addEventListener("error", function () { finish(false); }, { once: true });
+        setTimeout(function () { finish(sdkReady(kind)); }, 8000);
+        return;
+      }
+      var s;
+      try {
+        s = document.createElement("script");
+        s.src = src;
+        s.async = true;
+        s.onload = function () { finish(sdkReady(kind) || true); };
+        s.onerror = function () { finish(false); };
+        (document.head || document.documentElement).appendChild(s);
+      } catch (e) { finish(false); return; }
+      setTimeout(function () { finish(sdkReady(kind)); }, 8000);
+    });
+    return scriptLoads[key];
   }
 
   /** 复用页面已有或刚加载的 SDK 并初始化一次 App；随后订阅认证状态，每次登录/退出/刷新令牌都重新广播。 */
   function initSdk() {
-    if (fb) return;
+    if (fb || initTried) return;
+    initTried = true;
     try {
-      if (!window.firebase || !window.firebase.auth || !window.firebase.apps) return;
+      if (!window.firebase || !window.firebase.auth || !window.firebase.apps) { initTried = false; return; }
       if (!window.firebase.apps.length) {
-        if (!window.FIREBASE_CONFIG) return;
+        if (!window.FIREBASE_CONFIG) { initTried = false; return; }
         window.firebase.initializeApp(window.FIREBASE_CONFIG);
       }
       fb = window.firebase;
@@ -102,24 +150,64 @@ window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
         ready = true;
         emit();
       });
-    } catch (e) { fb = null; }
+    } catch (e) { fb = null; initTried = false; }
   }
 
-  /** 启动按需加载：先复用已有 SDK；否则补公开配置，再依次加载 compat app/auth 两个公开脚本。 */
-  function start() {
-    if (started) return;
-    started = true;
-    setTimeout(function () {
-      if (window.firebase && window.firebase.auth) { initSdk(); return; }
-      function loadSdk() {
-        if (window.firebase && window.firebase.auth) { initSdk(); return; }
-        loadScript("https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js", function () {
-          loadScript("https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js", initSdk, function () {});
-        }, function () {});
+  /** 按需引导 SDK（单例 Promise）：先公开配置，再 app，再 auth；页面已静态引入的直接复用，不重复请求。 */
+  function loadSdk() {
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = loadScriptOnce("config", CONFIG_SRC)
+      .then(function (ok) { return ok ? (sdkReady("app") ? true : loadScriptOnce("app", APP_SRC)) : false; })
+      .then(function (ok) { return ok ? (sdkReady("auth") ? true : loadScriptOnce("auth", AUTH_SRC)) : false; })
+      .then(function (ok) {
+        if (ok && sdkReady("auth")) { initSdk(); return true; }
+        return false;
+      })
+      .catch(function () { return false; });
+    return sdkPromise;
+  }
+
+  /** 省流量 / 极慢网络：不自动拉 Firebase SDK（约 100KB+），等用户明确交互或站长相关页面显式调用 ensure()。 */
+  function isDataSaver() {
+    try {
+      var c = navigator.connection;
+      if (c && (c.saveData === true || /(^|-)2g$/.test(String(c.effectiveType || "")))) return true;
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-data: reduce)").matches) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  /** 首屏之后空闲再加载：load 事件 + 800ms 延迟 + requestIdleCallback（含 1500ms 兜底）。
+      后台标签延后到可见；省流量/慢网等第一次交互。保证不抢首屏带宽、不阻塞加载。 */
+  function scheduleSdkLoad() {
+    if (scheduled) return;
+    scheduled = true;
+    function waitVisibleThen(fn) {
+      if (document.visibilityState !== "hidden") { fn(); return; }
+      function onVis() {
+        if (document.visibilityState === "hidden") return;
+        document.removeEventListener("visibilitychange", onVis);
+        fn();
       }
-      if (!window.FIREBASE_CONFIG) loadScript("/firebase-config.js?v=2", loadSdk, function () {});
-      else loadSdk();
-    }, 0);
+      document.addEventListener("visibilitychange", onVis);
+    }
+    function waitInteraction() {
+      var evs = ["pointerdown", "keydown", "touchstart"];
+      function once() {
+        evs.forEach(function (ev) { try { window.removeEventListener(ev, once, true); } catch (e) {} });
+        loadSdk();
+      }
+      evs.forEach(function (ev) { try { window.addEventListener(ev, once, { capture: true, passive: true, once: false }); } catch (e) {} });
+    }
+    function go() {
+      waitVisibleThen(function () {
+        if (isDataSaver()) { waitInteraction(); return; }
+        if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(function () { loadSdk(); }, { timeout: 1500 });
+        else setTimeout(loadSdk, 300);
+      });
+    }
+    if (document.readyState === "complete") setTimeout(go, 800);
+    else window.addEventListener("load", function () { setTimeout(go, 800); }, { once: true });
   }
 
   window.MMOwner = {
@@ -127,15 +215,17 @@ window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
     isOwner: isOwner,
     /**
      * 订阅站长身份：回调参数 (isOwner:boolean, user:FirebaseUser|null)，认证状态每次变化都会调用。
-     * 首次订阅时按需加载 SDK 并读取当前会话；返回取消订阅函数，方便测试或组件卸载。
+     * 首次订阅时按需（load 后空闲）加载 SDK 并读取当前会话；返回取消订阅函数，方便测试或组件卸载。
      */
     onChange: function (cb) {
       if (typeof cb !== "function") return function () {};
       subscribers.push(cb);
       if (ready) { try { cb(isOwner(authUser), authUser); } catch (e) {} }
-      else start();
+      else scheduleSdkLoad();
       return function () { var i = subscribers.indexOf(cb); if (i >= 0) subscribers.splice(i, 1); };
-    }
+    },
+    /** 显式需要登录态（如站长后台/登录入口）时立即加载 SDK；返回 Promise<boolean>，失败静默 false。 */
+    ensure: function () { return loadSdk(); }
   };
 })();
 
@@ -365,30 +455,93 @@ window.SITE_ANNOUNCEMENT = {
   // 全站界面过渡（2026-12-26）：所有页面都在 <head> 先加载本文件，所以由这里统一下发共享过渡脚本，
   // 不必逐页加 <script>。它负责站内跳转的淡出拦截和 window.MMTransition 内容切换助手；
   // 整页淡入由 site-system.css 的 mmPageIn 动画独立完成，即使本脚本加载失败也不影响页面可见可用。
-  // async=false 表示按插入顺序尽快执行、不阻塞 HTML 解析；动态注入失败（极旧浏览器/异常）静默忽略。
-  try {
-    var mmTransitionsScript = document.createElement("script");
-    mmTransitionsScript.src = "/js/mm-transitions.js?v=4";
-    mmTransitionsScript.async = false;
-    (document.head || document.documentElement).appendChild(mmTransitionsScript);
-  } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }
+  // 2026-12-29 第十一轮：不再在 <head> 解析期立刻插入（会与首屏 CSS/字体/图片抢带宽）。
+  // 改为 load 后第一个空闲帧再加载；后台标签延后到可见；省流量/慢网等第一次交互。
+  // 这期间用户的站内点击直接走浏览器默认整页跳转；各页面在调用 window.MMTransition 前已判空/降级，不破坏功能。
+  (function () {
+    var loaded = false;
+    function loadTransitions() {
+      if (loaded) return;
+      loaded = true;
+      try {
+        var s = document.createElement("script");
+        s.src = "/js/mm-transitions.js?v=5";
+        s.async = true;
+        (document.head || document.documentElement).appendChild(s);
+      } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }
+    }
+    function dataSaver() {
+      try {
+        var c = navigator.connection;
+        if (c && (c.saveData === true || /(^|-)2g$/.test(String(c.effectiveType || "")))) return true;
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-data: reduce)").matches) return true;
+      } catch (e) {}
+      return false;
+    }
+    function waitInteraction() {
+      var evs = ["pointerdown", "keydown", "touchstart"];
+      function once() {
+        evs.forEach(function (ev) { try { window.removeEventListener(ev, once, true); } catch (e) {} });
+        loadTransitions();
+      }
+      evs.forEach(function (ev) { try { window.addEventListener(ev, once, { capture: true, passive: true }); } catch (e) {} });
+    }
+    function schedule() {
+      if (document.visibilityState === "hidden") {
+        function onVis() {
+          if (document.visibilityState === "hidden") return;
+          document.removeEventListener("visibilitychange", onVis);
+          setTimeout(schedule, 0);
+        }
+        document.addEventListener("visibilitychange", onVis);
+        return;
+      }
+      if (dataSaver()) { waitInteraction(); return; }
+      if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(loadTransitions, { timeout: 1200 });
+      else setTimeout(loadTransitions, 200);
+    }
+    if (document.readyState === "complete") schedule();
+    else window.addEventListener("load", schedule, { once: true });
+  })();
 })();
 
 /* ===== 2026-12-28：全站公开页面访问日志加载器 =====
- * 站点所有公开页面都同步加载本文件；这里只在非后台路径动态插入 /visit-log.js?v=1（async，不阻塞首屏）。
+ * 站点所有公开页面都同步加载本文件；这里只在非后台路径动态插入 /visit-log.js?v=2（async，不阻塞首屏）。
  * /owner/ 与 /old-admin/ 是站长后台/诱饵后台，不加载采集脚本；采集脚本自身也会再次按路径兜底跳过。
  * 使用动态插入而不是改 70 多个 HTML，是为了让以后新生成的博客/动态页也能自动带上访问日志。
+ * 2026-12-29 第十一轮：旧实现解析到文件末尾就立刻插入 <script>，会与首屏图片/样式抢连接；
+ * 改为 load 之后空闲才加载；后台标签延后到可见；页面始终隐藏/未展示则不加载（不记录）。采集仍由 visit-log.js 发一次。
  */
 (function () {
   "use strict";
   try {
     var p = location.pathname || "/";
     if (/^\/(?:owner|old-admin)(?:\/|$)/.test(p)) return; // 后台页面不记录
-    if (document.querySelector("script[data-mm-visit-log]")) return; // 防止重复插入
-    var s = document.createElement("script");
-    s.src = "/visit-log.js?v=1";
-    s.async = true;
-    s.setAttribute("data-mm-visit-log", "");
-    (document.head || document.documentElement).appendChild(s);
+    var started = false;
+    function loadVisitLog() {
+      if (started) return;
+      started = true;
+      if (document.querySelector("script[data-mm-visit-log]")) return; // 防止重复插入
+      var s = document.createElement("script");
+      s.src = "/visit-log.js?v=2";
+      s.async = true;
+      s.setAttribute("data-mm-visit-log", "");
+      (document.head || document.documentElement).appendChild(s);
+    }
+    function schedule() {
+      if (document.visibilityState === "hidden") {
+        function onVis() {
+          if (document.visibilityState === "hidden") return;
+          document.removeEventListener("visibilitychange", onVis);
+          setTimeout(schedule, 0);
+        }
+        document.addEventListener("visibilitychange", onVis);
+        return;
+      }
+      if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(loadVisitLog, { timeout: 1800 });
+      else setTimeout(loadVisitLog, 900);
+    }
+    if (document.readyState === "complete") schedule();
+    else window.addEventListener("load", schedule, { once: true });
   } catch (e) {}
 })();

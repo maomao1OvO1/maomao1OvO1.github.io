@@ -1,0 +1,189 @@
+/* ============================================================================
+ * site-skeleton.css —— 全站共享骨架屏（第十一轮，2026-12-29）
+ *
+ * 【用途】弱网/外链慢/数据慢时，先显示与最终内容同形状的占位块（卡片/列表行/头像/按钮/棋盘/文字行），
+ *   数据就绪、空态或错误态出现后由 js/site-skeleton.js 或页面脚本替换。纯装饰：骨架节点一律 aria-hidden，
+ *   容器由脚本标 aria-busy；不复制真实 DOM id，不抢焦点、不阻断点击（pointer-events:none）。
+ * 【被谁加载】index.html、games.html、games/ranking.html、blog/index.html 与本轮接入的页面在 head 里引入
+ *   <link rel="stylesheet" href="/site-skeleton.css?v=1">。13 个游戏页由模板 agent/root 统一接入；
+ *   online-client.js 另带自足的联机骨架样式（不依赖本文件也能在游戏页显示）。
+ * 【主题】默认深色（与全站一致），body.dark-mode 或 html[data-theme] 为暗时用浅色半透明块；亮色用浅紫灰。
+ *   有些页面只有 body.dark-mode（旧页面），有些只有 html[data-theme="light"]，两套都写，互不依赖。
+ * 【动效】扫光 1.4s 线性循环；prefers-reduced-motion: reduce 时关闭动画，保留静止的浅色块（仍有骨架形状）。
+ * 【延迟防闪】JS 给容器加 [data-mm-skel-pending] 时 .mm-skel 不显示（display:none），100–150ms 后才揭开；
+ *   快速加载在延迟内结束就整个移除，不会闪一下骨架。初始 HTML 里的静态骨架也可加 data-mm-skel-pending。
+ * 【修改注意】只加样式不改真实内容；不要给骨架块设置会撑破窄屏的固定宽度（全部 max-width:100%/min-width:0），
+ *   所有骨架形状都走 box-sizing:border-box，避免 390px 横向溢出。改本文件后同步引用页 ?v= 与本轮测试。
+ * ========================================================================== */
+
+/* ---- 颜色 token（不依赖 site-system.css：外链 CSS 慢/失败时骨架仍然可见） ---- */
+.mm-skel,
+.mm-skel-error {
+  --skel-base: #e7e0f2;
+  --skel-hi: #f6f2fc;
+  --skel-line: #d9cfe9;
+  --skel-card: rgba(255, 255, 255, .72);
+  --skel-border: rgba(56, 35, 98, .14);
+  --skel-ink: #2c2540;
+  --skel-muted: #6a637b;
+  --skel-brand: #6446aa;
+  --skel-brand-soft: #ece5fa;
+}
+body.dark-mode .mm-skel,
+body.dark-mode .mm-skel-error,
+html[data-theme="dark"] .mm-skel,
+html[data-theme="dark"] .mm-skel-error {
+  --skel-base: rgba(255, 255, 255, .085);
+  --skel-hi: rgba(255, 255, 255, .17);
+  --skel-line: rgba(255, 255, 255, .10);
+  --skel-card: rgba(255, 255, 255, .035);
+  --skel-border: rgba(255, 255, 255, .10);
+  --skel-ink: #f2eefb;
+  --skel-muted: #b7afc9;
+  --skel-brand: #c9b6ff;
+  --skel-brand-soft: rgba(160, 130, 240, .18);
+}
+
+/* ---- 基础：容器、隐藏、待揭晓（延迟防闪） ---- */
+.mm-skel { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.mm-skel[hidden] { display: none !important; }
+.mm-skel [data-mm-skel-pending],
+.mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel * { box-sizing: border-box; pointer-events: none !important; user-select: none; }
+
+/* ---- 通用占位块：所有块共用扫光背景 ---- */
+.mm-skel-line,
+.mm-skel-title,
+.mm-skel-chip,
+.mm-skel-btn,
+.mm-skel-avatar,
+.mm-skel-thumb,
+.mm-skel-board,
+.mm-skel-card,
+.mm-skel-row {
+  border-radius: 999px;
+  background: var(--skel-base);
+}
+.mm-skel-line,
+.mm-skel-title,
+.mm-skel-chip,
+.mm-skel-btn,
+.mm-skel-avatar,
+.mm-skel-board {
+  background-image: linear-gradient(90deg, var(--skel-base) 0%, var(--skel-hi) 50%, var(--skel-base) 100%);
+  background-size: 200% 100%;
+  animation: mmSkelShimmer 1.4s linear infinite;
+}
+.mm-skel-line { display: block; width: 100%; height: 12px; margin: 8px 0; max-width: 100%; }
+.mm-skel-line--sm { height: 9px; }
+.mm-skel-line--lg { height: 18px; }
+.mm-skel-line--title { width: 62%; height: 20px; margin: 0 0 10px; }
+.mm-skel-line--meta { width: 36%; height: 10px; margin: 0 0 10px; }
+.mm-skel-line--short { width: 55%; }
+.mm-skel-line--tiny { width: 28%; }
+.mm-skel-inline { display: inline-block; width: 4.5em; height: .82em; margin: 0 .15em; vertical-align: baseline; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base) 0%, var(--skel-hi) 50%, var(--skel-base) 100%); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-title { display: block; height: 20px; width: 62%; margin: 0 0 12px; }
+.mm-skel-chip { display: inline-block; width: 84px; height: 36px; margin: 0 8px 8px 0; border-radius: 999px; }
+.mm-skel-btn { display: inline-block; width: 132px; height: 44px; border-radius: 999px; }
+.mm-skel-avatar { flex: 0 0 auto; width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; }
+
+/* ---- 列表行：头像/序号 + 两行文字 + 右侧短值（联机胜场、座位、后台列表） ---- */
+.mm-skel--rows { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-row--plain { grid-template-columns: auto minmax(0, 1fr) auto; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-row .mm-skel-line { margin: 0; }
+.mm-skel-row .mm-skel-line--name { width: 46%; height: 13px; }
+.mm-skel-row .mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-row .mm-skel-value { width: 42px; height: 14px; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base) 0%, var(--skel-hi) 50%, var(--skel-base) 100%); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+
+/* ---- 卡片：与 .mm-card / 排行榜游戏卡 / 博客卡片同形的圆角卡片 ---- */
+.mm-skel--cards,
+.mm-skel--rank { display: grid; gap: 12px; }
+.mm-skel-card { position: relative; display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card .mm-skel-line { margin: 0; }
+.mm-skel-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; margin-bottom: 4px; }
+.mm-skel-card-head .mm-skel-line { margin: 0; }
+.mm-skel-card-head .mm-skel-line--title { flex: 1 1 120px; max-width: 180px; }
+.mm-skel-card-head .mm-skel-chip { width: 64px; height: 22px; margin: 0; flex: 0 0 auto; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; padding: 4px 0; }
+.mm-skel-card-row .mm-skel-line { margin: 0; }
+.mm-skel-card-row .mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-card-row .mm-skel-line--score { width: 56px; height: 12px; justify-self: end; }
+.mm-skel-card-row .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--skel-base); }
+.mm-skel-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+/* ---- 文章卡片（博客列表骨架：与 blog/blog.css 的 .blog-skeleton 同形，内联 critical 也使用） ---- */
+.mm-skel--articles { display: grid; gap: 16px; }
+.mm-skel-article { display: grid; gap: 4px; min-height: 176px; padding: clamp(18px, 3vw, 28px); border-radius: 18px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-article .mm-skel-line--meta { width: 38%; height: 10px; margin: 0 0 10px; }
+.mm-skel-article .mm-skel-line--title { width: 72%; height: 22px; margin: 0 0 10px; }
+.mm-skel-article .mm-skel-line { width: 100%; }
+.mm-skel-article .mm-skel-line--short { width: 55%; }
+
+/* ---- 座位/房间：联机弹窗与房间等待（online-client 自带一份同形样式，此处供共享 API 使用） ---- */
+.mm-skel--seats { display: grid; gap: 6px; }
+.mm-skel-seat { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 7px 9px; border-radius: 15px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-seat-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 6px; }
+.mm-skel-seat .mm-skel-line { margin: 0; width: 42%; height: 12px; }
+.mm-skel-seat .mm-skel-line--sub { width: 26%; height: 9px; }
+
+/* ---- 按钮组/筛选项/工具栏 ---- */
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--chips .mm-skel-chip { margin: 0; }
+.mm-skel--toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mm-skel--toolbar .mm-skel-line { margin: 0; flex: 1 1 140px; max-width: 260px; height: 42px; border-radius: 999px; }
+.mm-skel--toolbar .mm-skel-btn { width: 88px; }
+.mm-skel--buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- 棋盘框（游戏页内联 critical / 联机加载块复用） ---- */
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-board { display: block; width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; }
+.mm-skel--board .mm-skel-row { width: min(100%, 480px); }
+
+/* ---- 初始 HTML 静态骨架（首屏，不依赖 JS） ---- */
+.mm-skel--static { opacity: 1; }
+[data-mm-skel-static] { pointer-events: none; }
+
+/* ---- 错误态 + 重试（JS MMSkeleton.error 生成，或页面内联静态错误） ---- */
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; width: 100%; max-width: 100%; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: var(--skel-ink); font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+.mm-skel-error-msg { margin: 0; min-width: 0; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid var(--skel-brand); border-radius: 999px; background: var(--skel-brand-soft); color: var(--skel-brand); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.mm-skel-error .mm-skel-retry:hover { filter: brightness(1.05); }
+.mm-skel-error .mm-skel-retry:focus-visible { outline: 3px solid var(--mm-focus, #1f5fd6); outline-offset: 2px; }
+
+/* ---- 站内跳转顶部进度条（mm-transitions.js 注入自身样式；这里同步一份，供页面静态引用） ---- */
+.mm-nav-progress { position: fixed; z-index: 2147483000; top: 0; left: 0; right: 0; height: 3px; pointer-events: none; background: transparent; }
+.mm-nav-progress::after { content: ""; position: absolute; inset: 0; transform-origin: left center; transform: scaleX(.08); background: linear-gradient(90deg, #b79cff, #8a63e8, #d9c8ff); animation: mmNavProgress 1.6s cubic-bezier(.2, .7, .3, 1) forwards; }
+.mm-nav-progress[hidden] { display: none !important; }
+
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes mmNavProgress { 0% { transform: scaleX(.08); } 55% { transform: scaleX(.72); } 100% { transform: scaleX(.92); } }
+
+/* 减弱动效：关闭扫光/进度动画，骨架保持静止浅色块（形状仍可辨认） */
+@media (prefers-reduced-motion: reduce) {
+  .mm-skel-line,
+  .mm-skel-title,
+  .mm-skel-chip,
+  .mm-skel-btn,
+  .mm-skel-avatar,
+  .mm-skel-thumb,
+  .mm-skel-board,
+  .mm-skel-card,
+  .mm-skel-row,
+  .mm-skel-row .mm-skel-value,
+  .mm-skel-inline,
+  .mm-skel-article { animation: none !important; background-image: none !important; }
+  .mm-skel-card-row .mm-skel-dot { animation: none !important; }
+  .mm-nav-progress::after { animation: none !important; transform: scaleX(.7); }
+  .blog-skeleton-line { animation: none !important; background-image: none !important; }
+}
+
+/* 窄屏：所有骨架形状都允许收缩，绝不产生横向滚动 */
+@media (max-width: 560px) {
+  .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+  .mm-skel-card { padding: 12px 13px; }
+  .mm-skel-card-row { grid-template-columns: 1.4em minmax(0, 1fr) auto; gap: 8px; }
+  .mm-skel--toolbar .mm-skel-line { flex: 1 1 100%; max-width: 100%; }
+}

@@ -65,6 +65,94 @@
   var leaveTimer = 0;
   var leaveWatchdog = 0;
   var originHref = location.href;
+
+  /* ------------------------------------------------------------------------
+   * 一·五、站内跳转顶部进度条（2026-12-29 第十一轮）
+   * 目标：点击站内链接后立刻有反馈，上一页外壳继续保留到新页接管；不延迟真实导航、不双页叠着。
+   * 做法：点击时记 sessionStorage 的 mm_nav_pending，并在 120ms 后（快速加载不闪）在页面顶部显示 3px 渐变进度条；
+   *   新文档的 mm-transitions 启动时读到 pending 就在加载期间继续显示同一条，load/pageshow 后收起。
+   *   进度条由本文件注入最小样式（不依赖 site-skeleton.css，全站每页可用）；减弱动效时不显示动画进度条。
+   * 兜底：6 秒后仍在本页（导航被取消/下载失败）自动收起并清掉 pending，不会卡住或挡住点击（pointer-events:none）。
+   * ---------------------------------------------------------------------- */
+  var NAV_PENDING_KEY = "mm_nav_pending";
+  var NAV_PROGRESS_DELAY = 120;
+  var navBar = null;
+  var navBarTimer = 0;
+  var navBarWatchdog = 0;
+  var navBarHideTimer = 0;
+  /** 注入进度条最小样式（只插一次；class 名与 site-skeleton.css 的同款规则一致）。 */
+  function ensureNavStyle() {
+    try {
+      if (document.getElementById("mm-nav-progress-style")) return;
+      var st = document.createElement("style");
+      st.id = "mm-nav-progress-style";
+      st.textContent = ".mm-nav-progress{position:fixed;z-index:2147483000;top:0;left:0;right:0;height:3px;background:transparent;pointer-events:none}" +
+        ".mm-nav-progress[hidden]{display:none!important}" +
+        ".mm-nav-progress::after{content:\"\";position:absolute;inset:0;transform-origin:left center;transform:scaleX(.08);background:linear-gradient(90deg,#b79cff,#8a63e8,#d9c8ff);animation:mmNavProgress 1.6s cubic-bezier(.2,.7,.3,1) forwards;box-shadow:0 0 10px rgba(150,110,240,.55)}" +
+        "@keyframes mmNavProgress{0%{transform:scaleX(.08)}55%{transform:scaleX(.72)}100%{transform:scaleX(.92)}}" +
+        "@media (prefers-reduced-motion: reduce){.mm-nav-progress::after{animation:none;transform:scaleX(.7)}}";
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) { /* 样式注入失败不影响导航 */ }
+  }
+  /** 懒创建进度条节点（挂在 body，若 head 阶段 body 未就绪则挂 html；aria-hidden 纯装饰，不接收焦点）。 */
+  function ensureNavBar() {
+    if (navBar && navBar.parentNode) return navBar;
+    ensureNavStyle();
+    var bar = document.createElement("div");
+    bar.className = "mm-nav-progress";
+    bar.setAttribute("aria-hidden", "true");
+    bar.setAttribute("data-mm-nav-progress", "1");
+    bar.hidden = true;
+    (document.body || document.documentElement).appendChild(bar);
+    navBar = bar;
+    return bar;
+  }
+  /** 记下“本次站内跳转尚未完成”，新页面启动时据此在加载期间显示进度条。 */
+  function rememberNav() {
+    try { sessionStorage.setItem(NAV_PENDING_KEY, String(Date.now())); } catch (e) { /* 隐私模式等不可写：仅影响跨页进度条 */ }
+  }
+  function clearPendingNav() {
+    try { sessionStorage.removeItem(NAV_PENDING_KEY); } catch (e) { /* ignore */ }
+  }
+  /** 读取并清除 pending；只在 6 秒内有效，避免旧标记让之后的普通加载无故显示进度条。 */
+  function consumePendingNav() {
+    try {
+      var raw = sessionStorage.getItem(NAV_PENDING_KEY);
+      if (!raw) return false;
+      sessionStorage.removeItem(NAV_PENDING_KEY);
+      var t = Number(raw);
+      return isFinite(t) && Date.now() - t >= 0 && Date.now() - t < 6000;
+    } catch (e) { return false; }
+  }
+  /** 立即显示进度条（不创建定时器）。 */
+  function showNavBarNow() {
+    var bar = ensureNavBar();
+    if (navBarHideTimer) { clearTimeout(navBarHideTimer); navBarHideTimer = 0; }
+    bar.hidden = false;
+  }
+  /** 延迟 120ms 显示进度条：快速加载/秒开在延迟内完成就直接隐藏，不会闪。 */
+  function showNavProgress() {
+    if (reduced()) return;
+    if (navBarTimer) return;
+    if (navBar && !navBar.hidden) return;
+    navBarTimer = setTimeout(function () {
+      navBarTimer = 0;
+      showNavBarNow();
+    }, NAV_PROGRESS_DELAY);
+    if (navBarWatchdog) clearTimeout(navBarWatchdog);
+    navBarWatchdog = setTimeout(function () {
+      navBarWatchdog = 0;
+      hideNavProgress();
+      clearPendingNav();
+    }, 6000);
+  }
+  /** 收起进度条（加载完成/pageshow/导航取消）；不删除节点，避免重复创建。 */
+  function hideNavProgress() {
+    if (navBarTimer) { clearTimeout(navBarTimer); navBarTimer = 0; }
+    if (navBarWatchdog) { clearTimeout(navBarWatchdog); navBarWatchdog = 0; }
+    if (navBarHideTimer) { clearTimeout(navBarHideTimer); navBarHideTimer = 0; }
+    if (navBar) navBar.hidden = true;
+  }
   /** 清理离场状态：恢复可点可见，取消定时器；pageshow/popstate/兜底都会调用。 */
   function clearLeaving() {
     leaving = false;
@@ -73,6 +161,7 @@
     if (vtPreviewTimer) { clearTimeout(vtPreviewTimer); vtPreviewTimer = 0; }
     try { root.classList.remove("mm-vt-preleave"); } catch (e) { /* ignore */ }
     try { root.classList.remove("mm-leaving"); } catch (e) { /* ignore */ }
+    hideNavProgress();
     originHref = location.href;
   }
   // 原生 View Transitions 的“点击即反馈”轻预览：浏览器要等新页面加载完才拍快照开始过渡；
@@ -85,6 +174,7 @@
   document.addEventListener("keydown", function (e) {
     // 键盘触发导航时用户可能按 Alt+←/→ 等浏览器快捷键：这不需要我们拦截；Esc 可取消未完成的离场。
     if (e.key === "Escape" && leaving) clearLeaving();
+    else if (e.key === "Escape" && navBar && !navBar.hidden) { hideNavProgress(); clearPendingNav(); }
   });
 
   document.addEventListener("click", function (e) {
@@ -109,6 +199,9 @@
     // 只给旧页加一个极轻的“点击反馈”类（mm-vt-preleave：180ms 内淡到 .9 并上移 4px），
     // 让等待新页面的间隙也有即时反馈。新页面加载完由浏览器原生快照接管完整过渡。
     if (nativeViewTransitions()) {
+      // 不 preventDefault、不延迟导航；只记 pending 并在 120ms 后给顶部进度条（新页加载期间继续显示，load 后收起）。
+      rememberNav();
+      showNavProgress();
       try { root.classList.add("mm-vt-preleave"); } catch (err) { /* ignore */ }
       if (vtPreviewTimer) clearTimeout(vtPreviewTimer);
       vtPreviewTimer = setTimeout(function () {
@@ -121,6 +214,8 @@
     e.preventDefault();
     leaving = true;
     originHref = location.href;
+    rememberNav();
+    showNavProgress();
     try { root.classList.add("mm-leaving"); } catch (err) { /* ignore */ }
     var targetHref = url.href;
     leaveTimer = setTimeout(function () {
@@ -133,6 +228,15 @@
       if (leaving && location.href === originHref) clearLeaving();
     }, 1800);
   }, false);
+
+  /* ------------------------------------------------------------------------
+   * 一·六、新页面接管：上一页记下的 pending 在本页加载期间继续显示进度条，load/pageshow 后收起。
+   * 若脚本执行时页面已经加载完（complete），不再显示，避免“加载完了才闪一下”。
+   * ---------------------------------------------------------------------- */
+  if (consumePendingNav() && document.readyState !== "complete") {
+    showNavProgress();
+    window.addEventListener("load", function () { hideNavProgress(); }, { once: true });
+  }
 
   /* ------------------------------------------------------------------------
    * 二、页面内内容切换助手 window.MMTransition
@@ -282,6 +386,7 @@
     swap: swap,
     fadeIn: fadeIn,
     fadeOut: fadeOut,
+    navProgress: { show: showNavProgress, hide: hideNavProgress },
     durations: { out: OUT_MS, in: IN_MS, leave: LEAVE_MS }
   };
 })();

@@ -1411,6 +1411,20 @@ ${THEME_DARK_SCOPE}{
 .mm-online-spinner{width:38px;height:38px;border-radius:50%;border:3px solid var(--mmo-line);border-top-color:var(--mmo-brand-1);border-right-color:var(--mmo-guest-1);animation:mm-online-spin .9s linear infinite}
 .mm-online-loading-title{margin:0;font-size:16px;font-weight:800}
 .mm-online-loading-hint{margin:0;font-size:12.5px;line-height:1.55;color:var(--mmo-muted)}
+/* 第十一轮：联机异步等待/重连骨架（自足样式，不依赖 /site-skeleton.css，13 个游戏页加载 online-client 即生效） */
+.mm-online-skel{display:grid;gap:8px;width:100%;max-width:100%;min-width:0;margin-top:12px;text-align:left;pointer-events:none}
+.mm-online-skel--room{padding:10px;border-radius:16px;border:1px solid var(--mmo-line);background:var(--mmo-glass-2)}
+.mm-online-skel-line{display:block;border-radius:999px;background:var(--mmo-line);background-image:linear-gradient(90deg,var(--mmo-line) 0%,var(--mmo-glass) 50%,var(--mmo-line) 100%);background-size:200% 100%;animation:mm-online-skel 1.4s linear infinite}
+.mm-online-skel-line--title{width:42%;height:13px}
+.mm-online-skel-line--sub{width:26%;height:9px}
+.mm-online-skel-inline{display:inline-block;width:1.6em;height:.72em;margin-right:6px;vertical-align:baseline;border-radius:999px;background:var(--mmo-line);background-image:linear-gradient(90deg,var(--mmo-line) 0%,var(--mmo-glass) 50%,var(--mmo-line) 100%);background-size:200% 100%;animation:mm-online-skel 1.4s linear infinite}
+.mm-online-skel-row{display:flex;align-items:center;gap:9px;min-height:52px;padding:7px 9px;border-radius:15px;border:1px solid var(--mmo-line);background:var(--mmo-glass-2)}
+.mm-online-skel-avatar{flex:0 0 36px;width:36px;height:36px;border-radius:13px;background:var(--mmo-line);background-image:linear-gradient(90deg,var(--mmo-line) 0%,var(--mmo-glass) 50%,var(--mmo-line) 100%);background-size:200% 100%;animation:mm-online-skel 1.4s linear infinite}
+.mm-online-skel-main{flex:1 1 auto;min-width:0;display:grid;gap:6px}
+.mm-online-skel-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:2px}
+.mm-online-skel-btn{display:inline-block;width:132px;height:44px;border-radius:14px;background:var(--mmo-line);background-image:linear-gradient(90deg,var(--mmo-line) 0%,var(--mmo-glass) 50%,var(--mmo-line) 100%);background-size:200% 100%;animation:mm-online-skel 1.4s linear infinite}
+@keyframes mm-online-skel{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion: reduce){.mm-online-skel-line,.mm-online-skel-inline,.mm-online-skel-avatar,.mm-online-skel-btn{animation:none!important;background-image:none!important}}
 
 /* 大厅 */
 .mm-online-idbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-bottom:10px}
@@ -1835,6 +1849,23 @@ ${THEME_DARK_SCOPE}{
       setAlert(alertText || "", kind);
       focusAfterRender(st.body.querySelector('[data-mm-choice="guest"]'));
     }
+    /** 联机等待骨架：与最终座位行/按钮同形，纯装饰（aria-hidden），由 loading 视图的 role=status 文案播报加载。 */
+    function loadingSkeletonHtml() {
+      var rows = "";
+      for (var i = 0; i < 3; i++) {
+        rows += '<div class="mm-online-skel-row"><span class="mm-online-skel-avatar"></span><span class="mm-online-skel-main"><span class="mm-online-skel-line mm-online-skel-line--title"></span><span class="mm-online-skel-line mm-online-skel-line--sub"></span></span></div>';
+      }
+      return '<div class="mm-online-skel" aria-hidden="true">' + rows + '<div class="mm-online-skel-btns"><span class="mm-online-skel-btn"></span></div></div>';
+    }
+    /** 房间状态骨架：座位列表尚未由服务端确认（room.seats 缺失）时给同形占位，确认后由 updateLobby 替换成真实座位。 */
+    function roomSkeletonHtml(capacity) {
+      var n = Math.max(2, Math.min(Number(capacity) || meta.capacity || 2, 8));
+      var rows = "";
+      for (var i = 0; i < n; i++) {
+        rows += '<div class="mm-online-skel-row"><span class="mm-online-skel-avatar"></span><span class="mm-online-skel-main"><span class="mm-online-skel-line mm-online-skel-line--title"></span><span class="mm-online-skel-line mm-online-skel-line--sub"></span></span></div>';
+      }
+      return '<div class="mm-online-skel mm-online-skel--room" aria-hidden="true">' + rows + '</div>';
+    }
     function renderLoading(kind, title, hint, showCancel) {
       st.view = "loading";
       st.loadingKind = kind || "loading";
@@ -1845,10 +1876,24 @@ ${THEME_DARK_SCOPE}{
           '<span class="mm-online-spinner" aria-hidden="true"></span>' +
           '<p class="mm-online-loading-title">' + escHtml(title || "请稍候…") + '</p>' +
           (hint ? '<p class="mm-online-loading-hint">' + escHtml(hint) + '</p>' : '') +
+          loadingSkeletonHtml() +
         '</div>' +
         (showCancel ? '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--block" data-mm-action="cancel-account">返回选择</button>' : '');
       setAlert("", "");
       focusAfterRender(st.body.querySelector('[data-mm-action="cancel-account"]'));
+    }
+    /** 选择视图在领取游客凭证期间：在按钮下方追加与大厅同形的骨架块（无新 id）；失败/成功都清掉，不留残留。 */
+    function showChoiceLoading() {
+      if (!st.body || st.body.querySelector(".mm-online-skel--choice")) return;
+      var wrap = document.createElement("div");
+      wrap.innerHTML = loadingSkeletonHtml();
+      var sk = wrap.firstChild;
+      if (sk) { sk.classList.add("mm-online-skel--choice"); st.body.appendChild(sk); }
+    }
+    function hideChoiceLoading() {
+      if (!st.body) return;
+      var sk = st.body.querySelector(".mm-online-skel--choice");
+      if (sk && sk.parentNode) sk.parentNode.removeChild(sk);
     }
     function lobbyTemplate() {
       return '<div class="mm-online-lobby" data-mm-lobby>' +
@@ -1958,7 +2003,19 @@ ${THEME_DARK_SCOPE}{
       if (refs.invite.value !== invite) refs.invite.value = invite;
       refs.invite.title = invite;
       var capacity = Number(room.capacity) || meta.capacity;
-      var seats = Array.isArray(room.seats) ? room.seats : [];
+      // 房间已创建但权威座位表还没回来（等待/重连中）：先显示与最终座位同形的骨架行，不空白、不只有“加载中”。
+      if (!Array.isArray(room.seats)) {
+        refs.seatCount.textContent = "…";
+        refs.seats.setAttribute("aria-busy", "true");
+        refs.seats.innerHTML = roomSkeletonHtml(capacity);
+        if (refs.start) setHidden(refs.start, true);
+        if (refs.startHint) refs.startHint.textContent = "正在同步房间状态…";
+        if (refs.leave) refs.leave.disabled = !!st.busy;
+        refs.room.setAttribute("data-mm-room-code", code);
+        return;
+      }
+      refs.seats.setAttribute("aria-busy", "false");
+      var seats = room.seats;
       var youSeat = room.you && typeof room.you.seat === "number" ? room.you.seat : -1;
       var hostSeat = typeof room.hostSeat === "number" ? room.hostSeat : -1;
       var hostIsYou = !!(room.you && room.you.isHost === true) || (youSeat >= 0 && youSeat === hostSeat);
@@ -2250,16 +2307,31 @@ ${THEME_DARK_SCOPE}{
       if (s === "online" && status.message) return { text: status.message, kind: "online" };
       return { text: "", kind: "" };
     }
+    /** 重连/唤醒中的网络行：文字前加一小段骨架条（纯装饰），恢复 online 后由 refreshNetLines 清掉文字与骨架。 */
+    function isNetLoading(kind) { return kind === "waking" || kind === "reconnecting" || kind === "offline" || kind === "connecting"; }
+    function setNetContent(el, text, kind) {
+      el.textContent = "";
+      var loading = isNetLoading(kind);
+      if (loading) {
+        var sk = document.createElement("span");
+        sk.className = "mm-online-skel-inline";
+        sk.setAttribute("aria-hidden", "true");
+        el.appendChild(sk);
+      }
+      el.appendChild(document.createTextNode(text));
+      el.setAttribute("data-mm-net-state", kind || "");
+      el.setAttribute("aria-busy", loading ? "true" : "false");
+    }
     function setBarNet(text, kind) {
       if (!st.barEls) return;
       if (!text) {
         setHidden(st.barEls.net, true);
         st.barEls.net.textContent = "";
+        st.barEls.net.setAttribute("aria-busy", "false");
         return;
       }
       setHidden(st.barEls.net, false);
-      st.barEls.net.textContent = text;
-      st.barEls.net.setAttribute("data-mm-net-state", kind || "");
+      setNetContent(st.barEls.net, text, kind);
     }
     function refreshNetLines() {
       var d = netDisplay(st.lastStatus);
@@ -2267,11 +2339,11 @@ ${THEME_DARK_SCOPE}{
       if (st.lobbyRefs && st.lobbyRefs.lobbyNet && st.view === "lobby") {
         if (d.text) {
           setHidden(st.lobbyRefs.lobbyNet, false);
-          st.lobbyRefs.lobbyNet.textContent = d.text;
-          st.lobbyRefs.lobbyNet.setAttribute("data-mm-net-state", d.kind);
+          setNetContent(st.lobbyRefs.lobbyNet, d.text, d.kind);
         } else {
           setHidden(st.lobbyRefs.lobbyNet, true);
           st.lobbyRefs.lobbyNet.textContent = "";
+          st.lobbyRefs.lobbyNet.setAttribute("aria-busy", "false");
         }
       }
       if (st.lastStatus && st.lastStatus.state === "online" && st.lastStatus.message) {
@@ -2742,9 +2814,11 @@ ${THEME_DARK_SCOPE}{
       setAlert("正在准备游客身份…", "info");
       st.busy = true;
       disableChoice(true);
+      showChoiceLoading();
       try {
         await startGuest(nick);
       } catch (err) {
+        hideChoiceLoading();
         st.busy = false;
         if (st.destroyed) return;
         disableChoice(false);
@@ -2753,6 +2827,7 @@ ${THEME_DARK_SCOPE}{
         else { renderChoice((err && err.message) || "领取游客凭证失败，请稍后重试", "error"); disableChoice(false); }
         return;
       }
+      hideChoiceLoading();
       st.busy = false;
       if (st.destroyed) return;
       var joinCode = cleanCode(getUrlParam("room") || "");

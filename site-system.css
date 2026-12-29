@@ -971,6 +971,39 @@ body.mm-page img { max-width: 100%; }
 /* 改版页主体与外壳衔接 */
 .mm-main { display: block; }
 
+/* 区块：页脚贴底（2026-12-29 第十一轮）
+   根因：body.mm-page / body.mmg-page 只有 min-height，页脚是普通块级流里的最后一项，
+   短页（404/后台空面板/登录门等）正文结束后页脚就停在内容后面，视口底部留出一大块空白。
+   修法：带共享外壳（site-shell 给 body 加 .mm-has-shell，且页脚由它注入）时把 body 变成纵向 flex 列：
+     · body 至少一屏高（100vh 回退 + 100svh，避免手机地址栏伸缩抖动）；
+     · main 作为内容区 flex: 1 0 auto 吃掉剩余高度；
+     · 页脚 margin-top: auto + flex-shrink: 0 永远贴底；
+     · 页脚上方原有 clamp(56px, 9vw, 110px) 留白改由 main 的 margin-bottom 承担（长页间距不变、正文不贴页脚）。
+   不用 :has() 也能生效（类由 JS 加），老浏览器里不支持 :has 也不会破版；无外壳/无页脚的页面完全不受影响。
+   注意：不要给 .mm-footer 全局写 margin-top:auto（块级流里 auto 会变 0，长页上方留白会消失）。 */
+body.mm-has-shell,
+body:has(> .mm-footer) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+}
+body.mm-has-shell > main,
+body:has(> .mm-footer) > main {
+  flex: 1 0 auto;
+  margin-bottom: clamp(56px, 9vw, 110px);
+}
+body.mm-has-shell > .mm-footer,
+body:has(> .mm-footer) > .mm-footer {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+/* 离线条是 position:fixed 的底部胶囊（site-shell 在离线时显示，同时给 body 加 .mm-net-offline）。
+   给页脚底部多留出胶囊高度，滚到底时版权/模式不被固定条盖住；在线时不加类，保持原 padding。 */
+body.mm-net-offline .mm-footer-bottom {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom));
+}
+
 /* 区块：共享外壳的响应式断点（自上而下覆盖）
    ≤900px：主导航隐藏、显示汉堡按钮，顶栏压到 58px 并缩小品牌；页脚变两栏。
    文末 1240px 的修复块会把隐藏导航/显示菜单提前到 ≤1240px，两处都保留是历史层叠。 */
@@ -1588,4 +1621,42 @@ html.mm-vt-arrived:not(.mm-leaving) body { animation: none !important; }
 @media (max-width: 360px) {
   .mm-update-toast { gap: 6px; padding: 8px 10px 8px 12px; font-size: 13px; }
   .mm-update-toast-btn { padding: 0 10px; }
+}
+
+/* ===== 第十一轮（2026-12-29）：重效果降级 / 渲染性能 =====
+   目标：不删功能、不砍美术，只在移动端、后台标签、prefers-reduced-motion / reduced-data 下把最贵的模糊与动画停掉，
+   保留静态观感（颜色/结构不变）。下方卡片用 content-visibility 跳过屏外首帧绘制；现代浏览器外自动忽略。 */
+/* 屏外分区/分类延迟渲染：内容仍在 DOM 与无障碍树里（content-visibility:auto 不隐藏可访问内容），
+   只有滚动接近时才真正布局绘制；contain-intrinsic-size 的 auto 会记住已渲染过的真实高度，减少滚动条跳动。 */
+@supports (content-visibility: auto) {
+  body.mm-page .mm-section,
+  body.mm-page .mm-games-cat {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 420px;
+  }
+}
+/* 后台标签：site-shell.js 监听 visibilitychange 给 <html> 加 .mm-tab-hidden；
+   暂停星屑背景漂移（bg.css 的 body::before）与公告跑马灯，回前台恢复。 */
+html.mm-tab-hidden body::before,
+html.mm-tab-hidden .mm-announcement-track.is-scrolling {
+  animation-play-state: paused !important;
+}
+/* 移动端：sticky 顶栏 / 每张卡片 / 弹层背板的 backdrop-filter 是最贵的合成层开销（尤其低端机滚动时）。
+   顶栏改用同主题不透明底色 --mm-bg（外观接近、不再实时模糊背后内容），卡片去掉模糊保留原半透明底色，弹层背板保留半透明暗色。 */
+@media (max-width: 720px) {
+  .mm-header { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--mm-bg); }
+  .mm-card { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .mm-ann-modal-backdrop, .mm-prompt-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+/* 减弱动效：除全站已有的过渡/动画禁用外，再去掉顶栏/卡片/弹层的模糊与背景漂移。 */
+@media (prefers-reduced-motion: reduce) {
+  .mm-header { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--mm-bg); }
+  .mm-card, .mm-ann-modal-backdrop, .mm-prompt-backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  body.mm-page::before, body::after { animation: none !important; }
+  .mm-announcement-track.is-scrolling { animation: none !important; }
+}
+/* 省流量：同样去掉实时模糊（部分浏览器支持 prefers-reduced-data）。 */
+@media (prefers-reduced-data: reduce) {
+  .mm-header { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--mm-bg); }
+  .mm-card { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

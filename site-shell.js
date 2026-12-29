@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=34" defer></script>
+         <script src="/site-shell.js?v=35" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=34" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=35" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -47,6 +47,20 @@
   if (window.__MM_SHELL_LOADED) return;
   window.__MM_SHELL_LOADED = true;
   if (document.body.classList.contains("mm-no-shell")) return;
+
+  // 2026-12-29 第十一轮：后台标签暂停重动画。浏览器会节流 rAF，但 CSS 合成动画仍可能空转；
+  // 给 <html> 加 .mm-tab-hidden 后 site-system.css 暂停星屑背景漂移（bg.css body::before）与公告跑马灯，回前台恢复。
+  (function () {
+    function syncTabHidden() {
+      try {
+        var hidden = document.visibilityState === "hidden";
+        document.documentElement.classList.toggle("mm-tab-hidden", hidden);
+        // 离线条只在离线时显示；页脚底部留白由 body.mm-net-offline 控制（见 site-system.css）。
+      } catch (e) {}
+    }
+    document.addEventListener("visibilitychange", syncTabHidden);
+    syncTabHidden();
+  })();
 
   // 站点标志（极简星芒）
   // 这里存的是内联 SVG 字符串（可缩放矢量图，不是图片文件）：viewBox 固定 24×24 坐标系，fill="currentColor"
@@ -1221,15 +1235,110 @@
       });
     }
     var fallback = window.SITE_ANNOUNCEMENT;
+    // ===== 2026-12-29 第十一轮：公告先显示、后台超时刷新 =====
+    // 旧实现：每页 fetch Firestore 且没有超时；慢网/被墙时公告条要等请求结束才出现，首屏还可能被后到的公告顶下去。
+    // 现在：
+    //   1) 立即显示「上次成功读到并缓存的公告（7 天内有效）」或 site-config.js 的静态公告，不等网络；
+    //   2) 后台用 AbortController 给 Firestore 请求 2500ms 超时；成功且内容变了才替换（先移除旧条再 show，同屏永远最多一条），
+    //      线上 enabled:false / text 为空时按线上为准清掉公告条；失败/超时/断网保留已显示的静态或缓存公告；
+    //   3) 每个页面只发一次请求；/games/ 游戏页（排行榜除外）仍完全不请求 Firestore。
+    // localStorage 缓存只保存经过字段校验的公告对象；正文用 textContent 写入，链接只接受 http(s) 地址，过期/损坏自动忽略。
+    var ANN_CACHE_KEY = "mm_ann_cache_v1";
+    var ANN_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+    var ANN_FETCH_TIMEOUT_MS = 2500;
+    var currentAnn = null; // 当前已显示/已处理公告的指纹 { key }，防止静态条 + 线上条叠成两条
+    // 公告指纹：id + 正文 + 链接 + 展示范围 + 级别；任一变化才需要重绘。
+    function annKey(a) {
+      if (!a) return "";
+      return [String(a.id || "default"), String(a.text || ""),
+        annLinks(a).map(function (l) { return l.url + "|" + l.text; }).join("~"),
+        String(a.pages || "all"), String(a.level || "")].join("\u0001");
+    }
+    // 读取最近 7 天缓存的上次公告；字段类型不合法、过期、关闭或缺正文都返回 null（回退静态配置）。
+    function readAnnCache() {
+      try {
+        var raw = localStorage.getItem(ANN_CACHE_KEY); if (!raw) return null;
+        var o = JSON.parse(raw);
+        if (!o || typeof o !== "object" || typeof o.ts !== "number" || !o.a || typeof o.a !== "object") return null;
+        if (Date.now() - o.ts > ANN_CACHE_TTL_MS || Date.now() - o.ts < -60000) return null;
+        var a = o.a;
+        if (a.enabled === false || typeof a.text !== "string" || !a.text) return null;
+        var out = {
+          enabled: true,
+          id: typeof a.id === "string" && a.id ? a.id : "default",
+          text: a.text,
+          pages: typeof a.pages === "string" ? a.pages : "all",
+          level: typeof a.level === "string" ? a.level : "",
+          links: []
+        };
+        if (Array.isArray(a.links)) {
+          a.links.forEach(function (l) {
+            if (!l || typeof l.url !== "string" || !/^https?:\/\//i.test(l.url)) return;
+            out.links.push({ url: l.url, text: typeof l.text === "string" ? l.text : "" });
+          });
+        }
+        return out;
+      } catch (e) { return null; }
+    }
+    // 缓存成功读到的线上公告；写失败（隐私模式/配额）静默忽略，不影响展示。
+    function writeAnnCache(a) {
+      try {
+        if (!a || a.enabled === false || typeof a.text !== "string" || !a.text) return;
+        localStorage.setItem(ANN_CACHE_KEY, JSON.stringify({
+          ts: Date.now(),
+          a: {
+            id: String(a.id || "default"), text: a.text, pages: a.pages || "all", level: a.level || "",
+            links: annLinks(a).filter(function (l) { return /^https?:\/\//i.test(l.url); })
+          }
+        }));
+      } catch (e) {}
+    }
+    // 移除当前公告条并把指纹清空（用户点关闭后条只是 hidden，这里用 DOM 移除避免旧内容残留）。
+    function removeAnnBar() {
+      var old = document.querySelector(".mm-announcement");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      currentAnn = null;
+    }
+    // 显示一条公告（去重）：同一指纹不重复渲染；不同指纹先移除旧条再 show，绝不叠条。
+    function syncAnnouncement(a) {
+      if (!a) return;
+      var key = annKey(a);
+      if (currentAnn && currentAnn.key === key) return;
+      var old = document.querySelector(".mm-announcement");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      currentAnn = { key: key };
+      show(a); // show 内部仍会处理 enabled/pages/关闭记忆/紧急弹窗
+    }
+    // 线上文档返回后的应用：可读即以线上为准（关闭/空正文清掉先前静态条）；内容变化才重绘；成功内容写入缓存。
+    function applyRemoteAnnouncement(a) {
+      if (!a || a.enabled === false || typeof a.text !== "string" || !a.text) { removeAnnBar(); return; }
+      if (currentAnn && currentAnn.key === annKey(a)) { writeAnnCache(a); return; }
+      var old = document.querySelector(".mm-announcement");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      currentAnn = { key: annKey(a) };
+      show(a);
+      writeAnnCache(a);
+    }
+    // 立即显示：优先上次缓存，其次 site-config 静态公告；不等待网络。
+    syncAnnouncement(readAnnCache() || fallback);
     // 2026-12-29：/games/ 游戏页不请求 Firestore 公告（免登录联机路径零 Firebase 请求），直接用静态回退公告。
-    if (/^\/games\/(?!ranking\.html$)/.test((location && location.pathname) || "")) { show(fallback); return; }
+    if (/^\/games\/(?!ranking\.html$)/.test((location && location.pathname) || "")) return;
     // 公开的 Firebase Web API Key（与 firebase-config.js 相同，仅用于公开读 Firestore；不是密钥）
-    // 上面 var fallback 保存的是 site-config.js 人工配置的静态公告对象（可能 enabled:false/无 text，show 自己会判断），仅用于请求异常时兜底。
     // 这里的 FS_KEY 是公开的 Firebase Web API Key（只用于公开读 Firestore，不是管理密钥）；安全靠 Firestore 规则限制读写，不要换成服务账号私钥。
     // 请求 Firestore REST 的公开文档 site_announcement/current：路径是 /v1/projects/项目/databases/(default)/documents/site_announcement/current。
     // { cache: "no-store" } 让浏览器 HTTP 缓存不要直接提供旧公告，尽量每次页面加载拿线上最新；它不等于离线缓存，Service Worker 仍是另一层。
     var FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8";
-    fetch("https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents/site_announcement/current?key=" + FS_KEY, { cache: "no-store" })
+    // 带超时的 fetch 选项：不支持 AbortController 的旧浏览器退回纯 no-store（失败由 catch 保留静态公告）。
+    var annFetchOpts = { cache: "no-store" };
+    var annTimer = null;
+    try {
+      if (typeof AbortController === "function") {
+        var annCtrl = new AbortController();
+        annFetchOpts.signal = annCtrl.signal;
+        annTimer = setTimeout(function () { try { annCtrl.abort(); } catch (e) {} }, ANN_FETCH_TIMEOUT_MS);
+      }
+    } catch (e) { annFetchOpts = { cache: "no-store" }; }
+    fetch("https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents/site_announcement/current?key=" + FS_KEY, annFetchOpts)
       // 第一个 then 回调：参数 r 是 fetch 的 Response，无返回值（返回 json Promise）；HTTP 非 2xx（包括文档不存在）时
       // r.ok 为 false，主动抛错进入下面 catch → 回退静态配置。r.ok 为真则 r.json() 解析 Firestore REST JSON。
       // 注意最后那个 catch 也覆盖后面 .then(doc) 里抛出的解析/映射异常（乃至 show 自身抛错），都会落到同一个 fallback 分支。
@@ -1253,11 +1362,13 @@
 
           level: f.level && f.level.stringValue
         };
-        show(a);
+        // 以线上文档为准更新（同内容不重绘；enabled:false/空正文会移除先前的静态条）
+        applyRemoteAnnouncement(a);
       })
-      // 整条请求/解析链的失败回调：无参数、无返回值；网络错误、CORS 拒绝、非 2xx、JSON 异常等都会回退到静态公告 fallback 再 show；
-      // fallback 若 undefined/关闭状态则 show 什么都不做。这里静默清理，没有 loading 占位，不向访客弹错误。
-      .catch(function () { show(fallback); });
+      // 整条请求/解析链的失败回调（含 2500ms 超时 abort）：保留已经立即显示的静态/缓存公告，不清空、不弹错。
+      .catch(function () { /* keep immediate announcement */ })
+      // 无论成功失败都清掉超时计时器，避免页面卸载前残留定时器。
+      .then(function () { if (annTimer) { clearTimeout(annTimer); annTimer = null; } });
   })();
   // 插入顺序：公告 IIFE 已把公告栏 bar（若显示）插到 header 正下方。这里把 drawer 插到 header.nextSibling（落在 bar 之前），
   // 紧接着把 crumbs（若有）插到 drawer.nextSibling；随后下面的 annNode 逻辑再把公告栏重新插回 header.nextSibling，
@@ -1387,6 +1498,8 @@
       var offline = navigator.onLine === false;
       banner.hidden = !offline;
       banner.textContent = offline ? '当前离线 —— 部分内容可能加载失败' : '';
+      // 2026-12-29 第十一轮：离线固定胶囊不能盖住页脚底部版权/模式；加类给页脚底部多留胶囊高度。
+      try { document.body.classList.toggle('mm-net-offline', offline); } catch (e) {}
     }
     // offline/online 事件由浏览器网络状态变化触发；把同一个 update 直接注册为回调（无参数、无返回值），事件到达后重读状态。
     // 现在立即 update() 一次，处理页面打开时就已经离线或在线的情况；监听挂在 window 上、无清理句柄，在页面生命周期内常驻。
