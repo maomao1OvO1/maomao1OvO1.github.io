@@ -18,7 +18,7 @@
    ========================================================================== */
 /* ----------------------------------------------------------------------------
    【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=9"></script>），必须早于主题、外壳和页面脚本执行。
+   （例如 <script src="/site-config.js?v=10"></script>），必须早于主题、外壳和页面脚本执行。
    【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
    window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
    window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
@@ -140,12 +140,18 @@ window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
 })();
 
 window.SITE_ANNOUNCEMENT = {
-  id: "blog-launch-20261224",
+  // 2026-12-29 第二阶段上线公告：与 Firestore site_announcement/current 保持同一份（同 id/text/pages/links）。
+  // 新 id 让曾经关闭过旧公告的访客也重新看到；旧“博客开张”不再作为任何回退。
+  // /games/ 页面按既定红线不请求 Firestore（保证免登录联机零 Firebase 请求），使用本静态回退；
+  // 首页及其他非游戏页优先读 Firestore，读不到/离线时回退到这里。站长若更新 Firestore 公告，请同步更新此对象并 bump 本文件 ?v=。
+  // 文案中的完整 URL 直接展示并由 site-shell 变成可点击链接（不重复追加）；links 里也保存完整 URL 供详情弹窗使用。
+  id: "games-online-launch-20261229",
   enabled: true,
-  text: "📢 博客开张：文章和感言都会发在这里",
-  link: "/blog/",
-  linkText: "读博客 →",
-  pages: "all"
+  text: "新游戏上了：飞机棋（4 人）、大富翁（8 人）、军旗、中国象棋。国际象棋、五子棋、围棋、井字棋也都支持联机了，免登录，进游戏点“联机”，开房把联机码发给朋友，或者输码进房；想登账号也行。游戏大厅：https://maomaowang.top/games.html",
+  pages: "all",
+  links: [
+    { url: "https://maomaowang.top/games.html", text: "游戏大厅" }
+  ]
 };
 // 从这里到文件末尾是一个 IIFE：包住 SITE_MODE、isLocal、mode 等局部变量，
 // 只把需要给页面/样式消费的结果写到 window 或 html 属性上，避免和别的脚本重名。

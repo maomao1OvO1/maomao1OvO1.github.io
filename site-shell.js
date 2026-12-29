@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=30" defer></script>
+         <script src="/site-shell.js?v=31" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=30" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=31" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -1066,15 +1066,37 @@
       // 结构：[级别胶囊] [一行摘要：正文 + 外链] [查看详情] [暂停/继续（仅长文）] [关闭]；全部中文注释的新增控件见下。
       var bar = el("div", { class: "mm-announcement" + (urgent ? " mm-announcement--urgent" : ""), role: "region", "aria-label": urgent ? "重要公告" : "站点公告" });
       var txt = el("span", { class: "mm-announcement-text" });
-      // 公告条正文用 textContent 写纯文本（不把可编辑公告当 HTML）；链接单独创建并加 target=_blank + rel=noopener。
-      if (links.length) {
-        txt.textContent = a.text;
-        links.forEach(function (l, i) {
-          txt.appendChild(document.createTextNode(i === 0 ? " " : " · "));
+      // 公告条正文用 textContent/DOM 文本节点写纯文本（不把可编辑公告当 HTML）；链接单独创建并加 target=_blank + rel=noopener。
+      // 2026-12-29：若链接的完整 URL 已直接写在公告正文里，就把正文中的该 URL 变成可点击链接（显示仍是完整 URL），
+      // 不再在末尾重复追加一个同名链接；未出现在正文里的链接仍按旧逻辑追加。
+      function appendAnnBarText() {
+        var text = String(a.text == null ? "" : a.text);
+        var inline = [];
+        links.forEach(function (l) { if (l && l.url && text.indexOf(l.url) !== -1) inline.push(l); });
+        if (!inline.length) { txt.textContent = text; }
+        else {
+          var pos = 0;
+          while (pos < text.length) {
+            var best = -1, bestL = null;
+            inline.forEach(function (l) { var i = text.indexOf(l.url, pos); if (i !== -1 && (best === -1 || i < best)) { best = i; bestL = l; } });
+            if (best === -1) { txt.appendChild(document.createTextNode(text.slice(pos))); break; }
+            if (best > pos) txt.appendChild(document.createTextNode(text.slice(pos, best)));
+            var urlLink = el("a", { href: bestL.url, text: bestL.url });
+            urlLink.setAttribute("target", "_blank"); urlLink.setAttribute("rel", "noopener");
+            txt.appendChild(urlLink);
+            pos = best + bestL.url.length;
+          }
+        }
+        var appendedCount = 0;
+        links.forEach(function (l) {
+          if (!l || !l.url || text.indexOf(l.url) !== -1) return;
+          txt.appendChild(document.createTextNode(appendedCount === 0 ? " " : " · "));
+          appendedCount++;
           var link = el("a", { href: l.url, text: l.text || "查看详情" });
           link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener"); txt.appendChild(link);
         });
-      } else txt.textContent = a.text;
+      }
+      appendAnnBarText();
       var viewport = el("div", { class: "mm-announcement-viewport" });
       var track = el("div", { class: "mm-announcement-track" });
       track.appendChild(txt); viewport.appendChild(track);

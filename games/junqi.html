@@ -25,7 +25,7 @@
     · 音效：/js/game-sfx.js?v=2，本页专属 junqi/flip、move、capture、engineer、bomb、
       flag、win、lose、draw（common/ui-click/toggle/error 仅用于通用按钮与错误）与共享 .game-sfx-toggle。
     · 本地存储：只写 junqi_stats_v1（{version:1, games}）记本机完成局数，不上榜。
-    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=1 负责联机入口/双入口弹窗、
+    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=2 负责联机入口/双入口弹窗、
       游客与账号身份、大厅、邀请、开始/踢人/离开、共享对局条（求和/认输）；本页只做
       房间状态适配。渲染只消费 room.state（后端按 room.you.seat 脱敏的 publicView），
       绝不把本地权威 state 或完整布阵当成联机视图；点击己方棋子→合法落点后向服务器发
@@ -39,17 +39,17 @@
       高光/内阴影、陶土底沿、四角星/星屑、青绿/粉/金）；无 emoji 美术、无外链
       图片/字体/图标库、无真实军队徽记。仅引用 root 生成的
       /assets/icons/icon-game-junqi.png 与 OG 分享图 /assets/share/og-junqi.png?v=1。
-  【入口与依赖】head：site-config.js?v=9、gate.js?v=6（defer）、bg.css?v=8、
+  【入口与依赖】head：site-config.js?v=10、gate.js?v=6（defer）、bg.css?v=8、
     responsive.css?v=4、site-system.css?v=27、site-icons.css?v=1（+ defer
     site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=2、
-    /js/online-client.js?v=1、本页脚本、/site-shell.js?v=30（defer）。无 report.js。
+    /js/online-client.js?v=2、本页脚本、/site-shell.js?v=31（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
     清空/inert；不要引入外部图片、emoji 美术或成绩上报。
   ============================================================ -->
 <html lang="zh-CN">
 <head>
-<script src="/site-config.js?v=9"></script>
+<script src="/site-config.js?v=10"></script>
 <meta charset="UTF-8">
 <script defer src="/gate.js?v=6"></script>
 <link rel="icon" type="image/png" href="../icon.png">
@@ -512,7 +512,6 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <a class="mm-btn mm-btn--ghost mm-btn--sm" href="../games.html">← 返回游戏大厅</a>
         <button type="button" class="mm-btn mm-btn--soft mm-btn--sm" data-open-rules data-game-sfx-click="common/ui-click">规则与版本差异</button>
       </div>
-      <div class="jq-online-slot" id="jq-online-slot"></div>
     </div>
     <div class="jq-hero-art" aria-hidden="true">
       <span class="jq-halo jq-halo--pink"></span>
@@ -739,7 +738,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
 <script src="junqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=2"></script>
-<script src="/js/online-client.js?v=1"></script>
+<script src="/js/online-client.js?v=2"></script>
 <script>
 /* ============================================================================
    junqi.html 页面脚本（内联在页面末尾；这里是同内容留档，便于审阅/测试）
@@ -748,7 +747,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
    规则全部交给 window.JunqiRules。本地模式权威 state 永远不直接画到棋盘上：
    画面来自 publicView(state, viewerSeat)。暗棋的遮屏阶段（shieldSeat !== null）
    棋盘 DOM 会被清空、禁用并设为 inert。
-   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=1
+   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=2
    负责；本页只渲染服务器下发的 room.state（后端按 room.you.seat 脱敏的 publicView），
    绝不把本地权威 state 或完整布阵当成联机视图；动作发送后以服务器确认的 room 为准。
    仅当 URL 带 ?debug=1 时暴露 window.JunqiDebug（测试/联调用）。
@@ -2185,7 +2184,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     if (!window.MMOnline || typeof window.MMOnline.mount !== "function") return;
     online.ctl = window.MMOnline.mount({
       game: "junqi",
-      buttonContainer: document.querySelector("#jq-online-slot"),
+      buttonContainer: document.querySelector(".jq-hero-actions"),
       onEnterRoom: function (room) { onlineEnterRoom(room); },
       onLeaveRoom: function () { onlineLeaveRoom(); },
       onRoom: function (room) { if (online.active) onlineApplyRoom(room); }
@@ -2207,7 +2206,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   initOnline();
 })();
 </script>
-<script src="/site-shell.js?v=30" defer></script>
+<script src="/site-shell.js?v=31" defer></script>
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=1" defer></script>
 </body>

@@ -42,9 +42,9 @@
   var DEFAULT_ACCOUNT_TIMEOUT_MS = 15000;
 
   var GAMES = {
-    airplane: { name: "飞行棋", capacity: 4 },
+    airplane: { name: "飞机棋", capacity: 4 },
     monopoly: { name: "大富翁", capacity: 8 },
-    junqi: { name: "军棋", capacity: 2 },
+    junqi: { name: "军旗", capacity: 2 },
     xiangqi: { name: "中国象棋", capacity: 2 },
     chess: { name: "国际象棋", capacity: 2 },
     gomoku: { name: "五子棋", capacity: 2 },
@@ -1327,9 +1327,11 @@ ${THEME_DARK_SCOPE}{
 .mm-online-overlay[hidden],.mm-online-entry[hidden],.mm-online-bar[hidden],.mm-online-alert[hidden],.mm-online-lobby-net[hidden],.mm-online-bar-net[hidden],.mm-online-bar-confirm[hidden]{display:none!important}
 
 /* 入口按钮 */
-.mm-online-entry{position:fixed;z-index:9500;right:max(14px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px 0 14px;border:1px solid rgba(255,255,255,.32);border-radius:999px;background:radial-gradient(circle at 18% 8%,rgba(255,255,255,.36),transparent 42%),linear-gradient(170deg,var(--mmo-brand-1),var(--mmo-brand-2));color:#fff;font-family:inherit;font-size:16px;font-weight:800;line-height:1;letter-spacing:.02em;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.34),inset 0 -3px 0 rgba(0,0,0,.18),0 12px 26px rgba(61,34,120,.34);-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .14s ease,filter .14s ease}
-.mm-online-entry .mm-online-svg{width:19px;height:19px}
-.mm-online-entry--inline{position:static;right:auto;bottom:auto;margin:8px}
+/* 2026-12-29：8 款联机入口统一内联在顶部操作组：同高 44px、同圆角、同字号/图标/配色，不再 fixed 右下悬浮。 */
+.mm-online-entry{position:static!important;z-index:auto;right:auto!important;bottom:auto!important;flex:0 0 auto;display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:7px!important;min-height:44px!important;height:44px!important;margin:0!important;padding:0 14px 0 12px!important;border:1px solid rgba(255,255,255,.32)!important;border-radius:14px!important;background:radial-gradient(circle at 18% 8%,rgba(255,255,255,.36),transparent 42%),linear-gradient(170deg,var(--mmo-brand-1),var(--mmo-brand-2))!important;color:#fff!important;font-family:inherit!important;font-size:14px!important;font-weight:800!important;line-height:1!important;letter-spacing:.01em!important;white-space:nowrap!important;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.34),inset 0 -3px 0 rgba(0,0,0,.18),0 6px 14px rgba(61,34,120,.26)!important;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .14s ease,filter .14s ease;box-sizing:border-box!important;overflow:visible;appearance:none;-webkit-appearance:none}
+.mm-online-entry .mm-online-svg{width:18px!important;height:18px!important;min-width:18px!important;flex:0 0 auto;display:block!important}
+.mm-online-entry--inline{position:static;right:auto;bottom:auto;margin:0}
+.mm-online-entry-fallback{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;width:min(1120px,calc(100% - 24px));margin:8px auto 0;padding:0}
 .mm-online-entry:active{transform:translateY(1px) scale(.985)}
 @media (hover:hover){.mm-online-entry:hover{filter:brightness(1.07);transform:translateY(-1px)}}
 
@@ -1447,7 +1449,7 @@ ${THEME_DARK_SCOPE}{
 /* 共享对局条 */
 .mm-online-bar{position:fixed;z-index:9000;left:50%;top:calc(var(--mm-header-h,64px) + env(safe-area-inset-top) + 8px);bottom:auto;transform:translateX(-50%);width:min(760px,calc(100vw - 16px));max-width:calc(100vw - 16px);display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:9px 10px;border-radius:20px;border:1px solid var(--mmo-card-border);background:radial-gradient(circle at 12% 0%,var(--mmo-glow-2),transparent 42%),var(--mmo-glass);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);box-shadow:var(--mmo-shadow);color:var(--mmo-ink)}
 .mm-online-bar-spacer{display:block;width:100%;height:0;flex:0 0 auto;pointer-events:none}
-body.mm-online-bar-on .mm-announcement{display:none!important}
+
 .mm-online-bar--inline{position:static;left:auto;top:auto;bottom:auto;transform:none;width:100%;max-width:100%;margin:8px 0}
 .mm-online-bar-info{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;padding:0 2px}
 .mm-online-bar-dot{flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:var(--mmo-ok);box-shadow:0 0 0 3px var(--mmo-ok-soft)}
@@ -1674,8 +1676,25 @@ body.mm-online-bar-on .mm-announcement{display:none!important}
       btn.setAttribute("aria-label", "联机：" + meta.name);
       btn.innerHTML = ICON_STAR + '<span>联机</span>';
       btn.addEventListener("click", function () { openChoice(); });
-      var target = resolveTarget(st.opts.buttonContainer, document.body);
-      if (target !== document.body) btn.classList.add("mm-online-entry--inline");
+      // 2026-12-29：必须内联到顶部操作组；缺容器/容器不存在时明确报错并兜底到统一顶部条，
+      // 绝不静默挂到 body 变成右下角 fixed 悬浮按钮。
+      var target = resolveTarget(st.opts.buttonContainer, null);
+      if (!target) {
+        var err = new Error("MMOnline.mount：buttonContainer 缺失或未找到，已兜底到顶部联机入口条");
+        try { console.error("[MMOnline]", err.message, { game: meta.key, buttonContainer: st.opts.buttonContainer }); } catch (e) {}
+        emitError(err);
+        var fb = document.querySelector("[data-mm-entry-fallback]");
+        if (!fb) {
+          fb = document.createElement("div");
+          fb.className = "mm-online-entry-fallback";
+          fb.setAttribute("data-mm-entry-fallback", "1");
+          var mainEl = document.querySelector("main");
+          if (mainEl && mainEl.parentNode) mainEl.parentNode.insertBefore(fb, mainEl);
+          else document.body.insertBefore(fb, document.body.firstChild);
+        }
+        target = fb;
+      }
+      btn.classList.add("mm-online-entry--inline");
       target.appendChild(btn);
       st.entry = btn;
     }
@@ -2029,6 +2048,8 @@ body.mm-online-bar-on .mm-announcement{display:none!important}
       try { document.body.classList.toggle("mm-online-bar-on", show); } catch (e) {}
       var sp = ensureBarSpacer();
       if (!show) { sp.style.height = "0px"; return; }
+      // 顶部对局条固定在站点导航下方；spacer 紧跟 header 插入，把“公告条”和正文一起推到条下方，
+      // 因此公告条不再需要隐藏，也不会被 fixed 对局条盖住。
       var header = document.querySelector(".mm-header");
       if (header && header.parentNode === document.body) {
         if (sp.parentNode !== document.body || sp.previousElementSibling !== header) header.parentNode.insertBefore(sp, header.nextSibling);
@@ -2250,11 +2271,9 @@ body.mm-online-bar-on .mm-announcement{display:none!important}
     }
     function updateEntryVisibility() {
       if (!st.entry) return;
-      var hidden = false;
-      if (st.bar && !st.bar.hidden) hidden = true;
-      var room = currentRoom();
-      if (st.session && room && (room.status === "waiting" || room.status === "playing")) hidden = true;
-      setHidden(st.entry, hidden);
+      // 2026-12-29：8 款联机入口在本地/联机状态都保持可见（退出联机后也无需恢复隐藏逻辑）；
+      // 房间内的操作由固定顶部对局条承担，入口点击在房间中会按 openChoice() 现有规则回到/提示对局。
+      setHidden(st.entry, false);
     }
     function barActionFailed(err) {
       st.barBusy = false;
