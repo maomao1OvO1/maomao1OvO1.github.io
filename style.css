@@ -1125,384 +1125,232 @@ button {
 
 
 
-/* 区块：彩蛋灵动弹窗（#easter-egg，首页连点头像 10 次触发；main.js 写内联 animation 并切 show 等类）
-   本区块在历史迭代里被追加过两套定义：先是一版浅蓝半透明底，随后另有一整份“金色流光”版本
-   （深金棕底、金字、金圈）。同选择器/同名关键帧后写者胜，实际看到的是第二套金色效果；
-   第一套只为不删历史而保留，不要只改第一套。层级 z-index:9999 高于页面内容；main.js 给元素
-   写内联 animation: easterPop 0.8s ... forwards，再切 easterHide 0.8s ... forwards 向上淡出。
-   风险提示（仅记录未改）：规则本身没有 pointer-events:none，JS 结束后元素仍以 opacity:0 留在
-   300×80 的 fixed 盒里（顶部居中、z-index:9999），可能挡到顶栏中部点击；若遇到此类现象先查它。 */
-/* ===== 彩蛋灵动弹窗 ===== */
-
+/* 区块：头像彩蛋（#easter-egg，首页连点头像 10 次触发；main.js 只在第 10 次切 .show / .leaving）
+   历史迭代里这里曾重复两套旧定义（浅蓝半透明弹窗 + 深金棕「金色流光」弹窗，以及大/小圆环、
+   easterPop/easterHide/easterShine 等关键帧）。2026-12-29 合并清理为这一份「软陶星章 + 玻璃小徽章」实现，
+   旧类名 .big-circle/.small-circle/.shine 及旧关键帧已全部移除，只保留 #easter-egg 这个 JS 钩子。
+   现在的结构写在 index.html 的 #easter-egg 标记块里：.ee-sheen 扫光层、.ee-seal 软陶章 + SVG 四角星、
+   .ee-label「彩蛋」、.ee-count「×10」、5 颗 .ee-spark 四角星屑；main.js 不创建/复制节点，只切换类，
+   所以连续触发永远是同一个 #easter-egg，不叠节点，刷新后计数归零。
+   定位：.mm-hero-card 是 position:relative，本徽章 absolute 在卡片左上角（top:-22px; left:12px），
+   即头像上方偏左，悬浮在卡片顶边上；不随滚动重新计算，也不需要 JS 读取坐标。
+   状态：默认 opacity:0 + visibility:hidden（隐藏时也不拦截点击）；.show 显示并播弹性入场/扫光/星屑；
+   .show.leaving 播离场淡出上浮；动画结束由 JS 去掉两个类。全程 pointer-events:none，不挡头像/卡片点击。
+   亮暗主题通用深紫玻璃底 + 奶油白字；深色下外发光略强。reduced-motion 下取消弹跳/扫光/闪烁，只保留
+   静态徽章与 0.25s 透明度淡出；≤380px 收紧尺寸。 */
 #easter-egg {
-    position: fixed;
-    top: 30px;
-    left: 50%;
+    position: absolute;
+    left: 12px;
+    top: -22px;
+    z-index: 30;
 
-    width: 300px;
-    height: 80px;
-
-    transform: translateX(-50%) scale(0.8);
-
-    background: rgba(122, 198, 255, 0.35);
-    border-radius: 40px;
-
-    display: flex;
-    justify-content: center;
+    display: inline-flex;
     align-items: center;
+    gap: 8px;
+
+    padding: 5px 13px 5px 5px;
+
+    border: 1px solid rgba(246, 214, 128, .38);
+    border-radius: 999px;
+    background: linear-gradient(150deg, rgba(56, 40, 96, .92) 0%, rgba(33, 23, 58, .94) 52%, rgba(22, 15, 40, .95) 100%);
+
+    box-shadow:
+        0 12px 30px rgba(8, 4, 20, .42),
+        0 1px 0 rgba(255, 246, 214, .18) inset,
+        0 0 0 1px rgba(124, 92, 190, .16) inset,
+        0 0 22px rgba(124, 92, 190, .16);
+
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+    backdrop-filter: blur(14px) saturate(150%);
+
+    color: #fff3dc;
+    font-family: var(--mm-font, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+    line-height: 1;
 
     opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    transform-origin: 24% 100%;
+}
 
+/* .show：显示并播放入场动画。ee-pop 0.56s 轻微弹性过冲；离场 .leaving 单独覆盖为 ee-out 0.42s。
+   visibility 立即显示（默认隐藏），opacity 由动画从 0 带到 1（fill both）。 */
+#easter-egg.show {
+    visibility: visible;
+    animation: ee-pop .56s cubic-bezier(.2, 1.35, .35, 1) both;
+}
+#easter-egg.show.leaving {
+    animation: ee-out .42s ease forwards;
+}
+
+/* 扫光层：绝对铺满胶囊并被圆角裁切；::after 是斜向暖白/柔金高光带，.show 时从左扫到右一次。 */
+.ee-sheen {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
     overflow: hidden;
-
-    z-index: 9999;
+    pointer-events: none;
 }
-
-
-/* ===== 弹出 ===== */
-
-@keyframes easterPop {
-
-    0% {
-        transform: translateX(-50%) scale(0.8);
-        opacity: 0;
-        clip-path: inset(0 50% 0 50% round 40px);
-    }
-
-    60% {
-        transform: translateX(-50%) scale(1.02);
-        opacity: 1;
-        clip-path: inset(0 0 0 0 round 40px);
-    }
-
-    75% {
-        transform: translateX(-50%) scale(0.99);
-    }
-
-    100% {
-        transform: translateX(-50%) scale(1);
-        opacity: 1;
-        clip-path: inset(0 0 0 0 round 40px);
-    }
-
-}
-
-
-/* ===== 向上消失 ===== */
-
-@keyframes easterHide {
-
-    0% {
-        transform: translateX(-50%) scale(1) translateY(0);
-        opacity: 1;
-    }
-
-    100% {
-        transform: translateX(-50%) scale(1) translateY(-50px);
-        opacity: 0;
-    }
-
-}
-
-
-/* ===== 金色扫光 ===== */
-
-#easter-egg::after {
+.ee-sheen::after {
     content: "";
-
     position: absolute;
-
-    top: 0;
-    left: -100px;
-
-    width: 100px;
-    height: 100%;
-
-    background: linear-gradient(
-        90deg,
-        transparent,
-        rgba(255, 220, 150, 0.8),
-        transparent
-    );
-
-    transform: skewX(-20deg);
-}
-
-
-#easter-egg.shine::after {
-    animation: easterShine 0.3s ease-out;
-}
-
-
-@keyframes easterShine {
-
-    0% {
-        left: -100px;
-    }
-
-    100% {
-        left: 320px;
-    }
-
-}
-
-
-/* ===== 大圈 ===== */
-
-#easter-egg .big-circle {
-
-    position: absolute;
-
-    width: 75px;
-    height: 75px;
-
-    right: 30px;
-    top: 50%;
-
-    transform: translateY(-50%) scale(0.2);
-
-    border: 1px solid rgba(255, 220, 120, 0.9);
-    border-radius: 50%;
-
-    box-sizing: border-box;
-
-    z-index: 2;
-}
-
-
-#easter-egg.circle-show .big-circle {
-    animation: easterBigCircle 0.6s ease-out forwards;
-}
-
-
-@keyframes easterBigCircle {
-
-    0% {
-        transform: translateY(-50%) scale(0.2);
-        border-width: 1px;
-    }
-
-    70% {
-        transform: translateY(-50%) scale(1.05);
-        border-width: 2px;
-    }
-
-    100% {
-        transform: translateY(-50%) scale(1);
-        border-width: 2px;
-    }
-
-}
-
-
-/* ===== 小圈 ===== */
-
-#easter-egg .small-circle {
-    position: absolute;
-
-    width: 40px;
-    height: 40px;
-
-    right: 10px;
-    top: 50%;
-
-    transform: translateY(-50%) scale(0.2);
-
-    border: 2px solid rgba(255, 220, 120, 0.9);
-    border-radius: 50%;
-
-    box-sizing: border-box;
-
+    top: -30%;
+    bottom: -30%;
+    left: 0;
+    width: 42%;
+    background: linear-gradient(90deg, rgba(255, 246, 214, 0) 0%, rgba(255, 246, 214, .30) 42%, rgba(255, 214, 142, .24) 54%, rgba(255, 246, 214, 0) 100%);
+    transform: translateX(-160%) skewX(-18deg);
     opacity: 0;
-
-    z-index: 3;
+}
+#easter-egg.show .ee-sheen::after {
+    animation: ee-sheen .95s cubic-bezier(.3, .6, .3, 1) .22s both;
 }
 
-/* 区块：彩蛋动画 · 金色流光（实际生效的第二版定义）
-   从这里开始重新定义 #easter-egg、文字 span、easterPop/easterHide/easterShine/easterBigCircle、
-   扫光 ::after、大小圈。同权重后写，覆盖前面的第一版：背景由半透明蓝变成 rgb(49,37,23)
-   深金棕，新增大圈粗边、小圈 opacity:1 与 small-circle-show 的缩放淡出动画。
-   第一版没有删，是历史层叠，不是两条弹窗。修改动画请改这一份并明白第一份基本被覆盖；
-   文字 span 用 position:relative + z-index:1 浮在扫光层之上，扫光带 skewX(-20deg) 倾斜。 */
-/* ===== 彩蛋动画（金色流光） ===== */
-
-#easter-egg {
-    position: fixed;
-    top: 30px;
-    left: 50%;
-
-    width: 300px;
-    height: 80px;
-
-    transform: translateX(-50%) scale(0.8);
-
-    background: rgb(49,37,23);
-    border-radius: 40px;
-
-    display: flex;
-    justify-content: center;
-    align-items: center;
-
-    opacity: 0;
-
-    overflow: hidden;
-
-    z-index: 9999;
-
-    box-shadow: 0 0 22px rgba(79,61,37,.45);
-}
-
-#easter-egg > span {
+/* 软陶星章：深紫径向渐变 + 内阴影做手感；右下角青绿小点作少量青绿点缀；.show 时星章回弹入场。 */
+.ee-seal {
     position: relative;
     z-index: 1;
-    color: #f3e3bd;
-    font-weight: bold;
-    letter-spacing: 2px;
-    text-shadow: 0 1px 3px rgba(30, 25, 41,.4);
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 34% 36% 34% 36% / 36% 34% 36% 34%;
+    background: radial-gradient(120% 120% at 32% 24%, #9178cf 0%, #644b9c 30%, #3d2d66 64%, #241a3e 100%);
+    box-shadow:
+        0 2px 3px rgba(255, 255, 255, .28) inset,
+        0 -5px 8px rgba(10, 5, 25, .5) inset,
+        0 0 0 1px rgba(246, 214, 128, .26) inset;
 }
-
-@keyframes easterPop {
-    0% {
-        transform: translateX(-50%) scale(0.8);
-        opacity: 0;
-        clip-path: inset(0 50% 0 50% round 40px);
-    }
-
-    60% {
-        transform: translateX(-50%) scale(1.02);
-        opacity: 1;
-        clip-path: inset(0 0 0 0 round 40px);
-    }
-
-    75% {
-        transform: translateX(-50%) scale(0.99);
-    }
-
-    100% {
-        transform: translateX(-50%) scale(1);
-        opacity: 1;
-        clip-path: inset(0 0 0 0 round 40px);
-    }
-}
-
-@keyframes easterHide {
-    0% {
-        transform: translateX(-50%) scale(1) translateY(0);
-        opacity: 1;
-    }
-
-    100% {
-        transform: translateX(-50%) scale(1) translateY(-50px);
-        opacity: 0;
-    }
-}
-
-#easter-egg::after {
+.ee-seal svg { display: block; width: 24px; height: 24px; filter: drop-shadow(0 0 5px rgba(246, 205, 96, .5)); }
+.ee-seal::after {
     content: "";
-
     position: absolute;
-    top: 0;
-    left: -120px;
-
-    width: 140px;
-    height: 100%;
-
-    background: linear-gradient(
-        90deg,
-        transparent,
-        rgb(79, 61, 37),
-        transparent
-    );
-
-    transform: skewX(-20deg);
-}
-
-#easter-egg.shine::after {
-    animation: easterShine 0.3s ease-out;
-}
-
-@keyframes easterShine {
-    0% {
-        left: -100px;
-    }
-
-    100% {
-        left: 320px;
-    }
-}
-
-#easter-egg .big-circle {
-    position: absolute;
-
-    width: 75px;
-    height: 75px;
-
-    right: 30px;
-    top: 50%;
-
-    transform: translateY(-50%) scale(0.2);
-
-    border: 2px solid rgba(255, 220, 120, 0.9);
+    right: -2px;
+    bottom: -2px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
+    background: #8ee8d4;
+    border: 2px solid #2a1f48;
+    box-shadow: 0 0 6px rgba(127, 227, 207, .7);
+}
+#easter-egg.show .ee-seal {
+    animation: ee-seal-in .6s cubic-bezier(.2, 1.5, .36, 1) .04s both;
+}
 
-    box-sizing: border-box;
+/* 文案：奶油白「彩蛋」+ 青绿小胶囊「×10」；都在扫光层之上。 */
+.ee-label {
+    position: relative;
+    z-index: 1;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: .14em;
+    color: #fff3dc;
+    text-shadow: 0 1px 8px rgba(246, 205, 96, .25);
+    white-space: nowrap;
+}
+.ee-count {
+    position: relative;
+    z-index: 1;
+    padding: 3px 7px;
+    border: 1px solid rgba(127, 227, 207, .3);
+    border-radius: 999px;
+    background: rgba(127, 227, 207, .12);
+    color: #8ee8d4;
+    font-family: var(--mm-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    white-space: nowrap;
+}
+
+/* 星屑：四角星用 clip-path 自绘，悬浮在徽章外围（父级不裁剪溢出）。
+   5 颗分别落在左上/右上/左下/右下/顶部；颜色柔金/奶油/青绿交替；--s/--d 控制大小与闪烁延迟。
+   默认 opacity:0；.show 时 ee-spark 旋转放大后停在 0.55 透明度。 */
+.ee-spark {
+    position: absolute;
     z-index: 2;
+    width: var(--s, 9px);
+    height: var(--s, 9px);
+    background: var(--c, #f7d88f);
+    clip-path: polygon(50% 0%, 59% 41%, 100% 50%, 59% 59%, 50% 100%, 41% 59%, 0% 50%, 41% 41%);
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+}
+.ee-spark--1 { left: -6px; top: -8px; --s: 11px; --c: #f7d88f; --d: .08s; filter: drop-shadow(0 0 5px rgba(246, 212, 127, .6)); }
+.ee-spark--2 { left: 104%; top: -10px; --s: 9px; --c: #8ee8d4; --d: .18s; filter: drop-shadow(0 0 5px rgba(127, 227, 207, .6)); }
+.ee-spark--3 { left: -4px; top: 104%; --s: 8px; --c: #fff2d4; --d: .26s; filter: drop-shadow(0 0 4px rgba(255, 242, 212, .55)); }
+.ee-spark--4 { left: 100%; top: 108%; --s: 12px; --c: #f7d88f; --d: .14s; filter: drop-shadow(0 0 5px rgba(246, 212, 127, .6)); }
+.ee-spark--5 { left: 46%; top: -18px; --s: 7px; --c: #fff2d4; --d: .30s; filter: drop-shadow(0 0 4px rgba(255, 242, 212, .55)); }
+#easter-egg.show .ee-spark {
+    animation: ee-spark-in .95s cubic-bezier(.2, .9, .3, 1) var(--d, .1s) both;
 }
 
-#easter-egg.circle-show .big-circle {
-    animation: easterBigCircle 0.6s ease-out forwards;
+/* 关键帧：ee-pop 弹性入场；ee-out 淡出上浮；ee-seal-in/ee-spark-in 星章与星屑回弹；ee-sheen 扫光。 */
+@keyframes ee-pop {
+    0% { opacity: 0; transform: translateY(10px) scale(.72); }
+    55% { opacity: 1; transform: translateY(-3px) scale(1.06); }
+    75% { transform: translateY(1px) scale(.98); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ee-out {
+    0% { opacity: 1; transform: translateY(0) scale(1); }
+    100% { opacity: 0; transform: translateY(-12px) scale(.94); }
+}
+@keyframes ee-seal-in {
+    0% { opacity: 0; transform: scale(.4) rotate(-28deg); }
+    62% { opacity: 1; transform: scale(1.06) rotate(4deg); }
+    100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes ee-spark-in {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(.15) rotate(0deg); }
+    42% { opacity: 1; transform: translate(-50%, -50%) scale(1.12) rotate(18deg); }
+    100% { opacity: .55; transform: translate(-50%, -50%) scale(.86) rotate(36deg); }
+}
+@keyframes ee-sheen {
+    0% { transform: translateX(-160%) skewX(-18deg); opacity: 0; }
+    18% { opacity: 1; }
+    62% { opacity: 1; }
+    100% { transform: translateX(320%) skewX(-18deg); opacity: 0; }
 }
 
-@keyframes easterBigCircle {
-    0% {
-        transform: translateY(-50%) scale(0.2);
-        border-width: 1px;
-    }
-
-    70% {
-        transform: translateY(-50%) scale(1.05);
-        border-width: 3px;
-    }
-
-    100% {
-        transform: translateY(-50%) scale(1);
-        border-width: 3px;
-    }
+/* 深色主题下略微加强外发光；亮色下保持同一深紫玻璃底，对比度一致。 */
+body.dark-mode #easter-egg {
+    box-shadow:
+        0 12px 32px rgba(4, 2, 12, .55),
+        0 1px 0 rgba(255, 246, 214, .2) inset,
+        0 0 0 1px rgba(124, 92, 190, .18) inset,
+        0 0 26px rgba(124, 92, 190, .22);
 }
 
-#easter-egg .small-circle {
-    position: absolute;
-
-    width: 40px;
-    height: 40px;
-
-    right: 10px;
-    top: 50%;
-
-    transform: translateY(-50%) scale(0.2);
-
-    border: 2px solid rgba(255, 220, 120, 0.9);
-    border-radius: 50%;
-
-    box-sizing: border-box;
-
-    opacity: 1;
+/* 减弱动效：不弹跳、不扫光、不闪星；.show 直接静态显示，.leaving 只用 opacity 过渡淡出。
+   星屑静置在半透明状态，仍能看到软陶星章与「彩蛋 ×10」。 */
+@media (prefers-reduced-motion: reduce) {
+    #easter-egg,
+    #easter-egg.show,
+    #easter-egg.show.leaving { animation: none !important; }
+    #easter-egg.show { opacity: 1; transform: none; }
+    #easter-egg.show.leaving { opacity: 0; transform: none; transition: opacity .25s ease; }
+    #easter-egg.show .ee-seal { animation: none !important; opacity: 1; transform: none; }
+    #easter-egg.show .ee-spark { animation: none !important; opacity: .55; transform: translate(-50%, -50%) scale(.9); }
+    .ee-sheen::after,
+    #easter-egg.show .ee-sheen::after { animation: none !important; opacity: 0; }
 }
 
-#easter-egg.small-circle-show .small-circle {
-    animation: easterSmallCircle 0.6s ease-out forwards;
+/* ≤380px：收紧徽章内边距、星章/字号，避免在 390/360 宽屏上与卡片边缘或文字互相挤压。 */
+@media (max-width: 380px) {
+    #easter-egg { left: 8px; top: -18px; gap: 6px; padding: 4px 11px 4px 4px; }
+    .ee-seal { width: 34px; height: 34px; }
+    .ee-seal svg { width: 21px; height: 21px; }
+    .ee-label { font-size: 13px; letter-spacing: .1em; }
+    .ee-count { padding: 2px 6px; font-size: 10px; }
 }
 
-@keyframes easterSmallCircle {
-    0% {
-        transform: translateY(-50%) scale(0.2);
-        opacity: 1;
-    }
-
-    100% {
-        transform: translateY(-50%) scale(1);
-        opacity: 0;
-    }
 }
 
 
