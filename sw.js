@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=155",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=156",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -26,7 +26,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=155 与 CACHE_NAME "maomao-v155" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=156 与 CACHE_NAME "maomao-v156" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
@@ -34,13 +34,13 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v155"。
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v156"。
 // 末尾 145 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=145 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v155";   /* 本代缓存内容（2026-12-29 第九轮）：朋友站低调文字链接仅首页页脚（/、/index.html、/index.htm；其它页面 DOM 不插入）；13 款小游戏专项修复：2048 胜利+无路可走死局结算/重置统计 44px、五子棋满盘和棋、围棋简易劫只认单子提子方、国际象棋 AI 升变不弹人类 prompt/Stockfish 失败降级/三次重复 FEN 先换手/易位判和、军旗终局禁悔棋、大富翁拍卖最高出价者不可放弃与拍卖结束 toast+回归测试；保留星屑小站/图标/特效/站长徽章/后台修复与第七轮发布时间防护；site-shell v34、main v60、注册版本 v155 同步 */
+const CACHE_NAME = "maomao-v156";   /* 本代缓存内容（2026-12-29 第十轮）：统一游戏注册表 games/game-registry.js（13 款/3 分类/模式/榜单能力；大厅分区块+筛选+徽章、排行榜双 tab 重做、report/admin/allplayers/联机共用）；统一展示名（飞行棋/国际象棋/大鱼吃小鱼/打字测试/中国象棋/军旗/井字棋（消失版））；13 游戏页统一外壳与弹窗/焦点修复；report.js v8、online-client.js v4、game-layout.css v3、game-ui.js v3、main.js v61（注册 /sw.js?v=156）；保留上轮朋友链接仅首页、13 游戏修复、星屑小站/图标/站长徽章/后台/博客/欢迎彩蛋 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=60 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=61 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
 // 清单规模核对（按本文件当前数组逐项数出）：共 244 项 = 112 枚原创界面图标（assets/icons/）
@@ -58,7 +58,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/js/mm-transitions.js?v=4",          // 全站过渡核心脚本（由 site-config.js 下发；含原生 VT 检测与回退）
     "/site-shell.js?v=34",                // 共享导航 / 抽屉 / 面包屑 / 页脚（第九轮：朋友站链接仅首页页脚）
     "/visit-log.js?v=1",                  // 全站公开页面静默访问日志（site-config 动态加载；后台页面不加载）
-    "/main.js?v=60",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 155）
+    "/main.js?v=61",                    // 首页交互脚本（含 SW 新版本提示；注册版本同步到 156）
     "/site-icons.css?v=1",              // 第二阶段：全站原创图标显示层（陶牌尺寸/旧容器适配/提示框亮暗）
     "/site-icons.js?v=1",               // 第二阶段：MMIcon 图标助手、动态状态换图、原生 alert 的图标提示层
     "/tokens.js?v=4",                   // API 余额提示（第二阶段：加载/成功/失败换原创徽章）
@@ -83,16 +83,17 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/owner/visit-log.css?v=2",          // 访问记录共用样式（v2 风险/安全概览/IP 弹层）
     "/js/score-feedback.css?v=1",        // 全站统一成绩提示面板样式（report.js 动态注入）
     "/js/score-feedback.js?v=1",         // 全站统一成绩提示面板脚本
-    "/games/report.js?v=7",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试；v7 懒订阅 MMOwner，页面加载不自动加载 Firebase）
+    "/games/report.js?v=8",              // 成绩上报（登录门槛/队列修复/统一提示/失败重试；v7 懒订阅 MMOwner，页面加载不自动加载 Firebase）
     "/js/game-sfx.js?v=3",               // 9 款小游戏共享音效播放器（首次手势解锁/共享静音/静音开关自动绑定；2026-12-28 接入）
-    "/js/online-client.js?v=3",          // 8 款联机共享客户端（第五轮双入口/游客零Firebase/大厅/对局条/轮询；第六轮站长徽章）
+    "/js/online-client.js?v=4",          // 8 款联机共享客户端（第五轮双入口/游客零Firebase/大厅/对局条/轮询；第六轮站长徽章）
     "/js/online-login.js?v=1",           // 首页账号登录回跳（onlineLogin=1 → onlineAccount=1；2026-12-29）
-    "/games/game-layout.css?v=2",        // 13 款小游戏统一外壳/弹窗/关闭 X 样式（2026-12-29 第二阶段）
-    "/games/game-ui.js?v=2",             // 13 款小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑）
+    "/games/game-layout.css?v=3",        // 13 款小游戏统一外壳/弹窗/关闭 X 样式（2026-12-29 第二阶段）
+    "/games/game-ui.js?v=3",             // 13 款小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑）
+    "/games/game-registry.js?v=1",        // 第十轮：13 款游戏/分类/模式/榜单能力唯一注册表（大厅/排行榜/上报/管理/联机共用；UMD）
     "/games/tictactoe.html",             // 井字棋（消失版）游戏页
     "/games/tictactoe-rules.js?v=1",     // 井字棋纯规则与 AI 模块（页面/Node 测试共用）
-    "/games/airplane.html",              // 飞机棋（2–4 人经典飞行棋；本地+联机；2026-12-29）
-    "/games/airplane-rules.js?v=1",          // 飞机棋纯规则模块（页面/Node/联机后端共用）
+    "/games/airplane.html",              // 飞行棋（2–4 人经典飞行棋；本地+联机；2026-12-29）
+    "/games/airplane-rules.js?v=1",          // 飞行棋纯规则模块（页面/Node/联机后端共用）
     "/games/monopoly.html",              // 大富翁（2–8 人经典地产经营；本地+联机；2026-12-29）
     "/games/monopoly-rules.js?v=1",          // 大富翁纯规则模块
     "/games/junqi.html",                 // 军旗（2 人陆战棋；本地明棋/暗棋+联机；2026-12-29）
@@ -121,7 +122,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/photo.html",
     "/video.html",
     "/hardware-lab/index.html",
-    // 当前全部 112 枚原创「星屑软陶徽章」（原版 107 + 2026-12-29 新增 5：井字棋/飞机棋/大富翁/军旗/中国象棋）；首页/硬件/游戏离线也能显示同一套 PNG，不回落系统 emoji。
+    // 当前全部 112 枚原创「星屑软陶徽章」（原版 107 + 2026-12-29 新增 5：井字棋/飞行棋/大富翁/军旗/中国象棋）；首页/硬件/游戏离线也能显示同一套 PNG，不回落系统 emoji。
     "/assets/icons/icon-account-user.png",
     "/assets/icons/icon-drink-coffee.png",
     "/assets/icons/icon-drink-tea.png",
@@ -136,7 +137,7 @@ const CORE_ASSETS = [                      // 预缓存清单：首页 + 新版�
     "/assets/icons/icon-game-gamepad.png",
     "/assets/icons/icon-game-go.png",
     "/assets/icons/icon-game-tictactoe.png",  // 井字棋专属图标（2026-12-29 从五子棋图标拆出）
-    "/assets/icons/icon-game-airplane.png",   // 飞机棋（2026-12-29）
+    "/assets/icons/icon-game-airplane.png",   // 飞行棋（2026-12-29）
     "/assets/icons/icon-game-monopoly.png",   // 大富翁（2026-12-29）
     "/assets/icons/icon-game-junqi.png",      // 军旗（2026-12-29）
     "/assets/icons/icon-game-xiangqi.png",    // 中国象棋（2026-12-29）

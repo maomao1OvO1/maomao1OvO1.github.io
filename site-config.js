@@ -147,7 +147,7 @@ window.SITE_ANNOUNCEMENT = {
   // 文案中的完整 URL 直接展示并由 site-shell 变成可点击链接（不重复追加）；links 里也保存完整 URL 供详情弹窗使用。
   id: "games-online-launch-20261229",
   enabled: true,
-  text: "新游戏上了：飞机棋（4 人）、大富翁（8 人）、军旗、中国象棋。国际象棋、五子棋、围棋、井字棋也都支持联机了，免登录，进游戏点“联机”，开房把联机码发给朋友，或者输码进房；想登账号也行。游戏大厅：https://maomaowang.top/games.html",
+  text: "新游戏上了：飞行棋（4 人）、大富翁（8 人）、军旗、中国象棋。国际象棋、五子棋、围棋、井字棋（消失版）也都支持联机了，免登录，进游戏点“联机”，开房把联机码发给朋友，或者输码进房；想登账号也行。游戏大厅：https://maomaowang.top/games.html",
   pages: "all",
   links: [
     { url: "https://maomaowang.top/games.html", text: "游戏大厅" }
