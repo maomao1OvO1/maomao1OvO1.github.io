@@ -24,7 +24,7 @@
     【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
     【页面接入与维护补充】
       · 共享资源：head 加载 site-config.js?v=10、defer gate.js?v=6 与 site-icons.css?v=1 / site-icons.js?v=1（script 标签带
-        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=33 提供全站外壳；
+        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=34 提供全站外壳；
         样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=27；本页依赖 report.js?v=7 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
         site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=4，所以脚本里 window.MMTransition 的淡入/过渡
@@ -447,7 +447,7 @@ button.restart:active {
 .game-actions{max-width:360px;margin:6px auto 8px;justify-content:center !important;gap:8px !important;}
 .game-actions button.restart{flex:1 1 auto;min-width:0;width:auto;margin:0;padding:11px 18px;font-size:15px;}
 .game-actions .game-sfx-toggle{flex:0 0 auto;margin:0;}
-button.btn-reset{opacity:.86;font-size:12.5px !important;min-height:40px !important;padding:6px 12px !important;box-shadow:0 2px 0 rgba(110,65,45,.35) !important;}
+button.btn-reset{opacity:.86;font-size:12.5px !important;min-height:44px !important;padding:6px 12px !important;box-shadow:0 2px 0 rgba(110,65,45,.35) !important;}
 
 /* 区块：亮暗主题下的返回入口与旧深色覆盖（页面背景已交给统一外壳 game-layout.css）。 */
 body.dark-mode {
@@ -1085,7 +1085,7 @@ function boardChanged(oldBoard){
 /**
  * 一步方向操作完成后的统一收尾：检查有效性、补新数字、渲染并判胜负。
  * @param {number[][]} oldBoard 移动前的深拷贝快照，用于 boardChanged()。
- * @returns {undefined} 无返回值。副作用：若 boardChanged(oldBoard) 为 false 就立即返回，不补块、不重绘、不判结束（按无效方向不能白得新块）；有变化才 addNumber() 放一个新的 2、update() 重绘，然后 checkWin()；若本次没有触发首次胜利则再 checkGameOver() 检查无路可走。若刚好获胜，本步跳过结束检查，提示后可继续玩。
+ * @returns {undefined} 无返回值。副作用：若 boardChanged(oldBoard) 为 false 就立即返回，不补块、不重绘、不判结束（按无效方向不能白得新块）；有变化才 addNumber() 放一个新的 2、update() 重绘，然后 checkWin()；若本次没有触发首次胜利则再 checkGameOver() 检查无路可走。若刚好获胜且仍可走，本步跳过结束检查，提示后可继续玩；若获胜这一步同时已无路可走，仍交给 checkGameOver() 结算（保存最高分、上报、自动重开），避免停在死局。
  */
 function afterMove(oldBoard){
     // 无障碍（2026-12-27）：记录这一步合并得到的分数（score 在 move() 里已累加），供 update() 的读屏播报带“+N”。
@@ -1107,6 +1107,9 @@ function afterMove(oldBoard){
     if (checkWin()) {
         // 首次出 2048：win 替换本步合并/滑动音，一局只响一次。
         play2048Sfx("2048/win");
+        // 达成 2048 的这一步若同时把棋盘走成无路可走（满盘且无相邻同值），仍要走结束结算；
+        // 否则 checkWin 的分支会跳过 checkGameOver，停在死局且不保存最高分/不上报/不重开。
+        if (gameOver()) checkGameOver();
         return;
     }
     if (gameOver()) {
@@ -1396,8 +1399,8 @@ startGame();
 
 </script>
 
-<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=33，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
-<script src="/site-shell.js?v=33" defer></script>
+<!-- 区块：全站外壳收尾：延迟加载 /site-shell.js?v=34，用于全站导航等外壳功能；不参与棋盘、计分或 reportScore() 上报逻辑。 -->
+<script src="/site-shell.js?v=34" defer></script>
 
 <!-- 2026-12-29：小游戏共享外壳增强（关闭 X/操作组/弹窗，非业务逻辑） -->
 <script src="game-ui.js?v=2" defer></script>
