@@ -498,6 +498,7 @@ if(localStorage.getItem("theme") !== "light"){
           <button type="button" class="mm-btn gt-btn gt-btn--soft gk-mode-btn mmg-c-info" onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-play.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">AI先手：关闭</span></button>
         </div>
         <button type="button" class="mm-btn gt-btn gt-btn--gold" onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">重新开始</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" id="undoBtn" onclick="undoGomoku()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-recycle.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">悔棋</span></button>
         <button type="button" class="mm-btn gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
       </div>
 <p class="gk-help" id="gomoku-help">键盘：在棋盘上用方向键移动焦点，按回车或空格落子。每个点位读作「第几行第几列 空/黑子/白子」。黑子较小、白子带深色描边和高光，不只看颜色。</p>
@@ -536,6 +537,7 @@ if(localStorage.getItem("theme") !== "light"){
           <p><strong>胜负与和棋：</strong>落子后检查该子所在横、竖、两条斜线四个方向，连续同色棋子达到 5 枚及以上即获胜（长连同样算胜）；棋盘下满仍未成五为和棋。重新开始立即清盘，不影响累计战绩。</p>
           <p><strong>模式与 AI：</strong>双人模式黑白都由真人操作；普通 AI / 职业 AI 模式下 AI 固定执白、玩家固定执黑，「AI先手」只让白棋先走，不交换颜色。AI 思考期间棋盘锁定，切模式或重开会作废旧计算。</p>
           <p><strong>操作：</strong>点击棋盘交叉点落子；键盘 Tab 进入棋盘后用方向键移动焦点、回车 / 空格落子；也可在「坐标落子」输入 H8 或 8,8 后点「落子」。</p>
+          <p><strong>悔棋：</strong>仅本地对局进行中可用，位于「重新开始」之后。双人模式每点一次撤销最近一手，可连续悔到开局；AI 模式每点一次撤销“玩家上一手 + AI 应手”回到你的回合，AI 思考中可点悔棋取消并撤回你的上一手；AI 先手刚下完开场、玩家还没走过时禁用；终局后不可悔棋。悔棋会恢复棋盘与行棋方，不会回滚已写入终局的战绩/上报；联机不提供本地悔棋。</p>
           <p><strong>本地战绩与上报：</strong>本地战绩分模式记录黑胜 / 白胜；只有真人黑胜（双人黑胜、人机玩家黑胜）累计上报排行榜，白胜、AI 胜不上榜。</p>
           <p><strong>联机：</strong>由服务端校验空位并判定五连 / 满盘和棋；在线对局禁用 AI 与本地统计，不写本地战绩、不上报排行榜；求和 / 认输请用共享对局条。</p>
         </details>
@@ -781,6 +783,54 @@ let aiTimeout = 10000;
 // 尚未触发的 AI 回合定时器句柄。旧代码到处直接 setTimeout 且从不保存，重开或切模式时旧回调仍会执行；
 // 现在所有 AI 调度统一经过 scheduleAIMove()，同一时刻最多只留一个待执行定时器。
 let aiTimer = null;
+
+/* 2026-12-30 第十五轮：本地悔棋历史。每项保存“走子前”的完整棋盘/行棋方与是否 AI 走子；
+   双人模式撤最近一手；AI 模式撤玩家最近一手（byAI=false）及其后的 AI 应手（byAI=true）。不保存已写出的战绩/上报。 */
+let gomokuHistory = [];
+function cloneGomokuBoard(src) { return src.map(function (row) { return row.slice(); }); }
+function gomokuHumanMoved() {
+    for (let i = 0; i < gomokuHistory.length; i++) if (!gomokuHistory[i].byAI) return true;
+    return false;
+}
+function gomokuCanUndo() {
+    if (online.active || gameEnd) return false;
+    if (!gomokuHistory.length) return false;
+    if (mode === "player") return true;
+    return gomokuHumanMoved();
+}
+function updateGomokuUndoButton() {
+    let btn = document.getElementById("undoBtn");
+    if (!btn) return;
+    let ok = gomokuCanUndo();
+    btn.disabled = !ok;
+    btn.title = ok ? (mode === "player" ? "撤销最近一手" : "撤销你上一手与 AI 应手") : (gameEnd ? "本局已结束，不可悔棋" : (online.active ? "联机对局不提供本地悔棋" : (mode !== "player" && !gomokuHumanMoved() ? "AI 先手开场尚未轮到你落子，暂不可悔" : "还没有可悔的棋")));
+}
+/**
+ * 悔棋（仅本地、对局进行中）。AI 模式从末尾找玩家最近一手（byAI=false），撤到该手之前（连同其后的 AI 应手）；
+ * 双人模式撤最近一手。取消等待中的 AI 定时器；恢复棋盘/行棋方/终局标记；不触碰分数与已上报结果。
+ */
+function undoGomoku() {
+    if (online.active || gameEnd) return;
+    cancelAITimer();
+    if (!gomokuHistory.length) return;
+    let idx;
+    if (mode === "player") {
+        idx = gomokuHistory.length - 1;
+    } else {
+        idx = -1;
+        for (let i = gomokuHistory.length - 1; i >= 0; i--) { if (!gomokuHistory[i].byAI) { idx = i; break; } }
+        if (idx < 0) { updateGomokuUndoButton(); return; }
+    }
+    let entry = gomokuHistory[idx];
+    gomokuHistory = gomokuHistory.slice(0, idx);
+    board = cloneGomokuBoard(entry.board);
+    turn = entry.turn;
+    gameEnd = false;
+    update();
+    setGomokuInfo(turn === 1 ? "轮到黑棋" : "轮到白棋");
+    updateGomokuUndoButton();
+    if (mode !== "player" && turn === 2) scheduleAIMove(300);
+}
 
 /* 联机状态（2026-12-29）：必须在页面初始 createBoard/update 之前定义（play/update 等函数会读 online.active）。
    进入在线时暂存本地棋局与模式，切换为只读共享大厅/对局条驱动的在线模式；离开时恢复。 */
@@ -1084,6 +1134,8 @@ function play(x, y, byAI){
         return; // AI 回合/思考中：越权点击静默，不播 invalid
     }
 
+    if (typeof gomokuHistory !== "undefined") gomokuHistory.push({ board: cloneGomokuBoard(board), turn: turn, byAI: byAI === true });
+
     board[x][y] = turn;
 
     update();
@@ -1096,6 +1148,7 @@ function play(x, y, byAI){
     gameEnd = true;
 
     recordWin(turn);
+    if (typeof updateGomokuUndoButton === "function") updateGomokuUndoButton();
 
     // 黑棋胜利（玩家）且非 AI 回调时提交积分（AI 永远白，这里再显式排除 byAI，避免未来改色时 AI 黑胜漏网）
     if(isGomokuReportableWin(turn) && byAI !== true){
@@ -1119,6 +1172,7 @@ function play(x, y, byAI){
     // 棋盘下满且最后一手没有成五：和棋。必须先于切回合/AI 调度，否则满盘后仍会显示“轮到白棋”并接受无效点击。
     if (isGomokuBoardFull()) {
         gameEnd = true;
+        if (typeof updateGomokuUndoButton === "function") updateGomokuUndoButton();
         setGomokuInfo("和棋！");
         alert("棋盘已满，和棋！");
         return;
@@ -1129,6 +1183,7 @@ function play(x, y, byAI){
 
     turn = turn==1 ? 2 : 1;
 
+    if (typeof updateGomokuUndoButton === "function") updateGomokuUndoButton();
     setGomokuInfo(turn==1 ? "轮到黑棋" : "轮到白棋");   // 2026-12-26：回合提示变化时柔和淡入
 
     if(mode=="ai" && turn==2){
@@ -1325,6 +1380,9 @@ function resetGomokuBoard(){
     turn = 1;
 
     gameEnd = false;
+
+    gomokuHistory = [];
+    if (typeof updateGomokuUndoButton === "function") updateGomokuUndoButton();
 
     createBoard();
 
@@ -2185,7 +2243,8 @@ function onlineEmptyBoard(){
 function onlineLocalButtons(){
     return Array.prototype.slice.call(document.querySelectorAll(
         'button[onclick^="setMode"], button[onclick^="toggleAIFirst"], button[onclick="restart()"], ' +
-        'button[onclick^="resetStats"], #coordForm input, #coordForm button'));
+        'button[onclick^="undoGomoku"], #undoBtn, button[onclick^="resetStats"], #coordForm input, #coordForm button'));
+    if (typeof updateGomokuUndoButton === "function") updateGomokuUndoButton();
 }
 function onlineSetLocalDisabled(disabled){
     onlineLocalButtons().forEach(function(el){ el.disabled = !!disabled; });
@@ -2223,6 +2282,7 @@ function onlineEnterRoom(room){
     if (!online.active) {
         online.snapshot = {
             board: board.map(function(row){ return row.slice(); }),
+            history: gomokuHistory.slice(),
             turn: turn,
             mode: mode,
             aiFirst: aiFirst,
@@ -2337,6 +2397,7 @@ function onlineLeaveRoom(){
     cancelAITimer();
     if (online.snapshot) {
         board = online.snapshot.board;
+        gomokuHistory = (online.snapshot.history || []).slice();
         turn = online.snapshot.turn;
         mode = online.snapshot.mode;
         aiFirst = online.snapshot.aiFirst;
@@ -2348,6 +2409,7 @@ function onlineLeaveRoom(){
     document.body.classList.remove("mm-online-active");
     onlineSetLocalDisabled(false);
     update();
+    updateGomokuUndoButton();
     updateStatsDisplay();
     if (!gameEnd && (mode === "ai" || mode === "pro") && turn === 2) {
         setGomokuInfo(mode === "ai" ? "🤖 普通AI思考中..." : "🔥 职业AI思考中...", false);

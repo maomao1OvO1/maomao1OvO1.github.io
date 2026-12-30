@@ -507,6 +507,7 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
         <button type="button" class="mm-btn gt-btn gt-btn--soft" onclick="setMode('stockfish')" data-game-sfx-click="common/toggle"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flame.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">Stockfish AI</button>
         <button type="button" class="mm-btn gt-btn gt-btn--soft mmg-c-info" onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-play.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">AI先手：关闭</span></button>
         <button type="button" class="mm-btn gt-btn gt-btn--gold" onclick="restart()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">重新开始</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" id="undoBtn" onclick="undoChess()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-recycle.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">悔棋</span></button>
         <button type="button" class="mm-btn gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
       </div>
       <div class="gt-coord">
@@ -535,11 +536,11 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
       <section class="gt-info-card" aria-labelledby="chess-rules-title">
         <h2 id="chess-rules-title">规则速览</h2>
         <ul class="gt-rules-list">
-          <li><strong>白先黑后：</strong>标准 8×8 棋盘，白方先行；王、后、车、象、马、兵按标准规则走子与吃子。</li>
-          <li><strong>特殊走法：</strong>支持王车易位、吃过路兵与兵升变。</li>
+          <li><strong>白先黑后与特殊走法：</strong>标准 8×8 棋盘，白方先行；王、后、车、象、马、兵按标准规则走子与吃子；支持王车易位、吃过路兵与兵升变。</li>
           <li><strong>胜负：</strong>被将军必须应将；将死判负；无合法着法且未被将军为逼和。</li>
           <li><strong>和棋：</strong>同一局面第 3 次出现、连续 50 回合无吃子或兵移动、子力不足（按完整规则口径）自动和棋。</li>
           <li><strong>模式：</strong>双人同屏、普通 AI、Stockfish AI；切换模式不自动重开、保留当前棋盘，切到 Stockfish 会把「AI先手」重置为关闭。</li>
+          <li><strong>悔棋：</strong>仅本地对局进行中可用，位于「重新开始」之后。双人模式撤最近一手；AI 模式撤“你上一手 + AI 应手”回到你的回合（会取消普通 AI 定时器，或终止旧 Stockfish Worker/看门狗并清掉待应答）；AI 思考中可悔棋取消并撤回你的上一手；AI 先手刚下完开场、你还没走过时禁用；终局后不可悔棋。恢复完整局面（棋盘、行棋方、易位权、吃过路兵、半回合数、重复历史、lastMove、选中/将军）。</li>
           <li><strong>联机：</strong>走法合法性由本页引擎校验，服务端只登记转发并校验座位 / 回合 / 格式；在线对局不计本地战绩、不上报排行榜。</li>
         </ul>
         <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="chess-rules" aria-controls="chess-rules" aria-expanded="false"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">规则</button>
@@ -547,6 +548,7 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <summary>规则与模式说明（点开/收起）</summary>
 <p><strong>和棋：</strong>同一局面（棋盘 + 易位权/过路兵 + 轮到谁）第 3 次出现自动和棋；连续 50 回合（100 个半回合）没有吃子或兵移动自动和棋；子力不足自动和棋：K vs K、K+B vs K、K+N vs K、K+B vs K+B 且双方各一只象、双象位于同色格。K+N vs K+N、K+B vs K+B 双象异色、K+2N vs K、K+B+B vs K 等不自动判和，可继续走子（实际能否强制将死按通行简化口径不细分）。</p>
 <p><strong>模式：</strong>切换模式不会自动重开，当前棋盘与行棋方保留；若切换后正好轮到 AI，会由新模式的 AI 接走一手。切到 Stockfish 会把「AI先手」重置为关闭。需要新开一局请点「重新开始」或「AI先手」。</p>
+<p><strong>悔棋：</strong>仅本地对局进行中可用，位于「重新开始」之后。双人模式每点一次撤销最近一手，可连续悔到开局；AI 模式每点一次撤销“玩家上一手 + AI 应手”回到你的回合，AI 思考中（包括 Stockfish 搜索中）可点悔棋取消并撤回你的上一手，旧 Worker/定时器/看门狗会被终止或作废，迟到的 bestmove 不会落到新局；AI 先手刚下完开场、玩家还没走过时禁用；终局后不可悔棋。悔棋会恢复完整局面：棋盘、行棋方、易位权、吃过路兵目标、半回合数、总步数、重复局面历史、lastMove、选中与将军状态、Stockfish 降级标记；不会回滚已写入终局的本地战绩/上报；联机不提供本地悔棋。</p>
 <p><strong>Stockfish：</strong>思考预算 8 秒；若 15 秒内没有返回 bestmove，或引擎加载失败、没有走法、给出无效走法，会终止旧引擎、在状态栏提示“已改用普通AI”，并由普通 AI 补一手，不会停在“思考中”。重开、切模式或重新安排 AI 时会取消旧计算和旧看门狗，旧 bestmove 不会落到新棋局。</p>
 </details>
       </section>
@@ -633,6 +635,68 @@ let animFrame=null, animEl=null;
 // AI 回合调度句柄/代次：所有延时与 Stockfish 异步应答都要核对代次，重开或切模式时旧任务立即作废。
 // aiTimer 保存当前定时器；isAITurn() 与 clickCell() 阻止真人在 AI 回合代走，过期回调也会被代次校验拦下。
 let aiTimer=null, aiTurnId=0;
+/* 2026-12-30 第十五轮：本地悔棋历史。每项保存“走子前”的完整局面快照 + 是否 AI 走子；
+   双人撤最近一手；AI 模式撤玩家最近一手及其后 AI 应手（AI 先手开场只有 AI 一手时不可悔）。
+   仅对局进行中可用；不保存/不回滚已写入终局的战绩与上报。 */
+let chessHistory=[];
+function chessCloneMove(m){return m?JSON.parse(JSON.stringify(m)):null;}
+function chessMakeUndoEntry(byAI){
+  return {
+    board:JSON.parse(JSON.stringify(board)), turn:turn, moved:JSON.parse(JSON.stringify(moved)),
+    positionHistory:positionHistory.slice(), halfMoveClock:halfMoveClock, moveCount:moveCount,
+    lastMove:chessCloneMove(lastMove), lastFrom:lastFrom?lastFrom.slice():null, lastTo:lastTo?lastTo.slice():null,
+    inCheckKingPos:inCheckKingPos?inCheckKingPos.slice():null, gameEnd:gameEnd,
+    stockfishFailed:stockfishFailed, byAI:byAI===true
+  };
+}
+function chessHumanMoved(){for(let i=0;i<chessHistory.length;i++)if(!chessHistory[i].byAI)return true;return false;}
+function chessCanUndo(){
+  if(online.active||gameEnd||animating)return false;
+  if(!chessHistory.length)return false;
+  if(mode==="player")return true;
+  return chessHumanMoved();
+}
+function updateChessUndoButton(){
+  let btn=document.getElementById("undoBtn");
+  if(!btn)return;
+  let ok=chessCanUndo();
+  btn.disabled=!ok;
+  btn.title=ok?(mode==="player"?"撤销最近一手":"撤销你上一手与 AI 应手"):(online.active?"联机对局不提供本地悔棋":(gameEnd?"本局已结束，不可悔棋":(animating?"棋子移动中，请稍候":(mode!=="player"&&!chessHumanMoved()?"AI 先手开场尚未轮到你落子，暂不可悔":"还没有可悔的棋"))));
+}
+/**
+ * 本地悔棋：双人撤最近一手；AI 模式撤到玩家最近一手之前（连同其后 AI 应手）。
+ * 先 cancelAITimer()（清普通 AI 定时器、Stockfish 看门狗并 terminate 旧 Worker、aiTurnId++ 作废旧应答），
+ * 再完整恢复 snapshot 中的局面并 draw()；不触碰已写入终局的统计与上报。
+ */
+function undoChess(){
+  if(!chessCanUndo())return;
+  cancelAITimer();
+  let idx;
+  if(mode==="player"){idx=chessHistory.length-1;}
+  else{idx=-1;for(let i=chessHistory.length-1;i>=0;i--){if(!chessHistory[i].byAI){idx=i;break;}}if(idx<0)return;}
+  if(typeof stopMoveAnimation==="function")stopMoveAnimation();
+  let entry=chessHistory[idx];
+  chessHistory=chessHistory.slice(0,idx);
+  board=JSON.parse(JSON.stringify(entry.board));
+  turn=entry.turn;
+  moved=JSON.parse(JSON.stringify(entry.moved));
+  positionHistory=entry.positionHistory.slice();
+  halfMoveClock=entry.halfMoveClock;
+  moveCount=entry.moveCount;
+  lastMove=entry.lastMove?JSON.parse(JSON.stringify(entry.lastMove)):null;
+  lastFrom=entry.lastFrom?entry.lastFrom.slice():null;
+  lastTo=entry.lastTo?entry.lastTo.slice():null;
+  inCheckKingPos=entry.inCheckKingPos?entry.inCheckKingPos.slice():null;
+  gameEnd=false;
+  selected=null;
+  stockfishFailed=!!entry.stockfishFailed;
+  animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;animByAI=false;animPromotion=null;
+  document.getElementById("info").innerHTML=(turn=="white")?"白方回合":"黑方回合";
+  draw();
+  updateStatsDisplay();
+  // 正常撤到玩家回合，不安排 AI；若恢复后恰为 AI 回合（异常/自定义），按统一调度补一手，避免卡住
+  if(!gameEnd && mode!=="player" && isAITurn()) scheduleAIMove(300);
+}
 // 动画时长（毫秒）：棋子从起点平滑滑到终点的时间
 // 200ms 是 startMoveAnimation() 线性插值 progress 的总时长；.anim-piece 由内联 transition:none 关闭 CSS 过渡，改时长只需改这里。
 const ANIM_DURATION=200;
@@ -916,6 +980,7 @@ cancelAITimer(); // 重开时旧 AI 的 500ms 定时任务、旧 Stockfish 计�
 board=JSON.parse(JSON.stringify(startBoard));turn="white";selected=null;gameEnd=false;
 moved={whiteKing:false,blackKing:false,whiteLeftRook:false,whiteRightRook:false,blackLeftRook:false,blackRightRook:false};
 positionHistory=[];halfMoveClock=0;moveCount=0;lastFrom=null;lastTo=null;inCheckKingPos=null;
+chessHistory=[];
 animating=false;animFrom=null;animTo=null;animPiece=null;animCaptured=null;
 animByAI=false;animPromotion=null;stockfishFailed=false; // 新局允许重新尝试加载 Stockfish；AI 升变状态清零
 if(typeof stopMoveAnimation==="function")stopMoveAnimation(); // 重开/清盘时终止旧动画帧与临时隐藏 class（draw() 内也会兜底调用）
@@ -1022,6 +1087,7 @@ function chessCoordSubmit(e){
  * 调用点：resetChessBoard()、clickCell() 选子/非法落点、tryMove() 普通走子开始、finishMove() 提交后、易位、AI/联机重放等静态更新。
  */
 function draw(){
+if(typeof updateChessUndoButton==="function") updateChessUndoButton();
 let box=document.getElementById("board");
 // 2026-12-29：draw() 只负责“构建静态棋盘”（一整盘一次）。若此时旧动画还在，先取消旧帧/移除旧动画棋子；
 // 走子动画的逐帧更新由 startMoveAnimation() 负责，绝不再每帧调用 draw()。
@@ -1256,6 +1322,8 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
         rookStart = [row, 0];
         rookTarget = [row, 3];
     } else return;
+    // 悔棋快照：易位在本函数直接提交，先记录走子前完整局面（含旧 Stockfish 降级标记）
+    chessHistory.push(chessMakeUndoEntry(byAI));
     // 移动王
     board[kingTarget[0]][kingTarget[1]] = piece;
     board[x1][4] = "";
@@ -1324,6 +1392,8 @@ if((piece=="♔"||piece=="♚") && isCastlingMove(x1,y1,x2,y2,piece)){
 // 普通移动
 // 被吃原位车的易位权改为在 finishMove() 合法提交后更新；这里不再提前改 moved，避免非法点击也永久取消易位权。
 if(!isLegalMove(x1,y1,x2,y2)) return;
+// 悔棋快照：在启动动画/提交前记录走子前完整局面（真正改 board 在 finishMove）
+chessHistory.push(chessMakeUndoEntry(byAI));
 let captured=board[x2][y2];
 animating=true; animFrom=[x1,y1]; animTo=[x2,y2]; animPiece=piece; animCaptured=captured; animStartTime=Date.now();
 animByAI=!!byAI; animPromotion=promotion||null; // 记录是否 AI 走子/Stockfish 升变字符，finishMove 据此决定不弹窗与升变棋子
@@ -1679,7 +1749,8 @@ function onlineSetInfo(text){
 function onlineLocalButtons(){
     return Array.prototype.slice.call(document.querySelectorAll(
         'button[onclick^="setMode"], button[onclick^="toggleAIFirst"], button[onclick="restart()"], ' +
-        'button[onclick^="resetStats"], #chessCoordForm input, #chessCoordForm button'));
+        'button[onclick^="undoChess"], #undoBtn, button[onclick^="resetStats"], #chessCoordForm input, #chessCoordForm button'));
+    if(typeof updateChessUndoButton==="function") updateChessUndoButton();
 }
 function onlineSetLocalDisabled(disabled){
     onlineLocalButtons().forEach(function(el){ el.disabled = !!disabled; });
@@ -1962,6 +2033,7 @@ function onlineEnterRoom(room){
     if (!online.active) {
         online.snapshot = {
             board: JSON.parse(JSON.stringify(board)),
+            history: chessHistory.slice(),
             turn: turn,
             mode: mode,
             aiFirst: aiFirst,
@@ -2120,6 +2192,7 @@ function onlineLeaveRoom(){
     if (online.snapshot) {
         let s = online.snapshot;
         board = JSON.parse(JSON.stringify(s.board));
+        chessHistory = (s.history || []).slice();
         turn = s.turn;
         mode = s.mode;
         aiFirst = s.aiFirst;

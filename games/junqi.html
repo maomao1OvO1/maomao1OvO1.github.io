@@ -658,8 +658,9 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
           <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text">不计入</span><span class="gt-stat__label">联机对局</span></div>
           <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text">不上传</span><span class="gt-stat__label">榜单/网络</span></div>
         </div>
+        <button type="button" class="gt-btn gt-btn--danger" id="resetStatsBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">重置统计</span></button>
         <p class="jq-panel-note gt-note" id="jq-stats">本机已完成 0 局 · 仅存本机，不上榜</p>
-        <p class="gt-note">本地统计只记已结束的本地对局（键名 junqi_stats_v1）；联机对局不计入本机统计，不写任何榜单。</p>
+        <p class="gt-note">本地统计只记已结束的本地对局（键名 junqi_stats_v1）；联机对局不计入本机统计，不写任何榜单。「重置统计」点击后需确认（“确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩”），确认后只清 junqi_stats_v1 并刷新局数，不清当前棋盘、模式或其它设置；联机中禁用。</p>
       </section>
 
       <section class="gt-info-card" aria-labelledby="jq-guide-title">
@@ -873,6 +874,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     rulesBtn: $("#jq-rules-btn"),
     live: $("#jq-live"),
     stats: $("#jq-stats"),
+    resetStatsBtn: $("#resetStatsBtn"),
     log: $("#jq-log"),
     seat1Sub: $("#jq-seat-1-sub"),
     seat2Sub: $("#jq-seat-2-sub"),
@@ -1295,6 +1297,10 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     els.modeBtns.forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.getAttribute("data-mode") === mode ? "true" : "false");
     });
+    if (els.resetStatsBtn) {
+      els.resetStatsBtn.disabled = false;
+      els.resetStatsBtn.title = "只清本机已结束局数（junqi_stats_v1），不影响当前棋局与线上成绩";
+    }
 
     // 提示文字
     els.hint.textContent = hintText();
@@ -1719,6 +1725,14 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   function bindEvents() {
     els.newBtn.addEventListener("click", function () { newGame(); });
     els.undoBtn.addEventListener("click", undo);
+    if (els.resetStatsBtn) els.resetStatsBtn.addEventListener("click", function () {
+      if (online.active) return; // 联机中禁用（按钮本身也禁用）
+      if (!window.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩")) return;
+      try { window.localStorage.removeItem(STATS_KEY); } catch (e) {}
+      renderStats(); // 只清 junqi_stats_v1 并刷新显示；不改当前棋盘、模式/遮罩/悔棋历史/设置
+      if (els.live) els.live.textContent = "本机战绩已清空（当前对局、模式与线上成绩不受影响）。";
+      if (els.hint) els.hint.textContent = hintText();
+    });
     els.resignBtn.addEventListener("click", openResignDialog);
     els.revealBtn.addEventListener("click", confirmReveal);
     els.passBtn.addEventListener("click", doPass);
@@ -2296,6 +2310,10 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
       btn.disabled = true;
       btn.setAttribute("aria-pressed", "false");
     });
+    if (els.resetStatsBtn) {
+      els.resetStatsBtn.disabled = true;
+      els.resetStatsBtn.title = "联机对局中不能清空本机战绩";
+    }
     updateControlsNote();
   }
 

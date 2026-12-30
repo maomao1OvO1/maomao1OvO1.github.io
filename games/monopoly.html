@@ -891,8 +891,9 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
           <div class="gt-stat"><span class="gt-stat__num" id="mpStatPlayers">—</span><span class="gt-stat__label">最近人数</span></div>
           <div class="gt-stat"><span class="gt-stat__num gt-stat__num--text" id="mpStatTop">—</span><span class="gt-stat__label">最多胜者</span></div>
         </div>
+        <button type="button" class="mm-btn gt-btn gt-btn--danger" id="resetStatsBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">重置统计</span></button>
         <p class="mp-local-record gt-note" id="localRecordLine">本机战绩：暂无</p>
-        <p class="gt-note">只保存在此浏览器（monopoly_records_v1，保留最近 5 局胜者）；不上传、不进入排行榜。联机对局不写本地记录；对局结束（剩 1 位未破产玩家）才记录。</p>
+        <p class="gt-note">只保存在此浏览器（monopoly_records_v1，保留最近 5 局胜者）；不上传、不进入排行榜。联机对局不写本地记录；对局结束（剩 1 位未破产玩家）才记录。「重置统计」点击后需确认（“确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩”），确认后只清 monopoly_records_v1 并刷新本机战绩，不清当前对局、玩家设置或其它本地设置；联机中禁用。</p>
       </section>
 
       <section class="gt-info-card" aria-labelledby="mp-guide-title">
@@ -1237,7 +1238,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     "primaryBtn", "tradeBtn", "winnerBanner", "winnerTitle", "winnerText", "winnerAgainBtn", "decisionBar", "mpBoard",
     "playersList", "playerCountNote", "propertyBody", "propertyCountNote", "tradeBtnSide", "resignBtn", "localRecordLine",
     "logList", "mpToast", "liveRegion", "rulesDialog", "setupDialog", "setupCounts", "setupRows", "setupError",
-    "startSetupBtn", "tradeDialog", "tradeBody", "tradeCloseBtn", "rulesRecords"].forEach(function (id) { els[id] = $(id); });
+    "startSetupBtn", "tradeDialog", "tradeBody", "tradeCloseBtn", "rulesRecords", "resetStatsBtn"].forEach(function (id) { els[id] = $(id); });
 
   var state = null;
   var selectedIndex = null;
@@ -1360,6 +1361,10 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     var wh = document.getElementById("winnerOnlineHint");
     if (wh) wh.hidden = !online.mode;
     els.startSetupBtn.disabled = online.mode;
+    if (els.resetStatsBtn) {
+      els.resetStatsBtn.disabled = online.mode;
+      els.resetStatsBtn.title = online.mode ? "联机对局中不能清空本机战绩" : "";
+    }
     if (online.mode && els.setupDialog.open) closeDialog(els.setupDialog);
   }
   function handleOnlineActionError(err, opts) {
@@ -2946,6 +2951,13 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     els.tradeBtnSide.addEventListener("click", function () { if (!els.tradeBtnSide.disabled) openTradeDialog(); });
     els.resignBtn.addEventListener("click", handleResign);
     els.startSetupBtn.addEventListener("click", startFromSetup);
+    if (els.resetStatsBtn) els.resetStatsBtn.addEventListener("click", function () {
+      if (online.mode) return; // 联机中禁用（按钮本身也禁用）
+      if (!window.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩")) return;
+      try { localStorage.removeItem(RECORDS_KEY); } catch (e) {}
+      renderRecordsViews(); // 只清 monopoly_records_v1 并刷新 4 个统计块/最近战绩/规则区记录；不改当前对局与设置
+      if (els.liveRegion) els.liveRegion.textContent = "本机战绩已清空（当前对局、玩家设置与线上成绩不受影响）。";
+    });
     els.mpBoard.addEventListener("click", onBoardClick);
     els.decisionBar.addEventListener("click", onDecisionClick);
     els.propertyBody.addEventListener("click", onPropertyClick);

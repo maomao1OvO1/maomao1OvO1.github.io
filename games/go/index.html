@@ -22,7 +22,7 @@
        /site-icons.css?v=3 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
-       startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()、
+       startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、undoGo()、endGame()、
        resignGame()（本地「认输」，#goResignBtn；联机时禁用，认输请用共享对局条）。
        几何：每个 .cell 中心就是横竖线交叉点；.go-lines SVG 线层在每格 50% 处画线，星位和 .stone 都居中在格心，
        点击某格即取最近的交叉点。
@@ -556,6 +556,7 @@ if(localStorage.getItem("theme") !== "light"){
         <button type="button" class="mm-btn gt-btn gt-btn--soft" onclick="startGame('最强AI')" data-game-sfx-click="common/toggle"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flame.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">最强AI</button>
         <button type="button" class="mm-btn gt-btn gt-btn--soft mmg-c-info" onclick="toggleAIFirst(this)" data-game-sfx-click="common/toggle"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-play.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">AI先手：关闭</span></button>
         <button type="button" class="mm-btn gt-btn gt-btn--gold" onclick="restartGame()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">重新开始</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" id="undoBtn" onclick="undoGo()" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-recycle.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">悔棋</span></button>
         <button type="button" class="mm-btn gt-btn gt-btn--soft" onclick="endGame()"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">结束棋局</button>
         <button type="button" class="mm-btn gt-btn gt-btn--danger" onclick="resignGame()" id="goResignBtn" data-game-sfx-click="common/ui-click"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-flag.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">认输</button>
         <button type="button" class="mm-btn gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
@@ -586,11 +587,11 @@ if(localStorage.getItem("theme") !== "light"){
       <section class="gt-info-card" aria-labelledby="go-rules-title">
         <h2 id="go-rules-title">规则速览</h2>
         <ul class="gt-rules-list">
-          <li><strong>落子与提子：</strong>19×19 交叉点，黑先白后；无气的对方棋串被提走，落子后己方整串无气会被拒绝（禁自杀）。</li>
-          <li><strong>打劫：</strong>本地只做简易打劫（提掉一子且提子方为单子时禁止立即回提），不记全局同形、多劫等复杂规则。</li>
+          <li><strong>落子、提子与打劫：</strong>19×19 交叉点，黑先白后；无气的对方棋串被提走，落子后己方整串无气会被拒绝（禁自杀）；本地只做简易打劫（提掉一子且提子方为单子时禁止立即回提），不记全局同形、多劫等复杂规则。</li>
           <li><strong>结束棋局：</strong>「结束棋局」是一次停手，不区分点击方、不切换回合；连续累计两次才清死子并数子结算，期间成功落子清零。</li>
           <li><strong>死子与数子：</strong>只清“完全无气”的棋串，有气死子不会自动清除；数子 = 活子数 + 单方围住的空点，白方贴 7.5 目。</li>
           <li><strong>模式与认输：</strong>双人 / 普通AI / 最强AI（可选 AI 先手）；本地可用「认输」，联机时禁用、请用共享对局条。</li>
+          <li><strong>悔棋：</strong>仅本地对局进行中可用，位于「重新开始」之后。双人模式按实际历史撤最近一手（落子或停手都算一手）；AI 模式撤销“你上一手 + AI 应手”回到你的回合，AI 思考中可悔棋取消并撤回你的上一手；AI 先手刚下完开场、你还没走过时禁用；终局后不可悔棋。完整恢复棋盘、提子/气、打劫禁着点、行棋方、连续停手计数、历史与 AI 引擎状态；旧 Worker 回包作废，不会落到新局。</li>
           <li><strong>联机：</strong>服务端只校验坐标、回合与连续两次停手（停手两次按和棋结束、不数子），提子 / 劫争 / 无气由本页引擎执行；在线不写本地战绩、不上报排行榜。</li>
         </ul>
         <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="go-rules" aria-controls="go-rules" aria-expanded="false"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">规则</button>
@@ -598,6 +599,7 @@ if(localStorage.getItem("theme") !== "light"){
 <summary>规则说明（点开/收起）</summary>
 <p><strong>落子、提子与劫：</strong>黑白轮流在 19×19 交叉点落子，无气的对方棋串被提走；落子后己方整串无气会被拒绝（禁自杀）。本地只做简易打劫：仅当“提掉一子且提子方为单子”时禁止立即回提，中间任意落子或停手后即解除；不记全局同形、多劫等复杂规则，也没有让子/读秒。</p>
 <p><strong>结束棋局（停手）：</strong>「结束棋局」是一次停手，不区分是哪一方点击（没有逐方确认），停手不切换回合；连续累计两次才清死子并数子结算，期间任意一次成功落子都会把累计次数清零。每次停手会清空打劫禁着点。</p>
+<p><strong>悔棋：</strong>仅本地对局进行中可用，位于「重新开始」之后。双人模式每点一次按实际历史撤销最近一手（落子与停手都算一手），可连续悔到开局；AI 模式每点一次撤销“玩家上一手 + AI 应手”回到你的回合，AI 思考中（普通AI定时器或最强AI Worker 分析中）可点悔棋取消计算并撤回你的上一手；AI 先手刚下完开场、玩家还没走过时禁用，不能只撤 AI 单独一手；终局后不可悔棋。悔棋用完整快照恢复：棋盘、提子/气、打劫禁着点、行棋方、连续停手计数、胜负/终局状态以及 moveHistory/boardHistory 历史；取消未完成的 AI 定时器并使旧 Worker 回包失效（aiRequestSeq 自增），旧回包不会落到新对局；不会回滚已写入终局的本地战绩/上报；联机不提供本地悔棋。</p>
 <p><strong>死子与数子：</strong>结算时只清“完全无气”的棋串；有气但不足两眼的死子不会自动清除（按双活保留、继续留在盘上参与数子），这是既有简化，不代表真实死活规则。数子 = 棋盘上活子数 + 只被单方围住的空点，白方贴 7.5 目，分高者胜、相等为和棋。</p>
 <p><strong>认输：</strong>本地对局可用「认输」按钮（联机时禁用，请用共享对局条）。点击后先弹出确认框：双人模式由当前行棋方认输（确认框会写明是哪一方），人机模式判玩家认输、AI 获胜；确认后立即结束并判对方胜，不数子、不清死子，本局只结算/上报一次，终局后按钮禁用。</p>
 </details>
@@ -1429,6 +1431,75 @@ let aiFirst=false;
 
 let gameOver=false;
 
+/* 2026-12-30 第十五轮：本地悔棋历史（仅本地、对局进行中）。
+   每项保存“落子/停手前”的完整快照：棋盘、行棋方、劫点、连续停手计数、历史数组与是否 AI 走子。
+   双人模式按实际历史撤最近一手（落子或停手都算一手）；AI 模式撤玩家最近一手及其后 AI 应手。
+   仅用快照恢复，不触碰已写入终局的战绩与上报；取消旧 AI 定时器并使旧 Worker 回包因 aiRequestSeq 变化而作废。 */
+let goHistory = [];
+function goHumanMoved() { for (let i = 0; i < goHistory.length; i++) if (!goHistory[i].byAI) return true; return false; }
+function goCanUndo() {
+    if (online.active || gameOver) return false;
+    if (!goHistory.length) return false;
+    if (mode === "双人模式") return true;
+    return goHumanMoved();
+}
+function updateGoUndoButton() {
+    let btn = document.getElementById("undoBtn");
+    if (!btn) return;
+    let ok = goCanUndo();
+    btn.disabled = !ok;
+    btn.title = ok ? (mode === "双人模式" ? "撤销最近一手" : "撤销你上一手与 AI 应手") : (online.active ? "联机对局不提供本地悔棋" : (gameOver ? "本局已结束，不可悔棋" : (mode !== "双人模式" && !goHumanMoved() ? "AI 先手开场尚未轮到你落子，暂不可悔" : "还没有可悔的棋")));
+}
+function goPushUndoEntry(type, byAI, boardBackup, previousKo) {
+    goHistory.push({
+        type: type,
+        byAI: byAI === true,
+        board: boardBackup ? boardBackup.map(function (row) { return row.slice(); }) : copyBoard(),
+        turn: turn,
+        koPosition: previousKo ? [previousKo[0], previousKo[1]] : (koPosition ? [koPosition[0], koPosition[1]] : null),
+        passCount: passCount,
+        gameOver: gameOver,
+        boardHistory: boardHistory.map(function (b) { return b.map(function (row) { return row.slice(); }); }),
+        moveHistory: moveHistory.map(function (m) { return { x: m.x, y: m.y, color: m.color }; })
+    });
+}
+/**
+ * 本地悔棋：双人按实际历史撤最近一手（落子/停手）；AI 模式撤玩家最近一手及其后 AI 应手。
+ * 取消待执行 AI 定时器/Worker 回包（cancelPendingAI 自增 aiRequestSeq），恢复完整快照并重绘。
+ */
+function undoGo() {
+    if (online.active || gameOver || !goCanUndo()) return;
+    let idx;
+    if (mode === "双人模式") {
+        idx = goHistory.length - 1;
+    } else {
+        idx = -1;
+        for (let i = goHistory.length - 1; i >= 0; i--) { if (!goHistory[i].byAI) { idx = i; break; } }
+        if (idx < 0) return;
+    }
+    cancelPendingAI(); // 清定时器/超时器、aiThinking=false、aiRequestSeq++（旧 Worker 回包失效）
+    let entry = goHistory[idx];
+    goHistory = goHistory.slice(0, idx);
+    boardData = entry.board.map(function (row) { return row.slice(); });
+    turn = entry.turn;
+    koPosition = entry.koPosition ? [entry.koPosition[0], entry.koPosition[1]] : null;
+    passCount = entry.passCount;
+    gameOver = false;
+    boardHistory = entry.boardHistory.map(function (b) { return b.map(function (row) { return row.slice(); }); });
+    moveHistory = entry.moveHistory.map(function (m) { return { x: m.x, y: m.y, color: m.color }; });
+    updateGoResignButton();
+    drawBoard();
+    updateGoUndoButton();
+    if (mode === "双人模式") {
+        setGoStatus("已悔棋，现在轮到" + (turn === "black" ? "黑棋" : "白棋"));
+    } else {
+        setGoStatus("已悔棋，撤销你上一手与 AI 应手，现在轮到你");
+    }
+    // 正常恢复到玩家回合，不安排 AI；若异常情况下仍轮到 AI，按统一调度补一手，避免卡住
+    let aiColor = aiFirst ? "black" : "white";
+    if (mode !== "双人模式" && turn === aiColor) scheduleAIMove(300);
+}
+
 let passCount=0;
 
 /**
@@ -1635,9 +1706,16 @@ function startGame(selectMode){
  * 调用点：endGame()/resignGame() 终局后、resetGoBoard() 清盘后、联机进入/离开恢复后。 */
 function updateGoResignButton(){
     let btn = document.getElementById("goResignBtn");
-    if (!btn) return;
-    if (typeof online !== "undefined" && online.active) { btn.disabled = true; return; }
-    btn.disabled = !!gameOver;
+    if (!btn || typeof updateGoUndoButton !== "function") {
+        if (btn && typeof online !== "undefined" && online.active) btn.disabled = true;
+        else if (btn) btn.disabled = !!gameOver;
+        return;
+    }
+    if (btn) {
+        if (typeof online !== "undefined" && online.active) btn.disabled = true;
+        else btn.disabled = !!gameOver;
+    }
+    updateGoUndoButton();
 }
 function endGame(){
     if (typeof online !== "undefined" && online.active) { onlineGoPass(); return; } // 联机中该按钮=停一手（发 {type:"pass"}）；不本地数子/记分
@@ -1645,10 +1723,14 @@ function endGame(){
     // 2026-12-26 修复：一局只能结算一次。旧代码没有这道闸门，结算后每多点一次“结束棋局”就重复计分、重复记胜场和上报。
     if (gameOver) return;
 
+    // 悔棋快照：停手也算一手；记录停手前状态（vm 规则沙箱没有该辅助函数时跳过）
+    if (typeof goPushUndoEntry === "function") goPushUndoEntry("pass", false, null, null);
+
     // 停一手同样是一手：清掉上一手留下的打劫禁着点（否则停一手后仍不能回提，等于永久禁着）。
     koPosition = null;
 
     passCount++;
+    if (typeof updateGoUndoButton === "function") updateGoUndoButton();
 
 
     if(passCount<2){
@@ -1877,6 +1959,8 @@ function resetGoBoard(){
 
     gameOver=false;
 
+    if (typeof goHistory !== "undefined") goHistory = [];
+    if (typeof updateGoUndoButton === "function") updateGoUndoButton();
     updateGoResignButton(); // 新局恢复本地认输按钮可用（2026-12-29 第十轮）
 
     koPosition=null;
@@ -2872,6 +2956,10 @@ function playMove(x, y, byAI) {
     if (!(capturedCount === 1 && selfGroup.length === 1)) {
         koPosition = null;
     }
+    // 悔棋快照：合法落子成功时记录走子前完整状态（boardBackup 为落子前棋盘；vm 规则沙箱没有该辅助函数时跳过）
+    if (!replaying && typeof goPushUndoEntry === "function") {
+        goPushUndoEntry("place", byAI === true, backup, previousKo);
+    }
     // 2026-12-27 修复：打断“连续停手”计数——停一手后只要正常落子，之前的停手次数就不再累计。
     passCount = 0;
     if (!replaying) {
@@ -2897,6 +2985,7 @@ function playMove(x, y, byAI) {
     // 记录历史（用于劫和全局同形，这里省略完整劫检查）
     boardHistory.push(copyBoard());
     moveHistory.push({ x: x, y: y, color: color });
+    if (typeof updateGoUndoButton === "function") updateGoUndoButton();
 
     // 如果提子产生了劫点（单颗提子），记录
     // 但劫点已经在 removeGroup 中设置，但我们的 removeGroup 可能在提子时设置，这里不再额外处理
@@ -2997,8 +3086,9 @@ function onlineSetGoStatusText(text){
 function onlineLocalButtons(){
     return Array.prototype.slice.call(document.querySelectorAll(
         'button[onclick^="startGame"], button[onclick^="toggleAIFirst"], button[onclick="restartGame()"], ' +
-        'button[onclick="resignGame()"], ' +
+        'button[onclick="undoGo()"], #undoBtn, button[onclick="resignGame()"], ' +
         'button[onclick^="resetStats"], #goCoordForm input, #goCoordForm button'));
+    if (typeof updateGoUndoButton === "function") updateGoUndoButton();
 }
 function onlineSetLocalDisabled(disabled){
     onlineLocalButtons().forEach(function(el){ el.disabled = !!disabled; });
@@ -3150,6 +3240,7 @@ function onlineEnterRoom(room){
     if (!online.active) {
         online.snapshot = {
             boardData: boardData.map(function(row){ return row.slice(); }),
+            history: (typeof goHistory !== "undefined") ? goHistory.slice() : [],
             turn: turn,
             koPosition: koPosition ? [koPosition[0], koPosition[1]] : null,
             passCount: passCount,
@@ -3314,6 +3405,7 @@ function onlineLeaveRoom(){
     if (online.snapshot) {
         let s = online.snapshot;
         boardData = s.boardData.map(function(row){ return row.slice(); });
+        if (typeof goHistory !== "undefined") goHistory = (s.history || []).slice();
         turn = s.turn;
         koPosition = s.koPosition ? [s.koPosition[0], s.koPosition[1]] : null;
         passCount = s.passCount;
