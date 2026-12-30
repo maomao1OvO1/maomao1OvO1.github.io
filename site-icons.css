@@ -17,6 +17,9 @@
   · !important 的用途与边界：只在三类“必须压过其它文件旧规则”的地方使用——① 上述旧容器去底/去阴影/去内边距（各页可能有更具体或内联的浅底）；
     ② 提示框的标题、正文、确认按钮（压过 site-system.css 用 :where() + !important 写的全站按钮兜底与 body.mm-page 的标题规则）；
     ③ 减弱动效时关闭提示框淡入（site-icons.js 给遮罩加了 .mm-fade-in）。普通尺寸/间距规则不要加 !important，否则各页面自己的微调会失效。
+  · 统一弹窗 MMDialog（2026-12-30）：.mm-icon-alert* 是全站唯一弹窗外观（alert / confirm / prompt / choice）。
+    关闭按钮、确认/取消行、危险红确认、输入框与选择按钮都在这张卡片内；亮暗两套配色沿用站点 token/既有紫色与危险红，
+    不新增调色板。弹窗打开时 html/body 加 .mm-dialog-open，锁页面滚动；按钮全部 ≥44px。
   · 版本与缓存：本文件与 site-icons.js 成对使用，改样式后按仓库惯例递增引用页的 site-icons.css?v= 与 sw.js 的 CACHE_NAME。
 ============================================================================ */
 
@@ -204,7 +207,13 @@ img.mm-emoji-icon.mm-rank-crown {
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
 }
+/* 弹窗打开时锁页面滚动（游戏循环/AI 的暂停由页面监听 mm-dialog-open 事件自行完成）。 */
+html.mm-dialog-open,
+body.mm-dialog-open {
+    overflow: hidden !important;
+}
 .mm-icon-alert {
+    position: relative;
     box-sizing: border-box;
     width: min(430px, calc(100vw - 32px));
     max-height: calc(100vh - 32px);
@@ -220,6 +229,7 @@ img.mm-emoji-icon.mm-rank-crown {
 }
 .mm-icon-alert-title {
     margin: 0 0 8px;
+    padding: 0 28px;
     font-size: 19px;
     font-weight: 800;
     line-height: 1.4;
@@ -280,8 +290,215 @@ body.dark-mode .mm-icon-alert-ok:focus-visible,
 body.hardware-dark .mm-icon-alert-ok:focus-visible,
 html[data-theme="dark"] .mm-icon-alert-ok:focus-visible { outline-color: #9EC5FF; }
 
+/* MMDialog 操作区：关闭按钮、确认/取消、危险红确认、输入框、选择按钮。 */
+.mm-icon-alert-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #6A637B !important;
+    font: inherit;
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+}
+.mm-icon-alert-close:hover { background: rgba(100, 70, 170, 0.09); color: #443C57 !important; }
+.mm-icon-alert-close:focus-visible { outline: 3px solid #1f5fd6; outline-offset: 2px; }
+.mm-icon-alert-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 18px;
+}
+.mm-icon-alert-actions--single { justify-content: center; gap: 0; }
+.mm-icon-alert-actions .mm-icon-alert-ok { margin-top: 0; }
+.mm-icon-alert-actions .mm-icon-alert-ok,
+.mm-icon-alert-actions .mm-icon-alert-cancel { min-width: 102px; }
+.mm-icon-alert-cancel {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 102px;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 1px solid #D5CBE8;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.58) !important;
+    color: #443C57 !important;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.mm-icon-alert-cancel:hover { background: rgba(100, 70, 170, 0.09) !important; border-color: #C2B2DE; }
+.mm-icon-alert-cancel:active { transform: scale(0.985); }
+.mm-icon-alert-cancel:focus-visible { outline: 3px solid #1f5fd6; outline-offset: 3px; }
+.mm-icon-alert-ok--danger {
+    background: var(--mmg-danger-bg, #b73c5e) !important;
+    border-color: var(--mmg-danger-line, #b73c5e) !important;
+    color: var(--mmg-danger-ink, #fff7fa) !important;
+}
+.mm-icon-alert-ok--danger:hover {
+    background: var(--mmg-danger-hover, #bd4264) !important;
+    border-color: var(--mmg-danger-hover, #bd4264) !important;
+}
+.mm-icon-alert-ok--danger:active { background: var(--mmg-danger-active, #a53555) !important; }
+.mm-icon-alert-field { margin-top: 14px; text-align: left; }
+.mm-icon-alert-label {
+    display: block;
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.5;
+    color: #443C57 !important;
+}
+.mm-icon-alert-input {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid #CFC5E3;
+    border-radius: 12px;
+    background: #FFFFFF;
+    color: #1E1929 !important;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.4;
+    outline: none;
+}
+.mm-icon-alert-input::placeholder { color: #7A738C; opacity: 1; }
+.mm-icon-alert-input:focus {
+    border-color: #6d4db4;
+    box-shadow: 0 0 0 3px rgba(100, 70, 170, 0.18);
+}
+.mm-icon-alert-input[aria-invalid="true"] { border-color: #b73c5e; box-shadow: 0 0 0 3px rgba(183, 60, 94, 0.16); }
+.mm-icon-alert-error {
+    margin: 8px 0 0;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.5;
+    color: #A82C4A !important;
+}
+.mm-icon-alert-choices {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+}
+.mm-icon-alert-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 76px;
+    padding: 8px 4px;
+    border: 1px solid #D5CBE8;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.58) !important;
+    color: #443C57 !important;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.mm-icon-alert-choice:hover { background: rgba(100, 70, 170, 0.09) !important; border-color: #C2B2DE; }
+.mm-icon-alert-choice:active { transform: scale(0.985); }
+.mm-icon-alert-choice:focus-visible { outline: 3px solid #1f5fd6; outline-offset: 3px; }
+.mm-icon-alert-choice-glyph {
+    font-size: 30px;
+    font-weight: 400;
+    line-height: 1;
+    font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols", "DejaVu Sans", "Arial Unicode MS", sans-serif;
+}
+.mm-icon-alert-choice-label { line-height: 1.2; }
+@media (max-width: 360px) {
+    .mm-icon-alert-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+body.dark-mode .mm-icon-alert-close,
+body.hardware-dark .mm-icon-alert-close,
+html[data-theme="dark"] .mm-icon-alert-close { color: #C7BED8 !important; }
+body.dark-mode .mm-icon-alert-close:hover,
+body.hardware-dark .mm-icon-alert-close:hover,
+html[data-theme="dark"] .mm-icon-alert-close:hover { background: rgba(255, 255, 255, 0.09); color: #EEEAF6 !important; }
+body.dark-mode .mm-icon-alert-cancel,
+body.hardware-dark .mm-icon-alert-cancel,
+html[data-theme="dark"] .mm-icon-alert-cancel {
+    background: rgba(255, 255, 255, 0.06) !important;
+    border-color: #5A4E72;
+    color: #E7E1F2 !important;
+}
+body.dark-mode .mm-icon-alert-cancel:hover,
+body.hardware-dark .mm-icon-alert-cancel:hover,
+html[data-theme="dark"] .mm-icon-alert-cancel:hover { background: rgba(255, 255, 255, 0.11) !important; }
+body.dark-mode .mm-icon-alert-ok--danger,
+body.hardware-dark .mm-icon-alert-ok--danger,
+html[data-theme="dark"] .mm-icon-alert-ok--danger {
+    background: var(--mmg-danger-bg, #c23b62) !important;
+    border-color: var(--mmg-danger-line, #c23b62) !important;
+    color: var(--mmg-danger-ink, #ffffff) !important;
+}
+body.dark-mode .mm-icon-alert-ok--danger:hover,
+body.hardware-dark .mm-icon-alert-ok--danger:hover,
+html[data-theme="dark"] .mm-icon-alert-ok--danger:hover { background: var(--mmg-danger-hover, #c74067) !important; }
+body.dark-mode .mm-icon-alert-label,
+body.hardware-dark .mm-icon-alert-label,
+html[data-theme="dark"] .mm-icon-alert-label { color: #D7D0E4 !important; }
+body.dark-mode .mm-icon-alert-input,
+body.hardware-dark .mm-icon-alert-input,
+html[data-theme="dark"] .mm-icon-alert-input {
+    background: #15121C;
+    border-color: #5A4E72;
+    color: #EEEAF6 !important;
+}
+body.dark-mode .mm-icon-alert-input::placeholder,
+body.hardware-dark .mm-icon-alert-input::placeholder,
+html[data-theme="dark"] .mm-icon-alert-input::placeholder { color: #9E95B3; }
+body.dark-mode .mm-icon-alert-input:focus,
+body.hardware-dark .mm-icon-alert-input:focus,
+html[data-theme="dark"] .mm-icon-alert-input:focus {
+    border-color: #C2B2F0;
+    box-shadow: 0 0 0 3px rgba(194, 178, 240, 0.22);
+}
+body.dark-mode .mm-icon-alert-error,
+body.hardware-dark .mm-icon-alert-error,
+html[data-theme="dark"] .mm-icon-alert-error { color: #FF9AAA !important; }
+body.dark-mode .mm-icon-alert-choice,
+body.hardware-dark .mm-icon-alert-choice,
+html[data-theme="dark"] .mm-icon-alert-choice {
+    background: rgba(255, 255, 255, 0.06) !important;
+    border-color: #5A4E72;
+    color: #E7E1F2 !important;
+}
+body.dark-mode .mm-icon-alert-choice:hover,
+body.hardware-dark .mm-icon-alert-choice:hover,
+html[data-theme="dark"] .mm-icon-alert-choice:hover { background: rgba(255, 255, 255, 0.11) !important; }
+body.dark-mode .mm-icon-alert-cancel:focus-visible,
+body.dark-mode .mm-icon-alert-close:focus-visible,
+body.dark-mode .mm-icon-alert-choice:focus-visible,
+body.hardware-dark .mm-icon-alert-cancel:focus-visible,
+body.hardware-dark .mm-icon-alert-close:focus-visible,
+body.hardware-dark .mm-icon-alert-choice:focus-visible,
+html[data-theme="dark"] .mm-icon-alert-cancel:focus-visible,
+html[data-theme="dark"] .mm-icon-alert-close:focus-visible,
+html[data-theme="dark"] .mm-icon-alert-choice:focus-visible { outline-color: #9EC5FF; }
+
 /* 用户把系统动效调成“减少动态”时，提示框不淡入；按钮缩放也停用。 */
 @media (prefers-reduced-motion: reduce) {
     .mm-icon-alert-backdrop { animation: none !important; }
-    .mm-icon-alert-ok:active { transform: none; }
+    .mm-icon-alert-ok:active,
+    .mm-icon-alert-cancel:active,
+    .mm-icon-alert-choice:active { transform: none; }
 }

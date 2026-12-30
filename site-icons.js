@@ -11,16 +11,21 @@
                                 可选的第三参数 rawTail 只转义、不扫描图标，专门接昵称等用户内容。
   MMIcon.enhance(root)          把一棵 DOM 子树里残留的站点图标字符原地换成 img。
   MMIcon.auto()                  enhance + MutationObserver，适合没有用户输入的页面。
-  window.alert(...)             含批准图标的原生提示自动改用页面内 alertdialog；普通提示仍原生。
+  window.alert(...)             全部改为页内 MMDialog 队列（同步返回 undefined，不阻塞）；
+  MMDialog.alert/confirm/prompt/choice/isOpen  全站唯一页内弹窗层（alert 返回 Promise<void>，
+                                 confirm Promise<boolean>，prompt Promise<string|null>；不用原生 confirm/prompt）。
 设计注意：
   1. 棋子 ♟、⚫、⚪ 是游戏规则符号，故意不放进运行时 MAP；只有明确入口 HTML 才换徽章。
   2. 不扫描公告、提示/留言里的用户文字；data-mm-keep 子树即使开了 auto 也会跳过。
   3. 新增图标时同时更新 MAP 与 assets/icons/，并递增引用页的 ?v= 与 sw.js 缓存版本。
+  4. 全站只有 MMDialog 这一套弹窗：alert/confirm/prompt 都进入同一 .mm-icon-alert 卡片、同一队列；
+     打开时 html/body 加 mm-dialog-open 并派发 mm-dialog-open 事件，关闭时移除并派发 mm-dialog-close，
+     游戏页据此暂停循环/定时器/AI；不再直接调用原生 confirm/prompt（各调用点改 await MMDialog.*）。
 ============================================================================ */
 /* ----------------------------------------------------------------------------
    【2026-12-27 补充：MMIcon 的安全边界与运行机制（给新手的导读）】
    ── 它怎样被加载、什么时候生效 ──
-   各页面用普通 script 标签同步加载本文件（当前地址都是 /site-icons.js?v=1，?v=1 与 sw.js 的
+   各页面用普通 script 标签同步加载本文件（当前地址都是 /site-icons.js?v=2，?v=1 与 sw.js 的
    CORE_ASSETS 条目一致），不是 ES Module，也不依赖第三方库。脚本执行到最后会看两个标记：
    根元素上的 data-mm-auto-icons，或引用本文件的 script 标签自身的 data-auto-icons。
    带标记的页面（多数硬件测试子页、部分游戏页、tts-web、solar-system 等）会自动调用 auto()：
@@ -223,6 +228,10 @@
         "🔴": "icon-status-dot-red",
         "🟡": "icon-status-dot-yellow",
         "🟠": "icon-status-dot-orange",
+        "🍯": "icon-tool-honeypot",
+        "🗂️": "icon-ui-index",
+        "🗂": "icon-ui-index",
+        "📇": "icon-ui-index",
     };
     // KEYS 把 MAP 的键按字符串长度从长到短排序（按 UTF-16 码元数，不是显示宽度），
     // 让组合序列优先匹配：例如 "⛈⚡" 必须排在 "⛈" 前面，否则永远只换掉前半段。
@@ -397,91 +406,251 @@
     }
 
     // ------------------------------------------------------------------------
-    // 含图标的原生 alert → 同主题的页面内 alertdialog。原生弹窗不能加载 PNG；
-    // 不含已批准图标的提示继续走原 window.alert，保留原行为（例如棋类纯文字提示）。
+    // 全站统一页内弹窗层 MMDialog（唯一一套）：alert / confirm / prompt / choice 都复用
+    // 现有 .mm-icon-alert 卡片与遮罩。window.alert 全部进页内队列（同步返回 undefined）；
+    // 原生 confirm / prompt 不再提供/覆盖，调用点必须迁移为 await MMDialog.confirm/prompt。
+    // 同一时刻只显示一个弹窗，其余按 FIFO 排队；关闭后恢复打开前的焦点。
+    // 打开时在 html 与 body 上加 mm-dialog-open（锁定滚动/指针背景），并派发 mm-dialog-open；
+    // 关闭时移除并派发 mm-dialog-close；游戏页监听这两个事件暂停/恢复循环、计时器与 AI。
     // ------------------------------------------------------------------------
-    // 下面四个私有状态：
-    // nativeAlert —— 被替换前的原生 window.alert（用 bind(window) 保住调用时的 this 指向）；不存在则为 null。
-    // alertQueue  —— 待显示的提示数组，每项 { text }；连续多次 alert 时按调用顺序排队（FIFO，先调用的先显示）。
-    // alertState  —— 当前正显示的提示状态 { backdrop, ok, opener, onKey }；同一时刻最多一个，用于去重与关闭清理。
-    // alertSeq    —— 递增编号，给每个提示层的标题/正文生成唯一 id，供 aria-labelledby / aria-describedby 关联。
-    var nativeAlert = typeof window.alert === 'function' ? window.alert.bind(window) : null;
-    var alertQueue = [], alertState = null, alertSeq = 0;
-    // 关闭当前页内提示（无参数、无返回值）：没有正在显示的提示直接返回（幂等）；
-    // 先把 alertState 置空再清理，避免重复关闭/重入；移除 document 捕获阶段的键盘监听、移除遮罩节点、
-    // 若打开提示前有焦点元素（opener）且还能聚焦就还回去，最后若队列还有下一条就立刻显示（showNextAlert）。
-    // 由「知道了」按钮、点遮罩空白处、Esc 键触发；不写存储、不发请求。
-    function closeAlert() {
-        if (!alertState) return;
-        var old = alertState; alertState = null;
-        document.removeEventListener('keydown', old.onKey, true);
-        if (old.backdrop.parentNode) old.backdrop.parentNode.removeChild(old.backdrop);
-        if (old.opener && old.opener.focus) { try { old.opener.focus(); } catch (e) {} }
-        if (alertQueue.length) showNextAlert();
+    var dialogQueue = [], dialogState = null, dialogSeq = 0;
+    var DIALOG_TITLES = { alert: '提示', confirm: '请确认', prompt: '请输入', choice: '请选择' };
+
+    function dialogEvent(name, detail) {
+        var ev = null;
+        try { ev = new CustomEvent(name, { detail: detail }); }
+        catch (e) { try { ev = document.createEvent('CustomEvent'); ev.initCustomEvent(name, false, false, detail); } catch (e2) { ev = null; } }
+        if (!ev) return;
+        try { document.dispatchEvent(ev); } catch (e) {}
+        try { window.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) {}
     }
-    // 显示队列里的下一条提示（无参数、无返回值）：如果已有提示在显示或队列为空就返回（保证一次只显示一层、顺序不乱）。
-    // 用 shift() 取最早入队的提示；记录当前焦点 opener 以便关闭后还回（焦点在 body 上则视作没有）；
-    // 建立遮罩 div.mm-icon-alert-backdrop.mm-fade-in 与卡片 div.mm-icon-alert（role="alertdialog"、aria-modal="true"，
-    // 并通过 aria-labelledby/aria-describedby 指向标题与正文的 id——这就是让读屏器正确播报的语义）。
-    // 标题固定“提示”；正文 body.innerHTML = html(item.text)：文字由 html() 转义，仅已批准 emoji 变成固定 img 节点；
-    // 确认按钮 textContent 为“知道了”。
-    // 键盘（document 捕获阶段）：Esc → 阻止默认并关闭；Tab（含 Shift+Tab）→ 阻止默认并把焦点固定在“知道了”上
-    // （这里只有一个按钮，最简焦点陷阱，焦点不会跑到背景页面）。
-    // 鼠标：按钮 click 关闭；点遮罩空白（e.target === backdrop）关闭；点卡片内部不关（卡片没有关闭监听）。
-    // 打开后 30ms 延时聚焦“知道了”（等节点完成布局），到点再检查 alertState.ok 仍存在，避免期间已被关闭时把焦点丢给已移除节点。
-    // 注意：它不锁背景滚动、不会暂停脚本（这是页内 DOM 提示，不是原生的阻塞弹窗）；只在 alertState/alertQueue 上操作。
-    function showNextAlert() {
-        if (alertState || !alertQueue.length) return;
-        var item = alertQueue.shift();
+    function dialogClass(open) {
+        if (open) {
+            document.documentElement.classList.add('mm-dialog-open');
+            if (document.body) document.body.classList.add('mm-dialog-open');
+        } else {
+            document.documentElement.classList.remove('mm-dialog-open');
+            if (document.body) document.body.classList.remove('mm-dialog-open');
+        }
+    }
+    function dialogFocusable(card) {
+        var list = card.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+        var out = [];
+        for (var i = 0; i < list.length; i++) {
+            var el = list[i];
+            if (el.getClientRects && el.getClientRects().length) out.push(el);
+        }
+        return out;
+    }
+    // 关闭当前弹窗：先清理状态/DOM/监听，再结算 Promise、归还焦点、按队列显示下一条。
+    // cancelled=true 表示 Esc/遮罩/关闭按钮/取消；confirm→false，prompt/choice→null，alert→undefined。
+    function closeDialog(result, cancelled) {
+        if (!dialogState) return;
+        var st = dialogState;
+        dialogState = null;
+        document.removeEventListener('keydown', st.onDocKey, true);
+        if (st.backdrop.parentNode) st.backdrop.parentNode.removeChild(st.backdrop);
+        var item = st.item;
+        var resolved = undefined;
+        if (item.type === 'confirm') resolved = !cancelled && result !== false;
+        else if (item.type === 'prompt' || item.type === 'choice') resolved = cancelled ? null : result;
+        else resolved = undefined;
+        try { if (item.resolve) item.resolve(resolved); } catch (e) { setTimeout(function () { throw e; }, 0); }
+        if (st.opener && st.opener.focus && st.opener.isConnected !== false) {
+            try { st.opener.focus(); } catch (e) {}
+        }
+        dialogClass(dialogQueue.length > 0);
+        dialogEvent('mm-dialog-close', { type: item.type });
+        if (dialogQueue.length) showNextDialog();
+    }
+    function showNextDialog() {
+        if (dialogState || !dialogQueue.length) return;
+        var item = dialogQueue.shift();
+        var opts = item.options || {};
+        var type = item.type;
         var opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+        dialogClass(true);
         var backdrop = document.createElement('div');
         backdrop.className = 'mm-icon-alert-backdrop mm-fade-in';
         var card = document.createElement('div');
-        card.className = 'mm-icon-alert'; card.setAttribute('role', 'alertdialog'); card.setAttribute('aria-modal', 'true');
-        alertSeq += 1;
-        card.setAttribute('aria-labelledby', 'mmIconAlertTitle' + alertSeq); card.setAttribute('aria-describedby', 'mmIconAlertText' + alertSeq);
-        var title = document.createElement('h2'); title.className = 'mm-icon-alert-title'; title.id = 'mmIconAlertTitle' + alertSeq; title.textContent = '提示';
-        var body = document.createElement('div'); body.className = 'mm-icon-alert-text'; body.id = 'mmIconAlertText' + alertSeq; body.innerHTML = html(item.text);
-        var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'mm-icon-alert-ok'; ok.textContent = '知道了';
-        card.appendChild(title); card.appendChild(body); card.appendChild(ok); backdrop.appendChild(card); document.body.appendChild(backdrop);
-        var onKey = function (e) {
-            if (e.key === 'Escape') { e.preventDefault(); closeAlert(); }
-            else if (e.key === 'Tab') { e.preventDefault(); ok.focus(); }
+        card.className = 'mm-icon-alert mm-icon-alert--' + type;
+        card.setAttribute('role', 'alertdialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('tabindex', '-1');
+        dialogSeq += 1;
+        var titleId = 'mmDialogTitle' + dialogSeq, textId = 'mmDialogText' + dialogSeq;
+        card.setAttribute('aria-labelledby', titleId); card.setAttribute('aria-describedby', textId);
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button'; closeBtn.className = 'mm-icon-alert-close'; closeBtn.setAttribute('aria-label', '关闭');
+        closeBtn.textContent = '×';
+        closeBtn.addEventListener('click', function () { closeDialog(null, true); });
+        var title = document.createElement('h2'); title.className = 'mm-icon-alert-title'; title.id = titleId;
+        title.textContent = opts.title != null ? String(opts.title) : DIALOG_TITLES[type];
+        var body = document.createElement('div'); body.className = 'mm-icon-alert-text'; body.id = textId;
+        body.innerHTML = html(item.text);
+        card.appendChild(closeBtn); card.appendChild(title); card.appendChild(body);
+
+        var actions = document.createElement('div');
+        actions.className = 'mm-icon-alert-actions';
+        var ok = null, cancel = null, input = null, error = null;
+        function cancelDialog() { closeDialog(null, true); }
+
+        if (type === 'prompt') {
+            var field = document.createElement('div'); field.className = 'mm-icon-alert-field';
+            var inputId = 'mmDialogInput' + dialogSeq;
+            if (opts.label != null) {
+                var lab = document.createElement('label'); lab.className = 'mm-icon-alert-label'; lab.htmlFor = inputId; lab.textContent = String(opts.label);
+                field.appendChild(lab);
+            }
+            input = document.createElement('input');
+            input.type = 'text'; input.className = 'mm-icon-alert-input'; input.id = inputId; input.autocomplete = 'off';
+            if (opts.placeholder != null) input.placeholder = String(opts.placeholder);
+            if (opts.value != null) input.value = String(opts.value);
+            else if (opts.defaultValue != null) input.value = String(opts.defaultValue);
+            if (opts.inputMode) input.setAttribute('inputmode', String(opts.inputMode));
+            if (opts.maxLength != null) input.maxLength = Number(opts.maxLength) || 0;
+            error = document.createElement('p'); error.className = 'mm-icon-alert-error'; error.setAttribute('role', 'alert'); error.hidden = true;
+            field.appendChild(input); field.appendChild(error); card.appendChild(field);
+            input.addEventListener('input', function () { if (error) { error.hidden = true; error.textContent = ''; } input.removeAttribute('aria-invalid'); });
+        } else if (type === 'choice') {
+            var choices = Array.isArray(opts.choices) ? opts.choices : [];
+            var choiceWrap = document.createElement('div'); choiceWrap.className = 'mm-icon-alert-choices';
+            choices.forEach(function (c) {
+                var b = document.createElement('button'); b.type = 'button'; b.className = 'mm-icon-alert-choice';
+                if (c && c.icon) { try { b.innerHTML = img(String(c.icon)) + ' '; } catch (e) {} }
+                if (c && c.glyph != null) {
+                    var g = document.createElement('span'); g.className = 'mm-icon-alert-choice-glyph' + (c.glyphClass ? ' ' + String(c.glyphClass) : ''); g.setAttribute('aria-hidden', 'true'); g.textContent = String(c.glyph); b.appendChild(g);
+                }
+                var l = document.createElement('span'); l.className = 'mm-icon-alert-choice-label'; l.textContent = c && c.label != null ? String(c.label) : String(c && c.value != null ? c.value : ''); b.appendChild(l);
+                b.addEventListener('click', function () { closeDialog(c && c.value != null ? String(c.value) : '', false); });
+                choiceWrap.appendChild(b);
+            });
+            card.appendChild(choiceWrap);
+        }
+
+        if (type === 'alert') {
+            actions.classList.add('mm-icon-alert-actions--single');
+            ok = document.createElement('button'); ok.type = 'button'; ok.className = 'mm-icon-alert-ok'; ok.textContent = opts.okText != null ? String(opts.okText) : '知道了';
+            ok.addEventListener('click', function () { closeDialog(undefined, false); });
+            actions.appendChild(ok);
+        } else {
+            cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'mm-icon-alert-cancel';
+            cancel.textContent = opts.cancelText != null ? String(opts.cancelText) : '取消';
+            cancel.addEventListener('click', cancelDialog);
+            actions.appendChild(cancel);
+            if (type === 'confirm' || type === 'prompt') {
+                ok = document.createElement('button'); ok.type = 'button'; ok.className = 'mm-icon-alert-ok';
+                if (type === 'confirm' && opts.tone === 'danger') ok.classList.add('mm-icon-alert-ok--danger');
+                ok.textContent = opts.okText != null ? String(opts.okText) : '确定';
+                if (type === 'confirm') ok.addEventListener('click', function () { closeDialog(true, false); });
+                else ok.addEventListener('click', submitPrompt);
+                actions.appendChild(ok);
+            }
+        }
+        card.appendChild(actions);
+        backdrop.appendChild(card); document.body.appendChild(backdrop);
+
+        function submitPrompt() {
+            if (!dialogState || dialogState.card !== card) return;
+            var value = input.value;
+            var check = true;
+            if (opts.validate != null) {
+                try { check = typeof opts.validate === 'function' ? opts.validate(value) : opts.validate; }
+                catch (e) { check = (e && e.message) ? e.message : '输入无效'; }
+            }
+            if (check && typeof check.then === 'function') {
+                check.then(function (r) {
+                    if (!dialogState || dialogState.card !== card) return;
+                    if (r === true || r === undefined || r === null) closeDialog(value, false);
+                    else showPromptError(r === false ? '输入无效' : String(r));
+                }, function (e) { if (dialogState && dialogState.card === card) showPromptError((e && e.message) ? e.message : '输入无效'); });
+                return;
+            }
+            if (check === true || check === undefined || check === null) closeDialog(value, false);
+            else showPromptError(check === false ? '输入无效' : String(check));
+        }
+        function showPromptError(msg) {
+            if (!error) return;
+            error.textContent = msg;
+            error.hidden = false;
+            if (input) { input.setAttribute('aria-invalid', 'true'); try { input.focus(); } catch (e) {} }
+        }
+
+        var onDocKey = function (e) {
+            if (!dialogState || dialogState.card !== card) return;
+            if (!card.contains(e.target)) {
+                // 焦点还没落到弹窗内（例如刚打开）或跑到背景：拦截按键，防止背景快捷键触发。
+                e.preventDefault(); e.stopPropagation();
+                if (e.key === 'Escape') closeDialog(null, true);
+            }
         };
-        ok.addEventListener('click', closeAlert);
-        backdrop.addEventListener('click', function (e) { if (e.target === backdrop) closeAlert(); });
-        document.addEventListener('keydown', onKey, true);
-        alertState = { backdrop: backdrop, ok: ok, opener: opener, onKey: onKey };
-        setTimeout(function () { if (alertState && alertState.ok) { try { ok.focus(); } catch (e) {} } }, 30);
+        var onCardKey = function (e) {
+            if (!dialogState || dialogState.card !== card) return;
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeDialog(null, true); return; }
+            if (e.key === 'Tab') {
+                var list = dialogFocusable(card);
+                if (!list.length) { e.preventDefault(); e.stopPropagation(); try { card.focus(); } catch (x) {} return; }
+                var idx = list.indexOf(document.activeElement);
+                var next = e.shiftKey ? (idx <= 0 ? list.length - 1 : idx - 1) : (idx < 0 || idx === list.length - 1 ? 0 : idx + 1);
+                e.preventDefault(); e.stopPropagation();
+                try { list[next].focus(); } catch (x) {}
+                return;
+            }
+            if (type === 'prompt' && e.key === 'Enter' && e.target === input) {
+                e.preventDefault(); e.stopPropagation(); submitPrompt(); return;
+            }
+            // 弹窗内的按键不再冒泡到页面的 document/window 快捷键（输入框已先收到字符）。
+            e.stopPropagation();
+        };
+        backdrop.addEventListener('click', function (e) { if (e.target === backdrop) closeDialog(null, true); });
+        card.addEventListener('keydown', onCardKey);
+        document.addEventListener('keydown', onDocKey, true);
+        dialogState = { item: item, backdrop: backdrop, card: card, opener: opener, onDocKey: onDocKey };
+
+        var focusTarget = ok || cancel || card;
+        if (type === 'confirm' && opts.tone === 'danger') focusTarget = cancel || card;
+        if (type === 'prompt') focusTarget = input || card;
+        if (type === 'choice') focusTarget = card.querySelector('.mm-icon-alert-choice') || cancel || card;
+        setTimeout(function () {
+            if (!dialogState || dialogState.card !== card) return;
+            try { focusTarget.focus(); if (type === 'prompt' && input && opts.select !== false) input.select(); } catch (e) {}
+        }, 30);
+        dialogEvent('mm-dialog-open', { type: type });
     }
-    // 把一条消息加入页内提示队列并尝试立即显示：参数 message 任意值（null/undefined 归为空串，其它 String() 化）；
-    // 无返回值、不返回 Promise。副作用：alertQueue.push、调用 showNextAlert() 建 DOM/绑事件。
-    // 供被包装后的 window.alert 以及导出给外部显式调用的 MMIcon.alert 使用。
-    function iconAlert(message) {
-        alertQueue.push({ text: message == null ? '' : String(message) });
-        showNextAlert();
+    // 入队并尝试显示：resolve 为空时用于 window.alert（不返回 Promise）。
+    function enqueueDialog(type, message, options, resolve) {
+        dialogQueue.push({ type: type, text: message == null ? '' : String(message), options: options || {}, resolve: resolve || null });
+        showNextDialog();
     }
-    // 覆盖 window.alert，是本文件唯一的全局 API 替换（原函数保存在 nativeAlert 里，内部调用它不会递归）：
-    // 参数 message 任意值先转字符串（null/undefined → 空串）；
-    //   · 不含已批准图标（hasMapped 为 false）→ 直接调用原生 nativeAlert(message)，阻塞与外观都保持不变；
-    //     极端环境里原生 alert 不存在时返回 undefined（该提示被忽略）。
-    //   · 含已批准图标 → 交给 iconAlert(text) 进入页内提示队列并建 alertdialog，返回 undefined。
-    // 关键行为（“转提示层不改变后续同步逻辑”）：被包装后的函数依旧是同步函数，立刻返回 undefined，不等待用户点关闭；
-    // 调用点 alert(...) 之后的同步代码仍按原顺序马上执行（例如 reportScore()、restart() 等），队列与 DOM 提示只负责
-    // 把多条消息按顺序、不阻塞地展示出来。也就是说“同步返回”这一点与原生 alert 一致，但原生 alert 的“阻塞脚本”
-    // 语义在这里不存在——依赖“alert 后脚本会停住”的旧代码需要调用方自己处理（目前游戏页有相应说明，本文件不改调用方）。
+    function mmAlert(message, options) {
+        return new Promise(function (resolve) { enqueueDialog('alert', message, options, resolve); });
+    }
+    function mmConfirm(message, options) {
+        return new Promise(function (resolve) { enqueueDialog('confirm', message, options, resolve); });
+    }
+    function mmPrompt(message, options) {
+        return new Promise(function (resolve) { enqueueDialog('prompt', message, options, resolve); });
+    }
+    // 选择式弹窗（供国际象棋兵升变等需要多个文字选项的场景复用同一张卡片）。
+    function mmChoice(message, options) {
+        return new Promise(function (resolve) { enqueueDialog('choice', message, options, resolve); });
+    }
+    // 覆盖 window.alert：所有提示一律进页内队列；同步返回 undefined（保持调用点同步语义）。
     window.alert = function (message) {
-        var text = message == null ? '' : String(message);
-        if (!hasMapped(text)) return nativeAlert ? nativeAlert(message) : undefined;
-        iconAlert(text);
+        enqueueDialog('alert', message, {}, null);
         return undefined;
     };
+    var MMDialog = {
+        alert: mmAlert,
+        confirm: mmConfirm,
+        prompt: mmPrompt,
+        choice: mmChoice,
+        isOpen: function () { return !!dialogState; }
+    };
+    window.MMDialog = MMDialog;
 
     // 对外公开 window.MMIcon：img / html / set / enhance / auto / alert / has 七个方法。
-    // 文件头旧清单未列到的 MMIcon.alert 等价于 iconAlert（不经 hasMapped 判断，直接排队显示页内提示），
-    // MMIcon.has 等价于 hasMapped（判断文字是否含已批准图标）；其余与上面各函数一一对应。
-    // 内部状态（MAP、EMOJI_RE、SKIP、alertQueue 等）都关在 IIFE 里，外部只能通过这七个入口使用。
-    window.MMIcon = { img: img, html: html, set: set, enhance: enhance, auto: auto, alert: iconAlert, has: hasMapped };
+    // MMIcon.alert 保留兼容旧调用（等价 MMDialog.alert，返回 Promise，可直接忽略或 await）。
+    // 内部状态（MAP、EMOJI_RE、SKIP、dialogQueue 等）都关在 IIFE 里。
+    window.MMIcon = { img: img, html: html, set: set, enhance: enhance, auto: auto, alert: mmAlert, has: hasMapped };
 
     // 自动增强开关：只看两种页面声明，不额外发请求——
     //   ① <html data-mm-auto-icons>（根元素上的属性）；② 引用本文件的 script 标签自身的 data-auto-icons 属性。

@@ -31,7 +31,7 @@
       02-lowercase-host-redirect.js（GitHub Pages 大写主机名转小写）；defer 加载 /gate.js（由 device-check.js +
       anti-bot.js 合成的门禁生成物；设备拦截在 v19 已关闸，反爬仍在，不能手改该生成物）。
     · hero 后的 03-visitor-counter / 05-clock / 06-uptime-counter 依次同步执行，为目标元素填访问数、时间、运行时长；
-      工具区后的 04-lazy-load-weather-tokens.js（defer）等窗口 load 后才异步注入 weather.js?v=6 与 tokens.js?v=4。
+      工具区后的 04-lazy-load-weather-tokens.js（defer）等窗口 load 后才异步注入 weather.js?v=7 与 tokens.js?v=4。
   二、样式分工（保持现有先后顺序）：style.css 负责旧弹窗、登录门、账号菜单、留言和彩蛋；responsive.css 管移动适配；
     site-system.css 是共享设计变量与基础层；site-pages.css 负责本页新版布局；owner-welcome.css 配合站长登录欢迎动画。
   三、主要脚本绑定：main.js（主题按钮 #theme-toggle、头像彩蛋 #avatar/#easter-egg、背景星尘粒子、随机语录 #quote、
@@ -120,8 +120,8 @@
 <noscript><link rel="stylesheet" href="/owner-welcome.css?v=2"></noscript>
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1"></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2"></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-home.png） -->
 <link rel="canonical" href="https://maomaowang.top/">
 <meta property="og:type" content="website">
@@ -429,7 +429,7 @@
     </div>
   </section>
 
-<!-- 区块：按需加载器（/js/home/04-lazy-load-weather-tokens.js?v=8，defer）—— 本脚本只注册 window load 监听，待页面资源加载完后才创建异步 script 元素注入 weather.js?v=6 与 tokens.js?v=4，所以天气/余额盒子在 load 之前保持占位。脚本放在两个盒子之后，确保相关 DOM 已存在；不要把业务代码内联回这里；改 weather/tokens 时同步递增引用版本并检查 sw.js 的 CACHE_NAME。 -->
+<!-- 区块：按需加载器（/js/home/04-lazy-load-weather-tokens.js?v=8，defer）—— 本脚本只注册 window load 监听，待页面资源加载完后才创建异步 script 元素注入 weather.js?v=7 与 tokens.js?v=4，所以天气/余额盒子在 load 之前保持占位。脚本放在两个盒子之后，确保相关 DOM 已存在；不要把业务代码内联回这里；改 weather/tokens 时同步递增引用版本并检查 sw.js 的 CACHE_NAME。 -->
 <script defer src="/js/home/04-lazy-load-weather-tokens.js?v=8"></script>
 
   <!-- ===================== 随便逛逛（个人角落，放在游戏和工具之后） ===================== -->
@@ -693,25 +693,25 @@
 </div>
 
 <!-- 主页交互主逻辑（昵称、主题、彩蛋、加载兜底、登录门触发） -->
-<!-- 区块：首页交互主脚本（./main.js?v=66，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
-<script defer src="./main.js?v=66"></script>
+<!-- 区块：首页交互主脚本（./main.js?v=67，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
+<script defer src="./main.js?v=67"></script>
 
 <!-- ===== Firebase Auth SDK ===== -->
 <!-- 防火墙后端认证依赖：firebase-app-compat(核心) + firebase-auth-compat(认证)；
      加上项目各自的 firebase-config.js 与登录逻辑 login.js（defer 延迟执行） -->
-<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=30（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=3（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=6（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
+<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=31（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=3（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=7（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="firebase-config.js?v=2"></script>
-<script src="login.js?v=30" defer></script>
+<script src="login.js?v=31" defer></script>
 <!-- 2026-12-29：联机账号登录回跳——仅当 URL 带 onlineLogin=1 时打开登录弹窗并带 onlineAccount=1 返回原游戏页/房号；无参数不执行任何操作。 -->
 <script src="/js/online-login.js?v=1" defer></script>
 <script src="/js/owner-welcome.js?v=3" defer></script>
-<script src="contact.js?v=6" defer></script>
+<script src="contact.js?v=7" defer></script>
 
 
-<!-- 区块：首页周边交互脚本组（按现有顺序）—— 07-td-update-button.js?v=7 同步执行，立即绑定 #tdUpdateBtn 并在点击时请求塔防版本 JSON；其后的 08-turnstile-gate.js?v=7 是 defer 的 Cloudflare Turnstile 真人验证（加载后把验证框插进登录门第 2 步，通过前锁住三个登录按钮，site key 缺失、官方脚本 4 秒超时或验证出错则自动解锁，保证不会挡住真人）。这里的“锁住”是浏览器界面层的软门闩：给第 2 步的三个 .lg-btn 加 data-mm-locked 样式，并在 document 捕获阶段拦截点击，不使用原生 disabled，也不构成服务端安全校验；通过验证只代表可以点登录按钮，账号权限仍由 Firebase 登录态、Firestore 安全规则与后台/API 独立校验决定。验证过期回调会重新锁定，其余失败按 fail-open 解锁，这是为了不误挡真人。 -->
-<script defer src="/js/home/07-td-update-button.js?v=7"></script>
+<!-- 区块：首页周边交互脚本组（按现有顺序）—— 07-td-update-button.js?v=8 同步执行，立即绑定 #tdUpdateBtn 并在点击时请求塔防版本 JSON；其后的 08-turnstile-gate.js?v=7 是 defer 的 Cloudflare Turnstile 真人验证（加载后把验证框插进登录门第 2 步，通过前锁住三个登录按钮，site key 缺失、官方脚本 4 秒超时或验证出错则自动解锁，保证不会挡住真人）。这里的“锁住”是浏览器界面层的软门闩：给第 2 步的三个 .lg-btn 加 data-mm-locked 样式，并在 document 捕获阶段拦截点击，不使用原生 disabled，也不构成服务端安全校验；通过验证只代表可以点登录按钮，账号权限仍由 Firebase 登录态、Firestore 安全规则与后台/API 独立校验决定。验证过期回调会重新锁定，其余失败按 fail-open 解锁，这是为了不误挡真人。 -->
+<script defer src="/js/home/07-td-update-button.js?v=8"></script>
 <!-- 登录门「我是真人」验证（Cloudflare Turnstile）：未通过前锁住三个登录按钮；
      自带 fail-open —— site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
 <script src="/js/home/08-turnstile-gate.js?v=7" defer></script>
