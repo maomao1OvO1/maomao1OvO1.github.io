@@ -59,6 +59,83 @@ let auth = null;
 // 没加载到才用兜底常量。只在后面的界面判断里比较，不能单独当作授权凭据。
 const OWNER_UID = window.SITE_OWNER_UID || "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
 
+// ===== 2026-12-31：邮箱入口登录方式探测 / 站长通行密钥 / 普通账号忘记密码 =====
+// 站长判定只用于“界面保护”（如不允许在账号菜单绕过安全设置改密/解绑）；真正授权仍由服务端与 Firestore 规则完成。
+let gateEmailAuthMode = "password";   // "password"=普通账号原流程；"passkey"=站长邮箱入口（不读密码框）
+let gateEmailProbeSeq = 0;            // 异步探测序号：旧请求回来时若邮箱已变，直接丢弃
+let gateEmailProbeTimer = null;
+let gateEmailBusy = false;            // 邮箱登录/通行密钥验证进行中，防连点
+let resetCooldownUntil = 0;           // 忘记密码 60 秒冷却截止时间（仅内存，不写存储）
+let resetCooldownTimer = null;
+
+function isOwnerUser(user){
+    if(!user) return false;
+    if(window.MMOwner && typeof window.MMOwner.isOwner === "function") return !!window.MMOwner.isOwner(user);
+    return user.uid === OWNER_UID && user.emailVerified === true;
+}
+
+// 更新“忘记密码？”按钮的冷却文案；隐藏/显示由 setGateEmailMode 负责（注册态或站长通行密钥态不显示）。
+function updateForgotButton(){
+    const btn = document.getElementById("forgotPassBtn");
+    if(!btn) return;
+    const remain = Math.max(0, Math.ceil((resetCooldownUntil - Date.now()) / 1000));
+    if(remain > 0){
+        btn.disabled = true;
+        btn.textContent = "重新发送（" + remain + "s）";
+    }else{
+        btn.disabled = false;
+        btn.textContent = "忘记密码？";
+        if(resetCooldownTimer){ clearInterval(resetCooldownTimer); resetCooldownTimer = null; }
+    }
+}
+function startResetCooldown(seconds){
+    resetCooldownUntil = Date.now() + seconds * 1000;
+    if(resetCooldownTimer){ clearInterval(resetCooldownTimer); resetCooldownTimer = null; }
+    updateForgotButton();
+    resetCooldownTimer = setInterval(updateForgotButton, 1000);
+}
+
+// 切换登录门邮箱表单的认证方式：普通账号显示密码框，站长且已有通行密钥时隐藏密码框并改主按钮文案。
+function setGateEmailMode(mode){
+    gateEmailAuthMode = mode === "passkey" ? "passkey" : "password";
+    const emailMode = document.getElementById("emailMode");
+    const signup = !!(emailMode && emailMode.getAttribute("data-mode") === "signup");
+    const passkey = !signup && gateEmailAuthMode === "passkey";
+    const passWrap = document.getElementById("lgPassWrap");
+    if(passWrap) passWrap.hidden = passkey;
+    const hint = document.getElementById("lgOwnerPasskeyHint");
+    if(hint) hint.hidden = !passkey;
+    const forgot = document.getElementById("forgotPassBtn");
+    if(forgot) forgot.hidden = signup || passkey;
+    const submit = document.getElementById("lgSubmit");
+    if(submit) submit.textContent = signup ? "邮箱注册" : (passkey ? "使用通行密钥登录" : "邮箱登录");
+    updateForgotButton();
+}
+
+// 输入邮箱后短暂防抖探测登录方式：普通/不存在/无通行密钥都显示密码框；只有后台确认站长 UID 且已注册通行密钥时才切换为通行密钥。
+// 该探测不会触发 WebAuthn，也不会自动登录；真正验证只在用户点“邮箱登录/使用通行密钥登录”后进行。
+function scheduleGateEmailProbe(){
+    if(gateEmailProbeTimer){ clearTimeout(gateEmailProbeTimer); gateEmailProbeTimer = null; }
+    gateEmailProbeSeq++;
+    const seq = gateEmailProbeSeq;
+    const emailMode = document.getElementById("emailMode");
+    if(!emailMode || emailMode.getAttribute("data-mode") === "signup"){ setGateEmailMode("password"); return; }
+    const el = document.getElementById("lgEmail");
+    const email = el ? String(el.value || "").trim() : "";
+    if(!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ setGateEmailMode("password"); return; }
+    if(!window.MMPasskey || typeof window.MMPasskey.getLoginOptions !== "function") return;
+    gateEmailProbeTimer = setTimeout(function(){
+        gateEmailProbeTimer = null;
+        window.MMPasskey.getLoginOptions(email).then(function(res){
+            if(seq !== gateEmailProbeSeq) return;
+            if(gateEmailBusy) return;
+            const m = document.getElementById("emailMode");
+            if(!m || m.getAttribute("data-mode") === "signup") return;
+            setGateEmailMode(res && res.mode === "passkey" ? "passkey" : "password");
+        }).catch(function(){ /* 探测失败不提示；点击登录时会重新确认并给出友好错误，普通账号不会被自动改走 WebAuthn */ });
+    }, 350);
+}
+
 // ===== 2026-12-26：登录从「进门条件」改为「功能工具」=====
 // 新访客默认直接逛：showBrowseEntry() 把右上角账号胶囊显示成「登录」，不写 guestMode/authUser、不弹遮罩。
 // browseOnly=true 时点击该胶囊由 toggleAccountMenu 拦截，直接打开登录方式选择（Google/GitHub/邮箱）；
@@ -224,7 +301,11 @@ function openLoginDialog(step, options){
     try { if (window.__MMOverlay) window.__MMOverlay.hide(g); } catch(e) {}
     // 无障碍 P1-4：每次打开都清掉上次留下的错误提示与输入框 aria-invalid。
     clearLoginError();
+    // 2026-12-31：重新打开时先按“普通账号密码模式”展示；若邮箱框里还留着站长邮箱，稍后探测到已注册通行密钥会隐藏密码框。
+    gateEmailProbeSeq++;
+    setGateEmailMode("password");
     document.addEventListener("keydown", onLoginGateKey, true);
+    if(choose) scheduleGateEmailProbe();
     // 延迟到本帧布局完成后聚焦：优先聚焦第一个可用登录方式按钮（Turnstile 尚未放行时它是 disabled，就退回关闭按钮）；
     // 不在聚焦时抢滚动位置；键盘 Enter 可直接发起登录，Esc 随时关闭。
     setTimeout(function(){
@@ -547,7 +628,7 @@ function clearLoginError(){
     });
 }
 
-function emailLogin(email, pass, isSignup){
+async function emailLogin(email, pass, isSignup){
     if(!auth){ showLoginError("登录服务暂时不可用，请稍后刷新页面再试", "lgEmail"); return; }
     email = String(email||"").trim();
     // 无障碍 P1-4：空提交/格式错误不再静默 return（或弹 alert），而是在弹窗内显示可见错误并聚焦第一个出错的输入框。
@@ -560,17 +641,55 @@ function emailLogin(email, pass, isSignup){
         showLoginError("邮箱格式不正确，请检查后再试（例如 name@example.com）", "lgEmail");
         return;
     }
-    if(!pass){
-        showLoginError("请填写密码", "lgPass");
-        return;
-    }
     if(isSignup){
+        if(!pass){
+            showLoginError("请填写密码", "lgPass");
+            return;
+        }
         // 注册：两遍输入确认（新网页软件通用样式）
         // 确认框 #lgPass2 不存在时按空字符串处理，随后“两次输入不一致”会拦截；修改登录门 HTML 时不能改这个 id。
         const pass2 = document.getElementById("lgPass2");
         const p2 = pass2 ? pass2.value : "";
         if(pass.length < 6){ showLoginError("密码太短啦：至少 6 位", "lgPass"); return; }
         if(pass !== p2){ showLoginError("两次输入的密码不一致，请重新确认", "lgPass2"); return; }
+    }else{
+        // 2026-12-31：邮箱登录先问后台该邮箱账号的登录方式（只按 UID 判定是否站长，且站长需已注册通行密钥）。
+        // 普通账号：后台返回 mode=password，继续原来的 Firebase 邮箱+密码流程，不触发 WebAuthn。
+        // 站长账号：后台返回 mode=passkey，隐藏密码框，只走系统验证 + Custom Token；绝不把密码交给 Firebase。
+        if(gateEmailBusy) return;
+        gateEmailProbeSeq++;
+        if(gateEmailProbeTimer){ clearTimeout(gateEmailProbeTimer); gateEmailProbeTimer = null; }
+        if(!window.MMPasskey || typeof window.MMPasskey.getLoginOptions !== "function"){
+            showLoginError("登录服务暂时不可用，请刷新页面后再试。", "lgEmail");
+            return;
+        }
+        const submitBtn = document.getElementById("lgSubmit");
+        gateEmailBusy = true;
+        if(submitBtn) submitBtn.disabled = true;
+        try {
+            const login = await window.MMPasskey.getLoginOptions(email);
+            if(login && login.mode === "passkey"){
+                setGateEmailMode("passkey");
+                clearLoginError();
+                const passEl = document.getElementById("lgPass");
+                if(passEl) passEl.value = "";
+                armOwnerWelcome();
+                showLoginError("请完成系统验证（指纹/面容或设备 PIN）…", null);
+                await window.MMPasskey.completeLogin(login);
+                return;
+            }
+            setGateEmailMode("password");
+        } catch (e) {
+            showLoginError(window.MMPasskey.errorMessage ? window.MMPasskey.errorMessage(e) : "登录失败，请稍后再试。", "lgEmail");
+            return;
+        } finally {
+            gateEmailBusy = false;
+            if(submitBtn) submitBtn.disabled = false;
+        }
+        if(!pass){
+            showLoginError("请填写密码", "lgPass");
+            return;
+        }
     }
     // 校验通过：清掉上一次的错误提示，再继续登录流程。
     clearLoginError();
@@ -638,6 +757,59 @@ function emailLogin(email, pass, isSignup){
             else showLoginError("邮箱登录失败：" + (err.message || err));
         }
     });
+}
+
+// 忘记密码（普通账号）：先问后台检查，站长禁止重置；仅 Google/GitHub 专属账号提示用原方式；
+// 其余按 Firebase sendPasswordResetEmail 发送，并统一显示“如果该邮箱存在，已发送重置邮件”以减少账号枚举。
+// 60 秒冷却只存在内存；不记录邮箱/令牌到控制台或存储。
+async function forgotPassword(){
+    clearLoginError();
+    const emailEl = document.getElementById("lgEmail");
+    const btn = document.getElementById("forgotPassBtn");
+    const email = emailEl ? String(emailEl.value || "").trim() : "";
+    if(!email){ showLoginError("请先填写邮箱，再点忘记密码", "lgEmail"); return; }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showLoginError("邮箱格式不正确，请检查后再试（例如 name@example.com）", "lgEmail"); return; }
+    if(Date.now() < resetCooldownUntil) return;
+    if(!window.MMPasskey || typeof window.MMPasskey.checkPasswordReset !== "function"){
+        showLoginError("暂时无法确认邮箱状态，请刷新页面后再试。", "lgEmail");
+        return;
+    }
+    if(!auth){ showLoginError("登录服务暂时不可用，请稍后刷新页面再试", "lgEmail"); return; }
+    if(btn) btn.disabled = true;
+    try {
+        const check = await window.MMPasskey.checkPasswordReset(email);
+        if(check && check.ok === true && check.eligible === false){
+            if(check.reason === "owner"){
+                showLoginError("站长账号使用通行密钥登录，不支持邮箱密码重置。请用邮箱入口的通行密钥登录；忘记通行密钥时可用已绑定的 Google/GitHub 登录。", "lgEmail");
+            }else{
+                showLoginError("该邮箱使用 Google/GitHub 登录，请用原来的登录方式登录，无需重置密码。", "lgEmail");
+            }
+            return;
+        }
+        if(!check || check.ok !== true){
+            showLoginError("暂时无法确认邮箱状态，请稍后再试。", "lgEmail");
+            return;
+        }
+        startResetCooldown(60);
+        try {
+            await auth.sendPasswordResetEmail(email);
+            showLoginError("如果该邮箱存在，已发送重置邮件，请查收（也看看垃圾箱）。重置后请按邮件链接设置新密码，再回来登录。");
+        } catch (e) {
+            if(e && e.code === "auth/too-many-requests"){
+                showLoginError("发送太频繁，请稍后再试。");
+            }else if(e && e.code === "auth/invalid-email"){
+                showLoginError("邮箱格式不正确，请检查后再试。", "lgEmail");
+            }else if(e && e.code === "auth/user-not-found"){
+                showLoginError("如果该邮箱存在，已发送重置邮件，请查收（也看看垃圾箱）。");
+            }else{
+                showLoginError("暂时无法发送重置邮件，请稍后再试。");
+            }
+        }
+    } catch (e) {
+        showLoginError(window.MMPasskey.errorMessage ? window.MMPasskey.errorMessage(e) : "暂时无法确认邮箱状态，请稍后再试。", "lgEmail");
+    } finally {
+        updateForgotButton();
+    }
 }
 
 // 邮箱验证拦截/强制登出时清本地登录缓存并回登录门（配合 onAuthStateChanged）
@@ -878,7 +1050,8 @@ function updateAccountMenu(user){
     const list = document.getElementById("bindList");
     const ownerSec = document.getElementById("accOwnerSection");
 // 与 showUserBox 相同的统一站长区判断（MMOwner.isOwner）：只认真实 User 的 UID 与 emailVerified === true；这里只管显示，不是授权。
-if(ownerSec) ownerSec.style.display = (window.MMOwner && window.MMOwner.isOwner ? window.MMOwner.isOwner(user) : (user && user.uid === OWNER_UID && user.emailVerified === true)) ? "block" : "none";
+const ownerNow = isOwnerUser(user);
+if(ownerSec) ownerSec.style.display = ownerNow ? "block" : "none";
     var bottomButtons = document.querySelector("#accountMenu .acc-btns");
     // .acc-btns 是菜单底部“切换账号/退出登录”按钮的容器；它的父区块只在传入的 user 为 truthy 时显示。
     // user 为空时底部按钮隐藏，只由下面 bindList 的空态内容提供“登录 / 切换账号”。
@@ -936,11 +1109,21 @@ if(ownerSec) ownerSec.style.display = (window.MMOwner && window.MMOwner.isOwner 
         html += '<div class="acc-row"><button class="acc-small" onclick="bindProvider(\'github\')">绑定 GitHub</button></div>';
     }
     if(linked["password"]){
-        html += '<div class="acc-row"><span class="acc-badge">邮箱 ✓</span><button class="acc-small danger" onclick="unlinkProvider(\'password\')">解绑</button></div>';
+        // 2026-12-31：站长不能再从账号菜单解绑/修改邮箱密码；统一到站长中心「安全设置」按条件移除 provider。
+        if(ownerNow){
+            html += '<div class="acc-row"><span class="acc-badge">邮箱 ✓</span><a class="acc-small acc-link" href="/owner/?tab=security">密码登录由安全设置管理</a></div>';
+        }else{
+            html += '<div class="acc-row"><span class="acc-badge">邮箱 ✓</span><button class="acc-small danger" onclick="unlinkProvider(\'password\')">解绑</button></div>';
+        }
         const cpBtn = document.getElementById("changePassBtn");
-        if(cpBtn) cpBtn.style.display = "inline-block";
+        if(cpBtn) cpBtn.style.display = ownerNow ? "none" : "inline-block";
     }else{
-        html += '<div class="acc-row"><button class="acc-small" onclick="showBindEmail()">绑定邮箱</button></div>';
+        // 站长即使已没有密码 provider，也不显示“绑定邮箱”，避免在账号菜单绕过安全设置重新创建邮箱密码登录。
+        if(ownerNow){
+            html += '<div class="acc-row"><a class="acc-small acc-link" href="/owner/?tab=security">通行密钥与邮箱密码设置</a></div>';
+        }else{
+            html += '<div class="acc-row"><button class="acc-small" onclick="showBindEmail()">绑定邮箱</button></div>';
+        }
         const cpBtn = document.getElementById("changePassBtn");
         if(cpBtn) cpBtn.style.display = "none";
     }
@@ -962,6 +1145,13 @@ let unlinkBusy = false;
 async function unlinkProvider(providerId){
     if (unlinkBusy) return;
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
+    // 2026-12-31：站长密码 provider 只能在安全设置完成通行密钥验证并按条件移除；账号菜单不允许直接解绑。
+    if(providerId === "password" && isOwnerUser(auth.currentUser)){
+        if(window.MMDialog && typeof window.MMDialog.alert === "function"){
+            await window.MMDialog.alert("站长账号的邮箱密码登录请在站长中心「安全设置」中管理：先注册至少两个通行密钥，或保留 Google/GitHub 备用，再通过系统验证移除。", { title: "站长安全设置" });
+        }
+        return;
+    }
     const label = providerId === "google.com" ? "Google" : providerId === "github.com" ? "GitHub" : "邮箱";
     const uid = auth.currentUser.uid;
     unlinkBusy = true;
@@ -1020,6 +1210,11 @@ function bindProvider(providerName){
 // 功能：显示「绑定邮箱」表单
 // 参数：无；返回 undefined；只把 #bindEmailBox 的 display 设为 block。不校验是否已登录、不清空/提交表单，真正提交由 linkEmail() 负责。
 function showBindEmail(){
+    // 2026-12-31：站长不能再通过绑定邮箱创建密码 provider（防止绕过安全设置/旧密码后门）。
+    if(auth && auth.currentUser && isOwnerUser(auth.currentUser)){
+        if(window.MMDialog && typeof window.MMDialog.alert === "function") window.MMDialog.alert("站长账号不再绑定邮箱密码登录方式；请使用通行密钥或 Google/GitHub，并在站长中心「安全设置」管理通行密钥。", { title: "站长安全设置" });
+        return;
+    }
     const box = document.getElementById("bindEmailBox");
     if(box) box.style.display = "block";
 }
@@ -1029,6 +1224,11 @@ function showBindEmail(){
 // 功能：显示「修改密码」表单
 // 参数：无；返回 undefined；只把 #changePassBox 的 display 设为 block。不检查当前登录方式/清空旧输入，校验在 changePassword() 里。
 function showChangePassword(){
+    // 2026-12-31：站长不再通过旧密码修改登录凭据；统一使用通行密钥。
+    if(auth && auth.currentUser && isOwnerUser(auth.currentUser)){
+        if(window.MMDialog && typeof window.MMDialog.alert === "function") window.MMDialog.alert("站长账号请使用通行密钥登录，不再支持邮箱密码修改；请到站长中心「安全设置」管理通行密钥。", { title: "站长安全设置" });
+        return;
+    }
     const box = document.getElementById("changePassBox");
     if(box) box.style.display = "block";
 }
@@ -1050,6 +1250,10 @@ function showChangePassword(){
 // Firebase 还可能以 requires-recent-login 要求重新登录。改密成功后本页不 signOut，其他设备会话是否失效由 Firebase 决定。
 function changePassword(){
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
+    if(isOwnerUser(auth.currentUser)){
+        if(window.MMDialog && typeof window.MMDialog.alert === "function") window.MMDialog.alert("站长账号请使用通行密钥登录，不再支持邮箱密码修改；请到站长中心「安全设置」管理通行密钥。", { title: "站长安全设置" });
+        return;
+    }
     const oldPass = document.getElementById("changeOldPass") ? document.getElementById("changeOldPass").value : "";
     const newPass = document.getElementById("changeNewPass") ? document.getElementById("changeNewPass").value : "";
     const newPass2 = document.getElementById("changeNewPass2") ? document.getElementById("changeNewPass2").value : "";
@@ -1105,6 +1309,10 @@ function changePassword(){
 // 若该邮箱已属于另一账号，Firebase 返回 auth/credential-already-in-use；不要静默合并两个账号，只提示用户。
 function linkEmail(){
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
+    if(isOwnerUser(auth.currentUser)){
+        if(window.MMDialog && typeof window.MMDialog.alert === "function") window.MMDialog.alert("站长账号不再绑定邮箱密码登录方式；请使用通行密钥或 Google/GitHub，并在站长中心「安全设置」管理通行密钥。", { title: "站长安全设置" });
+        return;
+    }
     const email = document.getElementById("bindEmail").value.trim();
     const pass = document.getElementById("bindPass").value;
     if(!email || !pass){ alert("请填邮箱和密码"); return; }
@@ -1187,10 +1395,11 @@ function toggleEmailMode(){
     // 邮箱表单：注册要填两遍密码，登录只填一次
     const wrap = document.getElementById("lgPass2Wrap");
     const hint = document.getElementById("lgPassHint");
-    const submit = document.getElementById("lgSubmit");
     if(wrap) wrap.style.display = signup ? "block" : "none";
     if(hint) hint.style.display = signup ? "block" : "none";
-    if(submit) submit.textContent = signup ? "邮箱注册" : "邮箱登录";
+    // 2026-12-31：切换模式后回到普通密码界面（清掉站长通行密钥态/探测序号）；注册模式绝不触发 WebAuthn。
+    gateEmailProbeSeq++;
+    setGateEmailMode("password");
     // 无障碍 P1-3/1.3.5：密码框的 autocomplete 随登录/注册模式切换（登录 current-password、注册 new-password），方便密码管理器识别。
     var lp = document.getElementById("lgPass");
     if(lp) lp.setAttribute("autocomplete", signup ? "new-password" : "current-password");
@@ -1279,6 +1488,10 @@ document.addEventListener("DOMContentLoaded", function(){
     }else{
         showBrowseEntry();   // 2026-12-26：首次访问/已退出 —— 直接公开浏览，右上角只放「登录」入口
     }
+    // 2026-12-31：邮箱输入防抖探测登录方式；初始状态为普通邮箱密码（站长探测到通行密钥后才隐藏密码框）。
+    const gateEmailInput = document.getElementById("lgEmail");
+    if(gateEmailInput) gateEmailInput.addEventListener("input", scheduleGateEmailProbe);
+    setGateEmailMode("password");
     // 2) Firebase 异步初始化, 有用户则刷新为真实登录态
     initFirebase();
     // 某些浏览器在 initializeApp 后已能同步读到恢复的 currentUser；这里立刻用真实 User 再刷新一次，避免干等稍后的回调。

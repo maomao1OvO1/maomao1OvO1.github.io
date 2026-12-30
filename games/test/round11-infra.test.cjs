@@ -2,7 +2,7 @@
 /* ============================================================================
    文件：games/test/round11-infra.test.cjs —— 第十一轮共享基础设施静态回归
    【用途】纯 Node 静态断言（不需要 Playwright，不会自动 skip）：
-     1) sw.js：CACHE_NAME=maomao-v162；CORE_ASSETS 收敛为 20–40 项最小首屏外壳，不含图标/游戏素材/分享卡；
+     1) sw.js：CACHE_NAME=maomao-v163；CORE_ASSETS 收敛为 20–40 项最小首屏外壳，不含图标/游戏素材/分享卡；
         页面导航缓存优先（先回缓存 + 后台更新 waitUntil），首次无缓存才等网络，断网回同页/首页/404 兜底；
         静态资源仍 cache-first + 后台更新、只缓存 200、跨域放行；安装/激活策略保留。
      2) site-system.css / games/game-layout.css：页脚贴底 flex 规则（body flex 列 / main flex:1 0 auto /
@@ -56,9 +56,9 @@ function allHtml() {
   return out;
 }
 
-test('SW：CACHE_NAME=maomao-v162，注册注释与缓存代次一致', () => {
-  assert.match(SW, /const CACHE_NAME = "maomao-v162";/);
-  assert.match(SW, /\/sw\.js\?v=162/);
+test('SW：CACHE_NAME=maomao-v163，注册注释与缓存代次一致', () => {
+  assert.match(SW, /const CACHE_NAME = "maomao-v163";/);
+  assert.match(SW, /\/sw\.js\?v=163/);
   assert.doesNotMatch(SW, /CACHE_NAME = "maomao-v156"/);
   assert.doesNotMatch(SW, /\/sw\.js\?v=156/);
 });
@@ -78,7 +78,7 @@ test('SW：CORE_ASSETS 收敛为 20–40 项首屏外壳，只含本轮补画的
   for (const need of ['/', '/index.html', '/404.html', '/games.html',
     '/assets/icons/icon-tool-honeypot.png', '/assets/icons/icon-ui-index.png',
     '/site-system.css?v=29', '/site-pages.css?v=23', '/site-config.js?v=11', '/site-shell.js?v=35',
-    '/main.js?v=67', '/gate.js?v=6', '/site-icons.css?v=4', '/site-icons.js?v=2', '/manifest.json?v=2']) {
+    '/main.js?v=68', '/passkey-client.js?v=1', '/gate.js?v=6', '/site-icons.css?v=4', '/site-icons.js?v=2', '/manifest.json?v=2']) {
     assert.ok(list.includes(need), `CORE 缺少首屏必需项 ${need}`);
   }
   // 离线首页/外壳：首页+404+共享 css/js 都在，游戏页与博客页不预缓存（运行时缓存）

@@ -105,9 +105,9 @@
   var db = null;
   var booted = false;
 
-  // 工作台内置的六个标签（导航键与面板 id 一一对应：overview→tabOverview、posts→tabPosts…）。
+  // 工作台内置的八个标签（导航键与面板 id 一一对应：overview→tabOverview、posts→tabPosts…）。
   // 「访问记录」面板由共用组件 owner/visit-log.js 渲染；排行榜（/games/admin.html）与蜜罐（/owner/honeypot.html）是独立页面，不在这个数组里。
-  var TABS = ["overview", "posts", "ann", "messages", "people", "visits"];
+  var TABS = ["overview", "posts", "ann", "messages", "people", "visits", "security", "tokens"];
 
   /**
    * 把 Firebase 的英文错误码翻译成新手/站长能看懂的中文，绝不直接显示原始异常。
@@ -535,7 +535,7 @@
     try { q = new URLSearchParams(location.search); } catch (e) { return "overview"; }
     if (q.get("post")) return "posts";
     var t = q.get("tab");
-    if (t === "posts" || t === "ann" || t === "messages" || t === "people" || t === "visits") return t;
+    if (t === "posts" || t === "ann" || t === "messages" || t === "people" || t === "visits" || t === "security" || t === "tokens") return t;
     return "overview";
   }
   /**
@@ -594,6 +594,13 @@
     // 访问记录由共用组件按需加载：只有真站长本人切到这个标签时才发列表/统计请求。
     if (tab === "visits") {
       try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
+    }
+    // 2026-12-31：安全设置与 API Token 面板按需加载；同样只在真站长切到该标签时由组件用当前 ID Token 取数。
+    if (tab === "security") {
+      try { if (window.MMOwnerSecurity && typeof window.MMOwnerSecurity.activate === "function") window.MMOwnerSecurity.activate(); } catch (e) {}
+    }
+    if (tab === "tokens") {
+      try { if (window.MMOwnerApiTokens && typeof window.MMOwnerApiTokens.activate === "function") window.MMOwnerApiTokens.activate(); } catch (e) {}
     }
   }
   /**
@@ -679,6 +686,8 @@
       state.isOwner = false; state.dirty = false;
       clearSensitiveData();
       ["ownerGoogle", "ownerGithub", "ownerEmailBtn"].forEach(function (id) { var b = $(id); if (b) b.disabled = false; });
+      ownerAuthBusy = false;
+      setOwnerLoginMode("password");
       msg($("loginMsg"), "");
       setView("ownerLogin"); return;
     }
@@ -702,6 +711,12 @@
     // 直接带 ?tab=visits 打开时，访问记录组件按需加载；其它标签不触发它的请求。
     if (startTab === "visits") {
       try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
+    }
+    if (startTab === "security") {
+      try { if (window.MMOwnerSecurity && typeof window.MMOwnerSecurity.activate === "function") window.MMOwnerSecurity.activate(); } catch (e) {}
+    }
+    if (startTab === "tokens") {
+      try { if (window.MMOwnerApiTokens && typeof window.MMOwnerApiTokens.activate === "function") window.MMOwnerApiTokens.activate(); } catch (e) {}
     }
     // 四块数据并行读取，各自维护 loading/ok/error 状态并重绘总览与对应面板；全部是真实请求，不写假数据。
     loadPosts();
@@ -1819,6 +1834,44 @@
     if (r) r(!!ok);
   }
 
+  // ---------- 2026-12-31：站长邮箱入口通行密钥登录 ----------
+  // 站长中心只服务站长；邮箱提交先问后台（按 UID 判断）：已注册通行密钥就用 WebAuthn + Custom Token；
+  // 尚未注册的过渡阶段才允许旧邮箱密码（之后在安全设置注册并确认，再显式移除 password provider）。
+  var ownerAuthBusy = false;
+  var ownerEmailProbeSeq = 0;
+  var ownerEmailProbeTimer = null;
+
+  function setOwnerLoginMode(mode) {
+    var passkey = mode === "passkey";
+    var field = $("ownerPassField");
+    var hint = $("ownerPasskeyHint");
+    var btn = $("ownerEmailBtn");
+    var pass = $("ownerPass");
+    if (field) field.hidden = passkey;
+    if (hint) hint.hidden = !passkey;
+    if (btn) btn.textContent = passkey ? "使用通行密钥登录" : "用邮箱登录";
+    if (pass) {
+      if (passkey) pass.value = "";
+      else pass.setAttribute("autocomplete", "current-password");
+      if (passkey) pass.removeAttribute("required"); else pass.setAttribute("required", "");
+    }
+  }
+  function scheduleOwnerEmailProbe() {
+    if (ownerEmailProbeTimer) { clearTimeout(ownerEmailProbeTimer); ownerEmailProbeTimer = null; }
+    ownerEmailProbeSeq++;
+    var seq = ownerEmailProbeSeq;
+    var email = ($("ownerEmail") && $("ownerEmail").value || "").trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setOwnerLoginMode("password"); return; }
+    if (!window.MMPasskey || typeof window.MMPasskey.getLoginOptions !== "function") return;
+    ownerEmailProbeTimer = setTimeout(function () {
+      ownerEmailProbeTimer = null;
+      window.MMPasskey.getLoginOptions(email).then(function (res) {
+        if (seq !== ownerEmailProbeSeq || ownerAuthBusy) return;
+        setOwnerLoginMode(res && res.mode === "passkey" ? "passkey" : "password");
+      }).catch(function () {});
+    }, 350);
+  }
+
   // ---------- 绑定事件 ----------
   /**
    * 集中绑定页面上的所有事件监听（只绑一次，boot 时调用）。
@@ -1834,14 +1887,42 @@
       armWelcome();
       auth.signInWithPopup(new firebase.auth.GithubAuthProvider()).catch(function (err) { btn.disabled = false; msg($("loginMsg"), friendlyError(err), "owner-msg--error"); });
     });
-    // 邮箱密码登录：阻止表单默认提交（否则刷新页面），先检查两个字段非空，再禁用按钮防连点、armWelcome() 并发起邮箱密码登录；失败恢复按钮并显示中文错误。
-    $("ownerEmailForm").addEventListener("submit", function (e) {
+    // 2026-12-31：邮箱入口先探测登录方式；站长已注册通行密钥时只走系统验证，不再读取/提交密码；普通/过渡阶段才走原密码登录。
+    $("ownerEmail").addEventListener("input", scheduleOwnerEmailProbe);
+    $("ownerEmailForm").addEventListener("submit", async function (e) {
       e.preventDefault();
+      if (ownerAuthBusy) return;
       var email = $("ownerEmail").value.trim(), pass = $("ownerPass").value;
-      if (!email || !pass) { msg($("loginMsg"), "请填写邮箱和密码。", "owner-msg--error"); return; }
-      var btn = $("ownerEmailBtn"); btn.disabled = true; msg($("loginMsg"), "正在登录…");
-      armWelcome();
-      auth.signInWithEmailAndPassword(email, pass).catch(function (err) { btn.disabled = false; msg($("loginMsg"), friendlyError(err), "owner-msg--error"); });
+      if (!email) { msg($("loginMsg"), "请填写邮箱。", "owner-msg--error"); return; }
+      var btn = $("ownerEmailBtn");
+      ownerEmailProbeSeq++;
+      if (ownerEmailProbeTimer) { clearTimeout(ownerEmailProbeTimer); ownerEmailProbeTimer = null; }
+      if (!window.MMPasskey || typeof window.MMPasskey.getLoginOptions !== "function") {
+        msg($("loginMsg"), "登录服务暂时不可用，请刷新页面后再试。", "owner-msg--error");
+        return;
+      }
+      ownerAuthBusy = true; btn.disabled = true;
+      try {
+        var login = await window.MMPasskey.getLoginOptions(email);
+        if (login && login.mode === "passkey") {
+          setOwnerLoginMode("passkey");
+          msg($("loginMsg"), "请完成系统验证（指纹/面容或设备 PIN）…");
+          armWelcome();
+          await window.MMPasskey.completeLogin(login);
+          return;
+        }
+        setOwnerLoginMode("password");
+        if (!pass) { msg($("loginMsg"), "请填写邮箱和密码。", "owner-msg--error"); return; }
+        msg($("loginMsg"), "正在登录…");
+        armWelcome();
+        await auth.signInWithEmailAndPassword(email, pass);
+      } catch (err) {
+        var isPasskeyErr = !!(err && err.friendly && window.MMPasskey && typeof window.MMPasskey.errorMessage === "function");
+        msg($("loginMsg"), isPasskeyErr ? window.MMPasskey.errorMessage(err) : friendlyError(err), "owner-msg--error");
+      } finally {
+        ownerAuthBusy = false;
+        btn.disabled = false;
+      }
     });
     // 只读提示卡的退出按钮：直接退出，onAuthStateChanged 收到 null 后回到登录卡。
     $("readonlyLogout").addEventListener("click", function () { auth.signOut(); });

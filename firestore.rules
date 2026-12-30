@@ -136,6 +136,20 @@ service cloud.firestore {
     }
     // 留言 / 用户 / TTS 词表 / 偏好等均由 maomao-admin-api（Admin SDK）访问，客户端默认拒绝
     // 如未来前端需要直读，请单独按最小字段与 isOwner() 放开，而不是恢复 allow read/write: if true
+    // 【2026-12-31 站长通行密钥 / API Token】只由 maomao-admin-api Admin SDK 读写；客户端（含站长浏览器）永远不能直接读取
+    // 公钥/挑战/Token 哈希/审计记录。显式拒绝，避免未来误放宽默认兜底；管理只走站长浏览器 ID Token + 后端接口。
+    match /owner_passkeys/{docId} {
+      allow read, write: if false;
+    }
+    match /owner_passkey_challenges/{docId} {
+      allow read, write: if false;
+    }
+    match /owner_api_tokens/{docId} {
+      allow read, write: if false;
+    }
+    match /owner_api_audit/{docId} {
+      allow read, write: if false;
+    }
     // 【2026-12-28 访问日志 visit_logs】全站公开页面上报、站长后台查询的访问日志只允许后台 Admin SDK 读写。
     // 这里显式拒绝客户端直接读/写（即使未来有人误改默认兜底，也不会放开 IP/UA/屏幕等敏感聚合数据）；
     // 公开采集走 POST /api/visit-log，查询/删除/清空由后端 requireOwner 独立校验站长身份。

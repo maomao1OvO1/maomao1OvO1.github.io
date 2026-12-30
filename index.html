@@ -572,7 +572,7 @@
             <input id="lgEmail" class="lg-input" type="email" placeholder="邮箱" autocomplete="email" autocapitalize="off" spellcheck="false">
             <!-- 密码输入框（带小眼睛切换显示/隐藏；P1-3：label「密码」+ autocomplete 由 login.js/注册切换同步） -->
             <label class="mm-sr-only" for="lgPass">密码</label>
-            <div class="lg-pass-wrap">
+            <div class="lg-pass-wrap" id="lgPassWrap">
                 <input id="lgPass" class="lg-input" type="password" placeholder="密码" autocomplete="current-password">
                 <!-- 显示/隐藏密码小眼睛，togglePassEye('lgPass', this) -->
                 <button type="button" class="lg-eye" onclick="togglePassEye('lgPass', this)" aria-label="显示密码" aria-pressed="false" title="显示密码"><svg class="lg-eye-icon lg-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/></svg><svg class="lg-eye-icon lg-eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -585,11 +585,15 @@
             </div>
             <!-- 密码规则提示：两遍密码需一致且至少 6 位（注册时才显示） -->
             <div class="lg-pass-hint" id="lgPassHint" style="display:none;"><img class="mm-emoji-icon" src="/assets/icons/icon-privacy-lock.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 密码至少 6 位，两遍输入需保持一致</div>
+            <!-- 站长邮箱入口说明（2026-12-31）：仅当后台确认“该邮箱账号 UID 是站长且已注册通行密钥”时显示；普通账号不显示也不触发 WebAuthn。 -->
+            <div class="lg-pass-hint" id="lgOwnerPasskeyHint" hidden><img class="mm-emoji-icon" src="/assets/icons/icon-privacy-lock.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 站长账号使用通行密钥登录：点下方按钮后按系统提示完成验证（指纹/面容或设备 PIN，取决于设备）。不需要输入密码。</div>
             <!-- 无障碍 P1-4：可见错误/结果提示区（role=status + aria-live）；login.js 的 showLoginError() 写入文字并取消 hidden。
                  平时隐藏不占位；空提交/格式错误/Firebase 失败都在这里显示并聚焦到对应输入框。 -->
             <div id="loginGateMsg" class="lg-error" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-            <!-- 邮箱登录按钮：根据 emailMode 的 data-mode 判断是「登录」还是「注册」 -->
+            <!-- 邮箱登录按钮：根据 emailMode 的 data-mode 判断是「登录」还是「注册」；站长已注册通行密钥时文案变为「使用通行密钥登录」 -->
             <button class="lg-btn email" id="lgSubmit" onclick="emailLogin(document.getElementById('lgEmail').value, document.getElementById('lgPass').value, document.getElementById('emailMode').getAttribute('data-mode')==='signup')">邮箱登录</button>
+            <!-- 忘记密码（普通账号）：站长已注册通行密钥时隐藏；点击先由后台检查（站长禁止、Google/GitHub 专属提示原方式），再调 Firebase sendPasswordResetEmail。 -->
+            <button id="forgotPassBtn" type="button" class="lg-link" hidden onclick="forgotPassword()">忘记密码？</button>
             <!-- 邮箱验证提示：提醒用户去邮箱点确认链接，没收到查垃圾箱 -->
             <div class="lg-pass-hint" id="emailVerifyHint"><img class="mm-emoji-icon" src="/assets/icons/icon-mail-envelope.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 邮箱+密码登录需先在邮箱里点「确认」链接，验证通过后才能登进；没收到就翻<img class="mm-emoji-icon" src="/assets/icons/icon-ui-recycle.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">垃圾箱。</div>
             <!-- 登录/注册切换按钮：点击在「登录」和「注册」之间切换 toggleEmailMode() -->
@@ -629,6 +633,7 @@
     <!-- 只有站长能看到：进入统一站长中心（其他站长工具都在 /owner/ 里） -->
     <div class="acc-section" id="accOwnerSection" style="display:none;">
         <a class="acc-small acc-link" href="/owner/">进入站长中心 →</a>
+        <a class="acc-small acc-link" href="/owner/?tab=security">通行密钥与安全设置 →</a>
     </div>
 
     <!-- 区块：绑定其他登录方式（.acc-section 内的 #bindList 与 #bindEmailBox）—— #bindList 由 login.js 按当前账号已有 provider 动态生成绑定/解绑控件；邮箱绑定表单默认隐藏，输入 #bindEmail/#bindPass 后点「绑定邮箱」调 linkEmail()，会发 Firebase 验证邮件（下方提示去垃圾箱找）。不要改表单 id 或初始隐藏状态。 -->
@@ -693,17 +698,18 @@
 </div>
 
 <!-- 主页交互主逻辑（昵称、主题、彩蛋、加载兜底、登录门触发） -->
-<!-- 区块：首页交互主脚本（./main.js?v=67，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
-<script defer src="./main.js?v=67"></script>
+<!-- 区块：首页交互主脚本（./main.js?v=68，defer）—— 延迟到文档解析完成后执行：绑定 #theme-toggle 主题切换并读写 localStorage.theme，绑定 #avatar/#easter-egg 彩蛋和星尘粒子，往 #last-time 写访问时间、从内置 QUOTES 随机挑一句写 #quote（textContent 防注入），读取/保存 playerName 昵称，控制加载动画并注册 Service Worker；saveNickname() 就是本脚本提供给上方内联按钮的全局函数。它不做 Firebase 登录或留言发送。 -->
+<script defer src="./main.js?v=68"></script>
 
 <!-- ===== Firebase Auth SDK ===== -->
 <!-- 防火墙后端认证依赖：firebase-app-compat(核心) + firebase-auth-compat(认证)；
      加上项目各自的 firebase-config.js 与登录逻辑 login.js（defer 延迟执行） -->
-<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=31（defer）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=3（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=7（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
+<!-- 区块：Firebase 第三方 SDK 与认证脚本组（按现有顺序同步/延迟加载）—— 前两条来自 gstatic 的官方 Firebase JS SDK 9.23.0 compat 版，加载后暴露全局 firebase 对象（compat 是兼容命名空间的旧式入口，后面的脚本靠它初始化）；接着 firebase-config.js 提供项目配置，login.js?v=32（defer）、passkey-client.js?v=1（defer，站长通行密钥/登录方式探测）用这些初始化 Firebase Auth 并实现登录门/账号菜单/绑定改密，js/owner-welcome.js?v=3（defer）监听登录态、在站长主动登录后播一次欢迎；contact.js?v=7（defer）处理留言弹窗与补发队列，需要已登录用户。SDK 是第三方文件，不能编辑或改版本引用；若网络访问不到 gstatic，登录、留言等依赖它们的按钮会失效，但静态页面仍可读。 -->
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script src="firebase-config.js?v=2"></script>
-<script src="login.js?v=31" defer></script>
+<script src="/passkey-client.js?v=1" defer></script>
+<script src="login.js?v=32" defer></script>
 <!-- 2026-12-29：联机账号登录回跳——仅当 URL 带 onlineLogin=1 时打开登录弹窗并带 onlineAccount=1 返回原游戏页/房号；无参数不执行任何操作。 -->
 <script src="/js/online-login.js?v=1" defer></script>
 <script src="/js/owner-welcome.js?v=3" defer></script>

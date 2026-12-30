@@ -3,6 +3,40 @@
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
 > 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 后台未读角标 + API 卡片提示条修复轮：`sw.js` `maomao-v143`、`main.js?v=48`、`site-pages.css?v=23`、`owner/owner-nav.js?v=4`、`owner/owner.js?v=15`、`owner/visit-log.js?v=4`、`owner/visit-log.css?v=2`、`owner/honeypot.js?v=4`、`owner/owner-admin.css?v=5`、`owner/owner.css?v=7`、`site-config.js?v=9`、`site-shell.js?v=29`、`tts-web/sw.js` `tts-web-v42`）。
 
+## 2026-12-31 · 站长通行密钥 + 忘记密码 + API Token
+
+> 完整交付与覆盖清单见 [`owner-auth.md`](./owner-auth.md)。本节给站长中心使用者速查。
+
+### 登录门（主站）
+- 邮箱输入框保留；输入邮箱后前台会问后台“这个账号是不是站长 UID 且已注册通行密钥”：
+  - **已注册通行密钥的站长**：密码框隐藏，主按钮变为“使用通行密钥登录”，点击后由系统验证（指纹/面容或设备 PIN，取决于设备），验证通过后换 Firebase Custom Token 登录；不再读取/提交密码。
+  - **普通账号**：仍显示密码框并走原 Firebase 邮箱+密码登录，不触发 WebAuthn（只会多一次后台登录方式探测）。
+  - **站长尚未注册通行密钥（过渡阶段）**：后台返回 password，仍可用旧密码登录一次，进入站长中心注册通行密钥。
+- Google/GitHub 登录完全不触发登录方式探测/WebAuthn（站长用 Google/GitHub 也一样）。
+- 设备不支持/没有平台验证器/取消/超时：显示明确友好提示，不自动重试、不静默退回密码。
+- 站长在“邮箱 + 通行密钥”模式下不显示“忘记密码？”；账号菜单里的站长密码解绑/修改/绑定邮箱入口也已隐藏并在 `login.js` 里拦截，统一到「站长中心 → 安全设置」。
+
+### 忘记密码（普通账号）
+- 登录门邮箱表单下方新增“忘记密码？”：先调用后台 `/api/auth/password-reset/check`，再决定是否调用 Firebase `sendPasswordResetEmail`。
+- 普通账号：统一显示“如果该邮箱存在，已发送重置邮件，请查收（也看看垃圾箱）…”，60 秒冷却；`auth/too-many-requests` 提示稍后再试。
+- 仅 Google/GitHub 账号：不发邮件，提示使用原来的登录方式；站长账号：不发邮件，提示用通行密钥登录（后台按 UID 强制判定）。未注册邮箱与普通账号响应一致，不细分原因。
+- 前端只作体验约束；真正防止站长被邮箱重置的是后续移除 password provider（见安全设置）。
+
+### 安全设置（`/owner/?tab=security`）
+- 列出当前账号的通行密钥（名称/注册时间/最近使用/验证方式），可注册多个、删除；**删除前会再要求一次系统验证**（WebAuthn assertion），取消则不删。
+- “移除站长邮箱密码登录”：只在已有 **≥2 个通行密钥**，或 **1 个通行密钥 + Google/GitHub 备用** 时可用；点击后页内危险确认 + 再完成一次系统验证 → 后端移除 password provider 并 `revokeRefreshTokens`，前端退出登录，之后只能用通行密钥/Google/GitHub。本次**不会自动移除**，必须站长真实注册通行密钥并确认登录可用后手动执行。
+- 设备没有平台验证器时注册会明确提示，不会退回密码流程。
+
+### API Token（`/owner/?tab=tokens`）
+- 名称 + 有效期（7/30/90/365 天，默认 30 天，最长 365 天）+ 权限清单；**默认只勾选可用只读 scope**，写入需手动勾选；未接入后端的 scope 禁选并标“暂未接入后端（本次不覆盖）”；全选可用时出现“等于站长全部业务功能，请谨慎保管”警告。提供“全选可用 / 清空”。
+- 创建成功明文 `mm_owner_…` **只显示一次**：可复制，点“我已保存，关闭”或切走标签即清空；不写 localStorage/sessionStorage/console/隐藏字段；列表永远不返回明文/哈希。页面内注明确“管理员本人操作，无需审批”。
+- 列表可按名称、状态（全部/有效/已撤销/已过期）筛选；显示名称、权限中文摘要、创建/有效期/最近使用/撤销时间；单个撤销、全部撤销均页内危险确认，取消不发请求。
+- Token 只能按已授予 scope 调用业务站长 API；**不能**创建/查看/撤销 Token、不能管理通行密钥/登录，也不能调用普通用户接口。管理接口只接受站长浏览器 Firebase ID Token。
+
+### 本次不覆盖的站长功能（Token 不能直写 Firestore）
+- 排行榜成绩（`owner:scores.read/.write`）、呼吸灯/特殊名单（`owner:special.*`）、博客文章（`owner:blog.*`）、公告（`owner:announcement.*`）目前仍由前端登录态直接读写 Firestore；没有 `/api/owner/...` 后端接口，因此 API Token **不覆盖**，前端面板也不允许勾选这些 scope。
+- `owner:users.write`、`owner:honeypot.write` 当前没有对应站长后端写接口，同样不覆盖。现有 Firestore 规则没有放宽；Token 不会获得任何绕过前端直写数据库的能力。
+
 ## 2026-12-28 · 后台三栏真实未读角标 + API 余额卡片隐私提示条颜色修复
 
 - **导航角标**：`owner/owner-nav.js` v4 只对真实站长调用 `POST /api/owner/nav`（返回 `messages/honeypot/visits` 各自 `{count,capped}`）与 `POST /api/owner/nav/read`（只接受 `{section:"messages"|"honeypot"|"visits"}`，其他/多余字段 400）；旧 `/api/visit-log/alerts` 的 `alertsToday` 不再用于导航。0 不显示，1–99 显示真实数字，只有真实 >99 才显示 `99+`，不再出现两个栏目共用一个数字或刷新回 99+。

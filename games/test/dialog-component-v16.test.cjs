@@ -6,7 +6,7 @@
         （window.alert 同步返回 undefined，不再有“普通文字走原生”分支）；confirm/prompt 调用点全部迁移；
         运行时代码不含原生 confirm/prompt；页面加载 site-icons.js?v=2 / site-icons.css?v=4。
      2) 两枚新画图标 icon-tool-honeypot.png / icon-ui-index.png：96×96 RGBA 透明 PNG，MAP 命中（含变体写法），
-        进 SW 预缓存（CORE 29 项），owner/index.html 显式显示；textarea placeholder 不再有扩音器 emoji。
+        进 SW 预缓存（CORE 30 项），owner/index.html 显式显示；textarea placeholder 不再有扩音器 emoji。
      3) 浏览器：MMDialog 队列、标题/按钮/危险色、焦点默认与焦点圈闭、焦点归还、Esc/遮罩/关闭按钮取消、
         prompt 校验/Enter/取消 null、choice 返回值、滚动锁与 mm-dialog-open/close 事件、无原生 dialog。
      4) owner 页新图标引用/加载、MMIcon.html 把 🍯/🗂️/📇 换成新图标、可见文字没有裸露彩色 emoji。
@@ -172,7 +172,7 @@ test('静态：全站运行时页面 title/meta 无 emoji；未自动增强页�
   assert.ok(!hp.includes('🔒'), 'honeypot 不应再有原始锁 emoji');
 });
 
-test('静态：新图标为 96×96 RGBA PNG、MAP 命中、SW CORE 29 项预缓存并含版本号', () => {
+test('静态：新图标为 96×96 RGBA PNG、MAP 命中、SW CORE 30 项预缓存并含版本号', () => {
   for (const rel of [ICON_HONEY, ICON_INDEX]) {
     assert.ok(exists(rel), '缺少 ' + rel);
     const b = fs.readFileSync(path.join(ROOT, rel));
@@ -188,12 +188,12 @@ test('静态：新图标为 96×96 RGBA PNG、MAP 命中、SW CORE 29 项预缓�
   assert.ok(sw.includes('/assets/icons/icon-tool-honeypot.png'), 'SW CORE 缺蜂蜜罐图标');
   assert.ok(sw.includes('/assets/icons/icon-ui-index.png'), 'SW CORE 缺卡片索引图标');
   assert.ok(sw.includes('/site-icons.js?v=2') && sw.includes('/site-icons.css?v=4'));
-  assert.ok(sw.includes('const CACHE_NAME = "maomao-v162"'));
-  assert.ok(sw.includes('/main.js?v=67'));
+  assert.ok(sw.includes('const CACHE_NAME = "maomao-v163"'));
+  assert.ok(sw.includes('/main.js?v=68'));
   const core = /CORE_ASSETS = \[([\s\S]*?)\n\];/.exec(sw)[1];
   const list = [...core.matchAll(/^\s*"([^"]+)"/gm)].map((m) => m[1]);
-  assert.equal(list.length, 29, 'CORE 应为 29 项，实际 ' + list.length);
-  for (const must of ['/assets/icons/icon-tool-honeypot.png', '/assets/icons/icon-ui-index.png', '/site-icons.js?v=2', '/site-icons.css?v=4', '/main.js?v=67']) assert.ok(list.includes(must), 'CORE 缺 ' + must);
+  assert.equal(list.length, 30, 'CORE 应为 30 项，实际 ' + list.length);
+  for (const must of ['/assets/icons/icon-tool-honeypot.png', '/assets/icons/icon-ui-index.png', '/site-icons.js?v=2', '/site-icons.css?v=4', '/main.js?v=68']) assert.ok(list.includes(must), 'CORE 缺 ' + must);
 });
 
 // ---------------- 浏览器 ----------------
