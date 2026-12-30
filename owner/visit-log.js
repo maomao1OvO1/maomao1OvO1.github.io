@@ -732,10 +732,17 @@
   }
 
   /** 删除一条：先浏览器二次确认，成功后重读当前列表与概览。 */
-  function deleteItem(item, btn) {
+  async function deleteItem(item, btn) {
     if (!item || !item.id) { setNotice("这条记录缺少编号，刷新后再试。", "error"); return; }
+    if (btn && btn.disabled) return;
+    if (!state.ownerReady) return;
+    if (btn) btn.disabled = true;
     var ok = false;
-    try { ok = window.confirm("确定删除这条访问记录吗？删除后不能恢复。\nIP：" + (item.ip || "未知")); } catch (e) { ok = false; }
+    try {
+      ok = await window.MMDialog.confirm("确定删除这条访问记录吗？删除后不能恢复。\nIP：" + (item.ip || "未知"), { tone: "danger" });
+    } finally {
+      if (!ok && btn && btn.isConnected) btn.disabled = false;
+    }
     if (!ok) return;
     if (!state.ownerReady) return;
     if (btn) { btn.disabled = true; btn.textContent = "删除中…"; }
@@ -761,11 +768,17 @@
   }
 
   /** 清空全部：必须浏览器二次确认，接口还要求 confirm:true；成功后重新读取（可能是空状态）。 */
-  function clearAll() {
+  async function clearAll() {
     if (!state.ownerReady) return;
+    if (ui.clear && ui.clear.disabled) return;
+    if (ui.clear) ui.clear.disabled = true;
     var ok = false;
-    try { ok = window.confirm("确定清空全部访问日志吗？此操作不能恢复，蜜罐、留言、用户数据不会被删除。"); } catch (e) { ok = false; }
-    if (!ok) return;
+    try {
+      ok = await window.MMDialog.confirm("确定清空全部访问日志吗？此操作不能恢复，蜜罐、留言、用户数据不会被删除。", { tone: "danger" });
+    } finally {
+      if (!ok && ui.clear) ui.clear.disabled = false;
+    }
+    if (!ok || !state.ownerReady) return;
     setNotice("正在清空访问日志…", "");
     var epoch = state.seq;
     if (ui.clear) ui.clear.disabled = true;
@@ -1081,10 +1094,16 @@
   }
 
   /** 在 IP 详情里删除一条访问记录（二次确认 + visit-log/delete）；成功后重载详情并刷新主列表。 */
-  function deleteIpVisit(item, btn) {
+  async function deleteIpVisit(item, btn) {
     if (!item || !item.id) return;
+    if (btn && btn.disabled) return;
+    if (btn) btn.disabled = true;
     var ok = false;
-    try { ok = window.confirm("确定删除这条访问记录吗？删除后不能恢复。\nIP：" + (item.ip || state.ip || "未知")); } catch (e) { ok = false; }
+    try {
+      ok = await window.MMDialog.confirm("确定删除这条访问记录吗？删除后不能恢复。\nIP：" + (item.ip || state.ip || "未知"), { tone: "danger" });
+    } finally {
+      if (!ok && btn && btn.isConnected) btn.disabled = false;
+    }
     if (!ok) return;
     if (btn) { btn.disabled = true; btn.textContent = "删除中…"; }
     apiFetch("/api/visit-log/delete", { id: item.id }).then(function (res) {
@@ -1104,10 +1123,16 @@
   }
 
   /** 在 IP 详情里删除一条留言（二次确认 + 既有 feedback/delete）；不触碰蜜罐数据。 */
-  function deleteIpMessage(item, btn) {
+  async function deleteIpMessage(item, btn) {
     if (!item || !item.id) return;
+    if (btn && btn.disabled) return;
+    if (btn) btn.disabled = true;
     var ok = false;
-    try { ok = window.confirm("确定删除这条留言吗？删除后不能恢复。\nIP：" + (item.ip || state.ip || "未知")); } catch (e) { ok = false; }
+    try {
+      ok = await window.MMDialog.confirm("确定删除这条留言吗？删除后不能恢复。\nIP：" + (item.ip || state.ip || "未知"), { tone: "danger" });
+    } finally {
+      if (!ok && btn && btn.isConnected) btn.disabled = false;
+    }
     if (!ok) return;
     if (btn) { btn.disabled = true; btn.textContent = "删除中…"; }
     apiFetch("/api/feedback/delete", { id: item.id }).then(function (res) {

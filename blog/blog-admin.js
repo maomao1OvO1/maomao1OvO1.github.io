@@ -104,10 +104,18 @@
      * 副作用：window.confirm 二次确认 → 取当前用户 ID Token → 发 DELETE 请求 → 成功时移除卡片或跳回列表、调用 MM_BlogRefresh；
      *   失败时恢复按钮并把中文原因写进 toast。真正的权限由 firestore.rules 的 isOwner() 强制，前端隐藏只是体验。
      */
-    function deletePost(slug, title, opts) {
+    async function deletePost(slug, title, opts) {
       if (!slug) return;
-      // 二次确认：删除不可恢复；用户点取消就完全不发请求。返回这段时同步结束本次删除。
-      if (!window.confirm("确定删除《" + (title || slug) + "》吗？删除后不能恢复。")) return;
+      if (opts.btn && opts.btn.disabled) return;
+      // 站内危险红二次确认：删除不可恢复；取消就完全不发请求。弹窗打开前禁用触发按钮，防连点。
+      if (opts.btn) opts.btn.disabled = true;
+      var ok = false;
+      try {
+        ok = await window.MMDialog.confirm("确定删除《" + (title || slug) + "》吗？删除后不能恢复。", { tone: "danger" });
+      } finally {
+        if (!ok && opts.btn) opts.btn.disabled = false;
+      }
+      if (!ok) return;
       if (opts.btn) { opts.btn.disabled = true; opts.btn.textContent = "删除中…"; }
       // 用当前登录用户的 ID Token（Firebase 签发的身份令牌）作 Bearer 凭据；SDK 会在过期前自动刷新。规则还会核对 UID 与邮箱验证状态。
       // REST 的 DELETE 直接删文档；注意不经过站长中心，也不受静态文章影响（静态文章没有这些按钮）。

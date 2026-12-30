@@ -2,7 +2,7 @@
  * 【用途】声库实验室网页版的主线程脚本（Web Worker 在 tts-worker.js，主线程只通过 postMessage 与它通信）：
  *   管理输入、滑块、预计等待/剩余/完成时间、进度条（真实字节进度、速度与剩余时间、失败重试、取消下载）、
  *   试听与下载 WAV、读音纠正、清理模型缓存。音色（pitchShift）与音量（applyVolume）的采样处理与云端 tts.js 相同（照搬，保证听感一致）。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=32）。
+ * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=33）。
  *   整段代码包在立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
  *   本页对所有人公开，没有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后末尾直接 startWorker() 启动本地 Worker。
  * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
@@ -25,7 +25,7 @@
  * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
  *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好（ttsPrefs）与读音纠正文本（ttsLex）。
  * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=32 与 sw.js 的 VERSION（当前 tts-web-v40）及 CORE 里的 app.js?v=32 条目；
+ *   - 改本文件后同步递增 index.html 的 app.js?v=33 与 sw.js 的 VERSION（当前 tts-web-v40）及 CORE 里的 app.js?v=33 条目；
  *     改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
  *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与
  *     sw.js 的 MODELS_CACHE（tts-web-models-v7）配套；本文件的 TTS_MODELS_CACHE 也要与之一致，清缓存只按 tts-web-models-* 前缀删。
@@ -35,7 +35,7 @@
  *   - 下载进度只认 dl 里的真实字节：进度以 MODEL_TOTAL（MODEL_FILES 名义字节之和）为分母，下载中上限 99%，
  *     全部文件下载/拼接/交给 Worker 后才写 100%；失败（failed）与用户取消（cancelled）都保留 dl 的位置与字节，
  *     由「重试下载 / 继续下载」（同一个 #retryBtn 入口）接着下；旧下载链用 dl.gen 代次与 dl.cancelled 隔离。
- *   - 「清理模型缓存」经原生 confirm 确认后只删 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7），
+ *   - 「清理模型缓存」经全站统一页内 MMDialog.confirm 确认后只删 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7），
  *     不动页面静态缓存 tts-web-v*，更不动主站 maomao-v*；随后终止 Worker、重置模型状态并显示「重新下载模型」。
  *     下载中/模型准备中提示先取消或等待，合成中提示等合成结束，避免清理与在途请求/内存合成互相打架。
  */
@@ -892,38 +892,12 @@
       setStatus('清理模型缓存没成功，刷新页面后再试一次。', 'err');
     });
   }
-  /* 清理缓存确认对话框（无障碍 P2-9：原生 window.confirm 的按钮由系统绘制、页面不能命名，改成页内 <dialog>）：
-   *   - #clearDialog 是原生 <dialog class="tts-dialog">，showModal() 自带背景遮罩、Esc 取消与焦点陷阱；
-   *   - 「取消」按钮 value=cancel、「确定清理」按钮 value=ok，点后先记下 clearDialogResult，再由 <form method=dialog> 关闭对话框；
-   *   - 关闭后（close 事件）按结果处理：ok → 原来的 clearModelCache()；cancel / Esc → 只把「已取消清理」写进 #status；
-   *   - 关闭后焦点回到 #clearCacheBtn（读屏不会丢焦点）；
-   *   - 没有 <dialog> 支持（很旧的浏览器）时退回原生 confirm，行为与原版相同。 */
-  var clearDialog = $('clearDialog'), clearCancelBtn = $('clearCancelBtn'), clearOkBtn = $('clearOkBtn');
-  var clearDialogResult = '';   // '' 未点按钮（Esc/点遮罩关闭）→ 按取消处理；'ok' → 确认清理；'cancel' → 取消
-  function closeClearDialog(result) {
-    clearDialogResult = result || 'cancel';
-    try { clearDialog.close(); } catch (e) {}
-  }
-  if (clearDialog && typeof clearDialog.showModal === 'function') {
-    if (clearOkBtn) clearOkBtn.addEventListener('click', function () { clearDialogResult = 'ok'; });
-    if (clearCancelBtn) clearCancelBtn.addEventListener('click', function () { clearDialogResult = 'cancel'; });
-    // close 事件在 dialog 真正关闭后触发：统一回焦 + 按结果清理或写「已取消」。
-    clearDialog.addEventListener('close', function () {
-      var result = clearDialogResult || 'cancel';
-      clearDialogResult = '';
-      // 回焦放到下一拍：用「确定清理」提交关闭时，浏览器可能在 close 事件之后才把焦点复位，同步 focus 会被冲掉；
-      // 键盘回车确认时底层按钮可能已被卸载/状态变化，再补一次短延迟确保 focus 真正落到 #clearCacheBtn。
-      setTimeout(function () { if (clearCacheBtn) { try { clearCacheBtn.focus(); } catch (e) {} } }, 0);
-      setTimeout(function () {
-        if (clearCacheBtn && document.activeElement !== clearCacheBtn) { try { clearCacheBtn.focus(); } catch (e) {} }
-      }, 120);
-      if (result === 'ok') clearModelCache();
-      else setStatus('已取消清理，模型缓存没有改动。', '');
-    });
-  }
   /* 「清理模型缓存」点击：先拦截合成中/下载中/准备中（不让清理和在途请求或内存合成互相打架），
-   * 再打开页内确认对话框（#clearDialog）；取消确认或失败都不改状态。 */
-  if (clearCacheBtn) clearCacheBtn.addEventListener('click', function () {
+   * 再用全站统一页内弹窗 MMDialog.confirm（危险红，标题「清理模型缓存」，确定清理/取消）确认；
+   * 取消不改任何状态；原没有 <dialog> 的旧浏览器也走同一页内确认层（不再调用原生 confirm）。
+   * 打开前禁用按钮，确认后 clearModelCache() 自己负责置灰/恢复；旧弹窗 #clearDialog 与相关事件已移除。 */
+  if (clearCacheBtn) clearCacheBtn.addEventListener('click', async function () {
+    if (clearCacheBtn.disabled) return;
     if (syncing) {
       setStatus('正在合成，等合成结束后再清理模型缓存。', 'err');
       return;
@@ -932,17 +906,19 @@
       setStatus(dl.phase === 'downloading' ? '模型正在下载，先点「取消下载」再清理缓存。' : '模型正在准备，稍等一会儿再清理缓存。', 'err');
       return;
     }
-    if (clearDialog && typeof clearDialog.showModal === 'function') {
-      clearDialogResult = '';
-      try { clearDialog.showModal(); if (clearOkBtn) clearOkBtn.focus(); } catch (e) {}
-      return;
-    }
-    // 旧浏览器没有 <dialog>：退回原来的原生 confirm（文案不变）。
+    clearCacheBtn.disabled = true;
     var ok = false;
     try {
-      ok = window.confirm('确定清理模型缓存吗？清理后下次使用需要重新下载约 170MB 的模型。');
-    } catch (e) { ok = false; }
-    if (!ok) return;
+      ok = await window.MMDialog.confirm('确定清理模型缓存吗？清理后下次使用需要重新下载约 170MB 的模型。', {
+        title: '清理模型缓存',
+        tone: 'danger',
+        okText: '确定清理',
+        cancelText: '取消'
+      });
+    } finally {
+      if (!ok) clearCacheBtn.disabled = false;
+    }
+    if (!ok) { setStatus('已取消清理，模型缓存没有改动。', ''); return; }
     clearModelCache();
   });
   /* 「重新下载模型」点击（只在清理缓存后显示）：隐藏按钮并新建 Worker，Worker 随后会发 need-models，

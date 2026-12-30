@@ -24,7 +24,7 @@
   if (!b) return;
   // click 事件回调（无显式参数、无返回值；事件对象不使用）：副作用是改按钮文案、发请求，并可能打开 confirm/alert 或跳转。
   // 点击后先显示“正在检查…”给反馈；此时并没有禁用按钮，用户连点仍可再进一次回调，每次都是独立请求链，属原样保留的行为。
-  b.addEventListener('click', function(){
+  b.addEventListener('click', async function(){
     // 第二阶段：搜索/加载标识复用已批准的 icon-ui-search（原 🔎 与按钮里的写法 🔍 是同概念），
     // 用 MMIcon.set 输出 PNG + 纯文字，检查期间按钮仍保持原来的可读文案与点击区域。
     MMIcon.set(b, '🔍 正在检查…');
@@ -36,14 +36,14 @@
       // 回调参数 j：解析后的版本清单对象。先恢复按钮文字，再拼提示文案；version/versionCode 必填，日期/大小/更新说明若缺/空则省略对应行。
       // 用 confirm 让用户明确决定是否现在下载：取消什么都不做；确定才让 location.href 导航到 j.url（由静态清单配置），
       // 未配置 url 时退回同目录默认 APK。j 里字段来自本站清单而非用户输入，但仍需保证发布清单可信，别把 url 指向恶意文件。
-      .then(function(j){
+      .then(async function(j){
         MMIcon.set(b, '🔄 检查更新（看是否已是最新版）');
         var msg = '最新版本：v' + j.version + '（' + j.versionCode + '）'
                 + (j.date ? '\n发布时间：' + j.date : '')
                 + (j.size ? '\n安装包大小：' + j.size : '')
                 + (j.note ? '\n更新内容：' + j.note : '')
                 + '\n\n要现在下载吗？';
-        if (confirm(msg)){
+        if (await window.MMDialog.confirm(msg, { title: '检查更新', okText: '现在下载', cancelText: '取消' })){
           location.href = j.url || 'https://github.com/maomao1OvO1/maomao-td/releases/download/td-v9.22/maomao-td-latest.apk';
         }
       })

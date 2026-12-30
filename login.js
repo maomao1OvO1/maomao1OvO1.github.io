@@ -28,7 +28,7 @@
  */
 /* ----------------------------------------------------------------------------
    【被谁加载 / 依赖什么】目前首页 index.html 在文末依次加载兼容版 Firebase SDK、firebase-config.js?v=2、
-   login.js?v=30（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
+   login.js?v=31（defer，先解析完 DOM 再执行）。依赖全局 window.firebase（应用与认证模块）、
    window.FIREBASE_CONFIG、window.SITE_OWNER_UID；读写 localStorage 的 guestMode/authUser/__did；
    操作登录门（#loginGate/#gateStep1/#gateStep2）、账号按钮（#accountBtn/#accName/#accPhoto）、
    账号菜单（#accountMenu、#bindList、#bindEmailBox、#changePassBox 等）DOM。index.html 的内联 onclick
@@ -958,27 +958,41 @@ if(ownerSec) ownerSec.style.display = (window.MMOwner && window.MMOwner.isOwner 
 // 返回 undefined。auth 未初始化或没有当前用户时 alert 并早退。label 三元只用于提示文案，未知值也会显示“邮箱”。
 // 先 confirm 二次确认，用户取消就 return；随后 currentUser.unlink(providerId) 发远端请求，成功与否由 Firebase 判定。
 // 失败若不是 requires-recent-login 就在兜底里显示 err.message；这里不检查“最后一个登录方式”，也没有本地自动登出/清缓存。
-function unlinkProvider(providerId){
+let unlinkBusy = false;
+async function unlinkProvider(providerId){
+    if (unlinkBusy) return;
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }
     const label = providerId === "google.com" ? "Google" : providerId === "github.com" ? "GitHub" : "邮箱";
-    if(!confirm("确定解除绑定的 " + label + " 吗?")) return;
-    auth.currentUser.unlink(providerId)
-    .then(function(){
-        // unlink 的成功回调：无参数、无返回值；弹成功提示并用当前用户重绘账号菜单（updateAccountMenu 不写存储）。
-        alert("已解绑 " + label);
-        updateAccountMenu(auth.currentUser);
-    })
-    .catch(function(err){
-        // unlink 的失败回调：参数 err 是 Firebase 错误对象（含 code）；无返回值，只 alert。
-        // auth/requires-recent-login 表示敏感操作要求近期重新认证（防止被盗会话直接解绑），提示退出重登再试；
-        // 其它错误（例如该登录方式本来未绑定等）原样显示 err.message 或 err。
-        if(err.code === "auth/requires-recent-login"){
-            alert("安全起见：请先退出登录，重新登录一次，再解绑（解绑需要近期登录）");
-        }else{
-            alert("解绑失败：" + (err.message || err));
-        }
-    });
+    const uid = auth.currentUser.uid;
+    unlinkBusy = true;
+    try {
+        // 站内危险红确认：取消返回 false，不发 unlink 请求；确认期间防连点。
+        if(!(await window.MMDialog.confirm("确定解除绑定的 " + label + " 吗?", { tone: "danger" }))) { unlinkBusy = false; return; }
+        // 弹窗期间账号可能已变化：确认后再核对仍是同一登录用户。
+        if(!auth || !auth.currentUser || auth.currentUser.uid !== uid) { unlinkBusy = false; return; }
+        auth.currentUser.unlink(providerId)
+        .then(function(){
+            // unlink 的成功回调：无参数、无返回值；先重绘账号菜单再弹成功提示，保证提示出现前状态已稳定。
+            updateAccountMenu(auth.currentUser);
+            alert("已解绑 " + label);
+        })
+        .catch(function(err){
+            // unlink 的失败回调：参数 err 是 Firebase 错误对象（含 code）；无返回值，只 alert。
+            // auth/requires-recent-login 表示敏感操作要求近期重新认证（防止被盗会话直接解绑），提示退出重登再试；
+            // 其它错误（例如该登录方式本来未绑定等）原样显示 err.message 或 err。
+            if(err.code === "auth/requires-recent-login"){
+                alert("安全起见：请先退出登录，重新登录一次，再解绑（解绑需要近期登录）");
+            }else{
+                alert("解绑失败：" + (err.message || err));
+            }
+        })
+        .finally(function(){ unlinkBusy = false; });
+    } catch (e) {
+        unlinkBusy = false;
+        throw e;
+    }
 }
+
 
 // ===================== 绑定其他登录方式(账号关联) =====================
 
@@ -996,7 +1010,7 @@ function bindProvider(providerName){
         ? new firebase.auth.GoogleAuthProvider()
         : new firebase.auth.GithubAuthProvider();
     auth.currentUser.linkWithPopup(p)
-    .then(function(){ alert("已绑定 " + providerName); updateAccountMenu(auth.currentUser); })
+    .then(function(){ updateAccountMenu(auth.currentUser); alert("已绑定 " + providerName); })
     .catch(function(err){
         if(err.code === "auth/credential-already-in-use") alert("该登录方式已绑定到其他账号");
         else alert("绑定失败：" + (err.message || err));
@@ -1055,13 +1069,14 @@ function changePassword(){
     .then(function(){
         // 改密成功回调：无参数、无返回值；先提示用户，再清空三个密码框并强制 type="password"（复位之前可能点开的“显示密码”眼睛），
         // 最后隐藏 changePassBox。下面的 forEach 回调参数 id 是这三个输入框的 id，无返回值；只清 DOM，不碰 localStorage。
-        alert("🎉 密码修改成功！下次请用新密码登录");
         ["changeOldPass","changeNewPass","changeNewPass2"].forEach(function(id){
             const el = document.getElementById(id);
             if(el){ el.value = ""; el.type = "password"; }
         });
         const box = document.getElementById("changePassBox");
         if(box) box.style.display = "none";
+        // 先清空密码框并收起面板，再弹成功提示（页内提示不阻塞，避免关闭后补执行一次状态修改）。
+        alert("🎉 密码修改成功！下次请用新密码登录");
     })
     .catch(function(err){
         // 失败回调：参数 err 是 Firebase 错误，无返回值；按 err.code 区分：旧密码错（含新版 invalid-credential）、

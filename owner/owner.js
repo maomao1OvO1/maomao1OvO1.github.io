@@ -45,7 +45,7 @@
    */
   function $(id) { return document.getElementById(id); }
   // 二次确认对话框的四个固定节点，askConfirm() / closeConfirm() 与 bindEvents() 使用；
-  // dialog 可能为 null（很老的浏览器没有原生 dialog 时退回 window.confirm）。
+  // dialog 可能为 null（很老的浏览器没有原生 dialog 时改用统一页内 MMDialog.confirm）。
   var dialog = $("ownerDialog");
   var dialogText = $("dialogText");
   var dialogOk = $("dialogOk");
@@ -1789,11 +1789,17 @@
    * @param {string} text 对话框正文（必须是纯文本，用 textContent 写入）
    * @param {string} [okLabel] 确认按钮的文字（如「删除」「离开」），缺省「确认」
    * @returns {Promise<boolean>} 用户点确认 resolve(true)，取消或 Esc resolve(false)。
-   * 浏览器不支持 dialog.showModal 时退回 window.confirm（同步结果包装成 Promise）；同一时刻只保留一个待处理确认。
+   * 浏览器不支持 dialog.showModal 时改用统一页内 MMDialog.confirm（Promise<boolean>）；同一时刻只保留一个待处理确认。
    */
   function askConfirm(text, okLabel) {
     return new Promise(function (resolve) {
-      if (!dialog || typeof dialog.showModal !== "function") { resolve(window.confirm(text)); return; }
+      if (!dialog || typeof dialog.showModal !== "function") {
+        // 旧浏览器没有 <dialog>：改用全站统一页内确认层 MMDialog（不再调用原生 confirm）；
+        // 没有 site-icons.js 的极端情况下按取消处理（不执行危险操作）。
+        if (window.MMDialog && typeof window.MMDialog.confirm === "function") { window.MMDialog.confirm(text, { tone: "danger" }).then(resolve); }
+        else resolve(false);
+        return;
+      }
       dialogText.textContent = text;
       dialogOk.textContent = okLabel || "确认";
       state.confirmResolve = resolve;

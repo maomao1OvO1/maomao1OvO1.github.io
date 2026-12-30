@@ -18,7 +18,7 @@
 window.addEventListener("load", function(){
     // forEach 回调参数 src：要注入的脚本相对地址（已带版本查询串，防旧缓存）；返回值无。
     // 每项创建独立 <script>，el.async=true 表示下载完成就执行（不保证两者先后），追加到 body 后由浏览器发起加载。
-    ["weather.js?v=6", "tokens.js?v=4"].forEach(function(src){
+    ["weather.js?v=7", "tokens.js?v=4"].forEach(function(src){
         var el = document.createElement("script");
         el.src = src;
         el.async = true;
