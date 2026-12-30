@@ -18,8 +18,8 @@
      【入口与共享资源】从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
        共享脚本：/site-config.js?v=11、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=8（reportScore 上报）、
        katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
-       /site-shell.js?v=35（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=28、
-       /site-icons.css?v=1 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
+       /site-shell.js?v=35（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29、
+       /site-icons.css?v=2 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
        startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、endGame()、
@@ -65,11 +65,8 @@
 
 
 <style>
-/* 区块总览：本页内联 CSS 分为「页面基础、返回入口、棋盘与媒体查询、棋盘格子、棋子、按钮、统计条、深色覆盖」几块；
-   全站背景/响应式/外壳样式来自外链 css，这里只放围棋页私有样式与颜色。 */
 
-/* 区块：页面基础 —— body
-   页面居中、Arial 字体、禁用文字选中（连续点击棋盘不会选到文字）；深色主题覆盖见下方 body.dark-mode。 */
+
 body {
 
     text-align: center;
@@ -79,45 +76,21 @@ body {
     user-select: none;
 
 }
-
-
-/* 区块：棋盘容器 —— .board
-   19×19 的 CSS Grid（列/行各 repeat(19,1fr)），木色底 #dca85d，内边距 10px；宽度 min(360px, calc(100vw - 40px)) 让窄屏收缩、
-   桌面仍是最多 360px（上方 2026-10-15 的注释记录了以前写死 360px 导致 320px 屏横向溢出的教训）；
-   height:auto + aspect-ratio:1/1 让高度跟着宽度等比，格子自动缩成正方形；box-sizing:border-box 把 padding 算进宽度。
-   【2026-12-27 修正：棋子落在交叉点上】旧样式的棋盘线来自每个 .cell 的 1px 边框，线在格子边界；
-   而 .stone 绝对定位在格子中心 → 棋子圆心落在方格中心而不是交叉点。现在 .cell 去掉边框，棋盘线改由内容区内的
-   内联 SVG .go-lines 线层绘制（2026-12-28 修复：线层不再直接挂在 .board 背景上）：
-     · .go-lines 绝对定位在内容区（left/top:10px，宽高 100% - 20px），恰好覆盖 19×19 个 .cell，不进入 padding，pointer-events:none 不抢点击；
-     · viewBox="0 0 19 19" + preserveAspectRatio="none"：第 k 条竖线在 x=k+0.5，第 k 条横线在 y=k+0.5，
-       而第 k 个 .cell 的中心 = (k+0.5) × 格距，所以横竖各 19 条线都穿过格子中心；
-     · 线层没有 padding，38 条线只画在自己的内容区内，不会在右/下 padding 里多出第 20 条线；
-       外框线到木板边缘的距离 = 10px padding + 半格，上下左右对称；
-     · 星位 .cell.star::before 用 left/top:50% 画在格心，棋子 .stone 用 top/left:50% + translate(-50%,-50%) 居中在格心。
-   结论：线、棋子圆心、星位、点击热区（.cell 的整个方形区域，即最近的交叉点，另有 .board padding 的最近点回退）四者共用一个坐标——格子中心。
-   亮/暗主题共用同一块木色棋盘（#dca85d 底 + #333 线）；黑子 #1E1929、白子 #FBF9FE 带 1px #555 描边，两种主题都可辨。 */
-/* ===== 棋盘 ===== */
-
 .board {
 
     margin:40px auto;
 
     position:relative;
 
-    /* 2026-10-15 修（手机端适配）：原来是死值 width:360px; height:360px，
-       320px 宽的窄屏上会把整页顶宽 48px（实测：文档宽 368 / 视口 320）。
-       改成「最多 360px、随视口收缩」—— 桌面端仍然是 360px（视觉零变化），
-       窄屏则缩到视口内。棋盘内部是 grid + repeat(19,1fr)，格子会自己等比变小，
-       不用改；min() 里的 40px 是给左右各留 20px 边距。 */
+    
     width:min(360px, calc(100vw - 40px));
 
-    /* 高度不再写死：原来写死 360px，宽度一缩就变成长方形。
-       aspect-ratio 让高度始终跟着宽度走，两边都是正方形。 */
+    
     height:auto;
 
     aspect-ratio:1 / 1;
 
-    /* 棋盘底色只铺木色；线由下方内联 SVG .go-lines 画在内容区，不进入 padding */
+    
     background-color:#dca85d;
 
     display:grid;
@@ -131,11 +104,6 @@ body {
     box-sizing: border-box;
 
 }
-
-/* 棋盘线层：内联 SVG 只覆盖 10px padding 以内的 19×19 内容区（与 .cell 内容区完全重合），
-   viewBox 0 0 19 19 的坐标 0.5..18.5 正好落在 19 个格子的中心；pointer-events:none 不抢点击，
-   vector-effect:non-scaling-stroke 让线宽固定 1px。相比把渐变 tile 直接铺在 .board 背景上，
-   线层不会进入 padding，不会在右/下多出第 20 条线，也不会因整数像素取整少画一条。 */
 .go-lines {
 
     position:absolute;
@@ -155,7 +123,6 @@ body {
     overflow:visible;
 
 }
-
 .go-lines line {
 
     stroke:#333;
@@ -165,33 +132,11 @@ body {
     vector-effect:non-scaling-stroke;
 
 }
-
-/* 区块（历史媒体查询，2026-12-27 已移除）：这里原本有一段 @media (max-width:400px){ .stone{ width:12px; height:12px } }，
-   想在窄屏把固定 18px 的棋子缩到 12px。但它写在后面 .stone 基础规则（18px）之前，两者选择器权重相同，
-   同权重后写者生效 → 12px 实际从来没有生效（既有样式顺序问题）。
-   现在 .stone 的宽高改成 92% 百分比（相对每个 .cell 的格距，见下方），桌面与手机都随棋盘等比缩放，
-   不再需要这段固定像素的媒体查询；若保留它反而会在窄屏把棋子压成固定 12px、与格距脱节，所以整段删除并留此注记。 */
-
-
-
-/* 区块：棋盘格子 —— .cell
-   【2026-12-27】去掉了原来的 1px #333 边框：线已改由 .go-lines SVG 线层画在每格中心（见上方“棋盘容器”说明），
-   若保留边框线会跑到格子边界上、与交叉点错开。现在 .cell 只是不可见的命中热区 + 定位父级：
-   position:relative 让内部的 .stone（absolute + top/left 50% + translate）相对格子中心定位；
-   361 个格子由主脚本用 for 循环按行优先创建并绑定 onclick，点击任何一格都映射到该格中心这个最近的交叉点；
-   .board 的 10px padding 空白区也会按最近交叉点夹取到 0..18 落子（见 goBoardClick），不会有“表层的线点不动”。
-   格子自身没有边框后，每个 .cell 的实际宽高就是格距，百分比定位/尺寸都以它为基准。 */
 .cell {
 
     position:relative;
 
 }
-
-/* 区块：星位 —— .cell.star::before
-   19 路围棋标准 9 个星位：第 4/10/16 路（下标从 0 起是 3/9/15）两两组合，共 3×3 个，正中心 (9,9) 为天元。
-   主脚本创建格子时按坐标给这些 .cell 加 .star 类，这里用 ::before 在格子正中心画小圆点：
-   left/top:50% + translate(-50%,-50%) 把圆心钉在格心，即横竖线交叉点；宽高 24%（相对格距，约 4.3px）自适应缩放。
-   颜色 #333 与棋盘线一致；pointer-events:none 不抢点击；.stone 的 z-index:1 保证有子时棋子盖住星位点。 */
 .cell.star::before {
 
     content:"";
@@ -215,18 +160,6 @@ body {
     pointer-events:none;
 
 }
-
-
-
-/* 区块：棋子 —— .stone / .black / .white
-   .stone 为圆形（border-radius:50%），绝对定位到格心；.black 深色底 #1E1929；.white 暖白底 #FBF9FE + 1px #555 边便于和木色棋盘区分。
-   【2026-12-27】宽高由固定 18px 改为 92%（相对格距）：桌面 360px 棋盘格距约 17.895px → 棋子约 16.46px；
-   390px 手机棋盘 350px → 格距约 17.368px → 棋子约 15.98px；始终略小于格距（留出约 8% 缝隙），相邻棋子不重叠、
-   也不会因为固定像素在手机上顶到相邻交叉点。box-sizing:border-box 把白棋的 1px 描边算进直径，黑白棋子外径一致
-   （旧写法 content-box 下白棋实际是 18+2=20px）。top/left:50% + translate(-50%,-50%) 让圆心与格子中心（交叉点）重合；
-   z-index:1 让棋子位于星位 ::before 之上。 */
-/* ===== 棋子 ===== */
-
 .stone {
 
     width:92%;
@@ -248,17 +181,11 @@ body {
     z-index:1;
 
 }
-
-
-
 .black {
 
     background:#1E1929;
 
 }
-
-
-
 .white {
 
     background:#FBF9FE;
@@ -266,43 +193,8 @@ body {
     border:1px solid #555;
 
 }
-
-
-
-/* 区块：按钮 —— button / .mode-buttons button
-   本页所有 button 的圆角无边框样式（上间距 15px、内边距 10px 20px、pointer 光标）；.mode-buttons 内按钮改成更紧凑的 10px 5px 间距。
-   重置统计按钮另有内联浅红样式（优先级更高）；深色模式按钮见下方覆盖。 */
-/* ===== 按钮 ===== */
-
-button {
-
-    margin-top:15px;
-
-    padding:10px 20px;
-
-    border-radius:20px;
-
-    border:none;
-
-    cursor:pointer;
-
-}
-
-
-
-.mode-buttons button{
-
-    margin:10px 5px;
-
-}
-
-
-
-/* 区块：统计条 —— #stats
-   由 updateStatsDisplay() 用 innerHTML 写入当前模式的黑白胜场（来源 localStorage["go_stats_v2"]）；背景透明融入全站背景。
-   width:100% + box-sizing:border-box + clear:both 防止窄屏横向溢出。 */
-/* ===== 统计显示（透明） ===== */
-
+button{margin-top:15px}
+.mode-buttons button{margin:10px 5px}
 #stats{
 
     display: block;
@@ -326,14 +218,6 @@ button {
     box-sizing: border-box;
 
 }
-
-
-
-/* 区块：深色主题覆盖 —— body.dark-mode / .dark-mode button
-   默认深色：只有明确保存 localStorage["theme"] === "light" 才不加 .dark-mode；
-   否则由 body 开头的 data-mm-theme-sync 首帧同步脚本与内联主题脚本加类。只影响本页背景、文字与按钮配色。 */
-/* ===== 深色模式 ===== */
-
 body.dark-mode{
 
     background:#121212;
@@ -341,56 +225,26 @@ body.dark-mode{
     color:#FBF9FE;
 
 }
-
-
-
-/* 区块（2026-12-27 无障碍修复）：页面地标、棋盘键盘焦点、坐标落子面板。
-   页面原来的 .mm-back-home 固定胶囊在 site-shell.js 注入顶栏后会被移进顶栏；
-   这里把正文包进 header/main/footer，并补一个本页私有的「跳到棋盘 / 跳到状态」快捷链接（.go-skip，
-   只在键盘聚焦时露出，含 target=_blank 无关、不置顶）与坐标落子表单（#goCoord 等）。
-   高度用 44px 起步，满足触控目标；坐标表单的输入框/按钮/错误提示都带 ≥4.5:1 的文字对比。 */
-
-/* 跳到正文快捷链接：默认视觉隐藏（1px 剪裁），键盘 Tab 聚焦时出现在左上角、可见且有焦点环 */
 .go-skip{position:absolute;left:8px;top:-200px;z-index:2000;background:#FBF9FE;color:#1E1929;padding:10px 16px;border-radius:10px;font-size:16px;text-decoration:underline;}
 .go-skip:focus{top:8px;}
 body.dark-mode .go-skip{background:#FBF9FE;color:#1E1929;}
-
-/* 页面地标容器：不改变子元素的视觉样式，只给读屏/键盘提供 header/main/footer 结构。
-   header 里的 h1/说明/模式按钮/状态区保持原有居中排版；main 里放统计之外的棋盘与坐标落子表单。 */
 .go-header,.go-main,.go-footer{display:block;}
-/* 无障碍行包装：role=row 的 .grow 用 display:contents，子格直接参与 .board 的 19×19 网格，视觉零变化。 */
 .grow{display:contents;}
-
-/* 棋盘可聚焦格：roving tabindex 只让当前格 tabindex=0；:focus-visible 画 3px 高对比焦点环，
-   亮色主题用深紫 #1E1929（对木底与浅底 ≥3:1），暗色主题用亮蓝 #8ab4ff（对深底 ≥3:1）。
-   焦点环用 outline + 负 offset 尽量不压住相邻格，并加 z-index 提到 .stone 之上。 */
 .board .cell:focus-visible{outline:3px solid #1E1929;outline-offset:-3px;z-index:3;border-radius:3px;}
 body.dark-mode .board .cell:focus-visible{outline-color:#8ab4ff;}
 .board .cell:focus:not(:focus-visible){outline:none;}
-
-/* 坐标落子表单：可见 <label> + 输入框 + 44px 按钮；窄屏换行不横向溢出。 */
 #goCoordForm{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 10px;width:min(420px,100%);margin:8px auto 12px;padding:10px 8px;box-sizing:border-box;}
 #goCoordForm label{font-size:16px;}
 #goCoordInput{min-height:44px;min-width:0;width:min(210px,100%);padding:8px 12px;box-sizing:border-box;border-radius:10px;border:2px solid #6543a5;background:#FBF9FE;color:#1E1929;font-size:16px;}
 body.dark-mode #goCoordInput{background:#1E1929;color:#FBF9FE;border-color:#B9B0CC;}
 #goCoordInput:focus-visible{outline:3px solid #1E1929;outline-offset:2px;}
 body.dark-mode #goCoordInput:focus-visible{outline-color:#8ab4ff;}
-#goCoordForm button{margin-top:0;min-height:44px;min-width:44px;}
+#goCoordForm button{margin-top:0}
 .go-coord-msg{margin:0 0 8px;font-size:15px;min-height:1.3em;}
 .go-footer{text-align:center;}
 .go-footer-link{display:inline-block;min-height:44px;line-height:44px;padding:0 8px;color:#6543a5;text-decoration:underline;}
 body.dark-mode .go-footer-link{color:#D9CCF5;}
-/* 状态区在亮/暗下的文字颜色；role=status 的播报靠内容变化触发，不用 aria-live 嵌套。 */
 #status{margin:6px auto 4px;}
-
-
-/* ============================================================================
-   2026-12-29 第二阶段 C 组：围棋游戏内美术 · 星屑软陶（第一版）
-   范围：只作用于本页（body.go-page）。不改共享 game-layout/game-ui/
-   online-client/game-sfx；不改 19×19 棋盘、.go-lines 线层、点击坐标/落子/
-   提子/劫争/AI/KataGo 与联机逻辑；只换视觉：木底/外框/线色/星位/棋子/面板/按钮。
-   棋子尺寸仍为 .stone 92%（外径一致），白子暖白无中心点+高光+深棕描边（与五子棋一致）。
-   ========================================================================== */
 body.go-page{
   --go-ink:#2A1635; --go-ink-2:#5B456D; --go-muted:#6B587E;
   --go-gold:#B16F1F; --go-gold-bright:#F2C97B; --go-gold-soft:rgba(242,201,123,.40);
@@ -401,7 +255,6 @@ body.go-page{
   --go-line:#3D2238; --go-star:#3D2238;
   --go-field:#FFFCF6; --go-field-border:#6A3C93; --go-focus:#1D5F6B;
 }
-/* 亮色：奶油紫星屑底 */
 html[data-theme="light"] body.mmg-page.go-page:not(.dark-mode){
   background-color:#F1E7FA !important;
   background-image:
@@ -416,7 +269,6 @@ html[data-theme="light"] body.mmg-page.go-page:not(.dark-mode){
   background-position:center,center,center,12px 18px,118px 78px,center !important;
   background-attachment:fixed !important;
 }
-/* 暗色：深紫/梅子底 + 星屑（金/青绿小点） */
 html[data-theme="dark"] body.mmg-page.go-page{
   --go-ink:#F7EDFF; --go-ink-2:#CEBCE2; --go-muted:#B7A5CE;
   --go-gold:#F2C97B; --go-gold-bright:#FFD994; --go-gold-soft:rgba(255,217,148,.24);
@@ -439,7 +291,6 @@ html[data-theme="dark"] body.mmg-page.go-page{
 }
 html[data-theme="dark"] body.mmg-page.go-page,
 html[data-theme="dark"] body.mmg-page.go-page.dark-mode{ color:var(--go-ink); }
-/* ---------- 棋盘：软陶木底 + 梅子外框；线层/星位坐标完全沿用 ---------- */
 body.go-page .board{
   width:min(420px, calc(100vw - 44px)); margin:12px auto 10px;
   background-color:#DDA765;
@@ -465,8 +316,6 @@ html[data-theme="dark"] body.go-page .board{
 }
 body.go-page .go-lines line{ stroke:var(--go-line,#3D2238); stroke-width:1.1; }
 body.go-page .cell.star::before{ background:var(--go-star,#3D2238); width:26%; height:26%; }
-/* 棋子：黑=深色圆子（高光/内阴影），白=暖白无中心点+深棕描边（与五子棋白子口径一致）；
-   宽高仍为 .stone 92%，不改尺寸、圆心与点击热区。 */
 body.go-page .stone{ transition:none; }
 body.go-page .black{
   background:radial-gradient(circle at 34% 28%, #7C668F 0%, #4A355F 32%, #241633 64%, #0D0716 100%);
@@ -485,7 +334,6 @@ body.go-page .white{
 }
 body.go-page .board .cell:focus-visible{ outline:3px solid var(--go-focus); outline-offset:-3px; z-index:3; border-radius:3px; }
 html[data-theme="dark"] body.go-page .board .cell:focus-visible{ outline-color:#8ab4ff; }
-/* ---------- 坐标落子/重开/结束：毛玻璃面板 + 青釉/金/莓粉软陶按钮 ---------- */
 body.go-page .go-play-panel{
   width:min(560px, calc(100% - 16px)); margin:8px auto 8px; padding:10px 12px 12px; text-align:center;
 }
@@ -501,52 +349,11 @@ body.go-page #goCoordInput{
   box-shadow:inset 0 2px 4px rgba(60,30,90,.12);
 }
 html[data-theme="dark"] body.go-page #goCoordInput{ color:#FBF4E8; }
-body.go-page #goCoordForm button[type="submit"]{
-  margin:0 !important; min-height:44px; padding:0 16px;
-  border:1px solid rgba(255,255,255,.32); border-radius:13px;
-  font-family:inherit; font-size:14px; font-weight:800; color:#FFF7E8;
-  background:
-    radial-gradient(circle at 22% 6%, rgba(255,255,255,.32), transparent 46%),
-    linear-gradient(172deg, #349E95, #16716E);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
-    0 4px 0 #0B4242, 0 8px 14px rgba(8,40,38,.2);
-  text-shadow:0 1px 0 rgba(0,20,18,.3);
-}
-body.go-page .go-play-panel > button[onclick="restartGame()"]{
-  margin:6px 5px 0 !important; min-height:46px; padding:0 22px;
-  border:1px solid rgba(255,255,255,.5); border-radius:14px;
-  font-family:inherit; font-size:15px; font-weight:900; letter-spacing:.02em; color:#29172F;
-  background:
-    radial-gradient(circle at 22% 6%, rgba(255,255,255,.5), transparent 46%),
-    linear-gradient(172deg, #F2C87E, #C18B43);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.55), inset 0 -3px 0 rgba(108,70,27,.28),
-    0 4px 0 #6C461B, 0 9px 16px rgba(40,22,6,.24);
-}
-body.go-page .go-play-panel > button[onclick="endGame()"]{
-  margin:6px 5px 0 !important; min-height:46px; padding:0 20px;
-  border:1px solid rgba(255,255,255,.42); border-radius:14px;
-  font-family:inherit; font-size:15px; font-weight:900; letter-spacing:.02em; color:#FFF7EC;
-  background:
-    radial-gradient(circle at 22% 6%, rgba(255,255,255,.34), transparent 46%),
-    linear-gradient(172deg, #D26380, #98314F);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
-    0 4px 0 #531A32, 0 9px 16px rgba(40,10,30,.24);
-}
-/* 2026-12-29：本地认输按钮（蓝紫软陶，与重开金色/结束莓粉区分；终局/联机禁用时降低不透明度）。 */
-body.go-page .go-play-panel > button[onclick="resignGame()"]{
-  margin:6px 5px 0 !important; min-height:46px; padding:0 20px;
-  border:1px solid rgba(255,255,255,.42); border-radius:14px;
-  font-family:inherit; font-size:15px; font-weight:900; letter-spacing:.02em; color:#FFF7EC;
-  background:
-    radial-gradient(circle at 22% 6%, rgba(255,255,255,.34), transparent 46%),
-    linear-gradient(172deg, #8FA7E8, #5669B0);
-  box-shadow:inset 0 2px 0 rgba(255,255,255,.3), inset 0 -3px 0 rgba(0,0,0,.16),
-    0 4px 0 #2E3A70, 0 9px 16px rgba(20,26,60,.24);
-}
-html body.go-page .go-play-panel > button[onclick="resignGame()"]{ color:#FFF7EC !important; border-color:rgba(255,255,255,.42) !important; font-weight:900 !important; }
-body.go-page .go-play-panel > button[onclick="resignGame()"]:disabled{ opacity:.5; cursor:not-allowed; filter:grayscale(.25); }
+body.go-page #goCoordForm button[type="submit"]{margin:0 !important}
+body.go-page .go-play-panel > button[onclick="restartGame()"]{margin:6px 5px 0 !important}
+body.go-page .go-play-panel > button[onclick="endGame()"]{margin:6px 5px 0 !important}
+body.go-page .go-play-panel > button[onclick="resignGame()"]{margin:6px 5px 0 !important}
 body.go-page .go-coord-msg{ margin:2px 0 2px; min-height:1.3em; font-size:13px; line-height:1.5; color:var(--go-ink-2); }
-/* ---------- 说明面板与页脚 ---------- */
 body.go-page .go-help-panel{
   width:min(640px, calc(100% - 16px)); margin:8px auto 14px; padding:10px 14px; text-align:left;
 }
@@ -555,57 +362,27 @@ body.go-page .go-board-help{
   font-family:inherit; font-size:12.5px !important; line-height:1.68;
   color:var(--go-ink-2); text-align:left;
 }
-/* 2026-12-29：规则说明（details）与认输按钮说明 */
 body.go-page .go-rules{ border-top:1px dashed rgba(255,255,255,.22); padding-top:5px; margin-top:6px !important; }
 body.go-page .go-rules summary{ cursor:pointer; font-weight:700; color:var(--go-ink); }
 body.go-page .go-rules p{ margin:4px 0 !important; }
 body.go-page .go-footer-link{ color:var(--go-gold); font-weight:700; }
 html[data-theme="dark"] body.go-page .go-footer-link{ color:#EBCB93; }
 body.go-page .go-skip{ background:#FFF7E8; color:#2A1635; }
-/* ---------- 响应式 ---------- */
 @media (max-width: 470px){
-  body.go-page .go-header{ width:calc(100% - 16px); padding:8px 10px 11px; border-radius:22px; }
-  body.go-page .go-header::after{ right:14px; top:12px; width:13px; height:13px; }
-  body.go-page .go-header::before{ left:12px; top:12px; width:6px; height:6px; }
-  html body.go-page .go-header h1{ margin:0 auto 4px !important; font-size:24px !important; }
-  html body.go-page .go-header h1 img{ width:42px !important; height:42px !important; }
-  body.go-page .mode-buttons{ gap:6px; }
-  body.go-page .mode-buttons button{ padding:0 11px; font-size:13px; }
-  body.go-page #status{ font-size:14px; padding:5px 13px; }
-  body.go-page .go-score-panel{ padding:8px 10px; gap:6px 10px; }
-  body.go-page #stats{ font-size:13px; }
-  body.go-page .board{ margin:10px auto 8px; }
-  body.go-page .go-play-panel{ padding:8px 10px 10px; }
-  body.go-page .go-help-panel{ padding:9px 11px; }
-  body.go-page .go-board-help{ font-size:12px !important; line-height:1.62; }
+body.go-page .go-header{ width:calc(100% - 16px); padding:8px 10px 11px; border-radius:22px; }
+body.go-page .go-header::after{ right:14px; top:12px; width:13px; height:13px; }
+body.go-page .go-header::before{ left:12px; top:12px; width:6px; height:6px; }
+html body.go-page .go-header h1{ margin:0 auto 4px !important; font-size:24px !important; }
+html body.go-page .go-header h1 img{ width:42px !important; height:42px !important; }
+body.go-page .mode-buttons{ gap:6px; }
+body.go-page #status{ font-size:14px; padding:5px 13px; }
+body.go-page .go-score-panel{ padding:8px 10px; gap:6px 10px; }
+body.go-page #stats{ font-size:13px; }
+body.go-page .board{ margin:10px auto 8px; }
+body.go-page .go-play-panel{ padding:8px 10px 10px; }
+body.go-page .go-help-panel{ padding:9px 11px; }
+body.go-page .go-board-help{ font-size:12px !important; line-height:1.62; }
 }
-/* 2026-12-30 第十二轮：删除旧的 @media(min-width:980px) 主容器 grid（#chess-main / .go-main 已是 gt-main>gt-shell 单子元素结构）。
-   旧 grid 会把 .gt-shell 压进第一列（440/424px），右侧留白且 .gt-info 统计被挤成竖排；宽屏统一由 .gt-shell（max-width:1080）居中，内部 gt-* 两栏负责布局。 */
-@media (prefers-reduced-motion: reduce){
-  body.go-page .mode-buttons button, body.go-page #status{ transition:none; }
-}
-
-
-/* 2026-12-29 C 组收尾：压过 site-system.css 的 :where(button) + !important 兜底，
-   恢复本页软陶按钮的奶油字/深墨字与描边（只改视觉，不改禁用/事件/aria）。 */
-html body.go-page .mode-buttons button,
-html body.go-page button[onclick="resetStats()"],
-html body.go-page #goCoordForm button[type="submit"]{
-  color:#FFF7EC !important; border-color:rgba(255,255,255,.34) !important; font-weight:800 !important;
-}
-html body.go-page .go-play-panel > button[onclick="restartGame()"]{
-  color:#29172F !important; border-color:rgba(255,255,255,.5) !important; font-weight:900 !important;
-}
-html body.go-page .mode-buttons button[onclick^="toggleAIFirst"],
-html body.go-page .mode-buttons .game-sfx-toggle{
-  color:#33204A !important; border-color:rgba(255,255,255,.82) !important; font-weight:800 !important;
-}
-
-
-/* ============================================================================
-   2026-12-29 第十一轮：统一模板（gt-*）覆盖层。原 #status/#stats 的页面样式改为模板外观，
-   保留 id、role=status/aria-live 与脚本写入方式；棋盘木纹 / 棋子 / 坐标表单样式一律不动。
-   ========================================================================== */
 body.gt-page .gt-status-bar #status{
   display:block; width:100%; margin:0; min-height:0; padding:0;
   font-size:clamp(15px,2.1vw,17px); font-weight:800; line-height:1.45;
@@ -618,57 +395,73 @@ body.gt-page .gt-info-card #stats{
   font-size:inherit; font-weight:400; line-height:1.3; color:inherit; text-align:center;
 }
 body.gt-page .gt-info-card #stats .gt-stat{ box-sizing:border-box; }
-/* 全局 button{margin-top:15px}（本页旧基础样式）在模板按钮组内复位，避免按钮错位 */
-body.gt-page .gt-actions button, body.gt-page .gt-controls button, body.gt-page .gt-info-card button{ margin-top:0; }
+body.gt-page .gt-actions button,body.gt-page .gt-controls button,body.gt-page .gt-info-card button{margin-top:0}
 body.gt-page .gt-info-card .go-rules{ border-top:1px dashed var(--gt-line); padding-top:8px; margin-top:2px; }
 body.gt-page .gt-rules-full > summary{ cursor:pointer; font-weight:750; color:var(--gt-ink2); }
 body.gt-page .gt-rules-full[open] > summary{ color:var(--gt-ink); }
+
+
 </style>
 
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
 <style>
-  html { background: #15121c; color-scheme: dark; }
-  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
-  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
-  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
-  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
-  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
-  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
-  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
-  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
-  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
-  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+  
 
-  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
-  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
-  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
-  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
-  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
-  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
-  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
-  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
-  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
-  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
-  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
-  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
-  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
-  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
-  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
-  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+html { background: #15121c; color-scheme: dark; }
+html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+.mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+.mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-line { height: 12px; margin: 0; }
+.mm-skel-line--title { width: 52%; height: 20px; }
+.mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-chip { width: 64px; height: 22px; }
+.mm-skel-btn { width: 132px; height: 44px; }
+.mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; }
+.mm-skel-value { width: 42px; height: 14px; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+.mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; }
+}
+@media (max-width: 560px) {
+body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
+.mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+.mm-skel-card { padding: 12px 13px; }
+}
+
+
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=28">
+<link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=1">
+<link rel="stylesheet" href="/site-icons.css?v=2">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-go.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/go/">
@@ -687,8 +480,9 @@ body.gt-page .gt-rules-full[open] > summary{ color:var(--gt-ink); }
 <meta name="twitter:description" content="围棋 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-go.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="../game-layout.css?v=4">
-<link rel="stylesheet" href="/games/game-template.css?v=2">
+<link rel="stylesheet" href="../game-layout.css?v=5">
+<link rel="stylesheet" href="/games/game-template.css?v=3">
+<link rel="stylesheet" href="/games/game-buttons.css?v=1">
 </head>
 
 
@@ -699,7 +493,7 @@ body.gt-page .gt-rules-full[open] > summary{ color:var(--gt-ink); }
 
 <script src="/games/game-registry.js?v=1"></script>
 <script src="../report.js?v=8"></script>
-<script src="/js/online-client.js?v=5"></script>
+<script src="/js/online-client.js?v=6"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 <!-- 区块：深色主题初始化脚本 —— 读取 localStorage 的 "theme" 键：默认深色，只有明确保存 "light" 才不加 .dark-mode（与上方 data-mm-theme-sync 首帧同步脚本一致）；放在内容前以免先亮后暗闪烁。 -->
 <script>
@@ -799,7 +593,7 @@ if(localStorage.getItem("theme") !== "light"){
           <li><strong>模式与认输：</strong>双人 / 普通AI / 最强AI（可选 AI 先手）；本地可用「认输」，联机时禁用、请用共享对局条。</li>
           <li><strong>联机：</strong>服务端只校验坐标、回合与连续两次停手（停手两次按和棋结束、不数子），提子 / 劫争 / 无气由本页引擎执行；在线不写本地战绩、不上报排行榜。</li>
         </ul>
-        <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="go-rules" aria-controls="go-rules" aria-expanded="false">查看完整规则</button>
+        <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="go-rules" aria-controls="go-rules" aria-expanded="false">规则</button>
 <details class="go-board-help go-rules gt-rules-full" id="go-rules">
 <summary>规则说明（点开/收起）</summary>
 <p><strong>落子、提子与劫：</strong>黑白轮流在 19×19 交叉点落子，无气的对方棋串被提走；落子后己方整串无气会被拒绝（禁自杀）。本地只做简易打劫：仅当“提掉一子且提子方为单子”时禁止立即回提，中间任意落子或停手后即解除；不记全局同形、多劫等复杂规则，也没有让子/读秒。</p>
@@ -3565,7 +3359,7 @@ if (window.MMOnline) {
 <script src="../game-ui.js?v=3" defer></script>
 <script src="/games/game-template.js?v=1" defer></script>
 <script>
-/* 2026-12-29 第十一轮：统一模板的「规则 / 查看完整规则」按钮 —— 打开/收起页面内完整规则 details，并同步 aria-expanded；不改玩法/规则文本。 */
+/* 2026-12-29 第十一轮：统一模板的「规则 / 规则」按钮 —— 打开/收起页面内完整规则 details，并同步 aria-expanded；不改玩法/规则文本。 */
 (function () {
   "use strict";
   var targets = ['go-rules'];

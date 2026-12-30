@@ -36,9 +36,9 @@
     · 颜色之外还用文字（红方/黄方…）、标记图形与图例区分，不只依赖颜色。
   【入口与依赖】从游戏大厅 games.html 的「飞行棋」卡片进入（大厅卡片与 SW 缓存由
     站点维护，不在本文件范围）。head 共享：site-config.js?v=11、defer gate.js?v=6；
-    bg.css?v=8、responsive.css?v=4、site-system.css?v=28、site-icons.css?v=1 +
+    bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=2 +
     defer site-icons.js?v=1；页面末尾 game-sfx.js?v=3、airplane-rules.js?v=1、
-    /js/online-client.js?v=5（仅联机入口，免登录路径不加载 Firebase）、
+    /js/online-client.js?v=6（仅联机入口，免登录路径不加载 Firebase）、
     defer site-shell.js?v=35。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
     · 标题图标 /assets/icons/icon-game-airplane.png（站点统一生成）；分享图
     /assets/share/og-airplane.png?v=1（由站点分享图流程生成，本页只写 meta）。
@@ -89,52 +89,65 @@
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-airplane.png?v=1">
 
 <style>
-  html { background: #15121c; color-scheme: dark; }
-  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
-  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
-  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
-  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
-  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
-  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
-  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
-  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
-  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
-  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+  
 
-  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
-  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
-  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
-  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
-  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
-  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
-  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
-  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
-  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
-  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
-  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
-  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
-  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
-  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
-  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
-  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+html { background: #15121c; color-scheme: dark; }
+html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+.mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+.mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-line { height: 12px; margin: 0; }
+.mm-skel-line--title { width: 52%; height: 20px; }
+.mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-chip { width: 64px; height: 22px; }
+.mm-skel-btn { width: 132px; height: 44px; }
+.mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; }
+.mm-skel-value { width: 42px; height: 14px; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+.mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; }
+}
+@media (max-width: 560px) {
+body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
+.mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+.mm-skel-card { padding: 12px 13px; }
+}
+
+
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=28">
-<link rel="stylesheet" href="/site-icons.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=29">
+<link rel="stylesheet" href="/site-icons.css?v=2">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 
 <style>
-/* ============================================================================
-   区块 1：页面主题变量（亮色默认，body.dark-mode / html[data-theme="dark"] 覆盖）
-   页面自己的变量以 --ap- 开头；不覆盖全站 --mm-* token，只复用字体/焦点等。
-   ========================================================================== */
+
+
 .ap-page{
   --ap-ink:#2a163f;
   --ap-ink-2:#4c3567;
@@ -216,8 +229,6 @@ html[data-theme="dark"] .ap-page{
   --ap-msgs-ink:#fff3e6;
   --ap-legend-ico-bg:rgba(255,244,225,.14);
 }
-
-/* 页面底：深紫/梅子星屑光场（亮色是「梅子奶霜」浅紫版）；不遮住 bg.css 的光团 */
 body.ap-page{
   margin:0;
   color:var(--ap-ink);
@@ -241,101 +252,10 @@ html[data-theme="dark"] body.ap-page{
 .ap-page a{color:var(--ap-ink-2);}
 .ap-page [hidden]{display:none !important;}
 body.ap-page.ap-modal-open{overflow:hidden;}
-
-/* ============================================================================
-   区块 2：柔陶按钮（与 .mm-btn 同用，避开全站裸 button 的 !important 兜底）
-   ========================================================================== */
-.ap-btn.mm-btn{
-  position:relative;
-  gap:7px;
-  min-height:44px;
-  padding:0 16px;
-  border:1px solid var(--ap-border);
-  border-radius:16px;
-  color:var(--ap-ink);
-  background:linear-gradient(180deg, var(--ap-ghost-top) 0%, var(--ap-ghost-bot) 100%);
-  box-shadow:0 3px 0 var(--ap-btn-edge), 0 8px 16px var(--ap-btn-shadow), inset 0 1px 0 var(--ap-shine);
-  font-family:inherit;
-  font-size:13.5px;
-  font-weight:750;
-  line-height:1.25;
-  letter-spacing:.01em;
-  text-shadow:none;
-  transition:transform .12s ease, box-shadow .12s ease, filter .12s ease;
-}
-body.ap-page a.ap-btn.mm-btn{color:var(--ap-ink);text-decoration:none;}
-body.ap-page a.ap-btn--primary.mm-btn{color:#1d0d2c;}
-body.ap-page a.ap-btn--gold.mm-btn{color:#2a163f;}
-body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
-.ap-btn.mm-btn:hover{filter:brightness(1.045);transform:translateY(-1px);}
-.ap-btn.mm-btn:active{transform:translateY(2px);filter:brightness(.98);}
-.ap-btn.mm-btn:focus-visible,
-.ap-btn.mm-btn:focus{outline:3px solid var(--ap-focus);outline-offset:2px;}
-.ap-btn.mm-btn:disabled,
-.ap-btn.mm-btn[aria-disabled="true"]{
-  opacity:.56;filter:saturate(.55) brightness(.95);cursor:not-allowed;
-  transform:none !important;
-  box-shadow:0 2px 0 var(--ap-btn-edge), inset 0 1px 0 rgba(255,255,255,.10);
-  pointer-events:none;
-}
-.ap-btn--sm.mm-btn{min-height:44px;padding:0 13px;border-radius:14px;font-size:12.5px;}
-.ap-btn--primary.mm-btn{
-  color:#1b0c2b;
-  border-color:rgba(255,255,255,.42);
-  background:linear-gradient(180deg, var(--ap-teal-bright) 0%, var(--ap-teal) 46%, #2cb9a1 100%);
-  box-shadow:0 5px 0 var(--ap-teal-deep), 0 14px 24px rgba(8,2,20,.26), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -5px 8px rgba(0,70,60,.16);
-  text-shadow:0 1px 0 rgba(255,255,255,.28);
-}
-.ap-btn--gold.mm-btn{
-  color:#2a163f;
-  border-color:rgba(255,255,255,.50);
-  background:linear-gradient(180deg, #fff3c6 0%, var(--ap-gold-bright) 44%, var(--ap-gold) 100%);
-  box-shadow:0 4px 0 var(--ap-gold-deep), 0 11px 20px rgba(8,2,20,.22), inset 0 2px 0 rgba(255,255,255,.72), inset 0 -4px 7px rgba(150,95,10,.16);
-}
-.ap-btn--cream.mm-btn{
-  color:#32163f;
-  border-color:rgba(255,255,255,.55);
-  background:linear-gradient(180deg, #fffaef 0%, #ffe9cf 55%, #e8c7a4 100%);
-  box-shadow:0 4px 0 #a97f60, 0 9px 15px rgba(8,2,20,.22), inset 0 2px 0 rgba(255,255,255,.85), inset 0 -3px 6px rgba(150,95,55,.16);
-}
-.ap-btn--danger.mm-btn{
-  color:#330d1c;
-  border-color:rgba(255,255,255,.40);
-  background:linear-gradient(180deg, var(--ap-danger-bright) 0%, var(--ap-danger) 56%, var(--ap-pink-deep) 100%);
-  box-shadow:0 4px 0 var(--ap-danger-deep), 0 10px 18px rgba(8,2,20,.22), inset 0 2px 0 rgba(255,255,255,.50);
-}
+.ap-btn.mm-btn{position:relative}
 .ap-btn.mm-btn .ap-ico{width:16px;height:16px;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
 .ap-btn.mm-btn .ap-ico--fill{fill:currentColor;stroke:none;}
-.ap-btn--block.mm-btn{width:100%;}
 .ap-label{font-size:11.5px;font-weight:700;letter-spacing:.08em;color:var(--ap-muted);}
-
-/* 人数 chips：沿用按钮的柔陶底，选中时变成金色陶牌 */
-.ap-chip.mm-btn{border-radius:999px;padding:0 14px;min-height:44px;}
-.ap-chip.mm-btn[aria-pressed="true"]{
-  color:#2a163f;
-  border-color:rgba(255,255,255,.5);
-  background:linear-gradient(180deg, #fff2c2 0%, var(--ap-gold-bright) 44%, var(--ap-gold) 100%);
-  box-shadow:0 4px 0 var(--ap-gold-deep), 0 9px 16px rgba(8,2,20,.2), inset 0 2px 0 rgba(255,255,255,.7);
-}
-.ap-chip.mm-btn[aria-pressed="true"]:hover{filter:brightness(1.03);}
-.ap-chip.mm-btn[aria-pressed="false"]:hover{filter:brightness(1.06);}
-
-/* 共享音效开关（.game-sfx-toggle 由 game-sfx.js 注入图标与文字）：改成柔陶胶囊 */
-.ap-top-actions .game-sfx-toggle{
-  min-height:44px !important;
-  border-radius:999px !important;
-  border:1px solid var(--ap-border) !important;
-  background:linear-gradient(180deg, var(--ap-ghost-top), var(--ap-ghost-bot)) !important;
-  color:var(--ap-ink) !important;
-  box-shadow:0 3px 0 var(--ap-btn-edge), inset 0 1px 0 var(--ap-shine) !important;
-  font-weight:700 !important;
-}
-.ap-top-actions .game-sfx-toggle:hover{filter:brightness(1.05);}
-.ap-top-actions .game-sfx-toggle:active{transform:translateY(1px);}
-
-/* ============================================================================
-   区块 3：页首（标题区 + 星屑徽章装饰）
-   ========================================================================== */
 .ap-hero{position:relative;padding-top:clamp(16px,2.6vw,34px);padding-bottom:clamp(8px,1.4vw,14px);}
 .ap-hero .mm-container{position:relative;}
 .ap-hero-inner{position:relative;z-index:1;max-width:min(720px,100%);}
@@ -368,11 +288,9 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   transform:translateY(-50%);pointer-events:none;z-index:0;
   filter:drop-shadow(0 18px 28px rgba(12,4,28,.38));
 }
-@media (min-width:1040px){ .ap-hero-art{display:block;} }
-
-/* ============================================================================
-   区块 4：主体布局 / 卡片 / 侧栏 / 页脚链接
-   ========================================================================== */
+@media (min-width:1040px){
+.ap-hero-art{display:block;}
+}
 .ap-section{padding-top:clamp(6px,1.2vw,12px);padding-bottom:clamp(28px,4vw,56px);}
 .ap-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,332px);gap:20px;align-items:start;}
 .ap-layout > *{min-width:0;}
@@ -404,17 +322,13 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   background:var(--ap-chip-bg);font-size:13px;line-height:1.75;color:var(--ap-ink-2);white-space:pre-line;
 }
 .ap-note{margin:10px 0 0;font-size:11.5px;line-height:1.65;color:var(--ap-muted);}
-.ap-side .ap-btn.mm-btn{margin-top:2px;}
+.ap-side .ap-btn.mm-btn{margin-top:2px}
 .ap-back-links{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;margin-top:20px;}
 .ap-back-links a{
   display:inline-flex;align-items:center;min-height:44px;padding:0 4px;
   color:var(--ap-ink-2);font-size:14px;text-decoration:underline;text-underline-offset:2px;
 }
 .ap-back-links a:hover{color:var(--ap-ink);}
-
-/* ============================================================================
-   区块 5：对局卡片
-   ========================================================================== */
 .ap-play{display:flex;flex-direction:column;gap:12px;min-width:0;}
 .ap-topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;}
 .ap-topbar h2{margin:0;font-size:17px;line-height:1.3;}
@@ -422,7 +336,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 .ap-count-group{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;}
 .ap-tool-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
-
 .ap-players{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;}
 .ap-player{
   position:relative;display:flex;align-items:center;gap:8px;min-width:0;padding:9px 10px;
@@ -450,7 +363,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-player-dot svg{width:72%;height:72%;display:block;fill:currentColor;}
 .ap-player-text{display:flex;flex-direction:column;min-width:0;gap:1px;}
 .ap-player-text strong{display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:13px;line-height:1.3;color:var(--ap-ink);white-space:nowrap;}
-/* 2026-12-29：联机时站长账号在玩家列表昵称旁显示「站长」徽章（服务端 isOwner 判定，仅展示）。 */
 .ap-owner-badge{display:inline-flex;align-items:center;min-height:20px;padding:1px 6px;border-radius:999px;border:1px solid rgba(127,227,210,.48);background:linear-gradient(180deg,rgba(127,227,210,.26),rgba(224,170,60,.16));color:var(--ap-ink);font-size:10px;font-weight:800;line-height:1.25;letter-spacing:.02em;white-space:nowrap;}
 .ap-player-text small{font-size:10.5px;line-height:1.45;color:var(--ap-muted);white-space:normal;overflow-wrap:anywhere;}
 .ap-player-tag{
@@ -459,7 +371,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   font-size:9.5px;font-style:normal;font-weight:800;line-height:1.5;letter-spacing:.03em;white-space:nowrap;
   box-shadow:0 1px 0 var(--ap-gold-deep);
 }
-
 .ap-msgs{
   display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid var(--ap-border);border-radius:18px;
   background:linear-gradient(160deg, var(--ap-msgs-top) 0%, var(--ap-msgs-bot) 100%);
@@ -468,10 +379,8 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-status{margin:0;font-size:clamp(17px,2.2vw,22px);font-weight:800;line-height:1.35;color:var(--ap-ink);text-wrap:balance;}
 .ap-hint{margin:0;font-size:13px;line-height:1.65;color:var(--ap-ink-2);min-height:1.65em;overflow-wrap:anywhere;}
 .ap-hint.is-error{color:var(--ap-danger);}
-/* 禁用原因可见文案：不只依赖 title/aria（3–4 人局不能认输、联机停用本地设置等） */
 .ap-controls-note{margin:0;padding:8px 11px;border:1px dashed var(--ap-border);border-radius:12px;background:var(--ap-chip-bg);font-size:12px;line-height:1.6;color:var(--ap-ink-2);}
 .ap-controls-note[hidden]{display:none !important;}
-
 .ap-result{
   display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 14px;
   border:1px solid var(--ap-border-strong);border-radius:20px;
@@ -487,15 +396,12 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-result-text{flex:1 1 190px;min-width:0;}
 .ap-result-text h3{margin:0 0 2px;font-size:16px;line-height:1.35;color:var(--ap-ink);}
 .ap-result-text p{margin:0;font-size:12.5px;line-height:1.6;color:var(--ap-ink-2);}
-/* 终局完整名次（3–4 人第 2–4 名与 2 人第 2 名都列出） */
 .ap-ranking{list-style:none;margin:7px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;}
 .ap-rank-item{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;margin:0;font-size:12px;line-height:1.5;color:var(--ap-ink-2);}
 .ap-rank-no{font-weight:800;color:var(--ap-ink);white-space:nowrap;}
 .ap-rank-name{font-weight:750;color:var(--ap-ink);overflow-wrap:anywhere;}
 .ap-rank-meta{color:var(--ap-muted);overflow-wrap:anywhere;}
 .ap-result-actions{display:flex;flex-wrap:wrap;gap:8px;}
-
-/* 舞台：桌面 = 棋盘 + 右侧骰子/动作栏；手机 = 骰子在棋盘上、动作在棋盘下 */
 .ap-stage{
   display:grid;gap:14px;align-items:start;min-width:0;
   grid-template-columns:minmax(0,1fr) 196px;
@@ -530,10 +436,7 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   76%{transform:rotate(-5deg) scale(1.03);}
   100%{transform:rotate(0deg) scale(1);}
 }
-.ap-roll.mm-btn{width:100%;min-height:54px;padding:0 12px;border-radius:18px;font-size:16.5px;font-weight:800;letter-spacing:.02em;}
 .ap-roll.mm-btn .ap-roll-sub{display:block;font-size:10.5px;font-weight:700;letter-spacing:.04em;opacity:.78;line-height:1.2;}
-
-/* ---- 棋盘 ---- */
 .ap-board{
   --ap-b1:#2c1345;--ap-b2:#1d0d31;--ap-b3:#140823;
   position:relative;width:100%;max-width:640px;aspect-ratio:1/1;isolation:isolate;overflow:hidden;
@@ -557,14 +460,12 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-decos{z-index:1;pointer-events:none;}
 .ap-ring{z-index:2;}
 .ap-tokens{z-index:5;pointer-events:none;}
-
 .ap-corner{position:absolute;width:4.4%;aspect-ratio:1/1;transform:translate(-50%,-50%);pointer-events:none;}
 .ap-corner svg{display:block;width:100%;height:100%;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));}
 .ap-corner--gold{color:var(--ap-gold-bright);}
 .ap-corner--pink{color:var(--ap-pink-bright);}
 .ap-corner--teal{color:var(--ap-teal-bright);}
 .ap-spark{position:absolute;width:1.6%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(255,244,225,.55);box-shadow:0 0 6px rgba(255,244,225,.55);pointer-events:none;}
-
 .ap-cell{position:absolute;width:6.6667%;height:6.6667%;}
 .ap-tile{
   position:absolute;inset:5%;display:flex;align-items:center;justify-content:center;border-radius:26%;
@@ -598,7 +499,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   box-shadow:0 2px 0 #a67b5d, inset 0 1px 0 rgba(255,255,255,.92), 0 2px 4px rgba(0,0,0,.3);
 }
 .ap-mark--start svg{width:64%;height:64%;}
-/* 黄色底上的奶油色图形对比不足：捷径飞机/通道箭头改成深褐，跳格徽章换成深褐底奶油箭头 */
 .ap-tile.ap-c--yellow .ap-mark--shortcut,
 .ap-tile.ap-c--yellow .ap-mark--lane{color:#3a1c08;filter:none;}
 .ap-tile.ap-c--yellow .ap-mark--jump{background:rgba(58,24,8,.62);color:#fff4e1;}
@@ -607,8 +507,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .rot-90{transform:rotate(90deg);}
 .rot-180{transform:rotate(180deg);}
 .rot-270{transform:rotate(270deg);}
-
-/* 四色机场 */
 .ap-airport{
   position:absolute;overflow:hidden;isolation:isolate;border-radius:13%;border:1px solid rgba(255,255,255,.28);
   background:linear-gradient(158deg, var(--a-hi) 0%, var(--a-mid) 52%, var(--a-lo) 100%);
@@ -623,7 +521,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-airport--yellow{--a-hi:#ffe88f;--a-mid:#f7c744;--a-lo:#d99a24;--a-edge:#7d4f0e;--a-ink:#3c1c08;}
 .ap-airport--blue{--a-hi:#93d6ff;--a-mid:#4da9f0;--a-lo:#2a7bcc;--a-edge:#103968;--a-ink:#fff4e1;}
 .ap-airport--green{--a-hi:#a8eec2;--a-mid:#4ec588;--a-lo:#299c62;--a-edge:#0c4931;--a-ink:#fff4e1;}
-/* 机场名做成深紫小铭牌（奶油字），四色底上对比都足够，不靠颜色辨识文字 */
 .ap-airport-label{
   position:absolute;left:7%;top:5%;z-index:2;display:inline-flex;align-items:center;gap:.4em;
   padding:.22em .55em .22em .45em;border-radius:999px;border:1px solid rgba(255,244,225,.22);
@@ -637,12 +534,8 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   background:radial-gradient(circle at 50% 35%, rgba(20,8,35,.16) 0%, rgba(20,8,35,.40) 72%);
   box-shadow:inset 0 3px 5px rgba(0,0,0,.34), 0 1px 0 rgba(255,255,255,.30);pointer-events:none;
 }
-
-/* 中央终点徽章（装饰；完成飞机的小棋子画在 tokens 层） */
 .ap-hub{position:absolute;left:50%;top:50%;width:15.5%;aspect-ratio:1/1;transform:translate(-50%,-50%);z-index:3;pointer-events:none;filter:drop-shadow(0 5px 7px rgba(0,0,0,.4));}
 .ap-hub svg{display:block;width:100%;height:100%;}
-
-/* 飞行棋子：陶土圆牌 + 奶油飞机；只有当前可动的棋子是启用按钮 */
 .ap-token.mm-btn{
   position:absolute;width:5.6%;height:auto;aspect-ratio:1/1;min-width:0;min-height:0;
   padding:0;margin:0;border-radius:50%;border:1px solid rgba(255,255,255,.38);
@@ -694,8 +587,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   box-shadow:0 1px 0 var(--tk-edge), 0 2px 4px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.5);
 }
 .ap-done .ap-plane-ico{width:74%;height:74%;display:block;fill:currentColor;}
-
-/* 图例 */
 .ap-legend{
   display:flex;flex-wrap:wrap;justify-content:center;gap:5px 12px;max-width:640px;
   font-size:11.5px;line-height:1.5;color:var(--ap-muted);text-align:center;
@@ -711,8 +602,6 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-legend-ico--start{background:linear-gradient(180deg,#fffaf0,#ffe5c4);color:#3a163f;box-shadow:0 1px 0 #a67b5d;}
 .ap-legend-ico--finish{background:transparent;color:var(--ap-gold);}
 .ap-legend-ico--finish svg{width:100%;height:100%;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));}
-
-/* 本步操作栏 */
 .ap-actions-panel{
   grid-area:actions;display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px;
   border:1px solid var(--ap-border);border-radius:22px;
@@ -720,27 +609,14 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
   box-shadow:inset 0 1px 0 var(--ap-shine), 0 8px 18px rgba(8,2,20,.14);
 }
 .ap-h3{margin:0;font-size:12px;font-weight:800;line-height:1.4;letter-spacing:.08em;color:var(--ap-muted);}
-.ap-action-list{display:flex;flex-direction:column;gap:8px;min-width:0;}
-.ap-action.mm-btn{
-  width:100%;height:auto;min-height:46px;padding:8px 10px;gap:8px;
-  justify-content:flex-start;align-items:flex-start;text-align:left;white-space:normal;
-  border-radius:15px;border-color:rgba(255,255,255,.55);color:#32163f;font-size:12.5px;font-weight:700;line-height:1.45;
-  background:linear-gradient(180deg, #fffaef 0%, #ffe9cf 55%, #e8c7a4 100%);
-  box-shadow:0 4px 0 #a97f60, 0 8px 14px rgba(8,2,20,.2), inset 0 1px 0 rgba(255,255,255,.86);
-  text-shadow:none;
-}
-.ap-action.mm-btn:hover{filter:brightness(1.035);transform:translateY(-1px);}
-.ap-action.mm-btn:active{transform:translateY(2px);}
+.ap-action-list{display:flex;flex-direction:column}
+.ap-action.mm-btn{justify-content:flex-start;align-items:flex-start;text-align:left}
 .ap-act-tag{
   flex:none;display:inline-flex;align-items:center;margin-top:1px;padding:2px 7px;border-radius:999px;
   background:rgba(42,18,63,.90);color:#fff4e1;font-size:10.5px;font-weight:800;line-height:1.5;letter-spacing:.03em;
 }
 .ap-act-label{min-width:0;overflow-wrap:anywhere;}
 .ap-actions-empty{margin:0;font-size:12.5px;line-height:1.65;color:var(--ap-ink-2);}
-
-/* ============================================================================
-   区块 6：规则弹窗
-   ========================================================================== */
 .ap-modal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;}
 .ap-modal-backdrop{position:absolute;inset:0;background:var(--ap-backdrop);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
 .ap-modal-card{
@@ -778,90 +654,87 @@ body.ap-page a.ap-btn--ghost.mm-btn{color:var(--ap-ink);}
 .ap-diff-row dd{margin:0;min-width:0;}
 .ap-modal-foot{flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:12px 18px;border-top:1px solid var(--ap-border);}
 .ap-modal-note{margin:12px 0 0;font-size:11.5px;line-height:1.65;color:var(--ap-muted);}
-
-/* ============================================================================
-   区块 7：响应式（390 单栏可玩、不横向溢出；1440 双栏）
-   ========================================================================== */
 @media (max-width:1040px){
-  .ap-layout{grid-template-columns:minmax(0,1fr);}
-  .ap-side{grid-template-columns:minmax(0,1fr);}
+.ap-layout{grid-template-columns:minmax(0,1fr);}
+.ap-side{grid-template-columns:minmax(0,1fr);}
 }
 @media (min-width:640px) and (max-width:1040px){
-  .ap-side{grid-template-columns:repeat(2,minmax(0,1fr));}
-  .ap-side .ap-brief{grid-column:1/-1;}
+.ap-side{grid-template-columns:repeat(2,minmax(0,1fr));}
+.ap-side .ap-brief{grid-column:1/-1;}
 }
 @media (max-width:760px){
-  .ap-hero{padding-top:14px;}
-  .ap-hero .mm-lead{font-size:14px;line-height:1.7;margin-bottom:12px;}
-  .ap-kicker{margin-bottom:9px;font-size:11px;}
-  .ap-stage{grid-template-columns:minmax(0,1fr);grid-template-areas:"dice" "board" "actions";}
-  .ap-dice-panel{flex-direction:row;justify-content:center;align-items:center;padding:10px 12px;gap:12px;}
-  .ap-die{width:66px;height:66px;padding:9px;border-radius:19px;}
-  .ap-roll.mm-btn{width:auto;flex:1 1 auto;max-width:230px;min-height:52px;}
-  .ap-topbar h2{font-size:16px;}
-  .ap-players{grid-template-columns:repeat(2,minmax(0,1fr));}
-  .ap-actions-panel{padding:10px 12px;}
-  .ap-action-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));}
-  .ap-card{border-radius:22px;}
-  .ap-modal{padding:10px;}
-  .ap-modal-card{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);border-radius:22px;}
-  .ap-modal-head{padding:14px 14px 9px;}
-  .ap-modal-body{padding:12px 14px 14px;}
-  .ap-modal-foot{padding:10px 14px;}
+.ap-hero{padding-top:14px;}
+.ap-hero .mm-lead{font-size:14px;line-height:1.7;margin-bottom:12px;}
+.ap-kicker{margin-bottom:9px;font-size:11px;}
+.ap-stage{grid-template-columns:minmax(0,1fr);grid-template-areas:"dice" "board" "actions";}
+.ap-dice-panel{flex-direction:row;justify-content:center;align-items:center;padding:10px 12px;gap:12px;}
+.ap-die{width:66px;height:66px;padding:9px;border-radius:19px;}
+.ap-roll.mm-btn{flex:1 1 auto}
+.ap-topbar h2{font-size:16px;}
+.ap-players{grid-template-columns:repeat(2,minmax(0,1fr));}
+.ap-actions-panel{padding:10px 12px;}
+.ap-action-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.ap-card{border-radius:22px;}
+.ap-modal{padding:10px;}
+.ap-modal-card{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);border-radius:22px;}
+.ap-modal-head{padding:14px 14px 9px;}
+.ap-modal-body{padding:12px 14px 14px;}
+.ap-modal-foot{padding:10px 14px;}
 }
 @media (max-width:480px){
-  .ap-hero h1{gap:9px;font-size:clamp(32px,10vw,42px);}
-  .ap-hero h1 .mm-emoji-icon{width:46px;border-radius:13px;}
-  .ap-badge{font-size:11px;padding:4px 9px;}
-  .ap-hero-actions .ap-btn.mm-btn{flex:1 1 auto;justify-content:center;}
-  .ap-toolbar{align-items:stretch;}
-  .ap-tool-actions{flex:1 1 100%;justify-content:flex-start;}
-  .ap-play{gap:10px;padding:12px;}
-  .ap-count-group{gap:5px;}
-  .ap-label{display:none;}
-  .ap-player{padding:8px 9px;gap:7px;}
-  .ap-player-dot{width:25px;height:25px;}
-  .ap-player-text strong{font-size:12.5px;}
-  .ap-player-text small{font-size:10px;}
-  .ap-token-num{font-size:7px;right:-10%;bottom:-10%;}
-  .ap-legend{gap:4px 9px;font-size:10.5px;}
-  .ap-legend-ico{width:17px;height:17px;}
-  .ap-diff-row{grid-template-columns:76px minmax(0,1fr);gap:8px;font-size:12px;padding:7px 8px;}
-  .ap-modal-body li{font-size:13px;}
-  .ap-result{padding:10px 12px;}
-  .ap-result-actions{width:100%;}
-  .ap-result-actions .ap-btn.mm-btn{flex:1 1 auto;justify-content:center;}
-  .ap-top-actions .game-sfx-toggle{padding:0 9px !important;}
+.ap-hero h1{gap:9px;font-size:clamp(32px,10vw,42px);}
+.ap-hero h1 .mm-emoji-icon{width:46px;border-radius:13px;}
+.ap-badge{font-size:11px;padding:4px 9px;}
+.ap-hero-actions .ap-btn.mm-btn{flex:1 1 auto;justify-content:center}
+.ap-toolbar{align-items:stretch;}
+.ap-tool-actions{flex:1 1 100%;justify-content:flex-start;}
+.ap-play{gap:10px;padding:12px;}
+.ap-count-group{gap:5px;}
+.ap-label{display:none;}
+.ap-player{padding:8px 9px;gap:7px;}
+.ap-player-dot{width:25px;height:25px;}
+.ap-player-text strong{font-size:12.5px;}
+.ap-player-text small{font-size:10px;}
+.ap-token-num{font-size:7px;right:-10%;bottom:-10%;}
+.ap-legend{gap:4px 9px;font-size:10.5px;}
+.ap-legend-ico{width:17px;height:17px;}
+.ap-diff-row{grid-template-columns:76px minmax(0,1fr);gap:8px;font-size:12px;padding:7px 8px;}
+.ap-modal-body li{font-size:13px;}
+.ap-result{padding:10px 12px;}
+.ap-result-actions{width:100%;}
+.ap-result-actions .ap-btn.mm-btn{flex:1 1 auto;justify-content:center}
 }
 @media (hover:none){
-  .ap-token.is-legal.mm-btn::after{animation:none;opacity:.55;transform:scale(1.08);}
+.ap-token.is-legal.mm-btn::after{animation:none;opacity:.55;transform:scale(1.08);}
 }
 @media (prefers-reduced-motion:reduce){
-  .ap-die.is-rolling{animation:none !important;}
-  .ap-token.is-legal.mm-btn::after{animation:none !important;}
-  .ap-token.is-new.mm-btn{animation:none !important;}
-  .ap-btn.mm-btn,.ap-token.mm-btn,.ap-player{transition:none !important;}
-  .ap-chip,.ap-badge{transform:none !important;}
+.ap-die.is-rolling{animation:none !important;}
+.ap-token.is-legal.mm-btn::after{animation:none !important;}
+.ap-token.is-new.mm-btn{animation:none !important;}
+.ap-badge,.ap-chip{transform:none !important}
 }
-/* 联机入口/对局条：内联进本地版式，避免浮动遮挡按钮与棋盘 */
 .ap-online-bar{width:100%}
 .ap-online-bar .mm-online-bar--inline{margin:8px 0 2px}
-@media (max-width:520px){
-}
-/* 宽屏 1440×900 首屏主按钮「掷骰」可见：只收紧宽屏纵向留白，不改规则/棋盘/文案；390 手机布局不受影响 */
 @media (min-width: 981px){
-  .ap-hero{padding-top:16px;padding-bottom:8px;}
-  .ap-hero .mm-lead{margin-bottom:10px;}
-  .ap-section{padding-top:4px;}
-  .ap-card{padding-top:16px;padding-bottom:16px;}
-  .ap-play{gap:8px;}
-  .ap-msgs{padding:8px 12px;}
+.ap-hero{padding-top:16px;padding-bottom:8px;}
+.ap-hero .mm-lead{margin-bottom:10px;}
+.ap-section{padding-top:4px;}
+.ap-card{padding-top:16px;padding-bottom:16px;}
+.ap-play{gap:8px;}
+.ap-msgs{padding:8px 12px;}
 }
+
+
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="game-layout.css?v=5">
 <!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；棋盘/骰子/飞机/玩家条美术仍由上方 style 保留） -->
-<link rel="stylesheet" href="/games/game-template.css?v=2">
+<link rel="stylesheet" href="/games/game-template.css?v=3">
+<link rel="stylesheet" href="/games/game-buttons.css?v=1">
+<style>
+
+
+</style>
 </head>
 
 <body class="mm-page gt-page ap-page" data-game-id="airplane">
@@ -962,8 +835,8 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
               <ol class="ap-ranking" id="resultRanking" aria-label="完整名次"></ol>
             </div>
             <div class="ap-result-actions">
-              <button type="button" class="mm-btn ap-btn ap-btn--gold" id="playAgainBtn" data-game-sfx-click="common/ui-click">再来一局</button>
-              <button type="button" class="mm-btn ap-btn" id="resultRulesBtn" data-game-sfx-click="common/ui-click">查看规则</button>
+              <button type="button" class="mm-btn ap-btn ap-btn--gold" id="playAgainBtn" data-game-sfx-click="common/ui-click">重新开始</button>
+              <button type="button" class="mm-btn ap-btn" id="resultRulesBtn" data-game-sfx-click="common/ui-click">规则</button>
             </div>
           </div>
 
@@ -1018,7 +891,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
           <div class="gt-stat"><span class="gt-stat__num" id="apStatReason">—</span><span class="gt-stat__label">最近结局</span></div>
         </div>
         <p class="ap-stats gt-note" id="statsText">还没有完赛记录。</p>
-        <button type="button" class="gt-btn gt-btn--soft" id="resetStatsBtn" data-game-sfx-click="common/ui-click">清空本地战绩</button>
+        <button type="button" class="gt-btn gt-btn--soft" id="resetStatsBtn" data-game-sfx-click="common/ui-click">重置统计</button>
         <p class="gt-note">只保存在这台设备（键名 airplane_local_stats_v1）；不上传、不参与任何排行榜。刷新页面会重开当前对局，本地战绩保留；联机对局不写本地战绩。</p>
       </section>
 
@@ -1033,7 +906,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
           <li><strong>终点与名次：</strong>走完 6 格终点通道，必须点数恰好到达；先完成 4 架者第 1 名并立即结束，其余按 已到终点架数 → 总进度 → 座位顺序 排定第 2–4 名。</li>
         </ul>
         <p class="gt-note"><strong>小提示：</strong>2 人局当前行动者可认输；3–4 人局不设认输/淘汰，用「重新开始」另开新局。棋盘上只有当前可动的飞机会发光可点；切换「人数」会立即开新局（3 人用红黄蓝，4 人四色，行动顺序红→黄→蓝→绿）。</p>
-        <button type="button" class="gt-btn gt-btn--soft" id="briefRulesBtn" data-game-sfx-click="common/ui-click">查看完整规则与版本差异</button>
+        <button type="button" class="gt-btn gt-btn--soft" id="briefRulesBtn" data-game-sfx-click="common/ui-click">规则</button>
       </section>
     </div>
 
@@ -1100,7 +973,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
       <ul>
         <li><strong>2 人局：</strong>当前行动者可点「认输」（会再确认一次），对方获胜并记入本地战绩。</li>
         <li><strong>3–4 人局：</strong>不设认输和淘汰，请用「重新开始」结束本局另开新局；未完成的对局不计入本地战绩。</li>
-        <li>「重新开始」或切换人数会清空当前局面另开新局；已结束的对局点「再来一局」沿用当前人数。</li>
+        <li>「重新开始」或切换人数会清空当前局面另开新局；已结束的对局点「重新开始」沿用当前人数。</li>
         <li>2 人局认输时对方第 1 名、认输方第 2 名；3–4 人局本地不设认输，完整名次在“首个完成 4 架”终局时结算；联机 3–4 人认输/离开时，其余在场玩家按 已到终点架数 → 总进度 → 座位顺序 排在前面，认输/离开者最后（名次只在结果面板展示，不改动房间层 winnerSeats 口径）。</li>
       </ul>
 
@@ -1127,7 +1000,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
 
 <script src="/js/game-sfx.js?v=3"></script>
 <script src="airplane-rules.js?v=1"></script>
-<script src="/js/online-client.js?v=5"></script>
+<script src="/js/online-client.js?v=6"></script>
 <script>
 /* ============================================================================
    飞行棋页面脚本
@@ -1934,7 +1807,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     } else if (state.phase === "move") {
       el.actionsEmpty.textContent = items.length ? "" : "无飞机可动，点「让过本步」继续。";
     } else {
-      el.actionsEmpty.textContent = "本局已结束。点「再来一局」或「重新开始」。";
+      el.actionsEmpty.textContent = "本局已结束。点「重新开始」或「重新开始」。";
     }
   }
 
@@ -2102,7 +1975,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
       else if (onlineIsFinished()) text = "联机对局已结束：请用顶部联机对局条返回大厅或离开；联机对局不计入本机战绩。";
       else text = "联机对局中：本地人数、重新开始与认输已停用；认输、求和与离开请用顶部联机对局条。";
     } else if (state.phase === "over") {
-      text = "本局已结束：可点「再来一局」/「重新开始」，或切换人数开新局。";
+      text = "本局已结束：可点「重新开始」/「重新开始」，或切换人数开新局。";
     } else if (state.players.length !== 2) {
       text = "3–4 人局不设认输；需要重开请点「重新开始」，或在「人数」里切换。";
     }

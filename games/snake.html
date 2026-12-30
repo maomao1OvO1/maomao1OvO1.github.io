@@ -19,7 +19,7 @@
         方向队列最多缓冲 2 步，防止穿身自杀。
   【加载顺序】（主内联脚本之前）
       - 文件头：site-config.js?v=11（同步，定主题）、defer gate.js?v=6；
-      - 样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=28、site-icons.css?v=1；
+      - 样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=2；
         site-icons.js?v=1（defer，data-auto-icons）；
       - 成绩与规则：defer report.js?v=8（提供 reportScore()）、同步 arcade-rules.js?v=1
         （暴露全局 ArcadeRules：stepSnake / enqueueDirection / spawnFood 等纯规则，不吃 DOM、
@@ -42,9 +42,9 @@
         .sn-seg/.sn-joint/.sn-tail 只是 opacity:0 的几何探针（保留旧 DOM 钩子/调试计数，不参与上屏）。
       - #boardFrame 是软陶画框，内有 #game 与结算面板 #resultPanel（.result-card：标题
         #resultTitle、徽章 #resultBadge、得分 #resultScoreValue、历史最高 #resultNote、
-        「再来一局」按钮）；结算面板默认 hidden，只有结束态显示。
+        「重新开始」按钮）；结算面板默认 hidden，只有结束态显示。
       - 信息条 .hud（role="group"）：当前分数 #score、最高分 #stats（徽章 PNG + 数字）、
-        「重置最高分」按钮（onclick="resetStats()"）、音效开关 #soundToggle
+        「重置统计」按钮（onclick="resetStats()"）、音效开关 #soundToggle
         （data-game-sfx-toggle，aria-pressed 表示静音）。按钮 onclick 还调用
         changeDir('up'|'left'|'down'|'right') 与 restart()。
       - 状态条 #stateBar（role="status" aria-live="polite"）：由 updateStatus() 按 phase 写文本并切
@@ -69,7 +69,7 @@
         （flushArrival）时触发粒子/+1/分数弹跳/合成音/震动（playEatFeedback）。
       - 死亡（撞墙/撞身）或填满棋盘：统一 finishGame("dead"|"win") —— 停表、进入 over、比较并写入
         最高分、reportScore 一次、显示页内结算面板（标题「游戏结束 / 新纪录！ / 填满棋盘！」）；
-        不再用原生 alert、不自动重开，点「再来一局」或「重新开始」→ restart() 回到等待态。
+        不再用原生 alert、不自动重开，点「重新开始」或「重新开始」→ restart() 回到等待态。
       - 切后台：只清进行中的循环（phase 保持 running，不补步）；回前台仅 phase==="running"
         才恢复，等待态/结束态不会被自动启动。
   【修改注意点】
@@ -122,17 +122,15 @@
 
 <style>
 
-/* 区块：全局基础版式：body 居中与无衬线字体；亮色为默认，深色覆盖在下方。 */
-/* 全局：页面内容居中，使用无衬线字体 */
+
+
 body {
 
     text-align: center;
 
     font-family: Arial;
 
-    /* 以下 --sn-* 是贪吃蛇页面自己的设计变量（只作用于本页组件），色系延续 site-system.css 的 --mm-*：
-       亮色（默认）：近白浅紫画框、深紫文字、紫色软陶方向按钮；深色在下方 body.dark-mode 里覆盖同一批变量。
-       这样亮/暗主题切换不用改结构，只换变量值，保证棋盘、状态条、按钮、结算卡片在两套主题下都有足够对比。 */
+    
     --sn-ink: #2e2247;
     --sn-ink-soft: #5f517e;
     --sn-score: #6446aa;
@@ -167,11 +165,6 @@ body {
     --sn-float: #c77a10;
 
 }
-
-/* 区块：悬浮返回入口 .back-home：固定在右上角且不随棋盘缩放，链接到小游戏大厅；与全站 mm-back-home 入口区分。 */
-/* ===== 返回小游戏按钮 ===== */
-
-/* 固定在右上角，链接回小游戏大厅 */
 .back-home {
 
     position: fixed;
@@ -193,10 +186,6 @@ body {
     font-size: 16px;
 
 }
-
-/* 区块：本局信息条 .hud：分数 #score、最高分 #stats、音效开关 #soundToggle 与「重置最高分」按钮排在同一行。
-   收成一行小陶牌，宽屏/390px 手机都能一行放下，放不下会自动换行。
-   子元素的 id、onclick 与 update()/updateStatsDisplay() 的写入方式保持不变。 */
 .hud {
 
     display: flex;
@@ -214,7 +203,6 @@ body {
     margin: 2px auto 8px;
 
 }
-
 .score-chip,
 #stats {
 
@@ -247,8 +235,6 @@ body {
     border-radius: 999px;
 
 }
-
-/* 当前分数数字比标签大一号，用主题紫强调；tabular-nums 让分数变化时宽度不跳 */
 #score {
 
     margin-left: 2px;
@@ -262,67 +248,12 @@ body {
     font-variant-numeric: tabular-nums;
 
 }
-
-/* 最高分里的奖杯图与文字由 updateStatsDisplay() 写入；图标尺寸交给 site-icons.css 的 .mm-emoji-icon（1.28em） */
 #stats {
 
     font-variant-numeric: tabular-nums;
 
 }
-
-/* 「重置最高分」按钮：保留 onclick="resetStats()"；浅粉底深玫红字，避免抢「重新开始」的主按钮视觉 */
-.reset-high {
-
-    width: auto;
-
-    height: auto;
-
-    margin: 0;
-
-    padding: 5px 11px;
-
-    min-height: 34px;
-
-    box-sizing: border-box;
-
-    display: inline-flex;
-
-    align-items: center;
-
-    justify-content: center;
-
-    gap: 2px;
-
-    border: 1px solid var(--sn-reset-border);
-
-    border-radius: 999px;
-
-    background: var(--sn-reset-bg);
-
-    color: var(--sn-reset-ink);
-
-    font-family: inherit;
-
-    font-size: 13px;
-
-    font-weight: 700;
-
-    line-height: 1.4;
-
-    cursor: pointer;
-
-    touch-action: manipulation;
-
-    -webkit-tap-highlight-color: transparent;
-
-}
-
-.reset-high:hover {
-
-    filter: brightness(1.03);
-
-}
-
+.reset-high{margin: 0;box-sizing: border-box;display: inline-flex;align-items: center;justify-content: center}
 h1 {
 
     margin: 10px auto 8px;
@@ -340,11 +271,6 @@ h1 {
     line-height: 1.3;
 
 }
-
-/* 区块：状态提示条 #stateBar：由 updateStatus() 按 phase 写文本并切换 .state-ready/.state-running/.state-over。
-   它是“能不能操作、现在在干什么”的第一提示：等待态显示「预备 · 按方向键或点方向按钮出发」，进行中显示「出发 · …」，
-   结束态显示「本局结束 · 点「再来一局」重新出发」。左侧小圆灯由 ::before 画（不用 emoji）：等待=杏金、进行=薄荷、结束=莓红。
-   role="status" + aria-live="polite" 让读屏在状态变化时轻声播报；放在棋盘正上方，首屏一定看得到。 */
 .state-bar {
 
     display: inline-flex;
@@ -386,7 +312,6 @@ h1 {
     --sn-dot-halo: rgba(231, 168, 61, .22);
 
 }
-
 .state-bar::before {
 
     content: "";
@@ -404,8 +329,6 @@ h1 {
     box-shadow: 0 0 0 3px var(--sn-dot-halo);
 
 }
-
-/* 三种阶段的小圆灯颜色：杏金=等待玩家、薄荷=进行中、莓红=已结束 */
 .state-bar.state-running {
 
     --sn-dot: #2aa58c;
@@ -413,7 +336,6 @@ h1 {
     --sn-dot-halo: rgba(42, 165, 140, .22);
 
 }
-
 .state-bar.state-over {
 
     --sn-dot: #d24c62;
@@ -421,14 +343,11 @@ h1 {
     --sn-dot-halo: rgba(210, 76, 98, .22);
 
 }
-
-/* 等待态按了反向键时的轻抖反馈：0.32s 内左右各晃 4px；JS 在 320ms 后移除 .is-nudge，与动画时长一致 */
 .state-bar.is-nudge {
 
     animation: sn-nudge .32s ease;
 
 }
-
 @keyframes sn-nudge {
 
     0%, 100% { transform: translateX(0); }
@@ -438,16 +357,6 @@ h1 {
     75% { transform: translateX(4px); }
 
 }
-
-/* 区块：游戏区域 —— 棋盘容器 .board-frame 与 #game：
-   外层 .board-frame 是“软陶画框”，#game 只负责 20×20 的 CSS Grid 棋盘画面。
-   尺寸：width:min(372px, calc(100vw - 28px))，四边各留 14px 呼吸位（每格约 17–18px）以便看清软陶高光；
-   border-box 下左右 padding 6px + border 1px，所以 #game 的内容宽 = 总宽 - 14px，始终是正方形（aspect-ratio:1/1），
-   20×20 的格子因此都是正方形，160×160 的素材铺满格子不会拉变形；手机上同样等比缩小，不横向溢出。
-   为什么不再写死 width/height：固定 320px + padding 在 320px 小屏上会超出可用宽度而出现横向滚动条；
-   现在宽度用 min() 自适应、高度用 auto + aspect-ratio:1/1 让高度跟着宽度走，20×20 的行用
-   grid-template-rows:repeat(20,1fr) 显式平分（格子 .cell 用 width/height:100% 填满单元格）。
-   棋盘底图按主题切换：亮色用 board_light.png?v=2，body.dark-mode 下换 board_dark.png?v=2（两张都是 640×640，20×20 格）。 */
 .board-frame {
 
     position: relative;
@@ -469,7 +378,6 @@ h1 {
     box-shadow: var(--sn-shadow), inset 0 1px 0 var(--sn-frame-edge);
 
 }
-
 #game {
 
     width: 100%;
@@ -490,7 +398,7 @@ h1 {
 
     isolation: isolate;
 
-    /* 平滑渲染层 .snake-layer 以 #game 为定位参照绝对铺满棋盘；#game 自己的 20×20 Grid 与 400 个 .cell 保持不变。 */
+    
     position: relative;
 
     background-color: #f4effb;
@@ -514,8 +422,6 @@ h1 {
     transition: filter .2s ease;
 
 }
-
-/* 深色模式下的棋盘底图与内描边：深紫棋盘，素材的薄荷亮面与莓粉果实在上面更醒目 */
 body.dark-mode #game {
 
     background-color: #1d1631;
@@ -525,26 +431,11 @@ body.dark-mode #game {
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
 
 }
-
-/* 结束态：结算面板（半透明深色底）后面透出的棋盘略降饱和/亮度，提示“这一局已经停了”，但蛇与食物仍可辨认 */
 #game.is-over {
 
     filter: saturate(.72) brightness(.82);
 
 }
-
-/* 区块：棋盘元素外观：
-   .cell 仍由 buildBoard() 只创建一次（400 个 div），update() 只切 class；
-   旧的“绿方块/亮绿蛇头/深绿蛇尾/红圆点食物”纯色样式已全部换成 assets/games/snake/ 下的透明软陶 PNG：
-     · 蛇头 .head-up/.head-down/.head-left/.head-right（按全局 direction 取朝向，眼睛与信子指向前进方向）
-     · 直身 .body-h/.body-v（左右或上下两节相邻）
-     · 转弯 .bend-ur/.bend-rd/.bend-dl/.bend-lu（字母是该格连接的两条边：上+右 / 右+下 / 下+左 / 左+上）
-     · 尾巴 .tail-up/.tail-down/.tail-left/.tail-right（字母是尾尖朝向，粉珠在尾尖一侧）
-     · 食物 .food（星屑莓果）
-   全部用 background-image 铺满整格（160×160 等比到正方形格子），四角透明所以棋盘底图/光晕能透出来。
-   旧的 .snake/.snake-head/.snake-tail/.food 类名仍由 update() 添加，保留作语义标记（测试与样式钩子也读它们）。
-   注意：不能每 tick 重建这 400 个节点（每格一张背景图，重建会闪且浪费），满盘/重开都复用同一批格子。
-   术语：精灵（sprite）指把每种状态要显示的样子预先画成一张小图，运行时按 class 整张切换而不是临时绘制；.cell 用 background-image: var(--sn-sprite, none) 读取下面各精灵类设置的 --sn-sprite 地址，?v= 是图片缓存版本查询（4 蛇头 + food 为 ?v=3，其余仍 ?v=2）。 */
 .cell {
 
     width: 100%;
@@ -559,64 +450,27 @@ body.dark-mode #game {
 
     background-size: 100% 100%;
 
-    /* 平滑渲染后 .cell 只作逻辑格 DOM：不再显示静态精灵，否则会和 .snake-layer 里的连续蛇身重影。
-       精灵类 .cell.head-* / .body-* / .bend-* / .tail-* / .food 的规则与 15 处 ?v= 仍然保留（素材映射参考 / 预加载清单），
-       （2026-12-29 第二阶段：4 蛇头 + food 共 5 处 ?v=3，body/bend/tail 共 10 处仍 ?v=2，与 preloadSprites 逐文件版本一致）
-       但 .cell 自己不显示；真正上屏的是下方 .snake-layer 里的 canvas.sn-body（连续蛇身+尾巴）与 .sn-head/.sn-food
-       （同一批 PNG 只用于蛇头脸部与食物；.sn-seg/.sn-joint/.sn-tail 现在只是不可见探针）。 */
+    
     background-image: none;
 
-    pointer-events: none;   /* 格子只是画面，不挡点击/触摸；交互都交给下方真正的按钮 */
+    pointer-events: none;   
 
 }
-
-/* 精灵类只负责给每格指定素材地址；2026-12-29 第二阶段起版本按文件区分（与 JS 里 preloadSprites() 的逐文件地址一致）：
-   4 张蛇头 + food 是本次重画的 ?v=3，body/bend/tail 未重画仍 ?v=2；素材更新时对应文件一起递增。 */
 .cell.head-up { --sn-sprite: url("/assets/games/snake/head_up.png?v=3"); }
-
 .cell.head-down { --sn-sprite: url("/assets/games/snake/head_down.png?v=3"); }
-
 .cell.head-left { --sn-sprite: url("/assets/games/snake/head_left.png?v=3"); }
-
 .cell.head-right { --sn-sprite: url("/assets/games/snake/head_right.png?v=3"); }
-
 .cell.body-h { --sn-sprite: url("/assets/games/snake/body_h.png?v=2"); }
-
 .cell.body-v { --sn-sprite: url("/assets/games/snake/body_v.png?v=2"); }
-
 .cell.bend-ur { --sn-sprite: url("/assets/games/snake/bend_ur.png?v=2"); }
-
 .cell.bend-rd { --sn-sprite: url("/assets/games/snake/bend_rd.png?v=2"); }
-
 .cell.bend-dl { --sn-sprite: url("/assets/games/snake/bend_dl.png?v=2"); }
-
 .cell.bend-lu { --sn-sprite: url("/assets/games/snake/bend_lu.png?v=2"); }
-
 .cell.tail-up { --sn-sprite: url("/assets/games/snake/tail_up.png?v=2"); }
-
 .cell.tail-down { --sn-sprite: url("/assets/games/snake/tail_down.png?v=2"); }
-
 .cell.tail-left { --sn-sprite: url("/assets/games/snake/tail_left.png?v=2"); }
-
 .cell.tail-right { --sn-sprite: url("/assets/games/snake/tail_right.png?v=2"); }
-
 .cell.food { --sn-sprite: url("/assets/games/snake/food.png?v=3"); }
-
-/* 区块：平滑渲染层 .snake-layer：
-   由脚本 ensureVisual() 在 #game 内创建（absolute inset:0，不参与 20×20 Grid，挡不住任何按钮/手势）。
-   每帧由 requestAnimationFrame 的 renderFrame() 更新：
-     · canvas.sn-body 连续蛇身（2026-12-29 重写）：一条从蛇头中心到尾巴的连续软陶圆管——中心线穿过所有插值后的蛇节，
-       拐角用圆角弧线过渡，末段按余弦自然收尖并在尾尖落一颗粉珠；高光/暗部按全局左上光在 Canvas 上分层绘制，
-       不拉伸任何图片、不使用关节圆盖。因此不再有「长条 + 大圆球」、竖直接缝或 scaleX 拉伸的色带/糊边。
-     · .sn-head  蛇头脸部（素材 head_right 只含脸、不再预画脖子，朝 +x，按视觉方向连续旋转；眼/信子跟着方向转）
-     · .sn-food  食物（food.png，格心；轻量呼吸缩放由 JS 在非减弱动效时施加）
-     · .sn-seg / .sn-joint / .sn-tail：只保留为 opacity:0 的几何探针（旧 DOM 钩子/调试选择器），不参与上屏；
-       中心仍按插值节点/中点定位，供 MMSnakeDebug.snapshot() 与外部测试读取。body_*、bend_*、tail_*、joint_* PNG 仍保留在
-       素材目录、.cell 精灵映射与预加载清单里（旧映射/文档兼容），只是平滑层不再使用。
-   尺寸：精灵宽高都是层的 5%（层与棋盘同宽，20 格 → 每格正好 5%），精灵中心对准格子中心，样式统一由 JS 写 transform；
-   蛇身 Canvas 铺满整层，以「1 格 = 棋盘宽/20」的坐标系绘制。不改格子布局、不新增 Grid 轨道。
-   素材全部 160×160 透明 PNG（亮/暗棋盘上通用）：4 蛇头 + food 为 ?v=3（2026-12-29 第二阶段重画），
-   body/bend/tail/joint 与棋盘仍为 ?v=2；逐文件版本与 preloadSprites()/CSS/sw.js 一致。 */
 .snake-layer {
     position: absolute;
     inset: 0;
@@ -625,7 +479,6 @@ body.dark-mode #game {
     pointer-events: none;
     border-radius: 20px;
 }
-
 .sn-p,
 .sn-food,
 .sn-fx {
@@ -640,13 +493,10 @@ body.dark-mode #game {
     background-size: 100% 100%;
     pointer-events: none;
 }
-
 .sn-p {
     transform-origin: 50% 50%;
     will-change: transform;
 }
-
-/* 连续蛇身 Canvas：绝对铺满 .snake-layer，位于食物之上、头/特效之下；像素尺寸由 JS 按设备像素比设置 */
 .sn-body {
     position: absolute;
     inset: 0;
@@ -656,29 +506,12 @@ body.dark-mode #game {
     z-index: 1;
     pointer-events: none;
 }
-
 .sn-head { background-image: url("/assets/games/snake/head_right.png?v=3"); z-index: 4; }
-/* 无障碍（2026-12-27 加入，2026-12-29 第二阶段按站长反馈移除）：
-   原来 .sn-head::after 在蛇头中心叠“白色圆环 + 深色圆心”、.sn-food::after 在食物中心叠“深色小三角种子”，
-   用来让色觉障碍/低视力用户不靠颜色区分蛇与食物。但在这块只有约 17 CSS px 的格子里，30% 的白圆环 + 圆心
-   盖住了脸部，看起来就是“多余圆环 / 大圆球脸”，三角标记则被看成“三角叶子/三角装饰”；站长要求去掉。
-   现在不再在素材上叠任何 ::after 标记：靠重画后的素材形状本身区分——蛇头有大眼睛 + 微笑嘴 + 粉色分叉信子，
-   食物是圆莓果 + 两片圆叶（无尖三角），不依赖颜色也能分辨（仍保留 alt/aria 文案与音效提示）。 */
-/* 旧的旋转直管 / 关节圆盖 / 尾巴精灵已退出上屏（身体与尾巴由 canvas.sn-body 连续绘制）。
-   这三个类只作为不可见的几何探针保留：opacity:0 不显示；display 保持非 none，
-   因此 MMSnakeDebug.snapshot() 的 dom.segsVisible / jointsVisible 计数与中心点测量仍可用。 */
 .sn-seg, .sn-joint, .sn-tail { opacity: 0; background-image: none; will-change: auto; }
 .sn-seg, .sn-joint { z-index: 0; }
 .sn-tail { z-index: 3; }
 .sn-food { background-image: url("/assets/games/snake/food.png?v=3"); z-index: 0; transform-origin: 50% 50%; will-change: transform; }
 .sn-fx { transform-origin: 50% 50%; z-index: 6; }
-
-/* 区块：吃食物反馈：粒子、+1 浮动字、分数弹跳。
-   都是装饰性动效：prefers-reduced-motion: reduce 时 JS 不创建粒子/浮动字、不加 .is-pop，CSS 里也把动画关掉；
-   静帧仍保留“分数 +1、蛇身变长、食物换位置”的必要状态变化。
-   · .sn-particle：9 个小陶粒（其中两颗四角星），--dx/--dy/--rot/--c/--dur 由 JS 写在元素 style 上；animation 结束后由 JS 移除。
-   · .sn-float：“+1”在食物格上方浮起 620ms 后淡出（库外再移除）。
-   · #score.is-pop / .score-chip.is-pop：分数数字弹跳 + 陶牌描边微亮 340ms。 */
 .sn-particle {
     position: absolute;
     left: 50%;
@@ -691,19 +524,16 @@ body.dark-mode #game {
     box-shadow: 0 0 4px rgba(255, 255, 255, .35);
     animation: sn-particle var(--dur, 560ms) cubic-bezier(.15, .7, .3, 1) forwards;
 }
-
 .sn-particle.is-star {
     border-radius: 0;
     box-shadow: none;
     clip-path: polygon(50% 0%, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0% 50%, 39% 38%);
 }
-
 @keyframes sn-particle {
     0% { opacity: 1; transform: translate(-50%, -50%) translate(0, 0) scale(.7) rotate(0deg); }
     70% { opacity: .95; }
     100% { opacity: 0; transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, -20px)) scale(.25) rotate(var(--rot, 120deg)); }
 }
-
 .sn-float {
     position: absolute;
     left: 50%;
@@ -714,102 +544,41 @@ body.dark-mode #game {
     white-space: nowrap;
     animation: sn-float .62s ease-out forwards;
 }
-
 @keyframes sn-float {
     0% { opacity: 0; transform: translate(-50%, -40%) scale(.7); }
     22% { opacity: 1; transform: translate(-50%, -105%) scale(1.12); }
     100% { opacity: 0; transform: translate(-50%, -240%) scale(1); }
 }
-
 #score {
     display: inline-block;
     transform-origin: 50% 60%;
 }
-
 #score.is-pop {
     animation: sn-score-pop .34s cubic-bezier(.2, 1.5, .4, 1);
 }
-
 @keyframes sn-score-pop {
     0% { transform: scale(1) translateY(0); }
     35% { transform: scale(1.45) translateY(-3px); }
     100% { transform: scale(1) translateY(0); }
 }
-
 .score-chip.is-pop {
     animation: sn-chip-pop .34s ease;
 }
-
 @keyframes sn-chip-pop {
     0%, 100% { box-shadow: 0 0 0 0 rgba(255, 213, 110, 0); }
     35% { box-shadow: 0 0 0 4px rgba(255, 213, 110, .35); }
 }
-
-/* 区块：音效开关按钮 .sound-toggle：
-   放在 .hud 行尾的 34×34 圆形陶牌图标按钮，内联 SVG 扬声器（.sn-wave-on 两条声波 / .sn-wave-off 一个叉），
-   aria-pressed="true" 表示已静音；点击调用 toggleSound() 并写 localStorage 的 snake_sound_muted（"1" 静音 / "0" 开）。
-   与 .reset-high 一样，必须用带类名的 !important 盖过 site-system.css 对裸 button 的强制边框/圆角/底色。 */
-.sound-toggle {
-    width: 44px; /* 无障碍（2026-12-27）：34→44，触控目标 ≥44px */
-    height: 44px;
-    min-height: 44px;
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--sn-chip-border);
-    border-radius: 50%;
-    background: var(--sn-chip-bg);
-    color: var(--sn-ink);
-    cursor: pointer;
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
-}
-
-/* 2026-12-29 第五轮可点击性：蛇音效开关补可见文字（与其它 12 页一致），不再只有纯图标；静音时文字由共享播放器切「已静音」。 */
-.sound-toggle .game-sfx-label { display: inline; margin-left: 4px; font-size: 12.5px; font-weight: 800; line-height: 1; letter-spacing: .02em; }
-.sound-toggle svg {
+.sound-toggle{margin: 0;box-sizing: border-box;display: inline-flex;align-items: center;justify-content: center}
+.sound-toggle .game-sfx-label{ display: inline; margin-left: 4px; font-size: 12.5px; font-weight: 800; line-height: 1; letter-spacing: .02em; }
+.sound-toggle svg{
     width: 19px;
     height: 19px;
     display: block;
     pointer-events: none;
 }
-
-.sound-toggle .sn-wave-off { display: none; }
-.sound-toggle[aria-pressed="true"] .sn-wave-on { display: none; }
-.sound-toggle[aria-pressed="true"] .sn-wave-off { display: block; }
-.sound-toggle[aria-pressed="true"] {
-    color: var(--sn-reset-ink);
-    background: var(--sn-reset-bg);
-    border-color: var(--sn-reset-border);
-}
-
-.sound-toggle:focus-visible {
-    outline: 3px solid var(--sn-focus);
-    outline-offset: 3px;
-}
-
-button.sound-toggle {
-    color: var(--sn-ink) !important;
-    border: 1px solid var(--sn-chip-border) !important;
-    border-radius: 50% !important;
-    background-color: var(--sn-chip-bg) !important;
-}
-
-button.sound-toggle[aria-pressed="true"] {
-    color: var(--sn-reset-ink) !important;
-    border-color: var(--sn-reset-border) !important;
-    background-color: var(--sn-reset-bg) !important;
-}
-
-/* 区块：结算面板 #resultPanel（替代原生 alert 结束提示）：
-   finishGame() 在结束时去掉 [hidden]，面板绝对定位盖在 #game 的圆角棋盘上（inset:7px = 画框 border 1px + padding 6px，正好对齐棋盘边）；
-   半透明深色底层 .result-panel 让棋盘隐约可见，中间是一张浅/深随主题切换的软陶卡片（.result-card）。
-   卡片内容：徽章图标 #resultBadge（通关/新纪录用庆祝陶牌、普通结束用小蛇陶牌）、标题 #resultTitle、本局得分 #resultScoreValue、
-   历史最高说明 #resultNote，以及「再来一局」按钮（复用 .restart 样式，onclick 仍调用 restart()）。
-   注意：.result-panel[hidden] 必须显式 display:none，否则下面的 display:flex 会盖掉浏览器对 hidden 属性的默认隐藏。 */
+.sound-toggle .sn-wave-off{ display: none; }
+.sound-toggle[aria-pressed="true"] .sn-wave-on{ display: none; }
+.sound-toggle[aria-pressed="true"] .sn-wave-off{ display: block; }
 .result-panel {
 
     position: absolute;
@@ -833,13 +602,11 @@ button.sound-toggle[aria-pressed="true"] {
     background: var(--sn-panel-dim);
 
 }
-
 .result-panel[hidden] {
 
     display: none;
 
 }
-
 .result-card {
 
     width: 100%;
@@ -863,7 +630,6 @@ button.sound-toggle[aria-pressed="true"] {
     text-align: center;
 
 }
-
 .result-badge {
 
     display: block;
@@ -875,7 +641,6 @@ button.sound-toggle[aria-pressed="true"] {
     margin: 0 auto 6px !important;
 
 }
-
 .result-title {
 
     margin: 0 0 2px;
@@ -889,7 +654,6 @@ button.sound-toggle[aria-pressed="true"] {
     color: var(--sn-card-ink);
 
 }
-
 .result-score {
 
     margin: 0;
@@ -901,7 +665,6 @@ button.sound-toggle[aria-pressed="true"] {
     font-weight: 700;
 
 }
-
 .result-score strong {
 
     margin: 0 3px;
@@ -915,7 +678,6 @@ button.sound-toggle[aria-pressed="true"] {
     font-variant-numeric: tabular-nums;
 
 }
-
 .result-note {
 
     margin: 3px 0 12px;
@@ -927,66 +689,9 @@ button.sound-toggle[aria-pressed="true"] {
     color: var(--sn-card-sub);
 
 }
-
-.result-card .restart {
-
-    margin-top: 0;
-
-    margin-bottom: 0;
-
-}
-
-/* 区块：操作按钮：方向 button 是方便触屏点按的 60×60 圆角块，
-   .restart 复用按钮样式并加宽；只负责触发内联 onclick 的 changeDir()/restart()/resetStats()，不是游戏状态来源。
-   只给页面自己的按钮类写样式（不用全局 button 选择器 + emoji），避免影响 site-shell 注入的按钮：
-     · .dir-btn：四个方向按钮，onclick 参数为 'up'/'left'/'down'/'right'；按钮内是同一条内联 SVG 向上箭头，
-       另外三个用 CSS 旋转（-90°/180°/90°）得到左/下/右箭头，颜色跟随文字颜色，无外链、无 emoji。
-       紫色软陶渐变 + 底部深紫厚边（box-shadow 0 5px 0）+ 内外高光；按下时下沉 4px，触屏有实体按键反馈。
-     · .restart：底部「重新开始」与结算卡片「再来一局」共用；“重新开始”现在是“清掉当前一局 → 回到安全等待态”，
-       从结束态点它同样回到等待态，不会自动出发。 */
-.dir-btn {
-
-    width: 60px;
-
-    height: 60px;
-
-    margin: 0;
-
-    padding: 0;
-
-    box-sizing: border-box;
-
-    display: inline-flex;
-
-    align-items: center;
-
-    justify-content: center;
-
-    border: none;
-
-    border-radius: 20px;
-
-    cursor: pointer;
-
-    color: #fbf7ff;
-
-    background: linear-gradient(180deg, var(--sn-btn-top), var(--sn-btn-base));
-
-    box-shadow: 0 5px 0 var(--sn-btn-rim), 0 10px 18px rgba(60, 36, 110, .28), inset 0 1px 0 rgba(255, 255, 255, .5);
-
-    transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
-
-    touch-action: manipulation;                 /* 点按立即响应，不等双击缩放的 300ms */
-
-    -webkit-tap-highlight-color: transparent;
-
-    -webkit-user-select: none;
-
-    user-select: none;
-
-}
-
-.dir-btn svg {
+.result-card .restart{margin-top: 0;margin-bottom: 0}
+.dir-btn{margin: 0;box-sizing: border-box;display: inline-flex;align-items: center;justify-content: center}
+.dir-btn svg{
 
     width: 28px;
 
@@ -994,31 +699,12 @@ button.sound-toggle[aria-pressed="true"] {
 
     display: block;
 
-    pointer-events: none;                        /* 点按钮边角也算点按钮，图标不参与命中测试 */
+    pointer-events: none;                        
 
 }
-
-.dir-btn.dir-left svg { transform: rotate(-90deg); }
-
-.dir-btn.dir-right svg { transform: rotate(90deg); }
-
-.dir-btn.dir-down svg { transform: rotate(180deg); }
-
-.dir-btn:hover {
-
-    filter: brightness(1.07);
-
-}
-
-.dir-btn:active {
-
-    transform: translateY(4px);
-
-    box-shadow: 0 1px 0 var(--sn-btn-rim), 0 4px 10px rgba(60, 36, 110, .24), inset 0 1px 0 rgba(255, 255, 255, .35);
-
-}
-
-/* 方向按钮底座：上排一个「↑」居中，下排「← ↓ →」三个并排；min-height 不固定，按 60px 按钮 + 8px 间距自然撑开 */
+.dir-btn.dir-left svg{ transform: rotate(-90deg); }
+.dir-btn.dir-right svg{ transform: rotate(90deg); }
+.dir-btn.dir-down svg{ transform: rotate(180deg); }
 .pad {
 
     display: flex;
@@ -1032,7 +718,6 @@ button.sound-toggle[aria-pressed="true"] {
     margin: 12px auto 0;
 
 }
-
 .pad-row {
 
     display: flex;
@@ -1042,171 +727,12 @@ button.sound-toggle[aria-pressed="true"] {
     gap: 10px;
 
 }
-
-/* 「重新开始」按钮：更宽、字号较小；浅色软陶胶囊，压在深色模式里换深紫渐变 + 浅字 */
-.restart {
-
-    width: auto;
-
-    height: auto;
-
-    min-width: 132px;
-
-    margin: 12px auto 4px;
-
-    padding: 9px 26px;
-
-    box-sizing: border-box;
-
-    display: inline-flex;
-
-    align-items: center;
-
-    justify-content: center;
-
-    gap: 6px;
-
-    border: 1px solid var(--sn-restart-rim);
-
-    border-radius: 999px;
-
-    background: linear-gradient(180deg, var(--sn-restart-top), var(--sn-restart-bottom));
-
-    color: var(--sn-restart-ink);
-
-    font-family: inherit;
-
-    font-size: 15px;
-
-    font-weight: 700;
-
-    letter-spacing: .04em;
-
-    line-height: 1.4;
-
-    cursor: pointer;
-
-    box-shadow: 0 4px 0 var(--sn-restart-rim), 0 8px 18px rgba(78, 54, 130, .16), inset 0 1px 0 var(--sn-restart-edge);
-
-    transition: transform .12s ease, box-shadow .12s ease, filter .12s ease;
-
-    touch-action: manipulation;
-
-    -webkit-tap-highlight-color: transparent;
-
-    -webkit-user-select: none;
-
-    user-select: none;
-
-}
-
-.restart:hover {
-
-    filter: brightness(1.03);
-
-}
-
-.restart:active {
-
-    transform: translateY(3px);
-
-    box-shadow: 0 1px 0 var(--sn-restart-rim), 0 4px 10px rgba(78, 54, 130, .14), inset 0 1px 0 var(--sn-restart-edge);
-
-}
-
-/* 键盘焦点环：用站点的 --mm-focus 蓝色，不让 focus 样式被按钮圆角/阴影吃掉；鼠标点击不会触发 :focus-visible。
-   无障碍（2026-12-27）：方向键 / 音效 / 重置最高分 / 重新开始 / 返回入口全部给显式 3px 实色 outline，
-   并带 outline-offset 3px；页面自己的 :focus-visible 规则不再只靠 box-shadow。 */
-.dir-btn:focus-visible,
-.reset-high:focus-visible,
-.restart:focus-visible,
-.back-home:focus-visible,
-.sound-toggle:focus-visible {
-
-    outline: 3px solid var(--sn-focus);
-
-    outline-offset: 3px;
-
-}
-
-/* 区块：覆盖全站裸按钮兜底：
-   site-system.css 的 :where(button:not(.mm-btn)… ) 对普通 <button> 用 !important 强制了
-   border、border-radius(12px)、background-color、color: var(--mm-ink) 以及 :not(:disabled):active 的 scale(.97)；
-   本页的 .dir-btn / .restart / .reset-high 要保留自己的软陶外观（胶囊圆角、无边框方向键、白色箭头、粉色重置键），
-   必须用“带类名（特异性更高）的 !important”覆盖。因为共享样式表加载在本页 <style> 之后，
-   按下态要用 button.类名:active（特异性 0,2,1）压过站点的 :where(...):not(:disabled):active（0,2,0）；
-   重置键悬停也用 :not(:disabled):not(.is-selected):hover（0,4,1）压过站点的悬停兜底（0,4,0）。
-   这里只覆盖视觉属性，不动宽高、定位与显隐；不修改共享的 site-system.css。 */
-button.dir-btn {
-
-    color: #fbf7ff !important;
-    border: none !important;
-    border-radius: 20px !important;
-    font-weight: 700 !important;
-    background-color: transparent !important;
-
-}
-
-.dir-btn svg {
+.restart{margin: 12px auto 4px;box-sizing: border-box;display: inline-flex;align-items: center;justify-content: center}
+.dir-btn svg{
 
     color: inherit;
 
 }
-
-button.dir-btn:active {
-
-    transform: translateY(4px) !important;
-    background-color: transparent !important;
-
-}
-
-button.restart {
-
-    color: var(--sn-restart-ink) !important;
-    border: 1px solid var(--sn-restart-rim) !important;
-    border-radius: 999px !important;
-    font-weight: 700 !important;
-    background-color: transparent !important;
-
-}
-
-button.restart:active {
-
-    transform: translateY(3px) !important;
-    background-color: transparent !important;
-
-}
-
-button.reset-high {
-
-    color: var(--sn-reset-ink) !important;
-    border: 1px solid var(--sn-reset-border) !important;
-    border-radius: 999px !important;
-    font-weight: 700 !important;
-    background: var(--sn-reset-bg) !important;
-
-}
-
-button.reset-high:not(:disabled):not(.is-selected):hover {
-
-    background: var(--sn-reset-bg) !important;
-
-}
-
-button.reset-high:active {
-
-    transform: translateY(2px) !important;
-    background: var(--sn-reset-bg) !important;
-
-}
-
-/* 区块：深色主题覆盖：body.dark-mode 由页面顶部主题脚本按 localStorage.theme 添加；
-   把上面所有 --sn-* 设计变量换成深色主题版本——
-   软陶画框/状态条/信息条/方向按钮/重新开始/结算卡片在深紫黑背景上都保持清晰对比（浅字、亮薄荷高光、莓粉强调）。
-   棋盘本身的两张底图见 #game 与 body.dark-mode #game。 */
-/* ===== 深色模式 ===== */
-
-/* 深色模式：整页背景变深、文字变白 */
 body.dark-mode {
 
     --sn-ink: #f4eeff;
@@ -1247,17 +773,8 @@ body.dark-mode {
     color: #FBF9FE;
 
 }
-
-/* 按钮颜色由上面的 --sn-* 变量与 .dir-btn/.restart/.reset-high 样式接管；
-   这里不再写 .dark-mode button，避免误伤 site-shell 注入的按钮。 */
-
-/* 区块：最高分统计条 #stats：updateStatsDisplay() 用 innerHTML 写入
-   /assets/icons/icon-rank-trophy.png 原创奖杯图 + 数字，样式合并到上方 .score-chip, #stats 共用规则里。 */
-
-/* 区块：减弱动效：系统开启“减弱动态效果”时，等待态按反向键的抖动改成静态描边提示；不关闭其它功能。 */
 @media (prefers-reduced-motion: reduce) {
-
-    .state-bar.is-nudge {
+.state-bar.is-nudge {
 
         animation: none;
 
@@ -1266,58 +783,42 @@ body.dark-mode {
         outline-offset: 2px;
 
     }
-
-    #game,
-    .dir-btn,
-    .restart {
-
-        transition: none;
-
-    }
-
-    /* 减弱动效：分数弹跳/粒子/浮动字一律停用（JS 同时不创建、不加类）；蛇身生长直接出现、食物不呼吸、蛇头不弹跳。 */
-    #score.is-pop,
+#score.is-pop,
     .score-chip.is-pop {
 
         animation: none;
 
     }
-
-    .sn-particle,
+.sn-particle,
     .sn-float {
 
         display: none !important;
 
     }
-
 }
-
-/* 区块：窄屏微调（390px 及以下）：把状态条字号收一点、棋盘左右留白再由 min() 自动处理；不改任何布局宽度公式，不产生横向滚动 */
 @media (max-width: 420px) {
-
-    h1 {
+h1 {
 
         margin: 8px auto 6px;
 
         font-size: 24px;
 
     }
-
-    .state-bar {
+.state-bar {
 
         font-size: 13px;
 
         padding: 6px 12px;
 
     }
-
-    .hud {
+.hud {
 
         gap: 6px;
 
     }
-
 }
+
+
 
 </style>
 
@@ -1326,47 +827,62 @@ body.dark-mode {
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <style>
-  html { background: #15121c; color-scheme: dark; }
-  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
-  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
-  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
-  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
-  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
-  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
-  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
-  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
-  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
-  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+  
 
-  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
-  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
-  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
-  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
-  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
-  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
-  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
-  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
-  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
-  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
-  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
-  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
-  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
-  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
-  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
-  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+html { background: #15121c; color-scheme: dark; }
+html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+.mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+.mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-line { height: 12px; margin: 0; }
+.mm-skel-line--title { width: 52%; height: 20px; }
+.mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-chip { width: 64px; height: 22px; }
+.mm-skel-btn { width: 132px; height: 44px; }
+.mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; }
+.mm-skel-value { width: 42px; height: 14px; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+.mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; }
+}
+@media (max-width: 560px) {
+body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
+.mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+.mm-skel-card { padding: 12px 13px; }
+}
+
+
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=28">
+<link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=1">
+<link rel="stylesheet" href="/site-icons.css?v=2">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-snake.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/snake.html">
@@ -1386,17 +902,9 @@ body.dark-mode {
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-snake.png?v=2">
 <!-- 性能：预加载默认深色棋盘底图（LCP 元素 #game 的背景），缩短 LCP 资源加载延迟；亮色主题仍按需加载 board_light。 -->
 <link rel="preload" as="image" href="/assets/games/snake/board_dark.png?v=2">
-<style>/* 仅供读屏/无障碍树使用的标题；视觉隐藏但保留在无障碍树，修复标题层级 h1→h3 跳级（结果面板的 h2 默认 hidden）。 */
+<style>
+
 .game-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-/* ============================================================================
-   第二阶段 A 组 · 星屑软陶统一重做（2026-12-29）：只覆盖本页游戏内美术。
-   · 棋盘两主题统一深紫梅子软陶盘（继续用 board_dark.png?v=2，不改 PNG/版本；
-     board_light 仍在文件里但被深色盘覆盖，避免亮色页面出现浅色扁平棋盘）。
-   · 分数/最高分/重置/音效/状态条/方向键/重开/结算卡片统一为「玻璃陶牌 + 软陶
-     键帽 + 金色/莓粉点缀」，与 2048 / 新 4 款同一套视觉语言。
-   · 不动任何 id/class/onclick、蛇头/果实 v3 素材、连续蛇身 Canvas、静音/统计/
-     上报/联机/规则逻辑。
-   ========================================================================== */
 body {
     --sn-chip-bg: #fff7ff;
     --sn-chip-border: rgba(110, 76, 170, .26);
@@ -1429,8 +937,6 @@ body.dark-mode {
     --sn-btn-rim: #38246f;
     --sn-float: #ffd56e;
 }
-
-/* 1) 棋盘与画框：深紫梅子软陶盘 + 奶油/薄荷星屑 */
 .board-frame,
 body.dark-mode .board-frame {
     border: 1px solid rgba(255, 232, 198, .28);
@@ -1489,7 +995,6 @@ body.dark-mode #game {
         inset 0 -10px 24px rgba(4, 2, 10, .45),
         0 0 0 1px rgba(238, 222, 255, .12);
 }
-/* 棋盘内两枚星屑（在连续蛇身 Canvas 之下、格子之上，仅装饰） */
 #game::before,
 #game::after {
     content: "";
@@ -1516,10 +1021,7 @@ body.dark-mode #game {
     transform: rotate(-12deg);
     background: linear-gradient(180deg, #e9fffb, #7ee6d4);
 }
-/* 结算遮罩贴齐新画框内边（原 inset:7px 对应旧 padding 6px） */
 .result-panel { inset: 9px; border-radius: 22px; }
-
-/* 2) HUD：软陶小牌一行排开（390 宽也不换行；仍保留 flex-wrap 兜底） */
 .hud {
     width: min(372px, calc(100vw - 20px));
     gap: 5px;
@@ -1557,51 +1059,6 @@ body.dark-mode #stats {
     text-shadow: 0 1px 0 rgba(255, 255, 255, .5);
 }
 body.dark-mode #score { text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
-/* 重置最高分：粉色软陶胶囊，触控高度 ≥44 */
-button.reset-high {
-    min-height: 44px;
-    padding: 5px 10px;
-    border-radius: 15px !important;
-    border: 1px solid var(--sn-reset-border) !important;
-    background: var(--sn-reset-bg) !important;
-    color: var(--sn-reset-ink) !important;
-    font-size: 12.5px;
-    font-weight: 800 !important;
-    box-shadow:
-        0 3px 0 #b55a7d,
-        0 7px 14px rgba(40, 12, 26, .2),
-        inset 0 1px 0 rgba(255, 255, 255, .65) !important;
-}
-body.dark-mode button.reset-high {
-    box-shadow:
-        0 3px 0 #2c1022,
-        0 7px 14px rgba(0, 0, 0, .35),
-        inset 0 1px 0 rgba(255, 255, 255, .16) !important;
-}
-button.sound-toggle {
-    border-radius: 50% !important;
-    border: 1px solid var(--sn-chip-border) !important;
-    background-color: var(--sn-chip-bg) !important;
-    color: var(--sn-ink) !important;
-    box-shadow:
-        0 3px 0 var(--sn-chip-rim),
-        0 7px 14px rgba(8, 4, 18, .28),
-        inset 0 1px 0 rgba(255, 255, 255, .5);
-}
-body.dark-mode button.sound-toggle {
-    color: var(--sn-ink) !important;
-    box-shadow:
-        0 3px 0 var(--sn-chip-rim),
-        0 7px 14px rgba(0, 0, 0, .4),
-        inset 0 1px 0 rgba(255, 255, 255, .14);
-}
-button.sound-toggle[aria-pressed="true"] {
-    color: var(--sn-reset-ink) !important;
-    border-color: var(--sn-reset-border) !important;
-    background-color: var(--sn-reset-bg) !important;
-}
-
-/* 3) 状态条：深/浅毛玻璃陶牌，等待=金灯、进行=薄荷、结束=莓红 */
 .state-bar {
     border: 1px solid var(--sn-state-border);
     background-color: var(--sn-state-bg);
@@ -1613,41 +1070,6 @@ body.dark-mode .state-bar {
     background-image: linear-gradient(180deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, 0));
     box-shadow: 0 3px 0 #120b22, 0 8px 16px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .12);
 }
-
-/* 4) 方向键 / 重新开始：软陶键帽（按下下沉），重开用金色主按钮 */
-.dir-btn {
-    color: #fff8ff;
-    background: linear-gradient(180deg, var(--sn-btn-top) 0%, var(--sn-btn-base) 58%, #6b4bc0 100%);
-    box-shadow:
-        0 5px 0 var(--sn-btn-rim),
-        0 11px 18px rgba(30, 14, 66, .38),
-        inset 0 1px 0 rgba(255, 255, 255, .62),
-        inset 0 -2px 3px rgba(34, 16, 76, .25);
-}
-.dir-btn:active {
-    box-shadow:
-        0 1px 0 var(--sn-btn-rim),
-        0 4px 10px rgba(30, 14, 66, .32),
-        inset 0 1px 0 rgba(255, 255, 255, .4);
-}
-button.restart {
-    background: linear-gradient(180deg, #fff0bd 0%, #f4c65e 55%, #e5a733 100%) !important;
-    color: #3c2140 !important;
-    border: 1px solid rgba(255, 255, 255, .45) !important;
-    box-shadow:
-        0 4px 0 #9b6416,
-        0 9px 16px rgba(20, 8, 30, .32),
-        inset 0 1px 0 rgba(255, 255, 255, .8) !important;
-}
-button.restart:active {
-    transform: translateY(3px) !important;
-    box-shadow:
-        0 1px 0 #9b6416,
-        0 4px 9px rgba(20, 8, 30, .28),
-        inset 0 1px 0 rgba(255, 255, 255, .6) !important;
-}
-
-/* 5) 结算卡片：奶油软陶卡（亮）/深紫玻璃卡（暗）+ 金色「再来一局」 */
 .result-panel {
     background: radial-gradient(circle at 50% 32%, rgba(66, 40, 104, .58), rgba(8, 5, 18, .76));
 }
@@ -1676,32 +1098,43 @@ body.dark-mode .result-card {
 body.dark-mode .result-title { color: #f8f2ff; }
 body.dark-mode .result-score strong { color: #ffd56e; }
 body.dark-mode .result-note { color: #cbbdea; }
-
-/* 6) 窄屏：HUD 单行更紧凑（不改布局宽度公式、不横向溢出） */
 @media (max-width: 420px) {
-    .hud { gap: 4px; }
-    .score-chip, #stats { padding: 5px 8px; font-size: 12px; }
-    #score { font-size: 19px; }
-    button.reset-high { padding: 5px 8px; font-size: 12px; }
+.hud { gap: 4px; }
+.score-chip, #stats { padding: 5px 8px; font-size: 12px; }
+#score { font-size: 19px; }
 }
+
+
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="game-layout.css?v=5">
 <!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；本页棋盘/小蛇/星屑果美术仍由上方 style 保留） -->
-<link rel="stylesheet" href="/games/game-template.css?v=2">
+<link rel="stylesheet" href="/games/game-template.css?v=3">
 <script src="/games/game-template.js?v=1" defer></script>
 <style>
-/* 第十一轮模板适配：旧状态条/分数小牌收进统一状态条后清掉外层间距与小牌边框，棋盘、小蛇与按钮美术沿用上方规则。 */
+
+
 body.gt-page .gt-actions.mmg-actions { justify-content: center; }
 body.gt-page .gt-status-bar .state-bar { width: auto; max-width: 100%; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 13.5px; color: var(--gt-ink); }
 body.gt-page .gt-status-bar .score-chip { min-height: 0; margin: 0; }
 body.gt-page .gt-card .board-frame { margin: 0 auto; }
 body.gt-page .gt-card .pad { margin: 10px auto 2px; }
+
+
 </style>
-<style>/* 审计C 页内修复（2026-12-30）：.gt-tagline 未设 border-box，390 宽下 100%+padding+border 达 400px，body.scrollWidth=412；此处只补盒模型，不改共享 game-template.css。 */
-.gt-tagline{box-sizing:border-box}</style>
-<style>/* 审计C 页内修复（2026-12-30）：.board-frame::before 星屑装饰 right:-7px 在 390 宽下超出视口约 5px（body.scrollWidth=395），窄屏收回到 -2px。 */
-@media (max-width: 480px){ .board-frame::before{ right:-2px; } }</style>
+<style>
+
+.gt-tagline{box-sizing:border-box}
+
+</style>
+<style>
+
+@media (max-width: 480px){
+.board-frame::before{ right:-2px; }
+}
+
+</style>
+<link rel="stylesheet" href="/games/game-buttons.css?v=1">
 </head>
 
 <body class="gt-page" data-game-id="snake">
@@ -1770,7 +1203,7 @@ if(localStorage.getItem("theme") !== "light"){
 <div id="game" role="img" aria-label="贪吃蛇棋盘，20 乘 20 格，等待方向输入"></div>
 
 <!-- 结算面板：标题由 #resultTitle 显示（游戏结束 / 新纪录！/ 填满棋盘！），#resultScoreValue 是本局分数，
-     #resultNote 说明历史最高，#resultBadge 是原创图标；「再来一局」onclick 调用 restart()，回到安全等待态。 -->
+     #resultNote 说明历史最高，#resultBadge 是原创图标；「重新开始」onclick 调用 restart()，回到安全等待态。 -->
 <div class="result-panel" id="resultPanel" role="dialog" aria-modal="false" aria-labelledby="resultTitle" aria-describedby="resultScore resultNote" hidden>
 
 <div class="result-card">
@@ -1783,7 +1216,7 @@ if(localStorage.getItem("theme") !== "light"){
 
 <p class="result-note" id="resultNote">历史最高：0 分</p>
 
-<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">再来一局</button>
+<button type="button" class="restart" onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
 
 </div>
 
@@ -1815,17 +1248,17 @@ if(localStorage.getItem("theme") !== "light"){
 </div>
     </div>
 
-    <!-- 底部动作按钮组：重新开始 → 重置最高分（专属）→ 音效；原 id/onclick/aria 不变 -->
+    <!-- 底部动作按钮组：重新开始 → 重置统计（专属）→ 音效；原 id/onclick/aria 不变 -->
     <div class="gt-controls" role="group" aria-label="新局与音效">
       <!-- 「重新开始」按钮：onclick 仍调用 restart()；现在无论当前在等待/进行/结束，点它都会清掉旧计时器并回到安全等待态，需要再按方向才出发。 -->
       <button type="button" class="restart gt-btn" onclick="restart()" data-game-sfx-click="common/ui-click">重新开始</button>
       <!-- 重置统计按钮：只清最高分，不停止当前一局的计时器（原行为保留） -->
       <button type="button" class="reset-high gt-btn" onclick="resetStats()">
-        <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置最高分
+        <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计
       </button>
       <!-- 音效开关：内联 SVG 扬声器；接到共享播放器（/js/game-sfx.js），静音偏好与其它游戏共用 mm_sfx_muted（兼容迁移旧的 snake_sound_muted）。 -->
       <button type="button" class="sound-toggle" id="soundToggle" data-game-sfx-toggle aria-pressed="false" aria-label="音效：开启（点击静音）" title="音效：开启">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor"/><path class="sn-wave-on" d="M15.4 9.2a4.1 4.1 0 0 1 0 5.6M18 6.7a7.6 7.6 0 0 1 0 10.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="sn-wave-off" d="M15.6 9.6l5 4.8m0-4.8l-5 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="game-sfx-label">音效</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5h3.2L12 5.8v12.4L7.2 14.5H4z" fill="currentColor"/><path class="sn-wave-on" d="M15.2 9.1a4 4 0 0 1 0 5.8M17.8 6.6a7.5 7.5 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="sn-wave-off" d="M5 5l14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="game-sfx-label">音效</span>
       </button>
     </div>
   </div>
@@ -1853,7 +1286,7 @@ if(localStorage.getItem("theme") !== "light"){
         <li><strong>结束：</strong>撞墙或撞到自己身体即本局结束；尾巴正在移走的那一格不算撞尾；方向队列最多缓冲 2 步。</li>
         <li><strong>通关与成绩：</strong>填满 400 格即通关；结束时上报分数一次，最高分只保存在当前浏览器。</li>
       </ul>
-      <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">查看完整规则</button>
+      <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">规则</button>
       <div id="fullRules" hidden>
         <ol class="gt-rules-list">
           <li>棋盘固定 20×20、共 400 格；开局蛇身为 3 节，位于中央一行，初始朝右。</li>
@@ -1886,7 +1319,7 @@ if(localStorage.getItem("theme") !== "light"){
  *   按真实时间累积，每满 currentInterval（SPEED_START=160ms 起、每 +1 分减 4ms、下限 90ms）调一次 move() → ArcadeRules.stepSnake() 算一步逻辑 →
  *   update() 镜像 .cell 逻辑格并刷新分数 → 吃到 createFood()（满盘走 finishGame("win")），真实撞墙/撞身 gameOver() →
  *   两者统一 finishGame()（停表、进入 over、更新最高分、reportScore("snake", score) 一次、显示页内结算面板）；结算后不自动重开；
- *   点「再来一局/重新开始」→ restart() → 回到等待态。切后台暂停，回前台只恢复进行中的局，不补步、不启动等待态。
+ *   点「重新开始/重新开始」→ restart() → 回到等待态。切后台暂停，回前台只恢复进行中的局，不补步、不启动等待态。
  * 画面由 .snake-layer 平滑精灵按 t = accumulator / currentInterval 插值渲染（renderFrame，只读逻辑状态）。
  * 注意：20 是棋盘边长，400=20×20，分数每颗食物 +1；最高分用 localStorage 键 snake_high_score，上报 id 固定为 "snake"。
  * 改完要同步引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要在仅补注释时改变这些数值、存储格式或 DOM 类名。
@@ -1947,7 +1380,7 @@ function stepMsFor(sc){
 // phase 是一局游戏的唯一阶段标记：只有 "running" 才允许计时器推进蛇。
 //   "ready"   = 安全等待态：刚进页面 / 新开一局 / 点过重新开始；蛇静止、没有计时器、不判死，等第一次有效方向输入。
 //   "running" = 进行中：唯一的 rAF 循环按 currentInterval 调 move()；切后台时保持 running 但停表，回前台恢复。
-//   "over"    = 已结束：停表，棋盘上是死亡瞬间/满盘画面，页内结算面板可见；忽略方向键，等玩家点「再来一局/重新开始」。
+//   "over"    = 已结束：停表，棋盘上是死亡瞬间/满盘画面，页内结算面板可见；忽略方向键，等玩家点「重新开始/重新开始」。
 let phase = "ready";        // 初始占位值；页面脚本末尾的 startGame() 会再次设为 "ready" 并初始化整盘
 let tickerToken = 0;        // 循环代数令牌：stopTicker() 每次都自增；旧 rAF 回调发现令牌不一致就直接 return（双保险，防旧回调推进）
 const DIRECTIONS = { up: true, down: true, left: true, right: true };          // 四个合法方向（用自有键表判断，避免原型属性混入）
@@ -2005,7 +1438,7 @@ function updateStatsDisplay() {
 /**
  * 经玩家确认后把最高分清零并刷新显示。
  * 无参数。@returns {undefined} 无返回值；副作用：弹出 confirm/alert；确认后把 0 写入本地存储并调用 updateStatsDisplay()；取消时什么都不做。不会重置当前这一局、分数或定时器。
- * 调用点：「重置最高分」按钮的 onclick="resetStats()"。
+ * 调用点：「重置统计」按钮的 onclick="resetStats()"。
  */
 function resetStats() {
     if (confirm('确定要重置贪吃蛇的最高分吗？')) {
@@ -2030,7 +1463,7 @@ function updateStatus() {
         // 状态条是玩家判断“现在该不该操作”的第一眼提示：三段文案分别对应等待/进行/结束
         bar.textContent = phase === "ready"
             ? "预备 · 按方向键或点方向按钮出发"
-            : (phase === "running" ? "出发 · 吃星屑果长大，别撞墙撞自己" : "本局结束 · 点「再来一局」重新出发");
+            : (phase === "running" ? "出发 · 吃星屑果长大，别撞墙撞自己" : "本局结束 · 点「重新开始」重新出发");
     }
     const panel = document.getElementById("resultPanel");
     if (panel) panel.hidden = (phase !== "over");      // 只有结束态才显示结算面板；等待/进行中任何遮罩都没有
@@ -2865,7 +2298,7 @@ function buzz(pattern){
  *       update() 刷新棋盘与分数、updateStatsDisplay() 刷新最高分、updateStatus() 回到等待态并隐藏结算面板。
  * 等待态没有推进循环、蛇不移动也不判死；直到玩家第一次有效方向输入（changeDir → beginRunning）才由 startTicker() 开始计时。
  * 反复调用（点重新开始）只会让状态重新回到这里，不会叠加循环。
- * 调用点：脚本末尾初始化，以及 restart()（底部「重新开始」与结算面板「再来一局」按钮都经 restart()）。
+ * 调用点：脚本末尾初始化，以及 restart()（底部「重新开始」与结算面板「重新开始」按钮都经 restart()）。
  */
 function startGame(){
     stopTicker();
@@ -2890,7 +2323,7 @@ function startGame(){
     update();
     updateStatsDisplay();
     updateStatus();
-    // 重开（包括点「重新开始」/「再来一局」）只让棋盘容器柔和淡入一次；不重建格子、不逐格加动画，也不影响推进循环（等待态本来就没有计时）。
+    // 重开（包括点「重新开始」/「重新开始」）只让棋盘容器柔和淡入一次；不重建格子、不逐格加动画，也不影响推进循环（等待态本来就没有计时）。
     // 无 MMTransition 直接跳过，减弱动效时 fadeIn 不加类。
     if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById("game"));
 }
@@ -3060,7 +2493,7 @@ function move(){
  * 在蛇身未占据的格子里随机生成一颗食物；若无空位则按填满棋盘通关处理。
  * 无参数。@returns {undefined} 无返回值。副作用：把结果写入全局 food；ArcadeRules.spawnFood(snake,20) 用 Math.random 在空位列表里等概率抽取，不会落在蛇身上。无空位时 food=null，并调用 finishGame("win")。
  * 通关与死亡走同一套结算：停表、进入 over、同样比较并写入最高分、调用 reportScore("snake", score) 一次、
- *   显示「填满棋盘！」的页内结算面板；不会 alert 后自动 restart（满盘画面保留到玩家点「再来一局」）。
+ *   显示「填满棋盘！」的页内结算面板；不会 alert 后自动 restart（满盘画面保留到玩家点「重新开始」）。
  * 调用点：startGame()（摆第一颗食物）与 move()（吃到食物后重新生成）。
  */
 function createFood(){
@@ -3085,7 +2518,7 @@ function createFood(){
  *         第一个 tick 才 shift 出队并改 direction（例如按上 → 第一 tick 向上走一格，安全；若紧接着按左，规则允许缓冲，第一 tick 先上，第二 tick 才左，也不会撞到初始水平身体）。
  *       有效输入统一调用 beginRunning()：phase 变 running、启动唯一 rAF 循环、刷新状态条。
  *   · phase === "running"：完全保持原逻辑，把输入交给 ArcadeRules.enqueueDirection(direction, dirQueue, dir)。
- *   · phase === "over"：忽略方向键（必须点「再来一局」或「重新开始」才会回到等待态，不会自动重开）。
+ *   · phase === "over"：忽略方向键（必须点「重新开始」或「重新开始」才会回到等待态，不会自动重开）。
  * 调用点：四个方向按钮的 onclick（changeDir('up'|'left'|'down'|'right')）与 document 的 keydown 监听回调。
  */
 function changeDir(dir){
@@ -3156,9 +2589,9 @@ document.addEventListener("visibilitychange", function(){
  * 贪吃蛇撞墙或撞到自身的结束结算。
  * 无参数。@returns {undefined} 无返回值。副作用：不弹 alert、不自动 restart；统一转交 finishGame("dead")：
  *   停表 → phase="over"、gameEnded=true → 更新本地最高分（严格大于旧纪录才写 snake_high_score 并刷新统计条）→ reportScore("snake", score) 一次
- *   → 显示页内结算面板（标题「新纪录！」或「游戏结束」、本局分数、历史最高、「再来一局」按钮）→ 状态条显示「本局结束」。
+ *   → 显示页内结算面板（标题「新纪录！」或「游戏结束」、本局分数、历史最高、「重新开始」按钮）→ 状态条显示「本局结束」。
  * 为什么不自动重开：alert 被 site-icons.js 换成非阻塞的页内提示后会立即返回，若后面直接 restart() 会当场清盘重开，
- *   造成“闪现假死 + 每步循环游戏结束”；现在由玩家自己点「再来一局」。
+ *   造成“闪现假死 + 每步循环游戏结束”；现在由玩家自己点「重新开始」。
  * 调用点：move() 在 ArcadeRules.stepSnake 返回 status==="dead" 时调用。
  */
 function gameOver(){
@@ -3216,14 +2649,14 @@ function finishGame(reason){
     updateStatus();
     if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById("resultPanel"));
     // 无障碍（2026-12-27）：结算面板出现后把焦点从 body 移到面板标题（tabindex=-1，可被脚本聚焦），
-    // 读屏会先念“游戏结束/新纪录/填满棋盘 + 本局得分 + 历史最高”，随后 Tab 即到「再来一局」；
+    // 读屏会先念“游戏结束/新纪录/填满棋盘 + 本局得分 + 历史最高”，随后 Tab 即到「重新开始」；
     // 2026-12-29 第十轮：共享 game-ui.js 已把结算面板升级为全屏模态（role=dialog + aria-modal true + Tab 焦点圈定，Esc/遮罩/关闭 X 可关）；本页仍负责重开后焦点回到「重新开始」。
     focusResultPanel();
 }
 
 /**
  * 结算面板出现时的焦点管理（2026-12-27 新增）。
- * 无参数、无返回值。副作用：把焦点移到 #resultTitle（没有则移到面板内「再来一局」按钮）；要求元素在页面上且可见。
+ * 无参数、无返回值。副作用：把焦点移到 #resultTitle（没有则移到面板内「重新开始」按钮）；要求元素在页面上且可见。
  * 只在 finishGame() 里调用一次；被测试/脚本强制隐藏面板时不抛错。
  */
 function focusResultPanel() {
@@ -3239,11 +2672,11 @@ function focusResultPanel() {
 
 // ----- 重新开始 -----
 /**
- * 重新开始一局贪吃蛇（底部「重新开始」与结算卡片里的「再来一局」都调用它）。
+ * 重新开始一局贪吃蛇（底部「重新开始」与结算卡片里的「重新开始」都调用它）。
  * 无参数。@returns {undefined} 无返回值。副作用：先 stopTicker() 防旧循环继续跑（清句柄并推进令牌），再调用 startGame() 重置内存状态；startGame() 只回到等待态、不自动创建循环，
  * 所以反复点任意多次都只会得到“安全等待态 + 0 个推进循环”，之后还需玩家再按一次有效方向才会出发；不会叠加循环，也不会闪现旧局的“游戏结束”。
  * startGame 内部的再次清理是无害的幂等操作。
- * 调用点：底部「重新开始」按钮与结算面板「再来一局」按钮的 onclick="restart()"。
+ * 调用点：底部「重新开始」按钮与结算面板「重新开始」按钮的 onclick="restart()"。
  */
 function restart(){
     const hadFocusInPanel = (() => {
@@ -3252,7 +2685,7 @@ function restart(){
     })();
     stopTicker();
     startGame();
-    // 无障碍（2026-12-27）：如果焦点刚才在结算面板（「再来一局」/标题）上，面板隐藏后焦点会落回 body；
+    // 无障碍（2026-12-27）：如果焦点刚才在结算面板（「重新开始」/标题）上，面板隐藏后焦点会落回 body；
     // 此时把焦点交给页面底部的「重新开始」按钮（.restart:not(#resultPanel .restart)，可见，不改变等待态玩法），
     // 避免键盘/读屏用户丢焦点。键盘按下（detail=0）时 focus() 会命中 :focus-visible 显示焦点环。
     if (hadFocusInPanel) {
@@ -3354,7 +2787,7 @@ window.addEventListener("resize", function(){ if (phase !== "running" || timer =
 
 <script>
 /* 2026-12-29 第十一轮模板战绩桥（只读展示）：把本页已有的真实数据同步到「本机战绩」4 个统计块，
- * 并让页首「规则」与信息卡「查看完整规则」控制同一块内联完整规则；不改蛇身/计时/方向队列/存储或上报。 */
+ * 并让页首「规则」与信息卡「规则」控制同一块内联完整规则；不改蛇身/计时/方向队列/存储或上报。 */
 (function () {
   "use strict";
   function setText(id, val) {
@@ -3383,7 +2816,7 @@ window.addEventListener("resize", function(){ if (phase !== "running" || timer =
       if (open) panel.removeAttribute("hidden"); else panel.setAttribute("hidden", "");
       toggles.forEach(function (b) {
         b.setAttribute("aria-expanded", open ? "true" : "false");
-        if (b.id === "fullRulesBtn") b.textContent = open ? "收起完整规则" : "查看完整规则";
+        if (b.id === "fullRulesBtn") b.textContent = "规则";
       });
       if (open) {
         try {

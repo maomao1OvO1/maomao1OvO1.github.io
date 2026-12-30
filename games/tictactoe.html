@@ -20,8 +20,8 @@
     和棋都不上报。成绩/分享等全站能力由 report.js 与 site-shell.js 提供。
   【入口与依赖】从 index.html、games.html 的「井字棋」卡片进入；无构建步骤。
     head：site-config.js?v=11、defer gate.js?v=6；样式 bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=28、site-pages.css?v=23、
-    site-icons.css?v=1 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=35。
+    responsive.css?v=4、site-system.css?v=29、site-pages.css?v=23、
+    site-icons.css?v=2 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=35。
     脚本：tictactoe-rules.js?v=1（纯规则/AI）、report.js?v=8（reportScore，
     引用版本随共享文件递增；reports 函数只在人机玩家获胜时调用）。
   【修改注意】不要改游戏 id "tictactoe"、统计键 tictactoe_stats_v1、分数语义
@@ -49,16 +49,8 @@
 
 <style>
 
-/* ============================================================================
-   games/tictactoe.html —— 2026-12-29 第二阶段 B 组
-   视觉：第一版「星屑软陶」——深紫/梅子星屑光场、毛玻璃软陶卡片、深紫软陶棋盘外框、
-   暖陶格子（上浅下深 + 深色陶土底沿）、X/O 保留形状与颜色区分、虚线将消失/幽灵残影/
-   获胜线/角标逻辑均未改；专属图标与分享卡未改。
-   只写本页专属 class（ttt-*）；共享 token/外壳/弹窗仍由 site-system.css、site-pages.css、
-   game-layout.css 与 game-ui.js 提供。
-   ========================================================================== */
 
-/* ---------- 1) 亮暗 token ---------- */
+
 .ttt-page{
   --ttt-ink:#271532;
   --ttt-ink-2:#57436b;
@@ -100,7 +92,7 @@
   --ttt-chip-edge:#8A5A24;
   --ttt-focus:#1D6571;
 
-  /* 棋盘格：暖陶小牌（亮色），X 紫陶 / O 青绿陶，形状 + 颜色双重区分 */
+  
   --ttt-cell-a:#FFF9EF;
   --ttt-cell-b:#F5E7D4;
   --ttt-cell-border:#C9A98C;
@@ -117,7 +109,7 @@
   --ttt-flag-ink:#FFF7FA;
   --ttt-ghost-ink:#8A5A00;
 
-  /* 同步覆盖站点 body.mm-page::before 的光团 token 为星屑软陶色 */
+  
   --mm-glow-1:rgba(255, 168, 202, .50);
   --mm-glow-2:rgba(92, 208, 198, .34);
   --mm-glow-3:rgba(255, 206, 128, .44);
@@ -167,8 +159,6 @@ html[data-theme="dark"] .ttt-page{
   --mm-glow-2:rgba(70, 196, 175, .18);
   --mm-glow-3:rgba(255, 206, 128, .16);
 }
-
-/* ---------- 2) 页面星屑层 ---------- */
 .ttt-stars{
   position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden;
   background-image:
@@ -183,8 +173,6 @@ html[data-theme="dark"] .ttt-page{
 }
 .ttt-page #gameMain{position:relative; z-index:1;}
 .clay-star{width:14px; height:14px; flex:none; color:var(--ttt-gold-b);}
-
-/* ---------- 3) 页首：居中紧凑的标题与星屑徽章 ---------- */
 .ttt-hero{padding-top:clamp(18px,3vw,36px);padding-bottom:8px;text-align:center;}
 .ttt-page .ttt-hero .mm-container{display:flex; flex-direction:column; align-items:center;}
 .ttt-hero .ttt-kicker{
@@ -206,62 +194,8 @@ html[data-theme="dark"] .ttt-page{
 }
 .ttt-hero .mm-lead{max-width:44em; margin:0 auto; color:var(--ttt-ink-2); font-size:clamp(13.5px,2.2vw,15px); line-height:1.75;}
 .ttt-hero .mm-hero-actions{justify-content:center; margin-top:14px;}
-
-/* ---------- 4) 软陶按钮：上浅下深 + 深色陶土底沿 + 高光/内阴影 ---------- */
-.ttt-page .ttt-btn.mm-btn,
-.ttt-page .ttt-play .mm-btn,
-.ttt-page .ttt-side .mm-btn{
-  min-height:48px; padding:0 18px; border-radius:16px; border:1px solid transparent;
-  font-family:inherit; font-size:14px; font-weight:800; letter-spacing:.01em;
-  display:inline-flex; align-items:center; justify-content:center; gap:7px;
-  transition:transform .13s ease, filter .13s ease, box-shadow .13s ease;
-}
-.ttt-page .ttt-btn--soft.mm-btn,
-.ttt-page .ttt-hero .mm-btn--ghost,
-.ttt-page .ttt-hero .mm-btn--soft{
-  color:var(--ttt-soft-ink) !important;
-  background:linear-gradient(180deg, var(--ttt-soft-a), var(--ttt-soft-b)) !important;
-  border-color:var(--ttt-soft-line) !important;
-  box-shadow:0 4px 0 var(--ttt-soft-edge), 0 8px 14px rgba(40,20,70,.16), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -3px 5px rgba(30,14,54,.14) !important;
-}
-.ttt-page .ttt-btn--plum.mm-btn{
-  color:#FFF8EC !important;
-  background:linear-gradient(180deg, var(--ttt-plum-a), var(--ttt-plum-b) 48%, var(--ttt-plum-c)) !important;
-  border-color:rgba(255,255,255,.20) !important;
-  box-shadow:0 4px 0 var(--ttt-plum-edge), 0 8px 14px rgba(20,10,36,.30), inset 0 2px 0 rgba(255,255,255,.32), inset 0 -3px 5px rgba(18,8,36,.28) !important;
-}
-.ttt-page .ttt-btn--gold.mm-btn{
-  color:var(--ttt-gold-ink) !important;
-  background:linear-gradient(180deg, var(--ttt-gold-a), var(--ttt-gold-b) 48%, var(--ttt-gold-c)) !important;
-  border-color:rgba(255,255,255,.45) !important;
-  box-shadow:0 4px 0 var(--ttt-gold-edge), 0 8px 14px rgba(60,30,10,.25), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -3px 5px rgba(120,70,30,.20) !important;
-}
-.ttt-page .ttt-btn--teal.mm-btn{
-  color:var(--ttt-teal-ink) !important;
-  background:linear-gradient(180deg, var(--ttt-teal-a), var(--ttt-teal-b) 50%, var(--ttt-teal-c)) !important;
-  border-color:rgba(255,255,255,.30) !important;
-  box-shadow:0 4px 0 var(--ttt-teal-edge), 0 8px 14px rgba(8,60,58,.28), inset 0 2px 0 rgba(255,255,255,.38), inset 0 -3px 5px rgba(6,40,40,.26) !important;
-}
-.ttt-page .ttt-btn.mm-btn:hover,
-.ttt-page .ttt-hero .mm-btn:hover,
-.ttt-page .ttt-play .mm-btn:hover,
-.ttt-page .ttt-side .mm-btn:hover{filter:brightness(1.05);}
-.ttt-page .ttt-btn.mm-btn:active,
-.ttt-page .ttt-hero .mm-btn:active,
-.ttt-page .ttt-play .mm-btn:active,
-.ttt-page .ttt-side .mm-btn:active{transform:translateY(2px) !important;}
-.ttt-page .ttt-btn img,
-.ttt-page .ttt-play .mm-btn img,
-.ttt-page .ttt-side .mm-btn img{width:20px; height:20px; flex:none;}
-body.ttt-page .game-sfx-toggle{
-  border-radius:14px; border:1px solid var(--ttt-soft-line);
-  background:linear-gradient(180deg, var(--ttt-soft-a), var(--ttt-soft-b));
-  color:var(--ttt-soft-ink) !important;
-  box-shadow:0 3px 0 var(--ttt-soft-edge), 0 6px 10px rgba(40,20,70,.16), inset 0 1px 0 rgba(255,255,255,.5);
-  font-weight:800;
-}
-
-/* ---------- 5) 游戏卡片：毛玻璃 + 软陶底沿 + 星屑角纹 ---------- */
+.ttt-page .ttt-btn.mm-btn,.ttt-page .ttt-play .mm-btn,.ttt-page .ttt-side .mm-btn{display:inline-flex;align-items:center;justify-content:center}
+.ttt-page .ttt-btn img,.ttt-page .ttt-play .mm-btn img,.ttt-page .ttt-side .mm-btn img{width:20px; height:20px; flex:none;}
 .ttt-section{padding-top:8px; padding-bottom:36px;}
 .ttt-page .mm-card{
   position:relative;
@@ -308,34 +242,6 @@ body.ttt-page .game-sfx-toggle{
 }
 .ttt-controls{display:flex; flex-wrap:wrap; align-items:center; gap:8px;}
 .ttt-mode-group{display:flex; flex-wrap:wrap; gap:8px;}
-
-/* 模式按钮：未选中=奶油/深紫软陶；选中=金陶（aria-pressed 由脚本维护，不改逻辑） */
-.ttt-page .ttt-mode-btn.mm-btn,
-.ttt-page .ttt-toggle.mm-btn{
-  min-height:44px; padding:0 14px; border-radius:14px; font-size:13px; font-weight:800;
-}
-.ttt-page .ttt-mode-btn[aria-pressed="false"],
-.ttt-page .ttt-toggle[aria-pressed="false"]{
-  color:var(--ttt-soft-ink) !important;
-  background:linear-gradient(180deg, var(--ttt-soft-a), var(--ttt-soft-b)) !important;
-  border-color:var(--ttt-soft-line) !important;
-  box-shadow:0 3px 0 var(--ttt-soft-edge), 0 6px 12px rgba(40,20,70,.16), inset 0 2px 0 rgba(255,255,255,.60), inset 0 -2px 4px rgba(30,14,54,.12) !important;
-}
-.ttt-page .ttt-mode-btn[aria-pressed="true"],
-.ttt-page .ttt-toggle[aria-pressed="true"]{
-  color:var(--ttt-gold-ink) !important;
-  background:linear-gradient(180deg, var(--ttt-gold-a), var(--ttt-gold-b) 48%, var(--ttt-gold-c)) !important;
-  border-color:rgba(255,255,255,.45) !important;
-  box-shadow:0 3px 0 var(--ttt-gold-edge), 0 6px 12px rgba(60,30,10,.22), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -2px 4px rgba(120,70,30,.18) !important;
-}
-.ttt-page .ttt-mode-btn:disabled,
-.ttt-page .ttt-toggle:disabled{filter:grayscale(.2);}
-.ttt-page .ttt-mode-btn.mm-btn:active,
-.ttt-page .ttt-toggle.mm-btn:active{transform:translateY(2px) !important;}
-
-/* 状态条：深紫软陶（亮暗都保持），奶油大字；#status 的 role=status / aria-live 原样保留 */
-/* 站点 site-pages.css 有 body.mm-page #status（一个 ID 权重）；用更高特异性接管状态条外观，
-   文字内容、role=status / aria-live 与脚本写入方式不变。 */
 body.ttt-page .ttt-play #status{
   display:block; width:100%; box-sizing:border-box;
   margin:4px 0 0; padding:10px 14px; min-height:52px;
@@ -349,8 +255,6 @@ body.ttt-page .ttt-play #status{
   box-shadow:0 4px 0 #150B24, 0 12px 22px rgba(16,8,30,.36), inset 0 2px 0 rgba(255,255,255,.22), inset 0 -3px 6px rgba(10,4,20,.30);
 }
 .ttt-hint{margin:0; font-size:13.5px; line-height:1.65; color:var(--ttt-ink-2); min-height:2.7em; text-align:center;}
-
-/* ---------- 6) 棋盘：深紫软陶外框 + 暖陶格子；几何/命中/线/角标保持 ---------- */
 .ttt-board-area{
   position:relative; width:100%; max-width:460px; margin:0 auto; padding:10px;
   border:1px solid rgba(255,239,246,.34); border-radius:26px;
@@ -387,14 +291,12 @@ body.ttt-page .ttt-play #status{
   cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
   transition:background-color .15s ease,border-color .15s ease,transform .15s ease,box-shadow .15s ease !important;
 }
-/* 全站 site-system.css 给裸 button 加了 !important 的白底/深字兜底；棋盘格必须用更高特异性 + !important
-   盖回自己的格子底色、X/O 颜色与描边，否则 X/O 会全部变 --mm-ink 单色。 */
 #board .ttt-cell:nth-child(2n){
   background:linear-gradient(180deg, var(--ttt-cell-a), var(--ttt-cell-b)) !important;
   filter:brightness(.985);
 }
 @media (hover:hover) and (pointer:fine){
-  #board .ttt-cell:not(.is-locked):hover{
+#board .ttt-cell:not(.is-locked):hover{
     background:linear-gradient(180deg, var(--ttt-cell-hover), var(--ttt-cell-b)) !important;
     border-color:var(--ttt-last) !important;
   }
@@ -412,8 +314,6 @@ body.ttt-page .ttt-play #status{
 #board .ttt-cell.will-vanish{
   border-style:dashed !important; border-width:3px !important; border-color:var(--ttt-vanish) !important;
 }
-
-/* X 用两条圆头交叉线、O 用圆环（stroke=currentColor 随 .is-x/.is-o 换色）；形状本身能区分，不只依赖颜色。 */
 .ttt-mark{
   display:block; width:62%; height:62%; overflow:visible; fill:none; stroke:currentColor;
   stroke-width:11; stroke-linecap:round; stroke-linejoin:round;
@@ -422,7 +322,6 @@ body.ttt-page .ttt-play #status{
 }
 .ttt-mark.is-new{animation:ttt-pop .18s ease-out;}
 @keyframes ttt-pop{from{transform:scale(.72);opacity:.25}to{transform:scale(1);opacity:1}}
-/* 刚消失的棋子残影：由脚本保留 520ms，CSS 淡出缩小；减少动效时直接显示静态残影后移除。 */
 .ttt-ghost{
   position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
   pointer-events:none; animation:ttt-ghost-out .52s ease forwards;
@@ -431,8 +330,6 @@ body.ttt-page .ttt-play #status{
 .ttt-ghost.is-o{color:var(--ttt-o);}
 .ttt-ghost .ttt-mark{animation:none; opacity:.75;}
 @keyframes ttt-ghost-out{0%{opacity:1;transform:scale(1)}60%{opacity:.55;transform:scale(.9)}100%{opacity:0;transform:scale(.5)}}
-
-/* “将消失”角标：软陶玫瑰小牌（形状是虚线环 + 文字，不只靠颜色；aria-hidden 的装饰）。 */
 .ttt-flag{
   position:absolute; left:50%; bottom:6px; transform:translateX(-50%); z-index:2;
   padding:2px 8px; border-radius:999px; background:var(--ttt-flag-bg); color:var(--ttt-flag-ink);
@@ -440,14 +337,12 @@ body.ttt-page .ttt-play #status{
   box-shadow:0 2px 0 rgba(40,12,26,.45), inset 0 1px 0 rgba(255,255,255,.35);
   font-size:11px; line-height:1.35; font-weight:800; white-space:nowrap; pointer-events:none;
 }
-/* 上一手的小圆点（顶右角）；与“将消失”虚线圈可同时出现 */
 .ttt-last-dot{
   position:absolute; top:8px; right:8px; width:9px; height:9px; border-radius:50%;
   background:var(--ttt-cell-a);
   box-shadow:0 0 0 2px var(--ttt-last), 0 1px 0 3px rgba(255,255,255,.25);
   pointer-events:none;
 }
-/* 获胜线：SVG 覆盖在棋盘上方（不拦点击），由脚本按获胜三格中心设置端点；三格同时加 .is-win 底/环。 */
 .ttt-win-line{
   position:absolute; left:10px; top:10px; width:calc(100% - 20px); height:calc(100% - 20px);
   z-index:3; display:none; overflow:visible; pointer-events:none;
@@ -458,8 +353,6 @@ body.ttt-page .ttt-play #status{
   filter:drop-shadow(0 1px 3px rgba(0,0,0,.22)); animation:ttt-line .2s ease-out;
 }
 @keyframes ttt-line{from{opacity:0;transform:scaleX(.5);transform-origin:center}to{opacity:1;transform:scaleX(1);transform-origin:center}}
-
-/* ---------- 7) 侧栏：规则 / 本地统计 / 小提示 ---------- */
 .ttt-side{display:grid; gap:16px; min-width:0;}
 .ttt-side .mm-card{padding:18px 20px;}
 .ttt-side h2{display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:17px; line-height:1.35; color:var(--ttt-ink);}
@@ -475,7 +368,7 @@ body.ttt-page .ttt-play #status{
   font-variant-numeric:tabular-nums;
 }
 .ttt-side .mm-small{color:var(--ttt-muted);}
-.ttt-side .mm-btn{margin-top:4px;}
+.ttt-side .mm-btn{margin-top:4px}
 .ttt-side .mm-muted{color:var(--ttt-muted);}
 .ttt-back-links{
   display:flex; flex-wrap:wrap; justify-content:center; gap:6px 18px; margin-top:20px;
@@ -485,53 +378,41 @@ body.ttt-page .ttt-play #status{
   color:var(--ttt-ink-2); font-size:14px; text-decoration:underline; text-underline-offset:2px;
 }
 .ttt-back-links a:hover{color:var(--ttt-x);}
-
-/* ---------- 8) 无障碍辅助 ---------- */
-.ttt-page a:focus-visible,
-.ttt-page button:focus-visible{outline:3px solid var(--ttt-focus); outline-offset:2px;}
-
 @media (max-width:900px){
-  .ttt-layout{grid-template-columns:minmax(0,1fr);}
-  .ttt-side{grid-template-columns:minmax(0,1fr);}
+.ttt-layout{grid-template-columns:minmax(0,1fr);}
+.ttt-side{grid-template-columns:minmax(0,1fr);}
 }
 @media (max-width:480px){
-  .ttt-hero h1{font-size:clamp(28px,8.4vw,38px);}
-  .ttt-hero h1 .mm-emoji-icon{width:48px;height:48px;}
-  .ttt-play{padding:16px 14px 18px;}
-  .ttt-board-area{padding:8px;border-radius:22px;}
-  .ttt-board-area::before,.ttt-board-area::after{width:15px; height:15px;}
-  .ttt-board{gap:8px;}
-  .ttt-cell{border-radius:13px !important;}
-  .ttt-flag{font-size:10px;bottom:4px;padding:1px 6px;}
-  .ttt-win-line{left:8px;top:8px;width:calc(100% - 16px);height:calc(100% - 16px);}
-  .ttt-mode-group{width:100%;}
-  .ttt-mode-group .mm-btn{flex:1 1 auto;}
-  .ttt-side .mm-card{padding:16px 15px;}
+.ttt-hero h1{font-size:clamp(28px,8.4vw,38px);}
+.ttt-hero h1 .mm-emoji-icon{width:48px;height:48px;}
+.ttt-play{padding:16px 14px 18px;}
+.ttt-board-area{padding:8px;border-radius:22px;}
+.ttt-board-area::before,.ttt-board-area::after{width:15px; height:15px;}
+.ttt-board{gap:8px;}
+.ttt-cell{border-radius:13px !important;}
+.ttt-flag{font-size:10px;bottom:4px;padding:1px 6px;}
+.ttt-win-line{left:8px;top:8px;width:calc(100% - 16px);height:calc(100% - 16px);}
+.ttt-mode-group{width:100%;}
+.ttt-mode-group .mm-btn{flex:1 1 auto}
+.ttt-side .mm-card{padding:16px 15px;}
 }
-/* 2026-12-29 第五轮：1440×900 首屏能看到棋盘（旧版 .ttt-cell top≈888，只露一条边）。仅桌面压缩 hero/间距，不改玩法与移动端。 */
 @media (min-width: 901px) {
-  .ttt-hero{padding-top:8px;padding-bottom:2px;}
-  .ttt-page .ttt-hero .ttt-kicker{display:none;}
-  .ttt-page .ttt-hero h1{margin:0 0 2px !important;}
-  .ttt-page .ttt-hero h1 img.mm-emoji-icon{width:48px !important;height:48px !important;}
-  .ttt-page .ttt-hero .mm-lead{font-size:13px;line-height:1.5;max-width:60em;}
-  .ttt-page .ttt-hero .mm-hero-actions{margin-top:6px;}
-  .ttt-page .ttt-section{padding-top:2px;padding-bottom:24px;}
-  .ttt-page .ttt-play{padding:12px 16px 14px;gap:8px;}
-  .ttt-page .ttt-controls{gap:6px;}
-  .ttt-page .ttt-play #status{min-height:44px;padding:7px 12px;font-size:20px;}
-  .ttt-page .ttt-hint{min-height:1.4em;line-height:1.45;}
-  .ttt-page .ttt-board-area{padding:8px;}
+.ttt-hero{padding-top:8px;padding-bottom:2px;}
+.ttt-page .ttt-hero .ttt-kicker{display:none;}
+.ttt-page .ttt-hero h1{margin:0 0 2px !important;}
+.ttt-page .ttt-hero h1 img.mm-emoji-icon{width:48px !important;height:48px !important;}
+.ttt-page .ttt-hero .mm-lead{font-size:13px;line-height:1.5;max-width:60em;}
+.ttt-page .ttt-hero .mm-hero-actions{margin-top:6px;}
+.ttt-page .ttt-section{padding-top:2px;padding-bottom:24px;}
+.ttt-page .ttt-play{padding:12px 16px 14px;gap:8px;}
+.ttt-page .ttt-controls{gap:6px;}
+.ttt-page .ttt-play #status{min-height:44px;padding:7px 12px;font-size:20px;}
+.ttt-page .ttt-hint{min-height:1.4em;line-height:1.45;}
+.ttt-page .ttt-board-area{padding:8px;}
 }
 @media (prefers-reduced-motion: reduce){
-  .ttt-cell,.ttt-mark,.ttt-ghost,.ttt-win-line line{animation:none !important;transition:none !important;}
-  .ttt-page .ttt-btn.mm-btn{transition:none !important;}
+.ttt-cell,.ttt-mark,.ttt-ghost,.ttt-win-line line{animation:none !important;transition:none !important;}
 }
-
-/* ============================================================================
-   2026-12-29 第十一轮：统一模板（gt-*）覆盖层。原 #status/#stats 的页面样式在模板容器内复位，
-   保留 id、role=status/aria-live 与脚本写入方式；模式按钮 aria-pressed 选中态仍用本页规则。
-   ========================================================================== */
 body.gt-page .gt-status-bar{
   flex-direction:column; align-items:stretch; gap:4px;
 }
@@ -555,6 +436,8 @@ body.gt-page .gt-info-card .ttt-rules ul{
 body.gt-page .gt-info-card .ttt-rules strong{ color:var(--gt-ink); }
 body.gt-page .gt-rules-full > summary{ cursor:pointer; font-weight:750; color:var(--gt-ink2); }
 body.gt-page .gt-rules-full[open] > summary{ color:var(--gt-ink); }
+
+
 </style>
 
 <!-- 区块：分享与规范地址 meta；og 图由 scripts/generate_share_cards.py 的 tictactoe 预设生成（使用专属 icon-game-tictactoe） -->
@@ -575,50 +458,66 @@ body.gt-page .gt-rules-full[open] > summary{ color:var(--gt-ink); }
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-tictactoe.png?v=3">
 
 <style>
-  html { background: #15121c; color-scheme: dark; }
-  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
-  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
-  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
-  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
-  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
-  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
-  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
-  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
-  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
-  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+  
 
-  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
-  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
-  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
-  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
-  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
-  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
-  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
-  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
-  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
-  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
-  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
-  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
-  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
-  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
-  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
-  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+html { background: #15121c; color-scheme: dark; }
+html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+.mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+.mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-line { height: 12px; margin: 0; }
+.mm-skel-line--title { width: 52%; height: 20px; }
+.mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-chip { width: 64px; height: 22px; }
+.mm-skel-btn { width: 132px; height: 44px; }
+.mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; }
+.mm-skel-value { width: 42px; height: 14px; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+.mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; }
+}
+@media (max-width: 560px) {
+body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
+.mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+.mm-skel-card { padding: 12px 13px; }
+}
+
+
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=28">
+<link rel="stylesheet" href="/site-system.css?v=29">
 <link rel="stylesheet" href="/site-pages.css?v=23">
-<link rel="stylesheet" href="/site-icons.css?v=1">
+<link rel="stylesheet" href="/site-icons.css?v=2">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=4">
-<link rel="stylesheet" href="/games/game-template.css?v=2">
+<link rel="stylesheet" href="game-layout.css?v=5">
+<link rel="stylesheet" href="/games/game-template.css?v=3">
+<link rel="stylesheet" href="/games/game-buttons.css?v=1">
 </head>
 <body class="mm-page gt-page ttt-page" data-game-id="tictactoe">
 <!-- 主题首帧同步（默认深色）：与全站所有页面一致，只有明确保存 light 才不加 dark-mode -->
@@ -699,7 +598,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
         </div>
         <p class="gt-note" id="tttStatsDraws">和棋：普通 0 · 困难 0。</p>
         <p class="gt-note">只记录人机模式的本机战绩；只有人机模式里玩家获胜会累计上报到排行榜，双人同屏、AI 获胜、和棋都不上报。</p>
-        <button type="button" class="mm-btn gt-btn ttt-btn ttt-btn--soft" id="resetStatsBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置本地统计</button>
+        <button type="button" class="mm-btn gt-btn ttt-btn ttt-btn--soft" id="resetStatsBtn"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-broom.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 重置统计</button>
       </section>
       <section class="gt-info-card" aria-labelledby="ttt-rules-title">
         <h2 id="ttt-rules-title">规则速览</h2>
@@ -710,7 +609,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
           <li><strong>和棋：</strong>同一个局面（当前棋盘 + 轮到谁 + 双方各自 3 颗的落子先后顺序）第 3 次出现时立即和棋；重新开始或切换模式会清空历史。</li>
           <li><strong>联机：</strong>点顶部操作组的「联机」选「免登录联机」或「账号登录联机（Firebase）」；在线对局禁用 AI 与本地统计，落子由服务端规则确认，结束后恢复本地模式，不写入本地人机战绩、也不上报排行榜。</li>
         </ul>
-          <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="ttt-rules" aria-controls="ttt-rules" aria-expanded="false">查看完整规则</button>
+          <button type="button" class="mm-btn gt-btn gt-btn--soft" data-open-rules data-rules-target="ttt-rules" aria-controls="ttt-rules" aria-expanded="false">规则</button>
         <h2 class="gt-sr" id="ttt-tips-title">小提示</h2>
         <p class="gt-note">先手执 X、后手执 O；X 与 O 除了颜色，形状也不同（X 是交叉线，O 是圆环）。人机模式里开启「AI 先手」后，AI 执 X 先下，你执 O 后手。</p>
         <details class="gt-rules-full ttt-rules" id="ttt-rules">
@@ -734,7 +633,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 <script src="tictactoe-rules.js?v=1"></script>
 <script src="/games/game-registry.js?v=1"></script>
 <script src="report.js?v=8"></script>
-<script src="/js/online-client.js?v=5"></script>
+<script src="/js/online-client.js?v=6"></script>
 <script src="/js/game-sfx.js?v=3"></script>
 
 <script>
@@ -1301,7 +1200,7 @@ if (window.MMOnline) {
 <script src="game-ui.js?v=3" defer></script>
 <script src="/games/game-template.js?v=1" defer></script>
 <script>
-/* 2026-12-29 第十一轮：统一模板的「规则 / 查看完整规则」按钮 —— 打开/收起页面内完整规则 details，并同步 aria-expanded；不改玩法/规则文本。 */
+/* 2026-12-29 第十一轮：统一模板的「规则 / 规则」按钮 —— 打开/收起页面内完整规则 details，并同步 aria-expanded；不改玩法/规则文本。 */
 (function () {
   "use strict";
   var targets = ['ttt-rules'];

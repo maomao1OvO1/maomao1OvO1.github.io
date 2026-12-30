@@ -24,9 +24,9 @@
      /assets/icons/icon-game-xiangqi.png（由站点统一生成）。
      【共享依赖（版本沿用站点当前值）】
        head：/site-config.js?v=11、/gate.js?v=6（defer）、../bg.css?v=8、
-       /responsive.css?v=4、/site-system.css?v=28、/site-icons.css?v=1、
+       /responsive.css?v=4、/site-system.css?v=29、/site-icons.css?v=2、
        /site-icons.js?v=1（defer, data-auto-icons）；正文图标同目录。
-       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=3、/js/online-client.js?v=5、
+       body 末尾：xiangqi-rules.js?v=1、/js/game-sfx.js?v=3、/js/online-client.js?v=6、
        /site-shell.js?v=35（defer）。
        音效：本页专属 xiangqi/move、capture、check、checkmate、win、lose、draw、invalid
        （第二阶段原创合成，文件在 /sfx/xiangqi/），选择/取消与通用按钮保留 common/ui-click、
@@ -36,7 +36,7 @@
      点到开局，仅对局进行中可用（终局后不可悔棋）；认输弹窗必须明确选红方或黑方；
      求和要求在弹窗里点“双方同意，和棋”；规则按钮与规则速览里的按钮打开同一弹窗。
      状态栏始终显示当前行棋方/将军/胜负，提示开关关闭后仍保留“将军”文字提示。
-     【联机（2026-12-29）】/js/online-client.js?v=5 负责联机入口、双入口弹窗、游客与账号
+     【联机（2026-12-29）】/js/online-client.js?v=6 负责联机入口、双入口弹窗、游客与账号
      身份、大厅、邀请、共享对局条（求和/认输）与房间轮询；本页只把服务器 room.state
      （publicView）渲染到棋盘，点击己方棋子→服务器给出的可走点后发送 {type:"move",from,to}，
      是否合法、将军、将死/困毙/三次重复、认输与和棋终局一律以服务器 room/state 为准。
@@ -84,56 +84,65 @@
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-xiangqi.png?v=1">
 
 <style>
-  html { background: #15121c; color-scheme: dark; }
-  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
-  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
-  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
-  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
-  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
-  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
-  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
-  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
-  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
-  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+  
 
-  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
-  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
-  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
-  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
-  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
-  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
-  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
-  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
-  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
-  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
-  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
-  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
-  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
-  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
-  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
-  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+html { background: #15121c; color-scheme: dark; }
+html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+.mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+.mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-line { height: 12px; margin: 0; }
+.mm-skel-line--title { width: 52%; height: 20px; }
+.mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-chip { width: 64px; height: 22px; }
+.mm-skel-btn { width: 132px; height: 44px; }
+.mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; }
+.mm-skel-value { width: 42px; height: 14px; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+.mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; }
+}
+@media (max-width: 560px) {
+body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
+.mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+.mm-skel-card { padding: 12px 13px; }
+}
+
+
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=28">
-<link rel="stylesheet" href="/site-icons.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=29">
+<link rel="stylesheet" href="/site-icons.css?v=2">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 
 <style>
-/* ============================================================================
-   本页视觉：星屑软陶徽章 · 第一版
-   阅读顺序：1) 亮暗 token；2) 页面骨架与星屑底；3) 页首；4) 状态栏与软陶徽章；
-   5) 棋盘框架/棋盘面/棋子；6) 操作按钮；7) 侧栏卡片与页脚；8) 弹窗；9) 响应式与
-   减弱动效。颜色全部落在下方变量里，亮暗主题只换变量，不改结构。
-   ========================================================================== */
 
-/* ---------- 1) 亮暗 token：亮色是奶油紫星屑，暗色是深紫/梅子底 ---------- */
+
 body.xq-page {
   --xq-bg-top: #F8F2FD;
   --xq-bg: #F1E8FA;
@@ -145,14 +154,14 @@ body.xq-page {
   --xq-serif: "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", "KaiTi", serif;
   --xq-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
-  /* 星屑/光场：同步覆盖站点 body.mm-page::before 的光团 token */
+  
   --mm-glow-1: rgba(255, 168, 202, .50);
   --mm-glow-2: rgba(92, 208, 198, .34);
   --mm-glow-3: rgba(255, 206, 128, .44);
   --xq-dot-1: rgba(222, 108, 147, .48);
   --xq-dot-2: rgba(60, 160, 152, .38);
 
-  /* 毛玻璃与描边 */
+  
   --xq-glass: rgba(255, 252, 255, .62);
   --xq-glass-strong: rgba(255, 254, 255, .86);
   --xq-glass-line: rgba(84, 52, 112, .16);
@@ -161,7 +170,7 @@ body.xq-page {
   --xq-shadow-deep: rgba(46, 20, 70, .24);
   --xq-focus: #1D6571;
 
-  /* 强调色（页面用） */
+  
   --xq-pink: #B7355E;
   --xq-pink-bright: #F18BA8;
   --xq-teal: #15736D;
@@ -171,18 +180,18 @@ body.xq-page {
   --xq-gold-strong: #B57B2A;
   --xq-gold-soft: rgba(242, 201, 123, .38);
 
-  /* 状态文字（在毛玻璃/浅底上保证对比） */
+  
   --xq-status-red: #9C2045;
   --xq-status-black: #38204F;
   --xq-status-check: #A81B44;
   --xq-status-draw: #755017;
 
-  /* 标题旁标签 */
+  
   --xq-tag-bg: rgba(247, 220, 172, .92);
   --xq-tag-ink: #57340D;
   --xq-tag-border: rgba(154, 101, 32, .32);
 
-  /* 玩家牌 */
+  
   --xq-pill-bg: rgba(255, 253, 255, .56);
   --xq-pill-line: rgba(84, 52, 112, .16);
   --xq-pill-red-a: #FFF0EB;
@@ -192,7 +201,7 @@ body.xq-page {
   --xq-pill-black-b: #DDCBF2;
   --xq-pill-black-line: #55327D;
 
-  /* 棋盘：烘烤软陶板，亮暗都保留暖陶底，让深紫页面像托着一块软陶 */
+  
   --xq-board-a: #F8EAD7;
   --xq-board-b: #EDCDB7;
   --xq-board-c: #DDB5A2;
@@ -208,7 +217,7 @@ body.xq-page {
   --xq-frame-border: rgba(255, 239, 246, .38);
   --xq-frame-sheen: rgba(255, 255, 255, .30);
 
-  /* 棋子（软陶圆牌；红方莓粉陶、黑方墨紫陶，字都是奶油白） */
+  
   --xq-piece-red-hi: #FFD3C7;
   --xq-piece-red-1: #F28A8C;
   --xq-piece-red-2: #CC3B5D;
@@ -226,7 +235,7 @@ body.xq-page {
   --xq-piece-black-ink: #FFF3D8;
   --xq-piece-black-ring: rgba(245, 214, 149, .78);
 
-  /* 棋盘标记/可走点 */
+  
   --xq-focus-board: #0C6765;
   --xq-target: #0D6F68;
   --xq-target-halo: rgba(13, 111, 104, .25);
@@ -239,7 +248,7 @@ body.xq-page {
   --xq-check-ring: #C11F4F;
   --xq-check-glow: rgba(193, 31, 79, .32);
 
-  /* 侧栏卡片与统计块 */
+  
   --xq-card-a: rgba(255, 253, 255, .72);
   --xq-card-b: rgba(251, 244, 255, .54);
   --xq-tile-bg: rgba(255, 255, 255, .56);
@@ -247,7 +256,7 @@ body.xq-page {
   --xq-rule-red: #9C2045;
   --xq-rule-black: #38204F;
 
-  /* 弹窗：需要不透明面，避免透出下层文字 */
+  
   --xq-dialog-a: #FBF7FF;
   --xq-dialog-b: #F1E6FA;
   --xq-dialog-border: rgba(255, 255, 255, .72);
@@ -255,7 +264,7 @@ body.xq-page {
   --xq-dialog-line: rgba(84, 52, 112, .16);
   --xq-dialog-note: #594469;
 
-  /* 软陶按钮变量：上浅下深 + 深色陶土底沿（box-shadow 第三层） */
+  
   --xq-btn-primary-a: #8E5CB6;
   --xq-btn-primary-b: #5A2C82;
   --xq-btn-primary-edge: #311549;
@@ -277,7 +286,6 @@ body.xq-page {
   --xq-btn-edge-soft: rgba(40, 18, 60, .20);
   --xq-choice-bg: rgba(255, 255, 255, .58);
 }
-
 body.dark-mode.xq-page,
 html[data-theme="dark"] body.xq-page {
   --xq-bg-top: #1B0F2C;
@@ -366,8 +374,6 @@ html[data-theme="dark"] body.xq-page {
   --xq-btn-edge-soft: rgba(0, 0, 0, .42);
   --xq-choice-bg: rgba(255, 255, 255, .055);
 }
-
-/* ---------- 2) 页面骨架与星屑底 ---------- */
 body.xq-page {
   position: relative;
   color: var(--xq-ink);
@@ -389,8 +395,6 @@ body.xq-page {
   padding-right: clamp(10px, 2vw, 24px);
 }
 .xq-page a { color: inherit; }
-/* 联机入口（8 款统一内联顶部操作组最右侧；共享联机客户端把「联机」按钮直接挂在这里）。
-   共享对局条固定在站点导航下方并由客户端插入 spacer，页面不再保留旧的底部留白。 */
 .xq-hero-actions {
   display: flex;
   flex-wrap: wrap;
@@ -399,8 +403,7 @@ body.xq-page {
   gap: 8px;
   margin-top: 10px;
 }
-.xq-page button { font-family: inherit; }
-.xq-page :where(a, button, [role="button"]):focus-visible {
+.xq-page :where(a, button, [role="button"]):focus-visible{
   outline: 3px solid var(--xq-focus);
   outline-offset: 3px;
 }
@@ -417,8 +420,6 @@ body.xq-page {
   border: 0;
 }
 .xq-skip { display: none; }
-
-/* ---------- 3) 页首：紧凑的标题与星屑装饰 ---------- */
 .xq-hero {
   position: relative;
   padding: clamp(8px, 1.6vw, 18px) 0 clamp(6px, 1.2vw, 12px);
@@ -530,8 +531,6 @@ body.xq-page {
 .xq-constellation .xq-c-dot--b { right: 86px; top: 122px; width: 6px; height: 6px; background: var(--xq-teal-bright); box-shadow: 0 0 10px var(--xq-teal-bright); }
 .xq-constellation .xq-c-dot--c { right: 198px; top: 96px; width: 5px; height: 5px; background: var(--xq-gold-bright); }
 .xq-constellation .xq-c-ring { position: absolute; right: 40px; top: 24px; width: 126px; height: 126px; border-radius: 50%; border: 1px dashed var(--xq-gold-soft); transform: rotate(-18deg); }
-
-/* ---------- 4) 对局布局、状态栏与软陶徽章 ---------- */
 .xq-layout {
   display: grid;
   grid-template-columns: minmax(0, 590px) minmax(280px, 370px);
@@ -650,8 +649,6 @@ body.xq-page {
 .xq-status-panel[data-tone="black"] .xq-status strong { color: var(--xq-status-black); }
 .xq-status-panel[data-tone="check"] .xq-status strong { color: var(--xq-status-check); }
 .xq-status-panel[data-tone="draw"] .xq-status strong { color: var(--xq-status-draw); }
-
-/* ---------- 5) 棋盘：框架、棋面、自绘纹样与软陶棋子 ---------- */
 .xq-board-area {
   position: relative;
   width: 100%;
@@ -748,7 +745,7 @@ body.xq-page {
   z-index: 6;
 }
 @media (hover: hover) and (pointer: fine) {
-  .xq-board:not(.is-finished) .xq-point:hover .xq-piece { transform: translateY(-8%) scale(1.03); filter: brightness(1.04); }
+.xq-board:not(.is-finished) .xq-point:hover .xq-piece { transform: translateY(-8%) scale(1.03); filter: brightness(1.04); }
 }
 .xq-point.is-target::after {
   content: "";
@@ -942,7 +939,6 @@ body.xq-page {
   line-height: 1.55;
   color: var(--xq-ink-2);
 }
-/* 禁用原因可见文案（开局尚无棋可悔、终局停用悔棋/认输/求和、联机停用本地按钮），不只放 title */
 .xq-controls-note {
   width: 100%;
   max-width: 540px;
@@ -953,8 +949,6 @@ body.xq-page {
   color: var(--xq-ink-2);
 }
 .xq-controls-note[hidden] { display: none !important; }
-
-/* ---------- 6) 操作按钮：软陶小牌 ---------- */
 .xq-controls {
   display: flex;
   flex-wrap: wrap;
@@ -965,155 +959,10 @@ body.xq-page {
   margin: 0 auto;
   padding: 2px 0 0;
 }
-/* 默认墨色放在 (0,1,0) 的 .xq-btn 上；--soft/--gold/hint/静音等变体在其后覆盖。
-   不要把它写回 .xq-btn.mm-btn（(0,2,0) 会压过变体，导致浅底按钮变成奶油白字）。 */
-.xq-btn { --xq-btn-ink: var(--xq-cream); }
-.xq-btn.mm-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 13px;
-  border: 1px solid rgba(255, 255, 255, .22);
-  border-radius: 14px;
-  background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b)));
-  color: var(--xq-btn-ink);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 750;
-  line-height: 1.15;
-  letter-spacing: .01em;
-  white-space: nowrap;
-  text-decoration: none;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  box-shadow:
-    0 4px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
-    0 7px 13px var(--xq-btn-edge-soft),
-    inset 0 2px 0 rgba(255, 255, 255, .30),
-    inset 0 -2px 4px rgba(0, 0, 0, .16);
-  transition: transform .12s ease, filter .12s ease, box-shadow .12s ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .xq-btn.mm-btn:hover {
-    transform: translateY(-1px);
-    filter: brightness(1.06);
-    background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b)));
-    color: var(--xq-btn-ink);
-    box-shadow:
-      0 5px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
-      0 9px 16px var(--xq-btn-edge-soft),
-      inset 0 2px 0 rgba(255, 255, 255, .34),
-      inset 0 -2px 4px rgba(0, 0, 0, .16);
-  }
-}
-.xq-btn.mm-btn:active,
-.xq-btn.mm-btn.is-pressed {
-  transform: translateY(2px) !important;
-  filter: brightness(.97);
-  background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b))) !important;
-  color: var(--xq-btn-ink) !important;
-  border-color: rgba(255, 255, 255, .22) !important;
-  box-shadow:
-    0 2px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
-    0 4px 8px var(--xq-btn-edge-soft),
-    inset 0 1px 0 rgba(255, 255, 255, .24),
-    inset 0 -1px 3px rgba(0, 0, 0, .18) !important;
-}
-.xq-btn.mm-btn:disabled {
-  opacity: .52;
-  filter: saturate(.55);
-  cursor: not-allowed;
-  pointer-events: none;
-  box-shadow: 0 2px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)), inset 0 1px 0 rgba(255, 255, 255, .20) !important;
-  transform: none !important;
-}
-.xq-btn.mm-btn .xq-ico { width: 17px; height: 17px; flex: none; }
-.xq-btn--primary { --xq-btn-bg-a: var(--xq-btn-primary-a); --xq-btn-bg-b: var(--xq-btn-primary-b); --xq-btn-bg-edge: var(--xq-btn-primary-edge); --xq-btn-ink: var(--xq-cream); }
-.xq-btn--teal { --xq-btn-bg-a: var(--xq-btn-teal-a); --xq-btn-bg-b: var(--xq-btn-teal-b); --xq-btn-bg-edge: var(--xq-btn-teal-edge); --xq-btn-ink: var(--xq-cream); }
-.xq-btn--rose { --xq-btn-bg-a: var(--xq-btn-rose-a); --xq-btn-bg-b: var(--xq-btn-rose-b); --xq-btn-bg-edge: var(--xq-btn-rose-edge); --xq-btn-ink: var(--xq-cream); }
-.xq-btn--gold {
-  --xq-btn-bg-a: var(--xq-btn-gold-a);
-  --xq-btn-bg-b: var(--xq-btn-gold-b);
-  --xq-btn-bg-edge: var(--xq-btn-gold-edge);
-  --xq-btn-ink: var(--xq-btn-gold-ink);
-  border-color: rgba(255, 255, 255, .30);
-}
-.xq-btn--soft {
-  --xq-btn-bg-a: var(--xq-btn-soft-a);
-  --xq-btn-bg-b: var(--xq-btn-soft-b);
-  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
-  --xq-btn-ink: var(--xq-btn-soft-ink);
-  --xq-btn-edge-soft: rgba(40, 18, 60, .18);
-  border-color: var(--xq-btn-soft-border);
-  box-shadow:
-    0 4px 0 var(--xq-btn-soft-edge),
-    0 7px 13px var(--xq-btn-edge-soft),
-    inset 0 2px 0 rgba(255, 255, 255, .55),
-    inset 0 -2px 4px rgba(60, 30, 86, .10);
-}
-.xq-btn--icon { width: 44px; min-width: 44px; padding: 0; }
-.xq-btn--tiny { min-height: 44px; font-size: 12.5px; padding: 0 12px; }
-/* 提示按钮：开=青绿软陶；关=柔和陶牌；用变量让覆盖逻辑集中在一处 */
-.xq-hint-btn {
-  --xq-btn-bg-a: var(--xq-btn-soft-a);
-  --xq-btn-bg-b: var(--xq-btn-soft-b);
-  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
-  --xq-btn-ink: var(--xq-btn-soft-ink);
-  --xq-btn-edge-soft: rgba(40, 18, 60, .18);
-  border-color: var(--xq-btn-soft-border);
-}
-.xq-hint-btn[aria-pressed="true"] {
-  --xq-btn-bg-a: var(--xq-btn-teal-a);
-  --xq-btn-bg-b: var(--xq-btn-teal-b);
-  --xq-btn-bg-edge: var(--xq-btn-teal-edge);
-  --xq-btn-ink: var(--xq-cream);
-  border-color: rgba(255, 255, 255, .24);
-}
-.xq-btn.mm-btn[aria-pressed="true"] {
-  background: linear-gradient(180deg, var(--xq-btn-bg-a, var(--xq-btn-primary-a)), var(--xq-btn-bg-b, var(--xq-btn-primary-b))) !important;
-  color: var(--xq-btn-ink) !important;
-  border-color: rgba(255, 255, 255, .24) !important;
-  box-shadow:
-    0 4px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
-    0 7px 13px var(--xq-btn-edge-soft),
-    inset 0 2px 0 rgba(255, 255, 255, .30),
-    inset 0 -2px 4px rgba(0, 0, 0, .16) !important;
-}
-.xq-btn.mm-btn[aria-pressed="true"]:active,
-.xq-btn.mm-btn[aria-pressed="true"].is-pressed {
-  transform: translateY(2px) !important;
-  box-shadow:
-    0 2px 0 var(--xq-btn-bg-edge, var(--xq-btn-primary-edge)),
-    0 4px 8px var(--xq-btn-edge-soft),
-    inset 0 1px 0 rgba(255, 255, 255, .24) !important;
-}
-/* 共享静音开关：静音（aria-pressed=true）用柔和陶牌 + 降低亮度，区别于“提示开启” */
-.xq-btn.game-sfx-toggle {
-  --xq-btn-bg-a: var(--xq-btn-soft-a);
-  --xq-btn-bg-b: var(--xq-btn-soft-b);
-  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
-  --xq-btn-ink: var(--xq-btn-soft-ink);
-  --xq-btn-edge-soft: rgba(40, 18, 60, .18);
-  border-color: var(--xq-btn-soft-border);
-  padding-left: 11px;
-  padding-right: 12px;
-  font-size: 12.5px;
-}
-.xq-btn.game-sfx-toggle[aria-pressed="true"] {
-  --xq-btn-bg-a: var(--xq-btn-soft-a);
-  --xq-btn-bg-b: var(--xq-btn-soft-b);
-  --xq-btn-bg-edge: var(--xq-btn-soft-edge);
-  --xq-btn-ink: var(--xq-btn-soft-ink);
-  opacity: .80;
-}
-.xq-btn.game-sfx-toggle .game-sfx-label { line-height: 1; }
-.xq-btn.game-sfx-toggle .game-sfx-ico { flex: none; }
-
-/* ---------- 7) 侧栏卡片、统计块、规则速览、页脚 ---------- */
+.xq-btn.mm-btn{position: relative;display: inline-flex;align-items: center;justify-content: center}
+.xq-btn.mm-btn .xq-ico{ width: 17px; height: 17px; flex: none; }
+.xq-btn.game-sfx-toggle .game-sfx-label{ line-height: 1; }
+.xq-btn.game-sfx-toggle .game-sfx-ico{ flex: none; }
 .xq-card {
   position: relative;
   padding: clamp(14px, 1.7vw, 18px);
@@ -1246,8 +1095,6 @@ body.xq-page {
   color: var(--xq-ink-2);
 }
 .xq-foot p { margin: 0; }
-
-/* ---------- 8) 规则/认输/求和弹窗 ---------- */
 html.xq-modal-open,
 html.xq-modal-open body { overflow: hidden; }
 .xq-dialog {
@@ -1309,7 +1156,7 @@ html.xq-modal-open body { overflow: hidden; }
   letter-spacing: .02em;
   color: var(--xq-ink);
 }
-.xq-dialog__close { flex: none; }
+.xq-dialog__close{flex: none}
 .xq-dialog__lead {
   margin: 8px 0 0;
   font-size: 13.5px;
@@ -1375,36 +1222,18 @@ html.xq-modal-open body { overflow: hidden; }
   color: var(--xq-ink);
   font-weight: 750;
 }
-.xq-choice-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 14px 0 4px;
-}
-.xq-choice {
-  min-height: 58px !important;
-  padding: 0 14px !important;
-  justify-content: flex-start !important;
-  gap: 9px !important;
-  white-space: normal !important;
-  text-align: left !important;
-  font-size: 14px !important;
-  line-height: 1.3 !important;
-}
-.xq-choice .xq-mini-stone { width: 32px; height: 32px; font-size: 17px; }
-.xq-choice small { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; opacity: .92; }
-.xq-choice--red { --xq-btn-bg-a: var(--xq-btn-rose-a); --xq-btn-bg-b: var(--xq-btn-rose-b); --xq-btn-bg-edge: var(--xq-btn-rose-edge); --xq-btn-ink: var(--xq-cream); }
-.xq-choice--black { --xq-btn-bg-a: var(--xq-btn-primary-a); --xq-btn-bg-b: var(--xq-btn-primary-b); --xq-btn-bg-edge: var(--xq-btn-primary-edge); --xq-btn-ink: var(--xq-cream); }
-.xq-choice--black .xq-mini-stone { width: 32px; height: 32px; font-size: 17px; }
-
-/* ---------- 9) 响应式与减弱动效 ---------- */
+.xq-choice-grid{display: grid;grid-template-columns: repeat(2, minmax(0, 1fr));margin: 14px 0 4px}
+.xq-choice{justify-content: flex-start !important;text-align: left !important}
+.xq-choice .xq-mini-stone{ width: 32px; height: 32px; font-size: 17px; }
+.xq-choice small{ display: block; margin-top: 2px; font-size: 11px; font-weight: 600; opacity: .92; }
+.xq-choice--black .xq-mini-stone{ width: 32px; height: 32px; font-size: 17px; }
 @media (max-width: 980px) {
-  .xq-constellation { display: none; }
-  .xq-layout {
+.xq-constellation { display: none; }
+.xq-layout {
     grid-template-columns: minmax(0, 560px);
     gap: 16px;
   }
-  .xq-side {
+.xq-side {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
@@ -1412,55 +1241,54 @@ html.xq-modal-open body { overflow: hidden; }
     max-width: 560px;
     margin: 0 auto;
   }
-  .xq-quote { grid-column: 1 / -1; }
+.xq-quote { grid-column: 1 / -1; }
 }
 @media (max-width: 680px) {
-  .xq-side { grid-template-columns: minmax(0, 1fr); }
-  .xq-play { gap: 9px; }
-  .xq-title__icon { width: 46px; height: 46px; }
-  .xq-title { gap: 6px 9px; font-size: clamp(28px, 7.6vw, 34px); }
-  .xq-title__tag { min-height: 26px; padding: 0 10px; font-size: 11px; }
-  .xq-board-note { font-size: 11px; }
+.xq-side { grid-template-columns: minmax(0, 1fr); }
+.xq-play { gap: 9px; }
+.xq-title__icon { width: 46px; height: 46px; }
+.xq-title { gap: 6px 9px; font-size: clamp(28px, 7.6vw, 34px); }
+.xq-title__tag { min-height: 26px; padding: 0 10px; font-size: 11px; }
+.xq-board-note { font-size: 11px; }
 }
 @media (max-width: 430px) {
-  .xq-status-panel { gap: 6px; padding: 7px 8px; border-radius: 18px; }
-  .xq-player-pill { gap: 5px; padding: 4px 5px 4px 4px; border-radius: 12px; }
-  .xq-mini-stone { width: 27px; height: 27px; font-size: 15px; }
-  .xq-pill-copy b { font-size: 12px; }
-  .xq-pill-copy small { font-size: 10px; }
-  .xq-status strong { font-size: 17px; }
-  .xq-status span { font-size: 11px; line-height: 1.4; }
-  .xq-controls { gap: 7px; }
-  .xq-btn.mm-btn { padding: 0 11px; font-size: 12.5px; }
-  .xq-btn.mm-btn .xq-ico { width: 15px; height: 15px; }
-  .xq-btn.game-sfx-toggle { padding-left: 9px; padding-right: 10px; }
-  .xq-choice-grid { grid-template-columns: minmax(0, 1fr); }
+.xq-status-panel { gap: 6px; padding: 7px 8px; border-radius: 18px; }
+.xq-player-pill { gap: 5px; padding: 4px 5px 4px 4px; border-radius: 12px; }
+.xq-mini-stone { width: 27px; height: 27px; font-size: 15px; }
+.xq-pill-copy b { font-size: 12px; }
+.xq-pill-copy small { font-size: 10px; }
+.xq-status strong { font-size: 17px; }
+.xq-status span { font-size: 11px; line-height: 1.4; }
+.xq-controls { gap: 7px; }
+.xq-btn.mm-btn .xq-ico{ width: 15px; height: 15px; }
+.xq-choice-grid{grid-template-columns: minmax(0, 1fr)}
 }
 @media (max-width: 360px) {
-  .xq-btn.mm-btn { padding: 0 9px; font-size: 12px; gap: 4px; }
-  .xq-btn.mm-btn .xq-ico { width: 14px; height: 14px; }
-  .xq-controls { gap: 6px; }
-  .xq-kicker { font-size: 11px; }
-  .xq-back { font-size: 12px; }
+.xq-btn.mm-btn .xq-ico{ width: 14px; height: 14px; }
+.xq-controls { gap: 6px; }
+.xq-kicker { font-size: 11px; }
+.xq-back { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .xq-point.is-check .xq-piece { animation: none; }
-  .xq-dialog[open] { animation: none; }
-  .xq-player-pill, .xq-piece, .xq-btn.mm-btn { transition: none; }
-  .xq-point.is-selected .xq-piece { transform: none; }
+.xq-point.is-check .xq-piece { animation: none; }
+.xq-dialog[open] { animation: none; }
+.xq-point.is-selected .xq-piece { transform: none; }
 }
+
+
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="game-layout.css?v=5">
 <!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；本页棋盘/棋子/状态样式仍由上方 style 保留） -->
-<link rel="stylesheet" href="/games/game-template.css?v=2">
+<link rel="stylesheet" href="/games/game-template.css?v=3">
 <style>
-/* 第十一轮模板适配：只补“提示”开关的按下态（gt-btn 不读 xq 的按钮变量），棋盘/棋子/状态面板内部样式全部沿用上方 xq-* 规则。 */
-body.gt-page .xq-hint-btn[aria-pressed="true"] {
-  background: linear-gradient(180deg, var(--xq-btn-teal-a), var(--xq-btn-teal-b));
-  color: var(--xq-cream);
-}
+
+
+
+
+
 </style>
+<link rel="stylesheet" href="/games/game-buttons.css?v=1">
 </head>
 
 <body class="mm-page gt-page xq-page" data-game-id="xiangqi">
@@ -1642,7 +1470,7 @@ body.gt-page .xq-hint-btn[aria-pressed="true"] {
         </ul>
         <button type="button" class="gt-btn gt-btn--soft" data-open-rules data-game-sfx-click="common/ui-click">
           <svg class="xq-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5c3-1 5.5-1 8 .5 2.5-1.5 5-1.5 8-.5v13c-3-1-5.5-1-8 .5-2.5-1.5-5-1.5-8-.5zM12 6v13"/></svg>
-          查看完整规则
+          规则
         </button>
       </section>
     </div>
@@ -1764,7 +1592,7 @@ body.gt-page .xq-hint-btn[aria-pressed="true"] {
 
 <script src="xiangqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=3"></script>
-<script src="/js/online-client.js?v=5"></script>
+<script src="/js/online-client.js?v=6"></script>
 <script>
 /* ============================================================================
    xiangqi.html 页面脚本（IIFE，无全局变量外泄）
@@ -2201,7 +2029,7 @@ body.gt-page .xq-hint-btn[aria-pressed="true"] {
     if (online.active) { onlineHandlePoint(pos); return; }
     if (!isPlaying()) {
       playSfx("xiangqi/invalid");
-      setNote("对局已经结束，可以重新开始或查看规则。");
+      setNote("对局已经结束，可以重新开始或规则。");
       return;
     }
     var piece = state.board[pos];

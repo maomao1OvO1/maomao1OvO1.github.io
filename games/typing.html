@@ -15,9 +15,9 @@
       - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
         dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
   页面接入与维护补充：
-      · 共享资源：head 加载 site-config.js?v=11、gate.js?v=6 与 site-icons.css?v=1 / 带 data-auto-icons 的
+      · 共享资源：head 加载 site-config.js?v=11、gate.js?v=6 与 site-icons.css?v=2 / 带 data-auto-icons 的
         site-icons.js?v=1，页面尾部加载 site-shell.js?v=35；共享样式是 bg.css?v=8、responsive.css?v=4、
-        site-system.css?v=28，成绩依赖 report.js?v=8。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
+        site-system.css?v=29，成绩依赖 report.js?v=8。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
         site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=5，startTest()/showResult() 用到的
         MMTransition.swap 是可选增强（未注入或减弱动效时直接执行/写文本）。
       · 主要 DOM：目标文字 #text、输入框 textarea#input、结果行 #result；「开始测试」按钮在 onclick 中调用 startTest()。
@@ -49,15 +49,8 @@
 
 <style>
 
-/* ============================================================================
-   games/typing.html —— 2026-12-29 第二阶段 B 组
-   视觉：第一版「星屑软陶」——深紫/梅子星屑光场、毛玻璃软陶面板、暖陶题面卡、
-   奶油软陶输入槽、金陶开始按钮、星屑进度条与速度结果卡。
-   只写本页专属 class（typing-* / .game-box）；不改题面文字、精确匹配、计次/速度、
-   开始/重开、IME、音效与无障碍 live 区。进度条只读取输入长度做视觉反馈。
-   ========================================================================== */
 
-/* ---------- 1) 亮暗 token ---------- */
+
 body.typing-page{
   --tp-ink:#271532;
   --tp-ink-2:#57436b;
@@ -162,8 +155,6 @@ html[data-theme="dark"] body.typing-page{
   --tp-bar-c:#D9A249;
   --tp-glyph:#FFD9E6;
 }
-
-/* ---------- 2) 页面底：星屑/光团装饰层（固定，不拦点击） ---------- */
 body.typing-page{
   min-height:100vh;
   margin:0;
@@ -188,8 +179,6 @@ body.typing-page{
 .typing-stars::after{content:""; position:absolute; border-radius:50%;}
 .typing-stars::before{width:440px; height:440px; left:-150px; top:-170px; background:radial-gradient(circle, var(--tp-halo-1), transparent 66%);}
 .typing-stars::after{width:400px; height:400px; right:-170px; top:14%; background:radial-gradient(circle, var(--tp-halo-2), transparent 66%);}
-
-/* ---------- 3) 返回入口 / 页首 ---------- */
 .back-home{
   position:fixed; top:16px; right:16px; z-index:30;
   display:inline-flex; align-items:center; gap:6px; min-height:44px;
@@ -231,47 +220,7 @@ body.typing-page{
   box-shadow:0 3px 0 var(--tp-chip-edge), inset 0 1px 0 rgba(255,255,255,.7), 0 6px 10px rgba(60,30,10,.16);
   vertical-align:middle;
 }
-
-/* ---------- 4) 软陶按钮：上浅下深 + 深色陶土底沿 + 高光/内阴影 ---------- */
-body.typing-page .typing-btn.mm-btn{
-  min-height:48px; padding:0 20px; border-radius:16px; border:1px solid transparent;
-  font-family:inherit; font-size:15px; font-weight:800; letter-spacing:.01em;
-  display:inline-flex; align-items:center; justify-content:center; gap:7px;
-  transition:transform .13s ease, filter .13s ease, box-shadow .13s ease;
-}
-body.typing-page .typing-btn--gold.mm-btn{
-  color:#2A163F !important;
-  background:linear-gradient(180deg, #FFF0C8 0%, #F3C873 48%, #DCA64C 100%) !important;
-  border-color:rgba(255,255,255,.45) !important;
-  box-shadow:0 4px 0 #7A4A2F, 0 8px 14px rgba(60,30,10,.25), inset 0 2px 0 rgba(255,255,255,.68), inset 0 -3px 5px rgba(120,70,30,.20) !important;
-}
-body.typing-page .typing-btn--gold.mm-btn:hover{filter:brightness(1.05);}
-body.typing-page .typing-btn--gold.mm-btn:active{
-  transform:translateY(2px) !important;
-  box-shadow:0 2px 0 #7A4A2F, 0 4px 8px rgba(60,30,10,.22), inset 0 1px 0 rgba(255,255,255,.55) !important;
-}
-body.typing-page .typing-btn--soft.mm-btn{
-  color:var(--tp-soft-ink) !important;
-  background:linear-gradient(180deg, var(--tp-soft-a), var(--tp-soft-b)) !important;
-  border-color:var(--tp-soft-line) !important;
-  box-shadow:0 4px 0 var(--tp-soft-edge), 0 8px 14px rgba(40,20,70,.16), inset 0 2px 0 rgba(255,255,255,.62), inset 0 -3px 5px rgba(30,14,54,.14) !important;
-}
-body.typing-page .typing-btn--soft.mm-btn:active{
-  transform:translateY(2px) !important;
-  box-shadow:0 2px 0 var(--tp-soft-edge), 0 4px 8px rgba(40,20,70,.14), inset 0 1px 0 rgba(255,255,255,.5) !important;
-}
-body.typing-page .typing-btn--plum.mm-btn{
-  color:#FFF8EC !important;
-  background:linear-gradient(180deg, #8A63C4 0%, #603D98 48%, #452B73 100%) !important;
-  border-color:rgba(255,255,255,.20) !important;
-  box-shadow:0 4px 0 #28183F, 0 8px 14px rgba(20,10,36,.30), inset 0 2px 0 rgba(255,255,255,.32), inset 0 -3px 5px rgba(18,8,36,.28) !important;
-}
-body.typing-page .typing-btn--plum.mm-btn:active{
-  transform:translateY(2px) !important;
-  box-shadow:0 2px 0 #28183F, 0 4px 8px rgba(20,10,36,.26), inset 0 1px 0 rgba(255,255,255,.26) !important;
-}
-
-/* ---------- 5) 游戏面板（毛玻璃 + 软陶底沿 + 星屑角纹） ---------- */
+body.typing-page .typing-btn.mm-btn{display:inline-flex;align-items:center;justify-content:center}
 .game-box.typing-panel{
   position:relative; z-index:1; box-sizing:border-box;
   width:min(520px, calc(100vw - 32px));
@@ -311,16 +260,6 @@ body.typing-page .typing-btn--plum.mm-btn:active{
   font-size:12.5px; font-weight:800; letter-spacing:.08em; color:var(--tp-ink-2);
 }
 .typing-panel-title .clay-star{width:13px; height:13px;}
-body.typing-page .game-sfx-toggle{
-  border-radius:14px; border:1px solid var(--tp-soft-line);
-  background:linear-gradient(180deg, var(--tp-soft-a), var(--tp-soft-b));
-  color:var(--tp-soft-ink) !important;
-  box-shadow:0 3px 0 var(--tp-soft-edge), 0 6px 10px rgba(40,20,70,.16), inset 0 1px 0 rgba(255,255,255,.5);
-  font-weight:800;
-}
-body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
-
-/* ---------- 6) 暖陶题面卡（奶油高光 + 深色陶土底沿，亮暗都保持暖陶） ---------- */
 .typing-paper{
   position:relative; margin:10px 0 8px; padding:13px 15px 14px;
   border-radius:20px; border:1px solid var(--tp-paper-line);
@@ -342,8 +281,6 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
   margin:0; font-size:17px; line-height:1.85; font-weight:750; letter-spacing:.02em;
   color:var(--tp-paper-ink); text-align:left; overflow-wrap:anywhere;
 }
-
-/* ---------- 7) 星屑进度条（只展示视觉进度；aria-hidden，不抢 live 播报） ---------- */
 .typing-progress{display:flex; align-items:center; gap:9px; margin:10px 0 12px; text-align:left;}
 .typing-progress-label{flex:none; font-size:11.5px; font-weight:800; letter-spacing:.08em; color:var(--tp-ink-2);}
 .typing-progress-track{
@@ -365,8 +302,6 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
   font-size:12px; font-weight:800; color:var(--tp-ink-2);
   font-variant-numeric:tabular-nums;
 }
-
-/* ---------- 8) 输入区与「开始测试」 ---------- */
 .typing-label{
   display:block; width:100%; margin:0 0 7px;
   text-align:left; font-size:13px; font-weight:800; letter-spacing:.04em; color:var(--tp-ink-2);
@@ -386,7 +321,6 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
   border-color:var(--tp-focus);
   box-shadow:0 0 0 3px var(--tp-focus-ring), inset 0 3px 5px rgba(40,18,60,.18);
 }
-/* 2026-12-29 体检修复：未开始前输入框禁用、完成后只读，配可见原因；避免“先打了一整段却没计时/没反应”。 */
 #input:disabled{opacity:.72; cursor:not-allowed;}
 #input[readonly]{opacity:.86;}
 .typing-hint{
@@ -394,9 +328,6 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
   font-size:12.5px; line-height:1.65; font-weight:700;
   color:var(--tp-muted); text-align:center;
 }
-.typing-form button[type="submit"]{width:min(220px, 100%);}
-
-/* ---------- 9) 速度结果卡 ---------- */
 .typing-result-box{
   display:flex; align-items:center; gap:10px; text-align:left;
   margin:14px 0 0; padding:11px 13px; min-height:60px;
@@ -418,30 +349,23 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
   overflow-wrap:anywhere;
 }
 #result:empty::before{content:"打完整段后在这里显示速度（字/分钟）"; color:var(--tp-muted); font-weight:600; font-size:13.5px;}
-
-/* ---------- 10) 无障碍：视觉隐藏 h2 + 焦点环 ---------- */
 .typing-sr-only{
   position:absolute !important; width:1px; height:1px; padding:0; margin:-1px;
   overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;
 }
-.typing-box textarea:focus-visible, .typing-box button:focus-visible,
-.back-home:focus-visible, .mm-back-home:focus-visible{
-  outline:3px solid var(--tp-focus); outline-offset:2px;
-}
-
-/* ---------- 11) 小屏与减弱动效 ---------- */
 @media (max-width: 420px){
-  /* 2026-12-29 第五轮：压缩移动端 hero 顶部留白，390×844 首屏完整看到「开始测试」（原先 bottom≈852 被裁 8px）。 */
-  .typing-hero{padding-top:8px;padding-bottom:2px;}
-  .game-box.typing-panel{padding:14px 14px 18px; border-radius:24px; margin-bottom:40px;}
-  .typing-actions .mm-btn{flex:1 1 auto;}
-  .back-home{top:12px; right:12px; padding:0 11px; font-size:13px;}
-  .back-home img{width:20px; height:20px;}
-  #text{font-size:16px; line-height:1.8;}
+.typing-hero{padding-top:8px;padding-bottom:2px;}
+.game-box.typing-panel{padding:14px 14px 18px; border-radius:24px; margin-bottom:40px;}
+.typing-actions .mm-btn{flex:1 1 auto}
+.back-home{top:12px; right:12px; padding:0 11px; font-size:13px;}
+.back-home img{width:20px; height:20px;}
+#text{font-size:16px; line-height:1.8;}
 }
 @media (prefers-reduced-motion: reduce){
-  .typing-progress-bar, .typing-stars{transition:none !important; animation:none !important;}
+.typing-progress-bar, .typing-stars{transition:none !important; animation:none !important;}
 }
+
+
 </style>
 
 <!-- 性能：提前建立关键外部连接（省掉 DNS+TLS 往返） -->
@@ -449,47 +373,62 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 <link rel="dns-prefetch" href="https://firestore.googleapis.com">
 <link rel="dns-prefetch" href="https://ipwho.is">
 <style>
-  html { background: #15121c; color-scheme: dark; }
-  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
-  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
-  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
-  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
-  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
-  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
-  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
-  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
-  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
-  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+  
 
-  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
-  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
-  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
-  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
-  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
-  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
-  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
-  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
-  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
-  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
-  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
-  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
-  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
-  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
-  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
-  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+html { background: #15121c; color-scheme: dark; }
+html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+.mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+.mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-line { height: 12px; margin: 0; }
+.mm-skel-line--title { width: 52%; height: 20px; }
+.mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-chip { width: 64px; height: 22px; }
+.mm-skel-btn { width: 132px; height: 44px; }
+.mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; }
+.mm-skel-value { width: 42px; height: 14px; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+.mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; }
+}
+@media (max-width: 560px) {
+body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
+.mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+.mm-skel-card { padding: 12px 13px; }
+}
+
+
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">  <!-- 全站背景美化「柔光」：与主站同款，见仓库根 bg.css -->
 <link rel="stylesheet" href="/responsive.css?v=4">  <!-- 全站响应式适配补丁：手机/平板/桌面三档，见仓库根 responsive.css -->
-<link rel="stylesheet" href="/site-system.css?v=28">
+<link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=1">
+<link rel="stylesheet" href="/site-icons.css?v=2">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-typing.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/typing.html">
@@ -508,18 +447,29 @@ body.typing-page .game-sfx-toggle:hover{filter:brightness(1.05);}
 <meta name="twitter:description" content="打字测试 —— 毛毛的自制小游戏，浏览器直接打开就能玩">
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-typing.png?v=2">
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="game-layout.css?v=5">
 <!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；本页题面/输入/结果美术仍由上方 style 保留） -->
-<link rel="stylesheet" href="/games/game-template.css?v=2">
+<link rel="stylesheet" href="/games/game-template.css?v=3">
 <script src="/games/game-template.js?v=1" defer></script>
 <style>
-/* 第十一轮模板适配：只清掉旧内联提示牌/旧操作容器叠加样式，题面、进度与结果美术沿用上方 typing-* 规则。 */
+
+
 body.gt-page .gt-actions.typing-actions.mmg-actions { justify-content: center; }
 body.gt-page .gt-status-bar .typing-hint { margin: 0; max-width: none; font-size: 13px; line-height: 1.6; font-weight: 700; color: var(--gt-ink); text-align: center; }
 body.gt-page .gt-card.typing-panel { width: min(520px, 100%); margin: 0 auto; }
+
+
 </style>
-<style>/* 审计C 页内修复（2026-12-30）：.gt-tagline 未设 border-box，390 宽下 100%+padding+border 达 400px，body.scrollWidth=412；此处只补盒模型，不改共享 game-template.css。 */
-.gt-tagline{box-sizing:border-box}</style>
+<style>
+
+.gt-tagline{box-sizing:border-box}
+
+</style>
+<link rel="stylesheet" href="/games/game-buttons.css?v=1">
+<style>
+
+
+</style>
 </head>
 
 <body class="gt-page typing-page" data-game-id="typing">
@@ -584,7 +534,7 @@ if(localStorage.getItem("theme") !== "light"){
          题面 words、精确匹配、计时/速度、开始/重开、IME 与音效逻辑保持原样。 -->
     <section class="typing-panel gt-card" aria-label="打字测试">
 
-<!-- 过渡容器 #stage：包住题面、输入框与结果；开始/完成/再来一次时整块淡出→更新→淡入。
+<!-- 过渡容器 #stage：包住题面、输入框与结果；开始/完成/重新开始时整块淡出→更新→淡入。
      输入框节点本身不重建，淡入回调里重新聚焦，键盘焦点和输入判定都保持不变。 -->
 <div id="stage">
 
@@ -627,9 +577,9 @@ if(localStorage.getItem("theme") !== "light"){
 
 </section>
 
-    <!-- 底部动作按钮组：重新开始（开始测试/重新开始/再来一次）→ 音效；原 id/onclick/文案切换逻辑不变 -->
+    <!-- 底部动作按钮组：重新开始（开始测试/重新开始/重新开始）→ 音效；原 id/onclick/文案切换逻辑不变 -->
     <div class="gt-controls" role="group" aria-label="测试操作">
-      <!-- 点击后开始计时并监听输入；外观是金陶按钮，逻辑仍是原 startTest()；文案按阶段由脚本切到「重新开始 / 再来一次」 -->
+      <!-- 点击后开始计时并监听输入；外观是金陶按钮，逻辑仍是原 startTest()；文案按阶段由脚本切到「重新开始」 -->
       <button type="submit" id="typingStartBtn" class="mm-btn typing-btn typing-btn--gold gt-btn" onclick="startTest()" data-game-sfx-click="common/ui-click">开始测试</button>
       <!-- 音效开关由 game-sfx.js 绑定；保留 data-game-sfx-toggle 与默认静音/记忆逻辑 -->
       <button type="button" class="game-sfx-toggle" data-game-sfx-toggle></button>
@@ -654,17 +604,17 @@ if(localStorage.getItem("theme") !== "light"){
         <li><strong>照着题面输入：</strong>输入内容与题面完全一致才算完成，打完整段自动出结果。</li>
         <li><strong>开始与计时：</strong>点「开始测试」清空输入并开始计时；完成时按「字数 ÷ 用时（秒）× 60」计算。</li>
         <li><strong>单位：</strong>速度以字/分钟显示并向下取整；按题面字符串长度计字，汉字、标点各计 1 个单位。</li>
-        <li><strong>每轮一次：</strong>同一轮只在首次完全一致时出成绩并上报一次；点「重新开始 / 再来一次」重新计时。</li>
+        <li><strong>每轮一次：</strong>同一轮只在首次完全一致时出成绩并上报一次；点「重新开始」重新计时。</li>
         <li><strong>成绩：</strong>完成后由 reportScore("typing", 速度) 写入排行榜，速度越快越好；本页不保存本地历史。</li>
       </ul>
-      <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">查看完整规则</button>
+      <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false">规则</button>
       <div id="fullRules" hidden>
         <ol class="gt-rules-list">
           <li>点「开始测试」前输入框禁用；开始后输入框启用并自动聚焦，清空上一轮输入、结果与进度。</li>
           <li>计时从开始测试时起算，完成时以「字数 ÷ 用时（秒）× 60」计算并向下取整；用时至少按 0.001 秒计，避免除零。</li>
           <li>输入法组合期间（拼音尚未上屏）不判定完成，也不会误报错；上屏后继续逐字比较。</li>
           <li>输入内容只有与题面逐字完全一致才算完成；输入错误可继续修改，改对即结算。</li>
-          <li>完成时输入框只读、按钮切成「再来一次」，同一轮只上报一次；重新开始会清空并重新计时。</li>
+          <li>完成时输入框只读、按钮切成「重新开始」，同一轮只上报一次；重新开始会清空并重新计时。</li>
           <li>目标题面不换题；进度条只按输入长度做视觉反馈，不参与完成判定、计时或速度计算。</li>
         </ol>
       </div>
@@ -792,8 +742,8 @@ function beginRound(){
         // 2026-12-29 体检修复：完成后锁定输入框（只读、保留焦点）并把按钮/提示切成「再来一次」，
         // 不再出现“已经出结果了、继续打字却什么都不发生”的静默状态。
         input.readOnly = true;
-        setTypingStartLabel("再来一次");
-        setTypingHint("本轮已完成：速度已记录，点「再来一次」重新开始计时。");
+        setTypingStartLabel("重新开始");
+        setTypingHint("本轮已完成：速度已记录，点「重新开始」重新计时。");
         playTypingSfx("typing/finish");
         // 【无障碍 P1-10】输入过程中不逐键播报（避免刷屏），只在首次完全一致时把“完成”写进状态区；
         // 具体速度仍由下面 showResult() 写 #result（role=status），两处都会播报一次。
@@ -874,7 +824,7 @@ if (window.MMTransition) {
 
 <script>
 /* 2026-12-29 第十一轮模板战绩桥（只读展示）：把本页已有的真实数据同步到「本机战绩」4 个统计块，
- * 并让页首「规则」与信息卡「查看完整规则」控制同一块内联完整规则；不改题面、计时、判定、存储或上报。 */
+ * 并让页首「规则」与信息卡「规则」控制同一块内联完整规则；不改题面、计时、判定、存储或上报。 */
 (function () {
   "use strict";
   function setText(id, val) {
@@ -902,7 +852,7 @@ if (window.MMTransition) {
       if (open) panel.removeAttribute("hidden"); else panel.setAttribute("hidden", "");
       toggles.forEach(function (b) {
         b.setAttribute("aria-expanded", open ? "true" : "false");
-        if (b.id === "fullRulesBtn") b.textContent = open ? "收起完整规则" : "查看完整规则";
+        if (b.id === "fullRulesBtn") b.textContent = "规则";
       });
       if (open) {
         try {

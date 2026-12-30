@@ -1331,7 +1331,7 @@ ${THEME_DARK_SCOPE}{
 
 /* 入口按钮 */
 /* 2026-12-29：8 款联机入口统一内联在顶部操作组：同高 44px、同圆角、同字号/图标/配色，不再 fixed 右下悬浮。 */
-.mm-online-entry{position:static!important;z-index:auto;right:auto!important;bottom:auto!important;flex:0 0 auto;display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:7px!important;min-height:44px!important;height:44px!important;margin:0!important;padding:0 14px 0 12px!important;border:1px solid rgba(255,255,255,.32)!important;border-radius:14px!important;background:radial-gradient(circle at 18% 8%,rgba(255,255,255,.36),transparent 42%),linear-gradient(170deg,var(--mmo-brand-1),var(--mmo-brand-2))!important;color:#fff!important;font-family:inherit!important;font-size:14px!important;font-weight:800!important;line-height:1!important;letter-spacing:.01em!important;white-space:nowrap!important;cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.34),inset 0 -3px 0 rgba(0,0,0,.18),0 6px 14px rgba(61,34,120,.26)!important;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .14s ease,filter .14s ease;box-sizing:border-box!important;overflow:visible;appearance:none;-webkit-appearance:none}
+.mm-online-entry{position:static!important;z-index:auto;right:auto!important;bottom:auto!important;flex:0 0 auto;display:inline-flex!important;align-items:center!important;justify-content:center!important;margin:0!important;white-space:nowrap!important;cursor:pointer;touch-action:manipulation;box-sizing:border-box!important;overflow:visible;appearance:none;-webkit-appearance:none}
 .mm-online-entry .mm-online-svg{width:18px!important;height:18px!important;min-width:18px!important;flex:0 0 auto;display:block!important}
 .mm-online-entry--inline{position:static;right:auto;bottom:auto;margin:0}
 .mm-online-entry-fallback{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;width:min(1120px,calc(100% - 24px));margin:8px auto 0;padding:0}
@@ -1346,9 +1346,9 @@ ${THEME_DARK_SCOPE}{
 .mm-online-head{flex:0 0 auto;padding:16px 18px 10px;margin:0}
 .mm-online-body{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:0 18px 16px}
 .mm-online-alert{flex:0 0 auto;margin:0 18px 8px}
-.mm-online-iconbtn{width:44px!important;height:44px!important;min-width:44px;min-height:44px;color:var(--mmo-ink)!important;background:var(--mmo-glass-2)!important;border:1px solid var(--mmo-line)!important;position:relative;z-index:2}
-.mm-online-iconbtn .mm-online-svg,.mm-online-iconbtn svg{width:24px!important;height:24px!important;min-width:24px;min-height:24px;display:block!important;color:var(--mmo-ink)!important;opacity:1!important;visibility:visible!important}
-.mm-online-iconbtn svg path{stroke:var(--mmo-ink)!important;stroke-width:2.6;fill:none!important}
+.mm-online-iconbtn{width:44px!important;height:44px!important;min-width:44px;min-height:44px;position:relative;z-index:2}
+.mm-online-iconbtn .mm-online-svg,.mm-online-iconbtn svg{display:block!important;opacity:1!important;visibility:visible!important}
+.mm-online-iconbtn svg path{stroke:currentColor!important;stroke-width:2.6;fill:none!important}
 .mm-online-iconbtn:hover{filter:brightness(1.08)}
 .mm-online-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mm-online-brand{display:flex;align-items:center;gap:10px;min-width:0}

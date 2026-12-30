@@ -25,12 +25,12 @@
     · 音效：/js/game-sfx.js?v=3，本页专属 junqi/flip、move、capture、engineer、bomb、
       flag、win、lose、draw（common/ui-click/toggle/error 仅用于通用按钮与错误）与共享 .game-sfx-toggle。
     · 本地存储：只写 junqi_stats_v1（{version:1, games}）记本机完成局数，不上榜。
-    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=5 负责联机入口/双入口弹窗、
+    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=6 负责联机入口/双入口弹窗、
       游客与账号身份、大厅、邀请、开始/踢人/离开、共享对局条（求和/认输）；本页只做
       房间状态适配。渲染只消费 room.state（后端按 room.you.seat 脱敏的 publicView），
       绝不把本地权威 state 或完整布阵当成联机视图；点击己方棋子→合法落点后向服务器发
       {type:"move",from,to}，是否合法、吃子结果、终局与隐藏信息全部以服务器 room 为准。
-      进入联机时保存本地快照并禁用本地模式切换/悔棋/重新布阵/认输/统计，离开后恢复。
+      进入联机时保存本地快照并禁用本地模式切换/悔棋/重新开始/认输/统计，离开后恢复。
       本地「明棋 · 练习」仍只用于本地模式。
     · 测试/调试：仅 URL 带 ?debug=1 时暴露 window.JunqiDebug（getState/getView/
       getUi/legalMoves/loadState/newGame），正常访问不挂权威 state 到全局；联机时
@@ -40,9 +40,9 @@
       图片/字体/图标库、无真实军队徽记。仅引用 root 生成的
       /assets/icons/icon-game-junqi.png 与 OG 分享图 /assets/share/og-junqi.png?v=1。
   【入口与依赖】head：site-config.js?v=11、gate.js?v=6（defer）、bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=28、site-icons.css?v=1（+ defer
+    responsive.css?v=4、site-system.css?v=29、site-icons.css?v=2（+ defer
     site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=3、
-    /js/online-client.js?v=5、本页脚本、/site-shell.js?v=35（defer）。无 report.js。
+    /js/online-client.js?v=6、本页脚本、/site-shell.js?v=35（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
     清空/inert；不要引入外部图片、emoji 美术或成绩上报。
@@ -80,63 +80,67 @@
 <meta name="twitter:image" content="https://maomaowang.top/assets/share/og-junqi.png?v=1">
 
 <style>
-  html { background: #15121c; color-scheme: dark; }
-  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
-  body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
-  html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
-  body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
-  body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
-  body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
-  body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
-  body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
-  html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
-  body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+  
 
-  /* 共享骨架核心（与 /site-skeleton.css 同形；外链慢时也能先出骨架） */
-  .mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
-  body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
-  .mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
-  .mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
-  .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
-  .mm-skel-line { height: 12px; margin: 0; } .mm-skel-line--title { width: 52%; height: 20px; } .mm-skel-line--name { width: 58%; height: 12px; } .mm-skel-line--sub { width: 32%; height: 9px; }
-  .mm-skel-chip { width: 64px; height: 22px; } .mm-skel-btn { width: 132px; height: 44px; } .mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; } .mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; } .mm-skel-value { width: 42px; height: 14px; }
-  .mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
-  .mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
-  .mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
-  .mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
-  .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .mm-skel--board { display: grid; gap: 10px; justify-items: center; }
-  .mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
-  html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
-  .mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
-  @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-  @media (prefers-reduced-motion: reduce) { .mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; } }
-  @media (max-width: 560px) { body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; } .mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; } .mm-skel-card { padding: 12px 13px; } }
+html { background: #15121c; color-scheme: dark; }
+html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+body.gt-page { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+html[data-theme="light"] body.gt-page, body.gt-page:not(.dark-mode) { color: #2c2540; }
+body.gt-page .gt-shell { width: 100%; max-width: 1080px; margin: 0 auto; padding: clamp(8px, 1.8vw, 22px) clamp(12px, 2.4vw, 26px) 24px; box-sizing: border-box; }
+body.gt-page .gt-main { display: block; width: 100%; min-width: 0; }
+body.gt-page .gt-hero { padding: clamp(6px, 1.4vw, 16px) 0 clamp(8px, 1.4vw, 14px); text-align: center; }
+body.gt-page .gt-title { margin: 8px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; }
+body.gt-page .gt-card { min-width: 0; box-sizing: border-box; padding: 12px; border: 1px solid rgba(255, 255, 255, .10); border-radius: 16px; background: rgba(255, 255, 255, .035); }
+html[data-theme="light"] body.gt-page .gt-card, body.gt-page:not(.dark-mode) .gt-card { border-color: rgba(56, 35, 98, .14); background: rgba(255, 255, 255, .72); }
+body.gt-page .gt-status-bar, body.gt-page .gt-actions, body.gt-page .gt-controls { min-width: 0; box-sizing: border-box; }
+.mm-skel { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; pointer-events: none; }
+body.dark-mode .mm-skel, html[data-theme="dark"] .mm-skel { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+.mm-skel--rows, .mm-skel--rank, .mm-skel--cards, .mm-skel--seats { display: grid; gap: 8px; }
+.mm-skel-row { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-card { display: grid; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--skel-border); background: var(--skel-card); }
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { display: block; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
+.mm-skel-line { height: 12px; margin: 0; }
+.mm-skel-line--title { width: 52%; height: 20px; }
+.mm-skel-line--name { width: 58%; height: 12px; }
+.mm-skel-line--sub { width: 32%; height: 9px; }
+.mm-skel-chip { width: 64px; height: 22px; }
+.mm-skel-btn { width: 132px; height: 44px; }
+.mm-skel-avatar { width: 36px; height: 36px; border-radius: 13px; }
+.mm-skel-dot { width: 18px; height: 18px; border-radius: 50%; }
+.mm-skel-value { width: 42px; height: 14px; }
+.mm-skel-row-main { display: grid; gap: 6px; min-width: 0; }
+.mm-skel-board { width: min(100%, 480px); aspect-ratio: 1 / 1; border-radius: 18px; margin-inline: auto; }
+.mm-skel[hidden], .mm-skel[data-mm-skel-pending] { display: none !important; }
+.mm-skel-card-row { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 30px; }
+.mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mm-skel--board { display: grid; gap: 10px; justify-items: center; }
+.mm-skel-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 16px; border: 1px solid var(--skel-border); border-radius: 16px; background: var(--skel-card); color: #f2eefb; font-size: 13.5px; line-height: 1.6; text-align: center; overflow-wrap: anywhere; }
+html[data-theme="light"] .mm-skel-error, body.gt-page:not(.dark-mode) .mm-skel-error { color: #2c2540; }
+.mm-skel-error .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+@keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+.mm-skel-line, .mm-skel-title, .mm-skel-chip, .mm-skel-btn, .mm-skel-avatar, .mm-skel-dot, .mm-skel-value, .mm-skel-board { animation: none; background-image: none; }
+}
+@media (max-width: 560px) {
+body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
+.mm-skel-row { grid-template-columns: 1.6em minmax(0, 1fr) auto; padding: 10px 12px; }
+.mm-skel-card { padding: 12px 13px; }
+}
+
+
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
-<link rel="stylesheet" href="/site-system.css?v=28">
-<link rel="stylesheet" href="/site-icons.css?v=1">
+<link rel="stylesheet" href="/site-system.css?v=29">
+<link rel="stylesheet" href="/site-icons.css?v=2">
 <script defer src="/site-icons.js?v=1" data-auto-icons></script>
 
 <style>
-/* ============================================================================
-   军旗页样式（星屑软陶 · 第一版）
-   ------------------------------------------------------------
-   1) .jq-page 上定义本页专用 token（亮色默认 / 暗色覆盖），全局 --mm-* 照常来自
-      site-system.css；页面文字仍用 --mm-ink / --mm-ink-2 保证亮暗对比。
-   2) 棋盘、铁路、公路、行营、大本营、山界、星屑全部是 CSS/SVG 自绘；棋子是
-      自绘软陶小牌（正面奶油字/抽象图形，背面星屑纹），不引用任何图片资源。
-   3) 与站点的关系：全局裸按钮规则（site-system.css 的 :where(button...) !important）
-      会压扁自定义按钮，所以本页所有自定义按钮都加 .mm-btn 以豁免，再在 .jq-*
-      规则里覆盖外观；棋盘格按钮用 #jq-board .jq-cell + !important 压回。
-   4) 响应式：≥981px 两栏（棋盘 + 侧栏，棋盘最大 480px）；≤980px 单栏 + 侧栏
-      两列；≤620px 再变单列，390px 宽不横向滚动。偏好减少动效时关闭落点脉冲。
-   ========================================================================== */
+
+
 .jq-page{
-  /* 软陶调色（亮色默认） */
+  
   --jq-cream:#fff4e2;
   --jq-ink-deep:#2c1635;
   --jq-pink-strong:#b13a59;
@@ -151,7 +155,7 @@
   --jq-tile-teal:linear-gradient(180deg,#93e5d8 0%,#3aa997 14%,#237d72 34%,#1b6c62 68%,#124f47 100%);
   --jq-tile-back:linear-gradient(170deg,#5c3b79 0%,#3b2352 55%,#281538 100%);
 
-  /* 棋盘/软陶框 */
+  
   --jq-frame-a:#58366f;
   --jq-frame-b:#3a224e;
   --jq-frame-edge:#2a1830;
@@ -175,7 +179,7 @@
   --jq-mountain-snow:#ffe9c7;
   --jq-board-focus:#ffe6a3;
 
-  /* 毛玻璃面板与控件 */
+  
   --jq-panel-bg:linear-gradient(160deg,rgba(255,255,255,.82),rgba(252,247,255,.58));
   --jq-panel-brd:rgba(95,58,116,.18);
   --jq-panel-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 18px 40px rgba(70,38,95,.12),0 3px 0 rgba(83,48,105,.10);
@@ -246,15 +250,11 @@ html[data-theme="dark"] .jq-page{
   --jq-shield-ink:rgba(255,244,226,.86);
 }
 html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
-
-/* 通用无障碍工具类（本页自己定义，不依赖其它页面是否加载） */
 .jq-sr{position:absolute !important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
 .jq-page [hidden]{display:none !important;}
 .jq-skip{position:fixed;left:12px;top:10px;z-index:1300;padding:10px 14px;border-radius:12px;background:var(--jq-ink-deep);color:var(--jq-cream);font-size:13px;font-weight:750;text-decoration:none;transform:translateY(-200%);transition:transform .15s ease;}
 .jq-skip:focus{transform:none;outline:3px solid var(--jq-board-focus);outline-offset:2px;}
-
-/* 页面骨架 */
-.jq-main{position:relative;width:100%;box-sizing:border-box;} /* 2026-12-30：主容器不再自设 max-width/margin/padding，统一由 gt-shell（1080 居中）承担 */
+.jq-main{position:relative;width:100%;box-sizing:border-box;}
 .jq-hero{position:relative;display:flex;align-items:center;justify-content:space-between;gap:18px;max-width:1040px;margin:0 auto;padding:0 0 clamp(10px,1.6vw,16px);}
 .jq-hero-copy{min-width:0;}
 .jq-kicker{display:inline-flex;align-items:center;gap:8px;margin:0 0 10px;font-size:11px;font-weight:750;letter-spacing:.14em;color:var(--mm-ink-2);text-transform:uppercase;}
@@ -265,9 +265,6 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-hero-tag{display:inline-flex;align-items:center;padding:5px 12px;border-radius:999px;font-size:clamp(11px,1.3vw,13px);font-weight:750;letter-spacing:.02em;line-height:1.4;color:var(--jq-tag-ink);background:var(--jq-tag-bg);border:1px solid var(--jq-tag-brd);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);white-space:nowrap;}
 .jq-lead{margin:0;max-width:64ch;color:var(--mm-ink-2);font-size:clamp(13.5px,1.5vw,15.5px);line-height:1.75;}
 .jq-hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;}
-.jq-hero-actions .mm-btn.mm-btn--sm{min-height:42px;padding:0 14px;border-radius:13px;font-size:13px;}
-
-/* 页首装饰软陶组（纯 CSS/SVG，≤980px 隐藏） */
 .jq-hero-art{position:relative;flex:none;width:250px;height:158px;}
 .jq-halo{position:absolute;border-radius:50%;filter:blur(22px);opacity:.55;pointer-events:none;}
 .jq-halo--pink{width:122px;height:122px;right:20px;top:6px;background:radial-gradient(circle,rgba(232,110,145,.75),transparent 65%);}
@@ -284,21 +281,10 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-art-star--b{width:12px;height:12px;right:66px;top:4px;color:var(--jq-teal-strong);opacity:.8;}
 .jq-art-star--c{width:14px;height:14px;left:4px;top:22px;color:var(--jq-pink-strong);opacity:.85;}
 .jq-art-star--d{width:9px;height:9px;right:18px;top:128px;color:var(--jq-teal-strong);opacity:.8;}
-
-/* 两栏布局 */
 .jq-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,316px);gap:18px;align-items:start;max-width:1040px;margin:0 auto;}
 .jq-board-card{position:relative;min-width:0;padding:clamp(10px,1.5vw,16px);border-radius:26px;border:1px solid var(--jq-panel-brd);background:var(--jq-panel-bg);box-shadow:var(--jq-panel-shadow);-webkit-backdrop-filter:blur(18px) saturate(1.15);backdrop-filter:blur(18px) saturate(1.15);}
-
-/* 工具栏 / 模式切换 */
 .jq-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
 .jq-mode-switch{display:inline-flex;flex-wrap:wrap;gap:6px;padding:4px;border-radius:17px;background:var(--jq-switch-bg);border:1px solid var(--jq-panel-brd);box-shadow:inset 0 1px 3px rgba(40,20,60,.08);}
-.jq-mode-btn.mm-btn{min-height:44px;padding:0 14px;border:0;border-radius:12px;background:transparent;color:var(--mm-ink-2);font-family:var(--mm-font);font-size:13px;font-weight:750;letter-spacing:.02em;box-shadow:none;transition:background .15s ease,color .15s ease,transform .12s ease,box-shadow .15s ease;}
-.jq-mode-btn.mm-btn:hover{background:var(--jq-mode-hover);color:var(--mm-ink);transform:none;}
-.jq-mode-btn.mm-btn[aria-pressed="true"]{background:var(--jq-mode-on-bg);color:var(--jq-mode-on-ink);box-shadow:0 3px 0 var(--jq-mode-on-edge),inset 0 1px 0 rgba(255,255,255,.6);}
-.jq-mode-btn.mm-btn[aria-pressed="true"]:hover{background:var(--jq-mode-on-bg);color:var(--jq-mode-on-ink);}
-.jq-mode-btn.mm-btn:active{transform:translateY(1px);}
-
-/* 状态区 */
 .jq-statusbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:2px 2px 0;}
 .jq-turn{display:inline-flex;align-items:center;gap:8px;margin:0;font-size:clamp(17px,2.2vw,21px);font-weight:850;line-height:1.35;color:var(--mm-ink);}
 .jq-turn-star{display:inline-flex;width:18px;height:18px;flex:none;}
@@ -316,8 +302,6 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-result-text span{font-size:12px;line-height:1.45;font-weight:600;color:#54321f;}
 .jq-pass-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 2px;padding:8px 10px;border-radius:16px;border:1px dashed var(--jq-gold-line);background:var(--jq-pass-bg);}
 .jq-pass-note{flex:1 1 170px;font-size:12.5px;line-height:1.55;color:var(--mm-ink-2);}
-
-/* 棋盘：深紫软陶框 + 自绘线路（SVG）+ 5×12 落点按钮 */
 .jq-board-area{position:relative;width:100%;max-width:480px;margin:8px auto 16px;padding:clamp(7px,1.4vw,11px);border-radius:28px;background:linear-gradient(160deg,var(--jq-frame-a),var(--jq-frame-b));box-shadow:0 9px 0 var(--jq-clay-edge),0 14px 0 var(--jq-frame-edge),0 26px 42px rgba(28,12,44,.36),inset 0 2px 0 rgba(255,255,255,.16),inset 0 -10px 18px rgba(0,0,0,.28);}
 .jq-board{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(12,minmax(0,1fr));width:100%;aspect-ratio:500 / 720;border-radius:20px;overflow:hidden;background:radial-gradient(120% 70% at 12% 0%,var(--jq-board-hi),transparent 55%),radial-gradient(110% 70% at 100% 100%,var(--jq-board-lo),transparent 60%),linear-gradient(165deg,var(--jq-board-a),var(--jq-board-b));box-shadow:inset 0 2px 0 rgba(255,255,255,.10),inset 0 0 0 1px rgba(255,255,255,.06),inset 0 -16px 28px rgba(0,0,0,.28);}
 .jq-board:focus{outline:none;}
@@ -333,15 +317,11 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-hq-frame-inner{fill:none;stroke:var(--jq-hq-line-inner);stroke-width:1;}
 .jq-mountain{fill:var(--jq-mountain);stroke:var(--jq-mountain-line);stroke-width:1.3;stroke-linejoin:round;}
 .jq-mountain-snow{fill:var(--jq-mountain-snow);opacity:.85;}
-
-/* 棋盘格按钮：压过全站裸按钮 !important 兜底，保持透明可点 */
 #jq-board .jq-cell{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-width:0;min-height:0 !important;margin:0;padding:0;border:0 !important;border-radius:14px !important;background:transparent !important;background-color:transparent !important;color:inherit !important;font-family:inherit !important;font-weight:inherit !important;line-height:1;white-space:normal !important;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:none !important;appearance:none;-webkit-appearance:none;user-select:none;}
 #jq-board .jq-cell:hover,#jq-board .jq-cell:active{background:transparent !important;background-color:transparent !important;border-color:transparent !important;transform:none !important;}
 #jq-board .jq-cell:disabled{opacity:1 !important;cursor:default;}
 #jq-board .jq-cell:focus-visible{outline:3px solid var(--jq-board-focus) !important;outline-offset:-3px !important;border-radius:14px !important;z-index:4;}
 #jq-board .jq-cell.is-handoff{cursor:default;}
-
-/* 目标落点（四角星脉冲）与可吃子提示 */
 #jq-board .jq-cell.is-target{background:radial-gradient(circle at 50% 50%,rgba(255,226,160,.18),transparent 62%) !important;}
 .jq-target{position:absolute;z-index:0;width:clamp(12px,3vw,17px);height:clamp(12px,3vw,17px);background:linear-gradient(180deg,#fff1c8,#f0c268);clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);box-shadow:0 2px 6px rgba(0,0,0,.35);animation:jq-pulse 1.8s ease-in-out infinite;pointer-events:none;}
 .jq-target-star{position:absolute;z-index:3;left:50%;top:0;width:clamp(14px,3.4vw,20px);height:clamp(14px,3.4vw,20px);color:var(--jq-gold-bright);transform:translate(-50%,-38%);filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));pointer-events:none;}
@@ -350,8 +330,6 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 #jq-board .jq-cell.is-last-from::after{border:1px dashed rgba(255,226,160,.32);}
 #jq-board .jq-cell.is-last-to::after{border:1px dashed rgba(255,226,160,.78);background:radial-gradient(circle,rgba(255,226,160,.12),transparent 70%);}
 @keyframes jq-pulse{0%,100%{transform:scale(1);opacity:.95;}50%{transform:scale(1.16);opacity:.76;}}
-
-/* 软陶棋子：正面（粉/青绿）与背面（星屑纹） */
 .jq-tile{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:82%;height:76%;min-width:0;min-height:0;border-radius:clamp(9px,2.3vw,13px);overflow:hidden;pointer-events:none;user-select:none;}
 .jq-tile--face{color:var(--jq-cream);background:var(--jq-tile-pink);border:1px solid rgba(255,255,255,.30);text-shadow:0 1px 0 rgba(60,20,30,.35);box-shadow:0 3px 0 var(--jq-clay-edge),0 5px 0 rgba(40,20,30,.35),0 7px 10px rgba(18,8,28,.32),inset 0 2px 0 rgba(255,255,255,.38),inset 0 -4px 6px rgba(50,18,30,.22);}
 .jq-tile--face.jq-seat-2{background:var(--jq-tile-teal);}
@@ -371,8 +349,6 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-back-dot--b{width:3px;height:3px;right:18%;bottom:20%;}
 #jq-board .jq-cell.is-selected .jq-tile{transform:translateY(-2px);box-shadow:0 5px 0 var(--jq-clay-edge),0 9px 12px rgba(18,8,28,.4),0 0 0 2px var(--jq-gold-bright),0 0 0 5px rgba(255,220,150,.28),inset 0 2px 0 rgba(255,255,255,.4);}
 #jq-board .jq-cell.is-capture .jq-tile{box-shadow:0 3px 0 var(--jq-clay-edge),0 5px 0 rgba(40,20,30,.35),0 0 0 2px var(--jq-gold-bright),0 0 0 5px rgba(255,220,150,.25),0 7px 10px rgba(18,8,28,.32);}
-
-/* 暗棋遮罩（不透明；激活时棋盘内容已被 JS 清空 + inert） */
 .jq-shield{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:18px;border-radius:28px;overflow:hidden;background:radial-gradient(120% 90% at 15% 10%,var(--jq-board-hi),transparent 55%),linear-gradient(165deg,var(--jq-frame-a),var(--jq-frame-b) 60%,#1b0e27);box-shadow:inset 0 2px 0 rgba(255,255,255,.14),inset 0 0 0 1px rgba(255,255,255,.08),inset 0 -20px 40px rgba(0,0,0,.35);}
 .jq-shield::before,.jq-shield::after{content:"";position:absolute;border-radius:50%;filter:blur(26px);pointer-events:none;}
 .jq-shield::before{width:180px;height:180px;top:-40px;right:-40px;background:rgba(245,140,170,.28);}
@@ -381,30 +357,11 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-shield-kicker{margin:0;font-size:11px;font-weight:750;letter-spacing:.16em;color:var(--jq-shield-kicker);}
 .jq-shield-title{margin:0;font-size:clamp(21px,3vw,27px);font-weight:900;line-height:1.3;letter-spacing:.02em;color:var(--jq-cream);}
 .jq-shield-text{margin:0 0 4px;font-size:13px;line-height:1.65;color:var(--jq-shield-ink);}
-
-/* 软陶按钮（全部同时带 .mm-btn 以避开站点的裸按钮兜底） */
-.jq-btn.mm-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border:0;border-radius:14px;font-family:var(--mm-font);font-size:14px;font-weight:800;letter-spacing:.02em;line-height:1;white-space:nowrap;cursor:pointer;touch-action:manipulation;transition:transform .12s ease,filter .12s ease,box-shadow .12s ease,background .12s ease;}
-.jq-btn--gold.mm-btn{color:#2c1635;background:linear-gradient(180deg,#ffe9b7 0%,#f2c672 45%,#d9a249 100%);box-shadow:0 4px 0 #7a4a2f,0 7px 12px rgba(40,20,30,.22),inset 0 2px 0 rgba(255,255,255,.65),inset 0 -3px 5px rgba(120,70,30,.18);}
-.jq-btn--gold.mm-btn:hover{background:linear-gradient(180deg,#fff0c8 0%,#f6cf82 45%,#dda94f 100%);transform:translateY(-1px);box-shadow:0 5px 0 #7a4a2f,0 9px 14px rgba(40,20,30,.24),inset 0 2px 0 rgba(255,255,255,.65),inset 0 -3px 5px rgba(120,70,30,.18);}
-.jq-btn--gold.mm-btn:active{transform:translateY(2px);box-shadow:0 2px 0 #7a4a2f,0 4px 8px rgba(40,20,30,.2),inset 0 2px 0 rgba(255,255,255,.55);}
-.jq-btn--plum.mm-btn{color:var(--jq-cream);background:linear-gradient(180deg,#7c5bb2 0%,#5c3d8f 48%,#452d70 100%);box-shadow:0 4px 0 #28193d,0 7px 12px rgba(25,12,40,.26),inset 0 2px 0 rgba(255,255,255,.28),inset 0 -3px 5px rgba(20,10,40,.25);}
-.jq-btn--plum.mm-btn:hover{background:linear-gradient(180deg,#8665bd 0%,#64459a 48%,#4c337a 100%);transform:translateY(-1px);}
-.jq-btn--plum.mm-btn:active{transform:translateY(2px);box-shadow:0 2px 0 #28193d,0 4px 8px rgba(25,12,40,.22);}
-.jq-btn--glass.mm-btn{color:var(--mm-ink);background:var(--jq-glass-btn-bg);border:1px solid var(--jq-panel-brd);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 2px 0 rgba(60,30,80,.10);}
-.jq-btn--glass.mm-btn:hover{background:var(--jq-glass-btn-hover);border-color:var(--mm-line-strong);transform:translateY(-1px);}
-.jq-btn--glass.mm-btn:active{transform:translateY(1px);box-shadow:none;}
-.jq-btn--danger.mm-btn{color:var(--jq-cream);background:linear-gradient(180deg,#c8526b 0%,#a5324d 55%,#82243b 100%);box-shadow:0 4px 0 #4a1626,0 7px 12px rgba(40,12,20,.26),inset 0 2px 0 rgba(255,255,255,.26),inset 0 -3px 5px rgba(30,8,16,.25);}
-.jq-btn--danger.mm-btn:hover{background:linear-gradient(180deg,#d15c74 0%,#ae3852 55%,#8a2940 100%);transform:translateY(-1px);}
-.jq-btn--danger.mm-btn:active{transform:translateY(2px);box-shadow:0 2px 0 #4a1626,0 4px 8px rgba(40,12,20,.2);}
-.jq-btn.mm-btn:disabled{opacity:.46;cursor:not-allowed;filter:saturate(.7);transform:none;box-shadow:0 2px 0 rgba(40,20,30,.18);}
-.jq-btn--sm.mm-btn{min-height:40px;padding:0 13px;font-size:13px;border-radius:12px;}
-.jq-btn--lg.mm-btn{min-height:50px;padding:0 22px;font-size:15px;border-radius:16px;}
+.jq-btn.mm-btn{position:relative;display:inline-flex;align-items:center;justify-content:center}
 .jq-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;}
-.jq-controls .jq-btn{flex:1 1 auto;min-width:88px;}
+.jq-controls .jq-btn{flex:1 1 auto}
 .jq-controls-note{margin:8px 2px 0;font-size:12.5px;line-height:1.65;color:var(--mm-ink-2);}
 .jq-controls-note[hidden]{display:none !important;}
-
-/* 侧栏面板 */
 .jq-side{display:flex;flex-direction:column;gap:12px;min-width:0;position:sticky;top:calc(var(--mm-header-h, 64px) + 12px);}
 .jq-panel{padding:14px 15px 15px;border-radius:22px;border:1px solid var(--jq-panel-brd);background:var(--jq-panel-bg);box-shadow:var(--jq-panel-shadow);-webkit-backdrop-filter:blur(16px) saturate(1.1);backdrop-filter:blur(16px) saturate(1.1);}
 .jq-panel-title{display:flex;align-items:center;gap:7px;margin:0 0 10px;font-size:12.5px;font-weight:800;letter-spacing:.10em;line-height:1.4;color:var(--mm-ink-2);}
@@ -441,8 +398,6 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-tip-num{display:grid;place-items:center;flex:none;width:21px;height:21px;border-radius:8px;color:var(--jq-cream);background:linear-gradient(180deg,#6f4fa3,#4b3278);box-shadow:0 2px 0 #2a1a40;font-size:11px;font-weight:850;line-height:1;}
 .jq-footnote{max-width:1040px;margin:18px auto 0;font-size:11.5px;line-height:1.75;text-align:center;color:var(--mm-ink-2);}
 .jq-footnote code{padding:1px 5px;border-radius:6px;background:var(--jq-code-bg);color:var(--mm-ink);font-family:var(--mm-mono);font-size:.92em;}
-
-/* 规则 / 认输对话框 */
 .jq-dialog{width:min(760px,calc(100vw - 24px));max-height:88vh;max-height:88svh;margin:auto;padding:0;border:1px solid var(--jq-panel-brd);border-radius:26px;background:var(--jq-dialog-bg);color:var(--mm-ink);box-shadow:0 30px 70px rgba(15,6,26,.5);overflow:hidden;}
 .jq-dialog::backdrop{background:rgba(18,8,28,.58);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
 .jq-dialog[open]{display:flex;flex-direction:column;}
@@ -450,8 +405,7 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex:none;padding:18px 20px 12px;border-bottom:1px solid var(--jq-rule);}
 .jq-dialog-kicker{margin:0 0 4px;font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--jq-gold-strong);}
 .jq-dialog-head h2{margin:0;font-size:clamp(18px,3vw,23px);font-weight:850;line-height:1.35;color:var(--mm-ink);}
-.jq-dialog-close.mm-btn{flex:none;width:44px;height:44px;min-height:44px;padding:0;border:1px solid var(--jq-panel-brd);border-radius:12px;background:var(--jq-glass-btn-bg);color:var(--mm-ink);box-shadow:none;}
-.jq-dialog-close.mm-btn:hover{background:var(--jq-glass-btn-hover);transform:none;}
+.jq-dialog-close.mm-btn{flex:none}
 .jq-dialog-close svg{display:block;width:17px;height:17px;}
 .jq-dialog-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 20px 16px;font-size:13.5px;line-height:1.75;color:var(--mm-ink-2);}
 .jq-dialog-body:focus-visible{outline:2px solid var(--jq-gold);outline-offset:-2px;}
@@ -471,7 +425,6 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-dialog-foot--row{justify-content:flex-end;}
 .jq-dialog--small{width:min(460px,calc(100vw - 24px));}
 .jq-dialog--small .jq-dialog-body{font-size:14px;line-height:1.75;color:var(--mm-ink);}
-/* 本地认输：明确选择“由哪一方认输”（双方同屏也看得懂；不依赖棋盘是否遮屏/待交接） */
 .jq-resign-sides{margin:10px 0 8px;padding:0;border:0;display:flex;flex-direction:column;gap:8px;}
 .jq-resign-sides legend{padding:0;margin:0 0 2px;font-size:12.5px;font-weight:800;color:var(--mm-ink);}
 .jq-resign-option{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 12px;border:1px solid var(--jq-panel-brd);border-radius:14px;background:var(--jq-glass-btn-bg);cursor:pointer;}
@@ -481,72 +434,68 @@ html.jq-modal-open,html.jq-modal-open body{overflow:hidden;}
 .jq-resign-option strong{font-size:14px;line-height:1.4;color:var(--mm-ink);}
 .jq-resign-option small{font-size:12px;line-height:1.4;color:var(--mm-ink-2);}
 .jq-resign-note{margin:8px 0 0;font-size:12px;line-height:1.65;color:var(--mm-ink-2);}
-
-/* 响应式 */
-/* 遮屏内容贴上方排：390×844 与 1440×900 首屏都能看到标题与主按钮「查看棋盘」，不用先滚动 */
 .jq-shield{align-items:flex-start;padding-top:clamp(18px,3.2vh,36px);}
 @media (max-width: 980px){
-  .jq-layout{grid-template-columns:minmax(0,1fr);max-width:600px;}
-  .jq-side{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
-  .jq-hero-art{display:none;}
-  .jq-hero{justify-content:center;}
+.jq-layout{grid-template-columns:minmax(0,1fr);max-width:600px;}
+.jq-side{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
+.jq-hero-art{display:none;}
+.jq-hero{justify-content:center;}
 }
 @media (max-width: 720px){
-  .jq-hero{padding-top:0;padding-bottom:8px;}
-  .jq-hero h1{gap:6px 10px;margin-bottom:6px;}
-  .jq-kicker{margin-bottom:7px;}
-  /* 2026-12-29 第十轮：取消 2 行截断（原先 390 下把“本地默认暗棋遮屏、25 子布阵、可切明棋”整段裁掉并显示省略号），完整显示简介，与其它 12 页一致。 */
-  .jq-lead{font-size:13px;line-height:1.7;}
-  .jq-hero-actions{margin-top:10px;}
+.jq-hero{padding-top:0;padding-bottom:8px;}
+.jq-hero h1{gap:6px 10px;margin-bottom:6px;}
+.jq-kicker{margin-bottom:7px;}
+.jq-lead{font-size:13px;line-height:1.7;}
+.jq-hero-actions{margin-top:10px;}
 }
 @media (max-width: 620px){
-  .jq-side{grid-template-columns:minmax(0,1fr);}
-  .jq-layout{gap:12px;}
-  .jq-board-card{padding:9px 9px 12px;border-radius:22px;}
-  .jq-hero-actions .mm-btn.mm-btn--sm{min-height:44px;}
-  .jq-mode-btn.mm-btn{padding:0 11px;font-size:12.5px;}
-  .jq-hint{min-height:3.15em;font-size:12.5px;}
-  .jq-turn{font-size:17px;}
-  .jq-board-area{padding:7px;border-radius:24px;margin-bottom:14px;}
-  .jq-board{border-radius:17px;}
-  .jq-shield{border-radius:24px;padding:14px;}
-  .jq-controls{gap:7px;}
-  .jq-controls .jq-btn{min-width:78px;padding:0 12px;font-size:13.5px;}
-  .jq-dialog{width:calc(100vw - 16px);border-radius:20px;max-height:90vh;max-height:90svh;}
-  .jq-dialog-card{max-height:90vh;max-height:90svh;}
-  .jq-dialog-head{padding:14px 14px 10px;}
-  .jq-dialog-body{padding:12px 14px 14px;font-size:13px;}
-  .jq-dialog-foot{padding:10px 14px 14px;}
-  .jq-dialog-foot .jq-btn{flex:1 1 auto;}
-  .jq-panel{padding:12px 13px 13px;border-radius:18px;}
-  .jq-footnote{text-align:left;}
+.jq-main{padding-left:12px;padding-right:12px;padding-bottom:24px;}
+.jq-side{grid-template-columns:minmax(0,1fr);}
+.jq-layout{gap:12px;}
+.jq-board-card{padding:9px 9px 12px;border-radius:22px;}
+.jq-hint{min-height:3.15em;font-size:12.5px;}
+.jq-turn{font-size:17px;}
+.jq-board-area{padding:7px;border-radius:24px;margin-bottom:14px;}
+.jq-board{border-radius:17px;}
+.jq-shield{border-radius:24px;padding:14px;}
+.jq-controls{gap:7px;}
+.jq-dialog{width:calc(100vw - 16px);border-radius:20px;max-height:90vh;max-height:90svh;}
+.jq-dialog-card{max-height:90vh;max-height:90svh;}
+.jq-dialog-head{padding:14px 14px 10px;}
+.jq-dialog-body{padding:12px 14px 14px;font-size:13px;}
+.jq-dialog-foot{padding:10px 14px 14px;}
+.jq-dialog-foot .jq-btn{flex:1 1 auto}
+.jq-panel{padding:12px 13px 13px;border-radius:18px;}
+.jq-footnote{text-align:left;}
 }
-/* 联机模式：共享对局条固定在站点导航下方（由共享客户端插入顶部 spacer），页面不再保留旧的底部留白 */
 .jq-online-slot{display:flex;flex-wrap:wrap;align-items:center;margin-top:4px;}
 @media (prefers-reduced-motion: reduce){
-  .jq-target{animation:none;}
-  .jq-tile,#jq-board .jq-cell.is-selected .jq-tile,.jq-btn.mm-btn,.jq-skip{transition:none !important;}
+.jq-target{animation:none;}
 }
+
+
 </style>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
-<link rel="stylesheet" href="game-layout.css?v=4">
+<link rel="stylesheet" href="game-layout.css?v=5">
 <!-- 2026-12-29 第十一轮：13 款小游戏统一页面模板（外壳/按钮/信息卡；棋盘、软陶棋子、遮屏、玩家/战报面板美术仍由上方 style 保留） -->
-<link rel="stylesheet" href="/games/game-template.css?v=2">
+<link rel="stylesheet" href="/games/game-template.css?v=3">
 <style>
-/* 第十一轮模板适配：军旗的对局区是“棋盘 + 对局速览/战报/图例/上手”双栏（保留原内部结构），
-   外层主容器放宽到 1040；页首的软陶装饰牌保留原 jq-hero-art，宽屏贴在标题右侧、窄屏隐藏。 */
+
+
 body.gt-page .gt-play.gt-play--wide { max-width: 1040px; }
 body.gt-page .jq-layout { text-align: left; }
 body.gt-page .gt-stat__num--text { font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; word-break: break-word; }
 @media (min-width: 1200px) {
-  /* 宽屏才放页首装饰牌：同时把简介收窄到 520，避免装饰牌压住居中的简介文字 */
-  body.gt-page .gt-hero > .gt-lead { max-width: 520px; }
-  body.gt-page .gt-hero > .jq-hero-art { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+body.gt-page .gt-hero > .gt-lead { max-width: 520px; }
+body.gt-page .gt-hero > .jq-hero-art { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 }
 @media (max-width: 1199px) {
-  body.gt-page .gt-hero > .jq-hero-art { display: none; }
+body.gt-page .gt-hero > .jq-hero-art { display: none; }
 }
+
+
 </style>
+<link rel="stylesheet" href="/games/game-buttons.css?v=1">
 </head>
 
 <body class="mm-page gt-page jq-page" data-game-id="junqi">
@@ -575,9 +524,9 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <span class="gt-mode">本地多人 · 联机</span>
       </h1>
       <p class="gt-lead">陆战棋：行营、大本营、铁路与公路都按通行经典规则。支持本地双人同屏与联机模式（免登录游客 / 站内账号）；本地默认暗棋遮屏，双方各 25 子随机布阵，也可以切到明棋练习，慢慢学规则。</p>
-      <!-- 2026-12-29 第十一轮：规则入口（保留 id jq-rules-btn）+ 联机入口；原棋盘卡内的“规则”按钮与“重新布阵”等底部按钮合并到统一操作组。 -->
+      <!-- 2026-12-29 第十一轮：规则入口（保留 id jq-rules-btn）+ 联机入口；原棋盘卡内的“规则”按钮与“重新开始”等底部按钮合并到统一操作组。 -->
       <div class="gt-actions">
-        <button type="button" class="gt-btn gt-btn--soft" id="jq-rules-btn" data-open-rules data-game-sfx-click="common/ui-click">规则与版本差异</button>
+        <button type="button" class="gt-btn gt-btn--soft" id="jq-rules-btn" data-open-rules data-game-sfx-click="common/ui-click">规则</button>
         <!-- 联机入口由共享 /js/online-client.js 渲染（buttonContainer = .gt-actions）；本地模式仍保持原按钮布局 -->
       </div>
       <div class="jq-hero-art" aria-hidden="true">
@@ -694,7 +643,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     </div>
 
     <div class="gt-controls" role="group" aria-label="对局操作">
-      <button type="button" class="gt-btn gt-btn--gold" id="jq-new" data-game-sfx-click="common/ui-click">重新布阵</button>
+      <button type="button" class="gt-btn gt-btn--gold" id="jq-new" data-game-sfx-click="common/ui-click">重新开始</button>
       <button type="button" class="gt-btn gt-btn--soft" id="jq-undo" data-game-sfx-click="common/ui-click" disabled title="仅明棋练习可悔棋">悔棋</button>
       <button type="button" class="gt-btn gt-btn--danger" id="jq-resign" data-game-sfx-click="common/ui-click">认输</button>
       <button type="button" class="gt-btn gt-btn--soft game-sfx-toggle" data-game-sfx-toggle></button>
@@ -723,7 +672,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
           <li><strong>吃子与夺旗：</strong>点自己的棋子，再点星形落点；碰子后双方身份公开，幸存者持续亮明。夺军旗、对方无子可动或认输即胜。</li>
           <li><strong>认输与悔棋：</strong>本地「认输」任何一方、任何时刻可用，点击后选择由哪一方认输并确认；悔棋仅明棋练习可用；终局后认输与悔棋均禁用。联机请用共享对局条求和/认输。</li>
         </ul>
-        <button type="button" class="gt-btn gt-btn--soft" data-open-rules data-game-sfx-click="common/ui-click">查看完整规则与版本差异</button>
+        <button type="button" class="gt-btn gt-btn--soft" data-open-rules data-game-sfx-click="common/ui-click">规则</button>
         <p class="gt-note"><strong>操作提示：</strong>本地暗棋走完一步后点「交给对方 · 遮屏」再把设备交给对方；联机模式本地重开/悔棋/认输按钮会停用，由共享对局条接管。</p>
       </section>
     </div>
@@ -798,7 +747,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <li>对局结束（夺旗、无子可动、认输）时全盘棋子立即揭晓；联机时若双方同意和棋，未公开的棋子保持隐藏。</li>
         <li>“明棋 · 练习”：双方棋子全部可见、不遮屏、可悔棋；规则与暗棋完全相同，只是信息全公开，方便学规则。悔棋<strong>仅在对局进行中</strong>可用，<strong>终局后不可悔棋</strong>（本局已结束，悔棋与认输按钮均禁用，绕过按钮也不会回退终局）。此模式只用于本地，联机始终是暗棋视角。</li>
         <li>本地认输不依赖棋盘是否可见：遮屏、待交接、明棋或暗棋都能点「认输」，弹窗里会写清“由哪一方认输、哪一方获胜”。终局后不可再认输，也不可悔棋。</li>
-        <li>联机模式：服务器按你的座位下发脱敏后的公开视图；不经过本地遮屏/交接，换人与身份由服务器和共享对局条处理，本地统计、悔棋、重新布阵与本地「认输」在联机中停用（认输用共享对局条）。</li>
+        <li>联机模式：服务器按你的座位下发脱敏后的公开视图；不经过本地遮屏/交接，换人与身份由服务器和共享对局条处理，本地统计、悔棋、重新开始与本地「认输」在联机中停用（认输用共享对局条）。</li>
       </ul>
 
       <h3>七、版本差异（本页没有采用的规则）</h3>
@@ -807,7 +756,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
         <li>不做翻棋玩法、不做四国军棋、不做三重复局面等和棋判定。只做经典二人 25 子军棋。</li>
         <li>“炸弹不放进大本营”是本页比多数平台更严格的布阵约定；“大本营能进不能出”采用通行口径（部分平台允许进出，本页不采用）。</li>
         <li>行营不是铁路点，所以行营里的棋子（哪怕是工兵）都只能沿公路走一步；部分平台允许工兵从行营直接上铁路，本页不采用。</li>
-        <li>没有手动摆阵、保存阵型、观战或聊天；布阵只能随机生成。联机房间由页面「联机」入口（免登录游客 / 站内账号）创建或加入，服务端与页面复用同一 rules 模块，并按 <code>publicView(state, seat)</code> 给两家分别脱敏；联机模式不提供本地悔棋/重新布阵，也不写本地统计。</li>
+        <li>没有手动摆阵、保存阵型、观战或聊天；布阵只能随机生成。联机房间由页面「联机」入口（免登录游客 / 站内账号）创建或加入，服务端与页面复用同一 rules 模块，并按 <code>publicView(state, seat)</code> 给两家分别脱敏；联机模式不提供本地悔棋/重新开始，也不写本地统计。</li>
       </ul>
       <p class="jq-rule-note">本页是原创“星屑软陶”风格的同人棋具，不含真实军队徽记，也不含官方桌游素材。规则若与您本地习惯不同，欢迎按上方“版本差异”对照。</p>
     </div>
@@ -854,7 +803,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
 <script src="junqi-rules.js?v=1"></script>
 <script src="/js/game-sfx.js?v=3"></script>
-<script src="/js/online-client.js?v=5"></script>
+<script src="/js/online-client.js?v=6"></script>
 <script>
 /* ============================================================================
    junqi.html 页面脚本（内联在页面末尾；这里是同内容留档，便于审阅/测试）
@@ -863,7 +812,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
    规则全部交给 window.JunqiRules。本地模式权威 state 永远不直接画到棋盘上：
    画面来自 publicView(state, viewerSeat)。暗棋的遮屏阶段（shieldSeat !== null）
    棋盘 DOM 会被清空、禁用并设为 inert。
-   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=5
+   联机模式（2026-12-29）：入口/双入口弹窗/身份/大厅/对局条由 /js/online-client.js?v=6
    负责；本页只渲染服务器下发的 room.state（后端按 room.you.seat 脱敏的 publicView），
    绝不把本地权威 state 或完整布阵当成联机视图；动作发送后以服务器确认的 room 为准。
    仅当 URL 带 ?debug=1 时暴露 window.JunqiDebug（测试/联调用）。
@@ -1258,10 +1207,10 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
   function hintText() {
     if (state.status === "won") {
-      if (state.winReason === "flag") return "军旗被夺，对局结束。全盘棋子已揭晓，点「重新布阵」再来一局。";
-      if (state.winReason === "no-moves") return "对方无子可动，对局结束。全盘棋子已揭晓，点「重新布阵」再来一局。";
-      if (state.winReason === "resign") return "有一方认输，对局结束。全盘棋子已揭晓，点「重新布阵」再来一局。";
-      return "对局结束。点「重新布阵」再来一局。";
+      if (state.winReason === "flag") return "军旗被夺，对局结束。全盘棋子已揭晓，点「重新开始」再来一局。";
+      if (state.winReason === "no-moves") return "对方无子可动，对局结束。全盘棋子已揭晓，点「重新开始」再来一局。";
+      if (state.winReason === "resign") return "有一方认输，对局结束。全盘棋子已揭晓，点「重新开始」再来一局。";
+      return "对局结束。点「重新开始」再来一局。";
     }
     if (shieldSeat !== null) {
       return "棋盘已遮屏。请把设备交给 " + seatName(shieldSeat) + "，由 TA 点「查看棋盘」后再继续。本地「认输」现在也可用：点开后选择由哪一方认输并确认。";
@@ -1279,8 +1228,8 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
 
   // 禁用 / 等待原因用可见文案说明，不只放在 title/aria（暗棋不能悔棋、明棋尚无棋可悔、联机停用本地按钮等）
   function controlsNoteText() {
-    if (online.active) return "联机对局中：本地悔棋、重新布阵、模式切换与认输已停用；认输、求和、离开请用顶部联机对局条。";
-    if (state && state.status === "won") return "本局已结束：可点「重新布阵」再来一局；终局后不可悔棋、不可认输。";
+    if (online.active) return "联机对局中：本地悔棋、重新开始、模式切换与认输已停用；认输、求和、离开请用顶部联机对局条。";
+    if (state && state.status === "won") return "本局已结束：可点「重新开始」再来一局；终局后不可悔棋、不可认输。";
     if (mode === "dark") return "暗棋不提供悔棋；需要悔棋请先切到「明棋 · 练习」。本地「认输」任何一方、任何时刻可用：点击后选择由哪一方认输并确认；联机认输请用共享对局条。";
     if (!undoStack.length) return "明棋练习：走过一手后才能悔棋（终局后不可悔棋）。本地「认输」任何一方、任何时刻可用。";
     return "明棋练习：可悔棋（终局后不可悔棋）。本地「认输」任何一方、任何时刻可用；联机认输请用共享对局条。";
@@ -1423,7 +1372,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   }
 
   function newGame(options) {
-    if (online.active) return; // 联机中不能本地重新布阵
+    if (online.active) return; // 联机中不能本地重新开始
     options = options || {};
     state = R.createGame({ open: mode === "open" });
     selected = null;
@@ -2342,7 +2291,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
     els.resignBtn.disabled = true;
     els.resignBtn.title = "联机模式请用共享对局条的「认输」";
     els.newBtn.disabled = true;
-    els.newBtn.title = "联机模式不能在本地重新布阵";
+    els.newBtn.title = "联机模式不能在本地重新开始";
     els.modeBtns.forEach(function (btn) {
       btn.disabled = true;
       btn.setAttribute("aria-pressed", "false");
