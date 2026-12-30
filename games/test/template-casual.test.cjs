@@ -102,7 +102,7 @@ test('模板接入：head 加载统一模板，body 带 gt-page 与 data-game-id
     const head = html.slice(0, html.indexOf('</head>'));
     assert.match(head, /game-template\.css\?v=3/, key + ' 模板 CSS 应在 head');
     assert.match(head, /game-template\.js\?v=1/, key + ' 模板 JS 应在 head');
-    assert.match(head, /game-buttons\.css\?v=1/, key + ' 统一按钮样式表应在 head');
+    assert.match(head, /game-buttons\.css\?v=2/, key + ' 统一按钮样式表应在 head');
     assert.ok(head.indexOf('game-buttons.css') > head.indexOf('game-template.css'), key + ' 统一按钮样式表应在 game-template.css 之后');
     assert.ok(head.indexOf('game-template.css') > head.indexOf('game-layout.css'), key + ' 模板 CSS 应在 game-layout.css 之后以便覆盖');
     assert.match(html, new RegExp('<body class="[^"]*\\bgt-page\\b[^"]*" data-game-id="' + key + '">'), key + ' body 应有 gt-page 与 data-game-id="' + key + '"');
