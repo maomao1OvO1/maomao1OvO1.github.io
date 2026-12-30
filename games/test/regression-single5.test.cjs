@@ -69,8 +69,11 @@ test('贪吃蛇：规则/速度/存储/上报契约未漂移', () => {
 
 test('大鱼吃小鱼：1.2 阈值/成长上限/鱼群数/存储/上报契约未漂移', () => {
   assert.match(pageFish, /STATS_KEY\s*=\s*'fish_high_score'/);
-  assert.match(pageFish, /player\.r\s*>\s*f\.r\s*\*\s*1\.2/);
-  assert.match(pageFish, /f\.r\s*>\s*player\.r\s*\*\s*1\.2/);
+  // 2026-12-30 第十三轮：统一食物链 A.r ≥ B.r×1.2（玩家/AI 共用 canEat）；旧 > 1.2 的两条裸比较改为断言统一入口
+  assert.match(pageFish, /function canEat\(a, b\) \{ return a\.r >= b\.r \* EAT_RATIO; \}/);
+  assert.match(pageFish, /const EAT_RATIO = 1\.2;/);
+  assert.match(pageFish, /canEat\(player, f\)/);
+  assert.match(pageFish, /canEat\(f, player\)/);
   assert.match(pageFish, /maxR:\s*50/);
   assert.match(pageFish, /eatRatio:\s*1\.2/);
   assert.match(pageFish, /initialFishCount:\s*15/);

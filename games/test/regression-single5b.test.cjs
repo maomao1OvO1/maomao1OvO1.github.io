@@ -110,8 +110,9 @@ test('文案核对：五页规则/按钮/说明与实现一致（无误导宣称
   const fish = visibleText(pageFish);
   assert.doesNotMatch(fish, /关卡|生命|倒计时|计时也停住/, '大鱼不得宣称关卡/生命/计时');
   assert.match(fish, /空格暂停/, '空格暂停提示保留');
-  assert.match(pageFish, /aria-label="[^"]*比它大 1\.2 倍以上且过了保护期的鱼会吃掉你[^"]*"/, '画布 aria 规则需写明 1.2 倍阈值与保护期');
-  assert.match(pageFish, /比它大 1\.2 倍以上且过了保护期的鱼会吃掉你。用方向键 \/ WASD 移动，空格暂停或继续/, 'canvas fallback 文案同步为 1.2 倍/暂停或继续');
+  // 2026-12-30 第十三轮：画布 aria/fallback 文案同步为新规则（1.2 倍统一食物链、大鱼追吃/小鱼逃、AI 互吃、保护期）
+  assert.match(pageFish, /aria-label="[^"]*所有鱼按体型 1\.2 倍判断吃与被吃[^"]*保护期内的新鱼不参与吃\/被吃[^"]*"/, '画布 aria 规则需写明 1.2 倍阈值与新保护期规则');
+  assert.match(pageFish, /所有鱼按体型 1\.2 倍判断吃与被吃[\s\S]{0,240}保护期内的新鱼不参与吃\/被吃。用方向键 \/ WASD 移动，空格暂停或继续/, 'canvas fallback 文案同步为 1.2 倍/保护期/暂停或继续');
 
   const snake = visibleText(pageSnake);
   assert.doesNotMatch(snake, /暂停/, '贪吃蛇不宣称手动暂停（仅切后台自动暂停）');

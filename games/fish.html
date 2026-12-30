@@ -1,22 +1,30 @@
 <!-- ============================================================
      🐟 大鱼吃小鱼 (Big Fish Eat Small Fish) — 文件头注释
      ------------------------------------------------------------
-     【用途】Canvas 实时小游戏：鼠标/单指拖动控制玩家鱼游向目标点；碰到并吃掉比自身半径小
-             1.2 倍以上的鱼即 +1 分并变大（初始半径 20，上限 50）；撞上比自身大 1.2 倍以上、
+     【用途】Canvas 实时小游戏：鼠标/单指拖动（或方向键/WASD）控制玩家鱼游向目标点；碰到并吃掉
+             半径 ≥ 对方 1.2 倍的鱼即 +1 分并变大（初始半径 20，上限 50）；撞上比自己大 1.2 倍以上、
              且已过入场保护期的鱼则游戏结束。
-     【核心机制】
-       1. 玩家鱼   ：初始半径 20、maxR=50；按面积吸收被吃鱼面积的 30% 成长。
-       2. 鱼群 AI  ：开局 15 条、每帧维持 15~22 条；视野 VIEW_DIST=180，体型差 1.1 倍决定追逃
-                    （大鱼慢、小鱼快）；只有 normal 性格会追猎，schooler / skittish / gentle /
-                    glider 不追猎物（详见 FISH_TEMPER 与 update()）。新鱼安全出生（距玩家额外
-                    200px、避开现有鱼），带 150 帧入场保护与 600 帧追猎玩家冷静期。
-       3. 碰撞判定 ：两鱼圆心距离 < 半径和才触发；半径比 > 1.2 判「吃掉」或「被吃」，否则按
+     【核心机制（2026-12-30 第十三轮重写：统一食物链 + 真实鱼行为）】
+       1. 玩家鱼   ：初始半径 20、maxR=50；按面积吸收被吃鱼面积的 30% 成长；玩家与所有鱼共用
+                    按半径递减的速度模型：半径越小越快（r=20 约 340px/s，r=50 约 233px/s），加减速同比例缩放。
+       2. 统一食物链：所有鱼（AI 与玩家）都按 A.r ≥ B.r × 1.2 才能吃 B；差距不足只推挤。任何大鱼都追
+                    视野（前方/侧前方 150°/140px）内的可吃小鱼（AI 或玩家）并真的吃掉；任何小鱼都逃
+                    威胁视野（210°/180px）内比自己大 1.2 倍以上的鱼（AI 或玩家）；威胁优先于猎物。
+                    性格/皮肤（FISH_TEMPER）只作展示，不再影响追猎、逃跑或速度上限。
+       3. 真实感     ：方向视野 + 尾部盲区；反应延迟（威胁 0.15~0.35s、猎物 0.2~0.4s）；平时慢速巡游、
+                    偶尔转向；追逃冲刺 1.8s/1.4s 后疲劳回落；追 4 秒/超过 360px/丢失视野 0.8s 放弃；
+                    每条猎物最多 2 条追逐者；逃跑走轻微弧线并优先避开边界；体型相近的小鱼松散同游、
+                    受惊轻微跟随；新鱼安全出生（距玩家额外 200px、避开现有鱼）并带 150 帧入场保护，
+                    保护期内不追不逃、不参与吃/被吃（玩家同样不能吃保护期新鱼）。
+       4. AI 互吃   ：AI 大鱼接触 AI 小鱼（双方过保护期且 ≥1.2 倍）时真的移除小鱼并补回一条新鱼，
+                    维持 15~22 条；不给玩家加分/扣分、不触发玩家结算、大鱼不成长；同帧同一小鱼只吃一次。
+       5. 碰撞判定 ：两鱼圆心距离 < 半径和才触发；半径比 ≥ 1.2 判「吃掉」或「被吃」，否则按
                     视觉间距 want = 半径和 + 8 + 0.12×半径和 做双向位置分离（可吃=绿环，危险=白环）。
-       4. 渲染      ：drawImage 绘制 Python/Pillow 原创软陶 PNG（玩家紫身金冠鱼 + 12 种 AI 鱼皮肤 +
+       6. 渲染      ：drawImage 绘制 Python/Pillow 原创软陶 PNG（玩家紫身金冠鱼 + 12 种 AI 鱼皮肤 +
                     亮暗两套 800×800 背景 + 气泡），素材放在 assets/games/fish/，由
                     scripts/generate_fish_assets.py 生成；图片未加载/失败时回退到 drawFishFallback()
                     的椭圆简笔画。状态光环用实色描边，不用 shadowBlur。
-       5. 控制      ：mousemove / 单指 touchstart / touchmove 经 setTarget() 换算成 800×800 逻辑
+       7. 控制      ：mousemove / 单指 touchstart / touchmove 经 setTarget() 换算成 800×800 逻辑
                     目标点；玩家按固定 60Hz 物理步长（1/60s）里的速度模型平滑移向目标点。
      【是否上报成绩】会 —— 玩家被大鱼吃掉时调用 report.js 提供的 reportScore("fish", score)，
                    由 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜；吃小鱼不上报。
@@ -41,10 +49,11 @@
          updatePlayerMotion() → AI 追逃与安全重入场 → 鱼鱼分离 → 碰撞结算（吃/被吃/分离）→ 画布
          draw() → 玩家被吃时上报并停止循环。
        · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改 800×800 逻辑坐标、
-         半径成长与可吃阈值 1.2、玩家移动模型 PLAYER_MAX_SPEED=360px/s / PLAYER_ACCEL=3600px/s² /
-         PLAYER_SPEED_GAIN=10/s 与 FIXED_STEP=1/60、鱼群 15~22、存储键 fish_high_score、游戏 id
-         "fish" 以及 reportScore 的调用位置；入场保护 150 帧 / 追猎冷静 600 帧 / 避让 120px 等
-         规则常量见 update() 上方各常量注释。
+         半径成长与可吃阈值 1.2、初始半径 20/上限 50、吸收 30%、鱼群 15~22、存储键 fish_high_score、
+         游戏 id "fish" 以及 reportScore 的调用位置；速度曲线 SPEED_BASE=340 / SPEED_REF_R=20 /
+         SPEED_EXP=0.38、AI 巡游 0.40 / 冲刺 0.94 / 疲劳 0.60、玩家加速比 10、视野（威胁 210°/180px、
+         猎物 150°/140px）、反应延迟、冲刺 1.8s/1.4s、追丢 4s/360px/0.8s、最多 2 条追逐者、入场保护
+         150 帧、群游半径 110px 等规则常量见下方常量注释与 MMFishDebug.snapshot().rules。
        · 素材维护：改视觉请改 scripts/generate_fish_assets.py 后重新生成 PNG，不要手改 PNG 或引入外部
          图片/emoji 鱼；素材与游戏的约定是“图像正中心 = 碰撞圆心、图像半宽 = 2.2r（ART_SPAN）”，
          改鱼素材尺寸/留白时两边必须同步；素材版本 ASSET_VERSION='?v=2'（16 张：13 条鱼 + 2 背景 +
@@ -521,7 +530,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
       <span>大鱼吃小鱼</span>
       <span class="gt-mode">单机</span>
     </h1>
-    <p class="gt-lead">鼠标或手指拖动、方向键 / WASD 控制紫色小鱼：吃掉更小的鱼会变大，撞上比自身大 1.2 倍以上的鱼会结束本局。</p>
+    <p class="gt-lead">鼠标或手指拖动、方向键 / WASD 控制紫色小鱼：小鱼快、大鱼慢；所有大鱼都会追并吃掉小鱼，所有小鱼看见大鱼就跑（AI 之间也吃）；吃掉更小的鱼会变大，撞上比自身大 1.2 倍以上的鱼会结束本局。</p>
     <!-- 【无障碍 P1-12】画布标题保留为视觉隐藏的二级标题 -->
     <h2 class="game-sr-only">大鱼吃小鱼游戏画布</h2>
     <div class="gt-actions fish-actions">
@@ -548,7 +557,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
      标签内 fallback 文字在无 ARIA 支持的旧浏览器/读屏里也能读到。canvas 可聚焦（tabindex=0）以便键盘玩家直接用方向键操作。 -->
 <!-- 游戏画布：逻辑尺寸 800x800 -->
 <div class="fish-stage">
-<canvas id="gameCanvas" width="800" height="800" tabindex="0" role="img" aria-label="大鱼吃小鱼游戏画面：你的紫色小鱼在画面中间，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键或 WASD 移动，空格暂停或继续；也可以用鼠标或手指拖动。">大鱼吃小鱼游戏画面：紫色小鱼是玩家，比它小的鱼可以吃掉，比它大 1.2 倍以上且过了保护期的鱼会吃掉你。用方向键 / WASD 移动，空格暂停或继续，也可以用鼠标或手指拖动。</canvas>
+<canvas id="gameCanvas" width="800" height="800" tabindex="0" role="img" aria-label="大鱼吃小鱼游戏画面：你的紫色小鱼在画面中间；所有鱼按体型 1.2 倍判断吃与被吃，小鱼跑得快、大鱼追得慢，大鱼会追并吃掉小鱼，小鱼看见大鱼先迟疑再逃跑；大鱼之间也会互吃小鱼；保护期内的新鱼不参与吃/被吃。用方向键或 WASD 移动，空格暂停或继续；也可以用鼠标或手指拖动。">大鱼吃小鱼游戏画面：紫色小鱼是玩家；所有鱼按体型 1.2 倍判断吃与被吃——小鱼基础与冲刺速度都比大鱼快，所有大鱼都会追并吃掉视野内的小鱼，所有小鱼看见大鱼会先迟疑再逃跑；AI 大鱼也会吃 AI 小鱼；保护期内的新鱼不参与吃/被吃。用方向键 / WASD 移动，空格暂停或继续，也可以用鼠标或手指拖动。</canvas>
 </div>
 <!-- 【无障碍 P1-12】键盘操作说明（视觉隐藏、读屏可读）：方向键/WASD 移动、空格暂停的替代操作说明；
      画布游戏的视觉识别仍依赖指针/屏幕，已在报告「遗留」中说明。 -->
@@ -586,20 +595,25 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
       <h2 id="fishRulesTitle">规则速览</h2>
       <ul class="gt-rules-list">
         <li><strong>操作：</strong>移动鼠标 / 手指拖动，或用方向键 / WASD 移动；空格或「暂停」按钮暂停 / 继续。</li>
-        <li><strong>吃小鱼：</strong>玩家初始半径 20、上限 50；吃掉半径小于自身 1/1.2 的鱼 +1 分，并按被吃鱼面积的 30% 成长。</li>
-        <li><strong>躲大鱼：</strong>撞上比自身大 1.2 倍以上、且已过入场保护期的鱼，本局结束。</li>
-        <li><strong>鱼群：</strong>开局 15 条，游戏中维持 15~22 条；画面绿色环为可吃、白色环为危险。</li>
+        <li><strong>吃小鱼：</strong>玩家初始半径 20、上限 50；所有鱼按半径判定：半径 ≥ 对方 1.2 倍即可吃（接触才吃）；玩家吃小鱼 +1 分，按被吃鱼面积的 30% 成长。</li>
+        <li><strong>躲大鱼：</strong>任何比自身大 1.2 倍以上的鱼（AI 或玩家）都是天敌；AI 小鱼看见会先迟疑 0.15~0.35 秒再逃，玩家小鱼靠操作躲避；撞上已过 150 帧入场保护的大鱼本局结束。</li>
+        <li><strong>鱼群：</strong>开局 15 条，游戏中维持 15~22 条；所有大鱼都会追并吃视野内的小鱼，所有小鱼看见大鱼就跑；AI 大鱼也吃 AI 小鱼（不给玩家加分，吃后补回新鱼）；绿色环为可吃、白色环为危险（保护期新鱼不参与吃/被吃）。</li>
+        <li><strong>体型与速度：</strong>所有鱼（含玩家）共用按半径递减的速度：小鱼快、大鱼慢；小鱼基础与冲刺速度都高于大鱼；冲刺约 1.4~1.8 秒后疲劳回落；大鱼追 4 秒/超出 360px/丢失视野 0.8 秒会放弃，每条猎物最多被 2 条大鱼追。</li>
+        <li><strong>真实鱼行为：</strong>只对前方/侧前方视野有反应（尾部盲区）：大鱼追逐视野 150°/140px，小鱼警戒视野 210°/180px；看到天敌/猎物先确认 0.15~0.4 秒才转向加速；平时慢速巡游、偶尔轻微换向；逃跑走弧线并优先避开边界，边缘沿边转弯；体型相近的小鱼松散同游、附近小鱼受惊会轻微跟随；新鱼安全出生并带 150 帧入场保护（保护期内双方不能互吃）。</li>
         <li><strong>成绩：</strong>被吃时调用 reportScore("fish", 分数) 上报一次；最高分只保存在当前浏览器。</li>
       </ul>
       <button type="button" class="gt-btn gt-btn--soft" id="fullRulesBtn" data-gt-rules-toggle aria-controls="fullRules" aria-expanded="false"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-clipboard.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"><span class="mmg-btn-label">规则</span></button>
       <div id="fullRules" hidden>
         <ol class="gt-rules-list">
-          <li>玩家鱼由鼠标 / 单指拖动设置目标点，按固定 60Hz 物理步长平滑移向目标；方向键 / WASD 可持续给出方向，松开后减速停下。</li>
-          <li>碰撞按两鱼圆心距离小于半径和结算：半径比超过 1.2 判「吃掉」或「被吃」，否则做双向位置分离。</li>
-          <li>吃掉更小的鱼 +1 分，按被吃鱼面积的 30% 成长，半径上限 50；可吃环与危险环只是视觉提示。</li>
-          <li>新鱼出生会避开玩家与现有鱼，并带 150 帧入场保护；只有 normal 性格的鱼会追猎，追猎玩家前另有 600 帧冷静期。</li>
-          <li>被大鱼吃掉后本局结束，弹出结算面板并上报成绩一次；「重新开始」重开，「关闭」或 Esc 关闭面板。</li>
-          <li>「重置统计」只清历史最高分，不影响正在进行的一局；「重新开始」重置本局分数、鱼群与玩家半径。</li>
+          <li><strong>操作与玩家速度：</strong>鼠标 / 单指拖动设置目标点，方向键 / WASD 持续给出方向，按固定 60Hz 物理步长平滑移动。所有鱼（含玩家）共用按半径递减的速度模型：半径越小越快、越大越慢；玩家满速初始 r=20 约 340px/s，长到 r=50 约 233px/s，加减速同比例缩放，仍可灵活操作。</li>
+          <li><strong>统一食物链：</strong>所有鱼（玩家与 AI）按半径 r 判断：A.r ≥ B.r × 1.2 才能吃 B；差距不足 1.2 倍只推挤，不追不逃、不增分不死亡。AI 之间、AI 对玩家、玩家对 AI 完全同一套；性格 / 皮肤只作展示，不再影响追猎、逃跑或速度上限。</li>
+          <li><strong>大鱼追小鱼：</strong>任何 AI 鱼在追逐视野（前方/侧前方 150°、140px；尾部是盲区）内看到自己能吃的小鱼（AI 鱼或玩家）会先确认 0.2~0.4 秒，再加速追逐；接近并接触（圆心距 &lt; 两半径和）时真的把小鱼吃掉。玩家是大鱼时由玩家自己操作追和吃。</li>
+          <li><strong>小鱼看见大鱼就跑：</strong>任何鱼在威胁视野（210°、180px）内发现比自己大 1.2 倍以上的鱼（AI 或玩家）会先迟疑 0.15~0.35 秒，再转向/加速逃跑；逃跑优先级高于追小鱼；同一帧既有猎物又有威胁时先逃。玩家小鱼由玩家操作躲避，但 AI 小鱼必须怕玩家长大后的鱼。</li>
+          <li><strong>冲刺与疲劳：</strong>平时慢速巡游；追/逃才短时冲刺：追逐冲刺约 1.8 秒、逃跑冲刺约 1.4 秒后疲劳，速度回落到体型速度的 0.60 倍（巡游/保护期约 2.2 秒回满）。小鱼基础与冲刺速度都高于同条件的大鱼；大鱼靠更近的起追距离、侧后方伏击、转弯预判、边界与小鱼疲劳/失误抓鱼，不能靠无限加速硬追。</li>
+          <li><strong>追丢会放弃：</strong>大鱼追同一猎物超过 4 秒、或距离超过 360px、或丢失视野 0.8 秒就放弃并回到巡游（放弃后约 1.1 秒不再锁新猎物）；每条猎物同一时间最多被 2 条大鱼追逐，其他大鱼继续巡游或改选别的猎物。AI 追 AI、AI 追玩家使用同一套。</li>
+          <li><strong>像鱼一样游：</strong>转向 / 加减速有惯性和平滑转向；逃跑走轻微弧线/折线并优先避开边界，到边缘沿边转弯；平时慢速巡游、偶尔轻微换向；体型相近的小鱼会松散同游，附近同型小鱼受惊时会轻微跟随转向；大鱼通常单独行动。出界后从远离玩家、不叠鱼的安全点重新入场，不靠瞬移躲避。</li>
+          <li><strong>保护期与吃鱼结算：</strong>新鱼出生/重新入场带 150 帧（约 2.5 秒）入场保护，保护期内不追不逃、不参与吃/被吃（玩家同样不能吃保护期新鱼）；保护结束立刻按统一食物链行动。玩家吃小鱼：+1 分、按被吃鱼面积的 30% 成长、半径上限 50。AI 大鱼吃 AI 小鱼：真正移除小鱼并补回一条新鱼（保持 15~22 条，通常按 15 条基准补回），不给玩家加分/扣分、不改变大鱼半径、不触发玩家结算；只在双方过保护期、半径差 ≥ 1.2 倍且接触时发生，同帧同一条小鱼只被吃一次。玩家被吃后本局结束，弹出结算面板并调用 reportScore("fish", score) 一次。</li>
+          <li><strong>按钮与统计：</strong>「重新开始」重置本局分数、鱼群与玩家半径；「关闭」或 Esc 关闭结算面板；「重置统计」只清历史最高分，不影响正在进行的一局。绿色环=可吃、白色环=危险，只是视觉提示。</li>
         </ol>
       </div>
     </section>
@@ -634,16 +648,18 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
  * 主要流程：updateStatsDisplay() 先读最高分 → restart() 初始化并请求动画帧 → loop() 每帧 update()（玩家移动、AI 追逃、鱼鱼分离、碰撞）再 draw() →
  * 玩家被大鱼吃掉时 gameOver=true、最高分结算上报并停止后续循环。
  * 修改注意：画布逻辑坐标 800×800 与 CSS 显示尺寸分离，输入必须经 setTarget() 缩放换算；半径单位是逻辑像素；
- * 玩家移动为固定 1/60s 物理步内按真实时间积分的速度模型（PLAYER_MAX_SPEED=360px/s、PLAYER_ACCEL=3600px/s²、PLAYER_SPEED_GAIN=10/s）；
+ * 玩家移动为固定 1/60s 物理步内按真实时间积分的速度模型（maxSpeed=sizeSpeed(r)：r=20→340px/s、r=50→233px/s；accel=maxSpeed×10；PLAYER_SPEED_GAIN=10/s）；
  * 无障碍（P1-12）：键盘方向键/WASD 经 keyVec 叠加成持续目标点（与原指针目标共存），空格/暂停按钮冻结 update()（paused），
  *   被吃时用页内 role=dialog 结算面板（#fishOverlay）替代 alert，状态经 #fishStatus role=status 节流播报；
  * loop() 由真实 rAF 时间戳驱动固定步累加器（单帧最多计入 0.25s、最多补 15 步）。
- * 别改 1.2 倍吃鱼阈值、玩家最大半径 50、初始半径 20、追逃范围 180、鱼群 15~22 条、存储键 fish_high_score、分数上报 id "fish"。
+ * 别改 1.2 倍吃鱼阈值、玩家最大半径 50、初始半径 20、吸收 30%、鱼群 15~22 条、存储键 fish_high_score、分数上报 id "fish"。
  * 改完要同步引用页 ?v= 与 sw.js 的 CACHE_NAME；仅补注释不应改这些数值、随机逻辑或渲染效果。
  * 素材：/assets/games/fish/ 下 16 张 PNG（13 条鱼 + 2 背景 + 1 气泡），版本 ?v=2（ASSET_VERSION）；图片未就绪/失败时
- * draw() 自动回退纯色/椭圆简笔，不影响逻辑与碰撞。AI 规则：安全出生采样、有限帧入场保护（150 帧）、追猎玩家冷静（600 帧）、
- * 鱼鱼分离与玩家-鱼分离（want = 半径和 + 8 + 0.12×半径和，resolvePlayerFishContacts() 六次迭代、pushFishApart() 是单条求解步骤），
- * 12 种皮肤与 FISH_TEMPER 性格（只有 normal 会追猎）。
+ * draw() 自动回退纯色/椭圆简笔，不影响逻辑与碰撞。AI 规则（2026-12-30 重写）：统一食物链 1.2 倍（A.r ≥ B.r×1.2）、
+ * 体型速度曲线（小鱼快/大鱼慢，冲刺 1.4~1.8s 后疲劳）、方向视野（威胁 210°/180px、猎物 150°/140px，尾部盲区）、
+ * 反应延迟（威胁 0.15~0.35s、猎物 0.2~0.4s）、追丢放弃（4s/360px/0.8s）、每条猎物最多 2 条追逐者、AI 互吃并补鱼、
+ * 保护期 150 帧不参与吃/被吃、轻量群游/受惊传导、鱼鱼分离与玩家-鱼分离（want = 半径和 + 8 + 0.12×半径和，
+ * resolvePlayerFishContacts() 六次迭代、pushFishApart() 是单条求解步骤）；12 种皮肤与 FISH_TEMPER 仅作展示。
  * 公开只读调试接口 window.MMFishDebug.snapshot() 仅用于自动化验收读取状态（返回深拷贝，没有任何改分/设状态方法）。
  */
     // 大鱼吃小鱼 - 速度适中版（鱼慢，玩家跟手）
@@ -869,6 +885,8 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     let frame = 0;              // 固定物理步计数器（每执行一个固定步 +1）：用于尾巴摆动相位，也驱动 drawFish() 的整图轻摆（sway）与 drawBubbles() 的气泡上浮/左右摆动进度
     // frame 只在固定物理步（update）前 +1，因此 60fps 下每秒 +60，与刷新率（rAF 次数）无关；尾巴/气泡等装饰动画保持固定节奏，不随 120Hz/30Hz 变快或变慢。
     let fishSeq = 0;            // 每条鱼的唯一编号（只用于调试快照/测试区分新旧鱼，不影响玩法）
+    let aiEatTotal = 0;         // 只读调试统计：本局 AI 吃 AI 次数（不改分数/最高分/结算）
+    let playerEatTotal = 0;     // 只读调试统计：本局玩家吃鱼次数
 
     // ----- 原创素材预加载 -----
     // 图片只在脚本启动时创建一次（每个素材一个 Image 对象，共 13 张鱼 + 2 张背景 + 1 张气泡 = 16 张），之后每帧 draw() 只做 drawImage；
@@ -890,13 +908,8 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         medium_jade: '#2FAD93', medium_cobalt: '#4C6FE0',
         large_ember: '#F07A3E', large_tide: '#3A8FC0',
     };
-    // 12 种 AI 鱼皮肤 → 性格（temper）。前 6 种保持 'normal' 的原有追猎行为；
-    // 后 6 种里只有 large_ember 是 normal（保留原始追猎，连同 600 帧冷静期与 150 帧入场保护），其余 5 种是“温和”性格：
-    //   schooler（small_lemon 合群）：不追任何猎物；非入场/无威胁时朝视野内最近的同种伙伴游，速度不因社交加速；
-    //   skittish（small_coral 胆小）：不追猎物；遇到威胁时逃跑加速上限 2.5（normal 为 2.0），其余照旧；
-    //   gentle（medium_jade 温和）：不追猎物（AI 小鱼与玩家都不追），只逃威胁、避让玩家、巡游；
-    //   glider（medium_cobalt、large_tide 悠闲）：不追猎物、巡游基础速度 ×0.82、随机换向概率减半（0.01），被追时照常逃；
-    // 所有性格都不改：吃/被吃的 1.2 倍判定、入场 150 帧保护、追猎冷静 600 帧（对 normal 生效）、避让玩家 120px、鱼鱼分离与安全出生。
+    // 12 种 AI 鱼皮肤 → 性格（temper）仅作展示字段：2026-12-30 起所有皮肤/性格使用同一套统一食物链与速度模型，
+    // 不再影响追猎、逃跑、速度上限或巡游概率（旧 schooler/skittish/gentle/glider 行为差异已全部移除）。
     const FISH_TEMPER = {
         small_mint: 'normal', small_sky: 'normal', small_lemon: 'schooler', small_coral: 'skittish',
         medium_apricot: 'normal', medium_orchid: 'normal', medium_jade: 'gentle', medium_cobalt: 'glider',
@@ -962,18 +975,8 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     const SPAWN_PLAYER_GAP = 200;        // 新鱼圆心距玩家圆心至少 = player.r + 新鱼 r + 200px（原 30px 太小：大鱼 1~2 秒就能贴到玩家）
     const SPAWN_FISH_GAP = 32;           // 新鱼与每条现有鱼至少 = 两鱼半径和 + 32px（比移动中的最小间距目标更大，给下一帧留余量）
     const SPAWN_FISH_GAP_MIN = 4;        // 极端拥挤时退一步的底线：与任何现有鱼至少相差 4px，绝不生成重叠鱼（硬条件）
-    const ENTRY_GRACE_FRAMES = 150;      // 新鱼入场保护帧数：60fps 约 2.5 秒。期间不追猎物、不会被大鱼吃玩家分支判死（详见 update()）
-    const ENTRY_SPEED_EASE = 0.05;       // 入场阶段速度向基础速度回归的比例（每个固定步），让新鱼用它自己的巡游速度进场
-    const PLAYER_HUNT_DELAY_FRAMES = 600; // 新鱼出生/重新入场后，前 600 帧（60fps 约 10 秒）不主动把玩家当猎物；只影响“追不追玩家”，不影响吃/被吃判定
-                                         // 为什么要这层延迟：只靠 150 帧入场保护时，快进 120 局仍有 20 局在 5.5~9.5 秒被巡游大鱼追死；
-                                         // 即使加长“追玩家延迟”，追 AI 小鱼的鱼仍会横穿静止玩家导致开局暴毙（快进 300 局有 41 局死亡，最早 5.8 秒）。
-                                         // 所以同时加了下面的 PLAYER_AVOID_DIST：不把玩家当猎物的鱼会主动和玩家保持距离。
-                                         // 600 帧后再恢复到“玩家进入 PLAYER_PREY_SENSE 就会被追”的原始玩法；玩家主动去撞鱼，过了 150 帧入场保护仍会被吃。
+    const ENTRY_GRACE_FRAMES = 150;      // 新鱼入场保护帧数：60fps 约 2.5 秒。保护期内不主动追猎、不参与吃/被吃（对 AI 与玩家同一规则）
     const OUT_FACTOR = 2.0;              // 鱼心越过画布边缘 OUT_FACTOR×r 以上视为游出画面 → 走 repositionFish() 安全重入场（分离推挤最多到 1.9r，不会误触发）
-    const PLAYER_PREY_SENSE = 110;       // 大鱼把玩家当猎物的额外感知半径（像素）：AI 互相追逃仍用 180，对玩家缩短到 110，给玩家反应时间（原 180 内无差别追玩家太致命）
-    const PLAYER_AVOID_DIST = 120;       // 不把玩家当猎物的鱼，在“两圆间隙 < 120px”时朝远离玩家的方向逃（覆盖追 AI 猎物/巡游的目标）
-                                         // 作用：鱼追 AI 小鱼时不会“顺路”横穿静止玩家；也避免处于追猎冷静期的大鱼撞上玩家。它只是 AI 转向，
-                                         // 不关闭碰撞：玩家主动追上并撞到过了入场保护的大鱼，仍按 1.2 倍规则被判被吃。
     const SEP_GAP_BASE = 8;              // 鱼与鱼最小缝隙的基础值（像素）
     const SEP_GAP_SCALE = 0.12;          // 最小缝隙随体型的增量：gap = 8 + 0.12 × (r1 + r2)，两条 60 的大鱼要留 22.4px 缝
     const SEP_ITERATIONS = 4;            // 每帧位置分离的迭代次数（4 次让贴边被夹住的鱼也能把剩余重叠推给另一条；实测 3 次时边缘会残留 2~5px 间距不足）
@@ -982,20 +985,17 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     // 区块：固定物理步长 / 玩家稳定拖动常量（修复“拖动速度忽快忽慢、跟帧率抖动”新增）
     // 为什么用固定步长：若每次 rAF 固定 update() 一次，玩家每帧最多 6px、鱼每帧固定速度、保护期按“帧”计——60Hz 与 120Hz 屏幕的
     // 实际速度差一倍，CPU 降频/后台回来时也顿。现在 loop() 用真实时间戳往 stepAccumulator 里累加秒数，每攒满 FIXED_STEP(1/60s) 才调用一次
-    // update()；于是“1 次 update = 固定 1/60 秒的游戏时间”，150 帧保护=2.5 秒、600 帧冷静=10 秒在 30/60/120Hz 下都是同一个真实时长。
+    // update()；于是“1 次 update = 固定 1/60 秒的游戏时间”，150 帧保护=2.5 秒、冲刺 1.4~1.8 秒在 30/60/120Hz 下都是同一个真实时长。
     // update() 本身不带参数、仍可直接调用（自动化测试的一次 update() 就是推进一个固定步），保持旧调试/快进脚本兼容。
     const FIXED_STEP = 1 / 60;           // 固定物理步长（秒）：一次 update() 恰好推进 1/60 秒
     const MAX_FRAME_DT = 0.25;           // 一次 rAF 最多计入 0.25 秒真实时间（切后台/长卡顿回来最多补 15 步，不让鱼瞬移贴脸）
     const MAX_STEPS_PER_FRAME = 15;      // 一次 rAF 最多执行 15 个固定步（= MAX_FRAME_DT / FIXED_STEP）
-    // 玩家移动模型（全部按“秒”计，而不是“每帧”）：输入事件只更新 targetX/targetY；物理只读目标点与真实时间。
-    //   期望速度 = 朝向目标点的单位向量 × min(PLAYER_MAX_SPEED, 距目标 × PLAYER_SPEED_GAIN)
-    //   实际速度向量以最多 PLAYER_ACCEL × dt 的变化量向期望速度靠拢（平滑加速/减速，没有瞬时跳变）
+    // 玩家移动模型（全部按“秒”计）：输入事件只更新 targetX/targetY；物理只读目标点与真实时间。
+    //   期望速度 = 朝向目标点的单位向量 × min(playerMaxSpeed(), 距目标 × PLAYER_SPEED_GAIN)
+    //   实际速度向量以最多 playerAccel() × dt 的变化量向期望速度靠拢（平滑加速/减速，没有瞬时跳变）
     //   位移 = 实际速度 × dt；贴近目标（≤0.5px）时吸附并清零速度，避免低速爬行抖动
-    // 取值依据：旧版在 60fps 下上限 6px/帧 = 360px/s、靠近比例 0.15/帧 = 9/s，这里保留 360px/s 与相近的 10/s 增益（时间常数 0.1s），
-    // 新增“0.1 秒从静止加到满速”的平滑加速：指针快速拖动时玩家稳定以 360px/s 跟随，不会再被“距目标×0.15”限成指针速度的零头。
-    const PLAYER_MAX_SPEED = 360;        // 玩家最大速度（逻辑像素/秒）= 原 6px/帧 × 60
-    const PLAYER_SPEED_GAIN = 10;        // 目标比例增益（1/秒）：距目标 ≥ 36px 时就是满速 360px/s，靠近时平滑减速
-    const PLAYER_ACCEL = 3600;           // 加速度（逻辑像素/秒²）：0.1 秒从静止加到 360px/s；减速同样受此限制
+    // 玩家与所有鱼共用同一条按半径递减的速度曲线：初始 r=20 → 340px/s；r=50 → 233px/s；加减速同比例缩放。
+    const PLAYER_SPEED_GAIN = 10;        // 目标比例增益（1/秒）：距目标 ≥ 34px 时满速，靠近时平滑减速
     const PLAYER_STOP_EPS = 0.5;         // 到达死区（逻辑像素）：距目标 ≤ 0.5px 时吸附停止
     const PLAYER_MOVE_EPS = 4;           // 速度大于 4px/s 才更新鱼头朝向，停下时不乱转
     // 玩家与不可吃鱼的碰撞分离常量
@@ -1003,18 +1003,83 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     const PLAYER_SEP_SLOP = 0.05;        // 每次求解多推 0.05px 抵消浮点误差，保证迭代收敛到“刚好留缝”
     const PLAYER_SEP_TURN_MAX = 0.12;    // 被推开的鱼朝“远离玩家”方向最多偏转的弧度（另有 ±0.05 的小随机，保留一点被撞歪的手感）
     const PLAYER_PUSH_SHARE = 0.25;      // 玩家正朝这条鱼挤时，玩家承担的位移份额再乘 0.25（约 6%~13%），其余都推给鱼 → 玩家能把它推开，不会被堵死
-    const GLIDER_SPEED_FACTOR = 0.82;    // 悠闲性格（glider）的巡游基础速度系数，乘在原公式 max(0.5, 2.0 - r/15) 上
 
-    /**
-     * 按体型与性格返回 AI 鱼的基础巡游速度（逻辑像素 / 固定步，60Hz）。
-     * @param {number} radius 鱼半径 r（逻辑像素）。
-     * @param {string} [temper='normal'] 性格（见 FISH_TEMPER）；'glider' 乘 GLIDER_SPEED_FACTOR，其余与原公式一致。
-     * @returns {number} 基础巡游速度：原公式 max(0.5, 2.0 - radius/15)（大鱼慢、小鱼快），glider 再乘 0.82。
-     * 调用点：createFish()（初始速度）、repositionFish()（重入场）、update()（正常巡游回归目标）。三处必须同口径，避免重入场后速度漂移。
-     */
-    function fishBaseSpeed(radius, temper) {
-        const base = Math.max(0.5, 2.0 - radius / 15);
-        return temper === 'glider' ? base * GLIDER_SPEED_FACTOR : base;
+    // ===== 第十三轮（2026-12-30）：统一食物链 + 体型速度模型 + 方向视野/反应/冲刺疲劳/追丢/轻量群游 =====
+    // 吃/被吃唯一阈值：A.r >= B.r * 1.2（玩家与 AI、AI 与 AI 全部同一条规则；差距不足只推挤）。
+    const EAT_RATIO = 1.2;
+    const SPEED_BASE = 340;              // r=20 时的基准最大速度（px/s）；玩家满速 = sizeSpeed(r)，AI 最高 = 0.94×sizeSpeed(r)
+    const SPEED_REF_R = 20;
+    const SPEED_EXP = 0.38;              // 半径越小越快：sizeSpeed(r) = SPEED_BASE × (20/r)^0.38
+    const AI_CRUISE_FACTOR = 0.40;       // AI 巡游目标速度 = 0.40×sizeSpeed(r)（平时慢速巡游）
+    const AI_SPRINT_FACTOR = 0.94;       // AI 追逐/逃跑冲刺上限 = 0.94×sizeSpeed(r)（小鱼冲刺 > 大鱼追逐）
+    const AI_FATIGUE_FACTOR = 0.60;      // 冲刺疲劳后的速度回落目标 = 0.60×sizeSpeed(r)
+    const PLAYER_ACCEL_RATIO = 10;       // 玩家加速度 = playerMaxSpeed()×10（0.1 秒从静止到满速，随体型缩放）
+    const AI_ACCEL_RATIO = 3.0;          // AI 加速/减速 = sizeSpeed(r)×3.0（约 0.18 秒从巡游到冲刺）
+    const TURN_RATE_BASE = 2.7;          // r=20 时最大转向角速度（弧度/秒）；半径越大转向越慢
+    const TURN_RATE_EXP = 0.55;
+    const TURN_RATE_MIN = 1.2;
+    // 视野：有方向、有盲区（尾部看不见）。所有鱼都用同一套“威胁视野”和“猎物视野”。
+    const THREAT_VIEW_HALF_ANGLE = Math.PI * 105 / 180;  // 威胁视野总角 210°（侧前方更广）
+    const THREAT_VIEW_DIST = 180;                         // 看到比自己大 1.2 倍的鱼的距离
+    const PREY_VIEW_HALF_ANGLE = Math.PI * 75 / 180;      // 追逐视野总角 150°
+    const PREY_VIEW_DIST = 140;                           // 看到可吃小鱼的距离（大鱼起追距离更近，便于从侧后方伏击）
+    // 反应延迟（秒）：看到后不立即掉头/加速
+    const THREAT_REACT_MIN = 0.15, THREAT_REACT_MAX = 0.35;
+    const PREY_REACT_MIN = 0.20, PREY_REACT_MAX = 0.40;
+    // 冲刺/疲劳：追 1.8 秒、逃 1.4 秒后疲劳，速度回落到 0.60×sizeSpeed；巡游/保护期 2.2 秒回满，恢复到 35% 体力解除疲劳
+    const CHASE_SPRINT_SECONDS = 1.8, FLEE_SPRINT_SECONDS = 1.4;
+    const SPRINT_RECOVER_SECONDS = 2.2, FATIGUE_RECOVER_THRESHOLD = 0.35;
+    // 追丢/放弃：追 4 秒、距离 > 360px、丢失目标视野 0.8 秒即放弃；逃跑脱离威胁 0.6 秒后回巡游
+    const CHASE_MAX_SECONDS = 4.0, CHASE_MAX_DISTANCE = 360, CHASE_LOSE_SECONDS = 0.8, FLEE_LINGER_SECONDS = 0.6;
+    const RETARGET_COOLDOWN = 1.1;                        // 放弃猎物后 1.1 秒内不再锁定新猎物，避免来回秒切
+    const MAX_CHASERS_PER_PREY = 2;                       // 每条猎物同一时间最多被 2 条大鱼追逐
+    // 轻量群游/受惊传导（不做 boids）
+    const SCHOOL_MAX_RADIUS = 22;                         // 只有体型相近的小鱼（r<22）群游
+    const SCHOOL_RADIUS = 110;                            // 松散同游的邻鱼距离
+    const SCHOOL_ALARM_RADIUS = 130;                      // 受惊传导距离
+    const SCHOOL_ALARM_SECONDS = 0.8;                     // 受惊小鱼带动邻鱼轻微躲避的持续时间
+    const SCHOOL_SPEED_FACTOR = 1.08;                     // 群游时巡游速度轻微提升（不是冲刺）
+    const ALARM_SPEED_FACTOR = 1.25;                      // 被同伴惊动时的轻微提速（不是冲刺）
+    // 边界转向 / 逃跑弧线
+    const FLEE_WALL_AVOID = 1.0, CHASE_WALL_AVOID = 0.35; // 靠近边界时转向远离墙的权重（逃跑优先避边/沿边转弯）
+    const FLEE_WEAVE_AMP = 0.22, FLEE_WEAVE_RATE = 5.0;    // 逃跑时轻微弧线/折线摆动（弧度、rad/s）
+
+    /** 统一食物链：a 能吃 b 当且仅当 a.r ≥ b.r × 1.2。 */
+    function canEat(a, b) { return a.r >= b.r * EAT_RATIO; }
+    /** 统一体型速度曲线（px/s）：半径越小越快；player 与 AI 共用。 */
+    function sizeSpeed(r) { return SPEED_BASE * Math.pow(SPEED_REF_R / Math.max(1, r), SPEED_EXP); }
+    /** AI 巡游目标速度（px/s） */
+    function fishCruiseSpeed(r) { return sizeSpeed(r) * AI_CRUISE_FACTOR; }
+    /** 玩家当前体型下的最大速度（px/s）：r=20 → 340；r=50 → 233 */
+    function playerMaxSpeed() { return sizeSpeed(player.r); }
+    /** 玩家当前体型下的加速度（px/s²） */
+    function playerAccel() { return playerMaxSpeed() * PLAYER_ACCEL_RATIO; }
+    /** AI 转向角速度（rad/s）：小鱼转得快、大鱼转得慢 */
+    function turnRateFor(r) { return Math.max(TURN_RATE_MIN, TURN_RATE_BASE * Math.pow(SPEED_REF_R / Math.max(1, r), TURN_RATE_EXP)); }
+    /** 角度归一化到 (-π, π] */
+    function normAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+    /** 从 from 朝 to 平滑混合 t（0~1） */
+    function blendAngle(from, to, t) { return from + normAngle(to - from) * t; }
+    /** 目标是否在鱼的前方/侧前方视野锥内（尾部为盲区） */
+    function inVisionCone(f, tx, ty, halfAngle, dist) {
+        const dx = tx - f.x, dy = ty - f.y, d = Math.hypot(dx, dy);
+        if (d > dist) return false;
+        if (d < 1e-6) return true;
+        return Math.abs(normAngle(Math.atan2(dy, dx) - f.angle)) <= halfAngle;
+    }
+    /** 靠近边界时给期望方向加一个向内的转向分量（strength 越大越早转弯；逃跑时更强，避免撞墙/瞬移） */
+    function steerAroundWalls(f, desiredAngle, strength) {
+        const margin = Math.max(60, f.r * 2.4);
+        let vx = Math.cos(desiredAngle), vy = Math.sin(desiredAngle);
+        let wx = 0, wy = 0;
+        if (f.x < margin) wx += (margin - f.x) / margin;
+        if (f.x > W - margin) wx -= (f.x - (W - margin)) / margin;
+        if (f.y < margin) wy += (margin - f.y) / margin;
+        if (f.y > H - margin) wy -= (f.y - (H - margin)) / margin;
+        if (wx === 0 && wy === 0) return desiredAngle;
+        vx += wx * strength; vy += wy * strength;
+        if (vx === 0 && vy === 0) return desiredAngle;
+        return Math.atan2(vy, vx);
     }
 
     /**
@@ -1104,15 +1169,15 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
      */
     function pickIntroAngle(x, y, radius) {
         const away = Math.atan2(y - player.y, x - player.x);   // 从玩家指向出生点：远离玩家的方向角
-        const baseSpeed = Math.max(0.5, 2.0 - radius / 15);    // 与 createFish 同口径的基础巡游速度
+        const baseSpeed = fishCruiseSpeed(radius);              // 与 createFish 同口径（px/s）
         const deltas = [Math.PI / 2, -Math.PI / 2, Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42, Math.PI / 2 + 0.35,
                         -Math.PI / 2 - 0.35, 0.62, -0.62];    // 候选偏移：两侧切向 ±90°，偏内/偏外约 24°，略向外 ±35°
         const pad = radius * 1.5;                              // 预测点场内判定的边距（留出转圜空间）
         let bestAngle = away, bestScore = -Infinity;
         for (let k = 0; k < deltas.length; k++) {
             const a = away + deltas[k];
-            const px = x + Math.cos(a) * baseSpeed * 90;       // 预测 90 帧后的横坐标
-            const py = y + Math.sin(a) * baseSpeed * 90;       // 预测 90 帧后的纵坐标
+            const px = x + Math.cos(a) * baseSpeed * 1.5;      // 预测 1.5 秒后的横坐标
+            const py = y + Math.sin(a) * baseSpeed * 1.5;      // 预测 1.5 秒后的纵坐标
             const inside = px >= pad && px <= W - pad && py >= pad && py <= H - pad;
             const score = (inside ? 1000 : 0) + Math.hypot(px - player.x, py - player.y) + Math.random() * 20;
             if (score > bestScore) { bestScore = score; bestAngle = a; }
@@ -1136,8 +1201,14 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         f.age = 0;
         f.introAngle = pickIntroAngle(f.x, f.y, f.r);
         f.angle = f.introAngle;
-        // 用 fishBaseSpeed() 与 createFish 同口径（glider 悠闲性格乘 0.82，其余用 max(0.5, 2.0 - r/15)）。
-        f.speed = fishBaseSpeed(f.r, f.temper);
+        // 与 createFish 同口径：巡游速度 px/s；清空追逃记忆，保护期结束后重新按统一食物链行动。
+        f.speed = fishCruiseSpeed(f.r);
+        f.state = 'cruise'; f.targetId = null; f.threatId = null;
+        f.alertKind = null; f.alertId = null; f.alertTimer = 0;
+        f.chaseTime = 0; f.lostTime = 0; f.fleeLostTime = 0; f.retargetCooldown = 0;
+        f.stamina = 1; f.fatigued = false;
+        f.cruiseAngle = f.introAngle; f.wanderTimer = 0;
+        f.alarmTimer = 0; f.alarmAngle = 0; f.schoolTimer = 0; f.schoolLeaderId = null;
     }
 
     // ----- 生成鱼（速度偏低）-----
@@ -1152,7 +1223,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
  *  · 出生位置由 pickSpawnPoint(radius, null) 从 60 个边缘/随机候选里挑：硬性满足 player.r+radius+SPAWN_PLAYER_GAP(200px)，
  *    并优先与每条现有鱼至少留 SPAWN_FISH_GAP(32px) 的缝（绝不重叠）；多鱼初始化/吃鱼后补充时不会叠在一起，也不会刷在玩家碰撞半径边缘。
  *  · 朝向由 pickIntroAngle() 选入场角（远离玩家、沿边/切向）并记为 introAngle；新鱼 age=0，ENTRY_GRACE_FRAMES 帧内不吃玩家、不把玩家当猎物（见 update()），
- *    age 不是“永远无敌”的护盾。speed 取 fishBaseSpeed(radius, temper)（大鱼慢、小鱼快，glider 再乘 0.82）；turnSpeed 在 0.015~0.04 弧度。
+ *    age 不是“永远无敌”的护盾。speed 取 fishCruiseSpeed(radius)（px/s；小鱼快、大鱼慢），turnSpeed 取 turnRateFor(radius)（rad/s）；性格仅展示。
  *  · 外观：按体型分层的原创素材皮肤 skin，color 字段为该皮肤的兜底主色（素材加载失败时 drawFish() 用它画椭圆鱼）；体型仍由 r 决定，
  *    1.2 倍吃/被吃阈值不变。tailPhase/preyBias 随机，避免尾巴同步摆动、也避免所有鱼都锁定同一条猎物；temper 来自 FISH_TEMPER（缺省 'normal'）。
  *  · 其他字段：id（唯一编号，调试用）、age（入场帧数，出生为 0）、preyBias（0.85~1.15 的猎物偏好系数，只参与 AI 选择猎物的距离打分，不影响吃/被吃判定）、
@@ -1189,9 +1260,9 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         let x = spawn.x;
         let y = spawn.y;
         let angle = pickIntroAngle(x, y, radius);            // 入场朝向：远离玩家 + 沿边/切向（不再全向随机）
-        // 速度与体型成反比，但整体降低：最大 2.0，最小 0.5（glider 性格再乘 0.82，见 fishBaseSpeed）
-        let speed = fishBaseSpeed(radius, temper);
-        let turnSpeed = 0.015 + Math.random() * 0.025; // 转向更慢
+        // 统一体型速度模型（px/s）：小鱼基础/冲刺都快，大鱼慢；性格只作展示，不再影响速度/追逃。
+        let speed = fishCruiseSpeed(radius);
+        let turnSpeed = turnRateFor(radius);              // 最大转向角速度（rad/s），随半径递减
 
         // （颜色由上面的 skin 素材分层决定，色相随机已移除；保留下方变量名与字段）
         let tailPhase = Math.random() * Math.PI * 2;         // 尾巴摆动相位（错开摆动）
@@ -1199,7 +1270,11 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         fishSeq++;                                            // 唯一编号递增（不参与任何玩法计算）
         // 新鱼带 age=0 和 introAngle：入场保护从第 1 帧开始计数；调用方（initFishes/吃鱼补充/帧末补足）负责把它 push 进 fishes
         // 返回对象含 temper 字段（性格，缺省 'normal'）；id/skin/age/introAngle/preyBias/_avX/_avY 为调试或分离用字段。
-        return { id: fishSeq, x, y, r: radius, angle, speed, color, skin, turnSpeed, tailPhase, age: 0, introAngle: angle, preyBias, temper, _avX: 0, _avY: 0 };
+        return { id: fishSeq, x, y, r: radius, angle, speed, color, skin, turnSpeed, tailPhase, age: 0, introAngle: angle, preyBias, temper,
+            state: 'cruise', targetId: null, threatId: null, alertKind: null, alertId: null, alertTimer: 0,
+            chaseTime: 0, lostTime: 0, fleeLostTime: 0, retargetCooldown: 0,
+            stamina: 1, fatigued: false, cruiseAngle: angle, wanderTimer: 0,
+            alarmTimer: 0, alarmAngle: 0, schoolTimer: 0, schoolLeaderId: null, _desiredAngle: angle, _desiredSpeed: speed, _avX: 0, _avY: 0 };
     }
 
     // 初始化鱼群：清空后生成 count 条 AI 鱼
@@ -1239,6 +1314,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         setStatusText('游戏开始：用鼠标或手指拖动，或方向键 / WASD 移动，空格暂停');
         gameOver = false;                            // 重置结束标记
         score = 0;                                   // 清零得分
+        aiEatTotal = 0; playerEatTotal = 0;
         player.x = W / 2;                            // 玩家位置回到画布中心
         player.y = H / 2;
         player.r = 20;                               // 半径恢复初始值
@@ -1318,22 +1394,21 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     // ----- 更新（玩家更跟手，鱼更慢）-----
     // 每帧核心逻辑：更新玩家与所有 AI 鱼的位置，并处理碰撞
 /**
- * 推进一个固定物理步（1/60 秒）的游戏逻辑：玩家移动 → 每条 AI 鱼追逃/转向/位移 → 鱼鱼分离 → 玩家碰撞结算 → 补足鱼群数量。
+ * 推进一个固定物理步（1/60 秒）的游戏逻辑：玩家移动 → AI 感知/决策/群游/转向位移 → 鱼鱼分离 → AI 互吃 → 玩家碰撞结算 → 补足鱼群数量。
  * 无参数。@returns {undefined} 无返回值。副作用：读写 player、fishes、score、gameOver；吃鱼时写 #score；玩家被吃时可能写最高分、弹窗、调用 reportScore() 并取消当前帧句柄。它不绘制，随后由 draw() 画这一帧。
- * 关键数值与规则：
- *  · 玩家移动：updatePlayerMotion(FIXED_STEP) 用固定步长内的速度模型（目标比例增益 10/s、最大 360px/s、加速 3600px/s²，见 PLAYER_* 常量）；最后 clampPlayerToArena() 把圆心限制在 [r, W-r]×[r, H-r]。
- *  · 鱼群视野 VIEW_DIST=180 像素；对方半径比自身大 10% 以上（乘 1.1）视为威胁、取最近威胁朝反方向逃；自身比对方大 10% 以上且自身是 normal 性格、不在入场保护期时才会把对方当猎物。威胁优先于猎物；猎物距离走 preyBias 评分。这里的 10% 用于转向，碰撞吃/死使用 20% 的 1.2 倍阈值，中间带只推挤不增减。
- *  · 性格（FISH_TEMPER）：normal 追猎（含 600 帧追猎玩家冷静期、110px 感知）；schooler 只跟同种伙伴、skittish 逃跑上限 2.5、gentle 不追猎、glider 基础速度 ×0.82 且随机换向 1%。
- *  · 速度：追逃每步乘 1.2（上限 skittish 2.5 / 其余 2.0），追猎乘 1.1（上限 2.0）；入场保护期不追猎、速度向基础速度回归（ENTRY_SPEED_EASE 0.05）；无威胁无猎物时每步 2% 概率随机换向（glider 1%），否则以 0.02 向 fishBaseSpeed() 渐变。
- *  · 转向：有目标时把角度差归一化到 [-π,π]，每步最多转 turnSpeed*1.5 弧度（入场期至少 0.022；避让玩家时 0.24，间隙 <35px 直接掉头）；无目标则按 turnSpeed 持续转向。位移 = cos/sin(angle)*speed。
- *  · 入场保护：age < ENTRY_GRACE_FRAMES(150 帧≈2.5 秒) 不追任何猎物、无威胁时朝 introAngle 游；玩家无论如何都无法吃保护期内的鱼，但保护期内的大鱼也不会吃玩家。
- *  · 玩家避让：没有把玩家当猎物的鱼（体型不够或 600 帧冷静期内）在间隙 < PLAYER_AVOID_DIST(120px) 时朝远离玩家方向逃，优先级高于追 AI 猎物/入场引导，但不关闭碰撞。
- *  · 出界：鱼心越过 OUT_FACTOR×r 时调用 repositionFish() 安全重入场（重置 age=0、入场角、基础速度）；不会从对侧瞬移贴脸。
- *  · 鱼鱼分离（2.5 步）：两两检查，圆心距 < 半径和 + 8 + 0.12×半径和 就按体型反比推开并累计避让方向，迭代 SEP_ITERATIONS=4 次（圆心最多探出 1.9r < OUT_FACTOR 2.0），再朝避让方向最多转 SEP_TURN_MAX=0.09 弧度；鱼鱼之间不吃不扣分。
- *  · 碰撞（3 步，倒序遍历）：圆心距离 < 半径和才算撞上；玩家 > 鱼×1.2 在任何时候都吃鱼（+1 分、按面积吸收 30%、上限 maxR=50、移除后补一条）；
- *    鱼 > 玩家×1.2 时仅在 age ≥ 150 触发被吃（保存最高分、alert、reportScore("fish", score)、cancelAnimationFrame、return），保护期内只推挤；
- *    其余体型相近或保护期内大鱼在 d < want = 半径和 + 8 + 0.12×半径和 时收集进 _playerBlockers，交由 resolvePlayerFishContacts() 六次迭代双向分离（玩家位移受边界约束、溢出转给鱼、速度做滑动投影）。
- *  · 帧末把鱼群维持在 15~22 条：少于 15 补 createFish()，多于 22 随机移除（正常开局为 15，吃一条补一条通常保持 15，这是兜底约束）。
+ * 关键数值与规则（全部可在 MMFishDebug.snapshot().rules 只读核对）：
+ *  · 玩家移动：updatePlayerMotion(FIXED_STEP) 用固定步长内的速度模型（maxSpeed=sizeSpeed(r)：r=20→340px/s、r=50→233px/s；accel=maxSpeed×10；增益 10/s）；最后 clampPlayerToArena()。
+ *  · 统一食物链：canEat(a,b) = a.r >= b.r × 1.2（玩家/AI、AI/AI、AI/玩家完全同一套）；差距不足只推挤。
+ *  · 视野与反应：威胁视野 210°/180px、猎物视野 150°/140px（尾部盲区）；新威胁迟疑 0.15~0.35s、新猎物确认 0.2~0.4s；威胁优先。
+ *  · 速度：sizeSpeed(r)=340×(20/r)^0.38 px/s；AI 巡游 0.40、冲刺 0.94、疲劳 0.60；追 1.8s/逃 1.4s 后疲劳，巡游/保护 2.2s 回满，35% 解除疲劳；加速=sizeSpeed×3.0；转向=2.7×(20/r)^0.55 rad/s（最小 1.2）。
+ *  · 追逐：追同一猎物 >4s、距离 >360px 或丢失视野 0.8s 放弃（冷却 1.1s）；每条猎物最多 2 条追逐者；逃跑脱离威胁 0.6s 后回巡游。
+ *  · 群游：r<22 的小鱼松散同游（110px 内、速度×1.08）；同型小鱼受惊 130px 内轻微跟随转向（0.8s、速度×1.25），不改变 state、不冲刺。
+ *  · 入场保护：age < 150 不追不逃、不参与吃/被吃（AI 互吃与玩家吃鱼/被吃都跳过）；保护结束立即按统一食物链行动。
+ *  · 出界：鱼心越过 OUT_FACTOR×r 时 repositionFish() 从安全点重新入场并重置 150 帧保护。
+ *  · 鱼鱼分离（2.5 步）：圆心距 < 半径和 + 8 + 0.12×半径和 就按体型反比推开并累计避让方向，迭代 4 次，再朝避让方向最多转 SEP_TURN_MAX。
+ *  · AI 互吃（2.6 步）：双方过保护期、≥1.2 倍且圆心距 < 半径和 → 移除小鱼并补回同数量新鱼；大捕食者优先结算，同帧同一猎物只吃一次、被吃方不能吃别人；不改玩家分数/最高分/结算、不改变大鱼半径。
+ *  · 玩家碰撞（3 步）：玩家 ≥1.2 倍且鱼过保护期、d<半径和 → 吃鱼（+1 分、面积吸收 30%、上限 50、补一条）；鱼 ≥1.2 倍且过保护期、d<半径和 → 被吃（最高分/面板/reportScore("fish",score)）；其余或保护期内 d<want 双向分离。
+ *  · 帧末把鱼群维持在 15~22 条：少于 15 补 createFish()，多于 22 随机移除；AI 互吃与玩家吃鱼都会当场补回同数量，通常保持 15 条。
  * 这是逐帧的轻量 AI，不是寻路；所有随机来自 Math.random，各鱼相位/转向相互独立。
  * 调用点：loop() 每个固定步调用；玩家被吃的死亡分支在内部直接 return。
  */
@@ -1355,14 +1430,14 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
      *   ① 有效目标 = 目标点夹到 [r, W-r]×[r, H-r]（半径变大后目标可能暂时在界外，先夹到可达点，避免一直顶墙）；
      *   ② 期望速度 = 朝向有效目标的单位向量 × min(360, 距目标×10)：离目标 ≥36px 就是恒定满速 360px/s，靠近时按比例平滑减速，
      *      时间常数 0.1s 与帧率无关 → 指针慢拖玩家匀速跟随，指针快拖玩家稳定在 360px/s；
-     *   ③ 速度向量向期望速度以最多 PLAYER_ACCEL×dt（=60px/s 每步）变化：起步 0.1 秒线性加到满速，停手/转向同样平滑，不会瞬间反向；
+     *   ③ 速度向量向期望速度以最多 playerAccel()×dt 变化（随体型缩放，r=20 时 3400px/s²，约 0.1 秒到满速）；停手/转向同样平滑，不会瞬间反向；
      *   ④ 位移 = 速度×dt；进入 0.5px 死区（或有效目标已达且速度很小）时吸附并清零，不来回抖；
      *   ⑤ 最后夹回场地边界。被鱼挡住时的滑动/推挤由 resolvePlayerFishContacts() 处理（它也只改位置并投影速度，不读帧率）。
      */
     function updatePlayerMotion(dt) {
         // ① 有效目标：先把输入目标夹到玩家当前半径可达的范围（吃鱼后半径变大时目标可能落在界外）
         // 【无障碍 P1-12】键盘操作：当有方向键/WASD 按下时，目标点改为“玩家当前位置 + 方向 × KEY_STEP”，
-        // 每步刷新 → 玩家会持续朝该方向游（速度仍受 PLAYER_MAX_SPEED/PLAYER_ACCEL 原模型约束），松开后 keyVec 归零，
+        // 每步刷新 → 玩家会持续朝该方向游（速度仍受 playerMaxSpeed()/playerAccel() 模型约束），松开后 keyVec 归零，
         // 回到鼠标/触摸的 targetX/targetY（指针目标），玩家自然减速；原物理、碰撞与吃/被吃规则完全不变。
         if (keyboardActive) {
             targetX = player.x + keyVec.x * KEY_STEP;
@@ -1374,14 +1449,15 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         const dy = aimY - player.y;                              // 与有效目标的垂直距离
         const dist = Math.hypot(dx, dy);                          // 距有效目标的直线距离
         let desVX = 0, desVY = 0;                                 // 期望速度向量
+        const maxSpeed = playerMaxSpeed();                        // 与 AI 共用的体型速度曲线（r=20→340px/s，r=50→233px/s）
         if (dist > PLAYER_STOP_EPS) {
-            const wantSpeed = Math.min(PLAYER_MAX_SPEED, dist * PLAYER_SPEED_GAIN);  // 满速 360px/s；距目标 <36px 时平滑减速
+            const wantSpeed = Math.min(maxSpeed, dist * PLAYER_SPEED_GAIN);  // 距目标 <34px 时平滑减速
             desVX = (dx / dist) * wantSpeed;
             desVY = (dy / dist) * wantSpeed;
         }
-        // ③ 平滑加速：实际速度向量向期望速度靠拢，单步变化量不超过 PLAYER_ACCEL×dt
+        // ③ 平滑加速：实际速度向量向期望速度靠拢，单步变化量不超过 playerAccel()×dt（随体型缩放）
         let ax = desVX - player.vx, ay = desVY - player.vy;
-        const dv = Math.hypot(ax, ay), maxDv = PLAYER_ACCEL * dt;
+        const dv = Math.hypot(ax, ay), maxDv = playerAccel() * dt;
         if (dv > maxDv) { ax *= maxDv / dv; ay *= maxDv / dv; }
         player.vx += ax;
         player.vy += ay;
@@ -1406,145 +1482,270 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         // 1. 玩家移动（固定步长内的速度模型，见 updatePlayerMotion）
         updatePlayerMotion(FIXED_STEP);
 
-        // 2. 鱼群AI（追逃 + 安全入场 + 安全出界重入场 + 性格分支，细节见函数上方说明）
-// 180 像素是鱼群局部感知半径：太远看不见彼此，让追逐只发生在附近，同时每帧对所有鱼做 O(n²) 两两比较；n 受上方 15~22 条约束。
-        // 现在 AI 互相追逃仍用 180；大鱼把“玩家”当猎物的感知半径缩短为 PLAYER_PREY_SENSE(110)，并且入场保护期内不追任何猎物，
-        // 入场后前 PLAYER_HUNT_DELAY_FRAMES(600 帧) 不把玩家当猎物（不具资格的鱼会按 PLAYER_AVOID_DIST 避开玩家）。
-        const VIEW_DIST = 180;                         // 鱼的视野半径
-        for (let f of fishes) {
-            f.age = Math.min(f.age + 1, PLAYER_HUNT_DELAY_FRAMES + 1); // 入场计时：每帧 +1，封顶到“追玩家冷静期结束后一帧”（只用于判断，不参与数学运算）
-            const inGrace = f.age < ENTRY_GRACE_FRAMES;          // 是否仍在入场保护期（出生/重新入场后的前 150 帧）
-            // 性格分支：temper 来自 FISH_TEMPER（缺省按 normal 处理，兼容旧鱼对象/测试构造的鱼）。
-            // hunts=true 只有 normal：只有它们会选 AI 猎物/把玩家当猎物；schooler/skittish/gentle/glider 不追猎，但威胁逃跑、
-            // 玩家避让、入场保护、鱼鱼分离与碰撞结算的 1.2 倍规则照旧；玩家主动去撞它们仍按原规则被吃或被推开。
-            const temper = f.temper || 'normal';
-            const hunts = temper === 'normal';
-            let threatDist = Infinity;                 // 最近威胁（更大的 AI 鱼或更大的玩家）的距离
-            let threatAngle = null;                    // 远离最近威胁的方向角
-            let preyScore = Infinity;                  // 猎物评分（距离 × 自身 preyBias，越小越优先）
-            let preyAngle = null;                      // 朝向猎物的方向角
-            let playerIsPrey = false;                  // 本帧选中的猎物是不是玩家（true 才主动靠近/吃玩家；否则会对玩家保持 PLAYER_AVOID_DIST）
-            let socialAngle = null;                    // 合群性格（schooler）的社交目标方向：视野内最近的同种伙伴
-            let socialDist = Infinity;                 // 同种伙伴的最近距离（只用于挑最近的那个）
-
-            // ① AI 之间：找最近威胁 + 评分最优的猎物（只读 fishes，不再每鱼创建 [...fishes, player] 临时数组）
-            for (let oi = 0; oi < fishes.length; oi++) {
-                const other = fishes[oi];
-                if (other === f) continue;             // 跳过自己
-                const dxo = other.x - f.x;
-                const dyo = other.y - f.y;
-                // 粗剪枝：横向或纵向已超出 180px 的鱼不必算 hypot（结果与原来“d > VIEW_DIST 忽略”完全一致）
-                if (Math.abs(dxo) > VIEW_DIST || Math.abs(dyo) > VIEW_DIST) continue;
-                const d = Math.hypot(dxo, dyo);        // 与目标鱼的距离
-                if (d > VIEW_DIST) continue;           // 超出视野则忽略
-
-// AI 追逃的体型差阈值是 10%（1.1 倍）；与碰撞结算的 20%（1.2 倍）不同，介于其间不会触发追逃目标，但撞上时仍会推挤。
-                if (other.r > f.r * 1.1) {
-                    // 对方更大 → 威胁：朝远离方向逃，取最近的威胁
-                    if (d < threatDist) { threatDist = d; threatAngle = Math.atan2(f.y - other.y, f.x - other.x); }
-                } else if (hunts && !inGrace && f.r > other.r * 1.1) {
-                    // 自己更大 → 猎物：朝其方向追；入场保护期内不追任何猎物（专心沿入场角进场，避免一出生就追着小鱼扎进玩家区）
-                    const s = d * (f.preyBias || 1);   // 猎物偏好系数 0.85~1.15：每条鱼打分略有不同，减少所有鱼同时围追同一条鱼
-                    if (s < preyScore) { preyScore = s; preyAngle = Math.atan2(other.y - f.y, other.x - f.x); }
-                } else if (temper === 'schooler' && other.skin === f.skin && d < socialDist) {
-                    // schooler（柠檬黄小鱼）：不把任何鱼当猎物，只记住视野内最近的同种伙伴方向；
-                    // 下面只在“无威胁、非入场保护、未被玩家避让覆盖”时朝它游，而且不会因此加速（速度仍向基础巡游速度回归）。
-                    socialDist = d;
-                    socialAngle = Math.atan2(other.y - f.y, other.x - f.x);
+        // 2. 鱼群 AI（统一食物链）：方向视野 → 反应延迟 → cruise/chase/flee → 冲刺/疲劳 → 追丢放弃 → 轻量群游
+        // 所有鱼（含玩家）共用 1.2 倍食物链与同一条半径速度曲线；temper 只作展示，不再有任何性格分支。
+        const aiDt = FIXED_STEP;
+        const fishById = new Map();
+        for (let i = 0; i < fishes.length; i++) fishById.set(fishes[i].id, fishes[i]);
+        const chaserCount = Object.create(null);
+        for (let i = 0; i < fishes.length; i++) {
+            const f = fishes[i];
+            if (f.state === 'chase' && f.targetId !== null) chaserCount[f.targetId] = (chaserCount[f.targetId] || 0) + 1;
+        }
+        // 释放追逐锁（并归还“每条猎物最多 2 条追逐者”的名额）
+        function releaseChase(f) {
+            if (f.state === 'chase' && f.targetId !== null) chaserCount[f.targetId] = Math.max(0, (chaserCount[f.targetId] || 0) - 1);
+            f.state = 'cruise'; f.targetId = null; f.chaseTime = 0; f.lostTime = 0;
+        }
+        // 取目标（鱼必须在保护期外；玩家永远参与食物链）
+        function targetInfo(key) {
+            if (key === 'player') return { key: 'player', x: player.x, y: player.y, r: player.r, isPlayer: true };
+            const t = fishById.get(key);
+            return t && t.age >= ENTRY_GRACE_FRAMES ? { key: key, x: t.x, y: t.y, r: t.r, isPlayer: false, obj: t } : null;
+        }
+        // 2.1 决策：扫威胁（210°/180px）与猎物（150°/140px），维护状态机与计时；威胁优先于猎物
+        for (let fi = 0; fi < fishes.length; fi++) {
+            const f = fishes[fi];
+            f.age = Math.min(f.age + 1, 1000000);
+            const inGrace = f.age < ENTRY_GRACE_FRAMES;
+            const size = sizeSpeed(f.r);
+            // 平时慢速巡游、偶尔轻微改变方向（靠近边界时偏向场地中心）
+            f.wanderTimer -= aiDt;
+            if (!(f.wanderTimer > 0)) {
+                const margin = Math.max(70, f.r * 2.6);
+                let base = f.angle;
+                if (f.x < margin || f.x > W - margin || f.y < margin || f.y > H - margin) {
+                    base = blendAngle(f.angle, Math.atan2(H / 2 - f.y, W / 2 - f.x), 0.55);
                 }
+                f.cruiseAngle = normAngle(base + (Math.random() - 0.5) * 0.9);
+                f.wanderTimer = 1.2 + Math.random() * 2.6;
             }
-            // ② 玩家：比鱼大时是威胁（视野内正常逃）；比鱼小时只有“过了追玩家冷静期 + 玩家进入 110px 追逐感知半径”才被当猎物
-            const pd = Math.hypot(f.x - player.x, f.y - player.y);
-            if (player.r > f.r * 1.1) {
-                if (pd <= VIEW_DIST && pd < threatDist) { threatDist = pd; threatAngle = Math.atan2(f.y - player.y, f.x - player.x); }
-            }
-            // canHuntPlayer：这条鱼是否已经具备“把玩家当猎物”的资格 —— 入场后已过 600 帧冷静期，且它比玩家大 10% 以上。
-            // 未具备资格（体型不够或还在冷静期）的鱼不会把玩家当猎物，并在靠近时按下面的 PLAYER_AVOID_DIST 主动避开玩家。
-            // hunts 条件：非 normal 性格永不把玩家当猎物（但仍按 PLAYER_AVOID_DIST 避开玩家）；
-            // normal（含大鱼 large_ember）需要 600 帧冷静期 + 110px 感知 + 1.1 倍体型。
-            const canHuntPlayer = hunts && (f.age >= PLAYER_HUNT_DELAY_FRAMES) && (f.r > player.r * 1.1);
-            if (canHuntPlayer && pd <= PLAYER_PREY_SENSE) {
-                const s = pd * (f.preyBias || 1);
-                if (s < preyScore) { preyScore = s; preyAngle = Math.atan2(player.y - f.y, player.x - f.x); playerIsPrey = true; }
-            }
-
-            const hasThreat = threatDist < VIEW_DIST;   // 有视野内的威胁（此时 threatAngle 一定已赋值）
-            const hasPrey = preyScore < Infinity;       // 已选定猎物（只有非入场期才会选）
-            let targetAngle = null;                    // 本帧的转向目标（角度），null 表示没有明确目标
-            // 威胁优先于猎物：有威胁时不再同时追猎物；没有目标时，入场期沿 introAngle 游，保护期结束后自由巡游。
-            if (hasThreat) targetAngle = threatAngle;
-            else if (hasPrey) targetAngle = preyAngle;
-            else if (inGrace) targetAngle = f.introAngle;  // 入场引导角：出生时选的“远离玩家、沿边/切向”方向
-            else if (temper === 'schooler' && socialAngle !== null) targetAngle = socialAngle;  // 合群：朝最近的同种伙伴游（不加速）
-            // 玩家避让：还不具备“捕食玩家资格”的鱼（体型不够，或出生/重新入场后未满 600 帧冷静期），
-            // 两圆间隙 < PLAYER_AVOID_DIST(120px) 时把玩家当成危险源朝反方向逃，优先级高于追 AI 猎物/入场引导。
-            // 这样“不打算吃玩家”的鱼不会顺路把静止玩家撞死；它只是 AI 的转向/加速，碰撞判定与 1.2 倍规则没有被关闭
-            // （玩家硬追上去撞到过了 150 帧入场保护的大鱼，照常按被吃结算）。
-            // 具备资格的威胁鱼（过了 600 帧冷静期且比玩家大 1.1 倍）不避让：它们恢复原版巡游/追猎行为，玩家进入 110px
-            // 感知就会被追、巡游撞上也会被吃 —— 所以玩家完全不动很久，最终仍可能被巡游/追猎的大鱼抓到，不是永远无敌。
-            const gapToPlayer = pd - player.r - f.r;
-            const avoidingPlayer = !playerIsPrey && !canHuntPlayer && gapToPlayer < PLAYER_AVOID_DIST;
-            if (avoidingPlayer) {
-                targetAngle = Math.atan2(f.y - player.y, f.x - player.x);
-            }
-            const evading = hasThreat || avoidingPlayer; // 有真威胁或在避开玩家：都按逃命速度处理（封顶 2.0）
-
-            // 速度调节（追逃时加速，但上限2.0；入场期向基础速度回归且不追猎）
-            // baseSpeed 走 fishBaseSpeed(f.r, temper)：glider 悠闲性格 ×0.82，其余同公式；
-            // 逃跑加速上限 speedCap：skittish 胆小性格 2.5，其余 2.0；追捕猎物的上限仍固定 2.0。
-            const baseSpeed = fishBaseSpeed(f.r, temper); // 基础速度与体型成反比：大鱼慢、小鱼快
-            const speedCap = temper === 'skittish' ? 2.5 : 2.0;
+            f._desiredAngle = f.cruiseAngle;
+            f._desiredSpeed = fishCruiseSpeed(f.r);
             if (inGrace) {
-                // 入场保护期：有威胁仍加速逃命（尽快离开危险源）；否则缓慢回到基础巡游速度（不因猎物加速）
-                if (evading) f.speed = Math.min(f.speed * 1.2, speedCap);
-                else f.speed += (baseSpeed - f.speed) * ENTRY_SPEED_EASE;
-            } else if (evading) {
-                // 有威胁：加速逃跑，上限 2.0
-                f.speed = Math.min(f.speed * 1.2, speedCap);
-            } else if (hasPrey) {
-                // 有猎物：加速追捕，上限 2.0
-                f.speed = Math.min(f.speed * 1.1, 2.0);
-            } else {
-                // 无威胁无猎物：小概率随机换向，缓慢向基础速度回归（巡游状态）
-// 闲逛时每帧 2% 的随机转向事件：用正负号配合 0.015~0.04 的幅度，让鱼群不会永远同方向绕圈；大部分帧不触发，所以转向变化较慢。
-                // 悠闲性格 glider 的随机换向概率减半（1%），其余性格仍为 2%。
-                if (Math.random() < (temper === 'glider' ? 0.01 : 0.02)) {
-                    f.turnSpeed = (Math.random() < 0.5 ? 1 : -1) * (0.015 + Math.random() * 0.025);
-                }
-                f.speed += (baseSpeed - f.speed) * 0.02;        // 向基础速度渐变
+                // 入场保护期：不主动追猎、不逃、不参与吃/被吃；沿入场角巡游，保护结束立刻按统一食物链行动
+                if (f.state !== 'cruise' || f.targetId !== null) releaseChase(f);
+                f.threatId = null; f.alertKind = null; f.alertId = null; f.alertTimer = 0; f.fleeLostTime = 0;
+                f.stamina = Math.min(1, f.stamina + aiDt / SPRINT_RECOVER_SECONDS);
+                if (f.fatigued && f.stamina >= FATIGUE_RECOVER_THRESHOLD) f.fatigued = false;
+                if (f.introAngle == null) f.introAngle = f.angle;
+                f._desiredAngle = f.introAngle;
+                f._desiredSpeed = fishCruiseSpeed(f.r);
+                continue;
             }
-
-            // 转向目标
-            if (targetAngle !== null) {
-                // 有目标角：计算与当前朝向的差值，并做角度归一化到 [-π, π]
-                let diff = targetAngle - f.angle;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                let maxTurn = f.turnSpeed * 1.5;                 // 本帧最大可转角度
-                if (inGrace) maxTurn = Math.max(maxTurn, 0.022); // 入场期至少允许每帧转 0.022 弧度，保证新鱼能顺畅转到入场角
-                if (avoidingPlayer) {
-                    // 紧急避让玩家：普通转向速率（≤0.06 弧度/帧）的转弯半径约 30~70px，从 120px 外根本来不及掉头，
-                    // 快进模拟里确有“想躲但转不过来”撞上静止玩家的个例。这里临时放宽到 0.24 弧度/帧（约 14°/帧），
-                    // 间隙小于 35px 时直接朝外掉头；只影响明确避开玩家的帧，正常追 AI 猎物/追玩家的转向手感不变。
-                    maxTurn = Math.max(maxTurn, 0.24);
-                    if (gapToPlayer < 35) maxTurn = Math.PI * 2;
+            let threatKey = null, threatX = 0, threatY = 0, threatD = Infinity;
+            let preyKey = null, preyX = 0, preyY = 0, preyScore = Infinity;
+            for (let oi = 0; oi < fishes.length; oi++) {
+                const o = fishes[oi];
+                if (o === f || o.age < ENTRY_GRACE_FRAMES) continue;
+                const dx = o.x - f.x, dy = o.y - f.y, d = Math.hypot(dx, dy);
+                if (d > THREAT_VIEW_DIST && d > PREY_VIEW_DIST) continue;
+                const ad = (d < 1e-6) ? 0 : Math.abs(normAngle(Math.atan2(dy, dx) - f.angle));
+                // 威胁视野 210°/180px：任何比自己大 1.2 倍以上的鱼（保护期除外）
+                if (d <= THREAT_VIEW_DIST && canEat(o, f) && ad <= THREAT_VIEW_HALF_ANGLE && d < threatD) {
+                    threatD = d; threatKey = o.id; threatX = o.x; threatY = o.y;
                 }
-                if (Math.abs(diff) > maxTurn) {
-                    f.angle += Math.sign(diff) * maxTurn;        // 分批转向（转动有上限）
+                // 猎物视野 150°/140px：任何自己能吃（≥1.2 倍）的鱼；每条猎物最多 2 条追逐者
+                if (d <= PREY_VIEW_DIST && canEat(f, o) && ad <= PREY_VIEW_HALF_ANGLE) {
+                    const existing = chaserCount[o.id] || 0;
+                    const alreadyChasing = (f.state === 'chase' && f.targetId === o.id);
+                    if (alreadyChasing || existing < MAX_CHASERS_PER_PREY) {
+                        const sc = d * (f.preyBias || 1);
+                        if (sc < preyScore) { preyScore = sc; preyKey = o.id; preyX = o.x; preyY = o.y; }
+                    }
+                }
+            }
+            // 玩家：与 AI 鱼同一套视野/体型规则（玩家没有入场保护）
+            {
+                const dx = player.x - f.x, dy = player.y - f.y, d = Math.hypot(dx, dy);
+                const ad = (d < 1e-6) ? 0 : Math.abs(normAngle(Math.atan2(dy, dx) - f.angle));
+                if (d <= THREAT_VIEW_DIST && canEat(player, f) && ad <= THREAT_VIEW_HALF_ANGLE && d < threatD) {
+                    threatD = d; threatKey = 'player'; threatX = player.x; threatY = player.y;
+                }
+                if (d <= PREY_VIEW_DIST && canEat(f, player) && ad <= PREY_VIEW_HALF_ANGLE) {
+                    const existing = chaserCount.player || 0;
+                    const alreadyChasing = (f.state === 'chase' && f.targetId === 'player');
+                    if (alreadyChasing || existing < MAX_CHASERS_PER_PREY) {
+                        const sc = d * (f.preyBias || 1);
+                        if (sc < preyScore) { preyScore = sc; preyKey = 'player'; preyX = player.x; preyY = player.y; }
+                    }
+                }
+            }
+            // ---- 威胁处理（优先）：看见天敌先放弃猎物；延迟 0.15~0.35s 再转向/加速逃跑 ----
+            if (threatKey !== null) {
+                f.threatId = threatKey;
+                f.lastThreatAngle = Math.atan2(f.y - threatY, f.x - threatX);
+                if (f.state === 'flee') {
+                    f.fleeLostTime = 0; f.alertKind = null; f.alertId = null; f.alertTimer = 0;
+                    f._desiredAngle = f.lastThreatAngle;
                 } else {
-                    f.angle = targetAngle;                       // 已在允许范围内则直接对准
+                    if (f.state === 'chase') releaseChase(f);
+                    if (f.alertKind === 'threat' && f.alertId === threatKey) {
+                        f.alertTimer -= aiDt;
+                        if (f.alertTimer <= 0) {
+                            f.alertKind = null; f.alertId = null; f.alertTimer = 0;
+                            f.state = 'flee'; f.fleeLostTime = 0;
+                            f._desiredAngle = f.lastThreatAngle;
+                        }
+                    } else {
+                        f.alertKind = 'threat'; f.alertId = threatKey;
+                        f.alertTimer = THREAT_REACT_MIN + Math.random() * (THREAT_REACT_MAX - THREAT_REACT_MIN);
+                    }
                 }
             } else {
-                f.angle += f.turnSpeed;                          // 无目标：按转向速度缓慢转弯
+                if (f.alertKind === 'threat') { f.alertKind = null; f.alertId = null; f.alertTimer = 0; }
+                if (f.state === 'flee') {
+                    f.fleeLostTime += aiDt;
+                    if (f.fleeLostTime >= FLEE_LINGER_SECONDS) {
+                        f.state = 'cruise'; f.fleeLostTime = 0; f.threatId = null;
+                        f._desiredAngle = f.cruiseAngle;
+                    } else {
+                        f._desiredAngle = f.lastThreatAngle;
+                    }
+                } else {
+                    f.threatId = null;
+                }
             }
-
-            // 依据朝向与速度计算位移量并移动鱼
-            let vx = Math.cos(f.angle) * f.speed;
-            let vy = Math.sin(f.angle) * f.speed;
-            f.x += vx;
-            f.y += vy;
-
-            // 出界处理：中心越过画布边缘 OUT_FACTOR×r 视为游出画面，交给 repositionFish() 从远离玩家、不叠鱼的安全点重新入场并重置保护（不从对侧瞬移）。
+            const threatPending = (f.alertKind === 'threat');
+            // ---- 猎物处理：无威胁/不在逃跑/不在惊慌确认时；先确认 0.2~0.4s 再追 ----
+            if (!threatPending && f.state !== 'flee') {
+                if (f.state === 'chase') {
+                    f.chaseTime += aiDt;
+                    const t = targetInfo(f.targetId);
+                    if (!t || !canEat(f, t) || (t.isFish && t.obj.age < ENTRY_GRACE_FRAMES)) {
+                        releaseChase(f); f.retargetCooldown = RETARGET_COOLDOWN;
+                    } else {
+                        const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy);
+                        const visible = d <= PREY_VIEW_DIST && (d < 1e-6 || Math.abs(normAngle(Math.atan2(dy, dx) - f.angle)) <= PREY_VIEW_HALF_ANGLE);
+                        if (visible) { f.lostTime = 0; f.lastKnownX = t.x; f.lastKnownY = t.y; }
+                        else { f.lostTime += aiDt; }
+                        if (f.chaseTime >= CHASE_MAX_SECONDS || d > CHASE_MAX_DISTANCE || f.lostTime >= CHASE_LOSE_SECONDS) {
+                            releaseChase(f); f.retargetCooldown = RETARGET_COOLDOWN;
+                        } else {
+                            const tx = visible ? t.x : (f.lastKnownX != null ? f.lastKnownX : t.x);
+                            const ty = visible ? t.y : (f.lastKnownY != null ? f.lastKnownY : t.y);
+                            f._desiredAngle = Math.atan2(ty - f.y, tx - f.x);
+                        }
+                    }
+                } else {
+                    if (f.retargetCooldown > 0) f.retargetCooldown = Math.max(0, f.retargetCooldown - aiDt);
+                    if (f.alertKind === 'prey') {
+                        // 确认延迟期间保持锁定：猎物短暂移出视野/超过 140px 也不取消（否则大鱼还没确认完，小鱼就游走了），
+                        // 但目标消失/被吃/超出最大追逐距离或已有 2 条追逐者时放弃。
+                        const t = targetInfo(f.alertId);
+                        let d = Infinity, visible = false;
+                        if (t && canEat(f, t)) {
+                            const dx = t.x - f.x, dy = t.y - f.y; d = Math.hypot(dx, dy);
+                            visible = d <= PREY_VIEW_DIST && (d < 1e-6 || Math.abs(normAngle(Math.atan2(dy, dx) - f.angle)) <= PREY_VIEW_HALF_ANGLE);
+                            if (visible) { f.lastKnownX = t.x; f.lastKnownY = t.y; }
+                        }
+                        if (!t || !canEat(f, t) || d > CHASE_MAX_DISTANCE || (chaserCount[f.alertId] || 0) >= MAX_CHASERS_PER_PREY) {
+                            f.alertKind = null; f.alertId = null; f.alertTimer = 0;
+                        } else {
+                            f.alertTimer -= aiDt;
+                            if (f.alertTimer <= 0) {
+                                const cnt = chaserCount[f.alertId] || 0;
+                                if (f.retargetCooldown <= 0 && cnt < MAX_CHASERS_PER_PREY) {
+                                    f.state = 'chase'; f.targetId = f.alertId; f.chaseTime = 0; f.lostTime = 0;
+                                    f.lastKnownX = t.x; f.lastKnownY = t.y;
+                                    chaserCount[f.alertId] = cnt + 1;
+                                    f.alertKind = null; f.alertId = null; f.alertTimer = 0;
+                                    f._desiredAngle = Math.atan2(t.y - f.y, t.x - f.x);
+                                } else if (cnt >= MAX_CHASERS_PER_PREY) {
+                                    f.alertKind = null; f.alertId = null; f.alertTimer = 0;
+                                }
+                            }
+                        }
+                    } else if (preyKey !== null && f.retargetCooldown <= 0 && f.state === 'cruise') {
+                        f.alertKind = 'prey'; f.alertId = preyKey;
+                        f.alertTimer = PREY_REACT_MIN + Math.random() * (PREY_REACT_MAX - PREY_REACT_MIN);
+                    }
+                }
+            }
+            // ---- 期望速度 + 冲刺体力：追逃短时冲刺，1.4~1.8 秒后疲劳回落；巡游/保护期恢复体力 ----
+            if (f.state === 'chase' || f.state === 'flee') {
+                f._desiredSpeed = f.fatigued ? size * AI_FATIGUE_FACTOR : size * AI_SPRINT_FACTOR;
+                if (!f.fatigued) {
+                    const secs = (f.state === 'chase') ? CHASE_SPRINT_SECONDS : FLEE_SPRINT_SECONDS;
+                    f.stamina = Math.max(0, f.stamina - aiDt / secs);
+                    if (f.stamina <= 0) f.fatigued = true;
+                }
+            } else {
+                f._desiredSpeed = size * AI_CRUISE_FACTOR;
+                f.stamina = Math.min(1, f.stamina + aiDt / SPRINT_RECOVER_SECONDS);
+                if (f.fatigued && f.stamina >= FATIGUE_RECOVER_THRESHOLD) f.fatigued = false;
+            }
+        }
+        // 2.2 轻量群游 + 受惊传导：只有巡游中的小鱼参与；不改 state、不冲刺（保持 15~22 条性能）
+        const fleeingNow = [];
+        for (let i = 0; i < fishes.length; i++) { const f = fishes[i]; if (f.state === 'flee' && f.age >= ENTRY_GRACE_FRAMES) fleeingNow.push(f); }
+        for (let fi = 0; fi < fishes.length; fi++) {
+            const f = fishes[fi];
+            if (f.age < ENTRY_GRACE_FRAMES || f.state !== 'cruise' || f.alertKind === 'threat') continue;
+            if (f.r >= SCHOOL_MAX_RADIUS) continue; // 大鱼通常单独行动
+            let nearestFlee = null, nfd = Infinity;
+            for (let k = 0; k < fleeingNow.length; k++) {
+                const o = fleeingNow[k];
+                if (o === f || Math.abs(o.r - f.r) > 4) continue;
+                const d = Math.hypot(o.x - f.x, o.y - f.y);
+                if (d <= SCHOOL_ALARM_RADIUS && d < nfd) { nfd = d; nearestFlee = o; }
+            }
+            if (nearestFlee) {
+                f.alarmTimer = Math.max(f.alarmTimer || 0, SCHOOL_ALARM_SECONDS);
+                f.alarmAngle = nearestFlee.angle;
+                f.alertKind = null; f.alertId = null; f.alertTimer = 0; // 同伴受惊优先于迟疑中的捕猎
+            }
+            if (f.alarmTimer > 0) {
+                f.alarmTimer = Math.max(0, f.alarmTimer - aiDt);
+                f._desiredAngle = blendAngle(f._desiredAngle, f.alarmAngle, 0.55);
+                f._desiredSpeed = Math.max(f._desiredSpeed, sizeSpeed(f.r) * AI_CRUISE_FACTOR * ALARM_SPEED_FACTOR);
+                continue;
+            }
+            if (f.schoolTimer > 0) {
+                f.schoolTimer = Math.max(0, f.schoolTimer - aiDt);
+                const leader = fishById.get(f.schoolLeaderId);
+                const ok = leader && leader !== f && leader.age >= ENTRY_GRACE_FRAMES && leader.r < SCHOOL_MAX_RADIUS &&
+                    Math.abs(leader.r - f.r) <= 3 && leader.state !== 'flee' && Math.hypot(leader.x - f.x, leader.y - f.y) <= SCHOOL_RADIUS * 1.6;
+                if (ok) {
+                    const la = Math.atan2(leader.y - f.y, leader.x - f.x);
+                    f._desiredAngle = blendAngle(f._desiredAngle, la, 0.30);
+                    f._desiredSpeed = Math.max(f._desiredSpeed, sizeSpeed(f.r) * AI_CRUISE_FACTOR * SCHOOL_SPEED_FACTOR);
+                    continue;
+                }
+                f.schoolTimer = 0; f.schoolLeaderId = null;
+            }
+            if (f.schoolTimer <= 0 && f.alertKind == null && Math.random() < aiDt * 0.45) {
+                let best = null, bd = Infinity;
+                for (let k = 0; k < fishes.length; k++) {
+                    const o = fishes[k];
+                    if (o === f || o.age < ENTRY_GRACE_FRAMES || o.state !== 'cruise' || o.r >= SCHOOL_MAX_RADIUS || Math.abs(o.r - f.r) > 3) continue;
+                    const d = Math.hypot(o.x - f.x, o.y - f.y);
+                    if (d <= SCHOOL_RADIUS && d < bd) { bd = d; best = o; }
+                }
+                if (best) { f.schoolLeaderId = best.id; f.schoolTimer = 1.6 + Math.random() * 1.6; }
+            }
+        }
+        // 2.3 转向/加减速/位移/出界重入场：惯性与平滑转向；逃跑轻微弧线并优先避开边界
+        for (let fi = 0; fi < fishes.length; fi++) {
+            const f = fishes[fi];
+            let desired = f._desiredAngle;
+            if (f.state === 'flee') {
+                desired = steerAroundWalls(f, desired, FLEE_WALL_AVOID);
+                f._weaveT = (f._weaveT || 0) + aiDt;
+                desired += Math.sin(f._weaveT * FLEE_WEAVE_RATE + (f.tailPhase || 0)) * FLEE_WEAVE_AMP;
+            } else if (f.state === 'chase') {
+                desired = steerAroundWalls(f, desired, CHASE_WALL_AVOID);
+            } else {
+                desired = steerAroundWalls(f, desired, 0.25);
+            }
+            const diff = normAngle(desired - f.angle);
+            const maxTurn = turnRateFor(f.r) * aiDt;
+            f.angle = normAngle(f.angle + Math.max(-maxTurn, Math.min(maxTurn, diff)));
+            const accel = sizeSpeed(f.r) * AI_ACCEL_RATIO;
+            const dv = f._desiredSpeed - f.speed;
+            f.speed += Math.max(-accel * aiDt, Math.min(accel * aiDt, dv));
+            f.x += Math.cos(f.angle) * f.speed * aiDt;
+            f.y += Math.sin(f.angle) * f.speed * aiDt;
             if (f.x < -f.r * OUT_FACTOR || f.x > W + f.r * OUT_FACTOR || f.y < -f.r * OUT_FACTOR || f.y > H + f.r * OUT_FACTOR) {
                 repositionFish(f);
             }
@@ -1559,6 +1760,9 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
                 const a = fishes[i];
                 for (let j = i + 1; j < fishes.length; j++) {
                     const b = fishes[j];
+                    // 可吃关系（双方都过保护期且一方 ≥ 另一方 1.2 倍）不做推挤：让大鱼真正追上并接触（d < 半径和）后由 2.6 互吃结算；
+                    // 保护期内或体型相近仍按视觉间距 want 双向分离。
+                    if (a.age >= ENTRY_GRACE_FRAMES && b.age >= ENTRY_GRACE_FRAMES && (canEat(a, b) || canEat(b, a))) continue;
                     const reach = a.r + b.r;
                     const want = reach + SEP_GAP_BASE + SEP_GAP_SCALE * reach; // 两鱼最小圆心距 = 半径和 + 8 + 0.12×半径和（随体型增加）
                     let ddx = b.x - a.x;
@@ -1604,6 +1808,40 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
             f.angle += Math.max(-maxA, Math.min(maxA, ad));
         }
 
+        // 2.6 AI 互吃：双方都在保护期外、体型 ≥1.2 倍且圆心距 < 半径和；真正移除被吃鱼并补回同数量新鱼
+        // 规则：不给玩家加分/扣分、不触发玩家结算、大鱼吃后不成长；同帧多鱼抢同一猎物只吃一次，被吃方不能同时吃别人。
+        {
+            const events = [];
+            for (let i = 0; i < fishes.length; i++) {
+                const a = fishes[i];
+                if (a.age < ENTRY_GRACE_FRAMES) continue;
+                for (let j = i + 1; j < fishes.length; j++) {
+                    const b = fishes[j];
+                    if (b.age < ENTRY_GRACE_FRAMES) continue;
+                    const d = Math.hypot(a.x - b.x, a.y - b.y);
+                    if (d >= a.r + b.r) continue;
+                    if (canEat(a, b)) events.push({ pred: a, prey: b, pr: a.r, d: d });
+                    else if (canEat(b, a)) events.push({ pred: b, prey: a, pr: b.r, d: d });
+                }
+            }
+            if (events.length > 0) {
+                // 大捕食者优先结算：被更大鱼吃掉的那条鱼不会再吃到别的鱼；同一猎物只被第一条事件吃掉
+                events.sort(function (p, q) { return (q.pr - p.pr) || (p.d - q.d); });
+                const removed = new Set();
+                let eatenCount = 0;
+                for (let e = 0; e < events.length; e++) {
+                    const ev = events[e];
+                    if (removed.has(ev.pred) || removed.has(ev.prey)) continue;
+                    removed.add(ev.prey);
+                    eatenCount++;
+                }
+                if (eatenCount > 0) {
+                    fishes = fishes.filter(function (f) { return !removed.has(f); });
+                    for (let k = 0; k < eatenCount; k++) fishes.push(createFish());
+                    aiEatTotal += eatenCount;
+                }
+            }
+        }
         // 3. 碰撞检测（玩家与每条 AI 鱼是否相撞）
         // 碰撞分两段（不可吃鱼的分离触发阈值也是 want）：
         // ① 先按严格 1.2 倍规则结算“吃 / 被吃”：只有圆心距 d < 半径和 reach（= player.r + f.r）才触发；
@@ -1622,12 +1860,13 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
             let want = threshold + SEP_GAP_BASE + SEP_GAP_SCALE * threshold;
             // 发生碰撞：玩家“吃鱼”不受入场保护限制，任何时候都按 1.2 倍规则结算；
             // “新入场的大鱼吃玩家”只在 f.age < ENTRY_GRACE_FRAMES 的有限帧数内改为推挤，保护结束立刻恢复正常死亡判定。
-// 玩家至少比鱼大 20%（严格大于 1.2 倍）才可吃；与上方 AI 的 1.1 倍追逃阈值刻意不同。
-            if (player.r > f.r * 1.2) {
+// 统一食物链：玩家.r ≥ 鱼.r × 1.2 才可吃；新鱼 150 帧保护期内不参与吃/被吃（对玩家同样生效）。
+            if (f.age >= ENTRY_GRACE_FRAMES && canEat(player, f)) {
                 if (d >= threshold) continue;                // 玩家能吃它：只有两圆相交（d < 半径和）才吃，靠近但未接触时不做任何推挤
                 // 玩家明显更大（>1.2倍）→ 吃掉这条鱼：
                 const oldR = player.r;                        // 吃前半径：用于判断这一口是否真的长大
                 score++;                                     // 得分 +1
+                playerEatTotal++;
                 document.getElementById('score').textContent = score;  // 更新分数显示
                 playFishSfx("fish/eat");                      // 每条鱼只触发一次（本分支随后 splice 并 continue）
                 // 【无障碍 P1-12】吃鱼反馈节流播报：分数变化才播报，且每 1.2 秒最多一次（避免连吃时读屏刷屏）。
@@ -1662,49 +1901,38 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
                 fishes.push(createFish());                   // 补充一条新鱼（安全出生采样：远离玩家、不叠现有鱼、带入场保护）
                 continue;
             }
-            if (f.r > player.r * 1.2) {
-                // 对方明显更大（>1.2倍）→ 正常应当“玩家被吃”；但刚出生/刚重新入场且还在有限保护期内的新鱼先只推挤
+            if (f.age >= ENTRY_GRACE_FRAMES && canEat(f, player)) {
+                // 对方明显更大（≥1.2 倍）且已过保护期 → 玩家被吃，本局结束（上报/最高分/面板逻辑与旧版完全一致）
                 if (d < threshold) {
-                    if (f.age < ENTRY_GRACE_FRAMES) {
-                    // 入场保护（出生/重新入场后的前 150 个固定步≈2.5 秒）：不吃玩家、不扣分，列入 blockers 由统一分离把鱼推开；
-                    // 这是为了让远处新刷出的大鱼不会一进场就判死。保护不是永久无敌：age 每步 +1，到 150 后同一接触立即走下面的死亡分支。
-                        blockers.push(f);
+                    gameOver = true;                             // 置结束标记
+                    // 【无障碍 P1-12】被吃时不再用阻塞式 alert：改用页内结算面板 #fishOverlay（role=dialog，焦点进入「重新开始」，
+                    // Esc 可关）；#fishStatus 同步播报一次结果。原提示文案（新纪录/游戏结束得分）保留在面板说明里。
+                    // 上报 reportScore("fish", score) 的位置与 id 完全不变，仍在同一分支、同一时刻调用。
+                    let high = loadHighScore();                  // 读取历史最高分（键 fish_high_score 未变）
+                    let overText;
+                    const wasNewRecord = score > high;
+                    if (wasNewRecord) {
+                        // 破了纪录：保存新纪录并提示
+                        saveHighScore(score);
+                        updateStatsDisplay();
+                        overText = `🎉 新纪录！最高分：${score}`;
                     } else {
-                        // 对方明显更大（>1.2倍）→ 玩家被吃，游戏结束：
-                        gameOver = true;                             // 置结束标记
-                        // 【无障碍 P1-12】被吃时不再用阻塞式 alert：改用页内结算面板 #fishOverlay（role=dialog，焦点进入「重新开始」，
-                        // Esc 可关）；#fishStatus 同步播报一次结果。原提示文案（新纪录/游戏结束得分）保留在面板说明里。
-                        // 上报 reportScore("fish", score) 的位置与 id 完全不变，仍在同一分支、同一时刻调用。
-                        let high = loadHighScore();                  // 读取历史最高分（键 fish_high_score 未变）
-                        let overText;
-                        const wasNewRecord = score > high;
-                        if (wasNewRecord) {
-                            // 破了纪录：保存新纪录并提示
-                            saveHighScore(score);
-                            updateStatsDisplay();
-                            overText = `🎉 新纪录！最高分：${score}`;
-                        } else {
-                            overText = `😵 游戏结束！得分：${score}`;     // 未破纪录，普通结束提示
-                        }
-                        playFishSfx("fish/die");                    // 死亡音与 reportScore 同帧；本分支只进入一次
-                        if (wasNewRecord) {
-                            // 新纪录延迟 220ms，等 die 的尾音落定再播；不叠在死亡同帧
-                            setTimeout(function(){ playFishSfx("fish/new-record"); }, 220);
-                        }
-                        reportScore("fish", score);                  // ⚠️ 上报成绩到 statistics 接口（位置与 id "fish" 未变）
-                        setStatusText(overText);
-                        showFishOverlay(overText);
-                        cancelAnimationFrame(animId);                 // 停止动画循环
-                        return;                                      // 结束本帧 update
+                        overText = `😵 游戏结束！得分：${score}`;     // 未破纪录，普通结束提示
                     }
-                } else if (f.age < ENTRY_GRACE_FRAMES && d < want) {
-                    // 保护期内的大鱼即使还没贴到半径和（d ∈ [reach, want)），也提前按视觉间距 want 推开，避免视觉穿模；
-                    // 过了保护期（age ≥ 150）的鱼不在此列：玩家必须把圆心挤进 reach 内才会被吃（公平判定不变）。
-                    blockers.push(f);
+                    playFishSfx("fish/die");                    // 死亡音与 reportScore 同帧；本分支只进入一次
+                    if (wasNewRecord) {
+                        // 新纪录延迟 220ms，等 die 的尾音落定再播；不叠在死亡同帧
+                        setTimeout(function(){ playFishSfx("fish/new-record"); }, 220);
+                    }
+                    reportScore("fish", score);                  // ⚠️ 上报成绩到 statistics 接口（位置与 id "fish" 未变）
+                    setStatusText(overText);
+                    showFishOverlay(overText);
+                    cancelAnimationFrame(animId);                 // 停止动画循环
+                    return;                                      // 结束本帧 update
                 }
                 continue;
             }
-            // 体型相近（都不足 1.2 倍，或一方只大不到 1.2 倍）：只要进入视觉间距 want 就列入 blockers，稍后双向推开：不增不减、不死亡
+            // 体型相近（双方都不足 1.2 倍）或任一方仍在保护期：进入视觉间距 want 就列入 blockers 双向推开，不增分、不死亡
             if (d < want) blockers.push(f);
         }
         // ② 对不可吃但接触的鱼做位置分离（多鱼/贴边/角落时迭代求解；位移按体型与推挤方向分给双方，玩家边界约束不可突破）
@@ -2244,9 +2472,9 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
 
         for (let i = 0; i < fishes.length; i++) {
             let f = fishes[i];
-            let edible = (player.r > f.r * 1.2);
+            let edible = (f.age >= ENTRY_GRACE_FRAMES) && canEat(player, f);
             // 危险白环：过了入场保护且确实大于玩家 1.2 倍才亮起；保护期内不显示，避免“头顶白环却不咬人”的矛盾观感
-            let dangerous = (f.r > player.r * 1.2) && (f.age >= ENTRY_GRACE_FRAMES);
+            let dangerous = (f.age >= ENTRY_GRACE_FRAMES) && canEat(f, player);
             drawFish(f.x, f.y, f.r, f.color, f.angle, f.tailPhase, false, edible, dangerous, f.skin);
         }
         drawFish(player.x, player.y, player.r, PLAYER_SKIN_COLOR, player.angle, 0, true);
@@ -2332,8 +2560,14 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
                 fishList.push({
                     id: f.id, x: f.x, y: f.y, r: f.r, angle: f.angle, speed: f.speed, age: f.age, skin: f.skin,
                     temper: f.temper || 'normal',
-                    edible: player.r > f.r * 1.2,
-                    dangerous: (f.r > player.r * 1.2) && f.age >= ENTRY_GRACE_FRAMES,
+                    state: f.state || 'cruise', targetId: f.targetId == null ? null : f.targetId,
+                    threatId: f.threatId == null ? null : f.threatId,
+                    alertKind: f.alertKind || null, alertTimer: f.alertTimer || 0,
+                    stamina: Math.round((f.stamina == null ? 1 : f.stamina) * 1000) / 1000,
+                    fatigued: !!f.fatigued, protected: f.age < ENTRY_GRACE_FRAMES,
+                    chaseTime: Math.round((f.chaseTime || 0) * 1000) / 1000,
+                    edible: (f.age >= ENTRY_GRACE_FRAMES) && canEat(player, f),
+                    dangerous: (f.age >= ENTRY_GRACE_FRAMES) && canEat(f, player),
                 });
             }
             const assets = {};
@@ -2346,22 +2580,50 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
                 w: W, h: H, frame: frame, score: score, gameOver: gameOver, targetX: targetX, targetY: targetY,
                 // 【无障碍 P1-12】只读状态：暂停与键盘方向（供无障碍验收断言；同样没有任何写入口）。
                 paused: paused, keyboardActive: keyboardActive, keyVec: { x: keyVec.x, y: keyVec.y },
-                player: { x: player.x, y: player.y, r: player.r, maxR: player.maxR, angle: player.angle, vx: player.vx, vy: player.vy },
+                player: {
+                    x: player.x, y: player.y, r: player.r, maxR: player.maxR, angle: player.angle, vx: player.vx, vy: player.vy,
+                    speed: Math.round(Math.hypot(player.vx, player.vy) * 1000) / 1000,
+                    maxSpeed: Math.round(playerMaxSpeed() * 1000) / 1000,
+                    accel: Math.round(playerAccel() * 1000) / 1000
+                },
                 fishes: fishList, assets: assets,
+                stats: { aiEats: aiEatTotal, playerEats: playerEatTotal },
                 theme: document.body.classList.contains('dark-mode') ? 'dark' : 'light',
                 rules: {
-                    eatRatio: 1.2, viewDist: 180, playerPreySense: PLAYER_PREY_SENSE, entryGraceFrames: ENTRY_GRACE_FRAMES,
-                    playerHuntDelayFrames: PLAYER_HUNT_DELAY_FRAMES,
-                    playerAvoidDist: PLAYER_AVOID_DIST,
+                    // 统一食物链：A.r ≥ B.r × 1.2 才能吃；不足只推挤。AI 之间、AI 对玩家、玩家对 AI 完全同一套。
+                    eatRatio: 1.2, canEatRule: 'a.r >= b.r * 1.2', entryGraceFrames: ENTRY_GRACE_FRAMES,
+                    // 统一体型速度模型（px/s）：所有鱼（含玩家）共用 sizeSpeed(r)=SPEED_BASE×(SPEED_REF_R/r)^SPEED_EXP
+                    speedBase: SPEED_BASE, speedRefRadius: SPEED_REF_R, speedExponent: SPEED_EXP,
+                    aiCruiseFactor: AI_CRUISE_FACTOR, aiSprintFactor: AI_SPRINT_FACTOR, aiFatigueFactor: AI_FATIGUE_FACTOR,
+                    playerAccelRatio: PLAYER_ACCEL_RATIO, aiAccelRatio: AI_ACCEL_RATIO,
+                    playerMaxSpeedAt20: Math.round(sizeSpeed(20) * 100) / 100,
+                    playerMaxSpeedAt50: Math.round(sizeSpeed(50) * 100) / 100,
+                    playerSpeedGain: PLAYER_SPEED_GAIN,
+                    turnRateBase: TURN_RATE_BASE, turnRateExp: TURN_RATE_EXP, turnRateMin: TURN_RATE_MIN,
+                    // 方向视野（尾盲区）：威胁视野 210°/180px，猎物视野 150°/140px
+                    threatViewHalfAngleDeg: 105, threatViewDeg: 210, threatViewDist: THREAT_VIEW_DIST,
+                    preyViewHalfAngleDeg: 75, preyViewDeg: 150, preyViewDist: PREY_VIEW_DIST,
+                    // 反应延迟（秒）+ 冲刺/疲劳 + 追丢放弃 + 每条猎物最多追逐者数
+                    threatReactionMin: THREAT_REACT_MIN, threatReactionMax: THREAT_REACT_MAX,
+                    preyReactionMin: PREY_REACT_MIN, preyReactionMax: PREY_REACT_MAX,
+                    chaseSprintSeconds: CHASE_SPRINT_SECONDS, fleeSprintSeconds: FLEE_SPRINT_SECONDS,
+                    sprintRecoverSeconds: SPRINT_RECOVER_SECONDS, fatigueRecoverThreshold: FATIGUE_RECOVER_THRESHOLD,
+                    chaseMaxSeconds: CHASE_MAX_SECONDS, chaseMaxDistance: CHASE_MAX_DISTANCE,
+                    chaseLoseSeconds: CHASE_LOSE_SECONDS, fleeLingerSeconds: FLEE_LINGER_SECONDS,
+                    retargetCooldown: RETARGET_COOLDOWN, maxChasersPerPrey: MAX_CHASERS_PER_PREY,
+                    // 轻量群游 / 受惊传导
+                    schoolMaxRadius: SCHOOL_MAX_RADIUS, schoolRadius: SCHOOL_RADIUS, schoolAlarmRadius: SCHOOL_ALARM_RADIUS,
+                    schoolAlarmSeconds: SCHOOL_ALARM_SECONDS, schoolSpeedFactor: SCHOOL_SPEED_FACTOR, alarmSpeedFactor: ALARM_SPEED_FACTOR,
+                    fleeWallAvoid: FLEE_WALL_AVOID, chaseWallAvoid: CHASE_WALL_AVOID, fleeWeaveAmp: FLEE_WEAVE_AMP,
+                    // 保留的公平/出生/分离/成长参数
                     spawnPlayerGap: SPAWN_PLAYER_GAP, spawnFishGap: SPAWN_FISH_GAP, spawnFishGapMin: SPAWN_FISH_GAP_MIN,
                     sepGapBase: SEP_GAP_BASE, sepGapScale: SEP_GAP_SCALE, sepIterations: SEP_ITERATIONS, artSpan: ART_SPAN,
                     initialFishCount: 15, minFishCount: 15, maxFishCount: 22, initialPlayerR: 20, maxPlayerR: 50, absorbFactor: 0.3,
-                    // 手感与鱼种的只读参数（便于验收断言；不含任何写入口）
                     fixedStep: FIXED_STEP, maxFrameDt: MAX_FRAME_DT, maxStepsPerFrame: MAX_STEPS_PER_FRAME,
-                    playerMaxSpeed: PLAYER_MAX_SPEED, playerSpeedGain: PLAYER_SPEED_GAIN, playerAccel: PLAYER_ACCEL,
-                    playerStopEps: PLAYER_STOP_EPS, playerSepIterations: PLAYER_SEP_ITERATIONS, gliderSpeedFactor: GLIDER_SPEED_FACTOR,
+                    playerStopEps: PLAYER_STOP_EPS, playerSepIterations: PLAYER_SEP_ITERATIONS,
                     skinCount: Object.keys(FISH_SKIN_COLORS).length, assetVersion: ASSET_VERSION, assetCount: 16,
-                    temper: Object.assign({}, FISH_TEMPER)
+                    // temper 仅作展示字段（皮肤标签），不再影响追猎/逃跑/速度上限
+                    temperDisplayOnly: true, temper: Object.assign({}, FISH_TEMPER)
                 }
             };
         }
