@@ -71,7 +71,7 @@ for (const id of Object.keys(PAGES)) {
     assert.equal((body.match(/class="(?:[^"]*\s)?gt-controls(?:\s[^"]*)?"/g) || []).length, 1, 'gt-controls 唯一');
     assert.equal(count(/class="gt-tagline"/g), 1, 'gt-tagline 唯一');
     assert.equal(count(/<h1\b/g), 1, 'h1 唯一');
-    assert.match(body, /class="gt-mode">本地多人 · 联机</);
+    assert.match(body, id === 'xiangqi' ? /class="gt-mode">本地双人 · AI · 联机</ : /class="gt-mode">本地多人 · 联机</);
     assert.match(body, /<ul class="[^"]*\bgt-rules-list\b/);
     assert.match(body, new RegExp(meta.icon.replace('.', '\\.')), '保留站点图标');
     // 旧页首/旧返回/旧侧栏/旧按钮栏不再出现在正文（按完整 class token 判断，保留的 *-hero-art 等不算）
@@ -289,7 +289,7 @@ for (const id of Object.keys(PAGES)) {
           assert.equal(c.back, 1, tag + ' 一个 .gt-back');
           assert.equal(c.mmBackHome, 0, tag + ' 没有旧 mm-back-home');
           assert.equal(c.onlineEntry, 1, tag + ' 联机入口唯一可见');
-          assert.equal(c.mode, '本地多人 · 联机', tag + ' 模式标签');
+          assert.equal(c.mode, id === 'xiangqi' ? '本地双人 · AI · 联机' : '本地多人 · 联机', tag + ' 模式标签');
           assert.equal(c.infoCards, 2, tag + ' 两张信息卡');
           assert.equal(c.stats, 4, tag + ' 4 个统计块');
           assert.ok(c.rulesItems >= 4 && c.rulesItems <= 6, tag + ' 规则速览 4–6 条：' + c.rulesItems);
