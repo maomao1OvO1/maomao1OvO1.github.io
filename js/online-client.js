@@ -1274,6 +1274,10 @@
   var ICON_ACCOUNT = '<svg class="mm-online-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2.2l7.6 2.8v5.6c0 4.8-3.2 8.7-7.6 10.5-4.4-1.8-7.6-5.7-7.6-10.5V5L12 2.2zm0 4.1a2.6 2.6 0 100 5.2 2.6 2.6 0 000-5.2zm-4.3 9.1c.7 1.7 2.4 3 4.3 3.4 1.9-.4 3.6-1.7 4.3-3.4-1.3-.8-2.8-1.2-4.3-1.2s-3 .4-4.3 1.2z"/></svg>';
   var ICON_ARROW = '<svg class="mm-online-svg mm-online-svg--arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12h13M13 6l6 6-6 6"/></svg>';
   var ICON_CLOSE = '<svg class="mm-online-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>';
+  /* 2026-12-30 第十三轮：联机按钮只用网站原有 assets/icons 图标（PNG），不再自绘线稿 */
+  function BTN_IMG(name) {
+    return '<img class="mm-emoji-icon" src="/assets/icons/' + name + '.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy">';
+  }
 
   var THEME_DARK_SCOPE =
     'html[data-theme="dark"] .mm-online-overlay,body.dark-mode .mm-online-overlay,' +
@@ -1829,7 +1833,6 @@ ${THEME_DARK_SCOPE}{
               '<strong class="mm-online-choice-title">免登录联机</strong>' +
               '<small class="mm-online-choice-sub">不用登录，输入联机码直接玩</small>' +
             '</span>' +
-            '<span class="mm-online-choice-go" aria-hidden="true">' + ICON_ARROW + '</span>' +
           '</button>' +
           '<button type="button" class="mm-online-choice mm-online-choice--account" data-mm-action="account" data-mm-choice="account">' +
             '<span class="mm-online-choice-ico" aria-hidden="true">' + ICON_ACCOUNT + '</span>' +
@@ -1837,7 +1840,6 @@ ${THEME_DARK_SCOPE}{
               '<strong class="mm-online-choice-title">账号登录联机（Firebase）</strong>' +
               '<small class="mm-online-choice-sub">用站内账号登录</small>' +
             '</span>' +
-            '<span class="mm-online-choice-go" aria-hidden="true">' + ICON_ARROW + '</span>' +
           '</button>' +
         '</div>' +
         '<div class="mm-online-nick">' +
@@ -1916,16 +1918,16 @@ ${THEME_DARK_SCOPE}{
         '<div class="mm-online-room" data-mm-room hidden>' +
           '<div class="mm-online-roomhead">' +
             '<div class="mm-online-codewrap"><span class="mm-online-label">联机码</span><strong class="mm-online-code" data-mm-roomcode>------</strong></div>' +
-            '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-action="copy-code" aria-label="复制联机码">复制联机码</button>' +
+            '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-action="copy-code" aria-label="复制联机码">' + BTN_IMG('icon-ui-link') + '复制联机码</button>' +
           '</div>' +
           '<div class="mm-online-invite">' +
             '<input class="mm-online-input mm-online-inviteinput" data-mm-invite readonly aria-label="邀请链接" tabindex="0">' +
-            '<button type="button" class="mm-online-btn mm-online-btn--brand mm-online-btn--small" data-mm-action="copy-invite" aria-label="复制邀请链接">复制邀请链接</button>' +
+            '<button type="button" class="mm-online-btn mm-online-btn--brand mm-online-btn--small" data-mm-action="copy-invite" aria-label="复制邀请链接">' + BTN_IMG('icon-ui-link') + '复制邀请链接</button>' +
           '</div>' +
           '<div class="mm-online-seathead"><span class="mm-online-label">玩家</span><span class="mm-online-seatcount" data-mm-seatcount></span></div>' +
           '<div class="mm-online-seats" data-mm-seats role="list" aria-label="房间玩家"></div>' +
           '<div class="mm-online-actions">' +
-            '<button type="button" class="mm-online-btn mm-online-btn--primary mm-online-btn--grow" data-mm-action="start" data-mm-start hidden>开始对局</button>' +
+            '<button type="button" class="mm-online-btn mm-online-btn--primary mm-online-btn--grow" data-mm-action="start" data-mm-start hidden>' + BTN_IMG('icon-ui-play') + '<span class="mm-online-btn-label">开始对局</span></button>' +
             '<button type="button" class="mm-online-btn mm-online-btn--ghost" data-mm-action="leave-waiting" data-mm-leave>离开房间</button>' +
           '</div>' +
           '<p class="mm-online-hint mm-online-starthint" data-mm-starthint></p>' +
@@ -2071,7 +2073,7 @@ ${THEME_DARK_SCOPE}{
         refs.start.disabled = !canStart || !!st.busy;
         var label = "开始对局";
         if (count > 1) label += "（" + count + " 人）";
-        refs.start.textContent = label;
+        var _sl = refs.start.querySelector(".mm-online-btn-label"); if (_sl) _sl.textContent = label; else refs.start.textContent = label;
         refs.start.setAttribute("data-mm-can-start", canStart ? "1" : "0");
       }
       if (refs.startHint) {
@@ -2210,7 +2212,7 @@ ${THEME_DARK_SCOPE}{
       }
       if (st.barConfirm === "resign") {
         return '<span class="mm-online-bar-confirm" role="status">确定认输吗？</span>' +
-          '<button type="button" class="mm-online-btn mm-online-btn--danger mm-online-btn--small" data-mm-bar-action="confirm-resign"' + dis + '>确认认输</button>' +
+          '<button type="button" class="mm-online-btn mm-online-btn--danger mm-online-btn--small" data-mm-bar-action="confirm-resign"' + dis + '>' + BTN_IMG('icon-ui-flag') + '确认认输</button>' +
           '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="cancel-confirm"' + dis + '>取消</button>';
       }
       if (st.barConfirm === "leave") {
@@ -2222,16 +2224,16 @@ ${THEME_DARK_SCOPE}{
       if (typeof room.drawOfferSeat === "number" && room.drawOfferSeat === youSeat) {
         html += '<span class="mm-online-bar-hint">已求和，等待对方回应</span>';
       } else if (typeof room.drawOfferSeat === "number") {
-        html += '<button type="button" class="mm-online-btn mm-online-btn--primary mm-online-btn--small" data-mm-bar-action="draw-accept"' + dis + '>接受和棋</button>' +
+        html += '<button type="button" class="mm-online-btn mm-online-btn--primary mm-online-btn--small" data-mm-bar-action="draw-accept"' + dis + '>' + BTN_IMG('icon-status-handshake') + '接受和棋</button>' +
           '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="draw-decline"' + dis + '>拒绝</button>';
       } else {
-        html += '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="draw-offer"' + dis + '>求和</button>';
+        html += '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="draw-offer"' + dis + '>' + BTN_IMG('icon-status-handshake') + '求和</button>';
       }
-      html += '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="resign"' + dis + '>认输</button>' +
-        '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="copy-invite"' + dis + '>复制邀请</button>' +
+      html += '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="resign"' + dis + '>' + BTN_IMG('icon-ui-flag') + '认输</button>' +
+        '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="copy-invite"' + dis + '>' + BTN_IMG('icon-ui-link') + '复制邀请</button>' +
         '<button type="button" class="mm-online-btn mm-online-btn--ghost mm-online-btn--small" data-mm-bar-action="leave"' + dis + '>离开</button>';
       if (st.session && st.session.getPendingAction && st.session.getPendingAction()) {
-        html += '<button type="button" class="mm-online-btn mm-online-btn--secondary mm-online-btn--small" data-mm-bar-action="retry"' + dis + '>重试发送</button>';
+        html += '<button type="button" class="mm-online-btn mm-online-btn--secondary mm-online-btn--small" data-mm-bar-action="retry"' + dis + '>' + BTN_IMG('icon-ui-refresh') + '重试发送</button>';
       }
       return html;
     }
