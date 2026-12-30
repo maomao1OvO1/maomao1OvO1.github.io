@@ -19,7 +19,7 @@
        共享脚本：/site-config.js?v=11、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=8（reportScore 上报）、
        katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
        /site-shell.js?v=35（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29、
-       /site-icons.css?v=3 与 /site-icons.js?v=1；本页 style 只写本页私有样式。
+       /site-icons.css?v=4 与 /site-icons.js?v=2；本页 style 只写本页私有样式。
      【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
        #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
        startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、undoGo()、endGame()、
@@ -461,8 +461,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-go.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/go/">
 <meta property="og:type" content="website">
@@ -799,18 +799,17 @@ function modeMap(m) {
 /** 重置三种模式的全部胜场。@param 无；@returns 无（confirm 点取消则什么也不做）。
  * 副作用：confirm/alert 阻塞弹窗、写 localStorage、刷新 #stats；确认后不可撤销。
  * 调用点：「重置统计」按钮的 onclick="resetStats()"。 */
-function resetStats() {
-
-    if (confirm('确定重置围棋所有模式的胜场统计吗？')) {
-
+async function resetStats() {
+    const btn = document.querySelector('button[onclick="resetStats()"]');
+    if (btn) btn.disabled = true;
+    try {
+        if (!(await window.MMDialog.confirm('确定重置围棋所有模式的胜场统计吗？', { tone: 'danger' }))) return;
         saveStats(defaultStats());
-
         updateStatsDisplay();
-
-        alert('统计已重置！');
-
+        await window.MMDialog.alert('统计已重置！');
+    } finally {
+        if (btn) btn.disabled = false;
     }
-
 }
 
 /**
@@ -1015,6 +1014,7 @@ for(let i=0;i<19*19;i++){
 let goFocus = { x: 0, y: 0 };
 // 上一帧焦点是否在棋盘内（重开/切模式时棋盘淡出淡入，DOM 不变、焦点通常仍在；这里只在 board 内时额外恢复）。
 function goCellClick(x, y) {
+    if (goDialogOpen()) return; // 页内弹窗打开时锁棋盘
     if (online.active) { onlineGoClick(x, y); return; } // 联机：只发 {type:"place",x,y}，由服务器确认后重放
     // 2026-12-26：非双人模式下，棋局结束 / AI 正在思考 / 没轮到玩家，都不接受落子点击。
     if (mode !== "双人模式" && (gameOver || aiThinking || turn !== playerColor)) {
@@ -1254,6 +1254,28 @@ function cancelPendingAI(){
     aiRequestSeq++;   // 旧定时器/旧 Worker 回包带的 requestId 从此对不上，被忽略
 
 }
+
+// 页内弹窗打开期间暂停 AI（普通AI定时器/最强AI分析）：取消挂起任务并记住；关闭后仍轮到 AI 才重新安排。
+// 认输确认/重置统计/提示都会触发；取消则继续对局，确认则由调用方立即置终局，旧回调因 aiRequestSeq/aiMoveTimer 失效。
+function goDialogOpen() {
+    return typeof document !== "undefined" && (document.documentElement.classList.contains("mm-dialog-open") || !!(window.MMDialog && window.MMDialog.isOpen && window.MMDialog.isOpen()));
+}
+let goDialogPausedAI = false;
+document.addEventListener("mm-dialog-open", function () {
+    if (online.active || gameOver || mode === "双人模式") return;
+    let aiColor = aiFirst ? "black" : "white";
+    if (aiMoveTimer !== null || aiTimeoutTimer !== null || aiThinking || turn === aiColor) {
+        cancelPendingAI();
+        goDialogPausedAI = true;
+    }
+});
+document.addEventListener("mm-dialog-close", function () {
+    if (!goDialogPausedAI) return;
+    goDialogPausedAI = false;
+    if (online.active || gameOver) return;
+    let aiColor = aiFirst ? "black" : "white";
+    if (mode !== "双人模式" && turn === aiColor) scheduleAIMove(500);
+});
 
 /**
  * 在 delay 毫秒后按当前模式让 AI 应一手（只会在非双人、未终局时排程）。
@@ -1718,6 +1740,7 @@ function updateGoResignButton(){
     updateGoUndoButton();
 }
 function endGame(){
+    if (typeof goDialogOpen === "function" && goDialogOpen()) return;
     if (typeof online !== "undefined" && online.active) { onlineGoPass(); return; } // 联机中该按钮=停一手（发 {type:"pass"}）；不本地数子/记分
 
     // 2026-12-26 修复：一局只能结算一次。旧代码没有这道闸门，结算后每多点一次“结束棋局”就重复计分、重复记胜场和上报。
@@ -1846,17 +1869,25 @@ for(let group of deadGroups){
  * calculateScore() 中胜者一方的分数（不做死子清理，仅用于排行榜分数，不代表正式数子结果）。
  * 调用点：「认输」按钮的 onclick="resignGame()"。
  */
-function resignGame(){
+async function resignGame(){
     if (typeof online !== "undefined" && online.active) return; // 联机请用共享对局条
-    if (gameOver) return; // 一局只能结束一次，防重复结算/重复上报
+    if (gameOver || (typeof goDialogOpen === "function" && goDialogOpen())) return; // 一局只能结束一次，防重复结算/重复上报
+    const resignBtn = document.getElementById("goResignBtn");
+    if (resignBtn) resignBtn.disabled = true;
     let resigner, winner;
-    if (mode === "双人模式") {
-        resigner = turn === "black" ? 1 : 2; // 当前行棋方认输；确认框会写明哪一方
-        let name = resigner === 1 ? "黑方" : "白方";
-        if (!confirm("确定由当前行棋方（" + name + "）认输吗？\n确认后对方获胜，本局立即结束，不数子。")) return;
-    } else {
-        resigner = goHumanColorNum(); // 人机模式：玩家认输（1=黑 2=白），AI 获胜
-        if (!confirm("确定认输吗？\n确认后本局判 AI 获胜并立即结束，不数子。")) return;
+    try {
+        if (mode === "双人模式") {
+            resigner = turn === "black" ? 1 : 2; // 当前行棋方认输；确认框会写明哪一方
+            let name = resigner === 1 ? "黑方" : "白方";
+            if (!(await window.MMDialog.confirm("确定由当前行棋方（" + name + "）认输吗？\n确认后对方获胜，本局立即结束，不数子。", { tone: "danger" }))) return;
+        } else {
+            resigner = goHumanColorNum(); // 人机模式：玩家认输（1=黑 2=白），AI 获胜
+            if (!(await window.MMDialog.confirm("确定认输吗？\n确认后本局判 AI 获胜并立即结束，不数子。", { tone: "danger" }))) return;
+        }
+        // 弹窗期间可能进入联机/已终局：重新检查，确认后只结算一次。
+        if ((typeof online !== "undefined" && online.active) || gameOver) return;
+    } finally {
+        updateGoResignButton();
     }
     winner = resigner === 1 ? 2 : 1;
     gameOver = true;

@@ -40,8 +40,8 @@
       图片/字体/图标库、无真实军队徽记。仅引用 root 生成的
       /assets/icons/icon-game-junqi.png 与 OG 分享图 /assets/share/og-junqi.png?v=1。
   【入口与依赖】head：site-config.js?v=11、gate.js?v=6（defer）、bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=29、site-icons.css?v=3（+ defer
-    site-icons.js?v=1）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=3、
+    responsive.css?v=4、site-system.css?v=29、site-icons.css?v=4（+ defer
+    site-icons.js?v=2）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=3、
     /js/online-client.js?v=7、本页脚本、/site-shell.js?v=35（defer）。无 report.js。
   【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
     渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
@@ -133,8 +133,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
 <link rel="stylesheet" href="/site-system.css?v=29">
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 
 <style>
 
@@ -1701,6 +1701,7 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   /* 事件绑定                                                            */
   /* ------------------------------------------------------------------ */
   function onBoardKeydown(e) {
+    if (document.documentElement.classList.contains("mm-dialog-open") || (window.MMDialog && window.MMDialog.isOpen())) return;
     var key = e.key;
     if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "ArrowLeft" && key !== "ArrowRight" && key !== "Home" && key !== "End") return;
     if (shieldSeat !== null) return;
@@ -1725,13 +1726,19 @@ try{ if(localStorage.getItem("theme") !== "light"){ document.body.classList.add(
   function bindEvents() {
     els.newBtn.addEventListener("click", function () { newGame(); });
     els.undoBtn.addEventListener("click", undo);
-    if (els.resetStatsBtn) els.resetStatsBtn.addEventListener("click", function () {
-      if (online.active) return; // 联机中禁用（按钮本身也禁用）
-      if (!window.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩")) return;
-      try { window.localStorage.removeItem(STATS_KEY); } catch (e) {}
-      renderStats(); // 只清 junqi_stats_v1 并刷新显示；不改当前棋盘、模式/遮罩/悔棋历史/设置
-      if (els.live) els.live.textContent = "本机战绩已清空（当前对局、模式与线上成绩不受影响）。";
-      if (els.hint) els.hint.textContent = hintText();
+    if (els.resetStatsBtn) els.resetStatsBtn.addEventListener("click", async function () {
+      if (online.active || els.resetStatsBtn.disabled) return; // 联机中禁用（按钮本身也禁用）
+      els.resetStatsBtn.disabled = true;
+      try {
+        if (!(await window.MMDialog.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩", { tone: "danger" }))) return;
+        if (online.active) return; // 弹窗期间若已进入联机：不再清本机记录
+        try { window.localStorage.removeItem(STATS_KEY); } catch (e) {}
+        renderStats(); // 只清 junqi_stats_v1 并刷新显示；不改当前棋盘、模式/遮罩/悔棋历史/设置
+        if (els.live) els.live.textContent = "本机战绩已清空（当前对局、模式与线上成绩不受影响）。";
+        if (els.hint) els.hint.textContent = hintText();
+      } finally {
+        if (els.resetStatsBtn) els.resetStatsBtn.disabled = !!online.active;
+      }
     });
     els.resignBtn.addEventListener("click", openResignDialog);
     els.revealBtn.addEventListener("click", confirmReveal);

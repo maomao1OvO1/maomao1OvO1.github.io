@@ -33,8 +33,8 @@
              保存 "light" 才不加 dark-mode，默认深色；其上还有 data-mm-theme-sync 首帧同步脚本）。
              draw() 每帧读 body.dark-mode 选 bg_dark / bg_light 或兜底色，CSS 画布底色同步。
      【页面接入、区块索引与维护】
-       · 加载顺序：<head> 依次加载 site-config.js?v=11、defer gate.js?v=6、site-icons.css?v=3、
-         defer site-icons.js?v=1（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=8
+       · 加载顺序：<head> 依次加载 site-config.js?v=11、defer gate.js?v=6、site-icons.css?v=4、
+         defer site-icons.js?v=2（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=8
          （位于 main 之后、主脚本之前，提供 reportScore()，主脚本执行时已就绪）、样式 bg.css?v=8、
          responsive.css?v=4、site-system.css?v=29；末尾 defer site-shell.js?v=35 提供全站外壳；
          主内联脚本在最后同步执行。
@@ -228,8 +228,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-fish.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/fish.html">
 <meta property="og:type" content="website">
@@ -731,6 +731,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     //    空格键在画布聚焦时（或全局非输入控件聚焦时）切换暂停；画布 tabindex=0 可聚焦。
     //  · 结算面板 #fishOverlay：玩家被吃时显示（替代 alert），焦点进入「重新开始」，Esc 关闭或点「关闭」后焦点回到「重新开始」。
     let paused = false;                       // 是否暂停（暂停时 update() 不执行）
+    let dialogPaused = false;                 // 页内弹窗临时暂停；不覆盖玩家自己的 paused 状态
     let keyboardActive = false;               // 当前是否由键盘方向驱动玩家目标（false 时用 targetX/targetY 的指针目标）
     let keyVec = { x: 0, y: 0 };              // 键盘方向向量：(-1/0/1, -1/0/1)，对角线归一化
     const keysDown = Object.create(null);     // 当前按下的方向键集合（'ArrowLeft'/'a' 等）
@@ -786,6 +787,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
      * @returns {undefined}。副作用：改 keysDown/keyVec、可能切换暂停；对方向键与空格 preventDefault，防止页面滚动。
      */
     function onKeyDown(e) {
+        if (dialogPaused || document.documentElement.classList.contains('mm-dialog-open') || (window.MMDialog && window.MMDialog.isOpen())) return;
         const k = e.key;
         const isArrow = (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown');
         const isWasd = (k.length === 1 && 'wasdWASD'.indexOf(k) >= 0);
@@ -857,13 +859,18 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
  * 无参数。@returns {undefined} 无返回值。副作用：弹 confirm/alert；只有玩家确认才 saveHighScore(0)、刷新统计并提示；取消不做任何事。只改历史最高分，不重开本局、不清当前 score、不取消动画。
  * 调用点：「重置统计」按钮的 onclick="resetStats()"。
  */
-    function resetStats() {
-        if (confirm('确定重置大鱼吃小鱼的最高分吗？')) {
+    async function resetStats() {
+        const btn = document.querySelector('button[onclick="resetStats()"]');
+        if (btn) btn.disabled = true;
+        try {
+            if (!(await window.MMDialog.confirm('确定重置大鱼吃小鱼的最高分吗？', { tone: 'danger' }))) return;
             saveHighScore(0);
             updateStatsDisplay();
-            alert('统计已重置！');
-            // confirm/alert 是浏览器原生弹窗，不能加过渡；关闭提示后让统计条淡入一次，反馈已清零的最高分。
+            await window.MMDialog.alert('统计已重置！');
+            // 页内提示关闭后让统计条淡入一次，反馈已清零的最高分。
             if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('stats'));
+        } finally {
+            if (btn) btn.disabled = false;
         }
     }
 // 脚本初始化阶段先显示已存最高分；之后 restart() 也会再次调用它。
@@ -1359,7 +1366,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         if (gameOver) return;        // 游戏结束后停止循环
         // 【无障碍 P1-12】暂停：不推进任何逻辑（update 不跑、固定步累加器不累积），只重绘一次静态画面并继续预约 rAF；
         // 恢复时 lastFrameTime 重新取当前时间戳（见下），所以暂停期间不会攒下时间导致恢复瞬间快进。
-        if (paused) {
+        if (paused || dialogPaused) {
             lastFrameTime = null;
             stepAccumulator = 0;
             draw();
@@ -2536,6 +2543,9 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     document.addEventListener('visibilitychange', function () { if (document.hidden) onBlurClearKeys(); });
     // 暂停按钮点击 → setPaused() 切换；按钮名称/状态由 setPaused 同步（暂停/继续 + aria-pressed）。
     document.getElementById('pauseBtn').addEventListener('click', function () { setPaused(); });
+    // 页内弹窗打开/关闭：只冻结 update（dialogPaused），不改 paused 与按钮文案，关闭后若玩家原本没暂停就自动继续。
+    document.addEventListener('mm-dialog-open', function () { dialogPaused = true; onBlurClearKeys(); });
+    document.addEventListener('mm-dialog-close', function () { dialogPaused = false; onBlurClearKeys(); });
     // 结算面板按钮：重新开始 → restart()（restart 内部关闭面板并复位）；关闭 → hideFishOverlay()；Esc → 关闭。
     document.getElementById('fishAgainBtn').addEventListener('click', function () { hideFishOverlay(); restart(); });
     document.getElementById('fishCloseBtn').addEventListener('click', function () { hideFishOverlay(); });

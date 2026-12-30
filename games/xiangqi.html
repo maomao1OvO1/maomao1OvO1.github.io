@@ -26,8 +26,8 @@
      /assets/icons/icon-game-xiangqi.png（由站点统一生成）。
      【共享依赖（版本沿用站点当前值）】
        head：/site-config.js?v=11、/gate.js?v=6（defer）、../bg.css?v=8、
-       /responsive.css?v=4、/site-system.css?v=29、/site-icons.css?v=3、
-       /site-icons.js?v=1（defer, data-auto-icons）；正文图标同目录。
+       /responsive.css?v=4、/site-system.css?v=29、/site-icons.css?v=4、
+       /site-icons.js?v=2（defer, data-auto-icons）；正文图标同目录。
        body 末尾：xiangqi-rules.js?v=1、xiangqi-ai.js?v=1、/js/game-sfx.js?v=3、
        /js/online-client.js?v=7、/site-shell.js?v=35（defer）。
        音效：本页专属 xiangqi/move、capture、check、checkmate、win、lose、draw、invalid
@@ -150,8 +150,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
 <link rel="stylesheet" href="/site-system.css?v=29">
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 
 <style>
 
@@ -1793,6 +1793,21 @@ html.xq-modal-open body { overflow: hidden; }
     }
     document.body.classList.remove("xq-ai-thinking");
   }
+  // 页内弹窗打开期间暂停本地 AI（思考中的 Worker/定时器先取消并记住；关闭后仍轮到 AI 才重新安排）。
+  function xqDialogOpen() {
+    return typeof document !== "undefined" && (document.documentElement.classList.contains("mm-dialog-open") || !!(window.MMDialog && window.MMDialog.isOpen && window.MMDialog.isOpen()));
+  }
+  let xqDialogPausedAI = false;
+  document.addEventListener("mm-dialog-open", function () {
+    if (online.active || mode === "player" || !isPlaying() || !isAITurn()) return;
+    cancelAI();
+    xqDialogPausedAI = true;
+  });
+  document.addEventListener("mm-dialog-close", function () {
+    if (!xqDialogPausedAI) return;
+    xqDialogPausedAI = false;
+    if (!online.active && mode !== "player" && isAITurn()) scheduleAI(200);
+  });
   /* 把 AI 搜索放到 Blob Web Worker 中运行（importScripts 加载同一份 xiangqi-rules.js / xiangqi-ai.js），
      避免阻塞 UI；取消时 terminate + 递增 aiToken。Worker 不可用时降级到主线程短预算。 */
   function scheduleAI(delay) {
@@ -2183,6 +2198,7 @@ html.xq-modal-open body { overflow: hidden; }
 
   /* ---------------------------- 选子、落子、悔棋、重开 ---------------------------- */
   function handlePoint(pos) {
+    if (xqDialogOpen()) return; // 页内弹窗打开时锁棋盘
     focusPoint(pos, true);
     if (online.active) { onlineHandlePoint(pos); return; }
     if (!isPlaying()) {
@@ -2706,14 +2722,20 @@ html.xq-modal-open body { overflow: hidden; }
     renderAll();
     setNote(hintsOn ? "走法提示已开启。" : "走法提示已关闭；状态栏仍会提示将军。");
   });
-  if (resetStatsBtn) resetStatsBtn.addEventListener("click", function () {
-    if (online.active) return; // 联机中禁用（按钮本身也会禁用）
-    if (!window.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩")) return;
-    try { localStorage.removeItem(STATS_KEY); } catch (e) {}
-    stats = defaultStats(); // 只清本机统计；不动 state/history/hintsOn/aiFirst/mode/联机
-    renderStats();
-    setNote("本机战绩已清空（当前棋局、提示设置与线上成绩不受影响）。");
-    renderAll();
+  if (resetStatsBtn) resetStatsBtn.addEventListener("click", async function () {
+    if (online.active || xqDialogOpen()) return; // 联机中禁用（按钮本身也会禁用）
+    resetStatsBtn.disabled = true;
+    try {
+      if (!(await window.MMDialog.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩", { tone: "danger" }))) return;
+      if (online.active) return; // 弹窗期间若已进入联机：不再清本机记录
+      try { localStorage.removeItem(STATS_KEY); } catch (e) {}
+      stats = defaultStats(); // 只清本机统计；不动 state/history/hintsOn/aiFirst/mode/联机
+      renderStats();
+      setNote("本机战绩已清空（当前棋局、提示设置与线上成绩不受影响）。");
+      renderAll();
+    } finally {
+      if (resetStatsBtn) resetStatsBtn.disabled = !!online.active;
+    }
   });
   if (aiFirstBtn) aiFirstBtn.addEventListener("click", function () { toggleAIFirst(aiFirstBtn); });
   for (var mbi = 0; mbi < modeBtns.length; mbi++) {

@@ -19,8 +19,8 @@
         方向队列最多缓冲 2 步，防止穿身自杀。
   【加载顺序】（主内联脚本之前）
       - 文件头：site-config.js?v=11（同步，定主题）、defer gate.js?v=6；
-      - 样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=3；
-        site-icons.js?v=1（defer，data-auto-icons）；
+      - 样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=4；
+        site-icons.js?v=2（defer，data-auto-icons）；
       - 成绩与规则：defer report.js?v=8（提供 reportScore()）、同步 arcade-rules.js?v=1
         （暴露全局 ArcadeRules：stepSnake / enqueueDirection / spawnFood 等纯规则，不吃 DOM、
         可在 Node 测试）；随后主内联脚本同步执行。
@@ -882,8 +882,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-snake.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/snake.html">
 <meta property="og:type" content="website">
@@ -1380,6 +1380,7 @@ function stepMsFor(sc){
 //   "running" = 进行中：唯一的 rAF 循环按 currentInterval 调 move()；切后台时保持 running 但停表，回前台恢复。
 //   "over"    = 已结束：停表，棋盘上是死亡瞬间/满盘画面，页内结算面板可见；忽略方向键，等玩家点「重新开始/重新开始」。
 let phase = "ready";        // 初始占位值；页面脚本末尾的 startGame() 会再次设为 "ready" 并初始化整盘
+let dialogPaused = false;   // 页内弹窗打开期间暂停当前推进循环；只在打开前确实在跑（timer 非空）时置位，避免误恢复原本已暂停的局
 let tickerToken = 0;        // 循环代数令牌：stopTicker() 每次都自增；旧 rAF 回调发现令牌不一致就直接 return（双保险，防旧回调推进）
 const DIRECTIONS = { up: true, down: true, left: true, right: true };          // 四个合法方向（用自有键表判断，避免原型属性混入）
 const OPPOSITE = { up: "down", down: "up", left: "right", right: "left" };     // 与 arcade-rules.js 内部一致的反向对照表；
@@ -1438,13 +1439,18 @@ function updateStatsDisplay() {
  * 无参数。@returns {undefined} 无返回值；副作用：弹出 confirm/alert；确认后把 0 写入本地存储并调用 updateStatsDisplay()；取消时什么都不做。不会重置当前这一局、分数或定时器。
  * 调用点：「重置统计」按钮的 onclick="resetStats()"。
  */
-function resetStats() {
-    if (confirm('确定要重置贪吃蛇的最高分吗？')) {
+async function resetStats() {
+    const btn = document.querySelector('button[onclick="resetStats()"]');
+    if (btn) btn.disabled = true;
+    try {
+        if (!(await window.MMDialog.confirm('确定要重置贪吃蛇的最高分吗？', { tone: 'danger' }))) return;
         saveHighScore(0);
         updateStatsDisplay();
-        alert('最高分已重置！');
-        // confirm/alert 是浏览器原生弹窗；关闭提示后再让统计条淡入一次，反馈已清零的最高分。
+        await window.MMDialog.alert('最高分已重置！');
+        // 页内提示关闭后再让统计条淡入一次，反馈已清零的最高分。
         if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('stats'));
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -2545,6 +2551,8 @@ function changeDir(dir){
  * 重开后队列为空由 changeDir 的 phase 分支保证：结束态忽略方向键、等待态反向键不入队；只有有效首方向才会启动。
  */
 document.addEventListener("keydown", function(e){
+    // 页内弹窗（重置统计确认/提示）打开时忽略方向键，背景蛇不转向、不启动。
+    if (document.documentElement.classList.contains("mm-dialog-open") || (window.MMDialog && window.MMDialog.isOpen())) return;
 // 四个方向键的 key 都以 "Arrow" 开头，统一阻止默认滚动，避免按方向键时页面跟着移动而棋盘离开视线。
     if(e.key.indexOf("Arrow") === 0) e.preventDefault();
     if(e.key == "ArrowUp")    changeDir("up");
@@ -2563,6 +2571,22 @@ document.addEventListener("keydown", function(e){
  *           phase==="ready"（还在等首方向）或 "over"（已结束）即使回到前台也绝不启动计时器。
  * 暂停期间不累计补步，也无需重建蛇或食物，避免后台积压后一次跳很多格。
  */
+// 页内弹窗暂停/恢复：打开前正在跑才停表并记住，关闭后仅在仍在 running、页面可见且没有计时器时恢复；等待态/结束态/原本暂停的局不受影响。
+document.addEventListener("mm-dialog-open", function(){
+    if (phase === "running" && timer !== null) {
+        dialogPaused = true;
+        stopTicker();
+        hasMotion = false;
+        prevSnake = null;
+        flushArrival();
+        update();
+    }
+});
+document.addEventListener("mm-dialog-close", function(){
+    if (!dialogPaused) return;
+    dialogPaused = false;
+    if (phase === "running" && timer === null && !document.hidden) startTicker();
+});
 document.addEventListener("visibilitychange", function(){
     if(document.hidden){
         if(phase === "running"){

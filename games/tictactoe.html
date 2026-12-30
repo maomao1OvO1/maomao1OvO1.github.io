@@ -21,7 +21,7 @@
   【入口与依赖】从 index.html、games.html 的「井字棋」卡片进入；无构建步骤。
     head：site-config.js?v=11、defer gate.js?v=6；样式 bg.css?v=8、
     responsive.css?v=4、site-system.css?v=29、site-pages.css?v=23、
-    site-icons.css?v=3 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=35。
+    site-icons.css?v=4 + defer site-icons.js?v=2；末尾 defer site-shell.js?v=35。
     脚本：tictactoe-rules.js?v=1（纯规则/AI）、report.js?v=8（reportScore，
     引用版本随共享文件递增；reports 函数只在人机玩家获胜时调用）。
   【修改注意】不要改游戏 id "tictactoe"、统计键 tictactoe_stats_v1、分数语义
@@ -512,8 +512,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="/responsive.css?v=4">
 <link rel="stylesheet" href="/site-system.css?v=29">
 <link rel="stylesheet" href="/site-pages.css?v=23">
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 <!-- 2026-12-29：13 款小游戏统一外壳/弹窗样式（第二阶段） -->
 <link rel="stylesheet" href="game-layout.css?v=5">
 <link rel="stylesheet" href="/games/game-template.css?v=3">
@@ -679,6 +679,21 @@ var aiFirst = false;          // 仅人机模式：true 表示 AI 执 X 先手�
 var state = R.createGame();   // 规则模块的不可变状态
 var aiThinking = false;
 var aiTimer = null;
+var tttDialogPausedAI = false;
+function tttDialogOpen() { return typeof document !== "undefined" && (document.documentElement.classList.contains("mm-dialog-open") || !!(window.MMDialog && window.MMDialog.isOpen && window.MMDialog.isOpen())); }
+// 页内弹窗打开期间暂停 AI 定时器（取消后记住，关闭时若仍轮到 AI 再安排；取消操作不改变棋局）。
+document.addEventListener('mm-dialog-open', function () {
+  if (mode !== "player" && state && state.result === R.PLAYING && isAITurn()) {
+    cancelAITimer();
+    tttDialogPausedAI = true;
+    render();
+  }
+});
+document.addEventListener('mm-dialog-close', function () {
+  if (!tttDialogPausedAI) return;
+  tttDialogPausedAI = false;
+  if (!online.active && mode !== "player" && state.result === R.PLAYING && isAITurn()) refreshAndSchedule();
+});
 var gameSerial = 0;           // 每次重开/切模式 +1，旧 AI 定时器回调看到不匹配就丢弃
 var recorded = false;         // 本局是否已经结算统计/上报，防重复
 var ghost = null;             // {index, player} 刚被移除棋子的残影
@@ -763,6 +778,7 @@ function aiSide(){ return aiFirst ? X : O; }
 function humanSideAI(){ return aiFirst ? O : X; }
 function isAITurn(){ return mode !== "player" && state.result === R.PLAYING && state.turn === aiSide(); }
 function isBoardLocked(){
+  if (tttDialogOpen()) return true;
   if (online.active) return state.result !== R.PLAYING || !onlineYourTurn() || online.busy || onlineHasPending();
   return state.result !== R.PLAYING || aiThinking || isAITurn();
 }
@@ -959,6 +975,12 @@ function performAIMove(){
 /* 每次状态变化后调用：轮到 AI 就显示思考中并延时落子；否则直接渲染。 */
 function refreshAndSchedule(){
   if (online.active) { aiThinking = false; render(); return; }
+  if (tttDialogOpen()) {
+    aiThinking = false;
+    if (mode !== "player" && state.result === R.PLAYING && isAITurn()) tttDialogPausedAI = true;
+    render();
+    return;
+  }
   if (mode !== "player" && state.result === R.PLAYING && isAITurn()) {
     aiThinking = true;
     render();
@@ -1065,11 +1087,17 @@ function undoTtt(){
   hintEl.textContent = mode === "player" ? "已悔棋，撤销最近一手。" : "已悔棋，撤销你上一手与 AI 应手。";
 }
 if (undoBtn) undoBtn.addEventListener('click', undoTtt);
-resetStatsBtn.addEventListener("click", function(){
-  if (online.active) return;
-  if (!window.confirm("确定清空井字棋的本机统计吗？（不会影响排行榜）")) return;
-  try { localStorage.removeItem(STATS_KEY); } catch (e) {}
-  updateStatsDisplay();
+resetStatsBtn.addEventListener("click", async function(){
+  if (online.active || tttDialogOpen()) return;
+  resetStatsBtn.disabled = true;
+  try {
+    if (!(await window.MMDialog.confirm("确定清空井字棋的本机统计吗？（不会影响排行榜）", { tone: "danger" }))) return;
+    if (online.active) return; // 弹窗期间若已进入联机，不再清本机统计
+    try { localStorage.removeItem(STATS_KEY); } catch (e) {}
+    updateStatsDisplay();
+  } finally {
+    resetStatsBtn.disabled = !!online.active;
+  }
 });
 
 /* 页面初始化：默认双人同屏、玩家先手；统计只读本地。 */

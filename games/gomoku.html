@@ -401,8 +401,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-gomoku.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/gomoku.html">
 <meta property="og:type" content="website">
@@ -691,18 +691,17 @@ function updateStatsDisplay() {
  * @param 无；@returns 无（点取消则什么也不做）。副作用：confirm/alert 阻塞弹窗、写 localStorage、重绘 #stats；一经确认不可撤销。
  * 调用点：「重置统计」按钮的 onclick="resetStats()"。
  */
-function resetStats() {
-
-    if (confirm('确定重置五子棋所有模式的胜场统计吗？')) {
-
+async function resetStats() {
+    const btn = document.querySelector('button[onclick="resetStats()"]');
+    if (btn) btn.disabled = true;
+    try {
+        if (!(await window.MMDialog.confirm('确定重置五子棋所有模式的胜场统计吗？', { tone: 'danger' }))) return;
         saveStats(defaultStats());
-
         updateStatsDisplay();
-
-        alert('统计已重置！');
-
+        await window.MMDialog.alert('统计已重置！');
+    } finally {
+        if (btn) btn.disabled = false;
     }
-
 }
 
 // 记录一次胜场：按"当前模式 + 获胜颜色(1黑/2白)"累加对应计数，保存并刷新。
@@ -783,6 +782,20 @@ let aiTimeout = 10000;
 // 尚未触发的 AI 回合定时器句柄。旧代码到处直接 setTimeout 且从不保存，重开或切模式时旧回调仍会执行；
 // 现在所有 AI 调度统一经过 scheduleAIMove()，同一时刻最多只留一个待执行定时器。
 let aiTimer = null;
+let gomokuDialogPausedAI = false;
+function isGomokuDialogOpen() {
+    return typeof document !== "undefined" && (document.documentElement.classList.contains("mm-dialog-open") || !!(typeof window !== "undefined" && window.MMDialog && window.MMDialog.isOpen && window.MMDialog.isOpen()));
+}
+// 页内弹窗打开期间暂停 AI 调度：若定时器在等就取消并记住；关闭后仍轮到 AI 才重新安排。
+document.addEventListener("mm-dialog-open", function () {
+    if (aiTimer !== null) { clearTimeout(aiTimer); aiTimer = null; gomokuDialogPausedAI = true; }
+    else if (!gameEnd && !online.active && (mode === "ai" || mode === "pro") && turn === 2) gomokuDialogPausedAI = true;
+});
+document.addEventListener("mm-dialog-close", function () {
+    if (!gomokuDialogPausedAI) return;
+    gomokuDialogPausedAI = false;
+    if (!gameEnd && !online.active && (mode === "ai" || mode === "pro") && turn === 2) scheduleAIMove(500);
+});
 
 /* 2026-12-30 第十五轮：本地悔棋历史。每项保存“走子前”的完整棋盘/行棋方与是否 AI 走子；
    双人模式撤最近一手；AI 模式撤玩家最近一手（byAI=false）及其后的 AI 应手（byAI=true）。不保存已写出的战绩/上报。 */
@@ -860,6 +873,7 @@ function cancelAITimer(){
 // 调用点：play()（轮到白方时）、resetGomokuBoard()（AI 先手时）。
 function scheduleAIMove(delay){
     cancelAITimer();
+    if (isGomokuDialogOpen()) { gomokuDialogPausedAI = true; return; }
     if (online.active) return; // 在线禁用 AI
     if(gameEnd || turn!==2 || (mode!="ai" && mode!="pro")) return;
     let plannedMode = mode; // 用闭包锁定批准的模式，防止旧普通 AI 回调在已切到职业 AI 的新局里执行
@@ -873,8 +887,8 @@ function scheduleAIMove(delay){
         if(typeof proAIMove === 'function'){
             proAIMove();
         } else {
-            alert('职业AI未加载，降级为普通AI');
             aiMove();
+            alert('职业AI未加载，降级为普通AI');
         }
     }, delay);
 }
@@ -1107,6 +1121,7 @@ function isGomokuBoardFull(){
 }
 
 function play(x, y, byAI){
+    if (typeof isGomokuDialogOpen === "function" && isGomokuDialogOpen()) return; // 页内确认/提示打开期间锁棋盘，玩家与过期 AI 回调都不能落子
 
     if (online.active) {
         if (byAI === true) return; // 在线禁用 AI；任何 AI 过期回调都不得替在线棋局落子

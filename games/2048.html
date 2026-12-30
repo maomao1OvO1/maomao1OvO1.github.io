@@ -23,7 +23,7 @@
                 所有成功合并得到的新数字累加即为当前分数。
     【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
     【页面接入与维护补充】
-      · 共享资源：head 加载 site-config.js?v=11、defer gate.js?v=6 与 site-icons.css?v=3 / site-icons.js?v=1（script 标签带
+      · 共享资源：head 加载 site-config.js?v=11、defer gate.js?v=6 与 site-icons.css?v=4 / site-icons.js?v=2（script 标签带
         data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=35 提供全站外壳；
         样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=29；本页依赖 report.js?v=8 的 reportScore()，
         以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
@@ -475,8 +475,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="/site-system.css?v=29">
 
 <!-- 区块：全站原创图标显示层（星屑软陶徽章）——原 emoji 容器适配、亮暗提示框样式；资源全部本地，无外链字体 -->
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 <!-- 区块：分享与规范地址 meta —— canonical 用正式域名绝对地址；og/twitter 用 1200×630 原创分享卡（assets/share/og-2048.png） -->
 <link rel="canonical" href="https://maomaowang.top/games/2048.html">
 <meta property="og:type" content="website">
@@ -749,13 +749,18 @@ function updateStatsDisplay() {
  * 无参数。@returns {undefined} 无返回值。副作用：弹 confirm；确认后把默认对象 {highScore:0, winCount:0} 保存、刷新统计显示并 alert；取消时什么都不做。只清历史统计，不清当前 board/score，不取消或重开正在进行的局。
  * site-icons.js 只包装 window.alert：含批准图标的提示改用页内 alertdialog，普通提示（如本函数这句“统计已重置！”）仍是原生 alert；confirm 未被替换。保存与刷新显示的顺序不变。
  */
-function resetStats() {
-    if (confirm('确定要重置2048的统计吗？')) {
+async function resetStats() {
+    const btn = document.querySelector('button[onclick="resetStats()"]');
+    if (btn) btn.disabled = true;
+    try {
+        if (!(await window.MMDialog.confirm('确定要重置2048的统计吗？', { tone: 'danger' }))) return;
         saveStats(defaultStats());
         updateStatsDisplay();
-        alert('统计已重置！');
-        // confirm/alert 是浏览器原生弹窗，不能做过渡；关闭提示后让 #stats 柔和淡入一次，反馈新的统计值。
+        await window.MMDialog.alert('统计已重置！');
+        // 页内提示关闭后让 #stats 柔和淡入一次，反馈新的统计值。
         if (window.MMTransition) window.MMTransition.fadeIn(document.getElementById('stats'));
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -1253,20 +1258,24 @@ function moveDown(){
 function checkGameOver(){
 
     if(gameOver()){
+        let finalScore = score;
         let stats = loadStats();
-        if (score > stats.highScore) {
-            stats.highScore = score;
+        let msg;
+        if (finalScore > stats.highScore) {
+            stats.highScore = finalScore;
             saveStats(stats);
             updateStatsDisplay();
-            announceResult('新纪录！游戏结束，最高分 ' + score + '。已自动开始新的一局。'); // 读屏播报结算结果
-            alert(`🎯 新纪录！最高分：${score}`);
+            announceResult('新纪录！游戏结束，最高分 ' + finalScore + '。已自动开始新的一局。'); // 读屏播报结算结果
+            msg = `🎯 新纪录！最高分：${finalScore}`;
         } else {
-            announceResult('游戏结束，当前分数 ' + score + '，最高分 ' + stats.highScore + '。已自动开始新的一局。'); // 读屏播报结算结果
-            alert(`😢 游戏结束！当前分数：${score}`);
+            announceResult('游戏结束，当前分数 ' + finalScore + '，最高分 ' + stats.highScore + '。已自动开始新的一局。'); // 读屏播报结算结果
+            msg = `😢 游戏结束！当前分数：${finalScore}`;
         }
+        // 先把终局状态、上报与新一局全部结算完，再弹页内提示；提示不阻塞，关闭后不会补执行一次 restart。
         gameEnd = true;
-        reportScore("2048", score);
+        reportScore("2048", finalScore);
         restart();
+        if (window.MMDialog) window.MMDialog.alert(msg); else alert(msg);
     }
 
 }
@@ -1279,6 +1288,8 @@ function checkGameOver(){
  * @returns {undefined} 无返回值。副作用：所有以 "Arrow" 开头的键都调用 e.preventDefault() 阻止页面滚动，再把 ArrowLeft/ArrowRight/ArrowUp/ArrowDown 分别交给 moveLeft/moveRight/moveUp/moveDown；其它键无操作。gameEnd 时移动函数自己会直接返回；监听不会在结束后被移除。
  */
 document.addEventListener("keydown",function(e){
+    // 页内弹窗（确认/提示）打开期间：忽略方向键，避免背景棋盘在弹窗后面移动。
+    if (document.documentElement.classList.contains('mm-dialog-open') || (window.MMDialog && window.MMDialog.isOpen())) return;
 
 // 方向键的 key 都以 "Arrow" 开头，先统一阻止默认滚动/焦点移动，避免按方向键时棋盘滚出视野。
     if(e.key.indexOf("Arrow")===0) e.preventDefault();
@@ -1340,6 +1351,7 @@ gameElement.addEventListener('touchmove', function(e) {
  * 30px 阈值把轻点和手抖与明确滑动分开；不足阈值时不移动，该提前返回分支不会再清起点，但下一次 touchstart 会覆盖它。
  */
 gameElement.addEventListener('touchend', function(e) {
+    if (document.documentElement.classList.contains('mm-dialog-open') || (window.MMDialog && window.MMDialog.isOpen())) return;
     if (touchStartX === 0 && touchStartY === 0) return;
     let touchEnd = e.changedTouches[0];
     let deltaX = touchEnd.clientX - touchStartX;

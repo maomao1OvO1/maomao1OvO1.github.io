@@ -36,8 +36,8 @@
     · 颜色之外还用文字（红方/黄方…）、标记图形与图例区分，不只依赖颜色。
   【入口与依赖】从游戏大厅 games.html 的「飞行棋」卡片进入（大厅卡片与 SW 缓存由
     站点维护，不在本文件范围）。head 共享：site-config.js?v=11、defer gate.js?v=6；
-    bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=3 +
-    defer site-icons.js?v=1；页面末尾 game-sfx.js?v=3、airplane-rules.js?v=1、
+    bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=4 +
+    defer site-icons.js?v=2；页面末尾 game-sfx.js?v=3、airplane-rules.js?v=1、
     /js/online-client.js?v=7（仅联机入口，免登录路径不加载 Firebase）、
     defer site-shell.js?v=35。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
     · 标题图标 /assets/icons/icon-game-airplane.png（站点统一生成）；分享图
@@ -142,8 +142,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="../bg.css?v=8">
 <link rel="stylesheet" href="/responsive.css?v=4">
 <link rel="stylesheet" href="/site-system.css?v=29">
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 
 <style>
 
@@ -2048,6 +2048,7 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function onRoll() {
+    if (airplaneDialogOpen()) return;
     if (online.mode) {
       if (!onlineCanAct()) {
         if (!online.busy) {
@@ -2131,20 +2132,26 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     renderAll({ focus: shouldFocus === false ? "" : "roll" });
   }
 
-  function onCountClick(btn) {
-    if (online.mode) return;
+  async function onCountClick(btn) {
+    if (online.mode || airplaneDialogOpen()) return;
     var count = parseInt(btn.getAttribute("data-count"), 10);
     if (count !== 2 && count !== 3 && count !== 4) return;
     if (count === state.players.length) return;
     var inProgress = state.phase !== "over" && state.actionCount > 0;
     if (inProgress) {
-      var ok = window.confirm("切换为 " + count + " 人会开始新的一局，当前这局会作废（不计入本地战绩）。确定吗？");
-      if (!ok) return;
+      btn.disabled = true;
+      try {
+        var ok = await window.MMDialog.confirm("切换为 " + count + " 人会开始新的一局，当前这局会作废（不计入本地战绩）。确定吗？", { tone: "danger" });
+        if (!ok || online.mode) return;
+      } finally {
+        if (!online.mode) btn.disabled = false;
+      }
     }
     startNewGame(count);
   }
 
-  function onRestart() {
+  async function onRestart() {
+    if (airplaneDialogOpen()) return;
     if (online.mode) {
       notice = "联机对局不能用本地「重新开始」；请用共享对局条的「离开」，或结束后返回大厅。";
       renderAll();
@@ -2152,19 +2159,32 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
     }
     var inProgress = state.phase !== "over" && state.actionCount > 0;
     if (inProgress) {
-      var ok = window.confirm("确定重新开始吗？当前这局会作废，不计入本地战绩。");
-      if (!ok) return;
+      el.restartBtn.disabled = true;
+      try {
+        var ok = await window.MMDialog.confirm("确定重新开始吗？当前这局会作废，不计入本地战绩。", { tone: "danger" });
+        if (!ok || online.mode) return;
+      } finally {
+        if (!online.mode) el.restartBtn.disabled = false;
+      }
     }
     startNewGame(playerCount);
   }
 
-  function onResign() {
-    if (online.mode) return;
+  async function onResign() {
+    if (online.mode || airplaneDialogOpen()) return;
     if (state.players.length !== 2 || state.phase === "over") return;
     var cur = state.players[state.turn].color;
     var opp = state.players[(state.turn + 1) % 2].color;
-    var ok = window.confirm("确定" + NAME[cur] + "认输吗？" + NAME[opp] + "将获胜，并记入本地战绩。");
-    if (!ok) return;
+    el.resignBtn.disabled = true;
+    var ok = false;
+    try {
+      ok = await window.MMDialog.confirm("确定" + NAME[cur] + "认输吗？" + NAME[opp] + "将获胜，并记入本地战绩。", { tone: "danger" });
+    } finally {
+      if (!online.mode) el.resignBtn.disabled = false;
+    }
+    if (!ok || online.mode) { if (!online.mode) renderAll(); return; }
+    // 弹窗期间状态不变；确认后再核对一次仍是同一局、仍允许认输。
+    if (state.players.length !== 2 || state.phase === "over") return;
     notice = "";
     var next;
     try {
@@ -2182,18 +2202,32 @@ try { if (localStorage.getItem("theme") !== "light") { document.body.classList.a
   }
 
   function onPlayAgain() {
-    if (online.mode) return;
+    if (online.mode || airplaneDialogOpen()) return;
     if (state.phase !== "over") return;
     startNewGame(state.players.length);
   }
 
-  function onResetStats() {
-    var ok = window.confirm("清空本机保存的飞行棋战绩吗？只删除 airplane_local_stats_v1，不影响其它游戏，也不涉及排行榜。");
-    if (!ok) return;
-    try { window.localStorage.removeItem(STATS_KEY); } catch (e) {}
-    stats = blankStats();
-    renderStats();
+  async function onResetStats() {
+    if (airplaneDialogOpen() || el.resetStatsBtn.disabled) return;
+    el.resetStatsBtn.disabled = true;
+    try {
+      var ok = await window.MMDialog.confirm("清空本机保存的飞行棋战绩吗？只删除 airplane_local_stats_v1，不影响其它游戏，也不涉及排行榜。", { tone: "danger" });
+      if (!ok) return;
+      try { window.localStorage.removeItem(STATS_KEY); } catch (e) {}
+      stats = blankStats();
+      renderStats();
+    } finally {
+      el.resetStatsBtn.disabled = false;
+    }
   }
+  function airplaneDialogOpen() {
+    return typeof document !== "undefined" && (document.documentElement.classList.contains("mm-dialog-open") || !!(window.MMDialog && window.MMDialog.isOpen && window.MMDialog.isOpen()));
+  }
+  // 页内弹窗打开期间锁骰子动画/键盘操作；关闭后无需恢复骰子动画（装饰性 560ms 计时已结束）。
+  document.addEventListener("mm-dialog-open", function () {
+    if (dieTimer) { window.clearTimeout(dieTimer); dieTimer = 0; }
+    if (el.dice) el.dice.classList.remove("is-rolling");
+  });
 
   /* ------------------------------ 规则弹窗 ------------------------------ */
   function isShown(node) { return !!(node && node.getClientRects().length); }

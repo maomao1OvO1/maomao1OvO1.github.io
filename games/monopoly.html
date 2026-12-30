@@ -33,7 +33,7 @@
     带内联 SVG 兜底）；不自行改 assets 目录。
   【依赖】head：/site-config.js?v=11、defer /gate.js?v=6；样式 bg.css?v=8、
     responsive.css?v=4、site-system.css?v=29、site-pages.css?v=23、
-    site-icons.css?v=3 + defer site-icons.js?v=1；末尾 defer site-shell.js?v=35。
+    site-icons.css?v=4 + defer site-icons.js?v=2；末尾 defer site-shell.js?v=35。
     脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=3（共享音效 /
     .game-sfx-toggle 静音开关）、/js/online-client.js?v=7（联机入口；免登录路径
     音效（第二阶段 2026-12-29）：本页专属 monopoly/roll|buy|build|rent|card|auction|
@@ -134,8 +134,8 @@ body.gt-page .gt-shell { padding-left: 12px; padding-right: 12px; }
 <link rel="stylesheet" href="/responsive.css?v=4">
 <link rel="stylesheet" href="/site-system.css?v=29">
 <link rel="stylesheet" href="/site-pages.css?v=23">
-<link rel="stylesheet" href="/site-icons.css?v=3">
-<script defer src="/site-icons.js?v=1" data-auto-icons></script>
+<link rel="stylesheet" href="/site-icons.css?v=4">
+<script defer src="/site-icons.js?v=2" data-auto-icons></script>
 
 <style>
 
@@ -2489,6 +2489,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
 
   // ---- 棋盘/待办/地产面板/主按钮事件 ----------------------------------------
   function onBoardClick(e) {
+    if (monopolyDialogOpen()) return;
     var tile = e.target && e.target.closest ? e.target.closest(".mp-tile") : null;
     if (!tile || !els.mpBoard.contains(tile)) return;
     var idx = Number(tile.getAttribute("data-index"));
@@ -2498,6 +2499,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     render();
   }
   function onPropertyClick(e) {
+    if (monopolyDialogOpen()) return;
     var chip = e.target.closest ? e.target.closest("[data-select-prop]") : null;
     if (chip && els.propertyBody.contains(chip)) {
       selectedIndex = Number(chip.getAttribute("data-select-prop"));
@@ -2517,6 +2519,7 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     if (!active || active === document.body) focusPreferred();
   }
   function handlePrimary() {
+    if (monopolyDialogOpen()) return;
     if (!state || state.phase === "game_over" || state.trade) return;
     if (online.mode) {
       if (!onlineCanAct()) {
@@ -2538,7 +2541,8 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
       runAction({ type: "endTurn", player: state.turn });
     }
   }
-  function onDecisionClick(e) {
+  async function onDecisionClick(e) {
+    if (monopolyDialogOpen() || monopolyConfirmBusy) return;
     var btn = e.target.closest ? e.target.closest("[data-mp-action]") : null;
     if (!btn || btn.disabled || !els.decisionBar.contains(btn)) return;
     var action = btn.getAttribute("data-mp-action");
@@ -2567,22 +2571,45 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     }
     if (action === "payDebt") { runAction({ type: "payDebt", player: state.turn }); return; }
     if (action === "bankrupt") {
-      if (!state.pending || state.pending.type !== "debt") return;
+      if (!state.pending || state.pending.type !== "debt" || monopolyConfirmBusy) return;
       var target = state.pending.creditor != null && state.players[state.pending.creditor] ? state.players[state.pending.creditor].name : "银行";
-      if (!window.confirm("确定让 " + actor.name + " 宣布破产吗？\n\n资产会交给 " + target + "，该玩家立即淘汰；如果这是最后一位对手，对局直接结束。")) return;
-      runAction({ type: "declareBankruptcy", player: state.turn });
+      var actorIdx = state.turn;
+      monopolyConfirmBusy = true;
+      btn.disabled = true;
+      try {
+        if (!(await window.MMDialog.confirm("确定让 " + actor.name + " 宣布破产吗？\n\n资产会交给 " + target + "，该玩家立即淘汰；如果这是最后一位对手，对局直接结束。", { tone: "danger" }))) return;
+        // 弹窗期间状态可能变化（例如已进入联机/已结算）：确认后再核对仍是同一玩家的欠款阶段。
+        if (online.mode || !state || state.turn !== actorIdx || !state.pending || state.pending.type !== "debt") return;
+        runAction({ type: "declareBankruptcy", player: actorIdx });
+      } finally {
+        monopolyConfirmBusy = false;
+        if (btn.isConnected) btn.disabled = false;
+      }
       return;
     }
     if (action === "payBail") { runAction({ type: "payJailBail", player: state.turn }); return; }
     if (action === "useCard") { runAction({ type: "useJailCard", player: state.turn }); return; }
   }
-  function handleResign() {
-    if (online.mode) return;
+  async function handleResign() {
+    if (online.mode || monopolyDialogOpen() || monopolyConfirmBusy) return;
     if (!state || !canResign()) return;
     var actor = state.players[state.turn];
-    if (!window.confirm("确定让 " + actor.name + " 认输退出本局吗？\n\n其现金与地产会直接交回银行（不拍卖），该玩家立即淘汰。")) return;
-    runAction({ type: "resign", player: state.turn });
+    var actorIdx = state.turn;
+    monopolyConfirmBusy = true;
+    els.resignBtn.disabled = true;
+    try {
+      if (!(await window.MMDialog.confirm("确定让 " + actor.name + " 认输退出本局吗？\n\n其现金与地产会直接交回银行（不拍卖），该玩家立即淘汰。", { tone: "danger" }))) return;
+      if (online.mode || !state || state.turn !== actorIdx || !canResign()) return;
+      runAction({ type: "resign", player: actorIdx });
+    } finally {
+      monopolyConfirmBusy = false;
+      if (!online.mode && els.resignBtn) els.resignBtn.disabled = !canResign();
+    }
   }
+  function monopolyDialogOpen() {
+    return typeof document !== "undefined" && (document.documentElement.classList.contains("mm-dialog-open") || !!(window.MMDialog && window.MMDialog.isOpen && window.MMDialog.isOpen()));
+  }
+  var monopolyConfirmBusy = false;
 
   // ---- 规则 / 新局弹窗 --------------------------------------------------------
   function openDialog(dialog) {
@@ -2951,12 +2978,20 @@ if(localStorage.getItem("theme") !== "light"){document.body.classList.add("dark-
     els.tradeBtnSide.addEventListener("click", function () { if (!els.tradeBtnSide.disabled) openTradeDialog(); });
     els.resignBtn.addEventListener("click", handleResign);
     els.startSetupBtn.addEventListener("click", startFromSetup);
-    if (els.resetStatsBtn) els.resetStatsBtn.addEventListener("click", function () {
-      if (online.mode) return; // 联机中禁用（按钮本身也禁用）
-      if (!window.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩")) return;
-      try { localStorage.removeItem(RECORDS_KEY); } catch (e) {}
-      renderRecordsViews(); // 只清 monopoly_records_v1 并刷新 4 个统计块/最近战绩/规则区记录；不改当前对局与设置
-      if (els.liveRegion) els.liveRegion.textContent = "本机战绩已清空（当前对局、玩家设置与线上成绩不受影响）。";
+    if (els.resetStatsBtn) els.resetStatsBtn.addEventListener("click", async function () {
+      if (online.mode || monopolyConfirmBusy || els.resetStatsBtn.disabled) return; // 联机中禁用（按钮本身也禁用）
+      monopolyConfirmBusy = true;
+      els.resetStatsBtn.disabled = true;
+      try {
+        if (!(await window.MMDialog.confirm("确定清空本机战绩吗？只清当前浏览器记录，不影响当前对局和线上成绩", { tone: "danger" }))) return;
+        if (online.mode) return; // 弹窗期间若已进入联机：不再清本机记录
+        try { localStorage.removeItem(RECORDS_KEY); } catch (e) {}
+        renderRecordsViews(); // 只清 monopoly_records_v1 并刷新 4 个统计块/最近战绩/规则区记录；不改当前对局与设置
+        if (els.liveRegion) els.liveRegion.textContent = "本机战绩已清空（当前对局、玩家设置与线上成绩不受影响）。";
+      } finally {
+        monopolyConfirmBusy = false;
+        if (els.resetStatsBtn) els.resetStatsBtn.disabled = !!online.mode;
+      }
     });
     els.mpBoard.addEventListener("click", onBoardClick);
     els.decisionBar.addEventListener("click", onDecisionClick);
