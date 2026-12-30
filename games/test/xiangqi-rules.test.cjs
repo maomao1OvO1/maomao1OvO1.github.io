@@ -671,7 +671,7 @@ test("页面静态约束：共享资源版本、图标/OG、纯本地音效与�
         '<link rel="stylesheet" href="../bg.css?v=8">',
         '<link rel="stylesheet" href="/responsive.css?v=4">',
         '<link rel="stylesheet" href="/site-system.css?v=29">',
-        '<link rel="stylesheet" href="/site-icons.css?v=2">',
+        '<link rel="stylesheet" href="/site-icons.css?v=3">',
         '<script defer src="/site-icons.js?v=1"',
         '<script src="/js/game-sfx.js?v=3"></script>',
         '<link rel="canonical" href="https://maomaowang.top/games/xiangqi.html">',

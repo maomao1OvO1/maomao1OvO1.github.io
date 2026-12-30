@@ -102,7 +102,7 @@ test('模板接入：head 加载统一模板，body 带 gt-page 与 data-game-id
     const head = html.slice(0, html.indexOf('</head>'));
     assert.match(head, /game-template\.css\?v=3/, key + ' 模板 CSS 应在 head');
     assert.match(head, /game-template\.js\?v=1/, key + ' 模板 JS 应在 head');
-    assert.match(head, /game-buttons\.css\?v=2/, key + ' 统一按钮样式表应在 head');
+    assert.match(head, /game-buttons\.css\?v=3/, key + ' 统一按钮样式表应在 head');
     assert.ok(head.indexOf('game-buttons.css') > head.indexOf('game-template.css'), key + ' 统一按钮样式表应在 game-template.css 之后');
     assert.ok(head.indexOf('game-template.css') > head.indexOf('game-layout.css'), key + ' 模板 CSS 应在 game-layout.css 之后以便覆盖');
     assert.match(html, new RegExp('<body class="[^"]*\\bgt-page\\b[^"]*" data-game-id="' + key + '">'), key + ' body 应有 gt-page 与 data-game-id="' + key + '"');
@@ -130,7 +130,7 @@ test('模板接入：head 加载统一模板，body 带 gt-page 与 data-game-id
     assert.match(dom, /id="fullRules"/, key + ' 应有内联完整规则 #fullRules');
     assert.match(dom, /id="fullRules"[^>]*hidden/, key + ' #fullRules 初始应隐藏');
     assert.equal(count(dom, /data-gt-rules-toggle/g), 2, key + ' 页首「规则」与信息卡「查看完整规则」两个入口');
-    assert.match(dom, /id="fullRulesBtn"[^>]*>规则<\/button>/, key + ' 信息卡规则按钮统一文案为「规则」');
+    assert.match(dom, /id="fullRulesBtn"[^>]*>(?:(?!<\/button>)[\s\S])*?规则(?:(?!<\/button>)[\s\S])*?<\/button>/, key + ' 信息卡规则按钮统一文案为「规则」');
     assert.ok(count(dom, /class="[^"]*\bgt-rules-list\b/g) >= 2, key + ' 规则速览与完整规则应复用 gt-rules-list');
   }
 });

@@ -37,7 +37,7 @@
 #   · --only 不是模糊搜索：先要求是完整 slug；不是的话按“子串包含”找候选，恰好一个才采用，0 个或多个都报错退出并列出候选/全部 slug。
 #   · --scale 2 的 192px 大图写到 ROOT.parent/_tmp/icons-preview/icons-192/（仓库的父目录下的 _tmp，不是系统临时目录，也不进仓库）；
 #     默认 scale=1 才写仓库 assets/icons/。脚本没有输出自检断言（只靠 render_icon 对未知 slug 抛 KeyError），改完要靠人眼/大图检查。
-#   · 文件头提到的版本同步：当前页面引用为 site-icons.css?v=2 与 site-icons.js?v=1，sw.js 里也有图标预缓存条目与 CACHE_NAME。
+#   · 文件头提到的版本同步：当前页面引用为 site-icons.css?v=3 与 site-icons.js?v=1，sw.js 里也有图标预缓存条目与 CACHE_NAME。
 #     只有真正改了 PNG 内容才按维护流程递增；本轮纯注释改动不碰任何版本号。
 # ============================================================================
 from __future__ import annotations

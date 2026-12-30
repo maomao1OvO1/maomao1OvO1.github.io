@@ -251,7 +251,7 @@ test("sfx-new4: 军旗接线——翻牌/走子/工兵挖雷/炸弹/吃子/夺�
   assert.match(src, /sfx\(battle \? junqiBattleSfx\(battle\) : "junqi\/move"\);/);
   assert.match(src, /if \(!winners\.length\) \{ sfx\("junqi\/draw"\); return; \}/);
   assert.match(src, /if \(winners\.indexOf\(online\.seat\) >= 0\) sfx\("junqi\/win"\); else sfx\("junqi\/lose"\);/);
-  assert.match(src, /id="jq-reveal-btn">我是莓红方，查看棋盘<\/button>/);
+  assert.match(src, /id="jq-reveal-btn"[^>]*>[\s\S]{0,900}?我是莓红方，查看棋盘[\s\S]{0,120}?<\/button>/);
 });
 
 test("sfx-new4: 中国象棋接线——走吃/将军/将死/胜负和/非法；联机结果用 win/lose/draw", () => {

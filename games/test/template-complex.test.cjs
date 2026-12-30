@@ -95,7 +95,7 @@ for (const id of Object.keys(PAGES)) {
 
   test(`${meta.name}：联机入口挂载到 .gt-actions（原共享客户端逻辑不变）`, () => {
     assert.match(html, /buttonContainer: document\.querySelector\("\.gt-actions"\)/);
-    assert.match(html, /\/js\/online-client\.js\?v=6/);
+    assert.match(html, /\/js\/online-client\.js\?v=7/);
     assert.match(html, /data-game-sfx-toggle/);
     assert.match(bodyMarkup(html), /class="gt-actions"/);
   });
@@ -138,7 +138,7 @@ test('大富翁：原 DOM id、玩家/地产/交易/设置弹窗与棋盘美术�
   assert.match(h, /class="mp-die/, '骰子美术保留');
   assert.match(h, /monopoly-rules\.js\?v=1/, '规则模块保留');
   assert.match(h, /monopoly_records_v1/, '本地记录键保留');
-  assert.match(h, /id="infoRulesBtn"[^>]*>规则</, '信息卡按钮统一为「规则」');
+  assert.match(h, /id="infoRulesBtn"[^>]*>(?:(?!<\/button>)[\s\S])*?规则(?:(?!<\/button>)[\s\S])*?<\/button>/, '信息卡按钮统一为「规则」');
 });
 
 test('军旗：原 DOM id、棋盘 SVG/遮罩/战报、规则与认输弹窗保留', () => {
