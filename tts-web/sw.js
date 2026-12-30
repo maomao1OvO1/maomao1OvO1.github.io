@@ -45,7 +45,7 @@ const CORE = [
   // TTS 动态状态里的机器人/播放/警告图标来自站点根目录的原创徽章助手，离线也可用。
   // 这两个 URL 以 / 开头，位于站点根目录、不在 tts-web/ 作用域内；同一个 Service Worker 仍可预缓存并返回同源请求。
   // 站点根目录通用的图标/样式改了版本号时，记得同步这两行的 ?v=。
-  '/site-icons.css?v=1',
+  '/site-icons.css?v=2',
   '/site-icons.js?v=1'
 ];
 

@@ -39,11 +39,13 @@ test('2048：达成 2048 与无路可走同时发生时仍会结算（afterMove 
   assert.match(page2048, /function afterMove\(oldBoard\)[\s\S]*?checkGameOver\(\);\s*\n\}/);
 });
 
-test('2048：「重置统计」按钮高度覆盖值 ≥44px（不再有 40px 压缩规则）', () => {
+test('2048：「重置统计」按钮触控高度由共享按钮 token 统一（≥44px，不再有 40px 压缩规则）', () => {
+  const shared = read('games/game-buttons.css');
+  assert.match(shared, /--mmg-btn-h:\s*44px/, '共享按钮 token 必须定义 44px 高度');
+  assert.match(shared, /min-height:\s*var\(--mmg-btn-h\)/, '共享按钮基类必须使用 --mmg-btn-h');
   const rules = [...page2048.matchAll(/button\.btn-reset\{([^}]*)\}/g)].map((m) => m[1]);
-  assert.ok(rules.length >= 1, '未找到 button.btn-reset 的覆盖规则');
   const joined = rules.join(';');
-  assert.match(joined, /min-height\s*:\s*44px/, 'button.btn-reset 覆盖规则必须 min-height:44px');
+  assert.doesNotMatch(joined, /min-height\s*:\s*(?:3\d|4[0-3])px/, 'button.btn-reset 不得再被压到 <44px');
   assert.doesNotMatch(joined, /min-height\s*:\s*40px/, 'button.btn-reset 不得再被压到 40px');
 });
 

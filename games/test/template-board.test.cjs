@@ -39,7 +39,7 @@ const stripCode = (html) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace
 test('4 页加载统一模板 CSS/JS，body.gt-page + data-game-id 与唯一 h1/标题/返回', () => {
   for (const p of PAGES) {
     const html = read(p.file);
-    assert.match(html, /\/games\/game-template\.css\?v=2/, `${p.key} 缺少 /games/game-template.css?v=1`);
+    assert.match(html, /\/games\/game-template\.css\?v=3/, `${p.key} 缺少 /games/game-template.css?v=1`);
     assert.match(html, /\/games\/game-template\.js\?v=1/, `${p.key} 缺少 /games/game-template.js?v=1`);
     assert.match(html, new RegExp(`<body[^>]*class="[^"]*\\bgt-page\\b[^"]*"[^>]*data-game-id="${p.id}"`), `${p.key} body 应有 gt-page + data-game-id`);
     const body = stripCode(html);

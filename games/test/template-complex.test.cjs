@@ -46,10 +46,10 @@ for (const id of Object.keys(PAGES)) {
   const meta = PAGES[id];
 
   test(`${meta.name}：加载统一模板 CSS/JS + body.gt-page + data-game-id`, () => {
-    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=2">/);
+    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=3">/);
     assert.match(html, /<script src="\/games\/game-template\.js\?v=1"><\/script>/);
     assert.match(html, new RegExp(`<body class="[^"]*\\bgt-page\\b[^"]*" data-game-id="${id}">`));
-    assert.match(html, /<link rel="stylesheet" href="game-layout\.css\?v=4">/);
+    assert.match(html, /<link rel="stylesheet" href="game-layout\.css\?v=5">/);
   });
 
   test(`${meta.name}：外壳唯一且旧外层结构已清理`, () => {
@@ -95,7 +95,7 @@ for (const id of Object.keys(PAGES)) {
 
   test(`${meta.name}：联机入口挂载到 .gt-actions（原共享客户端逻辑不变）`, () => {
     assert.match(html, /buttonContainer: document\.querySelector\("\.gt-actions"\)/);
-    assert.match(html, /\/js\/online-client\.js\?v=5/);
+    assert.match(html, /\/js\/online-client\.js\?v=6/);
     assert.match(html, /data-game-sfx-toggle/);
     assert.match(bodyMarkup(html), /class="gt-actions"/);
   });
@@ -138,7 +138,7 @@ test('大富翁：原 DOM id、玩家/地产/交易/设置弹窗与棋盘美术�
   assert.match(h, /class="mp-die/, '骰子美术保留');
   assert.match(h, /monopoly-rules\.js\?v=1/, '规则模块保留');
   assert.match(h, /monopoly_records_v1/, '本地记录键保留');
-  assert.match(h, /id="infoRulesBtn"[^>]*>查看完整规则</, '信息卡按钮');
+  assert.match(h, /id="infoRulesBtn"[^>]*>规则</, '信息卡按钮统一为「规则」');
 });
 
 test('军旗：原 DOM id、棋盘 SVG/遮罩/战报、规则与认输弹窗保留', () => {

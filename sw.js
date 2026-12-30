@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=157",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=158",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -26,7 +26,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=157 与 CACHE_NAME "maomao-v157" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=158 与 CACHE_NAME "maomao-v158" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
@@ -34,13 +34,13 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v157"。
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v158"。
 // 末尾 157 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=157 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v157";   /* 本代缓存内容（2026-12-29 第十一轮）：CORE_ASSETS 收敛为 21 项最小首屏外壳（约 0.2MB 级，不再预缓存 112 图标/34 游戏素材/25 分享卡/全站页面）；页面导航缓存优先 + 后台更新；公告立即静态+2.5s 超时刷新；Firebase/过渡/访问日志按需延迟加载；页脚贴底与重效果降级 */
+const CACHE_NAME = "maomao-v158";   /* 本代缓存内容（2026-12-30 第十二轮）：全站按钮 token 统一、宽屏半屏修复、顶栏铺满；CORE 增加 game-buttons.css。2026-12-29 第十一轮：CORE_ASSETS 收敛为 21 项最小首屏外壳（约 0.2MB 级，不再预缓存 112 图标/34 游戏素材/25 分享卡/全站页面）；页面导航缓存优先 + 后台更新；公告立即静态+2.5s 超时刷新；Firebase/过渡/访问日志按需延迟加载；页脚贴底与重效果降级 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=62 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=63 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
 // 清单规模核对（按本文件当前数组逐项数出）：共 25 项首屏外壳（含模板/骨架共享资源）（首页/404/大厅 + 共享 CSS/JS + 站点图标/基础 favicon）。
@@ -53,15 +53,16 @@ const CORE_ASSETS = [                      // 预缓存清单（第十一轮：�
     "/games.html",                        // 游戏大厅（离线仍可打开；大厅图标/游戏素材走运行时缓存）
     "/style.css?v=46",                    // 旧弹窗/登录门/账号菜单样式（仍被首页使用）
     "/responsive.css?v=4",
-    "/site-system.css?v=28",              // 共享设计系统（含第十一轮页脚贴底 / 重效果降级）
+    "/site-system.css?v=29",              // 共享设计系统（第十二轮：顶栏 align-items:stretch 修复 + 按钮兜底仅作用非 gt-page；第十一轮页脚贴底）
     "/site-pages.css?v=23",               // 改版页面布局
-    "/site-icons.css?v=1",                // 原创图标显示层
+    "/site-icons.css?v=2",                // 原创图标显示层（第十二轮：页内 alert 确认键改用 --mmg-btn-* token，悬停回退 #6446AA）
     "/site-config.js?v=11",               // 站点模式/主题 + 站长身份/过渡/访问日志的按需加载器
     "/site-shell.js?v=35",                // 共享导航 / 抽屉 / 面包屑 / 页脚 / 公告（立即静态+后台超时刷新）
     "/site-icons.js?v=1",                 // MMIcon 图标助手
-    "/main.js?v=62",                      // 首页交互脚本（SW 新版本提示；注册 /sw.js?v=157 由发布收口同步）
+    "/main.js?v=63",                      // 首页交互脚本（SW 新版本提示；注册 /sw.js?v=158 由发布收口同步）
     "/gate.js?v=6",                       // 站点门禁合集（设备提示 + 反爬）
-    "/games/game-template.css?v=2",      // 13 游戏页统一页面模板样式（棋盘/主面板外壳/两栏信息卡/按钮；按需缓存）
+    "/games/game-template.css?v=3",      // 13 游戏页统一页面模板样式（外壳/信息卡；按钮外观已迁到 game-buttons.css）
+    "/games/game-buttons.css?v=1",       // 13 游戏页统一按钮 token/外观/图标（第十二轮：唯一颜色来源，按需缓存）
     "/games/game-template.js?v=1",       // 模板元数据小助手（模式标签/名称/图标回退）
     "/site-skeleton.css?v=1",             // 共享骨架屏（排行榜/联机/博客/后台/首页大厅）
     "/js/site-skeleton.js?v=1",           // 共享骨架 API（MMSkeleton）

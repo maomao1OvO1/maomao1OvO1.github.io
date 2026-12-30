@@ -97,11 +97,13 @@ const CONTRACT = {
 // ---------- 静态用例 ----------
 test('模板接入：head 加载统一模板，body 带 gt-page 与 data-game-id，唯一 h1/.gt-title 与唯一 .gt-back', () => {
   for (const [key, html] of Object.entries(HTML)) {
-    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=2">/, key + ' 应加载 game-template.css?v=1');
+    assert.match(html, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=3">/, key + ' 应加载 game-template.css?v=1');
     assert.match(html, /<script src="\/games\/game-template\.js\?v=1" defer><\/script>/, key + ' 应在 head 以 defer 加载 game-template.js?v=1');
     const head = html.slice(0, html.indexOf('</head>'));
-    assert.match(head, /game-template\.css\?v=2/, key + ' 模板 CSS 应在 head');
+    assert.match(head, /game-template\.css\?v=3/, key + ' 模板 CSS 应在 head');
     assert.match(head, /game-template\.js\?v=1/, key + ' 模板 JS 应在 head');
+    assert.match(head, /game-buttons\.css\?v=1/, key + ' 统一按钮样式表应在 head');
+    assert.ok(head.indexOf('game-buttons.css') > head.indexOf('game-template.css'), key + ' 统一按钮样式表应在 game-template.css 之后');
     assert.ok(head.indexOf('game-template.css') > head.indexOf('game-layout.css'), key + ' 模板 CSS 应在 game-layout.css 之后以便覆盖');
     assert.match(html, new RegExp('<body class="[^"]*\\bgt-page\\b[^"]*" data-game-id="' + key + '">'), key + ' body 应有 gt-page 与 data-game-id="' + key + '"');
 
@@ -128,7 +130,7 @@ test('模板接入：head 加载统一模板，body 带 gt-page 与 data-game-id
     assert.match(dom, /id="fullRules"/, key + ' 应有内联完整规则 #fullRules');
     assert.match(dom, /id="fullRules"[^>]*hidden/, key + ' #fullRules 初始应隐藏');
     assert.equal(count(dom, /data-gt-rules-toggle/g), 2, key + ' 页首「规则」与信息卡「查看完整规则」两个入口');
-    assert.match(dom, /id="fullRulesBtn"[^>]*>查看完整规则<\/button>/, key + ' 应有「查看完整规则」按钮');
+    assert.match(dom, /id="fullRulesBtn"[^>]*>规则<\/button>/, key + ' 信息卡规则按钮统一文案为「规则」');
     assert.ok(count(dom, /class="[^"]*\bgt-rules-list\b/g) >= 2, key + ' 规则速览与完整规则应复用 gt-rules-list');
   }
 });
@@ -165,7 +167,11 @@ test('原有契约保留：DOM id、事件入口、存储键、上报口径、�
     assert.ok(html.includes('game-ui.js?v=3'), key + ' 应保留 game-ui.js');
   }
   // 2048：重置统计按钮 CSS 高度契约（既有回归）与方向按钮 onclick
-  assert.match(HTML['2048'], /button\.btn-reset\s*\{[^}]*min-height:\s*44px/);
+  // 2048 重置统计按钮的触控高度统一由共享 game-buttons.css token 提供（页面不再留 40px 压缩规则）
+  const sharedBtn = fs.readFileSync(path.join(ROOT, 'games/game-buttons.css'), 'utf8');
+  assert.match(sharedBtn, /--mmg-btn-h:\s*44px/, '共享按钮 token 必须定义 44px 高度');
+  assert.match(sharedBtn, /min-height:\s*var\(--mmg-btn-h\)/, '共享按钮基类必须使用 44px token');
+  assert.doesNotMatch(HTML['2048'], /button\.btn-reset\s*\{[^}]*min-height:\s*(?:3\d|4[0-3])px/, '2048 重置统计按钮不得再被压到 <44px');
   for (const fn of ['moveUp()', 'moveLeft()', 'moveDown()', 'moveRight()', 'restart()', 'resetStats()']) {
     assert.ok(HTML['2048'].includes('onclick="' + fn + '"'), '2048 应保留 onclick ' + fn);
   }
@@ -305,7 +311,7 @@ test('浏览器回归：5 页 × 390/1440 × 亮/暗 —— 模板结构、0 报
             if (vp.name === '1440' && theme === 'dark') {
               await page.locator('#fullRulesBtn').click();
               assert.ok(await page.locator('#fullRules').isVisible(), key + ': 查看完整规则应展开 #fullRules');
-              assert.equal(await page.locator('#fullRulesBtn').textContent(), '收起完整规则');
+              assert.equal(await page.locator('#fullRulesBtn').textContent(), '规则');
               if (EVIDENCE_DIR) await page.screenshot({ path: path.join(EVIDENCE_DIR, `${key}-rules-1440-dark.png`), fullPage: true });
               await page.locator('#rulesBtn').click();
               assert.ok(!(await page.locator('#fullRules').isVisible()), key + ': 页首规则按钮应收起 #fullRules');
@@ -422,7 +428,7 @@ test('浏览器回归：主要玩法（2048 合并/贪吃蛇开始与重开/大�
         await page.locator('#guessSubmit').click();
         await page.waitForFunction(() => /猜中了/.test(document.getElementById('result').textContent || ''), null, { timeout: 5000 });
         assert.equal(await page.locator('#guessSubmit').isDisabled(), true, '猜中后应锁定提交键');
-        assert.equal(await page.locator('#guessReset').textContent(), '再来一局');
+        assert.equal(await page.locator('#guessReset').textContent(), '重新开始');
         const reports = await page.evaluate(() => window.__reports.slice());
         assert.deepEqual(reports, [{ id: 'guess', score: 2 }], '猜中时应上报有效次数 2（本地桩）');
         await page.locator('#guessReset').click();

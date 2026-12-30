@@ -15,7 +15,7 @@ const ONLINE = ["gomoku", "tictactoe", "chess", "go/index", "airplane", "monopol
 test("13 页统一模板：结构/唯一标题/唯一返回/两张信息卡/4 统计块/旧 hero 清理/内联 critical", () => {
   for (const g of GAMES) {
     const h = read(`games/${g}.html`);
-    assert.match(h, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=2">/, `${g} 缺模板 CSS`);
+    assert.match(h, /<link rel="stylesheet" href="\/games\/game-template\.css\?v=3">/, `${g} 缺模板 CSS`);
     assert.match(h, /<script[^>]+src="\/games\/game-template\.js\?v=1"[^>]*>/, `${g} 缺模板 JS`);
     assert.match(h, /<body[^>]*class="[^"]*\bgt-page\b[^"]*"[^>]*data-game-id="[^"]+"/, `${g} body 缺 gt-page/data-game-id`);
     assert.equal((h.match(/class="gt-title"/g) || []).length, 1, `${g} 唯一 .gt-title`);
@@ -40,7 +40,7 @@ test("13 页统一模板：结构/唯一标题/唯一返回/两张信息卡/4 �
 test("13 页模板细节：联机入口唯一挂载 / 规则入口 / 统计与玩法脚本未被移除", () => {
   for (const g of ONLINE) {
     const h = read(`games/${g}.html`);
-    assert.match(h, /\/js\/online-client\.js\?v=5/, `${g} 缺 online-client v5`);
+    assert.match(h, /\/js\/online-client\.js\?v=6/, `${g} 缺 online-client v5`);
     assert.match(h, /MMOnline\.mount|online-client/, `${g} 联机挂载`);
     assert.equal((h.match(/class="mm-online-entry"/g) || []).length <= 1, true, `${g} 联机入口最多一个静态挂载`);
   }
@@ -60,9 +60,15 @@ test("13 页模板细节：联机入口唯一挂载 / 规则入口 / 统计与�
 test("统一模板 CSS 处理重复面包屑/返回入口与按钮/信息卡组件", () => {
   const css = read("games/game-template.css");
   assert.match(css, /body\.gt-page \.mm-crumbs \{ display: none !important; \}/, "隐藏 site-shell 重复面包屑");
-  for (const cls of [".gt-shell", ".gt-topline", ".gt-back", ".gt-hero", ".gt-title", ".gt-mode", ".gt-actions", ".gt-play", ".gt-card", ".gt-status-bar", ".gt-controls", ".gt-btn", ".gt-btn--primary", ".gt-btn--gold", ".gt-btn--danger", ".gt-btn--teal", ".gt-btn--soft", ".gt-info", ".gt-info-card", ".gt-stat-grid", ".gt-stat", ".gt-rules-list", ".gt-tagline"]) {
+  for (const cls of [".gt-shell", ".gt-topline", ".gt-back", ".gt-hero", ".gt-title", ".gt-mode", ".gt-actions", ".gt-play", ".gt-card", ".gt-status-bar", ".gt-controls", ".gt-info", ".gt-info-card", ".gt-stat-grid", ".gt-stat", ".gt-rules-list", ".gt-tagline"]) {
     assert.ok(css.includes(cls), "模板 CSS 缺 " + cls);
   }
+  // 第十二轮：全部按钮外观/颜色收敛到 game-buttons.css（单一 token 来源）；模板只留布局
+  const btns = read("games/game-buttons.css");
+  for (const must of [".mmg-btn", "--mmg-btn-h: 44px", "--mmg-btn-bg:", "--mmg-btn-ink:", "--mmg-btn-radius:", "--mmg-btn-icon-size:", "--mmg-btn-focus:", "body.gt-page:not(.dark-mode)"]) {
+    assert.ok(btns.includes(must), "统一按钮 CSS 缺 " + must);
+  }
+  assert.ok(!/\.gt-btn\s*\{[^}]*(?:background|color:|border-radius)/.test(css), "game-template.css 不应再定义 .gt-btn 外观（已迁到 game-buttons.css）");
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(read("games/game-ui.js"), /closest\("\.gt-actions, \.gt-controls"\)/, "game-ui 不再给模板内层强制对齐");
 });
@@ -82,20 +88,20 @@ test("页脚贴底：mm-page / mmg-page 纵向 flex + footer margin-top auto", (
   assert.match(gl, /body\.mmg-page > \.mm-footer \{[^}]*margin-top:\s*auto/s);
 });
 
-test("SW：CORE 25 项最小外壳 + 缓存优先/后台更新 + main 注册 v157", () => {
+test("SW：CORE 最小外壳 + 缓存优先/后台更新 + main 注册 v158", () => {
   const sw = read("sw.js");
-  assert.match(sw, /const CACHE_NAME = "maomao-v157"/);
+  assert.match(sw, /const CACHE_NAME = "maomao-v158"/);
   const core = /CORE_ASSETS = \[([\s\S]*?)\n\];/.exec(sw)[1];
   const items = [...core.matchAll(/^\s*"([^"]+)"/gm)].map((m) => m[1]);
   assert.ok(items.length >= 20 && items.length <= 40, "CORE 项数 20–40，实际 " + items.length);
   assert.ok(!items.some((u) => u.startsWith("/assets/")), "CORE 不预缓存 /assets/");
-  assert.ok(!items.some((u) => u.startsWith("/games/") && !u.startsWith("/games/game-registry.js") && !u.startsWith("/games/game-template.")), "CORE 只保留模板/注册表共享文件，不预缓存游戏页");
-  for (const must of ["/games/game-template.css?v=2", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=28", "/site-config.js?v=11", "/site-shell.js?v=35", "/main.js?v=62"]) {
+  assert.ok(!items.some((u) => u.startsWith("/games/") && !u.startsWith("/games/game-registry.js") && !u.startsWith("/games/game-template.") && !u.startsWith("/games/game-buttons.css")), "CORE 只保留模板/注册表/按钮共享文件，不预缓存游戏页");
+  for (const must of ["/games/game-template.css?v=3", "/games/game-buttons.css?v=1", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=29", "/site-icons.css?v=2", "/site-config.js?v=11", "/site-shell.js?v=35", "/main.js?v=63"]) {
     assert.ok(items.includes(must), "CORE 缺 " + must);
   }
   assert.ok(!/setTimeout\([^)]*1200/.test(sw), "导航不再固定 1.2s 竞速");
   assert.match(sw, /caches\.match\(req\)|caches\.match\([^)]*\)/, "导航先查缓存");
-  assert.match(read("main.js"), /navigator\.serviceWorker\.register\("\/sw\.js\?v=157"/);
+  assert.match(read("main.js"), /navigator\.serviceWorker\.register\("\/sw\.js\?v=158"/);
 });
 
 test("公告/visit-log/Firebase 懒加载与骨架接入", () => {
@@ -117,9 +123,10 @@ test("公告/visit-log/Firebase 懒加载与骨架接入", () => {
 
 test("共享资源版本与引用一致（页面引用 = 当前版本；旧 v 号不再出现）", () => {
   const versions = {
-    "site-system.css": 28, "site-config.js": 11, "site-shell.js": 35, "game-layout.css": 4,
-    "online-client.js": 5, "mm-transitions.js": 5, "visit-log.js": 2, "main.js": 62,
-    "game-registry.js": 1, "game-template.css": 2, "game-template.js": 1,
+    "site-system.css": 29, "site-config.js": 11, "site-shell.js": 35, "game-layout.css": 5,
+    "online-client.js": 6, "mm-transitions.js": 5, "visit-log.js": 2, "main.js": 63,
+    "game-registry.js": 1, "game-template.css": 3, "game-template.js": 1,
+    "game-buttons.css": 1, "site-icons.css": 2,
     "site-skeleton.css": 1, "js/site-skeleton.js": 1, "report.js": 8, "site-pages.css": 23,
   };
   for (const [file, v] of Object.entries(versions)) {
