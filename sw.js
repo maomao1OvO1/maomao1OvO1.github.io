@@ -62,7 +62,7 @@ const CORE_ASSETS = [                      // 预缓存清单（第十一轮：�
     "/main.js?v=63",                      // 首页交互脚本（SW 新版本提示；注册 /sw.js?v=158 由发布收口同步）
     "/gate.js?v=6",                       // 站点门禁合集（设备提示 + 反爬）
     "/games/game-template.css?v=3",      // 13 游戏页统一页面模板样式（外壳/信息卡；按钮外观已迁到 game-buttons.css）
-    "/games/game-buttons.css?v=1",       // 13 游戏页统一按钮 token/外观/图标（第十二轮：唯一颜色来源，按需缓存）
+    "/games/game-buttons.css?v=2",       // 13 游戏页统一按钮 token/外观/图标（第十二轮：唯一颜色来源，按需缓存）
     "/games/game-template.js?v=1",       // 模板元数据小助手（模式标签/名称/图标回退）
     "/site-skeleton.css?v=1",             // 共享骨架屏（排行榜/联机/博客/后台/首页大厅）
     "/js/site-skeleton.js?v=1",           // 共享骨架 API（MMSkeleton）

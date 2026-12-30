@@ -96,7 +96,7 @@ test("SW：CORE 最小外壳 + 缓存优先/后台更新 + main 注册 v158", ()
   assert.ok(items.length >= 20 && items.length <= 40, "CORE 项数 20–40，实际 " + items.length);
   assert.ok(!items.some((u) => u.startsWith("/assets/")), "CORE 不预缓存 /assets/");
   assert.ok(!items.some((u) => u.startsWith("/games/") && !u.startsWith("/games/game-registry.js") && !u.startsWith("/games/game-template.") && !u.startsWith("/games/game-buttons.css")), "CORE 只保留模板/注册表/按钮共享文件，不预缓存游戏页");
-  for (const must of ["/games/game-template.css?v=3", "/games/game-buttons.css?v=1", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=29", "/site-icons.css?v=2", "/site-config.js?v=11", "/site-shell.js?v=35", "/main.js?v=63"]) {
+  for (const must of ["/games/game-template.css?v=3", "/games/game-buttons.css?v=2", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=29", "/site-icons.css?v=2", "/site-config.js?v=11", "/site-shell.js?v=35", "/main.js?v=63"]) {
     assert.ok(items.includes(must), "CORE 缺 " + must);
   }
   assert.ok(!/setTimeout\([^)]*1200/.test(sw), "导航不再固定 1.2s 竞速");
@@ -126,7 +126,7 @@ test("共享资源版本与引用一致（页面引用 = 当前版本；旧 v �
     "site-system.css": 29, "site-config.js": 11, "site-shell.js": 35, "game-layout.css": 5,
     "online-client.js": 6, "mm-transitions.js": 5, "visit-log.js": 2, "main.js": 63,
     "game-registry.js": 1, "game-template.css": 3, "game-template.js": 1,
-    "game-buttons.css": 1, "site-icons.css": 2,
+    "game-buttons.css": 2, "site-icons.css": 2,
     "site-skeleton.css": 1, "js/site-skeleton.js": 1, "report.js": 8, "site-pages.css": 23,
   };
   for (const [file, v] of Object.entries(versions)) {
