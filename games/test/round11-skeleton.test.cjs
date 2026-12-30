@@ -498,11 +498,11 @@ test('浏览器：online-client 联机弹窗加载骨架与房间等待骨架（
 test('浏览器：blog 骨架→卡片、错误+重试、无永久骨架；390 无溢出', async (t) => {
   const b = await getBrowser(t); if (!b) return;
   const baseUrl = await ensureServer();
-  const slow = await openPage(b, { blogDelay: 4000, viewport: { width: 390, height: 844 } });
+  const slow = await openPage(b, { blogDelay: 6500, viewport: { width: 390, height: 844 } });
   try {
     await slow.page.goto(baseUrl + '/blog/', { waitUntil: 'domcontentloaded' });
     await slow.page.waitForSelector('#blogSkeleton .blog-skeleton-card', { timeout: 8000 });
-    await slow.page.waitForTimeout(220);
+    await slow.page.waitForTimeout(80);
     const sk = await slow.page.evaluate(() => {
       const sk = document.getElementById('blogSkeleton');
       return { cards: sk.querySelectorAll('.blog-skeleton-card').length, hidden: sk.getAttribute('aria-hidden'), visible: sk.getClientRects().length > 0, busy: document.getElementById('blogList').getAttribute('aria-busy'), errorHidden: document.getElementById('blogLoadError').hidden, emptyHidden: document.getElementById('blogEmpty').hidden };
@@ -510,7 +510,7 @@ test('浏览器：blog 骨架→卡片、错误+重试、无永久骨架；390 �
     assert.equal(sk.cards, 3); assert.equal(sk.hidden, 'true'); assert.equal(sk.visible, true); assert.equal(sk.busy, 'true');
     assert.equal(sk.errorHidden, true); assert.equal(sk.emptyHidden, true, '加载中不得闪出空态');
     if (SHOT_DIR) await shot(slow.page, 'blog-skeleton-390.png');
-    await slow.page.waitForFunction(() => document.querySelectorAll('#blogList .blog-card').length >= 2 && !document.getElementById('blogSkeleton'), null, { timeout: 12000 });
+    await slow.page.waitForFunction(() => document.querySelectorAll('#blogList .blog-card').length >= 2 && !document.getElementById('blogSkeleton'), null, { timeout: 18000 });
     const done = await slow.page.evaluate(() => ({ cards: document.querySelectorAll('#blogList .blog-card').length, busy: document.getElementById('blogList').getAttribute('aria-busy'), errorHidden: document.getElementById('blogLoadError').hidden, emptyHidden: document.getElementById('blogEmpty').hidden }));
     assert.equal(done.cards, 2); assert.equal(done.busy, 'false'); assert.equal(done.errorHidden, true); assert.equal(done.emptyHidden, true);
     assert.equal(await noOverflow(slow.page), true, '390 无横向溢出');

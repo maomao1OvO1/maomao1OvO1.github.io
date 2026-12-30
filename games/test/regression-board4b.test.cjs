@@ -28,7 +28,7 @@ const XiangqiRules = require("../xiangqi-rules.js");
 
 /* 从源码里按函数名截出一个完整 function 声明（处理注释/字符串/模板/正则），与 regression-board4 同款。 */
 function extractFunction(src, name) {
-  const match = new RegExp("function\\s+" + name + "\\s*\\(").exec(src);
+  const match = new RegExp("(?:async\\s+)?function\\s+" + name + "\\s*\\(").exec(src);
   if (!match) throw new Error("未找到内联函数：" + name);
   function regexCanStart(index) {
     let i = index - 1;
@@ -276,6 +276,8 @@ function newGoResignContext(state = {}) {
     window: {
       GameSFX: { play(name) { calls.sfx.push(String(name)); } },
       setTimeout(fn, ms) { calls.timers.push({ fn, ms }); return calls.timers.length; },
+      // 2026-12-30 第十六轮：认输确认改为页内 MMDialog.confirm（异步 Promise<boolean>）；旧 confirm 同步桩仅保留记录用途。
+      MMDialog: { confirm(msg) { calls.confirm.push(String(msg)); return Promise.resolve(sandbox.confirmResult); } },
     },
     ...state,
   };
@@ -284,9 +286,9 @@ function newGoResignContext(state = {}) {
   return { sandbox, calls, btn };
 }
 
-test("围棋：双人模式本地认输——当前行棋方黑方认输，白方胜，只结算/上报一次，终局后禁用", () => {
+test("围棋：双人模式本地认输——当前行棋方黑方认输，白方胜，只结算/上报一次，终局后禁用", async () => {
   const { sandbox, calls, btn } = newGoResignContext({ turn: "black", score: { black: 7.5, white: 2 } });
-  sandbox.resignGame();
+  await sandbox.resignGame();
   assert.equal(calls.confirm.length, 1);
   assert.match(calls.confirm[0], /当前行棋方（黑方）认输/);
   assert.equal(sandbox.gameOver, true);
@@ -303,25 +305,25 @@ test("围棋：双人模式本地认输——当前行棋方黑方认输，白�
   calls.timers[0].fn();
   assert.ok(calls.sfx.includes("go/win"), "双人模式认输局终局音为 win");
 
-  sandbox.resignGame(); // 再点一次（或双击的第二下）
+  await sandbox.resignGame(); // 再点一次（或双击的第二下）
   assert.equal(calls.confirm.length, 1, "终局后不再弹确认框");
   assert.equal(calls.report.length, 1, "不得重复上报");
   assert.equal(calls.record.length, 1, "不得重复记胜");
   assert.equal(calls.cancel, 1, "不得再取消/结算");
 });
 
-test("围棋：双人模式轮到白方时由白方认输，黑方胜，按黑方分数上报", () => {
+test("围棋：双人模式轮到白方时由白方认输，黑方胜，按黑方分数上报", async () => {
   const { sandbox, calls } = newGoResignContext({ turn: "white", score: { black: 10, white: 3.5 } });
-  sandbox.resignGame();
+  await sandbox.resignGame();
   assert.match(calls.confirm[0], /当前行棋方（白方）认输/);
   assert.match(calls.statuses[0], /白方认输，黑方获胜/);
   assert.deepEqual(calls.report, [["go", 10]]);
   assert.deepEqual(calls.record, [1]);
 });
 
-test("围棋：认输确认框点取消不改变棋局，也不上报", () => {
+test("围棋：认输确认框点取消不改变棋局，也不上报", async () => {
   const { sandbox, calls, btn } = newGoResignContext({ confirmResult: false });
-  sandbox.resignGame();
+  await sandbox.resignGame();
   assert.equal(calls.confirm.length, 1);
   assert.equal(sandbox.gameOver, false);
   assert.equal(sandbox.passCount, 1);
@@ -332,13 +334,13 @@ test("围棋：认输确认框点取消不改变棋局，也不上报", () => {
   assert.equal(btn.disabled, false, "取消后按钮保持可用");
 });
 
-test("围棋：人机模式玩家认输判 AI 获胜，不记本地胜场/不上报，终局音 lose", () => {
+test("围棋：人机模式玩家认输判 AI 获胜，不记本地胜场/不上报，终局音 lose", async () => {
   for (const [mode, playerColor, resignerName, winnerName] of [
     ["普通AI", "white", "白方", "黑方"],
     ["最强AI", "black", "黑方", "白方"],
   ]) {
     const { sandbox, calls, btn } = newGoResignContext({ mode, playerColor });
-    sandbox.resignGame();
+    await sandbox.resignGame();
     assert.match(calls.confirm[0], /AI 获胜/);
     assert.match(calls.statuses[0], new RegExp(resignerName + "认输，" + winnerName + "获胜"));
     assert.equal(sandbox.gameOver, true);
@@ -351,9 +353,9 @@ test("围棋：人机模式玩家认输判 AI 获胜，不记本地胜场/不上
   }
 });
 
-test("围棋：联机中 resignGame 直接返回（认输走共享对局条），本地不改状态", () => {
+test("围棋：联机中 resignGame 直接返回（认输走共享对局条），本地不改状态", async () => {
   const { sandbox, calls } = newGoResignContext({ online: { active: true } });
-  sandbox.resignGame();
+  await sandbox.resignGame();
   assert.equal(calls.confirm.length, 0);
   assert.equal(sandbox.gameOver, false);
   assert.equal(calls.report.length + calls.record.length + calls.cancel, 0);

@@ -26,7 +26,7 @@ const CHESS_HTML = fs.readFileSync(path.join(ROOT, 'games', 'chess.html'), 'utf8
  * 用状态机跳过注释、字符串、模板字符串和正则字面量，再按花括号配对；只支持本仓库这两个页面的写法，
  * 不支持把函数名写进字符串之类的动态情况。找不到函数会抛错，提醒同步测试清单。 */
 function extractFunction(src, name) {
-  const match = new RegExp('function\\s+' + name + '\\s*\\(').exec(src);
+  const match = new RegExp('(?:async\\s+)?function\\s+' + name + '\\s*\\(').exec(src);
   if (!match) throw new Error('未找到内联函数：' + name);
 
   // 判断当前位置的 / 是否开始一个正则字面量（而不是除号）：看前一个有效字符/关键字。
@@ -224,7 +224,7 @@ test('围棋：连续两次停手只结算并上报一次，再点也不会重�
 
 // 逼和/将死判定需要真实的走法生成与将军判断；只把界面/上报换成桩。
 const CHESS_CODE = loadFunctions(CHESS_HTML, [
-  'finishMove', 'boardToFEN', 'color', 'check', 'findKing', 'isAttacked', 'clearPath',
+  'chessNotify', 'finishMove', 'boardToFEN', 'color', 'check', 'findKing', 'isAttacked', 'clearPath',
   'getMoves', 'addMove', 'lineMove', 'pawnMove', 'simulateMove', 'isLegalMove', 'noLegalMove',
   'isInsufficientMaterial', 'isCastlingMove',
 ]);

@@ -372,7 +372,7 @@ test('浏览器：五子棋/井字棋/国际象棋/围棋 悔棋（双人、AI �
     await p.locator('button[onclick^="toggleAIFirst"]').click();
     await p.waitForFunction(() => turn === 'white' && boardData.flat().filter(Boolean).length === 1, null, { timeout: 20000 });
     assert.equal(await p.locator('#undoBtn').isDisabled(), true, '围棋 AI 先手开场未轮到玩家时悔棋禁用');
-    await cellAt(9, 9).click(); await p.waitForFunction(() => turn === 'black' && boardData.flat().filter(Boolean).length === 2, null, { timeout: 20000 });
+    await cellAt(0, 0).click(); await p.waitForFunction(() => turn === 'black' && boardData.flat().filter(Boolean).length === 2, null, { timeout: 20000 }); // AI 先手随机在中心 10 点之一，玩家改点角上保证空位
     await p.locator('#undoBtn').click(); await p.waitForTimeout(100);
     r = await p.evaluate(() => ({ stones: boardData.flat().filter(Boolean).length, turn, dis: document.getElementById('undoBtn').disabled }));
     assert.equal(r.stones, 1, '围棋 AI 模式悔棋应回到 AI 先手开场'); assert.equal(r.turn, 'white'); assert.equal(r.dis, true);
@@ -466,7 +466,9 @@ test('浏览器：象棋本地 AI（模式切换、AI 先手执红、思考锁�
   // 终局禁用悔棋
   assert.equal(await p.locator('#undoBtn').isDisabled(), true, '象棋终局后悔棋应禁用');
   // 重置统计：清空本地战绩，不影响当前终局棋局与模式
-  await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(200);
+  await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(150);
+  assert.equal(await p.locator('.mm-icon-alert-title').textContent(), '请确认');
+  await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(200);
   s = await snap();
   assert.equal(s.stats.finished, 0); assert.equal(s.statsKeyPresent, false);
   assert.equal(s.finished, true, '重置统计不得回滚当前棋局'); assert.equal(s.mode, 'normal', '重置统计不得改模式');
@@ -496,11 +498,13 @@ test('浏览器：三个重置统计按钮（取消不清、确认清键刷新�
     const beforeReq = reqs.length;
     accept.v = false;
     await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(150);
+    await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(100);
     let r = await p.evaluate(() => ({ key: localStorage.getItem('xiangqi_stats_v1'), hints: localStorage.getItem('xiangqi_hints_v1'), keep: localStorage.getItem('xq_unrelated_keep'), ui: document.getElementById('statFinished').textContent }));
     assert.ok(r.key && r.key.includes('"finished":3'), '取消不应清统计键'); assert.equal(r.ui, '3'); assert.equal(r.hints, '0'); assert.equal(r.keep, 'keep');
     assert.deepEqual(dataRequestsSince(reqs, beforeReq), [], '取消重置不应发数据请求');
     accept.v = true;
-    await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(200);
+    await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(150);
+    await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(200);
     r = await p.evaluate(() => ({ key: localStorage.getItem('xiangqi_stats_v1'), hints: localStorage.getItem('xiangqi_hints_v1'), keep: localStorage.getItem('xq_unrelated_keep'), ui: document.getElementById('statFinished').textContent, last: document.getElementById('lastResult').textContent, note: document.getElementById('moveMessage').textContent, snap: window.MMXiangqiDebug.snapshot() }));
     assert.equal(r.key, null, '确认后应清掉 xiangqi_stats_v1');
     assert.equal(r.hints, '0', 'hints 设置不能被重置统计清掉');
@@ -526,9 +530,11 @@ test('浏览器：三个重置统计按钮（取消不清、确认清键刷新�
     assert.equal(before.stats, '5');
     const beforeReq = reqs.length;
     accept.v = false; await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(150);
+    await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(100);
     let r = await p.evaluate(() => ({ key: localStorage.getItem('junqi_stats_v1'), ui: document.getElementById('jqStatGames').textContent, ctrl: document.getElementById('resetStatsBtn').disabled }));
     assert.ok(r.key && r.key.includes('"games":5'), '取消不应清统计键'); assert.equal(r.ui, '5'); assert.equal(r.ctrl, false, '本地重置统计应可用');
-    accept.v = true; await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(200);
+    accept.v = true; await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(150);
+    await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(200);
     r = await p.evaluate(() => ({
       key: localStorage.getItem('junqi_stats_v1'), keep: localStorage.getItem('jq_unrelated_keep'),
       ui: document.getElementById('jqStatGames').textContent, txt: document.getElementById('jq-stats').textContent,
@@ -564,9 +570,11 @@ test('浏览器：三个重置统计按钮（取消不清、确认清键刷新�
     assert.equal(before.ui, '2'); assert.ok(before.last.includes('甲'));
     const beforeReq = reqs.length;
     accept.v = false; await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(150);
+    await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(100);
     let r = await p.evaluate(() => ({ recs: localStorage.getItem('monopoly_records_v1'), ui: document.getElementById('mpStatGames').textContent }));
     assert.ok(r.recs && r.recs.includes('甲'), '取消不应清记录'); assert.equal(r.ui, '2');
-    accept.v = true; await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(200);
+    accept.v = true; await p.locator('#resetStatsBtn').click(); await p.waitForTimeout(150);
+    await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(200);
     r = await p.evaluate(() => ({
       recs: localStorage.getItem('monopoly_records_v1'), settings: localStorage.getItem('monopoly_settings_v1'), keep: localStorage.getItem('mp_unrelated_keep'),
       ui: document.getElementById('mpStatGames').textContent, last: document.getElementById('localRecordLine').textContent,

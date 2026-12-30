@@ -364,6 +364,9 @@ test('真实浏览器：4 页主要玩法、规则开合与联机弹窗（X/Esc�
       await page.getByRole('button', { name: '重新开始', exact: true }).click();
       await page.waitForTimeout(500);
       await page.locator('#goResignBtn').click();
+      await page.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 });
+      assert.match(await page.locator('.mm-icon-alert-title').textContent(), /请确认/);
+      await page.locator('.mm-icon-alert-ok').click();
       await page.waitForTimeout(500);
       assert.match(await page.locator('#status').innerText(), /认输|胜/, '围棋本地认输');
       await rulesAndOnline(page, 'go', 'go-rules');

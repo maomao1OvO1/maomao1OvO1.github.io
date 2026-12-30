@@ -267,8 +267,9 @@ test('飞行棋真实浏览器回归：2 人局认输行为不变、结果面板
     assert.match(rulesText, /不改变胜负判定、本地战绩（只记胜者）或任何排行榜口径/);
     await page.locator('#rulesDoneBtn').click();
     // 2 人局当前行动者（红方）认输 → 黄方胜，仍立即结束
-    page.on('dialog', (d) => d.accept());
     await page.locator('#resignBtn').click();
+    await page.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 });
+    await page.locator('.mm-icon-alert-ok').click();
     await page.waitForFunction(() => window.AirplanePage.getState().phase === 'over');
     const res = await page.evaluate(() => {
       const st = window.AirplanePage.getState();

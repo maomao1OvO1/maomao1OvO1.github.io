@@ -17,7 +17,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const GOMOKU_HTML = fs.readFileSync(path.join(ROOT, 'games', 'gomoku.html'), 'utf8');
 
 function extractFunction(src, name) {
-  const match = new RegExp('function\\s+' + name + '\\s*\\(').exec(src);
+  const match = new RegExp('(?:async\\s+)?function\\s+' + name + '\\s*\\(').exec(src);
   if (!match) throw new Error('未找到内联函数：' + name);
 
   // 判断当前位置的 / 是否开始一个正则字面量（而不是除号）：看前一个有效字符/关键字。

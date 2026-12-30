@@ -5,7 +5,8 @@
      · 五子棋：满盘且最后一手不成五 → 和棋（gameEnd=true、提示和棋、不再切回合/AI、不记胜场）；
      · 围棋：简易打劫只认“提一子且提子方为单子”；提子方连成多子时对方可合法回提（倒扑/非劫形），
        同时真实单子劫仍被禁止立即回提；
-     · 国际象棋：AI 升变不弹 prompt，普通 AI 自动升后、Stockfish 按 UCI 升变字母；真人升变仍弹 prompt；
+     · 国际象棋：AI 升变不弹窗，普通 AI 自动升后、Stockfish 按 UCI 升变字母；真人升变用页内 MMDialog.choice（浏览器测试），
+       无弹窗层的 Node vm 沙箱按默认升后；
        Stockfish Worker 加载失败会终止坏 Worker、标记失败并在 AI 回合改走普通 AI（不再停在“思考中”）；
        易位分支与普通走子一样含 50 步/重复/子力不足判和检查（源码门禁 + 浏览器审计另行覆盖）。
    【运行方式】仓库根目录：node --test --test-isolation=none games/test/regression-board4.test.cjs
@@ -24,7 +25,7 @@ const CHESS_HTML = read("games/chess.html");
 
 /* 从 HTML 源码里按函数名截出一个完整 function 声明（处理注释/字符串/模板/正则）。 */
 function extractFunction(src, name) {
-  const match = new RegExp("function\\s+" + name + "\\s*\\(").exec(src);
+  const match = new RegExp("(?:async\\s+)?function\\s+" + name + "\\s*\\(").exec(src);
   if (!match) throw new Error("未找到内联函数：" + name);
   function regexCanStart(index) {
     let i = index - 1;
@@ -213,7 +214,7 @@ test("围棋：真实单子劫仍禁止立即回提，中间落子后解除", ()
 
 /* ============================== 国际象棋 ============================== */
 const CHESS_FINISH_CODE = loadFunctions(CHESS_HTML, [
-  "finishMove", "boardToFEN", "color", "check", "findKing", "isAttacked", "clearPath",
+  "chessNotify", "finishMove", "boardToFEN", "color", "check", "findKing", "isAttacked", "clearPath",
   "getMoves", "addMove", "lineMove", "pawnMove", "simulateMove", "isLegalMove", "noLegalMove",
   "isInsufficientMaterial", "isCastlingMove",
 ]);
@@ -315,16 +316,16 @@ test("国际象棋：Stockfish 升变按 UCI 字母（q/r/b/n）且不弹 prompt
   }
 });
 
-test("国际象棋：真人升变仍弹 prompt 并按输入升变", () => {
+test("国际象棋：真人升变在无弹窗层的 vm 沙箱按默认升后（浏览器仍由 MMDialog.choice 四选一）", () => {
   const { sandbox, calls } = newChessFinishContext({
     board: promotionPosition(),
     turn: "white",
     animFrom: [6, 0], animTo: [7, 0], animPiece: "♟", animCaptured: "",
-    animByAI: false, prompt() { calls.prompt.push("asked"); return "R"; },
+    animByAI: false,
   });
   sandbox.finishMove();
-  assert.equal(sandbox.board[7][0], "♜");
-  assert.equal(calls.prompt.length, 1);
+  assert.equal(sandbox.board[7][0], "♛", "无 window.MMDialog 的规则沙箱默认升后，不再调用原生 prompt");
+  assert.equal(calls.prompt.length, 0, "不得再调用原生 prompt");
 });
 
 const STOCKFISH_FALLBACK_CODE = loadFunctions(CHESS_HTML, ["stockfishFallback"]);
