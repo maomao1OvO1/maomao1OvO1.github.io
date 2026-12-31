@@ -325,9 +325,17 @@ python3 -m http.server 3000 --bind 127.0.0.1
 # 1) 改过的 JS 语法检查
 node --check 某个文件.js
 
-# 2) 小游戏/前端回归 + 浏览器测试（不联网、不写 Firestore；Android Node 24 用 --test-isolation=none）
-#    Playwright 用例需要本机 playwright-core，缺失时自动 skip；2026-12-31 本轮相关测试：visit-log-v20 5/5、site-status-v18 6/6、dialog-public-v16/owner-auth-v17/round11-*/dialog-component-v16/build-blog-v19 批量 42/42；全量 363 项本轮未完整跑完，不作全量通过声明
-node --test-isolation=none --test games/test/*.test.cjs
+# 2) 小游戏/前端回归 + 浏览器测试（不联网、不写 Firestore）
+#    Playwright 用例需要本机 playwright-core：设 PLAYWRIGHT_CORE 指向安装目录（缺失时自动 skip）；
+#    飞行棋/军旗的前后端规则与浏览器回归另需 maomao-admin-api 副本：设 MAOMAO_ADMIN_API 指向它（缺失时这 5 项自动 skip）。
+#    Android/Termux Node 24：node --test-isolation=none --test games/test/*.test.cjs
+#    2026-12-31 晚 PC（Windows / Node 24.22.3 / Firefox 162 / playwright-core 1.66.1）复核：40 个测试文件逐文件单独起 node 进程串行运行，
+#    合计 tests 363 / pass 363 / fail 0 / cancelled 0 / skipped 0（其中 owner-auth-v17、round11-skeleton 慢机首次各偶发 1 项时序失败，重跑通过）。
+#    Windows/低配电脑请逐文件单独跑（每个文件跑完即退出、无头浏览器随之关闭；不要用 --test-isolation=none 把 40 个文件塞进同一进程，
+#    进程内累积的浏览器/定时器会让后半程变慢、偶发时序超时）：
+#      Get-ChildItem games/test/*.test.cjs | ForEach-Object { node --test-isolation=none --test $_.FullName; if ($LASTEXITCODE -ne 0) { break } }
+#    build-blog 逐字节比对用例要求工作区为 LF 换行：Windows 若全局 core.autocrlf=true，请先在克隆里 git config core.autocrlf false &&
+#    git config core.eol lf 并重新检出（否则仓库生成页变 CRLF、生成器写 LF 会误报“应与当前生成页逐字节一致”）。
 
 # 3) Firestore 规则 Emulator 单测（只连 127.0.0.1:8089 + demo-maomao，不碰真实 Firestore）
 #    需 Firebase CLI 与 Java 25（firebase-tools 16 要求）；2026-12-31 实跑 34/34 PASS
@@ -402,7 +410,7 @@ git diff --check
 
 ## ✅ 当前验收与发布状态（2026-12-31）
 
-- **已上线且已核对**：前端 `main` 最新提交与此仓库一致；后端 `maomao-admin-api` 当前线上 build `sec-20261231-4`（`/api/health` 实测）。线上 `/owner/` 加载最新 owner 脚本与 `owner/visit-log.js?v=5`，`/sw.js` 为 `maomao-v166`；主页实测 `site-shell.js?v=37`、`main.js?v=71`、`login.js?v=33`，页脚只保留一个真实状态（`data-site-status` 数量 1，不显示“当前：live”），显示“站点：在线”，探针 `HEAD /status.json` 返回 200；`/owner/` 同样只有一个站点状态；`/blog/` 实测主题首帧同步、内联 critical CSS、favicon 与 `aria-busy`/骨架收尾，`/blog/2026-12-29-site-art/` 的 favicon/站名与 `sitemap.xml` 的 2026-12-31 更新均已上线；`/owner/` 脚本 owner.js v19 / owner-nav v5 / owner-security v1 / api-tokens v1 与两个新面板存在，无 pageerror、无横向溢出（2026-12-31 部署后 Playwright 核对）。本地新增页脚探针、build-blog 生成器、硬件/摄像头禁用存储主题读取测试与 Firestore Emulator 规则单测通过；前端全量 `games/test/*.test.cjs` **356/356 通过**（0 fail / 0 skip，约 19.4 分钟；含 build-blog-v19 3 项、theme-storage-v19 2 项、owner-auth-v17 10 项），后端 `npm test` **59/59 通过**，Firestore Emulator 规则单测 **34/34 通过**。
+- **已上线且已核对**：前端 `main` 最新提交与此仓库一致；后端 `maomao-admin-api` 当前线上 build `sec-20261231-4`（`/api/health` 实测）。线上 `/owner/` 加载最新 owner 脚本与 `owner/visit-log.js?v=5`，`/sw.js` 为 `maomao-v166`；主页实测 `site-shell.js?v=37`、`main.js?v=71`、`login.js?v=33`，页脚只保留一个真实状态（`data-site-status` 数量 1，不显示“当前：live”），显示“站点：在线”，探针 `HEAD /status.json` 返回 200；`/owner/` 同样只有一个站点状态；`/blog/` 实测主题首帧同步、内联 critical CSS、favicon 与 `aria-busy`/骨架收尾，`/blog/2026-12-29-site-art/` 的 favicon/站名与 `sitemap.xml` 的 2026-12-31 更新均已上线；`/owner/` 脚本 owner.js v19 / owner-nav v5 / owner-security v1 / api-tokens v1 与两个新面板存在，无 pageerror、无横向溢出（2026-12-31 部署后 Playwright 核对）。本地新增页脚探针、build-blog 生成器、硬件/摄像头禁用存储主题读取测试与 Firestore Emulator 规则单测通过；**2026-12-31 晚 PC 全量复核**（Windows / Node 24.22.3 / Firefox 162 / playwright-core 1.66.1；40 个 `games/test/*.test.cjs` 逐文件单独进程串行运行）：合计 **tests 363 / pass 363 / fail 0 / cancelled 0 / skipped 0**（含 build-blog-v19 3 项、theme-storage-v19 2 项、owner-auth-v17 10 项、round11-skeleton 12 项等；其中 owner-auth-v17、round11-skeleton 慢机首次各偶发 1 项时序失败、重跑通过；单进程一次合跑 40 个文件仍偶发慢机时序超时，故以逐文件复核为准，运行方式见上方第 328 行附近注释），后端 `npm test` **59/59 通过**，Firestore Emulator 规则单测 **34/34 通过**。
 - **已有真实记录但仍需区分范围**：站长已确认真实 Passkey 登录成功（修复 credential ID 编码与 Custom Token 声明后）；真实 API Token 只读业务接口 200、管理接口 403、撤销后 401；公开联机榜只读 GET 返回 4 个空榜；新建的 `scripts/test-firestore-rules.cjs` 在 Emulator 中 34/34 通过（**仅 Emulator，不是线上**）。
 - **仓库已改但未发布**：`firestore.rules` 自 2026-12-25 后未发布；待发布 `tictactoe` 白名单、`visit_logs`/`owner_*` 显式拒绝、`isOwner()` 的 `ownerPasskey` 通道。**本机没有 Firebase 发布凭据**；Emulator/JDK 25/Firebase CLI 已安装并实跑，发布步骤见 [`docs/firestore-rules.md`](./docs/firestore-rules.md)。在发布前，tictactoe 本地成绩上报有被旧规则拒绝的风险（未写真实成绩验证）。
 - **代码写了但未通过真实环境验收**：移除邮箱密码 provider 后的 Passkey-only 登录/刷新、Google/GitHub 备用、旧会话失效、Passkey-only Firestore 直写；旧通行密钥删除最终结果（需站长确认）；API Token 写 scope/过期/全部撤销/管理 UI 全流程；普通账号重新登录与忘记密码真实邮件；站长中心真实 Firestore 写入、访问记录删除/清空；真实账号联机胜局/Firestore 事务与索引/多设备；真机 TTS 170MB、微信/QQ 分享抓取、TalkBack/Safari/iOS/微信浏览器、真实 4G/桌面 Lighthouse、SW 线上旧缓存升级、新 4 款音效真实试听。
