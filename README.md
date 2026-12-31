@@ -402,7 +402,7 @@ git diff --check
 
 ## ✅ 当前验收与发布状态（2026-12-31）
 
-- **已上线且已核对**：前端 `main` 最新提交与此仓库一致；后端 `maomao-admin-api` 当前线上 build `sec-20261231-4`（`/api/health` 实测）。线上 `/owner/` 加载最新 owner 脚本，`/sw.js` 为 `maomao-v164`（发布页脚探针后以最终核对为准）。本地新增页脚探针测试与 Firestore Emulator 规则单测通过；前端全量 `games/test/*.test.cjs` **350/350 通过**（0 fail / 0 skip，约 16.1 分钟），后端 `npm test` **59/59 通过**，Firestore Emulator 规则单测 **34/34 通过**。
+- **已上线且已核对**：前端 `main` 最新提交与此仓库一致；后端 `maomao-admin-api` 当前线上 build `sec-20261231-4`（`/api/health` 实测）。线上 `/owner/` 加载最新 owner 脚本，`/sw.js` 为 `maomao-v164`；主页实测 `site-shell.js?v=36`、`main.js?v=69`，页脚探针 `HEAD /status.json` 返回 200 并显示“站点：在线”（2026-12-31 部署后核对）。本地新增页脚探针测试与 Firestore Emulator 规则单测通过；前端全量 `games/test/*.test.cjs` **350/350 通过**（0 fail / 0 skip，约 16.1 分钟），后端 `npm test` **59/59 通过**，Firestore Emulator 规则单测 **34/34 通过**。
 - **已有真实记录但仍需区分范围**：站长已确认真实 Passkey 登录成功（修复 credential ID 编码与 Custom Token 声明后）；真实 API Token 只读业务接口 200、管理接口 403、撤销后 401；公开联机榜只读 GET 返回 4 个空榜；新建的 `scripts/test-firestore-rules.cjs` 在 Emulator 中 34/34 通过（**仅 Emulator，不是线上**）。
 - **仓库已改但未发布**：`firestore.rules` 自 2026-12-25 后未发布；待发布 `tictactoe` 白名单、`visit_logs`/`owner_*` 显式拒绝、`isOwner()` 的 `ownerPasskey` 通道。**本机没有 Firebase 发布凭据**；Emulator/JDK 25/Firebase CLI 已安装并实跑，发布步骤见 [`docs/firestore-rules.md`](./docs/firestore-rules.md)。在发布前，tictactoe 本地成绩上报有被旧规则拒绝的风险（未写真实成绩验证）。
 - **代码写了但未通过真实环境验收**：移除邮箱密码 provider 后的 Passkey-only 登录/刷新、Google/GitHub 备用、旧会话失效、Passkey-only Firestore 直写；旧通行密钥删除最终结果（需站长确认）；API Token 写 scope/过期/全部撤销/管理 UI 全流程；普通账号重新登录与忘记密码真实邮件；站长中心真实 Firestore 写入、访问记录删除/清空；真实账号联机胜局/Firestore 事务与索引/多设备；真机 TTS 170MB、微信/QQ 分享抓取、TalkBack/Safari/iOS/微信浏览器、真实 4G/桌面 Lighthouse、SW 线上旧缓存升级、新 4 款音效真实试听。

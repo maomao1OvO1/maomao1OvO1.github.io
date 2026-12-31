@@ -68,7 +68,7 @@
 - Firestore 规则单测（新增 `scripts/test-firestore-rules.cjs`，Firebase Emulator）：**34/34 PASS**（2026-12-31 本地实跑）。覆盖 email_verified 与 ownerPasskey 双通道、普通用户/其它 UID/空通道拒绝、tictactoe/chess 成绩、非法字段/范围、special 公开读、visit_logs/owner_* 客户端拒绝、博客草稿/发布权限。运行方式见 [`firestore-rules.md`](./firestore-rules.md)。
 
 ### 真实环境验证（有记录/本次只读核对）
-- 线上 `GET https://maomao-admin-api.onrender.com/api/health` 返回 build `sec-20261231-4`；线上 `/owner/` 加载 `owner.js?v=19`、`owner-nav.js?v=5`、`owner-security.js?v=1`、`api-tokens.js?v=1`、`passkey-client.js?v=1`；`/sw.js` 为 `maomao-v164`（2026-12-31 页脚探针版本升级后需重新核对线上，发布记录见 README）。
+- 线上 `GET https://maomao-admin-api.onrender.com/api/health` 返回 build `sec-20261231-4`；线上 `/owner/` 加载 `owner.js?v=19`、`owner-nav.js?v=5`、`owner-security.js?v=1`、`api-tokens.js?v=1`、`passkey-client.js?v=1`；`/sw.js` 为 `maomao-v164`；2026-12-31 部署后实测主页 `site-shell.js?v=36`、`main.js?v=69`，页脚探针 `HEAD /status.json` 返回 200 且显示“站点：在线”。
 - Passkey 登录：项目记忆记录站长已确认真实指纹登录成功；allowCredentials/excludeCredentials 非空修复并部署。该记录不等于所有设备矩阵通过。
 - API Token：有记录的真实站长 Token 只读调用 9 个业务接口均 200，`/api/owner/api-tokens`、`/api/owner/passkeys` 等管理接口 403；站长撤销后 `/api/users`、`/api/diag` 返回 401；**写接口、全部撤销、过期及 Token 管理 UI 全流程未做真实线上验收**（本次只读盘点未重放）。
 
