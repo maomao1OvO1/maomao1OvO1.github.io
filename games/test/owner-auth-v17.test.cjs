@@ -13,6 +13,7 @@
      5) API Token：默认只勾选只读可用 scope；全选警告；未接入后端的 scope 禁选；创建明文只显示一次、
         关闭后清空且不进 localStorage；按名称/状态筛选；撤销/全部撤销走页内确认且取消不发请求。
      6) 注册：验证邮件发送失败时也必须先 signOut（不能保留未验证登录态），并准确提示“验证邮件发送失败…已退出登录”。
+     7) 账号菜单：Firebase 匿名游客（user.isAnonymous）只显示“游客/未登录”空态，不显示绑定/改密入口。
    【运行】node --test-isolation=none --test games/test/owner-auth-v17.test.cjs；Playwright 缺失自动 skip。
    ========================================================================== */
 'use strict';
@@ -151,7 +152,7 @@ test('静态：新增资源被页面/SW 引用，新组件不使用原生弹窗/
   const owner = fs.readFileSync(path.join(ROOT, 'owner/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.match(index, /passkey-client\.js\?v=1/);
-  assert.match(index, /login\.js\?v=32/);
+  assert.match(index, /login\.js\?v=33/);
   assert.match(index, /id="forgotPassBtn"/);
   assert.match(index, /id="lgPassWrap"/);
   assert.match(owner, /passkey-client\.js\?v=1/);
@@ -161,7 +162,7 @@ test('静态：新增资源被页面/SW 引用，新组件不使用原生弹窗/
   assert.match(owner, /id="tabTokens"/);
   assert.match(owner, /id="ownerPassField"/);
   assert.match(sw, /passkey-client\.js\?v=1/);
-  assert.match(sw, /maomao-v164/);
+  assert.match(sw, /maomao-v165/);
   const loginSrc = fs.readFileSync(path.join(ROOT, 'login.js'), 'utf8');
   assert.match(loginSrc, /async function forgotPassword/);
   assert.ok(!/localStorage\.(setItem|getItem)\([^)]*token/i.test(loginSrc + owner), '禁止把 token 写入 localStorage');
@@ -645,4 +646,26 @@ test('注册：验证邮件发送失败也先 signOut，并准确提示已退出
   assert.match(r.msg, /验证邮件发送失败/);
   assert.match(r.msg, /已退出登录/);
   assert.doesNotMatch(r.msg, /已往 .* 发送验证邮件/);
+});
+
+
+test('账号菜单：匿名游客（isAnonymous）只显示游客/未登录空态，不显示绑定/改密入口', { skip: !PW, timeout: 100000 }, async () => {
+  const e = await env(loginStub()); const p = e.page;
+  await p.goto(server.base + '/index.html', { waitUntil: 'load' }); await p.waitForTimeout(500);
+  const r = await p.evaluate(() => {
+    const auth = window.firebase.auth();
+    auth.currentUser = { uid: 'anon-guest', isAnonymous: true, emailVerified: false, displayName: '', email: '', providerData: [] };
+    window.updateAccountMenu(auth.currentUser);
+    return {
+      name: document.getElementById('menuName').textContent,
+      email: document.getElementById('menuEmail').textContent,
+      list: document.getElementById('bindList').textContent,
+      ownerHidden: document.getElementById('accOwnerSection').style.display === 'none'
+    };
+  });
+  assert.equal(r.name, '游客');
+  assert.equal(r.email, '未登录');
+  assert.match(r.list, /登录 \/ 切换账号/);
+  assert.doesNotMatch(r.list, /绑定|修改密码/);
+  assert.equal(r.ownerHidden, true);
 });

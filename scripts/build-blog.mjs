@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /* ============================================================================
  * 文件：scripts/build-blog.mjs —— 静态博客生成器（Node 端 ES Module，只用 Node 标准库）
- * 用途：读取 blog/posts/*.md，生成 blog/index.html、blog/<slug>/index.html、blog/feed.xml，并重写根 sitemap.xml 的
+ * 2026-12-31 同步：模板与 V 表对齐当前线上博客页——主题首帧同步在 head、全套 favicon、星屑小站标题/og:site_name、
+ *       内联 critical CSS、site-skeleton.css、图标 css/js 分版本、列表骨架 watchdog、分享 meta；重新构建与线上页一致。
+ *       用途：读取 blog/posts/*.md，生成 blog/index.html、blog/<slug>/index.html、blog/feed.xml，并重写根 sitemap.xml 的
  *       /blog/ 条目；为 MIGRATED 集合里的旧 slug 生成 noindex 跳转页（当前有 hello-blog、site-review-2026-12-27、2026-12-29-site-art）；清理已删除文章遗留的
  *       旧生成目录（只认含 class="blog-article" 的目录）。生成物里的 HTML/JS 注释来自本文件的模板字符串。
  * 谁加载/调用：站长本地运行 node scripts/build-blog.mjs（草稿预览加 --drafts，预览产物不要提交）；
@@ -39,13 +41,16 @@ const SHOW_DRAFTS = process.argv.includes("--drafts");
 // 新增迁移时把 slug 加进来，并把原 Markdown 从 blog/posts/ 移除（旧 URL 跳到 /blog/post.html?slug=<slug> 动态文章页）；
 // 若 blog/posts/<slug>.md 没删，下方迁移检查会抛错。当前有 hello-blog、site-review-2026-12-27、2026-12-29-site-art，三者的 Markdown 源已删除。
 const MIGRATED = new Set(["hello-blog", "site-review-2026-12-27", "2026-12-29-site-art"]);
-// 资源版本集中维护：V 的每个键对应一个被引用的资源（siteConfig→site-config.js，siteIcons→site-icons.css/js，
-// shareCard→assets/share/og-*.png，siteSystem→site-system.css，sitePages→site-pages.css，siteShell→site-shell.js，
-// blogCss→blog/blog.css，blogJs→blog/blog.js，dynamicJs→blog/dynamic.js，blogTimeJs→blog/blog-time.js，
-// blogAdminJs→blog/blog-admin.js，firebaseConfig→firebase-config.js，gate→gate.js；firebaseSdk 只记录 Firebase SDK
-// 版本号，模板没有插值引用它）。模板里的 ?v= 都从 V 插值，不再散落硬编码；/icon.png 与 /blog/feed.xml 没有 ?v=。
+// 资源版本集中维护：V 的每个键对应一个被引用的资源（siteConfig→site-config.js，siteIconsCss→site-icons.css，
+// siteIconsJs→site-icons.js，shareCard→assets/share/og-*.png，siteSystem→site-system.css，sitePages→site-pages.css，
+// siteShell→site-shell.js，blogCss→blog/blog.css，blogJs→blog/blog.js，dynamicJs→blog/dynamic.js，
+// blogTimeJs→blog/blog-time.js，blogAdminJs→blog/blog-admin.js，firebaseConfig→firebase-config.js，gate→gate.js，
+// visitLog→visit-log.js；firebaseSdk 只记录 Firebase SDK 版本号，模板没有插值引用它）。模板里的 ?v= 都从 V 插值，
+// 不再散落硬编码；/blog/feed.xml 没有 ?v=；favicon/图标 PNG 的版本由页面固定（当前 v=2，改图标时同步页面与 SW）。
+// 2026-12-31 已与线上 blog/index.html、migrated 页对齐（siteConfig 11 / siteIconsCss 4 / siteIconsJs 2 /
+// siteSystem 29 / sitePages 23 / siteShell 36 / blogCss 7 / blogJs 6 / dynamicJs 9 / gate 6 / visitLog 2）。
 // 改哪个被引用资源就 bump 对应键，并同步其它引用页的 ?v= 与 sw.js 的 CACHE_NAME。
-const V = { siteConfig: "10", siteIcons: "1", shareCard: "2", siteSystem: "27", sitePages: "23", siteShell: "31", blogCss: "6", blogJs: "6", dynamicJs: "9", blogTimeJs: "2", blogAdminJs: "3", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6" };
+const V = { siteConfig: "11", siteIconsCss: "4", siteIconsJs: "2", shareCard: "2", siteSystem: "29", sitePages: "23", siteShell: "36", blogCss: "7", blogJs: "6", dynamicJs: "9", blogTimeJs: "2", blogAdminJs: "3", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6", visitLog: "2" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
 /**
@@ -199,43 +204,124 @@ function renderMarkdown(md) {
  * @returns {string} HTML 头部字符串片段；不读写文件，由调用方拼上正文与尾部脚本后写出。
  * 模板里的 HTML 注释会原样出现在每个生成的博客页开头；引用的版本号全部来自上方 V 表，不在这里写死数字。
  */
+/* 页面头部、列表页模板：以线上 blog/index.html 为准（2026-12-31 同步：主题首帧同步移到 head、favicon 全套、
+   星屑小站站名与 og:site_name、内联 critical CSS、site-skeleton.css、图标 css/js 分版本、blog 骨架 watchdog）。
+   生成页面只从本模板输出，不再手工维护 blog/index.html；V 表版本号与页面当前值一致。 */
 const LEAD = (title, desc, canonical, extraHead = "", bodyClass = "mm-blog-page", ogImage = "og-blog.png") => `<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=${V.siteConfig}"></script><!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
+<html lang="zh-CN"><head><meta charset="UTF-8"><script src="/site-config.js?v=${V.siteConfig}"></script><!-- 主题首帧同步（默认深色）：移到 head（site-config.js 之后）并用 MutationObserver 等 body 出现后立刻加 body.dark-mode，
+     不阻塞解析；外链 CSS 慢时正文/骨架不再被 body 开头的内联脚本卡住。site-config.js 的 html[data-theme] 仍保证主题不闪。 -->
+<script data-mm-theme-sync>(function(){var root=document.documentElement;function sync(){if(document.body&&root.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");}if(document.body){sync();return;}try{var mo=new MutationObserver(function(){if(document.body){sync();mo.disconnect();}});mo.observe(root,{childList:true,subtree:true});}catch(e){}document.addEventListener("DOMContentLoaded",sync,{once:true});})();</script>
+<!-- 站点公共配置脚本：提供 window.FIREBASE_CONFIG、window.SITE_OWNER_UID 与默认公告等，先于其它业务脚本加载 -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="icon" href="/favicon.ico?v=2" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png?v=2">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon-64x64.png?v=2">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">
 <!-- 区块：页面标题、描述、canonical 与社交分享卡片（og/twitter）—— 2026-12-27 补齐 og:site_name/og:image/twitter summary_large_image，
      og:image 指向 1200×630 的原创分享卡 assets/share/<ogImage>；标题和描述都从本函数参数转义后写出 -->
 <title>${esc(title)}</title><meta name="description" content="${attr(desc)}"><link rel="canonical" href="${esc(canonical)}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="毛毛的网站">
+<meta property="og:type" content="website"><meta property="og:site_name" content="星屑小站">
 <meta property="og:title" content="${attr(title)}"><meta property="og:description" content="${attr(desc)}"><meta property="og:url" content="${esc(canonical)}">
 <meta property="og:image" content="${SITE}/assets/share/${attr(ogImage)}?v=${V.shareCard}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${attr(title)} 分享图"><meta property="og:locale" content="zh_CN">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${attr(title)}"><meta name="twitter:description" content="${attr(desc)}"><meta name="twitter:image" content="${SITE}/assets/share/${attr(ogImage)}?v=${V.shareCard}">
-<meta name="theme-color" content="#15121C"><link rel="icon" type="image/png" href="/icon.png">
-<!-- RSS 订阅自动发现；下面按版本表 V 引入 gate.js 与三个公共样式表 -->
+<meta name="theme-color" content="#15121C"><!-- RSS 订阅自动发现；下面按版本表 V 引入 gate.js 与三个公共样式表 -->
 <link rel="alternate" type="application/rss+xml" title="毛毛的博客" href="/blog/feed.xml">
 <script defer src="/gate.js?v=${V.gate}"></script>
+<!-- 区块：内联 critical CSS —— 外链样式慢/失败时先给出背景、排版与文章卡片骨架（不依赖外链；页头/工具条/正文不藏）。
+     静态骨架 #blogSkeleton 由本页内联 watchdog 与 blog/dynamic.js 共同收尾（成功/失败/9s 超时都会移除，不留永久骨架）。 -->
+<style>
+  html { background: #15121c; color-scheme: dark; }
+  html[data-theme="light"] { background: #f7f4fc; color-scheme: light; }
+  body { margin: 0; min-height: 100vh; background: inherit; color: #f2eefb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; line-height: 1.6; -webkit-text-size-adjust: 100%; }
+  html[data-theme="light"] body { color: #2c2540; }
+  .mm-main { min-height: 70vh; }
+  .mm-container { width: min(1120px, 100% - 32px); margin-inline: auto; }
+  .blog-wrap { padding: 24px 0 40px; }
+  .blog-skeleton { --skel-base: #e7e0f2; --skel-hi: #f6f2fc; --skel-border: rgba(56, 35, 98, .14); --skel-card: rgba(255, 255, 255, .72); display: grid; gap: 16px; animation: mmSkelReveal 0s linear 120ms both; }
+  body.dark-mode .blog-skeleton { --skel-base: rgba(255, 255, 255, .085); --skel-hi: rgba(255, 255, 255, .17); --skel-border: rgba(255, 255, 255, .10); --skel-card: rgba(255, 255, 255, .035); }
+  .blog-skeleton-card { border: 1px solid var(--skel-border); border-radius: 18px; background: var(--skel-card); padding: clamp(18px, 3vw, 28px); min-height: 176px; box-sizing: border-box; }
+  .blog-skeleton-line { height: 12px; border-radius: 999px; background: var(--skel-base); background-image: linear-gradient(90deg, var(--skel-base), var(--skel-hi) 50%, var(--skel-base)); background-size: 200% 100%; margin: 10px 0; overflow: hidden; animation: blogSkeleton 1.4s linear infinite; }
+  .blog-skeleton-line.is-meta { width: 38%; height: 10px; margin-top: 0; }
+  .blog-skeleton-line.is-title { width: 72%; height: 22px; }
+  .blog-skeleton-line.is-short { width: 55%; }
+  .mm-skel-retry { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; margin-left: 8px; padding: 0 16px; border: 1px solid #7c5cbf; border-radius: 999px; background: #ece5fa; color: #5b3fa0; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; vertical-align: middle; }
+  body.dark-mode .mm-skel-retry { background: rgba(160, 130, 240, .18); color: #d9c9ff; border-color: rgba(180, 155, 255, .55); }
+  @keyframes blogSkeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes mmSkelReveal { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .blog-skeleton-line { animation: none; background-image: none; } }
+</style>
+<link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="/site-system.css?v=${V.siteSystem}"><link rel="stylesheet" href="/site-pages.css?v=${V.sitePages}"><link rel="stylesheet" href="/blog/blog.css?v=${V.blogCss}">
 <!-- 区块：全站原创图标显示层与助手（星屑软陶徽章）——主题按钮等站点自有图标用本地 PNG；博客正文/评论里的用户表情不扫描 -->
-<link rel="stylesheet" href="/site-icons.css?v=${V.siteIcons}"><script defer src="/site-icons.js?v=${V.siteIcons}"></script>
+<link rel="stylesheet" href="/site-icons.css?v=${V.siteIconsCss}"><script defer src="/site-icons.js?v=${V.siteIconsJs}"></script>
 <!-- extraHead：文章页可追加 author meta 等；body 上的 mm-page 是通用页面钩子，第二个类由 bodyClass 参数决定（默认 mm-blog-page） -->${extraHead}</head><body class="mm-page ${bodyClass}">
 <!-- 主题首帧同步（2026-12-26，默认深色）：放在 body 开头，在正文绘制前按 <head> 的 site-config.js 已定好的主题给旧页面样式加上 body.dark-mode；只有明确保存 light 才不加，避免先浅色再变深。 -->
-<script data-mm-theme-sync>if(document.documentElement.getAttribute("data-theme")!=="light")document.body.classList.add("dark-mode");</script>
 <!-- 公共返回主站链接（.mm-back-home，窄屏显示短文案）；之后由各页面模板拼接正文 -->
 <a class="mm-back-home" href="/" aria-label="返回主站"><span class="mm-back-long">← 返回主站</span><span class="mm-back-short">← 主站</span></a>
 `;
-// shells：所有博客页最末尾的公共外壳脚本（site-shell.js：全站导航、公告条与弹窗、登录状态），跟在 BLOG_END 的业务脚本之后、页面结束标签之前。
-// 版本号写在上方 V 表里；模板字符串中的 HTML 注释会进入生成物。
+// shells：全站外壳脚本；放在列表 watchdog 之后、文章页 BLOG_END 之后，保证外壳最后加载。
 const shells = `<!-- 全站外壳脚本 site-shell.js：顶部导航、公告条与弹窗、登录状态；defer 表示解析完页面后按顺序执行 -->
-<script src="/site-shell.js?v=${V.siteShell}" defer></script></body></html>`;
-// 博客页共同的尾部脚本：时间/排序工具、列表交互、Firebase Auth（只给站长快捷操作判断用，不写数据）、动态文章、站长快捷按钮、共享外壳
-// BLOG_END 的加载顺序不能乱：blog-time.js（唯一时间规则，必须最先）→ blog.js（列表交互，暴露 MM_BlogRefresh）→ firebase-config.js（Firebase 配置）→
-// dynamic.js（读 Firestore 已发布文章，依赖 BlogTime 与 MM_BlogRefresh）→ blog-admin.js（站长快捷按钮，依赖 SITE_OWNER_UID）→ 公共 shells。
-// 全部 defer，按书写顺序在 DOM 解析后执行；模板里的 HTML 注释会进入生成物。
-const BLOG_END = `<script src="/blog/blog-time.js?v=${V.blogTimeJs}" defer></script><!-- blog-time.js：时间解析与阅读时长的唯一实现（window.BlogTime），必须最先加载 --><script src="/blog/blog.js?v=${V.blogJs}" defer></script><!-- blog.js：筛选、时间排序、目录、阅读进度与复制，暴露 window.MM_BlogRefresh --><script src="/firebase-config.js?v=${V.firebaseConfig}" defer></script><!-- firebase-config.js：window.FIREBASE_CONFIG（公开的前端配置） --><script src="/blog/dynamic.js?v=${V.dynamicJs}" defer></script><!-- dynamic.js：读取 Firestore 已发布文章并合并进公开列表 / 填充动态文章页 --><script src="/blog/blog-admin.js?v=${V.blogAdminJs}" defer></script><!-- blog-admin.js：只有站长 UID 且邮箱已验证才显示快捷按钮；删除请求仍由 Firestore 规则校验 -->` + shells;
+<script src="/site-shell.js?v=${V.siteShell}" defer></script></body></html>
+`;
+// BLOG_END：博客业务脚本（不含 site-shell；由列表页 watchdog 之后和文章页末尾各自追加 shells）。
+const BLOG_END = `<script src="/blog/blog-time.js?v=${V.blogTimeJs}" defer></script><!-- blog-time.js：时间解析与阅读时长的唯一实现（window.BlogTime），必须最先加载 --><script src="/blog/blog.js?v=${V.blogJs}" defer></script><!-- blog.js：筛选、时间排序、目录、阅读进度与复制，暴露 window.MM_BlogRefresh --><script src="/firebase-config.js?v=${V.firebaseConfig}" defer></script><!-- firebase-config.js：window.FIREBASE_CONFIG（公开的前端配置） --><script src="/blog/dynamic.js?v=${V.dynamicJs}" defer></script><!-- dynamic.js：读取 Firestore 已发布文章并合并进公开列表 / 填充动态文章页 --><script src="/blog/blog-admin.js?v=${V.blogAdminJs}" defer></script><!-- blog-admin.js：只有站长 UID 且邮箱已验证才显示快捷按钮；删除请求仍由 Firestore 规则校验 -->`;
+const WATCHDOG = `<!-- 区块：博客列表骨架收尾/错误重试（内联，不依赖外链脚本）—— 成功/失败由 dynamic.js 移除 #blogSkeleton；
+     若 9s 后骨架仍在（脚本慢/请求挂起），按失败处理：移除骨架、标 data-load-error、显示错误与“重试”；快速加载不会闪。 -->
+<script>
+(function () {
+  "use strict";
+  var list = document.getElementById("blogList");
+  var sk = document.getElementById("blogSkeleton");
+  var errBox = document.getElementById("blogLoadError");
+  var done = false;
+  function stopBusy() { if (list) { list.setAttribute("aria-busy", "false"); } }
+  function addRetry() {
+    if (done) return;
+    if (!errBox || errBox.hidden) return;
+    if (errBox.querySelector(".mm-skel-retry")) return;
+    done = true;
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mm-skel-retry";
+    btn.textContent = "重试";
+    btn.addEventListener("click", function () { try { location.reload(); } catch (e) {} });
+    errBox.appendChild(btn);
+  }
+  // 成功（骨架被 dynamic.js 移除且有卡片/空态）或失败（data-load-error + 错误可见）时清掉忙标记、补“重试”。
+  function settle() {
+    var stillLoading = !!(sk && sk.parentNode);
+    if (!stillLoading) stopBusy();
+    if (errBox && !errBox.hidden) addRetry();
+  }
+  try {
+    var mo = new MutationObserver(function () { settle(); });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-load-error"] });
+  } catch (e) {}
+  window.addEventListener("load", settle);
+  // 9s 超时：骨架仍在 = 请求挂起或脚本未执行；转失败态（不永久骨架），并给错误态补重试按钮。
+  setTimeout(function () {
+    if (!sk || !sk.parentNode) { settle(); return; }
+    if (sk.parentNode) sk.parentNode.removeChild(sk);
+    if (list) list.setAttribute("data-load-error", "1");
+    if (typeof window.MM_BlogRefresh === "function") window.MM_BlogRefresh();
+    else {
+      if (errBox) errBox.hidden = false;
+      var empty = document.getElementById("blogEmpty"); if (empty) empty.hidden = true;
+    }
+    stopBusy();
+    settle();
+  }, 9000);
+})();
+</script>
+`;
+
 /**
- * 生成博客列表页 /blog/index.html 的完整 HTML：静态卡片在构建时写入，公开列表的筛选、排序由 blog.js 接管，动态文章由 dynamic.js 追加。
- * @param {Array<object>} posts 已过滤（不含草稿）、已按发布时间新→旧排好的静态文章数组（含 slug/title/summary/type/tags/date/dateIso/dateLabel/readLabel）
- * @returns {string} 整页 HTML 字符串；纯函数，写文件由调用处负责。
- * 模板里的 HTML 注释会原样出现在生成物中；卡片上的 data-type/data-tags/data-slug/data-date 供前端筛选排序，data-source=static 表示静态来源。
+ * 生成博客列表页 /blog/index.html：模板以当前线上页为准（无静态文章时输出 3 张骨架 + watchdog；
+ * 有静态文章时把卡片写入 #blogList、aria-busy=false、保留 #blogDynamic 供 dynamic.js 合并动态文章）。
+ * @param {Array<object>} posts 已过滤草稿并按发布时间新→旧排序的静态文章
+ * @returns {string} 整页 HTML；纯函数，不读写文件。所有动态文本经 esc()/attr()，模板内不出现未转义输入。
  */
 function pageList(posts) {
   const cards = posts.map(p => `<!-- 静态文章卡片：data-type / data-tags / data-slug / data-date 供 blog.js 筛选（类型、标签）与排序（真实发布时间 + slug）；data-source=static 表示静态来源（不显示站长快捷按钮）；时间、类型、阅读时长在构建时写入 -->
@@ -243,15 +329,18 @@ function pageList(posts) {
     <div class="blog-meta"><time datetime="${attr(p.dateIso)}" data-date="${attr(p.date)}">${esc(p.dateLabel)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span class="blog-readtime">${esc(p.readLabel)}</span></div>
     <h2><a href="/blog/${esc(p.slug)}/">${esc(p.title)}</a></h2><p>${esc(p.summary)}</p>
     <div class="blog-tags">${p.tags.map(t => `<span>#${esc(t)}</span>`).join("")}</div></article>`).join("\n");
+  const tagOptions = Array.from(new Set(posts.flatMap(p => p.tags))).map(t => `<option value="${attr(t)}">#${esc(t)}</option>`).join("");
+  const ariaBusy = cards ? "false" : "true";
+  const skeleton = `<div id="blogSkeleton" class="blog-skeleton" aria-hidden="true"><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div><div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div></div>`;
   const body = `<main class="mm-main"><div class="mm-container blog-wrap"><header class="blog-head"><!-- 区块：博客列表页主内容（/blog/index.html 的 body 模板）：页头 + 筛选排序工具条 + 文章列表容器 --><h1>博客</h1><p class="blog-sub" id="blogSub">写代码、记想法，也写一点不想忘的感言。</p>
   <!-- 区块：筛选与排序工具条。类型按钮 data-filter=all/article/essay、标签下拉 #blogTagFilter、排序按钮 #blogSort 都由 blog/blog.js 绑定并更新文案与 aria 状态；RSS 链接指向静态 feed.xml。列表数据：静态卡片由构建脚本写入 #blogList，动态文章由 blog/dynamic.js 追加到同一容器并调用 MM_BlogRefresh 统一排序/筛选；#blogEmpty 是完全无文章时的提示（默认 hidden，由 blog.js 在确认无卡片后显示；避免加载瞬间闪出空状态造成布局抖动）；#blogFilterMsg 是有文章但筛选无结果时的提示；没有静态文章时模板输出 #blogSkeleton 骨架占位，dynamic.js 拉取结束/失败后移除 -->
-  <div class="blog-top"><div class="blog-toolbar-main"><div class="blog-filters" role="group" aria-label="筛选"><button type="button" class="is-active" data-filter="all" aria-pressed="true">全部</button><button type="button" data-filter="article" aria-pressed="false">文章</button><button type="button" data-filter="essay" aria-pressed="false">感言</button><label class="blog-tag-label">标签 <select id="blogTagFilter" class="blog-tag-select"><option value="all">全部标签</option>${Array.from(new Set(posts.flatMap(p => p.tags))).map(t => `<option value="${attr(t)}">#${esc(t)}</option>`).join("")}</select></label></div><button type="button" id="blogSort" class="blog-sort" aria-pressed="false" title="切换时间排序">时间：新 → 旧 ↓</button></div><a class="blog-rss" href="/blog/feed.xml">RSS 订阅</a></div></header>
-  <div id="blogList">${cards || ''}</div>${cards ? '' : `<div id="blogSkeleton" class="blog-skeleton" aria-hidden="true">${[1, 2, 3].map(() => `<div class="blog-skeleton-card"><div class="blog-skeleton-line is-meta"></div><div class="blog-skeleton-line is-title"></div><div class="blog-skeleton-line"></div><div class="blog-skeleton-line is-short"></div></div>`).join("")}</div>`}<div id="blogDynamic"></div><!-- 空态 / 失败态（2026-12-27）：两段分别由 blog.js / dynamic.js 切换显示，都带 role="status" 让读屏播报。
+  <div class="blog-top"><div class="blog-toolbar-main"><div class="blog-filters" role="group" aria-label="筛选"><button type="button" class="is-active" data-filter="all" aria-pressed="true">全部</button><button type="button" data-filter="article" aria-pressed="false">文章</button><button type="button" data-filter="essay" aria-pressed="false">感言</button><label class="blog-tag-label">标签 <select id="blogTagFilter" class="blog-tag-select"><option value="all">全部标签</option>${tagOptions}</select></label></div><button type="button" id="blogSort" class="blog-sort" aria-pressed="false" title="切换时间排序">时间：新 → 旧 ↓</button></div><a class="blog-rss" href="/blog/feed.xml">RSS 订阅</a></div></header>
+  <div id="blogList" aria-busy="${ariaBusy}">${cards}</div>${cards ? "" : skeleton}<div id="blogDynamic"></div><!-- 空态 / 失败态（2026-12-27）：两段分别由 blog.js / dynamic.js 切换显示，都带 role="status" 让读屏播报。
        空态 = 加载成功但确实没有公开文章；失败态 = 文章列表没加载出来（动态数据请求失败），文案与空态不同。 -->
 <p id="blogEmpty" class="blog-empty" role="status" hidden>这里还没有公开的文章。先去首页或游戏大厅逛逛吧。</p><p id="blogLoadError" class="blog-empty" role="status" hidden>文章列表没加载出来，可能是网络开小差了。稍后刷新页面再试试。</p><p id="blogFilterMsg" class="blog-empty" role="status" hidden>这几个筛选条件下暂时没有内容，换个筛选试试。</p></div></main>`;
-  // 拼装整页：公共头部 LEAD + 列表正文 body + 尾部脚本 BLOG_END（已含 shells 外壳）。
-  return LEAD("博客 · 毛毛的网站", "毛毛的博客：代码笔记、折腾记录，还有一些不想忘的感言。", SITE + "/blog/") + body + BLOG_END;
+  return LEAD("博客 · 星屑小站", "毛毛的博客：代码笔记、折腾记录，还有一些不想忘的感言。", SITE + "/blog/") + body + BLOG_END + WATCHDOG + shells;
 }
+
 // —— 第一步：读取 blog/posts/*.md 并解析为文章对象 ——
 // 只处理 blog/posts 顶层的 .md 文件（不递归子目录，按 UTF-8 读取）；先把所有文章都解析出来
 // （front matter 格式错误即使草稿也会报错，方便作者及时发现）。
@@ -304,15 +393,21 @@ for (const name of fs.readdirSync(OUT)) {
 }
 // 给已经迁移到 Firestore 的旧 URL 生成兼容重定向页：不展示旧静态正文，删除后跳转页会显示“文章不存在”
 /**
- * 生成已迁移到 Firestore 的旧 URL 兼容跳转页（极简单行 HTML，noindex）。
+ * 生成已迁移到 Firestore 的旧 URL 兼容跳转页（极简 HTML，noindex；含 favicon/图标/visit-log，不含旧正文）。
  * @param {string} slug 已迁移文章的 slug（当前有 hello-blog、site-review-2026-12-27、2026-12-29-site-art）
  * @returns {string} 整页 HTML：meta refresh 立即跳转 + canonical + 一小段内联脚本用 location.replace 保留 hash 跳转。
  * 不展示旧静态正文，所以站长在 Firestore 删除文章后，旧地址会跳到动态页并显示不存在，而不是旧内容“诈尸”。
  */
 function migratedPage(slug) {
   const target = "/blog/post.html?slug=" + encodeURIComponent(slug);
-  // 极简跳转页也保持全站图标助手/样式引用一致；跳转目标 blog/post.html 再显示主题图标，本页不发业务请求。
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="robots" content="noindex, follow"><meta http-equiv="refresh" content="0;url=${attr(target)}"><link rel="canonical" href="${SITE}${attr(target)}"><title>文章已迁移 · 毛毛的博客</title><meta name="description" content="这篇文章已迁移到新的博客地址，正在跳转。"><meta property="og:type" content="article"><meta property="og:site_name" content="毛毛的网站"><meta property="og:title" content="文章已迁移 · 毛毛的博客"><meta property="og:description" content="这篇文章已迁移到新的博客地址，正在跳转。"><meta property="og:url" content="${SITE}${attr(target)}"><meta property="og:image" content="${SITE}/assets/share/og-blog-post.png?v=${V.shareCard}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="文章已迁移 · 毛毛的博客"><meta name="twitter:description" content="这篇文章已迁移到新的博客地址，正在跳转。"><meta name="twitter:image" content="${SITE}/assets/share/og-blog-post.png?v=${V.shareCard}"><link rel="stylesheet" href="/site-icons.css?v=${V.siteIcons}"><script defer src="/site-icons.js?v=${V.siteIcons}"></script></head><body><a class="mm-back-home" href="/" aria-label="返回主站">← 返回主站</a><header><h1>文章已迁移</h1></header><main id="main"><p>这篇文章已迁移到 <a href="${attr(target)}">新地址</a>，正在跳转…</p><p>如果页面没有自动跳转，请点上面的「新地址」链接。</p></main><script>/* 已迁移到 Firestore 的旧文章地址兼容跳转页：本页 noindex，只负责跳转；location.replace 不新增历史记录，并保留原地址的 #hash 锚点；真正的文章内容由 blog/post.html 向 Firestore 读取，删除后不会显示旧静态正文。 */location.replace(${JSON.stringify(target)} + location.hash);</script><script src="/visit-log.js?v=1" defer></script></body></html>`;
+  // 兼容跳转页与线上已迁移页保持一致：favicon、星屑小站站点名、图标 css/js 分版本、visit-log v2；不展示旧正文。
+  return `<!DOCTYPE html><html lang="zh-CN"><head>
+  <link rel="icon" href="/favicon.ico?v=2" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png?v=2">
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64x64.png?v=2">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon.png?v=2">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2"><meta charset="UTF-8"><meta name="robots" content="noindex, follow"><meta http-equiv="refresh" content="0;url=${attr(target)}"><link rel="canonical" href="https://maomaowang.top${attr(target)}"><title>文章已迁移 · 毛毛的博客</title><meta name="description" content="这篇文章已迁移到新的博客地址，正在跳转。"><meta property="og:type" content="article"><meta property="og:site_name" content="星屑小站"><meta property="og:title" content="文章已迁移 · 毛毛的博客"><meta property="og:description" content="这篇文章已迁移到新的博客地址，正在跳转。"><meta property="og:url" content="https://maomaowang.top${attr(target)}"><meta property="og:image" content="https://maomaowang.top/assets/share/og-blog-post.png?v=${V.shareCard}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="文章已迁移 · 毛毛的博客"><meta name="twitter:description" content="这篇文章已迁移到新的博客地址，正在跳转。"><meta name="twitter:image" content="https://maomaowang.top/assets/share/og-blog-post.png?v=${V.shareCard}"><link rel="stylesheet" href="/site-icons.css?v=${V.siteIconsCss}"><script defer src="/site-icons.js?v=${V.siteIconsJs}"></script></head><body><a class="mm-back-home" href="/" aria-label="返回主站">← 返回主站</a><header><h1>文章已迁移</h1></header><main id="main"><p>这篇文章已迁移到 <a href="${attr(target)}">新地址</a>，正在跳转…</p><p>如果页面没有自动跳转，请点上面的「新地址」链接。</p></main><script>/* 已迁移到 Firestore 的旧文章地址兼容跳转页：本页 noindex，只负责跳转；location.replace 不新增历史记录，并保留原地址的 #hash 锚点；真正的文章内容由 blog/post.html 向 Firestore 读取，删除后不会显示旧静态正文。 */location.replace(${JSON.stringify(target)} + location.hash);</script><script src="/visit-log.js?v=${V.visitLog}" defer></script></body></html>`;
 }
 // —— 第二步：为每个已迁移的旧 slug 生成 blog/<slug>/index.html 重定向页（不会进静态列表、feed、sitemap；重复构建只是覆盖）——
 for (const slug of MIGRATED) {
@@ -346,11 +441,11 @@ for (const p of posts) {
   <div class="blog-layout"><!-- 区块：静态文章正文容器（data-source=static 不会出现站长快捷按钮）；h1、导语、标签、可选封面之后是构建时渲染好的 Markdown 正文 -->
   <article class="blog-article" data-post-slug="${attr(p.slug)}" data-source="static"><header class="blog-article-head"><div class="blog-meta"><time datetime="${attr(p.dateIso)}" data-date="${attr(p.date)}">${esc(p.dateLabel)}</time><span class="blog-type">${p.type === "essay" ? "感言" : "文章"}</span><span class="blog-readtime">${esc(p.readLabel)}</span></div><h1>${esc(p.title)}</h1>${p.summary ? `<p class="blog-lead">${esc(p.summary)}</p>` : ""}<div class="blog-tags">${p.tags.map(t => `<span>#${esc(t)}</span>`).join("")}</div></header>${p.cover ? `<img class="blog-cover" src="${attr(p.cover)}" alt="" loading="lazy">` : ""}<div class="blog-content">${p.html}</div>
   <!-- 文章页脚：作者、类型、可选「更新于」；上一篇/下一篇按钮由 posts 中的相邻文章生成（没有就不渲染） -->
-  <footer class="blog-foot"><p>作者：毛毛 · ${p.type === "essay" ? "感言" : "文章"}${updatedLabel ? ` · 更新于 ${esc(updatedLabel)}` : ""}</p><div class="blog-nav">${prev ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(prev.slug)}/">← ${esc(prev.title)}</a>` : ""}${next ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(next.slug)}/">${esc(next.title)} →</a>` : ""}</div></footer></article>${toc}</div></div></main><script type="application/ld+json">${jsonld.replace(/</g, "\u003c")}</script>` + BLOG_END;
+  <footer class="blog-foot"><p>作者：毛毛 · ${p.type === "essay" ? "感言" : "文章"}${updatedLabel ? ` · 更新于 ${esc(updatedLabel)}` : ""}</p><div class="blog-nav">${prev ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(prev.slug)}/">← ${esc(prev.title)}</a>` : ""}${next ? `<a class="mm-btn mm-btn--ghost mm-btn--sm" href="/blog/${esc(next.slug)}/">${esc(next.title)} →</a>` : ""}</div></footer></article>${toc}</div></div></main><script type="application/ld+json">${jsonld.replace(/</g, "\u003c")}</script>` + BLOG_END + shells;
   // 写文件：LEAD(标题、摘要、canonical、额外的 author meta) + 文章正文（其中已拼接尾部脚本 BLOG_END）。
   // 注意 body 模板末尾已经拼了 BLOG_END（含 shells 的 </body></html>），不要再重复追加；LEAD 只负责 <head> 到 <body> 开头的公共头部。
   // 每篇文章写 blog/<slug>/index.html（UTF-8）；目录名就是 slug，写之前 mkdirSync(recursive) 确保存在。
-  fs.writeFileSync(path.join(dir, "index.html"), LEAD(p.title + " · 博客 · 毛毛的网站", p.summary, SITE + "/blog/" + p.slug + "/", '<meta name="author" content="毛毛">', "mm-blog-page", "og-blog-post.png") + body);
+  fs.writeFileSync(path.join(dir, "index.html"), LEAD(p.title + " · 博客 · 星屑小站", p.summary, SITE + "/blog/" + p.slug + "/", '<meta name="author" content="毛毛">', "mm-blog-page", "og-blog-post.png") + body);
 }
 // —— 第五步：生成 RSS（blog/feed.xml）并更新根 sitemap.xml 的博客条目 ——
 // feed 的 pubDate 用同一个 BlogTime.parseMs 转成 UTC 字符串。

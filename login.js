@@ -1041,8 +1041,8 @@ function hideAccountMenu(){
 //     没绑定的给「绑定」按钮，已绑定的给「解绑」按钮；
 //     密码方式存在时才显示「修改密码」入口。
 // 补充：无返回值；副作用是重写 #menuName/#menuEmail/#menuPhoto/#bindList 等 DOM，不发网络请求、不写存储。
-// 参数 user 为空（null/undefined）时只显示“游客/未登录”的空态；否则走“已登录”资料分支。注意当前实现没有检查 user.isAnonymous，
-// 所以匿名登录游客一旦成为 auth.currentUser，也会进入有资料的已登录分支（显示绑定入口等）；这里按现状说明，不改变行为。
+// 参数 user 为空（null/undefined）或 isAnonymous === true（Firebase 匿名游客）时都只显示“游客/未登录”的空态；
+// 否则才走“已登录”资料分支。匿名游客不显示账号绑定/改密入口（避免把游客误当成可绑定账号）。
 // 安全：站长区同样只由 uid + emailVerified 控制显隐；绑定/改密按钮只是入口，实际动作仍由 Firebase 校验。
 function updateAccountMenu(user){
     const menu = document.getElementById("accountMenu");
@@ -1065,8 +1065,8 @@ if(ownerSec) ownerSec.style.display = ownerNow ? "block" : "none";
     // .acc-btns 是菜单底部“切换账号/退出登录”按钮的容器；它的父区块只在传入的 user 为 truthy 时显示。
     // user 为空时底部按钮隐藏，只由下面 bindList 的空态内容提供“登录 / 切换账号”。
     if(bottomButtons && bottomButtons.parentElement) bottomButtons.parentElement.style.display = user ? "block" : "none";
-    if(!user){
-        // 空态：显示“游客/未登录”和固定的登录引导，innerHTML 是硬编码常量（不含用户输入），点击走全局 switchAccount()。
+    if(!user || user.isAnonymous){
+        // 空态：未登录或 Firebase 匿名游客都显示“游客/未登录”和固定的登录引导，innerHTML 是硬编码常量（不含用户输入），点击走全局 switchAccount()。
         if(nameEl) nameEl.textContent = "游客";
         if(emEl) emEl.textContent = "未登录";
         if(list) list.innerHTML =

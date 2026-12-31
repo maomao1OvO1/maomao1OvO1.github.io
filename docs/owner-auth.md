@@ -56,7 +56,7 @@
 - 列表：名称、权限中文摘要、创建/有效期/最近使用/撤销时间、状态（有效/已撤销/已过期）；按名称、状态筛选；单个撤销、全部撤销均用 `MMDialog.confirm` 危险确认，取消不发请求；不使用原生 alert/confirm/prompt、不引入 emoji。
 
 ## 5. 部署顺序与回滚注意
-1. 后端当前线上为 `sec-20261231-4`（含 Passkey claims、allowCredentials 字节编码修复、任意站长通行密钥授权删除、CORS DELETE）。前端当前收口：`sw.js` `maomao-v164`、`main.js?v=69`、`site-shell.js?v=36`、`owner/owner.js?v=19`、`owner/owner-nav.js?v=5`。Render 自动 `npm install` 安装 `@simplewebauthn/server@^9.0.3`；`WEBAUTHN_RP_ID` 默认 `maomaowang.top`、`WEBAUTHN_ORIGINS` 默认 `https://maomaowang.top`。
+1. 后端当前线上为 `sec-20261231-4`（含 Passkey claims、allowCredentials 字节编码修复、任意站长通行密钥授权删除、CORS DELETE）。前端当前收口：`sw.js` `maomao-v165`、`main.js?v=70`、`site-shell.js?v=36`、`owner/owner.js?v=19`、`owner/owner-nav.js?v=5`。Render 自动 `npm install` 安装 `@simplewebauthn/server@^9.0.3`；`WEBAUTHN_RP_ID` 默认 `maomaowang.top`、`WEBAUTHN_ORIGINS` 默认 `https://maomaowang.top`。
 2. **真实状态（据项目记录）**：站长已确认 Passkey 登录恢复、可进入站长中心（`sec-20261231-3` 修复后）；旧通行密钥删除修复（`2cbafad` / `sec-20261231-4`）已部署，但站长是否删除成功**尚未确认**；站长邮箱密码 provider **仍未移除**。
 3. 站长下一步：在「安全设置」用另一把 Passkey 删除旧 key 并确认列表；注册第二个 Passkey 或绑定 Google/GitHub 备用；再执行“移除站长邮箱密码登录”并完成系统验证；验证仅 Passkey 登录、刷新/重登、Google/GitHub 备用、旧会话失效、站长中心直写 Firestore；随后由有权限者在 Firebase 控制台发布 Firestore 规则（见 [`firestore-rules.md`](./firestore-rules.md)）。
 4. Token 创建/使用不影响站长浏览器 ID Token 与普通用户流程；如怀疑 Token 泄露，立即撤销单个或全部。**不要**在未验证前自动移除 password provider 或删除站长通行密钥。
@@ -64,11 +64,11 @@
 ## 6. 测试与真实验收状态（2026-12-31）
 ### 自动测试
 - 后端 `test/owner-auth.test.js`（15 项，2026-12-31 本轮 `npm test` 实跑 15/15 通过；后端全量 59/59）：scope 注册表、注册成功/失败/错误来源/过期/重放、邮箱探测不泄露细分、登录成功签发同 UID Custom Token 与 `ownerPasskey/email_verified` 声明、删除前二次验证、任意站长通行密钥授权删除遗失 key、最后一个登录方式保护、移除密码前置条件/验证/撤销旧会话、旧 ID Token `checkRevoked`、忘记密码检查、Token 创建/列表/明文只一次、哈希存储、审计不含明文、撤销/过期/伪造/普通/游客/无 token、全部站长接口 scope 矩阵、Token 不能调用管理/登录接口、CORS DELETE 预检。
-- 前端 `games/test/owner-auth-v17.test.cjs`（9 项 Playwright，2026-12-31 本轮实跑 9/9 通过）：登录门站长/普通/取消/无平台验证器/Google·GitHub 回归、忘记密码普通/站长/OAuth/未知/冷却、站长中心登录卡（passkey 与过渡密码）、安全设置注册/删除/再注册/移除密码/取消/无平台、Token 面板默认只读/禁选/警告/一次性明文/复制/清空/筛选/撤销取消与确认/全部撤销；另含注册验证邮件失败也先 signOut 的回归。
+- 前端 `games/test/owner-auth-v17.test.cjs`（10 项 Playwright，2026-12-31 本轮实跑 10/10 通过）：登录门站长/普通/取消/无平台验证器/Google·GitHub 回归、忘记密码普通/站长/OAuth/未知/冷却、站长中心登录卡（passkey 与过渡密码）、安全设置注册/删除/再注册/移除密码/取消/无平台、Token 面板默认只读/禁选/警告/一次性明文/复制/清空、匿名游客只显示“游客/未登录”空态不显示绑定/改密入口/筛选/撤销取消与确认/全部撤销；另含注册验证邮件失败也先 signOut 的回归。
 - Firestore 规则单测（新增 `scripts/test-firestore-rules.cjs`，Firebase Emulator）：**34/34 PASS**（2026-12-31 本地实跑）。覆盖 email_verified 与 ownerPasskey 双通道、普通用户/其它 UID/空通道拒绝、tictactoe/chess 成绩、非法字段/范围、special 公开读、visit_logs/owner_* 客户端拒绝、博客草稿/发布权限。运行方式见 [`firestore-rules.md`](./firestore-rules.md)。
 
 ### 真实环境验证（有记录/本次只读核对）
-- 线上 `GET https://maomao-admin-api.onrender.com/api/health` 返回 build `sec-20261231-4`；线上 `/owner/` 加载 `owner.js?v=19`、`owner-nav.js?v=5`、`owner-security.js?v=1`、`api-tokens.js?v=1`、`passkey-client.js?v=1`；`/sw.js` 为 `maomao-v164`；2026-12-31 部署后实测主页 `site-shell.js?v=36`、`main.js?v=69`，页脚探针 `HEAD /status.json` 返回 200 且显示“站点：在线”。
+- 线上 `GET https://maomao-admin-api.onrender.com/api/health` 返回 build `sec-20261231-4`；线上 `/owner/` 加载 `owner.js?v=19`、`owner-nav.js?v=5`、`owner-security.js?v=1`、`api-tokens.js?v=1`、`passkey-client.js?v=1`；`/sw.js` 为 `maomao-v165`；2026-12-31 部署后实测主页 `site-shell.js?v=36`、`main.js?v=70`，页脚探针 `HEAD /status.json` 返回 200 且显示“站点：在线”。
 - Passkey 登录：项目记忆记录站长已确认真实指纹登录成功；allowCredentials/excludeCredentials 非空修复并部署。该记录不等于所有设备矩阵通过。
 - API Token：有记录的真实站长 Token 只读调用 9 个业务接口均 200，`/api/owner/api-tokens`、`/api/owner/passkeys` 等管理接口 403；站长撤销后 `/api/users`、`/api/diag` 返回 401；**写接口、全部撤销、过期及 Token 管理 UI 全流程未做真实线上验收**（本次只读盘点未重放）。
 

@@ -257,7 +257,7 @@ function stopVibrate() {
  * 用途：把主站保存在 localStorage 的主题偏好应用到本页 body。只读现行键 "theme"：
  *   只有明确保存 "light" 才移除 dark-mode，未保存或其它值一律默认深色（与主站 site-config.js 一致）。
  * 函数：applyMainTheme() 只读存储、切换 body 的 class；脚本末尾立即调用一次，让暗色覆盖层样式在没有闪烁判断的情况下生效。
- * 注意：只读取不写入，不读旧键 darkMode；若浏览器禁用存储，访问 localStorage 可能抛异常且此处未 try/catch；不涉及网络/设备权限。
+ * 注意：只读取不写入，不读旧键 darkMode；通过 window.MMTheme.read() 安全读取（禁用存储返回 null 并按默认深色）；不涉及网络/设备权限。
  * 修改注意点：若以后新增主题存储键，需要同步更新这里的兼容判断；内联脚本注释里不能出现 script 结束标签字面量。
  * ========================================================================== */
 
@@ -265,7 +265,7 @@ function stopVibrate() {
  * 读取主站保存的主题并应用到本页：localStorage 的 "theme" 不为 "light"（未保存或其它值都算深色）时，
  * 就通过 classList.toggle 给 body 加上 dark-mode 类；明确保存 "light" 时移除该类（切回浅色）。
  * @returns {void} 无参数、无返回；副作用是改 body 的 class 列表，直接让上面第二段暗色样式生效或失效，无需刷新页面。
- *   注意：禁用存储时访问 localStorage 可能抛异常，此函数未包 try/catch（现状）。
+ *   注意：通过 window.MMTheme.read() 安全读取（内部 try/catch）；禁用存储时返回 null 并按默认深色。
  */
 function applyMainTheme(){
 
@@ -274,7 +274,7 @@ function applyMainTheme(){
     // getItem 不存在该键时返回 null，而 `null !== "light"` 为真，所以未保存主题的新访客默认得到深色；
     // 只有明确保存 "light" 才会移除 dark-mode。只读取 theme，不写回、不删除。
     const dark =
-        localStorage.getItem("theme") !== "light";
+        (window.MMTheme ? window.MMTheme.read() : null) !== "light";
 
     // classList.toggle(name, force)：第二个参数是布尔值时，true 确保添加该类、false 确保移除（不是每次反转），所以重复调用幂等。
     // 结果直接对应第二段 style 的 body.dark-mode 选择器。
