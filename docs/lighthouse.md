@@ -1,6 +1,6 @@
 # Lighthouse 体检记录（2026-12-27 晚收尾轮）
 
-> **2026-12-31 状态**：本文件仍只记录 2026-12-27 的真实分数；2026-12-30 第十一轮（统一游戏模板/骨架屏/性能）与 2026-12-31（页脚站点在线探针、SW v164）之后**没有重新跑 Lighthouse**。共享 CSS 裁剪/拆分、JS/CSS 压缩、真实 4G 与桌面 Chrome 复测仍按 §5 未做；不要把旧模拟分当作当前版本分数，也不要拿模拟分代替真机验收。当前 SW/资源版本以 `sw.js`（`maomao-v166`、CORE 30）与各页 `?v=` 为准。
+> **2027-01-01 状态**：§2/§3 的 2026-12-27 旧记录原样保留；**2027-01-01 凌晨**已在 Windows 10 的桌面 Chrome 159（Lighthouse 13.9.1，`--preset=desktop`，本地 `tokens-server.js` 3110）对当前版本 7 页完成一次桌面复测，结果见 **§8**。共享 CSS 裁剪/拆分、JS/CSS 压缩、真实 4G/真机、Safari/微信/QQ 与移动端 Lighthouse 复测仍未做；桌面模拟分不能当真实 4G/真机验收。当前 SW/资源版本以 `sw.js`（`maomao-v166`、CORE 30）与各页 `?v=` 为准。
 
 > 本文件只写**真实跑出来的分数**；没测的、测不了的都写明。原始 JSON 在手机仓库外
 > `/storage/emulated/0/dsh/tmp/redo-20261227/logs/lh-final-*.json`（未提交进仓库，可按 §1 命令重跑）。
@@ -93,3 +93,23 @@
 - **无障碍从 96/98 提到全站 100**：snake/fish 补 `<main id="gameMain">` 与视觉隐藏 `h2.game-sr-only`（修复 heading-order/landmark-one-main）；`report.js` 改 `defer`（游戏主脚本执行期间不阻塞）；TTS 用 `<main>` 包住主内容；`site-shell.js` 品牌链接 `aria-label` 改为包含可见文字（修复 label-content-name-mismatch）。7 页 A11y 全部 100。
 - 上述是单次测量，snake 同一改动下两次分别为 90 与 82，blog 为 76 与 72，说明噪声仍大；没有把单次提升当成结论。桌面端分数沿用 §3（未复测），周五电脑请用真实网络重跑。
 - 其余未改项（共享 CSS 仅删确认无引用的死规则，收益有限；未做 JS 压缩；owner 56 分存疑）保持 §5/§6 的说明。
+
+## 8. 2027-01-01 凌晨 · Windows 桌面 Chrome 复测（真实单次，Lighthouse 13.9.1）
+
+> 测于 2027-01-01 03:34–03:39（Asia/Shanghai，UTC 2026-12-31T19:34–19:39Z）；被测工作树提交 `15c86ab`（站点运行时与 `0e975fa` 相同，仅测试与 README 改动；`sw.js` 仍 `maomao-v166`）。
+> 环境：Windows 10 Pro 19045、Node 24.22.3、桌面 Chrome 159.0.8154.113（Lighthouse 启动参数 `--headless=new --disable-gpu --no-proxy-server --disable-extensions --no-first-run --no-default-browser-check`，UA 为 `HeadlessChrome/159.0.0.0`）、Lighthouse 13.9.1 Node CLI、`--preset=desktop`（formFactor=desktop、视口 1350×940、mobile=false、throttlingMethod=simulate）、本地预览 `http://127.0.0.1:3110`（`tokens-server.js`）。未手动屏蔽外网；外链（Firebase 等）按当时网络实际访问。
+> 7 页均首次运行成功（无重试、无失败）；每页单次，按 home→blog→games→snake→fish→tts→owner 顺序串行。原始 JSON（7 份）与每页 `final-screenshot` 已保存到电脑桌面 `C:\Users\maomao\Desktop\lighthouse-20261231\`（另有 `summary-all.json`、`environment.txt`；未提交进仓库）。
+
+| 页面 | Perf | A11y | BP | SEO | FCP | LCP | CLS | TBT |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `/` | 93 | 100 | 96 | 92 | 0.94s | 0.94s | 0.021 | 69ms |
+| `/blog/` | 77 | 100 | 96 | 100 | 0.77s | 2.14s | 0.126 | 196ms |
+| `/games.html` | 92 | 96 | 96 | 92 | 0.56s | 1.09s | 0.126 | 115ms |
+| `/games/snake.html` | 93 | 100 | 96 | 92 | 0.77s | 0.85s | 0 | 112ms |
+| `/games/fish.html` | 87 | 100 | 96 | 92 | 0.78s | 0.78s | 0 | 215ms |
+| `/tts-web/` | 98 | 100 | 96 | 100 | 0.61s | 0.61s | 0.007 | 98ms |
+| `/owner/`（未登录） | 72 | 100 | 100 | 63 | 0.72s | 2.54s | 0.213 | 124ms |
+
+- **与 §3（2026-12-27 Linux headless shell 桌面）不是同一机器/浏览器/时间**：仅作参考，不改写旧表。此次是真实桌面 Chrome 可执行文件的 `headless=new` + 桌面档位，但仍属 Lighthouse 模拟节流；**不是真实 4G、不是手机真机、不是 Safari/微信/QQ 实测**。
+- 当前单次观察（未在本轮改性能代码，只记录）：`/blog/` LCP 2.14s、CLS 0.126；`/games.html` CLS 0.126、A11y 96；`/owner/`（未登录）LCP 2.54s、CLS 0.213、SEO 63（`/owner/` 主动 noindex,nofollow 的预期结果）；首页/游戏/TTS 分数较高。单次 Lighthouse 噪声存在（旧记录 snake 76~93、blog 67~86 等），不要把单次差异归因于某次代码改动。
+- 仍未做：移动端 Lighthouse 当前版本复测、真实 4G/手机真机性能、Safari/微信/QQ 兼容、共享 CSS 裁剪/JS 压缩（§5 不变）。
