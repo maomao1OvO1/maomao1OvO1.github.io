@@ -198,48 +198,48 @@ const PLAY = {
   xiangqi: async (p) => {
     await p.click('.xq-point[data-pos="64"]');
     await p.click('.xq-point[data-pos="55"]');
-    await p.waitForFunction(() => /黑方/.test(document.getElementById('statusTitle').textContent), null, { timeout: 4000 });
+    await p.waitForFunction(() => /黑方/.test(document.getElementById('statusTitle').textContent), null, { timeout: 15000 });
     assert.match(await p.textContent('#statusTitle'), /黑方/);
   },
   airplane: async (p) => {
     await p.evaluate(() => { window.__AIRPLANE_TEST_ROLL__ = function () { return 6; }; });
     await p.click('#rollBtn');
-    await p.waitForFunction(() => document.getElementById('dice').getAttribute('data-value') === '6', null, { timeout: 5000 });
+    await p.waitForFunction(() => document.getElementById('dice').getAttribute('data-value') === '6', null, { timeout: 15000 });
     assert.match(await p.textContent('#status'), /掷出 6 点/);
   },
   monopoly: async (p) => {
     await p.click('.gt-actions #newGameBtn');
-    await p.waitForSelector('#setupDialog[open]', { timeout: 3000 });
+    await p.waitForSelector('#setupDialog[open]', { timeout: 15000 });
     await p.click('#setupDialog .mp-dialog-close');
-    await p.waitForFunction(() => !document.getElementById('setupDialog').hasAttribute('open'), null, { timeout: 3000 });
+    await p.waitForFunction(() => !document.getElementById('setupDialog').hasAttribute('open'), null, { timeout: 15000 });
     const before = await p.getAttribute('#die1', 'aria-label');
     await p.click('#primaryBtn');
-    await p.waitForFunction((b) => document.getElementById('die1').getAttribute('aria-label') !== b, before, { timeout: 5000 });
+    await p.waitForFunction((b) => document.getElementById('die1').getAttribute('aria-label') !== b, before, { timeout: 15000 });
   },
   junqi: async (p) => {
     await p.click('#jq-resign');
-    await p.waitForSelector('#jq-resign-dialog[open]', { timeout: 3000 });
+    await p.waitForSelector('#jq-resign-dialog[open]', { timeout: 15000 });
     assert.ok((await p.textContent('#jq-resign-dialog')).length > 0);
     await p.click('#jq-resign-cancel');
-    await p.waitForFunction(() => !document.getElementById('jq-resign-dialog').hasAttribute('open'), null, { timeout: 3000 });
+    await p.waitForFunction(() => !document.getElementById('jq-resign-dialog').hasAttribute('open'), null, { timeout: 15000 });
   }
 };
 const RULES = {
   xiangqi: {
-    open: async (p) => { await p.click('.gt-actions #rulesBtn'); await p.waitForSelector('#rulesDialog[open]', { timeout: 3000 }); await p.click('#rulesDialog .xq-dialog__close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 3000 }); },
-    info: async (p) => { await p.click('.gt-info-card [data-open-rules]'); await p.waitForSelector('#rulesDialog[open]', { timeout: 3000 }); await p.click('#rulesDialog .xq-dialog__close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 3000 }); }
+    open: async (p) => { await p.click('.gt-actions #rulesBtn'); await p.waitForSelector('#rulesDialog[open]', { timeout: 15000 }); await p.click('#rulesDialog .xq-dialog__close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 15000 }); },
+    info: async (p) => { await p.click('.gt-info-card [data-open-rules]'); await p.waitForSelector('#rulesDialog[open]', { timeout: 15000 }); await p.click('#rulesDialog .xq-dialog__close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 15000 }); }
   },
   airplane: {
-    open: async (p) => { await p.click('.gt-actions #rulesBtn'); await p.waitForFunction(() => !document.getElementById('rulesModal').hidden, null, { timeout: 3000 }); await p.click('#rulesCloseBtn'); await p.waitForFunction(() => document.getElementById('rulesModal').hidden, null, { timeout: 3000 }); },
-    info: async (p) => { await p.click('#briefRulesBtn'); await p.waitForFunction(() => !document.getElementById('rulesModal').hidden, null, { timeout: 3000 }); await p.click('#rulesCloseBtn'); await p.waitForFunction(() => document.getElementById('rulesModal').hidden, null, { timeout: 3000 }); }
+    open: async (p) => { await p.click('.gt-actions #rulesBtn'); await p.waitForFunction(() => !document.getElementById('rulesModal').hidden, null, { timeout: 15000 }); await p.click('#rulesCloseBtn'); await p.waitForFunction(() => document.getElementById('rulesModal').hidden, null, { timeout: 15000 }); },
+    info: async (p) => { await p.click('#briefRulesBtn'); await p.waitForFunction(() => !document.getElementById('rulesModal').hidden, null, { timeout: 15000 }); await p.click('#rulesCloseBtn'); await p.waitForFunction(() => document.getElementById('rulesModal').hidden, null, { timeout: 15000 }); }
   },
   monopoly: {
-    open: async (p) => { await p.click('.gt-actions #rulesBtn'); await p.waitForSelector('#rulesDialog[open]', { timeout: 3000 }); await p.click('#rulesDialog .mp-dialog-close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 3000 }); },
-    info: async (p) => { await p.click('#infoRulesBtn'); await p.waitForSelector('#rulesDialog[open]', { timeout: 3000 }); await p.click('#rulesDialog .mp-dialog-close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 3000 }); }
+    open: async (p) => { await p.click('.gt-actions #rulesBtn'); await p.waitForSelector('#rulesDialog[open]', { timeout: 15000 }); await p.click('#rulesDialog .mp-dialog-close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 15000 }); },
+    info: async (p) => { await p.click('#infoRulesBtn'); await p.waitForSelector('#rulesDialog[open]', { timeout: 15000 }); await p.click('#rulesDialog .mp-dialog-close'); await p.waitForFunction(() => !document.getElementById('rulesDialog').hasAttribute('open'), null, { timeout: 15000 }); }
   },
   junqi: {
-    open: async (p) => { await p.click('.gt-actions #jq-rules-btn'); await p.waitForSelector('#jq-rules-dialog[open]', { timeout: 3000 }); await p.click('#jq-rules-dialog .jq-dialog-close'); await p.waitForFunction(() => !document.getElementById('jq-rules-dialog').hasAttribute('open'), null, { timeout: 3000 }); },
-    info: async (p) => { await p.click('.gt-info-card [data-open-rules]'); await p.waitForSelector('#jq-rules-dialog[open]', { timeout: 3000 }); await p.click('#jq-rules-dialog .jq-dialog-close'); await p.waitForFunction(() => !document.getElementById('jq-rules-dialog').hasAttribute('open'), null, { timeout: 3000 }); }
+    open: async (p) => { await p.click('.gt-actions #jq-rules-btn'); await p.waitForSelector('#jq-rules-dialog[open]', { timeout: 15000 }); await p.click('#jq-rules-dialog .jq-dialog-close'); await p.waitForFunction(() => !document.getElementById('jq-rules-dialog').hasAttribute('open'), null, { timeout: 15000 }); },
+    info: async (p) => { await p.click('.gt-info-card [data-open-rules]'); await p.waitForSelector('#jq-rules-dialog[open]', { timeout: 15000 }); await p.click('#jq-rules-dialog .jq-dialog-close'); await p.waitForFunction(() => !document.getElementById('jq-rules-dialog').hasAttribute('open'), null, { timeout: 15000 }); }
   }
 };
 const BODY_CHECK = () => {
@@ -264,7 +264,9 @@ const BODY_CHECK = () => {
 };
 
 for (const id of Object.keys(PAGES)) {
-  test(`${PAGES[id].name}：真实浏览器 390/1440 × 亮/暗（规则开/关、主要玩法、0 error、无溢出）`, { timeout: 120000 }, async (t) => {
+  // 每个游戏串行开 8 个浏览器上下文（2 视口 × 2 主题）；低配机全量后段加载会明显变慢，
+  // 2026-12-31 PC 全量实测军旗单次 goto 超过 20 秒；超时放宽到 5 分钟、单次 goto 45 秒（断言不变）。
+  test(`${PAGES[id].name}：真实浏览器 390/1440 × 亮/暗（规则开/关、主要玩法、0 error、无溢出）`, { timeout: 300000 }, async (t) => {
     if (skipReason || !browser) { t.skip(skipReason || '浏览器未就绪'); return; }
     for (const vp of [{ w: 390, h: 844 }, { w: 1440, h: 900 }]) {
       for (const theme of ['dark', 'light']) {
@@ -280,7 +282,7 @@ for (const id of Object.keys(PAGES)) {
         });
         const tag = `${id} ${vp.w}x${vp.h} ${theme}`;
         try {
-          await page.goto(`${base}/games/${id}.html`, { waitUntil: 'load', timeout: 20000 });
+          await page.goto(`${base}/games/${id}.html`, { waitUntil: 'load', timeout: 45000 });
           await page.waitForTimeout(600);
           const c = await page.evaluate(BODY_CHECK);
           assert.equal(c.gtPage, true, tag + ' gt-page');

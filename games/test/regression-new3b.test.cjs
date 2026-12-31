@@ -14,16 +14,20 @@ const http = require('http');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const BACKEND = '/storage/emulated/0/dsh/maomao-admin-api';
+// 后端仓库：优先环境变量 MAOMAO_ADMIN_API，其次手机 Termux 固定路径，再找仓库同级目录的 maomao-admin-api 克隆。
+const BACKEND_CANDIDATES = [process.env.MAOMAO_ADMIN_API, '/storage/emulated/0/dsh/maomao-admin-api', path.resolve(ROOT, '..', 'maomao-admin-api')].filter(Boolean);
+const BACKEND = BACKEND_CANDIDATES.find((dir) => fs.existsSync(dir)) || BACKEND_CANDIDATES[0];
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const JUNQI = read('games/junqi.html');
 const AIRPLANE = read('games/airplane.html');
 const AIR_RULES = read('games/airplane-rules.js');
-const PW = '/root/pwtest/node_modules/playwright-core';
+// Playwright 位置：优先 PLAYWRIGHT_CORE（与其它浏览器测试一致），兜底手机固定路径。
+const PW_CANDIDATES = [process.env.PLAYWRIGHT_CORE, '/root/pwtest/node_modules/playwright-core'].filter(Boolean);
 
 function browserDeps() {
-  if (!fs.existsSync(path.join(PW, 'index.js'))) return null;
-  return { PW };
+  const pw = PW_CANDIDATES.find((dir) => fs.existsSync(path.join(dir, 'index.js')));
+  if (!pw) return null;
+  return { PW: pw };
 }
 
 /* ------------------------------ 飞行棋：规则/页面/后端静态契约 ------------------------------ */

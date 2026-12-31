@@ -668,7 +668,9 @@ test('浏览器：联机中本地悔棋/AI 模式/重置统计禁用，离开联
   });
 });
 
-test('浏览器：七页 390/1440 亮/暗外观统一（按钮高度/图标/顺序、无横向溢出、0 报错、截图）', { skip: !loadPlaywright(), timeout: 240000 }, async () => {
+// 本用例串行打开 7 页 × 2 视口 × 2 主题共 28 个浏览器上下文；低配 Windows 上实测可能超过 4 分钟，
+// 超时放宽到 8 分钟（断言与覆盖范围不变）。
+test('浏览器：七页 390/1440 亮/暗外观统一（按钮高度/图标/顺序、无横向溢出、0 报错、截图）', { skip: !loadPlaywright(), timeout: 480000 }, async () => {
   const gameKey = { 'go/index': 'go' };
   for (const g of ['gomoku', 'tictactoe', 'chess', 'xiangqi', 'go/index', 'monopoly', 'junqi']) {
     for (const w of [390, 1440]) {

@@ -153,6 +153,10 @@ async function openLocal(browser, base, rel) {
     return (u.startsWith(base + '/') || u.startsWith('data:') || u.startsWith('blob:')) ? route.continue() : route.abort();
   });
   const page = await context.newPage();
+  // 本用例要连续 reload 五十多次；低配 Windows 全量后段单次本地导航可能超过 Playwright 默认 30 秒（实测 2048 首次 goto 超时）。
+  // 放宽导航/操作超时到 90 秒（断言不变）。
+  page.setDefaultTimeout(90000);
+  page.setDefaultNavigationTimeout(90000);
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   await page.goto(base + rel, { waitUntil: 'load' });

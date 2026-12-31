@@ -91,9 +91,15 @@ async function waitText(page, expected) {
   }
   assert.fail('状态未变成 ' + expected + '，实际 ' + (await page.evaluate(() => { const el = document.querySelector('[data-site-status]'); return el ? el.textContent : null; })));
 }
-// 安装 Playwright 假时钟并打开使用共享外壳的 404 页：参数 page，无返回值；副作用是加载页面并推进 1ms 触发首检。
-async function openPage(page) {
+// 安装并“冻结”Playwright 假时钟：install 之后时钟仍按真实时间流逝，慢机一次 Node 侧 sleep 就可能把 30 秒重试窗口提前推过
+//（2026-12-31 PC 全量实测：5 秒超时用例提前出现第 2 次请求）。跳到 1 秒后暂停，之后只由 clock.runFor 推进，测试才不受机器快慢影响。
+async function installFrozenClock(page) {
   await page.clock.install({ time: new Date('2026-12-31T12:00:00+08:00') });
+  await page.clock.pauseAt(new Date('2026-12-31T12:00:01+08:00'));
+}
+// 安装假时钟并打开使用共享外壳的 404 页：参数 page，无返回值；副作用是加载页面并推进 1ms 触发首检。
+async function openPage(page) {
+  await installFrozenClock(page);
   await page.goto(server.base + '/404.html', { waitUntil: 'load', timeout: 30000 });
   await page.clock.runFor(1);
   await sleep(150);
@@ -185,7 +191,7 @@ test('浏览器：5 秒超时计数并中止在途请求；不并发堆积', asy
   if (!PW) { t.skip('Playwright 不可用'); return; }
   const { context, page, errors } = await env('hang');
   try {
-    await page.clock.install({ time: new Date('2026-12-31T12:00:00+08:00') });
+    await installFrozenClock(page);
     await page.goto(server.base + '/404.html', { waitUntil: 'load', timeout: 30000 });
     await page.clock.runFor(1); await sleep(100);
     assert.equal((await page.evaluate(() => window.__statusCalls)).length, 1);

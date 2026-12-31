@@ -232,6 +232,11 @@ async function newPage(routeExtra) {
 }
 test.after(async () => { if (browser) { try { await browser.close(); } catch (e) {} } if (server && server.srv) await new Promise((r) => server.srv.close(r)); });
 
+// MMDialog 在 setTimeout(30ms) 后才聚焦（site-icons.js）；全量并发满载时固定 60/80ms 等待偶发不够。
+// 下面在读取焦点前等条件成立，其余断言保持原样（不降低要求）。
+async function waitDialogFocus(p, check, arg) {
+  await p.waitForFunction(check, arg, { timeout: 4000 });
+}
 test('浏览器：MMDialog 队列、焦点、取消/确认、prompt 校验、choice、事件与滚动锁（0 原生 dialog）', { skip: !PW, timeout: 180000 }, async () => {
   const env = await newPage(); const p = env.page;
   await p.goto(server.base + '/404.html', { waitUntil: 'load' }); await p.waitForTimeout(300);
@@ -256,6 +261,7 @@ test('浏览器：MMDialog 队列、焦点、取消/确认、prompt 校验、cho
   assert.equal(queued.ret, undefined, 'window.alert 必须同步返回 undefined');
   assert.equal(queued.open, true);
   await p.waitForTimeout(80);
+  await waitDialogFocus(p, () => document.activeElement && document.activeElement.className === 'mm-icon-alert-ok');
   let st = await p.evaluate(() => ({
     cards: document.querySelectorAll('.mm-icon-alert').length, title: document.querySelector('.mm-icon-alert-title').textContent,
     text: document.querySelector('.mm-icon-alert-text').textContent, imgs: [...document.querySelectorAll('.mm-icon-alert-text img')].map((i) => i.getAttribute('src')),
@@ -277,6 +283,7 @@ test('浏览器：MMDialog 队列、焦点、取消/确认、prompt 校验、cho
   assert.equal(st.title, '提示'); assert.equal(st.text, '第二条'); assert.equal(st.open, true);
   await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(80);
   // 危险 confirm：取消在左、确定在右且危险红、焦点在取消
+  await waitDialogFocus(p, () => document.activeElement && document.activeElement.textContent === '取消');
   st = await p.evaluate(() => ({ title: document.querySelector('.mm-icon-alert-title').textContent, btns: [...document.querySelectorAll('.mm-icon-alert-actions button')].map((b) => [b.textContent, b.className]), focus: document.activeElement.textContent, danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger') }));
   assert.equal(st.title, '请确认'); assert.deepEqual(st.btns, [['取消', 'mm-icon-alert-cancel'], ['确定', 'mm-icon-alert-ok mm-icon-alert-ok--danger']]); assert.equal(st.focus, '取消'); assert.equal(st.danger, true);
   // Esc → false
@@ -290,6 +297,7 @@ test('浏览器：MMDialog 队列、焦点、取消/确认、prompt 校验、cho
   assert.ok(st.events.includes('doc:mm-dialog-close') && st.events.includes('win:mm-dialog-close'));
   // 普通 confirm：默认焦点确定、点击确定 true
   await p.evaluate(() => { MMDialog.confirm('普通确认').then((v) => { window.__c2 = v; }); }); await p.waitForTimeout(60);
+  await waitDialogFocus(p, () => document.activeElement && document.activeElement.textContent === '确定');
   st = await p.evaluate(() => ({ focus: document.activeElement.textContent, order: [...document.querySelectorAll('.mm-icon-alert-actions button')].map((b) => b.textContent) }));
   assert.equal(st.focus, '确定'); assert.deepEqual(st.order, ['取消', '确定']);
   await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(60);
@@ -301,6 +309,7 @@ test('浏览器：MMDialog 队列、焦点、取消/确认、prompt 校验、cho
   // prompt：默认值、焦点、校验错误、Enter 提交、取消 null
   await p.evaluate(() => { MMDialog.prompt('请输入分数', { title: '修改分数', value: '123', placeholder: '数字', validate: (v) => /^-?\d+$/.test(String(v).trim()) ? true : '分数无效' }).then((v) => { window.__p1 = v; }); });
   await p.waitForTimeout(80);
+  await waitDialogFocus(p, () => document.activeElement === document.querySelector('.mm-icon-alert-input'));
   st = await p.evaluate(() => ({ title: document.querySelector('.mm-icon-alert-title').textContent, val: document.querySelector('.mm-icon-alert-input').value, ph: document.querySelector('.mm-icon-alert-input').placeholder, focus: document.activeElement === document.querySelector('.mm-icon-alert-input'), btns: [...document.querySelectorAll('.mm-icon-alert-actions button')].map((b) => b.textContent) }));
   assert.equal(st.title, '修改分数'); assert.equal(st.val, '123'); assert.equal(st.ph, '数字'); assert.equal(st.focus, true); assert.deepEqual(st.btns, ['取消', '确定']);
   await p.locator('.mm-icon-alert-input').fill('abc'); await p.keyboard.press('Enter'); await p.waitForTimeout(60);

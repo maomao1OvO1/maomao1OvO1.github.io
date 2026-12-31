@@ -734,8 +734,11 @@ test('浏览器：VIP 呼吸灯、站长“管理”入口显隐与站长昵称�
     assert.equal(await page.locator('#adminBtn').isVisible(), true);
     // 站长当前昵称“站长小号”加入本机呼吸灯（刷新名单后重新写入）→ 国际象棋里 毛毛 + 站长小号 都是 owner 高亮。
     await page.click('#localRefresh');
-    await waitLocalState(page, ['ready']);
     await page.selectOption('#gameSel', 'chess');
+    // 刷新会同步清空 state.local、异步拉取并在过渡结束后才置 ready；慢机下旧的 ready 会立刻让原断言读到 0 张卡。
+    // 改为等新数据真正渲染出国际象棋的 4 张卡（刷新后应新增“站长小号”），断言内容不变。
+    await page.waitForFunction(() => document.querySelectorAll('#list .rank-card').length === 4, null, { timeout: 15000 });
+    await waitLocalState(page, ['ready']);
     assert.equal(await page.locator('#list .rank-card').count(), 4);
     assert.equal(await page.locator('#list .rank-card.owner').count(), 2);
     const ownerNames = await page.$$eval('#list .rank-card.owner .name', (els) => els.map((e) => e.textContent));

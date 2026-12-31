@@ -54,7 +54,7 @@ async function makeEnv(clock) {
 // statsBehavior: ok（成功）/ hang（挂起）/ network-once（首次网络错误后成功）/ http500-twice（两次 500 后失败）/ auth-401 / auth-403。
 // 返回 script onload 后的 Promise；所有网络请求只有 list/stats 被桩替换，其它外部请求已被 route 阻止。
 async function setup(page, statsBehavior) {
-  await page.goto(server.base + '/404.html', { waitUntil: 'load', timeout: 30000 });
+  await page.goto(server.base + '/404.html', { waitUntil: 'load', timeout: 60000 });
   await page.evaluate((behavior) => {
     window.__statsCalls = 0;
     window.__listCalls = 0;
@@ -87,7 +87,7 @@ async function setup(page, statsBehavior) {
     window.__vlLoaded = false;
     const sc = document.createElement('script'); sc.src = '/owner/visit-log.js?v=5'; sc.onload = function () { window.__vlLoaded = true; }; document.body.appendChild(sc);
   }, statsBehavior);
-  await page.waitForFunction(() => window.__vlLoaded === true && !!window.MMVisitLog, null, { timeout: 8000 });
+  await page.waitForFunction(() => window.__vlLoaded === true && !!window.MMVisitLog, null, { timeout: 20000 });
   await page.waitForTimeout(30);
   await page.evaluate(() => window.MMVisitLog.activate());
 }
@@ -104,7 +104,7 @@ test('浏览器：list 成功但 stats pending 时列表仍显示，统计卡片
   const e = await makeEnv();
   try {
     await setup(e.page, 'hang');
-    await e.page.waitForSelector('.vl-item', { timeout: 5000 });
+    await e.page.waitForSelector('.vl-item', { timeout: 15000 });
     // stats 请求挂起：不能显示横线；等待统计区进入 loading 文案
     for (let i = 0; i < 30; i++) { if ((await snapshot(e.page)).cards.includes('读取中…')) break; await sleep(50); }
     const s = await snapshot(e.page);
@@ -123,9 +123,9 @@ test('浏览器：stats 首次网络错误自动重试一次，重试期间仍�
   const e = await makeEnv();
   try {
     await setup(e.page, 'network-once');
-    await e.page.waitForSelector('.vl-item', { timeout: 5000 });
+    await e.page.waitForSelector('.vl-item', { timeout: 15000 });
     // 首次被拒后、800ms 重试前，应保持 loading 且出现自动重试提示；若已快速重试成功也可接受（只要求最终成功且请求两次）
-    await e.page.waitForFunction(() => window.__statsCalls >= 1, null, { timeout: 3000 });
+    await e.page.waitForFunction(() => window.__statsCalls >= 1, null, { timeout: 10000 });
     let sawRetryLoading = false;
     for (let i = 0; i < 30; i++) {
       const s = await snapshot(e.page);
@@ -133,7 +133,7 @@ test('浏览器：stats 首次网络错误自动重试一次，重试期间仍�
       if (s.cards.includes('2')) break; // 重试已成功
       await sleep(40);
     }
-    await e.page.waitForFunction(() => document.getElementById('vlToday')?.textContent === '2', null, { timeout: 5000 });
+    await e.page.waitForFunction(() => document.getElementById('vlToday')?.textContent === '2', null, { timeout: 15000 });
     const s = await snapshot(e.page);
     assert.equal(s.statsCalls, 2, '网络错误只自动重试一次（首次 + 1 次重试）');
     assert.equal(s.item, true, '统计重试不影响列表');
@@ -149,8 +149,8 @@ test('浏览器：stats 连续 5xx 重试一次后显示读取失败与可重试
   const e = await makeEnv();
   try {
     await setup(e.page, 'http500-twice');
-    await e.page.waitForSelector('.vl-item', { timeout: 5000 });
-    await e.page.waitForFunction(() => document.querySelector('.vl-stat-num')?.textContent === '读取失败', null, { timeout: 6000 });
+    await e.page.waitForSelector('.vl-item', { timeout: 15000 });
+    await e.page.waitForFunction(() => document.querySelector('.vl-stat-num')?.textContent === '读取失败', null, { timeout: 15000 });
     const s = await snapshot(e.page);
     assert.equal(s.statsCalls, 2, '5xx 只重试一次');
     assert.ok(s.cards.every((v) => v === '读取失败'), '失败统计卡应全为读取失败: ' + JSON.stringify(s.cards));
@@ -164,7 +164,7 @@ test('浏览器：stats 连续 5xx 重试一次后显示读取失败与可重试
     await e.page.evaluate(() => { window.__statsBehavior = 'ok'; window.__statsCalls = 0; });
     assert.equal(await e.page.locator('#vlRefresh').isEnabled(), true, '刷新按钮应可用');
     await e.page.locator('#vlRefresh').click();
-    await e.page.waitForFunction(() => document.getElementById('vlToday')?.textContent === '2', null, { timeout: 5000 });
+    await e.page.waitForFunction(() => document.getElementById('vlToday')?.textContent === '2', null, { timeout: 15000 });
     assert.equal(await e.page.evaluate(() => window.__statsCalls), 1, '手动刷新后成功请求');
     assert.match((await snapshot(e.page)).text, /概览由今日与最近样本统计/);
     assert.deepEqual(e.errors, []);
@@ -177,7 +177,7 @@ test('浏览器：stats 401/403 不自动重试，走现有登录/权限提示',
     const e = await makeEnv();
     try {
       await setup(e.page, behavior);
-      await e.page.waitForFunction(() => window.__statsCalls === 1 && /登录|权限/.test((document.getElementById('vlNotice')?.textContent || '') + (document.getElementById('vlEmpty')?.textContent || '')), null, { timeout: 5000 });
+      await e.page.waitForFunction(() => window.__statsCalls === 1 && /登录|权限/.test((document.getElementById('vlNotice')?.textContent || '') + (document.getElementById('vlEmpty')?.textContent || '')), null, { timeout: 15000 });
       await sleep(1400);
       const s = await snapshot(e.page);
       assert.equal(s.statsCalls, 1, behavior + ' 不应自动重试');
@@ -209,7 +209,7 @@ test('浏览器（假时钟）：stats 两次 90 秒超时后才进入 error，�
     assert.match(s.text, /正在自动重试|正在读取统计，后端可能正在唤醒/);
     await e.page.clock.runFor(90000);
     await sleep(100);
-    await e.page.waitForFunction(() => document.querySelector('.vl-stat-num')?.textContent === '读取失败', null, { timeout: 5000 });
+    await e.page.waitForFunction(() => document.querySelector('.vl-stat-num')?.textContent === '读取失败', null, { timeout: 15000 });
     s = await snapshot(e.page);
     assert.equal(s.statsCalls, 2, '第二次超时后不再重试');
     assert.match(s.text, /统计读取失败，可点刷新数据重试/);

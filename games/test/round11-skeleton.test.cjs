@@ -557,7 +557,9 @@ test('浏览器：index/games 外链资源延迟时内联骨架先出、静态�
   try {
     await idx.page.goto(baseUrl + '/', { waitUntil: 'commit' });
     await idx.page.waitForSelector('.mm-hero-title', { state: 'attached', timeout: 10000 });
-    await idx.page.waitForTimeout(300);
+    // 慢机解析 HTML 可能超过固定的 300ms（2026-12-31 默认并发全量首跑只看到 1 个行内骨架而误报）；
+    // 改成等 4 个行内骨架都可见再取“首屏早期”快照，断言不变，也不在骨架出现后再干等 300ms 错过窗口。
+    await idx.page.waitForFunction(() => Array.from(document.querySelectorAll('[data-mm-skel-inline]')).filter((e) => e.getClientRects().length > 0).length >= 4, null, { timeout: 5000 });
     const early = await idx.page.evaluate(() => ({
       bg: getComputedStyle(document.documentElement).backgroundColor,
       skels: Array.from(document.querySelectorAll('[data-mm-skel-inline]')).filter((e) => e.getClientRects().length > 0).length,
@@ -587,7 +589,11 @@ test('浏览器：index/games 外链资源延迟时内联骨架先出、静态�
   try {
     await gm.page.goto(baseUrl + '/games.html', { waitUntil: 'commit' });
     await gm.page.waitForSelector('#mini-games', { state: 'attached', timeout: 10000 });
-    await gm.page.waitForTimeout(300);
+    // 同理：筛选骨架由页面内 120ms 定时器显示，慢机下固定等 300ms 不可靠，改为等它真正可见（最迟注册表脚本 2000ms 延迟到达前）。
+    await gm.page.waitForFunction(() => {
+      const sk = document.getElementById('lobbyFiltersSkeleton');
+      return !!(sk && !sk.hidden && sk.getClientRects().length > 0);
+    }, null, { timeout: 4000 });
     const early = await gm.page.evaluate(() => {
       const sk = document.getElementById('lobbyFiltersSkeleton');
       return { bg: getComputedStyle(document.documentElement).backgroundColor, skVisible: !!(sk && !sk.hidden && sk.getClientRects().length > 0), cards: Array.from(document.querySelectorAll('.mm-lobby-card')).filter((c) => c.getClientRects().length > 0).length, h1: document.querySelector('h1') && document.querySelector('h1').getClientRects().length > 0 };

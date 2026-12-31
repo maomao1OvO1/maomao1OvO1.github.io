@@ -113,41 +113,56 @@ test('浏览器：11 个游戏重置统计全部走页内危险红确认，取�
 async function open(path) {
   const e = await env(); await e.page.goto(server.base + path, { waitUntil: 'load' }); await e.page.waitForTimeout(400); return e;
 }
-async function clickOk(p) { await p.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 }); await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(150); }
-async function clickCancel(p) { await p.waitForSelector('.mm-icon-alert-cancel', { timeout: 3000 }); await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150); }
+async function clickOk(p) { await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 }); await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(150); }
+async function clickCancel(p) { await p.waitForSelector('.mm-icon-alert-cancel', { timeout: 15000 }); await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150); }
 
 test('浏览器：蛇/鱼循环与五子棋/井字棋/国际象棋/围棋/象棋 AI 在页内弹窗期间暂停，取消后恢复', { skip: !PW, timeout: 260000 }, async () => {
   // 贪吃蛇：重置确认期间定时器取消，取消后恢复
-  { const e = await open('/games/snake.html'); const p = e.page; await p.keyboard.press('ArrowUp'); await p.waitForTimeout(220);
-    const before = await p.evaluate(() => ({ phase: phase, timer: timer !== null, score: score }));
-    await p.locator('button[onclick="resetStats()"]').click(); await p.waitForTimeout(120);
-    const during = await p.evaluate(() => ({ timer: timer, phase: phase, paused: typeof dialogPaused !== 'undefined' ? dialogPaused : null }));
+  // 慢机容差：本用例原来用多处固定 waitForTimeout（220/120/300/900/1300/1500ms）等循环与 AI 恢复；
+  // 2026-12-31 PC 全量实测会在弹窗打开/取消恢复阶段偶发超时。现在改为等状态真正变化（最长 15 秒），断言不变。
+  // 蛇会自动一直跑，约 1.4 秒就撞墙结束；慢机下 Playwright 的按键/轮询/可操作性检查往返可能赶不及（或在轮询前就 over）。
+  // 改为页面内一次性同步操作：changeDir('up') 启动（与方向按钮 onclick 同一函数，规则不变）→ 读 before → 同步点「重置统计」打开确认 → 读 during。
+  { const e = await open('/games/snake.html'); const p = e.page;
+    const started = await p.evaluate(() => {
+      changeDir('up');
+      const before = { phase: phase, timer: timer !== null, score: score };
+      document.querySelector('button[onclick="resetStats()"]').click();
+      const during = { timer: timer, phase: phase, paused: typeof dialogPaused !== 'undefined' ? dialogPaused : null };
+      return { before, during };
+    });
+    const before = started.before, during = started.during;
+    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 });
     await p.waitForTimeout(320);
     const still = await p.evaluate(() => ({ timer: timer, phase: phase }));
-    assert.equal(before.phase, 'running'); assert.equal(during.timer, null, '贪吃蛇弹窗打开应停 rAF'); assert.equal(during.paused, true); assert.equal(still.timer, null);
-    await clickCancel(p); await p.waitForTimeout(120);
-    const after = await p.evaluate(() => ({ timer: timer !== null, phase: phase }));
+    assert.equal(before.phase, 'running'); assert.equal(before.timer, true); assert.equal(during.timer, null, '贪吃蛇弹窗打开应停 rAF'); assert.equal(during.paused, true); assert.equal(still.timer, null);
+    // 取消确认同样在页面内同步点并立即读状态，避免蛇恢复奔跑后在慢机轮询里错过 running 窗口。
+    const after = await p.evaluate(async () => { document.querySelector('.mm-icon-alert-cancel').click(); await Promise.resolve(); return { timer: timer !== null, phase: phase }; });
     assert.equal(after.timer, true, '贪吃蛇取消后应恢复循环');
     assert.deepEqual(e.natives, []); assert.deepEqual(e.errors, []); await e.context.close(); }
   // 大鱼：弹窗期间 frame 不前进，取消后继续
-  { const e = await open('/games/fish.html'); const p = e.page; await p.waitForTimeout(150);
+  { const e = await open('/games/fish.html'); const p = e.page;
+    await p.waitForFunction(() => window.MMFishDebug && window.MMFishDebug.snapshot().paused === false, null, { timeout: 10000 });
     const before = await p.evaluate(() => { const s = window.MMFishDebug.snapshot(); return { frame: s.frame, paused: s.paused }; });
-    await p.locator('button[onclick="resetStats()"]').click(); await p.waitForTimeout(120);
+    await p.evaluate(() => document.querySelector('button[onclick="resetStats()"]').click());
+    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 }); await p.waitForTimeout(120);
     const f1 = await p.evaluate(() => window.MMFishDebug.snapshot().frame); await p.waitForTimeout(350);
     const f2 = await p.evaluate(() => window.MMFishDebug.snapshot().frame);
     assert.equal(f1, f2, '大鱼弹窗期间游戏帧应冻结'); assert.equal(before.paused, false);
-    await clickCancel(p); await p.waitForTimeout(300);
+    await clickCancel(p);
+    await p.waitForFunction((f) => window.MMFishDebug.snapshot().frame > f, f2, { timeout: 10000 });
     const fs3 = await p.evaluate(() => { const s = window.MMFishDebug.snapshot(); return { frame: s.frame, gameOver: s.gameOver, paused: s.paused }; }); const f3 = fs3.frame; assert.ok(f3 > f2, `大鱼取消后应继续跑帧 f2=${f2} f3=${f3} ${JSON.stringify(fs3)}`);
     assert.deepEqual(e.natives, []); assert.deepEqual(e.errors, []); await e.context.close(); }
   // 五子棋：AI 思考中打开确认，弹窗期间不落子；取消后 AI 落子
   { const e = await open('/games/gomoku.html'); const p = e.page;
     await p.locator('button[onclick="setMode(\'ai\')"]').click(); await p.waitForTimeout(150);
     await p.locator('#board .cell').nth(112).click();
+    await p.waitForFunction(() => board.flat().filter((x) => x !== 0).length === 1, null, { timeout: 10000 });
     await p.evaluate(() => document.querySelector('button[onclick="resetStats()"]').click());
-    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 }); await p.waitForTimeout(900);
+    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 }); await p.waitForTimeout(900);
     let n = await p.evaluate(() => board.flat().filter((x) => x !== 0).length);
     assert.equal(n, 1, '五子棋弹窗期间 AI 不应落子'); assert.equal(await p.evaluate(() => typeof gomokuDialogPausedAI !== 'undefined' ? gomokuDialogPausedAI : false), true);
-    await clickCancel(p); await p.waitForTimeout(120); await p.waitForTimeout(1300);
+    await clickCancel(p);
+    await p.waitForFunction(() => board.flat().filter((x) => x !== 0).length === 2, null, { timeout: 15000 });
     n = await p.evaluate(() => board.flat().filter((x) => x !== 0).length);
     assert.equal(n, 2, '五子棋取消后 AI 应恢复落子');
     assert.deepEqual(e.natives, []); assert.deepEqual(e.errors, []); await e.context.close(); }
@@ -155,11 +170,13 @@ test('浏览器：蛇/鱼循环与五子棋/井字棋/国际象棋/围棋/象棋
   { const e = await open('/games/tictactoe.html'); const p = e.page;
     await p.locator('.ttt-mode-btn[data-mode="normal"]').click(); await p.waitForTimeout(120);
     await p.locator('.ttt-cell[data-i="4"]').click();
+    await p.waitForFunction(() => document.querySelectorAll('.ttt-cell.is-x, .ttt-cell.is-o').length === 1, null, { timeout: 10000 });
     await p.evaluate(() => document.getElementById('resetStatsBtn').click());
-    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 }); await p.waitForTimeout(500);
+    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 }); await p.waitForTimeout(500);
     let n = await p.evaluate(() => document.querySelectorAll('.ttt-cell.is-x, .ttt-cell.is-o').length);
     assert.equal(n, 1, '井字棋弹窗期间 AI 不应落子');
-    await clickCancel(p); await p.waitForTimeout(900);
+    await clickCancel(p);
+    await p.waitForFunction(() => document.querySelectorAll('.ttt-cell.is-x, .ttt-cell.is-o').length === 2, null, { timeout: 15000 });
     n = await p.evaluate(() => document.querySelectorAll('.ttt-cell.is-x, .ttt-cell.is-o').length);
     assert.equal(n, 2, '井字棋取消后 AI 应恢复');
     assert.deepEqual(e.natives, []); assert.deepEqual(e.errors, []); await e.context.close(); }
@@ -168,10 +185,11 @@ test('浏览器：蛇/鱼循环与五子棋/井字棋/国际象棋/围棋/象棋
     await p.locator('button[onclick="setMode(\'normal\')"]').click(); await p.waitForTimeout(150);
     await p.locator('#board .cell[data-x="6"][data-y="4"]').click(); await p.locator('#board .cell[data-x="4"][data-y="4"]').click();
     await p.evaluate(() => document.querySelector('button[onclick="resetStats()"]').click()); // 动画进行中立即打开确认
-    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 }); await p.waitForTimeout(1100);
+    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 }); await p.waitForTimeout(1100);
     let st = await p.evaluate(() => ({ turn: turn, mc: positionHistory.length, board: board[4][4] + '|' + board[4][3] }));
     assert.equal(st.turn, 'black', '国象棋弹窗期间不能轮转到 AI 后落子'); assert.equal(st.mc, 1, '国象棋弹窗期间 AI 不应应手');
-    await clickCancel(p); await p.waitForTimeout(1300);
+    await clickCancel(p);
+    await p.waitForFunction(() => positionHistory.length === 2 && turn === 'white', null, { timeout: 15000 });
     st = await p.evaluate(() => ({ turn: turn, mc: positionHistory.length, paused: chessDialogPausedAI }));
     assert.equal(st.mc, 2, '国象棋取消后 AI 应恢复应手'); assert.equal(st.turn, 'white'); assert.equal(st.paused, false);
     assert.deepEqual(e.natives, []); assert.deepEqual(e.errors, []); await e.context.close(); }
@@ -179,11 +197,13 @@ test('浏览器：蛇/鱼循环与五子棋/井字棋/国际象棋/围棋/象棋
   { const e = await open('/games/go/index.html'); const p = e.page;
     await p.locator('button[onclick="startGame(\'普通AI\')"]').click(); await p.waitForTimeout(250);
     await p.locator('#go-board .cell[data-x="3"][data-y="3"]').click();
+    await p.waitForFunction(() => document.querySelectorAll('#go-board .stone').length === 1, null, { timeout: 10000 });
     await p.evaluate(() => document.querySelector('button[onclick="resetStats()"]').click());
-    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 }); await p.waitForTimeout(950);
+    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 }); await p.waitForTimeout(950);
     let stones = await p.locator('#go-board .stone').count();
     assert.equal(stones, 1, '围棋弹窗期间 AI 不应落子');
-    await clickCancel(p); await p.waitForTimeout(120); await p.waitForTimeout(1400);
+    await clickCancel(p);
+    await p.waitForFunction(() => document.querySelectorAll('#go-board .stone').length === 2, null, { timeout: 15000 });
     stones = await p.locator('#go-board .stone').count();
     assert.equal(stones, 2, '围棋取消后 AI 应恢复落子');
     assert.deepEqual(e.natives, []); assert.deepEqual(e.errors, []); await e.context.close(); }
@@ -191,11 +211,13 @@ test('浏览器：蛇/鱼循环与五子棋/井字棋/国际象棋/围棋/象棋
   { const e = await open('/games/xiangqi.html'); const p = e.page;
     await p.locator('.xq-mode-btn[data-mode="normal"]').click(); await p.waitForTimeout(250);
     await p.locator('.xq-point[aria-label^="第7行第1列"]').click(); await p.locator('.xq-point[aria-label^="第6行第1列"]').click();
+    await p.waitForFunction(() => window.MMXiangqiDebug && window.MMXiangqiDebug.snapshot().historyLength === 1, null, { timeout: 10000 });
     await p.evaluate(() => document.getElementById('resetStatsBtn').click());
-    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 3000 }); await p.waitForTimeout(950);
+    await p.waitForSelector('.mm-icon-alert-ok', { timeout: 15000 }); await p.waitForTimeout(950);
     let s = await p.evaluate(() => window.MMXiangqiDebug.snapshot());
     assert.equal(s.historyLength, 1, '象棋弹窗期间 AI 不应应手');
-    await clickCancel(p); await p.waitForTimeout(120); await p.waitForTimeout(1500);
+    await clickCancel(p);
+    await p.waitForFunction(() => window.MMXiangqiDebug.snapshot().historyLength === 2, null, { timeout: 15000 });
     s = await p.evaluate(() => window.MMXiangqiDebug.snapshot());
     assert.equal(s.historyLength, 2, '象棋取消后 AI 应恢复应手');
     assert.deepEqual(e.natives, []); assert.deepEqual(e.errors, []); await e.context.close(); }

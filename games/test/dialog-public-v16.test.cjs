@@ -49,6 +49,11 @@ async function env(initScript, routeExtra) {
   return { context, page, errors, natives };
 }
 const realErrors = (errors) => errors.filter((e) => !/Cross-Origin|firestore\.googleapis|gstatic\.com|net::ERR|Failed to load resource/i.test(e));
+// 等待页内弹窗把焦点落到指定按钮：site-icons.js 的 MMDialog 在 setTimeout(30ms) 后才聚焦，
+// 只等节点出现会在全量满载时偶发读到 body（admin 焦点断言失败）。这里改成条件等待，断言本身不放宽。
+async function waitDialogFocus(p, text) {
+  await p.waitForFunction((want) => document.activeElement && document.activeElement.textContent === want, text, { timeout: 4000 });
+}
 test.after(async () => { if (browser) { try { await browser.close(); } catch (e) {} } if (server && server.srv) await new Promise((r) => server.srv.close(r)); });
 
 test('浏览器：admin 改分页内输入（预填/分数无效/取消不 PATCH）+ 删记录/删玩家危险红确认', { skip: !PW, timeout: 160000 }, async () => {
@@ -88,6 +93,7 @@ test('浏览器：admin 改分页内输入（预填/分数无效/取消不 PATCH
   assert.equal(await p.evaluate(() => window.__calls.filter((c) => c.method === 'PATCH').length), 1, '取消改分不得发 PATCH');
   // 2) 删单条：取消不 DELETE；确认一次 DELETE 带 Bearer token
   await p.evaluate(() => { window.deleteOne('测试玩家', 'doc-abc'); }); await p.waitForSelector('.mm-icon-alert-ok');
+  await waitDialogFocus(p, '取消');
   d = await p.evaluate(() => ({ danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), text: document.querySelector('.mm-icon-alert-text').textContent, focus: document.activeElement.textContent }));
   assert.equal(d.danger, true); assert.match(d.text, /确定删除「测试玩家」的这条记录/); assert.equal(d.focus, '取消');
   await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(120);
@@ -125,6 +131,7 @@ test('浏览器：login 解绑取消不 unlink、确认一次且先刷新账号�
   // 解绑：取消
   await p.evaluate(() => { window.unlinkProvider('google.com'); });
   await p.waitForSelector('.mm-icon-alert-ok', { timeout: 4000 });
+  await waitDialogFocus(p, '取消');
   let d = await p.evaluate(() => ({ title: document.querySelector('.mm-icon-alert-title').textContent, danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), text: document.querySelector('.mm-icon-alert-text').textContent, focus: document.activeElement.textContent }));
   assert.equal(d.title, '请确认'); assert.equal(d.danger, true); assert.match(d.text, /确定解除绑定的 Google/); assert.equal(d.focus, '取消');
   await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150);
@@ -175,6 +182,7 @@ test('浏览器：TTS 清理缓存走 MMDialog（取消不清理并提示），�
     await p.goto(server.base + '/tts-web/index.html', { waitUntil: 'load' }); await p.waitForTimeout(700);
     assert.equal(await p.evaluate(() => !!document.getElementById('clearDialog')), false, '旧 #clearDialog 应已移除');
     await p.locator('#clearCacheBtn').click(); await p.waitForSelector('.mm-icon-alert-ok', { timeout: 4000 });
+    await waitDialogFocus(p, '取消');
     let d = await p.evaluate(() => ({ title: document.querySelector('.mm-icon-alert-title').textContent, text: document.querySelector('.mm-icon-alert-text').textContent, danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), btns: [...document.querySelectorAll('.mm-icon-alert-actions button')].map((b) => b.textContent), focus: document.activeElement.textContent }));
     assert.equal(d.title, '清理模型缓存'); assert.match(d.text, /清理后下次使用需要重新下载约 170MB/); assert.equal(d.danger, true); assert.deepEqual(d.btns, ['取消', '确定清理']); assert.equal(d.focus, '取消');
     await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150);
@@ -206,6 +214,7 @@ test('浏览器：TTS 清理缓存走 MMDialog（取消不清理并提示），�
     await p.waitForSelector('.blog-card .blog-admin-btn--danger', { timeout: 5000 });
     const btn = p.locator('.blog-card .blog-admin-btn--danger');
     await btn.click(); await p.waitForSelector('.mm-icon-alert-ok', { timeout: 4000 });
+    await waitDialogFocus(p, '取消');
     let d = await p.evaluate(() => ({ title: document.querySelector('.mm-icon-alert-title').textContent, danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), text: document.querySelector('.mm-icon-alert-text').textContent, focus: document.activeElement.textContent }));
     assert.equal(d.title, '请确认'); assert.equal(d.danger, true); assert.match(d.text, /确定删除《测试文章》吗？删除后不能恢复/); assert.equal(d.focus, '取消');
     await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150);
@@ -249,6 +258,7 @@ test('浏览器：visit-log 删除访问/清空日志危险红确认（取消不
   const delBtn = p.locator('.vl-item .vl-btn--danger').first();
   // 删除单条：取消不发 API
   await delBtn.click(); await p.waitForSelector('.mm-icon-alert-ok', { timeout: 4000 });
+  await waitDialogFocus(p, '取消');
   let d = await p.evaluate(() => ({ danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), text: document.querySelector('.mm-icon-alert-text').textContent, focus: document.activeElement.textContent }));
   assert.equal(d.danger, true); assert.match(d.text, /确定删除这条访问记录吗？删除后不能恢复/); assert.equal(d.focus, '取消');
   await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150);
@@ -288,6 +298,7 @@ test('浏览器：contact-manager 删除留言危险红确认（取消不发 POS
     window.deleteMessage('<img src=x onerror=alert(1)>', '<b>测试</b>');
   });
   await p.waitForSelector('.mm-icon-alert-ok', { timeout: 4000 });
+  await waitDialogFocus(p, '取消');
   let d = await p.evaluate(() => ({ danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), text: document.querySelector('.mm-icon-alert-text').textContent, imgs: document.querySelectorAll('.mm-icon-alert img').length, focus: document.activeElement.textContent }));
   assert.equal(d.danger, true); assert.match(d.text, /确定删除「<b>测试<\/b>」的这条留言吗？/); assert.equal(d.imgs, 0, '昵称应按纯文本显示，不能注入 HTML/图标'); assert.equal(d.focus, '取消');
   await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150);

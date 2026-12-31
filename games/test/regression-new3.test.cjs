@@ -44,11 +44,13 @@ test('三页联机动作协议与现有共享规则模块保持一致（静态�
 
 /* 真实浏览器回归（本机存在 Playwright + 后端 mock 依赖时才跑；其它环境自动跳过） */
 function browserDeps() {
-  const PW = '/root/pwtest/node_modules/playwright-core';
-  const BACKEND = '/storage/emulated/0/dsh/maomao-admin-api';
-  if (!fs.existsSync(path.join(PW, 'index.js'))) return null;
-  if (!fs.existsSync(path.join(BACKEND, 'online.js'))) return null;
-  if (!fs.existsSync(path.join(BACKEND, 'node_modules', 'express'))) return null;
+  // 与其它浏览器用例统一：优先 PLAYWRIGHT_CORE；后端仓库优先 MAOMAO_ADMIN_API，其次手机固定路径、再找仓库同级克隆。
+  const pwCandidates = [process.env.PLAYWRIGHT_CORE, '/root/pwtest/node_modules/playwright-core'].filter(Boolean);
+  const PW = pwCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.js')));
+  if (!PW) return null;
+  const backendCandidates = [process.env.MAOMAO_ADMIN_API, '/storage/emulated/0/dsh/maomao-admin-api', path.resolve(ROOT, '..', 'maomao-admin-api')].filter(Boolean);
+  const BACKEND = backendCandidates.find((dir) => fs.existsSync(path.join(dir, 'online.js')) && fs.existsSync(path.join(dir, 'node_modules', 'express')));
+  if (!BACKEND) return null;
   return { PW, BACKEND };
 }
 

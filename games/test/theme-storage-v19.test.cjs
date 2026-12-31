@@ -55,7 +55,8 @@ test('静态：硬件/摄像头页面的主题读取统一走 MMTheme.read，不
   assert.match(cfg, /try \{ return localStorage\.getItem\("theme"\); \} catch \(e\) \{ return null; \}/);
   assert.match(cfg, /read: function \(\) \{ return mmReadTheme\(\); \}/);
 });
-test('浏览器：localStorage.getItem("theme") 抛 SecurityError 时硬件页仍应用深色主题且不抛主题错误', { skip: !PW, timeout: 90000 }, async () => {
+// 单页在慢机上启动 Firefox + 加载可能超过 90 秒（2026-12-31 PC 全量实测超时）；超时放宽到 4 分钟，断言不变。
+test('浏览器：localStorage.getItem("theme") 抛 SecurityError 时硬件页仍应用深色主题且不抛主题错误', { skip: !PW, timeout: 240000 }, async () => {
   if (!PW) return;
   const srv = http.createServer((req, res) => {
     // 本地静态服务器：只读仓库文件，用于加载硬件页；HEAD 也会返回 200，供页脚探针使用。
@@ -81,7 +82,7 @@ test('浏览器：localStorage.getItem("theme") 抛 SecurityError 时硬件页�
     await context.route('**/*', (route) => { const u = route.request().url(); return (u.startsWith('http://127.0.0.1:' + PORT + '/') || u.startsWith('data:') || u.startsWith('blob:')) ? route.continue() : route.abort(); });
     const page = await context.newPage(); const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto('http://127.0.0.1:' + PORT + '/hardware-lab/tests/audio.html', { waitUntil: 'load', timeout: 30000 });
+    await page.goto('http://127.0.0.1:' + PORT + '/hardware-lab/tests/audio.html', { waitUntil: 'load', timeout: 60000 });
     await page.waitForTimeout(250);
     const state = await page.evaluate(() => ({
       dark: document.body.classList.contains('dark-mode'),
@@ -98,6 +99,8 @@ test('浏览器：localStorage.getItem("theme") 抛 SecurityError 时硬件页�
     await context.close();
   } finally {
     if (browser) await browser.close();
+    // http.Server.close 会等待空闲的 keep-alive 连接自然断开；测试清理时主动关掉，避免 finally 卡住导致整项超时。
+    if (typeof srv.closeAllConnections === 'function') srv.closeAllConnections();
     await new Promise((resolve) => srv.close(resolve));
   }
 });
