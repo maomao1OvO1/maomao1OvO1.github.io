@@ -12,6 +12,7 @@
         无平台验证器提示。
      5) API Token：默认只勾选只读可用 scope；全选警告；未接入后端的 scope 禁选；创建明文只显示一次、
         关闭后清空且不进 localStorage；按名称/状态筛选；撤销/全部撤销走页内确认且取消不发请求。
+     6) 注册：验证邮件发送失败时也必须先 signOut（不能保留未验证登录态），并准确提示“验证邮件发送失败…已退出登录”。
    【运行】node --test-isolation=none --test games/test/owner-auth-v17.test.cjs；Playwright 缺失自动 skip。
    ========================================================================== */
 'use strict';
@@ -118,6 +119,13 @@ function loginStub(opts) {
     signInWithEmailAndPassword: function (email, pass) { window.__calls.push({ kind: 'password', email: email, pass: pass }); auth.currentUser = window.__normalUser; if (!window.__suppressAuthEmit) setTimeout(function () { window.__authCb && window.__authCb(auth.currentUser); }, 0); return Promise.resolve({ user: auth.currentUser }); },
     signInWithCustomToken: function (tok) { window.__calls.push({ kind: 'custom', token: tok }); auth.currentUser = window.__ownerUser; if (!window.__suppressAuthEmit) setTimeout(function () { window.__authCb && window.__authCb(auth.currentUser); }, 0); return Promise.resolve({ user: auth.currentUser }); },
     sendPasswordResetEmail: function (email) { window.__calls.push({ kind: 'reset', email: email }); if (window.__resetError) { var e = new Error('mock reset error'); e.code = window.__resetError; return Promise.reject(e); } return Promise.resolve(); },
+    createUserWithEmailAndPassword: function (email, pass) {
+      window.__calls.push({ kind: 'signup', email: email, pass: pass });
+      var u = { uid: 'new-normal-user', email: email, emailVerified: false, sendEmailVerification: function () { window.__calls.push({ kind: 'verify-email' }); if (window.__verifyEmailReject) { var e = new Error('mock smtp down'); e.code = 'auth/network-request-failed'; return Promise.reject(e); } return Promise.resolve(); } };
+      auth.currentUser = u;
+      if (!window.__suppressAuthEmit) setTimeout(function () { window.__authCb && window.__authCb(u); }, 0);
+      return Promise.resolve({ user: u });
+    },
     signOut: function () { window.__calls.push({ kind: 'signout' }); auth.currentUser = null; if (!window.__suppressAuthEmit) setTimeout(function () { window.__authCb && window.__authCb(null); }, 0); return Promise.resolve(); }
   };
   auth.GoogleAuthProvider = function () { this.providerId = 'google.com'; };
@@ -153,7 +161,7 @@ test('静态：新增资源被页面/SW 引用，新组件不使用原生弹窗/
   assert.match(owner, /id="tabTokens"/);
   assert.match(owner, /id="ownerPassField"/);
   assert.match(sw, /passkey-client\.js\?v=1/);
-  assert.match(sw, /maomao-v163/);
+  assert.match(sw, /maomao-v164/);
   const loginSrc = fs.readFileSync(path.join(ROOT, 'login.js'), 'utf8');
   assert.match(loginSrc, /async function forgotPassword/);
   assert.ok(!/localStorage\.(setItem|getItem)\([^)]*token/i.test(loginSrc + owner), '禁止把 token 写入 localStorage');
@@ -613,4 +621,28 @@ test('API Token 面板：默认只勾只读可用 scope + 未接入禁选 + 全�
   assert.deepEqual(e.natives, []);
   assert.deepEqual(realErrors(e.errors), [], '页面报错：' + realErrors(e.errors).join(' | '));
   await e.context.close();
+});
+
+
+test('注册：验证邮件发送失败也先 signOut，并准确提示已退出登录', { skip: !PW, timeout: 120000 }, async () => {
+  const e = await env(loginStub()); const p = e.page;
+  await p.goto(server.base + '/index.html', { waitUntil: 'load' }); await p.waitForTimeout(500);
+  await p.evaluate(() => { window.__verifyEmailReject = true; openLoginDialog('choose'); }); await p.waitForTimeout(100);
+  await p.locator('#emailMode').click(); await p.waitForTimeout(100);
+  await p.locator('#lgEmail').fill('new-user@example.test');
+  await p.locator('#lgPass').fill('abc123456');
+  await p.locator('#lgPass2').fill('abc123456');
+  await p.locator('#lgSubmit').click(); await p.waitForTimeout(700);
+  const r = await p.evaluate(() => ({
+    calls: window.__calls,
+    current: !!window.firebase.auth().currentUser,
+    msg: (document.getElementById('loginGateMsg') || {}).textContent || ''
+  }));
+  assert.equal(callsOfKind(r.calls, 'signup').length, 1, '应调用一次真实注册接口（桩）');
+  assert.equal(callsOfKind(r.calls, 'verify-email').length, 1, '应尝试发送验证邮件');
+  assert.equal(callsOfKind(r.calls, 'signout').length, 1, '发信失败也必须 signOut');
+  assert.equal(r.current, false, '发信失败后不应保留本地登录态');
+  assert.match(r.msg, /验证邮件发送失败/);
+  assert.match(r.msg, /已退出登录/);
+  assert.doesNotMatch(r.msg, /已往 .* 发送验证邮件/);
 });

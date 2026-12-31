@@ -50,7 +50,8 @@
      * 判断一个 Firebase 用户对象是否为“真实站长”。
      * @param {object|null} user firebase.auth().currentUser（或 null）。
      * @returns {boolean} 只有真实 User、UID 与站点配置一致且 emailVerified === true 才返回 true；未验证、普通用户、游客一律 false。
-     * 纯判断、不发请求。只是前端体验层的门：即使绕过，后端 requireOwner 仍会独立校验并拒绝无权限请求。
+     * Passkey 登录的 Custom Token 由后端显式写入 email_verified:true 自定义声明，因此这里仍按 emailVerified 识别；
+     * 该判断只用于前端体验层，即使被绕过，后端 requireOwner 仍会独立校验并拒绝无权限请求。
      */
     function isRealOwner(user) {
         if (!user) return false;

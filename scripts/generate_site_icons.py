@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate the 2026-12-29 self-drawn purple star site icon set.
+"""生成 2026-12-29 自绘紫色星屑站点图标集（site icons）。
 
-Design source: the four-point star + sparkle motif in site-shell.js logoSvg and
-the purple rounded clay tile (.mm-brand-mark).  Pure Pillow drawing, no AI /
-external images / emoji.  Outputs root icon files used by favicon, Apple touch
-icon, PWA manifest and the homepage avatar.
+来源：site-shell.js 的 logoSvg 四角星 + 星光元素，以及紫色圆角软陶底（.mm-brand-mark）。
+只用 Pillow 数学绘制，不使用 AI / 外部图片 / emoji；输出根目录下供 favicon、Apple touch icon、
+PWA manifest 与首页头像使用的 PNG。运行：python3 scripts/generate_site_icons.py。
+改动设计时注意保留 2048 超采样母版与标准/遮罩两份输出，避免小尺寸图标发虚或留白不一致。
 """
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 import math, os

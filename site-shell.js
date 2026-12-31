@@ -2,14 +2,14 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=35" defer></script>
+         <script src="/site-shell.js?v=36" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
    依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=35" defer></script>。
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=36" defer></script>。
    依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
@@ -18,7 +18,8 @@
    构建顶栏（主题按钮、站长/GitHub 链接、可选的首页账号按钮、菜单按钮）和移动抽屉 → 构建面包屑、页脚 →
    先插入 header → 执行公告 IIFE（先插公告栏，读取静态或 Firestore 公告；只有紧急公告才可能弹一次弹窗）→
    插入抽屉/面包屑并把公告栏挪到导航正下方 → 插入“跳到正文”无障碍链接 → 兼容旧页面的内边距/旧返回按钮 →
-   追加页脚 → 懒加载图片淡入、离线提示条、按钮按触反馈兜底、旧多态按钮的选中态/ARIA 同步。
+   追加页脚 → 页脚站点可达性探针（HEAD /status.json，5s 超时/连续 2 次失败才离线/在线 60s、离线 30s）→
+   懒加载图片淡入、离线提示条、按钮按触反馈兜底、旧多态按钮的选中态/ARIA 同步。
    【公告记忆三件套，不可合并】2026-12-26 起：
    · mm_ann_modal_ack_<id>：紧急自动弹窗的已读键，右上角 ×、Esc、点遮罩、「知道了」任一关闭方式都写入；
    · mm_ann_closed_<id>：只在用户点公告栏右侧关闭按钮时写入，只管公告条是否显示；
@@ -749,6 +750,8 @@
   // 页脚：一个常规 <footer class="mm-footer">，innerHTML 由本文件硬编码的静态链接 + logoSvg + 当年年份 + 站点模式拼成，不含外部数据。
   // “© 年份”取 new Date().getFullYear()，跨年自动更新；“当前：<code>window.SITE_MODE || "unknown"</code>”显示 site-config.js
   // 解析后的 live/construction（没加载到就写 unknown）；window.SITE_IS_LOCAL 为真时追加“本地预览”标记，方便分辨环境。
+  // 另有一个独立的“站点：在线/离线”状态（data-site-status），由页脚挂载后的探针 IIFE 通过 HEAD /status.json 更新；
+  // 它只判断静态站可达性，不代表 Firebase/Render/TTS/联机等后端服务健康，也不沿用 SITE_MODE 的 live 标签。
   // 外链一律 target="_blank" rel="noopener"；以后若要往这段 innerHTML 加动态内容，必须先转义或改用 textContent，不可直接拼不可信值。
   var footer = el("footer", { class: "mm-footer" });
   // 2026-12-29 第九轮：朋友站链接只在首页页脚；按 pathname 去尾斜杠归一化判断（忽略 query/hash），
@@ -791,6 +794,7 @@
       "<span>© " + new Date().getFullYear() + " 毛毛 · 自己写、自己托管</span>" +
       "<span>当前：<code>" + (window.SITE_MODE || "unknown") + "</code>" +
       (window.SITE_IS_LOCAL ? " · 本地预览" : "") + "</span>" +
+      '<span class="mm-site-status" data-site-status-wrap="1" role="status" aria-live="polite" data-site-status-state="checking">站点：<code data-site-status>检测中</code></span>' +
     "</div>";
 
   /* ------------------------ 挂到页面 ------------------------ */
@@ -1455,6 +1459,95 @@
   document.head.appendChild(style);
 
   document.body.appendChild(footer);
+
+  /* ------------------------ 页脚：站点可达性探针 ------------------------ */
+  // 只探测静态站是否可达：HEAD /status.json?t=时间戳，5 秒超时；连续失败 2 次才从“在线”切“离线”，
+  // 成功一次就把连续失败清零；在线每 60 秒复查一次，离线/首次未成功每 30 秒重试。页面隐藏时暂停计时器，
+  // 回到前台立即检查；同一时刻只允许一个请求（inFlight），AbortController 在超时时取消旧请求。
+  // 这里不包含鉴权、不读 Cookie、不写存储、不发送任何业务数据，也不检查 Firebase/后端 API。
+  // 不放在 SW CORE_ASSETS 里：HEAD 不是 GET，sw.js 的 fetch 分支会直接放行到网络，避免被缓存误判为在线。
+  (function () {
+    var statusEl = footer.querySelector ? footer.querySelector("[data-site-status]") : null;
+    if (!statusEl) return;
+    // 上限与阈值集中在这里：60s 在线复查、30s 失败重试、5s 单次超时、连续 2 次失败才算离线。
+    var ONLINE_INTERVAL_MS = 60000;
+    var OFFLINE_INTERVAL_MS = 30000;
+    var TIMEOUT_MS = 5000;
+    var FAILS_TO_OFFLINE = 2;
+    var state = "checking";
+    var fails = 0;
+    var timer = null;
+    var inFlight = false;
+
+    // 只在状态变化时写 DOM；初始“检测中”与重复结果都不触碰文字，避免读屏器反复播报。
+    // 参数 next：'checking' | 'online' | 'offline' | 'local'；无返回值；副作用是改状态文字与 data-site-status-state。
+    function setStatus(next) {
+      if (next === state) return;
+      state = next;
+      var text = next === "online" ? "在线" : next === "offline" ? "离线" : next === "local" ? "本地预览" : "检测中";
+      statusEl.textContent = text;
+      var mark = statusEl.parentNode;
+      if (mark && mark.setAttribute) mark.setAttribute("data-site-status-state", next);
+    }
+
+    // 统一管理单次计时器；隐藏页面不排程，由 visibilitychange 回到前台时重新触发。
+    // 参数 ms：距下一次检查的毫秒数（在线 60000 / 离线或首次失败 30000 / 回到前台 0）；无返回值；副作用是清旧计时器并按可见性排新计时器。
+    function schedule(ms) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (document.hidden) return;
+      timer = setTimeout(function () { timer = null; check(); }, ms);
+    }
+
+    // 发起一次静态可达性检查：无参数、无返回值（异步）；副作用是发 HEAD 请求、按结果更新状态并安排下一次检查。
+    // 失败时只增加连续失败计数，达到 2 次才离线；在途标记与 5 秒超时防止请求堆积。
+    function check() {
+      if (inFlight || document.hidden) return;
+      inFlight = true;
+      var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      // 同一个 5 秒计时器同时做两件事：中止在途请求 + 让 timeoutPromise 拒绝。
+      // 用 Promise.race 保证即使旧浏览器不支持 AbortController 或 fetch 不响应 abort，5 秒也算一次失败。
+      var rejectTimeout = null;
+      var timeoutPromise = new Promise(function (_, reject) { rejectTimeout = reject; });
+      var timeoutId = setTimeout(function () {
+        if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+        if (rejectTimeout) rejectTimeout(new Error("status timeout"));
+      }, TIMEOUT_MS);
+      var opts = { method: "HEAD", cache: "no-store", credentials: "omit" };
+      if (ctrl) opts.signal = ctrl.signal;
+      var req;
+      try { req = fetch("/status.json?t=" + Date.now(), opts); }
+      catch (e) { req = Promise.reject(e); }
+      Promise.race([req, timeoutPromise]).then(function (res) {
+        if (!res || !res.ok) throw new Error("status " + (res ? res.status : "bad response"));
+        fails = 0;
+        setStatus("online");
+      }).catch(function () {
+        fails += 1;
+        if (fails >= FAILS_TO_OFFLINE) setStatus("offline");
+      }).then(function () {
+        clearTimeout(timeoutId);
+        inFlight = false;
+        schedule(state === "online" ? ONLINE_INTERVAL_MS : OFFLINE_INTERVAL_MS);
+      });
+    }
+
+    // file:// 等非 HTTP(S) 预览没有 /status.json，直接显示“本地预览”并且不发网络请求。
+    if (!window.location || !/^https?:$/.test(window.location.protocol)) {
+      setStatus("local");
+      return;
+    }
+    // 页面加载稳定后再首检，不抢首屏；若 defer 执行时 load 已经结束（旧浏览器/缓存命中）就直接排 0ms。
+    if (document.readyState === "complete") schedule(0);
+    else window.addEventListener("load", function () { schedule(0); }, { once: true });
+    // 页面隐藏暂停下一次；回到前台若没有在途请求则立即检查，不等待剩余 60s/30s 计时。
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        if (timer) { clearTimeout(timer); timer = null; }
+      } else if (!inFlight) {
+        schedule(0);
+      }
+    });
+  })();
 
   /* ------------------------ C：轻量加载/过渡（2026-12-23） ------------------------ */
   // 1) 懒加载图片淡入（图片本来就在加载时，不隐藏已加载/缓存命中的图）

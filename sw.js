@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=163",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=164",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -19,14 +19,15 @@
        以及 TTS 的 tts-web-* 等其它无关 Cache Storage），再 clients.claim() 接管已开页面。
      3. fetch：同源 GET 分两类——页面导航“缓存优先，后台静默更新（首次无缓存才等网络，断网回同页缓存→首页→404 兜底）”；
         静态资源“缓存优先，后台静默拉新（stale-while-revalidate）”。
-        POST 等非 GET、跨域请求、带 Range 的请求和 /music/ 路径直接放行给网络。
+        HEAD/POST 等非 GET、跨域请求、带 Range 的请求和 /music/ 路径直接放行给网络。
+        /status.json 只用于页脚 HEAD 可达性探针，不放入 CORE_ASSETS，避免把“还能从缓存打开”误当“站点在线”。
    【?v= 与 CACHE_NAME 为什么必须一起递增】
      - Cache Storage 的键是完整请求 URL（含 ?v= 查询参数）。本文件对静态资源先按 URL 命中缓存；
        只改服务器文件而不改引用页的 ?v=，旧 URL 仍会先返回旧副本，用户要等后台更新或强刷才见新版。
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=163 与 CACHE_NAME "maomao-v163" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=164 与 CACHE_NAME "maomao-v164" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
@@ -34,13 +35,13 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v163"。
-// 末尾 157 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=157 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v163";   /* 本代缓存内容（2026-12-30 第十六轮）：全站原生 alert/confirm/prompt 迁到统一 MMDialog（alert/confirm/prompt/choice + 焦点/滚动锁/事件）；用户可见 emoji 清零并新画蜂蜜罐/卡片索引图标入 CORE；站点弹窗卡片与输入/选择样式扩展；site-icons.js v2 / site-icons.css v4；同步 main v67。2026-12-30 第十五轮：中国象棋本地 AI（xiangqi-ai.js?v=1 入 CORE）+ 五子棋/井字棋/国际象棋/围棋本地悔棋 + 大富翁/军棋/象棋本机战绩重置；同步 main v66。2026-12-30 第十四轮：大鱼吃小鱼玩法重写（统一食物链 1.2 倍、小鱼快大鱼慢、方向视野/反应延迟/冲刺疲劳/追丢放弃/每条猎物最多 2 追逐者、AI 互吃并补鱼、150 帧保护期、轻量群游），仅 games/fish.html 与相关测试/文档变更；同步 main v65。2026-12-30 第十三轮：小游戏按钮去掉自绘图标、只用网站原图标，颜色改功能语义彩色（同功能同色/不同功能不同色），版本 bump game-buttons v3 / site-icons v3 / online-client v7 / main v64。2026-12-30 第十二轮：全站按钮 token 统一、宽屏半屏修复、顶栏铺满；CORE 增加 game-buttons.css。2026-12-29 第十一轮：CORE_ASSETS 收敛为 21 项最小首屏外壳（约 0.2MB 级，不再预缓存 112 图标/34 游戏素材/25 分享卡/全站页面）；页面导航缓存优先 + 后台更新；公告立即静态+2.5s 超时刷新；Firebase/过渡/访问日志按需延迟加载；页脚贴底与重效果降级 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v164"。
+// 末尾 164 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=164 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v164";   /* 本代缓存内容（2026-12-31 第十七轮）：站长通行密钥/安全设置 + API Token 面板 + 普通账号忘记密码；页脚新增静态站可达性探针（HEAD /status.json，不进入本缓存清单）；同步 site-shell v36 / main v69 / passkey-client v1；此前第十六轮 MMDialog 与图标、第十五轮象棋 AI 仍在。 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=68 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=69 与旧引用 /main.js?v=24 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
 // 清单规模核对（按本文件当前数组逐项数出）：共 30 项首屏外壳（含模板/骨架共享资源、象棋本地 AI 与 2 枚本轮补画站点图标）（首页/404/大厅 + 共享 CSS/JS + 站点图标/基础 favicon）。
@@ -57,10 +58,10 @@ const CORE_ASSETS = [                      // 预缓存清单（第十一轮：�
     "/site-pages.css?v=23",               // 改版页面布局
     "/site-icons.css?v=4",                // 原创图标显示层（第十三轮：页内 alert 确认键改用 --mmg-neutral-* token，悬停回退 #6446AA）
     "/site-config.js?v=11",               // 站点模式/主题 + 站长身份/过渡/访问日志的按需加载器
-    "/site-shell.js?v=35",                // 共享导航 / 抽屉 / 面包屑 / 页脚 / 公告（立即静态+后台超时刷新）
+    "/site-shell.js?v=36",                // 共享导航 / 抽屉 / 面包屑 / 页脚 / 公告（立即静态+后台超时刷新）
     "/site-icons.js?v=2",                 // MMIcon 图标助手
     "/passkey-client.js?v=1",             // 站长通行密钥/登录方式探测/API Token 客户端（登录门与站长中心共用；不存令牌）
-    "/main.js?v=68",                      // 首页交互脚本（SW 新版本提示；注册 /sw.js?v=163 由发布收口同步）
+    "/main.js?v=69",                      // 首页交互脚本（SW 新版本提示；注册 /sw.js?v=164 由发布收口同步）
     "/gate.js?v=6",                       // 站点门禁合集（设备提示 + 反爬）
     "/games/game-template.css?v=3",      // 13 游戏页统一页面模板样式（外壳/信息卡；按钮外观已迁到 game-buttons.css）
     "/games/game-buttons.css?v=3",       // 13 游戏页统一按钮几何 + 功能语义色板（第十三轮：去自绘图标/功能分色；按需缓存）
@@ -124,7 +125,9 @@ self.addEventListener("activate", event => {
 // 提供响应，否则浏览器照常走网络。两个分支只能走一个，respondWith 后要 return，避免重复响应报错。
 self.addEventListener("fetch", event => {
     const req = event.request;
-    if (req.method !== "GET") return;      // 只处理 GET（POST 等直接进网络）
+    if (req.method !== "GET") return;      // 只处理 GET（POST/HEAD 等直接进网络）
+    // 不接管 POST 等写操作：既避免缓存/重放造成副作用，也让登录、留言、分数上报直接走网络。
+    // 也不接管 HEAD：页脚探针用 HEAD /status.json?t=… 判断静态站是否可达，必须回源；若被缓存命中会把离线误判为在线。
     // 不接管 POST 等写操作：既避免缓存/重放造成副作用，也让登录、留言、分数上报直接走网络。
 
     // 把原始 URL 字符串解析成 URL 对象，方便读取 origin / pathname。

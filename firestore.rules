@@ -1,11 +1,11 @@
 rules_version = '2';
-// 【2026-12-27 注】第 1 行的 rules_version = '2' 是 Firestore 规则语言版本（不是网站/应用版本号），不要改写或删除。
-// Firestore 安全规则（当前线上版本见 docs/firestore-rules.md 的发布记录）
+// Firestore 安全规则（线上发布记录见 docs/firestore-rules.md；发布/回读/三身份回归必须由持有 Firebase 权限的人执行）
 // 注意：公开上报无法仅靠规则证明分数真实；彻底防作弊需要服务端权威计分或 App Check。
 // 【文件用途】这是云端数据库 Firestore 的访问门卫：客户端（网页）每次读写都要在这里过检查，
 // 规则由 Firebase 服务端执行，不是前端装饰；后台 maomao-admin-api 持有 Admin SDK 凭据可绕过规则。
-// 【修改注意】此处任何字段、路径、条件或正则的增删都会改变线上权限；本次只补注释，未发布线上。
-// 发布前需备份、评审，并在未登录 / 普通用户 / 站长三类身份下回归；不要用浏览器结果或隐藏入口代替规则。
+// 【修改注意】此处任何字段、路径、条件或正则的增删都会改变线上权限；仓库规则不等于已发布。
+// 2026-12-31 本文件包含待发布变更：gameOk 加入 tictactoe、visit_logs/owner_* 显式拒绝、isOwner 支持 ownerPasskey；
+// 最近一次线上发布记录为 2026-12-25，发布前必须备份、在未登录/普通用户/站长身份下回归，不能只看浏览器。
 // App Check 是 Firebase 的应用来源校验；它能抬高刷接口成本，但本仓库目前并未靠它证明成绩真实。
 // 【阅读导览】本文件从上到下分两层：先定义 5 个辅助函数（isOwner 识别站长身份；gameOk / goodScore 校验游戏成绩；
 // postOk 校验博客文章；annOk 校验站点公告），再按集合逐条 match 决定谁能读、谁能写；最后 /{document=**} 是默认拒绝兜底。
@@ -15,16 +15,16 @@ rules_version = '2';
 service cloud.firestore {
   // v2 规则语言；databases/{database}/documents 覆盖默认数据库下所有文档路径。
   match /databases/{database}/documents {
-    // 【站长身份判定】必须同时是已登录（request.auth != null）、Firebase 邮箱已验证、
-    // 且登录 UID 等于站长 Firebase UID，三者缺一不可。普通注册用户和未验证邮箱都不算站长；
-    // 前端 localStorage 里的邮箱/昵称只能决定按钮显不显示，绝不能拿来当写入凭据。
-    // 旧注释保留作历史提醒：真实邮箱不要写入仓库，比较改用不会泄露邮箱的 UID。
-    // 【2026-12-27 注】下方 return 第三行行尾的旧注释“替换为站长邮箱占位”已过时：现在比较的是已配置好的站长 UID 常量
-    // （不是邮箱，也不要把它或真实邮箱复制进任何注释）；前两条要求“已登录 + 邮箱已验证”，第三条才比对 UID。
+    // 【站长身份判定】必须已登录、登录 UID 等于站长 Firebase UID，并满足以下两条通道之一：
+    //   1) email_verified == true：普通邮箱/密码、Google/GitHub 登录的已验证邮箱通道；
+    //   2) ownerPasskey == true：仅由后端 WebAuthn 验证通过后，通过 Custom Token 与用户自定义声明签发，
+    //      Firestore 只读取 Firebase 验签后的 token，浏览器脚本/前端 localStorage 无法伪造该声明。
+    // 两条通道都强制 UID，普通注册用户、未验证邮箱、其它 UID 即使带同名声明也不算站长。
+    // 真实站长邮箱不要写入仓库；比较只使用 UID 常量。修改该函数必须同时检查后端 isOwnerClaims 与前端 MMOwner。
     function isOwner() {
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.uid == "33IOWRVpxVVJ7G8j5YI3DWdUjUE2"; // 上线前替换为站长邮箱占位，不入库真实邮箱
+        && request.auth.uid == "33IOWRVpxVVJ7G8j5YI3DWdUjUE2"
+        && (request.auth.token.email_verified == true || request.auth.token.ownerPasskey == true);
     }
     // 【游戏白名单】g 必须是字符串且在九款游戏的固定名单内，避免任意 game 值写进排行榜。
     // 这里的名单与 games/ranking.html 的 GAMES、games/report.js 的上报白名单保持同一契约。

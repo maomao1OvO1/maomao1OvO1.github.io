@@ -705,39 +705,48 @@ async function emailLogin(email, pass, isSignup){
     f.then(function(cred){
         const u = cred.user;
         if(isSignup){
-            // 注册成功：必须先去邮箱点「确认」链接，验证通过才算真正可用（否则用不了）
-            // 正常顺序：SDK 有 sendEmailVerification 就发验证邮件（没有则 Promise.resolve() 跳过），随后 auth.signOut()；
-            // 发信（或跳过）后一路进 then：clearAuthCache() 清本地缓存并回登录门，再提示去邮箱确认。
-            // 若这条链任一步抛错会落入紧接的内层 catch：它只清缓存并提示“注册成功但验证邮件发送失败”，
-            // 原始 err.message 会被拼进提示；这时不应宣称一定已安全登出，排查请看该错误。
+            // 注册成功：必须先到邮箱点「确认」链接，验证通过才算真正可用（否则用不了）。
+            // 顺序固定为：尝试发验证邮件（SDK 没有该方法就跳过）→ 无论发信成功与否都 auth.signOut() → 回登录门提示。
+            // 发信失败不能跳过 signOut，否则未验证账号仍保留登录态；这里先记下 sendErr，再在登出后的 then 里准确提示。
+            var sendErr = null;
             return (u.sendEmailVerification ? u.sendEmailVerification() : Promise.resolve())
+                .catch(function(err){ sendErr = err; })
                 .then(function(){ return auth.signOut(); })
                 .then(function(){
                     clearAuthCache();
-                    showLoginError("注册成功！已往 " + email + " 发送验证邮件，请去邮箱点「确认」链接，验证通过后再回来登录。");
+                    if(sendErr){
+                        showLoginError("注册成功，但验证邮件发送失败（" + (sendErr.message||sendErr) + "）。已退出登录；请稍后重新登录再试，邮箱验证前暂时登不进。");
+                    } else {
+                        showLoginError("注册成功！已往 " + email + " 发送验证邮件，请去邮箱点「确认」链接，验证通过后再回来登录。");
+                    }
                 })
                 .catch(function(err){
-                    // 注册验证支路的失败回调：err 是链中抛出的错误，无返回值；清本地缓存并提示发信失败，不自动登录。
+                    // 只有 auth.signOut() 等登出链步骤失败才会到这里；此时不能谎称已退出，提示用户刷新/手动退出。
                     clearAuthCache();
-                    showLoginError("注册成功，但验证邮件发送失败（" + (err.message||err) + "）。请稍后重新登录再试；邮箱验证前暂时登不进。");
+                    showLoginError("注册成功，但退出登录状态失败（" + (err.message||err) + "）。请刷新页面并手动退出后再登录；邮箱验证前暂时登不进。");
                 });
         }
         if(u.emailVerified){
             // 邮箱已验证，正常登录（onAuthStateChanged 会接管后续）
             return;
         }
-        // 邮箱还没验证：拦截登录，重发验证邮件并登出，回到登录门
-        // 当前实现：再尝试发一次验证信，然后 signOut、清缓存并提示。若链中任一步（发信或登出）失败，内层 catch
-        // 也清缓存并提示，但提示措辞仍按“已重新发验证邮件（错误信息）”显示；这是现有 UX 的小不一致，只记录不改。
+        // 邮箱还没验证：拦截登录，重发验证邮件并登出，回到登录门。
+        // 发信失败也要先 signOut，避免未验证账号继续挂在登录态；用 sendErr 区分“发信失败”与“登出失败”。
+        var verifySendErr = null;
         return (u.sendEmailVerification ? u.sendEmailVerification() : Promise.resolve())
+            .catch(function(err){ verifySendErr = err; })
             .then(function(){ return auth.signOut(); })
             .then(function(){
                 clearAuthCache();
-                showLoginError("该邮箱还没验证，暂时不能登录。已重新发送验证邮件，请到邮箱点「确认」链接后再来登录。");
+                if(verifySendErr){
+                    showLoginError("该邮箱还没验证，暂时不能登录。重新发送验证邮件失败（" + (verifySendErr.message||verifySendErr) + "）。已退出登录；请稍后再试。");
+                } else {
+                    showLoginError("该邮箱还没验证，暂时不能登录。已重新发送验证邮件，请到邮箱点「确认」链接后再来登录。");
+                }
             })
             .catch(function(err){
                 clearAuthCache();
-                showLoginError("邮箱还没验证。已重新发验证邮件（" + (err.message||err) + "），请到邮箱点「确认」链接后再来登录。");
+                showLoginError("邮箱还没验证，暂时不能登录；退出登录状态失败（" + (err.message||err) + "）。请刷新页面后重试。");
             });
     })
     .catch(function(err){

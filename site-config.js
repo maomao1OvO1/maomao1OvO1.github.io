@@ -67,7 +67,12 @@ window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
   var AUTH_SRC = "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js";
   var CONFIG_SRC = "/firebase-config.js?v=2";
 
-  /** 全站唯一的站长用户判定：真实 Firebase User、UID 严格相等、邮箱已验证（true 布尔值），三者缺一不可。 */
+  /**
+   * 全站唯一的站长用户判定：真实 Firebase User、UID 严格相等、邮箱已验证（true 布尔值），三者缺一不可。
+   * Passkey 登录由后端签发同 UID 的 Custom Token 并显式写入 email_verified:true 自定义声明，
+   * 因此这里继续用 user.emailVerified 判定；Firestore 规则另有 ownerPasskey 通道（仓库已改待发布）。
+   * 修改判定口径时必须同时检查后端 isOwnerClaims、firestore.rules 的 isOwner() 与 owner/honeypot.js 兜底。
+   */
   function isOwner(user) {
     return !!(user && window.SITE_OWNER_UID && user.uid === window.SITE_OWNER_UID && user.emailVerified === true);
   }

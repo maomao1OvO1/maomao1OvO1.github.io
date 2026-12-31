@@ -1,11 +1,12 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 都是编写时的值；**当前版本以根目录 `README.md` 的最近更新、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**（2026-12-28 后台未读角标 + API 卡片提示条修复轮：`sw.js` `maomao-v143`、`main.js?v=48`、`site-pages.css?v=23`、`owner/owner-nav.js?v=4`、`owner/owner.js?v=15`、`owner/visit-log.js?v=4`、`owner/visit-log.css?v=2`、`owner/honeypot.js?v=4`、`owner/owner-admin.css?v=5`、`owner/owner.css?v=7`、`site-config.js?v=9`、`site-shell.js?v=29`、`tts-web/sw.js` `tts-web-v42`）。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 是各轮编写时的值；**当前版本以根目录 README、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**。2026-12-31 当前值：`sw.js` `maomao-v164`、`main.js?v=69`、`site-shell.js?v=36`、`owner/owner.js?v=19`、`owner/owner-nav.js?v=5`、`owner/owner-security.js?v=1`、`owner/api-tokens.js?v=1`、`owner/passkey-client.js?v=1`。
 
 ## 2026-12-31 · 站长通行密钥 + 忘记密码 + API Token
 
 > 完整交付与覆盖清单见 [`owner-auth.md`](./owner-auth.md)。本节给站长中心使用者速查。
+> **2026-12-31 真实验收状态**：Passkey 真实登录已由站长确认可进入（修复 Custom Token 声明与 credential ID 编码后）；旧通行密钥删除功能已修复并部署（`sec-20261231-4`，允许任意已注册站长 Passkey 授权删除），**是否删除成功尚待站长确认**；邮箱密码 provider **尚未移除**；Firestore 规则仍待站长发布（含 ownerPasskey 通道，见 [firestore-rules.md](./firestore-rules.md)）。API Token 只读业务调用与撤销后 401 有真实记录；写接口与 Token 管理 UI 全流程尚未真实验收。
 
 ### 登录门（主站）
 - 邮箱输入框保留；输入邮箱后前台会问后台“这个账号是不是站长 UID 且已注册通行密钥”：
@@ -23,7 +24,7 @@
 - 前端只作体验约束；真正防止站长被邮箱重置的是后续移除 password provider（见安全设置）。
 
 ### 安全设置（`/owner/?tab=security`）
-- 列出当前账号的通行密钥（名称/注册时间/最近使用/验证方式），可注册多个、删除；**删除前会再要求一次系统验证**（WebAuthn assertion），取消则不删。
+- 列出当前账号的通行密钥（名称/注册时间/最近使用/验证方式），可注册多个、删除；**删除前会再要求一次系统验证**（WebAuthn assertion），取消则不删。删除授权可用任意一把已注册的站长通行密钥（不要求使用要删的那把本人验证），所以遗失在旧设备的 key 也能删除；最后一个登录方式（无 Google/GitHub/密码）仍拒绝删除。
 - “移除站长邮箱密码登录”：只在已有 **≥2 个通行密钥**，或 **1 个通行密钥 + Google/GitHub 备用** 时可用；点击后页内危险确认 + 再完成一次系统验证 → 后端移除 password provider 并 `revokeRefreshTokens`，前端退出登录，之后只能用通行密钥/Google/GitHub。本次**不会自动移除**，必须站长真实注册通行密钥并确认登录可用后手动执行。
 - 设备没有平台验证器时注册会明确提示，不会退回密码流程。
 
@@ -248,5 +249,6 @@
 
 - **2026-12-28 访问日志轮**：后端假 Firestore 33/33、前端 Playwright mock 后台 51/51 通过；覆盖采集/权限/分页/筛选/删除/清空/蜜罐面板/非站长/390 与 1440 亮暗/注入防护，详见上节。
 - 手机端验收（2026-12-27，Playwright Firefox 162，本地预览 + mock Firebase / Firestore / 后台 API，**不是真实线上写入**）`owner-verify.cjs` **65/65 通过**（当时统一导航 7 项；2026-12-28 新增「访问记录」后为 8 项）：游客 / 普通用户 / 未验证站长的只读拦截与零后台请求；站长总览四卡；7 项导航与高亮；文章编辑保存、公告保存（不写 `level`）、留言删除确认；390 亮色与 320 暗色无横向溢出、导航与按钮 ≥44px；API 403/500 与 Firestore 读取失败的中文状态；旧 5 页统一导航 / 高亮 / 皮肤。
-- **未验证**：真实站长登录后的线上写入（文章 / 公告 / 留言删除 / 旧页改分 / 访问记录查看、删除、清空）以及 Render 线上访问日志写入与自动清理需要站长本人真机走一遍；本机无真实凭据，全部是前端 mock 或本地假 Firestore。
+- **未验证**：真实站长登录后的线上写入（文章 / 公告 / 留言删除 / 旧页改分 / 访问记录查看、删除、清空）以及 Render 线上访问日志写入与自动清理需要站长本人真机走一遍；Passkey 真实登录与 Token 只读/撤销已有成功记录，但不等于上述写入已验收；本机无真实凭据，自动测试仍是前端 mock 或本地假 Firestore。
+- **2026-12-31 仍待站长**：① 删除旧通行密钥并确认结果；② 注册第二把 Passkey 或绑定 Google/GitHub 备用后手动移除密码 provider，并验证 Passkey-only 登录、刷新、Google/GitHub 备用、旧会话失效与 Firestore 直写；③ 发布 Firestore 规则（含 ownerPasskey 与 tictactoe），见 [firestore-rules.md](./firestore-rules.md)；④ 用真实普通账号验证重置邮件；⑤ 用临时 Token 验证写 scope/管理 UI；⑥ 2026-12-28 文档提到的线上测试访问记录 `/_visit_log_deploy_check_` 尚未删除（需站长在访问记录里删除）；⑦ 真机 TTS/读屏器/分享/性能与真实账号联机胜局仍按 README 未验证清单验收。
 - 真正权限由 `firestore.rules` 与后台 API 强制校验；前端隐藏入口只是体验。规则发布/备份记录见 [`docs/firestore-rules.md`](./firestore-rules.md)。
