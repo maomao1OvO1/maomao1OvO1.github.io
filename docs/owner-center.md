@@ -1,7 +1,7 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 是各轮编写时的值；**当前版本以根目录 README、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**。2026-12-31 当前值：`sw.js` `maomao-v165`、`main.js?v=70`、`site-shell.js?v=36`、`owner/owner.js?v=19`、`owner/owner-nav.js?v=5`、`owner/owner-security.js?v=1`、`owner/api-tokens.js?v=1`、`owner/passkey-client.js?v=1`。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 是各轮编写时的值；**当前版本以根目录 README、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**。2026-12-31 当前值：`sw.js` `maomao-v166`、`main.js?v=71`、`site-shell.js?v=37`、`owner/visit-log.js?v=5`、`owner/owner.js?v=19`、`owner/owner-nav.js?v=5`、`owner/owner-security.js?v=1`、`owner/api-tokens.js?v=1`、`owner/passkey-client.js?v=1`。
 
 ## 2026-12-31 · 站长通行密钥 + 忘记密码 + API Token
 

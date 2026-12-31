@@ -110,7 +110,7 @@ test('build-blog：临时静态文章生成卡片/文章页/feed/sitemap，不�
     assert.match(article, /<meta property="og:site_name" content="星屑小站">/);
     assert.match(article, /site-icons\.css\?v=4/);
     assert.match(article, /site-icons\.js\?v=2/);
-    assert.equal((article.match(/\/site-shell\.js\?v=36/g) || []).length, 1, '文章页只加载一次 site-shell');
+    assert.equal((article.match(/\/site-shell\.js\?v=37/g) || []).length, 1, '文章页只加载一次 site-shell');
     assert.equal((article.match(/\/blog\/blog-time\.js\?v=2/g) || []).length, 1, '文章页只加载一次 blog-time');
     assert.match(article, /id="blogProgress"/);
     const feed = fs.readFileSync(path.join(dir, 'blog/feed.xml'), 'utf8');

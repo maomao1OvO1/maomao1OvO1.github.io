@@ -12,7 +12,10 @@
  * 权限：未登录/普通用户/邮箱未验证 → 不请求、不渲染数据；401/403 清空已加载数据并显示中文原因。
  * 安全：所有字段（IP、UA、URL、标题、路径、来源……）都是不可信输入，一律 createElement + textContent 写入，
  *       从不使用 innerHTML；JSON 详情放在 textContent 的 <pre> 里；CSV 只在本地生成并转义引号。
- * 修改注意：改本文件后同步 bump 引用页 owner/visit-log.js?v= 与 sw.js 预缓存（由统一收尾流程处理）。
+ * 修改注意：改本文件后同步 bump 引用页 owner/visit-log.js?v=（当前 v5）与 sw.js 预缓存（由统一收尾流程处理）。
+ * 2026-12-31 v5：统计区改为明确状态 idle/loading/ready/error；pending 显示“读取中…”而不是“—”，
+ *       失败/超时显示“读取失败”与可重试提示；stats 请求 90s 超时，网络/超时/5xx 自动重试一次，
+ *       401/403 交由现有登录/权限提示且不重试；列表加载逻辑不变。
  * 2026-12-28 v2：新增风险徽标/原因、只看可疑/风险筛选、安全概览卡、最新安全事件、IP 详情弹层
  * （时间线合并访问/蜜罐/留言，支持删除访问或留言）；蜜罐命中不在本组件删除，避免改动蜜罐原数据。
  * ========================================================================== */
@@ -21,6 +24,11 @@
 
   var API_BASE = "https://maomao-admin-api.onrender.com";
   var LIMIT_DEFAULT = 50;
+  // 统计接口在 Render 免费实例冷启动时可能接近 50 秒；单次超时至少 90 秒，避免把“正在唤醒”误判为失败。
+  var STATS_TIMEOUT_MS = 90000;
+  // 仅对网络错误/超时/5xx 自动重试一次；重试前短暂保持“读取中…”，不闪回横线。
+  var STATS_MAX_ATTEMPTS = 2;
+  var STATS_RETRY_DELAY_MS = 800;
   var DEVICE_LABELS = { mobile: "手机", tablet: "平板", desktop: "桌面", bot: "机器人/脚本", unknown: "未知" };
 
   var state = {
@@ -30,6 +38,10 @@
     listOk: false,
     listLoading: false,
     statsLoading: false,
+    statsState: "idle",
+    statsReqId: 0,
+    statsAbort: null,
+    statsRetryTimer: null,
     seq: 0,
     items: [],
     nextCursor: null,
@@ -153,11 +165,11 @@
     state.seq++;
     state.loadedOnce = true; // 防止切标签/可见性检查立刻自动重试同一失败；站长可手动点「刷新数据」再试
     state.listLoading = false;
-    state.statsLoading = false;
+    cancelStatsRequest(); // 中止在途统计请求与重试计时器；日志/权限失效后旧统计响应必须丢弃
     state.items = [];
     state.nextCursor = null;
     state.stats = null;
-    renderStats(null);
+    showStatsState("error"); // 统计区不画横线；具体登录/权限原因由下方 notice 说明
     if (ui.list) ui.list.textContent = "";
     if (ui.more) ui.more.hidden = true;
     if (ui.count) ui.count.textContent = "";
@@ -186,19 +198,21 @@
     if (ui.apply) ui.apply.disabled = !!busy;
   }
 
-  /** 授权请求：只在当前用户仍是真实站长时取 ID Token，并放到 Authorization 头。 */
-  function apiFetch(path, body) {
+  /** 授权请求：只在当前用户仍是真实站长时取 ID Token，并放到 Authorization 头；options.signal 供统计请求超时中止。 */
+  function apiFetch(path, body, options) {
     var user = currentUser();
     if (!isOwnerUser(user)) return Promise.reject({ code: "no-owner" });
     return user.getIdToken().then(function (token) {
-      return fetch(API_BASE + path, {
+      var init = {
         method: "POST",
         headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
         body: JSON.stringify(body || {}),
         mode: "cors",
         credentials: "omit",
         cache: "no-store"
-      });
+      };
+      if (options && options.signal) init.signal = options.signal;
+      return fetch(API_BASE + path, init);
     });
   }
 
@@ -339,7 +353,7 @@
     panel.appendChild(buildStats());
     panel.appendChild(buildList());
     root.appendChild(panel);
-    renderStats(null);
+    showStatsState("idle");
   }
 
   /* ---------------- 统计渲染 ---------------- */
@@ -374,12 +388,6 @@
     ui.statsCards.appendChild(statCard("最新安全事件", statNum(eventCount), "最近高风险/中风险访问与蜜罐命中", "vlSecurityEvents"));
 
     ui.breakdowns.textContent = "";
-    if (!stats) {
-      renderSuspiciousIps(null);
-      renderSecurityEvents(null);
-      ui.breakdowns.appendChild(make("p", "vl-breakdown-placeholder", "概览会在读取后显示。"));
-      return;
-    }
     renderSuspiciousIps(stats.topSuspiciousIps);
     renderSecurityEvents(stats.securityEvents);
     var defs = [
@@ -424,12 +432,42 @@
     });
   }
 
+  /** 统计区的非成功状态：idle 尚未读取 / loading 请求中 / error 最终失败。 */
+  function renderStatsState(kind, hint) {
+    if (!ui.statsCards) return;
+    var value = kind === "loading" ? "读取中…" : kind === "error" ? "读取失败" : "尚未读取";
+    var cardHint = kind === "loading" ? "后端可能正在唤醒" : kind === "error" ? "可点刷新数据重试" : "点刷新数据读取";
+    var text = hint || (kind === "loading" ? "正在读取统计，后端可能正在唤醒…" : kind === "error" ? "统计读取失败，可点刷新数据重试" : "统计尚未读取，点「刷新数据」读取访问概览；后端可能正在唤醒。");
+    ui.statsCards.textContent = "";
+    [
+      ["今日访问", "按北京时间今日零点起算", "vlToday"],
+      ["今日独立 IP", "基于今日样本", "vlTodayUnique"],
+      ["保留记录总数", "管理员清空或过期清理后会减少", "vlTotal"],
+      ["保留周期", "超期记录自动清理", "vlRetention"],
+      ["今日可疑访问", "高 / 中 / 低风险分级", "vlSuspiciousToday"],
+      ["今日蜜罐命中", "来自 honeypot_events", "vlHoneypotToday"],
+      ["最新安全事件", "最近高风险/中风险访问与蜜罐命中", "vlSecurityEvents"]
+    ].forEach(function (c) { ui.statsCards.appendChild(statCard(c[0], value, cardHint, c[2])); });
+    renderSuspiciousIps(null, text);
+    renderSecurityEvents(null, text);
+    ui.breakdowns.textContent = "";
+    ui.breakdowns.appendChild(make("p", "vl-breakdown-placeholder", text));
+    ui.statsHint.textContent = text;
+  }
+
+  /** 统一切换统计状态；ready 时才渲染数字与安全概览，绝不以 null 静默画横线。 */
+  function showStatsState(kind, hint) {
+    state.statsState = kind;
+    if (kind === "ready") { renderStats(state.stats || {}); return; }
+    renderStatsState(kind, hint);
+  }
+
   /** 渲染“热门可疑 IP Top 5”：可点击 IP 打开详情；为空/无数据显示“暂无”。 */
-  function renderSuspiciousIps(list) {
+  function renderSuspiciousIps(list, placeholderText) {
     if (!ui.suspiciousList) return;
     ui.suspiciousList.textContent = "";
     if (!Array.isArray(list) || !list.length) {
-      ui.suspiciousList.appendChild(make("p", "vl-breakdown-empty", list ? "今日暂无高风险/中风险/低风险访问。" : "概览会在读取后显示。"));
+      ui.suspiciousList.appendChild(make("p", "vl-breakdown-empty", list ? "今日暂无高风险/中风险/低风险访问。" : (placeholderText || "概览会在读取后显示。")));
       return;
     }
     list.slice(0, 5).forEach(function (it) {
@@ -445,11 +483,11 @@
   }
 
   /** 渲染“最新安全事件”：蜜罐命中高亮，高风险/中风险访问列时间、IP、路径与原因；IP 可点开详情。 */
-  function renderSecurityEvents(list) {
+  function renderSecurityEvents(list, placeholderText) {
     if (!ui.eventsList) return;
     ui.eventsList.textContent = "";
     if (!Array.isArray(list) || !list.length) {
-      ui.eventsList.appendChild(make("p", "vl-breakdown-empty", list ? "暂无安全事件。" : "概览会在读取后显示。"));
+      ui.eventsList.appendChild(make("p", "vl-breakdown-empty", list ? "暂无安全事件。" : (placeholderText || "概览会在读取后显示。")));
       return;
     }
     var ul = make("div", "vl-event-list"); // 普通 div 列表，避免 ul/li 默认样式在蜜罐页被覆盖
@@ -681,27 +719,101 @@
     });
   }
 
-  function loadStats(epoch) {
-    if (!state.ownerReady || state.statsLoading) return;
-    var user = currentUser();
-    if (!isOwnerUser(user)) return;
-    state.statsLoading = true;
-    apiFetch("/api/visit-log/stats", {}).then(function (res) {
-      if (epoch !== state.seq || !state.ownerReady) return null;
+  /** 当前统计请求是否仍是有效请求：epoch / owner / 请求序号任一变化都丢弃旧响应。 */
+  function statsRequestActive(epoch, reqId) {
+    return epoch === state.seq && state.ownerReady && reqId === state.statsReqId;
+  }
+
+  /** 取消当前统计请求、重试计时器与在途 fetch；旧回调会因 statsReqId 变化被丢弃。 */
+  function cancelStatsRequest() {
+    if (state.statsRetryTimer) { clearTimeout(state.statsRetryTimer); state.statsRetryTimer = null; }
+    if (state.statsAbort) { try { state.statsAbort.abort(); } catch (e) {} state.statsAbort = null; }
+    state.statsReqId++;
+    state.statsLoading = false;
+  }
+
+  /** 把 fetch/解析异常收敛为可分类的 code；不把原始异常文本或令牌写进 DOM。 */
+  function normalizeStatsError(e) {
+    if (e && e.code) return e;
+    if (e && (e.name === "AbortError" || e.name === "TimeoutError")) return { code: "timeout" };
+    return { code: "network" };
+  }
+
+  /** 尝试一次统计请求：attempt=1 为首次，2 为重试；超时 90s，网络/超时/5xx 才在外部自动重试一次。 */
+  function attemptStats(epoch, reqId, attempt) {
+    if (!statsRequestActive(epoch, reqId)) return;
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    if (ctrl) state.statsAbort = ctrl;
+    var timedOut = false;
+    var timeoutId = null;
+    var timeoutPromise = new Promise(function (_, reject) {
+      timeoutId = setTimeout(function () {
+        timedOut = true;
+        if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+        reject({ code: "timeout" });
+      }, STATS_TIMEOUT_MS);
+    });
+    var req;
+    try {
+      req = apiFetch("/api/visit-log/stats", {}, ctrl ? { signal: ctrl.signal } : null);
+    } catch (e) {
+      req = Promise.reject(e);
+    }
+    req = req.catch(function (e) {
+      if (e && e.code === "no-owner") throw e;
+      if (timedOut) throw { code: "timeout" };
+      throw normalizeStatsError(e);
+    });
+    Promise.race([req, timeoutPromise]).then(function (res) {
+      if (!statsRequestActive(epoch, reqId) || !res) return null;
       if (res.status === 401) { showForbidden("登录状态已过期，请重新登录站长账号。"); return null; }
       if (res.status === 403) { showForbidden("当前账号没有查看访问记录的权限（仅站长可用）。"); return null; }
       if (!res.ok) throw { code: "http-" + res.status };
       return res.json().catch(function () { throw { code: "bad-json" }; }).then(function (data) {
-        if (epoch !== state.seq || !state.ownerReady) return;
+        if (!statsRequestActive(epoch, reqId)) return;
         state.stats = data || {};
-        renderStats(state.stats);
+        state.statsLoading = false;
+        state.statsAbort = null;
+        showStatsState("ready");
       });
-    }).catch(function () {
-      if (epoch !== state.seq || !state.ownerReady) return;
-      renderStats(null);
+    }).catch(function (e) {
+      if (!statsRequestActive(epoch, reqId)) return;
+      if (e && e.code === "no-owner") {
+        state.ownerReady = false;
+        showForbidden("登录状态已过期，请重新登录站长账号。");
+        return;
+      }
+      var retryable = e && (e.code === "timeout" || e.code === "network" || /^http-5\d\d$/.test(e.code || ""));
+      if (retryable && attempt < STATS_MAX_ATTEMPTS) {
+        state.statsLoading = true;
+        state.statsAbort = null;
+        showStatsState("loading", "正在读取统计，后端可能正在唤醒…（正在自动重试）");
+        state.statsRetryTimer = setTimeout(function () {
+          state.statsRetryTimer = null;
+          if (!statsRequestActive(epoch, reqId)) return;
+          attemptStats(epoch, reqId, attempt + 1);
+        }, STATS_RETRY_DELAY_MS);
+        return;
+      }
+      state.statsLoading = false;
+      state.statsAbort = null;
+      showStatsState("error");
     }).then(function () {
-      if (epoch === state.seq) state.statsLoading = false;
+      if (timeoutId) clearTimeout(timeoutId);
+      if (state.statsAbort === ctrl) state.statsAbort = null;
     });
+  }
+
+  function loadStats(epoch) {
+    if (!state.ownerReady) return;
+    var user = currentUser();
+    if (!isOwnerUser(user)) return;
+    cancelStatsRequest();
+    var reqId = state.statsReqId;
+    state.statsLoading = true;
+    state.statsAbort = null;
+    showStatsState("loading");
+    attemptStats(epoch, reqId, 1);
   }
 
   /** 全量刷新：序号自增让旧响应失效，同时清空旧数据后重新拉列表与概览。 */
@@ -712,7 +824,6 @@
     state.seq++;
     var epoch = state.seq;
     state.stats = null;
-    renderStats(null);
     setNotice("", "");
     state.loadedOnce = true;
     loadList(false, epoch);
@@ -757,7 +868,6 @@
       state.seq++;
       var nextEpoch = state.seq;
       state.stats = null;
-      renderStats(null);
       loadList(false, nextEpoch);
       loadStats(nextEpoch);
     }).catch(function (e) {
@@ -795,7 +905,6 @@
         state.seq++;
         var nextEpoch = state.seq;
         state.stats = null;
-        renderStats(null);
         loadList(false, nextEpoch);
         loadStats(nextEpoch);
       });
@@ -1165,7 +1274,6 @@
       state.nextCursor = null;
       state.stats = null;
       setNotice("", "");
-      renderStats(null);
       if (ui.export) ui.export.disabled = true;
       loadList(false, epoch);
       loadStats(epoch);
@@ -1182,7 +1290,6 @@
       state.nextCursor = null;
       state.stats = null;
       setNotice("", "");
-      renderStats(null);
       if (ui.export) ui.export.disabled = true;
       loadList(false, epoch);
       loadStats(epoch);
@@ -1211,11 +1318,11 @@
           state.loadedOnce = false;
           state.listOk = false;
           state.listLoading = false;
-          state.statsLoading = false;
+          cancelStatsRequest();
           state.items = [];
           state.nextCursor = null;
           state.stats = null;
-          renderStats(null);
+          showStatsState("idle");
           if (ui.list) ui.list.textContent = "";
           if (ui.more) ui.more.hidden = true;
           if (ui.count) ui.count.textContent = "";
@@ -1238,10 +1345,12 @@
         state.seq++;
         state.loadedOnce = false;
         state.listOk = false;
+        state.listLoading = false;
+        cancelStatsRequest();
         state.items = [];
         state.nextCursor = null;
         state.stats = null;
-        renderStats(null);
+        showStatsState("idle");
         if (ui.list) ui.list.textContent = "";
         if (ui.more) ui.more.hidden = true;
         if (ui.count) ui.count.textContent = "";

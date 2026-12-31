@@ -163,7 +163,7 @@ test('原有契约保留：DOM id、事件入口、存储键、上报口径、�
     assert.ok(html.includes('/games/game-registry.js?v=1'), key + ' 应保留 game-registry.js 依赖');
     assert.ok(html.includes('report.js?v=8'), key + ' 应保留 report.js?v=8 依赖');
     assert.ok(html.includes('/js/game-sfx.js?v=3'), key + ' 应保留 game-sfx.js 依赖');
-    assert.ok(html.includes('/site-shell.js?v=36'), key + ' 应保留 site-shell.js 页脚外壳');
+    assert.ok(html.includes('/site-shell.js?v=37'), key + ' 应保留 site-shell.js 页脚外壳');
     assert.ok(html.includes('game-ui.js?v=3'), key + ' 应保留 game-ui.js');
   }
   // 2048：重置统计按钮 CSS 高度契约（既有回归）与方向按钮 onclick

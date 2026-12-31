@@ -2,15 +2,15 @@
    文件：site-shell.js —— 全站共享外壳（顶部导航 / 移动抽屉 / 面包屑 / 页脚）
    ----------------------------------------------------------------------------
    用法：在需要统一外壳的页面 </body> 前加一行
-         <script src="/site-shell.js?v=36" defer></script>
+         <script src="/site-shell.js?v=37" defer></script>
    它只负责「外壳」：导航、抽屉菜单、主题按钮（页面没有 #theme-toggle 时自动补）、
    面包屑、页脚；不改页面原有业务逻辑。需要沉浸式全屏的页面（塔防画布、太阳系、
    网页 TTS、围棋 Workbench、硬件测试子页）不接入，保留自己的返回入口。
-   依赖：site-config.js（已提供 window.SITE_MODE / SITE_IS_LOCAL 与 site-system.css）
+   依赖：site-config.js（已提供 window.SITE_IS_LOCAL、SITE_ANNOUNCEMENT 与 site-system.css；施工跳转仍由 site-config.js 处理）
    ========================================================================== */
 /* ----------------------------------------------------------------------------
-   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=36" defer></script>。
-   依赖 site-config.js 先提供 window.SITE_MODE、window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT；
+   【被谁加载 / 依赖什么】需要共享外壳的页面在末尾加 <script src="/site-shell.js?v=37" defer></script>。
+   依赖 site-config.js 先提供 window.SITE_IS_LOCAL、window.SITE_ANNOUNCEMENT（页脚不再读取静态 SITE_MODE）；
    样式主要来自 site-system.css 的 .mm-* 类。本文件只直接操作 DOM 与 localStorage，另向公开的 Firestore REST
    接口读取站点公告；除公告外不会替页面发业务请求。body.mm-no-shell 的沉浸页直接跳过；靠
    window.__MM_SHELL_LOADED 防止重复加载时把同一套导航/页脚建两遍。
@@ -18,7 +18,7 @@
    构建顶栏（主题按钮、站长/GitHub 链接、可选的首页账号按钮、菜单按钮）和移动抽屉 → 构建面包屑、页脚 →
    先插入 header → 执行公告 IIFE（先插公告栏，读取静态或 Firestore 公告；只有紧急公告才可能弹一次弹窗）→
    插入抽屉/面包屑并把公告栏挪到导航正下方 → 插入“跳到正文”无障碍链接 → 兼容旧页面的内边距/旧返回按钮 →
-   追加页脚 → 页脚站点可达性探针（HEAD /status.json，5s 超时/连续 2 次失败才离线/在线 60s、离线 30s）→
+   追加页脚 → 唯一站点状态探针（HEAD /status.json，5s 超时/连续 2 次失败才离线/在线 60s、离线 30s；本地/文件预览显示本地预览）→
    懒加载图片淡入、离线提示条、按钮按触反馈兜底、旧多态按钮的选中态/ARIA 同步。
    【公告记忆三件套，不可合并】2026-12-26 起：
    · mm_ann_modal_ack_<id>：紧急自动弹窗的已读键，右上角 ×、Esc、点遮罩、「知道了」任一关闭方式都写入；
@@ -747,11 +747,10 @@
   var crumbs = buildCrumbs();
 
   /* ------------------------ 页脚 ------------------------ */
-  // 页脚：一个常规 <footer class="mm-footer">，innerHTML 由本文件硬编码的静态链接 + logoSvg + 当年年份 + 站点模式拼成，不含外部数据。
-  // “© 年份”取 new Date().getFullYear()，跨年自动更新；“当前：<code>window.SITE_MODE || "unknown"</code>”显示 site-config.js
-  // 解析后的 live/construction（没加载到就写 unknown）；window.SITE_IS_LOCAL 为真时追加“本地预览”标记，方便分辨环境。
-  // 另有一个独立的“站点：在线/离线”状态（data-site-status），由页脚挂载后的探针 IIFE 通过 HEAD /status.json 更新；
-  // 它只判断静态站可达性，不代表 Firebase/Render/TTS/联机等后端服务健康，也不沿用 SITE_MODE 的 live 标签。
+  // 页脚：一个常规 <footer class="mm-footer">，innerHTML 由本文件硬编码的静态链接 + logoSvg + 当年年份 + 唯一站点状态拼成，不含外部数据。
+  // “© 年份”取 new Date().getFullYear()，跨年自动更新；页脚不再展示静态“当前：SITE_MODE / live”，
+  // 只保留由页脚挂载后的探针 IIFE 更新的“站点：检测中/在线/离线/本地预览”（data-site-status）；
+  // 它只判断静态站可达性，不代表 Firebase/Render/TTS/联机等后端服务健康。window.SITE_IS_LOCAL 为真或 file:// 预览显示“本地预览”。
   // 外链一律 target="_blank" rel="noopener"；以后若要往这段 innerHTML 加动态内容，必须先转义或改用 textContent，不可直接拼不可信值。
   var footer = el("footer", { class: "mm-footer" });
   // 2026-12-29 第九轮：朋友站链接只在首页页脚；按 pathname 去尾斜杠归一化判断（忽略 query/hash），
@@ -792,8 +791,6 @@
     "</div>" +
     '<div class="mm-footer-bottom">' +
       "<span>© " + new Date().getFullYear() + " 毛毛 · 自己写、自己托管</span>" +
-      "<span>当前：<code>" + (window.SITE_MODE || "unknown") + "</code>" +
-      (window.SITE_IS_LOCAL ? " · 本地预览" : "") + "</span>" +
       '<span class="mm-site-status" data-site-status-wrap="1" role="status" aria-live="polite" data-site-status-state="checking">站点：<code data-site-status>检测中</code></span>' +
     "</div>";
 
@@ -1531,8 +1528,10 @@
       });
     }
 
-    // file:// 等非 HTTP(S) 预览没有 /status.json，直接显示“本地预览”并且不发网络请求。
-    if (!window.location || !/^https?:$/.test(window.location.protocol)) {
+    // 本地预览：file:// 或 site-config.js 判定的本地/私有局域网（window.SITE_IS_LOCAL）直接显示“本地预览”，
+    // 不发 /status.json 请求、也不进入在线/离线轮询；线上页面（SITE_IS_LOCAL=false）仍走完整 HEAD 探针。
+    var localPreview = !!window.SITE_IS_LOCAL || !window.location || !/^https?:$/.test(window.location.protocol);
+    if (localPreview) {
       setStatus("local");
       return;
     }

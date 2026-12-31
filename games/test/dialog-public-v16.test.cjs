@@ -240,7 +240,7 @@ test('浏览器：visit-log 删除访问/清空日志危险红确认（取消不
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
     };
     const root = document.createElement('div'); root.setAttribute('data-visit-log', ''); root.id = 'testVisitLog'; document.body.prepend(root);
-    const sc = document.createElement('script'); sc.src = '/owner/visit-log.js?v=4'; sc.onload = function () { window.__vlLoaded = true; }; document.body.appendChild(sc);
+    const sc = document.createElement('script'); sc.src = '/owner/visit-log.js?v=5'; sc.onload = function () { window.__vlLoaded = true; }; document.body.appendChild(sc);
   });
   await p.waitForFunction(() => window.__vlLoaded === true, null, { timeout: 5000 });
   await p.waitForTimeout(200);

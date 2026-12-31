@@ -2,11 +2,12 @@
 /* ============================================================================
    文件：games/test/site-status-v18.test.cjs —— 2026-12-31 页脚真实站点状态（浏览器+静态）
    【钉住】
-     1) 共享页脚新增“站点：检测中/在线/离线”，原“当前：live”模式标签保留；status.json 是静态文件且不进 SW CORE；
+     1) 共享页脚只保留一个真实状态“站点：检测中/在线/离线/本地预览”，不再显示静态“当前：live”；status.json 是静态文件且不进 SW CORE；
      2) 探针只发 HEAD /status.json?t=…，cache:no-store、credentials:omit；首检在页面 load 后；
      3) 5 秒超时算一次失败；连续失败 2 次才离线；成功一次清零；在线 60s / 离线 30s 复查；
      4) 页面隐藏时暂停下一次计时，回到前台立即检查；同一时刻不并发第二个请求；
-     5) 不请求 Firebase/后端 API，不写 localStorage，不读 Cookie（测试只看探针调用参数）。
+     5) 不请求 Firebase/后端 API，不写 localStorage，不读 Cookie（测试只看探针调用参数）；
+     6) window.SITE_IS_LOCAL 为真时显示“本地预览”且不发探测请求；iPhone UA 下也正常显示“站点：在线”。
    【运行】Playwright 缺失时浏览器用例自动 skip；静态用例始终运行。
    ========================================================================== */
 'use strict';
@@ -33,11 +34,23 @@ function startServer() {
 }
 let browser = null, server = null;
 // 为每个用例创建独立浏览器上下文：参数 initialMode 为初始 /status.json 响应模式（ok/fail/500/hang）；
-// 返回 {context,page,errors}；副作用是拦截外部请求并在页面内把 fetch 的 /status.json 请求替换为可控桩。
-async function env(initialMode) {
+// opts 可选 { userAgent }；返回 {context,page,errors}；副作用是拦截外部请求并在页面内把 fetch 的 /status.json 请求替换为可控桩。
+// 测试服务器在 127.0.0.1，site-config 会判定 SITE_IS_LOCAL=true；默认用可读写的 __forceLocal=false 覆盖它模拟线上，
+// 本地预览用例再把 __forceLocal 设为 true；覆盖只影响浏览器内变量，不改 site-config.js。
+async function env(initialMode, opts) {
   if (!browser) browser = await PW.firefox.launch({ headless: true });
   if (!server) server = await startServer();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'zh-CN', serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'zh-CN', serviceWorkers: 'block', userAgent: opts && opts.userAgent ? opts.userAgent : undefined });
+  await context.addInitScript(() => {
+    window.__forceLocal = false;
+    try {
+      Object.defineProperty(window, "SITE_IS_LOCAL", {
+        configurable: true,
+        get: function () { return !!window.__forceLocal; },
+        set: function () { /* 忽略 site-config 的本地地址推断，由测试控制 */ }
+      });
+    } catch (e) {}
+  });
   await context.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(server.base + '/') || u.startsWith('data:') || u.startsWith('blob:')) return route.continue();
@@ -92,6 +105,9 @@ test('静态：status.json 可解析、页脚元素与 SW 缓存边界', () => {
   assert.equal(status.ok, true);
   assert.equal(status.kind, 'static-availability');
   assert.match(read('site-shell.js'), /data-site-status/);
+  assert.doesNotMatch(read('site-shell.js'), /<span>当前：<code>/, '页脚不应再输出静态“当前：”模式标签');
+  assert.doesNotMatch(read('site-shell.js'), /\+ \(window\.SITE_IS_LOCAL \? " · 本地预览"/, '页脚不再追加旧本地预览标记');
+  assert.match(read('site-shell.js'), /var localPreview = !!window\.SITE_IS_LOCAL/);
   assert.match(read('site-shell.js'), /method: "HEAD"/);
   assert.match(read('site-shell.js'), /cache: "no-store"/);
   assert.match(read('site-shell.js'), /ONLINE_INTERVAL_MS = 60000/);
@@ -108,6 +124,14 @@ test('浏览器：首检 HEAD 参数正确；在线每 60 秒复查，页面隐�
   try {
     await openPage(page);
     await waitText(page, '在线');
+    const footer = await page.evaluate(() => {
+      const f = document.querySelector(".mm-footer-bottom");
+      return { text: f ? f.textContent : "", count: document.querySelectorAll("[data-site-status]").length, current: /当前：/.test((document.querySelector(".mm-footer") || {}).textContent || "") };
+    });
+    assert.equal(footer.count, 1, '页脚应只有一个站点状态');
+    assert.match(footer.text, /站点：在线/, '页脚显示真实在线状态');
+    assert.doesNotMatch(footer.text, /当前：|\blive\b/i, '页脚不应再出现静态当前/live 文案');
+    assert.equal(footer.current, false);
     let calls = await page.evaluate(() => window.__statusCalls);
     assert.equal(calls.length, 1);
     assert.match(calls[0].url, /^\/status\.json\?t=/);
@@ -171,6 +195,44 @@ test('浏览器：5 秒超时计数并中止在途请求；不并发堆积', asy
     assert.equal((await page.evaluate(() => window.__statusCalls)).length, 1, '首次失败后未到 30 秒不应追加请求');
     await page.clock.runFor(1001); await sleep(100);
     assert.equal((await page.evaluate(() => window.__statusCalls)).length, 2, '30 秒后应重试一次');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+
+test('浏览器：iPhone UA 页脚只显示一个站点：在线，不出现“当前：live”', async (t) => {
+  if (!PW) { t.skip('Playwright 不可用'); return; }
+  const { context, page, errors } = await env('ok', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
+  try {
+    await openPage(page);
+    await waitText(page, '在线');
+    const state = await page.evaluate(() => {
+      const f = document.querySelector('.mm-footer-bottom');
+      return { text: f ? f.textContent : '', statuses: document.querySelectorAll('[data-site-status]').length, wrap: document.querySelector('[data-site-status-wrap]')?.getAttribute('data-site-status-state') };
+    });
+    assert.equal(state.statuses, 1);
+    assert.match(state.text, /站点：在线/);
+    assert.doesNotMatch(state.text, /当前：|\blive\b/i);
+    assert.equal(state.wrap, 'online');
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('浏览器：SITE_IS_LOCAL 为真时显示“本地预览”，不请求 status.json，仍只有一个状态', async (t) => {
+  if (!PW) { t.skip('Playwright 不可用'); return; }
+  const { context, page, errors } = await env('ok');
+  await context.addInitScript(() => { window.__forceLocal = true; });
+  try {
+    await openPage(page);
+    await waitText(page, '本地预览');
+    const state = await page.evaluate(() => {
+      const f = document.querySelector('.mm-footer-bottom');
+      return { text: f ? f.textContent : '', calls: window.__statusCalls.length, statuses: document.querySelectorAll('[data-site-status]').length };
+    });
+    assert.equal(state.statuses, 1);
+    assert.match(state.text, /站点：本地预览/);
+    assert.doesNotMatch(state.text, /当前：|\blive\b/i);
+    assert.equal(state.calls, 0, '本地预览不应发 /status.json 探测');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

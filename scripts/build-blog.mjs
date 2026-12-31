@@ -48,9 +48,9 @@ const MIGRATED = new Set(["hello-blog", "site-review-2026-12-27", "2026-12-29-si
 // visitLog→visit-log.js；firebaseSdk 只记录 Firebase SDK 版本号，模板没有插值引用它）。模板里的 ?v= 都从 V 插值，
 // 不再散落硬编码；/blog/feed.xml 没有 ?v=；favicon/图标 PNG 的版本由页面固定（当前 v=2，改图标时同步页面与 SW）。
 // 2026-12-31 已与线上 blog/index.html、migrated 页对齐（siteConfig 11 / siteIconsCss 4 / siteIconsJs 2 /
-// siteSystem 29 / sitePages 23 / siteShell 36 / blogCss 7 / blogJs 6 / dynamicJs 9 / gate 6 / visitLog 2）。
+// siteSystem 29 / sitePages 23 / siteShell 37 / blogCss 7 / blogJs 6 / dynamicJs 9 / gate 6 / visitLog 2）。
 // 改哪个被引用资源就 bump 对应键，并同步其它引用页的 ?v= 与 sw.js 的 CACHE_NAME。
-const V = { siteConfig: "11", siteIconsCss: "4", siteIconsJs: "2", shareCard: "2", siteSystem: "29", sitePages: "23", siteShell: "36", blogCss: "7", blogJs: "6", dynamicJs: "9", blogTimeJs: "2", blogAdminJs: "3", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6", visitLog: "2" };
+const V = { siteConfig: "11", siteIconsCss: "4", siteIconsJs: "2", shareCard: "2", siteSystem: "29", sitePages: "23", siteShell: "37", blogCss: "7", blogJs: "6", dynamicJs: "9", blogTimeJs: "2", blogAdminJs: "3", firebaseConfig: "2", firebaseSdk: "9.23.0", gate: "6", visitLog: "2" };
 // 站点正式域名：用来拼 canonical、og:url、RSS 链接、sitemap 与 JSON-LD 里的绝对地址。
 const SITE = "https://maomaowang.top";
 /**
