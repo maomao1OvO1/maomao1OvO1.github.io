@@ -17,6 +17,7 @@
 - 排行榜成绩与呼吸灯名单（`/games/admin.html`）：`POST /api/owner/scores/list`、`/upsert`、`/delete`、`/delete-player`（`owner:scores.read` / `owner:scores.write`）与 `POST /api/owner/special/get`、`/save`（`owner:special.read` / `owner:special.write`）；列表、改分、删分、按玩家批量删除、呼吸灯名单增删的界面与弹窗保持原样，HTTP 请求全部带 Bearer ID Token，不再直连 Firestore REST。
 - `owner:edgelog.read` 为敏感 scope（含 IP/UA/Referer 等数据），Token 面板默认不勾选并标注「敏感 · 默认不勾选」；其余可用只读 scope 默认勾选，写入与未接入 scope 不勾选。共 22 个 scope：20 个可用，只有 `owner:users.write`、`owner:honeypot.write` 保持未接入（无实际 UI 写操作）。Token 管理、Passkey、登录/登出/密码、普通用户接口、公开蜜罐写入继续拒绝 API Token。
 - `firestore.rules` 未放宽；公开读路径（如站点外壳读取公告、博客公开文章、排行榜查询）保持原样。博客列表页/文章页的站长删除按钮改调站长后台删除接口（`blog-admin.js?v=5`）。
+- 测试与上线核对（2027-01-02）：后端 `npm test` 64/64 通过；前端 `owner-edge-log.test.cjs` 4/4、`owner-auth-v17.test.cjs` 10/10、`dialog-public-v16.test.cjs` 5/5、`registry-consumers.test.cjs` 5/5、`visit-log-v20.test.cjs` 5/5、`build-blog-v19.test.cjs` 3/3 等通过。线上 `GET /api/health` 返回 `{"ok":true,"build":"sec-20270102-1"}`；未授权访问 edge-log 与内容管理接口均 401，无效 API Token 401，CORS 预检 204；线上 `/owner/?tab=requests` 已加载新版本资源与「全量请求」标签。真实站长 Token 查询/写接口与浏览器查看真实日志待站长本人验收（见 [`owner-auth.md`](./owner-auth.md) §6）。
 
 ## 2026-12-31 · 站长通行密钥 + 忘记密码 + API Token
 

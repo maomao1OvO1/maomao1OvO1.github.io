@@ -273,6 +273,8 @@ node cloudflare/maomaowang-access-log/query.mjs --hours 1 --limit 20
 
 验收记录与部署步骤见主站 [`docs/owner-center.md`](./owner-center.md) 与后端 `README.md`；测试：后端 `test/owner-auth.test.js` 覆盖筛选/分页/采样/503/注入/认证矩阵，前端 `games/test/owner-edge-log.test.cjs` 覆盖面板懒加载/筛选/分页/状态/XSS/普通用户拒绝。Logpush 与 Worker 之前的拦截盲区仍未启用任何新服务（见第 6 节）。
 
+2027-01-02 上线核对：后端线上 `GET /api/health` 为 `sec-20270102-1`；未授权 `POST /api/edge-log/list|stats` 返回 401，无效 API Token 返回 401「API Token 无效」；线上 `/owner/?tab=requests` 已包含「全量请求」标签并加载 `owner/edge-log.js?v=1`、`owner/edge-log.css?v=1`。真实站长 API Token/浏览器查询真实日志的数据结果待站长本人验收；未打印任何环境变量值或 Token 明文。
+
 ## 9. 修改注意（维护者）
 
 - 字段顺序：只修改 `schema.mjs` 与 `worker.test.mjs` 对应断言，并同步本文档第 3 节；Analytics Engine 表已有列固定为 `blob1..bloben`，追加字段须更新查询脚本；不要删除旧字段含义（历史数据仍按旧顺序）。

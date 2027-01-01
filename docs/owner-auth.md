@@ -66,13 +66,18 @@
 3. 站长下一步：在「安全设置」用另一把 Passkey 删除旧 key 并确认列表；注册第二个 Passkey 或绑定 Google/GitHub 备用；再执行“移除站长邮箱密码登录”并完成系统验证；验证仅 Passkey 登录、刷新/重登、Google/GitHub 备用、旧会话失效、站长中心直写 Firestore；随后由有权限者在 Firebase 控制台发布 Firestore 规则（见 [`firestore-rules.md`](./firestore-rules.md)）。
 4. Token 创建/使用不影响站长浏览器 ID Token 与普通用户流程；如怀疑 Token 泄露，立即撤销单个或全部。**不要**在未验证前自动移除 password provider 或删除站长通行密钥。
 
-## 6. 测试与真实验收状态（2026-12-31）
+## 6. 测试与真实验收状态
+### 2027-01-02 增量验证（全量请求日志 + 站长内容管理 API + Token 全覆盖）
+- 自动测试：后端 `owner-auth.test.js` 20/20 通过（新增全量请求日志筛选/分页/采样/503/注入拒绝/上游失败/认证矩阵，以及博客、公告、排行榜成绩、呼吸灯的读写、校验与 scope 边界；`npm test` 全量 64/64 通过）。前端 `owner-edge-log.test.cjs` 4/4 通过（面板懒加载/筛选/分页/采样/空/403/503/XSS 文本化；普通/未登录不请求；文章保存/删除与公告保存走 API 且字段白名单；排行榜管理页读成绩/呼吸灯、添加成绩、保存名单走 API）；`owner-auth-v17.test.cjs` 10/10（含 `owner:edgelog.read` 默认不勾选、敏感标记、其余只读默认勾选）；`dialog-public-v16.test.cjs` 5/5、`registry-consumers.test.cjs` 5/5、`visit-log-v20.test.cjs` 5/5、`build-blog-v19.test.cjs` 3/3。
+- 线上核对（2027-01-02，部署后）：`GET https://maomao-admin-api.onrender.com/api/health` 返回 `{"ok":true,"build":"sec-20270102-1"}`；未授权 `POST /api/edge-log/list`、`/api/edge-log/stats`、`/api/owner/blog/list`、`/api/owner/announcement/get`、`/api/owner/scores/list`、`/api/owner/special/get` 均返回 401；无效 API Token 调 `/api/edge-log/list` 返回 401「API Token 无效」；`OPTIONS /api/edge-log/list` 预检 204，允许 `GET,POST,DELETE,OPTIONS` 与 `Authorization,Content-Type`。线上 `/owner/?tab=requests` 已加载 `owner.js?v=20`、`owner-nav.js?v=6`、`api-tokens.js?v=2`、`edge-log.js?v=1`、`edge-log.css?v=1`，且不再加载 `firebase-firestore-compat.js`；`blog-admin.js?v=5` 使用 `/api/owner/blog/delete`，`games/admin.html` 使用 `maomao-admin-api.onrender.com` 与 `/api/owner/scores/list`，无 `FS_BASE`；`/blog/` 引用 `blog-admin.js?v=5`。
+- 待站长本人验收：在 `/owner/?tab=tokens` 创建带 `owner:edgelog.read`（及按需内容管理 scope）的 API Token，真实调用 `/api/edge-log/list`、`/api/edge-log/stats` 与内容管理读写接口；验证缺 scope 403、撤销后 401。Token 明文不写入聊天、日志或仓库。
+
 ### 自动测试
 - 后端 `test/owner-auth.test.js`（15 项，2026-12-31 本轮 `npm test` 实跑 15/15 通过；后端全量 59/59）：scope 注册表、注册成功/失败/错误来源/过期/重放、邮箱探测不泄露细分、登录成功签发同 UID Custom Token 与 `ownerPasskey/email_verified` 声明、删除前二次验证、任意站长通行密钥授权删除遗失 key、最后一个登录方式保护、移除密码前置条件/验证/撤销旧会话、旧 ID Token `checkRevoked`、忘记密码检查、Token 创建/列表/明文只一次、哈希存储、审计不含明文、撤销/过期/伪造/普通/游客/无 token、全部站长接口 scope 矩阵、Token 不能调用管理/登录接口、CORS DELETE 预检。
 - 前端 `games/test/owner-auth-v17.test.cjs`（10 项 Playwright，2026-12-31 本轮实跑 10/10 通过）：登录门站长/普通/取消/无平台验证器/Google·GitHub 回归、忘记密码普通/站长/OAuth/未知/冷却、站长中心登录卡（passkey 与过渡密码）、安全设置注册/删除/再注册/移除密码/取消/无平台、Token 面板默认只读/禁选/警告/一次性明文/复制/清空、匿名游客只显示“游客/未登录”空态不显示绑定/改密入口/筛选/撤销取消与确认/全部撤销；另含注册验证邮件失败也先 signOut 的回归。
 - Firestore 规则单测（新增 `scripts/test-firestore-rules.cjs`，Firebase Emulator）：**34/34 PASS**（2026-12-31 本地实跑）。覆盖 email_verified 与 ownerPasskey 双通道、普通用户/其它 UID/空通道拒绝、tictactoe/chess 成绩、非法字段/范围、special 公开读、visit_logs/owner_* 客户端拒绝、博客草稿/发布权限。运行方式见 [`firestore-rules.md`](./firestore-rules.md)。
 
-### 真实环境验证（有记录/本次只读核对）
+### 真实环境验证（2026-12-31 记录）
 - 线上 `GET https://maomao-admin-api.onrender.com/api/health` 返回 build `sec-20261231-4`；线上 `/owner/` 加载 `owner.js?v=19`、`owner-nav.js?v=5`、`owner-security.js?v=1`、`api-tokens.js?v=1`、`passkey-client.js?v=1`；`/sw.js` 为 `maomao-v166`；2026-12-31 部署后实测主页 `site-shell.js?v=37`、`main.js?v=71`，页脚探针 `HEAD /status.json` 返回 200 且显示“站点：在线”。
 - Passkey 登录：项目记忆记录站长已确认真实指纹登录成功；allowCredentials/excludeCredentials 非空修复并部署。该记录不等于所有设备矩阵通过。
 - API Token：有记录的真实站长 Token 只读调用 9 个业务接口均 200，`/api/owner/api-tokens`、`/api/owner/passkeys` 等管理接口 403；站长撤销后 `/api/users`、`/api/diag` 返回 401；**写接口、全部撤销、过期及 Token 管理 UI 全流程未做真实线上验收**（本次只读盘点未重放）。
@@ -80,4 +85,5 @@
 ### 仍未验证 / 需站长确认
 - 旧通行密钥删除最终结果（列表是否减少、旧 key 是否失效）；站长密码 provider 移除后的真实登录；Google/GitHub 备用进入；旧会话是否全部失效；Passkey-only 下 `setCustomUserClaims` 刷新/重登与 Firestore 直写；发布后的 ownerPasskey 规则。
 - 普通账号真实邮箱登录与重置邮件送达；API Token 写 scope/过期/全部撤销/管理 UI；真实设备多平台验证器。
+- 2027-01-02 新增：真实站长 API Token 调用全量请求日志查询与内容管理读写接口、缺 scope 403、撤销后 401；真实站长浏览器访问 `/owner/` 全量请求面板并看到真实日志。
 - 本地后端用 mock SimpleWebAuthn/firebase-admin 验证路由与协议参数；本地规则单测用 Emulator 无签名 JWT（不是线上）。真实密码学验签与 Firebase Admin 调用仍以生产记录为准。

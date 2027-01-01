@@ -258,7 +258,7 @@ const shells = `<!-- 全站外壳脚本 site-shell.js：顶部导航、公告条
 <script src="/site-shell.js?v=${V.siteShell}" defer></script></body></html>
 `;
 // BLOG_END：博客业务脚本（不含 site-shell；由列表页 watchdog 之后和文章页末尾各自追加 shells）。
-const BLOG_END = `<script src="/blog/blog-time.js?v=${V.blogTimeJs}" defer></script><!-- blog-time.js：时间解析与阅读时长的唯一实现（window.BlogTime），必须最先加载 --><script src="/blog/blog.js?v=${V.blogJs}" defer></script><!-- blog.js：筛选、时间排序、目录、阅读进度与复制，暴露 window.MM_BlogRefresh --><script src="/firebase-config.js?v=${V.firebaseConfig}" defer></script><!-- firebase-config.js：window.FIREBASE_CONFIG（公开的前端配置） --><script src="/blog/dynamic.js?v=${V.dynamicJs}" defer></script><!-- dynamic.js：读取 Firestore 已发布文章并合并进公开列表 / 填充动态文章页 --><script src="/blog/blog-admin.js?v=${V.blogAdminJs}" defer></script><!-- blog-admin.js：只有站长 UID 且邮箱已验证才显示快捷按钮；删除请求仍由 Firestore 规则校验 -->`;
+const BLOG_END = `<script src="/blog/blog-time.js?v=${V.blogTimeJs}" defer></script><!-- blog-time.js：时间解析与阅读时长的唯一实现（window.BlogTime），必须最先加载 --><script src="/blog/blog.js?v=${V.blogJs}" defer></script><!-- blog.js：筛选、时间排序、目录、阅读进度与复制，暴露 window.MM_BlogRefresh --><script src="/firebase-config.js?v=${V.firebaseConfig}" defer></script><!-- firebase-config.js：window.FIREBASE_CONFIG（公开的前端配置） --><script src="/blog/dynamic.js?v=${V.dynamicJs}" defer></script><!-- dynamic.js：读取 Firestore 已发布文章并合并进公开列表 / 填充动态文章页 --><script src="/blog/blog-admin.js?v=${V.blogAdminJs}" defer></script><!-- blog-admin.js：只有站长 UID 且邮箱已验证才显示快捷按钮；删除请求走站长后台接口并校验站长身份或 owner:blog.write scope -->`;
 const WATCHDOG = `<!-- 区块：博客列表骨架收尾/错误重试（内联，不依赖外链脚本）—— 成功/失败由 dynamic.js 移除 #blogSkeleton；
      若 9s 后骨架仍在（脚本慢/请求挂起），按失败处理：移除骨架、标 data-load-error、显示错误与“重试”；快速加载不会闪。 -->
 <script>
