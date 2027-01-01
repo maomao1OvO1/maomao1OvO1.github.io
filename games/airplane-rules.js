@@ -1,83 +1,17 @@
-/* ============================================================================
- * games/airplane-rules.js —— 飞行棋（经典四人飞行棋）纯规则状态机（v1）
- * ----------------------------------------------------------------------------
- * 【文件用途】飞行棋的**全部**规则与状态转换。浏览器里挂 window.AirplaneRules，
- *   Node 里 module.exports 同一对象（UMD）；页面只负责 DOM/动画/音效，不复制规则。
- *   本文件不碰 DOM、不设计时器、不写 localStorage；随机只通过参数注入。
- *   设计目标是将来由服务端权威联机复用：状态纯 JSON、函数纯状态转换、可校验。
- *
- * 【状态结构（全部可 JSON 序列化）】
- *   {
- *     version: 1,
- *     players: [{ color: 'red', name: '红方', startIndex: 20 }, ...], // 2–4 个，顺序=行动顺序
- *     turn: 0,                       // state.players 的下标
- *     phase: 'roll' | 'move' | 'over',
- *     dice: null | 1..6,             // 仅 phase==='move' 时非空（当前待行动的点数）
- *     consecutiveSixes: 0..3,        // 当前回合连续掷出 6 的个数
- *     planes: { red: [{ pos }, { pos }, { pos }, { pos }], ... }, // 仅启用颜色
- *     winner: null | 'red' | ...,    // phase==='over' 时非空
- *     ranking: null | ['red', ...],  // 完整名次（按第 1..N 名排列的颜色）；终局非空，未终局通常 null
- *                                    // （联机 3–4 人认输/离开的房间视图会附带展示用名次，规则模块不自行生成）
- *     endReason: null | 'all-finished' | 'resign',
- *     actionCount: 0,                // 状态转换计数（每次掷骰/行动 +1）
- *     lastEvents: [...]              // 最近一次转换产生的事件（供 UI 叙述/回放，纯数据）
- *   }
- *   pos：-1=机场（停场）；0..51=公共跑道相对步数（0=自己的起飞格；绝对格 =
- *        (startIndex + pos) % 52）；52..57=自己的 6 格终点通道；58=终点（完成）。
- *
- * 【本页采用的通行规则版本（与页面规则弹窗一致）】
- *   1) 2–4 人，红→黄→蓝→绿依次行动；每人 4 架飞机；先让 4 架全部到达终点（pos=58）者胜。
- *   2) 公共跑道 52 格，按 红→黄→蓝→绿 循环着色（每色 13 格）；每色另有 6 格终点通道。
- *      起飞格：红 20、黄 33、蓝 46、绿 7（物理布局见 getBoardLayout()）。
- *   3) 只有掷出 6 才能把停场飞机起飞到自己的起飞格；也可以改为让场上一架飞机前进 6 格。
- *      一次 6 只做一个动作；掷出 6 后（无论动作/让过）可再掷一次。
- *   4) 同色跳格：骰子走完停在公共跑道上与自己同色的格子上 → 再前进 4 格（只跳一次）；
- *      起点格（相对 0）不跳；相对 48 的最后一个同色格不跳（再进 4 格会离开跑道）。
- *   5) 虚线捷径：每色在相对 16 的格子上有虚线捷径。
- *        · 骰子直接走到虚线格：沿虚线飞 12 格，再跳 4 格（16→28→32），停下；
- *        · 通过同色跳格跳到虚线格：沿虚线飞 12 格后停下（12→16→28），不再跳；
- *      一次行动最多一跳一飞，之后不再连锁；飞行/跳跃途中经过的飞机不受影响。
- *   6) 撞子与叠子：只有**最终落点**（含起飞落点、跳/飞后的落点）发生撞子。落在公共
- *      跑道上对手飞机所在格 → 该格所有对手飞机（不论叠了几架）全部回机场；同色可叠子，
- *      没有叠子保护/路障限制。起飞落点同样撞子，但起飞不触发同色跳 / 虚线飞。
- *   7) 终点：必须点数恰好到达 58；点数超出该机不能移动（不回弹）；终点通道内不能被撞。
- *   8) 连续 6：同一回合连续掷出第 3 个 6 时，本次 6 点仍可照常执行一个动作/让过，之后
- *      本回合立即结束（不奖励再掷，不罚回飞机）；连续计数随换人清零。
- *   9) 奖励再掷：只有掷出 6 才追加掷骰；起飞、撞子、到达终点都不额外奖励。
- *  10) 认输：仅 2 人局可用，当前行动者认输 → 对方获胜（endReason='resign'）。
- *      3–4 人局不设认输/淘汰，只能重开。
- *  11) 名次：终局立即结算完整名次并写入 state.ranking（颜色数组，按名次排列）：
- *      第 1 名 = 胜者；其余玩家按「已到终点飞机数 desc → 总进度 desc → 座位顺序 asc」排定。
- *      总进度 = 每架飞机在机场记 0，其余按 pos+1 记（起点 1 步、终点 58 记 59 步），4 架相加。
- *      2 人局同样产生 2 个名次（第 1 名胜者、第 2 名另一家）；不改变胜负、计分或战绩口径。
- *   说明：以上是公开资料中常见的经典飞行棋规则版本（具体细则各地不同），本模块
- *   不声称原创玩法；与其它版本的差异在 airplane.html 的规则弹窗逐条列出。
- *
- * 【对外 API】
- *   createInitialState({ players: 2|3|4 })            → 初始状态（2=红黄，3=红黄蓝，4=四色）
- *   rollDice(state, rngOrValue)                         → 掷骰（rng 为 ()=>[0,1) 函数，或直接 1..6）
- *   getLegalActions(state)                              → [{ type:'takeoff'|'move', color, pieceId }]
- *   getActionPreview(state, action)                     → 预演（落点/跳飞步骤/撞子/是否完成/是否获胜）
- *   applyAction(state, action)                          → 执行 {type:'takeoff'|'move'|'pass', pieceId?}
- *   resign(state, color?)                               → 认输（仅 2 人局；默认当前行动者）
- *   getPublicState(state) / restoreState(jsonOrObject)  → 白名单脱敏克隆 / 校验并恢复
- *   validateState(state)                                → 非法抛 RuleError
- *   getCurrentPlayer/getCurrentColor/getPlayerProgress/getPieceStatus
- *   getRanking(state)                                  → 完整名次明细（兼容旧状态：无 ranking 时按上述规则现算）
- *   getBoardLayout()                                    → 棋盘几何（15×15 格：ring/airports/homeLanes/...）
- *   ringIndexAt(color, rel) / relativeRingPosition(color, ringIndex) / colorAtRingIndex(ringIndex)
- *   所有非法输入抛 RuleError（name='RuleError'，带 .code）；所有函数都不修改传入的 state。
- *   getLegalActions/applyAction 的约定：phase==='move' 且有可动飞机时不能 pass；无子可动时
- *   由调用方发 {type:'pass'}（模块不会自动跳过，保持「掷骰」与「移动/让过」两步可审计）。
- *   服务端权威建议：服务端持有 state；收到掷骰请求时用自身随机源调 rollDice，收到行动请求
- *   时调 applyAction（action 里可带 color 做校验），广播 getPublicState(state) 即可。
- *   复现/回放：把同一串点数依次喂给 rollDice(state, value) 并执行同一串 action 即确定。
- *
- * 【修改注意】改任何规则必须同步 games/test/airplane-rules.test.cjs 与 airplane.html
- *   规则弹窗；不要在这里引入 DOM/Date/Math.random 以外的环境依赖（Math.random 仅在
- *   rollDice 未传随机源时作为便利回退，页面和测试都显式注入）。棋盘几何常量改了下标后
- *   要重新核对 START_INDEX 与布局的一致性（测试会按 15×15 布局验证）。
- * ========================================================================== */
+/*
+ * online-rules/airplane-rules.js —— 飞行棋（经典 2–4 人）纯规则状态机。
+ * 从主站 games/airplane-rules.js 复制；本仓库由 online-engines.js require 作为服务端权威规则，
+ * 浏览器页面加载时挂到 window.AirplaneRules（UMD）。不碰 DOM、不设时器、不写 localStorage，
+ * 随机只通过参数注入（未传时才回退 Math.random）。
+ * 全部状态可 JSON 序列化，所有函数都不修改传入的 state；非法输入抛 RuleError（带 code）。
+ * 主流程：createInitialState → rollDice(state, rngOrValue) → getLegalActions → applyAction。
+ * 落点用 simulateMove 推演：同色格跳 4 格、虚线格飞 12 格，只处理一次连锁后停下；
+ * 只有最终落点撞子，公共跑道上对手飞机全部回机场；终点必须点数恰好到达。
+ * 掷出 6 可再掷一次；同一回合连续第 3 个 6 动作后立即换人；3–4 人局不能认输。
+ * 终局写入完整名次 ranking：胜者第 1，其余按已到终点架数、总进度、座位顺序排定。
+ * 修改规则前先看文件内的「规则口径」说明，并同步 test/online.test.js 的飞行棋用例与主站规则弹窗。
+ * 棋盘几何常量改了下标后要重新核对 START_INDEX 与 15×15 布局的一致性。
+ */
 (function (root, factory) {
   "use strict";
   var api = factory();
@@ -86,6 +20,37 @@
   else if (root && typeof root === "object") { try { root.AirplaneRules = api; } catch (e) {} }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
+
+  /* --------------------------------------------------------------------------
+   * 规则口径与状态结构（改规则前先读）
+   *   state = { version:1, players:[{color,name,startIndex}...], turn:玩家下标,
+   *             phase:'roll'|'move'|'over', dice:null|1..6, consecutiveSixes:0..3,
+   *             planes:{ red:[{pos},{pos},{pos},{pos}], ... }, winner:null|颜色,
+   *             ranking: null | ['red', ...], endReason:null|'all-finished'|'resign',
+   *             actionCount:转换计数, lastEvents:[...] }
+   *   pos：-1 机场；0..51 公共跑道相对步数（0 是起飞格，绝对格 = (startIndex+pos)%52）；
+ *   终局名次：第 1 名 = 胜者；其余玩家按「已到终点飞机数 desc → 总进度 desc → 座位顺序 asc」排定。
+   *        52..57 自己的 6 格终点通道；58 终点。
+   *   1) 2–4 人，红→黄→蓝→绿依次行动，每人 4 架飞机，先让 4 架全部到达终点者胜。
+   *   2) 公共跑道 52 格，每 4 格按红、黄、蓝、绿循环着色；起飞格：红 20、黄 33、蓝 46、绿 7。
+   *   3) 只有掷出 6 才能让停场飞机起飞，也可以改为让场上一架飞机前进 6 格；一次 6 只做一个动作。
+   *   4) 同色跳格：骰子走完停在公共跑道上与自己同色的格子，再前进 4 格，只跳一次；
+   *      起点格（相对 0）不跳；相对 48 是最末一个同色格，不跳（再进 4 格会离开跑道）。
+   *   5) 虚线捷径：每色在相对 16 有虚线格。骰子直接走到该格：飞 12 格再跳 4 格（16→28→32）；
+   *      通过同色跳格跳到该格：飞 12 格后停下（12→16→28），不再跳。一次行动最多一跳一飞；
+   *      飞行/跳跃途中经过的飞机不受影响。
+   *   6) 撞子只看最终落点（含起飞落点）：落在公共跑道上对手飞机所在格，该格所有对手飞机
+   *      不论叠了几架都回机场；同色可叠子；起飞不触发跳/飞，但落点照样撞子。
+   *   7) 终点必须点数恰好到达 58；点数超出时该机不能移动（不回弹）；终点通道内不能被撞。
+   *   8) 同一回合连续掷出第 3 个 6：本次 6 照常执行一个动作或让过，之后本回合立即结束。
+   *   9) 只有掷出 6 才奖励再掷；起飞、撞子、到达终点都不额外奖励。
+   *  10) 认输仅 2 人局可用，由当前行动者发起；3–4 人局不设认输/淘汰，只能重开。
+   *  11) 名次：胜者第 1；其余按「已到终点架数 → 总进度 → 座位顺序」排序。总进度把机场记 0，
+   *      其余记 pos+1（起点 1 步、终点记 59 步），4 架相加。
+   *  getLegalActions/applyAction 约定：phase==='move' 且有可动飞机时不能 pass；
+   *  无子可动时由调用方发 {type:'pass'}，模块不自动跳过，保持「掷骰」与「移动/让过」两步可审计。
+   *  复现/回放：把同一串点数喂给 rollDice(state, value) 并执行同一串 action 即确定。
+   * ------------------------------------------------------------------------ */
 
   /* ==========================================================================
    * 一、常量
@@ -109,7 +74,7 @@
   var JUMP_STEPS = 4;                 // 同色格跳 4
   var FLY_STEPS = 12;                 // 虚线飞 12
   var SHORTCUT_OFFSET = 16;           // 虚线格相对起飞格的偏移
-  var LAST_OWN_COLOR_OFFSET = RING_SIZE - 4; // 48：本圈最后一个同色格，不跳
+  var LAST_OWN_COLOR_OFFSET = RING_SIZE - 4; // 48：本圈最末一个同色格，不跳
   // 物理布局：15×15 格，外圈 4 条边各 13 格组成 52 格（四个角是装饰，不是跑道格）
   // 起点下标使每种颜色的起点格正好是自己的颜色（色序 R→Y→B→G 每 4 格循环）。
   var START_INDEX = { red: 20, yellow: 33, blue: 46, green: 7 };
@@ -124,6 +89,8 @@
   /* ==========================================================================
    * 二、错误类型与基础校验
    * ======================================================================== */
+  // 规则错误类型：code 用于联机层/调用方分支，message 是可直接展示的中文说明。
+  // 继承自 Error，name 固定为 "RuleError"，便于上层区分规则错误与程序异常。
   function RuleError(code, message) {
     this.name = "RuleError";
     this.code = code || "E_RULE";
@@ -133,12 +100,27 @@
   RuleError.prototype = Object.create(Error.prototype);
   RuleError.prototype.constructor = RuleError;
 
+  // 基础工具组：
+  // fail(code, message) 直接抛出带 code 的 RuleError；
+  // isInt 只接受有限的整数 number（排除字符串数字与 NaN）；
+  // isPlainObject 排除 null 与数组；deepClone 用 JSON 往返深拷贝纯数据；
+  // hasOwn 只查对象自有属性，避免把原型链上的键误判为玩家颜色或状态字段。
   function fail(code, message) { throw new RuleError(code, message); }
+  // 判断 number 是否为有限整数（排除字符串数字、NaN、Infinity）。
   function isInt(n) { return typeof n === "number" && isFinite(n) && Math.floor(n) === n; }
+  // 判断是否为非数组的普通对象（用于校验动作/状态形状）。
   function isPlainObject(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+  // JSON 往返深拷贝，只用于可 JSON 序列化的纯数据。
   function deepClone(v) { return JSON.parse(JSON.stringify(v)); }
+  // 只检查对象自有属性，避免把原型链上的键当成玩家颜色。
   function hasOwn(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
 
+  // 校验权威状态的结构与内部一致性，合法返回 true，非法抛 RuleError(E_INVALID_STATE)。
+  // 检查：version、2–4 名玩家且颜色不重复、startIndex 与颜色匹配、每色恰好 4 架飞机且
+  // pos 在 -1..58；turn/phase/dice/consecutiveSixes/actionCount/lastEvents 相互匹配；
+  // phase==='move' 时 dice 必须是 1..6，其它阶段必须是 null 且连续 6 不能已达上限；
+  // 终局必须有合法 winner/endReason，ranking 若存在必须与结算规则完全一致；
+  // 未终局不允许 winner/endReason，ranking 只允许玩家颜色的全排列（房间层展示名次用）。
   function validateState(state) {
     if (!isPlainObject(state)) fail("E_INVALID_STATE", "状态必须是对象");
     if (state.version !== VERSION) fail("E_INVALID_STATE", "不支持的状态版本");
@@ -242,15 +224,22 @@
     return { index: index, row: row, col: col, side: side, color: COLORS[index % 4] };
   }
 
+  // 绝对跑道下标（0..51）→ 格子颜色（色序每 4 格循环 red/yellow/blue/green），越界抛 E_OUT_OF_RANGE。
   function colorAtRingIndex(index) {
     if (!isInt(index) || index < 0 || index >= RING_SIZE) fail("E_OUT_OF_RANGE", "跑道下标必须是 0–51");
     return COLORS[index % 4];
   }
+  // 跑道几何与相对位置换算三件套：
+  // colorAtRingIndex 把绝对跑道下标（0..51）换成格子颜色，色序每 4 格循环；
+  // ringIndexAt 把某颜色的相对步数（0..51，0 为起飞格）换成绝对跑道下标；
+  // relativeRingPosition 反向把绝对下标换成该颜色的相对步数（起点为 0）。
+  // 下标/步数越界抛 E_OUT_OF_RANGE，未知颜色抛 E_INVALID_COLOR。
   function ringIndexAt(color, rel) {
     if (COLORS.indexOf(color) < 0) fail("E_INVALID_COLOR", "未知颜色：" + color);
     if (!isInt(rel) || rel < 0 || rel > RING_SIZE - 1) fail("E_OUT_OF_RANGE", "相对步数必须是 0–51");
     return (START_INDEX[color] + rel) % RING_SIZE;
   }
+  // 绝对跑道下标 → 该颜色的相对步数（起点为 0）；颜色非法抛 E_INVALID_COLOR，下标越界抛 E_OUT_OF_RANGE。
   function relativeRingPosition(color, ringIndex) {
     if (COLORS.indexOf(color) < 0) fail("E_INVALID_COLOR", "未知颜色：" + color);
     if (!isInt(ringIndex) || ringIndex < 0 || ringIndex >= RING_SIZE) fail("E_OUT_OF_RANGE", "跑道下标必须是 0–51");
@@ -260,7 +249,7 @@
   /**
    * 格子的角色（只用于页面画标记和规则说明）：
    *   start=自己的起飞格；shortcut=自己的虚线捷径格（相对 16）；
-   *   jump=自己的同色格（会 +4 跳）；last=本圈最后一个同色格（相对 48，不跳）；
+   *   jump=自己的同色格（会 +4 跳）；last=本圈最末一个同色格（相对 48，不跳）；
    *   plain=普通格。
    * 只可能出现在「格子颜色 = 该颜色」的格子上，因为色序每 4 格重复。
    */
@@ -328,30 +317,39 @@
     }
   };
 
+  // 返回 15×15 棋盘几何的深拷贝（ring 每格坐标与 marker、起点、机场、机场落位、终点通道、规则常量）。
+  // 页面与服务端各自读取同一份数据自绘/校验；每次返回新对象，调用方修改不会污染模块内常量。
   function getBoardLayout() { return deepClone(BOARD_LAYOUT); }
 
   /* ==========================================================================
    * 四、查询辅助
    * ======================================================================== */
+  // 按颜色在 players 里找座位下标（0 起）；不在本局时返回 -1。
   function playerIndex(state, color) {
     for (var i = 0; i < state.players.length; i++) {
       if (state.players[i].color === color) return i;
     }
     return -1;
   }
+  // 取当前行动玩家对象 / 颜色。这两个内部函数不校验 state，调用方需保证已通过 validateState。
   function currentPlayer(state) { return state.players[state.turn]; }
+  // 取当前行动玩家的颜色；内部函数，调用方需保证 state 已通过 validateState。
   function currentColor(state) { return state.players[state.turn].color; }
 
+  // 校验后返回当前玩家的公开副本 {color, name, startIndex}；每次返回新对象，不暴露内部引用。
   function getCurrentPlayer(state) {
     validateState(state);
     var p = currentPlayer(state);
     return { color: p.color, name: p.name, startIndex: p.startIndex };
   }
+  // 校验后返回当前行动方的颜色字符串（red/yellow/blue/green）。
   function getCurrentColor(state) {
     validateState(state);
     return currentColor(state);
   }
 
+  // 把飞机位置 pos 归类：-1 机场 "base"；0..51 公共跑道 "track"；52..57 终点通道 "home"；
+  // 58 终点 "done"；其它非法值返回 null。只做归类，不校验状态。
   function getPieceStatus(pos) {
     if (pos === BASE_POS) return "base";
     if (isInt(pos) && pos >= 0 && pos <= RING_SIZE - 1) return "track";
@@ -360,6 +358,8 @@
     return null;
   }
 
+  // 统计某颜色 4 架飞机分别在 base/track/home/done 各有几架（total 固定 4）。
+  // 颜色不在本局时抛 E_NOT_A_PLAYER；会先校验 state。
   function getPlayerProgress(state, color) {
     validateState(state);
     if (playerIndex(state, color) < 0) fail("E_NOT_A_PLAYER", "颜色不在本局玩家中：" + color);
@@ -379,19 +379,23 @@
    *   rankOrder(state, colors)：按「已到终点架数 desc → 总进度 desc → 座位顺序 asc」排序。
    *   computeRankingOrder(state)：终局时第 1 名=胜者，其余按 rankOrder；未终局时只按 rankOrder。
    * ------------------------------------------------------------------------ */
+  // 单架飞机的进度单位：机场记 0，其余记 pos+1（起点 1 步，终点 58 记 59 步）。
   function progressUnits(pos) { return pos < 0 ? 0 : pos + 1; }
+  // 某颜色 4 架飞机的进度之和，用于未到终点玩家的名次比较。
   function totalProgress(state, color) {
     var arr = state.planes[color] || [];
     var sum = 0;
     for (var i = 0; i < arr.length; i++) sum += progressUnits(arr[i].pos);
     return sum;
   }
+  // 某颜色已经到达终点（pos===58）的飞机架数。
   function doneCount(state, color) {
     var arr = state.planes[color] || [];
     var n = 0;
     for (var i = 0; i < arr.length; i++) if (arr[i].pos === FINISH_POS) n++;
     return n;
   }
+  // 把 colors 按「已到终点架数降序 → 总进度降序 → 座位顺序升序」排序，返回新颜色数组。
   function rankOrder(state, colors) {
     var list = [];
     for (var i = 0; i < colors.length; i++) {
@@ -408,6 +412,8 @@
     });
     return list.map(function (x) { return x.color; });
   }
+  // 计算完整名次：终局且已有 winner 时胜者固定第 1，其余按 rankOrder；
+  // 未终局（房间层附带展示名次）时对所有玩家按 rankOrder 排。内部不调用 validateState，避免校验递归。
   function computeRankingOrder(state) {
     var all = state.players.map(function (p) { return p.color; });
     if (state.phase === "over" && state.winner) {
@@ -446,6 +452,9 @@
   /* ==========================================================================
    * 五、初始状态 / 公共视图
    * ======================================================================== */
+  // 创建初始状态：options.players 为 2、3、4（缺省 2），依次启用 红黄 / 红黄蓝 / 红黄蓝绿；
+  // 所有飞机停在机场（pos=-1），红方先手，phase='roll'，dice=null，actionCount=0。
+  // 人数不合法抛 E_INVALID_PLAYERS。返回值可直接 JSON 序列化。
   function createInitialState(options) {
     options = options || {};
     var count = options.players == null ? 2 : options.players;
@@ -520,6 +529,9 @@
   /* ==========================================================================
    * 六、掷骰
    * ======================================================================== */
+  // 把随机源或固定点数解析成 1..6 的点数：
+  // 数字必须是 1..6 的整数（否则 E_INVALID_DICE）；函数必须返回 [0,1) 的数（否则 E_INVALID_RNG）；
+  // 省略时回退 Math.random()。测试与回放传固定点数或确定性函数，服务端应传自己的随机源。
   function resolveDiceValue(rngOrValue) {
     if (typeof rngOrValue === "number") {
       if (!isInt(rngOrValue) || rngOrValue < 1 || rngOrValue > 6) fail("E_INVALID_DICE", "固定点数必须是 1–6 的整数");
@@ -566,6 +578,9 @@
   /* ==========================================================================
    * 七、落点推演（跳/飞/撞子）
    * ======================================================================== */
+  // 计算最终落点 finalPos 会撞到的对手飞机列表 [{color, pieceId, from}]。
+  // 只有落点在公共跑道（0..51）才可能撞子；终点通道和终点不发生撞子。
+  // 把双方位置都换算成绝对跑道格再比较，因此不同颜色的相对步数可以直接比较。不修改状态。
   function findCaptures(state, color, finalPos) {
     var captures = [];
     if (finalPos < 0 || finalPos > RING_SIZE - 1) return captures;
@@ -634,7 +649,7 @@
           steps.push({ kind: "fly", from: p, to: p + FLY_STEPS }); p += FLY_STEPS;
         }
       }
-      // 相对 48 的最后一个同色格：p+4 会离开公共跑道，按规则不跳（上面的条件已排除）
+      // 相对 48 的最末一个同色格：p+4 会离开公共跑道，按规则不跳（上面的条件已排除）
     }
     return {
       ok: true, from: from, dieLand: dieLand, steps: steps, finalPos: p,
@@ -645,6 +660,8 @@
   /* ==========================================================================
    * 八、合法动作 / 动作预演
    * ======================================================================== */
+  // 列出当前行动方此刻可选的飞机动作（不含 pass）：停场飞机仅在 dice===6 时给出 takeoff；
+  // 已在跑道上且未到终点的飞机，只有 simulateMove 成功（不超终点）才给出 move。按飞机编号 0..3 顺序。
   function pieceActions(state) {
     var color = currentColor(state);
     var dice = state.dice;
@@ -671,6 +688,12 @@
     return pieceActions(state);
   }
 
+  // 校验并预演一个动作，返回执行计划或抛 RuleError；不改 state。
+  // action.type：'takeoff' 起飞、'move' 移动、'pass' 让过。pass 只在此刻没有任何飞机动作时允许
+  // （否则 E_PASS_NOT_ALLOWED）。action.color 若提供必须等于当前行动方（E_NOT_YOUR_TURN）。
+  // pieceId 必须是 0..3；simulateTakeoff/simulateMove 的失败码与文案原样上抛。
+  // 返回 {type,color,pieceId,dice,from,dieLand,steps,finalPos,finalRingIndex,captures,finished,win}，
+  // win 表示这步之后当前玩家 4 架飞机全部到达终点。
   function prepareAction(state, action) {
     validateState(state);
     if (state.phase === "over") fail("E_GAME_OVER", "本局已结束");

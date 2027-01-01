@@ -1,27 +1,19 @@
 #!/usr/bin/env node
 /* ============================================================================
- * 文件：scripts/build-blog.mjs —— 静态博客生成器（Node 端 ES Module，只用 Node 标准库）
- * 2026-12-31 同步：模板与 V 表对齐当前线上博客页——主题首帧同步在 head、全套 favicon、星屑小站标题/og:site_name、
- *       内联 critical CSS、site-skeleton.css、图标 css/js 分版本、列表骨架 watchdog、分享 meta；重新构建与线上页一致。
- *       用途：读取 blog/posts/*.md，生成 blog/index.html、blog/<slug>/index.html、blog/feed.xml，并重写根 sitemap.xml 的
- *       /blog/ 条目；为 MIGRATED 集合里的旧 slug 生成 noindex 跳转页（当前有 hello-blog、site-review-2026-12-27、2026-12-29-site-art）；清理已删除文章遗留的
- *       旧生成目录（只认含 class="blog-article" 的目录）。生成物里的 HTML/JS 注释来自本文件的模板字符串。
- * 谁加载/调用：站长本地运行 node scripts/build-blog.mjs（草稿预览加 --drafts，预览产物不要提交）；
- *       GitHub Pages 只托管生成出的静态文件，访问页面时不会执行本脚本。
- * 依赖：Node.js 20.11+（用到 import.meta.dirname）；只用 node:fs、node:path、node:module；
- *       时间解析、展示、排序与阅读时长全部来自 blog/blog-time.js（createRequire 加载），不在这里另写一套。
- * 数据来源：blog/posts/*.md（front matter 的 title/date/summary 必填，draft: true 默认不发布）。
- * 主要流程：① 解析全部 .md 并校验字段（含草稿）→ ② 过滤草稿、拦截已迁移 slug 残留、按发布时间新→旧排序 →
- *       ③ 清理旧生成目录 → ④ 写迁移跳转页、列表页、文章页 → ⑤ 写 feed.xml 并重写 sitemap.xml 的博客条目。
- *       当前 blog/posts/ 只有两篇 draft 示例稿：正常构建不生成静态文章页，feed 无 item，sitemap 只保留 /blog/ 一条。
- *       构建不是“全部算完再原子写盘”：解析与校验在前，清理旧目录和写盘依次进行；中途抛错会终止，但已完成的
- *       删除/写入不回滚。重复构建幂等，唯 sitemap 的 lastmod 取构建当天的 UTC 日期，跨天重跑会变。
- * 修改注意：模板字符串里的 HTML 注释会原样进入生成页；模板内联脚本注释不能出现 script 结束标签字面量；
- *       改模板/脚本后重新构建，不要直接手改生成物；版本号集中在下方 V 表，改被引用资源就 bump 对应键并同步
- *       其它引用页的 ?v= 与 sw.js 的 CACHE_NAME。纯注释改动不递增版本。
- *       安全边界：插入 HTML/XML 的动态文本都走 esc()/attr()；safeUrl() 只放行 http(s)、站内绝对路径、锚点和相对路径；
- *       Markdown 里的原始 HTML 会被转义成文本；slug 直接用作目录名，不要手写含 / 或 .. 的 slug。
- * ========================================================================== */
+ * 文件：scripts/build-blog.mjs —— 静态博客生成器（Node 端 ES Module，只用 Node 标准库）。
+ * 调用方：维护者在仓库根目录运行 node scripts/build-blog.mjs（草稿预览加 --drafts，预览产物不要提交）；GitHub Pages 只托管生成出的静态文件，访问页面时不会执行本脚本。
+ * 依赖：Node.js 20.11+（import.meta.dirname）、node:fs/path/module；时间解析、展示、排序与阅读时长全部来自 blog/blog-time.js（createRequire 加载），不在这里另写一套。
+ * 数据来源与输出：读取 blog/posts/*.md（front matter 的 title/date/summary 必填，draft: true 默认不发布），生成 blog/index.html、blog/<slug>/index.html、blog/feed.xml，
+ *   并重写根 sitemap.xml 的 /blog/ 条目；为 MIGRATED 集合里的旧 slug 生成 noindex 跳转页（hello-blog、site-review-2026-12-27、2026-12-29-site-art），并清理已删除文章遗留的旧生成目录（只认含 class="blog-article" 的目录）。
+ *   生成物里的 HTML/JS 注释来自本文件的模板字符串；模板与 V 表已与当前线上博客页对齐（主题首帧同步在 head、全套 favicon、星屑小站标题/og:site_name、内联 critical CSS、site-skeleton.css、图标 css/js 分版本、列表骨架 watchdog、分享 meta）。
+ * 主流程：解析全部 .md 并校验字段（含草稿）→ 过滤草稿、拦截已迁移 slug 残留、按发布时间新→旧排序 → 清理旧生成目录 → 写迁移跳转页、列表页、文章页 → 写 feed.xml 并重写 sitemap.xml 的博客条目。
+ *   当前 blog/posts/ 只有两篇 draft 示例稿：正常构建不生成静态文章页，feed 无 item，sitemap 只保留 /blog/ 一条。
+ *   构建不是「全部算完再原子写盘」：解析与校验在前，清理旧目录和写盘依次进行；中途抛错会终止，但已完成的删除/写入不回滚。重复构建幂等，唯 sitemap 的 lastmod 取构建当天的 UTC 日期，跨天重跑会变。
+ * 修改注意：改模板/脚本后重新构建，不要直接手改生成物；模板字符串里的 HTML 注释会原样进入生成页，内联脚本注释不能出现 script 结束标签字面量；
+ *   版本号集中在下方 V 表，改被引用资源就递增对应键并同步其它引用页的 ?v= 与 sw.js 的 CACHE_NAME（纯注释改动不递增）。
+ * 安全边界：插入 HTML/XML 的动态文本都走 esc()/attr()；safeUrl() 只放行 http(s)、站内绝对路径、锚点和相对路径；Markdown 里的原始 HTML 会被转义成文本；
+ *   slug 直接用作目录名，不要手写含 / 或 .. 的 slug。
+ * ============================================================================ */
 // 博客生成器：读取 blog/posts/*.md → 生成列表/文章页/feed/sitemap（只用 Node 标准库）
 // 用法：node scripts/build-blog.mjs    草稿预览：node scripts/build-blog.mjs --drafts
 // 只用 Node 内置模块，不依赖 npm 包，任何装了 Node 的机器都能直接构建。

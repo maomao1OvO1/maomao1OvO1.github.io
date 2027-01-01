@@ -1,66 +1,16 @@
 /* ============================================================================
-文件：site-icons.js ｜ 全站原创图标前端小助手（「星屑软陶徽章」）
-用途：把站点程序自己写在界面里的 emoji 字符换成 assets/icons/ 下的原创 PNG，
-      让 Windows / Android / iPhone 看到同一张图，不再依赖系统 emoji 字体。
-谁加载：所有对外 HTML 在 </body> 前引入；带 data-auto-icons 的页面会自动增强
-        硬件子页、游戏页等站点自有的动态文本；留言、公告等外部内容永不处理。
-公开方法（都挂在 window.MMIcon，供 main.js / weather.js / tokens.js 等调用）：
-  MMIcon.img(slug, extraClass)  返回受信任 slug 的 <img> HTML；装饰图默认 alt=""。
-  MMIcon.html(text)             转义普通文字并只把已批准的 emoji 换成 img，返回安全 HTML。
-  MMIcon.set(el, text[, rawTail]) 把纯文本安全写入元素（等价 textContent，但图标变 PNG）；
-                                可选的第三参数 rawTail 只转义、不扫描图标，专门接昵称等用户内容。
-  MMIcon.enhance(root)          把一棵 DOM 子树里残留的站点图标字符原地换成 img。
-  MMIcon.auto()                  enhance + MutationObserver，适合没有用户输入的页面。
-  window.alert(...)             全部改为页内 MMDialog 队列（同步返回 undefined，不阻塞）；
-  MMDialog.alert/confirm/prompt/choice/isOpen  全站唯一页内弹窗层（alert 返回 Promise<void>，
-                                 confirm Promise<boolean>，prompt Promise<string|null>；不用原生 confirm/prompt）。
-设计注意：
-  1. 棋子 ♟、⚫、⚪ 是游戏规则符号，故意不放进运行时 MAP；只有明确入口 HTML 才换徽章。
-  2. 不扫描公告、提示/留言里的用户文字；data-mm-keep 子树即使开了 auto 也会跳过。
-  3. 新增图标时同时更新 MAP 与 assets/icons/，并递增引用页的 ?v= 与 sw.js 缓存版本。
-  4. 全站只有 MMDialog 这一套弹窗：alert/confirm/prompt 都进入同一 .mm-icon-alert 卡片、同一队列；
-     打开时 html/body 加 mm-dialog-open 并派发 mm-dialog-open 事件，关闭时移除并派发 mm-dialog-close，
-     游戏页据此暂停循环/定时器/AI；不再直接调用原生 confirm/prompt（各调用点改 await MMDialog.*）。
-============================================================================ */
-/* ----------------------------------------------------------------------------
-   【2026-12-27 补充：MMIcon 的安全边界与运行机制（给新手的导读）】
-   ── 它怎样被加载、什么时候生效 ──
-   各页面用普通 script 标签同步加载本文件（当前地址都是 /site-icons.js?v=2，?v=1 与 sw.js 的
-   CORE_ASSETS 条目一致），不是 ES Module，也不依赖第三方库。脚本执行到最后会看两个标记：
-   根元素上的 data-mm-auto-icons，或引用本文件的 script 标签自身的 data-auto-icons。
-   带标记的页面（多数硬件测试子页、部分游戏页、tts-web、solar-system 等）会自动调用 auto()：
-   先扫描已有文字，再用 MutationObserver（浏览器提供的 DOM 变更监听器）把之后由页面脚本
-   写入的站点 emoji 也换成 PNG；没带标记的页面只提供 MMIcon 与 alert 包装，由调用方自己用。
-   ── 安全边界：只允许“固定白名单图标 + 已转义文本”，它不是通用 HTML 清洗器 ──
-   1) 图标地址只来自常量 ROOT_ICON（同源 /assets/icons/）+ cleanSlug() 校验过的 slug + ".png"。
-      cleanSlug 只接受以 icon- 开头、后面全是小写字母/数字/连字符的名字，其它输入直接抛错。
-      所以 slug 里塞不进斜杠、点号、引号、尖括号、空格、查询串或外部域名；换图只能换同源的 PNG。
-   2) 所有进入 HTML 字符串的普通文字都先经过 escapeHtml()：& < > " ' 五个字符逐个转成实体。
-      html() 只把 EMOJI_RE 命中的“已批准 emoji”换成 img() 生成的固定 img 标签，其余片段全部转义；
-      调用方文字里即使写着 img 标签、脚本字样或带事件的属性，也只会被当作普通字符显示。
-   3) set(el, value, rawTail) 的 value 走 html()；可选第三参 rawTail 只走 escapeHtml()、不扫描图标，
-      专门接昵称等用户内容，避免把用户输入里的 emoji 也换成站点图标；两条路径都不解析原始 HTML。
-   4) enhance 系列不拼 innerHTML：只读取 DOM 文本节点（nodeType === 3），用 createTextNode 与
-      createElement("img") 重建节点，再 replaceChild 换回文档，完全不重新解析任何 HTML 文本。
-      同时 SKIP 选择器范围内的内容（脚本、样式、输入控件、代码块、公告、data-mm-keep 子树）一律跳过，
-      所以外部内容、表单值、代码示例不会被换图。data-auto-icons 只处理文本节点也是为了这一点：
-      它只改“看得见的文字节点”，不碰元素属性、事件处理函数、控件 value 或 HTML 字符串，
-      不引入新的 HTML 解析入口，也就不会把用户内容变成标记。
-   5) 含已批准图标的 alert 会改走页内提示层：标题/按钮用 textContent 写入，正文用 html(item.text) 写入，
-      仍是“仅白名单图标可成为元素、其余文字被转义”的同一条规则，不执行调用方文字里的任何标签。
-   6) 当前仓库没有给页面统一下发 Content-Security-Policy（CSP，告诉浏览器允许从哪些来源加载资源的
-      安全策略）。本文件按兼容严格 CSP 的方式写：只请求同源图片、不生成 data: 或外域图片地址、
-      不拼内联事件属性（如 onerror/onclick）、不调用 eval/new Function；如果以后加 CSP，
-      img-src 里包含 'self' 即可继续显示图标。注意这些边界只覆盖“本文件负责把文字变成图标的入口”，
-      并不替其它脚本直接写 innerHTML 的内容兜底；外部文字也不要经由本文件之外的手工字符串拼接进入 HTML。
-   ── 术语 ──
-   slug：图标的花名/短名，例如 icon-theme-sun 对应 /assets/icons/icon-theme-sun.png
-         （112 枚原创图标全部列在 sw.js 的 CORE_ASSETS 里，离线也可显示）。
-   RegExp 的 g 标志：全局查找，exec/test 会推进 lastIndex，需要重置才能从头再查；
-   u 标志：Unicode 码点模式，代理对与组合 emoji 不会被拆成半个字符。
-   MutationObserver：监听 DOM 变化的浏览器接口；本文件监听 childList（子节点增删）、
-   subtree（所有后代）与 characterData（文字内容被改写）三类记录，记录由下面的自动回调逐条处理。
-   ============================================================================ */
+ * 文件：site-icons.js —— 站点图标层：把页面里的站点 emoji 换成自行绘制的 PNG 徽章，
+ *   并把 window.alert / confirm / prompt 包装成全站统一的页内弹窗 MMDialog。
+ * 加载方：各页面以普通 script 标签同步加载（非 ES Module、零第三方依赖）；根元素带 data-mm-auto-icons、
+ *   或脚本标签带 data-auto-icons 的页面会自动调用 auto()，其余页面只使用 MMIcon 与 alert 包装，由调用方触发。
+ * 依赖：assets/icons/ 下的同源 PNG、DOM 与 MutationObserver（浏览器提供的 DOM 变更监听接口）；
+ *   图标地址只来自常量 ROOT_ICON 与 cleanSlug() 校验过的 slug（只接受以 icon- 开头、后面是小写字母/数字/连字符）。
+ * 安全边界：只允许「固定白名单图标 + 已转义文本」，不是通用 HTML 清洗器。进入 HTML 的文字先经 escapeHtml()（& < > " ' 五个字符转实体），
+ *   只有 MAP 里的 emoji 会换成固定 img 标签；enhance 系列只读取文本节点并用 createTextNode / replaceChild 重建，不解析原始 HTML；
+ *   脚本、样式、输入控件、代码块、公告与 data-mm-keep 子树一律跳过。棋子符号 ♟、⚫、⚪ 属于游戏规则符号，不放进运行时 MAP。
+ * 修改注意：新增图标时同时更新 MAP 与 assets/icons/，并递增引用页的 ?v= 与 sw.js 缓存版本；各调用点统一 await MMDialog.*，
+ *   不再调用原生 confirm/prompt。更多设计与替换范围见 docs/原创图标说明.md。
+ * ============================================================================ */
 (function () {
     'use strict';
     var ROOT_ICON = '/assets/icons/';

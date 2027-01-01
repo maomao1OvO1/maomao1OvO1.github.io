@@ -1,39 +1,16 @@
 <!DOCTYPE html>
 <!--
-============================================================================
-文件：camera-test/tests/audio.html —— 🔊「音频分析」测试页（麦克风实时音量 / 波形 / 频谱 / 频段能量）
-============================================================================
-【用途】点击「开始音频分析」后向浏览器申请麦克风，用 Web Audio API 在本地实时分析声音：
-  ① 实时音量（dB）与音量进度条；② 时域波形图；③ 频域柱状频谱图；④ 低 / 中 / 高频段平均能量；
-  ⑤ 本次分析会话的峰值与平均音量。页面不播放、不录制麦克风，只把分析结果画在 canvas 与文字里。
-【依赖的脚本与样式】（按加载顺序）
-  · /site-config.js?v=11：head 最前面的站点配置脚本（运行模式、尽早恢复主题等）。
-  · 内联样式第 1 段：本页基础布局与深色模式基础配色（浅色默认 #f5f5f5 / #FBF9FE）。
-  · ../hardware.css：camera-test 目录共享样式（返回按钮、深色通用覆盖层等；与 hardware-lab/ 无关）。
-  · 内联样式第 2 段：「深色模式·黑调覆盖层」，位于共享样式之后，把深色下的底色统一成主站黑调。
-  · /site-system.css?v=29：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=37（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等），位于末尾、不阻塞渲染。
-  · 内联主脚本：所有分析逻辑（见脚本开头的文件级说明）。
-【主要 DOM id】volume（当前 dB）、volumeBar（音量条填充）、status（状态文字）、waveCanvas（波形画布）、
-  spectrumCanvas（频谱画布）、low / mid / high（三个频段的相对能量数值）、peak（峰值 dB）、average（平均 dB）。
-  按钮 onclick 直接调用 startAudio() / stopAudio()；.hardware-back 返回 ../index.html。
-【权限与隐私】
-  · 只在用户点击「开始音频分析」时调用 navigator.mediaDevices.getUserMedia({audio:true})，请求音频输入权限；
-    浏览器会弹权限提示。需要安全上下文（HTTPS 或 localhost / 127.0.0.1），且 navigator.mediaDevices 不存在时
-    会被 try/catch 接住并显示「❌ 无法获取麦克风权限」。
-  · 音频数据只存在当前标签页的 Web Audio 节点、分析缓冲与 canvas 中，不上传服务器、不写入文件或本地存储、
-    不发送信标，也没有录音按钮；点「停止分析」会停止麦克风轨道并释放设备，离开页面由浏览器回收。
-  · 页面只在本地 localStorage 读一次 "theme" 键判断深色模式，不写它。本页未连接音频输出，不会把麦克风声音
-    从扬声器放出来（分析节点 AnalyserNode 只读取数据，不需要接 destination）。
-【修改注意点】
-  · 波形的 fftSize=2048、频谱平滑系数 0.75、dB 显示区间下限 -100 dB 与上限 0 dB、音量条 -60dB 映射 0%、频段边界 250Hz /
-    4000Hz 都是本页显示约定，改动会影响读数口径；它们只是给用户看的相对参考，不是校准过的声学仪表。
-  · 麦克风由 stream 的轨道持有，stopAudio() 必须停止轨道并取消 requestAnimationFrame；新增可视化时记得保持
-    「停止后 analyser 为 null，循环自然退出」的路径，不要把 const 全局状态改成别的对象。
-  · 只改本页，不要和 hardware-lab/ 下的相似页面或本目录其它测试页互相同步；公共脚本 / 样式的 ?v= 与 sw.js
-    的 CACHE_NAME 由全站统一维护（注释不代替版本递增）。
-  · 原始文件为 CRLF 行尾、多空行的手写风格；改注释时保持这种排版，不重排格式。脚本内注释禁止出现 script 结束标签。
-============================================================================
+  文件：camera-test/tests/audio.html —— camera-test 硬件测试目录的「音频分析」页（麦克风实时音量 / 波形 / 频谱 / 频段能量）。
+  用途：点击「开始音频分析」后申请麦克风，用 Web Audio API 在本地实时分析声音：实时音量（dB）与音量进度条、时域波形图、频域柱状频谱图、低/中/高频段平均能量、本次会话的峰值与平均音量；
+  页面不播放、不录制麦克风，只把分析结果画在 canvas 与文字里。
+  依赖资源（按加载顺序）：/site-config.js?v=11、内联样式第 1 段（基础布局与深色基础）、../hardware.css（camera-test 共享，与 hardware-lab/ 无关）、内联样式第 2 段（黑调覆盖层）、/site-system.css?v=29、/site-shell.js?v=37（defer）；分析逻辑全部在内联主脚本。
+  主要 DOM：#volume（当前 dB）、#volumeBar（音量条填充）、#status（状态文字）、#waveCanvas（波形画布）、#spectrumCanvas（频谱画布）、#low/#mid/#high（三个频段相对能量）、#peak（峰值 dB）、#average（平均 dB）；按钮 onclick 调用 startAudio()/stopAudio()；.hardware-back 返回 ../index.html。
+  权限与隐私：只在用户点击「开始音频分析」时调用 navigator.mediaDevices.getUserMedia({audio:true})，请求音频输入权限；需要安全上下文（HTTPS 或 localhost/127.0.0.1）；navigator.mediaDevices 不存在或取流失败会被 try/catch 接住并显示「无法获取麦克风权限」。
+  音频数据只存在当前标签页的 Web Audio 节点、分析缓冲与 canvas 中，不上传、不写入文件或本地存储、不发信标，也没有录音按钮；点「停止分析」会停止麦克风轨道并释放设备，离开页面由浏览器回收；本页未连接音频输出，不会把麦克风声音从扬声器放出来（AnalyserNode 只读数据，不需要接 destination）。
+  页面只在本地 localStorage 读一次 "theme" 键判断深色，不写它。
+  修改注意：波形 fftSize=2048、频谱平滑系数 0.75、dB 显示区间下限 -100 dB 与上限 0 dB、音量条 -60dB 映射 0%、频段边界 250Hz/4000Hz 都是本页显示约定，改动会影响读数口径；它们只是相对参考，不是校准过的声学仪表。
+  麦克风由 stream 的轨道持有，stopAudio() 必须停止轨道并取消 requestAnimationFrame；新增可视化时保持「停止后 analyser 为 null，循环自然退出」的路径，不要把 const 全局状态改成别的对象。
+  只改本页，不要和 hardware-lab/ 下的相似页面或本目录其它测试页互相同步；公共脚本/样式的 ?v= 与 sw.js 的 CACHE_NAME 由全站统一维护；脚本内注释禁止出现 script 结束标签。
 -->
 <html lang="zh-CN">
 
@@ -608,12 +585,12 @@ const spectrumCtx =
 // ============================
 
 /**
- * 开始（或恢复）麦克风音频分析。由「🎤 开始音频分析」按钮的内联 onclick 调用；async 函数，返回 Promise。
+ * 开始（或恢复）麦克风音频分析。由「开始音频分析」按钮的内联 onclick 调用；async 函数，返回 Promise。
  * @returns {Promise<void>} 不返回业务数据；调用方不需要 await，成功 / 失败都通过 #status 文案体现。
  * @sideeffect 首次调用会弹出浏览器的麦克风权限提示并取得 MediaStream，然后创建 AudioContext、AnalyserNode
  *   与源节点、重置统计、写 #status 并启动 requestAnimationFrame 绘图循环；同时改写模块级变量
  *   stream / audioContext / analyser / microphone / peakValue / totalVolume / volumeSamples。
- *   失败时：在 #status 写「❌ 无法获取麦克风权限」并用 console.error 输出原始错误（本地控制台，不上报）。
+ *   失败时：在 #status 写「无法获取麦克风权限」并用 console.error 输出原始错误（本地控制台，不上报）。
  * 权限与隐私：必须由用户点击触发，且页面须在安全上下文（HTTPS 或 localhost）；只请求 audio，不请求 video。
  *   音频只在当前页面的内存里分析，不上传、不保存、不播放。
  */
@@ -744,11 +721,11 @@ async function startAudio(){
 // ============================
 
 /**
- * 停止音频分析并释放麦克风。由「⏹️ 停止分析」按钮的内联 onclick 调用，无参数、非 async。
+ * 停止音频分析并释放麦克风。由「停止分析」按钮的内联 onclick 调用，无参数、非 async。
  * @returns {void} 不返回内容。
  * @sideeffect 停止 stream 里的全部麦克风轨道（浏览器释放麦克风、地址栏录音指示消失）、取消已预约的
  *   动画帧、把 stream / microphone / analyser / audioContext 四个模块级变量置空并请求关闭 AudioContext，
- *   最后把 #status 写成「⏹️ 音频分析已停止」。可重复调用：未启动时各 if 都不进入，只改写状态文案。
+ *   最后把 #status 写成「音频分析已停止」。可重复调用：未启动时各 if 都不进入，只改写状态文案。
  *   不会清空页面上的 dB / 峰值 / 平均读数与画布，也不会清除 peakValue / totalVolume / volumeSamples 统计。
  */
 function stopAudio(){

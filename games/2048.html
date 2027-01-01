@@ -1,48 +1,14 @@
 <!DOCTYPE html>
 <!--
-    ═══════════════════════════════════════════════════════════════════════
-    文件：games/2048.html —— 2048 小游戏
-    ───────────────────────────────────────────────────────────────────────
-    【用途】经典 2048 数字合并游戏：4×4 棋盘，向上下左右滑动，相同数字合并，
-             目标是拼出一个 2048 方块。
-    【核心逻辑】（合并算法是灵魂，务必读懂）
-        棋盘是 4×4 二维数组 board，0 表示空格。每次朝某方向移动，本质是：
-        1. 把「每一行（左右）或每一列（上下）」拆成一条一维数组；
-        2. 对这条数组做统一的 move()：
-           a. 先过滤掉所有 0（数字向移动方向靠拢）；
-           b. 从左往右扫描，若相邻两数相等 → 左边×2（合并得分），右边清零；
-           c. 再次去零，并在尾部补 0 补齐到 4 格；
-        3. 再把处理好的数组写回棋盘（左右直接写回行；上下写回列）。
-        四个方向的差异只在于「拆分/反向」：
-           - 左：每行直接 move，数字靠左合并；
-           - 右：每行 reverse → move → reverse，数字靠右合并；
-           - 上：把每列拼成数组 move，再写回，数字靠上合并；
-           - 下：每列 reverse → move → reverse，数字靠下合并。
-        每走一步后：在随机空格生成新数字(2) → 重绘画面 → 判断输赢。
-    【游戏玩法】方向键，或按住游戏区域滑动（≥30px），控制方块移动与合并；
-                所有成功合并得到的新数字累加即为当前分数。
-    【是否上报成绩】游戏结束时 reportScore("2048", 分数) 上报到成绩系统。
-    【页面接入与维护补充】
-      · 共享资源：head 加载 site-config.js?v=11、defer gate.js?v=6 与 site-icons.css?v=4 / site-icons.js?v=2（script 标签带
-        data-auto-icons，负责全站原创图标显示与动态文本换图）；末尾 defer site-shell.js?v=37 提供全站外壳；
-        样式依赖 bg.css?v=8、responsive.css?v=4、site-system.css?v=29；本页依赖 report.js?v=8 的 reportScore()，
-        以及 arcade-rules.js?v=1 挂在全局的 ArcadeRules（mergeRow 负责单行合并，canMove2048 判断是否还有合法移动）。
-        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=5，所以脚本里 window.MMTransition 的淡入/过渡
-        属于可选增强（未注入或减弱动效时直接执行，不影响玩法）。主题首帧同步脚本在 body 开头（data-mm-theme-sync）：
-        只有明确保存 light 才不加 dark-mode，其余都按默认深色。
-      · 主要 DOM：棋盘容器 #game（update() 创建 16 个 div.cell）、当前分数 #score、本地统计条 #stats；
-        按钮在内联 onclick 中调用 moveUp/moveLeft/moveDown/moveRight、restart() 与 resetStats()；
-        页面还监听 document 的 keydown 与 #game 的 touchstart/touchmove/touchend。
-      · 数据：board、score、gameEnd、winShown 在内存中；本地统计存 localStorage 的 game2048_stats 键，结构为 {highScore, winCount}，
-        默认全 0；达到 2048 时每局只把 winCount 加一并保存；最高分只在本局无路可走时按最终 score 更新。
-        游戏结束调用 reportScore("2048", score)，由 report.js 先写入本地待传队列、再尝试写入 Firestore 排行榜。主题读 localStorage 的 theme 键。
-      · 主要流程：startGame() 建立 4×4 全零棋盘并随机放两个 2 → 玩家操作 → 先存 oldBoard 快照 → 每行/列经 move() 委托 ArcadeRules.mergeRow
-        合并并累计 score → afterMove() 仅在棋盘确实变化时才 addNumber() 生成一个 2、update() 重绘、checkWin() 判 2048 首次达成，否则 checkGameOver()
-        检查无合法移动后更新最高分、提示、上报并自动 restart()。
-      · 修改注意点：改后同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME；不要改变 2048 的 4×4 棋盘、仅生成 2 的规则、合并计分、
-        存储键 game2048_stats、游戏 id "2048"、方向合并顺序或 arcade-rules.js 的调用约定；规则修改应改共享纯函数并验证，不要在本页复制一份。
-        自动生成的数字只有 2（不是常见移植版里 10% 的 4）；2048 胜利后仍可继续合成，gameEnd 只在无路可走时置位。
-    ═══════════════════════════════════════════════════════════════════════
+  games/2048.html：2048 数字合并小游戏页（4×4 棋盘，方向键或按住滑动 ≥30px，相同数字合并，拼出 2048 方块；每次合并得分累加），入口为 games.html 与 index.html 的「2048」卡片。
+  合并算法：对每行/列方向拆成一维数组后交给 ArcadeRules.mergeRow（arcade-rules.js 的纯函数）：先去掉 0 向移动方向靠拢，再从左往右把相邻相等两数合并（左×2、右清 0）并累计得分，补 0 到 4 格；上下方向先把列拆出同样处理；每次移动后仅当棋盘变化才用 addNumber() 生成一个新数字（只生成 2），再重绘并判输赢。
+  流程：startGame() 建 4×4 全零棋盘并随机放两个 2 → 玩家操作（moveUp/moveLeft/moveDown/moveRight 或滑动）→ 先存 oldBoard 快照 → 每行/列经 move() 委托 ArcadeRules.mergeRow → afterMove() 在棋盘变化时 addNumber 一个 2、update() 重绘、checkWin() 判 2048 首次达成，否则 checkGameOver() 检查无合法移动后更新最高分、提示、上报并自动 restart()。
+  数据与存储：board、score、gameEnd、winShown 在内存；本地统计存 localStorage 的 game2048_stats（{highScore, winCount}，默认全 0），达到 2048 时每局只把 winCount 加一并保存，最高分只在本局无路可走时按最终 score 更新；
+    游戏结束调用 reportScore("2048", score)（report.js 先写本地待传队列再写 Firestore 排行榜）；主题读 localStorage 的 theme 键。
+  依赖与 DOM：#game 棋盘容器（update() 创建 16 个 div.cell）、#score 当前分数、#stats 本地统计条、#gameA11y 读屏播报区；内联 onclick 调 moveUp/moveLeft/moveDown/moveRight、restart()、resetStats()；页面监听 document 的 keydown 与 #game 的 touchstart/touchmove/touchend。
+    head 共享 site-config.js、gate.js、site-icons.css/js（data-auto-icons）、bg.css、responsive.css、site-system.css；末尾 defer site-shell.js；脚本依赖 report.js 的 reportScore() 与 arcade-rules.js 的 ArcadeRules（mergeRow、canMove2048）。
+  修改：不要改 4×4 棋盘、仅生成 2、合并计分、存储键 game2048_stats、游戏 id "2048"、方向合并顺序或 arcade-rules.js 的调用约定；规则修改应改共享纯函数并验证，不要在本页复制一份；
+    2048 胜利后仍可继续合成，gameEnd 只在无路可走时置位；改后同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME；只补注释时不要重排/格式化。
 -->
 <html lang="zh-CN">
 
@@ -735,7 +701,7 @@ function saveStats(stats) {
 /**
  * 重新读取本地统计并刷新 #stats 文案。
  * 无参数。@returns {undefined} 无返回值；副作用：用模板字符串把最高分和达到 2048 次数写入 #stats.innerHTML（含奖杯/礼花符号和空格占位），依赖页面已有该 id。不修改当前棋局分数。
- * 写入的 🏆/🎉 是文本；页面以 data-auto-icons 加载了 site-icons.js，MMIcon 的自动增强会按白名单把它们换成原创徽章 PNG（文字“最高分/达到2048次数”保持原样）；#stats 的 innerHTML 只拼本地统计数字，没有外部输入。
+ * 写入的奖杯/礼花图标字符是文本；页面以 data-auto-icons 加载了 site-icons.js，MMIcon 的自动增强会按白名单把它们换成原创徽章 PNG（文字“最高分/达到2048次数”保持原样）；#stats 的 innerHTML 只拼本地统计数字，没有外部输入。
  */
 function updateStatsDisplay() {
     let stats = loadStats();
@@ -770,7 +736,7 @@ async function resetStats() {
  * 检查本局是否首次出现数值 2048 的方块。
  * 无参数。@returns {boolean} 本局首次发现 2048 时记胜场并返回 true；winShown 已为真、或遍历完 4×4 没找到时返回 false。
  * 副作用：首次命中会置 winShown=true（之后继续合成更大数字也不再重复触发），读取统计把 winCount 加一后 saveStats 保存、updateStatsDisplay 刷新并 alert 胜利。只读全局 board。
- * 提示串里的 🎉 属站内批准图标，site-icons.js 可用时这条 alert 会由 MMIcon 以页内提示层（role=alertdialog）呈现，文案与触发时机不变；胜场统计、保存与返回值逻辑不受影响。
+ * 提示串里的礼花图标属站内批准图标，site-icons.js 可用时这条 alert 会由 MMIcon 以页内提示层（role=alertdialog）呈现，文案与触发时机不变；胜场统计、保存与返回值逻辑不受影响。
  */
 function checkWin() {
 // 一局只计一次胜场/弹一次窗；winShown 由 startGame() 复位。达到 2048 后仍可继续玩，下一次移动后 checkWin 返回 false，流程会继续检查是否无路可走。
@@ -914,7 +880,7 @@ function flushBoardAnnounce() {
     if (box.textContent !== text) box.textContent = text;
     // 节流：这 400ms 内不重复播报同一句（连续同方向操作时棋盘摘要相同，不重复写子节点）。
 }
-// 结算/结果播报：直接写 #gameA11y（清 pending 的节流计时器），保证“你赢了/新纪录/游戏结束”立即被读屏听到。
+// 结算/结果播报：直接写 #gameA11y（清 pending 的节流计时器），保证胜利、新纪录、游戏结束等结果立即被读屏听到。
 function announceResult(text) {
     a11yPendingAnnounce = null;
     if (announceBoard._timer) { clearTimeout(announceBoard._timer); announceBoard._timer = 0; }
@@ -1253,7 +1219,7 @@ function moveDown(){
 /**
  * 检查是否已无任何合法移动；若是则完成本局结算并自动开局。
  * 无参数。@returns {undefined} 无返回值。仅当 gameOver()（无空格且无相邻同值）为真时：读取本地统计；若 score 严格大于 stats.highScore，则更新最高分、saveStats 保存、updateStatsDisplay 刷新并 alert 新纪录，否则 alert 普通结束和当前分数；然后 gameEnd=true、调用 reportScore("2048", score) 交给排行榜上报（先本地队列再尝试上传），最后 restart() 自动开新局（startGame 会把 gameEnd 等状态复位）。无路可走时本局只结算一次。
- * 两处带 🎯/😢 图标的 alert 在 site-icons.js 可用时同样由 MMIcon 换成页内提示层；最高分写入、reportScore 调用与 restart 的顺序保持原样。
+ * 两处带靶心/难过表情图标的 alert 在 site-icons.js 可用时同样由 MMIcon 换成页内提示层；最高分写入、reportScore 调用与 restart 的顺序保持原样。
  */
 function checkGameOver(){
 

@@ -1,21 +1,14 @@
-/* ════════════════════════════════════════════════════════════════
-   文件：js/home/07-td-update-button.js
-   来源：2026-09-18 从 index.html 内联脚本原样拆分（内容逐字节未改，只搬了位置）
-   用途：塔防更新日志按钮交互
-   注意：页面里用 <script src> 同步引入（无 defer），保证与拆分前完全相同的执行时机
-   【新手补充】
-   - 被谁加载：index.html 底部同步引入（当前 ?v=7）；页面里靠上的 id="tdUpdateBtn" 是塔防更新按钮，脚本只操作它。
-   - 依赖：DOM 元素、浏览器 fetch/confirm/alert、新仓库 https://maomaowang.top/maomao-td/version.json 发布的版本清单（含 version、versionCode、
-     可选的 date、size、note、url）。无外网 API、无 storage、无账号权限；数据是静态 JSON，不是用户可编辑输入。
-   - 额外依赖 MMIcon：按钮文案不是直接写 textContent，而是调用 MMIcon.set(按钮, 文案)——site-icons.js 提供的全局工具，
-     会把普通文字安全转义写入，并把文案里已批准的图标字符换成原创 PNG。site-icons.js 在 index.html 头部同步加载、早于本脚本；
-     若它缺失或加载失败，点击时第一句 MMIcon.set 会抛 ReferenceError，后面的 fetch 不会发出（这一句不在 fetch 的 catch 内）。
-   - 主要流程：点按钮 → 临时显示“正在检查…” → 请求带时间戳且禁用缓存的版本清单 → 成功恢复按钮文字并弹出 confirm
-     展示版本/日期/大小/说明 → 用户点确定才跳去清单里的下载地址（没有 url 时落到默认 APK 相对路径）；取消则不发下载。
-   - 失败回退：HTTP 非 2xx、网络错误或 JSON 解析失败都进入 catch，恢复按钮文案并 alert 原因；不会自动下载或跳转。
-   - 修改注意：本文件只负责检查更新，不改 APK 文件；发布新版本应改对应版本清单本身。`?t=`+Date.now() 只是打破 URL 缓存，
-     不改清单版本号；改本脚本后要同步引用页 ?v= 与 sw.js 缓存版本。按钮请求期间没有禁用，重复点击可能并发发多次请求（现状）。
-   ═══════════════════════════════════════════════════════════════ */
+/* =========================================================================
+   文件：js/home/07-td-update-button.js —— 首页塔防更新日志按钮（检查更新并引导下载 APK）。
+   加载：index.html 页尾以 defer 加载 /js/home/07-td-update-button.js?v=8；只操作 id="tdUpdateBtn" 的按钮，找不到就立即退出。
+   依赖：DOM、fetch/confirm/alert、MMIcon（site-icons.js 提供的全局工具，早于本脚本执行；缺失时点击的第一句 MMIcon.set 会抛错，
+   fetch 不会发出）；版本清单来自 https://maomaowang.top/maomao-td/version.json（静态 JSON，含 version、versionCode 及可选 date/size/note/url）。
+   流程：点击 → MMIcon.set 临时显示「正在检查…」→ 请求版本清单（URL 带 ?t= 时间戳且 cache:'no-store'，避免拿到旧清单）→
+   成功恢复按钮文案并 confirm 展示版本/日期/大小/说明 → 用户点确定才跳到清单里的 url（缺省为默认 APK 相对路径），取消不发下载。
+   失败回退：HTTP 非 2xx、网络错误或 JSON 解析失败都进 catch，恢复文案并 alert 原因；不自动下载或跳转。
+   注意：按钮请求期间没有禁用，重复点击可能并发发多次请求（现状）；本文件不改 APK，发布新版本改版本清单本身。
+   修改：改本脚本后同步引用页 ?v= 与 sw.js 缓存版本。
+   ========================================================================= */
 
 // 立即执行函数（IIFE）：把按钮引用、回调等局部变量封住，不向 window 添加新名字。
 (function(){
@@ -25,7 +18,7 @@
   // click 事件回调（无显式参数、无返回值；事件对象不使用）：副作用是改按钮文案、发请求，并可能打开 confirm/alert 或跳转。
   // 点击后先显示“正在检查…”给反馈；此时并没有禁用按钮，用户连点仍可再进一次回调，每次都是独立请求链，属原样保留的行为。
   b.addEventListener('click', async function(){
-    // 第二阶段：搜索/加载标识复用已批准的 icon-ui-search（原 🔎 与按钮里的写法 🔍 是同概念），
+    // 搜索/加载标识复用已批准的 icon-ui-search 图标（按钮文案里的放大镜字符也映射到它），
     // 用 MMIcon.set 输出 PNG + 纯文字，检查期间按钮仍保持原来的可读文案与点击区域。
     MMIcon.set(b, '🔍 正在检查…');
     // 请求塔防更新清单：?t=当前毫秒时间戳让 URL 每次不同，cache:'no-store' 告诉浏览器不要读/写 HTTP 缓存，

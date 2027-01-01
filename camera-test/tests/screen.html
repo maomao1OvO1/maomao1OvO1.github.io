@@ -1,30 +1,16 @@
 <!DOCTYPE html>
-<!-- ============================================================================
-     文件：camera-test/tests/screen.html —— 屏幕信息 / 刷新率 / 全屏测试页（星屑小站 · 硬件测试目录）
-     ============================================================================
-     【用途】三块纯前端检测：
-            1) 屏幕信息：CSS 屏幕尺寸、浏览器可视区域、设备像素比 DPR、按 CSS 尺寸 × DPR 估算的
-               “理论物理像素”、屏幕方向；
-            2) 刷新率：用 requestAnimationFrame 统计约 3 秒内浏览器实际交付的帧数，折算成 FPS 并分档；
-            3) 全屏：对整页根元素请求进入全屏，可主动退出，状态随 fullscreenchange 事件更新。
-     【依赖】/site-config.js?v=11（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
-            /site-system.css?v=29（主站样式体系）、/site-shell.js?v=37（defer 的共享外壳）。
-            本页没有独立 JS 文件；三个内联 style 与一个内联 script 都在本文件内。
-     【主要 DOM】#screenResolution、#windowSize、#dpr、#physicalResolution、#orientation（屏幕信息文案）；
-            #fpsBox、#fpsText（刷新率结果与评级说明）、#refreshTest（重测按钮，onclick 调 startFPSTest）；
-            #fullscreenBox、#fullscreenStatus（全屏卡片与状态文案）；两个全屏按钮的 inline onclick 调
-            enterFullscreen / exitFullscreen；返回按钮 button.hardware-back 与 a.mm-back-home。
-     【权限与隐私】不需要申请摄像头、麦克风等权限。屏幕尺寸、DPR、方向都是浏览器只读属性，
-            仅写入本页 DOM 文本，不上传、不存储、不写 localStorage（主题只读）。
-            进入全屏必须由用户点击等手势触发，浏览器或 iframe 策略可能拒绝，代码会 catch 后 alert；
-            没有浏览器前缀兼容（旧 Safari 的 webkit 写法未处理），失败时按现状弹窗或状态不变。
-     【数值口径】FPS 是“浏览器交付的动画帧率”估算值，可能被省电模式、后台标签页节流、浏览器帧率上限
-            以及多显示器影响，不等同于硬件标称刷新率，只作体验参考；“理论物理像素”也是估算，不等于面板参数。
-     【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不改所有 ?v= 与链接。
-            主题这里只认 localStorage 的 theme 键、判断 `theme !== "light"`（只有明确保存 "light" 才不加
-            dark-mode，未保存也按深色），没有兼容旧键 darkMode；改主题键需评估全站约定。
-            内联脚本与内联事件属性的注释里绝不能出现 script 结束标签字面量。文件保持 CRLF 行尾。
-     ============================================================================ -->
+<!--
+  文件：camera-test/tests/screen.html —— camera-test 硬件测试目录的屏幕信息 / 刷新率 / 全屏测试页；独立页面，三个内联 style 与一个内联 script 都在本文件内。
+  用途：① 屏幕信息：CSS 屏幕尺寸、浏览器可视区域、设备像素比 DPR、按 CSS 尺寸 × DPR 估算的「理论物理像素」、屏幕方向；② 刷新率：用 requestAnimationFrame 统计约 3 秒内浏览器实际交付的帧数，折算成 FPS 并分档；
+  ③ 全屏：对整页根元素请求进入全屏，可主动退出，状态随 fullscreenchange 事件更新。
+  依赖资源：/site-config.js?v=11、../hardware.css、/site-system.css?v=29、/site-shell.js?v=37（defer）。
+  主要 DOM：#screenResolution、#windowSize、#dpr、#physicalResolution、#orientation（屏幕信息文案）；#fpsBox、#fpsText（刷新率结果与评级说明）、#refreshTest（重测按钮，onclick 调 startFPSTest）；
+  #fullscreenBox、#fullscreenStatus（全屏卡片与状态文案）；两个全屏按钮的 inline onclick 调 enterFullscreen / exitFullscreen；返回按钮 button.hardware-back 与 a.mm-back-home。
+  权限与隐私：不需要申请摄像头、麦克风等权限；屏幕尺寸、DPR、方向都是浏览器只读属性，仅写入本页 DOM 文本，不上传、不存储、不写 localStorage（主题只读）；进入全屏必须由用户点击等手势触发，
+  浏览器或 iframe 策略可能拒绝，代码会 catch 后 alert；没有浏览器前缀兼容（旧 Safari 的 webkit 写法未处理），失败时按现状弹窗或状态不变。
+  数值口径：FPS 是浏览器交付的动画帧率估算值，可能被省电模式、后台标签页节流、浏览器帧率上限以及多显示器影响，不等同于硬件标称刷新率，只作体验参考；「理论物理像素」也是估算，不等于面板参数。
+  修改注意：这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不改所有 ?v= 与链接；主题只认 localStorage 的 theme 键且 theme !== "light" 才不加 dark-mode（未保存也按深色），没有兼容旧键 darkMode；内联脚本与事件属性的注释里绝不能出现 script 结束标签字面量。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -807,7 +793,7 @@ async function exitFullscreen(){
 /*
  * updateFullscreen —— 根据当前全屏状态刷新状态文案 #fullscreenStatus。
  * @returns {undefined} 无返回值。
- * 副作用：把 #fullscreenStatus 的 textContent 改成“🟢 当前处于全屏模式”或“当前不是全屏”。
+ * 副作用：把 #fullscreenStatus 的 textContent 改成「当前处于全屏模式」或「当前不是全屏」。
  * 触发时机：仅由 document 的 fullscreenchange 事件调用（经由浏览器按钮、本页按钮或 Esc 退出都会触发）。
  */
 function updateFullscreen(){

@@ -1,37 +1,16 @@
 <!DOCTYPE html>
-<!-- ============================================================================
-    admin.html —— 排行榜管理页（站长专用，noindex,nofollow）
-    用途：站长登录后按游戏查看/改/删成绩、为所选游戏添加或覆盖成绩、按玩家名批量删除成绩，
-    并维护 special/vips 呼吸灯名单。页面初始只显示 #gate 登录门、#panel 为 display:none。
-
-    【权限】面板显隐只看 site-config.js 的 MMOwner.isOwner(user)（真实 Firebase User、
-    UID 与配置相等、emailVerified === true）；显示名/邮箱不参与放行，本页也不保存真实
-    邮箱或 UID。显隐只是前端体验，真正边界由 firestore.rules 决定：scores 公开读、创建/
-    更新公开（受 goodScore 白名单、范围和 ID 长度约束；公开上报无法证明成绩真实，不能
-    防作弊），删除 scores 与写入 special 需要站长登录后的 Bearer ID token（isOwner()）。
-    用户、留言、TTS 词表/偏好由 maomao-admin-api（Admin SDK）处理，本页不直接访问。
-    不要因为页面能显示就放宽规则，也不要擅自改规则、写真实凭据或发布线上规则。
-
-    【依赖与数据】/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、
-    /owner/owner-admin.css?v=5、/owner/owner-nav.js?v=5，全站样式 bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=29 与图标层；gstatic 固定 9.23.0 的 Firebase
-    compat app/auth，../firebase-config.js 注入 window.FIREBASE_CONFIG；games/game-registry.js?v=1
-    （可选，提供 window.MMGameRegistry：游戏清单/显示名/最优方向/单位优先由它生成，缺失时用内置 fallback）。
-    数据来自 Firestore
-    REST 的 scores、special/vips；保存名单 PATCH special/vips，新增/覆盖/修改分数写 scores，
-    删除带 ID token 删 scores 文档；localStorage 只读 theme。
-
-    【主要流程】onAuthStateChanged → MMOwner.isOwner(user) 放行并取 ID token → 初始化游戏
-    下拉、loadAll() 读成绩、refreshVip() 读名单。loadAll 与 deletePlayerAll 共用
-    fetchAllScoreDocs()，按 pageSize=300 + pageToken 逐页读取 scores（最多 60 页）；达到
-    上限时 loadAll 提示数据可能不完整，deletePlayerAll 拒绝删除以免漏删。
-
-    【修改注意】保留 docId = hex(游戏) + "_" + hex(玩家名) 与 report.js 的约定；玩家名一律用
-    textContent、DOM API 或 dataset 传递，不能拼进 innerHTML 或内联 onclick；删除与名单写入
-    必须保持 Bearer ID token，增改分数仍是公开写接口。勿改共享资源 ?v= 或 SW 缓存版本，除非
-    确实改了对应资源并按项目流程同步；FS_KEY 是公开的 Firebase Web API Key（项目标识，不是
-    管理员密钥），注释不复制其值。内联脚本注释内不写 script 结束标签文字，避免提前截断脚本。
-   ============================================================================ -->
+<!--
+  games/admin.html：排行榜管理页（仅站点管理员可用，页面带 noindex,nofollow），由管理员后台导航进入。
+  用途：管理员登录后按游戏查看/改/删成绩、为所选游戏添加或覆盖成绩、按玩家名批量删除成绩，并维护 special/vips 呼吸灯名单；初始只显示 #gate 登录门、#panel 为 display:none。
+  权限：面板显隐只看 site-config.js 的 MMOwner.isOwner(user)（真实 Firebase User、UID 与配置相等、emailVerified === true）；显示名/邮箱不参与放行，本页不保存邮箱或 UID。
+    这只是前端体验，真正边界在 firestore.rules：scores 公开读、创建/更新公开（受 goodScore 白名单、范围和 ID 长度约束；公开上报无法证明成绩真实），删除 scores 与写入 special 需要管理员登录后的 Bearer ID token；
+    用户、留言、TTS 词表/偏好由 maomao-admin-api（Admin SDK）处理，本页不直接访问；不要因为页面能显示就放宽规则，也不要擅自改规则、写真实凭据或发布线上规则。
+  依赖与数据：/site-config.js、/gate.js、/site-shell.js、/owner/owner-admin.css、/owner/owner-nav.js、全站样式 bg.css/responsive.css/site-system.css 与图标层；gstatic 固定 9.23.0 的 Firebase compat app/auth，../firebase-config.js 注入 window.FIREBASE_CONFIG；
+    games/game-registry.js（可选，window.MMGameRegistry：游戏清单/显示名/最优方向/单位优先由它生成，缺失时用内置 fallback）；数据来自 Firestore REST 的 scores、special/vips，保存名单 PATCH special/vips，新增/覆盖/修改分数写 scores，删除带 ID token 删 scores 文档；localStorage 只读 theme。
+  流程：onAuthStateChanged → MMOwner.isOwner(user) 放行并取 ID token → 初始化游戏下拉、loadAll() 读成绩、refreshVip() 读名单；loadAll 与 deletePlayerAll 共用 fetchAllScoreDocs()，按 pageSize=300 + pageToken 逐页读取 scores（最多 60 页），达到上限时 loadAll 提示数据可能不完整，deletePlayerAll 拒绝删除以免漏删。
+  修改：保留 docId = hex(游戏) + "_" + hex(玩家名) 与 report.js 的约定；玩家名一律用 textContent、DOM API 或 dataset 传递，不能拼进 innerHTML 或内联 onclick；删除与名单写入必须保持 Bearer ID token；
+    增改分数仍是公开写接口；FS_KEY 是公开的 Firebase Web API Key（项目标识，不是管理员密钥），注释不复制其值；改共享资源版本按项目流程同步 sw.js 的 CACHE_NAME；内联脚本注释不写 script 结束标签文字。
+-->
 <html lang="zh-CN">
 
 <head>

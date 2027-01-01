@@ -1,29 +1,16 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 
-<!-- ════════════════════════════════════════════════════════════════════
-  文件：error.html —— 黑底红字「报错现场」特效页（原生 · 单文件）
-  用途：照《黑客帝国》字符流雨的做法做红色斜向报错特效：整片雨从右上向左下走，中央红色大字常亮不闪，
-        闪的是飘动的雨；与 404.html（与主站风格一致的中文兜底页）刻意分开，本页不加载 style.css / bg.css。
-  加载：/site-config.js?v=11（同步，主题/运行模式），/site-system.css?v=29（本页 <style> 之后）、
-        /site-icons.css?v=4 与 /site-icons.js?v=2（本地原创图标层），body 开头 data-mm-theme-sync 主题首帧同步脚本；
-        不加载 site-pages.css、gate.js、main.js、site-shell.js、第三方库、字体或图片，页面效果全部由内联 CSS 和末尾内联脚本完成。
-  页面层级：canvas#rain（z-index:1，JS 逐帧绘制的红色字符雨）→ .stage 大字（z2，常亮，pointer-events:none）→
-        .flash 偶发红闪（z3，不接鼠标）→ .hud 上下终端提示字（z4）→ .exit 唯一外链按钮（z5）。
-        除普通链接点击外，唯一自定义交互是 window 的 pointerdown：点/触任意处会在对应位置炸开一圈红字；
-        它不会阻止点击 GitHub 链接。
-  字符雨实现：所有流统一 slope=0.30（水平/竖直比，约 17°，向左下）；每条流 len=20~39 字、speed 1.6~4.8×
-        min(dpr,1.6)、基准透明度 0.40~1.00；每帧 45% 概率随机换一个字符；前 85% 保持基准亮度、最后 15%
-        线性淡出，≤0.07 的尾字直接跳过；头部比身体更亮，整体为纯红系；每帧清屏重绘，不靠残影；
-        列数上限按视口宽度分档 90（<520 CSS px）/ 150，帧率持续偏低时自动减少 1/8 列；方向由 makeCol 的 slope 计算。
-  数据来源：字符从脚本内 CHARS 字符池随机抽取，大小与颜色由 CSS/Canvas 现场计算，不读接口、不写存储。
-  无障碍结构（2026-12-27）：补了 header（含 h1「这里不是首页哟」）、main#main（说明与出口链接）、footer 与
-        「跳到正文」链接（本页不加载 site-shell.js，自备）；纯装饰的英文 HUD、中央大字、canvas 与红闪层都标 aria-hidden，
-        读屏不会重复念装饰英文；语义 h1 视觉隐藏但与可见大字同一句，链接仍是可见的「我的 GitHub ↗」。
-  减弱动效：prefers-reduced-motion: reduce 时字符雨只在一次性绘制静态首帧后停住（不启动 requestAnimationFrame 循环），
-        红闪/HUD 闪烁动画也关闭；用 matchMedia 监听设置变化，切换后自动停/启动画。点击爆点在 reduce 下也不绘制。
-  修改注意：只补注释时不要改行为、数字、文案或结构，注释内不写 script 结束标签字面量。
-  ════════════════════════════════════════════════════════════════════ -->
+<!-- ======================================================================
+  文件：error.html —— 黑底红字「报错现场」特效页（原生单文件，《黑客帝国》式红色字符雨，不加载 style.css / bg.css）。
+  加载：/site-config.js?v=11（同步，主题/运行模式）、/site-system.css?v=29（在本页 <style> 之后）、/site-icons.css?v=4 与 /site-icons.js?v=2；
+  body 开头有 data-mm-theme-sync 主题首帧同步脚本；不加载 site-pages.css、gate.js、main.js、site-shell.js、第三方库、字体或图片。
+  层级：canvas#rain（z1，脚本逐帧绘制的红色字符雨）→ .stage 中央红色大字（z2，常亮）→ .flash 偶发红闪（z3）→ .hud 终端提示字（z4）→ .exit 唯一外链按钮（z5）。
+  交互：window 的 pointerdown 在点击/触摸位置炸开一圈红字，不阻止 GitHub 链接点击；字符从脚本内 CHARS 字符池随机抽取，不读接口、不写存储。
+  无障碍：自带 header（h1「这里不是首页哟」）、main#main、footer 与「跳到正文」链接（本页不加载 site-shell.js）；装饰性的英文 HUD、中央大字、canvas 与红闪层都标 aria-hidden。
+  减弱动效：prefers-reduced-motion: reduce 时只绘制一次静态首帧后停住（不启动 requestAnimationFrame 循环），红闪/HUD 闪烁停止，点击爆点也不绘制；用 matchMedia 监听设置变化，切换后自动停/启动画。
+  修改：只改注释时不要动数字、文案或结构；注释内不写 script 结束标签字面量。字符雨参数（slope=0.30、len=20~39、速度 1.6~4.8、45% 换字概率、前 85% 基准亮度、列数上限 90/150、低帧率自动减 1/8 列）改错会改变画面表现，详见正文注释。
+  -->
 
 
 <head>
@@ -158,7 +145,7 @@ main { position: static; }
     95.5%         { opacity: 0; }
 }
 
-/* ⑤ 唯一出口：只指向毛毛的 GitHub 主页（README），不去别的地方 */
+/* ⑤ 唯一出口：只指向站点的 GitHub 主页（README），不去别的地方 */
 /* 出口区域 .exit 固定贴住底部 z5，水平居中（flex），bottom:54px 避开下方 HUD 小字；链接本身 pointer-events:auto 可点击；
    细红边、淡红底与红字为常态，悬停/按下时背景更亮、字色近白并加红色外发光，.18s 过渡；target 与 rel 写在 HTML 里，
    这个按钮不参与脚本的点击爆点以外的业务逻辑。 */
@@ -242,7 +229,7 @@ main { position: static; }
 <!-- 区块：底部 HUD 小字（.hud.bot，z-index:4，opacity:.5）—— 静态 SYSTEM ALERT 氛围标语，不闪烁、不参与脚本；位于出口链接上方。 -->
 <div class="hud bot" aria-hidden="true">SYSTEM&nbsp;ALERT&nbsp;·&nbsp;RED&nbsp;ALERT&nbsp;·&nbsp;SYSTEM&nbsp;ALERT</div>
 
-<!-- 出口：只回毛毛的 GitHub 主页 -->
+<!-- 出口：只回站点的 GitHub 主页 -->
 <!-- 区块：唯一外链出口（.exit a）—— target="_blank" 在新标签打开 GitHub 主页（带 rel="noopener"），位于最高 z-index:5；普通 a 元素导航，不调用自写脚本。 -->
 <div class="exit">
     <a href="https://github.com/maomao1OvO1" target="_blank" rel="noopener">我的 GitHub ↗<span class="sr-only">（在新标签页打开）</span></a>
@@ -281,7 +268,7 @@ main { position: static; }
      */
     function rndChar() { return CHARS.charAt((Math.random() * CHARS.length) | 0); }
 
-    // 字号：手机小一点、桌面大一点（毛毛要求"字大点"，所以整体调大了）
+    // 字号：手机小一点、桌面大一点，整体偏大，远看也能读清
     /**
      * 按视口宽度选择逻辑字号（三档响应式尺寸，不依赖媒体查询）。
      * @returns {number} innerWidth 小于 520 返回 19，小于 900 返回 22，否则返回 26，单位是 CSS 像素。
@@ -332,7 +319,7 @@ main { position: static; }
         // 也就是屏宽再往右扩出 1.6 倍的漂移量。
         // 为什么要外扩：所有流都往左下走，不外扩的话流飘到下半屏时全挤到
         // 左边去了，右下角永远空着（模拟实测：各高度带均匀度只有 6~20%，
-        // 就是毛毛说的"越到后面越少"）。外扩之后，一部分流是从屏幕右侧
+        // 看起来就是"越到后面越少"）。外扩之后，一部分流是从屏幕右侧
         // 外面进场，走到下半屏正好补上右下角（模拟实测均匀度 55~62%）。
         var drift = (H * 0.5 - y0) * slope;
         var hx0   = Math.random() * (W + drift * 1.6);
@@ -447,8 +434,7 @@ main { position: static; }
 
             // 从头部往后画：头最亮、尾最暗
             for (var k = 0; k < c.len; k++) {
-                // 亮度：整条流**前后一样**（毛毛要求「别越到后面越少，一样多」）——
-                // 原来按「离头部多远」递减，尾巴慢慢隐没，看着就"越往后越稀"。
+                // 亮度：前 85% 保持基准亮度（整条流前后一样），最后 15% 才线性淡出，避免尾巴慢慢隐没、看起来"越往后越稀"。
                 var tail = k / c.len;
                 var base = c.alpha * (tail < 0.85 ? 1 : (1 - (tail - 0.85) / 0.15));
                 if (base <= 0.07) break;   // 收到尾巴尖了 ⇒ 后面没字，直接收工
@@ -470,7 +456,7 @@ main { position: static; }
                 if (cy < -FS || cy > H + FS || cx < -FS || cx > W + FS) continue;
 
                 if (k === 0) {
-                    // 头部：最亮的红（毛毛要求**全红**，不要白脑袋）
+                    // 头部：最亮的红（全红，不夹白色）
                     ctx.fillStyle = 'rgba(255, 74, 74, ' + Math.min(1, a + 0.50).toFixed(3) + ')';
                 } else {
                     // 身体：纯红，越靠尾越暗（绿蓝分量压低 ⇒ 红得正）

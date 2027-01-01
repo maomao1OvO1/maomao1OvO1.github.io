@@ -1,60 +1,17 @@
 <!DOCTYPE html>
-<!-- ============================================================
-  airplane.html —— 飞行棋（经典四人飞行棋 · 本地 2–4 人同屏 + 联机 2–4 人）
-  ------------------------------------------------------------
-  【文件用途】maomaowang.top 本地可玩的经典飞行棋：4 色 × 4 架飞机、52 格公共
-    跑道、同色跳格 + 虚线捷径、撞子/叠子、6 格终点通道与精确到达、掷 6 起飞与
-    再掷、连续 3 个 6 规则、2 人局认输。玩法是通行经典规则（非原创玩法），各地
-    差异与「本页采用版本」写在页面规则弹窗里。
-  【核心逻辑】全部规则 / 状态机 / 棋盘几何在 airplane-rules.js（浏览器全局
-    AirplaneRules，Node 测试 require 同一份）；本页只负责：DOM 渲染、自绘棋盘与
-    棋子、骰子动画、音效、本地战绩、弹窗与焦点管理。页面不复制规则、不写随机逻辑。
-    状态 = AirplaneRules.createInitialState → rollDice → applyAction / resign。
-  【数据与存储】
-    · 当前对局只在内存；刷新/关闭页面会重开（本地战绩保留）。
-    · 联机（本地 + 联机 游客/账号 双入口）：由共享 /js/online-client.js 提供入口、
-      大厅、邀请、共享对局条和轮询；服务端权威生成骰子/合法移动/终局，本页在线分支
-      只渲染 room.state、发送 {roll}/{move,plane}/{pass} 意图、显示 room.result；
-      联机不写本地战绩、不接排行榜/reportScore。
-    · 本地战绩键 airplane_local_stats_v1：{version, games, wins{red,yellow,blue,green},
-      lastWinner, lastReason, lastPlayers, lastAt}。只在本机，不上传、不接排行榜、
-      不写任何 scores 键。清空只删这一个键。
-    · 静音开关用共享 /js/game-sfx.js 的 .game-sfx-toggle（localStorage mm_sfx_muted），
-      首次真实手势前不会出声。
-  【美术】第一版「星屑软陶徽章」：深紫/梅子底 + 毛玻璃面板 + 圆角软陶小牌（上浅
-    下深、深色陶土底沿）+ 奶油白粗图形 + 高光/内阴影 + 四角星/星屑；青绿/粉/金点缀。
-    棋盘、四色机场、52 格跑道（同色跳格/虚线捷径标记）、终点通道、小飞机陶土棋子、
-    骰子与按钮全部 CSS / 内联 SVG 自绘；没有外链图片、图标库、字体图标、AI 生图、
-    官方桌游素材，也没有 emoji 充当美术。亮/暗双主题由页面变量与 body.dark-mode 切换。
-    · 彩色格子颜色即「谁的同色格」；同色格用双箭头（»）表示跳 4，虚线格用虚线框+
-      小飞机表示捷径。起点用奶油圆徽 + 四角星标出。跑道/机场是装饰层（aria-hidden），
-      真正的可操作元素是 tokens 层的每个 <button>。
-  【无障碍】全部操作为原生 button（.mm-btn 基类，避开全站裸按钮兜底样式）；棋盘上
-    每架飞机是带 aria-label 的按钮（位置/能否起飞或移动）；状态与叙述放在
-    role="status" aria-live="polite" 区域；规则弹窗 role="dialog" aria-modal="true"，
-    有焦点圈闭、Esc 关闭与关闭后焦点归还；支持系统「减少动态效果」。
-    · 颜色之外还用文字（红方/黄方…）、标记图形与图例区分，不只依赖颜色。
-  【入口与依赖】从游戏大厅 games.html 的「飞行棋」卡片进入（大厅卡片与 SW 缓存由
-    站点维护，不在本文件范围）。head 共享：site-config.js?v=11、defer gate.js?v=6；
-    bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=4 +
-    defer site-icons.js?v=2；页面末尾 game-sfx.js?v=3、airplane-rules.js?v=1、
-    /js/online-client.js?v=7（仅联机入口，免登录路径不加载 Firebase）、
-    defer site-shell.js?v=37。本页不加载成绩上报脚本、不调用任何上报接口、不接排行榜。
-    · 标题图标 /assets/icons/icon-game-airplane.png（站点统一生成）；分享图
-    /assets/share/og-airplane.png?v=1（由站点分享图流程生成，本页只写 meta）。
-    · 页面使用自己的 icon/OG；不引用其它游戏专属资源。
-  【自动化与注入】
-    · window.__AIRPLANE_TEST_ROLL__（仅本地同屏/自动化验收用；联机模式忽略）：若为函数，页面掷骰时会
-      调用它并取 1–6 的整数作为固定点数；返回其它值时回退到安全随机数。正常路径用
-      crypto.getRandomValues（不可用时 Math.random）。不改变规则模块。
-    · window.AirplanePage.getState() 返回当前状态公开克隆（供验收/调试，无隐藏信息）；
-      isOnline()/getOnlineRoom() 供联机验收读取服务端房间视图（只读）。
-    · 在线模式由 MMOnline.mount 回调开启：服务端骰子/可行动作来自 room.state；
-      页面不调用本地 rollDice/applyAction，不在线模式下写本地战绩或调用 reportScore。
-  【修改注意】改规则先改 airplane-rules.js 及其测试 games/test/airplane-rules.test.cjs，
-    并同步本页规则弹窗；不要改本地战绩键名、不要接入上报、不要引入外链资源或 emoji 美术。
-    棋盘几何全部来自 AirplaneRules.getBoardLayout()，不要在页面硬编码格子坐标。
-  ============================================================ -->
+<!--
+  games/airplane.html：飞行棋（经典四人飞行棋）页面，本地 2–4 人同屏 + 联机 2–4 人，入口为 games.html 与 index.html 的「飞行棋」卡片。
+  文件用途：经典飞行棋（4 色 × 4 架飞机、52 格公共跑道、同色跳格 + 虚线捷径、撞子/叠子、6 格终点通道与精确到达、掷 6 起飞与再掷、连续 3 个 6、2 人局认输）；
+    规则全部在 airplane-rules.js（window.AirplaneRules，Node 测试同一份），本页只负责 DOM 渲染、自绘棋盘与棋子、骰子动画、音效、本地战绩、弹窗与焦点管理，不复制规则、不写随机逻辑；状态机为 createInitialState → rollDice → applyAction / resign，当前对局只在内存，刷新/关闭页面重开（本地战绩保留）。
+  本地战绩：localStorage["airplane_local_stats_v1"]（{version, games, wins{red,yellow,blue,green}, lastWinner, lastReason, lastPlayers, lastAt}），只在本机、不上传、不接排行榜、不写 scores；清空只删这一个键。
+  联机：共享 /js/online-client.js 提供入口、大厅、邀请、共享对局条和轮询；服务端权威生成骰子/合法移动/终局，本页在线分支只渲染 room.state、发送 {roll}/{move,plane}/{pass} 意图、显示 room.result；联机不写本地战绩、不调用 reportScore。
+  依赖：head 共享 site-config.js、gate.js、bg.css、responsive.css、site-system.css、site-icons.css/js；末尾 game-sfx.js（.game-sfx-toggle，mm_sfx_muted）、airplane-rules.js、/js/online-client.js、defer site-shell.js；本页不加载 report.js。
+  美术与无障碍：棋盘/机场/跑道/终点通道/小飞机/骰子/按钮全部 CSS / 内联 SVG 自绘，无外链图片/字体/图标库/emoji 美术；装饰层 aria-hidden，可操作元素是 tokens 层的原生 button；
+    状态与叙述放在 role="status" aria-live="polite" 区域，规则弹窗 role="dialog" aria-modal="true"（焦点圈闭、Esc 关闭、关闭后焦点归还），支持系统「减少动态效果」。
+  自动化：window.__AIRPLANE_TEST_ROLL__（仅本地同屏/自动化验收用，返回 1–6 整数，其它值回退安全随机数）；window.AirplanePage.getState()/isOnline()/getOnlineRoom() 仅供验收/调试读取。
+  修改：改规则先改 airplane-rules.js 及 games/test/airplane-rules.test.cjs，并同步本页规则弹窗；不要改本地战绩键名、不要接入上报、不要引入外链资源或 emoji 美术；
+    棋盘几何全部来自 AirplaneRules.getBoardLayout()，不要在页面硬编码格子坐标；改共享资源版本时按站点流程同步 sw.js 的 CACHE_NAME。
+-->
 <html lang="zh-CN">
 <head>
 <script src="/site-config.js?v=11"></script>

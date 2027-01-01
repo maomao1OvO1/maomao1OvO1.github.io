@@ -1,29 +1,19 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<!-- 文件：games/ranking.html —— 小游戏成绩榜（公开页面，无需登录即可查看）
-     用途：顶部两个一级 tab，默认「本地成绩」：按注册表 games/game-registry.js 的能力展示本地成绩榜游戏
-     （registry.localLeaderboardGames()，Firestore scores），支持分类筛选、游戏下拉/游戏列表切换；总览只给有成绩的
-     游戏显示卡片（每款前 3 条），没成绩的收进紧凑的“暂无成绩，去玩一局”区域；选中单游戏看前 20 名，空榜给邀请语+去玩链接。
-     「联机胜场」tab 只展示 registry.onlineLeaderboardGames() 的联机胜场榜（真实账号联机、游客不上榜、胜场降序最多
-     limit 名、不按目计分），数据来自后端只读接口 GET /api/online/leaderboard?game=，不读取/合并本地成绩数据。
-     游戏名单、显示名、分类、单位、href、上下限与能力全部来自 MMGameRegistry，本页不写死游戏名单；新增游戏只需登记注册表
-     （有榜则填能力并同步上报/管理/规则）。CHALLENGES 只是纯前端的“本周目标/挑战提示”展示配置，不写数据库、不伪造玩家或成绩。
-     加载：/site-config.js?v=11、/gate.js?v=6、/site-system.css?v=29、/site-pages.css?v=23、图标层
-     /site-icons.css?v=4 与 /site-icons.js?v=2、同级 game-registry.js、head 的 data-mm-theme-sync 内联脚本（不阻塞解析）、
-     本文件末尾的内联数据脚本、/site-shell.js?v=37；页面不加载游戏本体，也不加载成绩上报脚本 report.js。
-     数据与 provider：LocalScoresProvider 负责 Firestore REST 公开只读接口（special/vips 呼吸灯名单 + scores 逐页读取，
-     最多 60 页约 18000 条，只在浏览器内过滤/排序/去重/渲染，不写 Firestore）；OnlineWinsProvider 负责联机只读接口
-     （默认 base 与 online-client.js 一致，可用 window.MM_ONLINE_API_BASE 覆盖本地地址；15 秒超时，失败/冷启动只影响联机 tab）。
-     两个 provider 的数据互不读写；页面按统一的 loading/ready/empty/error 状态渲染，出错可重试，联机 tab 首次打开才请求。
-     权限与边界：管理按钮是否显示由 MMOwner.onChange 按真实站长身份控制，只是体验，不当作授权；真正的写/删/改名单权限在
-     firestore.rules 与站长后台 API。本页不读取 localStorage.authUser，只读 localStorage.playerName，仅用于站长本人呼吸灯高亮、
-     单游戏视图“你的成绩：第 N 名”与分页到上限时补拉自己的成绩文档，不参与登录/权限判断。公开榜只丢弃空名、非有限数、
-     非正数或超过注册表上限的成绩；旧异常只在公开展示层隐藏并记入 window.MMRankDiagnostics，不改云端记录。
-     修改注意：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限与只显示前 20 名的规则；
-     不要移除昵称拼接处的 escHtml 转义（总览/单游戏/空榜提示等所有 innerHTML 位置）；联机分区只用公开字段
-     name/wins/updatedAt（不展示/记录邮箱、uid、IP、房间码），并用 textContent 写入；
-     改共享脚本/样式版本号时同步各引用页与 sw.js 的 CACHE_NAME；
-     不要在注释中写 script 结束标签字面量，否则浏览器会提前结束内联脚本。 -->
+<!--
+  games/ranking.html：小游戏成绩榜（公开页面，无需登录即可查看）。
+  两个一级 tab：默认「本地成绩」按注册表 games/game-registry.js 的能力展示本地成绩榜游戏（registry.localLeaderboardGames()，Firestore scores），支持分类筛选、游戏下拉/游戏列表切换；
+    总览只给有成绩的游戏显示卡片（每款前 3 条），没成绩的收进紧凑的「暂无成绩，去玩一局」区域；选中单游戏看前 20 名，空榜给邀请语 + 去玩链接。「联机胜场」tab 只展示 registry.onlineLeaderboardGames() 的联机胜场榜（真实账号联机、游客不上榜、胜场降序最多 limit 名、不按目计分），
+    数据来自后端只读接口 GET /api/online/leaderboard?game=，不读取/合并本地成绩数据。
+  数据来源：游戏名单、显示名、分类、单位、href、上下限与能力全部来自 MMGameRegistry，本页不写死游戏名单；新增游戏只需登记注册表（有榜则填能力并同步上报/管理/规则）；CHALLENGES 只是纯前端的「本周目标/挑战提示」展示配置，不写数据库、不伪造玩家或成绩。
+  provider：LocalScoresProvider 负责 Firestore REST 公开只读接口（special/vips 呼吸灯名单 + scores 逐页读取，最多 60 页约 18000 条，只在浏览器内过滤/排序/去重/渲染，不写 Firestore）；OnlineWinsProvider 负责联机只读接口（默认 base 与 online-client.js 一致，可用 window.MM_ONLINE_API_BASE 覆盖本地地址；15 秒超时，失败/冷启动只影响联机 tab）；
+    两个 provider 的数据互不读写；页面按统一的 loading/ready/empty/error 状态渲染，出错可重试，联机 tab 首次打开才请求。
+  权限与边界：管理按钮是否显示由 MMOwner.onChange 按真实管理员身份控制，只是体验，不当作授权；真正的写/删/改名单权限在 firestore.rules 与后台管理 API；本页不读取 localStorage.authUser，只读 localStorage.playerName，仅用于管理员本人呼吸灯高亮、单游戏视图显示当前玩家的成绩行（第 N 名）、分页到上限时补拉当前玩家自己的成绩文档，不参与登录/权限判断。
+    公开榜只丢弃空名、非有限数、非正数或超过注册表上限的成绩；旧异常只在公开展示层隐藏并记入 window.MMRankDiagnostics，不改云端记录。
+  加载：/site-config.js、/gate.js、/site-system.css、/site-pages.css、图标层 /site-icons.css + /site-icons.js、同级 game-registry.js、head 的 data-mm-theme-sync 内联脚本（不阻塞解析）、本文件末尾的内联数据脚本、/site-shell.js；页面不加载游戏本体，也不加载成绩上报脚本 report.js。
+  修改：保留 Firestore REST 字段契约、docId 的 hex(游戏)_hex(玩家名) 约定、分页/超时/上限与只显示前 20 名的规则；不要移除昵称拼接处的 escHtml 转义（总览/单游戏/空榜提示等所有 innerHTML 位置）；联机分区只用公开字段 name/wins/updatedAt（不展示/记录邮箱、uid、IP、房间码），并用 textContent 写入；
+    改共享脚本/样式版本号时同步各引用页与 sw.js 的 CACHE_NAME；不要在注释中写 script 结束标签字面量，否则浏览器会提前结束内联脚本。
+-->
 <head>
 <!-- 区块：文档头部资源 —— 字符集、站点配置、注册表、访问门禁、图标与公共样式。
      数据来自静态资源；?v= 为浏览器缓存破旧版本号，改动共享资源时按项目流程统一递增。 -->
@@ -929,7 +919,7 @@
     localList.innerHTML = html;
   }
 
-  /** 单游戏：沿用原规则最多展示前 20 名 + 挑战信息 + “你的成绩”；空榜给邀请语 + 去玩链接。 */
+  /** 单游戏：沿用原规则最多展示前 20 名 + 挑战信息 + 当前玩家的个人成绩；空榜给邀请语 + 去玩链接。 */
   function renderSingleLocal() {
     var gid = state.game;
     var meta = localMeta(gid);
@@ -948,7 +938,7 @@
       localList.innerHTML = back + challengeBlock;
       return;
     }
-    // 单游戏视图计算“你的成绩”（与本地昵称同名的第一条，即按排序规则最好的那条）。
+    // 单游戏视图计算当前玩家的成绩行（与本地昵称同名的第一条，即按排序规则最好的那条）。
     // 即使名次在 20 名之外也显示名次与分数，并注明前 20 名才展示在榜单上。只读展示，不当作登录证明。
     var myName = "";
     try { myName = (localStorage.getItem("playerName") || "").trim(); } catch (e) {}

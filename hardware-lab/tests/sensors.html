@@ -1,27 +1,16 @@
 <!DOCTYPE html>
 <!--
-  页面：hardware-lab/tests/sensors.html —— 硬件实验室的「手机传感器测试」页。
-  用途：通过浏览器的 devicemotion / deviceorientation 事件实时展示三类数据：
-        加速度计（含重力的三轴加速度 x/y/z）、陀螺仪区显示的是设备姿态角（alpha/beta/gamma 度数，并非原始角速度）、
-        指南针（优先 iOS 的 webkitCompassHeading，否则用 360 − alpha 近似，再映射成八方位文字）；
-        并显示当前屏幕旋转角度（屏幕方向）与传感器权限提示。仅实时显示，不记录历史、不画图表。
-  依赖脚本：/site-config.js?v=11（同步）、/gate.js?v=6（defer）、/site-shell.js?v=37（defer）；探测逻辑在本页内联脚本中。
-  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29；本页第一段内联样式只有浅色基础，
-        暗色完全由第二段「黑调覆盖层」（带 !important 的 body.dark-mode 规则）提供。
-  主要 DOM id：#accX #accY #accZ #accStatus（加速度计）；#alpha #beta #gamma #gyroStatus（姿态角区）；
-        #heading #compassDirection（指南针）；#orientation（屏幕旋转角度文字）；#permission（权限/启动状态）。
-        按钮：onclick="requestSensorPermission()"（请求传感器权限）；底部 .hardware-back 的 onclick 跳回 ../index.html。
-  权限与隐私：iOS Safari 13+ 等环境要求用户手势触发 DeviceMotionEvent.requestPermission() 与 DeviceOrientationEvent.requestPermission()
-        （两者分别授权，且需 HTTPS 安全上下文）；本页按钮的 onclick 即用户手势，函数先检测两方法存在再逐个 await。
-        Android Chrome/桌面浏览器通常没有 requestPermission，直接监听 devicemotion/deviceorientation 即可收到事件（部分浏览器需 HTTPS）。
-        不支持时提示「浏览器不支持 DeviceMotion」或权限失败文案；拒绝授权则不启动监听（但页面初始化在支持 DeviceMotion 的环境会先调用一次 startSensors()，
-        所以 iOS 上未授权前权限文字可能先显示已开启而实际收不到数据，见脚本内说明，仅记录未改）。
-        传感器数据只在页面实时显示、不发送网络请求、不写入存储、不做指纹计算；主题只读 localStorage 的 "theme"。
-  修改注意点：DOM id 与脚本里 getElementById 一一对应；方向角度原始值可能为 null，format() 已回退为两个短横线的占位符；
-        八方位划分的 22.5° 边界与屏幕角度映射在 getDirection/updateOrientation 中，改动要同步说明；
-        startSensors() 用 sensorsStarted 标志只注册一次监听；requestSensorPermission() 用 sensorPermissionBusy 防运行中重入；
-        页面仍没有 removeEventListener（监听持续到页面卸载）。
-        外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释里不能出现 script 结束标签字面量。
+  文件：hardware-lab/tests/sensors.html —— 硬件实验室「手机传感器测试」页。
+  用途：通过 devicemotion / deviceorientation 事件实时展示加速度计（含重力的 x/y/z）、姿态角（alpha/beta/gamma，单位度；不是角速度）、
+  指南针（优先 iOS 的 webkitCompassHeading，否则用 360 − alpha 近似并映射成八方位文字）、屏幕旋转角度与传感器权限状态；只实时显示，不记录历史、不画图表。
+  依赖资源：/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css 与两段内联样式；探测逻辑在内联脚本。
+  DOM：#accX #accY #accZ #accStatus（加速度计）；#alpha #beta #gamma #gyroStatus（姿态角区）；#heading #compassDirection（指南针）；#orientation（屏幕旋转角度）；#permission（权限/启动状态）。
+  按钮：onclick="requestSensorPermission()" 请求传感器权限；底部 .hardware-back 跳回 ../index.html。
+  权限与隐私：iOS Safari 13+ 需在用户手势中调用 DeviceMotionEvent.requestPermission() 与 DeviceOrientationEvent.requestPermission()（分别授权，需 HTTPS 安全上下文）；
+  Android Chrome/桌面通常没有 requestPermission，直接监听即可；拒绝授权不启动监听；页面初始化在支持 DeviceMotion 的环境会先调用 startSensors()，所以 iOS 未授权前权限文字可能先显示已开启而实际收不到数据（现状）。
+  传感器数据只在页面实时显示、不发网络请求、不写存储、不做指纹计算；主题只读 localStorage 的 theme 键；原始值可能为 null，format() 回退为两个短横线；方向角度按 22.5° 八方位边界划分在 getDirection() 中。
+  修改注意：DOM id 与脚本一一对应；startSensors() 用 sensorsStarted 只注册一次监听；requestSensorPermission() 用 sensorPermissionBusy 防重入；页面没有 removeEventListener，监听持续到卸载。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本；内联脚本注释不能出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
 
@@ -309,8 +298,8 @@ id="orientation">
 </div>
 
 
-<!-- 区块：传感器权限小节 —— #permission 由 startSensors()（「🟢 传感器权限已开启」/等待提示）、requestSensorPermission() 失败分支
-     （「❌ 权限被拒绝或浏览器不支持」）和初始化的不支持分支（「❌ 浏览器不支持 DeviceMotion」）写入。 -->
+<!-- 区块：传感器权限小节 —— #permission 由 startSensors()（「传感器权限已开启」/等待提示）、requestSensorPermission() 失败分支
+     （「权限被拒绝或浏览器不支持」）和初始化的不支持分支（「浏览器不支持 DeviceMotion」）写入。 -->
 <!-- ===== 权限 ===== -->
 
 <div class="sensor">
@@ -674,7 +663,7 @@ function updateOrientation(){
 
 
     // 把角度映射成中文方向：0 竖屏；90 横屏（向右）；-90 或 270 都表示逆时针横屏（向左），同时兼容两代接口；180 倒置；
-    // 其他非常规角度（如折叠屏/非标准数值）原样显示成「❓ xx°」。这里的方向标签是既有文案，未改动。
+    // 其他非常规角度（如折叠屏/非标准数值）原样显示成「xx°」（前面带问号提示图标）。这里的方向标签是既有文案，未改动。
     if(
         angle === 0
     ){
@@ -730,7 +719,7 @@ function updateOrientation(){
  * 按用户手势依次请求 DeviceMotionEvent（运动/加速度）与 DeviceOrientationEvent（姿态/方向）权限；两项都通过后才调用 startSensors() 注册监听。
  * @returns {Promise<void>} 无返回值；无论成功、拒绝或异常都会结束。
  * @sideeffect 可能弹系统权限确认框；成功后调用 startSensors() 注册事件监听并写状态文字；
- *   失败（任一项结果不是 granted 而抛错，或整个调用抛异常）在 catch 里把 #permission 写成「❌ 权限被拒绝或浏览器不支持」，不会继续往下走。
+ *   失败（任一项结果不是 granted 而抛错，或整个调用抛异常）在 catch 里把 #permission 写成「权限被拒绝或浏览器不支持」，不会继续往下走。
  * 注意：必须在用户手势的同步调用栈中发起（本页靠按钮 onclick 保证），且通常需要 HTTPS；
  *   每次成功调用都会再次 startSensors()，但 sensorsStarted 保证监听只注册一次，只刷新状态文字。
  *   按钮入口有 sensorPermissionBusy 防重入：权限询问未结束时再次点击直接忽略。

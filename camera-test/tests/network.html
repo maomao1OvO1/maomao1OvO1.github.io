@@ -1,26 +1,15 @@
 <!DOCTYPE html>
 <!--
-  文件：camera-test/tests/network.html（浏览器端网络概览与简易测速独立页面）
-  用途：显示 navigator.onLine（浏览器报告的联网状态）与 Network Information 连接类型（若浏览器提供）；
-        点击“开始网络测试”后串行做 5 次 HEAD 探测和按轮次循环的测速文件下载（当前 3 轮 × 4 MiB），给出延迟毫秒、十进制 Mbps 与 MB/s。
-  共享资源：/site-config.js?v=11（head 首部同步加载）；../hardware.css（硬件测试通用按钮与深色样式）；
-            /site-system.css?v=29（全站设计系统基础层）；/site-shell.js?v=37（页尾 defer 延后加载的共享外壳）。
-            下载资源是站内 /assets/speedtest.bin（当前 4 MiB），路径相对站点根目录；每轮下载读完整响应体，
-            循环到至少 10 MiB 总量（当前 3 轮 × 4 MiB = 12 MiB；不少于原单次 10 MiB 下载的总字节）。
-  DOM（Document Object Model，文档对象模型，即页面元素树）id：#online 网络状态；#connection 连接类型；
-            #ping/#pingText 延迟数值与评级；#download/#downloadText 速率与字节换算读数；#message 总进度；
-            开始按钮的内联 onclick 调用全局 runTest()。
-  请求与隐私：本页内联脚本会发固定测试请求：5 个带随机参数的 HEAD（mode:"no-cors"、cache:"no-store"）指向
-            https://maomao1OvO1.github.io/ ，再按轮次 fetch 同源 /assets/speedtest.bin?nocache=...（每轮唯一查询串、
-            cache:"no-store"）并读完每轮整个响应体，直到总字节至少 10 MiB（当前 3×4 MiB = 12 MiB）。
-            不向任何地址上传用户文件或表单；结果只显示在当前 DOM，不写 localStorage、不保存。请求仍可能被服务端
-            常规访问日志记录 IP/UA 等网络元数据；每次完整测速会消耗约 12 MiB 的下载流量（当前 3 轮 × 4 MiB，原为 10 MiB），移动网络下需留意。
-  脚本流程：updateNetworkInfo() 首屏和测试开始时刷新概览 → pingServer() 顺序测 5 次取成功样本平均 →
-            downloadTest() 循环下载并读完每轮响应体，按总字节与总耗时换算 → runTest() 串行调用并更新 #message。
-  兼容与限制：navigator.onLine 只表示浏览器有无网络接口，不等于真的能访问互联网；connection 是非标准可选接口且
-            有前缀兼容；延迟是浏览器 fetch 端到端粗测而非 ICMP ping；测速受缓存、服务端、重定向和本机负载影响。
-  修改注意点：固定站点地址、5 次探测、阈值 50/100/200/500ms、至少 10 MiB 的测速总字节（当前实际 12 MiB）与字节换算 8/1000000 等均是现状，改逻辑前先读
-            函数注释；改动请求、链接或数值时要同步核对注释，共享版本（?v= 与 sw.js 的 CACHE_NAME）由维护者统一递增（注释不代替版本递增）。
+  文件：camera-test/tests/network.html —— camera-test 硬件测试目录的浏览器端网络概览与简易测速独立页面。
+  用途：显示 navigator.onLine（浏览器报告的联网状态）与 Network Information 连接类型（若浏览器提供）；点击「开始网络测试」后串行做 5 次 HEAD 探测和按轮次循环的测速文件下载（当前 3 轮 × 4 MiB），给出延迟毫秒、十进制 Mbps 与 MB/s。
+  共享资源：/site-config.js?v=11（head 首部同步加载）；../hardware.css；/site-system.css?v=29；/site-shell.js?v=37（页尾 defer）；下载资源是站内 /assets/speedtest.bin（当前 4 MiB），每轮读完整响应体，循环到至少 10 MiB 总量（当前 12 MiB）。
+  DOM：id 为 #online 网络状态、#connection 连接类型、#ping/#pingText 延迟数值与评级、#download/#downloadText 速率与字节换算读数、#message 总进度；开始按钮内联 onclick 调全局 runTest()。
+  请求与隐私：内联脚本会发固定测试请求：5 个带随机参数的 HEAD（mode:"no-cors"、cache:"no-store"）指向 https://maomao1OvO1.github.io/，再按轮次 fetch 同源 /assets/speedtest.bin?nocache=...（每轮唯一查询串、cache:"no-store"）并读完每轮响应体；
+  不向任何地址上传用户文件或表单，结果只显示在当前 DOM，不写 localStorage、不保存；请求仍可能被服务端常规访问日志记录 IP/UA 等网络元数据；每次完整测速约消耗 12 MiB 下载流量，移动网络下需留意。
+  脚本流程：updateNetworkInfo() 首屏和测试开始时刷新概览 → pingServer() 顺序测 5 次取成功样本平均 → downloadTest() 循环下载并读完每轮响应体，按总字节与总耗时换算 → runTest() 串行调用并更新 #message。
+  兼容与限制：navigator.onLine 只表示浏览器有无网络接口，不等于真能访问互联网；connection 是非标准可选接口且有前缀兼容；延迟是 fetch 端到端粗测而非 ICMP ping；测速受缓存、服务端、重定向和本机负载影响。
+  修改注意：固定站点地址、5 次探测、阈值 50/100/200/500ms、至少 10 MiB 的测速总字节（当前 12 MiB）与字节换算 8/1000000 等均为现状，改逻辑前先读函数注释；改动请求、链接或数值时要同步核对注释；
+  共享版本（?v= 与 sw.js 的 CACHE_NAME）由维护者统一递增（注释不代替版本递增）。
 -->
 <html lang="zh-CN">
 
@@ -309,7 +298,7 @@ button, .hardware-back{min-height:44px;}
 <br>
 
 <!-- 区块：硬件大厅返回按钮；.hardware-back 的固定定位来自 ../hardware.css，onclick 只做指向 ../index.html 的相对路径跳转，不触发测速，也不主动中止已发出的请求。 -->
-<!-- 区块：总进度提示；runTest() 开始时写“正在测试，请稍等……”，结束时无条件写“✅ 测试完成”；单项成功/失败看上方结果卡与各自文字。 -->
+<!-- 区块：总进度提示；runTest() 开始时写“正在测试，请稍等……”，结束时无条件写「测试完成」；单项成功/失败看上方结果卡与各自文字。 -->
 <div id="message" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <script>
@@ -792,7 +781,7 @@ async function downloadTest(signal){
  * 用户点击开始按钮后的完整测试编排：刷新概览，再顺序执行延迟和下载测试。
  * @returns {Promise<void>} 无显式返回值；两段均执行完（无论它们内部是否失败）后更新 #message 为完成。
  * 副作用：发 pingServer() 与 downloadTest() 的请求并更新各自结果；开始时 #message 写“正在测试，请稍等……”，
- *   结束时无条件写“✅ 测试完成”。子测试内部捕获失败不抛错，所以失败时总提示仍会显示完成。
+ *   结束时无条件写「测试完成」。子测试内部捕获失败不抛错，所以失败时总提示仍会显示完成。
  * 防重入：isTesting 为 true 时再次调用直接返回；同时把 #runTestBtn 置为 disabled，结束后在 finally 中恢复，
  *   因此连续点击不会并行多组测试、也不会互相覆盖结果。
  */

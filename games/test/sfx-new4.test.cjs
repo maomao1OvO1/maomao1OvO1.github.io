@@ -1,13 +1,13 @@
-"use strict";
 /**
- * 第二阶段专属音效静态/接入测试（2026-12-29）
- * - 新 4 款（飞机棋 / 大富翁 / 军旗 / 中国象棋）共 38 个专属 MP3：存在、非空、MPEG1 Layer III / 128kbps / 44.1kHz / mono；
- * - 旧 55 个 MP3 的 SHA-256 与生成前完全一致（未改旧音）；
- * - js/game-sfx.js 的 GAINS：旧 55 项原值不变 + 新 4 款 38 项按 manifest gain；共享静音/手势/池/限流代码仍在；
- * - 4 个页面的 preload 与游戏事件调用只使用各自专属事件（通用按钮仍允许 common/ui-click|toggle|error）；
- * - 联机/终局映射的关键接线（服务端 room 变化触发、重连基线不补播）在源码中确有对应。
- * 纯 Node 静态测试（不启动浏览器、不联网、不读仓库外文件）。
+ * 文件：games/test/sfx-new4.test.cjs —— 新 4 款游戏（飞机棋 / 大富翁 / 军旗 / 中国象棋）专属音效的静态与接线测试。
+ * 覆盖：38 个专属 MP3 存在、非空、为 MPEG1 Layer III / 128kbps / 44.1kHz / mono；旧 55 个 MP3 的 SHA-256 与生成前一致（未改旧音）；
+ *   js/game-sfx.js 的 GAINS 旧 55 项原值不变、新 4 款 38 项与 manifest gain 一致；共享静音/首次手势/池/限流/预载代码仍在；
+ *   4 个页面的 preload 与游戏事件调用只使用各自专属事件（通用按钮允许 common/ui-click|toggle|error）；
+ *   联机/终局映射的关键接线（服务端 room 变化触发、重连基线不补播）在源码中确有对应。
+ * 运行：仓库根目录 node --test games/test/sfx-new4.test.cjs（也可与其他测试一起运行）。
+ * 纯 Node 静态测试：不启动浏览器、不联网、不读仓库外文件。
  */
+"use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

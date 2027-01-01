@@ -1,41 +1,23 @@
-/* ============================================================================
- * 文件：08-turnstile-gate.js —— 登录门「我是真人」验证（Cloudflare Turnstile）
- *
- * 【用途】在登录门第 2 步（选择登录方式，#gateStep2）插入 Turnstile 小方框；验证通过前用样式和点击拦截
- *   锁住三个登录按钮。它只是浏览器界面的“软门闩”，不是服务端安全校验。
- * 【谁加载/调用】index.html 底部以 `<script src="/js/home/08-turnstile-gate.js?v=7" defer>` 加载；其他登录页
- *   目前未接。DOM 就绪后 boot，依赖 #gateStep2（默认 display:none；外层 #loginGate 可选）和其中三个 .lg-btn
- *   （Google、GitHub、邮箱登录）；自身创建 #mm-turnstile-style、#mm-turnstile-box、#mm-turnstile-widget，
- *   并读取全局 window.turnstile（Cloudflare 官方脚本加载后提供）。
- * 【依赖与配置】SITE_KEY 是公开 site key（不是密码，当前已填真实组件 key）；TIMEOUT_MS=4000；官方脚本
- *   https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit。业务 secret 只能放服务端/Worker，
- *   绝不能写进本文件或 HTML。Turnstile 的 token 是短期一次性凭证，只证明该组件刚通过验证，不等于 Firebase 登录。
- * 【主要流程】boot 等 #gateStep2 可见（MutationObserver 监听 style/class）→ begin 注入样式、放框、先锁三按钮 →
- *   加载官方脚本（显式 render 模式）→ render 到 #mm-turnstile-widget → 真人完成后 callback 保存 token 并解锁。
- * 【fail-open 与锁定】fail-open（失效开放）指组件缺席、超时或出错时按“放行”处理，优先保住真人能登录；
- *   它不是验证通过，后端若要防机器人必须独立校验凭证。具体解锁条件：
- *     ① SITE_KEY 为空/含 PLACEHOLDER，或找不到 #gateStep2 → 所有检测和锁定都不启动，登录按钮保持原样；
- *     ② begin 后 4 秒内官方脚本 load 没回来 → 定时器解锁；之后即使脚本晚到，onload 仍会尝试 render；
- *     ③ 官方脚本 onerror、render 缺宿主/缺 window.turnstile、render 同步抛错 → 解锁；
- *     ④ 验证成功 callback(token) → 存 token 并解锁；
- *     ⑤ error-callback → 清空 token 并解锁；
- *     ⑥ render 后 3 秒若宿主不可见或渲染高度 <20px → 判定框没画出来并解锁。
- *   仅 expired-callback 会清空 token 并重新锁上三个按钮，让用户重新验证。
- * 【安全边界】没有设置按钮原生 disabled，而是用 data-mm-locked 样式 + document 捕获阶段拦截点击；
- *   控制台直接调用全局 loginProvider/emailLogin、篡改 DOM/事件、阻止本脚本执行或伪造 token/回调都可能绕过。
- *   按当前仓库，window.MM_TURNSTILE_TOKEN 只由本文件写入/清空，登录流程与后端尚未读取校验它；真正的机器人/
- *   爆破防护必须由后端接收 token、拿 secret 调 Cloudflare siteverify 校验，并独立检查 Firebase 账号状态、限流与权限。
- *   不要因为看到“已通过验证”就误以为服务端已经安全。
- *
- * 【修改注意】不要改 SITE_KEY、回调时序、超时/高度阈值、锁定选择器来“顺手修”；改后同步 index.html 引用版本和
- *   sw.js 缓存版本。fail-open 是有意为真人登录可用性保留，收紧前要评审网络受限用户。
+/* =========================================================================
+ * 文件：js/home/08-turnstile-gate.js —— 登录门第 2 步的 Cloudflare Turnstile 真人验证（#gateStep2）。
+ * 加载：index.html 页尾以 <script defer> 加载（?v=7），DOM 就绪后 boot；其他登录页目前未接。依赖 #gateStep2（默认 display:none）
+ *   与其中三个 .lg-btn（Google、GitHub、邮箱登录）；自身创建 #mm-turnstile-style、#mm-turnstile-box、#mm-turnstile-widget，并读取全局 window.turnstile。
+ * 配置：SITE_KEY 是公开 site key（不是密码，当前填的是真实组件 key）；TIMEOUT_MS=4000；官方脚本地址为
+ *   https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit。业务 secret 只能放服务端/Worker，绝不能写进本文件或 HTML。
+ * 流程：boot 等 #gateStep2 可见（MutationObserver 监听 style/class）→ 注入样式、放框、先锁三个登录按钮 → 加载官方脚本（显式 render）→ render → 真人完成后 callback 保存 token 并解锁。
+ * 锁定：用 data-mm-locked 样式 + document 捕获阶段拦截点击（不用原生 disabled），不是服务端安全校验。
+ * fail-open（失效开放，按「放行」处理以保住真人能登录）：SITE_KEY 为空/含 PLACEHOLDER 或找不到 #gateStep2 时不启动任何检测和锁定；
+ *   begin 后 4 秒内官方脚本未加载、脚本出错、render 失败、验证 error、render 后 3 秒宿主不可见或高度 <20px 都解锁；只有 expired-callback 会清空 token 并重新锁上。
+ * 安全边界：控制台直接调用全局 loginProvider/emailLogin、篡改 DOM/事件、阻止本脚本执行或伪造 token/回调都可能绕过；window.MM_TURNSTILE_TOKEN 只由本文件写入/清空，
+ *   当前登录流程与后端尚未读取校验它；真正的防护必须由后端接收 token、拿 secret 调 Cloudflare siteverify 校验，并独立检查 Firebase 账号状态、限流与权限。
+ * 修改：不要改 SITE_KEY、回调时序、超时/高度阈值、锁定选择器；改后同步 index.html 引用版本和 sw.js 缓存版本；fail-open 有意保留，收紧前要评审网络受限用户。
  * ========================================================================= */
 (function () {
   // IIFE（立即执行函数）隔离配置与内部函数；只向全局写 MM_TURNSTILE_TOKEN（验证回调时），并挂一个 document 点击监听。
   'use strict';
 
-  /* ══════════ 配置：Cloudflare Turnstile site key（毛毛在 Cloudflare 建的组件）══════════ */
-  var SITE_KEY = '0x4AAAAAAFQVuWKOu15YEyui'; // 组件：「星屑小站 · 登录门」· Managed（点一下我是真人）
+  /* ══════════ 配置：Cloudflare Turnstile site key（公开 site key，不是服务端 secret）══════════ */
+  var SITE_KEY = '0x4AAAAAAFQVuWKOu15YEyui'; // 组件：「星屑小站 · 登录门」· Managed 模式，由 Cloudflare 决定交互难度
   // 上面是 Cloudflare Turnstile 的公开 site key（当前已填真实组件的 key）；Managed 模式由 Cloudflare 决定交互难度。
   // 它是公开标识，不是服务端 secret；修改组件时同时核对 Cloudflare 后台域名白名单，别在源码写 secret。
   var TIMEOUT_MS = 4000; // 官方脚本加载超时 → 自动解锁（fail-open）
@@ -86,7 +68,7 @@
     box.id = BOX_ID;
     // innerHTML 只拼本文件写死的静态提示文案、受信任的原创机器人 PNG 与空宿主 div，不含接口、用户名或 token；
     // #mm-turnstile-widget 是稍后 window.turnstile.render(host, …) 的目标，Cloudflare 会把验证组件画到这个 div 内。
-    // 第二阶段：🤖 改为 icon-ui-robot 徽章；句尾只作指向下方控件的 👇 装饰直接去掉，不改变提示文字含义与布局顺序。
+    // 提示文案用 icon-ui-robot 徽章代替机器人表情，句尾不加手指装饰，不改变提示文字含义与布局顺序。
     box.innerHTML =
       '<p class="mm-ts-tip">' + MMIcon.img('icon-ui-robot') + ' 先证明一下你是真人，再登录</p>' +
       '<div id="mm-turnstile-widget"></div>';
@@ -149,7 +131,7 @@
         // 找到提示行后把文案改为更明确的操作指导，并标红（#d9534f）让用户知道为什么点了没反应；找不到提示行时仍已拦下点击。
         var tip = document.querySelector('#' + BOX_ID + ' .mm-ts-tip');
         if (tip) {
-          // 第二阶段：句首只作指向装饰的 👉 去掉，保留明确的操作指导文字；不需要为纯装饰再生成新图。
+          // 句首不加手指装饰，保留明确的操作指导文字，也不为纯装饰再生成新图。
           tip.textContent = '请先完成上面的验证（点一下方框）';
           tip.style.color = '#d9534f';
         }
@@ -302,7 +284,7 @@
       begin(step2);
     }
 
-    // 盯住登录门的显隐变化：gateStep2 默认 display:none，点了「🔐 登录」才显示
+    // 盯住登录门的显隐变化：gateStep2 默认 display:none，点登录入口后才显示
     // MutationObserver 是浏览器的 DOM 变更观察器；回调是 tryStart，只观察属性变化中的 style/class，不监听子节点或输入。
     // 单独盯 step2：login.js 的 gateLogin() 直接把它切到 display:block，会触发自身属性变化。再盯外层 #loginGate（若存在）：
     // 整扇登录门由 display:none ↔ flex 切换时，step2 自身属性可能没变，但祖先可见性变了，所以也要重算 isVisible。

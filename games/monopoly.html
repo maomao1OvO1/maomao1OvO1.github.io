@@ -1,51 +1,17 @@
 <!DOCTYPE html>
-<!-- ============================================================
-  monopoly.html —— 大富翁 · 星屑软陶（本地 2–8 人同屏 + 联机 2–8 人，games/monopoly.html）
-  ------------------------------------------------------------
-  【文件用途】本站自研的本地同屏《大富翁》页面：沿用通行经典地产经营结构
-    （40 格、8 个通用色组、4 车站、2 公用事业、机会/命运、2 税格、看守所、
-    免费休息、起点薪水），但地名、卡面文案、棋子形状/配色、棋盘与全部界面
-    美术均为自创「星屑软陶」主题；不使用 Hasbro / Monopoly 官方素材、地名、
-    logo、角色、插画或版式。不接入排行榜/report.js，不写任何 scores 键。
-  【页面职责】只负责渲染、键盘/点击交互、音效与本地设置/战绩展示。规则状态机
-    全部在同目录 monopoly-rules.js（window.MonopolyRules，Node 端同一文件）；
-    买地、拍卖、租金、盖房/旅馆、抵押/赎回、交易、看守所、欠款、破产、胜负
-    均由规则模块计算和校验，本页不重复实现规则。所有失败动作由 tryApplyAction
-    返回可读错误并在页面提示/弹窗中显示。
-  【数据与存储】
-    · 页面状态 state 来自 MonopolyRules.createGame / applyAction，可 JSON 序列化；
-      本页通过 window.MonopolyApp = { getState, adoptState, ... } 暴露只读/调试
-      与测试注入入口（adoptState 仅用于本地调试与自动化测试，不是联机接口）。
-    · 本地设置键 monopoly_settings_v1（玩家人数、名字与顺序，下次打开沿用）；
-      本地战绩键 monopoly_records_v1（最近 5 局胜者，仅本机展示）；不写排行榜、
-      不写 reportScore/scores，也不上传任何对局数据。规则决定刷新页面即开新局。
-    · 联机（本地 + 联机 游客/账号 双入口）：共享 /js/online-client.js 提供入口、大厅、
-      邀请、共享对局条与轮询；服务端权威生成骰子/牌堆/租金/拍卖/交易/破产/终局，
-      本页在线分支只渲染 room.state（getPlayerView 脱敏视图）、把本地意图映射成
-      后端白名单动作、显示 room.result；联机不写本地战绩/设置、不调用 reportScore。
-    · 共享静音键仍由 /js/game-sfx.js 使用 mm_sfx_muted；不新增音频。
-  【美术】第一版「星屑软陶徽章」：深紫/梅子底、星屑点、毛玻璃面板、圆角软陶
-    小牌（上浅下深 + 深色陶土底沿 + 高光/内阴影）、奶油白粗线条图标、青绿/
-    粉/金点缀。棋盘、40 格、8 个玩家棋子（形状 + 颜色双重区分）、骰子、机会/
-    命运卡、房产证、按钮、弹窗全部由 CSS / 内联 SVG 自绘，无 emoji 美术、
-    无外链图片/图标库/字体图标、无 AI 生成图。唯一图片是站点图标
-    /assets/icons/icon-game-monopoly.png（头像/分享图标由站长另行生成，本页
-    带内联 SVG 兜底）；不自行改 assets 目录。
-  【依赖】head：/site-config.js?v=11、defer /gate.js?v=6；样式 bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=29、site-pages.css?v=23、
-    site-icons.css?v=4 + defer site-icons.js?v=2；末尾 defer site-shell.js?v=37。
-    脚本：monopoly-rules.js?v=1（纯规则）、/js/game-sfx.js?v=3（共享音效 /
-    .game-sfx-toggle 静音开关）、/js/online-client.js?v=7（联机入口；免登录路径
-    音效（第二阶段 2026-12-29）：本页专属 monopoly/roll|buy|build|rent|card|auction|
-    bankrupt|win|jail|trade|lose|draw；通用按钮/错误保留 common/ui-click|toggle|error。
-    不加载 Firebase）；无 report.js、无外部字体/图片、无构建步骤。
-  【修改注意】改规则先改 monopoly-rules.js 与 games/test/monopoly-rules.test.cjs；
-    改本页时保持 390px 下页面不横向溢出、棋盘在容器内缩放；保留共享静音开关
-    class="game-sfx-toggle" 与 data-game-sfx-toggle；不要在本页写 reportScore /
-    scores / 排行榜；不要引入 Hasbro/Monopoly 官方素材。联机时规则动作一律发服务端
-    （页面的在线分支不发本地随机/不自己裁定），不要用本地规则改写服务端 room.state。版式/规则数值如起点 200、
-    初始 1500、32 房 12 旅馆、拍卖加价 10、10% 利息等与规则模块保持一致。
-  ============================================================ -->
+<!--
+  games/monopoly.html：大富翁 · 星屑软陶页面，本地 2–8 人同屏 + 联机 2–8 人，入口为 games.html 与 index.html 的「大富翁」卡片。
+  文件用途：沿用通行经典地产经营结构（40 格、8 个通用色组、4 车站、2 公用事业、机会/命运、2 税格、看守所、免费休息、起点薪水），地名、卡面文案、棋子与界面美术均为自创「星屑软陶」主题；
+    不使用 Hasbro / Monopoly 官方素材、地名、logo、角色、插画或版式；不接入排行榜/report.js，不写任何 scores 键。
+  页面职责：只负责渲染、键盘/点击交互、音效、本地设置/战绩展示；买地、拍卖、租金、盖房/旅馆、抵押/赎回、交易、看守所、欠款、破产、胜负全部由同目录 monopoly-rules.js（window.MonopolyRules，Node 端同一文件）计算校验，失败动作经 tryApplyAction 返回可读错误并在页面提示。
+  数据与存储：state 来自 MonopolyRules.createGame / applyAction，可 JSON 序列化；window.MonopolyApp = { getState, adoptState, ... } 仅供本地调试/自动化测试注入（adoptState 不是联机接口）；
+    本地设置键 monopoly_settings_v1（人数、名字与顺序），本地战绩键 monopoly_records_v1（最近 5 局胜者，仅本机展示）；不写排行榜/reportScore/scores，不上传对局数据；刷新页面即开新局。
+  联机：共享 /js/online-client.js 提供入口、大厅、邀请、共享对局条与轮询；服务端权威生成骰子/牌堆/租金/拍卖/交易/破产/终局，本页在线分支只渲染 room.state（getPlayerView 脱敏视图）、把本地意图映射成后端白名单动作、显示 room.result；联机不写本地战绩/设置、不调用 reportScore。
+  美术：全部由 CSS / 内联 SVG 自绘（棋盘、40 格、8 个玩家棋子形状+颜色、骰子、机会/命运卡、房产证、按钮、弹窗），无 emoji 美术、外链图片/图标库/字体图标、AI 生成图；唯一图片是站点图标 /assets/icons/icon-game-monopoly.png（带内联 SVG 兜底），不改 assets 目录。
+  依赖：head 共享 site-config.js、defer gate.js、bg.css、responsive.css、site-system.css、site-pages.css、site-icons.css/js，末尾 defer site-shell.js；脚本 monopoly-rules.js（纯规则）、/js/game-sfx.js（共享音效与 .game-sfx-toggle 静音开关）、/js/online-client.js；无 report.js、无外部字体/图片、无构建步骤。
+  修改：改规则先改 monopoly-rules.js 与 games/test/monopoly-rules.test.cjs；保持 390px 下页面不横向溢出、棋盘在容器内缩放；保留共享静音开关 class="game-sfx-toggle" 与 data-game-sfx-toggle；
+    不要在本页写 reportScore/scores/排行榜，不要引入 Hasbro/Monopoly 官方素材；联机时规则动作一律发服务端，不要用本地规则改写服务端 room.state；数值（起点 200、初始 1500、32 房 12 旅馆、拍卖加价 10、10% 利息等）与规则模块保持一致；改共享资源版本按站点流程同步 sw.js 的 CACHE_NAME。
+-->
 <html lang="zh-CN">
 <head>
 <script src="/site-config.js?v=11"></script>

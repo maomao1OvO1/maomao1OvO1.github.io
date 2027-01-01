@@ -1,48 +1,18 @@
 /* ============================================================================
-文件：share.js ｜ 全站统一「分享」面板（原生 JavaScript，无第三方库，与 share.css 配套）
-谁加载：各页面在 </body> 前引入 <script src="/share.js?v=3" defer></script>（根相对路径，子目录页面也能取到）。
-        脚本会自动初始化：扫描页面里的 [data-mm-share] 触发按钮，并监听其点击/键盘触发；不需要手写 onclick。
-一、怎么用（给页面作者）
-  1. 触发按钮（HTML）：<button type="button" class="mm-share-trigger" data-mm-share>分享</button>
-     - 默认分享当前页：标题/摘要/图片/地址从页面 <meta property="og:title|og:description|og:image|og:url">、
-       <meta name="description">、<link rel="canonical">、document.title 读取（见下方 collect() 的优先级）。
-     - 给按钮加 data 属性可传自定义文案（覆盖默认值；动态文章按钮在打开时由脚本更新这些属性即可）：
-       data-share-title / data-share-text / data-share-description / data-share-url / data-share-image
-       （也兼容 data-mm-share-title 等带 mm 前缀的写法）。
-     - 数据属性为空或没写时回退到 meta。data-share-text 与 data-share-description 都会作为摘要显示与系统分享 text。
-     - 非 <button>/<a href> 的元素（如 span、div）也能当触发按钮：init() 会补 role="button" 与 tabindex="0"，
-       并处理 Enter/空格；原生 button/a 的 Enter/空格/点击保持浏览器默认行为。
-  2. 运行时 API：window.MMShare
-       MMShare.open(opts?)   打开面板；opts 可省略（读页面 meta），也可覆盖 { title, text, description, url, image }。
-                             例：动态文章 / 游戏结算页调用 MMShare.open({ title: 当前标题, description: 摘要, url: 文章地址 })。
-                             已打开时再次调用：带 opts 则更新内容，不带则保持原样（不会重复创建/重复锁滚动）。
-       MMShare.close()       关闭面板（焦点还给打开前的触发按钮；不会抛错，未打开时是空操作）。
-       MMShare.init(root?)   重新扫描 root（默认 document）里的 [data-mm-share]，给非原生触发元素补键盘/ARIA 属性；
-                             之后动态插入的按钮可调用一次；click 事件本身是 document 级委托，新按钮不调用 init 也能点。
-       MMShare.isOpen()      当前是否打开（boolean）。
-       MMShare.version       脚本版本号（字符串）。
-  3. 面板内容：预览（分享图缩略图 + 标题 + 摘要 + 域名）、操作按钮（系统分享——仅 navigator.share 可用时显示；
-     复制链接；复制标题+链接）、状态行（aria-live 播报结果）。
-二、交互与可访问性约定
-  - role="dialog" aria-modal="true" aria-labelledby / aria-describedby；打开时焦点进面板容器，Tab 在面板内循环，
-    关闭（Esc / × 按钮 / 点遮罩）后焦点回到打开前的触发按钮；关闭后不自动弹任何东西。
-  - 打开时锁背景滚动：html/body overflow:hidden，并按“窗口宽度 - 文档可视宽度”给 body 补右内边距（桌面滚动条宽度），
-    关闭时原样恢复打开前保存的行内样式，不会覆盖别人之后写上的样式。
-  - 所有用户/页面来源文字（标题/摘要/URL）一律用 textContent 写入，不拼 innerHTML；图片与链接只接受 http(s)
-    （相对路径按当前页面转绝对地址），拒绝 javascript:/data: 等协议；内联 SVG 是脚本里的固定静态字符串。
-  - 复制：优先 navigator.clipboard.writeText；不可用或被拒绝 → 临时 textarea + document.execCommand("copy")；
-    仍失败 → 在面板里显示可选中的文本框并自动全选，提示手动复制（Ctrl+C / 手机长按）。任何一步失败都不会抛未捕获异常。
-  - 系统分享：navigator.share 不存在或不是函数时隐藏按钮；用户取消（AbortError）静默，不报错也不提示；
-    其它失败用中文提示改用复制链接；正在分享时忽略重复点击。
-三、层叠与主题（见 share.css 文件头）
-  - overlay 的 z-index 为 10040：低于站内公告弹窗 10050、需要登录提示 10060、图标提示框 10080、站长欢迎层 100000，
-    所以不会挡住这些浮层；高于顶栏 1200、抽屉 1400 与普通页面内容。
-  - 颜色全部来自站点 --mm-* token（缺失时用回退值），跟随 body.dark-mode / html[data-theme="dark"] 自动亮暗切换；
-    prefers-reduced-motion: reduce 时关闭过渡（由 share.css 负责）。
-四、安全与缓存注意
-  - 不写内联事件属性、不用 eval/new Function、不读取 Cookie/存储、不发送网络请求（复制/系统分享由浏览器自己完成）。
-  - 改本文件后按仓库惯例递增引用页的 share.js?v=，同步 sw.js 的 CORE_ASSETS 条目与 CACHE_NAME。
-============================================================================ */
+ * 文件：share.js —— 全站统一「分享」面板（原生 JS，无第三方库，配套 share.css）。
+ * 加载方：页面在 </body> 前以 <script src="/share.js?v=N" defer> 引入；脚本自动扫描 [data-mm-share] 触发按钮并绑定点击/键盘事件，不需要页面写 onclick。
+ * 用法：按钮加 data-mm-share 默认分享当前页（读取 og:title/description/image/url、description、canonical、document.title）；
+ *   可用 data-share-title/text/description/url/image（或 data-mm-share-* 前缀）覆盖。非 button/a 元素由 init() 补 role="button" 与 tabindex="0" 并处理 Enter/空格。
+ * API：window.MMShare.open(opts?)/close()/init(root?)/isOpen()/version。open 的 opts 可覆盖 {title,text,description,url,image}，
+ *   已打开时带 opts 更新内容、不带则保持原样。面板内含预览、系统分享（navigator.share 可用时才显示）、复制链接、复制标题+链接与状态行。
+ * 可访问性与安全：role="dialog" aria-modal="true"，焦点锁在面板内，关闭后回到触发按钮；打开时锁背景滚动，关闭后恢复原行内样式；
+ *   所有来源文字用 textContent 写入，图片与链接只接受 http(s)（相对路径转绝对地址），拒绝 javascript:/data:；内联 SVG 为固定字符串。
+ *   复制依次尝试 navigator.clipboard.writeText → 临时 textarea + execCommand("copy") → 显示可选文本框提示手动复制；
+ *   系统分享用户取消（AbortError）静默，其它失败提示改用复制链接。不读 Cookie/存储、不发网络请求、不用 eval/new Function。
+ * 层叠与缓存：overlay 的 z-index 为 10040（低于公告弹窗 10050、登录提示 10060、图标提示框 10080、站长欢迎层 100000）；
+ *   颜色用站点 --mm-* token 并随亮暗主题切换，prefers-reduced-motion 时关闭过渡（由 share.css 负责）。
+ * 修改注意：改本文件后递增引用页的 share.js?v=，同步 sw.js 的 CORE_ASSETS 条目与 CACHE_NAME（纯注释改动不递增）。
+ * ============================================================================ */
 (function () {
     'use strict';
 

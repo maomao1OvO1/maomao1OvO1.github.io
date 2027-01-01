@@ -2,105 +2,16 @@
 <html lang="zh-CN">
 
 <!--
-  ============================================================
-  文件：games/snake.html —— 贪吃蛇小游戏
-  ------------------------------------------------------------
-  【用途】20×20 格子网格上的贪吃蛇：蛇按真实时间累积的固定网格步自动前进，玩家用方向键或
-         屏幕方向按钮转向；吃到食物蛇身变长并 +1 分，速度随分数轻微加快；撞墙或撞到
-         自己身体则本局结束，填满棋盘则通关。带本地最高分（localStorage）与排行榜上报。
-  【核心逻辑】（移动是核心）
-      - 蛇身用坐标数组 snake 表示（索引 0 是蛇头，元素是 {x 列, y 行}、均在 0~19）；
-        每个逻辑 tick 由纯规则 ArcadeRules.stepSnake() 推算新蛇头并 unshift 到数组头。
-      - 若新蛇头吃到食物：加分、重新生成食物、身体保留（相当于长一格）；
-        否则把蛇尾 pop 掉，使整条蛇向前游动一格。
-      - 死亡判定：新蛇头越出边界（撞墙），或与「除去蛇尾后」的任一身体坐标重合（撞自身）；
-        撞尾不算死，因为尾巴此刻正在移走。判定全部在 arcade-rules.js 的 stepSnake() 里。
-      - 方向防反转：changeDir() 里禁止直接掉头（OPPOSITE 表 + ArcadeRules.enqueueDirection），
-        方向队列最多缓冲 2 步，防止穿身自杀。
-  【加载顺序】（主内联脚本之前）
-      - 文件头：site-config.js?v=11（同步，定主题）、defer gate.js?v=6；
-      - 样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=29、site-icons.css?v=4；
-        site-icons.js?v=2（defer，data-auto-icons）；
-      - 成绩与规则：defer report.js?v=8（提供 reportScore()）、同步 arcade-rules.js?v=1
-        （暴露全局 ArcadeRules：stepSnake / enqueueDirection / spawnFood 等纯规则，不吃 DOM、
-        可在 Node 测试）；随后主内联脚本同步执行。
-      - 末尾 defer site-shell.js?v=37（全站外壳：导航/昵称等，不参与游戏计时）。
-  【依赖】
-      - 共享：site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=5，脚本里
-        window.MMTransition 的 fadeIn 属于可选增强（未注入或减弱动效时直接跳过）；
-        主题由 body 开头的 data-mm-theme-sync 首帧同步脚本按 html[data-theme] 处理，
-        紧随其后的内联脚本再读 localStorage["theme"]：只有明确保存 "light" 才不加
-        dark-mode，默认深色；两处口径一致，让下方深色样式在首屏生效。
-      - 页面骨架：<main id="gameMain"> 包住游戏主体（site-shell 的 header/footer 在 main 之外）；
-        h1 后配视觉隐藏的 .game-sr-only h2（修复 h1→页脚 h3 的 heading-order）；#stats 是
-        状态统计条，v1 图标由 /assets/icons/ 原创 PNG 提供，不使用 emoji 字体。
-      - 规则来源：撞墙/撞身/吃食物/尾巴让位全部由 arcade-rules.js 决定，页面不另写一份。
-  【主要 DOM】
-      - #game：buildBoard() 一次性建 20×20=400 个 .cell（只切 class，不重建节点），作为 20×20
-        CSS Grid 逻辑格镜像；真正上屏的平滑层在 .snake-layer（脚本 ensureVisual() 创建，aria-hidden，
-        不含按钮/手势）里：canvas.sn-body 每帧重画连续蛇身，#game 的 .sn-head/.sn-food 每帧写 transform；
-        .sn-seg/.sn-joint/.sn-tail 只是 opacity:0 的几何探针（保留旧 DOM 钩子/调试计数，不参与上屏）。
-      - #boardFrame 是软陶画框，内有 #game 与结算面板 #resultPanel（.result-card：标题
-        #resultTitle、徽章 #resultBadge、得分 #resultScoreValue、历史最高 #resultNote、
-        「重新开始」按钮）；结算面板默认 hidden，只有结束态显示。
-      - 信息条 .hud（role="group"）：当前分数 #score、最高分 #stats（徽章 PNG + 数字）、
-        「重置统计」按钮（onclick="resetStats()"）、音效开关 #soundToggle
-        （data-game-sfx-toggle，aria-pressed 表示静音）。按钮 onclick 还调用
-        changeDir('up'|'left'|'down'|'right') 与 restart()。
-      - 状态条 #stateBar（role="status" aria-live="polite"）：由 updateStatus() 按 phase 写文本并切
-        .state-ready/.state-running/.state-over；方向按钮在 .pad 里（四个 .dir-btn + 两个 .pad-row）。
-  【数据与存储】
-      - 内存：snake、food、direction、score、dirQueue、timer（rAF 句柄）、cells、phase
-        （"ready" / "running" / "over"）、gameEnded（旧布尔标记，仅兼容旧读取，流程以 phase 为准）、
-        平滑渲染用的 prevSnake、accumulator、currentInterval、hasMotion、pendingEat、
-        tickCount、lastFrameTs、headPopAt、scorePopTimer。
-      - snake_high_score：本地最高分（loadHighScore/saveHighScore，resetStats 先 confirm 再清零并
-        alert）；mm_sfx_muted / snake_sound_muted：'1' 静音 / '0' 开（共享静音偏好；兼容旧键）；
-        reportScore("snake", score) 每局恰好调用一次，由 report.js 先写本地待传队列、再尝试写入
-        Firestore 排行榜；每吃一颗食物 +1 分。
-  【主要流程】
-      - startGame() 初始化并停在安全等待态（不起计时器）：20×20 棋盘、蛇 3 节（头 (10,10)、
-        身 (9,10)(8,10)，头朝右）、食物随机、刷新分数/最高分/状态条。
-      - 首次有效方向输入（changeDir → beginRunning）才进入 running 并 startTicker()：单一 rAF
-        循环按真实时间累积，每满 currentInterval 调一次 move() → ArcadeRules.stepSnake() 算一步；
-        累加器跨步后按 t = accumulator / currentInterval 在 prevSnake 与 snake 之间插值渲染
-        （renderFrame()），碰撞/吃/计分永远只看逻辑格。
-      - 吃到食物：逻辑分数立即 +1、立即用 ArcadeRules.spawnFood() 生成新食物；等画面蛇头滑到旧食物格
-        （flushArrival）时触发粒子/+1/分数弹跳/合成音/震动（playEatFeedback）。
-      - 死亡（撞墙/撞身）或填满棋盘：统一 finishGame("dead"|"win") —— 停表、进入 over、比较并写入
-        最高分、reportScore 一次、显示页内结算面板（标题「游戏结束 / 新纪录！ / 填满棋盘！」）；
-        不再用原生 alert、不自动重开，点「重新开始」或「重新开始」→ restart() 回到等待态。
-      - 切后台：只清进行中的循环（phase 保持 running，不补步）；回前台仅 phase==="running"
-        才恢复，等待态/结束态不会被自动启动。
-  【修改注意点】
-      - 改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改 20×20 网格、方向缓冲上限 2、
-        存储键（snake_high_score / snake_sound_muted）、游戏 id "snake" 或 ArcadeRules 的调用约定；
-        规则修改应去共享源 arcade-rules.js 并另行验证，不要在本页顺手重写。
-      - 速度曲线：SPEED_START=160ms/格（6.25 格/秒），每 +1 分缩短 SPEED_STEP=4ms，下限
-        SPEED_MIN=90ms/格（约 11.11 格/秒，18 分起封顶；手算 0 分 160 / 5 分 140 / 10 分 120 /
-        15 分 100 / 18 分起 90 ms）。
-      - 渲染（2026-12-29 重写）：逻辑仍走固定网格 tick，渲染在 prevSnake 与 snake 之间按 t 线性插值。
-        蛇身+尾巴由 canvas.sn-body 画成一条连续软陶圆管：中心线穿过全部插值节点、拐角圆角过渡、末段
-        余弦收尖 + 尾珠/糖珠/星屑；不再用「旋转直管 scaleX 拉伸 + 关节圆盖 joint.png」。蛇头 PNG 只含
-        脸部（不预画脖子），绕中心旋转并做角度阻尼；.sn-seg/.sn-joint/.sn-tail 仅剩 opacity:0 的几何
-        探针；.cell 仍作逻辑格镜像、不显示静态精灵。
-      - 反馈（全部是装饰，prefers-reduced-motion: reduce 时 JS 不创建、CSS 也停用）：分数弹跳、
-        9 颗粒子（含 2 颗四角星）+ “+1” 浮动字、蛇头缩放弹跳、navigator.vibrate 短震动；
-        减弱动效时只保留位置移动、分数按钮与蛇身长度等必要状态变化。
-      - 音效（2026-12-28 起）：/sfx/snake/*.mp3 经共享 js/game-sfx.js 播放（eat / grow / die /
-        new-record / start / pause；旧 WebAudio 合成已整套删除），受唯一的 #soundToggle 静音开关控制。
-      - 素材：全部 assets/games/snake/*.png（160×160 透明 PNG，脚本 scripts/generate_snake_assets.py
-        生成）。2026-12-29 第二阶段按站长反馈重画 4 张蛇头（圆润楔形头，去掉圆环/圆球脸/头顶星屑，仍不预画脖子）
-        与食物（圆莓果 + 两片圆叶，去掉尖三角叶）；这两组共 5 张素材升 ?v=3（SPRITE_VERSION="3"），
-        未重画的棋盘/直身/转弯/尾巴/joint 仍为 ?v=2（见 SPRITE_VERSION_LEGACY 与 preloadSprites 的逐文件版本）。
-        内联 CSS 里精灵类的 ?v= 是硬编码，不会自动跟随 SPRITE_VERSION，更新素材时要同时改 SPRITE_VERSION /
-        SPRITE_VERSION_LEGACY、CSS 里对应精灵类（含 .sn-head/.sn-food 与棋盘底图 board_light/board_dark）以及
-        sw.js 的预缓存（逐条同版本）与 CACHE_NAME。第二阶段同时删除了 .sn-head::after（白圆环+深色圆心）与
-        .sn-food::after（深色三角“种子”）两条无障碍覆盖标记：它们在 17px 格子里盖住眼睛/果体，正是站长指出的
-        “多余圆环/大圆球脸/三角叶子”；现在靠素材本身的形状区分蛇（眼睛+信子）与果实（圆果+圆叶）。
-      - 只读调试：window.MMSnakeDebug.snapshot() 返回逻辑状态 + 最近一帧视觉节点 + DOM 中心，
-        无 setter、不参与玩法；供自动化验收/排障使用。
-  ============================================================
+  games/snake.html：贪吃蛇小游戏页（20×20 网格），由 games.html 的「贪吃蛇」卡片进入。
+  玩法：按真实时间累积到固定步长自动前进一格，方向键或屏幕方向按钮转向；吃到食物 +1 分并变长，速度随分数加快（160ms/格起，每分 -4ms，下限 90ms）；
+    撞墙或撞到自身结束（尾巴正在移走不算撞尾），填满棋盘通关；结束时显示页内结算面板，本地最高分存 localStorage，成绩由 report.js 的 reportScore("snake", score) 上报（每局恰好一次）。
+  规则全部来自共享纯函数 arcade-rules.js 的 ArcadeRules（stepSnake / enqueueDirection / spawnFood 等），页面不另写一份；改规则去改该文件与测试。
+  依赖页面：head 共享 site-config.js、gate.js、site-icons.js、bg.css、responsive.css、site-system.css；report.js、arcade-rules.js，末尾 defer site-shell.js。
+  DOM：#game 棋盘格镜像（20×20 个 .cell）、.snake-layer 平滑渲染层（canvas.sn-body 每帧重画蛇身）、#boardFrame 与 #resultPanel 结算面板、#score、#stats、#stateBar、方向按钮 .pad、#soundToggle 静音开关。
+  主流程：startGame() 停在等待态 → 首次有效方向 changeDir() 进入 running 并启动单一 rAF 循环按真实时间累积步进 move() → stepSnake() 判定；吃到食物立即加分并 spawnFood()，
+    画面在蛇头滑到旧食物格时播放反馈；死亡/通关统一 finishGame() 停表、写最高分、上报一次、显示结算面板；切后台只停循环不补步，回前台仅 running 时恢复；减弱动效时不创建装饰粒子，音效由共享 js/game-sfx.js 播放。
+  修改：不要改 20×20 网格、方向缓冲上限 2、存储键（snake_high_score / snake_sound_muted / mm_sfx_muted）与游戏 id "snake"；素材由 scripts/generate_snake_assets.py 生成（assets/games/snake/*.png），
+    更新素材要同步 SPRITE_VERSION / SPRITE_VERSION_LEGACY、CSS 精灵类 ?v=、sw.js 预缓存与 CACHE_NAME；改完按站点流程同步引用处 ?v= 与 sw.js 的 CACHE_NAME；只补注释时不要重排/格式化。
 -->
 
 <head>

@@ -1,34 +1,16 @@
 <!DOCTYPE html>
 <!--
-  页面：hardware-lab/tests/performance.html —— 硬件实验室的「专业性能压力测试」页。
-  用途：在浏览器里依次做环境探测、CPU 持续 JS 数值计算、WebGL（GPU）能力检测与轻量渲染、
-        Canvas 2D 连续绘制、requestAnimationFrame 实际帧率统计、Web Worker 后台计算，
-        再读取 JavaScript Heap 和做一次 LocalStorage 读写基准，最后在 #report 生成单项说明与 0–100 启发式评分。
-        （页面文案已按代码实际口径写成 CPU 约 5 秒 / Canvas 约 3 秒 / FPS 约 5 秒，GPU 为轻量 WebGL 检测；下面解释实际参数。）
-  依赖脚本：/site-config.js（站点配置，先同步加载）、/gate.js（访问门禁/校验，defer）、
-        /site-shell.js（全站导航外壳，defer）；本页自己的逻辑全部写在文末内联脚本里。
-  依赖样式：../hardware.css（硬件测试页共用）、../../bg.css（全站背景/玻璃质感）、
-        /responsive.css（全站响应式补丁）、/site-system.css（全站统一视觉），以及本页两段内联样式。
-  主要 DOM id：#cores #dpr #resolution #environmentInfo（环境）、
-        #cpuResult #cpuAverage #cpuBest #cpuWorst #cpuStatus #cpuProgress（CPU）、
-        #gpuResult #gpuAverage（WebGL 版本）#gpuMin（最大纹理）#gpuMax（渲染耗时）#gpuStatus #gpuInfo #gpuProgress（GPU）、
-        #canvasResult #canvasTime #canvasCount #canvasState（Canvas 2D）、
-        #fpsResult #fpsAverage #fpsMin #fpsMax #fpsStatus（帧率）、
-        #workerResult #workerTime #workerSupport #workerState（Worker）、
-        #memoryResult #memoryInfo（JS Heap）、#storageResult #storageWrite #storageRead #storageState（LocalStorage）、
-        #report（测试报告）、#startButton（开始/重新测试按钮，onclick 调 startTest()）。
-  权限与隐私：本页不申请摄像头/麦克风/定位等设备权限，也不发送任何网络请求；所有读数只写当前页面 DOM。
-        主题只读取 localStorage 的 "theme" 键（只读不写），判断 `theme !== "light"`：只有明确保存 "light"
-        才不加 dark-mode，未保存或其它值都按深色（全站默认深色）；本页不读取旧键 darkMode。
-        LocalStorage 基准会临时写 100 个以 "__performance_test_" 开头的键（每键 1 万个字符），测完即删；
-        无痕模式、禁用存储或配额不足时 setItem 会抛异常，被 try/catch 捕获后只显示「不可用/浏览器限制」。
-        performance.memory 是非标准的 Chromium 系接口，Firefox/Safari 没有，回退为显示「不可用」；
-        WebGL 先尝试 webgl2 再回退 webgl，都不可用时提示无法创建上下文；Worker 通过 Blob 对象 URL 创建，
-        被 CSP 拦截时会触发 onerror 并显示失败。以上能力都只影响对应单项，其余测试照常进行。
-  修改注意点：DOM id 与脚本里的 text(id, …) 强绑定，改名要同步；评分权重/threshold 在 calculateScore 中；
-        不要删改原有注释与文案；新增或修改外链脚本/样式后要按全站约定同步递增相关 ?v= 与 sw.js 的 CACHE_NAME；
-        内联脚本的模板字符串（着色器源码、Worker 源码）内部不能插注释，改了会破坏字符串。
-        本文件只加了中文注释，代码、数值与文案均保持原样。
+  文件：hardware-lab/tests/performance.html —— 硬件实验室的「专业性能压力测试」页（独立页面，逻辑全在文末内联脚本）。
+  测试项：环境探测 → CPU 持续 JS 数值计算（约 5 秒）→ WebGL（GPU）能力检测与轻量渲染 → Canvas 2D 连续绘制（约 3 秒）→ requestAnimationFrame 实际帧率统计（约 5 秒）→
+  Web Worker 后台计算 → 读取 JavaScript Heap（performance.memory）→ 一次 LocalStorage 读写基准（临时写 100 个以 __performance_test_ 为前缀的键，测完即删）→ #report 生成单项说明与 0–100 评分。
+  依赖资源：/site-config.js、/gate.js、/site-shell.js；../hardware.css、../../bg.css、/responsive.css、/site-system.css 与两段内联样式；#startButton 的 onclick 调 startTest()。
+  主要 DOM：环境 #cores #dpr #resolution #environmentInfo；CPU #cpuResult #cpuAverage #cpuBest #cpuWorst #cpuStatus #cpuProgress；GPU #gpuResult #gpuAverage #gpuMin #gpuMax #gpuStatus #gpuInfo #gpuProgress；
+  Canvas #canvasResult #canvasTime #canvasCount #canvasState；FPS #fpsResult #fpsAverage #fpsMin #fpsMax #fpsStatus；Worker #workerResult #workerTime #workerSupport #workerState；
+  Memory #memoryResult #memoryInfo；存储 #storageResult #storageWrite #storageRead #storageState；报告 #report。
+  权限与隐私：不申请设备权限、不发送网络请求；读数只写当前页面 DOM，不持久化（主题只读 localStorage 的 theme 键，默认深色）；performance.memory 仅 Chromium 系有，其他浏览器显示不可用；
+  WebGL 先试 webgl2 再回退 webgl；Worker 用 Blob URL 创建，受 CSP 限制时显示失败；以上只影响对应单项，其余测试照常进行。
+  修改注意：DOM id 与 text(id, …) 强绑定；评分权重与阈值在 calculateScore 中；内联模板字符串（着色器源码、Worker 源码）内不能插注释；不要改原有文案。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本。
 -->
 <html lang="zh-CN">
 

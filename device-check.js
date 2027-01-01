@@ -1,38 +1,14 @@
 /*
- * 文件：device-check.js —— 移动端适配检测 v19（页面加载早期执行）
- * 功能：在页面渲染前检查访客设备，做「移动端适配提示」。
- *   ⚠️ v19（2026-10-15）：**闸门已关闭，所有设备一律放行**。
- *      原因：本站这一轮把电脑端 + 手机端适配做完了（响应式断点、首页悬浮层回流、
- *      棋盘类游戏不再溢出），"因未适配而劝退"的前提消失。
- *      整套判定与放行机制原样保留（含 device-blocked.html 等提示页），恢复方法见下面第 3 节。
- *   v18 及以前的行为：匹配以下设备会跳转到提示页 /device-blocked.html（独占窗口）：
- *     a) 系统标识包含 HarmonyOS / Harmony / OpenHarmony / Huawei；
- *     b) UA 为 Macintosh 且不含 iPhone/iPad 字样（即桌面 Mac）；
- *     c) UA 含 iPhone / iPad / iPod 字样（苹果手机/平板）。
- *   其余设备（安卓/Windows/Linux/BSD/Chrome OS 等）一直正常运行。
- * 定位：源文件（**不要直接改 gate.js**，那是生成物）；改完按 gate.js 头部那行命令重新合并。
- * 说明：纯 ES5 语法 + 零外部依赖。
- * v15：document.write 整页替换 → location.replace 跳独立页。
- * v17：华为/苹果统一「弹一次就放行」（sessionStorage 标记）。
- * v18 变更（2026-08-30，用户反馈「还是进不去」——怀疑旧缓存/sessionStorage 不稳定）：
- *   三重保险放行判定：
- *     1) localStorage 持久标记 mm_dc_pass（点「继续访问」时写入，跨刷新/跨重开浏览器都有效）；
- *     2) 兼容旧 sessionStorage 标记 mm_dc_seen / mm_dc_continue（v16/v17 遗留）；
- *     3) URL 带 dc_ok=1（「继续访问」按钮跳转时携带的一次性凭证）→ 立即放行并补齐持久标记。
- * v19 变更（2026-10-15，毛毛要求「适配电脑端和手机端」）：判定闸门关闭 → 不再跳转。
- *
- * 【新手补充：这个文件怎样生效】
- *   - 仓库里的 gate.js 是 device-check.js 和 anti-bot.js 合并出来的生成物，通常被页面提前加载；
- *     要改门禁逻辑，只改这里和 anti-bot.js 这两个源文件，再按 gate.js 头部命令重新生成，别直接改 gate.js。
- *   - 本文件只依赖浏览器自带的 localStorage / sessionStorage、navigator.userAgent、location，
- *     以及 site-config.js 设置的 window.SITE_IS_LOCAL；不创建可见 DOM，也不发网络请求。
- *   - 主要流程：① 本地预览直接退出 → ② 读取此前是否放行过 → ③ 识别设备类型（仅保留特征）
- *     → ④ 查闸门变量 notAdapted；只有它为真时才会检查放行凭证、写标记并跳转到提示页。
- *   - 【恢复拦截】把后面 `var notAdapted = false;` 改成
- *     `var notAdapted = isHmHw || isMacPure || isApple;`（其余判定保持原样）。
- *     同时要记得本地预览因 SITE_IS_LOCAL 仍会直接放行，线上才生效；改引用页 `?v=` 和 sw.js 的
- *     缓存版本号，并重新生成 gate.js。恢复前先确认提示页仍在，别误以为改一个变量就会立刻线上拦截。
- *   - 存储标记只是浏览器本地状态，不是权限凭证；不要借此放宽任何其他登录/后台校验。
+ * 文件：device-check.js —— 移动端适配检测（v19，页面加载早期执行；与 anti-bot.js 合并成 gate.js 上线）。
+ * 现状：设备闸门已关闭，所有设备一律放行（notAdapted = false）；设备类型识别与放行凭证判定仍保留。
+ * 依赖：浏览器 localStorage/sessionStorage、navigator.userAgent、location，以及 site-config.js 设置的 window.SITE_IS_LOCAL；
+ *   不创建可见 DOM、不发网络请求；纯 ES5、零外部依赖。
+ * 主流程：本地预览直接退出 → 读取此前是否放行过（localStorage 的 mm_dc_pass、兼容旧 sessionStorage 标记、
+ *   以及提示页「继续访问」带回的一次性 dc_ok=1 参数）→ 识别设备类型 → 只有 notAdapted 为真时才检查凭证、写标记并跳 /device-blocked.html。
+ * 恢复拦截：把 `var notAdapted = false;` 改为 `var notAdapted = isHmHw || isMacPure || isApple;`（其余判定保持原样）。
+ *   本地预览因 SITE_IS_LOCAL 仍会直接放行，线上才生效；同时递增引用页 ?v= 与 sw.js 的 CACHE_NAME，并重新生成 gate.js；
+ *   恢复前确认提示页仍在。存储标记只是浏览器本地状态，不是权限凭证，不要借此放宽登录或后台校验。
+ * 修改注意：gate.js 是 device-check.js 与 anti-bot.js 的合并生成物，只改两个源文件再按 docs/开发入门.md 重新合并，不直接改 gate.js。
  */
 (function () {
     "use strict";
@@ -59,7 +35,7 @@
        （响应式断点、首页悬浮层回流、棋盘类游戏不再横向溢出，见 responsive.css 第二轮补丁），
        原来「因未适配而劝退苹果 / 华为 / Mac 用户」的前提已经不存在了。
 
-       ⚠️ 下面三个特征判定的变量**故意保留**（虽然不再参与判断）：
+       下面三个特征判定的变量**故意保留**（虽然不再参与判断）：
           ① 它们记录了这套门禁的完整逻辑，将来要重新开闸时有据可依；
           ② 删掉它们就得连注释一起删，恢复时反而容易漏。
        ⇒ 要恢复拦截：把下面那行 `var notAdapted = false;` 换成

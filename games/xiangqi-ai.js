@@ -1,22 +1,11 @@
-/* ============================================================================
-   games/xiangqi-ai.js —— 中国象棋本地 AI（自研纯前端，无外部库/引擎/网络）
-   ----------------------------------------------------------------------------
-   【用途】给 games/xiangqi.html 的本地人机模式提供普通AI / 困难AI 两档着法选择。
-   【规则来源】所有合法着法、将军/将死/困毙/三次重复判定全部委托给
-     window.XiangqiRules（Node 下 require("./xiangqi-rules.js")）；本文件只做
-     局面评估、着法排序与 alpha-beta 搜索，不生成、不绕过、不修改任何棋规。
-   【搜索】迭代加深（depth 1..maxDepth）+ 根节点 alpha-beta + 时限/节点上限；
-     超时或节点用尽时返回上一完整深度已找到的最佳着法；同一局面 + 同一
-     {level, maxDepth, timeLimitMs} 且未触发时限时结果可重复（无随机数）。
-   【评估】子力（车/马/炮/仕相/兵）+ 兵过河前伸 + 将帅安全（被将军扣分）+
-     中心控制小项；终局：将死/困毙按 ±MATE 计分，三次重复和棋 0 分。
-   【接口】XiangqiAI.LEVELS / evaluate(state, side) / chooseMove(state, options)
-     / describe()；options: {level:"normal"|"hard", depth?, maxDepth?,
-     timeLimitMs?, maxNodes?}；返回 {from,to,eval,depth,nodes,elapsedMs} 或 null。
-   【说明】普通档默认 ≤450ms、困难档默认 ≤1000ms（移动端保持可玩，超时返回
-     已算出的最佳着法）；本文件不访问 DOM、不访问存储、不发网络请求；
-     不使用随机数；可被页面用 Web Worker 加载（self/globalThis 均可）。
-   ========================================================================== */
+/*
+ * games/xiangqi-ai.js：中国象棋本地 AI（自研纯前端，无外部库/引擎/网络），给 games/xiangqi.html 的本地人机模式提供普通AI / 困难AI 两档着法选择。
+ * 规则来源：所有合法着法、将军/将死/困毙/三次重复判定全部委托给 window.XiangqiRules（Node 下 require("./xiangqi-rules.js")）；本文件只做局面评估、着法排序与 alpha-beta 搜索，不生成、不绕过、不修改任何棋规。
+ * 搜索：迭代加深（depth 1..maxDepth）+ 根节点 alpha-beta + 时限/节点上限；超时或节点用尽时返回上一完整深度已找到的最佳着法；同一局面 + 同一 {level, maxDepth, timeLimitMs} 且未触发时限时结果可重复（无随机数）。
+ * 评估：子力（车/马/炮/仕相/兵）+ 兵过河前伸 + 将帅安全（被将军扣分）+ 中心控制小项；终局：将死/困毙按 ±MATE 计分，三次重复和棋 0 分。
+ * 接口：XiangqiAI.LEVELS / evaluate(state, side) / chooseMove(state, options) / describe()；options: {level:"normal"|"hard", depth?, maxDepth?, timeLimitMs?, maxNodes?}；返回 {from,to,eval,depth,nodes,elapsedMs} 或 null。
+ * 说明：普通档默认 ≤450ms、困难档默认 ≤1000ms（移动端保持可玩，超时返回已算出的最佳着法）；本文件不访问 DOM、不访问存储、不发网络请求；不使用随机数；可被页面用 Web Worker 加载（self/globalThis 均可）。
+ */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
     module.exports = factory(require("./xiangqi-rules.js"));

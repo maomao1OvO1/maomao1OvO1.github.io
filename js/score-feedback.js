@@ -1,27 +1,17 @@
-/* ============================================================================
-   文件：js/score-feedback.js —— 全站统一「成绩上报」提示面板（2026-12-27 新增）
-   ----------------------------------------------------------------------------
-   用途：所有小游戏上报成绩（games/report.js 的 reportScore）时，用同一套 UI 提示当前状态：
-   未登录/游客、正在上传、网络重试中、已上榜/已上传、已保存在本机待重试、被服务器拒绝。
-   加载方式：由 games/report.js 动态加载（样式在 js/score-feedback.css）；游戏页不需要自己引入，
-   未改动的 fish.html、snake.html 也会自动生效。
-
-   对外接口（window.MMScoreFeedback）：
-     · show(state)：更新并显示唯一的提示面板（同一时刻只有一个，不会叠层；同一局的状态变化复用同一面板）。
-       state = { kind, title, text, actions?, autoHideMs? }
-         kind       "info" | "success" | "guest" | "warn" | "error"，决定状态点颜色；
-         title      标题（纯文本，写入 textContent）；
-         text       说明（纯文本，写入 textContent）；
-         actions    可选按钮数组 [{ label, kind:"primary"|"ghost", href?, onClick?, newTab? }]；
-         autoHideMs 可选自动收起毫秒数（hover/focus 时暂停，成功类提示才自动收起）。
-     · hide()：立即收起；下次 show 会重新弹出。
-     · isVisible() / getCurrent()：供无障碍检查与测试读取当前状态。
-   安全与边界：这里只负责界面，不判断登录身份、不改队列、不发网络请求。动态文字一律用 textContent 写入；
-   innerHTML 只用于本文件内的固定结构模板。按钮点击后由调用方（report.js）执行重试或跳转。
-   面板本身：role=status、aria-live=polite、aria-atomic=true、可关闭（×按钮 aria-label="关闭成绩提示"）；
-   不加全屏遮罩，固定底部不拦截游戏区域点击；高度自适应，不依赖外部字体/图片/第三方库。
-   修改注意：改本文件或样式后按项目流程更新 report.js 里的 SCORE_FEEDBACK_VERSION 与引用页/ sw.js 缓存版本。
-   ========================================================================== */
+/* =========================================================================
+   文件：js/score-feedback.js —— 全站统一「成绩上报」提示面板（对外接口 window.MMScoreFeedback）。
+   用途：所有小游戏上报成绩（games/report.js 的 reportScore）时用同一套 UI 提示当前状态：未登录/游客、正在上传、网络重试中、
+   已上榜/已上传、已保存在本机待重试、被服务器拒绝。由 games/report.js 按 SCORE_FEEDBACK_VERSION 动态加载（样式在 js/score-feedback.css），
+   游戏页不需要自己引入，未改动的 fish.html、snake.html 也会自动生效。
+   接口：show(state) 更新并显示唯一的提示面板（同一时刻只有一个，同一局的状态变化复用同一面板）；
+   state = { kind, title, text, actions?, autoHideMs? }：kind 取 "info" | "success" | "guest" | "warn" | "error" 决定状态点颜色；
+   title/text 是纯文本（写入 textContent）；actions 为 [{ label, kind:"primary"|"ghost", href?, onClick?, newTab? }]；autoHideMs 为自动收起毫秒数
+   （hover/focus 时暂停，成功类提示才自动收起）。另有 hide() 立即收起、isVisible() / getCurrent() 供无障碍检查与测试读取当前状态。
+   安全与边界：这里只负责界面，不判断登录身份、不改队列、不发网络请求；动态文字一律用 textContent 写入，innerHTML 只用于本文件内的固定结构模板；
+   按钮点击后由调用方（report.js）执行重试或跳转。面板 role=status、aria-live=polite、aria-atomic=true、可关闭，不加全屏遮罩，
+   固定底部不拦截游戏区域点击；高度自适应，不依赖外部字体/图片/第三方库。
+   修改：改本文件或样式后按项目流程更新 games/report.js 里的 SCORE_FEEDBACK_VERSION 与引用页 / sw.js 缓存版本。
+   ========================================================================= */
 (function () {
   "use strict";
   var HOST_ID = "mmScoreFeedback";

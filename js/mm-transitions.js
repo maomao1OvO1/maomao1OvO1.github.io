@@ -1,38 +1,17 @@
 /* ============================================================================
- * js/mm-transitions.js —— 全站界面过渡的核心脚本（2026-12-26 新增）
- *
- * 【用途】全站统一的“淡入淡出 + 轻微方向位移”过渡机制之一（2026-12-26 重做：
- *   旧版把整页/大容器淡到完全透明，会露出一整块纯色背景；新版只淡到半透明并轻移，不出现纯色幕布）：
- *   1) 整页进入：由 site-system.css 的 mmPageIn 动画负责（纯 CSS：opacity .86→1 + 下移 10px→原位，300ms）；
- *   2) 站内跳转离开：拦截普通左键站内链接，给 <html> 加 .mm-leaving 让当前页轻移到 .62 透明度、
- *      上移 8px（200ms 过渡）约 180ms 后就导航；新页面加载后再轻滑淡入。
- *      支持跨文档 View Transitions 的浏览器（Chrome 126+ 等，返回 true）由 site-config.js 注入
- *      @view-transition 并设置 MMTransitionMode.nativeViewTransitions = true：本文件直接放行链接，
- *      不延迟导航、不加 .mm-leaving，改由浏览器原生快照做更有层次的过渡（见 site-system.css 末尾）。
- *      不支持的浏览器/减弱动效时直接放行（前者走基础淡入淡出，后者直接切换）。
- *   3) 页面内内容切换：暴露 window.MMTransition.swap(el, mutate) 等小工具。swap 使用
- *      .mm-swap-out → .mm-swap-prep → .mm-swap-in：旧内容只淡到 .3 并上移 6px，新内容从下移 10px 滑回，
- *      全程保留内容轮廓、不会出现整块空白纯色；fadeIn/fadeOut 仍用 .mm-fade-in/.mm-fade-out 纯淡入淡出。
- *
- * 【被谁加载】site-config.js 在每页 <head> 里动态注入本文件（不是 <script> 标签写在每个页面里）；
- *   全站 HTML 都先加载 site-config.js，所以页面内联脚本/共享脚本都可以在用户交互时使用
- *   window.MMTransition（初始化阶段请先判断它是否存在）。
- *
- * 【依赖】site-system.css 里的 .mm-leaving / .mm-swap-out / .mm-swap-prep / .mm-swap-in /
- *   .mm-fade-out / .mm-fade-prep / .mm-fade-in 与 @keyframes mmPageIn / mmSwapIn / mmFadeIn。
- *   - 强制回退：页面加载前设 window.MM_FORCE_PAGE_FADE = true，site-config.js 就不注入 @view-transition，并把
- *     window.MMTransitionMode.nativeViewTransitions 置为 false；本文件随即走“淡出→导航→CSS 淡入”的基础方案（见 nativeViewTransitions）。
- *
- * 【修改注意点】
- *   - 离开过渡 CSS 用 --mm-t-fast（200ms），本文件 LEAVE_MS=180：在过渡接近完成时就发起导航，
- *     不拖沓；此时 body 仍保留 .62 透明度与内容轮廓（不会淡成纯色）。任何情况下都有 1.8 秒兜底复原，
- *     保证后退/前进、bfcache 恢复或导航被取消时页面不会停在半透明/不可点状态（pageshow/popstate 清类）。
- *   - 只有“普通左键、无修饰键、无 download、非新窗口、同源、非同页”的 <a> 才拦截；
- *     hash 锚点、javascript:/mailto:/tel:、外链、按钮等一律交回浏览器/页面自身处理。
- *   - 用户开启 prefers-reduced-motion 时不做整页淡出拦截，内容切换助手也直接执行 mutate，
- *     由 CSS 的全局减弱动效规则负责瞬时切换。
- *   - 修改本文件后要按仓库惯例递增 site-config.js 里 loader 的 ?v= 与本文件的 ?v=，并递增 sw.js
- *     的 CACHE_NAME（并同步 CORE_ASSETS 条目）。
+ * 文件：js/mm-transitions.js —— 全站界面过渡脚本（淡入淡出 + 轻微位移）。
+ * 加载方：site-config.js 在每页 <head> 动态注入本文件；页面内联脚本/共享脚本交互时使用 window.MMTransition（先判断是否存在）。
+ * 功能：1) 整页进入动画由 site-system.css 的 mmPageIn 负责（opacity .86→1 + 上移 10px→原位，300ms）；
+ *   2) 站内跳转离开：拦截普通左键站内链接，给 <html> 加 .mm-leaving 轻移淡到 .62 透明度，约 180ms 后导航；
+ *      支持跨文档 View Transitions 的浏览器由 site-config.js 设置 nativeViewTransitions=true，本文件直接放行链接，
+ *      改由浏览器原生快照过渡（见 site-system.css 末尾）；
+ *   3) 页面内内容切换：window.MMTransition.swap(el, mutate) 等小工具，使用 .mm-swap-out → .mm-swap-prep → .mm-swap-in；
+ *      fadeIn/fadeOut 使用 .mm-fade-in/.mm-fade-out。减弱动效（prefers-reduced-motion）时不拦截整页淡出，内容助手直接执行 mutate。
+ * 依赖：site-system.css 的 .mm-leaving / .mm-swap-* / .mm-fade-* 与 @keyframes；window.MM_FORCE_PAGE_FADE=true 可强制回退到基础淡出方案。
+ * 修改注意：LEAVE_MS=180 配合 CSS 过渡 --mm-t-fast（200ms），在接近完成时导航；另有 1.8 秒兜底复原，
+ *   保证后退/前进、bfcache 恢复或导航取消时页面不会停在半透明（pageshow/popstate 清类）。只拦截「普通左键、无修饰键、
+ *   无 download、非新窗口、同源、非同页」的 <a>；hash 锚点、javascript:/mailto:/tel:、外链、按钮交回浏览器/页面处理。
+ *   改本文件后递增 site-config.js 里 loader 的 ?v= 与本文件的 ?v=，并同步 sw.js 的 CACHE_NAME 与 CORE_ASSETS（纯注释不变）。
  * ========================================================================== */
 (function () {
   "use strict";
@@ -172,7 +151,7 @@
   window.addEventListener("pageshow", clearLeaving);
   window.addEventListener("popstate", clearLeaving);
   document.addEventListener("keydown", function (e) {
-    // 键盘触发导航时用户可能按 Alt+←/→ 等浏览器快捷键：这不需要我们拦截；Esc 可取消未完成的离场。
+    // 键盘触发导航时用户可能按 Alt+←/→ 等浏览器快捷键：本文件不拦截这些组合；Esc 可取消未完成的离场。
     if (e.key === "Escape" && leaving) clearLeaving();
     else if (e.key === "Escape" && navBar && !navBar.hidden) { hideNavProgress(); clearPendingNav(); }
   });

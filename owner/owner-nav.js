@@ -1,25 +1,18 @@
 /* ============================================================================
- * 文件：owner/owner-nav.js —— 站长后台统一主导航组件（2026-12-27 下午重做新增）
- * 用途：在 /owner/ 与五个旧管理页（排行榜管理、用户管理、玩家汇总、旧留言箱、蜜罐看板）里
- *       渲染同一组后台导航：总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐 / 访问记录 / 安全设置 / API Token。
- * 被谁加载：owner/index.html、owner/honeypot.html、games/admin.html、games/users.html、
- *       games/allplayers.html、games/contact-manager.html（均 defer，并在 site-config.js 之后）。
- * 依赖：window.MMOwner.onChange（site-config.js 提供的全站统一站长判定：真实 Firebase User + UID 匹配 + 邮箱已验证）。
- *       不直接读写 Firestore，不保存任何令牌；2026-12-28 v4 起为真站长调用只读的 POST /api/owner/nav 获取
- *       「留言/蜜罐/访问记录」三栏各自真实未读数，并在对应列表/看板成功加载后调用 POST /api/owner/nav/read
- *       把该栏记已读（服务端时间戳保存，刷新不回）；短期 ID Token 只放 Authorization 头，拿到结果即丢弃。
- * 权限与显隐：
- *   · 未确认真实站长时，容器保持 hidden 且内容为空 —— 游客和普通登录用户的 DOM 里不会出现后台导航链接。
- *   · MMOwner.onChange 报告是真实站长时才渲染并显示；退出/降权立即清空并隐藏（与旧页面板显隐逻辑一致）。
- *   · 这只是体验层的入口整理：每个链接指向的页面与接口仍各自用 MMOwner.isOwner 与后端/规则独立鉴权。
- * 高亮规则：
- *   · 旧管理页在 <body data-admin-page="..."> 标注自己的导航键（leaderboard/users/allplayers/messages/honeypot）。
- *   · /owner/ 页由 owner.js 在切换标签时调用 OwnerAdminNav.setActive(key)；也可以从 URL ?tab= 推导初始值。
- * 使用方式：
- *   · /owner/：页面提供 <div id="admNavMount"></div>，导航渲染到其中（位于工作台内部，随 ownerWork 一起显隐）。
- *   · 旧管理页：没有 #admNavMount 时，把 <nav> 插到 body 最前面（公共顶栏/公告条由 site-shell.js 插到它前面）。
- * 修改注意：新增导航项只需改下面 NAV_ITEMS；改本文件后由 Lead 统一更新引用页 ?v= 与 sw.js 预缓存。
- * ========================================================================== */
+ * 文件：owner/owner-nav.js —— 站长后台统一主导航组件。
+ * 用途：在 /owner/ 与五个旧管理页（排行榜管理、用户管理、玩家汇总、旧留言箱、蜜罐看板）渲染同一组后台导航：
+ *   总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐 / 访问记录 / 安全设置 / API Token。
+ * 加载方：owner/index.html、owner/honeypot.html、games/admin.html、games/users.html、games/allplayers.html、
+ *   games/contact-manager.html（均 defer，并在 site-config.js 之后）。
+ * 依赖：window.MMOwner.onChange（site-config.js 的真实站长判定：真实 Firebase User + UID 匹配 + 邮箱已验证）。
+ *   不直接读写 Firestore，不保存令牌；真站长会调用只读的 POST /api/owner/nav 获取留言/蜜罐/访问记录三栏真实未读数，
+ *   并在对应列表/看板加载成功后调用 POST /api/owner/nav/read 记为已读（服务端时间戳，刷新不回）；短期 ID Token 只放 Authorization 头，用完即丢弃。
+ * 权限与显隐：未确认真实站长时容器保持 hidden 且内容为空，游客与普通登录用户的 DOM 里不会出现后台导航链接；
+ *   MMOwner.onChange 报告为真实站长时才渲染并显示，退出/降权立即清空并隐藏。这只是体验层的入口整理，每个页面与接口仍各自鉴权。
+ * 高亮与挂载：旧管理页在 <body data-admin-page="..."> 标注导航键；/owner/ 由 owner.js 在切换标签时调用 OwnerAdminNav.setActive(key)；
+ *   /owner/ 提供 <div id="admNavMount"></div>，没有 #admNavMount 的旧管理页把 <nav> 插到 body 最前面（公共顶栏/公告条由 site-shell.js 插到它前面）。
+ * 修改注意：新增导航项只需改下面 NAV_ITEMS；改本文件后按惯例递增引用页的 ?v= 与 sw.js 预缓存版本（纯注释改动不递增）。
+ * ============================================================================ */
 (function () {
   "use strict";
 

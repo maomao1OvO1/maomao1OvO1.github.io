@@ -1,91 +1,15 @@
-/* ============================================================================
-   games/xiangqi-rules.js —— 中国象棋纯规则模块（经典 9×10 双人）
-   ----------------------------------------------------------------------------
-   【用途】
-     给 games/xiangqi.html 通过 <script src="xiangqi-rules.js?v=1"> 加载，浏览器挂到
-     window.XiangqiRules；Node 里 require() 得到同一套纯函数（未来联机后端可直接复用做
-     服务端权威判定）。本文件**不碰 DOM、不设定时器、不用随机数、不读写存储、不发网络请求**。
-
-   【棋盘与坐标（改接口前先看）】
-     · 10 行 × 9 列，row 0 是黑方底线（画面上方），row 9 是红方底线（画面下方）；
-       红方先行。列 0..8 从左到右。
-     · 格子用扁平下标 index = row * 9 + col（0..89）；走子函数都收 from / to 两个下标。
-     · 棋子编码是两字符字符串："rK"（红帅）、"rA"（仕）、"rB"（相）、"rN"（马）、
-       "rR"（车）、"rC"（炮）、"rP"（兵）；黑方把前缀换成 "b"（将/士/象/马/车/炮/卒）。
-       空位是空串 ""。棋色只由前缀决定，引擎不依赖“红=1 黑=2”的数值约定。
-
-   【规则口径（通行经典规则，不是原创玩法，不做魔改）】
-     · 车：横/竖任意格，不能越子。
-     · 马：走“日”，蹩马腿时不能走（马腿是紧邻马的那一格，不是落点斜角）。
-     · 相/象：走“田”，塞象眼时不能走；不能过河（红相只在 row 5..9，黑象只在 row 0..4）。
-     · 仕/士：九宫内斜走一格（红九宫 row 7..9、col 3..5；黑九宫 row 0..2、col 3..5）。
-     · 帅/将：九宫内横/竖走一格；将帅同列且中间无子为“照面（飞将）”，是被禁止的局面，
-       因此任何让己方将帅照面、或让自己被将军的走法都不合法。
-     · 炮：移动同车（不越子且只能落空位）；吃子必须沿直线、中间**恰好隔一个子**（炮架可以是
-       任意一方棋子），越过炮架后的第一枚敌子才可吃，不能吃自己的子。
-     · 兵/卒：过河前只向前一步；过河后可向前或左右横走一步，永远不能后退（红向前 row-1，
-       黑向前 row+1；红过河 row<=4，黑过河 row>=5）。不吃子限制与走法相同。
-     · 将军：走完一步后己方帅/将不能被对方任何棋子攻击。被将军时必须应将。
-     · 将死：轮到走棋的一方被将军且没有任何合法着法 → 该方负。
-     · 困毙：轮到走棋的一方未被将军但没有任何合法着法 → 同样判负（中国象棋通行规则）。
-     · 帅/将不能被“吃掉”作为一步合法走法：引擎把对方将帅视为不可被吃；对将帅的攻击
-       只用于判定将军/将死。
-     · 和棋（页面与模块共用，已写进规则弹窗）：
-         1) 同一局面（棋盘 + 轮到谁，位置键见 positionKey()）第 3 次出现，自动和棋；
-         2) 双方同意和棋由页面调用 agreeDraw() 记录。
-       这是“按通行简化：三次重复判和”：不区分长将/长捉，也不设 60 回合/120 回合自然限着。
-     · 认输由调用方显式指定认输方（resign(state, side)），对方获胜。
-
-   【状态结构（可 JSON 化，applyMove 返回新对象，不改入参）】
-     {
-       board: string[90],                   // 见上，空位 ""
-       turn: "r" | "b",                     // 当前行棋方
-       status: "playing" | "finished",
-       result: null | { winner: "r"|"b"|null, reason:
-                  "checkmate"|"stalemate"|"threefold"|"resign"|"agreement" },
-       lastMove: null | { from:number, to:number, piece:string,
-                          captured:string|null, check:boolean },
-       moveCount: number,                   // 已走步数
-       positionCounts: { [positionKey]: number } // 内部用于三次重复；publicView 不暴露
-     }
-     “最后一次导致终局”的原因写入 result.reason；对局中 result 为 null。positionCounts
-     必须以快照整体回退/恢复才能正确支持悔棋和服务端回放（页面用整份 state 快照做悔棋）。
-     当前局面出现次数少于 3 且无子可走时，将死/困毙优先于三次重复。
-
-   【对外 API（浏览器 window.XiangqiRules / Node module.exports 同一对象）】
-     createInitialState()                         初始状态（红先）
-     createState({ board, turn?, moveCount?, positionCounts?, lastMove? })
-                                                   测试/服务端构造局面；会立即评估终局
-     createInitialBoard()                         初始棋盘数组副本（不含回合）
-     isLegalMove(state, from, to)                 → boolean，不抛错（非法一律 false）
-     legalMoves(state, from)                      → 该子合法目标下标数组；非行棋方/终局/空位 []
-     allLegalMoves(state, side?)                  → [{from,to}]，默认当前行棋方；终局 []
-     applyMove(state, from, to)                   → 新状态；非法抛 Error 且 err.code="ILLEGAL_MOVE"
-     isInCheck(state, side?)                      → 是否被将军（含将帅照面攻击）
-     kingFace(state)                              → 两将帅是否同列且中间无子
-     isCheckmate(state, side?)                    → 被将军且无合法着法
-     isStalemate(state, side?)                    → 未被将军但无合法着法（困毙）
-     result(state)                                → {status,winner,reason}（纯判定；不依赖终局标志）
-     resign(state, side)                          → 新状态，side 认输；对局已结束抛 code="GAME_OVER"
-     agreeDraw(state)                             → 新状态，双方同意和棋；对局已结束抛 code="GAME_OVER"
-     publicView(state)                            → 可下发给客户端的公开快照（见下）
-     positionKey(state) / positionKeyFor(board, turn)
-     otherSide(side) / indexToRC(index) / rcToIndex(row, col) / sideOf(piece) / typeOf(piece)
-     常量 SIDE_RED="r"、SIDE_BLACK="b"、SIDES=["r","b"]、TYPES=["K","A","B","N","R","C","P"]
-
-     publicView(state) 结构：
-       { board:string[90], turn, status, result:null|{winner,reason}, lastMove,
-         moveCount:number, inCheck:boolean, legalMoves:[{from,to}] }
-     （深拷贝；终局 legalMoves 为 []；不包含 positionCounts。result 在对局中为 null。）
-
-   【修改注意】
-     · 走法、将军、困毙、三次重复的判定顺序在 legalTargetsFrom / outcomeFor / applyMove 三处，
-       改动必须同步更新 games/test/xiangqi-rules.test.cjs 与页面规则弹窗，不能只改 UI 文案。
-     · 不要在这里引入 DOM、setTimeout、Math.random、localStorage 或网络调用；联机房间要求
-       服务端按同一份 applyMove 结果做权威状态，其他模块只能依赖本文件导出的纯函数。
-     · 将帅照面通过“对方帅/将沿同列无子可飞到己方帅/将”参与 isInCheckBoard；若改写攻击
-       检测，别把“帅/将本身”的普通一格攻击和飞将攻击漏掉。
-   ============================================================================ */
+/*
+ * games/xiangqi-rules.js：中国象棋（经典 9×10 双人）纯规则模块。被 games/xiangqi.html 用 <script src="xiangqi-rules.js?v=1"> 加载，挂到 window.XiangqiRules；
+ *   Node 用 require() 取同一组纯函数（联机时服务端用同一份 applyMove 结果做权威判定）；不碰 DOM、不设定时器、不用随机数、不读写存储、不发网络请求。
+ * 棋盘：10 行 × 9 列，row 0 是黑方底线（画面上方）、row 9 是红方底线（下方），红先；扁平下标 index = row*9+col；棋子为两字符字符串（"rK/rA/rB/rN/rR/rC/rP" 红方，前缀 "b" 为黑方，空位 ""），棋色只由前缀决定。
+ * 接口：createInitialState/createInitialBoard/createState、isLegalMove、legalMoves、allLegalMoves、applyMove（非法抛 Error，err.code="ILLEGAL_MOVE"）、isInCheck、kingFace、isCheckmate、isStalemate、result、resign、agreeDraw、publicView、
+ *   positionKey/positionKeyFor、otherSide/indexToRC/rcToIndex/sideOf/typeOf；常量 SIDE_RED/SIDE_BLACK/SIDES/TYPES。
+ * 规则口径：通行经典规则（蹩马腿、塞象眼、相象不过河、九宫、飞将、炮隔一子吃、兵过河可横走不可后退、被将军必须应将）；将死或困毙（无合法着法）判负；
+ *   同一局面（棋盘 + 轮到谁，positionKey）第 3 次出现自动和棋（不区分长将/长捉，不设自然限着），双方同意和棋由页面调 agreeDraw()；将死/困毙优先于三次重复。
+ * 引擎视对方将帅为不可被吃，对将帅的攻击只用于判定将军/将死；状态为可 JSON 化对象，applyMove 返回新对象不改入参；positionCounts 须整份快照回退才能正确悔棋与回放。
+ * 修改：走法/将军/困毙/三次重复的判定顺序分布在 legalTargetsFrom / outcomeFor / applyMove 三处，改动要同步 games/test/xiangqi-rules.test.cjs 与页面规则弹窗；
+ *   写攻击检测时别漏掉帅/将本身的一格攻击和同列无子的飞将攻击；改变行为时按站点流程同步引用页 ?v= 与 sw.js 的 CACHE_NAME。
+ */
 (function (root, factory) {
     if (typeof module === "object" && module.exports) module.exports = factory();
     else root.XiangqiRules = factory();

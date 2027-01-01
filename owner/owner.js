@@ -1,34 +1,18 @@
 /* ============================================================================
- * 文件：owner/owner.js —— 站长中心交互
- * 用途：/owner/ 的登录门、只读提示、总览卡片、文章增删改/发布/草稿、Markdown 预览、公告编辑、
- *       留言查看/删除（站长后台接口）、用户与玩家入口；主导航由 owner/owner-nav.js 单独渲染。
- * 依赖：Firebase Auth/Firestore 兼容版 SDK、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、
- *       window.SITE_ANNOUNCEMENT、window.BlogTime、window.MMOwner、window.OwnerAdminNav、window.MMTransition。
- * 被谁用：owner/index.html
- * 新手流程：
- *   1. 等 Firebase 登录状态 → 未登录显示登录卡；不是站长显示只读卡；站长才显示工作台
- *   2. 工作台默认「总览」：四张卡片分别读文章（Firestore blog_posts）、公告（site_announcement/current）、
- *      留言（POST /api/feedback/list）、蜜罐（GET /api/honeypot/stats），各自有 loading/成功/空/失败状态；
- *      卡片按钮一步切到「文章 / 公告 / 留言」标签
- *   3. 「文章」：列表可筛选/搜索；新建或编辑进入编辑器（状态徽章 + rAF 节流的实时预览 + sticky 保存条）
- *   4. 「公告」：编辑全站公告（主区文字/级别/链接，高级设置折叠）；保存前实时预览；保存后外壳下次加载读新内容
- *   5. 「留言」：读取/逐条删除留言（二次确认 + 结果提示）；「用户与玩家」：进入统一皮肤的旧管理页
- * 安全：前端只决定显示什么、请求什么；真正的权限由 firestore.rules 的 isOwner() 与后台接口 requireOwner 强制。
- *       留言与蜜罐接口只在 state.isOwner 为真且当前 Firebase 用户仍是真实站长时请求；退出/降权立即清空数据。
- *       后台 ID Token 只放 Authorization 请求头，不写入 URL、localStorage、页面或控制台。
- * 修改注意：改脚本后同步 owner/index.html 的 owner.js?v= 与 sw.js 的 CACHE_NAME；错误提示不要直接输出英文异常。
- * ========================================================================== */
-/* 补充说明（DOM、数据与维护）：
- *   · 被谁加载：仅 owner/index.html；脚本带 defer，执行时 DOM 已就绪，Firebase SDK 与 firebase-config.js 已先加载。
- *   · 依赖的浏览器全局：window.firebase（Auth 与 Firestore）、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、window.BlogTime、
- *     window.SITE_ANNOUNCEMENT、window.OwnerWelcome、window.MMOwner、window.OwnerAdminNav。
- *   · 绑定的 DOM：四个身份区块、总览卡片、文章列表/编辑器、公告表单、留言列表、#ownerDialog 确认框、所有带 data-md 的工具栏按钮。
- *   · 数据：auth.onAuthStateChanged 决定身份；Firestore 集合 blog_posts（每篇一个文档，id 即 slug）与 site_announcement/current（公告）；
- *     站长后台接口（API_BASE + /api/feedback/list、/api/feedback/delete、/api/honeypot/stats）只读/删留言与读蜜罐统计。
- *   · 所有写操作（保存文章、取消发布、删除、保存公告、删除留言）都要求站长 UID 且邮箱已验证，由 firestore.rules 与后台接口强制；
- *     界面上的隐藏、只读锁定只是体验层，不能替代规则。
- *   · 身份切换（state.epoch 自增）后在途的异步响应一律丢弃，退出/降权时清空已渲染内容，防止旧数据残留。
- */
+ * 文件：owner/owner.js —— 站长中心交互脚本；仅 owner/index.html 加载（带 defer，执行时 DOM 已就绪，Firebase SDK 与 firebase-config.js 已先加载）。
+ * 用途：/owner/ 的登录门、只读提示、总览卡片、文章增删改/发布/草稿、Markdown 预览、公告编辑、留言查看/删除（站长后台接口）、用户与玩家入口；主导航由 owner/owner-nav.js 另行渲染。
+ * 依赖：浏览器全局 window.firebase（Auth 与 Firestore）、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、window.BlogTime、window.SITE_ANNOUNCEMENT、
+ *   window.OwnerWelcome、window.MMOwner、window.OwnerAdminNav、window.MMTransition；DOM：四个身份区块、总览卡片、文章列表/编辑器、公告表单、留言列表、
+ *   #ownerDialog 确认框、所有带 data-md 的工具栏按钮。
+ * 流程：等 Firebase 登录状态 → 未登录显示登录卡、非站长显示只读卡、站长才显示工作台；工作台默认「总览」，四张卡片分别读文章（Firestore blog_posts）、
+ *   公告（site_announcement/current）、留言（POST /api/feedback/list）、蜜罐（GET /api/honeypot/stats），各有 loading/成功/空/失败状态，卡片按钮一步切到对应标签；
+ *   「文章」列表可筛选/搜索，新建或编辑进入编辑器（状态徽章 + rAF 节流的实时预览 + sticky 保存条）；「公告」编辑全站公告（主区文字/级别/链接，高级设置折叠），
+ *   保存前实时预览，保存后外壳下次加载读新内容；「留言」读取/逐条删除（二次确认 + 结果提示）；「用户与玩家」进入统一皮肤的旧管理页。
+ * 安全：前端只决定显示什么、请求什么；真正的权限由 firestore.rules 的 isOwner() 与后台接口 requireOwner 强制。所有写操作（保存文章、取消发布、删除、保存公告、
+ *   删除留言）都要求站长 UID 且邮箱已验证，由规则与后台接口强制；界面隐藏与只读锁定只是体验层。留言与蜜罐接口只在 state.isOwner 为真且当前用户仍是真实站长时请求；
+ *   退出/降权立即清空数据。后台 ID Token 只放 Authorization 请求头，不写入 URL、localStorage、页面或控制台。身份切换（state.epoch 自增）后在途异步响应一律丢弃。
+ * 修改注意：改脚本后同步 owner/index.html 的 owner.js?v= 与 sw.js 的 CACHE_NAME（纯注释不递增）；错误提示不要直接输出英文异常。
+ * ============================================================================ */
 (function () {
   "use strict";
 

@@ -1,38 +1,17 @@
 /* ============================================================================
- * 文件：js/owner-welcome.js —— 站长登录欢迎动画的共享触发模块（2026-12-24，2026-12-29 视觉重做）
- * 功能：检测到「站长刚刚完成主动登录」时，调用一次「星屑软陶 + 毛玻璃卡片」版
- *       「站长，欢迎回来」动画；刷新/重新打开时已经登录、普通账号、游客都不显示。
- * 被谁用：index.html、owner/index.html（TTS 页 2026-12-26 起对所有人公开、不再登录，因此不再加载本模块）
- * 依赖：window.SITE_OWNER_UID（site-config.js，缺省用同款常量）、Firebase Auth 已初始化
- *       OwnerWelcome.arm() 由各登录入口在“发起登录”前调用；不写后端、不读数据。
- * 主要流程：
- *   1. 登录按钮调用 OwnerWelcome.arm() 记下“用户正在主动登录”
- *   2. 本模块监听 Firebase Auth；变成站长（UID 对上 + 邮箱已验证）且刚 arm 过 → 播放一次
- *   3. 播放后立刻消费标记；同一登录动作的多次回调/令牌刷新不会再播
- * 刷新保护：同页登录用内存标记；未来若改用跳转登录，可在发起时 arm(true) 写一次性
- *           sessionStorage 标记，跳回后仍能衔接一次（标记有 2 分钟有效期并会被消费）。
- * 修改注意：改本文件后同步 js/owner-welcome.js?v=、页面引用和 sw.js 预缓存版本。
- *
- * 【视觉结构】（index.html / owner/index.html 只引入 owner-welcome.css，不需要静态容器）
- *   #ownerWelcome.ow-layer[role=status]            —— fixed 全屏透明层，pointer-events:none
- *     └ .ow-stage                                   —— 卡片与星屑的共同定位舞台
- *         ├ .ow-card                                —— 深紫毛玻璃卡片（可用鼠标穿透）
- *         │   ├ .ow-sheen（aria-hidden）            —— 卡片圆角内的暖白/柔金扫光
- *         │   ├ .ow-seal（aria-hidden）             —— 软陶圆角方章 + SVG 四角星
- *         │   └ .ow-copy
- *         │       ├ .ow-eyebrow（aria-hidden）      —— 「OWNER ACCESS · 星屑已就位」小标
- *         │       └ .ow-text                        —— 主标题「站长，欢迎回来」
- *         └ .ow-spark × 10（aria-hidden）           —— 金/奶油/青绿四角星屑，CSS clip-path 自绘
- *   所有装饰用 DOM API（含 createElementNS 建 SVG）创建，文字用 textContent，不用 innerHTML。
- *
- * 【新手补充】
- *   - 这里的“欢迎动画”是纯前端视觉反馈，不代表权限提升；真正能进入站长页面仍由各自页面的登录/权限校验决定。
- *   - 变量：OWNER_UID 是站长账号的 Firebase 用户唯一编号；UID 不是昵称或邮箱，不能只看邮箱前缀。
- *     sessionStorage 是当前标签页会话有效的浏览器存储；localStorage 则会跨会话保留。这里只用 sessionStorage，
- *     让“跳转登录”场景下的一次性标记过期即失效，也不给浏览器留下长期标记。
- *   - 整个脚本用立即执行函数（IIFE）包裹，变量私有，只对外暴露 window.OwnerWelcome.arm。
- *   - 想触发一次请务必在 signIn 前调用 arm；普通页面刷新时不会调用 arm，所以不会重播。
- *   - 欢迎层 class 为 ow-layer / ow-card / ow-seal / ow-text / ow-spark，淡出时加 ow-leave；样式由 owner-welcome.css 定义。
+ * 文件：js/owner-welcome.js —— 站长主动登录后的欢迎动画共享触发模块。
+ * 功能：检测到「站长刚刚完成主动登录」时，播放一次「星屑软陶 + 毛玻璃卡片」欢迎动画；刷新/重新打开时已登录、普通账号、游客都不显示。
+ * 使用方：index.html、owner/index.html（TTS 页对所有人公开、不再登录，因此不加载本模块）。
+ * 依赖：window.SITE_OWNER_UID（site-config.js，缺省用同款公开常量）、Firebase Auth 已初始化。
+ *   OwnerWelcome.arm() 由各登录入口在发起登录前调用；本模块不写后端、不读数据。
+ * 流程：登录按钮先调用 OwnerWelcome.arm() 记下主动登录 → 监听 Firebase Auth，变成站长（UID 匹配且邮箱已验证）
+ *   且刚 arm 过 → 播放一次；播放后立即消费标记，同一动作的多次回调/令牌刷新不会重播。同页登录用内存标记；
+ *   若改用跳转登录，可在发起时 arm(true) 写一次性 sessionStorage 标记（2 分钟有效、会被消费），跳回后衔接一次。
+ * 边界：欢迎动画只是纯前端视觉反馈，不代表权限提升；进入站长页面仍由各自的登录/权限校验决定。OWNER_UID 是 Firebase
+ *   用户唯一编号（不是昵称或邮箱）。整个脚本用 IIFE 包裹，只对外暴露 window.OwnerWelcome.arm。
+ * 视觉结构：#ownerWelcome.ow-layer[role=status] > .ow-stage > .ow-card（.ow-sheen/.ow-seal/.ow-copy）+ .ow-spark × 10；
+ *   所有装饰用 DOM API（含 createElementNS 建 SVG）创建，文字用 textContent，不用 innerHTML；样式由 owner-welcome.css 定义。
+ * 修改注意：改本文件后同步引用页的 js/owner-welcome.js?v= 与 sw.js 预缓存版本（纯注释改动不递增）。
  * ========================================================================== */
 (function () {
   "use strict";

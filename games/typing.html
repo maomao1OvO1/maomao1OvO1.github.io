@@ -2,32 +2,14 @@
 <html lang="zh-CN">
 
 <!--
-  文件：typing.html —— 打字测试小游戏
-  用途：给定一段文字，玩家在文本框里照着输入，测试打字速度（字/分钟）。
-  核心逻辑：
-      1. 页面加载即把目标文字 words 显示到屏幕上供玩家参照。
-      2. 点击「开始测试」清空输入框并记录开始时间戳，同时挂上 oninput 监听。
-      3. 玩家每次输入都会触发 oninput：一旦输入内容与目标完全一致，
-         就计算耗时，换算成「字/分钟」，即 words.length / 秒数 * 60，并上报成绩。
-  引用资源：
-      - report.js?v=8：完成后调用 reportScore("typing", 速度) 把成绩上报排行榜。
-  视觉特性：
-      - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
-        dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
-  页面接入与维护补充：
-      · 共享资源：head 加载 site-config.js?v=11、gate.js?v=6 与 site-icons.css?v=4 / 带 data-auto-icons 的
-        site-icons.js?v=2，页面尾部加载 site-shell.js?v=37；共享样式是 bg.css?v=8、responsive.css?v=4、
-        site-system.css?v=29，成绩依赖 report.js?v=8。完成文案里的 🎉 会被 MMIcon 按白名单自动换成原创图标，文字不变；
-        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=5，startTest()/showResult() 用到的
-        MMTransition.swap 是可选增强（未注入或减弱动效时直接执行/写文本）。
-      · 主要 DOM：目标文字 #text、输入框 textarea#input、结果行 #result；「开始测试」按钮在 onclick 中调用 startTest()。
-      · 数据：目标 words 写死在脚本里，startTime/finished 只在内存中，本页没有最高分或本地成绩记录。
-        完成时 reportScore("typing", speed) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜。
-      · 主要流程：打开即展示 words → 点击「开始测试」清空并计时 → 每次输入检查是否与目标完全一致 → 首次一致时算速度、写 #result 并上报一次。
-      · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改动目标文案、精确匹配规则、最小计时保护或游戏 id "typing"。
-      · 成绩语义：速度越大越好，排行榜 games/ranking.html 的 GAMES 表把 typing 配成 best:"max"、单位“字/分”；
-        report.js 的 GAME_LIMITS.typing 限定 0~3000 的整数（与 firestore.rules 的 goodScore 一致），超出范围的上报会被
-        reportScore 直接忽略。由于题目只有几十个字、按 0.001 秒下限保护，实际速度有上限；改题面长度或下限都会影响可达成绩。
+  games/typing.html：打字测试小游戏页（给定一段文字，在文本框里照着输入，测试打字速度（字/分钟）），入口为 games.html 与 index.html 的「打字测试」卡片。
+  流程：页面加载即把目标文字 words 显示到 #text → 点击「开始测试」调 startTest() 清空输入框、记录开始时间戳并挂 oninput → 每次输入与目标完全一致时计算耗时，按 words.length / 秒数 * 60 换算速度，写 #result 并调用 reportScore("typing", speed) 上报一次，默认有 0.001 秒下限保护。
+  成绩语义：速度越大越好，排行榜 games/ranking.html 的 GAMES 表把 typing 配成 best:"max"、单位「字/分」；report.js 的 GAME_LIMITS.typing 限定 0~3000 的整数（与 firestore.rules 的 goodScore 一致），超出范围的上报会被 reportScore 直接忽略；题目只有几十个字，改题面长度或计时下限都会影响可达成绩。
+  数据：目标 words 写死在脚本里，startTime/finished 只在内存中，本页没有最高分或本地成绩记录；完成时 reportScore("typing", speed) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜。
+  主题：body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步（只有明确保存 light 才不加 dark-mode，默认深色），紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
+  依赖：head 共享 site-config.js、gate.js、site-icons.css 与带 data-auto-icons 的 site-icons.js（完成文案里的礼花图标字符会按白名单自动换成原创图标，文字不变）；共享样式 bg.css、responsive.css、site-system.css；尾部 site-shell.js；成绩依赖 report.js（reportScore）；
+    startTest()/showResult() 用到的 MMTransition.swap 为可选增强（mm-transitions.js 未注入或减弱动效时直接执行/写文本）；主要 DOM 为目标文字 #text、输入框 textarea#input、结果行 #result，「开始测试」按钮在 onclick 中调用 startTest()。
+  修改：改后同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME；不要改动目标文案、精确匹配规则、最小计时保护或游戏 id "typing"；只补注释时不要重排/格式化。
 -->
 
 <head>

@@ -1,54 +1,16 @@
 <!DOCTYPE html>
 <!--
-============================================================================
-文件：camera-test/tests/device.html —— ℹ️「设备信息」测试页（只读展示浏览器能获取的设备 / 系统 / 权限状态）
-============================================================================
-【用途】把浏览器已经向当前网页公开的环境信息集中展示成六张卡片，方便核对设备与浏览器能力：
-  ① 基本信息：设备平台 #platform、浏览器 #browser、语言 #language、时区 #timezone、在线状态 #online；
-  ② 屏幕信息：CSS 分辨率 #screenSize、设备像素比 #dpr、根据 DPR 估算的设备像素 #physicalEstimate、
-     窗口尺寸 #windowSize、颜色深度 #colorDepth、屏幕方向 #orientation；
-  ③ 性能信息：CPU 逻辑核心数 #cores、设备内存估算 #memory；
-  ④ API 支持：摄像头 #camera、麦克风 #microphone（这两个显示的是权限状态，不是硬件或用没在用）、
-     手柄 #gamepad、振动 #vibration、触摸 #touch、地理定位 #geolocation、电池 API #batteryAPI；
-  ⑤ 浏览器能力：localStorage #localStorage、sessionStorage #sessionStorage、Cookie #cookie、Service Worker #serviceWorker；
-  ⑥ User Agent 原文 #userAgent。底部「🔄 刷新设备信息」用 location.reload() 重新执行整页检测。
-【依赖的脚本与样式】（按加载顺序）
-  · /site-config.js?v=11：head 最前面的站点配置脚本（运行模式、尽早恢复主题等）。
-  · ../hardware.css：camera-test 目录共享样式（返回按钮、深色通用兜底；独立于 hardware-lab/）。
-    注意本页引用顺序和本目录其它测试页不同：它在第 1 段内联样式之前引入，所以不带 !important 的同名规则
-    以内联基础样式为准；带 !important 的深色规则与后面第 2 段覆盖层仍生效。
-  · 内联样式第 1 段：本页基础布局（卡片、条目、状态颜色 .ok/.no/.warn、深色基础配色）。
-  · 内联样式第 2 段：「深色模式·黑调覆盖层」，位于共享样式与基础样式之后，统一主站深调色（!important）。
-  · /site-system.css?v=29：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=37（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
-  · 内联主脚本：一次同步采集 + 若干异步 / 事件更新（见脚本开头文件级说明）。
-【主要 DOM id】上列 25 个读数节点全部由内联脚本的 set(id, text, type) 写入；type 为 "" / "ok" / "no" / "warn"，
-  对应 .value 叠加绿 / 红 / 橙状态色。按钮「刷新」用 location.reload()，返回按钮 .hardware-back 跳回 ../index.html。
-  脚本没有用到 #status。
-【权限与隐私】
-  · 本页不调用 getUserMedia、geolocation.getCurrentPosition、navigator.vibrate、getGamepads 等会使用硬件或弹授权
-    的接口；摄像头 / 麦克风只通过 Permissions API（navigator.permissions.query）读取当前授权状态，不会触发授权
-    弹窗，也不访问图像或声音；看到「已允许」并不代表设备正在采集，只代表站点此前被授予过权限。用户拒绝 /
-    未询问 / 浏览器不支持查询分别有对应文案，查询异常回退为「无法获取权限状态」。
-  · 存储能力检测 testStorage() 会向 localStorage / sessionStorage 临时写入一个专用键 "__device_test__" 再立刻删除，
-    用来判断可写；不读取、不覆盖、不清除站点的主题或其它业务数据，不保留测试数据。Cookie 只读 navigator.cookieEnabled
-    布尔值，不读写 document.cookie；Service Worker 只用 in 判断接口存在，不注册、不拦截请求。
-  · 电池 API 检测到支持才调用 navigator.getBattery() 读取电量和充电状态并订阅两个事件；不支持显示「不可用」，
-    支持但读取失败显示「支持但无法读取」。
-  · 页面只在本地读 localStorage 的 "theme" 键显示深色模式（不写），只改自身 DOM，不发送网络请求、不上报、不保存
-    任何采集结果。navigator.onLine / online 事件只表示浏览器估计的联网状态，不等于互联网真实可达。
-  · 浏览器可能对部分字段做隐私模糊或直接不提供：deviceMemory 只有部分 Chromium 系浏览器有；hardwareConcurrency、
-    screen.width、devicePixelRatio、UA 等都可能是近似值或可被伪造，本页如实展示，不做硬件真伪判断。
-【修改注意点】
-  · 各卡片静态 HTML 已写好中文标签与占位「检测中…」（#userAgent 也含内联 style），脚本按 id 填 textContent；
-    新增字段要同时加 HTML 节点与 set() 调用，删除 / 改名 id 前先查脚本引用。set() 的 type 只能是 ''、'ok'、'no'
-    或 'warn' 才能匹配对应样式类。
-  · detectBrowser() 依赖 UA 子串顺序：Edg/ 必须先于 Chrome/ 判断（Edge 的 UA 同时含 Chrome/ 与 Safari/）；
-    Safari/ 还要排除 Chrome/。UA 可被修改，识别不到时返回「未知浏览器」，不要把它当安全判断依据。
-  · 屏幕方向屏幕像素估算等依赖较新接口，代码已有 try/catch 或存在性判断；改这些分支时不要去掉兜底。
-  · 只改本页，不要和 hardware-lab/ 下的设备页或本目录其它测试页同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME
-    由全站统一维护（注释不代替版本递增）。原始文件约 1055 行、CRLF 行尾；脚本注释禁止出现 script 结束标签。
-============================================================================
+  文件：camera-test/tests/device.html —— camera-test 硬件测试目录的「设备信息」页，只读展示浏览器能获取的设备、系统与权限状态。
+  六张卡片：① 基本信息 #platform #browser #language #timezone #online；② 屏幕 #screenSize #dpr #physicalEstimate #windowSize #colorDepth #orientation；
+  ③ 性能 #cores #memory；④ API 支持 #camera #microphone（显示权限状态，不是硬件或用没在用）、#gamepad #vibration #touch #geolocation #batteryAPI；
+  ⑤ 浏览器能力 #localStorage #sessionStorage #cookie #serviceWorker；⑥ User Agent 原文 #userAgent；底部「刷新设备信息」用 location.reload() 重新检测。
+  依赖资源（按加载顺序）：/site-config.js?v=11、../hardware.css（独立于 hardware-lab/，本页在首段内联样式之前引入）、两段内联样式、/site-system.css?v=29、/site-shell.js?v=37；检测逻辑在内联主脚本。
+  流程：一次同步采集 + 若干异步/事件更新；set(id, text, type) 写 25 个读数节点（type 为 ""、"ok"、"no"、"warn"，对应 .value 叠加绿/红/橙状态色）；按钮「刷新」用 location.reload()；.hardware-back 跳回 ../index.html；没有用到 #status。
+  权限与隐私：不调用 getUserMedia、geolocation.getCurrentPosition、navigator.vibrate、getGamepads 等使用硬件或弹授权的接口；摄像头/麦克风只通过 navigator.permissions.query 读授权状态，不触发授权弹窗、不访问图像或声音（「已允许」只表示站点此前被授权过）。
+  存储检测 testStorage() 临时写 "__device_test__" 再删除，不读取/覆盖站点数据；Cookie 只读 navigator.cookieEnabled；Service Worker 只用 in 判断存在；电池支持才调用 navigator.getBattery() 读电量/充电状态并订阅事件；页面只读 localStorage 的 theme 显示深色，不写存储、不发网络请求、不上传。
+  浏览器可能对部分字段做隐私模糊或直接不提供（deviceMemory、hardwareConcurrency、screen.width、DPR、UA 等），本页如实展示，不做硬件真伪判断；navigator.onLine/online 事件只表示浏览器估计的联网状态。
+  修改注意：新增字段要同时加 HTML 节点与 set() 调用；set() 的 type 只能是 ""、"ok"、"no"、"warn"；detectBrowser() 依赖 UA 子串顺序（Edg/ 先于 Chrome/，Safari/ 要排除 Chrome/），识别不到返回「未知浏览器」，不能当安全依据；改分支不要去掉 try/catch 与存在性兜底。
+  只改本页，不要和 hardware-lab/ 或本目录其它测试页同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME 由全站统一维护（注释不代替版本递增）；脚本注释禁止出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
 
@@ -368,7 +330,7 @@ button, .hardware-back{min-height:44px;}
 <div id="timezone" class="value">检测中…</div>
 </div>
 
-<!-- #online：初次来自 navigator.onLine（true 写「🟢 在线」并加 ok 色，false 写「🔴 离线」并加 no 色）；
+<!-- #online：初次来自 navigator.onLine（true 写「在线」并加 ok 色，false 写「离线」并加 no 色）；
      之后 window 的 online / offline 事件会把这里改成实时状态。只是浏览器的联网估计，不代表目标网站可达。 -->
 <div class="item">
 <div class="label">在线状态</div>
@@ -463,7 +425,7 @@ button, .hardware-back{min-height:44px;}
 
 <h2><img class="mm-emoji-icon" src="/assets/icons/icon-game-merge.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> API 支持</h2>
 
-<!-- #camera：checkPermission("camera","camera") 的结果。文案：🟢 已允许(ok) / 🔴 已拒绝(no) / 🟡 未询问(warn)；
+<!-- #camera：checkPermission("camera","camera") 的结果。文案：「已允许」(ok) / 「已拒绝」(no) / 「未询问」(warn)；
      浏览器不支持查询权限写「浏览器不提供权限状态」(warn)，查询抛错写「无法获取权限状态」(warn)。只表示站点权限，不表示摄像头正在使用。 -->
 <div class="item">
 <div class="label">摄像头</div>
@@ -501,7 +463,7 @@ button, .hardware-back{min-height:44px;}
 </div>
 
 <!-- #batteryAPI：先按 "getBattery" in navigator 用 yesNo() 写「可用 / 不可用」；若支持，随后 getBattery() 成功后
-     改写成「NN% ⚡ 充电中」或「NN% 🔋 放电中」(ok)，失败则写「支持但无法读取」(warn)。 -->
+     改写成「NN% 充电中」或「NN% 放电中」(ok)，失败则写「支持但无法读取」(warn)。 -->
 <div class="item">
 <div class="label">电池 API</div>
 <div id="batteryAPI" class="value">检测中…</div>
@@ -573,7 +535,7 @@ color:#595959;
 
 </div>
 
-<!-- 区块：操作按钮。「🔄 刷新设备信息」→ location.reload() 重新加载整页并重新执行全部检测（不做局部刷新）；
+<!-- 区块：操作按钮。「刷新设备信息」→ location.reload() 重新加载整页并重新执行全部检测（不做局部刷新）；
      「← 返回硬件大厅」是 .hardware-back 浮动按钮，内联跳转到 ../index.html，共享外壳启用时由顶栏导航替代。 -->
 <button onclick="location.reload()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 刷新设备信息
@@ -788,7 +750,7 @@ try{
 }
 
 // #online：初次用 navigator.onLine 同步判断（true 真在线，false 离线），文字与状态色各做一次同样条件的三元选择：
-// 在线 → 「🟢 在线」+ ok 绿色；离线 → 「🔴 离线」+ no 红色。这个值是浏览器对网络是否在线的粗略估计，
+// 在线 → 「在线」+ ok 绿色；离线 → 「离线」+ no 红色。这个值是浏览器对网络是否在线的粗略估计，
 // 不等于能不能连到本网站；之后由脚本末尾注册的 online / offline 事件实时改写。
 set(
     "online",
@@ -995,7 +957,7 @@ set(
 );
 
 // #batteryAPI：先按 batteryAPI 接口存在性写初值「可用 / 不可用」。若支持，脚本末尾的 getBattery() 异步 .then
-// 会把这里覆盖成「NN% ⚡ 充电中」或「NN% 🔋 放电中」(ok)；读取失败覆盖成「支持但无法读取」(warn)。
+// 会把这里覆盖成「NN% 充电中」或「NN% 放电中」(ok)；读取失败覆盖成「支持但无法读取」(warn)。
 result =
     yesNo(batteryAPI);
 
@@ -1053,7 +1015,7 @@ async function checkPermission(
         /**
          * 权限状态的内部刷新回调（命名函数，闭包捕获外层 result 与 element）。无参数、无返回值。
          * @sideeffect 依据 result.state 调用 set() 更新 element 指定节点的文案与状态色：
-         *   "granted" →「🟢 已允许」/ok；"denied" →「🔴 已拒绝」/no；其它（标准值 "prompt"，尚未决定）→「🟡 未询问」/warn。
+         *   "granted" →「已允许」/ok；"denied" →「已拒绝」/no；其它（标准值 "prompt"，尚未决定）→「未询问」/warn。
          *   只表示站点的授权状态，不表示摄像头 / 麦克风此刻正在被采集。
          */
         function update(){
@@ -1274,7 +1236,7 @@ if(
                     ) +
                     "%";
 
-                // 充电状态标记：battery.charging 为 true 追加 " ⚡ 充电中"，否则追加 " 🔋 放电中"。
+                // 充电状态标记：battery.charging 为 true 追加「充电中」，否则追加「放电中」（界面文案分别带闪电/电池图标）。
                 // 这里的文案与独立电池页 battery.html 的「正在充电 / 正在放电」不同，本页是紧凑的一行摘要。
                 if(
                     battery.charging
@@ -1345,7 +1307,7 @@ window.addEventListener(
     "online",
     () => {
 
-        // online 事件：恢复在线 → 写「🟢 在线」并设为 ok 绿色。
+        // online 事件：恢复在线 → 写「在线」并设为 ok 绿色。
         set(
             "online",
             "🟢 在线",
@@ -1359,7 +1321,7 @@ window.addEventListener(
     "offline",
     () => {
 
-        // offline 事件：变为离线 → 写「🔴 离线」并设为 no 红色。
+        // offline 事件：变为离线 → 写「离线」并设为 no 红色。
         set(
             "online",
             "🔴 离线",

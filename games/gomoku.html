@@ -1,32 +1,16 @@
 <!DOCTYPE html>
 
-<!-- ============================================================
-     文件头｜五子棋（Gomoku / 连珠，games/gomoku.html）
-
-     【玩法与胜负】15×15 棋盘，黑先，双方轮流落子；任意方向（横/竖/两条对角线）连成 5 枚及以上即胜
-       （含长连，不处理禁手）。每落一子后 checkWin(x, y, 玩家) 以落子点为中心，用 countLine 统计四个方向
-       正反两段同色连续子，合计 ≥ 5 判胜。判胜后置 gameEnd、recordWin 记该模式胜场、黑棋（玩家）获胜时
-       addScore() → reportScore("gomoku", 累计黑棋胜场)，最后 alert 提示获胜方。
-     【AI 模式】双人模式本地轮流；普通AI（ai）轮到白棋时用 Minimax + Alpha-Beta 剪枝 + 局面评估走子；
-       职业AI（pro）依赖 proAI.js，若 proAIMove 未定义则降级为普通AI。AI 模式玩家执黑(1)、AI 执白(2)；
-       AI 思考时点击不落子，重开会撤销未执行的 AI 定时器。
-     【数据约定】board[i][j]：0 空、1 黑、2 白（i 行、j 列，15×15）；统计按模式分桶保存在
-       localStorage["gomoku_stats_v2"]；成绩只通过 reportScore() 上报，没有其它远程 POST 链路。
-
-     【入口与依赖】从 index.html、games.html 的「五子棋」卡片进入；无构建步骤。
-       共享脚本：/site-config.js?v=11、/gate.js?v=6（访问校验生成物，源文件 device-check.js + anti-bot.js，不手改）、
-       report.js?v=8（全局 reportScore）、proAI.js?v=2（全局 proAIMove）、/site-shell.js?v=37（defer）。
-       样式：bg.css?v=8、responsive.css?v=4、site-system.css?v=29；内联样式只负责本页布局、棋盘与深色覆盖。
-       DOM：#mode 模式提示、#info 回合/思考提示、#stats 当前模式胜场；#board 由脚本生成 15×15 个 .cell，
-       格内插入 .piece.black-piece/.white-piece；#board-wrapper 只做毛玻璃底与间距；按钮内联 onclick 调用
-       setMode / toggleAIFirst / restart / resetStats。
-       几何：每个 .cell 的中心就是横竖线交叉点与星位（.cell.star）位置；#board 背景 tile 在每个 .cell 的 50%
-       处画线，棋子由 flex 居中在格心，点击某格即取最近的交叉点。
-
-     【修改注意】只补注释时不要重排/格式化；黑=1、白=2 是约定，proAI.js 当前也把 1 当玩家（黑）、2 当 AI（白）。
-       AI 搜索很吃 CPU，aiTimeout=10000ms 是思考上限；局面评估/搜索未找到落点时 aiMove 有兜底评分，不要删。
-       改被引用资源版本时按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME；本页不缓存棋局，刷新即重开。
-     ============================================================ -->
+<!--
+  games/gomoku.html：五子棋（Gomoku / 连珠）页面，15×15 棋盘、黑先，入口为 index.html、games.html 的「五子棋」卡片；无构建步骤。
+  玩法与胜负：双方轮流落子；任意方向（横/竖/两条对角线）连成 5 枚及以上即胜（含长连，不处理禁手）；每落一子后 checkWin(x, y, 玩家) 以落子点为中心用 countLine 统计四个方向正反两段同色连续子，合计 ≥ 5 判胜；
+    判胜后置 gameEnd、recordWin 记该模式胜场，黑棋（玩家）获胜时 addScore() → reportScore("gomoku", 累计黑棋胜场)，最后 alert 提示获胜方。
+  模式与 AI：双人模式本地轮流；普通AI（ai）轮到白棋时用 Minimax + Alpha-Beta 剪枝 + 局面评估走子；职业AI（pro）依赖 proAI.js，若 proAIMove 未定义则降级为普通AI；AI 模式玩家执黑(1)、AI 执白(2)，AI 思考时点击不落子，重开会撤销未执行的 AI 定时器。
+  数据约定：board[i][j]：0 空、1 黑、2 白（i 行、j 列，15×15）；统计按模式分桶保存在 localStorage["gomoku_stats_v2"]；成绩只通过 reportScore() 上报，没有其它远程 POST 链路。
+  DOM 与依赖：#mode 模式提示、#info 回合/思考提示、#stats 当前模式胜场；#board 由脚本生成 15×15 个 .cell，格内插入 .piece.black-piece/.white-piece；#board-wrapper 做毛玻璃底与间距；按钮内联 onclick 调 setMode / toggleAIFirst / restart / resetStats；
+    每个 .cell 的中心就是横竖线交叉点与星位（.cell.star）位置；共享脚本 /site-config.js、/gate.js（生成物不手改）、report.js、proAI.js、/site-shell.js，样式 bg.css、responsive.css、site-system.css，内联样式只负责本页布局、棋盘与深色覆盖。
+  修改：只补注释时不要重排/格式化；黑=1、白=2 是约定（proAI.js 当前也把 1 当玩家黑、2 当 AI 白）；AI 搜索很吃 CPU，aiTimeout=10000ms 是思考上限；局面评估/搜索未找到落点时 aiMove 有兜底评分，不要删；
+    改被引用资源版本时按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME；本页不缓存棋局，刷新即重开。
+-->
 <html lang="zh-CN">
 
 <head>

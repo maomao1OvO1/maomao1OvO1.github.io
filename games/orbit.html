@@ -1,33 +1,14 @@
 <!DOCTYPE html>
-<!-- ============================================================
-     文件头｜星轨 · 引力弹弓（games/orbit.html）
-
-     【玩法】按住飞船往后拖蓄力 → 松手沿反方向发射 → 行星引力让航线弯曲 → 撞进青色目标环。
-       每关有总发射次数 shots；用弹数 ≤ par 得 3 星，par+1 得 2 星，其余 1 星；次数耗尽仍未命中即失败。
-       历史最好星数按关卡保存在浏览器 localStorage，刷新不丢。
-
-     【入口 / 依赖】当前 games.html 游戏大厅与 index.html 首页都没有 orbit.html 的链接或卡片，它是可直接打开的独立
-       小游戏：/games/orbit.html（可加 ?lv=0..14 选关），不属于大厅那 8 张卡；纯单文件，无需构建。
-       · 共享资源：/site-config.js?v=11（站点配置，并在支持的浏览器上动态注入 /js/mm-transitions.js?v=5）、
-         /site-system.css?v=29（.mm-back-home 等全站外壳）、/site-icons.css?v=4 与 /site-icons.js?v=2
-         （script 标签没有 data-auto-icons）。
-       · loadLevel()/showPanel()/hidePanel() 使用的 window.MMTransition 来自 mm-transitions.js；未注入、
-         脚本加载失败或用户开启减弱动效时，这些函数跳过过渡直接改状态/显示。
-       · 本页不加载任何第三方库、图片、字体或音频；画面全由 Canvas 2D 现画，音效由 Web Audio 合成。
-
-     【DOM 约定（脚本只操作这些 id）】
-       #cv 画布；#lvName 关卡名；#dots 次数圆点；#slowBtn 慢动作开关；#retryBtn 重来；#tip 底部提示；
-       #panel 结算浮层（.show 才显示）；#pTitle / #pStars / #pDesc / #pLeft（重玩本关）/ #pRight（下一关）。
-
-     【数据流】LEVELS（只读关卡表）→ loadLevel(i) 复制到 S.lv → loop() 每帧推进物理并重绘；
-       S.best ←→ localStorage["orbit.best"]（JSON：{关卡下标: 最高星数}）；无网络请求。
-
-     【主要流程】resize 适配 → 指针按在飞船附近起拖生成预测线 → 松手 fire() 扣次数进入飞行 →
-       stepPhysics() 判命中 win() / 撞星 crash() / 出界 miss() → 弹结算或回起点继续 → 按钮重开或下一关。
-
-     【修改注意】只补注释时不要重排/格式化；物理与坐标一律用 0~1 归一化，命中半径 0.035 同时用于判定与绘制，
-       改一个必须评估另一处；改到共享资源的版本参数 ?v= 时要按站点约定同步 sw.js 的 CACHE_NAME。
-     ============================================================ -->
+<!--
+  games/orbit.html：星轨 · 引力弹弓（独立小游戏页，可直接打开 /games/orbit.html，可加 ?lv=0..14 选关；当前 games.html 与 index.html 都没有入口卡片，纯单文件无需构建）。
+  玩法：按住飞船往后拖蓄力 → 松手沿反方向发射 → 行星引力让航线弯曲 → 撞进青色目标环；每关有总发射次数 shots；用弹数 ≤ par 得 3 星，par+1 得 2 星，其余 1 星；次数耗尽仍未命中即失败；历史最好星数按关卡存 localStorage["orbit.best"]（JSON {关卡下标: 最高星数}），刷新不丢。
+  依赖：共享 /site-config.js（并在支持的浏览器上动态注入 /js/mm-transitions.js）、/site-system.css（.mm-back-home 等全站外壳）、/site-icons.css 与 /site-icons.js（没有 data-auto-icons）；本页不加载第三方库、图片、字体或音频，画面全由 Canvas 2D 现画，音效由 Web Audio 合成。
+  过渡：loadLevel()/showPanel()/hidePanel() 使用的 window.MMTransition 来自 mm-transitions.js；未注入、加载失败或用户开启减弱动效时跳过过渡直接改状态/显示。
+  DOM：#cv 画布、#lvName 关卡名、#dots 次数圆点、#slowBtn 慢动作开关、#retryBtn 重来、#tip 底部提示、#panel 结算浮层（.show 才显示）、#pTitle / #pStars / #pDesc / #pLeft（重玩本关）/ #pRight（下一关）。
+  数据流：LEVELS（只读关卡表）→ loadLevel(i) 复制到 S.lv → loop() 每帧推进物理并重绘；S.best ←→ localStorage["orbit.best"]；无网络请求。
+  流程：resize 适配 → 指针按在飞船附近起拖生成预测线 → 松手 fire() 扣次数进入飞行 → stepPhysics() 判命中 win() / 撞星 crash() / 出界 miss() → 弹结算或回起点继续 → 按钮重开或下一关。
+  修改：只补注释时不要重排/格式化；物理与坐标一律用 0~1 归一化，命中半径 0.035 同时用于判定与绘制，改一个必须评估另一处；改共享资源版本 ?v= 时按站点约定同步 sw.js 的 CACHE_NAME。
+-->
 <html lang="zh-CN">
 <head>
 <!-- 区块：页头与共享资源 —— /site-config.js 站点配置；viewport 允许用户双指缩放（无障碍 P1-9：去掉 maximum-scale/user-scalable=no，低视力用户可放大查看）；
@@ -606,7 +587,7 @@ function drawTrails() {
       ctx.stroke();
     }
   }
-  // 预测轨迹（虚线）—— 这是这个游戏最要紧的东西：它让你「先算清楚再松手」
+  // 预测轨迹（虚线）—— 这是这个游戏最要紧的东西：便于玩家先算清轨迹再松手
   if (S.predict.length > 1) {
     ctx.save();
     ctx.setLineDash([7, 8]);

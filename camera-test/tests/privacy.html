@@ -1,46 +1,19 @@
 <!DOCTYPE html>
-<!-- ============================================================================
-     文件：camera-test/tests/privacy.html —— 浏览器指纹 / 隐私暴露面演示页（星屑小站 · 硬件测试目录）
-     ============================================================================
-     【用途】分两段展示一个网站仅靠浏览器就能拿到什么：
-            1) 免授权部分（页面加载即自动读取并显示）：UA 推断的浏览器/系统/平台/语言/时区/在线状态/来源页；
-               屏幕分辨率、DPR、色深、屏幕方向、窗口尺寸；CPU 逻辑核心、设备内存、最大触点数；
-               Canvas 绘制结果的 FNV-1a 哈希、WebGL 显卡/渲染器名、WebGL 是否存在；本地/会话存储与 Cookie 是否可用；
-               系统深色与减少动态偏好；Network Information 的估算网络类型/下行/RTT/省流；
-               WebRTC 的 ICE 候选中暴露的 IPv4；Navigation Timing 耗时；以及一组“能力是否存在”的探测。
-            2) 需授权部分（点「一键授权并检测」后逐项请求）：地理位置、摄像头、麦克风（含实时电平条）、通知、
-               剪贴板、电池、蓝牙、USB、串口、屏幕常亮、MIDI、屏幕共享、本地文件、联系人、HID、分享、持久存储；
-               每项结果写入对应状态行；页面还显示摄像头预览与麦克风音量条。点「停止获取」停掉摄像头/麦克风等。
-     【依赖】/site-config.js?v=11（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
-            /site-system.css?v=29（主站样式体系）、/site-shell.js?v=37（defer 的共享外壳）。
-            本页没有独立 JS 文件；两块内联 style 与一个内联 script 都在文件内。
-     【主要 DOM】免授权读数 id：browser os platform language languages timezone online referrer（基础信息）、
-            screenSize dpr colorDepth orientation windowSize（屏幕）、cores memory touchPoints（设备性能）、
-            canvasFp gpu webgl（指纹）、localStorage sessionStorage cookie（存储）、darkPref reduceMotion（偏好）、
-            netType downlink rtt saveData localIP（网络）、loadTime dnsTime ttfb domTime（性能）、
-            capVibrate capFullscreen capClipboard capBluetooth capUsb capSerial capNfc capNotif capSW webdriver dnt histLen
-            （更多能力/自动化/DNT/历史条数）。授权结果 id：#perm-status（总状态）、geo camera mic notif clipboard
-            battery bt usb serial wake midi screen file contacts hid share persist；#cameraVideo（预览，默认隐藏）、
-            #audioBar（电平条内部的 .bar 宽度）、#micHint（麦克风提示）。
-            按钮：.danger「一键授权并检测」→ authorizeAll()；.stop「停止获取」→ stopAll()；
-            「重新检测」→ location.reload()；button.hardware-back → ../index.html。
-     【权限与隐私（务必读懂）】
-            · 免授权部分只读取浏览器公开属性并显示在本页，不把这些结果上传、也不落盘保存。Canvas 指纹只算哈希，
-              原始图像不发送。testStorage() 会临时写入并立刻删除 localStorage/sessionStorage 的 __privacy_test__ 键。
-              getLocalIP() 用空 iceServers 的 RTCPeerConnection 收集本机候选地址，仅在本机显示，约 1.5 秒后 close()。
-            · 授权部分会真实弹出浏览器的权限/设备选择对话框，授予后页面可以取流、读剪贴板、选文件/设备/联系人等；
-              所有结果仍只写入当前 DOM，不上传服务器。摄像头与麦克风的 MediaStream 存在 activeStreams 里，麦克风另用
-              WebAudio 的 AnalyserNode 算实时平均音量（不录音、不保存）。屏幕共享拿到流后立即 stop 所有轨道。
-              用户拒绝、取消或浏览器不支持时，各 grant 函数会 catch 并写入红色/黄色文案，不中断后续项目的请求。
-            · 「停止获取」只停止摄像头/麦克风的轨道、音量循环/音频上下文、摄像头预览与 geo 状态文字；不会撤销
-              已经授予的浏览器权限（通知、蓝牙、USB、串口、HID、联系人、剪贴板、文件等仍由浏览器设置管理），
-              也没有保存 wakeLock/MIDI 的引用，stopAll 无法主动释放它们。要彻底撤回权限请用浏览器的站点权限设置或刷新。
-     【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；保留所有 ?v=、链接、文案。
-            主题只读 localStorage 的 theme 键，不兼容 darkMode；若存储被禁用或读取抛错，后续自动检测脚本会中断。
-            set(id, text, type) 会把元素的 className 重写为 "value " + 状态类（ok 绿 / no 红 / warn 黄），新增 DOM
-            时不要依赖元素上其他 class。末尾的黑调覆盖层带 !important，会再统一部分深色颜色（如 .note、按钮）。
-            内联脚本与内联事件属性的注释里绝不能出现 script 结束标签字面量；文件保持 CRLF 行尾。
-     ============================================================================ -->
+<!--
+  文件：camera-test/tests/privacy.html —— camera-test 硬件测试目录的浏览器指纹 / 隐私暴露面演示页；独立页面，两块内联 style 与一个内联 script 都在文件内。
+  免授权部分（页面加载即自动读取并显示）：UA 推断的浏览器/系统/平台/语言/时区/在线状态/来源页；屏幕分辨率、DPR、色深、方向、窗口尺寸；CPU 逻辑核心、设备内存、最大触点数；
+  Canvas 绘制结果的 FNV-1a 哈希、WebGL 显卡/渲染器名与是否存在；本地/会话存储与 Cookie 可用性；系统深色与减少动态偏好；Network Information 的网络类型/下行/RTT/省流；WebRTC ICE 候选中的 IPv4；Navigation Timing 耗时；一组能力存在性探测。
+  授权部分（点「一键授权并检测」后逐项请求）：地理位置、摄像头、麦克风（含实时电平条）、通知、剪贴板、电池、蓝牙、USB、串口、屏幕常亮、MIDI、屏幕共享、本地文件、联系人、HID、分享、持久存储；每项结果写入对应状态行；页面还显示摄像头预览与麦克风音量条；点「停止获取」停掉摄像头/麦克风等。
+  依赖资源：/site-config.js?v=11、../hardware.css、/site-system.css?v=29、/site-shell.js?v=37。
+  主要 DOM：免授权读数 #browser #os #platform #language #languages #timezone #online #referrer、#screenSize #dpr #colorDepth #orientation #windowSize、#cores #memory #touchPoints、#canvasFp #gpu #webgl、
+  #localStorage #sessionStorage #cookie、#darkPref #reduceMotion、#netType #downlink #rtt #saveData #localIP、#loadTime #dnsTime #ttfb #domTime、#capVibrate #capFullscreen #capClipboard #capBluetooth #capUsb #capSerial #capNfc #capNotif #capSW #webdriver #dnt #histLen；
+  授权结果 #perm-status 与 #geo #camera #mic #notif #clipboard #battery #bt #usb #serial #wake #midi #screen #file #contacts #hid #share #persist；#cameraVideo（默认隐藏）、#audioBar（.meter 内 .bar 的宽度）、#micHint；按钮：「一键授权并检测」→ authorizeAll()，「停止获取」→ stopAll()，「重新检测」→ location.reload()，button.hardware-back → ../index.html。
+  权限与隐私：免授权部分只读取浏览器公开属性并显示在本页，不上传、不落盘；Canvas 指纹只算哈希，原始图像不发送；testStorage() 临时写删 __privacy_test__；getLocalIP() 用空 iceServers 的 RTCPeerConnection 收集本机候选地址，仅本机显示，约 1.5 秒后 close()。
+  授权部分会真实弹权限/设备选择框；所有结果仍只写当前 DOM，不上传；摄像头与麦克风 MediaStream 存在 activeStreams，麦克风另用 WebAudio 的 AnalyserNode 算平均音量（不录音、不保存）；屏幕共享拿到流后立即 stop 所有轨道；用户拒绝/取消/不支持时各 grant 函数 catch 并写红/黄文案，不中断后续。
+  「停止获取」只停止摄像头/麦克风轨道、音量循环/音频上下文、摄像头预览与 geo 状态文字，不撤销浏览器已记住的权限，也没有保存 wakeLock/MIDI 的引用；要彻底撤回权限用浏览器站点设置或刷新。
+  修改注意：这是 camera-test 独立页面，不要和 hardware-lab 目录同步；保留所有 ?v=、链接、文案；主题只读 localStorage 的 theme 键，不兼容 darkMode，存储被禁用或读取抛错会中断后续自动检测脚本；
+  set(id, text, type) 会把元素 className 重写为 "value " + 状态类（ok/no/warn），新增 DOM 时不要依赖元素上其他 class；末尾黑调覆盖层带 !important；内联脚本与事件属性的注释里绝不能出现 script 结束标签字面量。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -600,10 +573,10 @@ button, .hardware-back{min-height:44px;}
 <!-- 授权总状态行 #perm-status：初始橙字“尚未授权，点击上方"一键授权"开始”，被 set() 重写文本与 class。 -->
 <div id="perm-status" class="value warn">尚未授权，点击上方"一键授权"开始</div>
 
-<!-- 区块：17 项授权结果状态行（.item 列表，自上而下）：📍地理位置 #geo、📷摄像头 #camera、🎤麦克风 #mic、
-     🔔通知 #notif、📋剪贴板 #clipboard、🔋电池 #battery、📶蓝牙 #bt、🔌USB #usb、🔧串口 #serial、🌙屏幕常亮 #wake、
-     🎹MIDI #midi、📺屏幕录制 #screen、📁本地文件 #file、👥联系人 #contacts、🖱️HID设备 #hid、🔗网页分享 #share、
-     💾持久存储 #persist。每一项初始为“未请求”，点击一键授权后由对应 grant 函数逐项改成成功/拒绝/不支持等文案。 -->
+<!-- 区块：17 项授权结果状态行（.item 列表，自上而下）：地理位置 #geo、摄像头 #camera、麦克风 #mic、
+     通知 #notif、剪贴板 #clipboard、电池 #battery、蓝牙 #bt、USB #usb、串口 #serial、屏幕常亮 #wake、
+     MIDI #midi、屏幕录制 #screen、本地文件 #file、联系人 #contacts、HID设备 #hid、网页分享 #share、
+     持久存储 #persist。每一项初始为“未请求”，点击一键授权后由对应 grant 函数逐项改成成功/拒绝/不支持等文案。 -->
 <div class="item"><div class="label"><img class="mm-emoji-icon" src="/assets/icons/icon-ui-location.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 地理位置</div><div id="geo" class="value">未请求</div></div>
 
 <div class="item"><div class="label"><img class="mm-emoji-icon" src="/assets/icons/icon-media-camera.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 摄像头</div><div id="camera" class="value">未请求</div></div>
@@ -630,7 +603,7 @@ button, .hardware-back{min-height:44px;}
 
 <!-- 区块：麦克风电平条（.meter 槽 + #audioBar.bar 绿色填充）与下方提示 #micHint。
      grantMic() 用 WebAudio AnalyserNode 计算实时平均频谱能量，每帧把 #audioBar 的 style.width 设为 0%～100%；
-     #micHint 初始为空，成功取到麦克风后写“🎤 麦克风正在监听你的声音…”，stopAll() 后清空、宽度归 0%。 -->
+     #micHint 初始为空，成功取到麦克风后显示正在监听的提示（界面文案，带麦克风图标），stopAll() 后清空、宽度归 0%。 -->
 <div class="meter"><div class="bar" id="audioBar"></div></div>
 <div id="micHint" class="value" style="text-align:center;color:#595959;"></div>
 </div>
@@ -986,7 +959,7 @@ function getLocalIP(){
         // onicecandidate：浏览器每发现一个本地候选地址就回调一次。ev.candidate 为空表示本轮收集结束（null），此时不处理。
         pc.onicecandidate = function(ev){
             if(ev.candidate){
-                // candidate.candidate 是形如 "candidate:… UDP … 192.168.1.5 54321 typ host" 的字符串。
+                // candidate.candidate 是形如 "candidate:… UDP … 192.0.2.10 54321 typ host" 的字符串。
                 // 正则 /([0-9]{1,3}\.){3}[0-9]{1,3}/ 匹配四段 1～3 位数字用点分隔的 IPv4；exec 取第一个匹配。
                 // 它不校验每段 ≤255（只做演示性提取），也不识别 mDNS 的 .local 名字或 IPv6 地址。
                 const m = /([0-9]{1,3}\.){3}[0-9]{1,3}/.exec(ev.candidate.candidate);
@@ -1148,7 +1121,7 @@ function grantGeo(){
         // getCurrentPosition(成功回调, 失败回调, 选项对象)：只请求一次位置，不持续监听（所以没用到 watchPosition）。
         navigator.geolocation.getCurrentPosition(
             // 成功回调：pos.coords.latitude/longitude 是十进制度数，toFixed(4) 只显示到小数点后 4 位（约 11 米量级，
-            // 降低在屏幕上暴露的精度）；accuracy 是 95% 置信半径（米），Math.round 取整；拼成 “📍 纬度, 经度 (±精度m)” 绿字。
+            // 降低在屏幕上暴露的精度）；accuracy 是 95% 置信半径（米），Math.round 取整；拼成「纬度, 经度 (±精度m)」（前面带定位图标）绿字。
             // 写入后调用 resolve() 告知 authorizeAll 本项结束。注意用 ok 绿色只表示读取成功，不代表定位误差小。
             function(pos){
                 set("geo", "📍 " + pos.coords.latitude.toFixed(4) + ", " + pos.coords.longitude.toFixed(4) +
@@ -1311,7 +1284,7 @@ async function grantClipboard(){
         // await 浏览器权限检查并读取纯文本；用户拒绝、页面失去焦点（浏览器要求文档处于焦点）或非安全上下文会抛异常。
         const t = await navigator.clipboard.readText();
         // 用三元区分空剪贴板与有内容；有内容只显示前 20 个字符（slice(0, 20)），不把完整内容（可能含敏感信息）铺出来。
-        // 第二阶段：开头的 📋 改用原创记录板徽章；剪贴板文字属于用户内容，包进 data-mm-keep 保持原样，
+        // 第二阶段：开头的剪贴板图标改用原创记录板徽章；剪贴板文字属于用户内容，包进 data-mm-keep 保持原样，
         // 即使里面出现和站点图标相同的 emoji，也不会被本页自动换图助手替换。
         if(t){
             const clipEl = document.getElementById("clipboard");
@@ -1334,7 +1307,7 @@ async function grantClipboard(){
 /*
  * grantBattery —— 通过 Battery Status API 读取一次电池电量与是否充电并显示。
  * 无参数。@returns {Promise<void>} async 函数：不支持时同步返回，其余路径 resolve 为 undefined，异常内部 catch。
- * 副作用：调用 navigator.getBattery() 返回 BatteryManager 快照并写 #battery 文案（🔋 百分数 + ⚡充电中/🔋放电）。
+ * 副作用：调用 navigator.getBattery() 返回 BatteryManager 快照并写 #battery 文案（百分数 + 充电中/放电，界面文案带电池与闪电图标）。
  *        不注册变化监听、不持续跟踪；结果只在本地显示，不上传。许多浏览器（Firefox/Safari）不提供该接口。
  */
 async function grantBattery(){
@@ -1343,7 +1316,7 @@ async function grantBattery(){
     try{
         // await 取得 BatteryManager 对象；它把电量暴露为 level（0～1 的小数）和 charging（布尔值）。
         const b = await navigator.getBattery();
-        // level × 100 再 Math.round 取整成百分数；charging 为 true 显示“⚡充电中”，否则显示“🔋放电”，状态类 ok（仅表示读取成功）。
+        // level × 100 再 Math.round 取整成百分数；charging 为 true 显示「充电中」，否则显示「放电」（前面带电池图标），状态类 ok（仅表示读取成功）。
         set("battery", "🔋 " + Math.round(b.level*100) + "% " + (b.charging ? "⚡充电中" : "🔋放电"), "ok");
     // 接口存在但被权限策略阻止或读取失败时，用黄色“读取失败”提示。
     }catch(e){ set("battery","读取失败","warn"); }

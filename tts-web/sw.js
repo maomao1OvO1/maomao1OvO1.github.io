@@ -1,32 +1,19 @@
-/* 🎙️ 声库网页版 Service Worker：静态资源 + 模型缓存（下载一次，之后离线可用）
- * 【用途】Service Worker（SW，跑在网页后台的代理脚本）替声库网页拦截网络请求：
- *   缓存页面运行所需的 wasm/脚本，并把约 170MB 的离线 TTS 模型留在本机，让第二次打开不再下载、断网也能本地合成。
- *   SW 只负责静态资源缓存与回退，不参与合成，也不会上传任何文本。
- * 【加载/调用方】tts-web/app.js 末尾用 navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }) 注册；
- *   作用域是 tts-web/ 目录（SW 脚本所在目录），只影响该页及其子路径。
- * 【依赖接口】self.addEventListener、caches（Cache Storage，浏览器本地缓存仓库）、clients.claim()、fetch、URL。
- * 【主要流程】
- *   ① install：把 CORE 预缓存清单逐个取回并写入名为 VERSION 的缓存，再 skipWaiting 立即激活新版；
- *   ② activate：删掉旧版本缓存（保留 MODELS_CACHE），再 clients.claim 接管已经打开的页面；
- *   ③ fetch：模型请求走 modelResponse()（缓存优先→网络→写模型缓存，页面取消时中止上游）；
- *      页面导航走「网络优先→断网回退缓存」；其余同源 GET 静态资源走「缓存优先 + 后台刷新」。
- * 【策略术语】cache-first（缓存优先）＝先查本地缓存，命中就直接用、不再上网；network-first（网络优先）＝先上网，
- *   拿到就返回（失败再去缓存找）；stale-while-revalidate（后台刷新）＝先把旧缓存立刻交给页面，同时后台取新版本写入缓存、
- *   下次访问才拿到新版。三种策略的取舍都是“快 / 新 / 省流量”的平衡，下面各分支注释分别说明原因。
- * 【修改注意点】
- *   - 改了页面、app.js、tts-worker.js、wasm 胶水等任意预缓存/静态资源后，必须同步递增 VERSION（当前 tts-web-v42），
- *     并更新 index.html 里引用脚本的 ?v=（app.js?v=33、tts-worker.js?v=24、php2lex.js?v=22 等）以及 app.js 里 Worker 的 ?v=，
- *     否则老访客的浏览器会继续用旧缓存，出现「改了没生效」。CORE 里的 './app.js?v=33' 必须与页面脚本请求的完整 URL 一致
- *     （静态缓存按含查询串的 URL 匹配）；CORE 只列预缓存文件，取消/清理按钮与样式写在内联 HTML/style 里，没有独立 CSS/JS。
- *   - MODELS_CACHE 故意和 VERSION 分开管理：只有模型内容/存放布局变化时才递增它（当前 tts-web-models-v7），
- *     不要跟着每次发版一起改，否则会把用户已下载的 170MB 模型一起清掉，逼他们重新下载；页面「清理模型缓存」也只按
- *     tts-web-models-* 前缀删除模型缓存，不会动 VERSION（tts-web-v42）或主站 maomao-v*。
- *   - 模型请求的取消传播：给上游 fetch 单独建 AbortController，并把交给页面的响应体包一层 ReadableStream，
- *     页面中止读取时 cancel() 里 abort 上游、缓存分支随之失败（不会写入半截数据）；不要改回直接 cache.put(res.clone())。
- *   - CORE 里的每一项都必须真实存在且可访问：addAll 是原子操作，只要有一项失败，本次安装就整体失败、新 SW 不生效。
- *   - 不要随手改动匹配规则或缓存键，否则旧缓存可能匹配不到、白占存储空间。
- */
-const VERSION = 'tts-web-v42';   // 页面壳/运行时缓存版本；本次改动：清理模型缓存确认从旧 <dialog id="clearDialog"> 迁到全站 MMDialog（取消/确认语义不变）；app.js?v=33；模型缓存 MODELS_CACHE 不变
+/* ============================================================================
+ * 文件：tts-web/sw.js —— 声库网页版 Service Worker（离线缓存：静态资源 + 约 170MB 的 TTS 模型）。
+ * 加载方：tts-web/app.js 末尾以 navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }) 注册；
+ *   作用域是 tts-web/ 目录。SW 只负责缓存与回退，不参与合成，也不上传文本。
+ * 依赖接口：self.addEventListener、caches（Cache Storage）、clients.claim()、fetch、URL。
+ * 主流程：install 逐个取回 CORE 预缓存清单写入 VERSION 缓存并 skipWaiting；activate 删除旧版本缓存（保留 MODELS_CACHE）并 clients.claim；
+ *   fetch：模型请求走 modelResponse（缓存优先→网络→写模型缓存，页面取消时中止上游），页面导航走网络优先→断网回退缓存，
+ *   其余同源 GET 走缓存优先 + 后台刷新。addAll 是原子操作，CORE 任一项失败则本次安装整体失败。
+ * 术语：cache-first（缓存优先）、network-first（网络优先）、stale-while-revalidate（先交旧缓存并后台刷新）。
+ * 修改注意：改页面/app.js/tts-worker.js/wasm 等预缓存资源后递增 VERSION（当前 tts-web-v42），并同步 index.html 与
+ *   app.js 中脚本的 ?v=（app.js?v=33、tts-worker.js?v=24、php2lex.js?v=22 等）；CORE 的 './app.js?v=33' 必须与页面请求 URL 完全一致。
+ *   MODELS_CACHE（当前 tts-web-models-v7）与 VERSION 分开管理，只在模型内容或存放布局变化时递增，避免清掉已下载的模型；
+ *   模型请求给上游 fetch 单独建 AbortController，并用 ReadableStream 包装响应体，页面取消时 abort 上游且不写入半截数据。
+ *   不要随手改匹配规则或缓存键，否则旧缓存可能匹配不到；纯注释改动不递增任何版本。
+ * ============================================================================ */
+const VERSION = 'tts-web-v42';   // 页面壳与运行时缓存版本；当前配对 app.js?v=33；模型缓存版本见 MODELS_CACHE
 const MODELS_CACHE = 'tts-web-models-v7';
 /* 预缓存清单 CORE：SW 安装时一次性取回的页面运行骨架。
  * './'、'./index.html' 是页面壳；'./app.js?v=33' 是主线程 UI（与页面引用保持一致）；'./tts-worker.js' 是合成 Worker；

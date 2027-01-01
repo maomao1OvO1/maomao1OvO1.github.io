@@ -1,46 +1,17 @@
 <!DOCTYPE html>
 <!--
-  ============================================================
-  🎮 手柄测试页（hardware-lab/tests/gamepad.html）
-  ------------------------------------------------------------
-  【测试对象】游戏手柄（Gamepad）：连接检测、按键、摇杆、扳机、震动。
-  【使用的浏览器 API（Gamepad API）】
-    - navigator.getGamepads()                读取当前所有手柄
-    - window "gamepadconnected"              手柄连接事件
-    - window "gamepaddisconnected"           手柄断开事件
-    - Gamepad.buttons[i].pressed / .value    按钮是否按下 / 扳机模拟量(0~1)
-    - Gamepad.axes[i]                        摇杆轴数值(-1~1)
-    - Gamepad.vibrationActuator.playEffect() 触发震动（双马达）
-    - actuator.reset()                       停止震动
-  【测试流程】
-    ① 页面加载 → 注册 gamepadconnected / gamepaddisconnected 监听。
-    ② 捕获到连接手柄后，用 getCurrentGamepad() 拿到当前手柄。
-    ③ update() 主循环通过 requestAnimationFrame 每帧轮询手柄状态，
-       刷新按钮高亮、左右摇杆圆点位置、左右扳机填充比例。
-    ④ 震动区：读取输入的秒数，用 vibrationActuator.playEffect("dual-rumble")
-       触发强/弱/双马达震动，或 reset() 停止。
-  【PASS/FAIL 判定】
-    能检测到手柄并实时反馈按键/摇杆/扳机 → 状态显示「手柄已连接」；
-    手柄任何交互能在页面上高亮/移动 → 该项通过；
-    没有手柄时 #status 保持初始的“请连接手柄，然后按任意普通按键”（或断开事件写入的“手柄已断开”），面板停在默认静态外观。
-  【补充：依赖、界面节点、权限与隐私、修改注意】
-    依赖：共享 ../hardware.css?v=2 与 ../../bg.css、/responsive.css、/site-system.css，全站
-    /site-config.js、/gate.js、/site-shell.js；全部业务逻辑与主题处理在本页唯一内联 script。
-    本页独立单页，不依赖 /firebase-config.js；键帽、摇杆和扳机是 DOM/CSS 示意，不加载手柄图片。
-    DOM：status（连接/提示文案）、device（手柄 id）；strongTime/weakTime（震动秒数输入）；
-    按键实际存在 #b0(A)、#b1(B)、#b2(X)、#b3(Y)、#b4(LB)、#b5(RB)、#b8、#b9、#b12~#b15（十字键）；
-    #b6/#b7 没有键帽，分别由 #lt/#rt 填充条通过同一个 buttons 下标读取 value。
-    摇杆 leftDot/rightDot 与 leftValue/rightValue；扳机 lt/rt（填充）与 ltValue/rtValue（百分比）。
-    编号按 W3C Gamepad 标准映射的常见布局，不同系统、浏览器或非标准手柄可能错位。
-    权限与隐私：Gamepad API 通常不弹权限框，但多数浏览器要求先按一下手柄普通按键才派发
-    gamepadconnected 并让手柄出现在 getGamepads()；页面加载本身不会申请权限。部分浏览器可能
-    不支持该 API 或震动扩展（vibrationActuator/playEffect("dual-rumble")），无接口时
-    getVibrationActuator() 用 alert 回退；不支持震动不代表手柄不能用于按键/摇杆测试。
-    页面只在本机内存读取手柄快照，不上传、不保存输入；主题只读取 localStorage 的 theme 键。
-    修改注意：只补注释无需改 ?v=/SW 缓存值；若改共享脚本或样式本身，按全站发布流程同步版本。
-    震动秒数输入由 HTML 的 min/step 提示范围，但 JS 的 Number() 不校验 NaN、负数或过大值；
-    不要擅自改 DOM id 与按钮下标的对应关系，update() 按 b+index 查找键帽；震动时长单位是毫秒。
-  ============================================================
+  文件：hardware-lab/tests/gamepad.html —— 硬件实验室「手柄测试」页。
+  测试对象：Gamepad API —— navigator.getGamepads()、gamepadconnected/gamepaddisconnected 事件、buttons[i].pressed/value、axes[i]、
+  vibrationActuator.playEffect("dual-rumble") 与 reset()。
+  流程：页面加载注册连接/断开监听 → getCurrentGamepad() 取当前手柄 → update() 用 requestAnimationFrame 每帧读取按钮、摇杆和扳机，
+  刷新键帽高亮、左右摇杆圆点和扳机填充；震动区读取输入的秒数，按 strongTime/weakTime 请求双马达震动或停止。
+  依赖资源：../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css，以及 /site-config.js、/gate.js、/site-shell.js；逻辑都在唯一内联脚本。
+  DOM：status、device（手柄 id）、strongTime/weakTime；键帽 #b0～#b5、#b8、#b9、#b12～#b15；扳机 #lt/#rt 与 #ltValue/#rtValue；摇杆 leftDot/rightDot 与 leftValue/rightValue。
+  按钮与摇杆按 W3C Gamepad 标准布局编号，不同系统或非标准手柄可能错位；#b6/#b7 没有键帽，只由 lt/rt 填充条读取 value。
+  权限与隐私：多数浏览器要先按一下手柄普通按键才派发 gamepadconnected；页面不申请权限、不上传、不保存输入，只读 localStorage 的 theme。
+  兼容：无 vibrationActuator/playEffect 时 getVibrationActuator() 用 alert 回退，不代表手柄不能做按键/摇杆测试；震动时长为毫秒。
+  修改注意：不要改 DOM id 与按钮下标的对应关系（update() 按 b + index 查找键帽）；震动秒数由 HTML 的 min/step 提示，脚本直接 Number() 转换，没有校验 NaN/负数/过大值。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本。
 -->
 <html lang="zh-CN">
 
@@ -552,7 +523,7 @@ Y 0.00
 </div>
 
 
-<!-- 区块：菜单/功能键 —— #b8（☰）与 #b9（≡）对应 buttons[8]/buttons[9]，实际功能以浏览器和手柄映射为准。 -->
+<!-- 区块：菜单/功能键 —— #b8（菜单键）与 #b9（功能键）对应 buttons[8]/buttons[9]，实际功能以浏览器和手柄映射为准。 -->
 <div class="row">
 
 <div id="b8" class="key">
@@ -617,7 +588,7 @@ let vibrationBusy = false;  // 一次 playEffect 尚未结束时忽略新的震�
 /* 区块：手柄连接/断开事件 —— connected 保存事件携带的快照；disconnected 按 index 判断是否当前手柄。 */
 /* 手柄连接事件：保存 Gamepad 对象并更新「已连接」状态与设备名 */
 /* 回调说明（匿名 function）：@param {GamepadEvent} event，event.gamepad 是刚连接手柄的快照，含 index/id/buttons/axes 等；
- * 无返回值。@副作用 把全局 gamepad 指向它，写 #status 为“🎮 手柄已连接”、#device 为手柄 id（只显示在页面，不保存、不上传）。
+ * 无返回值。@副作用 把全局 gamepad 指向它，写 #status 为「手柄已连接」、#device 为手柄 id（只显示在页面，不保存、不上传）。
  * 多数浏览器要用户先按一下手柄普通键才会派发 connected，因此暂时没反应不等于手柄没连上。 */
 window.addEventListener(
     "gamepadconnected",

@@ -1,34 +1,15 @@
 <!DOCTYPE html>
-<!-- ============================================================
-  tictactoe.html —— 井字棋（消失版，games/tictactoe.html）
-  ------------------------------------------------------------
-  【文件用途】3×3 井字棋小游戏页，三连获胜；每人最多同时留 3 颗棋子，
-    自己下第 4 颗时，自己最早下的那颗立即消失；同一局面（棋盘 + 轮到谁 +
-    双方各自 3 颗的落子先后顺序）第 3 次出现判和棋。模式：双人同屏、
-    人机·普通、人机·困难；人机默认玩家先手执 X，可切 AI 先手（玩家执 O）。
-  【核心逻辑】全部规则与 AI 放在同目录 tictactoe-rules.js（浏览器全局
-    TicTacToeRules，Node 测试 require 同一份文件）；本页只负责界面、动画、
-    本地统计与成绩上报。落子顺序由规则模块 applyMove() 保证：
-      落子 → 如自己已有 3 颗先移除自己最早一颗 → 用最终盘面判三连 → 判重复和棋。
-    依赖被移除旧棋才成立的三连不算赢；棋盘下满不算结束。
-  【AI】普通：能赢就赢、能堵就堵，否则中心 > 角 > 边（同档随机）；
-    困难：立即赢/必堵预判 + 带记忆化的 alpha-beta 迭代加深 minimax，
-    搜索直接基于 applyMove()，理解消失规则与重复和棋，默认 280ms 预算。
-  【数据与 DOM】state 在内存（R.createGame()/R.applyMove()）；本地统计键
-    tictactoe_stats_v1（normal/hard 各自的 wins/losses/draws）；只有人机模式
-    且玩家获胜时调用 reportScore("tictactoe", 人机累计胜场)，双人同屏、AI 获胜、
-    和棋都不上报。成绩/分享等全站能力由 report.js 与 site-shell.js 提供。
-  【入口与依赖】从 index.html、games.html 的「井字棋」卡片进入；无构建步骤。
-    head：site-config.js?v=11、defer gate.js?v=6；样式 bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=29、site-pages.css?v=23、
-    site-icons.css?v=4 + defer site-icons.js?v=2；末尾 defer site-shell.js?v=37。
-    脚本：tictactoe-rules.js?v=1（纯规则/AI）、report.js?v=8（reportScore，
-    引用版本随共享文件递增；reports 函数只在人机玩家获胜时调用）。
-  【修改注意】不要改游戏 id "tictactoe"、统计键 tictactoe_stats_v1、分数语义
-    （人机玩家累计胜场，上限 1000000）与 report.js / ranking.html /
-    firestore.rules 三处清单的一致性；本页与 games/tictactoe-rules.js 共用规则，
-    改规则先改测试；X=1、O=2、队列“最早→最晚”是模块约定。
-  ============================================================ -->
+<!--
+  games/tictactoe.html：井字棋（消失版）小游戏页，入口为 index.html、games.html 的「井字棋」卡片；无构建步骤。
+  玩法：3×3 棋盘，三连获胜；每人最多同时留 3 颗棋子，自己下第 4 颗时自己最早下的那颗立即消失；同一局面（棋盘 + 轮到谁 + 双方各自 3 颗的落子先后顺序）第 3 次出现判和棋；
+    依赖被移除旧棋才成立的三连不算赢，棋盘下满不算结束。
+  模式：双人同屏、人机·普通、人机·困难；人机默认玩家先手执 X，可切 AI 先手（玩家执 O）；普通 AI 能赢就赢、能堵就堵，否则中心 > 角 > 边（同档随机）；困难 AI 为带记忆化的 alpha-beta 迭代加深 minimax，搜索基于 applyMove()、默认 280ms 预算。
+  规则与 AI：全部在 tictactoe-rules.js（window.TicTacToeRules，Node 测试 require 同一份文件），本页只负责界面、动画、本地统计与成绩上报；落子顺序由规则模块 applyMove() 保证：落子 → 先移除自己最早一颗（如已有 3 颗）→ 用最终盘面判三连 → 判重复和棋。
+  数据与上报：state 在内存（R.createGame()/R.applyMove()）；本地统计键 tictactoe_stats_v1（normal/hard 各自的 wins/losses/draws）；只有人机模式且玩家获胜时调用 reportScore("tictactoe", 人机累计胜场)，双人同屏、AI 获胜、和棋都不上报；成绩/分享由 report.js 与 site-shell.js 提供。
+  依赖：head 共享 site-config.js、defer gate.js、bg.css、responsive.css、site-system.css、site-pages.css、site-icons.css/js；末尾 defer site-shell.js；脚本 tictactoe-rules.js（纯规则/AI）、report.js（reportScore），引用版本随共享文件递增；X=1、O=2、队列「最早→最晚」是模块约定。
+  修改：不要改游戏 id "tictactoe"、统计键 tictactoe_stats_v1、分数语义（人机玩家累计胜场，上限 1000000）与 report.js / ranking.html / firestore.rules 三处清单的一致性；本页与 games/tictactoe-rules.js 共用规则，改规则先改测试；
+    改完同步提高引用页 ?v= 与 sw.js 的 CACHE_NAME；只补注释时不要重排/格式化。
+-->
 <html lang="zh-CN">
 <head>
 <script src="/site-config.js?v=11"></script>

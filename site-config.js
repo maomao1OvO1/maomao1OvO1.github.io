@@ -1,35 +1,16 @@
-/* ============================================================================
-   文件：site-config.js —— 全站唯一运行模式开关（2026-12-23 重构）
-   ----------------------------------------------------------------------------
-   之前：69 个 HTML 顶部各有一行 location.replace('/construction.html')，
-         想开/关「施工」得改 69 个文件，本地预览也进不去。
-   现在：只改下面 SITE_MODE 这一处。
+/* =========================================================================
+   文件：site-config.js —— 全站唯一运行模式开关，兼公告静态配置与站长 UID。
+   加载方：几乎所有页面在 <head> 最前面同步加载 /site-config.js?v=11，必须早于主题、外壳和页面脚本；
+   主题首帧同步内联脚本、site-shell.js、login.js 等都读它写入的全局值。
+   依赖：浏览器 location、localStorage、document。对外暴露 window.SITE_MODE（解析后的 live / construction）、
+   window.SITE_IS_LOCAL（是否本地预览）、window.SITE_OWNER_UID（站长 Firebase UID，配合邮箱已验证判断 owner）、
+   window.SITE_ANNOUNCEMENT（公告静态回退）、window.MMOwner（owner 判定工具）；并设置 html[data-site-mode] 与尽早的 html[data-theme]（避免深色用户闪白）。
+   流程：定义公告/owner UID → IIFE（立即执行匿名函数，内部变量不外泄）判断本地或线上与施工模式 → 仅本地允许 mm_mode 临时覆盖 →
+   尽早恢复主题 → construction 模式时唯一一次整页跳转。SITE_MODE 当前为 "live"（强制正常显示）；改为 "auto" 时本地 live、线上 construction，
+   改为 "construction" 强制施工页。mm_mode 仅本地有效，不是权限边界。
+   注意：本文件不创建 <link>、不加载 site-system.css（各页面静态引入）；被几乎所有页面引用，改完必须同步递增引用页的 ?v= 并递增 sw.js 的 CACHE_NAME。
+   ========================================================================= */
 
-     SITE_MODE = 'auto'          ← 历史默认（上线前）；本地 live / 线上 construction
-        · 本地预览（localhost / 127.0.0.1 / 局域网 IP / file:）→ live（正常显示）
-        · 线上（maomaowang.top、*.github.io 等）→ construction（继续施工页）
-     SITE_MODE = 'live'          → 强制正常显示
-     SITE_MODE = 'construction'  → 强制施工页（本地想预览施工页时用）
-
-   本脚本必须放在每个页面 <head> 的最前面：先判模式、跳转，再加载页面资源，
-   深色主题也在这里尽早恢复，避免深色用户闪白。
-   它同时负责给所有页面挂上「共享设计系统基础层」site-system.css（不改动旧页面
-   原有功能，只统一 token、焦点态、减弱动效等基础体验）。
-   ========================================================================== */
-/* ----------------------------------------------------------------------------
-   【加载与调用】多数页面（首页、博客、游戏、站长中心等）在 <head> 最前面同步加载本文件
-   （例如 <script src="/site-config.js?v=11"></script>），必须早于主题、外壳和页面脚本执行。
-   【依赖与对外接口】依赖浏览器 location、localStorage、document；暴露全局
-   window.SITE_MODE（解析后的 live / construction）、window.SITE_IS_LOCAL（是否本地预览）、
-   window.SITE_OWNER_UID（站长 Firebase UID）、window.SITE_ANNOUNCEMENT（公告静态回退）。
-   同时设置 html[data-site-mode] 和尽量早的 html[data-theme]。
-   【主要流程】定义公告/站长 UID → 用 IIFE（立即执行的匿名函数，内部变量不外泄）
-   判断本地或线上及施工模式 → 仅本地允许 mm_mode 临时覆盖 → 尽早恢复主题 →
-   construction 模式时唯一的一次整页跳转。
-   【修改注意点】本文件几乎被每个页面引用：改完必须同步递增引用页的 ?v= 参数，
-   并递增 sw.js 的 CACHE_NAME，旧缓存才会整体换新；本轮只补注释，不改任何数值或开关。
-   另请注意：文件旧头部说本脚本“挂上 site-system.css”，实际是由各页面静态 <link> 引入。
-   ============================================================================ */
 // ===== 全站公告栏配置（只改这一处；enabled:false 或 text 为空则不显示）=====
 // id 改变后，之前点过关闭的人会重新看到公告；link/linkText 可选；pages: "all" 或 "home"。
 // 字段原因：id 是公告版本号，也是浏览器记忆两件事的后缀——弹窗已读 mm_ann_modal_ack_<id>
@@ -235,7 +216,7 @@ window.SITE_OWNER_UID = "33IOWRVpxVVJ7G8j5YI3DWdUjUE2";
 })();
 
 window.SITE_ANNOUNCEMENT = {
-  // 2026-12-29 第二阶段上线公告：与 Firestore site_announcement/current 保持同一份（同 id/text/pages/links）。
+  // 当前公告：与 Firestore site_announcement/current 保持同一份（同 id/text/pages/links）。
   // 新 id 让曾经关闭过旧公告的访客也重新看到；旧“博客开张”不再作为任何回退。
   // /games/ 页面按既定红线不请求 Firestore（保证免登录联机零 Firebase 请求），使用本静态回退；
   // 首页及其他非游戏页优先读 Firestore，读不到/离线时回退到这里。站长若更新 Firestore 公告，请同步更新此对象并 bump 本文件 ?v=。
@@ -253,10 +234,9 @@ window.SITE_ANNOUNCEMENT = {
 (function () {
   "use strict";
 
-  // ★★★ 全站唯一开关：'auto' | 'live' | 'construction' ★★★
-  // 2026-12-24 正式上线：固定为 "live"（线上不再跳施工页）。
-  // 以后要重新开启施工：把这里改回 "construction"（强制施工页）或 "auto"（本地 live、线上 construction）；
-  // 所有施工相关文件（construction.html、site-pages.css 的 .mm-progress 进度条样式、施工开关）都保留，无需删除。
+  // 全站唯一开关：'auto' | 'live' | 'construction'
+  // 当前固定为 "live"：线上不跳施工页，正常显示。重新开启施工时改为 "construction"（强制施工页）
+  // 或 "auto"（本地 live、线上 construction）；construction.html 与 site-pages.css 的 .mm-progress 样式都保留着。
   var SITE_MODE = "live";
 
   // 施工页的站点绝对路径；下面 location.replace 跳去的地方。

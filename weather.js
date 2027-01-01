@@ -1,46 +1,17 @@
 // ============================================================================
-// 文件：weather.js
-// 用途：网页上的「天气小部件」前端脚本。负责展示当前城市天气，并提供两类交互：
-//       1) 自动加载：优先用浏览器 localStorage 里保存的手动城市；没有则用公开 IP 定位接口
-//          按当前访客的公网 IP 找城市；拿不到城市时不猜默认值，直接请访客自己输入；
-//       2) 手动修改："修改城市" 输入框通过 Open-Meteo 的地理编码接口把城市名
-//          转成经纬度，保存到 localStorage 后重新获取天气；"用 IP 获取天气"
-//          按钮则清空手动保存、回到按 IP 定位。
-// 数据来源（均为无需密钥的公开接口）：
-//       - 天气数据：Open-Meteo 天气预报 API（api.open-meteo.com）
-//       - 位置定位：ip.sb / ipwhois.app / ipwho.is / ipinfo.io 多源降级（见 ipLocate）
-//       - 城市查询：Open-Meteo 地理编码接口（geocoding-api.open-meteo.com/v1/search）
-// 被谁引用：由对应的 HTML 页面通过 <script src="weather.js"></script> 引入。
-// 注意：本文件调用的是公开免密钥接口，不含任何密钥/令牌值。
-// 核心逻辑流程：
-//       读缓存 → 有城市吗？有→直接取天气；无→按 IP 反查城市再取天气
-//       用户是否点了"修改城市"？→ 城市名→经纬度→保存→取天气
-//       用户是否点了"用 IP 获取"？→ 按 IP 反查→取天气→清除手动保存
-//
-// 【新手补充：加载方式、依赖与修改注意】
-//   - 实际由 index.html 的 js/home/04-lazy-load-weather-tokens.js 在 window load 后动态注入（不是首屏同步加载）；
-//     脚本一执行就会自己读缓存并发请求，没有 init 函数。因为注入时 DOM 已就绪，直接按 id 找元素是安全的。
-//   - 依赖 DOM id：weather-location（地点标题）、weather-info（温度湿度/失败提示）、city-input（城市输入框）、
-//     change-city（修改城市按钮）、use-ip-weather（回到 IP 定位按钮）。依赖浏览器 localStorage、fetch、
-//     可选 AbortController，以及 site-icons.js 暴露的全局 MMIcon.set（页面需先加载它）：本文件所有
-//     地点/天气文字都经它转义并换原创图标，MMIcon 缺失时这些赋值会抛错；不依赖本站后端或密钥。
-//   - 主要流程：脚本顶层判断本地是否已有完整的城市/经纬度 → 有就直接 getWeather，没有就 ipLocate 后 getWeather；
-//     两个按钮分别处理“城市名→地理编码→保存→展示”和“清掉手动城市→IP 定位→展示”。
-//   - 主题/样式：本文件只把纯文本写进 textContent，不写颜色、主题类或 innerHTML；亮色/暗色都由引用页 CSS 负责。
-//     页面用 textContent 展示接口数据可避免把返回的 HTML 当标签执行，后续不要为了加粗/排版改回 innerHTML。
-//   - 隐私：选城市时会把城市名/经纬度保存到当前浏览器 localStorage（换设备不会同步）；IP 定位会直接请求第三方
-//     公开接口，对方能看到访客的公网 IP。这里没有本站中转，也不保存完整 IP。
-//   - 注意：文件是普通脚本而非模块，let 声明与函数处在全局作用域；不要在没有对应 DOM 的页面重复加载。
-//     修改后同步引用页的 `?v=`（04 延迟加载器当前写 weather.js?v=7）与站点缓存版本。
+// 文件：weather.js —— 首页天气小部件（普通脚本，非 ES Module）。
+// 加载方：index.html 的 js/home/04-lazy-load-weather-tokens.js 在 window load 后动态注入（不是首屏同步加载）；
+//   脚本一执行就自读缓存并发请求，没有 init 函数；只应加载在带对应 DOM 的页面。
+// 依赖 DOM：weather-location、weather-info、city-input、change-city、use-ip-weather；浏览器 localStorage、fetch、
+//   可选 AbortController，以及 site-icons.js 暴露的 window.MMIcon.set（所有地点/天气文字经它转义并换原创图标，缺失会抛错）。
+// 流程：读 localStorage 的 city/lat/lon → 有完整城市就直接 getWeather，没有就先 ipLocate 再 getWeather；
+//   点「修改城市」：城市名 → Open-Meteo 地理编码 → 保存 → 取天气；点「用 IP 获取天气」：清掉手动城市 → IP 定位 → 取天气。
+// 外部接口（均免密钥）：天气 api.open-meteo.com；地理编码 geocoding-api.open-meteo.com/v1/search；IP 定位依次尝试
+//   ip.sb、ipwhois.app、ipwho.is、ipinfo.io，缺城市名就换下一个源，全部失败时请访客自己输入，不猜默认城市。
+// 注意：只把接口数据用 textContent 写入（不要改回 innerHTML）；亮暗与主题由页面 CSS 负责；
+//   选城市时城市名/经纬度保存在当前浏览器 localStorage，换设备不同步；IP 定位会直接请求第三方接口，对方能看到访客公网 IP，
+//   本文件不中转、不保存完整 IP。修改后同步引用页的 ?v=（04 延迟加载器当前写 weather.js?v=7）与站点缓存版本。
 // ============================================================================
-
-// ===== 读取保存城市 =====
-// 页面一打开就从 localStorage 读取用户上次手动保存的城市信息。
-// localStorage 的键固定为 "city"(城市名) / "lat"(纬度) / "lon"(经度)。
-// 这三个值可能是字符串，也可能因为从未保存而返回 null。
-// 只在本文件开头读一次；页面打开后再改城市，刷新前这三个 saved* 内存变量不会跟着更新（按钮流程直接用新坐标）。
-// 注意 localStorage / fetch 等浏览器 API 在此假定可用；隐私模式禁存储时的异常没有被这里捕获，属原样保留。
-
 let savedCity = localStorage.getItem("city");   // 读取上次保存的城市名
 let savedLat = localStorage.getItem("lat");     // 读取上次保存的纬度
 let savedLon = localStorage.getItem("lon");

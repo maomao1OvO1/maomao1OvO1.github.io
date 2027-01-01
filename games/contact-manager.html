@@ -1,25 +1,11 @@
 <!--
-文件：games/contact-manager.html —— 站长留言箱（独立管理页）
-【用途】仅站长可用：站长登录后展示访客留言（昵称、时间、IP、正文）并逐条删除；带 noindex,nofollow。
-  本页只负责“列表读取 + 删除”，访客发送/站长回复不在此文件。
-【谁加载/调用】由站长后台导航进入；页面加载后注册 Firebase Auth 登录监听，
-  window.MMOwner.isOwner(user)（真实 Firebase User、UID 等于 SITE_OWNER_UID 且 emailVerified === true）
-  为真时才显示管理标题与 #panel 并触发 loadMessages()；“🔄 刷新”按钮和删除按钮动态绑定 loadMessages/deleteMessage。
-【依赖】/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、bg.css?v=8、/responsive.css?v=4、
-  /site-system.css?v=29、/owner/owner-admin.css?v=5、/owner/owner-nav.js?v=5、/site-icons.css?v=4 与 /site-icons.js?v=2；
-  gstatic 固定 9.23.0 的 firebase-app-compat.js / firebase-auth-compat.js 与 ../firebase-config.js 注入的
-  window.FIREBASE_CONFIG；浏览器 fetch、localStorage、matchMedia（时间等字段由后台返回后直接显示）。
-【流程】初始化 Firebase（只一次）→ onAuthStateChanged 按 MMOwner.isOwner(user) 切换门禁/面板 →
-  loadMessages() 取当前用户 ID token，带 Authorization: Bearer POST
-  https://maomao-admin-api.onrender.com/api/feedback/list（body 为 {}）读取 d.messages，用 DOM API+textContent 渲染 →
-  deleteMessage() 经 confirm 后取 ID token POST /api/feedback/delete（body 只有 {id}），成功后 loadMessages() 重新拉取。
-  服务端返回 403 显示“仅站长可用”，其它非 2xx 显示通用读取/删除失败。
-【权限与安全】前端只做体验性显隐：未登录/普通用户只看到友好提示，不发留言列表请求；真实权限由后台对每个请求的
-  Bearer ID token 独立校验站长身份并执行删除。留言数据由后台用 Admin SDK 读取，contact_messages 等由
-  firestore.rules 默认拒绝客户端直读；本页不直连 Firestore、不写 localStorage（主题脚本只读）、不打印或保存 token。
-  限频与安全响应头由后台负责。访客昵称/正文/IP 等不可信内容一律 textContent，不能改 innerHTML；confirm 只防误点。
-【修改注意】保留 Authorization 头、JSON Content-Type、请求体结构与字段名（messages、m.id/name/ts/ip/text）、403 分支、
-  confirm 二次确认与 textContent 渲染；不要在本页放真实凭据或把 token 写进 URL/日志；改共享脚本/样式版本号按项目流程同步。
+  games/contact-manager.html：留言箱（独立管理页，仅站点管理员可用，带 noindex,nofollow），由管理员后台导航进入；本页只负责列表读取 + 删除，访客发送/管理员回复不在此文件。
+  权限：页面加载后注册 Firebase Auth 登录监听，window.MMOwner.isOwner(user)（真实 Firebase User、UID 等于 SITE_OWNER_UID 且 emailVerified === true）为真时才显示管理标题与 #panel 并触发 loadMessages()，「刷新」按钮和删除按钮动态绑定 loadMessages / deleteMessage。
+  依赖：/site-config.js、/gate.js、/site-shell.js、bg.css、/responsive.css、/site-system.css、/owner/owner-admin.css、/owner/owner-nav.js、/site-icons.css 与 /site-icons.js；gstatic 固定 9.23.0 的 firebase-app-compat.js / firebase-auth-compat.js 与 ../firebase-config.js 注入的 window.FIREBASE_CONFIG；浏览器 fetch、localStorage、matchMedia（时间等字段由后台返回后直接显示）。
+  流程：初始化 Firebase（只一次）→ onAuthStateChanged 按 MMOwner.isOwner(user) 切换门禁/面板 → loadMessages() 取当前用户 ID token，带 Authorization: Bearer POST 后台 /api/feedback/list（body 为 {}）读取 d.messages，用 DOM API + textContent 渲染 → deleteMessage() 经 confirm 后取 ID token POST /api/feedback/delete（body 只有 {id}），成功后 loadMessages() 重新拉取；服务端返回 403 显示「仅站长可用」，其它非 2xx 显示通用读取/删除失败。
+  权限与安全：前端只做体验性显隐：未登录/普通用户只看到友好提示，不发留言列表请求；真实权限由后台对每个请求的 Bearer ID token 独立校验管理员身份并执行删除。留言数据由后台用 Admin SDK 读取，contact_messages 等由 firestore.rules 默认拒绝客户端直读；
+    本页不直连 Firestore、不写 localStorage（主题脚本只读）、不打印或保存 token；限频与安全响应头由后台负责；访客昵称/正文/IP 等不可信内容一律 textContent，不能改 innerHTML；本脚本创建的留言条目容器只在此清空，不把任何服务端文本拼进 HTML；confirm 只防误点。
+  修改：保留 Authorization 头、JSON Content-Type、请求体结构与字段名（messages、m.id/name/ts/ip/text）、403 分支、confirm 二次确认与 textContent 渲染；不要在本页放真实凭据或把 token 写进 URL/日志；改共享脚本/样式版本号按项目流程同步。
 -->
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -145,7 +131,7 @@ body.dark-mode h1 { color:#bb9cff; }
 </div>
 
 <!-- 区块：留言面板 #panel —— 初始 style="display:none" 防止访客直接看到；#msg 显示加载/空列表/错误提示，
-     #list 由 loadMessages 用 DOM API 动态填入留言卡片；「🔄 刷新」按钮 onclick 调用 loadMessages()，带 Bearer
+     #list 由 loadMessages 用 DOM API 动态填入留言卡片；带刷新图标的「刷新」按钮 onclick 调用 loadMessages()，带 Bearer
      token POST 后台 /api/feedback/list。顶部标题行的内联 style 是 flex 两端对齐，属性内不便插注释。 -->
 <div class="box" id="panel" style="display:none;">
   <div style="display:flex;justify-content:space-between;align-items:center;">
@@ -234,7 +220,7 @@ function loadMessages() {
   var msg = document.getElementById("msg");
   var list = document.getElementById("list");
   // 开始加载：显示 #msg（可能上一轮被隐藏）、重置成普通样式，清掉旧的错误/成功色与旧列表，防止混合旧数据。
-  // list.innerHTML = "" 只清空我们自己创建的留言条目容器，不把任何服务端文本拼进 HTML。
+  // list.innerHTML = "" 只清空本脚本创建的留言条目容器，不把任何服务端文本拼进 HTML。
   msg.style.display = "block";
   msg.className = "msg";
   msg.textContent = "加载中…";

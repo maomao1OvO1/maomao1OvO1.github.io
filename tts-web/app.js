@@ -1,44 +1,18 @@
-/* 🎙️ 声库实验室 · 网页版 —— 主线程 UI（模板：games/tts.html，云端部分剔除）
- * 【用途】声库实验室网页版的主线程脚本（Web Worker 在 tts-worker.js，主线程只通过 postMessage 与它通信）：
- *   管理输入、滑块、预计等待/剩余/完成时间、进度条（真实字节进度、速度与剩余时间、失败重试、取消下载）、
- *   试听与下载 WAV、读音纠正、清理模型缓存。音色（pitchShift）与音量（applyVolume）的采样处理与云端 tts.js 相同（照搬，保证听感一致）。
- * 【加载/调用方】tts-web/index.html 在 php2lex.js 之后用 script 标签加载本文件（app.js?v=33）。
- *   整段代码包在立即执行函数表达式（IIFE：定义后马上执行的匿名函数）里，避免局部变量泄漏到全局；
- *   本页对所有人公开，没有登录门禁、Firebase 依赖或 __ttsGate* 全局约定；脚本加载后末尾直接 startWorker() 启动本地 Worker。
- * 【依赖的 DOM id】hint、text、speed/speedV、volume/volumeV、pitch/pitchV、noise/noiseV、noiseW/noiseWV、
- *   silence/silenceV、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、progWrap/progBar/progPct/progTxt、
- *   status、playerWrap/player/fileinfo；进度区另有 progTrack（role="progressbar" 的轨道，同步 aria-valuenow）、
- *   retryBtn（失败时显示「重试下载」、取消后显示「继续下载」）、cancelBtn（仅下载中可点的「取消下载」）；
- *   模型缓存区有 clearCacheBtn（清理模型缓存）、reloadModelsBtn（清理后重新下载模型）。
- *   这些元素都由 index.html 提供；新增的进度/缓存元素代码里统一判空，旧缓存页面结构缺元素时不报错。
- *   基础元素在脚本开头就取到并调用 addEventListener，改名要两边同步，缺元素会在初始化时直接报错。
- * 【依赖的浏览器接口】localStorage（本机键值存储，键 ttsPrefs、ttsLex）、Worker、AbortController、Blob/URL.createObjectURL、
- *   navigator.serviceWorker、caches（Cache Storage）、audio 元素；可选全局 window.TTS_MODEL_BASE（自定义模型源）；
- *   依赖 php2lex.js 的 pyToLexiconLine；界面过渡用全站 window.MMTransition（缺失时直接显隐）。
- * 【主要流程】
- *   ① 取 DOM、绑定滑块/按钮/文本输入，读取上次音效偏好，注册 Worker 消息回调与 Service Worker；
- *   ② 直接 startWorker() 创建 Worker；Worker 要模型时 downloadModels() 串行下载
- *      （流式报告字节进度，再把模型 buffer 所有权转移给 Worker），收到 ready 才允许合成；
- *   ③ 点「合成」把文字、语速与三项音效参数发给 Worker；收到 synth-ok 的 Float32 采样后先变调再调音量、
- *      编码成 WAV Blob，生成试听 URL 并启用下载；失败在状态栏提示并恢复按钮；
- *   ④ 「读音纠正」把用户输入解析成 lexicon 行，替换/追加到原始 lexicon.txt 文本后发给 Worker 热重载引擎。
- * 【隐私】文字只经 postMessage 交给同源 Worker、在本机浏览器内合成，不会上传任何服务器；模型首次从公开仓库或
- *   本地 models/ 下载（约 170MB），之后靠浏览器/Service Worker 缓存；localStorage 只存音效偏好（ttsPrefs）与读音纠正文本（ttsLex）。
- * 【修改注意点】
- *   - 改本文件后同步递增 index.html 的 app.js?v=33 与 sw.js 的 VERSION（当前 tts-web-v40）及 CORE 里的 app.js?v=33 条目；
- *     改 worker/php2lex/wasm 同样要同步引用处 ?v= 与 VERSION。
- *   - 改模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与这里的 name/parts/size；模型 URL 的 ?v=3 与
- *     sw.js 的 MODELS_CACHE（tts-web-models-v7）配套；本文件的 TTS_MODELS_CACHE 也要与之一致，清缓存只按 tts-web-models-* 前缀删。
- *   - 采样处理（pitchShift/applyVolume/toWav）与云端 tts.js 保持一致；其中的阈值、缩放系数和 WAV 头不要随手改，会改变听感或文件格式。
- *   - 滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致。
- *   - 读音纠正依赖下载 lexicon.txt 时留下的 baseLex 原文；调整 downloadModels 的流程时注意保留这个赋值。
- *   - 下载进度只认 dl 里的真实字节：进度以 MODEL_TOTAL（MODEL_FILES 名义字节之和）为分母，下载中上限 99%，
- *     全部文件下载/拼接/交给 Worker 后才写 100%；失败（failed）与用户取消（cancelled）都保留 dl 的位置与字节，
- *     由「重试下载 / 继续下载」（同一个 #retryBtn 入口）接着下；旧下载链用 dl.gen 代次与 dl.cancelled 隔离。
- *   - 「清理模型缓存」经全站统一页内 MMDialog.confirm 确认后只删 TTS 模型缓存（tts-web-models-*，当前 tts-web-models-v7），
- *     不动页面静态缓存 tts-web-v*，更不动主站 maomao-v*；随后终止 Worker、重置模型状态并显示「重新下载模型」。
- *     下载中/模型准备中提示先取消或等待，合成中提示等合成结束，避免清理与在途请求/内存合成互相打架。
- */
+/* ============================================================================
+ * 文件：tts-web/app.js —— 声库实验室网页版主线程 UI（Worker 在 tts-worker.js，只通过 postMessage 通信）；index.html 在 php2lex.js 后加载（app.js?v=33）。
+ * 整段包在 IIFE 里避免局部变量泄漏；本页公开、无登录门禁与 Firebase 依赖；加载后末尾直接 startWorker() 启动 Worker。
+ * 功能：输入、滑块、等待/剩余/完成时间、进度条（真实字节进度、失败重试、取消下载）、试听与下载 WAV、读音纠正、清理模型缓存；pitchShift / applyVolume 的采样处理与云端 tts.js 一致。
+ * 依赖 DOM（均由 index.html 提供，新增元素统一判空）：hint、text、speed/volume/pitch/noise/noiseW/silence 滑块与对应 *V 输出、pLow/pNor/pHigh、eta、lexText/lexSave/lexMsg、go、dl、
+ *   progWrap/progBar/progPct/progTxt、progTrack、retryBtn、cancelBtn、status、playerWrap/player/fileinfo、clearCacheBtn、reloadModelsBtn。
+ *   还依赖 php2lex.js 的 pyToLexiconLine、全站 window.MMTransition（缺失时直接显隐）、localStorage（ttsPrefs 存音效偏好、ttsLex 存读音纠正）、Worker、AbortController、Blob/URL.createObjectURL、navigator.serviceWorker、caches 与 audio；可选 window.TTS_MODEL_BASE。
+ * 流程：取 DOM 并绑定控件 → startWorker()；Worker 要模型时 downloadModels() 串行下载并把 buffer 所有权转移给它，收到 ready 才允许合成 → 「合成」把文字、语速与三项音效参数发给 Worker，
+ *   收到 synth-ok 的 Float32 采样后先变调再调音量、编码成 WAV Blob，生成试听 URL 并启用下载 → 「读音纠正」把用户输入解析成 lexicon 行后发给 Worker 热重载引擎。文字只在本机合成、不上传。
+ * 修改注意：改本文件递增 index.html 的 app.js?v=33、sw.js 的 VERSION（当前 tts-web-v42）与 CORE 条目；改 worker/php2lex/wasm 同样同步 ?v= 与 VERSION。
+ *   模型文件名/大小/分卷要同时对齐 tts-worker.js 的 MODEL_FILES 与本文件的 name/parts/size；模型 URL ?v=3 与 sw.js 的 MODELS_CACHE（tts-web-models-v7）配套，TTS_MODELS_CACHE 一致。
+ *   采样处理的阈值、缩放系数与 WAV 头不要随手改；滑块默认值需与 tts-worker.js 的 ttsParamsDefault() 及 index.html 的 value 一致；读音纠正依赖下载 lexicon.txt 时留下的 baseLex 原文。
+ *   下载进度以 MODEL_TOTAL（MODEL_FILES 名义字节之和）为分母，下载中上限 99%，全部完成后才写 100%；失败/取消保留 dl 的位置与字节，由 #retryBtn 接着下，旧链用 dl.gen 与 dl.cancelled 隔离。
+ *   清理模型缓存经 MMDialog.confirm 确认后只删 tts-web-models-*（当前 v7），不动静态缓存 tts-web-v* 与主站 maomao-v*；清理前先终止/等待 Worker 与合成，随后重置模型状态并显示「重新下载模型」。
+ * ============================================================================ */
 (function () {
   'use strict';
 

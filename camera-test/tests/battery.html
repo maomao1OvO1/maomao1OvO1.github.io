@@ -1,44 +1,16 @@
 <!DOCTYPE html>
 <!--
-============================================================================
-文件：camera-test/tests/battery.html —— 🔋「电池检测」测试页（读取并展示设备电池状态）
-============================================================================
-【用途】用浏览器的 Battery Status API（电池状态接口，navigator.getBattery()）读取并显示：电池电量百分比
-  （图形电量条 #level 与大字 #percent）、文字读数 #batteryLevel、当前充电 / 放电状态 #charging、
-  预计剩余时间或充满时间 #time，以及读取状态 #status。另有只读展示格子：电压 #voltage、电流 #current、
-  功率 #power、温度 #temperature、充电协议 #protocol，浏览器标准接口不提供这些字段，页面保持初始文案
-  「系统未提供」，脚本从不猜测、不写入。点「🔄 刷新电池信息」会立即用当前对象重新渲染一次。
-【依赖的脚本与样式】（按加载顺序）
-  · /site-config.js?v=11：head 最前面的站点配置脚本（运行模式、尽早恢复主题等）。
-  · 内联样式第 1 段：本页基础布局（浅色默认值、电池图标与深色基础规则）。
-  · ../hardware.css：camera-test 目录共享样式（返回按钮、按钮 / 卡片的深色通用兜底；独立于 hardware-lab/）。
-  · 内联样式第 2 段：「深色模式·黑调覆盖层」，在共享样式之后统一主站黑调深色。
-  · /site-system.css?v=29：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=37（defer）：全站共享外壳（顶栏、面包屑、页脚、公告等）。
-  · 内联主脚本：读主题、监听电池变化并渲染本页（见脚本开头文件级说明）。
-【主要 DOM id】level（电量条填充，写 style.width）、percent（图标内百分比文字）、batteryLevel（电量文字）、
-  charging（充电状态）、time（剩余 / 充满时间）、status（提示文案）、voltage / current / power / temperature /
-  protocol（浏览器不提供的硬件字段，保持初始文案不被脚本改写）。按钮内联 onclick 调用 updateBattery()；
-  .hardware-back 返回 ../index.html。没有自定义主题切换按钮。
-【权限与隐私】
-  · Battery Status API 不需要弹窗式用户授权，也没有摄像头 / 麦克风 / 定位那样的一次性许可框；它在安全上下文
-    （HTTPS 或 localhost）且浏览器实现了 navigator.getBattery 时直接可用，否则脚本显示不支持 / 无法读取。
-    不同浏览器支持面不同（部分桌面浏览器只返回近似值，部分完全未实现），页面只按接口返回值展示，不做推断。
-  · 只读取电量、充电状态与估算时间这几个标准字段；不访问任何持久数据或传感硬件，不写入存储（localStorage
-    仅读主题偏好），不联网、不上传、不保存任何电池数据；battery 对象只存在当前页面内存。
-  · 授权 / 接口失败回退：不支持 → #status「❌ 当前浏览器没有提供电池 API」；getBattery() 抛错 → #status
-    「❌ 无法读取电池信息」并在本地控制台打印原始错误；电池对象尚未就绪时点刷新 → 显示不支持 Battery Status API。
-【修改注意点】
-  · 剩余 / 充满时间以秒为单位传入 formatTime()：非有限值（Infinity / NaN，表示未知）或小于等于 60 秒都显示
-    「系统未提供」，这是时间未知的防呆口径；hours / minutes 由整除与取余换算，不要把阈值随意改成 0。
-  · 电量百分比 = Math.round(battery.level × 100)，level 是 0 到 1 的小数；#level 的宽度写百分比。
-  · 浏览器只给 level、charging、chargingTime、dischargingTime；不要为了「好看」用电压 / 电流推算或伪造
-    温度的缺省值，那会误导用户。页面不定义充电协议解析，保持静态文案。
-  · 主题只认 "theme" 键，判断 `theme !== "light"`：只有明确保存 "light" 才是浅色，未保存或其它值都按深色
-    （全站默认深色）；本页不读取旧键 darkMode，改键名会让老用户主题错乱。
-  · 只改本页，不要和 hardware-lab/ 下的电池页或本目录其它测试页同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME
-    由全站统一维护（注释不代替版本递增）。原始文件为 CRLF 行尾，脚本注释禁止出现 script 结束标签。
-============================================================================
+  文件：camera-test/tests/battery.html —— camera-test 硬件测试目录的「电池检测」页，读取并展示设备电池状态。
+  用途：用 Battery Status API（navigator.getBattery()）读取并显示电量百分比（图形电量条 #level 与大字 #percent）、文字读数 #batteryLevel、充电/放电状态 #charging、预计剩余/充满时间 #time、读取状态 #status；
+  另有只读展示格：电压 #voltage、电流 #current、功率 #power、温度 #temperature、充电协议 #protocol——浏览器标准接口不提供这些字段，页面保持初始文案「系统未提供」，脚本从不猜测、不写入；点「刷新电池信息」立即用当前对象重新渲染。
+  依赖资源（按加载顺序）：/site-config.js?v=11、内联样式第 1 段（基础布局与深色基础）、../hardware.css（本目录共享，独立于 hardware-lab/）、内联样式第 2 段（黑调覆盖层）、/site-system.css?v=29、/site-shell.js?v=37；内联主脚本读主题、监听电池变化并渲染本页。
+  主要 DOM：level（写 style.width）、percent、batteryLevel、charging、time、status、voltage/current/power/temperature/protocol；按钮内联 onclick 调 updateBattery()；.hardware-back 返回 ../index.html；没有自定义主题切换按钮。
+  权限与隐私：Battery Status API 不需要弹窗式授权，在安全上下文（HTTPS/localhost）且浏览器实现 navigator.getBattery 时直接可用；不同浏览器支持面不同（部分桌面浏览器只返回近似值或未实现），页面只按接口返回值展示，不做推断；
+  只读取电量、充电状态与估算时间；不访问任何持久数据或传感硬件，不写入存储（localStorage 仅读 theme），不联网、不上传、不保存电池数据；battery 对象只在当前页面内存。
+  回退：不支持 → #status「当前浏览器没有提供电池 API」；getBattery() 抛错 → #status「无法读取电池信息」并在本地控制台打印原始错误；电池对象尚未就绪时点刷新 → 显示不支持 Battery Status API。
+  修改注意：剩余/充满时间以秒传入 formatTime()，非有限值（Infinity/NaN）或 <=60 秒显示「系统未提供」；hours/minutes 由整除与取余换算，不要把阈值改成 0；百分比 = Math.round(battery.level × 100)，level 是 0～1 小数；#level 宽度写百分比；
+  不要用电压/电流推算或伪造温度；主题只认 "theme" 键且 theme !== "light" 才按深色（未保存或其它值也按深色，不读旧键 darkMode，改键名会让老用户主题错乱）。
+  只改本页，不要和 hardware-lab/ 或本目录其它测试页同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME 由全站统一维护；脚本注释禁止出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
 
@@ -399,7 +371,7 @@ class="value">
 
 </div>
 
-<!-- 格：充电状态（#charging），由 updateBattery() 按 battery.charging 写「⚡ 正在充电」或「🔋 正在放电」。 -->
+<!-- 格：充电状态（#charging），由 updateBattery() 按 battery.charging 写「正在充电」或「正在放电」（界面文案分别带闪电/电池图标）。 -->
 <div class="item">
 
 <div class="label">
@@ -516,7 +488,7 @@ class="status">
 </div>
 
 <!-- 区块：操作按钮。
-     「🔄 刷新电池信息」→ updateBattery()：用已经取得的 battery 对象立即重新渲染一次（不会重新调用 getBattery）；
+     「刷新电池信息」→ updateBattery()：用已经取得的 battery 对象立即重新渲染一次（不会重新调用 getBattery）；
      「← 返回硬件大厅」是 .hardware-back 浮动按钮，内联跳转到 ../index.html，共享外壳启用时由顶栏导航替代。 -->
 <button onclick="updateBattery()">
 <img class="mm-emoji-icon" src="/assets/icons/icon-ui-refresh.png" alt="" aria-hidden="true" draggable="false" decoding="async" width="96" height="96" loading="lazy"> 刷新电池信息
@@ -539,7 +511,7 @@ class="status">
      ② 声明模块级 battery 与 formatTime / updateBattery / init 三个自研函数；
      ③ 最后一行调用 async init()：特性检测 → await navigator.getBattery() → updateBattery() 首次渲染 →
         注册 levelchange / chargingchange / chargingtimechange / dischargingtimechange 四个事件监听。
-     用户之后点「🔄 刷新电池信息」按钮会再次调用 updateBattery() 立即重绘，不会重新申请电池对象。
+     用户之后点「刷新电池信息」按钮会再次调用 updateBattery() 立即重绘，不会重新申请电池对象。
    【依赖的 DOM id】batteryLevel、percent、level（写 style.width）、charging、time、status；
      其余 voltage / current / power / temperature / protocol 脚本不碰。按钮靠内联 onclick 调用本脚本函数。
    【权限与隐私】Battery Status API 不需要弹窗授权，但并非所有浏览器都实现，且只在安全上下文可用；
@@ -633,7 +605,7 @@ function formatTime(seconds){
 
 /**
  * 用当前 battery 对象刷新页面显示。由 init() 首次读取成功后调用、四个电池事件监听器回调以及
- * 「🔄 刷新电池信息」按钮的内联 onclick 调用；无参数（被当作事件监听器时会收到事件对象，但不使用）。
+ * 「刷新电池信息」按钮的内联 onclick 调用；无参数（被当作事件监听器时会收到事件对象，但不使用）。
  * @returns {void} 不返回内容。
  * @sideeffect 读取 battery.level / charging / chargingTime / dischargingTime；写 DOM：#batteryLevel 与 #percent
  *   的文本、#level 的 style.width、#charging 与 #time 的文本、#status 的文本。不改 battery，不写存储，不发请求，

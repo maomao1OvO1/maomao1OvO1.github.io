@@ -1,53 +1,20 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 
-<!-- ════════════════════════════════════════════════════════════════════
-  文件：index.html —— 星屑小站（主站入口）
-  用途：全站首页；信息架构为 Hero → 精选作品（#projects：共鸣之塔、Baigong 工具袋、太阳系 3D、网页 TTS、
-        硬件测试和 JS 小实验）→ 小游戏（#games）→ 常用工具（#tools：天气与 AI 余额两个盒子）→ 随便逛逛
-        （#works：摄影 / 视频 / dizzylab 收藏）→ 关于与联系（#about）。
-  谁加载：站点导航与分享链接直接进入；本页在 <head> 同步加载 /site-config.js 等前置脚本，业务脚本在文末加载。
-  依赖：style.css、responsive.css、site-system.css、site-pages.css、gate.js、site-icons.js、main.js、login.js、
-        contact.js、site-shell.js 与 Firebase Auth；施工开关统一在 site-config.js（线上 construction / 本地 live），
-        本页不再写跳转。本页没有静态页脚，导航、抽屉、页脚与公告栏均由末尾的 site-shell.js 动态生成。
-  主要流程：静态版块内的数据由对应脚本按 DOM id 填入；访问计数 #visitor、天气 #weather-*、AI 余额 #tokens-*、
-        时钟 #time、运行计时 #runtime、随机语录 #quote（main.js 每次加载从内置 QUOTES 随机挑一句含作者，不按日期
-        切换、不读接口、不写存储）、昵称 #nickname/#nicknameShow、dizzylab 入口 #music、登录门 #loginGate、
-        账号菜单 #accountMenu、留言 #contactBox、头像彩蛋 #easter-egg、塔防更新 #tdUpdateBtn 等钩子全部保留。
-        新访客默认公开浏览，未登录时 #accountBtn 显示为「登录」入口；#last-time 只显示本次打开页面的本地时间。
-  修改注意：保留所有 id、链接、文案、属性与顺序；内联 onclick 指向外部脚本的全局函数，事件属性里不能插注释；
-        改资源后递增本页 ?v= 并同步更新 sw.js 的 CACHE_NAME；脚本注释和本页内联说明不写 script 结束标签的字面量。
-  ════════════════════════════════════════════════════════════════════ -->
-<!-- 新手导读：index.html 是主站首页，页面没有内联样式表块或内联业务脚本，交互来自下方外部脚本和标签上的 onclick 钩子；
-  head 的 site-config.js 之后有一段 data-mm-theme-sync 主题首帧同步内联脚本（等 body 出现后立刻给它加 dark-mode 类，不阻塞解析），页面里还有多处元素级
-  style 属性（例如弹层初始 display:none、隐藏的 #contactEmail）。页面结构从 hero、状态卡一路往下是精选作品、小游戏、
-  常用工具、随便逛逛（摄影/视频/dizzylab 收藏合并于此）、关于与联系，底部还有默认隐藏的留言弹窗、登录门与账号菜单；
-  这些组件的 id 都是 JS 依赖，不能随意改名或移动。
-  一、加载顺序（不要重排）：
-    · <head> 最先同步加载 /site-config.js?v=11 —— 全站唯一运行模式来源（SITE_MODE 控制是否跳 construction.html），
-      同时尽早恢复 data-theme、设置 window.SITE_MODE / window.SITE_IS_LOCAL，并定义 window.SITE_OWNER_UID 与
-      公告的回退配置 window.SITE_ANNOUNCEMENT。
-    · 接着同步执行 js/home/01-early-loading-fallback.js（慢网 1.8 秒先撤掉 body.loading，防白屏）与
-      02-lowercase-host-redirect.js（GitHub Pages 大写主机名转小写）；defer 加载 /gate.js（由 device-check.js +
-      anti-bot.js 合成的门禁生成物；设备拦截在 v19 已关闸，反爬仍在，不能手改该生成物）。
-    · hero 后的 03-visitor-counter / 05-clock / 06-uptime-counter 依次同步执行，为目标元素填访问数、时间、运行时长；
-      工具区后的 04-lazy-load-weather-tokens.js（defer）等窗口 load 后才异步注入 weather.js?v=7 与 tokens.js?v=4。
-  二、样式分工（保持现有先后顺序）：style.css 负责旧弹窗、登录门、账号菜单、留言和彩蛋；responsive.css 管移动适配；
-    site-system.css 是共享设计变量与基础层；site-pages.css 负责本页新版布局；owner-welcome.css 配合站长登录欢迎动画。
-  三、主要脚本绑定：main.js（主题按钮 #theme-toggle、头像彩蛋 #avatar/#easter-egg、背景星尘粒子、随机语录 #quote、
-    访问时间 #last-time、昵称、加载动画及 Service Worker 离线缓存）；login.js（#loginGate、#accountBtn、#accountMenu、
-    绑定/解绑、改密、切换账号/退出）；contact.js（#contactBox 留言弹窗及失败补发）；js/home/07-td-update-button.js
-    （#tdUpdateBtn 检查更新）；js/home/08-turnstile-gate.js（Cloudflare Turnstile 真人验证，未通过时暂时锁登录按钮）；
-    js/owner-welcome.js（站长刚登录时播一次欢迎动画，依赖 window.SITE_OWNER_UID 与 Firebase Auth）。
-  四、全站公告栏不在本页静态 HTML 里，由最后 defer 的 /site-shell.js 动态创建 .mm-announcement：先取 site-config.js 的
-    window.SITE_ANNOUNCEMENT 作静态回退，再请求公开 Firestore REST 文档 site_announcement/current；请求成功时以线上
-    文档为准（即使线上 enabled=false 也不回退），请求失败或未配置才使用回退对象。site-shell.js 还负责把 #theme-toggle、
-    #accountBtn（未登录时为「登录」入口，登录后为头像/昵称）收进共享顶栏，并生成导航、抽屉、页脚；它缺失时首页主体
-    仍可看，但外壳与公告不会出现。
-  五、修改提醒：内联 onclick 指向的 saveNickname()/openContact()/closeContact()/subContact()/checkBalance()/
-    clearTokensState() 等都是外部脚本提供的全局函数，事件属性里不能插注释；保留所有 id、链接、文案、属性与顺序。
-    改动任一资源后，递增本页对应的 ?v= 并同步更新 sw.js 的 CACHE_NAME 让缓存换新，不要只改引用不改缓存策略；
-    脚本注释和本页内联说明中都不写 script 结束标签的字面量。 -->
+<!-- ======================================================================
+  文件：index.html —— 星屑小站的主站首页（全站入口）。
+  结构：Hero → 精选作品（#projects）→ 小游戏（#games）→ 常用工具（#tools）→ 随便逛逛（#works）→ 关于与联系（#about）；
+  末尾是留言弹窗 #contactBox、登录门 #loginGate、账号按钮 #accountBtn 与账号菜单 #accountMenu（默认隐藏）。
+  页面没有静态导航与页脚，由末尾 defer 的 /site-shell.js?v=37 动态生成顶栏、抽屉、页脚与公告栏，并把已有的 #theme-toggle、#accountBtn 收进顶栏。
+  加载顺序（不要重排）：<head> 最先同步加载 /site-config.js?v=11；紧跟 data-mm-theme-sync 主题同步内联脚本（MutationObserver 等 body 出现后加 dark-mode，不阻塞解析）；
+  然后同步加载 js/home/01-early-loading-fallback.js 与 02-lowercase-host-redirect.js，defer 加载 /gate.js（device-check.js + anti-bot.js 合成的门禁生成物，不能手改）。
+  样式顺序：style.css → responsive.css → site-system.css → site-pages.css（后加载的覆盖旧布局），之后是 site-icons.css、owner-welcome.css；页面内联 critical CSS 只给首屏兜底。
+  业务脚本：js/home/03/05/06（访问数、时钟、运行时长）、04-lazy-load-weather-tokens.js（load 后注入 weather.js / tokens.js）、
+  main.js（主题、头像彩蛋、星尘、语录、昵称、加载动画、Service Worker）、login.js（登录门/账号菜单）、js/online-login.js（账号登录联机回跳）、
+  contact.js（留言）、js/home/07-td-update-button.js（#tdUpdateBtn 检查更新）、08-turnstile-gate.js（Turnstile 真人验证）、js/owner-welcome.js。
+  钩子：#visitor、#time、#runtime、#quote、#nickname/#nicknameShow、#music、#contactBox、#loginGate、#accountMenu、#easter-egg、#tdUpdateBtn 等 id 与内联 onclick 指向的全局函数（saveNickname()/openContact()/closeContact()/subContact()/checkBalance()/clearTokensState() 等）是脚本契约，不能改名、移动或删除；事件属性里不能插注释。
+  修改：改任一资源后递增本页对应的 ?v= 并同步 sw.js 的 CACHE_NAME；不要改结构、链接、文案、属性与顺序；注释不写 script 结束标签字面量；本页无内联业务脚本。
+  -->
 
 <head>
 <meta charset="UTF-8">
@@ -150,8 +117,8 @@
 <!-- 区块：首页主内容（main#main.mm-main）—— 以下所有版块均为静态 HTML 结构，动态数值由各自脚本据 DOM id 填入；锚点 #projects、#games、#tools、#music、#works、#about 是页内导航目标。 -->
 <main id="main" class="mm-main">
 
-  <!-- ===================== 我是谁 ===================== -->
-  <!-- 区块：首屏／我是谁（section.mm-hero，标题 id=hero-title）—— 左侧是介绍与三个锚点/站内链接（#projects、#games、/blog/），右侧是站内状态卡；数据不是从接口直接渲染的，而由下方 03/05/06 与 main.js 填进各 id。 -->
+  <!-- ===================== 「我是谁」 ===================== -->
+  <!-- 区块：首屏／「我是谁」（section.mm-hero，标题 id=hero-title）—— 左侧是介绍与三个锚点/站内链接（#projects、#games、/blog/），右侧是站内状态卡；数据不是从接口直接渲染的，而由下方 03/05/06 与 main.js 填进各 id。 -->
   <section class="mm-hero" aria-labelledby="hero-title">
     <div class="mm-container mm-hero-grid">
       <div class="mm-hero-copy">
@@ -565,7 +532,7 @@
             <button class="lg-btn google" onclick="loginProvider('google')">使用 Google 登录</button>
             <!-- GitHub OAuth 登录 -->
             <button class="lg-btn github" onclick="loginProvider('github')">使用 GitHub 登录</button>
-            <!-- 「或」分隔条（P1-4：颜色改 --mm-muted，亮色 5.4:1） -->
+            <!-- 「或」分隔条（P1-4：颜色用 mm-muted token，亮色对比度 5.4:1） -->
             <div class="lg-divider"><span>或</span></div>
             <!-- 邮箱输入框（无障碍 P1-3：视觉隐藏 label + autocomplete=email；label 文字与可见 placeholder 一致） -->
             <label class="mm-sr-only" for="lgEmail">邮箱</label>
@@ -716,10 +683,10 @@
 <script src="contact.js?v=7" defer></script>
 
 
-<!-- 区块：首页周边交互脚本组（按现有顺序）—— 07-td-update-button.js?v=8 同步执行，立即绑定 #tdUpdateBtn 并在点击时请求塔防版本 JSON；其后的 08-turnstile-gate.js?v=7 是 defer 的 Cloudflare Turnstile 真人验证（加载后把验证框插进登录门第 2 步，通过前锁住三个登录按钮，site key 缺失、官方脚本 4 秒超时或验证出错则自动解锁，保证不会挡住真人）。这里的“锁住”是浏览器界面层的软门闩：给第 2 步的三个 .lg-btn 加 data-mm-locked 样式，并在 document 捕获阶段拦截点击，不使用原生 disabled，也不构成服务端安全校验；通过验证只代表可以点登录按钮，账号权限仍由 Firebase 登录态、Firestore 安全规则与后台/API 独立校验决定。验证过期回调会重新锁定，其余失败按 fail-open 解锁，这是为了不误挡真人。 -->
+<!-- 区块：首页周边交互脚本组（按现有顺序）—— 07-td-update-button.js?v=8 以 defer 执行，文档解析完即绑定 #tdUpdateBtn，点击时请求塔防版本 JSON；其后的 08-turnstile-gate.js?v=7 是 defer 的 Cloudflare Turnstile 真人验证（加载后把验证框插进登录门第 2 步，通过前锁住三个登录按钮，site key 缺失、官方脚本 4 秒超时或验证出错则自动解锁，保证不会挡住真人）。这里的“锁住”是浏览器界面层的软门闩：给第 2 步的三个 .lg-btn 加 data-mm-locked 样式，并在 document 捕获阶段拦截点击，不使用原生 disabled，也不构成服务端安全校验；通过验证只代表可以点登录按钮，账号权限仍由 Firebase 登录态、Firestore 安全规则与后台/API 独立校验决定。验证过期回调会重新锁定，其余失败按 fail-open 解锁，这是为了不误挡真人。 -->
 <script defer src="/js/home/07-td-update-button.js?v=8"></script>
-<!-- 登录门「我是真人」验证（Cloudflare Turnstile）：未通过前锁住三个登录按钮；
-     自带 fail-open —— site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
+<!-- 登录门第 2 步的真人验证（Cloudflare Turnstile）：未通过前锁住三个登录按钮；
+     自带 fail-open：site key 缺失 / 官方脚本 4 秒未加载 / 验证出错都会自动解锁，不会挡住真人 -->
 <script src="/js/home/08-turnstile-gate.js?v=7" defer></script>
 
 <!-- 区块：共享外壳脚本（/site-shell.js?v=37，最后一条 defer）—— 依赖 site-config.js 的 SITE_MODE、SITE_IS_LOCAL 与 window.SITE_ANNOUNCEMENT；把已有的 #theme-toggle、#accountBtn（未登录时是「登录」入口，登录后显示头像/昵称）收进顶栏，生成导航、移动抽屉、页脚；本页 HTML 里没有静态 footer 或导航容器。它还动态创建本页没有静态容器的全站公告栏 .mm-announcement（先读 Firestore 的 site_announcement/current，失败才回退配置里的 window.SITE_ANNOUNCEMENT），由它负责公告的显示、关闭与滚动控制。删掉或改名任何一个依赖 id 都可能让外壳重复注入或按钮失效；站点外壳的版本与缓存要按 sw.js 同步更新。 -->

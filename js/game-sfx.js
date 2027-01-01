@@ -1,20 +1,16 @@
-/* ============================================================================
- * /js/game-sfx.js —— 9 款小游戏共享音效播放器（v1）
- * ----------------------------------------------------------------------------
- * 音效来源：仓库外试听包 site-sfx-v2-20261228/ 的 55 个原创合成 MP3（CC0 / 站点自有，
- * 详见 /sfx/LICENSE.txt），按 /sfx/<game>/<event>.mp3 部署。本文件**不自动播放**：
- * 页面加载阶段只会创建 audio 对象（preload），任何播放都必须先经过一次真实的用户手势
- * （pointerdown / keydown / touchstart）；手势前调用 play() 静默返回 false。
- *
- * 对外 API（window.GameSFX）：
- *   play(name, { gain, rate })   播放（gain 为相对 manifest 接入增益的乘数，默认 1）
- *   preload([names])             只预载本页会用到的音（懒加载，不是一次 55 个）
- *   setMuted(bool) / isMuted()   共享静音偏好（localStorage["mm_sfx_muted"]，兼容迁移 snake_sound_muted）
- *   attachToggle(button)         绑定可见的声音开关（同步 aria-pressed / aria-label / title）
+/* =========================================================================
+ * /js/game-sfx.js —— 多个小游戏共享的音效播放器（对外接口 window.GameSFX）。
+ * 音效：/sfx/<game>/<event>.mp3，共 93 个原创合成 MP3（许可见 /sfx/LICENSE.txt）；本文件不自动播放：
+ *   页面加载阶段只会创建 audio 对象（preload），任何播放都必须先经过一次真实的用户手势（pointerdown / keydown / touchstart），
+ *   手势前调用 play() 静默返回 false。
+ * 对外 API：play(name, { gain, rate }) 播放（gain 为相对 manifest 接入增益的乘数，默认 1）；
+ *   preload([names]) 只预载本页会用到的音（懒加载，不是一次全部）；setMuted(bool) / isMuted() 共享静音偏好
+ *   （存 localStorage["mm_sfx_muted"]，兼容迁移旧的 snake_sound_muted）；attachToggle(button) 绑定可见的声音开关并同步 aria-pressed / aria-label / title。
  *   页面里只要给按钮加 data-game-sfx-toggle，会自动绑定；Snake 的 #soundToggle 复用现有按钮。
- * 所有 API 在音频不可用/存储不可用/加载失败时都静默降级，不抛错、不阻塞游戏逻辑。
- * 静音语义沿用贪吃蛇：aria-pressed="true" 表示已静音（点击可开启）；跨 9 款游戏共享。
- * ========================================================================== */
+ * 容错与语义：所有 API 在音频不可用/存储不可用/加载失败时都静默降级，不抛错、不阻塞游戏逻辑；
+ *   静音语义沿用贪吃蛇：aria-pressed="true" 表示已静音（点击可开启），跨游戏共享。
+ * 修改：各游戏页以 /js/game-sfx.js?v=3 引入；GAINS 数值来自试听包 manifest，不要在这里随意改（调音请改试听包并同步）；改完递增引用页 ?v= 与 sw.js 缓存版本。
+ * ========================================================================= */
 (function () {
   "use strict";
   if (window.GameSFX) return;
@@ -26,7 +22,7 @@
   var POOL_SIZE = 3;                // 同一音效最多同时 3 个声部，避免连点叠成一团
   var THROTTLE = { "typing/keypress": 40, "typing/mistake": 150 }; // 毫秒；README 接入建议
 
-  // manifest.json 的接入增益（旧 55 个音 + 第二阶段新 4 款 36 个专属音；不要在这里随意改数值，调音请改试听包/重新生成后同步）
+  // 各音效的接入增益（数值来自试听包 manifest；不要在这里随意改数值，调音请改试听包并重新生成后同步）
   var GAINS = {
     "common": {
       "ui-click": 0.70,
@@ -103,7 +99,7 @@
       "lose": 0.75,
       "invalid": 0.55,
     },
-    // ---- 第二阶段（2026-12-29）：新 4 款游戏专属原创音效（试听包 site-phase2-20261229/sfx）----
+    // ---- 联机四款游戏的专属原创音效（由试听包 site-phase2-20261229/sfx 生成）----
     "airplane": {
       "roll": 0.68,
       "move": 0.58,

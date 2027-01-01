@@ -1,26 +1,15 @@
 /*
- * 文件：contact.js —— 联系方式留言箱（经站长后台 API 写入 Firestore）
- * 最初设计（2026-08-30，邮箱全下线）：前端零邮箱，需登录后留言；失败自动入本地队列，下次打开自动补发。
- *
- * 当前实现（以本文件代码为准）：
- *   - 留言经 API_BASE 指向的 maomao-admin-api 发送，由后台独立校验登录令牌并用 Admin SDK 写 Firestore。
- *   - 防滥用：隐藏诱饵字段 + 后台蜜罐判定 + 本地 5 分钟限频 + 昵称/留言长度限制。
- *     诱饵在页面上叫 company_url（看起来像普通“公司网址”栏目），真人看不见、Tab 到不了、读屏不读；
- *     正常提交与补发都会把它随 JSON 发给后台。填了诱饵的请求由后台判为机器人并返回与正常成功相同的响应，
- *     后台不写库；前端对这类提交不入队、不重试（网络失败时也只按普通成功关闭，不提醒对方已被识别）。
- *   - 被 index.html 以 contact.js 引入；依赖留言弹窗 DOM（contactBox、contactName、contactText、contactCompanyUrl）、
- *     全局 firebase.auth()、localStorage、fetch；脚本末尾把 openContact / closeContact / subContact 挂到 window。
- *   - 安全提醒：蜜罐只是降噪，不是身份认证；真正权限仍靠后台的登录令牌校验、格式/长度校验与限频。
- *     本地限频、队列与假成功都只是体验辅助，机器人可直接绕过前端；别在留言里收集密码、API Key 等敏感信息，
- *     localStorage 明文可见。
- *   - 修改注意：后台 /api/feedback/send 约定为 Bearer Token + JSON {name,text,company_url}（company_url 可缺省，
- *     旧客户端只传 name/text 仍兼容）；改本脚本后按仓库惯例同步 bump 引用页的 contact.js?v= 与 sw.js 缓存。
- *   - 2026-12-26：未登录点「联系我」改为 login.js 的 MMLoginPrompt 轻提示；登录成功后自动继续打开留言箱。
- *   - 2026-12-26 蜜罐升级：移除“前端命中就在本地直接 return 不发请求”的旧逻辑，诱饵值随请求交给后台统一裁决。
- *
- * 较早的背景说明（保留备查）：
- *   - 前端源码零邮箱（明文/密文/密钥全部移除）；
- *   - 最初曾直连 Firestore，现在浏览器不再直接调用 Google Firestore；历史说明保留在 Git 记录中。
+ * 文件：contact.js —— 联系方式留言箱（经站长后台 API 写入 Firestore）。
+ * 加载方：index.html 以 contact.js 引入；脚本末尾把 openContact / closeContact / subContact 挂到 window。
+ * 依赖：留言弹窗 DOM（contactBox、contactName、contactText、contactCompanyUrl）、全局 firebase.auth()、localStorage、fetch。
+ * 流程：登录后填写留言 → 提交到 API_BASE 指向的后台，由后台校验登录令牌并用 Admin SDK 写 Firestore；
+ *   提交失败进 localStorage 待发队列，下次打开自动补发。防滥用靠隐藏诱饵字段、后台蜜罐判定、本地 5 分钟限频与长度限制；
+ *   前端限制只是体验辅助、可被绕过，真正的权限与限流在后台。未登录点「联系我」时由 login.js 的 MMLoginPrompt 提示，
+ *   登录成功后自动继续打开留言箱。
+ * 安全：蜜罐只是降噪，不是身份认证；诱饵被填时后台返回与正常成功相同的响应但不写库，前端不入队、不重试。
+ *   留言弹窗不收集密码、API Key 等敏感信息，localStorage 明文可见。
+ * 修改注意：后台 /api/feedback/send 约定 Bearer Token + JSON {name,text,company_url}（company_url 可缺省，兼容只传 name/text 的旧客户端）；
+ *   改本脚本后按仓库惯例同步递增引用页的 contact.js?v= 与 sw.js 缓存（纯注释改动不递增）。
  */
 (function () {
     // IIFE（立即执行函数）：包住私有辅助函数和队列变量，只把三个按钮回调暴露到全局。
@@ -152,7 +141,7 @@
             // 401 重登后让用户重新主动发送，不把“登录失效”的留言悄悄排队，避免重复或长期滞留。
             if (e && e.message === "auth_fail") { alert("登录已过期，请重新登录后再留言"); return; }
             // 命中诱饵：即使网络失败也绝不入队、绝不重试；对外仍给与正常发送相同的成功提示，
-            // 不告诉自动填表程序“已被识别”，也避免误触诱饵的真人看到莫名其妙的“你是机器人”提示。
+            // 不告诉自动填表程序“已被识别”，也避免误触诱饵的真人看到莫名其妙的机器人提示。
             if (decoyValue.length > 0) {
                 closeContact();
                 alert("✅ 留言已发送，站长后台可见。");

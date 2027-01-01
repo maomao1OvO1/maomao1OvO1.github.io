@@ -1,106 +1,17 @@
-/* ============================================================================
- * games/monopoly-rules.js —— 《大富翁》（星屑软陶）纯规则状态机
- * ----------------------------------------------------------------------------
- * 【定位】浏览器 / Node 共用的纯规则模块，不读写 DOM、不弹窗、不联网、不使用
- *   计时器或 localStorage。所有状态都是可 JSON 序列化的普通对象；所有动作都是
- *   「旧状态 → 新状态」的纯函数，不修改入参。页面 games/monopoly.html 只负责渲染
- *   和把玩家操作翻译成动作；将来服务端联机可直接 require 本文件作为权威规则。
- *
- * 【加载方式】UMD 包装：
- *   浏览器：<script src="monopoly-rules.js?v=1"></script> → window.MonopolyRules
- *   Node：const R = require("./monopoly-rules.js") → 同一组函数
- *
- * 【快速接口】
- *   R.createGame({ players?: ["甲","乙"], count?: 4, rng?: () => 0..1 })
- *       → state（2–8 人，玩家 id = 座位号 0..n-1，默认 4 人、1500 星屑币）
- *   R.applyAction(state, action, { rng }) → 新 state；非法动作抛 RuleError(.code,.message)
- *   R.tryApplyAction(state, action, { rng }) → {ok:true,state} | {ok:false,error:{code,message}}
- *   R.applySeatAction(state, seat, action, { rng }) / R.tryApplySeatAction(...)
- *       → 联机适配：自动把 seat 填成 action.player（proposeTrade 填 from），
- *         若调用方显式传入的 player/from 与 seat 不一致则报 SEAT_MISMATCH。
- *   所有动作的 opts 只使用 { rng }，默认 Math.random。状态内不保存函数、不保存
- *   rng 种子；骰子、创建时洗牌、空牌堆重洗都使用调用时传入的 rng，便于测试注入。
- *   测试辅助导出：R.sequenceRng([...值])、R.seededRng(seed)、R.shuffle(list, rng)。
- *
- * 【动作白名单 R.ACTIONS（19 个，全部校验阶段/行动者/所有权/现金）】
- *   rollDice                { player? }            当前行动者掷骰（双数再掷、三双入狱、看守所）
- *   buyProperty             { player? }            买下待购买地产
- *   declinePurchase         { player? }            放弃购买 → 发起拍卖
- *   auctionBid              { player, amount }     当前竞拍者出价（≥ 当前价 + 10，且 ≤ 现金）
- *   auctionPass             { player }             当前竞拍者放弃
- *   buildHouse              { player?, property }  成套空地盖房/升级旅馆（均匀、受 32 房 12 旅馆限制）
- *   sellBuilding            { player?, property }  均匀拆除/卖旅馆（半价回收；可在欠款筹款时用）
- *   mortgageProperty        { player?, property }  抵押（本组无建筑；得票面价一半）
- *   unmortgageProperty      { player?, property }  赎回（抵押金 + 10% 利息，向上取整）
- *   proposeTrade            { from?, to, offerCash?, offerProperties?, requestCash?, requestProperties? }
- *   acceptTrade             { player }            受让方确认（player 必须 = trade.to）
- *   rejectTrade             { player }            受让方拒绝
- *   cancelTrade             { player }            发起方撤回（player 必须 = trade.from）
- *   payJailBail             { player? }            掷骰前主动交 50 保释金出看守所
- *   useJailCard             { player? }            掷骰前使用「软陶通行证」
- *   payDebt                 { player? }            欠款筹够后支付，继续结算
- *   declareBankruptcy       { player? }            欠款无法支付时宣布破产
- *   resign                  { player? }            当前行动玩家认输退出（资产直接归银行）
- *   endTurn                 { player? }            结束回合（await_end 且没有双数待掷时）
- *   player/from 省略时默认当前行动者（仅限行动者本来就是当前回合玩家的动作）；
- *   auctionBid/auctionPass/acceptTrade/rejectTrade/cancelTrade 必须显式带 player。
- *
- * 【阶段 phase】
- *   await_roll      等待当前玩家掷骰（或看守所选择保释/通行证）；双数结算后可再掷
- *   await_purchase  落在无主地产，等待买下或放弃拍卖
- *   auction         正在逐个竞拍（state.auction 保存报价与当前竞拍者）
- *   await_debt      当前行动者现金不足，等待卖房/抵押筹款后 payDebt 或 declareBankruptcy
- *   await_end       等待当前玩家结束回合
- *   game_over       只剩一名未破产玩家（state.winnerId）
- *   密封交易存在时 state.trade 非空，除 accept/reject/cancel 外所有动作都会被
- *   TRADE_PENDING 拒绝；交易不改变 phase。
- *
- * 【经典规则实现范围】（自创货币「星屑币」、自创 40 格棋盘/地名/卡面文案）
- *   40 格经典结构（四角 + 四个边各 9 格）：起点、22 块地产（8 个通用色组）、
- *   4 个车站、2 个公用事业、3 张机会、3 张命运、2 个税格、看守所、免费休息、
- *   前往看守所。起点薪水 200，初始资金 1500；两颗 6 面骰；双数再掷，连续三次
- *   双数直接入狱；经过或停在起点领 200（后退/入狱不领）。买地/放弃拍卖：
- *   逐个竞拍、每次至少加 10、放弃者退出，最后只剩最高出价者成交；无人出价则
- *   银行收回。租金：成套空地双倍、房子/旅馆按表、车站按拥有数量
- *   （25/50/100/200）、公用事业按骰点 4 倍（一座）或 10 倍（两座）；机会卡
- *   「最近的公用事业」按 10 倍、「最近的车站」双倍租金，沿用本次骰点。
- *   盖房需整套、无抵押、均匀建造（本处房屋数必须等于本组最少房屋数），最多
- *   4 房 + 1 旅馆；银行共 32 栋房、12 家旅馆，先到先得；可均匀拆除（从本组
- *   最多处拆）。卖房/旅馆按半价回收；旅馆降回 4 房需银行有 4 栋房，否则整栋
- *   卖回银行（按 5 级半价）。抵押得票面一半，赎回加 10% 利息；本组有建筑
- *   不可抵押；抵押地产不收租，但抵押中的地产仍计入色组/车站/公用事业的
- *   「拥有数量」。交易仅允许当前行动玩家在 await_roll / await_end 发起；目标
- *   玩家确认；可交换现金与地产；含建筑的色组需先卖清该组建筑才能交易；抵押
- *   地产可交易，接收方在成交时立刻支付该地产抵押金 10% 的过户利息（向上取整），
- *   抵押状态保留到之后赎回。看守所：每回合可先交 50、使用通行证或尝试掷双数；
- *   双数出狱并移动（不再因该次双数额外掷骰）；非双数留在所内；第 3 次仍未
- *   双数则必须交 50 后按本次点数移动。税格：所得税 200、奢侈税 100。免费休息
- *   没有奖池。欠款：先进入 await_debt，可卖房/抵押（含赎回）筹款；payDebt 后
- *   继续原结算；如仍无法支付，declareBankruptcy：欠银行时资产直接由银行回收
- *   （不逐项拍卖，建筑回库），欠玩家时建筑先按半价卖回银行并把现金连同玩家
- *   现金交给债主，无抵押地产与押品转给债主；债主现金不足支付押品 10% 过户
- *   利息时，该押品由银行直接收回并解除抵押。破产玩家淘汰，最后存活者获胜。
- *   注：本版没有实现「向每位其他玩家逐一收付」的经典卡牌效果（改用其他经典
- *   通用效果，欠款只发生在当前行动玩家）；卡牌送往公用事业沿用本次骰点而非
- *   重掷。这些限制同时写在页面的规则弹窗里，不假装完整复刻官方规则。
- *
- * 【状态结构（均 JSON 可序列化）】
- *   schema, board[40], players[n], turn, turnNumber, phase,
- *   dice{d1,d2,total,isDouble,doublesCount}, extraRoll,
- *   titles[40]（null 或 {owner, mortgaged, houses}，houses 0–4、5=旅馆）,
- *   bank{houses,hotels}, decks{chance:{draw,discard},fate:{draw,discard}},
- *   pending（购买/欠款）, auction（拍卖）, trade（待确认交易）, lastCard,
- *   winnerId, bankruptOrder[], log[], logSeq, revision, redacted/viewerSeat（仅脱敏视图）
- *
- * 【联机脱敏视图】getPublicView(state) / getPlayerView(state, seat)：深拷贝后只
- *   隐藏未抽牌堆顺序：decks[kind] = { drawCount, discard[] }，并标记 redacted:true、
- *   viewerSeat。脱敏视图不能传回动作函数。其余信息（现金、地产、牌堆弃牌、
- *   拍卖、交易）在本版本均为公开信息。
- *
- * 【修改注意】改规则先改 games/test/monopoly-rules.test.cjs；数字（1500/200/50、
- *   32 房 12 旅馆、租金表、拍卖加价 10、利息 10%）是页面与测试共同基线。
- *   所有 handler 只修改 applyAction 克隆出的副本；不要在这里引入 DOM/全局可变状态。
- * ========================================================================== */
+/*
+ * games/monopoly-rules.js：大富翁（星屑软陶）纯规则状态机，浏览器挂到 window.MonopolyRules，Node 用 require() 取同一组函数。
+ * 不读写 DOM、不弹窗、不联网、不用计时器或 localStorage；状态是可 JSON 序列化的普通对象，动作返回新状态、不改入参。
+ * 页面 games/monopoly.html 只负责渲染并把玩家操作翻译成动作；联机时服务端可 require 本文件作为权威规则。
+ * 接口：createGame({ players/count, rng }) 建局；applyAction / tryApplyAction 应用动作（非法抛 RuleError，带 .code/.message）；
+ *   applySeatAction / tryApplySeatAction 把座位号自动填成 action.player（proposeTrade 填 from），与显式 player 不一致抛 SEAT_MISMATCH；
+ *   getPublicView / getPlayerView 只隐藏未抽牌堆顺序（脱敏视图不能再传回动作函数）；测试辅助 sequenceRng / seededRng / shuffle。
+ * R.ACTIONS 白名单 19 个动作（掷骰、买地/放弃拍卖、竞拍出价/放弃、盖房/卖房、抵押/赎回、交易四步、保释/通行证、还债、破产、认输、结束回合），
+ *   每个动作都校验阶段、行动者和所有权/现金；state.trade 非空时只接受交易动作，其余抛 TRADE_PENDING；交易不改变 phase。
+ * 阶段 phase：await_roll（掷骰或看守所选择）→ await_purchase（买地或拍卖）→ auction → await_debt（筹款后 payDebt 或破产）→ await_end → game_over。
+ * 随机只走调用时传入的 rng（默认 Math.random），状态不保存函数或种子；规则数值（初始 1500、起点 200、32 房 12 旅馆、拍卖加价 10、利息 10% 等）
+ *   与页面规则弹窗、games/test/monopoly-rules.test.cjs 是同一基线；未实现的经典效果以页面规则弹窗写明的范围为准。
+ * 修改：改规则先改测试并同步页面规则弹窗；handler 只改 applyAction 克隆出的副本，不要在这里引入 DOM 或全局可变状态；改变行为时按站点流程同步引用页 ?v= 与 sw.js 的 CACHE_NAME。
+ */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.MonopolyRules = factory();

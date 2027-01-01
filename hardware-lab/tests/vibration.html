@@ -1,23 +1,15 @@
 <!DOCTYPE html>
 <!--
-  页面：hardware-lab/tests/vibration.html —— 硬件实验室的「手机震动测试」页。
-  用途：在 #time 输入框中填震动秒数（默认 1、最小 0.1、步进 0.1），点「开始震动」把秒数换算成毫秒交给 Vibration API（navigator.vibrate）
-        让设备震动；点「停止震动」调用 navigator.vibrate(0) 取消当前震动。页面不显示震动结果/状态，只通过 alert 提示输入错误或浏览器不支持。
-  依赖脚本：/site-config.js?v=11（同步）、/gate.js?v=6（defer）、/site-shell.js?v=37（defer）。本页有两段内联脚本：
-        第一段定义 vibrate()/stopVibrate()（按钮 onclick 调用）；第二段定义并立即调用 applyMainTheme() 恢复主题。
-  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29；本页第一段内联样式只写浅色基础排版，
-        暗色完全由第二段「黑调覆盖层」（带 !important 的 body.dark-mode 规则）提供。
-  主要 DOM id：#time（type=number 的秒数输入框，aria-label 为「震动时长（秒）」）；两个按钮分别内联 onclick="vibrate()" 与 "stopVibrate()"；
-        底部 .hardware-back 的 onclick 跳回 ../index.html。
-  权限与隐私：本页不申请摄像头/麦克风/定位等权限，也不联网、不上传、不写入任何测试数据；用户输入的秒数只在内存里换算后传给震动接口。
-        navigator.vibrate 不是所有浏览器都有：iOS Safari 基本不支持，多数桌面浏览器即使暴露接口也没有震动马达或不会真正震动；
-        代码用 "vibrate" in navigator 做特性检测，缺失时 alert「你的浏览器不支持网页震动」。调用来自按钮 onclick（用户手势），
-        部分浏览器/省电模式仍可能忽略或要求页面可见；navigator.vibrate 的布尔返回值没有被检查，失败时页面没有额外提示。
-        主题只读取 localStorage 的 theme 键，判断 `theme !== "light"`：只有明确保存 "light" 才是浅色，
-        未保存或其它值都按深色（全站默认深色）；不写入。
-  修改注意点：秒→毫秒乘 1000 与 0 表示停止是 Vibration API 的约定，不要改；输入框的 min/step/value 与提示文案不要随意改；
-        stopVibrate() 先检测 vibrate 是否存在（不支持时静默跳过）；vibrate() 用 Number.isFinite + <=0 拦截非有限值、0 与负数。
-        外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释里不能出现 script 结束标签字面量。
+  文件：hardware-lab/tests/vibration.html —— 硬件实验室的「手机震动测试」页。
+  用途：在 #time 输入震动秒数（默认 1、最小 0.1、步进 0.1），点「开始震动」把秒数换算成毫秒交给 navigator.vibrate；点「停止震动」调用 navigator.vibrate(0) 取消当前震动。
+  页面不显示震动结果/状态，只用 alert 提示输入错误或浏览器不支持。
+  依赖资源：/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css 与本页两段内联样式；两段内联脚本分别定义 vibrate()/stopVibrate() 与自启动 applyMainTheme()。
+  DOM：#time（type=number 秒数输入框，aria-label 为「震动时长（秒）」）；两个按钮分别内联 onclick="vibrate()" 与 "stopVibrate()"；底部 .hardware-back 跳回 ../index.html。
+  权限与隐私：不申请摄像头/麦克风/定位等权限，不联网、不上传、不写测试数据；输入的秒数只在内存里换算后传给震动接口；主题只读 localStorage 的 theme 键（theme !== "light" 时按深色）。
+  兼容：navigator.vibrate 不是所有浏览器都有（iOS Safari 基本不支持，多数桌面即使暴露接口也不会真正震动）；代码用 "vibrate" in navigator 特性检测，缺失时 alert 提示浏览器不支持网页震动；
+  调用来自按钮 onclick（用户手势），部分浏览器/省电模式可能忽略或要求页面可见；navigator.vibrate 的布尔返回值未检查，失败时页面没有额外提示。
+  修改注意：秒→毫秒乘 1000 与 0 表示停止是 Vibration API 约定；vibrate() 用 Number.isFinite + <=0 拦截非有限值、0 与负数；stopVibrate() 先检测 vibrate 是否存在；不要随意改输入框的 min/step/value。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本；内联脚本注释不能出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
 <head>
@@ -171,7 +163,7 @@ body.dark-mode .hardware-back{
 /**
  * 「开始震动」按钮入口：读取 #time 里的秒数，校验大于 0 后换算成毫秒，调用 navigator.vibrate() 让设备按此时长震动。
  * @returns {void} 无返回值、无参数。
- * @sideeffect 读取输入框；seconds <= 0 时 alert 提示并中止；浏览器没有 vibrate 属性时 alert「你的浏览器不支持网页震动」；
+ * @sideeffect 读取输入框；seconds <= 0 时 alert 提示并中止；浏览器没有 vibrate 属性时 alert 提示浏览器不支持网页震动；
  *   否则请求真实设备震动 seconds×1000 毫秒。不修改页面文字、不联网、不存数据。
  *   只接受有限且大于 0 的秒数：空字符串/NaN/Infinity/0/负数都会提示后中止；
  *   navigator.vibrate 的布尔返回值（是否成功调度）也没有被检查。

@@ -1,22 +1,16 @@
-/* ============================================================================
-   文件：js/online-login.js —— 首页（index.html）的“账号登录联机”回跳处理
-   ----------------------------------------------------------------------------
-   由 index.html 在 login.js 之后加一行 <script src="/js/online-login.js?v=1" defer>。
-   只有在 URL 带 onlineLogin=1 时才动作；没有该参数时本文件什么都不做。
-
-   流程（2026-12-29 联机双入口）：
-     1. 取 return 参数，严格校验：必须是同源站内路径（以 / 开头、非 //、无反斜杠、
-        无控制字符），外站 / 协议相对 / 反斜杠路径一律拒绝并回退到 "/"。
-     2. 若 Firebase 已初始化且 currentUser 是非匿名真实账号 → 直接 location.replace 回
-        return（追加 onlineAccount=1）。
-     3. 否则等待 window.openLoginDialog（login.js）可用（最多 30 秒，可用
-        window.MM_ONLINE_LOGIN_WAIT_MS 覆盖），打开 openLoginDialog("choose", {onSuccess})。
-        登录成功后再次确认 user 非匿名，才带 onlineAccount=1 跳回 return。
-     4. 用户关闭/取消/失败/超时/匿名/等待 login.js 超时：在 index 顶部显示提示条
-        “账号登录未完成，可返回联机选择页”+ 返回按钮（链接到 return，不带 onlineAccount），
+/* =========================================================================
+   文件：js/online-login.js —— 首页（index.html）的「账号登录联机」回跳处理。
+   加载：index.html 在 login.js 之后以 <script src="/js/online-login.js?v=1" defer> 加载；只有 URL 带 onlineLogin=1 时才动作，没有该参数时什么都不做。
+   流程（联机双入口的账号路径）：
+     1. 取 return 参数并严格校验：必须是同源站内路径（以 / 开头、非 //、无反斜杠、无控制字符），外站/协议相对/反斜杠路径一律拒绝并回退到 "/"；
+     2. 若 Firebase 已初始化且 currentUser 是非匿名真实账号，直接 location.replace 回 return（追加 onlineAccount=1）；
+     3. 否则等待 window.openLoginDialog（login.js）可用（最多 30 秒，可用 window.MM_ONLINE_LOGIN_WAIT_MS 覆盖），
+        打开 openLoginDialog("choose", {onSuccess})；登录成功后再次确认 user 非匿名，才带 onlineAccount=1 跳回 return；
+     4. 用户关闭/取消/失败/超时/匿名/等待 login.js 超时：在 index 顶部显示提示条「账号登录未完成，可返回联机选择页」与返回按钮（链接到 return，不带 onlineAccount），
         不自动跳转、不阻塞页面。
-   不打印 token/email；不读取 localStorage 里的 authUser 当登录凭据；匿名账号绝不当作账号。
-   ========================================================================== */
+   安全：不打印 token/email；不读取 localStorage 里的 authUser 当登录凭据；匿名账号绝不当作账号。
+   修改：改动登录等待参数或回跳行为后同步 index.html 引用版本与 sw.js 缓存版本。
+   ========================================================================= */
 (function () {
   "use strict";
 

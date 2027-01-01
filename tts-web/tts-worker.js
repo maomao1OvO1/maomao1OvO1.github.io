@@ -1,46 +1,18 @@
-/* 🎙️ 声库实验室 · 网页版 —— Web Worker：引擎 + 合成（模型由主线程下载后 transfer 过来）
- * 【用途】Web Worker（浏览器提供的后台线程脚本）在这里负责加载 sherpa-onnx wasm 引擎并在本机做 MeloTTS 离线合成；
- *   模型加载与推理很耗时，放进 Worker 就不会卡住页面按钮/进度条。文本只在内存里交给引擎，不会上传到任何服务器。
- *   术语：wasm（WebAssembly）是浏览器里运行的一种接近原生速度的二进制指令格式，sherpa-onnx 的 C/C++ 引擎被编译成 .wasm；
- *   sherpa-onnx 是开源的离线语音推理引擎，MeloTTS 是开源的本地语音合成模型（本页使用其中的中文模型与配套词表/规则文件）。
- * 【加载/调用方】tts-web/app.js 的 startWorker() 里 new Worker('tts-worker.js?v=24')；
- *   本 Worker 再用 importScripts 依次加载同目录的 sherpa-onnx-wasm-main-tts.js?v=21（wasm 胶水脚本）和
- *   sherpa-onnx-tts.js?v=21（JS 绑定）。这些第三方文件，以及 .wasm/.data，都由原提供方生成，不要手改或加注释。
- * 【依赖的全局对象/接口】Worker 作用域里的 self、importScripts、fetch、TextEncoder；
- *   Emscripten（把 C/C++ 编译成 wasm 的工具链）提供的 Module（FS_unlink、FS_createDataFile、wasmBinary、
- *   onRuntimeInitialized）以及绑定脚本注入的 createOfflineTts；这里不接触 DOM。
- * 【消息协议】全部是普通对象；第二个参数 transfer 是「所有权转移」列表，列出的 buffer 零拷贝交给对方，
- *   发送方之后再碰它就无效，接收方则可立即使用（大块音频/模型用它可以少复制一次、省内存）。
- *   主线程 → Worker：
- *     {type:'model-data', name, buffer}                   一个模型文件的内容（buffer 已由主线程 transfer 过来）
- *     {type:'synth', text, speed, params}                 发起合成；params:{noiseScale, noiseScaleW, silenceScale}
- *     {type:'lex-update', text, count?}                   用新的 lexicon.txt 全文热重载读音纠正
- *   Worker → 主线程：
- *     {type:'stage', msg}                                 当前做到哪一步了（文字显示在进度区）
- *     {type:'need-models', files:[...]}                   引擎脚本已导入，请主线程开始下载并逐个发 model-data
- *     {type:'preload-done'}                               预留的「模型都收到」通知（当前只有 tryFinishPreload 会发）
- *     {type:'progress', got, total, file}                 已收到 got/total 个模型文件；file 是刚写入的那个
- *     {type:'ready'}                                      模型全部写入虚拟文件系统且引擎构建完成，可开始合成
- *     {type:'rebuilding'}                                 音效参数变了，正在用内存里的模型重建引擎（无需重新下载）
- *     {type:'synth-ok', samples, sampleRate, ms}          成功；samples 是 Float32 采样数组的 ArrayBuffer，已 transfer 回主线程
- *     {type:'synth-err', message}                         初始化、加载或合成失败时的中文原因
- *     {type:'lex-ok', count}                              词典文本已替换并重建引擎；count 取自主线程消息里的 count（缺省为 0）
- * 【主要流程】
- *   ① 脚本求值时立刻报 stage('worker started')，同时启动 fetchEngineBytes() 预取 wasm 字节与 .data；
- *   ② 预取完成 → importScripts 载入胶水与绑定 → 等 Module.onRuntimeInitialized 回调 → 向主线程发 need-models；
- *   ③ 主线程逐个发来 model-data → 先暂存在 modelData；等 wasmReady 且 7 个模型齐全，再由 maybeInit 写入虚拟 FS、
- *      build 出默认引擎并发 ready；
- *   ④ 收到 synth → 三项音效参数若与上次不同就先 free 旧引擎并重建 → generate() 得 Float32 音频 →
- *      把 samples.buffer transfer 回主线程；
- *   ⑤ 收到 lex-update → 用新文本重写虚拟 FS 里的 /lexicon.txt，再按上次音效参数重建引擎，让读音纠正生效。
- * 【修改注意点】
- *   - 改了本文件要同步递增 app.js 里 new Worker('tts-worker.js?v=24') 的 ?v=，并递增 tts-web/sw.js 的 VERSION；
- *     若动到 importScripts 的第三方版本（当前都 ?v=21），也要同步 ?v= 与 sw.js 的 CORE / VERSION。
- *   - 这里的 MODEL_FILES 名字必须与 app.js 里负责下载的 MODEL_FILES 对齐；写入的是 Emscripten 的虚拟文件系统
- *     （内存里的模拟目录，不是用户硬盘），所以每次打开页面都要由主线程喂一次模型字节。
- *   - 不要破坏「wasm 先就绪、模型先暂存」的竞态保护，也不要改变 transfer 的归属：转移后的 buffer 原线程已不可再用。
- *   - Worker 是单线程：合成调用同步阻塞，一次只处理一条 synth，没有排队/取消机制；主线程用 syncing 标志与禁用按钮防连点。
- */
+/* ============================================================================
+ * 文件：tts-web/tts-worker.js —— 声库网页版的 Web Worker：加载 sherpa-onnx wasm 引擎并在本机做 MeloTTS 离线合成，文本不上传。
+ * 加载方：tts-web/app.js 的 startWorker() 以 new Worker('tts-worker.js?v=24') 创建；本文件再用 importScripts 加载同目录的
+ *   sherpa-onnx-wasm-main-tts.js?v=21 与 sherpa-onnx-tts.js?v=21（第三方文件及 .wasm/.data 不手改、不加注释）。
+ * 依赖：Worker 作用域里的 self、importScripts、fetch、TextEncoder；Emscripten 提供的 Module（FS_unlink、FS_createDataFile、wasmBinary、
+ *   onRuntimeInitialized）与绑定注入的 createOfflineTts；不接触 DOM。术语：wasm 是浏览器里接近原生速度的二进制指令格式；
+ *   Emscripten 是把 C/C++ 编译成 wasm 的工具链；transfer 是所有权转移列表，buffer 零拷贝交给对方后发送方不可再用。
+ * 消息：主线程→Worker：{type:'model-data',name,buffer}；{type:'synth',text,speed,params}（params={noiseScale,noiseScaleW,silenceScale}）；
+ *   {type:'lex-update',text,count?}。Worker→主线程：stage{msg}、need-models{files}、preload-done、progress{got,total,file}、ready、
+ *   rebuilding、synth-ok{samples,sampleRate,ms}（samples 为 Float32 的 ArrayBuffer，已 transfer）、synth-err{message}、lex-ok{count}。
+ * 流程：求值即报 stage 并预取 wasm 与 .data → 预取完成 importScripts 载入胶水与绑定 → 等 Module.onRuntimeInitialized → 发 need-models →
+ *   主线程逐个发 model-data 暂存到 modelData → wasmReady 且 7 个模型齐全后 maybeInit 写入虚拟 FS、构建引擎并发 ready → 收到 synth 时
+ *   若音效参数有变先 free 旧引擎重建，再 generate() 并把 samples.buffer transfer 回主线程 → lex-update 重写 /lexicon.txt 并重建引擎。
+ * 修改注意：改本文件递增 app.js 里 Worker 的 ?v=（当前 24）与 tts-web/sw.js 的 VERSION；第三方版本（?v=21）变更同步 CORE 与 VERSION；MODEL_FILES 与 app.js 对齐；写入 Emscripten 虚拟 FS（内存目录）而非硬盘；保留竞态保护与 transfer 归属；Worker 单线程，一次只处理一条 synth。
+ * ============================================================================ */
 'use strict';
 
 /* 本 Worker 需要的 7 个模型文件（顺序即约定/进度统计顺序）：
@@ -128,7 +100,7 @@ engineReady2 = fetchEngineBytes().then(function (files) {
   post({ type: 'stage', msg: '语音运行文件没准备好，刷新页面再试一次。' });
 });
 
-/* ★ 根治「模型先到、wasm 后到」竞态：模型先暂存内存，等 wasm 就绪（HEAP8 已定义）再写 FS */
+/* 根治「模型先到、wasm 后到」竞态：模型先暂存内存，等 wasm 就绪（HEAP8 已定义）再写 FS */
 /* wasmReady：模块运行时回调是否已触发（此时 Emscripten 虚拟文件系统 FS 可用）；
  * modelData：name → 主线程送来的模型字节；built：是否已完成第一次模型写入+引擎构建（防止重复初始化）。 */
 var wasmReady = false;

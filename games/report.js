@@ -1,31 +1,17 @@
-// ============================================================================
-// report.js（引用版本 ?v=6）—— 小游戏排行榜成绩上报脚本（Firestore REST 直连）
-// 用途：提供全局 reportScore(game, score)，各小游戏结束时上报一局成绩；排行榜页直读同一份 Firestore。
-// 加载方（均为游戏脚本）：各游戏页通过 report.js?v=8 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index、tictactoe）；
-//   Node 回归由 games/test/report.test.cjs 通过 require 加载（只测纯函数与常量，不走上传流程）。
-// 依赖：浏览器 localStorage（playerName、reportPending、guestMode、authUser）、fetch、TextEncoder、AbortController（可选）、
-//   setTimeout/clearTimeout、document；提示资源为动态加载的 js/score-feedback.css/js；无第三方库或管理员凭据。
-// 主要流程：
-//   ① reportScore 校验分数、判断登录态（未登录/游客只提示、不入队、不发送）、清洗昵称；
-//   ② 同游戏同名已有待传项则原位更新（在途条目不覆盖，追加到队尾，避免旧请求回调误删新成绩），队列最多 50 条；
-//   ③ 先 saveQueue 落盘，再 flushQueue 取队首 POST 创建；遇到 409 用 PATCH 只改 score/ts；
-//   ④ 网络异常/超时与 HTTP 429、5xx 可重试：fail+1，最多 3 次、隔 3 秒重试，用尽后条目保留在本地；
-//      HTTP 4xx（规则拒绝等）不自动重试、出队并显示原因；成功或被拒后出队并继续下一条；
-//   ⑤ 页面 load 时（已登录且队列非空）清零 fail 并延迟补传；MMOwner 登录回调在身份变为已登录时也清零历史队列 fail 并补传。
-//   重试用尽的条目会留在队首阻塞后续条目；用户点提示里的“重试”可清零 fail 并把最近一局移回队首立即重发。
-// 登录态：优先 MMOwner.onChange 广播的真实 Firebase User（isAnonymous===true 视为游客）；Firebase 未回调时回退读
-//   login.js 的 localStorage.guestMode/authUser（仅行为层，可被篡改，不是权限边界）。
-// 提示：统一通过 js/score-feedback.js 面板（动态加载、状态由本文件定义）；提示脚本加载失败时退回 showToast 纯文本。
-// 权限与安全：scores 的公开 create/update 由 firestore.rules 的 goodScore 检查字段白名单与范围；本脚本不登录、不带
-//   ID token；FS_KEY 是随前端公开的 Firebase Web API key，不是管理密钥。前端校验只挡误填与随手污染，不能证明
-//   成绩真实（可直接调用 REST 伪造合法范围），不是防作弊；禁止用前端校验或隐藏入口当权限，不要放宽规则。
-//   删除与 special 写入的站长权限由规则/后台 API 校验，不在本脚本内。
-// 修改注意：字段名（game/name/score/ts）、分段十六进制 docId、与 firestore.rules goodScore 及排行榜对齐的分数界限、
-//   队列键与重试常量都不能随意改；纯函数是 Node 测试入口，保持无 DOM 依赖与 module.exports。改本文件后按项目
-//   流程更新引用页的 report.js?v=8 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据
-//   写进代码或注释。
-// ============================================================================
-
+/*
+ * games/report.js：小游戏排行榜成绩上报脚本，提供全局 reportScore(game, score)；各游戏页通过 report.js?v=8 加载（2048、snake、typing、guess、gomoku、chess、fish、go/index、tictactoe），排行榜页直读同一份 Firestore。
+ * Node 回归 games/test/report.test.cjs 用 require 加载（只测纯函数与常量，不走上传流程）；依赖 localStorage（playerName、reportPending、guestMode、authUser）、fetch、TextEncoder、AbortController（可选）、setTimeout/clearTimeout、document，
+ *   提示资源动态加载 js/score-feedback.css/js；无第三方库或管理员凭据。
+ * 流程：① reportScore 校验分数、判断登录态（未登录/游客只提示、不入队、不发送）、清洗昵称；② 同游戏同名已有待传项原位更新（在途条目追加队尾，避免旧请求回调误删新成绩），队列最多 50 条；
+ *   ③ 先 saveQueue 落盘再 flushQueue 取队首 POST 创建，遇 409 用 PATCH 只改 score/ts；④ 网络异常/超时与 HTTP 429、5xx 重试：fail+1，最多 3 次、隔 3 秒，用尽后条目保留本地（留在队首阻塞后续）；
+ *   HTTP 4xx（规则拒绝等）不自动重试、出队并显示原因；⑤ 页面 load 时（已登录且队列非空）清零 fail 并延迟补传；MMOwner 登录回调在身份变已登录时也清零历史队列 fail 并补传；提示里的「重试」清零 fail 并把最近一局移回队首立即重发。
+ * 登录态：优先 MMOwner.onChange 广播的真实 Firebase User（isAnonymous===true 视为游客）；Firebase 未回调时回退读 login.js 的 localStorage.guestMode/authUser（仅行为层，可被篡改，不是权限边界）。
+ * 提示：统一通过 js/score-feedback.js 面板（状态由本文件定义）；提示脚本加载失败时退回 showToast 纯文本。
+ * 权限与安全：scores 的公开 create/update 由 firestore.rules 的 goodScore 检查字段白名单与范围；本脚本不登录、不带 ID token；FS_KEY 是随前端公开的 Firebase Web API key，不是管理密钥；
+ *   前端校验只挡误填与随手污染，不能证明成绩真实，不是防作弊；禁止用前端校验或隐藏入口当权限，不要放宽规则；删除与 special 写入的管理员权限由规则/后台 API 校验，不在本脚本内。
+ * 修改：字段名（game/name/score/ts）、分段十六进制 docId、与 firestore.rules goodScore 及排行榜对齐的分数界限、队列键与重试常量都不能随意改；纯函数是 Node 测试入口，保持无 DOM 依赖与 module.exports；
+ *   改本文件后按项目流程更新引用页的 report.js?v=8 与 sw.js 的 CACHE_NAME；本地测试不得发真实 Firestore 请求，也不要把真实凭据写进代码或注释。
+ */
 const FS_BASE = "https://firestore.googleapis.com/v1/projects/maomao-3c9ef/databases/(default)/documents"; // Firestore REST API 基础地址（项目+数据库路径）
 const FS_KEY = "AIzaSyCa7M7dFqDlilAtniesykU97PWb--S_EX8"; // 公开的 Firebase Web API Key（项目标识，不是管理员密钥）
 // 说明：FS_KEY 是公开 Web API key，前端源码里可见；它不是管理员密钥，分数写入仍要过 rules 校验。
@@ -660,7 +646,7 @@ function buildDoc(item) {
 }
 
 // ============================================================================
-// ★★ 发送队列 flushQueue() —— 本文件最核心的「断网补传」机制 ★★
+// 发送队列 flushQueue()：本文件最核心的「断网补传」机制
 // 设计思路：所有成绩先落地到 localStorage 队列，然后「一次只发队首一条」；
 // 成功出队；失败累加次数，可重试的隔 3 秒重试；重试 3 次仍不行就保留在本地，等下次页面加载
 // 或用户点“重试”再补传。因此哪怕完全没网，成绩也不会丢失。
@@ -931,7 +917,7 @@ if (typeof window !== "undefined") {
 }
 
 // ============================================================================
-// ★ 断网补传核心：页面加载时自动重发历史遗留成绩 ★
+// 断网补传核心：页面加载时自动重发历史遗留成绩
 // 每次页面重开都会执行：读本地待传队列，把每条的重试计数 fail 清零（上次失败可能只是当时没网，
 // 现在重新给机会），再延迟 800ms 触发一次 flushQueue 把遗留成绩补传上去。
 // 这就是「没网络时成绩存本地待传队列、开梯子/恢复网络后自动补传」的完整闭环。

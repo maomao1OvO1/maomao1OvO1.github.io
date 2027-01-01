@@ -1,43 +1,17 @@
 <!DOCTYPE html>
 <!--
-============================================================================
-文件：camera-test/tests/camera.html —— 📷「摄像头测试」页（本地预览前置 / 后置摄像头，可切换与关闭）
-============================================================================
-【用途】用 navigator.mediaDevices.getUserMedia 请求摄像头视频流，赋给页面里的 video#camera 做本地实时预览。
-  三个按钮：「打开摄像头」→ openCamera() 首次申请摄像头并显示画面；「切换摄像头」→ switchCamera() 在前置 / 后置
-  之间翻转 facingMode 并重新取流；「关闭摄像头」→ closeCamera() 停止全部视频轨道并隐藏画面。
-  页面不抓拍、不录制、不做人脸识别，也不请求麦克风。
-【依赖的脚本与样式】（按加载顺序）
-  · /site-config.js?v=11：head 最前面的站点配置脚本（运行模式、尽早恢复主题）。
-  · 内联样式第 1 段：本页基础布局（video、按钮、深色基础配色）。
-  · ../hardware.css：camera-test 目录共享样式（返回按钮、深色通用兜底；独立于 hardware-lab/）。
-  · 内联样式第 2 段：「深色模式·黑调覆盖层」，统一主站黑调深色。
-  · /site-system.css?v=29：全站共享设计系统样式（token、焦点态、减弱动效等）。
-  · /site-shell.js?v=37（defer）：末尾加载的全站共享外壳（顶栏、页脚、公告等）。
-  · 内联主脚本：openCamera / switchCamera / closeCamera / applyMainTheme，加载末尾立即调用 applyMainTheme()。
-【主要 DOM id】camera：video 元素（autoplay 自动播放、playsinline 在 iOS Safari 内联播放而不强制全屏）。
-  脚本给它设 srcObject = MediaStream，并用内联 style.display 在 "block"（显示）与 "none"（隐藏）间切换。
-  三个操作按钮用内联 onclick 调用函数；.hardware-back 返回 ../index.html。
-【权限与隐私】
-  · 仅在用户点击「打开摄像头」（或已打开后点「切换摄像头」重新取流）时才调用 getUserMedia；
-    约束只含 video.facingMode，不含音频，因此不会申请麦克风。浏览器会弹摄像头权限提示。
-    需要安全上下文（HTTPS 或 localhost）；用户拒绝、无摄像头、被其它应用占用或旧浏览器缺少 mediaDevices 时
-    都会抛错，被 openCamera 的 try/catch 接住，并用 alert 显示「无法打开摄像头：」加原始错误。
-  · 视频流只在浏览器本地显示到 video 元素，不录制、不保存、不上传、不写入存储、不发送任何网络请求。
-    页面只读取 localStorage 的 "theme" 键显示深色，不写它。
-  · 点「关闭摄像头」会 stop 所有轨道、清空 video.srcObject 并隐藏 video，浏览器摄像头指示灯随之熄灭。
-    页面未注册 beforeunload / pagehide 清理，直接离开页面时依赖浏览器回收媒体轨道（现状，未改动）。
-【修改注意点】
-  · facingMode 初始为 "user"（前置），switchCamera() 只在 "user" ↔ "environment"（后置）之间切换；
-    这是给浏览器的偏好而非强制（没用 exact），设备没有对应摄像头时可能回退到可用摄像头。
-  · openCamera() 开头先调用 closeCamera()，切换 / 重新打开前必须先停旧轨道，避免摄像头一直被占用或同时开两路流；
-    如果失败，画面已经被关闭，alert 提示后 stream 保持 null，再点打开即可重试。
-  · video 的 autoplay + playsinline 缺一不可（iOS 上不写 playsinline 会自动全屏）；display 初始 none 在 CSS 里。
-  · 主题键 "theme"（只有明确保存 "light" 才是浅色，未保存或其它值都按默认深色）必须和主站及其他测试页一致；
-    dark-mode 类由 applyMainTheme() 切换。
-  · 只改本页，不要和 hardware-lab/ 或其它测试页互相同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME 全站统一维护
-    （注释不代替版本递增）。原始文件为 CRLF 行尾，脚本注释里禁止出现 script 结束标签。
-============================================================================
+  文件：camera-test/tests/camera.html —— camera-test 硬件测试目录的「摄像头测试」页，本地预览前置/后置摄像头，可切换与关闭。
+  用途：用 navigator.mediaDevices.getUserMedia 请求摄像头视频流，赋给 video#camera 做本地实时预览。「打开摄像头」→ openCamera() 首次申请并显示；「切换摄像头」→ switchCamera() 在前置/后置间翻转 facingMode 并重新取流；
+  「关闭摄像头」→ closeCamera() 停止全部视频轨道并隐藏画面；页面不抓拍、不录制、不做人脸识别，也不请求麦克风。
+  依赖资源（按加载顺序）：/site-config.js?v=11、内联样式第 1 段（基础布局与深色基础）、../hardware.css（camera-test 共享，独立于 hardware-lab/）、内联样式第 2 段（黑调覆盖层）、/site-system.css?v=29、/site-shell.js?v=37；
+  内联主脚本定义 openCamera/switchCamera/closeCamera/applyMainTheme，加载末尾立即调用 applyMainTheme()。
+  主要 DOM：video#camera（autoplay、playsinline 使 iOS Safari 内联播放；脚本设 srcObject 并用 style.display 在 "block" 与 "none" 间切换）；三个操作按钮内联 onclick 调函数；.hardware-back 返回 ../index.html。
+  权限与隐私：只在用户点「打开摄像头」或已打开后点「切换摄像头」时才调用 getUserMedia（约束只含 video.facingMode，不含音频）；需要安全上下文（HTTPS 或 localhost）；用户拒绝、无摄像头、被占或旧浏览器缺 mediaDevices 都会抛错，
+  由 openCamera 的 try/catch 接住并用 alert 显示「无法打开摄像头：」加原始错误；视频流只在本地显示，不录制、不保存、不上传、不写存储，只读 localStorage 的 theme 键。
+  关闭行为：点「关闭摄像头」会 stop 所有轨道、清空 video.srcObject 并隐藏 video；页面未注册 beforeunload/pagehide 清理，直接离开页面依赖浏览器回收媒体轨道（现状）。
+  修改注意：facingMode 初始 "user"（前置），switchCamera() 只在 "user" 与 "environment" 间切换，只是给浏览器的偏好（没用 exact），没有对应摄像头时可能回退；openCamera() 开头先调用 closeCamera() 停旧轨道，避免占用或同时开两路流；
+  失败时画面已关闭、stream 保持 null，再点打开可重试；保留 autoplay + playsinline（iOS 缺 playsinline 会自动全屏）；不要更改 #camera 与三个全局函数名。
+  只改本页，不要和 hardware-lab/ 或其它测试页互相同步；公共资源 ?v= 与 sw.js 的 CACHE_NAME 由全站统一维护；脚本注释里禁止出现 script 结束标签。
 -->
 <html lang="zh-CN">
 

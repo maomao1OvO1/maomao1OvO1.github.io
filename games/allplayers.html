@@ -1,31 +1,15 @@
 <!DOCTYPE html>
 <!--
-    ═══════════════════════════════════════════════════════════════════════
-    文件：games/allplayers.html —— 玩家汇总（全部游戏，站长专属只读页）
-    ───────────────────────────────────────────────────────────────────────
-    【用途】把 Firestore scores 里所有玩家、所有游戏的历史成绩按「玩家」分组，渲染成一张总览表
-             （每行一个玩家、每列一个游戏，末列已玩数量）；本页不是游戏，不上报成绩。
-    【访问与权限】页面带 noindex,nofollow；内联脚本等 Firebase 登录状态后统一调用 site-config.js 的
-             MMOwner.isOwner(user) 判定站长（真实 Firebase User + UID 与配置相等 + emailVerified === true）：
-             通过才隐藏 #gate、显示 #panel 并 loadAll()，否则只看到友好拦截卡与回首页。
-             前端显隐只是界面门，不是授权；scores 按 firestore.rules 对所有访客公开可读，本页只发公开只读 GET、
-             不带凭据、不写 Firestore、不调用后台管理 API；页面代码只读 localStorage.theme，登录会话由 Firebase SDK 维护。
-    【依赖】/site-config.js?v=11、/gate.js?v=6、Firebase compat SDK 9.23.0（gstatic）、../firebase-config.js
-             （window.FIREBASE_CONFIG）、games/game-registry.js?v=1（可选，window.MMGameRegistry：游戏清单/显示名/
-             单位优先由它生成，缺失时用内置 fallback）、bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29、
-             /owner/owner-admin.css?v=5、图标层 /site-icons.css?v=4 与 /site-icons.js?v=2、
-             /owner/owner-nav.js?v=5、/site-shell.js?v=37；浏览器 fetch、TextDecoder、localStorage.theme。
-             FS_KEY 是公开的 Firebase Web API Key（项目 / 应用标识），不是管理员密钥，注释与文档不要复制它的值；
-             能否读写由 firestore.rules 裁决。
-    【主要流程】① 读 localStorage.theme（只有明确保存 "light" 才保持浅色，其余情况默认给 body 加 dark-mode）→
-             ② Firebase 只初始化一次 → ③ onAuthStateChanged 用 MMOwner.isOwner 控制显隐并 loadAll →
-             ④ GET scores?key=...（未传 pageSize/pageToken，只处理 REST 默认一页，通常最多 300 条）→
-             ⑤ hex 解码 docId（hex(游戏)_hex(玩家名)）、读 score/name、聚合到 players/usedGames →
-             ⑥ 按已玩游戏数量降序、数量相同按 localeCompare 名字排序，组装表头与各玩家行（玩家名经 esc 转义）。
-    【修改注意】保留 score/name 字段兼容（name 缺失回退解码名）、hex 文档 ID 规则、玩家名 esc 转义与 GAMES 契约
-             （未知游戏键会让组装表头抛错并显示加载失败）；集合更大时后续页不会出现在汇总里，改动前要评估分页。
-             改共享资源版本号时按项目流程同步 sw.js 的 CACHE_NAME；内联脚本注释里不要出现 script 结束标签文字。
-    ═══════════════════════════════════════════════════════════════════════
+  games/allplayers.html：玩家汇总页（全部游戏，站点管理员专属只读页，带 noindex,nofollow）；本页不是游戏，不上报成绩。
+  用途：把 Firestore scores 里所有玩家、所有游戏的历史成绩按「玩家」分组，渲染成一张总览表（每行一个玩家、每列一个游戏，末列已玩数量）。
+  权限：内联脚本等 Firebase 登录状态后统一调用 site-config.js 的 MMOwner.isOwner(user) 判定管理员（真实 Firebase User + UID 与配置相等 + emailVerified === true）：通过才隐藏 #gate、显示 #panel 并 loadAll()，否则只看到友好拦截卡与回首页。
+    前端显隐只是界面门；scores 按 firestore.rules 对所有访客公开可读，本页只发公开只读 GET、不带凭据、不写 Firestore、不调用后台管理 API；页面代码只读 localStorage.theme，登录会话由 Firebase SDK 维护。
+  依赖：/site-config.js、/gate.js、Firebase compat SDK 9.23.0（gstatic）、../firebase-config.js（window.FIREBASE_CONFIG）、games/game-registry.js（可选，window.MMGameRegistry；缺失时用内置 fallback）、bg.css、/responsive.css、/site-system.css、/owner/owner-admin.css、图标层、/owner/owner-nav.js、/site-shell.js；
+    浏览器 fetch、TextDecoder、localStorage.theme；FS_KEY 是公开的 Firebase Web API Key（项目标识，不是管理员密钥），注释与文档不要复制它的值；能否读写由 firestore.rules 裁决。
+  流程：① 读 localStorage.theme（只有明确保存 "light" 才保持浅色，其余默认给 body 加 dark-mode）→ ② Firebase 只初始化一次 → ③ onAuthStateChanged 用 MMOwner.isOwner 控制显隐并 loadAll → ④ GET scores?key=...（未传 pageSize/pageToken，只处理 REST 默认一页，通常最多 300 条）→
+    ⑤ hex 解码 docId（hex(游戏)_hex(玩家名)）、读 score/name、聚合到 players/usedGames → ⑥ 按已玩游戏数量降序、数量相同按 localeCompare 名字排序，组装表头与各玩家行（玩家名经 esc 转义）。
+  修改：保留 score/name 字段兼容（name 缺失回退解码名）、hex 文档 ID 规则、玩家名 esc 转义与 GAMES 契约（未知游戏键会让组装表头抛错并显示加载失败）；集合更大时后续页不会出现在汇总里，改动前要评估分页；
+    改共享资源版本号时按项目流程同步 sw.js 的 CACHE_NAME；内联脚本注释里不要出现 script 结束标签文字。
 -->
 <html lang="zh-CN">
 

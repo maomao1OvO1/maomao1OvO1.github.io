@@ -2,30 +2,13 @@
 <html lang="zh-CN">
 
 <!--
-  文件：guess.html —— 猜数字小游戏
-  用途：经典「1~100 猜数字」益智小游戏。系统随机生成一个 1~100 的整数，
-        玩家反复输入数字，根据「太大/太小」提示逐步逼近正确答案，直到猜中。
-  核心逻辑：
-      1. 页面加载时用 Math.random 生成目标答案 answer，并初始化猜测次数 count。
-      2. 玩家点击「猜一下」触发 checkGuess()，读取输入框数值并做一次比较。
-      3. 相等 → 提示猜中 + 记录成绩；偏大 → 提示「太大了」；偏小 → 提示「太小了」。
-  引用资源：
-      - report.js?v=8：猜中后调用 reportScore("guess", 次数) 把成绩上报到排行榜后台。
-  视觉特性：
-      - 主题由 body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步：只有明确保存 light 才不加
-        dark-mode，默认深色；紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
-  页面接入与维护补充：
-      · 共享资源：站点配置、门禁与外壳脚本为 site-config.js?v=11、gate.js?v=6、site-shell.js?v=37；
-        共享样式为 bg.css?v=8、responsive.css?v=4、site-system.css?v=29，上报脚本为 report.js?v=8；
-        head 还加载 site-icons.css?v=4 与带 data-auto-icons 的 site-icons.js?v=2，反馈文案里白名单内的 emoji（如 🎉、⬇️）
-        会由 MMIcon 自动换成原创图标，不在白名单的符号（如 ⬆️）保持原文；显示文字不变。
-        site-config.js 会在支持的浏览器上动态注入 /js/mm-transitions.js?v=5，showFeedback 的 MMTransition.swap 属于
-        可选增强，未注入或用户开启“减弱动效”时直接写 textContent。
-      · 主要 DOM：输入框 id="guess"、结果行 id="result"，由底部主脚本读写；.game-box 由样式负责排版。
-      · 数据：答案、次数和结束标记只存在内存里，刷新页面即重新出题，本页没有本地最高分；
-        猜中时 reportScore("guess", count) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜，次数越少越好。
-      · 主要流程：随机出题 → 点击「猜一下」调用 checkGuess() → 校验并比较 → 更新反馈 → 猜中后锁定本局并上报。
-      · 修改注意点：改完要同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改变 1~100 的范围、计次口径、游戏 id "guess" 或页面文案。
+  games/guess.html：猜数字小游戏页（系统随机生成 1~100 的整数，玩家反复输入数字，按「太大/太小」提示逼近答案直到猜中），入口为 games.html 与 index.html 的「猜数字」卡片。
+  流程：页面加载用 Math.random 生成答案 answer 并初始化猜测次数 count → 玩家点击「猜一下」触发 checkGuess() 读取 #guess 输入框并比较；相等 → 提示猜中并记录成绩；偏大 → 提示「太大了」；偏小 → 提示「太小了」。
+  数据与上报：答案、次数和结束标记只存在内存，刷新页面重新出题，本页没有本地最高分；猜中时 reportScore("guess", count) 交给 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜，次数越少越好。
+  主题：body 开头的 data-mm-theme-sync 内联脚本按 html[data-theme] 同步（只有明确保存 light 才不加 dark-mode，默认深色），紧随其后的内联脚本再读 localStorage.theme（!== "light"）兜底，两处规则一致。
+  依赖：head 共享 site-config.js、gate.js、site-icons.css 与带 data-auto-icons 的 site-icons.js（反馈文案里白名单内的图标会由 MMIcon 自动换成原创图标，不在白名单的符号保持原文，显示文字不变）、bg.css、responsive.css、site-system.css、report.js；
+    showFeedback 的 MMTransition.swap 为可选增强（mm-transitions.js 未注入或开启减弱动效时直接写 textContent）；主要 DOM 为输入框 #guess 与结果行 #result，由底部主脚本读写；.game-box 由样式负责排版。
+  修改：改完要同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改变 1~100 的范围、计次口径、游戏 id "guess" 或页面文案；只补注释时不要重排/格式化。
 -->
 
 <head>

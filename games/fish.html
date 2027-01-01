@@ -1,65 +1,18 @@
-<!-- ============================================================
-     🐟 大鱼吃小鱼 (Big Fish Eat Small Fish) — 文件头注释
-     ------------------------------------------------------------
-     【用途】Canvas 实时小游戏：鼠标/单指拖动（或方向键/WASD）控制玩家鱼游向目标点；碰到并吃掉
-             半径 ≥ 对方 1.2 倍的鱼即 +1 分并变大（初始半径 20，上限 50）；撞上比自己大 1.2 倍以上、
-             且已过入场保护期的鱼则游戏结束。
-     【核心机制（2026-12-30 第十三轮重写：统一食物链 + 真实鱼行为）】
-       1. 玩家鱼   ：初始半径 20、maxR=50；按面积吸收被吃鱼面积的 30% 成长；玩家与所有鱼共用
-                    按半径递减的速度模型：半径越小越快（r=20 约 340px/s，r=50 约 233px/s），加减速同比例缩放。
-       2. 统一食物链：所有鱼（AI 与玩家）都按 A.r ≥ B.r × 1.2 才能吃 B；差距不足只推挤。任何大鱼都追
-                    视野（前方/侧前方 150°/140px）内的可吃小鱼（AI 或玩家）并真的吃掉；任何小鱼都逃
-                    威胁视野（210°/180px）内比自己大 1.2 倍以上的鱼（AI 或玩家）；威胁优先于猎物。
-                    性格/皮肤（FISH_TEMPER）只作展示，不再影响追猎、逃跑或速度上限。
-       3. 真实感     ：方向视野 + 尾部盲区；反应延迟（威胁 0.15~0.35s、猎物 0.2~0.4s）；平时慢速巡游、
-                    偶尔转向；追逃冲刺 1.8s/1.4s 后疲劳回落；追 4 秒/超过 360px/丢失视野 0.8s 放弃；
-                    每条猎物最多 2 条追逐者；逃跑走轻微弧线并优先避开边界；体型相近的小鱼松散同游、
-                    受惊轻微跟随；新鱼安全出生（距玩家额外 200px、避开现有鱼）并带 150 帧入场保护，
-                    保护期内不追不逃、不参与吃/被吃（玩家同样不能吃保护期新鱼）。
-       4. AI 互吃   ：AI 大鱼接触 AI 小鱼（双方过保护期且 ≥1.2 倍）时真的移除小鱼并补回一条新鱼，
-                    维持 15~22 条；不给玩家加分/扣分、不触发玩家结算、大鱼不成长；同帧同一小鱼只吃一次。
-       5. 碰撞判定 ：两鱼圆心距离 < 半径和才触发；半径比 ≥ 1.2 判「吃掉」或「被吃」，否则按
-                    视觉间距 want = 半径和 + 8 + 0.12×半径和 做双向位置分离（可吃=绿环，危险=白环）。
-       6. 渲染      ：drawImage 绘制 Python/Pillow 原创软陶 PNG（玩家紫身金冠鱼 + 12 种 AI 鱼皮肤 +
-                    亮暗两套 800×800 背景 + 气泡），素材放在 assets/games/fish/，由
-                    scripts/generate_fish_assets.py 生成；图片未加载/失败时回退到 drawFishFallback()
-                    的椭圆简笔画。状态光环用实色描边，不用 shadowBlur。
-       7. 控制      ：mousemove / 单指 touchstart / touchmove 经 setTarget() 换算成 800×800 逻辑
-                    目标点；玩家按固定 60Hz 物理步长（1/60s）里的速度模型平滑移向目标点。
-     【是否上报成绩】会 —— 玩家被大鱼吃掉时调用 report.js 提供的 reportScore("fish", score)，
-                   由 report.js 先写入本地待传队列，再尝试写入 Firestore 排行榜；吃小鱼不上报。
-                   最高分存 localStorage 的 fish_high_score 键。
-     【主题】body.dark-mode 切换深/浅色（body 顶部主题脚本读 localStorage 的 theme 键：只有明确
-             保存 "light" 才不加 dark-mode，默认深色；其上还有 data-mm-theme-sync 首帧同步脚本）。
-             draw() 每帧读 body.dark-mode 选 bg_dark / bg_light 或兜底色，CSS 画布底色同步。
-     【页面接入、区块索引与维护】
-       · 加载顺序：<head> 依次加载 site-config.js?v=11、defer gate.js?v=6、site-icons.css?v=4、
-         defer site-icons.js?v=2（data-auto-icons，给 #stats 的 🏆 文案换原创奖杯图）、defer report.js?v=8
-         （位于 main 之后、主脚本之前，提供 reportScore()，主脚本执行时已就绪）、样式 bg.css?v=8、
-         responsive.css?v=4、site-system.css?v=29；末尾 defer site-shell.js?v=37 提供全站外壳；
-         主内联脚本在最后同步执行。
-       · 主要 DOM：<main id="gameMain"> 包住游戏主体（site-shell 的 header/footer 在 main 之外）；
-         canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score 当前分数、#stats 最高分、#info 顶部
-         提示、h1，以及视觉隐藏的 .game-sr-only h2（修复 h1→页脚 h3 的 heading-order）；按钮通过
-         内联 onclick 调用 resetStats() 与 restart()，返回入口 .back-home，全站入口 .mm-back-home。
-       · 数据与存储：player、fishes、score、targetX/targetY、animId、frame、lastFrameTime、
-         stepAccumulator 都在内存中；最高分写 localStorage 的 fish_high_score 键，主题读 theme 键。
-       · 主要流程：脚本启动时 initFishAssets() 登记 16 张素材 → restart() 复位玩家/鱼群/固定步累加器
-         → loop() 用 rAF 时间戳驱动的固定步累加器（1/60s 一步，单帧最多补 15 步）执行
-         updatePlayerMotion() → AI 追逃与安全重入场 → 鱼鱼分离 → 碰撞结算（吃/被吃/分离）→ 画布
-         draw() → 玩家被吃时上报并停止循环。
-       · 修改注意点：改后同步提高引用页的 ?v= 与 sw.js 的 CACHE_NAME；不要改 800×800 逻辑坐标、
-         半径成长与可吃阈值 1.2、初始半径 20/上限 50、吸收 30%、鱼群 15~22、存储键 fish_high_score、
-         游戏 id "fish" 以及 reportScore 的调用位置；速度曲线 SPEED_BASE=340 / SPEED_REF_R=20 /
-         SPEED_EXP=0.38、AI 巡游 0.40 / 冲刺 0.94 / 疲劳 0.60、玩家加速比 10、视野（威胁 210°/180px、
-         猎物 150°/140px）、反应延迟、冲刺 1.8s/1.4s、追丢 4s/360px/0.8s、最多 2 条追逐者、入场保护
-         150 帧、群游半径 110px 等规则常量见下方常量注释与 MMFishDebug.snapshot().rules。
-       · 素材维护：改视觉请改 scripts/generate_fish_assets.py 后重新生成 PNG，不要手改 PNG 或引入外部
-         图片/emoji 鱼；素材与游戏的约定是“图像正中心 = 碰撞圆心、图像半宽 = 2.2r（ART_SPAN）”，
-         改鱼素材尺寸/留白时两边必须同步；素材版本 ASSET_VERSION='?v=2'（16 张：13 条鱼 + 2 背景 +
-         1 气泡），改素材后提升页面里的素材版本，并由主维护者把素材加入 sw.js 预缓存、递增 CACHE_NAME。
-     ------------------------------------------------------------
-    ============================================================ -->
+<!--
+  games/fish.html：大鱼吃小鱼（Big Fish Eat Small Fish）Canvas 实时小游戏页，入口为 games.html 与 index.html 的「大鱼吃小鱼」卡片。
+  玩法：鼠标/单指拖动（或方向键/WASD）控制玩家鱼游向目标点；半径 ≥ 对方 1.2 倍时吃掉小鱼 +1 分并按被吃鱼面积的 30% 成长（初始半径 20、上限 50）；
+    撞上比自己大 1.2 倍以上且已过入场保护期的鱼则游戏结束，调用 reportScore("fish", score) 上报；最高分存 localStorage 键 fish_high_score；吃小鱼不上报。
+  机制（统一食物链）：所有鱼（AI 与玩家）都按 A.r ≥ B.r × 1.2 才能吃 B；大鱼追猎视野（前方/侧前方 150°/140px）内的可吃小鱼，小鱼逃威胁视野（210°/180px）内比自己大 1.2 倍以上的大鱼；
+    反应延迟、冲刺疲劳、追丢放弃、每条猎物最多 2 条追逐者、鱼群 15~22 条、新鱼入场保护 150 帧等常量见文件内注释与 MMFishDebug.snapshot().rules；AI 互吃不触发玩家结算。
+  依赖页面：canvas#gameCanvas（逻辑 800×800，CSS 等比缩放）、#score、#stats、#info、重置统计/重开按钮（内联 onclick 调 resetStats()/restart()）、.back-home 返回入口；
+    head 加载 site-config.js、gate.js、site-icons.css/js（data-auto-icons）、defer report.js（reportScore 就绪）、bg.css、responsive.css、site-system.css，末尾 defer site-shell.js。
+  主流程：initFishAssets() 登记 16 张素材 → restart() 复位玩家/鱼群/固定步累加器 → loop() 用 rAF 时间戳驱动固定 60Hz 步长（单帧最多补 15 步）：
+    updatePlayerMotion() → AI 追逃与安全重入场 → 鱼鱼分离 → 碰撞结算 → draw()；玩家被吃时上报并停止循环；图片未加载/失败时回退 drawFishFallback() 椭圆简笔画。
+  素材：assets/games/fish/ 由 scripts/generate_fish_assets.py 生成（玩家鱼 + 12 种 AI 鱼 + 亮暗背景 + 气泡，ASSET_VERSION='?v=2'）；图像正中心 = 碰撞圆心、图像半宽 = 2.2r（ART_SPAN），改素材尺寸两边要同步；
+    改素材后重新生成 PNG、提升页面素材版本并同步 sw.js 预缓存与 CACHE_NAME；不要手改 PNG 或引入外部图片/emoji 鱼。
+  修改：不要改 800×800 逻辑坐标、半径成长与可吃阈值 1.2、初始半径 20/上限 50、吸收 30%、鱼群 15~22、存储键 fish_high_score、游戏 id "fish" 与 reportScore 调用位置；
+    改完按站点流程同步引用页 ?v= 与 sw.js 的 CACHE_NAME；只补注释时不要重排/格式化。
+-->
 <!DOCTYPE html>
 <html lang="zh-CN">
 
@@ -586,7 +539,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
         <div class="gt-stat"><span class="gt-stat__num" id="statFish">15</span><span class="gt-stat__label">鱼群数量</span></div>
         <div class="gt-stat"><span class="gt-stat__num" id="statSize">20</span><span class="gt-stat__label">玩家半径</span></div>
       </div>
-      <!-- 最高分统计容器：现有 #stats 仍由 updateStatsDisplay() 写入「🏆 最高分：N」，视觉隐藏后由上方统计块同步展示，读屏仍可读到原内容 -->
+      <!-- 最高分统计容器：现有 #stats 仍由 updateStatsDisplay() 写入「最高分：N」（前缀奖杯图标由 site-icons.js 换成原创图标），视觉隐藏后由上方统计块同步展示，读屏仍可读到原内容 -->
       <div id="stats" class="gt-sr"></div>
       <p class="gt-note">只保存在当前浏览器（fish_high_score）：吃鱼时本局分数 +1，最高分在结算时按本局最终分数刷新；鱼群数量与玩家半径取自页面只读状态，初始半径 20、上限 50。</p>
     </section>
@@ -712,7 +665,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
 /**
  * 读取本地最高分并刷新 #stats 统计条。
  * 无参数。@returns {undefined} 无返回值；副作用：把带奖杯图标的文案通过 innerHTML 写入 #stats，依赖页面存在该 id 的元素。
- * 写入的字符串是 🏆 emoji + 数字，页面头部加载的 site-icons.js（data-auto-icons）会把该 emoji 自动替换为站内原创奖杯图（与贪吃蛇页直接写 PNG 的写法不同但效果一致）；内容只含本地数字，不含用户输入，不引入 HTML 注入。
+ * 写入的字符串是奖杯图标字符 + 数字，页面头部加载的 site-icons.js（data-auto-icons）会把该图标字符自动替换为站内原创奖杯图（与贪吃蛇页直接写 PNG 的写法不同但效果一致）；内容只含本地数字，不含用户输入，不引入 HTML 注入。
  * 调用点：resetStats()、restart()、update() 的死亡新纪录分支，以及脚本初始化处。
  */
     function updateStatsDisplay() {
@@ -819,7 +772,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
     function onBlurClearKeys() { for (const k in keysDown) delete keysDown[k]; refreshKeyVec(); }
     /**
      * 被大鱼吃掉后的结算面板（替代 alert，保留原 alert 文案含义）：填充标题/说明，显示 dialog 并移入焦点。
-     * @param {string} text 结算说明（如“🎉 新纪录！最高分：12”或“😵 游戏结束！得分：3”）。
+     * @param {string} text 结算说明（如「新纪录！最高分：12」或「游戏结束！得分：3」，前缀的礼花/表情图标由 MMIcon 换图）。
      * @returns {undefined}。副作用：写 #fishOverlayTitle/#fishOverlayDesc、给 #fishOverlay 加 .show、记触发点、聚焦「重新开始」。
      */
     let overlayReturnFocus = null;
@@ -1931,7 +1884,7 @@ body.gt-page .gt-card .fish-stage { margin: 0 auto; }
                         // 新纪录延迟 220ms，等 die 的尾音落定再播；不叠在死亡同帧
                         setTimeout(function(){ playFishSfx("fish/new-record"); }, 220);
                     }
-                    reportScore("fish", score);                  // ⚠️ 上报成绩到 statistics 接口（位置与 id "fish" 未变）
+                    reportScore("fish", score);                  // 上报成绩到 statistics 接口（位置与 id "fish" 未变）
                     setStatusText(overText);
                     showFishOverlay(overText);
                     cancelAnimationFrame(animId);                 // 停止动画循环

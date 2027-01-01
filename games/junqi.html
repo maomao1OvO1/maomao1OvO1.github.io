@@ -1,52 +1,17 @@
 <!DOCTYPE html>
-<!-- ============================================================
-  junqi.html —— 军旗 / 陆战棋（经典二人 · 25 子暗棋），本地同屏 + 联机（游客/账号）
-  ------------------------------------------------------------
-  【文件用途】maomaowang.top 的原创小游戏页：经典二人陆战棋（12 行 × 5 列、
-  每方 25 子、5 行营 + 2 大本营）。默认「暗棋 · 遮屏」：双方棋子背面朝上，
-  走子后先给当前方看结果，再遮屏交给对方确认；另提供「明棋 · 练习」：双方
-  明牌、不遮屏、可悔棋。页面提供本地双人同屏与联机模式（免登录游客 / 站内账号）；
-  本地模式不接排行榜、不写 reportScore/scores，联机对局不写本地统计。
-
-  【规则版本】全部规则在 junqi-rules.js（window.JunqiRules，纯函数、无 DOM）。
-  采用通行经典：行营八方向/八方向不可被吃、大本营能进不能出、铁路直行（工兵
-  可拐弯）、山界只有第 1/3/5 列可过、地雷后两排、炸弹不在第一排且本页额外
-  不放进大本营、军旗在大本营、非工兵碰雷雷不消失、无子可动判负、无和棋；
-  不采用 31 步无碰子/丢司令亮旗/翻棋/四国等赛事或变体细则。页面规则弹窗
-  （#jq-rules-dialog）逐条写明。注意通行 25 子编制里「师长 2 枚」。
-
-  【实现结构】
-    · 权威 state 始终由 JunqiRules.applyMove 生成；画面只用 publicView(state, 当前
-      查看方) 渲染。暗棋时对手未公开的子是 {hidden:true}，普通走子不记录棋子
-      type，碰子后幸存者 revealed=true；对局结束 publicView 全亮。
-    · 暗棋遮屏两段式：走完一步 → 留当前方视角看结果（handoffPending，只读）→
-      点「交给对方 · 遮屏」→ 全屏陶土遮罩（棋盘 DOM 清空且 inert）→ 对方点
-      「我是 X，查看棋盘」才按他的视角重绘。开局先罩住等先手确认。
-    · 音效：/js/game-sfx.js?v=3，本页专属 junqi/flip、move、capture、engineer、bomb、
-      flag、win、lose、draw（common/ui-click/toggle/error 仅用于通用按钮与错误）与共享 .game-sfx-toggle。
-    · 本地存储：只写 junqi_stats_v1（{version:1, games}）记本机完成局数，不上榜。
-    · 联机模式（2026-12-29）：共享 /js/online-client.js?v=7 负责联机入口/双入口弹窗、
-      游客与账号身份、大厅、邀请、开始/踢人/离开、共享对局条（求和/认输）；本页只做
-      房间状态适配。渲染只消费 room.state（后端按 room.you.seat 脱敏的 publicView），
-      绝不把本地权威 state 或完整布阵当成联机视图；点击己方棋子→合法落点后向服务器发
-      {type:"move",from,to}，是否合法、吃子结果、终局与隐藏信息全部以服务器 room 为准。
-      进入联机时保存本地快照并禁用本地模式切换/悔棋/重新开始/认输/统计，离开后恢复。
-      本地「明棋 · 练习」仍只用于本地模式。
-    · 测试/调试：仅 URL 带 ?debug=1 时暴露 window.JunqiDebug（getState/getView/
-      getUi/legalMoves/loadState/newGame），正常访问不挂权威 state 到全局；联机时
-      getState/loadState/newGame 不暴露/不操作本地权威 state，只提供服务器公开视图。
-    · 美术：全部 CSS/SVG 自绘「星屑软陶徽章」（深紫/梅子底、毛玻璃、软陶小牌、
-      高光/内阴影、陶土底沿、四角星/星屑、青绿/粉/金）；无 emoji 美术、无外链
-      图片/字体/图标库、无真实军队徽记。仅引用 root 生成的
-      /assets/icons/icon-game-junqi.png 与 OG 分享图 /assets/share/og-junqi.png?v=1。
-  【入口与依赖】head：site-config.js?v=11、gate.js?v=6（defer）、bg.css?v=8、
-    responsive.css?v=4、site-system.css?v=29、site-icons.css?v=4（+ defer
-    site-icons.js?v=2）；body 底：junqi-rules.js?v=1、/js/game-sfx.js?v=3、
-    /js/online-client.js?v=7、本页脚本、/site-shell.js?v=37（defer）。无 report.js。
-  【修改注意】改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs；改暗棋
-    渲染时禁止把权威 state 的任何未公开 type 写进 DOM 文案；遮罩阶段棋盘必须
-    清空/inert；不要引入外部图片、emoji 美术或成绩上报。
-  ============================================================ -->
+<!--
+  games/junqi.html：军旗/陆战棋（经典二人 25 子暗棋）页面，本地双人同屏 + 联机（免登录游客/站内账号），入口为 games.html 与 index.html 的「军旗」卡片。
+  模式：默认「暗棋 · 遮屏」（棋子背面朝上，走子后先给当前方看结果，再遮屏交给对方确认）；另有「明棋 · 练习」（明牌、不遮屏、可悔棋）；本地模式不接排行榜、不写 reportScore/scores，联机对局不写本地统计。
+  规则：全部在 junqi-rules.js（window.JunqiRules，纯函数、无 DOM），采用通行经典二人陆战棋：12 行 × 5 列、每方 25 子、5 行营 + 2 大本营、铁路直行（工兵可拐弯）、山界只有第 1/3/5 列可过、地雷后两排、炸弹不在第一排且不进大本营、军旗在大本营、非工兵碰雷雷不消失、无子可动判负、无和棋；
+    不采用 31 步无碰子/丢司令亮旗/翻棋/四国等细则；页面规则弹窗 #jq-rules-dialog 逐条写明，改规则先改 junqi-rules.js 与 test/junqi-rules.test.cjs 并同步弹窗。
+  数据流：权威 state 由 JunqiRules.applyMove 生成，画面只用 publicView(state, 当前查看方) 渲染；暗棋时对手未公开的子是 {hidden:true}，普通走子不记录棋子 type，碰子后幸存者 revealed=true，终局 publicView 全亮；
+    遮屏两段式：走完一步 → 当前方看结果（handoffPending 只读）→ 点「交给对方 · 遮屏」→ 全屏陶土遮罩（棋盘 DOM 清空且 inert）→ 对方确认后才按其视角重绘；开局先罩住等先手确认。
+  联机：共享 /js/online-client.js 负责入口/双入口弹窗、游客与账号身份、大厅、邀请、开始/踢人/离开、共享对局条（求和/认输）；本页只做房间状态适配，渲染只消费 room.state（后端按 room.you.seat 脱敏的 publicView），
+    绝不把本地权威 state 或完整布阵当成联机视图；进入联机时保存本地快照并禁用本地模式切换/悔棋/重新开始/认输/统计，离开后恢复；本地「明棋 · 练习」仍只用于本地模式。
+  依赖与存储：head 共享 site-config.js、gate.js、bg.css、responsive.css、site-system.css、site-icons.css/js；body 底 junqi-rules.js、/js/game-sfx.js、/js/online-client.js、本页脚本、defer site-shell.js；无 report.js；
+    本地只写 junqi_stats_v1（{version:1, games}）记本机完成局数；音效 /sfx/junqi/ 经 game-sfx.js 播放，共享静音开关 .game-sfx-toggle（mm_sfx_muted）；调试仅 URL 带 ?debug=1 时暴露 window.JunqiDebug（正常访问不挂权威 state 到全局）。
+  修改：改暗棋渲染时禁止把权威 state 的未公开 type 写进 DOM 文案，遮罩阶段棋盘必须清空/inert；不要引入外部图片、emoji 美术或成绩上报；改共享资源版本时按站点流程同步 sw.js 的 CACHE_NAME。
+-->
 <html lang="zh-CN">
 <head>
 <script src="/site-config.js?v=11"></script>

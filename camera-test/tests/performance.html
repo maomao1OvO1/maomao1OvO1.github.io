@@ -1,46 +1,18 @@
 <!DOCTYPE html>
-<!-- ============================================================================
-     文件：camera-test/tests/performance.html —— 浏览器性能测试页（星屑小站 · 硬件测试目录）
-     ============================================================================
-     【用途与真实口径（以当前代码为准）】点 #startButton「开始完整压力测试」后，startTest() 依次 await：
-       1) detectEnvironment() 刷新测试环境；cpuStress() 在主线程用嵌套数学运算忙循环【约 5 秒】（duration=5000），
-          每秒左右记一段吞吐率（单位是代码自定义的 ops，每 500000 次内层循环记 100000 ops），显示平均/最高/最低/结果；
-       2) gpuStress() 实际是【轻量 WebGL 能力与兼容性检测】：离屏 320×180 画布，优先 WebGL 2 失败回退 WebGL 1，
-          读显卡/厂商字符串与最大纹理等参数，编译一个输出纯色的片元着色器和全屏顶点的着色器，只 drawArrays 20 次，
-          不持续压 GPU、不用 requestAnimationFrame、不调用 gl.finish()，渲染耗时只是 CPU 提交命令的墙钟时间；
-       3) canvasStress() 在离屏 1200×800 画布上【约 3 秒】连续画实心圆（每批 10000 个后让出主线程），显示总耗时与绘制数量；
-       4) fpsTest() 用 requestAnimationFrame 【采样约 5 秒】的帧间隔（毫秒差 delta<250 才计入），显示平均/最低/最高 FPS；
-       5) workerTest() 用 Blob 临时脚本创建 Web Worker 在后台算 12000000 次循环，主线程测启动到回消息的总耗时；
-       6) memoryTest() 读非标准 performance.memory 的三个 JS 堆数值（Chrome 系才有）；storageTest() 真的向
-          localStorage 写入 100 个键（每个 10000 个 x），计写入/读取耗时后逐个删除；
-       7) report(cpu,gpu,canvas,fps,worker) 生成 #report 的 HTML，用网页自定义的 calculateScore() 加总（满分 100）并
-          用 getGrade() 给 S+～D 的称号；Memory 与 Storage 只单独展示，不参与评分。
-     【页面文案已与代码对齐】副标题写明 CPU 约 5 秒 / Canvas 约 3 秒 / FPS 约 5 秒；GPU 卡片改为“能力检测（WebGL）”，
-     report() 的完成句与 #fpsStatus 结束文案也改为约 5 秒；cpuStress() 结束状态已改为“CPU 压力测试完成”。注释按实际
-     代码解释，页面文案保持原样，避免改变行为。report() 开头写“不同项目不能直接合并为一个总分”却又给出 /100 总分，同样保留。
-     【依赖】/site-config.js?v=11（站点配置）、/site-system.css?v=29（主站样式体系）、/site-shell.js?v=37（defer 外壳）。
-            本页没有加载 ../hardware.css：.hardware-back 的定位样式写在页内第一个 style 中。没有独立 JS 文件，逻辑全在
-            唯一的较长内联脚本里。另有第二个 style 是主站黑调 !important 深色覆盖层。
-     【主要 DOM】环境：#cores #dpr #resolution #environmentInfo；CPU：#cpuResult #cpuAverage #cpuBest #cpuWorst
-            #cpuStatus #cpuProgress；GPU：#gpuResult #gpuAverage（WebGL 版本）#gpuMin（最大纹理）#gpuMax（渲染耗时）
-            #gpuStatus #gpuInfo #gpuProgress；Canvas：#canvasResult #canvasTime #canvasCount #canvasState；
-            FPS：#fpsResult #fpsAverage #fpsMin #fpsMax #fpsStatus；Worker：#workerResult #workerTime #workerSupport
-            #workerState；内存：#memoryResult #memoryInfo；存储：#storageResult #storageWrite #storageRead #storageState；
-            报告：#report；按钮：#startButton（onclick=startTest()）与 button.hardware-back。
-     【权限与隐私】不需要摄像头/麦克风/定位等任何授权，不弹权限框，不发网络请求，不上传任何结果，不把测试报告写入服务器。
-            · 点开始后会真实占用 CPU/主线程约 5 秒（批内完全同步，可能卡 UI；每一秒左右的批次间 await sleep(0) 让界面刷新）、
-              Canvas 约 3 秒、GPU 极轻量绘制；笔记本/手机会发热耗电，低端设备可能明显卡顿——这是测试本身的行为。
-            · Worker 脚本由当前页动态拼成 Blob + blob: URL，测试结束/出错会 terminate() 并 revokeObjectURL；没有外部脚本。
-            · Storage 测试会临时写入 localStorage 的 __performance_test_0 到 __performance_test_99 共 100 个键、每值
-              10000 个字符，读完后删除；成功路径会清干净。若中途抛错（如配额不足），catch 只改文案，已写入的键可能残留，
-              需要用站点存储设置清理（现状，只记录不改）。localStorage 被禁用时显示“不可用/浏览器限制”。
-            · memoryTest 只读浏览器公开的 JS 堆数字（不是系统 RAM）；FPS 只统计 rAF 回调间隔；主题只读 localStorage 的
-              theme 键（不兼容 darkMode），若读取失败后续脚本会中断。
-     【修改注意点】这是 camera-test 独立页面，不要同步或替换 hardware-lab/ 的文件；保留所有 ?v=、链接、文案与数值。
-            脚本里有多个模板字符串（GLSL 顶点/片元源码、Worker 源码）：不要把注释插进反引号内部，校验器把整个模板当一个
-             token；要说明请写在上方。内联脚本与内联事件属性的注释里绝不能出现 script 结束标签字面量。文件保持 CRLF。
-            改测试时长/画布尺寸/阈值时要同步检查各卡片初始文案与 report() 的硬编码描述（目前本来就不一致，见上）。
-     ============================================================================ -->
+<!--
+  文件：camera-test/tests/performance.html —— camera-test 硬件测试目录的浏览器性能测试页；独立页面，逻辑全在唯一内联脚本，不加载 ../hardware.css。
+  流程：点 #startButton「开始完整压力测试」后 startTest() 依次 await detectEnvironment() 与 cpuStress()（主线程嵌套数学运算约 5 秒，显示平均/最高/最低与结果）、
+  gpuStress()（轻量 WebGL 能力与兼容性检测：离屏 320×180，优先 WebGL 2 失败回退 WebGL 1，读显卡/厂商/最大纹理并编译片元与顶点着色器、drawArrays 20 次，不是持续压 GPU）、
+  canvasStress()（离屏 1200×800 约 3 秒连续画实心圆）、fpsTest()（requestAnimationFrame 采样约 5 秒，帧间隔 delta<250 才计入）、workerTest()（Blob 临时脚本创建 Web Worker 算 12000000 次循环）、
+  memoryTest()（读非标准 performance.memory 的三个 JS 堆数值）、storageTest()（向 localStorage 写 100 个键，每值 10000 个字符，计时读取后删除），最后由 report() 生成 #report HTML（calculateScore() 满分 100，getGrade() 给 S+～D 称号；Memory 与 Storage 不参与评分）。
+  依赖资源：/site-config.js?v=11、/site-system.css?v=29、/site-shell.js?v=37；第一个内联 style 含 .hardware-back 定位样式，另有第二个黑调 !important 深色覆盖层。
+  DOM：环境 #cores #dpr #resolution #environmentInfo；CPU #cpuResult #cpuAverage #cpuBest #cpuWorst #cpuStatus #cpuProgress；GPU #gpuResult #gpuAverage #gpuMin #gpuMax #gpuStatus #gpuInfo #gpuProgress；
+  Canvas #canvasResult #canvasTime #canvasCount #canvasState；FPS #fpsResult #fpsAverage #fpsMin #fpsMax #fpsStatus；Worker #workerResult #workerTime #workerSupport #workerState；内存 #memoryResult #memoryInfo；存储 #storageResult #storageWrite #storageRead #storageState；#report；#startButton（onclick=startTest()）与 button.hardware-back。
+  权限与隐私：不需要摄像头/麦克风/定位等任何授权，不弹权限框，不发网络请求，不上传结果；不把报告写入服务器；主题只读 localStorage 的 theme 键（不兼容 darkMode），若读取失败后续脚本会中断。
+  CPU 批内同步可能卡 UI（约每秒 await sleep(0) 让界面刷新），Canvas/GPU 会使设备发热耗电；Worker 用 Blob URL 创建，结束或出错会 terminate() 并 revokeObjectURL；Storage 成功路径会删干净，若中途抛错已写入的键可能残留（现状）；LocalStorage 被禁用时显示不可用/浏览器限制。
+  修改注意：这是 camera-test 独立页面，不要同步或替换 hardware-lab/ 的文件；保留所有 ?v=、链接、文案与数值；模板字符串（GLSL 着色器源码、Worker 源码）内不要插注释；
+  改测试时长/画布尺寸/阈值时要同步检查各卡片初始文案与 report() 的硬编码描述（目前本来就不一致）；内联脚本与事件属性的注释里不能出现 script 结束标签字面量。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -2074,7 +2046,7 @@ async function gpuStress(){
     ).style.width="100%";
     setPhaseProgress("gpuProgressTrack", 100);
 
-    // 状态行：渲染正常写“✅ GPU / WebGL 能力检测完成”（注意是能力检测，与文件头说明一致），失败写“⚠️ WebGL 实际渲染检测异常”。
+    // 状态行：渲染正常写「GPU / WebGL 能力检测完成」（注意是能力检测，与文件头说明一致），失败写「WebGL 实际渲染检测异常」。
     text(
         "gpuStatus",
         renderOK
@@ -3161,10 +3133,10 @@ function report(
  * startTest —— 「开始完整压力测试」按钮 (#startButton) 的 inline onclick 入口，总调度器：按固定顺序串行运行全部测试并生成报告。
  * 无参数。@returns {Promise<void>} async 函数：所有测试与报告完成后 resolve 为 undefined。用 testRunning 与 try/finally 保护：
  *    若中间某个 await 意外 reject（如 DOM 缺失、环境异常），仍会在 finally 恢复按钮与防重入锁，不会永久卡在 disabled。
- * 副作用：禁用 #startButton 并把文案改为“⏳ CPU / GPU 压力测试中…”以防重复点击/重入；刷新环境卡片；依次运行
+ * 副作用：禁用 #startButton 并把文案改为「CPU / GPU 压力测试中…」以防重复点击/重入；刷新环境卡片；依次运行
  *    cpuStress（约 5 秒主线程忙算）、gpuStress（轻量 WebGL）、canvasStress（约 3 秒离屏 2D 绘制）、fpsTest（约 5 秒 rAF 采样）、
  *    workerTest（内联后台线程）、memoryTest（同步读 JS 堆）、storageTest（同步写/读/删 100 个 localStorage 测试键）与
- *    report（写 #report innerHTML 与总分）；结束后恢复按钮可用并改成“🔄 重新进行完整测试”。
+ *    report（写 #report innerHTML 与总分）；结束后恢复按钮可用并改成「重新进行完整测试」。
  *    测试会真实占用 CPU、产生热量/耗电；不联网、不上传、不请求需授权的设备权限。整轮大约十几到二十几秒（含各段 sleep 让出）。
  */
 /** 无障碍（P1-22）：取消正在进行的性能测试（按钮 #cancelButton 或 Esc）。 */

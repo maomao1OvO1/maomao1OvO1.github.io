@@ -1,28 +1,18 @@
-/* ============================================================================
- * js/site-skeleton.js —— 全站共享骨架屏控制器（第十一轮，2026-12-29）
- *
- * 【用途】给任何数据容器提供“延迟显示、形状匹配、可超时、可重试、不叠加”的骨架占位：
- *   MMSkeleton.show(el, { kind, rows, delay, timeout, onTimeout, onRetry, message })
- *   MMSkeleton.hide(el)              —— 真实内容/空态已渲染，清掉骨架与 aria-busy
- *   MMSkeleton.error(el, { message, onRetry, retryLabel, retryHref })
- *   MMSkeleton.isActive(el)         —— 当前是否仍由骨架/错误态占用（测试与调试用）
- *   MMSkeleton.page(selector, opts) —— 按 CSS 选择器批量 show（可选）
- *
- * 【关键行为】
- *   · delay 默认 120ms（100–150ms 防闪）：先追加待揭晓节点（CSS 隐藏），到点才显示；期间 hide 就整个移除，
- *     快速加载不会闪一下骨架。
- *   · timeout 默认 9000ms（8–10s，符合本轮要求）：到点仍未 hide 就移除骨架、显示带“重试”的错误态；
- *     传入 timeout:false 交给页面自己的请求超时（例如排行榜保留 12s/15s 语义）。
- *   · 重复调用 show 会先清掉旧骨架/旧定时器再新建，不会叠加；18 个骨架容器也不用复制真实 DOM id。
- *   · 纯装饰：骨架根节点和子节点都 aria-hidden="true"、pointer-events:none；容器只加 aria-busy，
- *     不移动焦点、不拦截容器内按钮；真实内容由页面原逻辑写入。
- *   · 不引用第三方库、不加载图片，全部 DOM 由原生 API 创建；未加载时页面可先显示 HTML 里的静态骨架。
- *
- * 【被谁加载】games/ranking.html、blog/index.html、index.html 等在页面脚本之前同步引入；games.html 只用于
- *   大厅筛选骨架的收尾。13 游戏页由模板统一接入（online-client.js 自带联机骨架，不强依赖本文件）。
- * 【修改注意】本文件不写业务数据、不发请求；改 kind/rows 时同步 site-skeleton.css 与 round11-skeleton.test.cjs。
- *   不要用 innerHTML 拼 options 里的文本（message 用 textContent），避免把调用方的错误文本当 HTML。
- * ========================================================================== */
+/* =========================================================================
+ * js/site-skeleton.js —— 全站共享骨架屏控制器（对外接口 window.MMSkeleton）。
+ * 接口：show(el, { kind, rows, delay, timeout, onTimeout, onRetry, message }) 显示骨架；hide(el) 真实内容/空态已渲染，清掉骨架与 aria-busy；
+ *   error(el, { message, onRetry, retryLabel, retryHref }) 显示带重试按钮的错误态；isActive(el) 当前是否仍由骨架/错误态占用（测试与调试用）；
+ *   page(selector, opts) 按 CSS 选择器批量 show（可选）。
+ * 关键行为：delay 默认 120ms（100–150ms 防闪）：先追加待揭晓节点（CSS 隐藏），到点才显示，期间 hide 就整个移除，快速加载不闪骨架。
+ *   timeout 默认 9000ms（8–10s）：到点仍未 hide 就移除骨架、显示带「重试」的错误态；传 timeout:false 交给页面自己的请求超时（如排行榜保留 12s/15s 语义）。
+ *   重复调用 show 会先清掉旧骨架/旧定时器再新建，不会叠加；骨架不复制真实 DOM id。
+ *   纯装饰：骨架根节点和子节点都 aria-hidden="true"、pointer-events:none；容器只加 aria-busy，不移动焦点、不拦截容器内按钮；
+ *   真实内容由页面原逻辑写入。不引用第三方库、不加载图片，全部 DOM 用原生 API 创建；本文件未加载时页面可先显示 HTML 里的静态骨架。
+ * 加载：games/ranking.html、games/admin.html、games/allplayers.html 在业务脚本之前同步引入 /js/site-skeleton.js?v=1
+ *   （sw.js 预缓存该文件；online-client.js 自带联机骨架，不强依赖本文件）。
+ * 修改：本文件不写业务数据、不发请求；改 kind/rows 时同步 site-skeleton.css 与 games/test/round11-skeleton.test.cjs；
+ *   不要用 innerHTML 拼 options 里的文本（message 用 textContent 写入），避免把调用方的错误文本当 HTML。
+ * ========================================================================= */
 (function () {
   "use strict";
   if (window.MMSkeleton && window.MMSkeleton.__mmSkeletonLoaded) return;

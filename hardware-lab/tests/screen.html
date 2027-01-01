@@ -1,21 +1,16 @@
 <!DOCTYPE html>
 <!--
-  页面：hardware-lab/tests/screen.html —— 硬件实验室的「屏幕 / 全屏测试」页。
-  用途：1) 显示当前屏幕的 CSS 尺寸、浏览器视口、设备像素比 DPR、理论物理像素与横竖屏方向；
-        2) 用 requestAnimationFrame 在约 3 秒内数帧估算当前平均 FPS，并按 ≥110 / ≥75 / ≥50 分档给出评价；
-        3) 进入/退出全屏，并用 fullscreenchange 事件同步状态文字。页面加载后会自动开始一轮刷新率采样。
-  依赖脚本：/site-config.js?v=11（同步）、/gate.js?v=6（defer）、/site-shell.js?v=37（defer）；检测逻辑全部在本页内联脚本中。
-  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29，以及本页三段内联样式。
-  主要 DOM id：#screenResolution（CSS 屏幕尺寸）#windowSize（视口）#dpr #physicalResolution（理论物理像素）#orientation（方向）；
-        #fpsBox（大数字帧率）#fpsText（分档评价与进度提示）#refreshTest（重新测试按钮，onclick 调 startFPSTest()）；
-        #fullscreenBox（全屏按钮所在区域）#fullscreenStatus（全屏状态文字）。
-  权限与隐私：屏幕/窗口/DPR/方向都是无需授权的只读属性；帧率只是浏览器 rAF 回调速率，不等于屏幕物理刷新率；
-        全屏 requestFullscreen 需由用户点击按钮（onclick 即用户手势）触发，浏览器可以拒绝，失败会 alert 提示，不使用摄像头/麦克风等权限。
-        所有读数只写入本页 DOM，不联网、不上传、不持久化；主题只读取 localStorage 的 "theme" 键，不发请求，不写存储。
-  修改注意点：屏幕尺寸/DPR 在部分浏览器会被隐私保护取整或固定；方向读取已对缺少 screen.orientation 的旧浏览器做空串回退；
-        全屏只调用标准无前缀 API（旧版 Safari 可能不支持而走 alert）；刷新率阈值在 startFPSTest 内，改动要同步说明；
-        页面底部初始化调用了 updateScreenInfo() 与 startFPSTest()，删掉会让首屏停在占位文字；
-        外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释不能出现 script 结束标签字面量；本次只加中文注释，代码/数值/文案/链接未改。
+  文件：hardware-lab/tests/screen.html —— 硬件实验室「屏幕 / 全屏测试」页。
+  用途：① 显示当前屏幕 CSS 尺寸、浏览器视口、设备像素比 DPR、理论物理像素与横竖屏方向；② 用 requestAnimationFrame 在约 3 秒内数帧估算平均 FPS，
+  并按 ≥110 / ≥75 / ≥50 分档给出评价；③ 进入/退出全屏，并用 fullscreenchange 事件同步状态文字；页面加载后自动开始一轮刷新率采样。
+  依赖资源：/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css 与三段内联样式；检测逻辑全部在内联脚本。
+  DOM：#screenResolution（CSS 屏幕尺寸）、#windowSize（视口）、#dpr、#physicalResolution（理论物理像素）、#orientation（方向）；#fpsBox（大数字帧率）、#fpsText（分档评价与进度提示）、
+  #refreshTest（重新测试按钮，onclick 调 startFPSTest()）；#fullscreenBox（全屏按钮区域）、#fullscreenStatus（全屏状态文字）。
+  权限与隐私：屏幕/窗口/DPR/方向都是无需授权的只读属性；帧率只是浏览器 rAF 回调速率，不等于屏幕物理刷新率；全屏 requestFullscreen 需由用户点击按钮（onclick 即用户手势）触发，浏览器可拒绝，失败会 alert 提示；
+  不使用摄像头/麦克风等权限；读数只写入本页 DOM，不联网、不上传、不持久化；主题只读 localStorage 的 theme 键。
+  修改注意：屏幕尺寸/DPR 在部分浏览器会被隐私保护取整或固定；方向读取已对缺少 screen.orientation 的旧浏览器做空串回退；全屏只调用标准无前缀 API（旧 Safari 可能不支持而走 alert）；刷新率阈值在 startFPSTest 内；
+  页面底部初始化调用了 updateScreenInfo() 与 startFPSTest()，删掉会让首屏停在占位文字。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本；内联脚本注释不能出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
 

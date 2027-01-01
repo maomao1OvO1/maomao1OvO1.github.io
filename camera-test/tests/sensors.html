@@ -1,32 +1,17 @@
 <!DOCTYPE html>
-<!-- ============================================================================
-     文件：camera-test/tests/sensors.html —— 手机传感器测试页（星屑小站 · 硬件测试目录）
-     ============================================================================
-     【用途】实时读取并展示浏览器公开的传感器事件，共五块：加速度计（含重力的三轴加速度）、
-            标题为“方向角（非陀螺仪）”的方向角读数（实际是 deviceorientation 的 alpha/beta/gamma 欧拉角，单位为度，
-            不是角速度）、指南针航向（优先 iOS 的 webkitCompassHeading，否则用 360 − alpha 推算）、
-            屏幕方向（竖屏/横屏/倒置，来自 Screen Orientation API 的旋转角，与上面的方向角不是一回事）、
-            以及传感器权限状态。全部只读显示，没有校准、采样图表或保存功能。
-     【依赖】/site-config.js?v=11（站点配置）、../hardware.css（共享返回按钮与深色兜底）、
-            /site-system.css?v=29（主站样式体系）、/site-shell.js?v=37（defer 的共享外壳）。
-            本页没有独立 JS 文件，数据来自浏览器原生的 devicemotion / deviceorientation 事件与
-            DeviceMotionEvent.requestPermission / DeviceOrientationEvent.requestPermission。
-     【主要 DOM】#accX #accY #accZ #accStatus（加速度计）；#alpha #beta #gamma #gyroStatus（方向角）；
-            #heading #compassDirection（航向与八方位）；#orientation（屏幕方向）；
-            #permission（权限/兼容状态）。按钮的 inline onclick 调 requestSensorPermission()；
-            全局函数另有 handleMotion、handleOrientation、format、getDirection、updateOrientation、startSensors。
-     【权限与隐私】不申请摄像头/麦克风/定位权限，也没有读取地理坐标。iOS 13+ Safari 需要用户在点击
-            「请求传感器权限」的手势中分别授权 DeviceMotionEvent 与 DeviceOrientationEvent（调用它们各自的
-            requestPermission()，返回 "granted" / "denied"）；安卓与桌面多数浏览器没有该函数，直接注册事件即可。
-            事件回调只把数值写入本页 DOM 文本，不上传、不保存、不写 localStorage（主题只读）。
-            浏览器不支持、设备没有对应硬件、被拒绝或非安全上下文时：字段保持 0 或占位符，状态栏显示
-            等待/失败文案；初始化时的“权限已开启”只表示已注册监听，不代表 iOS 已真正授权（现状，勿误读）。
-     【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不要改任何 ?v=、文案与链接。
-            主题仅认 localStorage 的 theme 键、判断 `theme !== "light"`：只有明确保存 "light" 才不加 dark-mode，
-            未保存或其它值都按深色（全站默认深色）；确实没有读取旧键 darkMode，且只在加载时应用一次。
-            内联脚本的注释里绝不能出现 script 结束标签字面量；文件保持 CRLF 行尾；脚本在 body 末尾、
-            按钮之前解析，全部是全局函数供 onclick 使用，改成模块或 IIFE 会让按钮失效。
-     ============================================================================ -->
+<!--
+  文件：camera-test/tests/sensors.html —— camera-test 硬件测试目录的手机传感器测试页；独立页面，逻辑在内联脚本。
+  用途：实时读取并展示浏览器公开的传感器事件，共五块：加速度计（含重力的三轴加速度）、标题为「方向角（非陀螺仪）」的 deviceorientation 欧拉角 alpha/beta/gamma（单位度，不是角速度）、
+  指南针航向（优先 iOS 的 webkitCompassHeading，否则用 360 − alpha 推算）、屏幕方向（竖屏/横屏/倒置，来自 Screen Orientation API 旋转角，与方向角不是一回事）、传感器权限状态；全部只读显示，没有校准、采样图表或保存。
+  依赖资源：/site-config.js?v=11、../hardware.css、/site-system.css?v=29、/site-shell.js?v=37（defer）；数据来自原生 devicemotion / deviceorientation 事件与 DeviceMotionEvent.requestPermission / DeviceOrientationEvent.requestPermission。
+  主要 DOM：#accX #accY #accZ #accStatus（加速度计）；#alpha #beta #gamma #gyroStatus（方向角）；#heading #compassDirection（航向与八方位）；#orientation（屏幕方向）；#permission（权限/兼容状态）；
+  按钮 inline onclick 调 requestSensorPermission()；全局函数另有 handleMotion、handleOrientation、format、getDirection、updateOrientation、startSensors。
+  权限与隐私：不申请摄像头/麦克风/定位权限，也不读取地理坐标；iOS 13+ Safari 需要用户在点击「请求传感器权限」的手势中分别授权 DeviceMotionEvent 与 DeviceOrientationEvent（requestPermission() 返回 "granted"/"denied"）；
+  安卓与桌面多数浏览器没有该函数，直接注册事件即可；事件回调只把数值写入本页 DOM 文本，不上传、不保存、不写 localStorage（主题只读）；浏览器不支持、无对应硬件、被拒绝或非安全上下文时字段保持 0 或占位符，状态栏显示等待/失败文案；
+  初始化时的「权限已开启」只表示已注册监听，不代表 iOS 已真正授权（现状，勿误读）。
+  修改注意：这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不要改任何 ?v=、文案与链接；主题只认 localStorage 的 theme 键且 theme !== "light" 才按深色（不读旧键 darkMode，只在加载时应用一次）；
+  脚本在 body 末尾、按钮之前解析，全部是全局函数供 onclick 使用，改成模块或 IIFE 会让按钮失效；内联脚本注释里绝不能出现 script 结束标签字面量。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -599,7 +584,7 @@ function format(value){
 /*
  * getDirection —— 把 0～360 度的航向角换算成八方位（北、东北、东、东南、南、西南、西、西北）的显示标签。
  * @param {number} degree 航向角度，0 为正北，顺时针增大（度）；输入通常已由归一化保证在 [0, 360) 内。
- * @returns {string} 带箭头 emoji 的方向中文标签，例如“⬆️ 北”。
+ * @returns {string} 带方向箭头图标的中文标签，例如“北”。
  * 无副作用。分档原因：八个正方向各占 45 度扇区，以正方向左右各 22.5 度作为该方位的范围。
  */
 function getDirection(degree){
@@ -691,7 +676,7 @@ function updateOrientation(){
     let text;
 
     // 0 度是设备自然方向（手机通常竖屏）；90 度顺时针为横屏（向右转）；-90 或 270 度等价，为另一个方向的横屏；
-    // 180 度倒置；其他非预期角度保留原始数值提示“❓ x°”，不强行归类。注意这里是严格相等，非整数角度会走最后的默认。
+    // 180 度倒置；其他非预期角度保留原始数值提示「xx°」（前面带问号图标），不强行归类。注意这里是严格相等，非整数角度会走最后的默认。
     if(
         angle === 0
     ){
@@ -744,7 +729,7 @@ function updateOrientation(){
  * requestSensorPermission —— 响应「请求传感器权限」按钮的点击：在需要显式授权的浏览器上依次申请运动与方向权限，
  * 两者都允许（或浏览器根本不需要显式授权）后才调用 startSensors() 注册传感器监听。
  * @returns {Promise<void>} async 函数；成功时 resolve 为 undefined，任何失败都在内部 catch，
- *         把 #permission 写成“❌ 权限被拒绝或浏览器不支持”，不会向调用方抛出拒绝。
+ *         把 #permission 写成「权限被拒绝或浏览器不支持」，不会向调用方抛出拒绝。
  * 副作用：可能弹出浏览器的传感器权限对话框；成功时通过 startSensors() 注册两个 window 事件并写四个状态文案；
  *         失败时只改 #permission，不注册也不移除既有监听。
  * 为什么必须挂在点击事件上：iOS 13+ Safari 要求 requestPermission() 在用户手势（如点击）里调用。
@@ -842,7 +827,7 @@ async function requestSensorPermission(){
  * startSensors —— 注册两个 window 级传感器事件监听，并把权限与两项数据的等待/开启状态写到页面。
  * @returns {undefined} 无返回值。
  * 副作用：首次调用时 window.addEventListener 注册 devicemotion → handleMotion、deviceorientation → handleOrientation；
- *         写 #permission “🟢 传感器权限已开启”、#accStatus “正在等待加速度数据……”、
+ *         写 #permission「传感器权限已开启」、#accStatus “正在等待加速度数据……”、
  *         #gyroStatus “正在等待方向数据……”。
  * 可重复调用：用 sensorsStarted 标志保证监听只注册一次，重复调用只刷新状态文案；函数没有移除监听的配套逻辑。
  */

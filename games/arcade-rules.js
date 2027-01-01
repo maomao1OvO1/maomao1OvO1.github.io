@@ -1,20 +1,12 @@
-/* ============================================================================
-   文件：games/arcade-rules.js —— 小游戏纯规则（浏览器 / Node 共用）
-   【用途】2048 的行合并/胜负判断与贪吃蛇的方向缓冲/走一步/生成食物；不读写 DOM（网页结构），
-   不弹提示、不发网络请求、不碰计时器或浏览器存储。
-   【谁加载/调用】浏览器端 games/2048.html 与 games/snake.html（均以 arcade-rules.js?v=1 加载），
-   取全局 window.ArcadeRules：2048 只用 mergeRow（单行合并）与 canMove2048（还能不能走）；
-   snake 只用 enqueueDirection（方向缓冲）、stepSnake（走一步）与 spawnFood（生成食物）。
-   Node 端 games/test/arcade-rules.test.cjs 用 require 加载。UMD（通用模块定义，兼容浏览器
-   script 与 Node require）包装在本文件的 IIFE（立即调用的函数表达式）里，定义完工厂后立刻执行。
-   【依赖】纯 JavaScript，无外部库；浏览器挂到 window.ArcadeRules，Node 下 module.exports。
-   【主要流程】① 合并一行并累计得分 → ② 判断棋盘是否还能移动 → ③ 校验并缓冲方向 →
-   ④ 推进一步并判断撞墙/撞自己/吃到食物 → ⑤ 在空格中随机选食物位置。
-   【修改注意】这些函数只返回结果、不改传入的数组/对象；改规则时必须保持这一点，分数与计分/
-   防作弊边界分别还要与 games/report.js 和 firestore.rules 核对。本文件内部没有版本常量，
-   版本只体现在引用页 ?v= 与 sw.js 的 CACHE_NAME；改到会改变行为的代码时同步递增它们。
-   贪吃蛇方向缓冲上限和 2048 棋盘尺寸都直接影响玩法与测试，不要顺手放宽。
-   ========================================================================== */
+/*
+ * games/arcade-rules.js：小游戏纯规则（浏览器 / Node 共用）。2048 的行合并/胜负判断与贪吃蛇的方向缓冲/走一步/生成食物；不读写 DOM、不弹提示、不发网络请求、不碰计时器或浏览器存储。
+ * 谁加载/调用：浏览器端 games/2048.html 与 games/snake.html（均以 arcade-rules.js?v=1 加载）取全局 window.ArcadeRules：2048 只用 mergeRow（单行合并）与 canMove2048（还能不能走）；
+ *   snake 只用 enqueueDirection（方向缓冲）、stepSnake（走一步）与 spawnFood（生成食物）。Node 端 games/test/arcade-rules.test.cjs 用 require 加载。UMD（通用模块定义，兼容浏览器 script 与 Node require）包装在 IIFE 里，定义完工厂后立刻执行。
+ * 依赖：纯 JavaScript，无外部库；浏览器挂到 window.ArcadeRules，Node 下 module.exports。
+ * 流程：① 合并一行并累计得分 → ② 判断棋盘是否还能移动 → ③ 校验并缓冲方向 → ④ 推进一步并判断撞墙/撞自己/吃到食物 → ⑤ 在空格中随机选食物位置。
+ * 修改：这些函数只返回结果、不改传入的数组/对象；改规则时必须保持这一点；分数与计分/防作弊边界分别还要与 games/report.js 和 firestore.rules 核对。
+ *   本文件内部没有版本常量，版本只体现在引用页 ?v= 与 sw.js 的 CACHE_NAME；改到会改变行为的代码时同步递增它们；贪吃蛇方向缓冲上限和 2048 棋盘尺寸都直接影响玩法与测试，不要顺手放宽。
+ */
 // UMD 风格的最小包装（立即执行函数表达式 IIFE）：定义完工厂后立刻执行。
 // 浏览器没有 module，走 else 分支把返回值挂到全局；Node 有 module.exports，走 CommonJS。
 // root 只用于浏览器挂载，工厂本身不依赖 root，因此同一份纯规则可用于两边测试。

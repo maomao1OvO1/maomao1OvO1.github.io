@@ -1,36 +1,18 @@
-/* ============================================================================
-   文件：site-system.css —— 全站设计系统（2026-12-23 重构）
-   ----------------------------------------------------------------------------
-   分层约定：
-     1) 设计 token（色彩 / 字号 / 间距 / 圆角 / 阴影 / 动效）
-     2) 基础可访问性（焦点态、选区内、减弱动效、跳转正文）
-     3) 共享外壳（顶部导航 .mm-header、抽屉 .mm-drawer、面包屑、页脚）
-     4) 通用组件（.mm-btn / .mm-chip / .mm-card / .mm-input / .mm-state）
-     5) 改版页面基础（body.mm-page + .mm-container）
-   旧页面会自动加载本文件，只吃基础 token 与焦点态；带 body.mm-page 的改版页
-   才会启用新底色与排版。每页专属布局放在 site-pages.css。
+/* =========================================================================
+   文件：site-system.css —— 全站设计系统（token、共享外壳、通用组件与改版页基础）。
+   分层：1) 设计 token（色彩/字号/间距/圆角/阴影/动效）2) 基础可访问性（焦点态、选区、减弱动效、跳转正文）3) 共享外壳（顶栏 .mm-header、抽屉 .mm-drawer、面包屑、页脚）
+   4) 通用组件（.mm-btn/.mm-chip/.mm-card/.mm-input/.mm-state）5) 改版页基础（body.mm-page + .mm-container）；页面专属布局放 site-pages.css，不要混改。
+   加载：各页面在旧 style.css（若有）之后静态引入 /site-system.css?v=29（本文件不创建 <link>）；旧页没有 body.mm-page，
+   只吃 :root token、焦点态与共享组件，带 body.mm-page 的改版页才启用新底色与排版。
+   主题：亮色默认值在 :root，暗色只覆盖需要换色的语义 token（body.dark-mode 与 html[data-theme="dark"] 并列，
+   site-shell.js/main.js 切主题时两者一起写）；body.hardware-dark 是硬件测试页的历史类，不参与暗色 token，改颜色请亮暗成对核对。
+   断点（max-width，窄屏优先）：1240px 主导航收进抽屉；900px 顶栏压到 58px、页脚两栏；520px 页脚单栏；360px/300px 只留星芒标志。
+   site-pages.css 负责首页等页面的 1080/1000/880/700/560 断点，不要拿本文件的断点去改。
+   层叠基准：顶栏 1200、抽屉 1400、离线条 2000、登录门 1100、公告弹窗 10050、登录提示 10060、图标提示框 10080、owner 欢迎层 100000。
+   注意：全局 prefers-reduced-motion 兜底用 .001ms 而非 0，是为了让 animationend/transitionend 仍能触发，别改成 0。
+   修改：改任何 token/选择器/动画时长后，按惯例递增引用页的 ?v= 并同步 sw.js 的 CACHE_NAME。
+   ========================================================================= */
 
-   【新手导览：怎么读、怎么改这个文件】
-   · 这是全站设计系统的“地基”：先定义 --mm-* 设计 token（颜色/圆角/间距/字号/动效/容器宽度），
-     再定义共享外壳（顶栏 .mm-header、抽屉 .mm-drawer、面包屑、页脚）、通用组件（.mm-btn/.mm-card/.mm-input 等）和改版页基础 body.mm-page。
-   · 亮暗主题：亮色默认值在 :root；暗色只覆盖需要换色的语义 token，选择器是 body.dark-mode 与 html[data-theme="dark"] 并列
-     （site-shell.js/main.js 切主题时两者一起写；页面 <body> 开头另有内联脚本把 data-theme 同步成 body.dark-mode）。
-     body.hardware-dark 是硬件测试页的历史类，不参与本文件的暗色 token。改颜色请亮暗成对核对，不要只改 :root。
-   · 响应式断点（都写在 max-width 媒体查询里，窄屏优先）：1240px 主导航收进抽屉、菜单按钮出现（见文件末尾“登录后顶栏溢出修复”）；
-     900px 顶栏压到 58px、页脚两栏、导航隐藏/汉堡显示（导航与汉堡这两条在 1240 块里还有一份，≤900 时两块都命中，靠后的 1240 块胜出，取值相同）；
-     520px 页脚单栏、顶栏“返回主站”按钮收进抽屉；360px/300px 为超窄屏隐藏顶栏外链图标、只留星芒标志。
-     site-pages.css 负责首页等页面自己的 1080/1000/880/700/600/560 断点，两者不要混改。
-   · 层叠（z-index）基准：顶栏 1200、抽屉 1400、离线条 2000、跳转正文链接 3000、登录门 1100（文件末尾把 style.css 的 100000 压下来）、
-     公告弹窗 10050、“需要登录”提示 10060、图标提示框 10080（site-icons.css）、站长欢迎层 100000（owner-welcome.css）。
-   · 修改注意：改任何 token/选择器/动画时长后，按仓库惯例递增引用页的 ?v=（index.html 当前 site-system.css?v=27）并同步 sw.js 的
-     CACHE_NAME；全局 prefers-reduced-motion 兜底用 .001ms 而非 0，是为了让 animationend/transitionend 仍能触发，别改成 0。
-   ========================================================================== */
-
-/* 区块：加载方式与覆盖关系（补充）
-   各页面在旧 style.css（若加载）之后引入本文件；首页随后再加载 site-pages.css、owner-welcome.css。
-   新版页 body.mm-page 用本文件 token 重定调；旧页没有 mm-page，只吃 :root token、焦点态与共享组件。
-   深色 token 在 body.dark-mode 与 html[data-theme="dark"] 上同时成立（site-shell.js/main.js
-   切主题时两者一起写；html 属性是早期页面兼容）。改 token 前先看清是亮色还是暗色作用域。 */
 /* ============================ 1. 设计 token ============================ */
 /* 区块：亮色默认 token（:root）——所有 --mm-* 的默认值来源
    color-scheme:light 让原生下拉框/滚动条/输入控件先按亮色绘制，暗色块再改 dark。
@@ -1317,7 +1299,7 @@ body:not(.gt-page) button.is-selected {
    很关键，否则长文本会把视口撑开挤掉右侧按钮。padding-left:16px 给徽章留边；
    [hidden] 用 !important 确保 JS 关闭后 display:none 不被这行 display:flex 覆盖。
    动画 .mm-announcement-track 由 JS 克隆一份文案（.mm-announcement-clone，见 site-shell.js）
-   再 translateX(-50%) 实现无缝循环；时长由 JS 写 --mm-ann-duration（默认 18s）。
+   再 translateX(-50%) 实现连续循环滚动；时长由 JS 写 --mm-ann-duration（默认 18s）。
    悬停仅在可悬停设备暂停；.is-paused 由暂停按钮切；.is-scrolling 控制是否滚动。
    减弱动效时 track 允许换行、取消 nowrap 与动画，把所有文字静态展示出来。 */
 /* 2026-12-26 公告便签化：背景改成中性的 --mm-surface（不再整条高饱和紫底抢 Hero 视线），仍是一行 44px；

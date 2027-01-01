@@ -26,11 +26,11 @@
                                        ur=上+右、rd=右+下、dl=下+左、lu=左+上（不是“朝向”，是连接方向）
   - tail_up.png / tail_down.png / tail_left.png / tail_right.png   160×160 透明底，尾尖「朝向」对应方向
   - food.png                           160×160 透明底，星屑莓果（食物）
-  共 17 张。图片文件名与页面 games/snake.html 里的 CSS 类一一对应，改文件名要同步改页面。
-  【2026-12-27 下午增补】新增第 18 张 joint.png（160×160 透明底）：供贪吃蛇平滑渲染层的「关节圆盖」使用——游戏改为用旋转的
-  直管 body_h 沿路径摆放后，转弯处两段直管在节点拼接；在节点上盖一枚与管道同宽（外径 2×RIM_RADIUS=69 设计单位、内芯 2×TUBE_RADIUS=61）
+  - joint.png                           160×160 透明底，第 18 张，供贪吃蛇平滑渲染层的「关节圆盖」使用。
+  共 18 张。图片文件名与页面 games/snake.html 里的 CSS 类一一对应，改文件名要同步改页面。
+  平滑渲染层用旋转的直管 body_h 沿路径摆放，转弯处两段直管在节点拼接；在节点上盖一枚与管道同宽（外径 2×RIM_RADIUS=69 设计单位、内芯 2×TUBE_RADIUS=61）
   的圆形软陶盖片，遮住接缝并让直角拐角看起来圆润。颜色沿用水平管的竖直截面渐变（上亮薄荷→下深青）+ 左上高光，不加粉珠/星屑（旋转无方向性）。
-  其余 17 张素材的像素与文件名不变；页面只在平滑层里多引用一张 joint.png?v=1，sw.js 预缓存需追加这一条（由维护者收尾）。
+  页面在平滑层引用 joint.png；sw.js 的预缓存清单当前尚未包含这一条，后续加入时按缓存版本约定同步递增版本。
 
 【格子的坐标与无缝约定】
   - 每个格子素材用 0–100 的设计坐标绘制：中心 (50,50)，x 向右、y 向下；先在 400×400 画布
@@ -1042,7 +1042,7 @@ def build_preview(out_dir: Path, preview_path: Path) -> None:
     cell_assets = {p.name[:-4]: Image.open(p).convert("RGBA") for p in sorted(out_dir.glob("*.png")) if not p.name.startswith("board_")}
     names = ["head_right", "head_down", "head_left", "head_up", "body_h", "body_v",
              "bend_ur", "bend_rd", "bend_dl", "bend_lu", "tail_right", "tail_down", "tail_left", "tail_up", "food"]
-    names.append("joint")   # 【2026-12-27 下午】第 18 张：关节圆盖；加入后素材条正好两行各 8 张
+    names.append("joint")   # 第 18 张：关节圆盖；加入后素材条正好两行各 8 张
 
     canvas = Image.new("RGBA", (1320, 990), (244, 241, 249, 255))
     d = ImageDraw.Draw(canvas)

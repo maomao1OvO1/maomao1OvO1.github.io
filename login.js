@@ -174,7 +174,7 @@ function initFirebase(){
     if(!isConfigReady() || typeof firebase === "undefined") return;
     firebase.initializeApp(window.FIREBASE_CONFIG);
     auth = firebase.auth();
-    // ★ 本地站长模式（127.0.0.1 镜像由服务端注入 __LOCAL_MODE__）：不搞在线登录，直接以站长身份渲染
+    // 本地站长模式（127.0.0.1 镜像由服务端注入 __LOCAL_MODE__）：不搞在线登录，直接以站长身份渲染
     // 注意：传入 showLoginState 的只是手写普通对象（没有 uid，不是真实 Firebase User）；它只用来在本地镜像
     // 绕过前端登录门显示“毛毛”的界面。这个全局标记应由服务端在本地注入，不能把线上误设置当作权限；
     // 真正的数据访问仍由服务端安全规则决定，绝不能把本地模式扩成线上的免登录后门。
@@ -1200,7 +1200,7 @@ async function unlinkProvider(providerId){
 // 返回：无
 // 关键逻辑：linkWithPopup 弹出授权；auth/credential-already-in-use 提示该方式已被占用。
 // 补充：仅严格等于 "google" 时构造 GoogleAuthProvider，其它值都按 GitHub 分支；无显式返回值。
-// 未初始化或未登录先 alert 再返回。linkWithPopup 是把新第三方凭据关联到当前账号，不会把你切换成另一个账号。
+// 未初始化或未登录先 alert 再返回。linkWithPopup 是把新第三方凭据关联到当前账号，不会把当前用户切换成另一个账号。
 // 成功回调无参数、无返回值：alert 原样拼入参 providerName 并刷新菜单；这里不额外清缓存，auth.onAuthStateChanged 可能随用户资料更新触发。
 // 失败回调参数 err 为 Firebase 错误：auth/credential-already-in-use 说明该第三方账号已属于其他用户（不能强行合并），其余显示原始信息。
 function bindProvider(providerName){
@@ -1314,7 +1314,7 @@ function changePassword(){
 // 补充：无参数、无显式返回值；假定 #bindEmail 与 #bindPass 存在（缺失时 .value/.trim 会抛错）。
 // 读取时 #bindEmail 会 trim()，#bindPass 原样不 trim；任一为空就 alert 并 return。这里不做本地长度/确认密码检查，弱密码由 Firebase 拒绝后走兜底提示。
 // EmailAuthProvider.credential(email, pass) 只是打包凭据，linkWithCredential 才真正请求 Firebase 把该邮箱密码方式关联到当前账号。
-// 绑定成功不代表已证明邮箱属于你：接着向该邮箱发验证信（不等待，外层链立即刷新菜单）；发信失败只提示检查邮件模板/发件域名。
+// 绑定成功不代表已证明邮箱属于当前用户：接着向该邮箱发验证信（不等待，外层链立即刷新菜单）；发信失败只提示检查邮件模板/发件域名。
 // 若该邮箱已属于另一账号，Firebase 返回 auth/credential-already-in-use；不要静默合并两个账号，只提示用户。
 function linkEmail(){
     if(!auth || !auth.currentUser){ alert("请先登录"); return; }

@@ -1,48 +1,19 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 
-<!-- ============================================================
-  【文件】network.html —— 网络测试
-  【硬件】设备的网络连接（在线状态、连接方式、网络延迟、下载速度）
-  【用途】显示当前网络状态并实测延迟与下载速度
-  【浏览器 API】
-    - navigator.onLine                                        → 在线/离线状态
-    - navigator.connection / mozConnection / webkitConnection → 网络连接信息
-        (type / effectiveType) → Wi-Fi、移动网络、4G/5G 等
-    - performance.now()                                       → 精确计时延迟
-    - fetch(..., {cache:"no-store", mode:"no-cors", method:"HEAD"})
-        → ping 服务器测延迟
-    - fetch("/assets/speedtest.bin?nocache=...") + response.arrayBuffer()
-        → 循环下载测速文件（当前 4 MiB × 3 次，合计 12 MiB）并计算吞吐量
-    - localStorage.getItem("theme")                           → 跟随主站深色模式
-  【测试流程】
-    1. updateNetworkInfo() 显示在线状态与连接方式
-    2. pingServer() 连续 5 次 HEAD 请求统计平均延迟(RTT)，按区间评级
-    3. downloadTest() 循环下载 speedtest.bin 直到至少 10 MiB，按 总字节*8/总耗时 计算 Mbps
-    4. runTest() 串行执行上面三项，完成后提示“测试完成”
-  【判定方式】均以数值 + 等级文字呈现：
-    - 延迟 <50ms 非常快 / <100 很快 / <200 一般 / <500 延迟较高 / 其余 很高
-    - 下载速度 Mbps 数值，并额外显示 MB/s
-  【补充：依赖、界面节点、权限与隐私、修改注意】
-    依赖：共享 ../hardware.css?v=2 与 ../../bg.css、/responsive.css、/site-system.css，
-    /site-config.js、/gate.js、/site-shell.js；业务逻辑都在本页唯一的内联 script 中。
-    DOM：online（在线状态）、connection（连接方式）、ping/pingText（延迟数值与评级）、
-    download/downloadText（下载速度与 MB/s）、message（进度/完成消息）；按钮 onclick 调 runTest()。
-    数据来源与隐私：navigator.onLine 与 navigator.connection 只在本地读取并显示，不申请权限。
-    pingServer() 用 HEAD 请求 https://maomaowang.top/ 的根路径，查询串只有时间戳与随机数；
-    downloadTest() 从本页同源 /assets/speedtest.bin 逐轮下载测速文件到内存（当前 4 MiB，循环到至少 10 MiB 总量，
-    当前实际为 3 轮 12 MiB，不少于原 10 MiB 单次下载的总字节），只算总耗时和实际收到的总字节数。
-    本页测速脚本不读取、不上传本地文件，不发送输入内容，不写 localStorage/sessionStorage，也不保存测速结果；
-    测速会实际消耗网络流量，移动网络或计费连接请留意。主题判断只读取 theme 键。
-    兼容与降级：onLine 只是浏览器粗略判断，有网络接口不等于一定能访问外网；connection 及其
-    type/effectiveType 只有部分浏览器提供，缺失时显示“浏览器不提供/未知”，都不弹权限框；
-    fetch 测速没有超时机制，弱网可能等待较久；任一轮失败立即结束并显示失败，不自动重试、不展示部分结果；
-    离开页面时由浏览器中止未完成请求；失败文案写在各自结果区。
-    修改注意：只补注释无需改 ?v=/SW 缓存值；若改共享脚本或样式本身，按全站发布流程同步版本。
-    不要换成第三方测速或收集网址，不要上传测速数据；保留 cache:"no-store" 与每轮唯一的防缓存查询参数，
-    不要缩短总下载字节（至少 10 MiB）或把测速数据改成前端生成；不要把 HEAD/no-cors 改成读取跨域响应正文；
-    页面本身也不自动重复测速。
-============================================================ -->
+<!--
+  文件：hardware-lab/tests/network.html —— 硬件实验室「网络测试」页，展示在线状态/连接方式并实测延迟与下载速度。
+  流程：updateNetworkInfo() 读取 navigator.onLine 与 navigator.connection（含前缀回退）显示概览；pingServer() 连续 5 次 HEAD 请求统计平均 RTT；
+  downloadTest() 循环下载 /assets/speedtest.bin（每轮 4 MiB，累计至少 10 MiB，当前 3 轮 12 MiB）按总字节 × 8 / 总耗时算 Mbps；runTest() 串行执行三项并写 #message。
+  依赖资源：../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css，以及 /site-config.js、/gate.js、/site-shell.js；逻辑在本页唯一内联脚本。
+  DOM：online、connection、ping/pingText、download/downloadText、message；按钮 onclick 调 runTest()。
+  请求与隐私：ping 用 HEAD 请求 https://maomaowang.top/ 根路径（查询串只有时间戳与随机数，cache:"no-store"、mode:"no-cors"）；测速从同源 /assets/speedtest.bin 读取响应体；
+  不读取或上传本地文件，不写存储（只读 theme），结果不保存；测速会消耗约 12 MiB 下载流量，按实际计费留意。
+  判定：延迟 <50ms 非常快 / <100 很快 / <200 一般 / <500 延迟较高 / 其余很高；下载同时显示 Mbps 与 MB/s。
+  兼容与限制：onLine 只是粗略判断；connection 为部分浏览器提供，缺失显示不提供/未知；fetch 无超时，弱网可能等待；任一轮失败立即结束并显示失败，不自动重试。
+  修改注意：保留 cache:"no-store" 与每轮唯一防缓存查询参数；不要缩短总下载字节、改成前端生成测速数据或改成读取跨域响应正文；不要把 HEAD/no-cors 换成第三方测速。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本。
+-->
 
 <head>
 <script src="/site-config.js?v=11"></script>
@@ -903,7 +874,7 @@ function netFetch(url, opts, timeoutMs){
 /* 补充：无参数；@returns {Promise<void>} 完成后无返回值。@副作用 写 #message，并间接更新所有状态/结果 DOM。
  * 执行顺序：写“正在测试” → updateNetworkInfo() → await pingServer() → await downloadTest() → 写“测试完成”。
  * 用 await 串行是避免下载占满带宽时同时测延迟；测速期间开始按钮 disabled，配合 isTesting 防重入；
- * 结束后在 finally 中恢复按钮与标记。两项测试都吞掉内部错误，因此即使它们失败，流程结束仍会显示“✅ 测试完成”。
+ * 结束后在 finally 中恢复按钮与标记。两项测试都吞掉内部错误，因此即使它们失败，流程结束仍会显示「测试完成」。
  */
 async function runTest(){
 

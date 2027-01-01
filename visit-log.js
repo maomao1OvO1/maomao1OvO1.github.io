@@ -1,22 +1,16 @@
-/* ============================================================================
- * 文件：visit-log.js —— 全站公开页面访问日志（2026-12-28 新增）
- *
- * 【谁加载】site-config.js 在非后台页面动态插入 /visit-log.js?v=2（async，不阻塞首屏）；
- *   少数没有 site-config.js 的公开跳转页/源码页在页面里用 defer 显式引用。
- *   /owner/、/old-admin/ 是后台页面，不加载、不发送。
- *
- * 【做什么】每次公开页面加载只发一次 POST 到 maomao-admin-api 的 /api/visit-log：
- *   页面 URL/标题/referrer/类型、浏览器与 UA-CH 基础信息、屏幕/视口、语言/时区、
- *   媒体查询能力、Network Information、canvas/WebGL 指纹摘要、本地随机访客标识、
- *   导航性能、可见性与 history.length。站长在 /owner/ 与 /owner/honeypot.html 查看。
- *
- * 【隐私红线】不弹权限、不打断页面；不读取输入框、密码、token、剪贴板、Cookie 值、
- *   摄像头/麦克风、精确地理位置；不接第三方追踪/广告；canvas/WebGL 只上报哈希或厂商型号，
- *   不上报原始画布。失败静默，不重试、不写 console.error，不阻塞 load。
- *
- * 【修改注意】新增采集字段时必须同步更新 maomao-admin-api/index.js 的 VISIT_PAYLOAD_SCHEMA；
+/* =========================================================================
+ * 文件：visit-log.js —— 全站公开页面访问日志采集（静默、不阻塞页面）。
+ * 加载：site-config.js 在非后台页面于 load 之后空闲时动态插入 /visit-log.js?v=2（async）；少数没有 site-config.js 的
+ *   公开跳转页/源码页用 defer 显式引用。后台 /owner/、/old-admin/ 不加载，脚本内也会再按路径排除。
+ * 发送：每次公开页面加载只发一次 POST 到 maomao-admin-api 的 /api/visit-log（优先 fetch keepalive + JSON，
+ *   不可用/异常时退回 navigator.sendBeacon），上报页面 URL/标题/referrer/类型、浏览器与 UA-CH 基础信息、
+ *   屏幕/视口、语言/时区、媒体查询能力、Network Information、canvas/WebGL 指纹摘要、本地随机访客标识、
+ *   导航性能、可见性与 history.length；站长在 /owner/ 与 /owner/honeypot.html 查看。
+ * 隐私红线：不弹权限、不打断页面；不读取输入框、密码、token、剪贴板、Cookie 值、摄像头/麦克风、精确地理位置；
+ *   不接第三方追踪/广告；canvas/WebGL 只上报哈希或厂商型号，不上报原始画布。失败静默，不重试、不写 console.error，不阻塞 load。
+ * 修改：新增采集字段时必须同步更新 maomao-admin-api/index.js 的 VISIT_PAYLOAD_SCHEMA；
  *   改完递增引用页 ?v= 与 sw.js 预缓存/缓存代次（由统一收尾流程处理）。
- * ========================================================================== */
+ * ========================================================================= */
 (function () {
   "use strict";
   if (window.__MMVisitLogLoaded) return;

@@ -1,43 +1,16 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 
-<!-- ============================================================
-  【文件】camera.html —— 摄像头测试
-  【硬件】设备的摄像头（前置 / 后置摄像头及其拍摄能力）
-  【用途】验证相机能否打开、前后摄像头能否切换、能否正常关闭
-  【浏览器 API】
-    - navigator.mediaDevices.getUserMedia({video:{facingMode}})
-        → 请求摄像头视频轨道（此处为核心 API）
-    - MediaStream.getTracks() / MediaStreamTrack.stop()
-        → 遍历并停止所有媒体轨道，释放相机
-    - localStorage.getItem("theme")
-        → 读取主站主题，跟随深色模式
-  【测试流程】
-    1. 点击「打开摄像头」openCamera() 请求摄像头权限并显示实时画面
-       成功 = 看到实时画面；失败 = 弹窗 alert 提示无法打开
-    2. 点击「切换摄像头」switchCamera() 在 user(前) / environment(后) 切换
-    3. 点击「关闭摄像头」closeCamera() 停止全部轨道并隐藏画面
-  【判定方式】无 PASS/FAIL 文字，以「能否看到实时视频画面」为本测试的通过标准。
-============================================================ -->
 <!--
-  补充：依赖、DOM、权限与修改边界
-  · 共享脚本：/site-config.js?v=11 尽早同步加载以决定站点模式；/gate.js?v=6 与文末的
-    /site-shell.js?v=37 都带 defer，等页面解析完再执行；它们不是本页的相机业务函数。
-  · 样式依赖：/site-system.css?v=29（主站基础组件）、/responsive.css?v=4（全站响应式补丁）、
-    ../../bg.css?v=8（全站背景与玻璃质感）、../hardware.css?v=2（硬件测试子页共享样式），
-    再加上本页两段内联 style；书写顺序靠后的覆盖层会参与最终配色。
-  · DOM 绑定：video#camera 是脚本唯一查询的元素；三个按钮的 onclick 分别调用全局
-    openCamera（打开）、switchCamera（切换）、closeCamera（关闭）；.hardware-back 与
-    .mm-back-home 只负责跳转；深色模式靠 body.dark-mode（读取 localStorage 的 theme）。
-  · 权限与隐私：只有用户点「打开」或「切换」时才调用 navigator.mediaDevices.getUserMedia；
-    页面加载时不主动申请。该接口要求安全上下文（HTTPS，或 localhost 等受信任来源），
-    实际授权与设备挑选由浏览器决定。只申请 video，不申请 audio；实时帧仅在 video 中预览，
-    不录制、不截图、不上传、不写存储，也不读取像素。关闭按钮会停止轨道并解除 srcObject；
-    用户拒绝、没有摄像头或浏览器不支持时只弹出 alert，不会重试或自动换成别的方案。
-  · 修改注意：不要更改 #camera 和三个全局函数名，否则 onclick 会失效；保留 video 的
-    autoplay 与 playsinline（后者防止 iPhone Safari 一播放就强制全屏）。打开前先关闭旧流，
-    切换失败时朝向标记不会回滚，不要误以为这是已成功切到后置的保证。共享资源改完按站点
-    约定同步 ?v=，本页的内联脚本和样式无需缓存版本号；不要把测试画面做成上传接口。
+  文件：hardware-lab/tests/camera.html —— 硬件实验室「摄像头测试」页，验证相机能否打开、前后置切换与关闭。
+  API：navigator.mediaDevices.getUserMedia({video:{facingMode}})、MediaStream.getTracks()/MediaStreamTrack.stop()；localStorage 只读 theme 跟随主站深色。
+  流程：点击「打开摄像头」openCamera() 申请权限并把视频流接到 video#camera 显示；「切换摄像头」switchCamera() 在 user（前）与 environment（后）之间翻转 facingMode 并重新取流；「关闭摄像头」closeCamera() 停止全部轨道并隐藏画面。
+  依赖资源：/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css 与两段内联样式；逻辑只在本页内联脚本。
+  DOM：video#camera（autoplay、playsinline；脚本设 srcObject 并把 style.display 在 "block" 与 "none" 间切换）；三个按钮内联 onclick 调 openCamera/switchCamera/closeCamera；.hardware-back 与 .mm-back-home 只负责跳转。
+  权限与隐私：只有用户点「打开」或「切换」才调用 getUserMedia（需要 HTTPS/localhost 安全上下文），只申请 video、不申请 audio；画面只在本地预览，不录制、不截图、不上传、不写存储（只读 theme）。
+  失败处理：用户拒绝、无摄像头、被占用或旧浏览器缺 mediaDevices 时，openCamera 的 try/catch 用 alert 显示「无法打开摄像头：」加原始错误；不重试；关闭按钮会停止轨道、清空 srcObject 并隐藏 video；页面没有 beforeunload/pagehide 清理，离开时依赖浏览器回收。
+  修改注意：openCamera() 开头先调用 closeCamera() 停旧轨道；facingMode 只是给浏览器的偏好（没用 exact），没有对应摄像头时可能回退；保留 autoplay + playsinline；切换失败时朝向标记不会回滚；不要更改 #camera 与三个全局函数名。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本；内联脚本注释不能出现 script 结束标签字面量。
 -->
 
 <head>

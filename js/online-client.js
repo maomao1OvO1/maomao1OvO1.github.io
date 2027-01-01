@@ -1,34 +1,18 @@
-/* ============================================================================
-   文件：js/online-client.js —— maomaowang.top 联机小游戏共享客户端 SDK + UI
-   ----------------------------------------------------------------------------
-   2026-12-29 站长更正后的双入口（覆盖旧“必须 Firebase 登录”）：
-     · 「免登录联机」：游客凭证（POST /api/online/guest），全程不调用/不加载/不等待 Firebase。
-     · 「账号登录联机（Firebase）」：点按钮只跳 /index.html?onlineLogin=1&return=...，
-       由 index 的 login.js + js/online-login.js 完成登录后带 onlineAccount=1 回跳；
-       本文件只在「账号回跳页 / 账号按钮」路径通过 window.MMOwner.onChange 懒初始化 Firebase Auth。
-     · 两种身份进同一批房间、同一套权限，只是 authType 不同。
-
-   本文件只做：联机入口/双入口选择弹窗、共享大厅、共享对局条、游客凭证、房间 API、
-   轮询会话。不渲染任何棋盘、不执行任何一条游戏规则动作 —— 游戏页通过 onRoom/sendAction 接入。
-
-   对外接口（window.MMOnline）：
-     GAMES, VERSION, getApiBase()
-     getAuth(), loginAsGuest(nickname), loginWithAccount(opts), clearAuth()
-     getGuestNickname(), setGuestNickname(nickname)
-     request(method, path, body, opts)
-     createRoom(game), joinRoom(code), getRoom(code), startRoom(code),
-     submitAction(code, actionId, seq, action), leaveRoom(code), kickSeat(code, seat)
-     createSession({ game, code?, autoResume?, onRoom, onStatus, onError, initialRoom? })
-     mount({ game, buttonContainer?, barContainer?, useSharedBar?, onEnterRoom, onLeaveRoom,
-             onRoom, onStatus, onError }) -> controller
-     getSession(), joinFromCurrentUrl()
-
-   集成示例见证据目录 REPORT.md。重要约束：
-     · 脚本加载时不发任何请求、不加载/不初始化 Firebase、不预连接、不自动打开弹窗。
-     · 游客函数路径绝不触碰 window.MMOwner / window.firebase（仅账号回跳/账号登录分支才用 MMOwner.onChange）。
-     · 日志/错误文案不包含 token、email、IP、Authorization；UI 身份只显示「游客」/「账号」+昵称。
-     · 不修改游戏页样式：所有 UI 类名以 .mm-online- 开头，样式只注入自己的 <style id="mm-online-style">。
-   ========================================================================== */
+/* =========================================================================
+   文件：js/online-client.js —— maomaowang.top 联机小游戏共享客户端 SDK 与界面（window.MMOnline）。
+   双入口：① 免登录联机：游客凭证（POST /api/online/guest），全程不调用/不加载/不等待 Firebase；
+   ② 账号登录联机（Firebase）：点按钮只跳 /index.html?onlineLogin=1&return=...，由首页 login.js + js/online-login.js 登录后带
+   onlineAccount=1 回跳；本文件只在「账号回跳页 / 账号按钮」路径通过 window.MMOwner.onChange 懒初始化 Firebase Auth。
+   两种身份进同一批房间、同一套权限，只是 authType 不同。
+   职责：联机入口/双入口选择弹窗、共享大厅、共享对局条、游客凭证、房间 API、轮询会话；不渲染任何棋盘、不执行任何一条游戏规则动作，
+   游戏页通过 onRoom/sendAction 接入。对外接口挂在 window.MMOnline：GAMES、VERSION、getApiBase、getAuth、loginAsGuest、loginWithAccount、clearAuth、
+   getGuestNickname、setGuestNickname、request、createRoom、joinRoom、getRoom、startRoom、submitAction、leaveRoom、kickSeat、createSession、
+   mount、getSession、joinFromCurrentUrl（参数与返回值见各函数注释）。
+   约束：脚本加载时不发任何请求、不加载/不初始化 Firebase、不预连接、不自动打开弹窗；游客函数路径绝不触碰 window.MMOwner / window.firebase；
+   日志/错误文案不包含 token、email、IP、Authorization，界面身份只显示「游客」/「账号」+ 昵称；不修改游戏页样式，
+   所有 UI 类名以 .mm-online- 开头，样式只注入自己的 <style id="mm-online-style">。
+   修改：联机接口与后端 maomao-admin-api 的 /api/online/* 配套；改完按惯例递增引用页的 online-client.js?v= 并同步 sw.js 的 CACHE_NAME。
+   ========================================================================= */
 (function () {
   "use strict";
 

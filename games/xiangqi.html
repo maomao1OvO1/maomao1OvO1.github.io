@@ -1,68 +1,17 @@
 <!DOCTYPE html>
-<!-- ============================================================
-     文件：games/xiangqi.html —— 中国象棋（经典 9×10，本地双人同屏 + 联机游客/账号）
-     ------------------------------------------------------------
-     【玩法】通行经典中国象棋规则：9 列 × 10 行，红方在下、黑方在上，红方先行；
-     红方：帅/仕/相/马/车/炮/兵，黑方：将/士/象/马/车/炮/卒。完整走子、蹩马腿、
-     塞象眼、相象不过河、仕士九宫、将帅九宫一步与将帅照面（飞将）、炮隔一子吃、
-     兵卒过河后可横走不可后退、不能送将、被将军必须应将；将死或困毙（无合法着法）
-     判负。三次重复按“通行简化：同一局面（棋盘 + 轮到谁）第 3 次出现判和”处理，
-     不区分长将/长捉、不设自然限着；双方也可以点“求和”并确认后和棋；规则弹窗
-     里写清了口径。没有原创玩法、没有魔改。
-     【规则模块】全部规则在 xiangqi-rules.js（window.XiangqiRules + CommonJS），
-     页面只做 UI、输入、音效、本地记录与对话框；联机由服务端复用同一份规则求权威
-     状态。页面不接任何成绩上报/榜单；提供本地双人同屏、本地人机（普通AI/困难AI，
-     可选 AI 先手；由 xiangqi-ai.js 用同一份规则模块搜索）与联机模式（免登录游客 /
-     站内账号）。本地人机与双人终局都计入 xiangqi_stats_v1；联机对局不写本地统计。
-     xiangqi_stats_v1 可在“本机战绩”卡片用「重置统计」确认后清空（不清当前棋局与提示设置）。
-     【本地记录】localStorage["xiangqi_stats_v1"] 保存已结束局数、红胜/黑胜/和棋
-     和最近结果（winner/reason/at）；localStorage["xiangqi_hints_v1"] 保存提示开关。
-     没有成绩上报脚本、没有远程请求；静音只用共享键 mm_sfx_muted（由 game-sfx.js 管）。
-     【美术】第一版「星屑软陶徽章」：深紫/梅子底、毛玻璃面板、圆角软陶小牌、上浅
-     下深 + 深色陶土底沿、奶油白粗图形、高光/内阴影、四角星与星屑小点，青绿/粉/金
-     点缀；亮暗双主题。棋盘、线条、九宫、炮位/兵位小刻线、楚河汉界文字全部用
-     CSS/SVG 渐变与文字自绘；棋子是软陶圆牌 + 汉字（系统字体，无外部字体）。
-     没有 emoji 美术、外链图片、图标库、AI 生图或官方素材；标题旁引用站点新图标
-     /assets/icons/icon-game-xiangqi.png（由站点统一生成）。
-     【共享依赖（版本沿用站点当前值）】
-       head：/site-config.js?v=11、/gate.js?v=6（defer）、../bg.css?v=8、
-       /responsive.css?v=4、/site-system.css?v=29、/site-icons.css?v=4、
-       /site-icons.js?v=2（defer, data-auto-icons）；正文图标同目录。
-       body 末尾：xiangqi-rules.js?v=1、xiangqi-ai.js?v=1、/js/game-sfx.js?v=3、
-       /js/online-client.js?v=7、/site-shell.js?v=37（defer）。
-       音效：本页专属 xiangqi/move、capture、check、checkmate、win、lose、draw、invalid
-       （第二阶段原创合成，文件在 /sfx/xiangqi/），选择/取消与通用按钮保留 common/ui-click、
-       common/toggle；共享静音开关是 .game-sfx-toggle，首次真实手势后才会响。
-     【操作】点击棋子 → 点击可走点；或用 Tab 进入棋盘、方向键移焦点、回车/空格
-     选择与落子、Esc 取消选择。操作行顺序：双人模式 → 普通AI → 困难AI → AI先手 →
-     重新开始 → 悔棋 → 认输 → 求和 → 提示 → 音效。重新开始直接开新局；双人悔棋每次
-     撤销最近一手、可连续点到开局；AI 模式撤销“玩家上一手 + AI 应手”，AI 思考中可
-     悔棋取消并撤回，AI 先手尚未轮到你时不可悔；仅对局进行中可用（终局后不可悔棋）；
-     认输弹窗必须明确选红方或黑方；求和要求在弹窗里点“双方同意，和棋”；规则按钮与
-     规则速览里的按钮打开同一弹窗。
-     状态栏始终显示当前行棋方/将军/胜负，提示开关关闭后仍保留“将军”文字提示。
-     【联机（2026-12-29）】/js/online-client.js?v=7 负责联机入口、双入口弹窗、游客与账号
-     身份、大厅、邀请、共享对局条（求和/认输）与房间轮询；本页只把服务器 room.state
-     （publicView）渲染到棋盘，点击己方棋子→服务器给出的可走点后发送 {type:"move",from,to}，
-     是否合法、将军、将死/困毙/三次重复、认输与和棋终局一律以服务器 room/state 为准。
-     进入联机时取消 AI 搜索、保存本地快照并禁用 AI 模式/本地重开/悔棋/认输/求和/重置统计按钮，
-     退出后恢复本地模式与状态（若轮到 AI 会重新安排搜索）；
-     联机不写 xiangqi_stats_v1，也不接任何成绩上报/榜单。账号入口由共享客户端跳转站内登录，
-     本页不直接加载任何登录组件。
-     【AI】xiangqi-ai.js（window.XiangqiAI + CommonJS）：合法着法/终局全部走 XiangqiRules；
-     评估=子力+兵过河+中心小项+被将军惩罚；迭代加深 + 根 alpha-beta + 时限/节点上限；
-     普通档 maxDepth 2 / ≤450ms、困难档 maxDepth 3 / ≤1000ms；无随机数，未超时时可重复。
-     页面把搜索放进 Blob Web Worker（importScripts 加载同一份 rules/ai），取消时 terminate；
-     Worker 不可用时降级到主线程 setTimeout 调用（更短预算）。AI 思考时锁棋盘但保留悔棋。
-     只读调试：window.MMXiangqiDebug.snapshot()（mode/aiFirst/aiThinking/轮到谁/历史数/
-     本机统计/联机状态；无任何写入口）。
-     【修改注意】改规则先改 games/xiangqi-rules.js 和
-     games/test/xiangqi-rules.test.cjs，再同步这里的规则弹窗文字；改共享资源版本要按
-     站点约定递增引用处 ?v= 并同步 sw.js（本页不缓存棋局）。页面内联脚本只操作
-     本页 DOM 与本地存储；不要在这里加入上报/榜单调用。棋盘点击节点用 div[role=button]
-     是为了避开全站裸 button 的 !important 兜底样式；键盘处理在 onGridKeydown 里，
-     改造成原生 button 时务必把 Enter/Space 行为和 44px 触控一起复核。
-     ============================================================ -->
+<!--
+  games/xiangqi.html：中国象棋（经典 9×10）本地双人同屏、本地人机（普通AI/困难AI，可选 AI 先手）与联机（游客/站内账号）页面，入口为 index.html 与 games.html 的「中国象棋」卡片。
+  规则：全部在 xiangqi-rules.js（window.XiangqiRules + CommonJS），联机由服务端复用同一份规则求权威；页面只做 UI、输入、音效、本地记录与对话框；不接成绩上报/榜单。
+  本地人机由 xiangqi-ai.js（window.XiangqiAI）在同一份规则上搜索，页面把搜索放进 Blob Web Worker（取消时 terminate），Worker 不可用时降级主线程 setTimeout 调用。
+  DOM：棋盘 div[role=button] 的格子与可走点高亮、状态栏、规则弹窗、认输/求和弹窗、操作按钮行（双人模式/普通AI/困难AI/AI先手/重新开始/悔棋/认输/求和/提示/音效）、本机战绩卡与只读 window.MMXiangqiDebug.snapshot()。
+  操作：点击棋子→点击可走点；Tab 进入棋盘、方向键移焦点、回车/空格选择与落子、Esc 取消。双人悔棋每次撤一手；AI 模式撤销玩家上一手+AI 应手，AI 先手尚未轮到玩家时不可悔，仅对局进行中可用；认输弹窗须明确选红方或黑方。
+  本地存储：localStorage["xiangqi_stats_v1"] 记已结束局数/红胜/黑胜/和棋/最近结果（localStorage["xiangqi_hints_v1"] 存提示开关），本机战绩卡「重置统计」确认后清空；联机对局不写本地统计；静音用共享 mm_sfx_muted（game-sfx.js 管）。
+  联机：共享 /js/online-client.js 负责入口、大厅、邀请、共享对局条与房间轮询；页面只渲染服务器 room.state（publicView），点击己方棋子→发送 {type:"move",from,to}，合法性/终局以 room 为准；
+    进入联机时取消 AI 搜索、保存本地快照并禁用 AI 模式/本地重开/悔棋/认输/求和/重置统计按钮，退出后恢复本地模式与状态（若轮到 AI 会重新安排搜索）。
+  依赖：head 共享 site-config.js、gate.js、bg.css、responsive.css、site-system.css、site-icons.css、site-icons.js；末尾 xiangqi-rules.js、xiangqi-ai.js、/js/online-client.js、/js/game-sfx.js、defer site-shell.js。
+  修改：改规则先改 games/xiangqi-rules.js 与 games/test/xiangqi-rules.test.cjs，再同步本页规则弹窗文字；改共享资源版本时按站点约定递增引用处 ?v= 并同步 sw.js（本页不缓存棋局）；
+    内联脚本只操作本页 DOM 与本地存储，不要在这里加入上报/榜单调用；棋盘格用 div[role=button] 是避开全站裸 button 的 !important 兜底样式，键盘处理在 onGridKeydown。
+-->
 <html lang="zh-CN">
 <head>
 <script src="/site-config.js?v=11"></script>

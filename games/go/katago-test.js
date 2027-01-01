@@ -1,22 +1,11 @@
-/* ============================================================================
- * 文件头｜games/go/katago-test.js —— KataGo Worker 联通性测试胶水（站长自研；非第三方打包产物）
- *
- * 【用途】手动加载本脚本时：创建一个模块 Worker → 发送初始化 → 3 秒后让第三方引擎分析空棋盘 →
- *   用 alert 弹出推荐落点与访问次数。它是原型/冒烟测试，不参与正式对局；仓库内目前没有 HTML 引用它。
- *
- * 【依赖与来源】
- *   · 第三方 Worker：./katago-test/assets/worker-DzsLrmAN.js（Worker URL 相对“加载本脚本的页面”解析；脚本在 games/go/，同目录页面加载时落在 games/go/katago-test/assets/），
- *     以及模型 ./katago-test/models/katago-small.bin.gz。整个 games/go/katago-test/** 是第三方 Web KaTrain 打包产物，
- *     不在本次注释范围、不要手改；其具体许可与版本以该目录自带的说明为准。
- *   · 浏览器 API：Worker（type:"module"）、MessageEvent、ErrorEvent、alert、setTimeout。
- *   · 消息协议（第三方定义）：发 katago:init / katago:analyze；收 katago:init_result / katago:analyze_result。
- *
- * 【主要流程】① 建 Worker 并注册 onmessage/onerror 两个回调；② postMessage 初始化模型；③ 固定等待 3000ms 后
- *   构造 19×19 全空棋盘发分析请求（visits=50、maxTimeMs=3000）；④ 结果或错误都用 alert 显示，脚本结束。
- *
- * 【修改注意】固定 3000ms 延时并不等待 init_result 回执，模型大或设备慢时可能尚未就绪；没有超时、重试、terminate，
- *   只适合测试。棋盘用 null 表示空点，currentPlayer:"black" 写死；改模型/规则参数须与第三方 Worker 协议一致。
- * ============================================================================ */
+/*
+ * games/go/katago-test.js：KataGo Worker 联通性测试胶水（自研；非第三方打包产物）。手动加载本脚本时：创建模块 Worker → 发送初始化 → 3 秒后让第三方引擎分析空棋盘 → 用 alert 弹出推荐落点与访问次数；是原型/冒烟测试，不参与正式对局，仓库内目前没有 HTML 引用它。
+ * 依赖与来源：第三方 Worker ./katago-test/assets/worker-DzsLrmAN.js（Worker URL 相对加载本脚本的页面解析，脚本在 games/go/，同目录页面加载时落在 games/go/katago-test/assets/）及模型 ./katago-test/models/katago-small.bin.gz；
+ *   整个 games/go/katago-test/** 是第三方 Web KaTrain 打包产物，不要手改，其许可与版本以该目录自带的说明为准。
+ * 浏览器 API：Worker（type:"module"）、MessageEvent、ErrorEvent、alert、setTimeout；消息协议（第三方定义）：发 katago:init / katago:analyze，收 katago:init_result / katago:analyze_result。
+ * 流程：① 建 Worker 并注册 onmessage/onerror 两个回调；② postMessage 初始化模型；③ 固定等待 3000ms 后构造 19×19 全空棋盘发分析请求（visits=50、maxTimeMs=3000）；④ 结果或错误都用 alert 显示，脚本结束。
+ * 修改：固定 3000ms 延时并不等待 init_result 回执，模型大或设备慢时可能尚未就绪；没有超时、重试、terminate，只适合测试；棋盘用 null 表示空点、currentPlayer:"black" 写死；改模型/规则参数须与第三方 Worker 协议一致。
+ */
 /* 区块：创建 Worker —— 加载第三方 Web KaTrain 打包的 ES module Worker（不改第三方目录） */
 const worker = new Worker(
   "./katago-test/assets/worker-DzsLrmAN.js",

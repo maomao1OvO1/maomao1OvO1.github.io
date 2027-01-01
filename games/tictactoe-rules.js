@@ -1,35 +1,15 @@
-/* ============================================================================
-   games/tictactoe-rules.js —— 井字棋（消失版）纯规则与 AI 模块
-   ----------------------------------------------------------------------------
-   【用途】被 games/tictactoe.html 通过 <script src="tictactoe-rules.js?v=1"> 加载，
-   浏览器里挂到 window.TicTacToeRules；Node 里通过 require() 导出同一套纯函数，供
-   games/test/tictactoe-rules.test.cjs 做不联网的规则/AI 回归。
-
-   【核心规则（严格按站长要求，改规则前先改测试）】
-     · 3×3 棋盘，X 先手；每次只允许落在空格。
-     · 每人最多同时留 3 颗：自己已有 3 颗时再落第 4 颗，自己最早落的那颗立即从棋盘移除，
-       队列变为最近 3 手（新落的那颗一定保留）。
-     · 判定顺序：落子 → 如已有 3 颗先移除自己最早那颗 → 用最终盘面判三连
-       （横/竖/两条对角线）。依赖被移除旧棋才成立的三连不算赢。
-     · 只有“同一局面第 3 次出现”判和棋：局面 = 当前棋盘 + 轮到谁 + 双方各自 3 颗的落子
-       先后顺序（队列顺序）。历史包含初始局面；重开/切模式由页面调用 createGame() 清空。
-       棋盘下满不算结束（本规则每人最多 3 颗，棋盘最多只会有 6 颗）。
-     · 状态对象不可变：applyMove() 返回新对象，不改入参；队列/棋盘/历史都复制。
-
-   【状态结构】
-     { board:number[9]（0 空、1 X、2 O）, turn:1|2, queues:{1:number[],2:number[]}
-       各按“最早→最晚”排列, history:{[positionKey]:出现次数}, winner:0|1|2|3,
-       result:"playing"|"win"|"draw", reason:""|"line"|"repetition",
-       moveCount:number, lastMove:{player,index,removed}|null, winLine:number[]|null }
-
-   【AI】
-     · chooseNormalMove(state, rng)：能立即赢就赢；否则堵对手下一手的三连；再否则按
-       中心 > 角 > 边选择（同档内用 rng 轻随机）。纯函数，rng 可注入用于测试。
-     · chooseHardMove(state, opts)：立即赢/必堵预判 + 带记忆化的 alpha-beta 迭代加深
-       minimax；搜索基于 applyMove()，因此天然理解消失规则与重复和棋；默认时间预算
-       280ms、最大深度 8，超时会用上一层结果，绝不卡死。它仍是有限深度搜索，不宣称“无敌”。
-     · 两个 AI 都只返回落子下标（0–8），不直接改状态/页面。
-   ============================================================================ */
+/*
+ * games/tictactoe-rules.js：井字棋（消失版）纯规则与 AI 模块，被 games/tictactoe.html 用 <script src="tictactoe-rules.js?v=1"> 加载并挂到 window.TicTacToeRules；
+ *   Node 用 require() 取同一套纯函数，games/test/tictactoe-rules.test.cjs 做不联网的规则/AI 回归。
+ * 规则：3×3 棋盘、X 先手（1=X、2=O、0 空）；每人最多同时留 3 颗，已有 3 颗时再落第 4 颗，自己最早落的那颗立即移除，队列变为最近 3 手；
+ *   判定顺序：落子 → 如已有 3 颗先移除自己最早那颗 → 用最终盘面判三连（横/竖/两条对角线，依赖被移除旧棋才成立的三连不算赢）→ 看重复和棋。
+ *   只有「同一局面第 3 次出现」判和棋：局面 = 当前棋盘 + 轮到谁 + 双方各自 3 颗的落子先后顺序（队列顺序），历史含初始局面；重开/切模式由页面调用 createGame() 清空；棋盘下满不算结束。
+ * 状态不可变：applyMove() 返回新对象不改入参，队列/棋盘/历史都复制；结构 {board:number[9], turn:1|2, queues:{1,2}, history:{[positionKey]:次数}, winner:0|1|2|3, result:"playing"|"win"|"draw", reason:""|"line"|"repetition", moveCount, lastMove, winLine}。
+ * AI：chooseNormalMove(state, rng) 能立即赢就赢、否则堵对手下一手三连、再否则按中心 > 角 > 边选择（同档 rng 轻随机）；chooseHardMove(state, opts) 立即赢/必堵预判 + 带记忆化的 alpha-beta 迭代加深 minimax，
+ *   搜索基于 applyMove()、天然理解消失规则与重复和棋；默认时间预算 280ms、最大深度 8，超时用上一层结果；仍是有限深度搜索。两个 AI 只返回落子下标（0–8），不直接改状态或页面。
+ * 修改：改规则前先改 games/test/tictactoe-rules.test.cjs 并同步 games/tictactoe.html 与规则说明；不要改棋子代号、队列顺序约定或统计/游戏 id 口径；
+ *   改变行为时按站点流程同步引用页 ?v= 与 sw.js 的 CACHE_NAME。
+ */
 (function (root, factory) {
     if (typeof module === "object" && module.exports) module.exports = factory();
     else root.TicTacToeRules = factory();

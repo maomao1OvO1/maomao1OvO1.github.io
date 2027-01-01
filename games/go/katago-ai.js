@@ -1,30 +1,13 @@
-/* ============================================================================
- * 文件头｜games/go/katago-ai.js —— KataGo「AI 接口」占位桩（站长自研，不是第三方库）
- *
- * 【用途】给围棋页早期预留的异步接口：loadKataGo() 初始化、kataGoMove(board) 请求着法。
- *   当前没有任何真正的引擎或 WASM：loadKataGo 只把已加载标记置真；kataGoMove 只打印日志并返回 null。
- *   不要把 kataGoMove 的返回值当作合法坐标，这是尚未接入的占位实现。
- *   games/go/index.html 当前仍引用本文件，但不再调用这里的 loadKataGo / kataGoMove；真正的引擎加载与请求
- *   在 games/go/index.html 内联的 loadKataGoWorker() / askKataGo() 中完成（见下方“加载关系”）。
- *
- * 【加载关系】games/go/index.html 底部用 script 标签（src="katago-ai.js?v=2"）在页面内联主脚本之后加载。
- *   内联的真加载函数是 loadKataGoWorker()（负责创建 KataGo Worker、注册消息回调、发送初始化并处理失败/超时兜底），
- *   页面内所有「最强AI」加载/请求都走 loadKataGoWorker / askKataGo。本文件的占位 loadKataGo 保留给旧接口引用，
- *   页面不再调用它，因此不会覆盖真正的加载函数；请勿把它当作真引擎。
- *
- * 【依赖】DOM id="status"（占位函数写 innerHTML，页面当前不调用）；本文件顶层的全局词法变量 kataGoLoaded；
- *   kataGoMove 的参数 board（19×19 数组，本实现完全不读取）。
- *
- * 【主要流程】① loadKataGo：已加载则直接返回；否则写“正在加载KataGo...”，置标记，
- *   再写“✅ KataGo接口加载完成”；② kataGoMove：未加载先 await loadKataGo()，然后 console.log 并 return null。
- *   【术语】WASM（WebAssembly）是能在浏览器里高效运行的二进制字节码格式；KataGo 是开源围棋 AI 引擎。
- *   本文件没有接入它们，真正在浏览器里跑引擎的是 games/go/index.html 的 loadKataGoWorker() 所创建的第三方 Web KaTrain 打包 Worker。
- *
- * 【修改注意】真的接入引擎时应加载 games/go/katago-test/** 的第三方产物（该目录不改），并处理其 Worker 协议与超时。
- *   改引用本文件的页面或资源版本参数时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME。
- * ============================================================================ */
-// ===== KataGo AI接口 =====
-
+/*
+ * games/go/katago-ai.js：KataGo「AI 接口」占位桩（自研，不是第三方库），给围棋页早期预留的异步接口：loadKataGo() 初始化、kataGoMove(board) 请求着法。
+ * 当前没有真正的引擎或 WASM：loadKataGo 只把已加载标记置真；kataGoMove 只打印日志并返回 null，不要把返回值当作合法坐标。
+ * games/go/index.html 底部以 katago-ai.js?v=2 在页面内联主脚本之后加载；页面仍引用本文件，但不再调用这里的 loadKataGo / kataGoMove；真正的引擎加载与请求在 index.html 内联的 loadKataGoWorker() / askKataGo() 中完成。
+ * 本文件的占位 loadKataGo 保留给旧接口引用，页面不调用它因此不会覆盖真正的加载函数；请勿把它当成真引擎。
+ * 依赖：DOM id="status"（占位函数写 innerHTML，页面当前不调用）；本文件顶层全局词法变量 kataGoLoaded（只表示这个占位桩自己被调用过，和 index.html 里真正决定引擎可用性的 kataWorker / kataGoReady 无关）；kataGoMove 的参数 board（19×19 数组，本实现完全不读取）。
+ * 流程：loadKataGo：已加载直接返回，否则写「正在加载KataGo...」、置标记、再写「KataGo接口加载完成」；kataGoMove：未加载先 await loadKataGo()，然后 console.log 并 return null。
+ * 术语：WASM（WebAssembly）是能在浏览器里高效运行的二进制字节码格式；KataGo 是开源围棋 AI 引擎；本文件没有接入它们，真正在浏览器里跑引擎的是 games/go/index.html 的 loadKataGoWorker() 所创建的第三方 Web KaTrain 打包 Worker。
+ * 修改：真接入引擎时应加载 games/go/katago-test/** 的第三方产物（该目录不改）并处理其 Worker 协议与超时；改引用本文件的页面或资源版本参数时，按站点约定同步核对引用处 ?v= 与 sw.js 的 CACHE_NAME。
+ */
 // 已初始化标记：让 loadKataGo() 具备幂等性（重复调用不重复写加载提示）；初值 false，只由本文件的 loadKataGo 读写。
 // 顶层 let 是全局词法绑定，同页经典脚本直接写同名标识符也能访问它（不能通过 window.kataGoLoaded 访问）；
 // 但它只表示这个占位桩自己被调用过，和 index.html 里真正决定引擎可用性的 kataWorker / kataGoReady 无关，不要拿它判断引擎是否就绪。

@@ -1,24 +1,15 @@
 <!DOCTYPE html>
 <!--
-  页面：hardware-lab/tests/touch.html —— 硬件实验室的「触摸屏测试」页。
-  用途：在 #touchArea 内用手指滑动测试触摸与多点触控：单指显示一个紫色小点并画细紫色轨迹；
-        两指及以上只显示不同颜色、带编号的触摸点、不记录轨迹；中途多指再抬起剩一指也不会续画旧轨迹。
-        实时统计「当前触摸点」「最大同时触摸」「触摸次数」「当前坐标」。仅演示触摸事件，不支持鼠标/笔的 Pointer Events 回退。
-  依赖脚本：/site-config.js?v=11（同步）、/gate.js?v=6（defer）、/site-shell.js?v=37（defer）；逻辑全部在本页内联脚本。
-  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29 与本页两段内联样式。
-  主要 DOM id：#touchArea（600px 高的触摸区域，挂 touchstart/touchmove/touchend/touchcancel 监听）；
-        #trailCanvas（下层 z-index:1，单指轨迹）；#pointCanvas（上层 z-index:2，当前触点）；
-        #points（当前触摸点数）#maxPoints（历史最大同时触摸数）#touchCount（touchstart 事件计数）#position（当前坐标）；
-        按钮 onclick="clearCanvas()"（清空画布并归零统计）；底部 .hardware-back 的 onclick 跳回 ../index.html。
-  权限与隐私：本页不申请任何权限（不需要摄像头/麦克风/定位），不联网、不上传、不持久化；触点坐标只在内存里用于绘制和本页显示，
-        清空或刷新即丢；主题只读取 localStorage 的 "theme" 键。浏览器需要有 Touch Events 支持：手机/平板可测试，桌面鼠标一般没有反应。
-        #touchArea 的 touch-action:none 与监听器的 {passive:false}+event.preventDefault() 是为了阻止触摸拖动触发页面滚动/缩放手势，
-        让事件完整交给脚本绘制；代价是在触摸区域内不能滚动页面（仅在该矩形内）。
-  修改注意点：#touchArea 必须保持 position:relative，canvas 用绝对定位铺满它；resizeCanvas() 会把两个 canvas 的位图重设成容器的
-        CSS 尺寸（因此窗口 resize 会顺带清空已画的轨迹，且高分屏下未乘 DPR 可能略糊，均为现状仅记录）；
-        触摸监听若去掉 {passive:false}，有的浏览器会忽略 preventDefault 导致滑动时页面跟着滚；
-        touchCount 统计的是 touchstart 事件次数（一次事件可能新增多根手指），不是手指总数；不要改四色/尺寸等魔法数字的注释对应关系；
-        外链脚本/样式改版要同步递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释里不能出现 script 结束标签字面量。本次只新增中文注释。
+  文件：hardware-lab/tests/touch.html —— 硬件实验室「触摸屏测试」页，在 #touchArea 内测试触摸与多点触控。
+  行为：单指显示紫色小点并画细紫色轨迹；两指及以上只显示不同颜色、带编号的触摸点、不记录轨迹；中途多指抬剩一指也不续画旧轨迹。
+  统计：当前触摸点数、历史最大同时触摸数、touchstart 事件次数、当前坐标；只演示 Touch Events，不支持鼠标/笔的 Pointer Events 回退。
+  依赖资源：/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css 与两段内联样式；逻辑全部在内联脚本。
+  DOM：#touchArea（600px 高触摸区，挂 touchstart/touchmove/touchend/touchcancel）；#trailCanvas（下层 z-index:1，单指轨迹）；#pointCanvas（上层 z-index:2，当前触点）；
+  #points（当前触点数）、#maxPoints（历史最大）、#touchCount（touchstart 次数）、#position（当前坐标）；按钮 onclick="clearCanvas()" 清空并归零；底部 .hardware-back 跳回 ../index.html。
+  权限与隐私：不申请任何权限、不联网、不上传、不持久化；触点坐标只在内存里用于绘制和显示，清空或刷新即丢；主题只读 localStorage 的 theme 键；桌面鼠标一般没有反应。
+  约束：#touchArea 的 touch-action:none 与监听器 {passive:false}+event.preventDefault() 阻止触摸拖动触发滚动/缩放，代价是触摸区域内不能滚动页面；#touchArea 必须保持 position:relative，canvas 用绝对定位铺满。
+  修改注意：resizeCanvas() 把两个 canvas 位图重设为容器 CSS 尺寸（窗口 resize 会清空已画轨迹，高分屏未乘 DPR 可能略糊，均为现状）；touchCount 统计 touchstart 事件次数，不是手指总数。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本；内联脚本注释不能出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
 

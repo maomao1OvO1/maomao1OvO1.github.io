@@ -1,41 +1,15 @@
 <!DOCTYPE html>
 <!--
-  ============================================================
-  🔦 手电筒 / 闪光灯测试页（hardware-lab/tests/flashlight.html）
-  ------------------------------------------------------------
-  【测试对象】设备后置摄像头的闪光灯 / 手电筒（Torch）。
-  【使用的浏览器 API】
-    - navigator.mediaDevices.getUserMedia()   请求摄像头视频流（getUserMedia）
-    - MediaStream.getVideoTracks()            从视频流中取视频轨
-    - MediaStreamTrack.getCapabilities()      读取轨道能力（含 torch 字段）
-    - MediaStreamTrack.applyConstraints()     通过 torch 开关手电筒
-    - window "pagehide" 事件                  页面离开时做资源清理
-  【测试流程】
-    ① 页面加载 → 自动调用 checkTorch() 检测能力（见下方 JS）。
-    ② getUserMedia 取后置(environment)摄像头 → 读视频轨 → 查 torch 支持。
-    ③ 在「控制方式 / 闪光灯 / 设备支持 / 当前状态」区块展示检测结果。
-    ④ torch 支持则解锁「打开手电筒」按钮，点击走 toggleTorch() 切换。
-    ⑤ 页面离开（pagehide）时关闭手电筒并释放摄像头。
-  【PASS/FAIL 判定】
-    track.getCapabilities().torch === true → 显示「支持手电筒控制」并开放开关（PASS）；
-    否则 → 显示「浏览器未提供控制接口」并禁用开关（FAIL）。
-  【补充：依赖、界面节点与修改注意】
-    依赖：共享样式 ../hardware.css?v=2 和本页三段内联 style（亮色基础、dark-mode、
-    黑调覆盖层）；全站外壳由 /site-config.js、/gate.js、/site-shell.js 与
-    ../../bg.css、/responsive.css、/site-system.css 提供，脚本加载顺序影响主题覆盖。
-    本页不显示摄像头预览，视频流只用于读取 torch 能力；图标和按钮都是纯 DOM 反馈。
-    DOM：icon（发光图标）、status（检测状态）、toggle（开关按钮）、message（说明卡）、
-    mode / flash / support / state（信息卡的四行结果）；改名需同步修改内联脚本。
-    权限与隐私：页面加载即调用 checkTorch() 申请摄像头（偏好后置），可能立刻弹权限框；
-    getUserMedia 通常只在 HTTPS 或 localhost 等安全上下文可用，且需用户允许摄像头。
-    申请时 audio:false，不请求麦克风；本页测试脚本不预览、不录制、不上传视频流，也不写入存储。
-    权限拒绝、无摄像头、缺 API、非安全上下文都会走禁用按钮的回退，不会循环请求。
-    兼容：torch 是设备相关能力，部分 Android 浏览器可控制后置闪光灯；桌面、iOS 等
-    往往没有 torch，只表示网页控制接口不可用，不等于手机没有手电筒。接口存在也要
-    以 applyConstraints 实际成功为准；主题判断只读取 localStorage，本页内联脚本不写入存储。
-    修改注意：只补注释不必改 ?v= 或 Service Worker（SW）缓存；若改共享脚本或样式本身，
-    按全站发布流程同步版本号。不要改为录音/录像或上传画面，不要移除 pagehide 中的熄灯与停流。
-  ============================================================
+  文件：hardware-lab/tests/flashlight.html —— 硬件实验室「手电筒 / 闪光灯测试」页。
+  流程：页面加载自动调用 checkTorch() → navigator.mediaDevices.getUserMedia 请求后置（environment）摄像头视频流 → MediaStreamTrack.getCapabilities() 查 torch 能力；
+  支持则解锁 toggle 按钮，toggleTorch() 通过 applyConstraints 的 torch 字段开关手电筒；pagehide 时熄灯并停止全部轨道。
+  依赖资源：../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css，以及 /site-config.js、/gate.js、/site-shell.js；业务逻辑在本页内联脚本，不另载业务脚本文件。
+  DOM：icon、status、toggle、message、mode、flash、support、state（信息卡四行结果）；改名需同步内联脚本。
+  权限与隐私：加载即申请摄像头权限（偏好后置、audio:false，不请求麦克风）；只读取轨道 torch 能力，不预览、不录制、不上传视频流、不写存储（只读 theme）。
+  getUserMedia 通常只在 HTTPS 或 localhost 等安全上下文可用；权限拒绝、无摄像头、缺 API 或非安全上下文都回退为禁用按钮，不会循环请求。
+  Torch 是设备相关能力：桌面与 iOS 往往没有，只说明网页控制接口不可用，不等于设备没有闪光灯；接口存在也要以 applyConstraints 实际成功为准。
+  修改注意：不要改成录像或上传画面；不要移除 pagehide 中的熄灯与停止轨道；DOM id 与脚本一一对应。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本。
 -->
 <html lang="zh-CN">
 

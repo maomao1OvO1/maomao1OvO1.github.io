@@ -2,74 +2,19 @@
 <html lang="zh-CN">
 
 <!--
-  ════════════════════════════════════════════════════════════════════
-  📄 文件说明 —— 设备信息检测页 (device.html)
-  ════════════════════════════════════════════════════════════════════
-
-  【测试什么硬件】
-    本页通过浏览器提供的 Web API 读取并展示当前"设备 / 系统 / 浏览器"
-    维度的信息，帮助用户了解自己的运行环境，包括：
-    · 基本信息：设备平台、浏览器名称、语言、时区、在线状态
-    · 屏幕信息：CSS 分辨率、设备像素比 DPR、物理像素估算、窗口尺寸、
-                颜色深度、屏幕方向
-    · 性能信息：CPU 逻辑核心数、设备内存
-    · API 支持：摄像头、麦克风、手柄、振动、触摸、地理定位、电池
-    · 浏览器能力：LocalStorage、SessionStorage、Cookie、Service Worker
-    · User Agent：浏览器完整的 UA 字符串
-    · 电池实时状态：电量百分比、是否充电（浏览器支持时）
-
-  【用了哪些浏览器 API】
-    · navigator 对象：platform / userAgent / language / onLine /
-                       hardwareConcurrency / deviceMemory / cookieEnabled /
-                       getGamepads / vibrate / geolocation / getBattery /
-                       permissions(权限状态)
-    · screen 对象：width / height / colorDepth / orientation(屏幕方向)
-    · window 对象：devicePixelRatio(像素比) / innerWidth / innerHeight /
-                   addEventListener(在线离线事件监听)
-    · 存储类：localStorage / sessionStorage / cookie
-    · Service Worker 能力探测："serviceWorker" in navigator
-    · Intl.DateTimeFormat：读取时区
-    · navigator.permissions.query()：查询摄像头/麦克风授权状态
-    · screen.orientation：监听屏幕旋转变化
-
-  【测试流程】
-    1. 页面加载后(深色模式判断之后)执行底部内联脚本中的检测逻辑；
-    2. 先调用 set() 工具函数，把读取到的值写入对应 id 的 DOM 元素；
-    3. 基本信息类直接同步读取并写入；
-    4. 权限类(摄像头/麦克风)与电池为异步读取，通过 await / Promise 处理；
-    5. 其余能力用"特性探测"(in 操作符)判断某个 API 是否存在；
-    6. 存储类通过"写入→删除"试探是否抛错，从而判断是否可用；
-    7. 对可能抛出异常的操作统一用 try/catch 兜底，失败时写入"不可用"；
-    8. 页面还注册了"在线/离线""屏幕旋转""电池变化"等事件监听，
-       状态变化时实时更新页面。
--->
-<!--
-  补充：依赖、DOM、隐私与修改边界
-  · 共享脚本：/site-config.js?v=11（尽早同步加载的站点配置）、/gate.js?v=6（defer 公共脚本）、
-    文末 /site-shell.js?v=37（defer 全站外壳）。本页所有检测都在下方自己的内联脚本中。
-  · 样式依赖（按 head 中出现顺序）：../hardware.css?v=2 → 第一段内联 style（亮色基础与
-    body.dark-mode 基础）→ 第二段内联 style（本页最终深色覆盖）→ ../../bg.css?v=8（全站背景）
-    → /responsive.css?v=4（响应式补丁）→ /site-system.css?v=29（全站基础样式）。后写层参与覆盖。
-  · DOM 绑定：除 #userAgent 直接写 textContent 外，脚本都通过 id 和 set(id,text,type) 写 .value 元素。
-    #platform/#browser/#language/#timezone/#online；
-    #screenSize/#dpr/#physicalEstimate/#windowSize/#colorDepth/#orientation；
-    #cores/#memory；#camera/#microphone/#gamepad/#vibration/#touch/#geolocation/#batteryAPI；
-    #localStorage/#sessionStorage/#cookie/#serviceWorker；#userAgent（内联小字样式）。
-    .ok/.no/.warn 分别表示可用或允许/不可用或拒绝/提示或未询问；刷新按钮 location.reload()，
-    .hardware-back 与 .mm-back-home 只负责跳转。没有列表查询接口或动态生成的卡片。
-  · 权限与隐私：页面加载即自动做特性探测，不需要用户点击；其中电池（navigator.getBattery）不需要授权弹窗。摄像头与麦克风只查“权限状态”
-    （navigator.permissions.query，不调用 getUserMedia、不弹授权、不打开设备，浏览器不支持或
-    不允许查询时显示橙色提示）。地理定位只查 navigator.geolocation 是否存在，不请求位置；
-    振动只查 navigator.vibrate 是否存在，不触发振动；Service Worker 只做存在性判断，不注册；
-    Cookie 只读 navigator.cookieEnabled，不读取/写入 Cookie 内容。存储能力测试会写一个临时键
-    __device_test__ 后立即删除（只在浏览器存储内，不落库/不上传）；电池是本页唯一异步读取实际
-    电量/充电状态的能力（navigator.getBattery，主要见于 Chromium 系，其他浏览器可能无此 API 或拒绝读取）。
-    UA 字符串会显示在页面，属于可被用于粗粒度识别浏览器的信息，但只在本机 DOM 展示，不上传/保存。
-  · 修改注意：新增状态项要同时补 HTML 的 id、set() 的用法及对应状态类；本页在加载时读一次
-    localStorage.theme 决定深色类（实际条件 `theme !== "light"`，未保存按深色），不写回存储；别把各能力探测结果改成
-    实际调用（会触发授权或振动）。特性“存在”不等于授权允许/硬件可用；电池、权限、存储、时间
-    各自失败时要保留回退文案。共享脚本/样式更新按站点约定改 ?v=；本页手写内联脚本、style 内
-    注释不能放入模板字符串，也不能写 script 结束标签的字面量；不要把测试数据送入网络请求。
+  文件：hardware-lab/tests/device.html —— 硬件实验室「设备信息检测」页，自动读取并展示设备、系统与浏览器能力。
+  检测范围：基本信息（平台/浏览器/语言/时区/在线状态）、屏幕（CSS 分辨率/DPR/物理像素估算/窗口/色深/方向）、
+  性能（CPU 逻辑核心数/设备内存估算）、API 支持（摄像头/麦克风权限状态、手柄、振动、触摸、定位、电池）、
+  存储与浏览器能力（localStorage/sessionStorage/Cookie/Service Worker）、User Agent 原文，以及电池电量/充电状态实时变化。
+  依赖资源：/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37，../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css 与本页两段内联样式；检测逻辑在底部内联脚本。
+  API：navigator（platform/userAgent/language/onLine/hardwareConcurrency/deviceMemory/cookieEnabled/getGamepads/vibrate/geolocation/getBattery/permissions）、
+  screen（width/height/colorDepth/orientation）、window（devicePixelRatio/innerWidth/innerHeight/online/offline 事件）、Intl.DateTimeFormat、screen.orientation 事件。
+  DOM：platform/browser/language/timezone/online；screenSize/dpr/physicalEstimate/windowSize/colorDepth/orientation；cores/memory；
+  camera/microphone/gamepad/vibration/touch/geolocation/batteryAPI；localStorage/sessionStorage/cookie/serviceWorker；userAgent。
+  流程：set(id, text, type) 把值写入对应 .value 元素（type 为 ok/no/warn）；同步项直接写，权限与电池异步读取；存储用临时键探测后删除；注册在线/离线、屏幕旋转、电池变化监听。
+  权限与隐私：不调用需要授权的硬件接口（摄像头/麦克风只查询权限状态，定位只查接口是否存在，振动只查存在性，不注册 Service Worker）；电池是唯一异步读取实际电量的能力；结果只显示在本机 DOM，不上传、不保存，只读 localStorage 的 theme。
+  修改注意：新增字段要同时补 HTML 的 id、set() 调用与状态类；不要改成实际调用会触发授权/振动的接口；检测失败保留回退文案；DOM id 与脚本强绑定。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本。
 -->
 
 
@@ -1059,8 +1004,8 @@ async function checkPermission(
          * 把权限结果的 state 映射成页面文案与状态类；作为初始渲染和 result.onchange 的常驻回调。
          * 无参数，无返回值（undefined）。
          * 副作用：只调用 set(element, 文本, 类型) 写 outer checkPermission 参数指定的 DOM id：
-         *   state === "granted" → “🟢 已允许”/ok；"denied" → “🔴 已拒绝”/no；其余（如 "prompt" 或
-         *   浏览器其它状态）→ “🟡 未询问”/warn。不调用权限申请、不写存储，也不改变权限本身。
+         *   state === "granted" →「已允许」/ok；"denied" →「已拒绝」/no；其余（如 "prompt" 或
+         *   浏览器其它状态）→「未询问」/warn。不调用权限申请、不写存储，也不改变权限本身。
          */
         function update(){
 
@@ -1258,7 +1203,7 @@ if(
              * 把当前 BatteryManager 的电量百分比与充放电状态写入 #batteryAPI 单元格。
              * 无参数，无返回值（undefined）。
              * 数据：battery.level 是 0~1 小数，Math.round(level*100) 取整百分数；battery.charging
-             *   为真追加“⚡ 充电中”，否则追加“🔋 放电中”；这里只读 level 和 charging，不读温度/电压等。
+             *   为真追加「充电中」，否则追加「放电中」；这里只读 level 和 charging，不读温度/电压等。
              * 副作用：调用 set("batteryAPI", text, "ok")，用绿色显示文本并覆盖此前的“可用”或提示文案；
              *   不写存储、不发请求、不改变电池状态。该函数同时作为下面两个电池事件的命名回调。
              */

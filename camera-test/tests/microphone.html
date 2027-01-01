@@ -1,22 +1,13 @@
 <!DOCTYPE html>
 <!--
-  文件：camera-test/tests/microphone.html（麦克风输入电平测试独立页面）
-  用途：用户点击“打开麦克风”后申请音频输入，用 Web Audio API（浏览器音频编程接口）的 AnalyserNode 实时读取
-        时域采样，把当前振幅换算成 0% 到 100% 的条形图；音量超过 15% 时尝试让手机短振 50ms。不是录音或回放工具。
-  共享资源：/site-config.js?v=11（head 首部同步加载）；../hardware.css（硬件测试通用按钮与深色样式）；
-            /site-system.css?v=29（全站设计系统基础层）；/site-shell.js?v=37（页尾 defer 延后加载的共享外壳）。
-  DOM（Document Object Model，文档对象模型，即页面元素树）id：#status 状态文字；#level 电平条外框；#bar 按音量改 width 的
-            填充条。两个麦克风按钮与返回大厅按钮通过内联 onclick 调用全局 startMic()/stopMic() 或做页面跳转。
-  脚本流程：startMic() 申请音频流 → 创建 AudioContext（音频上下文）与 AnalyserNode，fftSize 设为 1024 →
-            detectSound() 每帧读取时域数据，算 RMS（均方根，用来衡量波动幅度）并更新 #bar，再预约下一帧 →
-            stopMic() 取消动画、停止媒体轨道、关闭上下文并把状态与条形图归零。
-  权限与隐私：只在用户点击“打开麦克风”后请求授权，仅申请音频、不申请摄像头；数据只在本地内存中分析并显示电平，
-            不录制、不播放、不上传、不保存。浏览器通常要求 HTTPS 或 localhost，拒绝/失败时 alert 显示原始错误。
-            麦克风在本页没有自动停止逻辑：开启后会持续采集并更新界面，直到用户点“关闭麦克风”或页面被浏览器销毁回收；
-            离开前应主动点关闭。navigator.vibrate 只在函数存在时调用，不支持的设备跳过震动而不报错。
-  修改注意点：fftSize 1024、显示增益 500、阈值 15 和震动脉冲 50ms 是显示经验值，不是校准后的声压或 dB；startMic()
-            用 micBusy 防重入、失败时释放已取得的流/上下文，stopMic 用 micSession 让等待中的旧取流作废。camera-test 与 hardware-lab 独立维护，不要跨目录同步；
-            ?v= 与 sw.js 的 CACHE_NAME 不改，由维护者统一递增。页面现状保留脚本前后两个返回大厅按钮。
+  文件：camera-test/tests/microphone.html —— camera-test 硬件测试目录的麦克风输入电平测试独立页面。
+  用途：用户点击「打开麦克风」后申请音频输入，用 Web Audio API 的 AnalyserNode 实时读取时域采样，把当前振幅换算成 0% 到 100% 的条形图；音量超过 15% 时尝试让手机短振 50ms；不是录音或回放工具。
+  共享资源：/site-config.js?v=11（head 首部同步加载）；../hardware.css（硬件测试通用按钮与深色样式）；/site-system.css?v=29（全站设计系统基础层）；/site-shell.js?v=37（页尾 defer 的共享外壳）。
+  DOM：id 为 #status 状态文字、#level 电平条外框、#bar 按音量改 width 的填充条；两个麦克风按钮与返回大厅按钮通过内联 onclick 调用全局 startMic()/stopMic() 或做页面跳转。
+  脚本流程：startMic() 申请音频流 → 创建 AudioContext 与 AnalyserNode，fftSize 设为 1024 → detectSound() 每帧读取时域数据，算 RMS（均方根，用来衡量波动幅度）并更新 #bar，再预约下一帧 → stopMic() 取消动画、停止媒体轨道、关闭上下文并把状态与条形图归零。
+  权限与隐私：只在用户点击「打开麦克风」后请求授权，仅申请音频、不申请摄像头；数据只在本地内存中分析并显示电平，不录制、不播放、不上传、不保存；浏览器通常要求 HTTPS 或 localhost，拒绝/失败时 alert 显示原始错误；
+  麦克风在本页没有自动停止逻辑：开启后会持续采集并更新界面，直到用户点「关闭麦克风」或页面被浏览器销毁回收；离开前应主动点关闭；navigator.vibrate 只在函数存在时调用，不支持的设备跳过震动而不报错。
+  修改注意：fftSize 1024、显示增益 500、阈值 15 和震动脉冲 50ms 是显示经验值，不是校准后的声压或 dB；startMic() 用 micBusy 防重入、失败时释放已取得的流/上下文，stopMic 用 micSession 让等待中的旧取流作废；camera-test 与 hardware-lab 独立维护，不要跨目录同步；?v= 与 sw.js 的 CACHE_NAME 不改，由维护者统一递增；页面现状保留脚本前后两个返回大厅按钮。
 -->
 <html lang="zh-CN">
 

@@ -1,17 +1,15 @@
 // 运行：node --test games/test/report.test.cjs
 /* ============================================================================
    文件：games/test/report.test.cjs —— 成绩上报脚本的纯函数回归测试
-   【用途】验证 games/report.js 导出的昵称清洗、分数白名单/范围校验、待传队列条目重建（防额外字段/原型污染），
-   不测试真实网络上报或 Firestore；任何失败都不应联网重试。
-   【2026-12-27 扩展】新增登录态判定（resolveSignInState：Firebase 权威优先、游客匿名不算登录、缓存回退）、
-   可重试状态码（isRetryableStatus：429/5xx 可重试，4xx 规则拒绝不自动重试）、docId/buildDoc 契约与提示文案表覆盖。
-   仍然只测纯函数：不启动浏览器、不读写 localStorage、不发任何请求、不需要凭据。
-   【运行方式】仓库根目录执行 node --test games/test/report.test.cjs；也可以 node --test
-   games/test/arcade-rules.test.cjs games/test/report.test.cjs 一起运行这两个本地测试。games/package.json 未定义
-   test 脚本，Node v24 下直接把目录传给 node --test 会被当成模块路径而报错，请显式列出文件。只在本机执行，不访问线上 Firestore、
-   不需要任何凭据、不改仓库文件。
-   【依赖】node:test、node:assert/strict 与被测的 ../report.js（require 时仅读取导出的纯函数/常量）。
-   【修改注意】这些断言锁定清洗/边界行为，也是 firestore.rules goodScore 与 report.js GAME_LIMITS 的对照；
+   用途：验证 games/report.js 导出的昵称清洗、分数白名单/范围校验、待传队列条目重建（防额外字段/原型污染），
+   以及登录态判定（resolveSignInState：Firebase 权威优先、游客匿名不算登录、缓存回退）、
+   可重试状态码（isRetryableStatus：429/5xx 可重试，4xx 规则拒绝不自动重试）、docId/buildDoc 契约与提示文案表。
+   不测试真实网络上报或 Firestore；任何失败都不应联网重试；只测纯函数，不启动浏览器、不读写 localStorage、不发请求、不需要凭据。
+   运行方式：仓库根目录执行 node --test games/test/report.test.cjs；也可 node --test
+   games/test/arcade-rules.test.cjs games/test/report.test.cjs 一起运行。games/package.json 未定义 test 脚本，
+   Node v24 下直接把目录传给 node --test 会被当成模块路径而报错，请显式列出文件。只在本机执行，不访问线上 Firestore、不改仓库文件。
+   依赖：node:test、node:assert/strict 与被测的 ../report.js（require 时仅读取导出的纯函数/常量）。
+   修改注意：这些断言锁定清洗/边界行为，也是 firestore.rules goodScore 与 report.js GAME_LIMITS 的对照；
    改预期前先确认是规则变更而非为了通过测试；不要在此处加入真实请求或使用真实站长凭据。
    ========================================================================== */
 const test = require('node:test');

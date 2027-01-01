@@ -1,105 +1,14 @@
-/* ============================================================================
-   games/junqi-rules.js —— 军旗 / 陆战棋（经典二人军棋 · 25 子暗棋）纯规则模块
-   ----------------------------------------------------------------------------
-   【用途】被 games/junqi.html 通过 <script src="junqi-rules.js?v=1"> 加载，浏览器里
-   挂到 window.JunqiRules；Node 里通过 require() 导出同一套纯函数，供
-   games/test/junqi-rules.test.cjs 做不联网回归，也可被未来的联机服务端 / 房间
-   适配器直接复用（无 DOM、无随机副作用、state 可 JSON 序列化）。
-   本模块只负责“棋盘 + 棋子 + 规则 + 视野脱敏”，不负责页面、音效与本地统计。
-
-   【采用版本（通行经典二人陆战棋；差异写进页面规则弹窗）】
-     · 棋盘 12 行 × 5 列 = 60 点。seat 1 = 下方（莓红方，先手），seat 2 = 上方（青绿方）。
-       pos = row * 5 + col，row 0..11 自上而下；row 0..5 属 seat 2，row 6..11 属 seat 1。
-     · 每方半场 30 点 = 23 兵站 + 5 行营 + 2 大本营（最后一排第 2、4 列）。
-       行营在靠边第 3、4、5 行呈 X 形：第 3 行第 2/4 列、第 4 行第 3 列、第 5 行第 2/4 列。
-     · 每方 25 子（通行编制）：司令 1、军长 1、师长 2、旅长 2、团长 2、营长 2、
-       连长 3、排长 3、工兵 3、地雷 3、炸弹 2、军旗 1。注：任务口述里的“师长 1”
-       与“25 子/方”矛盾，通行规则与总数均要求师长 2，这里按通行 25 子实现。
-     · 布阵：行营开局空着；25 子占满 23 兵站 + 2 大本营；军旗必须在大本营；地雷
-       只能在最后两排；炸弹不能在第一排；本实现额外约定炸弹不进大本营（不少版本
-       允许放入另一个大本营，此处从严；规则弹窗写明差异）。另一个大本营可以放
-       其他棋子（本实现允许地雷），进入大本营后不可再移动。随机布置由可注入 rng 驱动。
-     · 线路：
-         - 铁路：每个半场“靠边第 2 行”（seat 1 的 row 10、seat 2 的 row 1）与
-           “前线”（seat 1 的 row 6、seat 2 的 row 5）各一条横向铁路；左右两侧
-           第 1、5 列（col 0、4）为从 row 1 贯通到 row 10 的纵向铁路；中线第 3 列
-           （col 2）在两条前线之间（row 5-row 6）有一小段纵向铁路。
-         - 公路：所有横竖相邻点（包括与铁路并行的相邻点）走一步；行营额外与周围
-           八个方向（含斜线）相通，可以斜进斜出。两半场之间（row 5-row 6）只有
-           col 0、2、4 相通，col 1、3 是山界。
-     · 行棋：每步只动一子。军旗、地雷不可移动；在任意大本营里的棋子不可再移动。
-       在铁路上：
-         - 工兵可以沿铁路网连续拐弯走到任何未被阻挡的铁路点（BFS，不能穿子，
-           可吃掉终点敌子；到达行营不适用，因为行营不在铁路上）。
-         - 其他棋子只能沿同一直线在铁路上滑行任意格，不能拐弯、不能越子。
-       不在铁路上的棋子、以及任何棋子沿公路：每次一步走到公路相邻点。
-       踩到己方棋子、或走到敌占行营（行营内棋子不可被吃）都不合法。
-     · 碰子（攻击方 = 移动过来的棋子，防守方 = 目标点上的棋子）：
-         - 防守方是军旗：军旗被夺，进攻方立即获胜（炸弹碰旗双方同归于尽，仍算
-           夺旗方胜）。
-         - 任一方是炸弹：双方同归于尽（包括地雷、军旗、司令）。
-         - 工兵碰地雷：地雷被排除，工兵存活。
-         - 其他棋子碰地雷：进攻方被消灭，地雷留在原地（地雷不消失）。
-         - 其余按军衔：司令 > 军长 > 师长 > 旅长 > 团长 > 营长 > 连长 > 排长 >
-           工兵。大者胜、小者亡；同级同归于尽。
-     · 胜负：夺得对方军旗；对方在轮到行动时无任何合法着法（判“无子可动负”）；
-       对方认输。本实现不判和棋。
-     · 未采用的赛事细节（规则弹窗同样列出）：连续 31 步无碰子判负/和棋、丢司令
-       亮军旗、炸弹满天飞、翻棋玩法、四国军棋、国际象棋式“三重复局面”、和棋。
-       也允许同名规则中“非工兵碰雷时雷也一起消失”的变体——本实现按任务口径：
-       雷不消失（炸弹除外）。
-
-   【暗棋信息与 publicView】
-     · state 始终是权威全信息；页面/联机发送给某位玩家前必须调用
-       publicView(state, seat)：自己的棋子完整；对手未公开的棋子一律变成
-       {id, seat, hidden:true}（没有 type / 没有 rank）；state.open === true（明棋
-       练习）或 state.status !== 'playing'（终局揭示）时全部显示。seat 为 0/空
-       时按观战处理，所有未公开棋子都隐藏；但不建议把观战视图当玩家视图用。
-     · 公开信息字段只有：quiet move 的 from/to/seat/pieceId/outcome；发生碰子时
-       lastBattle 才包含双方 type（碰子即公开，双方棋子都会在棋盘/战报中亮明）。
-       普通走子不记录被移动棋子的 type，因此“走一步”不会泄露身份。
-     · 碰子后仍在盘上的幸存棋子 piece.revealed = true，之后 publicView 会显露它。
-     · 隐藏信息接口约定：服务端只需要保存权威 state JSON；每次动作应用后把
-       publicView(state, seat1) / publicView(state, seat2) 分别发给两家；不要发送
-       权威 state、也不要发送未脱敏的牌堆/类型映射。applyMove / legalMoves 的
-       错误文案不包含对方棋子身份。
-
-   【状态结构（可 JSON.stringify / JSON.parse）】
-     {
-       version: 1,
-       board: Array(60)，每格 null 或 { id:"p1", seat:1|2, type, revealed:boolean }，
-       turn: 1|2,
-       status: "playing" | "won",
-       winner: 0|1|2,
-       winReason: "" | "flag" | "no-moves" | "resign",
-       open: boolean（true=明棋练习；false=暗棋），
-       moveCount: number,
-       moves: [{from,to,seat,pieceId,targetId,outcome,flagCaptured}], // 公开安全
-       lastMove: 同上或 null,
-       lastBattle: null | {attackerId,attackerSeat,attackerType,defenderId,
-                           defenderSeat,defenderType,outcome,flagCaptured}
-     }
-     type 取值（12 种）：commander(司令)、army(军长)、division(师长)、brigade(旅长)、
-     regiment(团长)、battalion(营长)、company(连长)、platoon(排长)、engineer(工兵)、
-     bomb(炸弹)、mine(地雷)、flag(军旗)。RANKS 给出军衔数字（司令 9 ... 工兵 1）。
-
-   【对外 API（window.JunqiRules / module.exports 同一对象）】
-     createGame({rng?, open?})           随机布阵整局（先手 seat 1）
-     createState({pieces:[{seat,type,pos,revealed?}], turn?, open?, ...})
-                                         自定义/测试局面（不自动判无子可动）
-     legalMoves(state, seat?)            当前行动方全部合法着法
-     isLegalMove(state, from, to)        是否可走
-     applyMove(state, move)              执行一步，返回新 state；非法抛 err.code
-     tryApplyMove(state, move)           {ok,state}|{ok:false,code,message}
-     resign(state, seat)                 认输（任一方、任意时刻，只要在对局中）
-     publicView(state, seat)             按座位脱敏的深拷贝（seat 0 = 观战）
-     battleResult(aType, dType)          纯碰子判定（供测试/服务端复用）
-     otherSeat / isCamp / isHQ / isRail / isRailEdge / railNeighbors /
-     roadNeighbors / railEdges / roadEdges / deployableCells / homeCells /
-     frontRow / backRows / rowOf / colOf / posOf / createSeededRng
-     常量：ROWS, COLS, SIZE, SEATS, VERSION, TYPES, PIECE_TYPES, RANKS,
-           ROSTER, SEAT_NAMES, CAMPS, HQS, RAIL_CELLS, RAIL_EDGES, ROAD_EDGES
-   ============================================================================ */
+/*
+ * games/junqi-rules.js：军旗/陆战棋（经典二人 25 子暗棋）纯规则模块。
+ * 被 games/junqi.html 用 <script src="junqi-rules.js?v=1"> 加载，挂到 window.JunqiRules；Node 用 require() 取同一对象，供 games/test/junqi-rules.test.cjs 不联网回归，也可被联机服务端/房间适配器直接复用。
+ * 无 DOM、无随机副作用（布阵随机由可注入的 rng 驱动）、state 可 JSON 序列化；只负责棋盘、棋子、规则与视野脱敏，不负责页面/音效/统计。
+ * 棋盘 12 行 × 5 列（pos = row*5+col，row 0..5 属 seat 2，row 6..11 属 seat 1），每方 25 子、5 行营、2 大本营；铁路、行营八方向、山界等细则见函数注释与页面规则弹窗。
+ * 接口：createGame({rng, open})、createState(...)、legalMoves、isLegalMove、applyMove、tryApplyMove、resign、battleResult、publicView，以及布局常量/坐标辅助（ROWS、COLS、SIZE、SEATS、VERSION、TYPES、PIECE_TYPES、RANKS、ROSTER、SEAT_NAMES、CAMPS、HQS、RAIL_CELLS、RAIL_EDGES、ROAD_EDGES 等）。
+ * 暗棋脱敏：state 始终是全信息权威数据；发送给玩家前必须调 publicView(state, seat)（自己的子完整，对手未公开的子为 {id, seat, hidden:true}）；state.open 为明棋练习或终局时全亮，seat 为 0 按观战全部隐藏。
+ * 普通走子不记录被移动棋子的 type，碰子后幸存的棋子 revealed=true；applyMove / legalMoves 的错误文案不得包含对方棋子身份。
+ * 胜负：夺旗、对方无合法着法、认输；不判和棋，也不采用 31 步无碰子/亮旗/翻棋/四国等赛事细则（差异写在页面规则弹窗）。
+ * 修改：改规则同步 games/test/junqi-rules.test.cjs 与页面规则弹窗；不要把权威 state 或未脱敏视图发给客户端；改变行为时按站点流程同步引用页 ?v= 与 sw.js 的 CACHE_NAME。
+ */
 (function (root, factory) {
     "use strict";
     if (typeof module === "object" && module.exports) module.exports = factory();

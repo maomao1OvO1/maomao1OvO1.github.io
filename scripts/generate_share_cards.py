@@ -133,7 +133,7 @@ def rgb(value: str):
 # 依次尝试：Windows 微软雅黑粗体/常规（首选，与站点 Windows 观感一致）→ 等线/黑体 → macOS 苹方 → Linux Noto/文泉驿。
 def _font_candidates(bold: bool):
     """返回 [(字体文件路径, ttc 序号), ...] 的候选列表：粗体与常规各一套，按平台常见位置排序。
-    【2026-12-27 手机补充】Android 系统自带 /system/fonts/NotoSansCJK-Regular.ttc（TTC 合集，序号 2 是简体中文 SC），
+    Android 系统自带 /system/fonts/NotoSansCJK-Regular.ttc（TTC 合集，序号 2 是简体中文 SC），
     加入候选后手机上的 Termux/Python 也能直接生成；Android 只有常规字重，粗体档也退回复用它（同一字重观感）。"""
     win_fonts = Path(r"C:\Windows\Fonts")
     android_noto = (Path("/system/fonts/NotoSansCJK-Regular.ttc"), 2)

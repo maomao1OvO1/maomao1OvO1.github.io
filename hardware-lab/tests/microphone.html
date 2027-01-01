@@ -1,42 +1,17 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 
-<!-- ============================================================
-  【文件】microphone.html —— 麦克风测试
-  【硬件】设备的麦克风（采集实时音频并显示音量电平）
-  【用途】验证麦克风能否采集声音，并用电平条 + 震动反馈呈现音量
-  【浏览器 API】
-    - navigator.mediaDevices.getUserMedia({audio:true})  → 打开麦克风音频流
-    - AudioContext / webkitAudioContext                  → 音频处理上下文
-    - createMediaStreamSource() / createAnalyser()        → 分析声音强度
-    - analyser.getByteTimeDomainData()                    → 读取时域采样计算 RMS
-    - navigator.vibrate(50)                               → 真实声音时触发震动反馈
-    - requestAnimationFrame / cancelAnimationFrame        → 每帧刷新电平
-    - localStorage.getItem("darkMode"/"theme")            → 跟随主站深色模式
-  【测试流程】
-    1. 点击「打开麦克风」startMic() 授权麦克风并启动分析
-    2. detectSound() 每帧计算音量 RMS → 换算百分比填充电平条
-    3. 音量超过阈值(>15)时调用 navigator.vibrate(50) 提示有声音
-    4. 点击「关闭麦克风」stopMic() 停止流、关闭 AudioContext、停止震动与刷新
-  【判定方式】音量百分比越高代表声音越大；电平条宽度 0~100% 即实时读数。
-  【补充：依赖、界面节点、权限与隐私、修改注意】
-    依赖：共享 ../hardware.css?v=2 与全站 ../../bg.css、/responsive.css、/site-system.css，
-    以及 /site-config.js、/gate.js、/site-shell.js；业务样式与逻辑都在本页内联 style/script。
-    startMic()/stopMic() 由内联 onclick 调用，applyMainTheme() 在第二段脚本中自启动。
-    DOM：status（状态文字）、level（电平条外框，仅 CSS）、bar（JS 改 width 的填充）、
-    两处 .hardware-back 返回按钮；没有 canvas、录音文件、下载或其他输出入口。
-    权限与隐私：打开页面不申请权限；只有点击「打开麦克风」才在用户手势中调用 getUserMedia，
-    通常需要 HTTPS 或 localhost 等安全上下文及用户明确允许，只申请音频，不申请摄像头。
-    音频流只接到本地 Web Audio 的 AnalyserNode 读取时域波形，在内存里换算电平：本页脚本不连接
-    扬声器、不录制、不生成文件、不上传、不写 localStorage；刷新或关闭页面即丢弃。
-    关闭按钮 stopMic() 会取消动画、停止全部轨道并调用 close() 释放音频图；页面没有在 pagehide/unload
-    时自动停麦的清理代码，准备离开时建议先点关闭。startMic() 用 micBusy 防重入，等待授权期间点关闭会让本次取流作废并停止轨道。
-    兼容与降级：申请或初始化失败会 alert 弹出错误（含浏览器给出的 error）；旧 Safari 的
-    AudioContext 名字用 webkitAudioContext 前缀回退；navigator.vibrate 只有部分移动浏览器支持，
-    调用前会先判断它是否为函数，不支持的浏览器跳过震动而不报错。
-    修改注意：只补注释无需改 ?v=/SW 缓存值；若改共享脚本或样式本身，按全站发布流程同步版本。
-    不要把音频内容送往网络或持久化；不要移除 stop()/close()/取消动画等资源释放步骤。
-============================================================ -->
+<!--
+  文件：hardware-lab/tests/microphone.html —— 硬件实验室「麦克风测试」页，采集实时音频并显示音量电平。
+  流程：点击「打开麦克风」调用 startMic() → getUserMedia({audio:true}) 取音频流 → 创建 AudioContext 与 AnalyserNode → detectSound() 每帧用 getByteTimeDomainData() 算 RMS 并换算百分比填充电平条；
+  音量超过阈值 15 时调用 navigator.vibrate(50) 提示有声音；点击「关闭麦克风」调用 stopMic() 停止轨道、关闭 AudioContext、取消动画并停止震动。
+  依赖资源：../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css，以及 /site-config.js、/gate.js、/site-shell.js；业务样式与逻辑都内联在页面里，applyMainTheme() 在第二段脚本中自启动。
+  DOM：status（状态文字）、level（电平条外框，仅 CSS）、bar（脚本改 width 的填充）、两处 .hardware-back 返回按钮；没有 canvas、录音文件或下载入口。
+  权限与隐私：打开页面不申请权限；只有点击打开按钮才在用户手势中调用 getUserMedia（通常需 HTTPS/localhost），只申请音频、不申请摄像头；音频只进本地 AnalyserNode，不连接扬声器、不录制、不上传、不写存储（只读 theme）。
+  兼容：旧 Safari 用 webkitAudioContext 回退；navigator.vibrate 仅部分移动浏览器支持，调用前先判断是否为函数；startMic() 用 micBusy 防重入，等待授权期间点关闭会让本次取流作废并停止轨道。
+  修改注意：页面没有 pagehide 自动停麦，准备离开前先点关闭；不要移除 stop()/close()/取消动画等释放步骤；不要把音频送往网络或持久化。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；改共享脚本或样式按全站发布流程同步版本。
+-->
 
 <head>
 <script src="/site-config.js?v=11"></script>

@@ -1,33 +1,16 @@
 <!DOCTYPE html>
 <!--
-  页面：hardware-lab/tests/privacy.html —— 硬件实验室的「隐私泄露」页（浏览器指纹暴露面演示）。
-  用途：上半部分自动读取「免授权」即可被网页看到的浏览器信息（UA/语言/时区、屏幕、CPU 核数/设备内存、
-        Canvas 哈希与 GPU 型号、存储/系统偏好、网络类型与 WebRTC 本机 IP、导航计时、API 能力面、WebDriver/DNT、历史记录长度）；
-        下半部分只有用户主动点击「一键授权并检测」（authorizeAll）才会逐个请求 17 类敏感权限并展示结果，
-        点「停止获取」（stopAll）会关闭摄像头/麦克风、停掉音量动画并隐藏预览。
-  依赖脚本：/site-config.js?v=11（同步加载）、/gate.js?v=6（defer）、/site-shell.js?v=37（defer）；本页所有检测/授权逻辑在内联脚本中。
-  依赖样式：../hardware.css?v=2、../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29，以及本页两段内联样式。
-  主要 DOM id：
-    免授权区 —— 基础 #browser #os #platform #language #languages #timezone #online #referrer；
-    屏幕 #screenSize #dpr #colorDepth #orientation #windowSize；设备 #cores #memory #touchPoints；
-    指纹 #canvasFp #gpu #webgl；存储 #localStorage #sessionStorage #cookie；偏好 #darkPref #reduceMotion；
-    网络 #netType #downlink #rtt #saveData #localIP；计时 #loadTime #dnsTime #ttfb #domTime；
-    能力 #capVibrate #capFullscreen #capClipboard #capBluetooth #capUsb #capSerial #capNfc #capNotif #capSW #webdriver #dnt #histLen。
-    授权区 —— 状态 #perm-status；结果 #geo #camera #mic #notif #clipboard #battery #bt #usb #serial #wake #midi #screen #file #contacts #hid #share #persist；
-    摄像头预览 video#cameraVideo、音量电平条 #audioBar（.meter 里的 .bar）、麦克风提示 #micHint。
-  权限与隐私：
-    - 免授权区只读浏览器暴露的属性，不弹授权框；所有结果显示在本页 DOM，内联脚本不发起 fetch/XHR、不写 cookie、不上传任何指纹或授权结果。
-      页面头部仅有对 gstatic/firestore.googleapis.com/ipwho.is 的 preconnect/dns-prefetch 资源提示（浏览器可能因此预做 DNS 查询），
-      另有全站脚本自身的请求，它们都不是本页指纹代码发出的。主题只从 localStorage 读 "theme"；存储探测会临时写再删除 "__privacy_test__"。
-    - 一键授权会真实请求敏感能力：摄像头/麦克风 getUserMedia 得到实时画面/声音（麦克风只进 Web Audio 分析器算平均电平，
-      不外放、不录音）；定位显示经纬度与精度；剪贴板读出文本并只显示前 20 个字符；通知/蓝牙/USB/串口/常亮/MIDI/屏幕共享/本地文件/联系人/HID/分享/持久存储
-      都会弹出浏览器或系统选择器由用户决定（屏幕流拿到后立刻停止所有轨道；本地文件只显示文件名；联系人只显示选中的数量）。
-    - 不支持、用户取消、拒绝或非 HTTPS 安全上下文时，各 grant* 用 try/catch 或特性检测把该项显示为「已拒绝/不可用」「浏览器不支持」等，
-      不影响其它项；authorizeAll 串行逐个 await，单项失败不中断后续；stopAll 主动停止摄像头/麦克风轨道、音量 rAF 与音频上下文、隐藏预览，
-      但不会撤销浏览器已记住的站点权限（需要用户到浏览器站点设置里改）。
-  修改注意点：本页会真实申请敏感权限，改动授权相关代码前先确认隐私影响，并保证 stopAll 覆盖任何新加的设备流；DOM id 与脚本里 set(id,…) 一一对应；
-        判断顺序（UA 识别、能力名）不要随意改；外链脚本/样式改版要按全站约定同步递增 ?v= 与 sw.js 的 CACHE_NAME；
-        内联脚本注释里不要出现 script 结束标签字面量。本次只新增中文注释，代码、数值、文案、链接均未改动。
+  文件：hardware-lab/tests/privacy.html —— 硬件实验室「隐私泄露」页，演示浏览器指纹暴露面与主动授权的敏感权限。
+  免授权区（页面加载自动读取）：UA/语言/时区、屏幕/CPU 核数/设备内存、Canvas 哈希与 WebGL/GPU 型号、存储与系统偏好、网络类型与 WebRTC 本机 IP、导航计时、API 能力面、WebDriver/DNT、历史记录长度；
+  授权区（只有点「一键授权并检测」才请求）：逐个请求 17 类敏感权限并展示结果；点「停止获取」关闭摄像头/麦克风、停掉音量动画并隐藏预览。
+  依赖资源：/site-config.js?v=11、/gate.js?v=6、/site-shell.js?v=37、../hardware.css?v=2、../../bg.css、/responsive.css、/site-system.css 与两段内联样式；逻辑在内联脚本。
+  DOM：免授权读数见 #browser #os #platform #language #languages #timezone #online #referrer、#screenSize #dpr #colorDepth #orientation #windowSize、#cores #memory #touchPoints、#canvasFp #gpu #webgl、
+  #localStorage #sessionStorage #cookie、#darkPref #reduceMotion、#netType #downlink #rtt #saveData #localIP、#loadTime #dnsTime #ttfb #domTime、#capVibrate #capFullscreen #capClipboard #capBluetooth #capUsb #capSerial #capNfc #capNotif #capSW #webdriver #dnt #histLen；
+  授权区 #perm-status 与 #geo #camera #mic #notif #clipboard #battery #bt #usb #serial #wake #midi #screen #file #contacts #hid #share #persist，摄像头预览 #cameraVideo、音量条 #audioBar、麦克风提示 #micHint。
+  权限与隐私：免授权区只读浏览器暴露属性、不弹授权框、结果只写本页 DOM，不发起 fetch/XHR、不写 cookie（头部对 gstatic/googleapis/ipwho.is 的 preconnect 是全站的，本页不请求）；存储探测临时写删 __privacy_test__；
+  授权区会真实弹设备/权限选择器（摄像头/麦克风只进本地分析，不录音不外放；屏幕流拿到后立即停止全部轨道；本地文件只显示文件名；联系人只显示选中数量）；stopAll 不能撤销浏览器已记住的站点权限，需到站点设置里改。
+  修改注意：授权相关改动要确认隐私影响并保证 stopAll 覆盖新增设备流；DOM id 与 set(id, …) 一一对应；单项失败不影响其他项；外链脚本/样式改版按全站约定同步版本。
+  只改注释不递增 ?v= 与 sw.js 的 CACHE_NAME；内联脚本注释不能出现 script 结束标签字面量。
 -->
 <html lang="zh-CN">
 
@@ -888,7 +871,7 @@ function getLocalIP(){
         // then 回调：把刚生成的 offer 设为本地描述，这一步才会让浏览器开始逐个产生候选；catch 留空吞掉失败，
         // 失败时 1.5 秒后仍会按 ips 内容收尾显示「未发现…」并关闭连接，不会卡住页面。
         pc.createOffer().then(function(o){ pc.setLocalDescription(o); }).catch(function(){});
-        // onicecandidate 回调：ev.candidate 为 null 表示收集结束；有候选时取 candidate.candidate 字符串（形如 "candidate:… 192.168.1.5 …"）解析。
+        // onicecandidate 回调：ev.candidate 为 null 表示收集结束；有候选时取 candidate.candidate 字符串（形如 "candidate:… 192.0.2.10 …"）解析。
         pc.onicecandidate = function(ev){
             if(ev.candidate){
                 // 正则 /([0-9]{1,3}\.){3}[0-9]{1,3}/：匹配「点分十进制」四段 IPv4（每段 1–3 位数字，不校验 0–255，从候选串里提取够用）。
@@ -1150,7 +1133,7 @@ async function grantClipboard(){
     try{
         const t = await navigator.clipboard.readText();
         // 只展示前 20 个字符而不是完整内容，既给出证据又减少敏感信息在屏幕上的暴露；t 为空串时走另一个文案。
-        // 第二阶段：开头的 📋 换成原创记录板徽章；t 是用户剪贴板内容，放进 data-mm-keep 子树原样显示，
+        // 第二阶段：开头的剪贴板图标换成原创记录板徽章；t 是用户剪贴板内容，放进 data-mm-keep 子树原样显示，
         // 即使里面写了与站点图标相同的字符也不擅自替换（自动换图助手会跳过该子树）。
         if(t){
             const clipEl = document.getElementById("clipboard");
@@ -1268,7 +1251,7 @@ async function grantMidi(){
 // 屏幕录制/共享
 /**
  * 请求屏幕共享/录制权限（navigator.mediaDevices.getDisplayMedia({ video:true })），演示拿到流后会立即停止。
- * @returns {Promise<void>} 无论用户选择、取消还是不支持都 resolve；成功写 #screen「已授权(可录制/共享你的屏幕)」，取消/失败写「已取消/不支持」。
+ * @returns {Promise<void>} 无论用户选择、取消还是不支持都 resolve；成功写 #screen「已授权(可录制/共享屏幕)」，取消/失败写「已取消/不支持」。
  * @sideeffect 弹浏览器的屏幕/窗口/标签页选择器（需用户手势与安全上下文）；拿到屏幕 MediaStream 后立刻对所有轨道调用 stop() 停止采集，
  *   不显示画面、不录制保存，也不加入 activeStreams（因为已经停止）；页面并没有读取或上传用户选择的屏幕内容。
  */

@@ -1,26 +1,15 @@
-// ===== proAI.js —— 五子棋「职业AI」第一版 =====
-// 【用途】games/gomoku.html 的职业 AI 单步评分逻辑：proAIMove() 入口 → proSearch() 逐格打分 →
-//   evaluatePoint() 评估某点价值；另有预留的 proMinimax()（主程序未调用）。
-// 【谁加载/调用】gomoku.html 以 proAI.js?v=2 在页面主逻辑之前加载，提供全局 proAIMove()；
-//   主程序在轮到白方 AI 且模式为 pro 时经 scheduleAIMove(500) 调用它。本文件不查 DOM、不注册事件。
-//   主程序自己的 minimax()/searchBestMove() 也调用 evaluatePoint()/evaluateBoard()；proAIMove() 落子统一调 play(x,y,true)。
-// 【依赖（均由五子棋主程序提供）】
-//   · board：15×15 数组，0=空，1=玩家黑棋，2=AI 白棋。
-//   · play(x, y, byAI)：主程序落子入口（x 行、y 列），负责合法性检查、写棋盘、刷新画面和换手；职业 AI 显式传 byAI=true。
-//   · evaluatePoint(x, y, player)：给“在指定点放某方棋子”的局部棋形打分；内部临时改 board，返回前还原。
-//   · evaluateBoard()：整个静止局面的净估值（每个白子加 evaluatePoint(i,j,2)，每个黑子减 evaluatePoint(i,j,1)），
-//     白方视角、正数利于 AI，供主程序搜索及本文件的 proMinimax() 使用。
-// 【主要流程】主程序轮到职业 AI → 延时 500ms 调 proAIMove() → proSearch() 扫描 15×15 所有空位 →
-//   对每点分别试放白子/黑子求 evaluatePoint，进攻分 + 防守分×1.2 → 取最高分并 play() 落子。
-// 【评分口径】evaluatePoint 由主程序定义，按四个方向累计“连子数 + 两端空位”：
-//   成五及以上 1,000,000；活四 500,000；冲四 100,000；活三 10,000；眠三 1,000；活二 500；其它 0。
-//   这些是相对权重而非胜率，四个方向可叠加。防守分乘 1.2（>1）是有意偏防守：双方各有一步成五时 AI 先堵玩家，
-//   玩家有两个成五点也只能堵一个。改权重等于改棋力风格，需要另行评估和测试。
-// 【修改注意】proSearch 目前是单层静态评分（只看这一步威胁，不含对手回应或递归），无随机数、同分保留先扫描到的
-//   （行、列均从小到大）格子，同样局面结果可复现；proMinimax 未接入主程序，无去重/剪枝，提高 depth 前要评估耗时。
-//   不要改棋子代号、棋盘尺寸或 play() 的行列顺序；不要改评分常量或搜索深度。改完同步提升引用页 ?v= 与
-//   sw.js 的 CACHE_NAME，并验证五子棋 AI 仍能落子。本文件无第三方版权头，是站长的原生评分逻辑。
-
+/*
+ * proAI.js：五子棋「职业AI」第一版，games/gomoku.html 的职业 AI 单步评分逻辑：proAIMove() 入口 → proSearch() 逐格打分 → evaluatePoint() 评估某点价值；另有预留的 proMinimax()（主程序未调用）。
+ * 谁加载/调用：gomoku.html 以 proAI.js?v=2 在页面主逻辑之前加载，提供全局 proAIMove()；主程序在轮到白方 AI 且模式为 pro 时经 scheduleAIMove(500) 调用它。本文件不查 DOM、不注册事件；
+ *   主程序自己的 minimax()/searchBestMove() 也调用 evaluatePoint()/evaluateBoard()；proAIMove() 落子统一调 play(x,y,true)。
+ * 依赖（均由五子棋主程序提供）：board 为 15×15 数组（0=空、1=玩家黑、2=AI 白）；play(x, y, byAI) 负责合法性检查、写棋盘、刷新画面和换手（职业 AI 显式传 byAI=true）；
+ *   evaluatePoint(x, y, player) 给「在指定点放某方棋子」的局部棋形打分（内部临时改 board，返回前还原）；evaluateBoard() 是整个静止局面的净估值（每个白子加 evaluatePoint(i,j,2)，每个黑子减 evaluatePoint(i,j,1)），白方视角、正数利于 AI，供主程序搜索及本文件的 proMinimax() 使用。
+ * 流程：主程序轮到职业 AI → 延时 500ms 调 proAIMove() → proSearch() 扫描 15×15 所有空位 → 对每点分别试放白子/黑子求 evaluatePoint，进攻分 + 防守分×1.2 → 取最高分并 play() 落子。
+ * 评分口径：evaluatePoint 由主程序定义，按四个方向累计“连子数 + 两端空位”：成五及以上 1,000,000；活四 500,000；冲四 100,000；活三 10,000；眠三 1,000；活二 500；其它 0；
+ *   这些是相对权重而非胜率，四个方向可叠加；防守分乘 1.2（>1）是有意偏防守，改权重等于改棋力风格，需要另行评估和测试。
+ * 修改：proSearch 目前是单层静态评分（只看这一步威胁，不含对手回应或递归），无随机数、同分保留先扫描到的（行、列均从小到大）格子，同样局面结果可复现；proMinimax 未接入主程序，无去重/剪枝，提高 depth 前要评估耗时；
+ *   不要改棋子代号、棋盘尺寸或 play() 的行列顺序，不要改评分常量或搜索深度；改完同步提升引用页 ?v= 与 sw.js 的 CACHE_NAME，并验证五子棋 AI 仍能落子；本文件无第三方版权头，是原生评分逻辑。
+ */
 // 职业AI入口：算一步棋并下
 /**
  * 职业 AI 的落子入口：让当前这一手由单步评分选点并交给主程序执行。

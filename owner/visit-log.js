@@ -1,24 +1,18 @@
 /* ============================================================================
- * 文件：owner/visit-log.js —— 站长后台共用「访问记录」组件（2026-12-28 新增）
- * 被谁加载：/owner/（站长中心「访问记录」标签）与 /owner/honeypot.html（蜜罐看板「访问记录」面板）。
- * 依赖：window.MMOwner（site-config.js 提供的真实站长判定）、window.firebase.auth（仅取短期 ID Token）。
- * 数据接口（全部 POST，Bearer ID Token 只放 Authorization 头，不写 URL / 本地存储 / 控制台）：
- *   /api/visit-log/list   分页列表（limit/beforeTs/fromTs/toTs/path/ip/device/risk/onlySuspicious）
- *   /api/visit-log/stats  今日/安全概览/分类统计/最新安全事件
- *   /api/visit-log/ip     按 IP 串起访问 + 蜜罐命中 + 留言（站长专用）
- *   /api/visit-log/delete 删除单条访问 {id}
- *   /api/visit-log/clear  清空访问记录 {confirm:true}（页面里先做一次浏览器二次确认）
- *   /api/feedback/delete  在 IP 详情里删除单条留言（复用现有留言删除接口）
+ * 文件：owner/visit-log.js —— 站长后台共用「访问记录」组件。
+ * 加载方：/owner/（站长中心「访问记录」标签）与 /owner/honeypot.html（蜜罐看板「访问记录」面板）。
+ * 依赖：window.MMOwner（site-config.js 的真实站长判定）、window.firebase.auth（仅取短期 ID Token）。
+ * 数据接口（全部 POST，Bearer ID Token 只放 Authorization 头，不写 URL / 本地存储 / 控制台）：/api/visit-log/list（分页列表，
+ *   limit/beforeTs/fromTs/toTs/path/ip/device/risk/onlySuspicious）、/api/visit-log/stats（今日/安全概览/分类统计/最新安全事件）、
+ *   /api/visit-log/ip（按 IP 串起访问 + 蜜罐命中 + 留言，站长专用）、/api/visit-log/delete（删除单条访问 {id}）、
+ *   /api/visit-log/clear（清空访问记录 {confirm:true}，页面先做二次确认）、/api/feedback/delete（IP 详情里删除单条留言）。
  * 权限：未登录/普通用户/邮箱未验证 → 不请求、不渲染数据；401/403 清空已加载数据并显示中文原因。
- * 安全：所有字段（IP、UA、URL、标题、路径、来源……）都是不可信输入，一律 createElement + textContent 写入，
- *       从不使用 innerHTML；JSON 详情放在 textContent 的 <pre> 里；CSV 只在本地生成并转义引号。
- * 修改注意：改本文件后同步 bump 引用页 owner/visit-log.js?v=（当前 v5）与 sw.js 预缓存（由统一收尾流程处理）。
- * 2026-12-31 v5：统计区改为明确状态 idle/loading/ready/error；pending 显示“读取中…”而不是“—”，
- *       失败/超时显示“读取失败”与可重试提示；stats 请求 90s 超时，网络/超时/5xx 自动重试一次，
- *       401/403 交由现有登录/权限提示且不重试；列表加载逻辑不变。
- * 2026-12-28 v2：新增风险徽标/原因、只看可疑/风险筛选、安全概览卡、最新安全事件、IP 详情弹层
- * （时间线合并访问/蜜罐/留言，支持删除访问或留言）；蜜罐命中不在本组件删除，避免改动蜜罐原数据。
- * ========================================================================== */
+ * 安全：所有字段（IP、UA、URL、标题、路径、来源等）都是不可信输入，一律 createElement + textContent 写入，从不使用 innerHTML；
+ *   JSON 详情放在 textContent 的 <pre> 里；CSV 只在本地生成并转义引号；蜜罐命中不在本组件删除，避免改动蜜罐原数据。
+ * 状态与重试：统计区有 idle/loading/ready/error 四种状态，pending 显示「读取中…」而非「—」，失败/超时显示「读取失败」与可重试提示；
+ *   stats 请求 90 秒超时，网络/超时/5xx 自动重试一次，401/403 交给现有登录/权限提示且不重试；列表加载逻辑不受影响。
+ * 修改注意：改本文件后同步递增引用页 owner/visit-log.js?v=（当前 v5）与 sw.js 预缓存版本（纯注释改动不递增）。
+ * ============================================================================ */
 (function () {
   "use strict";
 

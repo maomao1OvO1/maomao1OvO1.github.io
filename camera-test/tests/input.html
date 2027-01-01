@@ -1,24 +1,14 @@
 <!DOCTYPE html>
 <!--
-  文件：camera-test/tests/input.html（输入设备测试独立页面）
-  用途：在当前页面监听并统计键盘按下/释放、鼠标指针位置与按键、滚轮、触摸点数和手柄按钮/摇杆变化，以及连接信息；
-        用彩色事件日志辅助逐个检查输入设备是否响应。不测轮询率、延迟或按键无冲。
-  共享资源：/site-config.js?v=11（head 首部同步加载）；/site-system.css?v=29（全站设计系统基础层）；
-            /site-shell.js?v=37（页尾 defer 延后加载的共享外壳）。本页没有引用 ../hardware.css，
-            亮色、深色覆盖和固定返回按钮等样式全部写在内联 style 中。
-  DOM（Document Object Model，文档对象模型，即页面元素树）id：#keyboardStatus/#keyValue/#keyDownCount/#keyUpCount；
-            #mouseStatus/#mouseValue；#touchStatus/#touchValue/#touchStartCount/#maxTouch；
-            #gamepadStatus/#gamepadValue/#buttonCount/#axisCount；#eventLog 为日志容器。
-            重置按钮的内联 onclick 调 resetAll()；顶部返回主站链接与返回大厅按钮只做导航。
-  脚本流程：内存计数初值 0 → window 级输入监听器更新对应文字并调用 addLog()（最新置顶、最多 50 条）→
-            updateGamepadInfo() 每帧由 gamepadLoop() 轮询差异，仅变化时写日志 → resetAll() 清统计和日志。
-  权限与隐私：本页只接收浏览器派发给当前页面的输入事件，只存在内存和当前 DOM，不上传、不写存储，刷新或清空即丢；
-            加载时只读取 localStorage 的 theme 键。键盘/鼠标/触摸不需要额外授权，手柄通常先按一下按键才被浏览器发现。
-            监听器不调用 preventDefault，页面仍可正常滚动和按键操作。addLog() 用安全 DOM 节点显示事件字段，
-            不解析 HTML；本页是本地诊断工具，仍不应把不可信输入写入日志。
-  修改注意点：按钮/摇杆索引是浏览器标准映射；日志上限 50、摇杆变化阈值 0.15 是为控制日志量设的本页常量。改 DOM id、
-            监听条件或 resetAll() 清理范围时同步核对注释；camera-test 与 hardware-lab 独立维护，不要跨目录同步。
-            共享资源版本 ?v= 与 sw.js 的 CACHE_NAME 由维护者统一递增（注释不代替版本递增）。
+  文件：camera-test/tests/input.html —— camera-test 硬件测试目录的输入设备测试独立页面（没有引用 ../hardware.css，亮色/深色覆盖与固定返回按钮等样式全部写在内联 style 中）。
+  用途：在当前页面监听并统计键盘按下/释放、鼠标指针位置与按键、滚轮、触摸点数和手柄按钮/摇杆变化，以及连接信息；用彩色事件日志辅助逐个检查输入设备是否响应；不测轮询率、延迟或按键无冲。
+  共享资源：/site-config.js?v=11（head 首部同步加载）；/site-system.css?v=29；/site-shell.js?v=37（页尾 defer）。
+  DOM：id 为 #keyboardStatus/#keyValue/#keyDownCount/#keyUpCount、#mouseStatus/#mouseValue、#touchStatus/#touchValue/#touchStartCount/#maxTouch、#gamepadStatus/#gamepadValue/#buttonCount/#axisCount；#eventLog 为日志容器；重置按钮内联 onclick 调 resetAll()；顶部返回主站链接与返回大厅按钮只做导航。
+  脚本流程：内存计数初值 0 → window 级输入监听器更新对应文字并调用 addLog()（最新置顶、最多 50 条）→ updateGamepadInfo() 每帧由 gamepadLoop() 轮询差异，仅变化时写日志 → resetAll() 清统计和日志。
+  权限与隐私：本页只接收浏览器派发给当前页面的输入事件，只存在内存和当前 DOM，不上传、不写存储，刷新或清空即丢；加载时只读取 localStorage 的 theme 键；键盘/鼠标/触摸不需要额外授权，手柄通常先按一下按键才被浏览器发现；
+  监听器不调用 preventDefault，页面仍可正常滚动和按键操作；addLog() 用安全 DOM 节点显示事件字段，不解析 HTML；本页是本地诊断工具，仍不应把不可信输入写入日志。
+  修改注意：按钮/摇杆索引是浏览器标准映射；日志上限 50、摇杆变化阈值 0.15 是为控制日志量设的本页常量；改 DOM id、监听条件或 resetAll() 清理范围时同步核对注释；camera-test 与 hardware-lab 独立维护，不要跨目录同步；
+  共享资源版本 ?v= 与 sw.js 的 CACHE_NAME 由维护者统一递增（注释不代替版本递增）。
 -->
 <html lang="zh-CN">
 

@@ -1,30 +1,16 @@
 <!DOCTYPE html>
-<!-- ============================================================================
-     文件：camera-test/tests/touch.html —— 触摸屏与多点触控测试页（星屑小站 · 硬件测试目录）
-     ============================================================================
-     【用途】在 #touchArea 里用手指滑动，检查触摸屏响应、同时触点数量与轨迹：
-            · 单指：在 #trailCanvas 上画细紫线，在 #pointCanvas 上画一个半径 7px 的紫色小圆点，并显示取整坐标；
-            · 多指（≥2）：只在 #pointCanvas 上画半透明外圈 + 实心彩色圆 + 白色编号，不记录轨迹；
-            · 读数：当前触摸点数、本次观察到的最大同时触摸数、touchstart 事件次数、当前坐标；
-            · 「清除轨迹」按钮清空两层画布并复位读数；第二次单指按下也会自动清掉上一条轨迹。
-     【依赖】/site-config.js?v=11（站点配置）、/site-system.css?v=29（主站样式体系）、
-            /site-shell.js?v=37（defer 的共享外壳）。注意本页没有引入 ../hardware.css：下方第一个 style 里
-            自带 .hardware-back 的定位与配色；本页也没有独立 JS 文件，全部逻辑在唯一的内联脚本中。
-     【主要 DOM】#touchArea（600px 高的触摸区，touchstart/touchmove/touchend/touchcancel 都只监听它）；
-            #trailCanvas（z-index 1，单指轨迹层）、#pointCanvas（z-index 2，当前触点层，每次重画前先擦除）；
-            #points（当前触点数）、#maxPoints（历史最大同时触点数）、#touchCount（touchstart 次数）、
-            #position（最后记录的坐标，格式 “x , y”，无触摸时回到两个连字符的占位）；
-            button[onclick=clearCanvas()]（清除按钮）；button.hardware-back 与 a.mm-back-home（导航）。
-     【权限与隐私】触摸事件不需要向浏览器申请权限，也不区分真实触摸与开发者工具模拟的触摸。全部绘制和统计都在
-            本地 Canvas 与 DOM 中完成，不上传、不保存、不写 localStorage（只读主题）；不采集设备标识。
-            兼容与回退：仅注册了 Touch Events（没有被动监听，passive:false 以允许 preventDefault），不支持触摸的
-            桌面浏览器不会触发任何回调，只显示空画布与初始读数；没有 Pointer Events / 鼠标回退。若系统接管手势
-            （来电等）触发 touchcancel，只清触点层并结束轨迹，已画轨迹保留。
-     【修改注意点】这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不要改任何 ?v=、链接、文案。
-            Canvas 缓冲区尺寸在 resizeCanvas() 按 #touchArea 的 clientWidth/clientHeight 设定，改 CSS 尺寸时
-            要保证两层 canvas 与容器重合；轨迹颜色是写死在脚本里的（不随主题变）。touch-action:none 是防滚动的
-            关键，不要随手删除。内联脚本注释里绝不能出现 script 结束标签字面量；文件保持 CRLF 行尾。
-     ============================================================================ -->
+<!--
+  文件：camera-test/tests/touch.html —— camera-test 硬件测试目录的触摸屏与多点触控测试页；全部逻辑在唯一内联脚本，没有引入 ../hardware.css（第一个 style 自带 .hardware-back 定位与配色）。
+  用途：在 #touchArea 里用手指滑动，检查触摸屏响应、同时触点数量与轨迹：单指在 #trailCanvas 上画细紫线、在 #pointCanvas 上画半径 7px 的紫色小圆点并显示取整坐标；
+  多指（≥2）只在 #pointCanvas 上画半透明外圈 + 实心彩色圆 + 白色编号、不记录轨迹；读数包括当前触摸点数、本次观察到的最大同时触摸数、touchstart 事件次数、当前坐标；「清除轨迹」按钮清空两层画布并复位读数，第二次单指按下也会自动清掉上一条轨迹。
+  依赖资源：/site-config.js?v=11、/site-system.css?v=29、/site-shell.js?v=37（defer）。
+  主要 DOM：#touchArea（600px 高触摸区，touchstart/touchmove/touchend/touchcancel 只监听它）；#trailCanvas（z-index 1，单指轨迹层）、#pointCanvas（z-index 2，当前触点层，每次重画前先擦除）；
+  #points（当前触点数）、#maxPoints（历史最大同时触点数）、#touchCount（touchstart 次数）、#position（最后记录的坐标，格式 "x , y"，无触摸时回到两个连字符占位）；button[onclick=clearCanvas()]（清除按钮）；button.hardware-back 与 a.mm-back-home（导航）。
+  权限与隐私：触摸事件不需要向浏览器申请权限，也不区分真实触摸与开发者工具模拟的触摸；全部绘制和统计都在本地 Canvas 与 DOM 中完成，不上传、不保存、不写 localStorage（只读主题），不采集设备标识。
+  兼容与回退：仅注册 Touch Events（没有被动监听，passive:false 以允许 preventDefault），不支持触摸的桌面浏览器不会触发任何回调，只显示空画布与初始读数；没有 Pointer Events / 鼠标回退；系统接管手势触发 touchcancel 时只清触点层并结束轨迹，已画轨迹保留。
+  修改注意：这是 camera-test 独立页面，不要和 hardware-lab 目录同步；不要改任何 ?v=、链接、文案；Canvas 缓冲区尺寸在 resizeCanvas() 按 #touchArea 的 clientWidth/clientHeight 设定，改 CSS 尺寸时要保证两层 canvas 与容器重合；
+  轨迹颜色写死在脚本里（不随主题变）；touch-action:none 是防滚动的关键，不要随手删除；内联脚本注释里绝不能出现 script 结束标签字面量。
+-->
 <html lang="zh-CN">
 
 <head>

@@ -1,46 +1,18 @@
 <!DOCTYPE html>
-<!-- ============================================================
-     文件头｜围棋（games/go/index.html）—— 站长自研 19×19 围棋小游戏（单页、原生 JS、无内嵌第三方库）
-
-     【玩法与终局】黑白双方轮流在 19×19 棋盘落子；无气的棋串被提走。点「结束棋局」是一次停手：
-       按累计点击次数 passCount 计数，点一次只提示“等待另一方确认”，再点一次（passCount≥2）才清死子、
-       数子结算；成功落子会把 passCount 归零，重新从 0 计数。每次停手都会清空 koPosition（打劫禁着点），
-       停手不切换回合，也不区分是哪一方点的（没有逐方确认）。结算按棋子数 + 单方独围的空点计分，
-       白方贴 7.5 目，分高者胜，相等为和棋。终局后 gameOver 锁住，重复点击不再结算。
-       死子判定是保守简化：findDeadGroups() 会清掉完全无气的棋串；有气但不足两眼的棋串经 isSekiGroup()
-       只检查自身有气/眼，一律按“双活”保留，实际不会清掉（不代表真实死活规则）。不要顺手改这套规则。
-       2026-12-29 第十轮：本地新增「认输」按钮（resignGame，联机禁用）：双人模式由当前行棋方认输、
-       人机模式判玩家认输、AI 获胜；confirm 确认后立即判对方胜，不数子/不清死子，只结算一次，
-       终局后按钮禁用。原理/文案见页面 #go-rules 规则说明（含简易劫/禁自杀、两次停手、死子清理）。
-     【模式】双人模式（本地轮流）、普通AI（simpleAI：在最近中心的前 10 个空点里随机，并重试避开禁着点）、
-       最强AI（由内联 loadKataGoWorker() 真正加载 KataGo Worker；加载失败/思考超时由普通AI应手兜底并提示）。
-       “AI先手：开启”后非双人模式下 AI 执黑先行、玩家执白。
-     【入口与共享资源】从 index.html、games.html 的「围棋」卡片进入；无构建步骤。
-       共享脚本：/site-config.js?v=11、/gate.js?v=6（访问校验生成物，不手改）、../report.js?v=8（reportScore 上报）、
-       katago-ai.js?v=2（站长自研占位桩，页面末尾仍加载，但其 loadKataGo() 不再被调用）、
-       /site-shell.js?v=37（全站外壳，defer）。共享样式：../../bg.css?v=8、/responsive.css?v=4、/site-system.css?v=29、
-       /site-icons.css?v=4 与 /site-icons.js?v=2；本页 style 只写本页私有样式。
-     【DOM 约定】.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）；.stone.black/.white 棋子；
-       #status 状态栏；#stats 当前模式胜场；.mode-buttons 模式按钮组；按钮内联 onclick 调全局函数
-       startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、undoGo()、endGame()、
-       resignGame()（本地「认输」，#goResignBtn；联机时禁用，认输请用共享对局条）。
-       几何：每个 .cell 中心就是横竖线交叉点；.go-lines SVG 线层在每格 50% 处画线，星位和 .stone 都居中在格心，
-       点击某格即取最近的交叉点。
-     【数据流】boardData[行][列]（0 空/1 黑/2 白）是唯一棋盘数据源 → drawBoard() 渲染 .stone；playMove() 负责
-       落子/提子/换手，并维护 boardHistory、moveHistory；turn 为 "black"/"white"，颜色数值为 1/2。
-       本地战绩 localStorage["go_stats_v2"]：{player:{blackWins,whiteWins}, ai:{…}, pro:{…}}，由 loadStats/saveStats 读写。
-       终局：endGame() → findDeadGroups()/removeGroup() 清死子 → calculateScore() 数子 → reportScore("go", 真人获胜方的目数；旧实现固定 score.black)
-       排队上报；有胜者再 recordWin(winner) 写本地战绩并向 maomao-server.onrender.com/win POST 获胜事件。
-     【主要流程】startGame() 设 mode → restartGame() 清盘并设定 playerColor → 玩家点击 .cell → playMove() 落子、
-       drawBoard() 重绘 → 轮到 AI 时 500ms 后 simpleAI() 或请求 KataGo Worker → 回包调 aiPlayMove()。
-       Worker 加载（loadKataGoWorker）初始化超时 12000ms；askKataGo 的分析请求超时兜底 9000ms
-       （Worker 的 maxTimeMs 预算 5000ms + 约 4 秒排队/慢设备余量）。失败后 kataGoFailed 保持为真、不重试创建，
-       本次页面后续最强AI 回合都用普通AI兜底，刷新页面才会重新尝试。
-     【第三方与修改注意】KataGo 是开源围棋 AI 引擎；Web KaTrain 是浏览器移植项目，games/go/katago-test/** 是其静态
-       打包产物（只读引用、不改）。第三方仅通过 URL 引用 worker-DzsLrmAN.js 与 katago-small.bin.gz；本文件没有第三方
-       打包/混淆代码，不改第三方目录、不手改 gate.js。内联真加载函数叫 loadKataGoWorker()，避免被 katago-ai.js 的
-       loadKataGo() 同名覆盖。只补注释时不要重排；改共享资源引用版本时按站点约定核对 ?v= 与 sw.js 的 CACHE_NAME。
-     ============================================================ -->
+<!--
+  games/go/index.html：19×19 围棋小游戏页（单页、原生 JS），入口为 index.html、games.html 的「围棋」卡片。
+  玩法与终局：黑白轮流落子、无气棋串被提走；「结束棋局」按累计点击次数 passCount 计一次停手：点一次只提示等待另一方确认，再点一次（passCount≥2）才清死子、数子结算，成功落子把 passCount 归零；
+    每次停手清空 koPosition，停手不切回合也不区分哪方点的；结算按棋子数 + 单方独围的空点，白方贴 7.5 目，分高者胜，相等和棋，终局后 gameOver 锁住；死子判定为保守简化（findDeadGroups 清完全无气的棋串，isSekiGroup 只查自身有气/眼，有气但不足两眼按「双活」保留），不要顺手改。
+  模式：双人模式、普通AI（simpleAI：在最近中心的前 10 个空点里随机并避开禁着点）、最强AI（内联 loadKataGoWorker() 加载 KataGo Worker；初始化超时 12000ms、分析请求兜底 9000ms，失败后 kataGoFailed 保持为真、当前页面后续最强AI 回合用普通AI 兜底，刷新才重试）；「AI先手：开启」后非双人模式 AI 执黑先行、玩家执白。
+  本地认输：resignGame() 仅本地模式可用（联机禁用，认输用共享对局条），confirm 确认后判对方胜，不数子/不清死子，只结算一次；终局后按钮禁用。
+  DOM：.board 棋盘 Grid（脚本生成 19×19=361 个 .cell，点击闭包带行列坐标）、.stone.black/.white 棋子、#status 状态栏、#stats 当前模式胜场、.mode-buttons 模式按钮组；
+    按钮内联 onclick 调 startGame('双人模式'|'普通AI'|'最强AI')、toggleAIFirst(this)、resetStats()、restartGame()、undoGo()、endGame()、resignGame()（#goResignBtn）；.go-lines SVG 线层在每格 50% 处画线，星位与 .stone 居中在格心，点格即取最近交叉点。
+  数据流：boardData[行][列]（0 空/1 黑/2 白）是唯一数据源 → drawBoard() 渲染 .stone；playMove() 负责落子/提子/换手并维护 boardHistory、moveHistory；turn 为 "black"/"white"、颜色数值 1/2；
+    本地战绩 localStorage["go_stats_v2"]（{player:{blackWins,whiteWins}, ai:{…}, pro:{…}}）由 loadStats/saveStats 读写；终局 endGame() → findDeadGroups()/removeGroup() 清死子 → calculateScore() 数子 → reportScore("go", 真人获胜方的目数) 排队上报；有胜者再 recordWin(winner) 写本地战绩并向获胜事件接口 POST。
+  入口与共享资源：共享 /site-config.js、/gate.js（访问校验生成物，不手改）、../report.js、katago-ai.js（自研占位桩，页面末尾仍加载但其 loadKataGo() 不再被调用）、/site-shell.js；样式 ../../bg.css、/responsive.css、/site-system.css、/site-icons.css 与 /site-icons.js，本页 style 只写私有样式；无构建步骤。
+  第三方与修改注意：KataGo 是开源围棋 AI 引擎，Web KaTrain 是浏览器移植项目，games/go/katago-test/** 为其静态打包产物（只读引用、不改），第三方只通过 URL 引用 worker-DzsLrmAN.js 与 katago-small.bin.gz；内联真加载函数叫 loadKataGoWorker()，避免被 katago-ai.js 的 loadKataGo() 同名覆盖；
+    只补注释时不要重排；改共享资源引用版本时按站点约定核对 ?v= 与 sw.js 的 CACHE_NAME。
+-->
 <html lang="zh-CN">
 
 <head>
@@ -759,7 +731,7 @@ function saveStats(stats) {
 
 }
 
-/** 刷新 #stats：按 modeMap(mode) 取对应统计桶，用 innerHTML 写「中文模式名 + 模式：⚫黑胜 N | ⚪白胜 M」。
+/** 刷新 #stats：按 modeMap(mode) 取对应统计桶，用 innerHTML 写 4 个统计卡片（当前模式中文名、黑胜数、白胜数、已结束数）。
  * @param 无；@returns 无。副作用：读 localStorage、重写 #stats；缺桶用 0 兜底；只插自产数字/固定文案。
  * 调用点：resetStats()、recordWin()、startGame()、resetGoBoard()。 */
 function updateStatsDisplay() {
@@ -1927,7 +1899,7 @@ async function resignGame(){
  *   · 降级：没有 MMTransition（脚本被拦/老浏览器）或系统开了 prefers-reduced-motion: reduce 时，
  *     公共 swap 直接同步执行回调，效果与原先“点一下立即重开”一致。
  * ========================================================================== */
-/* 更新 #status 并默认在文字真的变化时播一次公共淡入（柔和提示 轮到你/思考中/停手/终局比分）。调用点：playMove()、scheduleAIMove()、askKataGo()、aiPlayMove()、failKataGo()、finishAIMoveByFallback()、endGame()，以及 loadKataGoWorker() 的 onmessage 就绪/落子提示。 */
+/* 更新 #status 并默认在文字真的变化时播一次公共淡入（柔和提示 轮到己方/思考中/停手/终局比分）。调用点：playMove()、scheduleAIMove()、askKataGo()、aiPlayMove()、failKataGo()、finishAIMoveByFallback()、endGame()，以及 loadKataGoWorker() 的 onmessage 就绪/落子提示。 */
 function setGoStatus(html, pulse){
     var el = document.getElementById("status");
     if (!el) return;
@@ -3019,7 +2991,7 @@ function playMove(x, y, byAI) {
     if (typeof updateGoUndoButton === "function") updateGoUndoButton();
 
     // 如果提子产生了劫点（单颗提子），记录
-    // 但劫点已经在 removeGroup 中设置，但我们的 removeGroup 可能在提子时设置，这里不再额外处理
+    // 但劫点已经在 removeGroup 中设置，这里不再额外处理
 }
 
 /** 把一整串棋子从 boardData 移除（每颗置 0）。@param {number[][]} group 坐标数组；@returns 无。
