@@ -1,16 +1,16 @@
 <!-- ============================================================================
      文件：owner/index.html —— 站长中心页面（/owner/，仅站长可编辑，其他人只读）。
      用途：一个页面按身份切换四个视图：正在确认登录 → 未登录登录卡 → 非站长只读提示 → 站长工作台。工作台顶部统一导航由 owner-nav.js 渲染
-     （总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐 / 访问记录），另有六个内置标签（总览、文章、公告、留言、用户与玩家、访问记录）；排行榜与蜜罐仍是旧地址页（同皮肤 + 同导航）。
+     （总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐 / 访问记录 / 全量请求 / 安全设置 / API Token），内置标签与独立旧页共用同一组导航；排行榜与蜜罐仍是旧地址页（同皮肤 + 同导航）。
      打开 /owner/ 默认落在「总览」：文章数/草稿、当前公告、最近留言、蜜罐捕获一眼看清，卡片可一步点到对应操作。
      被谁加载：浏览器直接访问 /owner/（主站导航的「站长」入口）；本页加载 Firebase 兼容版 SDK 9.23.0、firebase-config.js、blog-time.js、
      owner-nav.js、owner.js、owner-welcome.js 与 site-shell.js。依赖的 DOM：身份四态、总览卡片、文章列表/编辑器、公告表单、留言列表、用户与玩家入口、
      #ownerDialog 确认框等 id 都被 owner/owner.js 用 getElementById 绑定，改 id 必须同步改 owner.js。
-     数据来源：Firebase Auth 决定身份（uid 必须等于 window.SITE_OWNER_UID 且 emailVerified === true）；文章读写 Firestore 集合 blog_posts；公告读写 site_announcement/current；
-     留言列表/删除与蜜罐统计走站长专用后台接口（Bearer ID Token，由 owner.js 在确认真实站长后请求）；访问记录由共用组件 owner/visit-log.js 读取/删除/清空；
-     用户管理与玩家汇总通过「用户与玩家」标签进入旧页。真正的权限由 firestore.rules 的 isOwner() 与后台接口的独立令牌校验强制，前端隐藏入口只是体验。
+     数据来源：Firebase Auth 决定身份（uid 必须等于 window.SITE_OWNER_UID 且 emailVerified === true）；文章读写、公告读写、留言列表/删除与蜜罐统计全部走站长专用后台接口（Bearer ID Token，由 owner.js 在确认真实站长后请求）；
+     访问记录由共用组件 owner/visit-log.js 读取/删除/清空；全量请求由 owner/edge-log.js 只读查询 Cloudflare Analytics Engine 日志；用户管理与玩家汇总通过「用户与玩家」标签进入旧页。
+     真正的权限由后端站长校验与 scope 强制，前端隐藏入口只是体验。
      样式：site-system.css 与 site-pages.css 提供全站 token 与外壳，blog.css 提供文章预览的 Markdown 排版，owner.css 提供本页布局（作用域 .mm-owner-page），
-     owner-admin.css 提供后台统一导航与旧页共用皮肤，owner/visit-log.css 提供「访问记录」组件样式。
+     owner-admin.css 提供后台统一导航与旧页共用皮肤，owner/visit-log.css 提供「访问记录」组件样式，owner/edge-log.css 提供「全量请求」组件样式。
      修改注意：保持 noindex,nofollow；不要给表单加 action 或去掉 novalidate（提交全部由 owner.js 拦截校验）；改完按仓库惯例递增 ?v=、更新 sw.js 预缓存与 docs/owner-center.md（纯注释不递增）。
      ============================================================================ -->
 <!DOCTYPE html>
@@ -38,8 +38,9 @@
   <link rel="stylesheet" href="/blog/blog.css?v=7">
   <link rel="stylesheet" href="/owner/owner.css?v=7">
   <link rel="stylesheet" href="/owner/owner-admin.css?v=5">
-  <link rel="stylesheet" href="/owner/visit-log.css?v=2">
-  <link rel="stylesheet" href="/owner/owner-security.css?v=1">
+<link rel="stylesheet" href="/owner/visit-log.css?v=2">
+<link rel="stylesheet" href="/owner/edge-log.css?v=1">
+<link rel="stylesheet" href="/owner/owner-security.css?v=1">
   <script defer src="/gate.js?v=6"></script>
   <link rel="stylesheet" href="/owner-welcome.css?v=2">
 
@@ -519,6 +520,14 @@
           <div data-visit-log></div>
         </section>
 
+        <!-- ============ 全量请求（2027-01-02 新增） ============ -->
+        <!-- 区块：标签页「全量请求」#tabRequests。面板内部由 owner/edge-log.js 挂载到 [data-edge-log]；
+             数据只来自站长后台 /api/edge-log/list 与 /api/edge-log/stats（Cloudflare Analytics Engine 边缘请求日志的只读代理，Bearer ID Token），
+             未登录/普通用户看不到本标签也不会发出请求；筛选、分页、加载/空/错误/未配置状态与约 3 个月保留说明均在组件里，字段全部 textContent 渲染。 -->
+        <section id="tabRequests" role="region" aria-label="全量请求" class="owner-panel" hidden>
+          <div data-edge-log></div>
+        </section>
+
         <!-- ============ 安全设置（2026-12-31 新增） ============ -->
         <!-- 区块：标签页「安全设置」#tabSecurity。通行密钥注册/列表/删除、移除站长邮箱密码 provider、Google/GitHub 备用状态；组件 owner/owner-security.js 挂载到 [data-owner-security]。仅站长浏览器 ID Token 可调用管理接口。 -->
         <section id="tabSecurity" role="region" aria-label="安全设置" class="owner-panel" hidden>
@@ -548,21 +557,21 @@
     </div>
   </dialog>
 
-  <!-- 区块：尾部脚本。Firebase 兼容版 SDK（app、auth、firestore 9.23.0，不带 defer，保证按顺序加载）供 owner.js 登录与读写数据库；
+  <!-- 区块：尾部脚本。Firebase 兼容版 SDK（app、auth 9.23.0，不带 defer，保证按顺序加载）供 owner.js 登录与获取 ID Token（Firestore 直连已迁至后台接口）；
        firebase-config.js 提供 FIREBASE_CONFIG；blog-time.js 提供北京时间与阅读时长 window.BlogTime；owner.js 是全部交互逻辑（依赖上面的 DOM 与 SDK）；
        owner-nav.js 是统一后台导航组件（只在真实站长身份下渲染）；owner-welcome.js 只负责站长主动登录成功后的欢迎动画；site-shell.js 是全站外壳。 -->
   <!-- Firebase 现有依赖（只在本页加载） -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
   <script src="/firebase-config.js?v=2"></script>
   <script src="/blog/blog-time.js?v=2" defer></script>
   <script src="/passkey-client.js?v=1" defer></script>
   <script src="/owner/owner-security.js?v=1" defer></script>
-  <script src="/owner/api-tokens.js?v=1" defer></script>
-  <script src="/owner/owner.js?v=19" defer></script>
-  <script src="/owner/owner-nav.js?v=5" defer></script>
+  <script src="/owner/api-tokens.js?v=2" defer></script>
+  <script src="/owner/owner.js?v=20" defer></script>
+  <script src="/owner/owner-nav.js?v=6" defer></script>
   <script src="/owner/visit-log.js?v=5" defer></script>
+  <script src="/owner/edge-log.js?v=1" defer></script>
   <!-- owner-welcome.js：站长欢迎动画。owner.js 的 armWelcome() 在用户主动点 Google/GitHub/邮箱登录前调用 window.OwnerWelcome.arm()，是否播放由该模块按站长 UID 与邮箱验证再判定 -->
   <script src="/js/owner-welcome.js?v=3" defer></script>
   <!-- site-shell.js：全站公共导航、公告条/弹窗与登录状态（默认值来自 site-config.js，优先读 Firestore 公告） -->

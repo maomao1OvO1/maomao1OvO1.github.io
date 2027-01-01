@@ -3,6 +3,8 @@
 > 作用：在 Cloudflare 边缘用独立 Worker `maomaowang-access-log` 记录**到达 Worker 的 maomaowang.top HTTP(S) 请求**（任意方法、路径、UA、状态码），异步写入 Analytics Engine。页面、`gate.js`、`visit-log.js`、Firestore 访问记录、WAF/反爬、GitHub Pages 源站都不改。
 >
 > **覆盖边界先说清楚**：本方案不是“字面意义上所有到达 Cloudflare 的请求都进日志”。实测中，**被 Cloudflare 在 Worker 之前拦截/挑战的请求**以及 **HTTP→HTTPS 301 边缘跳转**不会进入 Worker，因此在 Analytics Engine 里没有记录（详见第 6 节）。这些缺口没有用 Logpush 擅自补齐；原因与后续条件见第 6 节。
+>
+> 站长在线只读查看：`/owner/?tab=requests`「全量请求」面板（后端 `POST /api/edge-log/list`、`POST /api/edge-log/stats`，见第 8 节）；本地只读脚本 `query.mjs` 继续保留。
 
 ## 1. 文件与部署结构
 
@@ -260,16 +262,16 @@ node cloudflare/maomaowang-access-log/query.mjs --hours 1 --limit 20
 
 全量记录会按资源请求计：一次普通页面访问通常伴随几十个静态资源请求（HTML/CSS/JS/图片/字体等）。按每页约 20–30 个请求估算，100k 请求/日约可承载 3,000–5,000 次页面访问/日；如果实际流量接近该量级，Workers 与 Analytics Engine 的每日额度都可能先于月底用尽，届时由 fail-open 保护站点但日志会停。建议关注 Cloudflare 的 Workers 用量与数据集行数；如果长期接近上限，再商量是否升级套餐或改用其它存储（不擅自升级/不绑卡）。
 
-## 8. 只读查看方式的下一步（UI/接口尚未做）
+## 8. 只读查看方式（2027-01-02 已实现后台面板与只读接口）
 
-当前交付：**采集 + 本地只读查询脚本**（`query.mjs`，仅站长能拿到的 Cloudflare Token 可运行；不新增公开接口或分享链接）。`/owner/` 后台里的「访问记录」仍是原有 `visit-log.js`/Firestore 的浏览器访问记录，和本数据集相互独立，未改动。
+**采集 + 后台只读接口 + 站长面板 + 本地脚本**均已提供，不提供任何公开接口或分享链接：
 
-后续若要在 `/owner/` 里增加「全量请求」面板，建议步骤（需改动后端/前台并配置凭据，尚未执行）：
+1. **后端代理**：`maomao-admin-api` 提供 `POST /api/edge-log/list`（分页）与 `POST /api/edge-log/stats`（命中总数与采样折算总数），由 `requireOwnerOrToken("owner:edgelog.read")` 保护：站长浏览器 ID Token（不受 scope 限制）或带 `owner:edgelog.read` 的 `mm_owner_` API Token 可调用；普通用户/游客 401/403，Token 缺 scope 403、无效/撤销/过期 401。该 scope 标注敏感（含 IP/UA 等数据），Token 创建面板默认不勾选。
+2. **凭据与查询**：后端只从 Render 环境变量读取 `CLOUDFLARE_AE_API_TOKEN`（仅 Account → Account Analytics → Read）、`CLOUDFLARE_ACCOUNT_ID`、可选 `CLOUDFLARE_AE_DATASET`（默认 `maomaowang_access_log`）；用 `POST https://api.cloudflare.com/client/v4/accounts/{accountId}/analytics_engine/sql` 以 `SELECT ... ORDER BY ts_ms DESC LIMIT/OFFSET` 查询（字段映射与 `schema.mjs` 一致）。客户端只能传白名单筛选字段（hours/since/until、ip 精确、path/ua 子串、status、method、country、tag、limit 1–200、offset），服务端构造 SQL，拒绝原始 SQL、英文单引号、反斜杠、控制字符与超过 90 天范围。缺配置返回 503「全量请求日志查询未配置」，上游失败 502 通用提示；凭据与上游原文绝不回显或写入日志。接口为只读，没有删除/清空。
+3. **站长面板**：`/owner/?tab=requests`「全量请求」标签由 `owner/edge-log.js` 懒加载（未切到该标签不请求；普通用户/未登录看不到工作台也不会请求）。支持时间范围预设/自定义、IP、路径包含、UA 包含、状态码、方法、国家/地区、标签、每页 20/50/100/200、查询/清空、上一页/下一页；显示加载、空结果、错误、503 未配置、采样提示与约 3 个月保留说明；所有字段用 `textContent` 渲染，提供约 3 个月保留说明与 `Cache-Control: no-store`。旧「访问记录」面板（`owner/visit-log.js` + `/api/visit-log/*` + Firestore）保持独立，未改动。
+4. **本地脚本**：`cloudflare/maomaowang-access-log/query.mjs` 继续作为站长本地只读工具，筛选参数与面板/接口等价。
 
-1. 在 `maomao-admin-api` 新增仅站长只读接口（复用现有 `owner` Firebase ID Token 鉴权 + UID/邮箱校验；只读 SQL，返回分页与筛选参数；按 IP/路径/UA/状态筛选、时间倒序、分页）；
-2. 在 Render 环境变量中配置 Cloudflare 查询 Token 与账号（只读权限、不进仓库；需要站长添加凭据）；
-3. 在 `/owner/` 新增「全量请求」标签页与表格/筛选器（复用 `owner-nav.js`/现有面板样式；不暴露给普通用户/游客）；
-4. 验收：未登录/普通用户 401/403，站长正常；分页/筛选/SQL 注入与脱敏边界测试，`?v=`/SW/文档同步。
+验收记录与部署步骤见主站 [`docs/owner-center.md`](./owner-center.md) 与后端 `README.md`；测试：后端 `test/owner-auth.test.js` 覆盖筛选/分页/采样/503/注入/认证矩阵，前端 `games/test/owner-edge-log.test.cjs` 覆盖面板懒加载/筛选/分页/状态/XSS/普通用户拒绝。Logpush 与 Worker 之前的拦截盲区仍未启用任何新服务（见第 6 节）。
 
 ## 9. 修改注意（维护者）
 

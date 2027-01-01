@@ -2,12 +2,12 @@
 /* ============================================================================
    文件：games/test/dialog-public-v16.test.cjs —— 2026-12-30 第十六轮：非游戏页面弹窗迁移（浏览器）
    【钉住】全部用真实页面/真实脚本注入验证，不调用任何原生 confirm/prompt/alert：
-     1) games/admin.html：改分用页内 prompt 预填 + 「分数无效」校验/取消不发 PATCH/成功只 PATCH 一次；
+1) games/admin.html：改分用页内 prompt 预填 + 「分数无效」校验/取消不发请求/成功只调一次 upsert；
         删单条/删玩家全部用危险红页内确认，取消不发写请求。
      2) login.js：解绑第三方登录用危险红 confirm；取消不调用 unlink，确认后只调用一次并先更新账号菜单。
      3) 首页留言空字段提示、天气空城市提示、塔防检查更新 confirm（取消不跳转/确认才跳）。
      4) tts-web「清理模型缓存」走 MMDialog.confirm（取消不改缓存并提示已取消），旧 #clearDialog 已删除。
-     5) blog-admin.js 删除文章危险红 confirm（取消不发 DELETE / 确认只删一次并移除卡片/提示）。
+5) blog-admin.js 删除文章危险红 confirm（取消不发请求 / 确认只调一次站长删除接口并移除卡片/提示）。
    【运行】node --test-isolation=none --test games/test/dialog-public-v16.test.cjs；Playwright 缺失自动 skip。
    ========================================================================== */
 'use strict';
@@ -56,7 +56,7 @@ async function waitDialogFocus(p, text) {
 }
 test.after(async () => { if (browser) { try { await browser.close(); } catch (e) {} } if (server && server.srv) await new Promise((r) => server.srv.close(r)); });
 
-test('浏览器：admin 改分页内输入（预填/分数无效/取消不 PATCH）+ 删记录/删玩家危险红确认', { skip: !PW, timeout: 160000 }, async () => {
+test('浏览器：admin 改分页内输入（预填/分数无效/取消不发请求）+ 删记录/删玩家危险红确认（站长后台接口）', { skip: !PW, timeout: 160000 }, async () => {
   const STUB = `window.firebase={apps:[],initializeApp(){},auth(){return {currentUser:null,onAuthStateChanged(){}};}};`;
   const e = await env(STUB); const p = e.page;
   await p.goto(server.base + '/games/admin.html', { waitUntil: 'load' }); await p.waitForTimeout(500);
@@ -66,7 +66,7 @@ test('浏览器：admin 改分页内输入（预填/分数无效/取消不 PATCH
     window.fetch = function (url, opts) {
       const u = String(url); const m = (opts && opts.method) || 'GET';
       window.__calls.push({ url: u, method: m, body: opts && opts.body, auth: opts && opts.headers && opts.headers.Authorization });
-      if (m === 'GET' && u.includes('/scores')) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ documents: [] }) });
+      if (m === 'POST' && u.includes('/api/owner/scores/list')) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, rows: [], truncated: false }) });
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
     };
     window.__owner = true; // 管理员测试：绕过登录门，仅测试弹窗/请求逻辑（真实权限仍由 Firestore 规则把关）
@@ -75,35 +75,37 @@ test('浏览器：admin 改分页内输入（预填/分数无效/取消不 PATCH
   });
   const own = await p.evaluate(() => { try { __owner = true; __idToken = 'test-token'; return { owner: __owner, tok: __idToken }; } catch (e) { return { err: String(e) }; } });
   if (own.err) assert.fail('无法设置 admin 测试状态：' + own.err);
-  // 1) 改分：预填 → 非法输入留在弹窗显示「分数无效」→ 合法输入 Enter 只 PATCH 一次
+  // 1) 改分：预填 → 非法输入留在弹窗显示「分数无效」→ 合法输入 Enter 只调一次 upsert
   await p.evaluate(() => { window.modifyScore('测试玩家', 123); });
   await p.waitForSelector('.mm-icon-alert-input', { timeout: 4000 });
   let d = await p.evaluate(() => ({ title: document.querySelector('.mm-icon-alert-title').textContent, val: document.querySelector('.mm-icon-alert-input').value, mode: document.querySelector('.mm-icon-alert-input').getAttribute('inputmode'), btns: [...document.querySelectorAll('.mm-icon-alert-actions button')].map((b) => b.textContent) }));
   assert.equal(d.title, '修改分数'); assert.equal(d.val, '123'); assert.equal(d.mode, 'numeric'); assert.deepEqual(d.btns, ['取消', '确定']);
   await p.locator('.mm-icon-alert-input').fill('abc'); await p.keyboard.press('Enter'); await p.waitForTimeout(80);
   let err = await p.evaluate(() => ({ open: MMDialog.isOpen(), err: document.querySelector('.mm-icon-alert-error').textContent, calls: window.__calls.length }));
-  assert.equal(err.open, true); assert.equal(err.err, '分数无效'); assert.equal(err.calls, 0, '无效输入不得发 PATCH');
+  assert.equal(err.open, true); assert.equal(err.err, '分数无效'); assert.equal(err.calls, 0, '无效输入不得发请求');
   await p.locator('.mm-icon-alert-input').fill('456'); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
-  let calls = await p.evaluate(() => window.__calls.filter((c) => c.method === 'PATCH'));
-  assert.equal(calls.length, 1, '改分成功只发一次 PATCH'); assert.match(calls[0].body, /"456"/);
-  assert.ok(!calls[0].body.includes('"123"'));
-  // 取消改分：不发 PATCH
+  let calls = await p.evaluate(() => window.__calls.filter((c) => c.method === 'POST' && c.url.includes('/api/owner/scores/upsert')));
+  assert.equal(calls.length, 1, '改分成功只发一次 upsert'); let modBody = JSON.parse(calls[0].body);
+  assert.equal(modBody.score, 456); assert.equal(modBody.name, '测试玩家');
+  assert.equal(calls[0].auth, 'Bearer test-token'); assert.notEqual(modBody.score, 123);
+  // 取消改分：不发 upsert
   await p.evaluate(() => { window.modifyScore('测试玩家', 123); }); await p.waitForSelector('.mm-icon-alert-input');
   await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(120);
-  assert.equal(await p.evaluate(() => window.__calls.filter((c) => c.method === 'PATCH').length), 1, '取消改分不得发 PATCH');
-  // 2) 删单条：取消不 DELETE；确认一次 DELETE 带 Bearer token
+  assert.equal(await p.evaluate(() => window.__calls.filter((c) => c.method === 'POST' && c.url.includes('/api/owner/scores/upsert')).length), 1, '取消改分不得发请求');
+  // 2) 删单条：取消不发请求；确认一次调用删除接口且带 Bearer token 与 id
   await p.evaluate(() => { window.deleteOne('测试玩家', 'doc-abc'); }); await p.waitForSelector('.mm-icon-alert-ok');
   await waitDialogFocus(p, '取消');
   d = await p.evaluate(() => ({ danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), text: document.querySelector('.mm-icon-alert-text').textContent, focus: document.activeElement.textContent }));
   assert.equal(d.danger, true); assert.match(d.text, /确定删除「测试玩家」的这条记录/); assert.equal(d.focus, '取消');
   await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(120);
-  let dels = await p.evaluate(() => window.__calls.filter((c) => c.method === 'DELETE'));
-  assert.equal(dels.length, 0, '取消删记录不得发 DELETE');
+  let dels = await p.evaluate(() => window.__calls.filter((c) => c.method === 'POST' && c.url.includes('/api/owner/scores/delete')));
+  assert.equal(dels.length, 0, '取消删记录不得发请求');
   await p.evaluate(() => { window.deleteOne('测试玩家', 'doc-abc'); }); await p.waitForSelector('.mm-icon-alert-ok');
   await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(300);
-  dels = await p.evaluate(() => window.__calls.filter((c) => c.method === 'DELETE'));
-  assert.equal(dels.length, 1, '确认删记录只发一次 DELETE'); assert.equal(dels[0].auth, 'Bearer test-token'); assert.ok(dels[0].url.endsWith('/scores/doc-abc'));
-  // 3) 删玩家全部：取消不发请求；确认后只做 GET 扫描（空数据 → 不 DELETE）
+  dels = await p.evaluate(() => window.__calls.filter((c) => c.method === 'POST' && c.url.includes('/api/owner/scores/delete')));
+  assert.equal(dels.length, 1, '确认删记录只发一次删除请求'); assert.equal(dels[0].auth, 'Bearer test-token');
+  assert.ok(dels[0].url.endsWith('/api/owner/scores/delete')); assert.deepEqual(JSON.parse(dels[0].body), { id: 'doc-abc' });
+  // 3) 删玩家全部：取消不发请求；确认后调用一次批量删除接口（请求体为玩家名）
   await p.evaluate(() => { document.getElementById('delName').value = '测试玩家'; window.__callsBefore = window.__calls.length; window.deletePlayerAll(); });
   await p.waitForSelector('.mm-icon-alert-ok');
   d = await p.evaluate(() => ({ danger: document.querySelector('.mm-icon-alert-ok').classList.contains('mm-icon-alert-ok--danger'), text: document.querySelector('.mm-icon-alert-text').textContent }));
@@ -112,8 +114,10 @@ test('浏览器：admin 改分页内输入（预填/分数无效/取消不 PATCH
   assert.equal(await p.evaluate(() => window.__calls.length), await p.evaluate(() => window.__callsBefore), '取消删玩家不得发任何请求');
   await p.evaluate(() => { window.deletePlayerAll(); }); await p.waitForSelector('.mm-icon-alert-ok');
   await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(300);
-  assert.equal(await p.evaluate(() => window.__calls.slice(window.__callsBefore).filter((c) => c.method === 'GET').length), 1, '删玩家确认后应扫描一次');
-  assert.equal(await p.evaluate(() => window.__calls.slice(window.__callsBefore).filter((c) => c.method === 'DELETE').length), 0, '空扫描不应删任何记录');
+  let allCalls = await p.evaluate(() => window.__calls.slice(window.__callsBefore).filter((c) => c.method === 'POST' && c.url.includes('/api/owner/scores/delete-player')));
+  assert.equal(allCalls.length, 1, '删玩家确认后只调用一次批量删除接口');
+  assert.deepEqual(JSON.parse(allCalls[0].body), { name: '测试玩家' });
+  assert.equal(allCalls[0].auth, 'Bearer test-token');
   assert.deepEqual(e.natives, []); assert.deepEqual(realErrors(e.errors), [], 'admin 页面报错：' + realErrors(e.errors).join(' | '));
   await e.context.close();
 });
@@ -203,14 +207,14 @@ test('浏览器：TTS 清理缓存走 MMDialog（取消不清理并提示），�
       const h2 = document.createElement('h2'); h2.textContent = '测试文章'; card.appendChild(h2); list.appendChild(card); document.body.appendChild(list);
       window.fetch = function (url, opts) {
         const m = (opts && opts.method) || 'GET';
-        if (m === 'DELETE' && String(url).includes('firestore.googleapis.com')) {
-          window.__delCalls.push({ url: String(url), auth: opts.headers && opts.headers.Authorization });
+        if (m === 'POST' && String(url).includes('/api/owner/blog/delete')) {
+          window.__delCalls.push({ url: String(url), method: m, auth: opts.headers && opts.headers.Authorization, body: opts.body });
           return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
         }
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
       };
     });
-    await p.evaluate(() => { const s = document.createElement('script'); s.src = '/blog/blog-admin.js?v=4'; s.onload = () => { window.__loaded = true; }; document.body.appendChild(s); });
+    await p.evaluate(() => { const s = document.createElement('script'); s.src = '/blog/blog-admin.js?v=5'; s.onload = () => { window.__loaded = true; }; document.body.appendChild(s); });
     await p.waitForSelector('.blog-card .blog-admin-btn--danger', { timeout: 5000 });
     const btn = p.locator('.blog-card .blog-admin-btn--danger');
     await btn.click(); await p.waitForSelector('.mm-icon-alert-ok', { timeout: 4000 });
@@ -219,10 +223,11 @@ test('浏览器：TTS 清理缓存走 MMDialog（取消不清理并提示），�
     assert.equal(d.title, '请确认'); assert.equal(d.danger, true); assert.match(d.text, /确定删除《测试文章》吗？删除后不能恢复/); assert.equal(d.focus, '取消');
     await p.locator('.mm-icon-alert-cancel').click(); await p.waitForTimeout(150);
     let st = await p.evaluate(() => ({ calls: window.__delCalls.slice(), card: !!document.querySelector('.blog-card'), disabled: document.querySelector('.blog-card .blog-admin-btn--danger').disabled }));
-    assert.equal(st.calls.length, 0, '取消删除不得发 DELETE'); assert.equal(st.card, true, '取消后卡片仍在'); assert.equal(st.disabled, false, '取消后删除按钮应恢复');
+    assert.equal(st.calls.length, 0, '取消删除不得发请求'); assert.equal(st.card, true, '取消后卡片仍在'); assert.equal(st.disabled, false, '取消后删除按钮应恢复');
     await btn.click(); await p.waitForSelector('.mm-icon-alert-ok'); await p.locator('.mm-icon-alert-ok').click(); await p.waitForTimeout(350);
     st = await p.evaluate(() => ({ calls: window.__delCalls.slice(), card: !!document.querySelector('.blog-card'), refresh: window.__refresh, toast: (document.getElementById('blogAdminToast') || {}).textContent || '' }));
-    assert.equal(st.calls.length, 1, '确认删除只发一次 DELETE'); assert.equal(st.calls[0].auth, 'Bearer tok'); assert.ok(st.calls[0].url.includes('demo-post'));
+    assert.equal(st.calls.length, 1, '确认删除只发一次删除请求'); assert.equal(st.calls[0].auth, 'Bearer tok');
+    assert.ok(st.calls[0].url.endsWith('/api/owner/blog/delete')); assert.deepEqual(JSON.parse(st.calls[0].body), { slug: 'demo-post' });
     assert.equal(st.card, false, '删除成功后卡片应移除'); assert.ok(st.refresh >= 1, '应通知博客刷新'); assert.match(st.toast, /已删除《测试文章》/);
     assert.deepEqual(e.natives, []); assert.deepEqual(realErrors(e.errors), [], 'blog-admin 测试报错：' + realErrors(e.errors).join(' | ')); await e.context.close(); }
 });

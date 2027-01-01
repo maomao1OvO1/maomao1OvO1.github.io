@@ -157,7 +157,10 @@ test('静态：新增资源被页面/SW 引用，新组件不使用原生弹窗/
   assert.match(index, /id="lgPassWrap"/);
   assert.match(owner, /passkey-client\.js\?v=1/);
   assert.match(owner, /owner-security\.js\?v=1/);
-  assert.match(owner, /api-tokens\.js\?v=1/);
+  assert.match(owner, /api-tokens\.js\?v=2/);
+  assert.match(owner, /owner\/edge-log\.js\?v=1/);
+  assert.match(owner, /owner\/edge-log\.css\?v=1/);
+  assert.match(owner, /id="tabRequests"/);
   assert.match(owner, /id="tabSecurity"/);
   assert.match(owner, /id="tabTokens"/);
   assert.match(owner, /id="ownerPassField"/);
@@ -373,7 +376,7 @@ async function loadComponents(p) {
     var sec = document.createElement('div'); sec.setAttribute('data-owner-security', ''); document.body.appendChild(sec);
     var tok = document.createElement('div'); tok.setAttribute('data-owner-tokens', ''); document.body.appendChild(tok);
     function load(src, cb) { var s = document.createElement('script'); s.src = src; s.onload = cb; s.onerror = cb; document.body.appendChild(s); }
-    load('/passkey-client.js?v=1', function () { load('/owner/owner-security.js?v=1', function () { load('/owner/api-tokens.js?v=1', function () { window.__componentsReady = true; }); }); });
+    load('/passkey-client.js?v=1', function () { load('/owner/owner-security.js?v=1', function () { load('/owner/api-tokens.js?v=2', function () { window.__componentsReady = true; }); }); });
   });
   await p.waitForFunction(() => window.__componentsReady === true, { timeout: 5000 });
 }
@@ -501,7 +504,7 @@ test('安全设置：设备没有平台验证器时注册给出明确提示、�
   await e.context.close();
 });
 
-test('API Token 面板：默认只勾只读可用 scope + 未接入禁选 + 全选警告；创建明文只显示一次/关闭清空/复制；筛选；撤销与全部撤销确认', { skip: !PW, timeout: 140000 }, async () => {
+test('API Token 面板：默认勾选可用只读但敏感日志 scope 不默认勾 + 未接入禁选 + 全选警告；创建明文只显示一次/关闭清空/复制；筛选；撤销与全部撤销确认', { skip: !PW, timeout: 140000 }, async () => {
   const e = await env(loginStub()); const p = e.page;
   await loadComponents(p);
   const now = Date.now();
@@ -510,7 +513,8 @@ test('API Token 面板：默认只勾只读可用 scope + 未接入禁选 + 全�
       { id: 'owner:users.read', name: '用户列表（只读）', access: 'read', description: '读取用户列表', endpoints: ['GET /api/users'], available: true },
       { id: 'owner:feedback.write', name: '留言删除（写入）', access: 'write', description: '删除留言', endpoints: ['POST /api/feedback/delete'], available: true },
       { id: 'owner:diag.read', name: '站长诊断（只读）', access: 'read', description: '读取诊断', endpoints: ['GET /api/diag'], available: true },
-      { id: 'owner:scores.read', name: '排行榜成绩（只读）', access: 'read', description: '暂未接入后端', endpoints: [], available: false }
+      { id: 'owner:edgelog.read', name: '全量请求日志（只读）', access: 'read', defaultSelected: false, description: '含 IP/UA 等敏感数据', endpoints: ['POST /api/edge-log/list', 'POST /api/edge-log/stats'], available: true },
+      { id: 'owner:users.write', name: '用户管理（写入）', access: 'write', description: '暂未接入后端', endpoints: [], available: false }
     ];
     window.__tokenList = [
       { id: 'tok_' + '1'.repeat(24), name: '部署脚本', scopes: ['owner:users.read'], createdAt: now - 86400000, expiresAt: now + 6 * 86400000, lastUsedAt: null, revokedAt: null, revoked: false, expired: false, active: true },
@@ -525,28 +529,33 @@ test('API Token 面板：默认只勾只读可用 scope + 未接入禁选 + 全�
   await p.waitForSelector('[data-owner-tokens] [data-scope-id]', { timeout: 5000 });
   await p.waitForSelector('[data-owner-tokens] .owner-token-row', { timeout: 5000 });
 
-  // 默认只读可用 scope；写入默认不勾；未接入禁选
+  // 默认只读可用 scope，但 defaultSelected:false 的敏感日志 scope 不勾；写入默认不勾；未接入禁选
   let st = await p.evaluate(() => {
     const q = (id) => document.querySelector('[data-owner-tokens] input[data-scope-id="' + id + '"]');
     return {
       users: q('owner:users.read').checked, diag: q('owner:diag.read').checked, write: q('owner:feedback.write').checked,
-      scoresDisabled: q('owner:scores.read').disabled, scoresChecked: q('owner:scores.read').checked,
+      edgeChecked: q('owner:edgelog.read').checked,
+      unavailableDisabled: q('owner:users.write').disabled, unavailableChecked: q('owner:users.write').checked,
       warningHidden: document.querySelector('[data-owner-tokens] .owner-token-warning[role="note"]').hidden,
       summary: document.querySelector('[data-owner-tokens] .owner-token-scope-summary').textContent
     };
   });
   assert.equal(st.users, true); assert.equal(st.diag, true);
   assert.equal(st.write, false, '写入权限不得默认勾选');
-  assert.equal(st.scoresDisabled, true, '未接入后端的 scope 必须禁选');
-  assert.equal(st.scoresChecked, false);
+  assert.equal(st.edgeChecked, false, '敏感全量请求日志 scope 不得默认勾选');
+  assert.equal(st.unavailableDisabled, true, '未接入后端的 scope 必须禁选');
+  assert.equal(st.unavailableChecked, false);
   assert.equal(st.warningHidden, true);
   assert.match(st.summary, /默认只勾选可用只读权限/);
-  assert.match(await p.locator('[data-owner-tokens]').innerText(), /暂未接入后端（本次不覆盖）/);
+  const scopeText = await p.locator('[data-owner-tokens]').innerText();
+  assert.match(scopeText, /暂未接入后端/);
+  assert.match(scopeText, /敏感 · 默认不勾选/);
 
   // 全选可用 → 警告出现；清空 → 隐藏
   await p.locator('[data-owner-tokens] [data-scope-select-all]').click();
-  st = await p.evaluate(() => ({ warningHidden: document.querySelector('[data-owner-tokens] .owner-token-warning[role="note"]').hidden, write: document.querySelector('[data-owner-tokens] input[data-scope-id="owner:feedback.write"]').checked }));
+  st = await p.evaluate(() => ({ warningHidden: document.querySelector('[data-owner-tokens] .owner-token-warning[role="note"]').hidden, write: document.querySelector('[data-owner-tokens] input[data-scope-id="owner:feedback.write"]').checked, edge: document.querySelector('[data-owner-tokens] input[data-scope-id="owner:edgelog.read"]').checked }));
   assert.equal(st.write, true); assert.equal(st.warningHidden, false, '全选可用权限必须警告');
+  assert.equal(st.edge, true, '全选时敏感 scope 才随主动选择勾选');
   assert.match(await p.locator('[data-owner-tokens] .owner-token-warning[role="note"]').innerText(), /等于站长全部业务功能，请谨慎保管/);
   await p.locator('[data-owner-tokens] [data-scope-clear]').click();
   st = await p.evaluate(() => ({ warningHidden: document.querySelector('[data-owner-tokens] .owner-token-warning[role="note"]').hidden, checked: Array.from(document.querySelectorAll('[data-owner-tokens] input[data-scope-id]')).filter((c) => c.checked).length }));
@@ -559,7 +568,7 @@ test('API Token 面板：默认只勾只读可用 scope + 未接入禁选 + 全�
   await p.locator('[data-owner-tokens] [data-token-create]').click();
   await p.waitForSelector('[data-owner-tokens] [data-token-reveal]:not([hidden])', { timeout: 5000 });
   let created = await p.evaluate(() => ({ body: window.__createdBody, plain: document.querySelector('[data-owner-tokens] [data-token-plain]').value, auth: window.__calls.filter((c) => c.path === '/api/owner/api-tokens' && c.method === 'POST')[0].auth }));
-  assert.deepEqual(created.body.scopes, ['owner:users.read', 'owner:diag.read'], '只提交勾选的 scope；未选写入');
+  assert.deepEqual(created.body.scopes, ['owner:users.read', 'owner:diag.read'], '只提交勾选的 scope；未选写入与敏感日志');
   assert.equal(created.body.name, '我的脚本');
   assert.ok(created.body.expiresAt > now + 29 * 86400000 && created.body.expiresAt < now + 31 * 86400000, '默认 30 天');
   assert.equal(created.auth, 'Bearer browser-id-token', '管理接口必须用浏览器 ID Token');

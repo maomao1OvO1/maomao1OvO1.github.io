@@ -200,11 +200,15 @@ test('admin/allplayers：GAMES 清单优先取注册表、fallback 与注册表�
     }
     assertNoOldNames(rel, html);
   }
-  // 数据键/权限/字段/文档 ID 约定保持不变（功能不动，只换游戏清单来源与显示名）。
+  // 数据键/文档 ID 约定保持不变；成绩与名单读写已统一经站长后台 API（Bearer ID token），不再直连 Firestore REST。
   const admin = readRepo('games/admin.html');
   assert.match(admin, /function docIdFor\(game, name\)\{ return hexStr\(game\) \+ "_" \+ hexStr\(name\); \}/, 'admin docId 约定不变');
   assert.match(admin, /function decodeDocId\(docId\)/, 'admin docId 解码不变');
-  assert.match(admin, /FS_BASE = "https:\/\/firestore\.googleapis\.com\/v1\/projects\/maomao-3c9ef\/databases\/\(default\)\/documents"/);
+  assert.match(admin, /API_BASE = "https:\/\/maomao-admin-api\.onrender\.com"/, 'admin 应调用站长后台 API');
+  for (const path of ['/api/owner/scores/list', '/api/owner/scores/upsert', '/api/owner/scores/delete', '/api/owner/scores/delete-player', '/api/owner/special/get', '/api/owner/special/save']) {
+    assert.ok(admin.includes(path), 'admin 应覆盖接口 ' + path);
+  }
+  assert.ok(!/firestore\.googleapis\.com/.test(admin), 'admin 不应再直连 Firestore REST');
   assert.match(admin, /MMOwner\.isOwner\(user\)/, 'admin 站长判定不变');
   const allplayers = readRepo('games/allplayers.html');
   assert.match(allplayers, /function decodeDocId\(docId\)/, 'allplayers docId 解码不变');

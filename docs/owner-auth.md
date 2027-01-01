@@ -1,6 +1,6 @@
-# 站长通行密钥 / 忘记密码 / 分权限 API Token（2026-12-31，后端 `sec-20261231-4`）
+# 站长通行密钥 / 忘记密码 / 分权限 API Token（2026-12-31 初版；2027-01-02 扩展全量请求日志与全部站长业务 API，后端 `sec-20270102-1`）
 
-> 实现范围：主站登录门（`index.html` + `login.js` + `passkey-client.js`）、站长中心（`owner/index.html` + `owner/owner.js` + `owner/owner-security.js` + `owner/api-tokens.js` + `owner/owner-security.css`）、后端（`maomao-admin-api/index.js`，当前线上构建 `sec-20261231-4`）。
+> 实现范围：主站登录门（`index.html` + `login.js` + `passkey-client.js`）、站长中心（`owner/index.html` + `owner/owner.js` + `owner/owner-security.js` + `owner/api-tokens.js` + `owner/edge-log.js` + `owner/owner-security.css` + `owner/edge-log.css`）、后端（`maomao-admin-api/index.js`，当前构建 `sec-20270102-1`）。2027-01-02 起博客、公告、排行榜成绩、呼吸灯名单均经后端站长 API 读写，Token 覆盖全部有实际 UI 的站长业务能力。
 > 当前真实状态见 §6；Firestore 规则仍是**仓库已改、待发布**，见 [`firestore-rules.md`](./firestore-rules.md)。
 
 ## 1. 账号规则（不按邮箱/昵称/头像/前端显示状态判定站长）
@@ -44,19 +44,24 @@
 - 系统只提供创建/列表/撤销/撤销全部；不提供改名、续期、修改 scope 的接口（避免越权修改；需要调整时撤销后重建）。
 
 ### Scope 清单（前后端共用）
-- 后端 `OWNER_SCOPE_REGISTRY` 为唯一来源，前端从 `GET /api/owner/api-tokens/scopes` 获取，禁止前端自造 scope。21 个：
-  - 有实际接口：`owner:users.read`、`owner:feedback.read/.write`、`owner:visitlog.read/.write`、`owner:honeypot.read`、`owner:tts.read/.write`、`owner:nav.read/.write`、`owner:diag.read`。
-  - **明确不覆盖（无后端接口，面板禁选、标“暂未接入后端（本次不覆盖）”）**：`owner:users.write`、`owner:honeypot.write`、`owner:scores.read/.write`、`owner:special.read/.write`、`owner:blog.read/.write`、`owner:announcement.read/.write`。这些功能目前仍是站长浏览器直读/直写 Firestore；没有为 Token 新增直写规则，也没有放宽任何 Firestore 规则。
+- 后端 `OWNER_SCOPE_REGISTRY` 为唯一来源，前端从 `GET /api/owner/api-tokens/scopes` 获取，禁止前端自造 scope。共 **22 个**：**20 个可用 + 2 个未接入**（`/api/owner/api-tokens/scopes` 返回 `defaultSelected`）：
+  - 全量请求日志：`owner:edgelog.read`（`POST /api/edge-log/list`、`POST /api/edge-log/stats`；含 IP/UA/Referer 等敏感数据，`defaultSelected:false`，Token 面板默认不勾选并显示「敏感 · 默认不勾选」）。
+  - 博客：`owner:blog.read`（`POST /api/owner/blog/list`）、`owner:blog.write`（`POST /api/owner/blog/save`、`/delete`）。
+  - 公告：`owner:announcement.read`（`POST /api/owner/announcement/get`）、`owner:announcement.write`（`POST /api/owner/announcement/save`）。
+  - 排行榜成绩：`owner:scores.read`（`POST /api/owner/scores/list`）、`owner:scores.write`（`POST /api/owner/scores/upsert`、`/delete`、`/delete-player`）。
+  - 呼吸灯名单：`owner:special.read`（`POST /api/owner/special/get`）、`owner:special.write`（`POST /api/owner/special/save`）。
+  - 原有业务 scope：`owner:users.read`、`owner:feedback.read/.write`、`owner:visitlog.read/.write`、`owner:honeypot.read`、`owner:tts.read/.write`、`owner:nav.read/.write`、`owner:diag.read`。
+  - **保持未接入（无实际后端写接口，面板禁选、标“暂未接入后端”）**：仅 `owner:users.write`、`owner:honeypot.write` 两个；现有后台没有对应写操作，不凭空造功能。Token 管理、Passkey、登录/登出/密码、普通用户接口、公开蜜罐诱饵写入是刻意保持 browser-only/公开的边界，不属于 Token 业务范围。
   - `owner:feedback.write` 只保护留言删除；`POST /api/feedback/send` 是普通登录用户接口，Token 不可调用。
-- 所有现有站长业务接口已迁移到 `requireOwnerOrToken(scope)`（`/api/users`、`/api/feedback/list|delete`、`/api/honeypot/stats`、`/api/visit-log/list|stats|alerts|ip|delete|clear`、`/api/tts`、`/api/tts/progress|audio|lexicon`、`/api/prefs`、`/api/diag`、`/api/owner/nav`、`/api/owner/nav/read`）。浏览器站长 ID Token 不受 scope 限制；Token 只能按 scope 调用业务接口，缺 scope 403、撤销/过期/伪造 401；普通用户/游客/匿名拒绝。
+- 所有现有可用站长业务接口均使用 `requireOwnerOrToken(scope)` 校验（含新增 13 个接口与 `/api/users`、`/api/feedback/list|delete`、`/api/honeypot/stats`、`/api/visit-log/list|stats|alerts|ip|delete|clear`、`/api/tts`、`/api/tts/progress|audio|lexicon`、`/api/prefs`、`/api/diag`、`/api/owner/nav`、`/api/owner/nav/read`）。浏览器站长 ID Token 不受 scope 限制；Token 只能按 scope 调用业务接口，缺 scope 403、撤销/过期/伪造 401；普通用户/游客/匿名拒绝。所有输入白名单/类型/长度/格式校验，写接口与只读查询均有限频；Token 调用/拒绝自动写 `owner_api_audit`。`firestore.rules` 未放宽，公开读路径与公开成绩上报维持原样。
 
 ### 面板
-- 创建：名称、有效期（7/30/90/365 天，默认 30 天）、权限清单按只读/写入分组；默认只勾选可用只读 scope；未接入 scope 禁选；全选可用时显示“等于站长全部业务功能，请谨慎保管”警告；创建按钮旁注明“管理员本人操作，无需审批”。
+- 创建：名称、有效期（7/30/90/365 天，默认 30 天）、权限清单按只读/写入分组；默认只勾选 `defaultSelected !== false` 的可用只读 scope（`owner:edgelog.read` 等敏感权限默认不勾选，需手动勾选）；未接入 scope 禁选；全选可用时显示“等于站长全部业务功能，请谨慎保管”警告；创建按钮旁注明“管理员本人操作，无需审批”。
 - 一次性明文：独立区域 + 警告 + 复制按钮 + “我已保存，关闭”；关闭或切走标签清空；不写 localStorage/sessionStorage/console；列表永不出现明文/哈希。
 - 列表：名称、权限中文摘要、创建/有效期/最近使用/撤销时间、状态（有效/已撤销/已过期）；按名称、状态筛选；单个撤销、全部撤销均用 `MMDialog.confirm` 危险确认，取消不发请求；不使用原生 alert/confirm/prompt、不引入 emoji。
 
 ## 5. 部署顺序与回滚注意
-1. 后端当前线上为 `sec-20261231-4`（含 Passkey claims、allowCredentials 字节编码修复、任意站长通行密钥授权删除、CORS DELETE）。前端当前收口：`sw.js` `maomao-v166`、`main.js?v=71`、`site-shell.js?v=37`、`owner/owner.js?v=19`、`owner/owner-nav.js?v=5`。Render 自动 `npm install` 安装 `@simplewebauthn/server@^9.0.3`；`WEBAUTHN_RP_ID` 默认 `maomaowang.top`、`WEBAUTHN_ORIGINS` 默认 `https://maomaowang.top`。
+1. 后端当前构建 `sec-20270102-1`（全量请求日志与站长内容管理 API）；前端当前收口：`sw.js` `maomao-v166`、`main.js?v=71`、`site-shell.js?v=37`、`owner/owner.js?v=20`、`owner/owner-nav.js?v=6`、`owner/api-tokens.js?v=2`、`owner/edge-log.js?v=1`、`owner/edge-log.css?v=1`、`blog/blog-admin.js?v=5`。Render 自动 `npm install` 安装现有依赖（本次未新增依赖）；全量请求日志使用 Render 环境变量 `CLOUDFLARE_AE_API_TOKEN`（仅 Account → Account Analytics → Read）、`CLOUDFLARE_ACCOUNT_ID`、可选 `CLOUDFLARE_AE_DATASET`（只写名称，值不进入前端或仓库；缺失时接口返回 503 未配置提示）。
 2. **真实状态（据项目记录）**：站长已确认 Passkey 登录恢复、可进入站长中心（`sec-20261231-3` 修复后）；旧通行密钥删除修复（`2cbafad` / `sec-20261231-4`）已部署，但站长是否删除成功**尚未确认**；站长邮箱密码 provider **仍未移除**。
 3. 站长下一步：在「安全设置」用另一把 Passkey 删除旧 key 并确认列表；注册第二个 Passkey 或绑定 Google/GitHub 备用；再执行“移除站长邮箱密码登录”并完成系统验证；验证仅 Passkey 登录、刷新/重登、Google/GitHub 备用、旧会话失效、站长中心直写 Firestore；随后由有权限者在 Firebase 控制台发布 Firestore 规则（见 [`firestore-rules.md`](./firestore-rules.md)）。
 4. Token 创建/使用不影响站长浏览器 ID Token 与普通用户流程；如怀疑 Token 泄露，立即撤销单个或全部。**不要**在未验证前自动移除 password provider 或删除站长通行密钥。

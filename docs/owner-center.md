@@ -1,7 +1,22 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 是各轮编写时的值；**当前版本以根目录 README、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**。2026-12-31 当前值：`sw.js` `maomao-v166`、`main.js?v=71`、`site-shell.js?v=37`、`owner/visit-log.js?v=5`、`owner/owner.js?v=19`、`owner/owner-nav.js?v=5`、`owner/owner-security.js?v=1`、`owner/api-tokens.js?v=1`、`owner/passkey-client.js?v=1`。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 是各轮编写时的值；**当前版本以根目录 README、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**。2027-01-02 当前值：`sw.js` `maomao-v166`、`main.js?v=71`、`site-shell.js?v=37`、`owner/visit-log.js?v=5`、`owner/owner.js?v=20`、`owner/owner-nav.js?v=6`、`owner/owner-security.js?v=1`、`owner/api-tokens.js?v=2`、`owner/edge-log.js?v=1`、`owner/edge-log.css?v=1`、`owner/passkey-client.js?v=1`、`blog/blog-admin.js?v=5`。
+
+## 2027-01-02 · 全量请求面板 + 站长功能 API Token 全覆盖
+
+### 全量请求（`/owner/?tab=requests`）
+- 与「访问记录」相互独立：访问记录只含执行 JS 并上报 `/api/visit-log` 的浏览器访问；「全量请求」只读 Cloudflare Analytics Engine 边缘请求日志（`maomaowang_access_log`，可能包含静态资源、爬虫等全部到达 Worker 的请求；Worker 之前被 Cloudflare 拦截的请求仍不可见）。
+- 懒加载：只有真实站长切到该标签才由 `owner/edge-log.js` 请求 `/api/edge-log/list`（列表、hasMore、sampledRows）与 `/api/edge-log/stats`（命中总数、采样折算总数）；未登录/普通用户看不到工作台也不会请求。接口只接受站长浏览器 ID Token 或带 `owner:edgelog.read` scope 的 API Token；只读，不提供删除/清空。
+- 筛选：时间范围预设（最近 1 小时 / 6 小时 / 24 小时 / 7 天 / 30 天）或自定义起止（北京时间，范围 ≤90 天）；IP 精确匹配；路径包含；UA 包含；状态码；方法；国家/地区两位代码；标签；每页 20/50/100/200。查询、清空、上一页/下一页与筛选后的页码重置。
+- 状态：加载/空结果/失败/503 未配置（提示在后端 Render 环境变量配置 Cloudflare Analytics Engine 只读凭据，不显示变量值）/401/403 权限/429 限频；采样时显示「部分数据来自采样」及统计折算说明；底部说明日志约保留 3 个月、新日志可能延迟数十秒到 1 分钟。所有日志文本（URL、UA、Referer、IP、标签等）用 `textContent` 渲染，不执行 HTML。
+
+### 站长业务功能全部接入后端 API 与 scope
+- 博客（`/owner/?tab=posts` 与 `/blog/blog-admin.js` 删除）：`POST /api/owner/blog/list`、`/save`、`/delete`，scope `owner:blog.read` / `owner:blog.write`；列表含草稿，保存保留原 `createdAt` 并由后端写 `updatedAt`；删除文章按钮仍只对站长显示。
+- 站点公告（`/owner/?tab=ann`）：`POST /api/owner/announcement/get`、`/save`，scope `owner:announcement.read` / `owner:announcement.write`；保存只提交 `enabled/id/text/pages/links`，旧字段 `link/linkText` 镜像与 `updatedAt` 由后端生成，绝不写 `level`。
+- 排行榜成绩与呼吸灯名单（`/games/admin.html`）：`POST /api/owner/scores/list`、`/upsert`、`/delete`、`/delete-player`（`owner:scores.read` / `owner:scores.write`）与 `POST /api/owner/special/get`、`/save`（`owner:special.read` / `owner:special.write`）；列表、改分、删分、按玩家批量删除、呼吸灯名单增删的界面与弹窗保持原样，HTTP 请求全部带 Bearer ID Token，不再直连 Firestore REST。
+- `owner:edgelog.read` 为敏感 scope（含 IP/UA/Referer 等数据），Token 面板默认不勾选并标注「敏感 · 默认不勾选」；其余可用只读 scope 默认勾选，写入与未接入 scope 不勾选。共 22 个 scope：20 个可用，只有 `owner:users.write`、`owner:honeypot.write` 保持未接入（无实际 UI 写操作）。Token 管理、Passkey、登录/登出/密码、普通用户接口、公开蜜罐写入继续拒绝 API Token。
+- `firestore.rules` 未放宽；公开读路径（如站点外壳读取公告、博客公开文章、排行榜查询）保持原样。博客列表页/文章页的站长删除按钮改调站长后台删除接口（`blog-admin.js?v=5`）。
 
 ## 2026-12-31 · 站长通行密钥 + 忘记密码 + API Token
 
@@ -29,14 +44,14 @@
 - 设备没有平台验证器时注册会明确提示，不会退回密码流程。
 
 ### API Token（`/owner/?tab=tokens`）
-- 名称 + 有效期（7/30/90/365 天，默认 30 天，最长 365 天）+ 权限清单；**默认只勾选可用只读 scope**，写入需手动勾选；未接入后端的 scope 禁选并标“暂未接入后端（本次不覆盖）”；全选可用时出现“等于站长全部业务功能，请谨慎保管”警告。提供“全选可用 / 清空”。
+- 名称 + 有效期（7/30/90/365 天，默认 30 天，最长 365 天）+ 权限清单；**默认只勾选可用只读 scope**（`defaultSelected:false` 的 `owner:edgelog.read` 敏感日志权限除外，默认不勾选）；写入需手动勾选；未接入后端的 scope 禁选并标“暂未接入后端”；全选可用时出现“等于站长全部业务功能，请谨慎保管”警告。提供“全选可用 / 清空”。
 - 创建成功明文 `mm_owner_…` **只显示一次**：可复制，点“我已保存，关闭”或切走标签即清空；不写 localStorage/sessionStorage/console/隐藏字段；列表永远不返回明文/哈希。页面内注明确“管理员本人操作，无需审批”。
 - 列表可按名称、状态（全部/有效/已撤销/已过期）筛选；显示名称、权限中文摘要、创建/有效期/最近使用/撤销时间；单个撤销、全部撤销均页内危险确认，取消不发请求。
 - Token 只能按已授予 scope 调用业务站长 API；**不能**创建/查看/撤销 Token、不能管理通行密钥/登录，也不能调用普通用户接口。管理接口只接受站长浏览器 Firebase ID Token。
 
-### 本次不覆盖的站长功能（Token 不能直写 Firestore）
-- 排行榜成绩（`owner:scores.read/.write`）、呼吸灯/特殊名单（`owner:special.*`）、博客文章（`owner:blog.*`）、公告（`owner:announcement.*`）目前仍由前端登录态直接读写 Firestore；没有 `/api/owner/...` 后端接口，因此 API Token **不覆盖**，前端面板也不允许勾选这些 scope。
-- `owner:users.write`、`owner:honeypot.write` 当前没有对应站长后端写接口，同样不覆盖。现有 Firestore 规则没有放宽；Token 不会获得任何绕过前端直写数据库的能力。
+### 原未覆盖范围现已迁移（2027-01-02 更新）
+- 排行榜成绩（`owner:scores.read/.write`）、呼吸灯/特殊名单（`owner:special.*`）、博客文章（`owner:blog.*`）、公告（`owner:announcement.*`）已全部改为后端 Admin SDK 接口 + scope，前端不再直连 Firestore；详细接口见本节顶部与 [`owner-auth.md`](./owner-auth.md)。`firestore.rules` 没有放宽。
+- 仍保持未接入：`owner:users.write`、`owner:honeypot.write`（没有实际 UI 写操作，不凭空造功能）。Token 管理、Passkey、登录/登出/密码、普通用户接口、公开蜜罐诱饵写入继续不接受 API Token。
 
 ## 2026-12-28 · 后台三栏真实未读角标 + API 余额卡片隐私提示条颜色修复
 

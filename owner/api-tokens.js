@@ -1,7 +1,8 @@
 /* ============================================================================
  * 文件：owner/api-tokens.js —— 站长中心「API Token」面板（2026-12-31 新增）
  * 功能：从后台 scope 注册表渲染权限勾选（中文名称/说明，未接入后端的 scope 禁选并标注）；创建 Token
- *       （名称、有效期 7/30/90/365 天、默认只勾选可用只读 scope、可用全选/清空、全选时警告）；
+ *       （名称、有效期 7/30/90/365 天、默认只勾选可用只读 scope 但标记 defaultSelected:false 的敏感权限不默认勾选、
+ *       可用全选/清空、全选时警告）；
  *       明文只显示一次（复制/关闭，离开标签即清除）；列表按名称/状态筛选；撤销单个/全部。
  * 安全：管理接口只接受站长浏览器 ID Token（经 window.MMAdminApi.ownerToken）；Token 明文只存在于
  *       创建响应与当前 DOM 输入框，绝不放 localStorage/sessionStorage/console/隐藏字段；动态文本用 textContent；
@@ -69,7 +70,7 @@
     if (!els.scopeSummary) return;
     var sel = selectedScopes();
     var avail = availableScopes();
-    els.scopeSummary.textContent = "已选 " + sel.length + " 项，可用 " + avail.length + " 项；默认只勾选可用只读权限，写入权限需手动勾选。";
+    els.scopeSummary.textContent = "已选 " + sel.length + " 项，可用 " + avail.length + " 项；默认只勾选可用只读权限（敏感日志权限除外），写入权限需手动勾选。";
     if (els.allWarning) els.allWarning.hidden = !(avail.length > 0 && sel.length === avail.length);
   }
   function updatePwWarning() { updateScopeSummary(); }
@@ -285,15 +286,19 @@
         if (s.available === false) {
           cb.disabled = true;
           cb.setAttribute("aria-disabled", "true");
-        }else if (s.access === "read"){
-          cb.checked = true; // 默认只勾选可用只读权限，写权限不默认勾选
+        }else if (s.access === "read" && s.defaultSelected !== false){
+          cb.checked = true; // 默认只勾选可用只读权限；敏感 scope（defaultSelected:false）与写权限不默认勾选
         }
         row.appendChild(cb);
         var txt = el("span", "owner-token-scope-text");
         txt.appendChild(el("strong", "", s.name));
         txt.appendChild(el("span", "owner-token-scope-desc", s.description || ""));
-        if (s.available === false) txt.appendChild(el("span", "owner-token-badge is-muted", "暂未接入后端（本次不覆盖）"));
-        else txt.appendChild(el("span", "owner-token-badge", s.access === "write" ? "写入" : "只读"));
+        if (s.available === false) txt.appendChild(el("span", "owner-token-badge is-muted", "暂未接入后端"));
+        else {
+          txt.appendChild(el("span", "owner-token-badge", s.access === "write" ? "写入" : "只读"));
+          // 敏感业务权限（如全量请求日志含 IP/UA）默认不勾选，单独标注提醒使用者主动确认。
+          if (s.defaultSelected === false) txt.appendChild(el("span", "owner-token-badge is-muted", "敏感 · 默认不勾选"));
+        }
         row.appendChild(txt);
         fs.appendChild(row);
       });

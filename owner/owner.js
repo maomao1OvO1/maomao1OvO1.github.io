@@ -1,15 +1,15 @@
 /* ============================================================================
  * 文件：owner/owner.js —— 站长中心交互脚本；仅 owner/index.html 加载（带 defer，执行时 DOM 已就绪，Firebase SDK 与 firebase-config.js 已先加载）。
- * 用途：/owner/ 的登录门、只读提示、总览卡片、文章增删改/发布/草稿、Markdown 预览、公告编辑、留言查看/删除（站长后台接口）、用户与玩家入口；主导航由 owner/owner-nav.js 另行渲染。
- * 依赖：浏览器全局 window.firebase（Auth 与 Firestore）、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、window.BlogTime、window.SITE_ANNOUNCEMENT、
+ * 用途：/owner/ 的登录门、只读提示、总览卡片、文章增删改/发布/草稿、Markdown 预览、公告编辑、留言查看/删除、用户与玩家入口；主导航由 owner/owner-nav.js 另行渲染。
+ * 依赖：浏览器全局 window.firebase（Auth，只用于登录与取 ID Token）、window.FIREBASE_CONFIG、window.SITE_OWNER_UID、window.BlogTime、window.SITE_ANNOUNCEMENT、
  *   window.OwnerWelcome、window.MMOwner、window.OwnerAdminNav、window.MMTransition；DOM：四个身份区块、总览卡片、文章列表/编辑器、公告表单、留言列表、
  *   #ownerDialog 确认框、所有带 data-md 的工具栏按钮。
- * 流程：等 Firebase 登录状态 → 未登录显示登录卡、非站长显示只读卡、站长才显示工作台；工作台默认「总览」，四张卡片分别读文章（Firestore blog_posts）、
- *   公告（site_announcement/current）、留言（POST /api/feedback/list）、蜜罐（GET /api/honeypot/stats），各有 loading/成功/空/失败状态，卡片按钮一步切到对应标签；
+ * 流程：等 Firebase 登录状态 → 未登录显示登录卡、非站长显示只读卡、站长才显示工作台；工作台默认「总览」，四张卡片分别读文章（POST /api/owner/blog/list）、
+ *   公告（POST /api/owner/announcement/get）、留言（POST /api/feedback/list）、蜜罐（GET /api/honeypot/stats），各有 loading/成功/空/失败状态，卡片按钮一步切到对应标签；
  *   「文章」列表可筛选/搜索，新建或编辑进入编辑器（状态徽章 + rAF 节流的实时预览 + sticky 保存条）；「公告」编辑全站公告（主区文字/级别/链接，高级设置折叠），
  *   保存前实时预览，保存后外壳下次加载读新内容；「留言」读取/逐条删除（二次确认 + 结果提示）；「用户与玩家」进入统一皮肤的旧管理页。
- * 安全：前端只决定显示什么、请求什么；真正的权限由 firestore.rules 的 isOwner() 与后台接口 requireOwner 强制。所有写操作（保存文章、取消发布、删除、保存公告、
- *   删除留言）都要求站长 UID 且邮箱已验证，由规则与后台接口强制；界面隐藏与只读锁定只是体验层。留言与蜜罐接口只在 state.isOwner 为真且当前用户仍是真实站长时请求；
+ * 安全：前端只决定显示什么、请求什么；博客、公告、留言、蜜罐的全部读写都经站长后台接口，由后端校验站长身份与字段规则。前端隐藏与只读锁定只是体验层；
+ *   后台请求只在 state.isOwner 为真且当前用户仍是真实站长时发出；
  *   退出/降权立即清空数据。后台 ID Token 只放 Authorization 请求头，不写入 URL、localStorage、页面或控制台。身份切换（state.epoch 自增）后在途异步响应一律丢弃。
  * 修改注意：改脚本后同步 owner/index.html 的 owner.js?v= 与 sw.js 的 CACHE_NAME（纯注释不递增）；错误提示不要直接输出英文异常。
  * ============================================================================ */
@@ -84,14 +84,13 @@
     openedFromQuery: null
   };
 
-  // auth 是 Firebase Auth 实例、db 是 Firestore 实例（initAuth() 里赋值）；booted 表示 SDK 已就绪、可以处理登录回调。
+  // auth 是 Firebase Auth 实例（initAuth() 里赋值）；booted 表示 SDK 已就绪、可以处理登录回调。
   var auth = null;
-  var db = null;
   var booted = false;
 
-  // 工作台内置的八个标签（导航键与面板 id 一一对应：overview→tabOverview、posts→tabPosts…）。
-  // 「访问记录」面板由共用组件 owner/visit-log.js 渲染；排行榜（/games/admin.html）与蜜罐（/owner/honeypot.html）是独立页面，不在这个数组里。
-  var TABS = ["overview", "posts", "ann", "messages", "people", "visits", "security", "tokens"];
+  // 工作台内置的九个标签（导航键与面板 id 一一对应：overview→tabOverview、posts→tabPosts…）。
+  // 「访问记录」由共用组件 owner/visit-log.js 渲染，「全量请求」由 owner/edge-log.js 渲染；排行榜（/games/admin.html）与蜜罐（/owner/honeypot.html）是独立页面，不在这个数组里。
+  var TABS = ["overview", "posts", "ann", "messages", "people", "visits", "requests", "security", "tokens"];
 
   /**
    * 把 Firebase 的英文错误码翻译成新手/站长能看懂的中文，绝不直接显示原始异常。
@@ -299,7 +298,11 @@
    * 优先用 updatedAt 的 toMillis()；try/catch 防止不完整对象抛错，否则退回 Date.parse(date)。
    */
   function sortMs(p) {
-    try { if (p.updatedAt && p.updatedAt.toMillis) return p.updatedAt.toMillis(); } catch (e) {}
+    try {
+      if (typeof p.updatedAt === "number" && isFinite(p.updatedAt)) return p.updatedAt;
+      if (typeof p.updatedAt === "string") { var u = Date.parse(p.updatedAt); if (!isNaN(u)) return u; }
+      if (p.updatedAt && p.updatedAt.toMillis) return p.updatedAt.toMillis();
+    } catch (e) {}
     var d = Date.parse(p.date || ""); return isNaN(d) ? 0 : d;
   }
 
@@ -413,6 +416,29 @@
     });
   }
   /**
+   * 调用站长后台 JSON 接口并解析响应体（POST 为主，ID Token 只放 Authorization 头）。
+   * @param {string} path 以 /api/ 开头的接口路径；@param {string} method HTTP 方法；@param {*} [body] 可选 JSON 请求体
+   * @returns {Promise<object>} 2xx 时返回解析后的对象（空响应按空对象）；失败时 reject {code:"http-<状态码>"|"bad-json", server?:服务端中文错误}。
+   * 副作用：发起一次网络请求；不写本地存储、不打印令牌。调用方仍用 apiErrorText() 转成中文提示。
+   */
+  function apiJson(path, method, body) {
+    return apiFetch(path, method, body).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = null, parseFailed = false;
+        if (txt) {
+          try { data = JSON.parse(txt); } catch (e) { parseFailed = true; }
+        }
+        if (!res.ok) {
+          var err = { code: "http-" + res.status };
+          if (data && typeof data.error === "string" && data.error) err.server = data.error;
+          throw err;
+        }
+        if (parseFailed || (data !== null && typeof data !== "object")) throw { code: "bad-json" };
+        return data || {};
+      });
+    });
+  }
+  /**
    * 把后台接口请求失败翻成中文提示（不显示英文异常、不包含任何令牌或服务端内部细节）。
    * @param {*} e catch 到的错误（apiFetch 的 {code} 或 http-状态码/bad-json）；@param {string} [action] 动作名（如「读取留言」）
    * @returns {string} 中文提示。
@@ -424,7 +450,11 @@
     if (code === "http-403") return "当前账号没有权限（仅站长可用）。";
     if (code === "http-429") return "操作太频繁，请稍后再试。";
     if (code === "bad-json") return (action || "操作") + "失败：返回的数据格式不正确，请稍后再试。";
-    if (code.indexOf("http-") === 0) return (action || "操作") + "失败：后台服务暂时不可用，请稍后再试。";
+    if (code.indexOf("http-") === 0) {
+      // 400/409/503 等业务错误由后端返回中文说明（已受长度限制）；其余状态仍用通用提示，避免暴露内部细节。
+      if (e && typeof e.server === "string" && e.server && e.server.length <= 160) return e.server;
+      return (action || "操作") + "失败：后台服务暂时不可用，请稍后再试。";
+    }
     return (action || "操作") + "失败：暂时连不上后台服务，请检查网络后重试。";
   }
   /**
@@ -501,6 +531,8 @@
     var me = $("msgEmpty"); if (me) me.hidden = true;
     setText("msgNotice", ""); if ($("msgNotice")) $("msgNotice").className = "owner-msg owner-msg--notice";
     setMsgBadge("loading", "正在读取…");
+    // 全量请求日志面板独立维护数据：退出/降权时通知组件清空内存与表格，避免旧日志残留。
+    try { if (window.MMEdgeLog && typeof window.MMEdgeLog.reset === "function") window.MMEdgeLog.reset(); } catch (e) {}
   }
 
   // ---------- 标签与导航 ----------
@@ -519,7 +551,7 @@
     try { q = new URLSearchParams(location.search); } catch (e) { return "overview"; }
     if (q.get("post")) return "posts";
     var t = q.get("tab");
-    if (t === "posts" || t === "ann" || t === "messages" || t === "people" || t === "visits" || t === "security" || t === "tokens") return t;
+    if (t === "posts" || t === "ann" || t === "messages" || t === "people" || t === "visits" || t === "requests" || t === "security" || t === "tokens") return t;
     return "overview";
   }
   /**
@@ -578,6 +610,10 @@
     // 访问记录由共用组件按需加载：只有真站长本人切到这个标签时才发列表/统计请求。
     if (tab === "visits") {
       try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
+    }
+    // 全量请求由独立组件按需加载：只有真站长本人切到这个标签时才向后台查询边缘请求日志。
+    if (tab === "requests") {
+      try { if (window.MMEdgeLog && typeof window.MMEdgeLog.activate === "function") window.MMEdgeLog.activate(); } catch (e) {}
     }
     // 2026-12-31：安全设置与 API Token 面板按需加载；同样只在真站长切到该标签时由组件用当前 ID Token 取数。
     if (tab === "security") {
@@ -696,6 +732,9 @@
     if (startTab === "visits") {
       try { if (window.MMVisitLog && typeof window.MMVisitLog.activate === "function") window.MMVisitLog.activate(); } catch (e) {}
     }
+    if (startTab === "requests") {
+      try { if (window.MMEdgeLog && typeof window.MMEdgeLog.activate === "function") window.MMEdgeLog.activate(); } catch (e) {}
+    }
     if (startTab === "security") {
       try { if (window.MMOwnerSecurity && typeof window.MMOwnerSecurity.activate === "function") window.MMOwnerSecurity.activate(); } catch (e) {}
     }
@@ -710,7 +749,7 @@
   }
 
   /**
-   * 初始化 Firebase：校验 SDK 与配置是否存在 → 复用或创建 Firebase App → 取得 Auth 与 Firestore 实例 → 订阅登录状态。
+   * 初始化 Firebase：校验 SDK 与配置是否存在 → 复用或创建 Firebase App → 取得 Auth 实例 → 订阅登录状态。
    * @returns {void}；失败时把中文提示写进 #ownerLoading 并停在加载视图；成功设置 booted，之后由 enterIdentity 接管。
    * 副作用：firebase.initializeApp、auth.onAuthStateChanged；不主动发起登录。
    */
@@ -725,7 +764,6 @@
       // 若页面已有默认 App 就复用，避免重复初始化报错；初始化失败（配置非法等）同样停在加载视图并提示刷新。
       if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
       auth = firebase.auth();
-      db = firebase.firestore();
     } catch (e) {
       $("ownerLoading").textContent = "登录服务初始化失败，请刷新页面再试。";
       return;
@@ -739,25 +777,25 @@
 
   // ---------- 文章列表 ----------
   /**
-   * 读取 Firestore 集合 blog_posts 下的全部文章（含草稿），排好序后存进 state.docs 并渲染列表与总览。
+   * 通过站长接口 POST /api/owner/blog/list 读取全部文章（含草稿），排好序后存进 state.docs 并渲染列表与总览。
    * @returns {Promise<Array>} 成功 resolve 归一化并按修改时间新→旧排序的文章数组（每项带 __id 与 __sort）；失败或过期 resolve []。
    * 副作用：更新 state.docsStatus/docsError 与 #postCount、渲染 #postsList 与总览文章卡片；成功后调用 openFromQuery() 处理 ?post=<slug> 自动打开；
    *   失败把中文提示写进 #editorMsg 与 #postsEmpty。请求序号 docsSeq 与身份代数 epoch 保证只接受最新一次、当前身份的响应。
-   * 为什么不加 where：站长要能看到并管理草稿；能读全部的前提是站长邮箱已验证，由 Firestore 规则保证。
+   * 返回文章由后端按站长身份或 scope 校验后读出（含草稿）；前端只负责排序与显示。
    */
   function loadPosts() {
-    if (!state.isOwner || !db) return Promise.resolve([]);
+    if (!state.isOwner || !auth) return Promise.resolve([]);
     var epoch = state.epoch, seq = ++state.docsSeq;
     state.docsStatus = "loading"; state.docsError = "";
     $("postCount").textContent = "正在加载文章…";
     renderOverview();
-    return db.collection("blog_posts").get().then(function (snap) {
+    return apiJson("/api/owner/blog/list", "POST", {}).then(function (data) {
       if (epoch !== state.epoch || seq !== state.docsSeq) return [];
       var arr = [];
-      // 每篇文档转成普通对象；额外挂 __id（文档 id，即 slug）和 __sort（排序时间戳），不改数据库中的字段。
-      snap.forEach(function (doc) {
-        var d = doc.data() || {};
-        d.__id = doc.id;
+      // 每篇文章转成普通对象；额外挂 __id（文档 id，即 slug）和 __sort（排序时间戳），不改接口返回的数据。
+      (Array.isArray(data.posts) ? data.posts : []).forEach(function (item) {
+        var d = item || {};
+        d.__id = d.id || d.slug || "";
         d.__sort = sortMs(d);
         arr.push(d);
       });
@@ -771,11 +809,12 @@
     }).catch(function (err) {
       if (epoch !== state.epoch || seq !== state.docsSeq) return [];
       // 读取失败：清空计数，把翻译后的中文错误显示在编辑器提示区、空列表位置与总览卡片。
-      state.docsStatus = "error"; state.docsError = "文章列表读取失败：" + friendlyError(err);
+      var why = apiErrorText(err, "读取文章列表");
+      state.docsStatus = "error"; state.docsError = why;
       $("postCount").textContent = "";
-      msg($("editorMsg"), friendlyError(err), "owner-msg--error");
+      msg($("editorMsg"), why, "owner-msg--error");
       $("postsEmpty").hidden = false;
-      $("postsEmpty").textContent = "文章加载失败：" + friendlyError(err);
+      $("postsEmpty").textContent = "文章加载失败：" + why;
       renderOverview();
       return [];
     });
@@ -1074,12 +1113,12 @@
     ["saveDraftBtn", "publishBtn", "unpublishBtn", "deleteBtn"].forEach(function (id) { var b = $(id); if (b) b.disabled = on; });
   }
   /**
-   * 保存文章（新建或更新）到 Firestore 的 blog_posts/<slug> 文档（字段与旧版完全一致，不改写入契约）。
+   * 保存文章（新建或更新）到站长接口 POST /api/owner/blog/save（后端 Admin SDK 写 blog_posts/<slug>，字段与旧版一致）。
    * @param {boolean} published true=发布/保持发布，false=保存为草稿或取消发布
    * @param {string} [label] 成功后状态与提示里的动作名（如「发布成功」「已保存修改」「已取消发布（转为草稿）」）；缺省按 published 取文案
    * @returns {void}；副作用：校验失败在 #editorMsg 显示中文错误；保存中禁用按钮并把状态徽章设为「保存中…」；
    *   成功后更新 state、重新加载列表、锁定 slug、刷新预览与按钮，徽章显示「已保存/已发布/已保存修改」；失败恢复按钮、徽章显示「保存失败」并写中文提示。
-   *   写入用 set() 覆盖整篇文档（幂等），createdAt 保留原值，updatedAt 每次取 serverTimestamp。
+   *   请求体只含可编辑字段（slug/title/type/date/tags/summary/cover/content/published）；createdAt 由后端保留原值，updatedAt 由后端写服务器时间戳。
    */
   function savePost(published, label) {
     // saving 标志防重入：即使按钮被绕过（键盘连按）也不会并发写两份；校验不通过只提示，不改状态。
@@ -1098,20 +1137,13 @@
     // 组装要写入的文档字段：date 已归一化为 YYYY-MM-DDTHH:mm（北京时间；旧 date-only 未改日期时例外保留）；published 为布尔；cover 只在有值时写入（空则不写）。
     var data = { title: title, slug: slug, type: type, date: date, tags: tags, summary: summary, content: content, published: !!published };
     if (cover) data.cover = cover;
-    // createdAt（首次创建时间）只在新建时写服务器时间戳，更新时保留原值；updatedAt 每次都写服务器时间戳，供列表排序与「更新于」显示。
-    var currentCreatedAt = state.current && state.current.createdAt ? state.current.createdAt : null;
-    data.createdAt = currentCreatedAt || firebase.firestore.FieldValue.serverTimestamp();
-    data.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
-    setSaving(true); setEditorStatus("saving", "保存中…", "正在写入 Firestore，请稍等"); msg($("editorMsg"), "保存中…");
-    // 新建前先 get() 一次检查文档 id 是否已存在，已存在就抛 already-exists（更早、更明确的中文提示）；已存在文章直接进入 set()，不做额外读取。
-    // 注意判断与写入之间不是原子事务，并发靠规则与最后写入生效（前端已用 saving 防重入）。
-    var precheck = state.isNew ? db.collection("blog_posts").doc(slug).get().then(function (d) {
-      if (d.exists) throw { code: "already-exists" };
-    }) : Promise.resolve();
-    // 先预检，再 set() 整篇写入（不是 update，所以新文档也能写）。
-    precheck.then(function () {
-      return db.collection("blog_posts").doc(slug).set(data);
-    }).then(function () {
+    setSaving(true); setEditorStatus("saving", "保存中…", "正在写入后台，请稍等"); msg($("editorMsg"), "保存中…");
+    // 新建前用已加载的文章列表检查文档 id 是否已存在，已存在就抛 already-exists（保持与旧版一致的中文提示）；已存在文章直接保存。
+    // 注意判断与写入之间不是原子事务，并发靠后端最后写入生效（前端已用 saving 防重入）。
+    var exists = state.isNew && state.docs.some(function (x) { return x.__id === slug; });
+    var req = exists ? Promise.reject({ code: "already-exists" }) : apiJson("/api/owner/blog/save", "POST", data);
+    // 后端整篇写入（createdAt 保留原值，updatedAt 写服务器时间戳）。
+    req.then(function () {
       // 写成功：slug 从此锁定（isNew=false、slugTouched=true），清除 dirty；接着重新加载列表取回带服务器时间戳的新文档。
       state.isNew = false; state.editingSlug = slug; state.slugTouched = true; state.dirty = false;
       return loadPosts();
@@ -1130,31 +1162,31 @@
       renderOverview();
     }).catch(function (e) {
       setSaving(false);
-      // 任何一步失败（预检、写入、刷新）都恢复按钮；控制台留一行便于排查，界面只显示 friendlyError 的中文提示，不暴露英文堆栈。
+      // 任何一步失败（写入、刷新）都恢复按钮；控制台留一行便于排查，界面只显示中文提示，不暴露英文堆栈。
       console.warn("[owner] post save failed:", (e && (e.code || e.message)) || "unknown");
       setEditorStatus("error", "保存失败", "修改还在表单里；看下方原因后重试");
-      msg($("editorMsg"), friendlyError(e, "保存文章"), "owner-msg--error");
+      msg($("editorMsg"), e && e.code === "already-exists" ? friendlyError(e, "保存文章") : apiErrorText(e, "保存文章"), "owner-msg--error");
     });
   }
 
   /**
-   * 从文章列表删除一篇文章：先 askConfirm 二次确认，同意后调用 Firestore 的 delete()（文档 id 为文章 slug）。
+   * 从文章列表删除一篇文章：先 askConfirm 二次确认，同意后调用 POST /api/owner/blog/delete（slug 为文章文档 id）。
    * @param {string} id 文档 id（slug）；@param {string} title 提示里显示的文章名（缺省用 id）
    * @returns {void}；副作用：弹确认框；成功时若正编辑该篇先 leaveEditor()，再 loadPosts() 刷新列表并显示「已删除，正在刷新列表…」；
-   *   失败把中文错误写到 #editorMsg。真正能否删除由 firestore.rules 判断；删除不可恢复。
+   *   失败把中文错误写到 #editorMsg。真正能否删除由后端鉴权与 scope 校验；删除不可恢复。
    */
   function askDelete(id, title) {
     askConfirm("确定删除《" + (title || id) + "》吗？删除后不能恢复。", "删除").then(function (ok) {
       if (!ok) return;
       if (!state.isOwner) return;
-      // 用户已确认：直接按文档 id 删除；删除不可恢复，此处不再二次确认。
-      db.collection("blog_posts").doc(id).delete().then(function () {
+      // 用户已确认：按 slug 删除；删除不可恢复，此处不再二次确认。
+      apiJson("/api/owner/blog/delete", "POST", { slug: id }).then(function () {
         // 若恰好正在编辑被删除的文章，先离开编辑器回到列表，避免继续编辑已不存在的文档。
         if (state.editingSlug === id) leaveEditor();
         loadPosts();
         $("postCount").textContent = "已删除，正在刷新列表…";
         if (state.user) $("postCount").setAttribute("role", "status");
-      }).catch(function (e) { msg($("editorMsg"), friendlyError(e), "owner-msg--error"); });
+      }).catch(function (e) { msg($("editorMsg"), apiErrorText(e, "删除文章"), "owner-msg--error"); });
     });
   }
 
@@ -1375,22 +1407,22 @@
     state.annDirty = false; annPreview();
   }
   /**
-   * 从 Firestore 读取当前公告并回填表单；文档不存在时退回 site-config.js 的 SITE_ANNOUNCEMENT 默认值。
+   * 通过 POST /api/owner/announcement/get 读取当前公告并回填表单；文档不存在时退回 site-config.js 的 SITE_ANNOUNCEMENT 默认值。
    * @param {boolean} showMsg 是否在成功后显示「已重置为已保存的内容。」（重置按钮传 true，首次加载传 false）
    * @returns {Promise<void>}；副作用：写 state.annSaved / annExists / annStatus（总览据此显示「线上已保存」或「内置默认」）、
    *   回填表单并刷新总览公告卡片；失败在 #annMsg 写中文错误并把徽章设为「读取失败」。只读，不写数据库。
    *   请求序号 annSeq 与身份代数 epoch 保证较晚返回的旧响应被丢弃。
    */
   function loadAnnouncement(showMsg) {
-    if (!state.isOwner || !db) return Promise.resolve();
+    if (!state.isOwner || !auth) return Promise.resolve();
     var epoch = state.epoch, seq = ++state.annSeq;
     state.annStatus = "loading"; state.annError = "";
     renderOverview();
-    return db.collection("site_announcement").doc("current").get().then(function (doc) {
+    return apiJson("/api/owner/announcement/get", "POST", {}).then(function (res) {
       if (epoch !== state.epoch || seq !== state.annSeq) return;
       // 有线上文档就以它为准（含站长刚保存的内容）；不存在（从未发布过公告）才用配置脚本里的默认公告。
-      if (doc.exists) {
-        var d = doc.data() || {}; state.annSaved = d; state.annExists = true; state.annStatus = "ok"; fillAnnouncement(d);
+      if (res && res.exists && res.announcement) {
+        var d = res.announcement; state.annSaved = d; state.annExists = true; state.annStatus = "ok"; fillAnnouncement(d);
       } else {
         var fallback = window.SITE_ANNOUNCEMENT || {};
         state.annSaved = fallback; state.annExists = false; state.annStatus = "ok"; fillAnnouncement(fallback);
@@ -1401,20 +1433,20 @@
       if (showMsg) msg($("annMsg"), "已重置为已保存的内容。");
     }).catch(function (e) {
       if (epoch !== state.epoch || seq !== state.annSeq) return;
-      state.annStatus = "error"; state.annError = "读取公告失败：" + friendlyError(e);
+      var why = apiErrorText(e, "读取公告");
+      state.annStatus = "error"; state.annError = why;
       setAnnStatus("error", "读取失败");
-      msg($("annMsg"), "读取公告失败：" + friendlyError(e), "owner-msg--error");
+      msg($("annMsg"), why, "owner-msg--error");
       renderOverview();
     });
   }
   /**
-   * 校验并保存公告到 Firestore 的 site_announcement/current（字段：enabled、id、text、pages、links、updatedAt，及旧字段镜像 link/linkText；绝不写 level）。
+   * 校验并通过 POST /api/owner/announcement/save 保存公告（后端写 site_announcement/current：enabled、id、text、pages、links、updatedAt 及旧字段镜像 link/linkText；绝不写 level）。
    * @returns {void}；副作用：校验失败在 #annMsg 写中文错误（链接出错时聚焦对应网址框）；保存期间禁用 #saveAnnBtn/#resetAnnBtn 并把徽章设为「保存中…」；
    *   成功更新 state.annSaved、annExists、清除 annDirty、徽章「已保存」并刷新总览公告卡片；失败恢复按钮、徽章「保存失败」并显示中文错误。
    * 规则：ID 不能为空、最长 80（紧急公告的 urgent- 前缀也计入）、不能以空格开头；普通/紧急级别通过 id 前缀体现，数据里不新增字段（现有 Firestore 规则白名单严格）；
    *   每行链接必须过 annLinkOk，空网址行直接忽略；链接行号按所有行（含空行）计数；
-   *   保存时同时把第一条镜像到旧字段 link/linkText 兼容旧缓存与旧外壳；没有链接不写旧字段；updatedAt 用服务器时间戳。
-   *   真正的写权限由 firestore.rules 的 isOwner() 判断，失败时显示 friendlyError 的中文提示。
+   *   请求只发送白名单字段，第一条链接的镜像字段与 updatedAt 由后端生成；真正的写权限由后端校验，失败时显示中文提示。
    */
   function saveAnnouncement() {
     if (state.annSaving) return;
@@ -1436,19 +1468,18 @@
       }
       links.push({ url: rows[i].url, text: rows[i].text });
     }
-    // 组装文档：以 links 数组保存全部链接；同时把第一条镜像到旧字段 link/linkText（只有链接文字非空才写 linkText），兼容旧缓存页面与旧外壳读取。
-    var data = { enabled: $("aEnabled").checked, id: id, text: text, pages: $("aPages").value === "home" ? "home" : "all", links: links, updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
-    if (links.length) { data.link = links[0].url; if (links[0].text) data.linkText = links[0].text; }
+    // 组装请求体：只含可编辑字段（links 数组）；旧字段 link/linkText 镜像与 updatedAt 由后端保存时生成。
+    var data = { enabled: $("aEnabled").checked, id: id, text: text, pages: $("aPages").value === "home" ? "home" : "all", links: links };
     // 提交中禁用保存/重置按钮防重复点击并显示「保存中…」；成功后恢复按钮、更新 annSaved 并清除未保存标记，失败恢复按钮并显示中文错误。
     var btn = $("saveAnnBtn"), resetBtn = $("resetAnnBtn");
     state.annSaving = true;
     btn.disabled = true; if (resetBtn) resetBtn.disabled = true;
     setAnnStatus("saving", "保存中…");
     msg($("annMsg"), "保存中…");
-    db.collection("site_announcement").doc("current").set(data).then(function () {
+    apiJson("/api/owner/announcement/save", "POST", data).then(function (res) {
       state.annSaving = false;
       btn.disabled = false; if (resetBtn) resetBtn.disabled = false;
-      state.annDirty = false; state.annSaved = data; state.annExists = true; state.annStatus = "ok";
+      state.annDirty = false; state.annSaved = (res && res.announcement) || data; state.annExists = true; state.annStatus = "ok";
       setAnnStatus("saved", "已保存");
       renderOverview();
       msg($("annMsg"), "公告已保存为" + (urgent ? "紧急公告" : "普通公告") + "。刷新首页/博客页面即可看到新的公告。", "owner-msg--ok");
@@ -1457,7 +1488,7 @@
       btn.disabled = false; if (resetBtn) resetBtn.disabled = false;
       setAnnStatus("error", "保存失败");
       console.warn("[owner] announcement save failed:", (e && (e.code || e.message)) || "unknown");
-      msg($("annMsg"), friendlyError(e, "保存公告"), "owner-msg--error");
+      msg($("annMsg"), apiErrorText(e, "保存公告"), "owner-msg--error");
     });
   }
 
@@ -1961,9 +1992,9 @@
       askConfirm("确定删除《" + ($("pTitle").value || state.editingSlug) + "》吗？删除后不能恢复。", "删除").then(function (ok) {
         if (!ok) return;
         if (!state.isOwner) return;
-        db.collection("blog_posts").doc(state.editingSlug).delete().then(function () {
+        apiJson("/api/owner/blog/delete", "POST", { slug: state.editingSlug }).then(function () {
           leaveEditor(); loadPosts(); $("postCount").textContent = "已删除，列表已刷新。";
-        }).catch(function (e) { msg($("editorMsg"), friendlyError(e), "owner-msg--error"); });
+        }).catch(function (e) { msg($("editorMsg"), apiErrorText(e, "删除文章"), "owner-msg--error"); });
       });
     });
     // 文章表单任意输入：标脏（更新状态徽章）+ 下一帧刷新预览；若是新建文章、还没手改过 slug、且正在编辑标题，就跟着标题自动生成 slug（slugify 结果为空时用 autoSlug 兜底）。

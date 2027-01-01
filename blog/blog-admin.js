@@ -1,8 +1,8 @@
 /* ============================================================================
  * 文件：blog/blog-admin.js —— 博客列表/文章页的「站长快捷操作」（2026-12-24）
  * 作用：站长登录后，在 Firestore 动态文章卡片和文章页显示「编辑 / 改时间 / 删除」按钮。
- * 权限：未登录、游客、非站长、邮箱未验证的站长完全不创建按钮；删除请求带 Firebase ID Token，
- *       真正是否允许删除仍由 firestore.rules 判断，前端隐藏只是体验层。
+ * 权限：未登录、游客、非站长、邮箱未验证的站长完全不创建按钮；删除请求带 Firebase ID Token 调用站长后台
+ *       POST /api/owner/blog/delete，真正是否允许删除由后端校验站长身份（或 owner:blog.write scope），前端隐藏只是体验层。
  * 加载：Firebase Auth SDK 按需动态加载（不阻塞博客正文/动态文章读取；SDK 加载失败时只是不显示按钮）。
  * 依赖：firebase-config.js、window.SITE_OWNER_UID、window.BlogTime；编辑/改时间跳到 /owner/?post=slug（改时间加 &focus=date）。
  * ========================================================================== */
@@ -11,17 +11,16 @@
  *   · 依赖：window.FIREBASE_CONFIG（apiKey、projectId）、window.SITE_OWNER_UID、window.BlogTime（不直接调用，由页面显示时间用）；
  *     DOM：#blogList、#livePost 或 article.blog-article，以及删除后 blog.js 提供的 window.MM_BlogRefresh。
  *   · 主要流程：DOM 就绪 → 按需加载 Firebase Auth SDK → 初始化 → 订阅登录状态（严格判断站长 UID 与邮箱已验证）
- *     → 用 MutationObserver 监听动态文章与按钮注入 → 只给 data-source=firestore 的卡片/文章加按钮 → 删除走 REST + ID Token。
+ *     → 用 MutationObserver 监听动态文章与按钮注入 → 只给 data-source=firestore 的卡片/文章加按钮 → 删除走站长后台 API + ID Token。
  *   · 修改注意：权限判断（uid 相等且 emailVerified === true）三处要保持一致，不能放宽；改本文件后同步引用页 ?v= 与 sw.js CACHE_NAME。
  * ========================================================================== */
 (function () {
   "use strict";
   // 缺少 Firebase 配置或站长 UID 时直接退出（没有可用的判断依据，宁可不显示按钮）。
-  // KEY 是 URL 编码的 API Key；DOCS_BASE 是 blog_posts 集合的 REST 地址，删除时拼上 encodeURIComponent(slug)。
+  // DELETE_API 是站长后台删除文章接口完整地址（POST {slug}，Bearer 当前站长 ID Token）。
   var cfg = window.FIREBASE_CONFIG;
   if (!cfg || !window.SITE_OWNER_UID) return;
-  var KEY = encodeURIComponent(cfg.apiKey);
-  var DOCS_BASE = "https://firestore.googleapis.com/v1/projects/" + cfg.projectId + "/databases/(default)/documents/blog_posts/";
+  var DELETE_API = "https://maomao-admin-api.onrender.com/api/owner/blog/delete";
   // auth：Firebase Auth 实例；currentUser：当前登录用户；isOwner：是否「站长 UID 且邮箱已验证」，所有按钮显示都以它为前提。
   // toastTimer / scanTimer：提示条自动隐藏与 DOM 扫描的定时器句柄（再次触发时先清旧的，避免堆叠）；booted：防止重复启动。
   var auth, currentUser = null, isOwner = false, toastTimer = null, scanTimer = null, booted = false;
@@ -94,15 +93,15 @@
     // 失去站长身份（退出、切换账号、邮箱不再已验证）时移除页面上的全部快捷按钮；幂等，按钮不存在时什么也不做。
     function removeActions() { Array.prototype.forEach.call(document.querySelectorAll(".blog-admin-actions"), function (n) { n.remove(); }); }
 
-    // 真正删除：用当前登录用户的 ID Token 调 REST（Firestore 安全规则仍会校验 isOwner()）
+    // 真正删除：用当前登录用户的 ID Token 调站长后台接口（后端校验站长身份或 owner:blog.write scope）
     /**
      * 真正删除一篇 Firestore 动态文章（只由列表卡片 / 动态文章页的站长快捷按钮调用）。
      * @param {string} slug 文档 id（= slug）；空值直接返回
      * @param {string} title 弹窗与提示里显示的文章名
      * @param {{btn?:HTMLButtonElement, card?:HTMLElement, article?:HTMLElement}} opts 要禁用/恢复的按钮与要移除的卡片
      * @returns {undefined} 不返回 Promise 给调用方（空 slug 时同步返回）。
-     * 副作用：window.confirm 二次确认 → 取当前用户 ID Token → 发 DELETE 请求 → 成功时移除卡片或跳回列表、调用 MM_BlogRefresh；
-     *   失败时恢复按钮并把中文原因写进 toast。真正的权限由 firestore.rules 的 isOwner() 强制，前端隐藏只是体验。
+     * 副作用：确认弹窗 → 取当前用户 ID Token → 发 POST /api/owner/blog/delete → 成功时移除卡片或跳回列表、调用 MM_BlogRefresh；
+     *   失败时恢复按钮并把中文原因写进 toast。真正的权限由后端校验，前端隐藏只是体验。
      */
     async function deletePost(slug, title, opts) {
       if (!slug) return;
@@ -117,10 +116,15 @@
       }
       if (!ok) return;
       if (opts.btn) { opts.btn.disabled = true; opts.btn.textContent = "删除中…"; }
-      // 用当前登录用户的 ID Token（Firebase 签发的身份令牌）作 Bearer 凭据；SDK 会在过期前自动刷新。规则还会核对 UID 与邮箱验证状态。
-      // REST 的 DELETE 直接删文档；注意不经过站长中心，也不受静态文章影响（静态文章没有这些按钮）。
+      // 用当前登录用户的 ID Token（Firebase 签发的身份令牌）作 Bearer 凭据；SDK 会在过期前自动刷新，后端会核对站长身份。
+      // 请求体只含 slug；后端 Admin SDK 删除 blog_posts/<slug> 文档；静态文章没有这些按钮。
       currentUser.getIdToken().then(function (token) {
-        return fetch(DOCS_BASE + encodeURIComponent(slug) + "?key=" + KEY, { method: "DELETE", headers: { Authorization: "Bearer " + token } });
+        return fetch(DELETE_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+          body: JSON.stringify({ slug: slug }),
+          cache: "no-store"
+        });
       // 根据 HTTP 状态处理：成功就把界面同步到删除后的状态，失败就把状态码翻成中文异常交给下一个 catch。
       }).then(function (res) {
         if (res.ok) {
@@ -136,10 +140,12 @@
           toast("已删除《" + (title || slug) + "》");
           return;
         }
-        // 401/403：未登录、Token 过期、邮箱未验证或不是站长；404：文档已不存在。其它状态原样报数字，便于排查。
+        // 401/403：未登录、Token 过期、邮箱未验证或不是站长；404：文档已不存在。其它状态优先显示后端中文错误。
         if (res.status === 403 || res.status === 401) throw new Error("当前账号没有删除权限（或登录/邮箱验证已过期）");
         if (res.status === 404) throw new Error("文章不存在，可能已经被删除");
-        throw new Error("服务器返回 " + res.status);
+        return res.json().catch(function () { return null; }).then(function (body) {
+          throw new Error((body && typeof body.error === "string" && body.error) || ("服务器返回 " + res.status));
+        });
       // 统一失败处理：恢复删除按钮的可用状态与文字，把 err.message 拼成中文提示（没有 message 的网络异常给兜底文案）。
       }).catch(function (err) {
         if (opts.btn) { opts.btn.disabled = false; opts.btn.textContent = "删除"; }
@@ -211,7 +217,7 @@
     // 动态文章由 dynamic.js 异步插入/填充，所以监听 DOM 变化；自身插入按钮后 scan 会发现已存在而停止。
     if (window.MutationObserver) new MutationObserver(scheduleScan).observe(document.documentElement, { childList: true, subtree: true });
     // 订阅登录状态变化（登录/退出/切换账号/Token 刷新/邮箱验证刷新）：只有 uid 严格等于站长 UID 且 emailVerified === true 才显示按钮；
-    // 其它情况一律视为无权限并移除按钮。这只是体验层，删除请求最终仍由 Firestore 规则校验。
+    // 其它情况一律视为无权限并移除按钮。这只是体验层，删除请求最终仍由后端站长接口校验。
     auth.onAuthStateChanged(function (user) {
       currentUser = user || null;
       // 统一站长判定：site-config.js 的 MMOwner.isOwner（真实 User、UID 相等、邮箱已验证）；缺失时保留同款兜底。
