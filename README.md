@@ -187,7 +187,7 @@
 | `solar-system/` | 太阳系 3D 交互页（Canvas 2D 手写 3D）与 `textures/` 贴图（来源署名见页面与 `NOTICE.md`） |
 | `scripts/` | `build-blog.mjs`、`generate_icons.py` + `generate_icons_v16.py`（114 枚图标，含井字棋与 4 款新游戏；`--only` 单枚重画）、`generate_snake_assets.py`、`generate_fish_assets.py`、`generate_share_cards.py`（25 张分享卡；`--only` 单张重画）、`generate_game_sfx.py`（新 4 款专属原创合成音效 38 个，固定种子 20261229；旧 55 个不重生成；可 `verify` 并生成仓库外证据包） |
 | `assets/` | 原创图标 `icons/`（**112 PNG**）、游戏原创素材 `games/snake/`（18）与 `games/fish/`（16）、分享卡 `share/`（**25 张** 1200×630；新增 `og-airplane/monopoly/junqi/xiangqi.png`）、`readme-tagline.svg`、`speedtest.bin` 等 |
-| `docs/` | [开发入门](./docs/开发入门.md)、[代码注释说明](./docs/代码注释说明.md)、[原创图标说明](./docs/原创图标说明.md)、[游戏原创美术说明](./docs/游戏原创美术说明.md)、[游戏音效与真人口径](./docs/游戏音效与真人口径.md)、[联机游戏说明](./docs/联机游戏说明.md)、[站长中心说明](./docs/owner-center.md)、[Firestore 规则](./docs/firestore-rules.md) 与 [测试用例](./docs/firestore-rules-cases.md)、[语录核对表](./docs/quotes.md) |
+| `docs/` | [开发入门](./docs/开发入门.md)、[代码注释说明](./docs/代码注释说明.md)、[原创图标说明](./docs/原创图标说明.md)、[游戏原创美术说明](./docs/游戏原创美术说明.md)、[游戏音效与真人口径](./docs/游戏音效与真人口径.md)、[联机游戏说明](./docs/联机游戏说明.md)、[站长中心说明](./docs/owner-center.md)、[Firestore 规则](./docs/firestore-rules.md) 与 [测试用例](./docs/firestore-rules-cases.md)、[语录核对表](./docs/quotes.md)、[Cloudflare 全量请求日志](./docs/cloudflare-access-log.md) |
 | `music/`、`photoz/`、`app/`、`manifest.json`、`sitemap.xml`、`robots.txt`、`CNAME`、`LICENSE`、`NOTICE.md` | 音乐说明（不托管音频）、相册图片、旧版应用版本信息、PWA 清单、站点地图、爬虫规则、自定义域、许可与第三方声明 |
 
 <details>
@@ -219,6 +219,7 @@
 ├── js/mm-transitions.js · js/owner-welcome.js · owner-welcome.css · js/online-client.js · js/online-login.js · js/game-sfx.js（v2）
 ├── sfx/                    # 93 个原创合成 MP3：旧 55 个 + 新 4 款 38 个（airplane/monopoly/junqi/xiangqi）
 ├── docs/                   # 开发入门、代码注释说明、原创图标说明、游戏原创美术说明、游戏音效与真人口径、联机游戏说明、站长中心、Firestore 规则与用例、quotes
+├── cloudflare/maomaowang-access-log/  # Cloudflare Worker：maomaowang.top/* 边缘全量请求日志（worker.js、schema.mjs、wrangler.toml、query.mjs、worker.test.mjs）
 ├── scripts/build-blog.mjs  # Markdown 静态博客生成器
 ├── scripts/generate_icons.py          # 114 枚「星屑软陶徽章」原创图标生成脚本（Pillow，可单枚重画）
 ├── scripts/generate_snake_assets.py   # 贪吃蛇 18 张原创 PNG 生成脚本（含 joint.png，Pillow，可输出仓库外预览）
@@ -301,6 +302,7 @@ python3 -m http.server 3000 --bind 127.0.0.1
 | 排行榜 / 管理页 | `games/ranking.html`、`admin.html`、`allplayers.html`、`users.html`、`contact-manager.html`、`tts.html` | 依赖 Firestore / 后台 API 与权限规则，不要改接口字段；`ranking.html` 上方是原本地 9 款榜（Firestore `scores`），下方「联机胜场」是独立分区（后端 `GET /api/online/leaderboard`），两者数据/样式/含义不要混用 |
 | 站长中心 / 蜜罐看板 | `owner/index.html`、`owner/owner.js`、`owner/owner.css`、`owner/honeypot.*` | 使用说明见 `docs/owner-center.md`；蜜罐注释只写公开行为，不写后端内部细节 |
 | 访问日志 / 访问记录 / 安全分析 | `visit-log.js`（全站公开页采集）、`owner/visit-log.js`（两处后台共用组件：风险徽标/安全概览/IP 详情）、`owner/visit-log.css`、`owner/owner-nav.js`（告警角标）、`maomao-admin-api/index.js` 的 `/api/visit-log/*` | 采集字段前后端白名单必须同步；风险阈值/样本上限/webhook 环境变量见后端 README；风险只提醒不封禁；后台页面 `/owner/`、`/old-admin/` 不记录；规则/字段/风险规则见 `docs/owner-center.md` |
+| Cloudflare 全量请求日志 | `cloudflare/maomaowang-access-log/worker.js`、`schema.mjs`、`wrangler.toml`、`query.mjs`、`worker.test.mjs` | 独立 Worker 只挂 `maomaowang.top/*`（`request_limit_fail_open=true`），原样回源 + 异步写 Analytics Engine；不改 `visit-log.js`/Firestore/`gate.js`/WAF/DNS/其它 Worker；字段、脱敏、免费额度、保留期与“Worker 之前被 Cloudflare 拦截的请求无日志”的缺口见 `docs/cloudflare-access-log.md`；仅站长用本地查询脚本只读查看 |
 | 留言箱与隐藏诱饵页 | `contact.js`、`old-admin/*` + 后台 API | 留言需登录；前端源码不含邮箱；不要写绕过限频 / 蜜罐的方法 |
 | 硬件 / 摄像头测试 | `hardware-lab/`、`camera-test/`（各 `index.html`、`hardware.css`、`tests/` 15 页） | 两套目录独立维护；需要 HTTPS / `localhost` 与用户授权；保持“本机计算、不上传、不保存” |
 | 网页 TTS | `tts-web/index.html`、`app.js`、`tts-worker.js`、`tts-web/sw.js`；`php2lex.js` 只改数据区之外的代码 | `tts-web/sw.js` 的 `VERSION`（当前 `tts-web-v42`）独立于主站 SW；`PY_MAP` 与 `sherpa-onnx-*` 不要手改 |
