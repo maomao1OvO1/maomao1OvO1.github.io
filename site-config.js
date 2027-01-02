@@ -1,6 +1,6 @@
 /* =========================================================================
    文件：site-config.js —— 全站唯一运行模式开关，兼公告静态配置与站长 UID。
-   加载方：几乎所有页面在 <head> 最前面同步加载 /site-config.js?v=11，必须早于主题、外壳和页面脚本；
+   加载方：几乎所有页面在 <head> 最前面同步加载 /site-config.js?v=12，必须早于主题、外壳和页面脚本；
    主题首帧同步内联脚本、site-shell.js、login.js 等都读它写入的全局值。
    依赖：浏览器 location、localStorage、document。对外暴露 window.SITE_MODE（解析后的 live / construction）、
    window.SITE_IS_LOCAL（是否本地预览）、window.SITE_OWNER_UID（站长 Firebase UID，配合邮箱已验证判断 owner）、
@@ -377,7 +377,7 @@ window.SITE_ANNOUNCEMENT = {
   //   @view-transition { navigation: auto; }
   // 让同源整页跳转/后退前进由浏览器原生做快照过渡：旧画面淡出微移、新画面从下方淡入，
   // 共享顶栏/页脚用命名组保持稳定（动画定义在 site-system.css 末尾）。
-  // 不支持的浏览器：这里不注入任何东西，js/mm-transitions.js 走原来的 JS 淡出→导航→CSS 淡入。
+  // 不支持或减弱动效的浏览器：这里不注入任何东西，js/mm-transitions.js 按能力显示加载遮罩并走基础淡出→导航→CSS 淡入。
   // 减弱动效：不启用原生过渡，直接导航（避免快照动画）；个别浏览器若在加载后才切减弱动效，
   //   site-system.css 里的 reduced-motion 规则也会把快照动画关闭。
   // 调试/回退开关：页面加载前设 window.MM_FORCE_PAGE_FADE = true 可强制使用 JS 淡入淡出基础方案。
@@ -438,7 +438,7 @@ window.SITE_ANNOUNCEMENT = {
   }
 
   // 全站界面过渡（2026-12-26）：所有页面都在 <head> 先加载本文件，所以由这里统一下发共享过渡脚本，
-  // 不必逐页加 <script>。它负责站内跳转的淡出拦截和 window.MMTransition 内容切换助手；
+  // 不必逐页加 <script>。它负责站内跳转的加载遮罩、淡出拦截和 window.MMTransition 内容切换助手；
   // 整页淡入由 site-system.css 的 mmPageIn 动画独立完成，即使本脚本加载失败也不影响页面可见可用。
   // 2026-12-29 第十一轮：不再在 <head> 解析期立刻插入（会与首屏 CSS/字体/图片抢带宽）。
   // 改为 load 后第一个空闲帧再加载；后台标签延后到可见；省流量/慢网等第一次交互。
@@ -450,7 +450,7 @@ window.SITE_ANNOUNCEMENT = {
       loaded = true;
       try {
         var s = document.createElement("script");
-        s.src = "/js/mm-transitions.js?v=5";
+        s.src = "/js/mm-transitions.js?v=6";
         s.async = true;
         (document.head || document.documentElement).appendChild(s);
       } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }

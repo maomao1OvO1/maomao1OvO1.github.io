@@ -190,11 +190,11 @@ test('静态：改版资源与注释落位、旧版本引用全部同步', () =>
   assert.ok(!ownerJs.includes('ovNewPostBtn2'), 'owner.js 不应再绑定 ovNewPostBtn2');
   assert.match(ownerJs, /ovAnnToggle\.addEventListener\("click"/);
   assert.match(ownerJs, /function updateOvUpdatedAt\(\)/);
-  // 版本收口：SW 代次 167 / main.js 72。
-  assert.match(sw, /const CACHE_NAME = "maomao-v167";/);
-  assert.ok(sw.includes('/main.js?v=72'));
-  assert.ok(index.includes('main.js?v=72'));
-  assert.ok(read('main.js').includes('navigator.serviceWorker.register("/sw.js?v=167"'));
+  // 版本收口：SW 代次 168 / main.js 73。
+  assert.match(sw, /const CACHE_NAME = "maomao-v168";/);
+  assert.ok(sw.includes('/main.js?v=73'));
+  assert.ok(index.includes('main.js?v=73'));
+  assert.ok(read('main.js').includes('navigator.serviceWorker.register("/sw.js?v=168"'));
 });
 
 test('浏览器：小游戏大厅 1366/768/390/320 网格、筛选、徽章单行与亮暗主题', { skip: !PW, timeout: 180000 }, async () => {

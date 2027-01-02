@@ -61,7 +61,7 @@
 - 列表：名称、权限中文摘要、创建/有效期/最近使用/撤销时间、状态（有效/已撤销/已过期）；按名称、状态筛选；单个撤销、全部撤销均用 `MMDialog.confirm` 危险确认，取消不发请求；不使用原生 alert/confirm/prompt、不引入 emoji。
 
 ## 5. 部署顺序与回滚注意
-1. 后端当前构建 `sec-20270102-1`（全量请求日志与站长内容管理 API）；前端当前收口：`sw.js` `maomao-v167`、`main.js?v=72`、`site-shell.js?v=37`、`owner/owner.js?v=21`、`owner/owner.css?v=8`、`owner/owner-nav.js?v=7`、`owner/owner-admin.css?v=6`、`owner/api-tokens.js?v=2`、`owner/edge-log.js?v=1`、`owner/edge-log.css?v=1`、`blog/blog-admin.js?v=5`。Render 自动 `npm install` 安装现有依赖（本次未新增依赖）；全量请求日志使用 Render 环境变量 `CLOUDFLARE_AE_API_TOKEN`（仅 Account → Account Analytics → Read）、`CLOUDFLARE_ACCOUNT_ID`、可选 `CLOUDFLARE_AE_DATASET`（只写名称，值不进入前端或仓库；缺失时接口返回 503 未配置提示）。
+1. 后端当前构建 `sec-20270102-1`（全量请求日志与站长内容管理 API）；前端当前收口：`sw.js` `maomao-v168`、`main.js?v=73`、`site-config.js?v=12`、`js/mm-transitions.js?v=6`、`site-shell.js?v=37`、`owner/owner.js?v=21`、`owner/owner.css?v=8`、`owner/owner-nav.js?v=7`、`owner/owner-admin.css?v=6`、`owner/api-tokens.js?v=2`、`owner/edge-log.js?v=1`、`owner/edge-log.css?v=1`、`blog/blog-admin.js?v=5`。Render 自动 `npm install` 安装现有依赖（本次未新增依赖）；全量请求日志使用 Render 环境变量 `CLOUDFLARE_AE_API_TOKEN`（仅 Account → Account Analytics → Read）、`CLOUDFLARE_ACCOUNT_ID`、可选 `CLOUDFLARE_AE_DATASET`（只写名称，值不进入前端或仓库；缺失时接口返回 503 未配置提示）。
 2. **真实状态（据项目记录）**：站长已确认 Passkey 登录恢复、可进入站长中心（`sec-20261231-3` 修复后）；旧通行密钥删除修复（`2cbafad` / `sec-20261231-4`）已部署，但站长是否删除成功**尚未确认**；站长邮箱密码 provider **仍未移除**。
 3. 站长下一步：在「安全设置」用另一把 Passkey 删除旧 key 并确认列表；注册第二个 Passkey 或绑定 Google/GitHub 备用；再执行“移除站长邮箱密码登录”并完成系统验证；验证仅 Passkey 登录、刷新/重登、Google/GitHub 备用、旧会话失效、站长中心直写 Firestore；随后由有权限者在 Firebase 控制台发布 Firestore 规则（见 [`firestore-rules.md`](./firestore-rules.md)）。
 4. Token 创建/使用不影响站长浏览器 ID Token 与普通用户流程；如怀疑 Token 泄露，立即撤销单个或全部。**不要**在未验证前自动移除 password provider 或删除站长通行密钥。

@@ -9,7 +9,7 @@
    不是页面脚本：这里没有 window、document，写的是 self；它通过 Cache Storage（caches）
    保存响应，并能在 fetch 事件里截获本站页面发出的请求、决定从缓存还是网络返回。
    它和 localStorage、普通浏览器 HTTP 缓存是三套不同的东西。
-   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=167",
+   【被谁加载】首页末尾 main.js 注册：navigator.serviceWorker.register("/sw.js?v=168",
    { updateViaCache: "none" })。作用域默认是 /sw.js 所在的站点根目录，即只管本站同源请求。
    注册只在安全上下文（HTTPS 或 localhost）生效；注册失败 main.js 只打印日志，不影响页面。
    【主要流程】
@@ -27,7 +27,7 @@
        所以改了某个 JS/CSS 要递增“引用页”所写的 ?v=；改 site-shell.js、main.js 等也同理。
      - CACHE_NAME 是本 SW 的缓存仓库版本。递增它（例如 v114→v115）后，新 SW 的 install 会打开新仓库，
        activate 会删旧仓库，旧 URL/旧清单整体作废并重新预缓存 CORE_ASSETS。
-     - 注册 URL 的 /sw.js?v=167 与 CACHE_NAME "maomao-v167" 配套维护；CORE_ASSETS 里各资源的 ?v=
+     - 注册 URL 的 /sw.js?v=168 与 CACHE_NAME "maomao-v168" 配套维护；CORE_ASSETS 里各资源的 ?v=
        也要与该资源在页面里的引用版本一致。updateViaCache:"none" 只为绕过 Cloudflare 对 sw.js
        最长 4 小时的 HTTP 边缘缓存（站点曾踩坑）；它不能代替上述版本递增，也不自动刷新缓存仓库。
    【修改注意点】改注释不改缓存版本；改资源/策略时才递增 CACHE_NAME、?v= 与清单条目。
@@ -35,19 +35,19 @@
      回归首次访问、二次访问、断网/慢网与旧版本升级。不要往 CORE_ASSETS 塞大音频、第三方地址或
      可能 404 的路径——cache.addAll 只要有一项失败就会让安装失败。不要缓存 POST、跨域或分段响应。
    ============================================================================ */
-// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v167"。
-// 末尾 167 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=167 配套，改动时要成对递增。
-const CACHE_NAME = "maomao-v167";   /* 本代缓存内容（2027-01-02 界面改版）：小游戏大厅（games.html）与首页小游戏入口统一紧凑居中的 5/3/2/1 列网格；站长后台导航按 5 组重排（owner-nav.js v7 / owner-admin.css v6）；站长总览改为 KPI 状态行 + 内容面板 + 更多工具（owner.js v21 / owner.css v8）；同步 main.js v72、owner 各页 ?v= 与 SW 注册代次 ?v=167；status.json 仍不进缓存。 */
+// CACHE_NAME 是本 SW 所有预缓存与运行时缓存的唯一仓库名，当前 "maomao-v168"。
+// 末尾 168 是缓存代次，不是网页或文件内容版本；与 main.js 注册地址里的 ?v=168 配套，改动时要成对递增。
+const CACHE_NAME = "maomao-v168";   /* 本代缓存内容：全站页面切换加载遮罩接入 —— js/mm-transitions.js v6 在原生 View Transitions 与基础淡出两条路径统一显示 #mm-page-loader 并约 180ms 后导航；加载 GIF（assets/gif/page-loader.gif?v=1）由 mm-transitions.js 预取后走运行时缓存，不列入 CORE_ASSETS；同步 site-config.js v12、main.js v73 与 SW 注册代次 ?v=168；status.json 仍不进缓存。 */
 
 // 预缓存（install 阶段就提前取回并存好）的核心资源清单。
 // 每一项都是同源完整 URL，带 ?v= 的条目要跟对应页面引用版本、各资源自身版本管理保持一致；
-// Cache 按完整 URL 区分条目，所以 /main.js?v=72 与旧引用 /main.js?v=24 是两个不同的键。
+// Cache 按完整 URL 区分条目，所以 /main.js?v=73 与旧引用 /main.js?v=72 是两个不同的键。
 // cache.addAll 会逐个请求并存入当前缓存仓库；任一项失败（断网、404、跨域拒绝）整个安装会失败，
 // 因此这里只列站点根目录下稳定存在的页面、样式、脚本与图标，不放大音频或外部链接。
-// 清单规模核对（按本文件当前数组逐项数出）：共 30 项首屏外壳（含模板/骨架共享资源、象棋本地 AI 与 2 枚本轮补画站点图标）（首页/404/大厅 + 共享 CSS/JS + 站点图标/基础 favicon）。
+// 清单规模核对（按本文件当前数组逐项数出）：共 30 项首屏外壳（含模板/骨架共享资源、象棋本地 AI 与 2 枚站点图标）（首页/404/大厅 + 共享 CSS/JS + 站点图标/基础 favicon）。
 // 图标、游戏美术、分享卡、其余页面不再预缓存，由运行时静态资源分支按需缓存。每一项仍必须是站点根目录真实存在的资源，
 // 任一 404/版本号写错都会让整次 install 失败；发布收口 bump 某个共享资源 ?v= 时，要同步改这里的对应版本。
-const CORE_ASSETS = [                      // 预缓存清单（第十一轮：收敛为最小首屏外壳 21 项，图标/游戏素材/分享卡/游戏页/博客页全部改为运行时按需缓存）
+const CORE_ASSETS = [                      // 预缓存清单（最小首屏外壳 30 项；图标/游戏素材/分享卡/游戏页/博客页全部走运行时按需缓存）
     "/",
     "/index.html",
     "/404.html",                          // 离线兜底页 & 404 实测入口
@@ -57,11 +57,11 @@ const CORE_ASSETS = [                      // 预缓存清单（第十一轮：�
     "/site-system.css?v=29",              // 共享设计系统（第十二轮：顶栏 align-items:stretch 修复 + 按钮兜底仅作用非 gt-page；第十一轮页脚贴底）
     "/site-pages.css?v=23",               // 改版页面布局
     "/site-icons.css?v=4",                // 原创图标显示层（第十三轮：页内 alert 确认键改用 --mmg-neutral-* token，悬停回退 #6446AA）
-    "/site-config.js?v=11",               // 站点模式/主题 + 站长身份/过渡/访问日志的按需加载器
+    "/site-config.js?v=12",               // 站点模式/主题 + 站长身份/过渡（含加载遮罩脚本）/访问日志的按需加载器
     "/site-shell.js?v=37",                // 共享导航 / 抽屉 / 面包屑 / 页脚 / 公告（立即静态+后台超时刷新）
     "/site-icons.js?v=2",                 // MMIcon 图标助手
     "/passkey-client.js?v=1",             // 站长通行密钥/登录方式探测/API Token 客户端（登录门与站长中心共用；不存令牌）
-    "/main.js?v=72",                      // 首页交互脚本（SW 新版本提示；注册 /sw.js?v=167 由发布收口同步）
+    "/main.js?v=73",                      // 首页交互脚本（SW 新版本提示；注册 /sw.js?v=168 由发布收口同步）
     "/gate.js?v=6",                       // 站点门禁合集（设备提示 + 反爬）
     "/games/game-template.css?v=3",      // 13 游戏页统一页面模板样式（外壳/信息卡；按钮外观已迁到 game-buttons.css）
     "/games/game-buttons.css?v=3",       // 13 游戏页统一按钮几何 + 功能语义色板（第十三轮：去自绘图标/功能分色；按需缓存）
