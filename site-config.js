@@ -1,6 +1,6 @@
 /* =========================================================================
    文件：site-config.js —— 全站唯一运行模式开关，兼公告静态配置与站长 UID。
-   加载方：几乎所有页面在 <head> 最前面同步加载 /site-config.js?v=12，必须早于主题、外壳和页面脚本；
+   加载方：几乎所有页面在 <head> 最前面同步加载 /site-config.js?v=13，必须早于主题、外壳和页面脚本；
    主题首帧同步内联脚本、site-shell.js、login.js 等都读它写入的全局值。
    依赖：浏览器 location、localStorage、document。对外暴露 window.SITE_MODE（解析后的 live / construction）、
    window.SITE_IS_LOCAL（是否本地预览）、window.SITE_OWNER_UID（站长 Firebase UID，配合邮箱已验证判断 owner）、
@@ -450,7 +450,7 @@ window.SITE_ANNOUNCEMENT = {
       loaded = true;
       try {
         var s = document.createElement("script");
-        s.src = "/js/mm-transitions.js?v=6";
+        s.src = "/js/mm-transitions.js?v=7";
         s.async = true;
         (document.head || document.documentElement).appendChild(s);
       } catch (e) { /* 过渡脚本不可用时页面仍可正常使用（无淡出/内容切换动画） */ }

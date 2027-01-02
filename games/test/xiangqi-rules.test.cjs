@@ -665,7 +665,7 @@ test("模块为 UMD（Node require + 浏览器全局）且不依赖 DOM/计时�
 test("页面静态约束：共享资源版本、图标/OG、纯本地音效与无上报接入", () => {
     const html = readRepo("games/xiangqi.html");
     const required = [
-        '<script src="/site-config.js?v=12"></script>',
+        '<script src="/site-config.js?v=13"></script>',
         '<script defer src="/gate.js?v=6"></script>',
         '<script src="/site-shell.js?v=37" defer></script>',
         '<link rel="stylesheet" href="../bg.css?v=8">',

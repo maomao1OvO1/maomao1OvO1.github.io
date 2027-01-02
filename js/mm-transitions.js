@@ -2,12 +2,12 @@
  * 文件：js/mm-transitions.js —— 全站界面过渡与站内跳转加载遮罩。
  * 加载方：site-config.js 在页面 load 后空闲时动态注入；页面内联脚本/共享脚本交互时使用 window.MMTransition（先判空）。
  * 功能：1) 进页 mmPageIn（opacity .86→1，300ms，见 site-system.css）；
- *   2) 站内跳转：拦截普通左键站内链接，立即显示全屏遮罩 #mm-page-loader（中央 /assets/gif/page-loader.gif?v=1），
- *      按 nativeViewTransitions() 给 <html> 加 .mm-vt-preleave 或 .mm-leaving，约 180ms 后导航；旧页与遮罩保持到新页接管；
+ *   2) 站内跳转：拦截普通左键站内链接，立即显示全屏遮罩 #mm-page-loader（中央 /assets/gif/page-loader.gif?v=2，288×288 高清源图按 96px 显示），
+ *      按 nativeViewTransitions() 给 <html> 加 .mm-vt-preleave 或 .mm-leaving，显示遮罩后经一次 requestAnimationFrame 让出一帧绘制，下一帧立即导航（无固定延迟）；旧页与遮罩保持到新页接管；
  *   3) 页面内内容切换：window.MMTransition.swap/fadeIn/fadeOut（.mm-swap-* 与 .mm-fade-*）；减弱动效时不拦截、不建遮罩。
  * 依赖：site-system.css 的 .mm-leaving、.mm-vt-preleave、.mm-swap-*、.mm-fade-* 与 @keyframes；页面加载 GIF；
  *       window.MM_FORCE_PAGE_FADE=true 可强制基础淡出方案；window.MMTransitionMode.nativeViewTransitions 由 site-config.js 探测。
- * 修改注意：LEAVE_MS=180 后导航；clearLeaving() 在 pageshow/popstate/Esc/1.8 秒兜底隐藏遮罩、进度条，清 .mm-leaving/.mm-vt-preleave。
+ * 修改注意：不设固定延迟，显示遮罩后只等一次 rAF 让出一帧绘制即导航；clearLeaving() 在 pageshow/popstate/Esc/1.8 秒兜底隐藏遮罩、进度条、清 pending，并清 .mm-leaving/.mm-vt-preleave。
  *   只拦截普通左键、无修饰键、无 download、非新窗口、同源、非同页锚点/同页查询的 <a>；hash 锚点、javascript:/mailto:/tel:/sms:、
  *   外链与按钮交回浏览器/页面处理。改本文件后同步递增 site-config.js 的页面引用 ?v=、其内 mm-transitions.js 的 ?v= 与 sw.js 的 CACHE_NAME/CORE_ASSETS。
  * ========================================================================== */
@@ -34,12 +34,12 @@
   }
 
   /* ------------------------------------------------------------------------
-   * 一、整页离开淡出（站内普通链接点击）
-   * LEAVE_MS：点击后等待再导航的毫秒数；对应 CSS 离开过渡 200ms 的尾段（不拖慢跳转）。
+   * 一、整页离场反馈（站内普通链接点击）
+   * 无固定延迟：阻止默认导航并显示遮罩/进度条、加对应离场类后，只请求一次 requestAnimationFrame
+   * 让浏览器画出遮罩，下一帧立即导航；不等待 CSS 淡出结束，也不设置最小展示时长。
    * ---------------------------------------------------------------------- */
-  var LEAVE_MS = 180;
   var leaving = false;
-  var leaveTimer = 0;
+  var leaveRaf = 0;
   var leaveWatchdog = 0;
   var originHref = location.href;
 
@@ -136,12 +136,12 @@
 
   /* ------------------------------------------------------------------------
    * 一·五·二、全屏页面加载遮罩（#mm-page-loader）
-   * 站内普通链接点击后立即显示：夜紫半透明遮罩 + 中央 96×96（≤520px 为 80×80）加载 GIF。
+   * 站内普通链接点击后立即显示：夜紫半透明遮罩 + 中央 288×288 高清 GIF 按 96px 显示（≤520px 时 80×80）。
    * 样式只注入一次，节点懒创建并复用；挂在 <html> 下，避免受 .mm-leaving 对 body 的 opacity/transform 影响。
    * 顶部 3px 进度条 z-index 2147483000 高于遮罩 2147482990，保持显示在其上方。
    * 减弱动效（prefers-reduced-motion）下不创建节点、不延迟导航；脚本加载后预取 GIF，首次跳转可立即显示。
    * ---------------------------------------------------------------------- */
-  var PAGE_LOADER_SRC = "/assets/gif/page-loader.gif?v=1";
+  var PAGE_LOADER_SRC = "/assets/gif/page-loader.gif?v=2";
   var pageLoaderEl = null;
   var pageLoaderPrefetch = null;
   /** 注入加载遮罩最小样式（只插一次；[hidden] 强制 display:none，避免被 display:flex 覆盖）。 */
@@ -192,7 +192,7 @@
     pageLoaderEl = el;
     return el;
   }
-  /** 立即显示全屏加载遮罩（懒创建、复用节点，并触发一次布局）；不负责导航定时器，由点击流程安排延迟。 */
+  /** 立即显示全屏加载遮罩（懒创建、复用节点，并触发一次布局）；不负责导航调度，点击流程在显示后只等一次 rAF 即导航。 */
   function showPageLoader() {
     try {
       var el = ensurePageLoader();
@@ -213,15 +213,19 @@
       pageLoaderPrefetch = img;
     } catch (e) { /* 预取失败时首次跳转仍会正常请求图片 */ }
   }
-  /** 清理离场状态：隐藏加载遮罩与进度条、恢复页面可点可见、取消离场定时器；pageshow/popstate/Esc/1.8 秒兜底都会调用。 */
+  /** 清理离场状态：隐藏加载遮罩与进度条、清除 pending、恢复页面可点可见、取消待执行的离场帧/兜底定时器；pageshow/popstate/Esc/1.8 秒兜底都会调用。 */
   function clearLeaving() {
     leaving = false;
-    if (leaveTimer) { clearTimeout(leaveTimer); leaveTimer = 0; }
+    if (leaveRaf) {
+      if (window.cancelAnimationFrame) window.cancelAnimationFrame(leaveRaf);
+      leaveRaf = 0;
+    }
     if (leaveWatchdog) { clearTimeout(leaveWatchdog); leaveWatchdog = 0; }
     try { root.classList.remove("mm-vt-preleave"); } catch (e) { /* ignore */ }
     try { root.classList.remove("mm-leaving"); } catch (e) { /* ignore */ }
     hidePageLoader();
     hideNavProgress();
+    clearPendingNav();
     originHref = location.href;
   }
   // bfcache（浏览器后退/前进直接恢复内存里的旧页面）或普通加载完成时，必须清掉 mm-leaving，避免停在透明。
@@ -259,8 +263,9 @@
         (url.pathname === "/" && location.pathname === "/index.html")) return; // 根路径与 /index.html 视为同一首页
     if (reduced()) return;                                  // 减弱动效：不创建遮罩、不延迟导航，直接放行
     // 站内跨页跳转：原生 View Transitions 可用与不可用两条路径统一处理——
-    // 先阻止默认导航并立即显示全屏遮罩（旧页保留在遮罩下方），约 LEAVE_MS 后导航；
-    // 原生路径沿用 .mm-vt-preleave 轻预览，基础路径沿用 .mm-leaving 淡出；新页面首次绘制后自然接管。
+    // 先阻止默认导航并立即显示全屏遮罩（旧页保留在遮罩下方）；原生路径沿用 .mm-vt-preleave 轻预览，
+    // 基础路径沿用 .mm-leaving 淡出；不设固定延迟，只用一次 requestAnimationFrame 让浏览器画出遮罩，
+    // 下一帧立即导航，新页面首次绘制后自然接管。
     e.preventDefault();
     leaving = true;
     originHref = location.href;
@@ -273,10 +278,15 @@
       try { root.classList.add("mm-leaving"); } catch (err) { /* ignore */ }
     }
     var targetHref = url.href;
-    leaveTimer = setTimeout(function () {
-      leaveTimer = 0;
+    if (typeof window.requestAnimationFrame === "function") {
+      leaveRaf = window.requestAnimationFrame(function () {
+        leaveRaf = 0;
+        if (!leaving) return;
+        location.href = targetHref;
+      });
+    } else {
       location.href = targetHref;
-    }, LEAVE_MS);
+    }
     // 兜底：如果 1.8 秒后仍停在同一页面（导航被浏览器取消/拦截、下载失败等），恢复原样并清 pending，不卡在遮罩或半透明。
     leaveWatchdog = setTimeout(function () {
       leaveWatchdog = 0;
@@ -448,6 +458,7 @@
     fadeIn: fadeIn,
     fadeOut: fadeOut,
     navProgress: { show: showNavProgress, hide: hideNavProgress },
-    durations: { out: OUT_MS, in: IN_MS, leave: LEAVE_MS }
+    // 页面内过渡时长；leave 固定为 0（无固定延迟，站内跳转只在显示遮罩后让出一帧绘制即导航）。
+    durations: { out: OUT_MS, in: IN_MS, leave: 0 }
   };
 })();

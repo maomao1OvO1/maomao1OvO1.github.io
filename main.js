@@ -14,7 +14,7 @@
  * =================================================================
  */
 /* ----------------------------------------------------------------------------
-   【当前实际加载与分工】首页 index.html 在文末以 <script defer src="./main.js?v=73"></script> 加载（页面切换加载遮罩接入：同步 site-config.js v12、js/mm-transitions.js v6 与 SW 注册代次），
+   【当前实际加载与分工】首页 index.html 在文末以 <script defer src="./main.js?v=74"></script> 加载（页面切换加载遮罩优化：去掉固定延迟，显示遮罩后单次 rAF 即导航；同步 site-config.js v13、js/mm-transitions.js v7 与 SW 注册代次），
    defer 让浏览器先解析完 HTML，再在执行前按文档顺序运行；其他页面是否引用要以各自页面为准。
 本文件不实现登录弹窗、AI 余额查询或公告回退：登录弹窗在 login.js，AI 余额的 checkBalance()/
    clearTokensState() 在 tokens.js（由 js/home/04-lazy-load-weather-tokens.js 在 window load 后异步引入），
@@ -26,8 +26,8 @@
    【主要流程】恢复主题并接管切换 → 头像连点彩蛋 → 生成装饰粒子 → 写最后访问时间 → 渲染随机语录 →
 恢复/保存玩家昵称 → hideLoader() 控制加载动画并显示公开浏览入口 → 注册 /sw.js 离线缓存。
    【修改注意点】改完要同步递增引用页的 ?v= 与 sw.js 的 CACHE_NAME，不要只改其中一处；
-   当前注册地址是 /sw.js?v=168，对应 sw.js 的 CACHE_NAME "maomao-v168"，且 sw.js 的 CORE_ASSETS
-   也写了 /main.js?v=73。涉及本文件时通常要同步
+   当前注册地址是 /sw.js?v=169，对应 sw.js 的 CACHE_NAME "maomao-v169"，且 sw.js 的 CORE_ASSETS
+   也写了 /main.js?v=74。涉及本文件时通常要同步
    index.html 的 main.js?v= 与 sw.js 里的清单条目/缓存代次；注意注释不要声称本文件负责了别的模块。
    QUOTES 里的英文原文与出处供维护核对，页面只显示中文与作者；新增语录要查证并同步维护文档。
    往页面写昵称等用户可控文本要继续用 textContent，不能为了省事改成 innerHTML。
@@ -521,7 +521,7 @@ if(document.readyState === "loading"){
 // 功能：若浏览器支持，注册 /sw.js 作为 Service Worker，实现离线缓存与二次访问加速
 // 注意：Cloudflare 对 /sw.js 有 4 小时边缘缓存；注册 URL 带版本号并设置 updateViaCache:none，
 //       保证发布新 SW 后能绕过旧 CDN 缓存。每次 bump SW 的 CACHE_NAME 时同步更新这里的 v=。
-// 补充：register 第一项是 SW 脚本 URL（当前 /sw.js?v=168，需与 sw.js 的 CACHE_NAME 代次配套）；
+// 补充：register 第一项是 SW 脚本 URL（当前 /sw.js?v=169，需与 sw.js 的 CACHE_NAME 代次配套）；
 // 第二项 updateViaCache:"none" 表示检查/导入 SW 脚本时不走浏览器 HTTP 缓存，配合带版本号的地址，减少旧 sw.js 被缓存卡住更新。
 // register 返回 Promise，这里不保存它；先探测 navigator 是否有 serviceWorker，旧浏览器或非安全上下文就跳过。
 // 注意它只负责注册与触发浏览器更新检查；预缓存、清旧缓存和接管请求都在 sw.js 的 install/activate/fetch 里。
@@ -561,7 +561,7 @@ function showSwUpdateToast() {
     toast.appendChild(laterBtn);
     document.body.appendChild(toast);
 }
-navigator.serviceWorker.register("/sw.js?v=168", {updateViaCache:"none"})
+navigator.serviceWorker.register("/sw.js?v=169", {updateViaCache:"none"})
     .then(function(reg){
         // 只有本来就受旧 SW 控制的页面才提示更新；首次访问注册新 SW 不提示。
         if (mmSwHadController && typeof navigator.serviceWorker.addEventListener === "function") {

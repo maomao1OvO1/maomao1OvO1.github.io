@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """星屑小站页面切换加载动画 page-loader.gif 的原创生成脚本（只依赖 Python 标准库与 Pillow）。
 
-用途：生成 96×96、20fps（48 帧 × 50ms）、2.4 秒循环的透明圆角软陶陶牌 GIF；画面沿用
+用途：生成 288×288 高清源图（页面按 96px / ≤520px 时 80px 显示）、20fps（48 帧 × 50ms）、2.4 秒循环的透明圆角软陶陶牌 GIF；画面沿用
       scripts/generate_icons.py 的 violet 色板与 clay_tile 几何：夜紫→紫罗兰渐变正面、深色陶土底沿
       #473189、左上柔光与奶油色内沿高光；中心沿用 site-shell.js 站点标志的内凹星芒与两枚圆点，每 2.4 秒缓慢
       呼吸一次并带淡入淡出；细星轨上三颗彩珠与淡紫尾迹每循环转两圈（1.2 秒一圈）保持原有转速。
@@ -9,8 +9,8 @@
 输出：assets/gif/page-loader.gif；预览帧、浅/深底拼图与 report.json 写到仓库外 ROOT.parent/_tmp/page-loader-preview/。
 运行：python scripts/generate_page_loader_gif.py            # 重新生成 GIF、自检并输出预览
       python scripts/generate_page_loader_gif.py --check    # 只重新打开校验已有 GIF
-主流程：在 384×384 画布（96 设计坐标 × 4 倍超采样）构建陶牌底稿与二值蒙版 → 逐帧重新计算角度与呼吸系数并绘制
-      中心星、细环、尾迹与小星屑 → LANCZOS 缩到 96×96 → 统一带透明索引的全局调色板映射 → 保存 GIF → 重新打开校验。
+主流程：在 768×768 画布（96 设计坐标 × 8 倍超采样）构建陶牌底稿与二值蒙版 → 逐帧重新计算角度与呼吸系数并绘制
+      中心星、细环、尾迹与小星屑 → LANCZOS 缩到 288×288 → 统一带透明索引的全局调色板映射 → 保存 GIF → 重新打开校验。
 修改注意：生成物不手改，只改本脚本后重新生成；本脚本只写 assets/gif/ 与仓库外预览目录，不修改页面代码、sw.js 或版本号。
 """
 from __future__ import annotations
@@ -36,13 +36,16 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_PATH = ROOT / "assets" / "gif" / "page-loader.gif"
 PREVIEW_DIR = ROOT.parent / "_tmp" / "page-loader-preview"
 
-SIZE = 96                 # 成品逻辑边长（96×96 设计坐标与 96px 成品 1:1 对应）
-K = 4                     # 超采样倍率：96 → 384 画布，最后 LANCZOS 缩回 96，圆角与弧线更平滑
-DRAW = SIZE * K           # 384×384 超采样画布边长
+DESIGN = 96               # 设计坐标边长（全部几何使用 0–96 坐标）
+SIZE = 288                # 高清成品边长（页面 CSS 显示尺寸仍为 96px，≤520px 时 80px）
+PREVIEW_SIZE = 96         # 预览图模拟的页面显示尺寸
+K = 8                     # 绘制倍率：96 设计坐标 → 768 画布，最后 LANCZOS 缩到 288×288
+DRAW = DESIGN * K         # 768×768 超采样画布边长
+OUT_SCALE = SIZE / float(DESIGN)  # 输出帧像素与设计坐标的比例（校验旋转角度时使用）
 N_FRAMES = 48             # 20fps × 48 帧 = 2.4 秒；覆盖“呼吸一次、星轨两圈”的完整周期，不复制首帧充当尾帧
 FRAME_MS = 50             # 每帧 50ms，48 × 50ms = 2400ms，即 20fps
 ORBIT_TURNS = 2           # 每个循环星轨转两圈，保持 1.2 秒一圈的原有转速；呼吸则一个循环只做一次（2.4 秒）
-SIZE_BUDGET = 160 * 1024  # 48 帧加半透明过渡颜色需要更多数据，成品体积目标 ≤ 160KB；超出时逐档减色重试
+SIZE_BUDGET = 700 * 1024  # 288×288、48 帧加半透明过渡颜色目标 ≤ 700KB；超出时逐档减色重试
 COLOR_ATTEMPTS = (127, 111, 95, 79, 63, 55, 47, 39, 31)  # 量化调色板颜色数上限（不含透明索引）；超出预算时逐档减色
 
 # GIF 只能声明一个索引为完全透明；透明索引 0 在调色板中占一个品红占位色，该色不会用于不透明像素。
@@ -360,9 +363,9 @@ def render_frame(idx: int, tile_rgb: Image.Image) -> Image.Image:
 
 
 def downscale_frames(frames_big: list[Image.Image], mask_big: Image.Image):
-    """把 384×384 的全部帧与陶牌蒙版 LANCZOS 缩到 96×96，返回 (RGB 帧列表, 二值 L 蒙版)。
+    """把 768×768 的全部帧与陶牌蒙版 LANCZOS 缩到 288×288，返回 (RGB 帧列表, 二值 L 蒙版)。
 
-    蒙版缩到 96 后以 128 为阈值二值化（≥128 为不透明 255，否则透明 0），保证 GIF 透明只有两档、
+    蒙版缩到 288 后以 128 为阈值二值化（≥128 为不透明 255，否则透明 0），保证 GIF 透明只有两档、
     陶牌四角外没有半透明光晕；全部帧共享同一张蒙版，所以陶牌外形与透明区域每帧完全一致。
     """
     mask96 = mask_big.resize((SIZE, SIZE), Image.Resampling.LANCZOS).point(lambda v: 255 if v >= 128 else 0)
@@ -585,8 +588,8 @@ def inspect_gif_structure(path: Path) -> dict:
 def validate_gif(path: Path, collect_frames: bool = False) -> dict:
     """重新打开 GIF，逐项核对规格、透明背景与帧内容，返回校验信息；任何一项失败抛 RuntimeError。
 
-    collect_frames=True 时在返回字典附加 frames_rgba（全部帧 96×96 RGBA，alpha 只有 0 与 255）。
-    检查项：96×96、N_FRAMES 帧、每帧 50ms、总 N_FRAMES×50ms、loop=0、disposal=2、透明标志与透明索引一致、
+    collect_frames=True 时在返回字典附加 frames_rgba（全部帧 288×288 RGBA，alpha 只有 0 与 255）。
+    检查项：288×288、N_FRAMES 帧、每帧 50ms、总 N_FRAMES×50ms、loop=0、disposal=2、透明标志与透明索引一致、
     全部帧颜色表内容一致、透明蒙版恒定且四角透明、中心像素不透明、帧间有运动。palette_colors 为
     全部帧不透明像素实际出现的不重复 RGB 数（不含透明索引），palette_table_entries 为色表条目数。
     """
@@ -751,7 +754,7 @@ def rotation_metrics(frames_rgba: list[Image.Image]) -> dict:
         if w == 0:
             raise RuntimeError("未找到金黄主星屑像素，无法核对旋转方向")
         mx, my = xs / w, ys / w
-        ang = math.degrees(math.atan2(my - CENTER[1], mx - CENTER[0])) % 360.0
+        ang = math.degrees(math.atan2(my - CENTER[1] * OUT_SCALE, mx - CENTER[0] * OUT_SCALE)) % 360.0
         angles.append(ang)
     deltas = [(angles[(i + 1) % N_FRAMES] - angles[i]) % 360.0 for i in range(N_FRAMES)]
     expected = 360.0 * ORBIT_TURNS / N_FRAMES
@@ -844,7 +847,7 @@ def _write_sheet(frames_rgba: list[Image.Image], bg, title_fill, label_fill, tit
     draw.text((margin, 9), title, font=label_font(11), fill=title_fill)
     for i, f in enumerate(frames_rgba):
         comp = composite_on(f, bg)
-        if src_size != SIZE:
+        if src_size != f.size[0]:
             comp = comp.resize((src_size, src_size), Image.Resampling.LANCZOS)
         if zoom > 1:
             comp = comp.resize((display, display), Image.Resampling.NEAREST)
@@ -864,25 +867,25 @@ def write_previews(frames_rgba: list[Image.Image], preview_dir: Path, report: di
     # 48 帧为一周期：取 0、1/4、1/2、3/4 四处，分别对应最淡最小、回升、最实最大、再淡出。
     key_indices = [0, 12, 24, 36]
 
-    # 关键帧 96px 原图（RGBA，保留透明）与 4x 最近邻放大帧（浅底，便于检查圆角与像素边缘）。
+    # 关键帧高清原图（288×288 RGBA，保留透明）与按页面 96px 显示等效的 4x 最近邻预览（浅底，便于检查圆角与像素边缘）。
     for idx in key_indices:
         name = "frame-%02d.png" % idx
         frames_rgba[idx].save(preview_dir / name, format="PNG", optimize=True)
         written.append(name)
     for idx in key_indices:
         comp = composite_on(frames_rgba[idx], LIGHT_BG)
-        big = comp.resize((SIZE * 4, SIZE * 4), Image.Resampling.NEAREST)
+        big = comp.resize((PREVIEW_SIZE * 4, PREVIEW_SIZE * 4), Image.Resampling.NEAREST)
         name = "frame-%02d-light-4x.png" % idx
         big.save(preview_dir / name, format="PNG", optimize=True)
         written.append(name)
 
-    # 浅色/深色底预览：关键帧分别以 96px 实际、40px 实际、40px 实际再放大 4 倍三种方式呈现。
+    # 浅色/深色底预览：关键帧分别按页面 96px 显示等效、40px 显示等效、40px 显示等效再放大 4 倍三种方式呈现。
     for bg_name, bg in (("light", LIGHT_BG), ("dark", DARK_BG)):
         if bg_name == "light":
             title_fill, sub_fill = (58, 42, 84), (106, 94, 128)
         else:
             title_fill, sub_fill = (237, 231, 247), (178, 168, 198)
-        comp96 = [composite_on(frames_rgba[i], bg) for i in key_indices]
+        comp96 = [composite_on(frames_rgba[i], bg).resize((PREVIEW_SIZE, PREVIEW_SIZE), Image.Resampling.LANCZOS) for i in key_indices]
         comp40 = [c.resize((40, 40), Image.Resampling.LANCZOS) for c in comp96]
         comp40x4 = [c.resize((160, 160), Image.Resampling.NEAREST) for c in comp40]
         width, height = 800, 506
@@ -913,7 +916,7 @@ def write_previews(frames_rgba: list[Image.Image], preview_dir: Path, report: di
         canvas.save(preview_dir / name, format="PNG", optimize=True)
         written.append(name)
 
-    # 全部 N_FRAMES 帧的 96px 与 40px 拼图（各含浅/深底），以及 40px 实际像素的 3x 最近邻放大拼图。
+    # 全部 N_FRAMES 帧按 96px / 40px 显示等效的拼图（各含浅/深底），以及 40px 显示等效的 3x 最近邻放大拼图。
     for bg_name, bg in (("light", LIGHT_BG), ("dark", DARK_BG)):
         if bg_name == "light":
             title_fill, label_fill = (58, 42, 84), (106, 94, 128)
@@ -921,7 +924,7 @@ def write_previews(frames_rgba: list[Image.Image], preview_dir: Path, report: di
             title_fill, label_fill = (237, 231, 247), (178, 168, 198)
         _write_sheet(frames_rgba, bg, title_fill, label_fill,
                      "all %d frames  -  96 px actual  -  %s bg  -  50 ms per frame" % (N_FRAMES, bg_name),
-                     6, SIZE, 1, 8, 16, 15, "%s-sheet-96.png" % bg_name, preview_dir, written)
+                     6, PREVIEW_SIZE, 1, 8, 16, 15, "%s-sheet-96.png" % bg_name, preview_dir, written)
         _write_sheet(frames_rgba, bg, title_fill, label_fill,
                      "all %d frames  -  40 px actual  -  %s bg  -  50 ms per frame" % (N_FRAMES, bg_name),
                      12, 40, 1, 8, 12, 13, "%s-sheet-40.png" % bg_name, preview_dir, written)
@@ -941,7 +944,7 @@ def write_previews(frames_rgba: list[Image.Image], preview_dir: Path, report: di
 def build_parser():
     """构造命令行参数解析器：--check 只校验已有 GIF；--out / --preview-dir 可覆盖默认输出与仓库外预览目录。"""
     parser = argparse.ArgumentParser(
-        description="生成星屑小站页面加载旋转 GIF（96×96、48 帧 × 50ms、2.4 秒循环，透明软陶陶牌，纯 Python + Pillow 几何绘制）。",
+        description="生成星屑小站页面加载旋转 GIF（288×288 高清源图、CSS 显示 96px、48 帧 × 50ms、2.4 秒循环，透明软陶陶牌，纯 Python + Pillow 几何绘制）。",
         epilog="示例：python scripts/generate_page_loader_gif.py；python scripts/generate_page_loader_gif.py --check",
     )
     parser.add_argument("--check", action="store_true", help="只重新打开并校验已有 GIF，不重新绘制")
@@ -998,7 +1001,7 @@ def main(argv=None) -> int:
         "output": str(out_path),
         "constraints": {
             "engine": "Python stdlib + Pillow only; no AI images, no external images, no fonts, no emoji",
-            "design_size": [SIZE, SIZE], "supersample": K, "draw_canvas": [DRAW, DRAW],
+            "design_size": [DESIGN, DESIGN], "output_size": [SIZE, SIZE], "supersample": K, "draw_canvas": [DRAW, DRAW],
             "frames": N_FRAMES, "frame_ms": FRAME_MS, "cycle_seconds": round(N_FRAMES * FRAME_MS / 1000.0, 3),
             "fps": round(1000.0 / FRAME_MS, 3),
             "transparent_index": TRANSPARENT_INDEX, "transparent_placeholder": list(TRANSPARENT_PLACEHOLDER),

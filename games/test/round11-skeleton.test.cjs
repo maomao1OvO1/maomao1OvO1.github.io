@@ -153,7 +153,8 @@ test('静态：admin / allplayers 列表骨架 + mm-transitions 站内跳转加�
   assert.match(ALLP, /MMSkeleton\.show\(skel, \{ kind: "rows", rows: 6, delay: 120, timeout: 9000/);
   assert.match(ALLP, /MMSkeleton\.hide\(skel\)/);
 
-  // 转场：延迟 120ms 的顶部进度条、pending 跨页接力、6s 兜底、load/pageshow 收起；原生 VT 与基础淡出统一显示加载遮罩并延迟导航。
+  // 转场：延迟 120ms 的顶部进度条、pending 跨页接力、6s 兜底、load/pageshow 收起；原生 VT 与基础淡出统一显示加载遮罩；
+  // 无固定延迟：显示遮罩后只请求一次 requestAnimationFrame 让出一帧绘制，下一帧立即导航。
   assert.match(TRANS, /NAV_PROGRESS_DELAY = 120/);
   assert.match(TRANS, /mm_nav_pending/);
   assert.match(TRANS, /mm-nav-progress/);
@@ -162,20 +163,25 @@ test('静态：admin / allplayers 列表骨架 + mm-transitions 站内跳转加�
   assert.match(TRANS, /rememberNav\(\);\s*\n\s*showNavProgress\(\);\s*\n\s*showPageLoader\(\);/, '点击统一先记 pending、显示进度条与加载遮罩');
   assert.match(TRANS, /e\.preventDefault\(\);\s*\n\s*leaving = true;[\s\S]*?rememberNav\(\);\s*\n\s*showNavProgress\(\);\s*\n\s*showPageLoader\(\);/);
   assert.match(TRANS, /if \(nativeViewTransitions\(\)\) \{\s*\n\s*try \{ root\.classList\.add\("mm-vt-preleave"\);[\s\S]*?\} else \{\s*\n\s*try \{ root\.classList\.add\("mm-leaving"\);/, '原生 VT 与基础淡出都加对应离场类');
-  assert.match(TRANS, /leaveTimer = setTimeout\(function \(\) \{\s*\n\s*leaveTimer = 0;\s*\n\s*location\.href = targetHref;\s*\n\s*\}, LEAVE_MS\);/, '两条路径统一在 LEAVE_MS 后导航');
-  assert.doesNotMatch(TRANS, /if \(nativeViewTransitions\(\)\) \{[\s\S]{0,400}?return;/, '原生 VT 路径不能绕过统一遮罩与延迟');
+  assert.doesNotMatch(TRANS, /LEAVE_MS/, '不再保留 LEAVE_MS 固定等待');
+  assert.doesNotMatch(TRANS, /leaveTimer/, '不再用离场定时器延迟导航');
+  assert.doesNotMatch(TRANS, /setTimeout\(function \(\) \{\s*\n\s*[^}]*location\.href\s*=\s*targetHref/, '导航不在 setTimeout 中延迟执行');
+  assert.equal((TRANS.match(/requestAnimationFrame\(/g) || []).length, 1, '站内跳转只请求一次 requestAnimationFrame');
+  assert.match(TRANS, /leaveRaf = window\.requestAnimationFrame\(function \(\) \{\s*\n\s*leaveRaf = 0;\s*\n\s*if \(!leaving\) return;\s*\n\s*location\.href = targetHref;\s*\n\s*\}\);/, '显示遮罩后经一次 rAF 在下一帧立即导航');
+  assert.doesNotMatch(TRANS, /if \(nativeViewTransitions\(\)\) \{[\s\S]{0,140}?return;/, '原生 VT 路径不能绕过统一遮罩与一次 rAF 导航');
   assert.match(TRANS, /if \(consumePendingNav\(\) && document\.readyState !== "complete"\)/);
-  assert.match(TRANS, /hidePageLoader\(\);\s*\n\s*hideNavProgress\(\);\s*\n\s*originHref = location\.href;/, 'pageshow/清理时收起遮罩与进度条');
+  assert.match(TRANS, /hidePageLoader\(\);\s*\n\s*hideNavProgress\(\);\s*\n\s*clearPendingNav\(\);\s*\n\s*originHref = location\.href;/, 'pageshow/清理时收起遮罩与进度条并清 pending');
+  assert.match(TRANS, /if \(leaveRaf\) \{\s*\n\s*if \(window\.cancelAnimationFrame\) window\.cancelAnimationFrame\(leaveRaf\);/, 'clearLeaving 取消尚未执行的离场帧');
   assert.match(TRANS, /if \(reduced\(\)\) return;[\s\S]*?if \(navBarTimer\) return;/, '减弱动效不出进度条');
   assert.match(TRANS, /if \(reduced\(\)\) return;\s*\/\/ 减弱动效：不创建遮罩、不延迟导航，直接放行[\s\S]*?showPageLoader\(\);/, '减弱动效直接放行、不显示遮罩');
-  assert.match(TRANS, /LEAVE_MS = 180/);
   assert.match(TRANS, /window\.addEventListener\("pageshow", clearLeaving\)/);
   assert.match(TRANS, /window\.addEventListener\("popstate", clearLeaving\)/);
   assert.match(TRANS, /if \(e\.key === "Escape" && \(leaving \|\| \(pageLoaderEl && !pageLoaderEl\.hidden\)\)\) \{\s*\n\s*clearLeaving\(\);\s*\n\s*clearPendingNav\(\);/, 'Esc 取消跳转并收起遮罩');
   assert.match(TRANS, /if \(leaving && location\.href === originHref\) \{\s*\n\s*clearLeaving\(\);\s*\n\s*clearPendingNav\(\);/, '1.8 秒兜底收起遮罩');
   assert.match(TRANS, /prefetchPageLoader\(\);/);
+  assert.match(TRANS, /durations: \{ out: OUT_MS, in: IN_MS, leave: 0 \}/, 'durations.leave 保留字段，值为 0（无固定延迟）');
   // 加载遮罩：专用 GIF 地址、样式只注入一次、节点懒创建复用、无障碍属性、层叠与桌面/窄屏尺寸。
-  assert.match(TRANS, /PAGE_LOADER_SRC = "\/assets\/gif\/page-loader\.gif\?v=1"/);
+  assert.match(TRANS, /PAGE_LOADER_SRC = "\/assets\/gif\/page-loader\.gif\?v=2"/);
   assert.match(TRANS, /function showPageLoader\(\)/);
   assert.match(TRANS, /function hidePageLoader\(\)/);
   assert.match(TRANS, /function prefetchPageLoader\(\)/);
@@ -639,8 +645,8 @@ test('浏览器：index/games 外链资源延迟时内联骨架先出、静态�
   } finally { await gm.context.close(); }
 });
 
-// 7) mm-transitions：慢速站内跳转先显示加载遮罩与顶部进度条、旧页外壳保留，新页接管后收起、真实内容出现。
-test('浏览器：mm-transitions 慢速跳转（加载遮罩与进度条→新页接管收起，统一延迟约 180ms 导航）', async (t) => {
+// 7) mm-transitions：慢速站内跳转先显示加载遮罩与顶部进度条、旧页外壳保留，新页接管后收起、真实内容出现；显示遮罩后一帧立即导航（无固定延迟）。
+test('浏览器：mm-transitions 慢速跳转（加载遮罩与进度条→新页接管收起，显示遮罩后一帧立即导航）', async (t) => {
   const b = await getBrowser(t); if (!b) return;
   const baseUrl = await ensureServer();
   const { context, page, errors } = await openPage(b, { slowTargetHtml: 1600, slowTargetPath: '/games/ranking.html' });
@@ -673,7 +679,7 @@ test('浏览器：mm-transitions 慢速跳转（加载遮罩与进度条→新�
     assert.equal(mid.path, '/games.html', '进度条出现时旧页仍保留');
     assert.equal(mid.bar, true); assert.equal(mid.barVisible, true);
     assert.equal(mid.loader, true); assert.equal(mid.loaderVisible, true, '旧页保留时显示全屏加载遮罩');
-    assert.equal(mid.loaderImgSrc, '/assets/gif/page-loader.gif?v=1', '遮罩使用站内已有加载 GIF');
+    assert.equal(mid.loaderImgSrc, '/assets/gif/page-loader.gif?v=2', '遮罩使用站内 288×288 高清加载 GIF');
     assert.equal(mid.loaderRole, 'status');
     assert.ok(Number(mid.loaderZ) < Number(mid.barZ), '顶部进度条位于加载遮罩上方');
     assert.equal(mid.oldShell, true, '上一页外壳（大厅卡片）继续保留到新页接管');
@@ -689,6 +695,19 @@ test('浏览器：mm-transitions 慢速跳转（加载遮罩与进度条→新�
     assert.ok(end.cards >= 2); assert.equal(end.skel, 0);
     assert.ok(Date.now() - start < 12000, '跳转不被额外延迟');
     assertNoErrors(errors, 'mm-transitions');
+    // 后退恢复：不残留遮罩/离场类，页面不透明。
+    await page.goBack({ waitUntil: 'domcontentloaded', timeout: 15000 });
+    await page.waitForTimeout(600);
+    const back = await page.evaluate(() => {
+      const el = document.getElementById('mm-page-loader');
+      const bar = document.querySelector('.mm-nav-progress');
+      return { path: location.pathname, loaderVisible: !!el && !el.hidden && el.getClientRects().length > 0, htmlClass: document.documentElement.className, bodyOpacity: parseFloat(getComputedStyle(document.body).opacity), barHidden: !bar || bar.hidden };
+    });
+    assert.equal(back.path, '/games.html', '后退回到旧页');
+    assert.equal(back.loaderVisible, false, '后退后遮罩隐藏');
+    assert.ok(!/mm-leaving|mm-vt-preleave/.test(back.htmlClass), '后退后无残留离场类');
+    assert.ok(back.bodyOpacity > 0.99, '后退后页面不透明');
+    assert.equal(back.barHidden, true, '后退后进度条隐藏');
     // 390 亮色：无溢出 + 主题可切（只验证本轮样式不破坏）
     await context.close();
   } catch (e) { await context.close(); throw e; }

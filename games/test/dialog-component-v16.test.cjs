@@ -188,12 +188,12 @@ test('静态：新图标为 96×96 RGBA PNG、MAP 命中、SW CORE 30 项预缓�
   assert.ok(sw.includes('/assets/icons/icon-tool-honeypot.png'), 'SW CORE 缺蜂蜜罐图标');
   assert.ok(sw.includes('/assets/icons/icon-ui-index.png'), 'SW CORE 缺卡片索引图标');
   assert.ok(sw.includes('/site-icons.js?v=2') && sw.includes('/site-icons.css?v=4'));
-  assert.ok(sw.includes('const CACHE_NAME = "maomao-v168"'));
-  assert.ok(sw.includes('/main.js?v=73'));
+  assert.ok(sw.includes('const CACHE_NAME = "maomao-v169"'));
+  assert.ok(sw.includes('/main.js?v=74'));
   const core = /CORE_ASSETS = \[([\s\S]*?)\n\];/.exec(sw)[1];
   const list = [...core.matchAll(/^\s*"([^"]+)"/gm)].map((m) => m[1]);
   assert.equal(list.length, 30, 'CORE 应为 30 项，实际 ' + list.length);
-  for (const must of ['/assets/icons/icon-tool-honeypot.png', '/assets/icons/icon-ui-index.png', '/site-icons.js?v=2', '/site-icons.css?v=4', '/main.js?v=73']) assert.ok(list.includes(must), 'CORE 缺 ' + must);
+  for (const must of ['/assets/icons/icon-tool-honeypot.png', '/assets/icons/icon-ui-index.png', '/site-icons.js?v=2', '/site-icons.css?v=4', '/main.js?v=74']) assert.ok(list.includes(must), 'CORE 缺 ' + must);
 });
 
 // ---------------- 浏览器 ----------------
