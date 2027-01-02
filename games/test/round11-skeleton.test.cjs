@@ -687,6 +687,8 @@ test('浏览器：mm-transitions 慢速跳转（加载遮罩与进度条→新�
     if (SHOT_DIR) await shot(page, 'nav-progress-old-page.png');
     await page.waitForURL('**/games/ranking.html', { timeout: 20000 });
     await page.waitForSelector('#list .rank-overview-card', { timeout: 15000 });
+    // 新页的 mm-transitions.js 在 load 后空闲加载并消费 pending；导航已改为单次 rAF 立即发起，先等它就绪再检查收起状态。
+    await page.waitForFunction(() => window.MMTransition && window.MMTransition.__mmTransitionsLoaded === true, null, { timeout: 10000 });
     const end = await page.evaluate(() => ({ path: location.pathname, bar: document.querySelector('.mm-nav-progress'), barHidden: !document.querySelector('.mm-nav-progress') || document.querySelector('.mm-nav-progress').hidden, loader: !!document.getElementById('mm-page-loader'), pending: sessionStorage.getItem('mm_nav_pending'), cards: document.querySelectorAll('#list .rank-overview-card').length, skel: document.querySelectorAll('#list .mm-skel').length }));
     assert.equal(end.path, '/games/ranking.html');
     assert.equal(end.barHidden, true, '新页接管后进度条收起');
