@@ -492,8 +492,12 @@
     var setVal = function (id, val) { var el = $(id); if (el) el.value = val; };
     // 总览卡片复位
     setText("ovPostsTotal", "—"); setText("ovPostsSplit", ""); setText("ovPostsMeta", "");
-    setText("ovAnnMeta", ""); setText("ovAnnText", ""); setText("ovMsgCount", "");
+    setText("ovAnnEnabled", "—"); setText("ovAnnMeta", ""); setText("ovAnnText", ""); setText("ovMsgCount", ""); setText("ovMsgNum", "—");
     setText("ovHpTotal", "—"); setText("ovHpToday", "—"); setText("ovHpRecent", "");
+    setText("ovUpdatedAt", "最后更新：—");
+    var ovHpList = $("ovHpList"); if (ovHpList) ovHpList.textContent = "";
+    var ovAnnTextEl = $("ovAnnText"); if (ovAnnTextEl) ovAnnTextEl.classList.remove("is-expanded");
+    var ovAnnToggleEl = $("ovAnnToggle"); if (ovAnnToggleEl) { ovAnnToggleEl.hidden = true; ovAnnToggleEl.setAttribute("aria-expanded", "false"); ovAnnToggleEl.textContent = "展开全文"; }
     ["ovPostsState", "ovAnnState", "ovMessagesState", "ovHpState"].forEach(function (id) {
       var el = $(id); if (el) { el.setAttribute("data-state", "loading"); el.textContent = "正在读取…"; }
     });
@@ -1686,7 +1690,7 @@
     if (!total) return;
     if (state.docsStatus === "idle" || state.docsStatus === "loading") {
       setOvState("ovPostsState", "loading", "正在读取…");
-      total.textContent = "—"; split.textContent = ""; meta.textContent = "正在从 Firestore 读取文章列表（含草稿）…";
+      total.textContent = "—"; split.textContent = ""; meta.textContent = "正在读取文章列表（含草稿）…";
       return;
     }
     if (state.docsStatus === "error") {
@@ -1704,20 +1708,23 @@
     meta.textContent = "最近修改：《" + (latest.title || latest.__id) + "》· " + (latest.published ? "已发布" : "草稿") + (latest.date ? " · " + dateLabel(latest.date) : "");
   }
   /**
-   * 渲染总览「当前公告」卡片：级别徽标、启用/范围/链接数、文字摘要；区分「线上已保存」与「内置默认」（Firestore 无文档时）。
-   * @returns {void}；副作用：改 #ovAnnState/#ovAnnLevel/#ovAnnMeta/#ovAnnText。
+   * 渲染总览「当前公告」：状态块显示级别徽标、启用/范围/链接数/更新时间；正文完整写入 #ovAnnText（默认 CSS 限制 3 行），
+   * 文字较长或含换行时显示 #ovAnnToggle 展开/收起按钮；区分「线上已保存」与「内置默认」。
+   * @returns {void}；副作用：改 #ovAnnState/#ovAnnLevel/#ovAnnMeta/#ovAnnText 以及 #ovAnnToggle 的 hidden/aria-expanded。
    */
   function renderOvAnn() {
-    var level = $("ovAnnLevel"), meta = $("ovAnnMeta"), text = $("ovAnnText");
+    var level = $("ovAnnLevel"), enabledEl = $("ovAnnEnabled"), meta = $("ovAnnMeta"), text = $("ovAnnText"), toggle = $("ovAnnToggle");
     if (!level) return;
+    if (text) text.classList.remove("is-expanded");
+    if (toggle) { toggle.hidden = true; toggle.setAttribute("aria-expanded", "false"); toggle.textContent = "展开全文"; }
     if (state.annStatus === "idle" || state.annStatus === "loading") {
       setOvState("ovAnnState", "loading", "正在读取…");
-      level.textContent = "—"; level.className = "owner-badge"; meta.textContent = ""; text.textContent = "正在读取当前公告…";
+      level.textContent = "—"; level.className = "owner-badge"; if (enabledEl) enabledEl.textContent = "—"; meta.textContent = ""; text.textContent = "正在读取当前公告…";
       return;
     }
     if (state.annStatus === "error") {
       setOvState("ovAnnState", "error", "读取失败");
-      level.textContent = "—"; level.className = "owner-badge"; meta.textContent = ""; text.textContent = state.annError || "公告读取失败。";
+      level.textContent = "—"; level.className = "owner-badge"; if (enabledEl) enabledEl.textContent = "—"; meta.textContent = ""; text.textContent = state.annError || "公告读取失败。";
       return;
     }
     var a = state.annSaved || {};
@@ -1728,78 +1735,122 @@
     level.className = "owner-badge" + (urgent ? " owner-badge--urgent" : "");
     var links = annNormalizedLinks(a);
     var updated = (a.updatedAt && fmtTime(a.updatedAt)) ? " · 更新于 " + fmtTime(a.updatedAt) : "";
-    meta.textContent = (enabled ? "已启用" : "未启用") + " · " + (a.pages === "home" ? "仅首页" : "全站") + " · 链接 " + links.length + " 条" + updated;
-    if (a.text) {
-      text.textContent = a.text.length > 120 ? a.text.slice(0, 120) + "…" : a.text;
+    if (enabledEl) enabledEl.textContent = enabled ? "已启用" : "未启用";
+    meta.textContent = (a.pages === "home" ? "仅首页" : "全站") + " · 链接 " + links.length + " 条" + updated;
+    var fullText = a.text ? String(a.text) : "";
+    if (fullText) {
+      // 正文完整写入 DOM，由 CSS line-clamp 控制在 3 行内；按钮只在可能超过三行时出现，展开/收起不修改数据。
+      text.textContent = fullText;
+      if (toggle && (fullText.length > 70 || fullText.indexOf("\n") >= 0)) toggle.hidden = false;
     } else {
       text.textContent = state.annExists ? "公告文字为空（前台不显示公告条）。" : "线上还没有公告文档，前台使用 site-config.js 的内置默认公告。点「编辑公告」可修改并保存。";
     }
   }
   /**
-   * 渲染总览「最近留言」卡片：总数、最近 3 条（昵称/时间/两行摘要）；按 messagesStatus 显示读取中/空/失败/无权限。
-   * @returns {void}；副作用：改 #ovMessagesState/#ovMsgCount 并重建 #ovMsgList（全部 textContent 写入）。
+   * 渲染总览「最近留言」：状态块显示总数 #ovMsgNum 与最近一条时间 #ovMsgCount；下方内容区列出最近 3 条紧凑摘要。
+   * @returns {void}；副作用：改 #ovMessagesState/#ovMsgCount/#ovMsgNum 并重建 #ovMsgList（全部 textContent 写入）。
    */
   function renderOvMessages() {
-    var count = $("ovMsgCount"), ul = $("ovMsgList");
+    var count = $("ovMsgCount"), numEl = $("ovMsgNum"), ul = $("ovMsgList");
     if (!ul) return;
     ul.textContent = "";
     if (state.messagesStatus === "idle" || state.messagesStatus === "loading") {
       setOvState("ovMessagesState", "loading", "正在读取…");
-      if (count) count.textContent = "正在从站长后台读取最新留言…";
+      if (numEl) numEl.textContent = "—";
+      if (count) count.textContent = "正在读取最新留言…";
       addOvMsgEmpty("读取中…"); return;
     }
     if (state.messagesStatus === "error" || state.messagesStatus === "forbidden") {
       setOvState("ovMessagesState", "error", state.messagesStatus === "forbidden" ? "没有权限" : "读取失败");
+      if (numEl) numEl.textContent = "—";
       if (count) count.textContent = state.messagesError || "留言读取失败。";
-      addOvMsgEmpty("留言暂时没有加载出来，点「查看全部留言」里可重试。"); return;
+      addOvMsgEmpty("留言暂时没有加载出来，点下方按钮到「留言」里重试。"); return;
     }
     setOvState("ovMessagesState", "ok", "已更新");
+    if (numEl) numEl.textContent = String(state.messages.length);
     if (!state.messages.length) {
-      if (count) count.textContent = "共 0 条留言";
+      if (count) count.textContent = "还没有留言";
       addOvMsgEmpty("还没有留言。"); return;
     }
-    if (count) count.textContent = "共 " + state.messages.length + " 条留言 · 最近 " + Math.min(3, state.messages.length) + " 条";
+    if (count) count.textContent = "最近一条 " + formatMsgTime(state.messages[0].ts);
     state.messages.slice(0, 3).forEach(function (m) {
       var li = document.createElement("li");
-      var head = document.createElement("div"); head.className = "owner-ov-msg-head";
-      var b = document.createElement("strong"); b.textContent = m.name || "(匿名)";
+      var name = document.createElement("strong"); name.className = "owner-ov-msg-name"; name.textContent = m.name || "(匿名)";
+      var body = document.createElement("span"); body.className = "owner-ov-msg-text"; body.textContent = m.text || "（空留言）";
       var t = document.createElement("time"); t.textContent = formatMsgTime(m.ts);
-      head.appendChild(b); head.appendChild(t);
-      var p = document.createElement("p"); p.textContent = m.text || "（空留言）";
-      li.appendChild(head); li.appendChild(p); ul.appendChild(li);
+      li.appendChild(name); li.appendChild(body); li.appendChild(t); ul.appendChild(li);
     });
   }
   /**
-   * 渲染总览「蜜罐捕获」卡片：累计/今日数字与最近一条记录摘要；按 hpStatus 显示读取中/失败/无权限。
-   * @returns {void}；副作用：改 #ovHpState/#ovHpTotal/#ovHpToday/#ovHpRecent。
+   * 渲染总览「蜜罐捕获」：状态块显示累计/今日与最近一条摘要，下方内容区 #ovHpList 列出最近 3 条事件；
+   * 按 hpStatus 显示读取中/失败/无权限，全部用 createElement/textContent 写入。
+   * @returns {void}；副作用：改 #ovHpState/#ovHpTotal/#ovHpToday/#ovHpRecent 并重建 #ovHpList。
    */
   function renderOvHp() {
-    var total = $("ovHpTotal"), today = $("ovHpToday"), recent = $("ovHpRecent");
+    var total = $("ovHpTotal"), today = $("ovHpToday"), recent = $("ovHpRecent"), list = $("ovHpList");
+    function emptyHpList(text) {
+      if (!list) return;
+      list.textContent = "";
+      var li = document.createElement("li"); li.className = "owner-ov-empty"; li.textContent = text; list.appendChild(li);
+    }
     if (!total) return;
     if (state.hpStatus === "idle" || state.hpStatus === "loading") {
       setOvState("ovHpState", "loading", "正在读取…");
       total.textContent = "—"; today.textContent = "—"; recent.textContent = "正在从站长后台读取蜜罐统计…";
+      emptyHpList("读取中…");
       return;
     }
     if (state.hpStatus === "error" || state.hpStatus === "forbidden") {
       setOvState("ovHpState", "error", state.hpStatus === "forbidden" ? "没有权限" : "读取失败");
       total.textContent = "—"; today.textContent = "—"; recent.textContent = state.hpError || "蜜罐统计读取失败。";
+      emptyHpList("最近事件暂时没有加载出来。");
       return;
     }
     setOvState("ovHpState", "ok", "已更新");
     total.textContent = String(state.hpTotal); today.textContent = String(state.hpToday);
-    if (!state.hpRecent.length) { recent.textContent = state.hpTotal ? "目前没有可显示的最近记录（累计 " + state.hpTotal + " 条）。" : "目前还没有捕获记录。"; return; }
+    if (!state.hpRecent.length) {
+      recent.textContent = state.hpTotal ? "目前没有可显示的最近记录（累计 " + state.hpTotal + " 条）。" : "目前还没有捕获记录。";
+      emptyHpList(state.hpTotal ? "最近事件列表为空。" : "还没有捕获记录。");
+      return;
+    }
     var r = state.hpRecent[0] || {};
     var typ = r.type === "login_attempt" ? "试了登录" : "打开了假后台";
     var src = (typeof r.source === "string" && r.source) ? r.source : "未知来源";
     recent.textContent = "最近一次：" + typ + " · " + formatMsgTime(r.time) + " · " + src;
+    if (list) {
+      list.textContent = "";
+      state.hpRecent.slice(0, 3).forEach(function (ev) {
+        var item = ev || {};
+        var li = document.createElement("li");
+        var b = document.createElement("strong"); b.className = "owner-ov-hp-type"; b.textContent = item.type === "login_attempt" ? "试了登录" : "打开了假后台";
+        var srcEl = document.createElement("span"); srcEl.className = "owner-ov-hp-src";
+        srcEl.textContent = (typeof item.source === "string" && item.source) ? item.source : "未知来源";
+        var t = document.createElement("time"); t.textContent = formatMsgTime(item.time);
+        li.appendChild(b); li.appendChild(srcEl); li.appendChild(t); list.appendChild(li);
+      });
+    }
   }
   /**
-   * 按当前 state 重绘总览四张卡片（不发起请求）。
-   * @returns {void}；副作用：依次调用四个 renderOv* 与 addOvMsgEmpty 等 DOM 写入。
+   * 更新总览标题栏的最后更新时间（#ovUpdatedAt）：任一数据块还在加载/空闲时显示「正在更新…」，
+   * 全部结束（成功或失败）后写入本地时钟「最后更新：HH:mm:ss」。仅在页面内显示，不参与权限或数据存储。
+   * @returns {void}；副作用：改 #ovUpdatedAt 的 textContent。
+   */
+  function updateOvUpdatedAt() {
+    var el = $("ovUpdatedAt"); if (!el) return;
+    var statuses = [state.docsStatus, state.annStatus, state.messagesStatus, state.hpStatus];
+    var loading = false;
+    for (var i = 0; i < statuses.length; i++) if (statuses[i] === "idle" || statuses[i] === "loading") loading = true;
+    if (loading) { el.textContent = "正在更新…"; return; }
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    el.textContent = "最后更新：" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
+  }
+  /**
+   * 按当前 state 重绘总览（不发起请求）：四个 KPI 状态块、下方公告/留言/蜜罐内容区与标题栏更新时间。
+   * @returns {void}；副作用：依次调用四个 renderOv*、updateOvUpdatedAt 与 addOvMsgEmpty 等 DOM 写入。
    */
   function renderOverview() {
     renderOvPosts(); renderOvAnn(); renderOvMessages(); renderOvHp();
+    updateOvUpdatedAt();
   }
   /**
    * 点「刷新总览」：重新读取文章、公告、留言、蜜罐四块数据（各卡片立刻进入「正在读取…」状态并各自处理成功/失败）。
@@ -1965,7 +2016,14 @@
 
     // 总览快捷按钮：写新文章（先切标签处理未保存确认，再打开空白编辑器）、改公告、看留言、刷新总览。
     var ovNew = $("ovNewPostBtn"); if (ovNew) ovNew.addEventListener("click", startNewPost);
-    var ovNew2 = $("ovNewPostBtn2"); if (ovNew2) ovNew2.addEventListener("click", startNewPost);
+    // 总览公告正文展开/收起：只切换 #ovAnnText 的 is-expanded 类与按钮 aria-expanded/文案，不改数据。
+    var ovAnnToggle = $("ovAnnToggle");
+    if (ovAnnToggle) ovAnnToggle.addEventListener("click", function () {
+      var t = $("ovAnnText"); if (!t) return;
+      var expanded = t.classList.toggle("is-expanded");
+      ovAnnToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+      ovAnnToggle.textContent = expanded ? "收起" : "展开全文";
+    });
     var ovGoPosts = $("ovGoPosts"); if (ovGoPosts) ovGoPosts.addEventListener("click", function () { switchTab("posts"); });
     var ovGoAnn = $("ovGoAnn"); if (ovGoAnn) ovGoAnn.addEventListener("click", function () { switchTab("ann"); });
     var ovEditAnn = $("ovEditAnnBtn"); if (ovEditAnn) ovEditAnn.addEventListener("click", function () { switchTab("ann"); });

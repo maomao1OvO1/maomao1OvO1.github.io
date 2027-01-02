@@ -165,7 +165,7 @@ test('静态：新增资源被页面/SW 引用，新组件不使用原生弹窗/
   assert.match(owner, /id="tabTokens"/);
   assert.match(owner, /id="ownerPassField"/);
   assert.match(sw, /passkey-client\.js\?v=1/);
-  assert.match(sw, /maomao-v166/);
+  assert.match(sw, /maomao-v167/);
   const loginSrc = fs.readFileSync(path.join(ROOT, 'login.js'), 'utf8');
   assert.match(loginSrc, /async function forgotPassword/);
   assert.ok(!/localStorage\.(setItem|getItem)\([^)]*token/i.test(loginSrc + owner), '禁止把 token 写入 localStorage');

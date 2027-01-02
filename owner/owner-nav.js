@@ -1,7 +1,8 @@
 /* ============================================================================
  * 文件：owner/owner-nav.js —— 站长后台统一主导航组件。
- * 用途：在 /owner/ 与五个旧管理页（排行榜管理、用户管理、玩家汇总、旧留言箱、蜜罐看板）渲染同一组后台导航：
- *   总览 / 文章 / 公告 / 留言 / 用户与玩家 / 排行榜 / 蜜罐 / 访问记录 / 全量请求 / 安全设置 / API Token。
+ * 用途：在 /owner/ 与五个旧管理页（排行榜管理、用户管理、玩家汇总、旧留言箱、蜜罐看板）渲染同一组后台导航；
+ *   按功能逻辑分为五组：总览（总览）/ 内容（文章、公告）/ 互动与用户（留言、用户与玩家、排行榜）/
+ *   数据与安全（蜜罐、访问记录、全量请求）/ 系统（安全设置、API Token）。
  * 加载方：owner/index.html、owner/honeypot.html、games/admin.html、games/users.html、games/allplayers.html、
  *   games/contact-manager.html（均 defer，并在 site-config.js 之后）。
  * 依赖：window.MMOwner.onChange（site-config.js 的真实站长判定：真实 Firebase User + UID 匹配 + 邮箱已验证）。
@@ -31,6 +32,15 @@
     // 2026-12-31：站长通行密钥/密码 provider 与 API Token 管理（仅 /owner/ 内承载，不另行暴露旧页链接）。
     { key: "security", label: "安全设置", href: "/owner/?tab=security" },
     { key: "tokens", label: "API Token", href: "/owner/?tab=tokens" }
+  ];
+  // 导航分组定义：只影响视觉分组顺序与空间节奏，不改变 NAV_ITEMS 的 key / href 或对外接口。
+  // 每组包含的 key 必须覆盖全部导航项且不重复；新增项时同时放进合适分组。
+  var NAV_GROUPS = [
+    { id: "home", label: "总览", keys: ["overview"] },
+    { id: "content", label: "内容", keys: ["posts", "ann"] },
+    { id: "people", label: "互动与用户", keys: ["messages", "people", "ranking"] },
+    { id: "data", label: "数据与安全", keys: ["honeypot", "visits", "requests"] },
+    { id: "system", label: "系统", keys: ["security", "tokens"] }
   ];
 
   // body[data-admin-page] 的值 → 导航键。旧页只需在 body 上写一个语义名，不需要知道导航内部键名。
@@ -241,17 +251,41 @@
     title.textContent = "站长后台";
     inner.appendChild(title);
 
-    var links = document.createElement("div");
-    links.className = "adm-nav-links";
-    NAV_ITEMS.forEach(function (item) {
-      var a = document.createElement("a");
-      a.className = "adm-nav-item";
-      a.href = item.href;
-      a.setAttribute("data-nav", item.key);
-      a.textContent = item.label;
-      links.appendChild(a);
+    // 小屏滑动提示：桌面隐藏，窄屏显示在标题右侧，提示导航可横向滑动；仅装饰文本，不参与可访问名称。
+    var hint = document.createElement("span");
+    hint.className = "adm-nav-hint";
+    hint.setAttribute("aria-hidden", "true");
+    hint.textContent = "左右滑动查看更多 →";
+    inner.appendChild(hint);
+
+    // 分组容器：每组上方是小号分组标签、下方是紧凑等距的导航按钮；按钮仍保持 a.adm-nav-item[data-nav]。
+    var groups = document.createElement("div");
+    groups.className = "adm-nav-groups";
+    NAV_GROUPS.forEach(function (group) {
+      var g = document.createElement("div");
+      g.className = "adm-nav-group";
+      g.setAttribute("data-nav-group", group.id);
+      var label = document.createElement("span");
+      label.className = "adm-nav-group-label";
+      label.textContent = group.label;
+      g.appendChild(label);
+      var row = document.createElement("div");
+      row.className = "adm-nav-group-items";
+      group.keys.forEach(function (key) {
+        var item = null;
+        for (var i = 0; i < NAV_ITEMS.length; i++) if (NAV_ITEMS[i].key === key) { item = NAV_ITEMS[i]; break; }
+        if (!item) return;
+        var a = document.createElement("a");
+        a.className = "adm-nav-item";
+        a.href = item.href;
+        a.setAttribute("data-nav", item.key);
+        a.textContent = item.label;
+        row.appendChild(a);
+      });
+      g.appendChild(row);
+      groups.appendChild(g);
     });
-    inner.appendChild(links);
+    inner.appendChild(groups);
     nav.appendChild(inner);
     return nav;
   }
@@ -282,7 +316,7 @@
 
   /**
    * 供 /owner/ 的 owner.js 调用：切换当前高亮的导航键（不触发页面跳转、不改 URL）。
-   * @param {string} key 导航键（overview/posts/ann/messages/people/ranking/honeypot/visits）。
+   * @param {string} key 导航键（overview/posts/ann/messages/people/ranking/honeypot/visits/requests/security/tokens）。
    * @returns {void}；若导航尚未渲染（例如身份回调稍后才到），只记录键，等 render() 时应用。
    */
   function setActive(key) {

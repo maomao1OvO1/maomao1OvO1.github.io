@@ -2,8 +2,9 @@
 <html lang="zh-CN">
 <!-- ======================================================================
   文件：games.html —— 小游戏大厅（首页「看全部 13 款游戏」进入的二级页）。
-  内容：按「棋类对弈 / 桌面聚会 / 休闲单机」三个主分类展示 13 款小游戏（名称/图标/简介/链接/模式徽章唯一来源于 games/game-registry.js），
-  顶部支持按分类或「只看可联机」筛选，并集中展示排行榜与塔防入口；静态 HTML 里 13 张卡片是注册表的分组兜底（无 JS 也能用）。
+  内容：13 款小游戏（名称/图标/简介/链接/模式徽章唯一来源于 games/game-registry.js）在同一个限宽网格中紧凑排列；
+  数据语义仍保留「棋类对弈 / 桌面聚会 / 休闲单机」三个分类（供筛选和读屏使用），顶部支持按分类或「只看可联机」筛选，
+  并集中展示排行榜与塔防入口；静态 HTML 里 13 张卡片是注册表的兜底（无 JS 也能用）。
   加载：<head> 先同步 /site-config.js?v=11，再 defer /gate.js（device-check.js + anti-bot.js 合成的门禁，不能手改）；
   /site-system.css?v=29、/site-pages.css?v=23、/site-skeleton.css?v=1 提供设计变量、大厅布局与筛选骨架，/site-icons.css?v=4 与 /site-icons.js?v=2 提供原创图标。
   末尾同步 games/game-registry.js?v=1（UMD，无请求，暴露 window.MMGameRegistry；缺失时保留静态分组卡片，仅筛选按钮不出现）与内联大厅脚本
@@ -41,7 +42,7 @@
   .mm-container { width: min(1120px, 100% - 32px); margin-inline: auto; }
   .mm-page-hero { padding: 26px 0 6px; }
   .mm-section { padding: 16px 0; }
-  .mm-games-grid, .mm-lobby-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .mm-games-grid, .mm-lobby-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
   .mm-skel--chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
   .mm-skel-chip { display: inline-block; width: 84px; height: 36px; border-radius: 999px; background: #e7e0f2; background-image: linear-gradient(90deg, #e7e0f2, #f6f2fc 50%, #e7e0f2); background-size: 200% 100%; animation: mmSkelShimmer 1.4s linear infinite; }
   body.dark-mode .mm-skel-chip { background-color: rgba(255, 255, 255, .085); background-image: linear-gradient(90deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .17) 50%, rgba(255, 255, 255, .085)); }
@@ -50,17 +51,26 @@
   @keyframes mmSkelShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
   @keyframes mmSkelReveal { from { opacity: 0; } to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .mm-skel-chip { animation: none; background-image: none; } }
-  @media (max-width: 560px) { .mm-games-grid, .mm-lobby-grid { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 560px) { .mm-games-grid, .mm-lobby-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
 <link rel="stylesheet" href="/site-skeleton.css?v=1">
 <link rel="stylesheet" href="/site-system.css?v=29">
 <link rel="stylesheet" href="/site-pages.css?v=23">
 
-<!-- 区块：大厅专用样式（仅本页生效）—— 分类区块、筛选按钮、模式徽章全部使用 site-system.css 的语义 token
-     （品牌、薄荷、警告三种浅底与正文、次要文字、分割线等），亮暗自动适配；
+<!-- 区块：大厅专用样式（仅本页生效）—— 13 张卡集中在一个限宽容器内的统一弹性网格：桌面 5 列、平板 3 列、
+     手机 2 列、超窄 1 列，卡片等宽等高、最后一行居中。分类区块在 DOM 中保留语义与筛选计数，视觉上以 display:contents
+     展平进同一网格、标题为读屏保留但不占行，避免三个分组各排各的造成孤立卡片与大块空位。
+     筛选按钮、模式徽章使用 site-system.css 的语义 token（品牌、薄荷、警告等），亮暗自动适配；
      [hidden] 显式 display:none，避免 .mm-game 的 flex 覆盖浏览器默认的 hidden 规则导致筛不掉。 -->
 <style>
-.mm-lobby-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 22px; }
+/* 大厅内容统一限宽居中，与站长/内页宽度节奏一致；首屏 Hero 收紧留白，让 13 张卡更早进入视野。 */
+body.mm-games-page .mm-container { width: 100%; max-width: 1132px; padding-left: 16px; padding-right: 16px; box-sizing: border-box; }
+body.mm-games-page .mm-page-hero { padding: clamp(22px, 3.2vw, 38px) 0 8px; }
+body.mm-games-page .mm-page-hero h1 { margin-bottom: 8px; font-size: clamp(30px, 4vw, 44px); }
+body.mm-games-page .mm-page-hero .mm-hero-actions { margin-top: 14px; }
+body.mm-games-page #mini-games { padding-top: 10px; padding-bottom: 8px; }
+body.mm-games-page #mini-games .mm-section-head { margin-bottom: 10px; }
+.mm-lobby-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
 .mm-lobby-filter {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px;
   border: 1px solid var(--mm-line); border-radius: var(--mm-radius-pill, 999px);
@@ -72,30 +82,80 @@
 .mm-lobby-filter[aria-pressed="true"] { background: var(--mm-brand-soft); border-color: transparent; color: var(--mm-brand-strong); }
 .mm-lobby-filter:focus-visible { outline: 2px solid var(--mm-brand-strong); outline-offset: 2px; }
 .mm-lobby-count { font-family: var(--mm-mono, ui-monospace, monospace); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .85; }
-.mm-games-cat { margin-top: 24px; }
-.mm-games-cat:first-child { margin-top: 0; }
-.mm-games-cat-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+/* 统一网格：分类区块与内部网格都用 display:contents 展平，卡片成为 #lobby-cats 的直接弹性子项。
+   每行固定列宽（由 flex-basis 计算），最后一行 justify-content:center 自动居中；卡片间距统一 10px。 */
+#lobby-cats { --lobby-gap: 10px; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: var(--lobby-gap); }
+.mm-games-page .mm-games-cat { display: contents; content-visibility: visible !important; contain-intrinsic-size: auto none !important; }
+.mm-games-cat[hidden] { display: none !important; }
+.mm-games-page .mm-games-grid, .mm-games-page .mm-games-grid--large { display: contents; }
+/* 分类标题与说明仅供读屏和测试读取，不再占用视觉行高；分类名与数量已由筛选条呈现。 */
+.mm-games-cat-head { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 .mm-games-cat-head h3 { margin: 0; font-size: 16px; line-height: 1.35; }
-.mm-games-cat-count { margin-left: 6px; color: var(--mm-muted); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 11px; font-weight: 600; }
 .mm-games-cat-head p { margin: 0; color: var(--mm-muted); font-size: 12px; line-height: 1.6; }
-.mm-lobby-card .mm-game-body { min-width: 0; flex: 1 1 auto; }
-.mm-lobby-card .mm-game-modes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.mm-games-cat-count { margin-left: 6px; color: var(--mm-muted); font-family: var(--mm-mono, ui-monospace, monospace); font-size: 11px; font-weight: 600; }
+
+/* 卡片规格：桌面每行 5 张，等宽等高、图标 40px、标题单行、简介固定两行、模式标签单行不撑高。 */
+.mm-games-page #lobby-cats .mm-lobby-card {
+  flex: 0 0 calc((100% - (var(--lobby-gap) * 4)) / 5);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 106px;
+  padding: 11px 12px;
+  border-radius: var(--mm-radius-sm, 12px);
+  border-color: var(--mm-line);
+  background: var(--mm-surface);
+  transition: border-color var(--mm-dur-1, .18s) var(--mm-ease, ease), background var(--mm-dur-1, .18s) var(--mm-ease, ease), box-shadow var(--mm-dur-1, .18s) var(--mm-ease, ease);
+}
+.mm-games-page #lobby-cats .mm-lobby-card:hover { transform: none; border-color: var(--mm-line-strong); background: var(--mm-surface-solid); box-shadow: 0 4px 14px rgba(28, 16, 54, .10); }
+.mm-games-page #lobby-cats .mm-lobby-card:focus-visible { outline: 2px solid var(--mm-brand-strong, #6446aa); outline-offset: 2px; transform: none; }
+.mm-games-page #lobby-cats .mm-lobby-card .mm-game-icon { width: 40px; height: 40px; border-radius: 12px; font-size: 20px; background: transparent; flex: none; }
+.mm-games-page #lobby-cats .mm-lobby-card .mm-game-icon .mm-emoji-icon { width: 100%; height: 100%; object-fit: contain; }
+.mm-lobby-card .mm-game-body { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.mm-lobby-card .mm-game-name { display: block; font-size: 14px; font-weight: 700; line-height: 1.3; color: var(--mm-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-lobby-card .mm-game-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: calc(1.45em * 2); margin-top: 0; font-size: 11.5px; line-height: 1.45; color: var(--mm-muted); overflow-wrap: anywhere; }
+.mm-lobby-card .mm-game-modes { display: flex; flex-wrap: nowrap; gap: 3px; margin-top: 2px; min-height: 20px; overflow: hidden; }
 .mm-mode {
-  display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border: 1px solid transparent;
-  border-radius: 999px; font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap;
+  display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 20px; padding: 0 4px; border: 1px solid transparent;
+  border-radius: 999px; font-size: 10px; font-weight: 600; line-height: 1; white-space: nowrap;
 }
 .mm-mode--online { background: var(--mm-mint-soft); color: var(--mm-mint); }
 .mm-mode--local { background: var(--mm-brand-soft); color: var(--mm-brand-strong); }
 .mm-mode--ai { background: var(--mm-warn-soft); color: var(--mm-warn); }
 .mm-mode--single { background: var(--mm-surface-2); color: var(--mm-muted); border-color: var(--mm-line); }
 .mm-lobby-empty { margin: 18px 0 0; color: var(--mm-muted); font-size: 13px; }
-.mm-lobby-filters[hidden], .mm-games-cat[hidden], .mm-lobby-card[hidden], .mm-lobby-empty[hidden] { display: none !important; }
-@media (max-width: 560px) {
+.mm-lobby-filters[hidden], .mm-games-cat[hidden], .mm-games-cat .mm-games-grid[hidden], .mm-lobby-card[hidden], .mm-lobby-empty[hidden] { display: none !important; }
+/* 筛选到棋类（6 款）时，桌面改用 3 列 × 2 行排满，避免 5 列下最后一行只剩 1 张孤立卡片；
+   其他筛选沿用 5 列（2 款居中、5 款整行、8 款 5+3 居中）。 */
+@media (min-width: 901px) {
+  #lobby-cats[data-filter="board"] .mm-lobby-card { flex-basis: calc((100% - (var(--lobby-gap) * 2)) / 3); }
+}
+@media (max-width: 900px) {
+  .mm-games-page #lobby-cats .mm-lobby-card { flex-basis: calc((100% - (var(--lobby-gap) * 2)) / 3); min-height: 102px; }
+}
+@media (max-width: 600px) {
+  .mm-games-page #lobby-cats .mm-lobby-card { flex-basis: calc((100% - var(--lobby-gap)) / 2); gap: 8px; min-height: 98px; padding: 9px 10px; }
+  .mm-games-page #lobby-cats .mm-lobby-card .mm-game-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .mm-lobby-card .mm-game-name { font-size: 13.5px; }
+  .mm-lobby-card .mm-game-meta { font-size: 10.5px; }
+  .mm-lobby-card .mm-game-modes { gap: 2px; }
+  .mm-lobby-card .mm-mode { padding: 0 4px; font-size: 9.5px; }
   .mm-lobby-filter { padding: 8px 12px; font-size: 12.5px; }
-  .mm-games-cat { margin-top: 20px; }
+}
+@media (max-width: 380px) {
+  .mm-games-page #lobby-cats .mm-lobby-card { gap: 6px; padding: 8px; }
+  .mm-games-page #lobby-cats .mm-lobby-card .mm-game-icon { width: 30px; height: 30px; border-radius: 9px; }
+  .mm-lobby-card .mm-game-name { font-size: 13px; }
+  .mm-lobby-card .mm-game-meta { font-size: 10px; }
+  .mm-lobby-card .mm-mode { padding: 0 3px; font-size: 9px; }
+}
+@media (max-width: 350px) {
+  .mm-games-page #lobby-cats .mm-lobby-card { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mm-lobby-filter { transition: none; }
+  .mm-lobby-filter, .mm-games-page #lobby-cats .mm-lobby-card { transition: none; }
 }
 </style>
 
@@ -138,10 +198,11 @@
     </div>
   </section>
 
-  <!-- 区块：小游戏导航（#mini-games）—— 顶部筛选条 + 三个主分类区块（棋类对弈 6 / 桌面聚会 2 / 休闲单机 5）。
+  <!-- 区块：小游戏导航（#mini-games）—— 顶部筛选条 + 三组分类语义（棋类对弈 6 / 桌面聚会 2 / 休闲单机 5）。
        静态 HTML 已按注册表写好 13 张卡片（无 JS / registry 缺失时的兜底）；末尾内联脚本会读取
        window.MMGameRegistry，清空 #lobby-cats 与 #lobby-filters 后按注册表重建，所以每款只出现一次、
-       分类数量与模式徽章都以注册表为准。卡片不绑定游戏逻辑，游戏内登录上报由子页自行处理。 -->
+       分类数量与模式徽章都以注册表为准。视觉上三组卡片由 CSS 展平进同一个限宽网格（分类标题仅读屏可见），
+       卡片不绑定游戏逻辑，游戏内登录上报由子页自行处理。 -->
   <section class="mm-section mm-section--tight" id="mini-games">
     <div class="mm-container">
       <div class="mm-section-head">
@@ -484,7 +545,8 @@
   var totals = document.querySelectorAll("[data-mm-lobby-total]");
   for (var t = 0; t < totals.length; t++) totals[t].textContent = String(counts.all);
 
-  // 3) 筛选：分类只看该区块；「只看可联机」在全部区块里只保留 modes 含 online 的卡片；空区块整块隐藏
+  // 3) 筛选：分类只看该区块；「只看可联机」在全部区块里只保留 modes 含 online 的卡片；空区块整块隐藏。
+  //    同时在 #lobby-cats 写 data-filter，供 CSS 在棋类筛选时改用 3 列排满，避免 5 列下出现孤立尾卡。
   function applyFilter(filter) {
     var onlineOnly = filter === "online";
     var catId = (filter === "all" || onlineOnly) ? null : filter;
@@ -507,6 +569,7 @@
     for (var b = 0; b < filterButtons.length; b++) {
       filterButtons[b].setAttribute("aria-pressed", filterButtons[b].getAttribute("data-filter") === filter ? "true" : "false");
     }
+    catsBox.setAttribute("data-filter", filter);
   }
 
   filtersBox.hidden = false;

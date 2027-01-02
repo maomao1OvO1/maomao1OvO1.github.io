@@ -92,21 +92,21 @@ test("页脚贴底：mm-page / mmg-page 纵向 flex + footer margin-top auto", (
   assert.match(gl, /body\.mmg-page > \.mm-footer \{[^}]*margin-top:\s*auto/s);
 });
 
-test("SW：CORE 最小外壳 + 缓存优先/后台更新 + main 注册 v166", () => {
+test("SW：CORE 最小外壳 + 缓存优先/后台更新 + main 注册 v167", () => {
   const sw = read("sw.js");
-  assert.match(sw, /const CACHE_NAME = "maomao-v166"/);
+  assert.match(sw, /const CACHE_NAME = "maomao-v167"/);
   const core = /CORE_ASSETS = \[([\s\S]*?)\n\];/.exec(sw)[1];
   const items = [...core.matchAll(/^\s*"([^"]+)"/gm)].map((m) => m[1]);
   assert.ok(items.length >= 20 && items.length <= 40, "CORE 项数 20–40，实际 " + items.length);
   const allowedIcons = new Set(["/assets/icons/icon-tool-honeypot.png", "/assets/icons/icon-ui-index.png"]);
   assert.ok(!items.some((u) => u.startsWith("/assets/") && !allowedIcons.has(u)), "CORE 除本轮补画的 2 枚站点图标外不预缓存 /assets/");
   assert.ok(!items.some((u) => u.startsWith("/games/") && !u.startsWith("/games/game-registry.js") && !u.startsWith("/games/game-template.") && !u.startsWith("/games/game-buttons.css") && !u.startsWith("/games/xiangqi-ai.js")), "CORE 只保留模板/注册表/按钮共享文件与象棋 AI 引擎，不预缓存游戏页");
-  for (const must of ["/games/game-template.css?v=3", "/games/game-buttons.css?v=3", "/games/xiangqi-ai.js?v=1", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=29", "/site-icons.css?v=4", "/site-config.js?v=11", "/site-shell.js?v=37", "/main.js?v=71"]) {
+  for (const must of ["/games/game-template.css?v=3", "/games/game-buttons.css?v=3", "/games/xiangqi-ai.js?v=1", "/games/game-template.js?v=1", "/site-skeleton.css?v=1", "/js/site-skeleton.js?v=1", "/site-system.css?v=29", "/site-icons.css?v=4", "/site-config.js?v=11", "/site-shell.js?v=37", "/main.js?v=72"]) {
     assert.ok(items.includes(must), "CORE 缺 " + must);
   }
   assert.ok(!/setTimeout\([^)]*1200/.test(sw), "导航不再固定 1.2s 竞速");
   assert.match(sw, /caches\.match\(req\)|caches\.match\([^)]*\)/, "导航先查缓存");
-  assert.match(read("main.js"), /navigator\.serviceWorker\.register\("\/sw\.js\?v=166"/);
+assert.match(read("main.js"), /navigator\.serviceWorker\.register\("\/sw\.js\?v=167"/);
 });
 
 test("公告/visit-log/Firebase 懒加载与骨架接入", () => {
@@ -129,7 +129,7 @@ test("公告/visit-log/Firebase 懒加载与骨架接入", () => {
 test("共享资源版本与引用一致（页面引用 = 当前版本；旧 v 号不再出现）", () => {
   const versions = {
     "site-system.css": 29, "site-config.js": 11, "site-shell.js": 37, "game-layout.css": 5,
-    "online-client.js": 7, "mm-transitions.js": 5, "visit-log.js": 2, "main.js": 71, "passkey-client.js": 1,
+    "online-client.js": 7, "mm-transitions.js": 5, "visit-log.js": 2, "main.js": 72, "passkey-client.js": 1,
     "game-registry.js": 1, "game-template.css": 3, "game-template.js": 1,
     "game-buttons.css": 3, "site-icons.css": 4,
     "site-skeleton.css": 1, "js/site-skeleton.js": 1, "report.js": 8, "site-pages.css": 23,

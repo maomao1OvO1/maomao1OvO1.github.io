@@ -25,8 +25,9 @@
 
 /* ========================= 1) 后台统一导航 ========================= */
 /* 导航由 owner/owner-nav.js 用 DOM API 生成：容器 .adm-nav（整宽、居中限宽 1040px），内部 .adm-nav-inner
- * 是一条圆角表面卡：左侧标题「站长后台」，中间 7 个链接（总览/文章/公告/留言/用户与玩家/排行榜/蜜罐），
- * 链接最小高度 44px 满足触控；窄屏时链接行横向滚动（只在导航条内部滚动，页面本身不横向溢出）。
+ * 是一张圆角表面卡。五组（总览 / 内容 / 互动与用户 / 数据与安全 / 系统）各有小号分组标签，组间用细分隔线 +
+ * 统一 10px 间距表达层级；所有按钮统一 40px 高、10px 水平内边距、10px 圆角与 13.5px 字号。
+ * 桌面单行展示；≤980px 标题与“左右滑动查看更多”提示占首行，分组区横向滚动（按钮不换行、不挤压、页面不溢出）。
  * 颜色全部走 token + 回退：亮色取 --mm-surface / --mm-ink，暗色由 site-system.css 的暗色 token 自动换。 */
 .adm-nav {
   box-sizing: border-box;
@@ -42,9 +43,9 @@
 .adm-nav-inner {
   display: flex;
   align-items: center;
-  gap: 10px 14px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
+  gap: 8px 12px;
+  flex-wrap: nowrap;
+  padding: 8px 12px;
   border: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
   border-radius: var(--mm-radius-md, 18px);
   background: var(--mm-surface, #FBF9FE);
@@ -57,9 +58,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 6px;
-  min-height: 44px;
-  font-size: 14px;
+  padding: 0 4px;
+  min-height: 40px;
+  font-size: 13.5px;
   font-weight: 750;
   color: var(--mm-ink, #1E1929);
   white-space: nowrap;
@@ -72,31 +73,66 @@
   transform: rotate(45deg);
   background: var(--mm-brand, #7c5cbf);
 }
-.adm-nav-links {
-  display: flex;
+.adm-nav-hint {
+  display: none;
   align-items: center;
-  gap: 4px;
-  flex: 1 1 320px;
+  margin-left: auto;
+  min-height: 32px;
+  color: var(--mm-muted, #6A637B);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adm-nav-groups {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  padding: 2px;
+  padding: 1px;
+  -webkit-overflow-scrolling: touch;
 }
+.adm-nav-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+.adm-nav-group + .adm-nav-group {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--mm-line, rgba(56, 35, 98, .12));
+}
+.adm-nav-group-label {
+  padding: 0 6px;
+  color: var(--mm-muted, #6A637B);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+.adm-nav-group-items { display: flex; align-items: center; gap: 2px; }
 .adm-nav-item {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: var(--mm-radius-sm, 12px);
+  gap: 2px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
   border: 1px solid transparent;
   color: var(--mm-ink-2, #443C57);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 650;
+  line-height: 1;
   white-space: nowrap;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -104,7 +140,7 @@
 }
 .adm-nav-item:hover { background: var(--mm-bg-2, #EAE4F4); color: var(--mm-ink, #1E1929); }
 .adm-nav-item:focus-visible { outline: 2px solid var(--mm-brand, #7c5cbf); outline-offset: 2px; }
-/* 当前所在页：品牌浅底 + 品牌强调字 + 下边框，不只靠颜色区分（同时写了 aria-current）。 */
+/* 当前所在页：品牌浅底 + 品牌强调字 + 淡描边，不只靠颜色区分（同时写了 aria-current）。 */
 .adm-nav-item[aria-current="page"] {
   background: var(--mm-brand-soft, #ece5fa);
   color: var(--mm-brand-strong, #6446aa);
@@ -112,9 +148,8 @@
 }
 .dark-mode .adm-nav-item[aria-current="page"],
 html[data-theme="dark"] .adm-nav-item[aria-current="page"] { color: var(--mm-brand-strong, #C2B2F0); }
-.adm-nav-hint { display: none; }
-/* 2026-12-28 v4：三栏真实未读角标（留言/蜜罐/访问记录）。只在真站长导航里出现；数字用 textContent 写入。
-   亮色用深红底白字（5.04:1），暗色 token #ff8a9c 较浅，改用深色字（7.64:1），两套都满足 4.5:1；不再在暗色用白字（仅 2.24）。 */
+/* 三栏真实未读角标（留言/蜜罐/访问记录）。只在真站长导航里出现；数字用 textContent 写入。
+   亮色用深红底白字（5.04:1），暗色 token #ff8a9c 较浅，改用深色字（7.64:1），两套都满足 4.5:1。 */
 .adm-nav-badge {
   display: inline-flex;
   align-items: center;
@@ -122,7 +157,7 @@ html[data-theme="dark"] .adm-nav-item[aria-current="page"] { color: var(--mm-bra
   box-sizing: border-box;
   min-width: 18px;
   height: 18px;
-  margin-left: 6px;
+  margin-left: 4px;
   padding: 0 5px;
   border-radius: 999px;
   background: #c83c3c;
@@ -513,6 +548,15 @@ body.mm-admin-page .hp-main:has(> .hp-shell) { padding-left: 0; padding-right: 0
 }
 
 /* ========================= 7) 响应式与减弱动效 ========================= */
+/* ≤980px：导航改为两行布局——首行品牌标题 + 右侧滑动提示，次行五组横向滚动；按钮保持单行不换行、页面不横向溢出。 */
+@media (max-width: 980px) {
+  .adm-nav { margin-top: 10px; }
+  .adm-nav-inner { flex-wrap: wrap; gap: 4px 8px; padding: 8px 10px; align-items: center; }
+  .adm-nav-title { flex: 0 0 auto; min-height: 32px; padding: 0 2px; }
+  .adm-nav-hint { display: inline-flex; flex: 0 0 auto; min-height: 32px; }
+  .adm-nav-groups { flex: 1 1 100%; width: 100%; padding: 2px 2px 5px; scroll-snap-type: x proximity; }
+  .adm-nav-group { scroll-snap-align: start; }
+}
 @media (max-width: 640px) {
   body.mm-admin-page #adminPageTitle { margin: 18px auto 12px; padding: 0 16px; }
   body.mm-admin-page #ownerGateTitle { margin-top: 24px; padding: 0 16px; }
@@ -529,14 +573,12 @@ body.mm-admin-page .hp-main:has(> .hp-shell) { padding-left: 0; padding-right: 0
   body.mm-admin-page .rowsc .btns button { flex: 1 1 auto; }
   body.mm-admin-page #vipList .rowsc > span:first-child { flex: 1 1 100%; }
   body.mm-admin-page #vipList .rowsc button { flex: 1 1 auto; }
-  .adm-nav { margin-top: 10px; padding: 0 12px; }
-  .adm-nav-inner { padding: 6px 8px; gap: 4px 8px; }
-  .adm-nav-title { min-height: 36px; font-size: 13px; padding: 0 4px; }
-  .adm-nav-links { flex: 1 1 100%; }
+  .adm-nav { padding: 0 12px; }
 }
 @media (max-width: 380px) {
-  .adm-nav { padding: 0 10px; }
-  .adm-nav-item { padding: 0 10px; font-size: 13.5px; }
+  .adm-nav { padding: 0 12px; }
+  .adm-nav-item { padding: 0 9px; }
+  .adm-nav-group + .adm-nav-group { margin-left: 8px; padding-left: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .adm-nav-item, body.mm-admin-page button { transition: none !important; }

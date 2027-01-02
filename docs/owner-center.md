@@ -1,7 +1,25 @@
 # 站长中心使用说明
 
 > 本文件说明站长中心**现行**用法与关键约定；历次改版记录（2026-12-24 ~ 2026-12-27 手机端的版本号、验证轮次与改动细节）已归档到 [`docs/归档-文档长文.md`](./归档-文档长文.md) 第三节，原文保留。
-> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 是各轮编写时的值；**当前版本以根目录 README、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**。2027-01-02 当前值：`sw.js` `maomao-v166`、`main.js?v=71`、`site-shell.js?v=37`、`owner/visit-log.js?v=5`、`owner/owner.js?v=20`、`owner/owner-nav.js?v=6`、`owner/owner-security.js?v=1`、`owner/api-tokens.js?v=2`、`owner/edge-log.js?v=1`、`owner/edge-log.css?v=1`、`owner/passkey-client.js?v=1`、`blog/blog-admin.js?v=5`。
+> 文中 `?v=`、`SW maomao-vNNN`、`tts-web-vNN` 是各轮编写时的值；**当前版本以根目录 README、`sw.js` 的 `CACHE_NAME` 与 `main.js` 的注册地址为准**。2027-01-02 当前值：`sw.js` `maomao-v167`、`main.js?v=72`、`site-shell.js?v=37`、`owner/visit-log.js?v=5`、`owner/owner.js?v=21`、`owner/owner-nav.js?v=7`、`owner/owner.css?v=8`、`owner/owner-admin.css?v=6`、`owner/owner-security.js?v=1`、`owner/api-tokens.js?v=2`、`owner/edge-log.js?v=1`、`owner/edge-log.css?v=1`、`owner/passkey-client.js?v=1`、`blog/blog-admin.js?v=5`。
+
+## 2027-01-02 · 界面改版（小游戏大厅 / 站长导航 / 站长总览）
+
+### 小游戏大厅（`/games.html`）与首页入口
+- **统一网格**：13 张卡集中在限宽 1100px 内容区（`.mm-container` 最大 1132px 含左右 16px 内边距），桌面 5 列（5/5/3，最后一行居中）、平板 ≤900px 3 列、手机 ≤600px 2 列、超窄 ≤350px 1 列；卡片间距 10px、等宽等高（桌面 106px、平板 102px、手机 98px），图标 40/34/30px 统一，标题单行、简介固定两行、模式徽章单行不换行不裁切。
+- **分类与筛选**：三组分类仍保留在 DOM（`.mm-games-cat` / `data-category` / `h3` 计数 / 说明，供筛选、读屏与静态/浏览器测试读取），视觉上用 `display:contents` 把分类与内部网格展平进同一容器；分类标题仅读屏可见（不占行），筛选条仍显示「全部 13 / 棋类对弈 6 / 桌面聚会 2 / 休闲单机 5 / 只看可联机 8」。筛选到棋类（6 款）时桌面改 3 列 × 2 行排满，其余筛选沿用统一网格；`#mini-games` 锚点、卡片数量/顺序/名称/图标/简介/模式徽章/链接、塔防《共鸣之塔》与排行榜入口全部保留，数据仍只来自 `games/game-registry.js`（静态 HTML 为无 JS 兜底）。
+- **首页小游戏入口**：`index.html` 内联样式只作用于 `#games`：同样 5/3/2/1 列、10px 间距、最后一行居中（13 = 5 + 5 + 3）、悬停不位移、键盘焦点清晰；13 张静态卡片与链接未改。
+
+### 站长后台导航（`owner/owner-nav.js` + `owner/owner-admin.css`）
+- **五组重排**：总览（总览）/ 内容（文章、公告）/ 互动与用户（留言、用户与玩家、排行榜）/ 数据与安全（蜜罐、访问记录、全量请求）/ 系统（安全设置、API Token）。`NAV_ITEMS` 的 11 项 key 与 href 不变，`NAV_GROUPS` 只负责视觉分组；组间有细分隔线 + 10px 间距，每组上方为小号分组标签。
+- **统一规格**：所有按钮高 40px、水平内边距 10px、圆角 10px、字号 13.5px、文字单行不换行，激活态仍为紫色胶囊；桌面单行展示，≤980px 首行保留标题与「左右滑动查看更多 →」提示，分组区横向滚动且页面不横向溢出。所有引用页（`/owner/`、`owner/honeypot.html`、`games/admin.html`、`games/users.html`、`games/allplayers.html`、`games/contact-manager.html`）统一使用 `owner-admin.css?v=6`、`owner-nav.js?v=7`；`OwnerAdminNav.items/setActive/markRead` 接口与未登录/普通用户不显示规则保持不变。
+
+### 站长总览（`#tabOverview`）
+- **紧凑标题栏**：标题「一眼看清，再动手」+ 一句说明，右侧只保留「最后更新：HH:mm:ss」（`#ovUpdatedAt`，四块数据全部结束即更新）与「刷新总览」按钮，不再放一排占宽大按钮；原写新文章/改公告/看留言快捷键移到对应状态块底部（重复的 `ovNewPostBtn2` 已合并移除，其余原 id 保留）。
+- **KPI 状态行**：4 个等高紧凑状态块（桌面 1 行 4 列 ≤1020px 2 列 ≤340px 1 列）：文章（总数 + 已发布/草稿 + 最近修改）、当前公告（大号启用状态 `#ovAnnEnabled` + 级别徽章 + 范围/链接数/更新时间）、留言（总数 `#ovMsgNum` + 最近一条时间）、蜜罐（累计/今日 + 最近一次摘要）；底部短按钮统一 44px 高对齐。
+- **下方内容区**：桌面 3 张等高内容卡（≤1020px 公告正文占一整行、留言/蜜罐两列；≤620px 单列）：当前公告正文 `#ovAnnText` 默认 CSS 限制 3 行，长文显示 `#ovAnnToggle`「展开全文 / 收起」；最近留言 `#ovMsgList` 最多 3 条单行紧凑摘要（名称/摘要/时间）；蜜罐最近事件 `#ovHpList` 使用现有统计接口返回的 recent 前 3 条单行摘要（类型/来源/时间）。卡片底部操作按钮固定对齐；「更多工具」压缩为桌面 4 列/平板 2 列/手机 1 列。
+- **状态保留**：文章/公告/留言/蜜罐仍走原后端接口，独立 loading/成功/空/失败/无权限状态；空数据时列表显示占位说明，接口失败时状态块显示「读取失败」并保留原因，不显示假数据；所有用户/文章/公告/留言文本继续用 `textContent` 写入；`#tabTools` 与原有快捷入口 id 保留。
+- **数据与布局度量**：桌面总览高度由改版前约 971px 降到约 562px（KPI 165px、下方内容卡 205px），KPI 与内容卡均等高对齐；手机 390 宽度下无横向溢出、KPI 两列、下方内容单列。详见测试与交付截图。
 
 ## 2027-01-02 · 全量请求面板 + 站长功能 API Token 全覆盖
 

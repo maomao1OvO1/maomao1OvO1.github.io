@@ -36,8 +36,8 @@
 <link rel="stylesheet" href="/site-system.css?v=29">
   <link rel="stylesheet" href="/site-pages.css?v=23">
   <link rel="stylesheet" href="/blog/blog.css?v=7">
-  <link rel="stylesheet" href="/owner/owner.css?v=7">
-  <link rel="stylesheet" href="/owner/owner-admin.css?v=5">
+  <link rel="stylesheet" href="/owner/owner.css?v=8">
+  <link rel="stylesheet" href="/owner/owner-admin.css?v=6">
 <link rel="stylesheet" href="/owner/visit-log.css?v=2">
 <link rel="stylesheet" href="/owner/edge-log.css?v=1">
 <link rel="stylesheet" href="/owner/owner-security.css?v=1">
@@ -133,28 +133,33 @@
         <div id="ownerPanels">
 
         <!-- ============ 总览（2026-12-27 新增，默认打开） ============ -->
-        <!-- 区块：总览面板 #tabOverview。四张卡片分别对应文章、公告、最近留言、蜜罐捕获；每张卡片独立 loading/空/失败状态，
-             数据来自 owner.js 的 loadPosts()/loadAnnouncement()/loadMessages()/loadHoneypot()（真实请求，不写假数据）。
-             卡片底部按钮一步切到对应标签或页面；总览底部保留原来的「更多工具」（声库实验室、Firebase 控制台、旧管理页）。 -->
+        <!-- 区块：总览面板 #tabOverview。紧凑标题栏 + 四个等高 KPI 状态块（文章、公告、留言、蜜罐）+
+             下方三张紧凑内容卡（公告正文限 3 行可展开、最近留言 3 条单行摘要、蜜罐最近事件 3 条单行摘要）+
+             「更多工具」（声库实验室、Firebase 控制台、旧管理页）。数据全部来自 owner.js 的
+             loadPosts()/loadAnnouncement()/loadMessages()/loadHoneypot()（真实请求，不写假数据），各状态块独立
+             loading/空/失败/无权限状态；底部按钮一步切到对应标签或页面。 -->
         <section id="tabOverview" role="region" aria-label="总览" class="owner-panel">
-          <!-- 总览抬头：一句人话说明 + 四个快捷操作（写新文章、改公告、看留言、刷新数据） -->
+          <!-- 区块：总览标题栏（紧凑）—— 左侧标题与一句说明，右侧最后更新时间 #ovUpdatedAt 与刷新按钮 #ovRefreshBtn；
+               写文章、改公告、看留言等快捷入口分散到对应状态块/内容卡底部，不再占用顶部一整行。 -->
           <div class="owner-ov-head">
-            <div>
+            <div class="owner-ov-title">
               <h2>一眼看清，再动手</h2>
-              <p class="owner-note">这里是站长后台的总览：先看现在有什么，再点卡片去处理。数据都是现读的，失败会直说。</p>
+              <p class="owner-note">站长后台实时状态 · 数据现读，失败会直说。</p>
             </div>
-            <div class="owner-ov-actions">
-              <button type="button" class="mm-btn" id="ovNewPostBtn">＋ 写新文章</button>
-              <button type="button" class="owner-btn" id="ovEditAnnBtn">改公告</button>
-              <button type="button" class="owner-btn" id="ovMessagesBtn">看留言</button>
-              <button type="button" class="owner-btn" id="ovRefreshBtn">刷新总览</button>
+            <div class="owner-ov-meta">
+              <span class="owner-ov-updated" id="ovUpdatedAt" aria-live="polite">最后更新：—</span>
+              <button type="button" class="owner-btn owner-ov-refresh" id="ovRefreshBtn">刷新总览</button>
             </div>
           </div>
 
-          <!-- 四张总览卡片：网格在桌面两列、手机单列（见 owner.css .owner-ov-grid）。 -->
-          <div class="owner-ov-grid">
-            <!-- 卡片一：文章（数量、发布/草稿拆分、最近修改的一篇；底部「管理文章」「写新文章」） -->
-            <article class="owner-card owner-ov-card" id="ovCardPosts" aria-labelledby="ovPostsTitle">
+          <!-- 区块：KPI 状态行（#ovCardPosts / #ovCardAnn / #ovCardMessages / #ovCardHoneypot）。
+               四个紧凑、等高的状态块，沿用原四张卡片的数字、状态、摘要与按钮 id；数据来自 owner.js 的
+               loadPosts()/loadAnnouncement()/loadMessages()/loadHoneypot()（真实接口，不写假数据）。
+               每块底部按钮短小且对齐；文章大数字 + 发布/草稿拆分，公告级别与更新时间，留言总数与最近一条时间，
+               蜜罐累计/今日与最近一次摘要。下方内容区再展开公告正文、最近留言与蜜罐最近事件。 -->
+          <div class="owner-ov-kpis" role="list" aria-label="站长后台关键状态">
+            <!-- 状态块一：文章（总数、发布/草稿拆分、最近修改；底部管理文章与写新文章） -->
+            <article class="owner-card owner-ov-kpi" id="ovCardPosts" role="listitem" aria-labelledby="ovPostsTitle">
               <div class="owner-ov-card-head">
                 <h3 id="ovPostsTitle"><span class="owner-ov-ico" aria-hidden="true">文</span>文章</h3>
                 <span class="owner-ov-state" id="ovPostsState" data-state="loading">正在读取…</span>
@@ -164,41 +169,49 @@
                 <span class="owner-ov-unit">篇</span>
                 <span class="owner-ov-split" id="ovPostsSplit"></span>
               </div>
-              <p class="owner-ov-detail" id="ovPostsMeta" aria-live="polite"></p>
-              <div class="owner-ov-foot">
-                <button type="button" class="owner-btn owner-btn--primary" id="ovGoPosts">管理文章</button>
-                <button type="button" class="owner-btn" id="ovNewPostBtn2">＋ 写新文章</button>
+              <p class="owner-ov-detail owner-ov-kpi-meta" id="ovPostsMeta" aria-live="polite"></p>
+              <div class="owner-ov-foot owner-ov-kpi-foot">
+                <button type="button" class="owner-btn owner-btn--primary owner-btn--small owner-ov-linkbtn" id="ovGoPosts">管理文章</button>
+                <button type="button" class="owner-btn owner-btn--small owner-ov-linkbtn" id="ovNewPostBtn">＋ 写新文章</button>
               </div>
             </article>
 
-            <!-- 卡片二：当前公告（级别、文字摘要、链接数、显示范围、是否线上已保存；底部「编辑公告」） -->
-            <article class="owner-card owner-ov-card" id="ovCardAnn" aria-labelledby="ovAnnTitle">
+            <!-- 状态块二：当前公告（大号启用状态 #ovAnnEnabled、级别徽标 #ovAnnLevel、显示范围/链接数/更新时间 #ovAnnMeta） -->
+            <article class="owner-card owner-ov-kpi" id="ovCardAnn" role="listitem" aria-labelledby="ovAnnTitle">
               <div class="owner-ov-card-head">
                 <h3 id="ovAnnTitle"><span class="owner-ov-ico" aria-hidden="true">告</span>当前公告</h3>
                 <span class="owner-ov-state" id="ovAnnState" data-state="loading">正在读取…</span>
               </div>
-              <p class="owner-ov-ann-line"><span class="owner-badge" id="ovAnnLevel">—</span><span id="ovAnnMeta"></span></p>
-              <p class="owner-ov-detail owner-ov-ann-text" id="ovAnnText" aria-live="polite"></p>
-              <div class="owner-ov-foot">
-                <button type="button" class="owner-btn owner-btn--primary" id="ovGoAnn">编辑公告</button>
+              <div class="owner-ov-metric owner-ov-metric--ann">
+                <strong class="owner-ov-ann-status" id="ovAnnEnabled">—</strong>
+              </div>
+              <div class="owner-ov-kpi-line">
+                <span class="owner-badge" id="ovAnnLevel">—</span>
+                <span class="owner-ov-kpi-sub" id="ovAnnMeta" aria-live="polite"></span>
+              </div>
+              <div class="owner-ov-foot owner-ov-kpi-foot">
+                <button type="button" class="owner-btn owner-btn--primary owner-btn--small owner-ov-linkbtn" id="ovEditAnnBtn">编辑公告</button>
               </div>
             </article>
 
-            <!-- 卡片三：最近留言（总数、最近三条的昵称/时间/摘要；底部「查看全部留言」） -->
-            <article class="owner-card owner-ov-card" id="ovCardMessages" aria-labelledby="ovMsgsTitle">
+            <!-- 状态块三：留言（总数 #ovMsgNum 与最近一条时间 #ovMsgCount；列表在下方内容区 #ovMsgList） -->
+            <article class="owner-card owner-ov-kpi" id="ovCardMessages" role="listitem" aria-labelledby="ovMsgsTitle">
               <div class="owner-ov-card-head">
-                <h3 id="ovMsgsTitle"><span class="owner-ov-ico" aria-hidden="true">言</span>最近留言</h3>
+                <h3 id="ovMsgsTitle"><span class="owner-ov-ico" aria-hidden="true">言</span>留言</h3>
                 <span class="owner-ov-state" id="ovMessagesState" data-state="loading">正在读取…</span>
               </div>
-              <p class="owner-ov-detail owner-ov-count" id="ovMsgCount" aria-live="polite"></p>
-              <ul class="owner-ov-msgs" id="ovMsgList"></ul>
-              <div class="owner-ov-foot">
-                <button type="button" class="owner-btn owner-btn--primary" id="ovGoMessages">查看全部留言</button>
+              <div class="owner-ov-metric">
+                <strong class="owner-ov-num" id="ovMsgNum">—</strong>
+                <span class="owner-ov-unit">条</span>
+              </div>
+              <p class="owner-ov-detail owner-ov-kpi-meta" id="ovMsgCount" aria-live="polite"></p>
+              <div class="owner-ov-foot owner-ov-kpi-foot">
+                <button type="button" class="owner-btn owner-btn--primary owner-btn--small owner-ov-linkbtn" id="ovMessagesBtn">查看留言</button>
               </div>
             </article>
 
-            <!-- 卡片四：蜜罐捕获（累计/今日与最近一条，来自 /api/honeypot/stats；底部链接到蜜罐看板，保留原 #ownerToolHoneypot id） -->
-            <article class="owner-card owner-ov-card" id="ovCardHoneypot" aria-labelledby="ovHpTitle">
+            <!-- 状态块四：蜜罐捕获（累计/今日与最近一条摘要 #ovHpRecent；完整入口保留原 #ownerToolHoneypot） -->
+            <article class="owner-card owner-ov-kpi" id="ovCardHoneypot" role="listitem" aria-labelledby="ovHpTitle">
               <div class="owner-ov-card-head">
                 <h3 id="ovHpTitle"><span class="owner-ov-ico" aria-hidden="true">蜜</span>蜜罐捕获</h3>
                 <span class="owner-ov-state" id="ovHpState" data-state="loading">正在读取…</span>
@@ -207,9 +220,51 @@
                 <span class="owner-ov-hp-item"><strong class="owner-ov-num" id="ovHpTotal">—</strong><span class="owner-ov-unit">累计</span></span>
                 <span class="owner-ov-hp-item"><strong class="owner-ov-num" id="ovHpToday">—</strong><span class="owner-ov-unit">今日</span></span>
               </div>
-              <p class="owner-ov-detail" id="ovHpRecent" aria-live="polite"></p>
+              <p class="owner-ov-detail owner-ov-kpi-meta" id="ovHpRecent" aria-live="polite"></p>
+              <div class="owner-ov-foot owner-ov-kpi-foot">
+                <a class="owner-btn owner-btn--primary owner-btn--small owner-ov-linkbtn" id="ownerToolHoneypot" href="/owner/honeypot.html">打开蜜罐看板</a>
+              </div>
+            </article>
+          </div>
+
+          <!-- 区块：总览下方内容区（三张等高内容卡，桌面三栏、平板两栏、窄屏一栏）
+               · 当前公告正文 #ovAnnText：默认 CSS 限制 3 行，文本超过阈值显示 #ovAnnToggle「展开全文 / 收起」，不撑爆卡片；
+               · 最近留言 #ovMsgList：最多 3 条紧凑摘要（昵称/时间/两行内正文），全部由 renderOvMessages 用 textContent 重建；
+               · 蜜罐最近事件 #ovHpList：使用现有 /api/honeypot/stats 返回的 recent 前 3 条，全部由 renderOvHp 用 textContent 重建。
+               每张卡底部操作按钮固定对齐（margin-top:auto），为空或加载失败时也保持同一卡片结构。 -->
+          <div class="owner-ov-panels">
+            <article class="owner-card owner-ov-panel owner-ov-panel--ann" id="ovPanelAnn" aria-labelledby="ovAnnPanelTitle">
+              <div class="owner-ov-card-head">
+                <h3 id="ovAnnPanelTitle"><span class="owner-ov-ico" aria-hidden="true">告</span>当前公告正文</h3>
+                <span class="owner-ov-card-hint">默认 3 行，可展开</span>
+              </div>
+              <p class="owner-ov-subnote">前台展示的公告文字；级别、范围与更新时间见上方状态块。</p>
+              <p class="owner-ov-detail owner-ov-ann-text" id="ovAnnText" aria-live="polite"></p>
               <div class="owner-ov-foot">
-                <a class="owner-btn owner-btn--primary" id="ownerToolHoneypot" href="/owner/honeypot.html">打开蜜罐看板</a>
+                <button type="button" class="owner-btn owner-btn--small" id="ovAnnToggle" aria-expanded="false" hidden>展开全文</button>
+                <button type="button" class="owner-btn owner-btn--primary owner-btn--small owner-ov-linkbtn" id="ovGoAnn">编辑公告</button>
+              </div>
+            </article>
+
+            <article class="owner-card owner-ov-panel" id="ovPanelMessages" aria-labelledby="ovMsgsPanelTitle">
+              <div class="owner-ov-card-head">
+                <h3 id="ovMsgsPanelTitle"><span class="owner-ov-ico" aria-hidden="true">言</span>最近留言</h3>
+                <span class="owner-ov-card-hint">最多显示 3 条</span>
+              </div>
+              <ul class="owner-ov-msgs" id="ovMsgList"></ul>
+              <div class="owner-ov-foot">
+                <button type="button" class="owner-btn owner-btn--primary owner-btn--small owner-ov-linkbtn" id="ovGoMessages">查看全部留言</button>
+              </div>
+            </article>
+
+            <article class="owner-card owner-ov-panel" id="ovPanelHp" aria-labelledby="ovHpPanelTitle">
+              <div class="owner-ov-card-head">
+                <h3 id="ovHpPanelTitle"><span class="owner-ov-ico" aria-hidden="true">蜜</span>蜜罐最近事件</h3>
+                <a class="owner-ov-inline-link" href="/owner/honeypot.html">全部记录 →</a>
+              </div>
+              <ul class="owner-ov-hp-list" id="ovHpList"></ul>
+              <div class="owner-ov-foot">
+                <a class="owner-btn owner-btn--small owner-ov-linkbtn" href="/owner/honeypot.html">打开蜜罐看板</a>
               </div>
             </article>
           </div>
@@ -568,8 +623,8 @@
   <script src="/passkey-client.js?v=1" defer></script>
   <script src="/owner/owner-security.js?v=1" defer></script>
   <script src="/owner/api-tokens.js?v=2" defer></script>
-  <script src="/owner/owner.js?v=20" defer></script>
-  <script src="/owner/owner-nav.js?v=6" defer></script>
+  <script src="/owner/owner.js?v=21" defer></script>
+  <script src="/owner/owner-nav.js?v=7" defer></script>
   <script src="/owner/visit-log.js?v=5" defer></script>
   <script src="/owner/edge-log.js?v=1" defer></script>
   <!-- owner-welcome.js：站长欢迎动画。owner.js 的 armWelcome() 在用户主动点 Google/GitHub/邮箱登录前调用 window.OwnerWelcome.arm()，是否播放由该模块按站长 UID 与邮箱验证再判定 -->

@@ -420,7 +420,9 @@ test('浏览器：大厅筛选（5 个）、每款一次、徽章严格按 regis
         await page.waitForFunction((n) => Array.from(document.querySelectorAll('.mm-lobby-card')).filter((a) => !a.hidden && a.offsetParent !== null).length === n, spec.count, { timeout: 8000 });
         const st = await page.evaluate(() => ({
           visibleIds: Array.from(document.querySelectorAll('.mm-lobby-card')).filter((a) => !a.hidden && a.offsetParent !== null).map((a) => a.getAttribute('data-game-id')),
-          visibleCats: Array.from(document.querySelectorAll('.mm-games-cat')).filter((s) => !s.hidden && s.offsetParent !== null).map((s) => s.getAttribute('data-category')),
+          // 改版后分类区块用 CSS display:contents 展平进统一网格（区块本身没有盒模型，offsetParent 为 null），
+          // 以“区块未 hidden 且至少有一张可见卡片”判定分类可见，语义与筛选结果不变。
+          visibleCats: Array.from(document.querySelectorAll('.mm-games-cat')).filter((s) => !s.hidden && Array.from(s.querySelectorAll('.mm-lobby-card')).some((a) => !a.hidden && a.offsetParent !== null)).map((s) => s.getAttribute('data-category')),
           pressed: Array.from(document.querySelectorAll('.mm-lobby-filter')).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-filter')),
           domCards: document.querySelectorAll('.mm-lobby-card').length,
           uniqueIds: new Set(Array.from(document.querySelectorAll('.mm-lobby-card')).map((a) => a.getAttribute('data-game-id'))).size,
@@ -445,7 +447,7 @@ test('浏览器：大厅筛选（5 个）、每款一次、徽章严格按 regis
       await ctx.close();
     }
 
-    // ---- 无 JS 兜底：13 张静态卡全部可见、无筛选条、三分类齐全、无旧名 ----
+    // ---- 无 JS 兜底：13 张静态卡全部可见、无筛选条、三组分类语义齐全、无旧名 ----
     {
       const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, locale: 'zh-CN' });
       await installRoutes(ctx, base);
@@ -453,7 +455,8 @@ test('浏览器：大厅筛选（5 个）、每款一次、徽章严格按 regis
       await page.goto(base + '/games.html', { waitUntil: 'load', timeout: 30000 });
       const total = await page.locator('.mm-lobby-card').count();
       const visible = await page.locator('.mm-lobby-card:visible').count();
-      const sections = await page.locator('.mm-games-cat:visible').count();
+      // 分类区块在统一网格中 display:contents 不产生盒模型，按“至少包含 1 张可见卡片”统计。
+      const sections = await page.evaluate(() => Array.from(document.querySelectorAll('.mm-games-cat')).filter((s) => !s.hidden && Array.from(s.querySelectorAll('.mm-lobby-card')).some((a) => !a.hidden && a.offsetParent !== null)).length);
       const filterVisible = await page.locator('#lobby-filters').isVisible();
       const names = await page.locator('.mm-lobby-card .mm-game-name').allTextContents();
       const nojs = await page.evaluate(() => ({
@@ -465,7 +468,7 @@ test('浏览器：大厅筛选（5 个）、每款一次、徽章严格按 regis
       }));
       assert.equal(total, 13, '无 JS 静态兜底应有 13 张卡');
       assert.equal(visible, 13, '无 JS 时 13 张卡全部可见');
-      assert.equal(sections, 3, '无 JS 时三个分类区块可见');
+      assert.equal(sections, 3, '无 JS 时三个分类分组均保留且卡片可见');
       assert.equal(filterVisible, false, '无 JS 时不显示筛选条');
       assert.equal(nojs.filterHidden, true);
       assert.deepEqual(names, allGames.map((g) => g.name), '无 JS 卡片名称来自静态兜底且与注册表一致');
